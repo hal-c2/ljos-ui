@@ -14,7 +14,7 @@ A `PathView` spaces its delegates evenly along a `Path` built from segments (`Pa
 
 You can shift every row along the path with `offset`. Each delegate can inspect `PathView.view`, `PathView.isCurrentItem`, and `PathView.onPath` (a read-only boolean that is true while the delegate is on the path).
 
-```qml
+```ljos
 import Ljos.Ui
 
 PathView {
@@ -46,7 +46,7 @@ Three of the four rows sit on the straight line at once, and the current row tak
 
 ## TableView and TableModel
 
-A `TableView` displays a grid of cells from a `TableModel` (`import Qt.labs.qmlmodels`, with one `TableModelColumn` per column and data in `rows`) or from a single-column model such as an array, a number, or a `ListModel`. In a `TableModel`, each delegate reads its cell value via `display` or through `required property` bindings; if the model is an array of objects, each delegate receives its object. Appending rows to the model updates the table, and a delegate can write back to its role in the model.
+A `TableView` displays a grid of cells from a `TableModel` (`import Qt.labs.qmlmodels`, with one `TableModelColumn` per column and data in `rows`) or from a single-column model such as an array, a number, or a `ListModel`. In a `TableModel`, each delegate reads its cell value via `display` or through `required property` bindings; if the model is an array of objects, each delegate receives its object. Appending rows to the model updates the table, and a delegate can write back to its role in the model. This example is Qt's QML: `ljos migrate` does not lower `Qt.labs.qmlmodels` yet.
 
 ```qml
 import QtQuick
@@ -79,7 +79,7 @@ Watch out for sizing defaults: if a cell delegate has no `implicitWidth` or `imp
 
 A `TreeView` displays hierarchical data, such as a `TreeModel` (`import Qt.labs.qmlmodels`) whose `rows` contain nested `rows`. At first, `TreeView` shows only its top-level rows. Every cell in the table has a delegate, and the first column acts as the tree node.
 
-Each delegate can declare `required property` bindings for `depth`, `expanded`, `hasChildren`, `isTreeNode`, `treeView`, and the column role (such as `display`). You can expand and collapse branches from script with `toggleExpanded()`, `expandRecursively()`, `collapseRecursively()`, and `expandToIndex()`, and navigate cells with the arrow keys.
+Each delegate can declare `required property` bindings for `depth`, `expanded`, `hasChildren`, `isTreeNode`, `treeView`, and the column role (such as `display`). You can expand and collapse branches from script with `toggleExpanded()`, `expandRecursively()`, `collapseRecursively()`, and `expandToIndex()`, and navigate cells with the arrow keys. This example is also Qt's QML: `ljos migrate` does not lower `Qt.labs.qmlmodels` yet.
 
 ```qml
 import QtQuick
@@ -114,7 +114,7 @@ TreeView {
 
 A `Flickable` scrolls child items across a viewport. Any visual item you declare inside a `Flickable` is parented to `contentItem`, which has size `contentWidth` by `contentHeight` (defaulting to the `Flickable`'s own width and height if unset).
 
-```qml
+```ljos
 import Ljos.Ui
 
 Flickable {
@@ -139,6 +139,6 @@ You can inspect and control scrolling through `contentX`, `contentY`, `originX`,
 
 ## See also
 
-- [Models in QML](./models.md)
+- [Models](./models.md)
 - [ListView and GridView](./list-and-grid-views.md)
 - [Repeater, Instantiator, and DelegateChooser](./repeater-and-delegates.md)

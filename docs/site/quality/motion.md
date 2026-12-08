@@ -7,7 +7,7 @@ order: 5
 
 # Motion and reduced motion
 
-This page explains how to choose easing curves, durations, and springs in QML, how Ljós handles reduced motion automatically, how a component gates its own motion, and what the `motion-*` rules check.
+This page explains how to choose easing curves, durations, and springs in Ljós, how Ljós handles reduced motion automatically, how a component gates its own motion, and what the `motion-*` rules check.
 
 ## Easing curves and durations
 
@@ -43,7 +43,7 @@ Never use a visible duration below `limits::motion::MIN_VISIBLE_MS` (`50 ms`), w
 - **Grow from the trigger (`motion-origin`):** Set `transformOrigin` on a `Menu`, `Popup`, or `ToolTip` toward the button that opened it (for example, `Popup.TopLeft`). Modal dialogs stay centred.
 - **Use interruptible animations:** `Behavior` and `SpringAnimation` retarget smoothly when the user acts mid-animation. Keep springs well damped (damping ratio at least `limits::motion::SPRING_MIN_DAMPING_RATIO`, no bounce on controls or panels), and do not use springs for colour or opacity.
 
-```qml
+```ljos
 import Ljos.Ui
 import Ljos.Controls
 import Ljos.Core
@@ -106,7 +106,7 @@ ApplicationWindow {
 
 ## Reduced motion
 
-When the user requests reduced motion (`Qt.styleHints.accessibility.motionPreference === Qt.MotionPreference.ReducedMotion`), replace spatial movement, scaling, parallax, and springs with a short opacity cross-fade so state changes remain clear without triggering vestibular discomfort (WCAG 2.2 SC 2.3.3).
+When the user requests reduced motion (compare `App.hints.accessibility.motionPreference` with `MotionPreference.Reduced`; `Qt.styleHints.accessibility.motionPreference` and `Qt.MotionPreference.ReducedMotion` in Qt's QML), replace spatial movement, scaling, parallax, and springs with a short opacity cross-fade so state changes remain clear without triggering vestibular discomfort (WCAG 2.2 SC 2.3.3).
 
 ### What Ljós does automatically
 
@@ -120,23 +120,25 @@ On Ljós, the runtime enforces reduced motion across every animation even if a c
 
 ### Gating motion in your own components
 
-A component can also gate its own motion. Its file then says what it does under reduced motion, to a reader and to any runtime that leaves the transition logic to the application. Include an explicit opacity fade and gate spatial motion and decorative loops on `motionPreference`. Ljós's own API has no home for `Qt.MotionPreference` yet, so this example is written in Qt's:
+A component can also gate its own motion. Its file then says what it does under reduced motion, to a reader and to any runtime that leaves the transition logic to the application. Include an explicit opacity fade and gate spatial motion and decorative loops on `motionPreference`. In this example, the popup always fades in, and moves only when the user has not asked for reduced motion:
 
-```qml
-import QtQuick
-import QtQuick.Controls.Basic
+```ljos
+import Ljos.Ui
+import Ljos.Core
+import Ljos.Controls
 
 ApplicationWindow {
     width: 360
     height: 240
     visible: true
-    title: qsTr("Reduced motion")
+    title: t`Reduced motion`
 
-    readonly property bool reduced: Qt.styleHints.accessibility.motionPreference === Qt.MotionPreference.ReducedMotion
+    readonly property bool reduced: App.hints.accessibility.motionPreference === MotionPreference.Reduced
 
     Popup {
         anchors.centerIn: parent
-        width: Math.min(implicitWidth, 280)
+        width: Math.min(implicitWidth, 280, parent.width - 24)
+        Accessible.name: t`Reduced motion`
         visible: true
         focus: true
         closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
@@ -159,7 +161,7 @@ ApplicationWindow {
         }
 
         contentItem: Label {
-            text: qsTr("Fades in without moving when reduced motion is enabled.")
+            text: t`Fades in without moving when reduced motion is enabled.`
             wrapMode: Text.Wrap
         }
     }
@@ -191,7 +193,7 @@ ApplicationWindow {
 
 Animating `height` triggers `motion-layout-property` and relayouts the window on every frame. Instead, clip the container and animate `y` on the inner item:
 
-```qml
+```ljos
 import Ljos.Ui
 import Ljos.Controls
 import Ljos.Core

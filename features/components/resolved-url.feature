@@ -54,6 +54,30 @@ Feature: Resolving an address against the document
         | sub/../a.qml | @/a.qml     |
         | ./a.qml      | @/a.qml     |
 
+  Rule: A query or a fragment alone stays on the document
+
+    Scenario Outline: "<relative>" resolves to "<expected>", the document's own address
+      Given the QML:
+        """qml
+        import QtQuick
+        Item {
+          objectName: "root"
+          readonly property string here: String(Qt.resolvedUrl("x")).replace(/x$/, "")
+          readonly property string doc: String(Qt.resolvedUrl("?q")).replace(/\?q$/, "")
+          // The document, not its directory, gets the query.
+          property bool docIsFile: doc !== here && doc.startsWith(here)
+          property string got: String(Qt.resolvedUrl("<relative>")).replace(doc, "@doc")
+        }
+        """
+      Then the property "docIsFile" of "root" is true
+      And the property "got" of "root" is "<expected>"
+
+      Examples:
+        | relative | expected   |
+        | ?v=1     | @doc?v=1   |
+        | #top     | @doc#top   |
+        | ?v=1#f   | @doc?v=1#f |
+
   Rule: An empty address stays empty
 
     # Qt 6.11: an empty address is not resolved against the document, though RFC 3986

@@ -1,20 +1,20 @@
 ---
 title: Design guardrails
-description: Check your QML application for accessibility, colour, layout, typography, focus, motion, and content problems with ljos check and ljos audit.
+description: Check your Ljós application for accessibility, colour, layout, typography, focus, motion, and content problems with ljos check and ljos audit.
 section: quality
 order: 2
 ---
 
 # Design guardrails
 
-This page shows you how to check your QML code for design and accessibility defects using `ljos check` and `ljos audit`, how to use the `Ljos.Design` token module so most issues never arise, and how to fix or waive a finding.
+This page shows you how to check your `.ljos` and `.qml` files for design and accessibility defects using `ljos check` and `ljos audit`, how to use the `Ljos.Design` token module so most issues never arise, and how to fix or waive a finding.
 
 ## Four layers of checks
 
 Prose guidelines are easy to overlook, so Ljós turns its design rules into executable checks across four layers that all read from the same rule table (`ljos_design::RULES`):
 
-1. **Design tokens (`Ljos.Design`):** A built-in QML module gives you colour roles grown from a single seed in OKLCH, motion durations and easing curves by frequency, a spacing scale that follows the theme's unit (4 px by default), corner radii (`Corners`), and a type scale. `ljos design export <dir>` writes the same module out as plain QML files, so the tokens can also live in your repository, and `ljos design tokens export` hands a theme to a design tool as Design Tokens (DTCG JSON).
-2. **Static lints (`ljos check` and `qml_lint`):** Static analysis inspects your QML source files for mistakes that are visible without running the app, such as ease-in on an entrance animation, scaling from zero, animating `width` or `height`, setting anchors on a direct child of a layout, dynamic text in a bounded box without `elide` or `wrapMode`, pointer-only actions, literal colours in components, or unnamed interactive items.
+1. **Design tokens (`Ljos.Design`):** A built-in module gives you colour roles grown from a single seed in OKLCH, motion durations and easing curves by frequency, a spacing scale that follows the theme's unit (4 px by default), corner radii (`Corners`), and a type scale. `ljos design export <dir>` writes the same module out as plain QML files, so the tokens can also live in your repository, and `ljos design tokens export` hands a theme to a design tool as Design Tokens (DTCG JSON).
+2. **Static lints (`ljos check` and `qml_lint`):** Static analysis inspects your `.ljos` and `.qml` files for mistakes that are visible without running the app, such as ease-in on an entrance animation, scaling from zero, animating `width` or `height`, setting anchors on a direct child of a layout, dynamic text in a bounded box without `elide` or `wrapMode`, pointer-only actions, literal colours in components, or unnamed interactive items.
 3. **Runtime audit (`ljos audit` and `app_audit`):** The runtime audit lays out and draws the live scene across a test matrix—light and dark schemes, normal and high contrast, font scales up to 200 %, and narrow and short window sizes—and measures what was actually painted. It catches low contrast against composited backgrounds, clipped text, controls pushed outside the window or covered by overlays, missing keyboard focus rings, and popups that do not fit.
 4. **MCP design tools (`ljos mcp`):** Authoring tools (`design_palette`, `design_contrast`, `design_motion`, and `design_rules`) compute passing values before you write code.
 
@@ -22,7 +22,7 @@ Prose guidelines are easy to overlook, so Ljós turns its design rules into exec
 
 On Ljós, `import Ljos.Design` is built in and requires no extra files in your project. Its colours follow the system colour scheme and contrast preference automatically:
 
-```qml
+```ljos
 import Ljos.Ui
 import Ljos.Controls
 import Ljos.Design
@@ -98,9 +98,9 @@ Severity reflects how certain the check is that a user is hurt:
 | **Warning** | Very likely wrong. | Reported; must be fixed or kept with a written reason. |
 | **Hint** | Advice that is sometimes right to ignore. | Reported only. |
 
-If you intentionally keep code that triggers a Warning, add a `// ljos-allow(<code>): <reason>` comment on the same line, the line above, or the first line of the enclosing QML object:
+If you intentionally keep code that triggers a Warning, add a `// ljos-allow(<code>): <reason>` comment on the same line, the line above, or the first line of the enclosing object:
 
-```qml
+```ljos
 import Ljos.Ui
 
 Item {
@@ -126,7 +126,7 @@ Every finding reports the rule code, the item's accessible role, name, and locat
 
 Consider a component with three common issues: a literal grey text colour that fails contrast (`color-text-contrast` and `color-literal`), an icon-only button without an accessible name or tooltip (`a11y-unnamed-icon-button` and `a11y-icon-button-no-tooltip`), and a dynamic label inside a bounded row with no elide mode (`text-unbounded-dynamic`):
 
-```qml
+```ljos
 // Bad: triggers color-text-contrast, color-literal, a11y-unnamed-icon-button,
 // a11y-icon-button-no-tooltip, and text-unbounded-dynamic
 import Ljos.Ui
@@ -174,7 +174,7 @@ ApplicationWindow {
 
 To fix these findings, bind surfaces and text to `palette` roles (or `Ljos.Design` tokens), set `elide` and a conditional `ToolTip` on the bounded label (`text-elided-hidden`), and give the icon-only button `text`, `display: AbstractButton.IconOnly`, and a `ToolTip` that appears on hover and keyboard focus:
 
-```qml
+```ljos
 // Good: passes both ljos check and ljos audit across the full matrix
 import Ljos.Ui
 import Ljos.Controls

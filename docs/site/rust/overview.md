@@ -1,17 +1,17 @@
 ---
-title: How a Rust and QML App Fits Together
-description: Understand how Ljós runs your QML and Rust code on one Engine, talks to background threads through bounded messages, uses 0 % CPU when idle, and isolates faults.
+title: How a Rust and Ljós App Fits Together
+description: Understand how Ljós runs your UI and Rust code on one Engine, talks to background threads through bounded messages, uses 0 % CPU when idle, and isolates faults.
 section: rust
 order: 1
 ---
 
-# How a Rust and QML App Fits Together
+# How a Rust and Ljós App Fits Together
 
 After reading this page, you will understand how a Ljós application is structured around the `Engine`, how background threads communicate with the UI thread without locks, why an idle application uses 0 % CPU, and how faults and boundaries keep the interface running when code fails.
 
 ## What the Rust side gives you
 
-Ljós is a toolkit for malleable software: apps that people and their agents can reshape while they run. Your Rust code holds the application's logic, data and services, and the interface on top of it is declarative QML scripted in TypeScript. Four things follow for a Rust application:
+Ljós is a toolkit for malleable software: apps that people and their agents can reshape while they run. Your Rust code holds the application's logic, data and services, and the interface on top of it is declarative `.ljos` files scripted in TypeScript. Four things follow for a Rust application:
 
 - **Malleable.** Your app can let its users replace its interface. A `ShellLoader` shows their own `shell.ljos` in place of your shell, your Rust code says where that file lives, and your shell comes back, with what broke and where, when theirs does not work ([Let users replace the shell](../start/your-own-shell.md)). Compiling the user's file on the device takes the compiler, which the `user-qml` feature links (`App::user_qml`); an app that does not let its users change it embeds components compiled ahead of time and links no parser.
 - **TypeScript first.** Handlers and bindings are typed TypeScript, checked before anything runs, and your native types describe their properties, signals and methods to the compiler, so a misspelt member is a check error rather than a surprise at run time.
@@ -39,7 +39,7 @@ ljos = { git = "https://github.com/olafura/ljos-ui", rev = "…", features = ["b
 
 To build against a local checkout of Ljós, a `[patch."https://github.com/olafura/ljos-ui"]` section can point `ljos` at its `crates/ljos`. That build rewrites `Cargo.lock` so that Ljós's packages are path packages, and a clean `cargo build --locked` refuses that lockfile once the `[patch]` is gone. Cargo does not warn, and a build script cannot tell a `[patch]` from a path dependency, so Ljós cannot either: remove the `[patch]` and restore `Cargo.lock` before you commit, and check with `cargo build --locked`.
 
-In `src/main.rs`, register your native modules, pass the compiled QML pack, name the root component, and start the event loop:
+In `src/main.rs`, register your native modules, pass the compiled UI pack, name the root component, and start the event loop:
 
 ```rust
 use ljos::prelude::*;
@@ -79,7 +79,7 @@ fn main() {
 }
 ```
 
-A shipped application compiles its QML ahead of time in `build.rs` into a binary pack in `OUT_DIR` and embeds it with `ljos::include_qml!`. Because the QML is already lowered to intermediate representation (`ljos_ir`), the shipped binary links no QML parser or compiler. An application its users change enables `user-qml` and names their directory with `App::user_qml`: it links the compiler, keeps the sources in the pack, and compiles only once the user has a file. During development, you can enable the non-default `dev-qml` feature and use `App::qml_dir` (or `App::qml_dirs` for multiple import trees) to compile QML from disk at start-up.
+A shipped application compiles its `.ljos` and `.qml` files ahead of time in `build.rs` into a binary pack in `OUT_DIR` and embeds it with `ljos::include_qml!`. Because the files are already lowered to intermediate representation (`ljos_ir`), the shipped binary links no parser or compiler. An application its users change enables `user-qml` and names their directory with `App::user_qml`: it links the compiler, keeps the sources in the pack, and compiles only once the user has a file. During development, you can enable the non-default `dev-qml` feature and use `App::qml_dir` (or `App::qml_dirs` for multiple import trees) to compile files from disk at start-up.
 
 ### Where the log goes
 
@@ -111,10 +111,10 @@ An application normally has one `Engine`. It lives on the main UI thread and is 
 
 Inside the `Engine` live:
 
-- **The object store**, which keeps every QML and native object in a generational `SlotMap<ObjectId, ObjectHeader>`. Because `ObjectId` keys carry a generation counter, destroying an object never causes a use-after-free; any remaining reference in JavaScript reads as `null`.
-- **The `MetaObject` registry**, which stores property, signal and method tables for both Rust types and QML components. Derived types share inherited member entries behind `Arc` pointers rather than copying tables.
+- **The object store**, which keeps every UI and native object in a generational `SlotMap<ObjectId, ObjectHeader>`. Because `ObjectId` keys carry a generation counter, destroying an object never causes a use-after-free; any remaining reference in JavaScript reads as `null`.
+- **The `MetaObject` registry**, which stores property, signal and method tables for both Rust types and declared components. Derived types share inherited member entries behind `Arc` pointers rather than copying tables.
 - **The reactive dependency graph (`ljos_reactive`)**, which tracks property dependencies and runs bindings and effects.
-- **A single JavaScript runtime and context (`rquickjs`)**, shared across all components and windows in the Engine. Wrapper objects are created lazily when a script first touches a QML object, so a UI that runs no JavaScript never starts the JS host.
+- **A single JavaScript runtime and context (`rquickjs`)**, shared across all components and windows in the Engine. Wrapper objects are created lazily when a script first touches an object, so a UI that runs no JavaScript never starts the JS host.
 - **The time-sliced `Incubator`**, which creates asynchronous components (`Loader.asynchronous`, `Component.incubateObject`, `ListView` cache delegates and `StackView` pushes) in slices of at most 3 ms per frame at 60 Hz (scaled down at higher refresh rates, never less than 250 µs).
 - **The frame scheduler and render tree**, which serve work in priority order (`Input`, `Critical`, `Visible`, `Prefetch`, `Deferred`, `Idle`) and hand shapes and texture updates to the host shell.
 
@@ -128,7 +128,7 @@ Ljós follows a strict ownership rule: one owner holds each piece of state, and 
 |---|---|---|
 | UI (main) | `Engine`: objects, reactive graph, JS runtime, scheduler, render tree, host shell | Drains `UiMsg` from bounded inboxes within the frame budget |
 | `tokio` worker pool (2 workers on mobile, up to 4 on desktop) | Network requests, SQLite (`LocalStorage`), file watcher, developer tools socket | Sends `UiMsg` via `UiHandle` |
-| Bounded compute pool (2 to 4 threads) | Image decoding at `sourceSize`, QML parsing and compilation, off-thread text shaping, `ljos::task::spawn` jobs | Delivers results via `UiMsg` to the platform inbox |
+| Bounded compute pool (2 to 4 threads) | Image decoding at `sourceSize`, `.ljos` and `.qml` parsing and compilation, off-thread text shaping, `ljos::task::spawn` jobs | Delivers results via `UiMsg` to the platform inbox |
 | Pinned runtime threads | Isolated runtimes with their own memory limits, stack limits and interrupt deadlines | Sends `UiMsg` via `UiHandle` |
 
 When a background thread sends the first message into an empty inbox through a `UiHandle`, it sets an `AtomicBool` wake flag and calls `request_repaint` on the window host. At the next frame, the UI thread drains queued messages within the frame budget. If a burst of messages exceeds the budget, the remaining messages stay queued in the bounded inbox, which applies back-pressure to background senders without spinning or blocking the UI thread.
@@ -148,15 +148,16 @@ The reactive graph is push-pull with three node states (`Clean`, `Check`, `Dirty
 
 A runaway script, a failed binding or a Rust panic in a handler should not freeze the frame or crash the process. Ljós takes its fault-isolation model from Erlang/BEAM:
 
-- **One fault pipeline.** Every failure (`Fault::{JsException, JsInterrupted, JsOutOfMemory, Panic, Startup}`) goes through `Engine::report_fault`. It is logged with its QML file and line (plus the QML call stack for JavaScript exceptions), recorded in a 32-entry fault history, and queued for delivery at the start of the next frame (`Engine::deliver_faults`). Delivering faults between turns ensures the Engine never destroys an object while its own handler is still on the call stack.
+- **One fault pipeline.** Every failure (`Fault::{JsException, JsInterrupted, JsOutOfMemory, Panic, Startup}`) goes through `Engine::report_fault`. It is logged with its file and line (plus the call stack for script exceptions), recorded in a 32-entry fault history, and queued for delivery at the start of the next frame (`Engine::deliver_faults`). Delivering faults between turns ensures the Engine never destroys an object while its own handler is still on the call stack.
 - **Rust panics are caught at the turn boundary.** Panics inside native invokable methods, signal handlers, completion hooks, `on_message` callbacks and background task completions are caught and turned into `Fault::Panic`. Other handlers connected to the same signal still run.
-- **Runaway JavaScript is interrupted.** The JavaScript host checks an interrupt deadline roughly every 10,000 opcodes (about 266 µs). A handler that enters an infinite loop (`while (true) {}`) is stopped with `Fault::JsInterrupted` and the application keeps working. Time spent inside native work requested by a script (such as `Qt.createComponent` or `createObject`) is credited back so slow native setup does not trip the script's interrupt limit.
-- **UI boundaries isolate and restart subtrees.** `Loader`, `StackView` pages, `Window` and `ErrorBoundary` (in the `Ljos` QML module) act as supervision boundaries, each with its own logical owner ID (`ProcId`).
+- **Runaway JavaScript is interrupted.** The JavaScript host checks an interrupt deadline roughly every 10,000 opcodes (about 266 µs). A handler that enters an infinite loop (`while (true) {}`) is stopped with `Fault::JsInterrupted` and the application keeps working. Time spent inside native work requested by a script (such as `Component.load` or `createObject`) is credited back so slow native setup does not trip the script's interrupt limit.
+- **UI boundaries isolate and restart subtrees.** `Loader`, `StackView` pages, `Window` and `ErrorBoundary` (in the `Ljos` module) act as supervision boundaries, each with its own logical owner ID (`ProcId`).
 
-You can wrap any part of your QML tree in an `ErrorBoundary` to catch faults in its children and show a fallback component:
+You can wrap any part of your object tree in an `ErrorBoundary` to catch faults in its children and show a fallback component:
 
-```qml
+```ljos
 import Ljos.Ui
+import Ljos.Core
 import Ljos.Layout
 import Ljos
 
@@ -175,15 +176,15 @@ Item {
             spacing: 8
             Text {
                 color: palette.windowText
-                text: boundary.fault.kind + ": " + boundary.fault.message
+                text: t`${boundary.fault.kind}: ${boundary.fault.message}`
             }
             Text {
                 color: palette.windowText
-                text: "Line " + boundary.fault.line
+                text: t`Line ${boundary.fault.line}`
             }
             PointerArea {
                 Accessible.role: Accessible.Button
-                Accessible.name: "Retry"
+                Accessible.name: t`Retry`
                 width: 80
                 height: 30
                 onClicked: boundary.retry()
@@ -211,4 +212,4 @@ ljos observe
 - [Native Types in Rust](./native-types.md)
 - [Singletons and Multiple Windows](./singletons-and-windows.md)
 - [Threads, Tasks and UiHandle](./threads-and-uihandle.md)
-- [Testing a Rust and QML App](./testing-rust.md)
+- [Testing a Rust and Ljós App](./testing-rust.md)

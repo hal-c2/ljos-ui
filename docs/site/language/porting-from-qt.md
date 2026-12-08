@@ -40,7 +40,7 @@ ljos migrate --write Main.qml
 ```
 
 ```text
-lowered Main.qml (3 edits)
+lowered Main.qml (4 edits)
 renamed Main.qml to Main.ljos; files outside . were not looked in
 1 files, 1 lowered, 0 kept
 ```
@@ -69,14 +69,24 @@ Rectangle {
         anchors.fill: parent
         Accessible.role: Accessible.Button
         Accessible.name: "Count"
+        activeFocusOnTab: true
+        Keys.onSpacePressed: root.clicks += 1
+        Keys.onReturnPressed: root.clicks += 1
         onClicked: root.clicks += 1
+        Rectangle {
+            anchors.fill: parent
+            color: "transparent"
+            border.color: palette.highlight
+            border.width: 2
+            visible: parent.activeFocus
+        }
     }
 }
 ```
 
 `ljos migrate --write` leaves every line where it was and changes the names, and writes it as `Main.ljos`:
 
-```qml
+```ljos
 import Ljos.Ui
 
 Rectangle {
@@ -96,7 +106,17 @@ Rectangle {
         anchors.fill: parent
         Accessible.role: Accessible.Button
         Accessible.name: "Count"
+        activeFocusOnTab: true
+        Keys.onSpacePressed: root.clicks += 1
+        Keys.onReturnPressed: root.clicks += 1
         onClicked: root.clicks += 1
+        Rectangle {
+            anchors.fill: parent
+            fill: "transparent"
+            border.color: palette.highlight
+            border.width: 2
+            visible: parent.activeFocus
+        }
     }
 }
 ```
@@ -106,11 +126,13 @@ Rectangle {
 - **Directories are projects.** Each directory named is read as a project, as `ljos run` reads it, and a file named alone belongs to the project of its directory. When a group of files that name one another holds a file you did not name, none of the group is written, and `migrate` says which file to name too. Give it one application's directory, not a tree of several.
 - **Controls keep their look.** `import QtQuick.Controls` means the style the program starts with; `--style NAME` says which that is. A file is lowered only where that style is Basic, and its controls come from `Ljos.Controls.Basic`, so it keeps the look it had. Moving it to Ljós's own style is one edit, its import (see [Controls overview](../controls/overview.md)).
 - **Native types.** `--types FILE` names the description of the program's own types, as `ljos run --types` does. Without it, `migrate` reads the `ljostypes.json` of the first path given.
-- **Exit status.** `0` means every file was read; `2` means a file or the types description could not be read or written, and nothing was migrated.
+- **Exit status.** `0` means every file was read; `2` means a file could not be read or written (the other files are still handled), or the types description could not be read (then nothing is done).
+
+If you work with a coding agent, the bundled `skills/porting-from-qt-quick` skill walks an agent through this path (`ljos check --port`, `ljos migrate`, then `ljos check` and `ljos audit`), and `skills/writing-ljos-dialect` lists each Qt habit's replacement (see [MCP Servers for Agents](../start/mcp.md#skills)).
 
 ### Where `Qt`'s members go
 
-A file of Ljós's API has no `Qt` global: `ljos check` stops on one with a `qt-global` error that names the member's home, and `migrate` writes each member there. A file that uses a member with no home yet (`Qt.createComponent`, `Qt.createQmlObject`), or whose own names hide a home, is kept, and `migrate` says which member kept it. So is a file that hands `Qt.application` on whole, as a `Connections` target or a value (`App` is read member by member), and one that calls `Qt.exit` with a code other than `0`, which does not reach the process yet. [Colours, the app and enums](values-and-the-app.md) describes the homes.
+A file of Ljós's API has no `Qt` global: `ljos check` stops on one with a `qt-global` error that names the member's home, and `migrate` writes each member there. A file that uses a member with no home (`Qt.isQtObject`, `Qt.include`), calls `Qt.createComponent` with a mode, a parent or a module, or whose own names hide a home, is kept, and `migrate` says which member kept it. So is a file that hands `Qt.application` on whole, as a `Connections` target or a value (`App` is read member by member), and one that calls `Qt.exit` with a code other than `0`, which does not reach the process yet. [Colours, the app and enums](values-and-the-app.md) describes the homes.
 
 | In Qt's QML | In Ljós's API |
 |---|---|
@@ -125,6 +147,7 @@ A file of Ljós's API has no `Qt` global: `ljos check` stops on one with a `qt-g
 | `Qt.quit()`, `Qt.exit(code)`, `Qt.openUrlExternally(u)` | `App.quit()`, `App.exit(code)`, `App.openUrlExternally(u)` (`Ljos.Core`) |
 | `Qt.locale(name)`, `Qt.formatDate(d, f)` | `Locale.named(name)`, `Locale.current.formatDate(d, f)` (`Ljos.Core`) |
 | `Qt.AlignLeft`, `Qt.Key_Return`, `Qt.LeftButton`, `Qt.ControlModifier` | `Align.Left`, `Key.Return`, `MouseButton.Left`, `Modifier.Control` (`Ljos.Ui`), with the same numbers |
+| `Qt.createComponent(u)`, `Qt.createQmlObject(t, p, place)` | `Component.load(u)`, `Component.createFromText(t, p, place)` (`Ljos.Core`) |
 | `QtObject` | `Object` (`Ljos.Core`) |
 
 ## Inventory what it uses with `ljos check --port`
@@ -246,7 +269,6 @@ Ljós is tested against Qt 6.11 (`qml6`) wherever Qt can observe the behaviour:
 
 - Behaviour scenarios tagged `@qt-parity` were checked against real Qt and run on both. `mise run features:parity` runs them on `qml6`. A scenario tagged `@qt-diverges` records a deliberate difference and its reason, and one tagged `@ljos-only` covers something Qt does not have or that the Qt oracle cannot drive: input-method composition, reaching links with the Tab key, links in the accessibility tree, and what happens between press and release (`pressAndHold`, `autoRepeat`, `canceled`), since the comparison tool sends whole clicks.
 - Custom `ShaderEffect` output, `ShaderEffectSource` sampling, `RectangularShadow` and `MultiEffect` output, and particle colours are checked by Ljós's own tests rather than Qt's renderer.
-- The `qt_compare` tool of `ljos mcp` renders a file on Ljós and on a local Qt and compares them.
 - `ljos test` runs `tst_*.qml` suites written for Qt Quick Test unchanged and prints `qmltestrunner`'s format (see [Testing](../start/testing.md)).
 - `ljos bench` measures the same applications on Ljós and on Qt (see [Performance and benchmarks](../quality/performance.md)).
 
@@ -291,7 +313,8 @@ An application that also runs on Qt can keep `Ljos.Design`'s tokens as plain QML
 
 ## See also
 
-- [QML in Ljós](overview.md)
+- [The Ljós language](overview.md)
+- [MCP Servers for Agents](../start/mcp.md)
 - [TypeScript and JavaScript](javascript.md)
 - [Modules and imports](modules-and-imports.md)
 - [Controls overview](../controls/overview.md)

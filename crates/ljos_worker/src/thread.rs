@@ -8,6 +8,7 @@
 //! inbox, wakes it.
 
 use std::cell::{Cell, RefCell};
+use std::collections::HashMap;
 use std::panic::{self, AssertUnwindSafe};
 use std::path::Path;
 use std::rc::Rc;
@@ -16,17 +17,21 @@ use std::sync::atomic::Ordering;
 use std::time::{Duration, Instant};
 
 use ljos_js::JsFault;
+use ljos_runtime::observe;
 use ljos_runtime::{SendError, UiHandle};
 use rquickjs::context::EvalOptions;
 use rquickjs::function::{Opt, Rest, This};
 use rquickjs::promise::PromiseState;
-use rquickjs::{Coerced, Context, Ctx, Function, Module, Object, Persistent, Runtime, Value, qjs};
+use rquickjs::{
+    Array, Coerced, Context, Ctx, Function, Module, Object, Persistent, Runtime, Value, qjs,
+};
 use tokio::sync::mpsc::{self, error::TryRecvError};
 
 use crate::counters::{LOADING, Shared};
 use crate::load::{Beside, Files, FromDisk, normalize};
 use crate::{
-    Api, CopyError, Delivery, LogLevel, Source, WorkerConfig, WorkerFault, WorkerValue, park,
+    Api, CopyError, Delivery, LogLevel, LoweredScript, Source, WorkerConfig, WorkerFault,
+    WorkerValue, park,
 };
 
 /// What the owner puts in a worker's inbox.
@@ -64,12 +69,16 @@ enum Why {
 struct Clock {
     deadline: Cell<Option<Instant>>,
     fired: Cell<Option<Why>>,
+    /// What the message running now waited for room in the UI inbox.
+    waited: Cell<Duration>,
 }
 
 impl Clock {
     /// Time spent waiting for room in the UI inbox is the UI's, not the
-    /// script's: it moves the limit on.
+    /// script's: it moves the limit on, and is not counted as the script's
+    /// time.
     fn extend(&self, by: Duration) {
+        self.waited.set(self.waited.get().saturating_add(by));
         if let Some(at) = self.deadline.get() {
             // A limit moved past what an `Instant` holds is no limit.
             self.deadline.set(at.checked_add(by));
@@ -165,7 +174,7 @@ impl Outbox {
     }
 
     fn fault(&self, fault: WorkerFault) {
-        Shared::bump(&self.shared.faults);
+        Shared::count(&self.shared.faults);
         let id = self.shared.id;
         self.deliver(Delivery::Fault { id, fault });
     }
@@ -187,6 +196,75 @@ impl Outbox {
         }
         Ok(())
     }
+}
+
+/// The `Qt` a WorkerScript's script sees: the constructors of the values a
+/// message may carry, as plain objects of their fields in the order Qt's
+/// copy gives them, so that one sent back arrives as the same fields. What
+/// else Qt's worker `Qt` has (formatting, colours, `include`, the UI's
+/// objects) is left out: a worker computes, and the UI shows.
+/// `Qt.vector2d`, `vector3d`, `vector4d` and `quaternion` return
+/// `undefined` in Qt 6.11's worker; here they make their fields.
+const QT_VALUES: &str = r#"(function () {
+    function arity(args, n) {
+        if (args.length < n) throw new Error("Insufficient arguments")
+        if (args.length > n) throw new Error("Too many arguments")
+    }
+    function named(o, text) {
+        Object.defineProperty(o, "toString", { value: text, writable: true, configurable: true })
+        return o
+    }
+    const Qt = {}
+    Qt.point = function (x, y) {
+        arity(arguments, 2)
+        return named({ x: +x, y: +y }, function () { return "QPointF(" + this.x + ", " + this.y + ")" })
+    }
+    Qt.size = function (width, height) {
+        arity(arguments, 2)
+        return named({ width: +width, height: +height },
+                     function () { return "QSizeF(" + this.width + ", " + this.height + ")" })
+    }
+    Qt.rect = function (x, y, width, height) {
+        arity(arguments, 4)
+        const r = { x: +x, y: +y, width: +width, height: +height }
+        Object.defineProperties(r, {
+            left: { get: function () { return this.x }, enumerable: true },
+            right: { get: function () { return this.x + this.width }, enumerable: true },
+            top: { get: function () { return this.y }, enumerable: true },
+            bottom: { get: function () { return this.y + this.height }, enumerable: true }
+        })
+        return named(r, function () {
+            return "QRectF(" + this.x + ", " + this.y + ", " + this.width + ", " + this.height + ")"
+        })
+    }
+    function vector(type, keys) {
+        return function () {
+            arity(arguments, keys.length)
+            const v = {}
+            for (let i = 0; i < keys.length; i++) v[keys[i]] = +arguments[i]
+            return named(v, function () {
+                return type + "(" + keys.map(function (k) { return this[k] }, this).join(", ") + ")"
+            })
+        }
+    }
+    Qt.vector2d = vector("QVector2D", ["x", "y"])
+    Qt.vector3d = vector("QVector3D", ["x", "y", "z"])
+    Qt.vector4d = vector("QVector4D", ["x", "y", "z", "w"])
+    Qt.quaternion = function (scalar, x, y, z) {
+        arity(arguments, 4)
+        return named({ scalar: +scalar, x: +x, y: +y, z: +z }, function () {
+            return "QQuaternion(scalar:" + this.scalar + ", vector:(" + this.x + ", " + this.y + ", " + this.z + "))"
+        })
+    }
+    return Qt
+})()"#;
+
+/// Why a shipped module could not be made.
+enum Unmade {
+    /// It threw, or rquickjs refused it: told as any script error is.
+    Js(rquickjs::Error),
+    /// The list it came in is not whole: told as a warning.
+    Missing(String),
 }
 
 /// Where a message goes in the script.
@@ -228,6 +306,7 @@ pub(crate) fn run<M: Send + 'static>(start: Start<M>) {
         ui,
         wrap,
     } = start;
+    let on_rest = config.on_rest.clone();
     let clock = Rc::new(Clock::default());
     let out = Rc::new(Outbox {
         shared: shared.clone(),
@@ -247,7 +326,7 @@ pub(crate) fn run<M: Send + 'static>(start: Start<M>) {
                 "{}: cannot make a script runtime: {e}",
                 shared.label
             ));
-            end(&shared, &out);
+            end(&shared, &out, on_rest.as_deref());
             return;
         }
     };
@@ -281,7 +360,7 @@ pub(crate) fn run<M: Send + 'static>(start: Start<M>) {
             std::mem::forget(ctx);
             std::mem::forget(rt);
             let message = panic_text(payload.as_ref());
-            Shared::bump(&shared.faults);
+            Shared::count(&shared.faults);
             out.last_word(Delivery::Fault {
                 id: shared.id,
                 fault: WorkerFault::Panic {
@@ -291,15 +370,18 @@ pub(crate) fn run<M: Send + 'static>(start: Start<M>) {
             });
         }
     }
-    end(&shared, &out);
+    end(&shared, &out, on_rest.as_deref());
 }
 
-fn end(shared: &Shared, out: &Outbox) {
+fn end(shared: &Shared, out: &Outbox, on_rest: Option<&(dyn Fn() + Send + Sync)>) {
     shared.ready.store(false, Ordering::Release);
     shared.running.store(0, Ordering::Release);
     shared.depth.store(0, Ordering::Relaxed);
     shared.alive.store(false, Ordering::Release);
     out.last_word(Delivery::Ended { id: shared.id });
+    if let Some(on_rest) = on_rest {
+        on_rest();
+    }
 }
 
 fn panic_text(payload: &(dyn std::any::Any + Send)) -> String {
@@ -413,7 +495,7 @@ impl Serve {
                         self.idle(rt);
                         match inbox.recv().await {
                             Some(entry) => {
-                                Shared::bump(&self.shared.wakes);
+                                Shared::count(&self.shared.wakes);
                                 entry
                             }
                             None => break,
@@ -429,9 +511,22 @@ impl Serve {
                     Entry::Panic(message) => panic!("{message}"),
                     Entry::Message(value) => {
                         seq += 1;
+                        // One load a message while nobody records. Read
+                        // before the message is said to run: an observer
+                        // that sees it running and then starts or stops
+                        // the recording knows it began in the one before.
+                        let recording = self.shared.recording();
+                        #[cfg(test)]
+                        self.shared.held(seq);
                         self.shared.running.store(seq, Ordering::Release);
                         self.arm();
+                        let timed = recording.map(|recording| (recording, Instant::now()));
                         ctx.with(|ctx| self.handle(&ctx, &value));
+                        if let Some((recording, began)) = timed {
+                            let waited = self.clock.waited.get();
+                            self.shared
+                                .record_script(recording, began.elapsed().saturating_sub(waited));
+                        }
                         self.settle(rt);
                     }
                 }
@@ -443,6 +538,7 @@ impl Serve {
     fn arm(&self) {
         self.clock.fired.set(None);
         *self.faulted.borrow_mut() = Rc::default();
+        self.clock.waited.set(Duration::ZERO);
         // A limit past what an `Instant` holds is no limit.
         let deadline = self
             .config
@@ -463,17 +559,26 @@ impl Serve {
 
     /// The inbox is empty: what an observer reads of an idle worker. The
     /// heap is measured now, between messages, because measuring walks it
-    /// and needs the runtime free; no clock asks for it.
+    /// and needs the runtime free; no clock asks for it, and nobody but an
+    /// observer reads it, so it is measured only while one is attached.
     fn idle(&self, rt: &Runtime) {
-        let usage = rt.memory_usage();
-        let bytes = u64::try_from(usage.malloc_size).unwrap_or(0);
-        self.shared.heap_bytes.store(bytes, Ordering::Relaxed);
+        if observe::is_enabled() {
+            let usage = rt.memory_usage();
+            // At least 1: 0 says it was never measured.
+            let bytes = u64::try_from(usage.malloc_size).unwrap_or(0).max(1);
+            self.shared.heap_bytes.store(bytes, Ordering::Relaxed);
+        }
         // Caught up: the next full inbox is a new spell, and warns again.
         self.shared.full_spell.store(false, Ordering::Release);
+        let drained = self.shared.drained.load(Ordering::Relaxed);
+        self.shared.rested.store(drained, Ordering::Release);
+        if let Some(on_rest) = &self.config.on_rest {
+            on_rest();
+        }
     }
 
     /// The globals a worker's script has beside the language's own: no
-    /// timers, no `Qt`, nothing of the UI.
+    /// timers and nothing of the UI; of `Qt`, only what makes a value.
     fn install<'js>(&self, ctx: &Ctx<'js>) {
         let globals = ctx.globals();
         let made = (|| -> rquickjs::Result<()> {
@@ -509,8 +614,22 @@ impl Serve {
                     worker.set("sendMessage", send)?;
                     worker.set("onMessage", Value::new_undefined(ctx.clone()))?;
                     globals.set("WorkerScript", worker)?;
+                    let mut options = EvalOptions::default();
+                    options.strict = true;
+                    options.filename = Some("Qt".to_owned());
+                    let qt: Object = ctx.eval_with_options(QT_VALUES, options)?;
+                    globals.set("Qt", qt)?;
                 }
-                Api::Module => globals.set("postMessage", send)?,
+                Api::Module => {
+                    globals.set("postMessage", send)?;
+                    // The compiler opens a module that writes the name of
+                    // one of `Qt`'s makers anywhere, a string's text
+                    // included, by asking for the file's `Qt`. A worker
+                    // has none (the checker's `worker-scope`): the ask
+                    // gives nothing rather than stopping the module.
+                    let no_qt = Function::new(ctx.clone(), |_url: Opt<Value<'js>>| ())?;
+                    globals.set("__ljos_qt", no_qt)?;
+                }
             }
             Ok(())
         })();
@@ -543,6 +662,9 @@ impl Serve {
         let text = match source {
             Source::File(path) => files.read(path),
             Source::Text { name, text } => files.script(Path::new(name), text.clone()),
+            Source::Lowered { entry, scripts } => {
+                return self.load_lowered(ctx, &name, entry, scripts);
+            }
         };
         let text = match text {
             Ok(text) => text,
@@ -623,6 +745,101 @@ impl Serve {
                 }
             }
         }
+    }
+
+    /// A module the compiler shipped: each module it imports made first,
+    /// once, then the entry, whose exported `onMessage` takes the messages.
+    fn load_lowered<'js>(
+        &self,
+        ctx: &Ctx<'js>,
+        name: &str,
+        entry: &str,
+        scripts: &[LoweredScript],
+    ) -> Handler {
+        let mut made = HashMap::new();
+        let exports = match self.make(ctx, entry, scripts, &mut made, &mut Vec::new()) {
+            Ok(exports) => exports,
+            Err(Unmade::Js(e)) => {
+                self.failed(ctx, e);
+                return Handler::None;
+            }
+            Err(Unmade::Missing(why)) => {
+                self.out.warn(why);
+                return Handler::None;
+            }
+        };
+        self.run_jobs(ctx);
+        let export = exports
+            .as_object()
+            .map(|o| o.get::<_, Value>("onMessage"))
+            .transpose();
+        match export {
+            Ok(Some(v)) if v.is_function() => match v.into_function() {
+                Some(f) => Handler::Export(Persistent::save(ctx, f)),
+                None => Handler::None,
+            },
+            Ok(_) => {
+                self.out
+                    .warn(format!("{name}: the module exports no onMessage function"));
+                Handler::None
+            }
+            Err(e) => {
+                self.failed(ctx, e);
+                Handler::None
+            }
+        }
+    }
+
+    /// What the shipped module `key` exports: its imports made before it,
+    /// each module once however many import it, as an ECMAScript module is.
+    fn make<'js>(
+        &self,
+        ctx: &Ctx<'js>,
+        key: &str,
+        scripts: &[LoweredScript],
+        made: &mut HashMap<String, Value<'js>>,
+        chain: &mut Vec<String>,
+    ) -> Result<Value<'js>, Unmade> {
+        if let Some(exports) = made.get(key) {
+            return Ok(exports.clone());
+        }
+        let Some(script) = scripts.iter().find(|s| s.key == key) else {
+            return Err(Unmade::Missing(format!(
+                "{}: the module {key} was not shipped with the worker",
+                self.shared.label
+            )));
+        };
+        // The compiler refuses imports that go round; a list made by hand
+        // could still hold one, and would recurse without end.
+        if chain.iter().any(|k| k == key) {
+            chain.push(key.to_owned());
+            return Err(Unmade::Missing(format!(
+                "{}: its imports go round: {}",
+                script.name,
+                chain.join(" -> ")
+            )));
+        }
+        chain.push(key.to_owned());
+        let mut imports = Vec::with_capacity(script.imports.len());
+        for import in &script.imports {
+            imports.push(self.make(ctx, import, scripts, made, chain)?);
+        }
+        chain.pop();
+        let mut options = EvalOptions::default();
+        options.strict = true;
+        options.filename = Some(script.name.clone());
+        let maker: Function = ctx
+            .eval_with_options(script.source.clone(), options)
+            .map_err(Unmade::Js)?;
+        let list = Array::new(ctx.clone()).map_err(Unmade::Js)?;
+        for (index, import) in imports.into_iter().enumerate() {
+            list.set(index, import).map_err(Unmade::Js)?;
+        }
+        let exports: Value = maker
+            .call((script.name.clone(), list))
+            .map_err(Unmade::Js)?;
+        made.insert(key.to_owned(), exports.clone());
+        Ok(exports)
     }
 
     /// One message: the handler, then the promise jobs it made.
@@ -844,6 +1061,97 @@ fn column_of(stack: &str, file: &str, line: u32) -> Option<u32> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Holds each message between reading the recording and being said to
+    /// run (`Shared::held`), lets the test start and stop the recording
+    /// there, and says how many runs
+    /// the recording counted once the next message is held: by then the
+    /// one before has ended and been counted, or not.
+    #[test]
+    fn a_message_reads_the_recording_before_it_is_said_to_run() {
+        use std::sync::mpsc;
+
+        use ljos_runtime::UiInbox;
+
+        use crate::counters::Hold;
+        use crate::{Source, Worker, WorkerConfig, WorkerId, WorkerValue};
+
+        const PATIENCE: Duration = Duration::from_secs(10);
+        let (_ui, handle) = UiInbox::channel(64);
+        let source = Source::Text {
+            name: "echo.js".to_owned(),
+            text: "WorkerScript.onMessage = function (m) { WorkerScript.sendMessage(m) }"
+                .to_owned(),
+        };
+        let id = WorkerId {
+            owner: 1,
+            generation: 1,
+        };
+        let worker = Worker::spawn(WorkerConfig::default(), source, id, handle, |d| d)
+            .expect("a worker's thread");
+        let probe = worker.probe();
+        let (at_tx, at) = mpsc::channel();
+        let (go, go_rx) = mpsc::channel();
+        *probe.0.hold.lock().unwrap() = Some(Hold {
+            at: at_tx,
+            go: go_rx,
+        });
+        // Held between reading the recording and being said to run: a
+        // read moved past the hold sees what the test does there, and a
+        // hold moved past the store is seen running.
+        let held = |seq: u64| {
+            assert_eq!(
+                at.recv_timeout(PATIENCE),
+                Ok(seq),
+                "message {seq} was not held before it is said to run: {:?}",
+                probe.stats()
+            );
+            assert!(
+                !probe.stats().running,
+                "message {seq} was held after it was said to run"
+            );
+        };
+        let runs = || probe.stats().script_runs;
+
+        // Started once message 1 has read the recording, as it is about to
+        // be said to run: it began before the recording, so the recording
+        // does not count it.
+        worker.send(WorkerValue::Number(1.0)).expect("room");
+        held(1);
+        probe.set_profiled(true);
+        go.send(()).unwrap();
+        worker.send(WorkerValue::Number(2.0)).expect("room");
+        held(2);
+        assert_eq!(
+            runs(),
+            0,
+            "a message said to run before the recording started was counted in it"
+        );
+
+        // Restarted once message 2 has read the recording: the new
+        // recording does not count it either.
+        probe.set_profiled(false);
+        probe.set_profiled(true);
+        go.send(()).unwrap();
+        worker.send(WorkerValue::Number(3.0)).expect("room");
+        held(3);
+        assert_eq!(
+            runs(),
+            0,
+            "a message said to run before the recording restarted was counted in it"
+        );
+
+        // Message 3 began inside the recording, which counts it.
+        go.send(()).unwrap();
+        worker.send(WorkerValue::Number(4.0)).expect("room");
+        held(4);
+        assert_eq!(
+            runs(),
+            1,
+            "a message begun inside the recording was not counted"
+        );
+        go.send(()).unwrap();
+    }
 
     #[test]
     fn a_syntax_errors_column_is_read_from_its_stack() {

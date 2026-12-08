@@ -113,6 +113,17 @@ impl Voice {
         }
     }
 
+    /// [`Voice::push`] for sound that comes as it happens (a call): what
+    /// is more than `most` samples behind is dropped, oldest first, so a
+    /// sender a little faster than the device never builds up a delay.
+    pub(crate) fn push_live(&self, interleaved: &[f32], most: usize) {
+        if let VoiceData::Stream { ring } = &mut *lock(&self.data) {
+            ring.extend(interleaved.iter().copied());
+            let over = ring.len().saturating_sub(most);
+            ring.drain(..over);
+        }
+    }
+
     /// Adds this voice into `out` (interleaved, `channels` wide). Never
     /// waits: a voice its feeder holds is skipped for this buffer.
     #[cfg_attr(not(feature = "audio"), allow(dead_code))]
@@ -123,9 +134,13 @@ impl Voice {
         let Ok(mut data) = self.data.try_lock() else {
             return;
         };
+        self.mix_held(&mut data, out, channels);
+    }
+
+    fn mix_held(&self, data: &mut VoiceData, out: &mut [f32], channels: usize) {
         let gain = f32::from_bits(self.gain.load(Ordering::Relaxed));
         let mut frames = 0u64;
-        match &mut *data {
+        match data {
             VoiceData::Clip { samples, at, loops } => {
                 for frame in out.chunks_mut(channels) {
                     if *at >= samples.len() {
@@ -180,6 +195,65 @@ impl Mixer {
             v.mix_into(out, channels);
         }
     }
+
+    /// Mixes every stream voice's waiting sound, as much as the fullest
+    /// has, waiting for the feeders: a test's speaker
+    /// ([`FakeSpeaker::drain`]), which no device paces.
+    fn drain(&self, channels: usize) -> Vec<f32> {
+        let mut voices = lock(&self.voices);
+        voices.retain(|v| !v.is_done());
+        let frames = voices.iter().map(|v| v.queued()).max().unwrap_or(0) / channels;
+        let mut out = vec![0.0; frames * channels];
+        for v in voices.iter() {
+            let mut data = lock(&v.data);
+            if matches!(*data, VoiceData::Stream { .. }) {
+                v.mix_held(&mut data, &mut out, channels);
+            }
+        }
+        out
+    }
+}
+
+/// A speaker a test listens to ([`crate::use_fake_speaker`]): the
+/// engine's output, which plays what is mixed for it only when the test
+/// takes it.
+///
+/// It hears sound that comes as it happens (a call's, a decoder's
+/// stream), as much as has come since it was last drained. A clip that
+/// is all there from the start (a `SoundEffect`'s) has no such amount:
+/// only a device's clock says how much of it has played, and this
+/// speaker has none, so clips are left out rather than heard all at once.
+#[derive(Clone)]
+pub struct FakeSpeaker {
+    mixer: Arc<Mixer>,
+    format: Format,
+}
+
+impl std::fmt::Debug for FakeSpeaker {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("FakeSpeaker")
+            .field("rate", &self.format.rate)
+            .field("channels", &self.format.channels)
+            .finish()
+    }
+}
+
+impl FakeSpeaker {
+    /// What the speaker has been given since it was last drained, mixed
+    /// and interleaved; empty when nothing plays.
+    pub fn drain(&self) -> Vec<f32> {
+        self.mixer.drain(usize::from(self.format.channels))
+    }
+
+    /// Frames a second.
+    pub fn rate(&self) -> u32 {
+        self.format.rate
+    }
+
+    /// Interleaved channels.
+    pub fn channels(&self) -> usize {
+        usize::from(self.format.channels)
+    }
 }
 
 /// The engine's sound output: an extension, one per engine.
@@ -191,6 +265,8 @@ impl Mixer {
 /// format waits for it on its own thread.
 pub(crate) struct Audio {
     null: Cell<bool>,
+    /// What `MediaDevices` lists for a test's speaker.
+    fake: RefCell<Option<Description>>,
     opener: Option<Opener>,
     device: RefCell<Device>,
     /// The sounds decoded, by source: every instance of a component with
@@ -206,6 +282,7 @@ impl Default for Audio {
         let opener = None;
         Audio {
             null: Cell::new(false),
+            fake: RefCell::default(),
             opener,
             device: RefCell::default(),
             clips: RefCell::default(),
@@ -269,7 +346,7 @@ impl Soon {
     }
 
     /// The format if the device has been tried.
-    fn known(&self) -> Option<Format> {
+    pub(crate) fn known(&self) -> Option<Format> {
         let (slot, _) = &*self.0;
         lock(slot).flatten()
     }
@@ -307,6 +384,33 @@ impl Audio {
         *self.device.borrow_mut() = Device::Absent;
     }
 
+    /// Puts a speaker a test listens to where the device is, whatever it
+    /// was: open at once in `format`, with nothing that plays it.
+    pub(crate) fn force_fake(&self, format: Format) -> FakeSpeaker {
+        let mixer = Arc::new(Mixer::default());
+        let told = Soon::default();
+        told.tell(Some(format));
+        // Nobody hears the commands: there is no stream to play or pause.
+        let (commands, _) = mpsc::channel();
+        *self.device.borrow_mut() = Device::Output(Output {
+            told,
+            mixer: Arc::clone(&mixer),
+            commands,
+            running: Cell::new(false),
+        });
+        self.null.set(false);
+        *self.fake.borrow_mut() = Some(Description {
+            id: "fake-speaker".to_owned(),
+            description: "Fake Speaker".to_owned(),
+        });
+        FakeSpeaker { mixer, format }
+    }
+
+    /// Whether the host sent all sound nowhere ([`crate::use_null_audio`]).
+    pub(crate) fn is_forced_null(&self) -> bool {
+        self.null.get()
+    }
+
     /// The device's format, to be known off the Engine thread; `None` for
     /// the null sink. Starts opening the device the first time.
     pub(crate) fn soon(&self) -> Option<Soon> {
@@ -335,6 +439,9 @@ impl Audio {
     pub(crate) fn describe(&self) -> Option<Description> {
         if self.null.get() {
             return None;
+        }
+        if let Some(fake) = &*self.fake.borrow() {
+            return Some(fake.clone());
         }
         #[cfg(feature = "audio")]
         {
@@ -530,6 +637,7 @@ mod tests {
     fn the_device_is_opened_on_a_thread_of_its_own() {
         let audio = Audio {
             null: Cell::new(false),
+            fake: RefCell::default(),
             opener: Some(slow_device),
             device: RefCell::default(),
             clips: RefCell::default(),
@@ -566,12 +674,32 @@ mod tests {
     fn the_null_sink_opens_nothing() {
         let audio = Audio {
             null: Cell::new(true),
+            fake: RefCell::default(),
             opener: Some(|_| panic!("opened")),
             device: RefCell::default(),
             clips: RefCell::default(),
         };
         assert!(audio.soon().is_none());
         assert_eq!(audio.format(), None);
+    }
+
+    /// A clip has no clock here to say how much of it has played, so the
+    /// fake speaker leaves it out rather than hand it all over at once.
+    #[test]
+    fn the_fake_speaker_hears_streams_and_leaves_clips_out() {
+        let engine = ljos_engine::Engine::new();
+        crate::register(&engine);
+        let speaker = crate::use_fake_speaker(&engine, 48_000, 1);
+        let audio = Audio::of(&engine);
+        let clip = Voice::clip(Arc::new(vec![0.5; 4800]), -1, 1.0);
+        audio.play(&clip);
+        assert!(speaker.drain().is_empty());
+        let stream = Voice::stream(1.0);
+        audio.play(&stream);
+        stream.push_live(&[0.25; 480], 48_000);
+        let heard = speaker.drain();
+        assert_eq!(heard.len(), 480);
+        assert!(heard.iter().all(|s| (s - 0.25).abs() < 1e-6), "{heard:?}");
     }
 
     #[test]

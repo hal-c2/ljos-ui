@@ -100,6 +100,7 @@ Feature: The observer fits a narrow window
       | Bindings    | 680   |
       | Growth      | 680   |
       | Routes      | 680   |
+      | Modules     | 680   |
       | Audit       | 680   |
       | Processes   | 390   |
       | Mailboxes   | 390   |
@@ -114,4 +115,5 @@ Feature: The observer fits a narrow window
       | Bindings    | 390   |
       | Growth      | 390   |
       | Routes      | 390   |
+      | Modules     | 390   |
       | Audit       | 390   |

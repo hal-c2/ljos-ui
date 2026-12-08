@@ -72,6 +72,7 @@ gallery:reference|dry||needs Qt 6 (qml6) and the corpus; CI's scheduled gallery 
 gallery:run|run|--list|
 install|dry|--root @tmp@/install|a release build of ljos, minutes long; build runs the same code in debug
 lottie|run|--check|
+lottie:conformance|run|--feature rectangle|
 mcp|stdio||
 oxc:check|dry||a scratch build of the newest oxc_parser release, minutes long
 oxc:diff|run|--brief|

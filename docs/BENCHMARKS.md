@@ -361,6 +361,8 @@ the toolkit it asks for. `--report` says what that program weighs and where:
 ```sh
 mise run bundle bench/hello --report             # the small profile, for this machine
 mise run bundle path/to/app --report --profile release
+mise run bundle path/to/app --report --dylib     # a set: the program, the shared runtime, libstd
+mise run bundle path/to/app --dylib --with lottie # and lib/ljos/libljos_lottie.so, loaded on import
 mise run bench:size                              # the minimal app and two corpus apps, as a table
 mise run bench:size --check                      # the minimal app against its budget
 mise run bench:size --update                     # write a new budget (say why in the commit)
@@ -386,6 +388,17 @@ compiler and the `strip` and `nm` it used. A program stripped by `strip` may dif
 from one cargo's linker stripped. Compare reports made the same way. `--report` reads ELF programs
 (Linux and Android); with `--target` it uses the target's own `strip` and `nm`
 (`aarch64-linux-gnu-strip`, say), or LLVM's, or `NM` and `STRIP`.
+
+**A set.** `--dylib` builds the program against the shared runtime (`ljos_dylib`, the `dylib`
+profile: `release` without LTO, which cannot cross a shared library) and lays out
+`<out>/bin/<name>` beside `<out>/lib/libljos_dylib<hash>.so` and `<out>/lib/libstd<hash>.so`, the
+files the program needs, each stripped (docs/research/15-runtime-modules.md, step D1). A module
+that is a library of its own (`--with lottie`) goes into `<out>/lib/ljos/` (`libljos_lottie.so`),
+and `<out>/lib/ljos/modules.json` names the modules the runtime may load, with the set's id; every
+set has one, empty when it has no modules (step D2). With
+`--report` each file gets a report in `<out>.size/`, and `<out>.size.json` holds their total. A set
+is weighed whole: its program alone is small because the runtime is shared, and what the set costs
+is the sum, spread over the programs that load it. Linux only so far.
 
 **What `bench:size` builds.** The `small` profile (fat LTO, one codegen unit, `opt-level = "s"`),
 for this machine, of:
@@ -1351,7 +1364,7 @@ As before, PSS and peak follow the page cache.
   is done from the pixels already kept, as soon as the picture comes and whenever the item's size
   or fill mode changes, so nothing is fetched or decoded again. In rssnews a row's width follows
   its picture's size, so the row has no size when the picture comes.
-  `features/items/image-kept-size.feature` and four tests in `ljos_quick/tests/image.rs` count the
+  `features/items/image-kept-size.feature` and four tests in `ljos_quick/tests/it/image.rs` count the
   bytes kept.
 - **Pixels once drawn.** A picture that can be made again from fewer bytes than its pixels lets
   them go once it is a texture. A file is read again; registered, `data:` and fetched bytes are kept
@@ -1420,7 +1433,7 @@ for 5 s, while the pool threads decoded at 5–9 cores; RSS peaked at 404 MB.
   For a still picture over 512 × 512 with no `sourceSize`, Ljós reads only the header; the
   Image is Ready with its size at once, as in Qt. The pixels are decoded on the pool and painted
   when they come. A broken body turns the Image to Error when its decode comes back.
-  `features/items/image-decoded-aside.feature`, and a test in `ljos_quick/tests/image.rs`.
+  `features/items/image-decoded-aside.feature`, and a test in `ljos_quick/tests/it/image.rs`.
 - **Decoded at the drawn size.** The decode asks for the size the item is drawn at, the limit
   "Pictures kept at the size they are drawn" uses, so the whole picture is not kept, not even for
   a moment. photosurface draws each picture inside a frame scaled down to about 200 px, so the drawn
@@ -1576,7 +1589,7 @@ run with a log. photosurface asks for no large picture before its first frame an
   large local pictures that wait for that, and waits for their decodes, at most 150 ms for the
   first frame and 50 ms for a later one. It sleeps on the store's condition variable, which each
   result wakes. `features/items/image-decoded-aside.feature` ("The first frame waits a moment
-  for a large picture") and a test in `ljos_quick/tests/image.rs`.
+  for a large picture") and a test in `ljos_quick/tests/it/image.rs`.
 - **Asked for once laid out.** A first try asked for the pixels when the source was set, before
   the item had its size or the scene had told the store its view. That decoded the whole picture
   for a moment, and the peak while starting rose to 120 MiB (JPEG) and 143 MiB (PNG). Asked for
@@ -2095,7 +2108,7 @@ from the corpus's shader (the corpus has none, so without it qml6 draws no backd
 **DECISIONs.**
 - 50 ms: 100 ms saved no CPU and showed the last picture later.
 - No feature scenario: frames presented are not visible from QML and no step counts them;
-  Rust tests in `ljos_shell` (`gl_shader`) and `ljos_egui` (`tests/image.rs`) cover both.
+  Rust tests in `ljos_shell` (`gl_shader`) and `ljos_egui` (`tests/it/image.rs`) cover both.
 
 **What is left.** Not drawing what opaque pictures above hide (Qt's opaque pass does this).
 
@@ -3931,7 +3944,7 @@ with one spike to 92. Each cell lists three runs, in ms of CPU over the bench wi
 Under this load the wall-clock CPU moves by up to 2× between runs of one build, so it cannot
 tell the builds apart. The CPU work is compared below by instructions counted under callgrind.
 
-- **Scroll copies, pixel for pixel.** `ljos_bdd/tests/scroll_copies.rs` scrolls a clipped
+- **Scroll copies, pixel for pixel.** `ljos_bdd/tests/it/scroll_copies.rs` scrolls a clipped
   ListView and a Flickable fourteen times, once with the copies on and once with
   `LJOS_SCROLL_COPIES=off`, and compares the windows. The scenario is
   `features/window/scroll-pixels.feature`.
@@ -4146,7 +4159,7 @@ Material object look up its values again. Opening the alarm dialog makes many of
 time, so its cost grew with the square of what it made. A new object now changes nothing for
 the others; what an author gives it still reaches the items below by the write that gives it.
 `features/controls/material-made-later.feature` pins this, and
-`material_items_made_one_by_one_cost_what_each_costs` in `crates/ljos_controls/tests/controls.rs`
+`material_items_made_one_by_one_cost_what_each_costs` in `crates/ljos_controls/tests/it/controls.rs`
 counts the effects for 40 and 80 rows. The dialog's open went from 40 M to 22 M instructions
 (129 M to 110 M for the whole run).
 
@@ -5091,7 +5104,7 @@ The cause was in `ljos_controls`' palette inheritance:
   news to the rest of the scene.
 - **The plain items below are handed only the role that changed.**
 
-`a_bound_colour_that_changes_costs_what_is_below_it` (`crates/ljos_controls/tests/controls.rs`)
+`a_bound_colour_that_changes_costs_what_is_below_it` (`crates/ljos_controls/tests/it/controls.rs`)
 pins this. A switch beside 80 buttons ran 181 effects before, against 41 beside 10. The
 scenario in `features/controls/control-look-later.feature` checks against qml6 that the colours
 still reach the controls and plain items below.
@@ -5141,7 +5154,7 @@ bound colours, 3 `Menu`s of 4 items with 3 bound colours each, 40 `Button`s and 
 - **Frozen values are made once.** A colour or font that comes back across the JS boundary
   reuses one of the last four values made for that kind.
 
-`colours_bound_on_menus_cost_what_each_menu_holds` (`crates/ljos_controls/tests/controls.rs`)
+`colours_bound_on_menus_cost_what_each_menu_holds` (`crates/ljos_controls/tests/it/controls.rs`)
 pins the count. With 8 menus, the first switch went from 1022 effects to 368, and every later
 switch runs 368.
 
@@ -6956,7 +6969,7 @@ DECISIONs:
   entries of a frame one by one. Otherwise a frame that kept 3072 would hold them all
   until they aged out.
 - No Gherkin scenario: nothing a QML application can observe changes. The Rust tests in
-  `crates/ljos_text/tests/cache.rs` cover reuse, identical layouts, bounds, ageing and
+  `crates/ljos_text/tests/it/cache.rs` cover reuse, identical layouts, bounds, ageing and
   font changes.
 
 ### B27 (H2): the scene item record, and anchors only where a line is given (2026-10-26)
@@ -7811,7 +7824,7 @@ records these reads:
 | 400 | 330,004 | 5,644 |
 
 The test is `showing_a_column_reads_its_rows_once_not_once_per_row` in
-`ljos_quick/tests/scene.rs`.
+`ljos_quick/tests/it/scene.rs`.
 
 | Panel toggle, 8 clicks in 8 s, GPU sandbox | Ljós before | Ljós after | qml6 |
 |---|---:|---:|---:|
@@ -7872,7 +7885,7 @@ out at once:
 
 In frame_profile, the transcript's passes over 80 animated frames fell from 147 to 81. The
 pin is `a_view_a_moving_width_reaches_lays_its_rows_out_once_a_frame` in
-`ljos_quick/tests/views.rs`, which records one pass per frame and none for the tabs. Before
+`ljos_quick/tests/it/views.rs`, which records one pass per frame and none for the tabs. Before
 the fix, one frame took 28 passes.
 
 | Panel toggle, 8 clicks in 8 s, GPU sandbox | Ljós before | Ljós after | qml6 |
@@ -8286,7 +8299,7 @@ nothing new. Two commits:
   the pass came half a frame early, found the frame due, and asked again for what was left,
   so the view ran passes at once until the animation's time.
   `a_host_that_waits_as_long_as_asked_runs_an_animation_at_its_rate`
-  (crates/ljos_egui/tests/view.rs) counted 200 passes in 8.5 ms. The view now asks at the
+  (crates/ljos_egui/tests/it/view.rs) counted 200 passes in 8.5 ms. The view now asks at the
   frame's time, and the shell, which waits for the display after it wakes, wakes early by the
   same half frame itself (`wake_for_display` in crates/ljos_shell/src/desktop/slot.rs, pinned
   by `the_next_frame_is_woken_for_before_the_display_draws_it`). In that test the same host

@@ -1,36 +1,42 @@
 name: ci
 
+# Two tiers, as in hal-c2. A pull request runs the quick tier: what its change reaches
+# (scripts/ci_changes.py), less the phone and tasks:smoke (unless it changes the tasks). A push
+# to main runs only `cache`: its change ran on its pull request. The heavy tier is the main
+# check: every three hours on what changed since `verified`, the last main commit that passed
+# it, and nightly on everything with the jobs that need Qt (qt-types, gallery). A pass moves
+# `verified` to the commit it checked; a failure opens an issue labelled `main-check` (or
+# comments on the open one) naming the failed jobs and the commits since `verified`
+# (scripts/main-check.sh). Main's ruleset requires the quick tier's jobs by name: a job
+# `changes` skips reports as passed.
 on:
   push:
     branches: [main]
   pull_request:
-  # The gallery ratchet needs qml6 for its reference pictures, and the tests that hold Ljós's
-  # types to Qt's description need an installed Qt, so both run nightly.
+  # GitHub's merge queue, should main's ruleset turn one on: a queued group runs what its
+  # change since main reaches, as a pull request does. Without a queue nothing sends it.
+  merge_group:
   schedule:
+    # Everything. The gallery ratchet needs qml6 for its reference pictures, and the tests that
+    # hold Ljós's types to Qt's description need an installed Qt, so both run only here.
     - cron: "17 3 * * *"
-  # The nightly jobs, on demand: after a change to them, or to see whether a fix holds.
+    # The main check of what changed since `verified` (scripts/main-check-base.sh).
+    - cron: "47 */3 * * *"
+  # The nightly run, on demand: after a change to it, or to see whether a fix holds.
   workflow_dispatch:
     inputs:
       base:
         description: "Run only what the change since this revision reaches, as a pull request would; empty runs everything"
         default: ""
 
-# A newer push replaces the older run, on a pull request and on main alike. Hosted runners can
-# queue for hours (on 2026-11-20 each stage of a main run waited hours, and main runs took
-# 6.5 h or more), so keeping every merge's run to its end only lengthens the line. A push to
-# main runs everything (`--mode full` below), so the newest commit's verdict covers the merges
-# before it, and a break one of them brought in turns the newest run red. That is why push runs
-# share one group per branch rather than one per commit. The running run is cancelled too, not
-# only the waiting one: runners are what is short, and a run of a superseded commit holds them
-# from the newest run and from pull requests. While merges land faster than a run takes, main
-# has no finished verdict and the cache is not saved; each merge was green on its pull request,
-# and the last merge of a burst runs to its end and saves the cache. A rerun gets a group of
-# its own, so rerunning an older commit cannot cancel the newest run. Scheduled and dispatched
-# runs keep a group per commit and no push cancels them: a push must not cut the nightly jobs
-# short. A run of theirs that has started runs to its end; one still waiting gives way to a
-# newer one of the same commit.
+# Main checks (the schedules and a dispatch) run one at a time, and a waiting one gives way to
+# the next; one that has started runs to its end, so nothing cuts the nightly jobs short. A
+# newer push replaces the older run on a pull request, and on main, where a run only builds
+# the cache and the newest is the one worth saving. A rerun of a push gets a group of its own,
+# so rerunning an older commit cannot cancel the newest run. A merge group is the queue's to
+# cancel.
 concurrency:
-  group: ci-${{ github.event_name }}-${{ github.event_name == 'push' && (github.run_attempt == 1 && github.ref || github.run_id) || github.event.pull_request.number || github.sha }}
+  group: ${{ contains(fromJSON('["schedule","workflow_dispatch"]'), github.event_name) && 'ci-main-check' || format('ci-{0}-{1}', github.event_name, github.event_name == 'push' && (github.run_attempt == 1 && github.ref || github.run_id) || github.event.pull_request.number || github.ref) }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' || github.event_name == 'push' }}
 
 permissions:
@@ -50,11 +56,15 @@ env:
   LJOS_QT_TYPES: none
 
 jobs:
-  # What the change can reach (scripts/ci_changes.py): a pull request runs that, main, the
-  # nightly run and a dispatch run everything.
+  # What the change can reach (scripts/ci_changes.py): a pull request and a merge group run
+  # that, the main check what changed since `verified`; the nightly run and a dispatch run
+  # everything, and a push to main nothing.
   changes:
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    permissions:
+      contents: read
+      issues: read # whether a main check already reported this commit failing
     outputs:
       full: ${{ steps.plan.outputs.full }}
       clippy: ${{ steps.plan.outputs.clippy }}
@@ -66,32 +76,49 @@ jobs:
       features: ${{ steps.plan.outputs.features }}
       acceptance: ${{ steps.plan.outputs.acceptance }}
       phone: ${{ steps.plan.outputs.phone }}
+      docs: ${{ steps.plan.outputs.docs }}
+      tasks: ${{ steps.plan.outputs.tasks }}
+      skip: ${{ steps.since.outputs.mode == 'skip' }}
     steps:
       # A pull request is checked out as its merge with the base, whose first parent is the base.
-      # A dispatch with a base needs the history back to it.
+      # A merge group, a main check and a dispatch with a base need the history back to theirs.
+      # The full history is '0', quoted: a bare 0 is falsy, and `&& 0 || 2` always gives 2.
       - uses: actions/checkout@v5
         with:
-          fetch-depth: ${{ inputs.base != '' && 0 || 2 }}
+          fetch-depth: ${{ (inputs.base != '' || github.event_name == 'merge_group' || github.event_name == 'schedule') && '0' || 2 }}
           persist-credentials: false
+      - id: since
+        if: github.event_name == 'schedule' && github.event.schedule != '17 3 * * *'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: scripts/main-check-base.sh | tee -a "$GITHUB_OUTPUT"
       # The image's own cargo reads the workspace's shape; no toolchain is installed for it.
+      # Naming the shell turns on pipefail: a failed script is not tee's success, with no
+      # outputs and every job skipped.
       - id: plan
         shell: bash
         env:
           EVENT: ${{ github.event_name }}
           BASE: ${{ inputs.base }}
+          QUEUE_BASE: ${{ github.event.merge_group.base_sha }}
+          SINCE: ${{ steps.since.outputs.mode }}
+          VERIFIED: ${{ steps.since.outputs.base }}
         run: |
-          if [ "$EVENT" = pull_request ]; then
-            mode=(--mode pr --base HEAD^1)
-          elif [ -n "$BASE" ]; then
-            mode=(--mode pr --base "$BASE")
-          else
-            mode=(--mode full)
-          fi
+          case "$EVENT:$SINCE" in
+            pull_request:*) mode=(--mode pr --base HEAD^1) ;;
+            merge_group:*) mode=(--mode pr --base "$QUEUE_BASE") ;;
+            push:* | schedule:skip) mode=(--mode none) ;;
+            schedule:check) mode=(--mode pr --base "$VERIFIED") ;;
+            *) if [ -n "$BASE" ]; then mode=(--mode pr --base "$BASE"); else mode=(--mode full); fi ;;
+          esac
           python3 scripts/ci_changes.py "${mode[@]}" | tee -a "$GITHUB_OUTPUT"
 
   # Links and the scripts CI runs: no build, so every run has them. The task a person runs
   # (mise run ci:test), with mise but none of its tools: nothing here compiles.
   docs:
+    needs: changes
+    if: needs.changes.outputs.docs == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -105,8 +132,11 @@ jobs:
 
   # Every mise task in a quick, non-interactive mode (mise-tasks/tasks/smoke), on a checkout
   # set up as a fresh clone is: a task that no longer runs turns this red. It leaves the
-  # checkout as it found it.
+  # checkout as it found it. The heavy tier: every main check runs it, as any change can break
+  # a task; a pull request only when it changes the tasks.
   tasks-smoke:
+    needs: changes
+    if: needs.changes.outputs.tasks == 'true' || (github.event_name == 'schedule' && needs.changes.outputs.skip != 'true')
     runs-on: ubuntu-latest
     timeout-minutes: 60
     steps:
@@ -231,7 +261,21 @@ jobs:
             --bin features-lint --example packed_log
           cp target/debug/ljos target/debug/ljos-fuzz target/debug/features-lint \
             target/debug/examples/packed_log "$RUNNER_TEMP/bin/"
+          # The set runtime-modules.feature reads and runs: a program, the shared runtime and
+          # Rust's standard library, built as one ships. A debug runtime builds no faster and
+          # weighs 2.5 times as much in the artifact every shard downloads.
+          mise-tasks/bundle examples/packed-app/qml --dylib --out "$RUNNER_TEMP/bin/set/packed-app"
           ls -la "$RUNNER_TEMP/bin"
+      # Its module scenarios build a program from each scenario's own files, which a shard
+      # with no Rust cannot: they run here first, and keep their programs for the shard.
+      - if: contains(needs.changes.outputs.features, 'runtime-modules.feature')
+        run: bash mise-tasks/features/run --backend ljos features/tooling/runtime-modules.feature
+        env:
+          LJOS_BDD_FEATURES_BIN: ${{ runner.temp }}/bin/features
+          LJOS_BIN: ${{ runner.temp }}/bin/ljos
+          LJOS_PACKED_LOG_BIN: ${{ runner.temp }}/bin/packed_log
+          LJOS_DYLIB_SET: ${{ runner.temp }}/bin/set/packed-app
+          LJOS_DYLIB_PROGRAMS_OUT: ${{ runner.temp }}/bin/programs
       - uses: actions/upload-artifact@v4
         with:
           name: features-bin
@@ -281,8 +325,9 @@ jobs:
         with:
           rust: "false"
       # A scenario that runs past its deadline (features/README.md) ends the shard and is named.
+      # The artifact drops file modes: the programs, the set's among them, are made runnable again.
       - run: |
-          chmod +x "$RUNNER_TEMP"/bin/*
+          chmod +x "$RUNNER_TEMP"/bin/* "$LJOS_DYLIB_SET"/bin/*
           read -ra files <<< "$FILES"
           bash mise-tasks/features/run --backend ljos "${files[@]}"
         env:
@@ -291,6 +336,8 @@ jobs:
           LJOS_BIN: ${{ runner.temp }}/bin/ljos
           LJOS_FUZZ_BIN: ${{ runner.temp }}/bin/ljos-fuzz
           LJOS_PACKED_LOG_BIN: ${{ runner.temp }}/bin/packed_log
+          LJOS_DYLIB_SET: ${{ runner.temp }}/bin/set/packed-app
+          LJOS_DYLIB_PROGRAMS: ${{ runner.temp }}/bin/programs
 
   # External acceptance suites (acceptance/README.md): the in-repo example proves the
   # mechanism; both tasks read a fixture in this repository and need no Qt.
@@ -311,10 +358,12 @@ jobs:
   # phone, which no desktop job reaches. features:android builds and installs the scenario
   # application with its inspector, then runs each scenario's QML over it. The runner's Android
   # SDK goes with the setup action, so the SDK, the NDK, the JDK and Gradle are installed after
-  # it. On a failure the phone's log, its screen and the application's fault are kept.
+  # it. On a failure the phone's log, its screen and the application's fault are kept. The
+  # heavy tier: the main check runs it when what changed reaches it, a pull request never
+  # (android-bindings builds the Android code there).
   phone:
     needs: changes
-    if: needs.changes.outputs.phone == 'true'
+    if: needs.changes.outputs.phone == 'true' && github.event_name != 'pull_request' && github.event_name != 'merge_group'
     runs-on: ubuntu-latest
     timeout-minutes: 90
     steps:
@@ -378,11 +427,10 @@ jobs:
       - run: df -h /
         if: always()
 
-  # Builds what the other jobs build, on main, and saves it as the cache they restore. It
-  # gates nothing: on main every other job builds the same things and checks them.
+  # Builds what the other jobs build, on main, and saves it as the cache they restore: what a
+  # push to main runs. It gates nothing: the main check builds the same things and checks them.
   cache:
-    # A dispatch with a `base` is a subset run, like a pull request's.
-    if: github.event_name != 'pull_request' && inputs.base == ''
+    if: github.event_name == 'push'
     runs-on: ubuntu-latest
     timeout-minutes: 60
     steps:
@@ -404,29 +452,12 @@ jobs:
       - run: df -h /
         if: always()
 
-  # The one check a branch rule names: it passes when each job the change needed passed, and
-  # the jobs it did not need were left out.
-  ci-ok:
-    if: always()
-    needs: [changes, docs, tasks-smoke, clippy, android-bindings, test, features-build, lint, features, acceptance, phone]
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    steps:
-      - env:
-          NEEDS: ${{ toJSON(needs) }}
-        run: |
-          echo "$NEEDS" | jq -r 'to_entries[] | "\(.key): \(.value.result)"'
-          # `changes` decides what is left out, so it must have run; the rest passed or were left out.
-          echo "$NEEDS" | jq -e '
-            .changes.result == "success"
-            and ([.[] | .result] | all(. == "success" or . == "skipped"))' > /dev/null
-
   qt-types:
     # The gates of `clippy`, `test` and `features`, in a build that reads QML against a table of
     # Qt's types. It is where the tests run that compare Ljós's types with Qt's description of
     # them (they print `SKIPPED` in the `test` shards), and where a type Qt has and Ljós lacks is
     # told from a slip.
-    if: github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.base == '')
+    if: github.event.schedule == '17 3 * * *' || (github.event_name == 'workflow_dispatch' && inputs.base == '')
     runs-on: ubuntu-latest
     timeout-minutes: 120
     env:
@@ -463,7 +494,7 @@ jobs:
 
   gallery:
     # Needs the corpus/qtdoc submodule and qml6 (a black box, offscreen). See corpus/README.md.
-    if: github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.base == '')
+    if: github.event.schedule == '17 3 * * *' || (github.event_name == 'workflow_dispatch' && inputs.base == '')
     runs-on: ubuntu-latest
     timeout-minutes: 120
     env:
@@ -536,3 +567,39 @@ jobs:
           name: fuzz-repros
           path: ${{ runner.temp }}/fuzz
           if-no-files-found: ignore
+
+  # The main check's verdict (scripts/main-check.sh), read from the jobs it needs: a pass moves
+  # `verified` to the commit it checked and closes the open `main-check` issue, a failure opens
+  # it or comments on it. Not an aggregate a ruleset waits on: it runs only on main's schedules
+  # and a dispatch that runs everything, and only when the main check looked at something.
+  # The gallery stays out of the verdict: its fuzzing explores and its ratchet waits on qml6,
+  # neither is a commit of main breaking, and a red nightly run still shows it.
+  main-check:
+    needs: [changes, docs, tasks-smoke, clippy, android-bindings, test, features-build, lint, features, acceptance, phone, qt-types]
+    if: ${{ !cancelled() && (github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.base == '')) && github.ref == 'refs/heads/main' && needs.changes.outputs.skip != 'true' }}
+    # Reports one at a time, none cancelled: each reads `verified` and the open issue after the
+    # last one wrote them, so a rerun of an older run never files what a newer pass fixed. Only
+    # this job waits; the builds before it keep their own groups. `queue: max` keeps every waiting
+    # report (up to 100): a group otherwise holds one pending job, and the next to arrive cancels
+    # it, so a rerun of an older commit could drop a newer failure's report.
+    concurrency:
+      group: main-check-report
+      cancel-in-progress: false
+      queue: max
+    permissions:
+      actions: read # the failed jobs
+      contents: write # moving `verified`
+      issues: write
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          sparse-checkout: scripts
+          persist-credentials: false
+      - run: scripts/main-check.sh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          NEEDS: ${{ toJSON(needs) }}
+          RUN_ID: ${{ github.run_id }}
+          RUN_ATTEMPT: ${{ github.run_attempt }}

@@ -1,0 +1,29 @@
+[package]
+name = "ljos_compiler_module"
+description = "The QML compiler as a library of a set (lib/ljos/libljos_compiler.so): a program its users change loads it when their first file comes (docs/research/15-runtime-modules.md, D4)"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+# A Rust dylib against the shared runtime, as ljos_lottie_module is: `ljos`
+# and what is under it come from libljos_dylib, so only the compiler, the
+# parser and the reload driver are in this file. `bundle --dylib --with
+# user-qml` builds it in the same cargo run as the program, which gives
+# both the same runtime; the program and the runtime then have
+# `user-qml-module`, and link none of these.
+[lib]
+crate-type = ["dylib"]
+test = false
+doctest = false
+
+[dependencies]
+ljos_dylib = { path = "../ljos_dylib", default-features = false }
+ljos_dev = { path = "../ljos_dev" }
+ljos_oracle = { path = "../ljos_oracle" }
+ljos_styles = { path = "../ljos_styles" }
+
+[lints]
+workspace = true

@@ -17,6 +17,8 @@ rust = { version = "1.98.1", components = "rustfmt,clippy", targets = "wasm32-un
 "github:nextest-rs/nextest" = "cargo-nextest-0.9.151"
 # Generates and tests editors/tree-sitter-ljos (mise run editors:check): the version that wrote its src/, which the check compares byte for byte.
 "aqua:tree-sitter/tree-sitter" = "0.26.9"
+# What the main check's scripts filter gh's answers with, and their tests (mise run ci:test).
+jq = "1.8.1"
 
 [env]
 CARGO_TERM_COLOR = "always"

@@ -18,7 +18,7 @@ Anchoring opposite edges resizes the item: an anchored `right` or `bottom` edge 
 
 `anchors.centerIn` places an item's centre on its target's centre and snaps the position to whole pixels by default. Set `anchors.alignWhenCentered: false` when you want to keep a fractional coordinate.
 
-```qml
+```ljos
 import Ljos.Ui
 
 Item {
@@ -56,11 +56,11 @@ Avoid these anchor pitfalls:
 
 ## Row and Column
 
-`Row` places its visible, non-empty children one after another along the x axis—from left to right by default, or from right to left when `layoutDirection` is `Qt.RightToLeft` (check `effectiveLayoutDirection` to read the resolved direction). `Column` places its visible, non-empty children down the y axis. Hidden children and children with zero size along the positioner's axis stay where they are.
+`Row` places its visible, non-empty children one after another along the x axis—from left to right by default, or from right to left when `layoutDirection` is `Direction.RightToLeft`. `Column` places its visible, non-empty children down the y axis. Hidden children and children with zero size along the positioner's axis stay where they are.
 
 Both `Row` and `Column` accept `spacing` between children and `padding` (`leftPadding`, `rightPadding`, `topPadding`, `bottomPadding`) around them, and size themselves to their positioned children, spacing and padding. When a child grows, the positioner lays out again.
 
-```qml
+```ljos
 import Ljos.Ui
 import Ljos.Layout
 
@@ -95,7 +95,7 @@ Watch how the cross-axis coordinate and attached properties work:
 
 `Flow` places its children side by side (`flow: Flow.LeftToRight` by default) and starts a new line when the next child does not fit the width. With `flow: Flow.TopToBottom`, it wraps at `height` instead and fills each column before starting the next.
 
-```qml
+```ljos
 import Ljos.Ui
 import Ljos.Layout
 
@@ -112,25 +112,44 @@ The first two boxes share the first line. The third does not fit beside them ins
 
 Keep in mind:
 - A `Flow` with no `width` set stays on one line, and its implicit width is the sum of its visible children and spacing.
-- With `layoutDirection: Qt.RightToLeft`, `Flow` starts each line at the right inside its padding, and re-wraps whenever its width changes.
+- With `layoutDirection: Direction.RightToLeft`, `Flow` starts each line at the right inside its padding, and re-wraps whenever its width changes.
 
 ## Grid
 
-`Grid` arranges its children into `columns` and `rows` with `padding` (`leftPadding`, `rightPadding`, `topPadding`, `bottomPadding`) around the cells. If neither `columns` nor `rows` is set, `Grid` uses four columns; if only `rows` is set, the number of columns follows from the number of children. With `flow: Grid.TopToBottom` (instead of `Grid.LeftToRight`), it fills column by column.
+`Grid` arranges its children into `columns` and `rows` with `padding` (`leftPadding`, `rightPadding`, `topPadding`, `bottomPadding`) around the cells. If neither `columns` nor `rows` is set, `Grid` puts all its children in one row (four columns in Qt's QML); if only `rows` is set, the number of columns follows from the number of children. With `flow: Grid.TopToBottom` (instead of `Grid.LeftToRight`), it fills column by column.
 
-`spacing` sets the gap between cells in both directions, while `rowSpacing` and `columnSpacing` override it for rows or columns. Within each cell, `horizontalItemAlignment` (`Grid.AlignLeft`, `Grid.AlignRight`, `Grid.AlignHCenter`) and `verticalItemAlignment` (`Grid.AlignTop`, `Grid.AlignBottom`, `Grid.AlignVCenter`) align each child. In a right-to-left `Grid`, columns count from the right and horizontal alignment flips (`effectiveHorizontalItemAlignment` reads `Grid.AlignRight`).
+`spacing` sets the gap between cells in both directions, while `rowSpacing` and `columnSpacing` override it for rows or columns. Within each cell, `horizontalItemAlignment` (`Align.Left`, `Align.Right`, `Align.HCenter`) and `verticalItemAlignment` (`Align.Top`, `Align.Bottom`, `Align.VCenter`) align each child (`Grid.Align*` in Qt's QML). In a right-to-left `Grid`, columns count from the right and horizontal alignment flips.
 
-```qml
-import QtQuick
+```ljos
+import Ljos.Ui
+import Ljos.Layout
 
 Grid {
-    columns: 2; spacing: 3; rowSpacing: 7
-    horizontalItemAlignment: Grid.AlignHCenter
-    verticalItemAlignment: Grid.AlignBottom
-    Rectangle { width: 40; height: 10; color: palette.accent }
-    Rectangle { width: 30; height: 20; color: palette.accent }
-    Rectangle { width: 45; height: 25; color: palette.accent }
-    Rectangle { width: 55; height: 31; color: palette.accent }
+    columns: 2
+    spacing: 3
+    rowSpacing: 7
+    horizontalItemAlignment: Align.HCenter
+    verticalItemAlignment: Align.Bottom
+    Rectangle {
+        width: 40
+        height: 10
+        fill: palette.accent
+    }
+    Rectangle {
+        width: 30
+        height: 20
+        fill: palette.accent
+    }
+    Rectangle {
+        width: 45
+        height: 25
+        fill: palette.accent
+    }
+    Rectangle {
+        width: 55
+        height: 31
+        fill: palette.accent
+    }
 }
 ```
 

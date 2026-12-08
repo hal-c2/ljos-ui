@@ -13,6 +13,11 @@
         budget instead.
     size_report.py table REPORT...
         A Markdown table of several reports, for docs/BENCHMARKS.md.
+    size_report.py total REPORT... --json FILE [--name N]
+        The weight of a set of files that ship together (`bundle --dylib`: a
+        program, the shared runtime and the standard library), one report
+        each: their sizes and the sum. FILE gets it as JSON, with the sum in
+        `bytes`, so `check` holds a set to a budget as it does one program.
 
 Each symbol is charged to the first crate in its demangled path that is not
 the standard library's or a container's (`core`, `alloc`, `std`, `hashbrown`,
@@ -395,6 +400,53 @@ def stripped_bytes(report: dict, path: str) -> int:
     return size
 
 
+# ---------------------------------------------------------------- a set
+
+
+def total(paths: list[str], *, name: str | None = None) -> dict:
+    """The reports of the files of one set, and their sum. They must be of
+    one build: a sum across profiles or machines means nothing."""
+    if not paths:
+        raise Failure("a total needs at least one report")
+    reports = [(path, load(path, "report")) for path in paths]
+    first_path, first = reports[0]
+    for path, r in reports[1:]:
+        for key in ("profile", "target"):
+            if r.get(key) != first.get(key):
+                raise Failure(
+                    f"{path} was built for the {r.get(key)} {key} and {first_path} for {first.get(key)}: "
+                    f"a set's files are of one build"
+                )
+    files = {}
+    sums = {"stripped": 0, "gzip9": 0, "unstripped": 0}
+    for path, r in reports:
+        b = r.get("bytes") if isinstance(r.get("bytes"), dict) else {}
+        stripped_bytes(r, path)
+        files[r.get("name", path)] = {k: b.get(k, 0) for k in sums}
+        for k in sums:
+            sums[k] += b.get(k, 0)
+    return {
+        "format": FORMAT,
+        "name": name or first.get("name", first_path),
+        "profile": first.get("profile"),
+        "target": first.get("target"),
+        "rustc": first.get("rustc"),
+        "bytes": sums,
+        "files": files,
+    }
+
+
+def render_total(report: dict) -> str:
+    b = report["bytes"]
+    width = max(len(k) for k in report["files"])
+    lines = [f"{report['name']} ({report['profile']} profile, {report['target']}), stripped and under gzip -9"]
+    for name, sizes in report["files"].items():
+        lines.append(f"  {name:<{width}}  {mb(sizes['stripped']):>10}  {mb(sizes['gzip9']):>10}  "
+                     f"{share(sizes['stripped'], b['stripped'])}")
+    lines.append(f"  {'the set':<{width}}  {mb(b['stripped']):>10}  {mb(b['gzip9']):>10}")
+    return "\n".join(lines)
+
+
 # ---------------------------------------------------------------- budget
 
 
@@ -509,6 +561,10 @@ def main(argv: list[str] | None = None) -> int:
     chk.add_argument("--update", action="store_true", help="write the report's size into the budget")
     tab = commands.add_parser("table", help="a Markdown table of reports")
     tab.add_argument("reports", nargs="+")
+    tot = commands.add_parser("total", help="the sum of the reports of files that ship together")
+    tot.add_argument("reports", nargs="+")
+    tot.add_argument("--json", required=True, help="where the set's size.json goes")
+    tot.add_argument("--name", help="the set's name (default: the first report's)")
     a = parser.parse_args(argv)
     try:
         if a.command == "report":
@@ -528,6 +584,15 @@ def main(argv: list[str] | None = None) -> int:
             ok, said = check(a.report, a.budget)
             print(said, file=sys.stdout if ok else sys.stderr)
             return 0 if ok else 1
+        if a.command == "total":
+            report = total(a.reports, name=a.name)
+            Path(a.json).parent.mkdir(parents=True, exist_ok=True)
+            with open(a.json, "w", encoding="utf-8") as f:
+                json.dump(report, f, indent=1)
+                f.write("\n")
+            print(render_total(report))
+            print(f"\nwritten to {a.json}")
+            return 0
         print(table(a.reports))
         return 0
     except Failure as e:

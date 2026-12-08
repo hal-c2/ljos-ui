@@ -13,7 +13,7 @@ After reading this page, you will be able to make and shade colours, build point
 
 `rgba`, `hsla` and `hsva` make a colour from its components, each between `0` and `1`. A colour's name (`"red"`, `"#336699"`) goes wherever a `color` is expected. `Color.of(c)` takes a colour or a colour's name and gives a colour with methods: `darker(f)`, `lighter(f)`, `tint(t)`, `alpha(a)` and `equals(other)`. A property already typed `color` has those methods itself.
 
-```qml
+```ljos
 import Ljos.Ui
 import Ljos.Core
 
@@ -37,7 +37,7 @@ Rectangle {
 
 `point(x, y)`, `size(w, h)`, `rect(x, y, w, h)`, `vector2d`, `vector3d`, `vector4d`, `quaternion` and `matrix4x4` make the value of their name. `Font.of({ … })` makes a font from its fields, and `Font.families()` lists the families the system has.
 
-```qml
+```ljos
 import Ljos.Ui
 import Ljos.Core
 
@@ -63,7 +63,7 @@ Item {
 
 Three functions go with it. `later(f, …)` calls `f` with the rest of its arguments once the current event has been handled. `url(u)` resolves `u` against the file it is written in. `bind(f)`, assigned to a property, makes the property follow `f` again after an assignment has broken its binding.
 
-```qml
+```ljos
 import Ljos.Ui
 import Ljos.Core
 
@@ -91,7 +91,7 @@ Item {
 
 `Locale.current` is the locale the application runs in, and `Locale.named("de_DE")` is the locale of that name. A locale formats a date or a time with `formatDate`, `formatTime` and `formatDateTime`, given a format such as `"yyyy-MM-dd"`.
 
-```qml
+```ljos
 import Ljos.Ui
 import Ljos.Core
 
@@ -110,7 +110,7 @@ An alignment, a key, a pointer button, a modifier, a cursor and the other keys a
 
 `Align`, `Modifier` and `MouseButton` are sets of flags, combined with `|`. The other enums are plain: a value is one of their keys.
 
-```qml
+```ljos
 import Ljos.Ui
 import Ljos.Core
 

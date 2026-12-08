@@ -1,11 +1,12 @@
 #!/usr/bin/env python3
 """Lint the site's code blocks for Ljós's dialect (docs/DIALECT.md).
 
-An example outside the pages about Qt is written as Ljós writes it: no
-`import Qt…` unless tests/docs_site.txt keeps it in Qt's QML for a gap,
-no `qsTr` and its kin (Ljós translates with t`…`), and the styled
-`Ljos.Controls` rather than `Ljos.Controls.Basic` unless the control is
-not drawn by the style yet. tests/docs_site.rs checks that each example
+An example outside the pages about Qt is written as Ljós writes it and
+labelled `ljos`: no `import Qt…`, no `qsTr` and its kin (Ljós translates
+with t`…`), and the styled `Ljos.Controls` rather than
+`Ljos.Controls.Basic` unless the control is not drawn by the style yet.
+A `qml` block is Qt's QML, there only when tests/docs_site.txt keeps the
+example in it for a gap. tests/it/docs_site.rs checks that each example
 compiles; this checks that it is written in the dialect the site teaches.
 """
 
@@ -26,8 +27,12 @@ COMPAT_PAGES = {"language/porting-from-qt.md"}
 # Every control Basic has is in Ljos.Controls today (DIALECT.md 4.16).
 BASIC_GAPS: dict[str, str] = {}
 
-# The code blocks that are an example's source: QML and its scripts.
-CODE = {"qml", "js", "javascript", "mjs", "ts", "typescript"}
+# The blocks of an example's root and components: Ljós's dialect, and Qt's
+# QML. Both are numbered together, as tests/it/docs_site.rs numbers them.
+MARKUP = {"ljos", "qml"}
+
+# The code blocks that are an example's source: its markup and its scripts.
+CODE = MARKUP | {"js", "javascript", "mjs", "ts", "typescript"}
 
 QT_IMPORT = re.compile(r"^\s*import\s+(Qt[\w.]*)", re.M)
 BASIC_IMPORT = re.compile(r"^\s*import\s+Ljos\.Controls\.Basic\b", re.M)
@@ -51,8 +56,8 @@ def fence(line: str) -> tuple[int, str] | None:
 
 
 def blocks(page: str, text: str) -> list[Block]:
-    """The fenced blocks of a page, the `qml` ones numbered from 1 as
-    tests/docs_site.rs numbers them."""
+    """The fenced blocks of a page, the `ljos` and `qml` ones numbered
+    from 1 as tests/it/docs_site.rs numbers them."""
     lines = text.splitlines()
     out, nth, i = [], 0, 0
     while i < len(lines):
@@ -68,7 +73,7 @@ def blocks(page: str, text: str) -> list[Block]:
         )
         words = info.split()
         tag = words[0] if words else ""
-        if tag == "qml":
+        if tag in MARKUP:
             nth += 1
         out.append(Block(page, i + 1, tag, words[1:], "\n".join(lines[i + 1:end]), nth))
         i = end + 1
@@ -127,7 +132,7 @@ def main() -> int:
         if page in COMPAT_PAGES:
             continue
         text = path.read_text(encoding="utf-8")
-        # tests/docs_site.rs reads backtick fences only, so a `~~~` block
+        # tests/it/docs_site.rs reads backtick fences only, so a `~~~` block
         # would be an example nothing checks or numbers.
         for n in tilde_fences(text):
             problems.append(f"{shown}/{page}:{n}: a `~~~` fence; the site fences its blocks with backticks")
@@ -146,12 +151,12 @@ def main() -> int:
             examples += 1
             key = f"{page}#{block.nth}"
             at = f"{shown}/{page}:{block.line}"
-            if block.tag == "qml":
+            if block.tag in MARKUP:
                 at += f" ({key})"
             qt = QT_IMPORT.search(block.body)
             basic = BASIC_IMPORT.search(block.body)
             if basic:
-                if block.tag == "qml" and key in BASIC_GAPS:
+                if block.tag in MARKUP and key in BASIC_GAPS:
                     seen_basic.add(key)
                 else:
                     problems.append(
@@ -159,15 +164,25 @@ def main() -> int:
                         "import the styled Ljos.Controls"
                     )
             # A gap keeps Qt's imports and Qt's translation, not the Basic style.
+            if block.tag == "ljos" and key in gaps:
+                problems.append(
+                    f"{pending_path.name}: {page} {block.nth} is listed as kept in Qt's QML, "
+                    "but it is labelled `ljos`; label it `qml` or take it off the list"
+                )
             if block.tag == "qml" and key in gaps:
                 if not qt:
                     problems.append(
                         f"{pending_path.name}: {page} {block.nth} is listed as kept in Qt's QML, "
-                        "but it imports no Qt module; take it off the list"
+                        "but it imports no Qt module; label it `ljos` and take it off the list"
                     )
                 continue
             if block.attrs.get("group") in qt_groups:
                 continue
+            if block.tag == "qml":
+                problems.append(
+                    f"{at}: `qml` is Qt's QML; label an example in Ljós's dialect `ljos`, "
+                    "or list the gap that keeps it in Qt's QML in the pending examples"
+                )
             if qt:
                 problems.append(
                     f"{at}: `import {qt.group(1)}` is Qt's; import Ljos.Core, Ljos.Ui, "

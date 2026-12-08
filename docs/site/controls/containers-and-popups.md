@@ -16,8 +16,9 @@ Use container controls to group items, add headers or scroll bars, and switch be
 
 Write this as `Main.ljos` and run `ljos check` on its directory:
 
-```qml
+```ljos
 import Ljos.Ui
+import Ljos.Core
 import Ljos.Layout
 import Ljos.Controls
 
@@ -29,24 +30,24 @@ Column {
         padding: 12
 
         Label {
-            text: "A pane around its content"
+            text: t`A pane around its content`
         }
     }
 
     Frame {
         Label {
-            text: "A frame draws a line round its content"
+            text: t`A frame draws a line round its content`
         }
     }
 
     GroupBox {
-        title: "Options"
+        title: t`Options`
 
         Column {
             spacing: 6
 
             CheckBox {
-                text: "Show hidden files"
+                text: t`Show hidden files`
             }
         }
     }
@@ -65,8 +66,9 @@ By default (`closePolicy`), a non-modal popup closes when the user presses outsi
 
 `Dialog` adds a bold `title` header and a `standardButtons` footer (such as `Dialog.Ok` and `Dialog.Cancel`), starting with `title: ""`, `standardButtons: 0`, and `result: 0`. If a dialog has neither a title nor buttons, neither bar is shown; when closed, neither bar contributes to its size. Calling `accept()` sets `result` to `1`, emits `accepted`, closes the dialog, and emits `closed`; `reject()` does the same with `rejected`, and `done(result)` closes the dialog with any integer `result` you pass.
 
-```qml
+```ljos
 import Ljos.Ui
+import Ljos.Core
 import Ljos.Controls
 
 Item {
@@ -75,20 +77,20 @@ Item {
 
     Dialog {
         id: confirm
-        title: "Delete the file?"
+        title: t`Delete the file?`
         standardButtons: Dialog.Ok | Dialog.Cancel
         modal: true
 
         Label {
-            text: "This cannot be undone."
+            text: t`This cannot be undone.`
         }
 
-        onAccepted: result.text = "Deleted"
-        onRejected: result.text = "Kept"
+        onAccepted: result.text = t`Deleted`
+        onRejected: result.text = t`Kept`
     }
 
     Button {
-        text: "Delete"
+        text: t`Delete`
         onClicked: confirm.open()
     }
 
@@ -100,7 +102,7 @@ Item {
 }
 ```
 
-`Drawer` is a popup that slides in from a window edge (`edge`: `Qt.TopEdge` `1`, `Qt.LeftEdge` `2`, `Qt.RightEdge` `4`, or `Qt.BottomEdge` `8`). Its `position` runs from `0` (hidden) to `1` (fully open), and it is modal by default, dimming the window behind it unless `modal` is false. When `interactive` is true, dragging from within `dragMargin` of the edge pulls the drawer in: releasing a closed drawer before `position` reaches `0.3` snaps it shut, releasing at or past `0.3` opens it, and releasing an open drawer above `0.7` keeps it open.
+`Drawer` is a popup that slides in from a window edge (`edge`: `Edge.Top` `1`, `Edge.Left` `2`, `Edge.Right` `4`, or `Edge.Bottom` `8`). Its `position` runs from `0` (hidden) to `1` (fully open), and it is modal by default, dimming the window behind it unless `modal` is false. When `interactive` is true, dragging from within `dragMargin` of the edge pulls the drawer in: releasing a closed drawer before `position` reaches `0.3` snaps it shut, releasing at or past `0.3` opens it, and releasing an open drawer above `0.7` keeps it open.
 
 ## `TabBar`, `SwipeView`, and `StackView`
 
@@ -110,8 +112,9 @@ In `Ljos.Controls` each tab is as wide as its text instead, from the start of th
 
 `SwipeView` lays out its pages side by side (horizontal and `interactive: true` by default, with configurable `orientation`), sizing each page to the view. Setting `currentIndex` or swiping past the threshold moves to the target page, whereas a short swipe springs back. Binding `currentIndex` between a `TabBar` and a `SwipeView` keeps them in step:
 
-```qml
+```ljos
 import Ljos.Ui
+import Ljos.Core
 import Ljos.Layout
 import Ljos.Controls
 
@@ -125,10 +128,10 @@ Column {
         currentIndex: swipe.currentIndex
 
         TabButton {
-            text: "Inbox"
+            text: t`Inbox`
         }
         TabButton {
-            text: "Sent"
+            text: t`Sent`
         }
     }
 
@@ -140,12 +143,12 @@ Column {
 
         Pane {
             Label {
-                text: "Inbox page"
+                text: t`Inbox page`
             }
         }
         Pane {
             Label {
-                text: "Sent page"
+                text: t`Sent page`
             }
         }
     }
@@ -162,7 +165,7 @@ Column {
 
 On macOS a `MenuBar` is the system's menu bar: it takes no room in its window, and the active window's bar is the one shown. Items titled "About…", "Settings…" or "Preferences…", and "Quit" or "Exit", move to the application menu. macOS lists the application's windows in the menu titled "Window". When that title is translated, say which menu it is with `SystemMenu.role` from `import Ljos`; such a menu is shown even when it has no items of its own:
 
-```qml
+```ljos
 import Ljos.Controls
 import Ljos.Core
 import Ljos
@@ -177,8 +180,9 @@ Menu {
 
 `Qt.labs.platform` has a `MenuBar` of the system's own, with `Menu`, `MenuItem` and `MenuSeparator`, for any window, a plain `Window` too. On macOS it is the system's menu bar, showing the active window's bar. A `MenuItem` takes `text`, `shortcut` (`Ctrl` is Command, `Meta` is Control), `enabled`, `visible`, `checkable`, `checked` and `role`, and emits `triggered` when chosen there. `MenuItem.AboutRole`, `PreferencesRole` and `QuitRole` move an item to the application menu whatever its text, and `NoRole` keeps it in its menu. Its `Menu` takes `SystemMenu.role` as well, to say which menu lists the windows. Where the system has no menu bar of its own, as on Linux and Windows, the bar shows nothing.
 
-```qml
+```ljos
 import Ljos.Ui
+import Ljos.Core
 import Ljos.Controls
 
 Item {
@@ -189,17 +193,17 @@ Item {
         id: fileMenu
 
         MenuItem {
-            text: "New"
-            onTriggered: status.text = "New chosen"
+            text: t`New`
+            onTriggered: status.text = t`New chosen`
         }
         MenuItem {
-            text: "Open"
-            onTriggered: status.text = "Open chosen"
+            text: t`Open`
+            onTriggered: status.text = t`Open chosen`
         }
     }
 
     Button {
-        text: "File"
+        text: t`File`
         onClicked: fileMenu.open()
     }
 
@@ -220,6 +224,6 @@ Item {
 
 ## See also
 
-- [Quick Controls Overview](./overview.md)
+- [Controls Overview](./overview.md)
 - [Windows](./windows.md)
 - [Accessibility](./accessibility.md)

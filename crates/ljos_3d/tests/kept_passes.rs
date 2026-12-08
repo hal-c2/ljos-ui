@@ -1,3 +1,4 @@
+// Kept out of tests/it: the frame counts it reads are the whole process's.
 //! That the post-processing chain keeps what its passes bind from one
 //! frame to the next, and that what it keeps shows what the frame asked
 //! for, not what the last one did.

@@ -31,7 +31,8 @@ T.TextArea {
 
     readonly property bool labelled: placeholderText !== ""
     readonly property bool floating: activeFocus || length > 0 || preeditText !== ""
-    readonly property bool invalid: length > 0 && !acceptableInput
+    // A text area has no validator, so nothing here can tell its text is wrong: the app says so.
+    property bool invalid: false
 
     leftPadding: MaterialTheme.spacingLarge
     rightPadding: MaterialTheme.spacingLarge

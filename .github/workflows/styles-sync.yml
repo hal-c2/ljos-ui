@@ -31,6 +31,8 @@ jobs:
         with:
           persist-credentials: false
           submodules: false
+      # ljos_media depends on filmcraft's crates, so cargo needs them to resolve the workspace.
+      - run: git submodule update --init --depth 1 third_party/filmcraft
       - uses: jdx/mise-action@v3
       - uses: Swatinem/rust-cache@v2
         with:

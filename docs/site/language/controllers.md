@@ -1,13 +1,13 @@
 ---
 title: Controllers
-description: Give an item behaviour by declaring a Controller in it, written as a QML file or as a TypeScript module, and act on its host when it is attached, detached and updated.
+description: Give an item behaviour by declaring a Controller in it, written as a Ljós file or as a TypeScript module, and act on its host when it is attached, detached and updated.
 section: language
 order: 9
 ---
 
 # Controllers
 
-After reading this page, you will be able to write a `Controller` as a QML file or as a TypeScript module, declare it inside the item it acts on, and use its lifecycle: `attached`, `detached` and `updated`.
+After reading this page, you will be able to write a `Controller` as a Ljós file or as a TypeScript module, declare it inside the item it acts on, and use its lifecycle: `attached`, `detached` and `updated`.
 
 ## An item's behaviour, declared in it
 
@@ -20,11 +20,11 @@ Some behaviour belongs to an item without being drawn: it follows the pointer, o
 
 Everything else is what any object has: properties, functions, signals and children. A Controller's state is its properties, read and bound through its id, so there are no rules about the order of calls as React's hooks have.
 
-## A Controller in a QML file
+## A Controller in a Ljós file
 
 A file whose root is `Controller` is a type, named after the file. This one says whether its host is narrower than a width it is given:
 
-```qml file=Breakpoint.ljos group=breakpoint
+```ljos file=Breakpoint.ljos group=breakpoint
 // Breakpoint.ljos
 import Ljos.Core
 
@@ -34,13 +34,21 @@ Controller {
 }
 ```
 
-```qml group=breakpoint
+```ljos group=breakpoint
 import Ljos.Ui
+import Ljos.Core
 
 Rectangle {
     id: page
     width: 480
     height: 240
+    Accessible.role: Accessible.Button
+    Accessible.name: t`Resize`
+    activeFocusOnTab: true
+    Keys.onSpacePressed: page.width = page.width === 480 ? 320 : 480
+    Keys.onReturnPressed: page.width = page.width === 480 ? 320 : 480
+    border.color: palette.highlight
+    border.width: activeFocus ? 2 : 0
     fill: size.compact ? palette.button : palette.base
 
     Breakpoint {
@@ -53,7 +61,7 @@ Rectangle {
     Text {
         color: palette.windowText
         anchors.centerIn: parent
-        text: `${page.width} wide, ${size.compact ? "compact" : "not compact"}: tap to resize`
+        text: size.compact ? t`${page.width} wide, compact: tap to resize` : t`${page.width} wide, not compact: tap to resize`
     }
 }
 ```
@@ -64,7 +72,7 @@ Rectangle {
 
 The gestures of `Ljos.Ui` (`Tap`, `Drag`, `Pinch`, `Hover`, `Wheel` and `Pointer`) are Controllers too: their host is the item they act on. A gesture declared inside a Controller acts on the Controller's host, so a Controller can bundle the gestures of one behaviour. This one moves a viewpoint nearer or further with the wheel and back with a double tap. The view reads the clip planes from it, and they follow the distance through a conditional:
 
-```qml file=Orbit.ljos group=orbit
+```ljos file=Orbit.ljos group=orbit
 // Orbit.ljos
 import Ljos.Core
 import Ljos.Ui
@@ -85,8 +93,9 @@ Controller {
 }
 ```
 
-```qml group=orbit
+```ljos group=orbit
 import Ljos.Ui
+import Ljos.Core
 
 Rectangle {
     width: 320
@@ -98,7 +107,7 @@ Rectangle {
     }
     Text {
         color: palette.windowText
-        text: "at " + orbit.distance.toFixed(1) + ", clip " + orbit.clipNear + " to " + orbit.clipFar
+        text: t`at ${orbit.distance.toFixed(1)}, clip ${orbit.clipNear} to ${orbit.clipFar}`
     }
 }
 ```
@@ -107,7 +116,7 @@ The Controller has no size to keep equal to its host's, as an invisible `Item` f
 
 ## A Controller in a TypeScript module
 
-A `.ts` module exports a Controller made by `controller`, which every module has without an import. It takes the Controller's typed `properties`, its `bindings` (each a function of the host and the Controller, evaluated again when what it reads changes, as a QML binding is) and its lifecycle as functions: `attached`, `detached` and `updated`. `attached` may return a function, which runs when the Controller is detached:
+A `.ts` module exports a Controller made by `controller`, which every module has without an import. It takes the Controller's typed `properties`, its `bindings` (each a function of the host and the Controller, evaluated again when what it reads changes, as a declarative binding is) and its lifecycle as functions: `attached`, `detached` and `updated`. `attached` may return a function, which runs when the Controller is detached:
 
 ```ts file=breakpoint.ts group=module
 // breakpoint.ts
@@ -123,8 +132,9 @@ export const Breakpoint = controller({
 })
 ```
 
-```qml group=module
+```ljos group=module
 import Ljos.Ui
+import Ljos.Core
 import "breakpoint.ts" as Size
 
 Rectangle {
@@ -132,6 +142,13 @@ Rectangle {
     objectName: "page"
     width: 480
     height: 240
+    Accessible.role: Accessible.Button
+    Accessible.name: t`Resize`
+    activeFocusOnTab: true
+    Keys.onSpacePressed: page.width = page.width === 480 ? 320 : 480
+    Keys.onReturnPressed: page.width = page.width === 480 ? 320 : 480
+    border.color: palette.highlight
+    border.width: activeFocus ? 2 : 0
     fill: breakpoint.compact ? palette.button : palette.base
 
     Size.Breakpoint {
@@ -144,12 +161,12 @@ Rectangle {
     Text {
         color: palette.windowText
         anchors.centerIn: parent
-        text: `${page.width} wide, ${breakpoint.compact ? "compact" : "not compact"}: tap to resize`
+        text: breakpoint.compact ? t`${page.width} wide, compact: tap to resize` : t`${page.width} wide, not compact: tap to resize`
     }
 }
 ```
 
-The module form has no `class` and no `this`: `self` is the Controller with its typed properties and bindings, and `host` is its host, an `Item`. A Controller from a module is named in QML through its import, `Size.Breakpoint`, and it is the same native object the QML form makes, so it is read and bound the same way. The checker types both: `width: "wide"` on a `Size.Breakpoint` is ``error: Invalid property assignment: number expected [invalid-assignment]``, and a key that is not one of the five is an error too. `properties` and `bindings` are written in the call, each member as `name: value`, since the Controller is made from the names written there: an object made elsewhere or a spread is an error.
+The module form has no `class` and no `this`: `self` is the Controller with its typed properties and bindings, and `host` is its host, an `Item`. A Controller from a module is named in a `.ljos` or `.qml` file through its import, `Size.Breakpoint`, and it is the same native object the declarative form makes, so it is read and bound the same way. The checker types both: `width: "wide"` on a `Size.Breakpoint` is ``error: Invalid property assignment: number expected [invalid-assignment]``, and a key that is not one of the five is an error too. `properties` and `bindings` are written in the call, each member as `name: value`, since the Controller is made from the names written there: an object made elsewhere or a spread is an error.
 
 ## Where a Controller goes
 
@@ -159,7 +176,7 @@ A Controller acts on an item, so it is declared in one, or in a Controller that 
 
 `updated` costs nothing unless a Controller handles it: the engine follows the host's properties only for Controllers with an `onUpdated` handler (or an `updated` function in a module). It runs once a turn however many properties changed, and what its handlers write does not run it again, so a Controller that handles it never keeps an idle app awake:
 
-```qml
+```ljos
 import Ljos.Core
 import Ljos.Ui
 
@@ -170,6 +187,13 @@ Rectangle {
     height: 240
     property int turns: 0
     property int taps: 0
+    Accessible.role: Accessible.Button
+    Accessible.name: t`Count taps`
+    activeFocusOnTab: true
+    Keys.onSpacePressed: root.taps = root.taps + 1
+    Keys.onReturnPressed: root.taps = root.taps + 1
+    border.color: palette.highlight
+    border.width: activeFocus ? 2 : 0
 
     Controller {
         onUpdated: root.turns = root.turns + 1
@@ -179,7 +203,7 @@ Rectangle {
     }
     Text {
         color: palette.windowText
-        text: root.taps + " taps, changed in " + root.turns + " turns"
+        text: t`${plural(root.taps, { one: "# tap", other: "# taps" })}, changed in ${plural(root.turns, { one: "# turn", other: "# turns" })}`
     }
 }
 ```

@@ -7,11 +7,11 @@ order: 3
 
 # Singletons and Multiple Windows
 
-After reading this page, you will be able to register native Rust singletons and QML singletons, run multiple windows on a single `Engine`, and isolate per-window state with `#[ljos_singleton(scope = "window")]`.
+After reading this page, you will be able to register native Rust singletons and file singletons, run multiple windows on a single `Engine`, and isolate per-window state with `#[ljos_singleton(scope = "window")]`.
 
 ## Engine-wide singletons
 
-By default, a singleton in Ljós belongs to the `Engine` and is shared across every window. It is instantiated lazily the first time QML or Rust reads it.
+By default, a singleton in Ljós belongs to the `Engine` and is shared across every window. It is instantiated lazily the first time a `.ljos` file, `.qml` file or Rust reads it.
 
 To define a native singleton in Rust, add `#[ljos_singleton]` below `#[derive(LjosObject)]` and register it with `Engine::register_singleton`:
 
@@ -37,7 +37,7 @@ pub fn register(engine: &Engine) {
 }
 ```
 
-QML files that import the module can call methods or bind to properties on the singleton by its type name:
+Ljós and QML files that import the module can call methods or bind to properties on the singleton by its type name. This example is a `.qml` file (Qt's QML) because `ljos migrate` does not yet lower a file that imports the program's own module:
 
 ```qml
 import QtQuick
@@ -50,10 +50,10 @@ Item {
 
 How singleton creation and context state work:
 
-- **Default versus closure construction.** `engine.register_singleton::<T>("Module", Version::new(1, 0))` constructs the singleton with `T::default()` when first read (even if the type is marked `uncreatable`, which only stops QML from writing `FileNameProvider {}`). When your singleton does not implement `Default` or needs dependencies from the `Engine`, register it with `engine.register_singleton_with("Module", Version::new(1, 0), |engine| T { .. })`.
-- **Reading a singleton from Rust.** Call `engine.singleton::<T>()` to access an engine-wide singleton from Rust. For example, `engine.singleton::<Application>()` returns the `Application` singleton behind `Qt.application`, whose `active` and `state` properties report whether the application has focus.
-- **QML `pragma Singleton` files.** A QML file with `pragma Singleton` (listed on a `singleton` line in `qmldir` or found via a directory import) is also created lazily once per `Engine`, unless its scripts read a window-scoped singleton.
-- **Context properties and initial properties.** When you prefer to pass an object into QML by name (the counterpart of `setContextProperty`), use `App::context_property` or `engine.set_context_property(engine.root_context(), name, value)`. When creating a root with required properties, pass them as initial `(String, Value)` pairs to `engine.create_from_url("Main", None, initial_properties)`.
+- **Default versus closure construction.** `engine.register_singleton::<T>("Module", Version::new(1, 0))` constructs the singleton with `T::default()` when first read (even if the type is marked `uncreatable`, which only stops `.ljos` and `.qml` files from writing `FileNameProvider {}`). When your singleton does not implement `Default` or needs dependencies from the `Engine`, register it with `engine.register_singleton_with("Module", Version::new(1, 0), |engine| T { .. })`.
+- **Reading a singleton from Rust.** Call `engine.singleton::<T>()` to access an engine-wide singleton from Rust. For example, `engine.singleton::<Application>()` returns the `Application` singleton behind `App` (`Qt.application` in Qt's QML), whose `active` and `state` properties report whether the application has focus.
+- **File `pragma Singleton` components.** A file with `pragma Singleton` (listed on a `singleton` line in `qmldir` or found via a directory import) is also created lazily once per `Engine`, unless its scripts read a window-scoped singleton.
+- **Context properties and initial properties.** When you prefer to pass an object into your UI by name (the counterpart of `setContextProperty`), use `App::context_property` or `engine.set_context_property(engine.root_context(), name, value)`. When creating a root with required properties, pass them as initial `(String, Value)` pairs to `engine.create_from_url("Main", None, initial_properties)`.
 
 ```rust
 use ljos::prelude::*;
@@ -121,24 +121,24 @@ pub fn run_two_windows(engine: &Engine) -> Result<(), EngineError> {
 Window scopes follow clear rules:
 
 - **How a scope is opened.** Every root created with no parent (`engine.create_from_url` or `Component.create` from Rust) opens a new window scope.
-- **How QML resolves the singleton.** Everything created under that root—including child components and objects created dynamically by scripts with `createObject(null)`—belongs to that window's scope. Writing `Document.title = "Draft"` in one window modifies only that window's `Document`.
+- **How `.ljos` and `.qml` files resolve the singleton.** Everything created under that root—including child components and objects created dynamically by scripts with `createObject(null)`—belongs to that window's scope. Writing `Document.title = "Draft"` in one window modifies only that window's `Document`.
 - **Lifecycle.** A window's singleton instance is created lazily when something in that window first reads it (running the closure of `register_singleton_with` once for that window) and is destroyed after the window's own objects when the window's root is destroyed. Hot reload preserves each window's singleton instance across reloads.
-- **Transitive QML singletons.** If a `pragma Singleton` QML file reads a window-scoped singleton (directly or through another `pragma Singleton` file), that QML singleton automatically becomes window-scoped as well and is destroyed with the window. Any other `pragma Singleton` file remains shared across the Engine.
+- **Transitive file singletons.** If a `pragma Singleton` file reads a window-scoped singleton (directly or through another `pragma Singleton` file), that singleton automatically becomes window-scoped as well and is destroyed with the window. Any other `pragma Singleton` file remains shared across the Engine.
 - **Accessing from Rust.** Calling `engine.singleton::<Document>()` on a window-scoped singleton returns an error because there is no single instance. Instead, call `engine.singleton_in::<Document>(obj)` with any `ObjectId` belonging to that window. Reading a window-scoped singleton where no window scope exists logs a warning once and returns `null`.
 
 ## Pre-populating a window scope from Rust
 
-Sometimes the host creates a window's state object in Rust before instantiating the window's root QML component. You can open a window scope ahead of time, insert your object into it, and then create the root inside that scope:
+Sometimes the host creates a window's state object in Rust before instantiating the window's root component. You can open a window scope ahead of time, insert your object into it, and then create the root inside that scope:
 
 1. Call `engine.window_scope()` to open a fresh scope.
 2. Call `engine.set_singleton_in::<T>(scope, obj)` to place an already-created object of type `T` into the scope.
 3. Create the window's root inside `engine.in_window_scope(scope, || ...)`; the root adopts that pre-populated scope.
 
-Because the host created `obj` before the scope, the scope treats it as host-owned: when the window closes, the scope removes the object and fires `ScopedEvent::Dropped` to listeners registered with `on_scoped_singleton`, but does not destroy the object itself. In headless tests that use no QML root, you can read the scope directly with `engine.singleton_in_scope::<T>(scope)` and close an unclaimed scope with `engine.close_window_scope(scope)`.
+Because the host created `obj` before the scope, the scope treats it as host-owned: when the window closes, the scope removes the object and fires `ScopedEvent::Dropped` to listeners registered with `on_scoped_singleton`, but does not destroy the object itself. In headless tests that use no UI root, you can read the scope directly with `engine.singleton_in_scope::<T>(scope)` and close an unclaimed scope with `engine.close_window_scope(scope)`.
 
 ## See also
 
-- [How a Rust and QML App Fits Together](./overview.md)
+- [How a Rust and Ljós App Fits Together](./overview.md)
 - [Native Types in Rust](./native-types.md)
 - [Models for Views](./models.md)
-- [Testing a Rust and QML App](./testing-rust.md)
+- [Testing a Rust and Ljós App](./testing-rust.md)

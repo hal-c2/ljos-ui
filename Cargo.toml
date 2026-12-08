@@ -1,7 +1,9 @@
 [workspace]
 resolver = "3"
 members = ["crates/*", "examples/*"]
-exclude = ["vendor", "third_party/filmcraft"]
+# The conformance gate's reference renderer links ThorVG and is built only
+# for the gate (mise run lottie:conformance --oracle), never with the workspace.
+exclude = ["vendor", "third_party/filmcraft", "crates/ljos_lottie_conformance/oracle"]
 
 [workspace.package]
 version = "0.0.0"
@@ -139,6 +141,14 @@ filmcraft-time = { path = "third_party/filmcraft/crates/time" }
 filmcraft-h264 = { path = "third_party/filmcraft/crates/h264" }
 filmcraft-bitstream = { path = "third_party/filmcraft/crates/bitstream" }
 filmcraft-isobmff = { path = "third_party/filmcraft/crates/isobmff" }
+# The encoders and the Opus decoder a native WebRTC sends and receives
+# with, measured by ljos_media's `codec-check` test before anything ships
+# on them.
+filmcraft-h264enc = { path = "third_party/filmcraft/crates/h264enc" }
+filmcraft-opus = { path = "third_party/filmcraft/crates/opus" }
+# libopus (BSD-3-Clause) built from source by opusic-sys: FilmCraft has
+# no Opus encoder.
+opus = "0.4"
 # Audio output: ALSA (libasound2-dev on Linux), CoreAudio, WASAPI, AAudio.
 cpal = "0.18.2"
 
@@ -326,9 +336,9 @@ debug = "line-tables-only"
 
 # What a debug build spends its time in when nothing of ours is slow: the
 # script interpreter (C, built at the package's opt-level), the picture
-# decoders and the pixel loops of the painter. Optimised, a debug build
-# stays fast enough to work in with hot reload; our own crates stay
-# unoptimised for the debugger.
+# decoders, a call's video codec and the pixel loops of the painter.
+# Optimised, a debug build stays fast enough to work in with hot reload;
+# our own crates stay unoptimised for the debugger.
 [profile.dev.package]
 ljos_rquickjs_sys.opt-level = 3
 png.opt-level = 3
@@ -343,6 +353,13 @@ tiny-skia.opt-level = 3
 vello_cpu.opt-level = 3
 epaint.opt-level = 3
 ecolor.opt-level = 3
+# Unoptimised, H.264 at 640 by 480 takes 150 ms a picture there and back
+# (nine times as long): a 20-a-second camera loses a third of its
+# pictures, and on a runner busy with other tests under two a second
+# come through (#1108).
+filmcraft-h264.opt-level = 3
+filmcraft-h264enc.opt-level = 3
+filmcraft-bitstream.opt-level = 3
 
 [profile.release]
 panic = "unwind" # the supervisor recovers from panics (D11)
@@ -381,3 +398,12 @@ codegen-units = 1
 inherits = "dist"
 opt-level = "s"
 strip = true
+
+# The runtime of a set as a shared library (mise run bundle --dylib, note 15
+# §4.1): release, without LTO. rustc cannot run LTO across a dylib
+# boundary, and a program that links `ljos_dylib` takes `ljos` from it, so
+# LTO would have nothing left to optimise but the program's own crate.
+# strip and debug stay release's: bundle strips each file itself.
+[profile.dylib]
+inherits = "release"
+lto = false

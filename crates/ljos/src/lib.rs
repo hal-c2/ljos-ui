@@ -210,7 +210,11 @@ pub mod mcp;
     all(feature = "user-qml", feature = "shell")
 ))]
 #[cfg(not(target_arch = "wasm32"))]
-mod oracle;
+mod oracle {
+    //! The [`EngineOracle`](ljos_oracle::EngineOracle), in a crate of its
+    //! own so that a set's `compiler` module links it alone.
+    pub use ljos_oracle::*;
+}
 /// Hot reload in a development build (the `dev` feature): what
 /// [`Setup::watch`](crate::Setup) and its kin tell
 /// [`Setup::on_reload`](crate::Setup), and the type oracles
@@ -224,17 +228,22 @@ pub mod reload {
 /// Video a program makes or receives itself, shown by a `VideoOutput`,
 /// a `Video` or a `VideoSink` (the `media` feature): a
 /// [`media::VideoFrameInput`] takes frames from any thread and keeps the
-/// newest. Sound plays through the system's output only with
+/// newest. What a camera or a microphone captures reaches Rust through
+/// [`media::tap_camera`] and [`media::tap_microphone`]. Sound plays through the system's output only with
 /// `media-audio` (on by default); without it the sound library is not
 /// linked and sound goes nowhere.
 #[cfg(feature = "media")]
 #[cfg(not(target_arch = "wasm32"))]
 pub mod media {
     pub use ljos_media::{
-        CameraFrames, CameraInfo, CameraPosition, CameraService, CameraTap, CameraTapError,
-        Capture, DecodeError, Decoder, FakeCameras, FrameError, MediaStream, NoCameras,
-        PixelFormat, Plane, StreamError, StreamFormat, StreamOptions, StridedPlane, VideoFrame,
-        VideoFrameInput, VideoSink, YuvColour, YuvMatrix, cameras, set_cameras, tap_camera,
+        AudioFrame, CameraFrames, CameraInfo, CameraPosition, CameraService, CameraTap,
+        CameraTapError, Capture, DecodeError, Decoder, FakeCameras, FakeMicrophones, FakeSpeaker,
+        FrameError, LIVE_AHEAD, LiveFeed, LiveSound, LiveSoundError, MOVING_SIZE, MediaStream,
+        MicrophoneInfo, MicrophoneSamples, MicrophoneService, MicrophoneTap, MicrophoneTapError,
+        NoCameras, NoMicrophones, PixelFormat, Plane, StreamError, StreamFormat, StreamOptions,
+        StridedPlane, VideoFrame, VideoFrameInput, VideoSink, YuvColour, YuvMatrix, cameras,
+        microphones, moving_picture, play_live, set_cameras, set_microphones, tap_camera,
+        tap_microphone, use_fake_devices, use_fake_speaker,
     };
 }
 #[cfg(feature = "render")]
@@ -366,6 +375,18 @@ pub use ljos_engine::module;
 pub use ljos_engine::update;
 #[cfg(not(target_arch = "wasm32"))]
 pub use ljos_engine::{ComponentSource, Engine, MapSource, ObjectId, ReloadError};
+/// The headers the shared runtime and its module libraries export for
+/// each other (docs/research/15-runtime-modules.md §3.2): what
+/// `ljos_dylib::export_module!` writes into a module, and what the loader
+/// checks before any of the module's code runs.
+#[cfg(not(target_arch = "wasm32"))]
+pub mod modules {
+    pub use ljos_engine::{
+        HEADER_VERSION, LoadedModule, MODULE_MAGIC, MODULE_SYMBOL, MODULES_LOG_CATEGORY,
+        ModuleHeader, ModuleStr, RUNTIME_MAGIC, RUNTIME_SYMBOL, RuntimeHeader, RuntimeLibrary,
+        SetId, UriList, set_id_hex,
+    };
+}
 /// Waits until every line [`log_to_stderr`] queued so far is written, at
 /// most two seconds: what a host that opened the application with
 /// [`App::build`] and writes its log to stderr calls before it ends, so
@@ -546,7 +567,7 @@ pub use ljos_runtime::{CoalesceKey, DrainBudget, SendAsync, SendError, UiHandle}
 pub use ljos_shell::{ColorSpace, PainterError, Setup, SetupError, ShellConfig, ShellError};
 /// The files a shipped application's users change it with
 /// ([`App::user_qml`]), and what a fault of theirs is.
-#[cfg(all(feature = "user-qml", feature = "shell"))]
+#[cfg(all(feature = "user-qml-module", feature = "shell"))]
 #[cfg(not(target_arch = "wasm32"))]
 pub use {ljos_engine::ReloadFault, ljos_shell::UserQml};
 

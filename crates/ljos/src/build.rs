@@ -415,6 +415,10 @@ pub struct Options {
     /// Patterns of the fonts a shaken pack cuts to the characters its
     /// program writes out ([`subsetting_font`](Self::subsetting_font)).
     subset: Vec<String>,
+    /// The crates the QML is compiled against that `modules.rs` leaves
+    /// out: the shared runtime loads each from the set when a file
+    /// imports it (docs/research/15-runtime-modules.md §4).
+    loaded: Vec<Crate>,
 }
 
 /// What a shaken build leaves out of the files it carries
@@ -531,7 +535,8 @@ struct Claim {
 }
 
 impl Default for Options {
-    /// Sources when the build's own `ljos` has `user-qml` on: a build
+    /// Sources when the build's own `ljos` has `user-qml` (or
+    /// `user-qml-module`) on: a build
     /// script that names the feature builds for a program that has it.
     /// `dev` turns `user-qml` on too, and so does any other crate's
     /// build-dependency on `ljos` with either feature in the same build,
@@ -540,7 +545,7 @@ impl Default for Options {
     /// ships with them with [`with_sources`](Self::with_sources).
     fn default() -> Self {
         Self {
-            sources: cfg!(feature = "user-qml"),
+            sources: cfg!(feature = "user-qml-module"),
             files: FILE_KINDS.iter().map(|&kind| kind.to_owned()).collect(),
             root: "Main".to_owned(),
             shake: Shake::None,
@@ -551,6 +556,7 @@ impl Default for Options {
             strip_docs: None,
             locales: None,
             subset: Vec::new(),
+            loaded: Vec::new(),
         }
     }
 }
@@ -783,6 +789,21 @@ impl Options {
         needs
     }
 
+    /// The QML is also compiled against `crates`, which the program does
+    /// not register: a program on the shared runtime loads each as a
+    /// module library of its set the first time a file imports it, so
+    /// `modules.rs` names none of them and the program links none.
+    #[must_use]
+    pub fn loading(mut self, crates: &[Crate]) -> Self {
+        self.loaded.extend_from_slice(crates);
+        self
+    }
+
+    /// Every crate the QML is compiled against.
+    fn compiled_against(&self) -> Vec<Crate> {
+        self.crates.iter().chain(&self.loaded).copied().collect()
+    }
+
     /// How this build shakes: not at all when the pack carries its sources.
     pub fn shake(&self) -> Shake {
         if self.sources {
@@ -802,7 +823,10 @@ impl Options {
     /// `qrc:` address, which loads that file even where an earlier
     /// directory's file holds its path. Where two files have one address,
     /// it is the one a build lists, then the one of the module with the
-    /// longest address, then the first directory's. Prints nothing for Cargo.
+    /// longest address, then the first directory's. The program's own
+    /// `qtquickcontrols2.conf` ([`ljos_compiler::app_conf`]) is also at
+    /// [`ljos_controls::BUILT_CONF`], where its controls read it as it
+    /// starts. Prints nothing for Cargo.
     pub fn pack(&self, source: &MapSource, dirs: &[&Path]) -> Result<Vec<u8>, BuildError> {
         self.pack_with(source, dirs, None, false)
     }
@@ -901,7 +925,12 @@ impl Options {
     ///
     /// With no root every file is one, and none is left out; nor is
     /// anything from a pack that carries its sources
-    /// ([`with_sources`](Self::with_sources)).
+    /// ([`with_sources`](Self::with_sources)), or by a build that does not
+    /// shake ([`Shake::None`], the default), as
+    /// [`dead_code`](Self::dead_code) and
+    /// [`carried_files`](Self::carried_files) say of it. A build that does
+    /// not shake packs what [`pack`](Self::pack) does, its descriptions
+    /// with it unless told [`stripping_docs`](Self::stripping_docs).
     pub fn pack_reached(
         &self,
         source: &MapSource,
@@ -924,6 +953,11 @@ impl Options {
         // compiler, whose users may give it QML that names any file, type,
         // component or export (ARCHITECTURE.md goal 1): it is never shaken.
         if self.sources {
+            return Ok((self.pack(source, dirs)?, DeadCode::Kept));
+        }
+        // A build that does not shake packs what `write_pack` packs for it,
+        // descriptions and all unless told to drop them.
+        if self.shake() == Shake::None {
             return Ok((self.pack(source, dirs)?, DeadCode::Kept));
         }
         if reach.root.is_none() {
@@ -1135,6 +1169,16 @@ impl Options {
                 source.insert_resource_address(address, key);
             }
         }
+        // The program's own `qtquickcontrols2.conf`, the one its style was
+        // compiled for ([`controls_style`](Self::controls_style)), where a
+        // Qt build compiles it in: its controls read each style's settings
+        // from it as the program starts (`ljos::App`), unless
+        // `QT_QUICK_CONTROLS_CONF` names another file then. A build that
+        // shakes carries it too, as no QML names it.
+        if let Some(path) = ljos_compiler::app_conf(dirs, &self.root) {
+            let bytes = std::fs::read(&path).map_err(unread(&path))?;
+            source.insert_resource(ljos_controls::BUILT_CONF, bytes);
+        }
         Ok(())
     }
 
@@ -1311,8 +1355,12 @@ impl Options {
         register: impl Fn(&Engine),
         out: &Path,
     ) -> Result<(), BuildError> {
-        let (source, oracle, engine) =
-            registered_source(dirs, &self.crates, register, self.controls_style(dirs))?;
+        let (source, oracle, engine) = registered_source(
+            dirs,
+            &self.compiled_against(),
+            register,
+            self.controls_style(dirs),
+        )?;
         self.write_pack(&source, dirs, &engine, &oracle, out)
             .map(drop)
     }
@@ -1324,8 +1372,12 @@ impl Options {
         register: impl Fn(&Engine),
         out: &Path,
     ) -> Result<Vec<CompiledFile>, BuildError> {
-        let (source, oracle, engine) =
-            registered_source(dirs, &self.crates, register, self.controls_style(dirs))?;
+        let (source, oracle, engine) = registered_source(
+            dirs,
+            &self.compiled_against(),
+            register,
+            self.controls_style(dirs),
+        )?;
         let (pack, dead) = self.write_pack(&source, dirs, &engine, &oracle, out)?;
         write_rust(&pack, &dead, &oracle, &out.with_extension("rs"))
     }
@@ -1337,8 +1389,12 @@ impl Options {
         types: &Path,
         out: &Path,
     ) -> Result<(), BuildError> {
-        let (source, oracle, engine) =
-            typed_source(dirs, types, &self.crates, self.controls_style(dirs))?;
+        let (source, oracle, engine) = typed_source(
+            dirs,
+            types,
+            &self.compiled_against(),
+            self.controls_style(dirs),
+        )?;
         self.write_pack(&source, dirs, &engine, &oracle, out)
             .map(drop)
     }
@@ -1350,8 +1406,12 @@ impl Options {
         types: &Path,
         out: &Path,
     ) -> Result<Vec<CompiledFile>, BuildError> {
-        let (source, oracle, engine) =
-            typed_source(dirs, types, &self.crates, self.controls_style(dirs))?;
+        let (source, oracle, engine) = typed_source(
+            dirs,
+            types,
+            &self.compiled_against(),
+            self.controls_style(dirs),
+        )?;
         let (pack, dead) = self.write_pack(&source, dirs, &engine, &oracle, out)?;
         write_rust(&pack, &dead, &oracle, &out.with_extension("rs"))
     }
@@ -1811,24 +1871,21 @@ impl Options {
         if found.root.is_none() || self.keep.is_empty() {
             return found;
         }
+        // Each kept file's root is walked, even of a file the reach has:
+        // reaching one of its inline components walks none of what its
+        // root makes, which a computed address may load. What only that
+        // root makes of another file's inline components is kept.
+        // DECISION: a walk per kept file, as before; one already reached
+        // costs a walk it did not before.
         let kept: Vec<&str> = compiled
             .iter()
             .filter(|(key, file)| {
                 let name = file.dialect.file_name(key);
-                !found.files.contains(&name)
-                    && self.keep.iter().any(|keep| reach::matches(keep, &name))
+                *key != self.root && self.keep.iter().any(|keep| reach::matches(keep, &name))
             })
             .map(|(key, _)| key.as_str())
             .collect();
         for key in kept {
-            // Reached by now from another kept file: nothing new.
-            let name = files
-                .iter()
-                .find(|file| file.key == key)
-                .map(|file| file.compiled.dialect.file_name(key));
-            if name.is_some_and(|name| found.files.contains(&name)) {
-                continue;
-            }
             merge(&mut found, reach::analyse(&files, Some(key), oracle).reach);
         }
         found
@@ -2090,9 +2147,9 @@ pub struct CompiledFile {
 
 const RUNTIME: &str = "::ljos::aot";
 
-/// Compiles the files of `source` to Rust as `out`. What the generator
-/// refuses of a component `dead` says the pack dropped is not reported:
-/// nothing runs it.
+/// Compiles the files of `source` to Rust as `out`. An expression of a
+/// component `dead` says the pack dropped has no Rust, and is neither
+/// compiled nor reported refused: nothing runs it.
 fn write_rust(
     source: &MapSource,
     dead: &DeadCode,
@@ -2106,7 +2163,7 @@ fn write_rust(
     let mut dropped: Vec<Vec<bool>> = Vec::new();
     for key in source.keys() {
         if let Some(file) = source.load(key) {
-            let left_out = dead
+            let left_out: Vec<bool> = dead
                 .components_of(&file.dialect.file_name(key))
                 .map(|names| {
                     let within = ljos_compiler::prune::written_in(&file, names);
@@ -2121,11 +2178,11 @@ fn write_rust(
                         .collect()
                 })
                 .unwrap_or_default();
-            dropped.push(left_out);
             generated.push((
                 key.to_owned(),
-                ljos_compiler::aot::generate(&file, oracle, RUNTIME),
+                ljos_compiler::aot::generate_without(&file, oracle, RUNTIME, &left_out),
             ));
+            dropped.push(left_out);
         }
     }
     let named: Vec<(&str, &ljos_aot::Generated)> =

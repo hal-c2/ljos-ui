@@ -370,23 +370,30 @@ Feature: GridLayout lowers to Grid, and StackLayout to Pages
         1 files, 0 lowered, 1 kept
         """
 
+    # Ljós's Grid places a child by its Layout.row, Layout.column and spans as Qt's GridLayout does,
+    # so a child put in a cell of its own is lowered as it is written.
     @ljos-only @headless
-    Scenario: A GridLayout whose child is put in a cell of its own is kept
+    Scenario: A GridLayout whose children are put in cells of their own is lowered
       Given the file "Main.qml":
         """qml
         import QtQuick
         import QtQuick.Layouts
-        GridLayout {
-          columns: 2
-          Rectangle { implicitWidth: 30; implicitHeight: 10; Layout.row: 1 }
+        Rectangle {
+          width: 200; height: 120; color: "white"
+          GridLayout {
+            x: 10; y: 10
+            columns: 3
+            Rectangle { implicitWidth: 30; implicitHeight: 20; color: "#c03030"; Layout.row: 1; Layout.column: 2 }
+            Rectangle { implicitWidth: 30; implicitHeight: 20; color: "#30a050"; Layout.row: 0; Layout.column: 0; Layout.columnSpan: 2; Layout.fillWidth: true }
+            Rectangle { implicitWidth: 20; implicitHeight: 30; color: "#3030c0"; Layout.row: 2; Layout.column: 1; Layout.rowSpan: 1 }
+          }
         }
         """
       When the author runs "ljos migrate ."
-      Then the command prints:
-        """
-        kept ./Main.qml:5:54: `Layout.row` puts a child of a `GridLayout` where the pass does not yet follow Qt
-        1 files, 0 lowered, 1 kept
-        """
+      Then the command's output mentions "1 files, 1 lowered, 0 kept"
+      When the author runs "ljos render . --out kept.png --settle 0 --compat keep"
+      And the author runs "ljos render . --out lowered.png --settle 0 --compat lower"
+      Then the pictures "kept.png" and "lowered.png" have the same pixels
 
     @ljos-only @headless
     Scenario: A StackLayout whose attached properties a child reads is kept

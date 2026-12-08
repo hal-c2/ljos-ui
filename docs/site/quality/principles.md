@@ -23,7 +23,7 @@ Scripts are a strict subset of TypeScript, checked before anything runs. Every p
 
 ### Observable and drivable, with MCP out of the box
 
-Every part of a running application can be inspected and driven: its accessibility tree, objects, properties and their bindings, processes, mailboxes, faults, frames and wakes. `ljos observe` shows the same in a window. Coding agents can check, look up, lint, and test QML without starting an application, and can inspect and drive a running development build over the Model Context Protocol (MCP), using the same accessible roles and names that screen readers use.
+Every part of a running application can be inspected and driven: its accessibility tree, objects, properties and their bindings, processes, mailboxes, faults, frames and wakes. `ljos observe` shows the same in a window. Coding agents can check, look up, lint, and test `.ljos` and `.qml` files without starting an application, and can inspect and drive a running development build over the Model Context Protocol (MCP), using the same accessible roles and names that screen readers use.
 
 ### Fault isolation and fair scheduling
 
@@ -35,7 +35,7 @@ QML you already have runs. You can use typed and `required` properties, inline c
 
 ### Hot code update
 
-During development, saving a file patches the running application while keeping its state intact. In production, a signed bundle can update QML, JavaScript, and assets without waiting for a store release, within store policy.
+During development, saving a file patches the running application while keeping its state intact. In production, a signed bundle can update `.ljos` files, scripts, and assets without waiting for a store release, within store policy.
 
 ### Desktop and mobile from one engine
 
@@ -59,7 +59,7 @@ Some modules and features are outside Ljós's scope for now:
 
 - **3D, web, location, and graphing modules:** `Qt3D`, `QtLocation`, `QtGraphs`, and `Qt.labs` modules are not supported. `QtQuick3D` is being built, drawn with wgpu. `QtWebEngine` is an opt-in build feature (`webengine`) that shows pages with the Chromium Embedded Framework. `QtQuick.Particles` supports systems, emitters, image particles, and seeded simulations, while affectors, trails, and sprite particles are not included. `ShaderEffect` with custom GLSL shaders is supported on the GL painter only.
 - **C++ `QObject` source compatibility:** Native types are written in Rust rather than C++.
-- **A JavaScript debugger:** Because `quickjs-ng` has no debugger API, Ljós focuses on logging, stack traces with QML file and line numbers, and development overlays instead.
+- **A JavaScript debugger:** Because `quickjs-ng` has no debugger API, Ljós focuses on logging, stack traces with file and line numbers, and development overlays instead.
 - **Non-QtQuick QML dialects:** Terminal UI dialects or other non-QtQuick QML vocabularies are out of scope.
 
 ## Engineering principles
@@ -74,13 +74,13 @@ Ljós never changes what a program observably does to save work. Setting `visibl
 
 1. When the saving is unobservable, such as lazy render bindings or paint culling.
 2. When static analysis proves a structural optimisation safe, such as freezing covered `StackView` pages that have no observable handlers.
-3. When your application explicitly opts in, such as with `Timer.suspendWhen` or `Frozen`. <!-- check: exact property syntax for Timer.suspendWhen and Frozen in user QML -->
+3. When your application explicitly opts in, such as with `Timer.suspendWhen` or `Frozen`. <!-- check: exact property syntax for Timer.suspendWhen and Frozen in user files -->
 
 Where Ljós deliberately behaves differently from what existing QML expects, a test scenario records the difference and its reason; [Bringing existing QML](../language/porting-from-qt.md) lists them.
 
 ### Ljós owns the retained tree; egui is the host
 
-QML items are never egui widgets. Ljós owns the object tree, layout, render tree, input routing, focus, text shaping, and accessibility tree. It uses egui only for the window host, raw input, painting, and texture upload behind a small internal boundary crate (`ljos_egui`).
+Ljós items are never egui widgets. Ljós owns the object tree, layout, render tree, input routing, focus, text shaping, and accessibility tree. It uses egui only for the window host, raw input, painting, and texture upload behind a small internal boundary crate (`ljos_egui`).
 
 ### One owner per piece of state; messages between owners
 
@@ -98,7 +98,7 @@ Architectural additions are gated on concrete measurements rather than built spe
 
 Tests locate interactive elements by accessible role and name. An item that a test cannot find is also invisible to a screen reader, so a failing test points directly to an accessibility bug:
 
-```qml
+```ljos
 import Ljos.Ui
 import Ljos.Controls
 import Ljos.Core

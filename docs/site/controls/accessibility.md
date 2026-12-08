@@ -26,8 +26,9 @@ You can override the defaults on any item using `Accessible` attached properties
 
 Write this as `Main.ljos` and run `ljos check` on its directory:
 
-```qml
+```ljos
 import Ljos.Ui
+import Ljos.Core
 import Ljos.Layout
 import Ljos.Controls
 
@@ -39,13 +40,13 @@ Column {
         from: 0
         to: 10
         value: 4
-        Accessible.name: "Volume"
-        Accessible.description: "Sets the loudness"
+        Accessible.name: t`Volume`
+        Accessible.description: t`Sets the loudness`
     }
 
     Button {
-        text: "Save"
-        Accessible.name: "Save the document"
+        text: t`Save`
+        Accessible.name: t`Save the document`
     }
 }
 ```
@@ -54,8 +55,9 @@ Here the slider reports its name as `"Volume"`, its value as `4` in the range `0
 
 Watch out for icon-only buttons: a control with no `text` has no accessible name at all, regardless of the icon it displays. Always set `Accessible.name` on icon-only buttons:
 
-```qml
+```ljos
 import Ljos.Ui
+import Ljos.Core
 import Ljos.Layout
 import Ljos.Controls
 
@@ -65,11 +67,13 @@ Row {
 
     ToolButton {
         icon.name: "document-save"
-        Accessible.name: "Save file"
+        Accessible.name: t`Save file`
+        ToolTip.text: t`Save file`
+        ToolTip.visible: hovered
     }
 
     ToolButton {
-        text: "Undo"
+        text: t`Undo`
     }
 }
 ```
@@ -82,8 +86,9 @@ Value and state controls keep the accessibility tree updated as the user interac
 - **Sliders, dials, and progress bars**: `Slider`, `Dial`, and `ProgressBar` report their current numeric value and range. On a `RangeSlider`, each handle exposes its own value and can be moved independently by an assistive technology without moving the other handle (stopping when it meets the other handle).
 - **Dialogs, popups, menus, and tool tips**: While a `Dialog`, `Popup`, `Menu`, or `ToolTip` is closed, it is absent from the accessibility tree. When a `Dialog` opens, it enters the tree as a `dialog` node named after its `title`, holds its child controls inside its node, and moves keyboard focus inside the dialog until it closes (a plain `Popup` enters as an unnamed `dialog` node). Activating a dialog button or `MenuItem` from a screen reader triggers the item and closes the dialog with its result. An open `Menu` is named by its `title`, and a visible `ToolTip` is named by its `text`.
 
-```qml
+```ljos
 import Ljos.Ui
+import Ljos.Core
 import Ljos.Controls
 
 Item {
@@ -92,17 +97,17 @@ Item {
 
     Dialog {
         id: confirm
-        title: "Save?"
+        title: t`Save?`
         standardButtons: Dialog.Ok | Dialog.Cancel
         modal: true
 
         Label {
-            text: "Save the changes before closing."
+            text: t`Save the changes before closing.`
         }
     }
 
     Button {
-        text: "Close"
+        text: t`Close`
         onClicked: confirm.open()
     }
 }
@@ -110,11 +115,11 @@ Item {
 
 ## System preferences and reduced motion
 
-You can inspect system accessibility preferences through `Qt.styleHints.accessibility`:
+You can inspect system accessibility preferences through `App.hints.accessibility` (`Qt.styleHints.accessibility` in Qt's QML):
 
-- `Qt.styleHints.accessibility.contrastPreference` and `Qt.styleHints.accessibility.motionPreference` read the system's contrast and motion settings.
+- `App.hints.accessibility.contrastPreference` and `App.hints.accessibility.motionPreference` read the system's contrast and motion settings.
 - When reduced motion is active, movement animations jump straight to their end state (still emitting `started` and `finished`), fades and colour transitions are capped at `150` ms, and animations that run for ever keep running.
-- `Qt.styleHints.accessibility` also has `fontScale` and `screenReaderActive`, and a font has `font.scaleWithSystem`.
+- `App.hints.accessibility` also has `fontScale` and `screenReaderActive`, and a font has `font.scaleWithSystem`.
 
 ## Limits
 
@@ -122,7 +127,7 @@ You can inspect system accessibility preferences through `Qt.styleHints.accessib
 
 ## See also
 
-- [Quick Controls Overview](./overview.md)
+- [Controls Overview](./overview.md)
 - [Buttons and Toggles](./buttons-and-toggles.md)
 - [Value Inputs](./value-inputs.md)
 - [Containers and Popups](./containers-and-popups.md)

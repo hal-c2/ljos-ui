@@ -1,8 +1,9 @@
 //! Compiles the application's QML ahead of time into the pack the
 //! program embeds: the directory `LJOS_APP_DIR` names, or `qml/` beside
 //! this file when it names none (so that the workspace builds and checks
-//! this crate like any other). The pack carries no sources: the program
-//! links no parser and never reads them. `reach.json` beside it says what
+//! this crate like any other). The pack carries no sources, unless the
+//! program's users may change it (`user-qml-module`): their files are
+//! compiled with the application's. `reach.json` beside it says what
 //! the program reaches from its root, and `modules.rs` registers what the
 //! program keeps of the toolkit (docs/research/14-tree-shaking.md §6.2).
 //!
@@ -62,11 +63,8 @@ const CRATES: &[Crate] = &[
         path: "ljos_jsonmodel::register",
         register: ljos_jsonmodel::register,
     },
-    #[cfg(feature = "lottie")]
-    Crate {
-        path: "ljos_lottie::register",
-        register: ljos_lottie::register,
-    },
+    #[cfg(all(feature = "lottie", not(feature = "dylib")))]
+    LOTTIE,
     #[cfg(feature = "timeline")]
     Crate {
         path: "ljos_timeline::register",
@@ -78,6 +76,21 @@ const CRATES: &[Crate] = &[
         register: ljos_positioning::register,
     },
 ];
+
+/// The modules a set carries as libraries of their own (`bundle --dylib`
+/// lays each out in `lib/ljos/`). A program on the shared runtime leaves
+/// them out of its registration, and the runtime loads one the first time
+/// a file imports it; a static program registers them with the rest.
+const LOADED: &[Crate] = &[
+    #[cfg(all(feature = "lottie", feature = "dylib"))]
+    LOTTIE,
+];
+
+#[cfg(feature = "lottie")]
+const LOTTIE: Crate = Crate {
+    path: "ljos_lottie::register",
+    register: ljos_lottie::register,
+};
 
 fn main() {
     for var in [
@@ -108,16 +121,39 @@ fn main() {
     };
     // The inspector links the compiler, and what it is asked to make may
     // name anything (ARCHITECTURE.md goal 1).
+    // So may a user's file. Read from the environment, not `cfg!`: the
+    // build script's own `ljos` is a build-dependency, whose features the
+    // program's do not turn on.
     let inspector = std::env::var_os("CARGO_FEATURE_INSPECTOR").is_some();
-    if inspector && shake != Shake::None {
+    let users_change_it = std::env::var_os("CARGO_FEATURE_USER_QML_MODULE").is_some();
+    if (inspector || users_change_it) && shake != Shake::None {
         println!("cargo:warning=malleable: keeps every standard module");
         shake = Shake::None;
     }
-    let mut options = Options::new()
-        .without_sources()
+    // A program on the shared runtime finds it in `lib/` beside its own
+    // `bin/` (mise run bundle --dylib), wherever the set is unpacked, and
+    // never in the system's directories. DT_RPATH rather than the newer
+    // DT_RUNPATH, which only the program's own NEEDED entries are looked up
+    // by: an RPATH also serves what those libraries load in turn, so the
+    // standard library that libljos_dylib needs is found in the same
+    // `lib/`. The linker may default to RUNPATH, hence --disable-new-dtags.
+    // `$ORIGIN` reaches the linker as written: no shell is between.
+    if std::env::var_os("CARGO_FEATURE_DYLIB").is_some()
+        && std::env::var("CARGO_CFG_TARGET_OS").is_ok_and(|os| os == "linux")
+    {
+        println!("cargo:rustc-link-arg-bins=-Wl,-rpath,$ORIGIN/../lib");
+        println!("cargo:rustc-link-arg-bins=-Wl,--disable-new-dtags");
+    }
+    let options = if users_change_it {
+        Options::new().with_sources()
+    } else {
+        Options::new().without_sources()
+    };
+    let mut options = options
         .with_root(root.as_str())
         .with_shake(shake)
         .registering(CRATES)
+        .loading(LOADED)
         .linking_cargo_features();
     // The inspector is an author's tool, and an author's tools read them.
     let docs = std::env::var("LJOS_APP_DOCS").unwrap_or_default();

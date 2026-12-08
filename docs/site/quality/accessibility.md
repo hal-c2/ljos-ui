@@ -1,6 +1,6 @@
 ---
 title: Accessibility
-description: Build QML applications that work with screen readers, voice control, switches, and keyboards by giving controls clear names, roles, focus indicators, and contrast.
+description: Build Ljós applications that work with screen readers, voice control, switches, and keyboards by giving controls clear names, roles, focus indicators, and contrast.
 section: quality
 order: 3
 ---
@@ -9,11 +9,11 @@ order: 3
 
 This page explains how to make your Ljós application work with screen readers, voice control, switches, and keyboards by setting accessible names and roles, managing keyboard focus and Tab order, sizing pointer targets, and maintaining contrast.
 
-## How the accessibility tree works in QML
+## How the accessibility tree works in Ljós
 
 Assistive technologies and Ljós's own test and MCP tools interact with your interface through its AccessKit accessibility tree and its Tab walk rather than its pixels:
 
-- **Controls** (`Button`, `CheckBox`, `ItemDelegate`, and other `QtQuick.Controls` types) set their role, keyboard handling, and accessible name automatically from their `text` property.
+- **Controls** (`Button`, `CheckBox`, `ItemDelegate`, and other `Ljos.Controls` types) set their role, keyboard handling, and accessible name automatically from their `text` property.
 - **Custom items** (`Item` or `Rectangle`) need `Accessible.role` and `Accessible.name` explicitly when they act as controls.
 - **Decorative elements** should set `Accessible.ignored: true` so screen readers skip them.
 
@@ -23,11 +23,11 @@ Every interactive element, meaningful image, dialog, and input field needs an un
 
 ### Naming controls and icon buttons
 
-- **`a11y-unnamed-interactive` (Error, static and runtime):** Any item that reacts to a click, tap, or key press must have an accessible name. Prefer a `Button` over a bare `Rectangle` with a `TapHandler`. If you must build a custom item, set `Accessible.role`, `Accessible.name`, and `Accessible.onPressAction`.
+- **`a11y-unnamed-interactive` (Error, static and runtime):** Any item that reacts to a click, tap, or key press must have an accessible name. Prefer a `Button` over a bare `Rectangle` with a `Tap` (`TapHandler` in Qt's QML). If you must build a custom item, set `Accessible.role`, `Accessible.name`, and `Accessible.onPressAction`.
 - **`a11y-unnamed-icon-button` (Error, static and runtime) and `a11y-icon-button-no-tooltip` (Warning, static and runtime):** For an icon-only button, set `text` to its accessible name, hide the label visually with `display: AbstractButton.IconOnly`, and show a `ToolTip` on both hover and `visualFocus`.
 - **`a11y-name-mismatch` (Warning, static and runtime):** When you override `Accessible.name` on a control that shows visible text, start the accessible name with the visible words in the same order so voice-control users can say what they see (for example, `` text: t`Send` `` with `` Accessible.name: t`Send message` ``).
 
-```qml
+```ljos
 import Ljos.Ui
 import Ljos.Controls
 import Ljos.Layout
@@ -67,7 +67,7 @@ ApplicationWindow {
 - **`a11y-duplicate-name` (Warning, runtime):** Never give two actionable sibling controls the same name (such as two adjacent `Retry` buttons). Name each after what it retries (`Retry upload` and `Retry download`).
 - **`a11y-ambiguous-name` (Warning, runtime):** When a button appears on every row of a list or table, include the row's subject in its accessible name so screen reader users browsing a list of controls can tell them apart:
 
-```qml group=invoices
+```ljos group=invoices
 import Ljos.Ui
 import "Main.rows.ts" as Rows
 import Ljos.Controls
@@ -103,7 +103,7 @@ ListView {
 The type of a row is `Main.rows.ts`, beside `Main.ljos`:
 
 ```ts file=Main.rows.ts group=invoices
-// The rows of the constant ListModels of Main.qml (docs/DIALECT.md §4.8).
+// The rows of the constant ListModels of Main.ljos (docs/DIALECT.md §4.8).
 export interface Row {
   readonly title: string;
 }
@@ -116,7 +116,7 @@ export interface Row {
 - **`a11y-unnamed-dialog` (Warning, static and runtime):** Give every `Dialog` or modal `Popup` a `title` or `Accessible.name`.
 - **`a11y-live-status` (Hint, runtime):** Mark status lines or toasts with `Accessible.role: Accessible.StatusBar` (or `Accessible.AlertMessage` for urgent errors) so screen readers announce updates when the text changes.
 
-```qml files=status-ok.svg,decorative-wave.svg
+```ljos files=status-ok.svg,decorative-wave.svg
 import Ljos.Ui
 import Ljos.Core
 import Ljos.Controls
@@ -183,11 +183,11 @@ ApplicationWindow {
 
 - **`a11y-hidden-exposed` (Error, runtime):** Hiding a pane with `opacity: 0`, zero size, or clipping leaves its controls in the accessibility tree and reachable by Tab. Bind `visible: opacity > 0` so invisible items leave the tree.
 - **`a11y-ignored-focusable` (Error, static and runtime):** Never set `Accessible.ignored: true` on an item that takes focus or contains focusable children.
-- **`a11y-nested-interactive` (Warning, static and runtime):** Do not place a `Button` inside a clickable `ItemDelegate`. Place sibling controls side by side in a `RowLayout` instead.
+- **`a11y-nested-interactive` (Warning, static and runtime):** Do not place a `Button` inside a clickable `ItemDelegate`. Place sibling controls side by side in a `Row` (from `Ljos.Layout`) instead.
 - **`a11y-set-size` (Warning, runtime):** Use `ListView` rather than a hand-rolled `Repeater` inside a `Flickable` so virtualised delegates automatically report their position and total count (for example, "3 of 120").
 - **`a11y-current-unmarked` (Warning, runtime):** Bind `highlighted: ListView.isCurrentItem` on list delegates so the active row is exposed to assistive technologies and stands out visually by at least 3:1 (`limits::NONTEXT_CONTRAST`).
 
-```qml group=files
+```ljos group=files
 import Ljos.Ui
 import "Main.rows.ts" as Rows
 import Ljos.Controls
@@ -234,7 +234,7 @@ ApplicationWindow {
 The type of a row is `Main.rows.ts`, beside `Main.ljos`:
 
 ```ts file=Main.rows.ts group=files
-// The rows of the constant ListModels of Main.qml (docs/DIALECT.md §4.8).
+// The rows of the constant ListModels of Main.ljos (docs/DIALECT.md §4.8).
 export interface Row {
   readonly name: string;
 }
@@ -266,26 +266,27 @@ Tab moves between widgets; arrow keys move inside composite widgets:
 
 ### Keyboard and focus rules
 
-- **`a11y-tab-unreachable` (Error, runtime) and `focus-pointer-only` (Warning, static):** Every pointer-operated control must be reachable by Tab (`activeFocusOnTab: true`) and respond to `Keys.onReturnPressed` and `Keys.onSpacePressed`. Use standard controls (`Button`, `ItemDelegate`) instead of bare `MouseArea`s.
+- **`a11y-tab-unreachable` (Error, runtime) and `focus-pointer-only` (Warning, static):** Every pointer-operated control must be reachable by Tab (`activeFocusOnTab: true`) and respond to `Keys.onReturnPressed` and `Keys.onSpacePressed`. Use standard controls (`Button`, `ItemDelegate`) instead of bare `PointerArea`s (`MouseArea` in Qt's QML).
 - **`a11y-tab-trap` (Error, runtime):** Tab must be able to leave every control it enters. In a `TextArea` where Tab would otherwise insert a tab character, set `KeyNavigation.priority: KeyNavigation.BeforeItem` and `KeyNavigation.tab` to the next control.
 - **`focus-indicator-missing` (Error, runtime):** Every focusable control must draw a visible focus indicator on `visualFocus` (not `activeFocus`) with at least 3:1 contrast (`limits::NONTEXT_CONTRAST`).
 - **`focus-order` (Warning, runtime):** Declare items in reading order so pressing Tab does not jump backwards up a column or against the reading direction.
 - **`focus-hover-only` (Warning, static):** Actions revealed on hover (such as a row button) must also be visible when `visualFocus` or `highlighted` is true.
 - **`focus-popup-stranded` (Warning, runtime) and `focus-escape-dismiss` (Warning, runtime):** Modal popups must take focus (`focus: true`) and close when the user presses Escape (`closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside`).
 - **`focus-shortcut-under-modal` (Warning, runtime):** Disable window-level `Shortcut` items while a modal dialog is open (`enabled: !confirmDialog.visible`).
-- **`focus-arrow-keys` (Hint, runtime):** Give a `ListView` a single Tab stop (`activeFocusOnTab: true`) and set `focusPolicy: Qt.NoFocus` on delegate controls so users do not have to press Tab through every row.
+- **`focus-arrow-keys` (Hint, runtime):** Give a `ListView` a single Tab stop (`activeFocusOnTab: true`) and set `focusPolicy: FocusPolicy.None` on delegate controls so users do not have to press Tab through every row.
 - **`focus-destructive-undo` (Hint, static):** Destructive buttons (`Delete`, `Remove`, `Discard`, `Erase`, `Clear`) should open a confirmation dialog or provide an undo action rather than destroying data immediately on the first click.
 
-```qml
-import QtQuick
-import QtQuick.Controls
-import QtQuick.Layouts
+```ljos
+import Ljos.Ui
+import Ljos.Core
+import Ljos.Controls
+import Ljos.Layout
 
 ApplicationWindow {
     width: 400
     height: 260
     visible: true
-    title: qsTr("Compose note")
+    title: t`Compose note`
 
     Shortcut {
         sequence: StandardKey.Close
@@ -293,7 +294,7 @@ ApplicationWindow {
         onActivated: close()
     }
 
-    ColumnLayout {
+    Column {
         anchors.fill: parent
         anchors.margins: 16
         spacing: 12
@@ -302,26 +303,28 @@ ApplicationWindow {
             id: bodyField
             Layout.fillWidth: true
             Layout.fillHeight: true
-            Accessible.name: qsTr("Note body")
+            Accessible.name: t`Note body`
             KeyNavigation.priority: KeyNavigation.BeforeItem
             KeyNavigation.tab: discardButton
         }
 
-        RowLayout {
-            Layout.alignment: Qt.AlignRight
+        Flow {
+            width: parent.width
             spacing: 8
 
             Button {
                 id: discardButton
-                text: qsTr("Discard note")
+                text: t`Discard note`
                 onClicked: discardDialog.open()
             }
 
             Button {
                 id: saveButton
-                text: qsTr("Save note")
+                text: t`Save note`
                 background: Rectangle {
-                    color: palette.button
+                    implicitWidth: 100
+                    implicitHeight: 40
+                    fill: saveButton.palette.button
                     border.width: saveButton.visualFocus ? 2 : 0
                     border.color: palette.highlight
                     radius: 4
@@ -332,14 +335,14 @@ ApplicationWindow {
 
     Dialog {
         id: discardDialog
-        title: qsTr("Discard note?")
+        title: t`Discard note?`
         modal: true
         focus: true
         standardButtons: Dialog.Cancel | Dialog.Discard
         closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
 
         Label {
-            text: qsTr("Your unsaved changes will be lost.")
+            text: t`Your unsaved changes will be lost.`
         }
     }
 }

@@ -149,6 +149,8 @@ struct Live {
     wakes: u64,
     /// `wakes` when a step last counted them.
     wakes_counted: Option<u64>,
+    /// The program's tap on a microphone, and what it heard.
+    ear: Option<platform::Ear>,
 }
 
 #[derive(Default)]
@@ -234,6 +236,8 @@ pub struct LjosBackend {
     bindings_when_read: bool,
     /// [`Application::script_heap_limit`].
     script_heap_limit: Option<usize>,
+    /// [`Application::worker_time_limit`].
+    worker_time_limit: Option<std::time::Duration>,
     /// [`Application::plugin_under`]: the directory and its quota.
     plugins: Vec<(String, Option<usize>)>,
     /// [`Application::windows_of_their_own`].
@@ -284,6 +288,8 @@ enum HostSetting {
     NoExternalDrops,
     /// `QML_XHR_ALLOW_FILE_READ` is 1.
     XhrLocalRead,
+    /// `QML_COMPAT_RESOLVE_URLS_ON_ASSIGNMENT` turns resolving on (or off).
+    ResolveUrlsOnAssignment(bool),
     /// `ljos run --allow-read=<dir>` or `--allow-write=<dir>`.
     Files(ljos_platform::FileAccess, std::path::PathBuf),
 }
@@ -317,6 +323,7 @@ fn apply(engine: &Engine, said: HostSetting) {
             ljos_quick::set_application_palette(engine, palette)
         }
         HostSetting::XhrLocalRead => ljos_platform::Platform::of(engine).set_local_file_read(true),
+        HostSetting::ResolveUrlsOnAssignment(on) => engine.set_resolve_urls_on_assignment(on),
         HostSetting::Files(access, dir) => ljos_platform::Platform::of(engine)
             .allow_files(access, ljos_platform::FileScope::Under(dir)),
         HostSetting::NoExternalDrops => ljos_platform::Platform::of(engine)
@@ -340,6 +347,7 @@ fn report_all(engine: &Engine, p: ljos_a11y::SystemPrefs) {
             reduced_motion: Some(p.reduced_motion),
             font_scale: Some(p.font_scale),
             screen_reader_active: Some(p.screen_reader_active),
+            accent: Some(p.accent),
         },
     );
 }
@@ -364,6 +372,7 @@ fn change_setting(p: &mut ljos_a11y::SystemPrefs, setting: super::SystemSetting)
         S::ReducedMotion(reduced) => p.reduced_motion = reduced,
         S::FontScale(scale) => p.font_scale = scale,
         S::ScreenReader(active) => p.screen_reader_active = active,
+        S::Accent(accent) => p.accent = accent,
         // Not a preference; `apply` hands it to the engine before this.
         S::DragDistance(_) => {}
     }
@@ -532,6 +541,7 @@ impl LjosBackend {
             kept: None,
             wakes: 0,
             wakes_counted: None,
+            ear: None,
         };
         // A decode takes as long as it takes; scenarios see its result when
         // time is advanced and not before, whatever the machine's speed.
@@ -557,6 +567,9 @@ impl LjosBackend {
             && !live.engine.set_script_heap_limit(Some(limit))
         {
             return Err(failed("the script heap could not be limited"));
+        }
+        if let Some(limit) = self.worker_time_limit.take() {
+            ljos_platform::set_worker_time_limit(&live.engine, Some(limit));
         }
         for (dir, quota) in self.plugins.drain(..) {
             // Scenario files live at `file:///<name>`.
@@ -881,6 +894,7 @@ impl Live {
             .collect();
         wanted.insert(format!("{DRIVER}.qml"), DRIVER_SOURCE.to_owned());
         if wanted != self.compiled_from {
+            self.write_scripts(&wanted)?;
             // A scenario that reloads compiles through its reload session.
             match self.reload_compile(&wanted) {
                 Ok(true) => {}
@@ -904,6 +918,38 @@ impl Live {
                 let names: Vec<&str> = files.iter().map(|f| f.name.as_str()).collect();
                 self.compiled_ahead(&names)?;
             }
+        }
+        Ok(())
+    }
+
+    /// Puts the scenario's scripts on its disk, at the paths their
+    /// `file:///` URLs name. What the program compiles is read from
+    /// `files`; this copy is for what reads a script as a file at run
+    /// time, as a WorkerScript does, and the modules it imports beside it.
+    fn write_scripts(&self, files: &BTreeMap<String, String>) -> Result<()> {
+        let mut scripts = files.iter().filter(|(name, _)| is_script(name)).peekable();
+        // A scenario that left its sandbox for the real disk (roots it
+        // watches, a shipped application) may still compile files with
+        // no script in them.
+        if scripts.peek().is_none() {
+            return Ok(());
+        }
+        let env = ljos_platform::Platform::of(&self.engine).env();
+        // Only into the scenario's own directory, never the machine's root.
+        let root = std::path::Path::new("/");
+        if env.real(root).map_err(failed)? == root {
+            return Err(failed(
+                "the scenario has no directory of its own for its scripts",
+            ));
+        }
+        for (name, source) in scripts {
+            let path = env
+                .real(std::path::Path::new(&format!("/{name}")))
+                .map_err(|e| failed(format!("{name}: {e}")))?;
+            if let Some(dir) = path.parent() {
+                std::fs::create_dir_all(dir).map_err(|e| failed(format!("{name}: {e}")))?;
+            }
+            std::fs::write(&path, source).map_err(|e| failed(format!("{name}: {e}")))?;
         }
         Ok(())
     }
@@ -1146,6 +1192,7 @@ impl Live {
         // settle here would make a frame with nothing new, and take back
         // the next frame a held press asked for.
         self.drive(|d| d.finish_promised())?;
+        self.drive(|d| d.let_workers_run(ms))?;
         loop {
             self.rest_after_grace(advance.end());
             let due = self.reload_due();
@@ -2058,6 +2105,33 @@ impl Application for LjosBackend {
             ));
         }
         self.script_heap_limit = Some(bytes);
+        Ok(())
+    }
+
+    fn worker_time_limit(&mut self, ms: u64) -> Result<()> {
+        if self.live.is_some() {
+            return Err(failed(
+                "the worker time limit is given before the QML is loaded",
+            ));
+        }
+        self.worker_time_limit = Some(std::time::Duration::from_millis(ms));
+        Ok(())
+    }
+
+    fn running_workers(&mut self) -> Result<usize> {
+        let live = self.live()?;
+        // A WorkerScript destroyed in the last step goes when the engine
+        // settles; its workers with it.
+        live.settle()?;
+        Ok(ljos_platform::running_workers(&live.engine))
+    }
+
+    fn panic_worker(&mut self, object: &str, message: &str) -> Result<()> {
+        let live = self.live()?;
+        let obj = live.find(object)?;
+        if !ljos_platform::panic_worker(&live.engine, obj, message) {
+            return Err(failed(format!("{object} has no worker")));
+        }
         Ok(())
     }
 

@@ -1,7 +1,9 @@
 # The examples of docs/site that are not in Ljós's own API yet, or that
 # `ljos check` cannot pass as they stand, and why: `<page> <n> <reason>…`,
-# where <n> counts the page's `qml` blocks from 1. Read by tests/docs_site.rs;
-# an entry that no longer applies fails it, so this list only shrinks.
+# where <n> counts the page's `ljos` and `qml` blocks together from 1. An
+# example with a `gap:` is Qt's QML and labelled `qml`; one with no gap is
+# Ljós's dialect, labelled `ljos`. Read by tests/it/docs_site.rs; an entry
+# that no longer applies fails it, so this list only shrinks.
 #
 # Reasons:
 #   gap:<slug>      `ljos migrate --write` cannot write it in Ljós's API yet.
@@ -23,8 +25,6 @@ controls/styles.md 1 gap:imports
 controls/styles.md 2 gap:imports
 controls/styles.md 3 gap:imports
 controls/value-inputs.md 1 gap:controls
-data/keyboard-and-focus.md 1 gap:ui-types
-data/keyboard-and-focus.md 4 gap:ui-types
 data/models.md 6 gap:imports
 data/models.md 8 gap:imports
 data/other-views.md 2 gap:imports
@@ -32,13 +32,9 @@ data/other-views.md 3 gap:imports
 data/pointer-input.md 5 gap:ui-types
 data/pointer-input.md 6 gap:ui-types
 data/repeater-and-delegates.md 2 gap:layout
-language/modules-and-imports.md 1 gap:imports
-language/properties-and-bindings.md 1 gap:imports
 language/properties-and-bindings.md 6 gap:imports
 language/states-and-transitions.md 3 gap:ui-types
-quality/accessibility.md 5 gap:ui-types
 quality/design-guardrails.md 3 shows-findings
-quality/motion.md 2 gap:ui-types
 rust/multimedia.md 1 gap:imports
 rust/multimedia.md 2 gap:imports
 rust/multimedia.md 3 gap:imports
@@ -46,6 +42,4 @@ rust/native-types.md 1 gap:host-module host-types
 rust/platforms.md 1 gap:imports
 rust/singletons-and-windows.md 1 gap:host-module
 ui/layouts.md 3 gap:layout
-ui/positioning.md 4 gap:ui-types
-ui/shapes-and-effects.md 2 gap:imports
 ui/shapes-and-effects.md 4 gap:imports

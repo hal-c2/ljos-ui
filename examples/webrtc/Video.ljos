@@ -1,0 +1,122 @@
+// A video call between two WebRTC connections in one window: what the
+// webrtc samples' peerconnection/pc1 page does in a browser.
+//
+//   ljos run examples/webrtc/Video.ljos       (a build with `--features webrtc`)
+//   ljos run --fake-media-devices examples/webrtc/Video.ljos
+//
+// Alice sends her camera and her microphone; Bob shows the picture that
+// arrives, plays the sound and says how loud it is. Without a camera
+// Alice sends colour bars, and without a microphone a tone.
+// `--fake-media-devices` gives her a camera whose picture moves and a
+// microphone that hears 440 Hz, as Chromium's fake devices do. The
+// picture goes as H.264 and the sound as Opus, each encoded and decoded
+// on a thread of its own.
+import Ljos.Core
+import Ljos.Ui
+import Ljos.Layout
+import Ljos.WebRtc
+import QtCore
+import QtMultimedia
+
+Rectangle {
+    id: root
+    width: 720
+    height: 350
+    fill: "#f6f7f9"
+
+    MediaDevices { id: devices }
+    readonly property bool hasCamera: Array.isArray(devices.videoInputs) && devices.videoInputs.length > 0
+    readonly property bool hasMicrophone: Array.isArray(devices.audioInputs) && devices.audioInputs.length > 0
+
+    Camera { id: lens; active: root.hasCamera }
+    CaptureSession { camera: lens; videoOutput: preview }
+    AudioInput { id: mic }
+    // A system that asks its user first (macOS, iOS, Android) lets the
+    // program hear nothing until they say yes.
+    MicrophonePermission { id: hearing; onStatusChanged: root.listen() }
+    AudioOutput { id: speaker }
+    MediaTrack { id: picture; kind: "video"; pattern: "bars" }
+    MediaTrack { id: voice; kind: "audio"; tone: 440 }
+
+    Peer { id: alice; objectName: "alice"; other: bob }
+    Peer {
+        id: bob
+        objectName: "bob"
+        other: alice
+        property RtpReceiver heard
+        property RtpReceiver seen
+        function show(receiver: RtpReceiver, track: MediaTrack): void {
+            track.videoOutput = received
+            seen = receiver
+        }
+        function play(receiver: RtpReceiver, track: MediaTrack): void {
+            track.audioOutput = speaker
+            heard = receiver
+        }
+        onTrack: (receiver, track) => match (track.kind) {
+            when "video": show(receiver, track);
+            default: play(receiver, track);
+        }
+    }
+
+    // A track sends its camera's pictures once it has a camera, and bars
+    // until then; its microphone once it has one and may hear it, and a
+    // tone until then.
+    function listen(): void {
+        if (root.hasMicrophone && hearing.status === Permission.Status.Granted) voice.microphone = mic
+    }
+    Component.onCompleted: {
+        if (root.hasCamera) picture.camera = lens
+        root.listen()
+        if (root.hasMicrophone && hearing.status === Permission.Status.Undetermined) hearing.request()
+        alice.call("chat", [picture, voice])
+    }
+
+    Text {
+        x: 24; y: 16
+        text: WebRtc.available ? "Ljos.WebRtc: a video call" : "no WebRTC"
+        font.pixelSize: 20
+        font.bold: true
+        color: "#1d2733"
+    }
+
+    Row {
+        x: 24; y: 56
+        spacing: 24
+        Column {
+            spacing: 8
+            Text { text: "Alice sends"; font.pixelSize: 15; color: "#45505c" }
+            Rectangle {
+                width: 320; height: 240; fill: "#1d2733"
+                VideoOutput { id: preview; anchors.fill: parent }
+                Text {
+                    anchors.centerIn: parent
+                    visible: !root.hasCamera
+                    text: "colour bars"
+                    color: "#f6f7f9"
+                    font.pixelSize: 15
+                }
+            }
+            Text {
+                width: 320
+                wrap: Text.WordWrap
+                text: `${root.hasCamera ? devices.defaultVideoInput.description : "Colour bars"} and ${root.hasMicrophone ? devices.defaultAudioInput.description : "a 440 Hz tone"}`
+                font.pixelSize: 13
+                color: "#45505c"
+            }
+        }
+        Column {
+            spacing: 8
+            Text {
+                objectName: "bobGot"
+                text: `Bob receives: ${bob.seen?.framesDecoded ?? 0} pictures, sound at ${(bob.heard?.audioLevel ?? 0).toFixed(2)}`
+                font.pixelSize: 15
+                color: "#45505c"
+            }
+            Rectangle {
+                width: 320; height: 240; fill: "#1d2733"
+                VideoOutput { id: received; anchors.fill: parent }
+            }
+        }
+    }
+}

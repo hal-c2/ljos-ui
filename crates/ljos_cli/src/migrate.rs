@@ -111,6 +111,18 @@ impl Migrate {
                 return 2;
             }
         };
+        // The program's own types, where they are described: each project
+        // is checked against them, and a file that imports a module of
+        // them is lowered against them. Read before anything is renamed
+        // or written, so a description that cannot be read leaves the
+        // project as it was.
+        let oracle = match self.oracle() {
+            Ok(oracle) => oracle,
+            Err(e) => {
+                eprintln!("{e:#}");
+                return 2;
+            }
+        };
         // Each file with the project it is of: the directory named, or the
         // directory of a file named, or the directory its module is
         // imported from (`root_of`), read as a lowered run reads it, so the
@@ -244,16 +256,6 @@ impl Migrate {
             name,
             fallback: None,
         });
-        // The program's own types, where they are described: each project
-        // is checked against them, and a file that imports a module of
-        // them is lowered against them.
-        let oracle = match self.oracle() {
-            Ok(oracle) => oracle,
-            Err(e) => {
-                eprintln!("{e:#}");
-                return 2;
-            }
-        };
         let import_path: Vec<PathBuf> = self.import_path.iter().map(|dir| absolute(dir)).collect();
         let mut around = Roots::new();
         for (at, root) in roots.iter().enumerate() {

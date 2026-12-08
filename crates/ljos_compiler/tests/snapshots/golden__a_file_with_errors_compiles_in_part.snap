@@ -1,5 +1,5 @@
 ---
-source: crates/ljos_compiler/tests/golden.rs
+source: crates/ljos_compiler/tests/it/golden.rs
 expression: "compile(&[(\"Main\",\nr##\"\nimport QtQuick\n\nItem {\n    width: 10\n    height: (\n    Rectangle { color: \"red\" }\n    Unheard { }\n}\n\"##,)])"
 ---
 file Main

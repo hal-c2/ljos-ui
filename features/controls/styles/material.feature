@@ -475,6 +475,21 @@ Feature: The Material style, in Qt's API and in Ljós's
         | ToolTip           |
         | WeekNumberColumn  |
 
+    Scenario: A Material text area is invalid only when its app says so
+      A text field has a validator to judge its text by; a text area has
+      none, so it keeps no verdict of its own.
+      Given the QML:
+        """ljos
+        import Ljos.Ui
+        import Ljos.Controls.Material
+        Item {
+          TextArea { objectName: "plain"; text: "any text" }
+          TextArea { objectName: "flagged"; text: "any text"; invalid: true }
+        }
+        """
+      Then the property "invalid" of "plain" is false
+      And the property "invalid" of "flagged" is true
+
     Scenario: A file moves from Ljos.Controls to Ljos.Controls.Material by its import alone
       Given the QML:
         """ljos

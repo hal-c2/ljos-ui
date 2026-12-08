@@ -15,9 +15,16 @@
     lint        "true" when features:lint runs
     features    a JSON list of feature shards, each {"name", "files"}
     acceptance  "true" when the acceptance suites run
+    docs        "true" when the scripts CI runs are tested and the links checked
+                (ci:test): in every mode but `none`
+    tasks       "true" when tasks:smoke runs: everything, or a change to the tasks
+                themselves. The main check runs it whatever changed (ci.yml)
 
-`--mode full` runs everything (main, the nightly run, a dispatch). `--mode pr` runs what
-the change between `--base` and `--head` can reach:
+`--mode full` runs everything (the nightly run, a dispatch, the first main check).
+`--mode none` runs nothing: a push to main, whose change ran on its pull request, and a
+main check with nothing new to look at. `--mode pr` runs what the change between `--base`
+and `--head` can reach (a pull request, and the main check of what changed since
+`verified`):
 
 - A crate that changed, and every crate that depends on it (any kind of dependency, read
   from `cargo metadata`), is built, linted and tested.
@@ -88,6 +95,10 @@ NOTHING = (
     "scripts/gallery-assets.py",
     "scripts/gallery-drive.py",
     "scripts/hot-drive.py",
+    # The main check's report and range: the docs job (ci:test) tests them on every run.
+    "scripts/main-check-base.sh",
+    "scripts/main-check.sh",
+    "scripts/main_check_test.py",
     "scripts/own-home.sh",
 )
 
@@ -96,7 +107,7 @@ NOTHING = (
 READERS = {
     "docs/design/": ("ljos_design", "ljos_mcp_author"),
     "docs/declarative.md": ("ljos_mcp_author",),
-    # tests/docs_site.rs checks every example of the site; the skills under skills/ copy
+    # tests/it/docs_site.rs checks every example of the site; the skills under skills/ copy
     # pages of its rust section as references, and ljos_mcp_author's tests compare them.
     # The first prefix that matches wins, so the section comes before the site.
     "docs/site/rust/": ("ljos_cli", "ljos_mcp_author"),
@@ -121,14 +132,22 @@ READERS = {
 }
 
 # Tests that read the QML files of the whole tree, wherever they are: the formatter's and
-# the editor's round trips and the compiler's keys (ljos_fmt, ljos_edit and ljos_compiler's
-# tests/corpus.rs and tests/keys.rs). A .qml file anywhere tests them too.
+# the editor's round trips and the compiler's keys (ljos_fmt's and ljos_edit's
+# tests/it/corpus.rs, ljos_compiler's tests/it/corpus.rs and tests/it/keys.rs). A .qml file
+# anywhere tests them too.
 QML_READERS = ("ljos_compiler", "ljos_edit", "ljos_fmt")
 
 # The feature files a path outside crates/ selects, besides its own directory's.
 FEATURE_READERS = {
     "scripts/cua-sandbox.sh": ("tag", "@desktop"),
 }
+
+# A scenario that runs a program it builds (`Given a program built with "…"`, on a set's
+# runtime or static) cannot build it on a features shard, which has no Rust: CI's features-build job builds and
+# keeps those programs by running SET_PROGRAMS first, when it is among the files to run. A file
+# whose scenarios need one of them selects it too.
+SET_PROGRAMS = "features/tooling/runtime-modules.feature"
+SET_PROGRAM_STEP = re.compile(r'a program built with "')
 
 # Crates the features runner links whose behaviour only a QML module they serve shows:
 # a change to one runs the feature files that import that module, or sit in the named
@@ -139,6 +158,8 @@ CONFINED = {
     "ljos_jsonmodel": {"imports": ("Ljos.Models",)},
     "ljos_localstorage": {"imports": ("QtQuick.LocalStorage",)},
     "ljos_lottie": {"imports": ("Qt.labs.lottieqt",), "dirs": ("lottie",)},
+    # The conformance gate: features/lottie/conformance.feature runs it.
+    "ljos_lottie_conformance": {"dirs": ("lottie",)},
     "ljos_media": {"imports": ("QtMultimedia",), "dirs": ("multimedia",)},
     "ljos_physics": {"imports": ("QtQuick3D.Physics",)},
     "ljos_positioning": {"imports": ("QtPositioning",), "dirs": ("positioning",)},
@@ -187,6 +208,21 @@ FEATURE_SHARDS = 6
 SCENARIOS_PER_SHARD = 1500
 
 
+def test_weight(target: dict) -> int:
+    """How many test files a test target stands for.
+
+    A crate's integration tests are one program, `tests/it/main.rs`, with a module per
+    former `tests/*.rs` file, so the target weighs as many as the files beside its
+    main.rs: the shards stay as even as when each file was its own target."""
+    src = Path(target.get("src_path") or "")
+    if src.name != "main.rs" or src.parent.parent.name != "tests":
+        return 1
+    try:
+        return max(sum(1 for f in src.parent.glob("*.rs") if f.name != "main.rs"), 1)
+    except OSError:
+        return 1
+
+
 @dataclass
 class Workspace:
     """The packages of the workspace, from `cargo metadata --no-deps`."""
@@ -225,7 +261,7 @@ class Workspace:
                 elif d.get("path"):
                     rel = str(PurePosixPath(d["path"]).relative_to(root))
                     path_deps.setdefault(rel, set()).add(name)
-            test_targets[name] = sum(1 for t in p["targets"] if t.get("test", False))
+            test_targets[name] = sum(test_weight(t) for t in p["targets"] if t.get("test", False))
             if any("lib" in t["kind"] and t.get("doctest", False) for t in p["targets"]):
                 doctests.add(name)
             wanted = ((p.get("metadata") or {}).get("ci") or {}).get("test-features") or []
@@ -470,6 +506,11 @@ def select_features(c: Changes, ws: Workspace, features: dict[str, str]) -> tupl
         elif kind == "tag":
             pattern = re.compile(rf"(^|\s){re.escape(value)}(\s|$)", re.M)
             chosen.update(f for f, text in features.items() if pattern.search(text))
+    if SET_PROGRAMS in features and SET_PROGRAMS not in chosen:
+        needing = sorted(f for f in chosen if SET_PROGRAM_STEP.search(features[f]))
+        if needing:
+            chosen.add(SET_PROGRAMS)
+            notes.append(f"{', '.join(needing)}: runs set programs that {SET_PROGRAMS} builds")
     return chosen, notes
 
 
@@ -506,7 +547,18 @@ def on_phone(path: str) -> bool:
     return "android" in path.lower() or matches(path, PHONE) is not None
 
 
+def nothing() -> dict:
+    """The plan of `--mode none`: every job is skipped, and a skipped job passes."""
+    return {
+        "full": False, "clippy": False, "clippy_args": "", "wasm": False, "android": False,
+        "tests": [], "lint": False, "features": [], "acceptance": False, "phone": False,
+        "docs": False, "tasks": False,
+    }
+
+
 def plan(mode: str, paths: list[str], ws: Workspace, features: dict[str, str]) -> tuple[dict, list[str]]:
+    if mode == "none":
+        return nothing(), ["nothing: --mode none"]
     c = classify(paths, ws, set(features)) if mode == "pr" else Changes(full=True, why_full=[f"--mode {mode}"])
     log = []
     if c.full:
@@ -559,6 +611,10 @@ def plan(mode: str, paths: list[str], ws: Workspace, features: dict[str, str]) -
         "features": feature_shards,
         "acceptance": acceptance,
         "phone": c.full or any(on_phone(p) for p in paths),
+        "docs": True,
+        # A pull request that changes Cargo.lock runs every test, but not tasks:smoke: its
+        # thirteen minutes are the main check's, unless the change is to the tasks.
+        "tasks": mode == "full" or any(p == "mise.toml" or p.startswith("mise-tasks/") for p in paths),
     }
     log.append(
         f"crates changed: {', '.join(sorted(c.crates)) or 'none'}; tested: {len(tested)} packages; "
@@ -608,7 +664,7 @@ def emit(out: dict) -> str:
 
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
-    ap.add_argument("--mode", choices=("pr", "full"), default="pr")
+    ap.add_argument("--mode", choices=("pr", "full", "none"), default="pr")
     ap.add_argument("--base", help="the revision the change starts from (its merge base is used)")
     ap.add_argument("--head", default="HEAD")
     ap.add_argument("--root", type=Path, default=Path(__file__).resolve().parent.parent)
@@ -619,6 +675,11 @@ def main(argv: list[str] | None = None) -> int:
 
     if args.mode == "pr" and not args.base:
         ap.error("--mode pr needs --base")
+    if args.mode == "none":
+        # Nothing runs, so nothing is read: not even the workspace's shape.
+        print("ci_changes: nothing: --mode none", file=sys.stderr)
+        print(emit(nothing()))
+        return 0
     meta = json.loads(args.metadata.read_text()) if args.metadata else None
     if meta is None:
         try:

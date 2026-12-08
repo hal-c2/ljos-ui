@@ -1,20 +1,21 @@
 ---
 title: Your First App
-description: Write a QML file, check it from the command line, open it in a window with ljos run and update it live with --watch.
+description: Write a Ljós file, check it from the command line, open it in a window with ljos run and update it live with --watch.
 section: start
 order: 4
 ---
 
 # Your First App
 
-In this guide you will write a small QML application, check and format it from the command line, open it in a window with `ljos run`, and edit it while it runs with `--watch`.
+In this guide you will write a small Ljós application, check, audit and format it from the command line, open it in a window with `ljos run`, and edit it while it runs with `--watch`.
 
-## Write a QML file
+## Write a Ljós file
 
 Create a new directory for your project and save the following file as `Main.ljos`:
 
-```qml
+```ljos
 import Ljos.Ui
+import Ljos.Core
 import Ljos.Layout
 import Ljos.Controls
 
@@ -33,14 +34,14 @@ Rectangle {
         Text {
             id: label
             color: palette.text
-            text: "Count: " + root.count
+            text: t`Count: ${root.count}`
             font.size: 20
             align: Text.AlignHCenter
         }
 
         Button {
             id: bumpButton
-            text: "Increment"
+            text: t`Increment`
             onClicked: root.count += 1
         }
     }
@@ -49,7 +50,7 @@ Rectangle {
 
 ## Check and format the file
 
-Before opening a window, run `ljos check` on the directory to verify that your QML compiles cleanly and passes the accessibility and design lints:
+Before opening a window, run `ljos check` on the directory to verify that your file compiles cleanly and passes the accessibility and design lints:
 
 ```sh
 ljos check .
@@ -59,13 +60,21 @@ ljos check .
 1 files, 0 errors, 0 warnings
 ```
 
+Run `ljos audit` on the entry file to check the drawn scene as well:
+
+```sh
+ljos audit Main.ljos
+```
+
+`ljos audit` opens `Main.ljos` without a window and checks colour contrast, text size, target size, focus and layout across light and dark schemes, high contrast, larger text and a small window. It exits with status `1` on an error.
+
 You can also format the file in place using `ljos fmt`:
 
 ```sh
 ljos fmt Main.ljos
 ```
 
-`ljos fmt` lays out QML files with one member per line and four spaces per indentation level while keeping your comments and JavaScript expressions intact.
+`ljos fmt` lays out `.ljos` and `.qml` files with one member per line and four spaces per indentation level while keeping your comments and JavaScript expressions intact.
 
 ## Run the application
 
@@ -81,7 +90,7 @@ Without `--size`, `ljos run` opens the window at the root item's own `width` and
 ljos run --size 400x300 Main.ljos
 ```
 
-Click the **Increment** button a few times. Each click updates `root.count`, and the `Text` binding updates `"Count: " + root.count` immediately.
+Click the **Increment** button a few times. Each click updates `root.count`, and the `Text` binding updates `` t`Count: ${root.count}` `` immediately.
 
 ## Edit live with `--watch`
 
@@ -93,8 +102,9 @@ ljos run --watch Main.ljos
 
 Click **Increment** until the counter reads `Count: 3`. Leave the window open, then edit `Main.ljos` in your editor to change the background colour, the heading text and add a second button:
 
-```qml
+```ljos
 import Ljos.Ui
+import Ljos.Core
 import Ljos.Layout
 import Ljos.Controls
 
@@ -113,7 +123,7 @@ Rectangle {
         Text {
             id: label
             color: palette.buttonText
-            text: "Total clicks: " + root.count
+            text: t`Total clicks: ${root.count}`
             font.size: 20
             font.weight: Font.Bold
             align: Text.AlignHCenter
@@ -121,13 +131,13 @@ Rectangle {
 
         Button {
             id: bumpButton
-            text: "Increment"
+            text: t`Increment`
             onClicked: root.count += 1
         }
 
         Button {
             id: resetButton
-            text: "Reset"
+            text: t`Reset`
             onClicked: root.count = 0
         }
     }
@@ -141,7 +151,7 @@ As soon as you save `Main.ljos`:
 - `label.text` re-evaluates its new binding and shows `"Total clicks: 3"` in bold.
 - The new **Reset** button appears below **Increment**.
 
-If you make a syntax mistake while editing and save the file, the running application stays alive and shows an error banner with the file, line and column. When you fix the mistake and save again, the banner clears and the new QML applies in place.
+If you make a syntax mistake while editing and save the file, the running application stays alive and shows an error banner with the file, line and column. When you fix the mistake and save again, the banner clears and the new code applies in place.
 
 ## Render a picture without a window
 

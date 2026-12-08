@@ -21,7 +21,7 @@ A `PropertyAnimation` defaults to `duration: 250`, `loops: 1`, `running: false`,
 
 When you declare an animation directly on a property using `on <property>` (a value source), it starts automatically as soon as the object exists unless you set `running: false`.
 
-```qml
+```ljos
 import Ljos.Ui
 
 Rectangle {
@@ -50,15 +50,20 @@ Attach a `Behavior on <property>` to animate every subsequent change to that pro
 - If a new value is assigned while the `Behavior`'s animation is already in flight, the animation starts from the property's current intermediate position and runs for the full `duration` towards the new `targetValue`. Even if a property is set to a new value and immediately back to its previous value, the animation still runs towards `targetValue`.
 - Setting `enabled: false` on the `Behavior`, or leaving it without a child animation, applies new values immediately.
 
-```qml
+```ljos
 import Ljos.Ui
+import Ljos.Core
 
 Rectangle {
     width: 200; height: 100; fill: palette.alternateBase
 
+    // The side the square is going to: `knob.x` reads the square where it
+    // is mid-flight, so a toggle that read it would lose a quick second click.
+    property bool goingRight: false
+
     Rectangle {
         id: knob
-        x: 10; y: 30
+        x: parent.goingRight ? 150 : 10; y: 30
         width: 40; height: 40; fill: palette.accent
         Behavior on x {
             NumberAnimation { duration: 300; easing.type: Easing.OutCubic }
@@ -68,8 +73,18 @@ Rectangle {
     PointerArea {
         anchors.fill: parent
         Accessible.role: Accessible.Button
-        Accessible.name: "Move the square"
-        onClicked: knob.x = knob.x > 100 ? 10 : 150
+        Accessible.name: t`Move the square`
+        activeFocusOnTab: true
+        Keys.onSpacePressed: parent.goingRight = !parent.goingRight
+        Keys.onReturnPressed: parent.goingRight = !parent.goingRight
+        onClicked: parent.goingRight = !parent.goingRight
+        Rectangle {
+            anchors.fill: parent
+            fill: "transparent"
+            border.color: palette.highlight
+            border.width: 2
+            visible: parent.activeFocus
+        }
     }
 }
 ```
@@ -86,8 +101,9 @@ For physics-driven or velocity-capped movement:
 - **`SpringAnimation`**: pulls a property towards `to` using `spring` (default `0`), `damping` (`0`), `mass` (`1`), `epsilon` (`0.01`), `modulus` (`0`) and `velocity` (`0`). With a positive `spring`, the value overshoots `to`, swings back and settles once within `epsilon`. With `spring: 0`, it moves at `velocity`. Setting `modulus` wraps the value and takes the shortest path around the modulus.
 - **`SmoothedAnimation`**: moves towards `to` at most at `velocity` (default `200`, `duration: -1`), accelerating at the start and easing over `maximumEasingTime` (`reversingMode` can be `SmoothedAnimation.Eased`, `Immediate` or `Sync`). A `velocity` of `0` leaves the property where it is.
 
-```qml
+```ljos
 import Ljos.Ui
+import Ljos.Core
 
 Rectangle {
     width: 200; height: 60; fill: palette.alternateBase
@@ -103,8 +119,18 @@ Rectangle {
     PointerArea {
         anchors.fill: parent
         Accessible.role: Accessible.Button
-        Accessible.name: "Send the ball here"
+        Accessible.name: t`Send the ball here`
+        activeFocusOnTab: true
+        Keys.onSpacePressed: ball.x = ball.x > 90 ? 0 : 180
+        Keys.onReturnPressed: ball.x = ball.x > 90 ? 0 : 180
         onClicked: ball.x = mouseX
+        Rectangle {
+            anchors.fill: parent
+            fill: "transparent"
+            border.color: palette.highlight
+            border.width: 2
+            visible: parent.activeFocus
+        }
     }
 }
 ```
@@ -115,7 +141,7 @@ To combine animations or drive them manually:
 - **Hidden items**: animations on an item with `visible: false` still reach their end, run any `PropertyAction` or `ScriptAction`, and emit `finished` (and endless animations keep running).
 - **`FrameAnimation`, `AnimationController` and `SpriteSequence`**: `FrameAnimation` (`frame`, `elapsedTime`, `reset()`) triggers once per frame while running; `AnimationController` drives a child `animation` to an explicit `progress` clamped between `0` and `1`; `SpriteSequence` steps through `Sprite` items towards `goal`.
 
-```qml
+```ljos
 import Ljos.Ui
 
 Rectangle {

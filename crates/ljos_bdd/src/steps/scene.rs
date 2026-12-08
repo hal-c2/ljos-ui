@@ -69,6 +69,53 @@ fn time_passes(w: &mut LjosWorld, ms: u64) -> StepResult {
     w.each(|b| b.advance(ms))
 }
 
+/// How much test time a bounded wait lets pass between two looks.
+const LOOK_AGAIN_MS: u64 = 20;
+
+/// `look` until it holds, letting time pass between looks, for at most
+/// `ms` of the test's time. What another thread does (a worker's reply,
+/// its heap measured after a message) lands when it lands: one read after
+/// a guessed pause is either flaky or slower than it needs to be.
+pub(super) fn within(
+    w: &mut LjosWorld,
+    ms: u64,
+    mut look: impl FnMut(&mut LjosWorld) -> StepResult,
+) -> StepResult {
+    let mut passed = 0;
+    loop {
+        let why = match look(w) {
+            Ok(()) => return Ok(()),
+            Err(why) => why,
+        };
+        if passed >= ms {
+            return Err(format!("still, after {ms} ms: {why}"));
+        }
+        let slice = LOOK_AGAIN_MS.min(ms - passed);
+        time_passes(w, slice)?;
+        passed += slice;
+    }
+}
+
+#[then(regex = r#"^the property "([^"]+)" of "([^"]+)" becomes (.+) within (\d+) milliseconds$"#)]
+fn property_becomes(
+    w: &mut LjosWorld,
+    property: String,
+    object: String,
+    expected: String,
+    ms: u64,
+) -> StepResult {
+    let expected = value::parse(&expected)?;
+    within(w, ms, |w| {
+        expect_value(w, &object, &property, |actual| {
+            if value::same(&expected, actual) {
+                Ok(())
+            } else {
+                Err(format!("expected {expected}, found {actual}"))
+            }
+        })
+    })
+}
+
 // The value must look like JSON so that `is not …`, `is at least …` stay unambiguous.
 #[then(regex = r#"^the property "([^"]+)" of "([^"]+)" is (true|false|null|[-0-9"\[{].*)$"#)]
 fn property_is(

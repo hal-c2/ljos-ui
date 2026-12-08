@@ -1,5 +1,5 @@
 //! Compiles a directory of QML for the `demo_qml` example. Shared by
-//! `examples/demo_qml.rs` and `tests/demos.rs` through `#[path]`.
+//! `examples/demo_qml.rs` and `tests/it/demos.rs` through `#[path]`.
 //!
 //! Compiling at start-up is for the example only; a shipped app embeds the
 //! compiled IR and never links the compiler (ARCHITECTURE principle 5).

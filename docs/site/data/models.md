@@ -1,10 +1,10 @@
 ---
-title: Models in QML
+title: Models
 description: Feed rows of data into views and repeaters with ListModel, numbers, arrays, ObjectModel, DelegateModel, XmlListModel, JsonListModel, and FolderListModel.
 section: data
 order: 1
 ---
-# Models in QML
+# Models
 
 Models supply rows of data to views and repeaters. You use `ListModel` when you want a mutable table of rows with named roles, plain numbers or arrays for simple lists, `ObjectModel` when the visual items already exist, `DelegateModel` when you want to bundle a model with its delegate and filter rows by group, `XmlListModel` to read XML documents, `JsonListModel` to read JSON, and `FolderListModel` to list files and folders on disk.
 
@@ -19,7 +19,7 @@ You can inspect and change rows at runtime with `count`, `get(i)`, `index(row, c
 - `set(i, object)` replaces only the roles the object names. Calling `set` at the end of the model appends a row.
 - A `ListModel` emits a signal for each change: `setProperty` emits `dataChanged` with the role, `append` and `insert` signal that rows are about to be inserted and then emit `rowsInserted`, `remove` and `clear` emit `rowsRemoved`, `move` emits `rowsMoved`, and row count changes emit `countChanged`.
 
-```qml
+```ljos
 import Ljos.Ui
 import Ljos.Core
 import Ljos.Models
@@ -42,7 +42,7 @@ Item {
                 required property string name
                 required property real cost
                 color: palette.windowText
-                text: name + " " + cost
+                text: t`${name} ${cost}`
             }
         }
     }
@@ -70,37 +70,39 @@ You do not always need a `ListModel`. You can pass simpler values directly as a 
 
 - A number `N` is a model of `N` rows whose `modelData` runs from `0` to `N - 1`.
 - An array gives one row per element, and a string gives one row per character.
-- A list of `QtObject` items is a model whose rows are those objects; each property of an item is a role of its row, and changing the property updates the delegate.
+- A list of `Object` items is a model whose rows are those objects; each property of an item is a role of its row, and changing the property updates the delegate.
 - An array of plain JavaScript objects gives each delegate `modelData` (so `modelData.n` reads a member, whilst `model.n` is `undefined`), or you can declare `required property` members matching the object keys.
 
-```qml
+```ljos
 import Ljos.Ui
+import Ljos.Core
 import Ljos.Layout
 
 Column {
     Repeater {
         model: 2
-        Text { text: "number " + modelData; color: palette.windowText }
+        Text { text: t`number ${modelData}`; color: palette.windowText }
     }
     Repeater {
         model: ["x", "y"]
-        Text { text: "array " + modelData; color: palette.windowText }
+        Text { text: t`array ${modelData}`; color: palette.windowText }
     }
     Repeater {
         model: "abc"
-        Text { text: "letter " + modelData; color: palette.windowText }
+        Text { text: t`letter ${modelData}`; color: palette.windowText }
     }
     Repeater {
         model: [{ n: "u" }, { n: "v" }]
-        Text { text: "object " + modelData.n; color: palette.windowText }
+        Text { text: t`object ${modelData.n}`; color: palette.windowText }
     }
 }
 ```
 
 When a delegate of an array of objects uses `required property` declarations, the role names come from the first row:
 
-```qml
+```ljos
 import Ljos.Ui
+import Ljos.Core
 import Ljos.Layout
 
 Column {
@@ -111,7 +113,7 @@ Column {
             required property int day
             required property bool on
             color: palette.windowText
-            text: "day " + day + (on ? " on" : " off")
+            text: on ? t`day ${day} on` : t`day ${day} off`
         }
     }
 }
@@ -130,7 +132,7 @@ Both `ObjectModel` and `DelegateModel` come from `import Ljos.Models`.
 
 An `ObjectModel` holds visual items that already exist. A view places each item at its row position and creates no delegate for it. You can read and change its rows with `count`, `children`, `get`, `append`, `insert`, `move`, `remove`, `clear`, and `countChanged`.
 
-```qml
+```ljos
 import Ljos.Ui
 import Ljos.Core
 import Ljos.Models
@@ -159,7 +161,8 @@ A `DelegateModel` packages a `model` together with the `delegate` for its rows. 
 
 Each `DelegateModelGroup` has `name`, `includeByDefault`, `count`, `addGroups`, `removeGroups`, `setGroups`, `remove`, `move`, and `insert`. Inside a delegate, you can read the attached properties `DelegateModel.model`, `DelegateModel.groups`, `DelegateModel.isUnresolved`, `DelegateModel.inItems`, `DelegateModel.inPersistedItems`, `DelegateModel.itemsIndex`, and `DelegateModel.persistedItemsIndex`.
 
-```qml
+```ljos
+// The pragma stays until `ljos check` types a `DelegateModelGroup`'s methods.
 pragma Scripts: JavaScript
 import Ljos.Ui
 import Ljos.Core
@@ -207,7 +210,7 @@ Here `dm.items.addGroups(1, 1, ["picked"])` puts row `1` (`"b"`) into the `picke
 
 `XmlListModel` provides `source`, `query`, `roles`, `count`, `progress`, `status` (`XmlListModel.Null`, `Ready`, `Loading`, or `Error`), `reload()`, and `errorString()`. Setting `source` loads the document and replaces any rows from a previous source; for a local document, `status` becomes `Loading` at once and then `Ready` when its rows are populated.
 
-With a `feed.xml` file beside `Main.qml`:
+This example is Qt's QML: `XmlListModel` has no home in Ljós's own API yet. With a `feed.xml` file beside `Main.qml`:
 
 ```xml file=feed.xml group=feed
 <rss><channel>
@@ -252,7 +255,7 @@ Be aware of how `XmlListModel` handles missing data, bad queries, and document l
 
 ## JsonListModel
 
-`JsonListModel` requires `import Ljos.Models`. It is Ljós's own type. It is a read-only model of a JSON array of objects, read from the text of `json` or from the file or URL of `source`, relative to the QML file. If both are set, `source` wins. It works wherever a model does: `ListView`, `GridView`, `Repeater` and `TableView`.
+`JsonListModel` requires `import Ljos.Models`. It is Ljós's own type. It is a read-only model of a JSON array of objects, read from the text of `json` or from the file or URL of `source`, relative to its file. If both are set, `source` wins. It works wherever a model does: `ListView`, `GridView`, `Repeater` and `TableView`.
 
 `JsonListModel` provides `json`, `source`, `count`, `roles`, `status` (`JsonListModel.Null`, `Ready`, `Loading`, or `Error`), `error`, `get(i)`, and `reload()`.
 
@@ -262,7 +265,7 @@ With a `rows.json` file beside `Main.ljos`:
 [{"name": "Bread", "price": 3.5}, {"name": "Honey"}]
 ```
 
-```qml group=rows
+```ljos group=rows
 import Ljos.Ui
 import Ljos.Models
 
@@ -290,7 +293,7 @@ When the data changes, the model says only what differs, so delegates of unchang
 Be aware of how `JsonListModel` handles bad data and reading again:
 
 - JSON that cannot be used, or a file that cannot be read, keeps the rows, sets `status` to `Error` and `error` to the reason with its line and column, and logs it. The next good read clears it.
-- Under `ljos run --watch`, a saved `source` file is read again after the quiet time, with no reload of the QML and no `Loading` status. Elsewhere, call `reload()`: nothing polls a file.
+- Under `ljos run --watch`, a saved `source` file is read again after the quiet time, with no reload of the UI file and no `Loading` status. Elsewhere, call `reload()`: nothing polls a file.
 - A document is capped at 64 MiB.
 
 ## FolderListModel
@@ -299,7 +302,7 @@ Be aware of how `JsonListModel` handles bad data and reading again:
 
 You can configure filtering and sorting with `folder`, `rootFolder`, `parentFolder`, `nameFilters`, `showDirs`, `showDirsFirst`, `showDotAndDotDot`, `showFiles`, `showHidden`, `showOnlyReadable`, `caseSensitive`, `sortCaseSensitive`, `sortField` (`FolderListModel.Unsorted`, `Name`, `Time`, `Size`, or `Type`), and `sortReversed`. To inspect rows from script, use `count`, `status`, `get(row, role)`, `indexOf(url)`, and `isFolder(row)`.
 
-The example below lists the pictures beside its own file. `Qt.resolvedUrl(".")` is the folder that file is in, so the model shows a row for `logo.svg` and one for `photo.jpg` wherever the example runs, and leaves out `Main.qml` because it matches no filter:
+The example below lists the pictures beside its own file. `Qt.resolvedUrl(".")` is the folder that file is in, so the model shows a row for `logo.svg` and one for `photo.jpg` wherever the example runs, and leaves out `Main.qml` because it matches no filter. It is Qt's QML: `FolderListModel` has no home in Ljós's own API yet:
 
 ```qml files=logo.svg,photo.jpg
 import QtQuick

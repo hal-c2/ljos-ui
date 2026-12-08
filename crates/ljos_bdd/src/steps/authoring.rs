@@ -353,6 +353,14 @@ fn picture_file_is(w: &mut LjosWorld, name: String, width: u32, height: u32) -> 
     author.picture_is(files, &name, width, height)
 }
 
+#[then(
+    regex = r#"^the pixel at (\d+), (\d+) of the picture "([^"]+\.png)" is (transparent|"[#][0-9a-fA-F]{6}")$"#
+)]
+fn picture_file_pixel(w: &mut LjosWorld, x: u32, y: u32, name: String, want: String) -> StepResult {
+    let (author, files) = w.author();
+    author.picture_pixel_is(files, &name, x, y, want.trim_matches('"'))
+}
+
 #[then(regex = r#"^the pictures "([^"]+\.png)" and "([^"]+\.png)" have the same pixels$"#)]
 fn pictures_alike(w: &mut LjosWorld, a: String, b: String) -> StepResult {
     let (author, files) = w.author();
@@ -389,6 +397,178 @@ fn command_mentions_once(w: &mut LjosWorld, text: String) -> StepResult {
 #[then(regex = r#"^the command's output does not mention "(.*)"$"#)]
 fn command_mentions_not(w: &mut LjosWorld, text: String) -> StepResult {
     w.author().0.ran()?.mentions(&unquoted(&text), false)
+}
+
+// A set laid out by `mise run bundle --dylib`
+// (features/tooling/runtime-modules.feature): a program, the shared
+// runtime and Rust's standard library, and what two of its programs share.
+
+#[given(regex = r#"^a set laid out by the bundle with "--dylib"$"#)]
+fn set_laid_out(w: &mut LjosWorld) -> StepResult {
+    w.author().0.take_set()
+}
+
+#[then(regex = r#"^the set holds ((?:"[^"]+"(?:, | and )?)+), and nothing else$"#)]
+fn set_holds(w: &mut LjosWorld, list: String) -> StepResult {
+    let names: Vec<String> = list
+        .split('"')
+        .skip(1)
+        .step_by(2)
+        .map(str::to_owned)
+        .collect();
+    w.author().0.set_holds_only(&names)
+}
+
+#[then("the set's program finds the runtime through its own directory, not the system's")]
+fn set_finds_runtime(w: &mut LjosWorld) -> StepResult {
+    w.author().0.set_finds_runtime()
+}
+
+#[when("two copies of the set's program run headless until both are idle")]
+fn set_runs_twice(w: &mut LjosWorld) -> StepResult {
+    w.author().0.run_set_twice()
+}
+
+#[then("each copy maps the set's runtime and is counted only part of its pages")]
+fn runtime_shared(w: &mut LjosWorld) -> StepResult {
+    w.author().0.runtime_shared()
+}
+
+#[rustfmt::skip]
+#[then("a program built on the facade without --dylib needs no library of Ljós's or of Rust's to start")]
+fn static_stands_alone(_w: &mut LjosWorld) -> StepResult {
+    crate::author::static_program_stands_alone()
+}
+
+// A program of a set that loads a module the first time a file imports it
+// (features/tooling/runtime-modules.feature, step D2 of
+// docs/research/15-runtime-modules.md): laid out from the scenario's own
+// files with every module library the bundle makes, and run headless.
+
+#[given(regex = r#"^a program built with "([^"]+)"$"#)]
+fn program_built(w: &mut LjosWorld, flags: String) -> StepResult {
+    w.author().0.build_program(&flags)
+}
+
+#[given(regex = r#"^a program built with "([^"]+)" that has loaded "([^"]+)"$"#)]
+fn program_that_loaded(w: &mut LjosWorld, flags: String, uri: String) -> StepResult {
+    w.author().0.program_that_loaded(&flags, &uri)
+}
+
+#[given(regex = r#"^the file "(lib/[^"]+)" is removed$"#)]
+fn set_file_removed(w: &mut LjosWorld, file: String) -> StepResult {
+    w.author().0.program()?.remove(&file)
+}
+
+#[given(regex = r#"^"(lib/[^"]+)" is replaced by the same module from another build$"#)]
+fn set_file_of_another_build(w: &mut LjosWorld, file: String) -> StepResult {
+    w.author().0.program()?.from_other_build(&file)
+}
+
+#[when(regex = r#"^the program loads "([^"]+)"$"#)]
+fn program_loads(w: &mut LjosWorld, file: String) -> StepResult {
+    let (author, files) = w.author_acts();
+    author.program_loads(files, &file)
+}
+
+// A program its users change, with the compiler a module of the set
+// (step D4): given a directory of its user's files, empty when it starts.
+
+#[given("the user's directory is empty")]
+fn users_directory_empty(w: &mut LjosWorld) -> StepResult {
+    w.author().0.program()?.with_user_dir()
+}
+
+#[when("the program starts")]
+fn program_starts(w: &mut LjosWorld) -> StepResult {
+    w.author().0.program()?.start()
+}
+
+#[when(regex = r#"^the user writes "([^"]+)" in their directory$"#)]
+fn user_writes(w: &mut LjosWorld, name: String) -> StepResult {
+    w.author().0.program()?.user_writes(&name)
+}
+
+#[then(regex = r#"^the program shows the user's "([^"]+)"$"#)]
+fn program_shows_users(w: &mut LjosWorld, name: String) -> StepResult {
+    w.author().0.program()?.shows_users(&name)
+}
+
+// The observer on a set's program, which loads its modules as one ships:
+// its window is driven by the observer steps (steps/probes.rs).
+#[when("the program is observed")]
+fn program_observed(w: &mut LjosWorld) -> StepResult {
+    let token = w.author().0.program()?.inspector_token()?;
+    w.each(|b| b.probes()?.observe_program(&token))
+}
+
+#[when("the item that imported it is destroyed")]
+fn module_item_destroyed(w: &mut LjosWorld) -> StepResult {
+    w.author().0.program()?.item_gone()
+}
+
+#[when(regex = r"^the program is idle for (\d+) seconds?$")]
+fn program_idle(w: &mut LjosWorld, seconds: u64) -> StepResult {
+    w.author()
+        .0
+        .program()?
+        .leave_idle(std::time::Duration::from_secs(seconds))
+}
+
+#[then(regex = r#"^the log says "(.*)"$"#)]
+fn program_log_says(w: &mut LjosWorld, text: String) -> StepResult {
+    w.author().0.program()?.log_says(&unquoted(&text))
+}
+
+#[then(regex = r#"^the program's loaded modules are ((?:"[^"]+"(?:, | and )?)+)$"#)]
+fn program_loaded_modules(w: &mut LjosWorld, list: String) -> StepResult {
+    let uris: Vec<String> = list
+        .split('"')
+        .skip(1)
+        .step_by(2)
+        .map(str::to_owned)
+        .collect();
+    w.author().0.program()?.loaded_modules_are(&uris)
+}
+
+#[then("the program's loaded modules are empty")]
+fn program_loaded_no_modules(w: &mut LjosWorld) -> StepResult {
+    w.author().0.program()?.loaded_modules_are(&[])
+}
+
+#[then(regex = r#"^no file under "([^"]+)" is mapped by the program$"#)]
+fn program_maps_nothing_under(w: &mut LjosWorld, dir: String) -> StepResult {
+    w.author().0.program()?.maps_nothing_under(&dir)
+}
+
+#[then(regex = r#"^loading fails with "(.*)"$"#)]
+fn program_loading_fails(w: &mut LjosWorld, text: String) -> StepResult {
+    w.author().0.program()?.failed_with(&unquoted(&text))
+}
+
+#[then("the program used no CPU time while idle")]
+fn program_used_no_cpu(w: &mut LjosWorld) -> StepResult {
+    w.author().0.program()?.used_no_cpu()
+}
+
+// What an agent sees of the program's modules through its inspector (step
+// D3): the program is built with --inspector, and the call goes through
+// `ljos attach` as an agent's would.
+
+#[when(regex = r#"^an agent calls the inspector tool "([^"]+)"$"#)]
+fn agent_calls_inspector(w: &mut LjosWorld, tool: String) -> StepResult {
+    w.author().0.program()?.inspect(&tool)
+}
+
+#[rustfmt::skip]
+#[then(regex = r#"^the answer lists "([^"]+)" with its library path, its runtime build and how long it took to load$"#)]
+fn answer_lists_module(w: &mut LjosWorld, uri: String) -> StepResult {
+    w.author().0.program()?.answer_lists_module(&uri)
+}
+
+#[then("the answer lists the runtime itself with its build")]
+fn answer_lists_runtime(w: &mut LjosWorld) -> StepResult {
+    w.author().0.program()?.answer_lists_runtime()
 }
 
 // A packed application (features/tooling/packed-log.feature): the project

@@ -25,16 +25,18 @@ pub use ljos_dev::Overlay;
 pub use ljos_dev::{ReloadStats, Report};
 #[cfg(feature = "dev")]
 mod tools;
-#[cfg(feature = "user-qml")]
+#[cfg(feature = "user-qml-module")]
 mod user;
+#[cfg(feature = "user-qml")]
+pub use ljos_dev::UserSession;
 /// The global allocator that lets the inspector tell what Rust code
 /// holds from what C libraries do.
 #[cfg(feature = "mcp")]
 pub use ljos_dev::mcp::CountingAlloc;
 #[cfg(feature = "dev")]
 pub use ljos_dev::{TopRow, TopView};
-#[cfg(feature = "user-qml")]
-pub use ljos_dev::{UserQml, UserSession};
+#[cfg(feature = "user-qml-module")]
+pub use ljos_engine::UserQml;
 #[cfg(feature = "mcp")]
 pub use tools::{InspectorAccess, InspectorAddress, InspectorOptions};
 
@@ -330,7 +332,7 @@ pub struct Setup<'a, M> {
     dev: dev::DevSetup,
     #[cfg(feature = "dev")]
     tools: tools::ToolSetup,
-    #[cfg(feature = "user-qml")]
+    #[cfg(feature = "user-qml-module")]
     user: user::UserSetup,
 }
 
@@ -472,7 +474,7 @@ pub struct ShellApp<M> {
     #[cfg(feature = "dev")]
     tools: tools::Tools,
     /// The files of the application's user over its own.
-    #[cfg(feature = "user-qml")]
+    #[cfg(feature = "user-qml-module")]
     user: Option<user::User>,
 }
 
@@ -642,7 +644,7 @@ impl<M: Send + 'static> ShellApp<M> {
                 let [r, g, b, _] = config.background.to_rgba8();
                 tools::ToolSetup::new(Arc::clone(&wake), [r, g, b])
             },
-            #[cfg(feature = "user-qml")]
+            #[cfg(feature = "user-qml-module")]
             user: user::UserSetup::new(Arc::clone(&wake)),
         };
         let root = setup(&mut s).map_err(ShellError::Setup)?;
@@ -655,7 +657,7 @@ impl<M: Send + 'static> ShellApp<M> {
             dev,
             #[cfg(feature = "dev")]
             tools,
-            #[cfg(feature = "user-qml")]
+            #[cfg(feature = "user-qml-module")]
             user,
             ..
         } = s;
@@ -688,7 +690,7 @@ impl<M: Send + 'static> ShellApp<M> {
             dev: dev.finish(),
             #[cfg(feature = "dev")]
             tools: tools.finish(),
-            #[cfg(feature = "user-qml")]
+            #[cfg(feature = "user-qml-module")]
             user: user.finish(root),
         })
     }
@@ -794,13 +796,13 @@ impl<M: Send + 'static> ShellApp<M> {
         #[cfg(feature = "dev")]
         self.begin_tools();
         self.drain_inbox();
-        #[cfg(feature = "user-qml")]
+        #[cfg(feature = "user-qml-module")]
         self.pump_user();
         #[cfg(feature = "dev")]
         self.pump_dev();
         // A root a reload made may stand for a window, shown in its place
         // before this frame.
-        #[cfg(any(feature = "user-qml", feature = "dev"))]
+        #[cfg(any(feature = "user-qml-module", feature = "dev"))]
         self.swap_roots();
         #[cfg(feature = "dev")]
         self.pump_tools();

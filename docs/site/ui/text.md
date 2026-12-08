@@ -22,8 +22,9 @@ To cut text that does not fit:
 - Set `elide` (`Text.ElideRight`, `Text.ElideLeft`, `Text.ElideMiddle`, `Text.ElideNone`) along with a `width` to replace overflowing text with `…` so the result is no wider than the item. If not even `…` fits, nothing is shown and `truncated` becomes `true`.
 - Combine `wrap`, `maximumLineCount` and `elide: Text.ElideRight` to end the last allowed line with `…`. Lines that do not fit the item's `height` are dropped while `implicitHeight` remains that of all the lines; without an elide mode, a short item overflows instead of being cut.
 
-```qml
+```ljos
 import Ljos.Ui
+import Ljos.Core
 import Ljos.Layout
 
 Column {
@@ -33,7 +34,7 @@ Column {
     Text {
         color: palette.windowText
         width: 120
-        text: "Hello world, this is a long line of text"
+        text: t`Hello world, this is a long line of text`
         wrap: Text.WordWrap
     }
 
@@ -41,7 +42,7 @@ Column {
         color: palette.windowText
         width: 120
         height: 30
-        text: "Hello world, this is a long line of text that wraps"
+        text: t`Hello world, this is a long line of text that wraps`
         wrap: Text.WordWrap
         maximumLineCount: 2
         elide: Text.ElideRight
@@ -50,7 +51,7 @@ Column {
     Text {
         color: palette.windowText
         width: 120
-        text: "A single long word that does not break here"
+        text: t`A single long word that does not break here`
         elide: Text.ElideMiddle
     }
 }
@@ -62,16 +63,17 @@ The first `Text` wraps onto multiple lines; the second keeps two lines and ends 
 
 Instead of eliding, set `fontSizeMode` (`Text.FixedSize` by default, `Text.HorizontalFit`, `Text.VerticalFit`, `Text.Fit`) to draw the text at the largest size—up to the font's own size—that fits inside the item's width (on one line), height, or both. Text that already fits keeps its font size, and fitted text never shrinks below `minimumPixelSize` (or `minimumPointSize` when the font is sized in points; both default to `12`).
 
-```qml
+```ljos
 import Ljos.Ui
+import Ljos.Core
 
 Item {
-    width: 200; height: 80
+    width: 420; height: 90
 
     Text {
         color: palette.windowText
         width: 200; height: 40
-        text: "Shrinks to fit the width"
+        text: t`Shrinks to fit the width`
         font.size: 40
         fontSizeMode: Text.HorizontalFit
         minimumPixelSize: 12
@@ -81,7 +83,7 @@ Item {
         color: palette.windowText
         width: 200; height: 40
         y: 40
-        text: "<b>Rich</b> text keeps its size"
+        text: t`<b>Rich</b> text keeps its size`
         format: Text.RichText
         font.size: 40
         fontSizeMode: Text.HorizontalFit
@@ -100,8 +102,9 @@ When you do not set a font, `Text` uses the application font: family `Sans Serif
 - If a font family is not installed on the machine, the system's font matching substitutes an existing family and measures with that face. Generic family names such as `serif` or `monospace` resolve to the face the system names for them.
 - `FontLoader` loads a font file from `source`, reporting `status` as `FontLoader.Null` (0), `Ready` (1), `Loading` (2) or `Error` (3). Once ready, `name` holds the family name that `Text` can reference. A missing or invalid font file enters `Error` and logs `Cannot load font`.
 
-```qml
+```ljos
 import Ljos.Ui
+import Ljos.Core
 import Ljos.Layout
 
 Column {
@@ -109,36 +112,36 @@ Column {
 
     Text {
         color: palette.windowText
-        text: "Plain text"
+        text: t`Plain text`
         font.size: 16
     }
     Text {
         color: palette.windowText
-        text: "Bold text"
+        text: t`Bold text`
         font.size: 16
         font.weight: Font.Bold
     }
     Text {
         color: palette.windowText
-        text: "Heavy text"
+        text: t`Heavy text`
         font.size: 16
         font.weight: Font.Black
     }
     Text {
         color: palette.windowText
-        text: "Spaced out"
+        text: t`Spaced out`
         font.size: 16
         font.letterSpacing: 2
     }
     Text {
         color: palette.windowText
-        text: "Word spacing"
+        text: t`Word spacing`
         font.size: 16
         font.wordSpacing: 5
     }
     Text {
         color: palette.windowText
-        text: "Points"
+        text: t`Points`
         font.size: Screen.points(12)
     }
 }
@@ -160,15 +163,16 @@ To adjust vertical rhythm and placement:
 
 Links written in `StyledText`, `RichText` or `MarkdownText` are drawn in blue unless you set `linkColor` (in `RichText`, links take the palette's link colour rather than `linkColor`, though an inline style on the `<a>` tag itself overrides the palette). <!-- check: rich-text link colour taking the palette colour is marked @ljos-only -->
 
-```qml
+```ljos
 import Ljos.Ui
+import Ljos.Core
 
 Text {
     id: links
     color: palette.windowText
     width: 240
     format: Text.StyledText
-    text: "Read the <a href=\"docs\">guide</a> or the <a href=\"api\">reference</a>."
+    text: t`Read the <a href="docs">guide</a> or the <a href="api">reference</a>.`
     // A link is underlined, so it needs no colour of its own to be seen;
     // the palette's light-scheme link blue is under 4.5:1 on a white
     // window, and the window's text reaches it in either scheme.
@@ -187,7 +191,7 @@ Pressing and releasing on a link emits `linkActivated(link)` with the address as
 - Links in `RichText` take the palette's colour instead of `linkColor` unless styled on the link element itself.
 - A `MarkdownText` document does not parse embedded HTML; HTML tags inside Markdown are shown as literal text.
 - The margin between blocks in `MarkdownText` is always 7 pixels, however many times `text` is set.
-- An inline image in `RichText` that fits within its line leaves the line height unchanged, and a relative `baseUrl` resolves beside the QML file.
+- An inline image in `RichText` that fits within its line leaves the line height unchanged, and a relative `baseUrl` resolves beside the `Text` object's file.
 
 ## See also
 

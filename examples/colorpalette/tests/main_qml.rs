@@ -2,7 +2,7 @@
 //! `corpus/qtdoc/examples/demos/colorpaletteclient` compiled the
 //! way the gallery compiles it (`Project::load` over the example
 //! directory, the harness shape of
-//! `crates/ljos_controls/tests/navigation.rs`), then created
+//! `crates/ljos_controls/tests/it/navigation.rs`), then created
 //! against an Engine this crate's types are registered on. No
 //! network is touched: nothing fetches until a server is picked,
 //! and this test never picks one.
@@ -39,7 +39,7 @@ fn example_dir() -> PathBuf {
 
 /// The corpus is a submodule the check job does not check out; without
 /// it a test says on the terminal that it was skipped and why, and
-/// passes (the convention of `crates/ljos_compiler/tests/corpus.rs`).
+/// passes (the convention of `crates/ljos_compiler/tests/it/corpus.rs`).
 fn corpus_present(test: &str) -> bool {
     let dir = example_dir();
     if dir.is_dir() {

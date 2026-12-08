@@ -735,6 +735,85 @@ Feature: Ljós's one arrangement: Row, Column and Box
       And the author runs "ljos render . --out lowered.png --settle 0 --compat lower"
       Then the pictures "kept.png" and "lowered.png" have the same pixels
 
+    # Measured with qml6: a GridLayout or ColumnLayout in a RowLayout 200 wide grows across it where a
+    # child of it fills with no maximum, as a RowLayout there does. The lowered Grid and Column are
+    # told to fill there.
+    @ljos-only @headless
+    Scenario: A GridLayout or ColumnLayout in a RowLayout is lowered with a fill where it grows
+      Given the file "Main.qml":
+        """qml
+        import QtQuick
+        import QtQuick.Layouts
+        Rectangle {
+          width: 320; height: 160; color: "white"
+          RowLayout {
+            x: 10; y: 10; width: 200
+            Rectangle { implicitWidth: 30; implicitHeight: 20; color: "#c03030" }
+            GridLayout {
+              columns: 2
+              Layout.fillWidth: true
+              Rectangle { Layout.fillWidth: true; implicitHeight: 20; color: "#30a050" }
+              Rectangle { implicitWidth: 20; implicitHeight: 20; color: "#3030c0" }
+            }
+          }
+          RowLayout {
+            x: 10; y: 60; width: 200
+            Rectangle { implicitWidth: 30; implicitHeight: 20; color: "#c0c030" }
+            ColumnLayout {
+              Layout.fillWidth: true
+              Rectangle { Layout.fillWidth: true; implicitHeight: 20; color: "#30a0a0" }
+              Rectangle { implicitWidth: 20; implicitHeight: 20; color: "#a030a0" }
+            }
+          }
+        }
+        """
+      When the author runs "ljos migrate ."
+      Then the command's output mentions "1 files, 1 lowered, 0 kept"
+      When the author runs "ljos render . --out kept.png --settle 0 --compat keep"
+      And the author runs "ljos render . --out lowered.png --settle 0 --compat lower"
+      Then the pictures "kept.png" and "lowered.png" have the same pixels
+
+    # Measured with qml6: a layout rounds a size it is told up to a whole pixel for the cell, so the
+    # pass writes a binding out as Math.ceil of it, and a fraction written as its whole number above.
+    @ljos-only @headless
+    Scenario: A Layout size that is a binding is lowered rounded up
+      Given the file "Main.qml":
+        """qml
+        import QtQuick
+        import QtQuick.Layouts
+        Rectangle {
+          id: root
+          property real unit: 12
+          width: 200; height: 120; color: "white"
+          ColumnLayout {
+            x: 10; y: 10
+            Rectangle { Layout.preferredWidth: root.unit * 4; Layout.preferredHeight: root.unit; color: "#c03030" }
+            Rectangle { Layout.preferredWidth: 40; Layout.minimumHeight: root.unit * 2; color: "#30a050" }
+          }
+        }
+        """
+      When the author runs "ljos render . --out kept.png --settle 0 --compat keep"
+      And the author runs "ljos render . --out lowered.png --settle 0 --compat lower"
+      Then the pictures "kept.png" and "lowered.png" have the same pixels
+      When the author runs "ljos migrate --write ."
+      Then the command's output mentions "1 files, 1 lowered, 0 kept"
+      And the file "Main.ljos" is:
+        """ljos
+        import Ljos.Ui
+        import Ljos.Layout
+        Rectangle {
+          id: root
+          property real unit: 12
+          width: 200; height: 120; fill: "white"
+          Column {
+            spacing: 5
+            x: 10; y: 10
+            Rectangle { Layout.preferredWidth: Math.ceil(root.unit * 4); Layout.preferredHeight: Math.ceil(root.unit); fill: "#c03030" }
+            Rectangle { Layout.preferredWidth: 40; Layout.minimumHeight: Math.ceil(root.unit * 2); fill: "#30a050" }
+          }
+        }
+        """
+
     # Measured with qml6: told to fill, a RowLayout whose children neither fill nor grow stays as wide
     # as they are, where Ljós's Row told to fill would take the column's width.
     @ljos-only @headless

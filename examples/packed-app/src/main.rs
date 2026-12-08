@@ -3,16 +3,19 @@
 //! carries, and only the parts of the toolkit its QML reaches.
 //!
 //! ```text
-//! packed-app [--allow-read=DIR]… [--allow-write=DIR]… [--update=FILE] [--headless] [--] [ARGUMENT]…
+//! packed-app [--allow-read=DIR]… [--allow-write=DIR]… [--user-dir=DIR] [--update=FILE] [--headless] [--] [ARGUMENT]…
 //! ```
 //!
 //! `--allow-read` and `--allow-write` let the application's scripts read
 //! or write the files under a directory with `fetch`, as `ljos run`'s
-//! options of the same names do. `--update` runs an update's pack in place
-//! of the one built in, when it reaches only what the program kept: an
-//! update `ljos update DIR --for` this program made. One that reaches more
-//! is refused with an error naming what is missing, and the program runs
-//! its own pack (§7 S9). `--headless` runs it with no window. The
+//! options of the same names do. `--user-dir` lays the files of a
+//! directory over the application's while it runs (`App::user_qml`), in a
+//! program built with `user-qml`. `--update` runs an update's pack in
+//! place of the one built in, when it reaches only what the program
+//! kept: an update `ljos update DIR --for` this program made. One that
+//! reaches more is refused with an error naming what is missing, and the
+//! program runs its own pack (§7 S9). `--headless` runs it with no
+//! window. The
 //! arguments after them, or after `--`, are the application's own:
 //! `Application.arguments` holds the program and then those.
 
@@ -24,13 +27,15 @@ mod modules {
 
 use std::process::ExitCode;
 
+// Naming the crate is what links it: rustc then finds `ljos` inside the
+// shared runtime and takes it from there instead of linking its own copy.
+#[cfg(feature = "dylib")]
+use ljos_dylib as _;
+
 fn main() -> ExitCode {
     let options = match Options::parse(std::env::args()) {
         Ok(options) => options,
-        Err(e) => {
-            eprintln!("packed-app: {e}");
-            return ExitCode::from(2);
-        }
+        Err(e) => return refused(&e),
     };
     let mut app = ljos::App::new(env!("LJOS_APP_TITLE"))
         .source(ljos::include_qml!("qml.pack"))
@@ -44,6 +49,12 @@ fn main() -> ExitCode {
     }
     for dir in options.write {
         app = app.allow_write(dir);
+    }
+    if let Some(dir) = options.user {
+        app = match with_user_dir(app, dir) {
+            Ok(app) => app,
+            Err(e) => return refused(&e),
+        };
     }
     let app = app.arguments(options.own);
     let ran = if options.headless {
@@ -60,6 +71,28 @@ fn main() -> ExitCode {
     }
 }
 
+/// A command line the program cannot run: said, and the program ends
+/// with status 2.
+fn refused(why: &str) -> ExitCode {
+    eprintln!("packed-app: {why}");
+    ExitCode::from(2)
+}
+
+/// `app` with the files of the user's directory `dir` over its own.
+#[cfg(feature = "user-qml-module")]
+fn with_user_dir(app: ljos::App, dir: String) -> Result<ljos::App, String> {
+    Ok(app.user_qml(ljos::UserQml::dir(dir).on_fault(|fault| eprintln!("packed-app: {fault}"))))
+}
+
+/// A program built without `user-qml` reads no user's directory: one
+/// asked for is refused, never dropped unsaid.
+#[cfg(not(feature = "user-qml-module"))]
+fn with_user_dir(_: ljos::App, dir: String) -> Result<ljos::App, String> {
+    Err(format!(
+        "--user-dir={dir}: built without user-qml (mise run bundle --with user-qml)"
+    ))
+}
+
 /// The command line split into the program's options and the
 /// application's own arguments.
 #[derive(Debug, Default, PartialEq)]
@@ -69,6 +102,8 @@ struct Options {
     write: Vec<String>,
     /// An update's pack to run in place of the one built in.
     update: Option<String>,
+    /// The directory whose files the user changes the application with.
+    user: Option<String>,
     /// The program, then the application's arguments: what
     /// `Application.arguments` holds.
     own: Vec<String>,
@@ -102,6 +137,12 @@ impl Options {
                     };
                     options.update = Some(file);
                 }
+                "--user-dir" => {
+                    let Some(dir) = value.or_else(|| rest.next()) else {
+                        return Err(format!("{name} needs a directory"));
+                    };
+                    options.user = Some(dir);
+                }
                 "--allow-read" | "--allow-write" => {
                     let Some(dir) = value.or_else(|| rest.next()) else {
                         return Err(format!("{name} needs a directory"));
@@ -127,6 +168,17 @@ impl Options {
 #[cfg(test)]
 mod tests {
     use super::Options;
+
+    #[cfg(not(feature = "user-qml-module"))]
+    #[test]
+    fn a_users_directory_is_refused_by_a_program_built_without_user_qml() {
+        let Err(why) = super::with_user_dir(ljos::App::new("refused"), "user".to_owned()) else {
+            panic!("a user's directory is taken by a program that reads none");
+        };
+        assert!(why.contains("--user-dir=user"), "{why}");
+        assert!(why.contains("--with user-qml"), "{why}");
+        assert_eq!(super::refused(&why), std::process::ExitCode::from(2));
+    }
 
     fn parse(line: &[&str]) -> Result<Options, String> {
         Options::parse(line.iter().map(|s| (*s).to_owned()))
@@ -167,6 +219,28 @@ mod tests {
         assert_eq!(
             parse(&["app", "--update"]).unwrap_err(),
             "--update needs a file"
+        );
+    }
+
+    #[test]
+    fn the_users_directory_is_given_like_an_access_directory() {
+        assert_eq!(
+            parse(&["app", "--user-dir=/home/me/app"])
+                .unwrap()
+                .user
+                .as_deref(),
+            Some("/home/me/app")
+        );
+        assert_eq!(
+            parse(&["app", "--user-dir", "/x", "--headless"])
+                .unwrap()
+                .user
+                .as_deref(),
+            Some("/x")
+        );
+        assert_eq!(
+            parse(&["app", "--user-dir"]).unwrap_err(),
+            "--user-dir needs a directory"
         );
     }
 

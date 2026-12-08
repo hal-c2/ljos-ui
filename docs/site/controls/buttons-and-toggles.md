@@ -27,7 +27,7 @@ While the pointer is held down on a button, both `pressed` and `down` are true. 
 
 Watch out for these subtleties:
 
-- Calling `click()` from QML runs the same steps as a user click, including checking a checkable button. Calling `toggle()` flips `checked` without emitting `clicked`, even on a button whose `checkable` is false. Setting `down` from a script does not change `pressed`.
+- Calling `click()` from a script runs the same steps as a user click, including checking a checkable button. Calling `toggle()` flips `checked` without emitting `clicked`, even on a button whose `checkable` is false. Setting `down` from a script does not change `pressed`.
 - `icon.name` asks the system's icon theme. On macOS an application run shows the SF Symbol of that name (`"sidebar.left"`, `"gearshape"`), as Qt does there, in a window, a run with no display and a screenshot alike; freedesktop names such as `"edit-copy"` are not mapped to symbols yet. On other platforms, and in `ljos render`'s pictures, Ljós has no icon theme and a name shows nothing: give an `icon.source` too, which is shown when the theme has no such icon.
 - A `checked` binding on a button is preserved even when a click handler writes back to the bound property.
 
@@ -39,7 +39,7 @@ Watch out for these subtleties:
 
 You can replace `background` or `contentItem` on a `Button` (or a component derived from `Button`); the style's default part is then not created, your replacement becomes a child of the button and can read states such as `down`, and a larger `contentItem` determines the button's implicit size (or the padded content alone when `background: null`).
 
-```qml
+```ljos
 import Ljos.Ui
 import Ljos.Layout
 import Ljos.Controls
@@ -52,11 +52,11 @@ Column {
     Button {
         text: t`Save`
         highlighted: true
-        onClicked: status.text = "Saved"
+        onClicked: status.text = t`Saved`
     }
 
     ToolButton {
-        text: "Bold"
+        text: t`Bold`
         checkable: true
     }
 
@@ -66,16 +66,17 @@ Column {
     }
 
     CheckBox {
-        text: "Notify me"
+        text: t`Notify me`
         checked: true
     }
 
     Switch {
-        text: "Wi-Fi"
+        text: t`Wi-Fi`
     }
 
     Text {
         id: status
+        Accessible.role: Accessible.StatusBar
         color: palette.windowText
         text: ""
     }
@@ -86,7 +87,7 @@ Pressing **Save** sets the status text to `"Saved"`, while the other controls to
 
 ## `CheckBox`, `Switch`, `RadioButton`, and `ButtonGroup`
 
-`CheckBox` tracks `checkState` across `Qt.Unchecked` (`0`), `Qt.PartiallyChecked` (`1`), and `Qt.Checked` (`2`). By default, clicking toggles between unchecked and checked, while setting `checked` in script does not emit `clicked`. When `tristate` is true, clicks cycle from unchecked to partially checked, then checked, then unchecked again; a partially checked box has `checked: false`, and calling `toggle()` skips the partial state. When `tristate` is false, clicking a partially checked box checks it. You can also assign a function to `nextCheckState` to control what state a click selects next.
+`CheckBox` tracks `checkState` across `CheckState.Unchecked` (`0`), `CheckState.PartiallyChecked` (`1`), and `CheckState.Checked` (`2`). By default, clicking toggles between unchecked and checked, while setting `checked` in script does not emit `clicked`. When `tristate` is true, clicks cycle from unchecked to partially checked, then checked, then unchecked again; a partially checked box has `checked: false`, and calling `toggle()` skips the partial state. When `tristate` is false, clicking a partially checked box checks it. You can also assign a function to `nextCheckState` to control what state a click selects next.
 
 `Switch` is checkable and starts with `checked: false` and `position: 0` (along with `visualPosition`). Clicking flips it between `0` and `1`. You can also drag the handle: `position` follows the pointer and clamps to the ends; releasing past `0.5` turns the switch on, while releasing at or before `0.5` leaves it off. When the switch is mirrored, its handle travels in the opposite direction.
 
@@ -94,9 +95,9 @@ Pressing **Save** sets the status text to `"Saved"`, while the other controls to
 
 When you want to group buttons across different parents, or inspect the group as a whole, attach them to a `ButtonGroup` using `ButtonGroup.group` (or `addButton(button)` and `removeButton(button)`):
 
-```qml
-pragma Scripts: JavaScript
+```ljos
 import Ljos.Ui
+import Ljos.Core
 import Ljos.Layout
 import Ljos.Controls
 
@@ -109,24 +110,24 @@ Column {
     }
 
     RadioButton {
-        text: "Small"
+        text: t`Small`
         ButtonGroup.group: size
     }
 
     RadioButton {
-        text: "Medium"
+        text: t`Medium`
         checked: true
         ButtonGroup.group: size
     }
 
     RadioButton {
-        text: "Large"
+        text: t`Large`
         ButtonGroup.group: size
     }
 
     Text {
         color: palette.windowText
-        text: "Chosen: " + (size.checkedButton ? size.checkedButton.text : "none")
+        text: t`Chosen: ${size.checkedButton?.text ?? t`none`}`
     }
 }
 ```
@@ -139,8 +140,9 @@ Use `DelayButton` for destructive or irreversible actions that require the user 
 
 While held down, `progress` rises from `0` to `1` over `delay` ms; reaching `1` emits `activated`, and releasing afterwards leaves the button `checked` and emits `clicked`. If you release the button before `delay` elapses, `progress` runs back down to `0` and neither `activated` nor `checked` occurs. A click on a checked `DelayButton` unchecks it without waiting for `delay`, and `progress` is `0` after the release. Setting `checked` from script sets `progress` to `1` (or `0` when unchecked).
 
-```qml
+```ljos
 import Ljos.Ui
+import Ljos.Core
 import Ljos.Layout
 import Ljos.Controls
 
@@ -150,15 +152,16 @@ Column {
 
     DelayButton {
         id: remove
-        text: "Hold to delete"
+        text: t`Hold to delete`
         delay: 1000
-        onActivated: status.text = "Deleted"
+        onActivated: status.text = t`Deleted`
     }
 
     Text {
         id: status
+        Accessible.role: Accessible.StatusBar
         color: palette.windowText
-        text: "Hold the button for a second"
+        text: t`Hold the button for a second`
     }
 }
 ```
@@ -172,6 +175,6 @@ Watch out for keyboard activation on `DelayButton`: pressing and immediately rel
 
 ## See also
 
-- [Quick Controls Overview](./overview.md)
+- [Controls Overview](./overview.md)
 - [Styles](./styles.md)
 - [Accessibility](./accessibility.md)

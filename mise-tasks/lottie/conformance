@@ -1,0 +1,99 @@
+#!/usr/bin/env bash
+#MISE description="The Lottie conformance gate: draw every file of crates/ljos_lottie_conformance/corpus at its reference frames, print per format feature how many are drawn right, and fail on a failure known.txt does not list or a listed one that now passes. --update rewrites known.txt, --schema rewrites schema.txt, --oracle draws missing references with ThorVG, --fetch scores a fetched corpus too (report only)"
+#MISE dir="{{config_root}}"
+#USAGE flag "--feature <name>" help="Only the files that use this feature (the report's table names them)"
+#USAGE flag "--update" help="Rewrite known.txt to match this run, keeping the reasons already written"
+#USAGE flag "--pictures <dir>" help="Write reference | Ljós | difference pictures of each failure here"
+#USAGE flag "--schema" help="First check every file against the Lottie 1.0.1 JSON schema (fetched once) and rewrite schema.txt; needs python3 with jsonschema"
+#USAGE flag "--oracle" help="First draw the reference pictures a corpus file lacks with ThorVG (dotlottie-rs, built once for this task only)"
+#USAGE flag "--fetch" help="Also fetch Skia's skottie test files (pinned), draw their references with ThorVG and print their report and feature usage; never fails the run"
+set -euo pipefail
+# shellcheck source-path=SCRIPTDIR source=../_lib/env.sh
+. "$(dirname "$0")/../_lib/env.sh"
+cd "$ljos_root"
+
+corpus=crates/ljos_lottie_conformance/corpus
+# Fetched files, the schema and the reference renderer's build are kept out
+# of the checkout: they are big, or under licences the repository does not
+# carry, and every run after the first reuses them.
+dir="${LOTTIE_CONFORMANCE_DIR:-$(checkout_dir lottie-conformance)}"
+schema_url=https://lottie.github.io/lottie-spec/1.0.1/lottie.schema.json
+# Skia's skottie files are BSD-3-Clause; pinned so a report is comparable
+# with the last one.
+skia_url=https://skia.googlesource.com/skia
+skia_rev=9e3b622a92d5ae04a2a156ea4d31a4ba4cde409f
+
+check_args=()
+schema='' oracle='' fetch=''
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --feature | --pictures)
+      [ $# -ge 2 ] || die "lottie:conformance: $1 needs a value"
+      check_args+=("$1" "$2")
+      shift 2
+      ;;
+    --update)
+      check_args+=(--update)
+      shift
+      ;;
+    --schema) schema=1 && shift ;;
+    --oracle) oracle=1 && shift ;;
+    --fetch) fetch=1 && shift ;;
+    *) die "lottie:conformance: unknown argument $1 (see mise run lottie:conformance --help)" ;;
+  esac
+done
+mkdir -p "$dir"
+
+gate="$(built_program -p ljos_lottie_conformance --bin ljos-lottie-conformance)"
+
+# The reference renderer links ThorVG through dotlottie-rs. It is its own
+# workspace with its own target, so no crate of Ljós's ever links it.
+reference_renderer() {
+  CARGO_TARGET_DIR="$dir/target" built_program \
+    --manifest-path crates/ljos_lottie_conformance/oracle/Cargo.toml --release --locked
+}
+
+if [ -n "$schema" ]; then
+  need_python3
+  if [ ! -s "$dir/lottie-1.0.1.schema.json" ]; then
+    need_curl
+    curl -fsSL "$schema_url" -o "$dir/lottie-1.0.1.schema.json.part"
+    mv "$dir/lottie-1.0.1.schema.json.part" "$dir/lottie-1.0.1.schema.json"
+  fi
+  python3 -I scripts/lottie_schema.py "$dir/lottie-1.0.1.schema.json" "$corpus" > "$corpus/schema.txt.part"
+  mv "$corpus/schema.txt.part" "$corpus/schema.txt"
+  echo "lottie:conformance: wrote $corpus/schema.txt ($(grep -c ' invalid ' "$corpus/schema.txt" || true) invalid)" >&2
+fi
+
+renderer=
+if [ -n "$oracle" ] || [ -n "$fetch" ]; then
+  renderer="$(reference_renderer)"
+fi
+if [ -n "$oracle" ]; then
+  "$gate" plan "$corpus" | "$renderer"
+fi
+
+if [ -n "$fetch" ]; then
+  skia="$dir/corpora/skia"
+  if [ "$(git -C "$skia" rev-parse HEAD 2> /dev/null || true)" != "$skia_rev" ]; then
+    if [ ! -d "$skia/.git" ]; then
+      git init --quiet "$skia"
+      git -C "$skia" remote add origin "$skia_url"
+      git -C "$skia" sparse-checkout set resources/skottie
+    fi
+    git -C "$skia" fetch --quiet --depth 1 --filter=blob:none origin "$skia_rev"
+    git -C "$skia" checkout --quiet --detach FETCH_HEAD
+  fi
+  references="$dir/references/skottie"
+  mkdir -p "$references"
+  "$gate" plan "$skia/resources/skottie" --references "$references" | "$renderer"
+  echo "## Skia's skottie files against ThorVG (report only)"
+  "$gate" check "$skia/resources/skottie" --references "$references" \
+    --known "$dir/skottie-known.txt" --report "$dir/skottie-report.md" > /dev/null || true
+  cat "$dir/skottie-report.md"
+  echo
+  "$gate" usage "$skia/resources/skottie" "$corpus"
+  echo
+fi
+
+"$gate" check "$corpus" ${check_args[@]+"${check_args[@]}"}

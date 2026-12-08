@@ -5,10 +5,20 @@
 //! counts, so an observer on any thread reads a worker without asking it
 //! and without stopping it. The counts are each exact; read together they
 //! are a moment's, not one instant's.
+//!
+//! What only an observer reads (refusals, wakes, faults, the heap) moves
+//! only while one is attached ([`ljos_runtime::observe::is_enabled`]), as
+//! the UI thread's own mailboxes count: one relaxed load per event
+//! otherwise. What the worker's own rest is judged by (sent, drained, the
+//! depth) always moves. The script's time is counted only while a client
+//! records ([`WorkerProbe::set_profiled`]).
 
-use std::sync::Arc;
+use std::borrow::Cow;
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex, PoisonError};
+use std::time::{Duration, Instant};
 
+use ljos_runtime::observe::{self, MailboxKind, MailboxProbe, MailboxSample};
 use tokio::sync::Notify;
 
 use crate::WorkerId;
@@ -22,7 +32,12 @@ pub(crate) struct Shared {
     pub(crate) label: String,
     /// `ljos-worker-N`.
     pub(crate) thread_name: String,
+    /// What an observer lists its inbox by ([`crate::WorkerConfig::name`]).
+    pub(crate) mailbox: String,
     pub(crate) capacity: usize,
+    /// Set when the owner let go of the inbox and the worker only finishes
+    /// what it holds: nobody sends to it any more.
+    pub(crate) retired: AtomicBool,
 
     /// Set when the worker is to end now: whatever runs is interrupted and
     /// whatever waits in its inbox is dropped.
@@ -34,6 +49,11 @@ pub(crate) struct Shared {
     /// Messages up to this number are interrupted: the one running when the
     /// owner moved on to another script (see `Worker::retire`). 0: none.
     pub(crate) cut: AtomicU64,
+    /// Past this many nanoseconds after `born`, whatever runs is cut off,
+    /// the script's first run too: the grace a retirement gave the worker
+    /// (see `Worker::retire_within`). 0: no such limit.
+    pub(crate) cut_after: AtomicU64,
+    pub(crate) born: Instant,
     /// The number of the message being handled, counted from 1;
     /// [`LOADING`] while the script itself runs; 0 while the worker waits.
     pub(crate) running: AtomicU64,
@@ -50,18 +70,67 @@ pub(crate) struct Shared {
     pub(crate) wakes: AtomicU64,
     pub(crate) faults: AtomicU64,
     pub(crate) heap_bytes: AtomicU64,
+    /// `drained` when the worker last ran out of messages; [`NEVER`] before
+    /// it first did. At rest while it is at least `sent`.
+    pub(crate) rested: AtomicU64,
+
+    /// Which recording of the script's time this is: odd while one runs.
+    /// A client records while it records the engine's bindings and
+    /// handlers, so that a worker's handler is measured by the same
+    /// recording. Each start and each stop moves it on, so a message
+    /// knows whether the recording it began in is still the one running
+    /// when it ends.
+    pub(crate) recording: AtomicU64,
+    /// What the recording counted. Locked only while one runs: once a
+    /// message, and by a start, a stop or a reader.
+    pub(crate) script: Mutex<ScriptTimes>,
+    /// Stops each message after it read the recording and before it is
+    /// said to run, until the test lets it go: what a message reads before
+    /// that point and what after is then told apart by the test, not by
+    /// how fast threads happen to run.
+    #[cfg(test)]
+    pub(crate) hold: Mutex<Option<Hold>>,
 }
 
+/// [`Shared::hold`]: says the number of each message held, and waits for
+/// one `go` per message.
+#[cfg(test)]
+pub(crate) struct Hold {
+    pub(crate) at: std::sync::mpsc::Sender<u64>,
+    pub(crate) go: std::sync::mpsc::Receiver<()>,
+}
+
+/// The script's time over one recording ([`Shared::recording`]).
+#[derive(Clone, Copy, Default)]
+pub(crate) struct ScriptTimes {
+    pub(crate) took: Duration,
+    pub(crate) runs: u64,
+    pub(crate) longest: Duration,
+}
+
+/// [`Shared::rested`] before the worker first ran out of messages.
+pub(crate) const NEVER: u64 = u64::MAX;
+
 impl Shared {
-    pub(crate) fn new(id: WorkerId, label: String, thread_name: String, capacity: usize) -> Self {
+    pub(crate) fn new(
+        id: WorkerId,
+        label: String,
+        thread_name: String,
+        mailbox: String,
+        capacity: usize,
+    ) -> Self {
         Self {
             id,
             label,
             thread_name,
+            mailbox,
             capacity,
+            retired: AtomicBool::new(false),
             stop: AtomicBool::new(false),
             wake: Notify::new(),
             cut: AtomicU64::new(0),
+            cut_after: AtomicU64::new(0),
+            born: Instant::now(),
             running: AtomicU64::new(0),
             ready: AtomicBool::new(false),
             alive: AtomicBool::new(true),
@@ -73,7 +142,41 @@ impl Shared {
             wakes: AtomicU64::new(0),
             faults: AtomicU64::new(0),
             heap_bytes: AtomicU64::new(0),
+            rested: AtomicU64::new(NEVER),
+            recording: AtomicU64::new(0),
+            script: Mutex::new(ScriptTimes::default()),
+            #[cfg(test)]
+            hold: Mutex::new(None),
         }
+    }
+
+    /// Waits before message `seq` is said to run while a test holds it.
+    #[cfg(test)]
+    pub(crate) fn held(&self, seq: u64) {
+        let hold = self.hold.lock().unwrap_or_else(PoisonError::into_inner);
+        if let Some(hold) = hold.as_ref()
+            && hold.at.send(seq).is_ok()
+        {
+            // A test that let go of `go` holds nothing more.
+            let _ = hold.go.recv();
+        }
+    }
+
+    /// Whether the worker has nothing to do: it has handled every message
+    /// it took, its replies are sent, and it waits for the next; or it has
+    /// ended. Its replies may still wait in the UI inbox.
+    pub(crate) fn at_rest(&self) -> bool {
+        if !self.alive.load(Ordering::Acquire) {
+            return true;
+        }
+        let rested = self.rested.load(Ordering::Acquire);
+        // `sent` counts a message before it is queued, so one the worker
+        // has taken is never missing from it; `depth` covers one queued
+        // while the worker last rested.
+        rested != NEVER
+            && self.running.load(Ordering::Acquire) == 0
+            && self.depth.load(Ordering::Acquire) == 0
+            && rested >= self.sent.load(Ordering::Acquire)
     }
 
     pub(crate) fn stopping(&self) -> bool {
@@ -100,18 +203,97 @@ impl Shared {
         }
     }
 
-    /// Whether the message running now was cut off by a retirement.
+    /// Cuts off whatever runs once `grace` has passed from now.
+    pub(crate) fn cut_within(&self, grace: Duration) {
+        let at = self.born.elapsed().saturating_add(grace).as_nanos();
+        // At least 1: 0 means no limit.
+        let at = u64::try_from(at).unwrap_or(u64::MAX).max(1);
+        self.cut_after.store(at, Ordering::Release);
+    }
+
+    /// Whether the message running now was cut off by a retirement, or a
+    /// retirement's grace has run out while it runs.
     pub(crate) fn cut_off(&self) -> bool {
-        let cut = self.cut.load(Ordering::Acquire);
         let running = self.running.load(Ordering::Acquire);
-        cut != 0 && running != 0 && running <= cut
+        if running == 0 {
+            return false;
+        }
+        let cut = self.cut.load(Ordering::Acquire);
+        if cut != 0 && running <= cut {
+            return true;
+        }
+        // Only a retired worker reads the clock here.
+        let after = self.cut_after.load(Ordering::Acquire);
+        after != 0 && self.born.elapsed().as_nanos() >= u128::from(after)
+    }
+
+    /// Counts a message `Worker::put` is about to queue, before the worker
+    /// can take it: a rest is never read between the queue and the count.
+    pub(crate) fn queuing(&self) {
+        // `depth` first: the worker, which counts it down when it takes
+        // the message, never sees it below zero.
+        self.depth.fetch_add(1, Ordering::Relaxed);
+        self.sent.fetch_add(1, Ordering::AcqRel);
+    }
+
+    /// Takes back [`Shared::queuing`] for a message the inbox refused.
+    pub(crate) fn not_queued(&self) {
+        self.sent.fetch_sub(1, Ordering::AcqRel);
+        self.depth.fetch_sub(1, Ordering::Relaxed);
     }
 
     pub(crate) fn bump(counter: &AtomicU64) {
         counter.fetch_add(1, Ordering::Relaxed);
     }
 
+    /// Counts what only an observer reads, while one is attached.
+    pub(crate) fn count(counter: &AtomicU64) {
+        if observe::is_enabled() {
+            counter.fetch_add(1, Ordering::Relaxed);
+        }
+    }
+
+    /// The recording a message beginning now is counted in, if one runs.
+    /// One load while none does.
+    pub(crate) fn recording(&self) -> Option<u64> {
+        let recording = self.recording.load(Ordering::Acquire);
+        (recording % 2 == 1).then_some(recording)
+    }
+
+    /// Counts the time of a message begun in `recording`, if that
+    /// recording still runs. One open when a recording starts or stops
+    /// ends unseen, as a run does in the engine's own recording: a
+    /// recording holds only what ran inside it.
+    pub(crate) fn record_script(&self, recording: u64, took: Duration) {
+        // A counter's lock is never held across a panic that matters.
+        let mut times = self.script.lock().unwrap_or_else(PoisonError::into_inner);
+        // Read under the lock a start or a stop moves it under.
+        if self.recording.load(Ordering::Relaxed) != recording {
+            return;
+        }
+        times.took = times.took.saturating_add(took);
+        times.runs += 1;
+        times.longest = times.longest.max(took);
+    }
+
+    /// Starts or stops counting the script's time. Starting starts afresh,
+    /// as the engine's own recording does; asking for what already holds
+    /// changes nothing.
+    pub(crate) fn set_profiled(&self, on: bool) {
+        let mut times = self.script.lock().unwrap_or_else(PoisonError::into_inner);
+        let recording = self.recording.load(Ordering::Relaxed);
+        if (recording % 2 == 1) == on {
+            return;
+        }
+        if on {
+            *times = ScriptTimes::default();
+        }
+        self.recording
+            .store(recording.wrapping_add(1), Ordering::Release);
+    }
+
     pub(crate) fn stats(&self) -> WorkerStats {
+        let times = *self.script.lock().unwrap_or_else(PoisonError::into_inner);
         WorkerStats {
             capacity: self.capacity,
             depth: self.depth.load(Ordering::Relaxed),
@@ -126,7 +308,50 @@ impl Shared {
             running: !matches!(self.running.load(Ordering::Acquire), 0 | LOADING),
             ready: self.ready.load(Ordering::Acquire),
             alive: self.alive.load(Ordering::Acquire),
+            retired: self.retired.load(Ordering::Acquire),
+            profiled: self.recording().is_some(),
+            script: times.took,
+            script_runs: times.runs,
+            longest_script: times.longest,
         }
+    }
+}
+
+/// A worker's inbox as an observer lists it beside the UI thread's
+/// mailboxes ([`ljos_runtime::observe::mailboxes`]).
+impl MailboxProbe for Shared {
+    fn sample(self: Arc<Self>, peek: usize) -> Option<MailboxSample> {
+        if !self.alive.load(Ordering::Acquire) {
+            return None;
+        }
+        let depth = self.depth.load(Ordering::Relaxed);
+        Some(MailboxSample {
+            name: Cow::Owned(self.mailbox.clone()),
+            kind: MailboxKind::Inbox,
+            thread: Some(Cow::Owned(self.thread_name.clone())),
+            capacity: self.capacity,
+            depth,
+            // The queue keeps no time a message was put in it, and stamping
+            // each one would cost every send a clock read.
+            oldest: None,
+            sent: self.sent.load(Ordering::Relaxed),
+            refused: self.refused.load(Ordering::Relaxed),
+            // A worker's inbox neither replaces nor evicts: it refuses.
+            replaced: 0,
+            evicted: 0,
+            drained: self.drained.load(Ordering::Relaxed),
+            // The owner is its one sender, until it retires the worker.
+            senders: usize::from(!self.retired.load(Ordering::Acquire)),
+            // The owner is the UI thread, which never waits for room.
+            waiting: 0,
+            // Every message is the script's: one kind.
+            kinds: if depth > 0 {
+                vec![("message", depth)]
+            } else {
+                Vec::new()
+            },
+            peek: vec!["message"; depth.min(peek)],
+        })
     }
 }
 
@@ -140,17 +365,20 @@ pub struct WorkerStats {
     pub depth: usize,
     /// Messages the inbox took.
     pub sent: u64,
-    /// Messages refused: the inbox was full.
+    /// Messages refused: the inbox was full. Counted while observed.
     pub refused: u64,
     /// Messages the worker took out of its inbox.
     pub drained: u64,
     /// Times the thread woke from waiting for a message. A burst that finds
-    /// it awake wakes it once.
+    /// it awake wakes it once. Counted while observed.
     pub wakes: u64,
     /// Out-of-memory, time-limit and panic faults ([`crate::WorkerFault`]).
+    /// Counted while observed.
     pub faults: u64,
     /// What the heap held, measured when the worker last ran out of
-    /// messages. 0 before its first.
+    /// messages while observed. Like the other counts an observer reads,
+    /// it is kept when the observer goes: one attached later reads the
+    /// last measure until the worker rests again. 0: never measured.
     pub heap_bytes: u64,
     /// Whether it is handling a message now.
     pub running: bool,
@@ -158,6 +386,19 @@ pub struct WorkerStats {
     pub ready: bool,
     /// Whether its thread runs.
     pub alive: bool,
+    /// Whether its owner has let it go and it only finishes what it holds.
+    pub retired: bool,
+    /// Whether its script's time is being counted.
+    pub profiled: bool,
+    /// The time its script spent on messages while counted: from the call
+    /// of its handler to the end of the promise jobs it made, less what
+    /// it waited for room in the UI inbox. A message open when the
+    /// counting starts or stops is not counted.
+    pub script: Duration,
+    /// The messages that time was counted for.
+    pub script_runs: u64,
+    /// The longest of them.
+    pub longest_script: Duration,
 }
 
 /// Reads a worker's counters from any thread, while the worker runs and
@@ -185,6 +426,25 @@ impl WorkerProbe {
     pub fn thread_name(&self) -> &str {
         &self.0.thread_name
     }
+
+    /// What an observer lists its inbox by ([`crate::WorkerConfig::name`]).
+    pub fn mailbox(&self) -> &str {
+        &self.0.mailbox
+    }
+
+    /// Counts the time its script spends on each message from now on
+    /// ([`WorkerStats::script`]), afresh, or stops counting. Off by
+    /// default: one flag load a message while off.
+    pub fn set_profiled(&self, on: bool) {
+        self.0.set_profiled(on);
+    }
+
+    /// Whether the worker has handled everything it was sent and sleeps,
+    /// or has ended. What it sent back may not have been delivered yet.
+    /// [`crate::WorkerConfig::on_rest`] is told each time it comes to rest.
+    pub fn at_rest(&self) -> bool {
+        self.0.at_rest()
+    }
 }
 
 impl std::fmt::Debug for WorkerProbe {
@@ -195,5 +455,55 @@ impl std::fmt::Debug for WorkerProbe {
             .field("thread", &self.0.thread_name)
             .field("stats", &self.0.stats())
             .finish()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn rested_worker() -> Shared {
+        let shared = Shared::new(
+            WorkerId {
+                owner: 1,
+                generation: 1,
+            },
+            "a.js".to_owned(),
+            "ljos-worker-1".to_owned(),
+            "a.js".to_owned(),
+            4,
+        );
+        // It ran out of messages once, and nothing was sent since.
+        shared.rested.store(0, Ordering::Release);
+        shared
+    }
+
+    #[test]
+    fn a_message_in_the_inbox_that_sent_does_not_count_yet_is_no_rest() {
+        let shared = rested_worker();
+        assert!(shared.at_rest());
+        // `Worker::put` between its queue and its count.
+        shared.depth.fetch_add(1, Ordering::Relaxed);
+        assert!(!shared.at_rest());
+    }
+
+    #[test]
+    fn a_message_the_worker_took_before_put_returned_is_no_rest() {
+        let shared = rested_worker();
+        shared.queuing();
+        // The worker takes it at once and has not set it running yet.
+        shared.depth.fetch_sub(1, Ordering::Relaxed);
+        Shared::bump(&shared.drained);
+        assert!(!shared.at_rest());
+    }
+
+    #[test]
+    fn a_refused_message_counts_as_never_sent() {
+        let shared = rested_worker();
+        shared.queuing();
+        shared.not_queued();
+        assert_eq!(shared.stats().sent, 0);
+        assert_eq!(shared.stats().depth, 0);
+        assert!(shared.at_rest());
     }
 }

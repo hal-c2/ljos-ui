@@ -37,6 +37,7 @@ mod check;
 pub(crate) use check::scripts_are_javascript;
 mod doc_comments;
 mod expressions;
+pub(crate) mod parents;
 pub(crate) mod routes;
 mod statics;
 
@@ -283,8 +284,8 @@ fn compile_alone<O: TypeOracle>(
     if compiler.dialect {
         check::document(&mut compiler, &parsed.document, &modules);
         check::javascript(&mut compiler, &parsed.document);
-    } else if !modules.is_empty() {
-        check::modules_only(&mut compiler, &modules);
+    } else if !modules.is_empty() || check::writes_worker(&parsed.document) {
+        check::modules_only(&mut compiler, Some(&parsed.document), &modules);
     }
     let mut compiled = compiler.finish(&parsed.document);
     compiled.file.docs = docs;
@@ -319,7 +320,7 @@ pub fn check_modules<O: TypeOracle>(
     let lines = Lines::lowered(source, map);
     let mut compiler = Compiler::new(project, key, source, text, lines, types, &tree);
     let modules = check::modules(&allocator, project, key, &parsed.document, false);
-    check::modules_only(&mut compiler, &modules);
+    check::modules_only(&mut compiler, None, &modules);
     compiler
         .modules
         .into_iter()
@@ -1362,7 +1363,9 @@ impl<'t, 'a, 'p, O: TypeOracle> Compiler<'t, 'a, 'p, O> {
         self.def_mut(at).properties.push(PropertyDecl {
             name: name.clone(),
             ty,
-            is_list: type_name.is_list && !module_typed,
+            // `list<Logic.Row>` is a `list<var>`, so that given nothing it is
+            // an empty list, as `list<string>` is, and not `undefined`.
+            is_list: type_name.is_list,
             is_default: declaration.is_default,
             is_readonly: declaration.is_readonly,
             is_required: declaration.is_required,
@@ -1377,8 +1380,8 @@ impl<'t, 'a, 'p, O: TypeOracle> Compiler<'t, 'a, 'p, O> {
 
     /// Whether a type written `parts` at `at` is one a TypeScript module the
     /// file imports exports (`Logic.Row`). Such a type is the checker's
-    /// only: the run time holds the value as a `var`, so the type costs
-    /// nothing once the file is checked.
+    /// only: the run time holds the value as a `var` (a list of such as a
+    /// `list<var>`), so the type costs nothing once the file is checked.
     fn module_typed(&self, parts: &[&str], at: u32) -> bool {
         let [namespace, _] = parts else {
             // `Filter` of `import { type Filter } from "./logic.lts"`, unless
@@ -2683,6 +2686,28 @@ impl<'t, 'a, 'p, O: TypeOracle> Compiler<'t, 'a, 'p, O> {
                     Code::ScriptUnavailable,
                     format!("the script \"{path}\" is unavailable: {trouble}"),
                     self.span(import.span),
+                ));
+            }
+            scripts.push(script);
+        }
+        // The modules its `Worker`s run, by the path each writes, which is
+        // how the runtime finds one: they run on a thread with no parser,
+        // so they go erased, with the file, or not at all. Shipping one
+        // makes nothing on this thread; only an import is made here.
+        for (path, span) in check::written_modules(document) {
+            if scripts.iter().any(|s| s.path == path) {
+                continue;
+            }
+            let key = self.project.front().import_dir(self.key, path);
+            let Some(text) = self.project.script(&key) else {
+                continue;
+            };
+            let script = crate::script::lower(path, &key, text);
+            if let Some(trouble) = self.unavailable(&script, &mut vec![key.clone()]) {
+                self.diagnostics.push(Diagnostic::error(
+                    Code::ScriptUnavailable,
+                    format!("the worker module \"{path}\" is unavailable: {trouble}"),
+                    self.span(span),
                 ));
             }
             scripts.push(script);

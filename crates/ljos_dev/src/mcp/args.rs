@@ -614,6 +614,7 @@ pub enum Kind {
     Frames(super::timeline::FramesArgs),
     Audit(super::audit::AuditArgs),
     Routes(super::routes::RoutesArgs),
+    Modules(super::modules::ModulesArgs),
     Memory(super::memory::MemoryArgs),
     Resource(Resource),
     /// Something that changes the application or its input.
@@ -665,10 +666,10 @@ impl Kind {
 }
 
 /// Where the tools that act begin in [`TOOLS`]; the ones before only read.
-pub const FIRST_ACT: usize = 14;
+pub const FIRST_ACT: usize = 15;
 
 /// The tools, in the order a client is offered them.
-pub const TOOLS: [&str; 29] = [
+pub const TOOLS: [&str; 30] = [
     "app_status",
     "app_snapshot",
     "app_find",
@@ -683,6 +684,7 @@ pub const TOOLS: [&str; 29] = [
     "app_frames",
     "app_audit",
     "app_routes",
+    "app_modules",
     "app_click",
     "app_type",
     "app_press",
@@ -747,6 +749,10 @@ pub fn registry() -> ToolRegistry {
         .declare(read(ToolDef::new::<super::routes::RoutesArgs>(
             "app_routes",
             super::routes::ROUTES,
+        )))
+        .declare(read(ToolDef::new::<super::modules::ModulesArgs>(
+            "app_modules",
+            super::modules::MODULES,
         )))
         .declare(input(ToolDef::new::<ClickArgs>("app_click", CLICK)))
         .declare(input(ToolDef::new::<TypeArgs>("app_type", TYPE)))
@@ -1108,6 +1114,7 @@ pub fn parse(tool: &str, args: Value) -> Result<Kind, SurfaceError> {
         }
         "app_find" => Kind::Find(read(tool, args)?),
         "app_routes" => Kind::Routes(read(tool, args)?),
+        "app_modules" => Kind::Modules(read(tool, args)?),
         "app_audit" => {
             let a: super::audit::AuditArgs = read(tool, args)?;
             a.options()?;

@@ -1,6 +1,6 @@
 ---
 title: Hot Reload
-description: Update QML, scripts and images in a running application with ljos run --watch, understand what state is kept across saves, and ship signed production bundles.
+description: Update interface files, scripts and images in a running application with ljos run --watch, understand what state is kept across saves, and ship signed production bundles.
 section: start
 order: 6
 ---
@@ -17,7 +17,7 @@ Start your application with `--watch` to enable hot reload:
 ljos run --watch Main.ljos
 ```
 
-The file watcher monitors `.qml`, `.js`, `.mjs`, `.ts`, `qmldir` and `CMakeLists.txt` files, as well as image files under the project directory. After your editor finishes writing (following a 15 ms quiet window so multi-file saves batch into a single reload), Ljós recompiles the changed files and any files that reference their types, rebuilds the scene roots and transfers state from the old tree to the new one.
+The file watcher monitors `.ljos`, `.qml`, `.js`, `.mjs`, `.ts`, `.lts`, `qmldir` and `CMakeLists.txt` files, as well as image files under the project directory. After your editor finishes writing (following a 15 ms quiet window so multi-file saves batch into a single reload), Ljós recompiles the changed files and any files that reference their types, rebuilds the scene roots and transfers state from the old tree to the new one.
 
 The old roots are destroyed only after all new roots have been created, so a reload applies as a whole or not at all.
 
@@ -35,7 +35,7 @@ ljos run --watch --alias App.Media=mocks/Media Main.ljos
 
 ## A theme file
 
-A `theme.json` beside the entry sets the roles of `Ljos.Design` without a change to the QML; `--theme FILE` names another file:
+A `theme.json` beside the entry sets the roles of `Ljos.Design` without changing any `.ljos` or `.qml` file; `--theme FILE` names another file:
 
 ```json
 {
@@ -51,7 +51,7 @@ A colour is one string for light and dark, or an object with any of `light`, `da
 
 Ljós identifies each object across a reload by its `ObjectKey` (`(ComponentId, key)`), choosing the key in this priority order:
 
-1. `id` (the QML identifier inside the component);
+1. `id` (the identifier inside the component);
 2. `objectName` (if it is a string literal);
 3. `(TypeId, sibling_index_among_same_type)` as a structural fallback.
 
@@ -61,19 +61,20 @@ If you insert a new sibling of the same type above an existing item that has nei
 
 When an object matches its counterpart from before the save, Ljós carries its live state across:
 
-- **Script-assigned properties:** Any property you assigned from a signal handler, JavaScript function or `Component.onCompleted` keeps its assigned value, even if the literal default in the QML file changed.
+- **Script-assigned properties:** Any property you assigned from a signal handler, JavaScript function or `Component.onCompleted` keeps its assigned value, even if the literal default in the file changed.
 - **Bindings and handlers:** Property bindings and signal handler bodies always come from the newly saved file and re-evaluate against the preserved state.
 - **Focus and text editing:** A focused `TextInput` or `TextField` keeps keyboard focus, its `text`, `cursorPosition` and text selection.
 - **Controls and views:** Checked states, slider values, `SwipeView` and `TabBar` `currentIndex`, `ScrollView` and `Flickable` scroll positions (`contentX`, `contentY`), `StackView` navigation depth and open `Popup` or `Dialog` instances stay in place.
 - **Dynamic items and loaders:** `Repeater` delegates, `ListModel` rows modified at run time and active `Loader` items preserve the state of their children.
 - **Running timers:** A running `Timer` keeps its elapsed time towards its next trigger rather than starting its interval over from zero.
-- **Pictures:** When you save an image file (such as a `.png` or `.jpg`) under the project, the image cache drops the old entry after the quiet window and every `Image`, `BorderImage` and `AnimatedImage` using that file or resource URL reloads the picture without reloading the QML tree.
+- **Pictures:** When you save an image file (such as a `.png` or `.jpg`) under the project, the image cache drops the old entry after the quiet window and every `Image`, `BorderImage` and `AnimatedImage` using that file or resource URL reloads the picture without reloading the object tree.
 - **Rust state:** Native Rust types that implement `Migrate { VERSION, snapshot, migrate }` or register properties with `register_reload_state` carry their state across reloads. If `migrate` fails, the object remounts with its default values and reports the failure.
 
 For example, if you run this file, click the area to set `label.text = "clicked"`, and then save a change to `label`'s default `text` and `font.size`:
 
-```qml
+```ljos
 import Ljos.Ui
+import Ljos.Core
 
 Item {
     width: 200
@@ -82,15 +83,25 @@ Item {
     Text {
         id: label
         color: palette.windowText
-        text: "initial"
+        text: t`initial`
         font.size: 14
     }
 
     PointerArea {
         Accessible.role: Accessible.Button
-        Accessible.name: "Change label"
+        Accessible.name: t`Change label`
+        activeFocusOnTab: true
+        Keys.onSpacePressed: label.text = "clicked"
+        Keys.onReturnPressed: label.text = "clicked"
         anchors.fill: parent
         onClicked: label.text = "clicked"
+        Rectangle {
+            anchors.fill: parent
+            fill: "transparent"
+            border.color: palette.highlight
+            border.width: 2
+            visible: parent.activeFocus
+        }
     }
 }
 ```
@@ -102,7 +113,7 @@ After saving `text: "updated"` and `font.size: 24` on `label`, `label.text` rema
 - `Component.onCompleted` does **not** run again on an object that was preserved across a reload. It only runs on newly added objects.
 - `Component.onReloaded` is a development-only signal handler that runs on preserved objects after each reload when you need custom refresh logic:
 
-```qml
+```ljos
 import Ljos.Ui
 import Ljos.Core
 
@@ -113,9 +124,9 @@ Item {
 }
 ```
 
-- Adding `pragma LjosReload: reset` at the top of a QML file forces that component to remount from scratch on reload instead of preserving its state:
+- Adding `pragma LjosReload: reset` at the top of a file forces that component to remount from scratch on reload instead of preserving its state:
 
-```qml
+```ljos
 pragma LjosReload: reset
 import Ljos.Ui
 
@@ -127,13 +138,13 @@ Item {
 
 ## What is not kept or forces a restart
 
-- **Removed or re-typed objects:** If you delete an item from a QML file or change its QML type (for example, changing a `Rectangle` with `id: box` into an `Item` with `id: box`), the old object is destroyed (`Component.onDestruction` runs) and the new object is mounted fresh (`Component.onCompleted` runs).
+- **Removed or re-typed objects:** If you delete an item from a file or change its type (for example, changing a `Rectangle` with `id: box` into an `Item` with `id: box`), the old object is destroyed (`Component.onDestruction` runs) and the new object is mounted fresh (`Component.onCompleted` runs).
 - **Syntax and compile errors:** If a save fails to parse or compile, the watcher waits one additional quiet window in case your editor wrote the file in parts. If the file still fails to compile, the running scene is untouched, `Runtime.lastError` is set, and an error banner shows the diagnostic until a valid save clears it.
 - **What forces a full restart:** Changing a singleton's shape, adding a new native Rust module or a failed JavaScript module fallback requires restarting the process. Ordinary JavaScript modules (`.js`, `.mjs`) reload through generation-tagged specifiers.
 
 ## Production bundles
 
-The QML parser and hot-reload watcher live behind the `dev` feature of `ljos_shell`; a release shell built without `dev` links no QML parser at all.
+The parser and hot-reload watcher live behind the `dev` feature of `ljos_shell`; a release shell built without `dev` links no parser at all.
 
 For shipped applications, `mise run bundle DIR` compiles the QML into a pack the program carries and, by default, shakes the program: it keeps only the types, style files and dependencies the QML reaches. The program carries what it kept, and its build writes the same as `kept.json` beside the pack.
 

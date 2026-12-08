@@ -12,8 +12,9 @@ You can handle pointer and touch input either with area items (`PointerArea`, `P
 
 The topmost enabled `PointerArea` under the pointer receives a click, with event coordinates (`mouseX`, or the event's position) reported in that `PointerArea`'s own coordinate system. If a `PointerArea` is disabled or sets `event.accepted = false` on a press, the press passes through to any `PointerArea` underneath it.
 
-```qml
+```ljos
 import Ljos.Ui
+import Ljos.Core
 
 Item {
     id: root
@@ -23,31 +24,40 @@ Item {
     property int over: 0
     PointerArea {
         Accessible.role: Accessible.Button
-        Accessible.name: "Under"
+        Accessible.name: t`Under`
+        activeFocusOnTab: true
+        Keys.onSpacePressed: root.under++
+        Keys.onReturnPressed: root.under++
         width: 100
         height: 100
         onClicked: root.under++
         Rectangle {
             anchors.fill: parent
             fill: palette.button
-            border.color: palette.mid
+            border.color: parent.activeFocus ? palette.highlight : palette.mid
+            border.width: parent.activeFocus ? 2 : 1
         }
     }
     PointerArea {
         Accessible.role: Accessible.Button
-        Accessible.name: "Over"
+        Accessible.name: t`Over`
+        activeFocusOnTab: true
+        Keys.onSpacePressed: root.over++
+        Keys.onReturnPressed: root.over++
         width: 50
         height: 50
         onClicked: root.over++
         Rectangle {
             anchors.fill: parent
             fill: palette.highlight
+            border.color: palette.highlightedText
+            border.width: parent.activeFocus ? 2 : 0
         }
     }
     Text {
         color: palette.windowText
         y: 110
-        text: `under ${root.under}, over ${root.over}`
+        text: t`under ${root.under}, over ${root.over}`
     }
 }
 ```
@@ -67,17 +77,23 @@ A gesture recognises input on the item it is declared in, without a separate chi
 - `Drag` watches a press without grabbing immediately: a move shorter than the system drag threshold does not start a drag, whereas a move past the threshold grabs the pointer and moves `target` (defaulting to its parent item). While dragging, `active` is true, `centroid` tracks the pointer, and `translation` reports the current drag delta before resetting to zero on release (while persistent translation accumulates across drags). If you disable an axis (`xAxis` or `yAxis`), drags along that axis will not start, and `target` stops at the axis's `maximum`.
 - `Pointer` becomes `active` immediately on press, exposing `point` in its item's coordinates and `translation` as the pointer moves; releasing clears `point` while keeping `translation`, and does not block a tap on the same item.
 
-```qml
+```ljos
 import Ljos.Ui
+import Ljos.Core
 
 Item {
     width: 300
     height: 200
     Rectangle {
         Accessible.role: Accessible.Button
-        Accessible.name: "Box"
+        Accessible.name: t`Box`
+        activeFocusOnTab: true
+        Keys.onSpacePressed: box.tapped = "single"
+        Keys.onReturnPressed: box.tapped = "single"
+        border.color: palette.windowText
+        border.width: activeFocus ? 2 : 0
         id: box
-        x: 50; y: 50
+        x: 10; y: 10
         width: 100; height: 100
         property string tapped: "none"
         fill: match (tapped) {
@@ -107,8 +123,9 @@ A `Hover` tracks whether the pointer is over its parent item through `hovered`, 
 
 A `Wheel` accumulates mouse wheel turns in `rotation` (where one standard wheel notch is 15 degrees), scales adjustments via `rotationScale` when a `target` property is configured, and stays `active` until `timeout` expires after the last wheel turn. Without a target property configured, a `Wheel` simply accumulates vertical (or horizontal) turns in `rotation`.
 
-```qml
+```ljos
 import Ljos.Ui
+import Ljos.Core
 
 Item {
     width: 300
@@ -127,7 +144,7 @@ Item {
         }
         Text {
             color: palette.windowText
-            text: (hover.hovered ? "over" : "away") + " " + wheel.rotation
+            text: hover.hovered ? t`over ${wheel.rotation}` : t`away ${wheel.rotation}`
         }
     }
 }
@@ -137,9 +154,9 @@ Item {
 
 To build internal drag-and-drop interactions, attach `DragSource` (`DragSource.active`, `DragSource.hotSpot.x`, `DragSource.hotSpot.y`, `DragSource.keys`, `DragSource.proposedAction`, `DragSource.dragType`, and `DragSource.drop()`) to the dragged item, and place a `DropArea` (`containsDrag`, `keys`, and the signals `entered`, `exited`, and `dropped`) where items can be dropped.
 
-```qml
-pragma Scripts: JavaScript
+```ljos
 import Ljos.Ui
+import Ljos.Core
 
 Item {
     width: 300
@@ -147,9 +164,9 @@ Item {
     DropArea {
         x: 150; y: 150
         width: 140; height: 140
-        onEntered: (drag) => status.text = "entered"
-        onExited: status.text = "left"
-        onDropped: (drop) => status.text = "dropped " + drop.accepted
+        onEntered: status.text = t`entered`
+        onExited: status.text = t`left`
+        onDropped: (drop: DragEvent) => status.text = drop.accepted ? t`dropped, accepted` : t`dropped, refused`
     }
     Rectangle {
         id: box
@@ -160,7 +177,9 @@ Item {
         DragSource.hotSpot.y: 20
         PointerArea {
             Accessible.role: Accessible.Button
-            Accessible.name: "Drag box"
+            Accessible.name: t`Drag box`
+            // a drag has no key form here: the keyboard passes it by
+            Accessible.focusable: false
             anchors.fill: parent
             onPressed: box.DragSource.active = true
             onReleased: box.DragSource.drop()
@@ -180,7 +199,7 @@ Item {
 
 ## PinchArea
 
-A `PinchArea` scales its `pinch.target` between `pinch.minimumScale` and `pinch.maximumScale`, emitting `pinchStarted`, `pinchUpdated`, and `pinchFinished`. If both scale limits are set to `1`, the target keeps its scale unchanged.
+A `PinchArea` scales its `pinch.target` between `pinch.minimumScale` and `pinch.maximumScale`, emitting `pinchStarted`, `pinchUpdated`, and `pinchFinished`. If both scale limits are set to `1`, the target keeps its scale unchanged. This example is Qt's QML: `PinchArea` is not in `Ljos.Ui` yet.
 
 ```qml
 import QtQuick
@@ -207,7 +226,7 @@ Item {
 
 A `MultiPointTouchArea` follows every finger on it, each as a `TouchPoint` with its `x`, `y`, `startX`, `previousX`, `sceneX`, `pressed` and `pressure`. In each touch event it emits `released`, `canceled`, `updated` (every point still down, still ones too) and `pressed` for the points concerned, then `touchUpdated` with every point down. `gestureStarted` comes first while a point is more than `gesture.dragThreshold` from where it came down; call `gesture.grab()` to stop it. Points declared in `touchPoints` go to fingers in order, and later fingers get points the area makes.
 
-An event is taken only while the number of fingers in it is from `minimumTouchPoints` to `maximumTouchPoints`. While `mouseEnabled` (the default), the left mouse button is one more point; otherwise the mouse goes to what is under the area.
+An event is taken only while the number of fingers in it is from `minimumTouchPoints` to `maximumTouchPoints`. While `mouseEnabled` (the default), the left mouse button is one more point; otherwise the mouse goes to what is under the area. This example is Qt's QML: `MultiPointTouchArea` is not in `Ljos.Ui` yet.
 
 ```qml
 import QtQuick

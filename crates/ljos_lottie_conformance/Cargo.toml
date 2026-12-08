@@ -1,0 +1,30 @@
+[package]
+name = "ljos_lottie_conformance"
+description = "The Lottie conformance gate: draws a corpus of Lottie files with ljos_lottie and scores each frame against reference pictures, per format feature, against a list of known failures"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "ljos-lottie-conformance"
+path = "src/main.rs"
+
+[dependencies]
+clap.workspace = true
+ljos_lottie = { path = "../ljos_lottie" }
+# Only the R (vello_cpu) backend: the same pixels on every machine, and egui
+# stays out of this crate.
+ljos_render = { path = "../ljos_render", default-features = false }
+# The gallery's perceptual score, so a number here means what it means there.
+qml_compare = { path = "../qml_compare" }
+serde_json.workspace = true
+thiserror.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
+
+[lints]
+workspace = true

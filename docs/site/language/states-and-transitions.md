@@ -15,7 +15,7 @@ Every `Item` has a `states` list and a `state` string property. When an item is 
 
 You enter a state either by assigning its name to `state` or by giving the `State` a boolean `when` binding. Leaving a state for `""` (or another state) restores the values and bindings the item had in the base state.
 
-```qml
+```ljos
 import Ljos.Ui
 
 Item {
@@ -55,14 +55,14 @@ Key rules for states:
 
 - **Extending states**: Setting `extend: "wide"` on a `State` applies all changes from `"wide"` first and then the extending state's own changes.
 - **Nameless states**: A `State` declared without a `name` can be entered through its `when` condition alone. Ljós assigns it an automatic name (`"anonymousState1"`, `"anonymousState2"`, counted per item) so `item.state` holds that name while the state is active.
-- **`StateGroup`**: To give states to a non-visual object such as `QtObject`, or to maintain a second independent set of states on an `Item`, declare a `StateGroup { states: [ ... ] }`.
+- **`StateGroup`**: To give states to a non-visual object such as `Object`, or to maintain a second independent set of states on an `Item`, declare a `StateGroup { states: [ ... ] }`.
 - **Hot reload**: During hot reload, the active `state` of an item is preserved as runtime state, while the values that the state applies (and the base values restored on exit) are updated from the reloaded file.
 
 ## `PropertyChanges`
 
 Inside a `State`, `PropertyChanges` specifies which properties or signal handlers change while the state is active. Each change names its object, as `id.property: value`:
 
-```qml
+```ljos
 import Ljos.Ui
 import Ljos.Core
 
@@ -84,7 +84,7 @@ Item {
     Text {
         id: label
         color: palette.windowText
-        text: "Caption"
+        text: t`Caption`
         font.size: 12
         font.italic: true
     }
@@ -128,7 +128,7 @@ How `PropertyChanges` behaves:
 
 ## `AnchorChanges`, `ParentChange`, and `StateChangeScript`
 
-States can also re-anchor items, reparent items, or run imperative script statements:
+States can also re-anchor items, reparent items, or run imperative script statements. This example is Qt's QML: `AnchorChanges` is not in `Ljos.Ui` yet:
 
 ```qml
 import QtQuick
@@ -191,7 +191,7 @@ Item {
 
 The `Binding` element applies a value or expression to another object's property for as long as its `when` condition is `true` (or from creation if `when` is omitted), and restores the previous value or binding when `when` becomes `false` (including for `unknown` properties holding arrays or objects):
 
-```qml
+```ljos
 import Ljos.Ui
 import Ljos.Core
 
@@ -220,7 +220,7 @@ You can specify the target property either with `target: panel; property: "width
 
 An item's `transitions` list defines animations and actions that run when `state` changes from `from` to `to`:
 
-```qml
+```ljos
 import Ljos.Ui
 
 Item {
@@ -261,6 +261,6 @@ Inside a `Transition`, you can use animations such as `NumberAnimation`, `Rotati
 
 ## See also
 
-- [QML in Ljós](overview.md)
+- [The Ljós language](overview.md)
 - [Properties and bindings](properties-and-bindings.md)
 - [Signals and handlers](signals-and-handlers.md)

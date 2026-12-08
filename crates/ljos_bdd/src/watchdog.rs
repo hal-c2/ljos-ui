@@ -57,6 +57,33 @@ pub fn time_left() -> Option<Duration> {
     ENDS_THE_RUN.get()?.upgrade()?.time_left()
 }
 
+/// Tells the watchdog that ends the run what the step that runs is busy
+/// with until the guard drops, and the file `log` its output goes to: a
+/// deadline that passes meanwhile names it, how long it ran and the last
+/// line it wrote.
+#[must_use = "the note lasts as long as the guard"]
+pub fn busy(what: &str, log: Option<&Path>) -> BusyGuard {
+    // Not through a `Watchdog`: dropping one may stop the clock.
+    match ENDS_THE_RUN.get().and_then(Weak::upgrade) {
+        Some(shared) => shared.busy(what, log),
+        None => BusyGuard { shared: None },
+    }
+}
+
+/// Clears what [`busy`] noted when it drops.
+#[derive(Debug)]
+pub struct BusyGuard {
+    shared: Option<Weak<Shared>>,
+}
+
+impl Drop for BusyGuard {
+    fn drop(&mut self) {
+        if let Some(shared) = self.shared.as_ref().and_then(Weak::upgrade) {
+            shared.lock().busy = None;
+        }
+    }
+}
+
 /// The deadline `LJOS_BDD_SCENARIO_DEADLINE` asks for, `None` for none.
 ///
 /// # Errors
@@ -106,9 +133,20 @@ enum Running {
     Phase(String),
 }
 
+/// What the step that runs is busy with, told by the step: a build that
+/// takes minutes says so, and where its output goes, so a run it ends
+/// says it was the build and how far the build got.
+#[derive(Clone, Debug)]
+struct Busy {
+    what: String,
+    log: Option<PathBuf>,
+    since: Instant,
+}
+
 #[derive(Default)]
 struct State {
     running: Option<(Running, Instant, Duration)>,
+    busy: Option<Busy>,
     closed: bool,
 }
 
@@ -125,6 +163,17 @@ struct Shared {
 impl Shared {
     fn lock(&self) -> std::sync::MutexGuard<'_, State> {
         self.state.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    fn busy(self: &Arc<Self>, what: &str, log: Option<&Path>) -> BusyGuard {
+        self.lock().busy = Some(Busy {
+            what: what.to_owned(),
+            log: log.map(Path::to_path_buf),
+            since: Instant::now(),
+        });
+        BusyGuard {
+            shared: Some(Arc::downgrade(self)),
+        }
     }
 
     fn time_left(&self) -> Option<Duration> {
@@ -253,6 +302,15 @@ impl Watchdog {
         self.set(Some(Running::Phase(what.to_owned())), Some(deadline));
     }
 
+    /// The step that runs is busy with `what` until the guard drops.
+    #[cfg(test)]
+    fn busy(&self, what: &str, log: Option<&Path>) -> BusyGuard {
+        match &self.shared {
+            Some(shared) => shared.busy(what, log),
+            None => BusyGuard { shared: None },
+        }
+    }
+
     /// Nothing runs now.
     pub fn idle(&self) {
         self.set(None, None);
@@ -328,8 +386,12 @@ fn keep_time(shared: &Shared) {
                 .0;
             continue;
         }
-        let report = report(running, *deadline, &shared.root);
+        let mut report = report(running, *deadline, &shared.root);
+        if let Some(busy) = &state.busy {
+            report.push_str(&busy_note(busy));
+        }
         state.running = None;
+        state.busy = None;
         drop(state);
         (shared.overrun)(&report);
         state = shared.lock();
@@ -380,6 +442,34 @@ fn report(running: &Running, deadline: Duration, root: &Path) -> String {
             format!("ljos-bdd: {what} ran past its deadline of {secs} s; the run ends here")
         }
     }
+}
+
+/// What the report adds for a step busy with something that takes long:
+/// what, for how long, and the last line its output has.
+fn busy_note(busy: &Busy) -> String {
+    let mut out = format!(
+        "\n  while {} (for {} s)",
+        busy.what,
+        busy.since.elapsed().as_secs()
+    );
+    if let Some(log) = &busy.log {
+        let last = std::fs::read(log).ok().and_then(|bytes| {
+            String::from_utf8_lossy(&bytes)
+                .lines()
+                .rev()
+                .map(str::trim)
+                .find(|l| !l.is_empty())
+                .map(str::to_owned)
+        });
+        match last {
+            Some(line) => out.push_str(&format!(
+                "\n  its output: {}; its last line: {line}",
+                log.display()
+            )),
+            None => out.push_str(&format!("\n  its output: {} (empty)", log.display())),
+        }
+    }
+    out
 }
 
 /// Ends the process at once: exit handlers are not run, as one that waits
@@ -594,6 +684,47 @@ mod tests {
         std::thread::sleep(Duration::from_millis(200));
         dog.idle();
         assert!(rx.recv_timeout(Duration::from_millis(400)).is_err());
+    }
+
+    #[test]
+    fn a_step_busy_with_a_build_says_so_and_how_far_it_got() {
+        let dir = std::env::temp_dir().join(format!("ljos-bdd-busy-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let log = dir.join("bundle.log");
+        std::fs::write(
+            &log,
+            "   Compiling ljos_engine v0.1.0\n   Compiling ljos_dylib v0.1.0\n\n",
+        )
+        .unwrap();
+        let (dog, rx) = firing(Duration::from_millis(50));
+        dog.set(Some(scenario(&["a"])), None);
+        dog.step_started(13);
+        let _busy = dog.busy(
+            "building the set with flags --dylib --inspector",
+            Some(&log),
+        );
+        let report = rx.recv_timeout(Duration::from_secs(30)).expect("it fires");
+        let _ = std::fs::remove_dir_all(&dir);
+        assert!(
+            report.contains(
+                "step 1 of 1: features/pdf/views.feature:13: Given a\n  while building the set \
+                 with flags --dylib --inspector (for 0 s)\n  its output: "
+            ),
+            "{report}"
+        );
+        assert!(
+            report.ends_with("bundle.log; its last line: Compiling ljos_dylib v0.1.0"),
+            "{report}"
+        );
+    }
+
+    #[test]
+    fn a_busy_note_ends_with_its_guard() {
+        let (dog, rx) = firing(Duration::from_millis(50));
+        dog.set(Some(scenario(&["a"])), None);
+        drop(dog.busy("building", None));
+        let report = rx.recv_timeout(Duration::from_secs(30)).expect("it fires");
+        assert!(!report.contains("while"), "{report}");
     }
 
     #[test]

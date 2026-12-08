@@ -5,7 +5,7 @@ use std::fmt;
 use serde_json::Value;
 
 pub mod android;
-mod attached;
+pub(crate) mod attached;
 #[cfg(target_os = "linux")]
 pub mod desktop;
 pub mod fake_platform;
@@ -209,6 +209,8 @@ pub enum SystemSetting {
     /// How far, in pixels, a pointer goes before a press is a drag: what a
     /// platform such as Android says its touch slop is.
     DragDistance(i32),
+    /// The accent colour the user picked, or none.
+    Accent(Option<ljos_a11y::Accent>),
 }
 
 /// A step of a drag that comes from another application.
@@ -938,6 +940,14 @@ pub trait Environment: Backend {
         Err(BackendError::NotImplemented("a controls variable"))
     }
 
+    /// The program starts with `QML_COMPAT_RESOLVE_URLS_ON_ASSIGNMENT` set
+    /// to `value`.
+    fn resolve_urls_on_assignment(&mut self, _value: &str) -> Result<()> {
+        Err(BackendError::NotImplemented(
+            "QML_COMPAT_RESOLVE_URLS_ON_ASSIGNMENT",
+        ))
+    }
+
     /// The program starts with these locale variables (`LANG`, `LC_ALL`,
     /// `LC_NUMERIC`, …) in its environment and no others.
     fn locale_environment(&mut self, _vars: &[(String, String)]) -> Result<()> {
@@ -1110,6 +1120,19 @@ pub trait Environment: Backend {
     fn system_fonts(&mut self) -> Result<()> {
         Err(BackendError::NotImplemented("the system's fonts"))
     }
+}
+
+/// What a program's tap on a microphone heard.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct HeardSound {
+    /// Frames (one sample of every channel) heard.
+    pub frames: u64,
+    /// Frames a second, as the last block said; 0 before any.
+    pub sample_rate: u32,
+    /// The largest magnitude of any sample.
+    pub loudest: f32,
+    /// How often the first channel crossed zero going up: a tone's cycles.
+    pub cycles: u64,
 }
 
 /// The system's services: the clipboard, dialogs, drags from other
@@ -1332,6 +1355,75 @@ pub trait Platform: Backend {
     /// The camera `name` is taken away.
     fn camera_disconnected(&mut self, _name: &str) -> Result<()> {
         Err(BackendError::NotImplemented("a camera the system has"))
+    }
+
+    /// The system has the microphone `name`, the first one its default,
+    /// which hears a tone of `hertz` peaking at `level`. Said before the
+    /// QML; without it there is none.
+    fn add_microphone(&mut self, _name: &str, _hertz: f64, _level: f32) -> Result<()> {
+        Err(BackendError::NotImplemented("a microphone the system has"))
+    }
+
+    /// The microphone `name` is taken away.
+    fn microphone_disconnected(&mut self, _name: &str) -> Result<()> {
+        Err(BackendError::NotImplemented("a microphone the system has"))
+    }
+
+    /// The system has Ljós's fake cameras and microphones, the ones
+    /// `--fake-media-devices` puts in, and none other. Said before the QML.
+    fn use_fake_media_devices(&mut self) -> Result<()> {
+        Err(BackendError::NotImplemented("Ljós's fake media devices"))
+    }
+
+    /// The system has a speaker the scenario listens to. Said before the
+    /// QML.
+    fn add_speaker(&mut self) -> Result<()> {
+        Err(BackendError::NotImplemented(
+            "a speaker the scenario listens to",
+        ))
+    }
+
+    /// Lets `ms` milliseconds pass and says what the speaker played in
+    /// them: its frames a second and its first channel. What it played
+    /// before is not heard.
+    fn speaker_plays(&mut self, _ms: u64) -> Result<(u32, Vec<f32>)> {
+        Err(BackendError::NotImplemented(
+            "a speaker the scenario listens to",
+        ))
+    }
+
+    /// The names of the microphones capturing now, once for each capture.
+    fn microphones_capturing(&mut self) -> Result<Vec<String>> {
+        Err(BackendError::NotImplemented("a microphone the system has"))
+    }
+
+    /// The program's Rust taps the `AudioInput` at `path`, keeping what
+    /// it hears; a tap it had before is dropped.
+    fn tap_microphone(&mut self, _path: &str) -> Result<()> {
+        Err(BackendError::NotImplemented(
+            "a program's tap on a microphone",
+        ))
+    }
+
+    /// The program drops its tap.
+    fn stop_tapping_microphone(&mut self) -> Result<()> {
+        Err(BackendError::NotImplemented(
+            "a program's tap on a microphone",
+        ))
+    }
+
+    /// The program's tap forgets what it heard so far.
+    fn forget_heard_sound(&mut self) -> Result<()> {
+        Err(BackendError::NotImplemented(
+            "a program's tap on a microphone",
+        ))
+    }
+
+    /// What the program's tap heard since it was made or last forgot.
+    fn heard_sound(&mut self) -> Result<HeardSound> {
+        Err(BackendError::NotImplemented(
+            "a program's tap on a microphone",
+        ))
     }
 
     /// The system's position service is at `latitude`, `longitude` and
@@ -1631,6 +1723,24 @@ pub trait Application: Backend {
         Err(BackendError::NotImplemented(
             "bindings worked out when read",
         ))
+    }
+
+    /// The application interrupts a worker's message that runs longer
+    /// than `ms` as the worker's fault. Given before anything is loaded.
+    fn worker_time_limit(&mut self, _ms: u64) -> Result<()> {
+        Err(BackendError::NotImplemented("a worker time limit"))
+    }
+
+    /// How many WorkerScript workers' threads run, those of earlier
+    /// sources still ending among them.
+    fn running_workers(&mut self) -> Result<usize> {
+        Err(BackendError::NotImplemented("counting workers"))
+    }
+
+    /// The worker of the WorkerScript at `object` panics with `message`
+    /// when it takes this from its inbox.
+    fn panic_worker(&mut self, _object: &str, _message: &str) -> Result<()> {
+        Err(BackendError::NotImplemented("a worker that panics"))
     }
 
     /// The application holds the script heap to `bytes`. Given before
@@ -1972,6 +2082,17 @@ pub trait Probes: Backend {
     /// Starts `ljos observe` on the running application. Only a shell is
     /// observed: the observer is a window of its own.
     fn observe(&mut self) -> Result<()> {
+        Err(BackendError::Unsupported {
+            backend: self.name(),
+            what: "an observer window",
+        })
+    }
+
+    /// Starts `ljos observe` on a program the scenario started itself,
+    /// through the inspector token it wrote (`token`): a set's program
+    /// (features/tooling/observe-modules.feature), which loads its modules
+    /// as one ships and is no application of the backend's.
+    fn observe_program(&mut self, _token: &std::path::Path) -> Result<()> {
         Err(BackendError::Unsupported {
             backend: self.name(),
             what: "an observer window",

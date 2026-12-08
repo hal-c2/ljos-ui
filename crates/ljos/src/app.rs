@@ -121,7 +121,7 @@ pub struct App<M = ()> {
     dev: DevQml,
     #[cfg(feature = "mcp")]
     inspector: Option<crate::mcp::CapSet>,
-    #[cfg(all(feature = "user-qml", feature = "shell"))]
+    #[cfg(all(feature = "user-qml-module", feature = "shell"))]
     user_qml: Option<crate::UserQml>,
     modules: Vec<Module>,
     source: Option<MapSource>,
@@ -154,7 +154,7 @@ impl<M> std::fmt::Debug for App<M> {
             );
         #[cfg(feature = "mcp")]
         d.field("inspector", &self.inspector.is_some());
-        #[cfg(all(feature = "user-qml", feature = "shell"))]
+        #[cfg(all(feature = "user-qml-module", feature = "shell"))]
         d.field("user_qml", &self.user_qml);
         d.finish_non_exhaustive()
     }
@@ -175,7 +175,7 @@ impl App<()> {
             dev: DevQml::default(),
             #[cfg(feature = "mcp")]
             inspector: None,
-            #[cfg(all(feature = "user-qml", feature = "shell"))]
+            #[cfg(all(feature = "user-qml-module", feature = "shell"))]
             user_qml: None,
             modules: Vec::new(),
             source: None,
@@ -445,7 +445,8 @@ impl<M> App<M> {
     }
 
     /// Lets the application's users change it while it runs (the
-    /// `user-qml` feature): the files of the directory `config` names are
+    /// `user-qml` feature, or `user-qml-module` in a program of a set that
+    /// has the `compiler` module): the files of the directory `config` names are
     /// laid over the [`source`](App::source) it was built with. A user's
     /// file of a key replaces the application's, a new one adds a type a
     /// `ShellLoader` or an import can name, and each save is applied with
@@ -454,7 +455,8 @@ impl<M> App<M> {
     /// ([`UserQml::on_fault`](crate::UserQml::on_fault),
     /// [`Engine::last_reload_error`]).
     ///
-    /// Until the user has a file nothing is parsed or compiled. The
+    /// Until the user has a file nothing is parsed or compiled, and a
+    /// program of a set has not loaded the compiler. The
     /// source must be a pack built with its sources
     /// ([`build::Options::with_sources`](crate::build::Options::with_sources));
     /// only the directory is read, and an address outside it (another
@@ -476,7 +478,7 @@ impl<M> App<M> {
     /// [`build_engine`](App::build_engine) have no loop to watch the
     /// directory and apply a save in, so they apply none of the user's
     /// files and say so in the engine's log.
-    #[cfg(all(feature = "user-qml", feature = "shell"))]
+    #[cfg(all(feature = "user-qml-module", feature = "shell"))]
     #[must_use]
     pub fn user_qml(mut self, config: crate::UserQml) -> Self {
         self.user_qml = Some(config);
@@ -694,7 +696,7 @@ impl<M> App<M> {
             dev,
             #[cfg(feature = "mcp")]
             inspector,
-            #[cfg(all(feature = "user-qml", feature = "shell"))]
+            #[cfg(all(feature = "user-qml-module", feature = "shell"))]
             user_qml,
             modules,
             source,
@@ -713,7 +715,7 @@ impl<M> App<M> {
             dev,
             #[cfg(feature = "mcp")]
             inspector,
-            #[cfg(all(feature = "user-qml", feature = "shell"))]
+            #[cfg(all(feature = "user-qml-module", feature = "shell"))]
             user_qml,
             modules,
             source,
@@ -781,7 +783,7 @@ impl<M> App<M> {
             log,
             #[cfg(feature = "dev-qml")]
             dev,
-            #[cfg(all(feature = "user-qml", feature = "shell"))]
+            #[cfg(all(feature = "user-qml-module", feature = "shell"))]
             user_qml,
             ..
         } = self;
@@ -792,7 +794,7 @@ impl<M> App<M> {
         }
         // Said, not dropped: a host that set it would otherwise take its
         // users' files for applied.
-        #[cfg(all(feature = "user-qml", feature = "shell"))]
+        #[cfg(all(feature = "user-qml-module", feature = "shell"))]
         if let Some(user_qml) = user_qml {
             engine.log(
                 ljos_engine::LogLevel::Warning,
@@ -998,12 +1000,12 @@ impl<M> App<M> {
             inspector,
             #[cfg(feature = "dev-qml")]
             dev,
-            #[cfg(feature = "user-qml")]
+            #[cfg(feature = "user-qml-module")]
             user_qml,
             ..
         } = self;
         // The user's files go over the application's in place of them.
-        #[cfg(feature = "user-qml")]
+        #[cfg(feature = "user-qml-module")]
         let (source, user_qml) = match user_qml {
             Some(config) => (None, Some((source.unwrap_or_default(), config))),
             None => (source, None),
@@ -1038,9 +1040,20 @@ impl<M> App<M> {
             // After the modules, whose types the user's files compile
             // against; before the context, whose values may be objects
             // of the user's types.
-            #[cfg(feature = "user-qml")]
+            #[cfg(feature = "user-qml-module")]
             if let Some((pack, config)) = user_qml {
-                s.user_qml(pack, config, crate::oracle::EngineOracle::from_engine);
+                // Its fonts and pictures, as `install` registers a pack it
+                // is given: this one goes to the user's files instead.
+                register_pack_files(s.engine(), &pack);
+                // The application's own file, which the user's files do
+                // not replace.
+                read_own_conf(s.engine(), &pack);
+                // A program linked with the compiler reads the user's
+                // files with it; one of a set loads the set's `compiler`
+                // module when the user's first file comes.
+                #[cfg(feature = "user-qml")]
+                s.link_user_compiler(crate::oracle::EngineOracle::from_engine);
+                s.user_qml(pack, config);
             }
             put_context(s.engine(), context, on_window);
             #[cfg(all(feature = "dev", feature = "dev-qml"))]
@@ -1211,6 +1224,7 @@ fn install(engine: &Engine, modules: Vec<Module>, source: Source) {
     #[cfg(feature = "dev-qml")]
     if let Some(source) = &source.source {
         register_pack_files(engine, source);
+        read_own_conf(engine, source);
     }
     #[cfg(feature = "dev-qml")]
     match source {
@@ -1227,8 +1241,31 @@ fn install(engine: &Engine, modules: Vec<Module>, source: Source) {
     #[cfg(not(feature = "dev-qml"))]
     if let Some(source) = source {
         register_pack_files(engine, &source);
+        read_own_conf(engine, &source);
         engine.set_component_source(source);
     }
+}
+
+/// Gives the controls the settings of the configuration file `source`
+/// carries as the program's own ([`ljos_controls::BUILT_CONF`], which a
+/// build puts there), as a Qt program reads the one its build compiled in
+/// as it starts: before the root is made. A file `QT_QUICK_CONTROLS_CONF`
+/// names is read in its place, and each style's variables come before
+/// either ([`ljos_controls::MaterialDefaults::from_vars_and_own`]). A pack
+/// that carries none leaves what the shell read from the environment.
+pub(crate) fn read_own_conf(engine: &Engine, source: &MapSource) {
+    let Some(own) = source.resource(ljos_controls::BUILT_CONF) else {
+        return;
+    };
+    let own = String::from_utf8_lossy(own);
+    ljos_controls::set_material_defaults(
+        engine,
+        ljos_controls::MaterialDefaults::from_vars_and_own(
+            |name| std::env::var(name).ok(),
+            |path| std::fs::read_to_string(path).ok(),
+            Some(&own),
+        ),
+    );
 }
 
 /// Makes the files `source` carries besides its QML (a pack's fonts and
@@ -1261,7 +1298,7 @@ pub fn register_pack_files(engine: &Engine, source: &MapSource) {
     // A picture a computed path names that a build that shakes left out
     // says so, and how to keep it, where it would say it is not there.
     for path in source.left_out_files() {
-        images.register_left_out(&source.resource_url(path), path);
+        images.register_left_out(source.resource_url(path), path);
     }
     install_pack_catalogs(engine, source);
 }
@@ -1322,6 +1359,7 @@ pub fn create_root(
     root: &str,
 ) -> Result<ObjectId, EngineError> {
     register_pack_files(engine, &source);
+    read_own_conf(engine, &source);
     engine.set_component_source(source);
     engine.create_from_url(root, None, Vec::new())
 }

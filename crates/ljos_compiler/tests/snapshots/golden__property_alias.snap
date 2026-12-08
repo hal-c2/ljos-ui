@@ -1,5 +1,5 @@
 ---
-source: crates/ljos_compiler/tests/golden.rs
+source: crates/ljos_compiler/tests/it/golden.rs
 expression: "compile(&[(\"Main\",\nr##\"\nimport QtQuick\n\nItem {\n    property alias label: caption.text\n    property alias captionItem: caption\n    readonly property alias size: caption.font.pixelSize\n    default property alias content: holder.data\n    required property string name\n    required width\n    Text { id: caption; text: name }\n    Item { id: holder }\n}\n\"##,)])"
 ---
 file Main
