@@ -78,6 +78,7 @@ Rectangle {
         Accessible.name: "Count"
         activeFocusOnTab: true
         Keys.onSpacePressed: root.clicks += 1
+        Keys.onReturnPressed: root.clicks += 1
         onClicked: root.clicks += 1
         Rectangle {
             anchors.fill: parent
@@ -114,6 +115,7 @@ Rectangle {
         Accessible.name: "Count"
         activeFocusOnTab: true
         Keys.onSpacePressed: root.clicks += 1
+        Keys.onReturnPressed: root.clicks += 1
         onClicked: root.clicks += 1
         Rectangle {
             anchors.fill: parent

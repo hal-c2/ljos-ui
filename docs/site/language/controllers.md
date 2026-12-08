@@ -46,6 +46,7 @@ Rectangle {
     Accessible.name: t`Resize`
     activeFocusOnTab: true
     Keys.onSpacePressed: page.width = page.width === 480 ? 320 : 480
+    Keys.onReturnPressed: page.width = page.width === 480 ? 320 : 480
     border.color: palette.highlight
     border.width: activeFocus ? 2 : 0
     fill: size.compact ? palette.button : palette.base
@@ -145,6 +146,7 @@ Rectangle {
     Accessible.name: t`Resize`
     activeFocusOnTab: true
     Keys.onSpacePressed: page.width = page.width === 480 ? 320 : 480
+    Keys.onReturnPressed: page.width = page.width === 480 ? 320 : 480
     border.color: palette.highlight
     border.width: activeFocus ? 2 : 0
     fill: breakpoint.compact ? palette.button : palette.base
@@ -189,6 +191,7 @@ Rectangle {
     Accessible.name: t`Count taps`
     activeFocusOnTab: true
     Keys.onSpacePressed: root.taps = root.taps + 1
+    Keys.onReturnPressed: root.taps = root.taps + 1
     border.color: palette.highlight
     border.width: activeFocus ? 2 : 0
 
