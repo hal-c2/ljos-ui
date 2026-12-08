@@ -896,6 +896,25 @@ mod tests {
         trim(&mut paths, 0.0, 0.5, 0.0, false, Affine::IDENTITY);
         let b = paths[0].path.bounding_box();
         assert!((b.x1 - 5.0).abs() < 1e-3, "{b:?}");
+        // A group that stretches one leg of a corner more than the other
+        // moves where half of it falls: from the corner, the half of the
+        // path's own 20, to 25 along the 50 the group makes of it. ThorVG
+        // draws the same cut, and its x 65 is 16.25 in the path's own
+        // coordinates.
+        let mut corner = BezPath::new();
+        corner.move_to((10.0, 10.0));
+        corner.line_to((20.0, 10.0));
+        corner.line_to((20.0, 20.0));
+        let mut stretched = vec![Piece {
+            path: corner,
+            map: Affine::scale_non_uniform(4.0, 1.0),
+        }];
+        trim(&mut stretched, 0.0, 0.5, 0.0, false, Affine::IDENTITY);
+        let b = stretched[0].path.bounding_box();
+        assert!(
+            (b.x1 - 16.25).abs() < 1e-3 && (b.y1 - 10.0).abs() < 1e-6,
+            "{b:?}"
+        );
         // The layer that draws the trim's group moves no cut.
         let mut layer = line(100.0);
         layer[0].map = Affine::scale(3.0);
