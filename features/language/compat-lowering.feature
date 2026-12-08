@@ -558,6 +558,39 @@ Feature: Qt's QML lowered to Ljós's API
         1 files, 0 lowered, 1 kept
         """
 
+    # The comment right above the import taken away says why the name is there: it goes with the
+    # import rather than sit on top of the next one. A comment above the first import is the file's
+    # own (a licence, say), and stays.
+    @ljos-only @headless
+    Scenario: The comment above an import taken away goes with it
+      Given the file "app/Main.qml":
+        """qml
+        import QtQuick
+        // Q is for the animations below
+        import QtQuick as Q
+
+        Rectangle {
+            width: 100; height: 100
+            Behavior on x { Q.NumberAnimation { duration: 200 } }
+        }
+        """
+      When the author runs "ljos migrate --write app"
+      Then the command prints:
+        """
+        lowered app/Main.qml (4 edits)
+        renamed app/Main.qml to Main.ljos; files outside . were not looked in
+        1 files, 1 lowered, 0 kept
+        """
+      And the file "app/Main.ljos" is:
+        """ljos
+        import Ljos.Ui
+
+        Rectangle {
+            width: 100; height: 100
+            Behavior on x { NumberAnimation { duration: 200 } }
+        }
+        """
+
   Rule: Qt's controls imported under a name keep it
 
     # Qt's controls (`QtQuick.Controls`, its styles, `QtQuick.Dialogs`) are one Ljós module, so the

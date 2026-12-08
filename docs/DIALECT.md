@@ -4675,6 +4675,11 @@ attached group or a type's signal (`Q.Keys.onPressed`,
 `Q.Component.onCompleted`), an enum or `Qt` (`Q.Text.AlignRight`,
 `Q.Qt.rgba`) and in a script (`x instanceof Q.Item`). The edits are of the
 file as written, so `ljos migrate` writes the file without the name.
+Where another import of the file lowers to the same Ljós module
+(`import QtQuick` beside `import QtQuick as Q`), the two are one import
+once lowered, and the `//` lines right above the one under the name, which
+say why it was there, go with it. Those above the first import are the file's own (a
+licence) and stay, and so does a `/* */` comment.
 
 DECISION: the name goes, rather than staying on the Ljós import. An import
 under a name in Ljós holds one module, and `QtQuick` is `Ljos.Ui`,

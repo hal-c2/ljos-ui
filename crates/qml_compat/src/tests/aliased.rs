@@ -318,6 +318,41 @@ fn a_file_in_ljos_api_drops_the_qt_import_whose_types_ljos_api_has() {
     );
 }
 
+/// The `//` lines right above an import taken out say why it is there:
+/// they go with it, their lines left empty in Qt's file as the pass keeps
+/// every line. Those above the first import are the file's own (a licence).
+#[test]
+fn the_comment_above_an_import_taken_out_goes_with_it() {
+    let source = "import QtQuick\n// Q is for the animations below\nimport QtQuick as Q\n\nRectangle {\n    Behavior on x { Q.NumberAnimation { duration: 200 } }\n}\n";
+    let Outcome::Lowered(lowered) = lower(source, &no_locals) else {
+        panic!("not lowered: {:?}", lower(source, &no_locals));
+    };
+    assert_eq!(lowered.text.lines().nth(1), Some(""), "{}", lowered.text);
+    assert_eq!(lowered.text.lines().count(), source.lines().count());
+    assert_eq!(ljos_edit::splice(source, &lowered.changes), lowered.text);
+
+    let source = "// A licence.\nimport QtQuick as Q\nimport QtQuick\nRectangle { Behavior on x { Q.NumberAnimation { } } }\n";
+    let Outcome::Lowered(lowered) = lower(source, &no_locals) else {
+        panic!("not lowered: {:?}", lower(source, &no_locals));
+    };
+    assert!(
+        lowered.text.starts_with("// A licence.\n"),
+        "{}",
+        lowered.text
+    );
+
+    assert_eq!(
+        in_ljos_api(
+            "import Ljos.Ui\n// For Q.Item's origins\nimport QtQuick as Q\n\nItem { transformOrigin: Q.Item.TopLeft }\n",
+            &no_locals
+        ),
+        (
+            "import Ljos.Ui\n\nItem { transformOrigin: Item.TopLeft }\n".to_owned(),
+            2
+        )
+    );
+}
+
 /// Qt's import under a name that shares its line with another import goes
 /// alone: the import before it on the line stays.
 #[test]
