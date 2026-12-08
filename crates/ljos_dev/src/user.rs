@@ -459,7 +459,9 @@ where
 
 /// Compiles a text, or a file of a directory the application loads from,
 /// as the file of its key would be, with the files `beside` it; what does
-/// not compile is told.
+/// not compile is told. Such a file, and each beside it, is named with its
+/// extension, so that it compiles in its dialect
+/// ([`ljos_compiler::compile_text_beside`]).
 type Compile = Rc<
     dyn Fn(ComponentText<'_>, &[(String, String)]) -> Result<CompiledFile, Vec<ComponentTextError>>,
 >;
@@ -612,15 +614,17 @@ fn beside(loads: &[PathBuf], url: &str, key: &str, shared: &Shared) -> Vec<(Stri
         .flatten()
         .filter_map(|entry| {
             let name = entry.file_name().into_string().ok()?;
-            let at = match ljos_ir::files::split(&name) {
-                Some((stem, _)) => format!("{dir}/{stem}"),
-                None if ljos_front::project::is_script(&name) => format!("{dir}/{name}"),
+            let stem = match ljos_ir::files::split(&name) {
+                Some((stem, _)) => stem,
+                None if ljos_front::project::is_script(&name) => &name,
                 None => return None,
             };
             let path = entry.path();
-            if at == key || !path.is_file() {
+            if format!("{dir}/{stem}") == key || !path.is_file() {
                 return None;
             }
+            // Named with its extension, which says its dialect.
+            let at = format!("{dir}/{name}");
             match root.read(&path) {
                 Ok(text) => Some((at, text)),
                 Err(ReadError::Refused(_)) => {
@@ -747,17 +751,15 @@ impl LayeredSource {
         if let Some(made) = self.shared.plugins.borrow().get(key) {
             return Some(made.clone());
         }
-        let url = self.pack.url(key);
-        let (dir, path) = plugin_path(&self.loads, &url)?;
-        if !path.is_file() {
-            return None;
-        }
+        let (url, dir, path, dialect) = self.plugin_file(key)?;
+        // Named with its extension, so that it compiles in its dialect.
+        let name = dialect.file_name(key);
         // Read as a user's file is, under the directory: what is read is
         // the file the handle is, and a link that leads out is refused.
         let made = match UserDir::new(dir).read(&path) {
             Ok(text) => {
                 let text = ComponentText {
-                    key,
+                    key: &name,
                     url: &url,
                     text: &text,
                 };
@@ -789,6 +791,21 @@ impl LayeredSource {
         Some(made)
     }
 
+    /// The file `key` of a directory the application loads from: its
+    /// address, that directory, its path, and the dialect its extension
+    /// says. The key has no extension, and a `.ljos` file is read in the
+    /// place of a `.qml` one of its name, as among the application's files
+    /// (`file-clash`).
+    fn plugin_file(&self, key: &str) -> Option<(String, &Path, PathBuf, ljos_ir::Dialect)> {
+        [ljos_ir::Dialect::Ljos, ljos_ir::Dialect::Qml]
+            .into_iter()
+            .find_map(|dialect| {
+                let url = self.pack.url_of(key, dialect);
+                let (dir, path) = plugin_path(&self.loads, &url)?;
+                path.is_file().then_some((url, dir, path, dialect))
+            })
+    }
+
     /// Why the file `key` is not loaded when no layer has it: a file of a
     /// directory the application loads from that does not compile, or one
     /// on the disk that is neither there nor the user's, refused. Else the
@@ -805,9 +822,15 @@ impl LayeredSource {
             }
             None => {}
         }
-        let url = self.pack.url(key);
-        let path = ljos_engine::url_path(&url)?;
-        if path.starts_with(&self.user_root) || !path.is_file() {
+        // Either dialect's file: the key does not say which it is.
+        let (url, path) = [ljos_ir::Dialect::Ljos, ljos_ir::Dialect::Qml]
+            .into_iter()
+            .find_map(|dialect| {
+                let url = self.pack.url_of(key, dialect);
+                let path = ljos_engine::url_path(&url)?;
+                path.is_file().then_some((url, path))
+            })?;
+        if path.starts_with(&self.user_root) {
             return None;
         }
         // A file the application did not name a directory of, however its
@@ -857,7 +880,10 @@ impl ComponentSource for LayeredSource {
     fn url(&self, key: &str) -> String {
         match key.strip_prefix(REFUSED) {
             Some(url) => url.to_owned(),
-            None => self.pack.url(key),
+            // A `.ljos` plugin is named as it is, in what is told of it too.
+            None => self
+                .plugin_file(key)
+                .map_or_else(|| self.pack.url(key), |(url, ..)| url),
         }
     }
 
@@ -2144,13 +2170,46 @@ mod tests {
         assert_eq!(
             *asked.borrow(),
             vec![(
-                key.clone(),
-                vec![format!("{dir}/Helper"), format!("{dir}/lib.js")]
+                format!("{key}.qml"),
+                vec![format!("{dir}/Helper.qml"), format!("{dir}/lib.js")]
             )],
             "compiled once, with the rest of its directory"
         );
         assert_eq!(source.load(&key), None);
         assert_eq!(asked.borrow().len(), 2, "asked again, compiled again");
+    }
+
+    #[test]
+    fn a_ljos_plugin_file_is_found_by_its_key_and_read_in_the_place_of_a_qml_one() {
+        let root = tempfile::tempdir().expect("a directory");
+        let (user, plugins) = (root.path().join("user"), root.path().join("plugins"));
+        write(&plugins.join("Plugin.ljos"), "Helper { }\n");
+        write(&plugins.join("Helper.ljos"), "import Ljos.Ui\nItem { }\n");
+        let (source, asked) = source(&user, &plugins);
+        let ljos = ljos_engine::file_url(&plugins.join("Plugin.ljos"));
+        let key = source.key(&ljos);
+        let dir = key.rsplit_once('/').expect("a directory").0.to_owned();
+        // The key has no extension: the file is found, and named, as it is.
+        assert_eq!(source.url(&key), ljos);
+        assert_eq!(source.load(&key), None, "it does not compile");
+        assert_eq!(source.failure(&key).as_deref(), Some("2:5: not a type"));
+        assert_eq!(
+            *asked.borrow(),
+            vec![(format!("{key}.ljos"), vec![format!("{dir}/Helper.ljos")])],
+            "compiled as a `.ljos` file, with the one beside it"
+        );
+        // Asked for by a `.qml` name, with that file there too: the
+        // `.ljos` one is read, and the `.qml` one is not beside it.
+        write(&plugins.join("Plugin.qml"), "import QtQuick\nItem { }\n");
+        let qml = ljos_engine::file_url(&plugins.join("Plugin.qml"));
+        assert_eq!(source.key(&qml), key);
+        assert_eq!(source.load(&key), None);
+        assert_eq!(asked.borrow().len(), 2, "asked again, compiled again");
+        assert_eq!(
+            asked.borrow()[1],
+            (format!("{key}.ljos"), vec![format!("{dir}/Helper.ljos")])
+        );
+        assert_eq!(source.url(&key), ljos);
     }
 
     #[cfg(unix)]
@@ -2177,7 +2236,7 @@ mod tests {
         assert_eq!(source.load(&plugin), None, "it does not compile");
         assert_eq!(
             *asked.borrow(),
-            vec![(plugin.clone(), vec![format!("{dir}/Kept")])],
+            vec![(format!("{plugin}.qml"), vec![format!("{dir}/Kept.qml")])],
             "beside it, only the link that stays in its directory"
         );
         let told: Vec<String> = source
