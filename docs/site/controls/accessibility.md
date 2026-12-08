@@ -110,11 +110,11 @@ Item {
 
 ## System preferences and reduced motion
 
-You can inspect system accessibility preferences through `Qt.styleHints.accessibility`:
+You can inspect system accessibility preferences through `App.hints.accessibility` (`Qt.styleHints.accessibility` in Qt's QML):
 
-- `Qt.styleHints.accessibility.contrastPreference` and `Qt.styleHints.accessibility.motionPreference` read the system's contrast and motion settings.
+- `App.hints.accessibility.contrastPreference` and `App.hints.accessibility.motionPreference` read the system's contrast and motion settings.
 - When reduced motion is active, movement animations jump straight to their end state (still emitting `started` and `finished`), fades and colour transitions are capped at `150` ms, and animations that run for ever keep running.
-- `Qt.styleHints.accessibility` also has `fontScale` and `screenReaderActive`, and a font has `font.scaleWithSystem`.
+- `App.hints.accessibility` also has `fontScale` and `screenReaderActive`, and a font has `font.scaleWithSystem`.
 
 ## Limits
 

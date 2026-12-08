@@ -86,7 +86,7 @@ Pressing **Save** sets the status text to `"Saved"`, while the other controls to
 
 ## `CheckBox`, `Switch`, `RadioButton`, and `ButtonGroup`
 
-`CheckBox` tracks `checkState` across `Qt.Unchecked` (`0`), `Qt.PartiallyChecked` (`1`), and `Qt.Checked` (`2`). By default, clicking toggles between unchecked and checked, while setting `checked` in script does not emit `clicked`. When `tristate` is true, clicks cycle from unchecked to partially checked, then checked, then unchecked again; a partially checked box has `checked: false`, and calling `toggle()` skips the partial state. When `tristate` is false, clicking a partially checked box checks it. You can also assign a function to `nextCheckState` to control what state a click selects next.
+`CheckBox` tracks `checkState` across `CheckState.Unchecked` (`0`), `CheckState.PartiallyChecked` (`1`), and `CheckState.Checked` (`2`). By default, clicking toggles between unchecked and checked, while setting `checked` in script does not emit `clicked`. When `tristate` is true, clicks cycle from unchecked to partially checked, then checked, then unchecked again; a partially checked box has `checked: false`, and calling `toggle()` skips the partial state. When `tristate` is false, clicking a partially checked box checks it. You can also assign a function to `nextCheckState` to control what state a click selects next.
 
 `Switch` is checkable and starts with `checked: false` and `position: 0` (along with `visualPosition`). Clicking flips it between `0` and `1`. You can also drag the handle: `position` follows the pointer and clamps to the ends; releasing past `0.5` turns the switch on, while releasing at or before `0.5` leaves it off. When the switch is mirrored, its handle travels in the opposite direction.
 

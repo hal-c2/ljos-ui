@@ -100,7 +100,7 @@ Item {
 }
 ```
 
-`Drawer` is a popup that slides in from a window edge (`edge`: `Qt.TopEdge` `1`, `Qt.LeftEdge` `2`, `Qt.RightEdge` `4`, or `Qt.BottomEdge` `8`). Its `position` runs from `0` (hidden) to `1` (fully open), and it is modal by default, dimming the window behind it unless `modal` is false. When `interactive` is true, dragging from within `dragMargin` of the edge pulls the drawer in: releasing a closed drawer before `position` reaches `0.3` snaps it shut, releasing at or past `0.3` opens it, and releasing an open drawer above `0.7` keeps it open.
+`Drawer` is a popup that slides in from a window edge (`edge`: `Edge.Top` `1`, `Edge.Left` `2`, `Edge.Right` `4`, or `Edge.Bottom` `8`). Its `position` runs from `0` (hidden) to `1` (fully open), and it is modal by default, dimming the window behind it unless `modal` is false. When `interactive` is true, dragging from within `dragMargin` of the edge pulls the drawer in: releasing a closed drawer before `position` reaches `0.3` snaps it shut, releasing at or past `0.3` opens it, and releasing an open drawer above `0.7` keeps it open.
 
 ## `TabBar`, `SwipeView`, and `StackView`
 
