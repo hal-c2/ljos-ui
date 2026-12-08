@@ -18,8 +18,8 @@ use std::ops::Range;
 
 use ljos_edit::Change;
 use ljos_syntax::ast::{
-    LjosBindingValue, LjosDocument, LjosImportSource, LjosMember, LjosObject, LjosQualifiedName,
-    LjosTypeName,
+    LjosBindingValue, LjosDocument, LjosImport, LjosImportSource, LjosMember, LjosObject,
+    LjosQualifiedName, LjosTypeName,
 };
 use oxc_ast::ast::{
     Expression, IdentifierReference, StaticMemberExpression, TSQualifiedName, TSTypeName,
@@ -195,14 +195,35 @@ fn unalias_as(
         let before = before.strip_suffix("as")?;
         let start = before.trim_end_matches([' ', '\t']).len();
         let controls = whole.is_none() && row.is_some_and(|row| row.lowers_to == Ljos::Controls);
+        let from = import.span.start as usize;
+        let above = comments_above(source, from, &document.imports);
         if whole.is_some() {
-            deletions.push(statement(
-                source,
-                import.span.start as usize,
-                import.span.end as usize,
-            ));
+            let statement = statement(source, from, import.span.end as usize);
+            // Taken out whole, the import takes the comment that says why
+            // it is there with it.
+            deletions.push(match above {
+                Some((first, _)) => first..statement.end,
+                None => statement,
+            });
         } else {
             deletions.push(start..alias.span.end as usize);
+            // Without its name the import is one another import's line
+            // already has, which the lowering empties: the comment that says
+            // why it is there goes with it, leaving its lines empty.
+            let merged = row.is_some_and(|row| {
+                !controls
+                    && document.imports.iter().any(|other| {
+                        other.span.start != import.span.start
+                            && match &other.source {
+                                LjosImportSource::Module(name) => modules::row(&name.to_string())
+                                    .is_some_and(|o| o.lowers_to == row.lowers_to),
+                                LjosImportSource::Path(_) => false,
+                            }
+                    })
+            });
+            if merged && let Some((_, lines)) = above {
+                deletions.extend(lines);
+            }
         }
         match qualifiers.iter_mut().find(|q| q.name == name) {
             Some(qualifier) => {
@@ -249,6 +270,42 @@ fn unalias_as(
         functions: Vec::new(),
     };
     Some(walk.document(document).map(|()| walk.finish()))
+}
+
+/// The `//` lines right above the import at `from`, which say why it is
+/// there: where the first starts, and each comment from its `//` to the end
+/// of its line. None where the import does not start its line, or where no
+/// import is above them: those are the file's own (a licence).
+fn comments_above(
+    source: &str,
+    from: usize,
+    imports: &[LjosImport<'_>],
+) -> Option<(usize, Vec<Range<usize>>)> {
+    let line_start = source[..from].rfind('\n').map_or(0, |at| at + 1);
+    if !source[line_start..from].trim().is_empty() {
+        return None;
+    }
+    let mut comments = Vec::new();
+    let mut start = line_start;
+    while start > 0 {
+        let above = source[..start - 1].rfind('\n').map_or(0, |at| at + 1);
+        let content = source[above..start - 1].trim_end_matches('\r');
+        let comment = content.trim_start();
+        if !comment.starts_with("//") {
+            break;
+        }
+        comments.push(above + content.len() - comment.len()..above + content.len());
+        start = above;
+    }
+    if comments.is_empty()
+        || !imports
+            .iter()
+            .any(|import| import.span.end as usize <= start)
+    {
+        return None;
+    }
+    comments.reverse();
+    Some((start, comments))
 }
 
 /// The import statement `from..to`, from its `import`, with its `;`: its
