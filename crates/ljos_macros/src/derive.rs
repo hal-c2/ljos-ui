@@ -43,6 +43,9 @@ pub(crate) struct FieldAttrs {
     pub(crate) lazy: bool,
     /// `lazy = path`: what an unset lazy group is.
     pub(crate) lazy_default: Option<syn::Path>,
+    /// `unset = path`: what an unset lazy group of this object reads, when
+    /// that depends on the object.
+    pub(crate) unset: Option<syn::Path>,
     pub(crate) list: bool,
     pub(crate) append: Option<syn::Path>,
     pub(crate) insert: Option<syn::Path>,
@@ -159,6 +162,8 @@ pub(crate) fn field_attrs(attrs: &[Attribute]) -> Result<FieldAttrs> {
                 if m.input.peek(syn::Token![=]) {
                     f.lazy_default = Some(m.value()?.parse::<syn::Path>()?);
                 }
+            } else if p.is_ident("unset") {
+                f.unset = Some(m.value()?.parse::<syn::Path>()?);
             } else if p.is_ident("list") {
                 f.list = true;
             } else if p.is_ident("append") {
@@ -197,7 +202,7 @@ pub(crate) fn field_attrs(attrs: &[Attribute]) -> Result<FieldAttrs> {
                 });
             } else {
                 return Err(m.error(
-                    "expected one of: base, notify, readonly, required, constant, sealed, group, lazy, list, append, insert, remove, skip, rename, enumeration, flags, reset, object, holds, write, not_nan, given, change",
+                    "expected one of: base, notify, readonly, required, constant, sealed, group, lazy, unset, list, append, insert, remove, skip, rename, enumeration, flags, reset, object, holds, write, not_nan, given, change",
                 ));
             }
             Ok(())
@@ -343,6 +348,15 @@ pub(crate) fn derive(input: &DeriveInput) -> Result<TokenStream2> {
         if a.lazy && !a.group {
             return Err(Error::new(ident.span(), "`lazy` is for a `group`"));
         }
+        if a.unset.is_some() && !a.lazy {
+            return Err(Error::new(ident.span(), "`unset` is for a `lazy` group"));
+        }
+        if a.unset.is_some() && a.lazy_default.is_some() {
+            return Err(Error::new(
+                ident.span(),
+                "`unset` says what an unset group is; drop `lazy = path`",
+            ));
+        }
         if a.group {
             if a.enumeration.is_some() {
                 return Err(Error::new(
@@ -390,20 +404,45 @@ pub(crate) fn derive(input: &DeriveInput) -> Result<TokenStream2> {
                     Some(path) => self_to(path, ty),
                     None => quote!(<#inner as ::std::default::Default>::default),
                 };
-                accessors.push(quote! {
-                    fn #get(o: &dyn #e::LjosObject) -> &dyn #e::LjosObject {
-                        static UNSET: ::std::sync::OnceLock<#inner> = ::std::sync::OnceLock::new();
-                        match &#p::downcast::<#ty>(o).#ident {
-                            ::std::option::Option::Some(g) => &**g,
-                            ::std::option::Option::None => UNSET.get_or_init(#unset),
+                if let Some(path) = &a.unset {
+                    let by = self_to(path, ty);
+                    // A first write starts from what the group read.
+                    accessors.push(quote! {
+                        fn #get(o: &dyn #e::LjosObject) -> &dyn #e::LjosObject {
+                            let this = #p::downcast::<#ty>(o);
+                            match &this.#ident {
+                                ::std::option::Option::Some(g) => &**g,
+                                ::std::option::Option::None => #by(this),
+                            }
                         }
-                    }
-                    fn #get_mut(o: &mut dyn #e::LjosObject) -> &mut dyn #e::LjosObject {
-                        &mut **#p::downcast_mut::<#ty>(o).#ident.get_or_insert_with(
-                            || #p::Box::new(#unset()),
-                        )
-                    }
-                });
+                        fn #get_mut(o: &mut dyn #e::LjosObject) -> &mut dyn #e::LjosObject {
+                            let this = #p::downcast_mut::<#ty>(o);
+                            if this.#ident.is_none() {
+                                let first = ::std::clone::Clone::clone(#by(&*this));
+                                this.#ident = ::std::option::Option::Some(#p::Box::new(first));
+                            }
+                            match &mut this.#ident {
+                                ::std::option::Option::Some(g) => &mut **g,
+                                ::std::option::Option::None => ::std::unreachable!(),
+                            }
+                        }
+                    });
+                } else {
+                    accessors.push(quote! {
+                        fn #get(o: &dyn #e::LjosObject) -> &dyn #e::LjosObject {
+                            static UNSET: ::std::sync::OnceLock<#inner> = ::std::sync::OnceLock::new();
+                            match &#p::downcast::<#ty>(o).#ident {
+                                ::std::option::Option::Some(g) => &**g,
+                                ::std::option::Option::None => UNSET.get_or_init(#unset),
+                            }
+                        }
+                        fn #get_mut(o: &mut dyn #e::LjosObject) -> &mut dyn #e::LjosObject {
+                            &mut **#p::downcast_mut::<#ty>(o).#ident.get_or_insert_with(
+                                || #p::Box::new(#unset()),
+                            )
+                        }
+                    });
+                }
                 inner
             } else {
                 accessors.push(quote! {
