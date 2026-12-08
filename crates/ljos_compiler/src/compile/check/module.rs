@@ -272,9 +272,22 @@ pub(in crate::compile) fn modules<'a, O: TypeOracle>(
         // Declarations run nothing, so there is nothing to erase. The
         // faults of what was read are where it has them, as the
         // checker's own findings are.
-        // A broken one says where, as a script does.
-        let faults = if declarations && !broken {
-            Vec::new()
+        // A broken one says where, as its parser found it: erased as a
+        // script it would read as one (`let scale = 1;` runs there), and
+        // say nothing.
+        let faults = if declarations {
+            parsed
+                .diagnostics
+                .first()
+                .map(|error| {
+                    let at = error.labels.first().map_or(0, |label| label.offset());
+                    Fault {
+                        span: Span::new(at, at),
+                        message: error.message.to_string(),
+                    }
+                })
+                .into_iter()
+                .collect()
         } else if text != source {
             erase::erase_text(&key, text).faults
         } else {

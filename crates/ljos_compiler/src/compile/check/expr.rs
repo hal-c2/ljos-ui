@@ -1294,12 +1294,16 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
             ],
             Ty::STRING,
         );
-        // A number in the locale's digits, or a date in one of its formats
-        // or a format string; with nothing given, the locale's own text.
+        // A number in the locale's digits, a boolean as 1 or 0, or a date
+        // in one of its formats or a format string; with nothing given, the
+        // locale's own text. Anything else, a string, the runtime throws
+        // for. A date is an object: Ljós's API has no type of its own for
+        // one (TYPES.md).
+        let value = self.arena.union(vec![Ty::NUMBER, Ty::BOOLEAN, Ty::OBJECT]);
         let text = sig(
             self,
             vec![
-                param("value", Ty::UNKNOWN, true),
+                param("value", value, true),
                 param("format", format, true),
                 param("precision", Ty::NUMBER, true),
             ],
@@ -2481,7 +2485,7 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
             let elem = self.annot(elem);
             for argument in &call.arguments {
                 let ty = match argument {
-                    Argument::SpreadElement(spread) => self.spread_items(spread),
+                    Argument::SpreadElement(spread) => self.spread_items(spread, Some(elem)),
                     _ => self.argument(argument, Some(elem)),
                 };
                 if !self.takes(elem, ty) {
@@ -2501,7 +2505,7 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
         let mut given = Vec::new();
         for argument in &call.arguments {
             given.push(match argument {
-                Argument::SpreadElement(spread) => self.spread_items(spread),
+                Argument::SpreadElement(spread) => self.spread_items(spread, None),
                 _ => self.argument(argument, None),
             });
         }
@@ -2514,9 +2518,11 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
     }
 
     /// What `...items` gives a call one by one: an array's items, as
-    /// `[...items]` reads them.
-    fn spread_items(&mut self, spread: &SpreadElement<'a>) -> Ty {
-        let ty = self.expr(&spread.argument, None);
+    /// `[...items]` reads them. `elem`, where the call writes it, is what
+    /// the array holds, so `...[]` is an empty one of them.
+    fn spread_items(&mut self, spread: &SpreadElement<'a>, elem: Option<Ty>) -> Ty {
+        let want = elem.map(|elem| self.arena.array(elem, true));
+        let ty = self.expr(&spread.argument, want);
         match *self.arena.kind(ty) {
             Kind::Array { elem, .. } => elem,
             _ => Ty::ERROR,
