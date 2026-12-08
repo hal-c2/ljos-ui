@@ -3612,6 +3612,9 @@ cannot read says so in its name, and so does a component that Qt cannot.
   out and why, as it says of any file it leaves out. `qml-ljos-syntax`'s
   rename never lands on an existing file; where the `.ljos` is there,
   the fix is not offered and the message names the file in the way.
+  `ljos migrate` keeps such a `.qml` file as it is, neither lowered nor
+  renamed, says which file is in the way, and exits with status 2: lowered
+  in place it would be Ljós's API in a `.qml` file, which does not run.
 - **Where files are found.** Everything that looks for a project's QML
   files looks for `.ljos` files beside them: a directory imported by path
   (`import "parts"`), the files of a module's directory, `qmldir` entries
