@@ -181,12 +181,12 @@ pub enum Cause {
     /// A module of Qt's imported under a name (`import QtQuick as Q`) that
     /// the file is not lowered without (`crate::unalias`).
     Aliased(Aliased),
-    /// A file lowered alone that `with`, which is kept, uses.
+    /// A file lowered alone that `with` (`Main.qml`), which is kept, uses.
     Group {
         with: String,
         cause: Box<Cause>,
     },
-    /// A file that a file the pass leaves as it is, `by`, uses, binding on
+    /// A file that a file the pass leaves as it is, `by` (`Main.ljos`), uses, binding on
     /// it `name`: what Ljós's `ty`, which the file's root is lowered to,
     /// calls `now`.
     BoundAsQt {
@@ -697,11 +697,11 @@ impl fmt::Display for Cause {
             Cause::Layout(layout) => layout.fmt(f),
             Cause::Aliased(aliased) => aliased.fmt(f),
             Cause::Group { with, cause } => {
-                write!(f, "it is used by `{with}.qml`, which is kept: {cause}")
+                write!(f, "it is used by `{with}`, which is kept: {cause}")
             }
             Cause::BoundAsQt { by, name, ty, now } => write!(
                 f,
-                "`{by}.qml` is left as it is and binds `{name}` on it, which Ljós's `{ty}` calls `{now}`: rename it there as this file is lowered"
+                "`{by}` is left as it is and binds `{name}` on it, which Ljós's `{ty}` calls `{now}`: rename it there as this file is lowered"
             ),
             Cause::RowsScript { path } => write!(
                 f,

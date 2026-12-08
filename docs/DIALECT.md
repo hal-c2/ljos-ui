@@ -4772,7 +4772,10 @@ found in snippet-components-application before grouping.
 kept file uses, and every file that one uses, is kept with the reason "it
 is used by `Main.qml`, which is kept: …". A file left as it is, with no
 import the pass lowers, goes on in Qt's names, so the files it uses are
-reached through it, and it stays as it is.
+reached through it, and it stays as it is. A `.ljos` file is migrated
+already and left as it is whatever it imports, a module Ljós's API has
+none for yet (`QtQuick3D`) among them: it keeps none of the files it
+uses, and a reason that names it says `Watch.ljos`.
 
 The other way does not keep: a lowered file may use a kept one. The pass
 reads the kept file's root as Qt's (`Root::kept`) and binds each name on

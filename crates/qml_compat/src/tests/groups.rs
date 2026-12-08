@@ -666,6 +666,7 @@ fn the_files_a_module_import_brings_are_of_the_group() {
         references: references(main),
         uses: vec!["src/qml/Dial".to_string()],
         described: false,
+        ljos: false,
     };
     assert!(matches!(importer.outcome, Outcome::Kept(_)));
     let files = std::collections::BTreeMap::from([

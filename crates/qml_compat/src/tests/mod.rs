@@ -201,6 +201,7 @@ fn alone(source: &str) -> Alone {
         references: references(source),
         uses: Vec::new(),
         described: false,
+        ljos: false,
     }
 }
 
@@ -379,7 +380,7 @@ fn a_file_of_a_kept_group_says_which_file_keeps_it() {
     assert_eq!(
         kept.cause,
         Cause::Group {
-            with: "Main".into(),
+            with: "Main.qml".into(),
             cause: Box::new(Cause::NotInModule {
                 name: "Flipable".into(),
                 module: MODULE

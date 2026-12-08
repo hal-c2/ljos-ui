@@ -567,6 +567,8 @@ pub struct Alone {
     /// Whether a `qmldir` describes the file's directory: a module of its
     /// own, not one of a module whose directory is above it.
     pub described: bool,
+    /// Whether it is a `.ljos` file: a reason that names it says so.
+    pub ljos: bool,
 }
 
 /// What each file of a project is lowered to, keyed as `files` is by the
@@ -628,7 +630,7 @@ pub fn group(files: &BTreeMap<String, Alone>) -> BTreeMap<String, Outcome> {
             let outcome = match (outcome, kept_by[at]) {
                 (Outcome::Lowered(_), Some((by, why))) => Outcome::Kept(Kept {
                     cause: Cause::Group {
-                        with: from_dir_of(key, keys[by]).to_owned(),
+                        with: shown(key, keys[by], &files[keys[by]]),
                         cause: Box::new(why.cause.clone()),
                     },
                     at: 0,
@@ -688,12 +690,19 @@ fn bound_as_qt(
             })
         })?;
         Some(Cause::BoundAsQt {
-            by: from_dir_of(keys[at], keys[by]).to_owned(),
+            by: shown(keys[at], keys[by], user),
             name: name.clone(),
             ty: crate::rules::new_name(qt).unwrap_or(qt).to_owned(),
             now,
         })
     })
+}
+
+/// How a reason about the file `key` names the file `other`, `file`:
+/// from `key`'s directory, with the file's own extension (`Main.ljos`).
+fn shown(key: &str, other: &str, file: &Alone) -> String {
+    let extension = if file.ljos { "ljos" } else { "qml" };
+    format!("{}.{extension}", from_dir_of(key, other))
 }
 
 /// A file's name, which is its type's (`Dial` of `app/Dial`).
