@@ -183,7 +183,7 @@ ApplicationWindow {
 
 - **`a11y-hidden-exposed` (Error, runtime):** Hiding a pane with `opacity: 0`, zero size, or clipping leaves its controls in the accessibility tree and reachable by Tab. Bind `visible: opacity > 0` so invisible items leave the tree.
 - **`a11y-ignored-focusable` (Error, static and runtime):** Never set `Accessible.ignored: true` on an item that takes focus or contains focusable children.
-- **`a11y-nested-interactive` (Warning, static and runtime):** Do not place a `Button` inside a clickable `ItemDelegate`. Place sibling controls side by side in a `RowLayout` instead.
+- **`a11y-nested-interactive` (Warning, static and runtime):** Do not place a `Button` inside a clickable `ItemDelegate`. Place sibling controls side by side in a `Row` (from `Ljos.Layout`) instead.
 - **`a11y-set-size` (Warning, runtime):** Use `ListView` rather than a hand-rolled `Repeater` inside a `Flickable` so virtualised delegates automatically report their position and total count (for example, "3 of 120").
 - **`a11y-current-unmarked` (Warning, runtime):** Bind `highlighted: ListView.isCurrentItem` on list delegates so the active row is exposed to assistive technologies and stands out visually by at least 3:1 (`limits::NONTEXT_CONTRAST`).
 
