@@ -83,7 +83,7 @@ Item {
 Key details of how `#[derive(LjosObject)]` works:
 
 - **Typed property handles.** For each exposed field (such as `count`), the derive generates a typed handle constant (`Counter::COUNT`). Inside `#[ljos_impl]` methods you read and write properties through `cx.get(Counter::COUNT)` and `cx.set(Counter::COUNT, value)`, and outside you use `engine.get(obj, Counter::COUNT)`.
-- **`QtObject` is the implied base.** Any creatable type that has a `module` and does not specify `extends` builds on `QtObject`. It automatically has `objectName` at compile time and runtime without needing a field on your Rust struct.
+- **`Object` is the implied base.** Any creatable type that has a `module` and does not specify `extends` builds on `Object` (`QtObject` in Qt's QML). It automatically has `objectName` at compile time and runtime without needing a field on your Rust struct.
 - **`final` by default.** Properties declared in Rust are `final`, allowing the compiler to resolve member accesses statically.
 - **Explicit registration.** Types are registered explicitly via `ljos::module!` rather than linker sections, keeping static linking on iOS deterministic and hot reload straightforward.
 
@@ -94,7 +94,7 @@ You can control how fields and methods are exposed to `.ljos` and `.qml` files w
 - `#[ljos(notify)]` adds a change notification signal (`countChanged` for `count`) so bindings track the property.
 - `#[ljos(readonly, notify)]` exposes a property that `.ljos` and `.qml` files can read and bind to, but cannot assign to. Snake-case field names in Rust (such as `painted_width`) are exposed in camelCase (`paintedWidth`).
 - `#[ljos(name = "getFileName")]` overrides the exposed name of a property or invokable method.
-- `#[ljos(group)]` embeds a grouped property struct (such as `border: Border`), which is stored inline rather than as a separate `QtObject`.
+- `#[ljos(group)]` embeds a grouped property struct (such as `border: Border`), which is stored inline rather than as a separate `Object`.
 - `#[ljos(skip)]` omits a private Rust field from the `MetaObject`.
 - `#[ljos(reset)]` allows script code or a binding to assign `undefined` to restore the property's default value; without `reset`, assigning `undefined` is rejected with a type error.
 - `enumeration = "Name"` and `flags = "Name"` associate a property with a registered enum or bitflags type.
@@ -137,7 +137,7 @@ Structured data crosses the boundary between Rust and scripts directly as typed 
 
 - **Rust collections as dynamic data.** Any property, method parameter or return value of type `Vec<T>`, `Option<T>` (where `None` maps to `null`), `HashMap<String, T>`, `BTreeMap<String, T>` or `serde_json::Value` has `TypeTag::Data`, which scripts see as `unknown` (or `var` in `.qml` files). Returning `Vec<HashMap<String, Value>>` from an invokable gives scripts a list of plain objects (`rows[1].path`), and `Value::map([("path", Value::from("a.txt")), ("size", Value::Int(42))])` builds a single record.
 - **Coercion rules on parameters.** A `Vec<T>` parameter that is omitted or passed `null` becomes an empty `Vec`, and a single non-list argument is wrapped into a one-element `Vec` (matching `list` property coercion). Use `Option<Vec<T>>` if you need to distinguish an omitted argument from an empty list.
-- **`serde_json::Value` parameters.** A `serde_json::Value` parameter copies nested JavaScript objects and arrays using `JSON.stringify` semantics: functions and `undefined` fields are omitted, while `ObjectId` references or value types (`point`, `font`) are rejected with an error naming the method, parameter and path (`Sink.json: payload.item is a QML object, not JSON`). Take a `Value` parameter if you want to accept objects, or use `engine.deep_copy(&v)` to copy a `var` into Rust `Map` and `List` values.
+- **`serde_json::Value` parameters.** A `serde_json::Value` parameter copies nested JavaScript objects and arrays using `JSON.stringify` semantics: functions and `undefined` fields are omitted, while `ObjectId` references or value types (`point`, `font`) are rejected with an error naming the method, parameter and path (`Sink.json: payload.item is a QML object, not JSON`). Take a `Value` parameter if you want to accept objects, or use `engine.deep_copy(&v)` to copy an `unknown` value into Rust `Map` and `List` values.
 - **Runtime-keyed objects.** When the set of property names is not known at compile time at all, use `PropertyMap` (in `ljos::prelude`) to create an object with per-key reactive properties at runtime.
 - **Calling a JavaScript function from Rust.** If Rust holds a reference to a JavaScript function, call it with `Engine::try_call_js`. If the function throws, it returns `JsError::Thrown`, which carries both `value` (the thrown `Error` object or primitive, whose properties you can read with `Engine::js_member`) and `JsError::message(&engine)` (which returns the error's `message` field without a leading `Error: ` prefix).
 
