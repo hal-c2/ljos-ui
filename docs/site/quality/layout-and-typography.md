@@ -42,7 +42,7 @@ A layout works only when it holds at every window size and font scale a user cho
 | `layout-menu-ungrouped` | Hint (static, runtime) | A `Menu` has more than `limits::MENU_MAX_UNGROUPED` (`10`) items without a `MenuSeparator` or submenu. Group related actions with `MenuSeparator {}`. |
 | `layout-nested-radius` | Hint (static) | An inner `Rectangle` filling a parent `Rectangle` has a larger literal `radius` than the outer one. Set the inner radius to the outer radius minus the margin. |
 
-```qml
+```ljos
 pragma Scripts: JavaScript
 import Ljos.Ui
 import Ljos.Controls
@@ -148,7 +148,7 @@ Never draw text smaller than `limits::TEXT_MIN_PX` (`10 px`). Keep paragraph lin
 - **`text-font-literal` (Hint, static):** Leave `font.family` unset on `Label` and `Text` items so they inherit the application and platform font.
 - **`text-line-length` (Hint, runtime):** Bound multi-line reading text (`limits::LINE_LENGTH_MIN_LINES` or more lines) to `width: Math.min(parent.width, 36 * font.pixelSize)` so lines stay under 80 characters.
 
-```qml
+```ljos
 import Ljos.Ui
 import Ljos.Core
 import Ljos.Controls
@@ -219,7 +219,7 @@ Words are the first part of an interface a user reads.
 - **`content-vague-action` (Hint, static):** Label buttons with a verb and object (`Save draft`, `Delete 3 files`), never `OK`, `Yes`, `No`, `Continue`, `Submit`, `Done`, `Go`, `Click here`, or `Proceed`.
 - **`content-menu-ellipsis` (Hint, static):** End a `MenuItem` or `Action` label with `…` (`Rename…`) when its handler opens a `Dialog`, `FileDialog`, or `Popup` for further input.
 
-```qml
+```ljos
 import Ljos.Ui
 import Ljos.Controls
 import Ljos.Layout

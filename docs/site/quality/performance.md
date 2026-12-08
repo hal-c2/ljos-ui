@@ -140,7 +140,7 @@ Ljós schedules frames only on demand—when state becomes dirty, or when an ani
 4. **Animate compositor-cheap properties (`motion-layout-property` and `motion-dropped-frames`):** Animate `x`, `y`, `scale`, `rotation`, and `opacity`. Never animate `width`, `height`, `implicitHeight`, or anchor margins, which relayout the scene on every frame.
 5. **Virtualise lists with `ListView`:** Use `ListView` rather than `Repeater` inside a `Column` so delegates, text layouts, glyph runs, and textures exist only near the viewport.
 
-```qml
+```ljos
 import Ljos.Ui
 import Ljos.Core
 import Ljos.Controls

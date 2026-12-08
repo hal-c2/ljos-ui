@@ -27,7 +27,7 @@ Every interactive element, meaningful image, dialog, and input field needs an un
 - **`a11y-unnamed-icon-button` (Error, static and runtime) and `a11y-icon-button-no-tooltip` (Warning, static and runtime):** For an icon-only button, set `text` to its accessible name, hide the label visually with `display: AbstractButton.IconOnly`, and show a `ToolTip` on both hover and `visualFocus`.
 - **`a11y-name-mismatch` (Warning, static and runtime):** When you override `Accessible.name` on a control that shows visible text, start the accessible name with the visible words in the same order so voice-control users can say what they see (for example, `` text: t`Send` `` with `` Accessible.name: t`Send message` ``).
 
-```qml
+```ljos
 import Ljos.Ui
 import Ljos.Controls
 import Ljos.Layout
@@ -67,7 +67,7 @@ ApplicationWindow {
 - **`a11y-duplicate-name` (Warning, runtime):** Never give two actionable sibling controls the same name (such as two adjacent `Retry` buttons). Name each after what it retries (`Retry upload` and `Retry download`).
 - **`a11y-ambiguous-name` (Warning, runtime):** When a button appears on every row of a list or table, include the row's subject in its accessible name so screen reader users browsing a list of controls can tell them apart:
 
-```qml group=invoices
+```ljos group=invoices
 import Ljos.Ui
 import "Main.rows.ts" as Rows
 import Ljos.Controls
@@ -116,7 +116,7 @@ export interface Row {
 - **`a11y-unnamed-dialog` (Warning, static and runtime):** Give every `Dialog` or modal `Popup` a `title` or `Accessible.name`.
 - **`a11y-live-status` (Hint, runtime):** Mark status lines or toasts with `Accessible.role: Accessible.StatusBar` (or `Accessible.AlertMessage` for urgent errors) so screen readers announce updates when the text changes.
 
-```qml files=status-ok.svg,decorative-wave.svg
+```ljos files=status-ok.svg,decorative-wave.svg
 import Ljos.Ui
 import Ljos.Core
 import Ljos.Controls
@@ -187,7 +187,7 @@ ApplicationWindow {
 - **`a11y-set-size` (Warning, runtime):** Use `ListView` rather than a hand-rolled `Repeater` inside a `Flickable` so virtualised delegates automatically report their position and total count (for example, "3 of 120").
 - **`a11y-current-unmarked` (Warning, runtime):** Bind `highlighted: ListView.isCurrentItem` on list delegates so the active row is exposed to assistive technologies and stands out visually by at least 3:1 (`limits::NONTEXT_CONTRAST`).
 
-```qml group=files
+```ljos group=files
 import Ljos.Ui
 import "Main.rows.ts" as Rows
 import Ljos.Controls
