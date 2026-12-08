@@ -23,7 +23,7 @@ By default `reuseItems` is `false`. Setting `reuseItems: true` recycles delegate
 - When taken back from the pool for a new row, the delegate's `required property int index` updates and the delegate is painted again.
 - Turning `reuseItems` back to `false` destroys the pooled delegates.
 
-```qml
+```ljos
 pragma Scripts: JavaScript
 import Ljos.Ui
 
@@ -56,7 +56,7 @@ A window with no active `Timer`, running animation or input stays completely asl
 
 However, setting `visible: false` on an item only stops it from being painted: a hidden item keeps its bindings re-evaluating, its `Behavior` animations running and its `Timer`s firing. To avoid waking the process while a page or indicator is hidden, bind `running` on every repeating `Timer` and every `Animation.Infinite` animation to the item's visibility or activity state.
 
-```qml
+```ljos
 import Ljos.Ui
 import Ljos.Core
 
@@ -83,7 +83,7 @@ Rectangle {
 
 When `page.visible` becomes `false`, `running` becomes `false` and the timer stops firing.
 
-```qml
+```ljos
 import Ljos.Ui
 
 Rectangle {

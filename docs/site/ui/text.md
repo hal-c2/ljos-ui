@@ -22,7 +22,7 @@ To cut text that does not fit:
 - Set `elide` (`Text.ElideRight`, `Text.ElideLeft`, `Text.ElideMiddle`, `Text.ElideNone`) along with a `width` to replace overflowing text with `…` so the result is no wider than the item. If not even `…` fits, nothing is shown and `truncated` becomes `true`.
 - Combine `wrap`, `maximumLineCount` and `elide: Text.ElideRight` to end the last allowed line with `…`. Lines that do not fit the item's `height` are dropped while `implicitHeight` remains that of all the lines; without an elide mode, a short item overflows instead of being cut.
 
-```qml
+```ljos
 import Ljos.Ui
 import Ljos.Layout
 
@@ -62,7 +62,7 @@ The first `Text` wraps onto multiple lines; the second keeps two lines and ends 
 
 Instead of eliding, set `fontSizeMode` (`Text.FixedSize` by default, `Text.HorizontalFit`, `Text.VerticalFit`, `Text.Fit`) to draw the text at the largest size—up to the font's own size—that fits inside the item's width (on one line), height, or both. Text that already fits keeps its font size, and fitted text never shrinks below `minimumPixelSize` (or `minimumPointSize` when the font is sized in points; both default to `12`).
 
-```qml
+```ljos
 import Ljos.Ui
 
 Item {
@@ -100,7 +100,7 @@ When you do not set a font, `Text` uses the application font: family `Sans Serif
 - If a font family is not installed on the machine, the system's font matching substitutes an existing family and measures with that face. Generic family names such as `serif` or `monospace` resolve to the face the system names for them.
 - `FontLoader` loads a font file from `source`, reporting `status` as `FontLoader.Null` (0), `Ready` (1), `Loading` (2) or `Error` (3). Once ready, `name` holds the family name that `Text` can reference. A missing or invalid font file enters `Error` and logs `Cannot load font`.
 
-```qml
+```ljos
 import Ljos.Ui
 import Ljos.Layout
 
@@ -160,7 +160,7 @@ To adjust vertical rhythm and placement:
 
 Links written in `StyledText`, `RichText` or `MarkdownText` are drawn in blue unless you set `linkColor` (in `RichText`, links take the palette's link colour rather than `linkColor`, though an inline style on the `<a>` tag itself overrides the palette). <!-- check: rich-text link colour taking the palette colour is marked @ljos-only -->
 
-```qml
+```ljos
 import Ljos.Ui
 
 Text {
