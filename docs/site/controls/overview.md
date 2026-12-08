@@ -155,7 +155,7 @@ Watch out for these details when working with `Control` parts:
 
 A control draws with its `palette`, which provides roles such as `window`, `windowText`, `base`, `alternateBase`, `text`, `button`, `buttonText`, `brightText`, `light`, `midlight`, `mid`, `dark`, `shadow`, `highlight`, `highlightedText`, `link`, `linkVisited`, `toolTipBase`, `toolTipText`, `placeholderText`, and `accent`.
 
-In the light Basic palette, `window` is `#ffffff`, `windowText` is `#26282a`, `button` is `#e0e0e0`, `buttonText` is `#26282a`, `highlight` is `#0066ff`, `highlightedText` is `#090909`, and `placeholderText` is `#88353637`. When `Qt.styleHints.colorScheme` is dark (from the system or the application), the Basic style switches to its dark palette (for example, `window` `#000000`), while keeping any colours your application explicitly set.
+In the light Basic palette, `window` is `#ffffff`, `windowText` is `#26282a`, `button` is `#e0e0e0`, `buttonText` is `#26282a`, `highlight` is `#0066ff`, `highlightedText` is `#090909`, and `placeholderText` is `#88353637`. When `App.hints.colorScheme` (`Qt.styleHints.colorScheme` in Qt's QML) is dark (from the system or the application), the Basic style switches to its dark palette (for example, `window` `#000000`), while keeping any colours your application explicitly set.
 
 Palettes also have three colour groups (`palette.active`, `palette.inactive`, and `palette.disabled`). Setting a colour directly on `palette` sets it in every group, while reading `palette.button` on a disabled control reads the disabled group, where colours are paler (such as `buttonText` `#4d26282a` and `base` `#d6d6d6`).
 

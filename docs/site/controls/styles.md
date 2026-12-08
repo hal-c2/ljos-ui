@@ -1,6 +1,6 @@
 ---
 title: Styles
-description: Select a built-in style at startup or in QML, configure Material and Universal attached properties, or replace control parts.
+description: Select a built-in style at startup or in a file, configure Material and Universal attached properties, or replace control parts.
 section: controls
 order: 5
 ---
