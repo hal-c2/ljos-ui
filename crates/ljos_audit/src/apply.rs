@@ -3,11 +3,16 @@
 //! A point goes in through what a host would change: the system settings
 //! (`SystemPrefs`) and the size of the window. The scene is then settled
 //! as a host would settle it, frame after frame until nothing is waiting,
-//! with reduced motion on so that what a change starts (a theme's colour
-//! animation, a popup moving) ends at once instead of being audited half
-//! way. Afterwards everything is put back exactly as it was, held
-//! settings and all; an animation that was running when the audit began
-//! has ended by then, which is the one thing a full audit changes.
+//! with reduced motion on so that what a change starts moves less. What it
+//! starts still runs: reduced motion reduces movement and a theme's colour
+//! still fades, so the scene's clock goes on until the fade has ended, as
+//! after an act ([`crate::acting`]), instead of the point being audited
+//! half way (a `TabButton`'s colours in a dark scheme, issue #1087).
+//! Afterwards everything is put back exactly as it was, held settings and
+//! all; an animation that was running when the audit began has ended by
+//! then, which is the one thing a full audit changes.
+
+use std::time::Duration;
 
 use ljos_a11y::SystemPrefs;
 use ljos_controls::{Window, WindowSystem};
@@ -148,14 +153,14 @@ fn resize(engine: &Engine, scene: &mut QuickScene, size: [f64; 2], root: Option<
     });
 }
 
-/// Puts the scene at `to`.
+/// Puts the scene at `to`, and says the time it is there.
 pub(crate) fn apply(
     engine: &Engine,
     scene: &mut QuickScene,
     now: Time,
     held: &Held,
     to: &Concrete,
-) {
+) -> Time {
     ljos_quick::set_system_prefs(engine, to.prefs);
     // A root that fills its window is sized with it, as a viewer sizes
     // it; one that is smaller keeps its size.
@@ -165,20 +170,36 @@ pub(crate) fn apply(
         .is_some_and(|[w, h]| (w - vw).abs() < 1.0 && (h - vh).abs() < 1.0);
     let root = if fills { Some(to.size) } else { held.root_size };
     resize(engine, scene, to.size, root);
+    run_out(engine, scene, now)
+}
+
+/// Settles at `now`, then lets what that started run to its end on the
+/// scene's clock: the time it ended at. One frame that long after is
+/// enough, as each animation steps by the time that passed.
+fn run_out(engine: &Engine, scene: &mut QuickScene, now: Time) -> Time {
     settle(engine, scene, now);
+    if ljos_quick::running_animation_count(engine) == 0 && !scene.needs_frame() {
+        return now;
+    }
+    let wait = ljos_design::limits::audit::ANIMATION_WAIT_MS;
+    let now = now + Duration::from_millis(u64::from(wait));
+    scene.frame(engine, now);
+    settle(engine, scene, now);
+    now
 }
 
 /// Puts back what [`hold`] kept: the settings and size first with motion
-/// still reduced, so that what the change back starts ends at once, and
-/// then the motion setting as it was.
-pub(crate) fn restore(engine: &Engine, scene: &mut QuickScene, now: Time, held: Held) {
+/// still reduced, so that what the change back starts moves less, and
+/// then the motion setting as it was. Says the time it is put back.
+pub(crate) fn restore(engine: &Engine, scene: &mut QuickScene, now: Time, held: Held) -> Time {
     let mut still = held.system;
     still.reduced_motion = true;
     ljos_quick::set_system_prefs(engine, still);
     let v = held.viewport;
     resize(engine, scene, [v.width(), v.height()], held.root_size);
     scene.set_viewport(v);
-    settle(engine, scene, now);
+    let now = run_out(engine, scene, now);
     ljos_quick::restore_system_prefs(engine, held.prefs);
     settle(engine, scene, now);
+    now
 }
