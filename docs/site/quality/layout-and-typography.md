@@ -268,7 +268,9 @@ ApplicationWindow {
 
             Label {
                 Layout.alignment: Align.VCenter
+                Layout.fillWidth: true
                 visible: !canPublish
+                wrapMode: Text.WordWrap
                 text: t`Select at least one result to publish`
             }
         }

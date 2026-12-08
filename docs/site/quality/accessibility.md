@@ -224,7 +224,8 @@ ApplicationWindow {
 
             Button {
                 Layout.alignment: Align.VCenter
-                text: t`Delete ${name}`
+                text: t`Delete`
+                Accessible.name: t`Delete ${name}`
             }
         }
     }
@@ -308,8 +309,8 @@ ApplicationWindow {
             KeyNavigation.tab: discardButton
         }
 
-        Row {
-            Layout.alignment: Align.Right
+        Flow {
+            width: parent.width
             spacing: 8
 
             Button {
@@ -324,7 +325,7 @@ ApplicationWindow {
                 background: Rectangle {
                     implicitWidth: 100
                     implicitHeight: 40
-                    fill: palette.button
+                    fill: saveButton.palette.button
                     border.width: saveButton.visualFocus ? 2 : 0
                     border.color: palette.highlight
                     radius: 4
