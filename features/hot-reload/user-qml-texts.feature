@@ -140,6 +140,58 @@ Feature: A shipped application its users change makes QML of text and of files i
       And the property "width" of "main/plugin" is 7
       And the application was told of no fault
 
+    Scenario: A `.ljos` file in the application's plugin directory is made as a `.qml` one is
+      Given the application's plugin file "Plugin.ljos":
+        """ljos
+        import Bricks
+        Brick { objectName: "plugin" }
+        """
+      When the application runs "Main.qml" built ahead, with the user's directory over it
+      And the application's plugin "Plugin.ljos" is given to the method "load" of "main"
+      Then the property "caught" of "main" is ""
+      And the property "by" of "main/plugin" is "the application's module"
+      And the property "width" of "main/plugin" is 7
+      And the application was told of no fault
+
+    Scenario: A `.ljos` plugin is compiled in Ljós's API, and sees a `.ljos` file beside it
+      Given the application's plugin file "Helper.ljos":
+        """ljos
+        import Ljos.Ui
+        Item { property string by: "the plugin's helper" }
+        """
+      And the application's plugin file "Plugin.ljos":
+        """ljos
+        import Ljos.Ui
+        Helper {
+          objectName: "plugin"
+          property bool given: match (width) { when 7: true; default: false }
+        }
+        """
+      When the application runs "Main.qml" built ahead, with the user's directory over it
+      And the application's plugin "Plugin.ljos" is given to the method "load" of "main"
+      Then the property "caught" of "main" is ""
+      And the property "by" of "main/plugin" is "the plugin's helper"
+      And the property "given" of "main/plugin" is true
+      And the application was told of no fault
+
+    Scenario: Of a `.qml` and a `.ljos` file of one name in the plugin directory, the `.ljos` file is made
+      # As among the application's files (`file-clash`): the `.ljos` file
+      # is read in the place of the `.qml` one, whichever name is asked for.
+      Given the application's plugin file "Plugin.qml":
+        """qml
+        import QtQuick
+        Item { objectName: "plugin"; property string by: "the .qml file" }
+        """
+      And the application's plugin file "Plugin.ljos":
+        """ljos
+        import Ljos.Ui
+        Item { objectName: "plugin"; property string by: "the .ljos file" }
+        """
+      When the application runs "Main.qml" built ahead, with the user's directory over it
+      And the application's plugin "Plugin.qml" is given to the method "load" of "main"
+      Then the property "caught" of "main" is ""
+      And the property "by" of "main/plugin" is "the .ljos file"
+
     Scenario: A plugin of two files sees the other file beside it
       Given the application's plugin file "Helper.qml":
         """qml
@@ -178,6 +230,18 @@ Feature: A shipped application its users change makes QML of text and of files i
       And the application's plugin "Plugin.qml" is given to the method "load" of "main"
       Then the object "main/elsewhere" does not exist
       And the application was told of a fault matching "Plugin\.qml: a link that leads out"
+
+    Scenario: A `.ljos` file of the plugin directory that links out of it is refused and told
+      Given the file "Elsewhere.ljos" outside the application's directories:
+        """ljos
+        import Ljos.Ui
+        Item { objectName: "elsewhere" }
+        """
+      And the application's plugin file "Plugin.ljos" links to the file "Elsewhere.ljos" outside the application's directories
+      When the application runs "Main.qml" built ahead, with the user's directory over it
+      And the application's plugin "Plugin.ljos" is given to the method "load" of "main"
+      Then the object "main/elsewhere" does not exist
+      And the application was told of a fault matching "Plugin\.ljos: a link that leads out"
 
     Scenario: A file in the application's plugin directory sees the user's file over the module's
       Given the user's file "Bricks/Brick.qml":
