@@ -86,6 +86,8 @@ ljos_quick = { path = "../ljos_quick", features = ["pdf", "regex", "markdown"] }
 ljos_xml = { path = "../ljos_xml" }
 ljos_jsonmodel = { path = "../ljos_jsonmodel" }
 ljos_lottie = { path = "../ljos_lottie" }
+# The Lottie conformance gate, which scenarios run in-process.
+ljos_lottie_conformance = { path = "../ljos_lottie_conformance" }
 ljos_quick3d = { path = "../ljos_quick3d" }
 ljos_quick3d_physics = { path = "../ljos_quick3d_physics" }
 ljos_timeline = { path = "../ljos_timeline" }
