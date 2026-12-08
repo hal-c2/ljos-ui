@@ -76,6 +76,7 @@ Column {
 
     Text {
         id: status
+        Accessible.role: Accessible.StatusBar
         color: palette.windowText
         text: ""
     }
@@ -158,6 +159,7 @@ Column {
 
     Text {
         id: status
+        Accessible.role: Accessible.StatusBar
         color: palette.windowText
         text: t`Hold the button for a second`
     }

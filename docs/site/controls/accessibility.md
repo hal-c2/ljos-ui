@@ -68,6 +68,8 @@ Row {
     ToolButton {
         icon.name: "document-save"
         Accessible.name: t`Save file`
+        ToolTip.text: t`Save file`
+        ToolTip.visible: hovered
     }
 
     ToolButton {

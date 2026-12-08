@@ -104,6 +104,7 @@ import Ljos.Controls
 import Ljos.Core
 
 ApplicationWindow {
+    id: window
     width: 320
     height: 120
     visible: true
@@ -111,7 +112,7 @@ ApplicationWindow {
 
     Rectangle {
         anchors.fill: parent
-        fill: palette.base
+        fill: window.palette.base
 
         Label {
             anchors.centerIn: parent
@@ -140,12 +141,12 @@ ApplicationWindow {
     TextField {
         id: field
         anchors.centerIn: parent
-        width: 240
+        width: Math.min(240, parent.width - 32)
         height: 32
         Accessible.name: t`Search query`
         background: Rectangle {
             fill: palette.base
-            border.color: field.activeFocus ? palette.highlight : palette.mid
+            border.color: field.activeFocus ? palette.highlight : palette.dark
             border.width: field.activeFocus ? 2 : 1
             radius: 4
         }
@@ -216,15 +217,17 @@ ApplicationWindow {
     title: t`Details`
 
     Popup {
+        id: popup
+        Accessible.name: t`Details`
         anchors.centerIn: parent
-        width: Math.min(implicitWidth, 280)
+        width: Math.min(implicitWidth, 280, parent.width - 32)
         visible: true
         focus: true
         closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
 
         background: Rectangle {
-            fill: palette.base
-            border.color: palette.mid
+            fill: popup.palette.base
+            border.color: popup.palette.mid
             border.width: 1
             radius: 6
         }

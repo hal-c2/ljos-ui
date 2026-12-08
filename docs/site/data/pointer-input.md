@@ -89,7 +89,7 @@ Item {
         border.color: palette.windowText
         border.width: activeFocus ? 2 : 0
         id: box
-        x: 50; y: 50
+        x: 10; y: 10
         width: 100; height: 100
         property string tapped: "none"
         fill: match (tapped) {
