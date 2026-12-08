@@ -386,7 +386,7 @@ pub fn without_qt_names(
     if !parsed.is_ok() {
         return None;
     }
-    unalias::unalias_in_ljos_api(source, &parsed.document, locals)
+    unalias::unalias_in_ljos_api(source, &parsed.document, &parsed.comments, locals)
 }
 
 /// No files beside this one.
@@ -429,7 +429,7 @@ fn lower_parsed(
         // The compiler says what is wrong with the file as written.
         return kept(Cause::Unparsed, 0);
     }
-    match unalias::unalias(source, &parsed.document) {
+    match unalias::unalias(source, &parsed.document, &parsed.comments) {
         None => lower_unaliased(source, parsed, stem, locals, named, &[]),
         Some(Err(kept)) => Outcome::Kept(kept),
         Some(Ok(unaliased)) => {
