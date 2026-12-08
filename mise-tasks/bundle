@@ -40,8 +40,8 @@ while [ $# -gt 0 ]; do
     --3d) features+=(quick3d) ;;
     --inspector) features+=(inspector); inspector=true ;;
     --dylib) dylib=true ;;
-    --with) IFS=, read -r -a parts <<<"${2:?--with needs parts}"; features+=("${parts[@]}"); shift ;;
-    --with=*) IFS=, read -r -a parts <<<"${1#*=}"; features+=("${parts[@]}") ;;
+    --with) IFS=, read -r -a parts <<<"${2:?--with needs parts}"; features+=(${parts[@]+"${parts[@]}"}); shift ;;
+    --with=*) IFS=, read -r -a parts <<<"${1#*=}"; features+=(${parts[@]+"${parts[@]}"}) ;;
     --shake) shake="${2:?--shake needs a mode}"; shift ;;
     --shake=*) shake="${1#*=}" ;;
     --keep) keep+=("${2:?--keep needs a pattern}"); shift ;;
@@ -66,7 +66,7 @@ while [ $# -gt 0 ]; do
 done
 # `--with inspector` builds the same program as `--inspector`, so it keeps
 # what that keeps.
-for part in "${features[@]}"; do
+for part in ${features[@]+"${features[@]}"}; do
   [ "$part" != inspector ] || inspector=true
 done
 case "$shake" in
@@ -304,11 +304,11 @@ else
   # feature only by its package's name, and every target of each: packed-app
   # has only the program, and a module only its library.
   args=(build -p ljos_example_packed_app)
-  for part in "${modules[@]}"; do
+  for part in ${modules[@]+"${modules[@]}"}; do
     args+=(-p "$(module_crate "$part")")
   done
   qualified=()
-  for part in "${features[@]}"; do
+  for part in ${features[@]+"${features[@]}"}; do
     case "$part" in
       # The program and the runtime read a user's directory with no
       # compiler of their own: the module brings it.
@@ -679,4 +679,4 @@ done <<EOF_SET
 $set_files
 lib/ljos/modules.json	-
 EOF_SET
-echo "$out: $total bytes in $count files ($profile profile${triple:+, $triple}, ${features[*]})"
+echo "$out: $total bytes in $count files ($profile profile${triple:+, $triple}, ${features[*]-})"
