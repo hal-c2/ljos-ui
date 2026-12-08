@@ -184,12 +184,19 @@ Feature: A TextArea attached to a Flickable keeps its background in place
           width: 300; height: 300
           property bool oneOut: false
           property bool follows: false
+          property bool kept: false
           function swap() { flick.TextArea.flickable = two }
           function move() { other.TextArea.flickable = one; flick.width = 150 }
           function grow() { two.text = "a\nb\nc"; one.text = "line\n".repeat(9) }
           function look() {
             root.oneOut = one.parent === null && one.background.parent === one
             root.follows = flick.contentHeight === two.implicitHeight
+          }
+          function leaveAndGrow() {
+            move()
+            var height = flick.contentHeight
+            one.text = "line\n".repeat(9)
+            root.kept = flick.contentHeight === height && height !== one.implicitHeight
           }
           TextArea { id: two; objectName: "two"; text: "x" }
           Flickable {
@@ -217,3 +224,35 @@ Feature: A TextArea attached to a Flickable keeps its background in place
       And the property "background.parent.objectName" of "one" is "other"
       And the property "width" of "one" is 250
       And the property "height" of "one" is 120
+
+    Scenario: The Flickable an area left keeps the content size it had
+      When the method "leaveAndGrow" of "root" is called
+      Then the property "kept" of "root" is true
+
+  # qml6 (6.12.1) writes the first area's height over the contentHeight
+  # the author gave, as the area is attached, and keeps that height when
+  # the area is replaced. Ljós sizes the content only when the author gave
+  # it no size, so the author's value stays.
+  @qt-diverges
+  Rule: An author's content size outlives a replaced area
+
+    Scenario: The content keeps the height the author gave it
+      Given the QML:
+        """qml
+        import QtQuick
+        import QtQuick.Controls.Basic
+        Item {
+          id: root; objectName: "root"
+          width: 300; height: 300
+          function swap() { flick.TextArea.flickable = two }
+          TextArea { id: two; text: "a\nb\nc" }
+          Flickable {
+            id: flick; objectName: "flick"
+            width: 200; height: 100
+            contentHeight: 500
+            TextArea.flickable: TextArea { text: "one" }
+          }
+        }
+        """
+      When the method "swap" of "root" is called
+      Then the property "contentHeight" of "flick" is 500
