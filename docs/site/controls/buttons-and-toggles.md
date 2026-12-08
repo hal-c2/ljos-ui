@@ -45,39 +45,45 @@ import Ljos.Layout
 import Ljos.Controls
 import Ljos.Core
 
-Column {
-    spacing: 12
-    padding: 12
+ScrollView {
+    implicitWidth: 320
+    implicitHeight: 240
+    ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
+    Column {
+        spacing: 12
+        padding: 12
 
-    Button {
-        text: t`Save`
-        highlighted: true
-        onClicked: status.text = "Saved"
-    }
+        Button {
+            text: t`Save`
+            highlighted: true
+            onClicked: status.text = "Saved"
+        }
 
-    ToolButton {
-        text: t`Bold`
-        checkable: true
-    }
+        ToolButton {
+            text: t`Bold`
+            checkable: true
+        }
 
-    RoundButton {
-        text: "+"
-        radius: 6
-    }
+        RoundButton {
+            text: "+"
+            radius: 6
+        }
 
-    CheckBox {
-        text: t`Notify me`
-        checked: true
-    }
+        CheckBox {
+            text: t`Notify me`
+            checked: true
+        }
 
-    Switch {
-        text: t`Wi-Fi`
-    }
+        Switch {
+            text: t`Wi-Fi`
+        }
 
-    Text {
-        id: status
-        color: palette.windowText
-        text: ""
+        Text {
+            id: status
+            Accessible.role: Accessible.StatusBar
+            color: palette.windowText
+            text: ""
+        }
     }
 }
 ```
@@ -100,33 +106,37 @@ import Ljos.Core
 import Ljos.Layout
 import Ljos.Controls
 
-Column {
-    padding: 12
-    spacing: 8
+ScrollView {
+    implicitWidth: 320
+    implicitHeight: 240
+    Column {
+        padding: 12
+        spacing: 8
 
-    ButtonGroup {
-        id: size
-    }
+        ButtonGroup {
+            id: size
+        }
 
-    RadioButton {
-        text: t`Small`
-        ButtonGroup.group: size
-    }
+        RadioButton {
+            text: t`Small`
+            ButtonGroup.group: size
+        }
 
-    RadioButton {
-        text: t`Medium`
-        checked: true
-        ButtonGroup.group: size
-    }
+        RadioButton {
+            text: t`Medium`
+            checked: true
+            ButtonGroup.group: size
+        }
 
-    RadioButton {
-        text: t`Large`
-        ButtonGroup.group: size
-    }
+        RadioButton {
+            text: t`Large`
+            ButtonGroup.group: size
+        }
 
-    Text {
-        color: palette.windowText
-        text: t`Chosen: ${size.checkedButton?.text ?? t`none`}`
+        Text {
+            color: palette.windowText
+            text: t`Chosen: ${size.checkedButton?.text ?? t`none`}`
+        }
     }
 }
 ```
@@ -145,21 +155,26 @@ import Ljos.Core
 import Ljos.Layout
 import Ljos.Controls
 
-Column {
-    padding: 12
-    spacing: 8
+ScrollView {
+    implicitWidth: 320
+    implicitHeight: 240
+    Column {
+        padding: 12
+        spacing: 8
 
-    DelayButton {
-        id: remove
-        text: t`Hold to delete`
-        delay: 1000
-        onActivated: status.text = "Deleted"
-    }
+        DelayButton {
+            id: remove
+            text: t`Hold to delete`
+            delay: 1000
+            onActivated: status.text = "Deleted"
+        }
 
-    Text {
-        id: status
-        color: palette.windowText
-        text: t`Hold the button for a second`
+        Text {
+            id: status
+            Accessible.role: Accessible.StatusBar
+            color: palette.windowText
+            text: t`Hold the button for a second`
+        }
     }
 }
 ```
