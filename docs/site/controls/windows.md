@@ -27,19 +27,20 @@ Write this as `Main.ljos` and run `ljos check` on its directory:
 
 ```ljos
 import Ljos.Ui
+import Ljos.Core
 
 Window {
     width: 320
     height: 200
     visible: true
-    title: "Notes"
+    title: t`Notes`
     color: palette.window
     minimumWidth: 200
     minimumHeight: 120
 
     Text {
         anchors.centerIn: parent
-        text: "Hello from a window"
+        text: t`Hello from a window`
         color: palette.windowText
     }
 }
@@ -53,29 +54,30 @@ Every control inside an `ApplicationWindow` inherits the window's `font` and `pa
 
 ```ljos
 import Ljos.Ui
+import Ljos.Core
 import Ljos.Controls
 
 ApplicationWindow {
     width: 320
     height: 200
     visible: true
-    title: "Notes"
+    title: t`Notes`
 
     header: ToolBar {
         Label {
             anchors.centerIn: parent
-            text: "Header"
+            text: t`Header`
         }
     }
 
     footer: Label {
-        text: "Footer"
+        text: t`Footer`
     }
 
     Pane {
         anchors.fill: parent
         Label {
-            text: "Content between the bars"
+            text: t`Content between the bars`
         }
     }
 }
@@ -87,6 +89,7 @@ Calling `close()` or clicking the window's close button emits `closing(close)` w
 
 ```ljos
 import Ljos.Ui
+import Ljos.Core
 
 Window {
     color: palette.window
@@ -101,7 +104,7 @@ Window {
     Text {
         color: palette.windowText
         anchors.centerIn: parent
-        text: "Closing is refused"
+        text: t`Closing is refused`
     }
 }
 ```

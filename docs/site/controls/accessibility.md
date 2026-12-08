@@ -28,6 +28,7 @@ Write this as `Main.ljos` and run `ljos check` on its directory:
 
 ```ljos
 import Ljos.Ui
+import Ljos.Core
 import Ljos.Layout
 import Ljos.Controls
 
@@ -39,13 +40,13 @@ Column {
         from: 0
         to: 10
         value: 4
-        Accessible.name: "Volume"
-        Accessible.description: "Sets the loudness"
+        Accessible.name: t`Volume`
+        Accessible.description: t`Sets the loudness`
     }
 
     Button {
-        text: "Save"
-        Accessible.name: "Save the document"
+        text: t`Save`
+        Accessible.name: t`Save the document`
     }
 }
 ```
@@ -56,6 +57,7 @@ Watch out for icon-only buttons: a control with no `text` has no accessible name
 
 ```ljos
 import Ljos.Ui
+import Ljos.Core
 import Ljos.Layout
 import Ljos.Controls
 
@@ -65,11 +67,11 @@ Row {
 
     ToolButton {
         icon.name: "document-save"
-        Accessible.name: "Save file"
+        Accessible.name: t`Save file`
     }
 
     ToolButton {
-        text: "Undo"
+        text: t`Undo`
     }
 }
 ```
@@ -84,6 +86,7 @@ Value and state controls keep the accessibility tree updated as the user interac
 
 ```ljos
 import Ljos.Ui
+import Ljos.Core
 import Ljos.Controls
 
 Item {
@@ -92,17 +95,17 @@ Item {
 
     Dialog {
         id: confirm
-        title: "Save?"
+        title: t`Save?`
         standardButtons: Dialog.Ok | Dialog.Cancel
         modal: true
 
         Label {
-            text: "Save the changes before closing."
+            text: t`Save the changes before closing.`
         }
     }
 
     Button {
-        text: "Close"
+        text: t`Close`
         onClicked: confirm.open()
     }
 }

@@ -18,6 +18,7 @@ Write this as `Main.ljos` and run `ljos check` on its directory:
 
 ```ljos
 import Ljos.Ui
+import Ljos.Core
 import Ljos.Layout
 import Ljos.Controls
 
@@ -29,24 +30,24 @@ Column {
         padding: 12
 
         Label {
-            text: "A pane around its content"
+            text: t`A pane around its content`
         }
     }
 
     Frame {
         Label {
-            text: "A frame draws a line round its content"
+            text: t`A frame draws a line round its content`
         }
     }
 
     GroupBox {
-        title: "Options"
+        title: t`Options`
 
         Column {
             spacing: 6
 
             CheckBox {
-                text: "Show hidden files"
+                text: t`Show hidden files`
             }
         }
     }
@@ -67,6 +68,7 @@ By default (`closePolicy`), a non-modal popup closes when the user presses outsi
 
 ```ljos
 import Ljos.Ui
+import Ljos.Core
 import Ljos.Controls
 
 Item {
@@ -75,12 +77,12 @@ Item {
 
     Dialog {
         id: confirm
-        title: "Delete the file?"
+        title: t`Delete the file?`
         standardButtons: Dialog.Ok | Dialog.Cancel
         modal: true
 
         Label {
-            text: "This cannot be undone."
+            text: t`This cannot be undone.`
         }
 
         onAccepted: result.text = "Deleted"
@@ -88,7 +90,7 @@ Item {
     }
 
     Button {
-        text: "Delete"
+        text: t`Delete`
         onClicked: confirm.open()
     }
 
@@ -112,6 +114,7 @@ In `Ljos.Controls` each tab is as wide as its text instead, from the start of th
 
 ```ljos
 import Ljos.Ui
+import Ljos.Core
 import Ljos.Layout
 import Ljos.Controls
 
@@ -125,10 +128,10 @@ Column {
         currentIndex: swipe.currentIndex
 
         TabButton {
-            text: "Inbox"
+            text: t`Inbox`
         }
         TabButton {
-            text: "Sent"
+            text: t`Sent`
         }
     }
 
@@ -140,12 +143,12 @@ Column {
 
         Pane {
             Label {
-                text: "Inbox page"
+                text: t`Inbox page`
             }
         }
         Pane {
             Label {
-                text: "Sent page"
+                text: t`Sent page`
             }
         }
     }
@@ -179,6 +182,7 @@ Menu {
 
 ```ljos
 import Ljos.Ui
+import Ljos.Core
 import Ljos.Controls
 
 Item {
@@ -189,17 +193,17 @@ Item {
         id: fileMenu
 
         MenuItem {
-            text: "New"
+            text: t`New`
             onTriggered: status.text = "New chosen"
         }
         MenuItem {
-            text: "Open"
+            text: t`Open`
             onTriggered: status.text = "Open chosen"
         }
     }
 
     Button {
-        text: "File"
+        text: t`File`
         onClicked: fileMenu.open()
     }
 

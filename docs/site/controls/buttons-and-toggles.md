@@ -56,7 +56,7 @@ Column {
     }
 
     ToolButton {
-        text: "Bold"
+        text: t`Bold`
         checkable: true
     }
 
@@ -66,12 +66,12 @@ Column {
     }
 
     CheckBox {
-        text: "Notify me"
+        text: t`Notify me`
         checked: true
     }
 
     Switch {
-        text: "Wi-Fi"
+        text: t`Wi-Fi`
     }
 
     Text {
@@ -95,8 +95,8 @@ Pressing **Save** sets the status text to `"Saved"`, while the other controls to
 When you want to group buttons across different parents, or inspect the group as a whole, attach them to a `ButtonGroup` using `ButtonGroup.group` (or `addButton(button)` and `removeButton(button)`):
 
 ```ljos
-pragma Scripts: JavaScript
 import Ljos.Ui
+import Ljos.Core
 import Ljos.Layout
 import Ljos.Controls
 
@@ -109,24 +109,24 @@ Column {
     }
 
     RadioButton {
-        text: "Small"
+        text: t`Small`
         ButtonGroup.group: size
     }
 
     RadioButton {
-        text: "Medium"
+        text: t`Medium`
         checked: true
         ButtonGroup.group: size
     }
 
     RadioButton {
-        text: "Large"
+        text: t`Large`
         ButtonGroup.group: size
     }
 
     Text {
         color: palette.windowText
-        text: "Chosen: " + (size.checkedButton ? size.checkedButton.text : "none")
+        text: t`Chosen: ${size.checkedButton?.text ?? t`none`}`
     }
 }
 ```
@@ -141,6 +141,7 @@ While held down, `progress` rises from `0` to `1` over `delay` ms; reaching `1` 
 
 ```ljos
 import Ljos.Ui
+import Ljos.Core
 import Ljos.Layout
 import Ljos.Controls
 
@@ -150,7 +151,7 @@ Column {
 
     DelayButton {
         id: remove
-        text: "Hold to delete"
+        text: t`Hold to delete`
         delay: 1000
         onActivated: status.text = "Deleted"
     }
@@ -158,7 +159,7 @@ Column {
     Text {
         id: status
         color: palette.windowText
-        text: "Hold the button for a second"
+        text: t`Hold the button for a second`
     }
 }
 ```

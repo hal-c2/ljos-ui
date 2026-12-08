@@ -14,6 +14,7 @@ Controls are the ready-made parts of an interface: buttons, text fields, sliders
 
 ```ljos
 import Ljos.Ui
+import Ljos.Core
 import Ljos.Layout
 import Ljos.Controls
 
@@ -22,22 +23,22 @@ Column {
     padding: 12
 
     Label {
-        text: "Ready"
+        text: t`Ready`
     }
 
     Button {
-        text: "Save"
-        ToolTip.text: "Writes the file"
+        text: t`Save`
+        ToolTip.text: t`Writes the file`
         ToolTip.delay: 500
     }
 
     Button {
-        text: "Send"
+        text: t`Send`
         primary: true
     }
 
     Button {
-        text: "Delete"
+        text: t`Delete`
         destructive: true
     }
 }
@@ -119,6 +120,7 @@ Control {
 
 ```ljos group=badge
 import Ljos.Ui
+import Ljos.Core
 import Ljos.Layout
 import Ljos.Controls
 
@@ -127,19 +129,19 @@ Column {
     spacing: 8
 
     Badge {
-        text: "New"
+        text: t`New`
     }
 
     Pane {
         palette.window: "#fff8e1"
 
         Button {
-            text: "Inside the pane"
+            text: t`Inside the pane`
         }
     }
 
     Button {
-        text: "Outside the pane"
+        text: t`Outside the pane`
     }
 }
 ```
@@ -163,6 +165,7 @@ Controls inherit both `palette` colours and `font` attributes (`size`, `weight`,
 
 ```ljos
 import Ljos.Ui
+import Ljos.Core
 import Ljos.Layout
 import Ljos.Controls
 
@@ -176,17 +179,17 @@ Pane {
         spacing: 8
 
         Label {
-            text: "Inherits 20 px and italic"
+            text: t`Inherits 20 px and italic`
         }
 
         Button {
-            text: "Also 20 px, and bold"
+            text: t`Also 20 px, and bold`
             font.weight: Font.Bold
         }
 
         Text {
             color: palette.windowText
-            text: "A plain Text keeps its own font"
+            text: t`A plain Text keeps its own font`
         }
     }
 }
