@@ -115,7 +115,6 @@ The example below starts an accelerometer and shows what it reads. Where nothing
 ```qml
 import QtQuick
 import QtSensors
-import Ljos.Core
 
 Text {
     id: root
@@ -123,8 +122,8 @@ Text {
     property bool hasReading: acc.reading !== null && acc.reading.timestamp > 0
     color: palette.windowText
     text: hasReading
-        ? t`x ${acc.reading.x.toFixed(1)}, y ${acc.reading.y.toFixed(1)}, z ${acc.reading.z.toFixed(1)} m/s²`
-        : started ? t`Waiting for the first reading` : t`No accelerometer, so no reading`
+        ? qsTr("x %1, y %2, z %3 m/s²").arg(acc.reading.x.toFixed(1)).arg(acc.reading.y.toFixed(1)).arg(acc.reading.z.toFixed(1))
+        : started ? qsTr("Waiting for the first reading") : qsTr("No accelerometer, so no reading")
 
     Accelerometer {
         id: acc
