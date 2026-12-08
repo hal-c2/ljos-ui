@@ -1288,6 +1288,7 @@ module Ljos.Ui
 	GestureType Ljos.Ui.GestureType
 	Gradient QtQuick.Gradient
 	GradientStop QtQuick.GradientStop
+	GridMesh QtQuick.GridMesh
 	GridView Ljos.Ui.GridView
 	HighDpiScaleFactorRoundingPolicy Ljos.Ui.HighDpiScaleFactorRoundingPolicy
 	Hover Ljos.Ui.Hover
@@ -1362,6 +1363,8 @@ module Ljos.Ui
 	ScrollBarPolicy Ljos.Ui.ScrollBarPolicy
 	ScrollPhase Ljos.Ui.ScrollPhase
 	SequentialAnimation QtQuick.SequentialAnimation
+	ShaderEffect QtQuick.ShaderEffect
+	ShaderEffectSource QtQuick.ShaderEffectSource
 	Shape QtQuick.Shapes.Shape
 	ShapeGradient QtQuick.Shapes.ShapeGradient
 	ShapePath QtQuick.Shapes.ShapePath
