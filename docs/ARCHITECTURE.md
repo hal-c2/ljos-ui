@@ -794,6 +794,12 @@ DECISION: a hold keyframe holds, as the format says. Qt 6.11.2 does not hold it,
 - elliptical radial gradients and non-uniform stroke scaling;
 - `quality`.
 
+**Conformance.** `crates/ljos_lottie_conformance` is the gate that keeps the drawing from breaking files nobody looked at (`features/lottie/conformance.feature`, `mise run lottie:conformance`). It draws every file of its corpus at each frame a reference picture is kept of, scores the two as the gallery scores pictures (`qml_compare`'s content share, at least 0.9) and by the largest patch of touching pixels that differ (at most 3, since a share lets a wrong detail inside a big shape pass), and prints, per format feature, how many files that use it are drawn right.
+- The corpus is LottieFiles' test files (MIT, one feature per file, with After Effects' own pictures) and the avatars this repository already tests with. Bigger sets, and files under licences the repository does not carry, are fetched at run time (`--fetch`) and only reported on.
+- `known.txt` is the baseline: the run fails on a failure it does not list, on a listed file that is now drawn right, and on a listed file that is gone, so it shrinks only on purpose. `schema.txt` is what the Lottie Animation Community's 1.0.1 JSON schema says of each file, and an invalid file counts as a failure.
+- DECISION: where a file has no picture, ThorVG draws one, through dotlottie-rs in a tool of its own workspace (`oracle/`, built only by the task). No crate of Ljós's links it: it is a black box whose pictures are compared, not a renderer whose code is followed. It is still set aside for drawing, for the reasons above.
+- CI runs the gate as a test of the crate whenever `ljos_lottie` or what it draws through changes.
+
 **Runtime.**
 - The clock is pure (`clock::Clock`) and counts whole ticks from an anchor time.
 - While the animation plays and can be seen (an area, visible, not fully transparent up the visual parents), one deadline is armed for each frame and the item repaints through `item::repaint`.
