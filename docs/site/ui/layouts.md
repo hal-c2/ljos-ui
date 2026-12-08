@@ -123,6 +123,7 @@ The accent box is placed at row 1, column 1; subsequent boxes fill the remaining
 
 ```ljos
 import Ljos.Ui
+import Ljos.Core
 import Ljos.Layout
 
 Item {
@@ -145,7 +146,7 @@ Item {
             PointerArea {
                 anchors.fill: parent
                 Accessible.role: Accessible.Button
-                Accessible.name: "First"
+                Accessible.name: t`First`
                 activeFocusOnTab: true
                 Keys.onSpacePressed: tabs.currentIndex = 0
                 onClicked: tabs.currentIndex = 0
@@ -163,7 +164,7 @@ Item {
             PointerArea {
                 anchors.fill: parent
                 Accessible.role: Accessible.Button
-                Accessible.name: "Second"
+                Accessible.name: t`Second`
                 activeFocusOnTab: true
                 Keys.onSpacePressed: tabs.currentIndex = 1
                 onClicked: tabs.currentIndex = 1

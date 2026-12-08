@@ -52,6 +52,7 @@ Attach a `Behavior on <property>` to animate every subsequent change to that pro
 
 ```ljos
 import Ljos.Ui
+import Ljos.Core
 
 Rectangle {
     width: 200; height: 100; fill: palette.alternateBase
@@ -68,7 +69,7 @@ Rectangle {
     PointerArea {
         anchors.fill: parent
         Accessible.role: Accessible.Button
-        Accessible.name: "Move the square"
+        Accessible.name: t`Move the square`
         activeFocusOnTab: true
         Keys.onSpacePressed: knob.x = knob.x > 100 ? 10 : 150
         onClicked: knob.x = knob.x > 100 ? 10 : 150
@@ -97,6 +98,7 @@ For physics-driven or velocity-capped movement:
 
 ```ljos
 import Ljos.Ui
+import Ljos.Core
 
 Rectangle {
     width: 200; height: 60; fill: palette.alternateBase
@@ -112,7 +114,7 @@ Rectangle {
     PointerArea {
         anchors.fill: parent
         Accessible.role: Accessible.Button
-        Accessible.name: "Send the ball here"
+        Accessible.name: t`Send the ball here`
         activeFocusOnTab: true
         Keys.onSpacePressed: ball.x = ball.x > 90 ? 0 : 180
         onClicked: ball.x = mouseX

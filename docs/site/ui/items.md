@@ -64,7 +64,6 @@ Watch out for a few pitfalls with visibility and stacking:
 - `childAt(x, y)` returns the visible child under a point (in the item's own coordinates, through the child's transform) or `null`, but it goes by declaration order rather than `z`: the last child declared under the point wins. A visible child with `opacity: 0` still counts, whereas a hidden child does not.
 
 ```ljos
-pragma Scripts: JavaScript
 import Ljos.Ui
 import Ljos.Core
 
@@ -72,15 +71,14 @@ Item {
     id: root
     width: 200; height: 200
 
-    function nameAt(x, y) {
-        const c = root.childAt(x, y)
-        return c === null ? "none" : c.objectName
+    function nameAt(x: real, y: real): string {
+        return root.childAt(x, y)?.objectName ?? "none"
     }
 
     Rectangle { objectName: "raised"; width: 100; height: 100; fill: palette.windowText; z: 1 }
     Rectangle { objectName: "under"; width: 100; height: 100; fill: palette.mid }
 
-    Component.onCompleted: console.log("hit: " + nameAt(10, 10))
+    Component.onCompleted: console.log(`hit: ${nameAt(10, 10)}`)
 }
 ```
 
@@ -154,6 +152,7 @@ For background and network loading:
 
 ```ljos files=photo.jpg
 import Ljos.Ui
+import Ljos.Core
 
 Item {
     width: 300
@@ -173,7 +172,7 @@ Item {
         color: palette.windowText
         anchors.centerIn: parent
         visible: photo.status === Image.Loading
-        text: "Loading"
+        text: t`Loading`
     }
 }
 ```

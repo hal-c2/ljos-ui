@@ -24,6 +24,7 @@ To cut text that does not fit:
 
 ```ljos
 import Ljos.Ui
+import Ljos.Core
 import Ljos.Layout
 
 Column {
@@ -33,7 +34,7 @@ Column {
     Text {
         color: palette.windowText
         width: 120
-        text: "Hello world, this is a long line of text"
+        text: t`Hello world, this is a long line of text`
         wrap: Text.WordWrap
     }
 
@@ -41,7 +42,7 @@ Column {
         color: palette.windowText
         width: 120
         height: 30
-        text: "Hello world, this is a long line of text that wraps"
+        text: t`Hello world, this is a long line of text that wraps`
         wrap: Text.WordWrap
         maximumLineCount: 2
         elide: Text.ElideRight
@@ -50,7 +51,7 @@ Column {
     Text {
         color: palette.windowText
         width: 120
-        text: "A single long word that does not break here"
+        text: t`A single long word that does not break here`
         elide: Text.ElideMiddle
     }
 }
@@ -64,6 +65,7 @@ Instead of eliding, set `fontSizeMode` (`Text.FixedSize` by default, `Text.Horiz
 
 ```ljos
 import Ljos.Ui
+import Ljos.Core
 
 Item {
     width: 420; height: 90
@@ -71,7 +73,7 @@ Item {
     Text {
         color: palette.windowText
         width: 200; height: 40
-        text: "Shrinks to fit the width"
+        text: t`Shrinks to fit the width`
         font.size: 40
         fontSizeMode: Text.HorizontalFit
         minimumPixelSize: 12
@@ -81,7 +83,7 @@ Item {
         color: palette.windowText
         width: 200; height: 40
         y: 40
-        text: "<b>Rich</b> text keeps its size"
+        text: t`<b>Rich</b> text keeps its size`
         format: Text.RichText
         font.size: 40
         fontSizeMode: Text.HorizontalFit
@@ -102,6 +104,7 @@ When you do not set a font, `Text` uses the application font: family `Sans Serif
 
 ```ljos
 import Ljos.Ui
+import Ljos.Core
 import Ljos.Layout
 
 Column {
@@ -109,36 +112,36 @@ Column {
 
     Text {
         color: palette.windowText
-        text: "Plain text"
+        text: t`Plain text`
         font.size: 16
     }
     Text {
         color: palette.windowText
-        text: "Bold text"
+        text: t`Bold text`
         font.size: 16
         font.weight: Font.Bold
     }
     Text {
         color: palette.windowText
-        text: "Heavy text"
+        text: t`Heavy text`
         font.size: 16
         font.weight: Font.Black
     }
     Text {
         color: palette.windowText
-        text: "Spaced out"
+        text: t`Spaced out`
         font.size: 16
         font.letterSpacing: 2
     }
     Text {
         color: palette.windowText
-        text: "Word spacing"
+        text: t`Word spacing`
         font.size: 16
         font.wordSpacing: 5
     }
     Text {
         color: palette.windowText
-        text: "Points"
+        text: t`Points`
         font.size: Screen.points(12)
     }
 }
@@ -162,13 +165,14 @@ Links written in `StyledText`, `RichText` or `MarkdownText` are drawn in blue un
 
 ```ljos
 import Ljos.Ui
+import Ljos.Core
 
 Text {
     id: links
     color: palette.windowText
     width: 240
     format: Text.StyledText
-    text: "Read the <a href=\"docs\">guide</a> or the <a href=\"api\">reference</a>."
+    text: t`Read the <a href="docs">guide</a> or the <a href="api">reference</a>.`
     // A link is underlined, so it needs no colour of its own to be seen;
     // the palette's light-scheme link blue is under 4.5:1 on a white
     // window, and the window's text reaches it in either scheme.
