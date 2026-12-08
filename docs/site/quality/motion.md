@@ -106,7 +106,7 @@ ApplicationWindow {
 
 ## Reduced motion
 
-When the user requests reduced motion (`App.hints.accessibility.motionPreference`; Qt's QML compares it with `Qt.MotionPreference.ReducedMotion`), replace spatial movement, scaling, parallax, and springs with a short opacity cross-fade so state changes remain clear without triggering vestibular discomfort (WCAG 2.2 SC 2.3.3).
+When the user requests reduced motion (compare `App.hints.accessibility.motionPreference` with `MotionPreference.Reduced`; `Qt.styleHints.accessibility.motionPreference` and `Qt.MotionPreference.ReducedMotion` in Qt's QML), replace spatial movement, scaling, parallax, and springs with a short opacity cross-fade so state changes remain clear without triggering vestibular discomfort (WCAG 2.2 SC 2.3.3).
 
 ### What Ljós does automatically
 
@@ -120,7 +120,7 @@ On Ljós, the runtime enforces reduced motion across every animation even if a c
 
 ### Gating motion in your own components
 
-A component can also gate its own motion. Its file then says what it does under reduced motion, to a reader and to any runtime that leaves the transition logic to the application. Include an explicit opacity fade and gate spatial motion and decorative loops on `motionPreference`. Ljós's own API has no home for `Qt.MotionPreference` yet, so this example is written in Qt's:
+A component can also gate its own motion. Its file then says what it does under reduced motion, to a reader and to any runtime that leaves the transition logic to the application. Include an explicit opacity fade and gate spatial motion and decorative loops on `motionPreference`. In this example, the popup always fades in, and moves only when the user has not asked for reduced motion:
 
 ```ljos
 import Ljos.Ui
