@@ -315,7 +315,7 @@ pub fn audit(engine: &Engine, scene: &mut QuickScene, now: Time, options: &Optio
                 continue;
             }
             seen.push(to);
-            apply::apply(engine, scene, at, h, &to);
+            at = apply::apply(engine, scene, at, h, &to);
             let (found, reached) = run_checks(engine, scene, at, &applied);
             at = reached;
             merge(&mut findings, found, point, many);
@@ -323,7 +323,7 @@ pub fn audit(engine: &Engine, scene: &mut QuickScene, now: Time, options: &Optio
         }
     }));
     if let Some(h) = held {
-        apply::restore(engine, scene, at, h);
+        at = apply::restore(engine, scene, at, h);
     }
     // How the application runs, once: what the checks above set off is
     // part of it.
