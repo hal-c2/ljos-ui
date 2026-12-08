@@ -136,7 +136,7 @@ In JavaScript, reading a signal on an object returns a function object that emit
 
 ## Timer and `later`
 
-For time-based and deferred callbacks, QML provides `Timer` and `later`:
+For time-based and deferred callbacks, `Ljos.Core` provides `Timer` and `later`:
 
 ```ljos
 import Ljos.Ui
@@ -170,7 +170,7 @@ A `Timer` emits `triggered` once after `interval` milliseconds when `repeat` is 
 
 ## See also
 
-- [QML in Ljós](overview.md)
+- [The Ljós language](overview.md)
 - [Properties and bindings](properties-and-bindings.md)
 - [Components](components.md)
 - [TypeScript and JavaScript](javascript.md)

@@ -1,6 +1,6 @@
 ---
 title: Modules and Imports
-description: Import QML modules, directories, and JavaScript files, configure qmldir and singletons, and register native Rust types.
+description: Import modules, directories, and TypeScript or JavaScript files, configure qmldir and singletons, and register native Rust types.
 section: language
 order: 5
 ---
@@ -76,7 +76,7 @@ Ljós supports four forms of `import`:
 
 - **Module imports** (`import Ljos.Ui`, `import Ljos.Controls`, `import Ljos.Design`, or the modules existing QML uses, such as `import QtQuick`, `import QtQuick.Controls` and `import QtQuick.Layouts`): bring the types and singletons of a named module into scope. Adding `as <Namespace>` qualifies those types and their enumerations under `<Namespace>` (for example, `T.Control` or `T.ScrollBar.AlwaysOff`).
 - **Directory imports** (`import "parts"` or `import "look"`): bring all `.ljos` and `.qml` component files (and any `pragma Singleton` files or `qmldir` declarations) in that relative directory into scope.
-- **TypeScript imports** (`import "filter.ts" as Logic`): load a `.ts` module, check it, and expose what it exports under the qualifier `Logic`. Its types are checked against every call the QML makes.
+- **TypeScript imports** (`import "filter.ts" as Logic`): load a `.ts` module, check it, and expose what it exports under the qualifier `Logic`. Its types are checked against every call the `.ljos` file makes.
 - **JavaScript imports** (`import "rules.js" as Rules`): load a `.js` file and expose its top-level functions and variables under the qualifier `Rules`.
 
 Enumeration keys can be read from any imported type, whether or not the script is inside an instance of that type (`Text.AlignHCenter`, `Font.Bold`, `ScrollBar.AlwaysOn`, `ScrollBar.Policy.AlwaysOff`), or through the module's import namespace (`T.ScrollBar.AlwaysOff`).
@@ -138,11 +138,11 @@ Item {
 }
 ```
 
-A singleton is created lazily the first time a file reads it. By default, one instance is shared across the engine; if a QML singleton reads a per-window native singleton, Ljós creates one instance per window.
+A singleton is created lazily the first time a file reads it. By default, one instance is shared across the engine; if a file singleton reads a per-window native singleton, Ljós creates one instance per window.
 
 ## Native Rust modules and `ljostypes.json`
 
-Applications can expose native Rust types to QML using `#[derive(LjosObject)]`, `#[ljos_impl]`, and `ljos::module!`. Properties declared on a Rust type are `final`, and `QtObject` is its implied base type (`objectName`).
+Applications can expose native Rust types to `.ljos` and `.qml` files using `#[derive(LjosObject)]`, `#[ljos_impl]`, and `ljos::module!`. Properties declared on a Rust type are `final`, and `QtObject` is its implied base type (`objectName`).
 
 During ahead-of-time compilation, `TypeOracle` resolves types from three sources:
 
@@ -154,7 +154,7 @@ Running your application with `LJOS_TYPES=write` writes out `ljostypes.json`, wh
 
 ## See also
 
-- [QML in Ljós](overview.md)
+- [The Ljós language](overview.md)
 - [Components and dynamic objects](components.md)
 - [TypeScript and JavaScript](javascript.md)
 - [Bringing existing QML](porting-from-qt.md)

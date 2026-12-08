@@ -113,7 +113,7 @@ The Controller has no size to keep equal to its host's, as an invisible `Item` f
 
 ## A Controller in a TypeScript module
 
-A `.ts` module exports a Controller made by `controller`, which every module has without an import. It takes the Controller's typed `properties`, its `bindings` (each a function of the host and the Controller, evaluated again when what it reads changes, as a QML binding is) and its lifecycle as functions: `attached`, `detached` and `updated`. `attached` may return a function, which runs when the Controller is detached:
+A `.ts` module exports a Controller made by `controller`, which every module has without an import. It takes the Controller's typed `properties`, its `bindings` (each a function of the host and the Controller, evaluated again when what it reads changes, as a declarative binding is) and its lifecycle as functions: `attached`, `detached` and `updated`. `attached` may return a function, which runs when the Controller is detached:
 
 ```ts file=breakpoint.ts group=module
 // breakpoint.ts
@@ -161,7 +161,7 @@ Rectangle {
 }
 ```
 
-The module form has no `class` and no `this`: `self` is the Controller with its typed properties and bindings, and `host` is its host, an `Item`. A Controller from a module is named in QML through its import, `Size.Breakpoint`, and it is the same native object the QML form makes, so it is read and bound the same way. The checker types both: `width: "wide"` on a `Size.Breakpoint` is ``error: Invalid property assignment: number expected [invalid-assignment]``, and a key that is not one of the five is an error too. `properties` and `bindings` are written in the call, each member as `name: value`, since the Controller is made from the names written there: an object made elsewhere or a spread is an error.
+The module form has no `class` and no `this`: `self` is the Controller with its typed properties and bindings, and `host` is its host, an `Item`. A Controller from a module is named in a `.ljos` or `.qml` file through its import, `Size.Breakpoint`, and it is the same native object the declarative form makes, so it is read and bound the same way. The checker types both: `width: "wide"` on a `Size.Breakpoint` is ``error: Invalid property assignment: number expected [invalid-assignment]``, and a key that is not one of the five is an error too. `properties` and `bindings` are written in the call, each member as `name: value`, since the Controller is made from the names written there: an object made elsewhere or a spread is an error.
 
 ## Where a Controller goes
 

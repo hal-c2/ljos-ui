@@ -1,11 +1,11 @@
 ---
-title: QML in Ljós
+title: The Ljós language
 description: How Ljós reads a Ljós file as a tree of objects, resolves names and types ahead of time, and compiles bindings into its intermediate representation.
 section: language
 order: 1
 ---
 
-# QML in Ljós
+# The Ljós language
 
 After reading this page, you will understand how a `.ljos` file forms a tree of objects in Ljós, how `id` and `parent` names are resolved, where semicolons belong, and what the compiler does with your files before your application runs.
 
@@ -77,7 +77,7 @@ Item {
 }
 ```
 
-A child object written inside another object without a property name is added to the enclosing object's default property. For `Item` and types derived from it, that default property holds its visual children. Every QML object also inherits `QtObject` as its implied base and has an `objectName` string property.
+A child object written inside another object without a property name is added to the enclosing object's default property. For `Item` and types derived from it, that default property holds its visual children. Every object also inherits `Object` (`QtObject` in `QtQuick`) as its implied base and has an `objectName` string property.
 
 An object's body is a set of declarations rather than a list of statements. A semicolon may end a value binding, a property declaration, or a signal declaration, where it is optional. Writing a semicolon after a child object, an object binding (`a: Item {}`), an object list (`data: [Item {}]`), a function, an enumeration, or a script block is a syntax error and stops the file from loading.
 
@@ -117,7 +117,7 @@ Item {
 }
 ```
 
-The name `parent` depends on the type of object it is read from. An `Item` has a visual `parent` property, and a `Timer` has a `parent` property that points to the object it is declared in. A plain `QtObject` has no `parent` property of its own, so reading `parent` inside a `QtObject` looks further out and resolves to `parent` on the root object of the file.
+The name `parent` depends on the type of object it is read from. An `Item` has a visual `parent` property, and a `Timer` has a `parent` property that points to the object it is declared in. A plain `Object` (`QtObject` in `QtQuick`) has no `parent` property of its own, so reading `parent` inside one looks further out and resolves to `parent` on the root object of the file.
 
 ```ljos
 import Ljos.Ui
@@ -148,11 +148,11 @@ Item {
 
 The `Timer` here names the `Item` by its `id`, `root`, which reads the same wherever the timer is declared. It counts up in steps of 3 and stops at 30.
 
-In a script expression, a QML type name is also a value that can appear on the right-hand side of `instanceof`. You can test `object instanceof Item`, `object instanceof Rectangle`, or `object instanceof MyComponent` for built-in types, file components, and inline components alike.Iterating over a QML object with `for (var n in obj)` lists the properties of its base types first, then the properties the type adds, followed by base signals and the type's own signals.
+In a script expression, a type name is also a value that can appear on the right-hand side of `instanceof`. You can test `object instanceof Item`, `object instanceof Rectangle`, or `object instanceof MyComponent` for built-in types, file components, and inline components alike. Iterating over an object with `for (var n in obj)` lists the properties of its base types first, then the properties the type adds, followed by base signals and the type's own signals.
 
 ## Literal checking and unknown members
 
-Values written directly in QML source are checked against their property's type when the file is read. Assigning `"tall"` to `height`, `1` to a `bool` property, `2.5` to an `int` property, or a primitive to a `list` property stops the file from loading and reports the line and column of the mistake.
+Values written directly in `.ljos` and `.qml` files are checked against their property's type when the file is read. Assigning `"tall"` to `height`, `1` to a `bool` property, `2.5` to an `int` property, or a primitive to a `list` property stops the file from loading and reports the line and column of the mistake.
 
 ```ljos
 import Ljos.Ui
@@ -165,11 +165,11 @@ Item {
 }
 ```
 
-Property names, signal handlers, and grouped properties are also checked against the object's type. A misspelt property such as `widht: 100`, `border.widht: 2`, or `onWidhtChanged: {}` is rejected when the type is fully described in Ljós's type table or native Rust metadata. If a project contains a broken `.qml` file that no loaded component instantiates, the rest of the application still loads and runs.
+Property names, signal handlers, and grouped properties are also checked against the object's type. A misspelt property such as `widht: 100`, `border.widht: 2`, or `onWidhtChanged: {}` is rejected when the type is fully described in Ljós's type table or native Rust metadata. If a project contains a broken `.ljos` or `.qml` file that no loaded component instantiates, the rest of the application still loads and runs.
 
 ## Ahead-of-time compilation and binding tiers
 
-Ljós parses QML and embedded JavaScript ahead of time. When the parser encounters an error in one member of an object, it recovers at the next member and returns a partial syntax tree alongside its diagnostics, so `ljos check`, the language server, and hot reload can continue analysing the rest of the file.
+Ljós parses `.ljos` and `.qml` files and their embedded scripts ahead of time. When the parser encounters an error in one member of an object, it recovers at the next member and returns a partial syntax tree alongside its diagnostics, so `ljos check`, the language server, and hot reload can continue analysing the rest of the file.
 
 From the syntax tree, the front end builds a project graph, resolves imports and types against its type oracle, and lowers each file into a serialisable intermediate representation (`ComponentDef` and `ObjectDef`). Each `ComponentDef` carries a structural signature hash of its declared properties, signals, and inline components so hot reload can tell whether a change is a body-only edit or a structural change. In production builds, `ljos::build::compile_dir` (or `ljos::build::compile_dir_with_types`) serialises this intermediate representation into the binary alongside the compiled JavaScript module.
 

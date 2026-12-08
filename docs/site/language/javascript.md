@@ -7,7 +7,7 @@ order: 6
 
 # TypeScript and JavaScript
 
-After reading this page, you will know what the checker holds TypeScript to, what JavaScript expressions and built-ins are available in QML, how imported `.js` files and `.pragma library` scripts work, how value types and QML objects behave in scripts, and which expressions run in the tier-1 register VM versus QuickJS.
+After reading this page, you will know what the checker holds TypeScript to, what expressions and built-ins are available in `.ljos` and `.qml` files, how imported `.js` files and `.pragma library` scripts work, how value types and objects behave in scripts, and which expressions run in the tier-1 register VM versus QuickJS.
 
 ## TypeScript first
 
@@ -19,15 +19,15 @@ In a file of Ljós's own API (a `.ljos` file), handlers, functions and bindings 
 - a `switch` on a union covers every case (`ts-switch-exhaustive`), and indexing an array gives `T | undefined` (`ts-index-undefined`);
 - a value goes only where its type does: a string goes to a `color`, and a union of literals takes only its members (`ts-assign-type`).
 
-A `.ts` module imported with `import "filter.ts" as Logic` is held to the same rules, and every call the QML makes into it is checked against its types. A `.js` file a Ljós file imports is typed by a `.d.ts` file beside it. The types are erased when the file compiles, and what is left runs as the JavaScript described below.
+A `.ts` module imported with `import "filter.ts" as Logic` is held to the same rules, and every call the `.ljos` file makes into it is checked against its types. A `.js` file a Ljós file imports is typed by a `.d.ts` file beside it. The types are erased when the file compiles, and what is left runs as the JavaScript described below.
 
 Files of existing QML (those that import `QtQuick`) keep plain JavaScript and are not held to these rules.
 
 ## Expressions, functions, and string literals
 
-Every binding in QML is a JavaScript expression. Operators follow JavaScript's exact coercion rules regardless of the types of the QML properties they read: `+` concatenates when either operand is a string and adds numbers otherwise, `-` and `*` convert strings to numbers, `==` converts before comparing while `===` does not, and `&&`, `||`, and `??` return one of their operands. Numbers convert to strings using the shortest round-tripping decimal representation.
+In `.ljos` files, bindings are checked against the strict TypeScript rules above; in `.qml` files, they are plain JavaScript expressions. At run time, operators follow JavaScript's coercion rules regardless of the types of the properties they read: `+` concatenates when either operand is a string and adds numbers otherwise, `-` and `*` convert strings to numbers, `==` (in `.qml` files or with `pragma Scripts: JavaScript`) converts before comparing while `===` does not, and `&&`, `||`, and `??` return one of their operands. Numbers convert to strings using the shortest round-tripping decimal representation.
 
-You can declare JavaScript methods on any QML object with `function <name>(...) { ... }`. Method names must start with a lower-case letter and cannot use reserved global names such as `print`, `console`, `undefined`, `qsTr`, or `parseInt`. Calling a method on another QML object passes JavaScript values directly: `-0` keeps its sign, objects and arrays are passed by reference without copying, and exceptions thrown inside the callee can be caught by the caller with `try ... catch`.
+You can declare methods on any object with `function <name>(...) { ... }`. Method names must start with a lower-case letter and cannot use reserved global names such as `print`, `console`, `undefined`, `qsTr`, or `parseInt`. Calling a method on another object passes values directly: `-0` keeps its sign, objects and arrays are passed by reference without copying, and exceptions thrown inside the callee can be caught by the caller with `try ... catch`.
 
 ```ljos
 pragma Scripts: JavaScript
@@ -74,14 +74,14 @@ Item {
 }
 ```
 
-A script file that begins with `.pragma library` is shared across all QML components that import it; a script without `.pragma library` is instantiated per importing component instance. In both cases:
+A script file that begins with `.pragma library` is shared across all components that import it; a script without `.pragma library` is instantiated per importing component instance. In both cases:
 
 - Relative paths passed to `Qt.resolvedUrl(...)` or `Qt.createComponent(...)` inside a `.js` file are resolved against the `.js` file's own path, regardless of which file called the function.
 - `Error` objects created or thrown in a binding, handler, or `.js` file carry `fileName` and `lineNumber` properties pointing to the file and line where the error was created.
 
-## Value types and QML objects in JavaScript
+## Value types and objects in scripts
 
-When a JavaScript function reads a structured value type (`point`, `size`, `rect`, `color`, `font`) from a QML property into a local variable (`let`, `const`, or `var`) and mutates one of its fields, Ljós writes the modified value back to the source property:
+When a function reads a structured value type (`point`, `size`, `rect`, `color`, `font`) from a property into a local variable (`let`, `const`, or `var` in JavaScript) and mutates one of its fields, Ljós writes the modified value back to the source property:
 
 ```ljos
 import Ljos.Ui
@@ -111,12 +111,12 @@ If a local variable holding a value type is only read and never has a field muta
 
 When serialising with `JSON.stringify`:
 
-- A QML `QtObject` without parent/child cycles serialises its properties in declaration order (starting with `objectName`), omitting signals, methods, `undefined`, and functions. Colours, points, rects, and vectors serialise as objects of their fields, dates as ISO strings, URLs as strings, and lists as arrays.
+- An `Object` (`QtObject` in Qt's QML) without parent/child cycles serialises its properties in declaration order (starting with `objectName`), omitting signals, methods, `undefined`, and functions. Colours, points, rects, and vectors serialise as objects of their fields, dates as ISO strings, URLs as strings, and lists as arrays.
 - Calling `JSON.stringify` directly on an `Item` (or a `Timer`) throws `TypeError: Cannot convert circular structure to JSON` because `parent` and `children` refer back to the item, unless you pass a replacer function `JSON.stringify(item, (k, v) => ...)` that filters out circular keys.
 
 ## Built-in globals
 
-In addition to the `Qt` global object and `qsTr`, Ljós provides standard JavaScript built-ins alongside QML-specific behaviours:
+Alongside the globals from `Ljos.Core` (and Qt's `Qt` global and `qsTr` in Qt's QML), Ljós provides standard JavaScript built-ins and a few toolkit-specific behaviours:
 
 - **String and Array methods**: `String.prototype.arg` fills numbered placeholders (`"%1 of %2".arg(a).arg(b)`), alongside standard methods including `String.prototype.trimStart`, `trimEnd`, `replaceAll`, `at`, and `Array.prototype.flat` and `at`. Searching an empty string for `""` with `"".indexOf("")` returns `-1`, not the `0` that ECMAScript gives.
 - **`Math.hypot`**: Divides its arguments by the largest magnitude and sums the squares in order.
@@ -125,7 +125,7 @@ In addition to the `Qt` global object and `qsTr`, Ljós provides standard JavaSc
 
 ## What runs where: Tier 1 VM and Tier 2 QuickJS
 
-Ljós splits QML script execution across its register VM and its embedded QuickJS engine (`rquickjs`):
+Ljós splits script execution across its register VM and its embedded QuickJS engine (`rquickjs`):
 
 - **Tier 1 (register VM)**: Runs bindings composed of literals, statically resolved property reads and writes, value-type member reads, arithmetic, comparisons, logical operators, conditional (`? :`) expressions, template strings, `Math.*`, `qsTr`, `Qt.rgba`, `Qt.point`, `Qt.size`, `Qt.rect`, `String.prototype.arg`, and calls to user functions whose bodies also fit within Tier 1. Tier 1 evaluates the entire binding atomically without starting the JavaScript engine.
 - **Tier 2 (QuickJS)**: Runs closures, loops, array and object literals, `JSON`, `RegExp`, `Date`, `URL`, imported `.js` modules, and imperative signal handlers. The QuickJS runtime is only initialised when a Tier 2 expression or `var` object/array property first requires it.
@@ -134,7 +134,7 @@ You can set `LJOS_TIER1=0` in the environment to force all bindings through Tier
 
 ## See also
 
-- [QML in Ljós](overview.md)
+- [The Ljós language](overview.md)
 - [Properties and bindings](properties-and-bindings.md)
 - [Signals and handlers](signals-and-handlers.md)
 - [Modules and imports](modules-and-imports.md)

@@ -124,7 +124,9 @@ Rectangle {
 - **Directories are projects.** Each directory named is read as a project, as `ljos run` reads it, and a file named alone belongs to the project of its directory. When a group of files that name one another holds a file you did not name, none of the group is written, and `migrate` says which file to name too. Give it one application's directory, not a tree of several.
 - **Controls keep their look.** `import QtQuick.Controls` means the style the program starts with; `--style NAME` says which that is. A file is lowered only where that style is Basic, and its controls come from `Ljos.Controls.Basic`, so it keeps the look it had. Moving it to Ljós's own style is one edit, its import (see [Controls overview](../controls/overview.md)).
 - **Native types.** `--types FILE` names the description of the program's own types, as `ljos run --types` does. Without it, `migrate` reads the `ljostypes.json` of the first path given.
-- **Exit status.** `0` means every file was read; `2` means a file or the types description could not be read or written, and nothing was migrated.
+- **Exit status.** `0` means every file was read; `2` means a file could not be read or written (the other files are still handled), or the types description could not be read (then nothing is done).
+
+If you work with a coding agent, the bundled `skills/porting-from-qt-quick` skill walks an agent through this path (`ljos check --port`, `ljos migrate`, then `ljos check` and `ljos audit`), and `skills/writing-ljos-dialect` lists each Qt habit's replacement (see [MCP Servers for Agents](../start/mcp.md#skills)).
 
 ### Where `Qt`'s members go
 
@@ -308,7 +310,8 @@ An application that also runs on Qt can keep `Ljos.Design`'s tokens as plain QML
 
 ## See also
 
-- [QML in Ljós](overview.md)
+- [The Ljós language](overview.md)
+- [MCP Servers for Agents](../start/mcp.md)
 - [TypeScript and JavaScript](javascript.md)
 - [Modules and imports](modules-and-imports.md)
 - [Controls overview](../controls/overview.md)
