@@ -3,14 +3,14 @@ use ljos_engine::aot as rt;
 pub static FILE: rt::File = rt::File {
     name: "Scenario",
     content: [
-        222, 188, 243, 144, 115, 212, 76, 14, 8, 153, 27, 230, 253, 119, 63, 31, 184, 116, 209,
-        123, 185, 92, 153, 4, 90, 121, 203, 71, 207, 231, 109, 170,
+        244, 171, 39, 37, 140, 130, 154, 88, 246, 21, 128, 32, 51, 167, 162, 233, 210, 106, 157,
+        145, 171, 129, 188, 48, 11, 124, 124, 190, 162, 216, 224, 113,
     ],
     context: "",
     texts: &[],
     props: &[rt::PropSite {
-        name: "count",
-        kind: rt::Kind::Number,
+        name: "shown",
+        kind: rt::Kind::Bool,
         write: false,
     }],
     signals: &[],
@@ -18,10 +18,9 @@ pub static FILE: rt::File = rt::File {
     exprs: &[Some(e0)],
 };
 
-// Scenario:5:31
+// Scenario:8:21
 fn e0(f: &rt::Frame<'_>) -> Result<rt::Value, rt::Stop> {
     let o0 = f.object(0, 0)?;
     let p0 = f.prop(o0, 0)?;
-    let () = ();
-    return Ok(rt::Value::Real((f.num(o0, p0)? / 2.0_f64)));
+    return Ok(rt::Value::Bool(f.bool(o0, p0)?));
 }
