@@ -71,6 +71,42 @@ fn a_file_names_the_files_of_the_project_it_may_use() {
     }
 }
 
+/// `P.Card` of `import "Parts" as P` is `Parts/Card.qml`, not the
+/// `Card.qml` beside the file.
+#[test]
+fn a_type_of_a_directory_imported_as_a_namespace_is_that_directorys() {
+    let files = std::collections::BTreeMap::from([
+        (
+            "app/Main".to_string(),
+            // Kept: `Flipable` is not in Ljos.Ui.
+            alone("import QtQuick\nFlipable { Panel { } }\n"),
+        ),
+        (
+            "app/Panel".to_string(),
+            alone("import QtQuick\nimport \"Parts\" as P\nItem { P.Card { } }\n"),
+        ),
+        (
+            "app/Card".to_string(),
+            alone("import QtQuick\nRectangle { color: \"red\" }\n"),
+        ),
+        (
+            "app/Parts/Card".to_string(),
+            alone("import QtQuick\nRectangle { color: \"blue\" }\n"),
+        ),
+    ]);
+    let outcomes = group(&files);
+    assert!(
+        matches!(outcomes["app/Card"], Outcome::Lowered(_)),
+        "{:?}",
+        outcomes["app/Card"]
+    );
+    assert!(
+        matches!(outcomes["app/Parts/Card"], Outcome::Kept(_)),
+        "{:?}",
+        outcomes["app/Parts/Card"]
+    );
+}
+
 /// A kept file that sets `color` on a lowered `Button` would find a `fill`.
 #[test]
 fn a_kept_file_keeps_the_files_it_uses() {
