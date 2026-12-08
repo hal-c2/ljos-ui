@@ -165,3 +165,41 @@ Feature: The palette of a plain item in a dark colour scheme
       """
     Then the property "sameBase" of "root" is true
     And the property "samePopupBase" of "root" is true
+
+  # The style is part of what a plain item reads, as the scheme is: when a
+  # reload brings in the window's first Fusion control, the plain items
+  # read Fusion's colours with it.
+  Scenario: A reload that turns the window Fusion gives its plain items Fusion's colours
+    Given the application starts with the controls configuration:
+      """
+      [Controls]
+      Style=Fusion
+      """
+    And the QML:
+      """qml
+      import QtQuick
+      import QtQuick.Controls
+      Window {
+        id: root
+        objectName: "root"
+        width: 200; height: 100; visible: true
+        property bool same: `${plate.color}` === `${root.palette.button}`
+        Rectangle { id: plate; width: 50; height: 50; color: palette.button }
+      }
+      """
+    Then the property "same" of "root" is true
+    When the file "Scenario.qml" is changed to:
+      """qml
+      import QtQuick
+      import QtQuick.Controls
+      Window {
+        id: root
+        objectName: "root"
+        width: 200; height: 100; visible: true
+        property bool same: `${plate.color}` === `${root.palette.button}`
+        Rectangle { id: plate; width: 50; height: 50; color: palette.button }
+        Button { y: 60; text: "close" }
+      }
+      """
+    And a reload happens
+    Then the property "same" of "root" is true
