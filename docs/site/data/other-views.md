@@ -14,7 +14,7 @@ A `PathView` spaces its delegates evenly along a `Path` built from segments (`Pa
 
 You can shift every row along the path with `offset`. Each delegate can inspect `PathView.view`, `PathView.isCurrentItem`, and `PathView.onPath` (a read-only boolean that is true while the delegate is on the path).
 
-```qml
+```ljos
 import Ljos.Ui
 
 PathView {
@@ -114,7 +114,7 @@ TreeView {
 
 A `Flickable` scrolls child items across a viewport. Any visual item you declare inside a `Flickable` is parented to `contentItem`, which has size `contentWidth` by `contentHeight` (defaulting to the `Flickable`'s own width and height if unset).
 
-```qml
+```ljos
 import Ljos.Ui
 
 Flickable {

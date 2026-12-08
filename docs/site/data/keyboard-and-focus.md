@@ -44,7 +44,7 @@ Watch out for how visibility, enabling, and window activation affect focus:
 
 The attached `KeyNavigation` properties (`KeyNavigation.right`, `left`, `up`, `down`, `tab`, and `backtab`) move focus to the target item when the corresponding arrow key, `Tab`, or `Shift+Tab` is pressed.
 
-```qml
+```ljos
 import Ljos.Ui
 import Ljos.Layout
 
@@ -92,7 +92,7 @@ A key press or release starts at the item with `activeFocus` and bubbles up thro
 
 The attached `Keys` object provides specific key signals (which run before the general `Keys.onPressed` handler), `Keys.onPressed`, `Keys.onReleased`, `Keys.onShortcutOverride`, `Keys.enabled`, `Keys.priority` (`Keys.BeforeItem` by default, or `Keys.AfterItem`), and `Keys.forwardTo`.
 
-```qml
+```ljos
 pragma Scripts: JavaScript
 import Ljos.Ui
 
