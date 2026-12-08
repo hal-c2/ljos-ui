@@ -397,7 +397,8 @@ pub(crate) fn background_host(e: &Engine, area: ObjectId, background: ObjectId) 
 /// The Flickable scrolls what the area it holds asks for, as wide as its
 /// lines and as tall as all of them (checked on qml6), following
 /// whichever area `TextArea.flickable` names, unless the author sized
-/// the content.
+/// the content. An area given to another Flickable since is no longer
+/// followed: the content keeps the size it had when the area left.
 fn content_size(e: &Engine, f: ObjectId, att: ObjectId) -> Result<(), EngineError> {
     for (size, implicit) in [
         (Flickable::CONTENT_WIDTH.index, Item::IMPLICIT_WIDTH.index),
@@ -407,12 +408,26 @@ fn content_size(e: &Engine, f: ObjectId, att: ObjectId) -> Result<(), EngineErro
             e.bind_computed(f, size, move |e| {
                 let area = object(e, att, TextAreaAttached::FLICKABLE.index)
                     .filter(|a| e.is_alive(*a) && is_a::<TextArea>(e, *a));
-                // -1 is a Flickable's own "not given".
-                Value::Real(area.map_or(-1.0, |a| num(e, a, implicit)))
+                match area {
+                    // Qt 6.11: the Flickable the area left keeps its
+                    // content size, though it still names the area.
+                    Some(a) if is_elsewhere(e, a, f) => e.peek(f, size),
+                    Some(a) => Value::Real(num(e, a, implicit)),
+                    // -1 is a Flickable's own "not given".
+                    None => Value::Real(-1.0),
+                }
             })?;
         }
     }
     Ok(())
+}
+
+/// Whether `area` is attached, or waits to be, to a Flickable other
+/// than `f`.
+fn is_elsewhere(e: &Engine, area: ObjectId, f: ObjectId) -> bool {
+    st_of(e, area).is_ok_and(|st| {
+        st.flickable.get().is_some_and(|x| x != f) || st.pending.get().is_some_and(|(p, _)| p != f)
+    })
 }
 
 pub(crate) fn register(engine: &Engine) {
