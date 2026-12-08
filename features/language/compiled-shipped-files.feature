@@ -206,6 +206,68 @@ Feature: Files compiled ahead of time
       all        6 of 6 tier 1 (100.0%)
       """
 
+  Scenario: Ljós.Core imported under a name runs in tier 1 as the bare names do
+    Given the file "Main.ljos":
+      """ljos
+      import Ljos.Ui
+      import Ljos.Core as Core
+      Item {
+          property point p: Core.point(1, 2)
+          property size s: Core.size(3, 4)
+          property rect r: Core.rect(1, 2, 3, 4)
+          property color c: Core.rgba(1, 0, 0, 1)
+          property color h: Core.hsla(0.5, 1, 0.5, 1)
+          property vector3d v: Core.vector3d(1, 2, 3)
+      }
+      """
+    When the files are checked with statistics
+    Then the check reports the lines:
+      """
+      all        6 of 6 tier 1 (100.0%)
+      """
+
+  Scenario: What Ljós.Core makes in tier 1 is what tier 2 makes, bare or under a name
+    Given the tier 1 cross-check is on
+    And the QML:
+      """ljos
+      import Ljos.Ui
+      import Ljos.Core
+      import Ljos.Core as Core
+      Item {
+          id: root
+          objectName: "root"
+          property real n: 3
+          property point p: point(n, 4)
+          property point q: Core.point(n, 4)
+          property real pq: p.x + p.y + q.x + q.y
+          property size s: size(5, n)
+          property size t: Core.size(5, n)
+          property real area: s.width * s.height + t.width * t.height
+          property rect r: rect(1, 2, n, 4)
+          property rect u: Core.rect(1, 2, n, 4)
+          property real ends: r.x + r.width + u.x + u.width
+          property color c: rgba(0.8, 0.4, 0.2, 1)
+          property color d: Core.rgba(0.8, 0.4, 0.2, 1)
+          property color h: Core.hsla(0, 1, 0.5, 1)
+          property vector3d v: vector3d(1, 2, n)
+          property vector3d w: Core.vector3d(1, 2, n)
+          property real sum: v.x + v.y + v.z + w.x + w.y + w.z
+      }
+      """
+    Then the property "pq" of "root" is 14
+    And the property "area" of "root" is 30
+    And the property "ends" of "root" is 8
+    And the property "c" of "root" is "#cc6633"
+    And the property "d" of "root" is "#cc6633"
+    And the property "h" of "root" is "#ff0000"
+    And the property "sum" of "root" is 12
+    When the property "n" of "root" is set to 6
+    Then the property "pq" of "root" is 20
+    And the property "area" of "root" is 60
+    And the property "ends" of "root" is 14
+    And the property "sum" of "root" is 18
+    And the log has no warning matching "tier 1 and tier 2 differ"
+
   Scenario: The check says a variable declared in a switch case runs dynamically
     Given the file "Main.qml":
       """qml
