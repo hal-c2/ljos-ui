@@ -56,7 +56,7 @@ Avoid these anchor pitfalls:
 
 ## Row and Column
 
-`Row` places its visible, non-empty children one after another along the x axis—from left to right by default, or from right to left when `layoutDirection` is `Direction.RightToLeft` (check `effectiveLayoutDirection` to read the resolved direction). `Column` places its visible, non-empty children down the y axis. Hidden children and children with zero size along the positioner's axis stay where they are.
+`Row` places its visible, non-empty children one after another along the x axis—from left to right by default, or from right to left when `layoutDirection` is `Direction.RightToLeft`. `Column` places its visible, non-empty children down the y axis. Hidden children and children with zero size along the positioner's axis stay where they are.
 
 Both `Row` and `Column` accept `spacing` between children and `padding` (`leftPadding`, `rightPadding`, `topPadding`, `bottomPadding`) around them, and size themselves to their positioned children, spacing and padding. When a child grows, the positioner lays out again.
 
@@ -116,9 +116,9 @@ Keep in mind:
 
 ## Grid
 
-`Grid` arranges its children into `columns` and `rows` with `padding` (`leftPadding`, `rightPadding`, `topPadding`, `bottomPadding`) around the cells. If neither `columns` nor `rows` is set, `Grid` uses four columns; if only `rows` is set, the number of columns follows from the number of children. With `flow: Grid.TopToBottom` (instead of `Grid.LeftToRight`), it fills column by column.
+`Grid` arranges its children into `columns` and `rows` with `padding` (`leftPadding`, `rightPadding`, `topPadding`, `bottomPadding`) around the cells. If neither `columns` nor `rows` is set, `Grid` puts all its children in one row (four columns in Qt's QML); if only `rows` is set, the number of columns follows from the number of children. With `flow: Grid.TopToBottom` (instead of `Grid.LeftToRight`), it fills column by column.
 
-`spacing` sets the gap between cells in both directions, while `rowSpacing` and `columnSpacing` override it for rows or columns. Within each cell, `horizontalItemAlignment` (`Align.Left`, `Align.Right`, `Align.HCenter`) and `verticalItemAlignment` (`Align.Top`, `Align.Bottom`, `Align.VCenter`) align each child (`Grid.Align*` in Qt's QML). In a right-to-left `Grid`, columns count from the right and horizontal alignment flips (`effectiveHorizontalItemAlignment` reads `Align.Right`).
+`spacing` sets the gap between cells in both directions, while `rowSpacing` and `columnSpacing` override it for rows or columns. Within each cell, `horizontalItemAlignment` (`Align.Left`, `Align.Right`, `Align.HCenter`) and `verticalItemAlignment` (`Align.Top`, `Align.Bottom`, `Align.VCenter`) align each child (`Grid.Align*` in Qt's QML). In a right-to-left `Grid`, columns count from the right and horizontal alignment flips.
 
 ```ljos
 import Ljos.Ui
