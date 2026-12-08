@@ -40,38 +40,43 @@ In `.ljos` and `.qml` files, scripts send requests with the built-in `fetch`, wh
 ```ljos group=act
 import Ljos.Ui
 import Ljos.Core
+import Ljos.Controls
 
-Text {
-    id: root
-    objectName: "root"
-    color: palette.windowText
-    width: 280
-    wrap: Text.WordWrap
-    property string got: ""
-    text: got === "" ? "Loading" : got
+ScrollView {
+    implicitWidth: 320
+    implicitHeight: 160
+    Text {
+        id: root
+        objectName: "root"
+        color: palette.windowText
+        width: 280
+        wrap: Text.WordWrap
+        property string got: ""
+        text: got === "" ? "Loading" : got
 
-    function load(): void {
-        const run = async (): Promise<void> => {
-            try {
-                const reply = await fetch("act.json")
-                if (!reply.ok) {
-                    root.got = `${reply.status} ${reply.statusText}`
-                    return
-                }
-                const given: unknown = await reply.json()
-                if (typeof given === "object" && given !== null && "activity" in given && typeof given.activity === "string") {
-                    root.got = given.activity
-                }
-            } catch (error) {
-                if (typeof error === "object" && error !== null && "message" in error && typeof error.message === "string") {
-                    root.got = error.message
+        function load(): void {
+            const run = async (): Promise<void> => {
+                try {
+                    const reply = await fetch("act.json")
+                    if (!reply.ok) {
+                        root.got = `${reply.status} ${reply.statusText}`
+                        return
+                    }
+                    const given: unknown = await reply.json()
+                    if (typeof given === "object" && given !== null && "activity" in given && typeof given.activity === "string") {
+                        root.got = given.activity
+                    }
+                } catch (error) {
+                    if (typeof error === "object" && error !== null && "message" in error && typeof error.message === "string") {
+                        root.got = error.message
+                    }
                 }
             }
+            run()
         }
-        run()
-    }
 
-    Component.onCompleted: load()
+        Component.onCompleted: load()
+    }
 }
 ```
 

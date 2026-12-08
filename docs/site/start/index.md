@@ -103,12 +103,17 @@ export function only(tag: Tag): number {
 ```ljos group=filter
 import Ljos.Ui
 import Ljos.Core
+import Ljos.Controls
 import "filter.ts" as Logic
 
-Text {
-    color: palette.windowText
-    property int shown: Logic.only("b")
-    text: t`Logic.only("b") is ${shown}`
+ScrollView {
+    implicitWidth: 320
+    implicitHeight: 160
+    Text {
+        color: palette.windowText
+        property int shown: Logic.only("b")
+        text: t`Logic.only("b") is ${shown}`
+    }
 }
 ```
 

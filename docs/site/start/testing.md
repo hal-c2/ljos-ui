@@ -30,6 +30,7 @@ Item {
     }
     Text {
         objectName: "count"
+        color: palette.windowText
         y: 80
         text: `${count}`
     }
