@@ -84,7 +84,7 @@ Item {
     Text {
         id: label
         color: palette.windowText
-        text: "Caption"
+        text: t`Caption`
         font.size: 12
         font.italic: true
     }

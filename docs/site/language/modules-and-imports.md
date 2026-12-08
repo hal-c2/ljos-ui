@@ -106,7 +106,6 @@ A singleton is a `.ljos` or `.qml` file that begins with `pragma Singleton` and 
 ```ljos file=Theme.ljos group=theme
 // Theme.ljos
 pragma Singleton
-pragma Scripts: JavaScript
 import Ljos.Ui
 import Ljos.Core
 
@@ -115,13 +114,12 @@ Object {
     property int base: 4
     property int twice: base * 2
     property color accent: "#336699"
-    function scaled(n) { return n * base }
+    function scaled(n: int): int { return n * base }
 }
 ```
 
 ```ljos group=theme
 // Main.ljos
-pragma Scripts: JavaScript
 import Ljos.Ui
 
 Item {

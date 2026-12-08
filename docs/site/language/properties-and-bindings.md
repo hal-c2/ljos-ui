@@ -42,7 +42,6 @@ Ljós includes structured value types (`point`, `size`, `rect`, `vector2d`, `vec
 You can bind or assign individual fields of a value-type property, grouped property, or attached property using either dotted notation or a group block:
 
 ```ljos
-pragma Scripts: JavaScript
 import Ljos.Ui
 import Ljos.Core
 
@@ -60,7 +59,7 @@ Item {
     Text {
         id: heading
         color: palette.windowText
-        text: "Title"
+        text: t`Title`
         font {
             weight: Font.Bold
             size: 19
@@ -95,7 +94,6 @@ You can also write a block binding in braces `{ ... }`. A block binding evaluate
 An imperative assignment (`b = 10`) in a function or handler breaks an existing binding on `b`, even if the assigned value equals the value `b` already held. To install a new reactive binding from JavaScript, assign `bind(fn)` from `Ljos.Core` (Qt writes `Qt.binding(fn)`):
 
 ```ljos
-pragma Scripts: JavaScript
 import Ljos.Ui
 import Ljos.Core
 
@@ -104,12 +102,12 @@ Item {
     property int a: 1
     property int b: a * 2
 
-    function freeze() {
+    function freeze(): void {
         b = b
     }
 
-    function follow() {
-        b = bind(function() { return a * 3 })
+    function follow(): void {
+        b = bind(() => a * 3)
     }
 }
 ```
@@ -151,7 +149,7 @@ Item {
     Text {
         id: label
         color: palette.windowText
-        text: "Sample"
+        text: t`Sample`
         font.size: 12
         font.italic: true
     }
@@ -167,7 +165,6 @@ Wait: if a `url` property is set through an alias from a file in another directo
 Some built-in properties—such as `Item.width`, `Item.height`, `anchors.*`, `Text.baseUrl`, `Control.baselineOffset`, `Control.padding` (and side/axis paddings), `Pane.contentWidth`, `Pane.contentHeight`, `Loader.component`, and `LayoutMirroring.enabled`—have a default state they return to when assigned `undefined`. Properties without a reset state (and native Rust properties without `#[ljos(reset)]`) refuse `undefined` and keep their current value.
 
 ```ljos
-pragma Scripts: JavaScript
 import Ljos.Ui
 
 Rectangle {
@@ -177,7 +174,7 @@ Rectangle {
     width: 80
     height: 60
 
-    function loosen() {
+    function loosen(): void {
         width = undefined
         height = undefined
     }

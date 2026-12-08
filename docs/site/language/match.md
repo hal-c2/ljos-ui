@@ -254,7 +254,7 @@ Rectangle {
     fill: palette.base
     property string action: ""
     Accessible.role: Accessible.Button
-    Accessible.name: "Next step"
+    Accessible.name: t`Next step`
     activeFocusOnTab: true
     Keys.onSpacePressed: action = Access.next("undetermined")
     border.color: palette.highlight
