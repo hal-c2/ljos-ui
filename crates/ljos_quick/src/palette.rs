@@ -261,31 +261,58 @@ pub struct Palette {
 /// item nobody told reads Basic's light ones.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Look {
-    /// The Fusion style's ([`FUSION_ROLES`]) and not Basic's ([`ROLES`]).
-    pub fusion: bool,
+    /// Whose roles.
+    pub style: Style,
     /// The dark ones.
     pub dark: bool,
 }
 
+/// A style whose colours a palette reads where nobody set one.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Style {
+    /// Basic's ([`ROLES`]).
+    #[default]
+    Basic,
+    /// Fusion's ([`FUSION_ROLES`]).
+    Fusion,
+    /// Ljós's own (`Ljos.Controls`, [`LJOS_ROLES`]).
+    Ljos,
+}
+
+impl Style {
+    /// The style's roles.
+    pub fn roles(self) -> &'static [Role; ROLE_COUNT] {
+        match self {
+            Style::Basic => &ROLES,
+            Style::Fusion => &FUSION_ROLES,
+            Style::Ljos => &LJOS_ROLES,
+        }
+    }
+}
+
+/// How many looks there are: each [`Style`] in either scheme.
+const LOOKS: usize = 6;
+
 impl Look {
     /// The style's roles.
     pub fn roles(self) -> &'static [Role; ROLE_COUNT] {
-        if self.fusion { &FUSION_ROLES } else { &ROLES }
+        self.style.roles()
     }
 
     fn at(self) -> usize {
-        usize::from(self.fusion) * 2 + usize::from(self.dark)
+        self.style as usize * 2 + usize::from(self.dark)
     }
 
     /// The palette nobody set a colour of: one per look, made once, so an
     /// item that sets none pays for no palette whatever the scheme.
     pub fn palette(self) -> &'static Palette {
-        static ALL: [OnceLock<Palette>; 4] = [const { OnceLock::new() }; 4];
+        static ALL: [OnceLock<Palette>; LOOKS] = [const { OnceLock::new() }; LOOKS];
         ALL[self.at()].get_or_init(|| palette_of(self))
     }
 
     fn group(self, enabled: bool) -> &'static ColorGroup {
-        static ALL: [[OnceLock<ColorGroup>; 2]; 4] = [const { [const { OnceLock::new() }; 2] }; 4];
+        static ALL: [[OnceLock<ColorGroup>; 2]; LOOKS] =
+            [const { [const { OnceLock::new() }; 2] }; LOOKS];
         ALL[self.at()][usize::from(enabled)].get_or_init(|| group_of(self, enabled))
     }
 }
@@ -475,6 +502,41 @@ pub const FUSION_ROLES: [Role; ROLE_COUNT] = [
     fusion(19, rgb(0xefefef), rgb(0xefefef)),
     fusion(20, rgb(0x000000), rgb(0xbebebe)),
 ];
+
+/// A role of Ljós's own style: Basic's, but for the highlight and the
+/// text on it.
+const fn own(i: usize, light: (Color, Color), dark: (Color, Color)) -> Role {
+    Role {
+        name: ROLES[i].name,
+        active: light.0,
+        disabled: light.1,
+        dark_active: dark.0,
+        dark_disabled: dark.1,
+    }
+}
+
+/// The roles of Ljós's own style (`Ljos.Controls`), in [`ROLES`]' order.
+/// Basic's highlighted text on its highlight, #090909 on #0066ff, is
+/// 4.12:1, under WCAG AA's 4.5:1 for text (#1018). The style's highlight
+/// is Ljos.Design's accent and its text the accent's own, as the native
+/// styles draw a highlight (`Colors.accent`, `Colors.textOnAccent`, both
+/// schemes at the default seed: 4.60:1); a disabled control keeps Basic's
+/// pale pair.
+// Qt 6.11: Basic's highlight pair is #090909 on #0066ff.
+pub const LJOS_ROLES: [Role; ROLE_COUNT] = {
+    let mut roles = ROLES;
+    roles[7] = own(
+        7,
+        (rgb(0x007cb7), ROLES[7].disabled),
+        (rgb(0x007cb7), ROLES[7].dark_disabled),
+    );
+    roles[8] = own(
+        8,
+        (rgb(0xffffff), ROLES[8].disabled),
+        (rgb(0xffffff), ROLES[8].dark_disabled),
+    );
+    roles
+};
 
 impl Default for Palette {
     fn default() -> Self {
