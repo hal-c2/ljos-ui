@@ -1,13 +1,13 @@
 ---
 title: Layout, content, and typography
-description: Build QML layouts that hold at every window size and up to 200 % font scale, keep text readable, and write clear interface copy.
+description: Build Ljós layouts that hold at every window size and up to 200 % font scale, keep text readable, and write clear interface copy.
 section: quality
 order: 6
 ---
 
 # Layout, content, and typography
 
-This page explains how to build QML layouts that adapt to narrow or short windows and 200 % text scaling, how to size and wrap typography without clipping, and how to write clear interface labels and empty states.
+This page explains how to build layouts that adapt to narrow or short windows and 200 % text scaling, how to size and wrap typography without clipping, and how to write clear interface labels and empty states.
 
 ## Layout principles and rules
 
@@ -144,7 +144,7 @@ Never draw text smaller than `limits::TEXT_MIN_PX` (`10 px`). Keep paragraph lin
 - **`text-clipped` (Error, runtime):** Text is cut off by its container, a sibling, or the window edge at some window size or font scale up to 200 %. Let containers grow with `implicitHeight` and set `wrapMode: Text.Wrap` or `elide: Text.ElideRight`.
 - **`text-unbounded-dynamic` (Warning, static) and `text-elided-hidden` (Warning, runtime):** Any dynamic binding (`text: model.title` or `` t`…` ``) inside a width-bounded box must set `elide` or `wrapMode`. When text elides (`elide: Text.ElideRight`), expose the full string in a `ToolTip` while `truncated` is true.
 - **`text-raw-markup` (Warning, runtime):** Plain text showing raw Markdown (`**bold**`, backticks) or HTML tags (`<b>`) looks broken. Set `textFormat: Text.MarkdownText` or strip the markup.
-- **`text-too-small` (Warning, static and runtime):** Text below `10 px` (`limits::TEXT_MIN_PX`) is unreadable. To make a caption secondary, keep `font.pixelSize: 12` and mute its colour with `palette.placeholderText` while still passing `color-text-contrast`.
+- **`text-too-small` (Warning, static and runtime):** Text below `10 px` (`limits::TEXT_MIN_PX`) is unreadable. To make a caption secondary, use a smaller size (`12 px`) or a lighter weight while keeping `palette.windowText` (or `Colors.textMuted` from `Ljos.Design`) so it still passes `color-text-contrast`.
 - **`text-font-literal` (Hint, static):** Leave `font.family` unset on `Label` and `Text` items so they inherit the application and platform font.
 - **`text-line-length` (Hint, runtime):** Bound multi-line reading text (`limits::LINE_LENGTH_MIN_LINES` or more lines) to `width: Math.min(parent.width, 36 * font.pixelSize)` so lines stay under 80 characters.
 
