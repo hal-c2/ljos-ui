@@ -25,12 +25,13 @@ Watch out for the differences between `TextInput`, `TextEdit` and `readOnly`:
 
 ```ljos
 import Ljos.Ui
+import Ljos.Core
 
 Item {
     width: 200; height: 80
 
     TextEdit {
-        Accessible.name: "Notes"
+        Accessible.name: t`Notes`
         activeFocusOnTab: true
         padding: 5
         color: palette.windowText
@@ -46,13 +47,14 @@ The `TextEdit` wraps its text at word boundaries inside 180 pixels, and double-c
 
 ```ljos
 import Ljos.Ui
+import Ljos.Core
 
 Item {
     width: 200; height: 60
 
     TextInput {
         id: field
-        Accessible.name: "Text to copy"
+        Accessible.name: t`Text to copy`
         activeFocusOnTab: true
         padding: 5
         color: palette.windowText
@@ -106,13 +108,14 @@ Assigning an `IntValidator`, `DoubleValidator` or `RegularExpressionValidator` t
 
 ```ljos
 import Ljos.Ui
+import Ljos.Core
 
 Item {
     width: 200; height: 60
 
     TextInput {
         id: field
-        Accessible.name: "A number from 10 to 99"
+        Accessible.name: t`A number from 10 to 99`
         activeFocusOnTab: true
         padding: 5
         color: palette.windowText
@@ -146,12 +149,13 @@ Use `echoMode` to mask sensitive input while keeping the underlying `text`:
 
 ```ljos
 import Ljos.Ui
+import Ljos.Core
 
 Item {
     width: 200; height: 40
 
     TextInput {
-        Accessible.name: "Password"
+        Accessible.name: t`Password`
         activeFocusOnTab: true
         padding: 5
         color: palette.windowText
