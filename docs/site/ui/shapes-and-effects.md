@@ -22,7 +22,7 @@ Each `ShapePath` has defaults `fillColor: "#ffffff"`, `strokeColor: "#ffffff"` w
 
 Inside a `ShapePath` (or standalone `Path`), build geometry from `PathMove`, `PathLine`, `PathQuad`, `PathCubic`, `PathArc`, `PathAngleArc`, `PathCurve`, `PathPolyline`, `PathMultiline`, `PathRectangle` (with a corner radius clamped to half the shorter side, optionally bevelled) and `PathSvg` (which parses SVG `path` data up to the first syntax error and logs the position of any mistake).
 
-```qml
+```ljos
 import Ljos.Ui
 
 Item {
@@ -84,7 +84,7 @@ Here the `RectangularShadow` sits behind the gradient-filled `Rectangle`, shifte
 
 `Canvas` provides a 2D drawing surface driven from script. It paints once automatically when first shown, passing the dirty rectangle (the whole canvas on first paint) to `onPaint`, where you call `getContext("2d")`. After the initial paint, an idle `Canvas` does no work until you call `requestPaint()` (or `markDirty`), and whatever was drawn stays on the canvas—including when the canvas grows—until you draw over it or clear it. What `getContext` gives has no type yet, so a file that paints on a `Canvas` keeps its scripts JavaScript with `pragma Scripts: JavaScript`.
 
-```qml
+```ljos
 pragma Scripts: JavaScript
 import Ljos.Ui
 

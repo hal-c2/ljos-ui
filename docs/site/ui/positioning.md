@@ -18,7 +18,7 @@ Anchoring opposite edges resizes the item: an anchored `right` or `bottom` edge 
 
 `anchors.centerIn` places an item's centre on its target's centre and snaps the position to whole pixels by default. Set `anchors.alignWhenCentered: false` when you want to keep a fractional coordinate.
 
-```qml
+```ljos
 import Ljos.Ui
 
 Item {
@@ -60,7 +60,7 @@ Avoid these anchor pitfalls:
 
 Both `Row` and `Column` accept `spacing` between children and `padding` (`leftPadding`, `rightPadding`, `topPadding`, `bottomPadding`) around them, and size themselves to their positioned children, spacing and padding. When a child grows, the positioner lays out again.
 
-```qml
+```ljos
 import Ljos.Ui
 import Ljos.Layout
 
@@ -95,7 +95,7 @@ Watch how the cross-axis coordinate and attached properties work:
 
 `Flow` places its children side by side (`flow: Flow.LeftToRight` by default) and starts a new line when the next child does not fit the width. With `flow: Flow.TopToBottom`, it wraps at `height` instead and fills each column before starting the next.
 
-```qml
+```ljos
 import Ljos.Ui
 import Ljos.Layout
 
