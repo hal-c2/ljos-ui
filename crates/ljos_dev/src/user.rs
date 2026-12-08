@@ -2136,6 +2136,20 @@ mod tests {
         assert_eq!(source.shared.refused.borrow().len(), 1, "told");
         assert_eq!(source.failure(&at).as_deref(), Some(REFUSED_WHY));
         assert_eq!(source.shared.refused.borrow().len(), 1, "told once");
+        // A file in Ljós's API there is refused as itself: the key does not
+        // say which dialect it is, and the address told names the `.ljos`.
+        let ljos = root.path().join("Bricks/Z.ljos");
+        write(&ljos, "import Ljos.Ui\nItem { }\n");
+        let at = key(&ljos);
+        assert_eq!(source.load(&at), None);
+        assert_eq!(source.failure(&at).as_deref(), Some(REFUSED_WHY));
+        let url = ljos_engine::file_url(&ljos);
+        assert_eq!(
+            source.shared.refused.borrow().last(),
+            Some(&Refusal::Outside(url)),
+            "told by its own address"
+        );
+        assert_eq!(source.shared.refused.borrow().len(), 2, "each told once");
         // What is not there is not found, as before; the user's own file
         // comes through the session.
         assert_eq!(source.failure(&key(&root.path().join("Gone.qml"))), None);
