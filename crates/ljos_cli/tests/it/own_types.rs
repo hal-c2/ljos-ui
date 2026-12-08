@@ -182,14 +182,21 @@ impl<'a> Types<'a> {
                     Id::File(key) => format!("{key}.qml"),
                     Id::Native(_) => format!("{module}.{name}"),
                 };
-                homes.insert(
-                    registered.id.clone(),
-                    Home {
-                        module,
-                        name: name.clone(),
-                        class,
-                    },
-                );
+                let home = Home {
+                    module,
+                    name: name.clone(),
+                    class,
+                };
+                // A type a module exports under another name
+                // (`Ljos.Controls`' `AbstractControl`) is at home under its
+                // own, wherever that module sorts.
+                let alias =
+                    matches!(registered.id, Id::Native(_)) && *name != *registered.meta.name;
+                if alias {
+                    homes.entry(registered.id.clone()).or_insert(home);
+                } else {
+                    homes.insert(registered.id.clone(), home);
+                }
             }
         }
         Types {
@@ -835,7 +842,9 @@ fn the_compiler_sees_every_member_the_types_declare() {
                 // is there is Qt's to say.
                 continue;
             }
-            assert_eq!(oracle.name(ty), name, "{what}");
+            // A name registered for another type (`AbstractControl` for
+            // `Control`) gives the type its home names.
+            assert_eq!(oracle.name(ty), home.name, "{what}");
             assert_eq!(
                 oracle.module(ty).as_deref(),
                 Some(home.module.as_str()),
