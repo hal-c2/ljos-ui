@@ -612,7 +612,7 @@ pub const RULES: &[Rule] = &[
         Focus,
         Warning,
         Runtime,
-        "A shortcut acts on the window behind an open modal popup.",
+        "A shortcut of the application acts behind an open modal popup.",
         "Disable the shortcut while a modal popup is open, or move it into the popup.",
     ),
     r(
