@@ -1107,3 +1107,71 @@ Feature: Qt's QML lowered to Ljós's API
             Button { text: "Apply"; focusPolicy: Button.ClickFocus }
         }
         """
+
+  Rule: A file whose `.ljos` name another file has is left as it is
+
+    # Lowering it would leave Ljós's API in a `.qml` file, which does not run (docs/DIALECT.md
+    # §4.23), beside the `.ljos` file it could not become.
+    @ljos-only @headless
+    Scenario: A file the pass lowers is kept, untouched, where its `.ljos` name is taken
+      Given the file "app/Main.qml":
+        """qml
+        import QtQuick
+        Rectangle { color: "steelblue" }
+        """
+      And the file "app/Main.ljos":
+        """ljos
+        import Ljos.Ui
+        Item { }
+        """
+      When the author runs "ljos migrate app/Main.qml"
+      Then the command prints:
+        """
+        kept app/Main.qml: it would be renamed to Main.ljos, but Main.ljos is in the way
+        1 files, 0 lowered, 1 kept
+        """
+      And the command exits with status 2
+      When the author runs "ljos migrate --write app/Main.qml"
+      Then the command prints:
+        """
+        kept app/Main.qml: it would be renamed to Main.ljos, but Main.ljos is in the way
+        1 files, 0 lowered, 1 kept
+        """
+      And the command exits with status 2
+      And the file "app/Main.qml" is:
+        """qml
+        import QtQuick
+        Rectangle { color: "steelblue" }
+        """
+      And the file "app/Main.ljos" is:
+        """ljos
+        import Ljos.Ui
+        Item { }
+        """
+
+    @ljos-only @headless
+    Scenario: A file in Ljós's API whose `.ljos` name is taken is kept, untouched
+      Given the file "app/Main.qml":
+        """qml
+        import Ljos.Ui
+        import QtQuick.Effects
+        MultiEffect { shadowEnabled: true }
+        """
+      And the file "app/Main.ljos":
+        """ljos
+        import Ljos.Ui
+        Item { }
+        """
+      When the author runs "ljos migrate --write app/Main.qml"
+      Then the command prints:
+        """
+        kept app/Main.qml: it would be renamed to Main.ljos, but Main.ljos is in the way
+        1 files, 0 lowered, 1 kept
+        """
+      And the command exits with status 2
+      And the file "app/Main.qml" is:
+        """qml
+        import Ljos.Ui
+        import QtQuick.Effects
+        MultiEffect { shadowEnabled: true }
+        """
