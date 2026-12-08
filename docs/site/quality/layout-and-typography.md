@@ -43,7 +43,6 @@ A layout works only when it holds at every window size and font scale a user cho
 | `layout-nested-radius` | Hint (static) | An inner `Rectangle` filling a parent `Rectangle` has a larger literal `radius` than the outer one. Set the inner radius to the outer radius minus the margin. |
 
 ```ljos
-pragma Scripts: JavaScript
 import Ljos.Ui
 import Ljos.Controls
 import Ljos.Layout
@@ -100,7 +99,7 @@ ApplicationWindow {
         Label {
             Layout.fillWidth: true
             text: errorMessage
-            color: palette.BrightText
+            color: palette.brightText
             opacity: errorMessage !== "" ? 1 : 0
             wrapMode: Text.Wrap
         }
