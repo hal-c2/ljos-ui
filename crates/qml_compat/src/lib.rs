@@ -3324,6 +3324,43 @@ impl<'a> Visit<'a> for Script<'_, '_> {
         {
             self.keep(Cause::GrabPermissions, it.property.span.start);
         }
+        // `Button.ClickFocus`: Qt's QML reads a key through a type of Qt's
+        // that has neither a key nor an enum of that name as `undefined`.
+        // Lowering `Qt`'s key of the name to Ljós's would make a binding
+        // work that does not, so the file is kept, saying whose key it is.
+        // Only `Qt`'s keys: they are what such a read is mistaken for, and
+        // what else a type is read for (a script's own global) is not.
+        if let Expression::Identifier(owner) = &it.object
+            && name.starts_with(|c: char| c.is_ascii_uppercase())
+            && owner.name != "Qt"
+            && matches!(self.meaning(&owner.name, owner.span.start), Meaning::Type)
+            && self.pass.stem != Some(owner.name.as_str())
+            && !self
+                .pass
+                .scope
+                .inline
+                .iter()
+                .any(|(n, _)| n == owner.name.as_str())
+            && self
+                .pass
+                .scope
+                .local_root(&owner.name, self.pass.scope.imported_root(&owner.name))
+                .is_none()
+            && self.pass.scope.native_type(&owner.name).is_none()
+            && let Ok(Ty::Exact(ty)) = self.pass.named_type(&owner.name, 0, 0)
+            && ty.enum_value(name).is_none()
+            && ty.enum_keys(name).is_none()
+            && let Ok(Ty::Exact(qt)) = self.pass.named_type("Qt", 0, 0)
+            && qt.enum_value(name).is_some()
+        {
+            self.keep(
+                Cause::NotAKey {
+                    ty: owner.name.to_string(),
+                    key: name.to_owned(),
+                },
+                it.property.span.start,
+            );
+        }
         // An attached object read off an item: `item.Drag.active`. Of
         // anything else the name is a key of its own (`config.Drag`), and a
         // type that attaches nothing is never read off an object.

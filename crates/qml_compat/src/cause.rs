@@ -40,6 +40,13 @@ pub enum Cause {
     ModuleNotLowered {
         uri: String,
     },
+    /// A key of `Qt`'s read through a type of Qt's that has no key, and no
+    /// enum, of that name (`Button.ClickFocus`): Qt's QML reads it as
+    /// `undefined`.
+    NotAKey {
+        ty: String,
+        key: String,
+    },
     /// An import of a module of the program's own (its name is not one of
     /// Qt's) that nothing describes: neither a description of its types nor
     /// the import path has it, so what the names it brings are is not known.
@@ -574,6 +581,11 @@ impl fmt::Display for Cause {
             Cause::ModuleNotLowered { uri } => {
                 write!(f, "it imports `{uri}`, which is not lowered yet")
             }
+            Cause::NotAKey { ty, key } => write!(
+                f,
+                "it reads `{ty}.{key}`, and `{key}` is a key of `Qt`, not of `{ty}`: \
+                 Qt reads it as `undefined`"
+            ),
             Cause::ProgramModule { uri } => write!(
                 f,
                 "it imports `{uri}`, a module of the program's own, not one of Qt's: \
