@@ -598,7 +598,7 @@ impl fmt::Display for Cause {
                 "it imports `{uri}`, a module of the program's own, not one of Qt's: \
                  neither a description of its types (`ljostypes.json`) nor the import path has it: \
                  the program's test writes one with `ljos::types::check_file`, \
-                 run as `LJOS_TYPES=write cargo test`"
+                 run as `LJOS_TYPES=write cargo test --no-fail-fast`"
             ),
             Cause::NoLjosApi { uri, missing } => write!(
                 f,

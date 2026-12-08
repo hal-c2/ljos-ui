@@ -4723,7 +4723,7 @@ reads the file `--types` names, else the `ljostypes.json` of the first
 path it is given, and no other. The program's own test writes it, from
 the same `register` the program runs: a test that calls
 `ljos::types::check_file("ljostypes.json".as_ref(), my_app::register)`,
-run once as `LJOS_TYPES=write cargo test` (docs/MIGRATION.md). A file kept
+run once as `LJOS_TYPES=write cargo test --no-fail-fast` (docs/MIGRATION.md). A file kept
 for a module nothing describes says so in its reason. The pass does not
 lower such a file on a guess: a name the module brings could be a type
 of Qt's it shadows, or a member Ljós renames. A module of the toolkit's table is never
