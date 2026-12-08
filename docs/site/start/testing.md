@@ -137,7 +137,7 @@ In addition to `tst_*.qml`, Ljós uses Gherkin `.feature` files (run with `cucum
 
 ### How scenarios address the UI
 
-Behaviour steps never refer to internal rendering types. Instead, they interact with your QML scene the same way a person using a screen reader or a coding agent does:
+Behaviour steps never refer to internal rendering types. Instead, they interact with your scene the same way a person using a screen reader or a coding agent does:
 
 - **Interactive controls** are addressed by **role and accessible name** (such as `When the user clicks the "button" "Save"`). Clicking a control moves the pointer to the centre of the control and dispatches the click through the input router; disabled controls and items hidden behind disabled parents are not clicked.
 - **Objects and properties** are read or written by `objectName` path (such as `Then the property "saved" of "root" is 1`).

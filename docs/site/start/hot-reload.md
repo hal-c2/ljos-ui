@@ -35,7 +35,7 @@ ljos run --watch --alias App.Media=mocks/Media Main.ljos
 
 ## A theme file
 
-A `theme.json` beside the entry sets the roles of `Ljos.Design` without a change to the QML; `--theme FILE` names another file:
+A `theme.json` beside the entry sets the roles of `Ljos.Design` without changing any `.ljos` or `.qml` file; `--theme FILE` names another file:
 
 ```json
 {
@@ -51,7 +51,7 @@ A colour is one string for light and dark, or an object with any of `light`, `da
 
 Ljós identifies each object across a reload by its `ObjectKey` (`(ComponentId, key)`), choosing the key in this priority order:
 
-1. `id` (the QML identifier inside the component);
+1. `id` (the identifier inside the component);
 2. `objectName` (if it is a string literal);
 3. `(TypeId, sibling_index_among_same_type)` as a structural fallback.
 
@@ -67,7 +67,7 @@ When an object matches its counterpart from before the save, Ljós carries its l
 - **Controls and views:** Checked states, slider values, `SwipeView` and `TabBar` `currentIndex`, `ScrollView` and `Flickable` scroll positions (`contentX`, `contentY`), `StackView` navigation depth and open `Popup` or `Dialog` instances stay in place.
 - **Dynamic items and loaders:** `Repeater` delegates, `ListModel` rows modified at run time and active `Loader` items preserve the state of their children.
 - **Running timers:** A running `Timer` keeps its elapsed time towards its next trigger rather than starting its interval over from zero.
-- **Pictures:** When you save an image file (such as a `.png` or `.jpg`) under the project, the image cache drops the old entry after the quiet window and every `Image`, `BorderImage` and `AnimatedImage` using that file or resource URL reloads the picture without reloading the QML tree.
+- **Pictures:** When you save an image file (such as a `.png` or `.jpg`) under the project, the image cache drops the old entry after the quiet window and every `Image`, `BorderImage` and `AnimatedImage` using that file or resource URL reloads the picture without reloading the object tree.
 - **Rust state:** Native Rust types that implement `Migrate { VERSION, snapshot, migrate }` or register properties with `register_reload_state` carry their state across reloads. If `migrate` fails, the object remounts with its default values and reports the failure.
 
 For example, if you run this file, click the area to set `label.text = "clicked"`, and then save a change to `label`'s default `text` and `font.size`:
@@ -142,13 +142,13 @@ Item {
 
 ## Production bundles
 
-The QML parser and hot-reload watcher live behind the `dev` feature of `ljos_shell`; a release shell built without `dev` links no QML parser at all.
+The parser and hot-reload watcher live behind the `dev` feature of `ljos_shell`; a release shell built without `dev` links no parser at all.
 
 For shipped applications, Ljós uses a content-addressed production bundle containing the compiled intermediate representation (IR), JavaScript source, optional `rquickjs` bytecode cache and assets.
 
 Each bundle carries a `BundleManifest` with:
 
-- `native_api`: a semantic version requirement on the exported Rust↔QML surface;
+- `native_api`: a semantic version requirement on the exported Rust-to-UI surface;
 - `qjs_bc_version`: the `rquickjs` bytecode format version;
 - `min_app_version`: the minimum host application version;
 - a BLAKE3 hash for every file in the archive;
@@ -156,7 +156,7 @@ Each bundle carries a `BundleManifest` with:
 
 When loading a bundle, the loader verifies the `ed25519` signature first, then checks `native_api` and `qjs_bc_version`. If the bytecode version does not match the host, Ljós compiles the JavaScript from the bundled source.
 
-Updated bundles deploy into A/B slots with a trial mode: a new bundle is promoted only after the first frame renders, the server connects and 30 seconds pass with no supervisor escalation. If the trial crashes, the next launch rolls back to the previous slot automatically. Because bundles contain only interpreted QML IR, JavaScript and assets—never native machine code—they stay within Apple App Store and Google Play rules for interpreted updates.
+Updated bundles deploy into A/B slots with a trial mode: a new bundle is promoted only after the first frame renders, the server connects and 30 seconds pass with no supervisor escalation. If the trial crashes, the next launch rolls back to the previous slot automatically. Because bundles contain only interpreted IR, JavaScript and assets—never native machine code—they stay within Apple App Store and Google Play rules for interpreted updates.
 
 <!-- check: verify whether there is a CLI subcommand (such as `ljos bundle`) to build or sign a production bundle, as `ljos --help` in the bundle does not list one -->
 

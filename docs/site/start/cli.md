@@ -49,7 +49,7 @@ ljos run --watch --mcp=inspect,input,mutate Main.ljos -- -style Basic
 
 ## `ljos check`
 
-Compiles projects without opening a window and reports compiler errors, warnings, accessibility lints, internationalisation lints and design rule findings. Every diagnostic line ends with its rule code in brackets (such as `[invalid-assignment]` or `[a11y-unnamed-interactive]`).
+Compiles projects without opening a window and reports compiler errors, warnings, accessibility lints, internationalisation lints and design rule findings. Every diagnostic line ends with its rule code in brackets (such as `[invalid-assignment]` or `[a11y-unnamed-interactive]`). `ljos check` exits with status `1` when any error is reported and `0` otherwise (`--port` exits with `0` unless `--deny-missing` is passed and something is missing).
 
 ```sh
 ljos check [OPTIONS] <DIRS>...
@@ -57,20 +57,21 @@ ljos check [OPTIONS] <DIRS>...
 
 ### Important options
 
-- `--tree`: Print the parsed syntax tree of each file.
-- `--stats`: Print expression tier statistics (how many bindings run in tier 0, the tier-1 binding VM or JavaScript) and the top fallback patterns.
+- `--tree`: Treat each directory given as a tree of projects laid out as a set of examples (`group/project/...`), where every directory two levels below it is checked as a project of its own.
+- `--stats`: Report tier-1 coverage and the reasons expressions fall back to tier 2 (how many bindings run in tier 0, the tier-1 binding VM or JavaScript) and the top fallback patterns.
 - `--top <TOP>`: Number of fallback patterns to show with `--stats` (default: `25`).
-- `--summary`: Print one summary line per directory instead of per-file diagnostics.
-- `--quiet`: Print only totals and errors.
-- `--no-lint`: Skip accessibility and internationalisation lints.
+- `--summary`: Works with `--stats` only: leave the per-file table out.
+- `--lint <MODE>`: How static lint errors are reported: `error` (default) makes a lint error fail the check; `warn` reports them as warnings, for a tree of code that is not yours.
+- `--quiet`: Do not print the compiler's warnings.
+- `--no-lint`: Leave the static lints out (unnamed interactive items for assistive technologies, and translation calls whose text is not written out).
 - `--port`: Report the types and members the project uses that Ljós does not yet support, grouped by module and ordered by frequency.
 - `--json`: Emit the `--port` report as JSON.
 - `--deny-missing`: Exit with status `1` if `--port` finds any unsupported or dropped APIs.
 - `--ledger <FILE>`: Path to `ledger/qtquick.toml` (auto-detected from the working directory by default).
-- `--limit <N>`: Stop after `<N>` `.ljos` or `.qml` files.
+- `--limit <N>`: Works with `--port` only: list at most `<N>` missing items per module.
 - `--tsc`: Give the scripts to TypeScript as well, with Ljós's syntax compiled away, and report its findings at their place in your files. Runs `deno check`, or the `tsc` that `LJOS_TSC` names. See [Editor setup](./editors.md#checking-with-typescript-itself).
 - `--project <DIR>`: The project root, under which `.ljos/` holds the declarations of its `.lts` modules (default: the nearest directory upward with a `tsconfig.json`).
-- `--reaches`: Instead of checking, print the modules a build of the one directory reaches from its root, as `reaches QtQuick, QtQuick.Controls`: the ones `mise run bundle` builds in. A `needs` line follows, as `needs network, regex` or `needs nothing`: the features of `ljos` (`network`, `regex`, `markdown`) the program needs for what it reaches, which `mise run bundle` turns on. Then the style the QML was compiled for (`style: Basic`, or `carries every style`) and, for a build that shakes, the style files it carries. Last, the files beside the QML the build leaves out because nothing it reaches names them, as `leaves out img/old.png, fonts/title.ttf` or `leaves out no files`, or `carries every file` for a build that does not shake. When it leaves any out, a line follows for each path computed with nothing of it written out, which names nothing the build can see, as `computed: Main.qml:4:27 may name a file the build leaves out (--keep keeps it)`; a path whose written parts bound it (`"img/" + name + ".png"`) keeps what they bound (`img/*.png`). `--root <NAME>` names the root (default: `Main`), each `--keep <PATTERN>` a file the build keeps whatever reaches it (`pages/*.qml`, `img/*.png`), whose own reach counts too, `--shake <none|modules|types>` how it shakes (default: `types`), and each `--keep-style <STYLE>` a style it carries whole.
+- `--reaches`: Instead of checking, print the modules a build of the one directory reaches from its root, as `reaches QtQuick, QtQuick.Controls`: the ones `mise run bundle` builds in. A `needs` line follows, as `needs network, regex` or `needs nothing`: the features of `ljos` (`network`, `regex`, `markdown`) the program needs for what it reaches, which `mise run bundle` turns on. Then the style the project was compiled for (`style: Basic`, or `carries every style`) and, for a build that shakes, the style files it carries. Last, the files beside the sources the build leaves out because nothing it reaches names them, as `leaves out img/old.png, fonts/title.ttf` or `leaves out no files`, or `carries every file` for a build that does not shake. When it leaves any out, a line follows for each path computed with nothing of it written out, which names nothing the build can see, as `computed: Main.qml:4:27 may name a file the build leaves out (--keep keeps it)`; a path whose written parts bound it (`"img/" + name + ".png"`) keeps what they bound (`img/*.png`). `--root <NAME>` names the root (default: `Main`), each `--keep <PATTERN>` a file the build keeps whatever reaches it (`pages/*.qml`, `img/*.png`), whose own reach counts too, `--shake <none|modules|types>` how it shakes (default: `types`), and each `--keep-style <STYLE>` a style it carries whole.
 
 ### Example
 
@@ -108,6 +109,50 @@ formatted Main.ljos
 1 files, 1 formatted
 ```
 
+## `ljos migrate`
+
+Rewrites files written in Qt's QML into Ljós's own API (`ljos migrate [OPTIONS] <PATHS>...`). Each file it lowers whole is renamed `.ljos`, along with the imports and `qmldir` lines that name it; the edits are the same ones `ljos run --compat=lower` applies as a file loads. A `.ts` module that uses `match` or `is` is renamed `.lts`, and `tsconfig.json` is written or extended so stock TypeScript reads it. Each path may be a file or a directory (every `.qml` file below it).
+
+A file `ljos migrate` cannot lower whole is kept as it was (it still runs as written), with a line saying why: `kept <file>:<line>:<column>: <why>`. The last line reports `N files, M lowered, K kept`. Exits with status `0` when every file was read (a kept file is not a failure), or `2` when a file could not be read or written (the others are still handled) or when the program's types could not be read (then nothing is done). See [Bringing existing QML](../language/porting-from-qt.md).
+
+### Important options
+
+- `--write`: Write each lowered file in place. Without `--write`, nothing changes and the command prints what it would do.
+- `--style <NAME>`: The controls style the program starts with, which is what `import QtQuick.Controls` means; a file importing it is lowered only where that style is Basic.
+- `--types <FILE>`: The program's own types, as `ljos run --types` reads them (default: `ljostypes.json` in the first path's directory).
+- `--catalogue <FILE>`: Rewrite a Qt translation catalogue (`app_xx.ts`) as `xx.po` beside it.
+- `-I, --import-path <DIR>`: A directory on the program's import path; a module below it is treated as the program's own.
+
+### Example
+
+```sh
+ljos migrate .
+ljos migrate --write .
+```
+
+## `ljos audit`
+
+Loads a `.ljos` or `.qml` file without a window (`ljos audit <FILE> [OPTIONS]`), as `ljos render` does, and runs the design audit on the scene it shows at each point of a matrix of settings. Every `.ljos` and `.qml` file in its directory and below is part of its project. Findings are grouped by rule, each at its `file:line`, followed by `N error(s), N warning(s), N hint(s) at N point(s): <points>`. Exits with status `1` when any finding is an error and `0` otherwise; warnings and hints are for a person, not a gate. See [Design guardrails](../quality/design-guardrails.md).
+
+### Important options
+
+- `--matrix <current|full|POINTS>`: Settings points to audit (default: `full`). `current` audits the scene as it opens; `full` adds light and dark schemes, each at normal and high contrast, text at 1.5× and 2×, and the small window at 1× and 2×. Custom points are written as `"scheme=dark contrast=high; font-scale=2 size=640x480"`.
+- `--rules <LIST>`: Run only the listed rules or areas, comma separated (for example, `layout-offscreen,color`).
+- `--touch`: Hold pressable controls to the size a finger needs (44 px) rather than a pointer (24 px).
+- `--size <WxH>`: Window size in logical pixels; without it, uses the root's own size (`800x600` for any side left at `0`).
+- `--theme <FILE>`: Read `Ljos.Design` roles from `<FILE>` instead of the nearest `theme.json`.
+- `--settle <MS>`: Application time in virtual milliseconds before the audit (default: `500`).
+- `--act <BOOL>`: Also focus each stop, press Escape, toggle controls and open popups, which runs the file's own handlers (default: `true`). Pass `--act=false` when handlers reach outside the app (files or the network).
+- `--json`: Emit the report as JSON, matching the object returned by the inspector's `app_audit` tool.
+
+### Example
+
+```sh
+ljos audit Main.ljos
+ljos audit Main.ljos --matrix current --rules color,focus
+ljos audit Main.ljos --matrix "scheme=dark contrast=high; font-scale=2 size=640x480"
+```
+
 ## `ljos test`
 
 Runs `TestCase` items in `tst_*.ljos` and `tst_*.qml` files headlessly on a virtual clock and prints the report in `qmltestrunner`'s text format. The exit status is the number of failed tests (clamped to `254`).
@@ -120,7 +165,7 @@ Each path may be a `tst_*.ljos` or `tst_*.qml` file or a directory (searched rec
 
 ### Important options
 
-- `--import <DIR>` (or `-import <DIR>`): Additional QML module import directory (may be passed more than once).
+- `--import <DIR>` (or `-import <DIR>`): Additional module import directory (may be passed more than once).
 - `--filter <NAME>`: Only run tests matching `Case::function`, `Case::function:tag`, a case name or a function name.
 - `--json <FILE>`: Write a structured JSON report to `<FILE>`.
 
@@ -272,7 +317,7 @@ ljos attach .
 
 ## `ljos bench`
 
-Measures QML applications on Ljós and on Qt (`qml6`) inside a Linux cgroup v2 memory and CPU limit (`systemd-run --user --scope`), writing `report.json` and `report.md`. Exits with status `2` when a run exceeds its budget.
+Measures `.ljos` and `.qml` applications on Ljós, and Qt's QML on Qt (`qml6`), inside a Linux cgroup v2 memory and CPU limit (`systemd-run --user --scope`), writing `report.json` and `report.md`. Exits with status `2` when a run exceeds its budget.
 
 ```sh
 ljos bench [OPTIONS] [FILES]...
