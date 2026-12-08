@@ -172,6 +172,6 @@ Watch out for keyboard activation on `DelayButton`: pressing and immediately rel
 
 ## See also
 
-- [Quick Controls Overview](./overview.md)
+- [Controls Overview](./overview.md)
 - [Styles](./styles.md)
 - [Accessibility](./accessibility.md)

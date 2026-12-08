@@ -116,5 +116,5 @@ When an application has multiple windows, only the active window (`Qt.applicatio
 
 ## See also
 
-- [Quick Controls Overview](./overview.md)
+- [Controls Overview](./overview.md)
 - [Containers and Popups](./containers-and-popups.md)

@@ -122,7 +122,7 @@ You can inspect system accessibility preferences through `Qt.styleHints.accessib
 
 ## See also
 
-- [Quick Controls Overview](./overview.md)
+- [Controls Overview](./overview.md)
 - [Buttons and Toggles](./buttons-and-toggles.md)
 - [Value Inputs](./value-inputs.md)
 - [Containers and Popups](./containers-and-popups.md)

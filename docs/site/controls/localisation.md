@@ -135,5 +135,5 @@ Qt's QML writes these with `String.arg()` (`"%L1 kg".arg(n)`, with `%L1` grouped
 
 ## See also
 
-- [Quick Controls Overview](./overview.md)
+- [Controls Overview](./overview.md)
 - [Value Inputs](./value-inputs.md)

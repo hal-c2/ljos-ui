@@ -6,7 +6,7 @@ order: 5
 ---
 # Styles
 
-Use styles to switch the look and metrics of your controls across the whole application or within individual QML files, or to customise specific controls by setting attached theme properties or replacing their visual parts.
+Use styles to switch the look and metrics of your controls across the whole application or within individual files, or to customise specific controls by setting attached theme properties or replacing their visual parts.
 
 ## Selecting a style
 
@@ -18,7 +18,7 @@ Every control (`Button`, `SpinBox`, `ComboBox`, and the rest) is present in all 
 - `QtQuick.Controls.Universal`
 - `QtQuick.Controls.macOS`
 
-When your QML files import the unstyled `QtQuick.Controls` module, Ljós chooses the active style at startup in this order:
+A `.ljos` file imports `Ljos.Controls`. When a `.qml` file (Qt's QML) imports the unstyled `QtQuick.Controls` module, Ljós chooses the active style at startup in this order:
 
 1. The `-style` command-line option
 2. The `QT_QUICK_CONTROLS_STYLE` environment variable
@@ -27,7 +27,7 @@ When your QML files import the unstyled `QtQuick.Controls` module, Ljós chooses
 
 `ljos run` and a built program (`ljos::build`, `mise run bundle`) read your own `qtquickcontrols2.conf` as a Qt build compiles it in: a built program carries it. Its `[Material]` group's settings, such as `Theme=Dark` and `Accent=Red`, are what the program starts with, and a `QT_QUICK_CONTROLS_MATERIAL_*` variable comes before the file's setting.
 
-If a QML file imports a style module by name—such as `import QtQuick.Controls.Material`—it always uses that style regardless of the startup setting or platform default.
+Ljós keeps Qt's style modules (Material, Universal, Fusion, macOS) as each style's own API; if a file imports one by name—such as `import QtQuick.Controls.Material`—it always uses that style regardless of the startup setting or platform default.
 
 Each style brings its own default control sizes:
 
@@ -46,7 +46,7 @@ For `Material`:
 - `Material.accent`, `Material.primary`, and `Material.foreground`: inherited down the item tree (including named colours such as `Material.Teal` `8` or hex colour strings)
 - `Material.elevation`: stays local to the control it is set on and is not inherited by child controls
 
-Write this as `Main.qml` and run `ljos check` on its directory:
+Material is one of Qt's styles, and Ljós keeps Qt's style modules as each style's own API, so this example is Qt's QML. Write it as `Main.qml` and run `ljos check` on its directory:
 
 ```qml
 import QtQuick
@@ -71,7 +71,7 @@ Pane {
 }
 ```
 
-Both the `Button` and the `Switch` inherit the dark theme and teal accent attached to the enclosing `Pane`, which paints the dark theme's background behind them. You can also set `Material.primary` and `Material.foreground` on a container; a `Pane` with `Material.theme: Material.Light` paints the light background the dark foreground is read on, whatever the reader's scheme:
+Both the `Button` and the `Switch` inherit the dark theme and teal accent attached to the enclosing `Pane`, which paints the dark theme's background behind them. You can also set `Material.primary` and `Material.foreground` on a container; a `Pane` with `Material.theme: Material.Light` paints the light background the dark foreground is read on, whatever the reader's scheme. This example is also Qt's QML, using Material's own module:
 
 ```qml
 import QtQuick
@@ -99,7 +99,7 @@ Pane {
 }
 ```
 
-For `Universal`, `Universal.theme` accepts `Universal.Light`, `Universal.Dark` (`1`), or `Universal.System` (the platform's colour scheme), and `Universal.accent` sets the accent colour:
+For `Universal`, `Universal.theme` accepts `Universal.Light`, `Universal.Dark` (`1`), or `Universal.System` (the platform's colour scheme), and `Universal.accent` sets the accent colour. Universal is one of Qt's styles, kept as its own API, so this example is Qt's QML:
 
 ```qml
 import QtQuick
@@ -142,5 +142,5 @@ To build a custom style for your application, create a `qmldir` module containin
 
 ## See also
 
-- [Quick Controls Overview](./overview.md)
+- [Controls Overview](./overview.md)
 - [Buttons and Toggles](./buttons-and-toggles.md)
