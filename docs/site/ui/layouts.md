@@ -149,6 +149,7 @@ Item {
                 Accessible.name: t`First`
                 activeFocusOnTab: true
                 Keys.onSpacePressed: tabs.currentIndex = 0
+                Keys.onReturnPressed: tabs.currentIndex = 0
                 onClicked: tabs.currentIndex = 0
                 Rectangle {
                     anchors.fill: parent
@@ -167,6 +168,7 @@ Item {
                 Accessible.name: t`Second`
                 activeFocusOnTab: true
                 Keys.onSpacePressed: tabs.currentIndex = 1
+                Keys.onReturnPressed: tabs.currentIndex = 1
                 onClicked: tabs.currentIndex = 1
                 Rectangle {
                     anchors.fill: parent

@@ -57,9 +57,13 @@ import Ljos.Core
 Rectangle {
     width: 200; height: 100; fill: palette.alternateBase
 
+    // The side the square is going to: `knob.x` reads the square where it
+    // is mid-flight, so a toggle that read it would lose a quick second click.
+    property bool goingRight: false
+
     Rectangle {
         id: knob
-        x: 10; y: 30
+        x: parent.goingRight ? 150 : 10; y: 30
         width: 40; height: 40; fill: palette.accent
         Behavior on x {
             NumberAnimation { duration: 300; easing.type: Easing.OutCubic }
@@ -71,8 +75,9 @@ Rectangle {
         Accessible.role: Accessible.Button
         Accessible.name: t`Move the square`
         activeFocusOnTab: true
-        Keys.onSpacePressed: knob.x = knob.x > 100 ? 10 : 150
-        onClicked: knob.x = knob.x > 100 ? 10 : 150
+        Keys.onSpacePressed: parent.goingRight = !parent.goingRight
+        Keys.onReturnPressed: parent.goingRight = !parent.goingRight
+        onClicked: parent.goingRight = !parent.goingRight
         Rectangle {
             anchors.fill: parent
             fill: "transparent"
@@ -117,6 +122,7 @@ Rectangle {
         Accessible.name: t`Send the ball here`
         activeFocusOnTab: true
         Keys.onSpacePressed: ball.x = ball.x > 90 ? 0 : 180
+        Keys.onReturnPressed: ball.x = ball.x > 90 ? 0 : 180
         onClicked: ball.x = mouseX
         Rectangle {
             anchors.fill: parent
