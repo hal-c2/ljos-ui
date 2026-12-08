@@ -361,18 +361,20 @@ fn a_script_written_two_ways_is_found_by_either() {
 
 #[test]
 fn a_script_writes_the_root_context_as_context_d_ts_declares_it() {
-    // As a module's declarations are (DIALECT.md): a `const` is not
-    // rebound, and a `let` takes only its type. Reading either is as
-    // before.
+    // As a module's declarations are (DIALECT.md): a `const` or a
+    // `function` is not rebound, and a `let` or a `var` takes only its
+    // type. Reading any of them, or calling the function, is as before.
     let mut project = Project::new(Runtime::new());
     project.add_declarations(
         "context.d.ts",
-        "declare const externalScale: number;\ndeclare let zoom: number;\n",
+        "declare const externalScale: number;\ndeclare let zoom: number;\n\
+         declare var pan: number;\ndeclare function recenter(): void;\n",
     );
     project.add_ljos(
         "Main",
-        "Item {\n    property real level: externalScale * zoom\n    function apply() {\n        \
-         externalScale = 2\n        zoom = \"bad\"\n        zoom = 3\n    }\n}\n",
+        "Item {\n    property real level: externalScale * zoom + pan\n    function apply() {\n        \
+         externalScale = 2\n        zoom = \"bad\"\n        zoom = 3\n        pan = \"far\"\n        \
+         pan = 4\n        recenter = 5\n        recenter()\n    }\n}\n",
     );
     let said = diagnostics(&project, "Main");
     let found: Vec<(Code, u32)> = errors(&said)
@@ -381,7 +383,12 @@ fn a_script_writes_the_root_context_as_context_d_ts_declares_it() {
         .collect();
     assert_eq!(
         found,
-        [(Code::TsReadonly, 4), (Code::TsAssignType, 5)],
+        [
+            (Code::TsReadonly, 4),
+            (Code::TsAssignType, 5),
+            (Code::TsAssignType, 7),
+            (Code::TsReadonly, 9),
+        ],
         "{said:#?}"
     );
 }

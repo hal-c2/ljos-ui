@@ -918,16 +918,22 @@ Feature: Checking the scripts of a file written in Ljós's API
         """ts
         declare const externalScale: number;
         declare let zoom: number;
+        declare var pan: number;
+        declare function recenter(): void;
         """
       And the file "Gauge.ljos":
         """ljos
         import Ljos.Ui
         Item {
-          property real level: externalScale * zoom
+          property real level: externalScale * zoom + pan
           function apply() {
             externalScale = 2
             zoom = "bad"
             zoom = 3
+            pan = "far"
+            pan = 4
+            recenter = 5
+            recenter()
           }
         }
         """
@@ -936,8 +942,10 @@ Feature: Checking the scripts of a file written in Ljós's API
         """
         Gauge.ljos:5:13: error: `externalScale` is a constant of the root context, and keeps the value the program gives it: declare it with `let` in context.d.ts to assign it [ts-readonly]
         Gauge.ljos:6:20: error: `zoom` is a number; this gives it a string [ts-assign-type]
-        2 files, 2 errors, 0 warnings
-        ljos: 2 errors
+        Gauge.ljos:8:19: error: `pan` is a number; this gives it a string [ts-assign-type]
+        Gauge.ljos:10:13: error: `recenter` is a function of the root context, which a script calls and does not assign: declare it with `let` in context.d.ts to assign it [ts-readonly]
+        2 files, 4 errors, 0 warnings
+        ljos: 4 errors
         """
 
     Scenario: A broken `context.d.ts` says where
