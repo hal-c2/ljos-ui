@@ -411,3 +411,23 @@ fn a_type_of_the_root_context_s_name_leaves_its_value_a_constant() {
     let found: Vec<(Code, u32)> = said.iter().map(|d| (d.code, d.span.line)).collect();
     assert_eq!(found, [(Code::TsReadonly, 3)], "{said:#?}");
 }
+
+#[test]
+fn a_destructuring_write_of_the_root_context_is_held_to_its_declaration() {
+    // The names a destructuring assignment writes are in sight as the ones
+    // an assignment writes: a constant of the context is refused, and a
+    // `let` is no name out of scope.
+    let mut project = Project::new(Runtime::new());
+    project.add_declarations(
+        "context.d.ts",
+        "declare const externalScale: number;\ndeclare let zoom: number;\n",
+    );
+    project.add_ljos(
+        "Main",
+        "Item {\n    function apply() {\n        ({ externalScale } = { externalScale: 2 });\n        \
+         [zoom] = [3];\n    }\n}\n",
+    );
+    let said = diagnostics(&project, "Main");
+    let found: Vec<(Code, u32)> = said.iter().map(|d| (d.code, d.span.line)).collect();
+    assert_eq!(found, [(Code::TsReadonly, 3)], "{said:#?}");
+}

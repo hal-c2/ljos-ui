@@ -4589,11 +4589,11 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
                 "`{name}` is declared with `using`, which disposes of the value it is given when its block ends: it is not assigned; declare another name"
             ),
             Some(_) => return false,
-            None => match self.context_name(name, id.span.start) {
-                Some((_, "const")) => format!(
+            None => match self.context_write(id) {
+                Some("const") => format!(
                     "`{name}` is a constant of the root context, and keeps the value the program gives it: declare it with `let` in context.d.ts to assign it"
                 ),
-                Some((_, "function")) => format!(
+                Some("function") => format!(
                     "`{name}` is a function of the root context, which a script calls and does not assign: declare it with `let` in context.d.ts to assign it"
                 ),
                 _ => return false,
@@ -4601,6 +4601,15 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
         };
         self.report(Code::TsReadonly, message, id.span);
         true
+    }
+
+    /// The word `context.d.ts` declares the root context's `id` with, where
+    /// a script writes `id` and it is that. It is then in sight, as a read of
+    /// it is: a destructuring assignment writes it and reads it nowhere.
+    fn context_write(&mut self, id: &IdentifierReference<'a>) -> Option<&'static str> {
+        let (_, word) = self.context_name(id.name.as_str(), id.span.start)?;
+        self.context_reads.push(id.span);
+        Some(word)
     }
 
     /// What the root context has as `name`, where a script's `name` is

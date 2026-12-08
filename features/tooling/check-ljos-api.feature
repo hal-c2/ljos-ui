@@ -972,6 +972,30 @@ Feature: Checking the scripts of a file written in Ljós's API
         ljos: 1 errors
         """
 
+    Scenario: A destructuring assignment writes the root context as `context.d.ts` declares it
+      Given the file "context.d.ts":
+        """ts
+        declare const externalScale: number;
+        declare let zoom: number;
+        """
+      And the file "Gauge.ljos":
+        """ljos
+        import Ljos.Ui
+        Item {
+          function apply() {
+            ({ externalScale } = { externalScale: 2 });
+            [zoom] = [3];
+          }
+        }
+        """
+      When the files are checked
+      Then the check reports:
+        """
+        Gauge.ljos:4:16: error: `externalScale` is a constant of the root context, and keeps the value the program gives it: declare it with `let` in context.d.ts to assign it [ts-readonly]
+        2 files, 1 errors, 0 warnings
+        ljos: 1 errors
+        """
+
     Scenario: A broken `context.d.ts` says where
       Given the file "context.d.ts":
         """ts
