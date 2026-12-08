@@ -799,6 +799,25 @@ Feature: Checking the scripts of a file written in Ljós's API
         ljos: 3 errors
         """
 
+    Scenario: A spread gives `Array.of` its items, and an optional argument takes `undefined`
+      Given the file "Gauge.ljos":
+        """ljos
+        import Ljos.Ui
+        import Ljos.Core
+        Item {
+          property list<real> copied: Array.of(...[1, 2])
+          property string size: Locale.current.formattedDataSize(2048, undefined, 0)
+          function words(): string[] { const numbers = [1, 2]; return Array.of<string>(...numbers) }
+        }
+        """
+      When the files are checked
+      Then the check reports:
+        """
+        Gauge.ljos:6:88: error: `items` is a string; this gives it a number [ts-assign-type]
+        1 files, 1 errors, 0 warnings
+        ljos: 1 errors
+        """
+
     # Qt 6.11's styled `Control` is a file of the style too, which a `Button` is no kind of:
     # `property Control held: button` is refused there as well. Ljós's `AbstractControl` is the
     # template every control is built on.
@@ -851,6 +870,44 @@ Feature: Checking the scripts of a file written in Ljós's API
         Gauge.ljos:6:32: error: `missing` has no type: it is not in scope [ts-no-any]
         2 files, 2 errors, 0 warnings
         ljos: 2 errors
+        """
+
+    Scenario: A branch narrows what the root context holds, as it does any name
+      Given the file "context.d.ts":
+        """ts
+        declare const external: unknown;
+        """
+      And the file "Gauge.ljos":
+        """ljos
+        import Ljos.Ui
+        Item {
+          property real level: typeof external === "number" ? external : 0
+        }
+        """
+      When the files are checked
+      Then the check reports:
+        """
+        2 files, 0 errors, 0 warnings
+        """
+
+    Scenario: A broken `context.d.ts` says where
+      Given the file "context.d.ts":
+        """ts
+        declare const scale: ;
+        """
+      And the file "Gauge.ljos":
+        """ljos
+        import Ljos.Ui
+        Item {
+          property real level: scale
+        }
+        """
+      When the files are checked
+      Then the check reports:
+        """
+        context.d.ts:1:30: error: Unexpected token [syntax]
+        2 files, 1 errors, 0 warnings
+        ljos: 1 errors
         """
 
     Scenario: Only the `context.d.ts` at the project's root declares the context

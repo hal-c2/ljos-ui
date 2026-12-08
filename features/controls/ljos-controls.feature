@@ -99,6 +99,26 @@ Feature: Ljós's controls as Basic draws them: the module Ljos.Controls.Basic
       And the property "implicitHeight" of "save" is 40
 
     @ljos-only
+    Scenario: A property typed with the base of every control holds a control
+      Given the QML:
+        """ljos
+        import Ljos.Ui
+        import Ljos.Controls as Controls
+        Item {
+          id: root; objectName: "root"
+          Controls.Button { id: button; objectName: "button" }
+          Controls.Slider { id: slider; objectName: "slider" }
+          property Controls.AbstractControl held: button
+          property string heldName: held?.objectName ?? "none"
+          function show(): void { held = slider }
+        }
+        """
+      Then the property "heldName" of "root" is "button"
+      When the method "show" of "root" is called
+      Then the property "heldName" of "root" is "slider"
+      And the log has no warning matching "AbstractControl"
+
+    @ljos-only
     Scenario: The file as written for Qt, lowered, does the same
       Given Qt QML is lowered to the Ljós API
       And the QML:
