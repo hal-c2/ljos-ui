@@ -88,7 +88,7 @@ pub(super) fn global_member(arena: &mut Arena, global: Global, name: &str) -> Op
             Some(method(arena, found))
         }
         Global::Array => {
-            let found = ["from", "isArray"]
+            let found = ["from", "isArray", "of"]
                 .into_iter()
                 .find(|known| *known == name)?;
             Some(method(arena, found))
