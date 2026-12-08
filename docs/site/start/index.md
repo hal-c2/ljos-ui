@@ -129,7 +129,7 @@ An application at rest runs nothing. The UI thread sleeps until input, a running
 
 ### Accessibility
 
-Interactive controls expose their role and accessible name through AccessKit, and the same tree drives screen readers, Gherkin behaviour tests and the MCP inspector. `ljos check` and `qml_lint` audit your source for unnamed interactive items, pointer-only focus traps, contrast and motion rules, and untranslated strings.
+Interactive controls expose their role and accessible name through AccessKit, and the same tree drives screen readers, Gherkin behaviour tests and the MCP inspector. `ljos check` and `qml_lint` audit your source for unnamed interactive items, pointer-only focus traps, contrast and motion rules, and untranslated strings, and `ljos audit` checks the drawn scene across a matrix of colour scheme, contrast, text size and window size.
 
 ### Bring existing QML
 
@@ -158,7 +158,7 @@ Rectangle {
 
 ### Rust native types
 
-You can expose Rust structs to QML by deriving `LjosObject` and marking methods and signals with `#[ljos_impl]`. Properties declared with `#[ljos(notify)]` participate in the QML binding graph, and `#[ljos(invokable)]` methods can be called directly from QML handlers. You register your types into a module on an `Engine` with `ljos::module!`:
+You can expose Rust structs to your `.ljos` (and `.qml`) files by deriving `LjosObject` and marking methods and signals with `#[ljos_impl]`. Properties declared with `#[ljos(notify)]` participate in the binding graph, and `#[ljos(invokable)]` methods can be called directly from handlers. You register your types into a module on an `Engine` with `ljos::module!`:
 
 ```rust
 use ljos::prelude::*;
@@ -198,4 +198,4 @@ pub fn register(engine: &Engine) {
 - [Let users replace the shell](./your-own-shell.md)
 - [Install Ljós](./install.md)
 - [Your first app](./first-app.md)
-- [Language overview](../language/overview.md)
+- [The Ljós language](../language/overview.md)

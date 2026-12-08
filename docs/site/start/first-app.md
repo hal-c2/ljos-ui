@@ -7,7 +7,7 @@ order: 4
 
 # Your First App
 
-In this guide you will write a small Ljós application, check and format it from the command line, open it in a window with `ljos run`, and edit it while it runs with `--watch`.
+In this guide you will write a small Ljós application, check, audit and format it from the command line, open it in a window with `ljos run`, and edit it while it runs with `--watch`.
 
 ## Write a Ljós file
 
@@ -58,6 +58,14 @@ ljos check .
 ```text
 1 files, 0 errors, 0 warnings
 ```
+
+Run `ljos audit` on the entry file to check the drawn scene as well:
+
+```sh
+ljos audit Main.ljos
+```
+
+`ljos audit` opens `Main.ljos` without a window and checks colour contrast, text size, target size, focus and layout across light and dark schemes, high contrast, larger text and a small window. It exits with status `1` on an error.
 
 You can also format the file in place using `ljos fmt`:
 

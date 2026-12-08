@@ -298,9 +298,9 @@ fn main() {
 - Each save is applied between two frames with the app's state kept, as [hot reload](./hot-reload.md) applies one.
 - A file that does not compile leaves what runs as it was. Ljós draws nothing over the window: the fault goes to `on_fault`, for the app to tell its user in its own way.
 - Files load from that directory and the app's pack only. A network address, an absolute path, a `../` that leads out, and a link out of the directory are refused, and the refusal goes to `on_fault`.
-- `UserQml::watch(false)` keeps no watch: the directory is read at start-up and whenever the app asks, from QML with a `ShellLoader`'s `reload()` and from Rust with `ShellApp::read_user_files_again`. Each ask is applied as a save is, and its outcome is reported like one; `Report::Unchanged` says the files were as they were. With `reads_when_asked(false)` as well, the directory is read once, at start-up.
-- A script can make QML of text (`Qt.createQmlObject`) against the app's types, with the user's files over them. The compiler for it is made at the first text, not before.
-- `UserQml::loads_from(dir)` names a directory the app loads QML from while it runs, such as plugins it fetched: `Qt.createComponent` and a `Loader` compile a file there when a script asks for it. A file there sees its own directory and the modules it imports, so a plugin that uses the app's types imports the app's module. Every other directory stays refused.
+- `UserQml::watch(false)` keeps no watch: the directory is read at start-up and whenever the app asks, from a `.ljos` or `.qml` file with a `ShellLoader`'s `reload()` and from Rust with `ShellApp::read_user_files_again`. Each ask is applied as a save is, and its outcome is reported like one; `Report::Unchanged` says the files were as they were. With `reads_when_asked(false)` as well, the directory is read once, at start-up.
+- A script can create objects from source text (`Component.createFromText`, or `Qt.createQmlObject` in Qt's QML) against the app's types, with the user's files over them. The compiler for it is made at the first text, not before.
+- `UserQml::loads_from(dir)` names a directory the app loads `.ljos` and `.qml` files from while it runs, such as plugins it fetched: `Component.load` (or `Qt.createComponent` in Qt's QML) and a `Loader` compile a file there when a script asks for it. A file there sees its own directory and the modules it imports, so a plugin that uses the app's types imports the app's module. Every other directory stays refused.
 - A text or a plugin file that does not compile is the script's error, and it goes to `on_fault` too.
 - What it costs an app whose user has no file: the compiler makes the program about 8 MB larger, and it starts in the same time. It takes about 14 MB more memory, most of it what a reload needs to keep the app's state across a save. With `watch(false)` that is still kept, so that a read the app asks for keeps its state too; with `reads_when_asked(false)` as well, it is not, and the app takes about 5 MB more.
 
@@ -308,7 +308,7 @@ fn main() {
 
 ## Change the shell while the app runs
 
-Run the app with `ljos run --watch .` and edit `shell.ljos`. Each save makes the shell again and keeps the app's state: the count of saves stays where it was. Mending a file that did not compile brings the user's shell back in place of the fallback. An edit that breaks a shell that is showing does not take it away: the shell that works keeps running, and the reason goes to the reload error over the window, not to `error`. [Hot reload](./hot-reload.md) has the details, and a [theme file](./hot-reload.md#a-theme-file) sets the app's colours the same way, without a change to any QML.
+Run the app with `ljos run --watch .` and edit `shell.ljos`. Each save makes the shell again and keeps the app's state: the count of saves stays where it was. Mending a file that did not compile brings the user's shell back in place of the fallback. An edit that breaks a shell that is showing does not take it away: the shell that works keeps running, and the reason goes to the reload error over the window, not to `error`. [Hot reload](./hot-reload.md) has the details, and a [theme file](./hot-reload.md#a-theme-file) sets the app's colours the same way, without changing any `.ljos` or `.qml` file.
 
 ## Let an agent edit it
 
@@ -321,7 +321,7 @@ The showcase on ljos.dev is a whole app built this way.
 
 ## Make your own blocks
 
-A block is a type in a module, written in QML or in Rust. Its contract is its own members: readonly properties for the state it publishes, functions for the actions it takes, signals for what it reports, and `list<Contribution>` properties for the slots it offers. A line in the module's `qmldir` lists it for `blocks_list`:
+A block is a type in a module, written as a `.ljos` or `.qml` component or in Rust. Its contract is its own members: readonly properties for the state it publishes, functions for the actions it takes, signals for what it reports, and `list<Contribution>` properties for the slots it offers. A line in the module's `qmldir` lists it for `blocks_list`:
 
 ```text
 # block Player 1.0 Player.ljos Media "Plays one source"
