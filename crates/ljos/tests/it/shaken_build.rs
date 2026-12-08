@@ -215,81 +215,6 @@ fn a_build_that_does_not_shake_or_keeps_its_sources_carries_every_file() {
     }
 }
 
-#[test]
-fn a_type_kept_by_any_name_it_is_registered_under_keeps_what_it_needs() {
-    let kept = |pattern: &str| {
-        Options::new()
-            .without_sources()
-            .with_shake(Shake::Types)
-            .keeping(pattern)
-            .needs(&Reach::default())
-    };
-    for pattern in [
-        "QtQuick.RegularExpressionValidator",
-        "Ljos.Ui.RegularExpressionValidator",
-        "*.RegularExpressionValidator",
-    ] {
-        assert!(kept(pattern).contains(&Need::Regex), "{pattern}");
-    }
-    assert!(kept("Ljos.Ui.TextInput").is_empty());
-    // A build that keeps whole modules keeps it with Ljos.Ui.
-    let mut reach = Reach::default();
-    reach
-        .modules
-        .insert("Ljos.Ui".to_owned(), Default::default());
-    let whole = Options::new()
-        .without_sources()
-        .with_shake(Shake::Modules)
-        .needs(&reach);
-    assert!(whole.contains(&Need::Regex), "{whole:?}");
-}
-
-/// A type of a crate of its own, as a module library of a set is.
-#[derive(Debug, Default, LjosObject)]
-#[ljos(module = "Example.Glow", name = "Glow")]
-pub struct Glow {
-    #[ljos(notify)]
-    pub level: f64,
-}
-
-fn register_glow(engine: &Engine) {
-    engine.register_module(ljos::module!("Example.Glow" 1.0 => [Glow]));
-}
-
-const GLOW: Crate = Crate {
-    path: "glow::register",
-    register: register_glow,
-};
-
-/// A program on the shared runtime loads a module library when a file
-/// imports it (docs/research/15-runtime-modules.md §4): its QML is
-/// compiled against the crate, and the program neither registers nor
-/// links it. One that registers the crate names it in `modules.rs`.
-#[test]
-fn a_crate_the_set_loads_is_compiled_against_and_left_out_of_the_registration() {
-    let (dir, out) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
-    write(
-        dir.path(),
-        "Main.qml",
-        "import QtQuick\nimport Example.Glow\nItem { Glow { level: 2 } }\n",
-    );
-    let shaken = || Options::new().without_sources().with_shake(Shake::Types);
-
-    let (source, modules) = built(shaken().loading(&[GLOW]), dir.path(), out.path()).unwrap();
-    let compiled: Vec<&str> = source.keys().collect();
-    assert_eq!(compiled, ["Main"], "{modules}");
-    assert_eq!(source.failures().count(), 0, "{modules}");
-    assert!(!modules.contains("glow::register"), "{modules}");
-
-    let (_, modules) = built(shaken().registering(&[GLOW]), dir.path(), out.path()).unwrap();
-    assert!(modules.contains("    glow::register(engine);"), "{modules}");
-
-    // Neither registered nor loaded, the import names nothing installed:
-    // the build stops, or the file is packed as one that failed.
-    if let Ok((source, modules)) = built(shaken(), dir.path(), out.path()) {
-        assert_eq!(source.failures().count(), 1, "{modules}");
-    }
-}
 /// A page that makes one of its two inline components and reads one of a
 /// module's two exports, imports a module it reads nothing of, and is
 /// described.
@@ -324,8 +249,14 @@ struct Packed {
 
 impl Packed {
     fn of(source: &ljos::MapSource) -> Packed {
+        Packed::of_file(source, "Main")
+    }
+
+    fn of_file(source: &ljos::MapSource, key: &str) -> Packed {
         use ljos_engine::ComponentSource as _;
-        let main = source.load("Main").expect("Main is packed");
+        let main = source
+            .load(key)
+            .unwrap_or_else(|| panic!("{key} is packed"));
         Packed {
             objects: main
                 .components
@@ -461,4 +392,195 @@ fn a_build_that_does_not_shake_drops_the_descriptions_when_told() {
     let main = Packed::of(&source);
     assert!(main.described.is_empty(), "{:?}", main.described);
     assert_eq!(main.objects("Old"), 2);
+}
+
+/// `Shared.qml` with two inline components, which `Main.qml` (`main`)
+/// and the page `Kept.qml` (`kept`) make; nothing names the page.
+fn shared(dir: &Path, main: &str, kept: &str) {
+    write(
+        dir,
+        "Shared.qml",
+        "import QtQuick\nItem {\n  component Live: Rectangle { Item { } }\n  component Needed: Rectangle { Item { } }\n}\n",
+    );
+    write(
+        dir,
+        "Main.qml",
+        &format!("import QtQuick\nItem {{\n{main}}}\n"),
+    );
+    write(
+        dir,
+        "Kept.qml",
+        &format!("import QtQuick\nItem {{\n{kept}}}\n"),
+    );
+}
+
+/// Shared's `Needed` is carried whole, and the report does not drop it.
+fn carries_needed(dir: &Path, out: &Path) {
+    let shaken = || {
+        Options::new()
+            .without_sources()
+            .with_shake(Shake::Types)
+            .keeping("Kept.qml")
+    };
+    let (source, _) = built(shaken(), dir, out).unwrap();
+
+    let packed = Packed::of_file(&source, "Shared");
+    assert_eq!(packed.objects("Needed"), 2);
+    assert_eq!(packed.objects("Live"), 2);
+    let compiled = ljos::dev::compile(dir, None, ljos::dev::OnError::Fail).unwrap();
+    let dead = shaken().dead_code(&compiled, &reach_beside(out));
+    assert!(!dead.line().contains("Needed"), "{}", dead.line());
+}
+
+/// What Main reaches of a file but does not make, a kept page makes: the
+/// two reaches of the file are one.
+#[test]
+fn an_inline_component_only_a_kept_page_makes_is_kept() {
+    let (dir, out) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    shared(dir.path(), "  Shared.Live { }\n", "  Shared.Needed { }\n");
+    carries_needed(dir.path(), out.path());
+}
+
+/// Main reaches the kept page only by one of its inline components: the
+/// page's root, which a computed address may load, is walked too.
+#[test]
+fn a_kept_page_main_reaches_by_an_inline_component_has_its_root_walked() {
+    let (dir, out) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    shared(
+        dir.path(),
+        "  Shared.Live { }\n  Kept.Part { }\n",
+        "  component Part: Rectangle { }\n  Shared.Needed { }\n",
+    );
+    carries_needed(dir.path(), out.path());
+}
+
+/// A Worker's thread calls its module's `onMessage`, which no file names.
+#[test]
+fn a_worker_s_module_keeps_its_on_message() {
+    let (dir, out) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    write(
+        dir.path(),
+        "squares.lts",
+        "export function onMessage(n: number): number {\n  return n * n\n}\n\n\
+         export function unused(n: number): number {\n  return n\n}\n",
+    );
+    write(
+        dir.path(),
+        "Main.ljos",
+        "Item {\n    Worker {\n        module: \"./squares.lts\"\n    }\n}\n",
+    );
+    let shaken = Options::new().without_sources().with_shake(Shake::Types);
+
+    let (source, _) = built(shaken, dir.path(), out.path()).unwrap();
+
+    let main = Packed::of(&source);
+    assert_eq!(
+        ljos_compiler::prune::exports(main.module("squares.lts")),
+        names(&["onMessage"])
+    );
+}
+
+/// An expression of a component left out has no Rust, though a kept one
+/// of the same text shares its function.
+#[test]
+fn an_expression_of_a_component_left_out_is_not_compiled_to_rust() {
+    let (dir, out) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    write(
+        dir.path(),
+        "Main.qml",
+        "import QtQuick\nItem {\n  component Card: Rectangle { width: height + 1 }\n  component Old: Rectangle { width: height + 1 }\n  Card { }\n}\n",
+    );
+    let compiled = |options: Options| {
+        let pack = out.path().join("qml.pack");
+        let files = options
+            .compile_dirs_to_rust(&[dir.path()], |_| {}, &pack)
+            .unwrap();
+        let main = files.iter().find(|file| file.key == "Main").unwrap();
+        let rust = std::fs::read_to_string(pack.with_extension("rs")).unwrap();
+        (main.compiled, main.refused.clone(), rust)
+    };
+
+    let (whole, _, rust) = compiled(Options::new().without_sources());
+    assert_eq!(whole, 2, "{rust}");
+    let (shaken, refused, rust) =
+        compiled(Options::new().without_sources().with_shake(Shake::Types));
+    assert_eq!(shaken, 1, "{rust}");
+    assert!(refused.is_empty(), "{refused:?}");
+    assert!(rust.contains("// left-out"), "{rust}");
+}
+
+#[test]
+fn a_type_kept_by_any_name_it_is_registered_under_keeps_what_it_needs() {
+    let kept = |pattern: &str| {
+        Options::new()
+            .without_sources()
+            .with_shake(Shake::Types)
+            .keeping(pattern)
+            .needs(&Reach::default())
+    };
+    for pattern in [
+        "QtQuick.RegularExpressionValidator",
+        "Ljos.Ui.RegularExpressionValidator",
+        "*.RegularExpressionValidator",
+    ] {
+        assert!(kept(pattern).contains(&Need::Regex), "{pattern}");
+    }
+    assert!(kept("Ljos.Ui.TextInput").is_empty());
+    // A build that keeps whole modules keeps it with Ljos.Ui.
+    let mut reach = Reach::default();
+    reach
+        .modules
+        .insert("Ljos.Ui".to_owned(), Default::default());
+    let whole = Options::new()
+        .without_sources()
+        .with_shake(Shake::Modules)
+        .needs(&reach);
+    assert!(whole.contains(&Need::Regex), "{whole:?}");
+}
+
+/// A type of a crate of its own, as a module library of a set is.
+#[derive(Debug, Default, LjosObject)]
+#[ljos(module = "Example.Glow", name = "Glow")]
+pub struct Glow {
+    #[ljos(notify)]
+    pub level: f64,
+}
+
+fn register_glow(engine: &Engine) {
+    engine.register_module(ljos::module!("Example.Glow" 1.0 => [Glow]));
+}
+
+const GLOW: Crate = Crate {
+    path: "glow::register",
+    register: register_glow,
+};
+
+/// A program on the shared runtime loads a module library when a file
+/// imports it (docs/research/15-runtime-modules.md §4): its QML is
+/// compiled against the crate, and the program neither registers nor
+/// links it. One that registers the crate names it in `modules.rs`.
+#[test]
+fn a_crate_the_set_loads_is_compiled_against_and_left_out_of_the_registration() {
+    let (dir, out) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    write(
+        dir.path(),
+        "Main.qml",
+        "import QtQuick\nimport Example.Glow\nItem { Glow { level: 2 } }\n",
+    );
+    let shaken = || Options::new().without_sources().with_shake(Shake::Types);
+
+    let (source, modules) = built(shaken().loading(&[GLOW]), dir.path(), out.path()).unwrap();
+    let compiled: Vec<&str> = source.keys().collect();
+    assert_eq!(compiled, ["Main"], "{modules}");
+    assert_eq!(source.failures().count(), 0, "{modules}");
+    assert!(!modules.contains("glow::register"), "{modules}");
+
+    let (_, modules) = built(shaken().registering(&[GLOW]), dir.path(), out.path()).unwrap();
+    assert!(modules.contains("    glow::register(engine);"), "{modules}");
+
+    // Neither registered nor loaded, the import names nothing installed:
+    // the build stops, or the file is packed as one that failed.
+    if let Ok((source, modules)) = built(shaken(), dir.path(), out.path()) {
+        assert_eq!(source.failures().count(), 1, "{modules}");
+    }
 }

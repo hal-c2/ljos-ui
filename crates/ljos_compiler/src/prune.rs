@@ -19,8 +19,10 @@ use std::collections::{BTreeSet, HashSet};
 use ljos_ir::{CompIdx, CompiledFile, ComponentKind, ObjIdx, ObjectDef, Script};
 use oxc_allocator::Allocator;
 use oxc_ast::ast::{
-    Declaration, Expression, ObjectExpression, ObjectPropertyKind, Program, PropertyKind, Statement,
+    Declaration, Expression, IdentifierReference, ObjectExpression, ObjectPropertyKind, Program,
+    PropertyKind, Statement,
 };
+use oxc_ast_visit::Visit;
 use oxc_parser::Parser;
 use oxc_span::{GetSpan, SourceType, Span};
 
@@ -315,8 +317,10 @@ fn returned_object<'p, 'a>(program: &'p Program<'a>) -> Option<&'p ObjectExpress
 /// `source`, a module, without the top-level declarations of `names`
 /// written nowhere else: a `function`, or a `const`/`let` of a function.
 /// Anything else may run something as the module starts, which a
-/// declaration of a function does not. Each is replaced by its line
-/// breaks, so a line an error names is still the module's own.
+/// declaration of a function does not. Each is replaced by a `;` and its
+/// line breaks, so a line an error names is still the module's own and
+/// the statements either side stay two (`1` then `[0].length` is not
+/// `1[0].length`).
 fn without_declarations(source: &str, names: &HashSet<&str>) -> Option<String> {
     if names.is_empty() {
         return None;
@@ -337,6 +341,10 @@ fn without_declarations(source: &str, names: &HashSet<&str>) -> Option<String> {
         return None;
     };
     let body = function.body.as_ref()?;
+    // The names the module reads, as it means them: `\u0068elper` is
+    // `helper`, which its text does not spell.
+    let mut read = References::default();
+    read.visit_function_body(body);
     let mut cuts: Vec<Span> = Vec::new();
     for statement in &body.statements {
         let name = match statement {
@@ -365,6 +373,7 @@ fn without_declarations(source: &str, names: &HashSet<&str>) -> Option<String> {
         if let Some(name) = name
             && names.contains(name)
             && written(source, name) == 1
+            && !read.0.contains(name)
         {
             cuts.push(statement.span());
         }
@@ -377,6 +386,7 @@ fn without_declarations(source: &str, names: &HashSet<&str>) -> Option<String> {
     for span in cuts {
         let (from, to) = (span.start as usize, span.end as usize);
         out.push_str(&source[at..from]);
+        out.push(';');
         out.extend(std::iter::repeat_n(
             '\n',
             source[from..to].matches('\n').count(),
@@ -385,6 +395,16 @@ fn without_declarations(source: &str, names: &HashSet<&str>) -> Option<String> {
     }
     out.push_str(&source[at..]);
     Some(out)
+}
+
+/// Every name a program reads, by what it names, however it is spelled.
+#[derive(Default)]
+struct References(HashSet<String>);
+
+impl<'a> Visit<'a> for References {
+    fn visit_identifier_reference(&mut self, it: &IdentifierReference<'a>) {
+        self.0.insert(it.name.to_string());
+    }
 }
 
 fn text(source: &str, span: Span) -> &str {
@@ -448,6 +468,33 @@ mod tests {
         assert_eq!(
             script.source.matches('\n').count(),
             LOGIC.matches('\n').count(),
+            "{}",
+            script.source
+        );
+    }
+
+    #[test]
+    fn a_cut_declaration_leaves_the_statements_either_side_apart() {
+        let source = "(function (__ljos_url, __ljos_imports) {\"use strict\";const n = 1\nfunction dead() {\n  return 2;\n}\n[0].length\nfunction live() {\n  return n;\n}\n;return { get live() { return live; }, get dead() { return dead; } };\n})";
+        let mut script = module(source);
+        let pruned = prune_module(&mut script, &set(&["live"]));
+        assert_eq!(pruned, Some(Pruned::Exports(set(&["dead"]))));
+        assert!(
+            script.source.contains("const n = 1\n;\n\n\n[0].length"),
+            "{}",
+            script.source
+        );
+    }
+
+    #[test]
+    fn a_function_read_by_an_escaped_name_stays() {
+        let source = "(function (__ljos_url, __ljos_imports) {\"use strict\";function helper() {\n  return 2;\n}\nfunction kept() {\n  return \\u0068elper();\n}\n;return { get kept() { return kept; }, get helper() { return helper; } };\n})";
+        let mut script = module(source);
+        let pruned = prune_module(&mut script, &set(&["kept"]));
+        assert_eq!(pruned, Some(Pruned::Exports(set(&["helper"]))));
+        assert!(!script.source.contains("get helper()"), "{}", script.source);
+        assert!(
+            script.source.contains("function helper()"),
             "{}",
             script.source
         );
