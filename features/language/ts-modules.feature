@@ -319,6 +319,37 @@ Feature: TypeScript modules imported by a QML file
     And the property "tag" of "root" is "b"
     And the property "fired" of "root" is 3
 
+  Scenario: A list typed by the module and given nothing is an empty list
+    Given the file "count.ts":
+      """ts
+      import type { Row } from "./filter.ts"
+      export function count(rows: readonly Row[]): number {
+        let n = 0
+        for (const _ of rows) n++
+        return n
+      }
+      """
+    And the QML:
+      """ljos
+      import Ljos.Ui
+      import "filter.ts" as Logic
+      import "count.ts" as Count
+      Item {
+        objectName: "root"
+        property list<Logic.Row> kept
+        property real before: -1
+        property real after: -1
+        function choose() {
+          before = Count.count(kept)
+          kept = [{ tag: "a", count: 1 }]
+          after = Count.count(kept)
+        }
+      }
+      """
+    When the method "choose" of "root" is called
+    Then the property "before" of "root" is 0
+    And the property "after" of "root" is 1
+
   Scenario: What a declaration typed by the module is given is checked
     Given the file "Pick.ljos":
       """ljos
