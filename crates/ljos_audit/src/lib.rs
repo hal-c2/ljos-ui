@@ -361,16 +361,21 @@ pub fn audit(engine: &Engine, scene: &mut QuickScene, now: Time, options: &Optio
     why_not.dedup_by_key(|(c, _)| *c);
     let not_checked = why_not.iter().map(|(c, _)| *c).collect();
     let mut left_out = 0;
+    let mut left_out_by = [0; 3];
     if let Some(max) = options.max_findings
         && findings.len() > max
     {
         left_out = findings.len() - max;
+        for f in &findings[max..] {
+            left_out_by[finding::severity_index(f.severity())] += 1;
+        }
         findings.truncate(max);
     }
     Report {
         findings,
         points: audited,
         left_out,
+        left_out_by,
         unseen: engine.stood_in_modules(),
         until: at,
         not_checked,

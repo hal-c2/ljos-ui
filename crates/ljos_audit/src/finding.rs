@@ -106,6 +106,10 @@ pub struct Report {
     pub points: Vec<MatrixPoint>,
     /// How many findings `max_findings` left out.
     pub left_out: usize,
+    /// How many of each severity `max_findings` left out (error, warning,
+    /// hint): [`Report::count`] counts what was found, not what is listed,
+    /// so a gate on errors holds whatever the limit.
+    pub left_out_by: [usize; 3],
     /// The modules standing in as empty Items (`QtGraphs`): what they
     /// show is not audited, and nothing is held against what lies on it.
     pub unseen: Vec<String>,
@@ -148,12 +152,14 @@ impl Report {
         self
     }
 
-    /// How many findings have this severity.
+    /// How many findings have this severity, those `max_findings` left
+    /// out too.
     pub fn count(&self, severity: Severity) -> usize {
         self.findings
             .iter()
             .filter(|f| f.severity() == severity)
             .count()
+            + self.left_out_by[severity_index(severity)]
     }
 
     /// The report for a tool: the findings, how many of each severity,
@@ -192,6 +198,15 @@ fn printable(text: &str) -> std::borrow::Cow<'_, str> {
         })
         .collect::<String>()
         .into()
+}
+
+/// Where a severity's count is in [`Report::left_out_by`].
+pub(crate) fn severity_index(s: Severity) -> usize {
+    match s {
+        Severity::Error => 0,
+        Severity::Warning => 1,
+        Severity::Hint => 2,
+    }
 }
 
 /// A severity as a report writes it.
