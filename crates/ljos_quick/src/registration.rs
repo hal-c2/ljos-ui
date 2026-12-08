@@ -42,6 +42,12 @@ pub static LJOS_UI_CANVAS: Part =
     Part::new("quick::LJOS_UI_CANVAS", ljos_ui::register_canvas).needs(&["quick::CANVAS"]);
 pub static LJOS_UI_EFFECTS: Part =
     Part::new("quick::LJOS_UI_EFFECTS", ljos_ui::register_effects).needs(&["quick::EFFECTS"]);
+/// `ShaderEffect`, `ShaderEffectSource` and `GridMesh`.
+pub static LJOS_UI_SHADER_EFFECT: Part = Part::new(
+    "quick::LJOS_UI_SHADER_EFFECT",
+    ljos_ui::register_shader_effect,
+)
+.needs(&["quick::SHADER_EFFECT"]);
 /// The gestures: `Tap`, `Hover`, `Drag`, `Pointer`, `Wheel` and
 /// `DragSource`.
 pub static LJOS_UI_HANDLERS: Part =
@@ -113,6 +119,7 @@ pub static ALL: &[&Part] = &[
     &LJOS_UI_TEXT_INPUT,
     &LJOS_UI_CANVAS,
     &LJOS_UI_EFFECTS,
+    &LJOS_UI_SHADER_EFFECT,
     &LJOS_UI_HANDLERS,
     &LJOS_UI_DROP,
     &LJOS_CORE,
