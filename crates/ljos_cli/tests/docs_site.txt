@@ -1,7 +1,9 @@
 # The examples of docs/site that are not in Ljós's own API yet, or that
 # `ljos check` cannot pass as they stand, and why: `<page> <n> <reason>…`,
-# where <n> counts the page's `qml` blocks from 1. Read by tests/it/docs_site.rs;
-# an entry that no longer applies fails it, so this list only shrinks.
+# where <n> counts the page's `ljos` and `qml` blocks together from 1. An
+# example with a `gap:` is Qt's QML and labelled `qml`; one with no gap is
+# Ljós's dialect, labelled `ljos`. Read by tests/it/docs_site.rs; an entry
+# that no longer applies fails it, so this list only shrinks.
 #
 # Reasons:
 #   gap:<slug>      `ljos migrate --write` cannot write it in Ljós's API yet.
