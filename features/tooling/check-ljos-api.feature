@@ -948,6 +948,30 @@ Feature: Checking the scripts of a file written in Ljós's API
         ljos: 4 errors
         """
 
+    # A type and a value of one name are of two namespaces, as in any `.d.ts`.
+    Scenario: A type of a root-context name leaves its `const` a constant
+      Given the file "context.d.ts":
+        """ts
+        type externalScale = number;
+        declare const externalScale: externalScale;
+        """
+      And the file "Gauge.ljos":
+        """ljos
+        import Ljos.Ui
+        Item {
+          function apply() {
+            externalScale = 2
+          }
+        }
+        """
+      When the files are checked
+      Then the check reports:
+        """
+        Gauge.ljos:4:13: error: `externalScale` is a constant of the root context, and keeps the value the program gives it: declare it with `let` in context.d.ts to assign it [ts-readonly]
+        2 files, 1 errors, 0 warnings
+        ljos: 1 errors
+        """
+
     Scenario: A broken `context.d.ts` says where
       Given the file "context.d.ts":
         """ts
