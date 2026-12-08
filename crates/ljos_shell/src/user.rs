@@ -251,6 +251,16 @@ impl UserShared {
             Err(why) => {
                 // The slot keeps the application's files: what runs stays.
                 config.tell(engine, &fault(why));
+                if config.reads() {
+                    // Nothing reads the files from here on. The ask that
+                    // brought this (taken, or still waiting) is answered
+                    // as one that failed, which lets its loaders go; a
+                    // later one is answered at once, as where no host
+                    // reads, and its loader tries its source again.
+                    let rereads = Rereads::of(engine);
+                    rereads.stop_serving();
+                    rereads.answered(engine, Reread::Failed);
+                }
                 false
             }
         }
@@ -370,11 +380,15 @@ impl Waiting {
         });
         *user.slot.borrow_mut() = Rc::downgrade(&slot);
         engine.set_component_source(SlotSource(Rc::clone(&slot)));
+        // What a reload carries over is tracked from before the root is
+        // made, as the linked compiler's session does, whether or not the
+        // files are read again: a script's text or a file from a
+        // directory the application loads from brings the compiler later
+        // in any program that waits, and the user's files then come in
+        // as a reload of what runs.
+        ljos_quick::reload_state::prepare(engine);
         if config.reads() {
-            // What a reload carries over is tracked from before the root
-            // is made, as the linked compiler's session does: the files
-            // may come later.
-            ljos_quick::reload_state::prepare(engine);
+            // Asks are taken only where the files are read again.
             Rereads::of(engine).serve(Arc::clone(&wake));
         }
         // DECISION: a text compiled while the program runs
@@ -765,5 +779,228 @@ impl<M> ShellApp<M> {
             let mut host = ViewHost { view };
             shared.pump(&engine, &*clock, &mut host);
         });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    use std::sync::mpsc::{Receiver, channel};
+
+    use ljos_runtime::SystemClock;
+
+    /// Long enough for the compiler's thread to read a directory of a
+    /// file.
+    #[cfg(feature = "user-qml")]
+    const PATIENCE: std::time::Duration = std::time::Duration::from_secs(20);
+
+    fn engine() -> Engine {
+        let engine = Engine::new();
+        ljos_quick::register(&engine);
+        engine
+    }
+
+    fn compiled(files: &[(&str, &str)]) -> MapSource {
+        use ljos_compiler::{Project, compile_file};
+        let mut project = Project::new(ljos_front::QtTypeOracle);
+        for (key, text) in files {
+            project.add(key, *text);
+        }
+        let mut pack = MapSource::new();
+        for (key, _) in files {
+            let c = compile_file(&project, key).unwrap_or_else(|d| panic!("{key}: {d:?}"));
+            assert!(!c.has_errors(), "{key}: {:?}", c.diagnostics);
+            pack.insert(*key, c.file);
+        }
+        pack
+    }
+
+    fn find(engine: &Engine, root: ObjectId, name: &str) -> ObjectId {
+        let mut stack = vec![root];
+        while let Some(o) = stack.pop() {
+            if engine.read_by_name(o, "objectName").to_js_string().as_str() == name {
+                return o;
+            }
+            stack.extend(engine.children(o));
+        }
+        panic!("no {name}");
+    }
+
+    fn wake() -> (WakeHook, Receiver<()>) {
+        let (tx, woke) = channel();
+        let wake: WakeHook = Arc::new(move || {
+            let _ = tx.send(());
+        });
+        (wake, woke)
+    }
+
+    /// The roots a reload shows.
+    #[derive(Default)]
+    struct Shown(Vec<ObjectId>);
+
+    impl ReloadHost for Shown {
+        fn window(&self) -> Option<ObjectId> {
+            None
+        }
+
+        fn show(&mut self, _: &Engine, _: Option<ObjectId>, new: ObjectId) {
+            self.0.push(new);
+        }
+    }
+
+    const LOADS: &str = "import QtQuick\nimport Ljos.Blocks\nItem {\n    ShellLoader { \
+                         objectName: \"loader\"; fallback: \"Light\" }\n}\n";
+    const LIGHT: &str = "import QtQuick\nItem { objectName: \"light\" }\n";
+    /// The user's file: a root of another type than the application's
+    /// is made anew, and shown.
+    const USERS: &str = "import QtQuick\nRectangle { objectName: \"users\" }\n";
+
+    #[test]
+    fn an_ask_that_finds_a_first_file_no_compiler_can_read_is_answered_failed_and_lets_its_loader_go()
+     {
+        let dir = tempfile::tempdir().expect("a directory");
+        let engine = engine();
+        let told = Rc::new(RefCell::new(Vec::new()));
+        let config = UserQml::dir(dir.path())
+            .watch(false)
+            .reads_when_asked(true)
+            .on_fault({
+                let told = Rc::clone(&told);
+                move |f| told.borrow_mut().push(f.message.clone())
+            });
+        let (wake, _woke) = wake();
+        // No compiler is linked, and the test's program is in no set.
+        let user = UserShared::begin(
+            &engine,
+            compiled(&[("Main", LOADS), ("Light", LIGHT)]),
+            config,
+            wake,
+        );
+        assert!(matches!(&*user.phase.borrow(), Phase::Waiting(_)));
+        let root = engine
+            .create_from_url("Main", None, Vec::new())
+            .expect("the application's root");
+        let loader = find(&engine, root, "loader");
+        std::fs::write(dir.path().join("Main.qml"), USERS).expect("written");
+        engine
+            .invoke_by_name(loader, "reload", &[])
+            .expect("reload()");
+        let rereads = Rereads::of(&engine);
+        assert_eq!(rereads.waiting(), 1, "the loader waits for the answer");
+
+        user.pump(&engine, &SystemClock::new(), &mut Shown::default());
+
+        assert!(matches!(&*user.phase.borrow(), Phase::Off));
+        assert_eq!(
+            told.borrow().len(),
+            1,
+            "why is told once: {:?}",
+            told.borrow()
+        );
+        assert!(
+            told.borrow()[0].contains("no QML compiler"),
+            "{:?}",
+            told.borrow()
+        );
+        assert_eq!(rereads.waiting(), 0, "the loader that asked is let go");
+        assert!(!rereads.is_asked());
+        assert!(
+            !rereads.ask(),
+            "nothing reads the files: a later ask is answered at once"
+        );
+        let _ = engine.take_log();
+    }
+
+    #[cfg(feature = "user-qml")]
+    fn with_sources(pack: MapSource) -> MapSource {
+        let sources = ljos_compiler::sources::PackSources {
+            files: Default::default(),
+            style: None,
+        };
+        let bytes = pack
+            .to_pack_with_trailer(&sources.encode(true))
+            .expect("packed");
+        MapSource::from_pack(&bytes).expect("unpacked")
+    }
+
+    #[cfg(feature = "user-qml")]
+    #[test]
+    fn a_text_brings_the_compiler_where_files_are_not_read_again_and_the_users_first_file_shows() {
+        let dir = tempfile::tempdir().expect("a directory");
+        let engine = engine();
+        let told = Rc::new(RefCell::new(Vec::new()));
+        let config = UserQml::dir(dir.path())
+            .watch(false)
+            .reads_when_asked(false)
+            .on_fault({
+                let told = Rc::clone(&told);
+                move |f| told.borrow_mut().push(f.message.clone())
+            });
+        assert!(!config.reads());
+        let (wake, woke) = wake();
+        let user = UserShared::begin(
+            &engine,
+            with_sources(compiled(&[(
+                "Main",
+                "import QtQuick\nItem { objectName: \"app\" }\n",
+            )])),
+            config,
+            wake,
+        );
+        assert!(matches!(&*user.phase.borrow(), Phase::Waiting(_)));
+        let root = engine
+            .create_from_url("Main", None, Vec::new())
+            .expect("the application's root");
+        user.root.set(Some(root));
+        std::fs::write(dir.path().join("Main.qml"), USERS).expect("written");
+        // What the set's module does as it loads.
+        ljos_dev::install_layer(&engine, |_| ljos_dev::QtTypeOracle);
+
+        let compile = engine
+            .component_text_compiler()
+            .expect("the waiting program's texts' compiler");
+        compile(ComponentText {
+            key: "Main",
+            url: "Main.qml",
+            text: "import QtQuick\nItem {}\n",
+        })
+        .expect("the text compiles");
+        assert!(matches!(&*user.phase.borrow(), Phase::Running(_)));
+
+        let clock = SystemClock::new();
+        let mut shown = Shown::default();
+        loop {
+            user.pump(&engine, &clock, &mut shown);
+            if !shown.0.is_empty() || !told.borrow().is_empty() {
+                break;
+            }
+            woke.recv_timeout(PATIENCE)
+                .expect("the user's first file is applied");
+        }
+        assert_eq!(*told.borrow(), Vec::<String>::new(), "no fault");
+        let users: Vec<_> = shown
+            .0
+            .iter()
+            .map(|&o| {
+                engine
+                    .read_by_name(o, "objectName")
+                    .to_js_string()
+                    .to_string()
+            })
+            .collect();
+        assert_eq!(users, ["users"]);
+        let faults: Vec<_> = engine
+            .take_log()
+            .into_iter()
+            .filter(|e| e.level >= ljos_engine::LogLevel::Warning)
+            .map(|e| e.message)
+            .collect();
+        assert!(
+            !faults
+                .iter()
+                .any(|m| m.contains("NotTracking") || m.contains("tracked")),
+            "{faults:?}"
+        );
     }
 }

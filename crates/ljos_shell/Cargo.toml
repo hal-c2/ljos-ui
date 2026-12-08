@@ -246,6 +246,8 @@ ljos = { path = "../ljos", features = ["dev-qml"] }
 # Only the demo_qml example compiles QML; the shell itself never links the
 # compiler.
 ljos_compiler = { path = "../ljos_compiler" }
+# src/user.rs's tests compile an application against Qt's types.
+ljos_front = { path = "../ljos_front" }
 # examples/frame_profile.rs: a project that keeps scores in a database.
 ljos_localstorage = { path = "../ljos_localstorage" }
 # examples/reload_profile.rs: projects that read a feed (rssnews).

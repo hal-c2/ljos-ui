@@ -5483,6 +5483,7 @@ dependencies = [
  "ljos_egui",
  "ljos_engine",
  "ljos_folderlistmodel",
+ "ljos_front",
  "ljos_host",
  "ljos_ir",
  "ljos_js",
