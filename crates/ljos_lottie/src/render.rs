@@ -160,11 +160,15 @@ fn matrix(tr: &Transform, t: f64) -> Affine {
     let skew = tr.skew.num(t, 0, 0.0);
     let mut m = Affine::translate(position.to_vec2()) * Affine::rotate(rotation);
     if skew != 0.0 {
+        // The format turns the shape by the skew axis, slants it across
+        // and turns it back (the reverse of what is read here, as kurbo
+        // applies the rightmost matrix first). After Effects' picture of
+        // `group-skew-axis.json` stretches a square along its 45° axis.
         let axis = tr.skew_axis.num(t, 0, 0.0).to_radians();
         m = m
-            * Affine::rotate(axis)
+            * Affine::rotate(-axis)
             * Affine::skew((-skew.to_radians()).tan(), 0.0)
-            * Affine::rotate(-axis);
+            * Affine::rotate(axis);
     }
     m * Affine::scale_non_uniform(sx, sy) * Affine::translate(-anchor.to_vec2())
 }
@@ -997,6 +1001,40 @@ mod tests {
             (b.x1 - 50.0).abs() < 0.1 && (b.y1 - 50.0).abs() < 0.1,
             "{b:?}"
         );
+    }
+
+    #[test]
+    fn a_skew_along_its_axis_stretches_a_square_from_corner_to_corner() {
+        // A 40 square skewed 45° along a 45° axis: its top-left corner
+        // goes to the top and its bottom-right corner to the bottom.
+        let c = one_layer(
+            r#"{"ty":"gr","it":[
+                 {"ty":"rc","p":{"a":0,"k":[0,0]},"s":{"a":0,"k":[40,40]},"r":{"a":0,"k":0}},
+                 {"ty":"fl","c":{"a":0,"k":[1,1,1,1]}},
+                 {"ty":"tr","p":{"a":0,"k":[50,50]},"sk":{"a":0,"k":45},"sa":{"a":0,"k":45}}]}"#,
+        );
+        let ops = render(&c, 0.0, Affine::IDENTITY);
+        let b = ops[0].path.bounding_box();
+        let near = |a: f64, b: f64| (a - b).abs() < 1e-6;
+        assert!(near(b.y0, 10.0) && near(b.y1, 90.0), "{b:?}");
+        assert!(near(b.x0, 30.0) && near(b.x1, 70.0), "{b:?}");
+    }
+
+    #[test]
+    fn a_skew_with_no_axis_slides_the_top_right() {
+        let c = one_layer(
+            r#"{"ty":"gr","it":[
+                 {"ty":"rc","p":{"a":0,"k":[0,0]},"s":{"a":0,"k":[40,40]},"r":{"a":0,"k":0}},
+                 {"ty":"fl","c":{"a":0,"k":[1,1,1,1]}},
+                 {"ty":"tr","p":{"a":0,"k":[50,50]},"sk":{"a":0,"k":45},"sa":{"a":0,"k":0}}]}"#,
+        );
+        let ops = render(&c, 0.0, Affine::IDENTITY);
+        let top: Vec<Point> = elements(&ops[0].path)
+            .iter()
+            .filter_map(|e| e.end_point())
+            .filter(|p| (p.y - 30.0).abs() < 1e-6)
+            .collect();
+        assert!(top.iter().all(|p| p.x >= 50.0 - 1e-6), "{top:?}");
     }
 
     #[test]
