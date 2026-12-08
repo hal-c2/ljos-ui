@@ -1264,6 +1264,26 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
             Ty::STRING,
         );
         let pattern = sig(self, vec![param("format", Ty::NUMBER, true)], Ty::STRING);
+        let data_size = sig(
+            self,
+            vec![
+                param("bytes", Ty::NUMBER, false),
+                param("precision", Ty::NUMBER, true),
+                param("format", Ty::NUMBER, true),
+            ],
+            Ty::STRING,
+        );
+        // A number in the locale's digits, or a date in one of its formats
+        // or a format string; with nothing given, the locale's own text.
+        let text = sig(
+            self,
+            vec![
+                param("value", Ty::UNKNOWN, true),
+                param("format", format, true),
+                param("precision", Ty::NUMBER, true),
+            ],
+            Ty::STRING,
+        );
         let strings = self.arena.array(Ty::STRING, true);
         let numbers = self.arena.array(Ty::NUMBER, true);
         self.arena.intern(Kind::Record(Box::new([
@@ -1277,6 +1297,7 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
             field("formatDate", date),
             field("formatDateTime", date),
             field("formatTime", date),
+            field("formattedDataSize", data_size),
             field("groupSeparator", Ty::STRING),
             field("measurementSystem", Ty::NUMBER),
             field("monthName", named),
@@ -1289,6 +1310,7 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
             field("standaloneMonthName", named),
             field("textDirection", Ty::NUMBER),
             field("timeFormat", pattern),
+            field("toString", text),
             field("uiLanguages", strings),
             field("weekDays", numbers),
             field("zeroDigit", Ty::STRING),
@@ -1739,6 +1761,7 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
             Kind::Method(receiver, Method::Array("reduce")) => self.reduce(receiver, call),
             Kind::Method(receiver, Method::Array("filter")) => self.filter(receiver, call),
             Kind::Method(_, Method::Static(Global::Array, "from")) => self.array_from(call),
+            Kind::Method(_, Method::Static(Global::Array, "of")) => self.array_of(call),
             Kind::Method(receiver, Method::Promise(name)) => {
                 self.promise_call(receiver, name, call)
             }
@@ -2412,6 +2435,56 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
             made = self.arena.widen(ret);
         }
         self.arena.array(made, false)
+    }
+
+    /// `Array.of(...items)`, as TypeScript's lib types it: `Array.of<T>(...items:
+    /// T[]): T[]`, an array a script may change. With no type argument the
+    /// items say what it holds, so one with neither is reported, as `[]` is.
+    fn array_of(&mut self, call: &CallExpression<'a>) -> Ty {
+        let written = call.type_arguments.as_deref();
+        if let Some(written) = written
+            && written.params.len() != 1
+        {
+            self.report(
+                Code::TsAssignType,
+                format!(
+                    "this call takes 1 type arguments, and is given {}",
+                    written.params.len()
+                ),
+                written.span,
+            );
+            self.loose_args(&call.arguments);
+            return Ty::ERROR;
+        }
+        if let Some(elem) = written.and_then(|written| written.params.first()) {
+            let elem = self.annot(elem);
+            let ret = self.arena.array(elem, false);
+            let f = self.arena.function(Sig {
+                generics: Box::new([]),
+                params: Box::new([]),
+                rest: Some(elem),
+                ret,
+                guard: None,
+            });
+            return self.apply(f, &call.arguments, call.span);
+        }
+        if call.arguments.is_empty() {
+            return self.untyped(
+                "Array.of()",
+                "write the type of what it holds (`Array.of<number>()`)",
+                call.span,
+            );
+        }
+        let mut given = Vec::new();
+        for argument in &call.arguments {
+            given.push(self.argument(argument, None));
+        }
+        if given.contains(&Ty::ERROR) {
+            return Ty::ERROR;
+        }
+        let items = self.arena.union(given);
+        let elem = self.arena.widen(items);
+        self.arena.array(elem, false)
     }
 
     /// `array.reduce(callback, initial)`: what the callback gives, which it
