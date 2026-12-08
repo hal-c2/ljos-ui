@@ -1084,7 +1084,8 @@ impl Engine {
     }
 
     /// The name of the type `name` (`Core.Object` or `Object`) is a face
-    /// of in a module the file imports; none for a name that is no face.
+    /// of, or is registered for under another name, in a module the file
+    /// imports; none for a name that is neither.
     /// Only native modules are asked: a file's own component is no face.
     fn faced_name(&self, file: &LoadedFile, name: &str) -> Option<String> {
         let (alias, bare) = match name.split_once('.') {
@@ -1098,13 +1099,13 @@ impl Engine {
             _ => None,
         });
         let mut meta = found?;
-        // A native type registered under another name (`AbstractControl`
-        // for the templates' `Control`) is that type, which objects
-        // inherit by its own name.
-        if matches!(meta, MetaRef::Static(_)) && *meta.name != *bare {
-            return Some(meta.name.to_string());
+        // A type registered under another name (`AbstractControl` for the
+        // templates' `Control`), static or shared, is that type, which
+        // objects inherit by its own name. A face resolves to what it is
+        // the face of, below.
+        if meta.face_of().is_none() {
+            return (*meta.name != *bare).then(|| meta.name.to_string());
         }
-        meta.face_of()?;
         while let Some(of) = meta.face_of() {
             meta = of.clone();
         }

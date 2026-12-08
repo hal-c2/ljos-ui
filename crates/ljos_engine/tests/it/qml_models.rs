@@ -843,3 +843,27 @@ fn a_delegate_of_ljos_ui_reads_its_row_as_model_data_and_one_of_qt_does_not() {
         "Qt: modelData stays undefined without `required`"
     );
 }
+
+/// A type registered under another name than its own, from shared
+/// metadata as from static, is that type to a property declared with the
+/// name: an object of it is held, as it inherits the type by its own name.
+/// (`Card` stands in for `QtQuick`'s `Rectangle` here, a name the
+/// compiler knows; it is no `Rectangle` by inheritance.)
+#[test]
+fn a_property_of_a_shared_type_registered_under_another_name_holds_one() {
+    let h = engine();
+    let card = ljos_engine::MetaBuilder::new("Card")
+        .base(<support::Item as ljos_engine::LjosType>::static_meta())
+        .build_shared();
+    h.engine.register_type_as(
+        "QtQuick",
+        ljos_engine::Version::new(2, 0),
+        "Rectangle",
+        card,
+    );
+    let root = h.load(
+        "import QtQuick\nItem {\n  Rectangle { id: card }\n  \
+         property Rectangle held: card\n  property bool holds: held === card\n}\n",
+    );
+    assert_eq!(h.get(root, "holds"), Value::Bool(true));
+}
