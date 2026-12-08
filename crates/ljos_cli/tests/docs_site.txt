@@ -32,11 +32,8 @@ data/other-views.md 3 gap:imports
 data/pointer-input.md 5 gap:ui-types
 data/pointer-input.md 6 gap:ui-types
 data/repeater-and-delegates.md 2 gap:layout
-language/modules-and-imports.md 1 gap:imports
-language/properties-and-bindings.md 1 gap:imports
 language/properties-and-bindings.md 6 gap:imports
 language/states-and-transitions.md 3 gap:ui-types
-quality/accessibility.md 5 gap:ui-types
 quality/design-guardrails.md 3 shows-findings
 quality/motion.md 2 gap:ui-types
 rust/multimedia.md 1 gap:imports

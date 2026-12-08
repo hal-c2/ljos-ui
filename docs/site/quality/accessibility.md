@@ -276,16 +276,17 @@ Tab moves between widgets; arrow keys move inside composite widgets:
 - **`focus-arrow-keys` (Hint, runtime):** Give a `ListView` a single Tab stop (`activeFocusOnTab: true`) and set `focusPolicy: FocusPolicy.None` on delegate controls so users do not have to press Tab through every row.
 - **`focus-destructive-undo` (Hint, static):** Destructive buttons (`Delete`, `Remove`, `Discard`, `Erase`, `Clear`) should open a confirmation dialog or provide an undo action rather than destroying data immediately on the first click.
 
-```qml
-import QtQuick
-import QtQuick.Controls
-import QtQuick.Layouts
+```ljos
+import Ljos.Ui
+import Ljos.Core
+import Ljos.Controls
+import Ljos.Layout
 
 ApplicationWindow {
     width: 400
     height: 260
     visible: true
-    title: qsTr("Compose note")
+    title: t`Compose note`
 
     Shortcut {
         sequence: StandardKey.Close
@@ -293,7 +294,7 @@ ApplicationWindow {
         onActivated: close()
     }
 
-    ColumnLayout {
+    Column {
         anchors.fill: parent
         anchors.margins: 16
         spacing: 12
@@ -302,26 +303,28 @@ ApplicationWindow {
             id: bodyField
             Layout.fillWidth: true
             Layout.fillHeight: true
-            Accessible.name: qsTr("Note body")
+            Accessible.name: t`Note body`
             KeyNavigation.priority: KeyNavigation.BeforeItem
             KeyNavigation.tab: discardButton
         }
 
-        RowLayout {
-            Layout.alignment: Qt.AlignRight
+        Row {
+            Layout.alignment: Align.Right
             spacing: 8
 
             Button {
                 id: discardButton
-                text: qsTr("Discard note")
+                text: t`Discard note`
                 onClicked: discardDialog.open()
             }
 
             Button {
                 id: saveButton
-                text: qsTr("Save note")
+                text: t`Save note`
                 background: Rectangle {
-                    color: palette.button
+                    implicitWidth: 100
+                    implicitHeight: 40
+                    fill: palette.button
                     border.width: saveButton.visualFocus ? 2 : 0
                     border.color: palette.highlight
                     radius: 4
@@ -332,14 +335,14 @@ ApplicationWindow {
 
     Dialog {
         id: discardDialog
-        title: qsTr("Discard note?")
+        title: t`Discard note?`
         modal: true
         focus: true
         standardButtons: Dialog.Cancel | Dialog.Discard
         closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
 
         Label {
-            text: qsTr("Your unsaved changes will be lost.")
+            text: t`Your unsaved changes will be lost.`
         }
     }
 }

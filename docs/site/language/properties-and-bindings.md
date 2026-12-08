@@ -13,20 +13,21 @@ After reading this page, you will be able to declare properties of any type, wri
 
 You declare a custom property on an object with `property <type> <name>`, optionally followed by a colon and an initial value or binding. A property name must start with a lower-case letter and cannot reuse a reserved global name such as `print`, `console`, `Math`, `Qt`, `NaN`, `undefined`, `eval`, `isNaN`, or `qsTr`.
 
-```qml
-import QtQuick
-import QtQuick.Templates as T
+```ljos
+import Ljos.Ui
+import Ljos.Core
+import Ljos.Controls as Controls
 
 Item {
     id: root
     property int count: 0
     property real ratio: 0.5
     property bool active: true
-    property string label: "Ready"
+    property string label: t`Ready`
     property url homepage: "https://example.org/"
-    property var payload: ({ items: [] })
+    property unknown payload: ({ items: new Array<string>() })
     property list<int> numbers: [1, 2]
-    property T.Control currentControl
+    property Controls.AbstractButton currentControl
     readonly property int doubled: count * 2
 }
 ```
