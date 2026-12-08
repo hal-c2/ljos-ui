@@ -24,4 +24,3 @@ lottiefiles/shape-style/gradient-linear-midpoint.json gradient-fill: the stops b
 lottiefiles/shape-style/winding-evenodd.json even-odd: drawn right, but its path direction d: 2 is outside the 1.0.1 schema
 lottiefiles/shape-style/winding-nonzero.json even-odd: drawn right, but its path direction d: 2 is outside the 1.0.1 schema
 lottiefiles/shapes/star-round.json polystar: star roundness is ignored, tips stay sharp
-lottiefiles/transform/group-skew-axis.json skew: the skew axis is applied with the wrong sign or angle
