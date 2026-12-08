@@ -200,6 +200,7 @@ module Ljos.Blocks
 
 module Ljos.Controls
 	AbstractButton QtQuick.Templates.AbstractButton
+	AbstractControl QtQuick.Templates.Control
 	ApplicationWindow Ljos/Controls/ApplicationWindow.qml
 	BusyIndicator Ljos/Controls/BusyIndicator.qml
 	Button Ljos/Controls/Button.qml
@@ -542,6 +543,7 @@ module Ljos.Controls
 
 module Ljos.Controls.Basic
 	AbstractButton QtQuick.Templates.AbstractButton
+	AbstractControl QtQuick.Templates.Control
 	ApplicationWindow QtQuick/Controls/Basic/ApplicationWindow.qml
 	BusyIndicator QtQuick/Controls/Basic/BusyIndicator.qml
 	Button QtQuick/Controls/Basic/Button.qml
@@ -3363,8 +3365,8 @@ module QtQml.Models
 		prop model QtQml.var named
 		prop delegate QtQml.Component named pointer
 		prop count QtQml.int named readonly
-		prop items QtQml.QtObject named pointer readonly
-		prop persistedItems QtQml.QtObject named pointer readonly
+		prop items QtQml.Models.DelegateModelGroup named pointer readonly
+		prop persistedItems QtQml.Models.DelegateModelGroup named pointer readonly
 		prop groups QtQml.var named list
 		prop filterOnGroup QtQml.string named reset
 		prop parts QtQml.QtObject named pointer readonly
