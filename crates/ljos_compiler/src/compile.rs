@@ -1363,7 +1363,9 @@ impl<'t, 'a, 'p, O: TypeOracle> Compiler<'t, 'a, 'p, O> {
         self.def_mut(at).properties.push(PropertyDecl {
             name: name.clone(),
             ty,
-            is_list: type_name.is_list && !module_typed,
+            // `list<Logic.Row>` is a `list<var>`, so that given nothing it is
+            // an empty list, as `list<string>` is, and not `undefined`.
+            is_list: type_name.is_list,
             is_default: declaration.is_default,
             is_readonly: declaration.is_readonly,
             is_required: declaration.is_required,
@@ -1378,8 +1380,8 @@ impl<'t, 'a, 'p, O: TypeOracle> Compiler<'t, 'a, 'p, O> {
 
     /// Whether a type written `parts` at `at` is one a TypeScript module the
     /// file imports exports (`Logic.Row`). Such a type is the checker's
-    /// only: the run time holds the value as a `var`, so the type costs
-    /// nothing once the file is checked.
+    /// only: the run time holds the value as a `var` (a list of such as a
+    /// `list<var>`), so the type costs nothing once the file is checked.
     fn module_typed(&self, parts: &[&str], at: u32) -> bool {
         let [namespace, _] = parts else {
             // `Filter` of `import { type Filter } from "./logic.lts"`, unless
