@@ -299,7 +299,8 @@ The phase-1 slice (`crates/ljos_quick/src/ljos_ui.rs`):
   exported as it is: `Image`, `Flickable`, `Window` and `Screen` (with
   `Screen.points`, §4.3), `TextInput` and its validators, `TextEdit`,
   `TextMetrics`, `FontMetrics`, `Shortcut`, `DropArea`, `FrameAnimation`,
-  `RectangularShadow`, `MultiEffect`, the enum `MotionPreference`, and the
+  `RectangularShadow`, `MultiEffect`, `ShaderEffect` with its
+  `ShaderEffectSource` and `GridMesh`, the enum `MotionPreference`, and the
   attached `Keys` (with its `KeyEvent`), `Accessible`, `LayoutMirroring`
   and `ViewTransition`, which tells a `Transition` of a view or an
   arrangement the child it moves. DECISION: a `Window`
@@ -1845,6 +1846,7 @@ renames are theirs: they follow when those types are in `Ljos.Ui`.
 | `Qt.labs.platform`, `StandardPaths` | `Ljos.Platform` | mechanical |
 | `WorkerScript` | `Worker` (`Ljos.Core`, §4.28) | DECISION: kept as Qt's type, which a `.qml` file goes on using; a `.ljos` file writes `Worker`, whose module is typed. Not mechanical: a `.mjs` worker answers through `WorkerScript.sendMessage` and the module through what `onMessage` returns, so the port is by hand |
 | `Canvas`, `Shape` | the same | none; `QtQuick.Shapes` import lowered (§4.2) |
+| `ShaderEffect`, `ShaderEffectSource`, `GridMesh` | the same | none; a shader's uniforms stay its properties, and `status` (`ShaderEffect.Compiled`, `ShaderEffect.Error`) with `log` is what a file reads to show something else where the shader did not compile |
 | `QtQuick.Controls.Basic` | `Ljos.Controls.Basic` | mechanical, for the controls the module has (§4.16) |
 | `QtQuick.Controls` | `Ljos.Controls.Basic`; `Ljos.Controls` by hand | mechanical to `Ljos.Controls.Basic` where the program starts with Basic, so the look stays; kept with another style. A port by hand (docs, examples) takes `Ljos.Controls`, which has every control Basic has (§4.16) |
 | `QtQuick.Controls.Material`, `.Fusion`, `.Universal`, `.macOS` | — | DECISION: kept (a style's own API) |
@@ -3643,7 +3645,7 @@ cannot read says so in its name, and so does a component that Qt cannot.
   file `.qml`, and migrate names the import: what the file names of it is
   a person's to rewrite. One imported under a name (`import QtQuick as
   Q`) is taken out with the name when each `Q.Name` the file says is the
-  same type in a Ljós module it imports; where one is not (`Q.ShaderEffect`,
+  same type in a Ljós module it imports; where one is not (`Q.AnchorAnimation`,
   which Ljós's API has not yet), the file stays `.qml` and migrate names
   that type. A file is written for Ljós when it imports `Ljos.Ui`, or
   only modules of Ljós's API (a singleton of `Ljos.Core`, a file of
@@ -4822,7 +4824,7 @@ reason says which and to what.
 | A module of the project whose types are native (C++ with no QML file here) | Kept while its types are not described to the pass |
 | A module of the project imported under a name (`import Gauges as G`) | Kept until the pass follows a qualified type |
 | A module of Qt's imported under a name whose uses cannot lose it (`Item` beside `Q.Item`, `Q` read as a value, `Name` another type without `Q.`; §6.1) | Kept until the author writes the file one way; the reason says which use |
-| A file in Ljós's API names a type of Qt's under an import's name (`Q.ShaderEffect`) that Ljós's API has not, has as a type of its own (`Q.Rectangle`), or has in a module the file does not import (`Q.Timer`, `Ljos.Core`'s) | Kept, `ljos migrate` naming the type; lowered once the API has it, or once a person writes Ljós's type (#788) |
+| A file in Ljós's API names a type of Qt's under an import's name (`Q.AnchorAnimation`) that Ljós's API has not, has as a type of its own (`Q.Rectangle`), or has in a module the file does not import (`Q.Timer`, `Ljos.Core`'s) | Kept, `ljos migrate` naming the type; lowered once the API has it, or once a person writes Ljós's type (#788) |
 | A Ljós module beside Qt's that has a type of its own under one of Qt's names (`Ljos.Ui` or `Ljos.Layout` beside `QtQuick`); `Ljos.Core` beside it is merged into the lowered imports | Kept until the author writes the file one way |
 | A file in Ljós's API binds on the file's type a name lowering renames (`color` on a `Rectangle`) | Lowered with that binding renamed to Ljós's name (`fill`) by hand, as the reason says |
 | `createQmlObject` read off something other than `Qt`, or `Qt.createComponent` with a mode, a parent or a module | Kept. `Qt.createQmlObject(t, p, place)` is `Component.createFromText`; its text runs as written, and is lowered only if the pass runs at that call too (M5) |
