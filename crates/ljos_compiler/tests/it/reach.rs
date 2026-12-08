@@ -423,7 +423,7 @@ fn a_format_set_through_an_alias_is_the_texts() {
         ("Main.qml", "import QtQuick\n\nLabel {\n    format: 3\n}\n"),
         label,
     ]);
-    assert_eq!(needs(&analysis), [Need::Markdown]);
+    assert_eq!(needs(&analysis), [Need::Markdown, Need::Monospace]);
     let (analysis, _) = analyse(&[
         (
             "Main.qml",
@@ -465,9 +465,9 @@ fn a_format_a_binding_object_sets_is_its_targets() {
         analyse(&[("Main.qml", text.as_str())]).0
     };
     let markdown = main("Binding { target: label; property: \"textFormat\"; value: 3 }");
-    assert_eq!(needs(&markdown), [Need::Markdown]);
+    assert_eq!(needs(&markdown), [Need::Markdown, Need::Monospace]);
     let on = main("Text {\n        Binding on textFormat { value: 3 }\n    }");
-    assert_eq!(needs(&on), [Need::Markdown]);
+    assert_eq!(needs(&on), [Need::Markdown, Need::Monospace]);
     let computed = main("Binding { target: label; property: \"textFormat\"; value: chosen }");
     assert!(
         computed.reach.needs.is_empty(),
@@ -496,7 +496,10 @@ fn a_format_a_state_sets_on_a_target_not_known_may_be_markdown() {
         );
         analyse(&[("Main.qml", text.as_str())]).0
     };
-    assert_eq!(needs(&main("textFormat: 3")), [Need::Markdown]);
+    assert_eq!(
+        needs(&main("textFormat: 3")),
+        [Need::Markdown, Need::Monospace]
+    );
     let computed = main("textFormat: chosen");
     assert!(
         computed.reach.needs.is_empty(),
@@ -519,13 +522,13 @@ fn a_computed_address_of_a_markdown_file_needs_the_reader() {
         "Main.qml",
         "import QtQuick\n\nTextEdit {\n    textDocument.source: \"docs/intro.md\"\n}\n",
     )]);
-    assert_eq!(needs(&written), [Need::Markdown]);
+    assert_eq!(needs(&written), [Need::Markdown, Need::Monospace]);
     let (analysis, _) = analyse(&[(
         "Main.qml",
         "import QtQuick\n\nTextEdit {\n    property string page: \"intro\"\n    \
          textDocument.source: \"docs/\" + page + \".md\"\n}\n",
     )]);
-    assert_eq!(needs(&analysis), [Need::Markdown]);
+    assert_eq!(needs(&analysis), [Need::Markdown, Need::Monospace]);
 }
 
 #[test]
