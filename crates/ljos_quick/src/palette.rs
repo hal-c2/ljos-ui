@@ -11,7 +11,8 @@
 //! (`ljos_controls::inherit`, `palette-system-accent.feature`).
 //!
 //! Every item has the group, and an item that sets none of its colours
-//! has no palette of its own, only a pointer ([`crate::Item::palette`]).
+//! has no palette of its own, only a pointer ([`crate::Item::palette`]),
+//! and reads the colours of its [`Look`]: a style's, in a colour scheme.
 //! Which colour an item has where nobody set one is the controls' business
 //! (`ljos_controls::inherit`): it says so through [`set_role_reset`] and
 //! [`set_on_item_palette`].
@@ -28,6 +29,7 @@
 //! `features/controls/palette-assign.feature`).
 
 use std::cell::Cell;
+use std::sync::OnceLock;
 
 use ljos_engine::{
     Color, Cx, Engine, EngineError, LjosObject, MetaObject, ObjectFlags, ObjectId, PropIndex,
@@ -83,7 +85,7 @@ pub fn has_own(engine: &Engine, item: ObjectId) -> bool {
 }
 
 /// Whether a group of the item's palette was ever written: until then its
-/// groups are Basic's.
+/// groups are its look's ([`Look`]).
 pub fn has_groups(engine: &Engine, item: ObjectId) -> bool {
     engine
         .with(item, |i: &crate::Item| {
@@ -239,15 +241,87 @@ pub struct Palette {
     pub window_text: Color,
     /// The colours of a control in an active window; what `palette.button`
     /// reads there unless it is not enabled. Made when first written: most
-    /// palettes never are, and read Basic's colours until then.
-    #[ljos(group, lazy = active_group, reset)]
+    /// palettes never are, and read the style's colours until then.
+    #[ljos(group, lazy, unset = enabled_unset, reset)]
     pub active: Option<Box<ColorGroup>>,
     /// In a window that is not active.
-    #[ljos(group, lazy = active_group, reset)]
+    #[ljos(group, lazy, unset = enabled_unset, reset)]
     pub inactive: Option<Box<ColorGroup>>,
     /// Of a control that is not enabled.
-    #[ljos(group, lazy = disabled_group, reset)]
+    #[ljos(group, lazy, unset = disabled_unset, reset)]
     pub disabled: Option<Box<ColorGroup>>,
+    /// Whose colours the groups nobody wrote read.
+    #[ljos(skip)]
+    pub look: Look,
+}
+
+/// Which colours a palette reads where nobody set one: a style's, in the
+/// colour scheme shown. Which one that is is the controls' business
+/// (`ljos_controls::inherit`), which tells each item ([`set_look`]); an
+/// item nobody told reads Basic's light ones.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Look {
+    /// The Fusion style's ([`FUSION_ROLES`]) and not Basic's ([`ROLES`]).
+    pub fusion: bool,
+    /// The dark ones.
+    pub dark: bool,
+}
+
+impl Look {
+    /// The style's roles.
+    pub fn roles(self) -> &'static [Role; ROLE_COUNT] {
+        if self.fusion { &FUSION_ROLES } else { &ROLES }
+    }
+
+    fn at(self) -> usize {
+        usize::from(self.fusion) * 2 + usize::from(self.dark)
+    }
+
+    /// The palette nobody set a colour of: one per look, made once, so an
+    /// item that sets none pays for no palette whatever the scheme.
+    pub fn palette(self) -> &'static Palette {
+        static ALL: [OnceLock<Palette>; 4] = [const { OnceLock::new() }; 4];
+        ALL[self.at()].get_or_init(|| palette_of(self))
+    }
+
+    fn group(self, enabled: bool) -> &'static ColorGroup {
+        static ALL: [[OnceLock<ColorGroup>; 2]; 4] = [const { [const { OnceLock::new() }; 2] }; 4];
+        ALL[self.at()][usize::from(enabled)].get_or_init(|| group_of(self, enabled))
+    }
+}
+
+/// What an item's palette reads before anything set one of its colours.
+pub(crate) fn item_unset(item: &crate::Item) -> &'static Palette {
+    item.palette_look.palette()
+}
+
+fn enabled_unset(palette: &Palette) -> &'static ColorGroup {
+    palette.look.group(true)
+}
+
+fn disabled_unset(palette: &Palette) -> &'static ColorGroup {
+    palette.look.group(false)
+}
+
+/// Which colours `item` reads where nobody set one, and its palette's
+/// groups too where it has a palette. Says whether that changed; what
+/// observes the colours is not told ([`Engine::notify`]).
+pub fn set_look(engine: &Engine, item: ObjectId, look: Look) -> bool {
+    engine
+        .with_mut(item, |i: &mut crate::Item| {
+            if let Some(p) = i.palette.as_mut() {
+                p.look = look;
+            }
+            std::mem::replace(&mut i.palette_look, look) != look
+        })
+        .unwrap_or(false)
+}
+
+/// Which colours `item` reads where nobody set one.
+pub fn look_of(engine: &Engine, item: ObjectId) -> Look {
+    engine
+        .with(item, |i: &crate::Item| i.palette_look)
+        .unwrap_or_default()
 }
 
 /// How many colour roles a palette has.
@@ -404,46 +478,51 @@ pub const FUSION_ROLES: [Role; ROLE_COUNT] = [
 
 impl Default for Palette {
     fn default() -> Self {
-        let c = |i: usize| ROLES[i].active;
-        Palette {
-            accent: c(0),
-            alternate_base: c(1),
-            base: c(2),
-            bright_text: c(3),
-            button: c(4),
-            button_text: c(5),
-            dark: c(6),
-            highlight: c(7),
-            highlighted_text: c(8),
-            light: c(9),
-            link: c(10),
-            link_visited: c(11),
-            mid: c(12),
-            midlight: c(13),
-            placeholder_text: c(14),
-            shadow: c(15),
-            text: c(16),
-            tool_tip_base: c(17),
-            tool_tip_text: c(18),
-            window: c(19),
-            window_text: c(20),
-            active: None,
-            inactive: None,
-            disabled: None,
-        }
+        palette_of(Look::default())
+    }
+}
+
+/// The colours of `look` where nobody set one, its groups unmade.
+fn palette_of(look: Look) -> Palette {
+    let c = |i: usize| look.roles()[i].colour(look.dark, true);
+    Palette {
+        accent: c(0),
+        alternate_base: c(1),
+        base: c(2),
+        bright_text: c(3),
+        button: c(4),
+        button_text: c(5),
+        dark: c(6),
+        highlight: c(7),
+        highlighted_text: c(8),
+        light: c(9),
+        link: c(10),
+        link_visited: c(11),
+        mid: c(12),
+        midlight: c(13),
+        placeholder_text: c(14),
+        shadow: c(15),
+        text: c(16),
+        tool_tip_base: c(17),
+        tool_tip_text: c(18),
+        window: c(19),
+        window_text: c(20),
+        active: None,
+        inactive: None,
+        disabled: None,
+        look,
     }
 }
 
 impl Default for ColorGroup {
     fn default() -> Self {
-        active_group()
+        group_of(Look::default(), true)
     }
 }
 
-/// Basic's colours in a light colour scheme, for a control that is enabled
-/// or not.
-fn group_of(enabled: bool) -> ColorGroup {
-    let c = |i: usize| ROLES[i].colour(false, enabled);
+/// A group's colours in `look`, for a control that is enabled or not.
+fn group_of(look: Look, enabled: bool) -> ColorGroup {
+    let c = |i: usize| look.roles()[i].colour(look.dark, enabled);
     ColorGroup {
         accent: c(0),
         alternate_base: c(1),
@@ -467,14 +546,6 @@ fn group_of(enabled: bool) -> ColorGroup {
         window: c(19),
         window_text: c(20),
     }
-}
-
-fn active_group() -> ColorGroup {
-    group_of(true)
-}
-
-fn disabled_group() -> ColorGroup {
-    group_of(false)
 }
 
 /// The properties of the roles on a type that has a `palette` group, in
