@@ -70,7 +70,7 @@ You do not always need a `ListModel`. You can pass simpler values directly as a 
 
 - A number `N` is a model of `N` rows whose `modelData` runs from `0` to `N - 1`.
 - An array gives one row per element, and a string gives one row per character.
-- A list of `QtObject` items is a model whose rows are those objects; each property of an item is a role of its row, and changing the property updates the delegate.
+- A list of `Object` items is a model whose rows are those objects; each property of an item is a role of its row, and changing the property updates the delegate.
 - An array of plain JavaScript objects gives each delegate `modelData` (so `modelData.n` reads a member, whilst `model.n` is `undefined`), or you can declare `required property` members matching the object keys.
 
 ```ljos
