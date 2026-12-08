@@ -412,3 +412,46 @@ fn a_file_a_build_keeps_has_a_modules_address_only_where_an_import_sees_it() {
     opened.sort();
     assert_eq!(opened, named);
 }
+
+#[test]
+fn only_the_context_d_ts_at_the_root_is_read() {
+    // docs/DIALECT.md §5.1: a `context.d.ts` anywhere else is read by no
+    // loader, unless a `context.js` beside it makes it that file's own.
+    let dir = tempfile::tempdir().expect("a temporary directory");
+    let root = dir.path();
+    std::fs::create_dir_all(root.join("parts")).expect("parts");
+    std::fs::create_dir_all(root.join("logic")).expect("logic");
+    let context = "declare const titlesModel: readonly string[];\n";
+    let files = [
+        ("context.d.ts", context),
+        ("parts/context.d.ts", context),
+        ("logic/context.js", "function f() { return 1 }\n"),
+        (
+            "logic/context.d.ts",
+            "export declare function f(): number;\n",
+        ),
+        ("Main.ljos", "import Ljos.Ui\nItem {}\n"),
+    ];
+    for (path, text) in files {
+        std::fs::write(root.join(path), text).expect("write");
+    }
+    let read = |project: &ljos_compiler::Project<Runtime>| {
+        let mut keys: Vec<String> = project.declarations().map(|(k, _)| k.to_owned()).collect();
+        keys.sort_unstable();
+        keys
+    };
+    let want = ["context.d.ts", "logic/context.d.ts"];
+
+    let opened = ljos_compiler::Project::open(root, Runtime::new()).expect("readable");
+    assert_eq!(read(&opened), want, "open");
+
+    let loaded = ljos_compiler::Project::load_roots(&[root], Runtime::new()).expect("readable");
+    assert_eq!(read(&loaded), want, "load_roots");
+
+    let texts: std::collections::BTreeMap<String, String> = files
+        .iter()
+        .map(|(path, text)| ((*path).to_owned(), (*text).to_owned()))
+        .collect();
+    let from_texts = ljos_compiler::Project::load_texts(&texts, None, Runtime::new());
+    assert_eq!(read(&from_texts), want, "load_texts");
+}
