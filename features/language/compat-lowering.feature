@@ -1213,3 +1213,97 @@ Feature: Qt's QML lowered to Ljós's API
         import QtQuick.Effects
         MultiEffect { shadowEnabled: true }
         """
+
+  Rule: A property Ljós's type has as a final member keeps the file
+
+    # Ljós's `Item` holds its geometry, its anchor lines, its focus and its layer as final members, and
+    # a `.ljos` file may not declare a property of such a name on an item (`ljos check`: "Cannot
+    # override FINAL property"). Qt's QML may, where Qt's type does not hold the name as final. Renamed,
+    # the property would have to be renamed in every file that sets or reads it, which the pass cannot
+    # see whole; lowered as written, the file would not compile. So the file stays Qt's and says which
+    # member its declaration meets.
+    @ljos-only @headless
+    Scenario Outline: A property named as a final member of Ljós's Item is not lowered
+      Given the file "app/Facets.qml":
+        """qml
+        import QtQuick
+        Item { property int <name>: 0 }
+        """
+      When the author runs "ljos migrate --write app/Facets.qml"
+      Then the command prints:
+        """
+        kept app/Facets.qml:2:8: it declares `<name>`, which Ljós's `Item` has as a final member: give it another name
+        1 files, 0 lowered, 1 kept
+        """
+      And the file "app/Facets.qml" is:
+        """qml
+        import QtQuick
+        Item { property int <name>: 0 }
+        """
+
+      Examples:
+        | name             |
+        | x                |
+        | y                |
+        | z                |
+        | width            |
+        | height           |
+        | visible          |
+        | opacity          |
+        | parent           |
+        | childrenRect     |
+        | anchors          |
+        | left             |
+        | right            |
+        | top              |
+        | bottom           |
+        | horizontalCenter |
+        | verticalCenter   |
+        | baseline         |
+        | focus            |
+        | activeFocus      |
+        | activeFocusOnTab |
+        | transform        |
+        | layer            |
+
+    # The member is final on every type built on `Item`, whether Ljós's (`Rectangle`) or a file of the
+    # project's, and on an object inside the file as on its root.
+    @ljos-only @headless
+    Scenario: A type built on Item keeps the file that declares one of its final members
+      Given the file "app/Facets.qml":
+        """qml
+        import QtQuick
+        Item { property int count: 0 }
+        """
+      And the file "app/Main.qml":
+        """qml
+        import QtQuick
+        Rectangle {
+          width: 100; height: 100
+          Facets { property real top: 4 }
+        }
+        """
+      When the author runs "ljos migrate --write app/Main.qml"
+      Then the command prints:
+        """
+        kept app/Main.qml:4:12: it declares `top`, which Ljós's `Item` has as a final member: give it another name
+        1 files, 0 lowered, 1 kept
+        """
+
+    # A file that meets no final member is lowered as before, and `ljos check` takes what it wrote.
+    @ljos-only @headless
+    Scenario: A property of a name no final member has is lowered
+      Given the file "app/Facets.qml":
+        """qml
+        import QtQuick
+        Item { property int rightEdge: 0 }
+        """
+      When the author runs "ljos migrate --write app/Facets.qml"
+      Then the command prints:
+        """
+        lowered app/Facets.qml (1 edits)
+        renamed app/Facets.qml to Facets.ljos; files outside . were not looked in
+        1 files, 1 lowered, 0 kept
+        """
+      When the author runs "ljos check app"
+      Then the command exits with status 0
