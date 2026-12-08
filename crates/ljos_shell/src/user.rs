@@ -14,6 +14,7 @@
 //! again; nothing runs while nothing comes.
 
 use std::cell::{Cell, RefCell};
+use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::rc::{Rc, Weak};
 use std::sync::Arc;
@@ -111,6 +112,71 @@ struct Waiting {
     /// Set by the watch: something changed where the first file would
     /// come.
     woke: Arc<AtomicBool>,
+    /// What the waiting source refused, told at the next pump.
+    refusals: Rc<Refusals>,
+    serving: Serving,
+}
+
+/// The asks to read the files again while they are served for the
+/// waiting program: let go with it, as a linked session lets them go when
+/// it is dropped, unless the compiler's layer took them over. Else a
+/// program that drops its shell and keeps its engine leaves a host that
+/// no one pumps, and every ask after it waits for ever.
+struct Serving(Option<Rc<Rereads>>);
+
+impl Serving {
+    /// The layer serves them from here on.
+    fn hand_off(&mut self) {
+        self.0 = None;
+    }
+}
+
+impl Drop for Serving {
+    fn drop(&mut self) {
+        if let Some(rereads) = self.0.take() {
+            rereads.stop_serving();
+        }
+    }
+}
+
+/// Addresses the waiting source refused. The engine asks for a file
+/// from inside whatever loads it, a handler of the application's among
+/// them: what was refused is told at the next pump, once for each
+/// address, as the compiler's layer tells it.
+struct Refusals {
+    queued: RefCell<Vec<String>>,
+    told: RefCell<HashSet<String>>,
+    wake: WakeHook,
+}
+
+impl Refusals {
+    fn refuse(&self, url: &str) {
+        if self.told.borrow_mut().insert(url.to_owned()) {
+            self.queued.borrow_mut().push(url.to_owned());
+            (self.wake)();
+        }
+    }
+
+    fn tell(&self, engine: &Engine, config: &mut UserQml) {
+        let queued = std::mem::take(&mut *self.queued.borrow_mut());
+        for url in queued {
+            // Worded as the compiler's layer words it
+            // (`ljos_compiler::confine::Refusal::Outside`), which this
+            // program does not link: one fault, whichever is there.
+            let message = format!(
+                "refused: {url}: names a place outside the application and its user's directory"
+            );
+            config.tell(
+                engine,
+                &ReloadFault {
+                    file: url,
+                    line: 0,
+                    column: 0,
+                    message,
+                },
+            );
+        }
+    }
 }
 
 /// The watch kept while the user has no file.
@@ -227,10 +293,16 @@ impl UserShared {
             mut config,
             slot,
             wake,
+            refusals,
+            mut serving,
             ..
         } = *waiting;
+        refusals.tell(engine, &mut config);
         match compiler(engine) {
             Ok(layer) => {
+                // Before it starts: it serves the asks itself, and what
+                // it serves stays.
+                serving.hand_off();
                 let mut run = layer.start(
                     engine,
                     UserStart {
@@ -257,9 +329,8 @@ impl UserShared {
                     // as one that failed, which lets its loaders go; a
                     // later one is answered at once, as where no host
                     // reads, and its loader tries its source again.
-                    let rereads = Rereads::of(engine);
-                    rereads.stop_serving();
-                    rereads.answered(engine, Reread::Failed);
+                    drop(serving);
+                    Rereads::of(engine).answered(engine, Reread::Failed);
                 }
                 false
             }
@@ -304,6 +375,10 @@ impl UserShared {
         let Phase::Waiting(waiting) = &mut *phase else {
             return None;
         };
+        let Waiting {
+            refusals, config, ..
+        } = &mut **waiting;
+        refusals.tell(engine, config);
         let asked = waiting.config.reads() && Rereads::of(engine).take_asked();
         let woke = waiting.woke.swap(false, Ordering::AcqRel);
         if !asked && !woke {
@@ -344,6 +419,32 @@ impl UserShared {
         }
     }
 
+    /// The roots the application put in its window in place of the one
+    /// shown: each `(old, new)` shown, in turn, `last` shown in the end,
+    /// and `gone` destroyed. A root a reload would replace that went is
+    /// followed to what took its place, else a reload would replace a
+    /// root that is no more, and leave the one shown.
+    fn roots_swapped(&self, last: ObjectId, shown: &[(ObjectId, ObjectId)], gone: &[ObjectId]) {
+        let Ok(mut phase) = self.phase.try_borrow_mut() else {
+            return;
+        };
+        let root = match &*phase {
+            Phase::Running(run) => run.root(),
+            Phase::Waiting(_) | Phase::Off => self.root.get(),
+        };
+        let Some(root) = root else {
+            return;
+        };
+        let now = standing(root, last, shown, gone);
+        if now == root {
+            return;
+        }
+        self.root.set(Some(now));
+        if let Phase::Running(run) = &mut *phase {
+            run.set_root(now);
+        }
+    }
+
     fn reloads(&self) -> u64 {
         match &*self.phase.borrow() {
             Phase::Running(run) => run.reloads(),
@@ -370,11 +471,19 @@ impl Waiting {
             .iter()
             .map(|d| std::path::absolute(d).unwrap_or_else(|_| d.clone()))
             .collect();
+        let refusals = Rc::new(Refusals {
+            queued: RefCell::new(Vec::new()),
+            told: RefCell::new(HashSet::new()),
+            wake: Arc::clone(&wake),
+        });
         // The engine's source stays the slot from now on: the compiler's
         // source goes into it, and what the engine loaded is kept.
         let slot = SourceSlot::new(WaitingSource {
             pack: pack.clone(),
             loads,
+            user_root: std::path::absolute(config.path())
+                .unwrap_or_else(|_| config.path().to_owned()),
+            refusals: Rc::clone(&refusals),
             user: Rc::downgrade(user),
             engine: engine.downgrade(),
         });
@@ -387,10 +496,14 @@ impl Waiting {
         // in any program that waits, and the user's files then come in
         // as a reload of what runs.
         ljos_quick::reload_state::prepare(engine);
-        if config.reads() {
+        let serving = if config.reads() {
             // Asks are taken only where the files are read again.
-            Rereads::of(engine).serve(Arc::clone(&wake));
-        }
+            let rereads = Rereads::of(engine);
+            rereads.serve(Arc::clone(&wake));
+            Serving(Some(rereads))
+        } else {
+            Serving(None)
+        };
         // DECISION: a text compiled while the program runs
         // (`Qt.createQmlObject`) brings the compiler too, though the user
         // has no file yet: it is the only thing that compiles one.
@@ -405,6 +518,8 @@ impl Waiting {
             wake,
             watch: None,
             woke: Arc::new(AtomicBool::new(false)),
+            refusals,
+            serving,
         };
         waiting.rearm(engine);
         waiting
@@ -458,11 +573,19 @@ impl Waiting {
         });
         match made {
             Ok(fs) => {
+                // What came between the look for the target and the watch
+                // is seen by neither: a directory made on the way down, a
+                // first file written in it.
+                let missed = missed(&root, &target, on_dir, self.config.reads_theme());
                 self.watch = Some(FirstFileWatch {
                     _fs: fs,
                     target,
                     gone,
                 });
+                if missed {
+                    self.woke.store(true, Ordering::Release);
+                    (self.wake)();
+                }
             }
             Err(e) => {
                 let why = format!("cannot watch {}: {e}", target.display());
@@ -470,6 +593,38 @@ impl Waiting {
             }
         }
     }
+}
+
+/// What stands for `root` after swaps of roots: `root` while it lasts,
+/// else the root that took its place (`shown`, each `(old, new)` in
+/// turn), else `last`, the root shown in the end. A root the swaps
+/// destroyed without one in its place (the window of one that stood for
+/// it) gives way to what the window shows.
+fn standing(
+    root: ObjectId,
+    last: ObjectId,
+    shown: &[(ObjectId, ObjectId)],
+    gone: &[ObjectId],
+) -> ObjectId {
+    let mut at = root;
+    // Each swap is followed once at most.
+    for _ in 0..=shown.len() {
+        if !gone.contains(&at) {
+            return at;
+        }
+        match shown.iter().find(|(old, _)| *old == at) {
+            Some(&(_, new)) => at = new,
+            None => return last,
+        }
+    }
+    last
+}
+
+/// Whether a watch put on `target` for the user's directory `root` came
+/// too late: the directory nearer it is there now, or (on the directory
+/// itself) a first file is.
+fn missed(root: &Path, target: &Path, on_dir: bool, theme: bool) -> bool {
+    root.ancestors().find(|p| p.is_dir()) != Some(target) || (on_dir && has_user_file(root, theme))
 }
 
 /// The engine's layer that reads a user's files: the program's own, or
@@ -506,7 +661,11 @@ fn fault(message: String) -> ReloadFault {
 /// The texts' compiler while the compiler is not there: the first text
 /// brings it, and is compiled by what it installs.
 fn waiting_texts(user: Weak<UserShared>, engine: WeakEngine) -> ComponentTextCompiler {
-    Rc::new(move |text: ComponentText<'_>| {
+    // Its own address, only compared: a layer that starts and leaves
+    // this one in place would have it call itself for ever.
+    let me = Rc::new(Cell::new(std::ptr::null::<()>()));
+    let this = Rc::clone(&me);
+    let compiler: ComponentTextCompiler = Rc::new(move |text: ComponentText<'_>| {
         let unloaded = |message: String| {
             vec![ComponentTextError {
                 line: 0,
@@ -529,9 +688,12 @@ fn waiting_texts(user: Weak<UserShared>, engine: WeakEngine) -> ComponentTextCom
         // The layer put its own in place of this one as it started.
         let compile = engine
             .component_text_compiler()
+            .filter(|c| !std::ptr::addr_eq(Rc::as_ptr(c), this.get()))
             .ok_or_else(|| unloaded("the compiler installed no texts' compiler".to_owned()))?;
         compile(text)
-    })
+    });
+    me.set(Rc::as_ptr(&compiler).cast::<()>());
+    compiler
 }
 
 /// The application's files while the compiler is not there. A file the
@@ -541,6 +703,9 @@ struct WaitingSource {
     pack: MapSource,
     /// [`UserQml::loads_from_dirs`], absolute.
     loads: Rc<[PathBuf]>,
+    /// The user's directory, absolute.
+    user_root: PathBuf,
+    refusals: Rc<Refusals>,
     user: Weak<UserShared>,
     engine: WeakEngine,
 }
@@ -568,7 +733,33 @@ impl WaitingSource {
         let slot = user.slot.borrow().upgrade()?;
         Some(SlotSource(slot))
     }
+
+    /// Why the file `key` is not loaded when the pack lacks it: a file on
+    /// the disk that is neither under the user's directory nor under one
+    /// the application loads from is refused, as the compiler's layer
+    /// refuses it. Else the engine finds nothing, and says so.
+    fn missing(&self, key: &str) -> Option<String> {
+        if self.pack.contains(key) {
+            return None;
+        }
+        let url = self.pack.url(key);
+        let path = ljos_engine::url_path(&url)?;
+        if !self.outside(&path) || !path.is_file() {
+            return None;
+        }
+        self.refusals.refuse(&url);
+        Some(REFUSED_WHY.to_owned())
+    }
+
+    fn outside(&self, path: &Path) -> bool {
+        !path.starts_with(&self.user_root) && !self.loads.iter().any(|dir| path.starts_with(dir))
+    }
 }
+
+/// Why a refused address is not loaded, after it, as the compiler's layer
+/// says it. It does not end in "No such file", which would have the
+/// engine read the file from the disk.
+const REFUSED_WHY: &str = "refused: not a file of the application or of its user's directory";
 
 impl ComponentSource for WaitingSource {
     fn load(&self, key: &str) -> Option<Arc<CompiledFile>> {
@@ -588,7 +779,7 @@ impl ComponentSource for WaitingSource {
     fn failure(&self, key: &str) -> Option<String> {
         match self.started(key, None) {
             Some(source) => source.failure(key),
-            None => self.pack.failure(key),
+            None => self.pack.failure(key).or_else(|| self.missing(key)),
         }
     }
 
@@ -605,9 +796,22 @@ impl ComponentSource for WaitingSource {
     }
 
     fn on_disk(&self, key: &str, url: &str) -> OnDisk {
-        match self.started(key, Some(url)) {
-            Some(source) => source.on_disk(key, url),
-            None => self.pack.on_disk(key, url),
+        if let Some(source) = self.started(key, Some(url)) {
+            return source.on_disk(key, url);
+        }
+        // Nothing is read from the disk, as once the compiler is there:
+        // the engine would compile what it read with the texts' compiler,
+        // which brings the compiler for it. A user's file comes through
+        // the compiler's layer, and a file of a directory the application
+        // loads from through `started`.
+        match self.pack.on_disk(key, url) {
+            OnDisk::Read(path) => {
+                if self.outside(&path) && path.is_file() {
+                    self.refusals.refuse(url);
+                }
+                OnDisk::Missing(path)
+            }
+            other => other,
         }
     }
 
@@ -736,6 +940,19 @@ impl ReloadHost for ViewHost<'_> {
 }
 
 impl<M> ShellApp<M> {
+    /// The roots [`swap_roots`](Self::swap_roots) swapped, for the user's
+    /// files.
+    pub(crate) fn user_roots_swapped(
+        &self,
+        last: ObjectId,
+        shown: &[(ObjectId, ObjectId)],
+        gone: &[ObjectId],
+    ) {
+        if let Some(User { shared }) = &self.user {
+            shared.roots_swapped(last, shown, gone);
+        }
+    }
+
     /// How many saves of the user's files were applied; None without a
     /// user's directory.
     pub fn user_reloads(&self) -> Option<u64> {
@@ -909,6 +1126,214 @@ mod tests {
             !rereads.ask(),
             "nothing reads the files: a later ask is answered at once"
         );
+        let _ = engine.take_log();
+    }
+
+    /// A compiler's layer that compiles nothing: what each start was,
+    /// and the root it was given.
+    #[derive(Default)]
+    struct Layer {
+        starts: Rc<Cell<u32>>,
+        root: Rc<Cell<Option<ObjectId>>>,
+    }
+
+    struct Run {
+        root: Rc<Cell<Option<ObjectId>>>,
+    }
+
+    impl UserLayer for Layer {
+        fn start(&self, _: &Engine, _: UserStart) -> Box<dyn UserRun> {
+            self.starts.set(self.starts.get() + 1);
+            Box::new(Run {
+                root: Rc::clone(&self.root),
+            })
+        }
+    }
+
+    impl UserRun for Run {
+        fn pump(&mut self, _: &Engine, _: &dyn Clock, _: &mut dyn ReloadHost) {}
+
+        fn set_root(&mut self, root: ObjectId) {
+            self.root.set(Some(root));
+        }
+
+        fn root(&self) -> Option<ObjectId> {
+            self.root.get()
+        }
+
+        fn read_again(&mut self, _: &Engine) {}
+
+        fn reloads(&self) -> u64 {
+            0
+        }
+
+        fn is_active(&self) -> bool {
+            false
+        }
+
+        fn as_any_mut(&mut self) -> &mut dyn std::any::Any {
+            self
+        }
+    }
+
+    type Told = Rc<RefCell<Vec<(String, String)>>>;
+
+    fn telling(config: UserQml) -> (UserQml, Told) {
+        let told = Told::default();
+        let config = config.on_fault({
+            let told = Rc::clone(&told);
+            move |f| told.borrow_mut().push((f.file.clone(), f.message.clone()))
+        });
+        (config, told)
+    }
+
+    #[test]
+    fn a_file_outside_the_application_and_its_users_directory_is_refused_while_waiting() {
+        let root = tempfile::tempdir().expect("a directory");
+        let (users, plugins) = (root.path().join("user"), root.path().join("plugins"));
+        std::fs::create_dir_all(&users).expect("made");
+        std::fs::create_dir_all(&plugins).expect("made");
+        let elsewhere = root.path().join("Elsewhere.qml");
+        std::fs::write(&elsewhere, LIGHT).expect("written");
+        let engine = engine();
+        let (config, told) = telling(UserQml::dir(&users).watch(false).loads_from(&plugins));
+        let (wake, _woke) = wake();
+        let user = UserShared::begin(&engine, compiled(&[("Main", LIGHT)]), config, wake);
+        assert!(matches!(&*user.phase.borrow(), Phase::Waiting(_)));
+        // A compiler a set's module installed: a file read from the disk
+        // would be compiled by it.
+        let layer = Rc::new(Layer::default());
+        UserLayers::of(&engine).install(Rc::clone(&layer) as Rc<dyn UserLayer>);
+
+        let url = ljos_engine::file_url(&elsewhere);
+        for _ in 0..2 {
+            let made = engine.create_from_url(&url, None, Vec::new());
+            let why = made.expect_err("refused").to_string();
+            assert!(why.contains("refused"), "{why}");
+            user.pump(&engine, &SystemClock::new(), &mut Shown::default());
+        }
+
+        assert_eq!(layer.starts.get(), 0, "the compiler was not brought");
+        assert!(matches!(&*user.phase.borrow(), Phase::Waiting(_)));
+        let told = told.borrow();
+        assert_eq!(told.len(), 1, "told once: {told:?}");
+        assert_eq!(told[0].0, url);
+        assert!(
+            told[0].1.starts_with("refused: ") && told[0].1.contains("Elsewhere.qml"),
+            "{told:?}"
+        );
+        let _ = engine.take_log();
+    }
+
+    #[test]
+    fn a_waiting_program_dropped_stops_serving_asks_and_one_that_starts_hands_them_on() {
+        let dir = tempfile::tempdir().expect("a directory");
+        let config = || UserQml::dir(dir.path()).watch(false).reads_when_asked(true);
+        let pack = || compiled(&[("Main", LIGHT)]);
+
+        let engine = engine();
+        let user = UserShared::begin(&engine, pack(), config(), wake().0);
+        let rereads = Rereads::of(&engine);
+        assert!(rereads.is_served());
+        drop(user);
+        assert!(!rereads.is_served(), "an ask is answered at once");
+
+        let engine = self::engine();
+        let user = UserShared::begin(&engine, pack(), config(), wake().0);
+        UserLayers::of(&engine).install(Rc::new(Layer::default()));
+        assert!(user.start(&engine));
+        let rereads = Rereads::of(&engine);
+        assert!(rereads.is_served(), "the layer serves them");
+        drop(user);
+        assert!(rereads.is_served(), "they are the layer's");
+    }
+
+    #[test]
+    fn a_compiler_that_leaves_the_waiting_texts_compiler_in_place_is_told_not_called_again() {
+        let dir = tempfile::tempdir().expect("a directory");
+        let engine = engine();
+        let user = UserShared::begin(
+            &engine,
+            compiled(&[("Main", LIGHT)]),
+            UserQml::dir(dir.path()).watch(false),
+            wake().0,
+        );
+        let layer = Rc::new(Layer::default());
+        UserLayers::of(&engine).install(Rc::clone(&layer) as Rc<dyn UserLayer>);
+        let compile = engine
+            .component_text_compiler()
+            .expect("the waiting program's texts' compiler");
+        let errors = compile(ComponentText {
+            key: "Main",
+            url: "Main.qml",
+            text: LIGHT,
+        })
+        .expect_err("nothing compiles it");
+        assert!(
+            errors[0].message.contains("installed no texts' compiler"),
+            "{errors:?}"
+        );
+        assert_eq!(layer.starts.get(), 1);
+        assert!(matches!(&*user.phase.borrow(), Phase::Running(_)));
+    }
+
+    #[test]
+    fn a_watch_put_after_the_directory_or_its_first_file_came_looks_again() {
+        let root = tempfile::tempdir().expect("a directory");
+        let users = root.path().join("a/user");
+        assert!(!missed(&users, root.path(), false, false), "nothing came");
+        std::fs::create_dir_all(&users).expect("made");
+        assert!(
+            missed(&users, root.path(), false, false),
+            "the directory came: the watch goes on it"
+        );
+        assert!(!missed(&users, &users, true, false), "it is empty");
+        std::fs::write(users.join("Main.qml"), USERS).expect("written");
+        assert!(missed(&users, &users, true, false), "its first file came");
+    }
+
+    #[test]
+    fn a_root_put_in_place_of_the_one_a_reload_replaces_is_what_it_replaces_from_then() {
+        let dir = tempfile::tempdir().expect("a directory");
+        let engine = engine();
+        let layer = Rc::new(Layer::default());
+        UserLayers::of(&engine).install(Rc::clone(&layer) as Rc<dyn UserLayer>);
+        let user = UserShared::begin(
+            &engine,
+            compiled(&[("Main", LIGHT)]),
+            UserQml::dir(dir.path()).watch(false),
+            wake().0,
+        );
+        // What a layer started before the root is made does.
+        engine.set_component_source(compiled(&[("Main", LIGHT)]));
+        let made = || {
+            engine
+                .create_from_url("Main", None, Vec::new())
+                .expect("a root")
+        };
+        let (first, second) = (made(), made());
+        if let Phase::Running(run) = &mut *user.phase.borrow_mut() {
+            run.set_root(first);
+        }
+        let swaps = ljos_quick::roots::RootSwaps::of(&engine);
+        swaps.shows(&engine, None, first);
+        ljos_quick::roots::replace_root(&engine, first, second).expect("asked");
+        let mut shown = Vec::new();
+        let (last, gone) = swaps.swap_in(&engine, first, &mut |old, new| {
+            shown.push((old, new));
+            true
+        });
+        assert_eq!(last, second);
+        assert!(gone.contains(&first), "{gone:?}");
+
+        user.roots_swapped(last, &shown, &gone);
+
+        assert_eq!(layer.root.get(), Some(second));
+        assert_eq!(user.root.get(), Some(second));
+        // One that lasts stays, and one gone with nothing in its place
+        // gives way to what is shown.
+        assert_eq!(standing(second, first, &[], &[]), second);
+        assert_eq!(standing(first, second, &[], &[first]), second);
         let _ = engine.take_log();
     }
 

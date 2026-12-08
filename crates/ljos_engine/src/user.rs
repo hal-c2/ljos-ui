@@ -286,6 +286,9 @@ pub trait UserRun {
     /// The root the application made, which a reload replaces when it
     /// has to.
     fn set_root(&mut self, root: ObjectId);
+    /// The root a reload replaces: the last one given, or the last one a
+    /// reload made.
+    fn root(&self) -> Option<ObjectId>;
     /// Reads every file again and applies what changed, as a save is.
     fn read_again(&mut self, engine: &Engine);
     /// How many reloads were applied.

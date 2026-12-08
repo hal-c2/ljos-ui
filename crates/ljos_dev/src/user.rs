@@ -2008,6 +2008,10 @@ impl UserRun for LayerRun {
         self.session.set_root(root);
     }
 
+    fn root(&self) -> Option<ObjectId> {
+        self.session.root()
+    }
+
     fn read_again(&mut self, engine: &Engine) {
         self.session.read_again(engine);
     }

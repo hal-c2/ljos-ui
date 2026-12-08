@@ -985,6 +985,9 @@ impl<M> App<M> {
             // of the user's types.
             #[cfg(feature = "user-qml-module")]
             if let Some((pack, config)) = user_qml {
+                // Its fonts and pictures, as `install` registers a pack it
+                // is given: this one goes to the user's files instead.
+                register_pack_files(s.engine(), &pack);
                 // The application's own file, which the user's files do
                 // not replace.
                 read_own_conf(s.engine(), &pack);
