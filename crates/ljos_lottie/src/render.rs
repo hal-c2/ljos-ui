@@ -91,7 +91,7 @@ fn layers(
         }
         let world = m * layer_matrix(list, layer, t, 0);
         match &layer.kind {
-            LayerKind::Shapes(shapes) => group(shapes, local, world, a, out),
+            LayerKind::Shapes(shapes) => shape_layer(shapes, local, world, a, out),
             LayerKind::Precomp { id, remap } => {
                 let Some(inner) = comp.assets.get(id) else {
                     continue;
@@ -180,23 +180,106 @@ fn group_transform(items: &[Shape], t: f64) -> (Affine, f64) {
         .unwrap_or((Affine::IDENTITY, 1.0))
 }
 
-fn group(items: &[Shape], t: f64, m: Affine, alpha: f64, out: &mut Vec<Op>) {
+/// A shape layer's contents: every shape is built and cut by the modifiers
+/// after it first, then each style paints the shapes before it as they
+/// ended up. A modifier reaches the shapes before it in its group and in
+/// the groups before it there, whichever of them a style paints, so a trim
+/// after a group cuts what the group's own stroke draws.
+fn shape_layer(items: &[Shape], t: f64, m: Affine, alpha: f64, out: &mut Vec<Op>) {
+    let mut pieces = Vec::new();
+    collect(items, t, m, &mut pieces);
+    let paths: Vec<BezPath> = pieces
+        .into_iter()
+        .map(|Piece { mut path, map }| {
+            path.apply_affine(map);
+            path
+        })
+        .collect();
+    paint(items, t, m, alpha, &paths, out);
+}
+
+/// One shape's path in its own coordinates, and what maps them to the
+/// frame's.
+struct Piece {
+    path: BezPath,
+    map: Affine,
+}
+
+/// How many shapes `items` hold, those of nested groups included: the
+/// slots `collect` gives them, in the same order.
+fn shape_count(items: &[Shape]) -> usize {
+    items
+        .iter()
+        .map(|s| match s {
+            Shape::Group(inner) => shape_count(inner),
+            s if s.is_geometry() => 1,
+            _ => 0,
+        })
+        .sum()
+}
+
+/// Builds the shapes of `items` in order, each modifier applied to the
+/// shapes before it in its group (nested groups' included) as it comes.
+/// Every shape gets its slot, an empty path when it draws nothing, so
+/// `paint` finds a group's shapes by counting.
+fn collect(items: &[Shape], t: f64, m: Affine, pieces: &mut Vec<Piece>) {
+    let (own, _) = group_transform(items, t);
+    let m = m * own;
+    let first = pieces.len();
+    for item in items {
+        match item {
+            Shape::Group(inner) => collect(inner, t, m, pieces),
+            Shape::Trim {
+                start,
+                end,
+                offset,
+                sequential,
+            } => trim(
+                &mut pieces[first..],
+                start.num(t, 0, 0.0) / 100.0,
+                end.num(t, 0, 100.0) / 100.0,
+                offset.num(t, 0, 0.0) / 360.0,
+                *sequential,
+            ),
+            s if s.is_geometry() => pieces.push(Piece {
+                path: geometry(s, t).unwrap_or_default(),
+                map: m,
+            }),
+            _ => {}
+        }
+    }
+}
+
+/// Paints the styles of `items`, whose shapes start at `paths[0]`.
+fn paint(items: &[Shape], t: f64, m: Affine, alpha: f64, paths: &[BezPath], out: &mut Vec<Op>) {
     let (own, opacity) = group_transform(items, t);
     let (m, alpha) = (m * own, alpha * opacity);
     if alpha <= 0.0 {
         return;
     }
+    // Where each item's shapes start among `paths`.
+    let mut at = Vec::with_capacity(items.len() + 1);
+    at.push(0);
+    for item in items {
+        let next = at.last().copied().unwrap_or(0) + shape_count(std::slice::from_ref(item));
+        at.push(next);
+    }
+    let before = |j: usize| paths.get(..at[j]).unwrap_or(paths);
     // Bottom first: the last item of a group is the lowest.
     for (j, item) in items.iter().enumerate().rev() {
         match item {
-            Shape::Group(inner) => group(inner, t, m, alpha, out),
+            Shape::Group(inner) => {
+                let inside = paths.get(at[j]..at[j + 1]).unwrap_or_default();
+                paint(inner, t, m, alpha, inside, out);
+            }
             Shape::Fill {
                 paint,
                 opacity,
                 even_odd,
             } => {
-                let paths = paths(&items[..j], t, m);
-                let Some(path) = merged(paths) else { continue };
+                let Some(path) = merged(before(j)) else {
+                    continue;
+                };
                 let a = alpha * opacity.num(t, 0, 100.0) / 100.0;
                 let Some(brush) = brush(paint, t, m, a) else {
                     continue;
@@ -217,8 +300,9 @@ fn group(items: &[Shape], t: f64, m: Affine, alpha: f64, out: &mut Vec<Op>) {
                 opacity,
                 style,
             } => {
-                let paths = paths(&items[..j], t, m);
-                let Some(path) = merged(paths) else { continue };
+                let Some(path) = merged(before(j)) else {
+                    continue;
+                };
                 let a = alpha * opacity.num(t, 0, 100.0) / 100.0;
                 let Some(brush) = brush(paint, t, m, a) else {
                     continue;
@@ -238,46 +322,13 @@ fn group(items: &[Shape], t: f64, m: Affine, alpha: f64, out: &mut Vec<Op>) {
 }
 
 /// One path of all of `paths`, or `None` when nothing would show.
-fn merged(paths: Vec<BezPath>) -> Option<BezPath> {
-    let mut it = paths.into_iter().filter(|p| !p.is_empty());
-    let mut first = it.next()?;
+fn merged(paths: &[BezPath]) -> Option<BezPath> {
+    let mut it = paths.iter().filter(|p| !p.is_empty());
+    let mut first = it.next()?.clone();
     for p in it {
-        first.extend(p);
+        first.extend(p.iter());
     }
     Some(first)
-}
-
-/// The paths `items` make, in the coordinates `m` maps to, trims applied.
-fn paths(items: &[Shape], t: f64, m: Affine) -> Vec<BezPath> {
-    let mut out: Vec<BezPath> = Vec::new();
-    for item in items {
-        match item {
-            Shape::Group(inner) => {
-                let (own, _) = group_transform(inner, t);
-                out.extend(paths(inner, t, m * own));
-            }
-            Shape::Trim {
-                start,
-                end,
-                offset,
-                sequential,
-            } => trim(
-                &mut out,
-                start.num(t, 0, 0.0) / 100.0,
-                end.num(t, 0, 100.0) / 100.0,
-                offset.num(t, 0, 0.0) / 360.0,
-                *sequential,
-            ),
-            s if s.is_geometry() => {
-                if let Some(mut p) = geometry(s, t) {
-                    p.apply_affine(m);
-                    out.push(p);
-                }
-            }
-            _ => {}
-        }
-    }
-    out
 }
 
 fn vec2(p: &Prop, t: f64) -> Vec2 {
@@ -570,17 +621,30 @@ fn stroke(style: &StrokeStyle, t: f64, m: Affine) -> Option<kurbo::Stroke> {
     Some(stroke)
 }
 
-/// Accuracy of the lengths a trim measures, in pixels.
+/// Accuracy of the lengths a trim measures, in pixels of the frame.
 const ARCLEN_ACCURACY: f64 = 1e-2;
 
-fn length(path: &BezPath) -> f64 {
-    path.segments().map(|s| s.arclen(ARCLEN_ACCURACY)).sum()
+/// [`ARCLEN_ACCURACY`] in the coordinates of a shape drawn through `map`:
+/// a trim measures a shape in its own coordinates, as After Effects does,
+/// so a group that scales it does not move where the cut falls.
+fn accuracy(map: Affine) -> f64 {
+    let scale = mean_scale(map);
+    if scale > 0.0 {
+        (ARCLEN_ACCURACY / scale).clamp(1e-4, 1e3)
+    } else {
+        ARCLEN_ACCURACY
+    }
 }
 
-/// Cuts `paths` down to the stretch from `start` to `end` (fractions of
-/// their length) moved on by `offset`: each path on its own, or all as
-/// one long path when `sequential`.
-fn trim(paths: &mut Vec<BezPath>, start: f64, end: f64, offset: f64, sequential: bool) {
+fn length(path: &BezPath, accuracy: f64) -> f64 {
+    path.segments().map(|s| s.arclen(accuracy)).sum()
+}
+
+/// Cuts `pieces` down to the stretch from `start` to `end` (fractions of
+/// their length) moved on by `offset`: each on its own, or all as one
+/// long path in their order when `sequential`. A piece cut away entirely
+/// is left empty, not removed, so its slot stays where `paint` counts it.
+fn trim(pieces: &mut [Piece], start: f64, end: f64, offset: f64, sequential: bool) {
     // The ends are cut to the path before the offset moves them, so a
     // start below 0 or an end past 1 never wraps round on its own.
     let (start, end) = (start.clamp(0.0, 1.0), end.clamp(0.0, 1.0));
@@ -593,7 +657,9 @@ fn trim(paths: &mut Vec<BezPath>, start: f64, end: f64, offset: f64, sequential:
         return;
     }
     if end - start <= 0.0 {
-        paths.clear();
+        for piece in pieces {
+            piece.path = BezPath::new();
+        }
         return;
     }
     let shift = (start + offset).floor();
@@ -602,44 +668,48 @@ fn trim(paths: &mut Vec<BezPath>, start: f64, end: f64, offset: f64, sequential:
     let both = [(s, e.min(1.0)), (0.0, e - 1.0)];
     let ranges = if e <= 1.0 { &both[..1] } else { &both[..] };
     if sequential {
-        let lengths: Vec<f64> = paths.iter().map(length).collect();
+        let lengths: Vec<f64> = pieces
+            .iter()
+            .map(|p| length(&p.path, accuracy(p.map)))
+            .collect();
         let total: f64 = lengths.iter().sum();
         let mut at = 0.0;
-        for (path, len) in paths.iter_mut().zip(lengths) {
+        for (piece, len) in pieces.iter_mut().zip(lengths) {
+            let acc = accuracy(piece.map);
             let mut cut = BezPath::new();
             for (a, b) in ranges {
                 let (from, to) = ((a * total - at).max(0.0), (b * total - at).min(len));
                 if to > from {
-                    cut.extend(sub_path(path, from, to));
+                    cut.extend(sub_path(&piece.path, from, to, acc));
                 }
             }
             at += len;
-            *path = cut;
+            piece.path = cut;
         }
     } else {
-        for path in paths.iter_mut() {
-            let len = length(path);
+        for piece in pieces.iter_mut() {
+            let acc = accuracy(piece.map);
+            let len = length(&piece.path, acc);
             let mut cut = BezPath::new();
             for (a, b) in ranges {
-                cut.extend(sub_path(path, a * len, b * len));
+                cut.extend(sub_path(&piece.path, a * len, b * len, acc));
             }
-            *path = cut;
+            piece.path = cut;
         }
     }
-    paths.retain(|p| !p.is_empty());
 }
 
 /// The part of `path` from length `from` to length `to`.
-fn sub_path(path: &BezPath, from: f64, to: f64) -> BezPath {
+fn sub_path(path: &BezPath, from: f64, to: f64, accuracy: f64) -> BezPath {
     let mut out = BezPath::new();
     let mut at = 0.0;
     let mut last: Option<Point> = None;
     for seg in path.segments() {
-        let len = seg.arclen(ARCLEN_ACCURACY);
+        let len = seg.arclen(accuracy);
         let (a, b) = (from.max(at), to.min(at + len));
         if b > a && len > 0.0 {
-            let t0 = seg.inv_arclen(a - at, ARCLEN_ACCURACY);
-            let t1 = seg.inv_arclen(b - at, ARCLEN_ACCURACY);
+            let t0 = seg.inv_arclen(a - at, accuracy);
+            let t1 = seg.inv_arclen(b - at, accuracy);
             let piece = seg.subsegment(t0..t1);
             let p0 = piece.start();
             if last.is_none_or(|l| (l - p0).hypot() > 1e-6) {
@@ -715,29 +785,31 @@ mod tests {
         assert_eq!(ops[0].path.bounding_box().center(), Point::new(15.0, 10.0));
     }
 
+    fn piece(path: BezPath) -> Piece {
+        Piece {
+            path,
+            map: Affine::IDENTITY,
+        }
+    }
+
     #[test]
     fn trimming_keeps_the_stretch_asked_for() {
-        let mut paths = vec![{
+        let mut paths = vec![piece({
             let mut p = BezPath::new();
             p.move_to((10.0, 50.0));
             p.line_to((90.0, 50.0));
             p
-        }];
+        })];
         trim(&mut paths, 0.0, 0.5, 0.0, false);
-        let b = paths[0].bounding_box();
+        let b = paths[0].path.bounding_box();
         assert!(
             (b.x0 - 10.0).abs() < 1e-6 && (b.x1 - 50.0).abs() < 1e-3,
             "{b:?}"
         );
-        let mut wrapped = vec![{
-            let mut p = BezPath::new();
-            p.move_to((0.0, 0.0));
-            p.line_to((100.0, 0.0));
-            p
-        }];
+        let mut wrapped = line(100.0);
         trim(&mut wrapped, 0.0, 0.2, 0.9, false);
         assert_eq!(
-            elements(&wrapped[0])
+            elements(&wrapped[0].path)
                 .iter()
                 .filter(|e| matches!(e, PathEl::MoveTo(_)))
                 .count(),
@@ -745,11 +817,11 @@ mod tests {
         );
     }
 
-    fn line(len: f64) -> Vec<BezPath> {
+    fn line(len: f64) -> Vec<Piece> {
         let mut p = BezPath::new();
         p.move_to((0.0, 0.0));
         p.line_to((len, 0.0));
-        vec![p]
+        vec![piece(p)]
     }
 
     #[test]
@@ -758,18 +830,86 @@ mod tests {
         // round from its end.
         let mut paths = line(100.0);
         trim(&mut paths, -0.2, 0.5, 0.0, false);
-        let moves = elements(&paths[0])
+        let moves = elements(&paths[0].path)
             .iter()
             .filter(|e| matches!(e, PathEl::MoveTo(_)))
             .count();
         assert_eq!(moves, 1);
-        let b = paths[0].bounding_box();
+        let b = paths[0].path.bounding_box();
         assert!(b.x0.abs() < 1e-6 && (b.x1 - 50.0).abs() < 1e-3, "{b:?}");
         let mut over = line(100.0);
         trim(&mut over, 0.5, 1.5, 0.0, false);
-        let b = over[0].bounding_box();
+        let b = over[0].path.bounding_box();
         assert!(
             (b.x0 - 50.0).abs() < 1e-3 && (b.x1 - 100.0).abs() < 1e-3,
+            "{b:?}"
+        );
+    }
+
+    #[test]
+    fn a_sequential_trim_runs_the_shapes_as_one_path() {
+        let mut paths = line(100.0);
+        paths.extend(line(100.0));
+        trim(&mut paths, 0.25, 0.75, 0.0, true);
+        let first = paths[0].path.bounding_box();
+        let second = paths[1].path.bounding_box();
+        assert!(
+            (first.x0 - 50.0).abs() < 1e-3 && (first.x1 - 100.0).abs() < 1e-3,
+            "{first:?}"
+        );
+        assert!(
+            second.x0.abs() < 1e-3 && (second.x1 - 50.0).abs() < 1e-3,
+            "{second:?}"
+        );
+        // A shape the stretch misses keeps its slot, empty.
+        let mut three = line(100.0);
+        three.extend(line(100.0));
+        three.extend(line(100.0));
+        trim(&mut three, 0.0, 0.3, 0.0, true);
+        assert_eq!(three.len(), 3);
+        assert!(three[1].path.is_empty() && three[2].path.is_empty());
+    }
+
+    #[test]
+    fn a_trim_measures_a_shape_in_its_own_coordinates() {
+        // Half of a line a group stretches is still half of it.
+        let mut paths = line(10.0);
+        paths[0].map = Affine::scale_non_uniform(10.0, 1.0);
+        trim(&mut paths, 0.0, 0.5, 0.0, false);
+        let b = paths[0].path.bounding_box();
+        assert!((b.x1 - 5.0).abs() < 1e-3, "{b:?}");
+    }
+
+    #[test]
+    fn a_trim_after_a_group_cuts_what_its_own_stroke_draws() {
+        let c = one_layer(
+            r#"{"ty":"gr","it":[
+                 {"ty":"sh","ks":{"a":0,"k":{"c":false,"v":[[10,50],[90,50]],"i":[[0,0],[0,0]],"o":[[0,0],[0,0]]}}},
+                 {"ty":"st","c":{"a":0,"k":[1,1,1,1]},"o":{"a":0,"k":100},"w":{"a":0,"k":4}},
+                 {"ty":"tr"}]},
+               {"ty":"tm","s":{"a":0,"k":0},"e":{"a":0,"k":50},"o":{"a":0,"k":0},"m":1}"#,
+        );
+        let ops = render(&c, 0.0, Affine::IDENTITY);
+        assert_eq!(ops.len(), 1);
+        let b = ops[0].path.bounding_box();
+        assert!(
+            (b.x0 - 10.0).abs() < 1e-3 && (b.x1 - 50.0).abs() < 1e-3,
+            "{b:?}"
+        );
+    }
+
+    #[test]
+    fn a_trim_after_a_stroke_still_cuts_it() {
+        let c = one_layer(
+            r#"{"ty":"sh","ks":{"a":0,"k":{"c":false,"v":[[10,50],[90,50]],"i":[[0,0],[0,0]],"o":[[0,0],[0,0]]}}},
+               {"ty":"st","c":{"a":0,"k":[1,1,1,1]},"o":{"a":0,"k":100},"w":{"a":0,"k":4}},
+               {"ty":"tm","s":{"a":0,"k":50},"e":{"a":0,"k":100},"o":{"a":0,"k":0},"m":1}"#,
+        );
+        let ops = render(&c, 0.0, Affine::IDENTITY);
+        assert_eq!(ops.len(), 1);
+        let b = ops[0].path.bounding_box();
+        assert!(
+            (b.x0 - 50.0).abs() < 1e-3 && (b.x1 - 90.0).abs() < 1e-3,
             "{b:?}"
         );
     }
