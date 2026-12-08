@@ -244,6 +244,7 @@ fn collect(items: &[Shape], t: f64, m: Affine, pieces: &mut Vec<Piece>) {
                 end.num(t, 0, 100.0) / 100.0,
                 offset.num(t, 0, 0.0) / 360.0,
                 *sequential,
+                m,
             ),
             s if s.is_geometry() => pieces.push(Piece {
                 path: geometry(s, t).unwrap_or_default(),
@@ -629,9 +630,7 @@ fn stroke(style: &StrokeStyle, t: f64, m: Affine) -> Option<kurbo::Stroke> {
 /// Accuracy of the lengths a trim measures, in pixels of the frame.
 const ARCLEN_ACCURACY: f64 = 1e-2;
 
-/// [`ARCLEN_ACCURACY`] in the coordinates of a shape drawn through `map`:
-/// a trim measures a shape in its own coordinates, as After Effects does,
-/// so a group that scales it does not move where the cut falls.
+/// [`ARCLEN_ACCURACY`] in the coordinates drawn through `map`.
 fn accuracy(map: Affine) -> f64 {
     let scale = mean_scale(map);
     if scale > 0.0 {
@@ -649,7 +648,16 @@ fn length(path: &BezPath, accuracy: f64) -> f64 {
 /// their length) moved on by `offset`: each on its own, or all as one
 /// long path in their order when `sequential`. A piece cut away entirely
 /// is left empty, not removed, so its slot stays where `paint` counts it.
-fn trim(pieces: &mut [Piece], start: f64, end: f64, offset: f64, sequential: bool) {
+///
+/// `map` draws the trim's own group. Lengths are measured in its
+/// coordinates: a shape in a nested group is seen through that group's
+/// transform, as the trim's other shapes see it, so lengths under groups
+/// of different scales add up. Transforms above the trim's group (the
+/// layer's, a parent's) scale every piece alike and move no cut. ThorVG
+/// measures so too: a sequential trim to 50 % of a 20-long line and the
+/// same line under a group scaled 4 times draws the first whole and 30
+/// of the second's 80.
+fn trim(pieces: &mut [Piece], start: f64, end: f64, offset: f64, sequential: bool, map: Affine) {
     // The ends are cut to the path before the offset moves them, so a
     // start below 0 or an end past 1 never wraps round on its own.
     let (start, end) = (start.clamp(0.0, 1.0), end.clamp(0.0, 1.0));
@@ -672,42 +680,46 @@ fn trim(pieces: &mut [Piece], start: f64, end: f64, offset: f64, sequential: boo
     // Past the end the stretch goes on from the start.
     let both = [(s, e.min(1.0)), (0.0, e - 1.0)];
     let ranges = if e <= 1.0 { &both[..1] } else { &both[..] };
-    if sequential {
-        // DECISION: each shape counts its length in its own coordinates,
-        // as a trim of shapes one by one does: the format cuts the shapes'
-        // paths, and a group's transform moves them only after they are
-        // cut. So a shape in a group scaled 10 times counts its unscaled
-        // length. No file of the corpus runs a sequential trim across
-        // groups of different scales, so no picture settles it.
-        let lengths: Vec<f64> = pieces
-            .iter()
-            .map(|p| length(&p.path, accuracy(p.map)))
-            .collect();
-        let total: f64 = lengths.iter().sum();
-        let mut at = 0.0;
-        for (piece, len) in pieces.iter_mut().zip(lengths) {
-            let acc = accuracy(piece.map);
-            let mut cut = BezPath::new();
+    let acc = accuracy(map);
+    // Each piece in the trim's coordinates, with the way back to its own;
+    // a piece its group flattens to nothing has neither length nor way back.
+    let seen: Vec<Option<(BezPath, Affine)>> = pieces
+        .iter()
+        .map(|p| {
+            let to_trim = invert(map)? * p.map;
+            let back = invert(to_trim)?;
+            Some((to_trim * &p.path, back))
+        })
+        .collect();
+    let lengths: Vec<f64> = seen
+        .iter()
+        .map(|s| s.as_ref().map_or(0.0, |(path, _)| length(path, acc)))
+        .collect();
+    let total: f64 = lengths.iter().sum();
+    let mut at = 0.0;
+    for ((piece, seen), len) in pieces.iter_mut().zip(seen).zip(lengths) {
+        let mut cut = BezPath::new();
+        if let Some((path, back)) = seen {
             for (a, b) in ranges {
-                let (from, to) = ((a * total - at).max(0.0), (b * total - at).min(len));
+                let (from, to) = if sequential {
+                    ((a * total - at).max(0.0), (b * total - at).min(len))
+                } else {
+                    (a * len, b * len)
+                };
                 if to > from {
-                    cut.extend(sub_path(&piece.path, from, to, acc));
+                    cut.extend(sub_path(&path, from, to, acc));
                 }
             }
-            at += len;
-            piece.path = cut;
+            cut.apply_affine(back);
         }
-    } else {
-        for piece in pieces.iter_mut() {
-            let acc = accuracy(piece.map);
-            let len = length(&piece.path, acc);
-            let mut cut = BezPath::new();
-            for (a, b) in ranges {
-                cut.extend(sub_path(&piece.path, a * len, b * len, acc));
-            }
-            piece.path = cut;
-        }
+        at += len;
+        piece.path = cut;
     }
+}
+
+/// `m`'s inverse, if it has one.
+fn invert(m: Affine) -> Option<Affine> {
+    (m.determinant().abs() > f64::EPSILON).then(|| m.inverse())
 }
 
 /// The part of `path` from length `from` to length `to`.
@@ -811,14 +823,14 @@ mod tests {
             p.line_to((90.0, 50.0));
             p
         })];
-        trim(&mut paths, 0.0, 0.5, 0.0, false);
+        trim(&mut paths, 0.0, 0.5, 0.0, false, Affine::IDENTITY);
         let b = paths[0].path.bounding_box();
         assert!(
             (b.x0 - 10.0).abs() < 1e-6 && (b.x1 - 50.0).abs() < 1e-3,
             "{b:?}"
         );
         let mut wrapped = line(100.0);
-        trim(&mut wrapped, 0.0, 0.2, 0.9, false);
+        trim(&mut wrapped, 0.0, 0.2, 0.9, false, Affine::IDENTITY);
         assert_eq!(
             elements(&wrapped[0].path)
                 .iter()
@@ -840,7 +852,7 @@ mod tests {
         // A start below 0 is the path's start, not a stretch wrapped
         // round from its end.
         let mut paths = line(100.0);
-        trim(&mut paths, -0.2, 0.5, 0.0, false);
+        trim(&mut paths, -0.2, 0.5, 0.0, false, Affine::IDENTITY);
         let moves = elements(&paths[0].path)
             .iter()
             .filter(|e| matches!(e, PathEl::MoveTo(_)))
@@ -849,7 +861,7 @@ mod tests {
         let b = paths[0].path.bounding_box();
         assert!(b.x0.abs() < 1e-6 && (b.x1 - 50.0).abs() < 1e-3, "{b:?}");
         let mut over = line(100.0);
-        trim(&mut over, 0.5, 1.5, 0.0, false);
+        trim(&mut over, 0.5, 1.5, 0.0, false, Affine::IDENTITY);
         let b = over[0].path.bounding_box();
         assert!(
             (b.x0 - 50.0).abs() < 1e-3 && (b.x1 - 100.0).abs() < 1e-3,
@@ -861,7 +873,7 @@ mod tests {
     fn a_sequential_trim_runs_the_shapes_as_one_path() {
         let mut paths = line(100.0);
         paths.extend(line(100.0));
-        trim(&mut paths, 0.25, 0.75, 0.0, true);
+        trim(&mut paths, 0.25, 0.75, 0.0, true, Affine::IDENTITY);
         let first = paths[0].path.bounding_box();
         let second = paths[1].path.bounding_box();
         assert!(
@@ -876,19 +888,51 @@ mod tests {
         let mut three = line(100.0);
         three.extend(line(100.0));
         three.extend(line(100.0));
-        trim(&mut three, 0.0, 0.3, 0.0, true);
+        trim(&mut three, 0.0, 0.3, 0.0, true, Affine::IDENTITY);
         assert_eq!(three.len(), 3);
         assert!(three[1].path.is_empty() && three[2].path.is_empty());
     }
 
     #[test]
-    fn a_trim_measures_a_shape_in_its_own_coordinates() {
+    fn a_trim_measures_a_shape_as_its_own_group_sees_it() {
         // Half of a line a group stretches is still half of it.
         let mut paths = line(10.0);
         paths[0].map = Affine::scale_non_uniform(10.0, 1.0);
-        trim(&mut paths, 0.0, 0.5, 0.0, false);
+        trim(&mut paths, 0.0, 0.5, 0.0, false, Affine::IDENTITY);
         let b = paths[0].path.bounding_box();
         assert!((b.x1 - 5.0).abs() < 1e-3, "{b:?}");
+        // The layer that draws the trim's group moves no cut.
+        let mut layer = line(100.0);
+        layer[0].map = Affine::scale(3.0);
+        trim(&mut layer, 0.0, 0.3, 0.0, false, Affine::scale(3.0));
+        let b = layer[0].path.bounding_box();
+        assert!((b.x1 - 30.0).abs() < 1e-3, "{b:?}");
+    }
+
+    #[test]
+    fn a_sequential_trim_adds_lengths_as_its_group_sees_them() {
+        // A 20-long line and one a group scales 4 times are 20 and 80 long
+        // to the trim: half of the 100 is the first whole and 30 of the
+        // second, which is 7.5 of its own 20. ThorVG draws it so.
+        let mut paths = line(20.0);
+        paths.extend(line(20.0));
+        paths[1].map = Affine::scale(4.0);
+        trim(&mut paths, 0.0, 0.5, 0.0, true, Affine::IDENTITY);
+        let first = paths[0].path.bounding_box();
+        let second = paths[1].path.bounding_box();
+        assert!((first.x1 - 20.0).abs() < 1e-3, "{first:?}");
+        assert!(
+            second.x0.abs() < 1e-3 && (second.x1 - 7.5).abs() < 1e-3,
+            "{second:?}"
+        );
+        // A group that flattens its shape to nothing adds nothing.
+        let mut flat = line(20.0);
+        flat.extend(line(20.0));
+        flat[1].map = Affine::scale_non_uniform(0.0, 1.0);
+        trim(&mut flat, 0.0, 0.5, 0.0, true, Affine::IDENTITY);
+        let first = flat[0].path.bounding_box();
+        assert!((first.x1 - 10.0).abs() < 1e-3, "{first:?}");
+        assert!(flat[1].path.is_empty());
     }
 
     #[test]

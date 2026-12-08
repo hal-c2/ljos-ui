@@ -777,7 +777,7 @@ Caret and selection geometry come from Parley's `Cursor`/`Selection`. Parley's `
 - groups with their own transforms (anchor, position joined or split, scale, rotation, opacity, skew along its axis);
 - rect (rounded), ellipse, path, star and polygon, drawn the other way round when their direction is 3, which a trim follows and a non-zero fill counts;
 - fill (non-zero or even-odd), stroke (caps, joins, miter, dashes), and linear and radial gradients with opacity stops and a highlight;
-- trim paths, simultaneous and sequential (in the shapes' order), reaching the shapes of the groups before them, measured in each shape's own coordinates, and cutting what a stroke before them draws as well;
+- trim paths, simultaneous and sequential (in the shapes' order), reaching the shapes of the groups before them, measured in the coordinates of the trim's own group (so lengths under differently scaled groups add up, as ThorVG measures them), and cutting what a stroke before them draws as well;
 - keyframes with per-component bezier easing, holds, the `e` values of older files, and curved motion paths;
 - layer in and out points;
 - markers.
