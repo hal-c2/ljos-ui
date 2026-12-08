@@ -77,13 +77,6 @@ impl LoadedModule {
     pub fn shown_path(&self) -> String {
         runtime().map_or_else(|| self.path.display().to_string(), |r| r.shown(&self.path))
     }
-
-    /// How much of the library this process has in memory now, read when
-    /// asked; `None` where that cannot be told ([`MappedSize`]).
-    #[must_use]
-    pub fn mapped_size(&self) -> Option<MappedSize> {
-        mapped::of(&self.path)
-    }
 }
 
 /// The shared runtime this program runs on ([`Engine::runtime_library`]).
@@ -101,13 +94,6 @@ impl RuntimeLibrary {
     #[must_use]
     pub fn shown_path(&self) -> String {
         shown_in_set(&self.path, &self.path)
-    }
-
-    /// How much of the runtime this process has in memory now, read when
-    /// asked; `None` where that cannot be told ([`MappedSize`]).
-    #[must_use]
-    pub fn mapped_size(&self) -> Option<MappedSize> {
-        mapped::of(&self.path)
     }
 }
 

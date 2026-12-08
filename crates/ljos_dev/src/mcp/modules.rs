@@ -30,13 +30,19 @@ pub(crate) fn modules(engine: &Engine) -> ToolReply {
         .into_iter()
         .filter(|uri| !loaded.iter().any(|m| m.uris.contains(uri)))
         .collect();
-    // Each library's smaps is read once, so the text and the JSON tell the
-    // same figures.
+    // smaps is read once for every library, so the text and the JSON tell
+    // the same figures and a process with many mappings is read once.
+    let paths: Vec<&std::path::Path> = runtime
+        .iter()
+        .map(|r| r.path.as_path())
+        .chain(loaded.iter().map(|m| m.path.as_path()))
+        .collect();
+    let mut sizes = MappedSize::of_all(&paths).into_iter();
     let runtime = runtime.map(|r| {
-        let mapped = r.mapped_size();
+        let mapped = sizes.next().flatten();
         (r, mapped)
     });
-    let loaded: Vec<_> = loaded.iter().map(|m| (m, m.mapped_size())).collect();
+    let loaded: Vec<_> = loaded.iter().map(|m| (m, sizes.next().flatten())).collect();
     let mut lines = Vec::new();
     match &runtime {
         Some((r, mapped)) => lines.push(format!(
