@@ -40,7 +40,7 @@ ljos migrate --write Main.qml
 ```
 
 ```text
-lowered Main.qml (3 edits)
+lowered Main.qml (4 edits)
 renamed Main.qml to Main.ljos; files outside . were not looked in
 1 files, 1 lowered, 0 kept
 ```
@@ -69,7 +69,16 @@ Rectangle {
         anchors.fill: parent
         Accessible.role: Accessible.Button
         Accessible.name: "Count"
+        activeFocusOnTab: true
+        Keys.onSpacePressed: root.clicks += 1
         onClicked: root.clicks += 1
+        Rectangle {
+            anchors.fill: parent
+            color: "transparent"
+            border.color: palette.highlight
+            border.width: 2
+            visible: parent.activeFocus
+        }
     }
 }
 ```
@@ -96,7 +105,16 @@ Rectangle {
         anchors.fill: parent
         Accessible.role: Accessible.Button
         Accessible.name: "Count"
+        activeFocusOnTab: true
+        Keys.onSpacePressed: root.clicks += 1
         onClicked: root.clicks += 1
+        Rectangle {
+            anchors.fill: parent
+            fill: "transparent"
+            border.color: palette.highlight
+            border.width: 2
+            visible: parent.activeFocus
+        }
     }
 }
 ```

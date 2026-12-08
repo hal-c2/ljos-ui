@@ -138,13 +138,15 @@ ApplicationWindow {
     title: t`Search`
 
     TextField {
+        id: field
         anchors.centerIn: parent
         width: 240
+        height: 32
         Accessible.name: t`Search query`
         background: Rectangle {
             fill: palette.base
-            border.color: palette.mid
-            border.width: 1
+            border.color: field.activeFocus ? palette.highlight : palette.mid
+            border.width: field.activeFocus ? 2 : 1
             radius: 4
         }
     }

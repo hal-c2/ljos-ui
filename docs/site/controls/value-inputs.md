@@ -108,11 +108,13 @@ Column {
 
     TextField {
         width: 200
+        Accessible.name: "Name"
         placeholderText: "Name"
         text: "Ljós"
     }
 
     SpinBox {
+        Accessible.name: "Count"
         from: 0
         to: 99
         value: 5
@@ -135,6 +137,7 @@ Column {
 
     TextArea {
         width: parent.width - 24
+        Accessible.name: "Notes"
         placeholderText: "Notes"
         wrapMode: TextEdit.Wrap
     }

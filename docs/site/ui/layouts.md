@@ -141,21 +141,39 @@ Item {
         property int currentIndex: 0
         spacing: 4
         Rectangle {
-            width: 40; height: 16; fill: palette.button; border.color: palette.mid
+            width: 48; height: 24; fill: palette.button; border.color: palette.mid
             PointerArea {
                 anchors.fill: parent
                 Accessible.role: Accessible.Button
                 Accessible.name: "First"
+                activeFocusOnTab: true
+                Keys.onSpacePressed: tabs.currentIndex = 0
                 onClicked: tabs.currentIndex = 0
+                Rectangle {
+                    anchors.fill: parent
+                    fill: "transparent"
+                    border.color: palette.highlight
+                    border.width: 2
+                    visible: parent.activeFocus
+                }
             }
         }
         Rectangle {
-            width: 40; height: 16; fill: palette.button; border.color: palette.mid
+            width: 48; height: 24; fill: palette.button; border.color: palette.mid
             PointerArea {
                 anchors.fill: parent
                 Accessible.role: Accessible.Button
                 Accessible.name: "Second"
+                activeFocusOnTab: true
+                Keys.onSpacePressed: tabs.currentIndex = 1
                 onClicked: tabs.currentIndex = 1
+                Rectangle {
+                    anchors.fill: parent
+                    fill: "transparent"
+                    border.color: palette.highlight
+                    border.width: 2
+                    visible: parent.activeFocus
+                }
             }
         }
     }

@@ -89,8 +89,17 @@ Item {
     PointerArea {
         Accessible.role: Accessible.Button
         Accessible.name: "Change label"
+        activeFocusOnTab: true
+        Keys.onSpacePressed: label.text = "clicked"
         anchors.fill: parent
         onClicked: label.text = "clicked"
+        Rectangle {
+            anchors.fill: parent
+            fill: "transparent"
+            border.color: palette.highlight
+            border.width: 2
+            visible: parent.activeFocus
+        }
     }
 }
 ```

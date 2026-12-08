@@ -67,11 +67,12 @@ GridView {
         fill: palette.highlight
     }
     delegate: Rectangle {
+        id: cell
         width: 70
         height: 50
         fill: GridView.isCurrentItem ? palette.highlight : palette.button
         Text {
-            color: GridView.isCurrentItem ? palette.highlightedText : palette.buttonText
+            color: cell.GridView.isCurrentItem ? palette.highlightedText : palette.buttonText
             text: index
         }
     }

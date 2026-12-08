@@ -82,6 +82,12 @@ Rectangle {
 
     property real level: -3
     property real shown: 0
+    Accessible.role: Accessible.Button
+    Accessible.name: "Double the level"
+    activeFocusOnTab: true
+    Keys.onSpacePressed: level |> (shown = % * 2)
+    border.color: palette.highlight
+    border.width: activeFocus ? 2 : 0
 
     readonly property real kept: level |> (% > 0 ? % : 0)
 
@@ -172,6 +178,12 @@ Rectangle {
 
     fill: palette.base
     property string shown: ""
+    Accessible.role: Accessible.Button
+    Accessible.name: "Double 12"
+    activeFocusOnTab: true
+    Keys.onSpacePressed: Sizes.doubled(Promise.resolve(12)).then(text => shown = text)
+    border.color: palette.highlight
+    border.width: activeFocus ? 2 : 0
 
     Text {
         color: palette.windowText

@@ -30,6 +30,9 @@ Item {
     width: 200; height: 80
 
     TextEdit {
+        Accessible.name: "Notes"
+        activeFocusOnTab: true
+        padding: 5
         color: palette.windowText
         width: 180
         wrapMode: TextEdit.WordWrap
@@ -49,12 +52,22 @@ Item {
 
     TextInput {
         id: field
+        Accessible.name: "Text to copy"
+        activeFocusOnTab: true
+        padding: 5
         color: palette.windowText
         width: 180
         readOnly: true
         focus: true
         text: "Copy this text"
         selectByMouse: true
+        Rectangle {
+            anchors.fill: parent
+            fill: "transparent"
+            border.color: palette.highlight
+            border.width: 2
+            visible: parent.activeFocus
+        }
     }
 
     Text {
@@ -99,6 +112,9 @@ Item {
 
     TextInput {
         id: field
+        Accessible.name: "A number from 10 to 99"
+        activeFocusOnTab: true
+        padding: 5
         color: palette.windowText
         width: 180
         focus: true
@@ -135,6 +151,9 @@ Item {
     width: 200; height: 40
 
     TextInput {
+        Accessible.name: "Password"
+        activeFocusOnTab: true
+        padding: 5
         color: palette.windowText
         width: 180
         focus: true

@@ -69,7 +69,16 @@ Rectangle {
         anchors.fill: parent
         Accessible.role: Accessible.Button
         Accessible.name: "Move the square"
+        activeFocusOnTab: true
+        Keys.onSpacePressed: knob.x = knob.x > 100 ? 10 : 150
         onClicked: knob.x = knob.x > 100 ? 10 : 150
+        Rectangle {
+            anchors.fill: parent
+            fill: "transparent"
+            border.color: palette.highlight
+            border.width: 2
+            visible: parent.activeFocus
+        }
     }
 }
 ```
@@ -104,7 +113,16 @@ Rectangle {
         anchors.fill: parent
         Accessible.role: Accessible.Button
         Accessible.name: "Send the ball here"
+        activeFocusOnTab: true
+        Keys.onSpacePressed: ball.x = ball.x > 90 ? 0 : 180
         onClicked: ball.x = mouseX
+        Rectangle {
+            anchors.fill: parent
+            fill: "transparent"
+            border.color: palette.highlight
+            border.width: 2
+            visible: parent.activeFocus
+        }
     }
 }
 ```

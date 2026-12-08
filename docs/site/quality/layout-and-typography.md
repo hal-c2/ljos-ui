@@ -271,7 +271,6 @@ ApplicationWindow {
                 Layout.alignment: Align.VCenter
                 visible: !canPublish
                 text: t`Select at least one result to publish`
-                color: palette.placeholderText
             }
         }
     }

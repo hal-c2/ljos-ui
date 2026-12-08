@@ -66,7 +66,7 @@ Instead of eliding, set `fontSizeMode` (`Text.FixedSize` by default, `Text.Horiz
 import Ljos.Ui
 
 Item {
-    width: 200; height: 80
+    width: 420; height: 90
 
     Text {
         color: palette.windowText

@@ -49,6 +49,7 @@ Column {
     TextField {
         id: path
         objectName: "path"
+        Accessible.name: "Path"
         width: parent.width
     }
     Text {
