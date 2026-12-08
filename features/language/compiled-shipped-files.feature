@@ -186,6 +186,26 @@ Feature: Files compiled ahead of time
       Main.qml:4:30: runs dynamically: type: var property items
       """
 
+  Scenario: What Ljós.Core gives in place of Qt's members runs in tier 1 as they do
+    Given the file "Main.ljos":
+      """ljos
+      import Ljos.Ui
+      import Ljos.Core
+      Item {
+          property point p: point(1, 2)
+          property size s: size(3, 4)
+          property rect r: rect(1, 2, 3, 4)
+          property color c: rgba(1, 0, 0, 1)
+          property color h: hsla(0.5, 1, 0.5, 1)
+          property vector3d v: vector3d(1, 2, 3)
+      }
+      """
+    When the files are checked with statistics
+    Then the check reports the lines:
+      """
+      all        6 of 6 tier 1 (100.0%)
+      """
+
   Scenario: The check says a variable declared in a switch case runs dynamically
     Given the file "Main.qml":
       """qml
