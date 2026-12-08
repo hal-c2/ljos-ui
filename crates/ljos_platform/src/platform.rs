@@ -62,7 +62,9 @@ type Waker = Arc<dyn Fn() + Send + Sync>;
 /// What answering threads share with the engine's side.
 #[derive(Default)]
 struct Signal {
-    /// Answers sent so far; [`Platform::finish`] sleeps on changes.
+    /// Bumped at least once for each answer sent, and for each [`Nudge`];
+    /// [`Platform::finish`] and [`Platform::deliver_until`] sleep until it
+    /// changes and never read it as a number.
     sent: Mutex<u64>,
     arrived: Condvar,
     waker: Mutex<Option<Waker>>,
@@ -165,6 +167,23 @@ impl Reply {
     /// already stopped waiting for ([`Platform::cancel_request`]).
     fn abandon(mut self) {
         self.kept = true;
+    }
+}
+
+/// Wakes [`Platform::deliver_until`] from any thread without sending
+/// anything. Made by [`Platform::nudger`].
+#[derive(Clone)]
+pub struct Nudge(Arc<Signal>);
+
+impl Nudge {
+    pub fn nudge(&self) {
+        self.0.sent_one();
+    }
+}
+
+impl std::fmt::Debug for Nudge {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Nudge").finish_non_exhaustive()
     }
 }
 
@@ -316,7 +335,18 @@ impl Default for Platform {
     fn default() -> Self {
         let signal = Arc::new(Signal::default());
         let hook = Arc::clone(&signal);
-        let (inbox, tx) = UiInbox::channel_with_wake(INBOX, Arc::new(move || hook.wake()));
+        // Counted as well as woken: a sender with a handle of its own (a
+        // worker's answers) sends past `Post`, and what waits on the count
+        // ([`Platform::finish`], [`Platform::deliver_until`]) still hears it.
+        // A `Post` into an empty inbox is counted twice, here and by
+        // itself: harmless, as the count is only watched for a change.
+        let (inbox, tx) = UiInbox::channel_with_wake(
+            INBOX,
+            Arc::new(move || {
+                hook.sent_one();
+                hook.wake();
+            }),
+        );
         // An answer is a closure: there is no kind to tell apart.
         inbox.observe_as("platform", None);
         Platform {
@@ -460,6 +490,63 @@ impl Platform {
             signal: Arc::clone(&self.signal),
             engine: std::thread::current().id(),
         }
+    }
+
+    /// The inbox itself, for a sender that waits on its own terms when it
+    /// is full (a worker that stops while it waits) and promises nothing:
+    /// what it sends runs on the Engine thread at the next frame, as a
+    /// [`Post`]'s does, and is delivered by [`Platform::deliver`].
+    pub fn handle(&self) -> UiHandle<Job> {
+        self.tx.clone()
+    }
+
+    /// What tells [`Platform::deliver_until`] to look again, from any
+    /// thread: work that ends without sending anything (a worker that
+    /// comes to rest) is still news to whoever waits for it.
+    pub fn nudger(&self) -> Nudge {
+        Nudge(Arc::clone(&self.signal))
+    }
+
+    /// Delivers what arrives, held or not, as [`Platform::finish`] does,
+    /// until `done` holds or `deadline` passes, sleeping between: true
+    /// when `done` held. For a harness whose time passes while threads of
+    /// the application work (a worker's script), so that they get that
+    /// time and no more. Held answers are delivered too: a worker that
+    /// says more than the inbox holds waits for room, and would wait out
+    /// the whole time unheard. It wakes on every answer and every
+    /// [`Nudge`], so nothing polls.
+    pub fn deliver_until(
+        &self,
+        engine: &Engine,
+        deadline: Instant,
+        done: &mut dyn FnMut(&Engine) -> bool,
+    ) -> bool {
+        loop {
+            let seen = self.signal.count();
+            self.deliver_now(engine);
+            if done(engine) {
+                return true;
+            }
+            let now = Instant::now();
+            if now >= deadline {
+                return false;
+            }
+            let sent = self
+                .signal
+                .sent
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner);
+            let _ = self
+                .signal
+                .arrived
+                .wait_timeout_while(sent, deadline - now, |n| *n == seen)
+                .unwrap_or_else(PoisonError::into_inner);
+        }
+    }
+
+    /// Whether nothing waits in the inbox to be delivered.
+    pub fn is_drained(&self) -> bool {
+        !self.has_arrived()
     }
 
     fn answered(&self, id: u64) {

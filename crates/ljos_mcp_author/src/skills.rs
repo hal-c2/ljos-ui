@@ -121,6 +121,12 @@ const SKILLS: &[Skill] = &[
     },
 ];
 
+/// Skills written by hand rather than from a prompt, by name. What they
+/// teach is cargo's and the build's, which no tool of the authoring server
+/// takes part in, so the server has no prompt for them; the tests hold
+/// them to the same format as the others.
+const WRITTEN: &[&str] = &["building-ljos-apps"];
+
 /// What an agent needs before a skill's steps can be taken.
 const REQUIRES: &str = "## Requires\n\n\
     - The `ljos` command on `PATH` (Install Ljós in the Ljós documentation).\n\
@@ -309,6 +315,7 @@ fn the_skills_are_written_from_the_prompts() {
                 .map(|entry| entry.path())
                 .filter(|path| path.join("SKILL.md").is_file())
                 .filter(|path| !SKILLS.iter().any(|s| path.ends_with(s.name)))
+                .filter(|path| !WRITTEN.iter().any(|name| path.ends_with(name)))
                 .collect()
         })
         .unwrap_or_default();
@@ -361,24 +368,26 @@ fn walk(dir: &Path) -> Vec<PathBuf> {
     out
 }
 
+/// The rules of the Agent Skills format a skill's name and description
+/// are held to.
+fn keeps_the_format(name: &str, description: &str) {
+    assert!(name.len() <= 64, "{name}");
+    assert!(
+        name.chars().all(|c| c.is_ascii_lowercase() || c == '-'),
+        "{name}"
+    );
+    let first = name.split('-').next().unwrap();
+    assert!(first.ends_with("ing"), "{name} is not a gerund");
+    assert!(description.len() <= 1024, "{name}");
+    assert!(description.contains(" Use when "), "{name}");
+    assert!(!description.contains('<'), "{name}");
+}
+
 /// The rules of the Agent Skills format a skill is held to.
 #[test]
 fn every_skill_keeps_the_format() {
     for skill in SKILLS {
-        assert!(skill.name.len() <= 64, "{}", skill.name);
-        assert!(
-            skill
-                .name
-                .chars()
-                .all(|c| c.is_ascii_lowercase() || c == '-'),
-            "{}",
-            skill.name
-        );
-        let first = skill.name.split('-').next().unwrap();
-        assert!(first.ends_with("ing"), "{} is not a gerund", skill.name);
-        assert!(skill.description.len() <= 1024, "{}", skill.name);
-        assert!(skill.description.contains(" Use when "), "{}", skill.name);
-        assert!(!skill.description.contains('<'), "{}", skill.name);
+        keeps_the_format(skill.name, skill.description);
     }
     for (path, text) in files() {
         if path.ends_with("SKILL.md") {
@@ -395,4 +404,38 @@ fn every_skill_keeps_the_format() {
     let prompts: Vec<&str> = prompts::list().iter().map(|p| p.name).collect();
     let skilled: Vec<&str> = SKILLS.iter().map(|s| s.prompt).collect();
     assert_eq!(prompts, skilled, "every prompt is a skill");
+}
+
+/// A skill written by hand keeps the format its frontmatter claims: the
+/// name is its directory's, and the description is one an agent can
+/// choose it by.
+#[test]
+fn every_written_skill_keeps_the_format() {
+    for name in WRITTEN {
+        assert!(
+            !SKILLS.iter().any(|s| s.name == *name),
+            "{name} is written from a prompt and by hand"
+        );
+        let path = repository().join("skills").join(name).join("SKILL.md");
+        let text =
+            std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
+        let front = text
+            .strip_prefix("---\n")
+            .and_then(|rest| rest.split_once("\n---\n"))
+            .map(|(front, _)| front)
+            .unwrap_or_else(|| panic!("{} has no frontmatter", path.display()));
+        let field = |key: &str| {
+            front
+                .lines()
+                .find_map(|line| line.strip_prefix(&format!("{key}: ")))
+                .unwrap_or_else(|| panic!("{} has no {key}", path.display()))
+        };
+        assert_eq!(field("name"), *name, "{}", path.display());
+        // Quoted, as the written skills' are, since a plain YAML scalar
+        // cannot hold ": ".
+        let description: String = serde_json::from_str(field("description"))
+            .unwrap_or_else(|e| panic!("{}: the description is not quoted: {e}", path.display()));
+        keeps_the_format(name, &description);
+        assert!(text.lines().count() < 500, "{}", path.display());
+    }
 }

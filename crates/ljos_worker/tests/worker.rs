@@ -10,8 +10,8 @@ use std::time::{Duration, Instant};
 
 use ljos_runtime::{DrainBudget, SystemClock, UiHandle, UiInbox};
 use ljos_worker::{
-    Api, Delivery, LogLevel, Refused, Source, Worker, WorkerConfig, WorkerFault, WorkerId,
-    WorkerLimits, WorkerValue,
+    Api, Delivery, LogLevel, LoweredScript, Refused, Source, Worker, WorkerConfig, WorkerFault,
+    WorkerId, WorkerLimits, WorkerValue,
 };
 
 const ID: WorkerId = WorkerId {
@@ -265,7 +265,8 @@ fn a_value_the_script_makes_is_copied_by_qts_rules() {
     // Kept apart: NaN is not equal to itself, and -0 equals 0.
     worker.send(s("[NaN, -0]")).expect("room in the inbox");
     owner.until("NaN and -0", |got| count_replies(got) == want + 1);
-    let WorkerValue::Array(items) = owner.replies().pop().expect("a reply") else {
+    let reply = owner.replies().pop().expect("a reply");
+    let WorkerValue::Array(items) = &reply else {
         panic!("not an array");
     };
     assert!(matches!(items[0], WorkerValue::Number(x) if x.is_nan()));
@@ -305,6 +306,8 @@ fn a_value_that_cannot_be_copied_is_a_warning_and_the_worker_goes_on() {
 
 #[test]
 fn answers_come_back_in_the_order_sent() {
+    // Refusals, wakes, faults and the heap are counted only while observed.
+    let _observed = ljos_runtime::observe::enable();
     let (mut owner, ui) = Owner::new(512);
     let worker = start(ui, script("echo.js", ECHO), WorkerConfig::default());
     for i in 0..200 {
@@ -320,6 +323,8 @@ fn answers_come_back_in_the_order_sent() {
 
 #[test]
 fn an_exception_is_a_warning_and_the_next_message_is_answered() {
+    // Refusals, wakes, faults and the heap are counted only while observed.
+    let _observed = ljos_runtime::observe::enable();
     let (mut owner, ui) = Owner::new(64);
     let text = "WorkerScript.onMessage = function (message) {
     if (message === \"boom\") throw new Error(\"boom\")
@@ -370,6 +375,8 @@ fn a_missing_file_warns_and_the_worker_is_ready() {
 
 #[test]
 fn running_out_of_heap_is_a_fault_and_the_worker_answers_the_next_message() {
+    // Refusals, wakes, faults and the heap are counted only while observed.
+    let _observed = ljos_runtime::observe::enable();
     let (mut owner, ui) = Owner::new(64);
     let text = "WorkerScript.onMessage = function (m) {
     if (m === 'hog') { var a = []; while (true) a.push(new Array(100000).fill(m)) }
@@ -475,7 +482,40 @@ fn a_retired_worker_cuts_what_runs_and_answers_what_was_queued() {
 }
 
 #[test]
+fn a_worker_retired_with_grace_answers_what_runs_and_cuts_what_outlasts_it() {
+    let (mut owner, ui) = Owner::new(64);
+    let text = "WorkerScript.onMessage = function (m) {
+    if (m === 'spin') while (true) {}
+    var end = Date.now() + 50
+    while (Date.now() < end) {}
+    WorkerScript.sendMessage('old ' + m)
+}";
+    let worker = start(ui, script("old.js", text), WorkerConfig::default());
+    worker.send(s("slow")).expect("room");
+    running(&worker);
+    worker.send(s("spin")).expect("room");
+    // Retired while "slow" runs: a plain retirement would cut its answer.
+    let retired = worker.retire_within(Duration::from_millis(200));
+    owner.until("the worker ended", |got| {
+        got.iter().any(|d| matches!(d, Delivery::Ended { .. }))
+    });
+    assert_eq!(owner.replies(), vec![s("old slow")]);
+    assert!(owner.warnings().is_empty(), "{:?}", owner.warnings());
+    assert!(owner.faults().is_empty(), "{:?}", owner.faults());
+    let give_up = Instant::now() + PATIENCE;
+    while !retired.is_finished() {
+        assert!(
+            Instant::now() < give_up,
+            "the retired worker's thread never ended"
+        );
+        std::thread::sleep(Duration::from_millis(1));
+    }
+}
+
+#[test]
 fn a_panic_ends_the_worker_and_what_is_sent_after_is_refused() {
+    // Refusals, wakes, faults and the heap are counted only while observed.
+    let _observed = ljos_runtime::observe::enable();
     let (mut owner, ui) = Owner::new(64);
     let worker = start(ui, script("echo.js", ECHO), WorkerConfig::default());
     owner.ready();
@@ -495,6 +535,8 @@ fn a_panic_ends_the_worker_and_what_is_sent_after_is_refused() {
 
 #[test]
 fn a_full_inbox_refuses_and_says_so_once() {
+    // Refusals, wakes, faults and the heap are counted only while observed.
+    let _observed = ljos_runtime::observe::enable();
     // The UI inbox holds one delivery, and `Ready` fills it: the worker's
     // answer to the first message waits for room the owner does not make
     // until every message is sent, so the worker takes nothing meanwhile.
@@ -572,6 +614,8 @@ fn dropping_a_worker_that_waits_for_room_in_the_ui_inbox_does_not_hang() {
 #[cfg(target_os = "linux")]
 #[test]
 fn an_idle_worker_thread_does_not_wake() {
+    // Refusals, wakes, faults and the heap are counted only while observed.
+    let _observed = ljos_runtime::observe::enable();
     let (mut owner, ui) = Owner::new(64);
     let worker = start(ui, script("echo.js", ECHO), WorkerConfig::default());
     worker.send(s("one")).expect("room");
@@ -690,6 +734,198 @@ fn a_module_worker_posts_what_on_message_returns() {
     assert!(owner.warnings().is_empty(), "{:?}", owner.warnings());
 }
 
+/// A module as the compiler ships it: a function of its URL and what it
+/// imports, that gives back what it exports.
+fn lowered(key: &str, body: &str, exports: &[&str], imports: &[&str]) -> LoweredScript {
+    let members: Vec<String> = exports
+        .iter()
+        .map(|name| format!("get {name}() {{ return {name}; }}"))
+        .collect();
+    LoweredScript {
+        key: key.to_owned(),
+        name: format!("file:///app/{key}"),
+        source: format!(
+            "(function (__ljos_url, __ljos_imports) {{\"use strict\";{body}\n;return {{ {} }};\n}})",
+            members.join(", ")
+        ),
+        imports: imports.iter().map(|k| (*k).to_owned()).collect(),
+    }
+}
+
+#[test]
+fn a_shipped_module_imports_what_was_shipped_with_it_and_answers() {
+    let (mut owner, ui) = Owner::new(64);
+    let maths = lowered(
+        "maths.lts",
+        "function square(n) { return n * n }",
+        &["square"],
+        &[],
+    );
+    let squares = lowered(
+        "squares.lts",
+        "const { square } = __ljos_imports[0];\nfunction onMessage(n) {\n  if (n < 0) throw new RangeError('no negative numbers')\n  postMessage('squaring')\n  return square(n)\n}",
+        &["onMessage"],
+        &["maths.lts"],
+    );
+    let source = Source::Lowered {
+        entry: "squares.lts".to_owned(),
+        scripts: vec![squares, maths],
+    };
+    let config = WorkerConfig {
+        api: Api::Module,
+        ..WorkerConfig::default()
+    };
+    let worker = start(ui, source, config);
+    worker.send(n(-1.0)).expect("room");
+    worker.send(n(7.0)).expect("room");
+    owner.until("two answers", |got| count_replies(got) == 2);
+    assert_eq!(owner.replies(), vec![s("squaring"), n(49.0)]);
+    // The line is the module's own: the wrapper keeps its lines.
+    assert_eq!(
+        owner.warnings(),
+        vec!["file:///app/squares.lts:3: RangeError: no negative numbers".to_owned()]
+    );
+}
+
+#[test]
+fn a_shipped_module_missing_an_import_warns_and_answers_nothing() {
+    let (mut owner, ui) = Owner::new(64);
+    let alone = lowered(
+        "alone.lts",
+        "const { square } = __ljos_imports[0];\nfunction onMessage(n) { return square(n) }",
+        &["onMessage"],
+        &["maths.lts"],
+    );
+    let source = Source::Lowered {
+        entry: "alone.lts".to_owned(),
+        scripts: vec![alone],
+    };
+    let config = WorkerConfig {
+        api: Api::Module,
+        ..WorkerConfig::default()
+    };
+    let worker = start(ui, source, config);
+    owner.until("the warning", |got| {
+        got.iter().any(|d| matches!(d, Delivery::Warning { .. }))
+    });
+    worker.send(n(2.0)).expect("room");
+    assert!(
+        owner.warnings()[0].contains("maths.lts was not shipped"),
+        "{:?}",
+        owner.warnings()
+    );
+}
+
+#[test]
+fn a_module_two_shipped_modules_import_is_made_once() {
+    // Left and right both import base: base is made once and both are
+    // given that one, as an ECMAScript module is.
+    let (mut owner, ui) = Owner::new(64);
+    let base = lowered(
+        "base.lts",
+        "globalThis.made = (globalThis.made ?? 0) + 1;\nconst shared = {}",
+        &["shared"],
+        &[],
+    );
+    let left = lowered(
+        "left.lts",
+        "const { shared } = __ljos_imports[0]",
+        &["shared"],
+        &["base.lts"],
+    );
+    let right = lowered(
+        "right.lts",
+        "const { shared } = __ljos_imports[0]",
+        &["shared"],
+        &["base.lts"],
+    );
+    let entry = lowered(
+        "entry.lts",
+        "const [left, right] = __ljos_imports;\nfunction onMessage() {\n  return `${globalThis.made} ${left.shared === right.shared}`\n}",
+        &["onMessage"],
+        &["left.lts", "right.lts"],
+    );
+    let source = Source::Lowered {
+        entry: "entry.lts".to_owned(),
+        scripts: vec![entry, left, right, base],
+    };
+    let config = WorkerConfig {
+        api: Api::Module,
+        ..WorkerConfig::default()
+    };
+    let worker = start(ui, source, config);
+    worker.send(n(1.0)).expect("room");
+    owner.until("an answer", |got| count_replies(got) == 1);
+    assert_eq!(owner.replies(), vec![s("1 true")]);
+    assert_eq!(owner.warnings(), Vec::<String>::new());
+}
+
+#[test]
+fn shipped_modules_whose_imports_go_round_are_warned_of() {
+    // The compiler refuses such imports; a list made by hand still ends.
+    let (mut owner, ui) = Owner::new(64);
+    let first = lowered(
+        "first.lts",
+        "const { second } = __ljos_imports[0];\nfunction onMessage(n) { return n }",
+        &["onMessage"],
+        &["second.lts"],
+    );
+    let second = lowered(
+        "second.lts",
+        "function second() { return 2 }",
+        &["second"],
+        &["first.lts"],
+    );
+    let source = Source::Lowered {
+        entry: "first.lts".to_owned(),
+        scripts: vec![first, second],
+    };
+    let config = WorkerConfig {
+        api: Api::Module,
+        ..WorkerConfig::default()
+    };
+    let worker = start(ui, source, config);
+    owner.until("the warning", |got| {
+        got.iter().any(|d| matches!(d, Delivery::Warning { .. }))
+    });
+    assert_eq!(
+        owner.warnings(),
+        vec![
+            "file:///app/first.lts: its imports go round: first.lts -> second.lts -> first.lts"
+                .to_owned()
+        ]
+    );
+    drop(worker);
+}
+
+#[test]
+fn a_shipped_module_that_names_a_qt_maker_still_answers() {
+    // The compiler opens a module that writes `resolvedUrl` anywhere, a
+    // string included, with the line that asks for the file's `Qt`. A
+    // worker has no `Qt` (the checker holds the module to that), so the
+    // line gives nothing rather than stopping the module.
+    let (mut owner, ui) = Owner::new(64);
+    let named = lowered(
+        "named.lts",
+        "const Qt = globalThis.__ljos_qt(__ljos_url);function onMessage(n) { return `resolvedUrl ${n}` }",
+        &["onMessage"],
+        &[],
+    );
+    let source = Source::Lowered {
+        entry: "named.lts".to_owned(),
+        scripts: vec![named],
+    };
+    let config = WorkerConfig {
+        api: Api::Module,
+        ..WorkerConfig::default()
+    };
+    let worker = start(ui, source, config);
+    worker.send(n(3.0)).expect("room");
+    owner.until("an answer", |got| count_replies(got) == 1);
+    assert_eq!(owner.replies(), vec![s("resolvedUrl 3")]);
+    assert_eq!(owner.warnings(), Vec::<String>::new());
+}
+
 #[test]
 fn the_script_logs_through_its_owner() {
     let (mut owner, ui) = Owner::new(64);
@@ -722,6 +958,8 @@ fn the_script_logs_through_its_owner() {
 
 #[test]
 fn the_heap_is_measured_once_the_worker_is_idle() {
+    // Refusals, wakes, faults and the heap are counted only while observed.
+    let _observed = ljos_runtime::observe::enable();
     let (mut owner, ui) = Owner::new(64);
     let worker = start(ui, script("echo.js", ECHO), WorkerConfig::default());
     let probe = worker.probe();
@@ -880,6 +1118,8 @@ WorkerScript.onMessage = function (m) { sent = false; down(); WorkerScript.sendM
 
 #[test]
 fn promise_jobs_a_timed_out_message_left_are_not_a_second_fault() {
+    // A worker counts its faults only while it is observed.
+    let _observed = ljos_runtime::observe::enable();
     let (mut owner, ui) = Owner::new(64);
     let text = "WorkerScript.onMessage = function (m) {
     if (m === 'spin') { Promise.resolve().then(function () { while (true) {} }); while (true) {} }
@@ -908,6 +1148,8 @@ fn promise_jobs_a_timed_out_message_left_are_not_a_second_fault() {
 fn a_module_answer_out_of_heap_is_collected_after() {
     // Garbage that holds itself is freed only by a collection: after the
     // fault the heap is back to what the script keeps.
+    // The heap is measured only while the worker is observed.
+    let _observed = ljos_runtime::observe::enable();
     let (mut owner, ui) = Owner::new(64);
     let limit = 16 * 1024 * 1024;
     let text = "export async function onMessage(m) {
@@ -933,7 +1175,113 @@ fn a_module_answer_out_of_heap_is_collected_after() {
     assert_eq!(owner.faults()[0].kind(), "JsOutOfMemory");
     asleep(worker.thread_name());
     let heap = worker.stats().heap_bytes;
+    assert!(heap > 0, "the heap was not measured after the fault");
     assert!(heap < (limit / 2) as u64, "{heap} bytes after the fault");
+}
+
+#[test]
+fn an_error_is_copied_as_qt_copies_it() {
+    let (mut owner, ui) = Owner::new(64);
+    let dir = scratch("error");
+    let path = dir.join("throws.js");
+    std::fs::write(
+        &path,
+        "WorkerScript.onMessage = function () {\n\
+         \x20   var e = new Error('boom'); e.code = 7\n\
+         \x20   WorkerScript.sendMessage(e)\n\
+         }\n",
+    )
+    .expect("the script");
+    let worker = start(ui, Source::File(path.clone()), WorkerConfig::default());
+    worker.send(n(0.0)).expect("room");
+    owner.until("the error", |got| count_replies(got) == 1);
+    let WorkerValue::Object(fields) = &owner.replies()[0] else {
+        panic!("not an object: {:?}", owner.replies());
+    };
+    let keys: Vec<&str> = fields.iter().map(|(k, _)| k.as_str()).collect();
+    assert_eq!(keys, ["stack", "fileName", "lineNumber", "message", "code"]);
+    let field = |key: &str| {
+        fields
+            .iter()
+            .find(|(k, _)| k == key)
+            .map(|(_, v)| v.clone())
+    };
+    assert_eq!(
+        field("fileName"),
+        Some(s(&format!("file://{}", path.display())))
+    );
+    assert_eq!(field("lineNumber"), Some(n(2.0)));
+    assert_eq!(field("message"), Some(s("boom")));
+    assert_eq!(field("code"), Some(n(7.0)));
+}
+
+#[test]
+fn the_scripts_qt_makes_values_of_their_fields() {
+    let (mut owner, ui) = Owner::new(64);
+    let text = "WorkerScript.onMessage = function () {
+    WorkerScript.sendMessage([JSON.stringify(Qt.point(1, 2)), JSON.stringify(Qt.size(3, 4)),
+        JSON.stringify(Qt.rect(1, 2, 3, 4)), String(Qt.rect(1.5, 2, 3, 4)), typeof Qt.formatDate])
+    try { Qt.point(1) } catch (e) { WorkerScript.sendMessage(e.message) }
+}";
+    let worker = start(ui, script("qt.js", text), WorkerConfig::default());
+    worker.send(n(0.0)).expect("room");
+    owner.until("the values", |got| count_replies(got) == 2);
+    assert_eq!(
+        owner.replies(),
+        vec![
+            WorkerValue::Array(vec![
+                s(r#"{"x":1,"y":2}"#),
+                s(r#"{"width":3,"height":4}"#),
+                s(r#"{"x":1,"y":2,"width":3,"height":4,"left":1,"right":4,"top":2,"bottom":6}"#),
+                s("QRectF(1.5, 2, 3, 4)"),
+                s("undefined"),
+            ]),
+            s("Insufficient arguments"),
+        ]
+    );
+}
+
+#[test]
+fn a_worker_says_when_it_comes_to_rest() {
+    let (mut owner, ui) = Owner::new(64);
+    let rests = std::sync::Arc::new(AtomicU64::new(0));
+    let counted = rests.clone();
+    let config = WorkerConfig {
+        on_rest: Some(std::sync::Arc::new(move || {
+            counted.fetch_add(1, Ordering::Relaxed);
+        })),
+        ..WorkerConfig::default()
+    };
+    let worker = start(ui, script("echo.js", ECHO), config);
+    owner.ready();
+    let probe = worker.probe();
+    let give_up = Instant::now() + PATIENCE;
+    while !probe.at_rest() {
+        assert!(
+            Instant::now() < give_up,
+            "never at rest: {:?}",
+            worker.stats()
+        );
+        std::thread::sleep(Duration::from_millis(1));
+    }
+    let before = rests.load(Ordering::Relaxed);
+    assert!(before >= 1, "the first rest was not told");
+    worker.send(s("one")).expect("room");
+    owner.until("the answer", |got| count_replies(got) == 1);
+    while !probe.at_rest() {
+        assert!(
+            Instant::now() < give_up,
+            "never at rest again: {:?}",
+            worker.stats()
+        );
+        std::thread::sleep(Duration::from_millis(1));
+    }
+    assert!(
+        rests.load(Ordering::Relaxed) > before,
+        "the second rest was not told"
+    );
+    drop(worker);
+    assert!(probe.at_rest(), "an ended worker is at rest");
 }
 
 #[test]
@@ -942,8 +1290,27 @@ fn a_reply_a_retirement_cut_off_while_it_waited_for_room_is_dropped() {
     // retirement cuts "a" off: its answer is not given once room is made.
     let (mut owner, ui) = Owner::new(1);
     let worker = start(ui, script("echo.js", ECHO), WorkerConfig::default());
+    owner.inbox.observe_as("ljos_worker.test.cut-reply", None);
     worker.send(s("a")).expect("room");
     running(&worker);
+    // Retired only once the answer waits for room, so that the cut is the
+    // one this test is about.
+    let give_up = Instant::now() + PATIENCE;
+    loop {
+        let waiting = ljos_runtime::observe::mailboxes(0)
+            .into_iter()
+            .find(|m| m.name == "ljos_worker.test.cut-reply")
+            .map(|m| m.waiting);
+        if waiting == Some(1) {
+            break;
+        }
+        assert!(
+            Instant::now() < give_up,
+            "the answer never waited for room ({waiting:?} waiting); the worker said {:#?}",
+            owner.got
+        );
+        std::thread::sleep(Duration::from_millis(1));
+    }
     let retired = worker.retire();
     let give_up = Instant::now() + PATIENCE;
     while !retired.is_finished() {
@@ -1111,6 +1478,54 @@ fn a_value_sent_nested_deeper_than_a_copy_may_be_is_a_warning() {
     assert!(warnings[0].contains("nested deeper"), "{warnings:?}");
 }
 
+/// A million arrays, one in the other: deeper than any stack could drop
+/// by recursion.
+fn a_million_deep() -> WorkerValue {
+    let mut deep = WorkerValue::Null;
+    for _ in 0..1_000_000 {
+        deep = WorkerValue::Array(vec![deep]);
+    }
+    deep
+}
+
+/// Runs `test` on a thread with the default 2 MiB stack.
+fn on_a_normal_thread(test: impl FnOnce() + Send + 'static) {
+    std::thread::Builder::new()
+        .stack_size(2 * 1024 * 1024)
+        .spawn(test)
+        .expect("a thread")
+        .join()
+        .expect("the test's thread ended without a panic");
+}
+
+#[test]
+fn a_value_deeper_than_the_stack_is_dropped() {
+    on_a_normal_thread(|| {
+        drop(a_million_deep());
+        let mut object = WorkerValue::Null;
+        for i in 0..1_000_000 {
+            object = WorkerValue::Object(vec![(format!("k{}", i % 3), object)]);
+        }
+        drop(object);
+    });
+}
+
+#[test]
+fn a_value_deeper_than_the_stack_sent_to_a_worker_is_refused_and_dropped() {
+    on_a_normal_thread(|| {
+        let (mut owner, ui) = Owner::new(64);
+        let text = "WorkerScript.onMessage = function (m) { WorkerScript.sendMessage(m === 'after' ? m : 'got') }";
+        let worker = start(ui, script("deeper.js", text), WorkerConfig::default());
+        worker.send(a_million_deep()).expect("room");
+        worker.send(s("after")).expect("room");
+        owner.until("the answer after", |got| count_replies(got) == 1);
+        assert_eq!(owner.replies(), vec![s("after")]);
+        let warnings = owner.warnings();
+        assert_eq!(warnings.len(), 1, "{warnings:?}");
+        assert!(warnings[0].contains("nested deeper"), "{warnings:?}");
+    });
+}
+
 #[test]
 fn negative_zero_crosses_both_ways() {
     let (mut owner, ui) = Owner::new(64);
@@ -1161,4 +1576,161 @@ fn a_lone_surrogate_is_sent_as_a_replacement_character() {
     worker.send(s("go")).expect("room");
     owner.until("the answer", |got| count_replies(got) == 1);
     assert_eq!(owner.replies(), vec![s("a\u{FFFD}b")]);
+}
+
+#[test]
+fn a_lone_surrogate_is_replaced_whatever_the_script_made_of_to_well_formed() {
+    let (mut owner, ui) = Owner::new(64);
+    let text = "String.prototype.toWellFormed = function () { throw new Error('replaced') }
+WorkerScript.onMessage = function (m) { WorkerScript.sendMessage('\\ud800') }";
+    let worker = start(ui, script("replaced.js", text), WorkerConfig::default());
+    worker.send(s("go")).expect("room");
+    owner.until("the answer", |got| count_replies(got) == 1);
+    assert_eq!(owner.replies(), vec![s("\u{FFFD}")]);
+    assert!(owner.warnings().is_empty(), "{:?}", owner.warnings());
+    assert!(owner.faults().is_empty(), "{:?}", owner.faults());
+}
+
+#[test]
+fn a_worker_is_listed_among_the_mailboxes_by_its_name() {
+    let _observed = ljos_runtime::observe::enable();
+    let (mut owner, ui) = Owner::new(64);
+    let name = "Owner#listed (echo.js)";
+    let config = WorkerConfig {
+        name: Some(name.to_owned()),
+        ..WorkerConfig::default()
+    };
+    let worker = start(ui, script("echo.js", ECHO), config);
+    owner.ready();
+    worker.send(s("one")).expect("room");
+    owner.until("the answer", |got| count_replies(got) == 1);
+    let sample = |name: &str| {
+        ljos_runtime::observe::mailboxes(4)
+            .into_iter()
+            .find(|m| m.name == name)
+    };
+    let listed = sample(name).expect("the worker's inbox is listed");
+    assert_eq!(listed.kind, ljos_runtime::MailboxKind::Inbox);
+    assert_eq!(listed.capacity, 256);
+    assert_eq!(listed.sent, 1);
+    assert_eq!(listed.senders, 1);
+    assert_eq!(listed.thread.as_deref(), Some(worker.thread_name()));
+    assert_eq!(worker.probe().mailbox(), name);
+    drop(worker);
+    assert!(
+        sample(name).is_none(),
+        "an ended worker's inbox is not listed"
+    );
+}
+
+#[test]
+fn a_recorded_worker_counts_the_time_its_script_takes() {
+    let (mut owner, ui) = Owner::new(64);
+    let text = "WorkerScript.onMessage = function (m) {
+    var end = Date.now() + m; while (Date.now() < end) {}
+    WorkerScript.sendMessage(m)
+}";
+    let worker = start(ui, script("busy.js", text), WorkerConfig::default());
+    owner.ready();
+    let probe = worker.probe();
+    worker.send(n(5.0)).expect("room");
+    owner.until("the first answer", |got| count_replies(got) == 1);
+    let unrecorded = probe.stats();
+    assert!(!unrecorded.profiled);
+    assert_eq!(unrecorded.script_runs, 0, "counted while nobody recorded");
+    probe.set_profiled(true);
+    worker.send(n(30.0)).expect("room");
+    worker.send(n(5.0)).expect("room");
+    owner.until("the answers", |got| count_replies(got) == 3);
+    let give_up = Instant::now() + PATIENCE;
+    while !probe.at_rest() {
+        assert!(Instant::now() < give_up, "never at rest");
+        std::thread::sleep(Duration::from_millis(1));
+    }
+    let recorded = probe.stats();
+    assert_eq!(recorded.script_runs, 2);
+    // `Date.now()` counts whole milliseconds, so a loop that starts just
+    // before a tick ends up to a millisecond short of what it was sent.
+    assert!(
+        recorded.longest_script >= Duration::from_millis(29),
+        "the 30 ms message took {:?} in script",
+        recorded.longest_script
+    );
+    assert!(
+        recorded.script >= Duration::from_millis(33),
+        "the 30 ms and 5 ms messages took {:?} in script",
+        recorded.script
+    );
+    // Recording again starts afresh.
+    probe.set_profiled(false);
+    probe.set_profiled(true);
+    assert_eq!(probe.stats().script_runs, 0);
+}
+
+/// Waits until `probe` says `what`, failing with its counters if it never does.
+fn until_probe(
+    probe: &ljos_worker::WorkerProbe,
+    what: &str,
+    ok: impl Fn(&ljos_worker::WorkerProbe) -> bool,
+) {
+    let give_up = Instant::now() + PATIENCE;
+    while !ok(probe) {
+        assert!(
+            Instant::now() < give_up,
+            "never {what}: {:?}",
+            probe.stats()
+        );
+        std::thread::sleep(Duration::from_millis(1));
+    }
+}
+
+#[test]
+fn a_message_open_when_the_recording_changes_is_not_counted() {
+    // As the engine's own recording: a run open when it starts or stops
+    // ends unseen, so a window holds only what ran inside it.
+    let (mut owner, ui) = Owner::new(64);
+    let text = "WorkerScript.onMessage = function (m) {
+    var end = Date.now() + m; while (Date.now() < end) {}
+    WorkerScript.sendMessage(m)
+}";
+    let worker = start(ui, script("busy.js", text), WorkerConfig::default());
+    owner.ready();
+    let probe = worker.probe();
+    probe.set_profiled(true);
+    worker.send(n(1.0)).expect("room");
+    owner.until("the first answer", |got| count_replies(got) == 1);
+    until_probe(&probe, "at rest", ljos_worker::WorkerProbe::at_rest);
+    assert_eq!(probe.stats().script_runs, 1);
+
+    // Stopped while a message runs: what was counted stays, the open
+    // message is not added after the stop.
+    worker.send(n(300.0)).expect("room");
+    until_probe(&probe, "running", |p| p.stats().running);
+    probe.set_profiled(false);
+    owner.until("the second answer", |got| count_replies(got) == 2);
+    until_probe(&probe, "at rest", ljos_worker::WorkerProbe::at_rest);
+    assert_eq!(
+        probe.stats().script_runs,
+        1,
+        "a message open at the stop was counted after it"
+    );
+
+    // Restarted while a message runs: the new window does not take a
+    // message that began before it. This sees only the outcome: the
+    // recording is read long before this thread sees the message running.
+    // That it is read before the message is said to run is held in place
+    // by `thread::tests::a_message_reads_the_recording_before_it_is_said_to_run`.
+    probe.set_profiled(true);
+    worker.send(n(300.0)).expect("room");
+    until_probe(&probe, "running", |p| p.stats().running);
+    probe.set_profiled(false);
+    probe.set_profiled(true);
+    owner.until("the third answer", |got| count_replies(got) == 3);
+    until_probe(&probe, "at rest", ljos_worker::WorkerProbe::at_rest);
+    let s = probe.stats();
+    assert_eq!(
+        (s.script_runs, s.script),
+        (0, Duration::ZERO),
+        "a message begun before the recording restarted was counted in it"
+    );
 }

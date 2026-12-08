@@ -2,10 +2,10 @@
 # style declare them, in the format of `qt_types` (see that crate's
 # documentation). Nothing in it comes from Qt's description of its types.
 #
-# Do not edit: `crates/ljos_cli/tests/own_types.rs` writes this file from a
+# Do not edit: `crates/ljos_cli/tests/it/own_types.rs` writes this file from a
 # running engine, and fails when it is not what the types declare now.
 #
-#     LJOS_OWN_TYPES=write cargo test -p ljos_cli --test own_types
+#     LJOS_OWN_TYPES=write cargo test -p ljos_cli --test it -- own_types::
 #
 # The order things are built in, which is not a circle because this text is
 # committed: `qt_types` compiles this file in; `ljos_controls`' build script
@@ -678,6 +678,7 @@ module Ljos.Core
 	Object Ljos.Core.Object
 	Task Ljos.Core.Task
 	Timer QtQml.Timer
+	Worker Ljos.Core.Worker
 	type Ljos.Core.Clock Clock
 		is uncreatable
 		enum Resolution Second=0 Minute=1 Hour=2 Day=3
@@ -716,6 +717,17 @@ module Ljos.Core
 		signal failed error:var
 		method start
 		method abort
+	type Ljos.Core.Worker Worker
+		prototype QtQml.QtObject named
+		prop module QtQml.string named
+		prop ready QtQml.bool named readonly
+		prop error QtQml.string named readonly
+		signal moduleChanged
+		signal readyChanged
+		signal errorChanged
+		signal message message:var
+		method postMessage
+		method terminate
 
 module Ljos.Design
 	Colors Ljos/Design/Colors.qml
@@ -2228,7 +2240,11 @@ module Ljos.Ui
 
 module Ljos.WebRtc
 	DataChannel Ljos.WebRtc.DataChannel
+	MediaTrack Ljos.WebRtc.MediaTrack
 	PeerConnection Ljos.WebRtc.PeerConnection
+	RtpReceiver Ljos.WebRtc.RtpReceiver
+	RtpSender Ljos.WebRtc.RtpSender
+	RtpTransceiver Ljos.WebRtc.RtpTransceiver
 	WebRtc Ljos.WebRtc.WebRtc
 	type Ljos.WebRtc.DataChannel DataChannel
 		prototype QtQml.QtObject named
@@ -2262,6 +2278,36 @@ module Ljos.WebRtc
 		method send
 		method sendBinary
 		method close
+	type Ljos.WebRtc.MediaTrack MediaTrack
+		prototype QtQml.QtObject named
+		prop kind QtQml.string named
+		prop label QtQml.string named
+		prop trackId QtQml.string named readonly
+		prop enabled QtQml.bool named
+		prop muted QtQml.bool named readonly
+		prop readyState QtQml.string named readonly
+		prop camera QtQml.QtObject named pointer reset
+		prop microphone QtQml.QtObject named pointer reset
+		prop tone QtQml.real named
+		prop pattern QtQml.string named
+		prop videoOutput QtQml.QtObject named pointer reset
+		prop audioOutput QtQml.QtObject named pointer reset
+		prop remote QtQml.bool named readonly
+		signal kindChanged
+		signal labelChanged
+		signal trackIdChanged
+		signal enabledChanged
+		signal mutedChanged
+		signal readyStateChanged
+		signal cameraChanged
+		signal microphoneChanged
+		signal toneChanged
+		signal patternChanged
+		signal videoOutputChanged
+		signal audioOutputChanged
+		signal remoteChanged
+		signal ended
+		method stop
 	type Ljos.WebRtc.PeerConnection PeerConnection
 		prototype QtQml.QtObject named
 		prop iceServers QtQml.var named
@@ -2299,13 +2345,57 @@ module Ljos.WebRtc
 		signal negotiationNeeded
 		signal iceCandidate candidate:var
 		signal dataChannel channel:DataChannel
+		signal track receiver:RtpReceiver track:MediaTrack transceiver:RtpTransceiver streams:list<string>
 		method createOffer returns:int
 		method createAnswer returns:int
 		method setLocalDescription returns:int
 		method setRemoteDescription returns:int
 		method addIceCandidate returns:int
 		method createDataChannel returns:DataChannel
+		method addTrack returns:RtpSender
+		method addTransceiver returns:RtpTransceiver
+		method getTransceivers returns:list<RtpTransceiver>
+		method getSenders returns:list<RtpSender>
+		method getReceivers returns:list<RtpReceiver>
 		method close
+	type Ljos.WebRtc.RtpReceiver RtpReceiver
+		prototype QtQml.QtObject named
+		is uncreatable
+		prop track Ljos.WebRtc.MediaTrack named pointer readonly
+		prop packetsReceived QtQml.int named readonly
+		prop bytesReceived QtQml.real named readonly
+		prop framesDecoded QtQml.int named readonly
+		prop audioLevel QtQml.real named readonly
+		signal trackChanged
+		signal packetsReceivedChanged
+		signal bytesReceivedChanged
+		signal framesDecodedChanged
+		signal audioLevelChanged
+	type Ljos.WebRtc.RtpSender RtpSender
+		prototype QtQml.QtObject named
+		is uncreatable
+		prop track Ljos.WebRtc.MediaTrack named pointer readonly
+		prop packetsSent QtQml.int named readonly
+		prop bytesSent QtQml.real named readonly
+		prop framesEncoded QtQml.int named readonly
+		signal trackChanged
+		signal packetsSentChanged
+		signal bytesSentChanged
+		signal framesEncodedChanged
+	type Ljos.WebRtc.RtpTransceiver RtpTransceiver
+		prototype QtQml.QtObject named
+		is uncreatable
+		prop mid QtQml.var named readonly
+		prop direction QtQml.string named
+		prop currentDirection QtQml.var named readonly
+		prop sender Ljos.WebRtc.RtpSender named pointer readonly
+		prop receiver Ljos.WebRtc.RtpReceiver named pointer readonly
+		signal midChanged
+		signal directionChanged
+		signal currentDirectionChanged
+		signal senderChanged
+		signal receiverChanged
+		method stop
 	type Ljos.WebRtc.WebRtc WebRtc
 		is singleton
 		prop available QtQml.bool named readonly
@@ -2603,6 +2693,7 @@ module QtCore
 
 module QtMultimedia
 	AudioDevice QtMultimedia.AudioDevice
+	AudioInput QtMultimedia.AudioInput
 	AudioOutput QtMultimedia.AudioOutput
 	Camera QtMultimedia.Camera
 	CameraDevice QtMultimedia.CameraDevice
@@ -2622,6 +2713,17 @@ module QtMultimedia
 		prop description QtQml.string named readonly
 		prop isDefault QtQml.bool named readonly
 		prop mode Mode readonly
+	type QtMultimedia.AudioInput AudioInput
+		prototype QtQml.QtObject named
+		prop device QtMultimedia.AudioDevice named pointer
+		prop volume QtQml.real named
+		prop muted QtQml.bool named
+		signal deviceChanged
+		signal volumeChanged
+		signal mutedChanged
+		method setVolume
+		method setMuted
+		method setDevice
 	type QtMultimedia.AudioOutput AudioOutput
 		prototype QtQml.QtObject named
 		prop device QtMultimedia.AudioDevice named pointer
@@ -2657,8 +2759,10 @@ module QtMultimedia
 		prop position Position readonly
 	type QtMultimedia.CaptureSession CaptureSession
 		prototype QtQml.QtObject named
+		prop audioInput QtMultimedia.AudioInput named pointer
 		prop camera QtMultimedia.Camera named pointer
 		prop videoOutput QtQml.QtObject named pointer
+		signal audioInputChanged
 		signal cameraChanged
 		signal videoOutputChanged
 	type QtMultimedia.MediaDevices MediaDevices
@@ -2955,11 +3059,11 @@ module QtQml
 	Binding QtQml.Binding
 	Component QtQml.Component
 	Connections QtQml.Connections
-	Instantiator QtQml.Instantiator
 	Locale QtQml.Locale
 	Qt QtQml.Qt
 	QtObject QtQml.QtObject
 	Timer QtQml.Timer
+	WorkerScript QtQml.WorkerScript
 	bool QtQml.bool
 	int QtQml.int
 	point QtQml.point
@@ -3197,6 +3301,14 @@ module QtQml
 		method start
 		method stop
 		method restart
+	type QtQml.WorkerScript WorkerScript
+		prototype QtQml.QtObject named
+		prop source QtQml.url named
+		prop ready QtQml.bool named readonly
+		signal sourceChanged
+		signal readyChanged
+		signal message messageObject:var
+		method sendMessage
 	type QtQml.ComponentAttached ComponentAttached
 		is uncreatable
 		signal completed
@@ -3450,6 +3562,9 @@ module QtQml.Models
 		is uncreatable
 		prop index QtQml.int named readonly
 		signal indexChanged
+
+module QtQml.WorkerScript
+	WorkerScript QtQml.WorkerScript
 
 module QtQml.XmlListModel
 	XmlListModel QtQml.XmlListModel.XmlListModel
@@ -5626,7 +5741,7 @@ module QtQuick
 		prop selectByKeyboard QtQml.bool named
 		prop hoveredLink QtQml.string named readonly
 		prop baseUrl QtQml.url named reset
-		prop textDocument QtQml.QtObject named pointer readonly
+		prop textDocument QtQuick.TextDocument named pointer readonly
 		prop cursorSelection QtQuick.TextSelection named pointer readonly
 		signal lineCountChanged
 		signal paintedWidthChanged
@@ -6956,43 +7071,26 @@ module QtQuick.Controls.Basic.impl
 		signal runningChanged
 
 module QtQuick.Controls.Fusion
-	AbstractButton QtQuick.Templates.AbstractButton
-	Action QtQuick.Templates.Action
-	ActionGroup QtQuick.Templates.ActionGroup
-	ApplicationWindow QtQuick/Controls/Basic/ApplicationWindow.qml
+	import QtQuick.Controls.Basic
 	BusyIndicator QtQuick/Controls/Fusion/BusyIndicator.qml
 	Button QtQuick/Controls/Fusion/Button.qml
-	ButtonGroup QtQuick.Templates.ButtonGroup
-	Calendar QtQuick.Controls.Calendar
-	CalendarModel QtQuick.Controls.CalendarModel
 	CheckBox QtQuick/Controls/Fusion/CheckBox.qml
 	CheckDelegate QtQuick/Controls/Fusion/CheckDelegate.qml
 	ComboBox QtQuick/Controls/Fusion/ComboBox.qml
-	Container QtQuick.Templates.Container
-	ContextMenu QtQuick.Controls.ContextMenu
-	Control QtQuick/Controls/Basic/Control.qml
-	DayOfWeekRow QtQuick/Controls/Basic/DayOfWeekRow.qml
 	DelayButton QtQuick/Controls/Fusion/DelayButton.qml
 	Dial QtQuick/Controls/Fusion/Dial.qml
 	Dialog QtQuick/Controls/Fusion/Dialog.qml
 	DialogButtonBox QtQuick/Controls/Fusion/DialogButtonBox.qml
-	DoubleSpinBox QtQuick/Controls/Basic/DoubleSpinBox.qml
 	Drawer QtQuick/Controls/Fusion/Drawer.qml
 	Frame QtQuick/Controls/Fusion/Frame.qml
 	Fusion QtQuick.Controls.Fusion.Fusion
 	GroupBox QtQuick/Controls/Fusion/GroupBox.qml
-	HorizontalHeaderView QtQuick/Controls/Basic/HorizontalHeaderView.qml
-	HorizontalHeaderViewDelegate QtQuick/Controls/Basic/HorizontalHeaderViewDelegate.qml
 	ItemDelegate QtQuick/Controls/Fusion/ItemDelegate.qml
-	Label QtQuick/Controls/Basic/Label.qml
 	Menu QtQuick/Controls/Fusion/Menu.qml
 	MenuBar QtQuick/Controls/Fusion/MenuBar.qml
 	MenuBarItem QtQuick/Controls/Fusion/MenuBarItem.qml
 	MenuItem QtQuick/Controls/Fusion/MenuItem.qml
 	MenuSeparator QtQuick/Controls/Fusion/MenuSeparator.qml
-	MonthGrid QtQuick/Controls/Basic/MonthGrid.qml
-	Overlay QtQuick.Templates.Overlay
-	Page QtQuick/Controls/Basic/Page.qml
 	PageIndicator QtQuick/Controls/Fusion/PageIndicator.qml
 	Pane QtQuick/Controls/Fusion/Pane.qml
 	Popup QtQuick/Controls/Fusion/Popup.qml
@@ -7001,33 +7099,18 @@ module QtQuick.Controls.Fusion
 	RadioDelegate QtQuick/Controls/Fusion/RadioDelegate.qml
 	RangeSlider QtQuick/Controls/Fusion/RangeSlider.qml
 	RoundButton QtQuick/Controls/Fusion/RoundButton.qml
-	ScrollBar QtQuick/Controls/Basic/ScrollBar.qml
-	ScrollIndicator QtQuick/Controls/Basic/ScrollIndicator.qml
-	ScrollView QtQuick/Controls/Basic/ScrollView.qml
-	SelectionRectangle QtQuick/Controls/Basic/SelectionRectangle.qml
 	Slider QtQuick/Controls/Fusion/Slider.qml
 	SpinBox QtQuick/Controls/Fusion/SpinBox.qml
-	SplitHandle QtQuick.Templates.SplitHandle
-	SplitView QtQuick/Controls/Basic/SplitView.qml
-	StackView QtQuick/Controls/Basic/StackView.qml
-	SwipeDelegate QtQuick/Controls/Basic/SwipeDelegate.qml
-	SwipeView QtQuick/Controls/Basic/SwipeView.qml
 	Switch QtQuick/Controls/Fusion/Switch.qml
 	SwitchDelegate QtQuick/Controls/Fusion/SwitchDelegate.qml
 	TabBar QtQuick/Controls/Fusion/TabBar.qml
 	TabButton QtQuick/Controls/Fusion/TabButton.qml
-	TableViewDelegate QtQuick/Controls/Basic/TableViewDelegate.qml
 	TextArea QtQuick/Controls/Fusion/TextArea.qml
 	TextField QtQuick/Controls/Fusion/TextField.qml
 	ToolBar QtQuick/Controls/Fusion/ToolBar.qml
 	ToolButton QtQuick/Controls/Fusion/ToolButton.qml
 	ToolSeparator QtQuick/Controls/Fusion/ToolSeparator.qml
 	ToolTip QtQuick/Controls/Fusion/ToolTip.qml
-	TreeViewDelegate QtQuick/Controls/Basic/TreeViewDelegate.qml
-	Tumbler QtQuick/Controls/Basic/Tumbler.qml
-	VerticalHeaderView QtQuick/Controls/Basic/VerticalHeaderView.qml
-	VerticalHeaderViewDelegate QtQuick/Controls/Basic/VerticalHeaderViewDelegate.qml
-	WeekNumberColumn QtQuick/Controls/Basic/WeekNumberColumn.qml
 	type QtQuick/Controls/Fusion/BusyIndicator.qml BusyIndicator
 		prototype QtQuick.Templates.BusyIndicator named
 	type QtQuick/Controls/Fusion/Button.qml Button
@@ -7210,78 +7293,24 @@ module QtQuick.Controls.Fusion.impl
 		signal focusColorChanged
 
 module QtQuick.Controls.Material
-	AbstractButton QtQuick.Templates.AbstractButton
-	Action QtQuick.Templates.Action
-	ActionGroup QtQuick.Templates.ActionGroup
+	import QtQuick.Controls.Basic
 	ApplicationWindow QtQuick/Controls/Material/ApplicationWindow.qml
-	BusyIndicator QtQuick/Controls/Basic/BusyIndicator.qml
 	Button QtQuick/Controls/Material/Button.qml
-	ButtonGroup QtQuick.Templates.ButtonGroup
-	Calendar QtQuick.Controls.Calendar
-	CalendarModel QtQuick.Controls.CalendarModel
 	CheckBox QtQuick/Controls/Material/CheckBox.qml
-	CheckDelegate QtQuick/Controls/Basic/CheckDelegate.qml
-	ComboBox QtQuick/Controls/Basic/ComboBox.qml
-	Container QtQuick.Templates.Container
-	ContextMenu QtQuick.Controls.ContextMenu
-	Control QtQuick/Controls/Basic/Control.qml
-	DayOfWeekRow QtQuick/Controls/Basic/DayOfWeekRow.qml
-	DelayButton QtQuick/Controls/Basic/DelayButton.qml
-	Dial QtQuick/Controls/Basic/Dial.qml
 	Dialog QtQuick/Controls/Material/Dialog.qml
-	DialogButtonBox QtQuick/Controls/Basic/DialogButtonBox.qml
-	DoubleSpinBox QtQuick/Controls/Basic/DoubleSpinBox.qml
 	Drawer QtQuick/Controls/Material/Drawer.qml
-	Frame QtQuick/Controls/Basic/Frame.qml
-	GroupBox QtQuick/Controls/Basic/GroupBox.qml
-	HorizontalHeaderView QtQuick/Controls/Basic/HorizontalHeaderView.qml
-	HorizontalHeaderViewDelegate QtQuick/Controls/Basic/HorizontalHeaderViewDelegate.qml
 	ItemDelegate QtQuick/Controls/Material/ItemDelegate.qml
 	Label QtQuick/Controls/Material/Label.qml
 	Material QtQuick.Controls.Material.Material
 	Menu QtQuick/Controls/Material/Menu.qml
-	MenuBar QtQuick/Controls/Basic/MenuBar.qml
-	MenuBarItem QtQuick/Controls/Basic/MenuBarItem.qml
-	MenuItem QtQuick/Controls/Basic/MenuItem.qml
-	MenuSeparator QtQuick/Controls/Basic/MenuSeparator.qml
-	MonthGrid QtQuick/Controls/Basic/MonthGrid.qml
-	Overlay QtQuick.Templates.Overlay
-	Page QtQuick/Controls/Basic/Page.qml
-	PageIndicator QtQuick/Controls/Basic/PageIndicator.qml
 	Pane QtQuick/Controls/Material/Pane.qml
 	Popup QtQuick/Controls/Material/Popup.qml
-	ProgressBar QtQuick/Controls/Basic/ProgressBar.qml
 	RadioButton QtQuick/Controls/Material/RadioButton.qml
-	RadioDelegate QtQuick/Controls/Basic/RadioDelegate.qml
-	RangeSlider QtQuick/Controls/Basic/RangeSlider.qml
 	RoundButton QtQuick/Controls/Material/RoundButton.qml
-	ScrollBar QtQuick/Controls/Basic/ScrollBar.qml
-	ScrollIndicator QtQuick/Controls/Basic/ScrollIndicator.qml
-	ScrollView QtQuick/Controls/Basic/ScrollView.qml
-	SelectionRectangle QtQuick/Controls/Basic/SelectionRectangle.qml
 	Slider QtQuick/Controls/Material/Slider.qml
-	SpinBox QtQuick/Controls/Basic/SpinBox.qml
-	SplitHandle QtQuick.Templates.SplitHandle
-	SplitView QtQuick/Controls/Basic/SplitView.qml
-	StackView QtQuick/Controls/Basic/StackView.qml
-	SwipeDelegate QtQuick/Controls/Basic/SwipeDelegate.qml
-	SwipeView QtQuick/Controls/Basic/SwipeView.qml
 	Switch QtQuick/Controls/Material/Switch.qml
-	SwitchDelegate QtQuick/Controls/Basic/SwitchDelegate.qml
-	TabBar QtQuick/Controls/Basic/TabBar.qml
-	TabButton QtQuick/Controls/Basic/TabButton.qml
-	TableViewDelegate QtQuick/Controls/Basic/TableViewDelegate.qml
-	TextArea QtQuick/Controls/Basic/TextArea.qml
 	TextField QtQuick/Controls/Material/TextField.qml
 	ToolBar QtQuick/Controls/Material/ToolBar.qml
-	ToolButton QtQuick/Controls/Basic/ToolButton.qml
-	ToolSeparator QtQuick/Controls/Basic/ToolSeparator.qml
-	ToolTip QtQuick/Controls/Basic/ToolTip.qml
-	TreeViewDelegate QtQuick/Controls/Basic/TreeViewDelegate.qml
-	Tumbler QtQuick/Controls/Basic/Tumbler.qml
-	VerticalHeaderView QtQuick/Controls/Basic/VerticalHeaderView.qml
-	VerticalHeaderViewDelegate QtQuick/Controls/Basic/VerticalHeaderViewDelegate.qml
-	WeekNumberColumn QtQuick/Controls/Basic/WeekNumberColumn.qml
 	type QtQuick/Controls/Material/ApplicationWindow.qml ApplicationWindow
 		prototype QtQuick.Templates.ApplicationWindow named
 	type QtQuick/Controls/Material/Button.qml Button
@@ -7402,78 +7431,21 @@ module QtQuick.Controls.Material
 		method buttonColor
 
 module QtQuick.Controls.Universal
-	AbstractButton QtQuick.Templates.AbstractButton
-	Action QtQuick.Templates.Action
-	ActionGroup QtQuick.Templates.ActionGroup
+	import QtQuick.Controls.Basic
 	ApplicationWindow QtQuick/Controls/Universal/ApplicationWindow.qml
-	BusyIndicator QtQuick/Controls/Basic/BusyIndicator.qml
 	Button QtQuick/Controls/Universal/Button.qml
-	ButtonGroup QtQuick.Templates.ButtonGroup
-	Calendar QtQuick.Controls.Calendar
-	CalendarModel QtQuick.Controls.CalendarModel
 	CheckBox QtQuick/Controls/Universal/CheckBox.qml
-	CheckDelegate QtQuick/Controls/Basic/CheckDelegate.qml
-	ComboBox QtQuick/Controls/Basic/ComboBox.qml
-	Container QtQuick.Templates.Container
-	ContextMenu QtQuick.Controls.ContextMenu
-	Control QtQuick/Controls/Basic/Control.qml
-	DayOfWeekRow QtQuick/Controls/Basic/DayOfWeekRow.qml
-	DelayButton QtQuick/Controls/Basic/DelayButton.qml
-	Dial QtQuick/Controls/Basic/Dial.qml
 	Dialog QtQuick/Controls/Universal/Dialog.qml
-	DialogButtonBox QtQuick/Controls/Basic/DialogButtonBox.qml
-	DoubleSpinBox QtQuick/Controls/Basic/DoubleSpinBox.qml
 	Drawer QtQuick/Controls/Universal/Drawer.qml
-	Frame QtQuick/Controls/Basic/Frame.qml
-	GroupBox QtQuick/Controls/Basic/GroupBox.qml
-	HorizontalHeaderView QtQuick/Controls/Basic/HorizontalHeaderView.qml
-	HorizontalHeaderViewDelegate QtQuick/Controls/Basic/HorizontalHeaderViewDelegate.qml
-	ItemDelegate QtQuick/Controls/Basic/ItemDelegate.qml
 	Label QtQuick/Controls/Universal/Label.qml
 	Menu QtQuick/Controls/Universal/Menu.qml
-	MenuBar QtQuick/Controls/Basic/MenuBar.qml
-	MenuBarItem QtQuick/Controls/Basic/MenuBarItem.qml
-	MenuItem QtQuick/Controls/Basic/MenuItem.qml
-	MenuSeparator QtQuick/Controls/Basic/MenuSeparator.qml
-	MonthGrid QtQuick/Controls/Basic/MonthGrid.qml
-	Overlay QtQuick.Templates.Overlay
-	Page QtQuick/Controls/Basic/Page.qml
-	PageIndicator QtQuick/Controls/Basic/PageIndicator.qml
 	Pane QtQuick/Controls/Universal/Pane.qml
 	Popup QtQuick/Controls/Universal/Popup.qml
-	ProgressBar QtQuick/Controls/Basic/ProgressBar.qml
-	RadioButton QtQuick/Controls/Basic/RadioButton.qml
-	RadioDelegate QtQuick/Controls/Basic/RadioDelegate.qml
-	RangeSlider QtQuick/Controls/Basic/RangeSlider.qml
 	RoundButton QtQuick/Controls/Universal/RoundButton.qml
-	ScrollBar QtQuick/Controls/Basic/ScrollBar.qml
-	ScrollIndicator QtQuick/Controls/Basic/ScrollIndicator.qml
-	ScrollView QtQuick/Controls/Basic/ScrollView.qml
-	SelectionRectangle QtQuick/Controls/Basic/SelectionRectangle.qml
 	Slider QtQuick/Controls/Universal/Slider.qml
-	SpinBox QtQuick/Controls/Basic/SpinBox.qml
-	SplitHandle QtQuick.Templates.SplitHandle
-	SplitView QtQuick/Controls/Basic/SplitView.qml
-	StackView QtQuick/Controls/Basic/StackView.qml
-	SwipeDelegate QtQuick/Controls/Basic/SwipeDelegate.qml
-	SwipeView QtQuick/Controls/Basic/SwipeView.qml
 	Switch QtQuick/Controls/Universal/Switch.qml
-	SwitchDelegate QtQuick/Controls/Basic/SwitchDelegate.qml
-	TabBar QtQuick/Controls/Basic/TabBar.qml
-	TabButton QtQuick/Controls/Basic/TabButton.qml
-	TableViewDelegate QtQuick/Controls/Basic/TableViewDelegate.qml
-	TextArea QtQuick/Controls/Basic/TextArea.qml
 	TextField QtQuick/Controls/Universal/TextField.qml
-	ToolBar QtQuick/Controls/Basic/ToolBar.qml
-	ToolButton QtQuick/Controls/Basic/ToolButton.qml
-	ToolSeparator QtQuick/Controls/Basic/ToolSeparator.qml
-	ToolTip QtQuick/Controls/Basic/ToolTip.qml
-	TreeViewDelegate QtQuick/Controls/Basic/TreeViewDelegate.qml
-	Tumbler QtQuick/Controls/Basic/Tumbler.qml
 	Universal QtQuick.Controls.Universal.Universal
-	VerticalHeaderView QtQuick/Controls/Basic/VerticalHeaderView.qml
-	VerticalHeaderViewDelegate QtQuick/Controls/Basic/VerticalHeaderViewDelegate.qml
-	WeekNumberColumn QtQuick/Controls/Basic/WeekNumberColumn.qml
 	type QtQuick/Controls/Universal/ApplicationWindow.qml ApplicationWindow
 		prototype QtQuick.Templates.ApplicationWindow named
 	type QtQuick/Controls/Universal/Button.qml Button
@@ -7620,77 +7592,8 @@ module QtQuick.Controls.impl
 		signal cacheChanged
 
 module QtQuick.Controls.macOS
-	AbstractButton QtQuick.Templates.AbstractButton
-	Action QtQuick.Templates.Action
-	ActionGroup QtQuick.Templates.ActionGroup
-	ApplicationWindow QtQuick/Controls/Basic/ApplicationWindow.qml
-	BusyIndicator QtQuick/Controls/Basic/BusyIndicator.qml
+	import QtQuick.Controls.Basic
 	Button QtQuick/Controls/macOS/Button.qml
-	ButtonGroup QtQuick.Templates.ButtonGroup
-	Calendar QtQuick.Controls.Calendar
-	CalendarModel QtQuick.Controls.CalendarModel
-	CheckBox QtQuick/Controls/Basic/CheckBox.qml
-	CheckDelegate QtQuick/Controls/Basic/CheckDelegate.qml
-	ComboBox QtQuick/Controls/Basic/ComboBox.qml
-	Container QtQuick.Templates.Container
-	ContextMenu QtQuick.Controls.ContextMenu
-	Control QtQuick/Controls/Basic/Control.qml
-	DayOfWeekRow QtQuick/Controls/Basic/DayOfWeekRow.qml
-	DelayButton QtQuick/Controls/Basic/DelayButton.qml
-	Dial QtQuick/Controls/Basic/Dial.qml
-	Dialog QtQuick/Controls/Basic/Dialog.qml
-	DialogButtonBox QtQuick/Controls/Basic/DialogButtonBox.qml
-	DoubleSpinBox QtQuick/Controls/Basic/DoubleSpinBox.qml
-	Drawer QtQuick/Controls/Basic/Drawer.qml
-	Frame QtQuick/Controls/Basic/Frame.qml
-	GroupBox QtQuick/Controls/Basic/GroupBox.qml
-	HorizontalHeaderView QtQuick/Controls/Basic/HorizontalHeaderView.qml
-	HorizontalHeaderViewDelegate QtQuick/Controls/Basic/HorizontalHeaderViewDelegate.qml
-	ItemDelegate QtQuick/Controls/Basic/ItemDelegate.qml
-	Label QtQuick/Controls/Basic/Label.qml
-	Menu QtQuick/Controls/Basic/Menu.qml
-	MenuBar QtQuick/Controls/Basic/MenuBar.qml
-	MenuBarItem QtQuick/Controls/Basic/MenuBarItem.qml
-	MenuItem QtQuick/Controls/Basic/MenuItem.qml
-	MenuSeparator QtQuick/Controls/Basic/MenuSeparator.qml
-	MonthGrid QtQuick/Controls/Basic/MonthGrid.qml
-	Overlay QtQuick.Templates.Overlay
-	Page QtQuick/Controls/Basic/Page.qml
-	PageIndicator QtQuick/Controls/Basic/PageIndicator.qml
-	Pane QtQuick/Controls/Basic/Pane.qml
-	Popup QtQuick/Controls/Basic/Popup.qml
-	ProgressBar QtQuick/Controls/Basic/ProgressBar.qml
-	RadioButton QtQuick/Controls/Basic/RadioButton.qml
-	RadioDelegate QtQuick/Controls/Basic/RadioDelegate.qml
-	RangeSlider QtQuick/Controls/Basic/RangeSlider.qml
-	RoundButton QtQuick/Controls/Basic/RoundButton.qml
-	ScrollBar QtQuick/Controls/Basic/ScrollBar.qml
-	ScrollIndicator QtQuick/Controls/Basic/ScrollIndicator.qml
-	ScrollView QtQuick/Controls/Basic/ScrollView.qml
-	SelectionRectangle QtQuick/Controls/Basic/SelectionRectangle.qml
-	Slider QtQuick/Controls/Basic/Slider.qml
-	SpinBox QtQuick/Controls/Basic/SpinBox.qml
-	SplitHandle QtQuick.Templates.SplitHandle
-	SplitView QtQuick/Controls/Basic/SplitView.qml
-	StackView QtQuick/Controls/Basic/StackView.qml
-	SwipeDelegate QtQuick/Controls/Basic/SwipeDelegate.qml
-	SwipeView QtQuick/Controls/Basic/SwipeView.qml
-	Switch QtQuick/Controls/Basic/Switch.qml
-	SwitchDelegate QtQuick/Controls/Basic/SwitchDelegate.qml
-	TabBar QtQuick/Controls/Basic/TabBar.qml
-	TabButton QtQuick/Controls/Basic/TabButton.qml
-	TableViewDelegate QtQuick/Controls/Basic/TableViewDelegate.qml
-	TextArea QtQuick/Controls/Basic/TextArea.qml
-	TextField QtQuick/Controls/Basic/TextField.qml
-	ToolBar QtQuick/Controls/Basic/ToolBar.qml
-	ToolButton QtQuick/Controls/Basic/ToolButton.qml
-	ToolSeparator QtQuick/Controls/Basic/ToolSeparator.qml
-	ToolTip QtQuick/Controls/Basic/ToolTip.qml
-	TreeViewDelegate QtQuick/Controls/Basic/TreeViewDelegate.qml
-	Tumbler QtQuick/Controls/Basic/Tumbler.qml
-	VerticalHeaderView QtQuick/Controls/Basic/VerticalHeaderView.qml
-	VerticalHeaderViewDelegate QtQuick/Controls/Basic/VerticalHeaderViewDelegate.qml
-	WeekNumberColumn QtQuick/Controls/Basic/WeekNumberColumn.qml
 	type QtQuick/Controls/macOS/Button.qml Button
 		prototype QtQuick.Templates.Button named
 
@@ -10160,7 +10063,6 @@ module QtQuick.VectorImage
 
 module QtQuick.Window
 	import QtQuick
-	Window QtQuick.Window
 
 module QtQuick3D
 	Buffer QtQuick3D.Buffer

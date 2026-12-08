@@ -357,3 +357,102 @@ fn a_local_named_qs_tr_is_the_script_s() {
     let text = lowered("import QtQuick\nItem {\n    function f(qsTr) { return qsTr(\"x\") }\n}\n");
     assert!(text.contains("return qsTr(\"x\")"), "{text}");
 }
+
+/// A property declared `font` is a font wherever its name is read, as one
+/// declared `real` is a number: a member of it is renamed as a `Text`'s
+/// `font` is, read on its own or off the id of what declares it.
+#[test]
+fn a_member_of_a_declared_font_is_renamed() {
+    let text = lowered(
+        "import QtQuick\nItem {\n    id: lines\n    property font textFont\n    property real size: textFont.pixelSize\n    \
+         function measure() { return lines.textFont.pixelSize + lines.textFont.family.length }\n}\n",
+    );
+    assert!(text.contains("property real size: textFont.size"), "{text}");
+    assert!(
+        text.contains("return lines.textFont.size + lines.textFont.family.length"),
+        "{text}"
+    );
+}
+
+/// A name the scope object declares as something else is its own, though
+/// the root declares a font of the name, so a member of it keeps the file.
+#[test]
+fn a_name_its_own_object_declares_otherwise_is_not_known() {
+    let reason = kept_for(
+        "import QtQuick\nItem {\n    property font face\n    Item { property var face; property real size: face.pixelSize }\n}\n",
+    );
+    assert!(reason.contains("not known"), "{reason}");
+}
+
+/// A font declared on one object is not what a member of the same name on
+/// another object holds.
+#[test]
+fn a_font_declared_on_one_object_does_not_type_another() {
+    let reason = kept_for(
+        "import QtQuick\nItem {\n    property font face\n    Item { id: box }\n    property real size: box.face.pixelSize\n}\n",
+    );
+    assert!(reason.contains("not known"), "{reason}");
+}
+
+/// A member of the scope object's project type is its own, though the root
+/// declares a font of the name, so a member of it keeps the file.
+#[test]
+fn a_name_the_scope_object_s_project_type_declares_is_not_the_root_s() {
+    let face = |name: &str| {
+        (name == "Face").then(|| Root {
+            declares: vec!["face".into()],
+            ..root_of("Item", &[])
+        })
+    };
+    let Outcome::Kept(kept) = lower(
+        "import QtQuick\nItem {\n    property font face\n    Face { property real size: face.pixelSize }\n}\n",
+        &face,
+    ) else {
+        panic!("lowered");
+    };
+    assert!(kept.to_string().contains("not known"), "{kept}");
+}
+
+/// A member read off a declared value type other than `font` is known, and
+/// none of its members is renamed: the file is lowered as written. Declared
+/// `var`, the same reads keep it.
+#[test]
+fn a_member_of_a_declared_value_type_is_known() {
+    let text = lowered(
+        "import QtQuick\nItem {\n    id: box\n    property size area\n    property real wide: area.width\n    \
+         Text { text: \"Size\"; font.pixelSize: box.area.height }\n}\n",
+    );
+    assert!(text.contains("property real wide: area.width"), "{text}");
+    assert!(text.contains("font.size: box.area.height"), "{text}");
+    let reason = kept_for(
+        "import QtQuick\nItem {\n    property var area\n    Text { text: \"Size\"; font.pixelSize: area.pixelSize }\n}\n",
+    );
+    assert!(reason.contains("not known"), "{reason}");
+    // A name a font renames, read off a value type, is not a font's: it is
+    // left as written, and the file is lowered, not kept as unknown.
+    let text = lowered(
+        "import QtQuick\nItem {\n    property size area\n    property real s: area.pixelSize\n}\n",
+    );
+    assert!(text.contains("property real s: area.pixelSize"), "{text}");
+}
+
+/// A binding on a member of a declared font is lowered as its reads are,
+/// written dotted or as a group.
+#[test]
+fn a_size_set_on_a_declared_font_is_renamed() {
+    let text = lowered(
+        "import QtQuick\nItem {\n    id: lines\n    property font textFont\n    textFont.pixelSize: 20\n    \
+         property real observed: textFont.pixelSize\n    \
+         Item { property font face; face { pixelSize: lines.textFont.pixelSize } }\n}\n",
+    );
+    assert!(text.contains("textFont.size: 20"), "{text}");
+    assert!(
+        text.contains("property real observed: textFont.size"),
+        "{text}"
+    );
+    assert!(
+        text.contains("face { size: lines.textFont.size }"),
+        "{text}"
+    );
+    assert!(!text.contains("pixelSize"), "{text}");
+}

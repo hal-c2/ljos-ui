@@ -99,7 +99,7 @@ projects once, and `ljos check --stats --tree` run over the result.
 ## What tier 1 is worth
 
 Release build, AMD Ryzen AI Max+ 395, one thread. From
-`cargo test --release -p ljos_engine --test tier1 -- --ignored --nocapture`.
+`cargo test --release -p ljos_engine --test it -- tier1:: --ignored --nocapture`.
 
 | Per evaluation (change a property, read the bindings) | Tier 1 | Tier 2 | |
 |---|---:|---:|---:|

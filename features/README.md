@@ -176,11 +176,12 @@ Objects are named by `objectName`; `a/b` finds `b` below `a`. Properties may be 
 | `Given the translation file "X.po":` + doc string | make the `t` messages of a PO catalogue (doc string labelled `po`) available for the language its `Language:` header names, or else its file name; Ljós only |
 | `Given the application starts with the controls style "Kit"` | the Controls style the application starts with, as `QT_QUICK_CONTROLS_STYLE` chooses it: a built-in style's name, or a module of the scenario's own that is a custom style (a directory with a `qmldir`, given by `Given the file`); give it before the QML |
 | `Given the application starts with "QT_QUICK_CONTROLS_FALLBACK_STYLE" set to "Material"` | a `QT_QUICK_CONTROLS_*` variable the application starts with; give it before the QML |
+| `Given the application starts with "QML_COMPAT_RESOLVE_URLS_ON_ASSIGNMENT" set to "1"` | the application starts with Qt's switch that makes a relative address written to a url property whole against the file that writes it (any value but empty, `0` and `false` turns it on); give it before the QML |
 | `Given the application starts with the controls configuration:` + doc string | the text of the `qtquickcontrols2.conf` file that `QT_QUICK_CONTROLS_CONF` names; give it before the QML |
 | `Given the application starts with "-style Kit" on its command line` | the style the application's command line chooses, which comes before the variable and the file; give it before the QML |
 | `Given an assistive technology is listening` | the accessibility tree is read from here on, so later steps see it follow each change; given before anything is loaded (after `Given the file "Main.qml":`, before `When "Main.qml" is loaded`), it is read as soon as the file is |
 | `Given the application starts with the locale environment "LANG=en_US.UTF-8 LC_TIME=de_DE.UTF-8"` | the locale variables the application starts with (`LANG`, `LANGUAGE`, `LC_ALL`, `LC_MESSAGES`, `LC_NUMERIC`, `LC_TIME`, `LC_COLLATE`), each `NAME=value`, separated by spaces; the others are unset. Without it a scenario starts in `LANG=en_US.UTF-8`. Give it before the QML |
-| `Given the system setting "color scheme" is "dark"` | what the system says before the application starts: `"color scheme"` (`"light"`, `"dark"`), `"contrast"` (`"normal"`, `"high"`), `"reduced motion"` and `"screen reader"` (`true`, `false`), `"font scale"` (a number; `1` is the size the application was written for), `"drag distance"` (whole pixels a pointer goes before a press is a drag, as a platform's touch slop says it) (`@ljos-only`: the oracle cannot be given a system) |
+| `Given the system setting "color scheme" is "dark"` | what the system says before the application starts: `"color scheme"` (`"light"`, `"dark"`), `"contrast"` (`"normal"`, `"high"`), `"reduced motion"` and `"screen reader"` (`true`, `false`), `"font scale"` (a number; `1` is the size the application was written for), `"drag distance"` (whole pixels a pointer goes before a press is a drag, as a platform's touch slop says it), `"accent color"` (`"#rrggbb"`, `"#light/#dark"` for a colour drawn apart in each scheme, or `"none"`) (`@ljos-only`: the oracle cannot be given a system) |
 | `Given the desktop setting "org.freedesktop.appearance" "contrast" is uint32 1` | what the desktop's settings portal has when the application starts; the values of `When the desktop setting` (`@ljos-only`) |
 | `Given the system's network is "online, wifi"` | what the system says of its network when the application starts: how far it reaches (`unknown`, `disconnected`, `local`, `site`, `online`), then, comma-separated, what carries it (`ethernet`, `wifi`, `cellular`, `bluetooth`), `behind a captive portal` and `metered`. Unsaid, the network is unknown (`@ljos-only`: the oracle's network is the machine's) |
 | `Given a web view waits 0 seconds for a new profile's storage` | how long a `WebEngineView` of a new profile kept on disk waits for its profile's storage before its page fails (10 s unless a scenario says otherwise; with 0 its first page fails at once unless the profile is ready, and its next page is shown once it is) (`@ljos-only`) |
@@ -223,6 +224,7 @@ Objects are named by `objectName`; `a/b` finds `b` below `a`. Properties may be 
 | `Given the system has an accelerometer` | the device has that sensor, which reads what the scenario says; give it before the QML. Also `a gyroscope`, `a magnetometer`, `a compass`, `a pressure sensor`, `an ambient light sensor`, `an orientation sensor`. Without it the device has no sensors, as a desktop (`@ljos-only`) |
 | `Given the system's position is latitude 64.1466, longitude -21.9426` | the system's position service is there and the device is at that place, with `, altitude 10` (metres) when it knows its height; give it before the QML. A started `PositionSource` is given it as a fix. Without it the system has no position service, as a desktop (`@ljos-only`) |
 | `Given the system has a camera named "name"` | the system has a camera with that description, the default when it is the first; it captures only the pictures the scenario gives it. Give it before the QML. Without it the system has no camera (`@ljos-only`) |
+| `Given the system has a microphone named "name" that hears a 440 Hz tone at level 0.5` | the system has a microphone with that description, the default when it is the first, hearing a steady tone of that pitch peaking at that level; a capture gives what it heard, mono at 48 kHz, every 10 milliseconds of the scenario's clock. Give it before the QML. Without it the system has no microphone (`@ljos-only`) |
 | `Given the application works out a binding only when it is read` | bindings are worked out when they are read, as `ljos run` runs them, not when they are installed and after every change, as the Ljós backend otherwise does to report binding loops when Qt does; give it before the QML (`@ljos-only`) |
 | `Given each Window has a platform window of its own` | the application is hosted as a desktop one is: each `Window` it makes is a window of its own, not an item of what declares it; give it before any `Window` is made (`@ljos-only`) |
 | `Given a tree model "files" that reads a folder's rows 100 ms after a view asks for them:` + table | the application gives the QML a tree model in Rust under that name; the table's `folder` and `name` columns list each folder's rows (an empty folder is the top). A folder has its expand arrow before it is read, and its rows come that long after a view asks; give it before the QML (`@ljos-only`: the Qt backend cannot be given a C++ model) |
@@ -246,7 +248,7 @@ setter tries to write `depth` and logs the error it gets.
 | `When the storage of profile "X" is ready` | waits until the web engine has readied the storage of the profile whose `storageName` is X, and lets it go if it is held unready; views waiting for it are shown now. It fails, saying so, when the storage is not ready after 10 s. On Qt a profile's storage is ready once it is made, so there is nothing to wait for |
 | `When the system setting "font scale" changes to 1.5` | the user changes a setting of the system while the application runs; the settings and values of `Given the system setting` (`@ljos-only`) |
 | `When the application sets the system setting "reduced motion" to true` | the application (or a test) sets a setting itself, with the settings and values of `Given the system setting`; it stays over what the system or the desktop says until it is set to the system's value again (`@ljos-only`) |
-| `When the desktop setting "org.gnome.desktop.interface" "enable-animations" changes to false` | the desktop's settings portal says a key changed (`SettingChanged`); a value is `true`/`false`, `uint32 1`, a double (`1.25`), an int32 (`48`) or a `"string"`. A key the shell does not read changes nothing (`@ljos-only`) |
+| `When the desktop setting "org.gnome.desktop.interface" "enable-animations" changes to false` | the desktop's settings portal says a key changed (`SettingChanged`); a value is `true`/`false`, `uint32 1`, a double (`1.25`), an int32 (`48`), a `"string"` or a colour of three doubles from 0 to 1 (`(0.6, 0.2, 0.8)`, as `accent-color` is). A key the shell does not read changes nothing (`@ljos-only`) |
 | `When the design audit runs at font scale 2 and window size 640x480` | runs the design audit (`ljos audit`, `app_audit`) with the text that much larger and the window that size, puts both back, and keeps the report for the `Then the design audit` steps (`@ljos-only`) |
 | `When the wait for a new profile's storage changes to 10 seconds` | the wait of `Given a web view waits N seconds for a new profile's storage` changes while the application runs, for the pages asked from then on (`@ljos-only`) |
 | `When the system's network changes to "disconnected"` | the system says its network changed while the application runs; the words of `Given the system's network is` (`@ljos-only`) |
@@ -294,6 +296,8 @@ setter tries to write `depth` and logs the error it gets.
 | `When the file "X.qml" is changed to:` + doc string | a file of the running application (a `.qml`, `.js`, `.mjs` or `.ts`) is saved with that text, or made if there was none; it is applied once the files have been quiet for 120 milliseconds; on `@desktop` the application runs under `ljos run --watch`, and the step waits until it has reloaded and presented its picture (`@ljos-only`: hot reload is a Ljós extension) |
 | `When the file "X.qml" is removed` | the file is deleted while the application runs (`@ljos-only`) |
 | `When a native handler of "o" panics with "message"` | a method of a native type panics while it runs for that object, as a bug in the type would (`@ljos-only`: faults and their boundaries are Ljós's own) |
+| `When the worker of "o" panics with "message"` | the thread of a WorkerScript's worker panics once it takes this from its inbox, as a bug in native code the script calls would (`@ljos-only`) |
+| `Given the worker time limit is N milliseconds` | a WorkerScript's message that runs longer is interrupted as the worker's `JsInterrupted` fault; give it before the QML (`@ljos-only`: Qt's workers have no time limit) |
 | `When a reload happens` | the quiet time ends now: what was saved is applied, or refused with a reload error (`@ljos-only`) |
 | `When the tests are run` | run every `tst_*.qml` file given with `Given the file` with the test runner (`ljos test`; `qmltestrunner` on Qt); nothing is loaded as an application |
 | `When the tests are run with the import path "dir"` | the same, with a directory of test-only modules given to the runner (`-import`) |
@@ -316,7 +320,12 @@ setter tries to write `depth` and logs the error it gets.
 | `When the application copies a picture 3 by 2 pixels` | the application puts a picture of that size on its platform's clipboard, as a "Copy image" command does (`@ljos-only`: QML has no call that copies a picture) |
 | `When the user grants the "name" permission` / `denies` | the user answers the system's question for a permission: `"camera"`, `"microphone"`, `"location"`, `"calendar"`, `"contacts"`, `"bluetooth"` (`@ljos-only`) |
 | `When the camera "name" captures a 64 by 48 picture` | the camera captures one picture of that size, of one grey, while it is active; it goes to the camera's taps and its viewfinder, and is dropped while the camera is not active (`@ljos-only`) |
-| `When the camera "name" is disconnected` | the camera goes away, as a webcam unplugged does: an active `Camera` stops with `Camera.CameraError`, and the camera is no longer listed (`@ljos-only`) |
+| `When the camera "name" is disconnected` | the camera goes away, as a webcam unplugged does: an active `Camera` stops with `Camera.CameraError`, and a `MediaDevices` made after it does not list it (`@ljos-only`) |
+| `When the microphone "name" is disconnected` | the microphone goes away, as a headset unplugged does: an input capturing from it stops and says so in the log, and a `MediaDevices` made after it does not list it (`@ljos-only`) |
+| `When the program taps the microphone of "input"` / `When the program stops tapping the microphone` / `When the program's tap forgets what it heard` | the program's Rust taps an `AudioInput` (`ljos::media::tap_microphone`), keeping what it hears, drops the tap, or forgets what it heard so far (`@ljos-only`: a tap is the program's Rust, not the oracle's) |
+| `Then the program's tap has heard 100 milliseconds of sound` / `Then the program's tap has heard a 440 Hz tone` / `Then the loudest sound the program's tap has heard is 0.5` | how long, at what pitch (counted by its cycles) and how loud what the tap heard was, since it was made or last forgot (`@ljos-only`) |
+| `Then the microphone "name" is capturing` / `is not capturing` | the microphone is capturing once, or not at all (`@ljos-only`) |
+| `Then the program cannot tap the microphone of "input" without the microphone permission` | tapping the input fails, as the system has not granted the microphone permission (`@ljos-only`) |
 | `When the accelerometer reads 1, 2, 9.8` | the device's sensor measures those values, in the order its reading names them (`x, y, z`; a compass's `azimuth, calibrationLevel`), timestamped with the scenario's clock; every started sensor of that kind is given it at the next frame (`@ljos-only`) |
 
 ### Then
@@ -327,6 +336,7 @@ setter tries to write `depth` and logs the error it gets.
 | `Then the property "p" of "o" is V` | equals; numbers compare numerically, colours are lower-case hex |
 | `Then the property "p" of "o" is not V` | differs |
 | `Then the property "p" of "o" is at least N` / `is at most N` | numeric bound |
+| `Then the property "p" of "o" becomes V within N milliseconds` | equals, looked at every 20 ms of application time until it does or N milliseconds have passed: for what another thread (a worker) answers |
 | `Then the property "p" of "o" is within T of N` | numeric, give or take `T` (values an easing curve computes) |
 | `Then setting the property "p" of "o" to V is rejected` | the application refuses the assignment |
 | `Then loading "X.qml" is rejected` | the file does not load (syntax error, unknown type) |
@@ -391,6 +401,7 @@ setter tries to write `depth` and logs the error it gets.
 | `Then the application has no fault` | no fault got past every boundary, or the one that did was cleared (`@ljos-only`) |
 | `Then the file "X" ran compiled code` (or `ran no compiled code`) | the file as the application has it now runs the code compiled ahead of time from it, and some has run; or none was compiled from it as it is now, as for a file edited while the application runs (`@ljos-only`) |
 | `Then the application fault is a "kind" matching "regex"` | the fault no boundary contained, which the host shows: its kind (`"JsException"`, `"JsInterrupted"`, `"JsOutOfMemory"`, `"Panic"`, `"Startup"`) and its message (`@ljos-only`) |
+| `Then the application runs no worker` / `Then the application runs N worker(s)` | how many WorkerScript workers' threads run, those of an earlier source still ending among them (`@ljos-only`: Qt's worker of a script that never returns cannot be stopped) |
 | `Then the test report is:` + doc string | everything the test runner printed, without its banner lines, the directory of the files, the runner's own name in front of a test, and the time after `skipped` |
 | `Then the test report has the lines:` + doc string | those lines are in the report, one after the other |
 | `Then the test run exits with status N` | the runner's exit status: the number of failed tests |
@@ -442,6 +453,7 @@ into the answer's structured content.
 | `When the agent inspects the reference of the "role" named "name"` | `app_inspect` with the reference a snapshot or a search gave for that item |
 | `When the agent calls the tool "name"` / `Given the agent has called the tool "name"` | any tool, without arguments |
 | `When the agent calls the tool "name" with:` + doc string | any tool, with the arguments in the doc string (labelled `json`) |
+| `When the agent calls the tool "name" until the answer's "/pointer" is V within N milliseconds, with:` + doc string (also `… is at least N within …`) | the tool, called again every 20 ms of application time until its answer holds V or N milliseconds have passed; the last answer is the one the next steps read |
 | `When the agent calls the tool "name" on the reference of the "role" named "name"` (also `… with:` + doc string) | any tool with `target` set to the reference a snapshot or a search gave for that item; the doc string holds the other arguments |
 | `When the agent calls the tool "app_batch" with N steps of "tool"` | a batch of N steps that press a key, for the limit on steps |
 | `When the agent asks for the log since its last request` | `app_logs` from where the last `app_logs` answer ended |
@@ -460,6 +472,7 @@ into the answer's structured content.
 | `Then the answer's "/pointer" has N entries` / `is absent` | a list or an object of N entries; nothing at all |
 | `Then the answer is at most N bytes` | each copy of the answer, the data and the text, is that small |
 | `Then the answer does not contain "text"` | neither its text nor its structured content |
+| `Then the answer's text contains "text"` / `matches "regex"` | the text the tool gave, not its structured content; `matches` tries the pattern on each line, so it passes when one line matches and cannot match across lines |
 | `Then the inspected property "p" is "provenance"` | `"assigned"`, `"bound"`, `"animated"`, `"host"` or `"default"` |
 | `Then the inspected property "p" is assigned by "devtools"` / `is not assigned by "devtools"` | who assigned a property that was assigned: the agent, through `app_set_property` |
 | `Then the inspected property "p" has the value "text"` / `was written at line N` / `is bound at tier T` | the tier is `0`, `1` or `js` |
@@ -516,6 +529,7 @@ inspector above (`When the agent calls the tool …`, `When the agent reads the 
 | `Then the project has no "X"` | no file, directory or link at that path of the project |
 | `Then the JSON file "X" has "/pointer" equal to V` | a value of a JSON file of the project, written as JSON (`null`, `true`, `"text"`, a number) |
 | `Then the picture "X.png" is W by H pixels` | the size of a PNG of the project, as a command wrote it |
+| `Then the pixel at X, Y of the picture "X.png" is "#rrggbb"` / `is transparent` | one pixel of a PNG of the project, as a command wrote it: an opaque colour, or alpha 0 |
 | `Then the pictures "a.png" and "b.png" have the same pixels` | two PNGs of the project, as commands wrote them, are one picture: the same size and every pixel alike |
 | `Then a desktop with the system files under "root" keeps up to N MiB of decoded pictures` | the image budget (ARCHITECTURE §8.5) the files under a directory of the project give, read as `/`: `proc/meminfo`, `proc/self/cgroup` and `sys/fs/cgroup/…/memory.max`; or `a phone` (`@ljos-only`: Qt has no such budget) |
 | `Then the command prints:` + doc string | everything the command wrote to its output |
@@ -557,6 +571,41 @@ files above) are a project, compiled into a pack the way a program's build scrip
 | `Then the reach names the files:` + table `file` | every component file the reach beside the pack says is reached from `Main`, with its extension |
 | `Then the pack names its files at the addresses:` + table `address`, `file` | every `qrc:` address the pack names a file by, in order, with the file's path under the project |
 | `Then the pack says these files did not compile:` + table `file`, `why` | each QML file the pack says did not compile, by its name without `.qml`, and part of why |
+
+### A set of programs that share the runtime (`tooling/runtime-modules.feature`; all `@ljos-only`)
+
+A set is what `mise run bundle --dylib` lays out: a program in `bin/`, and in `lib/` the shared
+runtime (`libljos_dylib<hash>.so`) and Rust's standard library it loads, and in `lib/ljos/` the
+module libraries it may load and `modules.json`, which names them. The set the first steps read is
+laid out from `examples/packed-app/qml` by `features:run` before the ledger starts (a first build of
+the runtime takes far longer than a scenario's deadline), or named by `LJOS_DYLIB_SET`; the run also
+builds the runtime and module libraries the scenarios' own programs link, so each scenario only
+relinks its program. A program the scenario builds (`Given a program built with`) is
+laid out from the scenario's own files, with every module library the bundle makes (`--with
+lottie`). A runner with no Rust copies it from `LJOS_DYLIB_PROGRAMS` instead, where a run that
+builds them and sets `LJOS_DYLIB_PROGRAMS_OUT` kept each program, named by its flags and files (CI's
+`features-build` runs the file so for the shards). Linux only, as the layout is.
+
+| Step | Meaning |
+|---|---|
+| `Given a set laid out by the bundle with "--dylib"` | the set the steps below read and run |
+| `Then the set holds "bin/<set>", "lib/libljos_dylib<hash>.so", "lib/libstd<hash>.so" and "lib/ljos/modules.json", and nothing else` | every file below the set, each named once: `<set>` is the set directory's name and `<hash>` the `-` and hex digits cargo or rustc put in a library's name, where they put any (cargo leaves them out of a path package's dylib unless `__CARGO_DEFAULT_LIB_METADATA` is set) |
+| `Then the set's program finds the runtime through its own directory, not the system's` | its dynamic section (`readelf -d`, else `objdump -p`) needs the runtime and the standard library by the names `lib/` has, has the rpath `$ORIGIN/../lib`, and no runpath, which `LD_LIBRARY_PATH` would come before |
+| `When two copies of the set's program run headless until both are idle` | both started with `--headless`, no display, no session bus and no `LD_LIBRARY_PATH`, and waited for until the scheduler has run none of either's threads for 1.5 s (`/proc/<pid>/task/*/schedstat`), longer than the second after its first frame at which the shell gives freed heap back; then each one's mapping of the runtime is read from `/proc/<pid>/smaps` and both are stopped |
+| `Then each copy maps the set's runtime and is counted only part of its pages` | each maps the runtime from the set's `lib/`, and its `Pss` there is less than its `Rss`: the pages are shared, not read twice |
+| `Then a program built on the facade without --dylib needs no library of Ljós's or of Rust's to start` | `packed_log` (`LJOS_PACKED_LOG_BIN`), linked as the bundle links a static program, needs no `libljos*` and no `libstd-*` |
+| `Given a program built with "--dylib"` | a set the scenario's files are laid out into by `When the program loads`, with those flags and `--with lottie`, so that the set carries `lib/ljos/libljos_lottie.so` |
+| `Given a program built with "--dylib" that has loaded "uri"` | the same, laid out from QML of the steps' own that imports the module in an item of a `Loader`, run until it is idle with the module loaded; the QML lets the item go 200 ms after it starts. Only `Qt.labs.lottieqt` has such QML |
+| `Given the file "lib/…" is removed` | the set's file is removed once it is laid out, before the program runs |
+| `Given "lib/…" is replaced by the same module from another build` | the module library's header gets another set id once the set is laid out: what a build from other sources, flags or compiler carries |
+| `When the program loads "Main.qml"` | the set laid out from the scenario's files with that file its root, and its program run with `--headless`, no display, no session bus, no `LD_LIBRARY_PATH` and no `LJOS_MODULE_PATH`, until the scheduler has run none of its threads for 1.5 s or it has ended |
+| `When the item that imported it is destroyed` | waits until the steps' own QML says its item is gone, and the program is idle again |
+| `When the program is idle for <n> seconds` | the program is left alone that long, what the scheduler ran of each of its threads read before and after (`/proc/<pid>/task/*/schedstat`: nanoseconds on a CPU and times put on one, far finer than `/proc/<pid>/stat`'s 10 ms ticks) |
+| `Then the log says "text"` | the program's log, which it writes to its errors, has the text |
+| `Then the program's loaded modules are "uri"` / `are empty` | the modules its log says it loaded (`module "uri" loaded from lib/ljos/… in … ms`) are those, and the files it maps under `lib/ljos` (`/proc/<pid>/maps`) are the libraries the log names, no more and no fewer; the program is still running |
+| `Then no file under "dir" is mapped by the program` | no file below that directory of the set is in `/proc/<pid>/maps` |
+| `Then loading fails with "text"` | the program ended unsuccessfully, and its errors have the text |
+| `Then the program used no CPU time while idle` | the scheduler ran none of its threads while it was left alone; a failure names each thread that ran, how often and for how long, and what the program logged |
 
 ### A user's directory (`hot-reload/user-qml.feature`; all `@ljos-only`)
 
@@ -722,10 +771,6 @@ type takes Back), so Ljós runs them anywhere; they take no phone.
 `Then the signal "s" of "o" has fired once`.
 `Then the shaken pack carries the style "s"` · `Then the shaken pack carries no style besides "s"`
 (`tooling/tree-shaking.feature`, docs/research/14-tree-shaking.md).
-`Given a program built with "--dylib"` · `Given a program built with "--dylib" that has loaded "uri"` ·
-`When the program loads "file"` · `Then the program's loaded modules are "uri"` ·
-`Then the program's loaded modules are empty` · `Then no file under "dir" is mapped by the program`
-(`tooling/runtime-modules.feature`, docs/research/15-runtime-modules.md).
 
 ## Adding a backend operation
 

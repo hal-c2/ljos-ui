@@ -76,14 +76,16 @@ impl XhrHelper {
         let replies = cx.engine.extension::<Replies>();
         let id = replies.next.get() + 1;
         replies.next.set(id);
+        let platform = Platform::of(cx.engine);
+        let fetcher = platform.fetcher();
+        let logs = fetcher.logs_failures();
         if wait.to_boolean() {
-            let reply = Platform::of(cx.engine).fetcher().request(&request);
-            replies.kept.borrow_mut().insert(id, reply);
+            keep(cx.engine, id, fetcher.request(&request), logs);
             return id;
         }
         let me = cx.this;
-        Platform::of(cx.engine).request(request, move |e, reply| {
-            e.extension::<Replies>().kept.borrow_mut().insert(id, reply);
+        platform.request(request, move |e, reply| {
+            keep(e, id, reply, logs);
             tell(e, me, id);
         });
         id
@@ -208,6 +210,19 @@ impl XhrHelper {
             .borrow_mut()
             .remove(&id);
     }
+}
+
+/// Keeps the reply of request `id` for the script to take. A failure the
+/// fetcher says is for the log is said there: `onerror` gets no text.
+fn keep(e: &Engine, id: i32, reply: Result<Response, FetchError>, logs: bool) {
+    if logs && let Err(err) = &reply {
+        e.log(
+            LogLevel::Warning,
+            CATEGORY,
+            format!("XMLHttpRequest: {err}"),
+        );
+    }
+    e.extension::<Replies>().kept.borrow_mut().insert(id, reply);
 }
 
 fn tell(e: &Engine, me: ObjectId, id: i32) {

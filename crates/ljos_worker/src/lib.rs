@@ -43,7 +43,11 @@
 //! observer reads from any thread through a [`WorkerProbe`], without
 //! stopping the worker: what was sent, refused and handled, how deep the
 //! inbox is, how many times the thread woke, its faults, and its heap as
-//! measured after its last message.
+//! measured after its last message. Its inbox is listed among the
+//! process's mailboxes ([`ljos_runtime::observe`]) under the name its
+//! owner gave ([`WorkerConfig::name`]). What only an observer reads moves
+//! only while one is attached, and the time the script takes on each
+//! message only while a client records ([`WorkerProbe::set_profiled`]).
 
 mod counters;
 mod fault;
@@ -56,7 +60,7 @@ mod worker;
 
 pub use counters::{WorkerProbe, WorkerStats};
 pub use fault::{Delivery, LogLevel, WorkerFault, WorkerId};
-pub use limits::{Api, Source, Transform, WorkerConfig, WorkerLimits};
+pub use limits::{Api, LoweredScript, OnRest, Source, Transform, WorkerConfig, WorkerLimits};
 pub use value::{CopyError, HostHook, MAX_DEPTH, WorkerValue};
 pub use worker::{INBOX_CAPACITY, Refused, Retired, Worker, WorkerError};
 

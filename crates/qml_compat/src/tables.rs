@@ -35,7 +35,7 @@ pub(crate) struct Table {
 }
 
 /// The module that declares the row types of `tables`, those of the file
-/// `file` (`Main.qml`).
+/// `file` (`Main.ljos`).
 pub(crate) fn module(file: &str, tables: &[Table]) -> String {
     let mut text =
         format!("// The rows of the constant ListModels of {file} (docs/DIALECT.md §4.8).\n");

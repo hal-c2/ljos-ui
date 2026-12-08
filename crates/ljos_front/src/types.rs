@@ -1115,6 +1115,62 @@ impl<'p, O: TypeOracle> Types<'p, O> {
         }
         None
     }
+
+    /// Whether an object written inside one of the type is its child, so
+    /// that object's `parent` is the one it is written in: the type's
+    /// objects go to Item's `data`.
+    ///
+    /// DECISION: a type that may put them elsewhere is not one: a component
+    /// that declares a `default property` of its own (an alias to an inner
+    /// item's `data`), a Flickable and the views built on it (their content
+    /// item), and a Window (its content item, in Qt).
+    pub fn keeps_children(&self, kind: &Kind<O::Type>) -> bool {
+        let mut kind = kind.clone();
+        for _ in 0..DEPTH {
+            match kind {
+                Kind::Builtin(ty) => {
+                    let oracle = self.oracle;
+                    if oracle.default_property(ty) != Some("data") {
+                        return false;
+                    }
+                    let Some(item) = oracle.module_type("QtQuick", "Item") else {
+                        return false;
+                    };
+                    let elsewhere = [
+                        oracle.module_type("QtQuick", "Flickable"),
+                        oracle.module_type("QtQuick", "Window"),
+                    ];
+                    let mut at = Some(ty);
+                    for _ in 0..DEPTH {
+                        let Some(here) = at else {
+                            return false;
+                        };
+                        if here == item {
+                            return true;
+                        }
+                        if elsewhere.contains(&Some(here)) {
+                            return false;
+                        }
+                        at = oracle.prototype(here);
+                    }
+                    return false;
+                }
+                Kind::Component(key) => {
+                    let Some(shape) = self.project.shape(&key) else {
+                        return false;
+                    };
+                    if shape.has_default {
+                        return false;
+                    }
+                    let Some(root) = self.root(&key, shape) else {
+                        return false;
+                    };
+                    kind = root;
+                }
+            }
+        }
+        false
+    }
 }
 
 fn file_found<T>(file: &str) -> Found<T> {

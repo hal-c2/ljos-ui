@@ -1,3 +1,4 @@
+// Kept out of tests/it: sets LJOS_WEBENGINE_ROOT, re-runs its own program and exits from it.
 //! A profile on disk keeps its pages' data where it names, and its HTTP
 //! cache where it names that (`WebEngineProfile.persistentStoragePath`,
 //! `cachePath`), wherever that is: the first profile on disk does.

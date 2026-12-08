@@ -361,9 +361,11 @@ impl RichDoc {
         self.metrics
     }
 
-    /// One block laid out as plain text is, not a stack of blocks.
+    /// One block laid out as plain text is, not a stack of blocks. So is
+    /// Markdown in a build without the reader: it is read as plain text.
     pub fn is_flat(&self) -> bool {
         matches!(self.format, TextFormat::Plain | TextFormat::Styled)
+            || (self.format == TextFormat::Markdown && !super::MARKDOWN)
     }
 
     /// Whether any text of the document is a link.

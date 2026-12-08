@@ -95,4 +95,4 @@ item a reader would fix.
 | `text-raw-markup` | `ux-envelope-tag-bubble` | an internal result tag shown as characters |
 
 `ljos_design::fixture` reads the headers for every runner, and
-`tests/fixtures.rs` checks the structure.
+`tests/it/fixtures.rs` checks the structure.

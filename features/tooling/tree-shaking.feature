@@ -680,7 +680,7 @@ Feature: A program built from a directory carries only what its files reach
       And the author's environment has no "MISE_ORIGINAL_CWD"
       When the author runs "mise-tasks/bundle . --dry"
       Then the command exits with status 0
-      And the command's output mentions "computed: Main.qml:4:27 may name a file the build leaves out (--keep keeps it)"
+      And the command's output mentions "computed: Main.qml:4:19 may name a file the build leaves out (--keep keeps it)"
 
   Rule: A shaken build leaves out the code nothing reaches, and the descriptions
 
@@ -735,12 +735,11 @@ Feature: A program built from a directory carries only what its files reach
         import QtQuick
         import "logic.lts" as Logic
         Item {
-          id: root
-          width: Logic.square(3)
+          Item { id: box; width: Logic.square(3) }
           Timer {
             interval: 10; running: true
             onTriggered: {
-              console.log("width", root.width)
+              console.log("width", box.width)
               Qt.quit()
             }
           }

@@ -97,6 +97,61 @@ fn a_layout_in_a_layout_is_told_to_fill_where_it_grows() {
     }
 }
 
+/// A size a layout is told that is not a whole number is rounded up, as
+/// Qt's layouts round the cell they give it: a fraction written is written
+/// rounded, a binding is wrapped in `Math.ceil`.
+#[test]
+fn a_layout_size_that_is_not_whole_is_rounded_up() {
+    for (body, out) in [
+        (
+            "Item { RowLayout { Item { Layout.preferredWidth: 2.5 } } }",
+            "Item { Row { spacing: 5; Item { Layout.alignment: Align.VCenter; Layout.preferredWidth: 3 } } }\n",
+        ),
+        (
+            "Item { property real size: 20; ColumnLayout { Item { Layout.preferredHeight: size * 1.5; \
+             Layout.minimumWidth: size / 3; Layout.maximumHeight: 40.2 } } }",
+            "Item { property real size: 20; Column { spacing: 5; Item { \
+             Layout.preferredHeight: Math.ceil(size * 1.5); Layout.minimumWidth: Math.ceil(size / 3); \
+             Layout.maximumHeight: 41 } } }\n",
+        ),
+    ] {
+        let text = lowered(&format!("{LAYOUTS}{body}\n"));
+        assert!(text.ends_with(out), "{body}: {text}");
+    }
+}
+
+/// A `GridLayout` puts a child in the cell its `Layout.row` and
+/// `Layout.column` name, over the spans it says, as Ljós's `Grid` does.
+#[test]
+fn a_grid_layout_child_in_a_cell_of_its_own_is_lowered() {
+    let text = lowered(&format!(
+        "{LAYOUTS}Item {{ GridLayout {{ columns: 2; Item {{ Layout.row: 1; Layout.column: 1; Layout.columnSpan: 2 }} }} }}\n"
+    ));
+    assert!(
+        text.ends_with(
+            "Item { Grid { columnSpacing: 5; rowSpacing: 5; columns: 2; Item { Layout.alignment: Align.VCenter; \
+             Layout.row: 1; Layout.column: 1; Layout.columnSpan: 2 } } }\n"
+        ),
+        "{text}"
+    );
+    let source = format!("{LAYOUTS}Item {{ GridLayout {{ Celled {{ }} }} }}\n");
+    let Outcome::Lowered(lowered) = lower(&source, &layout_files) else {
+        panic!("{:?}", lower(&source, &layout_files));
+    };
+    assert!(lowered.text.contains("Grid {"), "{}", lowered.text);
+}
+
+/// A `GridLayout` in a layout grows where a child of it fills, as a
+/// `RowLayout` there does (qml6), and the pass says so.
+#[test]
+fn a_grid_layout_in_a_layout_is_told_to_fill_where_it_grows() {
+    let text = lowered(&format!(
+        "{LAYOUTS}Item {{ RowLayout {{ width: 200; Text {{ text: \"a\" }} \
+         GridLayout {{ Text {{ text: \"b\"; Layout.fillWidth: true }} }} }} }}\n"
+    ));
+    assert!(text.contains("Grid { Layout.fillWidth: true;"), "{text}");
+}
+
 /// A child that always fills takes the room whatever one shown only some
 /// of the time does, in a layout that is sized and in one that grows.
 #[test]
@@ -191,10 +246,6 @@ fn where_a_grid_layout_or_stack_layout_disagrees_the_file_is_kept() {
             "`uniformCellWidths`",
         ),
         (
-            "GridLayout { Item { Layout.columnSpan: 2 } }",
-            "`Layout.columnSpan` puts a child",
-        ),
-        (
             "Item { GridLayout { width: 100; Item { implicitWidth: 10 } } }",
             "spreads the room no child fills",
         ),
@@ -239,7 +290,7 @@ fn where_a_layout_and_the_arrangement_disagree_the_file_is_kept() {
             "`width` of a `Item`",
         ),
         (
-            "RowLayout { Item { Layout.preferredWidth: 2.5 } }",
+            "Item { RowLayout { Item { Layout.preferredWidth: -2.5 } } }",
             "`Layout.preferredWidth` is not a whole number",
         ),
         (
@@ -520,11 +571,6 @@ fn a_layout_child_is_kept_by_its_files_root() {
             "RowLayout { width: 100; Hidden { } Chip { } Chip { } }",
             "RowLayout",
             "spreads the room",
-        ),
-        (
-            "Item { GridLayout { Celled { } } }",
-            "Celled",
-            "`Layout.row` puts a child",
         ),
     ] {
         let source = format!("{LAYOUTS}{body}\n");

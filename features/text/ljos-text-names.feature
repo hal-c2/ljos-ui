@@ -557,6 +557,123 @@ Feature: A Text in Ljós's API
       When the author runs "ljos migrate ."
       Then the command's output mentions "kept ./Main.qml:2:29: `font.pointSize` needs `Screen`, which a file beside it has"
 
+    # A property declared `font` is a font wherever its name is read, as a `real` is a number: its
+    # members are renamed as a Text's font's are, read on their own or off the id of what declares it.
+    @ljos-only @headless
+    Scenario: A member of a declared font is renamed
+      Given the file "Main.qml":
+        """qml
+        import QtQuick
+        Item {
+          id: lines
+          property font textFont
+          property real size: textFont.pixelSize
+          function measure() { return lines.textFont.pixelSize + lines.textFont.family.length }
+          Text { text: "Size"; font.pixelSize: lines.size }
+        }
+        """
+      When the author runs "ljos migrate --write ."
+      Then the command's output mentions "1 files, 1 lowered, 0 kept"
+      And the file "Main.ljos" is:
+        """ljos
+        import Ljos.Ui
+        Item {
+          id: lines
+          property font textFont
+          property real size: textFont.size
+          function measure() { return lines.textFont.size + lines.textFont.family.length }
+          Text { text: "Size"; font.size: lines.size }
+        }
+        """
+
+    @ljos-only @headless
+    Scenario: A size set on a declared font is renamed as its reads are
+      Given the file "Main.qml":
+        """qml
+        import QtQuick
+        Item {
+          property font textFont
+          textFont.pixelSize: 20
+          textFont { family: "Sans" }
+          Text { text: "Size"; font.pixelSize: textFont.pixelSize }
+        }
+        """
+      When the author runs "ljos migrate --write ."
+      Then the command's output mentions "1 files, 1 lowered, 0 kept"
+      And the file "Main.ljos" is:
+        """ljos
+        import Ljos.Ui
+        Item {
+          property font textFont
+          textFont.size: 20
+          textFont { family: "Sans" }
+          Text { text: "Size"; font.size: textFont.size }
+        }
+        """
+
+    @ljos-only @headless
+    Scenario: A member of a declared value type is known, and keeps its name
+      Given the file "Main.qml":
+        """qml
+        import QtQuick
+        Item {
+          id: box
+          property size area
+          property real wide: area.width
+          Text { text: "Size"; font.pixelSize: box.area.height }
+        }
+        """
+      When the author runs "ljos migrate --write ."
+      Then the command's output mentions "1 files, 1 lowered, 0 kept"
+      And the file "Main.ljos" is:
+        """ljos
+        import Ljos.Ui
+        Item {
+          id: box
+          property size area
+          property real wide: area.width
+          Text { text: "Size"; font.size: box.area.height }
+        }
+        """
+
+    @ljos-only @headless
+    Scenario: A member of a name its own object declares as something else keeps the file
+      Given the file "Main.qml":
+        """qml
+        import QtQuick
+        Item {
+          property font face
+          Text {
+            property var face
+            text: "Size"; font.pixelSize: face.pixelSize
+          }
+        }
+        """
+      When the author runs "ljos migrate ."
+      Then the command prints:
+        """
+        kept ./Main.qml:6:40: `.pixelSize` is read off something whose type is not known
+        1 files, 0 lowered, 1 kept
+        """
+
+    @ljos-only @headless
+    Scenario: A font declared on one object says nothing of a member of the same name on another
+      Given the file "Main.qml":
+        """qml
+        import QtQuick
+        Item {
+          property font face
+          Item { id: box }
+          Text { text: "Size"; font.pixelSize: box.face.pixelSize }
+        }
+        """
+      When the author runs "ljos migrate ."
+      Then the command prints:
+        """
+        kept ./Main.qml:5:49: `.pixelSize` is read off something whose type is not known
+        1 files, 0 lowered, 1 kept
+        """
+
     @ljos-only @headless
     Scenario: A size read off something whose type is not known keeps the file
       Given the file "Main.qml":

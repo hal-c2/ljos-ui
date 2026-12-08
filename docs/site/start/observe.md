@@ -39,8 +39,8 @@ Shows the application's window size, scale, appearance, active painter (`gl` or 
 
 ### Processes and Mailboxes
 
-- **Processes** lists OS threads (with state, CPU time and wakeups where the platform measures them), running QML `Timer`s (with interval, repeat flag and time until next firing), running animations and scheduler owners.
-- **Mailboxes** shows the bounded `UiInbox` queues that carry work to the UI thread: current depth, capacity, oldest message age, and totals for sent, refused, coalesced (`replaced`) and drained messages, plus the front message kinds (`peek`). Side streams (an application's `Setup::batch`, for bursts of small items such as file events or a process's output) are listed beside them by their own name, marked `batch`, with how many items they `evicted` to make room; they name no kinds. Because mailboxes are read on the inspector's server thread, you can still inspect them if the UI thread is blocked.
+- **Processes** lists OS threads (with state, CPU time and wakeups where the platform measures them), running QML `Timer`s (with interval, repeat flag and time until next firing), running animations, workers and scheduler owners. Each `WorkerScript` or `Worker` is listed with its script, whether it is starting, waiting or running, its inbox (queued out of 256, refused) and its heap once measured; its thread says whose it is.
+- **Mailboxes** shows the bounded `UiInbox` queues that carry work to the UI thread: current depth, capacity, oldest message age, and totals for sent, refused, coalesced (`replaced`) and drained messages, plus the front message kinds (`peek`). Side streams (an application's `Setup::batch`, for bursts of small items such as file events or a process's output) are listed beside them by their own name, marked `batch`, with how many items they `evicted` to make room; they name no kinds. Each `WorkerScript` and `Worker` inbox is listed too, as an `inbox` named after its owner and script, with the worker's `thread`. Because mailboxes are read on the inspector's server thread, you can still inspect them if the UI thread is blocked.
 
 ### Objects
 
@@ -53,7 +53,7 @@ Displays the live QML object tree (`app_objects`), including non-visual objects 
 
 ### Logs and Trace
 
-- **Logs** displays `console.log`, warnings and JavaScript errors with their QML file and line number.
+- **Logs** displays `console.log`, warnings and JavaScript errors with their file and line number.
 - **Trace** lets you pick one or more objects from the Objects page and record a live timeline (`app_trace`) of every signal they emit, every property change with its new value, when the object is destroyed, and (optionally) every binding evaluation with its cause, duration and whether the evaluation produced the same value it already had.
 
 ### Supervision

@@ -674,3 +674,211 @@ fn choose_in_system_menu_bar(w: &mut LjosWorld, path: String) -> StepResult {
 fn choose_in_application_menu(w: &mut LjosWorld, text: String) -> StepResult {
     w.each(|b| b.platform()?.choose_in_application_menu(&text))
 }
+
+// ------------------------------------------------------------ microphones
+
+#[given(
+    regex = r#"^the system has a microphone named "([^"]+)" that hears a ([0-9.]+) Hz tone at level ([0-9.]+)$"#
+)]
+fn system_has_microphone(w: &mut LjosWorld, name: String, hertz: f64, level: f32) -> StepResult {
+    w.each(|b| b.platform()?.add_microphone(&name, hertz, level))
+}
+
+#[when(regex = r#"^the microphone "([^"]+)" is disconnected$"#)]
+fn microphone_disconnected(w: &mut LjosWorld, name: String) -> StepResult {
+    w.each(|b| b.platform()?.microphone_disconnected(&name))
+}
+
+#[when(regex = r#"^the program taps the microphone of "([^"]+)"$"#)]
+fn program_taps_microphone(w: &mut LjosWorld, path: String) -> StepResult {
+    w.each(|b| b.platform()?.tap_microphone(&path))
+}
+
+#[when("the program stops tapping the microphone")]
+fn program_stops_tapping(w: &mut LjosWorld) -> StepResult {
+    w.each(|b| b.platform()?.stop_tapping_microphone())
+}
+
+#[when("the program's tap forgets what it heard")]
+fn tap_forgets(w: &mut LjosWorld) -> StepResult {
+    w.each(|b| b.platform()?.forget_heard_sound())
+}
+
+/// The longest block a fake microphone hands over at once.
+const HEARD_BLOCK_MS: u64 = 10;
+
+#[then(regex = r#"^the program's tap has heard ([0-9]+) milliseconds of sound$"#)]
+fn tap_heard_for(w: &mut LjosWorld, ms: u64) -> StepResult {
+    w.each(|b| {
+        let heard = b.platform()?.heard_sound()?;
+        let lasted = match heard.sample_rate {
+            0 => 0,
+            rate => heard.frames * 1000 / u64::from(rate),
+        };
+        // A microphone hands its sound over in blocks, as a device does, so
+        // what a tap has after N ms is N give or take one block: one may
+        // still be on its way, or have begun before the tap forgot. None
+        // at all is exact: a capture that goes on fails it. And some is
+        // never none: the block's give does not let a tap that heard
+        // nothing pass for one that heard a little.
+        let close = match ms {
+            0 => lasted == 0,
+            _ => heard.frames > 0 && lasted.abs_diff(ms) <= HEARD_BLOCK_MS,
+        };
+        if close {
+            Ok(())
+        } else {
+            Err(BackendError::Failed(format!(
+                "the tap heard {lasted} ms ({} frames at {} Hz), not {ms} ms \
+                 give or take a {HEARD_BLOCK_MS} ms block",
+                heard.frames, heard.sample_rate
+            )))
+        }
+    })
+}
+
+#[then(regex = r#"^the loudest sound the program's tap has heard is ([0-9.]+)$"#)]
+fn tap_heard_loudest(w: &mut LjosWorld, level: f32) -> StepResult {
+    w.each(|b| {
+        let heard = b.platform()?.heard_sound()?;
+        // Within what a sine sampled at 48 kHz misses of its peak.
+        if (heard.loudest - level).abs() <= 0.005 {
+            Ok(())
+        } else {
+            Err(BackendError::Failed(format!(
+                "the loudest sample heard is {}, not {level}",
+                heard.loudest
+            )))
+        }
+    })
+}
+
+#[then(regex = r#"^the program's tap has heard a ([0-9.]+) Hz tone$"#)]
+fn tap_heard_tone(w: &mut LjosWorld, hertz: f64) -> StepResult {
+    w.each(|b| {
+        let heard = b.platform()?.heard_sound()?;
+        if heard.frames == 0 || heard.sample_rate == 0 {
+            return Err(BackendError::Failed("the tap heard nothing".into()));
+        }
+        let seconds = heard.frames as f64 / f64::from(heard.sample_rate);
+        let pitch = heard.cycles as f64 / seconds;
+        // A cycle that has begun but not ended is counted or not.
+        if (pitch - hertz).abs() <= 1.0 / seconds + 0.5 {
+            Ok(())
+        } else {
+            Err(BackendError::Failed(format!(
+                "the tap heard about {pitch:.1} Hz, not {hertz} Hz"
+            )))
+        }
+    })
+}
+
+#[then(regex = r#"^the microphone "([^"]+)" is (not )?capturing$"#)]
+fn microphone_capturing(w: &mut LjosWorld, name: String, not: String) -> StepResult {
+    let want = not.is_empty();
+    w.each(|b| {
+        let capturing = b.platform()?.microphones_capturing()?;
+        let count = capturing.iter().filter(|n| **n == name).count();
+        match (want, count) {
+            (true, 1) | (false, 0) => Ok(()),
+            _ => Err(BackendError::Failed(format!(
+                "the microphone {name:?} has {count} captures; those running: {capturing:?}"
+            ))),
+        }
+    })
+}
+
+// ------------------------------------------------- fake devices, a speaker
+
+#[given("the system has Ljós's fake media devices")]
+fn system_has_fake_devices(w: &mut LjosWorld) -> StepResult {
+    w.each(|b| b.platform()?.use_fake_media_devices())
+}
+
+#[given("the scenario listens to the system's speaker")]
+fn system_has_speaker(w: &mut LjosWorld) -> StepResult {
+    w.each(|b| b.platform()?.add_speaker())
+}
+
+/// How long a speaker step listens: five of a call's 20 ms packets.
+const LISTEN_MS: u64 = 100;
+
+#[then(regex = r#"^the speaker is playing sound at a level within ([0-9.]+) of ([0-9.]+)$"#)]
+fn speaker_level(w: &mut LjosWorld, within: f64, level: f64) -> StepResult {
+    w.each(|b| {
+        let (rate, played) = b.platform()?.speaker_plays(LISTEN_MS)?;
+        let heard = speaker_rms(&played);
+        // Most of what was listened for: a call's sound comes in packets,
+        // and one may still be on its way.
+        let short = played.len() < (u64::from(rate) * LISTEN_MS / 1000 / 2) as usize;
+        if !short && (heard - level).abs() <= within {
+            Ok(())
+        } else {
+            Err(BackendError::Failed(format!(
+                "the speaker played {} ms at a level of {heard:.3}, not {LISTEN_MS} ms at {level} give or take {within}",
+                played.len() as u64 * 1000 / u64::from(rate.max(1))
+            )))
+        }
+    })
+}
+
+#[then(regex = r#"^the speaker is playing a ([0-9.]+) Hz tone$"#)]
+fn speaker_tone(w: &mut LjosWorld, hertz: f64) -> StepResult {
+    w.each(|b| {
+        let (rate, played) = b.platform()?.speaker_plays(LISTEN_MS)?;
+        if played.is_empty() {
+            return Err(BackendError::Failed("the speaker played nothing".into()));
+        }
+        let seconds = played.len() as f64 / f64::from(rate);
+        let cycles = played
+            .windows(2)
+            .filter(|p| p[0] < 0.0 && p[1] >= 0.0)
+            .count();
+        let pitch = cycles as f64 / seconds;
+        // A cycle that has begun but not ended is counted or not.
+        if (pitch - hertz).abs() <= 1.0 / seconds + 0.5 {
+            Ok(())
+        } else {
+            Err(BackendError::Failed(format!(
+                "the speaker played about {pitch:.1} Hz, not {hertz} Hz"
+            )))
+        }
+    })
+}
+
+#[then("the speaker is playing nothing")]
+fn speaker_silent(w: &mut LjosWorld) -> StepResult {
+    w.each(|b| {
+        let (rate, played) = b.platform()?.speaker_plays(LISTEN_MS)?;
+        if played.is_empty() {
+            Ok(())
+        } else {
+            Err(BackendError::Failed(format!(
+                "the speaker played {} ms at a level of {:.3}",
+                played.len() as u64 * 1000 / u64::from(rate.max(1)),
+                speaker_rms(&played)
+            )))
+        }
+    })
+}
+
+/// The root mean square of `samples`; 0 for none.
+fn speaker_rms(samples: &[f32]) -> f64 {
+    if samples.is_empty() {
+        return 0.0;
+    }
+    (samples.iter().map(|s| f64::from(*s).powi(2)).sum::<f64>() / samples.len() as f64).sqrt()
+}
+
+#[then(
+    regex = r#"^the program cannot tap the microphone of "([^"]+)" without the microphone permission$"#
+)]
+fn program_cannot_tap(w: &mut LjosWorld, path: String) -> StepResult {
+    w.each(|b| match b.platform()?.tap_microphone(&path) {
+        Err(BackendError::Failed(why)) if why.contains("permission") => Ok(()),
+        Err(other) => Err(other),
+        Ok(()) => Err(BackendError::Failed(
+            "the program tapped the microphone without its permission".into(),
+        )),
+    })
+}

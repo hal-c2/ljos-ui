@@ -719,8 +719,9 @@ impl<M: Send> MailboxProbe for Shared<M> {
         kinds.sort_by(|a, b| b.1.cmp(&a.1).then(a.0.cmp(b.0)));
         let c = &self.counts;
         Some(MailboxSample {
-            name: watch.name,
+            name: watch.name.into(),
             kind: MailboxKind::Inbox,
+            thread: None,
             capacity: self.capacity,
             depth,
             oldest,

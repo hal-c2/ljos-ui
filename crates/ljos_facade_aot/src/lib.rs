@@ -35,7 +35,7 @@ pub struct Offers {
     pub suggestions: Value,
 }
 
-/// Registers the native module; `tests/types.rs` writes its type dump
+/// Registers the native module; `tests/it/types.rs` writes its type dump
 /// file from this.
 pub fn register(engine: &Engine) {
     engine.register_module(ljos::module!("Example" 1.0 => [Counter, Offers]));

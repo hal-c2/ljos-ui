@@ -1,5 +1,5 @@
-//! `ljos run`: opens a window on a QML file. With `--watch` the project's
-//! files are watched and every save is applied to the running application
+//! `ljos run`: opens a window on a `.ljos` or `.qml` file. With `--watch`
+//! the project's files are watched and every save is applied to the running application
 //! with its state kept (ARCHITECTURE.md §12.1); what each reload did goes
 //! to stderr. `--mcp` serves the inspector of the running application to
 //! MCP clients on this machine (§19.4, §19.7), with the capabilities it is
@@ -32,11 +32,12 @@ const TYPES_FILE: &str = "ljostypes.json";
 
 #[derive(Args)]
 pub struct Run {
-    /// The entry file, such as `ui/Main.qml`. Its directory is the project,
-    /// unless `--project` names another.
+    /// The entry file, such as `ui/Main.ljos` (or a `.qml` file in Qt's
+    /// QML). Its directory is the project, unless `--project` names
+    /// another.
     file: PathBuf,
     /// The project's directory, when the entry is below it rather than in
-    /// it: a project whose entry is `MediaPlayer/Main.qml` and whose other
+    /// it: a project whose entry is `MediaPlayer/Main.ljos` and whose other
     /// modules are directories beside it (`MediaControls/`), as Qt's
     /// launcher adds the application's directory to the import path.
     #[arg(long, value_name = "DIR")]
@@ -216,6 +217,8 @@ pub struct Run {
     /// configuration file do, and is taken out, as Qt takes it out.
     #[arg(last = true, value_name = "ARGS")]
     args: Vec<String>,
+    #[command(flatten)]
+    fake_media: crate::fake_media::FakeMedia,
 }
 
 /// The program as it was started, which a command line begins with.
@@ -374,6 +377,20 @@ fn entry(file: &Path) -> anyhow::Result<(PathBuf, String)> {
         (Some(dir), Some(key)) => Ok((dir.to_owned(), key.to_owned())),
         _ => bail!("{} is not a `.qml` or `.ljos` file", file.display()),
     }
+}
+
+/// The program's own `qtquickcontrols2.conf`, beside its entry `key` or at
+/// the top of `dir`, when the environment names no configuration file: the
+/// file a build of the program compiles in and reads, which `ljos run`
+/// reads in its place ([`ljos_compiler::conf_file`]). `None` when the
+/// environment names one, which is read as it is, or the program has none.
+fn own_conf(dir: &Path, key: &str) -> Option<String> {
+    let named = std::env::var_os("QT_QUICK_CONTROLS_CONF").is_some_and(|path| !path.is_empty());
+    if named {
+        return None;
+    }
+    let own = ljos_compiler::app_conf(&[dir], key);
+    ljos_compiler::conf_file(|name| std::env::var(name).ok(), own.as_deref())
 }
 
 /// The file a run reads its native types from: the one named, else the
@@ -715,6 +732,10 @@ impl Run {
                 "--compat lower does not go with --watch yet: a save would not be lowered"
             );
         }
+        let (dir, key) = match &self.project {
+            Some(project) => entry_in(&self.file, project)?,
+            None => entry(&self.file)?,
+        };
         if let Some(style) = style_argument(&self.args).0 {
             // The compiler reads the variable, here and on every save
             // `--watch` applies; `-style` comes before it, as in Qt.
@@ -722,13 +743,16 @@ impl Run {
             // below and the stderr writer at the first line written.
             unsafe { std::env::set_var("QT_QUICK_CONTROLS_STYLE", style) };
         }
+        if let Some(conf) = own_conf(&dir, &key) {
+            // The compiler reads the file the variable names for the
+            // style, here and on every save `--watch` applies, and the
+            // controls for each style's settings as the program starts.
+            // SAFETY: as for the style, before any other thread runs.
+            unsafe { std::env::set_var("QT_QUICK_CONTROLS_CONF", conf) };
+        }
         // While the project is compiled. It chooses the graphics drivers,
         // which sets their variables, before it starts the font reader.
         ljos_shell::read_system_fonts_early();
-        let (dir, key) = match &self.project {
-            Some(project) => entry_in(&self.file, project)?,
-            None => entry(&self.file)?,
-        };
         // The entry's file under its own extension (docs/DIALECT.md §4.23).
         let entry_file = ljos_ir::files::Dialect::of(&self.file.to_string_lossy())
             .unwrap_or_default()
@@ -792,6 +816,7 @@ impl Run {
         });
         let theme = self.theme.clone();
         let compat = self.compat;
+        let fake_media = self.fake_media;
         // An example's types are its backends'; a file beside it says nothing.
         let types = match (&self.example, &self.types) {
             (Some(_), _) => None,
@@ -805,6 +830,7 @@ impl Run {
                 starter.follow(setup)?;
                 // Every module qml6 would have; databases where Qt keeps them.
                 crate::render::register_modules(setup.engine());
+                fake_media.install(setup.engine());
                 crate::render::register_example(setup.engine(), example.as_deref());
                 stand_in(setup.engine(), types.as_ref())?;
                 tools.start(setup)?;
@@ -891,6 +917,7 @@ impl Run {
                 starter.follow(setup)?;
                 // Every module qml6 would have; databases where Qt keeps them.
                 crate::render::register_modules(setup.engine());
+                fake_media.install(setup.engine());
                 crate::render::register_example(setup.engine(), example.as_deref());
                 stand_in(setup.engine(), types.as_ref())?;
                 tools.start(setup)?;

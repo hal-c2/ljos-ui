@@ -624,6 +624,21 @@ impl Seen {
     }
 
     /// # Errors
+    /// No line of what the agent was told matches `re`.
+    pub fn answer_text_matches(&self, re: &str) -> Result<(), String> {
+        let answer = self
+            .answer
+            .as_ref()
+            .ok_or("the agent has not asked anything yet")?;
+        let like = pattern(re)?;
+        if answer.text.lines().any(|line| like.is_match(line)) {
+            Ok(())
+        } else {
+            Err(format!("no line is like {re:?}:\n{}", answer.text))
+        }
+    }
+
+    /// # Errors
     /// `text` is somewhere in what the agent was told.
     pub fn answer_lacks(&self, text: &str) -> Result<(), String> {
         // A refusal is an answer too, and its message must not leak either.

@@ -5,7 +5,7 @@ An example outside the pages about Qt is written as Ljós writes it: no
 `import Qt…` unless tests/docs_site.txt keeps it in Qt's QML for a gap,
 no `qsTr` and its kin (Ljós translates with t`…`), and the styled
 `Ljos.Controls` rather than `Ljos.Controls.Basic` unless the control is
-not drawn by the style yet. tests/docs_site.rs checks that each example
+not drawn by the style yet. tests/it/docs_site.rs checks that each example
 compiles; this checks that it is written in the dialect the site teaches.
 """
 
@@ -52,7 +52,7 @@ def fence(line: str) -> tuple[int, str] | None:
 
 def blocks(page: str, text: str) -> list[Block]:
     """The fenced blocks of a page, the `qml` ones numbered from 1 as
-    tests/docs_site.rs numbers them."""
+    tests/it/docs_site.rs numbers them."""
     lines = text.splitlines()
     out, nth, i = [], 0, 0
     while i < len(lines):
@@ -127,7 +127,7 @@ def main() -> int:
         if page in COMPAT_PAGES:
             continue
         text = path.read_text(encoding="utf-8")
-        # tests/docs_site.rs reads backtick fences only, so a `~~~` block
+        # tests/it/docs_site.rs reads backtick fences only, so a `~~~` block
         # would be an example nothing checks or numbers.
         for n in tilde_fences(text):
             problems.append(f"{shown}/{page}:{n}: a `~~~` fence; the site fences its blocks with backticks")

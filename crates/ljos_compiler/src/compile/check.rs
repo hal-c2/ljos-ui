@@ -29,9 +29,11 @@ mod shadow;
 mod task;
 mod ty;
 mod web;
+mod worker;
 
 pub(super) use javascript::javascript;
 pub(super) use module::{Module, modules};
+pub(super) use worker::{writes_worker, written_modules};
 
 use std::collections::HashMap;
 
@@ -77,9 +79,12 @@ pub(super) fn document<'a, O: TypeOracle>(
 ) {
     let (mut found, in_modules) = {
         let mut checker = Checker::new(compiler, modules);
+        checker.kept =
+            super::parents::kept_children(&document.root, compiler.tree, &compiler.types);
         checker.roots(&document.root, None);
         checker.declare(&document.root, None);
         checker.tasks(&document.root, None);
+        checker.workers(&document.root, None);
         checker.functions(&document.root, None);
         checker.object(&document.root);
         checker.read_all();
@@ -123,17 +128,33 @@ fn is_style(code: Code) -> bool {
 }
 
 /// Holds the modules a file in Qt's QML reaches to the checker's rules:
-/// they are Ljós code, whichever file imports them.
+/// they are Ljós code, whichever file imports them. So is what a Worker
+/// of `document` runs: its module is checked as it is from a file in the
+/// dialect, and the file is told what its Workers name wrongly, as the
+/// rest of the file, Qt's JavaScript, is not.
 pub(super) fn modules_only<'a, O: TypeOracle>(
     compiler: &mut Compiler<'_, 'a, '_, O>,
+    document: Option<&LjosDocument<'a>>,
     modules: &[Module<'a>],
 ) {
-    let found = module_findings(compiler, modules);
-    compiler.modules = checked_modules(modules, found);
+    let (found, in_modules) = {
+        let mut checker = Checker::new(compiler, modules);
+        if let Some(document) = document {
+            checker.workers(&document.root, None);
+        }
+        checker.read_all();
+        (checker.found, checker.module_found)
+    };
+    compiler.modules = checked_modules(modules, in_modules);
+    for (code, message, span) in found {
+        let span = compiler.span(span);
+        compiler.diagnostics.push(diagnostic(code, message, span));
+    }
 }
 
 /// What the checker finds in `modules`: each finding as it is made, at the
 /// offsets of the text it read, before [`checked_modules`] says one a place.
+#[cfg(test)]
 pub(super) fn module_findings<'a, O: TypeOracle>(
     compiler: &mut Compiler<'_, 'a, '_, O>,
     modules: &[Module<'a>],
@@ -356,11 +377,23 @@ pub(super) struct Checker<'c, 't, 'a, 'p, O: TypeOracle> {
     fresh: Vec<(u32, Ty)>,
     /// The file's Tasks whose `run` is typed, by object.
     tasks_typed: HashMap<usize, task::TaskSig>,
+    /// The file's Workers typed from their modules, by object.
+    workers_typed: HashMap<usize, worker::Contract<'a>>,
+    /// The components used here that are built on a Worker, typed from
+    /// the module their own file binds on it, or None where it is not
+    /// read.
+    component_workers: HashMap<Key, Option<worker::Contract<'a>>>,
+    /// What each worker module posts with its global `postMessage`, by
+    /// module: the type, and where it is written, with its text.
+    posted: HashMap<usize, Vec<(Ty, worker::Written<'a>)>>,
     /// The sums `+` reads as part of a sum around them.
     summed: Vec<Span>,
     /// Above 0, the walk is in a `ListElement`, whose `qsTr` stays Qt's
     /// with its `ListModel` (docs/DIALECT.md §4.13).
     listed: u32,
+    /// The objects written straight inside an item that keeps its
+    /// children, with that item: what a script reads as their `parent`.
+    kept: HashMap<usize, usize>,
 }
 
 impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
@@ -397,8 +430,12 @@ impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
             nested: 0,
             fresh: Vec::new(),
             tasks_typed: HashMap::new(),
+            workers_typed: HashMap::new(),
+            component_workers: HashMap::new(),
+            posted: HashMap::new(),
             summed: Vec::new(),
             listed: 0,
+            kept: HashMap::new(),
         }
     }
 
@@ -716,6 +753,30 @@ impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
         self.kind_member(&kind, name)
     }
 
+    /// What a script reads as `name` of the object `index`: its member,
+    /// and for `parent` the item the file writes it in, where that one keeps
+    /// its children. What a script writes there is still any Item.
+    fn read_instance(&mut self, index: usize, name: &str) -> Option<Own> {
+        if name == "parent"
+            && !self.own.contains_key(&(index, name))
+            && let Some(&parent) = self.kept.get(&index)
+        {
+            let own = self.instance_member(index, name)?;
+            let o = self.obj(Obj::Instance(parent));
+            let ty = self.arena.intern(Kind::Object(o));
+            return Some(Own { ty, ..own });
+        }
+        self.instance_member(index, name)
+    }
+
+    /// What a script reads as `name` on the object `o`.
+    fn read_member(&mut self, o: u32, name: &str) -> Option<Own> {
+        match self.objs[o as usize] {
+            Obj::Instance(index) => self.read_instance(index, name),
+            _ => self.object_member(o, name),
+        }
+    }
+
     fn signal_ty(&mut self, params: Vec<Param>) -> Ty {
         self.arena.function(Sig {
             generics: Box::new([]),
@@ -795,6 +856,14 @@ impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
                         && shape.properties.contains_key(property)
                     {
                         let ty = self.signal_ty(Vec::new());
+                        return Some(Own {
+                            ty,
+                            written: None,
+                            property: false,
+                            resets: false,
+                        });
+                    }
+                    if let Some(ty) = self.component_worker_member(&key, name) {
                         return Some(Own {
                             ty,
                             written: None,

@@ -248,7 +248,7 @@ fn a_constant_table_with_an_id_is_a_typed_list_with_its_rows_beside_it() {
         done.modules,
         vec![(
             "Main.rows.ts".to_string(),
-            "// The rows of the constant ListModels of Main.qml (docs/DIALECT.md §4.8).\nexport interface FruitRow {\n  readonly name: string;\n  readonly cost: number;\n  readonly ripe: boolean;\n}\n".to_string()
+            "// The rows of the constant ListModels of Main.ljos (docs/DIALECT.md §4.8).\nexport interface FruitRow {\n  readonly name: string;\n  readonly cost: number;\n  readonly ripe: boolean;\n}\n".to_string()
         )]
     );
     // Without the file's name there is no module to name, and the table

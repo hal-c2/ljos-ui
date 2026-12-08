@@ -46,8 +46,8 @@ mod reaches;
 
 #[derive(Args)]
 pub struct Check {
-    /// Project directories: every `.qml` file below one is compiled as one
-    /// project.
+    /// Project directories: every `.ljos` and `.qml` file below one is
+    /// compiled as one project.
     #[arg(required = true)]
     dirs: Vec<PathBuf>,
     /// Each directory is a tree of projects laid out as a set of examples

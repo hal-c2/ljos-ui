@@ -20,6 +20,11 @@ mod modules {
 
 use std::process::ExitCode;
 
+// Naming the crate is what links it: rustc then finds `ljos` inside the
+// shared runtime and takes it from there instead of linking its own copy.
+#[cfg(feature = "dylib")]
+use ljos_dylib as _;
+
 fn main() -> ExitCode {
     let options = match Options::parse(std::env::args()) {
         Ok(options) => options,

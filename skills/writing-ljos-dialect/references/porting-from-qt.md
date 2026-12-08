@@ -253,7 +253,6 @@ Ljós is tested against Qt 6.11 (`qml6`) wherever Qt can observe the behaviour:
 
 - Behaviour scenarios tagged `@qt-parity` were checked against real Qt and run on both. `mise run features:parity` runs them on `qml6`. A scenario tagged `@qt-diverges` records a deliberate difference and its reason, and one tagged `@ljos-only` covers something Qt does not have or that the Qt oracle cannot drive: input-method composition, reaching links with the Tab key, links in the accessibility tree, and what happens between press and release (`pressAndHold`, `autoRepeat`, `canceled`), since the comparison tool sends whole clicks.
 - Custom `ShaderEffect` output, `ShaderEffectSource` sampling, `RectangularShadow` and `MultiEffect` output, and particle colours are checked by Ljós's own tests rather than Qt's renderer.
-- The `qt_compare` tool of `ljos mcp` renders a file on Ljós and on a local Qt and compares them.
 - `ljos test` runs `tst_*.qml` suites written for Qt Quick Test unchanged and prints `qmltestrunner`'s format (see Testing (in the Ljós documentation)).
 - `ljos bench` measures the same applications on Ljós and on Qt (see Performance and benchmarks (in the Ljós documentation)).
 

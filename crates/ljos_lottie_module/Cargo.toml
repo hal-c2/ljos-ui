@@ -1,0 +1,25 @@
+[package]
+name = "ljos_lottie_module"
+description = "Qt.labs.lottieqt as a module library of a set (lib/ljos/libljos_lottie.so): the runtime loads it the first time a file imports the module (docs/research/15-runtime-modules.md)"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+# A Rust dylib against the shared runtime, as the programs of the set are:
+# `ljos` and what is under it come from libljos_dylib, so only Lottie's own
+# code is in this file. `bundle --dylib --with lottie` builds it in the
+# same cargo run as the program, which gives both the same runtime.
+[lib]
+crate-type = ["dylib"]
+test = false
+doctest = false
+
+[dependencies]
+ljos_dylib = { path = "../ljos_dylib", default-features = false }
+ljos_lottie = { path = "../ljos_lottie" }
+
+[lints]
+workspace = true

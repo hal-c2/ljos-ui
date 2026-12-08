@@ -178,12 +178,26 @@ pub fn content_key(file: &CompiledFile) -> [u8; 32] {
 /// last field, and postcard writes a struct's fields in order with nothing
 /// after them, so its bytes are the end of the file's: they are cut off and
 /// an empty section's written in their place, which saves serialising a
-/// copy of the file.
+/// copy of the file. Should a field ever follow `docs`, its bytes are not
+/// the end and a stripped copy is serialised instead: slower, never a
+/// wrong key.
 fn without_docs(file: &CompiledFile) -> Result<Vec<u8>, postcard::Error> {
     let mut bytes = postcard::to_allocvec(file)?;
     let docs = postcard::to_allocvec(&file.docs)?;
-    debug_assert!(bytes.ends_with(&docs), "`docs` is not the last field");
-    bytes.truncate(bytes.len() - docs.len());
-    bytes.extend(postcard::to_allocvec(&Docs::default())?);
-    Ok(bytes)
+    match bytes
+        .len()
+        .checked_sub(docs.len())
+        .filter(|_| bytes.ends_with(&docs))
+    {
+        Some(rest) => {
+            bytes.truncate(rest);
+            bytes.extend(postcard::to_allocvec(&Docs::default())?);
+            Ok(bytes)
+        }
+        None => {
+            let mut stripped = file.clone();
+            stripped.strip_docs();
+            postcard::to_allocvec(&stripped)
+        }
+    }
 }

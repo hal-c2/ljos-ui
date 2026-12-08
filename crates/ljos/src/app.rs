@@ -983,6 +983,9 @@ impl<M> App<M> {
             // of the user's types.
             #[cfg(feature = "user-qml")]
             if let Some((pack, config)) = user_qml {
+                // The application's own file, which the user's files do
+                // not replace.
+                read_own_conf(s.engine(), &pack);
                 s.user_qml(pack, config, crate::oracle::EngineOracle::from_engine);
             }
             put_context(s.engine(), context, on_window);
@@ -1154,6 +1157,7 @@ fn install(engine: &Engine, modules: Vec<Module>, source: Source) {
     #[cfg(feature = "dev-qml")]
     if let Some(source) = &source.source {
         register_pack_files(engine, source);
+        read_own_conf(engine, source);
     }
     #[cfg(feature = "dev-qml")]
     match source {
@@ -1170,8 +1174,31 @@ fn install(engine: &Engine, modules: Vec<Module>, source: Source) {
     #[cfg(not(feature = "dev-qml"))]
     if let Some(source) = source {
         register_pack_files(engine, &source);
+        read_own_conf(engine, &source);
         engine.set_component_source(source);
     }
+}
+
+/// Gives the controls the settings of the configuration file `source`
+/// carries as the program's own ([`ljos_controls::BUILT_CONF`], which a
+/// build puts there), as a Qt program reads the one its build compiled in
+/// as it starts: before the root is made. A file `QT_QUICK_CONTROLS_CONF`
+/// names is read in its place, and each style's variables come before
+/// either ([`ljos_controls::MaterialDefaults::from_vars_and_own`]). A pack
+/// that carries none leaves what the shell read from the environment.
+pub(crate) fn read_own_conf(engine: &Engine, source: &MapSource) {
+    let Some(own) = source.resource(ljos_controls::BUILT_CONF) else {
+        return;
+    };
+    let own = String::from_utf8_lossy(own);
+    ljos_controls::set_material_defaults(
+        engine,
+        ljos_controls::MaterialDefaults::from_vars_and_own(
+            |name| std::env::var(name).ok(),
+            |path| std::fs::read_to_string(path).ok(),
+            Some(&own),
+        ),
+    );
 }
 
 /// Makes the files `source` carries besides its QML (a pack's fonts and
@@ -1204,7 +1231,7 @@ pub fn register_pack_files(engine: &Engine, source: &MapSource) {
     // A picture a computed path names that a build that shakes left out
     // says so, and how to keep it, where it would say it is not there.
     for path in source.left_out_files() {
-        images.register_left_out(&source.resource_url(path), path);
+        images.register_left_out(source.resource_url(path), path);
     }
     install_pack_catalogs(engine, source);
 }
@@ -1265,6 +1292,7 @@ pub fn create_root(
     root: &str,
 ) -> Result<ObjectId, EngineError> {
     register_pack_files(engine, &source);
+    read_own_conf(engine, &source);
     engine.set_component_source(source);
     engine.create_from_url(root, None, Vec::new())
 }
