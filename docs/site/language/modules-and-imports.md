@@ -44,7 +44,7 @@ Item {
 }
 ```
 
-`Badge` is `parts/Badge.qml`, a component of the imported directory:
+`Badge` is `parts/Badge.ljos`, a component of the imported directory:
 
 ```ljos file=parts/Badge.ljos group=imports
 import Ljos.Ui
@@ -64,7 +64,7 @@ Rectangle {
 }
 ```
 
-`Rules.label` is a function of `rules.js`:
+`Rules.label` is a function of `rules.ts`, a typed TypeScript module. It imports `t` and `plural` from `@ljos/core`, because they are not in scope on their own in a `.ts` module:
 
 ```ts file=rules.ts group=imports
 import { t, plural } from "@ljos/core";
@@ -76,12 +76,12 @@ export function label(count: number): string {
 
 Ljós supports four forms of `import`:
 
-- **Module imports** (`import Ljos.Ui`, `import Ljos.Controls`, `import Ljos.Design`, or the modules existing QML uses, such as `import QtQuick`, `import QtQuick.Controls` and `import QtQuick.Layouts`): bring the types and singletons of a named module into scope. Adding `as <Namespace>` qualifies those types and their enumerations under `<Namespace>` (for example, `T.Control` or `T.ScrollBar.AlwaysOff`).
+- **Module imports** (`import Ljos.Ui`, `import Ljos.Controls`, `import Ljos.Design`, or, in a `.qml` file, Qt's QML modules such as `import QtQuick`, `import QtQuick.Controls` and `import QtQuick.Layouts`): bring the types and singletons of a named module into scope. Adding `as <Namespace>` qualifies those types and their enumerations under `<Namespace>` (for example, `Controls.AbstractButton` or `Controls.AbstractButton.TextOnly`).
 - **Directory imports** (`import "parts"` or `import "look"`): bring all `.ljos` and `.qml` component files (and any `pragma Singleton` files or `qmldir` declarations) in that relative directory into scope.
 - **TypeScript imports** (`import "filter.ts" as Logic`): load a `.ts` module, check it, and expose what it exports under the qualifier `Logic`. Its types are checked against every call the `.ljos` file makes.
-- **JavaScript imports** (`import "rules.js" as Rules`): load a `.js` file and expose its top-level functions and variables under the qualifier `Rules`.
+- **JavaScript imports** (`import "legacy.js" as Legacy`): load a `.js` file and expose its top-level functions and variables under the qualifier `Legacy`. Prefer a typed `.ts` module; because a `.js` script has no types, a `.ljos` file importing one needs `pragma Scripts: JavaScript` unless a matching `.d.ts` file sits beside it.
 
-Enumeration keys can be read from any imported type, whether or not the script is inside an instance of that type (`Text.AlignHCenter`, `Font.Bold`, `ScrollBar.AlwaysOn`, `ScrollBar.Policy.AlwaysOff`), or through the module's import namespace (`T.ScrollBar.AlwaysOff`).
+Enumeration keys can be read from any imported type, whether or not the script is inside an instance of that type (`Align.HCenter`, `Font.Bold`), or through the module's import namespace (`Controls.ScrollBar.AlwaysOn`, `Controls.ScrollBar.Policy.AlwaysOff`).
 
 ## Module discovery and `qmldir`
 
