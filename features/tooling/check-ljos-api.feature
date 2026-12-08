@@ -808,12 +808,33 @@ Feature: Checking the scripts of a file written in Ljós's API
           property list<real> copied: Array.of(...[1, 2])
           property string size: Locale.current.formattedDataSize(2048, undefined, 0)
           function words(): string[] { const numbers = [1, 2]; return Array.of<string>(...numbers) }
+          property list<real> none: Array.of<number>(...[])
         }
         """
       When the files are checked
       Then the check reports:
         """
         Gauge.ljos:6:88: error: `items` is a string; this gives it a number [ts-assign-type]
+        1 files, 1 errors, 0 warnings
+        ljos: 1 errors
+        """
+
+    # The runtime throws for a `Locale.toString` of anything but a number, a boolean or a date.
+    Scenario: A Locale's `toString` of a string is reported
+      Given the file "Gauge.ljos":
+        """ljos
+        import Ljos.Ui
+        import Ljos.Core
+        Item {
+          property string flag: Locale.current.toString(true)
+          property string own: Locale.current.toString()
+          property string bad: Locale.current.toString("bad")
+        }
+        """
+      When the files are checked
+      Then the check reports:
+        """
+        Gauge.ljos:6:56: error: `value` is a boolean or a number or an object or undefined; this gives it a string [ts-assign-type]
         1 files, 1 errors, 0 warnings
         ljos: 1 errors
         """
@@ -906,6 +927,28 @@ Feature: Checking the scripts of a file written in Ljós's API
       Then the check reports:
         """
         context.d.ts:1:30: error: Unexpected token [syntax]
+        2 files, 1 errors, 0 warnings
+        ljos: 1 errors
+        """
+
+    # A declaration runs nothing: what only a script may write is its parser's fault, which a
+    # script's parser would let by.
+    Scenario: An initializer in `context.d.ts` says where
+      Given the file "context.d.ts":
+        """ts
+        declare let scale = 1;
+        """
+      And the file "Gauge.ljos":
+        """ljos
+        import Ljos.Ui
+        Item {
+          property real level: scale
+        }
+        """
+      When the files are checked
+      Then the check reports:
+        """
+        context.d.ts:1:29: error: Initializers are not allowed in ambient contexts. [syntax]
         2 files, 1 errors, 0 warnings
         ljos: 1 errors
         """
