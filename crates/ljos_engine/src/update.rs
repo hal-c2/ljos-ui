@@ -245,7 +245,9 @@ impl Installed {
     /// Whether the program takes an update that reaches `wants`: nothing,
     /// or what it is missing. A program that did not shake has every
     /// type, style file and dependency of the modules it was built with.
-    pub fn takes(&self, wants: &Wants) -> Result<(), Missing> {
+    /// What is missing comes boxed: it names every module, type, file and
+    /// dependency, and an `Ok` should not carry its size.
+    pub fn takes(&self, wants: &Wants) -> Result<(), Box<Missing>> {
         let mut missing = Missing::default();
         if wants.ir != self.ir {
             missing.ir = Some((wants.ir, self.ir));
@@ -283,7 +285,7 @@ impl Installed {
             if !wants.ljos.is_empty() && !self.ljos.is_empty() && wants.ljos != self.ljos {
                 missing.releases = Some((wants.ljos.clone(), self.ljos.clone()));
             }
-            Err(missing)
+            Err(Box::new(missing))
         }
     }
 }
@@ -457,7 +459,7 @@ pub enum Refused {
     Wants(ReadError),
     /// The program lacks what the pack reaches.
     #[error(transparent)]
-    Missing(#[from] Missing),
+    Missing(#[from] Box<Missing>),
 }
 
 /// The files of the update `pack` when the program `installed` describes

@@ -254,7 +254,7 @@ pub enum BuildError {
     /// An update reaches what the program it is for was built without
     /// ([`Options::write_update`]): the program would refuse it.
     #[error(transparent)]
-    Refused(#[from] Missing),
+    Refused(#[from] Box<Missing>),
 }
 
 /// Compiles every `.qml` file under `dir` into the pack `out`, against
