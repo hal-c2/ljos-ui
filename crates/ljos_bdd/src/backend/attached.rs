@@ -31,7 +31,7 @@ const STDERR_TAIL: usize = 8 * 1024;
 
 /// The process an inspector is served from, as far as the way in to it
 /// can tell.
-pub(super) trait Reached: std::fmt::Debug {
+pub(crate) trait Reached: std::fmt::Debug {
     /// How it is: running, or how it ended.
     fn state(&mut self) -> String;
     /// Ends it, when it is the backend's to end.
@@ -54,7 +54,7 @@ impl Reached for Reaped {
 
 /// The running application and the ways in to it.
 #[derive(Debug)]
-pub(super) struct Running<P: Reached = Reaped> {
+pub(crate) struct Running<P: Reached = Reaped> {
     pub(super) app: P,
     attach: Reaped,
     /// The last of what `ljos attach` wrote to its stderr, kept so that
@@ -71,7 +71,7 @@ pub(super) struct Running<P: Reached = Reaped> {
 
 impl<P: Reached> Running<P> {
     /// Talks to the inspector of `app` through `ljos attach`.
-    pub(super) fn attach(
+    pub(crate) fn attach(
         ljos: &Path,
         token: &Path,
         app: P,
@@ -139,7 +139,7 @@ impl<P: Reached> Running<P> {
         Ok(work)
     }
 
-    pub(super) fn ask(&mut self, tool: &str, arguments: Value) -> Result<Value> {
+    pub(crate) fn ask(&mut self, tool: &str, arguments: Value) -> Result<Value> {
         let answer = self.call(tool, arguments)?;
         match answer.refusal {
             Some(r) => Err(BackendError::Failed(format!("{tool}: {}", r.message))),

@@ -361,28 +361,22 @@ impl DesktopBackend {
         Ok(work)
     }
 
-    /// `ljos observe` on the running application, with an inspector of
-    /// its own through which what it does is read.
-    fn start_observer(&mut self) -> Result<Running> {
-        let sandbox = self
-            .sandbox
-            .as_ref()
-            .ok_or_else(|| BackendError::Failed("no sandbox".into()))?;
-        let dir = self.dir.as_ref().expect("files are written first").path();
-        let app =
-            self.running.as_ref().map(|r| r.app.id()).ok_or_else(|| {
-                BackendError::Failed("no application is running to observe".into())
-            })?;
-        let target = dir.join(format!("target/ljos/mcp-{app}.json"));
+    /// `ljos observe` on the program whose inspector token is `target`,
+    /// with an inspector of its own through which what it does is read.
+    fn start_observer(&mut self, target: &Path) -> Result<Running> {
+        if self.sandbox.is_none() {
+            self.sandbox = Some(Sandbox::from_env()?);
+        }
         // Its token file apart from the application's.
-        let home = dir.join("observer");
+        let home = self.dir()?.join("observer");
+        let sandbox = self.sandbox.as_ref().expect("made above");
         std::fs::create_dir_all(&home)?;
         let ljos = Self::ljos()?;
         let mut observer = Reaped::spawn(
             Command::new(&ljos)
                 .current_dir(&home)
                 .arg("observe")
-                .arg(&target)
+                .arg(target)
                 .arg("--mcp=inspect,input")
                 .env_remove("DISPLAY")
                 .env_remove("HYPRLAND_INSTANCE_SIGNATURE")
@@ -1083,7 +1077,19 @@ impl Probes for DesktopBackend {
 
     fn observe(&mut self) -> Result<()> {
         self.observer = None;
-        self.observer = Some(self.start_observer()?);
+        if self.running.is_none() {
+            return Err(BackendError::Failed(
+                "no application is running to observe".into(),
+            ));
+        }
+        let target = self.token_file()?;
+        self.observer = Some(self.start_observer(&target)?);
+        Ok(())
+    }
+
+    fn observe_program(&mut self, token: &Path) -> Result<()> {
+        self.observer = None;
+        self.observer = Some(self.start_observer(token)?);
         Ok(())
     }
 
@@ -1100,9 +1106,13 @@ impl Probes for DesktopBackend {
                 message: r.message,
             });
         }
-        // What the call woke is done before the next step looks.
+        // What the call woke is done before the next step looks. A program
+        // the scenario started itself (`observe_program`) is not the
+        // backend's to settle.
         observer.settle()?;
-        self.running()?.settle()?;
+        if let Some(running) = self.running.as_mut() {
+            running.settle()?;
+        }
         Ok(answer.structured)
     }
 

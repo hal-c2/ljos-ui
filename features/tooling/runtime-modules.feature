@@ -114,10 +114,10 @@ Feature: A program shares one runtime and loads a module when a file imports it
 
   Rule: What is loaded can be seen
 
-    @backlog
+    # A set's program serves an inspector only when it is built with one.
     Scenario: The inspector lists the loaded modules with their libraries and load times
-      Given a program built with "--dylib" that has loaded "Qt.labs.lottieqt"
-      When an agent calls the inspector tool "modules"
+      Given a program built with "--dylib --inspector" that has loaded "Qt.labs.lottieqt"
+      When an agent calls the inspector tool "app_modules"
       Then the answer lists "Qt.labs.lottieqt" with its library path, its runtime build and how long it took to load
       And the answer lists the runtime itself with its build
 

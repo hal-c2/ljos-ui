@@ -65,6 +65,7 @@ mod mappings;
 mod marks;
 mod memory;
 mod models;
+mod modules;
 mod objects;
 mod observe;
 mod one_wake;
@@ -1522,6 +1523,7 @@ impl Inspector {
                     logs.book().secrets(),
                 ))
             }
+            (Kind::Modules(_), _) => Ok(modules::modules(engine)),
             (Kind::Metrics, _) => Ok(tools::metrics(
                 engine,
                 &self.stats,
@@ -1904,6 +1906,7 @@ fn needs_scene(kind: &Kind) -> bool {
         | Kind::Frames(_)
         | Kind::Memory(_)
         | Kind::Routes(_)
+        | Kind::Modules(_)
         | Kind::Release(_) => false,
         Kind::Objects(args) => objects::needs_scene(args),
         // A locator is found in what was looked at.
