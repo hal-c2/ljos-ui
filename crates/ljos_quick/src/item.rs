@@ -145,9 +145,14 @@ pub struct Item {
     pub transform: LjosList,
     #[ljos(group, sealed)]
     pub layer: ItemLayer,
-    /// Made when a colour is first set: most items never set one.
-    #[ljos(group, lazy, reset)]
+    /// Made when a colour is first set: most items never set one, and
+    /// read the colours of their look until then.
+    #[ljos(group, lazy, unset = crate::palette::item_unset, reset)]
     pub palette: Option<Box<Palette>>,
+    /// Which style's colours, in which scheme, the palette reads where
+    /// nobody set one ([`crate::palette::set_look`]).
+    #[ljos(skip)]
+    pub(crate) palette_look: crate::palette::Look,
     /// The visual parent `children`/`data` and `parent` were last brought
     /// in step with, so a change knows which parent's lists to leave.
     #[ljos(skip)]
@@ -214,6 +219,7 @@ impl Default for Item {
             transform: LjosList::new(),
             layer: ItemLayer::default(),
             palette: None,
+            palette_look: crate::palette::Look::default(),
             synced_parent: None,
             follows_implicit: [Weak::new(), Weak::new()],
             focus_parent: None,
