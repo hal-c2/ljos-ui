@@ -116,3 +116,33 @@ Feature: A trim path cuts every shape before it
     And the pixel at 70, 30 of the window is "#ffffff"
     And the pixel at 30, 70 of the window is "#ffffff"
     And the pixel at 70, 70 of the window is "#000000"
+
+  # Qt cuts each line on its own here too. ThorVG measures as Ljós does.
+  @qt-diverges
+  Scenario: A sequential trim adds the lengths as the trim's group sees them
+    # The second line is 40 long in its group, which scales it 2 times:
+    # 80 to the trim, after the first line's 20. Half of the 100 is the
+    # first line whole and the second from x 10 to x 40.
+    Given the text file "trim-sequentially-scaled.json":
+      """
+      {"v":"5.7.0","fr":10,"ip":0,"op":10,"w":100,"h":100,"layers":[{"ty":4,"ip":0,"op":10,"st":0,"ks":{},"shapes":[
+      {"ty":"gr","it":[{"ty":"sh","ks":{"a":0,"k":{"c":false,"v":[[10,20],[30,20]],"i":[[0,0],[0,0]],"o":[[0,0],[0,0]]}}},
+      {"ty":"tr"}]},
+      {"ty":"gr","it":[{"ty":"sh","ks":{"a":0,"k":{"c":false,"v":[[5,40],[45,40]],"i":[[0,0],[0,0]],"o":[[0,0],[0,0]]}}},
+      {"ty":"tr","s":{"a":0,"k":[200,200]}}]},
+      {"ty":"tm","s":{"a":0,"k":0},"e":{"a":0,"k":50},"o":{"a":0,"k":0},"m":2},
+      {"ty":"st","c":{"a":0,"k":[1,1,1,1]},"o":{"a":0,"k":100},"w":{"a":0,"k":10},"lc":1,"lj":1}
+      ]}]}
+      """
+    And the QML:
+      """qml
+      import QtQuick
+      import Qt.labs.lottieqt
+      Item {
+        width: 100; height: 100
+        LottieAnimation { source: "trim-sequentially-scaled.json"; autoPlay: false }
+      }
+      """
+    Then the pixel at 25, 20 of the window is "#ffffff"
+    And the pixel at 35, 80 of the window is "#ffffff"
+    And the pixel at 45, 80 of the window is "#000000"
