@@ -135,7 +135,7 @@ pub(crate) struct Module<'p, 'a> {
     /// The context of the file's own `qsTr`, when the module binds one.
     pub(crate) context: Option<String>,
     /// What the module takes from `Ljos.Core`, by the name it binds to:
-    /// `point`, or `__ljos_core_point` for `Core.point`.
+    /// `point`, or `$core_point` for `Core.point`.
     pub(crate) cores: HashMap<&'p str, &'p str>,
 }
 
@@ -174,7 +174,7 @@ impl<'p, 'a> Module<'p, 'a> {
         module
     }
 
-    /// `const { point, size: __ljos_core_size } = globalThis.__ljos_core;`,
+    /// `const { point, size: $core_size } = globalThis.__ljos_core;`,
     /// which the compiler writes for a file that imports `Ljos.Core`.
     fn core_names(&mut self, declarator: &'p VariableDeclarator<'a>) {
         let BindingPattern::ObjectPattern(pattern) = &declarator.id else {
