@@ -1010,10 +1010,17 @@ impl Engine {
                         p.ty.strip_prefix("list<")
                             .and_then(|r| r.strip_suffix('>'))
                             .unwrap_or(&p.ty);
-                    let inner = self.faced_name(file, inner_ty);
+                    let inner = (!p.names_component)
+                        .then(|| self.faced_name(file, inner_ty))
+                        .flatten();
                     TypeTag::List(Some(Atom::intern(inner.as_deref().unwrap_or(inner_ty))))
                 } else {
-                    self.faced(file, &p.ty, property_type(&p.ty, &own_enums, &aliases))
+                    let tag = property_type(&p.ty, &own_enums, &aliases);
+                    if p.names_component {
+                        tag
+                    } else {
+                        self.faced(file, &p.ty, tag)
+                    }
                 };
                 if p.is_default {
                     flags |= PropertyFlags::DEFAULT;
@@ -1038,7 +1045,12 @@ impl Engine {
                         (
                             Atom::new(&p.name),
                             p.ty.as_deref().map_or(TypeTag::Var, |t| {
-                                self.faced(file, t, property_type(t, &own_enums, &aliases))
+                                let tag = property_type(t, &own_enums, &aliases);
+                                if p.names_component {
+                                    tag
+                                } else {
+                                    self.faced(file, t, tag)
+                                }
                             }),
                         )
                     })
@@ -1107,80 +1119,37 @@ impl Engine {
     }
 
     /// The native type the name `bare`, read through the import named
-    /// `alias`, is in `file`, chosen as the compiler chose it: the file's
-    /// inline components first, then its imports from the last to the
-    /// first, then the files beside it, and a `.ljos` file's prelude after
-    /// everything else. None when what the name is there is a component
-    /// of a file, which is no face and has no other name. A module of the
-    /// project's own is passed by: its types are files the runtime has no
-    /// module of.
+    /// `alias`, is in `file`, chosen as the compiler chose it: its imports
+    /// from the last to the first, and a `.ljos` file's prelude after
+    /// everything else. A name the compiler found a component of the
+    /// project's for (`names_component`) is never asked: the runtime has
+    /// no list of what the project's modules export, nor of every file a
+    /// directory holds. A module of the project's own is passed by.
     fn selected_native(
         &self,
         file: &LoadedFile,
         alias: Option<&str>,
         bare: &str,
     ) -> Option<MetaRef> {
-        if alias.is_none() && file.find_component(Some(bare)).is_some() {
-            return None;
-        }
         let ir = &file.ir;
         let named = |i: &&ljos_ir::Import| i.alias.as_deref() == alias;
-        for i in ir.imports.iter().rev().filter(named) {
-            if ir.from_prelude(i) {
-                continue;
-            }
-            match &i.source {
-                ljos_ir::ImportSource::Module(m) if !i.in_project => {
-                    if let Some(meta) = self.lookup_type(m, bare) {
-                        return Some(meta);
-                    }
-                }
-                ljos_ir::ImportSource::Path(dir)
-                    if self.directory_has_component(file, dir, bare) =>
-                {
-                    return None;
-                }
-                _ => {}
-            }
-        }
-        let prelude = ir
-            .imports
-            .iter()
-            .filter(named)
-            .filter(|i| ir.from_prelude(i))
-            .find_map(|i| match &i.source {
-                ljos_ir::ImportSource::Module(m) => self.lookup_type(m, bare),
-                ljos_ir::ImportSource::Path(_) => None,
-            })?;
-        // Asked only when the prelude has the name: a file beside this one
-        // comes before it.
-        if alias.is_none() && self.directory_has_component(file, ".", bare) {
-            return None;
-        }
-        Some(prelude)
-    }
-
-    /// Whether the directory `file` imports as `dir` (`.` for its own) has
-    /// a component file called `name` other than `file`. A script imported
-    /// by path has no types.
-    fn directory_has_component(&self, file: &LoadedFile, dir: &str, name: &str) -> bool {
-        if ljos_ir::is_script_path(dir) {
-            return false;
-        }
-        let key =
-            crate::loader::join_url(&file.key, &format!("{}/{name}", dir.trim_end_matches('/')));
-        if key == file.key {
-            return false;
-        }
-        let source = {
-            let loader = self.inner.loader.borrow();
-            if loader.files.contains_key(&key) {
-                return true;
-            }
-            loader.source.clone()
+        let module = |i: &ljos_ir::Import| match &i.source {
+            ljos_ir::ImportSource::Module(m) if !i.in_project => self.lookup_type(m, bare),
+            _ => None,
         };
-        // Asked outside the borrow: a source may compile the file to tell.
-        source.is_some_and(|s| s.contains(&key))
+        ir.imports
+            .iter()
+            .rev()
+            .filter(named)
+            .filter(|i| !ir.from_prelude(i))
+            .find_map(module)
+            .or_else(|| {
+                ir.imports
+                    .iter()
+                    .filter(named)
+                    .filter(|i| ir.from_prelude(i))
+                    .find_map(module)
+            })
     }
 
     /// The type a [`TypeRef`] names, seen from `file`.

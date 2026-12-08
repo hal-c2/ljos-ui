@@ -813,16 +813,18 @@ impl<'t, 'a, 'p, O: TypeOracle> Compiler<'t, 'a, 'p, O> {
                         // A parameter of a type that stands in is told where
                         // its type is written, and holds the Item it stands
                         // in as, as a property of that type does.
-                        let ty = param.type_name.as_ref().map(|t| {
+                        let typed = param.type_name.as_ref().map(|t| {
                             if self.module_typed(&t.name.parts, t.span.start) {
-                                "var".to_string()
+                                ("var".to_string(), false)
                             } else {
                                 self.property_type_name(&t.name.parts, t.name.span)
                             }
                         });
+                        let names_component = typed.as_ref().is_some_and(|(_, c)| *c);
                         params.push(SignalParam {
                             name: param.name.name.to_string(),
-                            ty,
+                            ty: typed.map(|(ty, _)| ty),
+                            names_component,
                         });
                     }
                     let declaration = SignalDecl {
@@ -1355,14 +1357,15 @@ impl<'t, 'a, 'p, O: TypeOracle> Compiler<'t, 'a, 'p, O> {
             });
         let span = self.span(declaration.span);
         let module_typed = self.module_typed(&type_name.name.parts, type_name.span.start);
-        let ty = if module_typed {
-            "var".to_string()
+        let (ty, names_component) = if module_typed {
+            ("var".to_string(), false)
         } else {
             self.property_type_name(&type_name.name.parts, type_name.name.span)
         };
         self.def_mut(at).properties.push(PropertyDecl {
             name: name.clone(),
             ty,
+            names_component,
             // `list<Logic.Row>` is a `list<var>`, so that given nothing it is
             // an empty list, as `list<string>` is, and not `undefined`.
             is_list: type_name.is_list,
@@ -1415,22 +1418,32 @@ impl<'t, 'a, 'p, O: TypeOracle> Compiler<'t, 'a, 'p, O> {
     /// that stands in for a type of a module the runtime does not have:
     /// then the `Item` it stands in as, so that the property holds such an
     /// object (`property View3D view: parent`).
-    fn property_type_name(&mut self, parts: &[&str], span: Span) -> String {
+    /// The type a property or a parameter written `parts` at `span` is held
+    /// as, and whether it is a component of the project's
+    /// ([`PropertyDecl::names_component`]).
+    fn property_type_name(&mut self, parts: &[&str], span: Span) -> (String, bool) {
         // A value type (`int`, `vector3d`) is no object type, though a
         // name nothing else has is taken for one of the missing module.
         let object_type = parts
             .last()
             .is_some_and(|name| name.starts_with(|c: char| c.is_ascii_uppercase()));
-        if object_type
-            && let Some(Found {
+        if !object_type {
+            return (parts.join("."), false);
+        }
+        match self.types.find(parts) {
+            Some(Found {
                 origin: Origin::StandIn(uri),
                 ..
-            }) = self.types.find(parts)
-        {
-            self.stood_in_at(parts, &uri, span);
-            return "Item".to_string();
+            }) => {
+                self.stood_in_at(parts, &uri, span);
+                ("Item".to_string(), false)
+            }
+            Some(Found {
+                kind: Kind::Component(_),
+                ..
+            }) => (parts.join("."), true),
+            _ => (parts.join("."), false),
         }
-        parts.join(".")
     }
 
     /// Notes that the dotted name `parts`, written at `span`, stands in

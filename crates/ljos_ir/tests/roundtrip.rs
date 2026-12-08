@@ -40,6 +40,7 @@ fn sample() -> CompiledFile {
             PropertyDecl {
                 name: "count".into(),
                 ty: "int".into(),
+                names_component: false,
                 is_list: false,
                 is_default: false,
                 is_readonly: false,
@@ -50,6 +51,7 @@ fn sample() -> CompiledFile {
             PropertyDecl {
                 name: "label".into(),
                 ty: "alias".into(),
+                names_component: false,
                 is_list: false,
                 is_default: false,
                 is_readonly: false,
@@ -67,6 +69,7 @@ fn sample() -> CompiledFile {
             params: vec![SignalParam {
                 name: "row".into(),
                 ty: Some("int".into()),
+                names_component: false,
             }],
         }],
         functions: vec![FunctionDecl {
