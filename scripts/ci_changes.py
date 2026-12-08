@@ -158,6 +158,8 @@ CONFINED = {
     "ljos_jsonmodel": {"imports": ("Ljos.Models",)},
     "ljos_localstorage": {"imports": ("QtQuick.LocalStorage",)},
     "ljos_lottie": {"imports": ("Qt.labs.lottieqt",), "dirs": ("lottie",)},
+    # The conformance gate: features/lottie/conformance.feature runs it.
+    "ljos_lottie_conformance": {"dirs": ("lottie",)},
     "ljos_media": {"imports": ("QtMultimedia",), "dirs": ("multimedia",)},
     "ljos_physics": {"imports": ("QtQuick3D.Physics",)},
     "ljos_positioning": {"imports": ("QtPositioning",), "dirs": ("positioning",)},

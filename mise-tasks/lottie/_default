@@ -6,8 +6,8 @@
 #USAGE flag "--check" help="Build ljos (debug: no frame is timed) and play the file for 2 s with no window or display, then stop; with --qt, only see that qml6 is there. Fails when it does not build or load"
 #USAGE arg "[args]..." var=#true help="Arguments for ljos run"
 set -euo pipefail
-# shellcheck source-path=SCRIPTDIR source=_lib/env.sh
-. "$(dirname "$0")/_lib/env.sh"
+# shellcheck source-path=SCRIPTDIR source=../_lib/env.sh
+. "$(dirname "$0")/../_lib/env.sh"
 cd "$ljos_root"
 root="$ljos_root"
 
