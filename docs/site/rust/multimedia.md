@@ -13,7 +13,7 @@ After reading this page, you will be able to play local and streamed audio and v
 
 The `QtMultimedia` module provides `MediaPlayer`, `AudioOutput`, `VideoOutput`, `Video`, `VideoSink`, `MediaDevices`, `AudioDevice`, `SoundEffect` and `MediaMetaData`.
 
-A `MediaPlayer` opens a local file or URL, reports what tracks and metadata it found, and sends audio and video frames to the `AudioOutput` and `VideoOutput` connected to it:
+A `MediaPlayer` opens a local file or URL, reports what tracks and metadata it found, and sends audio and video frames to the `AudioOutput` and `VideoOutput` connected to it. Ljós has no multimedia module of its own yet, so the multimedia examples on this page are Qt's QML:
 
 ```qml files=clip.webm
 import QtQuick
@@ -62,7 +62,7 @@ To keep untrusted or malformed streams from exhausting memory, Ljós enforces tw
 
 ## Short sounds with `SoundEffect`
 
-For short UI sounds such as clicks, alerts and chimes, use `SoundEffect`. Unlike `MediaPlayer`, `SoundEffect` decodes the entire audio clip into memory when its `source` property is set and plays it directly from memory:
+For short UI sounds such as clicks, alerts and chimes, use `SoundEffect`. Unlike `MediaPlayer`, `SoundEffect` decodes the entire audio clip into memory when its `source` property is set and plays it directly from memory (this example is also Qt's QML):
 
 ```qml files=beep.wav
 import QtQuick
@@ -110,7 +110,7 @@ Multimedia components obey the same 0 % idle CPU guarantee as the rest of Ljós:
 
 The `QtSensors` module provides `Sensor`, `Accelerometer`, `Gyroscope`, `Magnetometer`, `Compass`, `PressureSensor`, `AmbientLightSensor`, `OrientationSensor` and their reading types.
 
-The example below starts an accelerometer and shows what it reads. Where nothing measures motion, `start()` returns `false` and the text says there is no reading. A reading counts once its `timestamp` is set, because a sensor that has started but not yet measured anything holds a reading of all zeros:
+The example below starts an accelerometer and shows what it reads. Where nothing measures motion, `start()` returns `false` and the text says there is no reading. A reading counts once its `timestamp` is set, because a sensor that has started but not yet measured anything holds a reading of all zeros. This example is Qt's QML: Ljós has no sensors module of its own yet:
 
 ```qml
 import QtQuick

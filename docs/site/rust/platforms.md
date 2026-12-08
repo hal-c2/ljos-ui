@@ -44,6 +44,8 @@ Every operating-system service in `ljos_platform` sits behind a trait with a des
 - **Permissions.** `QtCore` provides `CameraPermission`, `MicrophonePermission`, `LocationPermission`, `CalendarPermission`, `ContactsPermission` and `BluetoothPermission` with `status` and `request()`; `Ljos.Platform` adds `NotificationPermission` of the same shape, the permission to show notifications (`POST_NOTIFICATIONS` on Android 13 and later, granted at install before). On desktop Linux, every permission is granted from the start; custom hosts can implement `PermissionService` (`Permission`, `PermissionStatus`, `PermissionAnswer`).
 - **System theme and external drags.** In UI files, `SystemPalette` (`Active`, `Disabled`, `Inactive`), and in Rust, `ljos::color_scheme(engine)`, `ljos::style_hints` and `ljos::reduced_motion` expose the platform's theme and motion preferences. Hosts forward drags from other programs via `external_drag(engine, &drag)` (`ExternalDrag`, `DragData`) to `DropArea` items.
 
+This example is Qt's QML: `NetworkInformation` has no home in Ljós's own API yet.
+
 ```qml
 import QtQuick
 import QtNetwork
