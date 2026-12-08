@@ -17,6 +17,7 @@ Given this `Main.ljos`:
 
 ```ljos group=counter
 import Ljos.Ui
+import Ljos.Core
 import Ljos.Controls
 
 Item {
@@ -24,7 +25,7 @@ Item {
     height: 120
     property int count: 0
     Button {
-        text: "Add"
+        text: t`Add`
         onClicked: count++
     }
     Text {
@@ -150,18 +151,19 @@ Feature: Input aimed at a control goes where a hand could put it
 
   Background:
     Given the QML:
-      """qml
-      import QtQuick
-      import QtQuick.Controls.Basic
+      """ljos
+      import Ljos.Ui
+      import Ljos.Core
+      import Ljos.Controls
       Rectangle {
         id: root; objectName: "root"
         width: 300; height: 200
         property int under: 0
         property int saved: 0
-        MouseArea { anchors.fill: parent; onClicked: root.under++ }
+        Tap { gesturePolicy: Tap.ReleaseWithinBounds; longPressThreshold: 0; onTapped: root.under++ }
         Column {
-          Button { objectName: "save"; text: "Save"; onClicked: root.saved++ }
-          Button { objectName: "locked"; text: "Locked"; enabled: false; onClicked: root.saved++ }
+          Button { objectName: "save"; text: t`Save`; onClicked: root.saved++ }
+          Button { objectName: "locked"; text: t`Locked`; enabled: false; onClicked: root.saved++ }
         }
       }
       """

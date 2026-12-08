@@ -74,6 +74,7 @@ For example, if you run this file, click the area to set `label.text = "clicked"
 
 ```ljos
 import Ljos.Ui
+import Ljos.Core
 
 Item {
     width: 200
@@ -82,13 +83,13 @@ Item {
     Text {
         id: label
         color: palette.windowText
-        text: "initial"
+        text: t`initial`
         font.size: 14
     }
 
     PointerArea {
         Accessible.role: Accessible.Button
-        Accessible.name: "Change label"
+        Accessible.name: t`Change label`
         activeFocusOnTab: true
         Keys.onSpacePressed: label.text = "clicked"
         anchors.fill: parent

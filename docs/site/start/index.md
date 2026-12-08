@@ -28,6 +28,7 @@ An app built with Ljós can let the people who use it replace its whole interfac
 
 ```ljos group=shell
 import Ljos.Ui
+import Ljos.Core
 import Ljos.Blocks
 
 Item {
@@ -45,7 +46,7 @@ Item {
         slot: "status"
         Text {
             color: palette.windowText
-            text: shell.error === "" ? "Showing the user's shell" : `Showing the app's shell: ${shell.error}`
+            text: shell.error === "" ? t`Showing the user's shell` : t`Showing the app's shell: ${shell.error}`
         }
     }
 }
@@ -101,12 +102,13 @@ export function only(tag: Tag): number {
 
 ```ljos group=filter
 import Ljos.Ui
+import Ljos.Core
 import "filter.ts" as Logic
 
 Text {
     color: palette.windowText
     property int shown: Logic.only("b")
-    text: `Logic.only("b") is ${shown}`
+    text: t`Logic.only("b") is ${shown}`
 }
 ```
 
