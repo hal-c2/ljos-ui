@@ -116,6 +116,13 @@ impl Rig {
         } else {
             ljos::build::Options::new().without_sources()
         };
+        // A pack built for the reach is a shaken build's, as `--shake
+        // types` makes it: one that does not shake leaves nothing out.
+        let options = if packing.shaken {
+            options.with_shake(ljos::build::Shake::Types)
+        } else {
+            options
+        };
         let mut options = match &packing.kinds {
             Some(kinds) => options.with_files(kinds.iter().map(String::as_str)),
             None => options,

@@ -410,12 +410,25 @@ pub fn generate<O: ljos_front::TypeOracle>(
     oracle: &O,
     rt: &str,
 ) -> ljos_aot::Generated {
+    generate_without(file, oracle, rt, &[])
+}
+
+/// [`generate`], with no Rust for the expressions `left_out` marks, by
+/// index: those of a component a shaken build left out
+/// ([`ljos_aot::generate_without`]).
+pub fn generate_without<O: ljos_front::TypeOracle>(
+    file: &CompiledFile,
+    oracle: &O,
+    rt: &str,
+    left_out: &[bool],
+) -> ljos_aot::Generated {
     let module = lower(file);
-    ljos_aot::generate(
+    ljos_aot::generate_without(
         file,
         &module,
         ljos_ir::aot::content_key(file),
         &OracleTypes(oracle),
         rt,
+        left_out,
     )
 }

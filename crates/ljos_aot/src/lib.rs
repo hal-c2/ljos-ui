@@ -89,10 +89,31 @@ pub fn generate(
     types: &dyn Types,
     rt: &str,
 ) -> Generated {
+    generate_without(file, module, content, types, rt, &[])
+}
+
+/// [`generate`], leaving out each expression `left_out` marks, by
+/// [`ExprId`]: of a component a shaken build left out. Nothing runs one,
+/// so it has no Rust, and it is refused as `left-out`, not compiled.
+pub fn generate_without(
+    file: &CompiledFile,
+    module: &Module,
+    content: [u8; 32],
+    types: &dyn Types,
+    rt: &str,
+    left_out: &[bool],
+) -> Generated {
     let mut sites = Sites::default();
     let mut functions = String::new();
     let mut outcomes = Vec::with_capacity(file.exprs.len());
     for index in 0..file.exprs.len() {
+        if left_out.get(index).copied().unwrap_or(false) {
+            outcomes.push(Outcome::Refused(no(
+                "left-out",
+                "of a component the build left out",
+            )));
+            continue;
+        }
         let id = ExprId(index as u32);
         let mut gen_ = Gen {
             file,
