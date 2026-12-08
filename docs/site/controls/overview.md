@@ -170,8 +170,6 @@ import Ljos.Layout
 import Ljos.Controls
 
 Pane {
-    width: 240
-    height: 120
     font.size: 20
     font.italic: true
 
