@@ -6,7 +6,7 @@ use ljos_quick::QuickScene;
 use ljos_render::kurbo;
 use ljos_runtime::Time;
 
-use super::{Options, Report, audit};
+use super::{Options, Report, Severity, audit};
 
 pub(super) fn engine() -> Engine {
     let e = Engine::new();
@@ -1427,6 +1427,28 @@ fn a_spin_box_scrolled_out_of_view_is_reached_through_its_number() {
 fn offscreen(source: &str) -> Report {
     let options = Options::desktop().only(&["layout-offscreen"]).unwrap();
     audit_with(source, &options)
+}
+
+/// A limit on what is listed is not a limit on what is counted: the
+/// errors left out are still errors, so `ljos audit --max-findings 0`
+/// exits as it would without the limit.
+#[test]
+fn findings_left_out_still_count() {
+    let body = r#"
+    Button { x: 600; y: 200; text: "Help" }
+    Button { x: 620; y: 300; text: "More" }"#;
+    let all = offscreen(&page(body));
+    let errors = all.count(Severity::Error);
+    assert!(errors >= 2, "\n{all}");
+    let mut options = Options::desktop().only(&["layout-offscreen"]).unwrap();
+    for max in [0, 1] {
+        options.max_findings = Some(max);
+        let some = audit_with(&page(body), &options);
+        assert_eq!(some.findings.len(), max, "\n{some}");
+        assert_eq!(some.left_out, all.findings.len() - max);
+        assert_eq!(some.count(Severity::Error), errors, "\n{some}");
+        assert_eq!(some.json()["counts"]["error"], errors, "\n{some}");
+    }
 }
 
 /// A popup whose list opens at `y` in the 640x480 page.
