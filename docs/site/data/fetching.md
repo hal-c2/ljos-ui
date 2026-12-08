@@ -19,7 +19,7 @@ A script fetches as a web page does: `fetch`, `Request`, `Response`, `Headers`, 
 {"activity": "Walk to the lighthouse"}
 ```
 
-```qml group=activity
+```ljos group=activity
 import Ljos.Ui
 import Ljos.Core
 
@@ -65,7 +65,7 @@ The second argument says what is sent: `method`, `headers` and `body`. Headers a
 
 A `Request` holds the same two arguments, and `fetch(request)` sends it. This example makes one and shows what it would send, without sending it:
 
-```qml
+```ljos
 import Ljos.Ui
 import Ljos.Core
 
@@ -97,7 +97,7 @@ The example asks for `slow.json`, a file beside it:
 { "answer": "too late" }
 ```
 
-```qml group=abort
+```ljos group=abort
 import Ljos.Ui
 import Ljos.Core
 

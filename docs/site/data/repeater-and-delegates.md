@@ -14,7 +14,7 @@ A `Repeater` (`Ljos.Ui`) creates one delegate item for every row of its `model`.
 
 `Repeater` exposes `model`, `delegate`, `count`, `itemAt(row)` (which returns the delegate for `row`, or nothing if `row` is outside the model), and the signals `itemAdded(index, item)` and `itemRemoved(index, item)`.
 
-```qml
+```ljos
 pragma Scripts: JavaScript
 import Ljos.Ui
 import Ljos.Core
@@ -103,7 +103,7 @@ Watch out for two behaviours with `DelegateChooser`:
 
 An `Instantiator` (`Ljos.Models`) creates one `QtObject` (or any non-visual or visual object) per row of its `model`. It provides `model`, `delegate`, `count`, `active`, `object` (the first object created), `objectAt(row)`, and the `objectAdded` signal.
 
-```qml
+```ljos
 pragma Scripts: JavaScript
 import Ljos.Ui
 import Ljos.Core

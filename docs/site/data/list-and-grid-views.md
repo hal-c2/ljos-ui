@@ -16,7 +16,7 @@ Rows can have different heights, and the total length of the list is estimated f
 
 A `ListView` can also display a `header` above the first row, a `footer` after the last row (accessible as `headerItem` and `footerItem`; removing the header destroys its item), a `highlight` that follows the current row, and section headers grouped by `section.property` and `section.criteria` (`ViewSection.FullString` or `ViewSection.FirstCharacter`). Each delegate can read its `index`, `model`, role names, and `required property` bindings, as well as the attached properties `ListView.view`, `ListView.isCurrentItem`, `ListView.section`, `ListView.previousSection`, and `ListView.nextSection`.
 
-```qml
+```ljos
 import Ljos.Ui
 import Ljos.Models
 
@@ -53,7 +53,7 @@ The header sits above the rows, a 15-pixel section label appears before `"fruit"
 
 A `GridView` fills cells into lines of `cellWidth` by `cellHeight`, placing as many cells on a line as fit before starting the next line. When `flow` is `GridView.FlowLeftToRight`, lines fill horizontally; when `flow` is `GridView.FlowTopToBottom`, it fills columns from top to bottom and scrolls sideways. With right-to-left or bottom-to-top layout, the first cell starts at that edge, and the `header` stays above the first line.
 
-```qml
+```ljos
 import Ljos.Ui
 
 GridView {
@@ -99,7 +99,7 @@ You can also position or query the view from script using `positionViewAtIndex`,
 
 `ListView` and `GridView` instantiate delegates only for the items near the visible area. Even with 100,000 rows in a `ListView` or 30,000 cells in a `GridView`, only a handful of delegates exist at any time, and scrolling far down destroys old delegates rather than letting them pile up.
 
-```qml
+```ljos
 import Ljos.Ui
 import Ljos.Core
 

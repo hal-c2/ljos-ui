@@ -13,7 +13,7 @@ After reading this page, you will be able to declare a `Task` that runs async wo
 
 A `Task`, from `Ljos.Core`, holds one job: a `run` function, the `args` it is called with, and where the last run got to. When an element of `args` changes, the Task runs again. Its `state` says where the run is, and a binding that reads it follows it:
 
-```qml
+```ljos
 import Ljos.Core
 import Ljos.Ui
 import Ljos.Layout
@@ -88,7 +88,7 @@ A Task waiting on its run costs nothing: no timer and no frame. The reply wakes 
 
 With `autoRun: false`, a Task runs only when `start()` is called: with `args`' own, or, given arguments, with those: every one before the signal, optional ones too. `abort()` stops the run in progress, and the Task fails at once with the signal's reason, an `AbortError`. The signals `done(value)` and `failed(error)` are for what a binding cannot say, such as adding a row:
 
-```qml
+```ljos
 import Ljos.Core
 import Ljos.Ui
 import Ljos.Models

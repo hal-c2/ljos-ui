@@ -19,7 +19,7 @@ You can inspect and change rows at runtime with `count`, `get(i)`, `index(row, c
 - `set(i, object)` replaces only the roles the object names. Calling `set` at the end of the model appends a row.
 - A `ListModel` emits a signal for each change: `setProperty` emits `dataChanged` with the role, `append` and `insert` signal that rows are about to be inserted and then emit `rowsInserted`, `remove` and `clear` emit `rowsRemoved`, `move` emits `rowsMoved`, and row count changes emit `countChanged`.
 
-```qml
+```ljos
 import Ljos.Ui
 import Ljos.Core
 import Ljos.Models
@@ -73,7 +73,7 @@ You do not always need a `ListModel`. You can pass simpler values directly as a 
 - A list of `QtObject` items is a model whose rows are those objects; each property of an item is a role of its row, and changing the property updates the delegate.
 - An array of plain JavaScript objects gives each delegate `modelData` (so `modelData.n` reads a member, whilst `model.n` is `undefined`), or you can declare `required property` members matching the object keys.
 
-```qml
+```ljos
 import Ljos.Ui
 import Ljos.Layout
 
@@ -99,7 +99,7 @@ Column {
 
 When a delegate of an array of objects uses `required property` declarations, the role names come from the first row:
 
-```qml
+```ljos
 import Ljos.Ui
 import Ljos.Layout
 
@@ -130,7 +130,7 @@ Both `ObjectModel` and `DelegateModel` come from `import Ljos.Models`.
 
 An `ObjectModel` holds visual items that already exist. A view places each item at its row position and creates no delegate for it. You can read and change its rows with `count`, `children`, `get`, `append`, `insert`, `move`, `remove`, `clear`, and `countChanged`.
 
-```qml
+```ljos
 import Ljos.Ui
 import Ljos.Core
 import Ljos.Models
@@ -159,7 +159,7 @@ A `DelegateModel` packages a `model` together with the `delegate` for its rows. 
 
 Each `DelegateModelGroup` has `name`, `includeByDefault`, `count`, `addGroups`, `removeGroups`, `setGroups`, `remove`, `move`, and `insert`. Inside a delegate, you can read the attached properties `DelegateModel.model`, `DelegateModel.groups`, `DelegateModel.isUnresolved`, `DelegateModel.inItems`, `DelegateModel.inPersistedItems`, `DelegateModel.itemsIndex`, and `DelegateModel.persistedItemsIndex`.
 
-```qml
+```ljos
 pragma Scripts: JavaScript
 import Ljos.Ui
 import Ljos.Core
@@ -262,7 +262,7 @@ With a `rows.json` file beside `Main.ljos`:
 [{"name": "Bread", "price": 3.5}, {"name": "Honey"}]
 ```
 
-```qml group=rows
+```ljos group=rows
 import Ljos.Ui
 import Ljos.Models
 

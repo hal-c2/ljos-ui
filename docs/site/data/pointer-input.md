@@ -12,7 +12,7 @@ You can handle pointer and touch input either with area items (`PointerArea`, `P
 
 The topmost enabled `PointerArea` under the pointer receives a click, with event coordinates (`mouseX`, or the event's position) reported in that `PointerArea`'s own coordinate system. If a `PointerArea` is disabled or sets `event.accepted = false` on a press, the press passes through to any `PointerArea` underneath it.
 
-```qml
+```ljos
 import Ljos.Ui
 
 Item {
@@ -67,7 +67,7 @@ A gesture recognises input on the item it is declared in, without a separate chi
 - `Drag` watches a press without grabbing immediately: a move shorter than the system drag threshold does not start a drag, whereas a move past the threshold grabs the pointer and moves `target` (defaulting to its parent item). While dragging, `active` is true, `centroid` tracks the pointer, and `translation` reports the current drag delta before resetting to zero on release (while persistent translation accumulates across drags). If you disable an axis (`xAxis` or `yAxis`), drags along that axis will not start, and `target` stops at the axis's `maximum`.
 - `Pointer` becomes `active` immediately on press, exposing `point` in its item's coordinates and `translation` as the pointer moves; releasing clears `point` while keeping `translation`, and does not block a tap on the same item.
 
-```qml
+```ljos
 import Ljos.Ui
 
 Item {
@@ -107,7 +107,7 @@ A `Hover` tracks whether the pointer is over its parent item through `hovered`, 
 
 A `Wheel` accumulates mouse wheel turns in `rotation` (where one standard wheel notch is 15 degrees), scales adjustments via `rotationScale` when a `target` property is configured, and stays `active` until `timeout` expires after the last wheel turn. Without a target property configured, a `Wheel` simply accumulates vertical (or horizontal) turns in `rotation`.
 
-```qml
+```ljos
 import Ljos.Ui
 
 Item {
@@ -137,7 +137,7 @@ Item {
 
 To build internal drag-and-drop interactions, attach `DragSource` (`DragSource.active`, `DragSource.hotSpot.x`, `DragSource.hotSpot.y`, `DragSource.keys`, `DragSource.proposedAction`, `DragSource.dragType`, and `DragSource.drop()`) to the dragged item, and place a `DropArea` (`containsDrag`, `keys`, and the signals `entered`, `exited`, and `dropped`) where items can be dropped.
 
-```qml
+```ljos
 pragma Scripts: JavaScript
 import Ljos.Ui
 
