@@ -1041,6 +1041,21 @@ impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
         false
     }
 
+    /// The value type QML has for `value`. Qt's table keeps the
+    /// whole-number twins (`QSize`, `QPoint`, `QRect`) apart from `size`,
+    /// `point` and `rect`, but QML has one of each and converts between
+    /// them, so a GridMesh's `resolution` takes `size(4, 2)`.
+    fn qml_value(&self, value: O::Type) -> O::Type {
+        let oracle = self.c.types.oracle;
+        let name = match oracle.class_name(value) {
+            Some("QSize") => "size",
+            Some("QPoint") => "point",
+            Some("QRect") => "rect",
+            _ => return value,
+        };
+        oracle.module_type("QtQml", name).unwrap_or(value)
+    }
+
     fn native_member(&mut self, ty: O::Type, name: &str) -> Option<Own> {
         let oracle = self.c.types.oracle;
         if let Some(property) = oracle.property(ty, name) {
@@ -1061,6 +1076,7 @@ impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
                 self.locale()
             } else if let Some(value) = property.value {
                 let value = self.item_parent(ty, name).unwrap_or(value);
+                let value = self.qml_value(value);
                 self.object_ty(&QKind::Builtin(value))
             } else if let Some(enum_ty) = self.enum_of(ty, text) {
                 enum_ty
@@ -1560,6 +1576,9 @@ impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
                     "QString" => "string",
                     "QUrl" => "url",
                     "QColor" => "color",
+                    "QSize" | "QSizeF" => "size",
+                    "QPoint" | "QPointF" => "point",
+                    "QRect" | "QRectF" => "rect",
                     "double" | "qreal" | "float" => "real",
                     "QVariant" | "variant" => "var",
                     other => other,
