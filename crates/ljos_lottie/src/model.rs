@@ -186,6 +186,9 @@ pub enum Shape {
         size: Prop,
     },
     Path(Anim<Bez>),
+    /// A rectangle, ellipse, path or star drawn the other way round
+    /// (`d` 3), which a trim follows and a non-zero fill counts.
+    Reversed(Box<Shape>),
     Star {
         star: bool,
         points: Prop,
@@ -220,7 +223,11 @@ impl Shape {
     pub fn is_geometry(&self) -> bool {
         matches!(
             self,
-            Shape::Rect { .. } | Shape::Ellipse { .. } | Shape::Path(_) | Shape::Star { .. }
+            Shape::Rect { .. }
+                | Shape::Ellipse { .. }
+                | Shape::Path(_)
+                | Shape::Star { .. }
+                | Shape::Reversed(_)
         )
     }
 }
@@ -400,7 +407,18 @@ fn shapes(list: Option<&Value>, warnings: &mut Vec<String>) -> Vec<Shape> {
         .flatten()
         .filter_map(Value::as_object)
         .filter(|s| !flag(s, "hd"))
-        .map(|s| shape(s, warnings))
+        .map(|s| {
+            let shape = shape(s, warnings);
+            // 3 is the only direction that reverses: 1 is the usual one,
+            // and the 2 After Effects writes for its default (outside the
+            // format's schema) draws as 1 in its pictures.
+            let reversed = s.get("d").and_then(Value::as_u64) == Some(3);
+            if reversed && shape.is_geometry() {
+                Shape::Reversed(Box::new(shape))
+            } else {
+                shape
+            }
+        })
         .collect()
 }
 
