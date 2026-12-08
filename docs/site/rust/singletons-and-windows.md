@@ -37,7 +37,7 @@ pub fn register(engine: &Engine) {
 }
 ```
 
-Ljós and QML files that import the module can call methods or bind to properties on the singleton by its type name. This example is a `.qml` file:
+Ljós and QML files that import the module can call methods or bind to properties on the singleton by its type name. This example is a `.qml` file (Qt's QML) because `ljos migrate` does not yet lower a file that imports the program's own module:
 
 ```qml
 import QtQuick

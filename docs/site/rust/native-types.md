@@ -50,7 +50,7 @@ fn main() {
 }
 ```
 
-Once registered on the `Engine` with `ljos::module!`, Ljós and QML files can import the module and instantiate `Counter`. This example is a `.qml` file:
+Once registered on the `Engine` with `ljos::module!`, Ljós and QML files can import the module and instantiate `Counter`. This example is a `.qml` file (Qt's QML) because `ljos migrate` does not yet lower a file that imports the program's own module:
 
 ```qml
 import QtQuick
