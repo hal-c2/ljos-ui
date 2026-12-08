@@ -144,7 +144,7 @@ Behaviour steps never refer to internal rendering types. Instead, they interact 
 - **Objects and properties** are read or written by `objectName` path (such as `Then the property "saved" of "root" is 1`).
 - **Time** advances on the virtual clock with steps such as `When 500 milliseconds pass`.
 
-Here is a complete example from the test suite:
+Here is an example adapted from the test suite's `features/tooling/scene-driver.feature` (where the scene is written in Qt's QML):
 
 ```gherkin
 Feature: Input aimed at a control goes where a hand could put it
