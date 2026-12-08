@@ -56,7 +56,7 @@ Avoid these anchor pitfalls:
 
 ## Row and Column
 
-`Row` places its visible, non-empty children one after another along the x axis—from left to right by default, or from right to left when `layoutDirection` is `Qt.RightToLeft` (check `effectiveLayoutDirection` to read the resolved direction). `Column` places its visible, non-empty children down the y axis. Hidden children and children with zero size along the positioner's axis stay where they are.
+`Row` places its visible, non-empty children one after another along the x axis—from left to right by default, or from right to left when `layoutDirection` is `Direction.RightToLeft` (check `effectiveLayoutDirection` to read the resolved direction). `Column` places its visible, non-empty children down the y axis. Hidden children and children with zero size along the positioner's axis stay where they are.
 
 Both `Row` and `Column` accept `spacing` between children and `padding` (`leftPadding`, `rightPadding`, `topPadding`, `bottomPadding`) around them, and size themselves to their positioned children, spacing and padding. When a child grows, the positioner lays out again.
 
@@ -112,7 +112,7 @@ The first two boxes share the first line. The third does not fit beside them ins
 
 Keep in mind:
 - A `Flow` with no `width` set stays on one line, and its implicit width is the sum of its visible children and spacing.
-- With `layoutDirection: Qt.RightToLeft`, `Flow` starts each line at the right inside its padding, and re-wraps whenever its width changes.
+- With `layoutDirection: Direction.RightToLeft`, `Flow` starts each line at the right inside its padding, and re-wraps whenever its width changes.
 
 ## Grid
 
