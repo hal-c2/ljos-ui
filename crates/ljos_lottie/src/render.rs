@@ -668,6 +668,12 @@ fn trim(pieces: &mut [Piece], start: f64, end: f64, offset: f64, sequential: boo
     let both = [(s, e.min(1.0)), (0.0, e - 1.0)];
     let ranges = if e <= 1.0 { &both[..1] } else { &both[..] };
     if sequential {
+        // DECISION: each shape counts its length in its own coordinates,
+        // as a trim of shapes one by one does: the format cuts the shapes'
+        // paths, and a group's transform moves them only after they are
+        // cut. So a shape in a group scaled 10 times counts its unscaled
+        // length. No file of the corpus runs a sequential trim across
+        // groups of different scales, so no picture settles it.
         let lengths: Vec<f64> = pieces
             .iter()
             .map(|p| length(&p.path, accuracy(p.map)))
