@@ -85,8 +85,8 @@ Item {
             text: t`This cannot be undone.`
         }
 
-        onAccepted: result.text = "Deleted"
-        onRejected: result.text = "Kept"
+        onAccepted: result.text = t`Deleted`
+        onRejected: result.text = t`Kept`
     }
 
     Button {
@@ -194,11 +194,11 @@ Item {
 
         MenuItem {
             text: t`New`
-            onTriggered: status.text = "New chosen"
+            onTriggered: status.text = t`New chosen`
         }
         MenuItem {
             text: t`Open`
-            onTriggered: status.text = "Open chosen"
+            onTriggered: status.text = t`Open chosen`
         }
     }
 
