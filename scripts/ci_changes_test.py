@@ -109,6 +109,19 @@ class Plans(unittest.TestCase):
         self.assertFalse(out["clippy"])
         self.assertEqual(out["tests"], [])
 
+    def test_a_file_running_a_set_program_runs_the_file_that_builds_them(self):
+        features = dict(FEATURES)
+        features[cc.SET_PROGRAMS] = 'Feature: r\n  Scenario: a\n    Given a program built with "--dylib"\n'
+        features["features/tooling/observe-modules.feature"] = (
+            '@desktop\nFeature: m\n  Scenario: a\n    Given a program built with "--dylib --inspector" that has loaded "x"\n'
+        )
+        out = run("features/tooling/observe-modules.feature", features=features)
+        self.assertEqual(
+            feature_files(out), {"features/tooling/observe-modules.feature", cc.SET_PROGRAMS}
+        )
+        out = run("features/quick/text.feature", features=features)
+        self.assertEqual(feature_files(out), {"features/quick/text.feature"})
+
     def test_a_deleted_feature_file_runs_only_the_lint(self):
         out = run("features/quick/gone.feature")
         self.assertEqual(out["features"], [])

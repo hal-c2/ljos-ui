@@ -222,13 +222,39 @@ filtered=''
 for a in ${args[@]+"${args[@]}"}; do
   case "$a" in -t | --tags | -n | --name) filtered=1 ;; esac
 done
+# The flags of each `a program built with "--dylib…"` step in the feature file $1, one a line,
+# but a backlog scenario's: it does not run, and its flags may name a part not there yet.
+program_flags_of() {
+  awk '
+    /^[[:space:]]*@/ { tags = tags " " $0; next }
+    /^[[:space:]]*Feature:/ { feature = tags; tags = ""; next }
+    /^[[:space:]]*Rule:/ { rule = tags; tags = ""; next }
+    /^[[:space:]]*(Scenario|Scenario Outline|Scenario Template|Example|Background):/ {
+      skip = (feature " " rule " " tags) ~ /@backlog/; tags = ""; next
+    }
+    !skip && match($0, /a program built with "--dylib[^"]*"/) {
+      flags = substr($0, RSTART, RLENGTH)
+      sub(/^a program built with "/, "", flags); sub(/"$/, "", flags)
+      print flags
+    }
+  ' "$1"
+}
 if [ "${LJOS_BDD_BACKEND:-ljos}" != qt ] && [ -z "$filtered" ]; then
-  wants_set='' wants_programs=''
+  wants_set=''
+  # Each set of flags a scenario's program is built with (`Given a program
+  # built with "--dylib --inspector"…`), once: each is a runtime of its
+  # own, since a flag such as --inspector turns on the runtime's features.
+  program_flags=()
   while IFS= read -r f; do
     [ -n "$f" ] || continue
     if grep -qsF 'a set laid out by the bundle with "--dylib"' "$f"; then wants_set=1; fi
-    # `"--dylib"` or `"--dylib --inspector"`, and the like.
-    if grep -qsF 'a program built with "--dylib' "$f"; then wants_programs=1; fi
+    while IFS= read -r flags; do
+      known=''
+      for other in ${program_flags[@]+"${program_flags[@]}"}; do
+        [ "$other" != "$flags" ] || known=1
+      done
+      [ -n "$known" ] || program_flags+=("$flags")
+    done < <(program_flags_of "$f")
   done < <(selected)
   sets="$(checkout_dir features)/sets"
   if [ -n "$wants_set" ] && [ -z "${LJOS_DYLIB_SET:-}" ]; then
@@ -238,12 +264,18 @@ if [ "${LJOS_BDD_BACKEND:-ljos}" != qt ] && [ -z "$filtered" ]; then
       die "features: the bundle could not lay out the set (mise-tasks/bundle examples/packed-app/qml --dylib)"
     export LJOS_DYLIB_SET="$sets/packed-app"
   fi
-  if [ -n "$wants_programs" ] && [ -z "${LJOS_DYLIB_PROGRAMS:-}" ]; then
-    echo "features: building the runtime and the module libraries the scenarios' programs link, before they start"
-    # As each scenario builds its program (crates/ljos_bdd/src/author/set.rs, MODULE_LIBRARIES):
-    # the same flags make the same runtime and module libraries, which the scenario reuses.
-    mise-tasks/bundle examples/packed-app/qml --dylib --with lottie --out "$sets/packed-app-modules" ||
-      die "features: the bundle could not build the module libraries (mise-tasks/bundle examples/packed-app/qml --dylib --with lottie)"
+  if [ "${#program_flags[@]}" -gt 0 ] && [ -z "${LJOS_DYLIB_PROGRAMS:-}" ]; then
+    # As each scenario builds its program (crates/ljos_bdd/src/author/set.rs, lay_out and
+    # MODULE_LIBRARIES): the same flags make the same runtime and module libraries, which the
+    # scenario then only relinks inside its deadline. A program of other flags is another
+    # build of the runtime, so each set of flags is built here.
+    for flags in "${program_flags[@]}"; do
+      read -ra each <<<"$flags"
+      echo "features: building the runtime and the module libraries of programs built with $flags, before the scenarios start"
+      mise-tasks/bundle examples/packed-app/qml "${each[@]}" --with lottie \
+        --out "$sets/packed-app-modules${flags// /}" ||
+        die "features: the bundle could not build the module libraries (mise-tasks/bundle examples/packed-app/qml $flags --with lottie)"
+    done
   fi
 fi
 
