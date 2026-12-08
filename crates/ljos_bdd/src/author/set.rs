@@ -725,6 +725,25 @@ impl Program {
     /// The program was not built with `--inspector`, has ended, serves no
     /// inspector, or the tool refused.
     pub fn inspect(&mut self, tool: &str) -> Result<(), String> {
+        let token = self.inspector_token()?;
+        let pid = self.still_running()?.child.id();
+        let ljos = testrun::ljos_bin().map_err(|e| e.to_string())?;
+        // Attached for the one call: the program is this scenario's to
+        // end, not the way in's.
+        let mut way_in =
+            Attached::attach(&ljos, &token, Pid(pid), (0, 0, 0, 0)).map_err(|e| e.to_string())?;
+        let answer = way_in.ask(tool, json!({})).map_err(|e| e.to_string())?;
+        self.answer = Some(answer);
+        Ok(())
+    }
+
+    /// The token file the running program's inspector wrote, once it has:
+    /// what `ljos attach` and `ljos observe` are given to reach it.
+    ///
+    /// # Errors
+    /// The program was not built with `--inspector`, has ended, or wrote
+    /// no token in time.
+    pub fn inspector_token(&self) -> Result<PathBuf, String> {
         if !self.flags.iter().any(|f| f == INSPECTOR) {
             return Err(format!(
                 "a set's program serves an inspector only when built with {INSPECTOR}; \
@@ -750,14 +769,7 @@ impl Program {
             }
             std::thread::sleep(SAMPLE);
         }
-        let ljos = testrun::ljos_bin().map_err(|e| e.to_string())?;
-        // Attached for the one call: the program is this scenario's to
-        // end, not the way in's.
-        let mut way_in =
-            Attached::attach(&ljos, &token, Pid(pid), (0, 0, 0, 0)).map_err(|e| e.to_string())?;
-        let answer = way_in.ask(tool, json!({})).map_err(|e| e.to_string())?;
-        self.answer = Some(answer);
-        Ok(())
+        Ok(token)
     }
 
     fn answer(&self) -> Result<&Value, String> {

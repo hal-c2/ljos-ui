@@ -2088,6 +2088,17 @@ pub trait Probes: Backend {
         })
     }
 
+    /// Starts `ljos observe` on a program the scenario started itself,
+    /// through the inspector token it wrote (`token`): a set's program
+    /// (features/tooling/observe-modules.feature), which loads its modules
+    /// as one ships and is no application of the backend's.
+    fn observe_program(&mut self, _token: &std::path::Path) -> Result<()> {
+        Err(BackendError::Unsupported {
+            backend: self.name(),
+            what: "an observer window",
+        })
+    }
+
     /// Calls a tool of the observer's own inspector (`ljos observe
     /// --mcp=inspect,input`), to see what its window shows and to press
     /// what is on it, as an agent would.

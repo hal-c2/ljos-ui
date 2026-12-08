@@ -659,6 +659,7 @@ leaves items out fails rather than check part of them.
 | Step | Meaning |
 |---|---|
 | `When the application is observed` | the observer opens on the application, in a window of its own |
+| `When the program is observed` | the observer opens on the set's program (`Given a program built with "--dylib --inspector"…`, `@desktop`), through the token its inspector wrote, in a window of its own; the observer steps below drive it |
 | `When the observer's window is W by H pixels` | its window is given that size, as a window manager or a page holding it would |
 | `When the observer's "locator" is clicked` | once the observer shows it |
 | `When the observer's last shown "locator" is clicked` | of what it finds drawn whole inside its window, the last in reading order (in a list that follows its end, the newest row in view), once there is one |

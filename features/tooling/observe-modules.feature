@@ -22,3 +22,17 @@ Feature: The observer lists the module libraries an application has loaded
     When the application is observed
     And the observer's "role=tab[name=\"Modules\"]" is clicked
     Then the observer shows "linked statically"
+
+  # The program is built against the shared runtime with its inspector and
+  # every module library the bundle makes, and run headless until it has
+  # loaded Lottie's, as runtime-modules.feature's are; the observer is
+  # then started on it.
+  Scenario: An application on the shared runtime shows each module it loaded, from where and how fast
+    Given a program built with "--dylib --inspector" that has loaded "Qt.labs.lottieqt"
+    When the program is observed
+    And the observer's "role=tab[name=\"Modules\"]" is clicked
+    Then the observer shows "runtime lib/libljos_dylib"
+    And the observer shows "Qt.labs.lottieqt"
+    And the observer shows "lib/ljos/libljos_lottie"
+    And the observer shows "loaded in"
+    And the observer does not show "linked statically"

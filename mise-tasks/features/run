@@ -227,7 +227,8 @@ if [ "${LJOS_BDD_BACKEND:-ljos}" != qt ] && [ -z "$filtered" ]; then
   while IFS= read -r f; do
     [ -n "$f" ] || continue
     if grep -qsF 'a set laid out by the bundle with "--dylib"' "$f"; then wants_set=1; fi
-    if grep -qsF 'a program built with "--dylib"' "$f"; then wants_programs=1; fi
+    # `"--dylib"` or `"--dylib --inspector"`, and the like.
+    if grep -qsF 'a program built with "--dylib' "$f"; then wants_programs=1; fi
   done < <(selected)
   sets="$(checkout_dir features)/sets"
   if [ -n "$wants_set" ] && [ -z "${LJOS_DYLIB_SET:-}" ]; then

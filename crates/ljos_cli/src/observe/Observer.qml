@@ -7380,16 +7380,32 @@ ApplicationWindow {
                         window.ask("app_modules", {}, "modules")
                     }
 
+                    // An answer missing a part (an older inspector's, say)
+                    // shows what it has: the page never throws on one.
                     function show(s) {
-                        runtime = s.runtime
-                        list = s.modules
-                        loadable = s.loadable
+                        runtime = s.runtime ? s.runtime : null
+                        list = Array.isArray(s.modules) ? s.modules : []
+                        loadable = Array.isArray(s.loadable) ? s.loadable : []
                         known = true
                     }
 
                     // A size the platform cannot tell is left out.
                     function mapped(m) {
                         return m ? " · " + m.rss_kib + " KiB resident, " + m.pss_kib + " KiB proportional" : ""
+                    }
+
+                    // A text field, or "?" when the answer has none.
+                    function told(v) {
+                        return typeof v === "string" ? v : "?"
+                    }
+
+                    // A time in ms to a tenth, or "?" when it is not told.
+                    function ms(v) {
+                        return typeof v === "number" ? v.toFixed(1) : "?"
+                    }
+
+                    function uris(m) {
+                        return Array.isArray(m.uris) ? m.uris.join(", ") : "?"
                     }
 
                     Text {
@@ -7414,7 +7430,7 @@ ApplicationWindow {
                         Accessible.role: Accessible.StaticText
                         Accessible.name: text
                         text: modules.runtime === null ? ""
-                            : "runtime " + modules.runtime.path + " · set " + modules.runtime.set_id.substring(0, 12)
+                            : "runtime " + modules.told(modules.runtime.path) + " · set " + modules.told(modules.runtime.set_id).substring(0, 12)
                               + modules.mapped(modules.runtime.mapped)
                         color: Colors.text; font.family: window.mono
                     }
@@ -7457,7 +7473,7 @@ ApplicationWindow {
                                             wrapMode: Text.Wrap
                                             Accessible.role: Accessible.StaticText
                                             Accessible.name: text
-                                            text: library.modelData.name + " (" + library.modelData.uris.join(", ") + ")"
+                                            text: modules.told(library.modelData.name) + " (" + modules.uris(library.modelData) + ")"
                                             color: Colors.text; font.bold: true; font.pixelSize: Typography.subtitleSize
                                         }
                                         Text {
@@ -7465,7 +7481,7 @@ ApplicationWindow {
                                             wrapMode: Text.Wrap
                                             Accessible.role: Accessible.StaticText
                                             Accessible.name: text
-                                            text: library.modelData.path
+                                            text: modules.told(library.modelData.path)
                                             color: Colors.text; font.family: window.mono
                                         }
                                         Text {
@@ -7473,10 +7489,10 @@ ApplicationWindow {
                                             wrapMode: Text.Wrap
                                             Accessible.role: Accessible.StaticText
                                             Accessible.name: text
-                                            text: "loaded in " + library.modelData.load_ms.toFixed(1) + " ms (open "
-                                                + library.modelData.open_ms.toFixed(1) + ", check "
-                                                + library.modelData.check_ms.toFixed(1) + ", register "
-                                                + library.modelData.register_ms.toFixed(1) + ")"
+                                            text: "loaded in " + modules.ms(library.modelData.load_ms) + " ms (open "
+                                                + modules.ms(library.modelData.open_ms) + ", check "
+                                                + modules.ms(library.modelData.check_ms) + ", register "
+                                                + modules.ms(library.modelData.register_ms) + ")"
                                                 + modules.mapped(library.modelData.mapped)
                                             color: Colors.textMuted; font.family: window.mono
                                         }

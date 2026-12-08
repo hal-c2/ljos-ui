@@ -471,6 +471,14 @@ fn program_loads(w: &mut LjosWorld, file: String) -> StepResult {
     author.program_loads(files, &file)
 }
 
+// The observer on a set's program, which loads its modules as one ships:
+// its window is driven by the observer steps (steps/probes.rs).
+#[when("the program is observed")]
+fn program_observed(w: &mut LjosWorld) -> StepResult {
+    let token = w.author().0.program()?.inspector_token()?;
+    w.each(|b| b.probes()?.observe_program(&token))
+}
+
 #[when("the item that imported it is destroyed")]
 fn module_item_destroyed(w: &mut LjosWorld) -> StepResult {
     w.author().0.program()?.item_gone()
