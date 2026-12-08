@@ -110,6 +110,12 @@ pub enum Cause {
     DeclaresRenamed {
         name: String,
     },
+    /// A property declared under the name of a member the lowered type's
+    /// `owner` has as final, which Ljós does not let a declaration override.
+    DeclaresFinal {
+        name: String,
+        owner: String,
+    },
     /// A member set on something whose type is not known; `on` says what
     /// (`the object`, `a value source's target`).
     SetOnUnknown {
@@ -644,6 +650,11 @@ impl fmt::Display for Cause {
                     "it declares `{name}` on a type whose `{name}` Ljós renames"
                 )
             }
+            Cause::DeclaresFinal { name, owner } => write!(
+                f,
+                "it declares `{name}`, which Ljós's `{owner}` has as a final member: give it \
+                 another name"
+            ),
             Cause::SetOnUnknown { name, on } => {
                 write!(f, "`{name}` is set on {on}, whose type is not known")
             }
