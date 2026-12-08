@@ -13,7 +13,7 @@ In this guide you will write a small Ljós application, check and format it from
 
 Create a new directory for your project and save the following file as `Main.ljos`:
 
-```qml
+```ljos
 import Ljos.Ui
 import Ljos.Layout
 import Ljos.Controls
@@ -93,7 +93,7 @@ ljos run --watch Main.ljos
 
 Click **Increment** until the counter reads `Count: 3`. Leave the window open, then edit `Main.ljos` in your editor to change the background colour, the heading text and add a second button:
 
-```qml
+```ljos
 import Ljos.Ui
 import Ljos.Layout
 import Ljos.Controls
