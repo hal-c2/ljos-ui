@@ -296,6 +296,25 @@ fn a_module_ljos_has_no_api_for_says_what_is_missing() {
     }
 }
 
+/// A file already in Ljós's API that also imports such a module has
+/// nothing to lower: it is renamed `.ljos` with the import as it is, which
+/// the checker lets a `.ljos` file have (#1006).
+#[test]
+fn a_file_in_ljos_api_beside_a_module_ljos_has_no_api_for_is_unchanged() {
+    for source in [
+        "import Ljos.Ui\nimport QtQuick3D\nItem { View3D { } }\n",
+        "import Ljos.Ui\nimport QtQuick3D as Q3\nItem { Q3.View3D { } }\n",
+        "import Ljos.Ui\nimport QtMultimedia\nItem { MediaPlayer { } }\n",
+    ] {
+        assert_eq!(lower(source, &no_locals), Outcome::Unchanged, "{source}");
+    }
+    // Alone, the module still says what is missing.
+    assert_eq!(
+        kept_for("import QtQuick3D\nView3D { }\n"),
+        "it imports `QtQuick3D`, which is not lowered yet: Ljós's API has no module for 3D scenes yet"
+    );
+}
+
 #[test]
 fn a_file_is_kept_for_a_type_its_module_lacks() {
     assert_eq!(

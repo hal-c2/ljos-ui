@@ -132,6 +132,13 @@ impl<'s> Scope<'s> {
             .iter()
             .filter_map(|import| import.alias.as_ref().map(|alias| alias.name.to_string()))
             .collect();
+        // A module of Qt's Ljós's API has nothing of (QtQuick3D), first
+        // met: it keeps the file only where there is something to lower
+        // beside it. A file in Ljós's API that imports it too compiles as a
+        // `.ljos` file with the import as written (`ljos-qt-import`), so it
+        // is renamed, not kept (#1006).
+        let mut no_api: Option<Kept> = None;
+        let mut imports_ljos = false;
         for import in imports {
             let at = import.span.start as usize;
             let name = match &import.source {
@@ -150,6 +157,7 @@ impl<'s> Scope<'s> {
                 }
             };
             let uri = name.to_string();
+            imports_ljos |= uri == "Ljos" || uri.starts_with("Ljos.");
             let row = modules::row(&uri).filter(|row| {
                 import.alias.is_none() || row.under_name == modules::UnderName::Drops
             });
@@ -235,7 +243,10 @@ impl<'s> Scope<'s> {
                         // (docs/DIALECT.md).
                         let uri = other.to_owned();
                         let cause = match modules::missing(other) {
-                            Some(missing) => Cause::NoLjosApi { uri, missing },
+                            Some(missing) => {
+                                no_api.get_or_insert(no(Cause::NoLjosApi { uri, missing }, at));
+                                continue;
+                            }
                             None if modules::is_toolkit_s(other) => Cause::ModuleNotLowered { uri },
                             // Its names may be any type's, a Qt type's
                             // among them, so the file waits for what
@@ -246,6 +257,11 @@ impl<'s> Scope<'s> {
                     }
                 },
             }
+        }
+        if let Some(kept) = no_api
+            && (!qt_imports.is_empty() || !imports_ljos)
+        {
+            return Err(kept);
         }
         self.modules.share_lines();
         Ok(qt_imports)

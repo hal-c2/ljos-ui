@@ -1325,7 +1325,8 @@ impl std::fmt::Display for Aliased {
             ),
             Aliased::Missing { qualifier, name } => write!(
                 f,
-                "it names `{qualifier}.{name}`, which is not lowered yet: Ljós's API has no {name} yet"
+                "it names `{qualifier}.{name}`, which is not lowered yet: Ljós's API has no {name} yet; \
+                 until it is, a `.qml` file of Qt's API of its own can hold it, for this file to name"
             ),
             Aliased::OwnType {
                 qualifier,
