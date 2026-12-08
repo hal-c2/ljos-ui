@@ -298,3 +298,32 @@ fn a_popup_on_the_window_s_overlay_is_lowered() {
          Overlay.modal: Item { }\n    Label { text: \"Find\" }\n  }\n}\n",
     );
 }
+
+/// `Button.ClickFocus` is not a key of `Button`: Qt's QML reads it as
+/// `undefined` (ClickFocus is `Qt`'s), so the file is kept saying so
+/// rather than lowered to a key that would make the binding work (#1094).
+#[test]
+fn a_key_a_control_has_not_keeps_the_file_saying_whose_it_is() {
+    assert_eq!(
+        cause_of(
+            "import QtQuick\nimport QtQuick.Controls.Basic\nItem {\n  \
+             Button { text: \"Apply\"; focusPolicy: Button.ClickFocus }\n}\n"
+        ),
+        Cause::NotAKey {
+            ty: "Button".into(),
+            key: "ClickFocus".into(),
+        }
+    );
+    assert_eq!(
+        kept_for(
+            "import QtQuick\nimport QtQuick.Controls.Basic\nItem { property int k: Switch.AlignTop }\n"
+        ),
+        "it reads `Switch.AlignTop`, and `AlignTop` is a key of `Qt`, not of `Switch`: \
+         Qt reads it as `undefined`"
+    );
+    // Its own keys, and `Qt`'s, are lowered.
+    lowered(
+        "import QtQuick\nimport QtQuick.Controls.Basic\nItem {\n  \
+             Button { display: Button.TextOnly; focusPolicy: Qt.ClickFocus }\n}\n",
+    );
+}

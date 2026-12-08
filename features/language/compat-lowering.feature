@@ -960,3 +960,38 @@ Feature: Qt's QML lowered to Ljós's API
         """
       Then the property "fill" of "swatch" is "#336699"
       And the property "total" of "swatch" is 3
+
+  Rule: A key read through a type that has none of that name keeps the file
+
+    # Qt's QML reads `Button.ClickFocus` as `undefined`: `ClickFocus` is a key of `Qt`'s focus
+    # policy, and neither `Button` nor a type it is built on has a key or an enum of that name.
+    # Lowering it to `FocusPolicy.Click` would make a binding work that does not, so the file is
+    # kept, saying whose key it is.
+    @ljos-only @headless
+    Scenario: A focus-policy key read through a control keeps the file
+      Given the file "app/Main.qml":
+        """qml
+        import QtQuick
+        import QtQuick.Controls
+
+        Item {
+            width: 200; height: 80
+            Button { text: "Apply"; focusPolicy: Button.ClickFocus }
+        }
+        """
+      When the author runs "ljos migrate --write --style Basic app"
+      Then the command prints:
+        """
+        kept app/Main.qml:6:49: it reads `Button.ClickFocus`, and `ClickFocus` is a key of `Qt`, not of `Button`: Qt reads it as `undefined`
+        1 files, 0 lowered, 1 kept
+        """
+      And the file "app/Main.qml" is:
+        """qml
+        import QtQuick
+        import QtQuick.Controls
+
+        Item {
+            width: 200; height: 80
+            Button { text: "Apply"; focusPolicy: Button.ClickFocus }
+        }
+        """
