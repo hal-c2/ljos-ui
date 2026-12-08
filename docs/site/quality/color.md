@@ -66,7 +66,7 @@ Dark mode is not an inverted light mode:
 
 - Surfaces become a step lighter as they rise in elevation, because drop shadows barely register on dark backgrounds.
 - Avoid pure black surfaces and pure white text (aim around `L = 0.15` for the window background and `L = 0.93` for main text), and lower the chroma of large coloured areas so they do not glare.
-- When the system requests high contrast (`Qt.styleHints.accessibility.contrastPreference`), text pairs aim for **7:1** (WCAG AAA), borders move to step 8, and translucent or subtly tinted surfaces become opaque and plain.
+- When the system requests high contrast (`App.hints.accessibility.contrastPreference`), text pairs aim for **7:1** (WCAG AAA), borders move to step 8, and translucent or subtly tinted surfaces become opaque and plain.
 
 With `import Ljos.Design`, the `Colors` singleton adapts automatically to the system colour scheme and contrast setting:
 
@@ -197,7 +197,7 @@ ApplicationWindow {
 ### `color-literal` (Hint, static) and `color-scheme-ignored` (Warning, static)
 
 - **`color-literal`:** Avoid hard-coding colour literals (`"#333333"`) inside components; take colours from `palette` roles or `Ljos.Design` tokens so they adapt to dark mode and high contrast. Keep literal definitions in a single theme file.
-- **`color-scheme-ignored`:** Never paint a component surface with a fixed opaque colour while binding text to `palette.text`, or one colour scheme will become unreadable. Bind the surface to `palette.base` or `palette.window`, or branch on `Application.styleHints.colorScheme === Qt.ColorScheme.Dark`.
+- **`color-scheme-ignored`:** Never paint a component surface with a fixed opaque colour while binding text to `palette.text`, or one colour scheme will become unreadable. Bind the surface to `palette.base` or `palette.window`, or branch on `App.hints.colorScheme === ColorScheme.Dark`.
 
 ### `color-translucent-surface` (Warning, runtime) and `color-surface-merge` (Warning, runtime)
 
