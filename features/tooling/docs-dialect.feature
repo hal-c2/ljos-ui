@@ -11,12 +11,13 @@ Feature: The site's examples are written in Ljós's dialect
   An example on a page of the site is written as Ljós writes it: its types
   come from `Ljos.Core`, `Ljos.Ui`, `Ljos.Layout` and `Ljos.Models`, its
   controls from the styled `Ljos.Controls`, and its text is translated
-  with `` t`…` ``. Qt's forms, `import QtQuick`, `qsTr` and
-  `Ljos.Controls.Basic`, appear only where showing them is the point: on
-  the page about porting from Qt, and in an example the list of pending
-  examples keeps in Qt's QML for a gap that migrate cannot cross yet.
-  `mise run docs:dialect` says which example strays and how to write it,
-  so that the docs cannot drift back to Qt's forms.
+  with `` t`…` ``. Such an example is labelled `ljos`. Qt's forms,
+  `import QtQuick`, `qsTr` and `Ljos.Controls.Basic`, appear only where
+  showing them is the point: on the page about porting from Qt, and in an
+  example the list of pending examples keeps in Qt's QML for a gap that
+  migrate cannot cross yet, which is labelled `qml`. `mise run
+  docs:dialect` says which example strays and how to write it, so that the
+  docs cannot drift back to Qt's forms.
 
   Background:
     Given the file "pending.txt":
@@ -28,7 +29,7 @@ Feature: The site's examples are written in Ljós's dialect
   Scenario: Examples in Ljós's dialect pass
     Given the file "site/controls/sliders.md":
       """
-      ```qml
+      ```ljos
       import Ljos.Core
       import Ljos.Ui
       import Ljos.Controls
@@ -48,7 +49,7 @@ Feature: The site's examples are written in Ljós's dialect
   Scenario: An example that translates with qsTr is told to use t
     Given the file "site/start/first-app.md":
       """
-      ```qml
+      ```ljos
       import Ljos.Ui
       import Ljos.Controls
       Button { text: qsTr("Save") }
@@ -74,7 +75,7 @@ Feature: The site's examples are written in Ljós's dialect
   Scenario: A script of an example kept in Qt's QML for a gap is Qt's too
     Given the file "site/controls/sliders.md":
       """
-      ```qml
+      ```ljos
       import Ljos.Ui
       Item {}
       ```
@@ -95,7 +96,7 @@ Feature: The site's examples are written in Ljós's dialect
   Scenario: A script of an example in Ljós's dialect translates with t
     Given the file "site/controls/sliders.md":
       """
-      ```qml group=volume
+      ```ljos group=volume
       import Ljos.Ui
       import Ljos.Controls
       Slider { Accessible.name: Labels.volume() }
@@ -112,7 +113,7 @@ Feature: The site's examples are written in Ljós's dialect
   Scenario: An example that imports QtQuick is told to import Ljós's modules
     Given the file "site/ui/items.md":
       """
-      ```qml
+      ```ljos
       import QtQuick
       Rectangle { color: "teal" }
       ```
@@ -124,7 +125,7 @@ Feature: The site's examples are written in Ljós's dialect
   Scenario: An example that draws its controls in the Basic style is told to use Ljos.Controls
     Given the file "site/controls/buttons.md":
       """
-      ```qml
+      ```ljos
       import Ljos.Ui
       import Ljos.Controls.Basic
       Button { text: "Save" }
@@ -137,7 +138,7 @@ Feature: The site's examples are written in Ljós's dialect
   Scenario: An example kept in Qt's QML for a gap still draws its controls in Ljós's style
     Given the file "site/controls/sliders.md":
       """
-      ```qml
+      ```ljos
       import Ljos.Ui
       Item {}
       ```
@@ -185,7 +186,7 @@ Feature: The site's examples are written in Ljós's dialect
       Button { text: qsTr("Save") }
       ```
 
-      ```qml
+      ```ljos
       import Ljos.Core
       import Ljos.Controls
       Button { text: t`Save` }
@@ -197,7 +198,7 @@ Feature: The site's examples are written in Ljós's dialect
   Scenario: An example listed for a gap that no longer imports Qt is taken off the list
     Given the file "site/controls/sliders.md":
       """
-      ```qml
+      ```ljos
       import Ljos.Ui
       Item {}
       ```
@@ -210,4 +211,34 @@ Feature: The site's examples are written in Ljós's dialect
       """
     When the author runs "mise-tasks/docs/dialect site --pending pending.txt"
     Then the command exits with status 1
-    And the command's output mentions "pending.txt: controls/sliders.md 2 is listed as kept in Qt's QML, but it imports no Qt module; take it off the list"
+    And the command's output mentions "pending.txt: controls/sliders.md 2 is listed as kept in Qt's QML, but it imports no Qt module; label it `ljos` and take it off the list"
+
+  Scenario: An example in Ljós's dialect labelled as Qt's QML is told to label it ljos
+    Given the file "site/ui/items.md":
+      """
+      ```qml
+      import Ljos.Ui
+      Rectangle { color: palette.base }
+      ```
+      """
+    When the author runs "mise-tasks/docs/dialect site --pending pending.txt"
+    Then the command exits with status 1
+    And the command's output mentions "site/ui/items.md:1 (ui/items.md#1): `qml` is Qt's QML; label an example in Ljós's dialect `ljos`, or list the gap that keeps it in Qt's QML in the pending examples"
+
+  Scenario: An example listed for a gap is labelled as Qt's QML
+    Given the file "site/controls/sliders.md":
+      """
+      ```ljos
+      import Ljos.Ui
+      Item {}
+      ```
+
+      ```ljos
+      import QtQuick
+      import QtQuick.Controls
+      Dial {}
+      ```
+      """
+    When the author runs "mise-tasks/docs/dialect site --pending pending.txt"
+    Then the command exits with status 1
+    And the command's output mentions "pending.txt: controls/sliders.md 2 is listed as kept in Qt's QML, but it is labelled `ljos`; label it `qml` or take it off the list"
