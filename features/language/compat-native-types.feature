@@ -19,7 +19,8 @@ Feature: Lowering a file that imports the program's own types
   renames there keeps the file, as the program's type has it under Qt's
   name. A type the description lacks keeps the file too. A module whose
   name is not one of Qt's (every module of Qt's is under `Qt`) is the
-  program's own: with nothing describing it the file is kept, saying so. Of the imports
+  program's own: with nothing describing it the file is kept, saying so and
+  how the program's test writes the description. Of the imports
   that have a type's name, the last is the one it is.
 
   Background:
@@ -124,7 +125,7 @@ Feature: Lowering a file that imports the program's own types
       When the author runs "ljos migrate plain"
       Then the command prints:
         """
-        kept plain/Main.qml:2:1: it imports `Studio.Kit`, a module of the program's own, not one of Qt's: neither a description of its types (`ljostypes.json`) nor the import path has it
+        kept plain/Main.qml:2:1: it imports `Studio.Kit`, a module of the program's own, not one of Qt's: neither a description of its types (`ljostypes.json`) nor the import path has it: the program's test writes one with `ljos::types::check_file`, run as `LJOS_TYPES=write cargo test`
         1 files, 0 lowered, 1 kept
         """
       When the author runs "ljos migrate --types ljostypes.json plain"
@@ -151,8 +152,8 @@ Feature: Lowering a file that imports the program's own types
       When the author runs "ljos migrate --write app"
       Then the command prints:
         """
-        kept app/Main.qml:2:1: it imports `Example`, a module of the program's own, not one of Qt's: neither a description of its types (`ljostypes.json`) nor the import path has it
-        kept app/Viewer.qml:2:1: it imports `io.qt.filenameprovider`, a module of the program's own, not one of Qt's: neither a description of its types (`ljostypes.json`) nor the import path has it
+        kept app/Main.qml:2:1: it imports `Example`, a module of the program's own, not one of Qt's: neither a description of its types (`ljostypes.json`) nor the import path has it: the program's test writes one with `ljos::types::check_file`, run as `LJOS_TYPES=write cargo test`
+        kept app/Viewer.qml:2:1: it imports `io.qt.filenameprovider`, a module of the program's own, not one of Qt's: neither a description of its types (`ljostypes.json`) nor the import path has it: the program's test writes one with `ljos::types::check_file`, run as `LJOS_TYPES=write cargo test`
         2 files, 0 lowered, 2 kept
         """
       And the file "app/Main.qml" is:
@@ -178,8 +179,8 @@ Feature: Lowering a file that imports the program's own types
       When the author runs "ljos migrate plain Main.qml"
       Then the command prints:
         """
-        kept Main.qml:2:1: it imports `Studio.Kit`, a module of the program's own, not one of Qt's: neither a description of its types (`ljostypes.json`) nor the import path has it
-        kept plain/Main.qml:2:1: it imports `Studio.Kit`, a module of the program's own, not one of Qt's: neither a description of its types (`ljostypes.json`) nor the import path has it
+        kept Main.qml:2:1: it imports `Studio.Kit`, a module of the program's own, not one of Qt's: neither a description of its types (`ljostypes.json`) nor the import path has it: the program's test writes one with `ljos::types::check_file`, run as `LJOS_TYPES=write cargo test`
+        kept plain/Main.qml:2:1: it imports `Studio.Kit`, a module of the program's own, not one of Qt's: neither a description of its types (`ljostypes.json`) nor the import path has it: the program's test writes one with `ljos::types::check_file`, run as `LJOS_TYPES=write cargo test`
         2 files, 0 lowered, 2 kept
         """
       When the author runs "ljos migrate Main.qml plain"
