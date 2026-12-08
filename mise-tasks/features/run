@@ -266,15 +266,20 @@ if [ "${LJOS_BDD_BACKEND:-ljos}" != qt ] && [ -z "$filtered" ]; then
   fi
   if [ "${#program_flags[@]}" -gt 0 ] && [ -z "${LJOS_DYLIB_PROGRAMS:-}" ]; then
     # As each scenario builds its program (crates/ljos_bdd/src/author/set.rs, lay_out and
-    # MODULE_LIBRARIES): the same flags make the same runtime and module libraries, which the
-    # scenario then only relinks inside its deadline. A program of other flags is another
-    # build of the runtime, so each set of flags is built here.
+    # MODULE_LIBRARIES): the same flags and the same reach make the same runtime and module
+    # libraries, which the scenario then only relinks inside its deadline. The bundle turns
+    # what the QML reaches into the runtime's features, so the program here is the one the
+    # steps write (set.rs, `importing`), not packed-app, which reaches the network and
+    # markdown and so is another build of the runtime; and a program of other flags is one
+    # too, so each set of flags is built.
+    program="$sets/program-qml"
+    mkdir -p "$program"
+    printf 'import QtQuick\nimport Qt.labs.lottieqt\n\nItem {\n    LottieAnimation {}\n}\n' >"$program/Main.qml"
     for flags in "${program_flags[@]}"; do
       read -ra each <<<"$flags"
       echo "features: building the runtime and the module libraries of programs built with $flags, before the scenarios start"
-      mise-tasks/bundle examples/packed-app/qml "${each[@]}" --with lottie \
-        --out "$sets/packed-app-modules${flags// /}" ||
-        die "features: the bundle could not build the module libraries (mise-tasks/bundle examples/packed-app/qml $flags --with lottie)"
+      mise-tasks/bundle "$program" "${each[@]}" --with lottie --out "$sets/program${flags// /}" ||
+        die "features: the bundle could not build the module libraries (mise-tasks/bundle $program $flags --with lottie)"
     done
   fi
 fi
