@@ -328,4 +328,14 @@ fn a_key_a_control_has_not_keeps_the_file_saying_whose_it_is() {
         "import QtQuick\nimport QtQuick.Controls.Basic\nItem {\n  \
              Button { display: Button.TextOnly; focusPolicy: Qt.ClickFocus }\n}\n",
     );
+    // In brackets it is read the same.
+    assert_eq!(
+        cause_of(
+            "import QtQuick\nimport QtQuick.Controls.Basic\nItem { property int k: (Button).ClickFocus }\n"
+        ),
+        Cause::NotAKey {
+            ty: "Button".into(),
+            key: "ClickFocus".into(),
+        }
+    );
 }

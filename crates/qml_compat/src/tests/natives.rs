@@ -299,6 +299,38 @@ fn a_native_type_imported_after_the_controls_shadows_their_type_of_its_name() {
     assert!(before.contains("Button { text: fill }"), "{before}");
 }
 
+/// A key read off a type is checked against the type its name holds:
+/// Qt's control where the controls are imported after a native type of
+/// that name, and not where the native type is imported last.
+#[test]
+fn a_key_of_a_control_a_native_type_has_the_name_of_is_checked_on_the_type_imported_last() {
+    let body = "Item { property int k: Button.ClickFocus }\n";
+    let controls_last = with_kit(&format!(
+        "import QtQuick\nimport Studio.Print\nimport QtQuick.Controls.Basic\n{body}"
+    ));
+    assert!(
+        matches!(
+            &controls_last,
+            Outcome::Kept(Kept { cause: Cause::NotAKey { ty, key }, .. })
+                if ty == "Button" && key == "ClickFocus"
+        ),
+        "{controls_last:?}"
+    );
+    let native_last = with_kit(&format!(
+        "import QtQuick\nimport QtQuick.Controls.Basic\nimport Studio.Print\n{body}"
+    ));
+    assert!(
+        !matches!(
+            &native_last,
+            Outcome::Kept(Kept {
+                cause: Cause::NotAKey { .. },
+                ..
+            })
+        ),
+        "{native_last:?}"
+    );
+}
+
 #[test]
 fn of_two_native_modules_with_a_types_name_the_last_imported_has_it() {
     let body = "Rectangle { color: \"red\"; Text { text: color } }\n";
