@@ -382,6 +382,30 @@ fn a_build_that_does_not_shake_or_keeps_its_sources_keeps_every_component_and_ex
 }
 
 #[test]
+fn a_build_that_keeps_its_sources_reports_what_it_packs_for_a_rooted_reach() {
+    let (dir, out) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    dead_code(dir.path());
+    let compiled = ljos::dev::compile(dir.path(), None, ljos::dev::OnError::Fail).unwrap();
+    // The reach a shaken build writes has a root, which the one a build
+    // that keeps its sources writes may not.
+    let shaken = Options::new().without_sources().with_shake(Shake::Types);
+    built(shaken, dir.path(), out.path()).unwrap();
+    let reach = reach_beside(out.path());
+    assert!(reach.root.is_some());
+
+    let malleable = Options::new().with_sources().with_shake(Shake::Types);
+    let pack = malleable
+        .pack_reached(&compiled, &[dir.path()], &reach)
+        .unwrap();
+    let packed = Packed::of(&ljos::MapSource::from_pack(&pack).unwrap());
+    assert_eq!(packed.objects("Old"), 2);
+    assert_eq!(
+        malleable.dead_code(&compiled, &reach),
+        ljos::build::DeadCode::Kept
+    );
+}
+
+#[test]
 fn a_build_that_does_not_shake_drops_the_descriptions_when_told() {
     let (dir, out) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
     dead_code(dir.path());
