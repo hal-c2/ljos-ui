@@ -1003,30 +1003,48 @@ fn copy_runnable(from: &Path, to: &Path) -> Result<(), String> {
 
 /// Lays a set out from `project` with the bundle: the program built with
 /// `flags`, and every module library of [`MODULE_LIBRARIES`].
+///
+/// A cold build takes minutes, so the bundle writes to a log beside the
+/// set and the watchdog is told: a scenario it ends says it was building
+/// the set, and the line cargo had reached.
 fn lay_out(project: &Path, root: &str, flags: &[String], set: &Path) -> Result<(), String> {
     let workspace = testrun::workspace_root();
-    let out = Command::new(workspace.join("mise-tasks/bundle"))
-        .arg(project)
-        .args(flags)
-        .args(["--with", MODULE_LIBRARIES, "--root", root, "--out"])
-        .arg(set)
-        .current_dir(&workspace)
-        .env_remove("MISE_ORIGINAL_CWD")
-        .stdin(Stdio::null())
-        .output()
-        .map_err(|e| format!("cannot run the bundle: {e}"))?;
-    if out.status.success() {
-        Ok(())
-    } else {
-        Err(format!(
-            "`mise-tasks/bundle {} {} --with {MODULE_LIBRARIES}` failed ({}):\n{}{}",
-            project.display(),
-            flags.join(" "),
-            out.status,
-            String::from_utf8_lossy(&out.stderr),
-            String::from_utf8_lossy(&out.stdout)
-        ))
+    let log_path = PathBuf::from(format!("{}.bundle.log", set.display()));
+    let log = fs::File::create(&log_path)
+        .map_err(|e| format!("cannot make {}: {e}", log_path.display()))?;
+    let log_err = log
+        .try_clone()
+        .map_err(|e| format!("cannot share {}: {e}", log_path.display()))?;
+    let what = format!(
+        "building the set with flags {} --with {MODULE_LIBRARIES} (mise-tasks/bundle)",
+        flags.join(" ")
+    );
+    let started = Instant::now();
+    let status = {
+        let _busy = crate::watchdog::busy(&what, Some(&log_path));
+        Command::new(workspace.join("mise-tasks/bundle"))
+            .arg(project)
+            .args(flags)
+            .args(["--with", MODULE_LIBRARIES, "--root", root, "--out"])
+            .arg(set)
+            .current_dir(&workspace)
+            .env_remove("MISE_ORIGINAL_CWD")
+            .stdin(Stdio::null())
+            .stdout(log)
+            .stderr(log_err)
+            .status()
+            .map_err(|e| format!("cannot run the bundle: {e}"))?
+    };
+    if status.success() {
+        return Ok(());
     }
+    let output = fs::read(&log_path)
+        .map(|bytes| String::from_utf8_lossy(&bytes).into_owned())
+        .unwrap_or_else(|e| format!("(cannot read {}: {e})", log_path.display()));
+    Err(format!(
+        "{what} failed ({status}) after {} s:\n{output}",
+        started.elapsed().as_secs()
+    ))
 }
 
 /// QML that imports `uri`, makes one item of it in a `Loader`, and lets
@@ -1140,6 +1158,10 @@ fn mapped_under(pid: u32, set: &Path, dir: &str) -> Result<BTreeSet<String>, Str
 /// is `<set>: <n> bytes in <count> files (…)`.
 fn laid_out() -> Result<PathBuf, String> {
     let root = testrun::workspace_root();
+    let _busy = crate::watchdog::busy(
+        &format!("building the set from {APP} with --dylib (mise-tasks/bundle)"),
+        None,
+    );
     let out = Command::new(root.join("mise-tasks/bundle"))
         .arg(root.join(APP))
         .arg("--dylib")
