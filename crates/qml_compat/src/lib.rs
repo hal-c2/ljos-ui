@@ -452,6 +452,14 @@ fn lower_parsed(
                 Outcome::Lowered(mut lowered) => {
                     lowered.changes = unaliased.compose(&lowered.changes);
                     debug_assert_eq!(ljos_edit::splice(source, &lowered.changes), lowered.text);
+                    // The name Qt's controls are imported under holds one
+                    // Ljós module, so the lowered file keeps it.
+                    if let Some(changes) =
+                        unaliased.keep_names(source, &lowered.changes, &lowered.text)
+                    {
+                        lowered.text = ljos_edit::splice(source, &changes);
+                        lowered.changes = changes;
+                    }
                     for message in &mut lowered.messages {
                         message.at = unaliased.at(message.at);
                     }

@@ -35,10 +35,12 @@ fn a_dialog_ljos_controls_has_not_taken_keeps_the_file() {
         ),
         "`MessageDialog` is not in Ljos.Controls.Basic yet"
     );
-    // Under a name they are lowered as without it (tests/aliased.rs).
+    // Under a name they keep it, as Qt's controls do (tests/aliased.rs).
     assert_eq!(
         lowered("import QtQuick\nimport QtQuick.Dialogs as D\nItem { D.FileDialog { } }\n"),
         lowered("import QtQuick\nimport QtQuick.Dialogs\nItem { FileDialog { } }\n")
+            .replace("Basic\n", "Basic as D\n")
+            .replace("FileDialog", "D.FileDialog")
     );
 }
 

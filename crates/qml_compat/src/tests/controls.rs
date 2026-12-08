@@ -122,6 +122,8 @@ fn the_controls_under_a_name_lower_and_a_style_of_their_own_keeps_the_file() {
     assert_eq!(
         lowered("import QtQuick\nimport QtQuick.Controls.Basic as C\nC.Button { }\n"),
         lowered("import QtQuick\nimport QtQuick.Controls.Basic\nButton { }\n")
+            .replace("Basic\n", "Basic as C\n")
+            .replace("Button", "C.Button")
     );
     assert_eq!(
         kept_for("import QtQuick\nimport QtQuick.Controls.Material\nButton { }\n"),

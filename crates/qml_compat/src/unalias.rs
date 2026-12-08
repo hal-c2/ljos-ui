@@ -31,7 +31,7 @@ use crate::{
     Kept,
     bindings::{Bindings, Node},
     cause::Aliased,
-    modules,
+    modules::{self, Ljos},
 };
 
 /// The file with the names of its imports of Qt's taken away.
@@ -42,6 +42,19 @@ pub(crate) struct Unaliased {
     /// Each name written as `Q.Name` before: where it stands in
     /// [`text`](Self::text), and the type it is in Qt.
     pub(crate) named: Vec<Named>,
+    /// What was taken away of a name that holds Qt's controls alone, which
+    /// a lowered file may say again ([`Unaliased::keep_names`]): the
+    /// ` as Name` of its imports, and each `Name.` of its uses.
+    named_controls: Vec<(Range<usize>, TakenAway)>,
+}
+
+/// Of what a name that holds the controls had taken away, which it is.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum TakenAway {
+    /// ` as Name` after an import.
+    Alias,
+    /// `Name.` before a type of the controls.
+    Use,
 }
 
 pub(crate) struct Named {
@@ -181,6 +194,7 @@ fn unalias_as(
         let before = source[..at].trim_end_matches([' ', '\t']);
         let before = before.strip_suffix("as")?;
         let start = before.trim_end_matches([' ', '\t']).len();
+        let controls = whole.is_none() && row.is_some_and(|row| row.lowers_to == Ljos::Controls);
         if whole.is_some() {
             deletions.push(statement(
                 source,
@@ -191,11 +205,17 @@ fn unalias_as(
             deletions.push(start..alias.span.end as usize);
         }
         match qualifiers.iter_mut().find(|q| q.name == name) {
-            Some(qualifier) => qualifier.modules.push(module),
+            Some(qualifier) => {
+                qualifier.modules.push(module);
+                qualifier.controls &= controls;
+                qualifier.aliases.push(start..alias.span.end as usize);
+            }
             None => qualifiers.push(Qualifier {
                 name,
                 modules: vec![module],
                 at,
+                controls,
+                aliases: std::iter::once(start..alias.span.end as usize).collect(),
             }),
         }
     }
@@ -259,6 +279,11 @@ struct Qualifier {
     modules: Vec<&'static Module>,
     /// Where its first import names it.
     at: usize,
+    /// Whether every import under it is of Qt's controls, which lower to
+    /// one Ljós module (`Ljos.Controls.Basic`), in a file of Qt's.
+    controls: bool,
+    /// The ` as Name` of each of its imports.
+    aliases: Vec<Range<usize>>,
 }
 
 impl Qualifier {
@@ -424,10 +449,25 @@ impl Walk<'_> {
             })
             .collect();
         let text = ljos_edit::splice(self.source, &changes);
+        let controls = |name: &str| self.qualifiers.iter().any(|q| q.name == name && q.controls);
+        let mut named_controls: Vec<(Range<usize>, TakenAway)> = self
+            .qualifiers
+            .iter()
+            .filter(|q| q.controls)
+            .flat_map(|q| q.aliases.iter().map(|r| (r.clone(), TakenAway::Alias)))
+            .chain(
+                self.named
+                    .iter()
+                    .filter(|(_, _, qualifier, _)| controls(qualifier))
+                    .map(|(range, ..)| (range.clone(), TakenAway::Use)),
+            )
+            .collect();
+        named_controls.sort_by_key(|(r, _)| r.start);
         let mut unaliased = Unaliased {
             text,
             deletions: self.deletions,
             named: Vec::new(),
+            named_controls,
         };
         unaliased.named = self
             .named
@@ -794,6 +834,119 @@ impl Unaliased {
         composed.sort_by_key(|c| (c.range.start, c.range.end));
         composed
     }
+}
+
+impl Unaliased {
+    /// The composed edits of the file ([`compose`](Self::compose)), with
+    /// the name a file imports Qt's controls under said again: `import
+    /// QtQuick.Controls as Controls` with `Controls.Button` is `import
+    /// Ljos.Controls.Basic as Controls` with `Controls.Button`, as a person
+    /// writes it, where `lowered` is the text the edits make. The controls
+    /// are one Ljós module, so the name holds what it held. None where the
+    /// file has no such name, or where saying it again would not give each
+    /// use a type of that module: the file is then lowered without it.
+    pub(crate) fn keep_names(
+        &self,
+        source: &str,
+        composed: &[Change],
+        lowered: &str,
+    ) -> Option<Vec<Change>> {
+        if self.named_controls.is_empty() {
+            return None;
+        }
+        let mut changes = composed.to_vec();
+        // Where each name taken away stands in the changes: as its own
+        // deletion, gone; at the start of an edit, written before what it
+        // writes; at the end of one, after.
+        let mut placed: Vec<(Range<usize>, TakenAway, Place)> = Vec::new();
+        for (range, kept) in &self.named_controls {
+            let text = &source[range.clone()];
+            if let Some(at) = changes
+                .iter()
+                .position(|c| c.range == *range && c.replacement.is_empty())
+            {
+                changes.remove(at);
+                placed.push((range.clone(), *kept, Place::Untouched));
+                continue;
+            }
+            let at = changes
+                .iter()
+                .position(|c| c.range.start <= range.start && range.end <= c.range.end)?;
+            let change = &mut changes[at];
+            if change.range.start == range.start {
+                change.replacement.insert_str(0, text);
+                placed.push((range.clone(), *kept, Place::Before(change.range.start)));
+            } else if change.range.end == range.end {
+                change.replacement.push_str(text);
+                placed.push((range.clone(), *kept, Place::After(change.range.start)));
+            } else {
+                return None;
+            }
+        }
+        let text = ljos_edit::splice(source, &changes);
+        // Where a place of the file, outside every edit, is in the text.
+        let shift = |at: usize| -> isize {
+            changes
+                .iter()
+                .filter(|c| c.range.end <= at)
+                .map(|c| c.replacement.len() as isize - c.range.len() as isize)
+                .sum()
+        };
+        let edit = |start: usize| changes.iter().find(|c| c.range.start == start);
+        let mut said: Vec<(Range<usize>, TakenAway)> = placed
+            .iter()
+            .map(|(range, kept, place)| {
+                let len = range.len();
+                let at = match place {
+                    Place::Untouched => (range.start as isize + shift(range.start)) as usize,
+                    Place::Before(start) => (*start as isize + shift(*start)) as usize,
+                    Place::After(start) => {
+                        let replacement = edit(*start).map_or(0, |c| c.replacement.len());
+                        (*start as isize + shift(*start)) as usize + replacement - len
+                    }
+                };
+                (at..at + len, *kept)
+            })
+            .collect();
+        said.sort_by_key(|(r, _)| r.start);
+        // Without what was said again, the text is the lowered one.
+        let mut without = String::with_capacity(text.len());
+        let mut from = 0;
+        for (range, _) in &said {
+            without.push_str(text.get(from..range.start)?);
+            from = range.end;
+        }
+        without.push_str(text.get(from..)?);
+        if without != lowered {
+            return None;
+        }
+        let controls = qt_types::module(Ljos::Controls.uri())?;
+        let import = format!("import {}", Ljos::Controls.uri());
+        for (range, kept) in &said {
+            match kept {
+                TakenAway::Alias => {
+                    if !text[..range.start].ends_with(&import) {
+                        return None;
+                    }
+                }
+                TakenAway::Use => {
+                    let after = &text[range.end..];
+                    let name = &after[..after
+                        .find(|c: char| !(c.is_ascii_alphanumeric() || c == '_'))
+                        .unwrap_or(after.len())];
+                    controls.type_named(name)?;
+                }
+            }
+        }
+        Some(changes)
+    }
+}
+
+/// Where a name taken away is said again: the start of the edit it is in.
+enum Place {
+    Untouched,
+    Before(usize),
+    After(usize),
 }
 
 fn kept(cause: Aliased, at: usize) -> Kept {

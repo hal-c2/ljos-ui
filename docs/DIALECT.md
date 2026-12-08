@@ -4682,6 +4682,13 @@ under a name in Ljós holds one module, and `QtQuick` is `Ljos.Ui`,
 file never had. Without the name, the lowered file is the one a person
 would write.
 
+Qt's controls are the exception: `QtQuick.Controls`, its styles and
+`QtQuick.Dialogs` lower to the one module `Ljos.Controls.Basic`, so a name
+that holds only them holds the same after: `import QtQuick.Controls as
+Controls` with `Controls.Button` is `import Ljos.Controls.Basic as Controls`
+with `Controls.Button`. The name goes as above where it also holds another
+module, or where a use is not a type of `Ljos.Controls.Basic` once lowered.
+
 That says the same only where nothing else in the file is or would be what
 `Name` is, so these keep the file, and say where: a type the file names
 bare that Qt finds only as `Q.Name` (`Item { }` beside `Q.Item`, which
