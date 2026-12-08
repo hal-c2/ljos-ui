@@ -40,7 +40,7 @@ pub const PRELUDE: &[&str] = &["Ljos.Ui", "Ljos.Layout", "Ljos.Core"];
 /// Bumped whenever the serialised shape changes, or what the compiled
 /// functions ask of the engine, so a cache written by an older compiler is
 /// rebuilt instead of misread.
-pub const IR_VERSION: u32 = 20;
+pub const IR_VERSION: u32 = 21;
 
 macro_rules! index {
     ($(#[$doc:meta])* $name:ident) => {
@@ -594,6 +594,11 @@ pub struct PropertyDecl {
     pub name: String,
     /// As written: `int`, `color`, `Item`, `alias`. For `list<Item>`, `Item`.
     pub ty: String,
+    /// `ty` is a component of the project (a file's, or an inline one), as
+    /// the compiler chose among what the file imports. The engine, which
+    /// has no list of what the project's modules export, then asks no
+    /// module of its own for the name.
+    pub names_component: bool,
     pub is_list: bool,
     pub is_default: bool,
     pub is_readonly: bool,
@@ -622,6 +627,8 @@ pub struct SignalDecl {
 pub struct SignalParam {
     pub name: String,
     pub ty: Option<String>,
+    /// As [`PropertyDecl::names_component`].
+    pub names_component: bool,
 }
 
 /// `function name(...) { }` on an object: a method, `this` being the object.
