@@ -24,6 +24,7 @@ The app below has a Save button and a status line, and lays out neither itself. 
 
 ```ljos group=shell
 import Ljos.Ui
+import Ljos.Core
 import Ljos.Controls
 import Ljos.Blocks
 
@@ -53,7 +54,7 @@ Item {
     Contribution {
         slot: "toolbar"
         Button {
-            text: "Save"
+            text: t`Save`
             onClicked: app.saved += 1
         }
     }
@@ -62,7 +63,7 @@ Item {
         slot: "status"
         Text {
             color: palette.windowText
-            text: `Saved ${app.saved} times`
+            text: plural(app.saved, { one: "Saved # time", other: "Saved # times" })
         }
     }
 }
@@ -158,6 +159,7 @@ A `Slot` is a named place in a shell. It makes the items of every contribution t
 
 ```ljos
 import Ljos.Ui
+import Ljos.Core
 import Ljos.Layout
 import Ljos.Blocks
 
@@ -171,7 +173,7 @@ Item {
             name: "tools"
             Text {
                 color: palette.windowText
-                text: "Search"
+                text: t`Search`
             }
         }
     }
@@ -181,7 +183,7 @@ Item {
         order: 2
         Text {
             color: palette.windowText
-            text: "Share"
+            text: t`Share`
         }
     }
 
@@ -190,7 +192,7 @@ Item {
         order: 1
         Text {
             color: palette.windowText
-            text: "Edit"
+            text: t`Edit`
         }
     }
 
@@ -199,7 +201,7 @@ Item {
         mode: Contribution.Prepend
         Text {
             color: palette.windowText
-            text: "Back"
+            text: t`Back`
         }
     }
 }

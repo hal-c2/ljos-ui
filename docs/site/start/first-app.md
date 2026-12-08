@@ -15,6 +15,7 @@ Create a new directory for your project and save the following file as `Main.ljo
 
 ```ljos
 import Ljos.Ui
+import Ljos.Core
 import Ljos.Layout
 import Ljos.Controls
 
@@ -33,14 +34,14 @@ Rectangle {
         Text {
             id: label
             color: palette.text
-            text: "Count: " + root.count
+            text: t`Count: ${root.count}`
             font.size: 20
             align: Text.AlignHCenter
         }
 
         Button {
             id: bumpButton
-            text: "Increment"
+            text: t`Increment`
             onClicked: root.count += 1
         }
     }
@@ -89,7 +90,7 @@ Without `--size`, `ljos run` opens the window at the root item's own `width` and
 ljos run --size 400x300 Main.ljos
 ```
 
-Click the **Increment** button a few times. Each click updates `root.count`, and the `Text` binding updates `"Count: " + root.count` immediately.
+Click the **Increment** button a few times. Each click updates `root.count`, and the `Text` binding updates `` t`Count: ${root.count}` `` immediately.
 
 ## Edit live with `--watch`
 
@@ -103,6 +104,7 @@ Click **Increment** until the counter reads `Count: 3`. Leave the window open, t
 
 ```ljos
 import Ljos.Ui
+import Ljos.Core
 import Ljos.Layout
 import Ljos.Controls
 
@@ -121,7 +123,7 @@ Rectangle {
         Text {
             id: label
             color: palette.buttonText
-            text: "Total clicks: " + root.count
+            text: t`Total clicks: ${root.count}`
             font.size: 20
             font.weight: Font.Bold
             align: Text.AlignHCenter
@@ -129,13 +131,13 @@ Rectangle {
 
         Button {
             id: bumpButton
-            text: "Increment"
+            text: t`Increment`
             onClicked: root.count += 1
         }
 
         Button {
             id: resetButton
-            text: "Reset"
+            text: t`Reset`
             onClicked: root.count = 0
         }
     }
