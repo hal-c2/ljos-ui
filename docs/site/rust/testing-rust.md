@@ -41,6 +41,7 @@ Test what a user sees with Ljos.Test: `*.test.ts` files that start the applicati
 
 ```ljos group=name
 import Ljos.Ui
+import Ljos.Core
 import Ljos.Layout
 import Ljos.Controls
 
@@ -49,7 +50,7 @@ Column {
     TextField {
         id: path
         objectName: "path"
-        Accessible.name: "Path"
+        Accessible.name: t`Path`
         width: parent.width
     }
     Text {

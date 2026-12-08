@@ -157,6 +157,7 @@ You can wrap any part of your object tree in an `ErrorBoundary` to catch faults 
 
 ```ljos
 import Ljos.Ui
+import Ljos.Core
 import Ljos.Layout
 import Ljos
 
@@ -175,15 +176,15 @@ Item {
             spacing: 8
             Text {
                 color: palette.windowText
-                text: boundary.fault.kind + ": " + boundary.fault.message
+                text: t`${boundary.fault.kind}: ${boundary.fault.message}`
             }
             Text {
                 color: palette.windowText
-                text: "Line " + boundary.fault.line
+                text: t`Line ${boundary.fault.line}`
             }
             PointerArea {
                 Accessible.role: Accessible.Button
-                Accessible.name: "Retry"
+                Accessible.name: t`Retry`
                 width: 80
                 height: 30
                 onClicked: boundary.retry()
