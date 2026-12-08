@@ -6,7 +6,7 @@ order: 3
 ---
 # Repeater, Instantiator, and DelegateChooser
 
-When you have a small collection of rows and want every item created upfront inside a positioner or layout, use `Repeater`. When you want to create non-visual `QtObject` instances from a model, use `Instantiator`. When different rows in a `Repeater` or view need different delegate components based on a role's value, wrap them in a `DelegateChooser`.
+When you have a small collection of rows and want every item created upfront inside a positioner or layout, use `Repeater`. When you want to create non-visual `Object` instances from a model, use `Instantiator`. When different rows in a `Repeater` or view need different delegate components based on a role's value, wrap them in a `DelegateChooser`.
 
 ## Repeater and delegate lifecycle
 
@@ -62,7 +62,7 @@ Keep these pitfalls in mind:
 
 `DelegateChooser` and `DelegateChoice` (from `import QtQml.Models` or `import Qt.labs.qmlmodels`) let a `Repeater`, `ListView`, or other view pick a different delegate component for each row. Set `role` on the `DelegateChooser` to the name of a model role, and place `DelegateChoice` children inside it.
 
-For each row, `DelegateChooser` picks the first `DelegateChoice` whose `roleValue` matches the row's value for `role` (comparing numbers by value). A `DelegateChoice` with no `roleValue` (and no other constraint such as `row` or `index`) acts as a fallback and matches any row.
+For each row, `DelegateChooser` picks the first `DelegateChoice` whose `roleValue` matches the row's value for `role` (comparing numbers by value). A `DelegateChoice` with no `roleValue` (and no other constraint such as `row` or `index`) acts as a fallback and matches any row. This example stays Qt's QML: `ljos migrate` cannot yet read a `DelegateChooser` as a `Repeater`'s delegate.
 
 ```qml
 import QtQuick
