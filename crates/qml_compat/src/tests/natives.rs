@@ -653,3 +653,18 @@ fn with_beside(body: &str) -> Outcome {
         },
     )
 }
+
+/// A program's type is built on a toolkit type, whose final members it has
+/// once lowered.
+#[test]
+fn a_final_member_of_what_a_native_type_is_built_on_keeps_the_file() {
+    let Outcome::Kept(kept) =
+        with_kit("import QtQuick\nimport Studio.Kit\nItem { Swatch { property int right: 0 } }\n")
+    else {
+        panic!("lowered");
+    };
+    assert_eq!(
+        kept.to_string(),
+        "it declares `right`, which Ljós's `Item` has as a final member: give it another name"
+    );
+}

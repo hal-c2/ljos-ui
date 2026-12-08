@@ -1280,6 +1280,30 @@ impl<'s> Pass<'s> {
         self.scope.ty(name, at, depth)
     }
 
+    /// The Ljós type that declares `name` final for an object of type `on`,
+    /// written as `written`, once lowered, where it is one: `Item`'s
+    /// `right`, say.
+    fn final_owner(&self, on: Ty, written: Option<&str>, name: &str) -> Option<&'static str> {
+        let qt = match on {
+            Ty::Exact(t) | Ty::Derived(t) => t,
+            Ty::Native(native, _) => self.scope.toolkit_base(native)?,
+            // Ljós reads a file kept in Qt's QML as built on what its root
+            // is, whose final members it has.
+            Ty::Kept => self.scope.kept_base(written?)?,
+            Ty::Plain | Ty::Font | Ty::Unknown | Ty::AsWritten(_) => return None,
+        };
+        let ljos = rules::new_name(qt.name).unwrap_or(qt.name);
+        let lowered = [Ljos::Ui, Ljos::Core, Ljos::Layout]
+            .into_iter()
+            .find_map(|of| self.scope.modules.ljos(of)?.type_named(ljos))?;
+        if !lowered.is_final_property(name) {
+            return None;
+        }
+        std::iter::successors(Some(lowered), |t| t.prototype())
+            .find(|t| t.properties.iter().any(|p| p.name == name))
+            .map(|t| t.name)
+    }
+
     /// Lowers `object`, of type `ty`, whose unqualified names are looked up
     /// on `scope` (itself, or for a group the object it is a group of) and
     /// then on the file's root, `root`. `a_root` when what uses or holds it
@@ -1528,6 +1552,21 @@ impl<'s> Pass<'s> {
                         return Err(self.no(
                             Cause::DeclaresRenamed {
                                 name: name.to_owned(),
+                            },
+                            property.span.start as usize,
+                        ));
+                    }
+                    // Ljós refuses a declaration that overrides a final member;
+                    // renaming it would also rename every use in files the
+                    // pass does not read. `required name` declares nothing.
+                    if property.type_name.is_some()
+                        && let Some(owner) =
+                            self.final_owner(scope, object.type_name.as_simple(), name)
+                    {
+                        return Err(self.no(
+                            Cause::DeclaresFinal {
+                                name: name.to_owned(),
+                                owner: owner.to_owned(),
                             },
                             property.span.start as usize,
                         ));
