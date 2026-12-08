@@ -4842,7 +4842,7 @@ reason says which and to what.
 | A `.qml` URL built at run time (template literal, concatenation) | Kept when the file is seen. A group tie through it is missed (risk R1) |
 | `property var` whose type is not known | Kept. A person types it, or makes it `property unknown` and decodes it (§4.4) |
 | A name the file's Qt imports lack (a file of the project, or one the context gives) that a Ljós module the lowered file imports has (`Box.qml` beside a file, which `Ljos.Ui` would shadow; `Button.qml` beside one that imports `QtQuick.Dialogs`, which `Ljos.Controls.Basic` would) | Kept for good. An import is found before the files beside it, so lowering would change the type; renaming the project's file is the author's call |
-| An import of the program's own types with no description of them, or a type the description lacks | Lowered once the program describes it (`ljostypes.json`) |
+| An import of the program's own types with no description of them, or a type the description lacks. A module whose name is not under `Qt` (`Example`, `io.qt.filenameprovider`) is the program's, told by its name alone, so it reads the same with or without Qt's type table; `ljos migrate` says so rather than that it waits on Ljós | Lowered once the program describes it (`ljostypes.json`) or the import path has it |
 | A member Ljós renames, on a program's type built on the toolkit type that has it (`color` of a type built on `Rectangle`) | Lowered once a program's types get Ljós faces |
 
 ### 6.4 Coverage today

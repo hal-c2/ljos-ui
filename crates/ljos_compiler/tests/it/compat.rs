@@ -231,7 +231,7 @@ fn a_module_told_after_its_importer_was_lowered_lowers_it_again() {
     let Some(Outcome::Kept(kept)) = project.lowering("Main") else {
         panic!("Main is kept: {:?}", project.lowering("Main"));
     };
-    assert!(kept.to_string().contains("not lowered yet"), "{}", kept);
+    assert!(kept.to_string().contains("the program's own"), "{}", kept);
 
     project.add("Gauges/Dial", DIAL);
     project.add("Gauges/Tones", TONES);

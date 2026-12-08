@@ -249,6 +249,34 @@ fn a_file_is_kept_for_its_imports() {
     );
 }
 
+/// A module whose name is not Qt's is the program's own: a file that
+/// imports one with nothing describing it is kept saying so, never as
+/// though it waited on Ljós. Qt's modules are told by their names, so the
+/// answer is the same without Qt's type table.
+#[test]
+fn a_module_that_is_not_qts_is_the_programs_own() {
+    for uri in ["Example 1.0", "io.qt.filenameprovider", "Qtopia"] {
+        let name = uri.split(' ').next().unwrap();
+        assert_eq!(
+            cause_of(&format!("import QtQuick\nimport {uri}\nItem {{ }}\n")),
+            Cause::ProgramModule { uri: name.into() },
+            "{uri}"
+        );
+    }
+    for uri in [
+        "QtCharts",
+        "Qt.labs.platform",
+        "Qt5Compat.GraphicalEffects",
+        "QtQuick.Controls.Material",
+        "Ljos.Nowhere",
+    ] {
+        assert!(crate::modules::is_toolkit_s(uri), "{uri}");
+    }
+    for uri in ["Example", "io.qt.filenameprovider", "Qtopia", "QtyKit"] {
+        assert!(!crate::modules::is_toolkit_s(uri), "{uri}");
+    }
+}
+
 /// A module of Qt's whose API Ljós's has nothing of yet keeps the file,
 /// saying what is missing, so a program knows what it waits for.
 #[test]

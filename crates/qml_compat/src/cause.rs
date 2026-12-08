@@ -40,6 +40,12 @@ pub enum Cause {
     ModuleNotLowered {
         uri: String,
     },
+    /// An import of a module of the program's own (its name is not one of
+    /// Qt's) that nothing describes: neither a description of its types nor
+    /// the import path has it, so what the names it brings are is not known.
+    ProgramModule {
+        uri: String,
+    },
     /// An import of a module of Qt's that Ljós's API has nothing of yet,
     /// with what it lacks.
     NoLjosApi {
@@ -568,6 +574,11 @@ impl fmt::Display for Cause {
             Cause::ModuleNotLowered { uri } => {
                 write!(f, "it imports `{uri}`, which is not lowered yet")
             }
+            Cause::ProgramModule { uri } => write!(
+                f,
+                "it imports `{uri}`, a module of the program's own, not one of Qt's: \
+                 neither a description of its types (`ljostypes.json`) nor the import path has it"
+            ),
             Cause::NoLjosApi { uri, missing } => write!(
                 f,
                 "it imports `{uri}`, which is not lowered yet: Ljós's API has no {missing} yet"
