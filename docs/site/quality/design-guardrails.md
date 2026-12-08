@@ -22,7 +22,7 @@ Prose guidelines are easy to overlook, so Ljós turns its design rules into exec
 
 On Ljós, `import Ljos.Design` is built in and requires no extra files in your project. Its colours follow the system colour scheme and contrast preference automatically:
 
-```qml
+```ljos
 import Ljos.Ui
 import Ljos.Controls
 import Ljos.Design
@@ -100,7 +100,7 @@ Severity reflects how certain the check is that a user is hurt:
 
 If you intentionally keep code that triggers a Warning, add a `// ljos-allow(<code>): <reason>` comment on the same line, the line above, or the first line of the enclosing QML object:
 
-```qml
+```ljos
 import Ljos.Ui
 
 Item {
@@ -126,7 +126,7 @@ Every finding reports the rule code, the item's accessible role, name, and locat
 
 Consider a component with three common issues: a literal grey text colour that fails contrast (`color-text-contrast` and `color-literal`), an icon-only button without an accessible name or tooltip (`a11y-unnamed-icon-button` and `a11y-icon-button-no-tooltip`), and a dynamic label inside a bounded row with no elide mode (`text-unbounded-dynamic`):
 
-```qml
+```ljos
 // Bad: triggers color-text-contrast, color-literal, a11y-unnamed-icon-button,
 // a11y-icon-button-no-tooltip, and text-unbounded-dynamic
 import Ljos.Ui
@@ -174,7 +174,7 @@ ApplicationWindow {
 
 To fix these findings, bind surfaces and text to `palette` roles (or `Ljos.Design` tokens), set `elide` and a conditional `ToolTip` on the bounded label (`text-elided-hidden`), and give the icon-only button `text`, `display: AbstractButton.IconOnly`, and a `ToolTip` that appears on hover and keyboard focus:
 
-```qml
+```ljos
 // Good: passes both ljos check and ljos audit across the full matrix
 import Ljos.Ui
 import Ljos.Controls

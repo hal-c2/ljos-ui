@@ -98,7 +98,7 @@ Architectural additions are gated on concrete measurements rather than built spe
 
 Tests locate interactive elements by accessible role and name. An item that a test cannot find is also invisible to a screen reader, so a failing test points directly to an accessibility bug:
 
-```qml
+```ljos
 import Ljos.Ui
 import Ljos.Controls
 import Ljos.Core

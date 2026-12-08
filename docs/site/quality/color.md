@@ -70,7 +70,7 @@ Dark mode is not an inverted light mode:
 
 With `import Ljos.Design`, the `Colors` singleton adapts automatically to the system colour scheme and contrast setting:
 
-```qml
+```ljos
 import Ljos.Ui
 import Ljos.Design
 
@@ -97,7 +97,7 @@ Text must stand out against its background across every colour scheme and contra
 - Large text (`limits::LARGE_TEXT_PX` at 24 px, or `limits::LARGE_BOLD_TEXT_PX` at 18.66 px bold with `limits::BOLD_WEIGHT`) requires at least **3:1** (`limits::LARGE_TEXT_CONTRAST`), with APCA advice at `limits::APCA_LARGE_LC`.
 - Disabled controls and logos are exempt.
 
-```qml
+```ljos
 // Good: palette.base and palette.text are paired to pass contrast in every scheme
 import Ljos.Ui
 import Ljos.Controls
@@ -126,7 +126,7 @@ ApplicationWindow {
 
 Interactive boundaries, text field frames, checkbox and switch indicators, slider grooves and handles, focus rings, and icon-only button icons that your application draws must have at least **3:1** contrast (`limits::NONTEXT_CONTRAST`, APCA `limits::APCA_NONTEXT_LC`) against adjacent pixels.
 
-```qml
+```ljos
 import Ljos.Ui
 import Ljos.Controls
 import Ljos.Core
@@ -155,7 +155,7 @@ ApplicationWindow {
 
 Never distinguish control states (such as online/offline or checked/unchecked) by hue or tint alone. Pair colour changes with a label, icon, or shape change so users with colour-vision deficiency or greyscale displays can tell the states apart by at least 3:1:
 
-```qml
+```ljos
 import Ljos.Ui
 import Ljos.Controls
 import Ljos.Layout
@@ -202,7 +202,7 @@ ApplicationWindow {
 - **`color-translucent-surface`:** Popups, menus, and dialogs must be opaque (alpha at least `limits::SURFACE_MIN_ALPHA`, `0.95`) or blurred so background content does not bleed through and compete with the popup's text.
 - **`color-surface-merge`:** An open popup must stand apart from the surface behind it through a colour step (at least `limits::SURFACE_MIN_DELTA_E` in OKLab), a border, or a shadow.
 
-```qml
+```ljos
 import Ljos.Ui
 import Ljos.Controls
 import Ljos.Core
@@ -240,7 +240,7 @@ ApplicationWindow {
 - **`color-semantic-hue`:** Do not paint destructive controls or error states green (`limits::hue::GREEN`) or confirmation controls red (`limits::hue::RED`). Use red for destructive actions and green for confirmations.
 - **`color-accent-weight`:** Keep the accent colour under `limits::hue::ACCENT_MAX_SHARE` (about 10 % of the window) and highlight at most one primary button (`limits::hue::PRIMARY_BUTTONS_MAX`) per surface:
 
-```qml
+```ljos
 import Ljos.Ui
 import Ljos.Controls
 import Ljos.Layout

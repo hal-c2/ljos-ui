@@ -43,7 +43,7 @@ Never use a visible duration below `limits::motion::MIN_VISIBLE_MS` (`50 ms`), w
 - **Grow from the trigger (`motion-origin`):** Set `transformOrigin` on a `Menu`, `Popup`, or `ToolTip` toward the button that opened it (for example, `Popup.TopLeft`). Modal dialogs stay centred.
 - **Use interruptible animations:** `Behavior` and `SpringAnimation` retarget smoothly when the user acts mid-animation. Keep springs well damped (damping ratio at least `limits::motion::SPRING_MIN_DAMPING_RATIO`, no bounce on controls or panels), and do not use springs for colour or opacity.
 
-```qml
+```ljos
 import Ljos.Ui
 import Ljos.Controls
 import Ljos.Core
@@ -191,7 +191,7 @@ ApplicationWindow {
 
 Animating `height` triggers `motion-layout-property` and relayouts the window on every frame. Instead, clip the container and animate `y` on the inner item:
 
-```qml
+```ljos
 import Ljos.Ui
 import Ljos.Controls
 import Ljos.Core
