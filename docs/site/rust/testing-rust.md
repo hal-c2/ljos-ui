@@ -161,7 +161,7 @@ Item {
 Headless tests run against isolated, in-process stand-ins for every platform service:
 
 - **Home directory isolation.** `Platform` resolves standard directories through `PathEnv::for_process`, which automatically gives every Rust test binary (any binary under `target/*/deps`, or any run guarded by `LJOS_GUARD_HOME`) a fresh temporary directory for `HOME` and XDG paths. `Settings` and `LocalStorage` in tests never read or write the developer's real home directory.
-- **Service stand-ins.** A headless `Engine` uses an in-memory clipboard, records URLs passed to `App.openUrlExternally` and badge counts passed to `Platform::set_badge_number` without touching the desktop, fails network fetches with `FetchError::NoNetwork` unless `set_fetcher` is called, and uses `NoSensors` unless the test installs `FakeSensors`. Without a display host, `Screen` reports a single 800×800 screen and `Qt.application` is active.
+- **Service stand-ins.** A headless `Engine` uses an in-memory clipboard, records URLs passed to `App.openUrlExternally` and badge counts passed to `Platform::set_badge_number` without touching the desktop, fails network fetches with `FetchError::NoNetwork` unless `set_fetcher` is called, and uses `NoSensors` unless the test installs `FakeSensors`. Without a display host, `Screen` reports a single 800×800 screen and `App` is active.
 
 ## Driving input and accessibility with `TestWindow`
 
