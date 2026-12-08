@@ -82,6 +82,10 @@ Works like Erlang's Table Viewer (`app_objects` with `models` and `model`). List
 - **Bindings** profiles bindings and signal handlers while recording (`app_frames` with `bindings`), sorting them by total time, own time, run count or longest run, and lists any binding loops the reactive graph broke at start-up.
 - **Growth** samples each component's live instances and bytes across frames (`app_frames` with `growth`) and highlights in red any component whose instance count rose at least twice and never fell—helping you spot objects left behind when a dialog closes or a page pops, alongside `mark` and `since_mark` on the Objects page.
 
+### Modules
+
+Lists what `app_modules` answers: the shared runtime a program built with `--dylib` runs on, each module library it has loaded (Lottie, 3D, media and the like) with its file, its build's set id, how long opening, checking and registering it took and, on Linux, how much memory it maps; and the modules it could still load. The page asks when you open it, and again when the application logs that it loaded a module; it never asks on a timer. A program linked into one file says so instead.
+
 ### Audit
 
 Runs the live design and accessibility audit (`app_audit`) on demand when you press **Run audit**. Findings are grouped by rule code (such as `color-text-contrast` or `layout-offscreen`) with links to the item and the fix. Interactive checks that move focus, press `Escape` or toggle controls are kept behind an explicit switch so opening the Audit page never disturbs your application's state unasked.

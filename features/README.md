@@ -584,7 +584,7 @@ builds them and sets `LJOS_DYLIB_PROGRAMS_OUT` kept each program, named by its f
 | `When two copies of the set's program run headless until both are idle` | both started with `--headless`, no display, no session bus and no `LD_LIBRARY_PATH`, and waited for until the scheduler has run none of either's threads for 1.5 s (`/proc/<pid>/task/*/schedstat`), longer than the second after its first frame at which the shell gives freed heap back; then each one's mapping of the runtime is read from `/proc/<pid>/smaps` and both are stopped |
 | `Then each copy maps the set's runtime and is counted only part of its pages` | each maps the runtime from the set's `lib/`, and its `Pss` there is less than its `Rss`: the pages are shared, not read twice |
 | `Then a program built on the facade without --dylib needs no library of Ljós's or of Rust's to start` | `packed_log` (`LJOS_PACKED_LOG_BIN`), linked as the bundle links a static program, needs no `libljos*` and no `libstd-*` |
-| `Given a program built with "--dylib"` | a set the scenario's files are laid out into by `When the program loads`, with those flags and `--with lottie`, so that the set carries `lib/ljos/libljos_lottie.so` |
+| `Given a program built with "--dylib"` | a set the scenario's files are laid out into by `When the program loads`, with those flags and `--with lottie`, so that the set carries `lib/ljos/libljos_lottie.so`; with `--inspector` too, the program serves the inspector |
 | `Given a program built with "--dylib" that has loaded "uri"` | the same, laid out from QML of the steps' own that imports the module in an item of a `Loader`, run until it is idle with the module loaded; the QML lets the item go 200 ms after it starts. Only `Qt.labs.lottieqt` has such QML |
 | `Given the file "lib/…" is removed` | the set's file is removed once it is laid out, before the program runs |
 | `Given "lib/…" is replaced by the same module from another build` | the module library's header gets another set id once the set is laid out: what a build from other sources, flags or compiler carries |
@@ -596,6 +596,9 @@ builds them and sets `LJOS_DYLIB_PROGRAMS_OUT` kept each program, named by its f
 | `Then no file under "dir" is mapped by the program` | no file below that directory of the set is in `/proc/<pid>/maps` |
 | `Then loading fails with "text"` | the program ended unsuccessfully, and its errors have the text |
 | `Then the program used no CPU time while idle` | the scheduler ran none of its threads while it was left alone; a failure names each thread that ran, how often and for how long, and what the program logged |
+| `When an agent calls the inspector tool "tool"` | the program, built with `--inspector`, runs with `LJOS_MCP=inspect` and `LJOS_MCP_DIR` its own directory; once its token is there the tool is called with no arguments through `ljos attach` (`LJOS_BIN`), and the answer kept |
+| `Then the answer lists "uri" with its library path, its runtime build and how long it took to load` | the answer's `modules` has one whose `uris` hold the URI, with a `path` under `lib/ljos/`, the runtime's `set_id` and a `load_ms` |
+| `Then the answer lists the runtime itself with its build` | the answer's `runtime` has a `path` under `lib/` naming `libljos_dylib` and a hex `set_id` |
 
 ### A user's directory (`hot-reload/user-qml.feature`; all `@ljos-only`)
 
@@ -656,6 +659,7 @@ leaves items out fails rather than check part of them.
 | Step | Meaning |
 |---|---|
 | `When the application is observed` | the observer opens on the application, in a window of its own |
+| `When the program is observed` | the observer opens on the set's program (`Given a program built with "--dylib --inspector"…`, `@desktop`), through the token its inspector wrote, in a window of its own; the observer steps below drive it |
 | `When the observer's window is W by H pixels` | its window is given that size, as a window manager or a page holding it would |
 | `When the observer's "locator" is clicked` | once the observer shows it |
 | `When the observer's last shown "locator" is clicked` | of what it finds drawn whole inside its window, the last in reading order (in a list that follows its end, the newest row in view), once there is one |

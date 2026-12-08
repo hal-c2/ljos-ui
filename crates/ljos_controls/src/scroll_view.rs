@@ -6,10 +6,13 @@
 //! view (`ScrollBar.vertical`), where the style declares them, and follow
 //! that Flickable ([`crate::scroll_bar`]).
 //!
-//! A `TextArea` that is the one item of a view fills it: as wide as the
-//! view while it wraps and no narrower while it does not, no lower than
-//! the view, whatever size it was given, and the view follows its cursor (the TextArea documentation's
-//! "Scrollable TextArea"; `features/controls/text-area-in-scroll-view.feature`).
+//! A `TextArea` that is the one item of a view is attached to its
+//! Flickable ([`crate::text_area::attach`]): it fills the view, as wide as
+//! the view while it wraps and no narrower while it does not, no lower
+//! than the view, the view follows its cursor, and its background stays
+//! where the view is (the TextArea documentation's "Scrollable TextArea";
+//! `features/controls/text-area-in-scroll-view.feature`,
+//! `features/controls/text-area-flickable.feature`).
 //!
 //! Documentation: doc.qt.io/qt-6/qml-qtquick-controls-scrollview.html.
 //! What the documentation leaves open (which keys scroll, what the
@@ -22,14 +25,11 @@ use std::rc::Rc;
 use ljos_a11y::accesskit::Role as AkRole;
 use ljos_a11y::{NodeData, Role};
 use ljos_engine::{
-    Cx, Engine, EngineError, LjosObject, LjosType, MetaRef, ObjectId, Rect, Value, WriteKind,
-    ljos_impl,
+    Cx, Engine, EngineError, LjosObject, LjosType, MetaRef, ObjectId, Value, WriteKind, ljos_impl,
 };
 use ljos_quick::keys::{KeyItem, key, register_key_item};
 use ljos_quick::{AccessibleAction, AccessibleItem, register_accessible_item};
-use ljos_quick::{
-    Flickable, Item, KeyEvent, TextEditor, flickable, is_item, place, set_parent_item,
-};
+use ljos_quick::{Flickable, Item, KeyEvent, flickable, is_item, set_parent_item};
 
 use crate::containers::Pane;
 use crate::control::{Control, no_key};
@@ -250,7 +250,7 @@ impl ScrollView {
             && let [area] = e.untrack(|| items_in(e, obj)).as_slice()
             && is_a::<TextArea>(e, *area)
         {
-            fill_with_text_area(e, f, *area)?;
+            crate::text_area::attach(e, f, *area, crate::text_area::Content::View)?;
         }
 
         raise_bars(e, obj)?;
@@ -266,103 +266,6 @@ impl ScrollView {
             }
         })?;
         Ok(())
-    }
-}
-
-/// Sizes a TextArea to the Flickable a view made for it, and keeps its
-/// cursor in view. The view owns the size of the area it scrolls, as a
-/// layout owns its items' sizes, so a size the area declares or a script
-/// assigns does not take it out of the view's hands.
-fn fill_with_text_area(e: &Engine, f: ObjectId, area: ObjectId) -> Result<(), EngineError> {
-    // Qt 6.11: the view sizes the area again only when the Flickable's
-    // size or the size the area asks for changes, so a size given in
-    // between stands until then, and turning wrapping on leaves an area
-    // wider than the view as wide.
-    e.effect_in(area, move |e| {
-        let (width, height) = (num(e, f, Item::WIDTH.index), num(e, f, Item::HEIGHT.index));
-        let (implicit_width, implicit_height) = (
-            num(e, area, Item::IMPLICIT_WIDTH.index),
-            num(e, area, Item::IMPLICIT_HEIGHT.index),
-        );
-        e.untrack(|| {
-            // A wrapping area asks for the width of its wrapped lines,
-            // which would never let them wrap wider.
-            let wraps = num(e, area, TextEditor::WRAP_MODE.index) as i32 != 0;
-            let width = if wraps {
-                width
-            } else {
-                width.max(implicit_width)
-            };
-            // Placed rather than assigned: a binding the author gave the
-            // size stays, as it does in Qt, and gives its value again
-            // when it next runs.
-            for (prop, v) in [
-                (Item::WIDTH.index, width),
-                (Item::HEIGHT.index, height.max(implicit_height)),
-            ] {
-                crate::util::check(
-                    e,
-                    "the size of a text area",
-                    place(e, area, prop, Value::Real(v)),
-                );
-            }
-        });
-    })?;
-    // Only the cursor moving scrolls: the user scrolling away from it
-    // does not bring it back.
-    e.effect_in(area, move |e| {
-        let Value::Rect(cursor) = e.read(area, TextEditor::CURSOR_RECTANGLE.index) else {
-            return;
-        };
-        e.untrack(|| follow_cursor(e, f, area, &cursor));
-    })?;
-    Ok(())
-}
-
-/// Scrolls `f` the least that shows `cursor` of `area` with the area's
-/// padding around it, as far as the content goes.
-fn follow_cursor(e: &Engine, f: ObjectId, area: ObjectId, cursor: &Rect) {
-    let axes = [
-        (
-            Item::X.index,
-            Flickable::CONTENT_X.index,
-            Item::WIDTH.index,
-            Flickable::CONTENT_WIDTH.index,
-            TextEditor::LEFT_PADDING.index,
-            TextEditor::RIGHT_PADDING.index,
-            cursor.x,
-            cursor.x + cursor.width,
-        ),
-        (
-            Item::Y.index,
-            Flickable::CONTENT_Y.index,
-            Item::HEIGHT.index,
-            Flickable::CONTENT_HEIGHT.index,
-            TextEditor::TOP_PADDING.index,
-            TextEditor::BOTTOM_PADDING.index,
-            cursor.y,
-            cursor.y + cursor.height,
-        ),
-    ];
-    for (horizontal, (at, position, view, content, before, after, lo, hi)) in
-        [true, false].into_iter().zip(axes)
-    {
-        let offset = num(e, area, at);
-        let lo = offset + lo - num(e, area, before);
-        let hi = offset + hi + num(e, area, after);
-        let (now, view) = (num(e, f, position), num(e, f, view));
-        let wanted = if lo < now {
-            lo
-        } else if hi > now + view {
-            hi - view
-        } else {
-            continue;
-        };
-        let end = (num(e, f, content) - view).max(0.0);
-        let to = wanted.clamp(0.0, end);
-        if to != now {
-            flickable::scroll(e, f, horizontal, to);
-        }
     }
 }
 

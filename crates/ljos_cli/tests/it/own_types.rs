@@ -1446,31 +1446,6 @@ const NOT_YET: &[(&str, &str)] = &[
         "QtQuick.Shortcut.sequences",
         "one sequence here, a list to Qt",
     ),
-    // `TextArea.flickable`, which puts a text area in a Flickable.
-    (
-        "QtQuick.Templates.TextArea",
-        "`TextArea.flickable` is not there",
-    ),
-    (
-        "QtQuick.Controls.TextArea",
-        "`TextArea.flickable` is not there",
-    ),
-    (
-        "QtQuick.Controls.Basic.TextArea",
-        "`TextArea.flickable` is not there",
-    ),
-    (
-        "QtQuick.Controls.Fusion.TextArea",
-        "`TextArea.flickable` is not there",
-    ),
-    (
-        "QtQuick.Controls.Material.TextArea",
-        "`TextArea.flickable` is not there",
-    ),
-    (
-        "QtQuick.Controls.Universal.TextArea",
-        "`TextArea.flickable` is not there",
-    ),
     // The header delegates, which Qt's table gives no default property
     // although the TableViewDelegate they are built on has one.
     (

@@ -96,7 +96,9 @@ pub use module_header::{
     RUNTIME_SYMBOL, RuntimeHeader, SetId, UriList, hex as set_id_hex,
 };
 mod module_loader;
-pub use module_loader::{LOG_CATEGORY as MODULES_LOG_CATEGORY, LoadedModule, RuntimeLibrary};
+pub use module_loader::{
+    LOG_CATEGORY as MODULES_LOG_CATEGORY, LoadedModule, MappedSize, RuntimeLibrary,
+};
 mod number;
 mod number_slot;
 mod object;
