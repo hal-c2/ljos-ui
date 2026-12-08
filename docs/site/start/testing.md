@@ -133,7 +133,7 @@ ljos render . --entry Main.ljos --size 300x200 --settle 500 --out shot.png
 
 ## Gherkin behaviour scenarios
 
-In addition to `tst_*.qml`, Ljós uses Gherkin `.feature` files (run with `cucumber` through `crates/ljos_bdd`) to specify user-visible application behaviour.
+Alongside TypeScript tests and `tst_*.ljos` (or Qt's `tst_*.qml`) files, Ljós also uses Gherkin `.feature` files (run with `cucumber` through `crates/ljos_bdd`) to specify user-visible application behaviour.
 
 ### How scenarios address the UI
 
