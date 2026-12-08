@@ -175,6 +175,7 @@ Feature: Checking the scripts of a file written in Ljós's API
           function grow(by: real): real { return Math.max(level, by) }
           function rename() { name = grow(2); root.level = name.length; level = name.toUpperCase() }
           PointerArea { onClicked: root.width = root.name }
+          Accessible.name: "Gauge"
         }
         """
       When the files are checked
@@ -838,6 +839,7 @@ Feature: Checking the scripts of a file written in Ljós's API
           onWidthChanged: level = width
           function scaled(values: readonly real[]): readonly real[] { return values.map((value) => value * 2) }
           PointerArea { onClicked: level = parent.width }
+          Accessible.name: "Gauge"
         }
         """
       When the files are checked
@@ -878,6 +880,7 @@ Feature: Checking the scripts of a file written in Ljós's API
           Tap { onSingleTapped: taps = taps + 1 }
           Tap { onDoubleTapped: { taps = 0 } }
           Tap { onTapped: (eventPoint, button) => { last = button } }
+          Accessible.name: "Pad"
         }
         """
       When the files are checked
@@ -894,6 +897,7 @@ Feature: Checking the scripts of a file written in Ljós's API
           id: button
           property int taps: 0
           Tap { onTapped: button.taps = button.taps + 1 }
+          Accessible.name: "Pad"
         }
         """
       When the files are checked
@@ -910,6 +914,7 @@ Feature: Checking the scripts of a file written in Ljós's API
           property string s: ""
           Tap { onTapped: (eventPoint, button) => { s = button } }
           Tap { onSingleTapped: s = button }
+          Accessible.name: "Pad"
         }
         """
       When the files are checked
