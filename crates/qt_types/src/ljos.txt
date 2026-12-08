@@ -1399,6 +1399,7 @@ module Ljos.Ui
 	ViewTransition QtQuick.ViewTransition
 	Wheel Ljos.Ui.Wheel
 	Window QtQuick.Window
+	WindowContainer QtQuick.WindowContainer
 	WindowModality Ljos.Ui.WindowModality
 	WindowState Ljos.Ui.WindowState
 	WindowType Ljos.Ui.WindowType
