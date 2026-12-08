@@ -777,12 +777,12 @@ Caret and selection geometry come from Parley's `Cursor`/`Selection`. Parley's `
 - groups with their own transforms (anchor, position joined or split, scale, rotation, opacity, skew);
 - rect (rounded), ellipse, path, star and polygon;
 - fill (non-zero or even-odd), stroke (caps, joins, miter, dashes), and linear and radial gradients with opacity stops and a highlight;
-- trim paths, simultaneous and sequential;
+- trim paths, simultaneous and sequential (in the shapes' order), reaching the shapes of the groups before them, measured in each shape's own coordinates, and cutting what a stroke before them draws as well;
 - keyframes with per-component bezier easing, holds, the `e` values of older files, and curved motion paths;
 - layer in and out points;
 - markers.
 
-DECISION: a hold keyframe holds, as the format says. Qt 6.11.2 does not hold it, so that scenario is `@qt-diverges`. A layer's out point is exclusive, and the composition's last frame is drawn just before `op`. `quality` is kept but changes nothing. Strokes and radial gradients under a non-uniform scale use the mean scale.
+DECISION: a hold keyframe holds, as the format says. Qt 6.11.2 does not hold it, so that scenario is `@qt-diverges`. A layer's out point is exclusive, and the composition's last frame is drawn just before `op`. `quality` is kept but changes nothing. Strokes and radial gradients under a non-uniform scale use the mean scale. DECISION: every shape of a layer is built and cut by its modifiers before any style paints, as the format says modifiers apply to the shapes before them in their scope and its groups; Qt 6.11.2 cuts each shape on its own when a trim runs them as one path, so that scenario is `@qt-diverges` (`features/lottie/lottie-trim.feature`).
 
 **Not built yet:**
 - masks and track mattes (a matte's source layer is hidden, and a warning says so);
