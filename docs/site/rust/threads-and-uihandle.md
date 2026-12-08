@@ -37,7 +37,7 @@ From QML, scripts send requests with the built-in `fetch`, which goes through th
 {"activity": "Walk to the lighthouse"}
 ```
 
-```qml group=act
+```ljos group=act
 import Ljos.Ui
 import Ljos.Core
 
