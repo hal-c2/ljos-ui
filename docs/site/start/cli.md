@@ -49,7 +49,7 @@ ljos run --watch --mcp=inspect,input,mutate Main.ljos -- -style Basic
 
 ## `ljos check`
 
-Compiles projects without opening a window and reports compiler errors, warnings, accessibility lints, internationalisation lints and design rule findings. Every diagnostic line ends with its rule code in brackets (such as `[invalid-assignment]` or `[a11y-unnamed-interactive]`). `ljos check` exits with status `1` when any error is reported and `0` otherwise (`--port` exits with `0` unless `--deny-missing` is passed and something is missing).
+Compiles projects without opening a window and reports compiler errors, warnings, accessibility lints, internationalisation lints and design rule findings. Every diagnostic line ends with its rule code in brackets (such as `[invalid-assignment]` or `[a11y-unnamed-interactive]`). `ljos check` exits with status `1` when any error is reported and `0` otherwise (`--port` exits with `1` when a path is not a directory or the ledger cannot be read, or, with `--deny-missing`, when something is missing; `0` otherwise).
 
 ```sh
 ljos check [OPTIONS] <DIRS>...
@@ -68,7 +68,7 @@ ljos check [OPTIONS] <DIRS>...
 - `--json`: Emit the `--port` report as JSON.
 - `--deny-missing`: Exit with status `1` if `--port` finds any unsupported or dropped APIs.
 - `--ledger <FILE>`: Path to `ledger/qtquick.toml` (auto-detected from the working directory by default).
-- `--limit <N>`: Works with `--port` only: list at most `<N>` missing items per module.
+- `--limit <N>`: Works with `--port`'s text report only (`--json` lists every item): list at most `<N>` missing items per module.
 - `--tsc`: Give the scripts to TypeScript as well, with Ljós's syntax compiled away, and report its findings at their place in your files. Runs `deno check`, or the `tsc` that `LJOS_TSC` names. See [Editor setup](./editors.md#checking-with-typescript-itself).
 - `--project <DIR>`: The project root, under which `.ljos/` holds the declarations of its `.lts` modules (default: the nearest directory upward with a `tsconfig.json`).
 - `--reaches`: Instead of checking, print the modules a build of the one directory reaches from its root, as `reaches QtQuick, QtQuick.Controls`: the ones `mise run bundle` builds in. A `needs` line follows, as `needs network, regex` or `needs nothing`: the features of `ljos` (`network`, `regex`, `markdown`) the program needs for what it reaches, which `mise run bundle` turns on. Then the style the project was compiled for (`style: Basic`, or `carries every style`) and, for a build that shakes, the style files it carries. Last, the files beside the sources the build leaves out because nothing it reaches names them, as `leaves out img/old.png, fonts/title.ttf` or `leaves out no files`, or `carries every file` for a build that does not shake. When it leaves any out, a line follows for each path computed with nothing of it written out, which names nothing the build can see, as `computed: Main.qml:4:27 may name a file the build leaves out (--keep keeps it)`; a path whose written parts bound it (`"img/" + name + ".png"`) keeps what they bound (`img/*.png`). `--root <NAME>` names the root (default: `Main`), each `--keep <PATTERN>` a file the build keeps whatever reaches it (`pages/*.qml`, `img/*.png`), whose own reach counts too, `--shake <none|modules|types>` how it shakes (default: `types`), and each `--keep-style <STYLE>` a style it carries whole.
@@ -111,7 +111,7 @@ formatted Main.ljos
 
 ## `ljos migrate`
 
-Rewrites files written in Qt's QML into Ljós's own API (`ljos migrate [OPTIONS] <PATHS>...`). Each file it lowers whole is renamed `.ljos`, along with the imports and `qmldir` lines that name it; the edits are the same ones `ljos run --compat=lower` applies as a file loads. A `.ts` module that uses `match` or `is` is renamed `.lts`, and `tsconfig.json` is written or extended so stock TypeScript reads it. Each path may be a file or a directory (every `.qml` file below it).
+Rewrites files written in Qt's QML into Ljós's own API (`ljos migrate [OPTIONS] <PATHS>...`). Each file it lowers whole is renamed `.ljos`, along with the imports and `qmldir` lines that name it; the edits are the same ones `ljos run --compat=lower` applies as a file loads. When `<Name>.ljos` is already there, the file is lowered where it is and keeps its `.qml` name, and a `kept` line says so. A `.ts` module that uses `match` or `is` is renamed `.lts`, and `tsconfig.json` is written or extended so stock TypeScript reads it. Each path may be a file or a directory (every `.qml` file below it).
 
 A file `ljos migrate` cannot lower whole is kept as it was (it still runs as written), with a line saying why: `kept <file>:<line>:<column>: <why>`. The last line reports `N files, M lowered, K kept`. Exits with status `0` when every file was read (a kept file is not a failure), or `2` when a file could not be read or written (the others are still handled) or when the program's types could not be read (then nothing is done). See [Bringing existing QML](../language/porting-from-qt.md).
 
@@ -142,7 +142,8 @@ Loads a `.ljos` or `.qml` file without a window (`ljos audit <FILE> [OPTIONS]`),
 - `--size <WxH>`: Window size in logical pixels; without it, uses the root's own size (`800x600` for any side left at `0`).
 - `--theme <FILE>`: Read `Ljos.Design` roles from `<FILE>` instead of the nearest `theme.json`.
 - `--settle <MS>`: Application time in virtual milliseconds before the audit (default: `500`).
-- `--act <BOOL>`: Also focus each stop, press Escape, toggle controls and open popups, which runs the file's own handlers (default: `true`). Pass `--act=false` when handlers reach outside the app (files or the network).
+- `--act <BOOL>`: Also focus each stop, press Escape, toggle controls and open popups, which runs the file's own handlers (default: `true`). `--act=false` skips those actions, and with them the handlers they would run; the file's startup handlers (`Component.onCompleted`) still run as it loads.
+- `--max-findings <N>`: List at most `<N>` findings and end the report with `(K more not shown)`. The summary line and the exit status still count every finding, so a scene with an error exits with `1` whatever `<N>` is.
 - `--json`: Emit the report as JSON, matching the object returned by the inspector's `app_audit` tool.
 
 ### Example
