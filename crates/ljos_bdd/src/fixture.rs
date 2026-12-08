@@ -578,43 +578,6 @@ fn jpeg(width: u32, height: u32, rgb: [u8; 3]) -> Result<Vec<u8>, String> {
     Ok(out)
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn a_png_starts_with_the_png_signature() {
-        let bytes = image_file("a.png", 4, 2, "#ff0000").unwrap();
-        assert_eq!(&bytes[..8], b"\x89PNG\r\n\x1a\n");
-    }
-
-    #[test]
-    fn a_jpeg_starts_with_the_jpeg_marker() {
-        let bytes = image_file("a.JPG", 8, 8, "#0000ff").unwrap();
-        assert_eq!(&bytes[..3], [0xff, 0xd8, 0xff]);
-    }
-
-    #[test]
-    fn a_pdf_has_a_page_of_each_size_and_a_cross_reference_table() {
-        let bytes = pdf(&[(300.0, 200.0), (150.5, 400.0)], "#ff0000").unwrap();
-        let text = String::from_utf8(bytes).unwrap();
-        assert!(text.starts_with("%PDF-1.4"));
-        assert!(text.contains("/Count 2"));
-        assert!(text.contains("/MediaBox [0 0 150.5 400]"));
-        let xref: usize = text.lines().rev().nth(1).unwrap().parse().unwrap();
-        assert!(text[xref..].starts_with("xref"));
-        assert!(pdf(&[], "#ff0000").is_err());
-        assert!(pdf(&[(0.0, 1.0)], "#ff0000").is_err());
-    }
-
-    #[test]
-    fn other_formats_and_bad_colours_are_refused() {
-        assert!(image_file("a.gif", 1, 1, "#000000").is_err());
-        assert!(image_file("a.png", 1, 1, "red").is_err());
-        assert!(image_file("a.png", 0, 1, "#000000").is_err());
-    }
-}
-
 /// Of a TrueType font's glyphs, how many have an outline, and how many
 /// there are: read from its `loca` table, where an empty glyph is one whose
 /// offset is the next one's. A font cut to some characters keeps every
@@ -659,4 +622,41 @@ pub fn glyphs_drawn(font: &[u8]) -> Result<(usize, usize), String> {
         }
     }
     Ok((drawn, glyphs))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_png_starts_with_the_png_signature() {
+        let bytes = image_file("a.png", 4, 2, "#ff0000").unwrap();
+        assert_eq!(&bytes[..8], b"\x89PNG\r\n\x1a\n");
+    }
+
+    #[test]
+    fn a_jpeg_starts_with_the_jpeg_marker() {
+        let bytes = image_file("a.JPG", 8, 8, "#0000ff").unwrap();
+        assert_eq!(&bytes[..3], [0xff, 0xd8, 0xff]);
+    }
+
+    #[test]
+    fn a_pdf_has_a_page_of_each_size_and_a_cross_reference_table() {
+        let bytes = pdf(&[(300.0, 200.0), (150.5, 400.0)], "#ff0000").unwrap();
+        let text = String::from_utf8(bytes).unwrap();
+        assert!(text.starts_with("%PDF-1.4"));
+        assert!(text.contains("/Count 2"));
+        assert!(text.contains("/MediaBox [0 0 150.5 400]"));
+        let xref: usize = text.lines().rev().nth(1).unwrap().parse().unwrap();
+        assert!(text[xref..].starts_with("xref"));
+        assert!(pdf(&[], "#ff0000").is_err());
+        assert!(pdf(&[(0.0, 1.0)], "#ff0000").is_err());
+    }
+
+    #[test]
+    fn other_formats_and_bad_colours_are_refused() {
+        assert!(image_file("a.gif", 1, 1, "#000000").is_err());
+        assert!(image_file("a.png", 1, 1, "red").is_err());
+        assert!(image_file("a.png", 0, 1, "#000000").is_err());
+    }
 }
