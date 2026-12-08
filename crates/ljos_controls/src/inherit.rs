@@ -91,7 +91,7 @@ use crate::text_field::TextField;
 use crate::util::{author_set, check, warn};
 use crate::window::{ApplicationWindow, Window};
 use ljos_quick::palette::{
-    FUSION_ROLES, Look as PaletteLook, ROLE_COUNT, ROLES, Role, group_props, role_props,
+    Look as PaletteLook, ROLE_COUNT, ROLES, Role, Style as PaletteStyle, group_props, role_props,
 };
 
 use crate::popup::Popup;
@@ -1668,7 +1668,7 @@ fn look_now(engine: &Engine) -> PaletteLook {
     if !plain.look_kept.replace(true) {
         let kept = engine.effect(|e| {
             let look = PaletteLook {
-                fusion: style_roles(e).is_some(),
+                style: palette_style(e),
                 dark: palette_is_dark(e),
             };
             let was = e.extension::<PlainItems>().look.replace(Some(look));
@@ -1681,7 +1681,7 @@ fn look_now(engine: &Engine) -> PaletteLook {
     // An effect put off until a batch ends has not run yet.
     let look = plain.look.get().unwrap_or_else(|| {
         engine.untrack(|| PaletteLook {
-            fusion: style_roles(engine).is_some(),
+            style: palette_style(engine),
             dark: palette_is_dark(engine),
         })
     });
@@ -1748,9 +1748,21 @@ fn palette_is_dark(engine: &Engine) -> bool {
 /// type, not the style's, so an application that makes nothing else keeps
 /// Basic's colours.
 fn style_roles(engine: &Engine) -> Option<&'static [Role; ROLE_COUNT]> {
-    engine
-        .uses_module("QtQuick.Controls.Fusion")
-        .then_some(&FUSION_ROLES)
+    let style = palette_style(engine);
+    (style != PaletteStyle::Basic).then(|| style.roles())
+}
+
+/// Which style's colours the application's palettes read: Ljós's own
+/// draws its highlight otherwise than Basic (#1018), so a list's highlight
+/// drawn with `palette` reads as its controls' does.
+fn palette_style(engine: &Engine) -> PaletteStyle {
+    if engine.uses_module("QtQuick.Controls.Fusion") {
+        PaletteStyle::Fusion
+    } else if engine.uses_module("Ljos.Controls") {
+        PaletteStyle::Ljos
+    } else {
+        PaletteStyle::Basic
+    }
 }
 
 fn take_role_back(engine: &Engine, obj: ObjectId, prop: PropIndex) -> Result<(), EngineError> {
@@ -1767,12 +1779,13 @@ fn take_role_back(engine: &Engine, obj: ObjectId, prop: PropIndex) -> Result<(),
 #[cfg(test)]
 mod tests {
     use super::*;
+    use ljos_quick::palette::{FUSION_ROLES, LJOS_ROLES};
 
     #[test]
     fn only_an_enabled_accent_is_the_systems() {
         assert_eq!(ROLES[ACCENT].name, "accent");
         let picked = Color::from_rgba8(0xaf, 0x52, 0xde, 255);
-        for roles in [&ROLES, &FUSION_ROLES] {
+        for roles in [&ROLES, &FUSION_ROLES, &LJOS_ROLES] {
             for dark in [false, true] {
                 assert_eq!(
                     style_colour(roles, ACCENT, dark, true, Some(picked)),
