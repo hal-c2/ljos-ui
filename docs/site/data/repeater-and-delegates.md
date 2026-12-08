@@ -101,7 +101,7 @@ Watch out for two behaviours with `DelegateChooser`:
 
 ## Creating non-visual objects with Instantiator
 
-An `Instantiator` (`Ljos.Models`) creates one `QtObject` (or any non-visual or visual object) per row of its `model`. It provides `model`, `delegate`, `count`, `active`, `object` (the first object created), `objectAt(row)`, and the `objectAdded` signal.
+An `Instantiator` (`Ljos.Models`) creates one `Object` (or any non-visual or visual object) per row of its `model`. It provides `model`, `delegate`, `count`, `active`, `object` (the first object created), `objectAt(row)`, and the `objectAdded` signal.
 
 ```ljos
 pragma Scripts: JavaScript
