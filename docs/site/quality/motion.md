@@ -125,7 +125,7 @@ A component can also gate its own motion. Its file then says what it does under 
 ```ljos
 import Ljos.Ui
 import Ljos.Core
-import Ljos.Controls.Basic
+import Ljos.Controls
 
 ApplicationWindow {
     width: 360
