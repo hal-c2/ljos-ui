@@ -54,25 +54,40 @@ Import `QtQuick.Effects` to add shadows, blurs and colour adjustments:
 - **`RectangularShadow`**: draws a soft-edged rectangle behind sibling items placed after it. It takes its own bounds, shifts them by `offset`, grows them by `spread`, rounds them by `radius`, and blurs the edge over `blur` pixels in `color` (defaults: `blur: 10`, `spread: 0`, `radius: 0`, `color: "#000000"`, `offset: 0, 0`). <!-- check: the RectangularShadow painting rule is marked @ljos-only -->
 - **`MultiEffect`**: draws its `source` item with `brightness`, `contrast`, `saturation`, `colorization` / `colorizationColor`, `blurEnabled` / `blur` / `blurMax` / `blurMultiplier`, `shadowEnabled` (and `shadowOpacity`, `shadowBlur`, `shadowHorizontalOffset`, `shadowVerticalOffset`, `shadowColor`) and alpha masking (`maskEnabled`, `maskSource`, `maskThresholdMin`, `maskThresholdMax`, `maskInverted`). Note that `MultiEffect` does not hide its `source` item—the source is still drawn in its own place unless you hide it or use `ShaderEffectSource`. <!-- check: the MultiEffect painting rule is marked @ljos-only -->
 
-```qml
-import QtQuick
-import QtQuick.Effects
+```ljos
+import Ljos.Ui
 
 Item {
-    width: 200; height: 120
+    width: 200
+    height: 120
 
     RectangularShadow {
-        x: 50; y: 30; width: 100; height: 60
-        blur: 12; spread: 2; radius: 8
+        x: 50
+        y: 30
+        width: 100
+        height: 60
+        blur: 12
+        spread: 2
+        radius: 8
         offset.y: 4
         color: "#60000000"
     }
 
     Rectangle {
-        x: 50; y: 30; width: 100; height: 60; radius: 8
+        x: 50
+        y: 30
+        width: 100
+        height: 60
+        radius: 8
         gradient: Gradient {
-            GradientStop { position: 0; color: "#ffffff" }
-            GradientStop { position: 1; color: "#c0d8f0" }
+            GradientStop {
+                position: 0
+                color: "#ffffff"
+            }
+            GradientStop {
+                position: 1
+                color: "#c0d8f0"
+            }
         }
     }
 }
