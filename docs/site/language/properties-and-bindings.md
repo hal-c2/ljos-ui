@@ -84,7 +84,7 @@ Enumeration properties such as `Text.align` or `ScrollBar.policy` accept enum ke
 For sequences, `unknown` and `list<T>` behave differently:
 
 - An `unknown` property holding a JavaScript array or object stores the script's own reference. Calling `xs.push(4)` or mutating `box.n = 2` mutates it in place without emitting a property change signal.
-- A `list<T>` property (`list<int>`, `list<string>`, `list<var>`, `list<QtObject>`) owns its sequence. Assigning or binding an array to a `list<T>` copies the array and any nested arrays or objects inside it. Calling `numbers.push(3)` or assigning `numbers[0] = 9` mutates the property itself, emits its change signal, and leaves any binding on the list property in place. On a `readonly property list<string>`, calling `push` throws a `TypeError`.
+- A `list<T>` property (`list<int>`, `list<string>`, `list<Object>`) owns its sequence. Assigning or binding an array to a `list<T>` copies the array and any nested arrays or objects inside it. Calling `numbers.push(3)` or assigning `numbers[0] = 9` mutates the property itself, emits its change signal, and leaves any binding on the list property in place. On a `readonly property list<string>`, calling `push` throws a `TypeError`.
 
 ## Reactive bindings and `bind`
 

@@ -95,7 +95,7 @@ Card 1.0 Card.ljos
 
 Note that `qmldir` directives `depends`, `import`, `optional import`, `prefer`, `plugin`, and `typeinfo` are not implemented yet.
 
-When resolving a relative URL with `Qt.resolvedUrl(path)` or loading an asset from a component, Ljós resolves the address against the file where the call or component is written, following RFC 3986 (removing `.` and `..` segments and keeping a trailing slash on directory paths).
+When resolving a relative URL with `url(path)` or loading an asset from a component, Ljós resolves the address against the file where the call or component is written, following RFC 3986 (removing `.` and `..` segments and keeping a trailing slash on directory paths).
 
 A `url` property keeps a relative address as it is written, as in Qt 6. What uses it resolves it from its own file. So `Avatar { source: "red.png" }`, written in `Main.ljos` for an `Avatar` of `Ljos/Components/`, makes the component's `Image` look for `Ljos/Components/red.png`. Resolve the address where you write it, with `url("red.png")` (`Ljos.Core`; `Qt.resolvedUrl("red.png")` in Qt's QML), so that it names the file beside `Main.ljos`. A component that hands a `url` on to its items can say this in its documentation.
 
@@ -142,7 +142,7 @@ A singleton is created lazily the first time a file reads it. By default, one in
 
 ## Native Rust modules and `ljostypes.json`
 
-Applications can expose native Rust types to `.ljos` and `.qml` files using `#[derive(LjosObject)]`, `#[ljos_impl]`, and `ljos::module!`. Properties declared on a Rust type are `final`, and `QtObject` is its implied base type (`objectName`).
+Applications can expose native Rust types to `.ljos` and `.qml` files using `#[derive(LjosObject)]`, `#[ljos_impl]`, and `ljos::module!`. Properties declared on a Rust type are `final`, and `Object` is its implied base type (`objectName`).
 
 During ahead-of-time compilation, `TypeOracle` resolves types from three sources:
 
