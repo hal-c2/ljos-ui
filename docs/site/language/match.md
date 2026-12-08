@@ -257,6 +257,7 @@ Rectangle {
     Accessible.name: t`Next step`
     activeFocusOnTab: true
     Keys.onSpacePressed: action = Access.next("undetermined")
+    Keys.onReturnPressed: action = Access.next("undetermined")
     border.color: palette.highlight
     border.width: activeFocus ? 2 : 0
 

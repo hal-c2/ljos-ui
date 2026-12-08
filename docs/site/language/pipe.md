@@ -88,6 +88,7 @@ Rectangle {
     Accessible.name: t`Double the level`
     activeFocusOnTab: true
     Keys.onSpacePressed: level |> (shown = % * 2)
+    Keys.onReturnPressed: level |> (shown = % * 2)
     border.color: palette.highlight
     border.width: activeFocus ? 2 : 0
 
@@ -186,13 +187,14 @@ Rectangle {
     Accessible.name: t`Double 12`
     activeFocusOnTab: true
     Keys.onSpacePressed: Sizes.doubled(Promise.resolve(12)).then(text => shown = text)
+    Keys.onReturnPressed: Sizes.doubled(Promise.resolve(12)).then(text => shown = text)
     border.color: palette.highlight
     border.width: activeFocus ? 2 : 0
 
     Text {
         color: palette.windowText
         anchors.centerIn: parent
-        text: shown === "" ? "Tap me" : shown
+        text: shown === "" ? t`Tap me` : shown
     }
 
     Tap {
