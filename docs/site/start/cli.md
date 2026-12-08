@@ -111,9 +111,9 @@ formatted Main.ljos
 
 ## `ljos migrate`
 
-Rewrites files written in Qt's QML into Ljós's own API (`ljos migrate [OPTIONS] <PATHS>...`). Each file it lowers whole is renamed `.ljos`, along with the imports and `qmldir` lines that name it; the edits are the same ones `ljos run --compat=lower` applies as a file loads. When `<Name>.ljos` is already there, the file is lowered where it is and keeps its `.qml` name, and a `kept` line says so. A `.ts` module that uses `match` or `is` is renamed `.lts`, and `tsconfig.json` is written or extended so stock TypeScript reads it. Each path may be a file or a directory (every `.qml` file below it).
+Rewrites files written in Qt's QML into Ljós's own API (`ljos migrate [OPTIONS] <PATHS>...`). Each file it lowers whole is renamed `.ljos`, along with the imports and `qmldir` lines that name it; the edits are the same ones `ljos run --compat=lower` applies as a file loads. When `<Name>.ljos` is already there, the file is left as it was and counted as kept, its `kept` line names the file in the way, and the run exits with status `2`. A `.ts` module that uses `match` or `is` is renamed `.lts`, and `tsconfig.json` is written or extended so stock TypeScript reads it. Each path may be a file or a directory (every `.qml` file below it).
 
-A file `ljos migrate` cannot lower whole is kept as it was (it still runs as written), with a line saying why: `kept <file>:<line>:<column>: <why>`. The last line reports `N files, M lowered, K kept`. Exits with status `0` when every file was read (a kept file is not a failure), or `2` when a file could not be read or written (the others are still handled) or when the program's types could not be read (then nothing is done). See [Bringing existing QML](../language/porting-from-qt.md).
+A file `ljos migrate` cannot lower whole is kept as it was (it still runs as written), with a line saying why: `kept <file>:<line>:<column>: <why>`. The last line reports `N files, M lowered, K kept`. Exits with status `0` when every file was read (a kept file is not a failure), or `2` when a file could not be read or written or its `.ljos` name is taken (the others are still handled) or when the program's types could not be read (then nothing is done). See [Bringing existing QML](../language/porting-from-qt.md).
 
 ### Important options
 
