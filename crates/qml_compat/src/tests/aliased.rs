@@ -544,3 +544,51 @@ fn a_name_of_the_controls_and_more_is_taken_away() {
         "import QtQuick\nimport QtQuick.Controls.Basic\nItem { Button { } }\n",
     );
 }
+
+/// A name of the controls goes where a bare import of the controls is
+/// beside it: `C.Button` and `Button` are then one type, and the name
+/// says nothing the bare import does not.
+#[test]
+fn a_name_of_the_controls_beside_them_bare_is_taken_away() {
+    same(
+        "import QtQuick\nimport QtQuick.Controls.Basic as C\nimport QtQuick.Controls.Basic\nItem { C.Button { } Button { } }\n",
+        "import QtQuick\nimport QtQuick.Controls.Basic\nimport QtQuick.Controls.Basic\nItem { Button { } Button { } }\n",
+    );
+}
+
+/// A name of the controls goes where the lowering writes a use of them
+/// itself: the `Hover` a filling `MouseArea` gives copies its `enabled`,
+/// and the copy has no `C.` to keep.
+#[test]
+fn a_name_of_the_controls_goes_where_the_lowering_copies_a_use() {
+    same(
+        "import QtQuick\nimport QtQuick.Controls.Basic as C\nItem {\n    id: root\n    property var obj\n    MouseArea {\n        anchors.fill: parent\n        enabled: root.obj instanceof C.Button\n        cursorShape: Qt.PointingHandCursor\n        onClicked: {}\n    }\n}\n",
+        "import QtQuick\nimport QtQuick.Controls.Basic\nItem {\n    id: root\n    property var obj\n    MouseArea {\n        anchors.fill: parent\n        enabled: root.obj instanceof Button\n        cursorShape: Qt.PointingHandCursor\n        onClicked: {}\n    }\n}\n",
+    );
+}
+
+/// A line comment above an import is only that where it is not inside a
+/// block comment: a block that ends above the import stays whole.
+#[test]
+fn a_block_comment_above_an_import_taken_out_stays() {
+    assert_eq!(
+        in_ljos_api(
+            "import Ljos.Ui\n/*\n// keep this block */\nimport QtQuick as Q\nItem { transformOrigin: Q.Item.TopLeft }\n",
+            &no_locals
+        ),
+        (
+            "import Ljos.Ui\n/*\n// keep this block */\nItem { transformOrigin: Item.TopLeft }\n"
+                .to_owned(),
+            2
+        )
+    );
+    let source = "import QtQuick\n/*\n// a block */\nimport QtQuick as Q\nRectangle { Behavior on x { Q.NumberAnimation { } } }\n";
+    let Outcome::Lowered(lowered) = lower(source, &no_locals) else {
+        panic!("not lowered: {:?}", lower(source, &no_locals));
+    };
+    assert!(
+        lowered.text.contains("/*\n// a block */\n"),
+        "{}",
+        lowered.text
+    );
+}

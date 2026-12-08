@@ -22,7 +22,8 @@ use ljos_syntax::ast::{
     LjosQualifiedName, LjosTypeName,
 };
 use oxc_ast::ast::{
-    Expression, IdentifierReference, StaticMemberExpression, TSQualifiedName, TSTypeName,
+    Comment, CommentKind, Expression, IdentifierReference, StaticMemberExpression, TSQualifiedName,
+    TSTypeName,
 };
 use oxc_ast_visit::{Visit, walk};
 use qt_types::{Module, Type};
@@ -116,8 +117,9 @@ const GLOBALS: &[&str] = &[
 pub(crate) fn unalias(
     source: &str,
     document: &LjosDocument<'_>,
+    comments: &[Comment],
 ) -> Option<Result<Unaliased, Kept>> {
-    unalias_as(source, document, None)
+    unalias_as(source, document, comments, None)
 }
 
 /// `source`, a file in Ljós's API, with its imports of Qt's modules under
@@ -129,9 +131,10 @@ pub(crate) fn unalias(
 pub(crate) fn unalias_in_ljos_api(
     source: &str,
     document: &LjosDocument<'_>,
+    comments: &[Comment],
     locals: &dyn crate::Locals,
 ) -> Option<Result<(String, usize), Kept>> {
-    unalias_as(source, document, Some(locals)).map(|done| {
+    unalias_as(source, document, comments, Some(locals)).map(|done| {
         done.map(|unaliased| {
             let edits = unaliased.deletions.len();
             (unaliased.text, edits)
@@ -143,8 +146,18 @@ pub(crate) fn unalias_in_ljos_api(
 fn unalias_as(
     source: &str,
     document: &LjosDocument<'_>,
+    comments: &[Comment],
     whole: Option<&dyn crate::Locals>,
 ) -> Option<Result<Unaliased, Kept>> {
+    // Imported bare as well, the controls are named bare: `C.Button` and
+    // `Button` are one type, and a name of them says nothing more.
+    let controls_bare = document.imports.iter().any(|import| {
+        import.alias.is_none()
+            && matches!(&import.source, LjosImportSource::Module(name)
+            if modules::row(&name.to_string()).is_some_and(|row| {
+                row.under_name == modules::UnderName::Drops && row.lowers_to == Ljos::Controls
+            }))
+    });
     let mut qualifiers: Vec<Qualifier> = Vec::new();
     let mut others: Vec<(String, String)> = Vec::new();
     let mut plain: Vec<&'static Module> = Vec::new();
@@ -194,9 +207,11 @@ fn unalias_as(
         let before = source[..at].trim_end_matches([' ', '\t']);
         let before = before.strip_suffix("as")?;
         let start = before.trim_end_matches([' ', '\t']).len();
-        let controls = whole.is_none() && row.is_some_and(|row| row.lowers_to == Ljos::Controls);
+        let controls = whole.is_none()
+            && !controls_bare
+            && row.is_some_and(|row| row.lowers_to == Ljos::Controls);
         let from = import.span.start as usize;
-        let above = comments_above(source, from, &document.imports);
+        let above = comments_above(source, from, &document.imports, comments);
         if whole.is_some() {
             let statement = statement(source, from, import.span.end as usize);
             // Taken out whole, the import takes the comment that says why
@@ -275,12 +290,20 @@ fn unalias_as(
 /// The `//` lines right above the import at `from`, which say why it is
 /// there: where the first starts, and each comment from its `//` to the end
 /// of its line. None where the import does not start its line, or where no
-/// import is above them: those are the file's own (a licence).
+/// import is above them: those are the file's own (a licence). A line is
+/// one of them where the parse has a line comment start at its `//`: in a
+/// block comment, a `//` is the block's.
 fn comments_above(
     source: &str,
     from: usize,
     imports: &[LjosImport<'_>],
+    parsed: &[Comment],
 ) -> Option<(usize, Vec<Range<usize>>)> {
+    let line_comment = |at: usize| {
+        parsed
+            .binary_search_by_key(&at, |comment| comment.span.start as usize)
+            .is_ok_and(|index| parsed[index].kind == CommentKind::Line)
+    };
     let line_start = source[..from].rfind('\n').map_or(0, |at| at + 1);
     if !source[line_start..from].trim().is_empty() {
         return None;
@@ -291,7 +314,7 @@ fn comments_above(
         let above = source[..start - 1].rfind('\n').map_or(0, |at| at + 1);
         let content = source[above..start - 1].trim_end_matches('\r');
         let comment = content.trim_start();
-        if !comment.starts_with("//") {
+        if !comment.starts_with("//") || !line_comment(above + content.len() - comment.len()) {
             break;
         }
         comments.push(above + content.len() - comment.len()..above + content.len());
@@ -979,6 +1002,7 @@ impl Unaliased {
         }
         let controls = qt_types::module(Ljos::Controls.uri())?;
         let import = format!("import {}", Ljos::Controls.uri());
+        let mut named: Vec<&str> = Vec::new();
         for (range, kept) in &said {
             match kept {
                 TakenAway::Alias => {
@@ -992,11 +1016,35 @@ impl Unaliased {
                         .find(|c: char| !(c.is_ascii_alphanumeric() || c == '_'))
                         .unwrap_or(after.len())];
                     controls.type_named(name)?;
+                    named.push(name);
                 }
             }
         }
+        // A use the lowering writes itself (the `enabled` a `Hover` copies
+        // from a `MouseArea`) is bare, with no name to say again: the name
+        // would leave it naming nothing.
+        named.sort_unstable();
+        named.dedup();
+        if named
+            .iter()
+            .any(|name| bare_uses(&text, name) > bare_uses(source, name))
+        {
+            return None;
+        }
         Some(changes)
     }
+}
+
+/// How many times `text` names `name` bare: as a word of its own, not
+/// read off another (`C.Button`).
+fn bare_uses(text: &str, name: &str) -> usize {
+    let word = |c: char| c.is_ascii_alphanumeric() || c == '_' || c == '$';
+    text.match_indices(name)
+        .filter(|(at, _)| {
+            !text[..*at].ends_with(|c: char| word(c) || c == '.')
+                && !text[at + name.len()..].starts_with(word)
+        })
+        .count()
 }
 
 /// Where a name taken away is said again: the start of the edit it is in.

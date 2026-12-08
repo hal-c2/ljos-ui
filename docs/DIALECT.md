@@ -4681,12 +4681,18 @@ under a name in Ljós holds one module, and `QtQuick` is `Ljos.Ui`,
 file never had. Without the name, the lowered file is the one a person
 would write.
 
-Qt's controls are the exception: `QtQuick.Controls`, its styles and
-`QtQuick.Dialogs` lower to the one module `Ljos.Controls.Basic`, so a name
-that holds only them holds the same after: `import QtQuick.Controls as
-Controls` with `Controls.Button` is `import Ljos.Controls.Basic as Controls`
-with `Controls.Button`. The name goes as above where it also holds another
-module, or where a use is not a type of `Ljos.Controls.Basic` once lowered.
+Qt's controls are the exception: `QtQuick.Controls.Basic`,
+`QtQuick.Controls` in a program whose style is Basic, and `QtQuick.Dialogs`
+lower to the one module `Ljos.Controls.Basic`, so a name that holds only
+them holds the same after: `import QtQuick.Controls as Controls` with
+`Controls.Button` is `import Ljos.Controls.Basic as Controls` with
+`Controls.Button`. The name goes as above where it also holds another
+module, where a use is not a type of `Ljos.Controls.Basic` once lowered,
+where the controls are imported bare as well (`Button` and `C.Button` are
+then one type), or where the lowering writes a use of them itself (a
+`Hover` that copies a `MouseArea`'s `enabled`). Another style's controls
+(`QtQuick.Controls.Material`) are a module Ljós's API has nothing of yet,
+and keep the file, as below.
 
 That says the same only where nothing else in the file is or would be what
 `Name` is, so these keep the file, and say where: a type the file names
