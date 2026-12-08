@@ -59,8 +59,9 @@ ljos_quick3d_physics = { path = "../ljos_quick3d_physics" }
 ljos_timeline = { path = "../ljos_timeline" }
 ljos_folderlistmodel = { path = "../ljos_folderlistmodel" }
 ljos_positioning = { path = "../ljos_positioning" }
-# The runner shows every format an Image reads, PDF documents too.
-ljos_quick = { path = "../ljos_quick", features = ["pdf"] }
+# The runner shows every format an Image reads, PDF documents too, and
+# reads every pattern and Markdown document.
+ljos_quick = { path = "../ljos_quick", features = ["pdf", "regex", "markdown"] }
 # `ljos shaders`: `.ljsh` artifacts made at build time.
 ljos_shader = { path = "../ljos_shader", features = ["compile"] }
 ljos_media = { path = "../ljos_media" }

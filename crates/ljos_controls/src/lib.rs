@@ -118,7 +118,7 @@ pub use style::is_style_url;
 pub use swipe_delegate::{SwipeDelegate, SwipeDelegateAttached, SwipeDelegateSwipe};
 pub use swipe_view::{SwipeView, SwipeViewAttached};
 pub use tab_bar::{TabBar, TabBarAttached, TabButton};
-pub use text_area::TextArea;
+pub use text_area::{TextArea, TextAreaAttached};
 pub use text_field::TextField;
 pub use tooltip::{ToolTip, ToolTipAttached};
 pub use tumbler::{Tumbler, TumblerAttached};
@@ -147,6 +147,9 @@ const CONTROLS: [&str; 6] = [
     // with Basic's look for the controls it does not draw yet.
     "QtQuick.Controls.macOS",
 ];
+
+/// The module every style of [`CONTROLS`] but Basic is built on.
+const BASIC_MODULE: &str = "QtQuick.Controls.Basic";
 
 /// Registers `QtQuick.Templates`, `QtQuick.Controls` and
 /// `QtQuick.Controls.Basic`, and `Window` in `QtQuick`. Call it after
@@ -258,6 +261,7 @@ fn register_natives(engine: &Engine) {
     }
     scroll_bar::register(engine);
     scroll_view::register(engine);
+    text_area::register(engine);
     for meta in [
         TextField::static_meta(),
         TextArea::static_meta(),
@@ -321,6 +325,15 @@ fn register_styles(
             "QtQuick.Controls.macOS" => MACOS,
             _ => BASIC,
         };
+        // A style is Basic where it draws nothing of its own, as Qt's
+        // qmldir of each says with an import of Basic. Said as an import,
+        // not only as Basic's files under the style's name, a table of the
+        // types (`qt_types`) gives the style what the table that describes
+        // Basic has: Qt's, where it is there, which has controls Ljós's
+        // Basic has not yet.
+        if directory != BASIC {
+            engine.register_import(uri, BASIC_MODULE);
+        }
         // Types that have no look of their own are the templates.
         for meta in style_kit::LOOKLESS {
             engine.register_type(uri, Version::new(2, 15), MetaRef::Static(meta()));

@@ -56,8 +56,9 @@ pub struct TextEdit {
     #[ljos(notify, reset = crate::text::BASE_URL_RESET)]
     pub base_url: Url,
     /// The [`super::highlight::TextDocument`], one for as long as the
-    /// editor lives. It is made when the editor completes.
-    #[ljos(notify, readonly)]
+    /// editor lives. It is made when the editor completes. Typed, so
+    /// `textDocument.source` is a url the compiler knows of.
+    #[ljos(notify, readonly, object = "TextDocument")]
     pub text_document: Option<ObjectId>,
     /// The [`super::selection::TextSelection`]: the selection's format.
     #[ljos(notify, readonly, object = "TextSelection")]

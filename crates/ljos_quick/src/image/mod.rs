@@ -434,7 +434,8 @@ fn turn_to(e: &Engine, me: ObjectId, frame: f64) {
 }
 
 /// Qt's warning for an item: where it was declared, its type, the reason.
-/// A file that cannot be opened is said once, not once an item.
+/// A file that cannot be opened, or that a build that shakes left out, is
+/// said once, not once an item.
 fn warn(e: &Engine, me: ObjectId, reason: &LoadError) {
     let at = e.declared_at(me).unwrap_or_default();
     let name = if is_a::<BorderImage>(e, me) {
@@ -444,7 +445,7 @@ fn warn(e: &Engine, me: ObjectId, reason: &LoadError) {
     } else {
         "Image"
     };
-    if matches!(reason, LoadError::CannotOpen(_))
+    if matches!(reason, LoadError::CannotOpen(_) | LoadError::LeftOut { .. })
         && !ImageStore::of(e).first_missing(format!("{name}: {reason}"))
     {
         return;

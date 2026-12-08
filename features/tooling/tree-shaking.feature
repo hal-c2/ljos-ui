@@ -131,7 +131,7 @@ Feature: A program built from a directory carries only what its files reach
       When the files are checked
       Then the check reports:
         """
-        Main.qml:4:27: warning: this Image's source is computed; a shaken build cannot see which files it names. Write the path out or keep the files it may load (`--keep "*.png"`) [dynamic-reach]
+        Main.qml:4:27: warning: this Image's source is computed; a shaken build cannot see which files it names. Write the path out or keep the files it may load (`--keep "*.png"`); if it may be an `http:` or `https:` address, build `--with network` [dynamic-reach]
         1 files, 0 errors, 1 warnings
         """
 
@@ -146,9 +146,38 @@ Feature: A program built from a directory carries only what its files reach
       When the files are checked
       Then the check reports:
         """
-        Main.ljos:3:27: warning: this Image's source is computed; a shaken build cannot see which files it names. Write the path out or keep the files it may load (`--keep "*.png"`) [dynamic-reach]
+        Main.ljos:3:27: warning: this Image's source is computed; a shaken build cannot see which files it names. Write the path out or keep the files it may load (`--keep "*.png"`); if it may be an `http:` or `https:` address, build `--with network` [dynamic-reach]
         1 files, 0 errors, 1 warnings
         """
+
+    Scenario: A text format that is computed is a warning that says how to build Markdown in
+      Given the file "Main.qml":
+        """qml
+        import QtQuick
+        Item {
+          property int format: Text.PlainText
+          Text { text: "Hello"; textFormat: format }
+        }
+        """
+      When the files are checked
+      Then the check reports:
+        """
+        Main.qml:4:45: warning: this Text's textFormat is computed; a shaken build cannot see whether it is Markdown. Write the formats out (`textFormat: rich ? Text.MarkdownText : Text.PlainText`) or build Markdown in (`--with markdown`) [dynamic-reach]
+        1 files, 0 errors, 1 warnings
+        """
+
+    Scenario: A text format chosen between written ones is seen
+      Given the file "Main.qml":
+        """qml
+        import QtQuick
+        Item {
+          property bool rich
+          Text { text: "Hello"; textFormat: rich ? Text.MarkdownText : Text.PlainText }
+        }
+        """
+      When the author runs "ljos check ."
+      Then the command exits with status 0
+      And the command's output mentions "1 files, 0 errors, 0 warnings"
 
   Rule: A build writes down what its files reach, and one that does not shake leaves nothing out
 
@@ -348,8 +377,14 @@ Feature: A program built from a directory carries only what its files reach
       When the shaken program built for the style "Basic" starts
       Then the shaken program's errors do not mention "left out"
 
-  @backlog
-  Rule: A shaken build takes only the client and pictures its QML reaches
+  Rule: A shaken build links only the dependencies its QML reaches
+
+    The network client, the validator's regular expressions and the
+    Markdown reader are features of `ljos` (`network`, `regex`,
+    `markdown`). A shaken build turns one on only when a file it reaches
+    needs it: a network address or a request a script sends, a
+    `RegularExpressionValidator`, Markdown text. `--with` turns one on
+    by name, for what a value computed while the program runs needs.
 
     Background:
       Given the file "Main.qml":
@@ -365,12 +400,110 @@ Feature: A program built from a directory carries only what its files reach
     Scenario: A program with no network source carries no network client
       When the author runs "mise-tasks/bundle . --dry --report"
       Then the command exits with status 0
+      And the command's output mentions "needs nothing"
       And the command's output does not mention "http"
+      And the command's output does not mention "network"
 
-    Scenario: A picture no file names is left out, and a kept one stays
+    Scenario: A picture from the network links the network client
+      Given the file "Main.qml":
+        """qml
+        import QtQuick
+        Image { source: "https://example.com/logo.png"; Accessible.ignored: true }
+        """
+      When the author runs "mise-tasks/bundle . --dry"
+      Then the command exits with status 0
+      And the command's output mentions "needs network"
+      And the command's output mentions "--features network"
+
+    Scenario: A request a script sends links the network client
+      Given the file "Main.qml":
+        """qml
+        import QtQuick
+        Item {
+          property string address
+          Component.onCompleted: {
+            const request = new XMLHttpRequest()
+            request.open("GET", address)
+            request.send()
+          }
+        }
+        """
+      When the author runs "mise-tasks/bundle . --dry"
+      Then the command exits with status 0
+      And the command's output mentions "needs network"
+
+    Scenario: A validator's pattern links the regular expressions
+      Given the file "Main.qml":
+        """qml
+        import QtQuick
+        TextInput {
+          validator: RegularExpressionValidator { regularExpression: /[0-9]+/ }
+        }
+        """
+      When the author runs "mise-tasks/bundle . --dry"
+      Then the command exits with status 0
+      And the command's output mentions "needs regex"
+      And the command's output mentions "--features regex"
+
+    Scenario: A validator of numbers links no regular expressions
+      Given the file "Main.qml":
+        """qml
+        import QtQuick
+        TextInput {
+          validator: IntValidator { bottom: 0 }
+        }
+        """
+      When the author runs "mise-tasks/bundle . --dry"
+      Then the command exits with status 0
+      And the command's output mentions "needs nothing"
+      And the command's output does not mention "regex"
+
+    Scenario: Markdown text links the Markdown reader
+      Given the file "Main.qml":
+        """qml
+        import QtQuick
+        Text { text: "Hello"; textFormat: Text.MarkdownText }
+        """
+      When the author runs "mise-tasks/bundle . --dry"
+      Then the command exits with status 0
+      And the command's output mentions "needs markdown"
+      And the command's output mentions "--features markdown"
+
+    Scenario: A dependency is built in by name
+      When the author runs "mise-tasks/bundle . --dry --with network"
+      Then the command exits with status 0
+      And the command's output mentions "needs nothing"
+      And the command's output mentions "--features network"
+
+  Rule: A shaken build takes only the pictures its QML reaches
+
+    A file beside the QML (a picture, a font, a model, a shader) is
+    carried when a file the program reaches names it: a path written out
+    in a property, `Qt.resolvedUrl` or `new URL(…, import.meta.url)`, or
+    one in a string a binding or a script holds, wherever it is read. A
+    path computed while the program runs keeps the files the parts of it
+    written out bound (`"img/" + name + ".png"` keeps `img/*.png`). One
+    with nothing written out names nothing the build can see: the build
+    says where it is, `--keep` keeps the files it may name, and a
+    program that asks for a picture the build left out is told so.
+
+    Background:
       Given a 4 by 4 image file "img/used.png" filled with "#ff0000"
       And a 4 by 4 image file "img/unused.png" filled with "#00ff00"
-      And the file "Main.qml":
+
+    Scenario: A picture no file names is left out
+      Given the file "Main.qml":
+        """qml
+        import QtQuick
+        Image { source: "img/used.png" }
+        """
+      When the project is packed shaken
+      Then the pack carries the files:
+        | file         |
+        | img/used.png |
+
+    Scenario: A picture kept by name stays
+      Given the file "Main.qml":
         """qml
         import QtQuick
         Image { source: "img/used.png" }
@@ -378,8 +511,134 @@ Feature: A program built from a directory carries only what its files reach
       When the project is packed shaken keeping "img/unused.png"
       Then the pack carries the files:
         | file           |
-        | img/used.png   |
         | img/unused.png |
+        | img/used.png   |
+
+    Scenario: A picture named in a string the program holds is carried
+      Given the file "Main.qml":
+        """qml
+        import QtQuick
+        Item {
+          property var icons: ["img/used.png"]
+          Image { source: icons[0] }
+        }
+        """
+      When the project is packed shaken
+      Then the pack carries the files:
+        | file         |
+        | img/used.png |
+
+    Scenario: A picture named in a script the program imports is carried
+      Given the file "Main.qml":
+        """qml
+        import QtQuick
+        import "icons.js" as Icons
+        Image { source: Icons.used }
+        """
+      And the file "icons.js":
+        """
+        var used = "img/used.png"
+        """
+      When the project is packed shaken
+      Then the pack carries the files:
+        | file         |
+        | img/used.png |
+
+    Scenario: A picture whose path is computed is carried by the pattern its written parts make
+      Given the file "Main.qml":
+        """qml
+        import QtQuick
+        Item {
+          property string name: "unused"
+          Image { source: "img/" + name + ".png" }
+        }
+        """
+      When the project is packed shaken
+      Then the pack carries the files:
+        | file           |
+        | img/unused.png |
+        | img/used.png   |
+
+    Scenario: A picture whose path is all computed is carried only when kept
+      Given the file "Main.qml":
+        """qml
+        import QtQuick
+        Item {
+          property string name: ["img", "unused"].join("/") + ".png"
+          Image { source: name }
+        }
+        """
+      When the project is packed shaken
+      Then the pack carries no files besides its QML
+
+    Scenario: A pattern keeps every picture a computed path may name
+      Given the file "Main.qml":
+        """qml
+        import QtQuick
+        Item {
+          property string name: ["img", "unused"].join("/") + ".png"
+          Image { source: name }
+        }
+        """
+      When the project is packed shaken keeping "img/*.png"
+      Then the pack carries the files:
+        | file           |
+        | img/unused.png |
+        | img/used.png   |
+
+    Scenario: A picture a shaken build left out says how to keep it
+      Given the file "Main.qml":
+        """qml
+        import QtQuick
+        Item {
+          property string name: ["img", "unused"].join("/") + ".png"
+          Image {
+            source: name
+            onStatusChanged: if (status !== Image.Loading) Qt.quit()
+          }
+        }
+        """
+      When the project is packed shaken
+      And the packed application runs
+      Then the packed application's errors mention "img/unused.png was left out of this build: nothing reached it. Keep it with --keep"
+
+    Scenario: A program its users may change carries every picture
+      Given the file "Main.qml":
+        """qml
+        import QtQuick
+        Image { source: "img/used.png" }
+        """
+      When the project is packed for a program its users may change
+      Then the pack carries the files:
+        | file           |
+        | img/unused.png |
+        | img/used.png   |
+
+    Scenario: The build's report names the files it leaves out
+      Given the file "Main.qml":
+        """qml
+        import QtQuick
+        Image { source: "img/used.png" }
+        """
+      And the author's environment has no "MISE_ORIGINAL_CWD"
+      When the author runs "mise-tasks/bundle . --dry --list-files"
+      Then the command exits with status 0
+      And the command's output mentions "leaves out img/unused.png"
+      And the command's output does not mention "img/used.png"
+
+    Scenario: The build's report says where a path it cannot see is computed
+      Given the file "Main.qml":
+        """qml
+        import QtQuick
+        Item {
+          property string name: ["img", "unused"].join("/") + ".png"
+          Image { source: name }
+        }
+        """
+      And the author's environment has no "MISE_ORIGINAL_CWD"
+      When the author runs "mise-tasks/bundle . --dry"
+      Then the command exits with status 0
+      And the command's output mentions "computed: Main.qml:4:19 may name a file the build leaves out (--keep keeps it)"
 
   Rule: A program its users may change keeps everything
 
@@ -396,9 +655,14 @@ Feature: A program built from a directory carries only what its files reach
       Then the command exits with status 0
       And the command's output mentions "malleable: keeps every standard module"
       And the command's output mentions "carries every style"
+      And the command's output mentions "carries every file"
+      And the command's output mentions "needs markdown, network, regex"
 
     Scenario: Shaking is turned off by name
       When the author runs "mise-tasks/bundle . --dry --shake none"
       Then the command exits with status 0
       And the command's output mentions "--shake none"
       And the command's output mentions "carries every style"
+      And the command's output mentions "carries every file"
+      And the command's output mentions "needs markdown, network, regex"
+      And the command's output mentions "--features markdown,network,regex"

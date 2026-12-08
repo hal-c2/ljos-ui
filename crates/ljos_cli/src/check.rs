@@ -18,7 +18,9 @@
 //! sources to find that out.
 //!
 //! `--reaches` checks nothing: it prints the modules a build of the
-//! directory reaches from its root (`reaches`), for the bundle to build in.
+//! directory reaches from its root (`reaches`) and the dependencies of the
+//! runtime they need (`needs`), for the bundle to build in, then the style
+//! and the files beside the QML the build carries.
 
 use std::{
     collections::HashMap,
@@ -116,14 +118,17 @@ pub struct Check {
         value_name = "NAME"
     )]
     root: String,
-    /// With `--reaches`: a file (`pages/*.qml`) the build keeps whatever
-    /// reaches it, as `--keep` of the bundle; what it reaches counts too.
+    /// With `--reaches`: a file (`pages/*.qml`, `img/*.png`) the build
+    /// keeps whatever reaches it, as `--keep` of the bundle; what it
+    /// reaches counts too.
     #[arg(long, requires = "reaches", value_name = "PATTERN")]
     keep: Vec<String>,
     /// With `--reaches`: how the build shakes (`none`, `modules`, `types`,
     /// as the bundle's `--shake`; `types` when not given). After the
     /// modules it prints the style the QML was compiled for and the style
-    /// files the build carries, or `carries every style` for `none`.
+    /// files the build carries, or `carries every style` for `none`; then
+    /// the files beside the QML it leaves out (`leaves out img/old.png`),
+    /// or `carries every file` for `none`.
     #[arg(long, requires = "reaches", value_parser = ["none", "modules", "types"], value_name = "HOW")]
     shake: Option<String>,
     /// With `--reaches`: a style (`Universal`) whose files the build

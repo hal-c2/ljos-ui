@@ -105,6 +105,8 @@ impl Flow {
     }
 
     /// Replace the marker of the innermost list item, if it still has it.
+    // Only Markdown's task lists replace a marker.
+    #[cfg(feature = "markdown")]
     pub(crate) fn set_marker(&mut self, marker: &str) {
         if let Some(item) = self.ctxs.iter_mut().rev().find(|c| c.item)
             && item.marker.is_some()

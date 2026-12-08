@@ -209,6 +209,43 @@ selected() {
 if [ -n "$input" ] && [ -z "$(selected)" ]; then
   die "features:run: no feature file matches ${asked:-the paths given} (--input $input)"
 fi
+# A set on the shared runtime (runtime-modules.feature) is a release build of
+# the whole toolkit, and of each module library beside it: far longer than a
+# scenario's deadline, and nothing a scenario is about. They are built here,
+# before the ledger starts, as CI's features-build job builds them, so that a
+# scenario that lays out a program of its own only relinks it. A set named
+# by LJOS_DYLIB_SET, or programs by LJOS_DYLIB_PROGRAMS, are built already.
+# Which scenarios a tag or name filter keeps is the runner's to say, not
+# this script's: a filtered run builds nothing here, and a runtime-modules
+# scenario it keeps builds what it needs itself, as it did before.
+filtered=''
+for a in ${args[@]+"${args[@]}"}; do
+  case "$a" in -t | --tags | -n | --name) filtered=1 ;; esac
+done
+if [ "${LJOS_BDD_BACKEND:-ljos}" != qt ] && [ -z "$filtered" ]; then
+  wants_set='' wants_programs=''
+  while IFS= read -r f; do
+    [ -n "$f" ] || continue
+    if grep -qsF 'a set laid out by the bundle with "--dylib"' "$f"; then wants_set=1; fi
+    if grep -qsF 'a program built with "--dylib"' "$f"; then wants_programs=1; fi
+  done < <(selected)
+  sets="$(checkout_dir features)/sets"
+  if [ -n "$wants_set" ] && [ -z "${LJOS_DYLIB_SET:-}" ]; then
+    echo "features: laying out the set the scenarios read, before they start"
+    # The set's directory names its program, which the scenarios call <set>.
+    mise-tasks/bundle examples/packed-app/qml --dylib --out "$sets/packed-app" ||
+      die "features: the bundle could not lay out the set (mise-tasks/bundle examples/packed-app/qml --dylib)"
+    export LJOS_DYLIB_SET="$sets/packed-app"
+  fi
+  if [ -n "$wants_programs" ] && [ -z "${LJOS_DYLIB_PROGRAMS:-}" ]; then
+    echo "features: building the runtime and the module libraries the scenarios' programs link, before they start"
+    # As each scenario builds its program (crates/ljos_bdd/src/author/set.rs, MODULE_LIBRARIES):
+    # the same flags make the same runtime and module libraries, which the scenario reuses.
+    mise-tasks/bundle examples/packed-app/qml --dylib --with lottie --out "$sets/packed-app-modules" ||
+      die "features: the bundle could not build the module libraries (mise-tasks/bundle examples/packed-app/qml --dylib --with lottie)"
+  fi
+fi
+
 desktop=
 if [ "${LJOS_BDD_BACKEND:-ljos}" != qt ]; then
   while IFS= read -r f; do

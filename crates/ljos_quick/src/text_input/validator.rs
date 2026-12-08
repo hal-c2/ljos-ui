@@ -10,14 +10,22 @@
 //! `qml-qtquick-regularexpressionvalidator.html`) and the cases
 //! `features/text-input/validator.feature` checks on qml6. Numbers are read
 //! in the C locale: `locale` is kept and not used.
+//!
+//! The pattern engines are the `regex` feature. A build whose QML reaches no
+//! `RegularExpressionValidator` leaves them out (docs/research/14-tree-shaking.md
+//! S5); there a pattern that is set anyway accepts everything and says, once
+//! per pattern, how to build them in.
 
 use std::cell::RefCell;
 use std::fmt;
 use std::rc::Rc;
 
 use ljos_engine::{Engine, LjosObject, LogLevel, ObjectId, QtObject, Value, ljos_impl};
+#[cfg(feature = "regex")]
 use regex_automata::hybrid::dfa::{Cache, DFA};
+#[cfg(feature = "regex")]
 use regex_automata::util::syntax;
+#[cfg(feature = "regex")]
 use regex_automata::{Anchored, Input, MatchKind};
 
 use crate::enums::EnumTable;
@@ -124,6 +132,7 @@ impl Default for DoubleValidator {
 impl DoubleValidator {}
 
 /// A pattern made into something that judges texts.
+#[cfg(feature = "regex")]
 enum Matcher {
     /// A regular pattern: one automaton gives every verdict.
     Plain(Box<(DFA, Cache)>),
@@ -135,6 +144,11 @@ enum Matcher {
         relaxed: Box<(DFA, Cache)>,
     },
 }
+
+/// Without the pattern engines no pattern is ever compiled, so there is no
+/// matcher to hold.
+#[cfg(not(feature = "regex"))]
+enum Matcher {}
 
 /// A compiled pattern, kept until the pattern changes.
 #[derive(Default)]
@@ -358,6 +372,7 @@ pub fn validate_double(
 }
 
 /// Compiles a JavaScript pattern so that it has to match the whole text.
+#[cfg(feature = "regex")]
 fn compile(source: &str, flags: &str) -> Option<Matcher> {
     if let Some((dfa, cache)) = automaton(source, flags) {
         return Some(Matcher::Plain(Box::new((dfa, cache))));
@@ -389,6 +404,7 @@ fn compile(source: &str, flags: &str) -> Option<Matcher> {
 }
 
 /// The anchored automaton of a pattern the `regex` crates take.
+#[cfg(feature = "regex")]
 fn automaton(source: &str, flags: &str) -> Option<(DFA, Cache)> {
     let dfa = DFA::builder()
         .configure(DFA::config().match_kind(MatchKind::All))
@@ -408,6 +424,7 @@ fn automaton(source: &str, flags: &str) -> Option<(DFA, Cache)> {
 /// what `expr` does: an assertion it cannot check always holds, and a
 /// back-reference, like anything else only backtracking can do, matches
 /// any text.
+#[cfg(feature = "regex")]
 fn relax(expr: &fancy_regex::Expr, buf: &mut String) {
     use fancy_regex::{Assertion, Expr};
     let group = |child: &Expr, buf: &mut String| {
@@ -463,6 +480,7 @@ fn relax(expr: &fancy_regex::Expr, buf: &mut String) {
 }
 
 /// What a matcher says of `text`.
+#[cfg(feature = "regex")]
 fn judge(matcher: &mut Matcher, text: &str) -> Option<Validation> {
     match matcher {
         Matcher::Plain(plain) => {
@@ -486,6 +504,7 @@ fn judge(matcher: &mut Matcher, text: &str) -> Option<Validation> {
 
 /// Walks the text through the pattern's automaton: a dead state means no
 /// text starting like this one matches.
+#[cfg(feature = "regex")]
 fn run(dfa: &DFA, cache: &mut Cache, text: &str) -> Option<Validation> {
     let input = Input::new(text).anchored(Anchored::Yes);
     let mut state = dfa.start_state_forward(cache, &input).ok()?;
@@ -502,6 +521,27 @@ fn run(dfa: &DFA, cache: &mut Cache, text: &str) -> Option<Validation> {
         Validation::Intermediate
     })
 }
+
+/// Without the pattern engines no pattern compiles.
+#[cfg(not(feature = "regex"))]
+fn compile(_source: &str, _flags: &str) -> Option<Matcher> {
+    None
+}
+
+#[cfg(not(feature = "regex"))]
+fn judge(matcher: &mut Matcher, _text: &str) -> Option<Validation> {
+    match *matcher {}
+}
+
+/// Why a pattern did not compile: the pattern itself, or a build that left
+/// the engines out.
+const NOT_COMPILED: &str = if cfg!(feature = "regex") {
+    "is not a pattern Ljós can compile"
+} else {
+    "cannot be compiled: this build left out regular expressions, as none of its QML \
+     reached a RegularExpressionValidator. Build them in with --with regex (the feature \
+     `regex` of `ljos`)"
+};
 
 fn validate_regex(engine: &Engine, validator: ObjectId, text: &str) -> Validation {
     let pattern = engine.read(
@@ -529,28 +569,30 @@ fn validate_regex(engine: &Engine, validator: ObjectId, text: &str) -> Validatio
     }) else {
         return Validation::Acceptable;
     };
-    let mut slot = slot.borrow_mut();
-    if !slot
+    let kept = slot
+        .borrow()
         .as_ref()
-        .is_some_and(|c| c.source == source && c.flags == flags)
-    {
+        .is_some_and(|c| c.source == source && c.flags == flags);
+    if !kept {
         let matcher = compile(&source, &flags);
-        if matcher.is_none() {
-            engine.log(
-                LogLevel::Warning,
-                CATEGORY,
-                format!(
-                    "RegularExpressionValidator: /{source}/{flags} is not a pattern Ljós can \
-                     compile; it accepts everything"
-                ),
-            );
-        }
-        *slot = Some(Compiled {
+        let warning = matcher.is_none().then(|| {
+            format!(
+                "RegularExpressionValidator: /{source}/{flags} {NOT_COMPILED}; it accepts \
+                 everything"
+            )
+        });
+        *slot.borrow_mut() = Some(Compiled {
             source,
             flags,
             matcher,
         });
+        // Told once the pattern is kept and no longer held: what hears it
+        // may validate with this validator again.
+        if let Some(warning) = warning {
+            engine.log(LogLevel::Warning, CATEGORY, warning);
+        }
     }
+    let mut slot = slot.borrow_mut();
     match slot.as_mut().and_then(|c| c.matcher.as_mut()) {
         Some(matcher) => judge(matcher, text).unwrap_or(Validation::Acceptable),
         None => Validation::Acceptable,
@@ -651,11 +693,13 @@ mod tests {
         }
     }
 
+    #[cfg(feature = "regex")]
     fn regex(source: &str, flags: &str, text: &str) -> Validation {
         let mut matcher = compile(source, flags).expect("the pattern compiles");
         judge(&mut matcher, text).expect("the automaton runs")
     }
 
+    #[cfg(feature = "regex")]
     #[test]
     fn a_pattern_has_to_match_the_whole_text() {
         assert_eq!(regex("b+", "", "bb"), Acceptable);
@@ -671,6 +715,7 @@ mod tests {
         assert_eq!(regex("[0-9]{3}", "", "1234"), Invalid);
     }
 
+    #[cfg(feature = "regex")]
     #[test]
     fn a_regular_pattern_needs_no_backtracking() {
         assert!(matches!(compile("[a-c]+x", ""), Some(Matcher::Plain(..))));
@@ -680,6 +725,7 @@ mod tests {
         ));
     }
 
+    #[cfg(feature = "regex")]
     #[test]
     fn look_around_decides_acceptance_and_typing_can_still_be_refused() {
         assert_eq!(regex(r"^(?!\s*$).+", "", "a"), Acceptable);
@@ -695,6 +741,7 @@ mod tests {
         assert_eq!(regex(r"\bab\b", "", "ab"), Acceptable);
     }
 
+    #[cfg(feature = "regex")]
     #[test]
     fn a_back_reference_matches_what_its_group_did() {
         assert_eq!(regex(r"(a+)-\1", "", "aa-aa"), Acceptable);
@@ -702,8 +749,79 @@ mod tests {
         assert_eq!(regex(r"(a+)-\1", "", "b"), Invalid);
     }
 
+    #[cfg(feature = "regex")]
     #[test]
     fn a_pattern_neither_engine_takes_is_none() {
         assert!(compile(r"(a", "").is_none());
+    }
+
+    /// A shaken build whose QML reached no RegularExpressionValidator, given
+    /// a pattern anyway, accepts every text and says, once per pattern, how
+    /// to build the engines in (docs/research/14-tree-shaking.md S5).
+    #[cfg(not(feature = "regex"))]
+    #[test]
+    fn a_pattern_a_build_left_out_accepts_everything_and_says_how_to_build_it_in() {
+        let engine = Engine::new();
+        let validator = engine
+            .create_native(
+                RegularExpressionValidator {
+                    regular_expression: Value::from("b+"),
+                    ..Default::default()
+                },
+                None,
+            )
+            .expect("a validator");
+        // What the engines would call invalid and intermediate too.
+        for text in ["bb", "a", ""] {
+            assert_eq!(validate(&engine, validator, text), Acceptable, "{text:?}");
+        }
+        let told: Vec<_> = engine
+            .take_log()
+            .into_iter()
+            .filter(|entry| entry.category == CATEGORY)
+            .collect();
+        assert_eq!(told.len(), 1, "once per pattern: {told:?}");
+        assert_eq!(told[0].level, LogLevel::Warning);
+        let message = &told[0].message;
+        for part in [
+            "/b+/",
+            "left out regular expressions",
+            "--with regex",
+            "accepts everything",
+        ] {
+            assert!(message.contains(part), "{part:?} in {message:?}");
+        }
+    }
+
+    /// What hears the warning may judge a text with the same validator, as
+    /// a form that checks its fields on a warning might: the pattern is
+    /// not held while it is told of.
+    #[cfg(not(feature = "regex"))]
+    #[test]
+    fn what_hears_a_left_out_pattern_may_validate_with_it() {
+        let engine = Engine::new();
+        let validator = engine
+            .create_native(
+                RegularExpressionValidator {
+                    regular_expression: Value::from("b+"),
+                    ..Default::default()
+                },
+                None,
+            )
+            .expect("a validator");
+        let judged = Rc::new(std::cell::RefCell::new(Vec::new()));
+        let weak = engine.downgrade();
+        let into = Rc::clone(&judged);
+        engine.add_log_listener(move |entry| {
+            if entry.category != CATEGORY {
+                return;
+            }
+            if let Some(engine) = weak.upgrade() {
+                into.borrow_mut().push(validate(&engine, validator, "a"));
+            }
+        });
+        assert_eq!(validate(&engine, validator, "bb"), Acceptable);
+        // Told once: the pattern was kept before it was told of.
+        assert_eq!(*judged.borrow(), [Acceptable]);
     }
 }

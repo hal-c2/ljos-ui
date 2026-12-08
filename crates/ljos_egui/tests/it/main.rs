@@ -7,6 +7,7 @@ mod drop;
 mod graft;
 mod image;
 mod keys;
+mod painter_change;
 #[cfg(feature = "quick3d")]
 mod scene3d;
 mod scripts;

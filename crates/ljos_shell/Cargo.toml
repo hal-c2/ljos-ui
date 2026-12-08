@@ -30,10 +30,10 @@ ljos_media = { path = "../ljos_media", optional = true, default-features = false
 ljos_webengine = { path = "../ljos_webengine", optional = true }
 # Only with `webrtc`: Ljos.WebRtc, registered beside the other modules.
 ljos_webrtc = { path = "../ljos_webrtc", optional = true }
-# The HTTP fetcher, and (below, off Android) the desktop's own clipboard
-# and dialogs, which only the shell's loop installs; the other hosts keep
-# the in-process ones.
-ljos_platform = { path = "../ljos_platform", features = ["http"] }
+# The HTTP fetcher (`network`), and (below, off Android) the desktop's own
+# clipboard and dialogs, which only the shell's loop installs; the other
+# hosts keep the in-process ones.
+ljos_platform = { path = "../ljos_platform" }
 egui.workspace = true
 # The loop is the shell's own (ARCHITECTURE.md §7.3): winit through
 # ljos_host, egui's input translation and its painters. Not in the
@@ -169,7 +169,7 @@ ndk-context = { workspace = true, optional = true }
 libc.workspace = true
 
 [features]
-default = ["standard", "media", "media-audio", "media-camera"]
+default = ["standard", "network", "regex", "markdown", "media", "media-audio", "media-camera"]
 # The standard modules (QtQml, QtQuick, QtQuick.Controls and its styles)
 # registered on the Engine the shell makes, as `ljos::engine()` registers
 # them. A shaken build (docs/research/14-tree-shaking.md) leaves it off and
@@ -177,6 +177,18 @@ default = ["standard", "media", "media-audio", "media-camera"]
 # registration (the `modules.rs` `ljos::build` writes): the shell naming
 # every part would keep every type's code in the binary.
 standard = []
+# The network client (ureq on rustls) the shell installs as the fetcher:
+# what an `https:` picture, font or XMLHttpRequest reads. A shaken build
+# whose QML reaches no address on the network leaves it off
+# (docs/research/14-tree-shaking.md S5), and a request then fails with an
+# error that names `--with network`.
+network = ["ljos_platform/http"]
+# RegularExpressionValidator's pattern engines and the Markdown reader
+# (ljos_quick's features of those names). On by default here, so that a
+# program on the shell alone keeps them; the facade turns them on with its
+# `standard`, and a shaken build only when its QML reaches them.
+regex = ["ljos_quick/regex"]
+markdown = ["ljos_quick/markdown"]
 # The Android shell (src/android.rs): the application on a thread of its
 # own, lent a surface by each activity. Only does anything on Android.
 android = ["ljos_host/android", "dep:android-activity", "dep:ndk", "dep:log", "dep:raw-window-handle", "dep:android_logger", "dep:accesskit_android", "dep:ndk-context"]
@@ -203,7 +215,7 @@ eframe = ["dep:eframe"]
 # compiled QML and applies every save. Links the compiler (run only once
 # the user has a file), and no overlay, `top` or inspector. Has the
 # standard modules whole: a user's file may name any of their types.
-user-qml = ["standard", "dep:ljos_dev"]
+user-qml = ["standard", "network", "regex", "markdown", "dep:ljos_dev"]
 # Dev hot reload: `Setup::watch` compiles a directory of QML, watches it
 # and applies every save to the running application, with the error
 # overlay and `top` drawn over it.

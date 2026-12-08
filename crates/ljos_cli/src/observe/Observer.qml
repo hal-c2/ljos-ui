@@ -1354,15 +1354,34 @@ ApplicationWindow {
                             truncated: r.truncated === true,
                             status: r.state || "",
                             hasStatus: r.state !== undefined,
-                            work: window.ms(r.work_us),
-                            wakeups: typeof r.wakeups === "number" ? String(r.wakeups) : "",
+                            // A worker's work is its script's time, counted
+                            // while bindings are recorded.
+                            work: window.ms(r.work_us !== undefined ? r.work_us : r.script_us),
+                            wakeups: typeof r.wakeups === "number" ? String(r.wakeups)
+                                     : typeof r.wakes === "number" ? String(r.wakes) : "",
                             detail: r.kind === "timer"
                                     ? "every " + r.interval_ms + " ms" + (r.repeat ? ", repeats" : "")
-                                    // Threads of one name are told apart by their id.
-                                    : r.locator || r.thread_name || (r.tid !== undefined ? "tid " + r.tid : ""),
+                                    : r.kind === "worker" ? workerDetail(r)
+                                    // A worker's thread names the worker; threads
+                                    // of one name are told apart by their id.
+                                    : r.worker || r.locator || r.thread_name || (r.tid !== undefined ? "tid " + r.tid : ""),
                             handle: r.handle === undefined ? "" : r.handle,
                             pickable: r.handle !== undefined
                         }
+                    }
+
+                    // A worker: its script, its inbox, and its heap once
+                    // measured (never shown as 0 before).
+                    function workerDetail(r) {
+                        var parts = [r.source.split("/").pop(),
+                                     "inbox " + r.inbox.depth + "/" + r.inbox.capacity]
+                        if (r.inbox.refused > 0)
+                            parts.push(r.inbox.refused + " refused")
+                        if (typeof r.heap_bytes === "number")
+                            parts.push(window.bytes(r.heap_bytes) + " heap")
+                        if (r.faults > 0)
+                            parts.push(r.faults + " faults")
+                        return parts.join(" · ")
                     }
 
                     function differs(a, b) {
@@ -1447,7 +1466,7 @@ ApplicationWindow {
                         }
                         Repeater {
                             model: [["All", ""], ["Threads", "thread"], ["Timers", "timer"],
-                                    ["Animations", "animation"], ["Owners", "owner"]]
+                                    ["Animations", "animation"], ["Workers", "worker"], ["Owners", "owner"]]
                             delegate: Button {
                                 required property var modelData
                                 text: modelData[0]

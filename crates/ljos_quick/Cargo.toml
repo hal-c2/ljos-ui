@@ -18,6 +18,17 @@ shader-compile = ["ljos_shader/compile"]
 # a rasteriser and font readers of its own. Off, a PDF source is an
 # unsupported format, as in a Qt without its PDF plugin.
 pdf = ["dep:hayro"]
+# RegularExpressionValidator's pattern engines (regex-automata and
+# fancy-regex). Off, a pattern compiles to nothing and the validator accepts
+# everything, saying how to build them in. Not a default: so many crates
+# depend on this one with its defaults that only a feature off by default
+# can be left out, and the facade's `standard` turns it on
+# (docs/research/14-tree-shaking.md S5).
+regex = ["dep:regex-automata", "dep:fancy-regex"]
+# Markdown in Text and TextEdit, read by ljos_text. Off, Markdown is shown as
+# the plain text it is written in, with a warning. Not a default, for the
+# same reason as `regex`.
+markdown = ["ljos_text/markdown"]
 
 [dependencies]
 ljos_a11y = { path = "../ljos_a11y" }
@@ -42,11 +53,12 @@ tiff.workspace = true
 slotmap.workspace = true
 # The scene's maps of items, looked up many times a frame: no SipHash.
 rustc-hash.workspace = true
-# RegularExpressionValidator: a DFA says whether a text can still become a
-# match (Intermediate), which a backtracking matcher cannot.
-regex-automata.workspace = true
-# Decides acceptance of a pattern with look-around or back-references.
-fancy-regex.workspace = true
+# RegularExpressionValidator (`regex`): a DFA says whether a text can still
+# become a match (Intermediate), which a backtracking matcher cannot.
+regex-automata = { workspace = true, optional = true }
+# Decides acceptance of a pattern with look-around or back-references
+# (`regex`).
+fancy-regex = { workspace = true, optional = true }
 smallvec.workspace = true
 thiserror.workspace = true
 zune-jpeg.workspace = true
@@ -70,6 +82,16 @@ jpeg-encoder.workspace = true
 ljos_platform = { path = "../ljos_platform", features = ["http"] }
 # The Loader's fault and retry state machine is checked against a model.
 proptest.workspace = true
+
+# Some tests check patterns and Markdown, and others what a build without
+# their readers does instead, so each kind runs only with its features as
+# they are: a dev-dependency on this crate with the features on would leave
+# the second kind never built. CI tests the crate with both on
+# (scripts/ci_changes.py); locally, `cargo test -p ljos_quick --features
+# regex,markdown`, and without them for the fallbacks (`cargo test -p
+# ljos_quick -p ljos_text --no-default-features build_left_out`).
+[package.metadata.ci]
+test-features = ["regex", "markdown"]
 
 [lints]
 workspace = true

@@ -6,9 +6,12 @@
 //! section asks the loader for, what two of its programs share once they
 //! run, and which modules a program loads when its files import them.
 //!
-//! The set the layout scenarios read is built once for the whole run, or
-//! named by `LJOS_DYLIB_SET` for a runner with no Rust to build it with, as
-//! `LJOS_BIN` names `ljos`. A [`Program`] is laid out from a scenario's
+//! The set the layout scenarios read is named by `LJOS_DYLIB_SET`, as
+//! `LJOS_BIN` names `ljos`: `features:run` lays it out before the ledger
+//! starts, as CI's features-build job does, since a first build of the
+//! runtime takes far longer than a scenario's deadline. A run that names
+//! none (the test run straight from cargo) builds it in the first scenario
+//! that asks. A [`Program`] is laid out from a scenario's
 //! own files, so each is a build of its own; the runtime and the module
 //! libraries are the same build every time, and only the program relinks.
 //! A runner with no Rust copies each program from `LJOS_DYLIB_PROGRAMS`,
@@ -45,9 +48,13 @@ const BESIDE: &str = "$ORIGIN/../lib";
 
 /// How long a program may take to start and go idle.
 const SETTLE: Duration = Duration::from_secs(20);
-/// CPU time that has not moved for this long is a program gone idle.
-const QUIET: Duration = Duration::from_millis(400);
-/// How often the CPU time is read while waiting for that.
+/// A program none of whose threads the scheduler has run for this long
+/// has gone idle. Longer than the longest a program defers work of its
+/// own after it last ran: the shell gives the heap freed at start-up back
+/// a second after the first frame (`ljos_shell`'s `HEAP_TRIM_AFTER`), and
+/// a program that has not done that yet is not idle, it is waiting to.
+const QUIET: Duration = Duration::from_millis(1500);
+/// How often the threads are read while waiting for that.
 const SAMPLE: Duration = Duration::from_millis(10);
 
 /// The set, its directory and the one program in its `bin/`.
@@ -429,8 +436,9 @@ pub struct Program {
     removed: Vec<String>,
     other_build: Vec<String>,
     running: Option<Running>,
-    /// The program's CPU time before and after it was left alone.
-    idle: Option<(u64, u64)>,
+    /// What the program's threads ran while it was left alone, one line
+    /// each; empty when none ran.
+    idle: Option<Vec<String>>,
     /// What its inspector last answered.
     answer: Option<Value>,
 }
@@ -822,18 +830,18 @@ impl Program {
         }
     }
 
-    /// Leaves the idle program alone for `time`, and keeps how much CPU
-    /// time it had before and after.
+    /// Leaves the idle program alone for `time`, and keeps which of its
+    /// threads the scheduler ran meanwhile, for how long and how often.
     ///
     /// # Errors
-    /// The program has ended, or its CPU time cannot be read.
+    /// The program has ended, or its threads cannot be read.
     pub fn leave_idle(&mut self, time: Duration) -> Result<(), String> {
         let pid = self.still_running()?.child.id();
-        let before = cpu_ticks(pid)?;
+        let before = Threads::of(pid)?;
         std::thread::sleep(time);
-        let after = cpu_ticks(pid)?;
+        let after = Threads::of(pid)?;
         self.still_running()?;
-        self.idle = Some((before, after));
+        self.idle = Some(before.ran_until(&after));
         Ok(())
     }
 
@@ -842,15 +850,16 @@ impl Program {
     /// # Errors
     /// It used some, or was not left alone.
     pub fn used_no_cpu(&self) -> Result<(), String> {
-        match self.idle {
+        match &self.idle {
             None => Err(
                 "the program was not left idle; use `When the program is idle for 2 seconds`"
                     .to_owned(),
             ),
-            Some((before, after)) if before == after => Ok(()),
-            Some((before, after)) => Err(format!(
-                "the program used {} ticks of CPU time while it was idle",
-                after.saturating_sub(before)
+            Some(ran) if ran.is_empty() => Ok(()),
+            Some(ran) => Err(format!(
+                "the program ran while it was idle:\n  {}\nIt says:\n{}",
+                ran.join("\n  "),
+                self.said()?
             )),
         }
     }
@@ -1184,8 +1193,9 @@ fn is_library(name: &str, library: &str) -> bool {
         })
 }
 
-/// Waits until the copy has used no CPU time for [`QUIET`]: started, its
-/// first frame laid out, and asleep until something happens.
+/// Waits until the scheduler has run none of the copy's threads for
+/// [`QUIET`]: started, its first frame laid out, and asleep until something
+/// happens.
 fn settle(copy: &str, child: &mut Reaped, errors: &Path) -> Result<(), String> {
     match settle_or_end(copy, child)? {
         None => Ok(()),
@@ -1212,9 +1222,9 @@ fn settle_or_end(copy: &str, child: &mut Reaped) -> Result<Option<ExitStatus>, S
         {
             return Ok(Some(status));
         }
-        let used = cpu_ticks(child.id())?;
-        if last != Some(used) {
-            last = Some(used);
+        let threads = Threads::of(child.id())?;
+        if last.as_ref() != Some(&threads) {
+            last = Some(threads);
             since = Instant::now();
         } else if since.elapsed() >= QUIET {
             return Ok(None);
@@ -1226,28 +1236,106 @@ fn settle_or_end(copy: &str, child: &mut Reaped) -> Result<Option<ExitStatus>, S
     ))
 }
 
-/// User and system time, fields 14 and 15 of `/proc/<pid>/stat`, counted
-/// after the name, which may itself hold spaces and parentheses.
-fn cpu_ticks(pid: u32) -> Result<u64, String> {
-    let stat = fs::read_to_string(format!("/proc/{pid}/stat"))
-        .map_err(|e| format!("cannot read how busy process {pid} is: {e}"))?;
-    let after = stat
-        .rsplit_once(')')
-        .map(|(_, after)| after)
-        .ok_or_else(|| format!("/proc/{pid}/stat has no name: {stat}"))?;
-    let fields: Vec<&str> = after.split_whitespace().collect();
-    let tick = |i: usize| fields.get(i).and_then(|f| f.parse::<u64>().ok());
-    match (tick(11), tick(12)) {
-        (Some(user), Some(system)) => Ok(user + system),
-        _ => Err(format!("/proc/{pid}/stat has no CPU times: {stat}")),
+/// What the scheduler says of each thread of a process
+/// (`/proc/<pid>/task/<tid>/schedstat`): the time it has run, in
+/// nanoseconds, and how many times it was put on a CPU, by thread id.
+///
+/// Not the process's user and system time (`/proc/<pid>/stat`): those
+/// count in ticks of 10 ms, so a program that ran 5 ms just before a
+/// window and 6 ms in it shows a tick that is nothing the window holds,
+/// and one that runs a few ms in every window shows none in most. A run
+/// count moves on every wake-up, however short.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct Threads(std::collections::BTreeMap<u32, Thread>);
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct Thread {
+    name: String,
+    ran_ns: u64,
+    runs: u64,
+}
+
+impl Threads {
+    /// The threads of process `pid` now. One that ends while they are read
+    /// is left out: the next read tells it from the threads that stayed.
+    fn of(pid: u32) -> Result<Self, String> {
+        let tasks = fs::read_dir(format!("/proc/{pid}/task"))
+            .map_err(|e| format!("cannot read the threads of process {pid}: {e}"))?;
+        let mut threads = std::collections::BTreeMap::new();
+        for task in tasks.flatten() {
+            let Some(tid) = task.file_name().to_str().and_then(|t| t.parse().ok()) else {
+                continue;
+            };
+            let Ok(stat) = fs::read_to_string(task.path().join("schedstat")) else {
+                continue;
+            };
+            let name = fs::read_to_string(task.path().join("comm")).unwrap_or_default();
+            threads.insert(tid, Thread::parse(name.trim(), &stat)?);
+        }
+        if threads.is_empty() {
+            return Err(format!(
+                "process {pid} has no thread whose schedstat can be read"
+            ));
+        }
+        Ok(Self(threads))
+    }
+
+    /// What ran from `self` to `later`, a line for each thread: one that
+    /// ran, one that started, and one that ended.
+    fn ran_until(&self, later: &Self) -> Vec<String> {
+        let mut ran = Vec::new();
+        for (tid, now) in &later.0 {
+            match self.0.get(tid) {
+                // Both, since a kernel that does not keep `sched_info` leaves
+                // the run count where it is; the time on a CPU always moves.
+                Some(then) if then.ran_ns == now.ran_ns && then.runs == now.runs => {}
+                Some(then) => ran.push(format!(
+                    "thread {tid} \"{}\" ran {} times for {} µs",
+                    now.name,
+                    now.runs.saturating_sub(then.runs),
+                    now.ran_ns.saturating_sub(then.ran_ns) / 1000
+                )),
+                None => ran.push(format!(
+                    "thread {tid} \"{}\" started and ran {} times for {} µs",
+                    now.name,
+                    now.runs,
+                    now.ran_ns / 1000
+                )),
+            }
+        }
+        for (tid, then) in &self.0 {
+            if !later.0.contains_key(tid) {
+                ran.push(format!("thread {tid} \"{}\" ended", then.name));
+            }
+        }
+        ran
+    }
+}
+
+impl Thread {
+    /// `<ns on a CPU> <ns waiting for one> <times put on one>`.
+    fn parse(name: &str, schedstat: &str) -> Result<Self, String> {
+        let fields: Vec<u64> = schedstat
+            .split_whitespace()
+            .map(str::parse)
+            .collect::<Result<_, _>>()
+            .map_err(|e| format!("schedstat {schedstat:?} is not three counts: {e}"))?;
+        match fields.as_slice() {
+            [ran_ns, _, runs] => Ok(Self {
+                name: name.to_owned(),
+                ran_ns: *ran_ns,
+                runs: *runs,
+            }),
+            _ => Err(format!("schedstat {schedstat:?} is not three counts")),
+        }
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::{
-        Dynamic, MODULE_HEADER, RUNTIME, STD, is_library, key, loaded_in_log, of_another_build,
-        pattern_of,
+        Dynamic, MODULE_HEADER, RUNTIME, STD, Thread, Threads, is_library, key, loaded_in_log,
+        of_another_build, pattern_of,
     };
 
     #[test]
@@ -1362,5 +1450,51 @@ info: module loaded from nowhere
         assert_eq!(other[..start], library[..start]);
         assert_eq!(other[start + 1..], library[start + 1..]);
         assert!(of_another_build(b"no header here").is_err());
+    }
+
+    #[test]
+    fn a_thread_that_ran_for_less_than_a_tick_is_named_with_what_it_ran() {
+        let threads = |list: &[(u32, &str, &str)]| {
+            Threads(
+                list.iter()
+                    .map(|(tid, name, stat)| (*tid, Thread::parse(name, stat).unwrap()))
+                    .collect(),
+            )
+        };
+        let before = threads(&[
+            (10, "packed-app", "500000000 2000 40\n"),
+            (11, "worker", "1000 0 1\n"),
+        ]);
+        // 1.5 ms, under a 10 ms tick, and the main thread untouched.
+        let after = threads(&[
+            (10, "packed-app", "500000000 2000 40\n"),
+            (11, "worker", "1501000 0 4\n"),
+            (12, "late", "7000 0 1\n"),
+        ]);
+        assert_eq!(
+            before.ran_until(&after),
+            [
+                "thread 11 \"worker\" ran 3 times for 1500 µs",
+                "thread 12 \"late\" started and ran 1 times for 7 µs",
+            ]
+        );
+        let gone = threads(&[
+            (10, "packed-app", "500000000 2000 40\n"),
+            (11, "worker", "1501000 0 4\n"),
+        ]);
+        assert_eq!(
+            after.ran_until(&gone),
+            ["thread 12 \"late\" ended"],
+            "a thread that is gone is named; the others ran no more"
+        );
+        assert!(after.ran_until(&after).is_empty());
+        // A kernel that keeps no run counts: the time on a CPU still tells.
+        let uncounted = threads(&[(10, "packed-app", "500000000 2000 0\n")]);
+        let later = threads(&[(10, "packed-app", "500004000 2000 0\n")]);
+        assert_eq!(
+            uncounted.ran_until(&later),
+            ["thread 10 \"packed-app\" ran 0 times for 4 µs"]
+        );
+        assert!(Thread::parse("x", "1 2").is_err());
     }
 }

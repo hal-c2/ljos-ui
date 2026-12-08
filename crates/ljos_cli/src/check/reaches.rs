@@ -2,14 +2,24 @@
 //! its root, as `reaches QtQuick, QtQuick.Controls`
 //! (docs/research/14-tree-shaking.md §4). `mise run bundle` builds in the
 //! opt-in crates these name and no others: a module only a file nothing
-//! reaches imports is not built in. Then what the build carries of the
+//! reaches imports is not built in. Then the dependencies of the runtime
+//! it needs (§5, S5), as `needs network, regex` or `needs nothing`: the
+//! bundle turns on `ljos`'s features of those names, and a build that
+//! does not shake needs every one. Then what the build carries of the
 //! controls' styles (§6.4): `style: Basic` and the style files its QML
 //! reaches, or `carries every style` for a build that does not shake.
+//! Then what it leaves out of the files beside its QML (§7, S6): `leaves
+//! out img/old.png, fonts/title.ttf`, `leaves out no files`, or `carries
+//! every file` for a build that does not shake. Last, when it leaves any
+//! out, each path computed with nothing of it written out, which names
+//! nothing the build can see: `computed: Main.qml:4:27 may name a file
+//! the build leaves out (--keep keeps it)`.
 
 use std::collections::BTreeSet;
 
 use anyhow::{Context as _, bail};
-use ljos::build::{Carried, EngineOracle, Options, Shake};
+use ljos::build::reach::DynamicKind;
+use ljos::build::{Carried, CarriedFiles, EngineOracle, Options, Shake};
 use ljos_engine::ComponentSource as _;
 use ljos_ir::ImportSource;
 
@@ -65,6 +75,16 @@ pub fn run(check: &Check) -> anyhow::Result<()> {
     }
     let modules: Vec<String> = modules.into_iter().collect();
     outln!("reaches {}", modules.join(", "));
+    let needs: Vec<&str> = options
+        .needs(&reach)
+        .into_iter()
+        .map(|need| need.feature())
+        .collect();
+    if needs.is_empty() {
+        outln!("needs nothing");
+    } else {
+        outln!("needs {}", needs.join(", "));
+    }
     // Against every module a build has, as `ljos::build` follows the
     // style files: the style is the one the bundle's build script
     // chooses, from this process's variables and the program's own
@@ -76,6 +96,25 @@ pub fn run(check: &Check) -> anyhow::Result<()> {
     // A build that carries every style has said so once.
     if carried != Carried::Every {
         outln!("{}", carried.files_line());
+    }
+    let files = options
+        .carried_files(&[dir.as_path()], &reach)
+        .with_context(|| format!("cannot read the files under {}", dir.display()))?;
+    outln!("{}", files.line());
+    // One whose written parts bound it keeps what they bound; one with
+    // nothing written out is kept only by `--keep`, so the author is
+    // told where it is.
+    if matches!(&files, CarriedFiles::Reached { left_out, .. } if !left_out.is_empty()) {
+        for dynamic in &reach.dynamic {
+            if dynamic.kind == DynamicKind::Asset && dynamic.keep.iter().all(|keep| keep == "*") {
+                outln!(
+                    "computed: {}:{}:{} may name a file the build leaves out (--keep keeps it)",
+                    dynamic.file,
+                    dynamic.line,
+                    dynamic.column
+                );
+            }
+        }
     }
     Ok(())
 }

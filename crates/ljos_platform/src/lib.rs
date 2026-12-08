@@ -28,7 +28,8 @@
 //! here polls. A host with a desktop turns on the `native` feature and
 //! installs [`native::SystemClipboard`], [`native::SystemDialogs`] and
 //! [`native::SystemOpener`]; a
-//! host with a network turns on `http` and installs `HttpFetcher`.
+//! host with a network turns on `http` and installs `HttpFetcher`; one
+//! built without it ([`NetworkLeftOut`]) says how to build it in.
 
 #[cfg(target_os = "android")]
 pub mod android;
@@ -85,8 +86,8 @@ pub use drop::{
 };
 pub use fakes::FakeDialogs;
 pub use fetch::{
-    Cancel, FetchError, Fetcher, Incoming, Method, NoNetwork, Request, Response, is_remote,
-    reason_phrase,
+    Cancel, FetchError, Fetcher, Incoming, Method, NetworkLeftOut, NoNetwork, Request, Response,
+    is_remote, reason_phrase,
 };
 pub use file_access::{FileAccess, FileGrants, FileScope};
 #[cfg(feature = "http")]
@@ -124,8 +125,8 @@ pub use settings::{Settings, flush_writes};
 pub use window_handle::NativeWindow;
 pub use worker::Worker;
 pub use worker_script::{
-    WorkerScript, has_workers, let_workers_run, panic_worker, running_workers,
-    set_worker_time_limit,
+    WorkerInfo, WorkerScript, has_workers, let_workers_run, panic_worker, recorded_workers,
+    running_workers, set_worker_time_limit, set_workers_profiled, workers,
 };
 
 /// Registers `QtQuick.Dialogs`, `QtCore`, `Ljos.Platform`, `QtSensors`, `QtNetwork`'s

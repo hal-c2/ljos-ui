@@ -70,7 +70,7 @@ ljos check [OPTIONS] <DIRS>...
 - `--limit <N>`: Stop after `<N>` `.ljos` or `.qml` files.
 - `--tsc`: Give the scripts to TypeScript as well, with Ljós's syntax compiled away, and report its findings at their place in your files. Runs `deno check`, or the `tsc` that `LJOS_TSC` names. See [Editor setup](./editors.md#checking-with-typescript-itself).
 - `--project <DIR>`: The project root, under which `.ljos/` holds the declarations of its `.lts` modules (default: the nearest directory upward with a `tsconfig.json`).
-- `--reaches`: Instead of checking, print the modules a build of the one directory reaches from its root, as `reaches QtQuick, QtQuick.Controls`: the ones `mise run bundle` builds in. `--root <NAME>` names the root (default: `Main`), and each `--keep <PATTERN>` a file the build keeps whatever reaches it, whose own reach counts too.
+- `--reaches`: Instead of checking, print the modules a build of the one directory reaches from its root, as `reaches QtQuick, QtQuick.Controls`: the ones `mise run bundle` builds in. A `needs` line follows, as `needs network, regex` or `needs nothing`: the features of `ljos` (`network`, `regex`, `markdown`) the program needs for what it reaches, which `mise run bundle` turns on. Then the style the QML was compiled for (`style: Basic`, or `carries every style`) and, for a build that shakes, the style files it carries. Last, the files beside the QML the build leaves out because nothing it reaches names them, as `leaves out img/old.png, fonts/title.ttf` or `leaves out no files`, or `carries every file` for a build that does not shake. When it leaves any out, a line follows for each path computed with nothing of it written out, which names nothing the build can see, as `computed: Main.qml:4:27 may name a file the build leaves out (--keep keeps it)`; a path whose written parts bound it (`"img/" + name + ".png"`) keeps what they bound (`img/*.png`). `--root <NAME>` names the root (default: `Main`), each `--keep <PATTERN>` a file the build keeps whatever reaches it (`pages/*.qml`, `img/*.png`), whose own reach counts too, `--shake <none|modules|types>` how it shakes (default: `types`), and each `--keep-style <STYLE>` a style it carries whole.
 
 ### Example
 
@@ -154,6 +154,7 @@ ljos render [OPTIONS] --out <OUT> <DIR>
 - `--now <RFC3339>`: Pin the wall clock that JavaScript `Date` sees (for example, `2026-03-30T14:00:00Z`), which then advances with `--settle`.
 - `--system-fonts`: Load host system fonts. Without this flag, only the bundled font is used so renders are deterministic across machines.
 - `--network`: Allow `http:` and `https:` fetches. Without this flag, network requests fail immediately as offline.
+- `--without-window-colour`: Leave a root `Window`'s own colour out, so the picture is transparent where no item paints (as Qt's `grabToImage` of the window's content item). Without this flag, the window's colour (white by default) is behind its items, as on the desktop.
 - `--example <ID>`: Look `<ID>` up in `corpus/examples.json` and use its entry, imports and size.
 
 ### Example

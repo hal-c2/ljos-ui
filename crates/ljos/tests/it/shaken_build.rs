@@ -1,11 +1,11 @@
 //! A build that shakes (`build::Options::with_shake`): what it packs, the
 //! `modules.rs` it writes beside the pack, and what it refuses
-//! (docs/research/14-tree-shaking.md §4 and §6.2,
+//! (docs/research/14-tree-shaking.md §4, §5 and §6.2,
 //! features/tooling/tree-shaking.feature).
 
 use std::path::Path;
 
-use ljos::build::{BuildError, Crate, Options, Shake};
+use ljos::build::{BuildError, Crate, Need, Options, Reach, Shake};
 use ljos::prelude::*;
 
 fn write(root: &Path, name: &str, text: &str) {
@@ -106,6 +106,141 @@ fn a_name_a_shaken_build_cannot_find_stops_it() {
     );
     // Not shaken, it builds: the run says the file is not there.
     built(Options::new().without_sources(), dir.path(), out.path()).unwrap();
+}
+
+#[test]
+fn a_shaken_build_without_a_dependency_its_qml_needs_stops_and_names_it() {
+    let (dir, out) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    write(
+        dir.path(),
+        "Main.qml",
+        "import QtQuick\nColumn {\n  Image { source: \"https://example.org/logo.png\" }\n  \
+         TextInput { validator: RegularExpressionValidator { regularExpression: /[a-z]+/ } }\n}\n",
+    );
+    let shaken = || Options::new().without_sources().with_shake(Shake::Types);
+
+    let Err(BuildError::Needs { needs }) =
+        built(shaken().linking(Vec::<Need>::new()), dir.path(), out.path())
+    else {
+        panic!("a shaken build without the network client or the patterns built");
+    };
+    assert_eq!(needs, ["network", "regex"]);
+    let message = BuildError::Needs { needs }.to_string();
+    assert!(message.contains("--with network,regex"), "{message}");
+
+    // With what it needs it builds, and so does one whose script does not
+    // say what the program links.
+    built(
+        shaken().linking([Need::Network, Need::Regex]),
+        dir.path(),
+        out.path(),
+    )
+    .unwrap();
+    built(shaken(), dir.path(), out.path()).unwrap();
+    // Not shaken, it builds: the program carries every type and is built
+    // with what its package chose.
+    built(
+        Options::new().without_sources().linking(Vec::<Need>::new()),
+        dir.path(),
+        out.path(),
+    )
+    .unwrap();
+}
+
+/// A picture named without its suffix, a font named in a list, and a
+/// picture and a font nothing names.
+fn pictures(dir: &Path) {
+    write(
+        dir,
+        "Main.qml",
+        "import QtQuick\nItem {\n  property var fonts: [\"fonts/body.ttf\"]\n  Image { source: \"img/sun\" }\n}\n",
+    );
+    for file in [
+        "img/sun.png",
+        "img/sun@2x.png",
+        "img/moon.png",
+        "fonts/body.ttf",
+        "fonts/title.ttf",
+    ] {
+        write(dir, file, "not read as a picture");
+    }
+}
+
+fn reach_beside(out: &Path) -> ljos::build::Reach {
+    let text = std::fs::read_to_string(out.join(ljos::build::reach::FILE_NAME)).unwrap();
+    ljos::build::Reach::from_json(&text).unwrap()
+}
+
+#[test]
+fn a_shaken_build_carries_the_files_its_qml_names_and_lists_the_others() {
+    let (dir, out) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    pictures(dir.path());
+    let shaken = || Options::new().without_sources().with_shake(Shake::Types);
+
+    let (source, _) = built(shaken(), dir.path(), out.path()).unwrap();
+
+    let carried: Vec<&str> = source.resources().map(|(path, _)| path).collect();
+    assert_eq!(carried, ["fonts/body.ttf", "img/sun.png", "img/sun@2x.png"]);
+    let left_out: Vec<&str> = source.left_out_files().collect();
+    assert_eq!(left_out, ["fonts/title.ttf", "img/moon.png"]);
+    let report = shaken()
+        .carried_files(&[dir.path()], &reach_beside(out.path()))
+        .unwrap();
+    assert_eq!(report.line(), "leaves out fonts/title.ttf, img/moon.png");
+
+    // A pattern keeps what nothing names.
+    let (source, _) = built(shaken().keeping("img/*.png"), dir.path(), out.path()).unwrap();
+    let left_out: Vec<&str> = source.left_out_files().collect();
+    assert_eq!(left_out, ["fonts/title.ttf"]);
+}
+
+#[test]
+fn a_build_that_does_not_shake_or_keeps_its_sources_carries_every_file() {
+    let (dir, out) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    pictures(dir.path());
+
+    for options in [
+        Options::new().without_sources(),
+        Options::new().with_sources().with_shake(Shake::Types),
+    ] {
+        let (source, _) = built(options.clone(), dir.path(), out.path()).unwrap();
+        assert_eq!(source.resources().count(), 5);
+        assert_eq!(source.left_out_files().count(), 0);
+        let report = options
+            .carried_files(&[dir.path()], &reach_beside(out.path()))
+            .unwrap();
+        assert_eq!(report, ljos::build::CarriedFiles::Every);
+        assert_eq!(report.line(), "carries every file");
+    }
+}
+
+#[test]
+fn a_type_kept_by_any_name_it_is_registered_under_keeps_what_it_needs() {
+    let kept = |pattern: &str| {
+        Options::new()
+            .without_sources()
+            .with_shake(Shake::Types)
+            .keeping(pattern)
+            .needs(&Reach::default())
+    };
+    for pattern in [
+        "QtQuick.RegularExpressionValidator",
+        "Ljos.Ui.RegularExpressionValidator",
+        "*.RegularExpressionValidator",
+    ] {
+        assert!(kept(pattern).contains(&Need::Regex), "{pattern}");
+    }
+    assert!(kept("Ljos.Ui.TextInput").is_empty());
+    // A build that keeps whole modules keeps it with Ljos.Ui.
+    let mut reach = Reach::default();
+    reach
+        .modules
+        .insert("Ljos.Ui".to_owned(), Default::default());
+    let whole = Options::new()
+        .without_sources()
+        .with_shake(Shake::Modules)
+        .needs(&reach);
+    assert!(whole.contains(&Need::Regex), "{whole:?}");
 }
 
 /// A type of a crate of its own, as a module library of a set is.

@@ -9,7 +9,10 @@ repository.workspace = true
 publish.workspace = true
 
 [features]
-default = ["woff", "monospace"]
+# `markdown` is on here, unlike in ljos_quick, for this crate on its own, its
+# tests and ljos_bdd: every crate of the runtime takes ljos_text with
+# `default-features = false` and turns it on through its own `markdown`.
+default = ["woff", "monospace", "markdown"]
 # Liberation Mono (regular, about 310 KB), what `monospace` resolves to
 # when the system's fonts are not read or have no fixed-pitch face.
 # Without it `monospace` is set in Liberation Sans.
@@ -19,6 +22,12 @@ monospace = []
 # stripped release binary). Without it such a file is refused as a format
 # this build does not read.
 woff = ["dep:wuff"]
+# Markdown read into a `RichDoc` (`TextFormat::Markdown`), by pulldown-cmark.
+# Without it Markdown is shown as the plain text it is written in, which is
+# what a build whose QML reaches no Markdown leaves it as
+# (docs/research/14-tree-shaking.md S5). Writing a document out as Markdown
+# needs no reader and stays.
+markdown = ["dep:pulldown-cmark"]
 
 [dependencies]
 harfrust.workspace = true
@@ -30,9 +39,10 @@ ljos_render = { path = "../ljos_render", default-features = false }
 ljos_runtime = { path = "../ljos_runtime" }
 parley.workspace = true
 parley_engine.workspace = true
-# Markdown front end of `RichDoc` (ARCHITECTURE §7.5). Only the parser: the
-# HTML renderer is never linked, raw HTML in a document is shown as text.
-pulldown-cmark = { version = "0.13.4", default-features = false }
+# Markdown front end of `RichDoc` (ARCHITECTURE §7.5), the `markdown` feature.
+# Only the parser: the HTML renderer is never linked, raw HTML in a document
+# is shown as text.
+pulldown-cmark = { version = "0.13.4", default-features = false, optional = true }
 rustc-hash.workspace = true
 # Character maps, read for the blocks a font has characters in.
 skrifa.workspace = true

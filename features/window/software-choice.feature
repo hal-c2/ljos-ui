@@ -58,3 +58,38 @@ Feature: The processor draws where EGL would draw in software
     And the pixel at 110, 55 of the window is "#000080"
     And the log has an info matching "drawn with GL from now on"
     And the log has no warning matching "a ShaderEffect's program is left out"
+
+  Scenario: Pictures and text drawn before the window was shown are drawn by GL after the move
+    Given a 40 by 40 image file "square.png" filled with "#ff8000"
+    And the text file "red.frag":
+      """
+      #version 440
+      layout(location = 0) in vec2 qt_TexCoord0;
+      layout(location = 0) out vec4 fragColor;
+      layout(std140, binding = 0) uniform buf { mat4 qt_Matrix; float qt_Opacity; };
+      void main() { fragColor = vec4(1.0, 0.0, 0.0, 1.0) * qt_Opacity; }
+      """
+    And the QML:
+      """qml
+      import QtQuick
+      import QtQuick.Window
+      Window {
+        id: window
+        width: 160; height: 60; color: "#000080"; visible: false
+        Image { x: 0; y: 0; width: 40; height: 40; source: "square.png" }
+        Text { x: 50; y: 10; text: "Ljós"; color: "white"; font.pixelSize: 24 }
+        ShaderEffect {
+          id: effect
+          x: 110; width: 40; height: 40; visible: false
+          fragmentShader: "red.frag.qsb"
+        }
+        Timer { interval: 300; running: true; onTriggered: window.visible = true }
+        Timer { interval: 700; running: true; onTriggered: effect.visible = true }
+      }
+      """
+    When 1200 milliseconds pass
+    Then the log has an info matching "drawn on the processor: EGL would draw in software"
+    And the log has an info matching "drawn with GL from now on"
+    And the pixel at 20, 20 of the window is "#ff8000"
+    And the pixel at 130, 20 of the window is "#ff0000"
+    And the pixel at 155, 55 of the window is "#000080"

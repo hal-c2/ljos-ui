@@ -353,6 +353,14 @@ fn picture_file_is(w: &mut LjosWorld, name: String, width: u32, height: u32) -> 
     author.picture_is(files, &name, width, height)
 }
 
+#[then(
+    regex = r#"^the pixel at (\d+), (\d+) of the picture "([^"]+\.png)" is (transparent|"[#][0-9a-fA-F]{6}")$"#
+)]
+fn picture_file_pixel(w: &mut LjosWorld, x: u32, y: u32, name: String, want: String) -> StepResult {
+    let (author, files) = w.author();
+    author.picture_pixel_is(files, &name, x, y, want.trim_matches('"'))
+}
+
 #[then(regex = r#"^the pictures "([^"]+\.png)" and "([^"]+\.png)" have the same pixels$"#)]
 fn pictures_alike(w: &mut LjosWorld, a: String, b: String) -> StepResult {
     let (author, files) = w.author();
@@ -652,6 +660,9 @@ fn project_packed_with_sources(w: &mut LjosWorld) -> StepResult {
         w,
         &Packing {
             sources: true,
+            // Through the path a shaken build takes, which must keep
+            // everything for a program its users may change.
+            shaken: true,
             ..Packing::default()
         },
     )
@@ -663,6 +674,18 @@ fn project_packed_shaken(w: &mut LjosWorld) -> StepResult {
         w,
         &Packing {
             shaken: true,
+            ..Packing::default()
+        },
+    )
+}
+
+#[when(regex = r#"^the project is packed shaken keeping "([^"]+)"$"#)]
+fn project_packed_shaken_keeping(w: &mut LjosWorld, pattern: String) -> StepResult {
+    pack_as(
+        w,
+        &Packing {
+            shaken: true,
+            keep: vec![pattern],
             ..Packing::default()
         },
     )

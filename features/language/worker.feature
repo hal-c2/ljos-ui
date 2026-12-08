@@ -314,8 +314,9 @@ Feature: A Worker runs a typed module on a thread of its own
   Scenario: A Worker that is a component's root runs the module its own file ships
     Given the file "join.lts":
       """ts
-      export function onMessage(items: readonly number[]): string {
-        return [...items].sort((a, b) => a - b).join(",")
+      export type Joined = { readonly sorted: readonly number[] }
+      export function onMessage(items: readonly number[]): Joined {
+        return { sorted: [...items].sort((a, b) => a - b) }
       }
       """
     And the file "Sorter.ljos":
@@ -328,7 +329,7 @@ Feature: A Worker runs a typed module on a thread of its own
         id: root
         objectName: "root"
         property string shown: ""
-        Sorter { id: sorter; onMessage: (reply) => root.shown = String(reply) }
+        Sorter { id: sorter; onMessage: (reply) => root.shown = reply.sorted.join(",") }
         function sort() { sorter.postMessage([2, 1]) }
       }
       """
@@ -441,6 +442,40 @@ Feature: A Worker runs a typed module on a thread of its own
         Main.ljos:1:26: error: `Sorter` is built on Worker, and its module is read and shipped only where the object is written `Worker`: bind `module` in `Sorter`'s own file, or write `Worker { module: "./sort.lts" }` here [worker-module]
         3 files, 1 errors, 0 warnings
         ljos: 1 errors
+        """
+
+    Scenario: A component whose root is a Worker carries its module's types to the file that uses it
+      Given the file "parts/sort.lts":
+        """ts
+        export type Request = { readonly items: readonly number[] }
+        export type Reply = { readonly sorted: readonly number[] }
+        export function onMessage(message: Request): Reply {
+          return { sorted: [...message.items].sort((a, b) => a - b) }
+        }
+        """
+      And the file "parts/Sorter.ljos":
+        """ljos
+        Worker { module: "./sort.lts" }
+        """
+      And the file "Main.ljos":
+        """ljos
+        import "parts"
+        Item {
+          property string shown: ""
+          property Sorter spare: Sorter { }
+          Sorter { id: sorter; onMessage: (reply) => shown = reply.total }
+          function sort() { sorter.postMessage({ items: ["b", "a"] }) }
+          function sortSpare() { spare.postMessage({ items: [true] }) }
+        }
+        """
+      When the files are checked
+      Then the check reports:
+        """
+        Main.ljos:5:68: error: `total` has no type: an object has no member of that name [ts-no-any]
+        Main.ljos:6:48: error: `message.items` is a readonly number[]; this gives it a string[] [ts-assign-type]
+        Main.ljos:7:52: error: `message.items` is a readonly number[]; this gives it a boolean[] [ts-assign-type]
+        4 files, 3 errors, 0 warnings
+        ljos: 3 errors
         """
 
     Scenario: An onMessage that declares no parameter is sent anything that can be copied

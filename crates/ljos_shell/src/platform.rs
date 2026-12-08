@@ -1,6 +1,6 @@
 //! The desktop's platform services (ARCHITECTURE.md §15), and a phone's:
 //! the system clipboard and dialogs, the system's opener of URLs, the
-//! application's own directories on a phone, an HTTPS fetcher,
+//! application's own directories on a phone, an HTTPS fetcher (`network`),
 //! the application's badge where the desktop has one (`badge.rs`), what the
 //! system prefers beyond the colour scheme (`settings.rs`), and the window
 //! system's name for `Qt.platform`. A run with no display (`headless`)
@@ -14,7 +14,7 @@
 use std::sync::Arc;
 
 use ljos_engine::Engine;
-use ljos_platform::{HttpFetcher, Platform};
+use ljos_platform::Platform;
 
 /// Gives a desktop application the system's services. Only the shell's
 /// own loop does this: an application shown in another host (eframe, a
@@ -27,7 +27,12 @@ pub(crate) fn install(engine: &Engine, display: Display, wake: impl Fn() + Send 
     if display != Display::None {
         install_desktop(engine, &platform);
     }
-    platform.set_fetcher(Arc::new(HttpFetcher::new()));
+    #[cfg(feature = "network")]
+    platform.set_fetcher(Arc::new(ljos_platform::HttpFetcher::new()));
+    // A shaken build whose QML reached no address on the network links no
+    // client: a request a computed value makes says how to build it in.
+    #[cfg(not(feature = "network"))]
+    platform.set_fetcher(Arc::new(ljos_platform::NetworkLeftOut));
     crate::settings::install(engine);
     crate::network::install(engine);
     install_system_icons(engine);

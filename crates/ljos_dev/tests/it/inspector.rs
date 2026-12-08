@@ -2617,6 +2617,20 @@ fn app_processes_lists_the_ui_thread_first() {
 }
 
 #[test]
+fn app_processes_lists_no_worker_where_no_script_runs_on_a_thread_of_its_own() {
+    let mut app = app_with(BUSY, InspectorConfig::default());
+    let reply = app.call("app_processes", json!({ "kind": "worker" }));
+    assert_eq!(reply.structured["processes"], json!([]), "{}", reply.text);
+    assert!(
+        reply.text.contains("nothing of that kind is running"),
+        "{}",
+        reply.text
+    );
+    let all = app.call("app_processes", json!({}));
+    assert!(rows(&all, "worker").is_empty(), "{}", all.text);
+}
+
+#[test]
 fn app_processes_keeps_one_kind() {
     let mut app = app_with(BUSY, InspectorConfig::default());
     let reply = app.call("app_processes", json!({ "kind": "animation" }));
