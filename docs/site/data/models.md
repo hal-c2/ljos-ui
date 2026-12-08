@@ -207,7 +207,7 @@ Here `dm.items.addGroups(1, 1, ["picked"])` puts row `1` (`"b"`) into the `picke
 
 `XmlListModel` provides `source`, `query`, `roles`, `count`, `progress`, `status` (`XmlListModel.Null`, `Ready`, `Loading`, or `Error`), `reload()`, and `errorString()`. Setting `source` loads the document and replaces any rows from a previous source; for a local document, `status` becomes `Loading` at once and then `Ready` when its rows are populated.
 
-With a `feed.xml` file beside `Main.qml`:
+This example is Qt's QML: `XmlListModel` has no home in Ljós's own API yet. With a `feed.xml` file beside `Main.qml`:
 
 ```xml file=feed.xml group=feed
 <rss><channel>
@@ -299,7 +299,7 @@ Be aware of how `JsonListModel` handles bad data and reading again:
 
 You can configure filtering and sorting with `folder`, `rootFolder`, `parentFolder`, `nameFilters`, `showDirs`, `showDirsFirst`, `showDotAndDotDot`, `showFiles`, `showHidden`, `showOnlyReadable`, `caseSensitive`, `sortCaseSensitive`, `sortField` (`FolderListModel.Unsorted`, `Name`, `Time`, `Size`, or `Type`), and `sortReversed`. To inspect rows from script, use `count`, `status`, `get(row, role)`, `indexOf(url)`, and `isFolder(row)`.
 
-The example below lists the pictures beside its own file. `Qt.resolvedUrl(".")` is the folder that file is in, so the model shows a row for `logo.svg` and one for `photo.jpg` wherever the example runs, and leaves out `Main.qml` because it matches no filter:
+The example below lists the pictures beside its own file. `Qt.resolvedUrl(".")` is the folder that file is in, so the model shows a row for `logo.svg` and one for `photo.jpg` wherever the example runs, and leaves out `Main.qml` because it matches no filter. It is Qt's QML: `FolderListModel` has no home in Ljós's own API yet:
 
 ```qml files=logo.svg,photo.jpg
 import QtQuick
