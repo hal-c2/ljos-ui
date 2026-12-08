@@ -911,6 +911,35 @@ Feature: Checking the scripts of a file written in Ljós's API
         2 files, 0 errors, 0 warnings
         """
 
+    # As a module's declarations are: a `const` keeps what the program gives it, and a `let` takes
+    # only its type.
+    Scenario: A script writes the root context as `context.d.ts` declares it
+      Given the file "context.d.ts":
+        """ts
+        declare const externalScale: number;
+        declare let zoom: number;
+        """
+      And the file "Gauge.ljos":
+        """ljos
+        import Ljos.Ui
+        Item {
+          property real level: externalScale * zoom
+          function apply() {
+            externalScale = 2
+            zoom = "bad"
+            zoom = 3
+          }
+        }
+        """
+      When the files are checked
+      Then the check reports:
+        """
+        Gauge.ljos:5:13: error: `externalScale` is a constant of the root context, and keeps the value the program gives it: declare it with `let` in context.d.ts to assign it [ts-readonly]
+        Gauge.ljos:6:20: error: `zoom` is a number; this gives it a string [ts-assign-type]
+        2 files, 2 errors, 0 warnings
+        ljos: 2 errors
+        """
+
     Scenario: A broken `context.d.ts` says where
       Given the file "context.d.ts":
         """ts
