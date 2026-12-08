@@ -120,16 +120,16 @@ Sources: https://www.w3.org/WAI/ARIA/apg/patterns/dialog-modal/ , https://www.w3
 <a id="focus-shortcut-under-modal"></a>
 ### `focus-shortcut-under-modal`
 
-**Warning, runtime.** A shortcut acts on the window behind an open modal popup: Ctrl+W closes a tab while a dialog about that tab is open.
+**Warning, runtime.** A shortcut of the application acts behind an open modal popup: Ctrl+W closes a tab while a dialog about that tab is open. A shown popup keeps the window's own shortcuts to itself; the application's still act.
 
 ```qml
 // Bad
-Shortcut { sequence: StandardKey.Close; onActivated: closeTab() }
+Shortcut { sequence: StandardKey.Close; context: Qt.ApplicationShortcut; onActivated: closeTab() }
 // Good
-Shortcut { sequence: StandardKey.Close; enabled: !confirmDialog.visible; onActivated: closeTab() }
+Shortcut { sequence: StandardKey.Close; context: Qt.ApplicationShortcut; enabled: !confirmDialog.visible; onActivated: closeTab() }
 ```
 
-Checked by: the runtime audit, which presses nothing: with a modal popup open, it reports each enabled window or application `Shortcut` with a sequence that is declared outside the popup.
+Checked by: the runtime audit, which presses nothing: with a modal popup open, it reports each enabled application `Shortcut` with a sequence that is declared outside the popup.
 
 Sources: https://www.w3.org/WAI/ARIA/apg/patterns/dialog-modal/
 

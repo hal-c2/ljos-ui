@@ -184,7 +184,10 @@ fn in_context(engine: &Engine, shortcut: ObjectId, root: ObjectId) -> bool {
     let mut cur = engine.owner(shortcut);
     for _ in 0..4096 {
         match cur {
-            Some(o) if is_item(engine, o) => return focus::top_of(engine, o) == root,
+            Some(o) if is_item(engine, o) => {
+                return focus::top_of(engine, o) == root
+                    && crate::layer::shortcut_acts(engine, root, shortcut);
+            }
             Some(o) => cur = engine.owner(o),
             None => break,
         }

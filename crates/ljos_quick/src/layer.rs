@@ -61,6 +61,12 @@ pub type LayerRegions = fn(&Engine, ObjectId, &mut Vec<ObjectId>);
 /// Asked inside a tracked walk, so reads in it are followed.
 pub type LayerInherit = fn(&Engine, ObjectId, ObjectId) -> Option<ObjectId>;
 
+/// The layer and a `Shortcut` of its window: whether what the layer shows
+/// leaves the shortcut its keys. A shown popup keeps the window's
+/// shortcuts to itself, as Qt has it, so a sheet's Back is not ambiguous
+/// with the Back of the window beneath it.
+pub type LayerShortcut = fn(&Engine, ObjectId, ObjectId) -> bool;
+
 #[derive(Default)]
 struct Layers {
     /// The layer of each tree, by the tree's top item.
@@ -71,6 +77,7 @@ struct Layers {
     focus: Cell<Option<LayerFocus>>,
     inherit: Cell<Option<LayerInherit>>,
     regions: Cell<Option<LayerRegions>>,
+    shortcut: Cell<Option<LayerShortcut>>,
     /// Bumped when a layer comes or goes, for bindings that found none.
     epoch: Cell<Option<NodeId>>,
 }
@@ -118,6 +125,25 @@ pub fn set_layer(engine: &Engine, top: ObjectId, layer: ObjectId) {
 /// ([`LayerRegions`]).
 pub fn set_layer_regions(engine: &Engine, regions: LayerRegions) {
     engine.extension::<Layers>().regions.set(Some(regions));
+}
+
+/// Says who decides which of a window's shortcuts its layer leaves their
+/// keys ([`LayerShortcut`]).
+pub fn set_layer_shortcut(engine: &Engine, shortcut: LayerShortcut) {
+    engine.extension::<Layers>().shortcut.set(Some(shortcut));
+}
+
+/// Whether the layer of the window whose tree hangs from `top` leaves
+/// `shortcut` its keys ([`LayerShortcut`]); always with no layer.
+/// Untracked: asked as a key is pressed.
+pub(crate) fn shortcut_acts(engine: &Engine, top: ObjectId, shortcut: ObjectId) -> bool {
+    let Some(hook) = engine.extension::<Layers>().shortcut.get() else {
+        return true;
+    };
+    let Some(layer) = layer_of(engine, top) else {
+        return true;
+    };
+    engine.untrack(|| hook(engine, layer, shortcut))
 }
 
 /// The parts of the window whose tree hangs from `top` that F6 moves the

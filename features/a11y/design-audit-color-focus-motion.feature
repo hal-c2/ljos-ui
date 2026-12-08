@@ -1036,7 +1036,7 @@ Feature: The design audit acts on the window to check colour, focus and motion
         """
       Then the design audit does not report "focus-popup-stranded"
 
-    Scenario: A window shortcut that still acts behind a modal dialog
+    Scenario: An application shortcut that still acts behind a modal dialog
       Given the QML:
         """qml
         import QtQuick
@@ -1044,7 +1044,10 @@ Feature: The design audit acts on the window to check colour, focus and motion
         Rectangle {
           width: 400; height: 300
           color: "white"
-          Shortcut { sequence: "Ctrl+W"; onActivated: console.log("close tab") }
+          Shortcut {
+            sequence: "Ctrl+W"; context: Qt.ApplicationShortcut
+            onActivated: console.log("close tab")
+          }
           Dialog {
             modal: true; focus: true; title: "Rename"; standardButtons: Dialog.Ok
             Component.onCompleted: open()
@@ -1054,7 +1057,7 @@ Feature: The design audit acts on the window to check colour, focus and motion
         """
       Then the design audit reports "focus-shortcut-under-modal"
 
-    Scenario: A window shortcut switched off while the dialog is open
+    Scenario: An application shortcut switched off while the dialog is open
       Given the QML:
         """qml
         import QtQuick
@@ -1062,7 +1065,10 @@ Feature: The design audit acts on the window to check colour, focus and motion
         Rectangle {
           width: 400; height: 300
           color: "white"
-          Shortcut { sequence: "Ctrl+W"; enabled: !dlg.opened; onActivated: console.log("close tab") }
+          Shortcut {
+            sequence: "Ctrl+W"; context: Qt.ApplicationShortcut; enabled: !dlg.opened
+            onActivated: console.log("close tab")
+          }
           Dialog {
             id: dlg
             modal: true; focus: true; title: "Rename"; standardButtons: Dialog.Ok
