@@ -494,3 +494,38 @@ fn a_file_that_imports_a_directory_is_lowered_again_when_it_is_described() {
         ["app/Main", "app/Url"]
     );
 }
+
+/// A file kept by the one who put it (`ljos migrate`, for a file whose
+/// `.ljos` name another has) keeps the files it uses, as any kept file
+/// does: lowered, they would be Ljós's API the file left as Qt's reads.
+#[test]
+fn a_file_kept_where_the_pass_would_lower_it_keeps_the_files_it_uses() {
+    let project = Files::default();
+    let mut lowering = Lowering::new();
+    lowering.put(
+        "app/Main",
+        "import QtQuick\nItem { Swatch { color: \"red\" } }\n".to_string(),
+    );
+    lowering.put("app/Swatch", "import QtQuick\nRectangle { }\n".to_string());
+    lowering.settle(&project);
+    text(&lowering, "app/Swatch");
+
+    lowering.keep(
+        "app/Main",
+        Cause::InTheWay {
+            to: "Main.ljos".into(),
+        },
+    );
+    lowering.settle(&project);
+    assert_eq!(
+        cause(&lowering, "app/Main"),
+        "it would be renamed to Main.ljos, but Main.ljos is in the way"
+    );
+    let swatch = cause(&lowering, "app/Swatch");
+    assert!(
+        swatch.ends_with(
+            "which is kept: it would be renamed to Main.ljos, but Main.ljos is in the way"
+        ),
+        "{swatch}"
+    );
+}

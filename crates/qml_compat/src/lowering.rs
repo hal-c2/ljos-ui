@@ -105,6 +105,9 @@ struct File {
     /// Whether it is a `.ljos` file, migrated already: it is left as it is
     /// whatever it imports, and messages name it by its own name.
     ljos: bool,
+    /// Why it is kept where the pass would lower it, said by the one who
+    /// put it ([`keep`](Lowering::keep)).
+    kept: Option<Cause>,
 }
 
 /// The files of a project, lowered alone and with their groups.
@@ -156,12 +159,31 @@ impl Lowering {
     }
 
     fn hold(&mut self, key: &str, text: String, named: bool, ljos: bool) {
-        self.files
-            .insert(key.to_string(), File { text, named, ljos });
+        self.files.insert(
+            key.to_string(),
+            File {
+                text,
+                named,
+                ljos,
+                kept: None,
+            },
+        );
         self.roots.get_mut().remove(key);
         self.stale.insert(key.to_string());
         if named {
             self.stale.extend(self.naming(key));
+        }
+    }
+
+    /// Keeps the file `key` for `cause` where the pass would lower it, and
+    /// with it the files it uses, as any kept file does: `ljos migrate`
+    /// keeps a file whose `.ljos` name another file has. It holds until
+    /// the file is put again, and is said on the next
+    /// [`settle`](Self::settle).
+    pub fn keep(&mut self, key: &str, cause: Cause) {
+        if let Some(file) = self.files.get_mut(key) {
+            file.kept = Some(cause);
+            self.stale.insert(key.to_string());
         }
     }
 
@@ -313,6 +335,14 @@ impl Lowering {
         if !file.named && matches!(outcome, Outcome::Lowered(_)) {
             outcome = Outcome::Kept(Kept {
                 cause: Cause::NotNamed,
+                at: 0,
+            });
+        }
+        if let Some(cause) = &file.kept
+            && matches!(outcome, Outcome::Lowered(_))
+        {
+            outcome = Outcome::Kept(Kept {
+                cause: cause.clone(),
                 at: 0,
             });
         }

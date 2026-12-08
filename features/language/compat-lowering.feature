@@ -1149,6 +1149,44 @@ Feature: Qt's QML lowered to Ljós's API
         Item { }
         """
 
+    # Lowered and renamed, a file it uses would be Ljós's API that the file left as Qt's reads:
+    # `color` bound on a `Rectangle` that calls it `fill`.
+    @ljos-only @headless
+    Scenario: The files a file kept for its taken `.ljos` name uses are kept with it
+      Given the file "app/Main.qml":
+        """qml
+        import QtQuick
+        Item { Swatch { color: "red" } }
+        """
+      And the file "app/Swatch.qml":
+        """qml
+        import QtQuick
+        Rectangle { }
+        """
+      And the file "app/Main.ljos":
+        """ljos
+        import Ljos.Ui
+        Item { }
+        """
+      When the author runs "ljos migrate --write app"
+      Then the command prints:
+        """
+        kept app/Main.qml: it would be renamed to Main.ljos, but Main.ljos is in the way
+        kept app/Swatch.qml:1:1: it is used by `Main.qml`, which is kept: it would be renamed to Main.ljos, but Main.ljos is in the way
+        2 files, 0 lowered, 2 kept
+        """
+      And the command exits with status 2
+      And the file "app/Main.qml" is:
+        """qml
+        import QtQuick
+        Item { Swatch { color: "red" } }
+        """
+      And the file "app/Swatch.qml" is:
+        """qml
+        import QtQuick
+        Rectangle { }
+        """
+
     @ljos-only @headless
     Scenario: A file in Ljós's API whose `.ljos` name is taken is kept, untouched
       Given the file "app/Main.qml":
