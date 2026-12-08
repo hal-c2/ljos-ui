@@ -451,6 +451,43 @@ Feature: The design rules a file's source can show
       When the author runs "ljos check ."
       Then the command's output does not mention "color-text-contrast"
 
+    Scenario: A Ljós pointer area that reacts to clicks needs a name
+      Given the file "Main.ljos":
+        """ljos
+        import Ljos.Ui
+
+        Item {
+            PointerArea {
+                anchors.fill: parent
+                onClicked: console.log("pressed")
+            }
+        }
+        """
+      When the author runs "ljos check ."
+      Then the command exits with status 1
+      And the command's output mentions "Main.ljos:4:5: error:"
+      And the command's output mentions "`PointerArea` reacts to clicks"
+
+    Scenario: A Ljós tap in an item with no name needs one
+      Given the file "Main.ljos":
+        """ljos
+        import Ljos.Ui
+
+        Item {
+            Item {
+                width: 100
+                height: 20
+                Tap {
+                    onTapped: console.log("tapped")
+                }
+            }
+        }
+        """
+      When the author runs "ljos check ."
+      Then the command exits with status 1
+      And the command's output mentions "Main.ljos:7:9: error:"
+      And the command's output mentions "`Tap` reacts to taps"
+
     Scenario: A Ljós rectangle rounder than the Ljós rectangle it sits in
       Given the file "Main.ljos":
         """ljos
