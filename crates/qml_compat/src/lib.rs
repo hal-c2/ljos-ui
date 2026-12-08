@@ -2697,10 +2697,6 @@ fn object_id<'a>(object: &LjosObject<'a>) -> Option<&'a str> {
     })
 }
 
-/// The renames of `ty` itself. A type built on one that renames (a
-/// control's `Label` on `Text`) is built on the toolkit's type, not on
-/// Ljós's face of it, and the runtime renames on the face alone: such a
-/// type answers to Qt's names, whichever module exports it.
 /// The type that has `name` as a member final in `ty`, where it is one.
 fn final_in(ty: &'static Type, name: &str) -> Option<&'static str> {
     if !ty.is_final_property(name) {
@@ -2711,6 +2707,10 @@ fn final_in(ty: &'static Type, name: &str) -> Option<&'static str> {
         .map(|t| t.name)
 }
 
+/// The renames of `ty` itself. A type built on one that renames (a
+/// control's `Label` on `Text`) is built on the toolkit's type, not on
+/// Ljós's face of it, and the runtime renames on the face alone: such a
+/// type answers to Qt's names, whichever module exports it.
 fn renames_of(ty: &'static Type) -> Option<&'static [(&'static str, &'static str)]> {
     member_renames()
         .find(|(name, _)| *name == ty.name)
