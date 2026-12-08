@@ -55,7 +55,7 @@ Key rules for states:
 
 - **Extending states**: Setting `extend: "wide"` on a `State` applies all changes from `"wide"` first and then the extending state's own changes.
 - **Nameless states**: A `State` declared without a `name` can be entered through its `when` condition alone. Ljós assigns it an automatic name (`"anonymousState1"`, `"anonymousState2"`, counted per item) so `item.state` holds that name while the state is active.
-- **`StateGroup`**: To give states to a non-visual object such as `QtObject`, or to maintain a second independent set of states on an `Item`, declare a `StateGroup { states: [ ... ] }`.
+- **`StateGroup`**: To give states to a non-visual object such as `Object`, or to maintain a second independent set of states on an `Item`, declare a `StateGroup { states: [ ... ] }`.
 - **Hot reload**: During hot reload, the active `state` of an item is preserved as runtime state, while the values that the state applies (and the base values restored on exit) are updated from the reloaded file.
 
 ## `PropertyChanges`
