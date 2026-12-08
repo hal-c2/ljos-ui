@@ -128,7 +128,7 @@ How `PropertyChanges` behaves:
 
 ## `AnchorChanges`, `ParentChange`, and `StateChangeScript`
 
-States can also re-anchor items, reparent items, or run imperative script statements:
+States can also re-anchor items, reparent items, or run imperative script statements. This example is Qt's QML: `AnchorChanges` is not in `Ljos.Ui` yet:
 
 ```qml
 import QtQuick

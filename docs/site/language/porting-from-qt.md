@@ -130,7 +130,7 @@ If you work with a coding agent, the bundled `skills/porting-from-qt-quick` skil
 
 ### Where `Qt`'s members go
 
-A file of Ljós's API has no `Qt` global: `ljos check` stops on one with a `qt-global` error that names the member's home, and `migrate` writes each member there. A file that uses a member with no home yet (`Qt.createComponent`, `Qt.createQmlObject`), or whose own names hide a home, is kept, and `migrate` says which member kept it. So is a file that hands `Qt.application` on whole, as a `Connections` target or a value (`App` is read member by member), and one that calls `Qt.exit` with a code other than `0`, which does not reach the process yet. [Colours, the app and enums](values-and-the-app.md) describes the homes.
+A file of Ljós's API has no `Qt` global: `ljos check` stops on one with a `qt-global` error that names the member's home, and `migrate` writes each member there. A file that uses a member with no home (`Qt.isQtObject`, `Qt.include`), calls `Qt.createComponent` with a mode, a parent or a module, or whose own names hide a home, is kept, and `migrate` says which member kept it. So is a file that hands `Qt.application` on whole, as a `Connections` target or a value (`App` is read member by member), and one that calls `Qt.exit` with a code other than `0`, which does not reach the process yet. [Colours, the app and enums](values-and-the-app.md) describes the homes.
 
 | In Qt's QML | In Ljós's API |
 |---|---|
@@ -145,6 +145,7 @@ A file of Ljós's API has no `Qt` global: `ljos check` stops on one with a `qt-g
 | `Qt.quit()`, `Qt.exit(code)`, `Qt.openUrlExternally(u)` | `App.quit()`, `App.exit(code)`, `App.openUrlExternally(u)` (`Ljos.Core`) |
 | `Qt.locale(name)`, `Qt.formatDate(d, f)` | `Locale.named(name)`, `Locale.current.formatDate(d, f)` (`Ljos.Core`) |
 | `Qt.AlignLeft`, `Qt.Key_Return`, `Qt.LeftButton`, `Qt.ControlModifier` | `Align.Left`, `Key.Return`, `MouseButton.Left`, `Modifier.Control` (`Ljos.Ui`), with the same numbers |
+| `Qt.createComponent(u)`, `Qt.createQmlObject(t, p, place)` | `Component.load(u)`, `Component.createFromText(t, p, place)` (`Ljos.Core`) |
 | `QtObject` | `Object` (`Ljos.Core`) |
 
 ## Inventory what it uses with `ljos check --port`

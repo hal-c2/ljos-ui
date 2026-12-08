@@ -76,7 +76,7 @@ Item {
 
 A script file that begins with `.pragma library` is shared across all components that import it; a script without `.pragma library` is instantiated per importing component instance. In both cases:
 
-- Relative paths passed to `Qt.resolvedUrl(...)` or `Qt.createComponent(...)` inside a `.js` file are resolved against the `.js` file's own path, regardless of which file called the function.
+- Relative paths passed to `url(...)` or `Component.load(...)` (`Ljos.Core`; in Qt's QML, `Qt.resolvedUrl(...)` or `Qt.createComponent(...)`) inside a script file are resolved against the script file's own path, regardless of which file called the function.
 - `Error` objects created or thrown in a binding, handler, or `.js` file carry `fileName` and `lineNumber` properties pointing to the file and line where the error was created.
 
 ## Value types and objects in scripts
@@ -118,7 +118,7 @@ When serialising with `JSON.stringify`:
 
 Alongside the globals from `Ljos.Core` (and Qt's `Qt` global and `qsTr` in Qt's QML), Ljós provides standard JavaScript built-ins and a few toolkit-specific behaviours:
 
-- **String and Array methods**: `String.prototype.arg` fills numbered placeholders (`"%1 of %2".arg(a).arg(b)`), alongside standard methods including `String.prototype.trimStart`, `trimEnd`, `replaceAll`, `at`, and `Array.prototype.flat` and `at`. Searching an empty string for `""` with `"".indexOf("")` returns `-1`, not the `0` that ECMAScript gives.
+- **String and Array methods**: In Qt's QML, `String.prototype.arg` fills numbered placeholders (`"%1 of %2".arg(a).arg(b)`); in a `.ljos` file you write a `` t`…${value}…` `` template instead. Standard methods include `String.prototype.trimStart`, `trimEnd`, `replaceAll`, `at`, and `Array.prototype.flat` and `at`. Searching an empty string for `""` with `"".indexOf("")` returns `-1`, not the `0` that ECMAScript gives.
 - **`Math.hypot`**: Divides its arguments by the largest magnitude and sums the squares in order.
 - **`Date` and pinned wall clock**: `Date.parse` accepts ISO dates, standard written dates, and `Date`'s own output formats, returning `NaN` for single numbers or out-of-range days. In tests and replays, the host can pin the wall clock so `new Date()` and `Date.now()` advance deterministically with application time.
 - **`URL`**: The `new URL(text, base)` global parses URLs and exposes `href`, `protocol`, `username`, `password`, `host`, `hostname`, `port`, `pathname`, `search`, `hash`, `origin`, and `searchParams` following the WHATWG URL standard (dropping default ports and returning `""` for missing parts).
@@ -127,8 +127,8 @@ Alongside the globals from `Ljos.Core` (and Qt's `Qt` global and `qsTr` in Qt's 
 
 Ljós splits script execution across its register VM and its embedded QuickJS engine (`rquickjs`):
 
-- **Tier 1 (register VM)**: Runs bindings composed of literals, statically resolved property reads and writes, value-type member reads, arithmetic, comparisons, logical operators, conditional (`? :`) expressions, template strings, `Math.*`, `qsTr`, `Qt.rgba`, `Qt.point`, `Qt.size`, `Qt.rect`, `String.prototype.arg`, and calls to user functions whose bodies also fit within Tier 1. Tier 1 evaluates the entire binding atomically without starting the JavaScript engine.
-- **Tier 2 (QuickJS)**: Runs closures, loops, array and object literals, `JSON`, `RegExp`, `Date`, `URL`, imported `.js` modules, and imperative signal handlers. The QuickJS runtime is only initialised when a Tier 2 expression or `var` object/array property first requires it.
+- **Tier 1 (register VM)**: Runs bindings composed of literals, statically resolved property reads and writes, value-type member reads, arithmetic, comparisons, logical operators, conditional (`? :`) expressions, template strings, `Math.*`, `` t`…` ``, `rgba`, `point`, `size`, and `rect` (and in Qt's QML `qsTr`, `Qt.rgba`, `Qt.point`, `Qt.size`, `Qt.rect`, and `String.prototype.arg`), and calls to user functions whose bodies also fit within Tier 1. Tier 1 evaluates the entire binding atomically without starting the JavaScript engine.
+- **Tier 2 (QuickJS)**: Runs closures, loops, array and object literals, `JSON`, `RegExp`, `Date`, `URL`, imported `.js` modules, and imperative signal handlers. The QuickJS runtime is only initialised when a Tier 2 expression or a property holding an object or array first requires it.
 
 You can set `LJOS_TIER1=0` in the environment to force all bindings through Tier 2, or `LJOS_TIER1_CHECK=1` in release builds to cross-check every Tier 1 evaluation against Tier 2 (enabled by default in debug builds).
 

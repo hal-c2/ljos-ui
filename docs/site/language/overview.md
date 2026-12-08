@@ -92,7 +92,7 @@ When an expression reads an unqualified name, Ljós resolves it in a fixed order
 3. Properties, signals, and methods of the scope object where the expression is written.
 4. Properties, signals, and methods of the component's root object.
 5. Names from enclosing components and contexts, unless the file sets `pragma ComponentBehavior: Bound`.
-6. Global objects and functions such as `Qt`, `Math`, `Date`, `console`, and `qsTr`.
+6. Global objects and functions: JavaScript's (`Math`, `Date`, `JSON`, `console`) and the functions of `Ljos.Core` (such as `` t`…` ``, `rgba`, `point`, `url`, `later`); a `.qml` file also has Qt's `Qt` global and `qsTr`.
 
 A component written inside another, such as an inline delegate inside a `Repeater`, can read and assign to names belonging to the component around it. If the file starts with `pragma ComponentBehavior: Bound`, outer-context lookup is restricted so the component only sees names it declares or receives through required properties.
 
@@ -148,7 +148,7 @@ Item {
 
 The `Timer` here names the `Item` by its `id`, `root`, which reads the same wherever the timer is declared. It counts up in steps of 3 and stops at 30.
 
-In a script expression, a type name is also a value that can appear on the right-hand side of `instanceof`. You can test `object instanceof Item`, `object instanceof Rectangle`, or `object instanceof MyComponent` for built-in types, file components, and inline components alike. Iterating over an object with `for (var n in obj)` lists the properties of its base types first, then the properties the type adds, followed by base signals and the type's own signals.
+In a script expression, a type name is also a value that can appear on the right-hand side of `instanceof`. You can test `object instanceof Item`, `object instanceof Rectangle`, or `object instanceof MyComponent` for built-in types, file components, and inline components alike. Iterating over an object with `for (const n in obj)` lists the properties of its base types first, then the properties the type adds, followed by base signals and the type's own signals.
 
 ## Literal checking and unknown members
 
@@ -176,7 +176,7 @@ From the syntax tree, the front end builds a project graph, resolves imports and
 Every binding and handler is classified at compile time into one of three execution tiers:
 
 - **Tier 0**: The compiler resolves every identifier statically to its target (`Local`, `Id`, `ScopeProp`, `RootProp`, `OuterId`, `Attached`, `Enum`, `Singleton`, `ImportNs`, `Global`, `ContextProp`, or `Unknown`). There is no dynamic scope-chain walk at run time, and a direct property read is wired straight into the reactive graph.
-- **Tier 1 (register VM)**: Bindings that use literals, resolved property reads and writes, value-type fields, arithmetic, comparisons, logical operators, template strings, pure built-ins (`Math.*`, `qsTr`, `Qt.rgba`, `Qt.point`, `Qt.size`, `Qt.rect`, `String.prototype.arg`), and calls to inlinable user functions are compiled to register bytecode. Tier 1 runs without starting the JavaScript engine and works on `var` properties as well as typed properties.
+- **Tier 1 (register VM)**: Bindings that use literals, resolved property reads and writes, value-type fields, arithmetic, comparisons, logical operators, template strings, pure built-ins (`Math.*`, `` t`…` ``, `rgba`, `point`, `size`, `rect`; and in Qt's QML `qsTr`, `Qt.rgba`, `Qt.point`, `Qt.size`, `Qt.rect`, `String.prototype.arg`), and calls to inlinable user functions are compiled to register bytecode. Tier 1 runs without starting the JavaScript engine and works on untyped properties as well as typed ones.
 - **Tier 2 (QuickJS)**: Closures, loops, arrays, `JSON`, regular expressions, imported `.js` files, and imperative signal handlers compile to functions in the file's JavaScript module, taking their resolved references as parameters.
 
 All three tiers read properties through the same reactive graph, so dependency tracking behaves identically regardless of which tier evaluates an expression. You can inspect tier coverage across a project with `ljos check --stats`. <!-- check: verify exact CLI output format of `ljos check --stats` -->
