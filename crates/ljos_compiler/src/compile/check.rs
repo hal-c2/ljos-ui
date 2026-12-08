@@ -77,7 +77,7 @@ pub(super) fn document<'a, O: TypeOracle>(
     document: &LjosDocument<'a>,
     modules: &[Module<'a>],
 ) {
-    let (mut found, in_modules) = {
+    let (mut found, in_modules, context_reads) = {
         let mut checker = Checker::new(compiler, modules);
         checker.kept =
             super::parents::kept_children(&document.root, compiler.tree, &compiler.types);
@@ -88,8 +88,15 @@ pub(super) fn document<'a, O: TypeOracle>(
         checker.functions(&document.root, None);
         checker.object(&document.root);
         checker.read_all();
-        (checker.found, checker.module_found)
+        (checker.found, checker.module_found, checker.context_reads)
     };
+    // The project declares these names, so they are in sight.
+    for span in context_reads {
+        let at = compiler.lines.map.start(span.start);
+        compiler
+            .diagnostics
+            .retain(|d| !(d.code == Code::UnresolvedName && d.span.start == at));
+    }
     compiler.modules = checked_modules(modules, in_modules);
     let map = &compiler.lines.map;
     // A rule of style is about what was written: the text a `match` was
@@ -329,6 +336,9 @@ pub(super) struct Checker<'c, 't, 'a, 'p, O: TypeOracle> {
     found: Vec<(Code, String, Span)>,
     /// What was found in the modules, by module.
     module_found: Vec<(usize, Code, String, Span)>,
+    /// Where the file reads a name `context.d.ts` declares: the compiler
+    /// cannot see the declaration, and says the name is not in sight.
+    context_reads: Vec<Span>,
     /// Above 0, nothing is reported: a path is read again for a fact.
     quiet: u32,
     /// The generic function the last call of one was made, by the module
@@ -410,6 +420,7 @@ impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
             objs: Vec::new(),
             found: Vec::new(),
             module_found: Vec::new(),
+            context_reads: Vec::new(),
             quiet: 0,
             generic_call: None,
             locals: Vec::new(),

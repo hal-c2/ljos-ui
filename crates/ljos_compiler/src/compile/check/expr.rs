@@ -598,6 +598,14 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
             return web_or_untyped(self);
         }
         let Some(resolution) = self.c.lookup(name, id.span.start) else {
+            // What the program puts in the root context, which only the
+            // running program has, as the project declares it.
+            if web.is_none()
+                && let Some(ty) = self.context_value(name)
+            {
+                self.context_reads.push(id.span);
+                return ty;
+            }
             return web_or_untyped(self);
         };
         if let Some(Target::Global(ljos_front::names::Global::Js)) = resolution.target

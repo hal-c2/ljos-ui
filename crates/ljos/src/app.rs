@@ -589,6 +589,10 @@ impl<M> App<M> {
     ///         Value::Object(engine.create_by_name("Example", "Backend", None).unwrap())
     ///     });
     /// ```
+    ///
+    /// `ljos check` cannot see the value's type, so the project declares
+    /// it in `context.d.ts` at its root (`declare const backend: Backend;`,
+    /// docs/DIALECT.md §5.1).
     #[must_use]
     pub fn context_property(
         mut self,

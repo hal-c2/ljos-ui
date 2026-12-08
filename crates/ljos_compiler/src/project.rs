@@ -2076,15 +2076,24 @@ fn scan_noting_links(
     Ok(out)
 }
 
+/// The file a project declares what its program puts in the root context
+/// in (`App::context_property`): ambient declarations,
+/// `declare const titlesModel: readonly string[];`, that every file of
+/// Ljós's API reads as names in scope (docs/DIALECT.md §4.4). Only the one
+/// at the project's root is read.
+pub const CONTEXT_DECLARATIONS: &str = "context.d.ts";
+
 /// The declarations among `names`, one directory's files (or paths, each
 /// matched to the JavaScript file at its own path), that are beside a
 /// JavaScript file of theirs: `calc.d.ts` beside `calc.js`, `calc.d.mts`
-/// beside `calc.mjs`. Every loader reads a directory's declarations through
-/// this, so a lone `.d.ts` (`ljos.d.ts`) is read by none of them.
+/// beside `calc.mjs`; and the context's, [`CONTEXT_DECLARATIONS`]. Every
+/// loader reads a directory's declarations through this, so any other lone
+/// `.d.ts` (`ljos.d.ts`) is read by none of them.
 pub fn declared_beside(names: &[String]) -> impl Iterator<Item = &String> {
     names.iter().filter(|name| {
-        names.iter().any(|script| {
-            crate::script::module::declarations_of(script).is_some_and(|d| d == **name)
-        })
+        name.rsplit('/').next() == Some(CONTEXT_DECLARATIONS)
+            || names.iter().any(|script| {
+                crate::script::module::declarations_of(script).is_some_and(|d| d == **name)
+            })
     })
 }

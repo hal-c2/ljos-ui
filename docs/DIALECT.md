@@ -4521,10 +4521,28 @@ too. With none, each name a file reads of it, however it reads it
 (`Calc.x`, `Calc["x"]`, `const { x } = Calc`), and each name a module
 imports, is `ts-boundary`, and the fix names the file to write. A
 `.d.ts` with no JavaScript file of its own beside it is read by no
-loader. What has
+loader, but for the context's. What has
 no fixed shape is declared `unknown`, for a decoder to narrow (§4.4). A
 file in Qt's QML calling the same JavaScript file is compat code, and is
 not checked.
+
+What a program puts in the root context (`App::context_property`) only
+the running program has, so a project declares it, in `context.d.ts` at
+its root, as TypeScript declares what a host gives a script: ambient
+declarations, with no import or export.
+
+```ts
+// context.d.ts
+interface Title { readonly name: string }
+declare const titlesModel: readonly Title[];
+```
+
+Every file in Ljós's API reads what it declares as names in scope, after
+its own and its imports' (`ListView { model: titlesModel }`), held to the
+same rules as a module's declarations. A TypeScript module has no QML
+scope, and does not see them. DECISION: the file is written by hand, or
+by the app's own build: a `Value` given from Rust has no type the
+compiler can read. A `context.d.ts` anywhere else is read by no loader.
 
 Not built yet, though the rules above cover them:
 
