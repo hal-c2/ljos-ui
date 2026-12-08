@@ -25,7 +25,7 @@ You can change visibility by setting `visible` or `visibility`, or by calling `s
 
 Write this as `Main.ljos` and run `ljos check` on its directory:
 
-```qml
+```ljos
 import Ljos.Ui
 
 Window {
@@ -51,7 +51,7 @@ Window {
 
 Every control inside an `ApplicationWindow` inherits the window's `font` and `palette`, and the window background is filled with `palette.window`.
 
-```qml
+```ljos
 import Ljos.Ui
 import Ljos.Controls
 
@@ -85,7 +85,7 @@ ApplicationWindow {
 
 Calling `close()` or clicking the window's close button emits `closing(close)` with a `CloseEvent` before hiding the window. If your handler sets `close.accepted = false`, the window stays open; a subsequent close request emits `closing` again. Closing a window that was never shown does not emit `closing`, and a closed window can be shown again later with `show()`.
 
-```qml
+```ljos
 import Ljos.Ui
 
 Window {

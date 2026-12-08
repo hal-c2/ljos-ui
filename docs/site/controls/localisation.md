@@ -21,7 +21,7 @@ Counts and choices nest inside `t` and are ICU MessageFormat's:
 
 Write this as `Main.ljos` and run `ljos check` on its directory:
 
-```qml
+```ljos
 import Ljos.Ui
 import Ljos.Core
 import Ljos.Layout
@@ -77,7 +77,7 @@ The language tag may be written with an underscore or a hyphen, and a more speci
 
 `App.layoutDirection` follows `App.language`: switching to a right-to-left language makes it `Direction.RightToLeft`, and switching back restores left-to-right. Items do not mirror their positions unless you ask them to: bind `LayoutMirroring.enabled` to the direction on the container you want to mirror, and `LayoutMirroring.childrenInherit` passes it to the items inside:
 
-```qml
+```ljos
 import Ljos.Ui
 import Ljos.Core
 import Ljos.Layout
@@ -105,7 +105,7 @@ QML written for Qt reads the direction as `Qt.application.layoutDirection === Qt
 
 A value in `` t`…` `` is shown as it is. To format a number according to the locale's digit grouping and numeral system, call `Locale.current.toString(number)` (or pass a partial or complete locale name to `Locale.named(name)`): Arabic locales use Arabic-Indic digits, English groups `1234567` as `"1,234,567"`, and German groups it as `"1.234.567"`. In a form of `plural`, `#` is the count grouped the same way. Controls and delegates created early (before the translation catalogue finishes loading) still resolve the active locale.
 
-```qml
+```ljos
 pragma Scripts: JavaScript
 import Ljos.Ui
 import Ljos.Core

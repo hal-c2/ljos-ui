@@ -12,7 +12,7 @@ Controls are the ready-made parts of an interface: buttons, text fields, sliders
 
 `Ljos.Controls` draws its controls in Ljós's own style: compact controls, 28 px high with 13 px type and a radius of 8, all drawn with the colour roles of one `Theme` singleton.
 
-```qml
+```ljos
 import Ljos.Ui
 import Ljos.Layout
 import Ljos.Controls
@@ -92,7 +92,7 @@ A `Control` with no parts starts with an implicit size of `0 × 0`, `padding: 0`
 
 You can build your own control by placing a `Badge.ljos` file beside `Main.ljos`:
 
-```qml file=Badge.ljos group=badge
+```ljos file=Badge.ljos group=badge
 import Ljos.Ui
 import Ljos.Controls
 
@@ -117,7 +117,7 @@ Control {
 }
 ```
 
-```qml group=badge
+```ljos group=badge
 import Ljos.Ui
 import Ljos.Layout
 import Ljos.Controls
@@ -161,7 +161,7 @@ Palettes also have three colour groups (`palette.active`, `palette.inactive`, an
 
 Controls inherit both `palette` colours and `font` attributes (`size`, `weight`, `italic`, `underline`, `strikeout`, `family`) one by one from the item, `Pane`, `Popup`, or window that holds them—including plain `Item` or `Row` parents and controls created later by a `Loader`. Any colour or font attribute a control sets on itself is kept, and bound colours update children whenever the binding changes. Increasing a control's font size also grows its implicit height to fit the text.
 
-```qml
+```ljos
 import Ljos.Ui
 import Ljos.Layout
 import Ljos.Controls
