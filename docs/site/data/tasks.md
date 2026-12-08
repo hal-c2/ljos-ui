@@ -13,7 +13,7 @@ After reading this page, you will be able to declare a `Task` that runs async wo
 
 A `Task`, from `Ljos.Core`, holds one job: a `run` function, the `args` it is called with, and where the last run got to. When an element of `args` changes, the Task runs again. Its `state` says where the run is, and a binding that reads it follows it:
 
-```qml
+```ljos
 import Ljos.Core
 import Ljos.Ui
 import Ljos.Layout
@@ -38,16 +38,11 @@ Column {
     }
 
     function forecast(): string {
-        const state = weather.state
-        switch (state.status) {
-            case "initial":
-                return ""
-            case "pending":
-                return state.value ?? t`Loading…`
-            case "done":
-                return state.value
-            case "failed":
-                return t`No forecast`
+        return match (weather.state) {
+            when { status: "initial" }: "";
+            when { status: "pending", let value }: value ?? t`Loading…`;
+            when { status: "done", let value }: value;
+            when { status: "failed" }: t`No forecast`;
         }
     }
 
@@ -72,7 +67,7 @@ Column {
 | `"done"` | `value` | the last run gave `value` |
 | `"failed"` | `error`, and the last run's `value` | the last run threw, or was aborted |
 
-A `switch` on `state.status` (or an `if` that compares it) narrows `state`, so in the `"done"` case `state.value` is a `string`, with no `undefined` to test for. A pending or failed state keeps the last run's value, so a page can keep showing the old forecast while the new one loads. `match` takes `state` apart the same way: see [Pattern matching](../language/match.md).
+In the `match` above (see [Pattern matching](../language/match.md)), the `when { status: "done", let value }` arm binds `value` already narrowed to `string`, with no `undefined` to test for. A `switch` or `if` on `state.status` narrows `state` the same way. A pending or failed state keeps the last run's value, so a page can keep showing the old forecast while the new one loads.
 
 `status`, `value` (the value or `undefined`) and `error` are the same parts, read one at a time, for a binding that wants only one: `visible: weather.status === "pending"`. The four change together, and each notifies once a step, so a binding that reads two of them is evaluated once.
 
@@ -88,7 +83,7 @@ A Task waiting on its run costs nothing: no timer and no frame. The reply wakes 
 
 With `autoRun: false`, a Task runs only when `start()` is called: with `args`' own, or, given arguments, with those: every one before the signal, optional ones too. `abort()` stops the run in progress, and the Task fails at once with the signal's reason, an `AbortError`. The signals `done(value)` and `failed(error)` are for what a binding cannot say, such as adding a row:
 
-```qml
+```ljos
 import Ljos.Core
 import Ljos.Ui
 import Ljos.Models

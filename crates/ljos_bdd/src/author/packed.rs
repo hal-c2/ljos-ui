@@ -83,6 +83,20 @@ pub struct Packing {
     /// The pack leaves out the files nothing reaches from `Main`, as a
     /// shaken build does (`Options::pack_reached`).
     pub shaken: bool,
+    /// What the build keeps whatever reaches it (`Options::keeping`):
+    /// files, pictures and types, as `--keep` names them.
+    pub keep: Vec<String>,
+    /// Whether the pack leaves out the files' descriptions (`///`
+    /// comments): `Some(true)` strips them (`Options::stripping_docs`),
+    /// `Some(false)` keeps them (`Options::keeping_docs`), `None` is the
+    /// build's own choice, which strips them in a shaken pack.
+    pub docs: Option<bool>,
+    /// The locales whose catalogues a shaken pack carries
+    /// (`Options::with_locales`); empty for every one.
+    pub locales: Vec<String>,
+    /// The fonts a shaken pack cuts to the characters its program writes
+    /// out (`Options::subsetting_font`).
+    pub subset: Vec<String>,
 }
 
 /// A packed application that ran to its end.
@@ -108,8 +122,29 @@ impl Rig {
         } else {
             ljos::build::Options::new().without_sources()
         };
-        let options = match &packing.kinds {
+        // A pack built for the reach is a shaken build's, as `--shake
+        // types` makes it: one that does not shake leaves nothing out.
+        let options = if packing.shaken {
+            options.with_shake(ljos::build::Shake::Types)
+        } else {
+            options
+        };
+        let mut options = match &packing.kinds {
             Some(kinds) => options.with_files(kinds.iter().map(String::as_str)),
+            None => options,
+        };
+        for pattern in &packing.keep {
+            options = options.keeping(pattern.as_str());
+        }
+        if !packing.locales.is_empty() {
+            options = options.with_locales(packing.locales.iter().map(String::as_str));
+        }
+        for pattern in &packing.subset {
+            options = options.subsetting_font(pattern.as_str());
+        }
+        options = match packing.docs {
+            Some(true) => options.stripping_docs(),
+            Some(false) => options.keeping_docs(),
             None => options,
         };
         // Beside the pack, as a build writes it, and read back from the

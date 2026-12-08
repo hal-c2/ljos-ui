@@ -1,0 +1,34 @@
+# The reference renderer of the Lottie conformance gate: ThorVG, through
+# dotlottie-rs, drawing the frames the gate compares Ljós against.
+#
+# It is a workspace of its own so that no Ljós crate can depend on it and a
+# workspace build never compiles its C++. `mise run lottie:conformance
+# --oracle` builds it into the conformance directory, outside the repository's
+# target, and only when references are being made.
+[package]
+name = "ljos_lottie_oracle"
+description = "Renders Lottie frames with ThorVG (dotlottie-rs) as the reference pictures of the Lottie conformance gate"
+version = "0.0.0"
+edition = "2024"
+license = "MIT"
+publish = false
+
+[[bin]]
+name = "ljos-lottie-oracle"
+path = "src/main.rs"
+
+[dependencies]
+anyhow = "1.0"
+# Pinned exactly: a new ThorVG draws differently, and the committed
+# references say which version drew them.
+dotlottie-rs = { version = "=0.1.61", default-features = false, features = [
+    "tvg-cpu",
+    "tvg-png",
+    "tvg-jpg",
+    "tvg-webp",
+    "tvg-ttf",
+    "tvg-lottie-expressions",
+] }
+png = "0.18"
+
+[workspace]

@@ -1010,10 +1010,17 @@ impl Engine {
                         p.ty.strip_prefix("list<")
                             .and_then(|r| r.strip_suffix('>'))
                             .unwrap_or(&p.ty);
-                    let inner = self.faced_name(file, inner_ty);
+                    let inner = (!p.names_component)
+                        .then(|| self.faced_name(file, inner_ty))
+                        .flatten();
                     TypeTag::List(Some(Atom::intern(inner.as_deref().unwrap_or(inner_ty))))
                 } else {
-                    self.faced(file, property_type(&p.ty, &own_enums, &aliases))
+                    let tag = property_type(&p.ty, &own_enums, &aliases);
+                    if p.names_component {
+                        tag
+                    } else {
+                        self.faced(file, &p.ty, tag)
+                    }
                 };
                 if p.is_default {
                     flags |= PropertyFlags::DEFAULT;
@@ -1038,7 +1045,12 @@ impl Engine {
                         (
                             Atom::new(&p.name),
                             p.ty.as_deref().map_or(TypeTag::Var, |t| {
-                                self.faced(file, property_type(t, &own_enums, &aliases))
+                                let tag = property_type(t, &own_enums, &aliases);
+                                if p.names_component {
+                                    tag
+                                } else {
+                                    self.faced(file, t, tag)
+                                }
                             }),
                         )
                     })
@@ -1071,9 +1083,11 @@ impl Engine {
     /// A declared object type `tag` names, as the type it holds: a face
     /// (`Object`, Ljos.Core's `QtObject`) holds what the type it faces
     /// holds, so the check of what is assigned asks for that type's name.
-    fn faced(&self, file: &LoadedFile, tag: TypeTag) -> TypeTag {
+    fn faced(&self, file: &LoadedFile, written: &str, tag: TypeTag) -> TypeTag {
         match &tag {
-            TypeTag::Object(Some(name)) => match self.faced_name(file, name) {
+            // As written, so that `Controls.AbstractControl` is looked up
+            // through the import named `Controls`.
+            TypeTag::Object(Some(_)) => match self.faced_name(file, written) {
                 Some(faced) => TypeTag::parse(&faced),
                 None => tag,
             },
@@ -1082,25 +1096,62 @@ impl Engine {
     }
 
     /// The name of the type `name` (`Core.Object` or `Object`) is a face
-    /// of in a module the file imports; none for a name that is no face.
+    /// of, or is registered for under another name, in a module the file
+    /// imports; none for a name that is neither.
     /// Only native modules are asked: a file's own component is no face.
     fn faced_name(&self, file: &LoadedFile, name: &str) -> Option<String> {
         let (alias, bare) = match name.split_once('.') {
             Some((alias, bare)) => (Some(alias), bare),
             None => (None, name),
         };
-        let found = file.ir.imports.iter().find_map(|i| match &i.source {
-            ljos_ir::ImportSource::Module(m) if i.alias.as_deref() == alias && !i.in_project => {
-                self.lookup_type(m, bare)
-            }
-            _ => None,
-        });
-        let mut meta = found?;
-        meta.face_of()?;
+        let mut meta = self.selected_native(file, alias, bare)?;
+        // A type registered under another name (`AbstractControl` for the
+        // templates' `Control`), static or shared, is that type, which
+        // objects inherit by its own name. A face resolves to what it is
+        // the face of, below.
+        if meta.face_of().is_none() {
+            return (*meta.name != *bare).then(|| meta.name.to_string());
+        }
         while let Some(of) = meta.face_of() {
             meta = of.clone();
         }
         Some(meta.name.to_string())
+    }
+
+    /// The native type the name `bare`, read through the import named
+    /// `alias`, is in `file`, chosen as the compiler chose it: the imports
+    /// the file writes, from the last to the first, an `import Ljos.Ui`
+    /// among them in its place, then the prelude the compiler added to a
+    /// `.ljos` file ([`ljos_ir::Import::implicit`]). A name the compiler
+    /// found a component of the project's for (`names_component`) is never
+    /// asked: the runtime has no list of what the project's modules export,
+    /// nor of every file a directory holds. A module of the project's own
+    /// is passed by.
+    fn selected_native(
+        &self,
+        file: &LoadedFile,
+        alias: Option<&str>,
+        bare: &str,
+    ) -> Option<MetaRef> {
+        let ir = &file.ir;
+        let named = |i: &&ljos_ir::Import| i.alias.as_deref() == alias;
+        let module = |i: &ljos_ir::Import| match &i.source {
+            ljos_ir::ImportSource::Module(m) if !i.in_project => self.lookup_type(m, bare),
+            _ => None,
+        };
+        ir.imports
+            .iter()
+            .rev()
+            .filter(named)
+            .filter(|i| !i.implicit)
+            .find_map(module)
+            .or_else(|| {
+                ir.imports
+                    .iter()
+                    .filter(named)
+                    .filter(|i| i.implicit)
+                    .find_map(module)
+            })
     }
 
     /// The type a [`TypeRef`] names, seen from `file`.

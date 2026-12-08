@@ -21,7 +21,9 @@ Feature: A pack carries the files its QML loads
   module's `qrc:` address. Which kinds of files go in is the build's
   choice, besides those a module's build keeps (`RESOURCES`); a file whose
   link leads out of the project stays out. The pack also says which of the QML files it was given did not
-  compile, those the compile could not read among them, and why.
+  compile, those the compile could not read among them, and why. A
+  shaken build carries only the files its QML and scripts name
+  (`tooling/tree-shaking.feature`); the packs here are not shaken.
 
   Rule: The files beside the QML load in the packed application
 

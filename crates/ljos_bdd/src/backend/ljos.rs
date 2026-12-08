@@ -804,9 +804,10 @@ fn project_of(
         }
     }
     // Only the declarations beside a JavaScript file of theirs, as the
-    // loaders read them: a lone `.d.ts` types nothing.
+    // loaders read them: a lone `.d.ts` types nothing. The names are paths
+    // from the root, so only the root's `context.d.ts` is the context's.
     let names: Vec<String> = files.keys().cloned().collect();
-    for name in ljos_compiler::declared_beside(&names) {
+    for name in ljos_compiler::declared_beside(&names, true) {
         project.add_declarations(name, files[name].as_str());
     }
     // After the files, which are what a module's lines name.

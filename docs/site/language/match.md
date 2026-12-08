@@ -25,7 +25,7 @@ An `.lts` module is imported as a `.ts` one is, and values and types cross both 
 
 The arms are tried in order, and the first whose pattern matches gives the value. A literal matches the same value, with no coercion: `1` does not match `"1"`.
 
-```qml
+```ljos
 import Ljos.Ui
 import Ljos.Core
 
@@ -62,7 +62,7 @@ export function margin(size: Size): number {
 }
 ```
 
-```qml group=size
+```ljos group=size
 import Ljos.Ui
 import "size.lts" as Size
 
@@ -104,7 +104,7 @@ export const latest: Feed = { status: "done", titles: ["Ljós 1.0"] }
 
 The text shown for it is a `match` in the binding, where each message is a `` t`…` `` or a `plural` that a catalogue can carry, and a title from the feed is shown as it is:
 
-```qml group=feed
+```ljos group=feed
 import Ljos.Ui
 import Ljos.Core
 import "feed.lts" as Feed
@@ -138,7 +138,7 @@ There is no `default`, so the checker holds the `match` to every status. The gua
 
 A bare name in a pattern compares with the value it holds; it never binds. To bind, write `let`. A name that is not in scope is an error whose message gives the `let` fix.
 
-```qml
+```ljos
 import Ljos.Ui
 
 Window {
@@ -166,7 +166,7 @@ Window {
 
 A chain of conditions with nothing to take apart is a `match` whose arms are guards alone. Guards cover nothing, so the checker asks for a `default:`, which takes the place of a last `else`.
 
-```qml
+```ljos
 import Ljos.Ui
 
 Window {
@@ -189,7 +189,7 @@ Window {
 
 A button picks one look from whether it is enabled, pressed and hovered. The `match` says that the looks exclude one another and which wins, in the order of its arms:
 
-```qml
+```ljos
 import Ljos.Ui
 
 Window {
@@ -242,7 +242,7 @@ export function next(status: Status): string {
 }
 ```
 
-```qml group=access
+```ljos group=access
 import Ljos.Ui
 import Ljos.Core
 import "access.lts" as Access
@@ -253,6 +253,13 @@ Rectangle {
 
     fill: palette.base
     property string action: ""
+    Accessible.role: Accessible.Button
+    Accessible.name: t`Next step`
+    activeFocusOnTab: true
+    Keys.onSpacePressed: action = Access.next("undetermined")
+    Keys.onReturnPressed: action = Access.next("undetermined")
+    border.color: palette.highlight
+    border.width: activeFocus ? 2 : 0
 
     Text {
         color: palette.windowText
@@ -281,7 +288,7 @@ export function body(reply: Reply): string | undefined {
 }
 ```
 
-```qml group=reply
+```ljos group=reply
 import Ljos.Ui
 import Ljos.Core
 import "reply.lts" as Reply

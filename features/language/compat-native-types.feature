@@ -17,7 +17,10 @@ Feature: Lowering a file that imports the program's own types
   name, its singletons' members are typed through what they hold, and a
   member of the toolkit type it is built on is that type's. A name Ljós
   renames there keeps the file, as the program's type has it under Qt's
-  name. A type the description lacks keeps the file too. Of the imports
+  name. A type the description lacks keeps the file too. A module whose
+  name is not one of Qt's (every module of Qt's is under `Qt`) is the
+  program's own: with nothing describing it the file is kept, saying so and
+  how the program's test writes the description. Of the imports
   that have a type's name, the last is the one it is.
 
   Background:
@@ -122,7 +125,7 @@ Feature: Lowering a file that imports the program's own types
       When the author runs "ljos migrate plain"
       Then the command prints:
         """
-        kept plain/Main.qml:2:1: it imports `Studio.Kit`, which is not lowered yet
+        kept plain/Main.qml:2:1: it imports `Studio.Kit`, a module of the program's own, not one of Qt's: neither a description of its types (`ljostypes.json`) nor the import path has it: the program's test writes one with `ljos::types::check_file`, run as `LJOS_TYPES=write cargo test --no-fail-fast`
         1 files, 0 lowered, 1 kept
         """
       When the author runs "ljos migrate --types ljostypes.json plain"
@@ -131,6 +134,33 @@ Feature: Lowering a file that imports the program's own types
         would lower plain/Main.qml (1 edits)
         would rename plain/Main.qml to Main.ljos; files outside . were not looked in
         1 files, 1 lowered, 0 kept
+        """
+
+    Scenario: A module whose name is not Qt's is the program's own, and its file is kept as it is
+      Given the file "app/Main.qml":
+        """qml
+        import QtQuick
+        import Example 1.0
+        Rectangle { color: "red" }
+        """
+      And the file "app/Viewer.qml":
+        """qml
+        import QtQuick
+        import io.qt.filenameprovider
+        Item { }
+        """
+      When the author runs "ljos migrate --write app"
+      Then the command prints:
+        """
+        kept app/Main.qml:2:1: it imports `Example`, a module of the program's own, not one of Qt's: neither a description of its types (`ljostypes.json`) nor the import path has it: the program's test writes one with `ljos::types::check_file`, run as `LJOS_TYPES=write cargo test --no-fail-fast`
+        kept app/Viewer.qml:2:1: it imports `io.qt.filenameprovider`, a module of the program's own, not one of Qt's: neither a description of its types (`ljostypes.json`) nor the import path has it: the program's test writes one with `ljos::types::check_file`, run as `LJOS_TYPES=write cargo test --no-fail-fast`
+        2 files, 0 lowered, 2 kept
+        """
+      And the file "app/Main.qml" is:
+        """qml
+        import QtQuick
+        import Example 1.0
+        Rectangle { color: "red" }
         """
 
     Scenario: Only the first path given is looked in for a description
@@ -149,8 +179,8 @@ Feature: Lowering a file that imports the program's own types
       When the author runs "ljos migrate plain Main.qml"
       Then the command prints:
         """
-        kept Main.qml:2:1: it imports `Studio.Kit`, which is not lowered yet
-        kept plain/Main.qml:2:1: it imports `Studio.Kit`, which is not lowered yet
+        kept Main.qml:2:1: it imports `Studio.Kit`, a module of the program's own, not one of Qt's: neither a description of its types (`ljostypes.json`) nor the import path has it: the program's test writes one with `ljos::types::check_file`, run as `LJOS_TYPES=write cargo test --no-fail-fast`
+        kept plain/Main.qml:2:1: it imports `Studio.Kit`, a module of the program's own, not one of Qt's: neither a description of its types (`ljostypes.json`) nor the import path has it: the program's test writes one with `ljos::types::check_file`, run as `LJOS_TYPES=write cargo test --no-fail-fast`
         2 files, 0 lowered, 2 kept
         """
       When the author runs "ljos migrate Main.qml plain"

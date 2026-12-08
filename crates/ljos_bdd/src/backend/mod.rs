@@ -5,7 +5,7 @@ use std::fmt;
 use serde_json::Value;
 
 pub mod android;
-mod attached;
+pub(crate) mod attached;
 #[cfg(target_os = "linux")]
 pub mod desktop;
 pub mod fake_platform;
@@ -2111,6 +2111,17 @@ pub trait Probes: Backend {
     /// Starts `ljos observe` on the running application. Only a shell is
     /// observed: the observer is a window of its own.
     fn observe(&mut self) -> Result<()> {
+        Err(BackendError::Unsupported {
+            backend: self.name(),
+            what: "an observer window",
+        })
+    }
+
+    /// Starts `ljos observe` on a program the scenario started itself,
+    /// through the inspector token it wrote (`token`): a set's program
+    /// (features/tooling/observe-modules.feature), which loads its modules
+    /// as one ships and is no application of the backend's.
+    fn observe_program(&mut self, _token: &std::path::Path) -> Result<()> {
         Err(BackendError::Unsupported {
             backend: self.name(),
             what: "an observer window",

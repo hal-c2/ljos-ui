@@ -166,6 +166,48 @@ fn a_script_module_is_reached_for_the_exports_read_of_it() {
 }
 
 #[test]
+fn an_export_imported_under_another_name_is_read() {
+    let (analysis, results) = analyse(&[
+        (
+            "Main.ljos",
+            "import { cube as volume } from \"./logic.lts\"\n\nItem {\n    width: volume(2)\n}\n",
+        ),
+        (
+            "logic.lts",
+            "export function square(n: number): number {\n  return n * n\n}\n\n\
+             export function cube(n: number): number {\n  return n * n * n\n}\n",
+        ),
+    ]);
+    let main = &results
+        .iter()
+        .find(|result| result.key == "Main")
+        .expect("Main")
+        .result
+        .as_ref()
+        .expect("Main compiles")
+        .file;
+    let logic = &main
+        .scripts
+        .iter()
+        .find(|script| script.path.ends_with("logic.lts"))
+        .unwrap_or_else(|| panic!("logic.lts in {:?}", main.scripts))
+        .key;
+    // The binding reads `volume`, the name it sees; the module is read for
+    // `cube`, the name it exports.
+    let scripts = &analysis.reach.scripts;
+    assert!(
+        scripts.get(logic).is_some_and(|read| read.contains("cube")),
+        "{scripts:?}"
+    );
+    assert!(
+        scripts
+            .get(logic)
+            .is_some_and(|read| !read.contains("square")),
+        "{scripts:?}"
+    );
+}
+
+#[test]
 fn an_asset_written_out_is_reached() {
     let (analysis, _) = analyse(&[(
         "Main.qml",
@@ -316,7 +358,8 @@ fn markdown_text_needs_the_markdown_reader() {
         "Main.qml",
         "import QtQuick\n\nText {\n    text: \"# Hello\"\n    textFormat: Text.MarkdownText\n}\n",
     )]);
-    assert_eq!(needs(&analysis), [Need::Markdown]);
+    // Markdown sets its code in the fixed-pitch face.
+    assert_eq!(needs(&analysis), [Need::Markdown, Need::Monospace]);
     assert!(analysis.findings.is_empty(), "{:?}", analysis.findings);
 }
 
@@ -327,7 +370,7 @@ fn a_format_chosen_between_written_ones_is_seen() {
         "import QtQuick\n\nText {\n    property bool rich\n    \
          textFormat: rich ? Text.MarkdownText : Text.PlainText\n}\n",
     )]);
-    assert_eq!(needs(&analysis), [Need::Markdown]);
+    assert_eq!(needs(&analysis), [Need::Markdown, Need::Monospace]);
     assert!(
         analysis.reach.dynamic.is_empty(),
         "{:?}",
@@ -380,7 +423,7 @@ fn a_format_set_through_an_alias_is_the_texts() {
         ("Main.qml", "import QtQuick\n\nLabel {\n    format: 3\n}\n"),
         label,
     ]);
-    assert_eq!(needs(&analysis), [Need::Markdown]);
+    assert_eq!(needs(&analysis), [Need::Markdown, Need::Monospace]);
     let (analysis, _) = analyse(&[
         (
             "Main.qml",
@@ -422,9 +465,9 @@ fn a_format_a_binding_object_sets_is_its_targets() {
         analyse(&[("Main.qml", text.as_str())]).0
     };
     let markdown = main("Binding { target: label; property: \"textFormat\"; value: 3 }");
-    assert_eq!(needs(&markdown), [Need::Markdown]);
+    assert_eq!(needs(&markdown), [Need::Markdown, Need::Monospace]);
     let on = main("Text {\n        Binding on textFormat { value: 3 }\n    }");
-    assert_eq!(needs(&on), [Need::Markdown]);
+    assert_eq!(needs(&on), [Need::Markdown, Need::Monospace]);
     let computed = main("Binding { target: label; property: \"textFormat\"; value: chosen }");
     assert!(
         computed.reach.needs.is_empty(),
@@ -453,7 +496,10 @@ fn a_format_a_state_sets_on_a_target_not_known_may_be_markdown() {
         );
         analyse(&[("Main.qml", text.as_str())]).0
     };
-    assert_eq!(needs(&main("textFormat: 3")), [Need::Markdown]);
+    assert_eq!(
+        needs(&main("textFormat: 3")),
+        [Need::Markdown, Need::Monospace]
+    );
     let computed = main("textFormat: chosen");
     assert!(
         computed.reach.needs.is_empty(),
@@ -476,13 +522,13 @@ fn a_computed_address_of_a_markdown_file_needs_the_reader() {
         "Main.qml",
         "import QtQuick\n\nTextEdit {\n    textDocument.source: \"docs/intro.md\"\n}\n",
     )]);
-    assert_eq!(needs(&written), [Need::Markdown]);
+    assert_eq!(needs(&written), [Need::Markdown, Need::Monospace]);
     let (analysis, _) = analyse(&[(
         "Main.qml",
         "import QtQuick\n\nTextEdit {\n    property string page: \"intro\"\n    \
          textDocument.source: \"docs/\" + page + \".md\"\n}\n",
     )]);
-    assert_eq!(needs(&analysis), [Need::Markdown]);
+    assert_eq!(needs(&analysis), [Need::Markdown, Need::Monospace]);
 }
 
 #[test]
@@ -492,7 +538,7 @@ fn a_computed_format_says_nothing_where_markdown_is_linked_anyway() {
         "import QtQuick\n\nColumn {\n    property int format: Text.PlainText\n    \
          Text { textFormat: format }\n    Text { textFormat: Text.MarkdownText }\n}\n",
     )]);
-    assert_eq!(needs(&analysis), [Need::Markdown]);
+    assert_eq!(needs(&analysis), [Need::Markdown, Need::Monospace]);
     assert!(
         analysis.reach.dynamic.is_empty(),
         "{:?}",
@@ -980,4 +1026,129 @@ fn a_url_on_a_components_root_may_be_read_beside_the_file_that_places_it() {
     assert_eq!(keeps(&analysis, DynamicKind::Loader), [["*Page.qml"]]);
     assert!(warnings(&analysis).is_empty(), "{:?}", analysis.findings);
     assert!(unreached(&analysis).is_empty(), "{:?}", analysis.findings);
+}
+
+#[test]
+fn text_set_in_monospace_needs_the_fixed_pitch_face() {
+    let (analysis, _) = analyse(&[(
+        "Main.qml",
+        "import QtQuick\n\nColumn {\n    Text { text: \"ls -l\"; font.family: \"monospace\" }\n    \
+         Text { text: \"Run <code>ljos check</code>\"; textFormat: Text.RichText }\n}\n",
+    )]);
+    assert_eq!(needs(&analysis), [Need::Monospace]);
+}
+
+#[test]
+fn a_font_packed_as_woff_needs_its_reader() {
+    let (analysis, _) = analyse(&[(
+        "Main.qml",
+        "import QtQuick\n\nItem {\n    FontLoader { source: \"fonts/Icons.woff2\" }\n}\n",
+    )]);
+    assert_eq!(needs(&analysis), [Need::Woff]);
+}
+
+#[test]
+fn a_script_that_orders_by_the_locale_needs_the_collator() {
+    let (analysis, _) = analyse(&[(
+        "Main.qml",
+        "import QtQuick\n\nListView {\n    property var names: []\n    \
+         model: names.slice().sort((a, b) => a.localeCompare(b))\n}\n",
+    )]);
+    assert_eq!(needs(&analysis), [Need::Collation]);
+}
+
+#[test]
+fn the_characters_written_are_those_of_the_strings_reached() {
+    let (analysis, _) = analyse(&[
+        (
+            "Main.qml",
+            "import QtQuick\n\nColumn {\n    property int count\n    Text { text: \"\\ue88a\" }\n    \
+             Text { text: qsTr(\"Total\") + \": \" + count }\n}\n",
+        ),
+        (
+            "Unused.qml",
+            "import QtQuick\n\nText { text: \"\u{00e6}\" }\n",
+        ),
+    ]);
+    let characters = &analysis.reach.characters;
+    assert!(characters.contains('\u{e88a}'), "{characters:?}");
+    assert!(
+        characters.contains('T') && characters.contains(':'),
+        "{characters:?}"
+    );
+    // What nothing reaches has no say in what a subset keeps.
+    assert!(!characters.contains('\u{00e6}'), "{characters:?}");
+    // In code point order, each once.
+    let mut sorted: Vec<char> = characters.chars().collect();
+    sorted.sort_unstable();
+    sorted.dedup();
+    assert_eq!(sorted.into_iter().collect::<String>(), *characters);
+}
+
+#[test]
+fn a_text_translated_inside_an_expression_is_reached() {
+    let (analysis, _) = analyse(&[(
+        "Main.qml",
+        "import QtQuick\n\nText {\n    property int count\n    \
+         text: qsTr(\"Total\") + \": \" + count\n}\n",
+    )]);
+    assert_eq!(
+        analysis.reach.strings.get("Main"),
+        Some(&set(&["Total"])),
+        "{:?}",
+        analysis.reach.strings
+    );
+    assert!(
+        analysis.reach.translating.is_empty(),
+        "{:?}",
+        analysis.reach.translating
+    );
+}
+
+#[test]
+fn a_text_translated_by_a_computed_key_keeps_the_catalogue() {
+    let (analysis, _) = analyse(&[(
+        "Main.qml",
+        "import QtQuick\n\nText {\n    property string key: \"Total\"\n    text: qsTr(key)\n}\n",
+    )]);
+    assert_eq!(analysis.reach.translating, set(&["Main.qml"]));
+}
+
+#[test]
+fn a_character_made_from_its_number_is_told_of_where_a_font_is_named() {
+    let glyph = "Text {\n        property int code: 0xe88a\n        text: String.fromCodePoint(code)\n    }";
+    let warned = |analysis: &Analysis| {
+        analysis
+            .findings
+            .iter()
+            .filter(|finding| finding.diagnostic.code == Code::DynamicReach)
+            .count()
+    };
+    let (analysis, _) = analyse(&[("Main.qml", &format!("import QtQuick\n\n{glyph}\n"))]);
+    let glyphs: Vec<_> = analysis
+        .reach
+        .dynamic
+        .iter()
+        .filter(|dynamic| dynamic.kind == DynamicKind::Glyph)
+        .collect();
+    assert_eq!(glyphs.len(), 1, "{:?}", analysis.reach.dynamic);
+    assert_eq!(warned(&analysis), 0, "{:?}", analysis.findings);
+    let (analysis, _) = analyse(&[(
+        "Main.qml",
+        &format!(
+            "import QtQuick\n\nItem {{\n    FontLoader {{ source: \"fonts/icons.ttf\" }}\n    {glyph}\n}}\n"
+        ),
+    )]);
+    assert_eq!(warned(&analysis), 1, "{:?}", analysis.findings);
+    let finding = analysis
+        .findings
+        .iter()
+        .find(|finding| finding.diagnostic.code == Code::DynamicReach)
+        .expect("the warning");
+    assert!(
+        finding.diagnostic.message.contains("--subset-font"),
+        "{}",
+        finding.diagnostic.message
+    );
+    assert_eq!(finding.diagnostic.severity, Severity::Warning);
 }

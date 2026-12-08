@@ -19,8 +19,8 @@ Feature: A program shares one runtime and loads a module when a file imports it
 
   Rule: A program built against the shared runtime is laid out as a set
 
-    # The set is laid out once for the run from examples/packed-app/qml,
-    # or named by LJOS_DYLIB_SET for a runner with no Rust to build it.
+    # The set is laid out from examples/packed-app/qml by features:run
+    # before the scenarios start, or named by LJOS_DYLIB_SET.
     Scenario: A dylib bundle is an executable, the runtime, Rust's standard library and the list of modules
       Given a set laid out by the bundle with "--dylib"
       Then the set holds "bin/<set>", "lib/libljos_dylib<hash>.so", "lib/libstd<hash>.so" and "lib/ljos/modules.json", and nothing else
@@ -114,25 +114,33 @@ Feature: A program shares one runtime and loads a module when a file imports it
 
   Rule: What is loaded can be seen
 
-    @backlog
+    # A set's program serves an inspector only when it is built with one.
     Scenario: The inspector lists the loaded modules with their libraries and load times
-      Given a program built with "--dylib" that has loaded "Qt.labs.lottieqt"
-      When an agent calls the inspector tool "modules"
+      Given a program built with "--dylib --inspector" that has loaded "Qt.labs.lottieqt"
+      When an agent calls the inspector tool "app_modules"
       Then the answer lists "Qt.labs.lottieqt" with its library path, its runtime build and how long it took to load
       And the answer lists the runtime itself with its build
 
+  # The program is given a directory of its user's files (packed-app's
+  # --user-dir), empty when it starts. The program and the runtime link no
+  # parser: the set's compiler module (lib/ljos/libljos_compiler.so) is
+  # loaded when the directory has a file. A static program links the
+  # compiler and applies the same file without a module.
   Rule: The compiler is a module a program loads when its user changes it
 
-    @backlog
     Scenario: A program its users may change loads the compiler only once they have a file
       Given a program built with "--dylib --with user-qml"
       And the user's directory is empty
       When the program starts
       Then the program's loaded modules are empty
 
-    @backlog
     Scenario: The user's first file loads the compiler
       Given a program built with "--dylib --with user-qml"
       When the user writes "Main.qml" in their directory
       Then the program's loaded modules are "compiler"
       And the program shows the user's "Main.qml"
+
+    Scenario: A static program its users may change applies their first file with the compiler it links
+      Given a program built with "--with user-qml"
+      When the user writes "Main.qml" in their directory
+      Then the program shows the user's "Main.qml"

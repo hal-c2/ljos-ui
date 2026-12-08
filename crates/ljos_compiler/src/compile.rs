@@ -37,6 +37,7 @@ mod check;
 pub(crate) use check::scripts_are_javascript;
 mod doc_comments;
 mod expressions;
+pub(crate) mod parents;
 pub(crate) mod routes;
 mod statics;
 
@@ -812,16 +813,18 @@ impl<'t, 'a, 'p, O: TypeOracle> Compiler<'t, 'a, 'p, O> {
                         // A parameter of a type that stands in is told where
                         // its type is written, and holds the Item it stands
                         // in as, as a property of that type does.
-                        let ty = param.type_name.as_ref().map(|t| {
+                        let typed = param.type_name.as_ref().map(|t| {
                             if self.module_typed(&t.name.parts, t.span.start) {
-                                "var".to_string()
+                                ("var".to_string(), false)
                             } else {
                                 self.property_type_name(&t.name.parts, t.name.span)
                             }
                         });
+                        let names_component = typed.as_ref().is_some_and(|(_, c)| *c);
                         params.push(SignalParam {
                             name: param.name.name.to_string(),
-                            ty,
+                            ty: typed.map(|(ty, _)| ty),
+                            names_component,
                         });
                     }
                     let declaration = SignalDecl {
@@ -1354,15 +1357,18 @@ impl<'t, 'a, 'p, O: TypeOracle> Compiler<'t, 'a, 'p, O> {
             });
         let span = self.span(declaration.span);
         let module_typed = self.module_typed(&type_name.name.parts, type_name.span.start);
-        let ty = if module_typed {
-            "var".to_string()
+        let (ty, names_component) = if module_typed {
+            ("var".to_string(), false)
         } else {
             self.property_type_name(&type_name.name.parts, type_name.name.span)
         };
         self.def_mut(at).properties.push(PropertyDecl {
             name: name.clone(),
             ty,
-            is_list: type_name.is_list && !module_typed,
+            names_component,
+            // `list<Logic.Row>` is a `list<var>`, so that given nothing it is
+            // an empty list, as `list<string>` is, and not `undefined`.
+            is_list: type_name.is_list,
             is_default: declaration.is_default,
             is_readonly: declaration.is_readonly,
             is_required: declaration.is_required,
@@ -1377,8 +1383,8 @@ impl<'t, 'a, 'p, O: TypeOracle> Compiler<'t, 'a, 'p, O> {
 
     /// Whether a type written `parts` at `at` is one a TypeScript module the
     /// file imports exports (`Logic.Row`). Such a type is the checker's
-    /// only: the run time holds the value as a `var`, so the type costs
-    /// nothing once the file is checked.
+    /// only: the run time holds the value as a `var` (a list of such as a
+    /// `list<var>`), so the type costs nothing once the file is checked.
     fn module_typed(&self, parts: &[&str], at: u32) -> bool {
         let [namespace, _] = parts else {
             // `Filter` of `import { type Filter } from "./logic.lts"`, unless
@@ -1412,22 +1418,32 @@ impl<'t, 'a, 'p, O: TypeOracle> Compiler<'t, 'a, 'p, O> {
     /// that stands in for a type of a module the runtime does not have:
     /// then the `Item` it stands in as, so that the property holds such an
     /// object (`property View3D view: parent`).
-    fn property_type_name(&mut self, parts: &[&str], span: Span) -> String {
+    /// The type a property or a parameter written `parts` at `span` is held
+    /// as, and whether it is a component of the project's
+    /// ([`PropertyDecl::names_component`]).
+    fn property_type_name(&mut self, parts: &[&str], span: Span) -> (String, bool) {
         // A value type (`int`, `vector3d`) is no object type, though a
         // name nothing else has is taken for one of the missing module.
         let object_type = parts
             .last()
             .is_some_and(|name| name.starts_with(|c: char| c.is_ascii_uppercase()));
-        if object_type
-            && let Some(Found {
+        if !object_type {
+            return (parts.join("."), false);
+        }
+        match self.types.find(parts) {
+            Some(Found {
                 origin: Origin::StandIn(uri),
                 ..
-            }) = self.types.find(parts)
-        {
-            self.stood_in_at(parts, &uri, span);
-            return "Item".to_string();
+            }) => {
+                self.stood_in_at(parts, &uri, span);
+                ("Item".to_string(), false)
+            }
+            Some(Found {
+                kind: Kind::Component(_),
+                ..
+            }) => (parts.join("."), true),
+            _ => (parts.join("."), false),
         }
-        parts.join(".")
     }
 
     /// Notes that the dotted name `parts`, written at `span`, stands in
@@ -2642,6 +2658,7 @@ impl<'t, 'a, 'p, O: TypeOracle> Compiler<'t, 'a, 'p, O> {
                 in_project: self.project.front.has_module(uri),
                 stands_in: false,
                 stood_in: None,
+                implicit: true,
             })
             .collect()
     }
@@ -2929,6 +2946,7 @@ impl<'t, 'a, 'p, O: TypeOracle> Compiler<'t, 'a, 'p, O> {
                         }
                         _ => None,
                     },
+                    implicit: false,
                 })
                 .chain(prelude)
                 .collect(),
@@ -3158,7 +3176,7 @@ const AT: &str = "__ljos_at";
 const QT_AT: &str = "__ljos_qt";
 
 /// The runtime's object of what `Ljos.Core` gives a file that imports it.
-const CORE: &str = "__ljos_core";
+pub(crate) const CORE: &str = "__ljos_core";
 
 /// The `Qt` a file of Ljós's API resolves its `url(…)` against, under a
 /// name its scripts cannot write.

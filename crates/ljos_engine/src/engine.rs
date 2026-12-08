@@ -420,6 +420,15 @@ impl Engine {
             .register_type(uri, version, meta);
     }
 
+    /// Registers `meta` under `name` rather than its own: a module that has
+    /// a type of its own by the type's name exports the type under another.
+    pub fn register_type_as(&self, uri: &str, version: Version, name: &str, meta: MetaRef) {
+        self.inner
+            .registry
+            .borrow_mut()
+            .register_type_as(uri, version, name, meta);
+    }
+
     pub fn lookup_type(&self, uri: &str, name: &str) -> Option<MetaRef> {
         let slot = self.inner.registry.borrow().slot(uri, name)?;
         self.described(slot)

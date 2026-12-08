@@ -37,7 +37,7 @@
 //! | Status | Means |
 //! |---|---|
 //! | 0 | Every file was read (a kept file is not a failure: it runs as written). |
-//! | 2 | A file could not be read or written, or a directory read as a project; the others were still handled. Or the program's types could not be read, and nothing was. |
+//! | 2 | A file could not be read or written, or a directory read as a project; the others were still handled. Or a file the command would rename to `<Name>.ljos` (lowered whole, or already in Ljós's API) was kept, untouched, as another file has that name; a file kept for another reason gives that reason and leaves the status alone. Or the program's types could not be read, and nothing was. |
 
 use std::{
     collections::{BTreeMap, BTreeSet},
@@ -108,6 +108,18 @@ impl Migrate {
             Some(Err(e)) => {
                 let path = self.catalogue.as_deref().unwrap_or(Path::new(""));
                 eprintln!("{}: {e}", path.display());
+                return 2;
+            }
+        };
+        // The program's own types, where they are described: each project
+        // is checked against them, and a file that imports a module of
+        // them is lowered against them. Read before anything is renamed
+        // or written, so a description that cannot be read leaves the
+        // project as it was.
+        let oracle = match self.oracle() {
+            Ok(oracle) => oracle,
+            Err(e) => {
+                eprintln!("{e:#}");
                 return 2;
             }
         };
@@ -244,16 +256,6 @@ impl Migrate {
             name,
             fallback: None,
         });
-        // The program's own types, where they are described: each project
-        // is checked against them, and a file that imports a module of
-        // them is lowered against them.
-        let oracle = match self.oracle() {
-            Ok(oracle) => oracle,
-            Err(e) => {
-                eprintln!("{e:#}");
-                return 2;
-            }
-        };
         let import_path: Vec<PathBuf> = self.import_path.iter().map(|dir| absolute(dir)).collect();
         let mut around = Roots::new();
         for (at, root) in roots.iter().enumerate() {
@@ -344,7 +346,13 @@ impl Migrate {
                     continue;
                 };
                 let key = around.place(&file, at);
-                lowering.put_read_only(&key, text);
+                // A `.ljos` file is migrated already: what it imports keeps
+                // none of the files it uses.
+                if file.extension().and_then(|e| e.to_str()) == Some("ljos") {
+                    lowering.put_ljos(&key, text);
+                } else {
+                    lowering.put_read_only(&key, text);
+                }
                 found = true;
             }
             if !found {
@@ -354,6 +362,21 @@ impl Migrate {
         // The modules the lowered files import are written below, to the
         // disk, by rules of the command's own.
         let _ = lowering.settle(&around);
+        // A file the pass lowers whose `.ljos` name another file has is
+        // kept, and with it the files it uses: lowered and renamed, they
+        // would be Ljós's API that the file left as Qt's reads.
+        let mut any_in_the_way = false;
+        for (key, file) in &shown {
+            if let Some(Outcome::Lowered(_)) = lowering.lowering(key)
+                && let Some(to) = ljos_in_the_way(file)
+            {
+                lowering.keep(key, qml_compat::Cause::InTheWay { to });
+                any_in_the_way = true;
+            }
+        }
+        if any_in_the_way {
+            let _ = lowering.settle(&around);
+        }
         if let Some(catalogue) = &catalogue {
             catalogue.translate(&mut lowering, &around, &shown);
         }
@@ -386,7 +409,27 @@ impl Migrate {
                     *failed = true;
                 }
             };
+            // A file the rename would put in Ljós's API whose `.ljos` name
+            // another file has is neither lowered nor renamed: written, it
+            // would be Ljós's API in a `.qml` file, which does not run.
+            let in_the_way = |kept: &mut usize, failed: &mut bool| match ljos_in_the_way(file) {
+                Some(to) => {
+                    *kept += 1;
+                    *failed = true;
+                    outln!(
+                        "kept {}: it would be renamed to {to}, but {to} is in the way",
+                        file.display()
+                    );
+                    true
+                }
+                None => false,
+            };
             match outcome {
+                Outcome::Kept(why) if matches!(why.cause, qml_compat::Cause::InTheWay { .. }) => {
+                    kept += 1;
+                    failed = true;
+                    outln!("kept {}: {}", file.display(), why.cause);
+                }
                 Outcome::Unchanged | Outcome::Kept(_) => {
                     use ljos_compiler::rename::{QtImports, ljos_syntax, qt_imports};
                     let why = match outcome {
@@ -430,7 +473,11 @@ impl Migrate {
                             let (line, column) = line_column(text, why.at);
                             outln!("kept {}:{line}:{column}: {}", file.display(), why);
                         }
-                        (QtImports::None, _) => rename(&mut failed),
+                        (QtImports::None, _) => {
+                            if !in_the_way(&mut kept, &mut failed) {
+                                rename(&mut failed);
+                            }
+                        }
                         (QtImports::Kept { uri, ljos, at }, _) => {
                             kept += 1;
                             beside_ljos_api(file, text, &uri, ljos, at);
@@ -441,6 +488,9 @@ impl Migrate {
                             outln!("kept {}:{line}:{column}: {why}", file.display());
                         }
                         (QtImports::Lowered { text: done, edits }, _) => {
+                            if in_the_way(&mut kept, &mut failed) {
+                                continue;
+                            }
                             lowered += 1;
                             if !self.write {
                                 outln!("would lower {} ({edits} edits)", file.display());
@@ -456,6 +506,9 @@ impl Migrate {
                     }
                 }
                 Outcome::Lowered(done) => {
+                    if in_the_way(&mut kept, &mut failed) {
+                        continue;
+                    }
                     let dir = file.parent().unwrap_or(Path::new("."));
                     let modules: Vec<(PathBuf, &String)> = done
                         .modules
@@ -816,6 +869,23 @@ fn rename_lts(root: &Path, here: Option<&Path>, module: &Path, write: bool) -> O
         }
     };
     said_rename(&plan, module, base, write, "the imports that name it")
+}
+
+/// The name of `file`'s `.ljos` file where another file has it already
+/// (`ljos_compiler::rename::LjosPlan::InTheWay`), looked at before
+/// anything is written.
+fn ljos_in_the_way(file: &Path) -> Option<String> {
+    if file.extension().is_none_or(|e| e != "qml") {
+        return None;
+    }
+    let target = file.with_extension("ljos");
+    target.exists().then(|| {
+        target
+            .file_name()
+            .unwrap_or_default()
+            .to_string_lossy()
+            .into_owned()
+    })
 }
 
 /// `ljos migrate`'s rename of `file`, a `.qml` file in Ljós's API, to

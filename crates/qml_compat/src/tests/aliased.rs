@@ -70,10 +70,6 @@ fn a_script_that_asks_instanceof_under_a_name_is_lowered_as_without_it() {
 #[test]
 fn the_modules_of_qts_that_ljos_keeps_are_lowered_under_a_name_too() {
     same(
-        "import QtQuick\nimport QtQuick.Controls.Basic as C\nC.Button { text: \"a\" }\n",
-        "import QtQuick\nimport QtQuick.Controls.Basic\nButton { text: \"a\" }\n",
-    );
-    same(
         "import QtQuick as Q\nimport QtQuick.Shapes as Q\nQ.Shape { Q.ShapePath { strokeColor: \"red\" } }\n",
         "import QtQuick\nimport QtQuick.Shapes\nShape { ShapePath { strokeColor: \"red\" } }\n",
     );
@@ -261,21 +257,20 @@ fn in_ljos_api(source: &str, locals: &dyn Locals) -> (String, usize) {
 /// API lacks of it, by name (docs/DIALECT.md §6).
 #[test]
 fn a_file_in_ljos_api_is_kept_for_the_qt_type_it_names_under_a_name() {
-    let source =
-        "import Ljos.Ui\nimport QtQuick as Q\nItem {\n  Rectangle { }\n  Q.ShaderEffect { }\n}\n";
+    let source = "import Ljos.Ui\nimport QtQuick as Q\nItem {\n  Rectangle { }\n  Q.AnchorAnimation { }\n}\n";
     assert_eq!(
         in_ljos_api_cause(source, &no_locals),
         (
             Aliased::Missing {
                 qualifier: "Q".into(),
-                name: "ShaderEffect".into()
+                name: "AnchorAnimation".into()
             },
-            source.find("Q.ShaderEffect").unwrap()
+            source.find("Q.AnchorAnimation").unwrap()
         )
     );
     assert_eq!(
         Cause::Aliased(in_ljos_api_cause(source, &no_locals).0).to_string(),
-        "it names `Q.ShaderEffect`, which is not lowered yet: Ljós's API has no ShaderEffect yet"
+        "it names `Q.AnchorAnimation`, which is not lowered yet: Ljós's API has no AnchorAnimation yet"
     );
     assert_eq!(
         in_ljos_api_cause(
@@ -320,6 +315,41 @@ fn a_file_in_ljos_api_drops_the_qt_import_whose_types_ljos_api_has() {
     assert_eq!(
         crate::without_qt_names("import QtQuick as Q\nQ.Item { }\n", &no_locals).map(|d| d.is_ok()),
         None
+    );
+}
+
+/// The `//` lines right above an import taken out say why it is there:
+/// they go with it, their lines left empty in Qt's file as the pass keeps
+/// every line. Those above the first import are the file's own (a licence).
+#[test]
+fn the_comment_above_an_import_taken_out_goes_with_it() {
+    let source = "import QtQuick\n// Q is for the animations below\nimport QtQuick as Q\n\nRectangle {\n    Behavior on x { Q.NumberAnimation { duration: 200 } }\n}\n";
+    let Outcome::Lowered(lowered) = lower(source, &no_locals) else {
+        panic!("not lowered: {:?}", lower(source, &no_locals));
+    };
+    assert_eq!(lowered.text.lines().nth(1), Some(""), "{}", lowered.text);
+    assert_eq!(lowered.text.lines().count(), source.lines().count());
+    assert_eq!(ljos_edit::splice(source, &lowered.changes), lowered.text);
+
+    let source = "// A licence.\nimport QtQuick as Q\nimport QtQuick\nRectangle { Behavior on x { Q.NumberAnimation { } } }\n";
+    let Outcome::Lowered(lowered) = lower(source, &no_locals) else {
+        panic!("not lowered: {:?}", lower(source, &no_locals));
+    };
+    assert!(
+        lowered.text.starts_with("// A licence.\n"),
+        "{}",
+        lowered.text
+    );
+
+    assert_eq!(
+        in_ljos_api(
+            "import Ljos.Ui\n// For Q.Item's origins\nimport QtQuick as Q\n\nItem { transformOrigin: Q.Item.TopLeft }\n",
+            &no_locals
+        ),
+        (
+            "import Ljos.Ui\n\nItem { transformOrigin: Item.TopLeft }\n".to_owned(),
+            2
+        )
     );
 }
 
@@ -437,5 +467,128 @@ fn a_file_in_ljos_api_is_kept_where_an_import_after_it_has_the_name() {
             &Parts
         ),
         ("import \"parts\"\nimport Ljos.Ui\nItem { }\n".to_owned(), 2)
+    );
+}
+
+/// `aliased` lowers to what `plain` does with the controls' import named
+/// `name` and each of `types` qualified by it, with edits of `aliased` that
+/// each keep to a line.
+fn named(aliased: &str, plain: &str, name: &str, types: &[&str]) {
+    let Outcome::Lowered(lowered) = lower(aliased, &no_locals) else {
+        panic!("not lowered: {:?}", lower(aliased, &no_locals));
+    };
+    let mut expected = match lower(plain, &no_locals) {
+        Outcome::Lowered(lowered) => lowered.text,
+        other => panic!("{plain} is not lowered: {other:?}"),
+    };
+    expected = expected.replace(
+        "import Ljos.Controls.Basic\n",
+        &format!("import Ljos.Controls.Basic as {name}\n"),
+    );
+    for ty in types {
+        for before in [" ", "\n"] {
+            expected =
+                expected.replace(&format!("{before}{ty} "), &format!("{before}{name}.{ty} "));
+        }
+    }
+    assert_eq!(lowered.text, expected, "{aliased}");
+    assert_eq!(ljos_edit::splice(aliased, &lowered.changes), lowered.text);
+    for change in &lowered.changes {
+        assert!(!aliased[change.range.clone()].contains('\n'), "{change:?}");
+    }
+}
+
+/// Qt's controls lower to one Ljós module, so the name they are imported
+/// under holds what it held, and the lowered file keeps it as a person
+/// writes it (#1095).
+#[test]
+fn the_controls_under_a_name_keep_it() {
+    named(
+        "import QtQuick\nimport QtQuick.Controls.Basic as C\nC.Button { text: \"a\" }\n",
+        "import QtQuick\nimport QtQuick.Controls.Basic\nButton { text: \"a\" }\n",
+        "C",
+        &["Button"],
+    );
+    named(
+        "import QtQuick\nimport QtQuick.Controls.Basic as Controls\nItem {\n  \
+         width: 200; height: 80\n  Controls.Button { text: \"Apply\" }\n  \
+         Controls.Label { text: \"b\" }\n  property Controls.Button chosen\n}\n",
+        "import QtQuick\nimport QtQuick.Controls.Basic\nItem {\n  \
+         width: 200; height: 80\n  Button { text: \"Apply\" }\n  \
+         Label { text: \"b\" }\n  property Button chosen\n}\n",
+        "Controls",
+        &["Button", "Label"],
+    );
+    // In a program of the Basic style `QtQuick.Controls` is those controls.
+    let Outcome::Lowered(lowered) = in_style(
+        "import QtQuick\nimport QtQuick.Controls as Controls\nItem { Controls.Button { } }\n",
+        "Basic",
+    ) else {
+        panic!("not lowered");
+    };
+    assert!(
+        lowered
+            .text
+            .contains("import Ljos.Controls.Basic as Controls\nItem { Controls.Button { } }"),
+        "{}",
+        lowered.text
+    );
+}
+
+/// A name that holds more than the controls is taken away as any other
+/// is: what it held is in more than one Ljós module.
+#[test]
+fn a_name_of_the_controls_and_more_is_taken_away() {
+    same(
+        "import QtQuick as Q\nimport QtQuick.Controls.Basic as Q\nQ.Item { Q.Button { } }\n",
+        "import QtQuick\nimport QtQuick.Controls.Basic\nItem { Button { } }\n",
+    );
+}
+
+/// A name of the controls goes where a bare import of the controls is
+/// beside it: `C.Button` and `Button` are then one type, and the name
+/// says nothing the bare import does not.
+#[test]
+fn a_name_of_the_controls_beside_them_bare_is_taken_away() {
+    same(
+        "import QtQuick\nimport QtQuick.Controls.Basic as C\nimport QtQuick.Controls.Basic\nItem { C.Button { } Button { } }\n",
+        "import QtQuick\nimport QtQuick.Controls.Basic\nimport QtQuick.Controls.Basic\nItem { Button { } Button { } }\n",
+    );
+}
+
+/// A name of the controls goes where the lowering writes a use of them
+/// itself: the `Hover` a filling `MouseArea` gives copies its `enabled`,
+/// and the copy has no `C.` to keep.
+#[test]
+fn a_name_of_the_controls_goes_where_the_lowering_copies_a_use() {
+    same(
+        "import QtQuick\nimport QtQuick.Controls.Basic as C\nItem {\n    id: root\n    property var obj\n    MouseArea {\n        anchors.fill: parent\n        enabled: root.obj instanceof C.Button\n        cursorShape: Qt.PointingHandCursor\n        onClicked: {}\n    }\n}\n",
+        "import QtQuick\nimport QtQuick.Controls.Basic\nItem {\n    id: root\n    property var obj\n    MouseArea {\n        anchors.fill: parent\n        enabled: root.obj instanceof Button\n        cursorShape: Qt.PointingHandCursor\n        onClicked: {}\n    }\n}\n",
+    );
+}
+
+/// A line comment above an import is only that where it is not inside a
+/// block comment: a block that ends above the import stays whole.
+#[test]
+fn a_block_comment_above_an_import_taken_out_stays() {
+    assert_eq!(
+        in_ljos_api(
+            "import Ljos.Ui\n/*\n// keep this block */\nimport QtQuick as Q\nItem { transformOrigin: Q.Item.TopLeft }\n",
+            &no_locals
+        ),
+        (
+            "import Ljos.Ui\n/*\n// keep this block */\nItem { transformOrigin: Item.TopLeft }\n"
+                .to_owned(),
+            2
+        )
+    );
+    let source = "import QtQuick\n/*\n// a block */\nimport QtQuick as Q\nRectangle { Behavior on x { Q.NumberAnimation { } } }\n";
+    let Outcome::Lowered(lowered) = lower(source, &no_locals) else {
+        panic!("not lowered: {:?}", lower(source, &no_locals));
+    };
+    assert!(
+        lowered.text.contains("/*\n// a block */\n"),
+        "{}",
+        lowered.text
     );
 }

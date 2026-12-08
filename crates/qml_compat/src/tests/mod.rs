@@ -201,6 +201,7 @@ fn alone(source: &str) -> Alone {
         references: references(source),
         uses: Vec::new(),
         described: false,
+        ljos: false,
     }
 }
 
@@ -247,6 +248,34 @@ fn a_file_is_kept_for_its_imports() {
         cause_of("import QtQuick\nimport QtQuick.Controls\nItem { }\n"),
         Cause::ControlsStyle { style: None }
     );
+}
+
+/// A module whose name is not Qt's is the program's own: a file that
+/// imports one with nothing describing it is kept saying so, never as
+/// though it waited on Ljós. Qt's modules are told by their names, so the
+/// answer is the same without Qt's type table.
+#[test]
+fn a_module_that_is_not_qts_is_the_programs_own() {
+    for uri in ["Example 1.0", "io.qt.filenameprovider", "Qtopia"] {
+        let name = uri.split(' ').next().unwrap();
+        assert_eq!(
+            cause_of(&format!("import QtQuick\nimport {uri}\nItem {{ }}\n")),
+            Cause::ProgramModule { uri: name.into() },
+            "{uri}"
+        );
+    }
+    for uri in [
+        "QtCharts",
+        "Qt.labs.platform",
+        "Qt5Compat.GraphicalEffects",
+        "QtQuick.Controls.Material",
+        "Ljos.Nowhere",
+    ] {
+        assert!(crate::modules::is_toolkit_s(uri), "{uri}");
+    }
+    for uri in ["Example", "io.qt.filenameprovider", "Qtopia", "QtyKit"] {
+        assert!(!crate::modules::is_toolkit_s(uri), "{uri}");
+    }
 }
 
 /// A module of Qt's whose API Ljós's has nothing of yet keeps the file,
@@ -351,7 +380,7 @@ fn a_file_of_a_kept_group_says_which_file_keeps_it() {
     assert_eq!(
         kept.cause,
         Cause::Group {
-            with: "Main".into(),
+            with: "Main.qml".into(),
             cause: Box::new(Cause::NotInModule {
                 name: "Flipable".into(),
                 module: MODULE

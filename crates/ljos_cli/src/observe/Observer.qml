@@ -227,6 +227,8 @@ ApplicationWindow {
             routes.list = s.routers
         else if (route === "navigated")
             routes.navigated(ok)
+        else if (route === "modules" && ok)
+            modules.show(s)
         else if (route.indexOf("sample-") === 0 && ok)
             overview.part(route.substring(7), s)
     }
@@ -306,7 +308,7 @@ ApplicationWindow {
     // The page shown.
     readonly property var pages: ["Overview", "Processes", "Mailboxes", "Objects", "Logs", "Trace",
                                    "Supervision", "Frames", "Memory", "Models", "Wakes", "Components",
-                                   "Bindings", "Growth", "Routes", "Audit"]
+                                   "Bindings", "Growth", "Routes", "Modules", "Audit"]
     property int page: 0
     onPageChanged: {
         // An error is of the page it was met on.
@@ -359,6 +361,10 @@ ApplicationWindow {
         // A navigation shows another page, which is drawn.
         else if (page === 14 && (all || changed.indexOf("paints") >= 0 || changed.indexOf("reloads") >= 0))
             routes.load()
+        // A library loaded stays loaded, and each load is logged: the log
+        // asks again when one is (`logs.add`).
+        else if (page === 15 && all)
+            modules.load()
         if (all || changed.indexOf("logs") >= 0)
             logs.load()
         if (all || changed.indexOf("traces") >= 0)
@@ -619,7 +625,21 @@ ApplicationWindow {
                     id: tabs
                     // The tab with focus; -1 while the list has none.
                     property int at: -1
+                    // Beside the page the list takes the room left between
+                    // the name above it and the state below it, and its
+                    // rows share that room: a window too short for a
+                    // comfortable row still shows every tab, and the state
+                    // and its buttons stay in sight. A row reads the height
+                    // the list is given, never the list's own, which the
+                    // rows would then decide.
+                    readonly property int rowHeight: window.compact ? 28 : Math.max(22, Math.min(34, Math.floor(tabs.height / window.pages.length) - spacing))
                     Layout.fillWidth: true
+                    Layout.fillHeight: !window.compact
+                    Layout.preferredHeight: window.compact ? -1 : 0
+                    // Beside the page the rows share what they are given,
+                    // so the list asks for nothing; above it the list is as
+                    // tall as its rows, as any other item of the column.
+                    Layout.minimumHeight: window.compact ? -1 : 0
                     spacing: window.compact ? 4 : 2
                     Repeater {
                         id: tabList
@@ -632,7 +652,7 @@ ApplicationWindow {
                             width: window.compact
                                    ? label.implicitWidth + 20 + (unread.visible ? unread.implicitWidth + 6 : 0)
                                    : tabs.width
-                            height: window.compact ? 28 : 34
+                            height: tabs.rowHeight
                             radius: 7
                             color: shown ? Colors.surfaceSelected
                                  : hover.containsMouse ? Colors.surfaceHover
@@ -713,11 +733,6 @@ ApplicationWindow {
                             }
                         }
                     }
-                }
-
-                Item {
-                    visible: !window.compact
-                    Layout.fillHeight: true
                 }
 
                 // Whom the window follows, and how: below the list, or in
@@ -1339,15 +1354,34 @@ ApplicationWindow {
                             truncated: r.truncated === true,
                             status: r.state || "",
                             hasStatus: r.state !== undefined,
-                            work: window.ms(r.work_us),
-                            wakeups: typeof r.wakeups === "number" ? String(r.wakeups) : "",
+                            // A worker's work is its script's time, counted
+                            // while bindings are recorded.
+                            work: window.ms(r.work_us !== undefined ? r.work_us : r.script_us),
+                            wakeups: typeof r.wakeups === "number" ? String(r.wakeups)
+                                     : typeof r.wakes === "number" ? String(r.wakes) : "",
                             detail: r.kind === "timer"
                                     ? "every " + r.interval_ms + " ms" + (r.repeat ? ", repeats" : "")
-                                    // Threads of one name are told apart by their id.
-                                    : r.locator || r.thread_name || (r.tid !== undefined ? "tid " + r.tid : ""),
+                                    : r.kind === "worker" ? workerDetail(r)
+                                    // A worker's thread names the worker; threads
+                                    // of one name are told apart by their id.
+                                    : r.worker || r.locator || r.thread_name || (r.tid !== undefined ? "tid " + r.tid : ""),
                             handle: r.handle === undefined ? "" : r.handle,
                             pickable: r.handle !== undefined
                         }
+                    }
+
+                    // A worker: its script, its inbox, and its heap once
+                    // measured (never shown as 0 before).
+                    function workerDetail(r) {
+                        var parts = [r.source.split("/").pop(),
+                                     "inbox " + r.inbox.depth + "/" + r.inbox.capacity]
+                        if (r.inbox.refused > 0)
+                            parts.push(r.inbox.refused + " refused")
+                        if (typeof r.heap_bytes === "number")
+                            parts.push(window.bytes(r.heap_bytes) + " heap")
+                        if (r.faults > 0)
+                            parts.push(r.faults + " faults")
+                        return parts.join(" · ")
                     }
 
                     function differs(a, b) {
@@ -1432,7 +1466,7 @@ ApplicationWindow {
                         }
                         Repeater {
                             model: [["All", ""], ["Threads", "thread"], ["Timers", "timer"],
-                                    ["Animations", "animation"], ["Owners", "owner"]]
+                                    ["Animations", "animation"], ["Workers", "worker"], ["Owners", "owner"]]
                             delegate: Button {
                                 required property var modelData
                                 text: modelData[0]
@@ -3196,6 +3230,8 @@ ApplicationWindow {
                         since = s.next_since
                         if (s.entries.length === 0)
                             return
+                        if (window.page === 15 && s.entries.some(function(e) { return e.category === "ljos.modules" }))
+                            modules.load()
                         var all = entries.concat(s.entries)
                         var over = Math.max(0, all.length - 2000)
                         entries = all.slice(over)
@@ -7322,6 +7358,160 @@ ApplicationWindow {
                     }
                 }
 
+                // ----- Modules -----------------------------------------
+                // The module libraries the application has loaded
+                // (`app_modules`), first loaded first, the shared runtime
+                // they were built for, and what it could load still. Asked
+                // when the page is shown and when a load is logged
+                // (`ljos.modules`): nothing else changes the list. The
+                // sizes are read by the application when asked, so they
+                // are of that moment.
+                ColumnLayout {
+                    id: modules
+                    spacing: Spacing.xs
+                    property var runtime: null
+                    property var list: []
+                    property var loadable: []
+                    // Whether an answer came: until one does, nothing is
+                    // said of how the application is linked.
+                    property bool known: false
+
+                    function load() {
+                        window.ask("app_modules", {}, "modules")
+                    }
+
+                    // An answer missing a part (an older inspector's, say)
+                    // shows what it has: the page never throws on one.
+                    function show(s) {
+                        runtime = s.runtime ? s.runtime : null
+                        list = Array.isArray(s.modules) ? s.modules : []
+                        loadable = Array.isArray(s.loadable) ? s.loadable : []
+                        known = true
+                    }
+
+                    // A size the platform cannot tell is left out.
+                    function mapped(m) {
+                        return m ? " · " + m.rss_kib + " KiB resident, " + m.pss_kib + " KiB proportional" : ""
+                    }
+
+                    // A text field, or "?" when the answer has none.
+                    function told(v) {
+                        return typeof v === "string" ? v : "?"
+                    }
+
+                    // A time in ms to a tenth, or "?" when it is not told.
+                    function ms(v) {
+                        return typeof v === "number" ? v.toFixed(1) : "?"
+                    }
+
+                    function uris(m) {
+                        return Array.isArray(m.uris) ? m.uris.join(", ") : "?"
+                    }
+
+                    Text {
+                        Accessible.role: Accessible.Heading
+                        text: "Modules"; color: Colors.text; font.pixelSize: Typography.titleSize; font.bold: true
+                    }
+
+                    Text {
+                        visible: modules.known && modules.runtime === null
+                        Layout.fillWidth: true
+                        wrapMode: Text.Wrap
+                        Accessible.role: Accessible.StaticText
+                        Accessible.name: text
+                        text: "The application is linked statically: everything it has, it was linked with"
+                        color: Colors.textMuted
+                    }
+
+                    Text {
+                        visible: modules.runtime !== null
+                        Layout.fillWidth: true
+                        wrapMode: Text.Wrap
+                        Accessible.role: Accessible.StaticText
+                        Accessible.name: text
+                        text: modules.runtime === null ? ""
+                            : "runtime " + modules.told(modules.runtime.path) + " · set " + modules.told(modules.runtime.set_id).substring(0, 12)
+                              + modules.mapped(modules.runtime.mapped)
+                        color: Colors.text; font.family: window.mono
+                    }
+
+                    Text {
+                        visible: modules.runtime !== null && modules.list.length === 0
+                        Layout.fillWidth: true
+                        wrapMode: Text.Wrap
+                        Accessible.role: Accessible.StaticText
+                        Accessible.name: text
+                        text: "No module loaded yet"
+                        color: Colors.textMuted
+                    }
+
+                    ScrollView {
+                        Layout.fillWidth: true
+                        Layout.fillHeight: true
+                        clip: true
+                        contentWidth: availableWidth
+                        Column {
+                            width: parent.width
+                            spacing: Spacing.sm
+                            Repeater {
+                                model: window.page === 15 ? modules.list : []
+                                delegate: Rectangle {
+                                    id: library
+                                    required property var modelData
+                                    width: parent.width
+                                    height: libraryColumn.implicitHeight + 2 * Spacing.sm
+                                    radius: 9
+                                    color: Colors.surfaceRaised
+                                    border.color: Colors.separator
+                                    Column {
+                                        id: libraryColumn
+                                        x: Spacing.sm; y: Spacing.sm
+                                        width: parent.width - 2 * Spacing.sm
+                                        spacing: Spacing.xs
+                                        Text {
+                                            width: parent.width
+                                            wrapMode: Text.Wrap
+                                            Accessible.role: Accessible.StaticText
+                                            Accessible.name: text
+                                            text: modules.told(library.modelData.name) + " (" + modules.uris(library.modelData) + ")"
+                                            color: Colors.text; font.bold: true; font.pixelSize: Typography.subtitleSize
+                                        }
+                                        Text {
+                                            width: parent.width
+                                            wrapMode: Text.Wrap
+                                            Accessible.role: Accessible.StaticText
+                                            Accessible.name: text
+                                            text: modules.told(library.modelData.path)
+                                            color: Colors.text; font.family: window.mono
+                                        }
+                                        Text {
+                                            width: parent.width
+                                            wrapMode: Text.Wrap
+                                            Accessible.role: Accessible.StaticText
+                                            Accessible.name: text
+                                            text: "loaded in " + modules.ms(library.modelData.load_ms) + " ms (open "
+                                                + modules.ms(library.modelData.open_ms) + ", check "
+                                                + modules.ms(library.modelData.check_ms) + ", register "
+                                                + modules.ms(library.modelData.register_ms) + ")"
+                                                + modules.mapped(library.modelData.mapped)
+                                            color: Colors.textMuted; font.family: window.mono
+                                        }
+                                    }
+                                }
+                            }
+                            Text {
+                                visible: modules.loadable.length > 0
+                                width: parent.width
+                                wrapMode: Text.Wrap
+                                Accessible.role: Accessible.StaticText
+                                Accessible.name: text
+                                text: "Not loaded yet: " + modules.loadable.join(", ")
+                                color: Colors.textMuted
+                            }
+                        }
+                    }
+                }
+
                 // ----- Audit -------------------------------------------
                 // The design audit of what the application shows
                 // (`app_audit`), run when Run audit is pressed and never
@@ -7535,7 +7725,7 @@ ApplicationWindow {
                                 anchors.margins: Spacing.xs
                                 clip: true
                                 spacing: 2
-                                model: window.page === 15 ? audit.rows : null
+                                model: window.page === 16 ? audit.rows : null
                                 ScrollBar.vertical: ScrollBar { Accessible.name: "Scroll the findings" }
                                 delegate: Item {
                                     id: arow

@@ -89,6 +89,31 @@ fn a_module_the_file_imports_is_not_imported_twice() {
 }
 
 #[test]
+fn a_prelude_module_the_file_imports_keeps_its_place() {
+    // The engine looks for a name in the imports the file writes, last to
+    // first, and in the prelude after them, as the checker does: an
+    // `import Ljos.Ui` written after `Styles` is one the file writes, and
+    // only what the compiler adds is the implicit prelude.
+    let mut project = Project::new(Runtime::new());
+    project.add_ljos("Main", "import Styles\nimport Ljos.Ui\nItem { }\n");
+    let compiled = compiled(&project, "Main");
+    let imports: Vec<(&ImportSource, bool)> = compiled
+        .file
+        .imports
+        .iter()
+        .map(|i| (&i.source, i.implicit))
+        .collect();
+    assert_eq!(
+        imports,
+        [
+            (&ImportSource::Module("Styles".into()), false),
+            (&ImportSource::Module("Ljos.Ui".into()), false),
+            (&ImportSource::Module("Ljos.Core".into()), true)
+        ]
+    );
+}
+
+#[test]
 fn a_file_that_says_prelude_none_has_none() {
     let mut project = Project::new(Runtime::new());
     project.add_ljos("Main", "pragma Prelude: none\nItem { }\n");
@@ -357,4 +382,77 @@ fn a_script_written_two_ways_is_found_by_either() {
     assert_eq!(paths, ["./logic.ts", "./sub/../logic.ts"]);
     // One script: one key, one object at run time.
     assert!(compiled.file.scripts.iter().all(|s| s.key == "logic.ts"));
+}
+
+#[test]
+fn a_script_writes_the_root_context_as_context_d_ts_declares_it() {
+    // As a module's declarations are (DIALECT.md): a `const` or a
+    // `function` is not rebound, and a `let` or a `var` takes only its
+    // type. Reading any of them, or calling the function, is as before.
+    let mut project = Project::new(Runtime::new());
+    project.add_declarations(
+        "context.d.ts",
+        "declare const externalScale: number;\ndeclare let zoom: number;\n\
+         declare var pan: number;\ndeclare function recenter(): void;\n",
+    );
+    project.add_ljos(
+        "Main",
+        "Item {\n    property real level: externalScale * zoom + pan\n    function apply() {\n        \
+         externalScale = 2\n        zoom = \"bad\"\n        zoom = 3\n        pan = \"far\"\n        \
+         pan = 4\n        recenter = 5\n        recenter()\n    }\n}\n",
+    );
+    let said = diagnostics(&project, "Main");
+    let found: Vec<(Code, u32)> = errors(&said)
+        .iter()
+        .map(|d| (d.code, d.span.line))
+        .collect();
+    assert_eq!(
+        found,
+        [
+            (Code::TsReadonly, 4),
+            (Code::TsAssignType, 5),
+            (Code::TsAssignType, 7),
+            (Code::TsReadonly, 9),
+        ],
+        "{said:#?}"
+    );
+}
+
+#[test]
+fn a_type_of_the_root_context_s_name_leaves_its_value_a_constant() {
+    // A type and a value of one name are of two namespaces, as in any
+    // `.d.ts`: the type declared first does not make the `const` one a
+    // script may assign.
+    let mut project = Project::new(Runtime::new());
+    project.add_declarations(
+        "context.d.ts",
+        "type externalScale = number;\ndeclare const externalScale: externalScale;\n",
+    );
+    project.add_ljos(
+        "Main",
+        "Item {\n    function apply() {\n        externalScale = 2\n    }\n}\n",
+    );
+    let said = diagnostics(&project, "Main");
+    let found: Vec<(Code, u32)> = said.iter().map(|d| (d.code, d.span.line)).collect();
+    assert_eq!(found, [(Code::TsReadonly, 3)], "{said:#?}");
+}
+
+#[test]
+fn a_destructuring_write_of_the_root_context_is_held_to_its_declaration() {
+    // The names a destructuring assignment writes are in sight as the ones
+    // an assignment writes: a constant of the context is refused, and a
+    // `let` is no name out of scope.
+    let mut project = Project::new(Runtime::new());
+    project.add_declarations(
+        "context.d.ts",
+        "declare const externalScale: number;\ndeclare let zoom: number;\n",
+    );
+    project.add_ljos(
+        "Main",
+        "Item {\n    function apply() {\n        ({ externalScale } = { externalScale: 2 });\n        \
+         [zoom] = [3];\n    }\n}\n",
+    );
+    let said = diagnostics(&project, "Main");
+    let found: Vec<(Code, u32)> = said.iter().map(|d| (d.code, d.span.line)).collect();
+    assert_eq!(found, [(Code::TsReadonly, 3)], "{said:#?}");
 }

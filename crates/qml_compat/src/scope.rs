@@ -236,7 +236,11 @@ impl<'s> Scope<'s> {
                         let uri = other.to_owned();
                         let cause = match modules::missing(other) {
                             Some(missing) => Cause::NoLjosApi { uri, missing },
-                            None => Cause::ModuleNotLowered { uri },
+                            None if modules::is_toolkit_s(other) => Cause::ModuleNotLowered { uri },
+                            // Its names may be any type's, a Qt type's
+                            // among them, so the file waits for what
+                            // describes them rather than guess.
+                            None => Cause::ProgramModule { uri },
                         };
                         return Err(no(cause, at));
                     }
@@ -707,6 +711,44 @@ impl<'s> Scope<'s> {
             };
         }
         names
+    }
+
+    /// The type of Qt's the type `name` of a file of the project is built
+    /// on, followed through files kept in Qt's QML as through lowered
+    /// ones: the toolkit type a program's type at the end is built on.
+    /// `None` where the pass cannot follow it.
+    pub(crate) fn kept_base(&self, name: &str) -> Option<&'static Type> {
+        let (mut root, mut home) = self.local_root_home(name)?;
+        let mut name = name.to_owned();
+        for depth in 1..16 {
+            if root.type_name == name {
+                return None;
+            }
+            let base = match home {
+                // An inline component's root is written with this file's
+                // names.
+                Home::Here => match self.ty(&root.type_name, 0, depth).ok()? {
+                    Ty::Exact(ty) | Ty::Derived(ty) => return Some(ty),
+                    Ty::Native(ty, _) => return self.toolkit_base(ty),
+                    Ty::Kept => {
+                        let (next, next_home) = self.local_root_home(&root.type_name)?;
+                        Base::File(next, next_home)
+                    }
+                    _ => return None,
+                },
+                ref home => self.step_in(home, &root, &root.type_name),
+            };
+            match base {
+                Base::Qt(_, ty) => return Some(ty),
+                Base::Native(ty) => return self.toolkit_base(ty),
+                Base::File(next, next_home) => {
+                    name = std::mem::replace(&mut root, next).type_name;
+                    home = next_home;
+                }
+                Base::AsWritten(_) | Base::Stop => return None,
+            }
+        }
+        None
     }
 
     /// What [`local_root`](Self::local_root) finds, with where its file

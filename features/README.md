@@ -250,6 +250,8 @@ setter tries to write `depth` and logs the error it gets.
 | `When the application sets the system setting "reduced motion" to true` | the application (or a test) sets a setting itself, with the settings and values of `Given the system setting`; it stays over what the system or the desktop says until it is set to the system's value again (`@ljos-only`) |
 | `When the desktop setting "org.gnome.desktop.interface" "enable-animations" changes to false` | the desktop's settings portal says a key changed (`SettingChanged`); a value is `true`/`false`, `uint32 1`, a double (`1.25`), an int32 (`48`), a `"string"` or a colour of three doubles from 0 to 1 (`(0.6, 0.2, 0.8)`, as `accent-color` is). A key the shell does not read changes nothing (`@ljos-only`) |
 | `When the design audit runs at font scale 2 and window size 640x480` | runs the design audit (`ljos audit`, `app_audit`) with the text that much larger and the window that size, puts both back, and keeps the report for the `Then the design audit` steps (`@ljos-only`) |
+| `When the design audit runs in a dark colour scheme` | runs the design audit in that colour scheme (`light`, `dark`), puts it back, and keeps the report for the `Then the design audit` steps; what the switch started has run to its end (`@ljos-only`) |
+| `When the design audit runs over the matrix "full"` | runs the design audit over that matrix, as `ljos audit --matrix` takes it (`"full"`, `"scheme=dark font-scale=1.5"`), puts everything back, and keeps the report for the `Then the design audit` steps; each point is audited once what reaching it started has run to its end (`@ljos-only`) |
 | `When the wait for a new profile's storage changes to 10 seconds` | the wait of `Given a web view waits N seconds for a new profile's storage` changes while the application runs, for the pages asked from then on (`@ljos-only`) |
 | `When the system's network changes to "disconnected"` | the system says its network changed while the application runs; the words of `Given the system's network is` (`@ljos-only`) |
 | `When the system's position moves to latitude 51.5074, longitude -0.1278` | the device moves while the application runs; the words of `Given the system's position is` (`@ljos-only`) |
@@ -336,6 +338,7 @@ setter tries to write `depth` and logs the error it gets.
 | `Then the property "p" of "o" is V` | equals; numbers compare numerically, colours are lower-case hex |
 | `Then the property "p" of "o" is not V` | differs |
 | `Then the property "p" of "o" is at least N` / `is at most N` | numeric bound |
+| `Then the property "p" of "o" becomes V within N milliseconds` | equals, looked at every 20 ms of application time until it does or N milliseconds have passed: for what another thread (a worker) answers |
 | `Then the property "p" of "o" is within T of N` | numeric, give or take `T` (values an easing curve computes) |
 | `Then setting the property "p" of "o" to V is rejected` | the application refuses the assignment |
 | `Then loading "X.qml" is rejected` | the file does not load (syntax error, unknown type) |
@@ -452,6 +455,7 @@ into the answer's structured content.
 | `When the agent inspects the reference of the "role" named "name"` | `app_inspect` with the reference a snapshot or a search gave for that item |
 | `When the agent calls the tool "name"` / `Given the agent has called the tool "name"` | any tool, without arguments |
 | `When the agent calls the tool "name" with:` + doc string | any tool, with the arguments in the doc string (labelled `json`) |
+| `When the agent calls the tool "name" until the answer's "/pointer" is V within N milliseconds, with:` + doc string (also `… is at least N within …`) | the tool, called again every 20 ms of application time until its answer holds V or N milliseconds have passed; the last answer is the one the next steps read |
 | `When the agent calls the tool "name" on the reference of the "role" named "name"` (also `… with:` + doc string) | any tool with `target` set to the reference a snapshot or a search gave for that item; the doc string holds the other arguments |
 | `When the agent calls the tool "app_batch" with N steps of "tool"` | a batch of N steps that press a key, for the limit on steps |
 | `When the agent asks for the log since its last request` | `app_logs` from where the last `app_logs` answer ended |
@@ -470,6 +474,7 @@ into the answer's structured content.
 | `Then the answer's "/pointer" has N entries` / `is absent` | a list or an object of N entries; nothing at all |
 | `Then the answer is at most N bytes` | each copy of the answer, the data and the text, is that small |
 | `Then the answer does not contain "text"` | neither its text nor its structured content |
+| `Then the answer's text contains "text"` / `matches "regex"` | the text the tool gave, not its structured content; `matches` tries the pattern on each line, so it passes when one line matches and cannot match across lines |
 | `Then the inspected property "p" is "provenance"` | `"assigned"`, `"bound"`, `"animated"`, `"host"` or `"default"` |
 | `Then the inspected property "p" is assigned by "devtools"` / `is not assigned by "devtools"` | who assigned a property that was assigned: the agent, through `app_set_property` |
 | `Then the inspected property "p" has the value "text"` / `was written at line N` / `is bound at tier T` | the tier is `0`, `1` or `js` |
@@ -554,13 +559,24 @@ files above) are a project, compiled into a pack the way a program's build scrip
 | `When the packed application runs with the arguments "--store /mail"` | the same, given those words, split at spaces, as the application's own command line after the program |
 | `When the project is packed` | the pack built, not run; a QML file that does not compile fails the build |
 | `When the project is packed with the files that do not compile` | the same, with a file that does not compile kept in the pack with why |
-| `When the project is packed for a program its users may change` | the same, the pack carrying the sources its files were compiled from |
+| `When the project is packed for a program its users may change` | the same, the pack carrying the sources its files were compiled from; packed as a shaken build packs, which for such a program leaves nothing out |
 | `When the project is packed carrying only "png, ttf" files` / `carrying no other files` | the same, carrying the files of those kinds alone, or none besides the QML; the files a module's build keeps (`RESOURCES`) are carried either way |
-| `When the project is packed shaken` | the same, leaving out the files nothing reaches from `Main`, as a shaken build does; each is kept as a failure that says it was left out, and a packed application that runs after it runs that pack |
+| `When the project is packed shaken` | the same, leaving out the files nothing reaches from `Main`, as a shaken build does; each is kept as a failure that says it was left out, and a packed application that runs after it runs that pack. It carries only the pictures, fonts and other files its QML and scripts name; of the files it carries it leaves out the inline components nothing makes, the exports nothing reads and the `///` descriptions |
+| `When the project is packed shaken keeping "img/*.png"` | the same, also keeping what the pattern names (`--keep`): files, pictures and types |
+| `When the project is packed shaken keeping its descriptions` | packed shaken, carrying the files' `///` descriptions |
+| `When the project is packed shaken for the locale "is"` | packed shaken, carrying the catalogues in `i18n` of that locale alone (`--locale`); a catalogue that names no language is carried whatever the locale |
+| `When the project is packed shaken cutting the font "fonts/*.ttf"` | packed shaken, cutting the fonts the pattern names to the glyphs of the characters its QML, scripts and catalogues write out (`--subset-font`) |
 | `Then the packed application's errors mention "text"` / `do not mention "text"` | what the program wrote as errors (its log) |
 | `Then the pack carries the files:` + table `file` | every file the pack carries besides its QML, by its path under the project |
 | `Then the pack carries no files besides its QML` | |
+| `Then the pack lists as left out the files:` + table `file` | every file the pack lists as left out, which the program says was left out when asked for it; no other |
+| `Then the pack's catalogue "is" carries the messages:` + table `message` | the source texts of the messages the pack's `i18n/is.ljl` carries, each by its context when it has one (`Main: Open`), every one in order |
+| `Then the pack's font "fonts/icons.ttf" draws 1 of its 3 glyphs` | of a font the pack carries, how many glyphs draw something; a cut font keeps the others' places, empty, so glyph numbers stay |
 | `Then the pack carries the QML files:` + table `file` | every QML file the pack carries, by its key (`Main`, `parts/Gauge`) |
+| `Then the pack's file "Main" carries the inline component "Card"` / `leaves out the inline component "Old"` | the inline component of the QML file the pack carries by that key, with what is written in it, or with its root's type alone, as a shaken pack leaves one out; a component left out is given something in it to lose |
+| `Then the pack's module "logic.lts" exports "cube, square"` | every name the module exports, in order, in each file of the pack that imports it |
+| `Then the pack's module "logic.lts" is not run` | in each file of the pack that imports it the module is one that runs nothing and exports nothing, as a shaken pack carries a module nothing reads |
+| `Then the pack carries the descriptions` / `leaves out the descriptions` | whether some QML file the pack carries has its `///` descriptions, or none does |
 | `Then the reach names the types "Button, Item"` / `does not name the type "Slider"` | what the reach beside the pack (`ljos::build::reach_path`) says the files reach from `Main`: each type is in some module of it, or in none |
 | `Then the reach names the files:` + table `file` | every component file the reach beside the pack says is reached from `Main`, with its extension |
 | `Then the pack names its files at the addresses:` + table `address`, `file` | every `qrc:` address the pack names a file by, in order, with the file's path under the project |
@@ -571,8 +587,10 @@ files above) are a project, compiled into a pack the way a program's build scrip
 A set is what `mise run bundle --dylib` lays out: a program in `bin/`, and in `lib/` the shared
 runtime (`libljos_dylib<hash>.so`) and Rust's standard library it loads, and in `lib/ljos/` the
 module libraries it may load and `modules.json`, which names them. The set the first steps read is
-laid out once for the run from `examples/packed-app/qml`, or named by `LJOS_DYLIB_SET` for a runner
-that has no Rust to build it with. A program the scenario builds (`Given a program built with`) is
+laid out from `examples/packed-app/qml` by `features:run` before the ledger starts (a first build of
+the runtime takes far longer than a scenario's deadline), or named by `LJOS_DYLIB_SET`; the run also
+builds the runtime and module libraries the scenarios' own programs link, so each scenario only
+relinks its program. A program the scenario builds (`Given a program built with`) is
 laid out from the scenario's own files, with every module library the bundle makes (`--with
 lottie`). A runner with no Rust copies it from `LJOS_DYLIB_PROGRAMS` instead, where a run that
 builds them and sets `LJOS_DYLIB_PROGRAMS_OUT` kept each program, named by its flags and files (CI's
@@ -583,21 +601,24 @@ builds them and sets `LJOS_DYLIB_PROGRAMS_OUT` kept each program, named by its f
 | `Given a set laid out by the bundle with "--dylib"` | the set the steps below read and run |
 | `Then the set holds "bin/<set>", "lib/libljos_dylib<hash>.so", "lib/libstd<hash>.so" and "lib/ljos/modules.json", and nothing else` | every file below the set, each named once: `<set>` is the set directory's name and `<hash>` the `-` and hex digits cargo or rustc put in a library's name, where they put any (cargo leaves them out of a path package's dylib unless `__CARGO_DEFAULT_LIB_METADATA` is set) |
 | `Then the set's program finds the runtime through its own directory, not the system's` | its dynamic section (`readelf -d`, else `objdump -p`) needs the runtime and the standard library by the names `lib/` has, has the rpath `$ORIGIN/../lib`, and no runpath, which `LD_LIBRARY_PATH` would come before |
-| `When two copies of the set's program run headless until both are idle` | both started with `--headless`, no display, no session bus and no `LD_LIBRARY_PATH`, and waited for until neither has used CPU time for 400 ms; then each one's mapping of the runtime is read from `/proc/<pid>/smaps` and both are stopped |
+| `When two copies of the set's program run headless until both are idle` | both started with `--headless`, no display, no session bus and no `LD_LIBRARY_PATH`, and waited for until the scheduler has run none of either's threads for 1.5 s (`/proc/<pid>/task/*/schedstat`), longer than the second after its first frame at which the shell gives freed heap back; then each one's mapping of the runtime is read from `/proc/<pid>/smaps` and both are stopped |
 | `Then each copy maps the set's runtime and is counted only part of its pages` | each maps the runtime from the set's `lib/`, and its `Pss` there is less than its `Rss`: the pages are shared, not read twice |
 | `Then a program built on the facade without --dylib needs no library of Ljós's or of Rust's to start` | `packed_log` (`LJOS_PACKED_LOG_BIN`), linked as the bundle links a static program, needs no `libljos*` and no `libstd-*` |
-| `Given a program built with "--dylib"` | a set the scenario's files are laid out into by `When the program loads`, with those flags and `--with lottie`, so that the set carries `lib/ljos/libljos_lottie.so` |
+| `Given a program built with "--dylib"` | a set the scenario's files are laid out into by `When the program loads`, with those flags and `--with lottie`, so that the set carries `lib/ljos/libljos_lottie.so`; with `--inspector` too, the program serves the inspector |
 | `Given a program built with "--dylib" that has loaded "uri"` | the same, laid out from QML of the steps' own that imports the module in an item of a `Loader`, run until it is idle with the module loaded; the QML lets the item go 200 ms after it starts. Only `Qt.labs.lottieqt` has such QML |
 | `Given the file "lib/…" is removed` | the set's file is removed once it is laid out, before the program runs |
 | `Given "lib/…" is replaced by the same module from another build` | the module library's header gets another set id once the set is laid out: what a build from other sources, flags or compiler carries |
-| `When the program loads "Main.qml"` | the set laid out from the scenario's files with that file its root, and its program run with `--headless`, no display, no session bus, no `LD_LIBRARY_PATH` and no `LJOS_MODULE_PATH`, until it has used no CPU time for 400 ms or has ended |
+| `When the program loads "Main.qml"` | the set laid out from the scenario's files with that file its root, and its program run with `--headless`, no display, no session bus, no `LD_LIBRARY_PATH` and no `LJOS_MODULE_PATH`, until the scheduler has run none of its threads for 1.5 s or it has ended |
 | `When the item that imported it is destroyed` | waits until the steps' own QML says its item is gone, and the program is idle again |
-| `When the program is idle for <n> seconds` | the program is left alone that long, its CPU time read before and after (`/proc/<pid>/stat`) |
+| `When the program is idle for <n> seconds` | the program is left alone that long, what the scheduler ran of each of its threads read before and after (`/proc/<pid>/task/*/schedstat`: nanoseconds on a CPU and times put on one, far finer than `/proc/<pid>/stat`'s 10 ms ticks) |
 | `Then the log says "text"` | the program's log, which it writes to its errors, has the text |
 | `Then the program's loaded modules are "uri"` / `are empty` | the modules its log says it loaded (`module "uri" loaded from lib/ljos/… in … ms`) are those, and the files it maps under `lib/ljos` (`/proc/<pid>/maps`) are the libraries the log names, no more and no fewer; the program is still running |
 | `Then no file under "dir" is mapped by the program` | no file below that directory of the set is in `/proc/<pid>/maps` |
 | `Then loading fails with "text"` | the program ended unsuccessfully, and its errors have the text |
-| `Then the program used no CPU time while idle` | its CPU time did not move while it was left alone |
+| `Then the program used no CPU time while idle` | the scheduler ran none of its threads while it was left alone; a failure names each thread that ran, how often and for how long, and what the program logged |
+| `When an agent calls the inspector tool "tool"` | the program, built with `--inspector`, runs with `LJOS_MCP=inspect` and `LJOS_MCP_DIR` its own directory; once its token is there the tool is called with no arguments through `ljos attach` (`LJOS_BIN`), and the answer kept |
+| `Then the answer lists "uri" with its library path, its runtime build and how long it took to load` | the answer's `modules` has one whose `uris` hold the URI, with a `path` under `lib/ljos/`, the runtime's `set_id` and a `load_ms` |
+| `Then the answer lists the runtime itself with its build` | the answer's `runtime` has a `path` under `lib/` naming `libljos_dylib` and a hex `set_id` |
 
 ### A user's directory (`hot-reload/user-qml.feature`; all `@ljos-only`)
 
@@ -658,6 +679,7 @@ leaves items out fails rather than check part of them.
 | Step | Meaning |
 |---|---|
 | `When the application is observed` | the observer opens on the application, in a window of its own |
+| `When the program is observed` | the observer opens on the set's program (`Given a program built with "--dylib --inspector"…`, `@desktop`), through the token its inspector wrote, in a window of its own; the observer steps below drive it |
 | `When the observer's window is W by H pixels` | its window is given that size, as a window manager or a page holding it would |
 | `When the observer's "locator" is clicked` | once the observer shows it |
 | `When the observer's last shown "locator" is clicked` | of what it finds drawn whole inside its window, the last in reading order (in a list that follows its end, the newest row in view), once there is one |
@@ -761,7 +783,6 @@ type takes Back), so Ljós runs them anywhere; they take no phone.
 
 `When the agent clicks the reference of the "role" named "name"` · `When the object "o" is destroyed` ·
 `Then the signal "s" of "o" has fired once`.
-`When the project is packed shaken keeping "pattern"` ·
 `Then the shaken pack carries the style "s"` · `Then the shaken pack carries no style besides "s"`
 (`tooling/tree-shaking.feature`, docs/research/14-tree-shaking.md).
 

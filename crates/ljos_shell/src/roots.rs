@@ -33,8 +33,8 @@ fn put(view: &mut LjosView, engine: &Engine, new: ObjectId) -> bool {
 /// gives way to it before the next frame. False when the view cannot show
 /// it, and its root stays. Only a reload replaces the root, and only an
 /// application that compiles its own files reloads (`dev` brings
-/// `user-qml`).
-#[cfg(feature = "user-qml")]
+/// `user-qml-module`).
+#[cfg(feature = "user-qml-module")]
 pub(crate) fn show_root(view: &mut LjosView, engine: &Engine, new: ObjectId) -> bool {
     let old = view.scene().root();
     if let Some(old) = old {
@@ -60,8 +60,21 @@ impl<M> ShellApp<M> {
         let Some(root) = self.view.scene().root() else {
             return;
         };
-        self.view.without_wake(|view| {
-            swaps.swap_in(&engine, root, &mut |_, new| put(view, &engine, new));
+        let (last, shown, gone) = self.view.without_wake(|view| {
+            let mut shown = Vec::new();
+            let (last, gone) = swaps.swap_in(&engine, root, &mut |old, new| {
+                let ok = put(view, &engine, new);
+                if ok {
+                    shown.push((old, new));
+                }
+                ok
+            });
+            (last, shown, gone)
         });
+        // What a reload of the user's files replaces follows the root.
+        #[cfg(feature = "user-qml-module")]
+        self.user_roots_swapped(last, &shown, &gone);
+        #[cfg(not(feature = "user-qml-module"))]
+        let _ = (last, shown, gone);
     }
 }

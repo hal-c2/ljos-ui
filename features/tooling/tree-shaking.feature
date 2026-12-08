@@ -1,7 +1,8 @@
 # Sources:
 #   docs/research/14-tree-shaking.md (the design, the measurements and the plan)
 #   docs/ARCHITECTURE.md goal 1 (malleable software) and crate rule 1 (the parser is the app's choice)
-#   docs/DIALECT.md section 4.4 (a module's top level is not an effect to rely on) and 4.11 (creation)
+#   docs/DIALECT.md section 4.4 (a module's top level is not an effect to rely on), 4.11 (creation)
+#   and 4.26 (descriptions are metadata)
 #   https://docs.flutter.dev/deployment/flutter-build-release (tree-shake-icons, refused on a computed icon)
 # `ljos check` and `mise run bundle` are Ljós's own programs: Qt has nothing to compare them with.
 # A reported column counts the characters of the line as it is in the file, and a file given here is
@@ -13,9 +14,10 @@ Feature: A program built from a directory carries only what its files reach
   it does at run time can name a type, a file or a picture its QML did
   not name when it was built. Such a build leaves out what nothing
   reaches: the types of the modules it imports that no file uses, the
-  styles it does not use, files and pictures no file names. A program
-  that carries the compiler keeps everything, because its users may name
-  anything.
+  styles it does not use, files and pictures no file names, the inline
+  components nothing makes and the exports nothing reads, and the
+  descriptions only an author's tools read. A program that carries the
+  compiler keeps everything, because its users may name anything.
 
   `ljos check` says where a file reaches something in a way a build
   cannot see, wherever it is built, so an author learns it while writing
@@ -379,12 +381,15 @@ Feature: A program built from a directory carries only what its files reach
 
   Rule: A shaken build links only the dependencies its QML reaches
 
-    The network client, the validator's regular expressions and the
-    Markdown reader are features of `ljos` (`network`, `regex`,
-    `markdown`). A shaken build turns one on only when a file it reaches
-    needs it: a network address or a request a script sends, a
-    `RegularExpressionValidator`, Markdown text. `--with` turns one on
-    by name, for what a value computed while the program runs needs.
+    The network client, the validator's regular expressions, the
+    Markdown reader, the locale's collator, the WOFF reader and the
+    bundled fixed-pitch face are features of `ljos` (`network`, `regex`,
+    `markdown`, `collation`, `woff`, `monospace`). A shaken build turns
+    one on only when a file it reaches needs it: a network address or a
+    request a script sends, a `RegularExpressionValidator`, Markdown
+    text, `localeCompare`, a `.woff` or `.woff2` font, the `monospace`
+    family. `--with` turns one on by name, for what a value computed
+    while the program runs needs.
 
     Background:
       Given the file "Main.qml":
@@ -475,13 +480,72 @@ Feature: A program built from a directory carries only what its files reach
       And the command's output mentions "needs nothing"
       And the command's output mentions "--features network"
 
-  @backlog
+    Scenario: Text set in the fixed-pitch face links the bundled face
+      Given the file "Main.qml":
+        """qml
+        import QtQuick
+        Text { text: "ls -l"; font.family: "monospace" }
+        """
+      When the author runs "mise-tasks/bundle . --dry"
+      Then the command exits with status 0
+      And the command's output mentions "needs monospace"
+      And the command's output mentions "--features monospace"
+
+    Scenario: Text ordered by the locale's alphabet links the collator
+      Given the file "Main.qml":
+        """qml
+        import QtQuick
+        ListView {
+          property var names: ["Örn", "Anna"]
+          model: names.slice().sort((a, b) => a.localeCompare(b))
+        }
+        """
+      When the author runs "mise-tasks/bundle . --dry"
+      Then the command exits with status 0
+      And the command's output mentions "needs collation"
+      And the command's output mentions "--features collation"
+
+    Scenario: A font packed as WOFF links its reader
+      Given the font file "LjosSymbolsTest-Regular.woff2"
+      And the file "Main.qml":
+        """qml
+        import QtQuick
+        FontLoader { source: "LjosSymbolsTest-Regular.woff2" }
+        """
+      When the author runs "mise-tasks/bundle . --dry"
+      Then the command exits with status 0
+      And the command's output mentions "needs woff"
+      And the command's output mentions "--features woff"
+
   Rule: A shaken build takes only the pictures its QML reaches
 
-    Scenario: A picture no file names is left out, and a kept one stays
+    A file beside the QML (a picture, a font, a model, a shader) is
+    carried when a file the program reaches names it: a path written out
+    in a property, `Qt.resolvedUrl` or `new URL(…, import.meta.url)`, or
+    one in a string a binding or a script holds, wherever it is read. A
+    path computed while the program runs keeps the files the parts of it
+    written out bound (`"img/" + name + ".png"` keeps `img/*.png`). One
+    with nothing written out names nothing the build can see: the build
+    says where it is, `--keep` keeps the files it may name, and a
+    program that asks for a picture the build left out is told so.
+
+    Background:
       Given a 4 by 4 image file "img/used.png" filled with "#ff0000"
       And a 4 by 4 image file "img/unused.png" filled with "#00ff00"
-      And the file "Main.qml":
+
+    Scenario: A picture no file names is left out
+      Given the file "Main.qml":
+        """qml
+        import QtQuick
+        Image { source: "img/used.png" }
+        """
+      When the project is packed shaken
+      Then the pack carries the files:
+        | file         |
+        | img/used.png |
+
+    Scenario: A picture kept by name stays
+      Given the file "Main.qml":
         """qml
         import QtQuick
         Image { source: "img/used.png" }
@@ -489,8 +553,510 @@ Feature: A program built from a directory carries only what its files reach
       When the project is packed shaken keeping "img/unused.png"
       Then the pack carries the files:
         | file           |
-        | img/used.png   |
         | img/unused.png |
+        | img/used.png   |
+
+    Scenario: A picture named in a string the program holds is carried
+      Given the file "Main.qml":
+        """qml
+        import QtQuick
+        Item {
+          property var icons: ["img/used.png"]
+          Image { source: icons[0] }
+        }
+        """
+      When the project is packed shaken
+      Then the pack carries the files:
+        | file         |
+        | img/used.png |
+
+    Scenario: A picture named in a script the program imports is carried
+      Given the file "Main.qml":
+        """qml
+        import QtQuick
+        import "icons.js" as Icons
+        Image { source: Icons.used }
+        """
+      And the file "icons.js":
+        """
+        var used = "img/used.png"
+        """
+      When the project is packed shaken
+      Then the pack carries the files:
+        | file         |
+        | img/used.png |
+
+    Scenario: A picture whose path is computed is carried by the pattern its written parts make
+      Given the file "Main.qml":
+        """qml
+        import QtQuick
+        Item {
+          property string name: "unused"
+          Image { source: "img/" + name + ".png" }
+        }
+        """
+      When the project is packed shaken
+      Then the pack carries the files:
+        | file           |
+        | img/unused.png |
+        | img/used.png   |
+
+    Scenario: A picture whose path is all computed is carried only when kept
+      Given the file "Main.qml":
+        """qml
+        import QtQuick
+        Item {
+          property string name: ["img", "unused"].join("/") + ".png"
+          Image { source: name }
+        }
+        """
+      When the project is packed shaken
+      Then the pack carries no files besides its QML
+
+    Scenario: A pattern keeps every picture a computed path may name
+      Given the file "Main.qml":
+        """qml
+        import QtQuick
+        Item {
+          property string name: ["img", "unused"].join("/") + ".png"
+          Image { source: name }
+        }
+        """
+      When the project is packed shaken keeping "img/*.png"
+      Then the pack carries the files:
+        | file           |
+        | img/unused.png |
+        | img/used.png   |
+
+    Scenario: A picture a shaken build left out says how to keep it
+      Given the file "Main.qml":
+        """qml
+        import QtQuick
+        Item {
+          property string name: ["img", "unused"].join("/") + ".png"
+          Image {
+            source: name
+            onStatusChanged: if (status !== Image.Loading) Qt.quit()
+          }
+        }
+        """
+      When the project is packed shaken
+      And the packed application runs
+      Then the packed application's errors mention "img/unused.png was left out of this build: nothing reached it. Keep it with --keep"
+
+    Scenario: A program its users may change carries every picture
+      Given the file "Main.qml":
+        """qml
+        import QtQuick
+        Image { source: "img/used.png" }
+        """
+      When the project is packed for a program its users may change
+      Then the pack carries the files:
+        | file           |
+        | img/unused.png |
+        | img/used.png   |
+
+    Scenario: The build's report names the files it leaves out
+      Given the file "Main.qml":
+        """qml
+        import QtQuick
+        Image { source: "img/used.png" }
+        """
+      And the author's environment has no "MISE_ORIGINAL_CWD"
+      When the author runs "mise-tasks/bundle . --dry --list-files"
+      Then the command exits with status 0
+      And the command's output mentions "leaves out img/unused.png"
+      And the command's output does not mention "img/used.png"
+
+    Scenario: The build's report says where a path it cannot see is computed
+      Given the file "Main.qml":
+        """qml
+        import QtQuick
+        Item {
+          property string name: ["img", "unused"].join("/") + ".png"
+          Image { source: name }
+        }
+        """
+      And the author's environment has no "MISE_ORIGINAL_CWD"
+      When the author runs "mise-tasks/bundle . --dry"
+      Then the command exits with status 0
+      And the command's output mentions "computed: Main.qml:4:19 may name a file the build leaves out (--keep keeps it)"
+
+  Rule: A shaken build leaves out the code nothing reaches, and the descriptions
+
+    In the files it carries, a shaken build leaves out the inline
+    components nothing makes, the exports of a module nothing reads, and
+    the functions only they called. A module nothing reads anything of is
+    not run: its top level is no effect a program may rely on. The `///`
+    descriptions go too, as nothing that runs reads them, unless the
+    build is told to keep them. What it drops is named in its report.
+
+    Background:
+      Given the file "logic.lts":
+        """ts
+        export function square(n: number): number {
+          return n * n
+        }
+        export function cube(n: number): number {
+          return n * n * n
+        }
+        """
+      And the author's environment has no "MISE_ORIGINAL_CWD"
+
+    Scenario: An inline component nothing makes is left out, and the program runs
+      Given the file "Main.qml":
+        """qml
+        import QtQuick
+        Item {
+          component Card: Rectangle { width: 10 }
+          component Old: Rectangle {
+            color: "red"
+            Text { text: "old" }
+          }
+          Card { id: card }
+          Timer {
+            interval: 10; running: true
+            onTriggered: {
+              console.log("card", card.width)
+              Qt.quit()
+            }
+          }
+        }
+        """
+      When the project is packed shaken
+      Then the pack's file "Main" carries the inline component "Card"
+      And the pack's file "Main" leaves out the inline component "Old"
+      When the packed application runs
+      Then the packed application's errors mention "debug: card 10"
+
+    Scenario: An export nothing reads is left out of its module, and the one read stays
+      Given the file "Main.qml":
+        """qml
+        import QtQuick
+        import "logic.lts" as Logic
+        Item {
+          Item { id: box; width: Logic.square(3) }
+          Timer {
+            interval: 10; running: true
+            onTriggered: {
+              console.log("width", box.width)
+              Qt.quit()
+            }
+          }
+        }
+        """
+      When the project is packed shaken
+      Then the pack's module "logic.lts" exports "square"
+      When the packed application runs
+      Then the packed application's errors mention "debug: width 9"
+
+    Scenario: An export imported under another name is read
+      Given the file "Main.ljos":
+        """ljos
+        import { cube as volume } from "./logic.lts"
+        Item {
+          width: volume(2)
+        }
+        """
+      When the project is packed shaken
+      Then the pack's module "logic.lts" exports "cube"
+
+    Scenario: A module nothing reads is not run
+      Given the file "unread.lts":
+        """ts
+        console.log("unread ran")
+        export const answer: number = 42
+        """
+      And the file "Main.qml":
+        """qml
+        import QtQuick
+        import "unread.lts" as Unread
+        Item {
+          Timer {
+            interval: 10; running: true
+            onTriggered: {
+              console.log("done")
+              Qt.quit()
+            }
+          }
+        }
+        """
+      When the project is packed shaken
+      Then the pack's module "unread.lts" is not run
+      When the packed application runs
+      Then the packed application's errors mention "debug: done"
+      And the packed application's errors do not mention "unread ran"
+
+    Scenario: A program built without shaking keeps every component and export
+      Given the file "Main.qml":
+        """qml
+        import QtQuick
+        import "logic.lts" as Logic
+        Item {
+          component Old: Rectangle {
+            Text { text: "old" }
+          }
+          width: Logic.square(3)
+        }
+        """
+      When the project is packed
+      Then the pack's file "Main" carries the inline component "Old"
+      And the pack's module "logic.lts" exports "cube, square"
+
+    Scenario: The build's report names what it drops
+      Given the file "Main.qml":
+        """qml
+        import QtQuick
+        import "logic.lts" as Logic
+        Item {
+          component Old: Rectangle {
+            Text { text: "old" }
+          }
+          width: Logic.square(3)
+        }
+        """
+      When the author runs "mise-tasks/bundle . --dry --list-code"
+      Then the command exits with status 0
+      And the command's output mentions "drops Main.qml Old, logic.lts cube"
+      And the command's output mentions "drops descriptions"
+
+    Scenario: Unless asked to list it, the build counts what it drops
+      Given the file "Main.qml":
+        """qml
+        import QtQuick
+        import "logic.lts" as Logic
+        Item {
+          component Old: Rectangle {
+            Text { text: "old" }
+          }
+          width: Logic.square(3)
+        }
+        """
+      When the author runs "mise-tasks/bundle . --dry"
+      Then the command exits with status 0
+      And the command's output mentions "drops 2 components and exports nothing uses (--list-code lists them)"
+      And the command's output does not mention "Main.qml Old"
+
+    Scenario: A shaken build drops the descriptions
+      Given the file "Main.ljos":
+        """ljos
+        /// The program's one page.
+        Item {
+          /// How wide it starts.
+          property real start: 10
+        }
+        """
+      When the project is packed shaken
+      Then the pack leaves out the descriptions
+
+    Scenario: A shaken build told to keep the descriptions carries them
+      Given the file "Main.ljos":
+        """ljos
+        /// The program's one page.
+        Item {
+          /// How wide it starts.
+          property real start: 10
+        }
+        """
+      When the project is packed shaken keeping its descriptions
+      Then the pack carries the descriptions
+
+    Scenario: A build that keeps the descriptions says so
+      Given the file "Main.ljos":
+        """ljos
+        Item { }
+        """
+      When the author runs "mise-tasks/bundle . --dry --keep-docs"
+      Then the command exits with status 0
+      And the command's output mentions "keeps descriptions"
+      And the command's output mentions "LJOS_APP_DOCS=keep"
+
+  Rule: A shaken build carries only the messages its QML writes out, for the locales it ships
+
+    The catalogues in `i18n` beside the QML (`.po`, `.ts` or `.ljl`) go
+    into the pack as one `.ljl` file a language, which the program
+    installs as it starts. A shaken build writes of each only the
+    messages its files reach, and every one when a script or a computed
+    key translates a text it cannot name. Told the locales it ships
+    (`--locale`), it carries their catalogues alone; the program says so
+    when its UI language would use one left out, and how to keep it.
+
+    Background:
+      Given the file "Main.ljos":
+        """ljos
+        import Ljos.Ui
+        import Ljos.Core
+        Item {
+          Text { text: t`Open` }
+        }
+        """
+      And the file "i18n/is.po":
+        """po
+        msgid ""
+        msgstr ""
+        "Language: is\n"
+
+        msgid "Open"
+        msgstr "Opna"
+
+        msgid "Close"
+        msgstr "Loka"
+        """
+      And the file "i18n/de.po":
+        """po
+        msgid ""
+        msgstr ""
+        "Language: de\n"
+
+        msgid "Open"
+        msgstr "Öffnen"
+        """
+      And the author's environment has no "MISE_ORIGINAL_CWD"
+
+    Scenario: A catalogue keeps only the messages the program writes
+      When the project is packed shaken
+      Then the pack carries the files:
+        | file        |
+        | i18n/de.ljl |
+        | i18n/is.ljl |
+      And the pack's catalogue "is" carries the messages:
+        | message |
+        | Open    |
+
+    Scenario: A build that does not shake keeps every message
+      When the project is packed
+      Then the pack's catalogue "is" carries the messages:
+        | message |
+        | Close   |
+        | Open    |
+
+    Scenario: A text a script translates keeps every message
+      Given the file "Main.ljos":
+        """ljos
+        import Ljos.Ui
+        import Ljos.Core
+        Item {
+          property string name: "Close"
+          Text { text: t(name) }
+        }
+        """
+      When the project is packed shaken
+      Then the pack's catalogue "is" carries the messages:
+        | message |
+        | Close   |
+        | Open    |
+
+    Scenario: A build for some locales leaves the others' catalogues out
+      When the project is packed shaken for the locale "is_IS"
+      Then the pack carries the files:
+        | file        |
+        | i18n/is.ljl |
+      And the pack lists as left out the files:
+        | file        |
+        | i18n/de.ljl |
+
+    Scenario: A catalogue that names no language is carried for any locale
+      Given the file "i18n/app.ts":
+        """xml
+        <?xml version="1.0" encoding="utf-8"?>
+        <!DOCTYPE TS>
+        <TS version="2.1">
+        <context><name>Main</name>
+          <message><source>Open</source><translation>Opna</translation></message>
+        </context>
+        </TS>
+        """
+      When the project is packed shaken for the locale "is"
+      Then the pack carries the files:
+        | file         |
+        | i18n/app.ljl |
+        | i18n/is.ljl  |
+      And the pack lists as left out the files:
+        | file        |
+        | i18n/de.ljl |
+
+    Scenario: The bundle says what it carries of the catalogues
+      When the author runs "mise-tasks/bundle . --dry --locale is"
+      Then the command exits with status 0
+      And the command's output mentions "carries catalogues is (1 of 2 messages), leaves out catalogues de"
+      And the command's output mentions "LJOS_APP_LOCALES=is"
+
+  Rule: A font named to be cut keeps only the glyphs its texts draw
+
+    A font named with `--subset-font` (an icon font, say) is cut to the
+    glyphs of the characters the QML and the catalogues write out, with
+    printable ASCII. The glyphs keep their numbers, so a character left
+    out falls back to another face. A font whose glyphs are drawn other
+    than by their characters is kept whole, and so is every one when the
+    program makes a character from its number: the build cannot see which
+    glyph that draws. Fonts not named are kept whole, and so are the
+    faces the platform's text path draws the UI with.
+
+    Background:
+      Given the font file "LjosEvenTest-Regular.ttf"
+      And the author's environment has no "MISE_ORIGINAL_CWD"
+
+    Scenario: An icon font is cut to the glyphs its text draws
+      Given the file "Main.qml":
+        """qml
+        import QtQuick
+        Item {
+          FontLoader { id: icons; source: "LjosEvenTest-Regular.ttf" }
+          Text { font.family: icons.name; text: "\uF8F0" }
+        }
+        """
+      When the project is packed shaken cutting the font "*.ttf"
+      Then the pack's font "LjosEvenTest-Regular.ttf" draws 1 of its 3 glyphs
+
+    Scenario: The bundle says what it cut
+      Given the file "Main.qml":
+        """qml
+        import QtQuick
+        Item {
+          FontLoader { id: icons; source: "LjosEvenTest-Regular.ttf" }
+          Text { font.family: icons.name; text: "\uF8F0" }
+        }
+        """
+      When the author runs "mise-tasks/bundle . --dry --subset-font LjosEvenTest-Regular.ttf"
+      Then the command exits with status 0
+      And the command's output mentions "subsets LjosEvenTest-Regular.ttf (2 of 3 glyphs)"
+      And the command's output mentions "LJOS_APP_SUBSET_FONTS=LjosEvenTest-Regular.ttf"
+
+    Scenario: A character made from its number keeps the font whole
+      Given the file "Main.qml":
+        """qml
+        import QtQuick
+        Item {
+          FontLoader { id: icons; source: "LjosEvenTest-Regular.ttf" }
+          Text { font.family: icons.name; text: String.fromCodePoint(0xF8F0) }
+        }
+        """
+      When the project is packed shaken cutting the font "*.ttf"
+      Then the pack's font "LjosEvenTest-Regular.ttf" draws 2 of its 3 glyphs
+
+    Scenario: The checker names a character made from its number where a font is named
+      Given the file "Main.qml":
+        """qml
+        import QtQuick
+        Item {
+          FontLoader { id: icons; source: "LjosEvenTest-Regular.ttf" }
+          Text { font.family: icons.name; text: String.fromCodePoint(0xF8F0) }
+        }
+        """
+      When the author runs "ljos check ."
+      Then the command's output mentions "cannot see which glyph it draws, so it keeps the font whole"
+      And the command's output mentions "[dynamic-reach]"
+
+    Scenario: A font with colour glyphs is kept whole, and the bundle says why
+      Given the font file "LjosColrTest-Regular.ttf"
+      And the file "Main.qml":
+        """qml
+        import QtQuick
+        FontLoader { source: "LjosColrTest-Regular.ttf" }
+        """
+      When the author runs "mise-tasks/bundle . --dry --subset-font LjosColrTest-Regular.ttf"
+      Then the command exits with status 0
+      And the command's output mentions "keeps LjosColrTest-Regular.ttf whole (it has colour glyphs)"
 
   Rule: A program its users may change keeps everything
 
@@ -507,12 +1073,42 @@ Feature: A program built from a directory carries only what its files reach
       Then the command exits with status 0
       And the command's output mentions "malleable: keeps every standard module"
       And the command's output mentions "carries every style"
-      And the command's output mentions "needs markdown, network, regex"
+      And the command's output mentions "carries every file"
+      And the command's output mentions "keeps every component and export"
+      And the command's output mentions "keeps descriptions"
+      And the command's output mentions "needs collation, markdown, monospace, network, regex, woff"
 
     Scenario: Shaking is turned off by name
       When the author runs "mise-tasks/bundle . --dry --shake none"
       Then the command exits with status 0
       And the command's output mentions "--shake none"
       And the command's output mentions "carries every style"
-      And the command's output mentions "needs markdown, network, regex"
-      And the command's output mentions "--features markdown,network,regex"
+      And the command's output mentions "carries every file"
+      And the command's output mentions "keeps every component and export"
+      And the command's output mentions "keeps descriptions"
+      And the command's output mentions "needs collation, markdown, monospace, network, regex, woff"
+      And the command's output mentions "--features collation,markdown,monospace,network,regex,woff"
+
+    Scenario: A build that does not shake keeps every catalogue and font whole
+      Given the file "i18n/is.po":
+        """po
+        msgid ""
+        msgstr ""
+        "Language: is\n"
+
+        msgid "Open"
+        msgstr "Opna"
+        """
+      And the file "i18n/de.po":
+        """po
+        msgid ""
+        msgstr ""
+        "Language: de\n"
+
+        msgid "Open"
+        msgstr "Öffnen"
+        """
+      When the author runs "mise-tasks/bundle . --dry --shake none --locale is --subset-font LjosEvenTest-Regular.ttf"
+      Then the command exits with status 0
+      And the command's output mentions "carries catalogues de (1 of 1 messages), is (1 of 1 messages)"
+      And the command's output mentions "keeps every font whole"

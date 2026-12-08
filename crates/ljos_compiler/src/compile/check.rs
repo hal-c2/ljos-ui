@@ -77,8 +77,10 @@ pub(super) fn document<'a, O: TypeOracle>(
     document: &LjosDocument<'a>,
     modules: &[Module<'a>],
 ) {
-    let (mut found, in_modules) = {
+    let (mut found, in_modules, context_reads) = {
         let mut checker = Checker::new(compiler, modules);
+        checker.kept =
+            super::parents::kept_children(&document.root, compiler.tree, &compiler.types);
         checker.roots(&document.root, None);
         checker.declare(&document.root, None);
         checker.tasks(&document.root, None);
@@ -86,8 +88,15 @@ pub(super) fn document<'a, O: TypeOracle>(
         checker.functions(&document.root, None);
         checker.object(&document.root);
         checker.read_all();
-        (checker.found, checker.module_found)
+        (checker.found, checker.module_found, checker.context_reads)
     };
+    // The project declares these names, so they are in sight.
+    for span in context_reads {
+        let at = compiler.lines.map.start(span.start);
+        compiler
+            .diagnostics
+            .retain(|d| !(d.code == Code::UnresolvedName && d.span.start == at));
+    }
     compiler.modules = checked_modules(modules, in_modules);
     let map = &compiler.lines.map;
     // A rule of style is about what was written: the text a `match` was
@@ -327,6 +336,9 @@ pub(super) struct Checker<'c, 't, 'a, 'p, O: TypeOracle> {
     found: Vec<(Code, String, Span)>,
     /// What was found in the modules, by module.
     module_found: Vec<(usize, Code, String, Span)>,
+    /// Where the file reads a name `context.d.ts` declares: the compiler
+    /// cannot see the declaration, and says the name is not in sight.
+    context_reads: Vec<Span>,
     /// Above 0, nothing is reported: a path is read again for a fact.
     quiet: u32,
     /// The generic function the last call of one was made, by the module
@@ -377,6 +389,10 @@ pub(super) struct Checker<'c, 't, 'a, 'p, O: TypeOracle> {
     tasks_typed: HashMap<usize, task::TaskSig>,
     /// The file's Workers typed from their modules, by object.
     workers_typed: HashMap<usize, worker::Contract<'a>>,
+    /// The components used here that are built on a Worker, typed from
+    /// the module their own file binds on it, or None where it is not
+    /// read.
+    component_workers: HashMap<Key, Option<worker::Contract<'a>>>,
     /// What each worker module posts with its global `postMessage`, by
     /// module: the type, and where it is written, with its text.
     posted: HashMap<usize, Vec<(Ty, worker::Written<'a>)>>,
@@ -385,6 +401,9 @@ pub(super) struct Checker<'c, 't, 'a, 'p, O: TypeOracle> {
     /// Above 0, the walk is in a `ListElement`, whose `qsTr` stays Qt's
     /// with its `ListModel` (docs/DIALECT.md §4.13).
     listed: u32,
+    /// The objects written straight inside an item that keeps its
+    /// children, with that item: what a script reads as their `parent`.
+    kept: HashMap<usize, usize>,
 }
 
 impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
@@ -401,6 +420,7 @@ impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
             objs: Vec::new(),
             found: Vec::new(),
             module_found: Vec::new(),
+            context_reads: Vec::new(),
             quiet: 0,
             generic_call: None,
             locals: Vec::new(),
@@ -422,9 +442,11 @@ impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
             fresh: Vec::new(),
             tasks_typed: HashMap::new(),
             workers_typed: HashMap::new(),
+            component_workers: HashMap::new(),
             posted: HashMap::new(),
             summed: Vec::new(),
             listed: 0,
+            kept: HashMap::new(),
         }
     }
 
@@ -742,6 +764,30 @@ impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
         self.kind_member(&kind, name)
     }
 
+    /// What a script reads as `name` of the object `index`: its member,
+    /// and for `parent` the item the file writes it in, where that one keeps
+    /// its children. What a script writes there is still any Item.
+    fn read_instance(&mut self, index: usize, name: &str) -> Option<Own> {
+        if name == "parent"
+            && !self.own.contains_key(&(index, name))
+            && let Some(&parent) = self.kept.get(&index)
+        {
+            let own = self.instance_member(index, name)?;
+            let o = self.obj(Obj::Instance(parent));
+            let ty = self.arena.intern(Kind::Object(o));
+            return Some(Own { ty, ..own });
+        }
+        self.instance_member(index, name)
+    }
+
+    /// What a script reads as `name` on the object `o`.
+    fn read_member(&mut self, o: u32, name: &str) -> Option<Own> {
+        match self.objs[o as usize] {
+            Obj::Instance(index) => self.read_instance(index, name),
+            _ => self.object_member(o, name),
+        }
+    }
+
     fn signal_ty(&mut self, params: Vec<Param>) -> Ty {
         self.arena.function(Sig {
             generics: Box::new([]),
@@ -821,6 +867,14 @@ impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
                         && shape.properties.contains_key(property)
                     {
                         let ty = self.signal_ty(Vec::new());
+                        return Some(Own {
+                            ty,
+                            written: None,
+                            property: false,
+                            resets: false,
+                        });
+                    }
+                    if let Some(ty) = self.component_worker_member(&key, name) {
                         return Some(Own {
                             ty,
                             written: None,
@@ -998,6 +1052,21 @@ impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
         false
     }
 
+    /// The value type QML has for `value`. Qt's table keeps the
+    /// whole-number twins (`QSize`, `QPoint`, `QRect`) apart from `size`,
+    /// `point` and `rect`, but QML has one of each and converts between
+    /// them, so a GridMesh's `resolution` takes `size(4, 2)`.
+    fn qml_value(&self, value: O::Type) -> O::Type {
+        let oracle = self.c.types.oracle;
+        let name = match oracle.class_name(value) {
+            Some("QSize") => "size",
+            Some("QPoint") => "point",
+            Some("QRect") => "rect",
+            _ => return value,
+        };
+        oracle.module_type("QtQml", name).unwrap_or(value)
+    }
+
     fn native_member(&mut self, ty: O::Type, name: &str) -> Option<Own> {
         let oracle = self.c.types.oracle;
         if let Some(property) = oracle.property(ty, name) {
@@ -1018,6 +1087,7 @@ impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
                 self.locale()
             } else if let Some(value) = property.value {
                 let value = self.item_parent(ty, name).unwrap_or(value);
+                let value = self.qml_value(value);
                 self.object_ty(&QKind::Builtin(value))
             } else if let Some(enum_ty) = self.enum_of(ty, text) {
                 enum_ty
@@ -1517,6 +1587,9 @@ impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
                     "QString" => "string",
                     "QUrl" => "url",
                     "QColor" => "color",
+                    "QSize" | "QSizeF" => "size",
+                    "QPoint" | "QPointF" => "point",
+                    "QRect" | "QRectF" => "rect",
                     "double" | "qreal" | "float" => "real",
                     "QVariant" | "variant" => "var",
                     other => other,

@@ -4,16 +4,16 @@
 
 - Why the UI thread never blocks
 - Offloading compute work with `ljos::task::spawn`
-- Fetching over the network from Rust and QML
+- Fetching over the network from Rust and Ljós
 - Talking to the Engine with `UiHandle`
 - Timers and naming slow native calls
 - See also
 
-After reading this page, you will be able to offload CPU-intensive work to the compute pool with `ljos::task::spawn`, send asynchronous HTTP requests from Rust and QML, post bounded and coalesced messages from background threads through `UiHandle`, and spot slow native calls on the UI thread.
+After reading this page, you will be able to offload CPU-intensive work to the compute pool with `ljos::task::spawn`, send asynchronous HTTP requests from Rust and `.ljos` scripts, post bounded and coalesced messages from background threads through `UiHandle`, and spot slow native calls on the UI thread.
 
 ## Why the UI thread never blocks
 
-The `Engine` is single-threaded (`!Send`) and lives on the UI thread. Every native method invoked from QML runs synchronously on that thread.
+The `Engine` is single-threaded (`!Send`) and lives on the UI thread. Every native method invoked from a `.ljos` or `.qml` file runs synchronously on that thread.
 
 If an invokable method blocks on a slow file read, a network request or heavy parsing, the UI thread cannot advance animations or paint the next frame until the method returns. To keep frames responsive, you start background work from the UI thread and deliver the finished value back to the `Engine` between turns.
 
@@ -25,7 +25,7 @@ For CPU-bound work of your own (such as parsing a large file, indexing records o
 - **Cancellation.** `ljos::task::spawn` returns a `Task` handle. Cancelling the `Task` before a worker picks it up prevents the closure from running at all; cancelling it while it is already running discards the result when it finishes.
 - **Platform Replies on the UI thread.** Any platform `Reply` kept or dropped on the `Engine` thread itself never blocks; if the platform inbox is full, the reply is queued past the bound and delivered on the next frame.
 
-## Fetching over the network from Rust and QML
+## Fetching over the network from Rust and Ljós
 
 Network requests are a host service provided by `Platform`:
 
@@ -33,13 +33,13 @@ Network requests are a host service provided by `Platform`:
 - **Full HTTP requests in Rust.** For `POST` or other methods, custom headers or request bodies, use `Platform::request` with `Request::new(Method::Post, url).json(body)` (`Method`, `Request` and `Response` are in `ljos::prelude`). It returns `Ok(Response)` for any HTTP status the server sends—a 404 is a `Response` whose status and body you can inspect—and returns `Err` only for transport failures.
 - **In headless tests.** A headless `Engine` has no network by default and fails every fetch with `FetchError::NoNetwork` unless the test installs a stand-in with `set_fetcher`.
 
-From QML, scripts send requests with the built-in `fetch`, which goes through the same `Platform`: the request runs on a thread of its own, and the promise settles on the `Engine` thread:
+In `.ljos` and `.qml` files, scripts send requests with the built-in `fetch`, which goes through the same `Platform`: the request runs on a thread of its own, and the promise settles on the `Engine` thread:
 
 ```json file=act.json group=act
 {"activity": "Walk to the lighthouse"}
 ```
 
-```qml group=act
+```ljos group=act
 import Ljos.Ui
 import Ljos.Core
 
@@ -130,11 +130,11 @@ When you want to delay or debounce work on the UI thread without spawning a back
 - `engine.call_at(time, callback)` schedules a closure to run on the `Engine` at `time` and returns a `TimerId`.
 - `engine.cancel_call(timer_id)` cancels a pending timer before it fires.
 
-Because a native method called from QML runs on the UI thread, an unexpectedly slow method can still cause a dropped frame. A development host can call `Engine::set_slow_call_budget` to time every native call. The clock is read around native calls only when a budget is set; any call that takes longer than the budget is recorded in a 64-entry history and logged at most once a second per method (`slow native call: Type.method took N ms`), making freezes easy to find in `ljos observe`.
+Because a native method called from a script or binding runs on the UI thread, an unexpectedly slow method can still cause a dropped frame. A development host can call `Engine::set_slow_call_budget` to time every native call. The clock is read around native calls only when a budget is set; any call that takes longer than the budget is recorded in a 64-entry history and logged at most once a second per method (`slow native call: Type.method took N ms`), making freezes easy to find in `ljos observe`.
 
 ## See also
 
-- How a Rust and QML App Fits Together (in the Ljós documentation)
+- How a Rust and Ljós App Fits Together (in the Ljós documentation)
 - [Native Types in Rust](./native-types.md)
 - [Models for Views](./models.md)
-- [Testing a Rust and QML App](./testing-rust.md)
+- [Testing a Rust and Ljós App](./testing-rust.md)

@@ -299,13 +299,15 @@ The phase-1 slice (`crates/ljos_quick/src/ljos_ui.rs`):
   exported as it is: `Image`, `Flickable`, `Window` and `Screen` (with
   `Screen.points`, §4.3), `TextInput` and its validators, `TextEdit`,
   `TextMetrics`, `FontMetrics`, `Shortcut`, `DropArea`, `FrameAnimation`,
-  `RectangularShadow`, `MultiEffect`, the enum `MotionPreference`, and the
+  `RectangularShadow`, `MultiEffect`, `ShaderEffect` with its
+  `ShaderEffectSource` and `GridMesh`, the enum `MotionPreference`, and the
   attached `Keys` (with its `KeyEvent`), `Accessible`, `LayoutMirroring`
   and `ViewTransition`, which tells a `Transition` of a view or an
   arrangement the child it moves. DECISION: a `Window`
   keeps `color`: it is what is behind the window's items, not a fill, and
-  Qt's `Window` is no `Rectangle`. `Window` and `Screen` come from
-  `ljos_controls`, which builds them, into the same module.
+  Qt's `Window` is no `Rectangle`. `Window`, `WindowContainer` (another
+  window shown in an item's place, laid out as the item is) and `Screen`
+  come from `ljos_controls`, which builds them, into the same module.
 
 DECISION: `Gradient` and `GradientStop` come with the shapes. A shape's
 gradient is a `Gradient`, and its stops are `GradientStop`s, so a file
@@ -583,10 +585,13 @@ What is built (`features/language/ts-modules.feature`):
   imports. A file that reaches a module with an error does not run:
   whatever makes an object of it, a hot reload among them, is told the
   module's first error after the module's path (`filter.ts:2:14: …`).
-- Designed 2026-12-02 ([note 14](research/14-tree-shaking.md)), not
-  built: **a module's top level is not an effect a program may rely on.**
-  A module none of whose exports any reached file reads may be left out
-  of a build, and its top level not run. Reaching a module only to run it
+- Designed 2026-12-02 ([note 14](research/14-tree-shaking.md)), built
+  2026-12-05 (note 14's S7): **a module's top level is not an effect a
+  program may rely on.** A module none of whose exports any reached file
+  reads may be left out of a build, and its top level not run. A shaken
+  build does that (`ljos_compiler::prune::SKIPPED_MODULE`), and leaves out
+  of a module the exports nothing reads; a build that does not shake, or
+  links the compiler, runs every module it carries. Reaching a module only to run it
   will have no syntax: TC39 imports in `.ljos` files (§4.25) refuse an
   import that names nothing (`import "./m.lts"` is `ljos-import-names`).
   Work a module must do runs from a function that a file calls. A shaken build can then drop unread modules and exports
@@ -840,8 +845,14 @@ measures both with budget cases.
   `Row` or `Column` rounds it up as `RowLayout` does. In a `ColumnLayout`
   such a child that says no `Layout` gets `Layout.fillWidth: false`, so the
   `Column` is a layout and rounds; in a `RowLayout` the `Layout.alignment`
-  the pass writes does that. An explicit, preferred, least or largest size
-  that is not a whole number keeps the file.
+  the pass writes does that. A preferred, least or largest size that is
+  not a whole number is rounded up, as Qt's layouts round the cell they
+  give it (qml6): a fraction written is written as the whole number above
+  it, and a binding is written `Math.ceil(…)` of itself. Qt leaves the item
+  at its fraction inside the rounded cell, where Ljós's box gives it the
+  cell, less than a pixel more; positions and the layout's size match. An
+  explicit size that is not a whole number, a negative one, and one a
+  file's root binds keep the file.
 - A child that is a file of the project, or an inline component, asks for
   a size as the item of Qt's its roots are built on does, with what those
   roots bind as if the child bound it: `implicitWidth: 40` on a root is
@@ -855,19 +866,20 @@ measures both with budget cases.
   it does not follow, keeps the file; one built on an object that is not
   an item is not laid out. A root that binds `visible: false` fills no room
   in a layout with room to spread, as a child that does.
-- A `RowLayout` nested in a `ColumnLayout` grows across the column where a
-  child of it fills with no maximum, and otherwise keeps its own width; the
-  pass writes `Layout.fillWidth: true` on the lowered `Row` there, and
-  `Layout.fillHeight: true` on a `Column` in a `Row`. A nested layout with
-  a size, an implicit, preferred, least or largest size, anchors, a fill
-  the pass cannot read, a child that fills up to a maximum (Qt's grows to
-  it, a `Row` that fills does not stop there), or a `fill*: true` where
-  nothing in it grows keeps the file, as does a nested `GridLayout` or
-  `StackLayout`. A child with `visible: false` grows nothing, as neither
-  layout gives it room, and one that fills and is shown by a binding keeps
-  the file. So does a delegate that fills, of a `Repeater` whose model the
-  file does not show to have an entry (a number of at least 1, or an array
-  that holds one): with none, Qt's layout does not grow.
+- A `RowLayout`, `ColumnLayout` or `GridLayout` nested in a layout grows
+  across it where a child of it fills with no maximum, and otherwise keeps
+  its own size (qml6); the pass writes `Layout.fillWidth: true` on the
+  lowered `Row` or `Grid` in a column there, and `Layout.fillHeight: true`
+  on a `Column` or `Grid` in a row. A nested layout with a size, an
+  implicit, preferred, least or largest size, anchors, a fill the pass
+  cannot read, a child that fills up to a maximum (Qt's grows to it, a
+  `Row` that fills does not stop there), or a `fill*: true` where nothing
+  in it grows keeps the file, as does a nested `StackLayout`. A child with
+  `visible: false` grows nothing, as neither layout gives it room, and one
+  that fills and is shown by a binding keeps the file. So does a delegate
+  that fills, of a `Repeater` whose model the file does not show to have
+  an entry (a number of at least 1, or an array that holds one): with
+  none, Qt's layout does not grow.
 - `GridLayout` → `Grid`, kept when a child sets an explicit size with no
   `preferred*` and an implicit size not statically 0, as `RowLayout` is.
   The pass writes out Qt's `columnSpacing: 5` and `rowSpacing: 5`, and
@@ -919,14 +931,14 @@ measured, and so does an item alignment the pass cannot read.
 **GridLayout.** Qt's `GridLayout` sizes its cells by the same rules as its
 line layouts, which Ljós's `Grid` follows: qml6 places a two-column grid of
 fill, fixed and fill-height children, two fill children sharing a row, and
-a top-to-bottom grid of two rows, as Ljós does
+a top-to-bottom grid of two rows, as Ljós does, and both put a child in
+the cell its `Layout.row`, `column`, `rowSpan` and `columnSpan` name
 (features/layouts/ljos-grid-pages.feature). It differs where:
 
 | Qt's `GridLayout` | Lowering |
 |---|---|
 | `rows` along a left-to-right flow is ignored: `rows: 2` puts three children in one row | keeps the file |
 | `columns` along a top-to-bottom flow is ignored: `columns: 2` puts three children in one column (qml6) | keeps the file |
-| `Layout.row`, `column`, `rowSpan`, `columnSpan` place a child in a cell the pass does not follow yet | keeps the file |
 | `layoutDirection`, `uniformCellSizes`, `uniformCellWidths`, `uniformCellHeights` | keeps the file |
 | a `flow` the pass cannot read | keeps the file |
 
@@ -1810,6 +1822,7 @@ renames are theirs: they follow when those types are in `Ljos.Ui`.
 | attached `Drag`, `DropArea` | `DragSource`, `DropArea` | mechanical; built |
 | `Flickable` | `Flickable` | none |
 | `Image`, `Window`, `Screen`, `TextInput`, `TextEdit`, `TextMetrics`, `FontMetrics`, `Shortcut`, `StandardKey`, `FocusScope`, the `Application` singleton, attached `Keys` and `Accessible` | the same | none; a `QtQuick.Window` import leaves its line empty, since its types are `QtQuick`'s. `FocusScope` is Qt's explicit scope while §18's choice is open |
+| `WindowContainer` | the same | none; the window it is given is drawn where the container is, as large as the container, and the container given no size is as large as its window |
 | `ListModel` of constants | `list<T>` | mechanical, with a generated row type in `<File>.rows.ts` (§4.8). Built |
 | `ListModel` edited | `ListModel` | none |
 | `XmlListModel`, `FolderListModel` | `XmlModel` (decoder), `FolderModel` | mechanical |
@@ -1838,6 +1851,7 @@ renames are theirs: they follow when those types are in `Ljos.Ui`.
 | `Qt.labs.platform`, `StandardPaths` | `Ljos.Platform` | mechanical |
 | `WorkerScript` | `Worker` (`Ljos.Core`, §4.28) | DECISION: kept as Qt's type, which a `.qml` file goes on using; a `.ljos` file writes `Worker`, whose module is typed. Not mechanical: a `.mjs` worker answers through `WorkerScript.sendMessage` and the module through what `onMessage` returns, so the port is by hand |
 | `Canvas`, `Shape` | the same | none; `QtQuick.Shapes` import lowered (§4.2) |
+| `ShaderEffect`, `ShaderEffectSource`, `GridMesh` | the same | none; a shader's uniforms stay its properties, and `status` (`ShaderEffect.Compiled`, `ShaderEffect.Error`) with `log` is what a file reads to show something else where the shader did not compile |
 | `QtQuick.Controls.Basic` | `Ljos.Controls.Basic` | mechanical, for the controls the module has (§4.16) |
 | `QtQuick.Controls` | `Ljos.Controls.Basic`; `Ljos.Controls` by hand | mechanical to `Ljos.Controls.Basic` where the program starts with Basic, so the look stays; kept with another style. A port by hand (docs, examples) takes `Ljos.Controls`, which has every control Basic has (§4.16) |
 | `QtQuick.Controls.Material`, `.Fusion`, `.Universal`, `.macOS` | — | DECISION: kept (a style's own API) |
@@ -1958,6 +1972,12 @@ frame), so the promise below holds both ways. It has every control
 import alone: it draws each of them in its own style, and `FileDialog`,
 `FolderDialog`, `AbstractButton`, `ButtonGroup` and the `Overlay` a
 popup attaches to reach its window's overlay are the same types in both.
+So is `AbstractControl`, the template the controls are built on, which
+a property that takes a control of any kind is typed with (`property
+Controls.AbstractControl held: button`). `Label`, `TextField` and
+`TextArea` are text items, as they are in Qt, so they are not of it. The module's `Control` is a
+styled one that sizes by its content, as Qt's is, and a `Button` is no
+kind of it (`// Qt 6.11:` refuses `property Control held: button` too).
 A dialog's buttons are the style's own `DialogButtonBox`, whose button
 that accepts is filled.
 
@@ -3598,6 +3618,9 @@ cannot read says so in its name, and so does a component that Qt cannot.
   out and why, as it says of any file it leaves out. `qml-ljos-syntax`'s
   rename never lands on an existing file; where the `.ljos` is there,
   the fix is not offered and the message names the file in the way.
+  `ljos migrate` keeps such a `.qml` file as it is, neither lowered nor
+  renamed, says which file is in the way, and exits with status 2: lowered
+  in place it would be Ljós's API in a `.qml` file, which does not run.
 - **Where files are found.** Everything that looks for a project's QML
   files looks for `.ljos` files beside them: a directory imported by path
   (`import "parts"`), the files of a module's directory, `qmldir` entries
@@ -3636,7 +3659,7 @@ cannot read says so in its name, and so does a component that Qt cannot.
   file `.qml`, and migrate names the import: what the file names of it is
   a person's to rewrite. One imported under a name (`import QtQuick as
   Q`) is taken out with the name when each `Q.Name` the file says is the
-  same type in a Ljós module it imports; where one is not (`Q.ShaderEffect`,
+  same type in a Ljós module it imports; where one is not (`Q.AnchorAnimation`,
   which Ljós's API has not yet), the file stays `.qml` and migrate names
   that type. A file is written for Ljós when it imports `Ljos.Ui`, or
   only modules of Ljós's API (a singleton of `Ljos.Core`, a file of
@@ -4083,8 +4106,11 @@ formatter that keeps each comment on what it describes. Not built yet:
 the fixes of `doc-detached` and `doc-style`, native types' descriptions,
 `qt_types`' `doc` lines and `ljos.txt`, `ljos lsp`'s hover, the MCP tools,
 the Observer, the `.d.ts`, the playground, an alias's and an override's
-inherited description, `doc-missing`, `ljos bundle --strip-docs`, and
-`ljos migrate`'s rewrite of QDoc blocks. A `///` comment directly before a
+inherited description, `doc-missing`, and `ljos migrate`'s rewrite of
+QDoc blocks. Built since (note 14's S7): a shaken build's pack drops the
+section (`mise run bundle`, `build::Options::stripping_docs`) unless told
+`--keep-docs`, `--strip-docs` drops it from a build that does not shake,
+and a pack with its sources or an inspector keeps it. A `///` comment directly before a
 property, a signal, a function, an enum, an inline component or a file's
 root object is its description. It is a comment to ECMAScript and to QML,
 so it adds no syntax; Ljós reads it, keeps it with the type, and every
@@ -4141,8 +4167,9 @@ Item {
 - **The IR.** `ljos_ir` keeps a file's descriptions in a section of their
   own (`CompiledFile::docs`), keyed by the component and the member, which
   the engine never reads: nothing is loaded or kept for it at run time.
-  `ljos bundle` keeps the section unless `--strip-docs`, so an Observer on
-  a shipped app can still describe it.
+  A build that does not shake keeps the section unless `--strip-docs`, so
+  an Observer on a shipped app can still describe it; a shaken one drops
+  it unless `--keep-docs` (built: `mise run bundle`, note 14's S7).
 - **`ljos lsp`** answers `textDocument/hover` on a property, signal,
   function, enum or type with its type and its description, for a name of
   the file, of a file or module it imports, and of a native type.
@@ -4495,10 +4522,28 @@ too. With none, each name a file reads of it, however it reads it
 (`Calc.x`, `Calc["x"]`, `const { x } = Calc`), and each name a module
 imports, is `ts-boundary`, and the fix names the file to write. A
 `.d.ts` with no JavaScript file of its own beside it is read by no
-loader. What has
+loader, but for the context's. What has
 no fixed shape is declared `unknown`, for a decoder to narrow (§4.4). A
 file in Qt's QML calling the same JavaScript file is compat code, and is
 not checked.
+
+What a program puts in the root context (`App::context_property`) only
+the running program has, so a project declares it, in `context.d.ts` at
+its root, as TypeScript declares what a host gives a script: ambient
+declarations, with no import or export.
+
+```ts
+// context.d.ts
+interface Title { readonly name: string }
+declare const titlesModel: readonly Title[];
+```
+
+Every file in Ljós's API reads what it declares as names in scope, after
+its own and its imports' (`ListView { model: titlesModel }`), held to the
+same rules as a module's declarations. A TypeScript module has no QML
+scope, and does not see them. DECISION: the file is written by hand, or
+by the app's own build: a `Value` given from Rust has no type the
+compiler can read. A `context.d.ts` anywhere else is read by no loader.
 
 Not built yet, though the rules above cover them:
 
@@ -4657,12 +4702,30 @@ attached group or a type's signal (`Q.Keys.onPressed`,
 `Q.Component.onCompleted`), an enum or `Qt` (`Q.Text.AlignRight`,
 `Q.Qt.rgba`) and in a script (`x instanceof Q.Item`). The edits are of the
 file as written, so `ljos migrate` writes the file without the name.
+Where another import of the file lowers to the same Ljós module
+(`import QtQuick` beside `import QtQuick as Q`), the two are one import
+once lowered, and the `//` lines right above the one under the name, which
+say why it was there, go with it. Those above the first import are the file's own (a
+licence) and stay, and so does a `/* */` comment.
 
 DECISION: the name goes, rather than staying on the Ljós import. An import
 under a name in Ljós holds one module, and `QtQuick` is `Ljos.Ui`,
 `Ljos.Core` and `Ljos.Layout`; `Q.Timer` would need a second qualifier the
 file never had. Without the name, the lowered file is the one a person
 would write.
+
+Qt's controls are the exception: `QtQuick.Controls.Basic`,
+`QtQuick.Controls` in a program whose style is Basic, and `QtQuick.Dialogs`
+lower to the one module `Ljos.Controls.Basic`, so a name that holds only
+them holds the same after: `import QtQuick.Controls as Controls` with
+`Controls.Button` is `import Ljos.Controls.Basic as Controls` with
+`Controls.Button`. The name goes as above where it also holds another
+module, where a use is not a type of `Ljos.Controls.Basic` once lowered,
+where the controls are imported bare as well (`Button` and `C.Button` are
+then one type), or where the lowering writes a use of them itself (a
+`Hover` that copies a `MouseArea`'s `enabled`). Another style's controls
+(`QtQuick.Controls.Material`) are a module Ljós's API has nothing of yet,
+and keep the file, as below.
 
 That says the same only where nothing else in the file is or would be what
 `Name` is, so these keep the file, and say where: a type the file names
@@ -4687,7 +4750,13 @@ The description is what the checker reads (`ljostypes.json`, §4.4). A
 lowered run passes its oracle's (`ljos_compiler::OracleNatives`), so a
 file is lowered against the types it is checked against. `ljos migrate`
 reads the file `--types` names, else the `ljostypes.json` of the first
-path it is given, and no other. A module of the toolkit's table is never
+path it is given, and no other. The program's own test writes it, from
+the same `register` the program runs: a test that calls
+`ljos::types::check_file("ljostypes.json".as_ref(), my_app::register)`,
+run once as `LJOS_TYPES=write cargo test --no-fail-fast` (docs/MIGRATION.md). A file kept
+for a module nothing describes says so in its reason. The pass does not
+lower such a file on a guess: a name the module brings could be a type
+of Qt's it shadows, or a member Ljós renames. A module of the toolkit's table is never
 the program's, whatever it registers in it. Of the imports that have a
 type's name, the last is the one it is, as the loader takes the last: a
 program's `Text` imported after `QtQuick`, or its `Button` after
@@ -4747,7 +4816,10 @@ found in snippet-components-application before grouping.
 kept file uses, and every file that one uses, is kept with the reason "it
 is used by `Main.qml`, which is kept: …". A file left as it is, with no
 import the pass lowers, goes on in Qt's names, so the files it uses are
-reached through it, and it stays as it is.
+reached through it, and it stays as it is. A `.ljos` file is migrated
+already and left as it is whatever it imports, a module Ljós's API has
+none for yet (`QtQuick3D`) among them: it keeps none of the files it
+uses, and a reason that names it says `Watch.ljos`.
 
 The other way does not keep: a lowered file may use a kept one. The pass
 reads the kept file's root as Qt's (`Root::kept`) and binds each name on
@@ -4815,7 +4887,7 @@ reason says which and to what.
 | A module of the project whose types are native (C++ with no QML file here) | Kept while its types are not described to the pass |
 | A module of the project imported under a name (`import Gauges as G`) | Kept until the pass follows a qualified type |
 | A module of Qt's imported under a name whose uses cannot lose it (`Item` beside `Q.Item`, `Q` read as a value, `Name` another type without `Q.`; §6.1) | Kept until the author writes the file one way; the reason says which use |
-| A file in Ljós's API names a type of Qt's under an import's name (`Q.ShaderEffect`) that Ljós's API has not, has as a type of its own (`Q.Rectangle`), or has in a module the file does not import (`Q.Timer`, `Ljos.Core`'s) | Kept, `ljos migrate` naming the type; lowered once the API has it, or once a person writes Ljós's type (#788) |
+| A file in Ljós's API names a type of Qt's under an import's name (`Q.AnchorAnimation`) that Ljós's API has not, has as a type of its own (`Q.Rectangle`), or has in a module the file does not import (`Q.Timer`, `Ljos.Core`'s) | Kept, `ljos migrate` naming the type; lowered once the API has it, or once a person writes Ljós's type (#788) |
 | A Ljós module beside Qt's that has a type of its own under one of Qt's names (`Ljos.Ui` or `Ljos.Layout` beside `QtQuick`); `Ljos.Core` beside it is merged into the lowered imports | Kept until the author writes the file one way |
 | A file in Ljós's API binds on the file's type a name lowering renames (`color` on a `Rectangle`) | Lowered with that binding renamed to Ljós's name (`fill`) by hand, as the reason says |
 | `createQmlObject` read off something other than `Qt`, or `Qt.createComponent` with a mode, a parent or a module | Kept. `Qt.createQmlObject(t, p, place)` is `Component.createFromText`; its text runs as written, and is lowered only if the pass runs at that call too (M5) |
@@ -4824,7 +4896,7 @@ reason says which and to what.
 | A `.qml` URL built at run time (template literal, concatenation) | Kept when the file is seen. A group tie through it is missed (risk R1) |
 | `property var` whose type is not known | Kept. A person types it, or makes it `property unknown` and decodes it (§4.4) |
 | A name the file's Qt imports lack (a file of the project, or one the context gives) that a Ljós module the lowered file imports has (`Box.qml` beside a file, which `Ljos.Ui` would shadow; `Button.qml` beside one that imports `QtQuick.Dialogs`, which `Ljos.Controls.Basic` would) | Kept for good. An import is found before the files beside it, so lowering would change the type; renaming the project's file is the author's call |
-| An import of the program's own types with no description of them, or a type the description lacks | Lowered once the program describes it (`ljostypes.json`) |
+| An import of the program's own types with no description of them, or a type the description lacks. A module whose name is not under `Qt` (`Example`, `io.qt.filenameprovider`) is the program's, told by its name alone, so it reads the same with or without Qt's type table; `ljos migrate` says so rather than that it waits on Ljós | Lowered once the program describes it (`ljostypes.json`) or the import path has it |
 | A member Ljós renames, on a program's type built on the toolkit type that has it (`color` of a type built on `Rectangle`) | Lowered once a program's types get Ljós faces |
 
 ### 6.4 Coverage today
@@ -5532,7 +5604,8 @@ bindings and states without a rule.
   after, is the check.
 - **R21: docs in the bundle.** The IR's docs section grows a shipped app
   by its comments' size. It is read lazily and never by the engine, and
-  `ljos bundle --strip-docs` drops it; a size budget in `bench` holds a
+  a shaken build drops it (`mise run bundle`, or `--strip-docs` on any
+  build that does not link the compiler); a size budget in `bench` holds a
   docs-heavy library to it.
 - **R11: a Ljós file using a kept Qt sibling.** It sees Qt's names on it.
   The checker types it by Qt's table. That works, but the file mixes two

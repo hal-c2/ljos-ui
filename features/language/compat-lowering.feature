@@ -231,7 +231,7 @@ Feature: Qt's QML lowered to Ljós's API
       When the author runs "ljos migrate --write app/Gauges/Dial.qml"
       Then the command prints:
         """
-        kept app/Gauges/Dial.qml:1:1: `Main.qml` is left as it is and binds `color` on it, which Ljós's `Rectangle` calls `fill`: rename it there as this file is lowered
+        kept app/Gauges/Dial.qml:1:1: `Main.ljos` is left as it is and binds `color` on it, which Ljós's `Rectangle` calls `fill`: rename it there as this file is lowered
         1 files, 0 lowered, 1 kept
         """
       And the file "app/Gauges/Dial.qml" is:
@@ -558,6 +558,77 @@ Feature: Qt's QML lowered to Ljós's API
         1 files, 0 lowered, 1 kept
         """
 
+    # The comment right above the import taken away says why the name is there: it goes with the
+    # import rather than sit on top of the next one. A comment above the first import is the file's
+    # own (a licence, say), and stays.
+    @ljos-only @headless
+    Scenario: The comment above an import taken away goes with it
+      Given the file "app/Main.qml":
+        """qml
+        import QtQuick
+        // Q is for the animations below
+        import QtQuick as Q
+
+        Rectangle {
+            width: 100; height: 100
+            Behavior on x { Q.NumberAnimation { duration: 200 } }
+        }
+        """
+      When the author runs "ljos migrate --write app"
+      Then the command prints:
+        """
+        lowered app/Main.qml (4 edits)
+        renamed app/Main.qml to Main.ljos; files outside . were not looked in
+        1 files, 1 lowered, 0 kept
+        """
+      And the file "app/Main.ljos" is:
+        """ljos
+        import Ljos.Ui
+
+        Rectangle {
+            width: 100; height: 100
+            Behavior on x { NumberAnimation { duration: 200 } }
+        }
+        """
+
+  Rule: Qt's controls imported under a name keep it
+
+    # Qt's controls (`QtQuick.Controls`, its styles, `QtQuick.Dialogs`) are one Ljós module, so the
+    # name holds what it held: `import QtQuick.Controls as Controls` with `Controls.Button` is
+    # `import Ljos.Controls.Basic as Controls` with `Controls.Button`, as a person writes it. A name
+    # that holds more than the controls is taken away as the rule above says.
+    @ljos-only @headless
+    Scenario: The controls under a name are lowered keeping it
+      Given the file "app/Main.qml":
+        """qml
+        import QtQuick
+        import QtQuick.Controls as Controls
+
+        Item {
+            width: 200; height: 80
+            Controls.Button { text: "Apply" }
+        }
+        """
+      When the author runs "ljos migrate --write --style Basic app"
+      Then the command prints:
+        """
+        lowered app/Main.qml (2 edits)
+        renamed app/Main.qml to Main.ljos; files outside . were not looked in
+        1 files, 1 lowered, 0 kept
+        """
+      And the file "app/Main.ljos" is:
+        """ljos
+        import Ljos.Ui
+        import Ljos.Controls.Basic as Controls
+
+        Item {
+            width: 200; height: 80
+            Controls.Button { text: "Apply" }
+        }
+        """
+      When the author runs "ljos check app"
+      Then the command exits with status 0
+
   Rule: A migrated file is written in Ljós's API, typed where its scripts already are
 
     # The pass keeps each line where it was, so a lowered run's findings point at the file as
@@ -661,6 +732,47 @@ Feature: Qt's QML lowered to Ljós's API
       Then the command prints:
         """
         0 files, 0 lowered, 0 kept
+        """
+
+    # A `.ljos` file is migrated already, and may import a module Ljós's API has none for yet
+    # (`QtQuick3D`): what it imports is its own, and keeps none of the `.qml` files it uses.
+    @ljos-only @headless
+    Scenario: A file of Qt's used by a `.ljos` file that imports QtQuick3D is lowered
+      Given the file "app/Toggle.qml":
+        """qml
+        import QtQuick
+
+        Rectangle {
+            width: 40; height: 20
+            color: "steelblue"
+        }
+        """
+      And the file "app/Watch.ljos":
+        """ljos
+        import Ljos.Ui
+        import QtQuick3D
+
+        Item {
+            width: 200; height: 200
+            View3D { anchors.fill: parent }
+            Toggle { }
+        }
+        """
+      When the author runs "ljos migrate --write app"
+      Then the command prints:
+        """
+        lowered app/Toggle.qml (2 edits)
+        renamed app/Toggle.qml to Toggle.ljos; files outside . were not looked in
+        1 files, 1 lowered, 0 kept
+        """
+      And the file "app/Toggle.ljos" is:
+        """ljos
+        import Ljos.Ui
+
+        Rectangle {
+            width: 40; height: 20
+            fill: "steelblue"
+        }
         """
 
     @ljos-only @headless
@@ -960,3 +1072,254 @@ Feature: Qt's QML lowered to Ljós's API
         """
       Then the property "fill" of "swatch" is "#336699"
       And the property "total" of "swatch" is 3
+
+  Rule: A key read through a type that has none of that name keeps the file
+
+    # Qt's QML reads `Button.ClickFocus` as `undefined`: `ClickFocus` is a key of `Qt`'s focus
+    # policy, and neither `Button` nor a type it is built on has a key or an enum of that name.
+    # Lowering it to `FocusPolicy.Click` would make a binding work that does not, so the file is
+    # kept, saying whose key it is.
+    @ljos-only @headless
+    Scenario: A focus-policy key read through a control keeps the file
+      Given the file "app/Main.qml":
+        """qml
+        import QtQuick
+        import QtQuick.Controls
+
+        Item {
+            width: 200; height: 80
+            Button { text: "Apply"; focusPolicy: Button.ClickFocus }
+        }
+        """
+      When the author runs "ljos migrate --write --style Basic app"
+      Then the command prints:
+        """
+        kept app/Main.qml:6:49: it reads `Button.ClickFocus`, and `ClickFocus` is a key of `Qt`, not of `Button`: Qt reads it as `undefined`
+        1 files, 0 lowered, 1 kept
+        """
+      And the file "app/Main.qml" is:
+        """qml
+        import QtQuick
+        import QtQuick.Controls
+
+        Item {
+            width: 200; height: 80
+            Button { text: "Apply"; focusPolicy: Button.ClickFocus }
+        }
+        """
+
+  Rule: A file whose `.ljos` name another file has is left as it is
+
+    # Lowering it would leave Ljós's API in a `.qml` file, which does not run (docs/DIALECT.md
+    # §4.23), beside the `.ljos` file it could not become.
+    @ljos-only @headless
+    Scenario: A file the pass lowers is kept, untouched, where its `.ljos` name is taken
+      Given the file "app/Main.qml":
+        """qml
+        import QtQuick
+        Rectangle { color: "steelblue" }
+        """
+      And the file "app/Main.ljos":
+        """ljos
+        import Ljos.Ui
+        Item { }
+        """
+      When the author runs "ljos migrate app/Main.qml"
+      Then the command prints:
+        """
+        kept app/Main.qml: it would be renamed to Main.ljos, but Main.ljos is in the way
+        1 files, 0 lowered, 1 kept
+        """
+      And the command exits with status 2
+      When the author runs "ljos migrate --write app/Main.qml"
+      Then the command prints:
+        """
+        kept app/Main.qml: it would be renamed to Main.ljos, but Main.ljos is in the way
+        1 files, 0 lowered, 1 kept
+        """
+      And the command exits with status 2
+      And the file "app/Main.qml" is:
+        """qml
+        import QtQuick
+        Rectangle { color: "steelblue" }
+        """
+      And the file "app/Main.ljos" is:
+        """ljos
+        import Ljos.Ui
+        Item { }
+        """
+
+    # Lowered and renamed, a file it uses would be Ljós's API that the file left as Qt's reads:
+    # `color` bound on a `Rectangle` that calls it `fill`.
+    @ljos-only @headless
+    Scenario: The files a file kept for its taken `.ljos` name uses are kept with it
+      Given the file "app/Main.qml":
+        """qml
+        import QtQuick
+        Item { Swatch { color: "red" } }
+        """
+      And the file "app/Swatch.qml":
+        """qml
+        import QtQuick
+        Rectangle { }
+        """
+      And the file "app/Main.ljos":
+        """ljos
+        import Ljos.Ui
+        Item { }
+        """
+      When the author runs "ljos migrate --write app"
+      Then the command prints:
+        """
+        kept app/Main.qml: it would be renamed to Main.ljos, but Main.ljos is in the way
+        kept app/Swatch.qml:1:1: it is used by `Main.qml`, which is kept: it would be renamed to Main.ljos, but Main.ljos is in the way
+        2 files, 0 lowered, 2 kept
+        """
+      And the command exits with status 2
+      And the file "app/Main.qml" is:
+        """qml
+        import QtQuick
+        Item { Swatch { color: "red" } }
+        """
+      And the file "app/Swatch.qml" is:
+        """qml
+        import QtQuick
+        Rectangle { }
+        """
+
+    @ljos-only @headless
+    Scenario: A file in Ljós's API whose `.ljos` name is taken is kept, untouched
+      Given the file "app/Main.qml":
+        """qml
+        import Ljos.Ui
+        import QtQuick.Effects
+        MultiEffect { shadowEnabled: true }
+        """
+      And the file "app/Main.ljos":
+        """ljos
+        import Ljos.Ui
+        Item { }
+        """
+      When the author runs "ljos migrate --write app/Main.qml"
+      Then the command prints:
+        """
+        kept app/Main.qml: it would be renamed to Main.ljos, but Main.ljos is in the way
+        1 files, 0 lowered, 1 kept
+        """
+      And the command exits with status 2
+      And the file "app/Main.qml" is:
+        """qml
+        import Ljos.Ui
+        import QtQuick.Effects
+        MultiEffect { shadowEnabled: true }
+        """
+
+  Rule: A property Ljós's type has as a final member keeps the file
+
+    # Ljós's `Item` holds its geometry, its anchor lines, its focus and its layer as final members, and
+    # a `.ljos` file may not declare a property of such a name on an item (`ljos check`: "Cannot
+    # override FINAL property"). Qt's QML may, where Qt's type does not hold the name as final. Renamed,
+    # the property would have to be renamed in every file that sets or reads it, which the pass cannot
+    # see whole; lowered as written, the file would not compile. So the file stays Qt's and says which
+    # member its declaration meets.
+    @ljos-only @headless
+    Scenario Outline: A property named as a final member of Ljós's Item is not lowered
+      Given the file "app/Facets.qml":
+        """qml
+        import QtQuick
+        Item { property int <name>: 0 }
+        """
+      When the author runs "ljos migrate --write app/Facets.qml"
+      Then the command prints:
+        """
+        kept app/Facets.qml:2:8: it declares `<name>`, which Ljós's `Item` has as a final member: give it another name
+        1 files, 0 lowered, 1 kept
+        """
+      And the file "app/Facets.qml" is:
+        """qml
+        import QtQuick
+        Item { property int <name>: 0 }
+        """
+
+      Examples:
+        | name             |
+        | x                |
+        | y                |
+        | z                |
+        | width            |
+        | height           |
+        | visible          |
+        | opacity          |
+        | parent           |
+        | childrenRect     |
+        | anchors          |
+        | left             |
+        | right            |
+        | top              |
+        | bottom           |
+        | horizontalCenter |
+        | verticalCenter   |
+        | baseline         |
+        | focus            |
+        | activeFocus      |
+        | activeFocusOnTab |
+        | transform        |
+        | layer            |
+
+    # The member is final on every type built on `Item`, whether Ljós's (`Rectangle`) or a file of the
+    # project's, and on an object inside the file as on its root.
+    @ljos-only @headless
+    Scenario: A type built on Item keeps the file that declares one of its final members
+      Given the file "app/Facets.qml":
+        """qml
+        import QtQuick
+        Item { property int count: 0 }
+        """
+      And the file "app/Main.qml":
+        """qml
+        import QtQuick
+        Rectangle {
+          width: 100; height: 100
+          Facets { property real top: 4 }
+        }
+        """
+      When the author runs "ljos migrate --write app/Main.qml"
+      Then the command prints:
+        """
+        kept app/Main.qml:4:12: it declares `top`, which Ljós's `Item` has as a final member: give it another name
+        1 files, 0 lowered, 1 kept
+        """
+
+    # A control lowers to `Ljos.Controls.Basic`'s, built on `Item` too.
+    @ljos-only @headless
+    Scenario: A control that declares a final member of Item keeps the file
+      Given the file "app/Panel.qml":
+        """qml
+        import QtQuick
+        import QtQuick.Controls.Basic
+        Button { property int x: 0 }
+        """
+      When the author runs "ljos migrate --write app/Panel.qml"
+      Then the command prints:
+        """
+        kept app/Panel.qml:3:10: it declares `x`, which Ljós's `Item` has as a final member: give it another name
+        1 files, 0 lowered, 1 kept
+        """
+
+    # A file that meets no final member is lowered as before, and `ljos check` takes what it wrote.
+    @ljos-only @headless
+    Scenario: A property of a name no final member has is lowered
+      Given the file "app/Facets.qml":
+        """qml
+        import QtQuick
+        Item { property int rightEdge: 0 }
+        """
+      When the author runs "ljos migrate --write app/Facets.qml"
+      Then the command prints:
+        """
+        lowered app/Facets.qml (1 edits)
+        renamed app/Facets.qml to Facets.ljos; files outside . were not looked in
+        1 files, 1 lowered, 0 kept
+        """
+      When the author runs "ljos check app"
+      Then the command exits with status 0

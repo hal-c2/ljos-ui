@@ -40,6 +40,21 @@ pub enum Cause {
     ModuleNotLowered {
         uri: String,
     },
+    /// A key of `Qt`'s read through a type of Qt's that has no key, and no
+    /// enum, of that name (`Button.ClickFocus`): Qt's QML reads it as
+    /// `undefined`.
+    NotAKey {
+        ty: String,
+        key: String,
+    },
+    /// An import of a module of the program's own (its name is not one of
+    /// Qt's) that nothing describes: neither a description of its types nor
+    /// the import path has it, so what the names it brings are is not known. The
+    /// message says how the description is written, as one who meets it has
+    /// often never seen it.
+    ProgramModule {
+        uri: String,
+    },
     /// An import of a module of Qt's that Ljós's API has nothing of yet,
     /// with what it lacks.
     NoLjosApi {
@@ -94,6 +109,12 @@ pub enum Cause {
     /// A property declared under a name Ljós renames on its type.
     DeclaresRenamed {
         name: String,
+    },
+    /// A property declared under the name of a member the lowered type's
+    /// `owner` has as final, which Ljós does not let a declaration override.
+    DeclaresFinal {
+        name: String,
+        owner: String,
     },
     /// A member set on something whose type is not known; `on` says what
     /// (`the object`, `a value source's target`).
@@ -168,12 +189,12 @@ pub enum Cause {
     /// A module of Qt's imported under a name (`import QtQuick as Q`) that
     /// the file is not lowered without (`crate::unalias`).
     Aliased(Aliased),
-    /// A file lowered alone that `with`, which is kept, uses.
+    /// A file lowered alone that `with` (`Main.qml`), which is kept, uses.
     Group {
         with: String,
         cause: Box<Cause>,
     },
-    /// A file that a file the pass leaves as it is, `by`, uses, binding on
+    /// A file that a file the pass leaves as it is, `by` (`Main.ljos`), uses, binding on
     /// it `name`: what Ljós's `ty`, which the file's root is lowered to,
     /// calls `now`.
     BoundAsQt {
@@ -189,6 +210,11 @@ pub enum Cause {
     /// A file found only through another, which `ljos migrate` was not
     /// named.
     NotNamed,
+    /// A file `ljos migrate` would lower and rename to `to`, a name another
+    /// file has: written, it would be Ljós's API in a `.qml` file.
+    InTheWay {
+        to: String,
+    },
     /// What the catalogue `ljos migrate --catalogue` reads says of the
     /// file's translated texts, as `why` says: two calls that would be one
     /// message are translated differently, or a translation is not one the
@@ -490,8 +516,6 @@ pub enum Layout {
         root: bool,
         fill: &'static str,
     },
-    /// A `GridLayout` child's cell.
-    Cell { name: String },
     /// A layout in a layout.
     Fills {
         name: String,
@@ -570,6 +594,18 @@ impl fmt::Display for Cause {
             Cause::ModuleNotLowered { uri } => {
                 write!(f, "it imports `{uri}`, which is not lowered yet")
             }
+            Cause::NotAKey { ty, key } => write!(
+                f,
+                "it reads `{ty}.{key}`, and `{key}` is a key of `Qt`, not of `{ty}`: \
+                 Qt reads it as `undefined`"
+            ),
+            Cause::ProgramModule { uri } => write!(
+                f,
+                "it imports `{uri}`, a module of the program's own, not one of Qt's: \
+                 neither a description of its types (`ljostypes.json`) nor the import path has it: \
+                 the program's test writes one with `ljos::types::check_file`, \
+                 run as `LJOS_TYPES=write cargo test --no-fail-fast`"
+            ),
             Cause::NoLjosApi { uri, missing } => write!(
                 f,
                 "it imports `{uri}`, which is not lowered yet: Ljós's API has no {missing} yet"
@@ -614,6 +650,11 @@ impl fmt::Display for Cause {
                     "it declares `{name}` on a type whose `{name}` Ljós renames"
                 )
             }
+            Cause::DeclaresFinal { name, owner } => write!(
+                f,
+                "it declares `{name}`, which Ljós's `{owner}` has as a final member: give it \
+                 another name"
+            ),
             Cause::SetOnUnknown { name, on } => {
                 write!(f, "`{name}` is set on {on}, whose type is not known")
             }
@@ -676,17 +717,20 @@ impl fmt::Display for Cause {
             Cause::Layout(layout) => layout.fmt(f),
             Cause::Aliased(aliased) => aliased.fmt(f),
             Cause::Group { with, cause } => {
-                write!(f, "it is used by `{with}.qml`, which is kept: {cause}")
+                write!(f, "it is used by `{with}`, which is kept: {cause}")
             }
             Cause::BoundAsQt { by, name, ty, now } => write!(
                 f,
-                "`{by}.qml` is left as it is and binds `{name}` on it, which Ljós's `{ty}` calls `{now}`: rename it there as this file is lowered"
+                "`{by}` is left as it is and binds `{name}` on it, which Ljós's `{ty}` calls `{now}`: rename it there as this file is lowered"
             ),
             Cause::RowsScript { path } => write!(
                 f,
                 "`{path}` is a script of the project's, not the module of this file's rows"
             ),
             Cause::NotNamed => f.write_str("it is not named: name it too"),
+            Cause::InTheWay { to } => {
+                write!(f, "it would be renamed to {to}, but {to} is in the way")
+            }
             Cause::Catalogue { why } => f.write_str(why),
             Cause::Xhr(xhr) => xhr.fmt(f),
             Cause::QtNoHome { member } => {
@@ -994,10 +1038,6 @@ impl fmt::Display for Layout {
                      `{ljos}` leaves it at the end{sized_by}; give a child `{fill}: true`"
                 )
             }
-            Layout::Cell { name } => write!(
-                f,
-                "`{name}` puts a child of a `GridLayout` where the pass does not yet follow Qt"
-            ),
             Layout::Fills { name, qt, ljos } => write!(
                 f,
                 "a `{name}` in a `{qt}` grows only where a child of it fills and is bounded by \

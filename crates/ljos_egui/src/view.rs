@@ -581,6 +581,18 @@ impl LjosView {
         rendered + pictures
     }
 
+    /// The host draws with a painter that holds none of the textures the
+    /// renderer sent egui until now, such as one that takes over from a
+    /// painter that drew the scene itself: the next pass makes and sends
+    /// every texture it draws with anew, as on a fresh start.
+    pub fn forget_uploads(&mut self) {
+        // The renderer remembers which textures it sent, and sends only what
+        // changed of them since; giving them all up makes it send them
+        // whole, the way a hidden window's view builds them again.
+        self.backend.trim(MemoryPressure::Critical);
+        self.painted_frame = None;
+    }
+
     /// Whether passes paint. A host turns it off for a window that is not
     /// on the screen, whose passes still run the scene: the renderer then
     /// builds nothing that [`LjosView::trim`] gave back until it is shown.

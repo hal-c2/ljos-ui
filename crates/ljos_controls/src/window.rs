@@ -1110,11 +1110,18 @@ pub(crate) fn register(engine: &Engine) {
         ljos_engine::Version::new(2, 15),
         MetaRef::Static(CloseEvent::static_meta()),
     );
-    engine.register_type(
-        "QtQuick",
-        ljos_engine::Version::new(2, 15),
-        MetaRef::Static(WindowContainer::static_meta()),
-    );
+    // Ljós's API shows another window in its layout as Qt Quick does
+    // (docs/DIALECT.md §4.14).
+    for (uri, version) in [
+        ("QtQuick", ljos_engine::Version::new(2, 15)),
+        (ljos_quick::ljos_ui::MODULE, ljos_engine::Version::new(1, 0)),
+    ] {
+        engine.register_type(
+            uri,
+            version,
+            MetaRef::Static(WindowContainer::static_meta()),
+        );
+    }
     ljos_quick::register_window_position(engine, |e, item| {
         let w = window_above(e, item)?;
         e.with(w, |w: &Window| ljos_engine::Point {
@@ -1249,5 +1256,24 @@ mod tests {
             leaf = child;
         }
         assert!(is_under(&e, leaf, top));
+    }
+
+    /// A file of Ljós's API and one of Qt Quick make the same container.
+    #[test]
+    fn ljos_ui_s_window_container_is_qt_quick_s() {
+        let e = Engine::new();
+        ljos_quick::register(&e);
+        crate::register(&e);
+        let ours = e
+            .lookup_type(ljos_quick::ljos_ui::MODULE, "WindowContainer")
+            .expect("registered");
+        let qt = e
+            .lookup_type("QtQuick", "WindowContainer")
+            .expect("registered");
+        assert!(MetaRef::ptr_eq(&ours, &qt));
+        assert!(MetaRef::ptr_eq(
+            &ours,
+            &MetaRef::Static(WindowContainer::static_meta())
+        ));
     }
 }

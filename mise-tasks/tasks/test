@@ -1580,7 +1580,7 @@ if [ "$out" = "$real/a b/bin/ljos|$real/a b/bin/qml-compare|" ]; then ok "a pinn
 # The target dir is matched however it is spelled: \$target, \${target},
 # \$(target_dir), and any variable a task assigned it to.
 assembled='(\$\{?target\}?|\$\(target_dir\))/(\$\{?[a-z_]+\}?|debug|release|dist)/'
-for task in bench/egui bench/hot bench/_default gallery/drive gallery/run lottie; do
+for task in bench/egui bench/hot bench/_default gallery/drive gallery/run lottie/_default lottie/conformance; do
   file="$ljos_root/mise-tasks/$task"
   pattern="$assembled"
   for alias in $(sed -nE 's/^[[:space:]]*(local[[:space:]]+)?([a-z_]+)="?\$\(target_dir\)"?[[:space:]]*$/\2/p' "$file" | grep -vx target || true); do

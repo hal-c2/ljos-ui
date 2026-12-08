@@ -18,7 +18,8 @@ use ljos_engine::{
     Color, Cx, Engine, EngineError, LjosObject, LogLevel, ObjectId, QtObject, Url, Value, ljos_impl,
 };
 use ljos_worker::{
-    Api, Delivery, Refused, Retired, Source, Worker, WorkerConfig, WorkerId, WorkerValue,
+    Api, Delivery, Refused, Retired, Source, Worker, WorkerConfig, WorkerId, WorkerProbe,
+    WorkerValue,
 };
 
 use crate::platform::{Job, Platform};
@@ -41,6 +42,14 @@ pub(crate) enum Kind {
 }
 
 impl Kind {
+    /// The owner's type, as QML names it.
+    pub(crate) fn type_name(self) -> &'static str {
+        match self {
+            Self::Script => "WorkerScript",
+            Self::Typed => "Worker",
+        }
+    }
+
     /// The method a message is sent with, for the warnings about it.
     fn send_name(self) -> &'static str {
         match self {
@@ -119,6 +128,50 @@ struct Workers {
     hooked: Cell<bool>,
     /// [`set_worker_time_limit`].
     time_limit: Cell<Option<Duration>>,
+    /// [`set_workers_profiled`]: given to the workers started from now on
+    /// as well as those running.
+    profiled: Cell<bool>,
+    /// The workers that ended while script was recorded, with what they
+    /// ran in it: the recording's until it ends ([`recorded_workers`]).
+    ended: RefCell<Vec<WorkerInfo>>,
+}
+
+impl Workers {
+    /// Lets go of `owner`'s retired workers whose threads have ended.
+    fn sweep(&self, me: ObjectId, owner: &mut Owner) {
+        let (ended, running): (Vec<Retired>, _) = std::mem::take(&mut owner.retired)
+            .into_iter()
+            .partition(Retired::is_finished);
+        owner.retired = running;
+        self.keep(me, owner.kind, ended.iter().map(Retired::probe));
+    }
+
+    /// Keeps the counts of workers `me` let go of while script is
+    /// recorded, so that what they ran stays in the recording. Called
+    /// once their threads have ended: a message cut off by the stop is
+    /// counted as its thread unwinds, and one that ran nothing else
+    /// would read as having run nothing before.
+    fn keep(&self, me: ObjectId, kind: Kind, probes: impl Iterator<Item = WorkerProbe>) {
+        if !self.profiled.get() {
+            return;
+        }
+        self.ended.borrow_mut().extend(
+            probes
+                .filter(|p| p.stats().script_runs > 0)
+                .map(|probe| info(me, kind, probe, false)),
+        );
+    }
+}
+
+fn info(owner: ObjectId, kind: Kind, probe: WorkerProbe, current: bool) -> WorkerInfo {
+    WorkerInfo {
+        owner,
+        owner_type: kind.type_name(),
+        source: probe.label().to_owned(),
+        generation: probe.id().generation,
+        current,
+        probe,
+    }
 }
 
 /// How long a worker of an earlier source may go on answering what it was
@@ -150,21 +203,12 @@ struct Owner {
 
 impl Owner {
     fn at_rest(&self) -> bool {
-        self.current
-            .iter()
-            .map(Worker::probe)
-            .chain(self.retired.iter().map(Retired::probe))
-            .all(|p| p.at_rest())
+        self.probes().all(|p| p.at_rest())
     }
 
     /// How many of its workers' threads still run.
     fn running(&self) -> usize {
-        self.current
-            .iter()
-            .map(Worker::probe)
-            .chain(self.retired.iter().map(Retired::probe))
-            .filter(|p| p.stats().alive)
-            .count()
+        self.probes().filter(|p| p.stats().alive).count()
     }
 
     /// Whether `id` is one of this owner's workers, current or retired:
@@ -179,9 +223,12 @@ impl Owner {
             && id.generation <= self.generation
     }
 
-    /// Lets go of the retired workers whose threads have ended.
-    fn sweep(&mut self) {
-        self.retired.retain(|r| !r.is_finished());
+    /// Every worker it has, current or retired.
+    fn probes(&self) -> impl Iterator<Item = WorkerProbe> + '_ {
+        self.current
+            .iter()
+            .map(Worker::probe)
+            .chain(self.retired.iter().map(Retired::probe))
     }
 }
 
@@ -252,7 +299,7 @@ pub(crate) fn start(
             told_ended: false,
         }
     });
-    owner.sweep();
+    workers.sweep(me, owner);
     let was_running = owner.current.is_some();
     if let Some(old) = owner.current.take() {
         owner.retired.push(old.retire_within(RETIRING_GRACE));
@@ -271,9 +318,16 @@ pub(crate) fn start(
     let platform = Platform::of(e);
     let name = source.name();
     owner.source = name.clone();
+    // An inspector lists the inbox by its owner and its script, which
+    // tells apart two WorkerScripts running the same file and one
+    // WorkerScript's scripts as its source changes.
+    let owner_label = e
+        .label_of(me)
+        .unwrap_or_else(|| kind.type_name().to_owned());
     let mut config = WorkerConfig {
         api,
         on_rest: Some(on_rest(&platform)),
+        name: Some(format!("{owner_label} ({})", file_name(&name))),
         ..WorkerConfig::default()
     };
     // A worker has the application's script heap limit, the whole of it
@@ -284,7 +338,12 @@ pub(crate) fn start(
     config.limits.deadline = workers.time_limit.get();
     let wrap = move |d: Delivery| -> Job { Box::new(move |e: &Engine| deliver(e, me, d)) };
     match Worker::spawn(config, source, id, platform.handle(), wrap) {
-        Ok(worker) => owner.current = Some(worker),
+        Ok(worker) => {
+            if workers.profiled.get() {
+                worker.probe().set_profiled(true);
+            }
+            owner.current = Some(worker);
+        }
         Err(err) => {
             drop(owners);
             e.log(LogLevel::Warning, LOG_CATEGORY, format!("{name}: {err}"));
@@ -298,17 +357,26 @@ pub(crate) fn start(
 /// was on its way. What `me` names is kept, so that what is sent after
 /// finds no worker; a change of it starts one.
 pub(crate) fn stop(e: &Engine, me: ObjectId) {
-    let gone = {
+    let (gone, kind, probes) = {
         let workers = e.extension::<Workers>();
         let mut owners = workers.owners.borrow_mut();
         let Some(owner) = owners.get_mut(&me) else {
             return;
         };
         owner.stopped_through = owner.generation;
-        (owner.current.take(), std::mem::take(&mut owner.retired))
+        let probes: Vec<WorkerProbe> = owner.probes().collect();
+        let gone = (owner.current.take(), std::mem::take(&mut owner.retired));
+        (gone, owner.kind, probes)
     };
     // Stopped with the owners let go of: joining a thread waits for it.
     drop(gone);
+    e.extension::<Workers>().keep(me, kind, probes.into_iter());
+}
+
+/// The last part of a script's path or URL, which is how a person names
+/// it in a list.
+fn file_name(source: &str) -> &str {
+    source.rsplit(['/', '\\']).next().unwrap_or(source)
 }
 
 /// The script's text when the program carries it, else the file it is,
@@ -351,7 +419,7 @@ fn deliver(e: &Engine, me: ObjectId, d: Delivery) {
         if !owner.knows(id) {
             return;
         }
-        owner.sweep();
+        workers.sweep(me, owner);
         (
             owner.kind,
             owner.current.as_ref().map(Worker::id) == Some(id),
@@ -401,14 +469,23 @@ fn log_level(level: ljos_worker::LogLevel) -> LogLevel {
 /// delivered finds no owner.
 fn destroyed(e: &Engine, ids: &[ObjectId]) {
     let workers = e.extension::<Workers>();
-    let gone: Vec<Owner> = {
+    let gone: Vec<(ObjectId, Owner)> = {
         let mut owners = workers.owners.borrow_mut();
         if owners.is_empty() {
             return;
         }
-        ids.iter().filter_map(|id| owners.remove(id)).collect()
+        ids.iter()
+            .filter_map(|id| owners.remove(id).map(|owner| (*id, owner)))
+            .collect()
     };
+    let probes: Vec<(ObjectId, Kind, Vec<WorkerProbe>)> = gone
+        .iter()
+        .map(|(id, owner)| (*id, owner.kind, owner.probes().collect()))
+        .collect();
     drop(gone);
+    for (id, kind, probes) in probes {
+        workers.keep(id, kind, probes.into_iter());
+    }
 }
 
 /// Copies `message` to `me`'s current worker. The caller has made sure
@@ -694,9 +771,9 @@ pub fn running_workers(engine: &Engine) -> usize {
     let workers = engine.extension::<Workers>();
     let mut owners = workers.owners.borrow_mut();
     owners
-        .values_mut()
-        .map(|owner| {
-            owner.sweep();
+        .iter_mut()
+        .map(|(&me, owner)| {
+            workers.sweep(me, owner);
             owner.running()
         })
         .sum()
@@ -712,6 +789,74 @@ pub fn panic_worker(engine: &Engine, object: ObjectId, message: &str) -> bool {
         .get(&object)
         .and_then(|owner| owner.current.as_ref())
         .is_some_and(|worker| worker.panic(message).is_ok())
+}
+
+/// A worker of the engine's, as an inspector lists it ([`workers`]).
+#[derive(Clone, Debug)]
+pub struct WorkerInfo {
+    /// The `WorkerScript` or `Worker` that owns it.
+    pub owner: ObjectId,
+    /// `WorkerScript` or `Worker`.
+    pub owner_type: &'static str,
+    /// The script it runs, as its owner named it resolved: a path or URL.
+    pub source: String,
+    /// Which of its owner's workers it is, counting from 1: each change of
+    /// source starts the next.
+    pub generation: u32,
+    /// Whether it is its owner's current worker. One that is not runs a
+    /// source its owner has left, answering what it was sent before.
+    pub current: bool,
+    /// Its counters and names, read without asking its thread.
+    pub probe: WorkerProbe,
+}
+
+/// Every worker of the engine's WorkerScripts and Workers, current ones and
+/// those of earlier sources still ending, by owner then generation: an
+/// inspector's list. Reading it touches no worker's thread.
+pub fn workers(engine: &Engine) -> Vec<WorkerInfo> {
+    let workers = engine.extension::<Workers>();
+    let mut owners = workers.owners.borrow_mut();
+    let mut out = Vec::new();
+    for (&owner, o) in owners.iter_mut() {
+        workers.sweep(owner, o);
+        let current = o.current.as_ref().map(|w| (w.probe(), true));
+        let retired = o.retired.iter().map(|r| (r.probe(), false));
+        for (probe, is_current) in retired.chain(current) {
+            out.push(info(owner, o.kind, probe, is_current));
+        }
+    }
+    // The map's order is a hash's: sorted, two reads list alike.
+    out.sort_by_key(|w| (w.owner, w.generation));
+    out
+}
+
+/// The workers whose script the recording timed ([`set_workers_profiled`]):
+/// those [`workers`] lists, and those that ended while it ran, whose time
+/// in it stays the recording's until it ends. Off a recording, what
+/// [`workers`] lists.
+pub fn recorded_workers(engine: &Engine) -> Vec<WorkerInfo> {
+    let mut out = workers(engine);
+    out.extend(engine.extension::<Workers>().ended.borrow().iter().cloned());
+    out.sort_by_key(|w| (w.owner, w.generation));
+    out
+}
+
+/// Has every worker, those running and those started from now on, time
+/// each message's script while `on` ([`ljos_worker::WorkerStats::script`]):
+/// what a recording of script time reads. Turning it on starts the counts
+/// again.
+pub fn set_workers_profiled(engine: &Engine, on: bool) {
+    let workers = engine.extension::<Workers>();
+    if workers.profiled.replace(on) == on {
+        return;
+    }
+    // What ended in the recording before was its own.
+    workers.ended.borrow_mut().clear();
+    for owner in workers.owners.borrow().values() {
+        for probe in owner.probes() {
+            probe.set_profiled(on);
+        }
+    }
 }
 
 /// Interrupts a worker's message that runs longer than `limit` as its

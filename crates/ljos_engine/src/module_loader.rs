@@ -8,6 +8,11 @@
 //! engine. Nothing scans or watches a directory, and a program that
 //! imports only what it was linked with never reads the manifest (rule 6).
 //!
+//! A library may also provide a capability rather than modules: the
+//! compiler a user's directory needs (`"provides": ["compiler"]`), loaded
+//! by [`Engine::load_capability`] when the user's first file comes, never
+//! before.
+//!
 //! A library is opened once per process and never closed: its types'
 //! `MetaObject`s are `'static`, objects and script closures point at them,
 //! and a Rust `dylib`'s thread-local destructors are not run by
@@ -33,6 +38,10 @@ use crate::{
     module_header::{HEADER_VERSION, MODULE_MAGIC, SetId, hex},
 };
 
+mod mapped;
+
+pub use mapped::MappedSize;
+
 /// The log category of the line each load writes.
 pub const LOG_CATEGORY: &str = "ljos.modules";
 
@@ -47,6 +56,9 @@ pub struct LoadedModule {
     pub name: String,
     /// The module URIs it registered, as its header names them.
     pub uris: Vec<String>,
+    /// The capabilities its manifest entry says it provides
+    /// (`compiler`), loaded by name rather than by an import.
+    pub provides: Vec<String>,
     /// The library's path, as opened.
     pub path: PathBuf,
     /// The set id it was built for, which is the runtime's, in hex.
@@ -65,6 +77,14 @@ impl LoadedModule {
     pub fn load_time(&self) -> Duration {
         self.open + self.check + self.register
     }
+
+    /// The library's path as the log line shows it: from the set's root
+    /// (`lib/ljos/libljos_lottie.so`), or whole when it is outside the
+    /// set.
+    #[must_use]
+    pub fn shown_path(&self) -> String {
+        runtime().map_or_else(|| self.path.display().to_string(), |r| r.shown(&self.path))
+    }
 }
 
 /// The shared runtime this program runs on ([`Engine::runtime_library`]).
@@ -74,6 +94,15 @@ pub struct RuntimeLibrary {
     pub path: PathBuf,
     /// Its set id, in hex.
     pub set_id: String,
+}
+
+impl RuntimeLibrary {
+    /// The library's path from the set's root (`lib/libljos_dylib-….so`),
+    /// as a module's is shown.
+    #[must_use]
+    pub fn shown_path(&self) -> String {
+        shown_in_set(&self.path, &self.path)
+    }
 }
 
 /// `lib/ljos/modules.json`, as `bundle --dylib` writes it.
@@ -90,7 +119,13 @@ struct Entry {
     name: String,
     /// The library's file name, in the manifest's directory.
     file: String,
+    /// A library that only provides a capability registers no URI.
+    #[serde(default)]
     uris: Vec<String>,
+    /// What it provides besides its modules, loaded by name
+    /// ([`Engine::load_capability`]): `compiler`.
+    #[serde(default)]
+    provides: Vec<String>,
     /// Names of modules of the same manifest to load first.
     #[serde(default)]
     needs: Vec<String>,
@@ -140,13 +175,20 @@ impl Runtime {
     /// (`lib/ljos/libljos_lottie.so`), which is where a person looks, or
     /// whole when it is outside the set (`LJOS_MODULE_PATH`).
     fn shown(&self, path: &Path) -> String {
-        self.lib_dir()
-            .and_then(Path::parent)
-            .and_then(|root| path.strip_prefix(root).ok())
-            .unwrap_or(path)
-            .display()
-            .to_string()
+        shown_in_set(&self.path, path)
     }
+}
+
+/// `path` from the root of the set whose runtime is at `runtime`
+/// (`<set>/lib/libljos_dylib-….so`), or whole when it is outside it.
+fn shown_in_set(runtime: &Path, path: &Path) -> String {
+    runtime
+        .parent()
+        .and_then(Path::parent)
+        .and_then(|root| path.strip_prefix(root).ok())
+        .unwrap_or(path)
+        .display()
+        .to_string()
 }
 
 fn runtime() -> Option<&'static Runtime> {
@@ -229,6 +271,63 @@ impl Engine {
                 runtime.shown(&found.dir.join(&entry.file))
             )))
         }
+    }
+
+    /// Loads the library that provides `capability` (`compiler`), unless
+    /// this engine has: `Ok(true)` once it is loaded and registered,
+    /// `Ok(false)` when no manifest names it, which a program linked
+    /// statically never does (it was built with what it has), and an
+    /// error that says why when one does and it cannot be loaded. Reads
+    /// the manifests, once.
+    pub fn load_capability(&self, capability: &str) -> Result<bool, EngineError> {
+        let Some(runtime) = runtime() else {
+            return Ok(false);
+        };
+        let loader = self.extension::<ModuleLoader>();
+        if loader
+            .loaded
+            .borrow()
+            .iter()
+            .any(|m| m.provides.iter().any(|p| p == capability))
+        {
+            return Ok(true);
+        }
+        let manifests = loader.manifests(runtime);
+        let named = manifests.found.iter().find_map(|found| {
+            found
+                .manifest
+                .modules
+                .iter()
+                .find(|e| e.provides.iter().any(|p| p == capability))
+                .map(|entry| (found, entry))
+        });
+        let Some((found, entry)) = named else {
+            return match manifests.problems.first() {
+                Some(problem) => Err(EngineError::Load(format!(
+                    "module \"{capability}\" is not installed: {problem}"
+                ))),
+                None => Ok(false),
+            };
+        };
+        self.load_entry(&loader, runtime, found, entry)
+            .map_err(|why| EngineError::Load(format!("module \"{capability}\" {why}")))?;
+        Ok(true)
+    }
+
+    /// Whether the program's set has a library that provides
+    /// `capability`, without loading it: for a host that would rather say
+    /// why it has none than try.
+    #[must_use]
+    pub fn has_capability(&self, capability: &str) -> bool {
+        let Some(runtime) = runtime() else {
+            return false;
+        };
+        self.extension::<ModuleLoader>()
+            .manifests(runtime)
+            .found
+            .iter()
+            .flat_map(|f| f.manifest.modules.iter())
+            .any(|e| e.provides.iter().any(|p| p == capability))
     }
 
     /// Loads `entry` and what it needs, unless this engine has already.
@@ -323,30 +422,44 @@ impl Engine {
         let module = LoadedModule {
             name: entry.name.clone(),
             uris,
+            provides: entry.provides.clone(),
             path: path.clone(),
             set_id: hex(&set_id),
             open: opened - started,
             check: checked - opened,
             register: registered - checked,
         };
-        let mut line = String::new();
-        let quoted: Vec<String> = module.uris.iter().map(|u| format!("\"{u}\"")).collect();
-        let noun = if quoted.len() == 1 {
-            "module"
-        } else {
-            "modules"
-        };
-        let _ = write!(
-            line,
-            "{noun} {} loaded from {} in {:.1} ms",
-            quoted.join(", "),
-            runtime.shown(&path),
-            module.load_time().as_secs_f64() * 1e3
-        );
+        let line = loaded_line(&module, &runtime.shown(&path));
         loader.loaded.borrow_mut().push(module);
         self.log(LogLevel::Info, LOG_CATEGORY, line);
         Ok(())
     }
+}
+
+/// The line a load writes to the log: the URIs the library registered,
+/// or, for one that registers none, what it provides, so that a reader
+/// of the log names it the same way either way (`module "compiler"
+/// loaded from …`).
+fn loaded_line(module: &LoadedModule, shown: &str) -> String {
+    let named = if module.uris.is_empty() {
+        &module.provides
+    } else {
+        &module.uris
+    };
+    let quoted: Vec<String> = named.iter().map(|u| format!("\"{u}\"")).collect();
+    let noun = if quoted.len() == 1 {
+        "module"
+    } else {
+        "modules"
+    };
+    let mut line = String::new();
+    let _ = write!(
+        line,
+        "{noun} {} loaded from {shown} in {:.1} ms",
+        quoted.join(", "),
+        module.load_time().as_secs_f64() * 1e3
+    );
+    line
 }
 
 /// What follows `module "X"` when the dynamic linker refused the library.
@@ -567,7 +680,9 @@ mod platform {
 mod tests {
     use std::path::PathBuf;
 
-    use super::{Manifest, Runtime, opening_failed};
+    use std::time::Duration;
+
+    use super::{LoadedModule, Manifest, Runtime, RuntimeLibrary, loaded_line, opening_failed};
 
     fn runtime() -> Runtime {
         Runtime {
@@ -590,6 +705,15 @@ mod tests {
     }
 
     #[test]
+    fn the_runtime_is_shown_from_the_set_root() {
+        let r = RuntimeLibrary {
+            path: PathBuf::from("/set/lib/libljos_dylib-0123.so"),
+            set_id: "01".to_owned(),
+        };
+        assert_eq!(r.shown_path(), "lib/libljos_dylib-0123.so");
+    }
+
+    #[test]
     fn a_library_that_needs_another_runtime_was_built_for_another_runtime() {
         let r = runtime();
         let other =
@@ -608,5 +732,37 @@ mod tests {
         assert_eq!(m.set, "ab");
         assert_eq!(m.modules[0].file, "libljos_lottie.so");
         assert!(m.modules[0].needs.is_empty());
+        assert!(m.modules[0].provides.is_empty());
+    }
+
+    #[test]
+    fn a_library_that_provides_a_capability_names_no_uri() {
+        let text = r#"{ "set": "ab", "modules": [
+            { "name": "compiler", "file": "libljos_compiler.so", "provides": ["compiler"] } ] }"#;
+        let m: Manifest = serde_json::from_str(text).expect("a manifest");
+        assert!(m.modules[0].uris.is_empty());
+        assert_eq!(m.modules[0].provides, ["compiler"]);
+    }
+
+    #[test]
+    fn the_log_names_a_capability_as_it_names_a_module() {
+        let module = |uris: &[&str], provides: &[&str]| LoadedModule {
+            name: "x".to_owned(),
+            uris: uris.iter().map(|u| (*u).to_owned()).collect(),
+            provides: provides.iter().map(|p| (*p).to_owned()).collect(),
+            path: PathBuf::from("/set/lib/ljos/libx.so"),
+            set_id: "ab".to_owned(),
+            open: Duration::from_millis(2),
+            check: Duration::ZERO,
+            register: Duration::ZERO,
+        };
+        assert_eq!(
+            loaded_line(&module(&[], &["compiler"]), "lib/ljos/libx.so"),
+            "module \"compiler\" loaded from lib/ljos/libx.so in 2.0 ms"
+        );
+        assert_eq!(
+            loaded_line(&module(&["A", "B"], &[]), "lib/ljos/libx.so"),
+            "modules \"A\", \"B\" loaded from lib/ljos/libx.so in 2.0 ms"
+        );
     }
 }

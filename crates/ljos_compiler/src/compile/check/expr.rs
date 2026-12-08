@@ -598,6 +598,15 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
             return web_or_untyped(self);
         }
         let Some(resolution) = self.c.lookup(name, id.span.start) else {
+            // What the program puts in the root context, which only the
+            // running program has, as the project declares it.
+            if web.is_none()
+                && let Some(ty) = self.context_value(name)
+            {
+                self.context_reads.push(id.span);
+                // What a branch knows of it, as of any other name.
+                return self.fact(name, None).unwrap_or(ty);
+            }
             return web_or_untyped(self);
         };
         if let Some(Target::Global(ljos_front::names::Global::Js)) = resolution.target
@@ -620,7 +629,7 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
                 name: property,
             }) => {
                 let base = self
-                    .instance_member(object, &property)
+                    .read_instance(object, &property)
                     .map_or(Ty::ERROR, |own| own.ty);
                 self.fact(name, None).unwrap_or(base)
             }
@@ -1245,7 +1254,19 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
             optional,
             written: None,
         };
+        // An optional parameter takes `undefined`, as a written
+        // `precision?: number` does, so a later one can be given.
         let sig = |checker: &mut Self, params: Vec<Param>, ret: Ty| {
+            let params: Vec<Param> = params
+                .into_iter()
+                .map(|p| match p.optional {
+                    true => Param {
+                        ty: checker.arena.or(p.ty, Ty::UNDEFINED),
+                        ..p
+                    },
+                    false => p,
+                })
+                .collect();
             checker.arena.function(Sig {
                 generics: Box::new([]),
                 params: params.into_boxed_slice(),
@@ -1273,6 +1294,30 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
             Ty::STRING,
         );
         let pattern = sig(self, vec![param("format", Ty::NUMBER, true)], Ty::STRING);
+        let data_size = sig(
+            self,
+            vec![
+                param("bytes", Ty::NUMBER, false),
+                param("precision", Ty::NUMBER, true),
+                param("format", Ty::NUMBER, true),
+            ],
+            Ty::STRING,
+        );
+        // A number in the locale's digits, a boolean as 1 or 0, or a date
+        // in one of its formats or a format string; with nothing given, the
+        // locale's own text. Anything else, a string, the runtime throws
+        // for. A date is an object: Ljós's API has no type of its own for
+        // one (TYPES.md).
+        let value = self.arena.union(vec![Ty::NUMBER, Ty::BOOLEAN, Ty::OBJECT]);
+        let text = sig(
+            self,
+            vec![
+                param("value", value, true),
+                param("format", format, true),
+                param("precision", Ty::NUMBER, true),
+            ],
+            Ty::STRING,
+        );
         let strings = self.arena.array(Ty::STRING, true);
         let numbers = self.arena.array(Ty::NUMBER, true);
         self.arena.intern(Kind::Record(Box::new([
@@ -1286,6 +1331,7 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
             field("formatDate", date),
             field("formatDateTime", date),
             field("formatTime", date),
+            field("formattedDataSize", data_size),
             field("groupSeparator", Ty::STRING),
             field("measurementSystem", Ty::NUMBER),
             field("monthName", named),
@@ -1298,6 +1344,7 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
             field("standaloneMonthName", named),
             field("textDirection", Ty::NUMBER),
             field("timeFormat", pattern),
+            field("toString", text),
             field("uiLanguages", strings),
             field("weekDays", numbers),
             field("zeroDigit", Ty::STRING),
@@ -1504,7 +1551,7 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
         use builtins::Primitive as P;
         match self.arena.kind(part).clone() {
             Kind::Object(o) => self
-                .object_member(o, name)
+                .read_member(o, name)
                 .map(|own| own.ty)
                 .or_else(|| self.singleton_key(o, name))
                 .or_else(|| self.attached_off(name)),
@@ -1748,6 +1795,7 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
             Kind::Method(receiver, Method::Array("reduce")) => self.reduce(receiver, call),
             Kind::Method(receiver, Method::Array("filter")) => self.filter(receiver, call),
             Kind::Method(_, Method::Static(Global::Array, "from")) => self.array_from(call),
+            Kind::Method(_, Method::Static(Global::Array, "of")) => self.array_of(call),
             Kind::Method(receiver, Method::Promise(name)) => {
                 self.promise_call(receiver, name, call)
             }
@@ -2421,6 +2469,73 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
             made = self.arena.widen(ret);
         }
         self.arena.array(made, false)
+    }
+
+    /// `Array.of(...items)`, as TypeScript's lib types it: `Array.of<T>(...items:
+    /// T[]): T[]`, an array a script may change. With no type argument the
+    /// items say what it holds, so one with neither is reported, as `[]` is.
+    fn array_of(&mut self, call: &CallExpression<'a>) -> Ty {
+        let written = call.type_arguments.as_deref();
+        if let Some(written) = written
+            && written.params.len() != 1
+        {
+            self.report(
+                Code::TsAssignType,
+                format!(
+                    "this call takes 1 type argument, and is given {}",
+                    written.params.len()
+                ),
+                written.span,
+            );
+            self.loose_args(&call.arguments);
+            return Ty::ERROR;
+        }
+        if let Some(elem) = written.and_then(|written| written.params.first()) {
+            let elem = self.annot(elem);
+            for argument in &call.arguments {
+                let ty = match argument {
+                    Argument::SpreadElement(spread) => self.spread_items(spread, Some(elem)),
+                    _ => self.argument(argument, Some(elem)),
+                };
+                if !self.takes(elem, ty) {
+                    let wanted = self.word(elem);
+                    self.check_assign("items", elem, &wanted, ty, argument.span());
+                }
+            }
+            return self.arena.array(elem, false);
+        }
+        if call.arguments.is_empty() {
+            return self.untyped(
+                "Array.of()",
+                "write the type of what it holds (`Array.of<number>()`)",
+                call.span,
+            );
+        }
+        let mut given = Vec::new();
+        for argument in &call.arguments {
+            given.push(match argument {
+                Argument::SpreadElement(spread) => self.spread_items(spread, None),
+                _ => self.argument(argument, None),
+            });
+        }
+        if given.contains(&Ty::ERROR) {
+            return Ty::ERROR;
+        }
+        let items = self.arena.union(given);
+        let elem = self.arena.widen(items);
+        self.arena.array(elem, false)
+    }
+
+    /// What `...items` gives a call one by one: an array's items, as
+    /// `[...items]` reads them. `elem`, where the call writes it, is what
+    /// the array holds, so `...[]` is an empty one of them.
+    fn spread_items(&mut self, spread: &SpreadElement<'a>, elem: Option<Ty>) -> Ty {
+        let want = elem.map(|elem| self.arena.array(elem, true));
+        let ty = self.expr(&spread.argument, want);
+        match *self.arena.kind(ty) {
+            Kind::Array { elem, .. } => elem,
+            _ => Ty::ERROR,
+        }
     }
 
     /// `array.reduce(callback, initial)`: what the callback gives, which it
@@ -3578,7 +3693,20 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
         if self.module.is_some() {
             return None;
         }
-        let resolution = self.c.lookup(name, id.span.start)?;
+        let Some(resolution) = self.c.lookup(name, id.span.start) else {
+            // What the program puts in the root context is written as
+            // `context.d.ts` declares it, as a module's declaration is.
+            let (ty, _) = self.context_name(name, id.span.start)?;
+            self.context_reads.push(id.span);
+            return Some(Place {
+                name: name.to_string(),
+                ty,
+                word: self.word(ty),
+                key: Some((name, None)),
+                exact: None,
+                resets: false,
+            });
+        };
         if resolution.aimed.is_some() || !resolution.roles.is_empty() {
             return None;
         }
@@ -4469,10 +4597,43 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
             Some(Binding::Using) => format!(
                 "`{name}` is declared with `using`, which disposes of the value it is given when its block ends: it is not assigned; declare another name"
             ),
-            _ => return false,
+            Some(_) => return false,
+            None => match self.context_write(id) {
+                Some("const") => format!(
+                    "`{name}` is a constant of the root context, and keeps the value the program gives it: declare it with `let` in context.d.ts to assign it"
+                ),
+                Some("function") => format!(
+                    "`{name}` is a function of the root context, which a script calls and does not assign: declare it with `let` in context.d.ts to assign it"
+                ),
+                _ => return false,
+            },
         };
         self.report(Code::TsReadonly, message, id.span);
         true
+    }
+
+    /// The word `context.d.ts` declares the root context's `id` with, where
+    /// a script writes `id` and it is that. It is then in sight, as a read of
+    /// it is: a destructuring assignment writes it and reads it nowhere.
+    fn context_write(&mut self, id: &IdentifierReference<'a>) -> Option<&'static str> {
+        let (_, word) = self.context_name(id.name.as_str(), id.span.start)?;
+        self.context_reads.push(id.span);
+        Some(word)
+    }
+
+    /// What the root context has as `name`, where a script's `name` is
+    /// nothing nearer (a global, the page's, or anything of QML's scope):
+    /// its type, and the word `context.d.ts` declares it with.
+    fn context_name(&mut self, name: &str, at: u32) -> Option<(Ty, &'static str)> {
+        if self.module.is_some()
+            || builtins::global(name).is_some()
+            || super::web::global(name).is_some()
+            || self.c.lookup(name, at).is_some()
+        {
+            return None;
+        }
+        let ty = self.context_value(name)?;
+        Some((ty, self.context_word(name)?))
     }
 
     /// Whether `call` is the desugar's call of `name`: `$is`, `$extract` or

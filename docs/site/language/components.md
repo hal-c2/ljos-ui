@@ -11,11 +11,11 @@ After reading this page, you will be able to define file components and inline c
 
 ## File components and `.ui.ljos` forms
 
-Every `.ljos` or `.qml` file whose name starts with an upper-case letter and that has a root object defines a QML component type named after the file. A file holding only `export component` declarations has no root object and defines no type of its own name. Other files in the same directory—or in a directory that imports it—can instantiate that type by name. When an instance of a file component logs a warning about itself, the message names the file's component type (`QML MyCol: ...`).
+Every `.ljos` or `.qml` file whose name starts with an upper-case letter and that has a root object defines a component type named after the file. A file holding only `export component` declarations has no root object and defines no type of its own name. Other files in the same directory—or in a directory that imports it—can instantiate that type by name. When an instance of a file component logs a warning about itself, the message names the file's component type (`QML MyCol: ...`).
 
 Form files ending in `.ui.ljos`, such as `PanelForm.ui.ljos`, define a component named by the part before `.ui.ljos` (`PanelForm`), as the `.ui.qml` files visual design tools write do. A companion `Panel.ljos` file can use `PanelForm` as its root element and attach bindings and signal handlers to the objects exposed through aliases on the form:
 
-```qml file=PanelForm.ui.ljos group=panel
+```ljos file=PanelForm.ui.ljos group=panel
 // PanelForm.ui.ljos
 import Ljos.Ui
 
@@ -32,7 +32,7 @@ Item {
 }
 ```
 
-```qml group=panel
+```ljos group=panel
 // Panel.ljos
 import Ljos.Ui
 
@@ -46,7 +46,7 @@ PanelForm {
 
 You can declare reusable components inside a `.ljos` file using the `component <Name>: <BaseType> { ... }` syntax. Inline components can extend built-in types or file components, declare their own properties and default aliases, and be instantiated anywhere in the file or tested with `instanceof`:
 
-```qml
+```ljos
 import Ljos.Ui
 import Ljos.Layout
 
@@ -73,9 +73,9 @@ Item {
 
 A component can mark any property as `required`:
 
-```qml
-pragma Scripts: JavaScript
+```ljos
 import Ljos.Ui
+import Ljos.Core
 
 Rectangle {
     fill: palette.window
@@ -88,7 +88,7 @@ Rectangle {
     Text {
         color: palette.windowText
         anchors.centerIn: parent
-        text: parent.title + " (" + parent.count + ")"
+        text: t`${parent.title} (${parent.count})`
     }
 }
 ```
@@ -97,9 +97,9 @@ When a component has required properties, every caller that instantiates it must
 
 ## `Component` and `Loader`
 
-An inline `Component { ... }` block wraps a QML object tree as a factory without instantiating it immediately. A `Loader` instantiates a single item from either a `component` or a `source` URL, and destroys the item when `active` becomes `false` or `component` is reset to `undefined`:
+An inline `Component { ... }` block wraps an object tree as a factory without instantiating it immediately. A `Loader` instantiates a single item from either a `component` or a `source` URL, and destroys the item when `active` becomes `false` or `component` is reset to `undefined`:
 
-```qml
+```ljos
 import Ljos.Ui
 import Ljos.Core
 
@@ -126,7 +126,7 @@ Item {
         onLoaded: root.events += "loaded "
     }
 
-    function unload() {
+    function unload(): void {
         loader.active = false
     }
 }
@@ -144,11 +144,11 @@ Key behaviours of `Loader` and `Component`:
 
 You can create objects imperatively in three ways:
 
-1. Call `createObject(parent, properties)` on an inline `Component` or on a component returned by `Qt.createComponent(url)`.
-2. Call `incubateObject(parent, properties, Qt.Synchronous)` on a `Component`, which returns an incubator whose `.object` holds the created instance.
-3. Call `Qt.createQmlObject(qmlText, parent, url)` to compile and instantiate a string of QML source at run time.
+1. Call `createObject(parent, properties)` on an inline `Component` or on a component returned by `Component.load(url)` (Qt's QML writes `Qt.createComponent(url)`).
+2. Call `incubateObject(parent, properties)` on a `Component`, which returns an incubator whose `.object` holds the created instance.
+3. Call `Component.createFromText(sourceText, parent, place)` to compile and instantiate source text at run time (Qt's QML writes `Qt.createQmlObject(qmlText, parent, url)`).
 
-```qml
+```ljos
 import Ljos.Ui
 import Ljos.Core
 import Ljos.Layout
@@ -163,7 +163,7 @@ Item {
         id: labelComp
         Text {
             color: palette.windowText
-            text: "Dynamic"
+            text: t`Dynamic`
             font.italic: true
         }
     }
@@ -174,21 +174,21 @@ Item {
     }
 
     Component.onCompleted: {
-        const item = labelComp.createObject(column, {
-            "font.pixelSize": 20,
-            text: bind(() => "Size " + root.baseSize)
+        labelComp.createObject(column, {
+            "font.size": 20,
+            text: bind(() => t`Size ${root.baseSize}`)
         })
     }
 }
 ```
 
-Initial property maps passed to `createObject` and `incubateObject` accept top-level properties, dotted value-type members (`"font.pixelSize": 31`), grouped properties (`"border.width": 4`), and attached properties (`"Layout.fillWidth": true`, `"Accessible.name": "Open panel"`). Passing `bind(...)` for a top-level property installs a live binding in `setSource`, `createObject`, and `incubateObject`. For a dotted value-type member such as `"font.pixelSize"`, `createObject` evaluates the `bind` once at creation, whereas `incubateObject` keeps the member bound to the expression.
+Initial property maps passed to `createObject` and `incubateObject` accept top-level properties, dotted value-type members (`"font.size": 20`; `font.pixelSize` in Qt's QML), grouped properties (`"border.width": 4`), and attached properties (`"Layout.fillWidth": true`, `"Accessible.name": "Open panel"`). Passing `bind(...)` for a top-level property installs a live binding in `setSource`, `createObject`, and `incubateObject`. For a dotted value-type member such as `"font.size"`, `createObject` evaluates the `bind` once at creation, whereas `incubateObject` keeps the member bound to the expression.
 
 To remove a dynamically created object, call `object.destroy()` (or `object.destroy(delayMs)`). Destruction runs `Component.onDestruction` handlers on child objects before their parent.
 
 ## See also
 
-- [QML in Ljós](overview.md)
+- [The Ljós language](overview.md)
 - [Properties and bindings](properties-and-bindings.md)
 - [Modules and imports](modules-and-imports.md)
 - [TypeScript and JavaScript](javascript.md)

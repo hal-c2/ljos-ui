@@ -13,7 +13,7 @@ This page shows you how to set up the Ljós development environment, verify that
 
 Ljós is written in Rust (2024 edition) and uses [`mise`](https://mise.jdx.dev/) to manage tools and repository tasks.
 
-Nothing else needs to be installed to run QML applications, check files with `ljos check`, format QML with `ljos fmt`, or run `tst_*.qml` tests with `ljos test`: Ljós reads QML against its own type descriptions. Measuring an app against Qt needs a local `qml6` (Qt 6.11 or newer); see [Bringing existing QML](../language/porting-from-qt.md).
+Nothing else needs to be installed to run `.ljos` and `.qml` applications, check files with `ljos check`, format `.ljos` and `.qml` files with `ljos fmt`, or run `tst_*.ljos` and `tst_*.qml` tests with `ljos test`: Ljós reads both against its own type descriptions. Measuring an app against Qt needs a local `qml6` (Qt 6.11 or newer); see [Bringing existing QML](../language/porting-from-qt.md).
 
 <!-- check: verify whether pre-built binaries or `cargo install` instructions should be added once a release channel is published; the source bundle only covers `mise install` and workspace path dependencies -->
 

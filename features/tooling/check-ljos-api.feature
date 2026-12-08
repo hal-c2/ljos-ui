@@ -770,6 +770,294 @@ Feature: Checking the scripts of a file written in Ljós's API
         ljos: 3 errors
         """
 
+    # As TypeScript's lib types it: `Array.of<T>(...items: T[]): T[]`. A Locale's `toString` and
+    # `formattedDataSize`, and the methods of a DelegateModel's groups, are what the runtime has.
+    Scenario: What a Locale, a DelegateModel's groups and `Array.of` give have types
+      Given the file "Gauge.ljos":
+        """ljos
+        import Ljos.Ui
+        import Ljos.Core
+        Item {
+          property list<string> names: Array.of<string>()
+          property list<real> sizes: Array.of(1, 2)
+          property string shown: Locale.current.toString(1.5, "f", 2)
+          property string size: Locale.current.formattedDataSize(2048)
+          property real wrong: Locale.current.toString(2)
+          property list<real> none: Array.of()
+          DelegateModel { id: dm; model: 3; delegate: Item {} }
+          function pick(): void { dm.items.addGroups(0, 1, "picked"); dm.persistedItems.remove(0) }
+          function count(): string { return dm.items.count }
+        }
+        """
+      When the files are checked
+      Then the check reports:
+        """
+        Gauge.ljos:8:32: error: `wrong` is a real; this gives it a string [ts-assign-type]
+        Gauge.ljos:9:37: error: `Array.of()` has no type: write the type of what it holds (`Array.of<number>()`) [ts-no-any]
+        Gauge.ljos:12:45: error: this function returns a string; this gives it a number [ts-assign-type]
+        1 files, 3 errors, 0 warnings
+        ljos: 3 errors
+        """
+
+    Scenario: A spread gives `Array.of` its items, and an optional argument takes `undefined`
+      Given the file "Gauge.ljos":
+        """ljos
+        import Ljos.Ui
+        import Ljos.Core
+        Item {
+          property list<real> copied: Array.of(...[1, 2])
+          property string size: Locale.current.formattedDataSize(2048, undefined, 0)
+          function words(): string[] { const numbers = [1, 2]; return Array.of<string>(...numbers) }
+          property list<real> none: Array.of<number>(...[])
+        }
+        """
+      When the files are checked
+      Then the check reports:
+        """
+        Gauge.ljos:6:88: error: `items` is a string; this gives it a number [ts-assign-type]
+        1 files, 1 errors, 0 warnings
+        ljos: 1 errors
+        """
+
+    # The runtime throws for a `Locale.toString` of anything but a number, a boolean or a date.
+    Scenario: A Locale's `toString` of a string is reported
+      Given the file "Gauge.ljos":
+        """ljos
+        import Ljos.Ui
+        import Ljos.Core
+        Item {
+          property string flag: Locale.current.toString(true)
+          property string own: Locale.current.toString()
+          property string bad: Locale.current.toString("bad")
+        }
+        """
+      When the files are checked
+      Then the check reports:
+        """
+        Gauge.ljos:6:56: error: `value` is a boolean or a number or an object or undefined; this gives it a string [ts-assign-type]
+        1 files, 1 errors, 0 warnings
+        ljos: 1 errors
+        """
+
+    # Qt 6.11's styled `Control` is a file of the style too, which a `Button` is no kind of:
+    # `property Control held: button` is refused there as well. Ljós's `AbstractControl` is the
+    # template every control is built on.
+    Scenario: A control of any kind goes where an `AbstractControl` is wanted
+      Given the file "Gauge.ljos":
+        """ljos
+        import Ljos.Ui
+        import Ljos.Controls as Controls
+        Item {
+          Controls.Button { id: button }
+          Controls.Slider { id: slider }
+          Item { id: plain }
+          property Controls.AbstractControl held: button
+          property Controls.AbstractControl other: plain
+          property Controls.Control styled: button
+          function show(): void { held = slider; console.log(held.padding) }
+        }
+        """
+      When the files are checked
+      Then the check reports:
+        """
+        Gauge.ljos:8:52: error: `other` is a Controls.AbstractControl; this gives it an Item [ts-assign-type]
+        Gauge.ljos:9:45: error: `styled` is a Controls.Control; this gives it a Controls.Button [ts-assign-type]
+        1 files, 2 errors, 0 warnings
+        ljos: 2 errors
+        """
+
+    # TypeScript's own form for what a host gives a script: ambient declarations in a `.d.ts`.
+    Scenario: What the program puts in the root context is declared in `context.d.ts`
+      Given the file "context.d.ts":
+        """ts
+        interface Title { readonly name: string }
+        declare const titlesModel: readonly Title[];
+        declare const scale: number;
+        """
+      And the file "Gauge.ljos":
+        """ljos
+        import Ljos.Ui
+        Item {
+          property real level: titlesModel.length * scale
+          property string first: titlesModel[0]?.name ?? ""
+          property string wrong: scale
+          property real other: missing
+        }
+        """
+      When the files are checked
+      Then the check reports:
+        """
+        Gauge.ljos:5:34: error: `wrong` is a string; this gives it a number [ts-assign-type]
+        Gauge.ljos:6:32: error: `missing` has no type: it is not in scope [ts-no-any]
+        2 files, 2 errors, 0 warnings
+        ljos: 2 errors
+        """
+
+    Scenario: A branch narrows what the root context holds, as it does any name
+      Given the file "context.d.ts":
+        """ts
+        declare const external: unknown;
+        """
+      And the file "Gauge.ljos":
+        """ljos
+        import Ljos.Ui
+        Item {
+          property real level: typeof external === "number" ? external : 0
+        }
+        """
+      When the files are checked
+      Then the check reports:
+        """
+        2 files, 0 errors, 0 warnings
+        """
+
+    # As a module's declarations are: a `const` keeps what the program gives it, and a `let` takes
+    # only its type.
+    Scenario: A script writes the root context as `context.d.ts` declares it
+      Given the file "context.d.ts":
+        """ts
+        declare const externalScale: number;
+        declare let zoom: number;
+        declare var pan: number;
+        declare function recenter(): void;
+        """
+      And the file "Gauge.ljos":
+        """ljos
+        import Ljos.Ui
+        Item {
+          property real level: externalScale * zoom + pan
+          function apply() {
+            externalScale = 2
+            zoom = "bad"
+            zoom = 3
+            pan = "far"
+            pan = 4
+            recenter = 5
+            recenter()
+          }
+        }
+        """
+      When the files are checked
+      Then the check reports:
+        """
+        Gauge.ljos:5:13: error: `externalScale` is a constant of the root context, and keeps the value the program gives it: declare it with `let` in context.d.ts to assign it [ts-readonly]
+        Gauge.ljos:6:20: error: `zoom` is a number; this gives it a string [ts-assign-type]
+        Gauge.ljos:8:19: error: `pan` is a number; this gives it a string [ts-assign-type]
+        Gauge.ljos:10:13: error: `recenter` is a function of the root context, which a script calls and does not assign: declare it with `let` in context.d.ts to assign it [ts-readonly]
+        2 files, 4 errors, 0 warnings
+        ljos: 4 errors
+        """
+
+    # A type and a value of one name are of two namespaces, as in any `.d.ts`.
+    Scenario: A type of a root-context name leaves its `const` a constant
+      Given the file "context.d.ts":
+        """ts
+        type externalScale = number;
+        declare const externalScale: externalScale;
+        """
+      And the file "Gauge.ljos":
+        """ljos
+        import Ljos.Ui
+        Item {
+          function apply() {
+            externalScale = 2
+          }
+        }
+        """
+      When the files are checked
+      Then the check reports:
+        """
+        Gauge.ljos:4:13: error: `externalScale` is a constant of the root context, and keeps the value the program gives it: declare it with `let` in context.d.ts to assign it [ts-readonly]
+        2 files, 1 errors, 0 warnings
+        ljos: 1 errors
+        """
+
+    Scenario: A destructuring assignment writes the root context as `context.d.ts` declares it
+      Given the file "context.d.ts":
+        """ts
+        declare const externalScale: number;
+        declare let zoom: number;
+        """
+      And the file "Gauge.ljos":
+        """ljos
+        import Ljos.Ui
+        Item {
+          function apply() {
+            ({ externalScale } = { externalScale: 2 });
+            [zoom] = [3];
+          }
+        }
+        """
+      When the files are checked
+      Then the check reports:
+        """
+        Gauge.ljos:4:16: error: `externalScale` is a constant of the root context, and keeps the value the program gives it: declare it with `let` in context.d.ts to assign it [ts-readonly]
+        2 files, 1 errors, 0 warnings
+        ljos: 1 errors
+        """
+
+    Scenario: A broken `context.d.ts` says where
+      Given the file "context.d.ts":
+        """ts
+        declare const scale: ;
+        """
+      And the file "Gauge.ljos":
+        """ljos
+        import Ljos.Ui
+        Item {
+          property real level: scale
+        }
+        """
+      When the files are checked
+      Then the check reports:
+        """
+        context.d.ts:1:30: error: Unexpected token [syntax]
+        2 files, 1 errors, 0 warnings
+        ljos: 1 errors
+        """
+
+    # A declaration runs nothing: what only a script may write is its parser's fault, which a
+    # script's parser would let by.
+    Scenario: An initializer in `context.d.ts` says where
+      Given the file "context.d.ts":
+        """ts
+        declare let scale = 1;
+        """
+      And the file "Gauge.ljos":
+        """ljos
+        import Ljos.Ui
+        Item {
+          property real level: scale
+        }
+        """
+      When the files are checked
+      Then the check reports:
+        """
+        context.d.ts:1:29: error: Initializers are not allowed in ambient contexts. [syntax]
+        2 files, 1 errors, 0 warnings
+        ljos: 1 errors
+        """
+
+    Scenario: Only the `context.d.ts` at the project's root declares the context
+      Given the file "parts/context.d.ts":
+        """ts
+        declare const titlesModel: readonly string[];
+        """
+      And the file "parts/Gauge.ljos":
+        """ljos
+        import Ljos.Ui
+        Item {
+          property real level: titlesModel.length
+        }
+        """
+      When the files are checked
+      Then the check reports:
+        """
+        parts/Gauge.ljos:3:32: error: `titlesModel` has no type: it is not in scope [ts-no-any]
+        1 files, 1 errors, 0 warnings
+        ljos: 1 errors
+        """
+
     Scenario: An attached object read off an item is of the type attached
       Given the file "Gauge.ljos":
         """ljos

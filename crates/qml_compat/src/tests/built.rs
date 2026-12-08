@@ -75,3 +75,14 @@ fn a_qualified_type_of_an_unknown_module_keeps_the_file() {
         Cause::QualifiedType { .. } | Cause::ImportedUnderName { .. }
     ));
 }
+
+/// A type of the templates stays as written, and Ljós reads it as the
+/// table has it: built on `Item`, whose final members it has.
+#[test]
+fn a_template_declaring_a_final_member_keeps_the_file() {
+    assert_eq!(
+        kept_for("import QtQuick\nimport QtQuick.Templates as T\nT.Button { property int x: 0 }\n"),
+        "it declares `x`, which Ljós's `Item` has as a final member: give it another name"
+    );
+    lowered("import QtQuick\nimport QtQuick.Templates as T\nT.Button { property int inset: 0 }\n");
+}

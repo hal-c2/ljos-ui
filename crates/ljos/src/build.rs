@@ -45,7 +45,8 @@
 //! loads: pictures, fonts, models, sounds, films and the data a model
 //! reads ([`Options::with_files`] names other kinds, [`Options::without_files`]
 //! carries none of them), and every file a module's CMake `RESOURCES` list
-//! names, whatever its kind and whatever kinds the build takes. A file
+//! names, whatever its kind and whatever kinds the build takes (a build
+//! that shakes leaves out those nothing names, below). A file
 //! whose link leads out of its directory is not carried. The program that runs the pack finds each where the
 //! QML names it, relative to the file that names it or at its module's
 //! `qrc:/qt/qml/<uri>/` address, with no code of its own
@@ -78,10 +79,37 @@
 //! A build that shakes ([`Options::with_shake`]) registers in it only the
 //! parts of the modules the QML reaches (§3, §6.2), so the code of the
 //! others is not linked in, and leaves out of the pack the files nothing
-//! reaches. What a value computed while the program runs names is kept
-//! with [`Options::keeping`]; anything else it names is told it was left
-//! out. A program that links the compiler keeps everything (ARCHITECTURE.md
-//! goal 1): a pack with its sources is never shaken.
+//! reaches: the component files, and the pictures, fonts, models and
+//! other files nothing reached names (§7, S6; [`Options::pack_reached`]).
+//! Of the files it carries it leaves out what nothing reached uses (§7,
+//! S7; [`Options::dead_code`]): the inline components nothing reaches,
+//! the exports of a TypeScript module nothing reads, a module nothing
+//! reads anything of, whose top level then does not run (docs/DIALECT.md
+//! §4.4), and the files' descriptions ([`Options::keeping_docs`] keeps
+//! them). An expression of a component it drops is compiled to Rust only
+//! where one it keeps has the same text, and so the same function.
+//! What a value computed while the program runs names is kept with
+//! [`Options::keeping`] (`pages/*.qml`, `img/*.png`); anything else it
+//! names is told it was left out. A program that links the compiler keeps
+//! everything (ARCHITECTURE.md goal 1): a pack with its sources is never
+//! shaken, and keeps its descriptions.
+//!
+//! The pack carries the application's catalogues, the `.po`, Qt Linguist
+//! `.ts` and `.ljl` files in the `i18n` directory beside its QML, as one
+//! `.ljl` file per language, which the program installs as it starts
+//! ([`Options::catalogues`] says what). A build that shakes writes of each
+//! only the messages its QML reaches (§7, S8), every one when a script or
+//! a computed key translates a text the pass cannot name, and only the
+//! languages [`Options::with_locales`] names when it is told: the program
+//! says which language's catalogue was left out when its UI language
+//! would use one. It cuts the fonts [`Options::subsetting_font`] names to
+//! the characters the QML and the catalogues write out ([`Options::fonts`]
+//! says what), keeping the glyph ids, so a character made while the
+//! program runs falls back to another face; a font whose glyphs may be
+//! drawn other than by their characters, or every one when the program
+//! makes a character from its number, is kept whole. A build that does not
+//! shake carries every message of every language and every font whole, as
+//! a user's edit may write text in any of them.
 //!
 //! ```ignore
 //! // main.rs, beside a pack built with `Options::new().with_shake(Shake::Types)`
@@ -108,6 +136,9 @@
 //! the program says, as an error, that its build left it out. A build
 //! that does not shake carries every style.
 
+mod assets;
+mod catalogs;
+mod fonts;
 mod shake;
 mod styles;
 
@@ -120,6 +151,8 @@ use ljos_compiler::sources::PackSources;
 use ljos_engine::{Engine, EngineError, MapSource, TypeDump, TypeDumpError};
 use ljos_front::project::ControlsStyle;
 
+pub use self::catalogs::Catalogues;
+pub use self::fonts::Fonts;
 pub use self::shake::{Crate, Registration, Shake};
 pub use self::styles::{Carried, STYLE_PACK, STYLES_PACK, Style};
 pub use crate::compile::{CompileError, EngineOracle, EngineType, NativeTypeError};
@@ -176,6 +209,10 @@ pub enum BuildError {
     /// The compiled files do not fit in a pack.
     #[error(transparent)]
     Pack(EngineError),
+    /// A catalogue under the QML's `i18n` directory could not be read,
+    /// or written as the pack's.
+    #[error("{}: {message}", path.display())]
+    Catalogue { path: PathBuf, message: String },
     /// The pack could not be written.
     #[error("{}: {source}", path.display())]
     Write {
@@ -351,10 +388,122 @@ pub struct Options {
     /// ([`linking`](Self::linking)), or none when the build script did not
     /// say: then nothing is checked.
     linked: Option<BTreeSet<Need>>,
+    /// Whether the pack drops the files' descriptions
+    /// ([`stripping_docs`](Self::stripping_docs)), or none when the build
+    /// script did not say: then a shaken pack does.
+    strip_docs: Option<bool>,
+    /// The locales a shaken program ships the catalogues of
+    /// ([`with_locales`](Self::with_locales)), or none when the build
+    /// script did not say: then every one.
+    locales: Option<BTreeSet<String>>,
+    /// Patterns of the fonts a shaken pack cuts to the characters its
+    /// program writes out ([`subsetting_font`](Self::subsetting_font)).
+    subset: Vec<String>,
     /// The crates the QML is compiled against that `modules.rs` leaves
     /// out: the shared runtime loads each from the set when a file
     /// imports it (docs/research/15-runtime-modules.md §4).
     loaded: Vec<Crate>,
+}
+
+/// What a shaken build leaves out of the files it carries
+/// ([`Options::dead_code`]).
+#[derive(Clone, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum DeadCode {
+    /// Nothing: a build that does not shake, a malleable one among them,
+    /// whose users may name any component or export as it runs.
+    Kept,
+    /// What a shaken build drops, sorted.
+    Dropped {
+        /// By file (`Main.qml`), the inline components nothing reaches:
+        /// each stays in the file by its name, with nothing in it.
+        components: BTreeMap<String, BTreeSet<String>>,
+        /// By module (`logic.lts`), the exports nothing reads.
+        exports: BTreeMap<String, BTreeSet<String>>,
+        /// The modules nothing reads anything of, whose top level does not
+        /// run (docs/DIALECT.md §4.4).
+        skipped: BTreeSet<String>,
+    },
+}
+
+impl DeadCode {
+    /// The line a build's report says it in: `keeps every component and
+    /// export`, `drops no components or exports`, or `drops Main.qml Old,
+    /// logic.lts cube, unread.lts (not run)`.
+    pub fn line(&self) -> String {
+        let DeadCode::Dropped {
+            components,
+            exports,
+            skipped,
+        } = self
+        else {
+            return "keeps every component and export".to_owned();
+        };
+        let mut dropped = Vec::new();
+        for (file, names) in components {
+            dropped.extend(names.iter().map(|name| format!("{file} {name}")));
+        }
+        for (module, names) in exports {
+            dropped.extend(names.iter().map(|name| format!("{module} {name}")));
+        }
+        dropped.extend(skipped.iter().map(|module| format!("{module} (not run)")));
+        if dropped.is_empty() {
+            "drops no components or exports".to_owned()
+        } else {
+            format!("drops {}", dropped.join(", "))
+        }
+    }
+
+    /// Of the file `name` (`Main.qml`), the inline components dropped.
+    fn components_of(&self, name: &str) -> Option<&BTreeSet<String>> {
+        match self {
+            DeadCode::Kept => None,
+            DeadCode::Dropped { components, .. } => components.get(name),
+        }
+    }
+}
+
+/// What a build carries of the files under its QML's directories
+/// ([`Options::carried_files`]).
+#[derive(Clone, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum CarriedFiles {
+    /// Every one: a build that does not shake, a malleable one among
+    /// them, whose users may name any file as it runs.
+    Every,
+    /// What a shaken build carries and what it leaves out, each by its
+    /// path from its directory's root (`img/sun.png`), sorted.
+    Reached {
+        carried: BTreeSet<String>,
+        left_out: BTreeSet<String>,
+    },
+}
+
+impl CarriedFiles {
+    /// The line a build's report says it in: `carries every file`,
+    /// `leaves out img/a.png, img/b.png`, or `leaves out no files`.
+    pub fn line(&self) -> String {
+        match self {
+            CarriedFiles::Every => "carries every file".to_owned(),
+            CarriedFiles::Reached { left_out, .. } if left_out.is_empty() => {
+                "leaves out no files".to_owned()
+            }
+            CarriedFiles::Reached { left_out, .. } => {
+                let files: Vec<&str> = left_out.iter().map(String::as_str).collect();
+                format!("leaves out {}", files.join(", "))
+            }
+        }
+    }
+}
+
+/// The files a pack carries before a build that shakes leaves any out
+/// ([`Options::gather`]).
+struct Gathered {
+    /// Each by its key: where it is, and whether a build that shakes may
+    /// leave it out.
+    carried: BTreeMap<String, (PathBuf, bool)>,
+    /// Each `qrc:` address, with the key of the file it names.
+    addresses: BTreeMap<String, String>,
 }
 
 /// The file that claims an address in a pack ([`Options::pack`]).
@@ -370,7 +519,8 @@ struct Claim {
 }
 
 impl Default for Options {
-    /// Sources when the build's own `ljos` has `user-qml` on: a build
+    /// Sources when the build's own `ljos` has `user-qml` (or
+    /// `user-qml-module`) on: a build
     /// script that names the feature builds for a program that has it.
     /// `dev` turns `user-qml` on too, and so does any other crate's
     /// build-dependency on `ljos` with either feature in the same build,
@@ -379,7 +529,7 @@ impl Default for Options {
     /// ships with them with [`with_sources`](Self::with_sources).
     fn default() -> Self {
         Self {
-            sources: cfg!(feature = "user-qml"),
+            sources: cfg!(feature = "user-qml-module"),
             files: FILE_KINDS.iter().map(|&kind| kind.to_owned()).collect(),
             root: "Main".to_owned(),
             shake: Shake::None,
@@ -387,6 +537,9 @@ impl Default for Options {
             styles: Vec::new(),
             crates: Vec::new(),
             linked: None,
+            strip_docs: None,
+            locales: None,
+            subset: Vec::new(),
             loaded: Vec::new(),
         }
     }
@@ -455,7 +608,8 @@ impl Options {
         self
     }
 
-    /// A build that shakes keeps the files (`pages/*.qml`) and the types
+    /// A build that shakes keeps the files (`pages/*.qml`, `img/*.png`,
+    /// a module's file by its `qrc:` address) and the types
     /// (`QtQuick.Canvas`, `QtQuick.*`) `pattern` names, where `*` stands
     /// for any run of characters, whatever reaches them: what a value
     /// computed while the program runs names.
@@ -523,6 +677,67 @@ impl Options {
         self.linking(on)
     }
 
+    /// The pack drops the files' `///` descriptions (docs/DIALECT.md §4.26):
+    /// nothing that runs reads them, and the code compiled ahead of time
+    /// for a file is the same with them or without. A shaken pack drops
+    /// them unless told [`keeping_docs`](Self::keeping_docs); a pack with
+    /// its sources never does, as its users' tools read them.
+    #[must_use]
+    pub fn stripping_docs(mut self) -> Self {
+        self.strip_docs = Some(true);
+        self
+    }
+
+    /// The pack carries the files' descriptions, shaken or not: a program
+    /// that shows them (an inspector's).
+    #[must_use]
+    pub fn keeping_docs(mut self) -> Self {
+        self.strip_docs = Some(false);
+        self
+    }
+
+    /// A build that shakes carries the catalogues of `locales` (`de`,
+    /// `pt_BR`) alone, and lists the others as left out: the program says
+    /// so when its UI language would use one. A locale ships its
+    /// language's catalogue as well (`de_AT` ships `de`, which it falls
+    /// back to), and a language its locales' (`de` ships `de_AT`). Case,
+    /// and `-` against `_`, do not count. A catalogue that names no
+    /// language is carried whatever its build ships. A build that does not
+    /// shake carries every language, as a user's edit may switch to any.
+    #[must_use]
+    pub fn with_locales<S: Into<String>>(mut self, locales: impl IntoIterator<Item = S>) -> Self {
+        self.locales
+            .get_or_insert_with(BTreeSet::new)
+            .extend(locales.into_iter().map(Into::into));
+        self
+    }
+
+    /// A build that shakes cuts each font it carries that `pattern` names
+    /// (`fonts/icons.ttf`, `fonts/*.ttf`; `*` stands for any run of
+    /// characters) down to the glyphs of the characters its QML, its
+    /// scripts and its catalogues write out, with printable ASCII and the
+    /// no-break space, which formatted numbers and dates are made of. The
+    /// glyph ids stay, so the font's other tables are kept as they are; a
+    /// character left out falls back to another face. Meant for an icon
+    /// font, of which a program shows a few glyphs: text a user types,
+    /// or text read while the program runs (a file, the network), may be
+    /// in characters the build never saw. A font whose glyphs may be drawn
+    /// other than by their characters (substitution, colour layers,
+    /// variations), one whose outlines are not TrueType, and every one when
+    /// the program makes a character from its number
+    /// (`String.fromCodePoint`), is kept whole, and [`fonts`](Self::fonts)
+    /// says why.
+    #[must_use]
+    pub fn subsetting_font(mut self, pattern: impl Into<String>) -> Self {
+        self.subset.push(pattern.into());
+        self
+    }
+
+    /// Whether a pack, `shaken` or not, drops the files' descriptions.
+    fn strips_docs(&self, shaken: bool) -> bool {
+        !self.sources && self.strip_docs.unwrap_or(shaken)
+    }
+
     /// The dependencies of the runtime a program built from `reach` needs
     /// (docs/research/14-tree-shaking.md §5): what the QML reaches needs,
     /// and what the types the build keeps besides need, those of every
@@ -545,6 +760,11 @@ impl Options {
             {
                 needs.insert(need);
             }
+        }
+        // A font a keep pattern names is carried whatever names it, and
+        // one packed as WOFF is read only with its reader.
+        if self.keep.iter().any(|pattern| reach::is_woff_file(pattern)) {
+            needs.insert(Need::Woff);
         }
         needs
     }
@@ -588,13 +808,59 @@ impl Options {
     /// [`ljos_controls::BUILT_CONF`], where its controls read it as it
     /// starts. Prints nothing for Cargo.
     pub fn pack(&self, source: &MapSource, dirs: &[&Path]) -> Result<Vec<u8>, BuildError> {
+        self.pack_with(source, dirs, None, false)
+    }
+
+    /// [`pack`](Self::pack), leaving out of the files it carries those
+    /// nothing `reach` reaches names, when there is a `reach`, and the
+    /// descriptions when this build drops them from a pack `shaken` or not.
+    fn pack_with(
+        &self,
+        source: &MapSource,
+        dirs: &[&Path],
+        reach: Option<&Reach>,
+        shaken: bool,
+    ) -> Result<Vec<u8>, BuildError> {
+        use ljos_engine::ComponentSource as _;
+
         let trailer = if self.sources {
             sources_of(dirs, self.controls_style(dirs)).encode(true)
         } else {
             Vec::new()
         };
         let mut source = source.clone();
-        self.carry(&mut source, dirs)?;
+        self.carry(&mut source, dirs, reach)?;
+        // A pack with its sources is never shaken: what its users write
+        // may show any text in any language.
+        let shaking = shaken && !self.sources;
+        let (_, characters) = catalogs::carry(
+            &mut source,
+            dirs,
+            &catalogs::Shaking {
+                reach: reach.filter(|_| shaking),
+                locales: self.locales.as_ref().filter(|_| shaking),
+            },
+        )?;
+        if let (true, Some(reach)) = (shaking, reach) {
+            fonts::subset(&mut source, &self.subset, reach, characters);
+        }
+        if self.strips_docs(shaken) {
+            let described: Vec<String> = source
+                .keys()
+                .filter(|key| source.load(key).is_some_and(|file| !file.docs.is_empty()))
+                .map(str::to_owned)
+                .collect();
+            for key in described {
+                let Some(file) = source.load(&key) else {
+                    continue;
+                };
+                let mut file = (*file).clone();
+                file.strip_docs();
+                // Its bytecode, if any, goes with the file it was made for.
+                source.remove(&key);
+                source.insert(key, file);
+            }
+        }
         source
             .to_pack_with_trailer(&trailer)
             .map_err(BuildError::Pack)
@@ -606,17 +872,76 @@ impl Options {
     /// it is told it was left out, not that it is not there. Kept all the
     /// same are the files a keep pattern names ([`keeping`](Self::keeping)),
     /// tests (`tst_*`) and the files the compiler writes for a module.
-    /// With no root every file is one, and none is left out.
+    ///
+    /// It leaves out as well the files it would carry (pictures, fonts,
+    /// models, a module's `RESOURCES`) that nothing reached names
+    /// ([`carried_files`](Self::carried_files) says which): the pack lists
+    /// them, and the program that runs it says a picture of them it is
+    /// asked for was left out. A file is named by a url written in the QML
+    /// or a script reached (`source: "img/sun.png"`, `Qt.resolvedUrl`, a
+    /// url made from `import.meta.url`), which names the file beside the
+    /// one that wrote it, by any string written in them that ends a file's
+    /// path (`icons/sun.png` in a list or a script's variable), by a file
+    /// kept that names it (a model's buffers and textures), or by a keep
+    /// pattern; a picture also by its name without its suffix or at a
+    /// scale (`sun@2x.png`). A path computed while the program runs keeps
+    /// what the parts of it written out bound (`"img/" + name + ".png"`
+    /// keeps `img/*.png`); one with nothing written out names nothing. A
+    /// module's `RESOURCES` file of a kind the build does not take (a
+    /// `.conf`) is kept whatever names it.
+    ///
+    /// Of the files it keeps, it leaves out what nothing reached uses
+    /// ([`dead_code`](Self::dead_code) says what): the inline components
+    /// nothing reaches, each still in its file by its name with nothing in
+    /// it, and of a TypeScript module the exports nothing reads, with the
+    /// functions only they name. A module nothing reads anything of is
+    /// not run (docs/DIALECT.md §4.4). Kept whole are the files a keep
+    /// pattern names, tests and the files the compiler writes, and the
+    /// modules any of them imports. An inline component left out is made
+    /// empty, with no message, if something the reach did not see makes
+    /// it: unlike a file left out, it does not say it was. And it drops
+    /// the files' descriptions unless told
+    /// [`keeping_docs`](Self::keeping_docs).
+    ///
+    /// With no root every file is one, and none is left out; nor is
+    /// anything from a pack that carries its sources
+    /// ([`with_sources`](Self::with_sources)), or by a build that does not
+    /// shake ([`Shake::None`], the default), as
+    /// [`dead_code`](Self::dead_code) and
+    /// [`carried_files`](Self::carried_files) say of it. A build that does
+    /// not shake packs what [`pack`](Self::pack) does, its descriptions
+    /// with it unless told [`stripping_docs`](Self::stripping_docs).
     pub fn pack_reached(
         &self,
         source: &MapSource,
         dirs: &[&Path],
         reach: &Reach,
     ) -> Result<Vec<u8>, BuildError> {
+        self.pack_shaken(source, dirs, reach).map(|(pack, _)| pack)
+    }
+
+    /// [`pack_reached`](Self::pack_reached), with what it dropped.
+    fn pack_shaken(
+        &self,
+        source: &MapSource,
+        dirs: &[&Path],
+        reach: &Reach,
+    ) -> Result<(Vec<u8>, DeadCode), BuildError> {
         use ljos_engine::ComponentSource as _;
 
+        // A pack that carries its sources is a program's that links the
+        // compiler, whose users may give it QML that names any file, type,
+        // component or export (ARCHITECTURE.md goal 1): it is never shaken.
+        if self.sources {
+            return Ok((self.pack(source, dirs)?, DeadCode::Kept));
+        }
+        // A build that does not shake packs what `write_pack` packs for it,
+        // descriptions and all unless told to drop them.
+        if self.shake() == Shake::None {
+            return Ok((self.pack(source, dirs)?, DeadCode::Kept));
+        }
         if reach.root.is_none() {
-            return self.pack(source, dirs);
+            return Ok((self.pack_with(source, dirs, None, true)?, DeadCode::Kept));
         }
         // Not `reach.unreached`: that leaves out what a computed address
         // may name, which a build that shakes leaves out unless it is kept.
@@ -625,11 +950,7 @@ impl Options {
             .filter_map(|key| {
                 let file = source.load(key)?;
                 let name = file.dialect.file_name(key);
-                let base = name.rsplit('/').next().unwrap_or(&name);
-                let kept = reach.files.contains(&name)
-                    || base.starts_with("tst_")
-                    || ljos_compiler::is_generated(key)
-                    || self.keep.iter().any(|keep| reach::matches(keep, &name));
+                let kept = reach.files.contains(&name) || self.kept_whole(key, &name);
                 (!kept).then(|| (key.to_owned(), file.dialect))
             })
             .collect();
@@ -638,11 +959,234 @@ impl Options {
             source.remove(&key);
             source.insert_failure_as(key, dialect, ljos_engine::LEFT_OUT);
         }
-        self.pack(&source, dirs)
+        let dead = self.shake_code(&mut source, reach);
+        Ok((self.pack_with(&source, dirs, Some(reach), true)?, dead))
     }
 
-    /// Puts the files under `dirs` this build carries into `source`.
-    fn carry(&self, source: &mut MapSource, dirs: &[&Path]) -> Result<(), BuildError> {
+    /// Whether a build that shakes keeps the file `key` (`name` with its
+    /// extension) and all of it whatever reaches it: a test, a file the
+    /// compiler writes for a module, a file a keep pattern names.
+    fn kept_whole(&self, key: &str, name: &str) -> bool {
+        let base = name.rsplit('/').next().unwrap_or(name);
+        base.starts_with("tst_")
+            || ljos_compiler::is_generated(key)
+            || self.keep.iter().any(|keep| reach::matches(keep, name))
+    }
+
+    /// What a pack built for `reach` leaves out of the files it carries:
+    /// nothing when the build does not shake or `reach` has no root, else
+    /// what [`pack_reached`](Self::pack_reached) drops. What a build's
+    /// report prints.
+    pub fn dead_code(&self, source: &MapSource, reach: &Reach) -> DeadCode {
+        if self.shake() == Shake::None || reach.root.is_none() {
+            return DeadCode::Kept;
+        }
+        let mut source = source.clone();
+        self.shake_code(&mut source, reach)
+    }
+
+    /// Leaves out of the files of `source` that `reach` reaches what
+    /// nothing reached uses ([`pack_reached`](Self::pack_reached)), and
+    /// says what.
+    fn shake_code(&self, source: &mut MapSource, reach: &Reach) -> DeadCode {
+        use ljos_compiler::prune::{self, Pruned};
+        use ljos_engine::ComponentSource as _;
+
+        let keys: Vec<String> = source.keys().map(str::to_owned).collect();
+        let mut shaken = Vec::new();
+        // Of the modules, those a file kept whole imports: anything in
+        // them may be read, which the pass did not follow.
+        let mut whole = BTreeSet::new();
+        for key in keys {
+            let Some(file) = source.load(&key) else {
+                continue;
+            };
+            let name = file.dialect.file_name(&key);
+            if self.kept_whole(&key, &name) {
+                whole.extend(file.scripts.iter().map(|script| script.key.clone()));
+            } else if reach.files.contains(&name) {
+                shaken.push((key, name));
+            }
+        }
+        let mut components: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
+        let mut exports: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
+        let mut skipped = BTreeSet::new();
+        for (key, name) in shaken {
+            let Some(file) = source.load(&key) else {
+                continue;
+            };
+            let mut file = (*file).clone();
+            let unreached: BTreeSet<String> = reach
+                .inline
+                .get(&name)
+                .into_iter()
+                .flatten()
+                .filter(|inline| !inline.reached)
+                .map(|inline| inline.name.clone())
+                .collect();
+            let hollowed = prune::hollow_components(&mut file, &unreached);
+            let mut changed = !hollowed.is_empty();
+            if changed {
+                components.entry(name).or_default().extend(hollowed);
+            }
+            for script in &mut file.scripts {
+                // A module the pass did not record is one it could not
+                // follow: everything in it may be read.
+                let Some(read) = reach.scripts.get(&script.key) else {
+                    continue;
+                };
+                if whole.contains(&script.key) {
+                    continue;
+                }
+                match prune::prune_module(script, read) {
+                    Some(Pruned::Skipped) => {
+                        skipped.insert(script.key.clone());
+                    }
+                    Some(Pruned::Exports(names)) => {
+                        exports.entry(script.key.clone()).or_default().extend(names);
+                    }
+                    _ => continue,
+                }
+                changed = true;
+            }
+            if changed {
+                // Its bytecode, if any, goes with the file it was made for.
+                source.remove(&key);
+                source.insert(key, file);
+            }
+        }
+        DeadCode::Dropped {
+            components,
+            exports,
+            skipped,
+        }
+    }
+
+    /// What a pack built from `dirs` for `reach` carries of the files
+    /// under them: every one when the build does not shake or `reach` has
+    /// no root, else those [`pack_reached`](Self::pack_reached) keeps, with
+    /// those it leaves out. What a build's report prints.
+    pub fn carried_files(&self, dirs: &[&Path], reach: &Reach) -> Result<CarriedFiles, BuildError> {
+        if self.shake() == Shake::None || reach.root.is_none() {
+            return Ok(CarriedFiles::Every);
+        }
+        let Gathered { carried, addresses } = self.gather(dirs)?;
+        let left_out = self.left_out(&carried, &addresses, reach);
+        let carried = carried
+            .into_keys()
+            .filter(|key| !left_out.contains(key))
+            .collect();
+        Ok(CarriedFiles::Reached { carried, left_out })
+    }
+
+    /// What a pack built from `dirs` for `reach` carries of the catalogues
+    /// in their `i18n` directories: every message of every language when
+    /// the build does not shake, else the messages `reach` reaches (every
+    /// one when it translates a text it cannot name, or has no root), of
+    /// the languages [`with_locales`](Self::with_locales) names. What a
+    /// build's report prints.
+    pub fn catalogues(&self, dirs: &[&Path], reach: &Reach) -> Result<Catalogues, BuildError> {
+        let shaking = self.shake() != Shake::None;
+        let shaking = catalogs::Shaking {
+            reach: (shaking && reach.root.is_some()).then_some(reach),
+            locales: self.locales.as_ref().filter(|_| shaking),
+        };
+        let mut scratch = MapSource::new();
+        catalogs::carry(&mut scratch, dirs, &shaking).map(|(catalogues, _)| catalogues)
+    }
+
+    /// What a pack built from `dirs` for `reach` does to the fonts
+    /// [`subsetting_font`](Self::subsetting_font) names: nothing when the
+    /// build does not shake or `reach` has no root, else what
+    /// [`pack_reached`](Self::pack_reached) cuts, and what it keeps whole
+    /// and why. What a build's report prints.
+    pub fn fonts(&self, dirs: &[&Path], reach: &Reach) -> Result<Fonts, BuildError> {
+        if self.shake() == Shake::None || reach.root.is_none() || self.subset.is_empty() {
+            return Ok(Fonts::default());
+        }
+        let mut scratch = MapSource::new();
+        self.carry(&mut scratch, dirs, Some(reach))?;
+        let shaking = catalogs::Shaking {
+            reach: Some(reach),
+            locales: self.locales.as_ref(),
+        };
+        let (_, characters) = catalogs::carry(&mut scratch, dirs, &shaking)?;
+        Ok(fonts::subset(&mut scratch, &self.subset, reach, characters))
+    }
+
+    /// Puts the files under `dirs` this build carries into `source`: of
+    /// them, those `reach` names when there is a `reach`, the others
+    /// listed as left out.
+    fn carry(
+        &self,
+        source: &mut MapSource,
+        dirs: &[&Path],
+        reach: Option<&Reach>,
+    ) -> Result<(), BuildError> {
+        let unread = |path: &Path| {
+            let path = path.to_path_buf();
+            move |source| BuildError::Read { path, source }
+        };
+        let Gathered { carried, addresses } = self.gather(dirs)?;
+        let left_out = match reach {
+            Some(reach) => self.left_out(&carried, &addresses, reach),
+            None => BTreeSet::new(),
+        };
+        for (key, (path, _)) in carried {
+            if left_out.contains(&key) {
+                source.insert_left_out_file(key);
+                continue;
+            }
+            let bytes = std::fs::read(&path).map_err(unread(&path))?;
+            source.insert_resource(key, bytes);
+        }
+        for (address, key) in addresses {
+            // The program is told a file it asks for by its address was
+            // left out, as it is one it asks for by its path.
+            if left_out.contains(&key) {
+                source.insert_left_out_file(address);
+            } else {
+                source.insert_resource_address(address, key);
+            }
+        }
+        // The program's own `qtquickcontrols2.conf`, the one its style was
+        // compiled for ([`controls_style`](Self::controls_style)), where a
+        // Qt build compiles it in: its controls read each style's settings
+        // from it as the program starts (`ljos::App`), unless
+        // `QT_QUICK_CONTROLS_CONF` names another file then. A build that
+        // shakes carries it too, as no QML names it.
+        if let Some(path) = ljos_compiler::app_conf(dirs, &self.root) {
+            let bytes = std::fs::read(&path).map_err(unread(&path))?;
+            source.insert_resource(ljos_controls::BUILT_CONF, bytes);
+        }
+        Ok(())
+    }
+
+    /// Of `carried`, what a build that shakes leaves out for `reach`
+    /// ([`assets::left_out`]).
+    fn left_out(
+        &self,
+        carried: &BTreeMap<String, (PathBuf, bool)>,
+        addresses: &BTreeMap<String, String>,
+        reach: &Reach,
+    ) -> BTreeSet<String> {
+        let may: BTreeMap<String, bool> = carried
+            .iter()
+            .map(|(key, (_, may))| (key.clone(), *may))
+            .collect();
+        // A file that cannot be read names nothing here; carrying it
+        // fails the build with why.
+        let read = |key: &str| {
+            carried
+                .get(key)
+                .and_then(|(path, _)| std::fs::read(path).ok())
+        };
+        assets::left_out(&may, addresses, reach, &self.keep, &read)
+    }
+
+    /// The files under `dirs` this build carries, before a build that
+    /// shakes leaves any out, with the `qrc:` addresses that name them.
+    fn gather(&self, dirs: &[&Path]) -> Result<Gathered, BuildError> {
         let unread = |path: &Path| {
             let path = path.to_path_buf();
             move |source| BuildError::Read { path, source }
@@ -763,23 +1307,25 @@ impl Options {
             };
             addresses.insert(address, carried_as);
         }
-        for (key, (path, _)) in carried {
-            let bytes = std::fs::read(&path).map_err(unread(&path))?;
-            source.insert_resource(key, bytes);
-        }
-        for (address, key) in addresses {
-            source.insert_resource_address(address, key);
-        }
-        // The program's own `qtquickcontrols2.conf`, the one its style was
-        // compiled for ([`controls_style`](Self::controls_style)), where a
-        // Qt build compiles it in: its controls read each style's settings
-        // from it as the program starts (`ljos::App`), unless
-        // `QT_QUICK_CONTROLS_CONF` names another file then.
-        if let Some(path) = ljos_compiler::app_conf(dirs, &self.root) {
-            let bytes = std::fs::read(&path).map_err(unread(&path))?;
-            source.insert_resource(ljos_controls::BUILT_CONF, bytes);
-        }
-        Ok(())
+        // A build that shakes may leave out a file of the kinds it takes,
+        // those QML loads: one a module's build lists of another kind (a
+        // `.conf`) is read by what the pass does not read, and one carried
+        // under its address in place of an earlier directory's file of its
+        // path is loaded by an address that file may share.
+        let carried = carried
+            .into_iter()
+            .map(|(key, (path, _))| {
+                let file = key.rsplit('/').next().unwrap_or_default();
+                let may = !key.starts_with("qrc:")
+                    && file.rsplit_once('.').is_some_and(|(_, extension)| {
+                        self.files
+                            .iter()
+                            .any(|kind| extension.eq_ignore_ascii_case(kind))
+                    });
+                (key, (path, may))
+            })
+            .collect();
+        Ok(Gathered { carried, addresses })
     }
 
     /// See [`compile_dirs`].
@@ -812,8 +1358,8 @@ impl Options {
             register,
             self.controls_style(dirs),
         )?;
-        let pack = self.write_pack(&source, dirs, &engine, &oracle, out)?;
-        write_rust(&pack, &oracle, &out.with_extension("rs"))
+        let (pack, dead) = self.write_pack(&source, dirs, &engine, &oracle, out)?;
+        write_rust(&pack, &dead, &oracle, &out.with_extension("rs"))
     }
 
     /// See [`compile_dirs_with_types`].
@@ -846,12 +1392,13 @@ impl Options {
             &self.compiled_against(),
             self.controls_style(dirs),
         )?;
-        let pack = self.write_pack(&source, dirs, &engine, &oracle, out)?;
-        write_rust(&pack, &oracle, &out.with_extension("rs"))
+        let (pack, dead) = self.write_pack(&source, dirs, &engine, &oracle, out)?;
+        write_rust(&pack, &dead, &oracle, &out.with_extension("rs"))
     }
 
     /// Writes the pack `out`, its reach ([`reach_path`]) and its
-    /// registration ([`modules_path`]). `engine` has every module the QML
+    /// registration ([`modules_path`]), and hands back the pack's files
+    /// with what it dropped of them. `engine` has every module the QML
     /// was compiled against.
     fn write_pack(
         &self,
@@ -860,10 +1407,10 @@ impl Options {
         engine: &Engine,
         oracle: &EngineOracle,
         out: &Path,
-    ) -> Result<MapSource, BuildError> {
+    ) -> Result<(MapSource, DeadCode), BuildError> {
         let reach = self.reach(source, dirs, oracle);
         let shake = self.shake();
-        let pack = if shake == Shake::None {
+        let (pack, dead) = if shake == Shake::None {
             // Not an error: a small build that does not shake may leave them
             // out on purpose. But nothing else would say that what it loads
             // at run time may need them.
@@ -880,7 +1427,7 @@ impl Options {
                     );
                 }
             }
-            self.pack(source, dirs)?
+            (self.pack(source, dirs)?, DeadCode::Kept)
         } else {
             let names: Vec<String> = reach
                 .unresolved
@@ -900,7 +1447,7 @@ impl Options {
                     return Err(BuildError::Needs { needs });
                 }
             }
-            self.pack_reached(source, dirs, &reach)?
+            self.pack_shaken(source, dirs, &reach)?
         };
         let packed = write_pack(&pack, out)?;
         let path = reach_path(out);
@@ -937,7 +1484,7 @@ impl Options {
                 .registration
                 .modules_rs_with(&self.crates, packs.as_ref()),
         )?;
-        Ok(packed)
+        Ok((packed, dead))
     }
 
     /// The QML under `dirs` compiled as this build compiles it, for its
@@ -1103,24 +1650,21 @@ impl Options {
         if found.root.is_none() || self.keep.is_empty() {
             return found;
         }
+        // Each kept file's root is walked, even of a file the reach has:
+        // reaching one of its inline components walks none of what its
+        // root makes, which a computed address may load. What only that
+        // root makes of another file's inline components is kept.
+        // DECISION: a walk per kept file, as before; one already reached
+        // costs a walk it did not before.
         let kept: Vec<&str> = compiled
             .iter()
             .filter(|(key, file)| {
                 let name = file.dialect.file_name(key);
-                !found.files.contains(&name)
-                    && self.keep.iter().any(|keep| reach::matches(keep, &name))
+                *key != self.root && self.keep.iter().any(|keep| reach::matches(keep, &name))
             })
             .map(|(key, _)| key.as_str())
             .collect();
         for key in kept {
-            // Reached by now from another kept file: nothing new.
-            let name = files
-                .iter()
-                .find(|file| file.key == key)
-                .map(|file| file.compiled.dialect.file_name(key));
-            if name.is_some_and(|name| found.files.contains(&name)) {
-                continue;
-            }
             merge(&mut found, reach::analyse(&files, Some(key), oracle).reach);
         }
         found
@@ -1147,17 +1691,34 @@ fn merge(into: &mut Reach, from: Reach) {
         into.modules.entry(module).or_default().extend(names);
     }
     into.files.extend(from.files);
+    // An inline component either reach reaches is reached: the pack
+    // leaves out those neither does.
     for (file, inline) in from.inline {
-        into.inline.entry(file).or_insert(inline);
+        let have = into.inline.entry(file).or_default();
+        for component in inline {
+            match have.iter_mut().find(|had| had.name == component.name) {
+                Some(had) => had.reached |= component.reached,
+                None => have.push(component),
+            }
+        }
     }
     for (script, names) in from.scripts {
         into.scripts.entry(script).or_default().extend(names);
     }
     into.assets.extend(from.assets);
+    into.named.extend(from.named);
     into.needs.extend(from.needs);
     for (context, texts) in from.strings {
         into.strings.entry(context).or_default().extend(texts);
     }
+    into.translating.extend(from.translating);
+    // Each character once, in code point order, as the pass writes them.
+    let characters: BTreeSet<char> = into
+        .characters
+        .chars()
+        .chain(from.characters.chars())
+        .collect();
+    into.characters = characters.into_iter().collect();
     into.stood_in.extend(from.stood_in);
     for (file, names) in from.unresolved {
         into.unresolved.entry(file).or_default().extend(names);
@@ -1339,20 +1900,42 @@ pub struct CompiledFile {
 
 const RUNTIME: &str = "::ljos::aot";
 
+/// Compiles the files of `source` to Rust as `out`. An expression of a
+/// component `dead` says the pack dropped has no Rust, and is neither
+/// compiled nor reported refused: nothing runs it.
 fn write_rust(
     source: &MapSource,
+    dead: &DeadCode,
     oracle: &EngineOracle,
     out: &Path,
 ) -> Result<Vec<CompiledFile>, BuildError> {
     use ljos_engine::ComponentSource as _;
 
     let mut generated = Vec::new();
+    // By file, of each expression, whether it is of a component dropped.
+    let mut dropped: Vec<Vec<bool>> = Vec::new();
     for key in source.keys() {
         if let Some(file) = source.load(key) {
+            let left_out: Vec<bool> = dead
+                .components_of(&file.dialect.file_name(key))
+                .map(|names| {
+                    let within = ljos_compiler::prune::written_in(&file, names);
+                    file.exprs
+                        .iter()
+                        .map(|e| {
+                            within
+                                .get(e.scope.component.index())
+                                .copied()
+                                .unwrap_or(false)
+                        })
+                        .collect()
+                })
+                .unwrap_or_default();
             generated.push((
                 key.to_owned(),
-                ljos_compiler::aot::generate(&file, oracle, RUNTIME),
+                ljos_compiler::aot::generate_without(&file, oracle, RUNTIME, &left_out),
             ));
+            dropped.push(left_out);
         }
     }
     let named: Vec<(&str, &ljos_aot::Generated)> =
@@ -1364,13 +1947,15 @@ fn write_rust(
     })?;
     Ok(generated
         .iter()
-        .map(|(key, g)| CompiledFile {
+        .zip(&dropped)
+        .map(|((key, g), dropped)| CompiledFile {
             key: key.clone(),
             compiled: g.compiled(),
             refused: g
                 .outcomes
                 .iter()
                 .enumerate()
+                .filter(|&(i, _)| !dropped.get(i).copied().unwrap_or(false))
                 .filter_map(|(i, o)| match o {
                     ljos_aot::Outcome::Refused(why) => Some((i as u32, why.to_string())),
                     ljos_aot::Outcome::Compiled => None,

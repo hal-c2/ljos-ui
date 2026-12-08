@@ -75,6 +75,7 @@ mod press_and_hold;
 mod rectangle;
 mod rectangular_shadow;
 pub mod registration;
+pub mod reload_state;
 mod repeater;
 mod reread;
 pub mod roots;

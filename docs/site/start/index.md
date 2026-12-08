@@ -26,8 +26,9 @@ You write the interface declaratively in `.ljos` files, script it in TypeScript,
 
 An app built with Ljós can let the people who use it replace its whole interface. The app and its plugins keep the state and do the work, and contribute their pieces to named `Slot`s. A shell file lays those slots out. The app ships its own, and a `ShellLoader` shows the user's `shell.ljos` in its place:
 
-```qml group=shell
+```ljos group=shell
 import Ljos.Ui
+import Ljos.Core
 import Ljos.Blocks
 
 Item {
@@ -45,7 +46,7 @@ Item {
         slot: "status"
         Text {
             color: palette.windowText
-            text: shell.error === "" ? "Showing the user's shell" : `Showing the app's shell: ${shell.error}`
+            text: shell.error === "" ? t`Showing the user's shell` : t`Showing the app's shell: ${shell.error}`
         }
     }
 }
@@ -53,7 +54,7 @@ Item {
 
 The app's own `AppShell.ljos` puts the status line at the top:
 
-```qml file=AppShell.ljos group=shell
+```ljos file=AppShell.ljos group=shell
 import Ljos.Layout
 import Ljos.Blocks
 
@@ -66,7 +67,7 @@ Column {
 
 The user's `shell.ljos` puts it in the middle of a tinted page:
 
-```qml file=shell.ljos group=shell
+```ljos file=shell.ljos group=shell
 import Ljos.Ui
 import Ljos.Layout
 import Ljos.Blocks
@@ -99,14 +100,15 @@ export function only(tag: Tag): number {
 }
 ```
 
-```qml group=filter
+```ljos group=filter
 import Ljos.Ui
+import Ljos.Core
 import "filter.ts" as Logic
 
 Text {
     color: palette.windowText
     property int shown: Logic.only("b")
-    text: `Logic.only("b") is ${shown}`
+    text: t`Logic.only("b") is ${shown}`
 }
 ```
 
@@ -129,13 +131,13 @@ An application at rest runs nothing. The UI thread sleeps until input, a running
 
 ### Accessibility
 
-Interactive controls expose their role and accessible name through AccessKit, and the same tree drives screen readers, Gherkin behaviour tests and the MCP inspector. `ljos check` and `qml_lint` audit your source for unnamed interactive items, pointer-only focus traps, contrast and motion rules, and untranslated strings.
+Interactive controls expose their role and accessible name through AccessKit, and the same tree drives screen readers, Gherkin behaviour tests and the MCP inspector. `ljos check` and `qml_lint` audit your source for unnamed interactive items, pointer-only focus traps, contrast and motion rules, and untranslated strings, and `ljos audit` checks the drawn scene across a matrix of colour scheme, contrast, text size and window size.
 
 ### Bring existing QML
 
 An app you already have in QML is a place to start: it runs on Ljós as it is written, and `ljos migrate` rewrites it in Ljós's own API. A label in a frame comes out as:
 
-```qml
+```ljos
 import Ljos.Ui
 
 Rectangle {
@@ -158,7 +160,7 @@ Rectangle {
 
 ### Rust native types
 
-You can expose Rust structs to QML by deriving `LjosObject` and marking methods and signals with `#[ljos_impl]`. Properties declared with `#[ljos(notify)]` participate in the QML binding graph, and `#[ljos(invokable)]` methods can be called directly from QML handlers. You register your types into a module on an `Engine` with `ljos::module!`:
+You can expose Rust structs to your `.ljos` (and `.qml`) files by deriving `LjosObject` and marking methods and signals with `#[ljos_impl]`. Properties declared with `#[ljos(notify)]` participate in the binding graph, and `#[ljos(invokable)]` methods can be called directly from handlers. You register your types into a module on an `Engine` with `ljos::module!`:
 
 ```rust
 use ljos::prelude::*;
@@ -198,4 +200,4 @@ pub fn register(engine: &Engine) {
 - [Let users replace the shell](./your-own-shell.md)
 - [Install Ljós](./install.md)
 - [Your first app](./first-app.md)
-- [Language overview](../language/overview.md)
+- [The Ljós language](../language/overview.md)

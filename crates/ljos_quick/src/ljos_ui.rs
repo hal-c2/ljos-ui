@@ -33,12 +33,13 @@ use crate::shapes::{
 use crate::transform::{Rotation, Scale, Translate};
 use crate::{
     Accessible, Animation, Behavior, ColorAnimation, DoubleValidator, Drag, DragHandler, DropArea,
-    Easing, Flickable, FontMetrics, FrameAnimation, Gradient, GradientStop, GridView, HoverHandler,
-    Image, IntValidator, Item, LayoutMirroring, ListView, Loader, MouseArea, NumberAnimation,
-    ParallelAnimation, PathView, PauseAnimation, PointHandler, PropertyAction, PropertyAnimation,
-    PropertyChanges, Rectangle, RegularExpressionValidator, Repeater, RotationAnimation,
-    ScriptAction, SequentialAnimation, SmoothedAnimation, SpringAnimation, State, TapHandler, Text,
-    TextEdit, TextInput, TextMetrics, Transition, ViewTransition, WheelHandler, focus, keys,
+    Easing, Flickable, FontMetrics, FrameAnimation, Gradient, GradientStop, GridMesh, GridView,
+    HoverHandler, Image, IntValidator, Item, LayoutMirroring, ListView, Loader, MouseArea,
+    NumberAnimation, ParallelAnimation, PathView, PauseAnimation, PointHandler, PropertyAction,
+    PropertyAnimation, PropertyChanges, Rectangle, RegularExpressionValidator, Repeater,
+    RotationAnimation, ScriptAction, SequentialAnimation, ShaderEffect, ShaderEffectSource,
+    SmoothedAnimation, SpringAnimation, State, TapHandler, Text, TextEdit, TextInput, TextMetrics,
+    Transition, ViewTransition, WheelHandler, focus, keys,
 };
 
 /// The module's name, as a file imports it.
@@ -343,6 +344,18 @@ pub(crate) fn register_canvas(engine: &Engine) {
 pub(crate) fn register_effects(engine: &Engine) {
     engine.register_module(ljos_engine::module!("Ljos.Ui" 1.0 => [
         RectangularShadow, MultiEffect, BackdropEffect, BackdropGroup,
+    ]));
+}
+
+/// Qt's shader items, as they are (docs/DIALECT.md §4.14): a
+/// `ShaderEffect`'s properties are its shaders' uniforms, and its `status`
+/// and `log` say whether they compiled, which is what a file reads to put
+/// something else in its place. A `ShaderEffectSource` is the picture a
+/// shader reads of an item, and a `GridMesh` the cells a vertex shader
+/// bends.
+pub(crate) fn register_shader_effect(engine: &Engine) {
+    engine.register_module(ljos_engine::module!("Ljos.Ui" 1.0 => [
+        ShaderEffect, ShaderEffectSource, GridMesh,
     ]));
 }
 
@@ -700,6 +713,16 @@ mod tests {
             let ours = engine.lookup_type(MODULE, name).expect(name);
             let qt = engine.lookup_type("QtQuick.Effects", name).expect(name);
             assert!(ours.inherits(native) && qt.inherits(native), "{name}");
+        }
+        for (name, native) in [
+            ("ShaderEffect", ShaderEffect::static_meta()),
+            ("ShaderEffectSource", ShaderEffectSource::static_meta()),
+            ("GridMesh", GridMesh::static_meta()),
+        ] {
+            let ours = engine.lookup_type(MODULE, name).expect(name);
+            let qt = engine.lookup_type("QtQuick", name).expect(name);
+            assert!(MetaRef::ptr_eq(&ours, &qt), "{name}");
+            assert!(ours.inherits(native), "{name}");
         }
         // The motion a user prefers is an enum of Ljos.Ui beside the
         // contrast, though Qt 6.11's `Qt` has no such enum.

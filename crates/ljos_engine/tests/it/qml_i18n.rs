@@ -390,3 +390,20 @@ Item { property string s: "plain".arg("a", "b") }
         "{warnings:?}"
     );
 }
+
+#[test]
+fn a_language_whose_catalogue_the_build_left_out_is_warned_of_once() {
+    let h = engine();
+    let e = &h.engine;
+    e.set_left_out_catalogs(["de".to_owned(), "fr".to_owned()]);
+    assert!(e.take_warnings().is_empty(), "English needs neither");
+    e.set_ui_language("de_AT");
+    let warnings = e.take_warnings();
+    assert_eq!(
+        warnings,
+        ["the catalogue of `de` was left out of this build: build it with --locale de to keep it"]
+    );
+    e.set_ui_language("en");
+    e.set_ui_language("de");
+    assert!(e.take_warnings().is_empty(), "said once");
+}

@@ -6,11 +6,11 @@ order: 6
 ---
 # Shapes, gradients, canvas and effects
 
-Use `Shape` (`QtQuick.Shapes`) and `VectorImage` (`QtQuick.VectorImage`) for vector paths and SVG drawings, `Canvas` for 2D scripted drawing, `Gradient` and `ShapeGradient` for colour transitions, `RectangularShadow` and `MultiEffect` (`QtQuick.Effects`) for shadows, blurs and masks, `ShaderEffect` for custom GLSL shaders, and `ParticleSystem` (`QtQuick.Particles`) for particle emitters.
+Use `Shape` for vector paths, `Canvas` for 2D scripted drawing, `Gradient` and `ShapeGradient` for colour transitions, and `RectangularShadow` and `MultiEffect` for shadows, blurs and masks, all from `Ljos.Ui`. For SVG drawings use `VectorImage` from `QtQuick.VectorImage`, for custom GLSL shaders use `ShaderEffect` from `QtQuick`, and for particle emitters use `ParticleSystem` from `QtQuick.Particles` (Qt's QML; none of the three has a `Ljos.Ui` home yet).
 
 ## Shape, ShapePath and path elements
 
-Import `QtQuick.Shapes` to draw vector paths inside a `Shape`. A `Shape` paints its `ShapePath` children in declaration order (later paths paint over earlier ones) along with any regular item children. A `Shape` with no paths has zero size and an empty `boundingRect`; when given paths and no explicit size of its own, it sizes itself to the far corner of `boundingRect` (which is the path's bounds grown by half its `strokeWidth` on each side, with `ShapePath.SquareCap` reaching further than `FlatCap` or `RoundCap`). Paths are still painted even when they extend beyond the `Shape`'s own size.
+Import `Ljos.Ui` (`QtQuick.Shapes` in Qt's QML) to draw vector paths inside a `Shape`. A `Shape` paints its `ShapePath` children in declaration order (later paths paint over earlier ones) along with any regular item children. A `Shape` with no paths has zero size and an empty `boundingRect`; when given paths and no explicit size of its own, it sizes itself to the far corner of `boundingRect` (which is the path's bounds grown by half its `strokeWidth` on each side, with `ShapePath.SquareCap` reaching further than `FlatCap` or `RoundCap`). Paths are still painted even when they extend beyond the `Shape`'s own size.
 
 Use `containsMode` to control hit testing with `contains()`: `Shape.BoundingRectContains` (0, the default) matches any point inside the bounding rectangle, while `Shape.FillContains` (1) matches only points inside the filled paths.
 
@@ -22,7 +22,7 @@ Each `ShapePath` has defaults `fillColor: "#ffffff"`, `strokeColor: "#ffffff"` w
 
 Inside a `ShapePath` (or standalone `Path`), build geometry from `PathMove`, `PathLine`, `PathQuad`, `PathCubic`, `PathArc`, `PathAngleArc`, `PathCurve`, `PathPolyline`, `PathMultiline`, `PathRectangle` (with a corner radius clamped to half the shorter side, optionally bevelled) and `PathSvg` (which parses SVG `path` data up to the first syntax error and logs the position of any mistake).
 
-```qml
+```ljos
 import Ljos.Ui
 
 Item {
@@ -50,29 +50,44 @@ This draws a triangle filled with the palette's `highlight` colour, with a 4-uni
 
 You can fill a `Rectangle` using its `gradient` property with a `Gradient` containing `GradientStop` children (`position` and `color`). A gradient with no stops leaves the rectangle's `color` intact, a gradient with one stop paints that single colour across the whole box, and when two stops share the same position the one declared first wins. For a `ShapePath`, assign a `LinearGradient`, `RadialGradient` or `ConicalGradient` to `fillGradient` and set `spread` (`ShapeGradient.PadSpread` by default, `ReflectSpread` or `RepeatSpread`).
 
-Import `QtQuick.Effects` to add shadows, blurs and colour adjustments:
+Import `Ljos.Ui` (`QtQuick.Effects` in Qt's QML) to add shadows, blurs and colour adjustments:
 - **`RectangularShadow`**: draws a soft-edged rectangle behind sibling items placed after it. It takes its own bounds, shifts them by `offset`, grows them by `spread`, rounds them by `radius`, and blurs the edge over `blur` pixels in `color` (defaults: `blur: 10`, `spread: 0`, `radius: 0`, `color: "#000000"`, `offset: 0, 0`). <!-- check: the RectangularShadow painting rule is marked @ljos-only -->
 - **`MultiEffect`**: draws its `source` item with `brightness`, `contrast`, `saturation`, `colorization` / `colorizationColor`, `blurEnabled` / `blur` / `blurMax` / `blurMultiplier`, `shadowEnabled` (and `shadowOpacity`, `shadowBlur`, `shadowHorizontalOffset`, `shadowVerticalOffset`, `shadowColor`) and alpha masking (`maskEnabled`, `maskSource`, `maskThresholdMin`, `maskThresholdMax`, `maskInverted`). Note that `MultiEffect` does not hide its `source` item—the source is still drawn in its own place unless you hide it or use `ShaderEffectSource`. <!-- check: the MultiEffect painting rule is marked @ljos-only -->
 
-```qml
-import QtQuick
-import QtQuick.Effects
+```ljos
+import Ljos.Ui
 
 Item {
-    width: 200; height: 120
+    width: 200
+    height: 120
 
     RectangularShadow {
-        x: 50; y: 30; width: 100; height: 60
-        blur: 12; spread: 2; radius: 8
+        x: 50
+        y: 30
+        width: 100
+        height: 60
+        blur: 12
+        spread: 2
+        radius: 8
         offset.y: 4
         color: "#60000000"
     }
 
     Rectangle {
-        x: 50; y: 30; width: 100; height: 60; radius: 8
+        x: 50
+        y: 30
+        width: 100
+        height: 60
+        radius: 8
         gradient: Gradient {
-            GradientStop { position: 0; color: "#ffffff" }
-            GradientStop { position: 1; color: "#c0d8f0" }
+            GradientStop {
+                position: 0
+                color: "#ffffff"
+            }
+            GradientStop {
+                position: 1
+                color: "#c0d8f0"
+            }
         }
     }
 }
@@ -84,7 +99,7 @@ Here the `RectangularShadow` sits behind the gradient-filled `Rectangle`, shifte
 
 `Canvas` provides a 2D drawing surface driven from script. It paints once automatically when first shown, passing the dirty rectangle (the whole canvas on first paint) to `onPaint`, where you call `getContext("2d")`. After the initial paint, an idle `Canvas` does no work until you call `requestPaint()` (or `markDirty`), and whatever was drawn stays on the canvas—including when the canvas grows—until you draw over it or clear it. What `getContext` gives has no type yet, so a file that paints on a `Canvas` keeps its scripts JavaScript with `pragma Scripts: JavaScript`.
 
-```qml
+```ljos
 pragma Scripts: JavaScript
 import Ljos.Ui
 
@@ -93,7 +108,7 @@ Canvas {
     height: 80
 
     onPaint: {
-        var ctx = getContext("2d")
+        const ctx = getContext("2d")
         ctx.fillStyle = "#2060a0"
         ctx.fillRect(10, 10, 60, 40)
     }
@@ -102,7 +117,7 @@ Canvas {
 
 In a 2D canvas context, shadows default to opaque black (a blur of `0` or less is ignored), hatching patterns repeat an 8 by 8 pixel cell from the canvas origin, and `putImageData` replaces the destination pixels rather than compositing over them.
 
-To display an SVG file as scalable vector paths rather than a rasterised bitmap, import `QtQuick.VectorImage` and use `VectorImage`. Its `implicitWidth` and `implicitHeight` come from the SVG file, `fillMode` defaults to `VectorImage.Stretch` (alongside `NoResize`, `PreserveAspectFit` and `PreserveAspectCrop`), and enlarging the item keeps its edges sharp. A missing SVG file leaves the item empty and logs a warning.
+To display an SVG file as scalable vector paths rather than a rasterised bitmap, import `QtQuick.VectorImage` (Qt's QML; it has no `Ljos.Ui` home yet) and use `VectorImage`. Its `implicitWidth` and `implicitHeight` come from the SVG file, `fillMode` defaults to `VectorImage.Stretch` (alongside `NoResize`, `PreserveAspectFit` and `PreserveAspectCrop`), and enlarging the item keeps its edges sharp. A missing SVG file leaves the item empty and logs a warning.
 
 ```qml files=logo.svg
 import QtQuick
@@ -121,14 +136,14 @@ Item {
 
 ## ShaderEffect, ShaderEffectSource and particles
 
-`ShaderEffect` runs custom vertex and fragment shaders named by URL (`vertexShader`, `fragmentShader`). Any QML property you declare on the `ShaderEffect` becomes a uniform of the same name, and sampler properties accept an `Image`, a `Canvas`, a `ShaderEffectSource` or an `Item` with `layer.enabled: true`.
+`ShaderEffect` runs custom vertex and fragment shaders named by URL (`vertexShader`, `fragmentShader`). Any property you declare on the `ShaderEffect` becomes a uniform of the same name, and sampler properties accept an `Image`, a `Canvas`, a `ShaderEffectSource` or an `Item` with `layer.enabled: true`.
 
 Watch how shader files are loaded in Ljós:
 - Ljós does not read compiled `.qsb` shader containers. When you set a shader URL ending in `X.frag.qsb`, Ljós looks for `X.frag.ljsh` or compiles the GLSL 440 source file `X.frag` beside it. If neither exists, or if the shader fails to compile, `status` reports an error and `log` explains why. <!-- check: shader compilation and ShaderEffect pixel output are marked @ljos-only -->
 
 `ShaderEffectSource` captures `sourceItem` into a texture ( optionally cropped by `sourceRect` and sized by `textureSize`) and draws it stretched across itself. Even an invisible `sourceItem` appears in the captured texture; set `hideSource: true` when you want to hide the original item while showing the capture. By default `live: true` updates the capture whenever `sourceItem` changes; with `live: false`, the first capture is kept until you call `scheduleUpdate()`. <!-- check: GL-style sampling orientation, mirroring and mipmaps on ShaderEffectSource are marked @ljos-only -->
 
-Import `QtQuick.Particles` to use `ParticleSystem` (`running`, `paused`, `empty`, `start()`, `stop()`), `Emitter` and `ImageParticle` (plus directions and affectors `AngleDirection`, `PointDirection`, `TargetDirection`, `Wander`, `Age`, `EllipseShape`, `MaskShape`). A paused system or disabled `Emitter` emits no continuous particles, though calling burst on a disabled emitter still emits particles that age and die. `ImageParticle` draws particles directly without creating per-particle QML items, and Ljós seeds its particle random number generator deterministically so runs are repeatable. <!-- check: particle draw order over the emitter and painter colour multiplication are marked @ljos-only -->
+Import `QtQuick.Particles` (Qt's QML; `Ljos.Ui` has no home for the particle types yet) to use `ParticleSystem` (`running`, `paused`, `empty`, `start()`, `stop()`), `Emitter` and `ImageParticle` (plus directions and affectors `AngleDirection`, `PointDirection`, `TargetDirection`, `Wander`, `Age`, `EllipseShape`, `MaskShape`). A paused system or disabled `Emitter` emits no continuous particles, though calling burst on a disabled emitter still emits particles that age and die. `ImageParticle` draws particles directly without creating per-particle items, and Ljós seeds its particle random number generator deterministically so runs are repeatable. <!-- check: particle draw order over the emitter and painter colour multiplication are marked @ljos-only -->
 
 ## Limits and edge cases
 

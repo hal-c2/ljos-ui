@@ -334,8 +334,9 @@ fn add_beside(
         }
     }
     // As the project loaders read them: a `.d.ts` with no JavaScript file
-    // of its own beside it types nothing here either.
-    for name in ljos_compiler::declared_beside(&names) {
+    // of its own beside it types nothing here either. A directory outside
+    // the project is not its root, so a `context.d.ts` there is such a one.
+    for name in ljos_compiler::declared_beside(&names, false) {
         if let Ok(text) = std::fs::read_to_string(dir.join(name)) {
             project.add_declarations(&format!("{prefix}/{name}"), text);
         }

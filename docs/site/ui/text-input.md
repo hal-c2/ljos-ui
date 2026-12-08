@@ -23,13 +23,17 @@ Watch out for the differences between `TextInput`, `TextEdit` and `readOnly`:
 - `TextInput` cuts assigned, inserted or typed text to `maximumLength` (default `32767`), whereas `TextEdit` keeps text longer than 32,767 characters and supports multi-line wrapping via `wrapMode` (`TextEdit.NoWrap`, `TextEdit.WordWrap`, `TextEdit.WrapAnywhere`) as well as `paintedWidth` and `paintedHeight`.
 - Setting `readOnly: true` hides the cursor and blocks typed characters, Backspace, Cut and Paste, but the user can still move the cursor, select text and Copy (`Ctrl+C`), and your code can still call `insert` without recording an undo step.
 
-```qml
+```ljos
 import Ljos.Ui
+import Ljos.Core
 
 Item {
     width: 200; height: 80
 
     TextEdit {
+        Accessible.name: t`Notes`
+        activeFocusOnTab: true
+        padding: 5
         color: palette.windowText
         width: 180
         wrapMode: TextEdit.WordWrap
@@ -41,20 +45,31 @@ Item {
 
 The `TextEdit` wraps its text at word boundaries inside 180 pixels, and double-clicking selects the word under the pointer.
 
-```qml
+```ljos
 import Ljos.Ui
+import Ljos.Core
 
 Item {
     width: 200; height: 60
 
     TextInput {
         id: field
+        Accessible.name: t`Text to copy`
+        activeFocusOnTab: true
+        padding: 5
         color: palette.windowText
         width: 180
         readOnly: true
         focus: true
         text: "Copy this text"
         selectByMouse: true
+        Rectangle {
+            anchors.fill: parent
+            fill: "transparent"
+            border.color: palette.highlight
+            border.width: 2
+            visible: parent.activeFocus
+        }
     }
 
     Text {
@@ -91,14 +106,18 @@ Assigning an `IntValidator`, `DoubleValidator` or `RegularExpressionValidator` t
 - **`DoubleValidator`**: takes `bottom`, `top`, `decimals` and `notation` (`DoubleValidator.StandardNotation`, `DoubleValidator.ScientificNotation`). `decimals` limits the number of fractional digits, and in `StandardNotation` a comma is rejected as a decimal point.
 - **`RegularExpressionValidator`**: accepts strings that match the whole `regularExpression` (an empty pattern accepts everything).
 
-```qml
+```ljos
 import Ljos.Ui
+import Ljos.Core
 
 Item {
     width: 200; height: 60
 
     TextInput {
         id: field
+        Accessible.name: t`A number from 10 to 99`
+        activeFocusOnTab: true
+        padding: 5
         color: palette.windowText
         width: 180
         focus: true
@@ -128,13 +147,17 @@ Use `echoMode` to mask sensitive input while keeping the underlying `text`:
 - **`TextInput.NoEcho`**: hides everything (`displayText` is `""`, `contentWidth` is `0` and the cursor stays at `0`) while keeping `text`.
 - **`TextInput.PasswordEchoOnEdit`**: displays characters while the user is editing, and masks the field when focus leaves or when the application assigns `text`. Editing a masked field clears it and starts over.
 
-```qml
+```ljos
 import Ljos.Ui
+import Ljos.Core
 
 Item {
     width: 200; height: 40
 
     TextInput {
+        Accessible.name: t`Password`
+        activeFocusOnTab: true
+        padding: 5
         color: palette.windowText
         width: 180
         focus: true

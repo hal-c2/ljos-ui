@@ -108,6 +108,11 @@ pub enum LoadError {
     /// failure (a refused connection, a reply that was not a success).
     #[error("{0}")]
     Network(String),
+    /// A file a build that shakes left out of the program, by its path:
+    /// nothing the program reaches named it, and the path it was asked
+    /// for by was computed while it ran. Ljós's own: Qt has no such build.
+    #[error("{path} {}", ljos_engine::LEFT_OUT)]
+    LeftOut { path: String },
 }
 
 impl LoadError {

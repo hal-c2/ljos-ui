@@ -1,13 +1,13 @@
 ---
 title: Layout, content, and typography
-description: Build QML layouts that hold at every window size and up to 200 % font scale, keep text readable, and write clear interface copy.
+description: Build Ljós layouts that hold at every window size and up to 200 % font scale, keep text readable, and write clear interface copy.
 section: quality
 order: 6
 ---
 
 # Layout, content, and typography
 
-This page explains how to build QML layouts that adapt to narrow or short windows and 200 % text scaling, how to size and wrap typography without clipping, and how to write clear interface labels and empty states.
+This page explains how to build layouts that adapt to narrow or short windows and 200 % text scaling, how to size and wrap typography without clipping, and how to write clear interface labels and empty states.
 
 ## Layout principles and rules
 
@@ -34,7 +34,7 @@ A layout works only when it holds at every window size and font scale a user cho
 | `layout-shift` | Warning (runtime) | Content moves by at least `limits::LAYOUT_SHIFT_MIN_PX` after settling (within 500 ms) without user input (`limits::LAYOUT_SHIFT_INPUT_GRACE_MS`). Reserve space for status or error lines using `opacity: error !== "" ? 1 : 0` instead of toggling `visible`. |
 | `layout-stacked-scrims` | Warning (runtime) | Two modal overlays dim the window (`dim: true`) at the same time. Close the first drawer or popup before opening the second, or dim only the topmost layer. |
 | `layout-resize-handle` | Warning (runtime) | A `SplitView` handle draws nothing at rest. Give the handle a visible `Rectangle` that changes colour on `SplitHandle.hovered` and `SplitHandle.pressed`. |
-| `layout-window-controls` | Warning (runtime) | A frameless window (`Qt.FramelessWindowHint`) lacks a visible close button at the top corner within `limits::WINDOW_CONTROLS_MAX_INSET_PX`. Add a `ToolButton` named `Close` in the header `ToolBar`. |
+| `layout-window-controls` | Warning (runtime) | A frameless window (`WindowType.FramelessWindowHint`) lacks a visible close button at the top corner within `limits::WINDOW_CONTROLS_MAX_INSET_PX`. Add a `ToolButton` named `Close` in the header `ToolBar`. |
 | `layout-reflow` | Warning (runtime) | At `limits::REFLOW_WIDTH_PX` (`320 px` wide), a `ScrollView` or `Flickable` containing reading text scrolls both horizontally and vertically. Bind the label's `width` to `view.availableWidth` with `wrapMode: Text.Wrap`. |
 | `layout-misaligned` | Hint (runtime) | Stacked controls in a column have left edges differing by 1 to `limits::MISALIGN_MAX_PX`, or form fields of the same kind have inconsistent widths. Align them in a `Grid` with `Layout.fillWidth: true`. |
 | `layout-spacing-scale` | Hint (static) | A `spacing`, `margins`, or `padding` literal is not a multiple of the theme's unit, 4 px by default (for example, `7` or `13`). Round to a multiple of the unit (`8` or `12` at the default). The check says nothing where it cannot tell which unit a theme sets. |
@@ -42,8 +42,7 @@ A layout works only when it holds at every window size and font scale a user cho
 | `layout-menu-ungrouped` | Hint (static, runtime) | A `Menu` has more than `limits::MENU_MAX_UNGROUPED` (`10`) items without a `MenuSeparator` or submenu. Group related actions with `MenuSeparator {}`. |
 | `layout-nested-radius` | Hint (static) | An inner `Rectangle` filling a parent `Rectangle` has a larger literal `radius` than the outer one. Set the inner radius to the outer radius minus the margin. |
 
-```qml
-pragma Scripts: JavaScript
+```ljos
 import Ljos.Ui
 import Ljos.Controls
 import Ljos.Layout
@@ -100,7 +99,7 @@ ApplicationWindow {
         Label {
             Layout.fillWidth: true
             text: errorMessage
-            color: palette.BrightText
+            color: palette.windowText
             opacity: errorMessage !== "" ? 1 : 0
             wrapMode: Text.Wrap
         }
@@ -144,11 +143,11 @@ Never draw text smaller than `limits::TEXT_MIN_PX` (`10 px`). Keep paragraph lin
 - **`text-clipped` (Error, runtime):** Text is cut off by its container, a sibling, or the window edge at some window size or font scale up to 200 %. Let containers grow with `implicitHeight` and set `wrapMode: Text.Wrap` or `elide: Text.ElideRight`.
 - **`text-unbounded-dynamic` (Warning, static) and `text-elided-hidden` (Warning, runtime):** Any dynamic binding (`text: model.title` or `` t`…` ``) inside a width-bounded box must set `elide` or `wrapMode`. When text elides (`elide: Text.ElideRight`), expose the full string in a `ToolTip` while `truncated` is true.
 - **`text-raw-markup` (Warning, runtime):** Plain text showing raw Markdown (`**bold**`, backticks) or HTML tags (`<b>`) looks broken. Set `textFormat: Text.MarkdownText` or strip the markup.
-- **`text-too-small` (Warning, static and runtime):** Text below `10 px` (`limits::TEXT_MIN_PX`) is unreadable. To make a caption secondary, keep `font.pixelSize: 12` and mute its colour with `palette.placeholderText` while still passing `color-text-contrast`.
+- **`text-too-small` (Warning, static and runtime):** Text below `10 px` (`limits::TEXT_MIN_PX`) is unreadable. To make a caption secondary, use a smaller size (`12 px`) or a lighter weight while keeping `palette.windowText` (or `Colors.textMuted` from `Ljos.Design`) so it still passes `color-text-contrast`.
 - **`text-font-literal` (Hint, static):** Leave `font.family` unset on `Label` and `Text` items so they inherit the application and platform font.
 - **`text-line-length` (Hint, runtime):** Bound multi-line reading text (`limits::LINE_LENGTH_MIN_LINES` or more lines) to `width: Math.min(parent.width, 36 * font.pixelSize)` so lines stay under 80 characters.
 
-```qml
+```ljos
 import Ljos.Ui
 import Ljos.Core
 import Ljos.Controls
@@ -219,7 +218,7 @@ Words are the first part of an interface a user reads.
 - **`content-vague-action` (Hint, static):** Label buttons with a verb and object (`Save draft`, `Delete 3 files`), never `OK`, `Yes`, `No`, `Continue`, `Submit`, `Done`, `Go`, `Click here`, or `Proceed`.
 - **`content-menu-ellipsis` (Hint, static):** End a `MenuItem` or `Action` label with `…` (`Rename…`) when its handler opens a `Dialog`, `FileDialog`, or `Popup` for further input.
 
-```qml
+```ljos
 import Ljos.Ui
 import Ljos.Controls
 import Ljos.Layout
@@ -269,9 +268,10 @@ ApplicationWindow {
 
             Label {
                 Layout.alignment: Align.VCenter
+                Layout.fillWidth: true
                 visible: !canPublish
+                wrapMode: Text.WordWrap
                 text: t`Select at least one result to publish`
-                color: palette.placeholderText
             }
         }
     }

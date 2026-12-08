@@ -1121,7 +1121,7 @@ impl<M: Send + 'static> Desktop<M> {
             if let Some(side) = slot.painter.as_ref().and_then(Painter::max_texture_side) {
                 ljos_render::b0::set_max_texture_side(&slot.ctx, side);
             }
-            resend_font_atlas(&slot.ctx);
+            resend_textures(&slot.ctx, view_of_mut(&mut slot.view, &mut self.app));
             slot.shown.forget();
             #[cfg(feature = "mcp")]
             if slot.is_root()
@@ -2695,6 +2695,16 @@ fn log_gl_refused(engine: &Engine, why: &str) {
     );
 }
 
+/// Sends every texture a window's view draws with whole in the next pass,
+/// for a painter that has none of them, as one that takes over from the
+/// processor: the processor took every texture egui sent and dropped it.
+/// Both egui's font atlas and the renderer's own textures, made in passes
+/// before the window was drawn on the processor, are sent again.
+fn resend_textures(ctx: &egui::Context, view: &mut LjosView) {
+    resend_font_atlas(ctx);
+    view.forget_uploads();
+}
+
 /// Makes egui's font atlas again, so that it is sent whole with the next
 /// pass: a painter that was not given it, as one that drew on the
 /// processor was not, has none. egui makes its fonts again when how a
@@ -2749,6 +2759,78 @@ mod tests {
     use ljos_host::{ButtonState, PointerKind};
 
     use super::*;
+
+    /// After [`resend_textures`], the next pass sends whole every texture
+    /// it draws from, and egui's font atlas, though the painter before took
+    /// and dropped all the earlier ones (#1077).
+    #[test]
+    fn a_painter_taking_over_from_the_processor_is_sent_every_texture() {
+        use std::collections::HashSet;
+
+        let engine = Rc::new(Engine::new());
+        ljos_quick::register(&engine);
+        let root = engine
+            .create_native(ljos_quick::Item::default(), None)
+            .unwrap();
+        engine.complete(root).unwrap();
+        let text = engine
+            .create_native(ljos_quick::Text::default(), Some(root))
+            .unwrap();
+        ljos_quick::add_data(&engine, root, text).unwrap();
+        engine.complete(text).unwrap();
+        engine
+            .write_by_name(text, "text", ljos_engine::Value::string("Hello"))
+            .unwrap();
+        let mut view = LjosView::new(Rc::clone(&engine), root).unwrap();
+        let ctx = egui::Context::default();
+        let pass = |view: &mut LjosView| {
+            let input = egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(
+                    egui::Pos2::ZERO,
+                    egui::vec2(200.0, 100.0),
+                )),
+                ..Default::default()
+            };
+            let mut out = ctx.run_ui(input, |ui| {
+                view.show(ui);
+            });
+            let sent: HashSet<egui::TextureId> = out
+                .textures_delta
+                .set
+                .iter()
+                .filter(|(_, deltas)| deltas.iter().any(|d| d.pos.is_none()))
+                .map(|(id, _)| *id)
+                .collect();
+            out.textures_delta.clear();
+            let drawn: HashSet<egui::TextureId> = out
+                .shapes
+                .iter()
+                .filter_map(|cs| match &cs.shape {
+                    egui::Shape::Mesh(m) => Some(m.texture_id),
+                    _ => None,
+                })
+                .collect();
+            (sent, drawn)
+        };
+        // What the processor took.
+        let (_, drawn) = pass(&mut view);
+        assert!(
+            drawn.iter().any(|id| *id != egui::TextureId::default()),
+            "the text is drawn from the renderer's glyph atlas"
+        );
+
+        resend_textures(&ctx, &mut view);
+        let (sent, drawn) = pass(&mut view);
+        assert!(
+            sent.contains(&egui::TextureId::default()),
+            "egui's font atlas is sent again"
+        );
+        let missing: Vec<_> = drawn.difference(&sent).collect();
+        assert!(
+            missing.is_empty(),
+            "drawn from textures the new painter was never sent: {missing:?}"
+        );
+    }
 
     fn press(key: ljos_host::Key, code: &str) -> ljos_host::KeyEvent {
         ljos_host::KeyEvent {

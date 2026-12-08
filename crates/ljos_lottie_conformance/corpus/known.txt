@@ -1,0 +1,26 @@
+# Lottie files the conformance gate knows Ljós draws wrong, with why.
+# The gate fails on a failure not listed here and on a listed file that now
+# passes; `mise run lottie:conformance --update` rewrites the list and keeps
+# the reasons already written. A fix removes its line.
+lottiefiles/layers/image-layer-transform.json image-layer: image layers are not drawn
+lottiefiles/layers/image-layer.json image-layer: image layers are not drawn
+lottiefiles/layers/mask-expansion.json masks: not applied
+lottiefiles/layers/mask-multiple.json masks: not applied
+lottiefiles/layers/mask.json masks: not applied
+lottiefiles/layers/matte-above.json mattes: not applied, the matte source is hidden
+lottiefiles/layers/matte-below.json mattes: not applied, the matte source is hidden
+lottiefiles/properties/position-path-auto-orient.json auto-orient: the layer does not turn along its path
+lottiefiles/shape-modifiers/bloat.json pucker-bloat: not built, the shape is drawn unchanged
+lottiefiles/shape-modifiers/offset-path-round.json offset-path: not built, the shape is drawn unchanged
+lottiefiles/shape-modifiers/offset-path.json offset-path: not built, the shape is drawn unchanged
+lottiefiles/shape-modifiers/pucker.json pucker-bloat: not built, the shape is drawn unchanged
+lottiefiles/shape-modifiers/round-corners.json round-corners: not built, corners stay sharp
+lottiefiles/shape-modifiers/trim-individually.json trim-paths: drawn right, but its path direction d: 2 is outside the 1.0.1 schema
+lottiefiles/shape-modifiers/trim-simultaneously.json trim-paths: drawn right, but its path direction d: 2 is outside the 1.0.1 schema
+lottiefiles/shape-modifiers/zig-zag-smooth.json zig-zag: not built, the shape is drawn unchanged
+lottiefiles/shape-modifiers/zig-zag.json zig-zag: not built, the shape is drawn unchanged
+lottiefiles/shape-style/fill-blend-darken.json blend-modes: a layer's blend mode is ignored
+lottiefiles/shape-style/gradient-linear-midpoint.json gradient-fill: the stops blend later than in the picture (blue by 0.4 there, 0.69 in Ljós)
+lottiefiles/shape-style/winding-evenodd.json even-odd: drawn right, but its path direction d: 2 is outside the 1.0.1 schema
+lottiefiles/shape-style/winding-nonzero.json even-odd: drawn right, but its path direction d: 2 is outside the 1.0.1 schema
+lottiefiles/shapes/star-round.json polystar: star roundness is ignored, tips stay sharp

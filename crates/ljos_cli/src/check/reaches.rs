@@ -8,11 +8,29 @@
 //! does not shake needs every one. Then what the build carries of the
 //! controls' styles (§6.4): `style: Basic` and the style files its QML
 //! reaches, or `carries every style` for a build that does not shake.
+//! Then what it leaves out of the files beside its QML (§7, S6): `leaves
+//! out img/old.png, fonts/title.ttf`, `leaves out no files`, or `carries
+//! every file` for a build that does not shake. When it leaves any out,
+//! each path computed with nothing of it written out, which names nothing
+//! the build can see: `computed: Main.qml:4:27 may name a file the build
+//! leaves out (--keep keeps it)`. Then what it leaves out of the files it
+//! carries (§7, S7): `drops Main.qml Old, logic.lts cube, unread.lts (not
+//! run)`, each inline component nothing reaches, export nothing reads and
+//! module nothing reads anything of, `drops no components or exports`, or
+//! `keeps every component and export` for a build that does not shake.
+//! Then what it carries of the catalogues in the directory's `i18n` (§7,
+//! S8): `carries catalogues de (12 of 40 messages)`, `leaves out
+//! catalogues fr` for a locale `--locale` did not name, or `carries no
+//! catalogues`. Last, with `--subset-font`, what it does to those fonts:
+//! `subsets fonts/icons.ttf (14 of 2234 glyphs)`, `keeps fonts/emoji.ttf
+//! whole (it has colour glyphs)`, `subsets no fonts`, or `keeps every
+//! font whole` for a build that does not shake.
 
 use std::collections::BTreeSet;
 
 use anyhow::{Context as _, bail};
-use ljos::build::{Carried, EngineOracle, Options, Shake};
+use ljos::build::reach::DynamicKind;
+use ljos::build::{Carried, CarriedFiles, EngineOracle, Options, Shake};
 use ljos_engine::ComponentSource as _;
 use ljos_ir::ImportSource;
 
@@ -40,6 +58,12 @@ pub fn run(check: &Check) -> anyhow::Result<()> {
     }
     for style in &check.keep_style {
         options = options.keeping_style(style.as_str());
+    }
+    if !check.locale.is_empty() {
+        options = options.with_locales(check.locale.iter().map(String::as_str));
+    }
+    for pattern in &check.subset_font {
+        options = options.subsetting_font(pattern.as_str());
     }
     // As the build compiles it: for the style it chooses, which reads the
     // program's own `qtquickcontrols2.conf` too.
@@ -89,6 +113,41 @@ pub fn run(check: &Check) -> anyhow::Result<()> {
     // A build that carries every style has said so once.
     if carried != Carried::Every {
         outln!("{}", carried.files_line());
+    }
+    let files = options
+        .carried_files(&[dir.as_path()], &reach)
+        .with_context(|| format!("cannot read the files under {}", dir.display()))?;
+    outln!("{}", files.line());
+    // One whose written parts bound it keeps what they bound; one with
+    // nothing written out is kept only by `--keep`, so the author is
+    // told where it is.
+    if matches!(&files, CarriedFiles::Reached { left_out, .. } if !left_out.is_empty()) {
+        for dynamic in &reach.dynamic {
+            if dynamic.kind == DynamicKind::Asset && dynamic.keep.iter().all(|keep| keep == "*") {
+                outln!(
+                    "computed: {}:{}:{} may name a file the build leaves out (--keep keeps it)",
+                    dynamic.file,
+                    dynamic.line,
+                    dynamic.column
+                );
+            }
+        }
+    }
+    outln!("{}", options.dead_code(&source, &reach).line());
+    let catalogues = options
+        .catalogues(&[dir.as_path()], &reach)
+        .with_context(|| format!("cannot read the catalogues under {}", dir.display()))?;
+    outln!("{}", catalogues.line());
+    if !check.subset_font.is_empty() {
+        if options.shake() == Shake::None {
+            // What a user's edit writes may be in any script.
+            outln!("keeps every font whole");
+        } else {
+            let fonts = options
+                .fonts(&[dir.as_path()], &reach)
+                .with_context(|| format!("cannot read the fonts under {}", dir.display()))?;
+            outln!("{}", fonts.line());
+        }
     }
     Ok(())
 }

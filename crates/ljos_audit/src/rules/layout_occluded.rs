@@ -11,11 +11,14 @@
 //! means), and covers in a menu, a tooltip or a combo box's list, which
 //! close as soon as the user moves on, or in a dialog or drawer, which is
 //! there to be answered and closed. A picture over a control does not
-//! count: it is as often an icon laid on it as a cover.
+//! count: it is as often an icon laid on it as a cover. Nor does a view's
+//! own scroll bar over a control the view has only partly scrolled into
+//! view: scrolling brings it out from under the bar, and where the edge
+//! cuts it is chance.
 
 use std::collections::HashMap;
 
-use ljos_controls::{ComboBox, Dialog, Drawer, Menu, ToolTip, item_popup};
+use ljos_controls::{ComboBox, Dialog, Drawer, Menu, ScrollBar, ToolTip, item_popup};
 use ljos_design::limits::SURFACE_MIN_ALPHA;
 use ljos_design::limits::audit::OCCLUDED_SHARE;
 use ljos_engine::{Engine, ObjectId};
@@ -44,6 +47,29 @@ fn transient(engine: &Engine, cover: ObjectId) -> bool {
                     .as_object()
                     .is_some_and(|o| is_a::<ComboBox>(engine, o))
         })
+}
+
+/// Whether `cover` is a scroll bar of a view that holds `item` and cuts
+/// it at its edge, so that scrolling moves the item out from under it.
+fn scrolled_out_from_under(engine: &Engine, cover: ObjectId, item: ObjectId) -> bool {
+    let Some(bar) = std::iter::once(cover)
+        .chain(ancestors(engine, cover))
+        .find(|a| is_a::<ScrollBar>(engine, *a))
+    else {
+        return false;
+    };
+    let Some(view) = engine.visual_parent(bar) else {
+        return false;
+    };
+    if !within(engine, item, view) {
+        return false;
+    }
+    let (Some(r), Some(v)) = (scene_rect(engine, item), scene_rect(engine, view)) else {
+        return false;
+    };
+    // Half a pixel: a row laid exactly at the edge is in view.
+    const EDGE: f64 = 0.5;
+    r.x0 < v.x0 - EDGE || r.y0 < v.y0 - EDGE || r.x1 > v.x1 + EDGE || r.y1 > v.y1 + EDGE
 }
 
 /// Whether `paint` hides what is under `p` (world).
@@ -114,6 +140,9 @@ pub(crate) fn check(cx: &mut Cx) {
             for h in drawn {
                 if within(cx.engine, h, item) || within(cx.engine, item, h) {
                     break;
+                }
+                if scrolled_out_from_under(cx.engine, h, item) {
+                    continue;
                 }
                 let opaque = cx
                     .scene

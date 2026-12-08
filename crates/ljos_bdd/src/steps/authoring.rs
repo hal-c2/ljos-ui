@@ -535,6 +535,37 @@ fn program_loads(w: &mut LjosWorld, file: String) -> StepResult {
     author.program_loads(files, &file)
 }
 
+// A program its users change, with the compiler a module of the set
+// (step D4): given a directory of its user's files, empty when it starts.
+
+#[given("the user's directory is empty")]
+fn users_directory_empty(w: &mut LjosWorld) -> StepResult {
+    w.author().0.program()?.with_user_dir()
+}
+
+#[when("the program starts")]
+fn program_starts(w: &mut LjosWorld) -> StepResult {
+    w.author().0.program()?.start()
+}
+
+#[when(regex = r#"^the user writes "([^"]+)" in their directory$"#)]
+fn user_writes(w: &mut LjosWorld, name: String) -> StepResult {
+    w.author().0.program()?.user_writes(&name)
+}
+
+#[then(regex = r#"^the program shows the user's "([^"]+)"$"#)]
+fn program_shows_users(w: &mut LjosWorld, name: String) -> StepResult {
+    w.author().0.program()?.shows_users(&name)
+}
+
+// The observer on a set's program, which loads its modules as one ships:
+// its window is driven by the observer steps (steps/probes.rs).
+#[when("the program is observed")]
+fn program_observed(w: &mut LjosWorld) -> StepResult {
+    let token = w.author().0.program()?.inspector_token()?;
+    w.each(|b| b.probes()?.observe_program(&token))
+}
+
 #[when("the item that imported it is destroyed")]
 fn module_item_destroyed(w: &mut LjosWorld) -> StepResult {
     w.author().0.program()?.item_gone()
@@ -582,6 +613,26 @@ fn program_loading_fails(w: &mut LjosWorld, text: String) -> StepResult {
 #[then("the program used no CPU time while idle")]
 fn program_used_no_cpu(w: &mut LjosWorld) -> StepResult {
     w.author().0.program()?.used_no_cpu()
+}
+
+// What an agent sees of the program's modules through its inspector (step
+// D3): the program is built with --inspector, and the call goes through
+// `ljos attach` as an agent's would.
+
+#[when(regex = r#"^an agent calls the inspector tool "([^"]+)"$"#)]
+fn agent_calls_inspector(w: &mut LjosWorld, tool: String) -> StepResult {
+    w.author().0.program()?.inspect(&tool)
+}
+
+#[rustfmt::skip]
+#[then(regex = r#"^the answer lists "([^"]+)" with its library path, its runtime build and how long it took to load$"#)]
+fn answer_lists_module(w: &mut LjosWorld, uri: String) -> StepResult {
+    w.author().0.program()?.answer_lists_module(&uri)
+}
+
+#[then("the answer lists the runtime itself with its build")]
+fn answer_lists_runtime(w: &mut LjosWorld) -> StepResult {
+    w.author().0.program()?.answer_lists_runtime()
 }
 
 // A packed application (features/tooling/packed-log.feature): the project
@@ -704,6 +755,9 @@ fn project_packed_with_sources(w: &mut LjosWorld) -> StepResult {
         w,
         &Packing {
             sources: true,
+            // Through the path a shaken build takes, which must keep
+            // everything for a program its users may change.
+            shaken: true,
             ..Packing::default()
         },
     )
@@ -715,6 +769,60 @@ fn project_packed_shaken(w: &mut LjosWorld) -> StepResult {
         w,
         &Packing {
             shaken: true,
+            ..Packing::default()
+        },
+    )
+}
+
+#[when(regex = r#"^the project is packed shaken keeping "([^"]+)"$"#)]
+fn project_packed_shaken_keeping(w: &mut LjosWorld, pattern: String) -> StepResult {
+    pack_as(
+        w,
+        &Packing {
+            shaken: true,
+            keep: vec![pattern],
+            ..Packing::default()
+        },
+    )
+}
+
+// A shaken pack drops the files' descriptions unless told to keep them
+// (docs/research/14-tree-shaking.md §7, S7).
+#[when("the project is packed shaken keeping its descriptions")]
+fn project_packed_shaken_with_docs(w: &mut LjosWorld) -> StepResult {
+    pack_as(
+        w,
+        &Packing {
+            shaken: true,
+            docs: Some(false),
+            ..Packing::default()
+        },
+    )
+}
+
+// A shaken pack carries the catalogues of the locales it ships alone
+// (docs/research/14-tree-shaking.md §7, S8).
+#[when(regex = r#"^the project is packed shaken for the locale "([^"]+)"$"#)]
+fn project_packed_shaken_for(w: &mut LjosWorld, locale: String) -> StepResult {
+    pack_as(
+        w,
+        &Packing {
+            shaken: true,
+            locales: vec![locale],
+            ..Packing::default()
+        },
+    )
+}
+
+// A shaken pack cuts the fonts it is told to the characters its program
+// writes out (§7, S8).
+#[when(regex = r#"^the project is packed shaken cutting the font "([^"]+)"$"#)]
+fn project_packed_shaken_cutting(w: &mut LjosWorld, pattern: String) -> StepResult {
+    pack_as(
+        w,
+        &Packing {
+            shaken: true,
+            subset: vec![pattern],
             ..Packing::default()
         },
     )
@@ -760,6 +868,80 @@ fn pack_carries(w: &mut LjosWorld, step: &Step) -> StepResult {
         Ok(())
     } else {
         Err(format!("the pack carries {carried:?}, not {want:?}"))
+    }
+}
+
+// Every file the pack lists as left out, which the program says so of when
+// it is asked for one; no other.
+#[then("the pack lists as left out the files:")]
+fn pack_lists_left_out(w: &mut LjosWorld, step: &Step) -> StepResult {
+    let want = column(step, 0)?;
+    let source = w.author().0.packed_source()?;
+    let left_out: Vec<&str> = source.left_out_files().collect();
+    if left_out == want {
+        Ok(())
+    } else {
+        Err(format!(
+            "the pack lists as left out {left_out:?}, not {want:?}"
+        ))
+    }
+}
+
+// The source texts of the messages a pack's catalogue of `language` carries
+// (`i18n/<language>.ljl`), each by its context when it has one
+// (`Main: Open`), every one in order; no other.
+#[then(regex = r#"^the pack's catalogue "([^"]+)" carries the messages:$"#)]
+fn pack_catalogue_carries(w: &mut LjosWorld, language: String, step: &Step) -> StepResult {
+    let want = column(step, 0)?;
+    let source = w.author().0.packed_source()?;
+    let key = format!("i18n/{language}.ljl");
+    let bytes = source
+        .resource(&key)
+        .ok_or_else(|| format!("the pack carries no {key}"))?;
+    let catalogue = ljos_i18n::Ljl::open(&bytes[..])
+        .map_err(|e| format!("{key} does not read: {e}"))?
+        .catalog();
+    let named = |context: &str, text: &str| {
+        if context.is_empty() {
+            text.to_owned()
+        } else {
+            format!("{context}: {text}")
+        }
+    };
+    let mut carried: Vec<String> = catalogue
+        .texts()
+        .into_iter()
+        .map(|(key, _)| named(key.context, key.source))
+        .chain(catalogue.ids().into_iter().map(|(id, _)| id.to_owned()))
+        .chain(
+            catalogue
+                .messages()
+                .into_iter()
+                .map(|(context, message, _)| named(context, message)),
+        )
+        .collect();
+    carried.sort();
+    if carried == want {
+        Ok(())
+    } else {
+        Err(format!("{key} carries {carried:?}, not {want:?}"))
+    }
+}
+
+// Of a font the pack carries, how many glyphs draw something: those of a
+// cut font it left out are there, empty, so that the others keep their
+// numbers.
+#[then(regex = r#"^the pack's font "([^"]+)" draws (\d+) of its (\d+) glyphs$"#)]
+fn pack_font_draws(w: &mut LjosWorld, key: String, drawn: usize, glyphs: usize) -> StepResult {
+    let source = w.author().0.packed_source()?;
+    let bytes = source
+        .resource(&key)
+        .ok_or_else(|| format!("the pack carries no {key}"))?;
+    let (has, of) = crate::fixture::glyphs_drawn(&bytes[..])?;
+    if (has, of) == (drawn, glyphs) {
+        Ok(())
+    } else {
+        Err(format!("{key} draws {has} of its {of} glyphs"))
     }
 }
 
@@ -839,6 +1021,124 @@ fn reach_names_files(w: &mut LjosWorld, step: &Step) -> StepResult {
         Ok(())
     } else {
         Err(format!("the reach names the files {named:?}, not {want:?}"))
+    }
+}
+
+/// The file the pack carries by `key` (`Main`), as the program reads it.
+fn packed_file(
+    w: &mut LjosWorld,
+    key: &str,
+) -> Result<std::sync::Arc<ljos_ir::CompiledFile>, String> {
+    use ljos_engine::ComponentSource as _;
+    let source = w.author().0.packed_source()?;
+    source.load(key).ok_or_else(|| {
+        let keys: Vec<&str> = source.keys().collect();
+        format!("the pack carries no QML file {key:?}; it carries {keys:?}")
+    })
+}
+
+// An inline component a shaken pack leaves out keeps its place, with its
+// root's type alone (docs/research/14-tree-shaking.md §7, S7). One whose
+// root holds nothing looks the same either way, so a scenario gives the
+// component it means to see left out something to lose.
+#[then(
+    regex = r#"^the pack's file "([^"]+)" (carries|leaves out) the inline component "([^"]+)"$"#
+)]
+fn pack_inline_component(w: &mut LjosWorld, key: String, verb: String, name: String) -> StepResult {
+    let file = packed_file(w, &key)?;
+    let component = file
+        .components
+        .iter()
+        .find(|c| c.kind == ljos_ir::ComponentKind::Inline && c.name == name)
+        .ok_or_else(|| format!("{key} has no inline component {name:?}"))?;
+    let hollow = match component.objects.as_slice() {
+        [root] => {
+            *root
+                == ljos_ir::ObjectDef {
+                    ty: root.ty.clone(),
+                    key: root.key.clone(),
+                    span: root.span,
+                    ..ljos_ir::ObjectDef::default()
+                }
+        }
+        _ => false,
+    };
+    match (verb == "carries", hollow) {
+        (true, false) | (false, true) => Ok(()),
+        (true, true) => Err(format!("{key} carries {name} with nothing in it")),
+        (false, false) => Err(format!(
+            "{key} carries {name}, {} objects: {:?}",
+            component.objects.len(),
+            component.objects.first()
+        )),
+    }
+}
+
+/// The text of the script module `key` (`logic.lts`) in every file of the
+/// pack that imports it, each as a build carries it.
+fn packed_module(w: &mut LjosWorld, key: &str) -> Result<Vec<String>, String> {
+    use ljos_engine::ComponentSource as _;
+    let source = w.author().0.packed_source()?;
+    let texts: Vec<String> = source
+        .keys()
+        .filter_map(|file| source.load(file))
+        .flat_map(|file| {
+            file.scripts
+                .iter()
+                .filter(|script| script.key == key)
+                .map(|script| script.source.clone())
+                .collect::<Vec<_>>()
+        })
+        .collect();
+    if texts.is_empty() {
+        return Err(format!("no file of the pack imports the module {key:?}"));
+    }
+    Ok(texts)
+}
+
+// The names a module exports as a shaken pack carries it, every one, in
+// order; a module nothing reads exports none and does not run
+// (docs/research/14-tree-shaking.md §7, S7; DIALECT §4.4).
+#[then(regex = r#"^the pack's module "([^"]+)" exports "([^"]+)"$"#)]
+fn pack_module_exports(w: &mut LjosWorld, key: String, names: String) -> StepResult {
+    let want: Vec<&str> = names.split(',').map(str::trim).collect();
+    for text in packed_module(w, &key)? {
+        let exports = ljos_compiler::prune::exports(&text)
+            .ok_or_else(|| format!("{key} is not a module as the compiler writes one: {text}"))?;
+        let named: Vec<&str> = exports.iter().map(String::as_str).collect();
+        if named != want {
+            return Err(format!("{key} exports {named:?}, not {want:?}"));
+        }
+    }
+    Ok(())
+}
+
+#[then(regex = r#"^the pack's module "([^"]+)" is not run$"#)]
+fn pack_module_skipped(w: &mut LjosWorld, key: String) -> StepResult {
+    for text in packed_module(w, &key)? {
+        if text != ljos_compiler::prune::SKIPPED_MODULE {
+            return Err(format!("{key} runs: {text}"));
+        }
+    }
+    Ok(())
+}
+
+// The `///` descriptions of every QML file the pack carries
+// (docs/DIALECT.md §4.26): nothing that runs reads them.
+#[then(regex = r"^the pack (carries|leaves out) the descriptions$")]
+fn pack_descriptions(w: &mut LjosWorld, verb: String) -> StepResult {
+    use ljos_engine::ComponentSource as _;
+    let source = w.author().0.packed_source()?;
+    let described: Vec<&str> = source
+        .keys()
+        .filter(|key| source.load(key).is_some_and(|file| !file.docs.is_empty()))
+        .collect();
+    match (verb == "carries", described.is_empty()) {
+        (true, false) | (false, true) => Ok(()),
+        (true, true) => Err("no file of the pack carries a description".to_owned()),
+        (false, false) => Err(format!(
+            "the pack carries the descriptions of {described:?}"
+        )),
     }
 }
 

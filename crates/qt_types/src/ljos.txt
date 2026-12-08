@@ -200,6 +200,7 @@ module Ljos.Blocks
 
 module Ljos.Controls
 	AbstractButton QtQuick.Templates.AbstractButton
+	AbstractControl QtQuick.Templates.Control
 	ApplicationWindow Ljos/Controls/ApplicationWindow.qml
 	BusyIndicator Ljos/Controls/BusyIndicator.qml
 	Button Ljos/Controls/Button.qml
@@ -542,6 +543,7 @@ module Ljos.Controls
 
 module Ljos.Controls.Basic
 	AbstractButton QtQuick.Templates.AbstractButton
+	AbstractControl QtQuick.Templates.Control
 	ApplicationWindow QtQuick/Controls/Basic/ApplicationWindow.qml
 	BusyIndicator QtQuick/Controls/Basic/BusyIndicator.qml
 	Button QtQuick/Controls/Basic/Button.qml
@@ -4002,6 +4004,7 @@ module Ljos.Ui
 	GestureType Ljos.Ui.GestureType
 	Gradient QtQuick.Gradient
 	GradientStop QtQuick.GradientStop
+	GridMesh QtQuick.GridMesh
 	GridView Ljos.Ui.GridView
 	HighDpiScaleFactorRoundingPolicy Ljos.Ui.HighDpiScaleFactorRoundingPolicy
 	Hover Ljos.Ui.Hover
@@ -4076,6 +4079,8 @@ module Ljos.Ui
 	ScrollBarPolicy Ljos.Ui.ScrollBarPolicy
 	ScrollPhase Ljos.Ui.ScrollPhase
 	SequentialAnimation QtQuick.SequentialAnimation
+	ShaderEffect QtQuick.ShaderEffect
+	ShaderEffectSource QtQuick.ShaderEffectSource
 	Shape QtQuick.Shapes.Shape
 	ShapeGradient QtQuick.Shapes.ShapeGradient
 	ShapePath QtQuick.Shapes.ShapePath
@@ -4110,6 +4115,7 @@ module Ljos.Ui
 	ViewTransition QtQuick.ViewTransition
 	Wheel Ljos.Ui.Wheel
 	Window QtQuick.Window
+	WindowContainer QtQuick.WindowContainer
 	WindowModality Ljos.Ui.WindowModality
 	WindowState Ljos.Ui.WindowState
 	WindowType Ljos.Ui.WindowType
@@ -6073,8 +6079,8 @@ module QtQml.Models
 		prop model QtQml.var named
 		prop delegate QtQml.Component named pointer
 		prop count QtQml.int named readonly
-		prop items QtQml.QtObject named pointer readonly
-		prop persistedItems QtQml.QtObject named pointer readonly
+		prop items QtQml.Models.DelegateModelGroup named pointer readonly
+		prop persistedItems QtQml.Models.DelegateModelGroup named pointer readonly
 		prop groups QtQml.var named list
 		prop filterOnGroup QtQml.string named reset
 		prop parts QtQml.QtObject named pointer readonly
@@ -15301,6 +15307,7 @@ module QtQuick.Templates
 		signal editingChanged
 	type QtQuick.Templates.TextArea TextArea
 		prototype QtQuick.TextEdit named
+		attached QtQuick.Templates.TextAreaAttached
 		prop background QtQuick.Item named pointer
 		prop topInset QtQml.real named reset
 		prop leftInset QtQml.real named reset
@@ -15615,6 +15622,10 @@ module QtQuick.Templates
 		signal indexChanged
 		signal tabBarChanged
 		signal positionChanged
+	type QtQuick.Templates.TextAreaAttached TextAreaAttached
+		is uncreatable
+		prop flickable QtQuick.Templates.TextArea named pointer
+		signal flickableChanged
 	type QtQuick.Templates.ToolTipAttached ToolTipAttached
 		is uncreatable
 		prop text QtQml.string named

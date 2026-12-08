@@ -6,9 +6,12 @@
 //! section asks the loader for, what two of its programs share once they
 //! run, and which modules a program loads when its files import them.
 //!
-//! The set the layout scenarios read is built once for the whole run, or
-//! named by `LJOS_DYLIB_SET` for a runner with no Rust to build it with, as
-//! `LJOS_BIN` names `ljos`. A [`Program`] is laid out from a scenario's
+//! The set the layout scenarios read is named by `LJOS_DYLIB_SET`, as
+//! `LJOS_BIN` names `ljos`: `features:run` lays it out before the ledger
+//! starts, as CI's features-build job does, since a first build of the
+//! runtime takes far longer than a scenario's deadline. A run that names
+//! none (the test run straight from cargo) builds it in the first scenario
+//! that asks. A [`Program`] is laid out from a scenario's
 //! own files, so each is a build of its own; the runtime and the module
 //! libraries are the same build every time, and only the program relinks.
 //! A runner with no Rust copies each program from `LJOS_DYLIB_PROGRAMS`,
@@ -24,7 +27,9 @@ use std::{
 };
 
 use ljos_child::Reaped;
+use serde_json::{Value, json};
 
+use crate::backend::attached::{Reached, Running as Attached};
 use crate::backend::testrun;
 
 /// The variable naming a set laid out already.
@@ -43,9 +48,13 @@ const BESIDE: &str = "$ORIGIN/../lib";
 
 /// How long a program may take to start and go idle.
 const SETTLE: Duration = Duration::from_secs(20);
-/// CPU time that has not moved for this long is a program gone idle.
-const QUIET: Duration = Duration::from_millis(400);
-/// How often the CPU time is read while waiting for that.
+/// A program none of whose threads the scheduler has run for this long
+/// has gone idle. Longer than the longest a program defers work of its
+/// own after it last ran: the shell gives the heap freed at start-up back
+/// a second after the first frame (`ljos_shell`'s `HEAP_TRIM_AFTER`), and
+/// a program that has not done that yet is not idle, it is waiting to.
+const QUIET: Duration = Duration::from_millis(1500);
+/// How often the threads are read while waiting for that.
 const SAMPLE: Duration = Duration::from_millis(10);
 
 /// The set, its directory and the one program in its `bin/`.
@@ -417,6 +426,12 @@ const MODULE_HEADER: &[u8] = b"LJOSMOD\0\x01\0\0\0";
 /// What the steps' own QML writes once the item that imported a module is
 /// gone.
 const GONE: &str = "the item that imported the module is gone";
+/// What a file the steps write in the user's directory says when it is
+/// shown, before its name.
+const USERS_SHOWN: &str = "shown: the user's";
+/// What the program writes before a fault of the user's files
+/// (examples/packed-app, `UserQml::on_fault`).
+const USERS_FAULT: &str = "packed-app: ";
 
 /// A program of a set the scenario lays out from its own files: the flags
 /// it is built with, what the scenario does to the set before it runs,
@@ -426,34 +441,47 @@ pub struct Program {
     flags: Vec<String>,
     removed: Vec<String>,
     other_build: Vec<String>,
+    /// Whether the program is given a directory of its user's files
+    /// (`--user-dir`), empty when it starts.
+    user: bool,
     running: Option<Running>,
-    /// The program's CPU time before and after it was left alone.
-    idle: Option<(u64, u64)>,
+    /// What the program's threads ran while it was left alone, one line
+    /// each; empty when none ran.
+    idle: Option<Vec<String>>,
+    /// What its inspector last answered.
+    answer: Option<Value>,
 }
 
 #[derive(Debug)]
 struct Running {
-    /// Where the set is laid out and the program runs; gone with the
-    /// scenario.
-    _dir: tempfile::TempDir,
+    /// Where the set is laid out and the program runs, and its
+    /// inspector's token is written; gone with the scenario.
+    dir: tempfile::TempDir,
     set: PathBuf,
     child: Reaped,
     errors: PathBuf,
+    /// The user's directory the program was given.
+    user: Option<PathBuf>,
     /// How the program ended, when it did before it went idle.
     ended: Option<ExitStatus>,
 }
 
 impl Program {
     /// A program built with `flags`, which name `--dylib`, into a set that
-    /// carries every module library the bundle makes.
+    /// carries every module library the bundle makes; or, built with
+    /// `--with user-qml` and no `--dylib`, a static program its users
+    /// change, alone in the set's `bin/`.
     ///
     /// # Errors
-    /// The flags do not name `--dylib`: a static program loads no module.
+    /// The flags name neither: a static program loads no module.
     pub fn built_with(flags: &str) -> Result<Self, String> {
         let flags: Vec<String> = flags.split_whitespace().map(str::to_owned).collect();
-        if !flags.iter().any(|f| f == "--dylib") {
+        let users_change_it = flags
+            .windows(2)
+            .any(|w| w[0] == "--with" && w[1].split(',').any(|part| part == "user-qml"));
+        if !is_dylib(&flags) && !users_change_it {
             return Err(format!(
-                "a program that loads modules is built with --dylib; the scenario gave {flags:?}"
+                "a program that loads modules is built with --dylib, and a static one its users change with --with user-qml; the scenario gave {flags:?}"
             ));
         }
         Ok(Self {
@@ -484,6 +512,82 @@ impl Program {
         self.not_yet_run()?;
         self.other_build.push(file.to_owned());
         Ok(())
+    }
+
+    /// Gives the program a directory of its user's files, empty when it
+    /// starts (`--user-dir`): the set must have been built with
+    /// `--with user-qml`.
+    ///
+    /// # Errors
+    /// The program has run already.
+    pub fn with_user_dir(&mut self) -> Result<(), String> {
+        self.not_yet_run()?;
+        self.user = true;
+        Ok(())
+    }
+
+    /// Starts the program from QML of the steps' own, with its user's
+    /// directory, and waits until it is idle or has ended.
+    ///
+    /// # Errors
+    /// As [`Program::load`].
+    pub fn start(&mut self) -> Result<(), String> {
+        self.user = true;
+        let project =
+            tempfile::tempdir().map_err(|e| format!("cannot make a project directory: {e}"))?;
+        fs::write(project.path().join("Main.qml"), APPLICATIONS_MAIN)
+            .map_err(|e| format!("cannot write the program's Main.qml: {e}"))?;
+        self.load(project.path(), "Main")
+    }
+
+    /// Writes `name`, a QML file of the steps' own, in the user's
+    /// directory, starting the program first if it has not run, and waits
+    /// until the program shows it or says why not, and is idle again.
+    ///
+    /// # Errors
+    /// The program cannot start, has no user's directory, ends, or says
+    /// nothing of the file in time.
+    pub fn user_writes(&mut self, name: &str) -> Result<(), String> {
+        if self.running.is_none() {
+            self.start()?;
+        }
+        let dir = self.still_running()?.user.clone().ok_or_else(|| {
+            "the program has no user's directory; use `And the user's directory is empty`"
+                .to_owned()
+        })?;
+        fs::write(dir.join(name), users_file(name)?)
+            .map_err(|e| format!("cannot write the user's {name}: {e}"))?;
+        let shown = format!("{USERS_SHOWN} {name}");
+        let started = Instant::now();
+        loop {
+            let said = self.said()?;
+            if said.contains(&shown) || said.contains(USERS_FAULT) {
+                break;
+            }
+            self.still_running()?;
+            if started.elapsed() >= SETTLE {
+                return Err(format!(
+                    "the program said nothing of the user's {name} within {SETTLE:?}:\n{said}"
+                ));
+            }
+            std::thread::sleep(SAMPLE);
+        }
+        let running = self.running.as_mut().ok_or("the program has not run")?;
+        let errors = running.errors.clone();
+        settle("program", &mut running.child, &errors)
+    }
+
+    /// Whether the program showed the user's `name`, the file the steps
+    /// wrote in the user's directory, and was told of no fault.
+    ///
+    /// # Errors
+    /// It did not, or the program has not run.
+    pub fn shows_users(&self, name: &str) -> Result<(), String> {
+        let said = self.said()?;
+        if said.contains(USERS_FAULT) {
+            return Err(format!("the program was told of a fault:\n{said}"));
+        }
+        self.log_says(&format!("{USERS_SHOWN} {name}"))
     }
 
     fn not_yet_run(&self) -> Result<(), String> {
@@ -523,6 +627,14 @@ impl Program {
         // and no library path, so the program finds the runtime and the
         // runtime its modules only where the set puts them.
         let mut command = Command::new(set.join("bin").join("set"));
+        let user = if self.user {
+            let user = dir.path().join("user");
+            fs::create_dir(&user).map_err(|e| format!("cannot make the user's directory: {e}"))?;
+            command.arg(format!("--user-dir={}", user.display()));
+            Some(user)
+        } else {
+            None
+        };
         command
             .arg("--headless")
             .current_dir(dir.path())
@@ -538,14 +650,25 @@ impl Program {
             .stdin(Stdio::null())
             .stdout(Stdio::null())
             .stderr(file);
+        // A program built with the inspector serves it only when asked,
+        // and the token goes where `inspect` looks for it, not into the
+        // directory the author ran the scenarios from.
+        if self.flags.iter().any(|f| f == INSPECTOR) {
+            command
+                .env("LJOS_MCP", "inspect")
+                .env("LJOS_MCP_DIR", dir.path());
+        } else {
+            command.env_remove("LJOS_MCP");
+        }
         let mut child = Reaped::spawn(&mut command)
             .map_err(|e| format!("cannot start the set's program: {e}"))?;
         let ended = settle_or_end("program", &mut child)?;
         self.running = Some(Running {
-            _dir: dir,
+            dir,
             set,
             child,
             errors,
+            user,
             ended,
         });
         Ok(())
@@ -696,18 +819,142 @@ impl Program {
         settle("program", &mut running.child, &errors)
     }
 
-    /// Leaves the idle program alone for `time`, and keeps how much CPU
-    /// time it had before and after.
+    /// Calls `tool` of the running program's inspector with no arguments,
+    /// as an agent would through `ljos attach`, and keeps the answer.
     ///
     /// # Errors
-    /// The program has ended, or its CPU time cannot be read.
+    /// The program was not built with `--inspector`, has ended, serves no
+    /// inspector, or the tool refused.
+    pub fn inspect(&mut self, tool: &str) -> Result<(), String> {
+        let token = self.inspector_token()?;
+        let pid = self.still_running()?.child.id();
+        let ljos = testrun::ljos_bin().map_err(|e| e.to_string())?;
+        // Attached for the one call: the program is this scenario's to
+        // end, not the way in's.
+        let mut way_in =
+            Attached::attach(&ljos, &token, Pid(pid), (0, 0, 0, 0)).map_err(|e| e.to_string())?;
+        let answer = way_in.ask(tool, json!({})).map_err(|e| e.to_string())?;
+        self.answer = Some(answer);
+        Ok(())
+    }
+
+    /// The token file the running program's inspector wrote, once it has:
+    /// what `ljos attach` and `ljos observe` are given to reach it.
+    ///
+    /// # Errors
+    /// The program was not built with `--inspector`, has ended, or wrote
+    /// no token in time.
+    pub fn inspector_token(&self) -> Result<PathBuf, String> {
+        if !self.flags.iter().any(|f| f == INSPECTOR) {
+            return Err(format!(
+                "a set's program serves an inspector only when built with {INSPECTOR}; \
+                 the scenario gave {:?}",
+                self.flags
+            ));
+        }
+        let running = self.still_running()?;
+        let pid = running.child.id();
+        let token = running
+            .dir
+            .path()
+            .join(format!("target/ljos/mcp-{pid}.json"));
+        let started = Instant::now();
+        while !token.is_file() {
+            self.still_running()?;
+            if started.elapsed() >= SETTLE {
+                return Err(format!(
+                    "the program wrote no inspector token to {} within {SETTLE:?}:\n{}",
+                    token.display(),
+                    self.said()?
+                ));
+            }
+            std::thread::sleep(SAMPLE);
+        }
+        Ok(token)
+    }
+
+    fn answer(&self) -> Result<&Value, String> {
+        self.answer.as_ref().ok_or_else(|| {
+            "no inspector tool was called; use `When an agent calls the inspector tool \"app_modules\"`"
+                .to_owned()
+        })
+    }
+
+    /// Whether the last answer lists the module `uri` with the library it
+    /// was loaded from under `lib/ljos/`, the runtime's set id and its
+    /// load time.
+    ///
+    /// # Errors
+    /// It does not, or no tool was called.
+    pub fn answer_lists_module(&self, uri: &str) -> Result<(), String> {
+        let answer = self.answer()?;
+        let runtime_id = answer["runtime"]["set_id"].as_str().unwrap_or_default();
+        let Some(module) = answer["modules"].as_array().and_then(|modules| {
+            modules.iter().find(|m| {
+                m["uris"]
+                    .as_array()
+                    .is_some_and(|uris| uris.iter().any(|u| u == uri))
+            })
+        }) else {
+            return Err(format!(
+                "the answer lists no module of {uri:?}:\n{answer:#}"
+            ));
+        };
+        let path = module["path"].as_str().unwrap_or_default();
+        if !path.starts_with(&format!("{MODULES_DIR}/")) {
+            return Err(format!(
+                "{uri:?} is listed from {path:?}, not a library under {MODULES_DIR}/:\n{answer:#}"
+            ));
+        }
+        let set_id = module["set_id"].as_str().unwrap_or_default();
+        if set_id.is_empty() || set_id != runtime_id {
+            return Err(format!(
+                "{uri:?} is listed with the build {set_id:?}, the runtime with {runtime_id:?}:\n{answer:#}"
+            ));
+        }
+        match module["load_ms"].as_f64() {
+            Some(ms) if ms >= 0.0 => Ok(()),
+            _ => Err(format!(
+                "{uri:?} is listed with no time it took to load:\n{answer:#}"
+            )),
+        }
+    }
+
+    /// Whether the last answer lists the runtime the program loaded, with
+    /// its library under `lib/` and the id of its build.
+    ///
+    /// # Errors
+    /// It does not, or no tool was called.
+    pub fn answer_lists_runtime(&self) -> Result<(), String> {
+        let answer = self.answer()?;
+        let runtime = &answer["runtime"];
+        let path = runtime["path"].as_str().unwrap_or_default();
+        let set_id = runtime["set_id"].as_str().unwrap_or_default();
+        if path.starts_with("lib/")
+            && path.contains(RUNTIME)
+            && !set_id.is_empty()
+            && set_id.bytes().all(|b| b.is_ascii_hexdigit())
+        {
+            Ok(())
+        } else {
+            Err(format!(
+                "the answer lists no runtime under lib/ with a build id:\n{answer:#}"
+            ))
+        }
+    }
+
+    /// Leaves the idle program alone for `time`, and keeps which of its
+    /// threads the scheduler ran meanwhile, for how long and how often.
+    ///
+    /// # Errors
+    /// The program has ended, or its threads cannot be read.
     pub fn leave_idle(&mut self, time: Duration) -> Result<(), String> {
         let pid = self.still_running()?.child.id();
-        let before = cpu_ticks(pid)?;
+        let before = Threads::of(pid)?;
         std::thread::sleep(time);
-        let after = cpu_ticks(pid)?;
+        let after = Threads::of(pid)?;
         self.still_running()?;
-        self.idle = Some((before, after));
+        self.idle = Some(before.ran_until(&after));
         Ok(())
     }
 
@@ -716,18 +963,39 @@ impl Program {
     /// # Errors
     /// It used some, or was not left alone.
     pub fn used_no_cpu(&self) -> Result<(), String> {
-        match self.idle {
+        match &self.idle {
             None => Err(
                 "the program was not left idle; use `When the program is idle for 2 seconds`"
                     .to_owned(),
             ),
-            Some((before, after)) if before == after => Ok(()),
-            Some((before, after)) => Err(format!(
-                "the program used {} ticks of CPU time while it was idle",
-                after.saturating_sub(before)
+            Some(ran) if ran.is_empty() => Ok(()),
+            Some(ran) => Err(format!(
+                "the program ran while it was idle:\n  {}\nIt says:\n{}",
+                ran.join("\n  "),
+                self.said()?
             )),
         }
     }
+}
+
+/// The flag a program serves its inspector with.
+const INSPECTOR: &str = "--inspector";
+
+/// The set's program as the way in to its inspector sees it: the scenario
+/// started it and ends it, so the way in only says how it is.
+#[derive(Debug)]
+struct Pid(u32);
+
+impl Reached for Pid {
+    fn state(&mut self) -> String {
+        if Path::new(&format!("/proc/{}", self.0)).exists() {
+            "still running".to_owned()
+        } else {
+            "ended".to_owned()
+        }
+    }
+
+    fn end(&mut self) {}
 }
 
 /// The variable naming programs laid out already, for a runner with no
@@ -764,7 +1032,10 @@ fn provide(project: &Path, root: &str, flags: &[String], set: &Path) -> Result<(
                 program.display()
             ));
         }
-        copy_tree(&built.join("lib"), &set.join("lib"))?;
+        // A static program has no libraries.
+        if built.join("lib").exists() {
+            copy_tree(&built.join("lib"), &set.join("lib"))?;
+        }
         fs::create_dir_all(set.join("bin")).map_err(|e| format!("cannot make bin/: {e}"))?;
         copy_runnable(&program, &set.join("bin").join("set"))?;
         return Ok(());
@@ -774,7 +1045,7 @@ fn provide(project: &Path, root: &str, flags: &[String], set: &Path) -> Result<(
         let built = PathBuf::from(out).join(&flags_key);
         // The libraries are the same build for every program with these
         // flags: the first keeps them.
-        if !built.join("lib").exists() {
+        if !built.join("lib").exists() && set.join("lib").exists() {
             copy_tree(&set.join("lib"), &built.join("lib"))?;
         }
         fs::create_dir_all(built.join("bin")).map_err(|e| format!("cannot make bin/: {e}"))?;
@@ -834,32 +1105,106 @@ fn copy_runnable(from: &Path, to: &Path) -> Result<(), String> {
     Ok(())
 }
 
+/// Whether `flags` build a program of a set rather than a static one.
+fn is_dylib(flags: &[String]) -> bool {
+    flags.iter().any(|f| f == "--dylib")
+}
+
+/// The profile a static program is built in when the scenario names
+/// none. The bundle's own, `small`, links the whole program with fat LTO
+/// in one unit, which takes longer than a scenario's deadline; what the
+/// scenario reads is how the program behaves, not what it weighs.
+const STATIC_PROFILE: &str = "dev";
+
 /// Lays a set out from `project` with the bundle: the program built with
-/// `flags`, and every module library of [`MODULE_LIBRARIES`].
+/// `flags`, and every module library of [`MODULE_LIBRARIES`]; a static
+/// program, in [`STATIC_PROFILE`] unless the flags name one, goes alone
+/// into the set's `bin/`, under the name a set's program has.
+///
+/// A cold build takes minutes, so the bundle writes to a log beside the
+/// set and the watchdog is told: a scenario it ends says it was building
+/// the set, and the line cargo had reached.
 fn lay_out(project: &Path, root: &str, flags: &[String], set: &Path) -> Result<(), String> {
     let workspace = testrun::workspace_root();
-    let out = Command::new(workspace.join("mise-tasks/bundle"))
-        .arg(project)
-        .args(flags)
-        .args(["--with", MODULE_LIBRARIES, "--root", root, "--out"])
-        .arg(set)
-        .current_dir(&workspace)
-        .env_remove("MISE_ORIGINAL_CWD")
-        .stdin(Stdio::null())
-        .output()
-        .map_err(|e| format!("cannot run the bundle: {e}"))?;
-    if out.status.success() {
-        Ok(())
-    } else {
-        Err(format!(
-            "`mise-tasks/bundle {} {} --with {MODULE_LIBRARIES}` failed ({}):\n{}{}",
-            project.display(),
-            flags.join(" "),
-            out.status,
-            String::from_utf8_lossy(&out.stderr),
-            String::from_utf8_lossy(&out.stdout)
-        ))
+    let mut args: Vec<String> = flags.to_vec();
+    if is_dylib(flags) {
+        args.extend(["--with".to_owned(), MODULE_LIBRARIES.to_owned()]);
+    } else if !flags
+        .iter()
+        .any(|f| f == "--profile" || f.starts_with("--profile="))
+    {
+        args.extend(["--profile".to_owned(), STATIC_PROFILE.to_owned()]);
     }
+    let what = format!(
+        "building the set with flags {} (mise-tasks/bundle)",
+        args.join(" ")
+    );
+    args.extend(["--root".to_owned(), root.to_owned(), "--out".to_owned()]);
+    let out_path = if is_dylib(flags) {
+        set.to_path_buf()
+    } else {
+        set.join("bin").join("set")
+    };
+    let log_path = PathBuf::from(format!("{}.bundle.log", set.display()));
+    let log = fs::File::create(&log_path)
+        .map_err(|e| format!("cannot make {}: {e}", log_path.display()))?;
+    let log_err = log
+        .try_clone()
+        .map_err(|e| format!("cannot share {}: {e}", log_path.display()))?;
+    let started = Instant::now();
+    let status = {
+        let _busy = crate::watchdog::busy(&what, Some(&log_path));
+        Command::new(workspace.join("mise-tasks/bundle"))
+            .arg(project)
+            .args(&args)
+            .arg(&out_path)
+            .current_dir(&workspace)
+            .env_remove("MISE_ORIGINAL_CWD")
+            .stdin(Stdio::null())
+            .stdout(log)
+            .stderr(log_err)
+            .status()
+            .map_err(|e| format!("cannot run the bundle: {e}"))?
+    };
+    if status.success() {
+        return Ok(());
+    }
+    let output = fs::read(&log_path)
+        .map(|bytes| String::from_utf8_lossy(&bytes).into_owned())
+        .unwrap_or_else(|e| format!("(cannot read {}: {e})", log_path.display()));
+    Err(format!(
+        "{what} failed ({status}) after {} s:\n{output}",
+        started.elapsed().as_secs()
+    ))
+}
+
+/// The application's own root, which a user's file of the same name
+/// takes the place of.
+const APPLICATIONS_MAIN: &str = "import QtQuick
+Item {
+    Component.onCompleted: console.log(\"the application's own Main.qml is shown\")
+}
+";
+
+/// A QML file the user writes, which says it is shown.
+///
+/// Its root is a `Rectangle`, not the application's `Item`: a file whose
+/// root keeps its type is applied to the object already there, which does
+/// not run `Component.onCompleted` again (features/hot-reload/state.feature),
+/// so only a root of another type is made anew and says so.
+fn users_file(name: &str) -> Result<String, String> {
+    if !name.ends_with(".qml") {
+        return Err(format!(
+            "the steps write only QML in the user's directory, not {name:?}"
+        ));
+    }
+    Ok(format!(
+        r#"import QtQuick
+Rectangle {{
+    Component.onCompleted: console.log("{USERS_SHOWN} {name}")
+}}
+"#
+    ))
 }
 
 /// QML that imports `uri`, makes one item of it in a `Loader`, and lets
@@ -973,6 +1318,10 @@ fn mapped_under(pid: u32, set: &Path, dir: &str) -> Result<BTreeSet<String>, Str
 /// is `<set>: <n> bytes in <count> files (…)`.
 fn laid_out() -> Result<PathBuf, String> {
     let root = testrun::workspace_root();
+    let _busy = crate::watchdog::busy(
+        &format!("building the set from {APP} with --dylib (mise-tasks/bundle)"),
+        None,
+    );
     let out = Command::new(root.join("mise-tasks/bundle"))
         .arg(root.join(APP))
         .arg("--dylib")
@@ -1038,8 +1387,9 @@ fn is_library(name: &str, library: &str) -> bool {
         })
 }
 
-/// Waits until the copy has used no CPU time for [`QUIET`]: started, its
-/// first frame laid out, and asleep until something happens.
+/// Waits until the scheduler has run none of the copy's threads for
+/// [`QUIET`]: started, its first frame laid out, and asleep until something
+/// happens.
 fn settle(copy: &str, child: &mut Reaped, errors: &Path) -> Result<(), String> {
     match settle_or_end(copy, child)? {
         None => Ok(()),
@@ -1066,9 +1416,9 @@ fn settle_or_end(copy: &str, child: &mut Reaped) -> Result<Option<ExitStatus>, S
         {
             return Ok(Some(status));
         }
-        let used = cpu_ticks(child.id())?;
-        if last != Some(used) {
-            last = Some(used);
+        let threads = Threads::of(child.id())?;
+        if last.as_ref() != Some(&threads) {
+            last = Some(threads);
             since = Instant::now();
         } else if since.elapsed() >= QUIET {
             return Ok(None);
@@ -1080,28 +1430,106 @@ fn settle_or_end(copy: &str, child: &mut Reaped) -> Result<Option<ExitStatus>, S
     ))
 }
 
-/// User and system time, fields 14 and 15 of `/proc/<pid>/stat`, counted
-/// after the name, which may itself hold spaces and parentheses.
-fn cpu_ticks(pid: u32) -> Result<u64, String> {
-    let stat = fs::read_to_string(format!("/proc/{pid}/stat"))
-        .map_err(|e| format!("cannot read how busy process {pid} is: {e}"))?;
-    let after = stat
-        .rsplit_once(')')
-        .map(|(_, after)| after)
-        .ok_or_else(|| format!("/proc/{pid}/stat has no name: {stat}"))?;
-    let fields: Vec<&str> = after.split_whitespace().collect();
-    let tick = |i: usize| fields.get(i).and_then(|f| f.parse::<u64>().ok());
-    match (tick(11), tick(12)) {
-        (Some(user), Some(system)) => Ok(user + system),
-        _ => Err(format!("/proc/{pid}/stat has no CPU times: {stat}")),
+/// What the scheduler says of each thread of a process
+/// (`/proc/<pid>/task/<tid>/schedstat`): the time it has run, in
+/// nanoseconds, and how many times it was put on a CPU, by thread id.
+///
+/// Not the process's user and system time (`/proc/<pid>/stat`): those
+/// count in ticks of 10 ms, so a program that ran 5 ms just before a
+/// window and 6 ms in it shows a tick that is nothing the window holds,
+/// and one that runs a few ms in every window shows none in most. A run
+/// count moves on every wake-up, however short.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct Threads(std::collections::BTreeMap<u32, Thread>);
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct Thread {
+    name: String,
+    ran_ns: u64,
+    runs: u64,
+}
+
+impl Threads {
+    /// The threads of process `pid` now. One that ends while they are read
+    /// is left out: the next read tells it from the threads that stayed.
+    fn of(pid: u32) -> Result<Self, String> {
+        let tasks = fs::read_dir(format!("/proc/{pid}/task"))
+            .map_err(|e| format!("cannot read the threads of process {pid}: {e}"))?;
+        let mut threads = std::collections::BTreeMap::new();
+        for task in tasks.flatten() {
+            let Some(tid) = task.file_name().to_str().and_then(|t| t.parse().ok()) else {
+                continue;
+            };
+            let Ok(stat) = fs::read_to_string(task.path().join("schedstat")) else {
+                continue;
+            };
+            let name = fs::read_to_string(task.path().join("comm")).unwrap_or_default();
+            threads.insert(tid, Thread::parse(name.trim(), &stat)?);
+        }
+        if threads.is_empty() {
+            return Err(format!(
+                "process {pid} has no thread whose schedstat can be read"
+            ));
+        }
+        Ok(Self(threads))
+    }
+
+    /// What ran from `self` to `later`, a line for each thread: one that
+    /// ran, one that started, and one that ended.
+    fn ran_until(&self, later: &Self) -> Vec<String> {
+        let mut ran = Vec::new();
+        for (tid, now) in &later.0 {
+            match self.0.get(tid) {
+                // Both, since a kernel that does not keep `sched_info` leaves
+                // the run count where it is; the time on a CPU always moves.
+                Some(then) if then.ran_ns == now.ran_ns && then.runs == now.runs => {}
+                Some(then) => ran.push(format!(
+                    "thread {tid} \"{}\" ran {} times for {} µs",
+                    now.name,
+                    now.runs.saturating_sub(then.runs),
+                    now.ran_ns.saturating_sub(then.ran_ns) / 1000
+                )),
+                None => ran.push(format!(
+                    "thread {tid} \"{}\" started and ran {} times for {} µs",
+                    now.name,
+                    now.runs,
+                    now.ran_ns / 1000
+                )),
+            }
+        }
+        for (tid, then) in &self.0 {
+            if !later.0.contains_key(tid) {
+                ran.push(format!("thread {tid} \"{}\" ended", then.name));
+            }
+        }
+        ran
+    }
+}
+
+impl Thread {
+    /// `<ns on a CPU> <ns waiting for one> <times put on one>`.
+    fn parse(name: &str, schedstat: &str) -> Result<Self, String> {
+        let fields: Vec<u64> = schedstat
+            .split_whitespace()
+            .map(str::parse)
+            .collect::<Result<_, _>>()
+            .map_err(|e| format!("schedstat {schedstat:?} is not three counts: {e}"))?;
+        match fields.as_slice() {
+            [ran_ns, _, runs] => Ok(Self {
+                name: name.to_owned(),
+                ran_ns: *ran_ns,
+                runs: *runs,
+            }),
+            _ => Err(format!("schedstat {schedstat:?} is not three counts")),
+        }
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::{
-        Dynamic, MODULE_HEADER, RUNTIME, STD, is_library, key, loaded_in_log, of_another_build,
-        pattern_of,
+        Dynamic, MODULE_HEADER, RUNTIME, STD, Thread, Threads, is_library, key, loaded_in_log,
+        of_another_build, pattern_of,
     };
 
     #[test]
@@ -1216,5 +1644,51 @@ info: module loaded from nowhere
         assert_eq!(other[..start], library[..start]);
         assert_eq!(other[start + 1..], library[start + 1..]);
         assert!(of_another_build(b"no header here").is_err());
+    }
+
+    #[test]
+    fn a_thread_that_ran_for_less_than_a_tick_is_named_with_what_it_ran() {
+        let threads = |list: &[(u32, &str, &str)]| {
+            Threads(
+                list.iter()
+                    .map(|(tid, name, stat)| (*tid, Thread::parse(name, stat).unwrap()))
+                    .collect(),
+            )
+        };
+        let before = threads(&[
+            (10, "packed-app", "500000000 2000 40\n"),
+            (11, "worker", "1000 0 1\n"),
+        ]);
+        // 1.5 ms, under a 10 ms tick, and the main thread untouched.
+        let after = threads(&[
+            (10, "packed-app", "500000000 2000 40\n"),
+            (11, "worker", "1501000 0 4\n"),
+            (12, "late", "7000 0 1\n"),
+        ]);
+        assert_eq!(
+            before.ran_until(&after),
+            [
+                "thread 11 \"worker\" ran 3 times for 1500 µs",
+                "thread 12 \"late\" started and ran 1 times for 7 µs",
+            ]
+        );
+        let gone = threads(&[
+            (10, "packed-app", "500000000 2000 40\n"),
+            (11, "worker", "1501000 0 4\n"),
+        ]);
+        assert_eq!(
+            after.ran_until(&gone),
+            ["thread 12 \"late\" ended"],
+            "a thread that is gone is named; the others ran no more"
+        );
+        assert!(after.ran_until(&after).is_empty());
+        // A kernel that keeps no run counts: the time on a CPU still tells.
+        let uncounted = threads(&[(10, "packed-app", "500000000 2000 0\n")]);
+        let later = threads(&[(10, "packed-app", "500004000 2000 0\n")]);
+        assert_eq!(
+            uncounted.ran_until(&later),
+            ["thread 10 \"packed-app\" ran 0 times for 4 µs"]
+        );
+        assert!(Thread::parse("x", "1 2").is_err());
     }
 }

@@ -90,7 +90,13 @@ fn adopt(
     let Some(part) = part.filter(|p| is_item(engine, *p)) else {
         return Ok(());
     };
-    set_parent_item(engine, part, Some(control))?;
+    // A text area attached to a Flickable keeps its background there,
+    // so one given later goes straight to where the first one went.
+    let parent = match kind {
+        PartKind::Background(_) => crate::text_area::background_parent(engine, control),
+        _ => control,
+    };
+    set_parent_item(engine, part, Some(parent))?;
     let mut layers = Vec::new();
     let mut layer = |prop: PropIndex, f: Box<dyn FnMut(&Engine) -> Value>| {
         engine
@@ -102,6 +108,18 @@ fn adopt(
     match kind {
         PartKind::Background(insets) => {
             let inset = move |e: &Engine, side: usize| insets.map_or(0.0, |i| num(e, c, i[side]));
+            // What the background fills: the control, or the Flickable a
+            // text area attached to one moved it into.
+            // Asked once here, so a background that can never move costs
+            // its bindings nothing more.
+            let movable = is_a::<crate::text_area::TextArea>(engine, c);
+            let host = move |e: &Engine| {
+                if movable {
+                    crate::text_area::background_host(e, c, part)
+                } else {
+                    c
+                }
+            };
             if unset(Item::Z.index) {
                 layer(Item::Z.index, Box::new(|_| Value::Real(-1.0)))?;
             }
@@ -115,7 +133,7 @@ fn adopt(
                 layer(
                     Item::WIDTH.index,
                     Box::new(move |e| {
-                        Value::Real(num(e, c, Item::WIDTH.index) - inset(e, 0) - inset(e, 2))
+                        Value::Real(num(e, host(e), Item::WIDTH.index) - inset(e, 0) - inset(e, 2))
                     }),
                 )?;
             }
@@ -124,7 +142,7 @@ fn adopt(
                 layer(
                     Item::HEIGHT.index,
                     Box::new(move |e| {
-                        Value::Real(num(e, c, Item::HEIGHT.index) - inset(e, 1) - inset(e, 3))
+                        Value::Real(num(e, host(e), Item::HEIGHT.index) - inset(e, 1) - inset(e, 3))
                     }),
                 )?;
             }

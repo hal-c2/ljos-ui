@@ -1,8 +1,9 @@
 //! Compiles the application's QML ahead of time into the pack the
 //! program embeds: the directory `LJOS_APP_DIR` names, or `qml/` beside
 //! this file when it names none (so that the workspace builds and checks
-//! this crate like any other). The pack carries no sources: the program
-//! links no parser and never reads them. `reach.json` beside it says what
+//! this crate like any other). The pack carries no sources, unless the
+//! program's users may change it (`user-qml-module`): their files are
+//! compiled with the application's. `reach.json` beside it says what
 //! the program reaches from its root, and `modules.rs` registers what the
 //! program keeps of the toolkit (docs/research/14-tree-shaking.md §6.2).
 //!
@@ -13,6 +14,17 @@
 //! `LJOS_APP_KEEP_STYLE` the styles whose files it carries besides the one
 //! the QML is compiled for (`QT_QUICK_CONTROLS_STYLE`): a shaken build
 //! writes those it carries beside the pack, which `modules.rs` embeds.
+//! A shaken build also leaves out of the files it carries the components
+//! and exports nothing uses, and their `///` descriptions:
+//! `LJOS_APP_DOCS=keep` carries those, `strip` drops them from a build
+//! that does not shake too. The inspector always carries them.
+//!
+//! The pack carries the catalogues in the directory's `i18n` as `.ljl`
+//! files, which the program installs; a shaken build only the messages
+//! its QML reaches, and, when `LJOS_APP_LOCALES` names locales (one a
+//! line, `de`, `pt_BR`), only theirs. `LJOS_APP_SUBSET_FONTS` names, one
+//! a line, the fonts a shaken build cuts to the characters its QML and
+//! catalogues write out (§7 S8).
 //!
 //! The package's features `network`, `regex` and `markdown` say which of
 //! the runtime's optional dependencies the program links; a shaken build
@@ -88,6 +100,9 @@ fn main() {
         "LJOS_APP_SHAKE",
         "LJOS_APP_KEEP",
         "LJOS_APP_KEEP_STYLE",
+        "LJOS_APP_DOCS",
+        "LJOS_APP_LOCALES",
+        "LJOS_APP_SUBSET_FONTS",
     ] {
         println!("cargo:rerun-if-env-changed={var}");
     }
@@ -106,7 +121,12 @@ fn main() {
     };
     // The inspector links the compiler, and what it is asked to make may
     // name anything (ARCHITECTURE.md goal 1).
-    if std::env::var_os("CARGO_FEATURE_INSPECTOR").is_some() && shake != Shake::None {
+    // So may a user's file. Read from the environment, not `cfg!`: the
+    // build script's own `ljos` is a build-dependency, whose features the
+    // program's do not turn on.
+    let inspector = std::env::var_os("CARGO_FEATURE_INSPECTOR").is_some();
+    let users_change_it = std::env::var_os("CARGO_FEATURE_USER_QML_MODULE").is_some();
+    if (inspector || users_change_it) && shake != Shake::None {
         println!("cargo:warning=malleable: keeps every standard module");
         shake = Shake::None;
     }
@@ -124,13 +144,26 @@ fn main() {
         println!("cargo:rustc-link-arg-bins=-Wl,-rpath,$ORIGIN/../lib");
         println!("cargo:rustc-link-arg-bins=-Wl,--disable-new-dtags");
     }
-    let mut options = Options::new()
-        .without_sources()
+    let options = if users_change_it {
+        Options::new().with_sources()
+    } else {
+        Options::new().without_sources()
+    };
+    let mut options = options
         .with_root(root.as_str())
         .with_shake(shake)
         .registering(CRATES)
         .loading(LOADED)
         .linking_cargo_features();
+    // The inspector is an author's tool, and an author's tools read them.
+    let docs = std::env::var("LJOS_APP_DOCS").unwrap_or_default();
+    options = match docs.as_str() {
+        _ if inspector => options.keeping_docs(),
+        "" => options,
+        "strip" => options.stripping_docs(),
+        "keep" => options.keeping_docs(),
+        text => panic!("LJOS_APP_DOCS={text}: it is strip or keep"),
+    };
     for pattern in std::env::var("LJOS_APP_KEEP").unwrap_or_default().lines() {
         let pattern = pattern.trim();
         if !pattern.is_empty() {
@@ -145,6 +178,22 @@ fn main() {
         if !style.is_empty() {
             options = options.keeping_style(style);
         }
+    }
+    let lines = |var: &str| -> Vec<String> {
+        std::env::var(var)
+            .unwrap_or_default()
+            .lines()
+            .map(str::trim)
+            .filter(|line| !line.is_empty())
+            .map(str::to_owned)
+            .collect()
+    };
+    let locales = lines("LJOS_APP_LOCALES");
+    if !locales.is_empty() {
+        options = options.with_locales(locales);
+    }
+    for pattern in lines("LJOS_APP_SUBSET_FONTS") {
+        options = options.subsetting_font(pattern);
     }
     if let Err(e) = options.compile_dirs(&[&dir], |_| {}, &out.join("qml.pack")) {
         panic!("{}: {e}", dir.display());

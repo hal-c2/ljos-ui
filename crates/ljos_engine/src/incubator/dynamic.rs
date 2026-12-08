@@ -121,6 +121,12 @@ impl Engine {
         *self.extension::<Dynamic>().compiler.borrow_mut() = compiler;
     }
 
+    /// The compiler [`Engine::set_component_text_compiler`] gave, if any:
+    /// for a hook that installs another and hands the text on to it.
+    pub fn component_text_compiler(&self) -> Option<ComponentTextCompiler> {
+        self.extension::<Dynamic>().compiler.borrow().clone()
+    }
+
     /// The context of the script that is running, if one is.
     pub(crate) fn calling_context(&self) -> Option<ContextId> {
         let js = self.inner.js.borrow().clone()?;
@@ -291,6 +297,7 @@ impl Engine {
                 in_project: false,
                 stands_in: false,
                 stood_in: None,
+                implicit: false,
             }],
             pragmas: Vec::new(),
             components: vec![ljos_ir::ComponentDef {

@@ -447,11 +447,13 @@ Item {
         property int answer: -1
         property var video: null
         property AudioOutput speaker: null
+        property RtpSender showed: null
+        property RtpReceiver seen: null
         function call(tracks) {
-            for (const t of tracks) addTrack(t, ["call"])
+            for (const t of tracks) { const s = addTrack(t, ["call"]); if (t.kind === "video") showed = s }
             offer = createOffer({})
         }
-        onTrack: (receiver, track) => { if (track.kind === "audio") track.audioOutput = speaker; else video = track }
+        onTrack: (receiver, track) => { if (track.kind === "audio") track.audioOutput = speaker; else { video = track; seen = receiver } }
         onIceCandidate: (candidate) => other.addIceCandidate(candidate)
         onResolved: (request, value) => {
             if (request === offer) { setLocalDescription(value); other.setRemoteDescription(value); other.answer = other.createAnswer({}) }
@@ -495,16 +497,25 @@ fn the_fake_camera_and_microphone_are_seen_and_heard_at_the_other_end() {
     let _fakes = ljos_media::use_fake_devices(e);
     let speaker = ljos_media::use_fake_speaker(e, 44_100, 2);
     let root = load(e, FAKES);
+    let alice = find(e, root, "alice");
     let bob = find(e, root, "bob");
+    let started = Instant::now();
     let _ = e
         .invoke_by_name(root, "start", &[])
         .unwrap_or_else(|err| panic!("start: {err}"));
 
-    let pictures: Arc<Mutex<Vec<VideoFrame>>> = Arc::default();
+    // Each picture with when it arrived: a slow encoder shows as pictures
+    // far apart whose numbers skip, a lost packet as no picture at all
+    // while the sender's count goes on (the decoder waits for a keyframe).
+    let pictures: Arc<Mutex<Vec<(Instant, VideoFrame)>>> = Arc::default();
     let mut played: Vec<f32> = Vec::new();
     let mut tapped = false;
+    // What it is judged on is how many arrive, not how fast: on a runner
+    // busy with other tests the encoder falls behind the camera and
+    // skips pictures (#1108). The deadline is only for a call that never
+    // works.
     let enough = host.run_until(
-        Duration::from_secs(20),
+        Duration::from_secs(90),
         |_| {},
         |e| {
             played.extend(speaker.drain().into_iter().step_by(2));
@@ -513,19 +524,51 @@ fn the_fake_camera_and_microphone_are_seen_and_heard_at_the_other_end() {
                 tapped = ljos_webrtc::tap_video(
                     e,
                     t,
-                    Box::new(move |f| p.lock().unwrap().push(f.clone())),
+                    Box::new(move |f| p.lock().unwrap().push((Instant::now(), f.clone()))),
                 );
             }
             pictures.lock().unwrap().len() >= 20 && played.len() >= 44_100 * 3 / 2
         },
     );
-    let pictures = std::mem::take(&mut *pictures.lock().unwrap());
+    let arrived = std::mem::take(&mut *pictures.lock().unwrap());
+    let when: Vec<String> = arrived
+        .iter()
+        .map(|(at, f)| {
+            format!(
+                "{}@{}ms",
+                picture_number(f),
+                at.duration_since(started).as_millis()
+            )
+        })
+        .collect();
+    let count = |o: ObjectId, path: [&str; 2]| match object(e, o, path[0]) {
+        Some(s) => e
+            .read_by_name(s, path[1])
+            .to_js_string()
+            .as_str()
+            .to_owned(),
+        None => "none".to_owned(),
+    };
+    let ends = format!(
+        "alice sent {} pictures in {} packets, bob received {} packets and decoded {} pictures",
+        count(alice, ["showed", "framesEncoded"]),
+        count(alice, ["showed", "packetsSent"]),
+        count(bob, ["seen", "packetsReceived"]),
+        count(bob, ["seen", "framesDecoded"]),
+    );
+    let pictures: Vec<VideoFrame> = arrived.into_iter().map(|(_, f)| f).collect();
     assert!(
         enough,
-        "20 pictures and 1.5 s of sound arrive: {} pictures, {} samples; warnings {:?}",
+        "20 pictures and 1.5 s of sound arrive: {} pictures, {} samples after {:?}; \
+         {ends}; pictures (number@arrival) {when:?}; warnings {:?}",
         pictures.len(),
         played.len(),
+        started.elapsed(),
         e.take_warnings()
+    );
+    eprintln!(
+        "fake devices: {ends} in {:?}; pictures (number@arrival) {when:?}",
+        started.elapsed()
     );
     for f in &pictures {
         assert_eq!((f.width(), f.height()), MOVING_SIZE);
@@ -541,7 +584,7 @@ fn the_fake_camera_and_microphone_are_seen_and_heard_at_the_other_end() {
     let whole = snr_at(heard, 440.0, 44_100);
     let level = ljos_webrtc::audio::rms(heard);
     eprintln!(
-        "fake devices: pictures {numbers:?}; {} samples played, median SNR {snr:.1} dB \
+        "fake devices: {} samples played, median SNR {snr:.1} dB \
          (over the whole {whole:.1} dB), level {level:.3}",
         played.len()
     );

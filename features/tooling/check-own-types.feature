@@ -330,20 +330,21 @@ Feature: Checking files that use the modules Ljós adds
         """
 
     @qt-table
-    Scenario: A control only Qt's Basic has is the style's where Qt's table describes Basic
+    Scenario: A control only Qt's Basic has is the style's, with the members Qt's table describes
       Given the file "Main.qml":
         """qml
         import QtQuick
         import QtQuick.Controls.macOS
         Item {
-          SearchField { }
+          SearchField { lvie: true }
         }
         """
       When the files are checked
       Then the check reports:
         """
-        Main.qml:4:11: warning: `SearchField` of QtQuick.Controls.macOS is a QML file of Qt's that Ljós's own table of types does not list: what it has is not known, so a name written bare in it is looked up around it, and Ljós cannot make it [unlisted-type]
-        1 files, 0 errors, 1 warnings
+        Main.qml:4:25: error: `lvie` is not a property of `SearchField`; did you mean `live`? [unknown-property]
+        1 files, 1 errors, 0 warnings
+        ljos: 1 errors
         """
 
   Rule: Ljos.Controls' Overlay is known, by its name and through a namespace

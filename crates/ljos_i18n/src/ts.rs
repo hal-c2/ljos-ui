@@ -109,6 +109,14 @@ pub struct TsContext {
     pub messages: Vec<TsMessage>,
 }
 
+/// Whether a `.ts` file's text is a Qt Linguist catalogue, which is XML,
+/// and not a TypeScript module of the same extension.
+#[must_use]
+pub fn is_catalogue(text: &str) -> bool {
+    let start = text.trim_start_matches('\u{feff}').trim_start();
+    start.starts_with("<?xml") || start.starts_with("<!DOCTYPE TS") || start.starts_with("<TS")
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TsFile {
     pub version: String,

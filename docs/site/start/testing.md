@@ -15,8 +15,9 @@ A test file is a TypeScript module whose name ends in `.test.ts`. It imports `te
 
 Given this `Main.ljos`:
 
-```qml group=counter
+```ljos group=counter
 import Ljos.Ui
+import Ljos.Core
 import Ljos.Controls
 
 Item {
@@ -24,11 +25,12 @@ Item {
     height: 120
     property int count: 0
     Button {
-        text: "Add"
+        text: t`Add`
         onClicked: count++
     }
     Text {
         objectName: "count"
+        color: palette.windowText
         y: 80
         text: `${count}`
     }
@@ -133,35 +135,36 @@ ljos render . --entry Main.ljos --size 300x200 --settle 500 --out shot.png
 
 ## Gherkin behaviour scenarios
 
-In addition to `tst_*.qml`, Ljós uses Gherkin `.feature` files (run with `cucumber` through `crates/ljos_bdd`) to specify user-visible application behaviour.
+Alongside TypeScript tests and `tst_*.ljos` (or Qt's `tst_*.qml`) files, Ljós also uses Gherkin `.feature` files (run with `cucumber` through `crates/ljos_bdd`) to specify user-visible application behaviour.
 
 ### How scenarios address the UI
 
-Behaviour steps never refer to internal rendering types. Instead, they interact with your QML scene the same way a person using a screen reader or a coding agent does:
+Behaviour steps never refer to internal rendering types. Instead, they interact with your scene the same way a person using a screen reader or a coding agent does:
 
 - **Interactive controls** are addressed by **role and accessible name** (such as `When the user clicks the "button" "Save"`). Clicking a control moves the pointer to the centre of the control and dispatches the click through the input router; disabled controls and items hidden behind disabled parents are not clicked.
 - **Objects and properties** are read or written by `objectName` path (such as `Then the property "saved" of "root" is 1`).
 - **Time** advances on the virtual clock with steps such as `When 500 milliseconds pass`.
 
-Here is a complete example from the test suite:
+Here is an example adapted from the test suite's `features/tooling/scene-driver.feature` (where the scene is written in Qt's QML):
 
 ```gherkin
 Feature: Input aimed at a control goes where a hand could put it
 
   Background:
     Given the QML:
-      """qml
-      import QtQuick
-      import QtQuick.Controls.Basic
+      """ljos
+      import Ljos.Ui
+      import Ljos.Core
+      import Ljos.Controls
       Rectangle {
         id: root; objectName: "root"
         width: 300; height: 200
         property int under: 0
         property int saved: 0
-        MouseArea { anchors.fill: parent; onClicked: root.under++ }
+        Tap { gesturePolicy: Tap.ReleaseWithinBounds; longPressThreshold: 0; onTapped: root.under++ }
         Column {
-          Button { objectName: "save"; text: "Save"; onClicked: root.saved++ }
-          Button { objectName: "locked"; text: "Locked"; enabled: false; onClicked: root.saved++ }
+          Button { objectName: "save"; text: t`Save`; onClicked: root.saved++ }
+          Button { objectName: "locked"; text: t`Locked`; enabled: false; onClicked: root.saved++ }
         }
       }
       """

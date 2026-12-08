@@ -1,7 +1,9 @@
 [workspace]
 resolver = "3"
 members = ["crates/*", "examples/*"]
-exclude = ["vendor", "third_party/filmcraft"]
+# The conformance gate's reference renderer links ThorVG and is built only
+# for the gate (mise run lottie:conformance --oracle), never with the workspace.
+exclude = ["vendor", "third_party/filmcraft", "crates/ljos_lottie_conformance/oracle"]
 
 [workspace.package]
 version = "0.0.0"
@@ -335,9 +337,9 @@ debug = "line-tables-only"
 
 # What a debug build spends its time in when nothing of ours is slow: the
 # script interpreter (C, built at the package's opt-level), the picture
-# decoders and the pixel loops of the painter. Optimised, a debug build
-# stays fast enough to work in with hot reload; our own crates stay
-# unoptimised for the debugger.
+# decoders, a call's video codec and the pixel loops of the painter.
+# Optimised, a debug build stays fast enough to work in with hot reload;
+# our own crates stay unoptimised for the debugger.
 [profile.dev.package]
 ljos_rquickjs_sys.opt-level = 3
 png.opt-level = 3
@@ -352,6 +354,13 @@ tiny-skia.opt-level = 3
 vello_cpu.opt-level = 3
 epaint.opt-level = 3
 ecolor.opt-level = 3
+# Unoptimised, H.264 at 640 by 480 takes 150 ms a picture there and back
+# (nine times as long): a 20-a-second camera loses a third of its
+# pictures, and on a runner busy with other tests under two a second
+# come through (#1108).
+filmcraft-h264.opt-level = 3
+filmcraft-h264enc.opt-level = 3
+filmcraft-bitstream.opt-level = 3
 
 [profile.release]
 panic = "unwind" # the supervisor recovers from panics (D11)
