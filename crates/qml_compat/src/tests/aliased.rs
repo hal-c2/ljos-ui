@@ -70,10 +70,6 @@ fn a_script_that_asks_instanceof_under_a_name_is_lowered_as_without_it() {
 #[test]
 fn the_modules_of_qts_that_ljos_keeps_are_lowered_under_a_name_too() {
     same(
-        "import QtQuick\nimport QtQuick.Controls.Basic as C\nC.Button { text: \"a\" }\n",
-        "import QtQuick\nimport QtQuick.Controls.Basic\nButton { text: \"a\" }\n",
-    );
-    same(
         "import QtQuick as Q\nimport QtQuick.Shapes as Q\nQ.Shape { Q.ShapePath { strokeColor: \"red\" } }\n",
         "import QtQuick\nimport QtQuick.Shapes\nShape { ShapePath { strokeColor: \"red\" } }\n",
     );
@@ -436,5 +432,82 @@ fn a_file_in_ljos_api_is_kept_where_an_import_after_it_has_the_name() {
             &Parts
         ),
         ("import \"parts\"\nimport Ljos.Ui\nItem { }\n".to_owned(), 2)
+    );
+}
+
+/// `aliased` lowers to what `plain` does with the controls' import named
+/// `name` and each of `types` qualified by it, with edits of `aliased` that
+/// each keep to a line.
+fn named(aliased: &str, plain: &str, name: &str, types: &[&str]) {
+    let Outcome::Lowered(lowered) = lower(aliased, &no_locals) else {
+        panic!("not lowered: {:?}", lower(aliased, &no_locals));
+    };
+    let mut expected = match lower(plain, &no_locals) {
+        Outcome::Lowered(lowered) => lowered.text,
+        other => panic!("{plain} is not lowered: {other:?}"),
+    };
+    expected = expected.replace(
+        "import Ljos.Controls.Basic\n",
+        &format!("import Ljos.Controls.Basic as {name}\n"),
+    );
+    for ty in types {
+        for before in [" ", "\n"] {
+            expected = expected.replace(
+                &format!("{before}{ty} "),
+                &format!("{before}{name}.{ty} "),
+            );
+        }
+    }
+    assert_eq!(lowered.text, expected, "{aliased}");
+    assert_eq!(ljos_edit::splice(aliased, &lowered.changes), lowered.text);
+    for change in &lowered.changes {
+        assert!(!aliased[change.range.clone()].contains('\n'), "{change:?}");
+    }
+}
+
+/// Qt's controls lower to one Ljós module, so the name they are imported
+/// under holds what it held, and the lowered file keeps it as a person
+/// writes it (#1095).
+#[test]
+fn the_controls_under_a_name_keep_it() {
+    named(
+        "import QtQuick\nimport QtQuick.Controls.Basic as C\nC.Button { text: \"a\" }\n",
+        "import QtQuick\nimport QtQuick.Controls.Basic\nButton { text: \"a\" }\n",
+        "C",
+        &["Button"],
+    );
+    named(
+        "import QtQuick\nimport QtQuick.Controls.Basic as Controls\nItem {\n  \
+         width: 200; height: 80\n  Controls.Button { text: \"Apply\" }\n  \
+         Controls.Label { text: \"b\" }\n  property Controls.Button chosen\n}\n",
+        "import QtQuick\nimport QtQuick.Controls.Basic\nItem {\n  \
+         width: 200; height: 80\n  Button { text: \"Apply\" }\n  \
+         Label { text: \"b\" }\n  property Button chosen\n}\n",
+        "Controls",
+        &["Button", "Label"],
+    );
+    // In a program of the Basic style `QtQuick.Controls` is those controls.
+    let Outcome::Lowered(lowered) = in_style(
+        "import QtQuick\nimport QtQuick.Controls as Controls\nItem { Controls.Button { } }\n",
+        "Basic",
+    ) else {
+        panic!("not lowered");
+    };
+    assert!(
+        lowered
+            .text
+            .contains("import Ljos.Controls.Basic as Controls\nItem { Controls.Button { } }"),
+        "{}",
+        lowered.text
+    );
+}
+
+/// A name that holds more than the controls is taken away as any other
+/// is: what it held is in more than one Ljós module.
+#[test]
+fn a_name_of_the_controls_and_more_is_taken_away() {
+    same(
+        "import QtQuick as Q\nimport QtQuick.Controls.Basic as Q\nQ.Item { Q.Button { } }\n",
+        "import QtQuick\nimport QtQuick.Controls.Basic\nItem { Button { } }\n",
     );
 }

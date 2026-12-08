@@ -558,6 +558,44 @@ Feature: Qt's QML lowered to Ljós's API
         1 files, 0 lowered, 1 kept
         """
 
+  Rule: Qt's controls imported under a name keep it
+
+    # Qt's controls (`QtQuick.Controls`, its styles, `QtQuick.Dialogs`) are one Ljós module, so the
+    # name holds what it held: `import QtQuick.Controls as Controls` with `Controls.Button` is
+    # `import Ljos.Controls.Basic as Controls` with `Controls.Button`, as a person writes it. A name
+    # that holds more than the controls is taken away as the rule above says.
+    @ljos-only @headless
+    Scenario: The controls under a name are lowered keeping it
+      Given the file "app/Main.qml":
+        """qml
+        import QtQuick
+        import QtQuick.Controls as Controls
+
+        Item {
+            width: 200; height: 80
+            Controls.Button { text: "Apply" }
+        }
+        """
+      When the author runs "ljos migrate --write --style Basic app"
+      Then the command prints:
+        """
+        lowered app/Main.qml (2 edits)
+        renamed app/Main.qml to Main.ljos; files outside . were not looked in
+        1 files, 1 lowered, 0 kept
+        """
+      And the file "app/Main.ljos" is:
+        """ljos
+        import Ljos.Ui
+        import Ljos.Controls.Basic as Controls
+
+        Item {
+            width: 200; height: 80
+            Controls.Button { text: "Apply" }
+        }
+        """
+      When the author runs "ljos check app"
+      Then the command exits with status 0
+
   Rule: A migrated file is written in Ljós's API, typed where its scripts already are
 
     # The pass keeps each line where it was, so a lowered run's findings point at the file as
