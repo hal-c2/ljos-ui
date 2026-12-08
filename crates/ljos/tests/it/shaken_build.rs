@@ -382,6 +382,30 @@ fn a_build_that_does_not_shake_or_keeps_its_sources_keeps_every_component_and_ex
 }
 
 #[test]
+fn a_build_that_keeps_its_sources_reports_what_it_packs_for_a_rooted_reach() {
+    let (dir, out) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    dead_code(dir.path());
+    let compiled = ljos::dev::compile(dir.path(), None, ljos::dev::OnError::Fail).unwrap();
+    // The reach a shaken build writes has a root, which the one a build
+    // that keeps its sources writes may not.
+    let shaken = Options::new().without_sources().with_shake(Shake::Types);
+    built(shaken, dir.path(), out.path()).unwrap();
+    let reach = reach_beside(out.path());
+    assert!(reach.root.is_some());
+
+    let malleable = Options::new().with_sources().with_shake(Shake::Types);
+    let pack = malleable
+        .pack_reached(&compiled, &[dir.path()], &reach)
+        .unwrap();
+    let packed = Packed::of(&ljos::MapSource::from_pack(&pack).unwrap());
+    assert_eq!(packed.objects("Old"), 2);
+    assert_eq!(
+        malleable.dead_code(&compiled, &reach),
+        ljos::build::DeadCode::Kept
+    );
+}
+
+#[test]
 fn a_build_that_does_not_shake_drops_the_descriptions_when_told() {
     let (dir, out) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
     dead_code(dir.path());
@@ -392,6 +416,25 @@ fn a_build_that_does_not_shake_drops_the_descriptions_when_told() {
     let main = Packed::of(&source);
     assert!(main.described.is_empty(), "{:?}", main.described);
     assert_eq!(main.objects("Old"), 2);
+}
+
+#[test]
+fn a_pack_reached_by_a_build_that_does_not_shake_keeps_the_descriptions_as_its_build_does() {
+    let (dir, out) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    dead_code(dir.path());
+    let options = Options::new().without_sources();
+    let (built, _) = built(options.clone(), dir.path(), out.path()).unwrap();
+    let compiled = ljos::dev::compile(dir.path(), None, ljos::dev::OnError::Fail).unwrap();
+
+    let pack = options
+        .pack_reached(&compiled, &[dir.path()], &reach_beside(out.path()))
+        .unwrap();
+
+    let reached = Packed::of(&ljos::MapSource::from_pack(&pack).unwrap());
+    let built = Packed::of(&built);
+    assert!(built.describes(Some("Old")), "{:?}", built.described);
+    assert_eq!(reached.described, built.described);
+    assert_eq!(reached.objects("Old"), 2);
 }
 
 /// `Shared.qml` with two inline components, which `Main.qml` (`main`)

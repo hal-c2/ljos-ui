@@ -12,8 +12,9 @@ Controls are the ready-made parts of an interface: buttons, text fields, sliders
 
 `Ljos.Controls` draws its controls in Ljós's own style: compact controls, 28 px high with 13 px type and a radius of 8, all drawn with the colour roles of one `Theme` singleton.
 
-```qml
+```ljos
 import Ljos.Ui
+import Ljos.Core
 import Ljos.Layout
 import Ljos.Controls
 
@@ -22,22 +23,22 @@ Column {
     padding: 12
 
     Label {
-        text: "Ready"
+        text: t`Ready`
     }
 
     Button {
-        text: "Save"
-        ToolTip.text: "Writes the file"
+        text: t`Save`
+        ToolTip.text: t`Writes the file`
         ToolTip.delay: 500
     }
 
     Button {
-        text: "Send"
+        text: t`Send`
         primary: true
     }
 
     Button {
-        text: "Delete"
+        text: t`Delete`
         destructive: true
     }
 }
@@ -64,7 +65,7 @@ When a program starts, Ljós selects the style in this order:
 3. The `[Controls] Style=` line in the configuration file that `QT_QUICK_CONTROLS_CONF` names, else in the program's own `qtquickcontrols2.conf` beside its main file
 4. The platform style (Fusion on Linux)
 
-Importing a style module by name in QML overrides the startup selection for that file. You can also supply a custom style as a module of your own application; its controls replace those of the same name in `QtQuick.Controls`, while any controls it omits come from its fallback style.
+Importing a style module by name in a file overrides the startup selection for that file. You can also supply a custom style as a module of your own application; its controls replace those of the same name in `QtQuick.Controls` (Qt's QML), while any controls it omits come from its fallback style.
 
 Each built-in style brings its own metrics:
 
@@ -92,7 +93,7 @@ A `Control` with no parts starts with an implicit size of `0 × 0`, `padding: 0`
 
 You can build your own control by placing a `Badge.ljos` file beside `Main.ljos`:
 
-```qml file=Badge.ljos group=badge
+```ljos file=Badge.ljos group=badge
 import Ljos.Ui
 import Ljos.Controls
 
@@ -117,8 +118,9 @@ Control {
 }
 ```
 
-```qml group=badge
+```ljos group=badge
 import Ljos.Ui
+import Ljos.Core
 import Ljos.Layout
 import Ljos.Controls
 
@@ -127,19 +129,19 @@ Column {
     spacing: 8
 
     Badge {
-        text: "New"
+        text: t`New`
     }
 
     Pane {
         palette.window: "#fff8e1"
 
         Button {
-            text: "Inside the pane"
+            text: t`Inside the pane`
         }
     }
 
     Button {
-        text: "Outside the pane"
+        text: t`Outside the pane`
     }
 }
 ```
@@ -155,20 +157,19 @@ Watch out for these details when working with `Control` parts:
 
 A control draws with its `palette`, which provides roles such as `window`, `windowText`, `base`, `alternateBase`, `text`, `button`, `buttonText`, `brightText`, `light`, `midlight`, `mid`, `dark`, `shadow`, `highlight`, `highlightedText`, `link`, `linkVisited`, `toolTipBase`, `toolTipText`, `placeholderText`, and `accent`.
 
-In the light Basic palette, `window` is `#ffffff`, `windowText` is `#26282a`, `button` is `#e0e0e0`, `buttonText` is `#26282a`, `highlight` is `#0066ff`, `highlightedText` is `#090909`, and `placeholderText` is `#88353637`. When `Qt.styleHints.colorScheme` is dark (from the system or the application), the Basic style switches to its dark palette (for example, `window` `#000000`), while keeping any colours your application explicitly set.
+In the light Basic palette, `window` is `#ffffff`, `windowText` is `#26282a`, `button` is `#e0e0e0`, `buttonText` is `#26282a`, `highlight` is `#0066ff`, `highlightedText` is `#090909`, and `placeholderText` is `#88353637`. When `App.hints.colorScheme` (`Qt.styleHints.colorScheme` in Qt's QML) is dark (from the system or the application), the Basic style switches to its dark palette (for example, `window` `#000000`), while keeping any colours your application explicitly set.
 
 Palettes also have three colour groups (`palette.active`, `palette.inactive`, and `palette.disabled`). Setting a colour directly on `palette` sets it in every group, while reading `palette.button` on a disabled control reads the disabled group, where colours are paler (such as `buttonText` `#4d26282a` and `base` `#d6d6d6`).
 
 Controls inherit both `palette` colours and `font` attributes (`size`, `weight`, `italic`, `underline`, `strikeout`, `family`) one by one from the item, `Pane`, `Popup`, or window that holds them—including plain `Item` or `Row` parents and controls created later by a `Loader`. Any colour or font attribute a control sets on itself is kept, and bound colours update children whenever the binding changes. Increasing a control's font size also grows its implicit height to fit the text.
 
-```qml
+```ljos
 import Ljos.Ui
+import Ljos.Core
 import Ljos.Layout
 import Ljos.Controls
 
 Pane {
-    width: 240
-    height: 120
     font.size: 20
     font.italic: true
 
@@ -176,17 +177,17 @@ Pane {
         spacing: 8
 
         Label {
-            text: "Inherits 20 px and italic"
+            text: t`Inherits 20 px and italic`
         }
 
         Button {
-            text: "Also 20 px, and bold"
+            text: t`Also 20 px, and bold`
             font.weight: Font.Bold
         }
 
         Text {
             color: palette.windowText
-            text: "A plain Text keeps its own font"
+            text: t`A plain Text keeps its own font`
         }
     }
 }

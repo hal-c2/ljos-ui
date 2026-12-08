@@ -18,7 +18,7 @@ This page explains how to connect coding agents to Ljós's two Model Context Pro
 | **Needs a running window** | No | Yes |
 | **Default rights** | Read-only analysis | `inspect` (read-only) |
 
-Both servers use the same addressing model as screen readers and behaviour tests: accessible roles and names, `objectName`, QML `id` and snapshot references.
+Both servers use the same addressing model as screen readers and behaviour tests: accessible roles and names, `objectName`, object `id` and snapshot references.
 
 ## The authoring server (`ljos mcp`)
 
@@ -45,7 +45,7 @@ ljos mcp --project . --caps fs,run
 | `module_rename_lts` | Rename a `.ts` module that uses Ljós's syntax, such as `match`, to `.lts`, with every import that names it; answers the rename, or makes it when `write: true` is passed | `fs` to write |
 | `file_rename_ljos` | Rename a `.qml` file in Ljós's API to `.ljos`, with what names it by file name (`qmldir`, `QML_FILES` and whole-string paths such as a `Loader`'s `source`); answers the rename, or makes it when `write: true` is passed | `fs` to write |
 | `blocks_list` | List the project's functional blocks and their contracts (state, inputs, actions, events, slots), read from `# block` qmldir comments and `ljostypes.json` without running the app | — |
-| `type_lookup` | Inspect a QML type's properties, signals with each argument's name and type, methods, enums, base chain, default property and attached types, including types in the project's `ljostypes.json` | — |
+| `type_lookup` | Inspect a type's properties, signals with each argument's name and type, methods, enums, base chain, default property and attached types, including types in the project's `ljostypes.json` | — |
 | `api_status` | Check the support status of `Module.Type[.member]` (`supported`, `partial`, `dropped` or `unsupported`), with the reason and proving `@api-` scenario | — |
 | `docs_search` | Search Ljós documentation and ledger notes (links out go only to published documentation, never source code) | — |
 | `binding_tier_explain` | Show which tier a binding expression runs in (`0` for property paths, `1` for the binding VM, or `JS` for JavaScript), why, and how to rewrite it for a cheaper tier | — |
@@ -107,7 +107,7 @@ When the application starts, it binds a loopback HTTP listener (or a Unix socket
 ljos run Main.ljos --headless --watch --mcp=inspect,input,mutate,eval
 ```
 
-The root is laid out at `--size WxH`, or else at its own size, and every inspector tool works as it does on a window: `app_screenshot` returns the scene's picture, input acts on the scene, `app_resize` sets the size of the next picture, and `--watch` applies saves and keeps the application's state. Timers and animations run on the real clock, and the process sleeps when nothing is due. The inspector line is written to standard error as usual. There is no system clipboard, file dialog, URL opener or screen reader, and a `Window` is an item of the scene, not a platform window. A run with neither `--mcp` nor `--watch` lasts until the application calls `Qt.quit()`.
+The root is laid out at `--size WxH`, or else at its own size, and every inspector tool works as it does on a window: `app_screenshot` returns the scene's picture, input acts on the scene, `app_resize` sets the size of the next picture, and `--watch` applies saves and keeps the application's state. Timers and animations run on the real clock, and the process sleeps when nothing is due. The inspector line is written to standard error as usual. There is no system clipboard, file dialog, URL opener or screen reader, and a `Window` is an item of the scene, not a platform window. A run with neither `--mcp` nor `--watch` lasts until the application calls `App.quit()`.
 
 ### Connecting an stdio MCP client with `ljos attach`
 
@@ -128,7 +128,7 @@ ljos attach .
 | `app_find` | Search for nodes by `role`, `name` (exact, substring or regex), `objectName`, `text` or state | `inspect` |
 | `app_inspect` | Inspect one object in depth: type chain, source location, properties with provenance (`assigned`, `bound` at tier `0`/`1`/`JS`, `animated`, `host`, `default`), geometry, window singletons, and binding `dependencies` or `bindings` | `inspect` |
 | `app_set_property` | Write a property, set a live `binding` expression (with `eval`), cover an existing binding with `keep_binding`, `revert` a devtools edit, or write a cell of a model with `row`; `app_inspect` reads properties | `mutate` (+ `eval` for `binding`) |
-| `app_invoke` | Emit a signal or call an invokable QML/Rust method on an object | `mutate` |
+| `app_invoke` | Emit a signal or call a method on an object (defined in `.ljos`/`.qml` or Rust) | `mutate` |
 | `app_click`, `app_type`, `app_press`, `app_scroll`, `app_touch` | Send pointer, keyboard, wheel and touch input through the scene's real input router and focus tree; returns a snapshot delta after the next frame. `app_click` takes an item (`target`, its centre) or a point of the window (`at: [x, y]` in logical pixels). `app_press` and `app_type` are refused with `not_actionable`, before any click, while the window does not have the keyboard | `input` |
 | `app_advance` | Move the virtual clock by `ms` (at most 60000), firing the timers and animation frames it passes in order; only for an application on a virtual clock, such as a test | `input` |
 | `app_batch` | Run a sequence of tool steps in one call, stopping at the first error and returning one combined outline delta at the end | per step |
@@ -142,6 +142,7 @@ ljos attach .
 | `app_trace` | Record a bounded ring of an object's emitted signals, property changes, destruction and (with `bindings: true`) binding evaluations with their cause, cost and whether the value changed | `inspect` |
 | `app_frames` | Record up to 600 frames, UI thread `wakes` (or inspect `last_input` / a single `wake` in order), profile hot `bindings` and binding loops, hint where `script` time costs and what is cheaper, sample component `growth`, or `export` a Chrome/Perfetto trace file to `~/.local/state/<app>/traces/` | `inspect` |
 | `app_audit` | Run the live design and accessibility audit across the rendered scene (optionally testing across a matrix such as `font-scale=2` or with `act: true` under `input`) | `inspect` (`input` for `act`) |
+| `app_modules` | List the shared runtime a program built with `--dylib` runs on and each module library it has loaded, first loaded first: its modules, its file from the set's root, its build's set id, its load time in ms (open, check and register apart) and, on Linux, its resident and proportional size; and the modules it could still load. `runtime` is `null` for a program linked statically | `inspect` |
 | `app_watch` | Park on the server thread until `frames`, `passes`, `logs`, `reloads`, `trace`, `wakes`, `models` or `rests` advance past `since`, or with `until_rest` until `rest.at_rest` says the picture stopped moving, waking nothing in the application | `inspect` |
 | `app_routes` | Read each `Router`: its location, the route it shows, its params and search, whether it is loading, the error of its last navigation, its history and every route it has | `inspect` |
 | `app_navigate` | Send a `Router` to a location (`/users/3?tab=posts`) or a link from outside (`demo://users/3`), through its guards and loaders into its history, as a click on a link does | `input` |
@@ -152,12 +153,12 @@ ljos attach .
 Every tool that takes a `target` accepts:
 
 - **Snapshot refs** (`e3` or `ref=e3`): Short identifiers from the latest `app_snapshot`. If the object was destroyed, the tool returns `stale_ref`.
-- **Playwright-style locators**: Durable across hot reloads, such as `role=button[name="Delete"]`, `text=Save`, `#objectName` (which also matches a QML `id` when no object has that `objectName`, such as `#app` on the root window), chained with `>>`, `nth=` (`nth=-1` is the last, except after `at=`, which counts from the topmost) and `name~=regex`.
+- **Playwright-style locators**: Durable across hot reloads, such as `role=button[name="Delete"]`, `text=Save`, `#objectName` (which also matches an object's `id` when no object has that `objectName`, such as `#app` on the root window), chained with `>>`, `nth=` (`nth=-1` is the last, except after `at=`, which counts from the topmost) and `name~=regex`.
 - **Object handles** (`@12.3`): Generation-tagged handles returned by `app_objects`, `app_inspect` and `app_processes` that name any object, including non-visual `Timer`s, models and animations.
 
 ### Secret redaction
 
-Fields with a hidden echo mode (such as `TextInput { echoMode: TextInput.Password }`) have their `text`, `displayText`, `selectedText` and `preeditText` masked as `<redacted>` automatically. If that secret string appears inside another property, an `objectName`, a QML `id`, a window title, a log line, a fault, a compiler warning or a script return value, the inspector masks it there too, and paints over the item's bounds in `app_screenshot`. The inspector remembers at most 1024 secrets, so it can forget old ones. A compiler warning it has already sent stays masked. Once it has forgotten a secret that a warning quoted, it withholds any warning it has not sent before and counts it in `warnings_omitted`. Starting `ljos run` with `--mcp-redact` masks all editable text fields and disables `app_eval` and script invocation completely.
+Fields with a hidden echo mode (such as `TextInput { echoMode: TextInput.Password }`) have their `text`, `displayText`, `selectedText` and `preeditText` masked as `<redacted>` automatically. If that secret string appears inside another property, an `objectName`, an object `id`, a window title, a log line, a fault, a compiler warning or a script return value, the inspector masks it there too, and paints over the item's bounds in `app_screenshot`. The inspector remembers at most 1024 secrets, so it can forget old ones. A compiler warning it has already sent stays masked. Once it has forgotten a secret that a warning quoted, it withholds any warning it has not sent before and counts it in `warnings_omitted`. Starting `ljos run` with `--mcp-redact` masks all editable text fields and disables `app_eval` and script invocation completely.
 
 ## See also
 

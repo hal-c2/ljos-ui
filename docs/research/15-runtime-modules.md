@@ -228,6 +228,41 @@ process, warm unless noted:
   never in the runtime, it was linked into each program that named it,
   and now none links it. `mise run bundle <dir> --dylib --with lottie
   --report` weighs it again.
+  As built (D4, x86_64 Linux, the `dylib` profile, stripped), the
+  compiler module (`lib/ljos/libljos_compiler.so`) is 14.91 MB, 5.71 MB
+  under gzip -9 (`mise run bundle <dir> --dylib --with user-qml
+  --report`, in `<out>.size/libljos_compiler.so.size.json`). The oxc
+  parser is 1.64 MB of it, unwind tables 1.58 MB, `qml_compat` 0.82 MB,
+  `ljos_ir` 0.45 MB and `ljos_front` 0.43 MB.
+  - **The runtime and the program:** with user-qml the runtime is
+    97.72 MB (36.16 MB under gzip -9) against 97.31 MB (36.01 MB)
+    without, 0.40 MB for the user layer's watch and registry. The program
+    is 1.13 MB against 1.12 MB, 7.6 kB more. The set is 114.96 MB
+    (42.77 MB) against 99.65 MB (36.91 MB). Neither the program nor the
+    runtime links the compiler: `readelf -d` names only
+    `libljos_dylib<hash>.so`, `libstd<hash>.so`, `libgcc_s` and `libc`
+    for the program, and `nm -D --defined-only` finds no `ljos_compiler`,
+    `ljos_front`, `ljos_syntax` or `oxc_` symbol in either (the same
+    pattern finds 372 in the module).
+  - **The static program** built with `--with user-qml` is 43.26 MB
+    against main's 43.24 MB, 19 kB (0.04 %) more. The compiler and parser
+    are the same (6 bytes apart); the rest is the seam: `EngineOracle` in
+    its own crate, `install_layer`, the shell's watch.
+  - **The load on the first file:** 0.8–1.2 ms from the open to the
+    `ljos.modules` line `module "compiler" loaded from
+    lib/ljos/libljos_compiler.so in … ms`, and 21–27 ms from writing the
+    user's first file to its item shown, which a static program takes
+    25–36 ms for (six runs each, `packed-app --headless --user-dir=DIR`).
+  - **RSS before and after:** with an empty user's directory the
+    program of the set is idle at 60.2–64.3 MiB, and `/proc/<pid>/maps`
+    names no `libljos_compiler` (all twelve runs). After the first file
+    it is at 80.0–84.6 MiB, 19.9–20.5 MiB more: 10.6–11.2 MiB anonymous,
+    the compile itself, which the static program pays too (+10.4–11.1
+    MiB anonymous, 47.8–52.8 MiB before, 60.1–64.9 MiB after), and
+    9.3–9.4 MiB of the module's file pages, clean and shared with every
+    other program of the set that has loaded it. At rest the set's
+    program uses about 1.6 MiB more anonymous memory than the static
+    one. Idle CPU is 0.0 % over 5 s before and after the first file.
 
 ### 1.7 What the numbers say
 
@@ -573,6 +608,19 @@ does no work while idle (below).
 - **MCP.** An inspector tool, `modules`, returns the same list. Every
   capability is an MCP tool first, and `ljos observe` shows it as a tab of
   its own. Each row has the mapped size, from `/proc/self/smaps` on Linux.
+  As built (D3): the tool is `app_modules`, named as every inspector tool
+  is. It answers `runtime` (path from the set's root, set id and mapped
+  size, or `null` when linked statically), `modules` (name, URIs, path,
+  set id, `load_ms` with `open_ms`, `check_ms` and `register_ms` beside
+  it, mapped size) and `loadable`, the URIs the manifests name that are
+  not loaded yet. The mapped size is `{rss_kib, pss_kib}`, the sums of
+  `Rss` and `Pss` over the library's mappings, read from
+  `/proc/self/smaps` only when the tool is called; elsewhere it is `null`
+  until D9. The Observer's Modules page sits before Audit, which stays
+  the last; it asks when shown and when an `ljos.modules` line comes in
+  on the logs `app_watch` already delivers, with no timer. A set's
+  program serves the inspector only when built with `--inspector`, so the
+  scenario's program is built with `--dylib --inspector`.
 - **Errors** are ordinary load errors, `EngineError::Load`. They reach the
   same places as a compile error today: the reload error, the ShellLoader's
   `error`, and the fault sink.
@@ -598,7 +646,7 @@ carries it **on disk, not in memory**, until the user changes something:
 - A program built with `user-qml` and run by someone who never edits it
   maps none of the parser's pages.
 - The first file in the user's directory loads the `compiler` module. On
-  this machine that load costs a fraction of the whole runtime's 9–10 ms warm open (§1.6). D4 measures it, once.
+  this machine that load takes 0.8–1.2 ms, a fraction of the whole runtime's 9–10 ms warm open (§1.6).
 - Rule 5 holds more strictly than today. Runtime crates still depend on
   `ljos_ir` alone. The parser now also lives in a file of its own, which a
   program that does not let users change it simply does not ship.
@@ -652,8 +700,8 @@ Each step is one PR. Its scenarios leave `@backlog` as its code lands.
 | D1 | **The runtime as a shared library on Linux.** A `ljos_dylib` crate (`crate-type = ["dylib"]`, the `ljos` facade's `shell` features re-exported). A `dylib` profile, `release` with no LTO. `mise run bundle --dylib` lays out `bin/`, `lib/libljos_dylib<hash>.so` and `lib/libstd<hash>.so`, with an `RPATH` of `$ORIGIN/../lib` (not a `RUNPATH`, which is searched only for the program's own needs, not for what the runtime and its modules load in turn, and comes after `LD_LIBRARY_PATH`). `bundle --report` weighs each file. packed-app's `--with` list gains `user-qml`, `media` and `pdf`. Three scenarios: the layout, two programs sharing pages, and the static build unchanged. | Measured sharing. The layout that tests and tools move onto. | — |
 | D1b | **A smaller export surface.** Measure, then take what pays: a version script that exports only what the set's modules and the facade's public API reach, so `--gc-sections` can drop the rest; `#[inline]` and generic instances that need not cross the boundary; `pub` items of inner crates made `pub(crate)`. The target is a runtime whose file and touched pages are close to a static program's. | A lone program on the runtime close to a static one in memory | D1 |
 | D2 | **The loader and the first module: Lottie.** `ModuleLoader`, the header and set id, `modules.json`. `check_imports` and the oracle ask the loader. `Engine::loaded_modules`, the log line, and the error messages. `ljos_lottie` built as `lib/ljos/libljos_lottie.so`. As built: the crate `ljos_lottie_module` wraps `ljos_lottie` in `export_module!`, and `bundle --dylib --with lottie` builds it in the program's cargo run. The scenarios build their set with `--with lottie`, since a set carries only the modules asked for. | A module loaded on import, refused when from another build, and reported | D1 |
-| D3 | **The inspector tool and Observer tab.** `modules` in the inspector's tools, with mapped size. A tab in `ljos observe`. | What is loaded is visible to agents and people | D2 |
-| D4 | **The compiler as a module.** `UserQml`'s configuration moves to the runtime, and the `UserLayer` hook goes to the shell. The `compiler` module (compiler, front end, parser, user host) loads on the user's first file. | Programs users may change stop mapping the parser until they do | D2 |
+| D3 | **The inspector tool and Observer tab.** `modules` in the inspector's tools, with mapped size. A tab in `ljos observe`. As built: the tool is `app_modules`, the tab is Modules before Audit, and the scenario's program is built with `--dylib --inspector` (§4.5). | What is loaded is visible to agents and people | D2 |
+| D4 | **The compiler as a module.** `UserQml`'s configuration moves to the runtime, and the `UserLayer` hook goes to the shell. The `compiler` module (compiler, front end, parser, user host) loads on the user's first file. As built: `ljos_engine::user` holds `UserQml`, the `UserLayer`/`UserRun` trait objects and the `UserLayers` registry. A program with `user-qml-module` links only those, a directory watch (`notify`) and `ljos_quick::reload_state`. `ljos_dev::install_layer` registers the layer: a static program calls it at setup (`user-qml`), and the crate `ljos_compiler_module` calls it from `export_module!(provides, register)`. The manifest's `"provides": ["compiler"]` and `Engine::load_capability` find the module. The shell's watch sees the first file, or a run-time compile (`Qt.createQmlObject`), or a file the application loads from its user's `loads_from` directory, and loads it. `EngineOracle` moved to its own crate, `ljos_oracle`, so the module links it without the facade's features. `bundle --dylib --with user-qml` builds the module, and packed-app takes `--user-dir`. Measured (§1.6): the module is 14.91 MB (5.71 MB gzipped), unmapped until the first file, loaded in about 1 ms; the runtime grows 0.40 MB and a static program 19 kB. | Programs users may change stop mapping the parser until they do | D2 |
 | D5 | **The small import modules and PDF.** XML, JSON model, local storage, folder list, timeline, positioning and PDF, each a module. `register_module_hint` gives way to the manifest. | Each program maps only what it imports | D2 |
 | D6 | **Media and the web engine.** The shell's `media` and `webengine` hooks become registered ones. FilmCraft's codecs live in `media`, and `ljos_webengine` sits beside `libcef.so`. | The two largest optional parts out of programs that do not use them | D2 |
 | D7 | **Quick3D and physics.** The scene painter is registered. wgpu stays in the runtime. | 3D out of every program without it | D2, D6's pattern |

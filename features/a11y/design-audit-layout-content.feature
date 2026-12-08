@@ -1167,6 +1167,35 @@ Feature: The design audit checks layout and content in the live tree
         """
       Then the design audit does not report "layout-occluded"
 
+    # Where the view's edge cuts the last row is chance (#1097). With
+    # nothing to scroll sideways the across bar is not there at all
+    # (ScrollBar.AsNeeded); with something, scrolling down still brings
+    # the row out from under it.
+    Scenario Outline: A scroll view <height> tall, its content <width> wide, cuts a row at its edge without its own bar covering it
+      Given the QML:
+        """qml
+        import QtQuick
+        import Ljos.Controls
+        ScrollView {
+          implicitWidth: 200; implicitHeight: <height>
+          contentWidth: <width>
+          Column {
+            CheckBox { text: "One" }
+            CheckBox { text: "Two" }
+            CheckBox { text: "Three" }
+            CheckBox { text: "Four" }
+          }
+        }
+        """
+      Then the design audit does not report "layout-occluded"
+
+      Examples:
+        | height | width          |
+        | 60     | availableWidth |
+        | 80     | availableWidth |
+        | 90     | availableWidth |
+        | 80     | 400            |
+
     Scenario: A button under a layer that takes presses
       Given the QML:
         """qml

@@ -7,18 +7,18 @@ order: 7
 
 # Desktop, Mobile and the Platform Host
 
-After reading this page, you will understand how Ljós separates the long-lived application core from the replaceable UI host, how `PlatformHost` and `ljos_shell` integrate with Linux, macOS, Windows, Android and iOS, and how system services work from QML and Rust.
+After reading this page, you will understand how Ljós separates the long-lived application core from the replaceable UI host, how `PlatformHost` and `ljos_shell` integrate with Linux, macOS, Windows, Android and iOS, and how system services work from `.ljos` files and Rust.
 
 ## App core versus UI host
 
 Ljós splits a running application into two distinct lifetimes so that mobile surface destruction never destroys your application state:
 
-- **The app core** lives as long as the OS process. It holds the `Engine` (the QML object tree, reactive graph and JavaScript runtime), the `tokio` runtime (network connections, SQLite) and your Rust models.
+- **The app core** lives as long as the OS process. It holds the `Engine` (the object tree, reactive graph and JavaScript runtime), the `tokio` runtime (network connections, SQLite) and your Rust models.
 - **The UI host** is created on `SurfaceCreated` and dropped on `SurfaceDestroyed` (such as when an Android Activity is suspended or recreated). It holds the egui `Context`, the GPU surface, the glyph atlas and GPU textures.
 
 When a mobile user switches away from your application and the operating system reclaims the display surface, the GPU surface and textures are dropped, reducing memory footprint while the app core, models and background tasks stay alive. When the user returns and `SurfaceCreated` fires, the UI host is rebuilt and paints the existing scene.
 
-If the operating system kills the backgrounded process outright, Ljós restores from a UI-state snapshot of at most about 100 KiB written on `Stop`. The snapshot records the route stack, scroll anchors (key plus offset), drafts and tabs. In QML, components opt into state persistence with `Ljos.Persist { id; property }`.
+If the operating system kills the backgrounded process outright, Ljós restores from a UI-state snapshot of at most about 100 KiB written on `Stop`. The snapshot records the route stack, scroll anchors (key plus offset), drafts and tabs. Components opt into state persistence with `Ljos.Persist { id; property }`.
 
 ## `PlatformHost` and desktop integration
 
@@ -33,16 +33,18 @@ On the desktop, `ljos::App` and `Platform` expose window-system metadata without
 - **Application and window icons.** Set the application icon in code with `App::icon` (from straight RGBA pixels), `App::icon_file` or `App::icon_url` (decoded off the UI thread), or `Platform::set_application_icon`, or on the command line with `ljos run --icon <FILE>`. Individual windows can override it via `Platform::set_window_icon`. On X11 and Windows this sets winit's `_NET_WM_ICON` (and the Windows taskbar icon); on macOS it sets `NSApplication.applicationIconImage` in the Dock; on Wayland it uses `xdg-toplevel-icon-v1` (padded to a square) and falls back to the desktop entry icon on compositors without that protocol.
 - **Application badge count.** `Platform::set_badge_number` sets a count on the application icon (0 clears it). On Linux, a helper thread sends `com.canonical.Unity.LauncherEntry.Update` on the session D-Bus (read by KDE Plasma and GNOME docks) and sleeps until the count changes; on macOS, it updates the Dock tile's badge label; on Android, it posts a quiet notification whose number the launcher shows, once the user has granted `NotificationPermission` (Android 13 and later), and shows nothing, with no error, while they have not.
 
-## System services in QML and Rust
+## System services in Ljós and Rust
 
 Every operating-system service in `ljos_platform` sits behind a trait with a desktop implementation in `ljos_shell` and an in-process stand-in for headless tests:
 
-- **Clipboard.** In QML, `TextInput` and `TextEdit` provide `copy()`, `cut()`, `paste()` and `canPaste` (refreshed when the window activates or an editor gains focus, never by polling). In Rust, `Platform::clipboard()` returns a `ClipboardService` (`ClipboardMode`, `ClipboardImage`), whose `set_text`, `set_html`, `set_image` and `clear` methods return `Result<(), ClipboardError>` (`Unavailable`, `Denied`, `Other`) so your code knows whether the write succeeded.
+- **Clipboard.** In `.ljos` and `.qml` files, `TextInput` and `TextEdit` provide `copy()`, `cut()`, `paste()` and `canPaste` (refreshed when the window activates or an editor gains focus, never by polling). In Rust, `Platform::clipboard()` returns a `ClipboardService` (`ClipboardMode`, `ClipboardImage`), whose `set_text`, `set_html`, `set_image` and `clear` methods return `Result<(), ClipboardError>` (`Unavailable`, `Denied`, `Other`) so your code knows whether the write succeeded.
 - **Native and fallback dialogs.** `QtQuick.Dialogs` (`FileDialog`, `FolderDialog`, `ColorDialog`, `FontDialog`, `MessageDialog`) uses native system dialogs where available and draws `QtQuick.Controls` fallback dialogs where the system provides none. A custom host can supply its own `DialogService` (`DialogRequest`, `DialogAnswer`, `DialogReply`).
 - **Settings, standard paths and SQLite.** `QtCore`'s `Settings` reads initial values from disk and writes changes back on its own background thread without blocking the UI. `StandardPaths` reports system directories (following the XDG base directory specification on Linux) based on `Platform::env()` (`PathEnv`). `QtQuick.LocalStorage` provides `LocalStorage.openDatabaseSync` backed by SQLite on the background worker pool.
-- **Network reachability and external URLs.** `NetworkInformation` (`import QtNetwork`) reports `reachability` (`Unknown`, `Disconnected`, `Local`, `Site`, `Online`), `transportMedium` (`Unknown`, `Ethernet`, `Cellular`, `WiFi`, `Bluetooth`), captive portal presence and whether the connection is metered, updating reactively when the system reports a change. `Qt.openUrlExternally` opens a URL in the user's chosen application (`xdg-open`, `open` or the Windows URL handler on desktop).
+- **Network reachability and external URLs.** `NetworkInformation` (`import QtNetwork`) reports `reachability` (`Unknown`, `Disconnected`, `Local`, `Site`, `Online`), `transportMedium` (`Unknown`, `Ethernet`, `Cellular`, `WiFi`, `Bluetooth`), captive portal presence and whether the connection is metered, updating reactively when the system reports a change. `App.openUrlExternally` (`Qt.openUrlExternally` in Qt's QML) opens a URL in the user's chosen application (`xdg-open`, `open` or the Windows URL handler on desktop).
 - **Permissions.** `QtCore` provides `CameraPermission`, `MicrophonePermission`, `LocationPermission`, `CalendarPermission`, `ContactsPermission` and `BluetoothPermission` with `status` and `request()`; `Ljos.Platform` adds `NotificationPermission` of the same shape, the permission to show notifications (`POST_NOTIFICATIONS` on Android 13 and later, granted at install before). On desktop Linux, every permission is granted from the start; custom hosts can implement `PermissionService` (`Permission`, `PermissionStatus`, `PermissionAnswer`).
-- **System theme and external drags.** QML's `SystemPalette` (`Active`, `Disabled`, `Inactive`) and Rust's `ljos::color_scheme(engine)`, `ljos::style_hints` and `ljos::reduced_motion` expose the platform's theme and motion preferences. Hosts forward drags from other programs via `external_drag(engine, &drag)` (`ExternalDrag`, `DragData`) to `DropArea` items.
+- **System theme and external drags.** In UI files, `SystemPalette` (`Active`, `Disabled`, `Inactive`), and in Rust, `ljos::color_scheme(engine)`, `ljos::style_hints` and `ljos::reduced_motion` expose the platform's theme and motion preferences. Hosts forward drags from other programs via `external_drag(engine, &drag)` (`ExternalDrag`, `DragData`) to `DropArea` items.
+
+This example is Qt's QML: `NetworkInformation` has no home in Ljós's own API yet.
 
 ```qml
 import QtQuick
@@ -87,7 +89,7 @@ ljos android bundle
 
 ## See also
 
-- [How a Rust and QML App Fits Together](./overview.md)
+- [How a Rust and Ljós App Fits Together](./overview.md)
 - [Threads, Tasks and UiHandle](./threads-and-uihandle.md)
-- [Testing a Rust and QML App](./testing-rust.md)
+- [Testing a Rust and Ljós App](./testing-rust.md)
 - [Multimedia and Sensors](./multimedia.md)

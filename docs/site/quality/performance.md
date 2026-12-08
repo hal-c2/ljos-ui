@@ -7,7 +7,7 @@ order: 7
 
 # Performance and benchmarks
 
-This page explains the budget Ljós holds itself to, how `ljos bench` measures an application against it from outside the process, what the reported memory, startup and frame numbers mean, and how to write QML that stays within it.
+This page explains the budget Ljós holds itself to, how `ljos bench` measures an application against it from outside the process, what the reported memory, startup and frame numbers mean, and how to write `.ljos` files that stay within it.
 
 ## The budget
 
@@ -91,7 +91,7 @@ Measured on `bench/rectangles.qml` (release build on the sandbox's headless `swa
 
 | Phase | Wall time |
 |---|---:|
-| QML parsed and compiled | ~5 ms |
+| Source parsed and compiled | ~5 ms |
 | System fonts (`fontconfig`) | 20–70 ms |
 | Application built (engine, root object) | ~20 ms |
 | Graphics instance (Vulkan + GL in `wgpu` / EGL alone) | 300–700 ms / 100–265 ms |
@@ -132,7 +132,7 @@ To eliminate the remaining ~27 % fixed per-frame overhead of `wgpu`'s offscreen 
 
 ## Keeping your application fast and at 0 % CPU when idle
 
-Ljós schedules frames only on demand—when state becomes dirty, or when an animation, timer, or input event fires—and pulls render-only bindings lazily. Follow these rules in your QML code to keep idle CPU at 0 % and active animations under the **16.7 ms** frame budget (`limits::motion::FRAME_BUDGET_MS`):
+Ljós schedules frames only on demand—when state becomes dirty, or when an animation, timer, or input event fires—and pulls render-only bindings lazily. Follow these rules in your `.ljos` and `.qml` files to keep idle CPU at 0 % and active animations under the **16.7 ms** frame budget (`limits::motion::FRAME_BUDGET_MS`):
 
 1. **Use declarative animations instead of `Timer` (`motion-timer-driven`):** Never step `x`, `y`, or `opacity` from a 16 ms repeating `Timer`. A repeating timer wakes the CPU on every tick, bypasses the animation clock, and ignores reduced motion.
 2. **Bind `running` on infinite animations (`motion-endless`):** Any `SequentialAnimation` or `NumberAnimation` with `loops: Animation.Infinite` must bind `running` to the state it represents (such as `running: syncing && visible`) so the engine sleeps at 0 % CPU when the state ends.
@@ -140,7 +140,7 @@ Ljós schedules frames only on demand—when state becomes dirty, or when an ani
 4. **Animate compositor-cheap properties (`motion-layout-property` and `motion-dropped-frames`):** Animate `x`, `y`, `scale`, `rotation`, and `opacity`. Never animate `width`, `height`, `implicitHeight`, or anchor margins, which relayout the scene on every frame.
 5. **Virtualise lists with `ListView`:** Use `ListView` rather than `Repeater` inside a `Column` so delegates, text layouts, glyph runs, and textures exist only near the viewport.
 
-```qml
+```ljos
 import Ljos.Ui
 import Ljos.Core
 import Ljos.Controls

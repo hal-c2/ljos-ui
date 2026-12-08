@@ -61,3 +61,21 @@ fn the_user_qml_feature_brings_the_compiler_and_no_inspector() {
         );
     }
 }
+
+#[test]
+fn the_user_qml_module_feature_watches_and_links_no_parser() {
+    // A program of a set its users change: it watches the directory for
+    // the first file, and loads the set's `compiler` module for it
+    // (docs/research/15-runtime-modules.md, D4).
+    let crates = linked(&["user-qml-module"]);
+    assert!(
+        crates.iter().any(|c| c == "notify"),
+        "`user-qml-module` does not watch: {crates:?}"
+    );
+    for name in DEV_ONLY.iter().filter(|&&name| name != "notify") {
+        assert!(
+            !crates.iter().any(|c| c == name),
+            "the `user-qml-module` feature links {name}"
+        );
+    }
+}

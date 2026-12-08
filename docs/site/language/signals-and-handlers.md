@@ -13,7 +13,7 @@ After reading this page, you will be able to declare and emit signals, write sig
 
 You declare a signal on an object with the `signal` keyword, a name starting with a lower-case letter, and an optional parameter list in parentheses. Signal names cannot start with an upper-case letter or use reserved global names such as `print`, `gc`, or `Qt`.
 
-```qml
+```ljos
 import Ljos.Ui
 import Ljos.Core
 
@@ -38,7 +38,7 @@ To emit a signal, call it like a method (`ping(3, "start")` or `first.ping(3)`).
 
 Every signal `<name>` has a corresponding handler attribute named `on<Name>`, with the first letter of the signal's name capitalised. You can write a handler as an arrow function or function expression that declares the parameters it uses:
 
-```qml
+```ljos
 import Ljos.Ui
 
 Item {
@@ -65,7 +65,7 @@ When a component exposes a child object through a property or an `alias`, you ca
 
 Every property `<name>` automatically has a change signal `<name>Changed` and a corresponding handler `on<Name>Changed`. Attached properties also have change handlers, such as `LayoutMirroring.onEnabledChanged`.
 
-```qml
+```ljos
 import Ljos.Ui
 
 Item {
@@ -77,7 +77,7 @@ Item {
         changes += 1
     }
 
-    function bump() {
+    function bump(): void {
         count = 5
         count = 5
     }
@@ -91,7 +91,7 @@ A property change handler runs only when the stored value actually changes:
 - For `real` properties, `NaN` is not equal to itself (`NaN !== NaN`), so assigning `NaN` to a property that already holds `NaN` counts as a change and runs its change handler every time.
 - On an `unknown` property holding an array or object, mutating a member in place (`box.n = 2` or `xs.push(1)`) does not fire the change handler, whereas mutating a `list<T>` property (`numbers.push(1)`) does.
 
-When a property changes, the object's own `on<Name>Changed` handler runs before the bindings that depend on that property are re-evaluated, so inside the handler those downstream bindings still read their previous values. However, if a binding is read inside a signal that is emitted before the property change signal—such as reading a binding on `MouseArea.pressed` inside `onReleased`, which fires before `onPressedChanged`—Ljós evaluates the binding on read against the current state of `pressed` (`false`).
+When a property changes, the object's own `on<Name>Changed` handler runs before the bindings that depend on that property are re-evaluated, so inside the handler those downstream bindings still read their previous values. However, if a binding is read inside a signal that is emitted before the property change signal—such as reading a binding on `PointerArea.pressed` inside `onReleased`, which fires before `onPressedChanged`—Ljós evaluates the binding on read against the current state of `pressed` (`false`).
 
 If a change handler writes a new value back to its own property (`onNChanged: if (n < 10) n = n + 1`), Ljós runs the handler again until it stops changing the property. If a handler never stops writing a new value, Ljós stops it after 1,000 runs in one update and logs a warning naming the property.
 
@@ -99,8 +99,7 @@ If a change handler writes a new value back to its own property (`onNChanged: if
 
 To handle signals emitted by another object without writing the handler on that object itself, use a `Connections` item with `function on<Signal>(...)` methods:
 
-```qml
-pragma Scripts: JavaScript
+```ljos
 import Ljos.Ui
 import Ljos.Core
 
@@ -123,7 +122,7 @@ Item {
     Connections {
         target: root.source
         enabled: root.listening
-        function onPing(n) {
+        function onPing(n: int): void {
             root.hits += n
         }
     }
@@ -136,9 +135,9 @@ In JavaScript, reading a signal on an object returns a function object that emit
 
 ## Timer and `later`
 
-For time-based and deferred callbacks, QML provides `Timer` and `later`:
+For time-based and deferred callbacks, `Ljos.Core` provides `Timer` and `later`:
 
-```qml
+```ljos
 import Ljos.Ui
 import Ljos.Core
 
@@ -155,12 +154,12 @@ Item {
         onTriggered: root.ticks += 1
     }
 
-    function queueWork() {
+    function queueWork(): void {
         later(finishBatch)
         later(finishBatch)
     }
 
-    function finishBatch() {
+    function finishBatch(): void {
         batches += 1
     }
 }
@@ -170,7 +169,7 @@ A `Timer` emits `triggered` once after `interval` milliseconds when `repeat` is 
 
 ## See also
 
-- [QML in Ljós](overview.md)
+- [The Ljós language](overview.md)
 - [Properties and bindings](properties-and-bindings.md)
 - [Components](components.md)
 - [TypeScript and JavaScript](javascript.md)

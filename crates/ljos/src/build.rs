@@ -519,7 +519,8 @@ struct Claim {
 }
 
 impl Default for Options {
-    /// Sources when the build's own `ljos` has `user-qml` on: a build
+    /// Sources when the build's own `ljos` has `user-qml` (or
+    /// `user-qml-module`) on: a build
     /// script that names the feature builds for a program that has it.
     /// `dev` turns `user-qml` on too, and so does any other crate's
     /// build-dependency on `ljos` with either feature in the same build,
@@ -528,7 +529,7 @@ impl Default for Options {
     /// ships with them with [`with_sources`](Self::with_sources).
     fn default() -> Self {
         Self {
-            sources: cfg!(feature = "user-qml"),
+            sources: cfg!(feature = "user-qml-module"),
             files: FILE_KINDS.iter().map(|&kind| kind.to_owned()).collect(),
             root: "Main".to_owned(),
             shake: Shake::None,
@@ -907,7 +908,9 @@ impl Options {
     /// ([`with_sources`](Self::with_sources)), or by a build that does not
     /// shake ([`Shake::None`], the default), as
     /// [`dead_code`](Self::dead_code) and
-    /// [`carried_files`](Self::carried_files) say of it.
+    /// [`carried_files`](Self::carried_files) say of it. A build that does
+    /// not shake packs what [`pack`](Self::pack) does, its descriptions
+    /// with it unless told [`stripping_docs`](Self::stripping_docs).
     pub fn pack_reached(
         &self,
         source: &MapSource,
@@ -932,7 +935,12 @@ impl Options {
         if self.sources {
             return Ok((self.pack(source, dirs)?, DeadCode::Kept));
         }
-        if self.shake() == Shake::None || reach.root.is_none() {
+        // A build that does not shake packs what `write_pack` packs for it,
+        // descriptions and all unless told to drop them.
+        if self.shake() == Shake::None {
+            return Ok((self.pack(source, dirs)?, DeadCode::Kept));
+        }
+        if reach.root.is_none() {
             return Ok((self.pack_with(source, dirs, None, true)?, DeadCode::Kept));
         }
         // Not `reach.unreached`: that leaves out what a computed address

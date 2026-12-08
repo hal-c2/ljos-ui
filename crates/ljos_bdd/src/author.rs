@@ -870,6 +870,19 @@ impl Rig {
     }
 
     fn run(&mut self, line: &str) -> Result<(), String> {
+        // The Lottie conformance gate runs in this process: the ledger's
+        // shards get prebuilt programs and no compiler, so a separate binary
+        // would have to be built and shipped to them for this one file.
+        if line.split_whitespace().next() == Some("ljos-lottie-conformance") {
+            let (status, output) =
+                ljos_lottie_conformance::cli::run(line.split_whitespace(), self.dir.path());
+            self.ran = Some(Ran {
+                status,
+                output,
+                stdout: None,
+            });
+            return Ok(());
+        }
         let (command, _desktop) = self.command(line, None)?;
         // One pipe for the output and the errors keeps them in the order
         // they were written, which is what a terminal shows.

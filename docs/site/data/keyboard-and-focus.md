@@ -16,19 +16,58 @@ Every `Item` has `focus`, `activeFocus`, `activeFocusOnTab`, `focusPolicy`, `for
 - Calling `forceActiveFocus()` (optionally with a focus reason) gives an item `focus` and `activeFocus`, and also gives `focus` to any enclosing `FocusScope`. Clicking an item with the pointer does not move focus automatically.
 - Inside a `FocusScope` that does not itself have `focus`, a child item with `focus: true` has `focus` set, but its `activeFocus` is `false`. When the `FocusScope` gains `focus`, that child immediately receives `activeFocus`; when focus leaves the `FocusScope`, the child remembers `focus: true` for the next time the scope is focused.
 
-```qml
-import QtQuick
+```ljos
+import Ljos.Ui
+import Ljos.Core
+import Ljos.Layout
 
 Item {
     width: 200
     height: 200
-    property string active: Window.activeFocusItem ? Window.activeFocusItem.objectName : ""
-    Item { id: one; objectName: "one"; activeFocusOnTab: true; focus: true }
-    FocusScope {
-        objectName: "scope"
-        Item { objectName: "inside"; activeFocusOnTab: true; focus: true }
+    property string active: Window.activeFocusItem?.objectName ?? ""
+    Column {
+        spacing: 4
+        Rectangle {
+            id: one
+            objectName: "one"
+            Accessible.role: Accessible.Button
+            Accessible.name: t`One`
+            width: 100
+            height: 32
+            fill: palette.button
+            border.width: 2
+            border.color: activeFocus ? palette.highlight : palette.mid
+            activeFocusOnTab: true
+            focus: true
+        }
+        FocusScope {
+            objectName: "scope"
+            width: 100
+            height: 32
+            Rectangle {
+                objectName: "inside"
+                Accessible.role: Accessible.Button
+                Accessible.name: t`Inside`
+                anchors.fill: parent
+                fill: palette.button
+                border.width: 2
+                border.color: activeFocus ? palette.highlight : palette.mid
+                activeFocusOnTab: true
+                focus: true
+            }
+        }
+        Rectangle {
+            objectName: "three"
+            Accessible.role: Accessible.Button
+            Accessible.name: t`Three`
+            width: 100
+            height: 32
+            fill: palette.button
+            border.width: 2
+            border.color: activeFocus ? palette.highlight : palette.mid
+            activeFocusOnTab: true
+        }
     }
-    Item { objectName: "three"; activeFocusOnTab: true }
 }
 ```
 
@@ -44,7 +83,7 @@ Watch out for how visibility, enabling, and window activation affect focus:
 
 The attached `KeyNavigation` properties (`KeyNavigation.right`, `left`, `up`, `down`, `tab`, and `backtab`) move focus to the target item when the corresponding arrow key, `Tab`, or `Shift+Tab` is pressed.
 
-```qml
+```ljos
 import Ljos.Ui
 import Ljos.Layout
 
@@ -92,8 +131,7 @@ A key press or release starts at the item with `activeFocus` and bubbles up thro
 
 The attached `Keys` object provides specific key signals (which run before the general `Keys.onPressed` handler), `Keys.onPressed`, `Keys.onReleased`, `Keys.onShortcutOverride`, `Keys.enabled`, `Keys.priority` (`Keys.BeforeItem` by default, or `Keys.AfterItem`), and `Keys.forwardTo`.
 
-```qml
-pragma Scripts: JavaScript
+```ljos
 import Ljos.Ui
 
 Item {
@@ -101,12 +139,12 @@ Item {
     width: 200
     height: 100
     property string log: ""
-    Keys.onPressed: (event) => log += "root:" + event.key + " "
+    Keys.onPressed: (event: KeyEvent) => log += `root:${event.key} `
     Item {
-        Keys.onPressed: (event) => root.log += "outer "
+        Keys.onPressed: (event: KeyEvent) => root.log += "outer "
         Item {
             focus: true
-            Keys.onPressed: (event) => {
+            Keys.onPressed: (event: KeyEvent) => {
                 root.log += "inner "
                 event.accepted = false
             }
@@ -126,8 +164,8 @@ Every key press goes through three dispatch phases in order: `ShortcutOverride` 
 
 A `Shortcut` matches a single `sequence` (such as `"Ctrl+S"` or a platform `StandardKey` like `StandardKey.Copy`) or a list of `sequences`, and emits `activated` when triggered. Unlike `Keys`, a `Shortcut` works even when no item has focus or when the `Shortcut` is declared inside a hidden or disabled item.
 
-```qml
-import QtQuick
+```ljos
+import Ljos.Ui
 
 Item {
     id: root

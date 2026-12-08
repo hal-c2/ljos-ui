@@ -6,7 +6,7 @@ order: 3
 ---
 # Repeater, Instantiator, and DelegateChooser
 
-When you have a small collection of rows and want every item created upfront inside a positioner or layout, use `Repeater`. When you want to create non-visual `QtObject` instances from a model, use `Instantiator`. When different rows in a `Repeater` or view need different delegate components based on a role's value, wrap them in a `DelegateChooser`.
+When you have a small collection of rows and want every item created upfront inside a positioner or layout, use `Repeater`. When you want to create non-visual `Object` instances from a model, use `Instantiator`. When different rows in a `Repeater` or view need different delegate components based on a role's value, wrap them in a `DelegateChooser`.
 
 ## Repeater and delegate lifecycle
 
@@ -14,8 +14,7 @@ A `Repeater` (`Ljos.Ui`) creates one delegate item for every row of its `model`.
 
 `Repeater` exposes `model`, `delegate`, `count`, `itemAt(row)` (which returns the delegate for `row`, or nothing if `row` is outside the model), and the signals `itemAdded(index, item)` and `itemRemoved(index, item)`.
 
-```qml
-pragma Scripts: JavaScript
+```ljos
 import Ljos.Ui
 import Ljos.Core
 import Ljos.Layout
@@ -23,16 +22,16 @@ import Ljos.Layout
 Row {
     id: root
     property string picked: "?"
-    function pick(i) {
-        var it = rep.itemAt(i)
-        picked = it ? it.objectName : "none"
+    function pick(i: int): void {
+        const it = rep.itemAt(i)
+        picked = it?.objectName ?? "none"
     }
     Repeater {
         id: rep
         model: 3
-        onItemAdded: (index, item) => root.picked = "added " + index
+        onItemAdded: (index: int, item: Item) => root.picked = `added ${index}`
         Item {
-            objectName: "d" + index
+            objectName: `d${index}`
             width: 10
             height: 10
         }
@@ -62,7 +61,7 @@ Keep these pitfalls in mind:
 
 `DelegateChooser` and `DelegateChoice` (from `import QtQml.Models` or `import Qt.labs.qmlmodels`) let a `Repeater`, `ListView`, or other view pick a different delegate component for each row. Set `role` on the `DelegateChooser` to the name of a model role, and place `DelegateChoice` children inside it.
 
-For each row, `DelegateChooser` picks the first `DelegateChoice` whose `roleValue` matches the row's value for `role` (comparing numbers by value). A `DelegateChoice` with no `roleValue` (and no other constraint such as `row` or `index`) acts as a fallback and matches any row.
+For each row, `DelegateChooser` picks the first `DelegateChoice` whose `roleValue` matches the row's value for `role` (comparing numbers by value). A `DelegateChoice` with no `roleValue` (and no other constraint such as `row` or `index`) acts as a fallback and matches any row. This example stays Qt's QML: `ljos migrate` cannot yet read a `DelegateChooser` as a `Repeater`'s delegate.
 
 ```qml
 import QtQuick
@@ -101,10 +100,9 @@ Watch out for two behaviours with `DelegateChooser`:
 
 ## Creating non-visual objects with Instantiator
 
-An `Instantiator` (`Ljos.Models`) creates one `QtObject` (or any non-visual or visual object) per row of its `model`. It provides `model`, `delegate`, `count`, `active`, `object` (the first object created), `objectAt(row)`, and the `objectAdded` signal.
+An `Instantiator` (`Ljos.Models`) creates one `Object` (or any non-visual or visual object) per row of its `model`. It provides `model`, `delegate`, `count`, `active`, `object` (the first object created), `objectAt(row)`, and the `objectAdded` signal.
 
-```qml
-pragma Scripts: JavaScript
+```ljos
 import Ljos.Ui
 import Ljos.Core
 import Ljos.Models
@@ -124,7 +122,7 @@ Item {
     }
     Text {
         color: palette.windowText
-        text: "count " + inst.count + " first " + (inst.object ? inst.object.shown : "none")
+        text: t`count ${inst.count} first ${inst.object?.shown ?? t`none`}`
     }
 }
 ```
@@ -143,6 +141,6 @@ Here `inst.count` is `2`, and `inst.object.shown` reads `"x"` from the first cre
 
 ## See also
 
-- [Models in QML](./models.md)
+- [Models](./models.md)
 - [ListView and GridView](./list-and-grid-views.md)
 - [PathView, TableView, TreeView, and Flickable](./other-views.md)

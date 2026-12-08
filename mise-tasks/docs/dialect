@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-#MISE description="Lint the code blocks of docs/site for Ljós's dialect (scripts/docs_dialect.py): no `import Qt…`, `qsTr` or `Ljos.Controls.Basic` outside the porting page, an example tests/docs_site.txt keeps in Qt's QML for a gap, or a Basic gap the script lists"
+#MISE description="Lint the code blocks of docs/site for Ljós's dialect (scripts/docs_dialect.py): examples are `ljos` blocks with no `import Qt…`, `qsTr` or `Ljos.Controls.Basic`; a `qml` block (Qt's QML) only on the porting page or for a gap tests/docs_site.txt lists, and Basic only for a gap the script lists"
 #USAGE arg "[site]" help="The site's directory (default: docs/site)"
 #USAGE flag "--pending <file>" help="The examples kept in Qt's QML, and why (default: crates/ljos_cli/tests/docs_site.txt)"
 set -euo pipefail

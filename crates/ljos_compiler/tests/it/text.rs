@@ -84,6 +84,42 @@ fn a_text_sees_the_files_beside_it_and_leaves_the_project_as_it_was() {
 }
 
 #[test]
+fn a_file_named_with_its_extension_compiles_in_its_dialect_and_leaves_the_project_as_it_was() {
+    let mut project = project();
+    let before = keys(&project);
+    let text = "import Ljos.Ui\nHelper { }\n";
+    // Of a `.qml` and a `.ljos` file of one name beside it, one is added:
+    // the project has no key twice to leave behind.
+    let beside = [
+        (
+            "plugins/Helper.qml".to_owned(),
+            "import QtQuick\nItem { property int n: 1 }\n".to_owned(),
+        ),
+        (
+            "plugins/Helper.ljos".to_owned(),
+            "import Ljos.Ui\nItem { property int n: match (1) { when 1: 2; default: 0 } }\n"
+                .to_owned(),
+        ),
+    ];
+    let ljos =
+        compile_text_beside(&mut project, "plugins/Plugin.ljos", text, &beside).expect("compiles");
+    assert!(!ljos.has_errors(), "{:?}", ljos.diagnostics);
+    assert_eq!(ljos.file.dialect, ljos_ir::Dialect::Ljos);
+    assert_eq!(keys(&project), before);
+    // The same text as a `.qml` file is Ljós's API where Qt's tools read.
+    let qml = match compile_text_beside(&mut project, "plugins/Plugin.qml", text, &beside) {
+        Ok(compiled) => compiled.diagnostics,
+        Err(diagnostics) => diagnostics,
+    };
+    assert!(
+        qml.iter()
+            .any(|d| d.code == ljos_compiler::Code::QmlLjosSyntax),
+        "{qml:?}"
+    );
+    assert_eq!(keys(&project), before);
+}
+
+#[test]
 fn a_text_under_the_key_of_a_file_a_selector_replaces_leaves_both() {
     let (one, two) = (
         "import QtQuick\nItem { property int n: 1 }\n",

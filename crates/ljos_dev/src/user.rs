@@ -49,7 +49,8 @@ use ljos_compiler::{
 use ljos_design::theme::Theme;
 use ljos_engine::{
     ComponentSource, ComponentText, ComponentTextCompiler, ComponentTextError, Engine, LogLevel,
-    MapSource, ObjectId, OnDisk, ReloadError, ReloadFault, WeakEngine,
+    MapSource, ObjectId, OnDisk, ReloadError, ReloadFault, SourceSlot, UserLayer, UserLayers,
+    UserQmlParts, UserRun, UserStart, WeakEngine,
 };
 use ljos_front::TypeOracle;
 use ljos_ir::{CompiledFile, ReloadPatch};
@@ -68,130 +69,10 @@ use crate::{
 /// What a fault is told to.
 type FaultHandler = Box<dyn FnMut(&ReloadFault)>;
 
-/// Where an application's users' files are, and what is done with them:
-/// [`UserSession::start`] takes it.
-pub struct UserQml {
-    dir: PathBuf,
-    on_fault: Option<FaultHandler>,
-    watch: bool,
-    when_asked: bool,
-    modules: Option<String>,
-    theme: bool,
-    loads_from: Vec<PathBuf>,
-}
-
-impl std::fmt::Debug for UserQml {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("UserQml")
-            .field("dir", &self.dir)
-            .field("on_fault", &self.on_fault.is_some())
-            .field("watch", &self.watch)
-            .field("when_asked", &self.when_asked)
-            .field("modules", &self.modules)
-            .field("theme", &self.theme)
-            .field("loads_from", &self.loads_from)
-            .finish()
-    }
-}
-
-impl UserQml {
-    /// The files of `path` over the application's own. A relative path is
-    /// from the working directory when the application starts. The
-    /// directory need not be there yet: the first file made in it is
-    /// loaded as it comes.
-    pub fn dir(path: impl Into<PathBuf>) -> Self {
-        Self {
-            dir: path.into(),
-            on_fault: None,
-            watch: true,
-            when_asked: true,
-            modules: None,
-            theme: true,
-            loads_from: Vec::new(),
-        }
-    }
-
-    /// A directory the application itself loads QML from while it runs,
-    /// as plugins it fetched: a file there is compiled when a script asks
-    /// for it (`Qt.createComponent`, a `Loader`), against the
-    /// application's types with the user's over them and the other files
-    /// of its directory beside it, and a text placed there
-    /// (`Qt.createQmlObject`) is not refused. A file there is read as a
-    /// user's file is: a link in it that leads out of it is refused and
-    /// told. A file that compiled is kept until the user's files change: a
-    /// version fetched again in the meantime is not read until then, and
-    /// is from then on. One that did not compile is read again the next
-    /// time a script asks for it.
-    #[must_use]
-    pub fn loads_from(mut self, dir: impl Into<PathBuf>) -> Self {
-        self.loads_from.push(dir.into());
-        self
-    }
-
-    /// Called on the UI thread for every fault of the user's files: one
-    /// that does not compile, a theme that cannot be read, an address
-    /// that was refused. [`Engine::last_reload_error`] holds the first of
-    /// the latest too.
-    #[must_use]
-    pub fn on_fault(mut self, f: impl FnMut(&ReloadFault) + 'static) -> Self {
-        self.on_fault = Some(Box::new(f));
-        self
-    }
-
-    /// Whether a save is applied while the application runs (the
-    /// default). Without, no watch is kept: the files are read when the
-    /// application starts and when it asks ([`UserSession::read_again`]).
-    #[must_use]
-    pub fn watch(mut self, watch: bool) -> Self {
-        self.watch = watch;
-        self
-    }
-
-    /// Whether the files are read again when the application asks
-    /// ([`UserSession::read_again`], a `ShellLoader`'s `reload()`), as a
-    /// save is applied (the default). Without, and without a
-    /// [`watch`](Self::watch), they are read once, when it starts, and
-    /// what a reload needs to keep the state across a save is not kept:
-    /// an ask is answered as [`Report::Unchanged`], and a `ShellLoader`
-    /// only tries its source again.
-    #[must_use]
-    pub fn reads_when_asked(mut self, when_asked: bool) -> Self {
-        self.when_asked = when_asked;
-        self
-    }
-
-    /// `dir`, a directory in the user's (`/`-separated), holds the
-    /// user's modules: its files have the names they would have on the
-    /// application's import path, so `qml/Lib/Badge.qml` under
-    /// `modules("qml")` is the application's `Lib/Badge.qml`, which
-    /// `import Lib` finds. The user's other files keep their names from
-    /// the user's directory; of two that come to one name, the one among
-    /// the modules is read. For an application whose users already keep
-    /// their modules there.
-    #[must_use]
-    pub fn modules(mut self, dir: impl Into<String>) -> Self {
-        self.modules = Some(dir.into());
-        self
-    }
-
-    /// Whether the directory's `theme.json` is a theme of `Ljos.Design`
-    /// (the default), read at the start and followed while the
-    /// application runs. Without, it is no file of the user's to Ljós:
-    /// for an application that reads a theme of its own there.
-    #[must_use]
-    pub fn theme(mut self, theme: bool) -> Self {
-        self.theme = theme;
-        self
-    }
-
-    pub fn path(&self) -> &Path {
-        &self.dir
-    }
-
-    pub fn watches(&self) -> bool {
-        self.watch
-    }
-}
+// The configuration is the runtime's: a program that loads the compiler
+// only when its user's first file comes names the directory without it
+// (docs/research/15-runtime-modules.md, step D4).
+pub use ljos_engine::UserQml;
 
 /// Whether `name` is a file a user may change an application with; its
 /// `theme.json` only while that is a theme of Ljós (`theme`).
@@ -459,7 +340,9 @@ where
 
 /// Compiles a text, or a file of a directory the application loads from,
 /// as the file of its key would be, with the files `beside` it; what does
-/// not compile is told.
+/// not compile is told. Such a file, and each beside it, is named with its
+/// extension, so that it compiles in its dialect
+/// ([`ljos_compiler::compile_text_beside`]).
 type Compile = Rc<
     dyn Fn(ComponentText<'_>, &[(String, String)]) -> Result<CompiledFile, Vec<ComponentTextError>>,
 >;
@@ -612,15 +495,17 @@ fn beside(loads: &[PathBuf], url: &str, key: &str, shared: &Shared) -> Vec<(Stri
         .flatten()
         .filter_map(|entry| {
             let name = entry.file_name().into_string().ok()?;
-            let at = match ljos_ir::files::split(&name) {
-                Some((stem, _)) => format!("{dir}/{stem}"),
-                None if ljos_front::project::is_script(&name) => format!("{dir}/{name}"),
+            let stem = match ljos_ir::files::split(&name) {
+                Some((stem, _)) => stem,
+                None if ljos_front::project::is_script(&name) => &name,
                 None => return None,
             };
             let path = entry.path();
-            if at == key || !path.is_file() {
+            if format!("{dir}/{stem}") == key || !path.is_file() {
                 return None;
             }
+            // Named with its extension, which says its dialect.
+            let at = format!("{dir}/{name}");
             match root.read(&path) {
                 Ok(text) => Some((at, text)),
                 Err(ReadError::Refused(_)) => {
@@ -747,17 +632,15 @@ impl LayeredSource {
         if let Some(made) = self.shared.plugins.borrow().get(key) {
             return Some(made.clone());
         }
-        let url = self.pack.url(key);
-        let (dir, path) = plugin_path(&self.loads, &url)?;
-        if !path.is_file() {
-            return None;
-        }
+        let (url, dir, path, dialect) = self.plugin_file(key)?;
+        // Named with its extension, so that it compiles in its dialect.
+        let name = dialect.file_name(key);
         // Read as a user's file is, under the directory: what is read is
         // the file the handle is, and a link that leads out is refused.
         let made = match UserDir::new(dir).read(&path) {
             Ok(text) => {
                 let text = ComponentText {
-                    key,
+                    key: &name,
                     url: &url,
                     text: &text,
                 };
@@ -789,6 +672,21 @@ impl LayeredSource {
         Some(made)
     }
 
+    /// The file `key` of a directory the application loads from: its
+    /// address, that directory, its path, and the dialect its extension
+    /// says. The key has no extension, and a `.ljos` file is read in the
+    /// place of a `.qml` one of its name, as among the application's files
+    /// (`file-clash`).
+    fn plugin_file(&self, key: &str) -> Option<(String, &Path, PathBuf, ljos_ir::Dialect)> {
+        [ljos_ir::Dialect::Ljos, ljos_ir::Dialect::Qml]
+            .into_iter()
+            .find_map(|dialect| {
+                let url = self.pack.url_of(key, dialect);
+                let (dir, path) = plugin_path(&self.loads, &url)?;
+                path.is_file().then_some((url, dir, path, dialect))
+            })
+    }
+
     /// Why the file `key` is not loaded when no layer has it: a file of a
     /// directory the application loads from that does not compile, or one
     /// on the disk that is neither there nor the user's, refused. Else the
@@ -805,9 +703,15 @@ impl LayeredSource {
             }
             None => {}
         }
-        let url = self.pack.url(key);
-        let path = ljos_engine::url_path(&url)?;
-        if path.starts_with(&self.user_root) || !path.is_file() {
+        // Either dialect's file: the key does not say which it is.
+        let (url, path) = [ljos_ir::Dialect::Ljos, ljos_ir::Dialect::Qml]
+            .into_iter()
+            .find_map(|dialect| {
+                let url = self.pack.url_of(key, dialect);
+                let path = ljos_engine::url_path(&url)?;
+                path.is_file().then_some((url, path))
+            })?;
+        if path.starts_with(&self.user_root) {
             return None;
         }
         // A file the application did not name a directory of, however its
@@ -857,7 +761,10 @@ impl ComponentSource for LayeredSource {
     fn url(&self, key: &str) -> String {
         match key.strip_prefix(REFUSED) {
             Some(url) => url.to_owned(),
-            None => self.pack.url(key),
+            // A `.ljos` plugin is named as it is, in what is told of it too.
+            None => self
+                .plugin_file(key)
+                .map_or_else(|| self.pack.url(key), |(url, ..)| url),
         }
     }
 
@@ -1192,7 +1099,45 @@ impl UserSession {
         O: TypeOracle + Clone + Send + 'static,
         Reloader<O>: Send,
     {
-        let UserQml {
+        Self::begin(engine, pack, config, oracle, wake, None)
+    }
+
+    /// [`start`](Self::start) once the application runs, its root made:
+    /// the session goes into `slot`, which the host made the engine's
+    /// component source before the root was made, and the files the user
+    /// has are compiled on a thread of their own and applied as a save
+    /// is, over what runs. For a program that loaded the compiler when
+    /// its user's first file came. The host turned reload tracking on
+    /// ([`prepare`]) before its root was made, if the files are read
+    /// while the application runs.
+    pub fn start_late<O>(
+        engine: &Engine,
+        pack: MapSource,
+        config: UserQml,
+        oracle: impl FnOnce(&Engine) -> O + 'static,
+        wake: WakeHook,
+        slot: Rc<SourceSlot>,
+    ) -> Self
+    where
+        O: TypeOracle + Clone + Send + 'static,
+        Reloader<O>: Send,
+    {
+        Self::begin(engine, pack, config, oracle, wake, Some(slot))
+    }
+
+    fn begin<O>(
+        engine: &Engine,
+        pack: MapSource,
+        config: UserQml,
+        oracle: impl FnOnce(&Engine) -> O + 'static,
+        wake: WakeHook,
+        late: Option<Rc<SourceSlot>>,
+    ) -> Self
+    where
+        O: TypeOracle + Clone + Send + 'static,
+        Reloader<O>: Send,
+    {
+        let UserQmlParts {
             dir,
             on_fault,
             watch,
@@ -1200,7 +1145,7 @@ impl UserSession {
             modules,
             theme,
             loads_from,
-        } = config;
+        } = config.into_parts();
         let dir = match modules {
             Some(modules) => UserDir::new(dir).with_modules(&modules),
             None => UserDir::new(dir),
@@ -1260,9 +1205,10 @@ impl UserSession {
             #[cfg(test)]
             no_threads: false,
         };
-        if reads {
+        if reads && late.is_none() {
             // Before any object is made: what was made earlier is unknown
-            // to a reload.
+            // to a reload. A host that starts the session late did this
+            // before its root was made.
             prepare(engine);
         }
         let oracle = Rc::new(Oracle {
@@ -1275,7 +1221,7 @@ impl UserSession {
             .map(|d| std::path::absolute(&d).unwrap_or(d))
             .collect();
         let compile = compiler(engine.downgrade(), pack.clone(), shared, oracle.clone());
-        engine.set_component_source(LayeredSource {
+        let source = LayeredSource {
             pack,
             dirs,
             user: dir.clone(),
@@ -1283,7 +1229,14 @@ impl UserSession {
             user_root: std::path::absolute(dir.root()).unwrap_or_else(|_| dir.root().to_owned()),
             compile: compile.clone(),
             shared: session.shared.clone(),
-        });
+        };
+        let is_late = late.is_some();
+        match late {
+            // The engine keeps what it loaded from the slot: setting its
+            // source would drop that, and the singletons made of it.
+            Some(slot) => slot.set(source),
+            None => engine.set_component_source(source),
+        }
         // DECISION: the session's compiler replaces one a development
         // host installed: a text sees the user's files only through it.
         engine.set_component_text_compiler(Some(texts_compiler(
@@ -1292,7 +1245,16 @@ impl UserSession {
             session.shared.clone(),
         )));
         let make: Later = Box::new(move |engine| maker(oracle.get(engine)));
-        if has_user_files(&dir, theme) {
+        if is_late {
+            // What runs was made of the application's files: the user's
+            // come in as a save does, on the compiler's thread, so that
+            // the application's frames go on while they compile. None
+            // there yet (a script's text brought the compiler), the
+            // directory is watched for the first.
+            session.state = State::Dormant { make, watch: None };
+            // It puts the watch where it has to be, too.
+            session.woke(engine);
+        } else if has_user_files(&dir, theme) {
             match session.making(true) {
                 Ok(making) => {
                     let built = make(engine)(making);
@@ -2023,6 +1985,129 @@ impl UserSession {
     }
 }
 
+/// What a host is told of what the user's files brought.
+type ReportHandler = Box<dyn FnMut(&Report)>;
+
+/// A [`UserSession`] behind the runtime's seam ([`UserRun`]): what a host
+/// drives whether it is linked with the compiler or loaded it later.
+pub struct LayerRun {
+    session: UserSession,
+    on_report: Option<ReportHandler>,
+}
+
+impl std::fmt::Debug for LayerRun {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("LayerRun")
+            .field("session", &self.session)
+            .field("on_report", &self.on_report.is_some())
+            .finish()
+    }
+}
+
+impl LayerRun {
+    pub fn session(&self) -> &UserSession {
+        &self.session
+    }
+
+    pub fn session_mut(&mut self) -> &mut UserSession {
+        &mut self.session
+    }
+
+    /// Runs on the UI thread for what each pump brought: a save that was
+    /// applied, one that failed, a fault that went away.
+    pub fn set_on_report(&mut self, f: Option<ReportHandler>) {
+        self.on_report = f;
+    }
+}
+
+impl UserRun for LayerRun {
+    fn pump(&mut self, engine: &Engine, clock: &dyn Clock, host: &mut dyn Host) {
+        let reports = self.session.pump(engine, clock, host);
+        if let Some(f) = self.on_report.as_mut() {
+            for report in &reports {
+                f(report);
+            }
+        }
+    }
+
+    fn set_root(&mut self, root: ObjectId) {
+        self.session.set_root(root);
+    }
+
+    fn root(&self) -> Option<ObjectId> {
+        self.session.root()
+    }
+
+    fn read_again(&mut self, engine: &Engine) {
+        self.session.read_again(engine);
+    }
+
+    fn reloads(&self) -> u64 {
+        self.session.reloads()
+    }
+
+    fn is_active(&self) -> bool {
+        self.session.is_active()
+    }
+
+    fn as_any_mut(&mut self) -> &mut dyn std::any::Any {
+        self
+    }
+}
+
+/// Reads the program's oracle from the engine, once for each session.
+type ReadsOracle<O> = Rc<dyn Fn(&Engine) -> O>;
+
+/// The compiler's side of the runtime's seam: starts a [`UserSession`].
+struct SessionLayer<O> {
+    oracle: ReadsOracle<O>,
+}
+
+impl<O> UserLayer for SessionLayer<O>
+where
+    O: TypeOracle + Clone + Send + 'static,
+    Reloader<O>: Send,
+{
+    fn start(&self, engine: &Engine, start: UserStart) -> Box<dyn UserRun> {
+        let UserStart {
+            pack,
+            config,
+            wake,
+            late,
+        } = start;
+        let oracle = Rc::clone(&self.oracle);
+        let session = UserSession::begin(
+            engine,
+            pack,
+            config,
+            move |engine: &Engine| oracle(engine),
+            wake,
+            late,
+        );
+        Box::new(LayerRun {
+            session,
+            on_report: None,
+        })
+    }
+}
+
+/// Installs the compiler as `engine`'s [`UserLayer`]: a host hands it the
+/// user's directory from here on. `oracle` gives what knows the types the
+/// program registers, called when the user first has a file (or a script
+/// first makes QML of a text), never before. A program linked with the
+/// compiler calls this before its root is made; the library that provides
+/// the compiler to a program of a set calls it when that is loaded
+/// (docs/research/15-runtime-modules.md, step D4).
+pub fn install_layer<O>(engine: &Engine, oracle: impl Fn(&Engine) -> O + 'static)
+where
+    O: TypeOracle + Clone + Send + 'static,
+    Reloader<O>: Send,
+{
+    UserLayers::of(engine).install(Rc::new(SessionLayer {
+        oracle: Rc::new(oracle),
+    }));
+}
+
 fn failed(faults: &[CompileFault]) -> Report {
     Report::Failed {
         fault: faults.first().map(fault_of).unwrap_or_else(|| ReloadFault {
@@ -2110,6 +2195,20 @@ mod tests {
         assert_eq!(source.shared.refused.borrow().len(), 1, "told");
         assert_eq!(source.failure(&at).as_deref(), Some(REFUSED_WHY));
         assert_eq!(source.shared.refused.borrow().len(), 1, "told once");
+        // A file in Ljós's API there is refused as itself: the key does not
+        // say which dialect it is, and the address told names the `.ljos`.
+        let ljos = root.path().join("Bricks/Z.ljos");
+        write(&ljos, "import Ljos.Ui\nItem { }\n");
+        let at = key(&ljos);
+        assert_eq!(source.load(&at), None);
+        assert_eq!(source.failure(&at).as_deref(), Some(REFUSED_WHY));
+        let url = ljos_engine::file_url(&ljos);
+        assert_eq!(
+            source.shared.refused.borrow().last(),
+            Some(&Refusal::Outside(url)),
+            "told by its own address"
+        );
+        assert_eq!(source.shared.refused.borrow().len(), 2, "each told once");
         // What is not there is not found, as before; the user's own file
         // comes through the session.
         assert_eq!(source.failure(&key(&root.path().join("Gone.qml"))), None);
@@ -2144,13 +2243,46 @@ mod tests {
         assert_eq!(
             *asked.borrow(),
             vec![(
-                key.clone(),
-                vec![format!("{dir}/Helper"), format!("{dir}/lib.js")]
+                format!("{key}.qml"),
+                vec![format!("{dir}/Helper.qml"), format!("{dir}/lib.js")]
             )],
             "compiled once, with the rest of its directory"
         );
         assert_eq!(source.load(&key), None);
         assert_eq!(asked.borrow().len(), 2, "asked again, compiled again");
+    }
+
+    #[test]
+    fn a_ljos_plugin_file_is_found_by_its_key_and_read_in_the_place_of_a_qml_one() {
+        let root = tempfile::tempdir().expect("a directory");
+        let (user, plugins) = (root.path().join("user"), root.path().join("plugins"));
+        write(&plugins.join("Plugin.ljos"), "Helper { }\n");
+        write(&plugins.join("Helper.ljos"), "import Ljos.Ui\nItem { }\n");
+        let (source, asked) = source(&user, &plugins);
+        let ljos = ljos_engine::file_url(&plugins.join("Plugin.ljos"));
+        let key = source.key(&ljos);
+        let dir = key.rsplit_once('/').expect("a directory").0.to_owned();
+        // The key has no extension: the file is found, and named, as it is.
+        assert_eq!(source.url(&key), ljos);
+        assert_eq!(source.load(&key), None, "it does not compile");
+        assert_eq!(source.failure(&key).as_deref(), Some("2:5: not a type"));
+        assert_eq!(
+            *asked.borrow(),
+            vec![(format!("{key}.ljos"), vec![format!("{dir}/Helper.ljos")])],
+            "compiled as a `.ljos` file, with the one beside it"
+        );
+        // Asked for by a `.qml` name, with that file there too: the
+        // `.ljos` one is read, and the `.qml` one is not beside it.
+        write(&plugins.join("Plugin.qml"), "import QtQuick\nItem { }\n");
+        let qml = ljos_engine::file_url(&plugins.join("Plugin.qml"));
+        assert_eq!(source.key(&qml), key);
+        assert_eq!(source.load(&key), None);
+        assert_eq!(asked.borrow().len(), 2, "asked again, compiled again");
+        assert_eq!(
+            asked.borrow()[1],
+            (format!("{key}.ljos"), vec![format!("{dir}/Helper.ljos")])
+        );
+        assert_eq!(source.url(&key), ljos);
     }
 
     #[cfg(unix)]
@@ -2177,7 +2309,7 @@ mod tests {
         assert_eq!(source.load(&plugin), None, "it does not compile");
         assert_eq!(
             *asked.borrow(),
-            vec![(plugin.clone(), vec![format!("{dir}/Kept")])],
+            vec![(format!("{plugin}.qml"), vec![format!("{dir}/Kept.qml")])],
             "beside it, only the link that stays in its directory"
         );
         let told: Vec<String> = source

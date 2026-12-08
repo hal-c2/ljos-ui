@@ -111,6 +111,32 @@ Feature: `.lts` modules hold the new syntax, and `.ts` modules stay TypeScript
       }
       """
 
+  # The types are read before anything is written, so a description that
+  # cannot be read leaves the project as it was, not half migrated.
+  Scenario: Migrating with types it cannot read renames and writes nothing
+    Given the file "size.ts" without its indentation:
+      """ts
+      export function half(n: number): number {
+        return n |> % / 2
+      }
+      """
+    And the file "ljostypes.json":
+      """json
+      { "types": [
+      """
+    When the author runs "ljos migrate --write ."
+    Then the command exits with status 2
+    And the command's output mentions "ljostypes.json"
+    And the project has no "size.lts"
+    And the project has no "tsconfig.json"
+    And the project has no ".ljos"
+    And the file "size.ts" is:
+      """ts
+      export function half(n: number): number {
+        return n |> % / 2
+      }
+      """
+
   Scenario: `.ts` and `.lts` modules import each other's values and types
     Given the file "kinds.ts":
       """ts

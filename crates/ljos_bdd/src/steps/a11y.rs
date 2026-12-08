@@ -87,6 +87,17 @@ fn design_audit_at(w: &mut LjosWorld, scale: String, width: String, height: Stri
     w.each(|b| b.probes()?.design_audit(Some(&matrix)).map(drop))
 }
 
+#[when(regex = r"^the design audit runs in a (light|dark) colour scheme$")]
+fn design_audit_in(w: &mut LjosWorld, scheme: String) -> StepResult {
+    let matrix = format!("scheme={scheme}");
+    w.each(|b| b.probes()?.design_audit(Some(&matrix)).map(drop))
+}
+
+#[when(regex = r#"^the design audit runs over the matrix "([^"]+)"$"#)]
+fn design_audit_over(w: &mut LjosWorld, matrix: String) -> StepResult {
+    w.each(|b| b.probes()?.design_audit(Some(&matrix)).map(drop))
+}
+
 /// The findings of a design audit's report, one a line.
 fn audit_lines(report: &Value) -> Vec<String> {
     let text = |f: &Value, k: &str| f[k].as_str().unwrap_or("").to_owned();

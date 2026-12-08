@@ -758,6 +758,28 @@ fn a_file_it_cannot_read_leaves_the_module_as_it_was() {
     assert_eq!(std::fs::read(dir.path().join("lib/Pad.ljos")).unwrap(), pad);
 }
 
+/// The program's types are read before anything is written: a
+/// description that cannot be read is status 2 with no module renamed and
+/// no `tsconfig.json` or generated directory written.
+#[test]
+fn types_it_cannot_read_leave_the_project_as_it_was() {
+    let dir = tempfile::tempdir().unwrap();
+    project(dir.path());
+    write(dir.path(), "lib/ljostypes.json", "{ \"types\": [");
+    let (code, out, err) = ljos(dir.path(), &["migrate", "--write", "lib"]);
+    assert_eq!(code, 2, "{out}{err}");
+    assert!(err.contains("ljostypes.json"), "{err}");
+    assert_eq!(out, "", "{err}");
+    assert_eq!(read(dir.path(), "lib/size.ts"), SIZE);
+    assert!(!dir.path().join("lib/size.lts").exists());
+    assert_eq!(read(dir.path(), "lib/line.ts"), LINE);
+    assert_eq!(read(dir.path(), "lib/Pad.ljos"), PAD);
+    assert_eq!(read(dir.path(), "Main.ljos"), MAIN_PAD);
+    for written in ["tsconfig.json", "lib/tsconfig.json", ".ljos", "lib/.ljos"] {
+        assert!(!dir.path().join(written).exists(), "{written}");
+    }
+}
+
 /// An importer whose write fails part way, as on a full disk: it and the
 /// importers written before it get their text back, and the module its
 /// name, so nothing names a file that is not there.

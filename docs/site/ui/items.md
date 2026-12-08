@@ -18,7 +18,7 @@ A new item is `visible` by default, and you can set `visible` to `false` and bac
 
 Setting `clip: true` cuts an item's drawing to its bounds. An item with `visible: false`, or one outside its clip or viewport, is not painted.
 
-```qml
+```ljos
 import Ljos.Ui
 
 Item {
@@ -63,8 +63,7 @@ Watch out for a few pitfalls with visibility and stacking:
 - Children are painted in order of `z`, and children with the same `z` are painted in declaration order. The order is stable and re-sorted when a child's `z` or the children list changes.
 - `childAt(x, y)` returns the visible child under a point (in the item's own coordinates, through the child's transform) or `null`, but it goes by declaration order rather than `z`: the last child declared under the point wins. A visible child with `opacity: 0` still counts, whereas a hidden child does not.
 
-```qml
-pragma Scripts: JavaScript
+```ljos
 import Ljos.Ui
 import Ljos.Core
 
@@ -72,15 +71,14 @@ Item {
     id: root
     width: 200; height: 200
 
-    function nameAt(x, y) {
-        const c = root.childAt(x, y)
-        return c === null ? "none" : c.objectName
+    function nameAt(x: real, y: real): string {
+        return root.childAt(x, y)?.objectName ?? "none"
     }
 
     Rectangle { objectName: "raised"; width: 100; height: 100; fill: palette.windowText; z: 1 }
     Rectangle { objectName: "under"; width: 100; height: 100; fill: palette.mid }
 
-    Component.onCompleted: console.log("hit: " + nameAt(10, 10))
+    Component.onCompleted: console.log(`hit: ${nameAt(10, 10)}`)
 }
 ```
 
@@ -107,7 +105,7 @@ Every item has `rotation`, `scale`, `transformOrigin` (`Item.TopLeft`, `Top`, `T
 
 Changing a transform moves where the item is drawn, and pointer clicks land on the transformed position. To convert points between items and the desktop, call `mapToItem`, `mapFromItem`, `mapToGlobal` and `mapFromGlobal`.
 
-```qml
+```ljos
 import Ljos.Ui
 
 Item {
@@ -152,8 +150,9 @@ For background and network loading:
 - A network URL starts in `Image.Loading` even when `asynchronous` is `false`, and updates its size when the picture arrives. If the server does not have the file, the error reports the server's reply.
 - A large local picture (over 512 by 512 pixels) reports `Ready` at once after reading only its header; its pixels are decoded on another thread at the drawn size and painted a moment later. <!-- check: large local picture background pixel decode after Ready is marked @ljos-only -->
 
-```qml files=photo.jpg
+```ljos files=photo.jpg
 import Ljos.Ui
+import Ljos.Core
 
 Item {
     width: 300
@@ -173,7 +172,7 @@ Item {
         color: palette.windowText
         anchors.centerIn: parent
         visible: photo.status === Image.Loading
-        text: "Loading"
+        text: t`Loading`
     }
 }
 ```

@@ -17,7 +17,7 @@ The pipe is TC39's pipe proposal, its Hack form, with `%` as the topic. Ljós ad
 
 A discount, kept at zero or more, as a share of the old price, rounded:
 
-```qml
+```ljos
 import Ljos.Ui
 import Ljos.Core
 
@@ -46,8 +46,9 @@ Written inside out, the same binding is `Math.round(Math.max(oldPrice - newPrice
 
 A step is any expression that uses `%`: a call, a method, an operator, a template, an array. The head is worked out once, however many times the step reads `%`.
 
-```qml
+```ljos
 import Ljos.Ui
+import Ljos.Core
 
 Window {
     color: palette.window
@@ -63,7 +64,7 @@ Window {
 
     Text {
         color: palette.windowText
-        text: `${listed} ${shouted} ${left}`
+        text: t`${listed} ${shouted} ${left}`
     }
 }
 ```
@@ -72,8 +73,9 @@ In `% % 3`, the first `%` is the topic and the second is the remainder: where an
 
 A step that is an arrow function, a conditional, an assignment or a `yield` is written in parentheses, so it cannot be read as part of the pipe around it:
 
-```qml
+```ljos
 import Ljos.Ui
+import Ljos.Core
 
 Rectangle {
     fill: palette.window
@@ -82,6 +84,13 @@ Rectangle {
 
     property real level: -3
     property real shown: 0
+    Accessible.role: Accessible.Button
+    Accessible.name: t`Double the level`
+    activeFocusOnTab: true
+    Keys.onSpacePressed: level |> (shown = % * 2)
+    Keys.onReturnPressed: level |> (shown = % * 2)
+    border.color: palette.highlight
+    border.width: activeFocus ? 2 : 0
 
     readonly property real kept: level |> (% > 0 ? % : 0)
 
@@ -95,8 +104,9 @@ Rectangle {
 
 A pipe inside a step has its own `%` for its own steps; its head reads the outer one. A function inside a step that reads `%` keeps the value it saw.
 
-```qml
+```ljos
 import Ljos.Ui
+import Ljos.Core
 
 Window {
     color: palette.window
@@ -109,7 +119,7 @@ Window {
 
     Text {
         color: palette.windowText
-        text: `${nested} ${kept}`
+        text: t`${nested} ${kept}`
     }
 }
 ```
@@ -120,7 +130,7 @@ Window {
 
 A pipe hands a `match` its subject, and the arms read `%` (see [Pattern matching](match.md)). How long ago an article came out, in minutes, chosen among guards:
 
-```qml
+```ljos
 import Ljos.Ui
 import Ljos.Core
 
@@ -136,9 +146,9 @@ Window {
     function timeSinceEvent(published: string, now: number): string {
         return (now - Date.parse(published)) / 60000 |> Math.floor(%) |> match (%) {
             when if (% < 2): t`Just now`;
-            when if (% < 60): t`${%} minutes ago`;
+            when if (% < 60): plural(%, { one: "# minute ago", other: "# minutes ago" });
             when if (% < 120): t`1 hour ago`;
-            when if (% < 1440): Math.floor(% / 60) |> t`${%} hours ago`;
+            when if (% < 1440): Math.floor(% / 60) |> plural(%, { one: "# hour ago", other: "# hours ago" });
             default: Locale.current.formatDate(published, "yyyy-MM-dd");
         }
     }
@@ -150,7 +160,7 @@ Window {
 }
 ```
 
-The translated strings carry their number as `%1`, so a translator can put it where the language wants it.
+In `plural`, `#` stands for the number, so a translator gives each plural form its own words and puts the number where the language wants it.
 
 ## Waiting in a step
 
@@ -162,8 +172,9 @@ export async function doubled(size: Promise<number>): Promise<string> {
 }
 ```
 
-```qml group=sizes
+```ljos group=sizes
 import Ljos.Ui
+import Ljos.Core
 import "sizes.lts" as Sizes
 
 Rectangle {
@@ -172,11 +183,18 @@ Rectangle {
 
     fill: palette.base
     property string shown: ""
+    Accessible.role: Accessible.Button
+    Accessible.name: t`Double 12`
+    activeFocusOnTab: true
+    Keys.onSpacePressed: Sizes.doubled(Promise.resolve(12)).then(text => shown = text)
+    Keys.onReturnPressed: Sizes.doubled(Promise.resolve(12)).then(text => shown = text)
+    border.color: palette.highlight
+    border.width: activeFocus ? 2 : 0
 
     Text {
         color: palette.windowText
         anchors.centerIn: parent
-        text: shown === "" ? "Tap me" : shown
+        text: shown === "" ? t`Tap me` : shown
     }
 
     Tap {

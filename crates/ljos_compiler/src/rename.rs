@@ -1178,14 +1178,14 @@ mod tests {
                 edits: 2
             }
         );
-        let wave = "import Ljos.Ui\nimport QtQuick as Q\nItem { Q.ShaderEffect { } }\n";
+        let wave = "import Ljos.Ui\nimport QtQuick as Q\nItem { Q.AnchorAnimation { } }\n";
         assert_eq!(
             qt_imports(wave, &qml_compat::no_locals),
             QtImports::Aliased {
-                why: "it names `Q.ShaderEffect`, which is not lowered yet: Ljós's API has no \
-                      ShaderEffect yet"
+                why: "it names `Q.AnchorAnimation`, which is not lowered yet: Ljós's API has no \
+                      AnchorAnimation yet"
                     .to_owned(),
-                at: wave.find("Q.ShaderEffect").unwrap()
+                at: wave.find("Q.AnchorAnimation").unwrap()
             }
         );
     }

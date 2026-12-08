@@ -1,8 +1,9 @@
 //! The examples of docs/site, as ljos.dev shows each one running beside its
-//! code (docs/site/README.md): every fence says what it is, every QML
-//! example passes `ljos check`, and every one but the porting page's
-//! "before" halves is written in Ljós's own API, which `ljos migrate` has
-//! nothing left to lower in.
+//! code (docs/site/README.md): every fence says what it is, every example
+//! passes `ljos check`, and every `ljos` one is written in Ljós's own API,
+//! which `ljos migrate` has nothing left to lower in. A `qml` block is Qt's
+//! QML: a "before" half on the porting page, or an example
+//! `tests/docs_site.txt` keeps in Qt's QML for a migrate gap.
 //!
 //! An example with Ljós's syntax in it (`match`, `is`, `|>`, or an `.lts`
 //! module) that the checker accepts passes `ljos check --tsc` too, with
@@ -48,6 +49,20 @@ const FILES: &str = "files";
 /// `ljos migrate` makes of it.
 const PORTING: &str = "language/porting-from-qt.md";
 
+/// The tag of an example in Ljós's dialect, saved as `Main.ljos`.
+const LJOS: &str = "ljos";
+
+/// The tag of Qt's QML, saved as `Main.qml`: a `qml before` on the porting
+/// page, or an example kept in Qt's QML for a migrate gap.
+const QML: &str = "qml";
+
+/// Whether a block of this tag is an example's source in QML's syntax,
+/// Ljós's dialect or Qt's. Both are numbered together, so relabelling one
+/// leaves the `<n>` of `tests/docs_site.txt` as it was.
+fn markup(tag: &str) -> bool {
+    tag == LJOS || tag == QML
+}
+
 /// What the harness a `harness=` snippet goes into has in place of it.
 const SNIPPET: &str = "//! snippet";
 
@@ -66,7 +81,7 @@ struct Block {
     attrs: BTreeMap<String, String>,
     flags: BTreeSet<String>,
     body: String,
-    /// Which QML block of its page this is, from 1.
+    /// Which `ljos` or `qml` block of its page this is, from 1.
     nth: usize,
 }
 
@@ -134,7 +149,7 @@ fn blocks(page: &str, text: &str) -> Vec<Block> {
             body.push_str(&line[cut.min(indent)..]);
             body.push('\n');
         }
-        if tag == "qml" {
+        if markup(&tag) {
             nth += 1;
         }
         out.push(Block {
@@ -151,22 +166,25 @@ fn blocks(page: &str, text: &str) -> Vec<Block> {
     out
 }
 
-/// The name an example's root block is saved under: Qt's QML for a
-/// `qml before`, Ljós's API for the rest. The extension alone says which
+/// The name an example's root block is saved under: Qt's QML for a `qml`
+/// block, Ljós's dialect for an `ljos` one. The extension alone says which
 /// (docs/DIALECT.md §4.23).
-fn main(before: bool) -> &'static str {
-    if before { "Main.qml" } else { "Main.ljos" }
+fn main(qt: bool) -> &'static str {
+    if qt { "Main.qml" } else { "Main.ljos" }
 }
 
 /// One example as `ljos check` reads it: a directory of files.
 struct Project {
-    /// `<page>#<n>`: the page and which of its QML blocks is the root.
+    /// `<page>#<n>`: the page and which of its `ljos` and `qml` blocks is
+    /// the root.
     key: String,
     at: String,
     files: Vec<(String, String)>,
     /// What the root block's `files=` names, from docs/site/files.
     assets: Vec<String>,
     before: bool,
+    /// Its root is a `qml` block: Qt's QML, not Ljós's dialect.
+    qt: bool,
     /// For a `before`, the key of the block after it, which is what
     /// `ljos migrate` makes of it.
     after: Option<String>,
@@ -216,14 +234,14 @@ fn projects(all: &[Block], problems: &mut Vec<String>) -> Vec<Project> {
             continue;
         }
         let grouped = block.attr("group").map(str::to_owned);
-        if block.attr("files").is_some() && (tag != "qml" || block.attr("file").is_some()) {
+        if block.attr("files").is_some() && (!markup(tag) || block.attr("file").is_some()) {
             problems.push(format!(
-                "{}: `files=` goes on the root block of an example, a `qml` block without `file=`",
+                "{}: `files=` goes on the root block of an example, an `ljos` block without `file=`",
                 block.at()
             ));
         }
         match tag {
-            "qml" => {}
+            LJOS | QML => {}
             "ts" | "typescript" => {
                 if grouped.is_none() || block.attr("file").is_none() {
                     problems.push(format!(
@@ -261,6 +279,12 @@ fn projects(all: &[Block], problems: &mut Vec<String>) -> Vec<Project> {
             }
         }
         let before = block.flags.contains("before");
+        if before && tag != QML {
+            problems.push(format!(
+                "{}: a `before` is Qt's QML, which `ljos migrate` is given: label it `qml before`",
+                block.at()
+            ));
+        }
         if before && block.page != PORTING {
             problems.push(format!(
                 "{}: `qml before` belongs on {PORTING} only",
@@ -280,23 +304,24 @@ fn projects(all: &[Block], problems: &mut Vec<String>) -> Vec<Project> {
                 .push(block);
             continue;
         }
-        if tag != "qml" {
+        if !markup(tag) {
             continue;
         }
         let after = before.then(|| {
             all[i + 1..]
                 .iter()
                 .take_while(|next| next.page == block.page)
-                .find(|next| next.tag == "qml")
+                .find(|next| markup(&next.tag))
                 .map(|next| format!("{}#{}", next.page, next.nth))
         });
         if after == Some(None) {
             problems.push(format!(
-                "{}: a `qml before` with no `qml` block after it",
+                "{}: a `qml before` with no `ljos` block after it",
                 block.at()
             ));
         }
-        let files = vec![(main(before).to_owned(), harnessed(block, problems))];
+        let qt = tag == QML;
+        let files = vec![(main(qt).to_owned(), harnessed(block, problems))];
         let assets = assets(block, &files, problems);
         out.push(Project {
             key: format!("{}#{}", block.page, block.nth),
@@ -304,30 +329,42 @@ fn projects(all: &[Block], problems: &mut Vec<String>) -> Vec<Project> {
             files,
             assets,
             before,
+            qt,
             after: after.flatten(),
         });
     }
     for ((page, group), members) in groups {
         let roots: Vec<_> = members
             .iter()
-            .filter(|block| block.tag == "qml" && block.attr("file").is_none())
+            .filter(|block| markup(&block.tag) && block.attr("file").is_none())
             .collect();
         let [root] = roots[..] else {
             problems.push(format!(
-                "docs/site/{page}: group `{group}` has {} root blocks (a `qml` block without `file=`); it needs one",
+                "docs/site/{page}: group `{group}` has {} root blocks (an `ljos` block without `file=`); it needs one",
                 roots.len()
             ));
             continue;
         };
+        let qt = root.tag == QML;
         let mut files: Vec<(String, String)> = Vec::new();
         for block in &members {
+            // An example is in one of the two: Qt's QML beside Ljós's
+            // dialect in one program is what neither checker reads.
+            if markup(&block.tag) && block.tag != root.tag {
+                problems.push(format!(
+                    "{}: group `{group}` is `{}` at its root but this block is `{}`; an example's files are in one of Ljós's dialect and Qt's QML",
+                    block.at(),
+                    root.tag,
+                    block.tag
+                ));
+            }
             if block.flags.contains("before") {
                 problems.push(format!(
                     "{}: a `qml before` in group `{group}`: only an ungrouped one is compared with the block after it",
                     block.at()
                 ));
             }
-            let name = block.attr("file").unwrap_or(main(false)).to_owned();
+            let name = block.attr("file").unwrap_or(main(qt)).to_owned();
             if files.iter().any(|(seen, _)| *seen == name) {
                 problems.push(format!(
                     "{}: group `{group}` has two files named {name}",
@@ -343,6 +380,7 @@ fn projects(all: &[Block], problems: &mut Vec<String>) -> Vec<Project> {
             files,
             assets,
             before: members.iter().any(|block| block.flags.contains("before")),
+            qt,
             after: None,
         });
     }
@@ -394,11 +432,15 @@ fn afters(
         };
         match by_key.get(key.as_str()) {
             None => problems.push(format!(
-                "{} ({}): the `qml` block after it ({key}) is a file of a group, not an example's root, so nothing compares them; put the after half right after it, ungrouped or as its group's root",
+                "{} ({}): the block after it ({key}) is a file of a group, not an example's root, so nothing compares them; put the after half right after it, ungrouped or as its group's root",
                 project.at, project.key
             )),
             Some(after) if after.before => problems.push(format!(
-                "{} ({}): the `qml` block after it ({key}) is another `qml before`",
+                "{} ({}): the block after it ({key}) is another `qml before`",
+                project.at, project.key
+            )),
+            Some(after) if after.qt => problems.push(format!(
+                "{} ({}): the block after it ({key}) is `qml`; what `ljos migrate` makes of Qt's QML is Ljós's dialect, labelled `ljos`",
                 project.at, project.key
             )),
             Some(after) => {
@@ -665,6 +707,25 @@ fn has_typescript() -> bool {
         })
 }
 
+/// Why an example's label is not what it is: a `qml` block is Qt's QML,
+/// shown only as a `qml before` on the porting page or for the migrate gap
+/// `tests/docs_site.txt` names; a gap keeps a `qml` block, never an `ljos`
+/// one.
+fn mislabelled(project: &Project, pending: Option<&Pending>) -> Option<String> {
+    let gap = pending.and_then(|p| p.gap.as_deref());
+    match (project.qt, gap) {
+        (true, None) if !project.before => Some(format!(
+            "{} ({}): `qml` is Qt's QML, which a page shows only as a `qml before` on {PORTING} or for a migrate gap tests/docs_site.txt names; label an example in Ljós's dialect `ljos`",
+            project.at, project.key
+        )),
+        (false, Some(gap)) => Some(format!(
+            "{} ({}): tests/docs_site.txt keeps it in Qt's QML for gap {gap}, but it is labelled `ljos`; label it `qml`, or take it off the list once it is Ljós's dialect",
+            project.at, project.key
+        )),
+        _ => None,
+    }
+}
+
 /// What is wrong with one example, if anything.
 fn verify(
     root: &Path,
@@ -672,12 +733,12 @@ fn verify(
     pending: Option<&Pending>,
     after: Option<&Vec<(String, String)>>,
 ) -> Vec<String> {
-    let mut problems = Vec::new();
+    let mut problems: Vec<String> = mislabelled(project, pending).into_iter().collect();
     let id = project.key.replace(['/', '#', '.'], "_");
     let dir = root.join(&id);
-    // An example kept in Qt's QML for a migrate gap is a `.qml` file.
+    // Qt's QML is a `.qml` file, its components too.
     let kept;
-    let project = if pending.is_some_and(|p| p.gap.is_some()) {
+    let project = if project.qt {
         kept = Project {
             files: project
                 .files
@@ -693,6 +754,7 @@ fn verify(
             at: project.at.clone(),
             assets: project.assets.clone(),
             before: project.before,
+            qt: project.qt,
             after: project.after.clone(),
         };
         &kept
@@ -799,13 +861,14 @@ fn verify(
             None => Some("`ljos migrate` ran past the deadline".to_owned()),
         };
         let dialect = qt.is_none() && lowers.is_none();
-        match (pending.and_then(|p| p.gap.as_deref()), dialect) {
-            (Some(gap), true) => problems.push(format!(
-                "{} ({}): now in Ljós's API; take it off tests/docs_site.txt (gap {gap})",
+        // A label that is wrong is said once, by `mislabelled`.
+        match (project.qt, pending.and_then(|p| p.gap.as_deref()), dialect) {
+            (true, Some(gap), true) => problems.push(format!(
+                "{} ({}): now in Ljós's API; label it `ljos` and take it off tests/docs_site.txt (gap {gap})",
                 project.at, project.key
             )),
-            (None, false) => problems.push(format!(
-                "{} ({}): not in Ljós's API: {}; write it as `ljos migrate --write` does, or list the migrate gap in tests/docs_site.txt",
+            (false, None, false) => problems.push(format!(
+                "{} ({}): not in Ljós's API: {}; write it as `ljos migrate --write` does, or label it `qml` and list the migrate gap in tests/docs_site.txt",
                 project.at,
                 project.key,
                 qt.map(|line| format!("`{line}`"))
@@ -854,7 +917,7 @@ fn verify(
 }
 
 #[test]
-fn every_example_says_what_it_is_and_qml_passes_ljos_check_in_ljos_api() {
+fn every_example_says_what_it_is_and_passes_ljos_check_in_ljos_api() {
     let mut paths = Vec::new();
     pages(&site(), &mut paths);
     let mut all = Vec::new();
@@ -891,6 +954,7 @@ fn every_example_says_what_it_is_and_qml_passes_ljos_check_in_ljos_api() {
                 files: vec![(main(false).to_owned(), text)],
                 assets: Vec::new(),
                 before: false,
+                qt: false,
                 after: None,
             });
         }
@@ -951,7 +1015,7 @@ fn page_problems(page: &str, text: &str) -> Vec<String> {
 #[test]
 fn a_data_block_of_a_group_is_a_file_of_its_example() {
     let page = "```json file=rows.json group=g\n[]\n```\n\n\
-        ```qml group=g files=photo.jpg\nItem {}\n```\n";
+        ```ljos group=g files=photo.jpg\nItem {}\n```\n";
     let mut problems = Vec::new();
     let projects = projects(&blocks("p.md", page), &mut problems);
     assert_eq!(problems, Vec::<String>::new());
@@ -967,7 +1031,7 @@ fn a_data_block_of_a_group_is_a_file_of_its_example() {
     assert_eq!(project.assets, ["photo.jpg"]);
 
     // A data block with no `file=` is not quietly shown as plain text.
-    let unnamed = "```json group=g\n[]\n```\n\n```qml group=g\nItem {}\n```\n";
+    let unnamed = "```json group=g\n[]\n```\n\n```ljos group=g\nItem {}\n```\n";
     let problems = page_problems("p.md", unnamed);
     assert!(
         problems.iter().any(|p| p.contains("give it `file=`")),
@@ -976,8 +1040,8 @@ fn a_data_block_of_a_group_is_a_file_of_its_example() {
 
     // `files=` anywhere but an example's root block is refused, not ignored.
     for misplaced in [
-        "```json file=a.json group=g files=photo.jpg\n[]\n```\n\n```qml group=g\nItem {}\n```\n",
-        "```qml file=Card.qml group=g files=photo.jpg\nItem {}\n```\n\n```qml group=g\nCard {}\n```\n",
+        "```json file=a.json group=g files=photo.jpg\n[]\n```\n\n```ljos group=g\nItem {}\n```\n",
+        "```ljos file=Card.ljos group=g files=photo.jpg\nItem {}\n```\n\n```ljos group=g\nCard {}\n```\n",
         "```json files=photo.jpg\n[]\n```\n",
     ] {
         let problems = page_problems("p.md", misplaced);
@@ -991,7 +1055,7 @@ fn a_data_block_of_a_group_is_a_file_of_its_example() {
 
     // An asset named like a file the example shows would replace it.
     let shadowed = "```text file=photo.jpg group=g\nnot a picture\n```\n\n\
-        ```qml group=g files=photo.jpg\nItem {}\n```\n";
+        ```ljos group=g files=photo.jpg\nItem {}\n```\n";
     let problems = page_problems("p.md", shadowed);
     assert!(
         problems
@@ -1001,7 +1065,7 @@ fn a_data_block_of_a_group_is_a_file_of_its_example() {
     );
 
     // A file named that docs/site/files does not have, or outside it.
-    let missing = "```qml files=nowhere.wav,../start/index.md\nItem {}\n```\n";
+    let missing = "```ljos files=nowhere.wav,../start/index.md\nItem {}\n```\n";
     let problems = page_problems("p.md", missing);
     assert!(
         problems.iter().any(|p| p.contains("does not have"))
@@ -1013,8 +1077,8 @@ fn a_data_block_of_a_group_is_a_file_of_its_example() {
 #[test]
 fn a_before_whose_after_is_no_examples_root_is_a_problem() {
     let file_of_a_group = "```qml before\nItem {}\n```\n\n\
-        ```qml group=g file=Card.qml\nItem {}\n```\n\n\
-        ```qml group=g\nCard {}\n```\n";
+        ```ljos group=g file=Card.ljos\nItem {}\n```\n\n\
+        ```ljos group=g\nCard {}\n```\n";
     let problems = page_problems(PORTING, file_of_a_group);
     assert!(
         problems.iter().any(
@@ -1025,7 +1089,7 @@ fn a_before_whose_after_is_no_examples_root_is_a_problem() {
     );
 
     let another_before =
-        "```qml before\nItem {}\n```\n\n```qml before\nItem {}\n```\n\n```qml\nItem {}\n```\n";
+        "```qml before\nItem {}\n```\n\n```qml before\nItem {}\n```\n\n```ljos\nItem {}\n```\n";
     let problems = page_problems(PORTING, another_before);
     assert!(
         problems
@@ -1035,7 +1099,7 @@ fn a_before_whose_after_is_no_examples_root_is_a_problem() {
         "{problems:#?}"
     );
 
-    let grouped_before = "```qml before group=g\nItem {}\n```\n\n```qml\nItem {}\n```\n";
+    let grouped_before = "```qml before group=g\nItem {}\n```\n\n```ljos\nItem {}\n```\n";
     let problems = page_problems(PORTING, grouped_before);
     assert!(
         problems.iter().any(|p| p.starts_with(&format!(
@@ -1044,7 +1108,7 @@ fn a_before_whose_after_is_no_examples_root_is_a_problem() {
         "{problems:#?}"
     );
 
-    let compared = "```qml before\nItem {}\n```\n\n```qml\nItem {}\n```\n";
+    let compared = "```qml before\nItem {}\n```\n\n```ljos\nItem {}\n```\n";
     assert_eq!(page_problems(PORTING, compared), Vec::<String>::new());
 }
 
@@ -1110,4 +1174,89 @@ fn a_host_types_entry_is_stale_once_check_passes_or_fails_on_anything_else() {
 
     // An error with no code at all is not the program's types either.
     assert!(stale_host_types(false, "Main.qml:1:1: error: cannot read it\n").is_some());
+}
+
+#[test]
+fn a_qml_block_is_qt_and_an_ljos_block_is_the_dialect() {
+    let examples = |page: &str, text: &str| {
+        let mut problems = Vec::new();
+        let projects = projects(&blocks(page, text), &mut problems);
+        (projects, problems)
+    };
+
+    // A `qml` block that is neither a before nor listed for a gap is told
+    // to say it is the dialect.
+    let (projects, problems) = examples("p.md", "```qml\nItem {}\n```\n");
+    assert_eq!(problems, Vec::<String>::new());
+    let [project] = &projects[..] else {
+        panic!("one example, not {}", projects.len());
+    };
+    assert!(project.qt);
+    assert_eq!(project.files[0].0, "Main.qml");
+    let why = mislabelled(project, None).expect("an unlisted `qml` block is mislabelled");
+    assert!(
+        why.contains("label an example in Ljós's dialect `ljos`"),
+        "{why}"
+    );
+
+    // Listed for a gap, it is Qt's QML on purpose.
+    let gap = Pending {
+        gap: Some("imports".to_owned()),
+        ..Pending::default()
+    };
+    assert_eq!(mislabelled(project, Some(&gap)), None);
+    // A reason that is not a gap does not keep it in Qt's QML.
+    let findings = Pending {
+        shows_findings: true,
+        ..Pending::default()
+    };
+    assert!(mislabelled(project, Some(&findings)).is_some());
+
+    // An `ljos` block is saved as Main.ljos, and a gap never keeps one.
+    let (projects, _) = examples("p.md", "```ljos\nItem {}\n```\n");
+    let [project] = &projects[..] else {
+        panic!("one example, not {}", projects.len());
+    };
+    assert!(!project.qt);
+    assert_eq!(project.files[0].0, "Main.ljos");
+    assert_eq!(mislabelled(project, None), None);
+    assert_eq!(mislabelled(project, Some(&findings)), None);
+    let why = mislabelled(project, Some(&gap)).expect("a gap keeps a `qml` block");
+    assert!(why.contains("label it `qml`"), "{why}");
+
+    // Both tags are numbered together, so relabelling one keeps the `<n>`
+    // of tests/docs_site.txt.
+    let (projects, _) = examples("p.md", "```ljos\nItem {}\n```\n\n```qml\nItem {}\n```\n");
+    let keys: Vec<_> = projects.iter().map(|p| p.key.as_str()).collect();
+    assert_eq!(keys, ["p.md#1", "p.md#2"]);
+
+    // A before is Qt's QML, and what migrate makes of it is the dialect.
+    let problems = page_problems(
+        PORTING,
+        "```ljos before\nItem {}\n```\n\n```ljos\nItem {}\n```\n",
+    );
+    assert!(
+        problems.iter().any(|p| p.contains("label it `qml before`")),
+        "{problems:#?}"
+    );
+    let problems = page_problems(
+        PORTING,
+        "```qml before\nItem {}\n```\n\n```qml\nItem {}\n```\n",
+    );
+    assert!(
+        problems
+            .iter()
+            .any(|p| p.contains("is `qml`; what `ljos migrate` makes")),
+        "{problems:#?}"
+    );
+
+    // An example's files are all in one of the two.
+    let mixed = "```qml file=Card.qml group=g\nItem {}\n```\n\n```ljos group=g\nCard {}\n```\n";
+    let problems = page_problems("p.md", mixed);
+    assert!(
+        problems
+            .iter()
+            .any(|p| p.contains("is `ljos` at its root but this block is `qml`")),
+        "{problems:#?}"
+    );
 }

@@ -541,33 +541,65 @@ pub fn compile_text<O: TypeOracle>(
     compile_text_beside(project, key, text, &[])
 }
 
-/// [`compile_text`], with the files `beside` (key and text: a QML file's
-/// key, or a script's path) in the project while it compiles, as files of
-/// a directory the project does not hold are beside a file read from it.
+/// [`compile_text`], with the files `beside` (name and text: a QML file's
+/// name with its extension, `plugins/Helper.ljos`, or its key alone, or a
+/// script's path) in the project while it compiles, as files of a
+/// directory the project does not hold are beside a file read from it.
 /// A file the project has at one of those keys is the one seen, as the
 /// engine loads the project's file of a key before it looks on the disk.
-/// The project is left as it was.
+///
+/// The extension says the dialect (docs/DIALECT.md §4.23), and a key alone
+/// is Qt's QML. `key` may be a file's name too (`plugins/Plugin.ljos`): a
+/// file the project does not hold is then compiled in the dialect its
+/// extension says, where a text takes the dialect of the file it is
+/// placed at. Of a `.qml` and a `.ljos` file of one name beside it, the
+/// `.ljos` one is seen, as a directory read from the disk has it
+/// (`file-clash`). The project is left as it was.
 pub fn compile_text_beside<O: TypeOracle>(
     project: &mut Project<O>,
     key: &str,
     text: &str,
     beside: &[(String, String)],
 ) -> Result<Compiled, Vec<Diagnostic>> {
+    let (key, dialect) = match ljos_ir::files::split(key) {
+        Some((key, dialect)) => (key, Some(dialect)),
+        None => (key, None),
+    };
     let mut added = Vec::with_capacity(beside.len());
-    for (at, source) in beside.iter().filter(|(at, _)| at != key) {
+    let is_ljos =
+        |(at, _): &&(String, String)| ljos_ir::Dialect::of(at) == Some(ljos_ir::Dialect::Ljos);
+    let ljos_first = beside
+        .iter()
+        .filter(is_ljos)
+        .chain(beside.iter().filter(|file| !is_ljos(file)));
+    for (at, source) in ljos_first {
         if ljos_front::project::is_script(at) {
-            if project.script(at).is_none() {
+            if at != key && project.script(at).is_none() {
                 project.add_script(at, source.clone());
                 added.push((at.as_str(), true));
             }
-        } else if !project.holds(at) {
-            project.add(at, source.clone());
-            added.push((at.as_str(), false));
+            continue;
+        }
+        let (at, at_dialect) = ljos_ir::files::split(at).unwrap_or((at, ljos_ir::Dialect::Qml));
+        if at != key && !project.holds(at) {
+            project.add_as(at, at_dialect, source.clone());
+            added.push((at, false));
         }
     }
-    let held = project.hold(key, text);
+    // A file the project holds keeps its own dialect, as a text placed at
+    // it does: the text only takes its place while it compiles.
+    let held = match dialect {
+        Some(dialect) if !project.holds(key) => {
+            project.add_as(key, dialect, text);
+            None
+        }
+        _ => Some(project.hold(key, text)),
+    };
     let compiled = compile_file(project, key);
-    project.release(held);
+    match held {
+        Some(held) => project.release(held),
+        None => project.remove(key),
+    }
     for (at, script) in added.into_iter().rev() {
         if script {
             project.remove_script(at);

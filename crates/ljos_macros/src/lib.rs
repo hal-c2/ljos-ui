@@ -44,7 +44,10 @@
 //! field: the group is made on its first write, and until then reads give
 //! `T::default()`, so an object that never sets the group pays for a
 //! pointer and not for the group; `lazy = path` names a `fn() -> T` to
-//! give instead, when two groups of a type start out differently), `list` (a QML `list<T>` property, on a
+//! give instead, when two groups of a type start out differently; `unset = path`
+//! names a `fn(&Self) -> &'static T` to read instead, when what an unset
+//! group reads depends on the object, and a first write starts from a clone
+//! of it), `list` (a QML `list<T>` property, on a
 //! `LjosList` field), `append = path` (with `list`: a
 //! `fn(&Cx, ObjectId) -> Result<(), EngineError>` every append goes
 //! through), `insert = path` (with `append`: a

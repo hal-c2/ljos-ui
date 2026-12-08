@@ -471,6 +471,37 @@ fn program_loads(w: &mut LjosWorld, file: String) -> StepResult {
     author.program_loads(files, &file)
 }
 
+// A program its users change, with the compiler a module of the set
+// (step D4): given a directory of its user's files, empty when it starts.
+
+#[given("the user's directory is empty")]
+fn users_directory_empty(w: &mut LjosWorld) -> StepResult {
+    w.author().0.program()?.with_user_dir()
+}
+
+#[when("the program starts")]
+fn program_starts(w: &mut LjosWorld) -> StepResult {
+    w.author().0.program()?.start()
+}
+
+#[when(regex = r#"^the user writes "([^"]+)" in their directory$"#)]
+fn user_writes(w: &mut LjosWorld, name: String) -> StepResult {
+    w.author().0.program()?.user_writes(&name)
+}
+
+#[then(regex = r#"^the program shows the user's "([^"]+)"$"#)]
+fn program_shows_users(w: &mut LjosWorld, name: String) -> StepResult {
+    w.author().0.program()?.shows_users(&name)
+}
+
+// The observer on a set's program, which loads its modules as one ships:
+// its window is driven by the observer steps (steps/probes.rs).
+#[when("the program is observed")]
+fn program_observed(w: &mut LjosWorld) -> StepResult {
+    let token = w.author().0.program()?.inspector_token()?;
+    w.each(|b| b.probes()?.observe_program(&token))
+}
+
 #[when("the item that imported it is destroyed")]
 fn module_item_destroyed(w: &mut LjosWorld) -> StepResult {
     w.author().0.program()?.item_gone()
@@ -518,6 +549,26 @@ fn program_loading_fails(w: &mut LjosWorld, text: String) -> StepResult {
 #[then("the program used no CPU time while idle")]
 fn program_used_no_cpu(w: &mut LjosWorld) -> StepResult {
     w.author().0.program()?.used_no_cpu()
+}
+
+// What an agent sees of the program's modules through its inspector (step
+// D3): the program is built with --inspector, and the call goes through
+// `ljos attach` as an agent's would.
+
+#[when(regex = r#"^an agent calls the inspector tool "([^"]+)"$"#)]
+fn agent_calls_inspector(w: &mut LjosWorld, tool: String) -> StepResult {
+    w.author().0.program()?.inspect(&tool)
+}
+
+#[rustfmt::skip]
+#[then(regex = r#"^the answer lists "([^"]+)" with its library path, its runtime build and how long it took to load$"#)]
+fn answer_lists_module(w: &mut LjosWorld, uri: String) -> StepResult {
+    w.author().0.program()?.answer_lists_module(&uri)
+}
+
+#[then("the answer lists the runtime itself with its build")]
+fn answer_lists_runtime(w: &mut LjosWorld) -> StepResult {
+    w.author().0.program()?.answer_lists_runtime()
 }
 
 // A packed application (features/tooling/packed-log.feature): the project

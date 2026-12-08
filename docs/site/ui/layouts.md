@@ -18,7 +18,7 @@ When the layout is wider or narrower than the sum of its children's preferred si
 - **Growing**: children with `Layout.fillWidth: true` share the extra width in proportion to their preferred widths (or in the ratio of `Layout.horizontalStretchFactor` / `Layout.verticalStretchFactor` when set; a stretch factor of `0` leaves the child at its preferred size). A filling child with no preferred width takes whatever the other children leave. If a filling child hits its `Layout.maximumWidth`, it stops growing and the remaining filling children take the rest. When no child can grow, the children stay at the start of the row and the room is left at its end. Room that is shared out is shared in whole pixels, so the edges of filled children fall on pixels.
 - **Shrinking**: when the row is narrower than its preferred sizes, `spacing` is subtracted before children shrink. Filling children shrink towards their `Layout.minimumWidth`, with larger children shrinking faster (stretch factors do not change how children shrink). A child at its minimum width keeps it while others shrink; below the sum of minimum widths, the children overflow the layout.
 
-```qml
+```ljos
 import Ljos.Ui
 import Ljos.Layout
 
@@ -56,7 +56,7 @@ A child that is smaller than its cell is positioned inside the cell by `Layout.a
 
 `Column` without an explicit size is as wide as its widest child and as tall as all its visible children plus `spacing`. Both `Row` and `Column` also take `padding` (and `leftPadding`, `rightPadding`, `topPadding`, `bottomPadding`) between their edges and their children, and `layoutDirection`.
 
-```qml
+```ljos
 import Ljos.Ui
 import Ljos.Layout
 
@@ -121,8 +121,9 @@ The accent box is placed at row 1, column 1; subsequent boxes fill the remaining
 
 `Pages` prefers the size of its largest child, and gives its own full size to the shown child unless that child sets `Layout.fillWidth: false` or `Layout.fillHeight: false` (in which case the child keeps its preferred size).
 
-```qml
+```ljos
 import Ljos.Ui
+import Ljos.Core
 import Ljos.Layout
 
 Item {
@@ -141,21 +142,41 @@ Item {
         property int currentIndex: 0
         spacing: 4
         Rectangle {
-            width: 40; height: 16; fill: palette.button; border.color: palette.mid
+            width: 48; height: 24; fill: palette.button; border.color: palette.mid
             PointerArea {
                 anchors.fill: parent
                 Accessible.role: Accessible.Button
-                Accessible.name: "First"
+                Accessible.name: t`First`
+                activeFocusOnTab: true
+                Keys.onSpacePressed: tabs.currentIndex = 0
+                Keys.onReturnPressed: tabs.currentIndex = 0
                 onClicked: tabs.currentIndex = 0
+                Rectangle {
+                    anchors.fill: parent
+                    fill: "transparent"
+                    border.color: palette.highlight
+                    border.width: 2
+                    visible: parent.activeFocus
+                }
             }
         }
         Rectangle {
-            width: 40; height: 16; fill: palette.button; border.color: palette.mid
+            width: 48; height: 24; fill: palette.button; border.color: palette.mid
             PointerArea {
                 anchors.fill: parent
                 Accessible.role: Accessible.Button
-                Accessible.name: "Second"
+                Accessible.name: t`Second`
+                activeFocusOnTab: true
+                Keys.onSpacePressed: tabs.currentIndex = 1
+                Keys.onReturnPressed: tabs.currentIndex = 1
                 onClicked: tabs.currentIndex = 1
+                Rectangle {
+                    anchors.fill: parent
+                    fill: "transparent"
+                    border.color: palette.highlight
+                    border.width: 2
+                    visible: parent.activeFocus
+                }
             }
         }
     }

@@ -29,8 +29,14 @@ monospace = ["ljos/monospace", "ljos_dylib?/monospace"]
 media = ["ljos/media", "ljos/media-audio", "ljos_dylib?/media", "ljos_dylib?/media-audio"]
 # PDF documents in an Image, and QtQuick.Pdf.
 pdf = ["ljos/pdf", "ljos_dylib?/pdf"]
-# The QML compiler a program its users change carries (`App::user_qml`).
-user-qml = ["ljos/user-qml", "ljos_dylib?/user-qml"]
+# A program its users change (`App::user_qml`, `--user-dir`): its pack
+# carries the QML's sources, and the program reads the user's directory.
+# With the compiler linked in (`user-qml`), or, in a set (`bundle --dylib
+# --with user-qml`), with `user-qml-module` alone: the program and the
+# runtime link no parser, and the set's `compiler` module is loaded when
+# the user's first file comes (note 15, step D4).
+user-qml-module = ["ljos/user-qml-module", "ljos_dylib?/user-qml-module"]
+user-qml = ["user-qml-module", "ljos/user-qml", "ljos_dylib?/user-qml"]
 # The toolkit from the shared runtime, `lib/libljos_dylib<hash>.so`, that
 # every program of a set maps once (mise run bundle --dylib, note 15). Each
 # part above turns on its name in the runtime too, so the runtime a program

@@ -1,48 +1,48 @@
 ---
 title: Properties and Bindings
-description: Declare typed, readonly, default, and alias properties in QML, write reactive bindings, and control how values update and convert.
+description: Declare typed, readonly, default, and alias properties in Ljós, write reactive bindings, and control how values update and convert.
 section: language
 order: 2
 ---
 
 # Properties and Bindings
 
-After reading this page, you will be able to declare properties of any QML type, write reactive bindings and aliases, replace or restore bindings from JavaScript, and predict how values convert and update.
+After reading this page, you will be able to declare properties of any type, write reactive bindings and aliases, replace or restore bindings from JavaScript, and predict how values convert and update.
 
 ## Property declarations
 
 You declare a custom property on an object with `property <type> <name>`, optionally followed by a colon and an initial value or binding. A property name must start with a lower-case letter and cannot reuse a reserved global name such as `print`, `console`, `Math`, `Qt`, `NaN`, `undefined`, `eval`, `isNaN`, or `qsTr`.
 
-```qml
-import QtQuick
-import QtQuick.Templates as T
+```ljos
+import Ljos.Ui
+import Ljos.Core
+import Ljos.Controls as Controls
 
 Item {
     id: root
     property int count: 0
     property real ratio: 0.5
     property bool active: true
-    property string label: "Ready"
+    property string label: t`Ready`
     property url homepage: "https://example.org/"
-    property var payload: ({ items: [] })
+    property unknown payload: ({ items: new Array<string>() })
     property list<int> numbers: [1, 2]
-    property T.Control currentControl
+    property Controls.AbstractButton currentControl
     readonly property int doubled: count * 2
 }
 ```
 
-A property marked `readonly` must be initialised where it is declared and cannot be assigned to later, although `Component.createObject` can pass an initial override for it. A property declared with an object type (including one qualified through an import namespace such as `T.Control`) starts as `null` until an object is assigned to it. Properties declared on native Rust types with `#[derive(LjosObject)]` are `final` and cannot be shadowed in QML.
+A property marked `readonly` must be initialised where it is declared and cannot be assigned to later, although `Component.createObject` can pass an initial override for it. A property declared with an object type (including one qualified through an import namespace such as `Controls.AbstractButton`) starts unset until an object is assigned to it (`null` in Qt's QML). Properties declared on native Rust types with `#[derive(LjosObject)]` are `final` and cannot be shadowed in `.ljos` or `.qml` files.
 
 A component can also mark one property as `default property`. Children written inside the component's own definition still go into the default property of the base type it extends; only children written by users of the component are directed into the component's declared `default property`.
 
 ## Value types, colours, enums, and lists
 
-QML includes structured value types (`point`, `size`, `rect`, `vector2d`, `vector3d`, `vector4d`, `quaternion`, `color`, and `font`). Two value-type instances with the same contents compare equal with both `==` and `===`. Most value-type properties start at zero when declared without a value, except `size`, which starts at `-1` by `-1`, and `color`, which starts as an invalid colour (`unset.valid === false`, while reading as `"#000000"`).
+Ljós includes structured value types (`point`, `size`, `rect`, `vector2d`, `vector3d`, `vector4d`, `quaternion`, `color`, and `font`). Two value-type instances with the same contents compare equal with `===` (and with `==` in Qt's QML). Most value-type properties start at zero when declared without a value, except `size`, which starts at `-1` by `-1`, and `color`, which starts as an invalid colour (`unset.valid === false`, while reading as `"#000000"`).
 
 You can bind or assign individual fields of a value-type property, grouped property, or attached property using either dotted notation or a group block:
 
-```qml
-pragma Scripts: JavaScript
+```ljos
 import Ljos.Ui
 import Ljos.Core
 
@@ -60,7 +60,7 @@ Item {
     Text {
         id: heading
         color: palette.windowText
-        text: "Title"
+        text: t`Title`
         font {
             weight: Font.Bold
             size: 19
@@ -79,23 +79,22 @@ Item {
 
 You make a colour from its channels with `rgba`, `hsla` and `hsva`, and `Color.of(c)` reads a colour and shades it with `.lighter(f)`, `.darker(f)`, `.tint(c)`, `.alpha(a)` and `.equals(c)` (see [Colours, the app and enums](values-and-the-app.md)). A font's `size` must be a positive integer (fractions are rounded, zero or negative values are ignored, and `NaN` throws an error from script), and its `weight` is held between `1` and `1000`.
 
-Enumeration properties such as `Text.align` or `ScrollBar.policy` accept enum keys (`Text.AlignHCenter`, `ScrollBar.AlwaysOn`, `ScrollBar.Policy.AlwaysOff`) or key names as strings (`"AlignHCenter"`). Plain numbers written directly in QML source for an enum property are rejected when the file loads, whereas numbers assigned from JavaScript are rounded (or throw an `Error` if `NaN`). Flag properties combine keys with bitwise OR, such as `MouseButton.Left | MouseButton.Right` or `Popup.CloseOnEscape | Popup.CloseOnPressOutside`.
+Enumeration properties such as `Text.align` or `ScrollBar.policy` accept enum keys (`Text.AlignHCenter`, `ScrollBar.AlwaysOn`, `ScrollBar.Policy.AlwaysOff`) or key names as strings (`"AlignHCenter"`). Plain numbers written directly in `.ljos` or `.qml` source for an enum property are rejected when the file loads, whereas numbers assigned from JavaScript are rounded (or throw an `Error` if `NaN`). Flag properties combine keys with bitwise OR, such as `MouseButton.Left | MouseButton.Right` or `Popup.CloseOnEscape | Popup.CloseOnPressOutside`.
 
 For sequences, `unknown` and `list<T>` behave differently:
 
 - An `unknown` property holding a JavaScript array or object stores the script's own reference. Calling `xs.push(4)` or mutating `box.n = 2` mutates it in place without emitting a property change signal.
-- A `list<T>` property (`list<int>`, `list<string>`, `list<var>`, `list<QtObject>`) owns its sequence. Assigning or binding an array to a `list<T>` copies the array and any nested arrays or objects inside it. Calling `numbers.push(3)` or assigning `numbers[0] = 9` mutates the property itself, emits its change signal, and leaves any binding on the list property in place. On a `readonly property list<string>`, calling `push` throws a `TypeError`.
+- A `list<T>` property (`list<int>`, `list<string>`, `list<Object>`) owns its sequence. Assigning or binding an array to a `list<T>` copies the array and any nested arrays or objects inside it. Calling `numbers.push(3)` or assigning `numbers[0] = 9` mutates the property itself, emits its change signal, and leaves any binding on the list property in place. On a `readonly property list<string>`, calling `push` throws a `TypeError`.
 
 ## Reactive bindings and `bind`
 
-Any JavaScript expression on the right-hand side of `:` in QML sets up a reactive binding. Whenever a property read by the binding changes, the bound property updates automatically.
+Any expression on the right-hand side of `:` sets up a reactive binding. Whenever a property read by the binding changes, the bound property updates automatically.
 
-You can also write a block binding in braces `{ ... }`. In QML, a block binding evaluates to its last expression statement without needing an explicit `return` keyword (unless the braces start with a string or number followed by a colon, such as `{ "k": 1 }`, which is parsed as an object literal).
+You can also write a block binding in braces `{ ... }`. A block binding evaluates to its last expression statement without needing an explicit `return` keyword (unless the braces start with a string or number followed by a colon, such as `{ "k": 1 }`, which is parsed as an object literal).
 
 An imperative assignment (`b = 10`) in a function or handler breaks an existing binding on `b`, even if the assigned value equals the value `b` already held. To install a new reactive binding from JavaScript, assign `bind(fn)` from `Ljos.Core` (Qt writes `Qt.binding(fn)`):
 
-```qml
-pragma Scripts: JavaScript
+```ljos
 import Ljos.Ui
 import Ljos.Core
 
@@ -104,12 +103,12 @@ Item {
     property int a: 1
     property int b: a * 2
 
-    function freeze() {
+    function freeze(): void {
         b = b
     }
 
-    function follow() {
-        b = bind(function() { return a * 3 })
+    function follow(): void {
+        b = bind(() => a * 3)
     }
 }
 ```
@@ -122,7 +121,7 @@ If two bindings read each other and do not settle to the same value, Ljós stops
 
 An `alias` property forwards reads, writes, and bindings to another object, a property of an object, a grouped property, or a single member of a value-type property:
 
-```qml
+```ljos
 import Ljos.Ui
 import Ljos.Core
 
@@ -151,7 +150,7 @@ Item {
     Text {
         id: label
         color: palette.windowText
-        text: "Sample"
+        text: t`Sample`
         font.size: 12
         font.italic: true
     }
@@ -166,8 +165,7 @@ Wait: if a `url` property is set through an alias from a file in another directo
 
 Some built-in properties—such as `Item.width`, `Item.height`, `anchors.*`, `Text.baseUrl`, `Control.baselineOffset`, `Control.padding` (and side/axis paddings), `Pane.contentWidth`, `Pane.contentHeight`, `Loader.component`, and `LayoutMirroring.enabled`—have a default state they return to when assigned `undefined`. Properties without a reset state (and native Rust properties without `#[ljos(reset)]`) refuse `undefined` and keep their current value.
 
-```qml
-pragma Scripts: JavaScript
+```ljos
 import Ljos.Ui
 
 Rectangle {
@@ -177,14 +175,14 @@ Rectangle {
     width: 80
     height: 60
 
-    function loosen() {
+    function loosen(): void {
         width = undefined
         height = undefined
     }
 }
 ```
 
-To keep two or more properties in step without breaking their bindings, import `Qt.labs.synchronizer` and declare a `Synchronizer`:
+To keep two or more properties in step without breaking their bindings, import `Qt.labs.synchronizer` and declare a `Synchronizer`. This example is Qt's QML: `Synchronizer` has no home in Ljós's own API yet:
 
 ```qml
 import QtQuick
@@ -209,7 +207,7 @@ When a `Synchronizer` is created, the source gives its initial value to the targ
 
 ## See also
 
-- [QML in Ljós](overview.md)
+- [The Ljós language](overview.md)
 - [Signals and handlers](signals-and-handlers.md)
 - [TypeScript and JavaScript](javascript.md)
 - [States and transitions](states-and-transitions.md)

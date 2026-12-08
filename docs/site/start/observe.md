@@ -39,12 +39,12 @@ Shows the application's window size, scale, appearance, active painter (`gl` or 
 
 ### Processes and Mailboxes
 
-- **Processes** lists OS threads (with state, CPU time and wakeups where the platform measures them), running QML `Timer`s (with interval, repeat flag and time until next firing), running animations, workers and scheduler owners. Each `WorkerScript` or `Worker` is listed with its script, whether it is starting, waiting or running, its inbox (queued out of 256, refused) and its heap once measured; its thread says whose it is.
+- **Processes** lists OS threads (with state, CPU time and wakeups where the platform measures them), running `Timer`s (with interval, repeat flag and time until next firing), running animations, workers and scheduler owners. Each `WorkerScript` or `Worker` is listed with its script, whether it is starting, waiting or running, its inbox (queued out of 256, refused) and its heap once measured; its thread says whose it is.
 - **Mailboxes** shows the bounded `UiInbox` queues that carry work to the UI thread: current depth, capacity, oldest message age, and totals for sent, refused, coalesced (`replaced`) and drained messages, plus the front message kinds (`peek`). Side streams (an application's `Setup::batch`, for bursts of small items such as file events or a process's output) are listed beside them by their own name, marked `batch`, with how many items they `evicted` to make room; they name no kinds. Each `WorkerScript` and `Worker` inbox is listed too, as an `inbox` named after its owner and script, with the worker's `thread`. Because mailboxes are read on the inspector's server thread, you can still inspect them if the UI thread is blocked.
 
 ### Objects
 
-Displays the live QML object tree (`app_objects`), including non-visual objects such as `Timer`s, models and animations, with each object's `@handle`, type, `id`, `objectName` and approximate size in bytes:
+Displays the live object tree (`app_objects`), including non-visual objects such as `Timer`s, models and animations, with each object's `@handle`, type, `id`, `objectName` and approximate size in bytes:
 
 - You can filter objects by name or by size (such as `>4k` or `>1m`), or sort the list **largest first** to see which objects hold the most memory.
 - Selecting an object shows a rendered preview of that item, its source file and line, and all of its properties with their provenance (`bound`, `assigned`, `animated`, `host` or `edited`).
@@ -58,7 +58,7 @@ Displays the live QML object tree (`app_objects`), including non-visual objects 
 
 ### Supervision
 
-Shows the Erlang-style fault supervision tree (`app_processes` with `kind: "supervisor"` and `kind: "fault"`): the built-in supervisors (`app`, `ui`, `services` and so on) and every `ErrorBoundary` in your QML tree, along with the restarts each boundary allows within its time window, how many restarts it has used and whether it has escalated. Below the tree, recent faults are listed newest first with their stack trace and links to the faulting object and the boundary that caught it.
+Shows the Erlang-style fault supervision tree (`app_processes` with `kind: "supervisor"` and `kind: "fault"`): the built-in supervisors (`app`, `ui`, `services` and so on) and every `ErrorBoundary` in your object tree, along with the restarts each boundary allows within its time window, how many restarts it has used and whether it has escalated. Below the tree, recent faults are listed newest first with their stack trace and links to the faulting object and the boundary that caught it.
 
 ### Frames and Wakes
 
@@ -70,7 +70,7 @@ Shows the Erlang-style fault supervision tree (`app_processes` with `kind: "supe
 Shows an allocator-style breakdown of the application's memory (`app_metrics` with `memory`):
 
 - A stacked history chart of resident memory by owner (`JS heap`, `objects and items`, `reactive graph`, `scene nodes`, `text layouts`, `glyph atlas`, `meshes`, `image cache`, `model storage`, `compiled units`, `media`, shared libraries, free allocator heap and unattributed memory).
-- Proportional bars for each engine subsystem and a table of object counts and bytes grouped by QML type, largest first.
+- Proportional bars for each engine subsystem and a table of object counts and bytes grouped by type, largest first.
 
 ### Models
 
@@ -81,6 +81,10 @@ Works like Erlang's Table Viewer (`app_objects` with `models` and `model`). List
 - **Components** lists every loaded file component, inline `component`, delegate and `Component` template with its live instance count and total bytes (`app_objects` with `components`), including unused components with `0` instances.
 - **Bindings** profiles bindings and signal handlers while recording (`app_frames` with `bindings`), sorting them by total time, own time, run count or longest run, and lists any binding loops the reactive graph broke at start-up.
 - **Growth** samples each component's live instances and bytes across frames (`app_frames` with `growth`) and highlights in red any component whose instance count rose at least twice and never fell—helping you spot objects left behind when a dialog closes or a page pops, alongside `mark` and `since_mark` on the Objects page.
+
+### Modules
+
+Lists what `app_modules` answers: the shared runtime a program built with `--dylib` runs on, each module library it has loaded (Lottie, 3D, media and the like) with its file, its build's set id, how long opening, checking and registering it took and, on Linux, how much memory it maps; and the modules it could still load. The page asks when you open it, and again when the application logs that it loaded a module; it never asks on a timer. A program linked into one file says so instead.
 
 ### Audit
 

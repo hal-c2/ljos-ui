@@ -61,6 +61,9 @@ ljos_compiler = { path = "../ljos_compiler", optional = true }
 # Only with `dev-qml` or `build`, for `EngineOracle`: the compiler's oracle
 # interface the engine-backed oracle implements.
 ljos_front = { path = "../ljos_front", optional = true }
+# Only with `dev-qml`, `build` or `user-qml`: the `EngineOracle` itself, in
+# a crate of its own so that a set's `compiler` module links it alone.
+ljos_oracle = { path = "../ljos_oracle", optional = true }
 # Only with `dev-qml`, for the component source `qml_dirs` hands the
 # engine (`texts.rs`): the compiled files and bytecode it passes on.
 ljos_ir = { path = "../ljos_ir", optional = true }
@@ -178,7 +181,7 @@ webrtc = ["dep:ljos_webrtc", "ljos_shell?/webrtc"]
 # Development only: `ljos::dev::compile_dir` and `App::qml_dir` compile a
 # directory of QML at start-up. Never in a shipped application: one its
 # users change has `user-qml`.
-dev-qml = ["standard", "dep:ljos_compiler", "dep:ljos_front", "dep:ljos_ir", "dep:ljos_js"]
+dev-qml = ["standard", "dep:ljos_compiler", "dep:ljos_front", "dep:ljos_ir", "dep:ljos_js", "dep:ljos_oracle", "ljos_oracle/dump"]
 # For an application's build script (`[build-dependencies]`):
 # `ljos::build::compile_dir_with_types` compiles its QML ahead of time,
 # against its own native types as its type dump file describes them
@@ -186,7 +189,7 @@ dev-qml = ["standard", "dep:ljos_compiler", "dep:ljos_front", "dep:ljos_ir", "de
 # `ljos::include_qml!`. The program's own `ljos` leaves it off. It reads
 # the application's `.po` and `.ts` catalogues, which the pack carries as
 # `.ljl` files, so the program links neither reader.
-build = ["dep:ljos_compiler", "dep:ljos_front", "dep:ljos_aot", "ljos_i18n/po", "ljos_i18n/ts"]
+build = ["dep:ljos_compiler", "dep:ljos_front", "dep:ljos_aot", "dep:ljos_oracle", "ljos_oracle/dump", "ljos_i18n/po", "ljos_i18n/ts"]
 # PDF documents in an Image, a page at a time, and the module QtQuick.Pdf
 # (hayro, with a rasteriser and font readers of its own). Off by default:
 # without it a PDF source is an unsupported format and the module is not
@@ -206,11 +209,16 @@ render = ["dep:ljos_drive"]
 # A shipped application its users change while it runs (ARCHITECTURE.md
 # §12.1): `App::user_qml` lays the files of one directory over the QML the
 # application was built with, and applies every save with its state kept.
-# Links the QML compiler, which runs only once the user has a file; no
-# overlay, `top`, inspector, MCP SDK or HTTP server. The build script's
-# `ljos` with it (beside `build`) packs the sources a user's file is
-# compiled against (`build::Options::with_sources`).
-user-qml = ["standard", "dep:ljos_compiler", "dep:ljos_front", "ljos_shell?/user-qml"]
+# Links no QML compiler: a program of a set loads the set's `compiler`
+# module when its user's first file comes (`bundle --dylib --with
+# user-qml`; docs/research/15-runtime-modules.md, D4). No overlay, `top`,
+# inspector, MCP SDK or HTTP server. The build script's `ljos` with it
+# (beside `build`) packs the sources a user's file is compiled against
+# (`build::Options::with_sources`).
+user-qml-module = ["standard", "ljos_shell?/user-qml-module"]
+# `user-qml` with the QML compiler linked into the program, which runs only
+# once the user has a file.
+user-qml = ["user-qml-module", "dep:ljos_compiler", "dep:ljos_front", "dep:ljos_oracle", "ljos_shell?/user-qml"]
 # Development only: hot reload. `Setup::watch` and its kin compile the
 # application's QML, watch it and apply every save to the running
 # application (`ljos::reload`). Links the QML compiler; no inspector, MCP

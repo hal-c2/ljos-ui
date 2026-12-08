@@ -66,11 +66,11 @@ Dark mode is not an inverted light mode:
 
 - Surfaces become a step lighter as they rise in elevation, because drop shadows barely register on dark backgrounds.
 - Avoid pure black surfaces and pure white text (aim around `L = 0.15` for the window background and `L = 0.93` for main text), and lower the chroma of large coloured areas so they do not glare.
-- When the system requests high contrast (`Qt.styleHints.accessibility.contrastPreference`), text pairs aim for **7:1** (WCAG AAA), borders move to step 8, and translucent or subtly tinted surfaces become opaque and plain.
+- When the system requests high contrast (`App.hints.accessibility.contrastPreference`), text pairs aim for **7:1** (WCAG AAA), borders move to step 8, and translucent or subtly tinted surfaces become opaque and plain.
 
 With `import Ljos.Design`, the `Colors` singleton adapts automatically to the system colour scheme and contrast setting:
 
-```qml
+```ljos
 import Ljos.Ui
 import Ljos.Design
 
@@ -97,13 +97,14 @@ Text must stand out against its background across every colour scheme and contra
 - Large text (`limits::LARGE_TEXT_PX` at 24 px, or `limits::LARGE_BOLD_TEXT_PX` at 18.66 px bold with `limits::BOLD_WEIGHT`) requires at least **3:1** (`limits::LARGE_TEXT_CONTRAST`), with APCA advice at `limits::APCA_LARGE_LC`.
 - Disabled controls and logos are exempt.
 
-```qml
+```ljos
 // Good: palette.base and palette.text are paired to pass contrast in every scheme
 import Ljos.Ui
 import Ljos.Controls
 import Ljos.Core
 
 ApplicationWindow {
+    id: window
     width: 320
     height: 120
     visible: true
@@ -111,7 +112,7 @@ ApplicationWindow {
 
     Rectangle {
         anchors.fill: parent
-        fill: palette.base
+        fill: window.palette.base
 
         Label {
             anchors.centerIn: parent
@@ -126,7 +127,7 @@ ApplicationWindow {
 
 Interactive boundaries, text field frames, checkbox and switch indicators, slider grooves and handles, focus rings, and icon-only button icons that your application draws must have at least **3:1** contrast (`limits::NONTEXT_CONTRAST`, APCA `limits::APCA_NONTEXT_LC`) against adjacent pixels.
 
-```qml
+```ljos
 import Ljos.Ui
 import Ljos.Controls
 import Ljos.Core
@@ -138,13 +139,15 @@ ApplicationWindow {
     title: t`Search`
 
     TextField {
+        id: field
         anchors.centerIn: parent
-        width: 240
+        width: Math.min(240, parent.width - 32)
+        height: 32
         Accessible.name: t`Search query`
         background: Rectangle {
             fill: palette.base
-            border.color: palette.mid
-            border.width: 1
+            border.color: field.activeFocus ? palette.highlight : palette.dark
+            border.width: field.activeFocus ? 2 : 1
             radius: 4
         }
     }
@@ -155,7 +158,7 @@ ApplicationWindow {
 
 Never distinguish control states (such as online/offline or checked/unchecked) by hue or tint alone. Pair colour changes with a label, icon, or shape change so users with colour-vision deficiency or greyscale displays can tell the states apart by at least 3:1:
 
-```qml
+```ljos
 import Ljos.Ui
 import Ljos.Controls
 import Ljos.Layout
@@ -195,14 +198,14 @@ ApplicationWindow {
 ### `color-literal` (Hint, static) and `color-scheme-ignored` (Warning, static)
 
 - **`color-literal`:** Avoid hard-coding colour literals (`"#333333"`) inside components; take colours from `palette` roles or `Ljos.Design` tokens so they adapt to dark mode and high contrast. Keep literal definitions in a single theme file.
-- **`color-scheme-ignored`:** Never paint a component surface with a fixed opaque colour while binding text to `palette.text`, or one colour scheme will become unreadable. Bind the surface to `palette.base` or `palette.window`, or branch on `Application.styleHints.colorScheme === Qt.ColorScheme.Dark`.
+- **`color-scheme-ignored`:** Never paint a component surface with a fixed opaque colour while binding text to `palette.text`, or one colour scheme will become unreadable. Bind the surface to `palette.base` or `palette.window`, or branch on `App.hints.colorScheme === ColorScheme.Dark`.
 
 ### `color-translucent-surface` (Warning, runtime) and `color-surface-merge` (Warning, runtime)
 
 - **`color-translucent-surface`:** Popups, menus, and dialogs must be opaque (alpha at least `limits::SURFACE_MIN_ALPHA`, `0.95`) or blurred so background content does not bleed through and compete with the popup's text.
 - **`color-surface-merge`:** An open popup must stand apart from the surface behind it through a colour step (at least `limits::SURFACE_MIN_DELTA_E` in OKLab), a border, or a shadow.
 
-```qml
+```ljos
 import Ljos.Ui
 import Ljos.Controls
 import Ljos.Core
@@ -214,15 +217,17 @@ ApplicationWindow {
     title: t`Details`
 
     Popup {
+        id: popup
+        Accessible.name: t`Details`
         anchors.centerIn: parent
-        width: Math.min(implicitWidth, 280)
+        width: Math.min(implicitWidth, 280, parent.width - 32)
         visible: true
         focus: true
         closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
 
         background: Rectangle {
-            fill: palette.base
-            border.color: palette.mid
+            fill: popup.palette.base
+            border.color: popup.palette.mid
             border.width: 1
             radius: 6
         }
@@ -240,7 +245,7 @@ ApplicationWindow {
 - **`color-semantic-hue`:** Do not paint destructive controls or error states green (`limits::hue::GREEN`) or confirmation controls red (`limits::hue::RED`). Use red for destructive actions and green for confirmations.
 - **`color-accent-weight`:** Keep the accent colour under `limits::hue::ACCENT_MAX_SHARE` (about 10 % of the window) and highlight at most one primary button (`limits::hue::PRIMARY_BUTTONS_MAX`) per surface:
 
-```qml
+```ljos
 import Ljos.Ui
 import Ljos.Controls
 import Ljos.Layout

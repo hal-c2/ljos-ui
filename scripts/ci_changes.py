@@ -142,6 +142,13 @@ FEATURE_READERS = {
     "scripts/cua-sandbox.sh": ("tag", "@desktop"),
 }
 
+# A scenario that runs a program it builds (`Given a program built with "…"`, on a set's
+# runtime or static) cannot build it on a features shard, which has no Rust: CI's features-build job builds and
+# keeps those programs by running SET_PROGRAMS first, when it is among the files to run. A file
+# whose scenarios need one of them selects it too.
+SET_PROGRAMS = "features/tooling/runtime-modules.feature"
+SET_PROGRAM_STEP = re.compile(r'a program built with "')
+
 # Crates the features runner links whose behaviour only a QML module they serve shows:
 # a change to one runs the feature files that import that module, or sit in the named
 # directories, or carry the named tags. Any other crate the runner links runs every file.
@@ -151,6 +158,8 @@ CONFINED = {
     "ljos_jsonmodel": {"imports": ("Ljos.Models",)},
     "ljos_localstorage": {"imports": ("QtQuick.LocalStorage",)},
     "ljos_lottie": {"imports": ("Qt.labs.lottieqt",), "dirs": ("lottie",)},
+    # The conformance gate: features/lottie/conformance.feature runs it.
+    "ljos_lottie_conformance": {"dirs": ("lottie",)},
     "ljos_media": {"imports": ("QtMultimedia",), "dirs": ("multimedia",)},
     "ljos_physics": {"imports": ("QtQuick3D.Physics",)},
     "ljos_positioning": {"imports": ("QtPositioning",), "dirs": ("positioning",)},
@@ -497,6 +506,11 @@ def select_features(c: Changes, ws: Workspace, features: dict[str, str]) -> tupl
         elif kind == "tag":
             pattern = re.compile(rf"(^|\s){re.escape(value)}(\s|$)", re.M)
             chosen.update(f for f, text in features.items() if pattern.search(text))
+    if SET_PROGRAMS in features and SET_PROGRAMS not in chosen:
+        needing = sorted(f for f in chosen if SET_PROGRAM_STEP.search(features[f]))
+        if needing:
+            chosen.add(SET_PROGRAMS)
+            notes.append(f"{', '.join(needing)}: runs set programs that {SET_PROGRAMS} builds")
     return chosen, notes
 
 

@@ -58,6 +58,12 @@ eframe = { workspace = true, optional = true }
 # compiler and so the parser. A shipped application leaves the feature off
 # (CLAUDE.md rule 5; tests/it/no_parser.rs keeps it so).
 ljos_dev = { path = "../ljos_dev", optional = true }
+# Only with `user-qml-module`: a program that loads the compiler when its
+# user's first file comes watches the directory for it, and keeps the
+# application's files (the runtime's own crates, no parser) until then.
+notify = { workspace = true, optional = true }
+ljos_ir = { path = "../ljos_ir", optional = true }
+ljos_js = { path = "../ljos_js", optional = true }
 
 # QtQuick3D's views, on every painter and platform (`quick3d`).
 ljos_3d = { path = "../ljos_3d", optional = true }
@@ -212,10 +218,14 @@ quick3d = ["ljos_egui/quick3d", "ljos_render/offscreen3d", "dep:ljos_3d", "dep:w
 eframe = ["dep:eframe"]
 # A shipped application its users change while it runs:
 # `Setup::user_qml` lays the files of one directory over the application's
-# compiled QML and applies every save. Links the compiler (run only once
-# the user has a file), and no overlay, `top` or inspector. Has the
-# standard modules whole: a user's file may name any of their types.
-user-qml = ["standard", "network", "regex", "markdown", "dep:ljos_dev"]
+# compiled QML and applies every save, and no overlay, `top` or inspector.
+# Has the standard modules whole: a user's file may name any of their
+# types. Links no compiler: the set's `compiler` module is loaded when the
+# user's first file comes (docs/research/15-runtime-modules.md, D4).
+user-qml-module = ["standard", "network", "regex", "markdown", "dep:notify", "dep:ljos_ir", "dep:ljos_js"]
+# The same with the compiler linked (`Setup::link_user_compiler`, run only
+# once the user has a file).
+user-qml = ["user-qml-module", "dep:ljos_dev"]
 # Dev hot reload: `Setup::watch` compiles a directory of QML, watches it
 # and applies every save to the running application, with the error
 # overlay and `top` drawn over it.
@@ -236,6 +246,8 @@ ljos = { path = "../ljos", features = ["dev-qml"] }
 # Only the demo_qml example compiles QML; the shell itself never links the
 # compiler.
 ljos_compiler = { path = "../ljos_compiler" }
+# src/user.rs's tests compile an application against Qt's types.
+ljos_front = { path = "../ljos_front" }
 # examples/frame_profile.rs: a project that keeps scores in a database.
 ljos_localstorage = { path = "../ljos_localstorage" }
 # examples/reload_profile.rs: projects that read a feed (rssnews).
