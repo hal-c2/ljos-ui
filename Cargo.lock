@@ -4465,6 +4465,7 @@ dependencies = [
  "ljos_jsonmodel",
  "ljos_localstorage",
  "ljos_lottie",
+ "ljos_lottie_conformance",
  "ljos_mcp_core",
  "ljos_media",
  "ljos_platform",
@@ -5095,6 +5096,19 @@ version = "0.0.0"
 dependencies = [
  "ljos",
  "serde_json",
+ "thiserror 2.0.21",
+]
+
+[[package]]
+name = "ljos_lottie_conformance"
+version = "0.0.0"
+dependencies = [
+ "clap",
+ "ljos_lottie",
+ "ljos_render",
+ "qml_compare",
+ "serde_json",
+ "tempfile",
  "thiserror 2.0.21",
 ]
 
