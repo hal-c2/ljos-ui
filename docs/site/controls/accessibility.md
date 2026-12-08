@@ -32,23 +32,21 @@ import Ljos.Core
 import Ljos.Layout
 import Ljos.Controls
 
-ScrollView {
-    Column {
-        padding: 12
-        spacing: 12
+Column {
+    padding: 12
+    spacing: 12
 
-        Slider {
-            from: 0
-            to: 10
-            value: 4
-            Accessible.name: t`Volume`
-            Accessible.description: t`Sets the loudness`
-        }
+    Slider {
+        from: 0
+        to: 10
+        value: 4
+        Accessible.name: t`Volume`
+        Accessible.description: t`Sets the loudness`
+    }
 
-        Button {
-            text: t`Save`
-            Accessible.name: t`Save the document`
-        }
+    Button {
+        text: t`Save`
+        Accessible.name: t`Save the document`
     }
 }
 ```
@@ -63,21 +61,19 @@ import Ljos.Core
 import Ljos.Layout
 import Ljos.Controls
 
-ScrollView {
-    Row {
-        padding: 12
-        spacing: 8
+Row {
+    padding: 12
+    spacing: 8
 
-        ToolButton {
-            icon.name: "document-save"
-            Accessible.name: t`Save file`
-            ToolTip.text: t`Save file`
-            ToolTip.visible: hovered
-        }
+    ToolButton {
+        icon.name: "document-save"
+        Accessible.name: t`Save file`
+        ToolTip.text: t`Save file`
+        ToolTip.visible: hovered
+    }
 
-        ToolButton {
-            text: t`Undo`
-        }
+    ToolButton {
+        text: t`Undo`
     }
 }
 ```

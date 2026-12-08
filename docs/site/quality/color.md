@@ -257,30 +257,26 @@ ApplicationWindow {
     visible: true
     title: t`Publish post`
 
-    ScrollView {
-        anchors.fill: parent
+    Row {
+        anchors.centerIn: parent
+        spacing: 8
 
-        Row {
-            padding: 12
-            spacing: 8
+        Button {
+            Layout.alignment: Align.VCenter
+            text: t`Delete draft`
+            palette.button: "#c01c28"
+            palette.buttonText: "white"
+        }
 
-            Button {
-                Layout.alignment: Align.VCenter
-                text: t`Delete draft`
-                palette.button: "#c01c28"
-                palette.buttonText: "white"
-            }
+        Button {
+            Layout.alignment: Align.VCenter
+            text: t`Save draft`
+        }
 
-            Button {
-                Layout.alignment: Align.VCenter
-                text: t`Save draft`
-            }
-
-            Button {
-                Layout.alignment: Align.VCenter
-                text: t`Publish post`
-                highlighted: true
-            }
+        Button {
+            Layout.alignment: Align.VCenter
+            text: t`Publish post`
+            highlighted: true
         }
     }
 }

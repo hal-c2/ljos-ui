@@ -22,36 +22,32 @@ import Ljos.Core
 import Ljos.Layout
 import Ljos.Controls
 
-ScrollView {
-    implicitWidth: 320
-    implicitHeight: 240
-    Column {
+Column {
+    padding: 12
+    spacing: 12
+
+    Pane {
         padding: 12
-        spacing: 12
 
-        Pane {
-            padding: 12
-
-            Label {
-                text: t`A pane around its content`
-            }
+        Label {
+            text: t`A pane around its content`
         }
+    }
 
-        Frame {
-            Label {
-                text: t`A frame draws a line round its content`
-            }
+    Frame {
+        Label {
+            text: t`A frame draws a line round its content`
         }
+    }
 
-        GroupBox {
-            title: t`Options`
+    GroupBox {
+        title: t`Options`
 
-            Column {
-                spacing: 6
+        Column {
+            spacing: 6
 
-                CheckBox {
-                    text: t`Show hidden files`
-                }
+            CheckBox {
+                text: t`Show hidden files`
             }
         }
     }

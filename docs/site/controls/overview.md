@@ -18,33 +18,28 @@ import Ljos.Core
 import Ljos.Layout
 import Ljos.Controls
 
-ScrollView {
-    implicitWidth: 320
-    implicitHeight: 240
-    ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
-    Column {
-        spacing: 8
-        padding: 12
+Column {
+    spacing: 8
+    padding: 12
 
-        Label {
-            text: t`Ready`
-        }
+    Label {
+        text: t`Ready`
+    }
 
-        Button {
-            text: t`Save`
-            ToolTip.text: t`Writes the file`
-            ToolTip.delay: 500
-        }
+    Button {
+        text: t`Save`
+        ToolTip.text: t`Writes the file`
+        ToolTip.delay: 500
+    }
 
-        Button {
-            text: t`Send`
-            primary: true
-        }
+    Button {
+        text: t`Send`
+        primary: true
+    }
 
-        Button {
-            text: t`Delete`
-            destructive: true
-        }
+    Button {
+        text: t`Delete`
+        destructive: true
     }
 }
 ```
@@ -129,29 +124,24 @@ import Ljos.Core
 import Ljos.Layout
 import Ljos.Controls
 
-ScrollView {
-    implicitWidth: 320
-    implicitHeight: 240
-    ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
-    Column {
-        padding: 12
-        spacing: 8
+Column {
+    padding: 12
+    spacing: 8
 
-        Badge {
-            text: t`New`
-        }
+    Badge {
+        text: t`New`
+    }
 
-        Pane {
-            palette.window: "#fff8e1"
-
-            Button {
-                text: t`Inside the pane`
-            }
-        }
+    Pane {
+        palette.window: "#fff8e1"
 
         Button {
-            text: t`Outside the pane`
+            text: t`Inside the pane`
         }
+    }
+
+    Button {
+        text: t`Outside the pane`
     }
 }
 ```
@@ -179,29 +169,25 @@ import Ljos.Core
 import Ljos.Layout
 import Ljos.Controls
 
-ScrollView {
-    implicitWidth: 320
-    implicitHeight: 240
-    Pane {
-        font.size: 20
-        font.italic: true
+Pane {
+    font.size: 20
+    font.italic: true
 
-        Column {
-            spacing: 8
+    Column {
+        spacing: 8
 
-            Label {
-                text: t`Inherits 20 px and italic`
-            }
+        Label {
+            text: t`Inherits 20 px and italic`
+        }
 
-            Button {
-                text: t`Also 20 px, and bold`
-                font.weight: Font.Bold
-            }
+        Button {
+            text: t`Also 20 px, and bold`
+            font.weight: Font.Bold
+        }
 
-            Text {
-                color: palette.windowText
-                text: t`A plain Text keeps its own font`
-            }
+        Text {
+            color: palette.windowText
+            text: t`A plain Text keeps its own font`
         }
     }
 }

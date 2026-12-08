@@ -19,43 +19,39 @@ import Ljos.Ui
 import Ljos.Layout
 import Ljos.Controls
 
-ScrollView {
-    implicitWidth: 320
-    implicitHeight: 160
-    Column {
-        id: root
-        spacing: 8
-        padding: 12
-        property string city: "Oslo"
+Column {
+    id: root
+    spacing: 8
+    padding: 12
+    property string city: "Oslo"
 
-        Task {
-            id: weather
-            args: [root.city]
-            run: async (name: string, signal: AbortSignal): Promise<string> => {
-                const reply = await fetch(`https://example.org/weather/${name}.txt`, { signal })
-                if (!reply.ok) {
-                    throw new Error(reply.statusText)
-                }
-                return (await reply.text()).trim()
+    Task {
+        id: weather
+        args: [root.city]
+        run: async (name: string, signal: AbortSignal): Promise<string> => {
+            const reply = await fetch(`https://example.org/weather/${name}.txt`, { signal })
+            if (!reply.ok) {
+                throw new Error(reply.statusText)
             }
+            return (await reply.text()).trim()
         }
+    }
 
-        function forecast(): string {
-            return match (weather.state) {
-                when { status: "initial" }: "";
-                when { status: "pending", let value }: value ?? t`Loading…`;
-                when { status: "done", let value }: value;
-                when { status: "failed" }: t`No forecast`;
-            }
+    function forecast(): string {
+        return match (weather.state) {
+            when { status: "initial" }: "";
+            when { status: "pending", let value }: value ?? t`Loading…`;
+            when { status: "done", let value }: value;
+            when { status: "failed" }: t`No forecast`;
         }
+    }
 
-        Label {
-            text: root.forecast()
-        }
-        Button {
-            text: "Bergen"
-            onClicked: root.city = "Bergen"
-        }
+    Label {
+        text: root.forecast()
+    }
+    Button {
+        text: "Bergen"
+        onClicked: root.city = "Bergen"
     }
 }
 ```
@@ -94,49 +90,45 @@ import Ljos.Models
 import Ljos.Layout
 import Ljos.Controls
 
-ScrollView {
-    implicitWidth: 320
-    implicitHeight: 160
-    Column {
-        id: root
-        spacing: 8
-        padding: 12
+Column {
+    id: root
+    spacing: 8
+    padding: 12
 
-        ListModel {
-            id: today
+    ListModel {
+        id: today
+    }
+
+    function activityOf(given: unknown): string {
+        if (typeof given === "object" && given !== null && "activity" in given && typeof given.activity === "string") {
+            return given.activity
         }
+        throw new Error("the reply has no activity")
+    }
 
-        function activityOf(given: unknown): string {
-            if (typeof given === "object" && given !== null && "activity" in given && typeof given.activity === "string") {
-                return given.activity
+    Task {
+        id: randomActivity
+        autoRun: false
+        run: async (signal: AbortSignal): Promise<string> => {
+            const reply = await fetch("https://example.org/api/activity", { signal })
+            if (!reply.ok) {
+                throw new Error(`status ${reply.status}`)
             }
-            throw new Error("the reply has no activity")
+            return root.activityOf(await reply.json())
         }
+        onDone: (activity: string) => { today.append({ name: activity }) }
+        onFailed: console.log("No random task: the service did not answer")
+    }
 
-        Task {
-            id: randomActivity
-            autoRun: false
-            run: async (signal: AbortSignal): Promise<string> => {
-                const reply = await fetch("https://example.org/api/activity", { signal })
-                if (!reply.ok) {
-                    throw new Error(`status ${reply.status}`)
-                }
-                return root.activityOf(await reply.json())
-            }
-            onDone: (activity: string) => { today.append({ name: activity }) }
-            onFailed: console.log("No random task: the service did not answer")
-        }
-
-        Button {
-            text: randomActivity.status === "pending" ? t`Asking…` : t`Add a random task`
-            onClicked: randomActivity.start()
-        }
-        Repeater {
-            model: today
-            Label {
-                required property string name
-                text: name
-            }
+    Button {
+        text: randomActivity.status === "pending" ? t`Asking…` : t`Add a random task`
+        onClicked: randomActivity.start()
+    }
+    Repeater {
+        model: today
+        Label {
+            required property string name
+            text: name
         }
     }
 }

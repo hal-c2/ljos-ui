@@ -27,23 +27,19 @@ import Ljos.Core
 import Ljos.Layout
 import Ljos.Controls
 
-ScrollView {
-    implicitWidth: 320
-    implicitHeight: 240
-    Column {
-        id: files
-        padding: 12
-        spacing: 8
-        property int count: 3
+Column {
+    id: files
+    padding: 12
+    spacing: 8
+    property int count: 3
 
-        Label {
-            text: plural(files.count, { one: "# file", other: "# files" })
-        }
+    Label {
+        text: plural(files.count, { one: "# file", other: "# files" })
+    }
 
-        Button {
-            text: t`Add a file`
-            onClicked: files.count += 1
-        }
+    Button {
+        text: t`Add a file`
+        onClicked: files.count += 1
     }
 }
 ```
@@ -87,22 +83,18 @@ import Ljos.Core
 import Ljos.Layout
 import Ljos.Controls
 
-ScrollView {
-    implicitWidth: 320
-    implicitHeight: 240
-    Row {
-        padding: 12
-        spacing: 8
-        LayoutMirroring.enabled: App.layoutDirection === Direction.RightToLeft
-        LayoutMirroring.childrenInherit: true
+Row {
+    padding: 12
+    spacing: 8
+    LayoutMirroring.enabled: App.layoutDirection === Direction.RightToLeft
+    LayoutMirroring.childrenInherit: true
 
-        Button {
-            text: t`Back`
-        }
+    Button {
+        text: t`Back`
+    }
 
-        Button {
-            text: t`Next`
-        }
+    Button {
+        text: t`Next`
     }
 }
 ```

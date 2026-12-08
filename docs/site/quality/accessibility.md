@@ -224,8 +224,7 @@ ApplicationWindow {
 
             Button {
                 Layout.alignment: Align.VCenter
-                text: t`Delete`
-                Accessible.name: t`Delete ${name}`
+                text: t`Delete ${name}`
             }
         }
     }
