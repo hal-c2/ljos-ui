@@ -1290,18 +1290,22 @@ impl<'s> Pass<'s> {
             // Ljós reads a file kept in Qt's QML as built on what its root
             // is, whose final members it has.
             Ty::Kept => self.scope.kept_base(written?)?,
-            Ty::Plain | Ty::Font | Ty::Unknown | Ty::AsWritten(_) => return None,
+            // Kept as written, it is the table's type, whose import stays.
+            Ty::AsWritten(t) => return final_in(t, name),
+            Ty::Plain | Ty::Font | Ty::Unknown => return None,
         };
+        // Of the Ljós modules, as a lowered file's import lines name them: a
+        // control is `Ljos.Controls.Basic`'s. A file of the project built on
+        // one is so though this file does not import it.
         let ljos = rules::new_name(qt.name).unwrap_or(qt.name);
-        let lowered = [Ljos::Ui, Ljos::Core, Ljos::Layout]
-            .into_iter()
-            .find_map(|of| self.scope.modules.ljos(of)?.type_named(ljos))?;
-        if !lowered.is_final_property(name) {
-            return None;
-        }
-        std::iter::successors(Some(lowered), |t| t.prototype())
-            .find(|t| t.properties.iter().any(|p| p.name == name))
-            .map(|t| t.name)
+        let lowered = Ljos::ALL.into_iter().find_map(|of| {
+            self.scope
+                .modules
+                .ljos(of)
+                .or_else(|| qt_types::module(of.uri()))?
+                .type_named(ljos)
+        })?;
+        final_in(lowered, name)
     }
 
     /// Lowers `object`, of type `ty`, whose unqualified names are looked up
@@ -2697,6 +2701,16 @@ fn object_id<'a>(object: &LjosObject<'a>) -> Option<&'a str> {
 /// control's `Label` on `Text`) is built on the toolkit's type, not on
 /// Ljós's face of it, and the runtime renames on the face alone: such a
 /// type answers to Qt's names, whichever module exports it.
+/// The type that has `name` as a member final in `ty`, where it is one.
+fn final_in(ty: &'static Type, name: &str) -> Option<&'static str> {
+    if !ty.is_final_property(name) {
+        return None;
+    }
+    std::iter::successors(Some(ty), |t| t.prototype())
+        .find(|t| t.properties.iter().any(|p| p.name == name))
+        .map(|t| t.name)
+}
+
 fn renames_of(ty: &'static Type) -> Option<&'static [(&'static str, &'static str)]> {
     member_renames()
         .find(|(name, _)| *name == ty.name)

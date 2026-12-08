@@ -1290,6 +1290,22 @@ Feature: Qt's QML lowered to Ljós's API
         1 files, 0 lowered, 1 kept
         """
 
+    # A control lowers to `Ljos.Controls.Basic`'s, built on `Item` too.
+    @ljos-only @headless
+    Scenario: A control that declares a final member of Item keeps the file
+      Given the file "app/Panel.qml":
+        """qml
+        import QtQuick
+        import QtQuick.Controls.Basic
+        Button { property int x: 0 }
+        """
+      When the author runs "ljos migrate --write app/Panel.qml"
+      Then the command prints:
+        """
+        kept app/Panel.qml:3:10: it declares `x`, which Ljós's `Item` has as a final member: give it another name
+        1 files, 0 lowered, 1 kept
+        """
+
     # A file that meets no final member is lowered as before, and `ljos check` takes what it wrote.
     @ljos-only @headless
     Scenario: A property of a name no final member has is lowered
