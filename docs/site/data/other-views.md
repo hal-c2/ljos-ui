@@ -139,6 +139,6 @@ You can inspect and control scrolling through `contentX`, `contentY`, `originX`,
 
 ## See also
 
-- [Models in QML](./models.md)
+- [Models](./models.md)
 - [ListView and GridView](./list-and-grid-views.md)
 - [Repeater, Instantiator, and DelegateChooser](./repeater-and-delegates.md)

@@ -118,7 +118,7 @@ Keep in mind:
 
 `Grid` arranges its children into `columns` and `rows` with `padding` (`leftPadding`, `rightPadding`, `topPadding`, `bottomPadding`) around the cells. If neither `columns` nor `rows` is set, `Grid` uses four columns; if only `rows` is set, the number of columns follows from the number of children. With `flow: Grid.TopToBottom` (instead of `Grid.LeftToRight`), it fills column by column.
 
-`spacing` sets the gap between cells in both directions, while `rowSpacing` and `columnSpacing` override it for rows or columns. Within each cell, `horizontalItemAlignment` (`Grid.AlignLeft`, `Grid.AlignRight`, `Grid.AlignHCenter`) and `verticalItemAlignment` (`Grid.AlignTop`, `Grid.AlignBottom`, `Grid.AlignVCenter`) align each child. In a right-to-left `Grid`, columns count from the right and horizontal alignment flips (`effectiveHorizontalItemAlignment` reads `Grid.AlignRight`).
+`spacing` sets the gap between cells in both directions, while `rowSpacing` and `columnSpacing` override it for rows or columns. Within each cell, `horizontalItemAlignment` (`Align.Left`, `Align.Right`, `Align.HCenter`) and `verticalItemAlignment` (`Align.Top`, `Align.Bottom`, `Align.VCenter`) align each child (`Grid.Align*` in Qt's QML). In a right-to-left `Grid`, columns count from the right and horizontal alignment flips (`effectiveHorizontalItemAlignment` reads `Align.Right`).
 
 ```ljos
 import Ljos.Ui
