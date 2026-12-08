@@ -142,7 +142,7 @@ How `QtSensors` interacts with the platform and the UI thread:
 
 ## See also
 
-- [How a Rust and QML App Fits Together](./overview.md)
+- [How a Rust and Ljós App Fits Together](./overview.md)
 - [Threads, Tasks and UiHandle](./threads-and-uihandle.md)
-- [Testing a Rust and QML App](./testing-rust.md)
+- [Testing a Rust and Ljós App](./testing-rust.md)
 - [Desktop, Mobile and the Platform Host](./platforms.md)

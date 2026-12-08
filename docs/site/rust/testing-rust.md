@@ -1,23 +1,23 @@
 ---
-title: Testing a Rust and QML App
-description: Test QML and native Rust types deterministically on a virtual clock using ljos test with TypeScript tests, App::build, TestWindow, and render_png.
+title: Testing a Rust and Ljós App
+description: Test .ljos files and native Rust types deterministically on a virtual clock using ljos test with TypeScript tests, App::build, TestWindow, and render_png.
 section: rust
 order: 6
 ---
 
-# Testing a Rust and QML App
+# Testing a Rust and Ljós App
 
 After reading this page, you will be able to verify your Ljós files and native type dump, drive the application from TypeScript tests on a virtual clock, write headless Rust unit and integration tests against `Engine` and `App::build`, drive custom visual items and accessibility trees with `TestWindow`, and render deterministic PNG screenshots.
 
-## Checking QML and the native type dump
+## Checking Ljós and the native type dump
 
-Before running tests, `ljos check` compiles a QML directory and reports compiler errors, warnings and static lints, exiting with a non-zero status if any file fails to compile:
+Before running tests, `ljos check` compiles a project directory and reports compiler errors, warnings and static lints, exiting with a non-zero status if any file fails to compile:
 
 ```sh
 ljos check path/to/qml
 ```
 
-In a Rust application that compiles QML ahead of time, keep a test in `tests/types.rs` that verifies `ljostypes.json` matches your `register` function:
+In a Rust application that compiles `.ljos` or `.qml` files ahead of time, keep a test in `tests/types.rs` that verifies `ljostypes.json` matches your `register` function:
 
 ```rust
 #[test]
@@ -81,11 +81,11 @@ Timers and animations run only when the test lets the clock pass (`app.advance(m
 
 Existing `tst_*.qml` suites (`import QtTest`, `TestCase`) run under the same command, unchanged, and print what Qt's `qmltestrunner` prints; `--filter Case::function` and `--import DIR` work as with Qt's runner.
 
-## Testing native types and QML headlessly in Rust
+## Testing native types and components headlessly in Rust
 
-You test native Rust types through the same `Engine` interface that QML uses. For a full application configured with `ljos::App`, calling `App::build` instead of `App::run` constructs the `Engine` and instantiates the root component headlessly so a test can inspect properties and invoke methods.
+You test native Rust types through the same `Engine` interface that `.ljos` and `.qml` files use. For a full application configured with `ljos::App`, calling `App::build` instead of `App::run` constructs the `Engine` and instantiates the root component headlessly so a test can inspect properties and invoke methods.
 
-For focused integration tests of a native module against inline QML, register your types on `ljos::engine()`, compile the QML snippet with `ljos_compiler` and `EngineOracle`, and assert on the resulting object state:
+For focused integration tests of a native module against inline source, register your types on `ljos::engine()`, compile the snippet with `ljos_compiler` and `EngineOracle`, and assert on the resulting object state:
 
 ```rust
 use ljos::dev::EngineOracle;
@@ -194,7 +194,7 @@ This is the same renderer that powers the `ljos render` CLI command.
 
 ## See also
 
-- [How a Rust and QML App Fits Together](./overview.md)
+- [How a Rust and Ljós App Fits Together](./overview.md)
 - [Native Types in Rust](./native-types.md)
 - [Threads, Tasks and UiHandle](./threads-and-uihandle.md)
 - [Desktop, Mobile and the Platform Host](./platforms.md)
