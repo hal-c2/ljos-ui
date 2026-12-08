@@ -17,7 +17,10 @@ T.ScrollBar {
 
     padding: 2
     hoverEnabled: true
-    visible: control.policy !== T.ScrollBar.AlwaysOff
+    // As needed, a bar with nothing to scroll is not there: hidden, it
+    // would still take the presses along its edge (#1097).
+    visible: control.policy === T.ScrollBar.AlwaysOn
+             || (control.policy === T.ScrollBar.AsNeeded && control.size < 1.0)
     // A handle is never shorter than the bar is thick.
     minimumSize: orientation === Qt.Horizontal ? height / width : width / height
 
