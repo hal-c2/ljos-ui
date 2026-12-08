@@ -30,10 +30,7 @@ use ljos_dylib as _;
 fn main() -> ExitCode {
     let options = match Options::parse(std::env::args()) {
         Ok(options) => options,
-        Err(e) => {
-            eprintln!("packed-app: {e}");
-            return ExitCode::from(2);
-        }
+        Err(e) => return refused(&e),
     };
     let mut app = ljos::App::new(env!("LJOS_APP_TITLE"))
         .source(ljos::include_qml!("qml.pack"))
@@ -46,19 +43,10 @@ fn main() -> ExitCode {
         app = app.allow_write(dir);
     }
     if let Some(dir) = options.user {
-        #[cfg(feature = "user-qml-module")]
-        {
-            app = app.user_qml(
-                ljos::UserQml::dir(dir).on_fault(|fault| eprintln!("packed-app: {fault}")),
-            );
-        }
-        #[cfg(not(feature = "user-qml-module"))]
-        {
-            eprintln!(
-                "packed-app: --user-dir={dir}: built without user-qml (mise run bundle --with user-qml)"
-            );
-            return ExitCode::from(2);
-        }
+        app = match with_user_dir(app, dir) {
+            Ok(app) => app,
+            Err(e) => return refused(&e),
+        };
     }
     let app = app.arguments(options.own);
     let ran = if options.headless {
@@ -73,6 +61,28 @@ fn main() -> ExitCode {
             ExitCode::FAILURE
         }
     }
+}
+
+/// A command line the program cannot run: said, and the program ends
+/// with status 2.
+fn refused(why: &str) -> ExitCode {
+    eprintln!("packed-app: {why}");
+    ExitCode::from(2)
+}
+
+/// `app` with the files of the user's directory `dir` over its own.
+#[cfg(feature = "user-qml-module")]
+fn with_user_dir(app: ljos::App, dir: String) -> Result<ljos::App, String> {
+    Ok(app.user_qml(ljos::UserQml::dir(dir).on_fault(|fault| eprintln!("packed-app: {fault}"))))
+}
+
+/// A program built without `user-qml` reads no user's directory: one
+/// asked for is refused, never dropped unsaid.
+#[cfg(not(feature = "user-qml-module"))]
+fn with_user_dir(_: ljos::App, dir: String) -> Result<ljos::App, String> {
+    Err(format!(
+        "--user-dir={dir}: built without user-qml (mise run bundle --with user-qml)"
+    ))
 }
 
 /// The command line split into the program's options and the
@@ -142,6 +152,17 @@ impl Options {
 #[cfg(test)]
 mod tests {
     use super::Options;
+
+    #[cfg(not(feature = "user-qml-module"))]
+    #[test]
+    fn a_users_directory_is_refused_by_a_program_built_without_user_qml() {
+        let Err(why) = super::with_user_dir(ljos::App::new("refused"), "user".to_owned()) else {
+            panic!("a user's directory is taken by a program that reads none");
+        };
+        assert!(why.contains("--user-dir=user"), "{why}");
+        assert!(why.contains("--with user-qml"), "{why}");
+        assert_eq!(super::refused(&why), std::process::ExitCode::from(2));
+    }
 
     fn parse(line: &[&str]) -> Result<Options, String> {
         Options::parse(line.iter().map(|s| (*s).to_owned()))
