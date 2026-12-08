@@ -32,7 +32,7 @@ use oxc_span::SourceType;
 use super::ty::{Field, Kind, Ty};
 use super::{Binding, Checker};
 use crate::{
-    Code, Project,
+    CONTEXT_DECLARATIONS, Code, Project,
     script::module::{self as erase, Fault},
 };
 
@@ -132,6 +132,11 @@ pub(in crate::compile) fn modules<'a, O: TypeOracle>(
     dialect: bool,
 ) -> Vec<Module<'a>> {
     let mut keys: Vec<String> = Vec::new();
+    // What the program puts in the root context is in scope in every file
+    // of Ljós's API, as the declarations at the project's root say.
+    if dialect && project.declaration(CONTEXT_DECLARATIONS).is_some() {
+        keys.push(CONTEXT_DECLARATIONS.to_owned());
+    }
     // The scripts the file imports, and those they import: a module one
     // of them imports runs as the file does.
     let mut scripts: Vec<String> = Vec::new();
@@ -483,6 +488,13 @@ impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
                     .iter()
                     .any(|import| import.type_only && import.namespace.as_deref() == Some(name))
             })
+    }
+
+    /// What the program puts in the root context as `name`, as the
+    /// project's [`CONTEXT_DECLARATIONS`] declare it.
+    pub(super) fn context_value(&mut self, name: &str) -> Option<Ty> {
+        let index = self.module_at(CONTEXT_DECLARATIONS)?;
+        self.exported(index, name).0
     }
 
     /// Whether the file reaches a module at `key`.
@@ -1004,6 +1016,16 @@ impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
                         }
                         if let Some(ty) = ty {
                             exports.types.push((exported, ty));
+                        }
+                    }
+                }
+                // The context's declarations are ambient, as TypeScript
+                // reads a `.d.ts` without an import or export: what it
+                // declares is the files'.
+                other if module.key == CONTEXT_DECLARATIONS => {
+                    if let Some(declaration) = other.as_declaration() {
+                        for (name, word) in declared(declaration) {
+                            self.export_local(&mut exports, name, name, !is_type_word(word));
                         }
                     }
                 }
