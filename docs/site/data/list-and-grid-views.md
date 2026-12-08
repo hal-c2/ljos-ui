@@ -18,6 +18,7 @@ A `ListView` can also display a `header` above the first row, a `footer` after t
 
 ```ljos
 import Ljos.Ui
+import Ljos.Core
 import Ljos.Models
 
 ListView {
@@ -28,8 +29,8 @@ ListView {
         ListElement { name: "banana"; kind: "fruit" }
         ListElement { name: "carrot"; kind: "root" }
     }
-    header: Text { text: "Food"; height: 20; color: palette.windowText }
-    footer: Text { text: "end"; height: 20; color: palette.windowText }
+    header: Text { text: t`Food`; height: 20; color: palette.windowText }
+    footer: Text { text: t`end`; height: 20; color: palette.windowText }
     section.property: "kind"
     section.delegate: Text {
         required property string section
@@ -121,7 +122,7 @@ Item {
             height: 30
             Component.onCompleted: root.created++
             Component.onDestruction: root.destroyed++
-            Text { text: "row " + index; color: palette.windowText }
+            Text { text: t`row ${index}`; color: palette.windowText }
         }
     }
 }

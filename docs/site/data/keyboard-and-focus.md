@@ -17,21 +17,21 @@ Every `Item` has `focus`, `activeFocus`, `activeFocusOnTab`, `focusPolicy`, `for
 - Inside a `FocusScope` that does not itself have `focus`, a child item with `focus: true` has `focus` set, but its `activeFocus` is `false`. When the `FocusScope` gains `focus`, that child immediately receives `activeFocus`; when focus leaves the `FocusScope`, the child remembers `focus: true` for the next time the scope is focused.
 
 ```ljos
-pragma Scripts: JavaScript
 import Ljos.Ui
+import Ljos.Core
 import Ljos.Layout
 
 Item {
     width: 200
     height: 200
-    property string active: Window.activeFocusItem ? Window.activeFocusItem.objectName : ""
+    property string active: Window.activeFocusItem?.objectName ?? ""
     Column {
         spacing: 4
         Rectangle {
             id: one
             objectName: "one"
             Accessible.role: Accessible.Button
-            Accessible.name: "One"
+            Accessible.name: t`One`
             width: 100
             height: 32
             fill: palette.button
@@ -47,7 +47,7 @@ Item {
             Rectangle {
                 objectName: "inside"
                 Accessible.role: Accessible.Button
-                Accessible.name: "Inside"
+                Accessible.name: t`Inside`
                 anchors.fill: parent
                 fill: palette.button
                 border.width: 2
@@ -59,7 +59,7 @@ Item {
         Rectangle {
             objectName: "three"
             Accessible.role: Accessible.Button
-            Accessible.name: "Three"
+            Accessible.name: t`Three`
             width: 100
             height: 32
             fill: palette.button
@@ -132,7 +132,6 @@ A key press or release starts at the item with `activeFocus` and bubbles up thro
 The attached `Keys` object provides specific key signals (which run before the general `Keys.onPressed` handler), `Keys.onPressed`, `Keys.onReleased`, `Keys.onShortcutOverride`, `Keys.enabled`, `Keys.priority` (`Keys.BeforeItem` by default, or `Keys.AfterItem`), and `Keys.forwardTo`.
 
 ```ljos
-pragma Scripts: JavaScript
 import Ljos.Ui
 
 Item {
@@ -140,12 +139,12 @@ Item {
     width: 200
     height: 100
     property string log: ""
-    Keys.onPressed: (event) => log += "root:" + event.key + " "
+    Keys.onPressed: (event: KeyEvent) => log += `root:${event.key} `
     Item {
-        Keys.onPressed: (event) => root.log += "outer "
+        Keys.onPressed: (event: KeyEvent) => root.log += "outer "
         Item {
             focus: true
-            Keys.onPressed: (event) => {
+            Keys.onPressed: (event: KeyEvent) => {
                 root.log += "inner "
                 event.accepted = false
             }

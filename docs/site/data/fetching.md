@@ -28,7 +28,7 @@ Text {
     color: palette.windowText
     width: 280
     wrap: Text.WordWrap
-    text: "Loading"
+    text: t`Loading`
 
     function load(): void {
         const run = async (): Promise<void> => {
@@ -105,7 +105,8 @@ Text {
     id: root
     color: palette.windowText
     width: 200
-    text: "idle"
+    wrap: Text.WordWrap
+    text: t`idle`
 
     function load(): void {
         const user = new AbortController()
@@ -116,9 +117,9 @@ Text {
                 root.text = `${reply.status}`
             } catch (error) {
                 if (typeof error === "object" && error !== null && "name" in error && error.name === "AbortError") {
-                    root.text = "stopped"
+                    root.text = t`stopped`
                 } else {
-                    root.text = "unreachable"
+                    root.text = t`unreachable`
                 }
             }
         }

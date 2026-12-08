@@ -38,16 +38,11 @@ Column {
     }
 
     function forecast(): string {
-        const state = weather.state
-        switch (state.status) {
-            case "initial":
-                return ""
-            case "pending":
-                return state.value ?? t`Loading…`
-            case "done":
-                return state.value
-            case "failed":
-                return t`No forecast`
+        return match (weather.state) {
+            when { status: "initial" }: "";
+            when { status: "pending", let value }: value ?? t`Loading…`;
+            when { status: "done", let value }: value;
+            when { status: "failed" }: t`No forecast`;
         }
     }
 

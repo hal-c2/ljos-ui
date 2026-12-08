@@ -15,7 +15,6 @@ A `Repeater` (`Ljos.Ui`) creates one delegate item for every row of its `model`.
 `Repeater` exposes `model`, `delegate`, `count`, `itemAt(row)` (which returns the delegate for `row`, or nothing if `row` is outside the model), and the signals `itemAdded(index, item)` and `itemRemoved(index, item)`.
 
 ```ljos
-pragma Scripts: JavaScript
 import Ljos.Ui
 import Ljos.Core
 import Ljos.Layout
@@ -23,16 +22,16 @@ import Ljos.Layout
 Row {
     id: root
     property string picked: "?"
-    function pick(i) {
-        var it = rep.itemAt(i)
-        picked = it ? it.objectName : "none"
+    function pick(i: int): void {
+        const it = rep.itemAt(i)
+        picked = it?.objectName ?? "none"
     }
     Repeater {
         id: rep
         model: 3
-        onItemAdded: (index, item) => root.picked = "added " + index
+        onItemAdded: (index: int, item: Item) => root.picked = `added ${index}`
         Item {
-            objectName: "d" + index
+            objectName: `d${index}`
             width: 10
             height: 10
         }
@@ -104,7 +103,6 @@ Watch out for two behaviours with `DelegateChooser`:
 An `Instantiator` (`Ljos.Models`) creates one `Object` (or any non-visual or visual object) per row of its `model`. It provides `model`, `delegate`, `count`, `active`, `object` (the first object created), `objectAt(row)`, and the `objectAdded` signal.
 
 ```ljos
-pragma Scripts: JavaScript
 import Ljos.Ui
 import Ljos.Core
 import Ljos.Models
@@ -124,7 +122,7 @@ Item {
     }
     Text {
         color: palette.windowText
-        text: "count " + inst.count + " first " + (inst.object ? inst.object.shown : "none")
+        text: t`count ${inst.count} first ${inst.object?.shown ?? t`none`}`
     }
 }
 ```
