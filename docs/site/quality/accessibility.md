@@ -23,7 +23,7 @@ Every interactive element, meaningful image, dialog, and input field needs an un
 
 ### Naming controls and icon buttons
 
-- **`a11y-unnamed-interactive` (Error, static and runtime):** Any item that reacts to a click, tap, or key press must have an accessible name. Prefer a `Button` over a bare `Rectangle` with a `TapHandler`. If you must build a custom item, set `Accessible.role`, `Accessible.name`, and `Accessible.onPressAction`.
+- **`a11y-unnamed-interactive` (Error, static and runtime):** Any item that reacts to a click, tap, or key press must have an accessible name. Prefer a `Button` over a bare `Rectangle` with a `Tap` (`TapHandler` in Qt's QML). If you must build a custom item, set `Accessible.role`, `Accessible.name`, and `Accessible.onPressAction`.
 - **`a11y-unnamed-icon-button` (Error, static and runtime) and `a11y-icon-button-no-tooltip` (Warning, static and runtime):** For an icon-only button, set `text` to its accessible name, hide the label visually with `display: AbstractButton.IconOnly`, and show a `ToolTip` on both hover and `visualFocus`.
 - **`a11y-name-mismatch` (Warning, static and runtime):** When you override `Accessible.name` on a control that shows visible text, start the accessible name with the visible words in the same order so voice-control users can say what they see (for example, `` text: t`Send` `` with `` Accessible.name: t`Send message` ``).
 
@@ -266,7 +266,7 @@ Tab moves between widgets; arrow keys move inside composite widgets:
 
 ### Keyboard and focus rules
 
-- **`a11y-tab-unreachable` (Error, runtime) and `focus-pointer-only` (Warning, static):** Every pointer-operated control must be reachable by Tab (`activeFocusOnTab: true`) and respond to `Keys.onReturnPressed` and `Keys.onSpacePressed`. Use standard controls (`Button`, `ItemDelegate`) instead of bare `MouseArea`s.
+- **`a11y-tab-unreachable` (Error, runtime) and `focus-pointer-only` (Warning, static):** Every pointer-operated control must be reachable by Tab (`activeFocusOnTab: true`) and respond to `Keys.onReturnPressed` and `Keys.onSpacePressed`. Use standard controls (`Button`, `ItemDelegate`) instead of bare `PointerArea`s (`MouseArea` in Qt's QML).
 - **`a11y-tab-trap` (Error, runtime):** Tab must be able to leave every control it enters. In a `TextArea` where Tab would otherwise insert a tab character, set `KeyNavigation.priority: KeyNavigation.BeforeItem` and `KeyNavigation.tab` to the next control.
 - **`focus-indicator-missing` (Error, runtime):** Every focusable control must draw a visible focus indicator on `visualFocus` (not `activeFocus`) with at least 3:1 contrast (`limits::NONTEXT_CONTRAST`).
 - **`focus-order` (Warning, runtime):** Declare items in reading order so pressing Tab does not jump backwards up a column or against the reading direction.
