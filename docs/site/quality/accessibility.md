@@ -273,7 +273,7 @@ Tab moves between widgets; arrow keys move inside composite widgets:
 - **`focus-hover-only` (Warning, static):** Actions revealed on hover (such as a row button) must also be visible when `visualFocus` or `highlighted` is true.
 - **`focus-popup-stranded` (Warning, runtime) and `focus-escape-dismiss` (Warning, runtime):** Modal popups must take focus (`focus: true`) and close when the user presses Escape (`closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside`).
 - **`focus-shortcut-under-modal` (Warning, runtime):** Disable window-level `Shortcut` items while a modal dialog is open (`enabled: !confirmDialog.visible`).
-- **`focus-arrow-keys` (Hint, runtime):** Give a `ListView` a single Tab stop (`activeFocusOnTab: true`) and set `focusPolicy: Qt.NoFocus` on delegate controls so users do not have to press Tab through every row.
+- **`focus-arrow-keys` (Hint, runtime):** Give a `ListView` a single Tab stop (`activeFocusOnTab: true`) and set `focusPolicy: FocusPolicy.None` on delegate controls so users do not have to press Tab through every row.
 - **`focus-destructive-undo` (Hint, static):** Destructive buttons (`Delete`, `Remove`, `Discard`, `Erase`, `Clear`) should open a confirmation dialog or provide an undo action rather than destroying data immediately on the first click.
 
 ```qml

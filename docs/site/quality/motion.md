@@ -106,7 +106,7 @@ ApplicationWindow {
 
 ## Reduced motion
 
-When the user requests reduced motion (`Qt.styleHints.accessibility.motionPreference === Qt.MotionPreference.ReducedMotion`), replace spatial movement, scaling, parallax, and springs with a short opacity cross-fade so state changes remain clear without triggering vestibular discomfort (WCAG 2.2 SC 2.3.3).
+When the user requests reduced motion (`App.hints.accessibility.motionPreference`; Qt's QML compares it with `Qt.MotionPreference.ReducedMotion`), replace spatial movement, scaling, parallax, and springs with a short opacity cross-fade so state changes remain clear without triggering vestibular discomfort (WCAG 2.2 SC 2.3.3).
 
 ### What Ljós does automatically
 
