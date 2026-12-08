@@ -26,7 +26,7 @@ You write the interface declaratively in `.ljos` files, script it in TypeScript,
 
 An app built with Ljós can let the people who use it replace its whole interface. The app and its plugins keep the state and do the work, and contribute their pieces to named `Slot`s. A shell file lays those slots out. The app ships its own, and a `ShellLoader` shows the user's `shell.ljos` in its place:
 
-```qml group=shell
+```ljos group=shell
 import Ljos.Ui
 import Ljos.Blocks
 
@@ -53,7 +53,7 @@ Item {
 
 The app's own `AppShell.ljos` puts the status line at the top:
 
-```qml file=AppShell.ljos group=shell
+```ljos file=AppShell.ljos group=shell
 import Ljos.Layout
 import Ljos.Blocks
 
@@ -66,7 +66,7 @@ Column {
 
 The user's `shell.ljos` puts it in the middle of a tinted page:
 
-```qml file=shell.ljos group=shell
+```ljos file=shell.ljos group=shell
 import Ljos.Ui
 import Ljos.Layout
 import Ljos.Blocks
@@ -99,7 +99,7 @@ export function only(tag: Tag): number {
 }
 ```
 
-```qml group=filter
+```ljos group=filter
 import Ljos.Ui
 import "filter.ts" as Logic
 
@@ -135,7 +135,7 @@ Interactive controls expose their role and accessible name through AccessKit, an
 
 An app you already have in QML is a place to start: it runs on Ljós as it is written, and `ljos migrate` rewrites it in Ljós's own API. A label in a frame comes out as:
 
-```qml
+```ljos
 import Ljos.Ui
 
 Rectangle {

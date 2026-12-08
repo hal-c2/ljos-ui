@@ -95,7 +95,7 @@ export function total(): number {
 }
 ```
 
-```qml group=width
+```ljos group=width
 import Ljos.Ui
 import "line.ts" as Line
 

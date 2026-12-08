@@ -22,7 +22,7 @@ This is what malleable means in Ljós: the person using an app decides how it lo
 
 The app below has a Save button and a status line, and lays out neither itself. It asks a `ShellLoader` for the user's `shell.ljos`, with its own `AppShell.ljos` as the fallback, and contributes its two pieces to the slots `toolbar` and `status`:
 
-```qml group=shell
+```ljos group=shell
 import Ljos.Ui
 import Ljos.Controls
 import Ljos.Blocks
@@ -70,7 +70,7 @@ Item {
 
 The app's own shell puts the toolbar above the status line:
 
-```qml file=AppShell.ljos group=shell
+```ljos file=AppShell.ljos group=shell
 import Ljos.Ui
 import Ljos.Layout
 import Ljos.Blocks
@@ -93,7 +93,7 @@ Column {
 
 The user's shell puts the status line first. It names the same slots and does not need to know what goes in them:
 
-```qml file=shell.ljos group=shell
+```ljos file=shell.ljos group=shell
 import Ljos.Ui
 import Ljos.Layout
 import Ljos.Blocks
@@ -156,7 +156,7 @@ A `Slot` is a named place in a shell. It makes the items of every contribution t
 | `mode` | `Contribution.Append` (after the slot's delegate, the default), `Contribution.Prepend` (before it) or `Contribution.Replace` (in place of the delegate and of every contribution before it). |
 | `order` | Where it goes among the others: lower first, then in the order they were made. |
 
-```qml
+```ljos
 import Ljos.Ui
 import Ljos.Layout
 import Ljos.Blocks
@@ -209,7 +209,7 @@ The row reads Back, Search, Edit, Share. A contribution goes when it is destroye
 
 A block offers a slot of its own as a property of type `list<Contribution>` and hands it to a `Slot`'s `contributions`, so whoever uses the block fills it where they use it:
 
-```qml
+```ljos
 import Ljos.Layout
 import Ljos.Blocks
 

@@ -15,7 +15,7 @@ A test file is a TypeScript module whose name ends in `.test.ts`. It imports `te
 
 Given this `Main.ljos`:
 
-```qml group=counter
+```ljos group=counter
 import Ljos.Ui
 import Ljos.Controls
 

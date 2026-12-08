@@ -72,7 +72,7 @@ When an object matches its counterpart from before the save, Ljós carries its l
 
 For example, if you run this file, click the area to set `label.text = "clicked"`, and then save a change to `label`'s default `text` and `font.size`:
 
-```qml
+```ljos
 import Ljos.Ui
 
 Item {
@@ -102,7 +102,7 @@ After saving `text: "updated"` and `font.size: 24` on `label`, `label.text` rema
 - `Component.onCompleted` does **not** run again on an object that was preserved across a reload. It only runs on newly added objects.
 - `Component.onReloaded` is a development-only signal handler that runs on preserved objects after each reload when you need custom refresh logic:
 
-```qml
+```ljos
 import Ljos.Ui
 import Ljos.Core
 
@@ -115,7 +115,7 @@ Item {
 
 - Adding `pragma LjosReload: reset` at the top of a file forces that component to remount from scratch on reload instead of preserving its state:
 
-```qml
+```ljos
 pragma LjosReload: reset
 import Ljos.Ui
 
