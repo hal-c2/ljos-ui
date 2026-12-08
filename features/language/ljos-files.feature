@@ -309,6 +309,38 @@ Feature: A file of Ljós's API ends in `.ljos`
       ljos: 1 errors
       """
 
+  Scenario Outline: Migrating renames a file in Ljós's API that imports a Qt module Ljós's API has nothing of, and keeps the import
+    Given the file "Stage.qml" without its indentation:
+      """qml
+      import Ljos.Ui
+      import <module>
+
+      Item {
+          <type> { }
+      }
+      """
+    When the files are migrated and checked
+    Then the check reports:
+      """
+      renamed Stage.qml to Stage.ljos; files outside . were not looked in
+      1 files, 0 lowered, 0 kept
+      1 files, 0 errors, 0 warnings
+      """
+    And the migrated file "Stage.ljos" is:
+      """ljos
+      import Ljos.Ui
+      import <module>
+
+      Item {
+          <type> { }
+      }
+      """
+
+    Examples:
+      | module       | type        |
+      | QtQuick3D    | View3D      |
+      | QtMultimedia | MediaPlayer |
+
   Scenario: Migrating finds the program's own modules on the import path it is given
     Given the file "lib/Parts/qmldir":
       """
@@ -382,7 +414,7 @@ Feature: A file of Ljós's API ends in `.ljos`
     When the files are migrated and checked
     Then the check reports:
       """
-      kept Wave.qml:6:5: it names `Q.AnchorAnimation`, which is not lowered yet: Ljós's API has no AnchorAnimation yet
+      kept Wave.qml:6:5: it names `Q.AnchorAnimation`, which is not lowered yet: Ljós's API has no AnchorAnimation yet; until it is, a `.qml` file of Qt's API of its own can hold it, for this file to name
       1 files, 0 lowered, 1 kept
       Wave.qml:1:1: error: `import Ljos.Ui` is Ljós's API, which Qt's tools cannot read in a `.qml` file; rename `Wave.qml` to `Wave.ljos` [qml-ljos-syntax]
       1 files, 1 errors, 0 warnings

@@ -1183,7 +1183,8 @@ mod tests {
             qt_imports(wave, &qml_compat::no_locals),
             QtImports::Aliased {
                 why: "it names `Q.AnchorAnimation`, which is not lowered yet: Ljós's API has no \
-                      AnchorAnimation yet"
+                      AnchorAnimation yet; until it is, a `.qml` file of Qt's API of its own \
+                      can hold it, for this file to name"
                     .to_owned(),
                 at: wave.find("Q.AnchorAnimation").unwrap()
             }
