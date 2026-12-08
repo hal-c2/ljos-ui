@@ -122,21 +122,23 @@ On Ljós, the runtime enforces reduced motion across every animation even if a c
 
 A component can also gate its own motion. Its file then says what it does under reduced motion, to a reader and to any runtime that leaves the transition logic to the application. Include an explicit opacity fade and gate spatial motion and decorative loops on `motionPreference`. Ljós's own API has no home for `Qt.MotionPreference` yet, so this example is written in Qt's:
 
-```qml
-import QtQuick
-import QtQuick.Controls.Basic
+```ljos
+import Ljos.Ui
+import Ljos.Core
+import Ljos.Controls.Basic
 
 ApplicationWindow {
     width: 360
     height: 240
     visible: true
-    title: qsTr("Reduced motion")
+    title: t`Reduced motion`
 
-    readonly property bool reduced: Qt.styleHints.accessibility.motionPreference === Qt.MotionPreference.ReducedMotion
+    readonly property bool reduced: App.hints.accessibility.motionPreference === MotionPreference.Reduced
 
     Popup {
         anchors.centerIn: parent
-        width: Math.min(implicitWidth, 280)
+        width: Math.min(implicitWidth, 280, parent.width - 24)
+        Accessible.name: t`Reduced motion`
         visible: true
         focus: true
         closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
@@ -159,7 +161,7 @@ ApplicationWindow {
         }
 
         contentItem: Label {
-            text: qsTr("Fades in without moving when reduced motion is enabled.")
+            text: t`Fades in without moving when reduced motion is enabled.`
             wrapMode: Text.Wrap
         }
     }

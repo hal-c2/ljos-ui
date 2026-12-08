@@ -35,7 +35,6 @@ data/repeater-and-delegates.md 2 gap:layout
 language/properties-and-bindings.md 6 gap:imports
 language/states-and-transitions.md 3 gap:ui-types
 quality/design-guardrails.md 3 shows-findings
-quality/motion.md 2 gap:ui-types
 rust/multimedia.md 1 gap:imports
 rust/multimedia.md 2 gap:imports
 rust/multimedia.md 3 gap:imports

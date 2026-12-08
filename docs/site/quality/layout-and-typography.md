@@ -99,7 +99,7 @@ ApplicationWindow {
         Label {
             Layout.fillWidth: true
             text: errorMessage
-            color: palette.brightText
+            color: palette.windowText
             opacity: errorMessage !== "" ? 1 : 0
             wrapMode: Text.Wrap
         }
