@@ -6,7 +6,7 @@ order: 6
 ---
 # Shapes, gradients, canvas and effects
 
-Use `Shape` for vector paths, `Canvas` for 2D scripted drawing, `Gradient` and `ShapeGradient` for colour transitions, `RectangularShadow` and `MultiEffect` for shadows, blurs and masks, `ShaderEffect` for custom GLSL shaders, and `ParticleSystem` for particle emitters, all from `Ljos.Ui`. For SVG drawings, use `VectorImage` from `QtQuick.VectorImage` (Qt's QML; it has no `Ljos.Ui` home yet).
+Use `Shape` for vector paths, `Canvas` for 2D scripted drawing, `Gradient` and `ShapeGradient` for colour transitions, and `RectangularShadow` and `MultiEffect` for shadows, blurs and masks, all from `Ljos.Ui`. For SVG drawings use `VectorImage` from `QtQuick.VectorImage`, for custom GLSL shaders use `ShaderEffect` from `QtQuick`, and for particle emitters use `ParticleSystem` from `QtQuick.Particles` (Qt's QML; none of the three has a `Ljos.Ui` home yet).
 
 ## Shape, ShapePath and path elements
 
@@ -143,7 +143,7 @@ Watch how shader files are loaded in Ljós:
 
 `ShaderEffectSource` captures `sourceItem` into a texture ( optionally cropped by `sourceRect` and sized by `textureSize`) and draws it stretched across itself. Even an invisible `sourceItem` appears in the captured texture; set `hideSource: true` when you want to hide the original item while showing the capture. By default `live: true` updates the capture whenever `sourceItem` changes; with `live: false`, the first capture is kept until you call `scheduleUpdate()`. <!-- check: GL-style sampling orientation, mirroring and mipmaps on ShaderEffectSource are marked @ljos-only -->
 
-Import `Ljos.Ui` (`QtQuick.Particles` in Qt's QML) to use `ParticleSystem` (`running`, `paused`, `empty`, `start()`, `stop()`), `Emitter` and `ImageParticle` (plus directions and affectors `AngleDirection`, `PointDirection`, `TargetDirection`, `Wander`, `Age`, `EllipseShape`, `MaskShape`). A paused system or disabled `Emitter` emits no continuous particles, though calling burst on a disabled emitter still emits particles that age and die. `ImageParticle` draws particles directly without creating per-particle items, and Ljós seeds its particle random number generator deterministically so runs are repeatable. <!-- check: particle draw order over the emitter and painter colour multiplication are marked @ljos-only -->
+Import `QtQuick.Particles` (Qt's QML; `Ljos.Ui` has no home for the particle types yet) to use `ParticleSystem` (`running`, `paused`, `empty`, `start()`, `stop()`), `Emitter` and `ImageParticle` (plus directions and affectors `AngleDirection`, `PointDirection`, `TargetDirection`, `Wander`, `Age`, `EllipseShape`, `MaskShape`). A paused system or disabled `Emitter` emits no continuous particles, though calling burst on a disabled emitter still emits particles that age and die. `ImageParticle` draws particles directly without creating per-particle items, and Ljós seeds its particle random number generator deterministically so runs are repeatable. <!-- check: particle draw order over the emitter and painter colour multiplication are marked @ljos-only -->
 
 ## Limits and edge cases
 
