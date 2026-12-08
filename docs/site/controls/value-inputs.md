@@ -79,7 +79,7 @@ Column {
 
     ComboBox {
         id: colours
-        model: ["Red", "Green", "Blue"]
+        model: [t`Red`, t`Green`, t`Blue`]
         currentIndex: 1
     }
 

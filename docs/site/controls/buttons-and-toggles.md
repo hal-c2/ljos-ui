@@ -52,7 +52,7 @@ Column {
     Button {
         text: t`Save`
         highlighted: true
-        onClicked: status.text = "Saved"
+        onClicked: status.text = t`Saved`
     }
 
     ToolButton {
@@ -154,7 +154,7 @@ Column {
         id: remove
         text: t`Hold to delete`
         delay: 1000
-        onActivated: status.text = "Deleted"
+        onActivated: status.text = t`Deleted`
     }
 
     Text {

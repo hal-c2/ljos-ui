@@ -120,11 +120,13 @@ Column {
     spacing: 8
 
     Label {
-        text: t`${Locale.current.toString(1234567)} kg`
+        property string weight: Locale.current.toString(1234567)
+        text: t`${weight} kg`
     }
 
     Label {
-        text: t`Total: ${Locale.current.toString(1234567)}`
+        property string total: Locale.current.toString(1234567)
+        text: t`Total: ${total}`
     }
 }
 ```
