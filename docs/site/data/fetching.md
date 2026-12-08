@@ -22,36 +22,41 @@ A script fetches as a web page does: `fetch`, `Request`, `Response`, `Headers`, 
 ```ljos group=activity
 import Ljos.Ui
 import Ljos.Core
+import Ljos.Controls
 
-Text {
-    id: root
-    color: palette.windowText
-    width: 280
-    wrap: Text.WordWrap
-    text: t`Loading`
+ScrollView {
+    implicitWidth: 320
+    implicitHeight: 160
+    Text {
+        id: root
+        color: palette.windowText
+        width: 280
+        wrap: Text.WordWrap
+        text: t`Loading`
 
-    function load(): void {
-        const run = async (): Promise<void> => {
-            try {
-                const reply = await fetch("activity.json")
-                if (!reply.ok) {
-                    root.text = `${reply.status} ${reply.statusText}`
-                    return
-                }
-                const given: unknown = await reply.json()
-                if (typeof given === "object" && given !== null && "activity" in given && typeof given.activity === "string") {
-                    root.text = given.activity
-                }
-            } catch (error) {
-                if (typeof error === "object" && error !== null && "message" in error && typeof error.message === "string") {
-                    root.text = error.message
+        function load(): void {
+            const run = async (): Promise<void> => {
+                try {
+                    const reply = await fetch("activity.json")
+                    if (!reply.ok) {
+                        root.text = `${reply.status} ${reply.statusText}`
+                        return
+                    }
+                    const given: unknown = await reply.json()
+                    if (typeof given === "object" && given !== null && "activity" in given && typeof given.activity === "string") {
+                        root.text = given.activity
+                    }
+                } catch (error) {
+                    if (typeof error === "object" && error !== null && "message" in error && typeof error.message === "string") {
+                        root.text = error.message
+                    }
                 }
             }
+            run()
         }
-        run()
-    }
 
-    Component.onCompleted: load()
+        Component.onCompleted: load()
+    }
 }
 ```
 
@@ -68,20 +73,25 @@ A `Request` holds the same two arguments, and `fetch(request)` sends it. This ex
 ```ljos
 import Ljos.Ui
 import Ljos.Core
+import Ljos.Controls
 
-Text {
-    id: root
-    color: palette.windowText
-    width: 280
-    text: ""
+ScrollView {
+    implicitWidth: 320
+    implicitHeight: 160
+    Text {
+        id: root
+        color: palette.windowText
+        width: 280
+        text: ""
 
-    function describe(name: string): void {
-        const headers = new Headers({ "Content-Type": "application/json" })
-        const request = new Request("names", { method: "POST", headers, body: JSON.stringify({ name }) })
-        root.text = `${request.method} ${request.url}\ncontent-type: ${request.headers.get("content-type") ?? ""}`
+        function describe(name: string): void {
+            const headers = new Headers({ "Content-Type": "application/json" })
+            const request = new Request("names", { method: "POST", headers, body: JSON.stringify({ name }) })
+            root.text = `${request.method} ${request.url}\ncontent-type: ${request.headers.get("content-type") ?? ""}`
+        }
+
+        Component.onCompleted: describe("Ada")
     }
-
-    Component.onCompleted: describe("Ada")
 }
 ```
 
@@ -100,34 +110,39 @@ The example asks for `slow.json`, a file beside it:
 ```ljos group=abort
 import Ljos.Ui
 import Ljos.Core
+import Ljos.Controls
 
-Text {
-    id: root
-    color: palette.windowText
-    width: 200
-    wrap: Text.WordWrap
-    text: t`idle`
+ScrollView {
+    implicitWidth: 320
+    implicitHeight: 160
+    Text {
+        id: root
+        color: palette.windowText
+        width: 200
+        wrap: Text.WordWrap
+        text: t`idle`
 
-    function load(): void {
-        const user = new AbortController()
-        const signal = AbortSignal.any([user.signal, AbortSignal.timeout(5000)])
-        const run = async (): Promise<void> => {
-            try {
-                const reply = await fetch("slow.json", { signal })
-                root.text = `${reply.status}`
-            } catch (error) {
-                if (typeof error === "object" && error !== null && "name" in error && error.name === "AbortError") {
-                    root.text = t`stopped`
-                } else {
-                    root.text = t`unreachable`
+        function load(): void {
+            const user = new AbortController()
+            const signal = AbortSignal.any([user.signal, AbortSignal.timeout(5000)])
+            const run = async (): Promise<void> => {
+                try {
+                    const reply = await fetch("slow.json", { signal })
+                    root.text = `${reply.status}`
+                } catch (error) {
+                    if (typeof error === "object" && error !== null && "name" in error && error.name === "AbortError") {
+                        root.text = t`stopped`
+                    } else {
+                        root.text = t`unreachable`
+                    }
                 }
             }
+            run()
+            user.abort()
         }
-        run()
-        user.abort()
-    }
 
-    Component.onCompleted: load()
+        Component.onCompleted: load()
+    }
 }
 ```
 
