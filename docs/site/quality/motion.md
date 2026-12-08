@@ -7,7 +7,7 @@ order: 5
 
 # Motion and reduced motion
 
-This page explains how to choose easing curves, durations, and springs in QML, how Ljós handles reduced motion automatically, how a component gates its own motion, and what the `motion-*` rules check.
+This page explains how to choose easing curves, durations, and springs in Ljós, how Ljós handles reduced motion automatically, how a component gates its own motion, and what the `motion-*` rules check.
 
 ## Easing curves and durations
 

@@ -1,6 +1,6 @@
 ---
 title: Accessibility
-description: Build QML applications that work with screen readers, voice control, switches, and keyboards by giving controls clear names, roles, focus indicators, and contrast.
+description: Build Ljós applications that work with screen readers, voice control, switches, and keyboards by giving controls clear names, roles, focus indicators, and contrast.
 section: quality
 order: 3
 ---
@@ -9,11 +9,11 @@ order: 3
 
 This page explains how to make your Ljós application work with screen readers, voice control, switches, and keyboards by setting accessible names and roles, managing keyboard focus and Tab order, sizing pointer targets, and maintaining contrast.
 
-## How the accessibility tree works in QML
+## How the accessibility tree works in Ljós
 
 Assistive technologies and Ljós's own test and MCP tools interact with your interface through its AccessKit accessibility tree and its Tab walk rather than its pixels:
 
-- **Controls** (`Button`, `CheckBox`, `ItemDelegate`, and other `QtQuick.Controls` types) set their role, keyboard handling, and accessible name automatically from their `text` property.
+- **Controls** (`Button`, `CheckBox`, `ItemDelegate`, and other `Ljos.Controls` types) set their role, keyboard handling, and accessible name automatically from their `text` property.
 - **Custom items** (`Item` or `Rectangle`) need `Accessible.role` and `Accessible.name` explicitly when they act as controls.
 - **Decorative elements** should set `Accessible.ignored: true` so screen readers skip them.
 
