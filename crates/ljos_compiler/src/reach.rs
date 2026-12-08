@@ -21,7 +21,7 @@ use ljos_ir::{
 use oxc_allocator::Allocator;
 use oxc_ast::ast::{
     Argument, CallExpression, Expression, IdentifierReference, NewExpression, Program, Statement,
-    StaticMemberExpression, StringLiteral, TemplateLiteral,
+    StaticMemberExpression, StringLiteral, TaggedTemplateExpression, TemplateLiteral,
 };
 use oxc_ast_visit::{Visit, walk};
 use oxc_parser::Parser;
@@ -69,6 +69,51 @@ pub const TYPE_NEEDS: &[(&str, &str, Need)] = &[
 /// What a script calls to send a request over the network.
 const NETWORK_GLOBALS: &[&str] = &["XMLHttpRequest", "fetch"];
 
+/// What a script orders text by the locale's alphabet with: the only
+/// caller of the collator the QML has (the script engine has no `Intl`).
+const COLLATING: &[&str] = &["localeCompare"];
+
+/// What a script calls to translate a text or to mark one for
+/// translation. The pass reads the texts of the QML's own bindings, not
+/// those of a script module, so a build cannot tell which messages a
+/// script that names one of these shows; nor which a binding shows that
+/// calls one with a key it computes (`qsTr(key)`).
+const TRANSLATING: &[&str] = &[
+    "qsTr",
+    "qsTranslate",
+    "qsTrId",
+    "qsTrNoOp",
+    "qsTranslateNoOp",
+    "qsTrIdNoOp",
+    "QT_TR_NOOP",
+    "QT_TRANSLATE_NOOP",
+    "QT_TRID_NOOP",
+    "QT_TR_N_NOOP",
+    "QT_TRANSLATE_N_NOOP",
+    "QT_TRID_N_NOOP",
+];
+
+/// Ljós's macros that make or translate a message (docs/DIALECT.md
+/// §4.13): a template they tag (`` t`Save` ``) is the message, a call of
+/// one (`t(m)`) takes a message made elsewhere. `plural` and `select` are
+/// only ever inside a message, which is read with it.
+const MESSAGE_MACROS: &[&str] = &["t", "msg"];
+
+/// What the compiler makes of a script's translations (`qsTr` bound to
+/// its context, a message lowered to a call): a script compiled before
+/// the pass reads it says it translates by these.
+const TRANSLATING_RUNTIME: &[&str] = &["__ljos_qsTr", "__ljos_message", "__ljos_msg"];
+
+/// What a script makes a character from its number with.
+const GLYPH_CALLS: &[&str] = &["fromCharCode", "fromCodePoint"];
+
+/// The extensions of the font files a QML program loads, lower case.
+pub const FONT_FILES: &[&str] = &["ttf", "otf", "ttc", "otc", "woff", "woff2"];
+
+/// The tags rich text sets in the fixed-pitch face: HTML's `code`, `tt`,
+/// `kbd`, `samp` and `pre`, and styled text's `pre`.
+const FIXED_PITCH_TAGS: &[&str] = &["code", "tt", "kbd", "samp", "pre"];
+
 /// What a project reaches from its root. Every collection is sorted, so
 /// two builds of one project write the same file.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -106,6 +151,19 @@ pub struct Reach {
     /// The translatable texts reached, by their context: the id where a
     /// text has one, else the source text.
     pub strings: BTreeMap<String, BTreeSet<String>>,
+    /// What reaches a text for translation the pass cannot name: a script
+    /// that translates (`qsTr`, `` t`…` ``) by its key, a file whose
+    /// binding computes the key (`qsTr(key)`) or whose text the pass does
+    /// not have, by its name. A build keeps every message of the
+    /// catalogues it carries when there is one.
+    pub translating: BTreeSet<String>,
+    /// Every character written in a string of the files and scripts
+    /// reached (the text between a template's holes too) and in the texts
+    /// marked for translation, each once, in code point order: what a
+    /// build that subsets a font (`--subset-font`) keeps the glyphs of.
+    /// A character made from its number while the program runs is not
+    /// among them; it is a [`DynamicKind::Glyph`].
+    pub characters: String,
     /// The modules and types that stand in as empty Items.
     pub stood_in: BTreeSet<String>,
     /// What each file names that the pass could not find, by file.
@@ -201,6 +259,11 @@ pub enum DynamicKind {
     /// Markdown: there is no file to keep, only the Markdown reader to
     /// link (`--with markdown`).
     TextFormat,
+    /// A character made from its number while the program runs
+    /// (`String.fromCodePoint(code)`): there is no file to keep, but a
+    /// build that subsets a font cannot see which glyph it draws, so it
+    /// keeps every font it would subset whole.
+    Glyph,
 }
 
 /// A dependency of the runtime that a shaken build links only when what
@@ -210,9 +273,19 @@ pub enum DynamicKind {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum Need {
+    /// The locale's alphabet, which orders text: a script that calls
+    /// `localeCompare` (S8). Without it every locale orders text as the
+    /// `C` locale does, by its UTF-16 code units.
+    Collation,
     /// The Markdown reader: `textFormat: Text.MarkdownText`, a `.md`
     /// document.
     Markdown,
+    /// The bundled fixed-pitch face (S8): text set in `monospace`, which
+    /// a string written out names (`font.family: "monospace"`, a style
+    /// sheet's `ui-monospace`), rich text's `<code>` and `<pre>`, and
+    /// Markdown's code. Without it such text is set in Liberation Sans
+    /// where the system has no fixed-pitch face of its own.
+    Monospace,
     /// The network client: an `http:` or `https:` address, a request a
     /// script sends (`XMLHttpRequest`, `fetch`).
     Network,
@@ -220,19 +293,33 @@ pub enum Need {
     /// with. A script's `RegExp` is the script engine's own, and needs
     /// nothing.
     Regex,
+    /// The reader of WOFF2 and WOFF fonts (S8): a font file of those
+    /// packings that the QML names (`FontLoader { source: "a.woff2" }`).
+    /// Without it such a font is an error that names the feature.
+    Woff,
 }
 
 impl Need {
     /// Every one, in the order they are printed.
-    pub const ALL: [Need; 3] = [Need::Markdown, Need::Network, Need::Regex];
+    pub const ALL: [Need; 6] = [
+        Need::Collation,
+        Need::Markdown,
+        Need::Monospace,
+        Need::Network,
+        Need::Regex,
+        Need::Woff,
+    ];
 
     /// The feature that links it, as `--with` and `ljos`'s Cargo features
     /// name it.
     pub fn feature(self) -> &'static str {
         match self {
+            Need::Collation => "collation",
             Need::Markdown => "markdown",
+            Need::Monospace => "monospace",
             Need::Network => "network",
             Need::Regex => "regex",
+            Need::Woff => "woff",
         }
     }
 
@@ -411,11 +498,33 @@ struct Walk {
     /// Each text format computed, with what to tell the author of it: kept
     /// only when nothing else the walk reaches needs Markdown already.
     formats: Vec<(Dynamic, Finding)>,
+    /// Every character of the strings written in what is reached.
+    characters: BTreeSet<char>,
+    /// Each character made from its number, with what to tell the author
+    /// of it: told only where the reach names a font file, the only kind
+    /// a build subsets.
+    glyphs: Vec<(Dynamic, Finding)>,
 }
 
 impl Walk {
     fn need(&mut self, need: Need) {
         self.reach.needs.insert(need);
+    }
+
+    /// A string written in what is reached: its characters, and the parts
+    /// of the runtime what it says needs to set or load it.
+    fn text(&mut self, text: &str) {
+        self.characters.extend(text.chars());
+        if names_fixed_pitch(text) {
+            self.need(Need::Monospace);
+        }
+        if is_woff_file(text) {
+            self.need(Need::Woff);
+        }
+        if COLLATING.contains(&text) {
+            // `text["localeCompare"](other)`: the method by its name.
+            self.need(Need::Collation);
+        }
     }
 
     fn enqueue(&mut self, key: &str, inline: Option<&str>) {
@@ -591,6 +700,28 @@ impl<'r, O: TypeOracle> Project<'r, O> {
                 w.findings.push(finding);
             }
         }
+        // DECISION: Markdown's code (`` `x` ``, a fenced block) is set in
+        // the fixed-pitch face, and what a Markdown document holds is not
+        // read here: Markdown links the face.
+        if w.reach.needs.contains(&Need::Markdown) {
+            w.need(Need::Monospace);
+        }
+        // A character made from its number is recorded always, as a build
+        // may subset a font it keeps by `--keep`; the author is told of it
+        // only where the QML names a font, as only then may it matter.
+        let fonts = w
+            .reach
+            .assets
+            .iter()
+            .chain(&w.reach.named)
+            .any(|file| is_font_file(file));
+        for (dynamic, finding) in std::mem::take(&mut w.glyphs) {
+            w.reach.dynamic.push(dynamic);
+            if fonts {
+                w.findings.push(finding);
+            }
+        }
+        w.reach.characters = std::mem::take(&mut w.characters).into_iter().collect();
         w.reach.dynamic.sort();
         w.reach.dynamic.dedup();
         Walked {
@@ -672,20 +803,52 @@ impl<'r, O: TypeOracle> Project<'r, O> {
                 if read.network {
                     w.need(Need::Network);
                 }
+                if read.collates {
+                    w.need(Need::Collation);
+                }
+                // A script that translates says which texts only as it
+                // runs (`qsTr(key)`): its file's catalogue is kept whole.
+                if read.translates {
+                    w.reach.translating.insert(script.key.clone());
+                }
+                // A script's text is the compiler's making of it, whose
+                // places are not the file's: it is told of as a whole.
+                if read.glyphs {
+                    w.glyphs
+                        .push(glyph(script.key.clone(), SourceSpan::default()));
+                }
                 // DECISION: a script's strings name the files beside the
                 // QML it loads; a component file a script names is not
                 // followed, as a script's addresses never were.
                 for text in &read.strings {
                     w.name(text);
                 }
+                for text in &read.texts {
+                    w.text(text);
+                }
             }
         }
         for text in &compiled.translations {
+            w.text(&text.source);
             w.reach
                 .strings
                 .entry(text.context.clone())
                 .or_default()
                 .insert(text.id.clone().unwrap_or_else(|| text.source.clone()));
+        }
+        match here.file.source {
+            // The compiler records a text marked for translation where it
+            // is a binding's whole value; one inside an expression
+            // (`qsTr("Total") + ": " + n`) is read from the file's text,
+            // as `ljos i18n` reads it for the catalogue, under the same
+            // context and key.
+            Some(source) => self.translated_in(&here, source, w),
+            // DECISION: a file whose text the pass does not have may mark
+            // any text in its expressions: its catalogue is kept whole.
+            None if !compiled.exprs.is_empty() => {
+                w.reach.translating.insert(here.name.clone());
+            }
+            None => {}
         }
         for invocable in &compiled.invocable {
             self.type_edge(&here, &invocable.ty, w);
@@ -704,6 +867,40 @@ impl<'r, O: TypeOracle> Project<'r, O> {
                     }
                 }
             }
+        }
+    }
+
+    /// The texts a file's text marks for translation, written out:
+    /// `qsTr` and its family, and Ljós's messages (`` t`…` ``).
+    fn translated_in(&self, here: &Here<'r>, source: &str, w: &mut Walk) {
+        let stem = here.file.key.rsplit('/').next().unwrap_or(here.file.key);
+        let extraction = crate::i18n::extract_qml(source, stem);
+        for message in &extraction.messages {
+            w.text(&message.source);
+            w.reach
+                .strings
+                .entry(message.context.clone())
+                .or_default()
+                .insert(message.id.clone().unwrap_or_else(|| message.source.clone()));
+        }
+        let messages = crate::i18n::extract::messages_qml(source);
+        for found in &messages.messages {
+            let call = &found.call;
+            if let Some(message) = &call.message {
+                w.text(message);
+            }
+            if let Some(key) = call.key() {
+                w.reach
+                    .strings
+                    .entry(call.context.clone().unwrap_or_default())
+                    .or_default()
+                    .insert(key.to_owned());
+            }
+        }
+        // DECISION: what did not parse may mark any text: the catalogue
+        // is kept whole rather than lose a text the program shows.
+        if extraction.syntax_errors > 0 || messages.syntax_errors > 0 {
+            w.reach.translating.insert(here.name.clone());
         }
     }
 
@@ -1045,6 +1242,9 @@ impl<'r, O: TypeOracle> Project<'r, O> {
     }
 
     fn literal(&self, here: &Here<'r>, value: &Literal, is_url: bool, w: &mut Walk) {
+        if let Literal::String(text) = value {
+            w.text(text);
+        }
         if let Literal::String(text) = value
             && is_network_address(text)
         {
@@ -1066,6 +1266,8 @@ impl<'r, O: TypeOracle> Project<'r, O> {
                 self.type_edge(here, &value.ty, w);
             }
             Literal::Translatable(text) => {
+                // The text shown where no catalogue has it: its source.
+                w.text(&text.source);
                 w.reach
                     .strings
                     .entry(text.context.clone())
@@ -1458,11 +1660,23 @@ impl<'r, O: TypeOracle> Project<'r, O> {
             for script in namespaces.values() {
                 w.read(script, "*");
             }
-            if text.is_some_and(mentions_network) {
-                w.need(Need::Network);
-            }
-            for text in text.map(quoted).unwrap_or_default() {
-                w.name(&text);
+            if let Some(text) = text {
+                if mentions_network(text) {
+                    w.need(Need::Network);
+                }
+                if mentions_collation(text) {
+                    w.need(Need::Collation);
+                }
+                if mentions_translation(text) {
+                    w.reach.translating.insert(here.name.clone());
+                }
+                if mentions_glyph(text) {
+                    w.glyphs.push(glyph(here.name.clone(), binding.span));
+                }
+                for quote in quoted(text) {
+                    w.name(&quote);
+                    w.text(&quote);
+                }
             }
             if let Some(url) = url {
                 self.url_binding(here, binding, url, &[vec![None]], w);
@@ -1474,6 +1688,21 @@ impl<'r, O: TypeOracle> Project<'r, O> {
         };
         if scanned.network {
             w.need(Need::Network);
+        }
+        if scanned.collates {
+            w.need(Need::Collation);
+        }
+        // A text translated by a key it computes (`qsTr(key)`) may be any
+        // of the catalogue's.
+        if scanned.computes_translation {
+            w.reach.translating.insert(here.name.clone());
+        }
+        for text in &scanned.texts {
+            w.text(text);
+        }
+        for &at in &scanned.glyphs {
+            w.glyphs
+                .push(glyph(here.name.clone(), place(here, binding, at)));
         }
         for (alias, member) in &scanned.reads {
             if let Some(script) = namespaces.get(alias.as_str()) {
@@ -2171,12 +2400,113 @@ fn mentions_network(text: &str) -> bool {
         || lower.contains("https:")
 }
 
+/// Whether text the pass cannot parse may order text by the locale's
+/// alphabet. DECISION: a word is enough, as for the network.
+fn mentions_collation(text: &str) -> bool {
+    COLLATING.iter().any(|name| text.contains(name))
+}
+
+/// Whether text the pass cannot parse may translate a text: it names a
+/// function that does, or tags a template as a message.
+fn mentions_translation(text: &str) -> bool {
+    TRANSLATING.iter().any(|name| text.contains(name))
+        || TRANSLATING_RUNTIME.iter().any(|name| text.contains(name))
+        || MESSAGE_MACROS
+            .iter()
+            .any(|name| text.contains(&format!("{name}`")))
+}
+
+/// Whether text the pass cannot parse may make a character from its
+/// number.
+fn mentions_glyph(text: &str) -> bool {
+    GLYPH_CALLS.iter().any(|name| text.contains(name))
+}
+
+/// A character made from its number in `file`, at `span` (line 0 where
+/// the place is not known), with what to tell the author of it.
+fn glyph(file: String, span: SourceSpan) -> (Dynamic, Finding) {
+    let dynamic = Dynamic {
+        file: file.clone(),
+        line: span.line,
+        column: span.column,
+        kind: DynamicKind::Glyph,
+        keep: Vec::new(),
+    };
+    let finding = Finding {
+        file,
+        diagnostic: Diagnostic::warning(
+            Code::DynamicReach,
+            "this character is made from its number while the program runs; a build that \
+             subsets a font (`--subset-font`) cannot see which glyph it draws, so it keeps the \
+             font whole. Write the character out (`\"\\u{e88a}\"`)",
+            span,
+        ),
+    };
+    (dynamic, finding)
+}
+
+/// The extension of a file a string names, in lower case: `ttf` of
+/// `fonts/Icons.TTF?v=2`.
+fn extension_of(text: &str) -> Option<String> {
+    let path = text.split(['?', '#']).next().unwrap_or(text);
+    let name = path.rsplit(['/', '\\']).next().unwrap_or(path);
+    let (stem, extension) = name.rsplit_once('.')?;
+    if stem.is_empty() || extension.is_empty() {
+        return None;
+    }
+    Some(extension.to_ascii_lowercase())
+}
+
+/// Whether a string names a font file the runtime loads (`FONT_FILES`).
+pub fn is_font_file(text: &str) -> bool {
+    extension_of(text).is_some_and(|extension| FONT_FILES.contains(&extension.as_str()))
+}
+
+/// Whether a string names a font packed as WOFF or WOFF2, which only the
+/// `woff` feature reads.
+pub fn is_woff_file(text: &str) -> bool {
+    extension_of(text).is_some_and(|extension| extension == "woff" || extension == "woff2")
+}
+
+/// Whether a string may set text in the fixed-pitch face: it names the
+/// generic family (`monospace`, a style sheet's `ui-monospace`), or it is
+/// rich text with a tag that is set in it (`<code>`, `<pre>`, `<tt>`).
+/// DECISION: it says so of more than it should (`"monospaced"`, a `<pre`
+/// in words) rather than less: a face too many costs size, one too few
+/// sets code in a proportional face.
+fn names_fixed_pitch(text: &str) -> bool {
+    let lower = text.to_ascii_lowercase();
+    if lower.contains("monospace") {
+        return true;
+    }
+    lower.match_indices('<').any(|(at, _)| {
+        let after = &lower[at + 1..];
+        FIXED_PITCH_TAGS.iter().any(|tag| {
+            after.strip_prefix(tag).is_some_and(|rest| {
+                rest.chars()
+                    .next()
+                    .is_some_and(|c| matches!(c, '>' | '/' | ' ' | '\t' | '\n' | '\r'))
+            })
+        })
+    })
+}
+
 /// What the pass reads of a script module's text.
 struct ScriptRead {
     /// It sends a request or names an address on the network.
     network: bool,
     /// Every string written in it, which may name a file.
     strings: Vec<String>,
+    /// Every text written in it: its strings and the text between a
+    /// template's holes, whose characters a subset font keeps.
+    texts: Vec<String>,
+    /// It orders text by the locale's alphabet (`localeCompare`).
+    collates: bool,
+    /// It translates a text, which the compiler records nowhere for a
+    /// script.
+    translates: bool,
+    /// It makes a character from its number.
+    glyphs: bool,
 }
 
 /// Reads a script module's text as an expression, which is what the
@@ -2187,11 +2517,22 @@ fn read_script(source: &str) -> ScriptRead {
         Some(scanned) => ScriptRead {
             network: scanned.network,
             strings: scanned.strings,
+            texts: scanned.texts,
+            collates: scanned.collates,
+            translates: scanned.translates,
+            glyphs: !scanned.glyphs.is_empty(),
         },
-        None => ScriptRead {
-            network: mentions_network(source),
-            strings: quoted(source),
-        },
+        None => {
+            let strings = quoted(source);
+            ScriptRead {
+                network: mentions_network(source),
+                texts: strings.clone(),
+                strings,
+                collates: mentions_collation(source),
+                translates: mentions_translation(source),
+                glyphs: mentions_glyph(source),
+            }
+        }
     }
 }
 
@@ -2233,11 +2574,7 @@ fn quoted(text: &str) -> Vec<String> {
         let mut closed = false;
         while let Some(next) = chars.next() {
             match next {
-                '\\' => {
-                    if let Some(escaped) = chars.next() {
-                        string.push(escaped);
-                    }
-                }
+                '\\' => unescape(&mut chars, &mut string),
                 next if next == c => {
                     closed = true;
                     break;
@@ -2251,6 +2588,98 @@ fn quoted(text: &str) -> Vec<String> {
         }
     }
     out
+}
+
+/// A quoted string's characters from just after one of its `\`s.
+type Escaped<'t> = std::iter::Peekable<std::str::Chars<'t>>;
+
+/// One escape of a quoted string, after its `\`, as JavaScript reads it:
+/// `\n`, `\x41`, `\u0041`, `\u{1F600}`, a pair of `\u` halves, and a
+/// line end that goes on with the next line. The characters are what a
+/// subset font keeps, so `"\u{e88a}"` has to be the glyph's. An escape it
+/// cannot read is the character after the `\`, as JavaScript's own are.
+fn unescape(chars: &mut Escaped<'_>, out: &mut String) {
+    let Some(c) = chars.next() else {
+        return;
+    };
+    match c {
+        'n' => out.push('\n'),
+        't' => out.push('\t'),
+        'r' => out.push('\r'),
+        'b' => out.push('\u{8}'),
+        'f' => out.push('\u{c}'),
+        'v' => out.push('\u{b}'),
+        '0' if !chars.peek().is_some_and(char::is_ascii_digit) => out.push('\0'),
+        '\r' => {
+            if chars.peek() == Some(&'\n') {
+                chars.next();
+            }
+        }
+        '\n' | '\u{2028}' | '\u{2029}' => {}
+        'x' => match hex(chars, 2) {
+            Some(code) => out.extend(char::from_u32(code)),
+            None => out.push('x'),
+        },
+        'u' => {
+            let Some(code) = braced(chars).or_else(|| hex(chars, 4)) else {
+                out.push('u');
+                return;
+            };
+            // A high half and a low one after it are one character; a
+            // half alone is none.
+            if (0xD800..0xDC00).contains(&code) {
+                let mut ahead = chars.clone();
+                if ahead.next() == Some('\\')
+                    && ahead.next() == Some('u')
+                    && let Some(low) = hex(&mut ahead, 4)
+                    && (0xDC00..0xE000).contains(&low)
+                {
+                    *chars = ahead;
+                    out.extend(char::from_u32(
+                        0x10000 + ((code - 0xD800) << 10) + (low - 0xDC00),
+                    ));
+                    return;
+                }
+            }
+            out.extend(char::from_u32(code));
+        }
+        c => out.push(c),
+    }
+}
+
+/// `count` hex digits at the front, as a number, taken only when all of
+/// them are there.
+fn hex(chars: &mut Escaped<'_>, count: usize) -> Option<u32> {
+    let mut ahead = chars.clone();
+    let mut code = 0u32;
+    for _ in 0..count {
+        code = code * 16 + ahead.next()?.to_digit(16)?;
+    }
+    *chars = ahead;
+    Some(code)
+}
+
+/// `{1F600}`: a code point in braces, taken only when it is one.
+fn braced(chars: &mut Escaped<'_>) -> Option<u32> {
+    let mut ahead = chars.clone();
+    if ahead.next()? != '{' {
+        return None;
+    }
+    let mut code = 0u32;
+    let mut digits = 0;
+    loop {
+        let c = ahead.next()?;
+        if c == '}' {
+            break;
+        }
+        code = code.checked_mul(16)?.checked_add(c.to_digit(16)?)?;
+        digits += 1;
+    }
+    if digits == 0 || code > 0x10_FFFF {
+        return None;
+    }
+    *chars = ahead;
+    Some(code)
 }
 
 /// The longest string read as a file's name: longer ones are text.
@@ -2749,6 +3178,19 @@ struct Scanned {
     /// As a text format, whether it may be Markdown; none where it is
     /// computed (see [`written_format`]).
     format: Option<bool>,
+    /// Every text written out: its strings, and the text between a
+    /// template's holes.
+    texts: Vec<String>,
+    /// It orders text by the locale's alphabet (`localeCompare`).
+    collates: bool,
+    /// It names a function that translates, or tags a template as a
+    /// message.
+    translates: bool,
+    /// It translates a text by a key it computes (`qsTr(key)`, `t(m)`).
+    computes_translation: bool,
+    /// Where each character made from its number is, in bytes into the
+    /// text.
+    glyphs: Vec<u32>,
 }
 
 /// Reads a binding's text as the compiler wraps it: an expression, else
@@ -2775,6 +3217,11 @@ fn scan(text: &str, namespaces: &HashMap<&str, &str>) -> Option<Scanned> {
             strings: Vec::new(),
             reads: Vec::new(),
             network: false,
+            texts: Vec::new(),
+            collates: false,
+            translates: false,
+            computes_translation: false,
+            glyphs: Vec::new(),
         };
         scanner.visit_program(&parsed.program);
         let result = if expression {
@@ -2789,6 +3236,11 @@ fn scan(text: &str, namespaces: &HashMap<&str, &str>) -> Option<Scanned> {
             value: result.map(evaluate),
             network: scanner.network,
             format: result.and_then(written_format),
+            texts: scanner.texts,
+            collates: scanner.collates,
+            translates: scanner.translates,
+            computes_translation: scanner.computes_translation,
+            glyphs: scanner.glyphs,
         });
     }
     None
@@ -2815,10 +3267,19 @@ struct Scanner<'n> {
     reads: Vec<(String, Option<String>)>,
     /// It names what sends a request, or an address on the network.
     network: bool,
+    texts: Vec<String>,
+    collates: bool,
+    translates: bool,
+    computes_translation: bool,
+    glyphs: Vec<u32>,
 }
 
 impl Scanner<'_> {
     fn call(&mut self, call: &CallExpression<'_>) {
+        if let Expression::Identifier(callee) = &call.callee {
+            self.translation(callee.name.as_str(), call);
+            return;
+        }
         let Expression::StaticMemberExpression(member) = &call.callee else {
             return;
         };
@@ -2892,7 +3353,42 @@ impl Scanner<'_> {
                 warn: true,
                 or_module: false,
             }),
+            (Some("String"), method) if GLYPH_CALLS.contains(&method) => self.glyphs.push(at),
             _ => {}
+        }
+    }
+
+    /// A call of a function by its name that may translate: whether the
+    /// key it looks the text up by is written out, so read with the
+    /// file's texts, or computed.
+    fn translation(&mut self, callee: &str, call: &CallExpression<'_>) {
+        if !MESSAGE_MACROS.contains(&callee) && !TRANSLATING.contains(&callee) {
+            return;
+        }
+        self.translates = true;
+        // `qsTranslate(context, text)`: both say which text it is.
+        let keys = if callee.contains("ranslate") || callee.contains("TRANSLATE") {
+            2
+        } else {
+            1
+        };
+        let written = call.arguments.len() >= keys
+            && call
+                .arguments
+                .iter()
+                .take(keys)
+                .all(|argument| match argument {
+                    Argument::SpreadElement(_) => false,
+                    argument => match argument.to_expression() {
+                        Expression::StringLiteral(_) => true,
+                        Expression::TemplateLiteral(template) => template.expressions.is_empty(),
+                        _ => false,
+                    },
+                });
+        // DECISION: `t(m)` of a message `msg` made elsewhere is read as a
+        // computed key, as the message may be in a script.
+        if !written {
+            self.computes_translation = true;
         }
     }
 }
@@ -2931,7 +3427,10 @@ impl<'a> Visit<'a> for Scanner<'_> {
 
     fn visit_string_literal(&mut self, it: &StringLiteral<'a>) {
         self.network |= is_network_address(it.value.as_str());
+        // `text["localeCompare"](other)`: the method by its name.
+        self.collates |= COLLATING.contains(&it.value.as_str());
         self.strings.push(it.value.to_string());
+        self.texts.push(it.value.to_string());
     }
 
     fn visit_template_literal(&mut self, it: &TemplateLiteral<'a>) {
@@ -2945,10 +3444,30 @@ impl<'a> Visit<'a> for Scanner<'_> {
         {
             self.strings.push(text.to_string());
         }
+        // The text around the holes is shown as it is written: `${n} €`.
+        for quasi in &it.quasis {
+            if let Some(text) = &quasi.value.cooked {
+                self.texts.push(text.to_string());
+            }
+        }
         walk::walk_template_literal(self, it);
     }
 
+    fn visit_tagged_template_expression(&mut self, it: &TaggedTemplateExpression<'a>) {
+        // A message's key is its text, written out: the file's texts
+        // have it. The script still translates.
+        if let Expression::Identifier(tag) = &it.tag
+            && MESSAGE_MACROS.contains(&tag.name.as_str())
+        {
+            self.translates = true;
+        }
+        walk::walk_tagged_template_expression(self, it);
+    }
+
     fn visit_static_member_expression(&mut self, it: &StaticMemberExpression<'a>) {
+        if COLLATING.contains(&it.property.name.as_str()) {
+            self.collates = true;
+        }
         if let Expression::Identifier(object) = &it.object
             && self.namespaces.contains_key(object.name.as_str())
         {
@@ -2964,6 +3483,11 @@ impl<'a> Visit<'a> for Scanner<'_> {
         // global: the client is linked for a name, never left out for one.
         if NETWORK_GLOBALS.contains(&it.name.as_str()) {
             self.network = true;
+        }
+        if TRANSLATING.contains(&it.name.as_str())
+            || TRANSLATING_RUNTIME.contains(&it.name.as_str())
+        {
+            self.translates = true;
         }
         if self.namespaces.contains_key(it.name.as_str()) {
             self.reads.push((it.name.to_string(), None));
@@ -3342,5 +3866,72 @@ mod tests {
         assert!(read.strings.contains(&"img/a.png".to_owned()));
         let read = read_script(r#"export const used = match (x) { _ => "img/b.png" }"#);
         assert!(read.strings.contains(&"img/b.png".to_owned()));
+    }
+
+    #[test]
+    fn a_string_says_which_faces_and_readers_it_needs() {
+        let needs = |text: &str| {
+            let mut w = Walk::default();
+            w.text(text);
+            w.reach.needs
+        };
+        assert!(needs("monospace").contains(&Need::Monospace));
+        assert!(needs("ui-monospace, Menlo").contains(&Need::Monospace));
+        assert!(needs("Run <code>ljos check</code>").contains(&Need::Monospace));
+        assert!(needs("<PRE>\nx</PRE>").contains(&Need::Monospace));
+        assert!(!needs("<p>a <b>b</b> <ttl></p>").contains(&Need::Monospace));
+        assert!(needs("fonts/Icons.woff2").contains(&Need::Woff));
+        assert!(needs("fonts/Icons.WOFF?v=2").contains(&Need::Woff));
+        assert!(!needs("fonts/Icons.ttf").contains(&Need::Woff));
+        assert!(!needs("woff2").contains(&Need::Woff));
+        assert!(needs("localeCompare").contains(&Need::Collation));
+        assert!(is_font_file("fonts/Icons.TTF"));
+        assert!(!is_font_file("ttf"));
+    }
+
+    #[test]
+    fn the_characters_of_what_is_written_are_kept_once_in_order() {
+        let mut w = Walk::default();
+        w.text("ba");
+        w.text("ab\u{e88a}");
+        assert_eq!(w.characters.into_iter().collect::<String>(), "ab\u{e88a}");
+    }
+
+    #[test]
+    fn a_binding_says_what_it_collates_translates_and_draws() {
+        let scanned = |text| scan(text, &HashMap::new()).unwrap();
+        assert!(scanned("a.name.localeCompare(b.name)").collates);
+        assert!(!scanned("a.name < b.name").collates);
+        assert!(!scanned(r#"qsTr("Save")"#).computes_translation);
+        assert!(!scanned(r#"qsTranslate("Main", "Save")"#).computes_translation);
+        assert!(scanned("qsTr(key)").computes_translation);
+        assert!(scanned(r#"qsTranslate(context, "Save")"#).computes_translation);
+        assert!(scanned("t(message)").computes_translation);
+        assert!(!scanned("t`Save ${name}`").computes_translation);
+        assert!(scanned("t`Save ${name}`").translates);
+        // Where the argument is, in bytes into the binding's text.
+        assert_eq!(scanned("String.fromCodePoint(0xe88a)").glyphs, [21]);
+        assert!(scanned("text.charCodeAt(0)").glyphs.is_empty());
+        assert_eq!(scanned("`${n} \u{20ac}`").texts, ["", " \u{20ac}"]);
+    }
+
+    #[test]
+    fn a_script_says_what_it_translates_parsed_or_not() {
+        assert!(read_script(r#"function label() { return qsTr("Save") }"#).translates);
+        assert!(read_script("export const m = msg`Save`").translates);
+        assert!(!read_script(r#"var t = 1; var s = "Save""#).translates);
+        assert!(read_script("var c = String.fromCharCode(code)").glyphs);
+        assert!(read_script("names.sort((a, b) => a.localeCompare(b))").collates);
+    }
+
+    #[test]
+    fn a_quoted_string_s_escapes_are_its_characters() {
+        assert_eq!(
+            quoted(r#"x = "\u{e88a}" + '' + "\x41\n""#),
+            ["\u{e88a}", "\u{e88a}", "A\n"]
+        );
+        assert_eq!(quoted(r#""\uD83D\uDE00""#), ["\u{1F600}"]);
+        // An escape that is none is the character after the `\`.
+        assert_eq!(quoted(r#""a\u{zz}b""#), ["au{zz}b"]);
     }
 }

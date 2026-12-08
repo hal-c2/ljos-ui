@@ -736,6 +736,34 @@ fn project_packed_shaken_with_docs(w: &mut LjosWorld) -> StepResult {
     )
 }
 
+// A shaken pack carries the catalogues of the locales it ships alone
+// (docs/research/14-tree-shaking.md §7, S8).
+#[when(regex = r#"^the project is packed shaken for the locale "([^"]+)"$"#)]
+fn project_packed_shaken_for(w: &mut LjosWorld, locale: String) -> StepResult {
+    pack_as(
+        w,
+        &Packing {
+            shaken: true,
+            locales: vec![locale],
+            ..Packing::default()
+        },
+    )
+}
+
+// A shaken pack cuts the fonts it is told to the characters its program
+// writes out (§7, S8).
+#[when(regex = r#"^the project is packed shaken cutting the font "([^"]+)"$"#)]
+fn project_packed_shaken_cutting(w: &mut LjosWorld, pattern: String) -> StepResult {
+    pack_as(
+        w,
+        &Packing {
+            shaken: true,
+            subset: vec![pattern],
+            ..Packing::default()
+        },
+    )
+}
+
 #[when("the project is packed carrying no other files")]
 fn project_packed_bare(w: &mut LjosWorld) -> StepResult {
     pack_as(
@@ -776,6 +804,80 @@ fn pack_carries(w: &mut LjosWorld, step: &Step) -> StepResult {
         Ok(())
     } else {
         Err(format!("the pack carries {carried:?}, not {want:?}"))
+    }
+}
+
+// Every file the pack lists as left out, which the program says so of when
+// it is asked for one; no other.
+#[then("the pack lists as left out the files:")]
+fn pack_lists_left_out(w: &mut LjosWorld, step: &Step) -> StepResult {
+    let want = column(step, 0)?;
+    let source = w.author().0.packed_source()?;
+    let left_out: Vec<&str> = source.left_out_files().collect();
+    if left_out == want {
+        Ok(())
+    } else {
+        Err(format!(
+            "the pack lists as left out {left_out:?}, not {want:?}"
+        ))
+    }
+}
+
+// The source texts of the messages a pack's catalogue of `language` carries
+// (`i18n/<language>.ljl`), each by its context when it has one
+// (`Main: Open`), every one in order; no other.
+#[then(regex = r#"^the pack's catalogue "([^"]+)" carries the messages:$"#)]
+fn pack_catalogue_carries(w: &mut LjosWorld, language: String, step: &Step) -> StepResult {
+    let want = column(step, 0)?;
+    let source = w.author().0.packed_source()?;
+    let key = format!("i18n/{language}.ljl");
+    let bytes = source
+        .resource(&key)
+        .ok_or_else(|| format!("the pack carries no {key}"))?;
+    let catalogue = ljos_i18n::Ljl::open(&bytes[..])
+        .map_err(|e| format!("{key} does not read: {e}"))?
+        .catalog();
+    let named = |context: &str, text: &str| {
+        if context.is_empty() {
+            text.to_owned()
+        } else {
+            format!("{context}: {text}")
+        }
+    };
+    let mut carried: Vec<String> = catalogue
+        .texts()
+        .into_iter()
+        .map(|(key, _)| named(key.context, key.source))
+        .chain(catalogue.ids().into_iter().map(|(id, _)| id.to_owned()))
+        .chain(
+            catalogue
+                .messages()
+                .into_iter()
+                .map(|(context, message, _)| named(context, message)),
+        )
+        .collect();
+    carried.sort();
+    if carried == want {
+        Ok(())
+    } else {
+        Err(format!("{key} carries {carried:?}, not {want:?}"))
+    }
+}
+
+// Of a font the pack carries, how many glyphs draw something: those of a
+// cut font it left out are there, empty, so that the others keep their
+// numbers.
+#[then(regex = r#"^the pack's font "([^"]+)" draws (\d+) of its (\d+) glyphs$"#)]
+fn pack_font_draws(w: &mut LjosWorld, key: String, drawn: usize, glyphs: usize) -> StepResult {
+    let source = w.author().0.packed_source()?;
+    let bytes = source
+        .resource(&key)
+        .ok_or_else(|| format!("the pack carries no {key}"))?;
+    let (has, of) = crate::fixture::glyphs_drawn(&bytes[..])?;
+    if (has, of) == (drawn, glyphs) {
+        Ok(())
+    } else {
+        Err(format!("{key} draws {has} of its {of} glyphs"))
     }
 }
 

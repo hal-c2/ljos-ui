@@ -4329,6 +4329,7 @@ dependencies = [
  "png",
  "qt_types",
  "serde_json",
+ "skrifa 0.44.0",
  "tempfile",
  "thiserror 2.0.21",
  "x11rb",

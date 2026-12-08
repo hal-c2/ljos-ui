@@ -92,6 +92,8 @@ serde_json.workspace = true
 ljos_platform = { path = "../ljos_platform", features = ["http"] }
 # The `grab_item` example writes the pictures it takes as PNG files.
 png.workspace = true
+# Whether a font a build cut down still reads and draws (`build::fonts`).
+skrifa.workspace = true
 # So the tests see the facade as an application with dev-qml does.
 ljos = { path = ".", features = ["dev-qml", "build", "render", "testing"] }
 
@@ -113,11 +115,11 @@ shell = ["dep:ljos_shell"]
 # registration, so the code of the types it never names is not linked
 # in. `engine()` registers them all, with it or without.
 #
-# It also turns on `network`, `regex` and `markdown`, so that a program that
-# is not shaken, and one its users change, keeps every dependency a type
-# may need. A shaken build turns on only those its QML reaches
-# (`build::Options::needs`).
-standard = ["ljos_shell?/standard", "network", "regex", "markdown"]
+# It also turns on `network`, `regex`, `markdown`, `collation`, `woff` and
+# `monospace`, so that a program that is not shaken, and one its users
+# change, keeps every dependency a type or a text may need. A shaken build
+# turns on only those its QML reaches (`build::Options::needs`).
+standard = ["ljos_shell?/standard", "network", "regex", "markdown", "collation", "woff", "monospace"]
 # The network client (ureq on rustls) the shell fetches with: `http:` and
 # `https:` pictures, fonts, documents and XMLHttpRequest. Without it such a
 # request fails with an error that names this feature. On with `standard`;
@@ -184,8 +186,10 @@ dev-qml = ["standard", "dep:ljos_compiler", "dep:ljos_front", "dep:ljos_ir", "de
 # `ljos::build::compile_dir_with_types` compiles its QML ahead of time,
 # against its own native types as its type dump file describes them
 # (`ljos::types`), into a pack the program embeds with
-# `ljos::include_qml!`. The program's own `ljos` leaves it off.
-build = ["dep:ljos_compiler", "dep:ljos_front", "dep:ljos_aot", "dep:ljos_oracle", "ljos_oracle/dump"]
+# `ljos::include_qml!`. The program's own `ljos` leaves it off. It reads
+# the application's `.po` and `.ts` catalogues, which the pack carries as
+# `.ljl` files, so the program links neither reader.
+build = ["dep:ljos_compiler", "dep:ljos_front", "dep:ljos_aot", "dep:ljos_oracle", "ljos_oracle/dump", "ljos_i18n/po", "ljos_i18n/ts"]
 # PDF documents in an Image, a page at a time, and the module QtQuick.Pdf
 # (hayro, with a rasteriser and font readers of its own). Off by default:
 # without it a PDF source is an unsupported format and the module is not

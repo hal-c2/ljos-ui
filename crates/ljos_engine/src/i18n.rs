@@ -39,6 +39,10 @@ pub(crate) struct I18nState {
     /// asked for (`None`: the application's). A sort asks for the same one
     /// for every pair.
     collator: RefCell<Option<(Option<String>, Rc<Collator>)>>,
+    /// The languages whose catalogues a build that shakes left out
+    /// ([`Engine::set_left_out_catalogs`]), and those already warned of.
+    left_out: RefCell<Vec<String>>,
+    warned: RefCell<Vec<String>>,
 }
 
 /// The count of a plural call, as Qt reads a JS number: an int32, and a
@@ -178,6 +182,38 @@ impl Engine {
         self.retranslate();
     }
 
+    /// The program's build left out the catalogues of `languages` (`de`,
+    /// `pt_BR`): a build that shakes carries only those it was told to
+    /// (`--locale`). When the UI language is, or falls back to, one of
+    /// them, a warning says so and how to keep it, once a language, where
+    /// the texts would otherwise stay in the source language with nothing
+    /// said.
+    pub fn set_left_out_catalogs(&self, languages: impl IntoIterator<Item = String>) {
+        *self.i18n().left_out.borrow_mut() = languages.into_iter().collect();
+        self.warn_left_out_catalogs();
+    }
+
+    fn warn_left_out_catalogs(&self) {
+        let state = self.i18n();
+        let missing: Vec<String> = {
+            let i18n = state.i18n.borrow();
+            let warned = state.warned.borrow();
+            state
+                .left_out
+                .borrow()
+                .iter()
+                .filter(|language| i18n.would_serve(language) && !warned.contains(language))
+                .cloned()
+                .collect()
+        };
+        for language in missing {
+            self.warn(format!(
+                "the catalogue of `{language}` was left out of this build: build it with --locale {language} to keep it"
+            ));
+            state.warned.borrow_mut().push(language);
+        }
+    }
+
     /// Takes the catalogues of `language` away again. False when there were
     /// none.
     pub fn remove_catalog(&self, language: &str) -> bool {
@@ -202,6 +238,7 @@ impl Engine {
         if changed {
             self.i18n_bump(&state.language);
             self.retranslate();
+            self.warn_left_out_catalogs();
         }
     }
 

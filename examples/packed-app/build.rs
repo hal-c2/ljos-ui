@@ -19,6 +19,13 @@
 //! `LJOS_APP_DOCS=keep` carries those, `strip` drops them from a build
 //! that does not shake too. The inspector always carries them.
 //!
+//! The pack carries the catalogues in the directory's `i18n` as `.ljl`
+//! files, which the program installs; a shaken build only the messages
+//! its QML reaches, and, when `LJOS_APP_LOCALES` names locales (one a
+//! line, `de`, `pt_BR`), only theirs. `LJOS_APP_SUBSET_FONTS` names, one
+//! a line, the fonts a shaken build cuts to the characters its QML and
+//! catalogues write out (§7 S8).
+//!
 //! The package's features `network`, `regex` and `markdown` say which of
 //! the runtime's optional dependencies the program links; a shaken build
 //! whose QML needs another fails here, naming it (§7 S5).
@@ -94,6 +101,8 @@ fn main() {
         "LJOS_APP_KEEP",
         "LJOS_APP_KEEP_STYLE",
         "LJOS_APP_DOCS",
+        "LJOS_APP_LOCALES",
+        "LJOS_APP_SUBSET_FONTS",
     ] {
         println!("cargo:rerun-if-env-changed={var}");
     }
@@ -169,6 +178,22 @@ fn main() {
         if !style.is_empty() {
             options = options.keeping_style(style);
         }
+    }
+    let lines = |var: &str| -> Vec<String> {
+        std::env::var(var)
+            .unwrap_or_default()
+            .lines()
+            .map(str::trim)
+            .filter(|line| !line.is_empty())
+            .map(str::to_owned)
+            .collect()
+    };
+    let locales = lines("LJOS_APP_LOCALES");
+    if !locales.is_empty() {
+        options = options.with_locales(locales);
+    }
+    for pattern in lines("LJOS_APP_SUBSET_FONTS") {
+        options = options.subsetting_font(pattern);
     }
     if let Err(e) = options.compile_dirs(&[&dir], |_| {}, &out.join("qml.pack")) {
         panic!("{}: {e}", dir.display());

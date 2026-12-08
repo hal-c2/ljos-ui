@@ -13,11 +13,18 @@
 //! every file` for a build that does not shake. When it leaves any out,
 //! each path computed with nothing of it written out, which names nothing
 //! the build can see: `computed: Main.qml:4:27 may name a file the build
-//! leaves out (--keep keeps it)`. Last what it leaves out of the files it
+//! leaves out (--keep keeps it)`. Then what it leaves out of the files it
 //! carries (§7, S7): `drops Main.qml Old, logic.lts cube, unread.lts (not
 //! run)`, each inline component nothing reaches, export nothing reads and
 //! module nothing reads anything of, `drops no components or exports`, or
 //! `keeps every component and export` for a build that does not shake.
+//! Then what it carries of the catalogues in the directory's `i18n` (§7,
+//! S8): `carries catalogues de (12 of 40 messages)`, `leaves out
+//! catalogues fr` for a locale `--locale` did not name, or `carries no
+//! catalogues`. Last, with `--subset-font`, what it does to those fonts:
+//! `subsets fonts/icons.ttf (14 of 2234 glyphs)`, `keeps fonts/emoji.ttf
+//! whole (it has colour glyphs)`, `subsets no fonts`, or `keeps every
+//! font whole` for a build that does not shake.
 
 use std::collections::BTreeSet;
 
@@ -51,6 +58,12 @@ pub fn run(check: &Check) -> anyhow::Result<()> {
     }
     for style in &check.keep_style {
         options = options.keeping_style(style.as_str());
+    }
+    if !check.locale.is_empty() {
+        options = options.with_locales(check.locale.iter().map(String::as_str));
+    }
+    for pattern in &check.subset_font {
+        options = options.subsetting_font(pattern.as_str());
     }
     // As the build compiles it: for the style it chooses, which reads the
     // program's own `qtquickcontrols2.conf` too.
@@ -121,5 +134,20 @@ pub fn run(check: &Check) -> anyhow::Result<()> {
         }
     }
     outln!("{}", options.dead_code(&source, &reach).line());
+    let catalogues = options
+        .catalogues(&[dir.as_path()], &reach)
+        .with_context(|| format!("cannot read the catalogues under {}", dir.display()))?;
+    outln!("{}", catalogues.line());
+    if !check.subset_font.is_empty() {
+        if options.shake() == Shake::None {
+            // What a user's edit writes may be in any script.
+            outln!("keeps every font whole");
+        } else {
+            let fonts = options
+                .fonts(&[dir.as_path()], &reach)
+                .with_context(|| format!("cannot read the fonts under {}", dir.display()))?;
+            outln!("{}", fonts.line());
+        }
+    }
     Ok(())
 }

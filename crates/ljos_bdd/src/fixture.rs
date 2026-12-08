@@ -578,6 +578,52 @@ fn jpeg(width: u32, height: u32, rgb: [u8; 3]) -> Result<Vec<u8>, String> {
     Ok(out)
 }
 
+/// Of a TrueType font's glyphs, how many have an outline, and how many
+/// there are: read from its `loca` table, where an empty glyph is one whose
+/// offset is the next one's. A font cut to some characters keeps every
+/// glyph id, its others empty.
+pub fn glyphs_drawn(font: &[u8]) -> Result<(usize, usize), String> {
+    let u16_at = |at: usize| {
+        font.get(at..at + 2)
+            .map(|b| usize::from(u16::from_be_bytes([b[0], b[1]])))
+            .ok_or("the font ends early")
+    };
+    let u32_at = |at: usize| {
+        font.get(at..at + 4)
+            .map(|b| u32::from_be_bytes([b[0], b[1], b[2], b[3]]) as usize)
+            .ok_or("the font ends early")
+    };
+    let mut tables = std::collections::HashMap::new();
+    for i in 0..u16_at(4)? {
+        let at = 12 + 16 * i;
+        let tag = font.get(at..at + 4).ok_or("the font ends early")?;
+        tables.insert(tag.to_vec(), u32_at(at + 8)?);
+    }
+    let table = |tag: &[u8]| {
+        tables
+            .get(tag)
+            .copied()
+            .ok_or_else(|| format!("the font has no {} table", String::from_utf8_lossy(tag)))
+    };
+    let glyphs = u16_at(table(b"maxp")? + 4)?;
+    let long = u16_at(table(b"head")? + 50)? == 1;
+    let loca = table(b"loca")?;
+    let offset = |i: usize| {
+        if long {
+            u32_at(loca + 4 * i)
+        } else {
+            u16_at(loca + 2 * i).map(|half| half * 2)
+        }
+    };
+    let mut drawn = 0;
+    for i in 0..glyphs {
+        if offset(i + 1)? > offset(i)? {
+            drawn += 1;
+        }
+    }
+    Ok((drawn, glyphs))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
