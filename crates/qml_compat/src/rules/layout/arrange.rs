@@ -60,9 +60,9 @@
 //! A `Grid` positioner is held to the same, but for a child's own position,
 //! which both set on both axes. Its item alignments are Ljós's `Grid`'s,
 //! which take `Align` flags: `Grid.AlignHCenter` is `Align.HCenter`, and
-//! one the pass cannot read keeps the file. It is lowered unless it sets
-//! what Ljós's `Grid` has not (`layoutDirection`), or Qt's would count
-//! room Ljós's does not: the
+//! one the pass cannot read keeps the file. Its `layoutDirection` is
+//! Ljós's `Grid`'s, mirrored under `LayoutMirroring` as Qt's is. It is
+//! lowered unless Qt's would count room Ljós's does not: the
 //! spacing after a line of children it does not fill, that of a row or
 //! column it leaves empty, and a child beyond its rows and columns, which
 //! Qt's leaves where it is. Where the pass cannot count the children (a
@@ -420,15 +420,6 @@ impl Arrange<'_, '_> {
     fn grid(&mut self, object: &LjosObject<'_>) -> Result<(), Kept> {
         let own = bindings(object);
         let find = |n: &str| own.iter().find(|(m, _)| m == n).map(|(_, b)| *b);
-        if let Some(b) = find("layoutDirection") {
-            return Err(self.keep(
-                Layout::NotYet {
-                    name: "layoutDirection".to_owned(),
-                    ljos: "Grid",
-                },
-                b.span.start as usize,
-            ));
-        }
         for (name, axis) in [
             (
                 "horizontalItemAlignment",
