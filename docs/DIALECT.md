@@ -4717,7 +4717,13 @@ The description is what the checker reads (`ljostypes.json`, §4.4). A
 lowered run passes its oracle's (`ljos_compiler::OracleNatives`), so a
 file is lowered against the types it is checked against. `ljos migrate`
 reads the file `--types` names, else the `ljostypes.json` of the first
-path it is given, and no other. A module of the toolkit's table is never
+path it is given, and no other. The program's own test writes it, from
+the same `register` the program runs: a test that calls
+`ljos::types::check_file("ljostypes.json".as_ref(), my_app::register)`,
+run once as `LJOS_TYPES=write cargo test` (docs/MIGRATION.md). A file kept
+for a module nothing describes says so in its reason. The pass does not
+lower such a file on a guess: a name the module brings could be a type
+of Qt's it shadows, or a member Ljós renames. A module of the toolkit's table is never
 the program's, whatever it registers in it. Of the imports that have a
 type's name, the last is the one it is, as the loader takes the last: a
 program's `Text` imported after `QtQuick`, or its `Button` after

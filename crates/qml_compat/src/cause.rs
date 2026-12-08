@@ -49,7 +49,9 @@ pub enum Cause {
     },
     /// An import of a module of the program's own (its name is not one of
     /// Qt's) that nothing describes: neither a description of its types nor
-    /// the import path has it, so what the names it brings are is not known.
+    /// the import path has it, so what the names it brings are is not known. The
+    /// message says how the description is written, as one who meets it has
+    /// often never seen it.
     ProgramModule {
         uri: String,
     },
@@ -589,7 +591,9 @@ impl fmt::Display for Cause {
             Cause::ProgramModule { uri } => write!(
                 f,
                 "it imports `{uri}`, a module of the program's own, not one of Qt's: \
-                 neither a description of its types (`ljostypes.json`) nor the import path has it"
+                 neither a description of its types (`ljostypes.json`) nor the import path has it: \
+                 the program's test writes one with `ljos::types::check_file`, \
+                 run as `LJOS_TYPES=write cargo test`"
             ),
             Cause::NoLjosApi { uri, missing } => write!(
                 f,
