@@ -16,38 +16,22 @@ Feature: A shown popup keeps the window's shortcuts to itself
       import QtQuick
       import QtQuick.Controls.Basic
       Item {
-        id: root
-        objectName: "root"
+        id: root; objectName: "root"
         width: 400; height: 400
         property string log: ""
-        Shortcut {
-          sequence: "Ctrl+K"
-          onActivated: root.log += "window! "
-          onActivatedAmbiguously: root.log += "window "
-        }
+        Shortcut { sequence: "Ctrl+K"; onActivated: root.log += "window! "; onActivatedAmbiguously: root.log += "window " }
         Shortcut { sequence: "Ctrl+P"; onActivated: root.log += "plain! " }
-        Shortcut {
-          sequence: "Ctrl+J"; context: Qt.ApplicationShortcut
-          onActivated: root.log += "app! "
-        }
+        Shortcut { sequence: "Ctrl+J"; context: Qt.ApplicationShortcut; onActivated: root.log += "app! " }
         Popup {
-          objectName: "modal"
-          modal: true
-          width: 100; height: 100
-          Shortcut {
-            sequence: "Ctrl+K"
-            onActivated: root.log += "modal! "
-            onActivatedAmbiguously: root.log += "modal "
-          }
+          objectName: "modal"; modal: true; width: 100; height: 100
+          Shortcut { sequence: "Ctrl+K"; onActivated: root.log += "modal! "; onActivatedAmbiguously: root.log += "modal " }
           Popup {
-            objectName: "inner"
-            width: 50; height: 50
+            objectName: "inner"; width: 50; height: 50
             Shortcut { sequence: "Ctrl+I"; onActivated: root.log += "inner! " }
           }
         }
         Popup {
-          objectName: "sheet"
-          width: 100; height: 100
+          objectName: "sheet"; width: 100; height: 100
           Shortcut { sequence: "Ctrl+S"; onActivated: root.log += "sheet! " }
         }
       }
