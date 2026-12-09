@@ -1019,10 +1019,20 @@ fn llvm_strip() -> Option<PathBuf> {
     ]
     .into_iter()
     .filter_map(std::env::var_os)
-    .map(PathBuf::from)
-    .find(|d| d.is_dir());
-    let ndk = named.or_else(|| newest_ndk(&android_sdk()?.join("ndk")))?;
-    strip_in(&ndk)
+    .map(PathBuf::from);
+    strip_of(named, android_sdk().map(|sdk| sdk.join("ndk")).as_deref())
+}
+
+/// The first `llvm-strip` of the NDKs `named`, else of the newest NDK in
+/// `sdk_ndk`. A named directory without the toolchain (a stale variable,
+/// an NDK half removed) is passed over, so the library is still stripped
+/// when the SDK has one.
+fn strip_of(named: impl IntoIterator<Item = PathBuf>, sdk_ndk: Option<&Path>) -> Option<PathBuf> {
+    named
+        .into_iter()
+        .filter(|d| d.is_dir())
+        .find_map(|d| strip_in(&d))
+        .or_else(|| strip_in(&newest_ndk(sdk_ndk?)?))
 }
 
 /// The NDK of the highest version in `dir` (the SDK's `ndk/`, one
@@ -1234,6 +1244,38 @@ mod tests {
         );
         // An NDK without the toolchain has none.
         assert_eq!(strip_in(dir.path()), None);
+    }
+
+    #[test]
+    fn a_named_ndk_without_the_toolchain_falls_back_to_the_sdks() {
+        let dir = tempfile::tempdir().unwrap();
+        let name = if cfg!(windows) {
+            "llvm-strip.exe"
+        } else {
+            "llvm-strip"
+        };
+        let bin = |root: &Path| root.join("toolchains/llvm/prebuilt/host/bin");
+        let empty = dir.path().join("empty-ndk");
+        std::fs::create_dir_all(&empty).unwrap();
+        let sdk_ndk = dir.path().join("sdk/ndk");
+        let newest = sdk_ndk.join("30.0.16248370");
+        std::fs::create_dir_all(bin(&newest)).unwrap();
+        std::fs::write(bin(&newest).join(name), b"").unwrap();
+        let missing = dir.path().join("gone");
+
+        assert_eq!(
+            strip_of([missing.clone(), empty.clone()], Some(&sdk_ndk)),
+            Some(bin(&newest).join(name))
+        );
+        // A named NDK that has the toolchain wins over the SDK's.
+        let named = dir.path().join("named-ndk");
+        std::fs::create_dir_all(bin(&named)).unwrap();
+        std::fs::write(bin(&named).join(name), b"").unwrap();
+        assert_eq!(
+            strip_of([empty.clone(), named.clone()], Some(&sdk_ndk)),
+            Some(bin(&named).join(name))
+        );
+        assert_eq!(strip_of([missing, empty], None), None);
     }
 
     #[test]
