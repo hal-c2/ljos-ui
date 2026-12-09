@@ -86,8 +86,9 @@ pub(super) fn document<'a, O: TypeOracle>(
         checker.declare(&document.root, None);
         checker.tasks(&document.root, None);
         checker.workers(&document.root, None);
-        checker.functions(&document.root, None);
+        // Before the functions' bodies, which read through aliases too.
         checker.aliases();
+        checker.functions(&document.root, None);
         checker.object(&document.root);
         checker.read_all();
         (checker.found, checker.module_found, checker.context_reads)
@@ -948,10 +949,15 @@ impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
                         if declaration.alias.is_some() || declaration.type_name == "alias" {
                             // The type of the object it names, as its file
                             // writes it, and the property along the path;
-                            // let by where either is not found.
+                            // let by where either is not found. A property
+                            // that object declares itself is its own type.
+                            let through = declaration
+                                .alias_through
+                                .as_ref()
+                                .filter(|(type_name, _)| type_name != "alias");
                             let target = declaration.alias.as_ref().and_then(|(ty, path)| {
                                 let parts: Vec<&str> = ty.iter().map(String::as_str).collect();
-                                Some((types.find(&parts)?.kind, path))
+                                Some((types.find(&parts)?.kind, path.as_slice()))
                             });
                             let let_by = Own {
                                 ty: Ty::ERROR,
@@ -969,7 +975,12 @@ impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
                                 return Some(let_by);
                             }
                             self.following.push(this);
-                            let ty = self.object_ty(&target);
+                            let (ty, path) = match (through, path.split_first()) {
+                                (Some((type_name, is_list)), Some((_, rest))) => {
+                                    (self.written(type_name, *is_list, &types), rest)
+                                }
+                                _ => (self.object_ty(&target), path),
+                            };
                             let own = Own {
                                 ty,
                                 ..let_by.clone()

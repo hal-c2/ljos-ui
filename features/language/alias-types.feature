@@ -73,6 +73,25 @@ Feature: A property alias has the type of what it refers to
         ljos: 1 errors
         """
 
+    Scenario: A member the item lacks, read through an alias in a function, is reported
+      Given the file "Main.ljos":
+        """ljos
+        import Ljos.Ui
+        Item {
+          id: root
+          property alias thing: inner
+          function many(): boolean { return root.thing.partCount > 1 }
+          Thing { id: inner }
+        }
+        """
+      When the files are checked
+      Then the check reports:
+        """
+        Main.ljos:5:56: error: `partCount` has no type: a Thing has no member of that name [ts-no-any]
+        2 files, 1 errors, 0 warnings
+        ljos: 1 errors
+        """
+
     Scenario: A member the item has, read through an alias, is read as its type
       Given the file "Main.ljos":
         """ljos
@@ -108,5 +127,33 @@ Feature: A property alias has the type of what it refers to
         """
         Main.ljos:5:51: error: `length` has no type: a number has no member of that name [ts-no-any]
         2 files, 1 errors, 0 warnings
+        ljos: 1 errors
+        """
+
+    Scenario: A member a number lacks, read through another component's alias of a property its item declares, is reported
+      Given the file "Holder.ljos":
+        """ljos
+        import Ljos.Ui
+        Item {
+          property alias count: inner.size
+          Item {
+            id: inner
+            property int size: 2
+          }
+        }
+        """
+      And the file "Main.ljos":
+        """ljos
+        import Ljos.Ui
+        Item {
+          readonly property bool long: holder.count.length > 1
+          Holder { id: holder }
+        }
+        """
+      When the files are checked
+      Then the check reports:
+        """
+        Main.ljos:3:53: error: `length` has no type: a number has no member of that name [ts-no-any]
+        3 files, 1 errors, 0 warnings
         ljos: 1 errors
         """
