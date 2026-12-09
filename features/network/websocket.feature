@@ -270,6 +270,26 @@ Feature: WebSocket: a connection that both ends send messages on
       When the method "sendTextMessage" of "ws" is called with "bye"
       Then the property "seen" of "ws" becomes "Closing Closed " within 3000 milliseconds
 
+    @qt-parity
+    Scenario: Made inactive while another url opens, the socket forgets what was negotiated
+      Given the QML:
+        """qml
+        import QtQuick
+        import QtWebSockets
+        WebSocket {
+          id: ws; objectName: "ws"; url: "$WS_SERVER/echo"; active: true
+          requestedSubprotocols: ["v1.echo"]
+          property bool open: status === WebSocket.Open
+          property bool closed: status === WebSocket.Closed
+          function elsewhereThenStop() { url = "$WS_SERVER/echo?elsewhere"; active = false }
+        }
+        """
+      Then the property "open" of "ws" becomes true within 3000 milliseconds
+      And the property "negotiatedSubprotocol" of "ws" is "v1.echo"
+      When the method "elsewhereThenStop" of "ws" is called
+      Then the property "closed" of "ws" is true
+      And the property "negotiatedSubprotocol" of "ws" is ""
+
     # What a handler that opens the socket again while it closes sees is
     # Ljós's own, as for a failed connection below: nothing said after the
     # handler undoes what it opened.

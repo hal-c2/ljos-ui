@@ -143,7 +143,8 @@ fn close(e: &Engine, me: ObjectId) {
     } else if let Some(s) = socks.remove(&me) {
         drop(socks);
         s.let_go();
-        let _ = e.set_internal(me, WebSocket::STATUS, status::CLOSED);
+        // What an earlier url's connection negotiated goes too.
+        closed(e, &hub, me);
     }
 }
 
