@@ -276,6 +276,9 @@ jobs:
           LJOS_PACKED_LOG_BIN: ${{ runner.temp }}/bin/packed_log
           LJOS_DYLIB_SET: ${{ runner.temp }}/bin/set/packed-app
           LJOS_DYLIB_PROGRAMS_OUT: ${{ runner.temp }}/bin/programs
+      # download-artifact can pass having written only part of it: each job that downloads
+      # checks this list first (scripts/artifact_files.py).
+      - run: python3 scripts/artifact_files.py write "$RUNNER_TEMP/bin"
       - uses: actions/upload-artifact@v4
         with:
           name: features-bin
@@ -298,7 +301,9 @@ jobs:
       - uses: ./.github/actions/setup
         with:
           rust: "false"
-      - run: chmod +x "$RUNNER_TEMP"/bin/* && "$RUNNER_TEMP/bin/features-lint"
+      - run: |
+          python3 scripts/artifact_files.py check "$RUNNER_TEMP/bin"
+          chmod +x "$RUNNER_TEMP"/bin/* && "$RUNNER_TEMP/bin/features-lint"
 
   # Every scenario that is not backlog passes on the Ljós backend, so the ledger gates; a
   # pull request runs the files its change reaches. The Qt oracle (features:parity) runs
@@ -327,6 +332,7 @@ jobs:
       # A scenario that runs past its deadline (features/README.md) ends the shard and is named.
       # The artifact drops file modes: the programs, the set's among them, are made runnable again.
       - run: |
+          python3 scripts/artifact_files.py check "$RUNNER_TEMP/bin"
           chmod +x "$RUNNER_TEMP"/bin/* "$LJOS_DYLIB_SET"/bin/*
           read -ra files <<< "$FILES"
           bash mise-tasks/features/run --backend ljos "${files[@]}"
