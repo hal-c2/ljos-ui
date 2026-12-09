@@ -1393,7 +1393,6 @@ fn tool(name: &str, in_sdk: &str) -> anyhow::Result<PathBuf> {
         })
 }
 
-/// Gradle: `GRADLE`, else on `PATH`.
 /// `path` as it is if it is absolute, else read against `cwd`.
 fn absolute_from(cwd: &Path, path: &Path) -> PathBuf {
     if path.is_absolute() {
@@ -1403,6 +1402,7 @@ fn absolute_from(cwd: &Path, path: &Path) -> PathBuf {
     }
 }
 
+/// Gradle: `GRADLE`, else on `PATH`.
 fn gradle() -> anyhow::Result<PathBuf> {
     if let Some(g) = std::env::var_os("GRADLE").filter(|g| !g.is_empty()) {
         return Ok(PathBuf::from(g));
