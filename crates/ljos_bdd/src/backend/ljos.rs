@@ -283,6 +283,7 @@ enum HostSetting {
     /// application font.
     Font(ljos_engine::Font),
     Network(ljos_platform::NetworkStatus),
+    ApplicationState(ljos_controls::ApplicationState),
     /// The application palette's link colour, as a host sets it.
     LinkColour(ljos_engine::Color),
     NoExternalDrops,
@@ -318,6 +319,9 @@ fn apply(engine: &Engine, said: HostSetting) {
         HostSetting::Desktop(report) => ljos_quick::report_system_prefs(engine, report),
         HostSetting::Font(font) => ljos_controls::set_application_font(engine, Some(&font)),
         HostSetting::Network(status) => ljos_platform::report_network_status(engine, status),
+        HostSetting::ApplicationState(state) => {
+            ljos_controls::WindowSystem::of(engine).set_application_state(engine, state)
+        }
         HostSetting::LinkColour(link) => {
             let palette = ljos_quick::application_palette(engine).with_link(link);
             ljos_quick::set_application_palette(engine, palette)
@@ -475,7 +479,7 @@ impl LjosBackend {
         ljos_compiler::add_linked_styles(ljos_styles::style_names());
         // Opt-in modules a scenario may import (QtQml.XmlListModel,
         // Qt.labs.folderlistmodel, Qt.labs.lottieqt, QtPositioning,
-        // QtMultimedia, QtQuick.LocalStorage, QtWebEngine).
+        // QtMultimedia, QtQuick.LocalStorage, QtWebEngine, QtWebSockets).
         // Sound goes nowhere: the clock is virtual.
         ljos_xml::register(&engine);
         ljos_jsonmodel::register(&engine);
@@ -485,6 +489,7 @@ impl LjosBackend {
         ljos_timeline::register(&engine);
         ljos_folderlistmodel::register(&engine);
         ljos_positioning::register(&engine);
+        ljos_websockets::register(&engine);
         ljos_media::register(&engine);
         ljos_media::use_null_audio(&engine);
         ljos_webengine::register(&engine);
@@ -724,6 +729,7 @@ pub(super) fn oracle() -> ljos::dev::EngineOracle {
                 ljos_timeline::register(&snapshot);
                 ljos_folderlistmodel::register(&snapshot);
                 ljos_positioning::register(&snapshot);
+                ljos_websockets::register(&snapshot);
                 ljos_media::register(&snapshot);
                 ljos_webengine::register(&snapshot);
                 ljos_webrtc::register(&snapshot);

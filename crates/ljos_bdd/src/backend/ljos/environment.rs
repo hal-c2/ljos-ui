@@ -269,6 +269,10 @@ impl Environment for LjosBackend {
         self.apply_or_queue(HostSetting::Network(status))
     }
 
+    fn application_state(&mut self, state: ljos_controls::ApplicationState) -> Result<()> {
+        self.apply_or_queue(HostSetting::ApplicationState(state))
+    }
+
     fn link_colour(&mut self, colour: &str) -> Result<()> {
         let colour = ljos_engine::Color::parse(colour)
             .ok_or_else(|| failed(format!("{colour:?} is not a colour")))?;

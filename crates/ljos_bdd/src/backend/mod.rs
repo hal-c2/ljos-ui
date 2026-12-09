@@ -986,6 +986,12 @@ pub trait Environment: Backend {
         Err(BackendError::NotImplemented("the system's network"))
     }
 
+    /// The system says whether the application is shown, and in front:
+    /// `Qt.application.state`, and Ljos.Lifecycle with it.
+    fn application_state(&mut self, _state: ljos_controls::ApplicationState) -> Result<()> {
+        Err(BackendError::NotImplemented("the application's state"))
+    }
+
     /// A host sets the application palette's link colour, which QML cannot
     /// write: before anything is loaded, what it starts with.
     fn link_colour(&mut self, _colour: &str) -> Result<()> {
