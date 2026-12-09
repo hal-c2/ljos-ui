@@ -111,3 +111,41 @@ Feature: Positioners and layouts under a hidden ancestor
     Scenario: A GridLayout gives the hidden child no cell
       Then the property "implicitWidth" of "gridLayout" is 25
       And the property "implicitHeight" of "gridLayout" is 10
+
+  Rule: A child hidden while its positioner is out of sight is left out once shown
+
+    Background:
+      Given the QML:
+        """qml
+        import QtQuick
+        import QtQuick.Layouts
+        Item {
+          Item { objectName: "box"
+            Row { objectName: "row"
+              Rectangle { objectName: "rowKid"; width: 20; height: 10 }
+              Rectangle { width: 5; height: 10 }
+            }
+            Column { objectName: "column"
+              Rectangle { objectName: "columnKid"; width: 10; height: 20 }
+              Rectangle { width: 10; height: 5 }
+            }
+            RowLayout { objectName: "rowLayout"; spacing: 0
+              Rectangle { objectName: "layoutKid"; implicitWidth: 20; implicitHeight: 10 }
+              Rectangle { implicitWidth: 5; implicitHeight: 10 }
+            }
+          }
+        }
+        """
+      When 100 milliseconds pass
+      And the property "visible" of "box" is set to false
+      And 100 milliseconds pass
+
+    Scenario: Hidden under a hidden ancestor, a child takes no room once the ancestor is shown
+      When the property "visible" of "rowKid" is set to false
+      And the property "visible" of "columnKid" is set to false
+      And the property "visible" of "layoutKid" is set to false
+      And the property "visible" of "box" is set to true
+      And 100 milliseconds pass
+      Then the property "implicitWidth" of "row" is 5
+      And the property "implicitHeight" of "column" is 5
+      And the property "implicitWidth" of "rowLayout" is 5
