@@ -1995,6 +1995,11 @@ impl Engine {
         v: Value,
         how: WriteKind,
     ) -> Result<(), EngineError> {
+        // Assigning to a list whose entries its hook places (`data`) is
+        // emptying it and appending each, as in Qt.
+        if how == WriteKind::Imperative && self.list_appends_through_hook(obj, prop) {
+            return self.assign_hooked_list(obj, prop, &v);
+        }
         self.write_impl(obj, prop, v, how, false)
     }
 

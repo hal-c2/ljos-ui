@@ -2655,6 +2655,27 @@ impl Engine {
         // A `var` holds the array the expression gives, not a copy of it.
         let kept = matches!(hint, TypeTag::Var);
         let (obj, prop) = (t.obj, t.prop);
+        if self.list_appends_through_hook(obj, prop) {
+            // What such a list holds is what its hook made of each entry
+            // (`data: root.things` makes each item a child), not the
+            // value given: each run gives the list again, entry by entry,
+            // as assigning to a list property does in Qt.
+            let r = self.bind_list(obj, prop, move |e| {
+                let (i, expr) = code.get();
+                e.run_binding(obj, prop, || {
+                    e.eval_expr_as(&i, expr, &hint, &[], false, kept)
+                })
+            });
+            if let Err(e) = r {
+                self.warn(format!(
+                    "{}:{}:{}: {e}",
+                    inst.url(),
+                    b.span.line,
+                    b.span.column
+                ));
+            }
+            return;
+        }
         let r = self.bind_fallible(t.obj, t.prop, move |e| {
             let (i, expr) = code.get();
             e.run_binding(obj, prop, || {
