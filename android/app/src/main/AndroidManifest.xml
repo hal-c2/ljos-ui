@@ -22,6 +22,10 @@
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
+            <!-- A link of each scheme the package's
+                 [package.metadata.ljos.android] schemes names opens the
+                 application at it, from anywhere on the phone. -->
+            @LINKS@
         </activity>
         <!-- A picture the application copies is on the clipboard as a
              content URI of this provider, which lends it to whoever
