@@ -2536,35 +2536,37 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
 
     /// `Object.assign(target, ...sources)`: the target, which it writes.
     /// The fields the sources give are written, so one the target declares
-    /// readonly is `ts-readonly`, and a readonly array is written at all
-    /// (docs/DIALECT.md §4.27, §5.1). DECISION: a source the checker reads
-    /// no fields of (`unknown`, a class instance) is let by, as lib's
-    /// `assign` checks none.
+    /// readonly is `ts-readonly`, and so is a readonly array that a source
+    /// writes anything to (docs/DIALECT.md §4.27, §5.1). DECISION: a
+    /// source the checker reads no fields of (`unknown`, a class instance)
+    /// is let by, as lib's `assign` checks none.
     fn object_assign(&mut self, call: &CallExpression<'a>) -> Ty {
-        let mut target = Ty::ERROR;
+        // The target is lib's `target: {}`, as `values`' argument is; the
+        // sources are read, not held to a type.
+        let (head, sources) = call.arguments.split_at(call.arguments.len().min(1));
+        let target = self.object_argument("target", head, call.span);
         let mut written: Vec<Box<str>> = Vec::new();
-        for (at, argument) in call.arguments.iter().enumerate() {
+        // Whether a source writes anything: one with fields, or an array,
+        // whose length its type does not say.
+        let mut writes = false;
+        for argument in sources {
             let ty = self.argument(argument, None);
-            if at == 0 {
-                target = ty;
-                continue;
-            }
             for part in self.arena.members(ty) {
-                if let Kind::Record(fields) = self.arena.kind(part) {
-                    written.extend(fields.iter().map(|field| field.name.clone()));
+                match self.arena.kind(part) {
+                    Kind::Record(fields) => {
+                        writes |= !fields.is_empty();
+                        written.extend(fields.iter().map(|field| field.name.clone()));
+                    }
+                    Kind::Array { .. } => writes = true,
+                    _ => {}
                 }
             }
         }
-        let Some(first) = call.arguments.first() else {
-            self.report(
-                Code::TsAssignType,
-                "this call needs 1 arguments, and is given 0".to_string(),
-                call.span,
-            );
+        let Some(first) = head.first() else {
             return Ty::ERROR;
         };
         let parts = self.arena.members(target);
-        let array = call.arguments.len() > 1
+        let array = writes
             && parts
                 .iter()
                 .any(|&part| matches!(self.arena.kind(part), Kind::Array { readonly: true, .. }));
@@ -2596,10 +2598,16 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
     /// The one argument of `Object.values`, `entries` or `freeze`, checked
     /// to be an object, as lib's `o: {}` is.
     fn one_object_argument(&mut self, call: &CallExpression<'a>) -> Ty {
+        self.object_argument("o", &call.arguments, call.span)
+    }
+
+    /// `arguments`, which should be one object, lib's `name: {}`: what it
+    /// is, or an error when it is missing or nullish.
+    fn object_argument(&mut self, name: &str, arguments: &[Argument<'a>], span: Span) -> Ty {
         let f = self.arena.function(Sig {
             generics: Box::new([]),
             params: Box::new([Param {
-                name: "o".into(),
+                name: name.into(),
                 ty: Ty::NON_NULLISH,
                 optional: false,
                 written: None,
@@ -2608,7 +2616,7 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
             ret: Ty::VOID,
             guard: None,
         });
-        let (_, given) = self.apply_with(f, &call.arguments, call.span);
+        let (_, given) = self.apply_with(f, arguments, span);
         given.first().copied().unwrap_or(Ty::ERROR)
     }
 

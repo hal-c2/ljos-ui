@@ -514,6 +514,42 @@ Feature: `.lts` modules hold the new syntax, and `.ts` modules stay TypeScript
       ljos: 1 errors
       """
 
+  # Object.assign's target is lib's `target: {}`, so a nullish one is reported; a frozen array is
+  # reported only when a source writes something to it.
+  Scenario: Object.assign needs an object to write, and a frozen array only a source that writes
+    Given the file "rows.lts":
+      """ts
+      export function nothing(): void {
+        Object.assign(undefined, { a: 1 })
+      }
+      export function empty(): void {
+        Object.assign(Object.freeze([1, 2]), {})
+      }
+      export function items(): void {
+        Object.assign(Object.freeze([1, 2]), [3])
+      }
+      """
+    And the file "Rows.ljos":
+      """ljos
+      import Ljos.Ui
+      import "rows.lts" as Rows
+      Item {
+        Component.onCompleted: Rows.empty()
+      }
+      """
+    And the file "tsconfig.json":
+      """json
+      { "extends": "./.ljos/tsconfig.base.json" }
+      """
+    When the files are checked
+    Then the check reports:
+      """
+      rows.lts:2:23: error: `target` is an unknown value that is not null or undefined; this gives it undefined [ts-assign-type]
+      rows.lts:8:23: error: `Object.assign` writes `Object.freeze([1, 2])`, which is a readonly number[]: build a new array rather than change it [ts-readonly]
+      2 files, 2 errors, 0 warnings
+      ljos: 2 errors
+      """
+
   Scenario: An `.lts` module's Object.entries and Object.assign run
     Given the file "rows.lts":
       """ts
