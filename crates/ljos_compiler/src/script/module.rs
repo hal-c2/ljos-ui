@@ -97,6 +97,17 @@ pub(crate) fn source_type() -> SourceType {
     SourceType::ts().with_module(true)
 }
 
+/// The parsing the module at `key` is read with: an `.mjs` file is plain
+/// JavaScript, where `a < b > (c)` compares and a type annotation is an
+/// error, so it is not read as TypeScript.
+fn source_type_of(key: &str) -> SourceType {
+    if key.ends_with(".mjs") {
+        SourceType::mjs()
+    } else {
+        source_type()
+    }
+}
+
 /// `source`, the text of the module at `key`, erased: an `.lts` module's
 /// desugared first. What is found in it is at `source`'s offsets.
 pub(crate) fn erase(key: &str, source: &str) -> Erased {
@@ -131,7 +142,7 @@ pub(crate) fn erase_text(key: &str, source: &str) -> Erased {
 /// hands over under that name as their key.
 pub(crate) fn erase_with(key: &str, source: &str, bare: &[&str]) -> Erased {
     let allocator = Allocator::default();
-    let parsed = Parser::new(&allocator, source, source_type()).parse();
+    let parsed = Parser::new(&allocator, source, source_type_of(key)).parse();
     if let Some(error) = parsed.diagnostics.first() {
         let at = error.labels.first().map_or(0, |label| label.offset());
         return Erased {
@@ -855,6 +866,27 @@ mod tests {
 
     fn erased(source: &str) -> Erased {
         erase("logic/filter.ts", source)
+    }
+
+    #[test]
+    fn an_mjs_module_is_read_as_javascript() {
+        // In TypeScript `a < b > (c)` is a call with a type argument; in
+        // JavaScript it is two comparisons, and erasing must keep them.
+        let source = "export const f = (a, b, c) => a < b > (c)\n";
+        let out = erase("logic/compare.mjs", source);
+        assert!(out.faults.is_empty(), "{:?}", out.faults);
+        assert!(out.text.ends_with("=> a < b > (c)\n"), "{:?}", out.text);
+    }
+
+    #[test]
+    fn typescript_in_an_mjs_module_is_a_fault() {
+        let out = erase("logic/typed.mjs", "export const n: number = 1\n");
+        assert_eq!(out.faults.len(), 1, "{:?}", out.faults);
+        assert!(
+            erase("logic/typed.ts", "export const n: number = 1\n")
+                .faults
+                .is_empty()
+        );
     }
 
     #[test]
