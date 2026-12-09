@@ -783,6 +783,13 @@ pub trait Input: Backend {
         Err(BackendError::NotImplemented("typing text"))
     }
 
+    /// The keys of `chord` pressed and let go, typing `text`: a character
+    /// a layout composes with modifiers, as AltGr+Q types `@` on an
+    /// Icelandic keyboard, which some systems report as Ctrl+Alt.
+    fn type_chord(&mut self, _chord: &str, _text: &str) -> Result<()> {
+        Err(BackendError::NotImplemented("a chord that types"))
+    }
+
     /// A click of `button` at one place: down and up, with nothing between.
     fn click_button(&mut self, _button: OtherButton, _x: f64, _y: f64) -> Result<()> {
         Err(BackendError::NotImplemented("a click of another button"))

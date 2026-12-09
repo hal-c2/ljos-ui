@@ -275,6 +275,7 @@ setter tries to write `depth` and logs the error it gets.
 | `When an assistive technology replaces the selection of the "role" named "name" with "text"` | a screen reader types over the selection (`@ljos-only`) |
 | `When an assistive technology sets the text of the "role" named "name" to "text"` | a screen reader types over the whole text (`@ljos-only`) |
 | `When the user presses "chord"` | press and release a key chord: `"Ctrl+S"`, `"Shift+Tab"`, `"Return"`, `"A"` (key names as in a `Shortcut` sequence) |
+| `When the user presses "chord", which types "text"` | press and release a chord that types a character the layout composes: `"Ctrl+Alt+Q", which types "@"`, AltGr as Windows reports it (`@ljos-only`) |
 | `When the user holds down "chord" until it repeats N times` | one press, `N` auto-repeated presses, one release |
 | `When the user keeps "chord" down` / `the user lets go of "chord"` | the press without its release, and the release, so time can pass between (`@ljos-only`) |
 | `When the window loses focus` / `When the window gains focus` | another window takes the keyboard, or gives it back; on `@desktop`, another client's window takes the compositor's focus, and the window gets it back |
