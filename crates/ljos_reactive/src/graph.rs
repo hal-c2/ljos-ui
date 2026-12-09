@@ -2978,6 +2978,31 @@ impl<V: Clone + 'static> Graph<V> {
         Some(p)
     }
 
+    /// The value a property was given under the covers and holds on top of
+    /// it ([`Graph::push_cover`]): the layer an imperative write goes to,
+    /// which nothing reads until they come off. `None` when nothing covers
+    /// the property, and when that layer is a binding, which does not run
+    /// while it is covered and so keeps no value of its own.
+    pub fn covered_value(&self, n: NodeId) -> Option<V> {
+        let g = self.inner.borrow();
+        let Kind::Property(p) = &g.nodes.get(n)?.kind else {
+            return None;
+        };
+        let covering = |layer: &Layer<V>| layer.cover || layer.hold;
+        if !p.overrides.last().is_some_and(covering) {
+            return None;
+        }
+        // The same layer `Prop::written_mut` gives a write.
+        let own = match p.overrides.iter().rposition(|layer| !covering(layer)) {
+            Some(idx) => &p.overrides[idx],
+            None => &p.base,
+        };
+        match &own.content {
+            Content::Value(v) => v.clone(),
+            Content::Binding(_) => None,
+        }
+    }
+
     /// Provenance of the base layer, ignoring overrides and animation. Hot
     /// reload uses it to tell assigned state from bound state.
     pub fn base_provenance(&self, n: NodeId) -> Option<Provenance> {

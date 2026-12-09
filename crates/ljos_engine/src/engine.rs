@@ -3213,6 +3213,16 @@ impl Engine {
         node.is_some_and(|n| self.inner.graph.base_provenance(n) == Some(Provenance::Bound))
     }
 
+    /// The value `prop` was given under the covers on it
+    /// ([`Engine::push_cover`]), unseen until they come off; `None` when
+    /// nothing covers it, or it is bound there (a covered binding does not
+    /// run). Not a tracked read: writing under a cover tells nothing.
+    pub fn covered_value(&self, obj: ObjectId, prop: PropIndex) -> Option<Value> {
+        let (obj, prop) = self.redirect(obj, prop);
+        let n = self.node_if_any(obj, prop)?;
+        self.inner.graph.covered_value(n)
+    }
+
     /// Whether the property's binding ran again for the change that is
     /// still spreading. Qt evaluates such a binding after what the change
     /// did natively, so its value has the last word over a native reset.

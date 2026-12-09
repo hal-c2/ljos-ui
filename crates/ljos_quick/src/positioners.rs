@@ -12,7 +12,7 @@
 //! have no width or height are left out, as the Qt docs say. The rules are
 //! pinned by `features/layouts/{positioners,flow,grid,positioner-attached}`.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 
 use ljos_engine::{
     Cx, Engine, EngineError, LjosObject, LjosType, LogLevel, MetaRef, ObjectId, PropIndex, Value,
@@ -23,7 +23,6 @@ use crate::enums::{EnumTable, align, layout_direction};
 use crate::item::{Item, is_a, is_unset, num, size_follows_implicit, write_computed, write_placed};
 use crate::mirroring::mirrored;
 use crate::repeater::Repeater;
-use crate::scene::SCENE_CATEGORY;
 use crate::tree::child_items;
 
 /// `Grid.flow` and `Flow.flow`.
@@ -56,8 +55,6 @@ pub struct Row {
     /// `layoutDirection`, the other way round under `LayoutMirroring`.
     #[ljos(notify, readonly, enumeration = "Qt.LayoutDirection")]
     pub effective_layout_direction: i32,
-    #[ljos(skip)]
-    hidden: Hidden,
     /// The children it last positioned, in order: what a `Positioner`
     /// object made later is told.
     #[ljos(skip)]
@@ -95,8 +92,6 @@ pub struct Column {
     pub top_padding: f64,
     #[ljos(notify, reset = ljos_engine::Reset::Follow(all_padding))]
     pub bottom_padding: f64,
-    #[ljos(skip)]
-    hidden: Hidden,
     /// The children it last positioned, in order: what a `Positioner`
     /// object made later is told.
     #[ljos(skip)]
@@ -164,8 +159,6 @@ pub struct Grid {
     pub top_padding: f64,
     #[ljos(notify, reset = ljos_engine::Reset::Follow(all_padding))]
     pub bottom_padding: f64,
-    #[ljos(skip)]
-    hidden: Hidden,
     /// The children it last positioned, in order: what a `Positioner`
     /// object made later is told.
     #[ljos(skip)]
@@ -203,7 +196,6 @@ impl Default for Grid {
             right_padding: 0.0,
             top_padding: 0.0,
             bottom_padding: 0.0,
-            hidden: Hidden::default(),
             placed: Vec::new(),
             populate: None,
             add: None,
@@ -239,8 +231,6 @@ pub struct Flow {
     pub top_padding: f64,
     #[ljos(notify, reset = ljos_engine::Reset::Follow(all_padding))]
     pub bottom_padding: f64,
-    #[ljos(skip)]
-    hidden: Hidden,
     /// The children it last positioned, in order: what a `Positioner`
     /// object made later is told.
     #[ljos(skip)]
@@ -417,40 +407,14 @@ pub(crate) fn which(engine: &Engine, obj: ObjectId) -> Option<Which> {
     }
 }
 
-/// The children a positioner or layout last saw hidden by themselves.
-///
-/// Qt leaves out a child whose own `visible` is false, while a child that
-/// is hidden only because the positioner is keeps its place. Ljós can read
-/// the effective value only ([`Item`]), so the own one is remembered from
-/// when the positioner was last visible. A positioner that was never
-/// visible takes all its children to be.
-#[derive(Debug, Default)]
-pub(crate) struct Hidden(HashSet<ObjectId>);
-
-impl Hidden {
-    /// Whether each of `children` counts as visible.
-    pub(crate) fn update(
-        &mut self,
-        engine: &Engine,
-        parent: ObjectId,
-        children: &[ObjectId],
-    ) -> Vec<bool> {
-        if engine.read(parent, Item::VISIBLE.index).to_boolean() {
-            self.0.clear();
-            children
-                .iter()
-                .map(|c| {
-                    let visible = engine.read(*c, Item::VISIBLE.index).to_boolean();
-                    if !visible {
-                        self.0.insert(*c);
-                    }
-                    visible
-                })
-                .collect()
-        } else {
-            children.iter().map(|c| !self.0.contains(c)).collect()
-        }
-    }
+/// Whether each of `children` takes room in a positioner or a layout: Qt
+/// leaves out a child whose own `visible` is false, while one hidden only
+/// because an ancestor is (the positioner too) keeps its place.
+pub(crate) fn takes_room(engine: &Engine, children: &[ObjectId]) -> Vec<bool> {
+    children
+        .iter()
+        .map(|c| crate::scene::own_visible(engine, *c))
+        .collect()
 }
 
 /// What a Row or a Column remembers of the coordinate it does not place
@@ -596,24 +560,6 @@ fn with_placed<R>(
         Which::Flow => engine.with_mut(obj, |p: &mut Flow| f(&mut p.placed)),
     }
     .ok()
-}
-
-/// Swaps the positioner's memory with `with`: the memory is taken out
-/// while the engine is read, and put back after.
-fn swap_hidden(engine: &Engine, obj: ObjectId, which: Which, with: &mut Hidden) {
-    let r = match which {
-        Which::Row => engine.with_mut(obj, |p: &mut Row| std::mem::swap(&mut p.hidden, with)),
-        Which::Column => engine.with_mut(obj, |p: &mut Column| std::mem::swap(&mut p.hidden, with)),
-        Which::Grid => engine.with_mut(obj, |p: &mut Grid| std::mem::swap(&mut p.hidden, with)),
-        Which::Flow => engine.with_mut(obj, |p: &mut Flow| std::mem::swap(&mut p.hidden, with)),
-    };
-    if let Err(err) = r {
-        engine.log(
-            LogLevel::Warning,
-            SCENE_CATEGORY,
-            format!("positioner: {err}"),
-        );
-    }
 }
 
 struct Props {
@@ -787,8 +733,6 @@ pub(crate) fn track(engine: &Engine, obj: ObjectId, which: Which) {
     for i in [p.spacing, p.padding, p.left, p.right, p.top, p.bottom] {
         engine.read(obj, i);
     }
-    // Which children count depends on it (`Hidden`).
-    engine.read(obj, Item::VISIBLE.index);
     let rtl = reversed(engine, obj, &p);
     // The positioner's own size matters only where children are placed
     // from the far edge or wrap at it.
@@ -865,10 +809,7 @@ fn run(engine: &Engine, obj: ObjectId, which: Which, completing: bool) -> Result
     let spacing = num(engine, obj, p.spacing);
     let rtl = reversed(engine, obj, &p);
     let children = child_items(engine, obj);
-    let mut hidden = Hidden::default();
-    swap_hidden(engine, obj, which, &mut hidden);
-    let visible = hidden.update(engine, obj, &children);
-    swap_hidden(engine, obj, which, &mut hidden);
+    let visible = takes_room(engine, &children);
     let shown: Vec<Kid> = children
         .iter()
         .zip(visible)
