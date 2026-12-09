@@ -161,6 +161,10 @@ pub struct BackdropEffect {
     /// How wide the tone curve's knee is, on the luma.
     #[ljos(notify)]
     pub tone_width: f64,
+    /// 0..1: how much of the tone curve's scale the chroma takes; 1
+    /// scales the channels as the luma, less keeps a bright colour vivid.
+    #[ljos(notify)]
+    pub tone_chroma: f64,
     /// 0..1: how much of the sharp picture beneath shows, mixed with the
     /// blurred one; 1 shows it sharp.
     #[ljos(notify)]
@@ -247,6 +251,7 @@ impl Default for BackdropEffect {
             // ljos_render::TONE_WIDTH, written out: widened from f32 it
             // would read back in QML as 0.20000000298.
             tone_width: 0.2,
+            tone_chroma: 1.0,
             clarity: 0.0,
             contrast_fill: Color::TRANSPARENT,
             rim_spike: 0.0,
@@ -374,6 +379,7 @@ fn material(e: &Engine, obj: ObjectId) -> Material {
         spill: n(B::SPILL.index).clamp(0.0, 1.0),
         spill_width: n(B::SPILL_WIDTH.index).max(0.0),
         tone_width: n(B::TONE_WIDTH.index).max(0.0),
+        tone_chroma: n(B::TONE_CHROMA.index).clamp(0.0, 1.0),
         clarity: n(B::CLARITY.index).clamp(0.0, 1.0),
         contrast_fill: to_rgba(color(e, obj, B::CONTRAST_FILL.index)),
         rim_spike: n(B::RIM_SPIKE.index).clamp(0.0, 1.0),

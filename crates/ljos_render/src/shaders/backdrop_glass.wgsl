@@ -52,6 +52,8 @@ struct Glass {
     // rim spike, its width (device px), the sharp picture's tap spread
     // (device px), the lens's fall-off.
     params6: vec4<f32>,
+    // the chroma's share of the tone curve's scale (`Material::tone_chroma`).
+    params7: vec4<f32>,
     // highlight centre x, y (item units), its radius (item units), border
     // width (device px).
     highlight: vec4<f32>,
@@ -274,7 +276,9 @@ fn colour(c_in: vec3<f32>) -> vec3<f32> {
     if (glass.params4.w < 1.0) {
         let lc = luma(c);
         if (lc > 0.0) {
-            c = c * (tone(lc) / lc);
+            let k = tone(lc) / lc;
+            let kc = pow(k, glass.params7.x);
+            c = vec3<f32>(lc * k) + (c - vec3<f32>(lc)) * kc;
         }
     }
     // No clamp to white before the fill, as `backdrop::colour` says why.

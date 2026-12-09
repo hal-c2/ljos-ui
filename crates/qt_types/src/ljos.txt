@@ -13319,6 +13319,7 @@ module QtQuick.Effects
 		prop spill QtQml.real named
 		prop spillWidth QtQml.real named
 		prop toneWidth QtQml.real named
+		prop toneChroma QtQml.real named
 		prop clarity QtQml.real named
 		prop contrastFill QtQuick.color named
 		prop rimSpike QtQml.real named
@@ -13364,6 +13365,7 @@ module QtQuick.Effects
 		signal spillChanged
 		signal spillWidthChanged
 		signal toneWidthChanged
+		signal toneChromaChanged
 		signal clarityChanged
 		signal contrastFillChanged
 		signal rimSpikeChanged

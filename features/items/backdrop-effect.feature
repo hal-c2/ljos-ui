@@ -254,6 +254,27 @@ Feature: BackdropEffect
       When 100 milliseconds pass
       Then the pixel at 100, 100 of the window is within 2 of "#42db42"
 
+    Scenario: The tone curve can leave a colour its chroma
+      # toneChroma is how much of the tone curve's scale the chroma takes.
+      # #cc6666 has a Rec. 601 luma of 0.5196; a knee at 0 and a slope of
+      # 0.5 halve it to 0.2598. At toneChroma 1 every channel is halved,
+      # #663333; at 0 the chroma is kept, 0.2598 + (c - 0.5196): #8a2424.
+      # Apple's light Clear glass keeps a bright colour's chroma (Mac
+      # round 10's hue sweep, #1146).
+      Given the QML:
+        """ljos
+        import Ljos.Ui
+        Rectangle {
+          width: 200; height: 200; fill: "#cc6666"
+          BackdropEffect {
+            x: 50; y: 50; width: 100; height: 100
+            toneKnee: 0; toneSlope: 0.5; toneWidth: 0.01; toneChroma: 0
+          }
+        }
+        """
+      When 100 milliseconds pass
+      Then the pixel at 100, 100 of the window is within 2 of "#8a2424"
+
     Scenario: A lens profile reshapes the fall-off across the band
       # lensProfile multiplies the bend by a spline through its knots,
       # spread evenly from the outline to the band's inner side: fitted
