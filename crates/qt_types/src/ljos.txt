@@ -1157,6 +1157,7 @@ module Ljos.Controls.LiquidGlass
 		prop edgeAmount QtQml.real named readonly
 		prop lensingAmount QtQml.real named readonly
 		prop lensFalloffAmount QtQml.real named readonly
+		prop lensProfileAmount QtQml.real named list readonly
 		prop spillAmount QtQml.real named readonly
 		prop spillWidthAmount QtQml.real named readonly
 		prop dispersionAmount QtQml.real named readonly
@@ -1211,6 +1212,7 @@ module Ljos.Controls.LiquidGlass
 		signal edgeAmountChanged
 		signal lensingAmountChanged
 		signal lensFalloffAmountChanged
+		signal lensProfileAmountChanged
 		signal spillAmountChanged
 		signal spillWidthAmountChanged
 		signal dispersionAmountChanged
@@ -1235,6 +1237,7 @@ module Ljos.Controls.LiquidGlass
 		prop tintedLook QtQml.int named readonly
 		prop blurTailScale QtQml.real named readonly
 		prop lensFalloff QtQml.real named readonly
+		prop lensProfile QtQml.real named list readonly
 		prop spillLight QtQml.real named readonly
 		prop spillDark QtQml.real named readonly
 		prop spillLightTinted QtQml.real named readonly
@@ -1279,6 +1282,7 @@ module Ljos.Controls.LiquidGlass
 		signal tintedLookChanged
 		signal blurTailScaleChanged
 		signal lensFalloffChanged
+		signal lensProfileChanged
 		signal spillLightChanged
 		signal spillDarkChanged
 		signal spillLightTintedChanged
@@ -13298,6 +13302,7 @@ module QtQuick.Effects
 		prop lensing QtQml.real named
 		prop edge QtQml.real named
 		prop lensFalloff QtQml.real named
+		prop lensProfile QtQml.var named list
 		prop dispersion QtQml.real named
 		prop rim QtQml.real named
 		prop rimWidth QtQml.real named
@@ -13341,6 +13346,7 @@ module QtQuick.Effects
 		signal lensingChanged
 		signal edgeChanged
 		signal lensFalloffChanged
+		signal lensProfileChanged
 		signal dispersionChanged
 		signal rimChanged
 		signal rimWidthChanged

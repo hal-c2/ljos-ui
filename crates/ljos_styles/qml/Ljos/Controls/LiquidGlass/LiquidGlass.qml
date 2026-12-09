@@ -157,23 +157,36 @@ QtObject {
     // DECISION: the band is 0.23 of the shorter side up to 12 points;
     // larger glass was not measured, its blur hides the stripes it would
     // be measured on.
+    // Round 9 fitted the shape across the band on the container's 100 by
+    // 44 capsules at 2x, whose ends' rings sat off Apple's: a band of
+    // 0.25 of the side, a lens of -1.23 times it, and the square's
+    // fall-off reshaped (lensProfile) half as strong again at the outline
+    // and 0.85 of it past mid-band, which takes the ends from 16.9 levels
+    // RMS of Apple's to 11.1.
     function edgeFor(width: real, height: real): real {
-        return Math.min(12, Math.min(width, height) * 0.23)
+        return Math.min(12, Math.min(width, height) * 0.25)
     }
     // Negative: the lens reads inward (BackdropEffect.lensing).
     function lensingFor(width: real, height: real): real {
-        return -1.25 * edgeFor(width, height)
+        return -1.23 * edgeFor(width, height)
     }
     // How fast the regular lens fades across its band
     // (BackdropEffect.lensFalloff): it bends the whole band.
     readonly property real lensFalloff: 2
+    readonly property list<real> lensProfile: [1.45, 1, 0.925, 0.85, 0.85, 1]
     // `.clear` glass folds the picture at its rim (round 6 #2). Apple's
     // 140 by 100 shows what lies 42 points in at 1 point in, 34 at 2.5,
     // 26 at 4.7, 18 at 10 and again at 17.5, 22 at 22 and 26 at 26: the
     // picture turns back on itself 13 points in and is as it is from 21.
     // A bend of -L (1 - d/E)^k fits it within 0.7 of a point with L 47.2,
-    // E 34.8 and k 5.4. The compressed stripes at the fold are the thin
-    // dark outline; there is no line of its own.
+    // E 34.8 and k 5.4, but leaves a point of bend past 17 points in,
+    // where Apple's has none: the stripes there sat a point off and the
+    // band read 34 levels RMS from Apple's at 2x. Round 9 fitted a
+    // profile on it (BackdropEffect.lensProfile, at sixths of the band):
+    // the power as it is to 0.4 of the band, nothing from 0.6, which takes
+    // the band to 12.4 and every stripe crossing within 0.16 of a point.
+    // The compressed stripes at the fold are the thin dark outline; there
+    // is no line of its own.
     // DECISION: the band and the bend scale with the shorter side as the
     // regular lens's do; only the 140 by 100 glass was measured.
     function clearEdgeFor(width: real, height: real): real {
@@ -341,7 +354,8 @@ QtObject {
     // read 32 at the outline as in the middle, so no light spills in.
     readonly property var clearVariant: ({
         brightness: [0.125, 0.104], toneSlope: [0.953, 1], blur: 4.5,
-        edge: 0.348, lensing: -1.357, lensFalloff: 5.4, spill: 0
+        edge: 0.348, lensing: -1.357, lensFalloff: 5.4, spill: 0,
+        lensProfile: [1, 1, 1, -0.05, 0.1, 1]
     })
     // The rim line (§10.4): a point wide, lit from above and as brightly
     // below, so the top and bottom edges show it and the sides do not.

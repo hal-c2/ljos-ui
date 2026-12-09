@@ -400,8 +400,9 @@ Feature: Liquid Glass in the macOS and iOS styles
     Scenario Outline: The lens and the light spilled in follow the shorter side
       # Apple's capsule ends magnify: a stripe under a 44-point one moves
       # 12 points at 0.75 in and 1.4 at 6.75, under a 24-point one 3.25 at
-      # 1.75; a band of 0.23 of the side up to 12, bending by -1.25 of it,
-      # fits both. The light beyond the edge spills 0.168 of the side in over light
+      # 1.75; a band of 0.25 of the side up to 12, bending by -1.23 of it,
+      # fits both and the container's capsule ends at 2x (Mac round 9).
+      # The light beyond the edge spills 0.168 of the side in over light
       # glass and 0.469 over dark, fitted on a 150-point glass with the
       # frost's tail (Mac round 9); Tinted spills over 0.2465 of the side
       # in light and 0.425 of it in dark.
@@ -428,9 +429,9 @@ Feature: Liquid Glass in the macOS and iOS styles
 
       Examples:
         | width | height | edge  | lensing | light | dark  | tintedLight | tinted |
-        | 64    | 24     | 5.52  | -6.9    | 4.03  | 11.26 | 5.92        | 10.2   |
-        | 168   | 44     | 10.12 | -12.65  | 7.39  | 20.64 | 10.85       | 18.7   |
-        | 200   | 150    | 12    | -15     | 25.2  | 70.35 | 36.98       | 63.75  |
+        | 64    | 24     | 6     | -7.38   | 4.03  | 11.26 | 5.92        | 10.2   |
+        | 168   | 44     | 11    | -13.53  | 7.39  | 20.64 | 10.85       | 18.7   |
+        | 200   | 150    | 12    | -14.76  | 25.2  | 70.35 | 36.98       | 63.75  |
 
     Scenario Outline: Light glass's rim spike is dimmer and reaches further than dark's
       # Apple's left edge at 2x, levels over the body on the three
@@ -765,9 +766,12 @@ Feature: Liquid Glass in the macOS and iOS styles
       # in, 26 at 4.7, 18 at 10 and again at 17.5, and is as it is from
       # 21: the picture turns back on itself 13 points in (round 6 #2). A
       # bend of -47.2 (1 - d/34.8)^5.4 fits it within 0.7 of a point: a
-      # band of 0.348 of the shorter side, a bend of 1.357 of it. Its
-      # darks read 32 at the outline as in the middle: no light spills
-      # in. The regular material keeps its band of 12 and fall-off of 2.
+      # band of 0.348 of the shorter side, a bend of 1.357 of it; a
+      # profile that ends the bend from 0.6 of the band in puts every
+      # stripe crossing at 2x within 0.16 of a point of Apple's (round 9).
+      # Its darks read 32 at the outline as in the middle: no light spills
+      # in. The regular material keeps its band of 12, its fall-off of 2
+      # and its own profile.
       Given the QML:
         """qml
         import QtQuick
@@ -781,12 +785,13 @@ Feature: Liquid Glass in the macOS and iOS styles
       And the property "lensingAmount" of "glass" is within 0.01 of <lensing>
       And the property "lensFalloffAmount" of "glass" is within 0.001 of <falloff>
       And the property "spillAmount" of "glass" is within 0.001 of <spill>
+      And the property "lensProfileAmount" of "glass" is <profile>
 
       Examples:
-        | clear | dark  | edge | lensing | falloff | spill |
-        | true  | false | 34.8 | -47.22  | 5.4     | 0     |
-        | true  | true  | 34.8 | -47.22  | 5.4     | 0     |
-        | false | false | 12   | -15     | 2       | 0.462 |
+        | clear | dark  | edge | lensing | falloff | spill | profile                        |
+        | true  | false | 34.8 | -47.22  | 5.4     | 0     | [1, 1, 1, -0.05, 0.1, 1]       |
+        | true  | true  | 34.8 | -47.22  | 5.4     | 0     | [1, 1, 1, -0.05, 0.1, 1]       |
+        | false | false | 12   | -14.76  | 2       | 0.462 | [1.45, 1, 0.925, 0.85, 0.85, 1] |
 
     Scenario Outline: Dark glass casts a darker, wider shadow
       # Apple's shadow is 1.1 times as blurred in dark mode over the same

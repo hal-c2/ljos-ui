@@ -424,15 +424,23 @@ How these values change:
   (DECISION). Rounding by the band's width (34.8), not a fitted radius
   (36 is best by 0.008), keeps it one rule for every size; glass whose
   corners are already as wide as its band (the capsules) is unchanged.
-  Round 8 should read the band RMS over x 230–262 about 33 (from 42),
-  the loops closed round the corners. Round 9 read 42.0 (1x, rows 55 to
-  105) and 41.9 on the right: the predicted gain did not show. Swept
-  about the fit, the band 0.345–0.38, the bend −1.30 to −1.50 and the
-  fall-off 4.5–6.5 all read 43 to 125, so the profile is at its best for
-  its form; the stripe crossings through the middle row are within a
-  point of Apple's (x 240.1, 247.4, 252.1 against 239.5, 246.4, 251.9),
-  the fold a point narrower on both sides. Still open: a profile of
-  another form.
+  Round 9 read 42.0 at 1x over x 230–262 (rows 55 to 105) and 41.9 on
+  the right, and swept about the fit (band 0.345–0.38, bend −1.30 to
+  −1.50, fall-off 4.5–6.5) no better: the form was at its best. Two
+  things changed. The kit draws Ljós at 2x as Apple's window is, which
+  alone reads 34.1 / 34.6. And the bend takes a fitted profile
+  (`lensProfile`, factors on the power at even steps across the band,
+  joined by a Catmull-Rom spline, in the CPU and WGSL paths): fitted on
+  the 2x picture, `.clear` keeps the power to 0.4 of the band and has
+  no bend from 0.6 (knots 1, 1, 1, −0.05, 0.1, 1), where the power left
+  a point of it. The band reads 12.4 / 13.5 and every stripe crossing
+  through the middle row is within 0.16 of a point of Apple's (x 240.1,
+  247.5, 252.1 against 240.1, 247.5, 252.0). The regular lens took the
+  same treatment on the container's 100 × 44 capsules, whose end rings
+  sat off Apple's: a band of 0.25 of the side (was 0.23), a bend of
+  −1.23 of it (−1.25), and the square reshaped half as strong again at
+  the outline and 0.85 of it past mid-band (1.45, 1, 0.925, 0.85, 0.85,
+  1); the ends read 11.1 levels RMS from Apple's, from 16.9.
   DECISION: the band scales with the shorter side; only the 140×100
   glass was measured. The regular material keeps its fall-off of 2: a
   one-dimensional simulation of Apple's regular capsules fits the

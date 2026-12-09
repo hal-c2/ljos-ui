@@ -166,6 +166,10 @@ pub struct Material {
     /// into a mirror image partway across the band, as SwiftUI's `.clear`
     /// glass does (docs/research/liquid-glass.md §10.2).
     pub lens_falloff: f32,
+    /// A fitted correction to the fall-off's shape: the bend is
+    /// multiplied by this spline across the band. Empty keeps the plain
+    /// power.
+    pub lens_profile: LensProfile,
     /// 0..1: how far apart red and blue are bent.
     pub dispersion: f32,
     /// 0..1: the light the rim adds to each channel where it is brightest,
@@ -249,6 +253,7 @@ impl Default for Material {
             lensing: 0.0,
             edge: 0.0,
             lens_falloff: LENS_FALLOFF,
+            lens_profile: LensProfile::default(),
             dispersion: 0.0,
             rim: 0.0,
             rim_width: 1.0,
@@ -650,7 +655,7 @@ pub fn blur_plan(sigma_px: f32) -> BlurPlan {
 pub struct GlassUniforms(pub Vec<f32>);
 
 /// Members before the shapes, each four floats.
-const HEAD_VEC4S: usize = 20;
+const HEAD_VEC4S: usize = 22;
 
 impl GlassUniforms {
     /// Bytes, little-endian, as a uniform buffer takes them.
@@ -822,8 +827,10 @@ pub fn glass_uniforms(op: &BackdropOp, place: &Placement) -> GlassUniforms {
         shadow_sides.clamp(0.0, 1.0),
     ]);
     v.extend(premul(shadow_c));
-    // frost: the wider gaussian's share.
-    v.extend([m.tail(), 0.0, 0.0, 0.0]);
+    // frost: the wider gaussian's share, then the lens profile's knot
+    // count; then its knots.
+    v.extend([m.tail(), f32::from(m.lens_profile.len), 0.0, 0.0]);
+    v.extend(m.lens_profile.knots);
     debug_assert_eq!(v.len(), HEAD_VEC4S * 4);
     // The shapes: rect (x0, y0, x1, y1) then radii, item units.
     for i in 0..MAX_SHAPES {
@@ -1173,6 +1180,55 @@ fn over(dst: [f32; 4], src: Rgba) -> [f32; 4] {
 /// of the way across its band.
 pub const LENS_FALLOFF: f32 = 2.0;
 
+/// The most knots a [`LensProfile`] has.
+pub const LENS_KNOTS: usize = 8;
+
+/// A factor on the lens's bend at each depth across its band: knots at
+/// even steps from the outline (the first) to the band's inner side (the
+/// last), joined by a Catmull-Rom spline, so a profile measured at a few
+/// depths bends smoothly between them. Fewer than 2 knots is a factor of
+/// 1 everywhere.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct LensProfile {
+    pub knots: [f32; LENS_KNOTS],
+    pub len: u8,
+}
+
+impl LensProfile {
+    /// The profile of the first [`LENS_KNOTS`] of `knots`.
+    pub fn new(knots: &[f32]) -> Self {
+        let mut p = Self::default();
+        for (k, v) in p.knots.iter_mut().zip(knots) {
+            *k = *v;
+        }
+        p.len = knots.len().min(LENS_KNOTS) as u8;
+        p
+    }
+
+    /// The factor at `u`, 0 at the outline to 1 at the band's inner side.
+    pub fn at(&self, u: f32) -> f32 {
+        let n = usize::from(self.len);
+        if n < 2 {
+            return 1.0;
+        }
+        let t = u.clamp(0.0, 1.0) * (n - 1) as f32;
+        let i = (t.floor() as usize).min(n - 2);
+        let f = t - i as f32;
+        let k = |j: isize| self.knots[j.clamp(0, n as isize - 1) as usize];
+        let i = i as isize;
+        catmull_rom(k(i - 1), k(i), k(i + 1), k(i + 2), f)
+    }
+}
+
+/// The uniform Catmull-Rom spline from `b` to `c` at `f`, 0..1.
+fn catmull_rom(a: f32, b: f32, c: f32, d: f32, f: f32) -> f32 {
+    let f2 = f * f;
+    0.5 * (2.0 * b
+        + (c - a) * f
+        + (2.0 * a - 5.0 * b + 4.0 * c - d) * f2
+        + (3.0 * (b - c) + d - a) * f2 * f)
+}
+
 /// [`Material::tone_width`] by default: the curve bends from slope 1 to
 /// [`Material::tone_slope`] over this much of the luma, centred on
 /// [`Material::tone_knee`].
@@ -1331,6 +1387,7 @@ pub fn glass_cpu(
         lens_px,
         edge_px,
         lens_falloff: f64::from(m.lens_falloff.max(0.0)),
+        lens_profile: m.lens_profile,
         rim_px,
         spill_px,
         light: (lx, ly),
@@ -1393,6 +1450,7 @@ struct Shading {
     lens_px: f64,
     edge_px: f64,
     lens_falloff: f64,
+    lens_profile: LensProfile,
     rim_px: f64,
     spill_px: f64,
     light: (f32, f32),
@@ -1473,7 +1531,7 @@ fn shade(
         (_, Some(b)) => {
             // `e` is 0 beyond the band, where any power must give 0.
             let bend = if e > 0.0 {
-                s.lens_px * e.powf(s.lens_falloff)
+                s.lens_px * e.powf(s.lens_falloff) * f64::from(s.lens_profile.at((1.0 - e) as f32))
             } else {
                 0.0
             };
@@ -2175,6 +2233,29 @@ mod tests {
         let folded = row_through(lens(4.0), &pixels);
         assert!(folded[15] > 240, "{folded:?}");
         assert!(folded[0] < 15 && folded[10] < 15, "{folded:?}");
+    }
+
+    #[test]
+    fn a_lens_profile_passes_through_its_knots_and_scales_the_bend() {
+        let p = LensProfile::new(&[1.0, 0.5, 2.0]);
+        for (u, want) in [(0.0, 1.0), (0.5, 0.5), (1.0, 2.0)] {
+            assert!((p.at(u) - want).abs() < 1e-6, "{u}: {}", p.at(u));
+        }
+        assert_eq!(LensProfile::new(&[3.0]).at(0.3), 1.0);
+        assert_eq!(LensProfile::default().at(0.3), 1.0);
+        // A white stripe 10 to 12 pixels inside the shape's left edge;
+        // 5.5 in, a fall-off of 2 reads 16.0 in, past it. A profile of
+        // a half there reads 5.5 + 10.5 / 2 = 10.75 in, the stripe.
+        let pixels = picture(|x| (20..22).contains(&x));
+        let lens = |lens_profile| Material {
+            lensing: -20.0,
+            edge: 20.0,
+            lens_profile,
+            ..Material::default()
+        };
+        assert_eq!(row_through(lens(LensProfile::default()), &pixels)[15], 0);
+        let halved = row_through(lens(LensProfile::new(&[0.5, 0.5])), &pixels);
+        assert!(halved[15] > 240, "{halved:?}");
     }
 
     #[test]

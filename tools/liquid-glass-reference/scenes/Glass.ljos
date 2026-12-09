@@ -103,13 +103,18 @@ BackdropEffect {
           : rgba((tintColor.r * tintShare + materialFill.r * underShare) / fillShare,
                  (tintColor.g * tintShare + materialFill.g * underShare) / fillShare,
                  (tintColor.b * tintShare + materialFill.b * underShare) / fillShare, fillShare)
-    // LiquidGlass.edgeFor and lensingFor: a band of 0.23 of the shorter side
-    // up to 12, bending inward by 1.25 of it, as Apple's capsule ends (§10.2).
+    // LiquidGlass.edgeFor and lensingFor: a band of 0.25 of the shorter side
+    // up to 12, bending inward by 1.23 of it, as Apple's capsule ends (§10.2).
     // `.clear` (clearEdgeFor, clearLensingFor) folds the picture at its rim:
     // a band of 0.348 of the side, a bend of 1.357 of it, fading steeply.
-    edge: variant ? side * 0.348 : Math.min(12, side * 0.23)
-    lensing: (variant ? -1.357 : -1.25) * edge
+    edge: variant ? side * 0.348 : Math.min(12, side * 0.25)
+    lensing: (variant ? -1.357 : -1.23) * edge
     lensFalloff: variant ? 5.4 : 2
+    // LiquidGlass.clearVariant.lensProfile: the fold's fitted shape, no
+    // bend from 0.6 of the band in.
+    readonly property list<real> clearProfile: [1, 1, 1, -0.05, 0.1, 1]
+    readonly property list<real> plainProfile: [1.45, 1, 0.925, 0.85, 0.85, 1]
+    lensProfile: variant ? clearProfile : plainProfile
     // LiquidGlass.spillFor and spillWidthFor: the light beyond the edge
     // shows inside it (§10.2), the part of it the frost's tail does not
     // already carry. `.clear` lets none in.

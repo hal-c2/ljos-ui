@@ -119,6 +119,11 @@ pub struct BackdropEffect {
     /// picture folds back on itself as `.clear` glass's does.
     #[ljos(notify)]
     pub lens_falloff: f64,
+    /// A fitted correction to the fall-off: factors on the bend at even
+    /// steps across `edge`, from the outline in, joined smoothly (up to
+    /// eight). Empty, the bend is the power alone.
+    #[ljos(notify)]
+    pub lens_profile: Vec<Value>,
     #[ljos(notify)]
     pub dispersion: f64,
     /// 0..1: the light the rim line adds where it is brightest.
@@ -223,6 +228,7 @@ impl Default for BackdropEffect {
             lensing: 0.0,
             edge: 0.0,
             lens_falloff: 2.0,
+            lens_profile: Vec::new(),
             dispersion: 0.0,
             rim: 0.0,
             rim_width: 1.0,
@@ -310,6 +316,19 @@ fn tier(e: &Engine, obj: ObjectId) -> Tier {
     }
 }
 
+/// `lensProfile`'s knots, as the material takes them.
+fn lens_profile(e: &Engine, obj: ObjectId) -> ljos_render::LensProfile {
+    let knots: Vec<f32> = match e.plain(&e.read(obj, BackdropEffect::LENS_PROFILE.index)) {
+        Value::List(l) => l
+            .iter()
+            .map(|v| v.to_number() as f32)
+            .filter(|v| v.is_finite())
+            .collect(),
+        _ => Vec::new(),
+    };
+    ljos_render::LensProfile::new(&knots)
+}
+
 /// The effect's material, with its highlight point in its own coordinates.
 fn material(e: &Engine, obj: ObjectId) -> Material {
     type B = BackdropEffect;
@@ -327,6 +346,7 @@ fn material(e: &Engine, obj: ObjectId) -> Material {
         lensing: n(B::LENSING.index),
         edge: n(B::EDGE.index).max(0.0),
         lens_falloff: n(B::LENS_FALLOFF.index).max(0.0),
+        lens_profile: lens_profile(e, obj),
         dispersion: n(B::DISPERSION.index).clamp(0.0, 1.0),
         rim: n(B::RIM.index).clamp(0.0, 1.0),
         rim_width: n(B::RIM_WIDTH.index).max(0.0),

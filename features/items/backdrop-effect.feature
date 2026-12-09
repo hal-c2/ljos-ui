@@ -234,6 +234,27 @@ Feature: BackdropEffect
         | 2       | 10     | #000000 |
         | 4       | 30     | #ffffff |
 
+    Scenario: A lens profile reshapes the fall-off across the band
+      # lensProfile multiplies the bend by a spline through its knots,
+      # spread evenly from the outline to the band's inner side: fitted
+      # shapes the power alone cannot take (Mac round 9, `.clear`'s fold).
+      # Halved everywhere, 5.5 in reads 5.5 + 10.5 / 2 = 10.75, the
+      # stripe, where the power alone read 16.0, past it.
+      Given the QML:
+        """ljos
+        import Ljos.Ui
+        Rectangle {
+          width: 200; height: 200; fill: "#000000"
+          Rectangle { x: 60; width: 2; height: 200; fill: "#ffffff" }
+          BackdropEffect {
+            x: 50; y: 50; width: 100; height: 100
+            lensing: -20; edge: 20; lensProfile: [0.5, 0.5]
+          }
+        }
+        """
+      When 100 milliseconds pass
+      Then the pixel at 55, 100 of the window is within 30 of "#ffffff"
+
     Scenario: A lens band wider than the corner bends along a rounded outline
       # The bend follows the outline rounded by at least the band's width,
       # so it turns smoothly through a corner where the outline's own

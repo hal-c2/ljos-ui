@@ -152,6 +152,8 @@ Item {
                                           * (reducedMotion ? 0.5 : 1) * presence
     readonly property real lensFalloffAmount: clear ? LiquidGlass.clearVariant.lensFalloff
                                                     : LiquidGlass.lensFalloff
+    readonly property list<real> lensProfileAmount: clear ? LiquidGlass.clearVariant.lensProfile
+                                                          : LiquidGlass.lensProfile
     // The light beyond the edge that shows inside it (§10.2); `.clear`
     // lets none in.
     readonly property real spillAmount: clear ? LiquidGlass.clearVariant.spill
@@ -228,6 +230,7 @@ Item {
         lensing: glass.lensingAmount
         edge: glass.edgeAmount
         lensFalloff: glass.lensFalloffAmount
+        lensProfile: glass.lensProfileAmount
         spill: glass.spillAmount
         spillWidth: glass.spillWidthAmount
         dispersion: glass.dispersionAmount
@@ -269,6 +272,7 @@ Item {
             lensing: glass.lensingAmount
             edge: glass.edgeAmount
             lensFalloff: glass.lensFalloffAmount
+            lensProfile: glass.lensProfileAmount
             spill: glass.spillAmount
             spillWidth: glass.spillWidthAmount
             dispersion: glass.dispersionAmount

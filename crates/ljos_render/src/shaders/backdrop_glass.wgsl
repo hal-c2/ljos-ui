@@ -64,9 +64,11 @@ struct Glass {
     // offset x, y and blur, item units; the sides' share.
     shadow: vec4<f32>,
     shadow_color: vec4<f32>,
-    // The wider gaussian's share of the frost (`Material::tail`), then
-    // nothing.
+    // The wider gaussian's share of the frost (`Material::tail`), the lens
+    // profile's knot count, then nothing.
     frost: vec4<f32>,
+    // `LensProfile::knots`.
+    lens_profile: array<vec4<f32>, 2>,
     // Per shape: rect (x0, y0, x1, y1), then radii (tl, tr, br, bl).
     shapes: array<vec4<f32>, 16>,
 }
@@ -283,6 +285,29 @@ fn colour(c_in: vec3<f32>) -> vec3<f32> {
 }
 
 // The blurred picture at a device point.
+// `LensProfile::at`.
+fn lens_knot(j: i32, n: i32) -> f32 {
+    let k = clamp(j, 0, n - 1);
+    return glass.lens_profile[k / 4][k % 4];
+}
+
+fn lens_profile_at(u: f32) -> f32 {
+    let n = i32(glass.frost.y);
+    if (n < 2) {
+        return 1.0;
+    }
+    let t = clamp(u, 0.0, 1.0) * f32(n - 1);
+    let i = min(i32(floor(t)), n - 2);
+    let f = t - f32(i);
+    let a = lens_knot(i - 1, n);
+    let b = lens_knot(i, n);
+    let c = lens_knot(i + 1, n);
+    let d = lens_knot(i + 2, n);
+    let f2 = f * f;
+    return 0.5 * (2.0 * b + (c - a) * f + (2.0 * a - 5.0 * b + 4.0 * c - d) * f2
+        + (3.0 * (b - c) + d - a) * f2 * f);
+}
+
 fn beneath_at(dev: vec2<f32>) -> vec4<f32> {
     let uv = (dev - glass.captured.xy) / glass.captured.zw;
     let near = textureSampleLevel(beneath, beneath_sampler, uv, 0.0);
@@ -401,7 +426,7 @@ fn shade(local: vec2<f32>, dev: vec2<f32>, d_px: f32, d_aa: f32) -> vec4<f32> {
         // pow is not defined at 0, and beyond the band there is none.
         var bend = 0.0;
         if (e > 0.0) {
-            bend = lens_px * pow(e, glass.params6.w);
+            bend = lens_px * pow(e, glass.params6.w) * lens_profile_at(1.0 - e);
         }
         // Along the outline rounded by at least the band's width.
         var along = normal;
