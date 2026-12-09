@@ -571,7 +571,14 @@ fn regions(engine: &Engine, overlay: ObjectId, out: &mut Vec<ObjectId>) {
 /// one. Beneath a sheet, the window's Back is not the sheet's.
 fn shortcut(engine: &Engine, overlay: ObjectId, shortcut: ObjectId) -> bool {
     let stack = stack(engine, overlay);
-    let Some(top) = stack.last() else {
+    // Qt 6.11: a tooltip, modal, focused or not, leaves the window its
+    // shortcuts; every other shown popup, a menu's and a combo box's
+    // too, keeps them.
+    let Some(top) = stack
+        .iter()
+        .rev()
+        .find(|s| !is_a::<crate::ToolTip>(engine, s.popup))
+    else {
         return true;
     };
     let mut cur = engine.owner(shortcut);
