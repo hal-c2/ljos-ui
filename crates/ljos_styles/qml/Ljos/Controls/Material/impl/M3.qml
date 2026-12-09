@@ -1,4 +1,5 @@
-// What the Material style's files share (impl/README.md): Material 3's
+// What the Material style's files share (the style spec,
+// QtQuick/Controls/Material/impl/README.md): Material 3's
 // baseline neutral roles, its state layer opacities, its shape and
 // elevation scales and its motion, as m3.material.io publishes them
 // (styles/color/static/baseline, foundations/interaction/states,
@@ -127,7 +128,8 @@ QtObject {
     }
 
     // A control's radius: its roundedScale, or `fallback` (a scale) when
-    // the scale is NotRounded (unset reads the same; impl/README.md).
+    // the scale is NotRounded (unset reads the same; the style spec,
+    // QtQuick/Controls/Material/impl/README.md).
     function radiusOr(scale: int, fallback: int, h: real): real {
         return radius(scale > 0 ? scale : fallback, h)
     }

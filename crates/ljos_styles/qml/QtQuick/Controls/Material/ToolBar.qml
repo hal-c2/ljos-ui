@@ -9,7 +9,7 @@
 // it, the touch target; M3's 64 is for the large app bar an app builds.
 import QtQuick
 import QtQuick.Controls.Material
-import QtQuick.Controls.Material.impl
+import Ljos.Controls.Material.impl
 import QtQuick.Templates as T
 
 T.ToolBar {

@@ -6,7 +6,7 @@
 // edge facing the table and the edge facing the next section.
 import QtQuick
 import QtQuick.Controls.Material
-import QtQuick.Controls.Material.impl
+import Ljos.Controls.Material.impl
 import QtQuick.Templates as T
 
 // The section's role named by the header's textRole, centred.

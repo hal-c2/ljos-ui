@@ -3,7 +3,7 @@
 // and dialogs/specs): a container colour at a level's shadow. M3 tints by
 // colour, not by a border, so there is none. Ljós's own drawing.
 import Ljos.Ui
-import QtQuick.Controls.Material.impl
+import Ljos.Controls.Material.impl
 import Ljos.Controls.Material
 
 Item {

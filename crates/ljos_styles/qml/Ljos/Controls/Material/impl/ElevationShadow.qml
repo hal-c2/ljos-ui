@@ -1,11 +1,12 @@
-// Material 3's elevation as a shadow (impl/README.md, "Elevation";
+// Material 3's elevation as a shadow (the style spec,
+// QtQuick/Controls/Material/impl/README.md, "Elevation";
 // m3.material.io/styles/elevation/tokens, levels 0–5 = 0, 1, 3, 6, 8, 12
 // dp): a key shadow, close and darker, and an ambient one, wide and faint,
 // both of the shadow colour. A drawing of our own (CLEAN_ROOM.md). Put it
 // first in a background, the size of the shape, with the shape's radius.
 import QtQuick
 import QtQuick.Effects
-import QtQuick.Controls.Material.impl
+import Ljos.Controls.Material.impl
 
 Item {
     id: shadow

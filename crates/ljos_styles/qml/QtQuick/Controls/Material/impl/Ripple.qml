@@ -13,7 +13,7 @@
 // the whole shape fades in and out.
 import QtQuick
 import Ljos.Design
-import QtQuick.Controls.Material.impl
+import Ljos.Controls.Material.impl
 
 Item {
     id: ripple

@@ -7,7 +7,7 @@
 import QtQuick
 import QtQuick.Shapes
 import QtQuick.Controls.Material
-import QtQuick.Controls.Material.impl
+import Ljos.Controls.Material.impl
 import Ljos.Design
 import QtQuick.Templates as T
 

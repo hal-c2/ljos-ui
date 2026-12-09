@@ -413,6 +413,76 @@ Feature: The Material style, in Qt's API and in Ljós's
       When the user clicks the "radiobutton" "Ag"
       Then the property "dot.scale" of "root" is 1
 
+  Rule: QtQuick.Controls.Material.impl has Qt's parts; Ljós's own are in Ljos.Controls.Material.impl
+    A file written for Qt that imports Qt's module of Material's parts
+    finds the names Qt's has there, and none of the parts only Ljós's
+    Material is drawn with: those are in a module of Ljós's.
+
+    @qt-parity
+    Scenario: Material's busy ring takes a colour and runs
+      Given the QML:
+        """qml
+        import QtQuick
+        import QtQuick.Controls.Material.impl
+        Item {
+          width: 100; height: 100
+          BusyIndicatorImpl {
+            objectName: "b"; width: 48; height: 48
+            color: "#6750a4"; running: true
+          }
+        }
+        """
+      Then the property "color" of "b" is "#6750a4"
+      And the property "running" of "b" is true
+
+    @qt-parity
+    Scenario: Material's busy ring is black, stopped and of no size until set
+      Given the QML:
+        """qml
+        import QtQuick
+        import QtQuick.Controls.Material.impl
+        Item {
+          width: 100; height: 100
+          BusyIndicatorImpl { objectName: "b" }
+        }
+        """
+      Then the property "color" of "b" is "#000000"
+      And the property "running" of "b" is false
+      And the property "implicitWidth" of "b" is 0
+      And the property "implicitHeight" of "b" is 0
+
+    @qt-parity
+    Scenario Outline: QtQuick.Controls.Material.impl has no <name>
+      Given the file "Uses.qml":
+        """qml
+        import QtQuick
+        import QtQuick.Controls.Material.impl
+        Item { <name> { } }
+        """
+      Then loading "Uses.qml" is rejected
+
+      Examples:
+        | name                |
+        | ElevationShadow     |
+        | FloatingPlaceholder |
+        | StateLayer          |
+        | TextContainer       |
+
+    @ljos-only
+    Scenario: Ljós's Material parts are in Ljos.Controls.Material.impl
+      Given the QML:
+        """qml
+        import QtQuick
+        import Ljos.Controls.Material.impl
+        Item {
+          objectName: "root"; width: 100; height: 100
+          readonly property int fade: M3.short1
+          StateLayer { objectName: "s"; anchors.fill: parent; hovered: true }
+        }
+        """
+      Then the property "fade" of "root" is 50
+      And the property "level" of "s" is 0.08
+
   @ljos-only
   Rule: Ljos.Controls.Material is Ljós's API in Material 3
 

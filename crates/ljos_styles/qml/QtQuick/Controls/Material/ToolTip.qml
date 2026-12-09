@@ -8,7 +8,7 @@
 // 150 ms (under reduced motion too: a fade is allowed).
 import QtQuick
 import QtQuick.Controls.Material
-import QtQuick.Controls.Material.impl
+import Ljos.Controls.Material.impl
 import QtQuick.Templates as T
 
 T.ToolTip {

@@ -8,7 +8,7 @@
 // while after (the fade stays under Motion.reduced; nothing moves or grows).
 import QtQuick
 import QtQuick.Controls.Material
-import QtQuick.Controls.Material.impl
+import Ljos.Controls.Material.impl
 import QtQuick.Templates as T
 
 T.ScrollIndicator {

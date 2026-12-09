@@ -13,6 +13,7 @@ import Ljos.Ui
 import Ljos.Core
 import QtQuick.Templates as T
 import QtQuick.Controls.Material.impl
+import Ljos.Controls.Material.impl
 
 T.SpinBox {
     id: control

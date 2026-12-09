@@ -1,5 +1,6 @@
 // The container of a Material 3 text field, in its two styles
-// (impl/README.md, "Metrics"; m3.material.io/components/text-fields/specs;
+// (the style spec, QtQuick/Controls/Material/impl/README.md, "Metrics";
+// m3.material.io/components/text-fields/specs;
 // doc.qt.io/qt-6/qtquickcontrols-material.html, Material.containerStyle):
 //
 // - filled: a fill with only its top corners rounded and an active
@@ -11,7 +12,7 @@
 // TextField, TextArea, ComboBox (editable or not) and SpinBox draw it. A
 // drawing of our own (CLEAN_ROOM.md).
 import QtQuick
-import QtQuick.Controls.Material.impl
+import Ljos.Controls.Material.impl
 
 Item {
     id: container
