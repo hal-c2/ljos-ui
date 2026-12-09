@@ -39,7 +39,7 @@ use crate::item::{
     Item, is_a, is_unset, is_unset_tracked, num, write_computed, write_given_size, write_placed,
 };
 use crate::mirroring::mirrored;
-use crate::positioners::{self, Hidden, flow};
+use crate::positioners::{self, flow};
 use crate::repeater::Repeater;
 use crate::tree::child_items;
 
@@ -548,7 +548,6 @@ type Geometry = [f64; 4];
 struct State {
     /// An input changed since the last measure.
     dirty: bool,
-    hidden: Hidden,
     /// The width and height every child had when the layout first saw it:
     /// its preferred size while it has no implicit one. Qt reads the size
     /// once too, as the layout then owns it.
@@ -933,9 +932,7 @@ fn measure(e: &Engine, obj: ObjectId, kind: Kind) -> Result<bool, EngineError> {
     let shown: Vec<ObjectId> = if kind == Kind::Stack {
         children.clone()
     } else {
-        let mut hidden = state(e, obj, |s| std::mem::take(&mut s.hidden))?;
-        let visible = hidden.update(e, obj, &children);
-        state(e, obj, |s| s.hidden = hidden)?;
+        let visible = positioners::takes_room(e, &children);
         let visible: Vec<ObjectId> = children
             .iter()
             .zip(visible)
