@@ -488,6 +488,42 @@ Feature: The design rules a file's source can show
       And the command's output mentions "Main.ljos:7:9: error:"
       And the command's output mentions "`Tap` reacts to taps"
 
+    Scenario: A Ljós tap for the secondary button is a second way and needs no name
+      Given the file "Main.ljos":
+        """ljos
+        import Ljos.Ui
+
+        Item {
+            Item {
+                width: 100
+                height: 20
+                Tap {
+                    buttons: MouseButton.Right
+                    onTapped: console.log("menu")
+                }
+            }
+        }
+        """
+      When the author runs "ljos check ."
+      Then the command's output does not mention "a11y-unnamed-interactive"
+
+    Scenario: A Ljós pointer area for the left button in the dialect's spelling still needs a name
+      Given the file "Main.ljos":
+        """ljos
+        import Ljos.Ui
+
+        Item {
+            PointerArea {
+                anchors.fill: parent
+                acceptedButtons: MouseButton.Left
+                onClicked: console.log("pressed")
+            }
+        }
+        """
+      When the author runs "ljos check ."
+      Then the command exits with status 1
+      And the command's output mentions "`PointerArea` reacts to clicks"
+
     Scenario: A Ljós rectangle rounder than the Ljós rectangle it sits in
       Given the file "Main.ljos":
         """ljos

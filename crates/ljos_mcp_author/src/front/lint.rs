@@ -138,17 +138,31 @@ const TAP_HANDLERS: &[&str] = &[
 /// a click with a modifier held, or a double click (a title bar's maximise).
 /// The plain way in is elsewhere, and that is what has to be named; an
 /// error has to be certain.
+///
+/// Ljós's `Tap` spells Qt's `acceptedButtons` and `acceptedModifiers` as
+/// `buttons` and `modifiers`, and the dialect writes `MouseButton.Left`
+/// where Qt writes `Qt.LeftButton`; both spellings are read.
 fn second_way(source: &str, object: &LjosObject<'_>, handlers: &[&str]) -> bool {
-    let primary = match find_binding(object, &["acceptedButtons"]) {
+    let buttons =
+        find_binding(object, &["acceptedButtons"]).or_else(|| find_binding(object, &["buttons"]));
+    let primary = match buttons {
         Some(LjosBindingValue::Expression(e)) => {
             let span = e.span();
             let text = &source[span.start as usize..span.end as usize];
-            text.contains("LeftButton") || text.contains("AllButtons")
+            [
+                "LeftButton",
+                "AllButtons",
+                "MouseButton.Left",
+                "MouseButton.All",
+            ]
+            .iter()
+            .any(|b| text.contains(b))
         }
         _ => true,
     };
     !primary
         || has_binding(object, &["acceptedModifiers"])
+        || has_binding(object, &["modifiers"])
         || handlers
             .iter()
             .filter(|h| has_binding(object, &[h]))
