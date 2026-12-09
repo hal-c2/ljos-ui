@@ -83,10 +83,17 @@ pub const CONTROLS: &str = "Ljos.Controls.Basic";
 
 /// The modules of Qt's controls lowered to [`CONTROLS`]: the Basic style,
 /// and `QtQuick.Controls` where the program starts with Basic
-/// ([`Locals::controls_style`]). A style's own module,
-/// `QtQuick.Controls.Material`, keeps its file: its attached API is the
-/// style's.
+/// ([`Locals::controls_style`]). Qt's Material style by name is lowered to
+/// [`MATERIAL`] instead; another style's own module keeps its file.
 pub const QT_CONTROLS: &[&str] = &["QtQuick.Controls", "QtQuick.Controls.Basic"];
+
+/// Qt's Material style, imported by name.
+pub const QT_MATERIAL: &str = "QtQuick.Controls.Material";
+
+/// The module a file that imports [`QT_MATERIAL`] imports its controls from
+/// once lowered: Ljós's Material controls, whose theme an item sets for
+/// what is in it with the attached `Material` (docs/DIALECT.md §4.16).
+pub const MATERIAL: &str = "Ljos.Controls.Material";
 
 /// The style [`CONTROLS`] draws.
 pub const CONTROLS_STYLE: &str = "Basic";
@@ -546,6 +553,7 @@ fn lower_unaliased(
             .iter()
             .map(|c| c.span.start as usize..c.span.end as usize)
             .collect(),
+        material_values: Vec::new(),
     };
     let mut unqualified = Unqualified::default();
     unqualified.object(&parsed.document.root);
@@ -879,6 +887,10 @@ struct Pass<'s> {
     filled: messages::Filled,
     /// Where the file's strings and comments are: a word there is no name.
     quoted: Vec<Range<usize>>,
+    /// The values of Qt's attached `Material` the file sets, and what the
+    /// member of Ljós's theme each is set on holds: Qt's keys there are
+    /// written as Ljós's values ([`rules::controls::material`]).
+    material_values: Vec<(Range<usize>, rules::controls::material::Holds)>,
 }
 
 type Step = Result<(), Kept>;
@@ -1779,6 +1791,15 @@ impl<'s> Pass<'s> {
                 _ if self.built_declares(first) => {}
                 _ => self.member_name(name, ty, "the object")?,
             }
+            // Qt's Material draws a highlighted button filled in the
+            // accent; Ljós's Material button is so where it is `primary`.
+            // DECISION: only what the file sets is renamed: a script that
+            // reads `highlighted` reads Ljós's button's own, which is not
+            // set.
+            if first == "highlighted" && aim.is_none() && self.is_material_s(ty, "Button") {
+                let span = name.span.start as usize..name.span.end as usize;
+                self.change(span, "primary");
+            }
         } else if name.parts.len() > 2 && self.scope.qualified_type(first, name.parts[1]).is_some()
         {
             // `T.Overlay.modal`: an attached object of a module imported
@@ -1787,7 +1808,10 @@ impl<'s> Pass<'s> {
         } else if first.starts_with(|c: char| c.is_ascii_uppercase()) {
             // An attached object: `Keys.onPressed`, `Component.onCompleted`,
             // and `Drag.active`, which is `DragSource.active`.
-            self.named_type(first, at, 0)?;
+            let attached = self.named_type(first, at, 0)?;
+            if self.is_material(attached) {
+                return self.material_attached(binding, scope, root);
+            }
             self.scope.attached_layout(first, at)?;
             if let Some(new) = rules::new_name(first)
                 && let Some(range) = part_range(self.source, name, 0)
@@ -1849,6 +1873,48 @@ impl<'s> Pass<'s> {
             let span = value.span();
             self.members.colour(span.start as usize..span.end as usize);
         }
+        self.value(&binding.value, scope, root)
+    }
+
+    /// Whether `ty` is Qt's attached `Material`, of the Material style the
+    /// file imports by name.
+    fn is_material(&self, ty: Ty) -> bool {
+        self.is_material_s(ty, "Material")
+    }
+
+    /// Whether `ty` is exactly the type `name` of the Material style the
+    /// file imports by name.
+    fn is_material_s(&self, ty: Ty, name: &str) -> bool {
+        let material = self
+            .scope
+            .modules
+            .qt(Qt::Material)
+            .and_then(|m| m.type_named(name));
+        matches!((ty, material), (Ty::Exact(ty), Some(m)) if std::ptr::eq(ty, m))
+    }
+
+    /// `Material.theme: Material.Dark`, Qt's attached Material, lowered to
+    /// the theme an item sets in `Ljos.Controls.Material` for itself and
+    /// what is in it: `Material.dark: true`. The keys in its value are
+    /// written as the script is walked ([`Self::material_values`]).
+    fn material_attached(&mut self, binding: &LjosBinding<'_>, scope: Ty, root: Ty) -> Step {
+        let name = &binding.name;
+        let at = name.span.start as usize;
+        let member = name.parts[1..].join(".");
+        let lowered = rules::controls::material::member(&member);
+        let (Some((new, holds)), LjosBindingValue::Expression(value)) = (lowered, &binding.value)
+        else {
+            return Err(self.no(Cause::MaterialMember { member }, at));
+        };
+        if let Some(range) = part_range(self.source, name, 1) {
+            self.change(range, new);
+        }
+        let span = value.span();
+        let range = span.start as usize..span.end as usize;
+        if holds == rules::controls::material::Holds::Colour {
+            self.members.colour(range.clone());
+        }
+        self.material_values.push((range, holds));
         self.value(&binding.value, scope, root)
     }
 
@@ -2821,6 +2887,59 @@ struct Script<'p, 's> {
 }
 
 impl Script<'_, '_> {
+    /// `Material.Dark`, a key of Qt's attached `Material`, written as the
+    /// value of the member of Ljós's theme it is set on (`true`), and
+    /// anything else read of it keeping the file: `Material.theme`,
+    /// `item.Material.accent`, `Material.color(…)`. True where the member
+    /// was `Material`'s, and nothing in it is walked.
+    fn material(&mut self, it: &StaticMemberExpression<'_>) -> bool {
+        let name = it.property.name.as_str();
+        match it.object.without_parentheses() {
+            Expression::Identifier(owner)
+                if owner.name == "Material"
+                    && matches!(self.meaning(&owner.name, owner.span.start), Meaning::Type)
+                    && self
+                        .pass
+                        .named_type("Material", 0, 0)
+                        .is_ok_and(|ty| self.pass.is_material(ty)) =>
+            {
+                let at = it.span.start as usize;
+                let key = self
+                    .pass
+                    .material_values
+                    .iter()
+                    .find(|(range, _)| range.contains(&at))
+                    .and_then(|(_, holds)| rules::controls::material::key(*holds, name));
+                match key {
+                    Some(text) => self
+                        .pass
+                        .change(it.span.start as usize..it.span.end as usize, text),
+                    None => self.keep(
+                        Cause::MaterialRead {
+                            name: name.to_owned(),
+                        },
+                        it.span.start,
+                    ),
+                }
+                true
+            }
+            // Read off an item: `pane.Material.accent`.
+            Expression::StaticMemberExpression(inner)
+                if inner.property.name == "Material"
+                    && self.pass.scope.modules.qt(Qt::Material).is_some() =>
+            {
+                self.keep(
+                    Cause::MaterialRead {
+                        name: name.to_owned(),
+                    },
+                    inner.property.span.start,
+                );
+                true
+            }
+            _ => false,
+        }
+    }
+
     fn keep(&mut self, cause: impl Into<Cause>, at: u32) {
         if self.kept.is_none() {
             self.kept = Some(Kept {
@@ -3343,6 +3462,9 @@ impl<'a> Visit<'a> for Script<'_, '_> {
     }
 
     fn visit_static_member_expression(&mut self, it: &StaticMemberExpression<'a>) {
+        if self.material(it) {
+            return;
+        }
         if let Expression::Identifier(object) = &it.object
             && object.name == "model"
         {
@@ -3585,7 +3707,16 @@ impl<'a> Visit<'a> for Script<'_, '_> {
                 .pass
                 .scope
                 .modules
-                .qt_type(&[Qt::Quick, Qt::Controls, Qt::Dialogs, Qt::Shapes], name)
+                .qt_type(
+                    &[
+                        Qt::Quick,
+                        Qt::Controls,
+                        Qt::Dialogs,
+                        Qt::Material,
+                        Qt::Shapes,
+                    ],
+                    name,
+                )
                 .is_some()
                 && let Err(kept) = self.pass.named_type(name, it.span.start as usize, 0)
             {

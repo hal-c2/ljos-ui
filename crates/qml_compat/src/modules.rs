@@ -8,7 +8,8 @@ use std::cell::Cell;
 use qt_types::Module;
 
 use crate::{
-    CONTROLS, CORE, Cause, LAYOUT, MEDIA, MODELS_MODULE, MODULE, NET, QT_DIALOGS, SENSORS,
+    CONTROLS, CORE, Cause, LAYOUT, MATERIAL, MEDIA, MODELS_MODULE, MODULE, NET, QT_DIALOGS,
+    QT_MATERIAL, SENSORS,
 };
 
 /// A module of Ljós's that a lowered file imports.
@@ -22,12 +23,13 @@ pub(crate) enum Ljos {
     Media,
     Net,
     Sensors,
+    Material,
 }
 
 impl Ljos {
     /// In the order a shared line names them: `import Ljos.Ui; import
     /// Ljos.Core; import Ljos.Models; import Ljos.Layout`.
-    pub(crate) const ALL: [Ljos; 8] = [
+    pub(crate) const ALL: [Ljos; 9] = [
         Ljos::Ui,
         Ljos::Core,
         Ljos::Models,
@@ -36,6 +38,7 @@ impl Ljos {
         Ljos::Media,
         Ljos::Net,
         Ljos::Sensors,
+        Ljos::Material,
     ];
 
     pub(crate) fn uri(self) -> &'static str {
@@ -48,6 +51,7 @@ impl Ljos {
             Ljos::Media => MEDIA,
             Ljos::Net => NET,
             Ljos::Sensors => SENSORS,
+            Ljos::Material => MATERIAL,
         }
     }
 
@@ -60,14 +64,14 @@ impl Ljos {
         match self {
             Ljos::Ui => Some(Ljos::Core),
             Ljos::Core | Ljos::Models | Ljos::Layout => Some(Ljos::Ui),
-            Ljos::Controls | Ljos::Media | Ljos::Net | Ljos::Sensors => None,
+            Ljos::Controls | Ljos::Media | Ljos::Net | Ljos::Sensors | Ljos::Material => None,
         }
     }
 
     /// Whether the first import that lowers to it takes its line, rather
     /// than the last: a second import of Qt's controls is the first again.
     fn first_takes_the_line(self) -> bool {
-        self == Ljos::Controls
+        matches!(self, Ljos::Controls | Ljos::Material)
     }
 }
 
@@ -92,10 +96,13 @@ pub(crate) enum Qt {
     XmlListModel,
     FolderListModel,
     VectorImage,
+    /// `QtQuick.Controls.Material`, the Material style by name, whatever
+    /// style the program starts with.
+    Material,
 }
 
 impl Qt {
-    const COUNT: usize = 17;
+    const COUNT: usize = 18;
 
     /// The Ljós module its types lower to.
     pub(crate) fn lowers_to(self) -> Ljos {
@@ -124,6 +131,7 @@ impl Qt {
             Qt::XmlListModel => &[Qt::XmlListModel],
             Qt::FolderListModel => &[Qt::FolderListModel],
             Qt::VectorImage => &[Qt::VectorImage],
+            Qt::Material => &[Qt::Material],
         }
     }
 }
@@ -450,6 +458,21 @@ pub(crate) const ROWS: &[Row] = &[
         takes_the_line: true,
         names_types: true,
     },
+    // Qt's Material style by name is Ljós's: its controls are
+    // `Ljos.Controls.Material`'s, and its attached theme the one an item
+    // sets there for what is in it (`rules::controls::material`). Under a
+    // name it is kept: what it names through the name would be two
+    // modules' once lowered.
+    Row {
+        uri: QT_MATERIAL,
+        qt: Qt::Material,
+        under_name: UnderName::IsAnother,
+        styled: false,
+        described: Described::WithLjos,
+        lowers_to: Ljos::Material,
+        takes_the_line: true,
+        names_types: true,
+    },
 ];
 
 /// Qt's modules that Ljós's API has nothing of yet, with what it lacks:
@@ -507,7 +530,7 @@ pub(crate) fn row(uri: &str) -> Option<&'static Row> {
 /// imports `QtQuick` or not.
 pub(crate) const LOOKED_UP: &[&[Qt]] = &[
     &[Qt::Layouts],
-    &[Qt::Controls, Qt::Dialogs],
+    &[Qt::Controls, Qt::Dialogs, Qt::Material],
     &[Qt::Shapes, Qt::Effects, Qt::VectorImage],
     &[Qt::QmlModels, Qt::XmlListModel, Qt::FolderListModel],
     &[Qt::Multimedia],
@@ -671,6 +694,7 @@ impl Modules {
             Ljos::Media,
             Ljos::Net,
             Ljos::Sensors,
+            Ljos::Material,
         ]
         .into_iter()
         .find(|ljos| {

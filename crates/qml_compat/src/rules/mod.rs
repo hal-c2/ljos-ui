@@ -12,7 +12,7 @@
 //! type has one slice of member renames and one new name (the test
 //! `rules::one_area_per_type` holds them to it).
 
-mod controls;
+pub(crate) mod controls;
 mod core;
 mod dialogs;
 mod effects;

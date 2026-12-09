@@ -135,8 +135,8 @@ fn the_controls_under_a_name_lower_and_a_style_of_their_own_keeps_the_file() {
             .replace("Button", "C.Button")
     );
     assert_eq!(
-        kept_for("import QtQuick\nimport QtQuick.Controls.Material\nButton { }\n"),
-        "it imports `QtQuick.Controls.Material`, which is not lowered yet"
+        kept_for("import QtQuick\nimport QtQuick.Controls.Universal\nButton { }\n"),
+        "it imports `QtQuick.Controls.Universal`, which is not lowered yet"
     );
 }
 
@@ -398,4 +398,52 @@ fn a_file_of_the_project_built_on_a_control_keeps_its_final_members() {
             "kept {kept}"
         );
     }
+}
+
+/// Qt's Material style by name is Ljós's Material controls, and its
+/// attached theme the one an item sets for what is in it (#1216).
+#[test]
+fn the_material_style_by_name_is_ljos_s_material() {
+    assert_eq!(
+        lowered(
+            "import QtQuick\nimport QtQuick.Controls.Material\nPane {\n  Material.theme: Material.Dark\n  Material.accent: Material.Teal\n  Button { text: \"Go\"; highlighted: true }\n}\n"
+        ),
+        "pragma Scripts: JavaScript; import Ljos.Ui\nimport Ljos.Controls.Material\nPane {\n  Material.dark: true\n  Material.seed: \"#009688\"\n  Button { text: \"Go\"; primary: true }\n}\n"
+    );
+    assert_eq!(
+        lowered(
+            "import QtQuick\nimport QtQuick.Controls.Material\nPane {\n  property bool night\n  Material.theme: night ? Material.Dark : Material.Light\n  Material.primary: \"#123456\"\n  Material.foreground: \"#234567\"\n  Material.background: Material.BlueGrey\n}\n"
+        ),
+        "pragma Scripts: JavaScript; import Ljos.Ui\nimport Ljos.Controls.Material\nPane {\n  property bool night\n  Material.dark: night ? true : false\n  Material.surfaceContainer: \"#123456\"\n  Material.onSurface: \"#234567\"\n  Material.surface: \"#607d8b\"\n}\n"
+    );
+}
+
+/// What Ljós's Material theme has nothing like keeps the file, saying so.
+#[test]
+fn what_ljos_s_material_theme_lacks_keeps_the_file() {
+    let file = |body: &str| format!("import QtQuick\nimport QtQuick.Controls.Material\n{body}\n");
+    assert_eq!(
+        kept_for(&file("Pane { Material.elevation: 6 }")),
+        "it sets `Material.elevation`, which Ljos.Controls.Material's theme has nothing like yet"
+    );
+    assert_eq!(
+        kept_for(&file("Pane { Material.theme: Material.System }")),
+        "it reads `Material.System`, which Ljos.Controls.Material's theme has nothing like yet"
+    );
+    assert_eq!(
+        kept_for(&file(
+            "Pane { Label { color: Material.theme === Material.Dark ? \"white\" : \"black\" } }"
+        )),
+        "it reads `Material.theme`, which Ljos.Controls.Material's theme has nothing like yet"
+    );
+    assert_eq!(
+        kept_for(&file("Pane { id: p; Label { color: p.Material.accent } }")),
+        "it reads `Material.accent`, which Ljos.Controls.Material's theme has nothing like yet"
+    );
+    assert_eq!(
+        kept_for(&file(
+            "Pane { Material.accent: Material.color(Material.Teal) }"
+        )),
+        "it reads `Material.color`, which Ljos.Controls.Material's theme has nothing like yet"
+    );
 }
