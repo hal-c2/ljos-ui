@@ -292,12 +292,23 @@ async fn handshake(request: Request, mut io: Box<dyn Io>) -> tungstenite::Result
     let (bytes, key) = generate_request(request)?;
     io.write_all(&bytes).await?;
     io.flush().await?;
+    let (response, tail) = read_head(&mut io, Response::try_parse).await?;
+    let chosen = verify(response, &derive_accept_key(key.as_bytes()), &asked)?;
+    let ws =
+        tokio_tungstenite::WebSocketStream::from_partially_read(io, tail, Role::Client, None).await;
+    Ok((ws, chosen))
+}
+
+/// Reads the server's response head, no more than [`HANDSHAKE_BUDGET`]
+/// bytes of it: the response `parse` makes of it, and the bytes the server
+/// sent right behind it (its first frames).
+async fn read_head<T>(
+    io: &mut Box<dyn Io>,
+    mut parse: impl FnMut(&[u8]) -> tungstenite::Result<Option<(usize, T)>>,
+) -> tungstenite::Result<(T, Vec<u8>)> {
     let mut head = Vec::with_capacity(4096);
     let mut chunk = [0; 4096];
     let (used, response) = loop {
-        if let Some(parsed) = Response::try_parse(&head)? {
-            break parsed;
-        }
         let room = HANDSHAKE_BUDGET - head.len();
         if room == 0 {
             return Err(tungstenite::Error::AttackAttempt);
@@ -309,14 +320,32 @@ async fn handshake(request: Request, mut io: Box<dyn Io>) -> tungstenite::Result
         if read == 0 {
             return Err(ProtocolError::HandshakeIncomplete.into());
         }
+        let had = head.len();
         head.extend_from_slice(&chunk[..read]);
+        // Parsing only once the head can have ended keeps a server that
+        // sends it a byte at a time from making each read parse all that
+        // came before: the square of the budget, some 2 GiB of work. Only
+        // the new bytes, and the two before them that a terminator may
+        // start in, can hold an end not seen before.
+        if !ends_head(&head[had.saturating_sub(2)..]) {
+            continue;
+        }
+        if let Some(parsed) = parse(&head)? {
+            break parsed;
+        }
     };
-    // Frames the server sent right behind its response.
     let tail = head.split_off(used);
-    let chosen = verify(response, &derive_accept_key(key.as_bytes()), &asked)?;
-    let ws =
-        tokio_tungstenite::WebSocketStream::from_partially_read(io, tail, Role::Client, None).await;
-    Ok((ws, chosen))
+    Ok((response, tail))
+}
+
+/// Whether `bytes` hold the blank line that ends a response head. The
+/// parser takes a bare line feed for a line's end as well as CR LF, so
+/// either does here too.
+fn ends_head(bytes: &[u8]) -> bool {
+    bytes
+        .iter()
+        .enumerate()
+        .any(|(i, &b)| b == b'\n' && matches!(&bytes[i + 1..], [b'\n', ..] | [b'\r', b'\n', ..]))
 }
 
 /// Checks the server's answer as RFC 6455 §4.1 asks: the subprotocol it
@@ -599,7 +628,7 @@ mod tests {
 
     use super::{
         CLOSE_WAIT, Deliver, Event, HANDSHAKE_BUDGET, OUTBOX_BUDGET, Out, Pings, Refused,
-        handshake, open, outbox, pump, tls, trusting,
+        handshake, open, outbox, pump, read_head, tls, trusting,
     };
 
     /// A certificate authority, and a certificate it signed for `localhost`.
@@ -914,6 +943,92 @@ mod tests {
             "the handshake should be given up on"
         );
         assert_eq!(given.load(Ordering::Relaxed), HANDSHAKE_BUDGET);
+    }
+
+    /// A server that hands over `bytes` one per read, then nothing more.
+    struct Drip(Vec<u8>, usize);
+
+    impl tokio::io::AsyncRead for Drip {
+        fn poll_read(
+            mut self: std::pin::Pin<&mut Self>,
+            _: &mut std::task::Context<'_>,
+            buf: &mut tokio::io::ReadBuf<'_>,
+        ) -> std::task::Poll<std::io::Result<()>> {
+            let at = self.1;
+            if let Some(&byte) = self.0.get(at) {
+                buf.put_slice(&[byte]);
+                self.1 += 1;
+            }
+            std::task::Poll::Ready(Ok(()))
+        }
+    }
+
+    impl tokio::io::AsyncWrite for Drip {
+        fn poll_write(
+            self: std::pin::Pin<&mut Self>,
+            _: &mut std::task::Context<'_>,
+            buf: &[u8],
+        ) -> std::task::Poll<std::io::Result<usize>> {
+            std::task::Poll::Ready(Ok(buf.len()))
+        }
+
+        fn poll_flush(
+            self: std::pin::Pin<&mut Self>,
+            _: &mut std::task::Context<'_>,
+        ) -> std::task::Poll<std::io::Result<()>> {
+            std::task::Poll::Ready(Ok(()))
+        }
+
+        fn poll_shutdown(
+            self: std::pin::Pin<&mut Self>,
+            _: &mut std::task::Context<'_>,
+        ) -> std::task::Poll<std::io::Result<()>> {
+            std::task::Poll::Ready(Ok(()))
+        }
+    }
+
+    /// Parsing the whole head again after every read costs the square of
+    /// its length when a server sends it a byte at a time: about 2 GiB of
+    /// parsing at the budget.
+    #[tokio::test]
+    async fn a_response_sent_a_byte_at_a_time_is_parsed_once_its_head_has_ended() {
+        use tokio_tungstenite::tungstenite::handshake::client::Response;
+        use tokio_tungstenite::tungstenite::handshake::machine::TryParse;
+        let head = b"HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nX-Padding: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\r\n\r\n";
+        let mut sent = head.to_vec();
+        sent.extend_from_slice(&[0x81, 5]);
+        sent.extend_from_slice(b"hello");
+        // The frame arrives in the same reads as the head when the server
+        // sends both at once; a byte at a time, the head ends first.
+        let mut io: Box<dyn super::Io> = Box::new(Drip(sent, 0));
+        let mut parses = 0;
+        let (response, tail) = read_head(&mut io, |bytes| {
+            parses += 1;
+            Response::try_parse(bytes)
+        })
+        .await
+        .unwrap();
+        assert_eq!(response.status(), 101);
+        assert_eq!(parses, 1, "the head was parsed before it had ended");
+        assert!(tail.is_empty(), "nothing past the head was read");
+        let mut rest = Vec::new();
+        tokio::io::AsyncReadExt::read_to_end(&mut io, &mut rest)
+            .await
+            .unwrap();
+        assert_eq!(rest, [&[0x81, 5][..], b"hello"].concat());
+    }
+
+    /// A head that ends with bare line feeds, which the parser accepts too.
+    #[tokio::test]
+    async fn a_response_whose_lines_end_in_bare_line_feeds_is_parsed() {
+        use tokio_tungstenite::tungstenite::handshake::client::Response;
+        use tokio_tungstenite::tungstenite::handshake::machine::TryParse;
+        let mut io: Box<dyn super::Io> = Box::new(Drip(
+            b"HTTP/1.1 101 Switching Protocols\nUpgrade: websocket\n\nrest".to_vec(),
+            0,
+        ));
+        let (response, _) = read_head(&mut io, Response::try_parse).await.unwrap();
+        assert_eq!(response.status(), 101);
     }
 
     fn quiet() -> (UiInbox<Job>, UiHandle<Job>, Deliver) {
