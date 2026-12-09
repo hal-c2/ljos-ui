@@ -26,6 +26,7 @@ mod registry;
 #[cfg(feature = "remote")]
 pub mod remote;
 mod reply;
+pub mod schema;
 mod size;
 #[cfg(feature = "inspect")]
 mod snapshot;
@@ -51,10 +52,11 @@ pub use locator::{At, Locator, LocatorError, NameTest, Point, STATES, Step, Step
 #[cfg(feature = "inspect")]
 pub use refs::RefTable;
 pub use registry::{
-    CallCtx, ConnectionId, NoArgs, ToolAnnotations, ToolDef, ToolHandler, ToolOutput, ToolRegistry,
-    ToolRegistryError, denied, typed,
+    AppTools, CallCtx, ConnectionId, NoArgs, ToolAnnotations, ToolDef, ToolHandler, ToolOutput,
+    ToolRegistry, ToolRegistryError, denied, typed,
 };
 pub use reply::{ResourceFuture, ToolFuture, ToolImage, ToolReply, base64_decode, base64_encode};
+pub use schema::SchemaError;
 pub use size::{DEFAULT_RESULT_BYTES, HARD_RESULT_BYTES, cap_result, paginate};
 #[cfg(feature = "inspect")]
 pub use snapshot::{

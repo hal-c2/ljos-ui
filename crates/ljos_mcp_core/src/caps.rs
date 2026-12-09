@@ -12,16 +12,21 @@ pub enum Cap {
     Eval,
     Fs,
     Run,
+    /// The tools and resources the application declares itself
+    /// (`Ljos.Mcp`): what an agent may do is what the application offers,
+    /// and none of it is served unless it is started with this.
+    App,
 }
 
 impl Cap {
-    pub const ALL: [Cap; 6] = [
+    pub const ALL: [Cap; 7] = [
         Cap::Inspect,
         Cap::Input,
         Cap::Mutate,
         Cap::Eval,
         Cap::Fs,
         Cap::Run,
+        Cap::App,
     ];
 
     pub fn as_str(self) -> &'static str {
@@ -32,6 +37,7 @@ impl Cap {
             Cap::Eval => "eval",
             Cap::Fs => "fs",
             Cap::Run => "run",
+            Cap::App => "app",
         }
     }
 
@@ -53,7 +59,7 @@ impl Serialize for Cap {
 }
 
 #[derive(Debug, thiserror::Error)]
-#[error("unknown capability `{0}` (expected one of inspect, input, mutate, eval, fs, run)")]
+#[error("unknown capability `{0}` (expected one of inspect, input, mutate, eval, fs, run, app)")]
 pub struct ParseCapError(String);
 
 impl FromStr for Cap {

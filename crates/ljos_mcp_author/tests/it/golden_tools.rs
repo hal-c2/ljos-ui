@@ -26,7 +26,7 @@ fn every_tool_definition_matches_its_golden_file() {
                 "inputSchema": &*def.input_schema,
                 "outputSchema": def.output_schema.as_deref(),
             });
-            insta::assert_json_snapshot!(def.name, value);
+            insta::assert_json_snapshot!(&*def.name, value);
         }
     });
 }
