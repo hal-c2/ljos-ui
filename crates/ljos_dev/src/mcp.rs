@@ -1314,7 +1314,7 @@ impl Inspector {
                 // What a call changes is the application's doing, as an
                 // act's is: a watch that follows it hears of it after.
                 self.changes.stirred();
-                app::answer_on_ui(engine, &self.app, call, reply);
+                app::answer_on_ui(engine, call, reply);
                 return;
             }
             kind => kind,

@@ -85,18 +85,12 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
                 }
                 None => None,
             };
-            // Arguments are an object: one the types say nothing of takes
+            // The schema of the types as they are: the server makes it the
+            // object MCP's arguments are (`ljos_mcp_core::schema::arguments`),
+            // so a union of records stays one. Types that say nothing take
             // any object.
-            let input = match input {
-                Some(Literal::Object(fields))
-                    if fields
-                        .iter()
-                        .any(|(k, v)| k == "type" && *v == text("object")) =>
-                {
-                    Literal::Object(fields)
-                }
-                _ => Literal::Object(vec![("type".into(), text("object"))]),
-            };
+            let input =
+                input.unwrap_or_else(|| Literal::Object(vec![("type".into(), text("object"))]));
             self.mcp_schemas.push(Written {
                 object: index,
                 name: "inputSchema",
@@ -120,8 +114,10 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
         }
     }
 
-    /// The schema of what a call gives: none for `void`, the object's own,
-    /// else `{ value }`.
+    /// The schema of what a call gives: none for `void`, else the schema
+    /// of its type as it is. The server shapes it as MCP's structured
+    /// content (`ljos_mcp_core::schema::structured`), the one place that
+    /// knows an object is given as it is and anything else as `{ value }`.
     fn answer(&mut self, ty: Ty) -> Option<Literal> {
         if matches!(
             self.arena.kind(ty),
@@ -129,20 +125,7 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
         ) {
             return None;
         }
-        let schema = self.schema(ty, 0)?;
-        let object = matches!(&schema, Literal::Object(fields)
-            if fields.iter().any(|(k, v)| k == "type" && *v == text("object")));
-        if object {
-            return Some(schema);
-        }
-        Some(Literal::Object(vec![
-            ("type".into(), text("object")),
-            (
-                "properties".into(),
-                Literal::Object(vec![("value".into(), schema)]),
-            ),
-            ("required".into(), Literal::List(vec![text("value")])),
-        ]))
+        self.schema(ty, 0)
     }
 
     /// The JSON Schema of `ty`; `None` where the types say nothing (any
@@ -202,13 +185,10 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
                 }
                 Some(Literal::Object(schema))
             }
-            Kind::Map { value, .. } => {
-                let mut schema = vec![("type".into(), text("object"))];
-                if let Some(values) = self.schema(value, depth + 1) {
-                    schema.push(("additionalProperties".into(), values));
-                }
-                Some(Literal::Object(schema))
-            }
+            // DECISION: a JavaScript `Map` is no JSON: it is written as
+            // `{}` and read back as a plain object, so its types say
+            // nothing of what crosses, and any value fits.
+            Kind::Map { .. } => None,
             Kind::Union(parts) => {
                 let parts: Vec<Ty> = parts
                     .iter()

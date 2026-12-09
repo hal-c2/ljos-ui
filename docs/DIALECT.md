@@ -4495,24 +4495,30 @@ is offered as taking
 
 - A record is an object whose optional fields are left out of
   `required`, closed with `additionalProperties: false`; an array is
-  `items`, a `Record<string, T>` is `additionalProperties: T`, a literal
-  is a `const`, a union of strings is an `enum` and another union is
+  `items`, a literal is a `const`, a union of strings is an `enum` and another union is
   `anyOf`. `undefined` in a union is dropped: a field that may be left
   out is optional instead.
-- MCP's structured content is an object, so a `call` that returns
-  something else (`boolean`, `string[]`) is offered as
-  `{ value: T }` and answers that way.
+- The property holds the schema of the types as they are; the server
+  shapes it for MCP (`ljos_mcp_core::schema`). MCP's structured content
+  is an object, so a `call` that returns something else (`boolean`,
+  `string[]`) is offered as `{ value: T }` and answers that way, while
+  one that returns an object, a union of records among them, answers
+  with it as it is. A union of a record and something else
+  (`{ n: number } | null`) is offered as `anyOf` the two, as it answers.
 - A `call` with no parameter, or one typed as something other than an
-  object, takes any object; one that returns `void` has no
-  `outputSchema`.
+  object or a union of objects, takes any object; one that returns
+  `void` has no `outputSchema`.
 - A schema written by hand (`inputSchema: '{"type": "object"}'`) is the
-  author's, and the checker leaves it alone.
+  author's, and the checker leaves it alone. The server shapes it the
+  same way.
 
 DECISION: the handler is the function property `call`, not an `onCall`
 signal: a signal handler has no answer to give (as `Task.run`, §4.19).
 
 Not built yet: a `call` given to a component built on `McpTool`, rather
-than on the `McpTool` itself, gets no schemas and takes any object; a
+than on the `McpTool` itself, gets no schemas and takes any object; the
+checker does not type `Record<K, V>` yet, so a field of one allows any
+value, as does a `Map`, which JSON writes as `{}`; a
 tool's `///` doc comment is not yet its description (§4.26).
 
 ## 5. The checker

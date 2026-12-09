@@ -66,16 +66,13 @@ impl AppOffer {
             if tools.iter().any(|t| t.name == tool.name) {
                 continue;
             }
-            let input = tool
-                .input_schema
-                .as_deref()
-                .and_then(object)
-                .unwrap_or_else(|| {
-                    let mut any = Map::new();
-                    any.insert("type".into(), json!("object"));
-                    any
-                });
-            let output = tool.output_schema.as_deref().and_then(object).map(answer);
+            let input = schema::arguments(
+                tool.input_schema
+                    .as_deref()
+                    .and_then(object)
+                    .unwrap_or_default(),
+            );
+            let output = output_of(&tool);
             tools.push(ToolDef::app(tool.name, tool.description, input, output));
         }
         self.tools.publish(tools);
@@ -108,21 +105,13 @@ fn object(text: &str) -> Option<Map<String, Value>> {
     }
 }
 
-/// A schema of what a tool gives, as an object: MCP's structured content
-/// is one, so what is not is told as `{ value }`.
-fn answer(schema: Map<String, Value>) -> Map<String, Value> {
-    if schema.get("type").and_then(Value::as_str) == Some("object") {
-        return schema;
-    }
-    let wrapped = json!({
-        "type": "object",
-        "properties": { "value": Value::Object(schema) },
-        "required": ["value"],
-    });
-    match wrapped {
-        Value::Object(map) => map,
-        _ => unreachable!("written as an object"),
-    }
+/// The `outputSchema` `tool` is offered with: its own, shaped as MCP's
+/// structured content, which is an object.
+fn output_of(tool: &ljos_quick::mcp::ToolEntry) -> Option<Map<String, Value>> {
+    tool.output_schema
+        .as_deref()
+        .and_then(object)
+        .map(schema::structured)
 }
 
 /// Checks `args` against `def`'s input schema before the application is
@@ -141,12 +130,7 @@ pub(crate) fn check(def: &ToolDef, args: &Value) -> Result<(), SurfaceError> {
 
 /// Answers `call` on the UI thread: now when it cannot start, else when
 /// its promise settles.
-pub(crate) fn answer_on_ui(
-    engine: &Engine,
-    offer: &AppOffer,
-    call: App,
-    reply: oneshot::Sender<Answer>,
-) {
+pub(crate) fn answer_on_ui(engine: &Engine, call: App, reply: oneshot::Sender<Answer>) {
     match call {
         App::Call { tool, args } => {
             let Some(found) = ljos_quick::mcp::tools(engine)
@@ -158,19 +142,16 @@ pub(crate) fn answer_on_ui(
                 ))));
                 return;
             };
-            let output = offer
-                .tools
-                .current()
-                .iter()
-                .find(|d| d.name == tool)
-                .and_then(|d| d.output_schema.clone());
+            // From the tool found now, not the list last offered: a
+            // binding may have changed its schema since.
+            let output = output_of(&found);
 
             ljos_quick::mcp::call(
                 engine,
                 found.object,
                 &args,
                 Box::new(move |_, outcome| {
-                    let _ = reply.send(called(&tool, outcome, output.as_deref()));
+                    let _ = reply.send(called(&tool, outcome, output.as_ref()));
                 }),
             );
         }
@@ -262,12 +243,21 @@ mod tests {
         assert!(err.message.contains("the disk is full"));
     }
 
+    // The answer is told as `called` gives it, so the schema it is held
+    // to must be shaped the same way: a record of a union is no `{ value }`.
     #[test]
-    fn a_schema_of_a_value_is_wrapped_as_the_answer_is() {
-        let wrapped = answer(object(r#"{"type":"boolean"}"#).unwrap());
-        assert_eq!(
-            Value::Object(wrapped),
-            json!({"type":"object","properties":{"value":{"type":"boolean"}},"required":["value"]})
-        );
+    fn an_answer_of_a_union_of_records_fits_the_schema_it_is_offered_with() {
+        let union = object(
+            r#"{"anyOf":[
+                {"type":"object","properties":{"ok":{"const":true}},"required":["ok"]},
+                {"type":"object","properties":{"why":{"type":"string"}},"required":["why"]}
+            ]}"#,
+        )
+        .unwrap();
+        let schema = schema::structured(union);
+        let reply = called("save", Ok(r#"{"why":"full"}"#.into()), Some(&schema)).unwrap();
+        assert_eq!(reply.structured, json!({"why": "full"}));
+        let refused = called("save", Ok("true".into()), Some(&schema)).unwrap_err();
+        assert_eq!(refused.code, ErrorCode::AppFaulted);
     }
 }
