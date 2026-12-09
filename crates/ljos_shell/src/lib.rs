@@ -52,6 +52,7 @@ mod appkit_drag_out;
 #[cfg(target_os = "macos")]
 mod appkit_menu;
 mod back_told;
+mod backdrop_wgpu;
 mod badge;
 mod color_space;
 mod cpu;
@@ -62,6 +63,8 @@ mod drags;
 mod drivers;
 #[cfg(gl_painter)]
 mod gl;
+#[cfg(gl_painter)]
+mod gl_backdrop;
 #[cfg(gl_painter)]
 mod gl_mesh;
 #[cfg(all(gl_painter, feature = "quick3d"))]

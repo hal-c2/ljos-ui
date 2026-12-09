@@ -38,6 +38,13 @@ use crate::glyph::{
 use crate::image::{ImageBlit, ImageHandle, WeakImage, image_blit, nine_patch_blits};
 use crate::rgba::Rgba;
 
+/// `r` rounded out to whole pixels and cut to `within`; `None` when nothing
+/// is left.
+fn pixel_box(r: Rect, within: Rect) -> Option<Rect> {
+    let r = Rect::new(r.x0.floor(), r.y0.floor(), r.x1.ceil(), r.y1.ceil()).intersect(within);
+    (r.width() >= 1.0 && r.height() >= 1.0).then_some(r)
+}
+
 /// How R draws the unshaped [`DrawOp::Text`], which only egui can lay out.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum TextMode {
@@ -87,6 +94,20 @@ pub struct VelloCpuReference {
     area: Option<Pixmap>,
     /// The 3D views' pictures, read back from `ljos_3d`.
     views3d: crate::scene3d::Pictures,
+    /// The backdrop pictures the outermost [`Self::backdrops`] has made
+    /// so far this frame. See [`Made`].
+    made: Option<Made>,
+}
+
+/// Backdrop pictures drawn whole by the outermost pass, by item and op
+/// index, in device pixels with the outermost `origin`. A picture of what
+/// lies beneath a later backdrop draws these as they are: making each
+/// again from its own beneath, as that picture's own pass would, costs
+/// time exponential in a chain of glass beside glass (48 small glasses
+/// in a grid took 14 minutes).
+struct Made {
+    origin: Vec2,
+    glass: HashMap<(usize, usize), (Arc<Pixmap>, Rect)>,
 }
 
 /// The most pixels a picture or area has to be drawn on the calling
@@ -189,6 +210,7 @@ impl VelloCpuReference {
             },
             area: None,
             views3d: crate::scene3d::Pictures::default(),
+            made: None,
         }
     }
 
@@ -351,9 +373,14 @@ impl VelloCpuReference {
         // Copies of images nothing holds any more are of no use to anyone.
         self.pixmaps.retain(|_, e| e.owner.is_alive());
 
+        // vello_cpu draws the whole picture at once when it is flushed,
+        // so what lies beneath a backdrop cannot be read back half way:
+        // each backdrop's picture is made first, from the items before it.
+        let mut glass = self.backdrops(view, origin, base, canvas, cull);
+
         let mut pushed: Vec<ClipId> = Vec::new();
         let mut warned: HashSet<&'static str> = HashSet::new();
-        for item in &snap.items {
+        for (index, item) in snap.items.iter().enumerate() {
             let Some(list) = &item.list else { continue };
             let to_device = base * item.world;
             if cull
@@ -365,7 +392,14 @@ impl VelloCpuReference {
             }
             self.sync_clips(ctx, snap, &mut pushed, item.clip, base);
             ctx.set_transform(to_device);
-            for op in list.ops() {
+            for (k, op) in list.ops().iter().enumerate() {
+                if matches!(op, DrawOp::Backdrop { .. }) {
+                    if let Some((pixmap, at)) = glass.remove(&(index, k)) {
+                        Self::draw_device_pixmap(ctx, pixmap, at);
+                        ctx.set_transform(to_device);
+                    }
+                    continue;
+                }
                 self.draw_op(ctx, op, item.opacity, to_device, &mut warned);
             }
         }
@@ -377,6 +411,171 @@ impl VelloCpuReference {
         if !cull {
             self.views3d.end_frame();
         }
+    }
+
+    /// Every backdrop's picture over the target, by item index and op
+    /// index, with the target pixels it covers. Each is drawn from a
+    /// picture of the items painted before it, made by drawing them alone
+    /// over the region the material reads (a backdrop beneath another is
+    /// drawn into that picture the same way). The reference is plain and
+    /// slow on purpose: it is what the GPU painters are compared with.
+    fn backdrops(
+        &mut self,
+        view: &FrameView<'_>,
+        origin: Vec2,
+        base: Affine,
+        canvas: Rect,
+        cull: bool,
+    ) -> HashMap<(usize, usize), (Arc<Pixmap>, Rect)> {
+        let snap = view.snapshot;
+        let mut out = HashMap::new();
+        let outermost = self.made.is_none();
+        if outermost {
+            self.made = Some(Made {
+                origin,
+                glass: HashMap::new(),
+            });
+        }
+        // What the material may read: the whole picture, not just the part
+        // being drawn, so an area's glass matches the whole frame's.
+        let picture = bbox_of(base, snap.viewport);
+        for (index, item) in snap.items.iter().enumerate() {
+            let Some(list) = &item.list else { continue };
+            for (k, op) in list.ops().iter().enumerate() {
+                let DrawOp::Backdrop { op: backdrop, .. } = op else {
+                    continue;
+                };
+                if !outermost
+                    && let Some(made) = &self.made
+                    && let Some((pixmap, at)) = made.glass.get(&(index, k))
+                {
+                    out.insert(
+                        (index, k),
+                        (Arc::clone(pixmap), *at + (made.origin - origin)),
+                    );
+                    continue;
+                }
+                let to_device = base * item.world;
+                let within = if cull { canvas } else { picture.union(canvas) };
+                let Some(paint) = pixel_box(bbox_of(to_device, backdrop.bounds()), within) else {
+                    continue;
+                };
+                // A paint box past a pixmap's sides is narrowed to the
+                // canvas, which is a pixmap's size already: what lies
+                // outside the canvas is never seen.
+                let fits = |r: Rect| {
+                    u16::try_from(r.width() as u32).is_ok()
+                        && u16::try_from(r.height() as u32).is_ok()
+                };
+                let paint = if fits(paint) {
+                    paint
+                } else {
+                    let Some(seen) = pixel_box(paint, canvas) else {
+                        continue;
+                    };
+                    seen
+                };
+                let sample = pixel_box(bbox_of(to_device, backdrop.sample_region()), picture);
+                let mut beneath = None;
+                // A region wider or taller than a pixmap can be is not read:
+                // the material then falls back to its opaque colour below,
+                // as with nothing beneath, rather than not being drawn.
+                if let Some(sample) = sample.filter(|_| backdrop.material.samples())
+                    && fits(sample)
+                {
+                    let (w, h) = (sample.width() as u16, sample.height() as u16);
+                    let before = FrameSnapshot {
+                        frame: snap.frame,
+                        viewport: snap.viewport,
+                        items: snap.items[..index].to_vec(),
+                        clips: snap.clips.clone(),
+                        stats: Default::default(),
+                    };
+                    let mut pixmap = Pixmap::new(w, h);
+                    self.raster(
+                        &FrameView::new(&before, view.scale_factor),
+                        origin + Vec2::new(sample.x0, sample.y0),
+                        true,
+                        &mut pixmap,
+                    );
+                    beneath = Some((pixmap, sample));
+                }
+                let captured = match &beneath {
+                    Some((pixmap, at)) => crate::backdrop::Captured {
+                        pixels: pixmap.data_as_u8_slice(),
+                        width: u32::from(pixmap.width()),
+                        height: u32::from(pixmap.height()),
+                        x: at.x0 as i32,
+                        y: at.y0 as i32,
+                    },
+                    None => crate::backdrop::Captured {
+                        pixels: &[],
+                        width: 0,
+                        height: 0,
+                        x: 0,
+                        y: 0,
+                    },
+                };
+                let place = crate::backdrop::Placement {
+                    to_device,
+                    captured: beneath.as_ref().map_or(Rect::ZERO, |(_, at)| *at),
+                    opacity: item.opacity,
+                };
+                // With nothing to read the material falls back to its
+                // opaque colour.
+                let drawn_op = if beneath.is_none() && backdrop.material.samples() {
+                    crate::backdrop::opaque_fallback(backdrop)
+                } else {
+                    Arc::clone(backdrop)
+                };
+                let (w, h) = (paint.width() as u32, paint.height() as u32);
+                let data = crate::backdrop::glass_cpu(
+                    &drawn_op,
+                    &place,
+                    &captured,
+                    (paint.x0 as i32, paint.y0 as i32, w, h),
+                );
+                let meta = PixelMetadata::new(ImageAlphaType::AlphaPremultiplied, true);
+                let pixmap = Arc::new(Pixmap::from_parts(data, w as u16, h as u16, meta));
+                // Kept for the pictures beneath later backdrops only when
+                // drawn whole: those read anywhere in the picture.
+                let whole = pixel_box(bbox_of(to_device, backdrop.bounds()), picture)
+                    .is_none_or(|all| paint.union(all) == paint);
+                if outermost
+                    && whole
+                    && let Some(made) = &mut self.made
+                {
+                    made.glass.insert(
+                        (index, k),
+                        (Arc::clone(&pixmap), paint + (origin - made.origin)),
+                    );
+                }
+                out.insert((index, k), (pixmap, paint));
+            }
+        }
+        if outermost {
+            self.made = None;
+        }
+        out
+    }
+
+    /// Draws a premultiplied picture whose pixels are the target's own,
+    /// at `at`, inside the clips already pushed.
+    fn draw_device_pixmap(ctx: &mut RenderContext, pixmap: Arc<Pixmap>, at: Rect) {
+        ctx.set_transform(Affine::IDENTITY);
+        ctx.set_paint(Image {
+            image: ImageSource::Pixmap(pixmap),
+            sampler: ImageSampler {
+                x_extend: Extend::Pad,
+                y_extend: Extend::Pad,
+                quality: ImageQuality::Low,
+                alpha: 1.0,
+            },
+        });
+        ctx.set_paint_transform(Affine::translate((at.x0, at.y0)));
+        ctx.set_fill_rule(Fill::NonZero);
+        ctx.fill_rect(&at);
+        ctx.reset_paint_transform();
     }
 
     /// Make the context's clip stack equal the chain ending at `target`, popping
@@ -871,6 +1070,9 @@ impl VelloCpuReference {
                 };
                 self.draw_blit(ctx, &image, &blit, look, warned);
             }
+            // Drawn by `draw` from the picture `backdrops` made, which
+            // needs the op's place in the frame; never reached.
+            DrawOp::Backdrop { .. } => {}
             DrawOp::Embed { .. } => {
                 if warned.insert("embed") {
                     tracing::debug!("R: Embed surfaces are not rendered");

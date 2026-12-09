@@ -28,8 +28,23 @@ T.Button {
     property bool subtle: false
     property bool chevron: false
     property string iconName: ""
-    property real iconSize: MacOSTheme.iconSize
+    // SwiftUI's `.controlSize` on this one button (MacOSTheme.mini …
+    // MacOSTheme.extraLarge), so a row can mix sizes; unset, the theme's.
+    property int controlSize: MacOSTheme.controlSize
+    // The measures at that size, as MacOSTheme.metrics gives the theme's.
+    // At the theme's own size the theme's font and icon sizes stay, which
+    // an app may have set.
+    readonly property bool themeSized: controlSize === MacOSTheme.controlSize
+    readonly property var metrics: themeSized ? MacOSTheme.metrics
+                                   : MacOSTheme.glass ? Aqua.glassMetrics(controlSize)
+                                   : Aqua.metrics(controlSize)
+    property real iconSize: themeSized ? MacOSTheme.iconSize : metrics.iconSize
     readonly property bool filled: primary || destructive
+    // How far the glass draws its edge past the box (Aqua.glassMetrics'
+    // `buttonOutset`): only while the bezel is glass, which a borderless
+    // button's is not unless filled.
+    readonly property real glassOutset: MacOSTheme.glass && (!subtle || primary || checked)
+                                        ? metrics.buttonOutset : 0
     readonly property color fill: destructive
                                   ? (down ? Aqua.pressed(MacOSTheme.destructive, MacOSTheme.dark)
                                           : MacOSTheme.destructive)
@@ -43,13 +58,19 @@ T.Button {
     icon.width: iconSize
     icon.height: iconSize
 
+    // A short label is widened to "Aa"'s width at its size
+    // (Aqua.glassMetrics' `buttonLabelMinWidth`, Mac round 7); the plate's
+    // own minimum stays its height, so an icon alone is not widened.
     implicitWidth: Math.max(implicitBackgroundWidth + leftInset + rightInset,
-                            implicitContentWidth + leftPadding + rightPadding)
+                            implicitContentWidth + leftPadding + rightPadding,
+                            text.length > 0 ? metrics.buttonLabelMinWidth : 0)
     implicitHeight: Math.max(implicitBackgroundHeight + topInset + bottomInset,
                              implicitContentHeight + topPadding + bottomPadding)
 
     padding: 0
-    horizontalPadding: MacOSTheme.metrics.buttonPadding
+    // The measured padding is from the glass's edge, `glassOutset` past
+    // the box.
+    horizontalPadding: metrics.buttonPadding - glassOutset
     // The icon over the text is taller than one line: half a spacing above
     // and below. One line is centred in the plate's height.
     topPadding: (contentItem && contentItem.iconOverText !== undefined
@@ -60,7 +81,7 @@ T.Button {
                     : display === T.AbstractButton.TextUnderIcon) ? MacOSTheme.spacing / 2 : 0
     spacing: 6
     hoverEnabled: true
-    font.pixelSize: MacOSTheme.fontSize
+    font.pixelSize: themeSized ? MacOSTheme.fontSize : metrics.fontSize
 
     contentItem: Component {
         Item {
@@ -151,14 +172,14 @@ T.Button {
 
     background: Component {
         Item {
-            implicitWidth: MacOSTheme.metrics.buttonMinWidth
-            implicitHeight: MacOSTheme.metrics.buttonHeight
+            implicitWidth: control.metrics.buttonMinWidth
+            implicitHeight: control.metrics.buttonHeight
             opacity: control.enabled ? 1 : 0.5
 
             // The borderless button's hover plate.
             Rectangle {
                 anchors.fill: parent
-                radius: MacOSTheme.metrics.buttonRadius
+                radius: control.metrics.buttonRadius
                 color: MacOSTheme.quaternaryLabel
                 visible: control.subtle && control.hovered && !control.down
                          && !control.primary && !control.checked
@@ -166,13 +187,20 @@ T.Button {
             Bezel {
                 anchors.fill: parent
                 look: MacOSTheme
-                radius: MacOSTheme.metrics.buttonRadius
+                radius: control.metrics.buttonRadius
                 down: control.down
                 filled: control.primary || control.checked
                 fillColor: control.destructive ? MacOSTheme.destructive : MacOSTheme.accent
                 borderless: control.subtle
                 hovered: control.hovered
                 focusShown: control.visualFocus
+                // Liquid Glass draws a large or extra large button as a
+                // capsule, smaller ones as rounded rectangles
+                // (docs/research/liquid-glass.md §5; Aqua.glassMetrics).
+                capsule: control.metrics.capsule
+                outset: control.glassOutset
+                pressX: control.pressX
+                pressY: control.pressY
             }
         }
     }

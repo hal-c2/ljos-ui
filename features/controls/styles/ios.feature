@@ -287,3 +287,31 @@ Feature: The iOS style
         }
         """
       Then the property "tint" of "probe" is "#ff9500"
+
+  Rule: A switch's label comes first and the switch after it
+
+    # HIG "Toggles": a labelled switch sits at the end of its row, after
+    # the text, as a Settings row draws it; mirrored, the two swap. A
+    # 200-point Ljos.Controls.iOS switch pads 4, so its 51-point switch
+    # starts at 145 and, mirrored, its label after the switch and an
+    # 8-point gap at 59; the compat style pads 6 with a 10-point gap.
+
+    Scenario Outline: A <module> switch puts its label first, <direction>
+      Given the QML:
+        """qml
+        import QtQuick
+        import <module>
+        Switch {
+          objectName: "toggle"; text: "Wi-Fi"; width: 200
+          LayoutMirroring.enabled: <mirrored>
+        }
+        """
+      Then the property "indicator.x" of "toggle" is <switch>
+      And the property "x" of "label" is <label>
+
+      Examples:
+        | module                | direction     | mirrored | switch | label |
+        | Ljos.Controls.iOS     | left to right | false    | 145    | 0     |
+        | Ljos.Controls.iOS     | right to left | true     | 4      | 59    |
+        | QtQuick.Controls.iOS  | left to right | false    | 143    | 0     |
+        | QtQuick.Controls.iOS  | right to left | true     | 6      | 61    |

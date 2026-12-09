@@ -18,17 +18,26 @@ T.TabButton {
     pressesOnEnter: true
 
     property string iconName: ""
-    readonly property color ink: !enabled ? MacOSTheme.disabledControlText : MacOSTheme.label
+    // The accent-filled selection of Liquid Glass (impl/Segment.qml) takes
+    // the text on the accent.
+    readonly property color ink: !enabled ? MacOSTheme.disabledControlText
+                                 : MacOSTheme.glass && checked && !down ? MacOSTheme.accentText
+                                 : MacOSTheme.label
 
     // Its own width, so the bar does not share its width out among the
-    // tabs: a tab is as wide as what it says.
-    width: implicitWidth
+    // tabs: a tab is as wide as what it says. With Liquid Glass on, every
+    // segment of a bar is as wide as its widest (TabBar.qml).
+    width: MacOSTheme.glass && T.TabBar.tabBar && T.TabBar.tabBar.segmentWidth !== undefined
+           ? T.TabBar.tabBar.segmentWidth : implicitWidth
     implicitWidth: Math.max(implicitBackgroundWidth + leftInset + rightInset,
                             implicitContentWidth + leftPadding + rightPadding)
     implicitHeight: Math.max(implicitBackgroundHeight + topInset + bottomInset,
                              implicitContentHeight + topPadding + bottomPadding)
 
-    horizontalPadding: MacOSTheme.spacing + 2
+    // With Liquid Glass on, a glass button's padding beside the text: 12
+    // at the regular size, as Apple's segments measure ("Three", 35 wide,
+    // in a 59-point segment).
+    horizontalPadding: MacOSTheme.glass ? MacOSTheme.metrics.buttonPadding : MacOSTheme.spacing + 2
     verticalPadding: (contentItem && contentItem.iconOverText !== undefined
                       ? contentItem.iconOverText === true
                       : display === T.AbstractButton.TextUnderIcon) ? MacOSTheme.spacing / 2 : 0
@@ -108,6 +117,8 @@ T.TabButton {
             look: MacOSTheme
             selected: control.checked
             down: control.down
+            pressX: control.pressX
+            pressY: control.pressY
             focusShown: control.visualFocus
             radius: MacOSTheme.boxRadius
             mirrored: control.mirrored

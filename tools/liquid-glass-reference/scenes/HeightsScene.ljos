@@ -1,0 +1,50 @@
+// Sources: docs/research/liquid-glass.md §5, §10; features/items/backdrop-effect.feature;
+//   docs/DIALECT.md (the dialect). Mirrors Sources/GlassReference/Scenes.swift: the same
+//   sizes and backdrops, so ljos render and glass-reference snapshots line up pixel for pixel.
+// The style's Button at each control size, its size logged in the line shape the
+// Swift app prints. Apple's HStack centres the five on its 36-high row.
+import Ljos.Ui
+import Ljos.Core
+import Ljos.Controls.macOS
+import Ljos.Layout
+
+Item {
+    width: 400; height: 200
+    BarsBackdrop { anchors.fill: parent }
+    // `ljos render` has no system appearance: the scene turns the style's glass
+    // on itself, and run.sh's dark pass renders a copy with dark set to true.
+    // The Clear or Tinted look and the tint between are the system's, which
+    // run.sh's TINT gives `ljos render` as LJOS_GLASS_TINT.
+    Component.onCompleted: {
+        MacOSTheme.glass = true
+        MacOSTheme.dark = false
+    }
+
+    // Ljos.Layout's Row places its children in cells and sets their `y`, so
+    // each is centred in its cell (docs/site/ui/layouts.md) on the 36-high
+    // row, as Apple's HStack centres them (mini at y 91.5 to 104.5).
+    Row {
+        x: 20; y: 80; height: 36
+        spacing: 12
+        Button {
+            controlSize: MacOSTheme.mini; Layout.alignment: Align.VCenter; text: "Aa"
+            Component.onCompleted: console.log("SIZE button.glass controlSize=mini " + width + " " + height)
+        }
+        Button {
+            controlSize: MacOSTheme.small; Layout.alignment: Align.VCenter; text: "Aa"
+            Component.onCompleted: console.log("SIZE button.glass controlSize=small " + width + " " + height)
+        }
+        Button {
+            controlSize: MacOSTheme.regular; Layout.alignment: Align.VCenter; text: "Aa"
+            Component.onCompleted: console.log("SIZE button.glass controlSize=regular " + width + " " + height)
+        }
+        Button {
+            controlSize: MacOSTheme.large; Layout.alignment: Align.VCenter; text: "Aa"
+            Component.onCompleted: console.log("SIZE button.glass controlSize=large " + width + " " + height)
+        }
+        Button {
+            controlSize: MacOSTheme.extraLarge; Layout.alignment: Align.VCenter; text: "Aa"
+            Component.onCompleted: console.log("SIZE button.glass controlSize=extraLarge " + width + " " + height)
+        }
+    }
+}

@@ -155,25 +155,35 @@ reduced, it pulses.
 | `Aqua` (singleton) | above | measures, roles, helpers |
 | `FocusRing` | `shapeRadius`, `ringColor`, `ringWidth`, `shown`, `spread` | the focus ring, placed outside its parent; make it a child of the shape |
 | `Bezel` | `look`, `radius`, `down`, `filled`, `fillColor`, `borderless`, `hovered`, `focusShown` | a push button's plate with shadow, hairline, top light and focus ring; size it from the parent |
-| `Glyph` | `name`, `size`, `color` | small marks on a 16 grid: `check`, `dash`, `chevron-up`, `chevron-down`, `chevrons-up-down`, `chevron-left`, `chevron-right`, `disclosure`, `disclosure-open` |
+| `Glyph` | `name`, `size`, `color`, `stroke` (read-only) | small marks on a 16 grid: `check`, `dash`, `chevron-up`, `chevron-down`, `chevrons-up-down`, `chevrons-up-down-glass` (a glass pop-up button's, 1.5 stroke), `chevron-left`, `chevron-right`, `disclosure`, `disclosure-open` |
 | `CheckMark` | `look`, `checkState`, `down`, `focusShown`, `dimmed`, `radius` | a checkbox square, 14 |
 | `RadioMark` | `look`, `checked`, `down`, `focusShown`, `dimmed` | a radio circle, 14 |
 | `SwitchMark` | `look`, `checked`, `down`, `focusShown`, `dimmed`, `mirrored`, `position` | a switch capsule with its knob, 38×22 |
 | `SliderTrack` | `look`, `horizontal`, `mirrored`, `thickness`, `fillFrom`, `fillTo`, `tickCount`, `tickLength`, `knobSize`, `dimmed` | a slider's groove, accent fill (none with tick marks), ticks below |
-| `SliderKnob` | `look`, `down`, `focusShown`, `ticked`, `horizontal`, `size`, `dimmed` | a round knob, or an upright capsule pointing at the ticks |
+| `SliderKnob` | `look`, `down`, `focusShown`, `ticked`, `horizontal`, `size`, `cross`, `dimmed` | a round knob (a capsule `size` along and `cross` across with Liquid Glass), or an upright capsule pointing at the ticks |
 | `StepperArrows` | `look`, `upPressed`, `downPressed`, `upEnabled`, `downEnabled`, `dimmed`, `radius` | a stepper's two halves, 13×22 |
-| `PopUpArrows` | `look`, `pullDown`, `down`, `filled`, `radius` | the accent square with ⌃⌄ (pop-up) or ⌄ (pull-down / combo box), 16×16 |
+| `PopUpArrows` | `look`, `pullDown`, `down`, `filled`, `glass`, `radius` | the accent square with ⌃⌄ (pop-up) or ⌄ (pull-down / combo box), 16×16; `glass`: a glass pop-up button's 7 × 10.5 chevrons, as dark as the text |
+| `PopUpPlate` | `look`, `down`, `hovered`, `focusShown` | a pop-up button's plain plate and focus ring while Liquid Glass is on; size it from the parent |
 | `FieldBezel` | `look`, `radius`, `focusShown`, `dimmed` | a text field's ground, edge and focus ring, 120×22 |
 | `ProgressTrack` | `look`, `position`, `indeterminate`, `mirrored`, `thickness`, `running`, `dimmed` | a progress bar's track and fill |
 | `Spinner` | `look`, `running`, `size` | the 12-spoke spinning indicator |
 | `MenuSurface` | `look`, `radius`, `menu` | a menu's, popup's or popover's panel with its shadow; `menu: false` uses `windowBackground` (a dialog, a sheet) |
-| `Segment` | `look`, `selected`, `down`, `focusShown`, `radius`, `separatorAfter`, `mirrored` | one segment of a segmented control (a tab) |
+| `Segment` | `look`, `selected`, `down`, `focusShown`, `radius`, `separatorAfter`, `mirrored` | one segment of a segmented control (a tab); `accentFilled` says the selection is the accent (Liquid Glass) |
 | `PopupFade`, `PopupFadeOut` | `grows` | enter and exit transitions |
 
 `impl/README.md` is this file. A worker may add a part only if no part
 above draws it, keep it in the same pattern, and add it to `impl/qmldir`.
 
 ## How each control looks (HIG)
+
+The measures below are the flat ones. While Liquid Glass is on, the
+controls read `Aqua.glassMetrics(size)` instead, macOS 26's as measured
+on macOS 27 (`features/controls/styles/macos-glass-controls.feature`):
+buttons 13/20/24/28/36 high from mini to extra large with no minimum
+width beyond their height (large and up capsules), a 54×24 switch with a
+32×20 capsule knob, a 6-point slider track with a 20×16 capsule knob,
+24-high segmented controls whose selection is the accent, and a pop-up
+button that is a `PopUpPlate` with one 12-point chevron.
 
 - **Button**: push button, 21 high, radius 6, min width 64, padding 12.
   Default/highlighted/checked = accent fill (the dialect's `primary`).
@@ -184,7 +194,7 @@ above draws it, keep it in the same pattern, and add it to `impl/qmldir`.
   21 or its icon + 2×5; **ToolButton**: borderless toolbar button, 28×24
   plate on hover/down, icon 16 in `secondaryLabel` unless checked (accent).
 - **CheckBox / RadioButton**: mark 14 then 6 spacing then the label; the
-  label never highlights. **Switch** (dialect only; compat falls back):
+  label never highlights. **Switch** (both modules; Qt's compat borrows Fusion's):
   capsule 38×22, accent when on, `well` when off, white knob with shadow.
 - **Delegates** (ItemDelegate, CheckDelegate, RadioDelegate,
   SwitchDelegate, SwipeDelegate): a list row, 24 high, padding 8/10,
@@ -202,17 +212,19 @@ above draws it, keep it in the same pattern, and add it to `impl/qmldir`.
   item.
 - **Slider**: `SliderTrack` 4 thick, `SliderKnob` 20 round; with
   `snapMode`/`stepSize` showing ticks the knob points. **Dial**: a 32 round
-  bezel with a 3×6 accent dot marker. **RangeSlider** (dialect only): two
+  bezel with a 3×6 accent dot marker. **RangeSlider** (both modules): two
   knobs, accent between.
 - **ProgressBar**: `ProgressTrack` 6 thick, radius 3. **BusyIndicator**
-  (dialect only): `Spinner` 32.
+  (both modules): `Spinner` 32. **DelayButton** (both modules): a push
+  button whose accent fill grows with `progress`.
 - **ScrollBar**: overlay scroller: knob 7 (11 hovered/pressed), radius
   half, `scrollerKnob`, visible while active then fades; `policy:
   AlwaysOn` = legacy: a 15 track `scrollerTrack` with a separator line.
   **ScrollIndicator**: the knob only, never interactive.
 - **TabBar / TabButton**: segmented control: a `well` strip radius 5,
-  22 high, `Segment`s; selected segment raised (dialect TabBar; compat
-  TabBar falls back, compat TabButton draws a `Segment`).
+  22 high, `Segment`s; selected segment raised (TabBar draws the strip and
+  each TabButton a `Segment` on it, in both modules; a compat TabButton
+  outside a TabBar brings its own strip).
 - **GroupBox**: HIG box: title 13 semibold above, then a rounded
   (`boxRadius` 5) `underPageBackground`-ish well `Aqua.alpha(label, 0.05)`
   with `separator` edge, padding 12. **Frame**: the same well, no title.
@@ -249,8 +261,14 @@ above draws it, keep it in the same pattern, and add it to `impl/qmldir`.
 Qt's page: "The macOS style is under development, and some controls are
 not yet supported. Those controls are: BusyIndicator, DelayButton,
 PageIndicator, RangeSlider, Switch, TabBar and Tumbler. Those will fall
-back to use the Fusion Style." So `QtQuick/Controls/macOS/` has no file
-for those seven; the manifest says the fallback is Fusion. Every other
-control in Basic's set has a file.
+back to use the Fusion Style." The manifest says so: those seven are
+unsupported, with Fusion as their fallback. DECISION (GLASS-R8): Ljós
+draws five of them itself, as the dialect does, so a file looks the same
+under either import: `QtQuick/Controls/macOS/` has BusyIndicator,
+DelayButton, RangeSlider, Switch and TabBar, and `register_compat` takes
+a file of the style's own over the manifest's fallback (a partial file of
+`ljos_controls`' is still passed over, as Qt does). PageIndicator and
+Tumbler have no file and come from Fusion. Every other control in
+Basic's set has a file.
 
 The dialect has every name `Ljos.Controls` has: no fallback.

@@ -14,7 +14,8 @@ ljos_controls = { path = "../ljos_controls" }
 # The native-look styles, registered over the controls. The platform's own
 # is on for its target (below); the facade's `styles-*` add others.
 ljos_styles = { path = "../ljos_styles" }
-ljos_egui = { path = "../ljos_egui" }
+# `wgpu`: backdrop materials on the wgpu painter (src/backdrop_wgpu.rs).
+ljos_egui = { path = "../ljos_egui", features = ["wgpu"] }
 # B0's shader callbacks, which the GL painter runs (src/gl_shader.rs).
 # R draws a window on the processor, with threads (src/cpu.rs).
 ljos_render = { path = "../ljos_render", features = ["b0", "threads"] }
@@ -81,7 +82,9 @@ zbus.workspace = true
 blocking.workspace = true
 
 # The application's badge: the Dock tile. The workspace's accessibility
-# display options and their change notification. Drags from other
+# display options and their change notification; the accent colour, drawn
+# under each appearance (NSColor, NSColorSpace, NSAppearance and a block);
+# the Liquid Glass slider, a default observed by key. Drags from other
 # applications (src/appkit_drag.rs): the destination's methods on the
 # content view, and the dragging pasteboard. Drags out of the application
 # (src/appkit_drag_out.rs): a dragging session and its source. The
@@ -91,8 +94,8 @@ blocking.workspace = true
 # The platform's own style, as Qt's default there.
 ljos_styles = { path = "../ljos_styles", features = ["macos"] }
 objc2.workspace = true
-objc2-app-kit = { workspace = true, features = ["NSWorkspace", "NSAccessibility", "NSDragging", "NSDraggingItem", "NSDraggingSession", "NSEvent", "NSGraphicsContext", "NSImage", "NSBitmapImageRep", "NSImageRep", "NSGraphics", "NSPasteboard", "NSPasteboardItem", "NSView", "NSWindow", "objc2-quartz-core", "NSMenu", "NSMenuItem", "NSCell"] }
-objc2-foundation = { workspace = true, features = ["NSNotification", "NSOperation", "block2", "NSArray", "NSData", "NSGeometry", "NSProcessInfo", "NSUserDefaults", "NSDictionary", "NSValue", "NSURL"] }
+objc2-app-kit = { workspace = true, features = ["NSWorkspace", "NSAccessibility", "NSDragging", "NSDraggingItem", "NSDraggingSession", "NSEvent", "NSGraphicsContext", "NSImage", "NSBitmapImageRep", "NSImageRep", "NSGraphics", "NSPasteboard", "NSPasteboardItem", "NSView", "NSWindow", "objc2-quartz-core", "NSMenu", "NSMenuItem", "NSCell", "NSColor", "NSColorSpace", "NSAppearance", "block2", "objc2-core-foundation"] }
+objc2-foundation = { workspace = true, features = ["NSNotification", "NSOperation", "block2", "NSArray", "NSData", "NSGeometry", "NSProcessInfo", "NSUserDefaults", "NSDictionary", "NSValue", "NSURL", "NSKeyValueObserving"] }
 block2.workspace = true
 # The wgpu painter's layer, tagged sRGB (src/srgb_layer.rs).
 objc2-quartz-core.workspace = true
@@ -138,6 +141,9 @@ windows-core = { workspace = true }
 egui_glow.workspace = true
 glow.workspace = true
 glutin.workspace = true
+# Backdrop materials on the GL painter (src/gl_backdrop.rs): ljos_render's
+# WGSL translated to GLSL once per painter, so both painters run one source.
+naga = { workspace = true, features = ["wgsl-in", "glsl-out"] }
 # Drags from other applications on Wayland (src/wayland_drag.rs), on the
 # connection winit opened: libwayland's, as winit's is.
 wayland-client = { workspace = true, features = ["system"] }
@@ -152,6 +158,11 @@ wgpu = { workspace = true, optional = true, features = ["gles"] }
 # The platform's own style, as Qt's default there.
 [target.'cfg(target_os = "ios")'.dependencies]
 ljos_styles = { path = "../ljos_styles", features = ["ios"] }
+# UIAccessibility's settings (`settings/uikit.rs`).
+objc2.workspace = true
+objc2-foundation = { workspace = true, features = ["NSNotification", "NSOperation", "block2", "NSProcessInfo"] }
+objc2-ui-kit = { workspace = true, features = ["UIAccessibility"] }
+block2.workspace = true
 
 # arboard and rfd have no phone side: a phone's clipboard and pickers are
 # the system's, reached through Java on Android and UIKit on iOS

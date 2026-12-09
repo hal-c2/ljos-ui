@@ -11,4 +11,5 @@ SliderHandle 1.0 SliderHandle.qml
 SliderGroove 1.0 SliderGroove.qml
 TextFieldBackground 1.0 TextFieldBackground.qml
 PopupBackground 1.0 PopupBackground.qml
+AcrylicBackground 1.0 AcrylicBackground.qml
 Chevron 1.0 Chevron.qml

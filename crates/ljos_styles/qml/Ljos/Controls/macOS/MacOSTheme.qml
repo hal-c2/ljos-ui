@@ -26,10 +26,29 @@ QtObject {
     property bool dark: Colors.dark
     property bool highContrast: Colors.highContrast
 
-    // DECISION: the accent is macOS's default, system blue, so the style
-    // looks like macOS out of the box; an app that wants its own sets it
-    // (`MacOSTheme.accent = Colors.accent` gives Ljos.Design's).
-    property color accent: dark ? Aqua.systemBlueDark : Aqua.systemBlue
+    // Liquid Glass (macOS 26; docs/research/liquid-glass.md): the controls
+    // draw it while the system has it and the user has not asked for less
+    // transparency, and their flat look otherwise. An app may set it either
+    // way. `glassLook` is the user's Clear or Tinted (Materials.Clear,
+    // Materials.Tinted); `glassBorders` the border that Show Borders and
+    // Differentiate Without Color draw.
+    property bool glass: Materials.liquidGlass && !Materials.reducedTransparency
+    property int glassLook: Materials.glassLook
+    readonly property bool glassContrast: highContrast
+    readonly property bool glassBorders: Materials.borders
+
+    // The accent is the one the user picked in the system's Appearance
+    // settings (Qt.styleHints.accentColor, NSColor.controlAccentColor on
+    // macOS), drawn for the scheme shown; while the system names none it is
+    // macOS's default, system blue, so the style looks like macOS out of
+    // the box. An app that wants its own sets it, and keeps it when the
+    // user picks another (`MacOSTheme.accent = Colors.accent` gives
+    // Ljos.Design's).
+    // DECISION: Qt.styleHints, as Materials and the Liquid Glass style read
+    // it: Ljos.Core has no `App.hints` yet (docs/DIALECT.md).
+    property color accent: Qt.styleHints.accentColor !== undefined && Qt.styleHints.accentColor.valid
+                           ? Qt.styleHints.accentColor
+                           : (dark ? Aqua.systemBlueDark : Aqua.systemBlue)
     property color accentText: Aqua.on(accent)
     property color accentPressed: Aqua.pressed(accent, dark)
 
@@ -98,10 +117,21 @@ QtObject {
     property color warning: dark ? Aqua.systemOrangeDark : Aqua.systemOrange
     property color shadow: Qt.rgba(0, 0, 0, dark ? 0.5 : 0.2)
 
+    // The control sizes by name, Aqua's, for a file that imports this
+    // module alone: `controlSize: MacOSTheme.large`.
+    readonly property int mini: Aqua.mini
+    readonly property int small: Aqua.small
+    readonly property int regular: Aqua.regular
+    readonly property int large: Aqua.large
+    readonly property int extraLarge: Aqua.extraLarge
+
     // Sizes. `controlSize` picks the HIG's mini, small, regular or large
-    // measures for every control at once (Aqua.mini … Aqua.large).
+    // measures for every control at once (Aqua.mini … Aqua.extraLarge); a
+    // Button's own `controlSize` picks them for that button alone.
+    // With Liquid Glass on, buttons, switches, sliders and segmented
+    // controls take macOS 26's taller measures (Aqua.glassMetrics).
     property int controlSize: Aqua.regular
-    readonly property var metrics: Aqua.metrics(controlSize)
+    readonly property var metrics: glass ? Aqua.glassMetrics(controlSize) : Aqua.metrics(controlSize)
     readonly property int controlHeight: metrics.buttonHeight
     readonly property int fieldHeight: metrics.fieldHeight
     readonly property real radius: metrics.buttonRadius

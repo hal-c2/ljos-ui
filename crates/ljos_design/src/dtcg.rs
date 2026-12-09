@@ -295,9 +295,10 @@ pub fn import(file: &str, text: &str) -> Result<Theme, Vec<ThemeError>> {
     let Json::Object(groups) = &doc.value else {
         return Err(vec![error(
             doc.at,
-            "Design Tokens are an object of groups: Colors, Corners, Motion, Spacing or \
-             Typography"
-                .to_owned(),
+            format!(
+                "Design Tokens are an object of groups: {}",
+                theme::singleton_list()
+            ),
         )]);
     };
     let specs = theme::roles();
@@ -371,9 +372,9 @@ pub fn import(file: &str, text: &str) -> Result<Theme, Vec<ThemeError>> {
             errors.push(error(
                 at,
                 format!(
-                    "Ljos.Design has no singleton \"{section}\"; Design Tokens set Colors, \
-                     Corners, Motion, Spacing or Typography, and another group is read only \
-                     where a role refers to it"
+                    "Ljos.Design has no singleton \"{section}\"; Design Tokens set {}, and \
+                     another group is read only where a role refers to it",
+                    theme::singleton_list()
                 ),
             ));
         }

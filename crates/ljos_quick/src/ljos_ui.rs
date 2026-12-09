@@ -19,6 +19,7 @@ use ljos_engine::{
     Version,
 };
 
+use crate::backdrop::{BackdropEffect, BackdropGroup};
 use crate::canvas::Canvas;
 use crate::effects::MultiEffect;
 use crate::font_enums::FontEnums;
@@ -338,10 +339,11 @@ pub(crate) fn register_canvas(engine: &Engine) {
 }
 
 /// Qt's `QtQuick.Effects` (`RectangularShadow`, `MultiEffect`) are items
-/// and visuals, so they are this module's, not one of their own.
+/// and visuals, so they are this module's, not one of their own, and so
+/// are Ljós's `BackdropEffect` and `BackdropGroup` beside them.
 pub(crate) fn register_effects(engine: &Engine) {
     engine.register_module(ljos_engine::module!("Ljos.Ui" 1.0 => [
-        RectangularShadow, MultiEffect,
+        RectangularShadow, MultiEffect, BackdropEffect, BackdropGroup,
     ]));
 }
 
@@ -705,6 +707,8 @@ mod tests {
         for (name, native) in [
             ("RectangularShadow", RectangularShadow::static_meta()),
             ("MultiEffect", MultiEffect::static_meta()),
+            ("BackdropEffect", BackdropEffect::static_meta()),
+            ("BackdropGroup", BackdropGroup::static_meta()),
         ] {
             let ours = engine.lookup_type(MODULE, name).expect(name);
             let qt = engine.lookup_type("QtQuick.Effects", name).expect(name);

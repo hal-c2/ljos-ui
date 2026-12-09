@@ -180,6 +180,17 @@ fn system_setting(setting: &str, value: &str) -> Result<SystemSetting, String> {
         ("contrast", "normal") => Ok(SystemSetting::HighContrast(false)),
         ("reduced motion", _) => flag().map(SystemSetting::ReducedMotion),
         ("screen reader", _) => flag().map(SystemSetting::ScreenReader),
+        ("reduced transparency", _) => flag().map(SystemSetting::ReducedTransparency),
+        ("differentiate without color", _) => flag().map(SystemSetting::DifferentiateWithoutColor),
+        ("show borders", _) => flag().map(SystemSetting::ShowBorders),
+        ("liquid glass", _) => flag().map(SystemSetting::LiquidGlass),
+        ("glass look", _) => ljos_a11y::GlassLook::named(word)
+            .map(SystemSetting::GlassLook)
+            .ok_or_else(|| format!("{value} is not \"clear\" or \"tinted\"")),
+        ("glass tint", _) => value
+            .parse()
+            .map(SystemSetting::GlassTint)
+            .map_err(|_| format!("{value} is not a number")),
         ("accent color", "none") => Ok(SystemSetting::Accent(None)),
         ("accent color", _) => ljos_a11y::Accent::parse(word)
             .map(|accent| SystemSetting::Accent(Some(accent)))

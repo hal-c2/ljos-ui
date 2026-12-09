@@ -316,7 +316,8 @@ impl Rig {
         self.app = Some(App {
             child,
             errors,
-            _desktop: None,
+            desktop: None,
+            bus_from: None,
             wakes_from: None,
             wakes_counted_at: None,
             token_file: PathBuf::new(),

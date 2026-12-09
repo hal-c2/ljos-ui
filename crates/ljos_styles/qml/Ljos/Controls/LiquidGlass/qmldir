@@ -1,0 +1,4 @@
+module Ljos.Controls.LiquidGlass
+singleton LiquidGlass 1.0 LiquidGlass.qml
+Glass 1.0 Glass.qml
+GlassGroup 1.0 GlassGroup.qml

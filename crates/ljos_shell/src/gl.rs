@@ -283,6 +283,8 @@ pub(crate) struct GlPainter {
     meshes: crate::gl_mesh::Meshes,
     window: Option<GlWindow>,
     programs: crate::gl_shader::Programs,
+    /// The backdrop materials' blurred pictures and programs.
+    backdrops: crate::gl_backdrop::Backdrops,
     /// Whether GL can copy pixels between framebuffers (GL 3, GLES 3).
     blits: bool,
     /// Whether the copies a scroll makes have been made once.
@@ -335,6 +337,7 @@ impl GlPainter {
             meshes,
             window: None,
             programs: crate::gl_shader::Programs::default(),
+            backdrops: crate::gl_backdrop::Backdrops::default(),
             blits,
             warmed: false,
             sizes: HashMap::new(),
@@ -355,6 +358,32 @@ impl GlPainter {
     /// The `ShaderEffect` programs this painter links.
     pub(crate) fn programs(&self) -> &crate::gl_shader::Programs {
         &self.programs
+    }
+
+    /// The backdrop materials this painter draws.
+    pub(crate) fn backdrops(&self) -> &crate::gl_backdrop::Backdrops {
+        &self.backdrops
+    }
+
+    /// Whether GL runs the backdrop materials' passes
+    /// ([`crate::gl_backdrop::supported`]).
+    pub(crate) fn draws_backdrop_materials(&self) -> bool {
+        crate::gl_backdrop::supported(&self.gl.glow)
+    }
+
+    /// Notes the backdrops a whole frame shows
+    /// ([`crate::gl_backdrop::Backdrops::shown`]).
+    pub(crate) fn backdrops_shown(&self, shapes: &[ClippedShape]) {
+        self.backdrops.shown(shapes);
+    }
+
+    /// Gives back the backdrops' pictures under memory pressure
+    /// ([`crate::gl_backdrop::Backdrops::trim`]).
+    pub(crate) fn trim_backdrops(&self, level: ljos_runtime::MemoryPressure) {
+        let surface = self.window.as_ref().map(|w| (w.id, &w.surface));
+        if self.gl.make_current(surface) {
+            self.backdrops.trim(&self.gl.glow, level);
+        }
     }
 
     /// Notes the 3D views a whole frame shows ([`crate::gl_scene3d::Views::shown`]).
@@ -489,7 +518,9 @@ impl GlPainter {
     }
 
     /// Where `shapes` sample the texels `pending` hands over anew
-    /// ([`crate::present::resampled`]).
+    /// ([`crate::present::resampled`]), and where a backdrop whose picture
+    /// is due reads what lies beneath
+    /// ([`crate::gl_backdrop::Backdrops::to_capture`]).
     pub(crate) fn resampled(
         &self,
         shapes: &[ClippedShape],
@@ -513,7 +544,11 @@ impl GlPainter {
                 changed.push((id, texels));
             }
         }
-        crate::present::resampled(shapes, &changed, pixels_per_point)
+        let mut areas = crate::present::resampled(shapes, &changed, pixels_per_point);
+        if let Some(gw) = &self.window {
+            areas.extend(self.backdrops.to_capture(shapes, gw.px, pixels_per_point));
+        }
+        areas
     }
 
     /// What of a picture that makes `change` is drawn. The buffer drawn
@@ -631,6 +666,9 @@ impl GlPainter {
             };
         }
         let started = Instant::now();
+        // The pictures of backdrops a whole frame no longer shows go even
+        // when this frame draws none.
+        self.backdrops.sweep(&self.gl.glow);
         // The 3D views first, so that what wgpu leaves bound is set again
         // before egui's pictures go up.
         // Only a frame with a view, or with pictures to let go of, opens
@@ -787,6 +825,7 @@ impl Drop for GlPainter {
                 self.gl.release_scene3d();
             }
             self.programs.destroy(&self.gl.glow);
+            self.backdrops.destroy(&self.gl.glow);
             self.meshes.destroy(&self.gl.glow);
             self.painter.destroy();
         }

@@ -351,6 +351,11 @@ fn report_all(engine: &Engine, p: ljos_a11y::SystemPrefs) {
             reduced_motion: Some(p.reduced_motion),
             font_scale: Some(p.font_scale),
             screen_reader_active: Some(p.screen_reader_active),
+            reduced_transparency: Some(p.reduced_transparency),
+            differentiate_without_color: Some(p.differentiate_without_color),
+            show_borders: Some(p.show_borders),
+            liquid_glass: Some(p.liquid_glass),
+            glass_tint: Some(p.glass_tint),
             accent: Some(p.accent),
         },
     );
@@ -376,6 +381,14 @@ fn change_setting(p: &mut ljos_a11y::SystemPrefs, setting: super::SystemSetting)
         S::ReducedMotion(reduced) => p.reduced_motion = reduced,
         S::FontScale(scale) => p.font_scale = scale,
         S::ScreenReader(active) => p.screen_reader_active = active,
+        S::ReducedTransparency(reduced) => p.reduced_transparency = reduced,
+        S::DifferentiateWithoutColor(differentiate) => {
+            p.differentiate_without_color = differentiate
+        }
+        S::ShowBorders(shown) => p.show_borders = shown,
+        S::LiquidGlass(drawn) => p.liquid_glass = drawn,
+        S::GlassLook(look) => p.glass_tint = look.tint(),
+        S::GlassTint(tint) => p.glass_tint = tint,
         S::Accent(accent) => p.accent = accent,
         // Not a preference; `apply` hands it to the engine before this.
         S::DragDistance(_) => {}

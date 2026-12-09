@@ -49,6 +49,7 @@ T.Menu {
 
     background: Component {
         PopupBackground {
+            acrylic: true
             implicitWidth: 96
             implicitHeight: 40
             theme: Tokens.of(host.palette)

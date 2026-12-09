@@ -8,7 +8,8 @@ use std::cell::Cell;
 use std::rc::Rc;
 
 use common::*;
-use ljos_a11y::{ColorScheme, Contrast, HostPrefs, SystemPrefs};
+use ljos_a11y::{Accent, ColorScheme, Contrast, GlassLook, HostPrefs, SystemColor, SystemPrefs};
+use ljos_engine::{Color, Value};
 use ljos_quick::{report_system_prefs, set_system_prefs, system_prefs, update_system_prefs};
 use ljos_runtime::Time;
 
@@ -229,4 +230,159 @@ fn what_a_test_sets_stays_over_the_hosts_reports_until_it_is_the_hosts_again() {
     update_system_prefs(&e, |p| p.reduced_motion = true);
     report_system_prefs(&e, calm(false));
     assert_eq!(num(&e, root, "motion"), 0.0);
+}
+
+const GLASS: &str = r#"
+import QtQuick
+Item {
+    objectName: "root"
+    property bool solid: Qt.styleHints.accessibility.reducedTransparency
+    property bool plain: Qt.styleHints.accessibility.differentiateWithoutColor
+    property bool shapes: Qt.styleHints.accessibility.showBorders
+    property bool glass: Qt.styleHints.liquidGlass
+    property int look: Qt.styleHints.glassLook
+    property real tint: Qt.styleHints.glassTint
+}
+"#;
+
+#[test]
+fn the_glass_settings_reach_qml_and_follow_the_host() {
+    let e = engine();
+    let root = load(&e, GLASS);
+    for name in ["solid", "plain", "shapes", "glass", "look", "tint"] {
+        assert_eq!(num(&e, root, name), 0.0, "{name}");
+    }
+    assert!(!ljos_quick::reduced_transparency(&e));
+    assert_eq!(ljos_quick::glass_look(&e), GlassLook::Clear);
+
+    report_system_prefs(
+        &e,
+        HostPrefs {
+            reduced_transparency: Some(true),
+            differentiate_without_color: Some(true),
+            liquid_glass: Some(true),
+            glass_tint: Some(1.0),
+            ..HostPrefs::default()
+        },
+    );
+    for name in ["solid", "plain", "glass", "look", "tint"] {
+        assert_eq!(num(&e, root, name), 1.0, "{name}");
+    }
+    assert_eq!(num(&e, root, "shapes"), 0.0);
+    assert!(ljos_quick::reduced_transparency(&e));
+    assert!(ljos_quick::liquid_glass(&e));
+    assert_eq!(ljos_quick::glass_look(&e), GlassLook::Tinted);
+    // Apple draws the same border for either wish.
+    assert!(ljos_quick::show_borders(&e));
+
+    // What a test sets stays over the host's reports.
+    update_system_prefs(&e, |p| p.reduced_transparency = false);
+    report_system_prefs(
+        &e,
+        HostPrefs {
+            reduced_transparency: Some(true),
+            ..HostPrefs::default()
+        },
+    );
+    assert_eq!(num(&e, root, "solid"), 0.0);
+}
+
+#[test]
+fn the_glass_tint_is_the_slider_and_the_look_its_nearer_end() {
+    let e = engine();
+    let root = load(&e, GLASS);
+    for (tint, look) in [
+        (0.387, GlassLook::Clear),
+        (0.5, GlassLook::Tinted),
+        (0.0, GlassLook::Clear),
+    ] {
+        report_system_prefs(
+            &e,
+            HostPrefs {
+                glass_tint: Some(tint),
+                ..HostPrefs::default()
+            },
+        );
+        assert_eq!(num(&e, root, "tint"), tint);
+        assert_eq!(ljos_quick::glass_tint(&e), tint);
+        assert_eq!(ljos_quick::glass_look(&e), look, "{tint}");
+        assert_eq!(num(&e, root, "look"), f64::from(look.qml_value()));
+    }
+    // Off the slider is held to it.
+    report_system_prefs(
+        &e,
+        HostPrefs {
+            glass_tint: Some(1.5),
+            ..HostPrefs::default()
+        },
+    );
+    assert_eq!(ljos_quick::glass_tint(&e), 1.0);
+}
+
+const ACCENT: &str = r#"
+import QtQuick
+Item {
+    property color accent: Qt.styleHints.accentColor
+}
+"#;
+
+fn accent(e: &ljos_engine::Engine, root: ljos_engine::ObjectId) -> Color {
+    match get(e, root, "accent") {
+        Value::Color(c) => c,
+        other => panic!("{other:?}"),
+    }
+}
+
+#[test]
+fn the_accent_is_the_systems_in_the_scheme_shown() {
+    let e = engine();
+    let root = load(&e, ACCENT);
+    assert!(!accent(&e, root).is_valid());
+    assert_eq!(ljos_quick::accent_color(&e), None);
+
+    let blue = Accent {
+        light: SystemColor::rgb(0x00, 0x7a, 0xff),
+        dark: SystemColor::rgb(0x0a, 0x84, 0xff),
+    };
+    report_system_prefs(
+        &e,
+        HostPrefs {
+            accent: Some(Some(blue)),
+            ..HostPrefs::default()
+        },
+    );
+    let light = Color::from_rgba8(0x00, 0x7a, 0xff, 255);
+    let dark = Color::from_rgba8(0x0a, 0x84, 0xff, 255);
+    assert_eq!(accent(&e, root), light);
+    assert_eq!(ljos_quick::accent_color(&e), Some(light));
+
+    // The system's scheme turns dark, and so does the accent.
+    report_system_prefs(
+        &e,
+        HostPrefs {
+            color_scheme: Some(ColorScheme::Dark),
+            ..HostPrefs::default()
+        },
+    );
+    assert_eq!(accent(&e, root), dark);
+
+    // A report that does not speak of the accent leaves it.
+    report_system_prefs(
+        &e,
+        HostPrefs {
+            contrast: Some(Contrast::High),
+            ..HostPrefs::default()
+        },
+    );
+    assert_eq!(accent(&e, root), dark);
+
+    // The system names none again.
+    report_system_prefs(
+        &e,
+        HostPrefs {
+            accent: Some(None),
+            ..HostPrefs::default()
+        },
+    );
+    assert!(!accent(&e, root).is_valid());
 }

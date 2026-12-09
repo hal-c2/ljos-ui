@@ -58,6 +58,7 @@ T.RangeSlider {
             focusShown: activeFocus && control.visualFocus
             horizontal: control.horizontal
             size: MacOSTheme.metrics.sliderKnob
+            cross: MacOSTheme.metrics.sliderKnobCross
             dimmed: !control.enabled
         }
     }
@@ -83,6 +84,7 @@ T.RangeSlider {
             focusShown: activeFocus && control.visualFocus
             horizontal: control.horizontal
             size: MacOSTheme.metrics.sliderKnob
+            cross: MacOSTheme.metrics.sliderKnobCross
             dimmed: !control.enabled
         }
     }

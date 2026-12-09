@@ -25,6 +25,15 @@ QtObject {
     readonly property bool highContrast: Colors.highContrast
     // Reduce Motion (HIG, "Motion"): nothing slides or springs, it fades.
     readonly property bool reducedMotion: Motion.reduced
+    // Liquid Glass (iOS 26; docs/research/liquid-glass.md), Ljos.Design's
+    // as the rest: drawn while the system has it and the user has not
+    // asked for less transparency, which brings back the flat look. The
+    // parts take it as a property, so Ljos.Controls.iOS passes IOSTheme's,
+    // which an app may set.
+    readonly property bool glass: Materials.liquidGlass && !Materials.reducedTransparency
+    readonly property int glassLook: Materials.glassLook
+    // Show Borders and Differentiate Without Color: the glass's border.
+    readonly property bool glassBorders: Materials.borders
 
     // HIG "Color": each system colour as [light, dark, light with more
     // contrast, dark with more contrast]. Translucent ones are rgba.

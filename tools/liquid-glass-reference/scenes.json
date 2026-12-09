@@ -1,0 +1,122 @@
+{
+  "_comment": "Sources: docs/research/liquid-glass.md section 5 and 10 (what each scene measures); features/items/backdrop-effect.feature (the stripes and edge backdrops). The geometry every implementation shares: Sources/GlassReference/Scenes.swift and scenes/*.ljos hard-code these same numbers, diff.py reads them from here. Lengths are logical pixels. 'entry' is the entry file under scenes/. Stripes: white where x % 8 < 4, black elsewhere.",
+  "stripes": {
+    "entry": "StripesScene.ljos", "size": [400, 300], "backdrop": "stripes",
+    "regions": [{"name": "medium", "rect": [100, 75, 200, 150], "radius": 28}]
+  },
+  "edge": {
+    "entry": "EdgeScene.ljos", "size": [400, 300], "backdrop": "edge",
+    "band_end": 96,
+    "regions": [{"name": "medium", "rect": [100, 75, 200, 150], "radius": 28}]
+  },
+  "ramp": {
+    "entry": "RampScene.ljos", "size": [400, 300], "backdrop": "ramp",
+    "grid": {
+      "w": 30, "h": 22, "radius": 11,
+      "rows": [
+        {"y": 110, "x0": 8, "pitch": 32, "count": 12},
+        {"y": 170, "x0": 24, "pitch": 32, "count": 11}
+      ]
+    },
+    "regions": []
+  },
+  "colors": {
+    "entry": "ColorsScene.ljos", "size": [400, 300], "backdrop": "bars",
+    "bars": ["cc6666", "cc9966", "cccc66", "66cc66", "66cccc", "6666cc", "9966cc", "cc66cc"],
+    "regions": [{"name": "medium", "rect": [100, 75, 200, 150], "radius": 28}]
+  },
+  "container": {
+    "entry": "ContainerScene.ljos", "size": [400, 300], "backdrop": "stripes",
+    "pairs": [
+      {"name": "spacing 20 (merges)", "y": 60, "h": 44, "gap": [195, 205]},
+      {"name": "spacing 4 (stays apart)", "y": 180, "h": 44, "gap": [195, 205]}
+    ],
+    "regions": [
+      {"name": "20-left", "rect": [95, 60, 100, 44], "radius": 22},
+      {"name": "20-right", "rect": [205, 60, 100, 44], "radius": 22},
+      {"name": "4-left", "rect": [95, 180, 100, 44], "radius": 22},
+      {"name": "4-right", "rect": [205, 180, 100, 44], "radius": 22}
+    ]
+  },
+  "sizes": {
+    "entry": "SizesScene.ljos", "size": [640, 300], "backdrop": "stripes",
+    "regions": [
+      {"name": "small (mini button)", "rect": [40, 138, 64, 24], "radius": 8},
+      {"name": "medium (toolbar group)", "rect": [184, 128, 168, 44], "radius": 22},
+      {"name": "large (sheet panel)", "rect": [432, 60, 160, 180], "radius": 26}
+    ]
+  },
+  "variants": {
+    "entry": "VariantsScene.ljos", "size": [400, 300], "backdrop": "stripes",
+    "regions": [
+      {"name": "regular", "rect": [30, 30, 140, 100], "radius": 24},
+      {"name": "clear", "rect": [230, 30, 140, 100], "radius": 24},
+      {"name": "tint blue", "rect": [30, 170, 140, 100], "radius": 24},
+      {"name": "interactive (at rest)", "rect": [230, 170, 140, 100], "radius": 24}
+    ]
+  },
+  "controls": {
+    "entry": "ControlsScene.ljos", "size": [480, 360], "backdrop": "bars",
+    "bars": ["cc6666", "cc9966", "cccc66", "66cc66", "66cccc", "6666cc", "9966cc", "cc66cc"],
+    "regions": []
+  },
+  "heights": {
+    "entry": "HeightsScene.ljos", "size": [400, 200], "backdrop": "bars",
+    "bars": ["cc6666", "cc9966", "cccc66", "66cc66", "66cccc", "6666cc", "9966cc", "cc66cc"],
+    "regions": []
+  },
+  "hues": {
+    "entry": "HuesScene.ljos", "size": [960, 720], "backdrop": "hues",
+    "hues": ["cc6666", "cc8066", "cc9966", "ccb366", "cccc66", "b3cc66", "99cc66", "80cc66", "66cc66", "66cc80", "66cc99", "66ccb3", "66cccc", "66b3cc", "6699cc", "6680cc", "6666cc", "8066cc", "9966cc", "b366cc", "cc66cc", "cc66b3", "cc6699", "cc6680", "804040", "805040", "806040", "807040", "808040", "708040", "608040", "508040", "408040", "408050", "408060", "408070", "408080", "407080", "406080", "405080", "404080", "504080", "604080", "704080", "804080", "804070", "804060", "804050"],
+    "regions": [
+      {"name": "cc6666", "rect": [24, 24, 72, 72], "radius": 20},
+      {"name": "cc8066", "rect": [144, 24, 72, 72], "radius": 20},
+      {"name": "cc9966", "rect": [264, 24, 72, 72], "radius": 20},
+      {"name": "ccb366", "rect": [384, 24, 72, 72], "radius": 20},
+      {"name": "cccc66", "rect": [504, 24, 72, 72], "radius": 20},
+      {"name": "b3cc66", "rect": [624, 24, 72, 72], "radius": 20},
+      {"name": "99cc66", "rect": [744, 24, 72, 72], "radius": 20},
+      {"name": "80cc66", "rect": [864, 24, 72, 72], "radius": 20},
+      {"name": "66cc66", "rect": [24, 144, 72, 72], "radius": 20},
+      {"name": "66cc80", "rect": [144, 144, 72, 72], "radius": 20},
+      {"name": "66cc99", "rect": [264, 144, 72, 72], "radius": 20},
+      {"name": "66ccb3", "rect": [384, 144, 72, 72], "radius": 20},
+      {"name": "66cccc", "rect": [504, 144, 72, 72], "radius": 20},
+      {"name": "66b3cc", "rect": [624, 144, 72, 72], "radius": 20},
+      {"name": "6699cc", "rect": [744, 144, 72, 72], "radius": 20},
+      {"name": "6680cc", "rect": [864, 144, 72, 72], "radius": 20},
+      {"name": "6666cc", "rect": [24, 264, 72, 72], "radius": 20},
+      {"name": "8066cc", "rect": [144, 264, 72, 72], "radius": 20},
+      {"name": "9966cc", "rect": [264, 264, 72, 72], "radius": 20},
+      {"name": "b366cc", "rect": [384, 264, 72, 72], "radius": 20},
+      {"name": "cc66cc", "rect": [504, 264, 72, 72], "radius": 20},
+      {"name": "cc66b3", "rect": [624, 264, 72, 72], "radius": 20},
+      {"name": "cc6699", "rect": [744, 264, 72, 72], "radius": 20},
+      {"name": "cc6680", "rect": [864, 264, 72, 72], "radius": 20},
+      {"name": "804040", "rect": [24, 384, 72, 72], "radius": 20},
+      {"name": "805040", "rect": [144, 384, 72, 72], "radius": 20},
+      {"name": "806040", "rect": [264, 384, 72, 72], "radius": 20},
+      {"name": "807040", "rect": [384, 384, 72, 72], "radius": 20},
+      {"name": "808040", "rect": [504, 384, 72, 72], "radius": 20},
+      {"name": "708040", "rect": [624, 384, 72, 72], "radius": 20},
+      {"name": "608040", "rect": [744, 384, 72, 72], "radius": 20},
+      {"name": "508040", "rect": [864, 384, 72, 72], "radius": 20},
+      {"name": "408040", "rect": [24, 504, 72, 72], "radius": 20},
+      {"name": "408050", "rect": [144, 504, 72, 72], "radius": 20},
+      {"name": "408060", "rect": [264, 504, 72, 72], "radius": 20},
+      {"name": "408070", "rect": [384, 504, 72, 72], "radius": 20},
+      {"name": "408080", "rect": [504, 504, 72, 72], "radius": 20},
+      {"name": "407080", "rect": [624, 504, 72, 72], "radius": 20},
+      {"name": "406080", "rect": [744, 504, 72, 72], "radius": 20},
+      {"name": "405080", "rect": [864, 504, 72, 72], "radius": 20},
+      {"name": "404080", "rect": [24, 624, 72, 72], "radius": 20},
+      {"name": "504080", "rect": [144, 624, 72, 72], "radius": 20},
+      {"name": "604080", "rect": [264, 624, 72, 72], "radius": 20},
+      {"name": "704080", "rect": [384, 624, 72, 72], "radius": 20},
+      {"name": "804080", "rect": [504, 624, 72, 72], "radius": 20},
+      {"name": "804070", "rect": [624, 624, 72, 72], "radius": 20},
+      {"name": "804060", "rect": [744, 624, 72, 72], "radius": 20},
+      {"name": "804050", "rect": [864, 624, 72, 72], "radius": 20}
+    ]
+  }
+}

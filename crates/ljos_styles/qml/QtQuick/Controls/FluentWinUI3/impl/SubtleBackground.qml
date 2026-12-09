@@ -12,7 +12,7 @@ Rectangle {
     id: plate
 
     property T.Control control
-    property var theme: Tokens.of(control.palette)
+    property var theme: Tokens.of(control ? control.palette : null)
     property bool pressed: control.down === true || control.pressed === true
     property bool hovered: control.enabled && control.hovered
     property bool highlighted: false

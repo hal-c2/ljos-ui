@@ -243,11 +243,15 @@ impl MultiEffect {
 
 /// Registers module `QtQuick.Effects`.
 pub(crate) fn register(engine: &Engine) {
+    use crate::backdrop::{BackdropEffect, BackdropGroup};
     use crate::rectangular_shadow::RectangularShadow;
+    // `BackdropEffect` and `BackdropGroup` are Ljós's, beside Qt's own
+    // effects so that a compat file reaches them with the import it has.
     engine.register_module(ljos_engine::module!("QtQuick.Effects" 1.0 => [
-        MultiEffect, RectangularShadow,
+        MultiEffect, RectangularShadow, BackdropEffect, BackdropGroup,
     ]));
     crate::rectangular_shadow::register_paint(engine);
+    crate::backdrop::register_paint(engine);
 }
 
 /// Padding on each side `(left, top, right, bottom)` in item coordinates.

@@ -10,7 +10,7 @@ Item {
     id: frame
 
     property Item control
-    property var theme: Tokens.of(control.palette)
+    property var theme: Tokens.of(control ? control.palette : null)
     // The radius of the edge it rings.
     property real radius: theme.controlCornerRadius
     property real margin: theme.focusMargin

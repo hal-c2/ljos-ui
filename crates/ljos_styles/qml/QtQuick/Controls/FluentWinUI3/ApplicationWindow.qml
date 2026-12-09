@@ -9,6 +9,8 @@
 // Ljós has no way to read; the window is the solid colour Mica settles on,
 // SolidBackgroundFillColorBase. The text colour is the palette's
 // windowText, which is what the tokens' TextFillColorPrimary is made from.
+// Mica Alt's stronger tint is not offered either: a tint over nothing is
+// the same solid colour, so it would only be a second name for it.
 import QtQuick
 import QtQuick.Controls.FluentWinUI3.impl
 import QtQuick.Templates as T

@@ -35,6 +35,7 @@ use crate::backend::{
     inspector::{self, Answer, Ask, Refusal, Seen},
     testrun,
 };
+use crate::wake_cause;
 
 /// How long the server may take over one request. A scenario that waits for
 /// a run asks for 20 seconds of it.
@@ -484,12 +485,14 @@ struct App {
     /// What it wrote to its errors so far, line by line.
     errors: Arc<Mutex<Vec<String>>>,
     /// The scenario's desktop, which lives as long as the application.
-    _desktop: Option<desktop::Desktop>,
+    desktop: Option<desktop::Desktop>,
     /// Each thread's wakes when they began to be counted, and when: the
     /// threads are read one by one, so the counting is the time between
     /// the first read and the last, not an instant.
     wakes_from: Option<BTreeMap<u32, (String, u64)>>,
     wakes_counted_at: Option<Counting>,
+    /// Where the desktop's bus watch was when the wakes were counted.
+    bus_from: Option<wake_cause::Mark>,
     /// The token file its inspector wrote.
     token_file: PathBuf,
     /// What the last burst of calls to its inspector came to.
@@ -944,9 +947,10 @@ impl Rig {
         let mut app = App {
             child,
             errors,
-            _desktop: desktop,
+            desktop,
             wakes_from: None,
             wakes_counted_at: None,
+            bus_from: None,
             token_file: PathBuf::new(),
             burst: None,
         };
@@ -1753,6 +1757,7 @@ impl Slot {
     /// No application was started, or its threads cannot be read.
     pub fn count_wakes(&mut self) -> Result<(), String> {
         let app = self.app()?;
+        app.bus_from = app.desktop.as_ref().map(|d| d.watch.mark());
         let began = Instant::now();
         app.wakes_from = Some(thread_wakes(app.child.id())?);
         app.wakes_counted_at = Some(Counting {
@@ -1760,6 +1765,47 @@ impl Slot {
             ended: Instant::now(),
         });
         Ok(())
+    }
+
+    /// What the scenario's session bus sent the application since the
+    /// wakes were counted, read from the bus.
+    ///
+    /// # Errors
+    /// No application was started, its wakes were not counted, it has no
+    /// bus of the scenario's (the scenario set no desktop setting), or the
+    /// bus's watch cannot say.
+    pub fn bus_sent(&mut self) -> Result<Vec<wake_cause::Sent>, String> {
+        let app = self.app()?;
+        let pid = app.child.id();
+        let since = app.bus_from;
+        let desktop = app.desktop.as_ref().ok_or(
+            "the application has no bus of the scenario's; give the author's desktop a setting",
+        )?;
+        desktop.watch.sent_to(pid, since.ok_or(NOT_COUNTED)?)
+    }
+
+    /// Why the threads other than the main one woke since the wakes were
+    /// counted, as far as can be told from outside: each with what it
+    /// sleeps in now, and what the session bus sent the application.
+    /// Read only when a check failed, so that asking costs the scenario
+    /// nothing otherwise.
+    pub fn wakes_explained(&mut self, skip: impl Fn(&str) -> bool) -> String {
+        let explained = (|| {
+            let app = self.app()?;
+            let pid = app.child.id();
+            let from = app.wakes_from.as_ref().ok_or(NOT_COUNTED)?;
+            let now = thread_wakes(pid)?;
+            let mut said =
+                wake_cause::threads_woke(pid, from, &now, |tid, name| tid == pid || skip(name));
+            said.push(match (&app.desktop, app.bus_from) {
+                (Some(desktop), Some(since)) => {
+                    wake_cause::said_sent(&desktop.watch.sent_to(pid, since))
+                }
+                _ => "the application has no session bus to wake it".to_owned(),
+            });
+            Ok::<_, String>(said.join("; "))
+        })();
+        explained.unwrap_or_else(|why| format!("why is not known: {why}"))
     }
 
     /// What the application's inspector says woke its UI thread since the
@@ -1845,6 +1891,45 @@ impl Slot {
             .as_mut()
             .ok_or_else(|| "the author has started no application".to_owned())?
             .app()
+    }
+
+    /// The desktop of the application the author started says `key` of
+    /// `namespace` changed to `value`.
+    ///
+    /// # Errors
+    /// No application was started, it has no desktop of the scenario's, or
+    /// its bus is gone.
+    pub fn desktop_says(
+        &mut self,
+        namespace: &str,
+        key: &str,
+        value: Setting,
+    ) -> Result<(), String> {
+        self.desktop()?.say(namespace, key, value)
+    }
+
+    /// Another program on the bus of the application's desktop sends a
+    /// signal nobody asked for.
+    ///
+    /// # Errors
+    /// As [`Slot::desktop_says`].
+    pub fn desktop_bus_signal(&mut self, interface: &str, member: &str) -> Result<(), String> {
+        self.desktop()?.another_says(interface, member)
+    }
+
+    /// A name on the bus of the application's desktop changes hands.
+    ///
+    /// # Errors
+    /// As [`Slot::desktop_says`].
+    pub fn desktop_name_changes_hands(&mut self) -> Result<(), String> {
+        self.desktop()?.name_changes_hands()
+    }
+
+    fn desktop(&mut self) -> Result<&desktop::Desktop, String> {
+        self.app()?.desktop.as_ref().ok_or_else(|| {
+            "the application has no desktop of the scenario's; give the author's desktop a setting"
+                .to_owned()
+        })
     }
 
     /// Sets what the author's desktop says for `key` of `namespace` to

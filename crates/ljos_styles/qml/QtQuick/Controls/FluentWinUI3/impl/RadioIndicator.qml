@@ -13,7 +13,7 @@ Rectangle {
     id: ring
 
     property T.AbstractButton control
-    property var theme: Tokens.of(control.palette)
+    property var theme: Tokens.of(control ? control.palette : null)
     readonly property bool pressed: control.down
     readonly property bool hovered: control.enabled && control.hovered
     readonly property bool on: control.checked

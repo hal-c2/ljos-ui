@@ -7,6 +7,7 @@ FocusRing 1.0 FocusRing.qml
 Glyph 1.0 Glyph.qml
 MenuSurface 1.0 MenuSurface.qml
 PopUpArrows 1.0 PopUpArrows.qml
+PopUpPlate 1.0 PopUpPlate.qml
 PopupFade 1.0 PopupFade.qml
 PopupFadeOut 1.0 PopupFadeOut.qml
 ProgressTrack 1.0 ProgressTrack.qml

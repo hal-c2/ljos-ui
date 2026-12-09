@@ -83,6 +83,13 @@ const DEFS: &[Def] = &[
     },
 ];
 
+/// Modules several styles' files share, each copied when any of the
+/// features beside it is on. Liquid Glass is drawn the same by macOS and
+/// iOS, compat and dialect, and an iOS-only build cannot reach macOS's
+/// `impl` (ljos_shell turns on only its platform's style), so its parts
+/// have a directory of their own.
+const SHARED: &[(&str, &[&str])] = &[("Ljos/Controls/LiquidGlass", &["MACOS", "IOS"])];
+
 fn main() {
     let root = PathBuf::from(env::var_os("CARGO_MANIFEST_DIR").expect("cargo sets it"));
     let out_dir = PathBuf::from(env::var_os("OUT_DIR").expect("cargo sets it"));
@@ -133,6 +140,11 @@ fn compile(qml: &Path, stage: &Path, enabled: &[&Def]) -> Vec<(String, Vec<u8>)>
     }
     if !any {
         return Vec::new();
+    }
+    for (dir, features) in SHARED {
+        if enabled.iter().any(|d| features.contains(&d.feature)) {
+            copy_dir(&qml.join(dir), &stage.join(dir));
+        }
     }
 
     let results = ljos_compiler::compile_project(stage)

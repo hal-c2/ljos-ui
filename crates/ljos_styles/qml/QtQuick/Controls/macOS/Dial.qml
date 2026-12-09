@@ -31,6 +31,7 @@ T.Dial {
             y: control.height / 2 - height / 2
             look: control.look
             radius: width / 2
+            glass: false
             down: control.pressed
             focusShown: control.visualFocus
             opacity: control.enabled ? 1 : 0.5
