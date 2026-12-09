@@ -188,6 +188,7 @@ const STRING_METHODS: &[&str] = &[
     "indexOf",
     "lastIndexOf",
     "localeCompare",
+    "normalize",
     "padEnd",
     "padStart",
     "repeat",
@@ -341,6 +342,13 @@ pub(super) fn method_sig(arena: &mut Arena, receiver: Ty, method: Method) -> Opt
                     sig(vec![string("search"), maybe("position")], None, Ty::NUMBER)
                 }
                 "localeCompare" => sig(vec![string("other")], None, Ty::NUMBER),
+                // Unicode's four normalization forms, by the names
+                // ECMA-262 takes; with none it is "NFC".
+                "normalize" => {
+                    let forms = ["NFC", "NFD", "NFKC", "NFKD"].map(|form| arena.str(form));
+                    let form = arena.union(forms);
+                    sig(vec![optional("form", form)], None, Ty::STRING)
+                }
                 "padEnd" | "padStart" => sig(
                     vec![number("length"), optional("fill", Ty::STRING)],
                     None,

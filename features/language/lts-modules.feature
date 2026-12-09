@@ -1,4 +1,5 @@
 # Sources:
+#   https://tc39.es/ecma262/#sec-string.prototype.normalize
 #   docs/DIALECT.md (§4.4: TypeScript modules; §4.21: compiled away; §5.1: ts-lts-syntax, module-clash, lts-export-type)
 #   https://github.com/tc39/proposal-pattern-matching
 #   https://github.com/tc39/proposal-pipeline-operator
@@ -647,5 +648,52 @@ Feature: `.lts` modules hold the new syntax, and `.ts` modules stay TypeScript
       app/Main.ljos:3:29: error: `nothing` is not exported by shared/x.lts: it exports `hello` [unknown-member]
       shared/x.lts:1:1: warning: no `tsconfig.json` extends `.ljos/tsconfig.base.json`, so stock TypeScript cannot resolve an import of `shared/x.lts`; `ljos migrate` writes one [tsconfig-lts]
       2 files, 1 errors, 1 warnings
+      ljos: 1 errors
+      """
+
+  Scenario: A module folds accents away with normalize
+    Given the file "fold.lts":
+      """ts
+      export function fold(text: string): string {
+        return text.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase()
+      }
+      export function parts(text: string): number {
+        return text.normalize("NFD").length
+      }
+      export function composed(text: string): string {
+        return text.normalize()
+      }
+      """
+    And the QML:
+      """ljos
+      import Ljos.Ui
+      import * as Fold from "fold.lts"
+      Item {
+        objectName: "root"
+        property string folded: Fold.fold("Café")
+        property real parts: Fold.parts("é")
+        property bool same: Fold.composed("é") === "é"
+      }
+      """
+    Then the property "folded" of "root" is "cafe"
+    And the property "parts" of "root" is 2
+    And the property "same" of "root" is true
+
+  Scenario: normalize takes no form but the four Unicode names
+    Given the file "fold.lts":
+      """ts
+      export function fold(text: string): string {
+        return text.normalize("NFX")
+      }
+      export function folded(text: string): string {
+        return text.normalize("NFKD")
+      }
+      """
+    When the files are checked
+    Then the check reports:
+      """
+      fold.lts:2:31: error: `form` is `"NFC" | "NFD" | "NFKC" | "NFKD"`; this gives it `"NFX"` [ts-assign-type]
+      fold.lts:1:1: warning: no `tsconfig.json` extends `.ljos/tsconfig.base.json`, so stock TypeScript cannot resolve an import of `fold.lts`; `ljos migrate` writes one [tsconfig-lts]
+      1 files, 1 errors, 1 warnings
       ljos: 1 errors
       """
