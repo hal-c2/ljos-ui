@@ -18,7 +18,7 @@ use std::{
 use anyhow::Context as _;
 use clap::Args;
 use ljos::dev::{EngineOracle, EngineType};
-use ljos_a11y::HostPrefs;
+use ljos_a11y::{ColorScheme, HostPrefs};
 use ljos_compiler::{Severity, compile_roots_compat};
 use ljos_engine::{Engine, LogLevel, MapSource};
 use ljos_front::TypeOracle;
@@ -102,6 +102,12 @@ pub struct Render {
     /// translates the text. Without it, `en-US`, the same on every machine.
     #[arg(long, value_name = "LANGUAGE")]
     language: Option<String>,
+    /// The colour scheme the system says it is in, from before the first
+    /// frame, as a person whose system is set dark or light sees the
+    /// program: `App.hints.colorScheme` reads it from the start. Without
+    /// it, light, the same on every machine.
+    #[arg(long, value_enum, value_name = "SCHEME")]
+    color_scheme: Option<Scheme>,
     #[command(flatten)]
     fake_media: crate::fake_media::FakeMedia,
 }
@@ -113,6 +119,22 @@ pub(crate) enum Compat {
     Keep,
     /// Lowered to Ljós's API first.
     Lower,
+}
+
+/// A colour scheme the system may be in.
+#[derive(Clone, Copy, PartialEq, Eq, clap::ValueEnum)]
+pub(crate) enum Scheme {
+    Dark,
+    Light,
+}
+
+impl From<Scheme> for ColorScheme {
+    fn from(scheme: Scheme) -> Self {
+        match scheme {
+            Scheme::Dark => ColorScheme::Dark,
+            Scheme::Light => ColorScheme::Light,
+        }
+    }
 }
 
 fn parse_now(text: &str) -> Result<f64, String> {
@@ -199,6 +221,14 @@ impl Render {
     /// glass settings for a run, a test's own for a test, so a test is the
     /// same picture whatever the machine's environment.
     fn render_under(&self, notes: &mut Notes, host: HostPrefs) -> anyhow::Result<()> {
+        // `--color-scheme` is what the system says, over what `host` does.
+        let host = HostPrefs {
+            color_scheme: self
+                .color_scheme
+                .map(ColorScheme::from)
+                .or(host.color_scheme),
+            ..host
+        };
         let dir = self
             .dir
             .canonicalize()
@@ -685,6 +715,7 @@ mod tests {
             system_fonts: false,
             network,
             without_window_colour: false,
+            color_scheme: None,
             theme: None,
             compat: Compat::Keep,
             language: None,
@@ -775,6 +806,7 @@ mod tests {
             system_fonts: false,
             network: true,
             without_window_colour: false,
+            color_scheme: None,
             theme: None,
             compat: Compat::Keep,
             language: None,
@@ -816,6 +848,7 @@ mod tests {
             language: None,
             fake_media: Default::default(),
             without_window_colour: false,
+            color_scheme: None,
         };
         r.render_under(&mut Notes::default(), said).unwrap();
         let image = ljos_render::RgbaImage::from_png(&std::fs::read(&out).unwrap()).unwrap();
@@ -892,6 +925,7 @@ mod tests {
                     language: None,
                     fake_media: Default::default(),
                     without_window_colour: false,
+                    color_scheme: None,
                 };
                 let mut notes = Notes::default();
                 let result = r.render_under(&mut notes, HostPrefs::default());
@@ -1114,6 +1148,7 @@ mod tests {
             system_fonts: false,
             network: false,
             without_window_colour: false,
+            color_scheme: None,
             theme: None,
             compat: Compat::Keep,
             language: None,
@@ -1144,6 +1179,7 @@ mod tests {
             system_fonts: false,
             network: false,
             without_window_colour: false,
+            color_scheme: None,
             theme: None,
             compat: Compat::Keep,
             language: None,
