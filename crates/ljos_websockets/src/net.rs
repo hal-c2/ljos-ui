@@ -18,15 +18,19 @@ use ljos_engine::Engine;
 use ljos_platform::Job;
 use ljos_runtime::UiHandle;
 use rustls::pki_types::ServerName;
-use tokio::io::{AsyncRead, AsyncWrite};
+use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 use tokio::net::TcpStream;
 use tokio::runtime::Handle;
 use tokio::sync::{mpsc, oneshot};
 use tokio::task::AbortHandle;
 use tokio::time::Instant;
 use tokio_tungstenite::tungstenite::client::IntoClientRequest;
-use tokio_tungstenite::tungstenite::handshake::client::Response;
-use tokio_tungstenite::tungstenite::http::HeaderValue;
+use tokio_tungstenite::tungstenite::error::{ProtocolError, SubProtocolError};
+use tokio_tungstenite::tungstenite::handshake::client::{Request, Response, generate_request};
+use tokio_tungstenite::tungstenite::handshake::derive_accept_key;
+use tokio_tungstenite::tungstenite::handshake::machine::TryParse;
+use tokio_tungstenite::tungstenite::http::{HeaderValue, StatusCode};
+use tokio_tungstenite::tungstenite::protocol::Role;
 use tokio_tungstenite::tungstenite::{self, Message};
 
 /// How long a closing connection may take to finish: what it was writing,
@@ -43,6 +47,11 @@ const OUTBOX_BUDGET: usize = 16 << 20;
 /// bytes: its place in the queue, so that empty messages a peer never
 /// takes cannot pile up without end either.
 const MESSAGE_COST: usize = 64;
+
+/// Bytes of the server's handshake response read before it is given up
+/// on: a server that never ends its headers would otherwise grow the
+/// buffer without end. tungstenite's own client allows as much.
+const HANDSHAKE_BUDGET: usize = 64 << 10;
 
 /// What the Engine thread hands a connection.
 pub(crate) enum Out {
@@ -258,22 +267,83 @@ async fn open(
     } else {
         Box::new(tcp)
     };
-    let (ws, response) = tokio_tungstenite::client_async(request, io)
-        .await
-        .map_err(handshake_error)?;
-    Ok((ws, chosen(&response)))
+    handshake(request, io).await.map_err(handshake_error)
 }
 
-/// The subprotocol the server chose. tungstenite's client handshake has
-/// already failed the connection, as RFC 6455 §4.1 asks, when the server
-/// chose one that was not asked for, or chose one when none was.
-fn chosen(response: &Response) -> String {
-    response
+/// The opening handshake (RFC 6455 §4.1): the open connection and the
+/// subprotocol the server chose, empty for none.
+///
+/// Made here rather than by tungstenite's client, which fails the
+/// connection when the server chooses none of the subprotocols asked for.
+/// RFC 6455 lets a server do that (§4.2.2: it then sends no
+/// `Sec-WebSocket-Protocol`), and Qt 6.12 opens such a socket with an
+/// empty `negotiatedSubprotocol`. A subprotocol the client did not ask for
+/// still fails it, as §4.1 asks.
+async fn handshake(request: Request, mut io: Box<dyn Io>) -> tungstenite::Result<(Ws, String)> {
+    let asked: Vec<String> = request
         .headers()
         .get("Sec-WebSocket-Protocol")
         .and_then(|v| v.to_str().ok())
-        .unwrap_or_default()
-        .to_owned()
+        .map(|v| v.split(',').map(|p| p.trim().to_owned()).collect())
+        .unwrap_or_default();
+    let (bytes, key) = generate_request(request)?;
+    io.write_all(&bytes).await?;
+    io.flush().await?;
+    let mut head = Vec::with_capacity(4096);
+    let (used, response) = loop {
+        if let Some(parsed) = Response::try_parse(&head)? {
+            break parsed;
+        }
+        if head.len() > HANDSHAKE_BUDGET {
+            return Err(tungstenite::Error::AttackAttempt);
+        }
+        head.reserve(4096);
+        if io.read_buf(&mut head).await? == 0 {
+            return Err(ProtocolError::HandshakeIncomplete.into());
+        }
+    };
+    // Frames the server sent right behind its response.
+    let tail = head.split_off(used);
+    let chosen = verify(response, &derive_accept_key(key.as_bytes()), &asked)?;
+    let ws =
+        tokio_tungstenite::WebSocketStream::from_partially_read(io, tail, Role::Client, None).await;
+    Ok((ws, chosen))
+}
+
+/// Checks the server's answer as RFC 6455 §4.1 asks: the subprotocol it
+/// chose, empty for none.
+fn verify(response: Response, accept: &str, asked: &[String]) -> tungstenite::Result<String> {
+    if response.status() != StatusCode::SWITCHING_PROTOCOLS {
+        return Err(tungstenite::Error::Http(Box::new(response)));
+    }
+    let headers = response.headers();
+    let header = |name: &str| headers.get(name).and_then(|v| v.to_str().ok());
+    if !header("Upgrade").is_some_and(|v| v.eq_ignore_ascii_case("websocket")) {
+        return Err(ProtocolError::MissingUpgradeWebSocketHeader.into());
+    }
+    let upgrade = |v: &str| {
+        v.split(',')
+            .any(|t| t.trim().eq_ignore_ascii_case("Upgrade"))
+    };
+    if !header("Connection").is_some_and(upgrade) {
+        return Err(ProtocolError::MissingConnectionUpgradeHeader.into());
+    }
+    if header("Sec-WebSocket-Accept") != Some(accept) {
+        return Err(ProtocolError::SecWebSocketAcceptKeyMismatch.into());
+    }
+    let Some(chosen) = headers.get("Sec-WebSocket-Protocol") else {
+        return Ok(String::new());
+    };
+    let refused = |why| ProtocolError::SecWebSocketSubProtocolError(why).into();
+    if asked.is_empty() {
+        return Err(refused(
+            SubProtocolError::ServerSentSubProtocolNoneRequested,
+        ));
+    }
+    match chosen.to_str() {
+        Ok(chosen) if asked.iter().any(|p| p == chosen) => Ok(chosen.to_owned()),
+        _ => Err(refused(SubProtocolError::InvalidSubProtocol)),
+    }
 }
 
 fn handshake_error(e: tungstenite::Error) -> String {
@@ -628,6 +698,93 @@ mod tests {
             }
         });
         port
+    }
+
+    /// Serves ws:// on loopback, answering each handshake by hand: with
+    /// `protocol` as the subprotocol chosen (none for `None`), then the
+    /// text "hello" in the same write. Its port.
+    async fn serve_by_hand(protocol: Option<&'static str>) -> u16 {
+        use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+        tokio::spawn(async move {
+            while let Ok((tcp, _)) = listener.accept().await {
+                tokio::spawn(async move {
+                    let mut tcp = BufReader::new(tcp);
+                    let mut key = String::new();
+                    loop {
+                        let mut line = String::new();
+                        if tcp.read_line(&mut line).await.unwrap_or(0) == 0 {
+                            return;
+                        }
+                        let line = line.trim_end();
+                        if line.is_empty() {
+                            break;
+                        }
+                        if let Some((name, value)) = line.split_once(':')
+                            && name.eq_ignore_ascii_case("sec-websocket-key")
+                        {
+                            key = value.trim().to_owned();
+                        }
+                    }
+                    let accept = tokio_tungstenite::tungstenite::handshake::derive_accept_key(
+                        key.as_bytes(),
+                    );
+                    let protocol = protocol
+                        .map(|p| format!("Sec-WebSocket-Protocol: {p}\r\n"))
+                        .unwrap_or_default();
+                    let mut answer = format!(
+                        "HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: {accept}\r\n{protocol}\r\n"
+                    )
+                    .into_bytes();
+                    // An unmasked text frame, "hello", right behind the response.
+                    answer.extend_from_slice(&[0x81, 5]);
+                    answer.extend_from_slice(b"hello");
+                    let _ = tcp.get_mut().write_all(&answer).await;
+                    let mut rest = Vec::new();
+                    let _ = tokio::io::AsyncReadExt::read_to_end(&mut tcp, &mut rest).await;
+                });
+            }
+        });
+        port
+    }
+
+    #[tokio::test]
+    async fn a_server_that_chooses_none_of_the_subprotocols_asked_for_opens_with_none() {
+        let port = serve_by_hand(None).await;
+        let asked = ["v2.echo".to_owned(), "v1.echo".to_owned()];
+        let (mut ws, chosen) = open(&format!("ws://127.0.0.1:{port}/"), &asked, &tls())
+            .await
+            .unwrap();
+        assert_eq!(chosen, "");
+        // What the server sent behind its response is the first message.
+        assert_eq!(ws.next().await.unwrap().unwrap(), Message::text("hello"));
+    }
+
+    #[tokio::test]
+    async fn a_server_that_chooses_one_of_the_subprotocols_asked_for_opens_with_it() {
+        let port = serve_by_hand(Some("v1.echo")).await;
+        let asked = ["v2.echo".to_owned(), "v1.echo".to_owned()];
+        let (_, chosen) = open(&format!("ws://127.0.0.1:{port}/"), &asked, &tls())
+            .await
+            .unwrap();
+        assert_eq!(chosen, "v1.echo");
+    }
+
+    #[tokio::test]
+    async fn a_server_that_chooses_a_subprotocol_not_asked_for_is_refused() {
+        let port = serve_by_hand(Some("v3.echo")).await;
+        let asked = ["v2.echo".to_owned()];
+        let why = open(&format!("ws://127.0.0.1:{port}/"), &asked, &tls())
+            .await
+            .err()
+            .unwrap();
+        assert!(why.contains("SubProtocol"), "{why}");
+        let why = open(&format!("ws://127.0.0.1:{port}/"), &[], &tls())
+            .await
+            .err()
+            .unwrap();
+        assert!(why.contains("SubProtocol"), "{why}");
     }
 
     fn quiet() -> (UiInbox<Job>, UiHandle<Job>, Deliver) {
