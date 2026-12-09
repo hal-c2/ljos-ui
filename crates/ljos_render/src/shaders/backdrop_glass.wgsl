@@ -277,7 +277,9 @@ fn colour(c_in: vec3<f32>) -> vec3<f32> {
         let lc = luma(c);
         if (lc > 0.0) {
             let k = tone(lc) / lc;
-            let kc = pow(k, glass.params7.x);
+            // A ratio at or below 0 scales the chroma as the luma, as
+            // `backdrop::colour` says why: pow of it is undefined.
+            let kc = select(k, pow(k, glass.params7.x), k > 0.0);
             c = vec3<f32>(lc * k) + (c - vec3<f32>(lc)) * kc;
         }
     }
