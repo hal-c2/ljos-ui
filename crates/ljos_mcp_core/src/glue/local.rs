@@ -93,6 +93,8 @@ pub struct LocalTool {
     pub name: String,
     pub description: String,
     pub input_schema: Value,
+    /// The `outputSchema`; `None` when the tool gave none.
+    pub output_schema: Option<Value>,
     /// The `readOnlyHint` annotation; `None` when the server gave none.
     pub read_only: Option<bool>,
 }
@@ -184,6 +186,10 @@ impl LocalClient {
                 name: t.name.to_string(),
                 description: t.description.as_deref().unwrap_or("").to_string(),
                 input_schema: Value::Object((*t.input_schema).clone()),
+                output_schema: t
+                    .output_schema
+                    .as_ref()
+                    .map(|schema| Value::Object((**schema).clone())),
                 read_only: t.annotations.as_ref().and_then(|a| a.read_only_hint),
             })
             .collect())

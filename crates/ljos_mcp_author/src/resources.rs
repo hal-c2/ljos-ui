@@ -56,21 +56,21 @@ pub(crate) fn list(project: &Project) -> Vec<ResourceDef> {
             uri: "ljos://ledger".into(),
             name: "ledger".into(),
             description: "API ledger: status of every Qt Quick type and member (TOML).".into(),
-            mime_type: TOML,
+            mime_type: TOML.into(),
         },
         ResourceDef {
             uri: "ljos://features/steps".into(),
             name: "feature steps".into(),
             description:
                 "Every step a .feature scenario may use, read from the runner's own steps.".into(),
-            mime_type: MD,
+            mime_type: MD.into(),
         },
         ResourceDef {
             uri: "ljos://lints".into(),
             name: "lint rules".into(),
             description:
                 "The rules of `qml_lint`: code, severity, what is wrong and how to fix it.".into(),
-            mime_type: MD,
+            mime_type: MD.into(),
         },
     ];
     if project.features_readme().is_ok_and(|path| path.is_file()) {
@@ -78,7 +78,7 @@ pub(crate) fn list(project: &Project) -> Vec<ResourceDef> {
             uri: "ljos://features/README.md".into(),
             name: "features/README.md".into(),
             description: "How scenarios are written here: tags, sources, wording.".into(),
-            mime_type: MD,
+            mime_type: MD.into(),
         });
     }
     // Top level only: listing a whole tree would spend the agent's context.
@@ -99,7 +99,7 @@ pub(crate) fn list(project: &Project) -> Vec<ResourceDef> {
             uri: format!("ljos://docs/{n}"),
             name: n.clone(),
             description: format!("docs/{n}"),
-            mime_type: MD,
+            mime_type: MD.into(),
         }));
     }
     out
@@ -270,10 +270,10 @@ pub(crate) fn read(
     front: &Arc<dyn FrontEnd>,
     uri: &str,
 ) -> Result<Vec<ResourceContent>, SurfaceError> {
-    let one = |text: String, mime_type| {
+    let one = |text: String, mime_type: &'static str| {
         Ok(vec![ResourceContent {
             uri: uri.to_owned(),
-            mime_type,
+            mime_type: mime_type.into(),
             text,
         }])
     };

@@ -1,4 +1,8 @@
-use std::{collections::HashSet, sync::Arc};
+use std::{
+    borrow::Cow,
+    collections::HashSet,
+    sync::{Arc, RwLock},
+};
 
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
@@ -45,8 +49,10 @@ pub struct NoArgs {}
 
 #[derive(Clone, Debug)]
 pub struct ToolDef {
-    pub name: &'static str,
-    pub description: &'static str,
+    /// Static for the tools a server is built with; owned for the ones an
+    /// application declares while it runs ([`AppTools`]).
+    pub name: Cow<'static, str>,
+    pub description: Cow<'static, str>,
     pub input_schema: Arc<Map<String, Value>>,
     pub output_schema: Option<Arc<Map<String, Value>>>,
     /// `None` means any client may call it.
@@ -79,12 +85,44 @@ impl ToolDef {
             "tool `{name}` description exceeds {MAX_DESCRIPTION_CHARS} characters"
         );
         Self {
-            name,
-            description,
+            name: Cow::Borrowed(name),
+            description: Cow::Borrowed(description),
             input_schema: schema_object::<I>(),
             output_schema: None,
             required_cap: None,
             annotations: ToolAnnotations::READ_ONLY,
+            max_result_bytes: DEFAULT_RESULT_BYTES,
+        }
+    }
+
+    /// A tool an application declares (`Ljos.Mcp`'s `McpTool`): its schemas
+    /// come from the application, it needs [`Cap::App`], and it may change
+    /// what the application holds, so it is not marked read-only.
+    ///
+    /// A description longer than 300 characters is cut there, with an
+    /// ellipsis: it is the application's text, not a bug in this program.
+    pub fn app(
+        name: String,
+        description: String,
+        input_schema: Map<String, Value>,
+        output_schema: Option<Map<String, Value>>,
+    ) -> Self {
+        let description = match description.char_indices().nth(MAX_DESCRIPTION_CHARS - 1) {
+            Some((at, _)) => format!("{}…", &description[..at]),
+            None => description,
+        };
+        Self {
+            name: Cow::Owned(name),
+            description: Cow::Owned(description),
+            input_schema: Arc::new(input_schema),
+            output_schema: output_schema.map(Arc::new),
+            required_cap: Some(Cap::App),
+            annotations: ToolAnnotations {
+                read_only: false,
+                destructive: false,
+                idempotent: false,
+                open_world: false,
+            },
             max_result_bytes: DEFAULT_RESULT_BYTES,
         }
     }
@@ -203,7 +241,35 @@ pub fn denied(name: &str, cap: Cap, ctx: &CallCtx) -> SurfaceError {
 #[derive(Debug, thiserror::Error)]
 pub enum ToolRegistryError {
     #[error("tool `{0}` registered twice")]
-    Duplicate(&'static str),
+    Duplicate(String),
+}
+
+/// The tools an application declares while it runs, shared between the
+/// thread that knows them (the UI thread, which sees `McpTool`s come and go)
+/// and the server that lists them. The application replaces the whole set
+/// at once, so a listing never sees half of a change.
+#[derive(Debug, Default)]
+pub struct AppTools {
+    tools: RwLock<Arc<[ToolDef]>>,
+}
+
+impl AppTools {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Replaces the application's tools with `tools`, in the order given.
+    pub fn publish(&self, tools: Vec<ToolDef>) {
+        let tools: Arc<[ToolDef]> = tools.into();
+        // A writer that panicked left a whole set behind: publishing is
+        // one assignment.
+        *self.tools.write().unwrap_or_else(|e| e.into_inner()) = tools;
+    }
+
+    /// The tools as last published.
+    pub fn current(&self) -> Arc<[ToolDef]> {
+        self.tools.read().unwrap_or_else(|e| e.into_inner()).clone()
+    }
 }
 
 struct Entry {
@@ -216,13 +282,15 @@ struct Entry {
 #[derive(Default)]
 pub struct ToolRegistry {
     entries: Vec<Entry>,
-    names: HashSet<&'static str>,
+    names: HashSet<Cow<'static, str>>,
+    /// An application's own tools, listed after the server's.
+    app: Option<Arc<AppTools>>,
 }
 
 impl std::fmt::Debug for ToolRegistry {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_list()
-            .entries(self.entries.iter().map(|e| e.def.name))
+            .entries(self.entries.iter().map(|e| &e.def.name))
             .finish()
     }
 }
@@ -237,8 +305,8 @@ impl ToolRegistry {
         def: ToolDef,
         handler: ToolHandler,
     ) -> Result<(), ToolRegistryError> {
-        if !self.names.insert(def.name) {
-            return Err(ToolRegistryError::Duplicate(def.name));
+        if !self.names.insert(def.name.clone()) {
+            return Err(ToolRegistryError::Duplicate(def.name.into_owned()));
         }
         self.entries.push(Entry { def, handler });
         Ok(())
@@ -255,6 +323,20 @@ impl ToolRegistry {
         self
     }
 
+    /// Serves the tools an application publishes in `app` beside the
+    /// registered ones. They are listed after them, and one named like a
+    /// registered tool is left out: the server's own name wins.
+    #[must_use]
+    pub fn with_app(mut self, app: Arc<AppTools>) -> Self {
+        self.app = Some(app);
+        self
+    }
+
+    /// The application's tools this registry serves, if it serves any.
+    pub fn app(&self) -> Option<&Arc<AppTools>> {
+        self.app.as_ref()
+    }
+
     pub fn is_empty(&self) -> bool {
         self.entries.is_empty()
     }
@@ -263,15 +345,32 @@ impl ToolRegistry {
         self.entries.len()
     }
 
-    /// Every tool, in registration order.
+    /// Every registered tool, in registration order. An application's
+    /// tools are not among them: see [`app_tools`](Self::app_tools).
     pub fn all(&self) -> impl Iterator<Item = &ToolDef> {
         self.entries.iter().map(|e| &e.def)
     }
 
-    /// Tools the caller may use, in registration order.
-    pub fn visible(&self, caps: CapSet) -> impl Iterator<Item = &ToolDef> {
-        self.all()
-            .filter(move |d| d.required_cap.is_none_or(|c| caps.contains(c)))
+    /// The application's tools as last published, without the ones whose
+    /// name a registered tool has.
+    pub fn app_tools(&self) -> Vec<ToolDef> {
+        let Some(app) = &self.app else {
+            return Vec::new();
+        };
+        app.current()
+            .iter()
+            .filter(|d| !self.names.contains(&d.name))
+            .cloned()
+            .collect()
+    }
+
+    /// Tools the caller may use: the registered ones in registration order,
+    /// then the application's.
+    pub fn visible(&self, caps: CapSet) -> Vec<ToolDef> {
+        let may = |d: &ToolDef| d.required_cap.is_none_or(|c| caps.contains(c));
+        let mut tools: Vec<ToolDef> = self.all().filter(|d| may(d)).cloned().collect();
+        tools.extend(self.app_tools().into_iter().filter(may));
+        tools
     }
 
     /// Registers a tool whose surface runs it itself (it overrides
@@ -282,7 +381,7 @@ impl ToolRegistry {
     /// On a duplicate name, which is a bug in the (static) registrant.
     #[must_use]
     pub fn declare(self, def: ToolDef) -> Self {
-        let name = def.name;
+        let name = def.name.clone();
         self.with(
             def,
             Arc::new(move |_, _| {
@@ -299,11 +398,17 @@ impl ToolRegistry {
     ///
     /// The capability check uses the full registry, so a hidden tool answers
     /// `capability_denied` rather than pretending not to exist.
-    pub fn check(&self, name: &str, ctx: &CallCtx) -> Result<&ToolDef, SurfaceError> {
-        let Some(entry) = self.entries.iter().find(|e| e.def.name == name) else {
-            return Err(SurfaceError::not_found(format!("unknown tool `{name}`")));
+    ///
+    /// An application's tools are found here too, after the registered ones.
+    pub fn check(&self, name: &str, ctx: &CallCtx) -> Result<ToolDef, SurfaceError> {
+        let def = match self.entries.iter().find(|e| e.def.name == name) {
+            Some(entry) => entry.def.clone(),
+            None => self
+                .app_tools()
+                .into_iter()
+                .find(|d| d.name == name)
+                .ok_or_else(|| SurfaceError::not_found(format!("unknown tool `{name}`")))?,
         };
-        let def = &entry.def;
         if let Some(cap) = def.required_cap
             && !ctx.caps.contains(cap)
         {
@@ -361,11 +466,54 @@ mod tests {
     fn order_is_registration_order() {
         let r = registry();
         assert_eq!(
-            r.all().map(|d| d.name).collect::<Vec<_>>(),
+            r.all().map(|d| &*d.name).collect::<Vec<_>>(),
             ["echo", "write"]
         );
-        assert_eq!(r.visible(CapSet::EMPTY).count(), 1);
-        assert_eq!(r.visible(CapSet::of([Cap::Fs])).count(), 2);
+        assert_eq!(r.visible(CapSet::EMPTY).len(), 1);
+        assert_eq!(r.visible(CapSet::of([Cap::Fs])).len(), 2);
+    }
+
+    fn app_tool(name: &str) -> ToolDef {
+        let mut input = Map::new();
+        input.insert("type".into(), json!("object"));
+        ToolDef::app(name.into(), format!("The app's {name}."), input, None)
+    }
+
+    #[test]
+    fn app_tools_come_after_the_registered_ones_and_need_app() {
+        let app = Arc::new(AppTools::new());
+        let r = registry().with_app(app.clone());
+        app.publish(vec![app_tool("rename"), app_tool("echo")]);
+        let names = |caps| {
+            r.visible(caps)
+                .into_iter()
+                .map(|d| d.name.into_owned())
+                .collect::<Vec<_>>()
+        };
+        // `echo` is the server's: the application's is left out.
+        assert_eq!(names(CapSet::of([Cap::App])), ["echo", "rename"]);
+        assert_eq!(names(CapSet::EMPTY), ["echo"]);
+        let denied = r.check("rename", &CallCtx::new(CapSet::EMPTY)).unwrap_err();
+        assert_eq!(denied.code, ErrorCode::CapabilityDenied);
+        assert_eq!(denied.details.unwrap()["required"], "app");
+        let ok = r.check("rename", &CallCtx::new(CapSet::of([Cap::App])));
+        assert_eq!(ok.unwrap().description, "The app's rename.");
+        app.publish(Vec::new());
+        assert_eq!(
+            r.check("rename", &CallCtx::new(CapSet::of([Cap::App])))
+                .unwrap_err()
+                .code,
+            ErrorCode::NotFound
+        );
+    }
+
+    #[test]
+    fn a_long_app_description_is_cut_not_refused() {
+        let mut input = Map::new();
+        input.insert("type".into(), json!("object"));
+        let def = ToolDef::app("t".into(), "é".repeat(400), input, None);
+        assert_eq!(def.description.chars().count(), MAX_DESCRIPTION_CHARS);
+        assert!(def.description.ends_with('…'));
     }
 
     #[test]
@@ -375,7 +523,7 @@ mod tests {
             ToolDef::new::<NoArgs>("echo", "dup"),
             typed(|_, _: NoArgs| Ok(json!({}))),
         );
-        assert!(matches!(err, Err(ToolRegistryError::Duplicate("echo"))));
+        assert!(matches!(err, Err(ToolRegistryError::Duplicate(name)) if name == "echo"));
     }
 
     #[test]

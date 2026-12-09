@@ -85,7 +85,7 @@ fn mcp_lists_exactly_the_tools_each_server_defines() {
     let authoring: BTreeSet<String> = author
         .tools()
         .all()
-        .map(|def| def.name.to_owned())
+        .map(|def| def.name.to_string())
         .collect();
     let inspector: BTreeSet<String> = ljos_dev::mcp::TOOLS.iter().map(|t| t.to_string()).collect();
 
