@@ -130,6 +130,8 @@ libc.workspace = true
 
 [target.'cfg(target_os = "linux")'.dependencies]
 ljos_bench = { path = "../ljos_bench" }
+# A compositing manager's announcement on the sandbox's X server.
+x11rb.workspace = true
 
 [lints]
 workspace = true
