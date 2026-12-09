@@ -631,6 +631,43 @@ Feature: `.lts` modules hold the new syntax, and `.ts` modules stay TypeScript
       ljos: 1 errors
       """
 
+  Scenario: A module that imports one from outside the checked directory is an error that names it
+    Given the file "b.lts":
+      """ts
+      export function b(): number { return 1 }
+      """
+    And the file "app/a.lts":
+      """ts
+      import { b } from "../b.lts"
+      export function a(): number { return b() }
+      """
+    When the files in "app" are checked
+    Then the check reports:
+      """
+      a.lts:1:25: error: the module "../b.lts" is unavailable: it is outside the project's directory, and only the files below that directory are read; move it in, or check and run the directory that holds both [script-unavailable]
+      a.lts:1:1: warning: no `tsconfig.json` extends `.ljos/tsconfig.base.json`, so stock TypeScript cannot resolve an import of `a.lts`; `ljos migrate` writes one [tsconfig-lts]
+      1 files, 1 errors, 1 warnings
+      ljos: 1 errors
+      """
+
+  Scenario: A Worker's module outside the checked directory is an error that names it
+    Given the file "w.lts":
+      """ts
+      export function onMessage(n: number): number { return n }
+      """
+    And the file "app/Work.ljos":
+      """ljos
+      import Ljos.Ui
+      Item { Worker { module: "../w.lts" } }
+      """
+    When the files in "app" are checked
+    Then the check reports:
+      """
+      Work.ljos:2:31: error: the worker module "../w.lts" is unavailable: it is outside the project's directory, and only the files below that directory are read; move it in, or check and run the directory that holds both [worker-module]
+      1 files, 1 errors, 0 warnings
+      ljos: 1 errors
+      """
+
   Scenario: The same script checked from the directory that holds both is read
     Given the file "shared/x.lts":
       """ts
