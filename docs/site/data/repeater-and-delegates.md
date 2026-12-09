@@ -59,13 +59,14 @@ Keep these pitfalls in mind:
 
 ## Choosing delegates with DelegateChooser
 
-`DelegateChooser` and `DelegateChoice` (from `import QtQml.Models` or `import Qt.labs.qmlmodels`) let a `Repeater`, `ListView`, or other view pick a different delegate component for each row. Set `role` on the `DelegateChooser` to the name of a model role, and place `DelegateChoice` children inside it.
+`DelegateChooser` and `DelegateChoice` (from `import Ljos.Models`; Qt's `QtQml.Models` and `Qt.labs.qmlmodels` lower to it) let a `Repeater`, `ListView`, or other view pick a different delegate component for each row. Set `role` on the `DelegateChooser` to the name of a model role, and place `DelegateChoice` children inside it.
 
-For each row, `DelegateChooser` picks the first `DelegateChoice` whose `roleValue` matches the row's value for `role` (comparing numbers by value). A `DelegateChoice` with no `roleValue` (and no other constraint such as `row` or `index`) acts as a fallback and matches any row. This example stays Qt's QML: `ljos migrate` cannot yet read a `DelegateChooser` as a `Repeater`'s delegate.
+For each row, `DelegateChooser` picks the first `DelegateChoice` whose `roleValue` matches the row's value for `role` (comparing numbers by value). A `DelegateChoice` with no `roleValue` (and no other constraint such as `row` or `index`) acts as a fallback and matches any row.
 
-```qml
-import QtQuick
-import QtQml.Models
+```ljos
+import Ljos.Ui
+import Ljos.Layout
+import Ljos.Models
 
 Column {
     ListModel {
