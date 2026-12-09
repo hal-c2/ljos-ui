@@ -103,7 +103,7 @@ fn open(e: &Engine, hub: &Hub, me: ObjectId, url: String) {
     let deliver: net::Deliver =
         Arc::new(move |e: &Engine, event| arrived(e, me, generation, event));
     let protocols = e
-        .with(me, |w: &WebSocket| w.requested_subprotocols.clone())
+        .with(me, |w: &WebSocket| w.requested_subprotocols.0.clone())
         .unwrap_or_default();
     let connection = net::connect(
         url.clone(),

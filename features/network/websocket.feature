@@ -216,6 +216,30 @@ Feature: WebSocket: a connection that both ends send messages on
       Then the property "open" of "ws" becomes true within 3000 milliseconds
       And the property "negotiatedSubprotocol" of "ws" is ""
 
+    # `requestedSubprotocols` is a `list<string>`: one value a script gives
+    # it is the list of that value, made text.
+    @qt-parity
+    Scenario: A script that gives one subprotocol asks for that one
+      Given the QML:
+        """qml
+        import QtQuick
+        import QtWebSockets
+        WebSocket {
+          id: ws; objectName: "ws"; url: "$WS_SERVER/echo"
+          property bool open: status === WebSocket.Open
+          property string asked
+          Component.onCompleted: {
+            requestedSubprotocols = 7
+            asked = requestedSubprotocols.length + " " + typeof requestedSubprotocols[0]
+            requestedSubprotocols = "v1.echo"
+            active = true
+          }
+        }
+        """
+      Then the property "asked" of "ws" is "1 string"
+      And the property "open" of "ws" becomes true within 3000 milliseconds
+      And the property "negotiatedSubprotocol" of "ws" is "v1.echo"
+
     @qt-parity
     Scenario: A socket whose server chooses none of those asked for opens with none
       Given the QML:
