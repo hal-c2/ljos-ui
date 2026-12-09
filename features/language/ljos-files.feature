@@ -313,8 +313,9 @@ Feature: A file of Ljós's API ends in `.ljos`
       kept Clip.qml:5:5: `MediaRecorder` is not in Ljos.Media yet, so the file keeps importing `QtMultimedia`
       1 files, 0 lowered, 1 kept
       Clip.qml:1:1: error: `import Ljos.Ui` is Ljós's API, which Qt's tools cannot read in a `.qml` file; rename `Clip.qml` to `Clip.ljos` [qml-ljos-syntax]
-      1 files, 1 errors, 0 warnings
-      ljos: 1 errors
+      Clip.qml:5:5: error: `MediaRecorder` is not a type of anything the file imports (this build knows Ljós's own types only: with a table of Qt's types it could tell whether Qt has it) [unknown-type]
+      1 files, 2 errors, 0 warnings
+      ljos: 2 errors
       """
     And the migrated file "Clip.qml" is:
       """qml
