@@ -808,6 +808,11 @@ pub(crate) fn register(engine: &Engine) {
     engine.register_module(crate::module!("Qt.labs.synchronizer" 1.0 => [
         crate::synchronizer::Synchronizer
     ]));
+    // Ljós's own API has it in `Ljos.Core` as it is (docs/DIALECT.md
+    // §4.1), so a file of Ljós's API keeps properties in step as Qt's does.
+    engine.register_module(crate::module!("Ljos.Core" 1.0 => [
+        crate::synchronizer::Synchronizer
+    ]));
     // `Synchronizer on value { }`.
     engine.on_value_source(crate::synchronizer::aim);
     // A file that imports `QtQml` has the models too.

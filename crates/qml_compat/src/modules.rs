@@ -99,6 +99,7 @@ pub(crate) enum Qt {
     /// `QtQuick.Controls.Material`, the Material style by name, whatever
     /// style the program starts with.
     Material,
+    Synchronizer,
 }
 
 impl Qt {
@@ -132,6 +133,7 @@ impl Qt {
             Qt::FolderListModel => &[Qt::FolderListModel],
             Qt::VectorImage => &[Qt::VectorImage],
             Qt::Material => &[Qt::Material],
+            Qt::Synchronizer => &[Qt::Synchronizer],
         }
     }
 }
@@ -201,7 +203,8 @@ pub fn ljos_module_for(uri: &str) -> Option<&'static str> {
 /// module's import instead and nothing else changed (`QtQuick.Effects`,
 /// whose `MultiEffect` is `Ljos.Ui`'s; `QtMultimedia`, whose player is
 /// `Ljos.Media`'s; `QtWebSockets`, whose socket is `Ljos.Net`'s;
-/// `Qt.labs.qmlmodels`, whose chooser and tables are `Ljos.Models`'). None
+/// `Qt.labs.qmlmodels`, whose chooser and tables are `Ljos.Models`';
+/// `Qt.labs.synchronizer`, whose `Synchronizer` is `Ljos.Core`'s). None
 /// for a module whose types the pass renames, or which Ljós's API has
 /// nothing of.
 #[must_use]
@@ -221,6 +224,7 @@ pub fn ljos_module_as_is(uri: &str) -> Option<&'static str> {
                         | Qt::QmlModels
                         | Qt::XmlListModel
                         | Qt::FolderListModel
+                        | Qt::Synchronizer
                 )
         })
         .map(|row| row.lowers_to.uri())
@@ -447,6 +451,18 @@ pub(crate) const ROWS: &[Row] = &[
         takes_the_line: true,
         names_types: true,
     },
+    // `Ljos.Core` has its `Synchronizer` as it is: the import takes
+    // `Ljos.Core`'s line, as `QtQml`'s does.
+    Row {
+        uri: "Qt.labs.synchronizer",
+        qt: Qt::Synchronizer,
+        under_name: UnderName::Drops,
+        styled: false,
+        described: Described::WithLjos,
+        lowers_to: Ljos::Core,
+        takes_the_line: true,
+        names_types: true,
+    },
     // `Ljos.Sensors` has its types as they are, on a line of its own.
     Row {
         uri: "QtSensors",
@@ -536,6 +552,7 @@ pub(crate) const LOOKED_UP: &[&[Qt]] = &[
     &[Qt::Multimedia],
     &[Qt::Network, Qt::WebSockets],
     &[Qt::Sensors],
+    &[Qt::Synchronizer],
     &[Qt::Quick],
 ];
 
