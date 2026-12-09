@@ -1400,8 +1400,15 @@ pub fn colour(m: &Material, c: [f32; 3]) -> [f32; 3] {
         if l > 0.0 {
             let k = tone(l, knee, slope, m.tone_width) / l;
             // The chroma, what a channel is beyond the luma, is scaled by
-            // k^tone_chroma: at 1 the channels are all scaled by k.
-            let kc = k.powf(m.tone_chroma.clamp(0.0, 1.0));
+            // k^tone_chroma: at 1 the channels are all scaled by k. A curve
+            // with knee and slope near 0 can take a near-black's luma below
+            // 0; a fractional power of that ratio is NaN, so it scales the
+            // chroma by k as every channel is, and the colour stays black.
+            let kc = if k > 0.0 {
+                k.powf(m.tone_chroma.clamp(0.0, 1.0))
+            } else {
+                k
+            };
             c = c.map(|v| l * k + (v - l) * kc);
         }
     }
@@ -2180,6 +2187,21 @@ mod tests {
         for v in [0.0, 0.5, 0.58, 0.7, 1.0] {
             assert_eq!(tone(v, 0.58, 1.0, TONE_WIDTH), v);
         }
+    }
+
+    #[test]
+    fn a_tone_curve_that_takes_the_luma_below_zero_leaves_a_colour_not_nan() {
+        // knee 0 and slope 0 take a near-black's luma below 0 within the
+        // knee's width, so the tone ratio is negative, and a fractional
+        // power of it is NaN, which `shade` would have made white.
+        let m = Material {
+            tone_knee: 0.0,
+            tone_slope: 0.0,
+            tone_chroma: 0.5,
+            ..Material::default()
+        };
+        let c = colour(&m, [3.0 / 255.0; 3]);
+        assert!(c.iter().all(|v| v.is_finite() && *v <= 0.0), "{c:?}");
     }
 
     #[test]
