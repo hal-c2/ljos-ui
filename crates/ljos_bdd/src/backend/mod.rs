@@ -2242,6 +2242,18 @@ pub trait Probes: Backend {
         })
     }
 
+    /// Has the application's inspector answer every call of `tool` from
+    /// now on without its `field`, as an older inspector's answer, or
+    /// another make's, may come: what reads it is to take the answer for
+    /// what it says. Every other call is answered as the application
+    /// answers it.
+    fn leave_out(&mut self, _tool: &str, _field: &str) -> Result<()> {
+        Err(BackendError::Unsupported {
+            backend: self.name(),
+            what: "answering in the application's place",
+        })
+    }
+
     /// Turns away every call made of the application's inspector from
     /// now until [`Probes::calls_answered_again`], as the inspector does
     /// when its second is full. The application is not to be asked

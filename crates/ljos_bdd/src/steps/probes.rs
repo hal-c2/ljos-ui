@@ -279,6 +279,13 @@ fn woke_at_most(woke: u64, most: u64) -> Result<(), BackendError> {
     }
 }
 
+// As an older inspector's answer, or another make's, may come: what reads
+// it is to take it for what it says and no more.
+#[when(regex = r#"^the application's inspector leaves "([^"]+)" out of its "([^"]+)" answers$"#)]
+fn inspector_leaves_out(w: &mut LjosWorld, field: String, tool: String) -> StepResult {
+    w.each(|b| b.probes()?.leave_out(&tool, &field))
+}
+
 #[when("the application is observed")]
 fn application_observed(w: &mut LjosWorld) -> StepResult {
     w.each(|b| b.probes()?.observe())
