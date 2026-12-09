@@ -533,6 +533,7 @@ fn init_menu(e: &Engine, menu: ObjectId) -> Result<(), EngineError> {
     }
     set_computed(e, menu, Menu::CONTENT_MODEL.index, Value::Object(model))?;
     take_in_declared(e, menu)?;
+    home_early(e, menu)?;
     sync_count(e, menu)?;
 
     e.effect_in(menu, move |e| check(e, "menu", layout(e, menu)))?;
@@ -653,7 +654,33 @@ fn take_in(
             }
         })?;
     }
+    lend_until_complete(e, menu, item, obj)?;
     join(e, menu, item, at, Some(obj))
+}
+
+fn is_complete(e: &Engine, obj: ObjectId) -> bool {
+    e.flags(obj)
+        .is_some_and(|f| f.contains(ObjectFlags::COMPLETED))
+}
+
+/// Before the menu completes, the item made for `stands_for` is owned by
+/// it rather than by the menu. When the menu completes, the control
+/// clears away the items its style declared that nothing shows
+/// (`parts::settle_parts`), and an item made from the style's `delegate`
+/// that has no row yet looks like one of them. [`home_early`] gives the
+/// item back to the menu once it has its rows. A `stands_for` that is
+/// not complete itself would clear it away just the same, so its item
+/// stays the menu's.
+fn lend_until_complete(
+    e: &Engine,
+    menu: ObjectId,
+    item: ObjectId,
+    stands_for: ObjectId,
+) -> Result<(), EngineError> {
+    if is_complete(e, menu) || !is_complete(e, stands_for) || e.owner(item) != Some(menu) {
+        return Ok(());
+    }
+    e.set_owner(item, Some(stands_for))
 }
 
 /// A `Repeater` declared in a menu is no item of it: what it makes are,
@@ -681,8 +708,8 @@ fn take_in_repeater(e: &Engine, menu: ObjectId, repeater: ObjectId) -> Result<()
         }
     })?;
     // Among the rows, so that what it makes is made there.
-    if let Some(ci) = e.untrack(|| object(e, menu, POPUP.content_item)) {
-        set_parent_item(e, repeater, Some(rows::home(e, ci)))?;
+    if let Some(home) = rows_home(e, menu) {
+        set_parent_item(e, repeater, Some(home))?;
     }
     let made = e
         .with::<Repeater, _>(repeater, |r| r.delegates().map(|d| d.objects()))
@@ -716,6 +743,49 @@ fn join_repeated(e: &Engine, menu: ObjectId, item: ObjectId) -> Result<(), Engin
         .map_or(&siblings[..], |at| &siblings[..at]);
     let at = items(e, menu).iter().filter(|i| before.contains(i)).count();
     join(e, menu, item, Some(at), None)
+}
+
+/// What holds the menu's rows. None while its `contentItem` is still the
+/// component the style gives (a menu not complete yet, its items added
+/// from an `Instantiator`'s `onObjectAdded`): an item put in that would
+/// go when the component does, and [`home_early`] puts it in its place.
+fn rows_home(e: &Engine, menu: ObjectId) -> Option<ObjectId> {
+    e.untrack(|| object(e, menu, POPUP.content_item))
+        .filter(|ci| is_item(e, *ci))
+        .map(|ci| rows::home(e, ci))
+}
+
+/// Gives back to the menu the items [`lend_until_complete`] lent, and
+/// puts among the rows what joined the menu before it had them.
+fn home_early(e: &Engine, menu: ObjectId) -> Result<(), EngineError> {
+    let mut early = items(e, menu);
+    for &item in &early {
+        if made_for(e, menu, item).is_some_and(|f| e.owner(item) == Some(f)) {
+            e.set_owner(item, Some(menu))?;
+        }
+    }
+    let Some(home) = rows_home(e, menu) else {
+        return Ok(());
+    };
+    if let Some(st) = state_of(e, menu) {
+        early.extend(st.repeaters.borrow().iter().copied());
+    }
+    for obj in early {
+        if e.is_alive(obj) && e.untrack(|| e.visual_parent(obj)).is_none() {
+            set_parent_item(e, obj, Some(home))?;
+        }
+    }
+    Ok(())
+}
+
+/// The action or sub-menu the menu made `item` for.
+fn made_for(e: &Engine, menu: ObjectId, item: ObjectId) -> Option<ObjectId> {
+    state_of(e, menu)?
+        .entries
+        .borrow()
+        .iter()
+        .find(|en| en.item == item)?
+        .made_for
 }
 
 /// Lists `obj` in the menu's `contentData` if it is not there.
@@ -782,8 +852,8 @@ fn join(
         }
     }
     keep(e, menu, item)?;
-    if let Some(ci) = e.untrack(|| object(e, menu, POPUP.content_item)) {
-        set_parent_item(e, item, Some(rows::home(e, ci)))?;
+    if let Some(home) = rows_home(e, menu) {
+        set_parent_item(e, item, Some(home))?;
     }
     let own_width = e.untrack(|| !follows_implicit_size(e, item, true));
     let mut entry = Entry {
