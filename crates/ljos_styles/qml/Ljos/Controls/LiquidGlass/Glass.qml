@@ -225,6 +225,7 @@ Item {
         clarity: glass.clarityAmount
         contrastFill: glass.contrastFillAmount
         saturation: glass.saturationAmount
+        saturationLuma: LiquidGlass.saturationLuma
         brightness: glass.brightnessAmount
         fill: glass.fillColor
         lensing: glass.lensingAmount
@@ -267,6 +268,7 @@ Item {
             clarity: glass.clarityAmount
             contrastFill: glass.contrastFillAmount
             saturation: glass.saturationAmount
+            saturationLuma: LiquidGlass.saturationLuma
             brightness: glass.brightnessAmount
             fill: glass.fillColor
             lensing: glass.lensingAmount

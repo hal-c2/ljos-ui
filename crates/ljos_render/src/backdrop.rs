@@ -143,6 +143,12 @@ pub struct Material {
     pub blur_tail_scale: f32,
     /// 1 keeps the colours; 0 is grey; above 1 more vivid.
     pub saturation: f32,
+    /// The weights of the luma [`Self::saturation`] turns each colour
+    /// about, red, green and blue, summing to 1 ([`SaturationLuma`]).
+    /// Rec. 601's by default, as MultiEffect's. More green darkens yellow,
+    /// green and cyan as they grow more vivid and lightens magenta, as
+    /// Apple's glass does (docs/research/liquid-glass.md §10.6).
+    pub saturation_luma: SaturationLuma,
     /// Added to each channel, -1..1.
     pub brightness: f32,
     /// Premultiplied; its alpha is how strongly its hue is laid over.
@@ -247,6 +253,7 @@ impl Default for Material {
             blur_tail: 0.0,
             blur_tail_scale: BLUR_TAIL_SCALE,
             saturation: 1.0,
+            saturation_luma: SaturationLuma::REC_601,
             brightness: 0.0,
             tint: Rgba::TRANSPARENT,
             fill: Rgba::TRANSPARENT,
@@ -827,9 +834,11 @@ pub fn glass_uniforms(op: &BackdropOp, place: &Placement) -> GlassUniforms {
         shadow_sides.clamp(0.0, 1.0),
     ]);
     v.extend(premul(shadow_c));
-    // frost: the wider gaussian's share, then the lens profile's knot
-    // count; then its knots.
-    v.extend([m.tail(), f32::from(m.lens_profile.len), 0.0, 0.0]);
+    // frost: the wider gaussian's share, the lens profile's knot count,
+    // and the saturation luma's red and blue (green is what is left); then
+    // the profile's knots.
+    let [wr, _, wb] = m.saturation_luma.weights();
+    v.extend([m.tail(), f32::from(m.lens_profile.len), wr, wb]);
     v.extend(m.lens_profile.knots);
     debug_assert_eq!(v.len(), HEAD_VEC4S * 4);
     // The shapes: rect (x0, y0, x1, y1) then radii, item units.
@@ -1150,7 +1159,42 @@ impl Blurred {
 
 /// Rec. 601 luma on gamma-encoded channels, as MultiEffect's saturation.
 pub fn luma(c: [f32; 3]) -> f32 {
-    0.299 * c[0] + 0.587 * c[1] + 0.114 * c[2]
+    SaturationLuma::REC_601.of(c)
+}
+
+/// The luma a saturation turns colours about: weights of red, green and
+/// blue on gamma-encoded channels, kept summing to 1 so a grey stays put.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct SaturationLuma([f32; 3]);
+
+impl SaturationLuma {
+    /// Rec. 601's, MultiEffect's.
+    pub const REC_601: Self = Self([0.299, 0.587, 0.114]);
+
+    /// Weights `w` scaled to sum to 1, or Rec. 601's when they are not
+    /// three finite, non-negative numbers with a positive sum.
+    pub fn new(w: [f32; 3]) -> Self {
+        let sum: f32 = w.iter().sum();
+        if w.iter().any(|v| !v.is_finite() || *v < 0.0) || sum <= 0.0 || !sum.is_finite() {
+            return Self::REC_601;
+        }
+        Self(w.map(|v| v / sum))
+    }
+
+    pub fn weights(self) -> [f32; 3] {
+        self.0
+    }
+
+    /// The luma of `c`.
+    pub fn of(self, c: [f32; 3]) -> f32 {
+        self.0[0] * c[0] + self.0[1] * c[1] + self.0[2] * c[2]
+    }
+}
+
+impl Default for SaturationLuma {
+    fn default() -> Self {
+        Self::REC_601
+    }
 }
 
 /// A small, fixed hash of a pixel's position to -0.5..0.5, the grain.
@@ -1321,7 +1365,7 @@ pub const RIM_REACH: f32 = 7.0;
 /// What the material makes of the colour `c` (straight) read from
 /// beneath, before the rim, glow, border and coverage.
 pub fn colour(m: &Material, c: [f32; 3]) -> [f32; 3] {
-    let l = luma(c);
+    let l = m.saturation_luma.of(c);
     let mut c = c.map(|v| l + (v - l) * m.saturation);
     c = c.map(|v| (v + m.brightness).max(0.0));
     let (knee, slope) = (m.tone_knee.clamp(0.0, 1.0), m.tone_slope.clamp(0.0, 1.0));
@@ -2445,6 +2489,43 @@ mod tests {
         };
         let c = colour(&m, [1.0, 0.0, 0.0]);
         assert!((c[0] - 0.299).abs() < 1e-6 && (c[1] - 0.299).abs() < 1e-6);
+    }
+
+    /// A luma weighing green more turns a vivid green darker and a vivid
+    /// magenta lighter as they grow more vivid, and leaves a grey as it is.
+    #[test]
+    fn the_saturation_luma_moves_green_and_magenta_apart_and_keeps_grey() {
+        let at = |w: [f32; 3], c| {
+            colour(
+                &Material {
+                    saturation: 1.5,
+                    saturation_luma: SaturationLuma::new(w),
+                    ..Material::default()
+                },
+                c,
+            )
+        };
+        let rec709 = [0.2126, 0.7152, 0.0722];
+        let (green, magenta, grey) = ([0.4, 0.8, 0.4], [0.8, 0.4, 0.8], [0.5; 3]);
+        // Green's red: 0.4 + (0.4 - luma) * 0.5 drops by half the lumas' gap.
+        let drop = at(SaturationLuma::REC_601.weights(), green)[0] - at(rec709, green)[0];
+        assert!((drop - 0.5 * (0.6858 - 0.6348)).abs() < 1e-3, "{drop}");
+        assert!(at(rec709, magenta)[1] > at(SaturationLuma::REC_601.weights(), magenta)[1]);
+        assert_eq!(
+            at(rec709, grey),
+            at(SaturationLuma::REC_601.weights(), grey)
+        );
+    }
+
+    #[test]
+    fn saturation_luma_weights_sum_to_one_or_fall_back_to_rec_601() {
+        assert_eq!(
+            SaturationLuma::new([2.0, 6.0, 2.0]).weights(),
+            [0.2, 0.6, 0.2]
+        );
+        for bad in [[0.0; 3], [-0.1, 0.6, 0.5], [f32::NAN, 0.5, 0.5]] {
+            assert_eq!(SaturationLuma::new(bad), SaturationLuma::REC_601);
+        }
     }
 
     /// Stripes 8 pixels wide, a period of 16, frosted by a sigma of 9

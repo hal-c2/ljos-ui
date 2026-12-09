@@ -100,6 +100,11 @@ pub struct BackdropEffect {
     pub blur_tail_scale: f64,
     #[ljos(notify)]
     pub saturation: f64,
+    /// The weights of red, green and blue in the luma `saturation` turns
+    /// each colour about, scaled to sum to 1. Empty (or anything but three
+    /// non-negative numbers) is Rec. 601's, [0.299, 0.587, 0.114].
+    #[ljos(notify)]
+    pub saturation_luma: Vec<Value>,
     #[ljos(notify)]
     pub brightness: f64,
     #[ljos(notify)]
@@ -222,6 +227,7 @@ impl Default for BackdropEffect {
             blur_tail: 0.0,
             blur_tail_scale: f64::from(ljos_render::BLUR_TAIL_SCALE),
             saturation: 1.0,
+            saturation_luma: Vec::new(),
             brightness: 0.0,
             tint: Color::TRANSPARENT,
             fill: Color::TRANSPARENT,
@@ -329,6 +335,16 @@ fn lens_profile(e: &Engine, obj: ObjectId) -> ljos_render::LensProfile {
     ljos_render::LensProfile::new(&knots)
 }
 
+/// `saturationLuma`'s weights, as the material takes them.
+fn saturation_luma(e: &Engine, obj: ObjectId) -> ljos_render::SaturationLuma {
+    match e.plain(&e.read(obj, BackdropEffect::SATURATION_LUMA.index)) {
+        Value::List(l) if l.len() == 3 => {
+            ljos_render::SaturationLuma::new(std::array::from_fn(|i| l[i].to_number() as f32))
+        }
+        _ => ljos_render::SaturationLuma::REC_601,
+    }
+}
+
 /// The effect's material, with its highlight point in its own coordinates.
 fn material(e: &Engine, obj: ObjectId) -> Material {
     type B = BackdropEffect;
@@ -340,6 +356,7 @@ fn material(e: &Engine, obj: ObjectId) -> Material {
         blur_tail: n(B::BLUR_TAIL.index).clamp(0.0, 1.0),
         blur_tail_scale: n(B::BLUR_TAIL_SCALE.index).max(1.0),
         saturation: n(B::SATURATION.index).max(0.0),
+        saturation_luma: saturation_luma(e, obj),
         brightness: n(B::BRIGHTNESS.index).clamp(-1.0, 1.0),
         tint: to_rgba(color(e, obj, B::TINT.index)),
         fill: to_rgba(color(e, obj, B::FILL.index)),

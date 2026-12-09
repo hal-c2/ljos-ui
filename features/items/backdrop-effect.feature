@@ -234,6 +234,26 @@ Feature: BackdropEffect
         | 2       | 10     | #000000 |
         | 4       | 30     | #ffffff |
 
+    Scenario: The saturation turns colours about the luma it is given
+      # saturationLuma weighs red, green and blue in the luma saturation
+      # turns about (Rec. 601's when empty). Rec. 709's weighs green more,
+      # as Apple's glass does (Mac round 10, the hue sweep): #66cc66 at
+      # saturation 1.5 is 0.686 + (c - 0.686) × 1.5, #42db42, where Rec.
+      # 601's luma of 0.635 makes it #48e148.
+      Given the QML:
+        """ljos
+        import Ljos.Ui
+        Rectangle {
+          width: 200; height: 200; fill: "#66cc66"
+          BackdropEffect {
+            x: 50; y: 50; width: 100; height: 100
+            saturation: 1.5; saturationLuma: [0.2126, 0.7152, 0.0722]
+          }
+        }
+        """
+      When 100 milliseconds pass
+      Then the pixel at 100, 100 of the window is within 2 of "#42db42"
+
     Scenario: A lens profile reshapes the fall-off across the band
       # lensProfile multiplies the bend by a spline through its knots,
       # spread evenly from the outline to the band's inner side: fitted

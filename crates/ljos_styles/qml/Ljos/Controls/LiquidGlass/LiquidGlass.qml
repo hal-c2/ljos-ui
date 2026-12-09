@@ -296,6 +296,12 @@ QtObject {
     // DECISION: three knots per curve, straight between; `fill` drives
     // the small and the large fill, `clarity` the clarity and the
     // contrast fill, `spill` the spill and its width.
+    // Mac round 10's hue sweep (24 hues at two values under 72-point
+    // squares):
+    // The saturation turns about Rec. 709's luma (saturationLuma), not
+    // Rec. 601's: the sweep's yellows, greens and cyans darken and its
+    // magentas lighten as Apple's do (Clear light 2.60 to 2.18).
+    readonly property list<real> saturationLuma: [0.2126, 0.7152, 0.0722]
     readonly property var lightLook: ({
         brightness: 0.35, toneKnee: 0.539, toneWidth: 0.286, toneSlope: 0.534,
         toneKneeLarge: [0.539, 0.61], toneSlopeLarge: [0.534, 0.41],

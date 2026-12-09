@@ -359,6 +359,23 @@ How these values change:
   tried (sRGB, P3, Rec. 2020, Oklab, CIELAB; the last four 1.5 to 2.5
   times worse) moves the green over the red where they are equal.
 
+  Mac round 10 swept the hue (the kit's `hues` scene: 24 hues at HSV
+  saturation 0.5 and values 0.8 and 0.5, under 72-point squares of
+  glass). Against Apple's, Ljós's middles were too light and too pale
+  on yellow, green and cyan and too dark on magenta and purple, by up
+  to 10 levels, which is what a saturation turning about a luma
+  weighing green more than Rec. 601's moves: with Rec. 709's (0.2126,
+  0.7152, 0.0722; the W3C filter effects' `saturate`), green darkens by
+  `(s − 1) · 0.051` and magenta lightens by as much. The material takes
+  the weights (`Material::saturation_luma`, `saturationLuma`, Rec. 601's
+  by default, in every path). Fitted freely over the sweep the weights
+  move by less than the noise (Clear light and dark and Tinted dark,
+  mean 1.69 at Rec. 709's, 1.59 at the best, a flat floor), so the
+  macOS look takes Rec. 709's (DECISION). The sweep under Clear goes
+  2.60 → 2.18 light and 1.79 → 1.48 dark, the colors scene 2.95 → 2.80
+  dark and 3.48 → 3.54 light. What is left is lightness in the darker
+  row (+1.7 L* light), not hue.
+
   Large Tinted light glass also moves its knee (`toneKneeLarge`, 0.539
   → 0.61). Round 5 read its 200 × 150 body over black 184 / 190 and its
   `#cccc66` bar (241, 246, 178) / (241, 240, 188), both 184 and

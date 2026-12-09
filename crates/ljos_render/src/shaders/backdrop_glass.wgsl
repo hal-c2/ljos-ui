@@ -65,7 +65,8 @@ struct Glass {
     shadow: vec4<f32>,
     shadow_color: vec4<f32>,
     // The wider gaussian's share of the frost (`Material::tail`), the lens
-    // profile's knot count, then nothing.
+    // profile's knot count, then the saturation luma's red and blue
+    // weights (`Material::saturation_luma`; green is what is left).
     frost: vec4<f32>,
     // `LensProfile::knots`.
     lens_profile: array<vec4<f32>, 2>,
@@ -262,7 +263,8 @@ fn rim_profile(t_in: f32) -> f32 {
 fn colour(c_in: vec3<f32>) -> vec3<f32> {
     let saturation = glass.params1.y;
     let brightness = glass.params1.z;
-    let l = luma(c_in);
+    let w = vec3<f32>(glass.frost.z, 1.0 - glass.frost.z - glass.frost.w, glass.frost.w);
+    let l = dot(c_in, w);
     var c = vec3<f32>(l) + (c_in - vec3<f32>(l)) * saturation;
     c = max(c + vec3<f32>(brightness), vec3<f32>(0.0));
     // The curve bends the luma and scales the channels by what it did, as
