@@ -1,0 +1,6 @@
+SIZE button.glass controlSize=extraLarge 52.0 36.0
+SIZE button.glass controlSize=large 44.0 28.0
+SIZE button.glass controlSize=regular 40.0 24.0
+SIZE button.glass controlSize=small 34.0 20.0
+SIZE button.glass controlSize=mini 27.5 13.0
+wrote /Users/olafurarason/.cache/hal-c2-dev/elixir/tmp/t/b0ae511d/r10/runs/tint-0.5/apple/heights-dark.png 800x400 (scale 2.0)
