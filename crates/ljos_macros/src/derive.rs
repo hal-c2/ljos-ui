@@ -24,6 +24,9 @@ pub(crate) struct ContainerAttrs {
     pub(crate) enums: Option<syn::Path>,
     /// (camelCase name, the `Reset`) for properties of the base.
     pub(crate) reset_inherited: Vec<(String, syn::Expr)>,
+    /// (camelCase name, the class) for object properties of the base that
+    /// hold a narrower class here.
+    pub(crate) object_inherited: Vec<(String, String)>,
     /// `unseal_base`: the base's `final` members are not final here.
     pub(crate) unseal_base: bool,
 }
@@ -108,9 +111,16 @@ pub(crate) fn container_attrs(attrs: &[Attribute]) -> Result<ContainerAttrs> {
                     c.reset_inherited.push((camel(&field), reset));
                     Ok(())
                 })?;
+            } else if m.path.is_ident("object_inherited") {
+                m.parse_nested_meta(|n| {
+                    let field = n.path.require_ident()?.to_string();
+                    let class = n.value()?.parse::<LitStr>()?.value();
+                    c.object_inherited.push((camel(&field), class));
+                    Ok(())
+                })?;
             } else {
                 return Err(m.error(
-                    "expected one of: name, module, extends, default, attached, uncreatable, plain_object, block, category, summary, enums, reset_inherited, unseal_base",
+                    "expected one of: name, module, extends, default, attached, uncreatable, plain_object, block, category, summary, enums, reset_inherited, object_inherited, unseal_base",
                 ));
             }
             Ok(())
@@ -737,6 +747,10 @@ pub(crate) fn derive(input: &DeriveInput) -> Result<TokenStream2> {
         .reset_inherited
         .iter()
         .map(|(name, reset)| quote!(.reset_inherited(#name, #reset)));
+    let inherited_objects = c
+        .object_inherited
+        .iter()
+        .map(|(name, class)| quote!(.object_inherited(#name, #class)));
     let attached_call = c
         .attached
         .as_ref()
@@ -786,6 +800,7 @@ pub(crate) fn derive(input: &DeriveInput) -> Result<TokenStream2> {
                         #unseal_call
                         #(#builder)*
                         #(#inherited_resets)*
+                        #(#inherited_objects)*
                         #default_call
                         #enums_call
                         #attached_call

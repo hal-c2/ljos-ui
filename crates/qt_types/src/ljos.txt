@@ -17942,6 +17942,7 @@ module QtSensors
 	type QtSensors.Accelerometer Accelerometer
 		prototype QtSensors.Sensor named
 		enum AccelerationMode Combined=0 Gravity=1 User=2
+		prop reading QtSensors.AccelerometerReading named pointer readonly
 		prop accelerationMode AccelerationMode
 		signal accelerationModeChanged
 	type QtSensors.AccelerometerReading AccelerometerReading
@@ -17961,8 +17962,10 @@ module QtSensors
 		signal lightLevelChanged
 	type QtSensors.AmbientLightSensor AmbientLightSensor
 		prototype QtSensors.Sensor named
+		prop reading QtSensors.AmbientLightReading named pointer readonly
 	type QtSensors.Compass Compass
 		prototype QtSensors.Sensor named
+		prop reading QtSensors.CompassReading named pointer readonly
 	type QtSensors.CompassReading CompassReading
 		prototype QtSensors.SensorReading named
 		is uncreatable
@@ -17972,6 +17975,7 @@ module QtSensors
 		signal calibrationLevelChanged
 	type QtSensors.Gyroscope Gyroscope
 		prototype QtSensors.Sensor named
+		prop reading QtSensors.GyroscopeReading named pointer readonly
 	type QtSensors.GyroscopeReading GyroscopeReading
 		prototype QtSensors.SensorReading named
 		is uncreatable
@@ -17983,6 +17987,7 @@ module QtSensors
 		signal zChanged
 	type QtSensors.Magnetometer Magnetometer
 		prototype QtSensors.Sensor named
+		prop reading QtSensors.MagnetometerReading named pointer readonly
 		prop returnGeomagnetic QtQml.bool named
 		signal returnGeomagneticChanged
 	type QtSensors.MagnetometerReading MagnetometerReading
@@ -18004,6 +18009,7 @@ module QtSensors
 		signal orientationChanged
 	type QtSensors.OrientationSensor OrientationSensor
 		prototype QtSensors.Sensor named
+		prop reading QtSensors.OrientationReading named pointer readonly
 	type QtSensors.PressureReading PressureReading
 		prototype QtSensors.SensorReading named
 		is uncreatable
@@ -18013,6 +18019,7 @@ module QtSensors
 		signal temperatureChanged
 	type QtSensors.PressureSensor PressureSensor
 		prototype QtSensors.Sensor named
+		prop reading QtSensors.PressureReading named pointer readonly
 	type QtSensors.Sensor Sensor
 		prototype QtQml.QtObject named
 		is uncreatable
