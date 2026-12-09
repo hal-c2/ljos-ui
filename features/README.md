@@ -34,6 +34,7 @@ One directory per language or toolkit area, not per surface. Surfaces are tags.
 | `runtime/` | faults (a script's exception, a panic in a native type, a script that is interrupted), `ErrorBoundary` and `Loader` as the boundaries that contain them, `Component.incubateObject` |
 | `tooling/` | MCP servers (`tooling/mcp/`), CLI |
 | `quick3d/` | `QtQuick3D`, `Ljos.Scene3D` in Ljós's API: `View3D` and the scene in it (nodes, models, cameras, lights, materials, the scene environment), how it is drawn among other items, and that a still scene costs nothing |
+| `packages/` | zipped packages an application installs while it runs: the manifest, refusing what could harm, versioned folders and the `current` pointer, rollback, permissions shown and granted (`ljos package`) |
 | `blocks/` | the module `Ljos.Blocks`: a `Slot` and the `Contribution`s it shows, and a `ShellLoader` that falls back when a shell does not work |
 | `design/` | the module `Ljos.Design`: its colours, motion, spacing and type, and the transitions and behaviours made of them |
 | `examples/` | the applications of `examples/`, loaded as they ship and driven by their controls |
@@ -649,6 +650,18 @@ builds them and sets `LJOS_DYLIB_PROGRAMS_OUT` kept each program, named by its f
 | `When an agent calls the inspector tool "tool"` | the program, built with `--inspector`, runs with `LJOS_MCP=inspect` and `LJOS_MCP_DIR` its own directory; once its token is there the tool is called with no arguments through `ljos attach` (`LJOS_BIN`), and the answer kept |
 | `Then the answer lists "uri" with its library path, its runtime build and how long it took to load` | the answer's `modules` has one whose `uris` hold the URI, with a `path` under `lib/ljos/`, the runtime's `set_id` and a `load_ms` |
 | `Then the answer lists the runtime itself with its build` | the answer's `runtime` has a `path` under `lib/` naming `libljos_dylib` and a hex `set_id` |
+
+### Packages (`packages/`; all `@ljos-only`)
+
+A package is a zip of a directory of the author's project, made when the step runs, so a later step
+that gives one of its files again changes the next package, not this one. It is given to the author
+beside the project's files, for `ljos package` to read.
+
+| Step | Meaning |
+|---|---|
+| `Given the package "name" made of the directory "dir"` | every file under `dir`, deflated, at its path below `dir`, in order of path |
+| `Given the package "name" made of the directory "dir" and the entry "entry"` | the same, and one entry more whose name is written as given (`../outside.txt`, `C:/x`, `a\\b`) and whose text is `x` |
+| `Given the package "name" made of the directory "dir" and the link "entry" to "target"` | the same, and a symbolic link entry, its target as given |
 
 ### A user's directory (`hot-reload/user-qml.feature`; all `@ljos-only`)
 

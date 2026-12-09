@@ -38,6 +38,9 @@ clap.workspace = true
 futures.workspace = true
 serde_json.workspace = true
 thiserror = { workspace = true, features = ["std"] }
+# features/packages/: the zips a scenario gives the installer, entries no
+# packer would write among them.
+zip.workspace = true
 regex.workspace = true
 # External acceptance suites: reading PIN, features.globs and RATCHET, and
 # judging a run (src/acceptance/).

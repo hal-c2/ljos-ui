@@ -89,6 +89,8 @@ ljos_ir = { path = "../ljos_ir" }
 ljos_front = { path = "../ljos_front" }
 # `ljos fmt`: the layout the authoring server's `qml_format` gives too.
 ljos_fmt = { path = "../ljos_fmt" }
+# `ljos package`: the packages an application installs while it runs.
+ljos_packages = { path = "../ljos_packages" }
 qml_compat = { path = "../qml_compat" }
 dhat = { workspace = true, optional = true }
 anyhow.workspace = true

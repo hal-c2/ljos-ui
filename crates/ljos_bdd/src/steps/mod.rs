@@ -66,6 +66,7 @@ mod files;
 mod input;
 mod inspector;
 mod lsp;
+mod packages;
 mod pixels;
 mod platform;
 mod probes;
@@ -77,7 +78,7 @@ mod user_qml;
 
 /// The text of every file of steps, in the order they are read: what the
 /// catalogue and `features:lint` read the step patterns from.
-pub const SOURCES: [&str; 18] = [
+pub const SOURCES: [&str; 19] = [
     include_str!("files.rs"),
     include_str!("scene.rs"),
     include_str!("input.rs"),
@@ -94,6 +95,7 @@ pub const SOURCES: [&str; 18] = [
     include_str!("authoring.rs"),
     include_str!("design_audit.rs"),
     include_str!("lsp.rs"),
+    include_str!("packages.rs"),
     include_str!("streams.rs"),
     include_str!("device.rs"),
 ];
