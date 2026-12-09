@@ -297,7 +297,10 @@ QtObject {
     // the small and the large fill, `clarity` the clarity and the
     // contrast fill, `spill` the spill and its width.
     // Mac round 10's hue sweep (24 hues at two values under 72-point
-    // squares):
+    // squares) read small light Tinted glass as vivid as Clear's, where
+    // the colour bars under 200 x 150 glass keep 1.871: Tinted's
+    // saturation runs from 1.3 small to 1.871 large (heftFor), the sweep
+    // 5.88 to 2.22 with the bars unchanged. Dark has no size term.
     // The saturation turns about Rec. 709's luma (saturationLuma), not
     // Rec. 601's: the sweep's yellows, greens and cyans darken and its
     // magentas lighten as Apple's do (Clear light 2.60 to 2.18).
@@ -305,7 +308,7 @@ QtObject {
     readonly property var lightLook: ({
         brightness: 0.35, toneKnee: 0.539, toneWidth: 0.286, toneSlope: 0.534,
         toneKneeLarge: [0.539, 0.61], toneSlopeLarge: [0.534, 0.41],
-        saturation: [1.452, 1.871], fillSmall: [0, 0.481], fillLarge: [0.089, 0.572],
+        saturation: [1.452, 1.871], saturationTintedSmall: 1.3, fillSmall: [0, 0.481], fillLarge: [0.089, 0.572],
         contrast: [0.388, 0],
         curves: {
             saturation: [0.08, 0.16, 0.4], fill: [0.22, 0.42, 0.72], slope: [0.22, 0.41, 0.58],
@@ -315,7 +318,7 @@ QtObject {
     readonly property var darkLook: ({
         brightness: 0.131, toneKnee: 0.581, toneWidth: 0.05, toneSlope: 0.429,
         toneKneeLarge: [0.581, 0.581], toneSlopeLarge: [0.34, 0.151],
-        saturation: [1.405, 1.425], fillSmall: [0.142, 0.568], fillLarge: [0.25, 0.603],
+        saturation: [1.405, 1.425], saturationTintedSmall: 1.425, fillSmall: [0.142, 0.568], fillLarge: [0.25, 0.603],
         contrast: [0.182, 0],
         curves: {
             saturation: [0.25, 0.5, 0.75], fill: [0.03, 0.06, 0.62], slope: [0.55, 1, 1],
@@ -340,7 +343,9 @@ QtObject {
         const at = (pair, knots) => glass.lerp(pair[0], pair[1], glass.along(knots, tint))
         const h = glass.heftFor(width, height)
         return {
-            saturation: at(l.saturation, l.curves.saturation), brightness: l.brightness,
+            saturation: at([l.saturation[0], glass.lerp(l.saturationTintedSmall, l.saturation[1], h)],
+                           l.curves.saturation),
+            brightness: l.brightness,
             toneKnee: glass.lerp(l.toneKnee, at(l.toneKneeLarge, l.curves.slope), h),
             toneWidth: l.toneWidth,
             toneSlope: glass.lerp(l.toneSlope, at(l.toneSlopeLarge, l.curves.slope), h),

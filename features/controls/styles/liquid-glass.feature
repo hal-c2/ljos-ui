@@ -340,7 +340,9 @@ Feature: Liquid Glass in the macOS and iOS styles
       # in the last quarter; dark glass keeps Clear's small fill until three
       # quarters and has Tinted's large slope by half. The contrast fill
       # and the clarity share one curve. The small fill and saturation
-      # are a 64 x 24 pill's, the slope a 200 x 150 panel's, the blur
+      # are a 64 x 24 pill's: small light glass grows less vivid toward
+      # Tinted, 1.452 to 1.3, where a 200 x 150 panel's goes to 1.871 (Mac
+      # round 10's hue sweep). The slope is a 200 x 150 panel's, the blur
       # 200 x 150's and the clarity 72 x 72's (0.625 at Clear).
       Given the QML:
         """qml
@@ -373,10 +375,10 @@ Feature: Liquid Glass in the macOS and iOS styles
       Examples:
         | dark  | tint | fill   | saturation | contrast | slope  | knee   | blur   | clarity | spill  | tail |
         | false | 0    | 0      | 1.452      | 0.388    | 0.534  | 0.539  | 7.2    | 0.625   | 0.462  | 0.25 |
-        | false | 0.25 | 0.1058 | 1.4855     | 0.291    | 0.5067 | 0.5546 | 8.64   | 0.4688  | 0.51   | 0.1  |
-        | false | 0.5  | 0.202  | 1.519      | 0.194    | 0.4832 | 0.5681 | 10.08  | 0.3125  | 0.51   | 0.1  |
-        | false | 0.75 | 0.3463 | 1.6196     | 0.0737   | 0.4621 | 0.5802 | 11.52  | 0.1188  | 0.51   | 0.1  |
-        | false | 1    | 0.481  | 1.871      | 0        | 0.41   | 0.61   | 12.96  | 0       | 0.51   | 0.1  |
+        | false | 0.25 | 0.1058 | 1.4398     | 0.291    | 0.5067 | 0.5546 | 8.64   | 0.4688  | 0.51   | 0.1  |
+        | false | 0.5  | 0.202  | 1.4277     | 0.194    | 0.4832 | 0.5681 | 10.08  | 0.3125  | 0.51   | 0.1  |
+        | false | 0.75 | 0.3463 | 1.3912     | 0.0737   | 0.4621 | 0.5802 | 11.52  | 0.1188  | 0.51   | 0.1  |
+        | false | 1    | 0.481  | 1.3        | 0        | 0.41   | 0.61   | 12.96  | 0       | 0.51   | 0.1  |
         | true  | 0    | 0.142  | 1.405      | 0.182    | 0.34   | 0.581  | 7.2    | 0.625   | 0.2625 | 0.25 |
         | true  | 0.25 | 0.1548 | 1.41       | 0.1365   | 0.2361 | 0.581  | 7.776  | 0.4688  | 0.2625 | 0.25 |
         | true  | 0.5  | 0.1676 | 1.415      | 0.1019   | 0.151  | 0.581  | 9.619  | 0.35    | 0.2625 | 0.25 |

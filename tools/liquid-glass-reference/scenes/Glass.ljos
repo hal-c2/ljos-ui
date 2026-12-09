@@ -80,7 +80,10 @@ BackdropEffect {
     // DECISION: `.clear` stays a line between its ends; only the regular
     // material was measured between them.
     clarity: variant ? 1 - tintAmount : clearClarity * (1 - along(clarityCurve))
-    saturation: variant ? 1 : darkMaterial ? at(1.405, 1.425, saturationCurve) : at(1.452, 1.871, saturationCurve)
+    // LiquidGlass.saturationFor: light Tinted glass is as vivid as Clear's
+    // when small (the hue sweep's 72-point squares) and more from there.
+    saturation: variant ? 1 : darkMaterial ? at(1.405, 1.425, saturationCurve)
+                                           : at(1.452, bySize(1.3, 1.871), saturationCurve)
     // LiquidGlass.saturationLuma: the luma the saturation turns about
     // weighs green more than Rec. 601's (the hue sweep, §10.6).
     readonly property list<real> lumaWeights: [0.2126, 0.7152, 0.0722]

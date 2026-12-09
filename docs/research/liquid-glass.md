@@ -374,7 +374,11 @@ How these values change:
   macOS look takes Rec. 709's (DECISION). The sweep under Clear goes
   2.60 → 2.18 light and 1.79 → 1.48 dark, the colors scene 2.95 → 2.80
   dark and 3.48 → 3.54 light. What is left is lightness in the darker
-  row (+1.7 L* light), not hue.
+  row (+1.7 L* light), not hue. The sweep also read small light Tinted
+  glass far too vivid (5.88, chroma 15 to 36 % high) where the bars
+  under 200 × 150 glass fit 1.871: light Tinted's saturation runs from
+  1.3 small to 1.871 large (`heftFor`), the sweep 5.88 → 2.22 with the
+  bars unchanged. Dark Tinted has no size term.
 
   Large Tinted light glass also moves its knee (`toneKneeLarge`, 0.539
   → 0.61). Round 5 read its 200 × 150 body over black 184 / 190 and its
