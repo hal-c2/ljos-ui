@@ -32,6 +32,7 @@ its own opaque backdrop, because glass composites what is behind it):
 | `variants` | 400×300 | `.regular`, `.clear`, `.regular.tint(.blue)`, `.regular.interactive()` | §10.5 Clear and tint alphas, §10.13 |
 | `controls` | 480×360 | Button(.glass), `.glassProminent`, a pop-up Picker(.menu), Toggle, Slider, segmented Picker, a toolbar of glass buttons | looks: ΔE of the whole picture |
 | `heights` | 400×200 | glass buttons at mini, small, regular, large, extraLarge | §10.12 heights (printed) |
+| `hues` | 960×720 | 24 hues (HSV saturation 0.5) at values 0.8 and 0.5, each under a 72-point square of glass | §10.6 the saturation's luma, small Tinted's saturation |
 
 ## What you need
 
@@ -106,7 +107,7 @@ Take Apple's numbers from the report, change the spec, then change `Glass.ljos` 
 
 ## DECISIONs
 
-- Pictures are taken by **ScreenCaptureKit** (`SCScreenshotManager`) on the window alone, in sRGB: `CGWindowListCreateImage` is gone from the macOS 15 SDK and `cacheDisplay` does not capture what the window server composes. It costs the Screen Recording permission (step 3).
+- Pictures are taken by **ScreenCaptureKit** (`SCScreenshotManager`) on the window alone, in sRGB: `CGWindowListCreateImage` is gone from the macOS 15 SDK and `cacheDisplay` does not capture what the window server composes. It costs the Screen Recording permission (step 3). The display must be on: behind a locked screen macOS turns it off whatever `caffeinate -dimsu` asserts, and the stream then fails to start ("audio/video capture failure"). `run.sh` wakes it with `caffeinate -u` (no input) before each capture and tries twice; awake, a locked session's window is captured as usual.
 - The window is **borderless**, so pictures are exactly the scene; `controls` therefore has a toolbar of glass buttons in a `GlassEffectContainer`, not an `NSToolbar`.
 - **ΔE is CIE76** (plain Lab distance), luminance is Y' = 0.299 R + 0.587 G + 0.114 B.
 - **Pillow only** beyond the standard library; no numpy: the loops are small.

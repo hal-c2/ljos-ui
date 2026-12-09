@@ -46,6 +46,9 @@ let allScenes: [SceneSpec] = [
     SceneSpec(name: "controls", size: CGSize(width: 480, height: 360),
               summary: "the stock controls Apple draws",
               make: { AnyView(ControlsScene()) }),
+    SceneSpec(name: "hues", size: CGSize(width: 960, height: 720),
+              summary: "24 hues at two values, each under its own 72-point glass: the material's hue term",
+              make: { AnyView(HuesScene()) }),
     SceneSpec(name: "heights", size: CGSize(width: 400, height: 200),
               summary: "glass buttons at every control size; prints their sizes (§10.12)",
               make: { AnyView(HeightsScene()) }),
@@ -109,6 +112,24 @@ struct BarsBackdrop: View {
                 }
             }
         }
+    }
+}
+
+/// 48 patches, 120 points square, eight to a row: 24 hues (HSV s 0.5) at v 0.8,
+/// then at v 0.5. Each is wide enough that the frost at its glass's middle sees
+/// only the patch.
+let hueColors: [String] = ["cc6666", "cc8066", "cc9966", "ccb366", "cccc66", "b3cc66", "99cc66", "80cc66", "66cc66", "66cc80", "66cc99", "66ccb3", "66cccc", "66b3cc", "6699cc", "6680cc", "6666cc", "8066cc", "9966cc", "b366cc", "cc66cc", "cc66b3", "cc6699", "cc6680", "804040", "805040", "806040", "807040", "808040", "708040", "608040", "508040", "408040", "408050", "408060", "408070", "408080", "407080", "406080", "405080", "404080", "504080", "604080", "704080", "804080", "804070", "804060", "804050"]
+
+struct HuesBackdrop: View {
+    var body: some View {
+        ZStack(alignment: .topLeading) {
+            ForEach(0..<hueColors.count, id: \.self) { i in
+                hexColor(hueColors[i]).at(CGFloat(120 * (i % 8)), CGFloat(120 * (i / 8)), 120, 120)
+            }
+        }
+        // Offsets take no room, so without this the stack is one patch big
+        // and the scene centres it.
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
     }
 }
 
@@ -183,6 +204,16 @@ struct ColorsScene: View {
     var body: some View {
         sceneRoot(BarsBackdrop()) {
             glassBox(.regular, x: 100, y: 75, w: 200, h: 150, radius: 28)
+        }
+    }
+}
+
+struct HuesScene: View {
+    var body: some View {
+        sceneRoot(HuesBackdrop()) {
+            ForEach(0..<hueColors.count, id: \.self) { i in
+                glassBox(.regular, x: CGFloat(120 * (i % 8) + 24), y: CGFloat(120 * (i / 8) + 24), w: 72, h: 72, radius: 20)
+            }
         }
     }
 }

@@ -32,7 +32,7 @@ here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 root="$(git -C "$here" rev-parse --show-toplevel)"
 tag="${TAG:-default}"
 out="${OUT:-$here/out/$tag}"
-scenes="${SCENES:-stripes edge ramp colors container sizes variants controls heights}"
+scenes="${SCENES:-stripes edge ramp colors container sizes variants controls heights hues}"
 looks="${LOOKS:-light dark}"
 tint="${TINT:-0}"
 if ! python3 -c 'import sys; t = float(sys.argv[1]); sys.exit(not 0 <= t <= 1)' "$tint" 2>/dev/null; then
@@ -115,8 +115,16 @@ for look in $looks; do
     for s in $scenes; do
         read -r w h entry < <(scene_info "$s")
         echo "== $s ($look): Apple" >&2
-        "$apple" --scene "$s" --appearance "$look" --snapshot "$out/apple/$s-$look.png" -NSGlassTintAmount "$tint" \
-            >"$out/apple/$s-$look.log" 2>&1 || { echo "   Apple's $s failed; see $out/apple/$s-$look.log" >&2; }
+        # DECISION: wake the display (no input) before each capture, and try
+        # twice. Behind a locked screen macOS turns the display off whatever
+        # `caffeinate -dimsu` asserts, and ScreenCaptureKit then fails to
+        # start its stream; awake, it captures a locked session's window.
+        for try in 1 2; do
+            caffeinate -u -t 2
+            "$apple" --scene "$s" --appearance "$look" --snapshot "$out/apple/$s-$look.png" -NSGlassTintAmount "$tint" \
+                >"$out/apple/$s-$look.log" 2>&1 && break
+            [[ $try == 2 ]] && echo "   Apple's $s failed; see $out/apple/$s-$look.log" >&2
+        done
         echo "== $s ($look): Ljós" >&2
         LJOS_GLASS_TINT="$tint" "$ljos" render "$sdir" --entry "$entry" --size "${w}x${h}" --scale "$scale" \
             --settle "$settle" --system-fonts --example liquid-glass-reference --out "$out/ljos/$s-$look.png" \
