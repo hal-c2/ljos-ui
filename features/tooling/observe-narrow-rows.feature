@@ -207,6 +207,9 @@ Feature: What the observer lists stays readable in a narrow window
   # thread is awake need more height than there is: the list keeps its
   # height (its card 120 pixels, the list 6 in from each edge), and the
   # page scrolls to the last of them rather than squeeze it away. The
+  # wrapped tabs above take a row more with each few pages the observer
+  # gains, so the list itself may start near the bottom edge: it is
+  # scrolled to before its last wake is opened, as a person would. The
   # wake opened starts below the window, so the wheel is turned over the
   # list. A turn the list moves for is the list's alone, but the list
   # follows the newest wake and so is at its end: the turn is the page's.
@@ -215,6 +218,7 @@ Feature: What the observer lists stays readable in a narrow window
     And the observer's window is 390 by 520 pixels
     And the observer's "role=tab[name=\"Wakes\"]" is clicked
     And the observer's "role=button[name=\"Record\"]" is clicked
+    And the observer's "role=list[name=\"Wakes\"]" is scrolled 3 notches down
     And the observer's "role=list[name=\"Wakes\"] >> role=listitem[name*=\"timer\"] >> nth=-1" is clicked
     Then the observer's "role=list[name=\"Wakes\"]" is at least 100 pixels high
     When the observer's "role=list[name=\"Wakes\"]" is scrolled 20 notches down
