@@ -278,6 +278,25 @@ Feature: Formatting QML with the authoring tools
         }
         """
 
+    Scenario: Unsaved text is laid out as the extension it is given says
+      When the agent calls the tool "qml_format" with:
+        """json
+        {"source": "export function clamp(v: number): number {\n        return Math.max(v, 0)\n}\n", "extension": "lts"}
+        """
+      Then the answer's "/formatted" is:
+        """ts
+        export function clamp(v: number): number {
+            return Math.max(v, 0)
+        }
+        """
+
+    Scenario: An extension that is not formatted is refused
+      When the agent calls the tool "qml_format" with:
+        """json
+        {"source": "let a = 1\n", "extension": "js"}
+        """
+      Then the agent is refused with "invalid_argument"
+
   Rule: A file that does not parse is refused
 
     Background:

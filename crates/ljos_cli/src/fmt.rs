@@ -98,10 +98,10 @@ impl Fmt {
                     tally.failed += 1;
                 }
                 for file in files {
-                    self.file(&file, &mut tally);
+                    self.file(&file, false, &mut tally);
                 }
             } else {
-                self.file(path, &mut tally);
+                self.file(path, true, &mut tally);
             }
         }
         let verb = if self.dry() {
@@ -123,7 +123,7 @@ impl Fmt {
         }
     }
 
-    fn file(&self, path: &Path, tally: &mut Tally) {
+    fn file(&self, path: &Path, named: bool, tally: &mut Tally) {
         let name = shown(path);
         let source = match std::fs::read_to_string(path) {
             Ok(source) => source,
@@ -134,10 +134,14 @@ impl Fmt {
             }
         };
         // A Qt Linguist translation shares `.ts` with TypeScript; it is not
-        // laid out, and not counted.
+        // laid out, and not counted. One a walk finds is passed over
+        // quietly; one named on its own is said to be.
         if ljos_fmt::Kind::of_path(path).is_some()
             && ljos_fmt::Kind::of_text(path, &source).is_none()
         {
+            if named {
+                eprintln!("{name}: skipped: a Qt Linguist translation, not a module");
+            }
             return;
         }
         tally.files += 1;
