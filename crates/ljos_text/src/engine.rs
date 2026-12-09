@@ -2634,6 +2634,9 @@ impl RawLine {
                     bounds,
                     normalized_coords: run.coords,
                     embolden: run.embolden,
+                    // CoreText smooths text on macOS, and Apple's text has
+                    // the ink of it (#1142).
+                    smoothing: Platform::CURRENT == Platform::MacOs,
                     skew: run.skew,
                 };
                 // An emoji's picture may reach further than the margin: a

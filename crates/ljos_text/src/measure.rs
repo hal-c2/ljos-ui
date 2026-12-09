@@ -211,6 +211,8 @@ pub(crate) fn ink_right(
             bounds: Rect::ZERO,
             normalized_coords: coords.to_vec(),
             embolden,
+            // Layout measures the outline, not the ink smoothing adds.
+            smoothing: false,
             skew,
         };
         let right = ljos_render::glyph_ink_bounds(&run)

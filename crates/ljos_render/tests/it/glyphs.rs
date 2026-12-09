@@ -349,6 +349,47 @@ fn r_draws_synthetic_bold_and_italic() {
     assert_eq!(ink_box(&slanted, 0).unwrap().3, 45);
 }
 
+/// macOS's font smoothing (#1142): a run that asks for it grows its
+/// outlines, more for light text than for dark, at 1x and 2x.
+#[test]
+fn r_smooths_a_run_that_asks_as_macos_does() {
+    let render = |smoothing: bool, colour: Rgba, scale: f32| {
+        let mut r = run("Hamburg", 20.0, 0.0);
+        r.smoothing = smoothing;
+        let mut s = Scene::new(120.0, 30.0);
+        let n = s.node(None, 0.0, 0.0, 120.0, 30.0);
+        s.paint(n, |b| {
+            b.glyphs(
+                Arc::new(r),
+                Vec2::new(4.0, 22.0),
+                colour,
+                Decorations::default(),
+            );
+        });
+        // Ink as a share of the text's contrast with the white beneath.
+        let img = s.render(scale);
+        let contrast = 255.0 - f64::from(colour.to_straight_u8()[0]);
+        total_ink(&img) as f64 / contrast / f64::from(scale * scale)
+    };
+    let grey = Rgba::from_straight(0.6, 0.6, 0.6, 1.0);
+    for scale in [1.0, 2.0] {
+        let plain = render(false, Rgba::BLACK, scale);
+        let dark = render(true, Rgba::BLACK, scale);
+        let light = render(true, grey, scale);
+        assert!(dark > plain * 1.03, "{scale}x: {plain} -> {dark}");
+        assert!(
+            light > dark * 1.02,
+            "{scale}x: lighter text grows more: {dark} {light}"
+        );
+        // Plain grey ink is plain black ink: only the smoothing tells them apart.
+        let plain_grey = render(false, grey, scale);
+        assert!(
+            (plain_grey / plain - 1.0).abs() < 0.02,
+            "{plain} {plain_grey}"
+        );
+    }
+}
+
 #[test]
 fn r_clips_and_skips_what_is_off_the_canvas() {
     // A run far outside draws nothing and costs nothing.
@@ -777,6 +818,29 @@ mod b0 {
             assert!(mean < 2.0, "scale {scale}: mean {mean}");
             // And it is text, not a blank image.
             assert!(total_ink(&img) > 100_000 * (scale * scale) as u64 / 2);
+            let ratio = total_ink(&img) as f64 / total_ink(&reference) as f64;
+            assert!((ratio - 1.0).abs() < 0.02, "scale {scale}: {ratio}");
+        }
+    }
+
+    /// B0's atlas grows a smoothed glyph as R does (#1142).
+    #[test]
+    fn b0_smooths_as_r_does() {
+        for scale in [1.0, 2.0] {
+            let mut r = run("Hello, Ljós!", 20.0, 0.0);
+            r.smoothing = true;
+            let mut s =
+                Scene::with_run(150.0, 30.0, r, Vec2::new(6.3, 21.0), Decorations::default());
+            let reference = s.render(scale);
+            let ctx = Context::default();
+            let mut be = EpaintBackend::new();
+            let (shapes, _) = frame(&mut s, &mut be, &ctx, scale);
+            let img = blit(&shapes, &ctx, reference.width, reference.height, scale);
+            let (max, mean) = difference(&img, &reference);
+            // As unsmoothed text, an edge may sit an eighth of a pixel off;
+            // a grown edge is a stroke's, a little steeper.
+            assert!(max <= 48, "scale {scale}: max {max}");
+            assert!(mean < 2.0, "scale {scale}: mean {mean}");
             let ratio = total_ink(&img) as f64 / total_ink(&reference) as f64;
             assert!((ratio - 1.0).abs() < 0.02, "scale {scale}: {ratio}");
         }

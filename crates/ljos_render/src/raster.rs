@@ -665,7 +665,8 @@ impl VelloCpuReference {
                 ctx.set_fill_rule(Fill::NonZero);
                 ctx.set_transform(snapped * Affine::translate(at) * outline.to_size(run, size));
                 ctx.fill_path(&outline.path);
-                if let Some(width) = outline.embolden_width(run) {
+                let smoothing = crate::glyph::smoothing(run, size * scale, color);
+                if let Some(width) = outline.stroke_width(run, size * scale, smoothing) {
                     ctx.set_stroke(Stroke::new(width));
                     ctx.stroke_path(&outline.path);
                 }
