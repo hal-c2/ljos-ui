@@ -630,6 +630,19 @@ impl<'t, 'a, 'p, O: TypeOracle> Compiler<'t, 'a, 'p, O> {
         &mut self.components[at.component.index()].objects[at.object.index()]
     }
 
+    /// Gives the object `index` of the tree the value `value` of `name`,
+    /// as if written there, at `span`: what the checker writes from a
+    /// script's types (an `McpTool`'s schemas).
+    fn give(&mut self, index: usize, name: &str, value: Literal, span: Span) {
+        let span = self.span(span);
+        let at = self.place[index];
+        self.def_mut(at).members.assignments.push(Assignment {
+            name: name.to_string(),
+            value,
+            span,
+        });
+    }
+
     /// The enums the file declares, with their numbers: the front end's
     /// summary has their keys only.
     fn collect_enums(&mut self, object: &LjosObject<'a>, inline: Option<&str>) {

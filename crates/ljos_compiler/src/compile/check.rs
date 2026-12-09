@@ -23,6 +23,7 @@ mod builtins;
 mod controller;
 mod expr;
 mod javascript;
+mod mcp;
 mod messages;
 mod module;
 mod shadow;
@@ -78,7 +79,7 @@ pub(super) fn document<'a, O: TypeOracle>(
     document: &LjosDocument<'a>,
     modules: &[Module<'a>],
 ) {
-    let (mut found, in_modules, context_reads) = {
+    let (mut found, in_modules, context_reads, schemas) = {
         let mut checker = Checker::new(compiler, modules);
         checker.kept =
             super::parents::kept_children(&document.root, compiler.tree, &compiler.types);
@@ -89,8 +90,16 @@ pub(super) fn document<'a, O: TypeOracle>(
         checker.functions(&document.root, None);
         checker.object(&document.root);
         checker.read_all();
-        (checker.found, checker.module_found, checker.context_reads)
+        (
+            checker.found,
+            checker.module_found,
+            checker.context_reads,
+            checker.mcp_schemas,
+        )
     };
+    for schema in schemas {
+        compiler.give(schema.object, schema.name, schema.value, schema.span);
+    }
     // The project declares these names, so they are in sight.
     for span in context_reads {
         let at = compiler.lines.map.start(span.start);
@@ -388,6 +397,8 @@ pub(super) struct Checker<'c, 't, 'a, 'p, O: TypeOracle> {
     fresh: Vec<(u32, Ty)>,
     /// The file's Tasks whose `run` is typed, by object.
     tasks_typed: HashMap<usize, task::TaskSig>,
+    /// The schemas written from the types of the file's `McpTool`s.
+    mcp_schemas: Vec<mcp::Written>,
     /// The file's Workers typed from their modules, by object.
     workers_typed: HashMap<usize, worker::Contract<'a>>,
     /// The components used here that are built on a Worker, typed from
@@ -442,6 +453,7 @@ impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
             nested: 0,
             fresh: Vec::new(),
             tasks_typed: HashMap::new(),
+            mcp_schemas: Vec::new(),
             workers_typed: HashMap::new(),
             component_workers: HashMap::new(),
             posted: HashMap::new(),

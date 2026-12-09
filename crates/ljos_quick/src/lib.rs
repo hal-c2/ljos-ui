@@ -50,6 +50,7 @@ mod ljos_layout;
 pub mod ljos_ui;
 mod loader;
 mod long_press;
+pub mod mcp;
 mod metrics;
 mod mirroring;
 mod mouse_drag;
@@ -427,6 +428,10 @@ fn register_loader(engine: &Engine) {
 // Module `Ljos.Blocks`, and ShellLoader as a UI boundary.
 fn register_blocks(engine: &Engine) {
     blocks::register(engine);
+}
+
+fn register_mcp(engine: &Engine) {
+    mcp::register(engine);
 }
 
 fn register_shapes(engine: &Engine) {
