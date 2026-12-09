@@ -11,6 +11,8 @@
 use std::path::{Path, PathBuf};
 
 mod clipboard;
+#[cfg(target_os = "android")]
+mod receiver;
 mod secrets;
 pub use clipboard::ScenarioClipboard;
 pub use secrets::{NAMESPACE as SECRETS_NAMESPACE, ScenarioSecrets, keep_secrets_in};
