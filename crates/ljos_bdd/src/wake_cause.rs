@@ -660,6 +660,7 @@ mod tests {
 
     #[test]
     fn a_late_answer_names_the_call_it_answers() {
+        const LATE: Duration = Duration::from_millis(200);
         let Some(daemon) = daemon("ljos-bdd-late-answer") else {
             eprintln!("skipped: no dbus-daemon to start");
             return;
@@ -688,7 +689,17 @@ mod tests {
             .expect("the call");
         std::thread::sleep(Duration::from_millis(50));
         drop(held);
-        std::thread::sleep(Duration::from_millis(150));
+        // So the answer is held back for `LATE` from the watch's stamp, not
+        // the service's, and the gap the watch measures is at least that.
+        let until = std::time::Instant::now() + ANSWER;
+        while !lock(&watch.seen).messages.iter().any(|(_, m)| {
+            m.message_type() == Type::MethodCall
+                && m.header().member().is_some_and(|m| m.as_str() == "Ask")
+        }) {
+            assert!(std::time::Instant::now() < until, "the watch saw no call");
+            std::thread::yield_now();
+        }
+        std::thread::sleep(LATE);
         let answer = Message::error(&asked.header(), "org.example.Error.Late")
             .and_then(|b| b.build(&()))
             .unwrap();
@@ -722,9 +733,9 @@ mod tests {
             .find(|a| a.call == "org.example.Slow.Ask")
             .expect("the call is listed");
         assert!(
+            ask.answered_after.is_some_and(|after| after >= LATE),
+            "answered after {:?}, held back {LATE:?}: {ask}",
             ask.answered_after
-                .is_some_and(|after| after >= Duration::from_millis(200)),
-            "{ask}"
         );
         assert_eq!(ask.error.as_deref(), Some("org.example.Error.Late"));
     }
