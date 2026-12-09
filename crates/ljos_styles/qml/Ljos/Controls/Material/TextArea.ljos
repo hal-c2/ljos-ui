@@ -13,6 +13,7 @@ import Ljos.Ui
 import Ljos.Core
 import QtQuick.Templates as T
 import Ljos.Controls.Material.impl
+import Ljos.Controls.Material
 
 T.TextArea {
     id: control
@@ -34,23 +35,23 @@ T.TextArea {
     // A text area has no validator, so nothing here can tell its text is wrong: the app says so.
     property bool invalid: false
 
-    leftPadding: MaterialTheme.spacingLarge
-    rightPadding: MaterialTheme.spacingLarge
+    leftPadding: control.Material.scheme.spacingLarge
+    rightPadding: control.Material.scheme.spacingLarge
     topPadding: labelled && !scrolled ? 24 : 16
-    bottomPadding: MaterialTheme.spacingLarge
+    bottomPadding: control.Material.scheme.spacingLarge
     hoverEnabled: true
 
-    font.pixelSize: MaterialTheme.bodyLarge
-    color: enabled ? MaterialTheme.onSurface : MaterialTheme.alpha(MaterialTheme.onSurface, MaterialTheme.disabledContentOpacity)
-    selectionColor: MaterialTheme.alpha(MaterialTheme.primary, 0.3)
-    selectedTextColor: MaterialTheme.onSurface
-    placeholderTextColor: MaterialTheme.onSurfaceVariant
+    font.pixelSize: control.Material.scheme.bodyLarge
+    color: enabled ? control.Material.scheme.onSurface : control.Material.scheme.alpha(control.Material.scheme.onSurface, control.Material.scheme.disabledContentOpacity)
+    selectionColor: control.Material.scheme.alpha(control.Material.scheme.primary, 0.3)
+    selectedTextColor: control.Material.scheme.onSurface
+    placeholderTextColor: control.Material.scheme.onSurfaceVariant
     verticalAlignment: TextEdit.AlignTop
 
     cursorDelegate: Component {
         Rectangle {
             width: 2
-            fill: control.invalid ? MaterialTheme.error : MaterialTheme.primary
+            fill: control.invalid ? control.Material.scheme.error : control.Material.scheme.primary
             visible: control.activeFocus && !control.readOnly && control.selectionStart === control.selectionEnd
         }
     }
@@ -69,27 +70,27 @@ T.TextArea {
         text: control.placeholderText
         wrapMode: Text.NoWrap
         font.family: control.font.family
-        color: control.invalid ? MaterialTheme.error
-             : control.activeFocus ? MaterialTheme.primary : control.placeholderTextColor
+        color: control.invalid ? control.Material.scheme.error
+             : control.activeFocus ? control.Material.scheme.primary : control.placeholderTextColor
     }
 
     background: Component {
         TextContainer {
             implicitWidth: 200
-            implicitHeight: MaterialTheme.fieldHeight * 2
+            implicitHeight: control.Material.scheme.fieldHeight * 2
             visible: !control.scrolled
             filled: true
             focused: control.activeFocus
             hovered: control.hovered
             enabled: control.enabled
             error: control.invalid
-            radius: MaterialTheme.shapeExtraSmall
-            fillColor: MaterialTheme.surfaceContainerHighest
-            lineColor: MaterialTheme.onSurfaceVariant
-            hoverLineColor: MaterialTheme.onSurface
-            focusColor: MaterialTheme.primary
-            errorColor: MaterialTheme.error
-            ink: MaterialTheme.onSurface
+            radius: control.Material.scheme.shapeExtraSmall
+            fillColor: control.Material.scheme.surfaceContainerHighest
+            lineColor: control.Material.scheme.onSurfaceVariant
+            hoverLineColor: control.Material.scheme.onSurface
+            focusColor: control.Material.scheme.primary
+            errorColor: control.Material.scheme.error
+            ink: control.Material.scheme.onSurface
         }
     }
 }

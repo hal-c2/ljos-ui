@@ -6,11 +6,13 @@
 // DECISION: Material Symbols are not bundled (a font Ljós does not ship);
 // the icon is Ljos.Controls's own Lucide set, which draws strokes of the
 // same weight on the same 24-unit grid, sized and coloured from
-// MaterialTheme.
+// the Material scheme of the item it is in (`Material.scheme`).
 import Ljos.Ui
 import Ljos.Controls as LC
+import Ljos.Controls.Material
 
 LC.Icon {
-    size: MaterialTheme.iconSize
-    color: MaterialTheme.onSurfaceVariant
+    id: control
+    size: control.Material.scheme.iconSize
+    color: control.Material.scheme.onSurfaceVariant
 }

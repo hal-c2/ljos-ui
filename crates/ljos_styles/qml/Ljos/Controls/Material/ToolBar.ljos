@@ -12,6 +12,7 @@
 import Ljos.Ui
 import Ljos.Core
 import QtQuick.Templates as T
+import Ljos.Controls.Material
 
 T.ToolBar {
     id: control
@@ -22,21 +23,21 @@ T.ToolBar {
                              contentHeight + topPadding + bottomPadding)
 
     padding: 4
-    spacing: MaterialTheme.spacingSmall
-    font.pixelSize: MaterialTheme.titleLarge
+    spacing: control.Material.scheme.spacingSmall
+    font.pixelSize: control.Material.scheme.titleLarge
 
     background: Component {
         Rectangle {
-            implicitHeight: MaterialTheme.toolBarHeight
-            fill: control.position === T.ToolBar.Footer ? MaterialTheme.surfaceContainer
-                                                         : MaterialTheme.surface
+            implicitHeight: control.Material.scheme.toolBarHeight
+            fill: control.position === T.ToolBar.Footer ? control.Material.scheme.surfaceContainer
+                                                         : control.Material.scheme.surface
 
             Rectangle {
                 objectName: "edge"
                 width: parent.width
                 height: 1
                 y: control.position === T.ToolBar.Footer ? 0 : parent.height - 1
-                fill: MaterialTheme.outlineVariant
+                fill: control.Material.scheme.outlineVariant
             }
         }
     }

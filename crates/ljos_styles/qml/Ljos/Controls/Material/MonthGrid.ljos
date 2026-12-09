@@ -12,6 +12,7 @@ import Ljos.Core
 import QtQuick.Templates as T
 import QtQuick.Controls.Material.impl
 import Ljos.Controls.Material.impl
+import Ljos.Controls.Material
 
 T.AbstractMonthGrid {
     id: control
@@ -22,7 +23,7 @@ T.AbstractMonthGrid {
                              implicitContentHeight + topPadding + bottomPadding)
 
     spacing: 0
-    font.pixelSize: MaterialTheme.bodyLarge
+    font.pixelSize: control.Material.scheme.bodyLarge
 
     delegate: Component {
         Item {
@@ -43,19 +44,19 @@ T.AbstractMonthGrid {
                 radius: width / 2
                 fill: "transparent"
                 border.width: cell.model.today ? 1 : 0
-                border.color: MaterialTheme.primary
+                border.color: control.Material.scheme.primary
 
                 StateLayer {
                     anchors.fill: parent
                     radius: parent.radius
-                    ink: MaterialTheme.onSurface
+                    ink: control.Material.scheme.onSurface
                     hovered: hover.hovered
                     pressed: tap.pressed
                 }
                 Ripple {
                     anchors.fill: parent
                     clipRadius: parent.radius
-                    ink: MaterialTheme.onSurface
+                    ink: control.Material.scheme.onSurface
                     pressed: tap.pressed
                     pressX: tap.point.position.x - (cell.width - cell.size) / 2
                     pressY: tap.point.position.y - (cell.height - cell.size) / 2
@@ -66,9 +67,9 @@ T.AbstractMonthGrid {
                 align: Text.AlignHCenter
                 verticalAlignment: Text.AlignVCenter
                 text: cell.model.day
-                font.size: MaterialTheme.bodyLarge
-                color: cell.model.today ? MaterialTheme.primary : MaterialTheme.onSurface
-                opacity: cell.inMonth ? 1 : MaterialTheme.disabledContentOpacity
+                font.size: control.Material.scheme.bodyLarge
+                color: cell.model.today ? control.Material.scheme.primary : control.Material.scheme.onSurface
+                opacity: cell.inMonth ? 1 : control.Material.scheme.disabledContentOpacity
             }
         }
     }

@@ -14,6 +14,7 @@ import Ljos.Core
 import QtQuick.Templates as T
 import Ljos.Controls.Material.impl
 import Ljos.Design
+import Ljos.Controls.Material
 
 T.ProgressBar {
     id: control
@@ -49,7 +50,7 @@ T.ProgressBar {
                 height: 4
                 radius: 2
                 visible: width > 0
-                fill: MaterialTheme.secondaryContainer
+                fill: control.Material.scheme.secondaryContainer
             }
 
             // The stop dot at the track's end.
@@ -61,7 +62,7 @@ T.ProgressBar {
                 width: 4
                 height: 4
                 radius: 2
-                fill: MaterialTheme.primary
+                fill: control.Material.scheme.primary
             }
 
             // The active part.
@@ -73,7 +74,7 @@ T.ProgressBar {
                        : control.position >= 1 ? track.width : Math.max(0, track.edge - 2)
                 height: 4
                 radius: 2
-                fill: MaterialTheme.primary
+                fill: control.Material.scheme.primary
             }
 
             Rectangle {
@@ -85,7 +86,7 @@ T.ProgressBar {
                 y: (track.height - height) / 2
                 height: 4
                 radius: 2
-                fill: MaterialTheme.primary
+                fill: control.Material.scheme.primary
 
                 SequentialAnimation on opacity {
                     running: control.indeterminate && control.visible && Motion.reduced
@@ -103,7 +104,7 @@ T.ProgressBar {
                 y: (track.height - height) / 2
                 height: 4
                 radius: 2
-                fill: MaterialTheme.primary
+                fill: control.Material.scheme.primary
             }
 
             // The second bar starts a little after the first and is quicker.

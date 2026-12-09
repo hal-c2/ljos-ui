@@ -12,12 +12,13 @@ import Ljos.Design
 import Ljos.Controls.Material
 
 Rectangle {
+    id: ring
     property Item target: parent
     property bool shown: false
     // The shape's own radius; the ring's grows with the offset.
     property real targetRadius: 0
 
-    readonly property real offset: MaterialTheme.focusRingOffset + MaterialTheme.focusRingWidth
+    readonly property real offset: ring.Material.scheme.focusRingOffset + ring.Material.scheme.focusRingWidth
 
     x: (target ? target.x : 0) - offset
     y: (target ? target.y : 0) - offset
@@ -25,8 +26,8 @@ Rectangle {
     height: (target ? target.height : 0) + 2 * offset
     radius: targetRadius > 0 ? targetRadius + offset : 0
     fill: "transparent"
-    border.width: MaterialTheme.focusRingWidth
-    border.color: MaterialTheme.focusRing
+    border.width: ring.Material.scheme.focusRingWidth
+    border.color: ring.Material.scheme.focusRing
     opacity: shown ? 1 : 0
     visible: opacity > 0
 

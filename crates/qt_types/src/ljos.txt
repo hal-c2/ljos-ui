@@ -1368,6 +1368,8 @@ module Ljos.Controls.Material
 	Icon Ljos/Controls/Material/Icon.qml
 	ItemDelegate Ljos/Controls/Material/ItemDelegate.qml
 	Label Ljos/Controls/Material/Label.qml
+	Material Ljos.Controls.Material.Material
+	MaterialScheme Ljos/Controls/Material/MaterialScheme.qml
 	MaterialTheme Ljos/Controls/Material/MaterialTheme.qml
 	Menu Ljos/Controls/Material/Menu.qml
 	MenuBar Ljos/Controls/Material/MenuBar.qml
@@ -1499,9 +1501,11 @@ module Ljos.Controls.Material
 		signal iconNameChanged
 	type Ljos/Controls/Material/Label.qml Label
 		prototype QtQuick.Templates.Label named
-	type Ljos/Controls/Material/MaterialTheme.qml MaterialTheme
+	type Ljos.Controls.Material.Material Material
+		attached Ljos.Controls.Material.MaterialScope
+		is uncreatable
+	type Ljos/Controls/Material/MaterialScheme.qml MaterialScheme
 		prototype Ljos.Core.Object named
-		is singleton
 		prop seed QtQuick.color named
 		prop dark QtQml.bool named
 		prop dense QtQml.bool named
@@ -1555,6 +1559,7 @@ module Ljos.Controls.Material
 		prop dragOpacity QtQml.real named readonly
 		prop disabledContainerOpacity QtQml.real named readonly
 		prop disabledContentOpacity QtQml.real named readonly
+		prop disabledOnSurface QtQuick.color named readonly
 		prop shapeExtraSmall QtQml.real named
 		prop shapeSmall QtQml.real named
 		prop shapeMedium QtQml.real named
@@ -1646,6 +1651,7 @@ module Ljos.Controls.Material
 		signal dragOpacityChanged
 		signal disabledContainerOpacityChanged
 		signal disabledContentOpacityChanged
+		signal disabledOnSurfaceChanged
 		signal shapeExtraSmallChanged
 		signal shapeSmallChanged
 		signal shapeMediumChanged
@@ -1691,6 +1697,9 @@ module Ljos.Controls.Material
 		method toLab
 		method labToLinear
 		method tone
+	type Ljos/Controls/Material/MaterialTheme.qml MaterialTheme
+		prototype Ljos.Controls.Material.MaterialScheme named
+		is singleton
 	type Ljos/Controls/Material/Menu.qml Menu
 		prototype QtQuick.Templates.Menu named
 		prop hasIcons QtQml.bool named readonly
@@ -1825,6 +1834,20 @@ module Ljos.Controls.Material
 		prototype QtQuick.Templates.ToolTip named
 	type Ljos/Controls/Material/WeekNumberColumn.qml WeekNumberColumn
 		prototype QtQuick.Templates.AbstractWeekNumberColumn named
+	type Ljos.Controls.Material.MaterialScope MaterialScope
+		is uncreatable
+		prop dark QtQml.bool named
+		prop seed QtQuick.color named
+		prop surface QtQuick.color named
+		prop onSurface QtQuick.color named
+		prop surfaceContainer QtQuick.color named
+		prop scheme Ljos.Controls.Material.MaterialScheme named pointer readonly
+		signal darkChanged
+		signal seedChanged
+		signal surfaceChanged
+		signal onSurfaceChanged
+		signal surfaceContainerChanged
+		signal schemeChanged
 
 module Ljos.Controls.Material.impl
 	ElevationShadow Ljos/Controls/Material/impl/ElevationShadow.qml

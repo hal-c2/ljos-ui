@@ -9,6 +9,7 @@ import Ljos.Ui
 import Ljos.Core
 import Ljos.Layout
 import QtQuick.Templates as T
+import Ljos.Controls.Material
 
 T.MenuBar {
     id: control
@@ -22,10 +23,10 @@ T.MenuBar {
     implicitHeight: Math.max(implicitBackgroundHeight + topInset + bottomInset,
                              contentHeight + topPadding + bottomPadding)
 
-    padding: MaterialTheme.spacingSmall
-    leftPadding: MaterialTheme.spacing
-    rightPadding: MaterialTheme.spacing
-    spacing: MaterialTheme.spacingSmall
+    padding: control.Material.scheme.spacingSmall
+    leftPadding: control.Material.scheme.spacing
+    rightPadding: control.Material.scheme.spacing
+    spacing: control.Material.scheme.spacingSmall
 
     delegate: MenuBarItem {}
 
@@ -37,15 +38,15 @@ T.MenuBar {
 
     background: Component {
         Rectangle {
-            implicitHeight: MaterialTheme.buttonHeight + 2 * MaterialTheme.spacingSmall
-            fill: MaterialTheme.surfaceContainer
+            implicitHeight: control.Material.scheme.buttonHeight + 2 * control.Material.scheme.spacingSmall
+            fill: control.Material.scheme.surfaceContainer
 
             Rectangle {
                 objectName: "edge"
                 width: parent.width
                 height: 1
                 y: parent.height - 1
-                fill: MaterialTheme.outlineVariant
+                fill: control.Material.scheme.outlineVariant
             }
         }
     }

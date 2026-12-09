@@ -13,6 +13,7 @@ import Ljos.Core
 import QtQuick.Controls.impl
 import QtQuick.Templates as T
 import Ljos.Controls.Material.impl
+import Ljos.Controls.Material
 
 T.MenuBarItem {
     id: control
@@ -23,16 +24,16 @@ T.MenuBarItem {
                              implicitContentHeight + topPadding + bottomPadding)
 
     padding: 0
-    leftPadding: MaterialTheme.spacing + MaterialTheme.spacingSmall
+    leftPadding: control.Material.scheme.spacing + control.Material.scheme.spacingSmall
     rightPadding: leftPadding
-    spacing: MaterialTheme.spacing
-    opacity: enabled ? 1 : MaterialTheme.disabledContentOpacity
-    font.pixelSize: MaterialTheme.labelLarge
-    font.weight: MaterialTheme.weightMedium
+    spacing: control.Material.scheme.spacing
+    opacity: enabled ? 1 : control.Material.scheme.disabledContentOpacity
+    font.pixelSize: control.Material.scheme.labelLarge
+    font.weight: control.Material.scheme.weightMedium
 
-    icon.width: MaterialTheme.iconSizeSmall
-    icon.height: MaterialTheme.iconSizeSmall
-    icon.color: MaterialTheme.onSurface
+    icon.width: control.Material.scheme.iconSizeSmall
+    icon.height: control.Material.scheme.iconSizeSmall
+    icon.color: control.Material.scheme.onSurface
 
     contentItem: Component {
         IconLabel {
@@ -43,15 +44,15 @@ T.MenuBarItem {
             icon: control.icon
             text: control.text
             font: control.font
-            color: MaterialTheme.onSurface
+            color: control.Material.scheme.onSurface
         }
     }
 
     background: Component {
         Item {
             id: bg
-            implicitWidth: MaterialTheme.buttonHeight
-            implicitHeight: MaterialTheme.buttonHeight
+            implicitWidth: control.Material.scheme.buttonHeight
+            implicitHeight: control.Material.scheme.buttonHeight
             // Where the keys are: the bar has the keyboard and this is its
             // item, its menu shut.
             readonly property bool keyed: control.highlighted && control.menuBar !== null
@@ -62,14 +63,14 @@ T.MenuBarItem {
                 id: shape
                 width: bg.width
                 height: bg.height
-                radius: MaterialTheme.full(height)
+                radius: control.Material.scheme.full(height)
                 fill: "transparent"
             }
             StateLayer {
                 width: bg.width
                 height: bg.height
                 radius: shape.radius
-                ink: MaterialTheme.onSurface
+                ink: control.Material.scheme.onSurface
                 hovered: control.hovered
                 focused: bg.keyed
                 pressed: control.highlighted || control.down

@@ -6,11 +6,12 @@ pragma Scripts: JavaScript
 import Ljos.Ui
 import Ljos.Core
 import QtQuick.Templates as T
+import Ljos.Controls.Material
 
 T.GroupBox {
     id: control
 
-    font.pixelSize: MaterialTheme.bodyMedium
+    font.pixelSize: control.Material.scheme.bodyMedium
 
     implicitWidth: Math.max(implicitBackgroundWidth + leftInset + rightInset,
                             contentWidth + leftPadding + rightPadding,
@@ -18,8 +19,8 @@ T.GroupBox {
     implicitHeight: Math.max(implicitBackgroundHeight + topInset + bottomInset,
                              contentHeight + topPadding + bottomPadding)
 
-    spacing: MaterialTheme.spacing
-    padding: MaterialTheme.spacingLarge
+    spacing: control.Material.scheme.spacing
+    padding: control.Material.scheme.spacingLarge
     // As Ljos.Controls's: the title asks for room only when there is one.
     topPadding: padding + ((label && label.ownTitle === true ? title.length > 0
                                                              : implicitLabelHeight > 0)
@@ -31,10 +32,10 @@ T.GroupBox {
             x: control.leftPadding
             width: control.availableWidth
             text: control.title
-            font.size: MaterialTheme.titleSmall
+            font.size: control.Material.scheme.titleSmall
             font.family: control.font.family
-            font.weight: MaterialTheme.weightMedium
-            color: MaterialTheme.onSurfaceVariant
+            font.weight: control.Material.scheme.weightMedium
+            color: control.Material.scheme.onSurfaceVariant
             elide: Text.ElideRight
             verticalAlignment: Text.AlignVCenter
             align: control.mirrored ? Text.AlignRight : Text.AlignLeft
@@ -46,10 +47,10 @@ T.GroupBox {
             y: control.topPadding - control.padding
             width: control.width
             height: control.height - y
-            radius: MaterialTheme.shapeMedium
-            fill: MaterialTheme.surface
+            radius: control.Material.scheme.shapeMedium
+            fill: control.Material.scheme.surface
             border.width: 1
-            border.color: MaterialTheme.outlineVariant
+            border.color: control.Material.scheme.outlineVariant
         }
     }
 }

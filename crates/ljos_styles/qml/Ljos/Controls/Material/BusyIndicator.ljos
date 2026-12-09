@@ -13,6 +13,7 @@ import Ljos.Core
 import QtQuick.Templates as T
 import Ljos.Controls.Material.impl
 import Ljos.Design
+import Ljos.Controls.Material
 
 T.BusyIndicator {
     id: control
@@ -48,7 +49,7 @@ T.BusyIndicator {
                 opacity: 1
 
                 ShapePath {
-                    strokeColor: MaterialTheme.primary
+                    strokeColor: control.Material.scheme.primary
                     // Inside the box: the stroke is centred on the path.
                     strokeWidth: 4
                     fillColor: "transparent"

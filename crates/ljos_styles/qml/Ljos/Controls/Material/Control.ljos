@@ -4,11 +4,12 @@
 // Nothing is drawn: a thin template with M3's type.
 import Ljos.Ui
 import QtQuick.Templates as T
+import Ljos.Controls.Material
 
 T.Control {
     id: control
 
-    font.pixelSize: MaterialTheme.bodyMedium
+    font.pixelSize: control.Material.scheme.bodyMedium
 
     implicitWidth: Math.max(implicitBackgroundWidth + leftInset + rightInset,
                             implicitContentWidth + leftPadding + rightPadding)

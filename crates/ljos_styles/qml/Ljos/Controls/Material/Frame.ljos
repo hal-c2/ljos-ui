@@ -4,25 +4,26 @@
 import Ljos.Ui
 import Ljos.Core
 import QtQuick.Templates as T
+import Ljos.Controls.Material
 
 T.Frame {
     id: control
 
-    font.pixelSize: MaterialTheme.bodyMedium
+    font.pixelSize: control.Material.scheme.bodyMedium
 
     implicitWidth: Math.max(implicitBackgroundWidth + leftInset + rightInset,
                             contentWidth + leftPadding + rightPadding)
     implicitHeight: Math.max(implicitBackgroundHeight + topInset + bottomInset,
                              contentHeight + topPadding + bottomPadding)
 
-    padding: MaterialTheme.spacingLarge
+    padding: control.Material.scheme.spacingLarge
 
     background: Component {
         Rectangle {
-            radius: MaterialTheme.shapeMedium
-            fill: MaterialTheme.surface
+            radius: control.Material.scheme.shapeMedium
+            fill: control.Material.scheme.surface
             border.width: 1
-            border.color: MaterialTheme.outlineVariant
+            border.color: control.Material.scheme.outlineVariant
         }
     }
 }

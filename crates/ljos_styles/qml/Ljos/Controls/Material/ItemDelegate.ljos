@@ -17,6 +17,7 @@ import QtQuick.Controls.impl
 import QtQuick.Templates as T
 import QtQuick.Controls.Material.impl
 import Ljos.Controls.Material.impl
+import Ljos.Controls.Material
 
 T.ItemDelegate {
     id: control
@@ -31,17 +32,17 @@ T.ItemDelegate {
                              implicitContentHeight + topPadding + bottomPadding,
                              implicitIndicatorHeight + topPadding + bottomPadding)
 
-    padding: MaterialTheme.spacingLarge
-    leftPadding: MaterialTheme.spacingLarge
-    rightPadding: MaterialTheme.spacingLarge
-    spacing: MaterialTheme.spacingLarge
+    padding: control.Material.scheme.spacingLarge
+    leftPadding: control.Material.scheme.spacingLarge
+    rightPadding: control.Material.scheme.spacingLarge
+    spacing: control.Material.scheme.spacingLarge
     hoverEnabled: true
-    opacity: enabled ? 1 : MaterialTheme.disabledContentOpacity
-    font.pixelSize: MaterialTheme.bodyLarge
+    opacity: enabled ? 1 : control.Material.scheme.disabledContentOpacity
+    font.pixelSize: control.Material.scheme.bodyLarge
 
-    icon.width: MaterialTheme.iconSize
-    icon.height: MaterialTheme.iconSize
-    icon.color: MaterialTheme.onSurfaceVariant
+    icon.width: control.Material.scheme.iconSize
+    icon.height: control.Material.scheme.iconSize
+    icon.color: control.Material.scheme.onSurfaceVariant
 
     contentItem: Component {
         Item {
@@ -63,7 +64,7 @@ T.ItemDelegate {
                 x: parent.under ? (parent.width - width) / 2 : control.mirrored ? parent.width - width : 0
                 y: parent.under ? (parent.height - parent.stacked) / 2 : (parent.height - height) / 2
                 name: control.iconName
-                color: MaterialTheme.onSurfaceVariant
+                color: control.Material.scheme.onSurfaceVariant
             }
 
             // The row's own icon, or its action's, as IconLabel draws it,
@@ -84,7 +85,7 @@ T.ItemDelegate {
                            ? Align.Center : Align.Left | Align.VCenter
                 text: control.text
                 font: control.font
-                color: MaterialTheme.onSurface
+                color: control.Material.scheme.onSurface
             }
         }
     }
@@ -94,18 +95,18 @@ T.ItemDelegate {
             id: row
 
             implicitWidth: 120
-            implicitHeight: MaterialTheme.listItemHeight
+            implicitHeight: control.Material.scheme.listItemHeight
 
             Rectangle {
                 width: parent.width
                 height: parent.height
-                fill: control.highlighted ? MaterialTheme.secondaryContainer : "transparent"
+                fill: control.highlighted ? control.Material.scheme.secondaryContainer : "transparent"
                 Behavior on fill { ColorAnimation { duration: M3.short3 } }
             }
             StateLayer {
                 width: parent.width
                 height: parent.height
-                ink: MaterialTheme.onSurface
+                ink: control.Material.scheme.onSurface
                 hovered: control.hovered
                 focused: control.visualFocus
                 pressed: control.down
@@ -113,7 +114,7 @@ T.ItemDelegate {
             Ripple {
                 width: parent.width
                 height: parent.height
-                ink: MaterialTheme.onSurface
+                ink: control.Material.scheme.onSurface
                 pressed: control.down
                 pressX: control.pressX
                 pressY: control.pressY
@@ -123,7 +124,7 @@ T.ItemDelegate {
             // less the ring's room: the ring lands on the row's edge.
             Item {
                 id: inner
-                x: MaterialTheme.focusRingOffset + MaterialTheme.focusRingWidth
+                x: control.Material.scheme.focusRingOffset + control.Material.scheme.focusRingWidth
                 y: x
                 width: parent.width - 2 * x
                 height: parent.height - 2 * x

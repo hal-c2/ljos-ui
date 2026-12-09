@@ -30,6 +30,8 @@ pub mod registration;
 mod fluent;
 #[cfg(feature = "ios")]
 mod ios;
+#[cfg(feature = "material")]
+mod material;
 #[cfg(feature = "windows")]
 mod windows;
 
@@ -98,8 +100,10 @@ fn register_pack(engine: &Engine, pack: &'static [u8], built: bool) {
     }
     // Native types first: a style's QML reads its attached type and
     // singletons, which must be in the module by the time a file loads.
-    // Material's and macOS's are `ljos_controls`', which its partial
+    // Qt's Material and macOS ones are `ljos_controls`', which its partial
     // styles use too.
+    #[cfg(feature = "material")]
+    material::register(engine);
     #[cfg(feature = "ios")]
     ios::register(engine);
     #[cfg(feature = "windows")]

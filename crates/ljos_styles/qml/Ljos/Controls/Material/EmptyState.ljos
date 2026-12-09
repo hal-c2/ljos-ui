@@ -12,6 +12,7 @@ import Ljos.Core
 import Ljos.Layout
 import QtQuick.Templates as T
 import Ljos.Design
+import Ljos.Controls.Material
 
 T.Control {
     id: control
@@ -34,8 +35,8 @@ T.Control {
                              implicitContentHeight + topPadding + bottomPadding)
 
     padding: 0
-    spacing: MaterialTheme.spacing
-    font.pixelSize: MaterialTheme.bodyMedium
+    spacing: control.Material.scheme.spacing
+    font.pixelSize: control.Material.scheme.bodyMedium
 
     contentItem: Component {
         Item {
@@ -64,7 +65,7 @@ T.Control {
                         objectName: "tile"
                         anchors.horizontalCenter: parent.horizontalCenter
                         width: 48
-                        height: 48 + MaterialTheme.spacingSmall
+                        height: 48 + control.Material.scheme.spacingSmall
 
                         Icon {
                             id: glyph
@@ -74,7 +75,7 @@ T.Control {
                             name: control.status === "loading" ? "circle-dashed"
                                   : control.status === "error" ? "circle-alert" : control.iconName
                             size: 48
-                            color: control.status === "error" ? MaterialTheme.error : MaterialTheme.onSurfaceVariant
+                            color: control.status === "error" ? control.Material.scheme.error : control.Material.scheme.onSurfaceVariant
                             // Loading turns it; with reduced motion it pulses
                             // instead, so the wait still shows.
                             rotation: 0
@@ -110,9 +111,9 @@ T.Control {
                         anchors.horizontalCenter: parent.horizontalCenter
                         width: Math.min(implicitWidth, control.maximumTextWidth, column.width)
                         text: control.title
-                        color: MaterialTheme.onSurface
-                        font.size: MaterialTheme.titleLarge
-                        font.weight: MaterialTheme.weightRegular
+                        color: control.Material.scheme.onSurface
+                        font.size: control.Material.scheme.titleLarge
+                        font.weight: control.Material.scheme.weightRegular
                         lineHeight: 28
                         lineHeightMode: Text.FixedHeight
                         align: Text.AlignHCenter
@@ -132,7 +133,7 @@ T.Control {
                         anchors.horizontalCenter: parent.horizontalCenter
                         width: Math.min(implicitWidth, control.maximumTextWidth, column.width)
                         text: control.description
-                        color: MaterialTheme.onSurfaceVariant
+                        color: control.Material.scheme.onSurfaceVariant
                         font: control.font
                         lineHeight: 20
                         lineHeightMode: Text.FixedHeight
@@ -152,13 +153,13 @@ T.Control {
                         visible: actions.visible
                         anchors.horizontalCenter: parent.horizontalCenter
                         width: actions.width
-                        height: actions.height + MaterialTheme.spacingSmall
+                        height: actions.height + control.Material.scheme.spacingSmall
 
                         Row {
                             id: actions
-                            y: MaterialTheme.spacingSmall
+                            y: control.Material.scheme.spacingSmall
                             visible: control.actionText.length > 0 || control.secondaryActionText.length > 0
-                            spacing: MaterialTheme.spacing
+                            spacing: control.Material.scheme.spacing
                             layoutDirection: control.mirrored ? Direction.RightToLeft : Direction.LeftToRight
                             LayoutMirroring.enabled: false
 

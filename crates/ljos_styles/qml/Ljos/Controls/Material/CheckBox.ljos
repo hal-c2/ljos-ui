@@ -14,6 +14,7 @@ import QtQuick.Templates as T
 import QtQuick.Controls.Material.impl
 import Ljos.Controls.Material.impl
 import Ljos.Design
+import Ljos.Controls.Material
 
 T.CheckBox {
     id: control
@@ -25,21 +26,21 @@ T.CheckBox {
                              implicitIndicatorHeight + topPadding + bottomPadding)
 
     // The 40 px layer and 4 px round it make M3's 48 px target.
-    padding: MaterialTheme.spacingSmall
-    spacing: MaterialTheme.spacingSmall
+    padding: control.Material.scheme.spacingSmall
+    spacing: control.Material.scheme.spacingSmall
     hoverEnabled: true
-    opacity: enabled ? 1 : MaterialTheme.disabledContentOpacity
-    font.pixelSize: MaterialTheme.bodyLarge
+    opacity: enabled ? 1 : control.Material.scheme.disabledContentOpacity
+    font.pixelSize: control.Material.scheme.bodyLarge
 
     indicator: Component {
         Item {
             id: ind
 
             readonly property bool marked: control.checkState !== CheckState.Unchecked
-            readonly property color ink: marked ? MaterialTheme.primary : MaterialTheme.onSurface
+            readonly property color ink: marked ? control.Material.scheme.primary : control.Material.scheme.onSurface
 
-            implicitWidth: MaterialTheme.iconButtonSize
-            implicitHeight: MaterialTheme.iconButtonSize
+            implicitWidth: control.Material.scheme.iconButtonSize
+            implicitHeight: control.Material.scheme.iconButtonSize
             x: control.text.length > 0
                ? (control.mirrored ? control.width - width - control.rightPadding : control.leftPadding)
                : control.leftPadding + (control.availableWidth - width) / 2
@@ -71,9 +72,9 @@ T.CheckBox {
                 width: 18
                 height: 18
                 radius: 2
-                fill: ind.marked ? MaterialTheme.primary : "transparent"
+                fill: ind.marked ? control.Material.scheme.primary : "transparent"
                 border.width: ind.marked ? 0 : 2
-                border.color: control.hovered ? MaterialTheme.onSurface : MaterialTheme.onSurfaceVariant
+                border.color: control.hovered ? control.Material.scheme.onSurface : control.Material.scheme.onSurfaceVariant
                 Behavior on fill { ColorAnimation { duration: M3.short2 } }
 
                 Icon {
@@ -81,7 +82,7 @@ T.CheckBox {
                     y: (parent.height - height) / 2
                     name: control.checkState === CheckState.PartiallyChecked ? "minus" : "check"
                     size: 14
-                    color: MaterialTheme.onPrimary
+                    color: control.Material.scheme.onPrimary
                     opacity: ind.marked ? 1 : 0
                     // The mark grows in; under reduced motion it only fades.
                     scale: ind.marked || Motion.reduced ? 1 : 0.4
@@ -120,7 +121,7 @@ T.CheckBox {
                 height: parent.height
                 text: control.text
                 font: control.font
-                color: MaterialTheme.onSurface
+                color: control.Material.scheme.onSurface
                 elide: Text.ElideRight
                 verticalAlignment: Text.AlignVCenter
                 align: control.mirrored ? Text.AlignRight : Text.AlignLeft
