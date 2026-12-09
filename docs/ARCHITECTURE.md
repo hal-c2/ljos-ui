@@ -1985,7 +1985,11 @@ Actions never quietly fall back to coordinates.
 ### 19.8 Integrations and app-defined tools
 
 - **Other tools as clients.** IDEs, agent hosts and preview panels connect to the inspector as ordinary MCP clients. Ljós documents the protocol and ships no client-specific adapters. For example, HAL-C2 can map its preview panel onto `app_*` in its own repository. That is a client concern (section 17).
-- **`Ljos.Mcp` (deferred past v1).** A QML module that would let a shipped app expose its own tools and resources to end users' agents. It needs release-build exposure, real authentication, consent UI and a privacy model, so it is a separate product decision. The `ToolRegistry` is designed now so that app tools and inspector tools can share it later.
+- **`Ljos.Mcp`: an application's own tools and resources.** An application says what an agent may do with it, in its own terms, beside what the inspector can do with any application. `McpTool { name; description; call }` is a tool and `McpResource { uri; name; description; mimeType; read }` a resource. In the dialect the types written on `call` are the tool's schemas: the compiler turns the type of its argument into the `inputSchema` and the type it returns (a promise's value) into the `outputSchema`, as JSON Schema, so an agent and the checker read the same contract (`check/mcp.rs`; a record is closed with `additionalProperties: false`, an optional field is left out of `required`, a union of strings is an `enum`). A tool that gives something other than an object gives it as `{ "value": … }`, since MCP's structured content is an object. `inputSchema` and `outputSchema` may be written by hand as JSON text, which the compiler then leaves alone. The handler is `call`, not a signal: a signal handler has no answer to give (the same reason as `Task.run`).
+  - **Served by the inspector, in its `ToolRegistry`.** `ljos_mcp_core::AppTools` is what the application offers now, which the inspector's `ToolRegistry` serves after its own tools (`ToolRegistry::with_app`); an application's tool never shadows one of the inspector's, and the first of two with one name wins. The inspector publishes the list on the host's next step after a tool's name, description or schemas change or its object goes (`ljos_quick::mcp::generation`), so a tool lives as long as its object and nothing polls.
+  - **A call.** The server checks the arguments against the `inputSchema` (`ljos_mcp_core::schema`, the subset of JSON Schema 2020-12 the compiler writes) and refuses a misfit with `invalid_argument` naming where and what was wanted, before the application is asked. The call then crosses to the UI thread through the inspector's bounded request queue, as every inspector tool does, and runs `call` there; a promise is answered when it settles. A throw, a rejection, an answer that is not JSON or one that does not fit the `outputSchema` is `app_faulted`. A tool or resource is found again by name or URI on the UI thread, so no object id crosses a thread, and one that went in between is `not_found`.
+  - **Rights.** Off unless whoever starts the application grants `app` (`ljos run --mcp=app`, alone, or with the inspector's capabilities as `--mcp=inspect,app`); without it the application's tools are not listed, and calling one or reading one of its resources is `capability_denied`. It is served as the inspector is: loopback or a Unix socket, the per-process token, the rate, and in a release build only with `--allow-mcp-in-release` (D16). `features/tooling/mcp/app-tools.feature`.
+  - **Not yet.** Blocks declaring tools (ADR 0003), the consent surface an end user grants a tool through (M7), `notifications/tools/list_changed` (a client lists again), and the web side (ljos-web).
 
 ### 19.9 Testing the MCP surface
 
@@ -2011,7 +2015,7 @@ Actions never quietly fall back to coordinates.
 | M1 | `qml_format`, `binding_tier_explain`, `docs_search`, features tools and prompts; the read-only inspector (`status`, `snapshot`, `find`, `inspect`, `screenshot`, `logs`, `metrics`) with token and loopback |
 | M2 | Input, mutate and eval capabilities; `app_batch`; binding graph; reload subscriptions; `qt_compare`; conformance in CI |
 | M3 | The Android `adb forward` flow, touch gestures and mobile redaction |
-| M4 | Recording, the tasks extension, release-guard hardening, and the `Ljos.Mcp` decision |
+| M4 | Recording, the tasks extension, release-guard hardening, and `Ljos.Mcp` (an application's own tools and resources; blocks and the consent surface next) |
 
 ---
 
@@ -2157,7 +2161,7 @@ Each milestone ends on Gherkin exit criteria, not on lists of features. The spik
 - RTL and mirroring, and ICU4X locale formatting.
 - Material as a full design system (the M2 style is its sizes and colours on Basic's shapes). `ljos_styles`' Material, written and not yet built, is that style; it replaces the M2 one where the program has it.
 - Sandboxed plugin tier, if D5 requires one.
-- MCP: recording, the tasks extension, and the `Ljos.Mcp` decision.
+- MCP: recording, the tasks extension, and `Ljos.Mcp`'s blocks and consent surface.
 
 **Exit criteria**
 - A signed bundle round-trips, including rollback.
@@ -2229,7 +2233,7 @@ All decided by the user on 2026-10-10, except D17 (2026-12-06). Every decision e
 | D12 | *(Consumer)* HAL-C2 tests used as P0 validation | **S1 bricks** (`tst_Sidebar`, `tst_Timeline`, `tst_Composer`), **then the phone feature files.** |
 | D13 | Minimum Android GPU tier | **Vulkan 1.1 on API 29+,** with GLES as best effort. |
 | D14 | `@qt-parity` default for `language/` and `bindings/` | **Yes;** any divergence must be tagged `@qt-diverges` and explained. |
-| D15 | App-defined MCP tools (`Ljos.Mcp`) for end users' agents | **Deferred past v1.** MCP is a developer tool for now; the shared `ToolRegistry` keeps the option open (decide at M4). |
+| D15 | App-defined MCP tools (`Ljos.Mcp`) for end users' agents | **Built (#1169),** off unless the application is started with `app`, served by the inspector's `ToolRegistry` on loopback with its token (section 19.8). Blocks declaring tools and the consent surface come next. |
 | D16 | The live inspector in release builds | **Only with an explicit `--allow-mcp-in-release` flag,** which prints a warning; meant for internal QA builds. |
 | D17 | Dynamic linking for shipped programs (decided 2026-12-06) | **A basic feature, beside the static build.** Programs share one runtime library, and load heavy parts as modules when a file imports them. Within a set the seam is a Rust `dylib` checked by the set's id; for third parties it will be a C table later. iOS stays static by default ([note 15](research/15-runtime-modules.md)). |
 

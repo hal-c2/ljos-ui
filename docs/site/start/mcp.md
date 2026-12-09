@@ -96,6 +96,7 @@ Passing `--mcp` with no value enables `inspect` only, where every offered tool i
 - `input`: Synthesise clicks, typing, key presses, scrolling, touch gestures, window resizing, appearance changes, navigation (`app_navigate`) and virtual clock advances (`app_advance`, on hosts with a virtual clock).
 - `mutate`: Set property values, edit writable model cells, invoke methods or signals, trigger a hot reload (`app_reload`), and import a module from another directory (`app_alias`).
 - `eval`: Run JavaScript expressions in the context of an object (`app_eval`) or bind a property to a live JavaScript expression (`app_set_property` with `binding`).
+- `app`: Call the tools and read the resources the application offers itself with `Ljos.Mcp` (see [below](#your-applications-own-tools-ljosmcp)). It is the one capability that may be granted without `inspect`.
 
 When the application starts, it binds a loopback HTTP listener (or a Unix socket with `--mcp-socket <PATH>`) and writes the address and a bearer token to `target/ljos/mcp-<pid>.json` (mode `0600`). Only local clients that present this bearer token are answered; requests without the current token receive HTTP `401`.
 
@@ -159,6 +160,46 @@ Every tool that takes a `target` accepts:
 ### Secret redaction
 
 Fields with a hidden echo mode (such as `TextInput { echoMode: TextInput.Password }`) have their `text`, `displayText`, `selectedText` and `preeditText` masked as `<redacted>` automatically. If that secret string appears inside another property, an `objectName`, an object `id`, a window title, a log line, a fault, a compiler warning or a script return value, the inspector masks it there too, and paints over the item's bounds in `app_screenshot`. The inspector remembers at most 1024 secrets, so it can forget old ones. A compiler warning it has already sent stays masked. Once it has forgotten a secret that a warning quoted, it withholds any warning it has not sent before and counts it in `warnings_omitted`. Starting `ljos run` with `--mcp-redact` masks all editable text fields and disables `app_eval` and script invocation completely.
+
+## Your application's own tools (`Ljos.Mcp`)
+
+The inspector's tools work on any application. An application can also say, in its own terms, what an agent may do with it: an `McpTool` is a tool and an `McpResource` a resource, served beside the inspector's tools when the application is started with the `app` capability.
+
+```ljos
+import Ljos.Mcp
+import Ljos.Ui
+
+Item {
+    id: root
+    property string title: "Untitled"
+
+    McpTool {
+        name: "rename"
+        description: "Gives the document a new title."
+        call: (args: { title: string; note?: string }): { title: string; length: number } => {
+            root.title = args.title
+            return { title: root.title, length: root.title.length }
+        }
+    }
+
+    McpResource {
+        uri: "document://title"
+        name: "title"
+        description: "The document's title."
+        read: (): string => root.title
+    }
+}
+```
+
+```sh
+ljos run --mcp=app Main.ljos
+```
+
+- **The types are the schemas.** The type of `call`'s argument becomes the tool's `inputSchema` and the type it returns becomes its `outputSchema`, as JSON Schema: a record lists its fields, with the optional ones left out of `required` and no others allowed, and a union of strings is an `enum`. A tool that returns something other than an object (a `boolean`, a `string`) answers `{ "value": … }`. Write `inputSchema` or `outputSchema` as JSON text to give your own.
+- **Arguments are checked first.** A call whose arguments do not fit the `inputSchema` is refused with `invalid_argument`, naming where and what was wanted, and the application is never asked.
+- **The call runs on the UI thread,** as every inspector tool does. A `call` that returns a promise is answered when it settles. A throw, a rejection or an answer that does not fit the `outputSchema` is refused with the error code app_faulted.
+- **A tool lives as long as its object.** One made by a `Loader` is offered while it is loaded; the list is published on the application's next step, so a client lists the tools again to see it change.
+- **Off unless granted.** Without `app` the application's tools are not listed, and calling one or reading one of its resources is refused with `capability_denied`. `--mcp=app` serves the application's tools alone; `--mcp=inspect,app` serves the inspector's tools first, then the application's by name. An application's tool never replaces one of the inspector's.
 
 ## See also
 
