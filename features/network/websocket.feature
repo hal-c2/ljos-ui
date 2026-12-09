@@ -365,3 +365,16 @@ Feature: WebSocket: a connection that both ends send messages on
         }
         """
       Then the property "open" of "root" becomes true within 3000 milliseconds
+
+    Scenario: Ljós's own module has the socket
+      Given the QML:
+        """ljos
+        import Ljos.Ui
+        import Ljos.Net
+        Item {
+          objectName: "root"
+          property bool open: ws.status === WebSocket.Open
+          WebSocket { id: ws; url: "$WS_SERVER/echo"; active: true }
+        }
+        """
+      Then the property "open" of "root" becomes true within 3000 milliseconds

@@ -1230,6 +1230,9 @@ module Ljos.Models
 		method setProperty
 		method clear
 
+module Ljos.Net
+	WebSocket QtWebSockets.WebSocket
+
 module Ljos.Platform
 	NotificationPermission Ljos.Platform.NotificationPermission
 	type Ljos.Platform.NotificationPermission NotificationPermission
