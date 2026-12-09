@@ -107,10 +107,7 @@ pub(crate) fn expand_formatted(
             }
             // A Qt Linguist translation shares `.ts` with TypeScript and is
             // left out.
-            out.extend(below.into_iter().filter(|f| {
-                std::fs::read_to_string(f)
-                    .map_or(true, |text| ljos_fmt::Kind::of_text(f, &text).is_some())
-            }));
+            out.extend(below.into_iter().filter(|f| !is_translation(f)));
         } else if ljos_fmt::Kind::of_path(&path).is_some() {
             out.push(path);
         } else {
@@ -122,6 +119,23 @@ pub(crate) fn expand_formatted(
     out.sort();
     out.dedup();
     Ok(out)
+}
+
+/// Whether `path` is a Qt Linguist translation: a `.ts` file that starts
+/// with `<`. Only the head of a `.ts` file is read; the rest are known by
+/// their extension.
+fn is_translation(path: &std::path::Path) -> bool {
+    use std::io::Read as _;
+    if path.extension().is_none_or(|e| e != "ts") {
+        return false;
+    }
+    let mut head = Vec::new();
+    let read = std::fs::File::open(path).and_then(|f| f.take(512).read_to_end(&mut head));
+    if read.is_err() {
+        // Kept, so that formatting it says why it cannot be read.
+        return false;
+    }
+    ljos_fmt::Kind::of_text(path, &String::from_utf8_lossy(&head)).is_none()
 }
 
 /// The files `qml_check` and `qml_lint` read for `paths`: QML files and

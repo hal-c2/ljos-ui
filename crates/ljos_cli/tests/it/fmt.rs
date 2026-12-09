@@ -174,3 +174,37 @@ fn standard_input_is_laid_out_to_standard_output() {
     assert_eq!(err, "<stdin>:4:1: error: Unexpected token\n");
     assert_eq!(status, 2);
 }
+
+#[test]
+fn standard_input_is_laid_out_as_the_kind_given() {
+    let module = "export function clamp(v: number): number {\n        return Math.max(v, 0)\n}\n";
+    let tidy = "export function clamp(v: number): number {\n    return Math.max(v, 0)\n}\n";
+    for kind in ["lts", "ts", ".lts"] {
+        let (out, err, status) = piped(&["--as", kind, "-"], module);
+        assert_eq!((out.as_str(), err.as_str(), status), (tidy, "", 0), "--as {kind}");
+    }
+    // As QML, the default, a module does not parse.
+    let (out, _, status) = piped(&["-"], module);
+    assert_eq!((out.as_str(), status), ("", 2));
+    let (_, err, status) = piped(&["--as", "js", "-"], module);
+    assert!(err.contains("`js` is not one of qml, ljos, lts, ts"), "{err}");
+    assert_eq!(status, 2);
+}
+
+#[test]
+fn a_translation_named_on_its_own_is_said_to_be_skipped() {
+    let dir = tempfile::tempdir().unwrap();
+    let translation = "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n<TS version=\"2.1\"></TS>\n";
+    write(dir.path(), "i18n/app_is.ts", translation);
+    let (out, err, status) = fmt(dir.path(), &["i18n/app_is.ts"]);
+    assert_eq!(out, "0 files, 0 formatted\n");
+    assert_eq!(
+        err,
+        "i18n/app_is.ts: skipped: a Qt Linguist translation, not a module\n"
+    );
+    assert_eq!(status, 0);
+    // Found by a walk, it is passed over quietly.
+    let (out, err, status) = fmt(dir.path(), &["i18n"]);
+    assert_eq!((out.as_str(), err.as_str(), status), ("0 files, 0 formatted\n", "", 0));
+    assert_eq!(read(dir.path(), "i18n/app_is.ts"), translation);
+}
