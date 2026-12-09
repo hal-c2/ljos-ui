@@ -413,8 +413,8 @@ Feature: Ljós's controls as Basic draws them: the module Ljos.Controls.Basic
       Given the file "Styled.qml":
         """qml
         import QtQuick
-        import QtQuick.Controls.Material
-        Button { text: "Save"; Material.accent: Material.Teal }
+        import QtQuick.Controls.Universal
+        Button { text: "Save"; Universal.accent: Universal.Teal }
         """
       And the file "Named.qml":
         """qml
@@ -426,7 +426,7 @@ Feature: Ljós's controls as Basic draws them: the module Ljos.Controls.Basic
       Then the command prints:
         """
         kept ./Named.qml:2:1: it imports `QtQuick.Controls`, which is the Fusion style where it runs, and Ljos.Controls.Basic is Basic
-        kept ./Styled.qml:2:1: it imports `QtQuick.Controls.Material`, which is not lowered yet
+        kept ./Styled.qml:2:1: it imports `QtQuick.Controls.Universal`, which is not lowered yet
         2 files, 0 lowered, 2 kept
         """
 
