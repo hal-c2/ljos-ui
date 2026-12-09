@@ -184,14 +184,16 @@ impl Subdir {
             Kind::Fixed => self.size == size,
             Kind::Scalable => (self.min..=self.max).contains(&size),
             Kind::Threshold => (self.size.saturating_sub(self.threshold)
-                ..=self.size + self.threshold)
+                ..=self.size.saturating_add(self.threshold))
                 .contains(&size),
         }
     }
 
     /// The specification's DirectorySizeDistance, for a scale of 1. For a
     /// Threshold directory it is the distance from the sizes within the
-    /// threshold, which DirectoryMatchesSize takes as its own.
+    /// threshold, which DirectoryMatchesSize takes as its own. The sizes
+    /// come from an `index.theme`, so a huge one saturates rather than
+    /// overflows: it is just far away.
     fn distance(&self, size: u32) -> u32 {
         let outside = |low: u32, high: u32| {
             if size < low {
@@ -201,11 +203,18 @@ impl Subdir {
             }
         };
         match self.kind {
-            Kind::Fixed => (self.size * self.scale).abs_diff(size),
-            Kind::Scalable => outside(self.min * self.scale, self.max * self.scale),
+            Kind::Fixed => self.size.saturating_mul(self.scale).abs_diff(size),
+            Kind::Scalable => outside(
+                self.min.saturating_mul(self.scale),
+                self.max.saturating_mul(self.scale),
+            ),
             Kind::Threshold => outside(
-                self.size.saturating_sub(self.threshold) * self.scale,
-                (self.size + self.threshold) * self.scale,
+                self.size
+                    .saturating_sub(self.threshold)
+                    .saturating_mul(self.scale),
+                self.size
+                    .saturating_add(self.threshold)
+                    .saturating_mul(self.scale),
             ),
         }
     }
@@ -222,7 +231,9 @@ impl Index {
     /// Reads an `index.theme`: the `[Icon Theme]` group's `Inherits`,
     /// `Directories` and `ScaledDirectories`, then each directory's group.
     /// A directory with no `Size` is left out, as the specification makes
-    /// it required.
+    /// it required, and so is one whose path would leave the theme's
+    /// directory (absolute, or with `..` in it), as a theme or icon name
+    /// that would is none.
     fn parse(text: &str) -> Index {
         let mut groups: HashMap<&str, HashMap<&str, &str>> = HashMap::new();
         let mut group = None;
@@ -261,6 +272,7 @@ impl Index {
         let subdirs = dirs
             .into_iter()
             .filter(|d| seen.insert(d.clone()))
+            .filter(|d| within_theme(d))
             .filter_map(|path| {
                 let keys = groups.get(path.as_str())?;
                 let number = |key: &str| keys.get(key).and_then(|v| v.parse::<u32>().ok());
@@ -286,6 +298,17 @@ impl Index {
             subdirs,
         }
     }
+}
+
+/// Whether a subdirectory path from an `index.theme` stays inside the
+/// theme's directory once joined onto it: relative, and only names (no
+/// `..`, no root, no `.`).
+fn within_theme(path: &str) -> bool {
+    let path = Path::new(path);
+    path.components().next().is_some()
+        && path
+            .components()
+            .all(|c| matches!(c, std::path::Component::Normal(_)))
 }
 
 /// Finds icons by name in one theme and what it falls back to.
@@ -457,6 +480,38 @@ mod tests {
             (Kind::Threshold, 2, 2)
         );
         assert_eq!(Index::parse("[Other]\nInherits=x\n"), Index::default());
+    }
+
+    #[test]
+    fn a_directory_that_would_leave_the_theme_is_left_out() {
+        let index = Index::parse(
+            "[Icon Theme]\nDirectories=../../etc,/usr/share/icons/x,a/../../b,ok/apps,./here\n\
+             [../../etc]\nSize=16\n[/usr/share/icons/x]\nSize=16\n[a/../../b]\nSize=16\n\
+             [ok/apps]\nSize=16\n[./here]\nSize=16\n",
+        );
+        let dirs: Vec<_> = index.subdirs.iter().map(|s| s.path.as_str()).collect();
+        assert_eq!(dirs, ["ok/apps"]);
+    }
+
+    #[test]
+    fn huge_sizes_from_an_index_saturate() {
+        let index = Index::parse(
+            "[Icon Theme]\nDirectories=f,s,t\n\
+             [f]\nSize=4294967295\nScale=4294967295\nType=Fixed\n\
+             [s]\nSize=16\nMinSize=4294967295\nMaxSize=4294967295\nScale=2\nType=Scalable\n\
+             [t]\nSize=4294967295\nThreshold=1\nScale=3\n",
+        );
+        assert_eq!(index.subdirs.len(), 3);
+        for subdir in &index.subdirs {
+            assert!(!subdir.matches(16), "{subdir:?}");
+            assert_eq!(subdir.distance(16), u32::MAX - 16, "{subdir:?}");
+        }
+        let wide = Subdir {
+            threshold: u32::MAX,
+            ..subdir(Kind::Threshold, u32::MAX, 0, 0)
+        };
+        assert!(wide.matches(16) && wide.matches(u32::MAX));
+        assert_eq!(wide.distance(16), 0);
     }
 
     #[test]
