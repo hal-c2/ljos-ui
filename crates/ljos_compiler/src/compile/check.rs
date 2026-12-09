@@ -43,6 +43,7 @@ use ljos_front::{
     scope::{CHANGES, handled, is_group},
     types::{Kind as QKind, Types},
 };
+use ljos_ir::files::Dialect;
 use ljos_syntax::{
     GetSpan, Span,
     ast::{LjosBindingValue, LjosDocument, LjosMember, LjosObject},
@@ -506,6 +507,35 @@ impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
         self.arena.intern(Kind::Object(o))
     }
 
+    /// `ty`, or `undefined` too where it is the type of an object property
+    /// the `.ljos` file `file` declares with no value and does not require:
+    /// such a property holds no object until one is given it, and reads
+    /// `undefined` (Ljós's API has no `null`). A value type (`font`,
+    /// `point`) always holds one, and so does a `.qml` file's, which is
+    /// Qt's `null` instead.
+    fn unset(&mut self, ty: Ty, file: &str, has_value: bool, required: bool) -> Ty {
+        if has_value || required || self.c.project.dialect(file) != Dialect::Ljos {
+            return ty;
+        }
+        if self.holds_an_object(ty) {
+            self.arena.or(ty, Ty::UNDEFINED)
+        } else {
+            ty
+        }
+    }
+
+    /// Whether `ty` is an object type that holds a reference, which may
+    /// be none: not a value type (`font`, `point`), which always holds one.
+    fn holds_an_object(&self, ty: Ty) -> bool {
+        let Kind::Object(o) = *self.arena.kind(ty) else {
+            return false;
+        };
+        match &self.objs[o as usize] {
+            Obj::Native(native) => !self.c.types.oracle.is_value(*native),
+            Obj::Component(_) | Obj::Instance(_) => true,
+        }
+    }
+
     /// The enum a native type of the name is, where it only holds enums,
     /// one of its own name (`ColorScheme`, `MotionPreference`:
     /// docs/DIALECT.md §4.3.1), so `scheme: ColorScheme` takes
@@ -831,6 +861,12 @@ impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
                             });
                         }
                         let ty = self.written(&declaration.type_name, declaration.is_list, &types);
+                        let ty = self.unset(
+                            ty,
+                            &key.file,
+                            declaration.has_value,
+                            shape.required.iter().any(|required| required == name),
+                        );
                         let written =
                             super::declared_name(&declaration.type_name, declaration.is_list);
                         return Some(Own {
@@ -1099,11 +1135,18 @@ impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
             } else {
                 one
             };
+            // A `.ljos` file gives an object property `undefined` to empty
+            // it, as Ljós's API has no `null` (docs/DIALECT.md §4.23): an
+            // unset object property it declares is `undefined`, and goes
+            // where Qt's object properties are.
+            let empties = !property.is_list
+                && self.c.project.dialect(self.c.key) == Dialect::Ljos
+                && self.holds_an_object(one);
             return Some(Own {
                 ty,
                 written,
                 property: true,
-                resets: property.has_reset,
+                resets: property.has_reset || empties,
             });
         }
         if let Some(names) = oracle.signal(ty, name) {
@@ -1298,7 +1341,14 @@ impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
                         } else {
                             let types = self.c.types;
                             self.check_written(&written, &types, type_name.name.span);
-                            self.written(&written, type_name.is_list, &types)
+                            let ty = self.written(&written, type_name.is_list, &types);
+                            let file = self.c.key;
+                            self.unset(
+                                ty,
+                                file,
+                                declaration.value.is_some(),
+                                declaration.is_required,
+                            )
                         };
                         let written = super::declared_name(&written, type_name.is_list);
                         self.own.insert(

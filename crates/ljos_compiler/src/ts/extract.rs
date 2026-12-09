@@ -202,6 +202,7 @@ pub fn extract(
         namespaces: Vec::new(),
         tasks: HashMap::new(),
         kept: crate::compile::parents::kept_children(&parsed.document.root, &tree, &types),
+        ljos_file: project.dialect(key) == ljos_ir::files::Dialect::Ljos,
     };
     // A module the file imports is imported as it is named, so that its
     // values and its types are TypeScript's to check. The names are known
@@ -306,6 +307,9 @@ struct Writer<'w, 'a, 'p> {
     /// The objects written straight inside an item that keeps its
     /// children, with that item: what their `parent` reads as.
     kept: HashMap<usize, usize>,
+    /// The file is a `.ljos` file, whose object properties declared with no
+    /// value may hold none (`undefined`), as the checker types them.
+    ljos_file: bool,
 }
 
 impl<'a> Writer<'_, 'a, '_> {
@@ -491,7 +495,16 @@ impl<'a> Writer<'_, 'a, '_> {
                 }
                 LjosMember::Property(property) => {
                     let name = property.name.name.to_string();
-                    let ty = self.declared_type(property.type_name.as_ref());
+                    let mut ty = self.declared_type(property.type_name.as_ref());
+                    if self.ljos_file
+                        && property.value.is_none()
+                        && !property.is_required
+                        && property.type_name.as_ref().is_some_and(|written| {
+                            !written.is_list && self.api.names_object(&written.name.to_string())
+                        })
+                    {
+                        ty.push_str(" | undefined");
+                    }
                     let at = self.at(property.span.start);
                     declared
                         .properties
