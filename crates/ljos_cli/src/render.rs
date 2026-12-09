@@ -654,6 +654,19 @@ mod tests {
     }
 
     fn render_at(dir: &Path, entry: &str, scale: f32) -> (anyhow::Result<()>, Notes, PathBuf) {
+        render_with(dir, entry, scale, false)
+    }
+
+    fn render_on(dir: &Path, entry: &str, network: bool) -> (anyhow::Result<()>, Notes, PathBuf) {
+        render_with(dir, entry, 1.0, network)
+    }
+
+    fn render_with(
+        dir: &Path,
+        entry: &str,
+        scale: f32,
+        network: bool,
+    ) -> (anyhow::Result<()>, Notes, PathBuf) {
         let out = dir.join(format!("out-{scale}.png"));
         let r = Render {
             dir: dir.to_owned(),
@@ -665,7 +678,7 @@ mod tests {
             example: None,
             now: None,
             system_fonts: false,
-            network: false,
+            network,
             without_window_colour: false,
             theme: None,
             compat: Compat::Keep,
@@ -884,6 +897,48 @@ mod tests {
                 );
             }
         }
+    }
+
+    /// A scene whose colour says whether its socket was refused as having
+    /// no network, and a listener it connects to.
+    fn socket_project() -> (tempfile::TempDir, std::net::TcpListener) {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        listener.set_nonblocking(true).unwrap();
+        let url = format!("ws://{}/", listener.local_addr().unwrap());
+        let dir = project(&[(
+            "Main.qml",
+            &format!(
+                "import QtQuick\nimport QtWebSockets\nRectangle {{ id: root; width: 40; height: 30; color: \"red\"\n  WebSocket {{ url: \"{url}\"; active: true\n    onErrorStringChanged: if (errorString.indexOf(\"no network\") >= 0) root.color = \"#00ff00\" }}\n}}\n"
+            ),
+        )]);
+        (dir, listener)
+    }
+
+    #[test]
+    fn without_network_a_socket_fails_as_having_none_and_connects_nowhere() {
+        let (dir, listener) = socket_project();
+        let (result, _, out) = render_on(dir.path(), "Main.qml", false);
+        result.unwrap();
+        let image = ljos_render::RgbaImage::from_png(&std::fs::read(out).unwrap()).unwrap();
+        assert_eq!(&image.data[(15 * 40 + 20) * 4..][..4], [0, 255, 0, 255]);
+        assert_eq!(
+            listener.accept().map(|_| ()).map_err(|e| e.kind()),
+            Err(std::io::ErrorKind::WouldBlock),
+            "no connection should reach the listener"
+        );
+    }
+
+    #[test]
+    fn with_network_a_socket_connects() {
+        let (dir, listener) = socket_project();
+        let (result, _, out) = render_on(dir.path(), "Main.qml", true);
+        result.unwrap();
+        assert!(
+            listener.accept().is_ok(),
+            "the socket should reach the listener"
+        );
+        let image = ljos_render::RgbaImage::from_png(&std::fs::read(out).unwrap()).unwrap();
+        assert_eq!(&image.data[(15 * 40 + 20) * 4..][..4], [255, 0, 0, 255]);
     }
 
     #[test]
