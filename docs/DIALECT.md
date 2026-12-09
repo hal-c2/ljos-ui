@@ -237,7 +237,7 @@ are quoted side by side below:
 | `Ljos.Core` | `Timer`, `Component`, `Connections`, `Binding`, `Clock`, `Instant`, `Locale`, `App`, `Random`, value types (§4.3) | `QtQml`, the `Qt` namespace |
 | `Ljos.Design` | `Theme` roles: colour, space, type, radius, motion (§4.12) | `palette`, `Material.*`, hand-rolled `Style` singletons |
 | `Ljos.Platform` | `StandardPaths`, notifications (`NotificationPermission`, built) | `Qt.labs.platform`, `QtCore.StandardPaths` |
-| `Ljos.Media` | `MediaPlayer`, `AudioOutput`, `VideoOutput`, `Video`, `SoundEffect`, `Camera`, `CaptureSession` and the rest of Qt's media types, under their own names | `QtMultimedia` |
+| `Ljos.Media` | of Qt's media types, under their own names: `MediaPlayer`, `AudioOutput`, `AudioInput`, `AudioDevice`, `VideoOutput`, `Video`, `VideoSink`, `SoundEffect`, `Camera`, `CameraDevice`, `CaptureSession`, `MediaDevices`, `MediaMetaData`; not yet `MediaRecorder`, `ImageCapture`, `ScreenCapture`, `WindowCapture`, whose files keep importing `QtMultimedia` | `QtMultimedia` |
 | `Ljos.Net` | `WebSocket` (`requestedSubprotocols`, `ping`, the change signals' values) | `QtWebSockets` |
 | `Ljos.Blocks` | functional blocks and shells (ADR 0003) | (Ljós's own, already built) |
 
