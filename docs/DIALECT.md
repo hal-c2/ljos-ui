@@ -21,6 +21,9 @@
 - **Worker (2026-12-05):** `Worker` in `Ljos.Core` runs a typed module on
   a thread of its own, and the checker types its messages from the
   module (§4.28). Built.
+- **Ljos.Mcp (2026-12-09):** `McpTool` and `McpResource`, an
+  application's own MCP tools, whose schemas the checker writes from the
+  types on `call` (§4.29). Built; blocks and consent next.
 - **Decision record:** [ADR 0004](adr/0004-compat-lowering-before-the-ir.md)
   (compat is a lowering pass in front of a Qt-agnostic IR).
 - **Inputs:** [ARCHITECTURE.md](ARCHITECTURE.md) (which wins over this
@@ -3811,7 +3814,7 @@ Column {                                     }
   `Text`). There is no way to drop one module of the three: a file that
   wants that imports the other two.
 - **Ljós's other modules** (`Ljos.Controls`, `Ljos.Models`, `Ljos.Design`,
-  `Ljos.Platform`, `Ljos.Blocks`) are imported, so a file says which
+  `Ljos.Platform`, `Ljos.Blocks`, `Ljos.Mcp`) are imported, so a file says which
   style it draws and which effects it may have.
 
 **The formatter and Studio.** `ljos fmt` never adds or removes an import:
@@ -4467,6 +4470,50 @@ Not built yet:
   `ljos check` on the module without its file) does not know it is a
   worker module, so the global `postMessage` is reported unknown there.
   A check of the file that names it is right.
+
+### 4.29 `Ljos.Mcp`: an application's own tools, typed by their `call`
+
+Built 2026-12-09 (#1169). An application says what an agent may do with
+it with `McpTool { name; description; call }` and
+`McpResource { uri; name; description; mimeType; read }`, served by the
+inspector when the application is started with `app` (ARCHITECTURE.md
+§19.8). The types written on `call` are the tool's MCP schemas: the
+checker turns the type of its first parameter into `inputSchema` and the
+type it returns, a promise's value for an `async` one, into
+`outputSchema`, and the compiler writes both on the object as JSON text.
+
+```ts
+call: (args: { title: string; note?: string }): { title: string; length: number } => …
+```
+
+is offered as taking
+
+```json
+{"type": "object", "properties": {"title": {"type": "string"}, "note": {"type": "string"}},
+ "required": ["title"], "additionalProperties": false}
+```
+
+- A record is an object whose optional fields are left out of
+  `required`, closed with `additionalProperties: false`; an array is
+  `items`, a `Record<string, T>` is `additionalProperties: T`, a literal
+  is a `const`, a union of strings is an `enum` and another union is
+  `anyOf`. `undefined` in a union is dropped: a field that may be left
+  out is optional instead.
+- MCP's structured content is an object, so a `call` that returns
+  something else (`boolean`, `string[]`) is offered as
+  `{ value: T }` and answers that way.
+- A `call` with no parameter, or one typed as something other than an
+  object, takes any object; one that returns `void` has no
+  `outputSchema`.
+- A schema written by hand (`inputSchema: '{"type": "object"}'`) is the
+  author's, and the checker leaves it alone.
+
+DECISION: the handler is the function property `call`, not an `onCall`
+signal: a signal handler has no answer to give (as `Task.run`, §4.19).
+
+Not built yet: a `call` given to a component built on `McpTool`, rather
+than on the `McpTool` itself, gets no schemas and takes any object; a
+tool's `///` doc comment is not yet its description (§4.26).
 
 ## 5. The checker
 
