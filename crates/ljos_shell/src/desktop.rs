@@ -1678,6 +1678,10 @@ impl<M: Send + 'static> Desktop<M> {
             app.record_startup(ljos_dev::mcp::StartupStep::FirstFrame, self.began.elapsed());
         }
         show_when_drawn(host, surface, &mut slot.activate, screens_stale);
+        // Said here, not when the state is next read: a first
+        // `onFrameSwapped` that hides the window removes its surface
+        // before then, and the application would never count as shown.
+        self.shown_once = true;
         slot.swapped = swapped;
         if ahead {
             slot.drawn_ahead(Instant::now(), true, None);
@@ -1992,12 +1996,11 @@ impl<M: Send + 'static> Desktop<M> {
         }
     }
 
-    fn application_state(&mut self) -> ApplicationState {
+    fn application_state(&self) -> ApplicationState {
         let shown = self
             .slots
             .iter()
             .any(|s| s.surface.as_ref().is_some_and(|s| s.shown));
-        self.shown_once |= shown;
         match self.app_state {
             _ if !shown && self.shown_once => ApplicationState::Hidden,
             AppState::Active => ApplicationState::Active,
