@@ -50,7 +50,8 @@ const MESSAGE_COST: usize = 64;
 
 /// Bytes of the server's handshake response read before it is given up
 /// on: a server that never ends its headers would otherwise grow the
-/// buffer without end. tungstenite's own client allows as much.
+/// buffer without end. tungstenite's own client allows as much. Each read
+/// asks for no more than the room left, so the head never passes it.
 const HANDSHAKE_BUDGET: usize = 64 << 10;
 
 /// What the Engine thread hands a connection.
@@ -290,17 +291,23 @@ async fn handshake(request: Request, mut io: Box<dyn Io>) -> tungstenite::Result
     io.write_all(&bytes).await?;
     io.flush().await?;
     let mut head = Vec::with_capacity(4096);
+    let mut chunk = [0; 4096];
     let (used, response) = loop {
         if let Some(parsed) = Response::try_parse(&head)? {
             break parsed;
         }
-        if head.len() > HANDSHAKE_BUDGET {
+        let room = HANDSHAKE_BUDGET - head.len();
+        if room == 0 {
             return Err(tungstenite::Error::AttackAttempt);
         }
-        head.reserve(4096);
-        if io.read_buf(&mut head).await? == 0 {
+        // Not read_buf: it fills all the Vec's spare capacity, which
+        // doubles, so one read could carry the head well past the budget.
+        let want = room.min(chunk.len());
+        let read = io.read(&mut chunk[..want]).await?;
+        if read == 0 {
             return Err(ProtocolError::HandshakeIncomplete.into());
         }
+        head.extend_from_slice(&chunk[..read]);
     };
     // Frames the server sent right behind its response.
     let tail = head.split_off(used);
@@ -531,8 +538,8 @@ mod tests {
     use tokio::time::Instant;
 
     use super::{
-        CLOSE_WAIT, Deliver, Event, OUTBOX_BUDGET, Out, Pings, Refused, open, outbox, pump, tls,
-        trusting,
+        CLOSE_WAIT, Deliver, Event, HANDSHAKE_BUDGET, OUTBOX_BUDGET, Out, Pings, Refused,
+        handshake, open, outbox, pump, tls, trusting,
     };
 
     /// A certificate authority, and a certificate it signed for `localhost`.
@@ -785,6 +792,68 @@ mod tests {
             .err()
             .unwrap();
         assert!(why.contains("SubProtocol"), "{why}");
+    }
+
+    /// A server that starts its response and never ends its headers, and
+    /// hands over as much of them as each read asks for. How many bytes
+    /// it has handed over.
+    struct EndlessHeaders(Arc<std::sync::atomic::AtomicUsize>);
+
+    impl tokio::io::AsyncRead for EndlessHeaders {
+        fn poll_read(
+            self: std::pin::Pin<&mut Self>,
+            _: &mut std::task::Context<'_>,
+            buf: &mut tokio::io::ReadBuf<'_>,
+        ) -> std::task::Poll<std::io::Result<()>> {
+            const START: &[u8] = b"HTTP/1.1 101 Switching Protocols\r\nX: ";
+            let given = self.0.load(Ordering::Relaxed);
+            let bytes: Vec<u8> = (given..given + buf.remaining())
+                .map(|i| START.get(i).copied().unwrap_or(b'x'))
+                .collect();
+            buf.put_slice(&bytes);
+            self.0.fetch_add(bytes.len(), Ordering::Relaxed);
+            std::task::Poll::Ready(Ok(()))
+        }
+    }
+
+    impl tokio::io::AsyncWrite for EndlessHeaders {
+        fn poll_write(
+            self: std::pin::Pin<&mut Self>,
+            _: &mut std::task::Context<'_>,
+            buf: &[u8],
+        ) -> std::task::Poll<std::io::Result<usize>> {
+            std::task::Poll::Ready(Ok(buf.len()))
+        }
+
+        fn poll_flush(
+            self: std::pin::Pin<&mut Self>,
+            _: &mut std::task::Context<'_>,
+        ) -> std::task::Poll<std::io::Result<()>> {
+            std::task::Poll::Ready(Ok(()))
+        }
+
+        fn poll_shutdown(
+            self: std::pin::Pin<&mut Self>,
+            _: &mut std::task::Context<'_>,
+        ) -> std::task::Poll<std::io::Result<()>> {
+            std::task::Poll::Ready(Ok(()))
+        }
+    }
+
+    #[tokio::test]
+    async fn a_response_whose_headers_never_end_is_read_no_further_than_the_budget() {
+        use tokio_tungstenite::tungstenite::client::IntoClientRequest;
+        let given = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let request = "ws://127.0.0.1/".into_client_request().unwrap();
+        let ended = handshake(request, Box::new(EndlessHeaders(Arc::clone(&given)))).await;
+        assert!(
+            matches!(
+                ended,
+                Err(tokio_tungstenite::tungstenite::Error::AttackAttempt)
+            ),
+            "the handshake should be given up on"
+        );
+        assert_eq!(given.load(Ordering::Relaxed), HANDSHAKE_BUDGET);
     }
 
     fn quiet() -> (UiInbox<Job>, UiHandle<Job>, Deliver) {
