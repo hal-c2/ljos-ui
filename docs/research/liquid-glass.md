@@ -249,8 +249,14 @@ light beyond the edge spilling in (`spill`, `spillWidth`): 0.66 of it over
 (`spillWidthFor`); Tinted takes 0.6 light over 0.29, as its wider frost
 already carries the edge's light in, and 1 dark over half the side (`spillFor`),
 so it reads 24 at the edge to 1 forty in over light and 34 to 7 over
-dark against Apple's 26 to 1 and 37 to 7 (fitted on the 150-point glass
-only). Its rim
+dark against Apple's 26 to 1 and 37 to 7. Clear's band grows with the
+glass (Mac round 10): none at a shorter side of 44 or less, 0.168 of
+the side light and 0.8 dark at 150, a line between (`heftFor`). Small
+dark glass read best with no band at all (Apple's 64 × 24 and 168 × 44
+pills 2.92 → 2.29 and 1.71 → 1.37, the dark container 2.24 → 1.67),
+while beside the dark 200 × 150 glass white still lifts it 5 levels 50
+points in, which a band of 0.469 had already let go (edge 1.41 →
+1.28). Its rim
 is a 1 px line on the top and bottom edges only, +57 levels at the edge
 pixel, which the styles draw with `rimWidth` 1, `lightAngle` -90 and
 `rimOpposite` 1. On top of it the outline's one device pixel (half a
@@ -969,8 +975,10 @@ and notify API, per platform).
    pixels 11 and 4 too bright (§10.4). With the spike taken out, 0.66 over
    0.24 of the side (36 points) fits it: 38.4, 35.1, 32.8, 28.5, 20.3,
    13.3, 8.6 and 1.8, and 4.4 levels off every pixel at the edge. Light
-   Tinted keeps 0.29, which round 5 did not fault. Still open: the spill
-   on other sizes, and the lens past 44.
+   Tinted keeps 0.29, which round 5 did not fault. Mac round 10 measured
+   the spill on the sizes and container scenes too: under Clear it grows
+   with the glass, none up to a shorter side of 44 (above). Still open:
+   the lens past 44.
 3. Dispersion: present on small controls or only on large ones? To
    measure: the same scene, the R−B offset at the rim.
 4. Rim: the light direction, its width, and whether it moves with the

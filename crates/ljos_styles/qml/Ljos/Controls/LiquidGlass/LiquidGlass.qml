@@ -209,8 +209,13 @@ QtObject {
     // Round 9's frost tail (blurTailFor) carries part of it: the spill
     // is 0.7 of round 5's under Clear, 0.85 under Tinted, its band as
     // much shorter, and it brings the edge's light, not its hue.
-    // DECISION: the band scales with the shorter side, 0.168 of it light
-    // and 0.469 dark; only the 150-point glass was measured.
+    // Clear's band grows with the glass (heftFor): none at a shorter side
+    // of 44, 0.168 of the side light and 0.8 dark at 150 (Mac round 10).
+    // A button's light stays at its rim: Apple's dark 64 x 24 and
+    // 168 x 44 glass read best with none (2.92 to 2.29, 1.71 to 1.37),
+    // the dark container 2.24 to 1.67, while white beside the dark
+    // 200 x 150 glass carries further in than round 9's 0.469 took it
+    // (37 levels 50 points in, where Ljós read 33; edge 1.41 to 1.28).
     readonly property real spillLight: 0.462
     readonly property real spillDark: 0.2625
     // Tinted glass lets more of it in under its thicker fill: Apple's
@@ -228,7 +233,9 @@ QtObject {
     }
     function spillWidthFor(width: real, height: real, dark: bool, tint: real): real {
         const t = glass.along(glass.curvesFor(dark).spill, tint)
-        return Math.min(width, height) * (dark ? glass.lerp(0.469, 0.425, t) : glass.lerp(0.168, 0.2465, t))
+        const h = glass.heftFor(width, height)
+        return Math.min(width, height) * (dark ? glass.lerp(glass.lerp(0, 0.8, h), 0.425, t)
+                                               : glass.lerp(glass.lerp(0, 0.168, h), 0.2465, t))
     }
 
     // DECISION: the research gives the medium tier's shadow blur and

@@ -404,10 +404,11 @@ Feature: Liquid Glass in the macOS and iOS styles
       # 12 points at 0.75 in and 1.4 at 6.75, under a 24-point one 3.25 at
       # 1.75; a band of 0.25 of the side up to 12, bending by -1.23 of it,
       # fits both and the container's capsule ends at 2x (Mac round 9).
-      # The light beyond the edge spills 0.168 of the side in over light
-      # glass and 0.469 over dark, fitted on a 150-point glass with the
-      # frost's tail (Mac round 9); Tinted spills over 0.2465 of the side
-      # in light and 0.425 of it in dark.
+      # The light beyond the edge spills in over Clear glass as far as the
+      # glass is large (heftFor): none at a shorter side of 44, 0.168 of
+      # the side over light glass and 0.8 over dark at 150 (Mac round 10);
+      # Tinted spills over 0.2465 of the side in light and 0.425 of it in
+      # dark, whatever its size.
       Given the QML:
         """qml
         import QtQuick
@@ -431,9 +432,10 @@ Feature: Liquid Glass in the macOS and iOS styles
 
       Examples:
         | width | height | edge  | lensing | light | dark  | tintedLight | tinted |
-        | 64    | 24     | 6     | -7.38   | 4.03  | 11.26 | 5.92        | 10.2   |
-        | 168   | 44     | 11    | -13.53  | 7.39  | 20.64 | 10.85       | 18.7   |
-        | 200   | 150    | 12    | -14.76  | 25.2  | 70.35 | 36.98       | 63.75  |
+        | 64    | 24     | 6     | -7.38   | 0     | 0     | 5.92        | 10.2   |
+        | 168   | 44     | 11    | -13.53  | 0     | 0     | 10.85       | 18.7   |
+        | 72    | 72     | 12    | -14.76  | 3.19  | 15.21 | 17.75       | 30.6   |
+        | 200   | 150    | 12    | -14.76  | 25.2  | 120   | 36.98       | 63.75  |
 
     Scenario Outline: Light glass's rim spike is dimmer and reaches further than dark's
       # Apple's left edge at 2x, levels over the body on the three

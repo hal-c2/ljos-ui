@@ -126,7 +126,10 @@ BackdropEffect {
     // shows inside it (§10.2), the part of it the frost's tail does not
     // already carry. `.clear` lets none in.
     spill: variant ? 0 : darkMaterial ? at(0.2625, 0.85, spillCurve) : at(0.462, 0.51, spillCurve)
-    spillWidth: side * (darkMaterial ? at(0.469, 0.425, spillCurve) : at(0.168, 0.2465, spillCurve))
+    // LiquidGlass.spillWidthFor: Clear's reach grows with the glass, none
+    // at a shorter side of 44 (a button's light stays at its rim).
+    spillWidth: side * (darkMaterial ? at(bySize(0, 0.8), 0.425, spillCurve)
+                                     : at(bySize(0, 0.168), 0.2465, spillCurve))
     dispersion: match (tier) {
         when "small": 0;
         when "medium": 0;
