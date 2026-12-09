@@ -871,7 +871,19 @@ fn declared_schemes(metadata: &serde_json::Value) -> anyhow::Result<Vec<String>>
 fn own_sources(metadata: &serde_json::Value, package_dir: &Path) -> anyhow::Result<Option<Own>> {
     let android = &metadata["ljos"]["android"];
     let dir = match &android["dir"] {
-        serde_json::Value::Null => return Ok(None),
+        // A `namespace` or `dependencies` with no `dir` is a forgotten or
+        // misspelt `dir`: without one there is no module to give them to.
+        serde_json::Value::Null => {
+            if let Some(key) = ["namespace", "dependencies"]
+                .into_iter()
+                .find(|key| !android[*key].is_null())
+            {
+                bail!(
+                    "[package.metadata.ljos.android] {key} is for the application's own sources: set dir to their directory"
+                );
+            }
+            return Ok(None);
+        }
         serde_json::Value::String(dir) => package_dir.join(dir),
         _ => bail!("[package.metadata.ljos.android] dir is a directory's path"),
     };
@@ -1163,6 +1175,15 @@ impl Build {
             prop.push(java);
             gradle.arg(prop);
         }
+        // Gradle reads a relative path against the `app` module, deep in the
+        // target directory; the person who set it meant where they ran us.
+        if let Some(keystore) = std::env::var_os("LJOS_ANDROID_KEYSTORE") {
+            let cwd = std::env::current_dir().context("reading the working directory")?;
+            gradle.env(
+                "LJOS_ANDROID_KEYSTORE",
+                absolute_from(&cwd, keystore.as_ref()),
+            );
+        }
         gradle.args(&self.gradle_args).arg(task);
         status(&mut gradle, "gradle")?;
         let kind = if self.release { "release" } else { "debug" };
@@ -1373,6 +1394,15 @@ fn tool(name: &str, in_sdk: &str) -> anyhow::Result<PathBuf> {
 }
 
 /// Gradle: `GRADLE`, else on `PATH`.
+/// `path` as it is if it is absolute, else read against `cwd`.
+fn absolute_from(cwd: &Path, path: &Path) -> PathBuf {
+    if path.is_absolute() {
+        path.to_owned()
+    } else {
+        cwd.join(path)
+    }
+}
+
 fn gradle() -> anyhow::Result<PathBuf> {
     if let Some(g) = std::env::var_os("GRADLE").filter(|g| !g.is_empty()) {
         return Ok(PathBuf::from(g));
@@ -1746,10 +1776,25 @@ mod tests {
             serde_json::json!({"dir": "android", "namespace": "org.example.1app"}),
             serde_json::json!({"dir": "android", "dependencies": ["push"]}),
             serde_json::json!({"dir": "android", "dependencies": ["a:b:\")\nevil(\""]}),
+            serde_json::json!({"namespace": "org.example.app"}),
+            serde_json::json!({"dependencies": ["org.example:push:1.0"]}),
         ] {
             let meta = serde_json::json!({"ljos": {"android": bad}});
             assert!(own_sources(&meta, dir.path()).is_err(), "{meta}");
         }
+    }
+
+    #[test]
+    fn a_relative_keystore_is_read_where_the_command_ran() {
+        let cwd = Path::new("/home/me/app");
+        assert_eq!(
+            absolute_from(cwd, Path::new("keys/release.jks")),
+            Path::new("/home/me/app/keys/release.jks")
+        );
+        assert_eq!(
+            absolute_from(cwd, Path::new("/keys/release.jks")),
+            Path::new("/keys/release.jks")
+        );
     }
 
     #[test]
