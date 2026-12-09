@@ -147,10 +147,13 @@ fn close(e: &Engine, me: ObjectId) {
     }
 }
 
-/// `me` is closed. Qt 6.11: what was negotiated is forgotten first.
-fn closed(e: &Engine, me: ObjectId) {
+/// `me` is closed. Qt 6.11: what was negotiated is forgotten first. A
+/// handler of that which opened the socket again keeps what it opened.
+fn closed(e: &Engine, hub: &Hub, me: ObjectId) {
     let _ = e.set_internal(me, WebSocket::NEGOTIATED_SUBPROTOCOL, String::new());
-    let _ = e.set_internal(me, WebSocket::STATUS, status::CLOSED);
+    if !reopened(hub, me) {
+        let _ = e.set_internal(me, WebSocket::STATUS, status::CLOSED);
+    }
 }
 
 fn arrived(e: &Engine, me: ObjectId, generation: u64, event: Event) {
@@ -192,7 +195,7 @@ fn arrived(e: &Engine, me: ObjectId, generation: u64, event: Event) {
                 let _ = e.set_internal(me, WebSocket::STATUS, status::CLOSING);
             }
             if !reopened(&hub, me) {
-                closed(e, me);
+                closed(e, &hub, me);
             }
         }
         Event::Failed(why) => {
@@ -209,7 +212,7 @@ fn arrived(e: &Engine, me: ObjectId, generation: u64, event: Event) {
                 let _ = e.set_internal(me, WebSocket::ERROR_STRING, String::new());
             }
             if !reopened(&hub, me) {
-                closed(e, me);
+                closed(e, &hub, me);
             }
         }
     }

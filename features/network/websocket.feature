@@ -270,6 +270,28 @@ Feature: WebSocket: a connection that both ends send messages on
       When the method "sendTextMessage" of "ws" is called with "bye"
       Then the property "seen" of "ws" becomes "Closing Closed " within 3000 milliseconds
 
+    # What a handler that opens the socket again while it closes sees is
+    # Ljós's own, as for a failed connection below: nothing said after the
+    # handler undoes what it opened.
+    @ljos-only
+    Scenario: A handler of the forgotten subprotocol that opens another url keeps the socket opening
+      Given the QML:
+        """qml
+        import QtQuick
+        import QtWebSockets
+        WebSocket {
+          id: ws; objectName: "ws"; url: "$WS_SERVER/echo"; active: true
+          requestedSubprotocols: ["v1.echo"]
+          property bool open: status === WebSocket.Open
+          property string seen: ""
+          onStatusChanged: seen += ["Connecting", "Open", "Closing", "Closed", "Error"][status] + " "
+          onNegotiatedSubprotocolChanged: if (negotiatedSubprotocol === "" && seen.indexOf("Closing") >= 0) ws.url = "$WS_SERVER/echo?again"
+        }
+        """
+      Then the property "open" of "ws" becomes true within 3000 milliseconds
+      When the method "sendTextMessage" of "ws" is called with "bye"
+      Then the property "seen" of "ws" becomes "Connecting Open Closing Connecting Open " within 3000 milliseconds
+
   Rule: A socket that cannot open says why, then is closed
 
     @qt-parity
