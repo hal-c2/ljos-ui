@@ -75,5 +75,10 @@ ljos_quick = { path = "../ljos_quick" }
 ljos_render = { path = "../ljos_render", default-features = false }
 ljos_test = { path = "../ljos_test" }
 
+# file_access's tests make a named pipe with the call, which iOS has
+# where it has no `mkfifo` program to run.
+[target.'cfg(unix)'.dev-dependencies]
+libc.workspace = true
+
 [lints]
 workspace = true
