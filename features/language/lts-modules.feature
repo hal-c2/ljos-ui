@@ -650,6 +650,32 @@ Feature: `.lts` modules hold the new syntax, and `.ts` modules stay TypeScript
       ljos: 1 errors
       """
 
+  Scenario: A script that imports one from outside the checked directory leaves its importer an error that names both
+    Given the file "b.lts":
+      """ts
+      export function b(): string { return "b" }
+      """
+    And the file "app/a.lts":
+      """ts
+      import { b } from "../b.lts"
+      export function a(): string { return b() }
+      """
+    And the file "app/Main.ljos":
+      """ljos
+      import Ljos.Ui
+      import * as A from "a.lts"
+      Item { Text { text: A.a() } }
+      """
+    When the files in "app" are checked
+    Then the check reports:
+      """
+      Main.ljos:2:7: error: the script "a.lts" is unavailable: "a.lts" imports "../b.lts", which is outside the project's directory, and only the files below that directory are read; move it in, or check and run the directory that holds both [script-unavailable]
+      a.lts:1:25: error: the module "../b.lts" is unavailable: it is outside the project's directory, and only the files below that directory are read; move it in, or check and run the directory that holds both [script-unavailable]
+      a.lts:1:1: warning: no `tsconfig.json` extends `.ljos/tsconfig.base.json`, so stock TypeScript cannot resolve an import of `a.lts`; `ljos migrate` writes one [tsconfig-lts]
+      2 files, 2 errors, 1 warnings
+      ljos: 2 errors
+      """
+
   Scenario: A Worker's module outside the checked directory is an error that names it
     Given the file "w.lts":
       """ts
