@@ -17,8 +17,9 @@ ljos_platform = { path = "../ljos_platform" }
 # The inbox's sending end, to wait on it without a thread.
 ljos_runtime = { path = "../ljos_runtime" }
 # One thread for every connection, asleep in the kernel until a socket has
-# news: `net` for the sockets, `time` for the closing handshake's limit.
-tokio = { workspace = true, features = ["rt", "net", "time", "sync", "macros"] }
+# news: `net` for the sockets, `time` for the closing handshake's limit,
+# `io-util` for the opening handshake, made here.
+tokio = { workspace = true, features = ["rt", "net", "time", "sync", "macros", "io-util"] }
 tokio-tungstenite.workspace = true
 futures.workspace = true
 tokio-rustls.workspace = true
