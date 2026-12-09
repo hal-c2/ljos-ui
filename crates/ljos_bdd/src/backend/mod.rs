@@ -2075,6 +2075,15 @@ pub trait Probes: Backend {
         })
     }
 
+    /// What the accessibility bus (AT-SPI) sent the application since
+    /// [`Probes::count_wakes`]. Only a bus the scenario watches can say.
+    fn a11y_bus_sent(&mut self) -> Result<Vec<crate::wake_cause::Sent>> {
+        Err(BackendError::Unsupported {
+            backend: self.name(),
+            what: "watching the accessibility bus",
+        })
+    }
+
     /// Why the threads that [`Probes::wakes_counted`] names woke, other
     /// than those `skip` names, as far as can be told from outside the
     /// application. Asked only when a check failed.

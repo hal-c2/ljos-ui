@@ -125,6 +125,24 @@ fn bus_answered_within(w: &mut LjosWorld, within: u64) -> StepResult {
     })
 }
 
+/// The accessibility bus (AT-SPI) the desktop runs beside the session
+/// bus said nothing to the application: a still window has nothing to
+/// hear on it while no screen reader asks.
+#[then("the accessibility bus sent the application nothing since the wakes were counted")]
+fn a11y_bus_sent_nothing(w: &mut LjosWorld) -> StepResult {
+    w.each(|b| {
+        let sent = b.probes()?.a11y_bus_sent();
+        match sent {
+            Ok(sent) if sent.is_empty() => Ok(()),
+            Ok(sent) => Err(BackendError::Failed(crate::wake_cause::said_sent_on(
+                "accessibility bus",
+                &Ok(sent),
+            ))),
+            Err(e) => Err(e),
+        }
+    })
+}
+
 /// The threads a session bus wakes when it sends the application
 /// something: zbus's executor, which reads each connection's socket; the
 /// reactor of async-io, which runs on whichever thread waits on it (the

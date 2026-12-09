@@ -502,13 +502,19 @@ pub fn threads_woke(
 
 /// What the bus sent, in words for a check's failure.
 pub fn said_sent(sent: &Result<Vec<Sent>, String>) -> String {
+    said_sent_on("bus", sent)
+}
+
+/// [`said_sent`] of the bus called `bus` (`session bus`, `accessibility
+/// bus`).
+pub fn said_sent_on(bus: &str, sent: &Result<Vec<Sent>, String>) -> String {
     match sent {
-        Ok(sent) if sent.is_empty() => "the bus sent the application nothing".to_owned(),
+        Ok(sent) if sent.is_empty() => format!("the {bus} sent the application nothing"),
         Ok(sent) => {
             let each: Vec<String> = sent.iter().map(ToString::to_string).collect();
-            format!("the bus sent the application: {}", each.join("; "))
+            format!("the {bus} sent the application: {}", each.join("; "))
         }
-        Err(why) => format!("what the bus sent the application is not known: {why}"),
+        Err(why) => format!("what the {bus} sent the application is not known: {why}"),
     }
 }
 
