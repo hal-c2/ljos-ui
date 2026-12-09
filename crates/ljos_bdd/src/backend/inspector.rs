@@ -110,6 +110,18 @@ pub enum Ask {
     Rests,
     /// Fails if the accessibility tree is still kept up to date.
     TreeGivenBack,
+    /// The agent asks for the tools again, after the application has run
+    /// what was asked of it.
+    ListTools,
+}
+
+/// A tool as it was listed: what it says it does, takes and gives.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Described {
+    pub name: String,
+    pub description: String,
+    pub input_schema: Value,
+    pub output_schema: Option<Value>,
 }
 
 /// Why a request was refused.
@@ -157,6 +169,9 @@ pub struct Seen {
     /// The tools offered, in the order they were listed, each with its
     /// read-only mark (`None` when the server gave none).
     pub tools: Vec<(String, Option<bool>)>,
+    /// What each offered tool says of itself, where the server listed it
+    /// whole.
+    pub described: Vec<Described>,
     pub instructions: String,
     pub answer: Option<Answer>,
     pub client: Option<ClientAnswer>,
@@ -726,6 +741,55 @@ impl Seen {
             Ok(())
         } else {
             Err(format!("the agent is offered {offered:?}"))
+        }
+    }
+
+    fn described(&self, tool: &str) -> Result<&Described, String> {
+        self.described
+            .iter()
+            .find(|d| d.name == tool)
+            .ok_or_else(|| format!("no tool {tool:?} is offered: {:?}", self.tools))
+    }
+
+    /// # Errors
+    /// The tool is not offered, or its `inputSchema` is not `want`.
+    pub fn takes(&self, tool: &str, want: &Value) -> Result<(), String> {
+        let got = &self.described(tool)?.input_schema;
+        if got == want {
+            Ok(())
+        } else {
+            Err(format!("{tool:?} takes {got:#}"))
+        }
+    }
+
+    /// # Errors
+    /// The tool is not offered, or its `outputSchema` is not `want`.
+    pub fn answers_with(&self, tool: &str, want: &Value) -> Result<(), String> {
+        match &self.described(tool)?.output_schema {
+            Some(got) if got == want => Ok(()),
+            Some(got) => Err(format!("{tool:?} answers with {got:#}")),
+            None => Err(format!("{tool:?} has no outputSchema")),
+        }
+    }
+
+    /// # Errors
+    /// The tool is not offered, or says something else of itself.
+    pub fn described_as(&self, tool: &str, want: &str) -> Result<(), String> {
+        let got = &self.described(tool)?.description;
+        if got == want {
+            Ok(())
+        } else {
+            Err(format!("{tool:?} is described as {got:?}"))
+        }
+    }
+
+    /// # Errors
+    /// A tool is offered.
+    pub fn offered_none(&self) -> Result<(), String> {
+        if self.tools.is_empty() {
+            Ok(())
+        } else {
+            Err(format!("the agent is offered {:?}", self.tools))
         }
     }
 

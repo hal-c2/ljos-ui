@@ -21,7 +21,8 @@ use ljos_runtime::UiHandle;
 use serde_json::{Value, json};
 use tokio::sync::oneshot;
 
-use super::args::{self, Act, INSTRUCTIONS, Kind, Resource, SERVER_NAME};
+use super::app::{self, AppOffer};
+use super::args::{self, Act, App, INSTRUCTIONS, Kind, Resource, SERVER_NAME};
 use super::holders::Holders;
 use super::observe::{Mailboxes, Owners};
 use super::redact::SharedMasks;
@@ -103,6 +104,9 @@ pub struct InspectorSurface {
     marker: Arc<OnceLock<TurnMarker>>,
     /// The secret book's masks, for the mailboxes told here.
     masks: Arc<SharedMasks>,
+    /// What the application offers agents itself, as the UI thread last
+    /// published it.
+    app: Arc<AppOffer>,
 }
 
 impl fmt::Debug for InspectorSurface {
@@ -163,11 +167,12 @@ impl InspectorSurface {
         changes: Arc<ChangeFeed>,
         marker: Arc<OnceLock<TurnMarker>>,
         masks: Arc<SharedMasks>,
+        app: Arc<AppOffer>,
     ) -> Self {
         let release = handle.clone();
         let holders = Holders::new(move |holder| release_holder(&release, holder));
         InspectorSurface {
-            registry: args::registry(),
+            registry: args::registry().with_app(app.tools.clone()),
             handle,
             snapshots: Arc::new(AtomicUsize::new(0)),
             timeout,
@@ -176,6 +181,7 @@ impl InspectorSurface {
             holders,
             marker,
             masks,
+            app,
         }
     }
 
@@ -292,6 +298,14 @@ impl InspectorSurface {
     /// go there. What it answers is capped by [`McpSurface::call_tool`].
     async fn run(&self, name: &str, ctx: &CallCtx, args: Value, per_copy: usize) -> Answer {
         if !args::TOOLS.contains(&name) {
+            if let Some(def) = self
+                .registry
+                .app_tools()
+                .into_iter()
+                .find(|d| d.name == name)
+            {
+                return self.run_app(def, ctx, args, per_copy).await;
+            }
             // Says which tools there are.
             return args::parse(name, Value::Null).map(|_| ToolReply::from(Value::Null));
         }
@@ -440,6 +454,32 @@ impl InspectorSurface {
         }
         Ok(reply)
     }
+
+    /// Calls a tool the application offers: allowed, then held to its
+    /// schema, then asked of the UI thread.
+    async fn run_app(
+        &self,
+        def: ljos_mcp_core::ToolDef,
+        ctx: &CallCtx,
+        args: Value,
+        per_copy: usize,
+    ) -> Answer {
+        let name = &*def.name;
+        if !ctx.caps.contains(Cap::App) {
+            return Err(refusal(&format!("tool `{name}`"), Cap::App, ctx.caps));
+        }
+        // A call with no arguments is a call with none of them.
+        let args = match args {
+            Value::Null => json!({}),
+            args => args,
+        };
+        app::check(&def, &args)?;
+        let call = App::Call {
+            tool: name.to_string(),
+            args: args.to_string(),
+        };
+        self.ask(Kind::App(call), per_copy, ctx).await
+    }
 }
 
 impl McpSurface for InspectorSurface {
@@ -473,23 +513,52 @@ impl McpSurface for InspectorSurface {
     }
 
     fn resources(&self, ctx: &CallCtx) -> Vec<ResourceDef> {
-        if !ctx.caps.contains(Cap::Inspect) {
-            return Vec::new();
-        }
-        Resource::ALL
-            .into_iter()
-            .map(|r| ResourceDef {
+        let mut resources = Vec::new();
+        if ctx.caps.contains(Cap::Inspect) {
+            resources.extend(Resource::ALL.into_iter().map(|r| ResourceDef {
                 uri: r.uri().to_string(),
                 name: r.name().to_string(),
                 description: r.description().to_string(),
-                mime_type: r.mime(),
-            })
-            .collect()
+                mime_type: r.mime().into(),
+            }));
+        }
+        if ctx.caps.contains(Cap::App) {
+            // The inspector's own URIs are its: one the application also
+            // offers is not listed twice.
+            resources.extend(
+                self.app
+                    .resources()
+                    .iter()
+                    .filter(|r| Resource::of(&r.uri).is_none())
+                    .cloned(),
+            );
+        }
+        resources
     }
 
     fn read_resource_async<'a>(&'a self, uri: &'a str, ctx: &'a CallCtx) -> ResourceFuture<'a> {
         Box::pin(async move {
             let Some(resource) = Resource::of(uri) else {
+                if let Some(def) = self.app.resource(uri) {
+                    if !ctx.caps.contains(Cap::App) {
+                        return Err(refusal(&format!("resource `{uri}`"), Cap::App, ctx.caps));
+                    }
+                    let reply = self
+                        .ask(
+                            Kind::App(App::Read {
+                                uri: uri.to_string(),
+                            }),
+                            ljos_mcp_core::DEFAULT_RESULT_BYTES / 2,
+                            ctx,
+                        )
+                        .await?
+                        .capped(ljos_mcp_core::DEFAULT_RESULT_BYTES / 2);
+                    return Ok(vec![ResourceContent {
+                        uri: uri.to_string(),
+                        mime_type: def.mime_type,
+                        text: reply.text.unwrap_or_default(),
+                    }]);
+                }
                 let all: Vec<&str> = Resource::ALL.into_iter().map(Resource::uri).collect();
                 return Err(SurfaceError::not_found(format!(
                     "no resource `{uri}`. This inspector has: {}",
@@ -515,7 +584,7 @@ impl McpSurface for InspectorSurface {
             };
             Ok(vec![ResourceContent {
                 uri: uri.to_string(),
-                mime_type: resource.mime(),
+                mime_type: resource.mime().into(),
                 text,
             }])
         })
@@ -615,6 +684,7 @@ mod tests {
             ChangeFeed::new(),
             Arc::new(OnceLock::new()),
             Arc::new(SharedMasks::default()),
+            super::super::app::AppOffer::new(),
         );
         let ctx = CallCtx::new(CapSet::of([Cap::Inspect]));
         for args in [json!({ "kind": "mailbox" }), json!({})] {
@@ -666,6 +736,7 @@ mod tests {
             ChangeFeed::new(),
             Arc::new(OnceLock::new()),
             Arc::new(SharedMasks::default()),
+            super::super::app::AppOffer::new(),
         );
         let ctx = CallCtx::new(CapSet::of([Cap::Inspect]));
         let reply = surface
@@ -718,6 +789,7 @@ mod tests {
             ChangeFeed::new(),
             Arc::new(OnceLock::new()),
             Arc::new(SharedMasks::default()),
+            super::super::app::AppOffer::new(),
         );
         let ctx = CallCtx::new(CapSet::of([Cap::Inspect]));
         let args = json!({

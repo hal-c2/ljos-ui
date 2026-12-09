@@ -695,6 +695,39 @@ fn agent_offered(w: &mut LjosWorld, names: String) -> StepResult {
     inspector_seen(w, |s| s.offered(&names))
 }
 
+#[then("the agent is offered no tools")]
+fn agent_offered_none(w: &mut LjosWorld) -> StepResult {
+    inspector_seen(w, Seen::offered_none)
+}
+
+#[when("the agent lists the tools again")]
+fn agent_lists_tools(w: &mut LjosWorld) -> StepResult {
+    inspector_ask(w, Ask::ListTools)
+}
+
+/// A `json` doc string as the value it is.
+fn inspector_json(step: &Step) -> Result<Value, String> {
+    serde_json::from_str(&inspector_doc(step)?)
+        .map_err(|e| format!("the doc string is not JSON: {e}"))
+}
+
+#[then(regex = r#"^the tool "([^"]+)" takes:$"#)]
+fn tool_takes(w: &mut LjosWorld, tool: String, step: &Step) -> StepResult {
+    let want = inspector_json(step)?;
+    inspector_seen(w, |s| s.takes(&tool, &want))
+}
+
+#[then(regex = r#"^the tool "([^"]+)" answers with:$"#)]
+fn tool_answers_with(w: &mut LjosWorld, tool: String, step: &Step) -> StepResult {
+    let want = inspector_json(step)?;
+    inspector_seen(w, |s| s.answers_with(&tool, &want))
+}
+
+#[then(regex = r#"^the tool "([^"]+)" is described as "(.*)"$"#)]
+fn tool_described_as(w: &mut LjosWorld, tool: String, text: String) -> StepResult {
+    inspector_seen(w, |s| s.described_as(&tool, &unquoted(&text)))
+}
+
 #[then("every tool the agent is offered is marked read-only")]
 fn tools_read_only(w: &mut LjosWorld) -> StepResult {
     inspector_seen(w, Seen::all_read_only)

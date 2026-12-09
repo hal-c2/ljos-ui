@@ -49,6 +49,7 @@
 //! a field hold, the ones changed or cleared since too.
 
 mod act;
+mod app;
 mod args;
 mod audit;
 mod capture;
@@ -422,6 +423,8 @@ pub struct Inspector {
     wakes: wakes::Wakes,
     /// The engine's turn marker, shared with the surface.
     marker: Arc<OnceLock<ljos_engine::TurnMarker>>,
+    /// What the application offers agents itself, shared with the surface.
+    app: Arc<app::AppOffer>,
     /// Who asked the engine to profile bindings (`app_frames`' `bindings`).
     hot: hot::Hot,
     /// The components' instances sampled for `app_frames`' `growth`.
@@ -478,6 +481,7 @@ impl Inspector {
         let changes = ChangeFeed::new();
         let marker = Arc::new(OnceLock::new());
         let masks = Arc::new(redact::SharedMasks::default());
+        let app = app::AppOffer::new();
         let surface = Arc::new(InspectorSurface::new(
             handle,
             cfg.timeout,
@@ -485,6 +489,7 @@ impl Inspector {
             changes.clone(),
             marker.clone(),
             masks.clone(),
+            app.clone(),
         ));
         let traces = trace::TraceLog::new(changes.clone(), cfg.redact_all);
         let changes_for_models = changes.clone();
@@ -529,6 +534,7 @@ impl Inspector {
             timeline: timeline::Timeline::default(),
             wakes: wakes::Wakes::default(),
             marker,
+            app,
             hot: hot::Hot::default(),
             growth: growth::Growth::default(),
             edits: edits::Edits::default(),
@@ -856,6 +862,9 @@ impl Inspector {
             };
             let _ = self.marker.set(marker);
         }
+        // What the application offers agents is published before anything
+        // waits on it: a tool that came with this step is listed now.
+        self.app.publish(engine);
         let generation = engine.reload_generation();
         let Some((was, was_error)) = self.seen.as_mut() else {
             // The first look is the baseline: what happened before the
@@ -1297,6 +1306,13 @@ impl Inspector {
                     self.answer(engine, scene, clock, capture, part);
                 }
                 let _ = reply.send(Ok(ToolReply::from(json!({}))));
+                return;
+            }
+            Kind::App(call) => {
+                // What a call changes is the application's doing, as an
+                // act's is: a watch that follows it hears of it after.
+                self.changes.stirred();
+                app::answer_on_ui(engine, &self.app, call, reply);
                 return;
             }
             kind => kind,
@@ -1907,6 +1923,7 @@ fn needs_scene(kind: &Kind) -> bool {
         | Kind::Memory(_)
         | Kind::Routes(_)
         | Kind::Modules(_)
+        | Kind::App(_)
         | Kind::Release(_) => false,
         Kind::Objects(args) => objects::needs_scene(args),
         // A locator is found in what was looked at.
