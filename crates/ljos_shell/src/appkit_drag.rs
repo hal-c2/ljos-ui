@@ -27,7 +27,7 @@ use ljos_platform::drop_systems::appkit;
 use objc2::encode::{Encode, Encoding};
 use objc2::rc::Retained;
 use objc2::runtime::{AnyClass, AnyObject, Bool, Imp, ProtocolObject, Sel};
-use objc2::{MainThreadMarker, sel};
+use objc2::{MainThreadMarker, msg_send, sel};
 use objc2_app_kit::{NSDraggingInfo, NSPasteboard, NSView};
 use objc2_foundation::{NSArray, NSString, NSURL};
 
@@ -271,18 +271,30 @@ fn kinds(pasteboard: &NSPasteboard) -> Vec<String> {
 fn read(pasteboard: &NSPasteboard, kinds: &[String]) -> DragData {
     let mut formats: Vec<(String, Vec<u8>)> = Vec::new();
     for kind in kinds {
+        // A dynamic type is what AppKit makes of a MIME type no type
+        // declares, a custom format: the system says which.
+        let mime = if kind.starts_with("dyn.") {
+            mime_of_type(kind)
+        } else {
+            appkit::mime_of(kind).map(str::to_owned)
+        };
         // Two types of one MIME type (`public.url` beside
         // `public.file-url`) say the same; the first is read.
-        let Some(mime) = appkit::mime_of(kind).filter(|m| formats.iter().all(|(f, _)| f != m))
-        else {
+        let Some(mime) = mime.filter(|m| formats.iter().all(|(f, _)| f != m)) else {
             continue;
         };
         let name = NSString::from_str(kind);
         let bytes = if mime == "text/uri-list" {
+            // One address an item, a file's or another: Finder's files and
+            // a browser's link can be dragged together.
             let items = pasteboard.pasteboardItems().unwrap_or_default();
             let lines: Vec<String> = items
                 .iter()
-                .filter_map(|item| item.stringForType(&name))
+                .filter_map(|item| {
+                    ["public.file-url", "public.url"]
+                        .into_iter()
+                        .find_map(|k| item.stringForType(&NSString::from_str(k)))
+                })
                 .map(|s| s.to_string())
                 .collect();
             (!lines.is_empty()).then(|| appkit::uri_list(lines, path_url).into_bytes())
@@ -303,9 +315,152 @@ fn read(pasteboard: &NSPasteboard, kinds: &[String]) -> DragData {
     DragData::from_formats(formats)
 }
 
+/// The type a MIME type goes on a pasteboard as, `+[UTType
+/// typeWithMIMEType:]`: a declared one (`public.png`), else a dynamic
+/// one (`dyn.…`) that says the MIME type. AppKit writes nothing for a
+/// type that is not a type identifier, and a MIME type is not one.
+/// Through the runtime: AppKit loads UniformTypeIdentifiers itself.
+pub(crate) fn type_of_mime(mime: &str) -> Option<String> {
+    let class = AnyClass::get(c"UTType")?;
+    // SAFETY: `+typeWithMIMEType:` takes a string and returns a type or
+    // nil; `-identifier` a string.
+    let ty: Option<Retained<AnyObject>> =
+        unsafe { msg_send![class, typeWithMIMEType: &*NSString::from_str(mime)] };
+    let id: Retained<NSString> = unsafe { msg_send![&*ty?, identifier] };
+    Some(id.to_string())
+}
+
+/// The MIME type a pasteboard type says, `-[UTType preferredMIMEType]`:
+/// `None` for one that says none.
+fn mime_of_type(kind: &str) -> Option<String> {
+    let class = AnyClass::get(c"UTType")?;
+    // SAFETY: `+typeWithIdentifier:` takes a string and returns a type or
+    // nil; `-preferredMIMEType` a string or nil.
+    let ty: Option<Retained<AnyObject>> =
+        unsafe { msg_send![class, typeWithIdentifier: &*NSString::from_str(kind)] };
+    let mime: Option<Retained<NSString>> = unsafe { msg_send![&*ty?, preferredMIMEType] };
+    Some(mime?.to_string())
+}
+
 /// The path URL of a file reference URL, `-[NSURL filePathURL]`: `None`
 /// when it names no file that is there.
 fn path_url(reference: &str) -> Option<String> {
     let url = NSURL::URLWithString(&NSString::from_str(reference))?;
     Some(url.filePathURL()?.absoluteString()?.to_string())
+}
+
+/// What a drag carries in and out on a real pasteboard (a private one of
+/// the test's own, so nothing on the Mac changes), the part of a drag
+/// between applications that needs no pointer.
+#[cfg(test)]
+mod tests {
+    use objc2::runtime::ProtocolObject;
+    use objc2_app_kit::{NSPasteboard, NSPasteboardItem, NSPasteboardWriting};
+    use objc2_foundation::{NSArray, NSString, NSURL};
+
+    use super::{kinds, read};
+    use crate::appkit_drag_out::pasteboard_item;
+    use ljos_platform::DragData;
+    use ljos_platform::drop_systems::appkit;
+
+    /// A pasteboard of its own holding `items`, as a source puts them on
+    /// the drag pasteboard.
+    fn holding(
+        items: &[objc2::rc::Retained<NSPasteboardItem>],
+    ) -> objc2::rc::Retained<NSPasteboard> {
+        let pasteboard = NSPasteboard::pasteboardWithUniqueName();
+        pasteboard.clearContents();
+        let writers: Vec<&ProtocolObject<dyn NSPasteboardWriting>> = items
+            .iter()
+            .map(|i| ProtocolObject::from_ref(&**i))
+            .collect();
+        assert!(pasteboard.writeObjects(&NSArray::from_slice(&writers)));
+        pasteboard
+    }
+
+    fn item(kinds: &[(&str, &str)]) -> objc2::rc::Retained<NSPasteboardItem> {
+        let owned: Vec<(String, String)> = kinds
+            .iter()
+            .map(|(k, v)| ((*k).to_owned(), (*v).to_owned()))
+            .collect();
+        pasteboard_item(&owned)
+    }
+
+    fn taken(pasteboard: &NSPasteboard) -> DragData {
+        let read_back = read(pasteboard, &kinds(pasteboard));
+        // A unique pasteboard lasts until it is released.
+        // SAFETY: `-[NSPasteboard releaseGlobally]` takes nothing.
+        let () = unsafe { objc2::msg_send![pasteboard, releaseGlobally] };
+        read_back
+    }
+
+    #[test]
+    fn what_a_ljos_drag_carries_out_is_what_a_ljos_window_takes_in() {
+        let data = DragData {
+            urls: vec![
+                "file:///tmp/a%20b.txt".to_owned(),
+                "https://example.com/page?q=1".to_owned(),
+            ],
+            text: Some("héllo".to_owned()),
+            html: Some("<b>x</b>".to_owned()),
+            other: vec![("application/x-ljos-test".to_owned(), "payload".to_owned())],
+        };
+        let items: Vec<_> = appkit::items(&data)
+            .iter()
+            .map(|k| pasteboard_item(k))
+            .collect();
+        assert_eq!(taken(&holding(&items)), data);
+    }
+
+    #[test]
+    fn a_browsers_link_carries_its_address_and_text() {
+        // A link as a browser drags it: the address, its title, and the
+        // address again as text.
+        let pasteboard = holding(&[item(&[
+            ("public.url", "https://example.com/page"),
+            ("public.url-name", "Example"),
+            ("public.utf8-plain-text", "https://example.com/page"),
+        ])]);
+        let data = taken(&pasteboard);
+        assert_eq!(data.urls, vec!["https://example.com/page"]);
+        assert_eq!(data.text.as_deref(), Some("https://example.com/page"));
+        assert_eq!(
+            data.other,
+            vec![("public.url-name".to_owned(), "Example".to_owned())]
+        );
+    }
+
+    #[test]
+    fn finders_files_arrive_as_their_paths() {
+        // Finder drags each file as an item with a file reference URL.
+        let dir = tempfile::tempdir().expect("a directory");
+        let paths = [dir.path().join("one.txt"), dir.path().join("two words.txt")];
+        let items: Vec<_> = paths
+            .iter()
+            .map(|path| {
+                std::fs::write(path, "x").expect("a file");
+                let url = NSURL::fileURLWithPath(&NSString::from_str(&path.to_string_lossy()));
+                let reference = url
+                    .fileReferenceURL()
+                    .and_then(|r| r.absoluteString())
+                    .expect("a file reference URL")
+                    .to_string();
+                assert!(appkit::is_file_reference(&reference), "{reference}");
+                item(&[("public.file-url", &reference)])
+            })
+            .collect();
+        let data = taken(&holding(&items));
+        // The paths as the system names them: /var is /private/var.
+        let expected: Vec<String> = paths
+            .iter()
+            .map(|p| {
+                let real = std::fs::canonicalize(p).expect("the file");
+                NSURL::fileURLWithPath(&NSString::from_str(&real.to_string_lossy()))
+                    .absoluteString()
+                    .expect("its URL")
+                    .to_string()
+            })
+            .collect();
+        assert_eq!(data.urls, expected);
+    }
 }

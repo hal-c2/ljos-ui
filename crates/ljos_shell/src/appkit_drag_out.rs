@@ -169,10 +169,7 @@ impl Out {
         let dragged: Vec<Retained<NSDraggingItem>> = items
             .iter()
             .map(|kinds| {
-                let item = NSPasteboardItem::new();
-                for (kind, text) in kinds {
-                    item.setString_forType(&NSString::from_str(text), &NSString::from_str(kind));
-                }
+                let item = pasteboard_item(kinds);
                 let dragged = NSDraggingItem::initWithPasteboardWriter(
                     NSDraggingItem::alloc(),
                     ProtocolObject::from_ref(&*item),
@@ -217,4 +214,21 @@ impl Out {
         }
         ended
     }
+}
+
+/// One item of a drag out: each of its types as the string
+/// [`appkit::items`] gives it. A custom format, which goes as its MIME
+/// type, goes under the type the system gives that MIME type: AppKit
+/// writes nothing under a name that is not a type identifier.
+pub(crate) fn pasteboard_item(kinds: &[(String, String)]) -> Retained<NSPasteboardItem> {
+    let item = NSPasteboardItem::new();
+    for (kind, text) in kinds {
+        let kind = if kind.contains('/') {
+            crate::appkit_drag::type_of_mime(kind).unwrap_or_else(|| kind.clone())
+        } else {
+            kind.clone()
+        };
+        item.setString_forType(&NSString::from_str(text), &NSString::from_str(&kind));
+    }
+    item
 }
