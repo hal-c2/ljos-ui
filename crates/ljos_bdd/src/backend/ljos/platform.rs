@@ -574,4 +574,11 @@ impl Platform for LjosBackend {
     fn no_external_drops(&mut self) -> Result<()> {
         self.apply_or_queue(HostSetting::NoExternalDrops)
     }
+
+    fn backdrop_support(&mut self, blur: bool, glass: bool) -> Result<()> {
+        self.apply_or_queue(HostSetting::Backdrops(ljos_controls::BackdropSupport {
+            blur,
+            glass,
+        }))
+    }
 }

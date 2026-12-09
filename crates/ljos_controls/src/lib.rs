@@ -124,10 +124,10 @@ pub use tooltip::{ToolTip, ToolTipAttached};
 pub use tumbler::{Tumbler, TumblerAttached};
 pub use util::CATEGORY;
 pub use window::{
-    Application, ApplicationState, ApplicationWindow, CloseEvent, FRAMELESS, KIND_MASK, Modality,
-    ResizeEdges, STAYS_ON_BOTTOM, STAYS_ON_TOP, Screen, ScreenAttached, ScreenInfo, ScreenSpec,
-    Window, WindowBackdrop, WindowContainer, WindowRequest, WindowShow, WindowSpec, WindowSystem,
-    application_reopened, device_pixel_ratio, quit_on_last_window_closed,
+    Application, ApplicationState, ApplicationWindow, BackdropSupport, CloseEvent, FRAMELESS,
+    KIND_MASK, Modality, ResizeEdges, STAYS_ON_BOTTOM, STAYS_ON_TOP, Screen, ScreenAttached,
+    ScreenInfo, ScreenSpec, Window, WindowBackdrop, WindowContainer, WindowRequest, WindowShow,
+    WindowSpec, WindowSystem, application_reopened, device_pixel_ratio, quit_on_last_window_closed,
     set_application_arguments, set_quit_on_last_window_closed,
 };
 

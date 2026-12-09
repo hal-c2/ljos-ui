@@ -8712,6 +8712,7 @@ module QtQuick
 		prop modality Qt::WindowModality
 		prop visibility Visibility
 		prop backdrop Backdrop
+		prop effectiveBackdrop Backdrop readonly
 		prop active QtQml.bool named readonly
 		prop transientParent QtQml.QtObject named pointer
 		prop screen QtQml.QtObject named pointer readonly
@@ -8729,6 +8730,7 @@ module QtQuick
 		signal modalityChanged
 		signal visibilityChanged
 		signal backdropChanged
+		signal effectiveBackdropChanged
 		signal activeChanged
 		signal transientParentChanged
 		signal screenChanged
