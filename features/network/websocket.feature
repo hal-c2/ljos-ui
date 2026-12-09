@@ -384,6 +384,25 @@ Feature: WebSocket: a connection that both ends send messages on
         | sendBytes | 0    |
         | pingBytes |      |
 
+    # As for a failed connection above, what a handler that opens the
+    # socket sees here is Ljós's own.
+    @ljos-only
+    Scenario: A handler of the reason that makes the socket active keeps it opening
+      Given the QML:
+        """qml
+        import QtQuick
+        import QtWebSockets
+        WebSocket {
+          id: ws; objectName: "ws"; url: "$WS_SERVER/echo"
+          property string seen: ""
+          onStatusChanged: seen += ["Connecting", "Open", "Closing", "Closed", "Error"][status] + " "
+          onErrorStringChanged: if (errorString.length > 0) active = true
+          function sendText() { sendTextMessage("héllo") }
+        }
+        """
+      When the method "sendText" of "ws" is called
+      Then the property "seen" of "ws" becomes "Connecting Open " within 3000 milliseconds
+
   # Qt has no application lifecycle for a WebSocket to follow: it stays
   # connected while the application is hidden, until the system ends it.
   @ljos-only

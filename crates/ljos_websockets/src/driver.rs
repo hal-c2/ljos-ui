@@ -219,6 +219,11 @@ fn arrived(e: &Engine, me: ObjectId, generation: u64, event: Event) {
     }
 }
 
+/// Which connection `me` has, if any.
+fn generation_of(hub: &Hub, me: ObjectId) -> Option<u64> {
+    hub.socks.borrow().get(&me).map(|s| s.generation)
+}
+
 /// Whether a handler, told of a change, opened `me` again.
 fn reopened(hub: &Hub, me: ObjectId) -> bool {
     hub.socks.borrow().contains_key(&me)
@@ -240,8 +245,13 @@ fn send(e: &Engine, me: ObjectId, len: usize, out: Out) -> f64 {
             0.0
         }
         Err(Refused::Gone) => {
+            let before = generation_of(&hub, me);
             let _ = e.set_internal(me, WebSocket::ERROR_STRING, NOT_OPEN.to_owned());
-            let _ = e.set_internal(me, WebSocket::STATUS, status::ERROR);
+            // A handler of the reason that opened the socket keeps what it
+            // opened.
+            if generation_of(&hub, me) == before {
+                let _ = e.set_internal(me, WebSocket::STATUS, status::ERROR);
+            }
             0.0
         }
     }
