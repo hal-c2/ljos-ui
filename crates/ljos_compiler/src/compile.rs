@@ -51,11 +51,22 @@ pub fn compile_file<O: TypeOracle>(
     key: &str,
 ) -> Result<Compiled, Vec<Diagnostic>> {
     let mut compiled = compile_alone(project, key);
+    let diagnostics = match &mut compiled {
+        Ok(compiled) => &mut compiled.diagnostics,
+        Err(diagnostics) => diagnostics,
+    };
+    // A file of Ljós's API imports no Qt module, so a Qt type Ljós calls
+    // otherwise is fixed by writing Ljós's name, which the file is told.
+    if project.dialect(key) == Dialect::Ljos {
+        for d in diagnostics.iter_mut() {
+            if d.code == Code::UnknownType
+                && let Some(name) = ljos_name_of(&d.message)
+            {
+                d.message = format!("{}; Ljós calls this `{name}`", d.message);
+            }
+        }
+    }
     if let Some(note) = project.native_note() {
-        let diagnostics = match &mut compiled {
-            Ok(compiled) => &mut compiled.diagnostics,
-            Err(diagnostics) => diagnostics,
-        };
         for d in diagnostics {
             if matches!(d.code, Code::UnknownType | Code::UnresolvedName) {
                 d.message = format!("{}; {note}", d.message);
@@ -63,6 +74,21 @@ pub fn compile_file<O: TypeOracle>(
         }
     }
     compiled
+}
+
+/// Ljós's name for the Qt type an `unknown-type` message starts with
+/// (`` `HoverHandler` is not… ``, `` `Ui.MouseArea` is not… ``), as
+/// `ljos migrate` renames it. A name that is Ljós's for another type
+/// (`Drag`, Qt's attached drag and Ljós's DragHandler) is left alone: the
+/// file may well mean Ljós's.
+fn ljos_name_of(message: &str) -> Option<&'static str> {
+    let written = message.strip_prefix('`')?.split('`').next()?;
+    let name = written.rsplit('.').next()?;
+    let renames = qml_compat::type_renames;
+    if renames().any(|(_, new)| *new == name) {
+        return None;
+    }
+    renames().find(|(old, _)| *old == name).map(|(_, new)| *new)
 }
 
 /// What the file's extension says of what it is written in

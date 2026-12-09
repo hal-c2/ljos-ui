@@ -41,7 +41,7 @@ use std::collections::HashMap;
 use ljos_front::{
     Special, TypeOracle,
     project::Key,
-    scope::{CHANGES, handled, is_group},
+    scope::{CHANGES, alias_target, handled, is_group},
     types::{Kind as QKind, Types},
 };
 use ljos_ir::files::Dialect;
@@ -88,6 +88,7 @@ pub(super) fn document<'a, O: TypeOracle>(
         checker.tasks(&document.root, None);
         checker.workers(&document.root, None);
         checker.functions(&document.root, None);
+        checker.aliases();
         checker.object(&document.root);
         checker.read_all();
         (
@@ -327,6 +328,16 @@ struct Own {
     resets: bool,
 }
 
+/// `property alias name: id.path` of the object `owner`.
+struct Alias<'a> {
+    owner: usize,
+    name: &'a str,
+    id: &'a str,
+    /// The property path after the id, dotted; empty for an alias of the
+    /// object itself.
+    path: String,
+}
+
 pub(super) struct Checker<'c, 't, 'a, 'p, O: TypeOracle> {
     c: &'c Compiler<'t, 'a, 'p, O>,
     /// The text of what is walked: the file's, or a module's.
@@ -374,6 +385,12 @@ pub(super) struct Checker<'c, 't, 'a, 'p, O: TypeOracle> {
     assigned: Vec<Fact<'a>>,
     fns: Vec<FnCtx>,
     own: HashMap<(usize, &'a str), Own>,
+    /// The file's `property alias`es, typed once every member they may
+    /// name is declared.
+    aliases: Vec<Alias<'a>>,
+    /// The aliases of other components being followed, by component and
+    /// name.
+    following: Vec<(Key, String)>,
     /// The types `declare_states` gave the file's `state`s.
     states: Vec<Ty>,
     /// The element read by index last: what it gives may be undefined.
@@ -444,6 +461,8 @@ impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
             assigned: Vec::new(),
             fns: Vec::new(),
             own: HashMap::new(),
+            aliases: Vec::new(),
+            following: Vec::new(),
             states: Vec::new(),
             indexed: None,
             pattern_name: None,
@@ -792,7 +811,7 @@ impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
             && self
                 .own
                 .get(&(index, property))
-                .is_some_and(|own| own.written.is_some())
+                .is_some_and(|own| own.property)
         {
             let ty = self.signal_ty(Vec::new());
             return Some(Own {
@@ -804,6 +823,80 @@ impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
         }
         let kind = self.c.tree.objects[index].kind.clone()?;
         self.kind_member(&kind, name)
+    }
+
+    /// Gives each `property alias` of the file its target's type, now that
+    /// every member is declared. An alias may name another alias, so the
+    /// round goes again while one changes; there are no more rounds than
+    /// aliases, as a chain is no longer than they are.
+    fn aliases(&mut self) {
+        let aliases = std::mem::take(&mut self.aliases);
+        for _ in 0..aliases.len() {
+            let mut changed = false;
+            for alias in &aliases {
+                let Some(own) = self.alias_own(alias) else {
+                    continue;
+                };
+                let key = (alias.owner, alias.name);
+                if self
+                    .own
+                    .get(&key)
+                    .is_none_or(|was| was.ty != own.ty || was.written != own.written)
+                {
+                    self.own.insert(key, own);
+                    changed = true;
+                }
+            }
+            if !changed {
+                break;
+            }
+        }
+        self.aliases = aliases;
+    }
+
+    /// What `alias` is: the object its id names in sight of its owner, or
+    /// that object's member along its path. None where either is not found,
+    /// which leaves it let by.
+    fn alias_own(&mut self, alias: &Alias<'a>) -> Option<Own> {
+        let tree = self.c.tree;
+        let mut context = Some(tree.objects[alias.owner].context);
+        let target = loop {
+            let at = context?;
+            if let Some(target) = tree.id_in(at, alias.id) {
+                break target;
+            }
+            context = tree.contexts[at].outer;
+        };
+        let o = self.obj(Obj::Instance(target));
+        let ty = self.arena.intern(Kind::Object(o));
+        self.member_along(
+            Own {
+                ty,
+                written: None,
+                property: true,
+                resets: false,
+            },
+            alias.path.split('.').filter(|name| !name.is_empty()),
+        )
+    }
+
+    /// The member reached from `own` along `path`, as an alias names it: a
+    /// property, whatever it is on its own object.
+    fn member_along<'n>(
+        &mut self,
+        mut own: Own,
+        path: impl IntoIterator<Item = &'n str>,
+    ) -> Option<Own> {
+        for name in path {
+            let Kind::Object(o) = *self.arena.kind(own.ty) else {
+                return None;
+            };
+            own = self.object_member(o, name)?;
+        }
+        Some(Own {
+            property: true,
+            ..own
+        })
     }
 
     /// What a script reads as `name` of the object `index`: its member,
@@ -865,12 +958,37 @@ impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
                     let types = Types::new(front, &self.c.project.oracle, &key.file);
                     if let Some(declaration) = shape.properties.get(name) {
                         if declaration.alias.is_some() || declaration.type_name == "alias" {
-                            return Some(Own {
+                            // The type of the object it names, as its file
+                            // writes it, and the property along the path;
+                            // let by where either is not found.
+                            let target = declaration.alias.as_ref().and_then(|(ty, path)| {
+                                let parts: Vec<&str> = ty.iter().map(String::as_str).collect();
+                                Some((types.find(&parts)?.kind, path))
+                            });
+                            let let_by = Own {
                                 ty: Ty::ERROR,
                                 written: None,
                                 property: true,
                                 resets: false,
-                            });
+                            };
+                            // An alias that reaches itself (`alias x:
+                            // root.x`) is let by, not followed for ever.
+                            let this = (key.clone(), name.to_owned());
+                            let Some((target, path)) = target else {
+                                return Some(let_by);
+                            };
+                            if self.following.contains(&this) {
+                                return Some(let_by);
+                            }
+                            self.following.push(this);
+                            let ty = self.object_ty(&target);
+                            let own = Own {
+                                ty,
+                                ..let_by.clone()
+                            };
+                            let own = self.member_along(own, path.iter().map(String::as_str));
+                            self.following.pop();
+                            return Some(own.unwrap_or(let_by));
                         }
                         let ty = self.written(&declaration.type_name, declaration.is_list, &types);
                         let ty = self.unset(
@@ -1331,8 +1449,18 @@ impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
                         let written = type_name.name.to_string();
                         let name = declaration.name.name.as_str();
                         let ty = if written == "alias" {
-                            // DECISION: an alias is let by: its type is its
-                            // target's, which the compiler resolves.
+                            // Its type is its target's, which `aliases`
+                            // gives it once the target is declared; until
+                            // then, and where the target is not found, it
+                            // is let by.
+                            if let Some((id, path)) = alias_target(declaration) {
+                                self.aliases.push(Alias {
+                                    owner: index,
+                                    name,
+                                    id,
+                                    path,
+                                });
+                            }
                             Ty::ERROR
                         } else if matches!(plain(&written), "var" | "variant") {
                             self.untyped(name, "write `property unknown` or a type", type_name.span)

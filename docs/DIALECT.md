@@ -264,6 +264,13 @@ DECISION: the types keep their names, but for `QtObject`, which is
 `Qt.point` and the others, since a constructor and the global it replaces
 must say the same thing.
 
+A `.ljos` file that writes a Qt type Ljós calls otherwise is told Ljós's
+name with its `unknown-type`: `` `HoverHandler` is not a type of anything
+the file imports; Ljós calls this `Hover` ``. The names are the ones
+`ljos migrate` writes (`qml_compat::type_renames`), so every renamed type
+gets the hint, and a Qt name that is Ljós's for another type (`Drag`) gets
+none.
+
 DECISION: the views are `Ljos.Ui`'s, as they are `QtQuick`'s, and the
 models are `Ljos.Models`'. A view's keys and its `enter`/`exit` are the
 view's (§4.15), so `Ljos.Models` holds no view. `Ljos.Models` is
