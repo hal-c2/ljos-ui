@@ -250,7 +250,8 @@ fn lacking(
         named: &mut Vec<(&'a str, usize)>,
         own: &mut Vec<&'a str>,
     ) {
-        if let Some(name) = object.type_name.as_simple() {
+        // A file of components alone has a root with no type name.
+        if let Some(name) = object.type_name.as_simple().filter(|name| !name.is_empty()) {
             named.push((name, object.span.start as usize));
         }
         for member in &object.members {
@@ -1312,6 +1313,14 @@ mod tests {
         assert!(matches!(
             qt_imports(held, &qml_compat::no_locals),
             QtImports::Lacks { ref name, .. } if name == "MediaRecorder"
+        ));
+        // A file of components has no root type to lack.
+        assert!(matches!(
+            qt_imports(
+                "import Ljos.Ui\nimport QtMultimedia\nexport component Tile: Item { MediaPlayer { } }\n",
+                &qml_compat::no_locals
+            ),
+            QtImports::Lowered { .. }
         ));
     }
 
