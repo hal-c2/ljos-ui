@@ -5290,6 +5290,51 @@ mod tests {
         platform.promises().iter().find(|p| p.busy).map(|p| p.since)
     }
 
+    /// A new page of the main frame is asked for the script's answer; the
+    /// log says so of one that has none, and nothing of one that has it.
+    #[test]
+    fn a_page_that_began_without_the_asking_script_is_logged() {
+        let engine = Engine::new();
+        let geometry = Geometry {
+            width: 200.0,
+            height: 100.0,
+            scale: 1.0,
+        };
+        let sink = Sink::new(&engine, ObjectId::default());
+        let shared = Shared::new(Keep::Always, sink, geometry, 1.0);
+        Shared::lock(&shared.dev).main_frame = Some("F1".to_owned());
+        let created = |id: i64| {
+            json!({ "context": {
+                "id": id,
+                "origin": "http://a.example",
+                "name": "",
+                "auxData": { "frameId": "F1", "isDefault": true },
+            } })
+        };
+        dev_event(&shared, "Runtime.executionContextCreated", &created(3));
+        let with = Shared::lock(&shared.dev).next_id;
+        dev_event(&shared, "Runtime.executionContextCreated", &created(4));
+        let without = Shared::lock(&shared.dev).next_id;
+        assert_ne!(with, without, "each page is asked");
+        dev_result(
+            &shared,
+            with,
+            true,
+            json!({ "result": { "type": "string", "value": "function" } }),
+        );
+        assert_eq!(shared.sink.notes(), Vec::<String>::new());
+        dev_result(
+            &shared,
+            without,
+            true,
+            json!({ "result": { "type": "string", "value": "undefined" } }),
+        );
+        assert_eq!(
+            shared.sink.notes(),
+            [without_asking_script("http://a.example")]
+        );
+    }
+
     #[test]
     fn what_every_page_gets_refused_is_logged_and_what_is_done_is_not() {
         let engine = Engine::new();
