@@ -1,0 +1,25 @@
+[package]
+name = "ljos_packages"
+description = "Packages an application installs while it runs: the zip format, its manifest, safe unpacking, versioned folders, a current pointer and rollback"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+serde = { workspace = true, features = ["std"] }
+serde_json.workspace = true
+thiserror = { workspace = true, features = ["std"] }
+semver.workspace = true
+zip.workspace = true
+# flate2's pure Rust back end: the zip is inflated by miniz_oxide, as the
+# rest of the workspace inflates.
+flate2.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
+
+[lints]
+workspace = true

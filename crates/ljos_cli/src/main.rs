@@ -31,6 +31,7 @@ mod i18n;
 mod lsp;
 mod migrate;
 mod observe;
+mod package;
 mod parent;
 mod render;
 mod run;
@@ -147,6 +148,13 @@ enum Command {
         #[command(subcommand)]
         command: design::DesignCommand,
     },
+    /// Zipped packages an application installs while it runs: `pack`
+    /// makes one, `inspect` reads one, `install`, `list`, `rollback` and
+    /// `remove` do what the application's installer does.
+    Package {
+        #[command(subcommand)]
+        command: package::PackageCommand,
+    },
     /// What `ljos bench` starts an application through.
     #[cfg(target_os = "linux")]
     #[command(hide = true)]
@@ -224,6 +232,7 @@ fn run() -> anyhow::Result<()> {
             status => exit(status),
         },
         Command::Android { command } => android::run(command),
+        Command::Package { command } => package::run(command),
         Command::Check(check) => check.run(),
         Command::Types(types) => types.run(),
         Command::Lsp => match lsp::run()? {
