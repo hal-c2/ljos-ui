@@ -79,6 +79,7 @@ fn hear(connect: Connect, post: &Post, held: &Mutex<Held>) {
             if let Some(value) = setting(&value) {
                 desktop.set(&namespace, &key, &value);
                 font(post, &namespace, &key, &value);
+                icon_theme(post, &namespace, &key, &value);
             }
         }
     }
@@ -105,6 +106,19 @@ fn hear(connect: Connect, post: &Post, held: &Mutex<Held>) {
             super::report(post, desktop.prefs());
         }
         font(post, &namespace, &key, &value);
+        icon_theme(post, &namespace, &key, &value);
+    }
+}
+
+/// The icon theme the desktop names is the one `icon.name` is looked up
+/// in: on a display, where the shell installed the desktop's theme.
+fn icon_theme(post: &Post, namespace: &str, key: &str, value: &SettingValue) {
+    if let Some(name) = DesktopSettings::icon_theme_of(namespace, key, value) {
+        post.send(move |e| {
+            if ljos_controls::has_xdg_icon_theme(e) {
+                ljos_controls::set_xdg_icon_theme_name(e, &name);
+            }
+        });
     }
 }
 
