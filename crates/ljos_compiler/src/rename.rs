@@ -1178,15 +1178,15 @@ mod tests {
                 edits: 2
             }
         );
-        let wave = "import Ljos.Ui\nimport QtQuick as Q\nItem { Q.AnchorAnimation { } }\n";
+        let wave = "import Ljos.Ui\nimport QtQuick as Q\nItem { Q.SpriteSequence { } }\n";
         assert_eq!(
             qt_imports(wave, &qml_compat::no_locals),
             QtImports::Aliased {
-                why: "it names `Q.AnchorAnimation`, which is not lowered yet: Ljós's API has no \
-                      AnchorAnimation yet; until it is, a `.qml` file of Qt's API of its own \
+                why: "it names `Q.SpriteSequence`, which is not lowered yet: Ljós's API has no \
+                      SpriteSequence yet; until it is, a `.qml` file of Qt's API of its own \
                       can hold it, for this file to name"
                     .to_owned(),
-                at: wave.find("Q.AnchorAnimation").unwrap()
+                at: wave.find("Q.SpriteSequence").unwrap()
             }
         );
     }
