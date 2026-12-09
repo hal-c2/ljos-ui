@@ -96,7 +96,10 @@ fn open(e: &Engine, hub: &Hub, me: ObjectId, url: String) {
     hub.generation.set(generation);
     let deliver: net::Deliver =
         Arc::new(move |e: &Engine, event| arrived(e, me, generation, event));
-    let connection = net::connect(url.clone(), Platform::of(e).handle(), deliver);
+    let protocols = e
+        .with(me, |w: &WebSocket| w.requested_subprotocols.clone())
+        .unwrap_or_default();
+    let connection = net::connect(url.clone(), protocols, Platform::of(e).handle(), deliver);
     hub.socks.borrow_mut().insert(
         me,
         Sock {
@@ -144,17 +147,27 @@ fn close(e: &Engine, me: ObjectId) {
     }
 }
 
+/// `me` is closed. Qt 6.11: what was negotiated is forgotten first.
+fn closed(e: &Engine, me: ObjectId) {
+    let _ = e.set_internal(me, WebSocket::NEGOTIATED_SUBPROTOCOL, String::new());
+    let _ = e.set_internal(me, WebSocket::STATUS, status::CLOSED);
+}
+
 fn arrived(e: &Engine, me: ObjectId, generation: u64, event: Event) {
     let hub = hub(e);
     if !current(&hub, me, generation) {
         return;
     }
     match event {
-        Event::Opened => {
+        Event::Opened(protocol) => {
             if let Some(s) = hub.socks.borrow_mut().get_mut(&me) {
                 s.open = true;
             }
             let _ = e.set_internal(me, WebSocket::STATUS, status::OPEN);
+            // Qt 6.11: open, then what was negotiated.
+            if current(&hub, me, generation) {
+                let _ = e.set_internal(me, WebSocket::NEGOTIATED_SUBPROTOCOL, protocol);
+            }
         }
         Event::Text(text) => {
             let _ = e.emit_by_name(me, "textMessageReceived", &[Value::from(text.as_str())]);
@@ -162,6 +175,11 @@ fn arrived(e: &Engine, me: ObjectId, generation: u64, event: Event) {
         Event::Binary(bytes) => {
             if let Some(buffer) = e.js_array_buffer(bytes) {
                 let _ = e.emit_by_name(me, "binaryMessageReceived", &[buffer]);
+            }
+        }
+        Event::Pong(took, payload) => {
+            if let Some(buffer) = e.js_array_buffer(payload) {
+                let _ = e.emit_by_name(me, "pong", &[Value::from(took), buffer]);
             }
         }
         Event::Closed => {
@@ -174,7 +192,7 @@ fn arrived(e: &Engine, me: ObjectId, generation: u64, event: Event) {
                 let _ = e.set_internal(me, WebSocket::STATUS, status::CLOSING);
             }
             if !reopened(&hub, me) {
-                let _ = e.set_internal(me, WebSocket::STATUS, status::CLOSED);
+                closed(e, me);
             }
         }
         Event::Failed(why) => {
@@ -191,7 +209,7 @@ fn arrived(e: &Engine, me: ObjectId, generation: u64, event: Event) {
                 let _ = e.set_internal(me, WebSocket::ERROR_STRING, String::new());
             }
             if !reopened(&hub, me) {
-                let _ = e.set_internal(me, WebSocket::STATUS, status::CLOSED);
+                closed(e, me);
             }
         }
     }
@@ -231,6 +249,10 @@ pub(crate) fn send_text(e: &Engine, me: ObjectId, text: String) -> f64 {
 
 pub(crate) fn send_binary(e: &Engine, me: ObjectId, bytes: Vec<u8>) -> f64 {
     send(e, me, bytes.len(), Out::Binary(bytes))
+}
+
+pub(crate) fn ping(e: &Engine, me: ObjectId, payload: Vec<u8>) {
+    send(e, me, payload.len(), Out::Ping(payload));
 }
 
 /// The application was shown or hidden: every socket follows.

@@ -8,6 +8,7 @@
 //! that talks faster than the application reads waits for room, and the
 //! peer feels it as TCP back-pressure, so nothing piles up unbounded.
 
+use std::collections::VecDeque;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, OnceLock};
 use std::time::Duration;
@@ -24,6 +25,8 @@ use tokio::sync::{mpsc, oneshot};
 use tokio::task::AbortHandle;
 use tokio::time::Instant;
 use tokio_tungstenite::tungstenite::client::IntoClientRequest;
+use tokio_tungstenite::tungstenite::handshake::client::Response;
+use tokio_tungstenite::tungstenite::http::HeaderValue;
 use tokio_tungstenite::tungstenite::{self, Message};
 
 /// How long a closing connection may take to finish: what it was writing,
@@ -40,13 +43,14 @@ const OUTBOX_BUDGET: usize = 16 << 20;
 pub(crate) enum Out {
     Text(String),
     Binary(Vec<u8>),
+    Ping(Vec<u8>),
 }
 
 impl Out {
     fn len(&self) -> usize {
         match self {
             Out::Text(t) => t.len(),
-            Out::Binary(b) => b.len(),
+            Out::Binary(b) | Out::Ping(b) => b.len(),
         }
     }
 }
@@ -111,9 +115,13 @@ fn outbox() -> (Outbox, Queue) {
 
 /// What a connection tells the Engine thread.
 pub(crate) enum Event {
-    Opened,
+    /// Open, with the subprotocol the server chose (empty for none).
+    Opened(String),
     Text(String),
     Binary(Vec<u8>),
+    /// A pong: how long after the ping it answers, in milliseconds, and
+    /// its payload.
+    Pong(f64, Vec<u8>),
     /// The connection ended without fault: either end closed it.
     Closed,
     /// It never opened, or broke: what went wrong, said for `errorString`.
@@ -149,12 +157,18 @@ fn runtime() -> &'static Handle {
     })
 }
 
-/// Opens a connection to `url` (ws:// or wss://), whose news `deliver`
-/// gets on the Engine thread `inbox` belongs to.
-pub(crate) fn connect(url: String, inbox: UiHandle<Job>, deliver: Deliver) -> Connection {
+/// Opens a connection to `url` (ws:// or wss://), asking the server for
+/// one of `protocols`, whose news `deliver` gets on the Engine thread
+/// `inbox` belongs to.
+pub(crate) fn connect(
+    url: String,
+    protocols: Vec<String>,
+    inbox: UiHandle<Job>,
+    deliver: Deliver,
+) -> Connection {
     let (out, queue) = outbox();
     let task = runtime().spawn(async move {
-        let end = run(&url, queue, &inbox, &deliver)
+        let end = run(&url, &protocols, queue, &inbox, &deliver)
             .await
             .unwrap_or_else(Event::Failed);
         tell(&inbox, &deliver, end).await;
@@ -183,19 +197,32 @@ type Ws = tokio_tungstenite::WebSocketStream<Box<dyn Io>>;
 /// why it never opened.
 async fn run(
     url: &str,
+    protocols: &[String],
     queue: Queue,
     inbox: &UiHandle<Job>,
     deliver: &Deliver,
 ) -> Result<Event, String> {
-    let ws = open(url, &tls()).await?;
-    tell(inbox, deliver, Event::Opened).await;
+    let (ws, chosen) = open(url, protocols, &tls()).await?;
+    tell(inbox, deliver, Event::Opened(chosen)).await;
     Ok(pump(ws, queue, inbox, deliver).await)
 }
 
 /// Connects to `url`, over `tls` for wss://, and makes the opening
-/// handshake: the open connection, or why it did not open.
-async fn open(url: &str, tls: &tokio_rustls::TlsConnector) -> Result<Ws, String> {
-    let request = url.into_client_request().map_err(|e| e.to_string())?;
+/// handshake asking for `protocols`: the open connection and the
+/// subprotocol the server chose, or why it did not open.
+async fn open(
+    url: &str,
+    protocols: &[String],
+    tls: &tokio_rustls::TlsConnector,
+) -> Result<(Ws, String), String> {
+    let mut request = url.into_client_request().map_err(|e| e.to_string())?;
+    if !protocols.is_empty() {
+        let asked = HeaderValue::from_str(&protocols.join(", "))
+            .map_err(|_| format!("Not a subprotocol: {}", protocols.join(", ")))?;
+        request
+            .headers_mut()
+            .insert("Sec-WebSocket-Protocol", asked);
+    }
     let uri = request.uri().clone();
     let secure = match uri.scheme_str() {
         Some("ws") => false,
@@ -221,10 +248,21 @@ async fn open(url: &str, tls: &tokio_rustls::TlsConnector) -> Result<Ws, String>
     } else {
         Box::new(tcp)
     };
-    let (ws, _) = tokio_tungstenite::client_async(request, io)
+    let (ws, response) = tokio_tungstenite::client_async(request, io)
         .await
         .map_err(handshake_error)?;
-    Ok(ws)
+    Ok((ws, chosen(&response)))
+}
+
+/// The subprotocol the server chose; tungstenite has checked it is one
+/// that was asked for.
+fn chosen(response: &Response) -> String {
+    response
+        .headers()
+        .get("Sec-WebSocket-Protocol")
+        .and_then(|v| v.to_str().ok())
+        .unwrap_or_default()
+        .to_owned()
 }
 
 fn handshake_error(e: tungstenite::Error) -> String {
@@ -271,6 +309,9 @@ async fn pump(ws: Ws, queue: Queue, inbox: &UiHandle<Job>, deliver: &Deliver) ->
         mut stop,
     } = queue;
     let (mut sink, mut stream) = ws.split();
+    // When each ping not yet answered was sent: a server answers them in
+    // order (RFC 6455 §5.5.3).
+    let mut pings = VecDeque::new();
     // Set when the application closes the socket: by then what it sent
     // before has been written, its close frame and the server's answer
     // exchanged, or the connection is let go.
@@ -283,6 +324,10 @@ async fn pump(ws: Ws, queue: Queue, inbox: &UiHandle<Job>, deliver: &Deliver) ->
                 let message = match out {
                     Out::Text(t) => Message::text(t),
                     Out::Binary(b) => Message::binary(b),
+                    Out::Ping(p) => {
+                        pings.push_back(Instant::now());
+                        Message::Ping(p.into())
+                    }
                 };
                 // A peer that stops reading holds the write until its
                 // buffers drain, perhaps never: the application closing
@@ -314,6 +359,13 @@ async fn pump(ws: Ws, queue: Queue, inbox: &UiHandle<Job>, deliver: &Deliver) ->
                 }
                 Some(Ok(Message::Binary(b))) => {
                     tell(inbox, deliver, Event::Binary(b.to_vec())).await;
+                }
+                Some(Ok(Message::Pong(p))) => {
+                    // A pong nobody pinged for (a heartbeat) took no time.
+                    let took = pings
+                        .pop_front()
+                        .map_or(0.0, |sent: Instant| sent.elapsed().as_millis() as f64);
+                    tell(inbox, deliver, Event::Pong(took, p.to_vec())).await;
                 }
                 // tungstenite answers pings and the server's close itself,
                 // but only queues the answer to a close: it is flushed
@@ -428,7 +480,7 @@ mod tests {
         let mut roots = rustls::RootCertStore::empty();
         roots.add(ca).unwrap();
         let tls = tokio_rustls::TlsConnector::from(trusting(roots));
-        let mut ws = open(&format!("wss://localhost:{port}/"), &tls)
+        let (mut ws, _) = open(&format!("wss://localhost:{port}/"), &[], &tls)
             .await
             .unwrap();
         let got = ws.next().await.unwrap().unwrap();
@@ -442,7 +494,7 @@ mod tests {
         let mut roots = rustls::RootCertStore::empty();
         roots.add(ca).unwrap();
         let tls = tokio_rustls::TlsConnector::from(trusting(roots));
-        let why = open(&format!("wss://127.0.0.1:{port}/"), &tls)
+        let why = open(&format!("wss://127.0.0.1:{port}/"), &[], &tls)
             .await
             .err()
             .unwrap();
@@ -501,7 +553,7 @@ mod tests {
             std::future::pending::<()>().await;
         })
         .await;
-        let ws = open(&format!("ws://127.0.0.1:{port}/"), &tls())
+        let (ws, _) = open(&format!("ws://127.0.0.1:{port}/"), &[], &tls())
             .await
             .unwrap();
         let (out, queue) = outbox();
@@ -537,7 +589,7 @@ mod tests {
             }
         })
         .await;
-        let ws = open(&format!("ws://127.0.0.1:{port}/"), &tls())
+        let (ws, _) = open(&format!("ws://127.0.0.1:{port}/"), &[], &tls())
             .await
             .unwrap();
         let (_out, queue) = outbox();
@@ -554,7 +606,7 @@ mod tests {
     async fn a_certificate_no_public_root_vouches_for_is_refused() {
         let (_, leaf, key) = certificates();
         let port = serve(leaf, key).await;
-        let why = open(&format!("wss://localhost:{port}/"), &tls())
+        let why = open(&format!("wss://localhost:{port}/"), &[], &tls())
             .await
             .err()
             .unwrap();

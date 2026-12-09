@@ -9,8 +9,9 @@
 # The server is the scenario's own, on the loopback interface: `$WS_SERVER`
 # is its `ws://127.0.0.1:<port>`. A socket opened at `/echo` is sent back
 # every message it sends, text as text and bytes as bytes; sent the text
-# "bye", the server closes the connection instead. Any other path refuses
-# the opening handshake.
+# "bye", the server closes the connection instead. It agrees to the first
+# subprotocol the client asks for, and answers a ping with a pong of the
+# same payload. Any other path refuses the opening handshake.
 
 Feature: WebSocket: a connection that both ends send messages on
   A `WebSocket` of `QtWebSockets` connects to its `url` while it is
@@ -131,6 +132,107 @@ Feature: WebSocket: a connection that both ends send messages on
       When the method "start" of "root" is called
       And 500 milliseconds pass
       Then the property "verdict" of "root" is "answered"
+
+  Rule: A change signal carries the new value
+
+    @qt-parity
+    Scenario: statusChanged says the status the socket is in now
+      Given the QML:
+        """qml
+        import QtQuick
+        import QtWebSockets
+        WebSocket {
+          id: ws; objectName: "ws"; url: "$WS_SERVER/echo"; active: true
+          property string seen: ""
+          onStatusChanged: (status) => seen += status + " "
+        }
+        """
+      Then the property "seen" of "ws" becomes "0 1 " within 3000 milliseconds
+
+    @qt-parity
+    Scenario: activeChanged says whether the socket is active now
+      Given the QML:
+        """qml
+        import QtQuick
+        import QtWebSockets
+        WebSocket {
+          id: ws; objectName: "ws"; url: "$WS_SERVER/echo"
+          property string seen: ""
+          onActiveChanged: (isActive) => seen += isActive + " "
+          function toggle() { active = !active }
+        }
+        """
+      When the method "toggle" of "ws" is called
+      And the method "toggle" of "ws" is called
+      Then the property "seen" of "ws" is "true false "
+
+  Rule: A socket asks for subprotocols, and says which one the server chose
+
+    @qt-parity
+    Scenario: The server chooses one of the subprotocols asked for
+      Given the QML:
+        """qml
+        import QtQuick
+        import QtWebSockets
+        WebSocket {
+          id: ws; objectName: "ws"; url: "$WS_SERVER/echo"; active: true
+          requestedSubprotocols: ["v2.echo", "v1.echo"]
+          property bool open: status === WebSocket.Open
+        }
+        """
+      Then the property "open" of "ws" becomes true within 3000 milliseconds
+      And the property "negotiatedSubprotocol" of "ws" is "v2.echo"
+
+    @qt-parity
+    Scenario: A socket that asks for none has none
+      Given the QML:
+        """qml
+        import QtQuick
+        import QtWebSockets
+        WebSocket {
+          id: ws; objectName: "ws"; url: "$WS_SERVER/echo"; active: true
+          property bool open: status === WebSocket.Open
+        }
+        """
+      Then the property "open" of "ws" becomes true within 3000 milliseconds
+      And the property "negotiatedSubprotocol" of "ws" is ""
+
+  Rule: A ping is answered with a pong, which says how long it took
+
+    @qt-parity
+    Scenario: A ping's payload comes back with its pong
+      Given the QML:
+        """qml
+        import QtQuick
+        import QtWebSockets
+        WebSocket {
+          id: ws; objectName: "ws"; url: "$WS_SERVER/echo"; active: true
+          property bool open: status === WebSocket.Open
+          property string got: ""
+          function pingBytes() { ping(new Uint8Array([1, 2, 3]).buffer) }
+          onPong: (elapsedTime, payload) => got = (elapsedTime >= 0) + " " + Array.from(new Uint8Array(payload)).join(",")
+        }
+        """
+      Then the property "open" of "ws" becomes true within 3000 milliseconds
+      When the method "pingBytes" of "ws" is called
+      Then the property "got" of "ws" becomes "true 1,2,3" within 3000 milliseconds
+
+    @qt-parity
+    Scenario: A ping without a payload has a pong without one
+      Given the QML:
+        """qml
+        import QtQuick
+        import QtWebSockets
+        WebSocket {
+          id: ws; objectName: "ws"; url: "$WS_SERVER/echo"; active: true
+          property bool open: status === WebSocket.Open
+          property int got: -1
+          onPong: (elapsedTime, payload) => got = payload.byteLength
+        }
+        """
+      Then the property "open" of "ws" becomes true within 3000 milliseconds
+      When the method "ping" of "ws" is called
+      Then the property "got" of "ws" becomes 0 within 3000 milliseconds
 
   Rule: A socket closes when it is made inactive, or when its server closes it
 

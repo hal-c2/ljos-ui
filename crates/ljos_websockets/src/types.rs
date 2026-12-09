@@ -45,6 +45,15 @@ pub struct WebSocket {
     pub url: Url,
     #[ljos(notify, change = Self::follow)]
     pub active: bool,
+    /// Asked of the server as the socket opens, the one most wanted
+    /// first. Qt 6.11: a new list waits for the next opening; an open
+    /// connection is kept.
+    #[ljos(notify)]
+    pub requested_subprotocols: Vec<String>,
+    /// The one of them the server chose, while the socket is open; empty
+    /// when it chose none.
+    #[ljos(notify, readonly)]
+    pub negotiated_subprotocol: String,
     #[ljos(notify, readonly, enumeration = "Status")]
     pub status: i32,
     /// What went wrong last, said for a person; empty from a new
@@ -59,6 +68,8 @@ impl Default for WebSocket {
             object: QtObject::default(),
             url: Url::default(),
             active: false,
+            requested_subprotocols: Vec::new(),
+            negotiated_subprotocol: String::new(),
             status: status::CLOSED,
             // Qt 6.11: what a socket that never opened says.
             error_string: "QQmlWebSocket is not ready.".to_owned(),
@@ -73,6 +84,10 @@ impl WebSocket {
     /// `message` is an ArrayBuffer.
     #[ljos(signal, name = "binaryMessageReceived")]
     fn binary_message_received(message: Value);
+    /// The answer to a ping: `elapsed_time` milliseconds after it, with
+    /// its payload (an ArrayBuffer).
+    #[ljos(signal)]
+    fn pong(elapsed_time: f64, payload: Value);
 
     /// Sends `message` as one text frame: its length in bytes (UTF-8), or
     /// 0 when the socket is not open, which is then an error.
@@ -94,6 +109,17 @@ impl WebSocket {
             (None, _) => return 0.0,
         };
         driver::send_binary(cx.engine, cx.this, bytes)
+    }
+
+    /// Pings the server with `payload` (an ArrayBuffer, a typed array or
+    /// a view of one; empty when there is none), at most 125 bytes of it
+    /// (RFC 6455 §5.5): the server's `pong` says how long it took. A socket
+    /// that is not open has an error instead.
+    #[ljos(invokable)]
+    fn ping(cx: &Cx, payload: Value) {
+        let mut bytes = cx.engine.js_bytes(&payload).unwrap_or_default();
+        bytes.truncate(125);
+        driver::ping(cx.engine, cx.this, bytes);
     }
 
     #[ljos(on_complete)]
