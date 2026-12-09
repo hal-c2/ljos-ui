@@ -27,14 +27,14 @@ ljos = { path = "../ljos", default-features = false }
 # Tokio stays as each build has it: its networking would put sockets into
 # every runtime, for the 30 crates above it.
 constant_time_eq.workspace = true
-futures-sink = "0.3"
+futures-sink.workspace = true
 getrandom = { workspace = true, features = ["std", "sys_rng"] }
-icu_normalizer = { version = "2", default-features = false, features = ["utf16_iter", "utf8_iter"] }
-indexmap = { version = "2", default-features = false, features = ["serde"] }
-rustix = { version = "1", default-features = false, features = ["param", "thread"] }
+icu_normalizer = { workspace = true, features = ["utf16_iter", "utf8_iter"] }
+indexmap = { workspace = true, features = ["serde"] }
+rustix = { workspace = true, features = ["param", "thread"] }
 serde = { workspace = true, features = ["rc"] }
 serde_json = { workspace = true, features = ["alloc"] }
-uuid = { version = "1", default-features = false, features = ["v4"] }
+uuid = { workspace = true, features = ["v4"] }
 
 # The set id (build.rs): one digest of the compiler, the profile, the
 # features and the sources, which every module of the set must carry.
