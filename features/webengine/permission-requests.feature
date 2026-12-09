@@ -400,6 +400,9 @@ Feature: A view answers what a page asks permission for
     Then the log has no info matching "the view is not asked"
     And the property "title" of "view" is "waiting"
 
+  # The view notes the page's title as it grants: a look after a bounded
+  # wait lands when it lands (on Qt, up to one widening gap late), so a
+  # read of "waiting" there could come after the grant.
   @api-QtWebEngine.WebEnginePermission.grant
   Scenario: A request kept and answered later answers the page then
     Given the QML:
@@ -411,17 +414,18 @@ Feature: A view answers what a page asks permission for
         width: 200; height: 100
         property var kept: null
         property int asked: 0
+        property string beforeGrant: ""
         url: "$SERVER/notify.html"
         onPermissionRequested: permission => { asked++; kept = permission; later.start() }
-        Timer { id: later; interval: 1500; onTriggered: view.kept.grant() }
+        Timer { id: later; interval: 1500; onTriggered: { view.beforeGrant = view.title; view.kept.grant() } }
       }
       """
     When 1 second passes
     Then the property "asked" of "view" becomes 1 within 10000 milliseconds
     And the log has no info matching "the view is not asked"
-    And the property "title" of "view" is "waiting"
     When 1 second passes
     Then the property "title" of "view" becomes "granted" within 10000 milliseconds
+    And the property "beforeGrant" of "view" is "waiting"
 
   @api-QtWebEngine.WebEngineView.permissionRequested
   Scenario: A page granted notifications is not asked again
