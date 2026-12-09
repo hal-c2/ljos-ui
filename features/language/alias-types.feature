@@ -109,6 +109,64 @@ Feature: A property alias has the type of what it refers to
         2 files, 0 errors, 0 warnings
         """
 
+    Scenario: A member the item lacks, read through an alias of an alias, is reported
+      Given the file "Main.ljos":
+        """ljos
+        import Ljos.Ui
+        Item {
+          id: root
+          property alias first: root.second
+          property alias second: inner
+          readonly property bool many: root.first.partCount > 1
+          Thing { id: inner }
+        }
+        """
+      When the files are checked
+      Then the check reports:
+        """
+        Main.ljos:6:51: error: `partCount` has no type: a Thing has no member of that name [ts-no-any]
+        2 files, 1 errors, 0 warnings
+        ljos: 1 errors
+        """
+
+    Scenario: Aliases that name each other are let by
+      Given the file "Main.ljos":
+        """ljos
+        import Ljos.Ui
+        Item {
+          id: root
+          property alias first: root.second
+          property alias second: root.first
+          readonly property bool many: root.first.partCount > 1
+          Thing {}
+        }
+        """
+      When the files are checked
+      Then the check reports:
+        """
+        2 files, 0 errors, 0 warnings
+        """
+
+    Scenario: An alias of a name nothing has is let by
+      Given the file "Main.ljos":
+        """ljos
+        import Ljos.Ui
+        Item {
+          id: root
+          property alias thing: missing
+          readonly property bool many: root.thing.partCount > 1
+          Thing {}
+        }
+        """
+      When the files are checked
+      Then the check reports:
+        """
+        Main.ljos:4:11: error: `missing` is not an id in this component [unknown-alias-target]
+        Main.ljos:4:33: error: `missing` has no type: it is not in scope [ts-no-any]
+        2 files, 2 errors, 0 warnings
+        ljos: 2 errors
+        """
+
   Rule: An alias of a property has that property's type
 
     Scenario: A member a number lacks, read through an alias of a number, is reported
