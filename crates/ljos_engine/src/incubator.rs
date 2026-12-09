@@ -39,7 +39,7 @@ use crate::foreign::{ForeignMember, ForeignValue};
 use crate::ids::{ContextId, ObjectId, PropIndex};
 use crate::introspect::SourcePlace;
 use crate::loader::LoadedFile;
-use crate::meta::{Declared, MetaBuilder, MetaRef, PropertyFlags};
+use crate::meta::{Declared, MetaBuilder, MetaRef, PropertyFlags, Reset};
 use crate::object::{BindingLoc, LjosType, Location};
 use crate::plan::{ArgPlan, MembersPlan, Slot};
 use crate::qtqml::{Component, Connections};
@@ -1025,7 +1025,20 @@ impl Engine {
                 if p.is_default {
                     flags |= PropertyFlags::DEFAULT;
                 }
+                let unset = file.ir.dialect == ljos_ir::Dialect::Ljos
+                    && p.alias.is_none()
+                    && matches!(ty, TypeTag::Object(_));
                 b = b.property(&p.name, ty, flags, true);
+                if unset {
+                    // Ljós's API has no `null`: an object property of a
+                    // `.ljos` file holds `undefined` until it is given an
+                    // object, and `null` given it is `undefined` too
+                    // (docs/DIALECT.md §4.23).
+                    b = b.reset(Reset::Absent {
+                        absent: |v| matches!(v, Value::Null),
+                        value: |_, _, _| Value::Undefined,
+                    });
+                }
                 if p.is_required {
                     let at = format!("{}:{}:{}: ", file.url, p.span.line, p.span.column);
                     b = b.required_at(Atom::new(&at));

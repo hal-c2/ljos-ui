@@ -369,6 +369,10 @@ pub struct Declaration {
     /// What an alias is an alias of: the type of the object it names, as
     /// written, and the property of that object, where it names one.
     pub alias: Option<(Vec<String>, Vec<String>)>,
+    /// It is declared with a value: `property Item target: picker`. An
+    /// object property of a `.ljos` file declared without one may hold
+    /// none, and reads `undefined` (docs/DIALECT.md §4.23).
+    pub has_value: bool,
 }
 
 impl Project {
@@ -825,6 +829,7 @@ fn shape(summary: &mut Summary, inline: Option<&str>, root: &LjosObject<'_>) {
                             is_final: property.is_final
                                 && type_name.name.as_simple() != Some("alias"),
                             alias,
+                            has_value: property.value.is_some(),
                         },
                     );
                 }

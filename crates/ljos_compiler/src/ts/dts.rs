@@ -294,6 +294,13 @@ impl Api {
         )
     }
 
+    /// Whether `name` is the QML name of an object type, not of a value type
+    /// (`font`) or a primitive: what a property holds a reference to.
+    pub fn names_object(&self, name: &str) -> bool {
+        self.named(name)
+            .is_some_and(|ty| !ty.is_value && primitive(name).is_none())
+    }
+
     /// The TypeScript type of a declaration the file writes as `name`: the
     /// declarations' type for it, or [`Written::Unnamed`] for a word they do
     /// not have, or `unknown` for a value type every file may write (`font`).

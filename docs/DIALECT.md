@@ -3670,6 +3670,17 @@ cannot read says so in its name, and so does a component that Qt cannot.
   are its own, `.qml` or `.ljos`, not Qt's. A `qmldir`'s `# block` lines
   name the file as its type lines do, and both are rewritten. Without
   `--write` it says `would rename Gauge.qml to Gauge.ljos`.
+- **An unset object property.** An object property a `.ljos` file
+  declares with no value (`property Item target`) holds none, and reads
+  `undefined`, as absence does everywhere in Ljós's API (`ts-no-null`);
+  giving it `undefined` (or `null`) empties it again. The checker types it
+  `Item | undefined`, so a member of it is read after a comparison with
+  `undefined`; one declared with a value, or `required`, is `Item`. An
+  object property of a type (`parent`, a `WindowContainer`'s `window`)
+  takes `undefined` in a `.ljos` file too, which empties it, so an unset
+  one is handed on as it is; what it is read as is unchanged. A `.qml`
+  file's unset object property stays `null`, and one of its objects
+  refuses `undefined`, as in Qt.
 - **`ljos fmt`.** Formats a `.ljos` file as a `.qml` one and keeps its
   syntax as written (§4.21); a directory gives both.
 - **Editors.** `editors/` holds a tree-sitter grammar and TextMate

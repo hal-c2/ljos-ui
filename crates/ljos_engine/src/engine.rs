@@ -4224,6 +4224,18 @@ pub(crate) fn coerce_for(
     {
         return Ok(h.meta.coerce_flags(name, v)?);
     }
+    // Ljós's API has no `null`: an object declared in a `.ljos` file is
+    // given `undefined` to empty an object property (docs/DIALECT.md
+    // §4.23), which an unset object property of the file reads. One of a
+    // `.qml` file refuses it, as Qt does.
+    if let (TypeTag::Object(_), Value::Undefined) = (ty, v)
+        && owner
+            .and_then(|o| store.objects.get(o))
+            .and_then(|h| h.made.as_ref())
+            .is_some_and(|made| made.file.ir.dialect == ljos_ir::Dialect::Ljos)
+    {
+        return Ok(Value::Null);
+    }
     let c = ty.coerce(v)?;
     if let (TypeTag::Object(Some(name)), Value::Object(id)) = (ty, &c) {
         match store.objects.get(*id) {
