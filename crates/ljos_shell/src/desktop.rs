@@ -429,6 +429,10 @@ struct Desktop<M> {
     /// Windows can be drawn into.
     live: bool,
     app_state: AppState,
+    /// A window of the application has been shown. Until then it is
+    /// starting, not hidden: what follows its lifecycle (a WebSocket) would
+    /// otherwise close as it loads and open again with its first window.
+    shown_once: bool,
     /// Windows that cannot be shown; each was said once.
     refused: Vec<ObjectId>,
     warned_hidden_root: bool,
@@ -583,6 +587,7 @@ impl<M: Send + 'static> Desktop<M> {
             root_size: None,
             live: false,
             app_state: AppState::Inactive,
+            shown_once: false,
             refused: Vec::new(),
             warned_hidden_root: false,
             exiting: false,
@@ -1987,13 +1992,14 @@ impl<M: Send + 'static> Desktop<M> {
         }
     }
 
-    fn application_state(&self) -> ApplicationState {
+    fn application_state(&mut self) -> ApplicationState {
         let shown = self
             .slots
             .iter()
             .any(|s| s.surface.as_ref().is_some_and(|s| s.shown));
+        self.shown_once |= shown;
         match self.app_state {
-            _ if !shown => ApplicationState::Hidden,
+            _ if !shown && self.shown_once => ApplicationState::Hidden,
             AppState::Active => ApplicationState::Active,
             AppState::Inactive => ApplicationState::Inactive,
             AppState::Hidden => ApplicationState::Hidden,
