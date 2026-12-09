@@ -1758,7 +1758,7 @@ module Ljos.Controls.Material
 		prop compact QtQml.bool named
 		prop actionEnabled QtQml.bool named
 		prop menuEnabled QtQml.bool named
-		prop menu Ljos.Controls.Material.Popup named pointer
+		prop menu Ljos.Controls.Material.Popup named pointer reset
 		prop menuName QtQml.string named
 		signal textChanged
 		signal iconNameChanged
@@ -1825,7 +1825,7 @@ module Ljos.Controls.Material.impl
 	PopupSurface Ljos/Controls/Material/impl/PopupSurface.qml
 	type Ljos/Controls/Material/impl/FocusRing.qml FocusRing
 		prototype Ljos.Ui.Rectangle named
-		prop target QtQuick.Item named pointer
+		prop target QtQuick.Item named pointer reset
 		prop shown QtQml.bool named
 		prop targetRadius QtQml.real named
 		prop offset QtQml.real named readonly
@@ -2053,7 +2053,7 @@ module Ljos.Controls.Windows
 		prop compact QtQml.bool named
 		prop actionEnabled QtQml.bool named
 		prop menuEnabled QtQml.bool named
-		prop menu Ljos.Controls.Windows.Popup named pointer
+		prop menu Ljos.Controls.Windows.Popup named pointer reset
 		prop menuName QtQml.string named
 		signal textChanged
 		signal iconNameChanged
@@ -2359,7 +2359,7 @@ module Ljos.Controls.Windows.impl
 		signal raisedChanged
 	type Ljos/Controls/Windows/impl/ButtonFace.qml ButtonFace
 		prototype Ljos.Ui.Rectangle named
-		prop control QtQuick.Templates.Control named pointer
+		prop control QtQuick.Templates.Control named pointer reset
 		prop pressed QtQml.bool named
 		prop hovered QtQml.bool named
 		prop checked QtQml.bool named
@@ -2379,7 +2379,7 @@ module Ljos.Controls.Windows.impl
 		signal plateChanged
 	type Ljos/Controls/Windows/impl/CheckIndicator.qml CheckIndicator
 		prototype Ljos.Ui.Rectangle named
-		prop control QtQuick.Templates.AbstractButton named pointer
+		prop control QtQuick.Templates.AbstractButton named pointer reset
 		prop checkState QtQml.int named
 		prop hovered QtQml.bool named readonly
 		prop pressed QtQml.bool named readonly
@@ -2391,7 +2391,7 @@ module Ljos.Controls.Windows.impl
 		signal inkChanged
 	type Ljos/Controls/Windows/impl/FieldFrame.qml FieldFrame
 		prototype Ljos.Ui.Rectangle named
-		prop control QtQuick.Item named pointer
+		prop control QtQuick.Item named pointer reset
 		prop invalid QtQml.bool named
 		signal controlChanged
 		signal invalidChanged
@@ -2409,7 +2409,7 @@ module Ljos.Controls.Windows.impl
 		prototype QtQuick.Transition named
 	type Ljos/Controls/Windows/impl/RadioIndicator.qml RadioIndicator
 		prototype Ljos.Ui.Rectangle named
-		prop control QtQuick.Templates.AbstractButton named pointer
+		prop control QtQuick.Templates.AbstractButton named pointer reset
 		prop hovered QtQml.bool named readonly
 		prop pressed QtQml.bool named readonly
 		signal controlChanged
@@ -2847,7 +2847,7 @@ module Ljos.Controls.iOS
 		prop compact QtQml.bool named
 		prop actionEnabled QtQml.bool named
 		prop menuEnabled QtQml.bool named
-		prop menu Ljos.Controls.iOS.Popup named pointer
+		prop menu Ljos.Controls.iOS.Popup named pointer reset
 		prop menuName QtQml.string named
 		signal textChanged
 		signal iconNameChanged
@@ -3295,7 +3295,7 @@ module Ljos.Controls.macOS
 		prop compact QtQml.bool named
 		prop actionEnabled QtQml.bool named
 		prop menuEnabled QtQml.bool named
-		prop menu Ljos.Controls.macOS.Popup named pointer
+		prop menu Ljos.Controls.macOS.Popup named pointer reset
 		prop menuName QtQml.string named
 		signal textChanged
 		signal iconNameChanged
