@@ -211,6 +211,13 @@ pub struct Material {
     /// Where the luma curve bends: the knee is a quadratic this wide on
     /// the luma, centred on [`Self::tone_knee`]. See [`tone`].
     pub tone_width: f32,
+    /// 0..1: how much of the curve's scale the chroma takes. At 1 every
+    /// channel is scaled as the luma is, so a compressed colour loses its
+    /// chroma with its lightness; less keeps more of it, so a bright
+    /// colour stays as vivid as a dark one. Apple's light Clear glass
+    /// keeps a bright colour's chroma while it lifts it (the hue sweep,
+    /// docs/research/liquid-glass.md §10.6).
+    pub tone_chroma: f32,
     /// 0..1: how much of the sharp picture beneath shows, mixed with the
     /// one [`Self::blur`] frosts. 0 is all frost, as before; 1 shows what
     /// lies beneath sharp, so small glass reads clear. The lens, the spill
@@ -271,6 +278,7 @@ impl Default for Material {
             spill: 0.0,
             spill_width: 0.0,
             tone_width: TONE_WIDTH,
+            tone_chroma: 1.0,
             clarity: 0.0,
             contrast_fill: Rgba::TRANSPARENT,
             rim_spike: 0.0,
@@ -662,7 +670,7 @@ pub fn blur_plan(sigma_px: f32) -> BlurPlan {
 pub struct GlassUniforms(pub Vec<f32>);
 
 /// Members before the shapes, each four floats.
-const HEAD_VEC4S: usize = 22;
+const HEAD_VEC4S: usize = 23;
 
 impl GlassUniforms {
     /// Bytes, little-endian, as a uniform buffer takes them.
@@ -812,6 +820,8 @@ pub fn glass_uniforms(op: &BackdropOp, place: &Placement) -> GlassUniforms {
         sharp_spread(scale),
         m.lens_falloff.max(0.0),
     ]);
+    // params7: the chroma's share of the tone curve's scale.
+    v.extend([m.tone_chroma.clamp(0.0, 1.0), 0.0, 0.0, 0.0]);
     // highlight: where (item units), its radius (item units), border width
     // (device px).
     v.extend([
@@ -1389,7 +1399,10 @@ pub fn colour(m: &Material, c: [f32; 3]) -> [f32; 3] {
         let l = luma(c);
         if l > 0.0 {
             let k = tone(l, knee, slope, m.tone_width) / l;
-            c = c.map(|v| v * k);
+            // The chroma, what a channel is beyond the luma, is scaled by
+            // k^tone_chroma: at 1 the channels are all scaled by k.
+            let kc = k.powf(m.tone_chroma.clamp(0.0, 1.0));
+            c = c.map(|v| l * k + (v - l) * kc);
         }
     }
     // DECISION: no clamp to white here. Apple's dark glass keeps what
@@ -2630,6 +2643,8 @@ mod tests {
         assert_eq!(u.0[40..42], [0.0, RIM_SPIKE_WIDTH * 2.0]);
         assert!((u.0[42] - 0.5).abs() < 1e-6, "{}", u.0[42]);
         assert_eq!(u.0[43], LENS_FALLOFF);
+        // params7: the chroma takes all of the tone curve's scale.
+        assert_eq!(u.0[44..48], [1.0, 0.0, 0.0, 0.0]);
         let op = BackdropOp::single(
             BackdropShape::rounded(Rect::new(0.0, 0.0, 10.0, 10.0), 2.0),
             Material {
