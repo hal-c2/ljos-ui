@@ -1,0 +1,105 @@
+//! `WebSocket` (QtWebSockets): a client connection to a WebSocket server.
+
+use ljos_engine::{Cx, EngineError, LjosObject, PropIndex, QtObject, Url, Value, ljos_impl};
+
+use crate::driver;
+
+/// The keys of `WebSocket.Status`, in Qt's order.
+pub(crate) mod status {
+    pub const CONNECTING: i32 = 0;
+    pub const OPEN: i32 = 1;
+    pub const CLOSING: i32 = 2;
+    pub const CLOSED: i32 = 3;
+    pub const ERROR: i32 = 4;
+}
+
+fn enums() -> Vec<(&'static str, Vec<(&'static str, i64)>)> {
+    vec![(
+        "Status",
+        vec![
+            ("Connecting", i64::from(status::CONNECTING)),
+            ("Open", i64::from(status::OPEN)),
+            ("Closing", i64::from(status::CLOSING)),
+            ("Closed", i64::from(status::CLOSED)),
+            ("Error", i64::from(status::ERROR)),
+        ],
+    )]
+}
+
+/// `WebSocket` (QtWebSockets): while `active` and the application is
+/// started (Ljos.Lifecycle), connected to `url`. Hidden, the application
+/// closes it; shown again, it opens a new connection to the same `url`.
+#[derive(Debug, LjosObject)]
+#[ljos(
+    module = "QtWebSockets",
+    name = "WebSocket",
+    extends = QtObject,
+    enums = enums
+)]
+pub struct WebSocket {
+    #[ljos(base)]
+    pub object: QtObject,
+    /// `ws://` or `wss://`. A new one, while active, closes the old
+    /// connection and opens one to it.
+    #[ljos(notify, change = Self::follow)]
+    pub url: Url,
+    #[ljos(notify, change = Self::follow)]
+    pub active: bool,
+    #[ljos(notify, readonly, enumeration = "Status")]
+    pub status: i32,
+    /// What went wrong last, said for a person; empty from a new
+    /// connection on until something does.
+    #[ljos(notify, readonly)]
+    pub error_string: String,
+}
+
+impl Default for WebSocket {
+    fn default() -> Self {
+        WebSocket {
+            object: QtObject::default(),
+            url: Url::default(),
+            active: false,
+            status: status::CLOSED,
+            // Qt 6.11: what a socket that never opened says.
+            error_string: "QQmlWebSocket is not ready.".to_owned(),
+        }
+    }
+}
+
+#[ljos_impl]
+impl WebSocket {
+    #[ljos(signal, name = "textMessageReceived")]
+    fn text_message_received(message: String);
+    /// `message` is an ArrayBuffer.
+    #[ljos(signal, name = "binaryMessageReceived")]
+    fn binary_message_received(message: Value);
+
+    /// Sends `message` as one text frame: its length in bytes (UTF-8), or
+    /// 0 when the socket is not open, which is then an error.
+    #[ljos(invokable, name = "sendTextMessage")]
+    fn send_text_message(cx: &Cx, message: String) -> f64 {
+        driver::send_text(cx.engine, cx.this, message)
+    }
+
+    /// Sends `message` (an ArrayBuffer, a typed array or a view of one)
+    /// as one binary frame: its length in bytes, or 0 when the socket is
+    /// not open, which is then an error.
+    #[ljos(invokable, name = "sendBinaryMessage")]
+    fn send_binary_message(cx: &Cx, message: Value) -> f64 {
+        let bytes = cx.engine.js_bytes(&message).unwrap_or_default();
+        driver::send_binary(cx.engine, cx.this, bytes)
+    }
+
+    #[ljos(on_complete)]
+    fn completed(cx: &Cx) -> Result<(), EngineError> {
+        driver::completed(cx.engine, cx.this);
+        Ok(())
+    }
+}
+
+impl WebSocket {
+    /// `url` or `active` changed: connect, reconnect or close to match.
+    fn follow(cx: &Cx, _: PropIndex) {
+        driver::follow(cx.engine, cx.this);
+    }
+}

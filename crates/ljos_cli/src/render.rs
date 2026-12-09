@@ -417,6 +417,7 @@ pub(crate) fn register_modules(engine: &Engine) {
     ljos_timeline::register(engine);
     ljos_folderlistmodel::register(engine);
     ljos_positioning::register(engine);
+    ljos_websockets::register(engine);
     #[cfg(feature = "webengine")]
     ljos_webengine::register(engine);
     #[cfg(feature = "webrtc")]

@@ -93,6 +93,8 @@ ljos_quick3d_physics = { path = "../ljos_quick3d_physics" }
 ljos_timeline = { path = "../ljos_timeline" }
 ljos_folderlistmodel = { path = "../ljos_folderlistmodel" }
 ljos_positioning = { path = "../ljos_positioning" }
+# QtWebSockets, talking to the scenario's own server on loopback.
+ljos_websockets = { path = "../ljos_websockets" }
 ljos_media = { path = "../ljos_media" }
 # QtWebEngine's types load in every run; pages show only with the
 # `webengine` feature and a CEF runtime beside the runner.
@@ -115,6 +117,8 @@ ljos_ir = { path = "../ljos_ir" }
 qt_types = { path = "../qt_types" }
 # Only the R (vello_cpu) backend: egui stays out of this crate.
 ljos_render = { path = "../ljos_render", default-features = false }
+# The WebSocket end of the scenario's web server (`$WS_SERVER`).
+tungstenite.workspace = true
 
 # The scenario watchdog ends the process without running exit handlers.
 [target.'cfg(unix)'.dependencies]

@@ -12370,3 +12370,21 @@ module QtTest
 		method release
 		method stationary
 		method commit
+
+module QtWebSockets
+	WebSocket QtWebSockets.WebSocket
+	type QtWebSockets.WebSocket WebSocket
+		prototype QtQml.QtObject named
+		enum Status Connecting=0 Open=1 Closing=2 Closed=3 Error=4
+		prop url QtQml.url named
+		prop active QtQml.bool named
+		prop status Status readonly
+		prop errorString QtQml.string named readonly
+		signal urlChanged
+		signal activeChanged
+		signal statusChanged
+		signal errorStringChanged
+		signal textMessageReceived message:string
+		signal binaryMessageReceived message:var
+		method sendTextMessage returns:real
+		method sendBinaryMessage returns:real
