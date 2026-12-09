@@ -39,6 +39,11 @@ const CLOSE_WAIT: Duration = Duration::from_secs(2);
 /// than held, as the Engine thread never waits on a socket.
 const OUTBOX_BUDGET: usize = 16 << 20;
 
+/// What each queued message costs against [`OUTBOX_BUDGET`] besides its
+/// bytes: its place in the queue, so that empty messages a peer never
+/// takes cannot pile up without end either.
+const MESSAGE_COST: usize = 64;
+
 /// What the Engine thread hands a connection.
 pub(crate) enum Out {
     Text(String),
@@ -52,6 +57,11 @@ impl Out {
             Out::Text(t) => t.len(),
             Out::Binary(b) | Out::Ping(b) => b.len(),
         }
+    }
+
+    /// What it holds of [`OUTBOX_BUDGET`] while it waits.
+    fn cost(&self) -> usize {
+        self.len() + MESSAGE_COST
     }
 }
 
@@ -78,14 +88,14 @@ impl Outbox {
     /// Queues `out` for the peer. One message is taken whatever its size
     /// when nothing waits, so that no message is too large to send.
     pub(crate) fn send(&self, out: Out) -> Result<(), Refused> {
-        let len = out.len();
+        let cost = out.cost();
         let queued = self.queued.load(Ordering::Acquire);
-        if queued > 0 && queued.saturating_add(len) > OUTBOX_BUDGET {
+        if queued > 0 && queued.saturating_add(cost) > OUTBOX_BUDGET {
             return Err(Refused::Full);
         }
-        self.queued.fetch_add(len, Ordering::AcqRel);
+        self.queued.fetch_add(cost, Ordering::AcqRel);
         self.tx.send(out).map_err(|_| {
-            self.queued.fetch_sub(len, Ordering::AcqRel);
+            self.queued.fetch_sub(cost, Ordering::AcqRel);
             Refused::Gone
         })
     }
@@ -352,7 +362,7 @@ async fn pump(ws: Ws, queue: Queue, inbox: &UiHandle<Job>, deliver: &Deliver) ->
         tokio::select! {
             out = rx.recv() => {
                 let Some(out) = out else { break };
-                let len = out.len();
+                let cost = out.cost();
                 let message = match out {
                     Out::Text(t) => Message::text(t),
                     Out::Binary(b) => Message::binary(b),
@@ -376,7 +386,7 @@ async fn pump(ws: Ws, queue: Queue, inbox: &UiHandle<Job>, deliver: &Deliver) ->
                 };
                 match sent {
                     Some(Ok(())) => {
-                        queued.fetch_sub(len, Ordering::AcqRel);
+                        queued.fetch_sub(cost, Ordering::AcqRel);
                     }
                     Some(Err(e)) => return ended(e),
                     None => return Event::Closed,
@@ -544,6 +554,21 @@ mod tests {
         assert_eq!(out.send(Out::Text("more".into())), Ok(()));
         drop(queue);
         assert_eq!(out.send(Out::Text("gone".into())), Err(Refused::Gone));
+    }
+
+    #[test]
+    fn empty_messages_a_peer_never_takes_are_refused_past_the_budget() {
+        let (out, _queue) = outbox();
+        assert_eq!(out.send(Out::Text("first".into())), Ok(()));
+        // Each empty message still takes room in the queue: there is a
+        // number of them past which the next is refused.
+        let refused = (0..=OUTBOX_BUDGET)
+            .map(|_| out.send(Out::Text(String::new())))
+            .position(|sent| sent == Err(Refused::Full));
+        assert!(
+            refused.is_some(),
+            "empty messages should not queue without end"
+        );
     }
 
     #[test]
