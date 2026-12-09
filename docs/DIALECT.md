@@ -2072,7 +2072,7 @@ starts with (`QT_QUICK_CONTROLS_STYLE`, then the file
 it is lowered only where that is Basic. `ljos migrate --style NAME` says
 what the program starts with; without it, migrate takes what a program
 started there would get. A control the module has not taken yet, or one of
-its enums (`Dial.SnapAlways`), keeps the file with "`Dial` is not in
+its enums (`StackView.Immediate`), keeps the file with "`StackView` is not in
 Ljos.Controls.Basic yet". A `Rectangle` given to a control (`background:`) is
 still a `Rectangle`, so its `color` becomes `fill`; a member read off what
 the style gave (`b.background.color`) keeps the file, because that may be
@@ -4900,7 +4900,7 @@ reason says which and to what.
 
 | Kept because | Phase |
 |---|---|
-| A type or module the API has not taken (`Column`, `Behavior`, `Dial`, `QtQuick.Controls.Fusion`, …) | Lowered as the API grows (M1, M6) |
+| A type or module the API has not taken (`Column`, `Behavior`, `StackView`, `QtQuick.Controls.Fusion`, …) | Lowered as the API grows (M1, M6) |
 | `import QtQuick.Controls` in a program that starts with a style other than Basic | Lowered once Ljós has that style's controls (M6) |
 | A module of the project whose types are native (C++ with no QML file here) | Kept while its types are not described to the pass |
 | A module of the project imported under a name (`import Gauges as G`) | Kept until the pass follows a qualified type |

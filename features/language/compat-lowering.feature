@@ -629,6 +629,48 @@ Feature: Qt's QML lowered to Ljós's API
       When the author runs "ljos check app"
       Then the command exits with status 0
 
+  Rule: A control the Basic style draws is Ljos.Controls.Basic's
+
+    # `Ljos.Controls.Basic` has the Basic style's `Dial` under its own name, with its enums, so the
+    # import is all that changes (docs/DIALECT.md §4.16).
+    @ljos-only @headless
+    Scenario: A dial is lowered with its enums
+      Given the file "dial/Main.qml":
+        """qml
+        import QtQuick
+        import QtQuick.Controls.Basic
+        Item {
+          width: 200; height: 200
+          Dial {
+            from: 0; to: 1; value: 0.5
+            snapMode: Dial.SnapAlways; stepSize: 0.1
+            inputMode: Dial.Circular
+          }
+        }
+        """
+      When the author runs "ljos migrate --write dial"
+      Then the command prints:
+        """
+        lowered dial/Main.qml (2 edits)
+        renamed dial/Main.qml to Main.ljos; files outside . were not looked in
+        1 files, 1 lowered, 0 kept
+        """
+      And the file "dial/Main.ljos" is:
+        """ljos
+        import Ljos.Ui
+        import Ljos.Controls.Basic
+        Item {
+          width: 200; height: 200
+          Dial {
+            from: 0; to: 1; value: 0.5
+            snapMode: Dial.SnapAlways; stepSize: 0.1
+            inputMode: Dial.Circular
+          }
+        }
+        """
+      When the author runs "ljos check dial"
+      Then the command exits with status 0
+
   Rule: A migrated file is written in Ljós's API, typed where its scripts already are
 
     # The pass keeps each line where it was, so a lowered run's findings point at the file as

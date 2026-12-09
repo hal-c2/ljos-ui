@@ -106,14 +106,23 @@ fn a_file_of_the_controls_alone_has_the_line_on_their_import() {
 #[test]
 fn a_control_ljos_controls_has_not_taken_keeps_the_file() {
     assert_eq!(
-        kept_for("import QtQuick\nimport QtQuick.Controls.Basic\nItem { Dial { } }\n"),
-        "`Dial` is not in Ljos.Controls.Basic yet"
+        kept_for("import QtQuick\nimport QtQuick.Controls.Basic\nItem { StackView { } }\n"),
+        "`StackView` is not in Ljos.Controls.Basic yet"
     );
     assert_eq!(
         kept_for(
-            "import QtQuick\nimport QtQuick.Controls.Basic\nLabel { property int m: Dial.SnapAlways }\n"
+            "import QtQuick\nimport QtQuick.Controls.Basic\nLabel { property int m: StackView.Immediate }\n"
         ),
-        "`Dial` is not in Ljos.Controls.Basic yet"
+        "`StackView` is not in Ljos.Controls.Basic yet"
+    );
+}
+
+/// A `Dial` is the Basic style's, as the other controls are, and so are
+/// its enums.
+#[test]
+fn a_dial_is_lowered_with_its_enums() {
+    lowered_unchanged(
+        "import QtQuick\nimport QtQuick.Controls.Basic\nDial { snapMode: Dial.SnapAlways; inputMode: Dial.Circular }\n",
     );
 }
 

@@ -31,6 +31,7 @@ pub const DRAWN: &[&str] = &[
     "Control",
     "DayOfWeekRow",
     "DelayButton",
+    "Dial",
     "Dialog",
     "Frame",
     "GroupBox",

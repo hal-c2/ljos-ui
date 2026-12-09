@@ -381,13 +381,13 @@ Feature: Ljós's controls as Basic draws them: the module Ljos.Controls.Basic
         import QtQuick.Controls.Basic
         Item {
           Label { text: "Volume" }
-          Dial { y: 20 }
+          StackView { y: 20 }
         }
         """
       When the author runs "ljos migrate ."
       Then the command prints:
         """
-        kept ./Main.qml:5:3: `Dial` is not in Ljos.Controls.Basic yet
+        kept ./Main.qml:5:3: `StackView` is not in Ljos.Controls.Basic yet
         1 files, 0 lowered, 1 kept
         """
 
@@ -397,12 +397,12 @@ Feature: Ljós's controls as Basic draws them: the module Ljos.Controls.Basic
         """qml
         import QtQuick
         import QtQuick.Controls.Basic
-        Label { text: "Volume"; property int mode: Dial.SnapAlways }
+        Label { text: "Volume"; property int mode: StackView.Immediate }
         """
       When the author runs "ljos migrate ."
       Then the command prints:
         """
-        kept ./Main.qml:3:44: `Dial` is not in Ljos.Controls.Basic yet
+        kept ./Main.qml:3:44: `StackView` is not in Ljos.Controls.Basic yet
         1 files, 0 lowered, 1 kept
         """
 
