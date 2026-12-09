@@ -77,8 +77,9 @@ pub struct Render {
     #[arg(long)]
     system_fonts: bool,
     /// Fetches what the project asks the network for (a feed, a remote
-    /// picture), as the program would when run. Without it every fetch
-    /// fails at once as having no network, and the picture is the same
+    /// picture) and opens its WebSockets, as the program would when run.
+    /// Without it every fetch and socket fails at once as having no
+    /// network, and the picture is the same
     /// on every run. `mise run gallery` passes it: qml6 fetches when it
     /// takes its pictures.
     #[arg(long)]
@@ -234,6 +235,10 @@ impl Render {
         if self.network {
             ljos_platform::Platform::of(&engine)
                 .set_fetcher(std::sync::Arc::new(ljos_platform::HttpFetcher::new()));
+        } else {
+            // A socket that connected would have the picture depend on its
+            // server answering before the picture is taken.
+            ljos_websockets::set_network(&engine, ljos_websockets::Network::None);
         }
         register_example(&engine, self.example.as_deref());
         // As if the program were started on the entry file, as Qt's

@@ -14,6 +14,7 @@ use ljos_engine::{Engine, ObjectId, Value};
 use ljos_platform::{LiveSource, Platform, is_started, live_source};
 use tokio::task::AbortHandle;
 
+use crate::Network;
 use crate::net::{self, Event, Out, Outbox, Refused};
 use crate::types::{WebSocket, status};
 
@@ -30,6 +31,7 @@ pub(crate) struct Hub {
     /// Sockets past their completion: those Ljos.Lifecycle reaches.
     known: RefCell<HashSet<ObjectId>>,
     generation: Cell<u64>,
+    network: Cell<Network>,
 }
 
 struct Sock {
@@ -57,6 +59,10 @@ impl Sock {
 
 fn hub(e: &Engine) -> Rc<Hub> {
     e.extension::<Hub>()
+}
+
+pub(crate) fn set_network(e: &Engine, network: Network) {
+    hub(e).network.set(network);
 }
 
 pub(crate) fn completed(e: &Engine, me: ObjectId) {
@@ -99,7 +105,13 @@ fn open(e: &Engine, hub: &Hub, me: ObjectId, url: String) {
     let protocols = e
         .with(me, |w: &WebSocket| w.requested_subprotocols.clone())
         .unwrap_or_default();
-    let connection = net::connect(url.clone(), protocols, Platform::of(e).handle(), deliver);
+    let connection = net::connect(
+        url.clone(),
+        protocols,
+        hub.network.get(),
+        Platform::of(e).handle(),
+        deliver,
+    );
     hub.socks.borrow_mut().insert(
         me,
         Sock {

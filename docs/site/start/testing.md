@@ -131,7 +131,7 @@ ljos render . --entry Main.ljos --size 300x200 --settle 500 --out shot.png
 - **Virtual clock:** `--settle <MS>` (default `1500`) advances the virtual clock so timers and entry animations reach their target state before the frame is drawn.
 - **Pinned wall clock:** `--now <RFC3339>` (for example, `--now 2026-03-30T14:00:00Z`) pins the timestamp seen by JavaScript `Date` at start-up and advances it by `--settle`.
 - **Bundled font:** Unless you pass `--system-fonts`, Ljós renders text using only its bundled font so glyphs match across Linux, macOS and CI runners.
-- **Offline by default:** Network fetches fail immediately unless you pass `--network`.
+- **Offline by default:** Network fetches and WebSockets fail immediately unless you pass `--network`.
 
 ## Gherkin behaviour scenarios
 
