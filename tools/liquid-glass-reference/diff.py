@@ -465,6 +465,19 @@ def _rgb(c) -> tuple[int, int, int]:
     return tuple(round(v) for v in c)
 
 
+def is_close_red(c) -> bool:
+    """The traffic light's red (#ff5f57), not the backdrop's first bar (#cc6666).
+
+    DECISION: told apart by colour, not by where the button sits: the button's
+    inset is one of the things this scene measures, so a mask placed around the
+    expected inset would hide the very move it is meant to report. The bar's red
+    stops at r 204 with r − g at 102; glass that lightens it raises g and b with
+    r, so it cannot clear both r > 220 and a 120 lead over g and b, which the
+    traffic light's red (r − g 160) does with room to spare."""
+    r, g, b = c[:3]
+    return r > 220 and r - g > 120 and r - b > 120
+
+
 def measure_sidebar(img: Img, scene: dict) -> dict:
     """The split view's chrome, read off the window as the screen showed it.
 
@@ -505,7 +518,7 @@ def measure_sidebar(img: Img, scene: dict) -> dict:
         for y in range(min(80, img.h))
         for x in range(min(120, width))
         # Clear of the window's corner, where the backdrop's red bar shows.
-        if x + y >= 12 and (lambda r, g, b: r > 200 and r - g > 80 and r - b > 80)(*img.px[x, y])
+        if x + y >= 12 and is_close_red(img.px[x, y])
     ]
     if reds:
         cx = sum(p[0] for p in reds) / len(reds)

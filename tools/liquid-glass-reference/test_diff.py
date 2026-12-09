@@ -103,6 +103,20 @@ class Sidebar(unittest.TestCase):
         self.assertEqual(m["toolbar band: row of the line under it (pt)"][0], 44)
         self.assertEqual(m["close button's centre (pt)"][0], "(16.0, 16.0)")
 
+    def test_the_backdrops_red_bar_through_the_sidebar_is_no_close_button(self):
+        # The first bar, #cc6666, seen unchanged through a clear sidebar under
+        # the title band, where the close button is looked for.
+        bars = lambda x: (204, 102, 102) if x < 90 else (204, 204, 102)
+        img = window(256, bars, (250, 250, 250), 44, (219, 219, 219), (230, 230, 230), (16, 16))
+        m = diff.measure_sidebar(img, SIDEBAR)
+        self.assertEqual(m["close button's centre (pt)"][0], "(16.0, 16.0)")
+
+    def test_the_red_bar_lightened_by_glass_is_no_close_button(self):
+        for w in (0.0, 0.25, 0.5, 0.75):
+            bar = tuple(round(v + (255 - v) * w) for v in (204, 102, 102))
+            self.assertFalse(diff.is_close_red(bar), bar)
+        self.assertTrue(diff.is_close_red(CLOSE))
+
     def test_a_window_without_a_line_under_its_band_says_so(self):
         grey = (40, 40, 40)
         img = window(144, lambda x: grey, (35, 35, 35), -1, None, grey, (26, 26))
