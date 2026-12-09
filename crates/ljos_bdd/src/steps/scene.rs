@@ -76,12 +76,20 @@ const LOOK_AGAIN_MS: u64 = 20;
 /// `ms` of the test's time. What another thread does (a worker's reply,
 /// its heap measured after a message) lands when it lands: one read after
 /// a guessed pause is either flaky or slower than it needs to be.
+///
+/// On a backend that runs everything again for each look (Qt's), every
+/// look costs all the time waited before it, so looking each
+/// [`LOOK_AGAIN_MS`] would cost the square of the bound and a late answer
+/// could outlast the whole run. There the pause doubles after each look:
+/// a few looks, and at most about twice the bound in all.
 pub(super) fn within(
     w: &mut LjosWorld,
     ms: u64,
     mut look: impl FnMut(&mut LjosWorld) -> StepResult,
 ) -> StepResult {
+    let grows = w.replays();
     let mut passed = 0;
+    let mut pause = LOOK_AGAIN_MS;
     loop {
         let why = match look(w) {
             Ok(()) => return Ok(()),
@@ -90,9 +98,12 @@ pub(super) fn within(
         if passed >= ms {
             return Err(format!("still, after {ms} ms: {why}"));
         }
-        let slice = LOOK_AGAIN_MS.min(ms - passed);
+        let slice = pause.min(ms - passed);
         time_passes(w, slice)?;
         passed += slice;
+        if grows {
+            pause = pause.saturating_mul(2);
+        }
     }
 }
 

@@ -308,6 +308,13 @@ pub trait Backend: fmt::Debug {
     /// Let `ms` of application time pass (virtual on Ljós, real on Qt).
     fn advance(&mut self, ms: u64) -> Result<()>;
 
+    /// Whether each question runs everything since `load` again, as Qt's
+    /// recorder does in a fresh `qml6`: a question then costs all the time
+    /// waited before it, and a step that looks often should look less often.
+    fn replays(&self) -> bool {
+        false
+    }
+
     /// Click the control with this accessible role and name, as a hand
     /// would: in its middle, with the pointer moved there first.
     fn click(&mut self, role: &str, name: &str) -> Result<()>;

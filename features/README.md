@@ -342,7 +342,7 @@ setter tries to write `depth` and logs the error it gets.
 | `Then the property "p" of "o" is V` | equals; numbers compare numerically, colours are lower-case hex |
 | `Then the property "p" of "o" is not V` | differs |
 | `Then the property "p" of "o" is at least N` / `is at most N` | numeric bound |
-| `Then the property "p" of "o" becomes V within N milliseconds` | equals, looked at every 20 ms of application time until it does or N milliseconds have passed: for what another thread (a worker) answers |
+| `Then the property "p" of "o" becomes V within N milliseconds` | equals, looked at every 20 ms of application time until it does or N milliseconds have passed: for what another thread (a worker) answers. On Qt, where each look runs the scenario again from the start, the pause doubles after each look, so a late answer costs a few runs and not one every 20 ms |
 | `Then the property "p" of "o" is within T of N` | numeric, give or take `T` (values an easing curve computes) |
 | `Then setting the property "p" of "o" to V is rejected` | the application refuses the assignment |
 | `Then loading "X.qml" is rejected` | the file does not load (syntax error, unknown type) |

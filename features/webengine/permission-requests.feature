@@ -445,6 +445,7 @@ Feature: A view answers what a page asks permission for
         onPermissionRequested: permission => { asked++; permission.grant() }
       }
       """
+    When 2 seconds pass
     Then the property "asked" of "view" becomes 1 within 10000 milliseconds
     And the property "title" of "view" becomes "granted granted" within 10000 milliseconds
     And the property "asked" of "view" is 1
