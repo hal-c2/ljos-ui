@@ -330,7 +330,19 @@ How these values change:
   the bar outside (x 101 light: Apple (237, 228, 122), luma-only spill
   (150, 250, 145)); with it the colors scene's ΔE inside was 5.51
   light and 5.15 dark, without it 4.34 and 4.36 (Clear, both with the
-  round 8 panel lens).
+  round 8 panel lens). The miss is the frost's shape, not the
+  material: the yellow is the 200 × 150 glass's first bar, its left
+  edge on the orange, and across it Apple's g − r climbs in one line
+  from −10 at the edge to +75 in the green, through 0 at x 120 in all
+  four looks, where Ljós's stays flat across most of the bar. One
+  gaussian fitted to that profile reads σ 10.5 / 9.5 (Clear light /
+  dark) and 20.5 / 17 (Tinted) for Apple, 8 / 13 for Ljós; at the
+  cyan/blue seam Apple's step climbs over 13 points one side and 27 the
+  other, Ljós's 13 and 13. A wider Ljós frost lowers the colors scene
+  only to 3.82 (Clear, ×1.2) and 2.46 / 2.20 (Tinted, ×1.25) and raises
+  the edge scene (0.68 → 0.78, 0.54 → 0.68); no spill at all gives 3.78
+  and an edge of 1.23 (Mac round 9). DECISION: the yellow stays until
+  the blur has a longer-tailed kernel than one gaussian.
 
   Large Tinted light glass also moves its knee (`toneKneeLarge`, 0.539
   → 0.61). Round 5 read its 200 × 150 body over black 184 / 190 and its
