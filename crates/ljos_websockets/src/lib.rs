@@ -6,8 +6,8 @@
 //! Messages arrive on the Engine thread through its inbox, which wakes it;
 //! between them nothing runs (see `net`).
 //!
-//! An application links this crate through the `websockets` feature of
-//! `ljos` and calls [`register`].
+//! An application registers this crate like any other native module, by
+//! calling [`register`]; `ljos run`, `render` and `test` already do.
 
 mod driver;
 mod net;
