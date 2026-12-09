@@ -556,6 +556,8 @@ fn release_holder(handle: &UiHandle<DevReq>, holder: String) {
 
 #[cfg(test)]
 mod tests {
+    use std::sync::atomic::AtomicBool;
+
     use ljos_runtime::{DrainBudget, SystemClock, UiInbox};
 
     use super::*;
@@ -582,17 +584,47 @@ mod tests {
 
     /// A worker's inbox, named after an owner whose name holds what a
     /// field hides, and the worker's thread: each test's own, as tests
-    /// share the mailboxes listed.
-    struct OwnedInbox(&'static str, &'static str);
+    /// share the mailboxes listed. It ends when its [`Worker`] does, as
+    /// a real worker's inbox ends when the worker does: a sample taken
+    /// at that moment may still hold the probe.
+    struct OwnedInbox {
+        name: &'static str,
+        thread: &'static str,
+        running: AtomicBool,
+    }
 
     impl ljos_runtime::observe::MailboxProbe for OwnedInbox {
         fn sample(self: Arc<Self>, _peek: usize) -> Option<ljos_runtime::observe::MailboxSample> {
-            Some(ljos_runtime::observe::MailboxSample {
-                name: self.0.to_owned().into(),
-                thread: Some(self.1.into()),
-                capacity: 4,
-                ..Default::default()
-            })
+            self.running
+                .load(Ordering::SeqCst)
+                .then(|| ljos_runtime::observe::MailboxSample {
+                    name: self.name.to_owned().into(),
+                    thread: Some(self.thread.into()),
+                    capacity: 4,
+                    ..Default::default()
+                })
+        }
+    }
+
+    /// The worker that owns an [`OwnedInbox`], listed while it lives.
+    struct Worker(Arc<OwnedInbox>);
+
+    impl Worker {
+        fn start(name: &'static str, thread: &'static str) -> Self {
+            let inbox = Arc::new(OwnedInbox {
+                name,
+                thread,
+                running: AtomicBool::new(true),
+            });
+            let probe: Arc<dyn ljos_runtime::observe::MailboxProbe> = inbox.clone();
+            ljos_runtime::observe::register(Arc::downgrade(&probe));
+            Worker(inbox)
+        }
+    }
+
+    impl Drop for Worker {
+        fn drop(&mut self) {
+            self.0.running.store(false, Ordering::SeqCst);
         }
     }
 
@@ -601,11 +633,10 @@ mod tests {
     /// is withheld, and the UI thread's own are still told.
     #[tokio::test]
     async fn a_worker_inbox_is_withheld_when_the_ui_thread_does_not_answer() {
-        let probe: Arc<dyn ljos_runtime::observe::MailboxProbe> = Arc::new(OwnedInbox(
+        let worker = Worker::start(
             "surface-test w unlearned-secret (rest.js)",
             "ljos-worker-surface-test-unanswered",
-        ));
-        ljos_runtime::observe::register(Arc::downgrade(&probe));
+        );
         let (_inbox, handle) = UiInbox::channel(INBOX_CAPACITY);
         let _ui = handle.batch::<()>("surface-test.ui", 2, ljos_runtime::BatchPolicy::DropOldest);
         let surface = InspectorSurface::new(
@@ -626,7 +657,7 @@ mod tests {
             assert!(!all.contains("unlearned-secret"), "{args}: {all}");
             assert!(all.contains("surface-test.ui"), "{args}: {all}");
         }
-        drop(probe);
+        drop(worker);
     }
 
     /// A worker that starts while the UI thread answers has an owner
@@ -646,12 +677,10 @@ mod tests {
             let mut started = Vec::new();
             while started.is_empty() && wakes.recv().is_ok() {
                 inbox.drain(DrainBudget::UNLIMITED, &SystemClock::new(), |r: DevReq| {
-                    let probe: Arc<dyn ljos_runtime::observe::MailboxProbe> = Arc::new(OwnedInbox(
+                    started.push(Worker::start(
                         "surface-test w late-secret (late.js)",
                         "ljos-worker-surface-test-late",
                     ));
-                    ljos_runtime::observe::register(Arc::downgrade(&probe));
-                    started.push(probe);
                     let _ = r
                         .reply
                         .send(Ok(ToolReply::from(json!({ "processes": [] }))));
@@ -688,12 +717,11 @@ mod tests {
     /// inbox has ended all the same.
     #[tokio::test]
     async fn a_worker_whose_owner_goes_while_the_ui_thread_answers_is_not_told() {
-        let probe: Arc<dyn ljos_runtime::observe::MailboxProbe> = Arc::new(OwnedInbox(
+        let worker = Worker::start(
             "surface-test w gone-secret (gone.js)",
             "ljos-worker-surface-test-gone",
-        ));
-        ljos_runtime::observe::register(Arc::downgrade(&probe));
-        let sampling = Arc::clone(&probe);
+        );
+        let sampling: Arc<dyn ljos_runtime::observe::MailboxProbe> = worker.0.clone();
         let (woken, wakes) = std::sync::mpsc::channel::<()>();
         let woken = std::sync::Mutex::new(woken);
         let (inbox, handle) = UiInbox::channel_with_wake(
@@ -703,7 +731,7 @@ mod tests {
             }),
         );
         let ui = std::thread::spawn(move || {
-            let mut owner = Some(probe);
+            let mut owner = Some(worker);
             while owner.is_some() && wakes.recv().is_ok() {
                 inbox.drain(DrainBudget::UNLIMITED, &SystemClock::new(), |r: DevReq| {
                     // The owner, and the worker with it, go before the
