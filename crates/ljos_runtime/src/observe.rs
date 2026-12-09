@@ -117,7 +117,10 @@ pub struct MailboxSample {
 /// A mailbox that can be sampled from any thread.
 pub trait MailboxProbe: Send + Sync {
     /// A sample, with the kinds of at most `peek` front messages.
-    /// `None` once the receiving side is gone, even while senders live.
+    /// `None` once the receiving side is gone, even while senders live,
+    /// and even while something holds this probe: [`mailboxes`] holds
+    /// every probe it samples, from any thread, so a mailbox whose end is
+    /// only its last `Arc` going would be listed after it ended.
     fn sample(self: Arc<Self>, peek: usize) -> Option<MailboxSample>;
 }
 
