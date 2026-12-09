@@ -310,6 +310,18 @@ fn network_changes(w: &mut LjosWorld, said: String) -> StepResult {
     w.each(|b| b.environment()?.network(status))
 }
 
+#[when(regex = r#"^the system says the application is "(suspended|hidden|inactive|active)"$"#)]
+fn application_state_changes(w: &mut LjosWorld, said: String) -> StepResult {
+    use ljos_controls::ApplicationState;
+    let state = match said.as_str() {
+        "suspended" => ApplicationState::Suspended,
+        "hidden" => ApplicationState::Hidden,
+        "inactive" => ApplicationState::Inactive,
+        _ => ApplicationState::Active,
+    };
+    w.each(|b| b.environment()?.application_state(state))
+}
+
 #[given(regex = r#"^the desktop setting "([^"]+)" "([^"]+)" is (.+)$"#)]
 fn desktop_setting_is(
     w: &mut LjosWorld,

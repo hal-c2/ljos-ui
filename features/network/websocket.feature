@@ -1,0 +1,204 @@
+# Sources:
+#   https://doc.qt.io/qt-6/qml-qtwebsockets-websocket.html
+#   https://doc.qt.io/qt-6/qtwebsockets-index.html
+#   https://www.rfc-editor.org/rfc/rfc6455 (the opening handshake, text and binary frames, the closing handshake)
+#   docs/ARCHITECTURE.md (§8.2: a source such as a WebSocket follows the application's lifecycle)
+#   https://github.com/hal-c2/ljos-ui/issues/1140
+# Verified on Qt 6.12.1 (qml6, offscreen).
+#
+# The server is the scenario's own, on the loopback interface: `$WS_SERVER`
+# is its `ws://127.0.0.1:<port>`. A socket opened at `/echo` is sent back
+# every message it sends, text as text and bytes as bytes; sent the text
+# "bye", the server closes the connection instead. Any other path refuses
+# the opening handshake.
+
+Feature: WebSocket: a connection that both ends send messages on
+  A `WebSocket` of `QtWebSockets` connects to its `url` while it is
+  `active`, and its `status` says how far it got: Connecting, Open,
+  Closing, Closed, or Error, with the reason in `errorString` until the
+  socket is closed after it. Messages arrive as `textMessageReceived` and
+  `binaryMessageReceived`. The connection runs on a thread of the
+  platform and what arrives wakes the application, which does no work
+  while it waits.
+
+  Rule: An active socket with a url opens, and carries messages both ways
+
+    @qt-parity
+    Scenario: An active socket opens
+      Given the QML:
+        """qml
+        import QtQuick
+        import QtWebSockets
+        Item {
+          id: root; objectName: "root"
+          property bool open: ws.status === WebSocket.Open
+          WebSocket { id: ws; url: "$WS_SERVER/echo"; active: true }
+        }
+        """
+      Then the property "open" of "root" becomes true within 3000 milliseconds
+
+    @qt-parity
+    Scenario: A text message sent comes back as text
+      Given the QML:
+        """qml
+        import QtQuick
+        import QtWebSockets
+        WebSocket {
+          id: ws; objectName: "ws"; url: "$WS_SERVER/echo"; active: true
+          property bool open: status === WebSocket.Open
+          property string got: ""
+          onTextMessageReceived: (message) => got = message
+        }
+        """
+      Then the property "open" of "ws" becomes true within 3000 milliseconds
+      When the method "sendTextMessage" of "ws" is called with "héllo"
+      Then the property "got" of "ws" becomes "héllo" within 3000 milliseconds
+
+    @qt-parity
+    Scenario: Bytes sent come back as bytes
+      Given the QML:
+        """qml
+        import QtQuick
+        import QtWebSockets
+        WebSocket {
+          id: ws; objectName: "ws"; url: "$WS_SERVER/echo"; active: true
+          property bool open: status === WebSocket.Open
+          property string got: ""
+          function sendBytes() { sendBinaryMessage(new Uint8Array([0, 7, 255]).buffer) }
+          onBinaryMessageReceived: (message) => got = Array.from(new Uint8Array(message)).join(",")
+        }
+        """
+      Then the property "open" of "ws" becomes true within 3000 milliseconds
+      When the method "sendBytes" of "ws" is called
+      Then the property "got" of "ws" becomes "0,7,255" within 3000 milliseconds
+
+    @qt-parity
+    Scenario: A socket made active later opens then
+      Given the QML:
+        """qml
+        import QtQuick
+        import QtWebSockets
+        WebSocket {
+          id: ws; objectName: "ws"; url: "$WS_SERVER/echo"
+          property bool open: status === WebSocket.Open
+          function start() { active = true }
+        }
+        """
+      When 200 milliseconds pass
+      Then the property "open" of "ws" is false
+      When the method "start" of "ws" is called
+      Then the property "open" of "ws" becomes true within 3000 milliseconds
+
+  Rule: A socket closes when it is made inactive, or when its server closes it
+
+    @qt-parity
+    Scenario: Made inactive, an open socket closes
+      Given the QML:
+        """qml
+        import QtQuick
+        import QtWebSockets
+        WebSocket {
+          id: ws; objectName: "ws"; url: "$WS_SERVER/echo"; active: true
+          property bool open: status === WebSocket.Open
+          property bool closed: status === WebSocket.Closed
+          function stop() { active = false }
+        }
+        """
+      Then the property "open" of "ws" becomes true within 3000 milliseconds
+      When the method "stop" of "ws" is called
+      Then the property "closed" of "ws" becomes true within 3000 milliseconds
+
+    @qt-parity
+    Scenario: The server closing the connection closes the socket
+      Given the QML:
+        """qml
+        import QtQuick
+        import QtWebSockets
+        WebSocket {
+          id: ws; objectName: "ws"; url: "$WS_SERVER/echo"; active: true
+          property bool open: status === WebSocket.Open
+          property string seen: ""
+          onStatusChanged: if (status !== WebSocket.Connecting && status !== WebSocket.Open) seen += ["Closing", "Closed"][status - WebSocket.Closing] + " "
+        }
+        """
+      Then the property "open" of "ws" becomes true within 3000 milliseconds
+      When the method "sendTextMessage" of "ws" is called with "bye"
+      Then the property "seen" of "ws" becomes "Closing Closed " within 3000 milliseconds
+
+  Rule: A socket that cannot open says why, then is closed
+
+    @qt-parity
+    Scenario: A server that refuses the opening handshake
+      Given the QML:
+        """qml
+        import QtQuick
+        import QtWebSockets
+        WebSocket {
+          id: ws; objectName: "ws"; url: "$WS_SERVER/nobody-here"; active: true
+          property string seen: ""
+          property bool said: false
+          onStatusChanged: {
+            seen += ["Connecting", "Open", "Closing", "Closed", "Error"][status] + " "
+            if (status === WebSocket.Error) said = errorString.length > 0
+          }
+        }
+        """
+      Then the property "seen" of "ws" becomes "Connecting Error Closed " within 3000 milliseconds
+      And the property "said" of "ws" is true
+      And the property "errorString" of "ws" is ""
+
+  # Qt has no application lifecycle for a WebSocket to follow: it stays
+  # connected while the application is hidden, until the system ends it.
+  @ljos-only
+  Rule: A socket follows the application's lifecycle
+
+    Background:
+      Given the QML:
+        """qml
+        import QtQuick
+        import QtWebSockets
+        WebSocket {
+          id: ws; objectName: "ws"; url: "$WS_SERVER/echo"; active: true
+          property bool open: status === WebSocket.Open
+          property bool closed: status === WebSocket.Closed
+          property string got: ""
+          onTextMessageReceived: (message) => got = message
+        }
+        """
+
+    Scenario: Hidden, the application closes its socket
+      Then the property "open" of "ws" becomes true within 3000 milliseconds
+      When the system says the application is "hidden"
+      Then the property "closed" of "ws" becomes true within 3000 milliseconds
+      And the property "active" of "ws" is true
+
+    Scenario: Shown again, the application opens its socket again
+      Then the property "open" of "ws" becomes true within 3000 milliseconds
+      When the system says the application is "hidden"
+      Then the property "closed" of "ws" becomes true within 3000 milliseconds
+      When the system says the application is "active"
+      Then the property "open" of "ws" becomes true within 3000 milliseconds
+      When the method "sendTextMessage" of "ws" is called with "back"
+      Then the property "got" of "ws" becomes "back" within 3000 milliseconds
+
+    Scenario: Behind another window, the application keeps its socket open
+      Then the property "open" of "ws" becomes true within 3000 milliseconds
+      When the system says the application is "inactive"
+      And 200 milliseconds pass
+      Then the property "open" of "ws" is true
+
+  @ljos-only
+  Rule: A file in Ljós's dialect connects as one in Qt's does
+
+    Scenario: The dialect's root import and QtWebSockets together
+      Given the QML:
+        """ljos
+        import Ljos.Ui
+        import QtWebSockets
+        Item {
+          objectName: "root"
+          property bool open: ws.status === WebSocket.Open
+          WebSocket { id: ws; url: "$WS_SERVER/echo"; active: true }
+        }
+        """
+      Then the property "open" of "root" becomes true within 3000 milliseconds
