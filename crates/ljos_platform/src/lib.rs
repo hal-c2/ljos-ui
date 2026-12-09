@@ -21,6 +21,8 @@
 //!   environment sensors, read through a [`SensorService`];
 //! - `QtQml`'s `WorkerScript`, a script on a thread of its own
 //!   ([`ljos_worker`]), whose answers come through the inbox below;
+//! - what the application waits on as it starts, off its Engine thread
+//!   ([`StartupWaits`]), for an inspector to tell it has not settled;
 //! - `Qt.platform`.
 //!
 //! Answers from other threads come back through one bounded inbox that the
@@ -64,6 +66,7 @@ mod platform;
 pub mod registration;
 mod sensors;
 mod settings;
+mod startup;
 mod web_fetch;
 mod window_handle;
 mod worker;
@@ -126,6 +129,7 @@ pub use sensors::{
     Sensor, SensorKind, SensorReading, SensorRequest, SensorService, SensorSink,
 };
 pub use settings::{Settings, flush_writes};
+pub use startup::{StartupWait, StartupWaits};
 pub use window_handle::NativeWindow;
 pub use worker::Worker;
 pub use worker_script::{

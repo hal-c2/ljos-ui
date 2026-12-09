@@ -475,7 +475,9 @@ impl Inspector {
         let (inbox, handle) = UiInbox::channel_with_wake(INBOX_CAPACITY, wake.clone());
         inbox.observe_as("inspector", Some(observe::request_kind));
         let feed = ReloadFeed::new();
-        let changes = ChangeFeed::new();
+        // The process's start-up waits: an application is not asleep while
+        // one of its threads still waits on what it asked as it started.
+        let changes = ChangeFeed::with_waits(ljos_platform::StartupWaits::global());
         let marker = Arc::new(OnceLock::new());
         let masks = Arc::new(redact::SharedMasks::default());
         let surface = Arc::new(InspectorSurface::new(

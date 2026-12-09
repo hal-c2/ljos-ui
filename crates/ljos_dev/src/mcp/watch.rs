@@ -25,6 +25,7 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use ljos_mcp_core::ToolReply;
+use ljos_platform::StartupWaits;
 use schemars::JsonSchema;
 use serde::Deserialize;
 use serde_json::json;
@@ -169,10 +170,12 @@ pub struct WatchArgs {
     #[serde(default)]
     pub until_rest: bool,
     /// Wait until the application is at rest and nothing of its own is
-    /// due (`rest.wake_in_ms` null), for at most `wait_ms`, whatever
-    /// `since` and `topics` say; `rest.asleep` says whether it came. Only
-    /// input or a message wakes it then, so its wakes can be counted from
-    /// here: start-up's own work after the first frame is done.
+    /// due (`rest.wake_in_ms` null) and no thread of it waits on what it
+    /// asked as it started (`rest.waiting_on` empty: the desktop's
+    /// settings, say), for at most `wait_ms`, whatever `since` and
+    /// `topics` say; `rest.asleep` says whether it came. Only input or a
+    /// message wakes it then, so its wakes can be counted from here:
+    /// start-up's own work after the first frame is done.
     #[serde(default)]
     pub until_asleep: bool,
 }
@@ -331,7 +334,12 @@ pub struct PointerSeen {
 }
 
 impl Rest {
-    fn to_json(self, now: Instant, told: Rested) -> serde_json::Value {
+    fn to_json(
+        self,
+        now: Instant,
+        told: Rested,
+        waiting_on: &[(String, Duration)],
+    ) -> serde_json::Value {
         let wake_in_ms = self.wake_at.map(|t| {
             u64::try_from(t.saturating_duration_since(now).as_millis()).unwrap_or(u64::MAX)
         });
@@ -343,7 +351,14 @@ impl Rest {
             "frame_owed": self.frame_owed,
             "animating": told.animating,
             "at_rest": told.at_rest(),
-            "asleep": told.asleep(),
+            "asleep": told.asleep() && waiting_on.is_empty(),
+            "waiting_on": waiting_on
+                .iter()
+                .map(|(what, ms)| json!({
+                    "what": what,
+                    "for_ms": u64::try_from(ms.as_millis()).unwrap_or(u64::MAX),
+                }))
+                .collect::<Vec<_>>(),
             "pointer": pointer,
         })
     }
@@ -370,12 +385,22 @@ pub(crate) struct ChangeFeed {
     /// or not a client asks: a wake nobody expected is gone by the time
     /// someone would ask to record it.
     woke: Mutex<VecDeque<Woke>>,
+    /// What the application's other threads wait on as it starts: its UI
+    /// thread may sleep, but the answer will wake it.
+    waits: Arc<StartupWaits>,
 }
 
 impl ChangeFeed {
+    /// With start-up waits of its own, which nothing begins but a test.
     pub(crate) fn new() -> Arc<ChangeFeed> {
+        Self::with_waits(StartupWaits::new())
+    }
+
+    /// Told when `waits` change, so that a watch waiting for the
+    /// application to fall asleep looks again.
+    pub(crate) fn with_waits(waits: Arc<StartupWaits>) -> Arc<ChangeFeed> {
         let (tx, _) = watch::channel(Counts::default());
-        Arc::new(ChangeFeed {
+        let feed = Arc::new(ChangeFeed {
             tx,
             followed: Mutex::new(Vec::new()),
             rest: Mutex::new(Rested {
@@ -384,7 +409,25 @@ impl ChangeFeed {
                 stale: true,
             }),
             woke: Mutex::new(VecDeque::with_capacity(WOKE_KEPT)),
-        })
+            waits: Arc::clone(&waits),
+        });
+        let told = Arc::downgrade(&feed);
+        waits.on_change(move || {
+            if let Some(feed) = told.upgrade() {
+                feed.tx.send_modify(|_| {});
+            }
+        });
+        feed
+    }
+
+    /// What the application's threads wait on as it starts, and for how
+    /// long by `now`, the longest first.
+    fn waiting_on(&self, now: Instant) -> Vec<(String, Duration)> {
+        self.waits
+            .waiting()
+            .into_iter()
+            .map(|(what, since)| (what, now.saturating_duration_since(since)))
+            .collect()
     }
 
     /// The UI thread woke. Counts nothing: a watch waits for what a wake
@@ -565,7 +608,7 @@ pub(crate) async fn watch(feed: &ChangeFeed, args: &WatchArgs) -> ToolReply {
     if args.until_rest || args.until_asleep {
         let came = |rested: Rested| {
             if args.until_asleep {
-                rested.asleep()
+                rested.asleep() && feed.waits.waiting().is_empty()
             } else {
                 rested.at_rest()
             }
@@ -657,13 +700,22 @@ pub(crate) async fn watch(feed: &ChangeFeed, args: &WatchArgs) -> ToolReply {
         let held = if p.pressed { ", held" } else { "" };
         let _ = write!(text, "; pointer at {}, {}{held}", p.x, p.y);
     }
-    text.push_str(if told.asleep() {
+    let waiting_on = feed.waiting_on(answered);
+    let asleep = told.asleep() && waiting_on.is_empty();
+    text.push_str(if asleep {
         "; at rest and asleep: nothing of its own is due"
     } else if told.at_rest() {
         "; at rest"
     } else {
         "; not at rest"
     });
+    for (what, ms) in &waiting_on {
+        let _ = write!(
+            text,
+            "; start-up waits on {what}, for {} ms",
+            ms.as_millis()
+        );
+    }
     let woke = feed.wakes_kept();
     if let Some(last) = woke.first() {
         let _ = write!(
@@ -701,7 +753,7 @@ pub(crate) async fn watch(feed: &ChangeFeed, args: &WatchArgs) -> ToolReply {
         "changed": names,
         "waited": waited,
         "settled": settled,
-        "rest": rest.to_json(answered, told),
+        "rest": rest.to_json(answered, told, &waiting_on),
         "woke": woke,
     }))
     .with_text(text)
@@ -872,6 +924,7 @@ mod tests {
                 "animating": false,
                 "at_rest": true,
                 "asleep": true,
+                "waiting_on": [],
                 "pointer": null,
             })
         );
@@ -905,6 +958,47 @@ mod tests {
         );
         let text = reply.text.unwrap_or_default();
         assert!(text.contains("at rest and asleep"), "{text}");
+    }
+
+    #[test]
+    fn a_rest_while_start_up_waits_on_an_answer_is_not_asleep_until_it_comes() {
+        let waits = StartupWaits::new();
+        let feed = ChangeFeed::with_waits(Arc::clone(&waits));
+        feed.rested(Rest::default(), false);
+        let asked = waits.begin("org.freedesktop.portal.Settings.ReadAll");
+        let args = WatchArgs {
+            until_asleep: true,
+            wait_ms: Some(10),
+            ..WatchArgs::default()
+        };
+        let reply = run(watch(&feed, &args));
+        let told = &reply.structured["rest"];
+        assert_eq!(told["at_rest"], json!(true), "the UI thread sleeps");
+        assert_eq!(told["asleep"], json!(false), "but the answer will wake it");
+        assert_eq!(
+            told["waiting_on"][0]["what"],
+            json!("org.freedesktop.portal.Settings.ReadAll")
+        );
+        let text = reply.text.unwrap_or_default();
+        assert!(
+            text.contains("start-up waits on org.freedesktop.portal.Settings.ReadAll"),
+            "{text}"
+        );
+        // The answer coming ends a watch that waits for it.
+        let answered = std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(50));
+            drop(asked);
+        });
+        let reply = run(watch(
+            &feed,
+            &WatchArgs {
+                wait_ms: Some(5000),
+                ..args
+            },
+        ));
+        answered.join().unwrap();
+        assert_eq!(reply.structured["rest"]["asleep"], json!(true));
+        assert_eq!(reply.structured["rest"]["waiting_on"], json!([]));
     }
 
     fn items(handles: &[&str]) -> Vec<String> {

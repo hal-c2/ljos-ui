@@ -54,6 +54,9 @@ impl Drop for Watch {
 }
 
 fn hear(connect: Connect, post: &Post, held: &Mutex<Held>) {
+    // Until the settings are read and reported the application has not
+    // settled: what they say may change what it shows.
+    let waiting = ljos_platform::StartupWaits::global().begin("the session bus");
     let Ok(bus) = connect() else {
         return;
     };
@@ -65,10 +68,12 @@ fn hear(connect: Connect, post: &Post, held: &Mutex<Held>) {
         held.bus = Some(bus.clone());
     }
     // Heard before the settings are read, so no change falls between.
+    waiting.now("org.freedesktop.DBus.AddMatch");
     let Ok(changes) = changes(&bus) else {
         return;
     };
     let mut desktop = DesktopSettings::default();
+    waiting.now(format!("{SETTINGS}.ReadAll"));
     for (namespace, keys) in read_all(&bus).unwrap_or_default() {
         for (key, value) in keys {
             if let Some(value) = setting(&value) {
@@ -78,7 +83,10 @@ fn hear(connect: Connect, post: &Post, held: &Mutex<Held>) {
         }
     }
     if desktop != DesktopSettings::default() {
-        super::report(post, desktop.prefs());
+        // Settled once the Engine has them, not once they are sent.
+        super::report_settled(post, desktop.prefs(), waiting);
+    } else {
+        drop(waiting);
     }
     for message in changes {
         // The connection closed: the application is done with it.
