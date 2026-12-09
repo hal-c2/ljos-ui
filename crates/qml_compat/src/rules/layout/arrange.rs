@@ -1294,25 +1294,43 @@ impl Arrange<'_, '_> {
             return Ok((vec![delegate], false));
         }
         let mut choices = Vec::new();
-        for member in &delegate.members {
+        self.choices(delegate, &mut choices).map_err(|()| kept())?;
+        Ok((choices, true))
+    }
+
+    /// Puts in `choices` what each choice of `chooser` makes. A choice
+    /// whose delegate is itself a `DelegateChooser` makes one of that
+    /// chooser's choices, so those are read in its place. Errs where a
+    /// choice, or a chooser with none, is not one the pass reads.
+    fn choices<'o, 'a>(
+        &self,
+        chooser: &'o LjosObject<'a>,
+        choices: &mut Vec<&'o LjosObject<'a>>,
+    ) -> Result<(), ()> {
+        let before = choices.len();
+        for member in &chooser.members {
             match member {
                 LjosMember::Object(choice) if !is_group(choice) => match delegate_of(choice) {
                     Some(Delegate::Written(made)) if self.is_qt(choice, "DelegateChoice") => {
-                        choices.push(made);
+                        if self.is_qt(made, "DelegateChooser") {
+                            self.choices(made, choices)?;
+                        } else {
+                            choices.push(made);
+                        }
                     }
-                    _ => return Err(kept()),
+                    _ => return Err(()),
                 },
                 // Choices given as a list are not ones the pass reads.
                 LjosMember::Binding(b) if b.name.as_simple() == Some("choices") => {
-                    return Err(kept());
+                    return Err(());
                 }
                 _ => {}
             }
         }
-        if choices.is_empty() {
-            return Err(kept());
+        if choices.len() == before {
+            return Err(());
         }
-        Ok((choices, true))
+        Ok(())
     }
 
     /// Whether `object` is Qt's `name`: a type of the modules an object is

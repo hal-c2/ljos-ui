@@ -1226,6 +1226,35 @@ fn a_chooser_the_pass_cannot_read_keeps_the_file() {
     }
 }
 
+/// A choice whose delegate is another `DelegateChooser` makes one of that
+/// chooser's choices, so the pass reads those: a nested chooser that it
+/// can read is lowered, and what an inner choice binds is read.
+#[test]
+fn a_chooser_in_a_choice_is_read_through() {
+    let text = lowered(&format!(
+        "{CHOOSER}Column {{ Repeater {{ model: 2; delegate: DelegateChooser {{ \
+         DelegateChoice {{ delegate: DelegateChooser {{ DelegateChoice {{ Text {{ text: \"A\" }} }} }} }} \
+         DelegateChoice {{ Text {{ text: \"B\" }} }} }} }} }}\n"
+    ));
+    assert!(text.contains("import Ljos.Layout"), "{text}");
+    assert_eq!(text.matches("DelegateChooser {").count(), 2, "{text}");
+    for (body, why) in [
+        (
+            "Row { Repeater { model: 2; delegate: DelegateChooser { DelegateChoice { \
+             delegate: DelegateChooser { DelegateChoice { Item { y: 1 } } } } } } }",
+            "`y`",
+        ),
+        (
+            "Row { Repeater { model: 2; delegate: DelegateChooser { DelegateChoice { \
+             delegate: DelegateChooser { } } } } }",
+            "the delegate of a `Repeater` is not one the pass can read",
+        ),
+    ] {
+        let reason = kept_for(&format!("{CHOOSER}{body}\n"));
+        assert!(reason.contains(why), "{body}: {reason}");
+    }
+}
+
 /// A row makes one of the choices or none, so a choice that fills fills
 /// only some of the time, even where the model has entries.
 #[test]
