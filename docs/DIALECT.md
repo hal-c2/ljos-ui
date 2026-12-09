@@ -1588,8 +1588,12 @@ roles in one place.
 **Lowering.**
 
 - `palette.<role>` → `Theme.color.<role>` where they map one to one.
-- `Material.*` and `Universal.*` keep their files, since a style's own
-  attached API is compat.
+- `Material.*` lowers to `Ljos.Controls.Material`'s theme an item sets
+  (§4.16): `theme` is `Material.dark`, `accent` `Material.seed`,
+  `foreground`, `background` and `primary` the roles `onSurface`,
+  `surface` and `surfaceContainer`. What that theme has nothing like
+  (`Material.System`, `elevation`, a script's read) keeps the file.
+- `Universal.*` keeps its file, since a style's own attached API is compat.
 - Colour literals stay. They are legal, and a person moves them to roles.
 
 **Cost.** A role is a property of one singleton: one binding read, the same
@@ -1855,7 +1859,8 @@ renames are theirs: they follow when those types are in `Ljos.Ui`.
 | `destroy()` | — | DECISION: kept (R1) |
 | `Component { id }` | an inline `component X:` or an inline delegate | mechanical |
 | `palette.*` | `Theme.color.*` | mechanical where 1:1 |
-| `Material.*`, `Universal.*` | — | DECISION: kept (a style's own API) |
+| `Material.theme`, `.accent`, `.foreground`, `.background`, `.primary` | `Material.dark`, `.seed`, `.onSurface`, `.surface`, `.surfaceContainer` (§4.16) | mechanical as a binding's value, a named colour as its shade 500; kept for `Material.System`, the other members and a script's read |
+| `Universal.*` | — | DECISION: kept (a style's own API) |
 | `font.pixelSize`, `font.bold` | `font.size`, `font.weight` | mechanical; `font.bold` lowers to `Font.Bold`/`Font.Normal`; kept when a script reads or writes `.bold`, both `bold` and `weight` are set (in any form), or a font member is read off a `font`, `var` or `alias` whose type is not known; built |
 | `font.pointSize` | `font.size: Screen.points(…)` | mechanical (a run-time conversion); a script's read or write keeps the file |
 | `horizontalAlignment`, `wrapMode`, `elide`, `textFormat` (on `Text`) | `align`, `wrap`, `elide`, `format` | mechanical; enum values keep Qt's names until M3; built |
@@ -1871,7 +1876,8 @@ renames are theirs: they follow when those types are in `Ljos.Ui`.
 | `ShaderEffect`, `ShaderEffectSource`, `GridMesh` | the same | none; a shader's uniforms stay its properties, and `status` (`ShaderEffect.Compiled`, `ShaderEffect.Error`) with `log` is what a file reads to show something else where the shader did not compile |
 | `QtQuick.Controls.Basic` | `Ljos.Controls.Basic` | mechanical, for the controls the module has (§4.16) |
 | `QtQuick.Controls` | `Ljos.Controls.Basic`; `Ljos.Controls` by hand | mechanical to `Ljos.Controls.Basic` where the program starts with Basic, so the look stays; kept with another style. A port by hand (docs, examples) takes `Ljos.Controls`, which has every control Basic has (§4.16) |
-| `QtQuick.Controls.Material`, `.Fusion`, `.Universal`, `.macOS` | — | DECISION: kept (a style's own API) |
+| `QtQuick.Controls.Material` | `Ljos.Controls.Material` | mechanical, the import by its name; a highlighted `Button` is a `primary` one. Kept under a name (`as M`) |
+| `QtQuick.Controls.Fusion`, `.Universal`, `.macOS` | — | DECISION: kept (a style's own API) |
 | `QtQuick.Templates`, `QtQuick.Controls.impl`, a style's `.impl` | the same | DECISION: stays as written, and the file around it is lowered. They are the parts a style is built from, not a program's API, and Ljós's own styles import them as Qt's do; their types keep Qt's names (`T.Label`'s `font.pixelSize`, not renamed to `font.size` as a `Text`'s is), under a qualifier or not, as the `.ljos` checker takes them (§4.23) |
 | `QtQuick.Dialogs` | `Ljos.Controls.Basic` | mechanical for `FileDialog` and `FolderDialog`; kept for the others (§4.16) |
 
@@ -2181,8 +2187,7 @@ file moves between them by its import alone, as between `Ljos.Controls`
 and `Ljos.Controls.Basic`; a control a style has no file of yet is
 `Ljos.Controls`' own. The style's roles and sizes are a typed singleton
 beside the controls, `IOSTheme`, `MacOSTheme`, `MaterialTheme`,
-`WindowsTheme` and `FluentTheme` (`MaterialTheme.accent` where Qt has
-the attached `Material.accent`), and `Theme` is there too, the same
+`WindowsTheme` and `FluentTheme`, and `Theme` is there too, the same
 `Ljos.Controls` one, so a file that reads it keeps working when its
 import moves. Each is opt-in: the `ljos` crate's `styles-ios`,
 `styles-macos`, `styles-material`, `styles-windows` and
@@ -2194,6 +2199,22 @@ own on for its target. The same features bring Qt's API in each look,
 and not yet built: the modules, their registration and the features are
 in `crates/ljos_styles`, and the styles' files are being written
 (docs/research/native-styles.md).
+
+Material's theme is also one an item sets for itself and what is in it
+(#1216). `Ljos.Controls.Material` gives every item the attached
+`Material.dark`, `Material.seed`, and the roles `Material.surface`,
+`Material.onSurface` and `Material.surfaceContainer`; an item that sets
+one builds a scheme of its own from the seed, and everything in it is drawn
+with that scheme, read as `Material.scheme` (`control.Material.scheme.primary`
+in the controls' files). An item that sets nothing takes its parent's, and
+the window's is `MaterialTheme`. A role set on an item stays set for what is
+in it, whatever theme a part of it takes. `ljos migrate` lowers Qt's
+attached `Material.theme`, `accent`, `foreground`, `background` and
+`primary` to these (§4.12).
+
+DECISION: the theme is `dark`, a bool, rather than Qt's `theme` enum: an
+item's theme is light or dark, and following the platform is what an item
+that sets nothing does, so `Material.System` has no value of its own.
 
 ### 4.17 Ergonomics: what this part adds
 
@@ -4789,7 +4810,7 @@ lowered (§4.6, §4.14, §4.16), and so is each of them, but the layouts and
 imported by path, are files of the project: the file is lowered with them
 (§6.2). An import of the program's own types stays as written, beside
 `import Ljos.Ui`, where the pass is given their description
-(`locals.natives()`). Any other module import (`QtQuick.Controls.Material`,
+(`locals.natives()`). Any other module import (`QtQuick.Controls.Universal`,
 an aliased `QtQuick.Layouts` or `QtQuick.Window`, a module of the project
 imported under a name, or one whose types are native and not described)
 keeps the file.
@@ -4824,7 +4845,7 @@ module, where a use is not a type of `Ljos.Controls.Basic` once lowered,
 where the controls are imported bare as well (`Button` and `C.Button` are
 then one type), or where the lowering writes a use of them itself (a
 `Hover` that copies a `MouseArea`'s `enabled`). Another style's controls
-(`QtQuick.Controls.Material`) are a module Ljós's API has nothing of yet,
+(`QtQuick.Controls.Universal`) are a module Ljós's API has nothing of yet,
 and keep the file, as below.
 
 That says the same only where nothing else in the file is or would be what
