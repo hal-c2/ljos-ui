@@ -224,7 +224,7 @@ Feature: A TextArea attached to a Flickable keeps its background in place
       When the method "leaveAndGrow" of "root" is called
       Then the property "kept" of "root" is true
 
-  # qml6 (6.12.1) writes the first area's height over the contentHeight
+  # Qt 6.11.2 writes the first area's height over the contentHeight
   # the author gave, as the area is attached, and keeps that height when
   # the area is replaced. Ljós sizes the content only when the author gave
   # it no size, so the author's value stays.
