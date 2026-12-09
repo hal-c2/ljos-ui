@@ -3952,6 +3952,21 @@ module Ljos.Mcp
 		signal outputSchemaChanged
 		signal callChanged
 
+module Ljos.Media
+	AudioDevice QtMultimedia.AudioDevice
+	AudioInput QtMultimedia.AudioInput
+	AudioOutput QtMultimedia.AudioOutput
+	Camera QtMultimedia.Camera
+	CameraDevice QtMultimedia.CameraDevice
+	CaptureSession QtMultimedia.CaptureSession
+	MediaDevices QtMultimedia.MediaDevices
+	MediaMetaData QtMultimedia.MediaMetaData
+	MediaPlayer QtMultimedia.MediaPlayer
+	SoundEffect QtMultimedia.SoundEffect
+	Video QtMultimedia.Video
+	VideoOutput QtMultimedia.VideoOutput
+	VideoSink QtMultimedia.VideoSink
+
 module Ljos.Models
 	Instantiator QtQml.Instantiator
 	JsonListModel Ljos.Models.JsonListModel
