@@ -1,0 +1,200 @@
+# Sources:
+#   docs/ARCHITECTURE.md sections 19.7 and 19.8
+#   docs/research/10-mcp.md M7, M8 and section 3.8
+#   docs/DIALECT.md section 4.4 (typed properties)
+#   https://modelcontextprotocol.io/specification/2025-11-25/server/tools
+#   https://modelcontextprotocol.io/specification/2025-11-25/server/resources
+#   https://json-schema.org/draft/2020-12/json-schema-validation
+# An application's own MCP tools are a Ljós extension: Qt has nothing to
+# compare them with.
+
+@ljos-only @headless
+Feature: An application offers its own tools and resources to agents
+  An application declares what an agent may do with it in `Ljos.Mcp`. An
+  `McpTool` is a tool: its `call` is given the arguments and gives the
+  result. In Ljós's dialect the types written on `call` are the tool's
+  schemas: what it takes is its `inputSchema` and what it gives is its
+  `outputSchema`. An `McpResource` is a resource whose `read` gives what an
+  agent reads. Both are served by the inspector's server, beside its own
+  tools, and only when the application is started with the capability
+  `app` (`--mcp=app`, or `--mcp=inspect,app` for both). The arguments are
+  checked against the schema before the application is asked, and the
+  call runs on the application's UI thread. An application's tools are
+  offered by name after the inspector's.
+
+  Background:
+    Given the QML:
+      """ljos
+      import Ljos.Mcp
+      import Ljos.Ui
+      Item {
+        id: root; objectName: "root"
+        property string title: "Untitled"
+        property bool editing: true
+        McpTool {
+          name: "rename"
+          description: "Gives the document a new title."
+          call: (args: { title: string; note?: string }): { title: string; length: number } => {
+            root.title = args.title
+            return { title: root.title, length: root.title.length }
+          }
+        }
+        McpTool {
+          name: "close"
+          description: "Says whether the document can close, once it has finished saving."
+          call: async (args: {}): Promise<boolean> => !root.editing
+        }
+        McpResource {
+          uri: "document://title"; name: "title"
+          description: "The document's title."; mimeType: "text/plain"
+          read: (): string => root.title
+        }
+      }
+      """
+
+  Rule: An application started with `app` offers its tools
+
+    Scenario: The agent is offered the application's tools, and only them
+      Given the inspector is connected with the capabilities "app"
+      Then the agent is offered the tools "close, rename"
+
+    Scenario: The inspector's tools come first, then the application's by name
+      Given the inspector is connected with the capabilities "inspect, app"
+      Then the agent is offered the tools "app_status, app_snapshot, app_find, app_inspect, app_screenshot, app_logs, app_metrics, app_processes, app_watch, app_objects, app_trace, app_frames, app_audit, app_routes, app_modules, close, rename"
+
+    Scenario: What a tool takes is the type of its call's argument
+      Given the inspector is connected with the capabilities "app"
+      Then the tool "rename" takes:
+        """json
+        {
+          "type": "object",
+          "properties": {
+            "title": {"type": "string"},
+            "note": {"type": "string"}
+          },
+          "required": ["title"],
+          "additionalProperties": false
+        }
+        """
+      And the tool "rename" is described as "Gives the document a new title."
+
+    Scenario: What a tool gives is the type its call returns
+      Given the inspector is connected with the capabilities "app"
+      Then the tool "rename" answers with:
+        """json
+        {
+          "type": "object",
+          "properties": {
+            "title": {"type": "string"},
+            "length": {"type": "number"}
+          },
+          "required": ["title", "length"],
+          "additionalProperties": false
+        }
+        """
+
+    Scenario: A tool that gives something other than an object gives it as its value
+      Given the inspector is connected with the capabilities "app"
+      Then the tool "close" answers with:
+        """json
+        {
+          "type": "object",
+          "properties": {"value": {"type": "boolean"}},
+          "required": ["value"]
+        }
+        """
+
+  Rule: A call runs on the application and gives the typed result
+
+    Scenario: The agent calls a tool and gets what its call returned
+      Given the inspector is connected with the capabilities "app"
+      When the agent calls the tool "rename" with:
+        """json
+        {"title": "Report"}
+        """
+      Then the answer's "/title" is "Report"
+      And the answer's "/length" is 6
+      And the property "title" of "root" is "Report"
+
+    Scenario: A call that gives a promise is answered when it settles
+      Given the inspector is connected with the capabilities "app"
+      When the agent calls the tool "close"
+      Then the answer's "/value" is false
+
+    Scenario: A call that throws is refused with what it threw
+      Given the QML:
+        """ljos
+        import Ljos.Mcp
+        import Ljos.Ui
+        Item {
+          McpTool {
+            name: "save"
+            description: "Saves the document."
+            call: (args: {}): boolean => { throw new Error("the disk is full") }
+          }
+        }
+        """
+      And the inspector is connected with the capabilities "app"
+      When the agent calls the tool "save"
+      Then the agent is refused with "app_faulted"
+      And the refusal mentions "the disk is full"
+
+    Scenario: An application's resource is read through its read
+      Given the inspector is connected with the capabilities "app"
+      When the agent reads the resource "document://title"
+      Then the resource contains "Untitled"
+
+  Rule: Arguments that do not fit the schema are refused before the application is asked
+
+    Scenario: An argument of the wrong type is refused with where and what was wanted
+      Given the inspector is connected with the capabilities "app"
+      When the agent calls the tool "rename" with:
+        """json
+        {"title": 5}
+        """
+      Then the agent is refused with "invalid_argument"
+      And the refusal mentions "/title"
+      And the refusal mentions "string"
+      And the property "title" of "root" is "Untitled"
+
+    Scenario: A missing argument is refused with its name
+      Given the inspector is connected with the capabilities "app"
+      When the agent calls the tool "rename" with:
+        """json
+        {"note": "draft"}
+        """
+      Then the agent is refused with "invalid_argument"
+      And the refusal mentions "title"
+      And the property "title" of "root" is "Untitled"
+
+    Scenario: An argument the tool does not take is refused with its name
+      Given the inspector is connected with the capabilities "app"
+      When the agent calls the tool "rename" with:
+        """json
+        {"title": "Report", "colour": "red"}
+        """
+      Then the agent is refused with "invalid_argument"
+      And the refusal mentions "colour"
+      And the property "title" of "root" is "Untitled"
+
+  Rule: Nothing of the application is served unless it is started with `app`
+
+    Scenario: Started to be inspected only, the application's tools are not offered
+      Given the inspector is connected
+      Then the agent is offered the tools "app_status, app_snapshot, app_find, app_inspect, app_screenshot, app_logs, app_metrics, app_processes, app_watch, app_objects, app_trace, app_frames, app_audit, app_routes, app_modules"
+
+    Scenario: A tool of an application not started with `app` is refused and runs nothing
+      Given the inspector is connected
+      When the agent calls the tool "rename" with:
+        """json
+        {"title": "Report"}
+        """
+      Then the agent is refused with "capability_denied"
+      And the refusal mentions "--mcp=inspect,app"
+      And the property "title" of "root" is "Untitled"
+
+    Scenario: A resource of an application not started with `app` is refused
+      Given the inspector is connected
+      When the agent reads the resource "document://title"
+      Then the agent is refused with "capability_denied"
+      And the refusal mentions "app"
