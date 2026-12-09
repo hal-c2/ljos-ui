@@ -310,6 +310,38 @@ Feature: WebSocket: a connection that both ends send messages on
         """
       Then the property "seen" of "ws" becomes "Connecting Open " within 3000 milliseconds
 
+  Rule: What is sent on a socket that is not open is not sent, and the socket says why
+
+    @qt-parity
+    Scenario Outline: <call> on a socket that was never made active
+      Given the QML:
+        """qml
+        import QtQuick
+        import QtWebSockets
+        WebSocket {
+          id: ws; objectName: "ws"; url: "$WS_SERVER/echo"
+          property string seen: ""
+          property string sent: ""
+          onStatusChanged: (status) => seen += ["Connecting", "Open", "Closing", "Closed", "Error"][status] + " "
+          function sendText() { sent = sendTextMessage("héllo") }
+          function sendBytes() { sent = sendBinaryMessage(new Uint8Array([1, 2]).buffer) }
+          function pingBytes() { ping(new Uint8Array([1, 2, 3]).buffer) }
+        }
+        """
+      When the method "<call>" of "ws" is called
+      Then the property "seen" of "ws" is "Error "
+      And the property "errorString" of "ws" is "Messages can only be sent when the socket is open."
+      And the property "sent" of "ws" is "<sent>"
+      When 300 milliseconds pass
+      Then the property "seen" of "ws" is "Error "
+      And the property "active" of "ws" is false
+
+      Examples:
+        | call      | sent |
+        | sendText  | 0    |
+        | sendBytes | 0    |
+        | pingBytes |      |
+
   # Qt has no application lifecycle for a WebSocket to follow: it stays
   # connected while the application is hidden, until the system ends it.
   @ljos-only
