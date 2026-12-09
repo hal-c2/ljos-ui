@@ -17,7 +17,6 @@ mod network;
 mod sensors;
 mod shapes;
 mod states;
-mod synchronizer;
 mod text;
 mod tools;
 mod types;
