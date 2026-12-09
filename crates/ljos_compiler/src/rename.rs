@@ -1163,6 +1163,22 @@ mod tests {
         assert!(!ljos_syntax("import QtQuick\nimport Ljos.Core\nItem { }\n"));
     }
 
+    /// `import QtMultimedia` in a file in Ljós's API is `Ljos.Media`'s,
+    /// which has its types under their own names.
+    #[test]
+    fn a_media_import_in_ljos_api_is_ljos_media_s() {
+        assert_eq!(
+            qt_imports(
+                "import Ljos.Ui\nimport QtMultimedia\nItem { MediaPlayer { } }\n",
+                &qml_compat::no_locals
+            ),
+            QtImports::Lowered {
+                text: "import Ljos.Ui\nimport Ljos.Media\nItem { MediaPlayer { } }\n".to_owned(),
+                edits: 1
+            }
+        );
+    }
+
     /// `import QtQuick as Q` in a file in Ljós's API goes where each
     /// `Q.Name` is Qt's type in Ljós's API, and says the type it lacks
     /// where one is not (docs/DIALECT.md §6).

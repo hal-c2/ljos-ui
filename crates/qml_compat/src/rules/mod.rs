@@ -19,6 +19,7 @@ mod effects;
 pub(crate) mod gestures;
 pub(crate) mod layout;
 mod loader;
+mod media;
 mod models;
 mod natives;
 pub(crate) mod network;
@@ -301,6 +302,7 @@ const AREAS: &[&Area] = &[
     &tools::AREA,
     &types::AREA,
     &network::AREA,
+    &media::AREA,
 ];
 
 /// What Ljós calls Qt's type `name`, where it calls it otherwise. Whether a
