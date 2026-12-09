@@ -266,15 +266,26 @@ fn lacking(
                     }
                     LjosBindingValue::Expression(_) | LjosBindingValue::Statement(_) => {}
                 },
-                LjosMember::Property(property) => match &property.value {
-                    Some(LjosBindingValue::Object(object)) => walk(object, named, own),
-                    Some(LjosBindingValue::Objects(objects)) => {
-                        for object in objects {
-                            walk(object, named, own);
-                        }
+                LjosMember::Property(property) => {
+                    // `property MediaRecorder recorder` names the type too;
+                    // value types (`alias`, `double`) are lower case and not
+                    // all in a table, so only an object type counts.
+                    if let Some(ty) = &property.type_name
+                        && let Some(name) = ty.name.as_simple()
+                        && name.starts_with(|c: char| c.is_ascii_uppercase())
+                    {
+                        named.push((name, ty.span.start as usize));
                     }
-                    _ => {}
-                },
+                    match &property.value {
+                        Some(LjosBindingValue::Object(object)) => walk(object, named, own),
+                        Some(LjosBindingValue::Objects(objects)) => {
+                            for object in objects {
+                                walk(object, named, own);
+                            }
+                        }
+                        _ => {}
+                    }
+                }
                 LjosMember::InlineComponent(component) => {
                     own.push(component.name.name.as_str());
                     walk(&component.object, named, own);
@@ -1313,6 +1324,25 @@ mod tests {
         assert!(matches!(
             qt_imports(held, &qml_compat::no_locals),
             QtImports::Lacks { ref name, .. } if name == "MediaRecorder"
+        ));
+        // So is a property's type, and a list's.
+        for typed in [
+            "property MediaRecorder recorder",
+            "property list<MediaRecorder> recorders",
+        ] {
+            let text = format!("import Ljos.Ui\nimport QtMultimedia\nItem {{ {typed} }}\n");
+            assert!(matches!(
+                qt_imports(&text, &qml_compat::no_locals),
+                QtImports::Lacks { ref name, .. } if name == "MediaRecorder"
+            ));
+        }
+        // A value type is not an object type a module could lack.
+        assert!(matches!(
+            qt_imports(
+                "import Ljos.Ui\nimport QtMultimedia\nItem { property double level\n MediaPlayer { } }\n",
+                &qml_compat::no_locals
+            ),
+            QtImports::Lowered { .. }
         ));
         // A file of components has no root type to lack.
         assert!(matches!(
