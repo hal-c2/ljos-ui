@@ -8,7 +8,18 @@ import PackageDescription
 let package = Package(
     name: "glass-reference",
     platforms: [.macOS("26.0")],
+    products: [
+        .executable(name: "glass-reference", targets: ["glass-reference"]),
+        // Loaded into `ljos run` by run.sh (DYLD_INSERT_LIBRARIES), so its
+        // window draws the active look as Apple's does: Sources/ActiveLook.
+        .library(name: "ActiveLook", type: .dynamic, targets: ["ActiveLook"]),
+    ],
     targets: [
+        .target(
+            name: "ActiveLook",
+            path: "Sources/ActiveLook",
+            linkerSettings: [.linkedFramework("AppKit")]
+        ),
         .executableTarget(
             name: "glass-reference",
             path: "Sources/GlassReference",

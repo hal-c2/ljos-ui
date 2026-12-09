@@ -4,7 +4,8 @@
 #   crates/ljos_cli/src/render.rs (`ljos render`'s flags).
 #
 # Runs every scene in Apple's app (SwiftUI, this directory) and in Ljós
-# (`ljos render`), light and dark, then diffs the two sets of pictures.
+# (`ljos render`, or a real `ljos run` window for a titled scene), light and
+# dark, then diffs the two sets of pictures.
 # On a Mac with macOS 26 only. Run on macOS 27 with Xcode 27 (PR #942's
 # shots/pr-942-mac); the README names what is left to check.
 #
@@ -32,7 +33,7 @@ here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 root="$(git -C "$here" rev-parse --show-toplevel)"
 tag="${TAG:-default}"
 out="${OUT:-$here/out/$tag}"
-scenes="${SCENES:-stripes edge ramp colors container sizes variants controls heights hues}"
+scenes="${SCENES:-stripes edge ramp colors container sizes variants controls heights hues sidebar}"
 looks="${LOOKS:-light dark}"
 tint="${TINT:-0}"
 if ! python3 -c 'import sys; t = float(sys.argv[1]); sys.exit(not 0 <= t <= 1)' "$tint" 2>/dev/null; then
@@ -66,11 +67,14 @@ fi
 
 echo "== building Apple's reference app" >&2
 swift build -c release --package-path "$here" >&2
-apple="$(swift build -c release --package-path "$here" --show-bin-path)/glass-reference"
+bin="$(swift build -c release --package-path "$here" --show-bin-path)"
+apple="$bin/glass-reference"
+activelook="$bin/libActiveLook.dylib"
 
 mkdir -p "$out/apple" "$out/ljos" "$out/diff"
 
-# The window size and QML file of a scene, from the one table all three share.
+# The window size, QML file and window kind of a scene, from the one table all
+# three share.
 scene_info() {
     python3 -c '
 import json, sys
@@ -79,7 +83,7 @@ s = scenes.get(sys.argv[2])
 if s is None:
     known = ", ".join(sorted(scenes))
     sys.exit("no scene %r in scenes.json; it has: %s" % (sys.argv[2], known))
-print(s["size"][0], s["size"][1], s["entry"])
+print(s["size"][0], s["size"][1], s["entry"], s.get("window", "borderless"))
 ' "$here/scenes.json" "$1"
 }
 
@@ -102,18 +106,57 @@ done
 # box-filters both to the scene's size: a 1x render puts each thin stripe
 # and edge on whole pixels where Apple's is averaged from two.
 scale="${LJOS_SCALE:-2}"
+
+# A titled scene's Ljós picture: `ljos run` opens it in a real window, and
+# Apple's app takes that window as the screen shows it over the colour bars
+# (--window-of), as it takes its own. DECISION: a real window, because what a
+# titled scene measures is the window system's (its glass backdrop, title bar
+# and traffic lights) and `ljos render` draws none of it. ActiveLook, loaded
+# into ljos, gives the window the active look without activating it (as
+# SceneWindow does for Apple's) and the Liquid Glass slider at TINT. The
+# window opens unfocused at the bottom right for about three seconds; its
+# standard input is held open until the picture is taken, and closing it
+# quits the run (--quit-with-stdin). Only the PID taken here is ever killed.
+ljos_window() {
+    local file="$1" png="$2" log="$3" fifo="$out/.ljos-stdin" pid ok=1
+    rm -f "$fifo"
+    mkfifo "$fifo"
+    DYLD_INSERT_LIBRARIES="$activelook" ACTIVE_LOOK_GLASS_TINT="$tint" LJOS_GLASS_TINT="$tint" \
+        "$ljos" run "$file" --quit-with-stdin <"$fifo" >"$log" 2>&1 &
+    pid=$!
+    exec 9>"$fifo"
+    for try in 1 2; do
+        caffeinate -u -t 2
+        if "$apple" --window-of "$pid" --snapshot "$png" >>"$log" 2>&1; then
+            ok=0
+            break
+        fi
+    done
+    exec 9>&-
+    for _ in 1 2 3 4 5 6 7 8 9 10; do
+        kill -0 "$pid" 2>/dev/null || break
+        sleep 0.5
+    done
+    if kill -0 "$pid" 2>/dev/null; then
+        kill "$pid"
+    fi
+    wait "$pid" 2>/dev/null || true
+    rm -f "$fifo"
+    return "$ok"
+}
+
 for look in $looks; do
     sdir="$out/scenes-$look"
     rm -rf "$sdir"
     cp -R "$here/scenes" "$sdir"
     if [[ "$look" == "dark" ]]; then
-        sed -i '' 's/readonly property bool dark: false/readonly property bool dark: true/' "$sdir/Glass.ljos"
+        sed -i '' 's/readonly property bool dark: false/readonly property bool dark: true/' "$sdir/Glass.ljos" "$sdir/SidebarScene.qml"
         sed -i '' 's/MacOSTheme.dark = false/MacOSTheme.dark = true/' "$sdir"/*.ljos
     fi
     sed -i '' "s/readonly property real tintAmount: tinted ? 1 : 0/readonly property real tintAmount: $tint/" "$sdir/Glass.ljos"
     grep -q "tintAmount: $tint\$" "$sdir/Glass.ljos" || { echo "Glass.ljos's tintAmount line moved; fix run.sh" >&2; exit 1; }
     for s in $scenes; do
-        read -r w h entry < <(scene_info "$s")
+        read -r w h entry chrome < <(scene_info "$s")
         echo "== $s ($look): Apple" >&2
         # DECISION: wake the display (no input) before each capture, and try
         # twice. Behind a locked screen macOS turns the display off whatever
@@ -126,6 +169,11 @@ for look in $looks; do
             [[ $try == 2 ]] && echo "   Apple's $s failed; see $out/apple/$s-$look.log" >&2
         done
         echo "== $s ($look): Ljós" >&2
+        if [[ "$chrome" == "titled" ]]; then
+            ljos_window "$sdir/$entry" "$out/ljos/$s-$look.png" "$out/ljos/$s-$look.log" ||
+                echo "   Ljós's $s failed; see $out/ljos/$s-$look.log" >&2
+            continue
+        fi
         LJOS_GLASS_TINT="$tint" "$ljos" render "$sdir" --entry "$entry" --size "${w}x${h}" --scale "$scale" \
             --settle "$settle" --system-fonts --example liquid-glass-reference --out "$out/ljos/$s-$look.png" \
             >"$out/ljos/$s-$look.log" 2>&1 || { echo "   Ljós's $s failed; see $out/ljos/$s-$look.log" >&2; }

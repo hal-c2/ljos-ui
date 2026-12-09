@@ -3,8 +3,8 @@
      https://developer.apple.com/documentation/screencapturekit -->
 # Liquid Glass reference
 
-A SwiftUI app that draws Apple's Liquid Glass in nine fixed scenes, the same
-nine scenes in Ljós, and a script that puts the two side by side and measures
+A SwiftUI app that draws Apple's Liquid Glass in fixed scenes, the same
+scenes in Ljós, and a script that puts the two side by side and measures
 the open unknowns of `docs/research/liquid-glass.md` §10. It has run on macOS 27
 with Xcode 27 (PR #942, the `shots/pr-942-mac` branch); "What is left" at the
 end names what it still cannot do.
@@ -12,7 +12,8 @@ end names what it still cannot do.
 | File | What |
 |---|---|
 | `Package.swift`, `Sources/GlassReference/` | the SwiftUI app (`swift run glass-reference`) |
-| `scenes/*.ljos` | the same scenes in Ljós's dialect; `Glass.ljos` holds the §5 tier numbers |
+| `Sources/ActiveLook/` | a library `run.sh` loads into `ljos run` for a titled scene: its window draws the active look, and takes the Liquid Glass slider |
+| `scenes/*.ljos` | the same scenes in Ljós's dialect; `Glass.ljos` holds the §5 tier numbers. `SidebarScene.qml` is QML, a window as an application makes it |
 | `scenes.json` | the geometry all three share (sizes, glass rectangles, the ramp's grid, the bars) |
 | `diff.py` | pairs the pictures, writes diff pictures and a Markdown report; a `*.diff.png` it wrote is never paired, so `--out` may be an input directory |
 | `test_diff.py` | the pairing's test, no Pillow needed: `python3 -I test_diff.py` |
@@ -33,6 +34,14 @@ its own opaque backdrop, because glass composites what is behind it):
 | `controls` | 480×360 | Button(.glass), `.glassProminent`, a pop-up Picker(.menu), Toggle, Slider, segmented Picker, a toolbar of glass buttons | looks: ΔE of the whole picture |
 | `heights` | 400×200 | glass buttons at mini, small, regular, large, extraLarge | §10.12 heights (printed) |
 | `hues` | 960×720 | 24 hues (HSV saturation 0.5) at values 0.8 and 0.5, each under a 72-point square of glass | §10.6 the saturation's luma, small Tinted's saturation |
+| `sidebar` | 720×440 | a titled window: `NavigationSplitView` (a sidebar list, its toggle in the toolbar, a detail column) against a window backdrop, a tinted sidebar, a hairline and an opaque canvas in Ljós, both over a window of the colour bars | an application's split view: the sidebar's width and tint, the toolbar band, the traffic lights' inset, the hairlines |
+
+Every scene but `sidebar` is borderless, its picture the scene alone. `sidebar` is
+about the window's own chrome, so both apps draw it in a real titled window and
+the picture is the window as the screen shows it over the colour bars, which a
+borderless window of Apple's app puts just behind it. Ljós's is opened with
+`ljos run` (not `ljos render`, which has no window, title bar or window
+backdrop) and taken by Apple's app with `--window-of PID`.
 
 ## What you need
 
@@ -48,7 +57,7 @@ its own opaque backdrop, because glass composites what is behind it):
 2. **Build Ljós.** From the repository root: `mise run build --release`.
 3. **Allow screen capture, once.** The app takes its own picture with ScreenCaptureKit, which needs the permission. Run one snapshot by hand: `swift run glass-reference --scene stripes --snapshot /tmp/s.png`. macOS asks; allow your terminal under *System Settings → Privacy & Security → Screen & System Audio Recording*, then **quit the terminal and open it again**. Open `/tmp/s.png`: the scene, with glass in the middle, no desktop behind it.
 4. **Look at it first.** `swift run glass-reference --scene variants` (no `--snapshot`) stays open. `--appearance light|dark|system` picks the look. The same scene in Ljós: `ljos run scenes/VariantsScene.ljos` from this directory. Press the interactive rectangle in Apple's window: that is §10.13, for a person.
-5. **The normal run.** `./run.sh`. It takes every scene in both apps, light then dark, and writes `out/default/report.md` (also printed). The pictures are in `out/default/{apple,ljos,diff}/`. Each diff picture is three panels: Apple | Ljós | ΔE × 8. Nothing on the Mac changes and no window takes focus: Apple's app is told the appearance (`--appearance`) and draws its active look without being activated, and Ljós renders a copy of the scenes with `dark: true`. `TINT=1 TAG=tinted ./run.sh` is the Liquid Glass slider at Tinted (`-NSGlassTintAmount 1`, for Apple's app alone; 0, the default, is Clear), and `TINT=0.25 TAG=tint-0.25 ./run.sh` any tint between. Ljós takes it as `LJOS_GLASS_TINT`, which `ljos render` reads as the shell does, so the controls follow it; `Glass.ljos` has it written in as its `tintAmount`.
+5. **The normal run.** `./run.sh`. It takes every scene in both apps, light then dark, and writes `out/default/report.md` (also printed). The pictures are in `out/default/{apple,ljos,diff}/`. Each diff picture is three panels: Apple | Ljós | ΔE × 8. Nothing on the Mac changes and no window takes focus: Apple's app is told the appearance (`--appearance`) and draws its active look without being activated, and Ljós renders a copy of the scenes with `dark: true`. For `sidebar` a Ljós window opens too, for about three seconds per appearance at the bottom right, never activated; `Sources/ActiveLook` gives it the active look. `TINT=1 TAG=tinted ./run.sh` is the Liquid Glass slider at Tinted (`-NSGlassTintAmount 1`, for Apple's app alone; 0, the default, is Clear), and `TINT=0.25 TAG=tint-0.25 ./run.sh` any tint between. Ljós takes it as `LJOS_GLASS_TINT`, which `ljos render` reads as the shell does, so the controls follow it; `Glass.ljos` has it written in as its `tintAmount`.
 6. **The settings runs.** The accessibility settings have no per-app switch: each flips one thing in System Settings by hand and runs again into its own directory with `TAG` and one appearance (`LOOKS=light`). Put every setting back afterwards. `ljos render` reads none of them (of the settings it reads only `LJOS_LIQUID_GLASS`, `LJOS_GLASS_LOOK` and `LJOS_GLASS_TINT`), so its pictures stay the plain glass.
 
    | Run | Flip in System Settings | Command | Settles |
@@ -101,6 +110,7 @@ Take Apple's numbers from the report, change the spec, then change `Glass.ljos` 
 | `reduce-transparency` run | 10 | `fallbackColor` per tier and appearance |
 | `increase-contrast` run | 11 | the border width and colour |
 | `heights` lines | 12 | the control heights in §5 ("slightly taller": by how much) |
+| `sidebar`: every row | none | not the glass's numbers but an application's: the sidebar width, tints, band height and inset an application on Ljós uses to look like a Mac app (the scene's own numbers are such an application's) |
 | `variants` by hand | 13 | the materialize curve and the interactive scale and glow decay: record the screen, count frames |
 | `defaults` diff | 14 | §7: whether the Clear/Tinted slider is readable |
 | 4 (rim: light direction, width, does it follow the pointer) | | not measured here: read it off the diff pictures of `stripes` and `edge` (is the bright rim top-left?) and move the pointer over Apple's window by hand |
@@ -115,6 +125,9 @@ Take Apple's numbers from the report, change the spec, then change `Glass.ljos` 
 - The appearance is **told to each app** (`--appearance`, a dark copy of the scenes), never flipped in System Settings: the run leaves the Mac as it was.
 - The tint is laid over as the fill at **0.95** in Ljós, as Apple's `.tint(.blue)` measures on macOS 27 (§10.5). Its blue follows the appearance and is the one Apple's tinted glass draws, solved back through 0.95: `#0076e9` light, `#0a96ff` dark. systemBlue (`#007aff`, `#0a84ff`) through 0.95 misses Apple's by up to about 20 levels.
 - Labels follow the appearance (`dark`), not `contentIsDark`, in `ramp` and `variants`: Apple's macOS glass never flips them (§10.7).
+- A **titled scene is captured from the screen** (`SCContentFilter(display:including:)`, the window and the bars' window behind it, cut to the window's frame), not as a window alone: its glass and rounded corners show what lies behind, which must be the same for both apps and not the desktop. Both apps are taken by the same code.
+- **ActiveLook**, a library loaded into `ljos run` with `DYLD_INSERT_LIBRARIES`, replaces the same AppKit methods `SceneWindow` overrides, on `NSWindow` and `NSApplication` themselves, and puts `ACTIVE_LOOK_GLASS_TINT` into the argument domain as `NSGlassTintAmount`. Without it a window that is not active draws its glass flat, and `ljos run` cannot take `-NSGlassTintAmount` among its own arguments. It is for taking pictures only.
+- No `--scene-file`: a one-off comparison is a scene added to all three places, as `sidebar` was; a scene taken from a file would have no geometry in `scenes.json` for `diff.py` to measure.
 
 ## What is left
 
@@ -127,3 +140,4 @@ Found on the first run (macOS 27, Xcode 27), and how the kit deals with each:
 5. Reduce Transparency, Increase Contrast and Reduce Motion still need a person to flip them (step 6), and `ljos render` reads none of them.
 6. Apple's window is drawn at 2x on a Retina display, so `run.sh` has `ljos render` draw at 2x too (`--scale 2`; `LJOS_SCALE=1` for the old 1x pictures), and diff.py box-filters both to the scene's size. At 1x every thin stripe and edge fell on whole pixels where Apple's is averaged from two.
 7. The stripes' σ stops at about 4 px; the `colors` scene's bar edges (inside a 200×150 shape) measure the larger blur instead.
+8. **`sidebar`, first run** (macOS 27.0.1, Clear): Apple's `NavigationSplitView` sidebar in a titled window is **opaque**: `#eeeeee` light and `#2a2828` dark, nothing of the bars behind showing; it is 144 pt wide at this window size, with no hairline of its own; the toolbar band is 52 pt with a line under it over the detail (`#f2f2f2` light, `#2d2c2c` dark) and the detail canvas `#ffffff` / `#252424`; the close button's centre is at (26, 26). Ljós's window as the scene makes it (and an application on Ljós made it): the bars show through the sidebar (ΔE about 50 across it), 256 pt, a 44 pt band, and the close button at (16, 16), because without a toolbar AppKit keeps the plain title bar's 28 pt height. A root `Window` whose `title` is empty also shows the application's title in that band (`ljos run` names it after the file).
