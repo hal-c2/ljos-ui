@@ -8,7 +8,7 @@
 
 use std::cell::Cell;
 use std::rc::Rc;
-use std::time::{Duration, Instant};
+use std::time::Instant;
 
 use ljos_engine::Engine;
 
@@ -41,19 +41,26 @@ pub fn has_live_sources(engine: &Engine) -> bool {
     engine.extension::<Live>().open.get() > 0
 }
 
-/// Lets the engine's live sources run for `span` of real time, delivering
-/// what they say as it arrives, held answers or not; sooner when the last
-/// of them closes. An engine without one returns at once.
+/// Lets the engine's live sources run in real time until the deadline
+/// `until` gives, delivering what they say as it arrives, held answers or
+/// not; sooner when the last of them closes. `until` is asked again after
+/// each delivery, as what was said may bring the deadline nearer (a timer
+/// it started); `None` ends the wait. An engine without a live source
+/// returns at once. True unless the deadline passed.
 ///
 /// For a harness whose clock is its own, between two of its stops: a
 /// server may speak at any moment, so it is given the time that passes
 /// before the application's next timer, not all of it up front, or an
 /// answer to what the application sent at one timer would arrive only
 /// after the next had fired.
-pub fn let_live_sources_run(engine: &Engine, span: Duration) {
+pub fn let_live_sources_run(
+    engine: &Engine,
+    until: &mut dyn FnMut(&Engine) -> Option<Instant>,
+) -> bool {
     if !has_live_sources(engine) {
-        return;
+        return true;
     }
-    Platform::of(engine)
-        .deliver_until(engine, Instant::now() + span, &mut |e| !has_live_sources(e));
+    Platform::of(engine).deliver_while(engine, &mut |e| {
+        if has_live_sources(e) { until(e) } else { None }
+    })
 }
