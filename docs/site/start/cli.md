@@ -195,7 +195,7 @@ ljos render [OPTIONS] --out <OUT> <DIR>
 ### Important options
 
 - `--out <OUT>`: Output PNG path (required).
-- `--entry <ENTRY>`: Entry file relative to `<DIR>` (default: `Main.qml`, which also finds `Main.ljos`).
+- `--entry <ENTRY>`: Entry file relative to `<DIR>`. Only its name before the extension counts, so the default finds `Main.ljos`, or `Main.qml` for a project in Qt's QML.
 - `--size <WxH>`: Render size in logical pixels. Without `--size`, uses the root item's size (`800x600` for any side left at `0`).
 - `--settle <MS>`: Virtual milliseconds to advance before capturing (default: `1500`).
 - `--now <RFC3339>`: Pin the wall clock that JavaScript `Date` sees (for example, `2026-03-30T14:00:00Z`), which then advances with `--settle`.
