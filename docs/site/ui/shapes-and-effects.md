@@ -117,11 +117,10 @@ Canvas {
 
 In a 2D canvas context, shadows default to opaque black (a blur of `0` or less is ignored), hatching patterns repeat an 8 by 8 pixel cell from the canvas origin, and `putImageData` replaces the destination pixels rather than compositing over them.
 
-To display an SVG file as scalable vector paths rather than a rasterised bitmap, import `QtQuick.VectorImage` (Qt's QML; it has no `Ljos.Ui` home yet) and use `VectorImage`. Its `implicitWidth` and `implicitHeight` come from the SVG file, `fillMode` defaults to `VectorImage.Stretch` (alongside `NoResize`, `PreserveAspectFit` and `PreserveAspectCrop`), and enlarging the item keeps its edges sharp. A missing SVG file leaves the item empty and logs a warning.
+To display an SVG file as scalable vector paths rather than a rasterised bitmap, use `VectorImage`, which `Ljos.Ui` has under Qt's name (Qt's `import QtQuick.VectorImage` lowers to it). Its `implicitWidth` and `implicitHeight` come from the SVG file, `fillMode` defaults to `VectorImage.Stretch` (alongside `NoResize`, `PreserveAspectFit` and `PreserveAspectCrop`), and enlarging the item keeps its edges sharp. A missing SVG file leaves the item empty and logs a warning.
 
-```qml files=logo.svg
-import QtQuick
-import QtQuick.VectorImage
+```ljos files=logo.svg
+import Ljos.Ui
 
 Item {
     width: 200; height: 120
@@ -130,6 +129,7 @@ Item {
         width: 120; height: 120
         source: "logo.svg"
         fillMode: VectorImage.PreserveAspectFit
+        Accessible.name: "Logo"
     }
 }
 ```
