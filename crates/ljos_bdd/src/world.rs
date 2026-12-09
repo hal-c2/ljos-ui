@@ -384,6 +384,13 @@ impl LjosWorld {
             .collect())
     }
 
+    /// Whether a backend of the scenario runs everything again for each
+    /// question (see [`Backend::replays`]).
+    #[must_use]
+    pub fn replays(&self) -> bool {
+        self.backends.iter().any(|b| b.replays())
+    }
+
     /// Run `f` on every backend of the scenario and gather the failures, each
     /// labelled with the backend that produced it. A scenario passes only if
     /// every backend passes.

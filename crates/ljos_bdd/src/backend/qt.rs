@@ -685,6 +685,10 @@ impl Backend for QtBackend {
         Ok(())
     }
 
+    fn replays(&self) -> bool {
+        true
+    }
+
     fn click(&mut self, _: &str, _: &str) -> Result<()> {
         Err(BackendError::Unsupported {
             backend: "qt",
