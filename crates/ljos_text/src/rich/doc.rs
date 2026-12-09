@@ -1571,6 +1571,13 @@ mod tests {
             ),
             (cell + 14.0, line + 14.0)
         );
+    }
+
+    #[test]
+    #[cfg(feature = "markdown")]
+    fn a_markdown_tables_header_is_bold() {
+        let mut engine = TextEngine::new();
+        let (line, _) = base(&mut engine);
         let mut d = doc("| abc |\n|---|\n| abc |", TextFormat::Markdown);
         let m = d.layout_simple(&mut engine, &params(20.0));
         // Bold header: the column is as wide as it.
@@ -1654,6 +1661,13 @@ mod tests {
             assert!((links[0].rects[0].x0 - before).abs() < 0.01);
             assert!(d.has_links());
         }
+    }
+
+    #[test]
+    #[cfg(feature = "markdown")]
+    fn a_markdown_link_is_where_its_characters_are() {
+        let mut engine = TextEngine::new();
+        let before = engine.advance_width("see ", &TextStyle::sized(20.0));
         let mut d = doc("see [this](http://x/) one", TextFormat::Markdown);
         d.layout_simple(&mut engine, &params(20.0));
         assert_eq!(d.link_at(before + 2.0, 5.0, &VIEW), Some("http://x/"));
@@ -1770,6 +1784,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg(feature = "markdown")]
     fn appended_markdown_is_parsed_from_the_block_before_its_last_line() {
         let options = ParseOptions::default();
         let mut d = doc("# Title\n\nfirst\n\nsecond", TextFormat::Markdown);
@@ -1811,6 +1826,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg(feature = "markdown")]
     fn an_unfinished_last_line_may_still_join_the_block_before_it() {
         let options = ParseOptions::default();
         // A lone `|` is a paragraph; with a cell it is a row of the table.
@@ -1839,6 +1855,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg(feature = "markdown")]
     fn a_reference_definition_makes_the_whole_document_be_read_again() {
         let mut d = doc("see [x]\n\nmore", TextFormat::Markdown);
         assert!(d.blocks()[0].spans.is_empty());
@@ -1865,7 +1882,6 @@ mod tests {
     #[test]
     fn images_take_the_size_they_are_given() {
         let mut engine = TextEngine::new();
-        let (line, _) = base(&mut engine);
         let mut d = doc(
             "<img src=\"a.png\" width=\"30\" height=\"60\">",
             TextFormat::Rich,
@@ -1879,6 +1895,13 @@ mod tests {
         let m = d.layout(&mut engine, &params(20.0), &mut |_| (10.0, f32::NAN));
         assert_eq!(m.content_width, 10.0);
         assert_eq!(m.content_height, 16.0);
+    }
+
+    #[test]
+    #[cfg(feature = "markdown")]
+    fn a_markdown_image_that_is_missing_is_a_square() {
+        let mut engine = TextEngine::new();
+        let (line, _) = base(&mut engine);
         let mut d = doc("![x](missing.png)", TextFormat::Markdown);
         let m = d.layout_simple(&mut engine, &params(20.0));
         assert_eq!((m.content_width, m.content_height), (16.0, 16.0));

@@ -135,6 +135,89 @@ Feature: Ljós's Grid and Flow
         | b    | 0  | 15 |
         | c    | 33 | 0  |
 
+    @qt-parity
+    Scenario Outline: A Grid positioner laid out right to left
+      Given the QML:
+        """qml
+        import QtQuick
+        Item {
+          width: 300; height: 100
+          Grid {
+            objectName: "grid"
+            columns: 2
+            spacing: 3
+            layoutDirection: Qt.RightToLeft
+            Rectangle { objectName: "a"; width: 10; height: 10 }
+            Rectangle { objectName: "b"; width: 20; height: 15 }
+            Rectangle { objectName: "c"; width: 30; height: 10 }
+          }
+          Grid {
+            objectName: "wide"
+            width: 200
+            columns: 2
+            layoutDirection: Qt.RightToLeft
+            Rectangle { objectName: "d"; width: 10; height: 10 }
+            Rectangle { objectName: "e"; width: 20; height: 15 }
+            Rectangle { objectName: "f"; width: 30; height: 10 }
+          }
+        }
+        """
+      When 100 milliseconds pass
+      Then the property "x" of "<item>" is <x>
+      And the property "y" of "<item>" is <y>
+      And the property "width" of "grid" is 53
+
+      Examples:
+        | item | x   | y  |
+        | a    | 43  | 0  |
+        | b    | 0   | 0  |
+        | c    | 23  | 18 |
+        | d    | 190 | 0  |
+        | e    | 150 | 0  |
+        | f    | 170 | 15 |
+
+    @ljos-only
+    Scenario Outline: The same children in a Ljós Grid laid out right to left
+      Given the QML:
+        """ljos
+        import Ljos.Ui
+        import Ljos.Layout
+        Item {
+          width: 300; height: 100
+          Grid {
+            objectName: "grid"
+            columns: 2
+            spacing: 3
+            layoutDirection: Direction.RightToLeft
+            Rectangle { objectName: "a"; width: 10; height: 10 }
+            Rectangle { objectName: "b"; width: 20; height: 15 }
+            Rectangle { objectName: "c"; width: 30; height: 10 }
+          }
+          Grid {
+            objectName: "wide"
+            width: 200
+            columns: 2
+            layoutDirection: Direction.RightToLeft
+            Rectangle { objectName: "d"; width: 10; height: 10 }
+            Rectangle { objectName: "e"; width: 20; height: 15 }
+            Rectangle { objectName: "f"; width: 30; height: 10 }
+          }
+        }
+        """
+      When 100 milliseconds pass
+      Then the property "x" of "<item>" is <x>
+      And the property "y" of "<item>" is <y>
+      And the property "width" of "grid" is 53
+
+      Examples:
+        | item | x   | y  |
+        | a    | 43  | 0  |
+        | b    | 0   | 0  |
+        | c    | 23  | 18 |
+        | d    | 190 | 0  |
+        | e    | 150 | 0  |
+        | f    | 170 | 15 |
+
     # grid.feature holds Qt's Grid positioner to these numbers: it centres a child at the
     # fraction, as Ljós's Grid does when none of its children has a `Layout`.
     @ljos-only
@@ -461,6 +544,48 @@ Feature: Ljós's Grid and Flow
             Rectangle { width: 30; height: 20; fill: "#30c030" }
             Rectangle { width: 45; height: 25; fill: "#3030c0" }
             Rectangle { width: 55; height: 31; fill: "#c0c030" }
+          }
+        }
+        """
+
+    @ljos-only @headless
+    Scenario: A Grid laid out right to left is migrated, and draws the same
+      Given the file "Main.qml":
+        """qml
+        import QtQuick
+        Rectangle {
+          width: 120; height: 60; color: "white"
+          Grid {
+            width: 100
+            columns: 2
+            spacing: 3
+            layoutDirection: Qt.RightToLeft
+            Rectangle { width: 10; height: 10; color: "#c03030" }
+            Rectangle { width: 20; height: 15; color: "#30c030" }
+            Rectangle { width: 30; height: 10; color: "#3030c0" }
+            Rectangle { width: 25; height: 20; color: "#c0c030" }
+          }
+        }
+        """
+      When the author runs "ljos render . --out kept.png --settle 0 --compat keep"
+      And the author runs "ljos render . --out lowered.png --settle 0 --compat lower"
+      Then the pictures "kept.png" and "lowered.png" have the same pixels
+      When the author runs "ljos migrate . --write"
+      Then the file "Main.ljos" is:
+        """ljos
+        import Ljos.Ui
+        import Ljos.Layout
+        Rectangle {
+          width: 120; height: 60; fill: "white"
+          Grid {
+            width: 100
+            columns: 2
+            spacing: 3
+            layoutDirection: Direction.RightToLeft
+            Rectangle { width: 10; height: 10; fill: "#c03030" }
+            Rectangle { width: 20; height: 15; fill: "#30c030" }
+            Rectangle { width: 30; height: 10; fill: "#3030c0" }
+            Rectangle { width: 25; height: 20; fill: "#c0c030" }
           }
         }
         """

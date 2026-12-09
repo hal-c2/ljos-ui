@@ -270,7 +270,8 @@ fn a_file_in_ljos_api_is_kept_for_the_qt_type_it_names_under_a_name() {
     );
     assert_eq!(
         Cause::Aliased(in_ljos_api_cause(source, &no_locals).0).to_string(),
-        "it names `Q.AnchorAnimation`, which is not lowered yet: Ljós's API has no AnchorAnimation yet"
+        "it names `Q.AnchorAnimation`, which is not lowered yet: Ljós's API has no AnchorAnimation yet; \
+         until it is, a `.qml` file of Qt's API of its own can hold it, for this file to name"
     );
     assert_eq!(
         in_ljos_api_cause(

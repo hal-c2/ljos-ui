@@ -122,8 +122,15 @@ fn qualifier<'s>(parts: &[&'s str], aliases: &Aliases<'_>) -> Option<&'s str> {
 
 /// The type names `parts` ties the file to: the file it qualifies
 /// (`Kit` of `Kit.Dial`), else its last name (`Rectangle` of
-/// `QQ.Rectangle`, `Button`).
-fn type_names<'s>(parts: &[&'s str], aliases: &Aliases<'_>) -> Option<&'s str> {
+/// `QQ.Rectangle`, `Button`). A type qualified by a directory the file
+/// imports (`P.Card` of `import "Parts" as P`) is no file beside it: the
+/// import ties the file to that directory's files already.
+fn type_names<'s>(parts: &[&'s str], aliases: &Aliases<'_>, dirs: &Aliases<'_>) -> Option<&'s str> {
+    if let [first, _, ..] = parts
+        && dirs.contains(first)
+    {
+        return None;
+    }
     qualifier(parts, aliases).or_else(|| parts.last().copied())
 }
 
@@ -146,10 +153,14 @@ pub(crate) fn references_in(parsed: &ljos_syntax::Parsed<'_>) -> References {
         .iter()
         .filter_map(|import| import.alias.as_ref().map(|a| a.name.as_str()))
         .collect();
+    let mut dirs = Aliases::new();
     for import in &parsed.document.imports {
         match &import.source {
             LjosImportSource::Path(path) if !is_script(path) => {
                 found.dirs.push((*path).to_string());
+                if let Some(alias) = &import.alias {
+                    dirs.insert(alias.name.as_str());
+                }
             }
             LjosImportSource::Module(name) => found.modules.push(name.to_string()),
             LjosImportSource::Path(_) => {}
@@ -186,6 +197,7 @@ pub(crate) fn references_in(parsed: &ljos_syntax::Parsed<'_>) -> References {
         ids: &named,
         inline: &inline,
         aliases: &aliases,
+        dirs: &dirs,
     }
     .object(root, None);
     found.types.sort();
@@ -300,6 +312,9 @@ struct Walk<'f, 's> {
     ids: &'f BTreeMap<&'s str, String>,
     inline: &'f BTreeMap<&'s str, Inline<'s>>,
     aliases: &'f Aliases<'s>,
+    /// The namespaces of the directories the file imports (`P` of
+    /// `import "Parts" as P`).
+    dirs: &'f Aliases<'s>,
 }
 
 impl<'f, 's> Walk<'f, 's> {
@@ -351,7 +366,7 @@ impl<'f, 's> Walk<'f, 's> {
         let parts = &object.type_name.parts;
         let written = written(parts, self.aliases);
         let ty = written.as_deref();
-        if let Some(name) = type_names(parts, self.aliases) {
+        if let Some(name) = type_names(parts, self.aliases, self.dirs) {
             self.found.types.push(name.to_string());
         }
         self.sets_on_target(object, parent);
@@ -387,7 +402,7 @@ impl<'f, 's> Walk<'f, 's> {
                         // `property Kit.Dial d`.
                         let written = type_name.name.to_string();
                         let parts: Vec<&str> = written.split('.').collect();
-                        if let Some(name) = type_names(&parts, self.aliases) {
+                        if let Some(name) = type_names(&parts, self.aliases, self.dirs) {
                             self.found.types.push(name.to_string());
                         }
                     }
@@ -406,6 +421,7 @@ impl<'f, 's> Walk<'f, 's> {
                         ids: &named,
                         inline: self.inline,
                         aliases: self.aliases,
+                        dirs: self.dirs,
                     }
                     .object(&component.object, None);
                 }

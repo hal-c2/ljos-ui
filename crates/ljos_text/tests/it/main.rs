@@ -9,6 +9,8 @@ mod layout;
 mod no_woff;
 mod ranged;
 mod rich_fuzz;
+// Streams Markdown, which a build without `markdown` shows as plain text.
+#[cfg(feature = "markdown")]
 mod rich_stream;
 mod system_font_tracking;
 mod woff;
