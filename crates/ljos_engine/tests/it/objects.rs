@@ -497,6 +497,32 @@ fn qml_type() -> MetaRef {
 }
 
 #[test]
+fn object_inherited_narrows_what_a_base_declares() {
+    let holder = MetaBuilder::new("Holder")
+        .base(qml_type())
+        .object_inherited("target", "Rectangle")
+        .build_shared();
+    let at = holder.property_index("target").unwrap();
+    assert!(
+        matches!(&holder.property(at).unwrap().ty, TypeTag::Object(Some(class)) if *class == "Rectangle")
+    );
+}
+
+#[test]
+#[should_panic(expected = "Holder: no base declares an object property `target` to narrow")]
+fn object_inherited_does_not_narrow_an_own_property() {
+    let _ = MetaBuilder::new("Holder")
+        .base(Rectangle::static_meta())
+        .property(
+            "target",
+            TypeTag::Object(None),
+            PropertyFlags::empty(),
+            true,
+        )
+        .object_inherited("target", "Rectangle");
+}
+
+#[test]
 fn qml_declared_types_extend_natives() {
     let e = engine();
     let card = qml_type();
