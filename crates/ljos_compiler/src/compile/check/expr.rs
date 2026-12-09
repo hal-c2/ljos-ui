@@ -2534,14 +2534,25 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
         self.arena.union(parts)
     }
 
-    /// `Object.assign(target, ...sources)`: the target, which it writes, so
-    /// a readonly one is `ts-readonly` (docs/DIALECT.md §4.27, §5.1).
+    /// `Object.assign(target, ...sources)`: the target, which it writes.
+    /// The fields the sources give are written, so one the target declares
+    /// readonly is `ts-readonly`, and a readonly array is written at all
+    /// (docs/DIALECT.md §4.27, §5.1). DECISION: a source the checker reads
+    /// no fields of (`unknown`, a class instance) is let by, as lib's
+    /// `assign` checks none.
     fn object_assign(&mut self, call: &CallExpression<'a>) -> Ty {
         let mut target = Ty::ERROR;
+        let mut written: Vec<Box<str>> = Vec::new();
         for (at, argument) in call.arguments.iter().enumerate() {
             let ty = self.argument(argument, None);
             if at == 0 {
                 target = ty;
+                continue;
+            }
+            for part in self.arena.members(ty) {
+                if let Kind::Record(fields) = self.arena.kind(part) {
+                    written.extend(fields.iter().map(|field| field.name.clone()));
+                }
             }
         }
         let Some(first) = call.arguments.first() else {
@@ -2552,20 +2563,32 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
             );
             return Ty::ERROR;
         };
-        let readonly = self.arena.members(target).into_iter().any(|part| {
-            matches!(self.arena.kind(part), Kind::Array { readonly: true, .. })
-                || matches!(self.arena.kind(part), Kind::Record(fields)
-                    if fields.iter().any(|field| field.readonly))
+        let parts = self.arena.members(target);
+        let array = call.arguments.len() > 1
+            && parts
+                .iter()
+                .any(|&part| matches!(self.arena.kind(part), Kind::Array { readonly: true, .. }));
+        let field = written.into_iter().find(|name| {
+            parts.iter().any(|&part| {
+                matches!(self.arena.kind(part), Kind::Record(fields)
+                    if fields.iter().any(|field| field.name == *name && field.readonly))
+            })
         });
-        if readonly {
-            let (text, word) = (self.text(first.span()), self.word(target));
-            self.report(
-                Code::TsReadonly,
-                format!(
-                    "`Object.assign` writes `{text}`, which is {word}: build a new object rather than change it"
-                ),
-                first.span(),
-            );
+        let text = self.text(first.span());
+        let message = match field {
+            Some(name) => Some(format!(
+                "`Object.assign` writes `{name}` of `{text}`, which is readonly: build a new object rather than change it"
+            )),
+            None if array => {
+                let word = self.word(target);
+                Some(format!(
+                    "`Object.assign` writes `{text}`, which is {word}: build a new array rather than change it"
+                ))
+            }
+            None => None,
+        };
+        if let Some(message) = message {
+            self.report(Code::TsReadonly, message, first.span());
         }
         target
     }

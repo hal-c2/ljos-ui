@@ -477,9 +477,41 @@ Feature: `.lts` modules hold the new syntax, and `.ts` modules stay TypeScript
       rows.lts:10:14: error: `a` is readonly: build a new object with the value it should have [ts-readonly]
       rows.lts:15:9: error: `kept` is a readonly number[]: build a new array rather than change it [ts-readonly]
       rows.lts:21:16: error: this function returns a string; this gives it an object [ts-assign-type]
-      rows.lts:24:23: error: `Object.assign` writes `Object.freeze(row)`, which is an object: build a new object rather than change it [ts-readonly]
+      rows.lts:24:23: error: `Object.assign` writes `a` of `Object.freeze(row)`, which is readonly: build a new object rather than change it [ts-readonly]
       2 files, 4 errors, 0 warnings
       ljos: 4 errors
+      """
+
+  # Object.assign writes only the fields its sources give: a target with a readonly field is
+  # ts-readonly only where a source writes that field.
+  Scenario: Object.assign on a partly readonly target is reported only for the readonly fields it writes
+    Given the file "rows.lts":
+      """ts
+      export function mutable(row: { readonly a: number; b: number }): void {
+        Object.assign(row, { b: 1 })
+      }
+      export function both(row: { readonly a: number; b: number }): void {
+        Object.assign(row, { b: 1 }, { a: 2 })
+      }
+      """
+    And the file "Rows.ljos":
+      """ljos
+      import Ljos.Ui
+      import "rows.lts" as Rows
+      Item {
+        Component.onCompleted: Rows.mutable({ a: 1, b: 2 })
+      }
+      """
+    And the file "tsconfig.json":
+      """json
+      { "extends": "./.ljos/tsconfig.base.json" }
+      """
+    When the files are checked
+    Then the check reports:
+      """
+      rows.lts:5:23: error: `Object.assign` writes `a` of `row`, which is readonly: build a new object rather than change it [ts-readonly]
+      2 files, 1 errors, 0 warnings
+      ljos: 1 errors
       """
 
   Scenario: An `.lts` module's Object.entries and Object.assign run
