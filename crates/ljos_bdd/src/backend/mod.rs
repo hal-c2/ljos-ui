@@ -1184,6 +1184,14 @@ pub trait Platform: Backend {
         ))
     }
 
+    /// The window system draws a blur behind a window when asked
+    /// (`blur`), and its own glass (`glass`), as its host says.
+    fn backdrop_support(&mut self, _blur: bool, _glass: bool) -> Result<()> {
+        Err(BackendError::NotImplemented(
+            "saying which backdrops the window system draws",
+        ))
+    }
+
     /// Put `text` on the clipboard, as copying it in another application
     /// does.
     fn set_clipboard(&mut self, _text: &str) -> Result<()> {

@@ -14,9 +14,11 @@ Feature: A window asks for a backdrop
   asks for a blurred one with `backdrop: Window.BlurBackdrop`, and for the
   system's glass with `Window.GlassBackdrop`, which is the blurred one
   where the system has no glass. Where the window system has neither,
-  nothing changes. `backdrop` reads what the window asked for. The
-  backdrop is light or dark with the colour scheme in effect: the
-  application's own when it set one, else the system's.
+  nothing changes. `backdrop` reads what the window asked for, and
+  `effectiveBackdrop` what the window system draws: the glass, a blur, or
+  none where it has neither, or where Reduce Transparency makes what it
+  draws opaque. The backdrop is light or dark with the colour scheme in
+  effect: the application's own when it set one, else the system's.
 
   Scenario: A window asks for no backdrop unless it says so
     Given the QML:
@@ -140,3 +142,81 @@ Feature: A window asks for a backdrop
     Then the window system is asked for a dark blurred backdrop behind "w"
     When the property "backdrop" of "w" is set to 0
     Then the window system is asked for no backdrop behind "w"
+
+  Scenario Outline: A window reads which backdrop the window system draws
+    Given the window system draws <system>
+    And the QML:
+      """qml
+      import QtQuick
+      Window {
+        objectName: "w"
+        width: 100; height: 100
+        color: "transparent"
+        backdrop: <asked>
+      }
+      """
+    Then the property "effectiveBackdrop" of "w" is <drawn>
+
+    Examples:
+      | system                          | asked                 | drawn |
+      | glass and blurred backdrops     | Window.GlassBackdrop  | 2     |
+      | glass and blurred backdrops     | Window.BlurBackdrop   | 1     |
+      | glass and blurred backdrops     | Window.NoBackdrop     | 0     |
+      | blurred backdrops but no glass  | Window.GlassBackdrop  | 1     |
+      | blurred backdrops but no glass  | Window.BlurBackdrop   | 1     |
+      | no backdrops                    | Window.GlassBackdrop  | 0     |
+      | no backdrops                    | Window.BlurBackdrop   | 0     |
+
+  Scenario: Without a window system a window draws no backdrop
+    Given the QML:
+      """qml
+      import QtQuick
+      Window {
+        objectName: "w"
+        width: 100; height: 100
+        color: "transparent"
+        backdrop: Window.GlassBackdrop
+        property bool none: effectiveBackdrop === Window.NoBackdrop
+      }
+      """
+    Then the property "none" of "w" is true
+
+  Scenario: Reduce Transparency leaves the window no backdrop to show through
+    Given the window system draws glass and blurred backdrops
+    And the system setting "reduced transparency" is true
+    And the QML:
+      """qml
+      import QtQuick
+      Window {
+        objectName: "w"
+        width: 100; height: 100
+        color: "transparent"
+        backdrop: Window.GlassBackdrop
+      }
+      """
+    Then the property "effectiveBackdrop" of "w" is 0
+    And the window system is asked for a glass backdrop behind "w"
+    When the system setting "reduced transparency" changes to false
+    Then the property "effectiveBackdrop" of "w" is 2
+
+  Scenario: What the window system draws follows the window's request and the window system
+    Given the window system draws glass and blurred backdrops
+    And the QML:
+      """qml
+      import QtQuick
+      Window {
+        objectName: "w"
+        width: 100; height: 100
+        color: "transparent"
+        property int changes: 0
+        onEffectiveBackdropChanged: changes++
+      }
+      """
+    Then the property "effectiveBackdrop" of "w" is 0
+    When the property "backdrop" of "w" is set to 2
+    Then the property "effectiveBackdrop" of "w" is 2
+    When the window system starts drawing blurred backdrops but no glass
+    Then the property "effectiveBackdrop" of "w" is 1
+    When the window system starts drawing no backdrops
+    Then the property "effectiveBackdrop" of "w" is 0
+    And the property "changes" of "w" is 3

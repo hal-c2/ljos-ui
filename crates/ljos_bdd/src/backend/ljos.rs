@@ -287,6 +287,8 @@ enum HostSetting {
     /// The application palette's link colour, as a host sets it.
     LinkColour(ljos_engine::Color),
     NoExternalDrops,
+    /// What the window system draws behind a window, as a host says.
+    Backdrops(ljos_controls::BackdropSupport),
     /// `QML_XHR_ALLOW_FILE_READ` is 1.
     XhrLocalRead,
     /// `QML_COMPAT_RESOLVE_URLS_ON_ASSIGNMENT` turns resolving on (or off).
@@ -325,6 +327,9 @@ fn apply(engine: &Engine, said: HostSetting) {
         HostSetting::LinkColour(link) => {
             let palette = ljos_quick::application_palette(engine).with_link(link);
             ljos_quick::set_application_palette(engine, palette)
+        }
+        HostSetting::Backdrops(support) => {
+            ljos_controls::WindowSystem::of(engine).set_backdrop_support(engine, support)
         }
         HostSetting::XhrLocalRead => ljos_platform::Platform::of(engine).set_local_file_read(true),
         HostSetting::ResolveUrlsOnAssignment(on) => engine.set_resolve_urls_on_assignment(on),

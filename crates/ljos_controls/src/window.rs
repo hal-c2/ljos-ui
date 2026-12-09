@@ -43,8 +43,8 @@ pub use container::WindowContainer;
 pub use screen::{Screen, ScreenAttached, device_pixel_ratio};
 use system::NO_MAXIMUM;
 pub use system::{
-    FRAMELESS, KIND_MASK, Modality, ResizeEdges, STAYS_ON_BOTTOM, STAYS_ON_TOP, WindowBackdrop,
-    WindowRequest, WindowShow, WindowSpec, WindowSystem,
+    BackdropSupport, FRAMELESS, KIND_MASK, Modality, ResizeEdges, STAYS_ON_BOTTOM, STAYS_ON_TOP,
+    WindowBackdrop, WindowRequest, WindowShow, WindowSpec, WindowSystem,
 };
 
 use crate::containers::{Host, bar_height, host_append, host_complete, host_insert};
@@ -192,6 +192,14 @@ pub struct Window {
     /// the window system has it.
     #[ljos(notify, enumeration = "Backdrop")]
     pub backdrop: i32,
+    /// What the window system draws behind the window (Ljós's own): what
+    /// `backdrop` asked for where the window system has it, the blur for
+    /// glass where it has only that, and `NoBackdrop` where it has
+    /// neither, where its host cannot tell, or under Reduce Transparency,
+    /// which makes what it draws opaque. Anything but `NoBackdrop` shows
+    /// through what the window's `color` leaves see-through.
+    #[ljos(notify, readonly, enumeration = "Backdrop")]
+    pub effective_backdrop: i32,
     #[ljos(notify, readonly)]
     pub active: bool,
     /// The window this one belongs to: the window it was declared in,
@@ -231,6 +239,7 @@ impl Default for Window {
             modality: 0,
             visibility: HIDDEN,
             backdrop: 0,
+            effective_backdrop: 0,
             active: false,
             transient_parent: None,
             screen: None,
@@ -909,6 +918,10 @@ fn init_window(engine: &Engine, win: ObjectId) -> Result<(), EngineError> {
         })?;
     }
 
+    // Follows `backdrop` and Reduce Transparency; the host's say comes
+    // through `WindowSystem::set_backdrop_support`.
+    e.effect_in(win, move |e| show_effective_backdrop(e, win))?;
+
     if hosted {
         e.effect_in(win, move |e| {
             let sys = WindowSystem::of(e);
@@ -918,6 +931,23 @@ fn init_window(engine: &Engine, win: ObjectId) -> Result<(), EngineError> {
     }
     sys.notify();
     Ok(())
+}
+
+/// Writes what the window system draws behind `win`
+/// (`Window.effectiveBackdrop`), reading the request and the setting.
+fn show_effective_backdrop(e: &Engine, win: ObjectId) {
+    let asked = WindowBackdrop::from_qt(num(e, win, Window::BACKDROP.index) as i32);
+    let drawn = if ljos_quick::reduced_transparency(e) {
+        WindowBackdrop::None
+    } else {
+        WindowSystem::of(e).backdrop_support().drawn(asked)
+    };
+    let v = Value::Int(drawn.qt_value());
+    check(
+        e,
+        "Window",
+        e.untrack(|| set_computed(e, win, Window::EFFECTIVE_BACKDROP.index, v)),
+    );
 }
 
 /// Without a host, a window made with no parent (`createObject(null)`)
