@@ -237,6 +237,7 @@ are quoted side by side below:
 | `Ljos.Core` | `Timer`, `Component`, `Connections`, `Binding`, `Clock`, `Instant`, `Locale`, `App`, `Random`, value types (§4.3) | `QtQml`, the `Qt` namespace |
 | `Ljos.Design` | `Theme` roles: colour, space, type, radius, motion (§4.12) | `palette`, `Material.*`, hand-rolled `Style` singletons |
 | `Ljos.Platform` | `StandardPaths`, notifications (`NotificationPermission`, built) | `Qt.labs.platform`, `QtCore.StandardPaths` |
+| `Ljos.Media` | `MediaPlayer`, `AudioOutput`, `VideoOutput`, `Video`, `SoundEffect`, `Camera`, `CaptureSession` and the rest of Qt's media types, under their own names | `QtMultimedia` |
 | `Ljos.Net` | `WebSocket` (`requestedSubprotocols`, `ping`, the change signals' values) | `QtWebSockets` |
 | `Ljos.Blocks` | functional blocks and shells (ADR 0003) | (Ljós's own, already built) |
 
@@ -3593,9 +3594,10 @@ cannot read says so in its name, and so does a component that Qt cannot.
 - **Qt's modules in a `.ljos` file.** A `.ljos` file does not import a
   module whose place Ljós's API takes (`QtQuick`, `QtQml`, and the rest
   the compat pass lowers, §6.1): that is `ljos-qt-import`, an error whose
-  message names the Ljós module to import, or says to name the file
-  `.qml`. A Qt module Ljós's API has nothing of yet (`QtQuick3D`,
-  `QtMultimedia`) is imported as it is in a `.qml` file.
+  message names the Ljós module to import (`Ljos.Media` for
+  `QtMultimedia`), or says to name the file `.qml`. A Qt module Ljós's
+  API has nothing of yet (`QtQuick3D`, `QtQuick.Pdf`) is imported as it
+  is in a `.qml` file.
 - **Ljós in a `.qml` file.** A `.qml` file that imports `Ljos.Ui`, or uses
   `match`, `is` or `|>`, is written for Ljós, which no Qt tool reads. That
   is `qml-ljos-syntax`, whose message says why and whose fix renames the
@@ -3657,8 +3659,9 @@ cannot read says so in its name, and so does a component that Qt cannot.
   same way, with nothing else changed but its imports of Qt's modules,
   since a `.ljos` file has none Ljós's API takes the place of
   (`ljos-qt-import`). One whose types a Ljós module has under the same
-  names (`QtQuick.Effects`, `QtQuick.Shapes`: `Ljos.Ui`'s) is taken out,
-  or becomes that module's import where the file has none. One whose
+  names (`QtQuick.Effects`, `QtQuick.Shapes`: `Ljos.Ui`'s;
+  `QtMultimedia`: `Ljos.Media`'s) is taken out, or becomes that module's
+  import where the file has none. One whose
   types Ljós's API names otherwise (`QtQuick` beside `Ljos.Ui`) keeps the
   file `.qml`, and migrate names the import: what the file names of it is
   a person's to rewrite. One imported under a name (`import QtQuick as
@@ -4739,7 +4742,8 @@ is to a name of the Ljós API, and the text keeps every line. The edits are:
   `; import Ljos.Core` on the import's line. A file of `QtQml` alone is
   lowered to `Ljos.Core` alone. A `QtQuick.Shapes` or `QtQuick.Effects`
   import is left an empty line, since `Ljos.Ui` has the shapes and the
-  effects. A module imported twice is lowered on the last import's line
+  effects. A `QtMultimedia` import becomes `Ljos.Media`'s, on a line of
+  its own, and its types keep their names. A module imported twice is lowered on the last import's line
   (the first, for the controls), and the other import is left an empty
   line: no import of Qt's is left in a lowered file;
 - a type, `MouseArea` → `PointerArea`, made or written
@@ -4751,8 +4755,8 @@ is to a name of the Ljós API, and the text keeps every line. The edits are:
   (§4.9);
 - `property var` / `variant` → `property unknown`.
 
-`QtQuick.Layouts`, `QtQuick.Shapes`, `QtQuick.Effects`, the controls
-(`QtQuick.Controls.Basic`, and `QtQuick.Controls` where the program starts
+`QtQuick.Layouts`, `QtQuick.Shapes`, `QtQuick.Effects`, `QtMultimedia`,
+the controls (`QtQuick.Controls.Basic`, and `QtQuick.Controls` where the program starts
 with Basic), `QtQuick.Dialogs`' file and folder dialogs and `QtQml` are
 lowered (§4.6, §4.14, §4.16), and so is each of them, but the layouts and
 `QtQuick.Window`, imported under a name (below). `QtQuick.Window` leaves its line empty, since
@@ -4810,7 +4814,7 @@ type once written without `Q.` (an inline component `Name`, or an import
 after Qt's that has it). So does a type of `QtQuick.Shapes` that
 `Ljos.Ui` doesn't have, made or read through (`` `X` is not in Ljos.Ui yet
 ``). A file kept for a module Ljós's API has nothing of yet
-(`QtQuick3D`, `QtMultimedia`, `QtQuick.Pdf`) says what is missing. The
+(`QtQuick3D`, `QtQuick.Pdf`) says what is missing. The
 modules a style is built from (`QtQuick.Templates`, `QtQuick.Controls.impl`,
 a style's `.impl`) keep no file: their import stays as written, and so do
 their types' names and members, `T.Button` under the qualifier it is
