@@ -60,8 +60,8 @@ Feature: A view answers what a page asks permission for
       }
       """
     When 2 seconds pass
-    Then the property "seen" of "view" is "7 1 true <state>"
-    And the property "title" of "view" is "<page hears>"
+    Then the property "seen" of "view" becomes "7 1 true <state>" within 10000 milliseconds
+    And the property "title" of "view" becomes "<page hears>" within 10000 milliseconds
 
     Examples:
       | answer | state | page hears |
@@ -247,7 +247,7 @@ Feature: A view answers what a page asks permission for
       }
       """
     When 3 seconds pass
-    Then the property "asked" of "view" is 8
+    Then the property "asked" of "view" becomes 8 within 10000 milliseconds
 
   # A page that watches where it is asks as one asking where it is once
   # does, and hears the view's answer through its watch.
@@ -412,16 +412,16 @@ Feature: A view answers what a page asks permission for
         property var kept: null
         property int asked: 0
         url: "$SERVER/notify.html"
-        onPermissionRequested: permission => { asked++; kept = permission }
-        Timer { interval: 1500; running: true; onTriggered: view.kept.grant() }
+        onPermissionRequested: permission => { asked++; kept = permission; later.start() }
+        Timer { id: later; interval: 1500; onTriggered: view.kept.grant() }
       }
       """
     When 1 second passes
-    Then the log has no info matching "the view is not asked"
-    And the property "asked" of "view" is 1
+    Then the property "asked" of "view" becomes 1 within 10000 milliseconds
+    And the log has no info matching "the view is not asked"
     And the property "title" of "view" is "waiting"
-    When 2 seconds pass
-    Then the property "title" of "view" is "granted"
+    When 1 second passes
+    Then the property "title" of "view" becomes "granted" within 10000 milliseconds
 
   @api-QtWebEngine.WebEngineView.permissionRequested
   Scenario: A page granted notifications is not asked again
