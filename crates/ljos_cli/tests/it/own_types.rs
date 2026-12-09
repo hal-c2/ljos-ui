@@ -1539,6 +1539,26 @@ const NOT_YET: &[(&str, &str)] = &[
         "QtQuick.Controls.Fusion.impl.TextFieldBackground",
         "described by nothing in Qt's table, which so gives it no default property",
     ),
+    // So with the parts of Qt's Material that are files to Qt: the table
+    // names them and says nothing of them. Built on Item from their files,
+    // they take children into `data` on qml6 as here, so it is the table
+    // that says too little. It closes when Qt's table describes them.
+    (
+        "QtQuick.Controls.Material.impl.CheckIndicator",
+        "described by nothing in Qt's table, which so gives it no default property; an Item's `data` here, as its file is; closes when Qt's table describes it",
+    ),
+    (
+        "QtQuick.Controls.Material.impl.RadioIndicator",
+        "described by nothing in Qt's table, which so gives it no default property; an Item's `data` here, as its file is; closes when Qt's table describes it",
+    ),
+    (
+        "QtQuick.Controls.Material.impl.SliderHandle",
+        "described by nothing in Qt's table, which so gives it no default property; an Item's `data` here, as its file is; closes when Qt's table describes it",
+    ),
+    (
+        "QtQuick.Controls.Material.impl.SwitchIndicator",
+        "described by nothing in Qt's table, which so gives it no default property; an Item's `data` here, as its file is; closes when Qt's table describes it",
+    ),
     (
         "QtQuick.Controls.Fusion.impl: BusyIndicatorImpl",
         "a part of Qt's Fusion; Ljós's Fusion draws its ring in BusyIndicator itself, and has the name in QtQuick.Controls.Basic.impl alone",

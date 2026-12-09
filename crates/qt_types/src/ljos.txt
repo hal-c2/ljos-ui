@@ -1823,9 +1823,42 @@ module Ljos.Controls.Material
 		prototype QtQuick.Templates.AbstractWeekNumberColumn named
 
 module Ljos.Controls.Material.impl
+	ElevationShadow Ljos/Controls/Material/impl/ElevationShadow.qml
+	FloatingPlaceholder Ljos/Controls/Material/impl/FloatingPlaceholder.qml
 	FocusRing Ljos/Controls/Material/impl/FocusRing.qml
+	M3 Ljos/Controls/Material/impl/M3.qml
 	PopupEnter Ljos/Controls/Material/impl/PopupEnter.qml
 	PopupSurface Ljos/Controls/Material/impl/PopupSurface.qml
+	StateLayer Ljos/Controls/Material/impl/StateLayer.qml
+	TextContainer Ljos/Controls/Material/impl/TextContainer.qml
+	type Ljos/Controls/Material/impl/ElevationShadow.qml ElevationShadow
+		prototype QtQuick.Item named
+		prop elevation QtQml.int named
+		prop radius QtQml.real named
+		prop color QtQuick.color named
+		prop dark QtQml.bool named
+		signal elevationChanged
+		signal radiusChanged
+		signal colorChanged
+		signal darkChanged
+	type Ljos/Controls/Material/impl/FloatingPlaceholder.qml FloatingPlaceholder
+		prototype QtQuick.Text named
+		prop floating QtQml.bool named
+		prop filled QtQml.bool named
+		prop restY QtQml.real named
+		prop floatY QtQml.real named
+		prop restSize QtQml.real named
+		prop floatSize QtQml.real named
+		prop floatScale QtQml.real named readonly
+		prop floatedWidth QtQml.real named readonly
+		signal floatingChanged
+		signal filledChanged
+		signal restYChanged
+		signal floatYChanged
+		signal restSizeChanged
+		signal floatSizeChanged
+		signal floatScaleChanged
+		signal floatedWidthChanged
 	type Ljos/Controls/Material/impl/FocusRing.qml FocusRing
 		prototype Ljos.Ui.Rectangle named
 		prop target QtQuick.Item named pointer reset
@@ -1836,6 +1869,94 @@ module Ljos.Controls.Material.impl
 		signal shownChanged
 		signal targetRadiusChanged
 		signal offsetChanged
+	type Ljos/Controls/Material/impl/M3.qml M3
+		prototype QtQml.QtObject named
+		is singleton
+		prop hoverOpacity QtQml.real named readonly
+		prop focusOpacity QtQml.real named readonly
+		prop pressOpacity QtQml.real named readonly
+		prop dragOpacity QtQml.real named readonly
+		prop disabledContainerOpacity QtQml.real named readonly
+		prop disabledContentOpacity QtQml.real named readonly
+		prop short1 QtQml.int named readonly
+		prop short2 QtQml.int named readonly
+		prop short3 QtQml.int named readonly
+		prop short4 QtQml.int named readonly
+		prop medium1 QtQml.int named readonly
+		prop medium2 QtQml.int named readonly
+		prop medium3 QtQml.int named readonly
+		prop medium4 QtQml.int named readonly
+		prop standard QtQml.real named list readonly
+		prop standardDecelerate QtQml.real named list readonly
+		prop standardAccelerate QtQml.real named list readonly
+		prop emphasizedDecelerate QtQml.real named list readonly
+		prop emphasizedAccelerate QtQml.real named list readonly
+		prop shapeNone QtQml.int named readonly
+		prop shapeExtraSmall QtQml.int named readonly
+		prop shapeSmall QtQml.int named readonly
+		prop shapeMedium QtQml.int named readonly
+		prop shapeLarge QtQml.int named readonly
+		prop shapeExtraLarge QtQml.int named readonly
+		prop levels QtQml.int named list readonly
+		prop scrim QtQuick.color named readonly
+		prop shadow QtQuick.color named readonly
+		signal hoverOpacityChanged
+		signal focusOpacityChanged
+		signal pressOpacityChanged
+		signal dragOpacityChanged
+		signal disabledContainerOpacityChanged
+		signal disabledContentOpacityChanged
+		signal short1Changed
+		signal short2Changed
+		signal short3Changed
+		signal short4Changed
+		signal medium1Changed
+		signal medium2Changed
+		signal medium3Changed
+		signal medium4Changed
+		signal standardChanged
+		signal standardDecelerateChanged
+		signal standardAccelerateChanged
+		signal emphasizedDecelerateChanged
+		signal emphasizedAccelerateChanged
+		signal shapeNoneChanged
+		signal shapeExtraSmallChanged
+		signal shapeSmallChanged
+		signal shapeMediumChanged
+		signal shapeLargeChanged
+		signal shapeExtraLargeChanged
+		signal levelsChanged
+		signal scrimChanged
+		signal shadowChanged
+		method surface
+		method surfaceDim
+		method surfaceBright
+		method surfaceContainerLowest
+		method surfaceContainerLow
+		method surfaceContainer
+		method surfaceContainerHigh
+		method surfaceContainerHighest
+		method onSurface
+		method onSurfaceVariant
+		method outline
+		method outlineVariant
+		method error
+		method onError
+		method errorContainer
+		method onErrorContainer
+		method inverseSurface
+		method inverseOnSurface
+		method disabledContainer
+		method disabledContent
+		method alpha
+		method blend
+		method luminance
+		method on
+		method container
+		method onContainer
+		method radius
+		method radiusOr
+		method stateOpacity
 	type Ljos/Controls/Material/impl/PopupEnter.qml PopupEnter
 		prototype QtQuick.Transition named
 	type Ljos/Controls/Material/impl/PopupSurface.qml PopupSurface
@@ -1846,6 +1967,56 @@ module Ljos.Controls.Material.impl
 		signal colorChanged
 		signal radiusChanged
 		signal elevationChanged
+	type Ljos/Controls/Material/impl/StateLayer.qml StateLayer
+		prototype QtQuick.Rectangle named
+		prop ink QtQuick.color named
+		prop hovered QtQml.bool named
+		prop focused QtQml.bool named
+		prop pressed QtQml.bool named
+		prop dragged QtQml.bool named
+		prop level QtQml.real named readonly
+		signal inkChanged
+		signal hoveredChanged
+		signal focusedChanged
+		signal pressedChanged
+		signal draggedChanged
+		signal levelChanged
+	type Ljos/Controls/Material/impl/TextContainer.qml TextContainer
+		prototype QtQuick.Item named
+		prop filled QtQml.bool named
+		prop focused QtQml.bool named
+		prop hovered QtQml.bool named
+		prop enabled QtQml.bool named
+		prop error QtQml.bool named
+		prop radius QtQml.real named
+		prop fillColor QtQuick.color named
+		prop lineColor QtQuick.color named
+		prop hoverLineColor QtQuick.color named
+		prop focusColor QtQuick.color named
+		prop errorColor QtQuick.color named
+		prop ink QtQuick.color named
+		prop gapX QtQml.real named
+		prop gapWidth QtQml.real named
+		prop gapColor QtQuick.color named
+		prop activeColor QtQuick.color named readonly
+		prop lineWidth QtQml.int named readonly
+		signal filledChanged
+		signal focusedChanged
+		signal hoveredChanged
+		signal enabledChanged
+		signal errorChanged
+		signal radiusChanged
+		signal fillColorChanged
+		signal lineColorChanged
+		signal hoverLineColorChanged
+		signal focusColorChanged
+		signal errorColorChanged
+		signal inkChanged
+		signal gapXChanged
+		signal gapWidthChanged
+		signal gapColorChanged
+		signal activeColorChanged
+		signal lineWidthChanged
 
 module Ljos.Controls.Windows
 	AbstractButton QtQuick.Templates.AbstractButton
@@ -10811,16 +10982,18 @@ module QtQuick.Controls.Material
 		method buttonColor
 
 module QtQuick.Controls.Material.impl
+	BusyIndicatorImpl QtQuick/Controls/Material/impl/BusyIndicatorImpl.qml
 	CheckIndicator QtQuick/Controls/Material/impl/CheckIndicator.qml
-	ElevationShadow QtQuick/Controls/Material/impl/ElevationShadow.qml
-	FloatingPlaceholder QtQuick/Controls/Material/impl/FloatingPlaceholder.qml
-	M3 QtQuick/Controls/Material/impl/M3.qml
 	RadioIndicator QtQuick/Controls/Material/impl/RadioIndicator.qml
 	Ripple QtQuick/Controls/Material/impl/Ripple.qml
 	SliderHandle QtQuick/Controls/Material/impl/SliderHandle.qml
-	StateLayer QtQuick/Controls/Material/impl/StateLayer.qml
 	SwitchIndicator QtQuick/Controls/Material/impl/SwitchIndicator.qml
-	TextContainer QtQuick/Controls/Material/impl/TextContainer.qml
+	type QtQuick/Controls/Material/impl/BusyIndicatorImpl.qml BusyIndicatorImpl
+		prototype QtQuick.Item named
+		prop color QtQuick.color named
+		prop running QtQml.bool named
+		signal colorChanged
+		signal runningChanged
 	type QtQuick/Controls/Material/impl/CheckIndicator.qml CheckIndicator
 		prototype QtQuick.Rectangle named
 		prop checkState QtQml.int named
@@ -10853,122 +11026,6 @@ module QtQuick.Controls.Material.impl
 		signal pressYChanged
 		signal onChanged
 		signal fillChanged
-	type QtQuick/Controls/Material/impl/ElevationShadow.qml ElevationShadow
-		prototype QtQuick.Item named
-		prop elevation QtQml.int named
-		prop radius QtQml.real named
-		prop color QtQuick.color named
-		prop dark QtQml.bool named
-		signal elevationChanged
-		signal radiusChanged
-		signal colorChanged
-		signal darkChanged
-	type QtQuick/Controls/Material/impl/FloatingPlaceholder.qml FloatingPlaceholder
-		prototype QtQuick.Text named
-		prop floating QtQml.bool named
-		prop filled QtQml.bool named
-		prop restY QtQml.real named
-		prop floatY QtQml.real named
-		prop restSize QtQml.real named
-		prop floatSize QtQml.real named
-		prop floatScale QtQml.real named readonly
-		prop floatedWidth QtQml.real named readonly
-		signal floatingChanged
-		signal filledChanged
-		signal restYChanged
-		signal floatYChanged
-		signal restSizeChanged
-		signal floatSizeChanged
-		signal floatScaleChanged
-		signal floatedWidthChanged
-	type QtQuick/Controls/Material/impl/M3.qml M3
-		prototype QtQml.QtObject named
-		is singleton
-		prop hoverOpacity QtQml.real named readonly
-		prop focusOpacity QtQml.real named readonly
-		prop pressOpacity QtQml.real named readonly
-		prop dragOpacity QtQml.real named readonly
-		prop disabledContainerOpacity QtQml.real named readonly
-		prop disabledContentOpacity QtQml.real named readonly
-		prop short1 QtQml.int named readonly
-		prop short2 QtQml.int named readonly
-		prop short3 QtQml.int named readonly
-		prop short4 QtQml.int named readonly
-		prop medium1 QtQml.int named readonly
-		prop medium2 QtQml.int named readonly
-		prop medium3 QtQml.int named readonly
-		prop medium4 QtQml.int named readonly
-		prop standard QtQml.real named list readonly
-		prop standardDecelerate QtQml.real named list readonly
-		prop standardAccelerate QtQml.real named list readonly
-		prop emphasizedDecelerate QtQml.real named list readonly
-		prop emphasizedAccelerate QtQml.real named list readonly
-		prop shapeNone QtQml.int named readonly
-		prop shapeExtraSmall QtQml.int named readonly
-		prop shapeSmall QtQml.int named readonly
-		prop shapeMedium QtQml.int named readonly
-		prop shapeLarge QtQml.int named readonly
-		prop shapeExtraLarge QtQml.int named readonly
-		prop levels QtQml.int named list readonly
-		prop scrim QtQuick.color named readonly
-		prop shadow QtQuick.color named readonly
-		signal hoverOpacityChanged
-		signal focusOpacityChanged
-		signal pressOpacityChanged
-		signal dragOpacityChanged
-		signal disabledContainerOpacityChanged
-		signal disabledContentOpacityChanged
-		signal short1Changed
-		signal short2Changed
-		signal short3Changed
-		signal short4Changed
-		signal medium1Changed
-		signal medium2Changed
-		signal medium3Changed
-		signal medium4Changed
-		signal standardChanged
-		signal standardDecelerateChanged
-		signal standardAccelerateChanged
-		signal emphasizedDecelerateChanged
-		signal emphasizedAccelerateChanged
-		signal shapeNoneChanged
-		signal shapeExtraSmallChanged
-		signal shapeSmallChanged
-		signal shapeMediumChanged
-		signal shapeLargeChanged
-		signal shapeExtraLargeChanged
-		signal levelsChanged
-		signal scrimChanged
-		signal shadowChanged
-		method surface
-		method surfaceDim
-		method surfaceBright
-		method surfaceContainerLowest
-		method surfaceContainerLow
-		method surfaceContainer
-		method surfaceContainerHigh
-		method surfaceContainerHighest
-		method onSurface
-		method onSurfaceVariant
-		method outline
-		method outlineVariant
-		method error
-		method onError
-		method errorContainer
-		method onErrorContainer
-		method inverseSurface
-		method inverseOnSurface
-		method disabledContainer
-		method disabledContent
-		method alpha
-		method blend
-		method luminance
-		method on
-		method container
-		method onContainer
-		method radius
-		method radiusOr
-		method stateOpacity
 	type QtQuick/Controls/Material/impl/RadioIndicator.qml RadioIndicator
 		prototype QtQuick.Rectangle named
 		prop checked QtQml.bool named
@@ -11045,20 +11102,6 @@ module QtQuick.Controls.Material.impl
 		signal bubbleColorChanged
 		signal bubbleTextColorChanged
 		signal valueFontChanged
-	type QtQuick/Controls/Material/impl/StateLayer.qml StateLayer
-		prototype QtQuick.Rectangle named
-		prop ink QtQuick.color named
-		prop hovered QtQml.bool named
-		prop focused QtQml.bool named
-		prop pressed QtQml.bool named
-		prop dragged QtQml.bool named
-		prop level QtQml.real named readonly
-		signal inkChanged
-		signal hoveredChanged
-		signal focusedChanged
-		signal pressedChanged
-		signal draggedChanged
-		signal levelChanged
 	type QtQuick/Controls/Material/impl/SwitchIndicator.qml SwitchIndicator
 		prototype QtQuick.Rectangle named
 		prop checked QtQml.bool named
@@ -11091,42 +11134,6 @@ module QtQuick.Controls.Material.impl
 		signal onTrackChanged
 		signal offLineChanged
 		signal layerInkChanged
-	type QtQuick/Controls/Material/impl/TextContainer.qml TextContainer
-		prototype QtQuick.Item named
-		prop filled QtQml.bool named
-		prop focused QtQml.bool named
-		prop hovered QtQml.bool named
-		prop enabled QtQml.bool named
-		prop error QtQml.bool named
-		prop radius QtQml.real named
-		prop fillColor QtQuick.color named
-		prop lineColor QtQuick.color named
-		prop hoverLineColor QtQuick.color named
-		prop focusColor QtQuick.color named
-		prop errorColor QtQuick.color named
-		prop ink QtQuick.color named
-		prop gapX QtQml.real named
-		prop gapWidth QtQml.real named
-		prop gapColor QtQuick.color named
-		prop activeColor QtQuick.color named readonly
-		prop lineWidth QtQml.int named readonly
-		signal filledChanged
-		signal focusedChanged
-		signal hoveredChanged
-		signal enabledChanged
-		signal errorChanged
-		signal radiusChanged
-		signal fillColorChanged
-		signal lineColorChanged
-		signal hoverLineColorChanged
-		signal focusColorChanged
-		signal errorColorChanged
-		signal inkChanged
-		signal gapXChanged
-		signal gapWidthChanged
-		signal gapColorChanged
-		signal activeColorChanged
-		signal lineWidthChanged
 
 module QtQuick.Controls.Universal
 	import QtQuick.Controls.Basic
@@ -18058,7 +18065,7 @@ module QtWebSockets
 		enum Status Connecting=0 Open=1 Closing=2 Closed=3 Error=4
 		prop url QtQml.url named
 		prop active QtQml.bool named
-		prop requestedSubprotocols QtQml.var named
+		prop requestedSubprotocols QtQml.string named list
 		prop negotiatedSubprotocol QtQml.string named readonly
 		prop status Status readonly
 		prop errorString QtQml.string named readonly
