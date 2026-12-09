@@ -229,6 +229,14 @@ impl Environment for LjosBackend {
         self.apply_or_queue(HostSetting::ResolveUrlsOnAssignment(on))
     }
 
+    fn environment_variable(&mut self, name: &str, value: &str) -> Result<()> {
+        if self.live.is_some() {
+            return Err(failed("a variable is given before anything is loaded"));
+        }
+        self.platform.set_var(name, value);
+        Ok(())
+    }
+
     fn system_setting(&mut self, setting: crate::backend::SystemSetting) -> Result<()> {
         self.apply_or_queue(HostSetting::System(setting))
     }
@@ -243,6 +251,12 @@ impl Environment for LjosBackend {
         key: &str,
         value: ljos_a11y::SettingValue,
     ) -> Result<()> {
+        // The shell looks icons up in the theme the desktop names; with
+        // none named, a scenario's icons have no theme, as Qt's offscreen
+        // platform has none.
+        if let Some(theme) = ljos_a11y::DesktopSettings::icon_theme_of(namespace, key, &value) {
+            return self.apply_or_queue(HostSetting::IconTheme(theme));
+        }
         // The shell follows the key of the desktop it runs on; a test may
         // say either.
         if let Some(font) = ljos_a11y::DesktopSettings::font_of(namespace, key, &value) {

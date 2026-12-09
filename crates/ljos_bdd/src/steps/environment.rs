@@ -333,6 +333,11 @@ fn application_state_changes(w: &mut LjosWorld, said: String) -> StepResult {
     w.each(|b| b.environment()?.application_state(state))
 }
 
+#[given(regex = r#"^the application's environment has "([^"]+)" set to "([^"]*)"$"#)]
+fn application_environment(w: &mut LjosWorld, name: String, value: String) -> StepResult {
+    w.each(|b| b.environment()?.environment_variable(&name, &value))
+}
+
 #[given(regex = r#"^the desktop setting "([^"]+)" "([^"]+)" is (.+)$"#)]
 fn desktop_setting_is(
     w: &mut LjosWorld,

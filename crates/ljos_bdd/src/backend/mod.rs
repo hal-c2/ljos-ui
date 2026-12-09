@@ -912,6 +912,12 @@ pub trait Files: Backend {
         Err(BackendError::NotImplemented("the user's home directory"))
     }
 
+    /// A folder of the system's at `at`, outside the user's home, holding
+    /// a copy of the runner's folder `from` (a fixture under `features/`).
+    fn system_folder(&mut self, _at: &str, _from: &std::path::Path) -> Result<()> {
+        Err(BackendError::NotImplemented("the system's own folders"))
+    }
+
     /// What the text file beside the QML files holds, once everything the
     /// application wrote has reached it; `None` when there is no file.
     fn read_text_file(&mut self, _name: &str) -> Result<Option<String>> {
@@ -966,6 +972,15 @@ pub trait Environment: Backend {
     /// `QT_QUICK_CONTROLS_`) set to `value`.
     fn controls_variable(&mut self, _name: &str, _value: &str) -> Result<()> {
         Err(BackendError::NotImplemented("a controls variable"))
+    }
+
+    /// The program starts with the variable `name` set to `value`, as its
+    /// environment had it: one of the directories it finds its files by
+    /// (`XDG_DATA_DIRS`). A path in it is one of the scenario's system.
+    fn environment_variable(&mut self, _name: &str, _value: &str) -> Result<()> {
+        Err(BackendError::NotImplemented(
+            "the application's environment",
+        ))
     }
 
     /// The program starts with `QML_COMPAT_RESOLVE_URLS_ON_ASSIGNMENT` set
