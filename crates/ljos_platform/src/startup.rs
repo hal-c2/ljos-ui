@@ -76,13 +76,18 @@ impl StartupWaits {
         }
     }
 
-    /// What is waited on, and since when, the longest first.
+    /// What is waited on, and since when, the longest first. A wait that
+    /// moved on waits since its step began, so the order is by that and
+    /// not by when each wait began.
     pub fn waiting(&self) -> Vec<(String, Instant)> {
-        self.inner()
+        let mut waiting: Vec<(String, Instant)> = self
+            .inner()
             .waits
             .iter()
             .map(|(_, what, since)| (what.clone(), *since))
-            .collect()
+            .collect();
+        waiting.sort_by_key(|(_, since)| *since);
+        waiting
     }
 
     /// Calls `heard` whenever a wait begins, moves on or ends, on the
@@ -145,5 +150,23 @@ mod tests {
         drop(wait);
         assert!(waits.waiting().is_empty());
         assert_eq!(told.load(Ordering::SeqCst), 3);
+    }
+
+    /// A wait that moved on to its next step waits since then, so one
+    /// begun after it and still on its first step is the longer.
+    #[test]
+    fn the_longest_wait_is_first_after_an_earlier_one_moved_on() {
+        let waits = StartupWaits::new();
+        let first = waits.begin("org.freedesktop.DBus.Hello");
+        let _second = waits.begin("org.a11y.Bus.GetAddress");
+        first.now("org.freedesktop.portal.Settings.ReadAll");
+        let waiting: Vec<String> = waits.waiting().into_iter().map(|(what, _)| what).collect();
+        assert_eq!(
+            waiting,
+            [
+                "org.a11y.Bus.GetAddress",
+                "org.freedesktop.portal.Settings.ReadAll"
+            ]
+        );
     }
 }
