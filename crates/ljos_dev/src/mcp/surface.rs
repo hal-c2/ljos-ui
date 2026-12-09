@@ -682,7 +682,10 @@ mod tests {
     /// with it, and the field its owner's name was bound to may have gone
     /// before the UI thread looked: what the masks learned cannot cover
     /// its name, so it is not told. It is asked for by name, which the
-    /// mailboxes other tests make cannot crowd out of the answer.
+    /// mailboxes other tests make cannot crowd out of the answer. A
+    /// sample another caller takes at that moment holds the inbox's probe
+    /// (`observe::mailboxes` upgrades every probe it samples), and the
+    /// inbox has ended all the same.
     #[tokio::test]
     async fn a_worker_whose_owner_goes_while_the_ui_thread_answers_is_not_told() {
         let probe: Arc<dyn ljos_runtime::observe::MailboxProbe> = Arc::new(OwnedInbox(
@@ -690,6 +693,7 @@ mod tests {
             "ljos-worker-surface-test-gone",
         ));
         ljos_runtime::observe::register(Arc::downgrade(&probe));
+        let sampling = Arc::clone(&probe);
         let (woken, wakes) = std::sync::mpsc::channel::<()>();
         let woken = std::sync::Mutex::new(woken);
         let (inbox, handle) = UiInbox::channel_with_wake(
@@ -738,6 +742,7 @@ mod tests {
         let text = reply.text.unwrap_or_default();
         assert!(text.contains("no mailbox by that name"), "{text}");
         assert!(!text.contains("gone-secret"), "{text}");
+        drop(sampling);
     }
 
     #[tokio::test]
