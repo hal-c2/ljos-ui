@@ -282,6 +282,8 @@ struct Canvas {
 /// into the blurred picture, and the smaller levels between. A material
 /// that shows some of the sharp picture keeps the capture as it is and
 /// has the last doubling draw into a level of its own, after the others.
+/// A frost with a wider gaussian (`Material::blur_tail`) blurs the capture
+/// a second time, first, through the same halvings into a last level.
 struct Node {
     /// The capture's size, device pixels.
     size: [u32; 2],
@@ -289,6 +291,8 @@ struct Node {
     sharp: bool,
     levels: Vec<Level>,
     passes: Vec<BlurPass>,
+    /// The wider gaussian's passes, run before [`Self::passes`].
+    tail_passes: Vec<BlurPass>,
     glass_uniforms: wgpu::Buffer,
     quad_uniforms: wgpu::Buffer,
     glass_bind: wgpu::BindGroup,
@@ -392,6 +396,7 @@ impl BackdropResources {
                 sampler_entry(2),
                 uniform(3, QUAD_SIZE),
                 texture(4, true),
+                texture(5, true),
             ],
         });
         let blit_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
@@ -580,14 +585,19 @@ impl BackdropResources {
             return;
         }
         let plan = paint.blur_plan();
+        let tail = paint.tail_plan();
+        let tail_levels = tail.map_or(0, |t| t.levels);
         // Only a material that shows the sharp picture pays for a second
         // full-size texture.
         let sharp = plan.levels > 0 && paint.op.material.clarity > 0.0;
         let rebuild = self.nodes.get(&paint.node).is_none_or(|n| {
-            n.size != size || n.passes.len() != 2 * plan.levels as usize || n.sharp != sharp
+            n.size != size
+                || n.passes.len() != 2 * plan.levels as usize
+                || n.tail_passes.len() != 2 * tail_levels as usize
+                || n.sharp != sharp
         });
         if rebuild {
-            let node = self.node(device, size, plan.levels, sharp);
+            let node = self.node(device, size, plan.levels, tail_levels, sharp);
             self.nodes.insert(paint.node, node);
         }
         let Self {
@@ -623,9 +633,13 @@ impl BackdropResources {
                 },
                 extent(size),
             );
-            for pass in &node.passes {
+            // The wider gaussian first: the other may draw over the capture.
+            let tail_offset = tail.map_or(0.0, |t| t.offset);
+            let passes = (node.tail_passes.iter().map(|p| (p, tail_offset)))
+                .chain(node.passes.iter().map(|p| (p, plan.offset)));
+            for (pass, offset) in passes {
                 let target = &node.levels[pass.target];
-                let uniforms = blur_pass_uniforms(target.size[0], target.size[1], plan.offset);
+                let uniforms = blur_pass_uniforms(target.size[0], target.size[1], offset);
                 queue.write_buffer(&pass.uniforms, 0, &f32_bytes(&uniforms));
                 let mut rp = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                     label: Some("ljos backdrop blur"),
@@ -698,10 +712,18 @@ impl BackdropResources {
     }
 
     /// A backdrop's textures for a capture of `size` blurred over
-    /// `levels` halvings, keeping the capture `sharp`.
-    fn node(&self, device: &wgpu::Device, size: [u32; 2], levels: u32, sharp: bool) -> Node {
+    /// `levels` halvings, keeping the capture `sharp`, and over
+    /// `tail_levels` into a picture of its own when that is above 0.
+    fn node(
+        &self,
+        device: &wgpu::Device,
+        size: [u32; 2],
+        levels: u32,
+        tail_levels: u32,
+        sharp: bool,
+    ) -> Node {
         let mut sizes = vec![size];
-        for _ in 0..levels {
+        for _ in 0..levels.max(tail_levels) {
             let [w, h] = sizes[sizes.len() - 1];
             sizes.push([w.div_ceil(2).max(1), h.div_ceil(2).max(1)]);
         }
@@ -711,6 +733,12 @@ impl BackdropResources {
             sizes.len() - 1
         } else {
             0
+        };
+        let wide = if tail_levels > 0 {
+            sizes.push(size);
+            sizes.len() - 1
+        } else {
+            frosted
         };
         let levels_tex: Vec<Level> = sizes
             .iter()
@@ -761,42 +789,48 @@ impl BackdropResources {
                 mapped_at_creation: false,
             })
         };
-        let n = levels as usize;
-        let steps = (0..n)
-            .map(|i| (true, i, i + 1))
-            .chain((1..=n).rev().map(|i| (false, i, i - 1)))
-            .map(|(down, source, target)| {
-                (down, source, if target == 0 { frosted } else { target })
+        // Down into each halving, then up again, the last doubling into
+        // `into`.
+        let pass = |(down, source, target): (bool, usize, usize)| {
+            let uniforms = uniform_buffer("ljos backdrop blur", BLUR_PASS_SIZE);
+            let bind = device.create_bind_group(&wgpu::BindGroupDescriptor {
+                label: Some("ljos backdrop blur"),
+                layout: &self.blur_layout,
+                entries: &[
+                    wgpu::BindGroupEntry {
+                        binding: 0,
+                        resource: uniforms.as_entire_binding(),
+                    },
+                    wgpu::BindGroupEntry {
+                        binding: 1,
+                        resource: wgpu::BindingResource::TextureView(&levels_tex[source].view),
+                    },
+                    wgpu::BindGroupEntry {
+                        binding: 2,
+                        resource: wgpu::BindingResource::Sampler(&self.sampler),
+                    },
+                ],
             });
-        let passes = steps
-            .map(|(down, source, target)| {
-                let uniforms = uniform_buffer("ljos backdrop blur", BLUR_PASS_SIZE);
-                let bind = device.create_bind_group(&wgpu::BindGroupDescriptor {
-                    label: Some("ljos backdrop blur"),
-                    layout: &self.blur_layout,
-                    entries: &[
-                        wgpu::BindGroupEntry {
-                            binding: 0,
-                            resource: uniforms.as_entire_binding(),
-                        },
-                        wgpu::BindGroupEntry {
-                            binding: 1,
-                            resource: wgpu::BindingResource::TextureView(&levels_tex[source].view),
-                        },
-                        wgpu::BindGroupEntry {
-                            binding: 2,
-                            resource: wgpu::BindingResource::Sampler(&self.sampler),
-                        },
-                    ],
-                });
-                BlurPass {
-                    down,
-                    target,
-                    uniforms,
-                    bind,
-                }
-            })
-            .collect();
+            BlurPass {
+                down,
+                target,
+                uniforms,
+                bind,
+            }
+        };
+        let chain = |levels: u32, into: usize| -> Vec<BlurPass> {
+            let n = levels as usize;
+            (0..n)
+                .map(|i| (true, i, i + 1))
+                .chain((1..=n).rev().map(|i| (false, i, i - 1)))
+                .map(|(down, source, target)| {
+                    (down, source, if target == 0 { into } else { target })
+                })
+                .map(pass)
+                .collect()
+        };
+        let passes = chain(levels, frosted);
+        let tail_passes = chain(tail_levels, wide);
         let glass_uniforms = uniform_buffer("ljos backdrop glass", GlassUniforms::SIZE);
         let quad_uniforms = uniform_buffer("ljos backdrop quad", QUAD_SIZE);
         let glass_bind = device.create_bind_group(&wgpu::BindGroupDescriptor {
@@ -823,6 +857,10 @@ impl BackdropResources {
                     binding: 4,
                     resource: wgpu::BindingResource::TextureView(&levels_tex[0].view),
                 },
+                wgpu::BindGroupEntry {
+                    binding: 5,
+                    resource: wgpu::BindingResource::TextureView(&levels_tex[wide].view),
+                },
             ],
         });
         Node {
@@ -830,6 +868,7 @@ impl BackdropResources {
             sharp,
             levels: levels_tex,
             passes,
+            tail_passes,
             glass_uniforms,
             quad_uniforms,
             glass_bind,

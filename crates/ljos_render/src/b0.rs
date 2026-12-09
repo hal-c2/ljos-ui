@@ -1060,6 +1060,16 @@ impl BackdropPaint {
         blur_plan(self.op.material.blur.max(0.0) * scale)
     }
 
+    /// The passes for the frost's wider gaussian, when the material has
+    /// one (`Material::blur_tail`): drawn into a picture of its own, which
+    /// the glass reads at binding 5.
+    pub fn tail_plan(&self) -> Option<BlurPlan> {
+        let m = &self.op.material;
+        let scale = self.to_device().determinant().abs().sqrt() as f32;
+        let plan = blur_plan(m.blur.max(0.0) * m.blur_tail_scale * scale);
+        (m.tail() > 0.0 && plan.levels > 0).then_some(plan)
+    }
+
     /// The composite pass's uniform buffer, for a capture that covers
     /// `captured` (device pixels of the target).
     pub fn uniforms(&self, captured: Rect) -> Vec<u8> {

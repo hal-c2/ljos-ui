@@ -91,6 +91,13 @@ pub struct BackdropEffect {
     /// The gaussian's standard deviation, in logical pixels.
     #[ljos(notify)]
     pub blur: f64,
+    /// 0..1: how much of the frost is a second, wider gaussian, for a
+    /// kernel with longer tails than one gaussian's.
+    #[ljos(notify)]
+    pub blur_tail: f64,
+    /// The wider gaussian's deviation as a multiple of `blur`.
+    #[ljos(notify)]
+    pub blur_tail_scale: f64,
     #[ljos(notify)]
     pub saturation: f64,
     #[ljos(notify)]
@@ -207,6 +214,8 @@ impl Default for BackdropEffect {
             bottom_left_radius: -1.0,
             bottom_right_radius: -1.0,
             blur: 0.0,
+            blur_tail: 0.0,
+            blur_tail_scale: f64::from(ljos_render::BLUR_TAIL_SCALE),
             saturation: 1.0,
             brightness: 0.0,
             tint: Color::TRANSPARENT,
@@ -309,6 +318,8 @@ fn material(e: &Engine, obj: ObjectId) -> Material {
     let border_color = to_rgba(color(e, obj, B::BORDER_COLOR.index));
     Material {
         blur: n(B::BLUR.index).max(0.0),
+        blur_tail: n(B::BLUR_TAIL.index).clamp(0.0, 1.0),
+        blur_tail_scale: n(B::BLUR_TAIL_SCALE.index).max(1.0),
         saturation: n(B::SATURATION.index).max(0.0),
         brightness: n(B::BRIGHTNESS.index).clamp(-1.0, 1.0),
         tint: to_rgba(color(e, obj, B::TINT.index)),

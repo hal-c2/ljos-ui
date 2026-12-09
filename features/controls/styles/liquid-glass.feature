@@ -357,6 +357,7 @@ Feature: Liquid Glass in the macOS and iOS styles
           property real blur: LiquidGlass.blurFor(200, 150, <dark>, <tint>)
           property real clarity: LiquidGlass.clarityFor(72, 72, <dark>, <tint>)
           property real spill: LiquidGlass.spillFor(<dark>, <tint>)
+          property real tail: LiquidGlass.blurTailFor(<dark>, <tint>)
         }
         """
       Then the property "fill" of "probe" is within 0.001 of <fill>
@@ -367,19 +368,20 @@ Feature: Liquid Glass in the macOS and iOS styles
       And the property "blur" of "probe" is within 0.01 of <blur>
       And the property "clarity" of "probe" is within 0.001 of <clarity>
       And the property "spill" of "probe" is within 0.001 of <spill>
+      And the property "tail" of "probe" is within 0.001 of <tail>
 
       Examples:
-        | dark  | tint | fill   | saturation | contrast | slope  | knee   | blur   | clarity | spill |
-        | false | 0    | 0      | 1.452      | 0.388    | 0.534  | 0.539  | 7.2    | 0.625   | 0.66  |
-        | false | 0.25 | 0.1058 | 1.4855     | 0.291    | 0.5067 | 0.5546 | 8.64   | 0.4688  | 0.6   |
-        | false | 0.5  | 0.202  | 1.519      | 0.194    | 0.4832 | 0.5681 | 10.08  | 0.3125  | 0.6   |
-        | false | 0.75 | 0.3463 | 1.6196     | 0.0737   | 0.4621 | 0.5802 | 11.52  | 0.1188  | 0.6   |
-        | false | 1    | 0.481  | 1.871      | 0        | 0.41   | 0.61   | 12.96  | 0       | 0.6   |
-        | true  | 0    | 0.142  | 1.405      | 0.182    | 0.34   | 0.581  | 7.2    | 0.625   | 0.375 |
-        | true  | 0.25 | 0.1548 | 1.41       | 0.1365   | 0.2361 | 0.581  | 7.776  | 0.4688  | 0.375 |
-        | true  | 0.5  | 0.1676 | 1.415      | 0.1019   | 0.151  | 0.581  | 9.619  | 0.35    | 0.375 |
-        | true  | 0.75 | 0.4061 | 1.42       | 0.0582   | 0.151  | 0.581  | 11.808 | 0.2     | 0.375 |
-        | true  | 1    | 0.568  | 1.425      | 0        | 0.151  | 0.581  | 12.96  | 0       | 1     |
+        | dark  | tint | fill   | saturation | contrast | slope  | knee   | blur   | clarity | spill  | tail |
+        | false | 0    | 0      | 1.452      | 0.388    | 0.534  | 0.539  | 7.2    | 0.625   | 0.462  | 0.25 |
+        | false | 0.25 | 0.1058 | 1.4855     | 0.291    | 0.5067 | 0.5546 | 8.64   | 0.4688  | 0.51   | 0.1  |
+        | false | 0.5  | 0.202  | 1.519      | 0.194    | 0.4832 | 0.5681 | 10.08  | 0.3125  | 0.51   | 0.1  |
+        | false | 0.75 | 0.3463 | 1.6196     | 0.0737   | 0.4621 | 0.5802 | 11.52  | 0.1188  | 0.51   | 0.1  |
+        | false | 1    | 0.481  | 1.871      | 0        | 0.41   | 0.61   | 12.96  | 0       | 0.51   | 0.1  |
+        | true  | 0    | 0.142  | 1.405      | 0.182    | 0.34   | 0.581  | 7.2    | 0.625   | 0.2625 | 0.25 |
+        | true  | 0.25 | 0.1548 | 1.41       | 0.1365   | 0.2361 | 0.581  | 7.776  | 0.4688  | 0.2625 | 0.25 |
+        | true  | 0.5  | 0.1676 | 1.415      | 0.1019   | 0.151  | 0.581  | 9.619  | 0.35    | 0.2625 | 0.25 |
+        | true  | 0.75 | 0.4061 | 1.42       | 0.0582   | 0.151  | 0.581  | 11.808 | 0.2     | 0.2625 | 0.25 |
+        | true  | 1    | 0.568  | 1.425      | 0        | 0.151  | 0.581  | 12.96  | 0       | 0.85   | 0.1  |
 
     Scenario Outline: A glass takes the look the style gives it
       Given the QML:
@@ -399,11 +401,10 @@ Feature: Liquid Glass in the macOS and iOS styles
       # Apple's capsule ends magnify: a stripe under a 44-point one moves
       # 12 points at 0.75 in and 1.4 at 6.75, under a 24-point one 3.25 at
       # 1.75; a band of 0.23 of the side up to 12, bending by -1.25 of it,
-      # fits both. The light beyond the edge spills 0.24 of the side in
-      # over light glass and 0.67 over dark, fitted on a 150-point glass
-      # (Mac round 5 read light's band 38.5 levels over the body a point
-      # in and 4 at thirty, at 1x); Tinted spills over 0.29 of the side
-      # in light and half of it in dark.
+      # fits both. The light beyond the edge spills 0.168 of the side in over light
+      # glass and 0.469 over dark, fitted on a 150-point glass with the
+      # frost's tail (Mac round 9); Tinted spills over 0.2465 of the side
+      # in light and 0.425 of it in dark.
       Given the QML:
         """qml
         import QtQuick
@@ -427,9 +428,9 @@ Feature: Liquid Glass in the macOS and iOS styles
 
       Examples:
         | width | height | edge  | lensing | light | dark  | tintedLight | tinted |
-        | 64    | 24     | 5.52  | -6.9    | 5.76  | 16.08 | 6.96        | 12     |
-        | 168   | 44     | 10.12 | -12.65  | 10.56 | 29.48 | 12.76       | 22     |
-        | 200   | 150    | 12    | -15     | 36    | 100.5 | 43.5        | 75     |
+        | 64    | 24     | 5.52  | -6.9    | 4.03  | 11.26 | 5.92        | 10.2   |
+        | 168   | 44     | 10.12 | -12.65  | 7.39  | 20.64 | 10.85       | 18.7   |
+        | 200   | 150    | 12    | -15     | 25.2  | 70.35 | 36.98       | 63.75  |
 
     Scenario Outline: Light glass's rim spike is dimmer and reaches further than dark's
       # Apple's left edge at 2x, levels over the body on the three
@@ -785,7 +786,7 @@ Feature: Liquid Glass in the macOS and iOS styles
         | clear | dark  | edge | lensing | falloff | spill |
         | true  | false | 34.8 | -47.22  | 5.4     | 0     |
         | true  | true  | 34.8 | -47.22  | 5.4     | 0     |
-        | false | false | 12   | -15     | 2       | 0.66  |
+        | false | false | 12   | -15     | 2       | 0.462 |
 
     Scenario Outline: Dark glass casts a darker, wider shadow
       # Apple's shadow is 1.1 times as blurred in dark mode over the same

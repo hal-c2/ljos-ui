@@ -114,6 +114,8 @@ Item {
     }
     readonly property real blurRadius: (clear ? LiquidGlass.clearVariant.blur
                                               : LiquidGlass.blurFor(width, height, darkMaterial, glassTint)) * presence
+    // The frost's long tails (LiquidGlass.blurTailFor); `.clear` has none.
+    readonly property real blurTailAmount: clear ? 0 : LiquidGlass.blurTailFor(darkMaterial, glassTint)
     // How much of the backdrop as it is shows through the frost; Increase
     // Contrast frosts it all. DECISION: `.clear` is wholly sharp at
     // Clear's end, which replaces its third of the blur.
@@ -216,6 +218,8 @@ Item {
         visible: !glass.own
         radius: glass.radius
         blur: glass.blurRadius
+        blurTail: glass.blurTailAmount
+        blurTailScale: LiquidGlass.blurTailScale
         clarity: glass.clarityAmount
         contrastFill: glass.contrastFillAmount
         saturation: glass.saturationAmount
@@ -255,6 +259,8 @@ Item {
             anchors.fill: parent
             radius: glass.radius
             blur: glass.blurRadius
+            blurTail: glass.blurTailAmount
+            blurTailScale: LiquidGlass.blurTailScale
             clarity: glass.clarityAmount
             contrastFill: glass.contrastFillAmount
             saturation: glass.saturationAmount

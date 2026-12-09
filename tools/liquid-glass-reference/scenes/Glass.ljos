@@ -73,6 +73,10 @@ BackdropEffect {
                                             * (1 - tintColor.a)
 
     blur: variant ? 4.5 : frost
+    // LiquidGlass.blurTailFor: a quarter of Clear's frost (a tenth of
+    // Tinted's) is a gaussian 2.5 times as wide, the long tails Apple's has.
+    blurTail: variant ? 0 : at(0.25, 0.1, spillCurve)
+    blurTailScale: 2.5
     // DECISION: `.clear` stays a line between its ends; only the regular
     // material was measured between them.
     clarity: variant ? 1 - tintAmount : clearClarity * (1 - along(clarityCurve))
@@ -107,10 +111,10 @@ BackdropEffect {
     lensing: (variant ? -1.357 : -1.25) * edge
     lensFalloff: variant ? 5.4 : 2
     // LiquidGlass.spillFor and spillWidthFor: the light beyond the edge
-    // shows inside it (§10.2), over 0.24 of the side light, 0.67 dark
-    // (0.29 and half the side under Tinted). `.clear` lets none in.
-    spill: variant ? 0 : darkMaterial ? at(0.375, 1, spillCurve) : at(0.66, 0.6, spillCurve)
-    spillWidth: side * (darkMaterial ? at(0.67, 0.5, spillCurve) : at(0.24, 0.29, spillCurve))
+    // shows inside it (§10.2), the part of it the frost's tail does not
+    // already carry. `.clear` lets none in.
+    spill: variant ? 0 : darkMaterial ? at(0.2625, 0.85, spillCurve) : at(0.462, 0.51, spillCurve)
+    spillWidth: side * (darkMaterial ? at(0.469, 0.425, spillCurve) : at(0.168, 0.2465, spillCurve))
     dispersion: match (tier) {
         when "small": 0;
         when "medium": 0;

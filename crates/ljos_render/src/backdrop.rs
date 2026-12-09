@@ -134,6 +134,13 @@ pub struct BackdropShadow {
 pub struct Material {
     /// Standard deviation of the gaussian, as CSS `blur()`.
     pub blur: f32,
+    /// 0..1: how much of the frost is a second, wider gaussian, which
+    /// gives the kernel the long tails Apple's frost has (a step under it
+    /// climbs slower far from the seam than near it,
+    /// docs/research/liquid-glass.md §10.1). 0 is one gaussian.
+    pub blur_tail: f32,
+    /// The wider gaussian's deviation as a multiple of [`Self::blur`].
+    pub blur_tail_scale: f32,
     /// 1 keeps the colours; 0 is grey; above 1 more vivid.
     pub saturation: f32,
     /// Added to each channel, -1..1.
@@ -183,7 +190,8 @@ pub struct Material {
     /// 0..1: above the knee a change in what lies beneath shows as this
     /// much of itself, which keeps highlights down.
     pub tone_slope: f32,
-    /// 0..1: how much of what lies at the shape's own edge shows inside
+    /// 0..1: how much of the light of what lies at the shape's own edge
+    /// (its luma: the colour's hue stays the material's) shows inside
     /// it, at the edge: light gathered from beyond the rim, so a bright
     /// edge beyond the glass lights a band inside it. It fades as the
     /// square of the way across [`Self::spill_width`].
@@ -232,6 +240,8 @@ impl Default for Material {
     fn default() -> Self {
         Self {
             blur: 0.0,
+            blur_tail: 0.0,
+            blur_tail_scale: BLUR_TAIL_SCALE,
             saturation: 1.0,
             brightness: 0.0,
             tint: Rgba::TRANSPARENT,
@@ -268,7 +278,29 @@ impl Material {
     pub fn samples(&self) -> bool {
         self.tier != Tier::Opaque
     }
+
+    /// The share of the frost the wider gaussian takes, 0..1.
+    pub fn tail(&self) -> f32 {
+        if self.blur_tail_scale > 1.0 {
+            self.blur_tail.clamp(0.0, 1.0)
+        } else {
+            0.0
+        }
+    }
+
+    /// The widest deviation the frost reads, logical pixels.
+    pub fn widest_blur(&self) -> f32 {
+        let b = self.blur.max(0.0);
+        if self.tail() > 0.0 {
+            b * self.blur_tail_scale
+        } else {
+            b
+        }
+    }
 }
+
+/// [`Material::blur_tail_scale`] by default.
+pub const BLUR_TAIL_SCALE: f32 = 2.5;
 
 /// What one `BackdropEffect`, or one `BackdropGroup` of them, draws. Held
 /// in an `Arc` that stays the same while nothing in it changes, as a
@@ -344,7 +376,7 @@ impl BackdropOp {
         if !m.samples() {
             return 0.0;
         }
-        let blur = 3.0 * f64::from(m.blur.max(0.0));
+        let blur = 3.0 * f64::from(m.widest_blur());
         let lens = if m.tier == Tier::Full {
             // An inward lens reads within the shape, but the reach is
             // the same either way, which keeps it simple.
@@ -618,7 +650,7 @@ pub fn blur_plan(sigma_px: f32) -> BlurPlan {
 pub struct GlassUniforms(pub Vec<f32>);
 
 /// Members before the shapes, each four floats.
-const HEAD_VEC4S: usize = 19;
+const HEAD_VEC4S: usize = 20;
 
 impl GlassUniforms {
     /// Bytes, little-endian, as a uniform buffer takes them.
@@ -636,8 +668,10 @@ pub const BLUR_WGSL: &str = include_str!("shaders/backdrop_blur.wgsl");
 
 /// The composite: `vs_main` and `fs_main`, with [`glass_uniforms`] at
 /// binding 0, the blurred picture at 1, its sampler at 2,
-/// [`quad_uniforms`] at 3 and the sharp picture at 4 (read only where
-/// [`Material::clarity`] is above 0). Blend premultiplied source-over.
+/// [`quad_uniforms`] at 3, the sharp picture at 4 (read only where
+/// [`Material::clarity`] is above 0) and the frost's wider gaussian at 5
+/// (read only where [`Material::tail`] is above 0; the blurred picture
+/// serves otherwise). Blend premultiplied source-over.
 pub const GLASS_WGSL: &str = include_str!("shaders/backdrop_glass.wgsl");
 
 /// Bytes of [`blur_pass_uniforms`].
@@ -788,6 +822,8 @@ pub fn glass_uniforms(op: &BackdropOp, place: &Placement) -> GlassUniforms {
         shadow_sides.clamp(0.0, 1.0),
     ]);
     v.extend(premul(shadow_c));
+    // frost: the wider gaussian's share.
+    v.extend([m.tail(), 0.0, 0.0, 0.0]);
     debug_assert_eq!(v.len(), HEAD_VEC4S * 4);
     // The shapes: rect (x0, y0, x1, y1) then radii, item units.
     for i in 0..MAX_SHAPES {
@@ -1003,6 +1039,8 @@ pub fn sharp_spread(scale: f32) -> f32 {
 struct Blurred {
     plane: Plane,
     shrink: usize,
+    /// The wider gaussian, its shrink and its share (`Material::blur_tail`).
+    tail: Option<(Plane, usize, f32)>,
     sharp: Option<Plane>,
     /// [`sharp_spread`], device pixels.
     spread: f64,
@@ -1012,15 +1050,29 @@ struct Blurred {
 }
 
 impl Blurred {
-    fn new(c: &Captured<'_>, sigma_px: f32, keep_sharp: bool, spread: f32) -> Self {
+    fn new(
+        c: &Captured<'_>,
+        sigma_px: f32,
+        (tail, tail_scale): (f32, f32),
+        keep_sharp: bool,
+        spread: f32,
+    ) -> Self {
         let full = Plane::from_captured(c);
         // A blur this wide loses nothing to a smaller picture, and the
         // passes over it cost the square of the shrink less.
-        let shrink = ((sigma_px / 3.0).floor() as usize).clamp(1, 8);
-        let plane = full.shrink(shrink).blurred(sigma_px / shrink as f32);
+        let frost = |sigma: f32| {
+            let shrink = ((sigma / 3.0).floor() as usize).clamp(1, 8);
+            (full.shrink(shrink).blurred(sigma / shrink as f32), shrink)
+        };
+        let (plane, shrink) = frost(sigma_px);
+        let tail = (tail > 0.0).then(|| {
+            let (p, s) = frost(sigma_px * tail_scale);
+            (p, s, tail)
+        });
         Self {
             plane,
             shrink,
+            tail,
             sharp: keep_sharp.then_some(full),
             spread: f64::from(spread),
             x: f64::from(c.x),
@@ -1030,8 +1082,18 @@ impl Blurred {
 
     /// The frosted colour at device point `p`.
     fn at(&self, p: Point) -> [f32; 4] {
-        let s = self.shrink as f64;
-        self.plane.sample((p.x - self.x) / s, (p.y - self.y) / s)
+        let read = |plane: &Plane, shrink: usize| {
+            let s = shrink as f64;
+            plane.sample((p.x - self.x) / s, (p.y - self.y) / s)
+        };
+        let near = read(&self.plane, self.shrink);
+        match &self.tail {
+            Some((plane, shrink, share)) => {
+                let far = read(plane, *shrink);
+                std::array::from_fn(|i| near[i] + (far[i] - near[i]) * share)
+            }
+            None => near,
+        }
     }
 
     /// The sharp colour at device point `p`, softened by
@@ -1252,6 +1314,7 @@ pub fn glass_cpu(
         Blurred::new(
             beneath,
             m.blur.max(0.0) * scale as f32,
+            (m.tail(), m.blur_tail_scale),
             m.clarity > 0.0,
             sharp_spread(scale as f32),
         )
@@ -1440,8 +1503,11 @@ fn shade(
                 // The edge nearest this pixel: `-d_px` along the outward
                 // normal, outward from inside and inward from the
                 // antialiased fringe.
+                // Its light, not its hue: beside an orange bar Apple's
+                // yellow stays as green of red as it is (round 9).
                 let (at, _) = b.mixed(dev - normal * d_px, clarity);
-                c = std::array::from_fn(|i| c[i] + (at[i] - c[i]) * spill);
+                let lift = (luma(at) - luma(c)) * spill;
+                c = c.map(|v| v + lift);
             }
             c
         }
@@ -2112,6 +2178,27 @@ mod tests {
     }
 
     #[test]
+    fn a_frost_with_a_tail_carries_a_step_further() {
+        // White left of x 30, the shape all of x 10 to 50.
+        let pixels = picture(|x| x < 30);
+        let frost = |blur_tail| Material {
+            blur: 3.0,
+            blur_tail,
+            lensing: 0.0,
+            spill: 0.0,
+            rim: 0.0,
+            ..Material::default()
+        };
+        let one = row_through(frost(0.0), &pixels);
+        let tailed = row_through(frost(0.3), &pixels);
+        // Ten pixels past the step one gaussian of 3 has let go; its 2.5
+        // times wider tail still carries some white there, and as much
+        // less of it just before the step.
+        assert!(tailed[40] > one[40] + 5, "{one:?} {tailed:?}");
+        assert!(tailed[27] < one[27], "{one:?} {tailed:?}");
+    }
+
+    #[test]
     fn the_lens_bends_along_the_outline_rounded_by_its_band() {
         let op = BackdropOp::single(
             BackdropShape::rounded(Rect::new(0.0, 0.0, 100.0, 100.0), 0.0),
@@ -2151,6 +2238,46 @@ mod tests {
         // It fades as it goes in, and is gone at its width.
         assert!(row[15] > row[20] && row[20] > row[25], "{row:?}");
         assert_eq!(row[31], 0);
+    }
+
+    #[test]
+    fn the_spill_brings_the_edges_light_not_its_hue() {
+        // Red up to 2 pixels inside the shape's left edge, grey past.
+        let mut pixels = Vec::with_capacity(60 * 40 * 4);
+        for _y in 0..40 {
+            for x in 0..60 {
+                pixels.extend(if x < 12 {
+                    [0xff, 0, 0, 0xff]
+                } else {
+                    [0x80, 0x80, 0x80, 0xff]
+                });
+            }
+        }
+        let op = BackdropOp::single(
+            BackdropShape::rounded(Rect::new(10.0, 0.0, 50.0, 40.0), 0.0),
+            Material {
+                spill: 0.5,
+                spill_width: 21.0,
+                ..Material::default()
+            },
+        );
+        let beneath = Captured {
+            pixels: &pixels,
+            width: 60,
+            height: 40,
+            x: 0,
+            y: 0,
+        };
+        let place = Placement {
+            to_device: Affine::IDENTITY,
+            captured: Rect::new(0.0, 0.0, 60.0, 40.0),
+            opacity: 1.0,
+        };
+        let out = glass_cpu(&op, &place, &beneath, (0, 0, 60, 40));
+        let at = |x: usize| &out[(20 * 60 + x) * 4..][..3];
+        // 10 in, the red edge's luma (76) pulls the grey down evenly.
+        let [r, g, b] = [at(20)[0], at(20)[1], at(20)[2]];
+        assert!(r < 0x80 && r == g && g == b, "{:?}", at(20));
     }
 
     #[test]

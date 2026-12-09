@@ -1146,6 +1146,7 @@ module Ljos.Controls.LiquidGlass
 		prop materialFill QtQuick.color named readonly
 		prop fillColor QtQuick.color named readonly
 		prop blurRadius QtQml.real named readonly
+		prop blurTailAmount QtQml.real named readonly
 		prop clarityAmount QtQml.real named readonly
 		prop contrastFillAmount QtQuick.color named readonly
 		prop saturationAmount QtQml.real named readonly
@@ -1199,6 +1200,7 @@ module Ljos.Controls.LiquidGlass
 		signal materialFillChanged
 		signal fillColorChanged
 		signal blurRadiusChanged
+		signal blurTailAmountChanged
 		signal clarityAmountChanged
 		signal contrastFillAmountChanged
 		signal saturationAmountChanged
@@ -1231,6 +1233,7 @@ module Ljos.Controls.LiquidGlass
 		prop large QtQml.int named readonly
 		prop clearLook QtQml.int named readonly
 		prop tintedLook QtQml.int named readonly
+		prop blurTailScale QtQml.real named readonly
 		prop lensFalloff QtQml.real named readonly
 		prop spillLight QtQml.real named readonly
 		prop spillDark QtQml.real named readonly
@@ -1274,6 +1277,7 @@ module Ljos.Controls.LiquidGlass
 		signal largeChanged
 		signal clearLookChanged
 		signal tintedLookChanged
+		signal blurTailScaleChanged
 		signal lensFalloffChanged
 		signal spillLightChanged
 		signal spillDarkChanged
@@ -1318,6 +1322,7 @@ module Ljos.Controls.LiquidGlass
 		method along
 		method curvesFor
 		method blurFor
+		method blurTailFor
 		method clarityFor
 		method edgeFor
 		method lensingFor
@@ -13284,6 +13289,8 @@ module QtQuick.Effects
 		prop bottomLeftRadius QtQml.real named
 		prop bottomRightRadius QtQml.real named
 		prop blur QtQml.real named
+		prop blurTail QtQml.real named
+		prop blurTailScale QtQml.real named
 		prop saturation QtQml.real named
 		prop brightness QtQml.real named
 		prop tint QtQuick.color named
@@ -13325,6 +13332,8 @@ module QtQuick.Effects
 		signal bottomLeftRadiusChanged
 		signal bottomRightRadiusChanged
 		signal blurChanged
+		signal blurTailChanged
+		signal blurTailScaleChanged
 		signal saturationChanged
 		signal brightnessChanged
 		signal tintChanged

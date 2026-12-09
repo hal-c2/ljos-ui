@@ -85,14 +85,18 @@ struct Linked {
 struct Entry {
     key: Key,
     /// The capture, then each halving, then, for a material that shows
-    /// the sharp picture, the blurred one's own level. After a draw,
-    /// level [`Self::frosted`] holds the blurred picture of
-    /// [`Key::captured`] and level 0 the capture; empty when it could not
-    /// be taken, which is not tried again while the key holds.
+    /// the sharp picture, the blurred one's own level, then, for a frost
+    /// with a wider gaussian, that one's. After a draw, level
+    /// [`Self::frosted`] holds the blurred picture of [`Key::captured`],
+    /// [`Self::wide`] the wider one and level 0 the capture; empty when it
+    /// could not be taken, which is not tried again while the key holds.
     levels: Vec<Level>,
     /// Which level holds the blurred picture: 0 when the blur draws back
     /// over the capture.
     frosted: usize,
+    /// Which level holds the wider gaussian: [`Self::frosted`] when the
+    /// frost has none.
+    wide: usize,
 }
 
 struct Level {
@@ -250,20 +254,32 @@ impl Backdrops {
         match level {
             MemoryPressure::Moderate => {
                 for e in cache.nodes.values_mut() {
-                    // The capture and the blurred picture stay, which may
+                    // The capture and the blurred pictures stay, which may
                     // be one level.
-                    let keep = e.frosted.max(1);
-                    if keep > 1 {
-                        let halvings: Vec<Level> = e.levels.drain(1..keep).collect();
-                        // SAFETY: as above.
-                        unsafe { delete_levels(gl, &halvings) };
-                        e.frosted = 1;
+                    if e.levels.is_empty() {
+                        continue;
                     }
-                    if e.levels.len() > e.frosted + 1 {
-                        // SAFETY: as above.
-                        unsafe { delete_levels(gl, &e.levels[e.frosted + 1..]) };
-                        e.levels.truncate(e.frosted + 1);
-                    }
+                    let mut kept = Vec::new();
+                    let index =
+                        |i: usize, kept: &mut Vec<usize>| match kept.iter().position(|&k| k == i) {
+                            Some(at) => at,
+                            None => {
+                                kept.push(i);
+                                kept.len() - 1
+                            }
+                        };
+                    index(0, &mut kept);
+                    let frosted = index(e.frosted, &mut kept);
+                    let wide = index(e.wide, &mut kept);
+                    let mut all: Vec<Option<Level>> = e.levels.drain(..).map(Some).collect();
+                    e.levels = kept
+                        .iter()
+                        .map(|&i| all[i].take().expect("kept once"))
+                        .collect();
+                    let dropped: Vec<Level> = all.into_iter().flatten().collect();
+                    // SAFETY: as above.
+                    unsafe { delete_levels(gl, &dropped) };
+                    (e.frosted, e.wide) = (frosted, wide);
                 }
             }
             MemoryPressure::Critical => {
@@ -390,8 +406,10 @@ unsafe fn draw(
                 .map(|e| e.levels)
                 .unwrap_or_default();
             let plan = paint.blur_plan();
+            let tail = paint.tail_plan();
+            let tail_levels = tail.map_or(0, |t| t.levels);
             let size = [captured.width() as i32, captured.height() as i32];
-            let mut sizes = level_sizes(size, plan.levels);
+            let mut sizes = level_sizes(size, plan.levels.max(tail_levels));
             // Only a material that shows the sharp picture pays for a
             // second full-size picture.
             let frosted = if plan.levels > 0 && paint.op.material.clarity > 0.0 {
@@ -400,9 +418,26 @@ unsafe fn draw(
             } else {
                 0
             };
+            let wide = if tail.is_some() {
+                sizes.push(size);
+                sizes.len() - 1
+            } else {
+                frosted
+            };
             let ok = fit_levels(gl, &mut levels, &sizes) && {
                 gl.bind_framebuffer(glow::READ_FRAMEBUFFER, drawn_into);
                 capture(gl, &levels[0], captured, px[1] as i32);
+                // The wider gaussian first: the other may draw over the
+                // capture.
+                if let Some(t) = tail {
+                    blur(
+                        gl,
+                        linked,
+                        &levels[..=t.levels as usize],
+                        &levels[wide],
+                        t.offset,
+                    );
+                }
                 blur(
                     gl,
                     linked,
@@ -422,6 +457,7 @@ unsafe fn draw(
                     key: Key::of(paint, captured),
                     levels,
                     frosted,
+                    wide,
                 },
             );
             gl.bind_framebuffer(glow::DRAW_FRAMEBUFFER, drawn_into);
@@ -432,7 +468,11 @@ unsafe fn draw(
             unbind(gl);
             return;
         };
-        let pictures = [e.levels[e.frosted].texture, e.levels[0].texture];
+        let pictures = [
+            e.levels[e.frosted].texture,
+            e.levels[0].texture,
+            e.levels[e.wide].texture,
+        ];
         glass(gl, linked, paint, pictures, captured, px);
         unbind(gl);
     }
@@ -507,12 +547,13 @@ unsafe fn blur(gl: &glow::Context, linked: &Linked, levels: &[Level], into: &Lev
 
 /// The composite, over the whole of the target so its device pixels are
 /// those of the uniforms, cut by the callback's scissor. `pictures` are
-/// the blurred picture and the sharp one, on texture units 0 and 1.
+/// the blurred picture, the sharp one and the wider gaussian, on texture
+/// units 0, 1 and 2.
 unsafe fn glass(
     gl: &glow::Context,
     linked: &Linked,
     paint: &BackdropPaint,
-    pictures: [glow::Texture; 2],
+    pictures: [glow::Texture; 3],
     captured: Rect,
     [w, h]: [u32; 2],
 ) {
@@ -543,9 +584,11 @@ unsafe fn glass(
 unsafe fn unbind(gl: &glow::Context) {
     // SAFETY: the caller's context is current.
     unsafe {
-        gl.active_texture(glow::TEXTURE1);
-        gl.bind_sampler(1, None);
-        gl.bind_texture(glow::TEXTURE_2D, None);
+        for unit in [2, 1] {
+            gl.active_texture(glow::TEXTURE0 + unit);
+            gl.bind_sampler(unit, None);
+            gl.bind_texture(glow::TEXTURE_2D, None);
+        }
         gl.active_texture(glow::TEXTURE0);
         gl.bind_sampler(0, None);
         gl.bind_texture(glow::TEXTURE_2D, None);
@@ -832,7 +875,7 @@ fn glass_text(es: bool) -> Result<Text, String> {
         es,
         false,
     )?;
-    let (blocks, samplers) = bound(&module, &[&vr, &fr], &[0, 3], &[1, 4])?;
+    let (blocks, samplers) = bound(&module, &[&vr, &fr], &[0, 3], &[1, 4, 5])?;
     Ok(Text {
         vertex,
         fragment: from_top(&fragment),
@@ -1120,10 +1163,11 @@ mod tests {
             let mut slots: Vec<u32> = g.blocks.iter().map(|b| b.1).collect();
             slots.sort_unstable();
             assert_eq!(slots, vec![0, 1], "{:?}", g.blocks);
-            // The blurred picture on unit 0, the sharp one on unit 1.
+            // The blurred picture on unit 0, the sharp one on unit 1, the
+            // wider gaussian on 2.
             let mut units: Vec<u32> = g.samplers.iter().map(|s| s.1).collect();
             units.sort_unstable();
-            assert_eq!(units, vec![0, 1], "{:?}", g.samplers);
+            assert_eq!(units, vec![0, 1, 2], "{:?}", g.samplers);
             assert!(g.fragment.contains(TARGET_HEIGHT));
             let head = if es {
                 "#version 300 es"

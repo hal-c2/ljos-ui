@@ -40,6 +40,8 @@ Feature: BackdropEffect
         | property         | value       |
         | radius           | 0           |
         | blur             | 0           |
+        | blurTail         | 0           |
+        | blurTailScale    | 2.5         |
         | saturation       | 1           |
         | brightness       | 0           |
         | tint             | "#00000000" |
@@ -185,6 +187,27 @@ Feature: BackdropEffect
       And the pixel at 55, 102 of the window is within 10 of "#000000"
       And the pixel at 61, 102 of the window is "#ffffff"
 
+    Scenario: A frost with a tail carries a step further
+      # blurTail of the frost is a second gaussian blurTailScale times as
+      # wide, which gives the kernel the long tails Apple's frost has (Mac
+      # round 9). White left of 100 under a blur of 4: 10 pixels past the
+      # step one gaussian has let go (0.006 of white, 2 levels); half of
+      # one 10 wide still carries 0.16 of it, 0.08 in all, 21 levels.
+      Given the QML:
+        """ljos
+        import Ljos.Ui
+        Rectangle {
+          width: 200; height: 200; fill: "#000000"
+          Rectangle { width: 100; height: 200; fill: "#ffffff" }
+          BackdropEffect {
+            x: 50; y: 50; width: 100; height: 100
+            blur: 4; blurTail: 0.5; blurTailScale: 2.5
+          }
+        }
+        """
+      When 100 milliseconds pass
+      Then the pixel at 110, 100 of the window is within 6 of "#151515"
+
     Scenario Outline: A steeper lens fall-off folds the picture at the rim
       # The pixel at depth u reads u + 20 × (1 - u/20)^lensFalloff inside.
       # A white stripe lies 10 to 12 in. At 5.5 in, a fall-off of 2 reads
@@ -262,12 +285,12 @@ Feature: BackdropEffect
       And the pixel at 100, 100 of the window is within 1 of "#000000"
       And the pixel at 55, 100 of the window is "#ffffff"
 
-    Scenario: The spill carries the edge's hue
-      # What spills in is the edge's colour, so a red edge lights a red
-      # band: beside the colour bars Apple's rim shows the bar outside it
-      # (Mac round 8, x 101 light: Apple (237, 228, 122); a spill of the
-      # edge's luma alone gave (150, 250, 145)). 15.5 in, 0.188 of a
-      # level, 48; 20.5 in, 30.
+    Scenario: The spill carries the edge's light, not its hue
+      # What spills in is the edge's luma, so a red edge lights a grey
+      # band: beside an orange bar Apple's yellow stays as green of red as
+      # it is (Mac round 9: with the frost's tail carrying the hue, the
+      # colour bars read 3.48 / 2.95 ΔE Clear against 3.51 / 3.08 keeping
+      # it). Red's luma is 76; 15.5 in, 0.188 of it, 14; 20.5 in, 9.
       Given the QML:
         """ljos
         import Ljos.Ui
@@ -281,8 +304,8 @@ Feature: BackdropEffect
         }
         """
       When 100 milliseconds pass
-      Then the pixel at 65, 100 of the window is within 2 of "#300000"
-      And the pixel at 70, 100 of the window is within 2 of "#1e0000"
+      Then the pixel at 65, 100 of the window is within 2 of "#0e0e0e"
+      And the pixel at 70, 100 of the window is within 2 of "#090909"
       And the pixel at 55, 100 of the window is "#ff0000"
 
     Scenario: The rim is a line on the edges that face the light

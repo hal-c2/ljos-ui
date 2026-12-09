@@ -21,7 +21,9 @@
 //   3: `Quad`, from `backdrop::quad_uniforms`: where to draw;
 //   4: the sharp picture of what lies beneath, covering the same; read only
 //      where the clarity is above 0 (the blurred one serves when nothing is
-//      blurred).
+//      blurred);
+//   5: the frost's wider gaussian, covering the same; read only where
+//      `frost.x` is above 0 (the blurred one serves otherwise).
 // Blend premultiplied source-over: one, one minus source alpha. Draw six
 // vertices, no buffers.
 
@@ -62,6 +64,9 @@ struct Glass {
     // offset x, y and blur, item units; the sides' share.
     shadow: vec4<f32>,
     shadow_color: vec4<f32>,
+    // The wider gaussian's share of the frost (`Material::tail`), then
+    // nothing.
+    frost: vec4<f32>,
     // Per shape: rect (x0, y0, x1, y1), then radii (tl, tr, br, bl).
     shapes: array<vec4<f32>, 16>,
 }
@@ -78,6 +83,7 @@ struct Quad {
 @group(0) @binding(2) var beneath_sampler: sampler;
 @group(0) @binding(3) var<uniform> quad: Quad;
 @group(0) @binding(4) var sharp: texture_2d<f32>;
+@group(0) @binding(5) var wide: texture_2d<f32>;
 
 // How much further red reads than green at full dispersion:
 // `backdrop::DISPERSION`.
@@ -279,7 +285,12 @@ fn colour(c_in: vec3<f32>) -> vec3<f32> {
 // The blurred picture at a device point.
 fn beneath_at(dev: vec2<f32>) -> vec4<f32> {
     let uv = (dev - glass.captured.xy) / glass.captured.zw;
-    return textureSampleLevel(beneath, beneath_sampler, uv, 0.0);
+    let near = textureSampleLevel(beneath, beneath_sampler, uv, 0.0);
+    if (glass.frost.x <= 0.0) {
+        return near;
+    }
+    let far = textureSampleLevel(wide, beneath_sampler, uv, 0.0);
+    return mix(near, far, glass.frost.x);
 }
 
 // `backdrop::contrast`.
@@ -414,9 +425,9 @@ fn shade(local: vec2<f32>, dev: vec2<f32>, d_px: f32, d_aa: f32) -> vec4<f32> {
             busy = m.w;
         }
         if (spill > 0.0) {
-            // The edge nearest this pixel.
+            // The edge nearest this pixel: its light, not its hue.
             let rim_c = mixed(dev - normal * d_px, clarity).rgb;
-            c = c + (rim_c - c) * spill;
+            c = c + vec3<f32>((luma(rim_c) - luma(c)) * spill);
         }
         c = colour(c);
     }

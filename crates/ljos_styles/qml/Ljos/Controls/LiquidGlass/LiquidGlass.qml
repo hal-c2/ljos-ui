@@ -125,6 +125,17 @@ QtObject {
         const gain = glass.lerp(1, 1.8, glass.along(glass.curvesFor(dark).blur, tint))
         return Math.min(16, Math.max(4.5, line * gain))
     }
+    // How much of the frost is a gaussian blurTailScale times as wide
+    // (BackdropEffect.blurTail): Apple's frost has long tails, a step
+    // under it still climbing far from the seam, and its colour bars run
+    // into each other further than one gaussian lets them (§10.1). Fitted
+    // against the colour bars and the edge with the spill: a quarter
+    // under Clear, a tenth under Tinted, 2.5 times as wide. It carries
+    // some of the light beyond the edge inward, so the spill is less.
+    readonly property real blurTailScale: 2.5
+    function blurTailFor(dark: bool, tint: real): real {
+        return glass.lerp(0.25, 0.1, glass.along(glass.curvesFor(dark).spill, tint))
+    }
     // How much of the backdrop as it is shows through the frost: all of it
     // under Clear glass up to 44 points, a quarter at 100 and none from
     // 150 on, where Apple's stripes read sharp, partly and wholly
@@ -182,18 +193,21 @@ QtObject {
     // and 4 at thirty, and at 2x its outermost device pixels 11 and 4 too
     // bright: refitted, light takes 0.66 over 0.24 of the side, 36 points
     // (§10.2, §10.4).
-    // DECISION: the band scales with the shorter side, 0.24 of it light
-    // and 0.67 dark; only the 150-point glass was measured. Light Tinted
-    // keeps its 0.29, which round 5 did not fault.
-    readonly property real spillLight: 0.66
-    readonly property real spillDark: 0.375
+    // Round 9's frost tail (blurTailFor) carries part of it: the spill
+    // is 0.7 of round 5's under Clear, 0.85 under Tinted, its band as
+    // much shorter, and it brings the edge's light, not its hue.
+    // DECISION: the band scales with the shorter side, 0.168 of it light
+    // and 0.469 dark; only the 150-point glass was measured.
+    readonly property real spillLight: 0.462
+    readonly property real spillDark: 0.2625
     // Tinted glass lets more of it in under its thicker fill: Apple's
     // lifts 26 levels at the edge to 1 forty in over light, 37 to 7 over
-    // dark (§10.14), the dark band shorter: half the side, not 0.67.
-    // Light Tinted takes 0.6: its wider frost already carries 20 levels of
-    // the edge's light 8 points in, so more spill overshoots Apple's.
-    readonly property real spillLightTinted: 0.6
-    readonly property real spillDarkTinted: 1
+    // dark (§10.14), the dark band shorter. Light Tinted takes less than
+    // dark: its wider frost already carries 20 levels of the edge's light
+    // 8 points in, so more spill overshoots Apple's. Both are 0.85 of
+    // round 5's under round 9's frost tail.
+    readonly property real spillLightTinted: 0.51
+    readonly property real spillDarkTinted: 0.85
     function spillFor(dark: bool, tint: real): real {
         const t = glass.along(glass.curvesFor(dark).spill, tint)
         return dark ? glass.lerp(glass.spillDark, glass.spillDarkTinted, t)
@@ -201,7 +215,7 @@ QtObject {
     }
     function spillWidthFor(width: real, height: real, dark: bool, tint: real): real {
         const t = glass.along(glass.curvesFor(dark).spill, tint)
-        return Math.min(width, height) * (dark ? glass.lerp(0.67, 0.5, t) : glass.lerp(0.24, 0.29, t))
+        return Math.min(width, height) * (dark ? glass.lerp(0.469, 0.425, t) : glass.lerp(0.168, 0.2465, t))
     }
 
     // DECISION: the research gives the medium tier's shadow blur and

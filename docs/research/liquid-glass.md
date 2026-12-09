@@ -324,25 +324,40 @@ How these values change:
   unchanged. Still open: light Clear's `#cccc66` green, 228 against
   235; Apple lifts green over red where a bar's red and green are
   equal, which no saturation about the luma (601 or 709, sRGB or P3)
-  reproduces. The spill keeps the edge's hue: Mac round 8 tried a spill
-  of the edge's luma alone, which took the yellow to (229, 229, 127)
-  but left the rim the colour of the bar inside it, where Apple's shows
-  the bar outside (x 101 light: Apple (237, 228, 122), luma-only spill
-  (150, 250, 145)); with it the colors scene's ΔE inside was 5.51
-  light and 5.15 dark, without it 4.34 and 4.36 (Clear, both with the
-  round 8 panel lens). The miss is the frost's shape, not the
-  material: the yellow is the 200 × 150 glass's first bar, its left
-  edge on the orange, and across it Apple's g − r climbs in one line
-  from −10 at the edge to +75 in the green, through 0 at x 120 in all
-  four looks, where Ljós's stays flat across most of the bar. One
-  gaussian fitted to that profile reads σ 10.5 / 9.5 (Clear light /
-  dark) and 20.5 / 17 (Tinted) for Apple, 8 / 13 for Ljós; at the
-  cyan/blue seam Apple's step climbs over 13 points one side and 27 the
-  other, Ljós's 13 and 13. A wider Ljós frost lowers the colors scene
-  only to 3.82 (Clear, ×1.2) and 2.46 / 2.20 (Tinted, ×1.25) and raises
-  the edge scene (0.68 → 0.78, 0.54 → 0.68); no spill at all gives 3.78
-  and an edge of 1.23 (Mac round 9). DECISION: the yellow stays until
-  the blur has a longer-tailed kernel than one gaussian.
+  reproduces. Across the bar the miss is the frost's shape: the yellow is
+  the 200 × 150 glass's first bar, its left edge on the orange, and
+  across it Apple's g − r climbs in one line from −10 at the edge to +75
+  in the green, through 0 at x 120 in all four looks, where one gaussian
+  leaves Ljós's flat across most of the bar. One gaussian fitted to
+  that profile reads σ 10.5 / 9.5 (Clear light / dark) and 20.5 / 17
+  (Tinted) for Apple, 8 / 13 for Ljós, and a wider one alone lowers the
+  colors scene only to 3.82 (Clear, ×1.2) while it raises the edge
+  scene (0.68 → 0.78). Mac round 9 gave the frost a tail
+  (`Material::blur_tail`, `blurTail` and `blurTailScale`): a second
+  gaussian 2.5 times as wide takes a quarter of Clear's frost and a
+  tenth of Tinted's, in every path (the CPU blurs twice; the GPU paths
+  blur the capture a second time through the same halvings into a
+  picture of their own, bound at 5). The tail carries part of the light
+  beyond the edge inward, so the spill fitted with it is 0.7 of what it
+  was under Clear (its band as much shorter) and 0.85 under Tinted.
+  Swept jointly (tail share 0.1–0.5, scale 1.7–4, spill and its band
+  ×0.6–1), that takes the yellow's g − r RMS across the bar from 5.2 to
+  3.1 (Clear light) and 6.9 to 4.5 (dark), the colors scene from 3.97 to
+  3.51 and 3.23 to 3.08, with the edge scene at 0.63 light (was 0.68)
+  and 0.52 under Tinted (0.54). Frosting only what lies inside the
+  glass, so its edge does not blur in what lies beyond, doubled the
+  edge scene's ΔE (0.68 → 1.38) and was dropped. The spill now carries
+  the edge's light, not its hue (`backdrop::shade`): Mac round 8 tried
+  that with the round 8 panel lens and read worse (5.51 against 4.34),
+  but with the tail, which carries the hue the spill did, it reads
+  3.48 / 2.95 Clear and 2.49 / 1.83 Tinted against 3.51 / 3.08 and
+  2.53 / 2.13 keeping the hue, the edge scene unchanged; half of each
+  sits between. The rim column a point inside the bar's edge keeps a
+  little less of the orange than Apple's (g − r −3 against −9). Still
+  open: the bar's middle, where Apple's green is 2 to 6 over its red
+  and Ljós's level with it; no saturation about the luma in any space
+  tried (sRGB, P3, Rec. 2020, Oklab, CIELAB; the last four 1.5 to 2.5
+  times worse) moves the green over the red where they are equal.
 
   Large Tinted light glass also moves its knee (`toneKneeLarge`, 0.539
   → 0.61). Round 5 read its 200 × 150 body over black 184 / 190 and its
