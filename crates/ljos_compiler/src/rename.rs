@@ -237,7 +237,8 @@ fn qt_imports_as_written(
 /// The first type `document` names bare that `uri`'s module of Ljós's
 /// does not have ([`qml_compat::ljos_module_lacks`]), with where it is
 /// named; none where the file's own components, a file beside it, or a
-/// module or directory it imports that no table describes may name it.
+/// module or directory it imports that no table describes may name it
+/// (the project tells which do).
 fn lacking(
     document: &ljos_syntax::ast::LjosDocument<'_>,
     uri: &str,
@@ -295,20 +296,37 @@ fn lacking(
         }
     }
 
-    // A module or directory no table describes may have any name. A Qt
+    // A module or directory no table describes may have any name, so the
+    // project says whether it has this one; what it cannot tell may. A Qt
     // module this pass lowers counts as described, by the Ljós module it
     // becomes: without Qt's table `QtMultimedia` itself has no entry, and
-    // that would hide every type `Ljos.Media` lacks.
-    let undescribed = document.imports.iter().any(|import| match &import.source {
-        LjosImportSource::Module(module) => {
-            let module = module.to_string();
-            qt_types::module(&module).is_none() && qml_compat::ljos_module_for(&module).is_none()
-        }
-        LjosImportSource::Path(_) => import.alias.is_none(),
-    });
-    if undescribed {
-        return None;
-    }
+    // that would hide every type `Ljos.Media` lacks. `true` marks a
+    // directory, `false` a module.
+    let undescribed: Vec<(bool, String)> = document
+        .imports
+        .iter()
+        .filter_map(|import| match &import.source {
+            LjosImportSource::Module(module) => {
+                let module = module.to_string();
+                (qt_types::module(&module).is_none()
+                    && qml_compat::ljos_module_for(&module).is_none())
+                .then_some((false, module))
+            }
+            LjosImportSource::Path(path) => {
+                import.alias.is_none().then(|| (true, (*path).to_owned()))
+            }
+        })
+        .collect();
+    let elsewhere = |name: &str| {
+        undescribed.iter().any(|(dir, at)| {
+            let from = if *dir {
+                qml_compat::Imported::Dir(at)
+            } else {
+                qml_compat::Imported::Module(at)
+            };
+            locals.imports_type(from, name) != Some(false)
+        })
+    };
     let mut named = Vec::new();
     let mut own = Vec::new();
     walk(&document.root, &mut named, &mut own);
@@ -317,6 +335,7 @@ fn lacking(
         .find(|(name, _)| {
             !own.contains(name)
                 && locals.root(name).is_none()
+                && !elsewhere(name)
                 && qml_compat::ljos_module_lacks(uri, name)
         })
         .map(|(name, at)| (name.to_owned(), at))
@@ -1344,6 +1363,32 @@ mod tests {
             ),
             QtImports::Lowered { .. }
         ));
+        // A directory the project knows has no `MediaRecorder`, so it
+        // does not stand in for one; one that has it, or that it cannot
+        // tell, does.
+        struct Parts(Option<bool>);
+        impl qml_compat::Locals for Parts {
+            fn root(&self, _: &str) -> Option<qml_compat::Root> {
+                None
+            }
+            fn imports_type(&self, from: qml_compat::Imported<'_>, name: &str) -> Option<bool> {
+                match from {
+                    qml_compat::Imported::Dir("parts") => self.0.map(|has| has || name == "Gauge"),
+                    _ => None,
+                }
+            }
+        }
+        let parted = "import Ljos.Ui\nimport QtMultimedia\nimport \"parts\"\nItem { property MediaRecorder recorder\n Gauge { } }\n";
+        assert!(matches!(
+            qt_imports(parted, &Parts(Some(false))),
+            QtImports::Lacks { ref name, .. } if name == "MediaRecorder"
+        ));
+        for parts in [Parts(Some(true)), Parts(None)] {
+            assert!(!matches!(
+                qt_imports(parted, &parts),
+                QtImports::Lacks { .. }
+            ));
+        }
         // A file of components has no root type to lack.
         assert!(matches!(
             qt_imports(
