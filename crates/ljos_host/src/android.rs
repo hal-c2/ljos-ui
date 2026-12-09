@@ -108,6 +108,7 @@ impl<U: Send + 'static> Attach<U> {
             writes: crate::relay::Writes::default(),
             handled: 0,
             method_holds: false,
+            focused: false,
         };
         while keeps_pumping(pump.destroyed, pump.closed, pump.finishing) {
             // Sleeps until the activity has something or a request wakes it.
@@ -276,6 +277,9 @@ struct Pump<'a, U: Send + 'static> {
     /// Reading it then hands android-activity a null pointer, which a debug
     /// build's `slice::from_raw_parts` refuses with a panic.
     method_holds: bool,
+    /// The activity's window has the focus, which a pause and a resume
+    /// keep.
+    focused: bool,
 }
 
 impl<U: Send + 'static> Pump<'_, U> {
@@ -320,12 +324,20 @@ impl<U: Send + 'static> Pump<'_, U> {
                 self.send(Arrival::Window(WindowEvent::RedrawRequested));
             }
             MainEvent::GainedFocus => {
+                self.focused = true;
                 self.send(Arrival::Window(WindowEvent::Focus(true)));
                 self.send(Arrival::AppState(AppState::Active));
             }
             MainEvent::LostFocus => {
+                self.focused = false;
                 self.send(Arrival::Window(WindowEvent::Focus(false)));
                 self.send(Arrival::AppState(AppState::Inactive));
+            }
+            // A new intent for the activity on screen (a link) pauses and
+            // resumes it with its window's focus kept: no focus is gained
+            // again to make it active.
+            MainEvent::Resume { .. } if self.focused => {
+                self.send(Arrival::AppState(AppState::Active));
             }
             MainEvent::Start | MainEvent::Resume { .. } | MainEvent::Pause => {
                 self.send(Arrival::AppState(AppState::Inactive));
