@@ -59,6 +59,7 @@ ljos_quick3d_physics = { path = "../ljos_quick3d_physics" }
 ljos_timeline = { path = "../ljos_timeline" }
 ljos_folderlistmodel = { path = "../ljos_folderlistmodel" }
 ljos_positioning = { path = "../ljos_positioning" }
+ljos_websockets = { path = "../ljos_websockets" }
 # The runner shows every format an Image reads, PDF documents too, and
 # reads every pattern and Markdown document.
 ljos_quick = { path = "../ljos_quick", features = ["pdf", "regex", "markdown"] }

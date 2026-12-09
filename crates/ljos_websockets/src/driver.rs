@@ -1,0 +1,234 @@
+//! The Engine thread's side: which socket has which connection, and what
+//! each connection's news does to its socket.
+//!
+//! Every connection a socket opens gets a new generation. News from an
+//! older one (a connection being let go while a new `url` opens) finds a
+//! socket that has moved on, and is dropped.
+
+use std::cell::{Cell, RefCell};
+use std::collections::{HashMap, HashSet};
+use std::rc::Rc;
+use std::sync::Arc;
+
+use ljos_engine::{Engine, ObjectId, Value};
+use ljos_platform::{LiveSource, Platform, is_started, live_source};
+use tokio::sync::mpsc::UnboundedSender;
+use tokio::task::AbortHandle;
+
+use crate::net::{self, Event, Out};
+use crate::types::{WebSocket, status};
+
+/// Qt 6.11: what a send on a socket that is not open says.
+const NOT_OPEN: &str = "Messages can only be sent when the socket is open.";
+
+#[derive(Default)]
+pub(crate) struct Hub {
+    socks: RefCell<HashMap<ObjectId, Sock>>,
+    /// Sockets past their completion: those Ljos.Lifecycle reaches.
+    known: RefCell<HashSet<ObjectId>>,
+    generation: Cell<u64>,
+}
+
+struct Sock {
+    generation: u64,
+    url: String,
+    /// Taken to close the connection: the task sends a close frame when
+    /// the channel ends.
+    out: Option<UnboundedSender<Out>>,
+    abort: AbortHandle,
+    open: bool,
+    /// While it is held, the application has a source of news the harness
+    /// gives real time to (`ljos_platform::live_source`).
+    _live: LiveSource,
+}
+
+impl Sock {
+    /// Lets the connection go, telling the application nothing: an open
+    /// one closes with a close frame, one still opening stops at once.
+    fn let_go(self) {
+        if !self.open {
+            self.abort.abort();
+        }
+    }
+}
+
+fn hub(e: &Engine) -> Rc<Hub> {
+    e.extension::<Hub>()
+}
+
+pub(crate) fn completed(e: &Engine, me: ObjectId) {
+    hub(e).known.borrow_mut().insert(me);
+    follow(e, me);
+}
+
+/// Connects, reconnects or closes `me` to match its `url`, its `active`
+/// and whether the application is started.
+pub(crate) fn follow(e: &Engine, me: ObjectId) {
+    let hub = hub(e);
+    if !hub.known.borrow().contains(&me) {
+        return;
+    }
+    let Ok((active, url)) = e.with(me, |w: &WebSocket| (w.active, w.url.0.to_string())) else {
+        return;
+    };
+    if !active || url.is_empty() || !is_started(e) {
+        close(e, me);
+        return;
+    }
+    let old = {
+        let mut socks = hub.socks.borrow_mut();
+        match socks.get(&me) {
+            Some(s) if s.url == url && s.out.is_some() => return,
+            _ => socks.remove(&me),
+        }
+    };
+    if let Some(s) = old {
+        s.let_go();
+    }
+    open(e, &hub, me, url);
+}
+
+fn open(e: &Engine, hub: &Hub, me: ObjectId, url: String) {
+    let generation = hub.generation.get() + 1;
+    hub.generation.set(generation);
+    let deliver: net::Deliver =
+        Arc::new(move |e: &Engine, event| arrived(e, me, generation, event));
+    let connection = net::connect(url.clone(), Platform::of(e).handle(), deliver);
+    hub.socks.borrow_mut().insert(
+        me,
+        Sock {
+            generation,
+            url,
+            out: Some(connection.out),
+            abort: connection.abort,
+            open: false,
+            _live: live_source(e),
+        },
+    );
+    let _ = e.set_internal(me, WebSocket::ERROR_STRING, String::new());
+    if current(hub, me, generation) {
+        let _ = e.set_internal(me, WebSocket::STATUS, status::CONNECTING);
+    }
+}
+
+fn current(hub: &Hub, me: ObjectId, generation: u64) -> bool {
+    hub.socks
+        .borrow()
+        .get(&me)
+        .is_some_and(|s| s.generation == generation)
+}
+
+/// Closes `me`'s connection, if it has one: an open one says `Closing`
+/// until the server answers the close frame, one still opening is
+/// `Closed` at once.
+fn close(e: &Engine, me: ObjectId) {
+    let hub = hub(e);
+    let mut socks = hub.socks.borrow_mut();
+    let Some(s) = socks.get_mut(&me) else {
+        return;
+    };
+    if s.out.is_none() {
+        return;
+    }
+    if s.open {
+        s.out = None;
+        drop(socks);
+        let _ = e.set_internal(me, WebSocket::STATUS, status::CLOSING);
+    } else if let Some(s) = socks.remove(&me) {
+        drop(socks);
+        s.let_go();
+        let _ = e.set_internal(me, WebSocket::STATUS, status::CLOSED);
+    }
+}
+
+fn arrived(e: &Engine, me: ObjectId, generation: u64, event: Event) {
+    let hub = hub(e);
+    if !current(&hub, me, generation) {
+        return;
+    }
+    match event {
+        Event::Opened => {
+            if let Some(s) = hub.socks.borrow_mut().get_mut(&me) {
+                s.open = true;
+            }
+            let _ = e.set_internal(me, WebSocket::STATUS, status::OPEN);
+        }
+        Event::Text(text) => {
+            let _ = e.emit_by_name(me, "textMessageReceived", &[Value::from(text.as_str())]);
+        }
+        Event::Binary(bytes) => {
+            if let Some(buffer) = e.js_array_buffer(bytes) {
+                let _ = e.emit_by_name(me, "binaryMessageReceived", &[buffer]);
+            }
+        }
+        Event::Closed => {
+            hub.socks.borrow_mut().remove(&me);
+            // Closed by the server, an open socket says it is closing
+            // first, as one closed by its application does.
+            if e.with(me, |w: &WebSocket| w.status)
+                .is_ok_and(|s| s == status::OPEN)
+            {
+                let _ = e.set_internal(me, WebSocket::STATUS, status::CLOSING);
+            }
+            if !hub.socks.borrow().contains_key(&me) {
+                let _ = e.set_internal(me, WebSocket::STATUS, status::CLOSED);
+            }
+        }
+        Event::Failed(why) => {
+            hub.socks.borrow_mut().remove(&me);
+            let _ = e.set_internal(me, WebSocket::ERROR_STRING, why);
+            let _ = e.set_internal(me, WebSocket::STATUS, status::ERROR);
+            // Qt 6.11: the error is said, then the socket is closed and the
+            // reason cleared. A handler of the error that opened it again
+            // keeps what it opened.
+            if !hub.socks.borrow().contains_key(&me) {
+                let _ = e.set_internal(me, WebSocket::ERROR_STRING, String::new());
+                let _ = e.set_internal(me, WebSocket::STATUS, status::CLOSED);
+            }
+        }
+    }
+}
+
+fn send(e: &Engine, me: ObjectId, len: usize, out: Out) -> f64 {
+    let hub = hub(e);
+    let sent = hub
+        .socks
+        .borrow()
+        .get(&me)
+        .filter(|s| s.open)
+        .and_then(|s| s.out.as_ref())
+        .is_some_and(|tx| tx.send(out).is_ok());
+    if sent {
+        return len as f64;
+    }
+    let _ = e.set_internal(me, WebSocket::ERROR_STRING, NOT_OPEN.to_owned());
+    let _ = e.set_internal(me, WebSocket::STATUS, status::ERROR);
+    0.0
+}
+
+pub(crate) fn send_text(e: &Engine, me: ObjectId, text: String) -> f64 {
+    send(e, me, text.len(), Out::Text(text))
+}
+
+pub(crate) fn send_binary(e: &Engine, me: ObjectId, bytes: Vec<u8>) -> f64 {
+    send(e, me, bytes.len(), Out::Binary(bytes))
+}
+
+/// The application was shown or hidden: every socket follows.
+pub(crate) fn lifecycle(e: &Engine, _started: bool) {
+    let known: Vec<ObjectId> = hub(e).known.borrow().iter().copied().collect();
+    for me in known {
+        follow(e, me);
+    }
+}
+
+pub(crate) fn destroyed(e: &Engine, objs: &[ObjectId]) {
+    let hub = hub(e);
+    for me in objs {
+        hub.known.borrow_mut().remove(me);
+        let gone = hub.socks.borrow_mut().remove(me);
+        if let Some(s) = gone {
+            s.let_go();
+        }
+    }
+}

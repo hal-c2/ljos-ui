@@ -205,6 +205,13 @@ http = "1.5"
 ureq = { version = "3.4.2", default-features = false, features = ["rustls"] }
 # The TLS errors ureq hands back, to say them as Qt does.
 rustls = { version = "0.23.46", default-features = false }
+# QtWebSockets (ljos_websockets): RFC 6455 over tokio streams the crate opens
+# itself, so no `connect` feature and no TLS of tungstenite's choosing;
+# wss:// is tokio-rustls on ring with the webpki roots, as ureq's HTTPS is.
+tokio-tungstenite = { version = "=0.30.0", default-features = false, features = ["handshake"] }
+tungstenite = { version = "=0.30.0", default-features = false, features = ["handshake"] }
+tokio-rustls = { version = "0.26.6", default-features = false, features = ["ring", "tls12"] }
+webpki-roots = "1.0.10"
 # The JS `URL` global: WHATWG parsing and serialisation (ljos_engine).
 url = "2.5.8"
 http-body-util = "0.1.5"
