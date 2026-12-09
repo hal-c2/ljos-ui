@@ -360,6 +360,35 @@ Feature: A file of Ljós's API ends in `.ljos`
       }
       """
 
+  # A directory it imports stands in for a type only where it has one.
+  @no-qt-table
+  Scenario: Migrating a file in Ljós's API keeps the Qt import when the directory it imports does not have the type the module of Ljós's lacks
+    Given the file "parts/Gauge.ljos" without its indentation:
+      """ljos
+      import Ljos.Ui
+      Rectangle { }
+      """
+    And the file "Main.qml" without its indentation:
+      """qml
+      import Ljos.Ui
+      import QtMultimedia
+      import "parts"
+
+      Item {
+          property MediaRecorder recorder
+          Gauge { }
+      }
+      """
+    When the files are migrated and checked
+    Then the check reports:
+      """
+      kept Main.qml:6:14: `MediaRecorder` is not in Ljos.Media yet, so the file keeps importing `QtMultimedia`
+      1 files, 0 lowered, 1 kept
+      Main.qml:1:1: error: `import Ljos.Ui` is Ljós's API, which Qt's tools cannot read in a `.qml` file; rename `Main.qml` to `Main.ljos` [qml-ljos-syntax]
+      2 files, 1 errors, 0 warnings
+      ljos: 1 errors
+      """
+
   Scenario: Migrating a file in Ljós's API that does not import `Ljos.Ui` makes the first such Qt import `Ljos.Ui`'s
     Given the file "Halo.qml" without its indentation:
       """qml
