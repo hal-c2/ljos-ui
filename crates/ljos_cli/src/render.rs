@@ -649,11 +649,16 @@ mod tests {
     }
 
     fn render(dir: &Path, entry: &str) -> (anyhow::Result<()>, Notes, PathBuf) {
-        let out = dir.join("out.png");
+        render_at(dir, entry, 1.0)
+    }
+
+    fn render_at(dir: &Path, entry: &str, scale: f32) -> (anyhow::Result<()>, Notes, PathBuf) {
+        let out = dir.join(format!("out-{scale}.png"));
         let r = Render {
             dir: dir.to_owned(),
             entry: entry.to_owned(),
             size: Some((40, 30)),
+            scale,
             settle: 100,
             out: out.clone(),
             example: None,
@@ -700,6 +705,33 @@ mod tests {
     }
 
     #[test]
+    fn a_scale_of_2_draws_twice_the_pixels_not_a_1x_picture_enlarged() {
+        // A black disc: at 2x its curved edge is antialiased over device
+        // pixels half the size, so the picture is not the 1x one with each
+        // pixel doubled.
+        let dir = project(&[(
+            "Main.qml",
+            "import QtQuick\nRectangle { width: 40; height: 30; color: \"white\"\n  Rectangle { x: 5; y: 5; width: 20; height: 20; radius: 10; color: \"black\" }\n}\n",
+        )]);
+        let picture = |scale| {
+            let (result, _, out) = render_at(dir.path(), "Main.qml", scale);
+            result.unwrap();
+            ljos_render::RgbaImage::from_png(&std::fs::read(out).unwrap()).unwrap()
+        };
+        let (one, two) = (picture(1.0), picture(2.0));
+        assert_eq!((one.width, one.height), (40, 30));
+        assert_eq!((two.width, two.height), (80, 60));
+        let differ = (0..60)
+            .flat_map(|y| (0..80).map(move |x| (x, y)))
+            .filter(|&(x, y)| two.pixel(x, y)[0].abs_diff(one.pixel(x / 2, y / 2)[0]) > 40)
+            .count();
+        assert!(
+            differ >= 8,
+            "{differ} device pixels differ from the enlarged 1x picture"
+        );
+    }
+
+    #[test]
     fn with_network_what_the_project_fetches_is_in_the_picture() {
         let url = serve_once(
             "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"40\" height=\"30\"><rect width=\"40\" height=\"30\" fill=\"#0000ff\"/></svg>",
@@ -716,6 +748,7 @@ mod tests {
             dir: dir.path().to_owned(),
             entry: "Main.qml".to_owned(),
             size: Some((40, 30)),
+            scale: 1.0,
             settle: 0,
             out: out.clone(),
             example: None,
@@ -752,6 +785,7 @@ mod tests {
             dir: dir.path().to_owned(),
             entry: "Main.qml".to_owned(),
             size: Some((40, 30)),
+            scale: 1.0,
             settle: 0,
             out: out.clone(),
             example: None,
@@ -827,6 +861,7 @@ mod tests {
                     dir: dir.path().to_owned(),
                     entry: entry.clone(),
                     size: Some((100, 75)),
+                    scale: 1.0,
                     settle: 0,
                     out: dir.path().join(format!("{name}.png")),
                     example: Some("liquid-glass-reference".to_owned()),
@@ -1010,6 +1045,7 @@ mod tests {
             dir: dir.path().to_owned(),
             entry: "Main.qml".to_owned(),
             size: Some((40, 30)),
+            scale: 1.0,
             settle: 100,
             out: out.clone(),
             example: None,
@@ -1039,6 +1075,7 @@ mod tests {
             dir: dir.path().to_owned(),
             entry: "Main.qml".to_owned(),
             size: Some((40, 30)),
+            scale: 1.0,
             settle: 100,
             out: out.clone(),
             example: Some("no-such-example".to_owned()),
