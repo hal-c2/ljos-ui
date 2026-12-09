@@ -70,6 +70,7 @@ gallery:drive|dry||needs the desktop:cua sandbox's sway and cua-driver, and the 
 gallery:hot|dry|clocks|needs the desktop:cua sandbox's sway and cua-driver, and the corpus
 gallery:reference|dry||needs Qt 6 (qml6) and the corpus; CI's scheduled gallery job runs it
 gallery:run|run|--list|
+ios:test|dry||runs the tests in the iOS simulator, which needs a Mac with Xcode, the iOS Rust targets and a booted simulator; CI runs on Linux and has none of them
 install|dry|--root @tmp@/install|a release build of ljos, minutes long; build runs the same code in debug
 lottie|run|--check|
 lottie:conformance|run|--feature rectangle|
