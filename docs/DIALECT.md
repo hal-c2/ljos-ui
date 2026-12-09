@@ -234,7 +234,7 @@ are quoted side by side below:
 | `Ljos.Controls.Basic` | the same controls as Qt's Basic style draws them; `FileDialog`, `FolderDialog` (§4.16) | `QtQuick.Controls`, `QtQuick.Controls.Basic`, `QtQuick.Dialogs` |
 | `Ljos.Controls.iOS`, `.macOS`, `.Material`, `.Windows`, `.Fluent` | the same controls in a platform's design system, with its `<Name>Theme`; opt-in, `styles-*` features (§4.16) | `QtQuick.Controls.iOS`, `.macOS`, `.Material`, `.Windows`, `.FluentWinUI3` in a file ported by hand |
 | `Ljos.Models` | `ListModel`, `ListElement`, `Instantiator`, `DelegateChooser`, `TableModel`, `TreeModel`, `XmlModel`, `FolderModel` (Qt's `XmlListModel` and `FolderListModel` until those are built); keyed views | `QtQml.Models`, `Qt.labs.qmlmodels`, `QtQml.XmlListModel`, `Qt.labs.folderlistmodel` |
-| `Ljos.Core` | `Timer`, `Component`, `Connections`, `Binding`, `Clock`, `Instant`, `Locale`, `App`, `Random`, value types (§4.3) | `QtQml`, the `Qt` namespace |
+| `Ljos.Core` | `Timer`, `Component`, `Connections`, `Binding`, `Synchronizer`, `Clock`, `Instant`, `Locale`, `App`, `Random`, value types (§4.3) | `QtQml`, `Qt.labs.synchronizer`, the `Qt` namespace |
 | `Ljos.Design` | `Theme` roles: colour, space, type, radius, motion (§4.12) | `palette`, `Material.*`, hand-rolled `Style` singletons |
 | `Ljos.Platform` | `StandardPaths`, notifications (`NotificationPermission`, built) | `Qt.labs.platform`, `QtCore.StandardPaths` |
 | `Ljos.Media` | of Qt's media types, under their own names: `MediaPlayer`, `AudioOutput`, `AudioInput`, `AudioDevice`, `VideoOutput`, `Video`, `VideoSink`, `SoundEffect`, `Camera`, `CameraDevice`, `CaptureSession`, `MediaDevices`, `MediaMetaData`; not yet `MediaRecorder`, `ImageCapture`, `ScreenCapture`, `WindowCapture`, whose files keep importing `QtMultimedia` | `QtMultimedia` |
@@ -3703,7 +3703,7 @@ cannot read says so in its name, and so does a component that Qt cannot.
   `Ljos.Ui`'s; `QtMultimedia`: `Ljos.Media`'s; `QtNetwork`,
   `QtWebSockets`: `Ljos.Net`'s; `QtSensors`: `Ljos.Sensors`';
   `Qt.labs.qmlmodels`, `QtQml.XmlListModel`, `Qt.labs.folderlistmodel`:
-  `Ljos.Models`') is taken out, or becomes that module's
+  `Ljos.Models`'; `Qt.labs.synchronizer`: `Ljos.Core`'s) is taken out, or becomes that module's
   import where the file has none. One whose
   types Ljós's API names otherwise (`QtQuick` beside `Ljos.Ui`) keeps the
   file `.qml`, and migrate names the import: what the file names of it is
@@ -4793,7 +4793,8 @@ is to a name of the Ljós API, and the text keeps every line. The edits are:
   names. A `QtMultimedia` import becomes `Ljos.Media`'s, on a line of
   its own, and its types keep their names, as `QtSensors` becomes
   `Ljos.Sensors`', and `QtNetwork` and `QtWebSockets` `Ljos.Net`'s, on the
-  last of their lines. A module imported twice is lowered on the last import's line
+  last of their lines. `Qt.labs.synchronizer` becomes `Ljos.Core`'s, whose
+  `Synchronizer` it is, on the last of its and `QtQml`'s lines. A module imported twice is lowered on the last import's line
   (the first, for the controls), and the other import is left an empty
   line: no import of Qt's is left in a lowered file;
 - a type, `MouseArea` → `PointerArea`, made or written
@@ -4808,7 +4809,7 @@ is to a name of the Ljós API, and the text keeps every line. The edits are:
 `QtQuick.Layouts`, `QtQuick.Shapes`, `QtQuick.Effects`,
 `QtQuick.VectorImage`, `QtMultimedia`, `QtNetwork`, `QtWebSockets`,
 `QtSensors`, `Qt.labs.qmlmodels`, `QtQml.XmlListModel`,
-`Qt.labs.folderlistmodel`,
+`Qt.labs.folderlistmodel`, `Qt.labs.synchronizer`,
 the controls (`QtQuick.Controls.Basic`, and `QtQuick.Controls` where the program starts
 with Basic), `QtQuick.Dialogs`' file and folder dialogs and `QtQml` are
 lowered (§4.6, §4.14, §4.16), and so is each of them, but the layouts and

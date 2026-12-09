@@ -182,11 +182,11 @@ Rectangle {
 }
 ```
 
-To keep two or more properties in step without breaking their bindings, import `Qt.labs.synchronizer` and declare a `Synchronizer`. This example is Qt's QML: `Synchronizer` has no home in Ljós's own API yet:
+To keep two or more properties in step without breaking their bindings, declare a `Synchronizer`. It is in `Ljos.Core` under Qt's name (Qt's `import Qt.labs.synchronizer` lowers to it):
 
-```qml
-import QtQuick
-import Qt.labs.synchronizer
+```ljos
+import Ljos.Ui
+import Ljos.Core
 
 Item {
     id: root
