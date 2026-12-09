@@ -43,7 +43,7 @@ ci:changes|run|HEAD|
 ci:test|run||
 compare|run|-- --help|
 compile|dry||a release build over the whole qtdoc corpus; CI's gallery job reads the corpus
-desktop:cua|dry|bench/minimal.qml|needs sway, Xwayland, at-spi2-registryd and cua-driver; the @desktop scenarios run it in CI's features job
+desktop:cua|dry|bench/minimal.qml|needs sway, Xwayland, at-spi2-registryd and cua-driver, which CI's runners do not have (features:desktop is what a job for the @desktop scenarios runs)
 desktop:cua:call|dry|get_window_state|needs a running desktop:cua sandbox and cua-driver
 desktop:cua:exec|dry|true|needs sway, Xwayland, at-spi2-registryd and cua-driver
 desktop:cua:stop|run||
@@ -56,6 +56,7 @@ features:acceptance|dry|example|CI runs it in its acceptance job
 features:acceptance-test|dry||CI runs it in its acceptance job
 features:android|dry||needs the Android NDK, the Android Rust targets and a running emulator or device, which CI does not have
 features:changed|run|--base HEAD|
+features:desktop|dry||needs sway with Xwayland, dbus, at-spi2-core and xdotool (scripts/cua-sandbox.sh), which CI's runners do not have
 features:lint|run||
 features:ljos|dry||the whole ledger on Ljós; CI's features job runs it
 features:parity|dry||needs Qt 6 (qml6); CI's scheduled qt-types job has it
