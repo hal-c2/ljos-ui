@@ -102,9 +102,37 @@ pub fn app() -> ljos::App {
         .root("Main")
 }
 
+/// What the root hears from the side stream the setup makes
+/// (`features/mobile/setup.feature`), in its `heard` property.
+pub const SETUP_STREAM: &str = "the setup's stream";
+
+/// The application's own setup, as one that wires the shell itself makes
+/// it (`ljos::run_android_with`): a side stream fed from a thread of its
+/// own, then the root, which the stream's handler tells what came.
+///
+/// # Errors
+/// The root cannot be made.
+pub fn setup(setup: &mut ljos::Setup<'_, ()>) -> Result<ljos::prelude::ObjectId, ljos::SetupError> {
+    let stream = setup.batch::<String>("scenario-setup", 4, ljos::BatchPolicy::DropOldest);
+    let root = setup
+        .engine()
+        .create_from_url("Main", None, Vec::new())
+        .map_err(|e| -> ljos::SetupError { e.to_string().into() })?;
+    setup.on_batch(&stream, move |engine, items| {
+        for heard in items {
+            // A scenario whose root has no `heard` does not hear it.
+            let _ = engine.write_by_name(root, "heard", ljos::prelude::Value::String(heard.into()));
+        }
+    });
+    std::thread::spawn(move || {
+        let _ = stream.send(SETUP_STREAM.to_owned());
+    });
+    Ok(root)
+}
+
 /// What GameActivity calls on its own thread for each activity.
 #[cfg(target_os = "android")]
 #[unsafe(no_mangle)]
 fn android_main(app: ljos::android::AndroidApp) {
-    ljos::run_android(app, self::app);
+    ljos::run_android_with(app, self::app, self::setup);
 }
