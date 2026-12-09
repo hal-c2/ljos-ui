@@ -542,13 +542,13 @@ pub fn run_headless<M: Send + 'static>(
 }
 
 /// What an Android application's `android_main` is handed
-/// ([`run_android`]).
+/// ([`run_android`], [`run_android_with`]).
 #[cfg(all(feature = "android", target_os = "android"))]
 pub mod android {
     pub use ljos_shell::android::AndroidApp;
 }
 #[cfg(all(feature = "android", target_os = "android"))]
-pub use app::run_android;
+pub use app::{run_android, run_android_with};
 
 /// A side stream (ARCHITECTURE.md §3.3): for a thread that feeds the UI
 /// many small items, made by [`Setup::batch`] and handled by
