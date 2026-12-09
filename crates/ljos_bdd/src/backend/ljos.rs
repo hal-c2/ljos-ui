@@ -1219,8 +1219,13 @@ impl Live {
             // A server answers on the wall clock: it is given the time
             // before each stop, so what the application sent at one timer
             // can be answered before the next fires.
-            if let Some(at) = advance.next(&self.engine, self.drive.wake, due) {
-                self.drive(|d| d.let_live_sources_run(at))?;
+            // Not past the point where it gives up below, which waits for
+            // the wait to end.
+            let give_up = crate::watchdog::time_left()
+                .map(|left| std::time::Instant::now() + left.saturating_sub(TIME_PASSING_GIVES_UP));
+            if !self.drive(|d| d.let_live_sources_run(&advance, due, give_up))? {
+                let passed = self.clock.now() - from;
+                return Err(failed(slow_time(ms, passed, started.elapsed(), stops)));
             }
             let stop = advance
                 .stop(&self.engine, &*self.clock, self.drive.wake, due)

@@ -148,7 +148,8 @@ A CI step can match on the `ljos-bdd: ` prefix and on status 124.
 
 A scene that does too much each frame does not hang, but lets time pass slowly. On Ljós a step that
 lets time pass (`When N seconds pass` and the like) gives up 10 s before the deadline and fails its
-scenario as itself, saying how far it got, so the run goes on:
+scenario as itself, saying how far it got, so the run goes on. So does one that waits in real time
+for a live source (an open WebSocket, a fetch under way) whose answer does not come:
 
 ```text
 time passes too slowly to finish before the scenario's deadline: 2350 of the 3000 ms asked passed in 41.2 s of real time, over 141 stops (frames and timers), 292 ms each

@@ -521,12 +521,24 @@ impl Platform {
         deadline: Instant,
         done: &mut dyn FnMut(&Engine) -> bool,
     ) -> bool {
+        self.deliver_while(engine, &mut |e| (!done(e)).then_some(deadline))
+    }
+
+    /// [`Platform::deliver_until`] with a deadline `until` reads again
+    /// after each delivery, as what was delivered may move it (a timer
+    /// started for an answer): `None` once nothing is waited for. True
+    /// when it said so, false when the deadline passed.
+    pub fn deliver_while(
+        &self,
+        engine: &Engine,
+        until: &mut dyn FnMut(&Engine) -> Option<Instant>,
+    ) -> bool {
         loop {
             let seen = self.signal.count();
             self.deliver_now(engine);
-            if done(engine) {
+            let Some(deadline) = until(engine) else {
                 return true;
-            }
+            };
             let now = Instant::now();
             if now >= deadline {
                 return false;
