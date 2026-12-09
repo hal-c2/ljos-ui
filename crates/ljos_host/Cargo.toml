@@ -21,6 +21,7 @@ winit = [
     "dep:objc2",
     "dep:objc2-app-kit",
     "dep:objc2-foundation",
+    "dep:windows-sys",
 ]
 # `AndroidHost`: GameActivity's events relayed to an application that
 # outlives each activity. Only does anything on Android.
@@ -32,7 +33,8 @@ thiserror.workspace = true
 winit = { version = "0.30.13", optional = true }
 
 [target.'cfg(all(unix, not(target_vendor = "apple"), not(target_os = "android"), not(target_os = "emscripten"), not(target_os = "redox")))'.dependencies]
-x11rb = { workspace = true, optional = true }
+# XFixes: word of a compositing manager coming and going (src/compositor_blur.rs).
+x11rb = { workspace = true, optional = true, features = ["xfixes"] }
 # Window icons on Wayland (src/wayland_icon.rs), which winit does not set:
 # on the connection winit opened, libwayland's, as winit's is.
 wayland-client = { workspace = true, optional = true, features = ["system"] }
@@ -58,6 +60,14 @@ objc2-app-kit = { workspace = true, optional = true, features = [
     "NSWindow",
 ] }
 objc2-foundation = { workspace = true, optional = true, features = ["NSArray", "NSEnumerator", "NSGeometry"] }
+
+# The build of Windows, which says whether it draws a system backdrop.
+[target.'cfg(target_os = "windows")'.dependencies]
+windows-sys = { workspace = true, optional = true, features = [
+    "Wdk_System_SystemServices",
+    "Win32_Foundation",
+    "Win32_System_SystemInformation",
+] }
 
 [target.'cfg(target_os = "android")'.dependencies]
 # winit's Android backend does not run (AndroidHost drives the activity),
