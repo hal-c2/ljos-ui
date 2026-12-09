@@ -95,7 +95,7 @@ Item {
           "singleton": false, "creatable": true, "enums": [], "defaultProperty": null, "attached": null,
           "properties": [
             {"name": "count", "type": "int", "kind": "value", "list": false, "readonly": false,
-             "final": false, "required": false, "constant": false, "group": false, "notify": "countChanged"}
+             "final": true, "required": false, "constant": false, "group": false, "notify": "countChanged"}
           ],
           "signals": [{"name": "bumped", "parameters": []}],
           "methods": [{"name": "increment", "parameters": [], "returnType": "void"}]
