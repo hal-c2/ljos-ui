@@ -33,6 +33,9 @@
 //! - `reset_inherited(baseline_offset = expr)`: how assigning `undefined`
 //!   takes back a property the base declares and cannot take back itself
 //!   (`expr` is a `ljos_engine::Reset`, as for a field's `reset = expr`).
+//! - `object_inherited(reading = "AccelerometerReading")`: an object
+//!   property the base declares holds that narrower class in this type and
+//!   its subtypes (as a field's `object = "Name"` says of its own).
 //! - `unseal_base`: the base's `final` properties are not final in this
 //!   type or its subtypes (a `Window` is a `Rectangle` only underneath).
 //!
