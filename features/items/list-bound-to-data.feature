@@ -66,3 +66,22 @@ Feature: A list bound to an item's data
       """
     When the method "give" of "top" is called
     Then the property "seen" of "top" is "1 x 0 true true"
+
+  @api-QtQuick.Item.data
+  Scenario: A number a script gives data empties it, with no error
+    Given the QML:
+      """qml
+      import QtQuick
+      Item {
+        id: top; objectName: "top"
+        property string seen: ""
+        Item { id: j; Item { id: old; objectName: "old" } }
+        function give() {
+          var threw = false
+          try { j.data = 5 } catch (e) { threw = true }
+          seen = threw + " " + j.children.length + " " + (old.parent === j)
+        }
+      }
+      """
+    When the method "give" of "top" is called
+    Then the property "seen" of "top" is "false 0 false"
