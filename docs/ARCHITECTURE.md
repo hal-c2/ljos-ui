@@ -194,7 +194,7 @@ ljos-ui/
 │   ├── qt_signals/             the table's modules, properties, signals only (web)  [shared]
 │   ├── qmltypes/               generator CLI (.qmltypes + qmldir only)            [shared, tool]
 │   ├── qml_compare/            pixelmatch port, content score, ratchet, report    [shared, tool]
-│   ├── ljos_fmt/                QML formatter behind `ljos fmt` and `qml_format`    [tool]
+│   ├── ljos_fmt/                formatter behind `ljos fmt` and `qml_format`        [tool]
 │   ├── ljos_edit/               structured edits, rebase, keys and tree diff        [tool]
 │   ├── ljos_ir/                owned IR: ComponentDef, ObjectKey, bindings, signatures
 │   ├── ljos_compiler/          lowering, tier-0 resolution, tier-1 codegen, JS codegen,
@@ -1794,7 +1794,7 @@ Static resources carry long `ttlMs` values.
 - `localise`;
 - `write-feature`.
 
-**As built (M1).** `qml_format` answers a unified diff and writes only with the `fs` capability; the formatter is the tool crate `ljos_fmt` (it depends on `ljos_syntax` alone, lays out the QML structure, copies JavaScript and comments as written, is idempotent, and is also `ljos fmt [--check] [--diff]`). `binding_tier_explain` reports the compiler's own classification and a rewrite when one lowers the tier. `docs_search` is BM25 over `docs/`, `features/README.md` and the ledger notes, with research reports weighted below the rest because this document wins over them; it passes on links to Qt's documentation and never to Qt's source. `features_list` reads the ledger, and `features_run` (capability `run`) starts a job on the Ljós backend that `run_status` and `run_cancel` follow. `ljos://features/steps` is generated from `ljos_bdd`, which is why the authoring crate depends on it. `qml_lint` and `ljos check` share one table of accessibility lints. Each prompt is tested to name only tools that exist.
+**As built (M1).** `qml_format` answers a unified diff and writes only with the `fs` capability; the formatter is the tool crate `ljos_fmt` (it depends on `ljos_syntax` alone, lays out the QML structure, indents the code of `.ljos` files and typed modules by how it nests and copies the code of `.qml` files and every comment as written, is idempotent, and is also `ljos fmt [--check] [--diff]`). `binding_tier_explain` reports the compiler's own classification and a rewrite when one lowers the tier. `docs_search` is BM25 over `docs/`, `features/README.md` and the ledger notes, with research reports weighted below the rest because this document wins over them; it passes on links to Qt's documentation and never to Qt's source. `features_list` reads the ledger, and `features_run` (capability `run`) starts a job on the Ljós backend that `run_status` and `run_cancel` follow. `ljos://features/steps` is generated from `ljos_bdd`, which is why the authoring crate depends on it. `qml_lint` and `ljos check` share one table of accessibility lints. Each prompt is tested to name only tools that exist.
 
 ### 19.4 Live inspector
 

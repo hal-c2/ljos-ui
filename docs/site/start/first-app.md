@@ -74,7 +74,7 @@ You can also format the file in place using `ljos fmt`:
 ljos fmt Main.ljos
 ```
 
-`ljos fmt` lays out `.ljos` and `.qml` files with one member per line and four spaces per indentation level while keeping your comments and JavaScript expressions intact.
+`ljos fmt` lays out `.ljos` and `.qml` files with one member per line and four spaces per indentation level while keeping your comments intact. In a `.ljos` file it indents your code by how it nests and leaves the rest of each line as you wrote it, as it does for `.lts` and `.ts` modules.
 
 ## Run the application
 

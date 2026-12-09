@@ -3681,8 +3681,14 @@ cannot read says so in its name, and so does a component that Qt cannot.
   one is handed on as it is; what it is read as is unchanged. A `.qml`
   file's unset object property stays `null`, and one of its objects
   refuses `undefined`, as in Qt.
-- **`ljos fmt`.** Formats a `.ljos` file as a `.qml` one and keeps its
-  syntax as written (§4.21); a directory gives both.
+- **`ljos fmt`.** Formats a `.ljos` file as a `.qml` one and indents its
+  code by how it nests: four spaces a bracket left open, one level more
+  for a line that carries the one above on (`|>`, `.`, `?`, `+`). Only
+  the white space at a line's ends changes, so the syntax stays as written
+  (§4.21), and a line inside a template literal is not touched. `.lts`
+  and `.ts` modules are indented the same way; a `.qml` file's code is
+  copied as written. A directory gives all four, but not a `.d.ts` or a
+  Qt translation (`.ts` that is XML).
 - **Editors.** `editors/` holds a tree-sitter grammar and TextMate
   grammars for `.ljos` and `.lts`, and a VS Code extension that starts
   `ljos lsp`. Until GitHub's Linguist knows Ljós, this repository's

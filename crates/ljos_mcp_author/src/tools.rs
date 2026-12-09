@@ -90,9 +90,10 @@ fn load_ledger(project: &Project) -> Result<Ledger, SurfaceError> {
 /// for themselves. A path that is named is taken whatever it is called.
 pub(crate) use ljos_compiler::skipped_dir;
 
-/// Expands directories to the `.qml` files below them, sorted so answers
+/// Expands directories to the files `qml_format` lays out below them
+/// (`.qml`, `.ljos`, `.lts` and `.ts`, not a `.d.ts`), sorted so answers
 /// are reproducible and a cursor means the same file on the next call.
-pub(crate) fn expand_qml(
+pub(crate) fn expand_formatted(
     project: &Project,
     paths: &[String],
 ) -> Result<Vec<std::path::PathBuf>, SurfaceError> {
@@ -100,17 +101,21 @@ pub(crate) fn expand_qml(
     for p in paths {
         let path = project.confine(p)?;
         if path.is_dir() {
-            collect(&path, "qml", &mut out);
-            collect(&path, "ljos", &mut out);
-        } else if path
-            .extension()
-            .and_then(|e| e.to_str())
-            .is_some_and(ljos_ir::files::is_component_extension)
-        {
+            let mut below = Vec::new();
+            for extension in ["qml", "ljos", "lts", "ts"] {
+                collect(&path, extension, &mut below);
+            }
+            // A Qt Linguist translation shares `.ts` with TypeScript and is
+            // left out.
+            out.extend(below.into_iter().filter(|f| {
+                std::fs::read_to_string(f)
+                    .map_or(true, |text| ljos_fmt::Kind::of_text(f, &text).is_some())
+            }));
+        } else if ljos_fmt::Kind::of_path(&path).is_some() {
             out.push(path);
         } else {
             return Err(SurfaceError::invalid_argument(format!(
-                "`{p}` is not a `.qml` or `.ljos` file or a directory"
+                "`{p}` is not a `.qml`, `.ljos`, `.lts` or `.ts` file or a directory"
             )));
         }
     }
