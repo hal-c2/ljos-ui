@@ -5013,6 +5013,7 @@ dependencies = [
 name = "ljos_fmt"
 version = "0.0.0"
 dependencies = [
+ "ljos_oxc_parser",
  "ljos_syntax",
  "oxc_span",
  "thiserror 2.0.21",

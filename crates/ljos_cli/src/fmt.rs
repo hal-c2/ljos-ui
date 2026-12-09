@@ -1,4 +1,5 @@
-//! `ljos fmt`: lay `.ljos` and `.qml` files out.
+//! `ljos fmt`: lay `.ljos` and `.qml` files and `.lts` and `.ts` modules
+//! out.
 //!
 //! The layout is `ljos_fmt`'s, the same one the authoring server's
 //! `qml_format` gives, so a file an agent formatted is one this command
@@ -23,15 +24,19 @@ use std::{
 use clap::Args;
 
 use crate::stdout::{out, outln};
-use crate::walk::{files_below, is_qml};
+use crate::walk::files_below;
 
 #[derive(Args)]
 pub struct Fmt {
-    /// The files to lay out, or directories for every `.ljos` and `.qml`
-    /// file below them; `-` reads standard input and writes the result to standard
-    /// output.
+    /// The files to lay out, or directories for every `.ljos`, `.qml`,
+    /// `.lts` and `.ts` file below them (not a `.d.ts`); `-` reads standard
+    /// input and writes the result to standard output.
     #[arg(required = true)]
     paths: Vec<PathBuf>,
+    /// What standard input is, by the extension of a file of it: `qml`,
+    /// `ljos`, `lts` or `ts`.
+    #[arg(long = "as", value_name = "EXTENSION", default_value = "qml", value_parser = kind)]
+    kind: ljos_fmt::Kind,
     /// Change nothing; name the files that are not laid out and exit with
     /// status 1 if there is one.
     #[arg(long)]
@@ -39,6 +44,16 @@ pub struct Fmt {
     /// Change nothing; print what would change as a unified diff.
     #[arg(long)]
     diff: bool,
+}
+
+fn kind(extension: &str) -> Result<ljos_fmt::Kind, String> {
+    ljos_fmt::Kind::of_extension(extension.trim_start_matches('.'))
+        .ok_or_else(|| format!("`{extension}` is not one of qml, ljos, lts, ts"))
+}
+
+/// A file `ljos fmt` lays out.
+fn is_formatted(path: &Path) -> bool {
+    ljos_fmt::Kind::of_path(path).is_some()
 }
 
 /// A path as a report names it: as it was given, without the `./` a walk
@@ -78,7 +93,7 @@ impl Fmt {
         for path in &self.paths {
             if path.is_dir() {
                 let mut files = Vec::new();
-                if let Err(e) = files_below(path, is_qml, &mut files) {
+                if let Err(e) = files_below(path, is_formatted, &mut files) {
                     eprintln!("{}: error: {e}", shown(path));
                     tally.failed += 1;
                 }
@@ -118,8 +133,18 @@ impl Fmt {
                 return;
             }
         };
+        // A Qt Linguist translation shares `.ts` with TypeScript; it is not
+        // laid out, and not counted.
+        if ljos_fmt::Kind::of_path(path).is_some()
+            && ljos_fmt::Kind::of_text(path, &source).is_none()
+        {
+            return;
+        }
         tally.files += 1;
-        let formatted = match ljos_fmt::format(&source) {
+        // A file named on its own is laid out whatever its name, as a QML
+        // file unless its extension says otherwise.
+        let kind = ljos_fmt::Kind::of_path(path).unwrap_or(ljos_fmt::Kind::Qml);
+        let formatted = match ljos_fmt::format_as(kind, &source) {
             Ok(formatted) => formatted,
             Err(ljos_fmt::Error::Syntax(errors)) => {
                 for e in errors {
@@ -160,7 +185,7 @@ impl Fmt {
             eprintln!("{NAME}: error: {e}");
             return 2;
         }
-        let formatted = match ljos_fmt::format(&source) {
+        let formatted = match ljos_fmt::format_as(self.kind, &source) {
             Ok(formatted) => formatted,
             Err(ljos_fmt::Error::Syntax(errors)) => {
                 for e in errors {

@@ -15,9 +15,12 @@ const INDENT: usize = 4;
 /// is measured.
 const TAB: usize = 4;
 
-pub(crate) fn print(source: &str, parsed: &Parsed<'_>) -> String {
+/// With `ljos`, the code of the members is laid out as a script
+/// ([`crate::script`]); otherwise it is copied as written.
+pub(crate) fn print(source: &str, parsed: &Parsed<'_>, ljos: bool) -> String {
     let mut printer = Printer {
         src: source,
+        ljos,
         comments: &parsed.comments,
         // Text that runs over lines inside the JavaScript: its lines are not
         // the formatter's to indent or trim.
@@ -79,6 +82,8 @@ pub(crate) fn member_span(member: &LjosMember<'_>) -> Span {
 
 struct Printer<'s> {
     src: &'s str,
+    /// A `.ljos` file: its code is laid out, not copied.
+    ljos: bool,
     comments: &'s [Comment],
     /// Sorted, not overlapping.
     protected: Vec<Span>,
@@ -175,6 +180,18 @@ impl<'s> Printer<'s> {
                 self.out.push_str(&body[bytes.min(body.len())..]);
             }
             offset = line_end + 1;
+        }
+    }
+
+    /// Code of a member: laid out as a script in a `.ljos` file, copied as
+    /// [`Self::verbatim`] does otherwise.
+    fn code(&mut self, start: u32, end: u32, base: usize, level: usize) {
+        if self.ljos {
+            let text = &self.src[start as usize..end as usize];
+            self.out
+                .push_str(&crate::script::lay_out(text, level, Some(base)));
+        } else {
+            self.verbatim(start, end, base, level);
         }
     }
 
@@ -435,7 +452,7 @@ impl<'s> Printer<'s> {
             LjosMember::Binding(b) => self.binding(b, next, level),
             LjosMember::Property(p) => self.property(p, next, level),
             LjosMember::InlineComponent(c) => self.inline_component(c, level),
-            LjosMember::Function(_) => self.verbatim(span.start, span.end, base, level),
+            LjosMember::Function(_) => self.code(span.start, span.end, base, level),
             LjosMember::Signal(_) | LjosMember::Enum(_) => {
                 let end = self.without_semicolon(span);
                 self.verbatim(span.start, end, base, level);
@@ -531,7 +548,7 @@ impl<'s> Printer<'s> {
                 }
                 self.out.push_str(head);
                 self.out.push_str(": ");
-                self.verbatim(v.start, v.end, base, level);
+                self.code(v.start, v.end, base, level);
                 // Without the `;` the next line would carry the expression on.
                 if next.is_some_and(|at| self.continues_expression(at)) {
                     self.out.push(';');
@@ -544,7 +561,7 @@ impl<'s> Printer<'s> {
                 }
                 self.out.push_str(head);
                 self.out.push_str(": ");
-                self.verbatim(v.start, v.end, base, level);
+                self.code(v.start, v.end, base, level);
             }
             LjosBindingValue::Object(o) => {
                 if self.has_comment(member.start, o.span.start)

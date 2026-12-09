@@ -88,7 +88,7 @@ ljos: 1 errors
 
 ## `ljos fmt`
 
-Formats `.ljos` and `.qml` files in place to the canonical layout: one member per line, four spaces per indentation level, preserving comments and JavaScript expressions. A file with a syntax error is never modified. Pass `-` to format from standard input to standard output.
+Formats `.ljos` and `.qml` files and `.lts` and `.ts` modules in place to the canonical layout: one member per line, four spaces per indentation level, preserving comments. The code of a `.ljos` file and of a module is indented by how it nests and otherwise kept as written; the code of a `.qml` file is copied as written. A directory stands for all four kinds below it, leaving out `.d.ts` declarations and Qt translations. A file with a syntax error is never modified. Pass `-` to format from standard input to standard output.
 
 ```sh
 ljos fmt [OPTIONS] <PATHS>...
@@ -98,6 +98,7 @@ ljos fmt [OPTIONS] <PATHS>...
 
 - `--check`: Do not write files; exit with status `1` if any file is not formatted.
 - `--diff`: Print a unified diff of the changes without writing files.
+- `--as <EXTENSION>`: What standard input is: `qml` (the default), `ljos`, `lts` or `ts`.
 
 ### Example
 
