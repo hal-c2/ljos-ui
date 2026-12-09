@@ -870,6 +870,101 @@ Feature: Qt's QML lowered to Ljós's API
       When the author runs "ljos check app"
       Then the command exits with status 0
 
+  Rule: A module of Qt's whose types Ljós's API has as they are lowers to that module of Ljós's
+
+    # `Ljos.Models` has the chooser, the table and tree models, the XML model and the folder model
+    # under Qt's names (docs/DIALECT.md §4.8), until `XmlModel` and `FolderModel` take the last two's
+    # place. So the three imports become one of `Ljos.Models`, and nothing else of the file
+    # changes.
+    @ljos-only @headless
+    Scenario: The models of Qt's labs and of XML are lowered to Ljos.Models
+      Given the file "models/Main.qml":
+        """qml
+        import QtQuick
+        import Qt.labs.qmlmodels
+        import QtQml.XmlListModel
+        import Qt.labs.folderlistmodel
+        Item {
+          TableModel {
+            id: table
+            TableModelColumn { display: "name" }
+            rows: [ { name: "a.txt" } ]
+          }
+          XmlListModel {
+            id: feed
+            query: "/rss/channel/item"
+            XmlListModelRole { name: "title"; elementName: "title" }
+          }
+          FolderListModel { id: files; showDirs: false }
+        }
+        """
+      When the author runs "ljos migrate --write models"
+      Then the command prints:
+        """
+        lowered models/Main.qml (4 edits)
+        renamed models/Main.qml to Main.ljos; files outside . were not looked in
+        1 files, 1 lowered, 0 kept
+        """
+      And the file "models/Main.ljos" is:
+        """ljos
+        import Ljos.Ui
+        import Ljos.Models
+        Item {
+          TableModel {
+            id: table
+            TableModelColumn { display: "name" }
+            rows: [ { name: "a.txt" } ]
+          }
+          XmlListModel {
+            id: feed
+            query: "/rss/channel/item"
+            XmlListModelRole { name: "title"; elementName: "title" }
+          }
+          FolderListModel { id: files; showDirs: false }
+        }
+        """
+      When the author runs "ljos check models"
+      Then the command exits with status 0
+
+    # `Ljos.Ui` has Qt's `VectorImage` as it is (docs/DIALECT.md §4.14), as it has the shapes: the
+    # import goes, and `QtQuick`'s line names `Ljos.Ui`.
+    @ljos-only @headless
+    Scenario: A vector image is lowered as it is
+      Given the file "vector/Main.qml":
+        """qml
+        import QtQuick
+        import QtQuick.VectorImage
+        Item {
+          width: 200; height: 120
+          VectorImage {
+            width: 120; height: 120
+            source: "logo.svg"
+            fillMode: VectorImage.PreserveAspectFit
+          }
+        }
+        """
+      When the author runs "ljos migrate --write vector"
+      Then the command prints:
+        """
+        lowered vector/Main.qml (2 edits)
+        renamed vector/Main.qml to Main.ljos; files outside . were not looked in
+        1 files, 1 lowered, 0 kept
+        """
+      And the file "vector/Main.ljos" is:
+        """ljos
+        import Ljos.Ui
+        Item {
+          width: 200; height: 120
+          VectorImage {
+            width: 120; height: 120
+            source: "logo.svg"
+            fillMode: VectorImage.PreserveAspectFit
+          }
+        }
+        """
+      When the author runs "ljos check vector"
+      Then the command exits with status 0
+
   Rule: Ljós's own modules are Ljós's API already
 
     # A file of Ljós's API has nothing to lower. One that imports a module of Ljós's beside Qt's has

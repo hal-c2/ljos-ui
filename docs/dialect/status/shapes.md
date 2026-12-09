@@ -8,6 +8,8 @@ Built:
   elements and the shape gradients, with `Gradient` and `GradientStop`
   (DIALECT.md §4.14).
 - The `QtQuick.Shapes` import lowered (§4.2).
+- Qt's `VectorImage` as it is in `Ljos.Ui`, and the `QtQuick.VectorImage`
+  import lowered (§4.14, #1090).
 
 Remaining:
 

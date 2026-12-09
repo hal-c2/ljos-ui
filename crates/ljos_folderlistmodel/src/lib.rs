@@ -97,9 +97,11 @@ fn enums() -> Vec<(&'static str, Vec<(&'static str, i64)>)> {
 }
 
 /// Registers `FolderListModel` (`Qt.labs.folderlistmodel`) on `engine`:
-/// the one seam a host calls.
+/// the one seam a host calls. Ljós's own API has it in `Ljos.Models` as it
+/// is, until `FolderModel` takes its place (docs/DIALECT.md §4.8).
 pub fn register(engine: &ljos::Engine) {
     engine.register_module(ljos::module!("Qt.labs.folderlistmodel" 1.0 => [FolderListModel]));
+    engine.register_module(ljos::module!("Ljos.Models" 1.0 => [FolderListModel]));
 }
 
 const ROLES: [&str; 9] = [

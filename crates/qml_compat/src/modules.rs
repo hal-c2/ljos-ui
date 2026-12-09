@@ -88,10 +88,14 @@ pub(crate) enum Qt {
     Network,
     WebSockets,
     Sensors,
+    QmlModels,
+    XmlListModel,
+    FolderListModel,
+    VectorImage,
 }
 
 impl Qt {
-    const COUNT: usize = 13;
+    const COUNT: usize = 17;
 
     /// The Ljós module its types lower to.
     pub(crate) fn lowers_to(self) -> Ljos {
@@ -116,6 +120,10 @@ impl Qt {
             Qt::Network => &[Qt::Network],
             Qt::WebSockets => &[Qt::WebSockets],
             Qt::Sensors => &[Qt::Sensors],
+            Qt::QmlModels => &[Qt::QmlModels],
+            Qt::XmlListModel => &[Qt::XmlListModel],
+            Qt::FolderListModel => &[Qt::FolderListModel],
+            Qt::VectorImage => &[Qt::VectorImage],
         }
     }
 }
@@ -184,7 +192,8 @@ pub fn ljos_module_for(uri: &str) -> Option<&'static str> {
 /// own names, so that a file of Ljós's API which imports it needs that
 /// module's import instead and nothing else changed (`QtQuick.Effects`,
 /// whose `MultiEffect` is `Ljos.Ui`'s; `QtMultimedia`, whose player is
-/// `Ljos.Media`'s; `QtWebSockets`, whose socket is `Ljos.Net`'s). None
+/// `Ljos.Media`'s; `QtWebSockets`, whose socket is `Ljos.Net`'s;
+/// `Qt.labs.qmlmodels`, whose chooser and tables are `Ljos.Models`'). None
 /// for a module whose types the pass renames, or which Ljós's API has
 /// nothing of.
 #[must_use]
@@ -196,10 +205,14 @@ pub fn ljos_module_as_is(uri: &str) -> Option<&'static str> {
                     row.qt,
                     Qt::Shapes
                         | Qt::Effects
+                        | Qt::VectorImage
                         | Qt::Multimedia
                         | Qt::Network
                         | Qt::WebSockets
                         | Qt::Sensors
+                        | Qt::QmlModels
+                        | Qt::XmlListModel
+                        | Qt::FolderListModel
                 )
         })
         .map(|row| row.lowers_to.uri())
@@ -304,6 +317,17 @@ pub(crate) const ROWS: &[Row] = &[
         takes_the_line: false,
         names_types: true,
     },
+    // `Ljos.Ui` has its `VectorImage` as it is.
+    Row {
+        uri: "QtQuick.VectorImage",
+        qt: Qt::VectorImage,
+        under_name: UnderName::Drops,
+        styled: false,
+        described: Described::WhereImported,
+        lowers_to: Ljos::Ui,
+        takes_the_line: false,
+        names_types: true,
+    },
     // Its types are QtQuick's, and `Ljos.Ui` has them.
     Row {
         uri: "QtQuick.Window",
@@ -346,6 +370,39 @@ pub(crate) const ROWS: &[Row] = &[
         styled: false,
         described: Described::WithLjos,
         lowers_to: Ljos::Controls,
+        takes_the_line: true,
+        names_types: true,
+    },
+    // `Ljos.Models` has the chooser, the table and tree models, the XML
+    // model and the folder model as they are (docs/DIALECT.md §4.8): the
+    // last of their imports takes its line.
+    Row {
+        uri: "Qt.labs.qmlmodels",
+        qt: Qt::QmlModels,
+        under_name: UnderName::Drops,
+        styled: false,
+        described: Described::WithLjos,
+        lowers_to: Ljos::Models,
+        takes_the_line: true,
+        names_types: true,
+    },
+    Row {
+        uri: "QtQml.XmlListModel",
+        qt: Qt::XmlListModel,
+        under_name: UnderName::Drops,
+        styled: false,
+        described: Described::WithLjos,
+        lowers_to: Ljos::Models,
+        takes_the_line: true,
+        names_types: true,
+    },
+    Row {
+        uri: "Qt.labs.folderlistmodel",
+        qt: Qt::FolderListModel,
+        under_name: UnderName::Drops,
+        styled: false,
+        described: Described::WithLjos,
+        lowers_to: Ljos::Models,
         takes_the_line: true,
         names_types: true,
     },
@@ -451,7 +508,8 @@ pub(crate) fn row(uri: &str) -> Option<&'static Row> {
 pub(crate) const LOOKED_UP: &[&[Qt]] = &[
     &[Qt::Layouts],
     &[Qt::Controls, Qt::Dialogs],
-    &[Qt::Shapes, Qt::Effects],
+    &[Qt::Shapes, Qt::Effects, Qt::VectorImage],
+    &[Qt::QmlModels, Qt::XmlListModel, Qt::FolderListModel],
     &[Qt::Multimedia],
     &[Qt::Network, Qt::WebSockets],
     &[Qt::Sensors],
@@ -607,6 +665,7 @@ impl Modules {
     pub(crate) fn ljos_with(&self, name: &str) -> Option<Ljos> {
         [
             Ljos::Ui,
+            Ljos::Models,
             Ljos::Layout,
             Ljos::Controls,
             Ljos::Media,
