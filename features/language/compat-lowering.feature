@@ -966,6 +966,54 @@ Feature: Qt's QML lowered to Ljós's API
       When the author runs "ljos check vector"
       Then the command exits with status 0
 
+    # `Ljos.Core` has Qt's `Synchronizer` as it is: the properties it keeps in step keep their
+    # bindings, as in Qt. Its import becomes `Ljos.Core`'s, on its own line.
+    @ljos-only @headless
+    Scenario: A synchronizer is lowered to Ljos.Core as it is
+      Given the file "sync/Main.qml":
+        """qml
+        import QtQuick
+        import Qt.labs.synchronizer
+        Item {
+          id: root
+          property int base: 3
+          property int a: base * 2
+          property int b: 1
+          Synchronizer {
+            sourceObject: root
+            sourceProperty: "a"
+            targetObject: root
+            targetProperty: "b"
+          }
+        }
+        """
+      When the author runs "ljos migrate --write sync"
+      Then the command prints:
+        """
+        lowered sync/Main.qml (2 edits)
+        renamed sync/Main.qml to Main.ljos; files outside . were not looked in
+        1 files, 1 lowered, 0 kept
+        """
+      And the file "sync/Main.ljos" is:
+        """ljos
+        import Ljos.Ui
+        import Ljos.Core
+        Item {
+          id: root
+          property int base: 3
+          property int a: base * 2
+          property int b: 1
+          Synchronizer {
+            sourceObject: root
+            sourceProperty: "a"
+            targetObject: root
+            targetProperty: "b"
+          }
+        }
+        """
+      When the author runs "ljos check sync"
+      Then the command exits with status 0
+
   Rule: Ljós's own modules are Ljós's API already
 
     # A file of Ljós's API has nothing to lower. One that imports a module of Ljós's beside Qt's has

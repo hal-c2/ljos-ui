@@ -162,3 +162,32 @@ Feature: Synchronizer keeps properties in step without breaking bindings
       When the property "t" of "ignoring" is set to "z"
       Then the property "i" of "ignoring" is 0
       And the property "ignoredName" of "ignoring" is "i"
+
+  Rule: Ljós's API has it in Ljos.Core, as it is
+
+    @ljos-only
+    Scenario: A file of Ljós's API keeps properties in step with Ljos.Core's Synchronizer
+      Given the QML:
+        """ljos
+        import Ljos.Ui
+        import Ljos.Core
+        Item {
+          id: root
+          objectName: "ljos"
+          property int base: 3
+          property int a: base * 2
+          property int b: 1
+          property int c: 0
+          Synchronizer {
+            sourceObject: root; sourceProperty: "a"
+            targetObject: root; targetProperty: "b"
+          }
+          Synchronizer on c { property alias source: root.base }
+        }
+        """
+      Then the property "b" of "ljos" is 6
+      And the property "c" of "ljos" is 3
+      When the property "b" of "ljos" is set to 20
+      Then the property "a" of "ljos" is 20
+      And the property "base" of "ljos" is 3
+      And the log has no warnings
