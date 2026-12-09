@@ -134,8 +134,26 @@ mod wayland {
 
     /// The names of the blur globals the registry has now.
     #[derive(Default)]
-    struct Globals {
+    pub(super) struct Globals {
         blur: BTreeSet<u32>,
+    }
+
+    impl Globals {
+        /// The registry announced a global.
+        pub(super) fn added(&mut self, name: u32, interface: &str) {
+            if interface == BLUR_GLOBAL {
+                self.blur.insert(name);
+            }
+        }
+
+        /// The registry took a global away, which it names only by number.
+        pub(super) fn removed(&mut self, name: u32) {
+            self.blur.remove(&name);
+        }
+
+        pub(super) fn has_blur(&self) -> bool {
+            !self.blur.is_empty()
+        }
     }
 
     impl Dispatch<WlRegistry, ()> for Globals {
@@ -150,12 +168,8 @@ mod wayland {
             match event {
                 wl_registry::Event::Global {
                     name, interface, ..
-                } if interface == BLUR_GLOBAL => {
-                    state.blur.insert(name);
-                }
-                wl_registry::Event::GlobalRemove { name } => {
-                    state.blur.remove(&name);
-                }
+                } => state.added(name, &interface),
+                wl_registry::Event::GlobalRemove { name } => state.removed(name),
                 _ => {}
             }
         }
@@ -167,13 +181,13 @@ mod wayland {
         let _registry = conn.display().get_registry(&queue.handle(), ());
         let mut globals = Globals::default();
         queue.roundtrip(&mut globals).ok()?;
-        drawn.store(!globals.blur.is_empty(), Ordering::Release);
+        drawn.store(globals.has_blur(), Ordering::Release);
         let socket = conn.backend().poll_fd().as_raw_fd();
         let shared = Arc::clone(drawn);
         let thread = spawn(move || {
             let _registry = _registry;
             while queue.blocking_dispatch(&mut globals).is_ok() {
-                tell(&shared, !globals.blur.is_empty(), &wake);
+                tell(&shared, globals.has_blur(), &wake);
             }
         })?;
         Some(Watch {
@@ -325,6 +339,20 @@ mod tests {
         assert!(announced(7, &[1, 7], &[]));
         assert!(announced(7, &[1], &[3, 7]));
         assert!(!announced(7, &[1, 2], &[3]));
+    }
+
+    #[test]
+    fn on_wayland_the_blur_is_drawn_while_the_registry_has_its_global() {
+        let mut globals = wayland::Globals::default();
+        globals.added(1, "wl_compositor");
+        assert!(!globals.has_blur());
+        globals.added(7, BLUR_GLOBAL);
+        assert!(globals.has_blur());
+        // Another global going leaves the blur's.
+        globals.removed(1);
+        assert!(globals.has_blur());
+        globals.removed(7);
+        assert!(!globals.has_blur());
     }
 
     #[test]
