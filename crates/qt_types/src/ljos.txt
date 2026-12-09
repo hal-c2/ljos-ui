@@ -3967,6 +3967,8 @@ module Ljos.Platform
 module Ljos.Ui
 	Accessible QtQuick.Accessible
 	Align Ljos.Ui.Align
+	AnchorAnimation QtQuick.AnchorAnimation
+	AnchorChanges QtQuick.AnchorChanges
 	Animation QtQuick.Animation
 	Application QtQuick.Application
 	ApplicationState Ljos.Ui.ApplicationState
@@ -4014,6 +4016,7 @@ module Ljos.Ui
 	Font QtQuick.Font
 	FontMetrics QtQuick.FontMetrics
 	FrameAnimation QtQuick.FrameAnimation
+	GestureEvent QtQuick.GestureEvent
 	GestureState Ljos.Ui.GestureState
 	GestureType Ljos.Ui.GestureType
 	Gradient QtQuick.Gradient
@@ -4049,10 +4052,13 @@ module Ljos.Ui
 	MouseEventFlag Ljos.Ui.MouseEventFlag
 	MouseEventSource Ljos.Ui.MouseEventSource
 	MultiEffect QtQuick.Effects.MultiEffect
+	MultiPointTouchArea QtQuick.MultiPointTouchArea
 	NativeGestureType Ljos.Ui.NativeGestureType
 	NumberAnimation QtQuick.NumberAnimation
 	Orientation Ljos.Ui.Orientation
 	ParallelAnimation QtQuick.ParallelAnimation
+	ParentAnimation QtQuick.ParentAnimation
+	ParentChange QtQuick.ParentChange
 	Path QtQuick.Path
 	PathAngleArc QtQuick.PathAngleArc
 	PathArc QtQuick.PathArc
@@ -4073,6 +4079,7 @@ module Ljos.Ui
 	PenJoinStyle Ljos.Ui.PenJoinStyle
 	PenStyle Ljos.Ui.PenStyle
 	Permission Ljos.Ui.Permission
+	PinchArea QtQuick.PinchArea
 	Pointer Ljos.Ui.Pointer
 	PointerArea Ljos.Ui.PointerArea
 	PointerDevice QtQuick.PointerDevice
@@ -4108,6 +4115,8 @@ module Ljos.Ui
 	SpringAnimation QtQuick.SpringAnimation
 	StandardKey QtQuick.StandardKey
 	State QtQuick.State
+	StateChangeScript QtQuick.StateChangeScript
+	StateGroup QtQuick.StateGroup
 	TabFocusBehavior Ljos.Ui.TabFocusBehavior
 	Tap Ljos.Ui.Tap
 	Text Ljos.Ui.Text
@@ -4122,6 +4131,7 @@ module Ljos.Ui
 	TimerType Ljos.Ui.TimerType
 	ToolBarArea Ljos.Ui.ToolBarArea
 	ToolButtonStyle Ljos.Ui.ToolButtonStyle
+	TouchPoint QtQuick.TouchPoint
 	TouchPointState Ljos.Ui.TouchPointState
 	TransformationMode Ljos.Ui.TransformationMode
 	Transition QtQuick.Transition

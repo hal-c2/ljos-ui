@@ -55,6 +55,9 @@ pub static LJOS_UI_HANDLERS: Part =
         .needs(&["quick::HANDLERS", "quick::DRAG"]);
 pub static LJOS_UI_DROP: Part =
     Part::new("quick::LJOS_UI_DROP", ljos_ui::register_drop_area).needs(&["quick::DROP_AREA"]);
+pub static LJOS_UI_MULTI_TOUCH: Part =
+    Part::new("quick::LJOS_UI_MULTI_TOUCH", ljos_ui::register_multi_touch)
+        .needs(&["quick::MULTI_TOUCH"]);
 
 /// `Ljos.Core`: `Object`, `Timer`, `Task` and the rest of what a file of
 /// Ljós's API has besides items.
@@ -122,6 +125,7 @@ pub static ALL: &[&Part] = &[
     &LJOS_UI_SHADER_EFFECT,
     &LJOS_UI_HANDLERS,
     &LJOS_UI_DROP,
+    &LJOS_UI_MULTI_TOUCH,
     &LJOS_CORE,
     &LJOS_LAYOUT,
     &SCENE,

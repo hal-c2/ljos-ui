@@ -90,7 +90,7 @@ Feature: Qt's QML lowered to Ljós's API
         import QtQuick
         Rectangle {
           objectName: "swatch"; width: 40; height: 40; color: "#336699"
-          transitions: Transition { AnchorAnimation { duration: 100 } }
+          transitions: Transition { OpacityAnimator { duration: 100 } }
         }
         """
       Then the property "color" of "swatch" is "#336699"
@@ -1322,4 +1322,131 @@ Feature: Qt's QML lowered to Ljós's API
         1 files, 1 lowered, 0 kept
         """
       When the author runs "ljos check app"
+      Then the command exits with status 0
+
+  Rule: What Ljós's API keeps of Qt Quick as it is is lowered under its own name
+
+    # `Ljos.Ui` has Qt's touch areas as they are until the gestures replace them (docs/DIALECT.md
+    # §4.14): a `PinchArea` with its grouped `pinch`, and a `MultiPointTouchArea` with its
+    # `TouchPoint`s. So the import is all that changes, and `ljos check` takes the file.
+    @ljos-only @headless
+    Scenario: The touch areas are lowered as they are
+      Given the file "touch/Main.qml":
+        """qml
+        import QtQuick
+        Item {
+          width: 300; height: 300
+          Item { id: box; x: 100; y: 100; width: 100; height: 100 }
+          PinchArea {
+            anchors.fill: parent
+            pinch.target: box
+            pinch.minimumScale: 0.5
+            pinch.maximumScale: 2
+          }
+          MultiPointTouchArea {
+            anchors.fill: parent
+            touchPoints: [ TouchPoint { id: finger } ]
+          }
+          Item { visible: finger.pressed; x: finger.x; y: finger.y }
+        }
+        """
+      When the author runs "ljos migrate --write touch"
+      Then the command prints:
+        """
+        lowered touch/Main.qml (1 edits)
+        renamed touch/Main.qml to Main.ljos; files outside . were not looked in
+        1 files, 1 lowered, 0 kept
+        """
+      And the file "touch/Main.ljos" is:
+        """ljos
+        import Ljos.Ui
+        Item {
+          width: 300; height: 300
+          Item { id: box; x: 100; y: 100; width: 100; height: 100 }
+          PinchArea {
+            anchors.fill: parent
+            pinch.target: box
+            pinch.minimumScale: 0.5
+            pinch.maximumScale: 2
+          }
+          MultiPointTouchArea {
+            anchors.fill: parent
+            touchPoints: [ TouchPoint { id: finger } ]
+          }
+          Item { visible: finger.pressed; x: finger.x; y: finger.y }
+        }
+        """
+      When the author runs "ljos check touch"
+      Then the command exits with status 0
+
+    # What a state holds besides `PropertyChanges` is Qt's in `Ljos.Ui` too (§4.9): an
+    # `AnchorChanges` for an item its parent does not arrange, a `ParentChange`, a
+    # `StateChangeScript`, a `StateGroup` for states no item has, and the animations that move
+    # what the first two change.
+    @ljos-only @headless
+    Scenario: What a state changes besides properties is lowered as it is
+      Given the file "states/Main.qml":
+        """qml
+        import QtQuick
+        Item {
+          id: root
+          width: 200; height: 200
+          property string log: ""
+          Item { id: dock; x: 100; y: 100; width: 80; height: 80 }
+          Item { id: badge; width: 20; height: 20; anchors.left: parent.left }
+          Item { id: card; width: 20; height: 20 }
+          StateGroup { states: State { name: "busy" } }
+          states: [
+            State {
+              name: "corner"
+              AnchorChanges { target: badge; anchors.left: undefined; anchors.right: root.right }
+            },
+            State {
+              name: "docked"
+              ParentChange { target: card; parent: dock; x: 0; y: 0 }
+              StateChangeScript { script: root.log += "docked " }
+            }
+          ]
+          transitions: Transition {
+            AnchorAnimation { duration: 100 }
+            ParentAnimation { NumberAnimation { properties: "x,y"; duration: 100 } }
+          }
+        }
+        """
+      When the author runs "ljos migrate --write states"
+      Then the command prints:
+        """
+        lowered states/Main.qml (1 edits)
+        renamed states/Main.qml to Main.ljos; files outside . were not looked in
+        1 files, 1 lowered, 0 kept
+        """
+      And the file "states/Main.ljos" is:
+        """ljos
+        import Ljos.Ui
+        Item {
+          id: root
+          width: 200; height: 200
+          property string log: ""
+          Item { id: dock; x: 100; y: 100; width: 80; height: 80 }
+          Item { id: badge; width: 20; height: 20; anchors.left: parent.left }
+          Item { id: card; width: 20; height: 20 }
+          StateGroup { states: State { name: "busy" } }
+          states: [
+            State {
+              name: "corner"
+              AnchorChanges { target: badge; anchors.left: undefined; anchors.right: root.right }
+            },
+            State {
+              name: "docked"
+              ParentChange { target: card; parent: dock; x: 0; y: 0 }
+              StateChangeScript { script: root.log += "docked " }
+            }
+          ]
+          transitions: Transition {
+            AnchorAnimation { duration: 100 }
+            ParentAnimation { NumberAnimation { properties: "x,y"; duration: 100 } }
+          }
+        }
+        """
+      When the author runs "ljos check states"
       Then the command exits with status 0

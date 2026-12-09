@@ -162,6 +162,31 @@ fn var_is_unknown() {
     assert!(text.contains("property unknown old: 1"));
 }
 
+/// Qt's touch areas and what a state changes besides properties are
+/// `Ljos.Ui`'s as they are (docs/DIALECT.md §4.9, §4.14), so a file that
+/// has them loses only its import of `QtQuick`.
+#[test]
+fn the_touch_areas_and_what_a_state_changes_lower_as_they_are() {
+    for ty in [
+        "PinchArea",
+        "MultiPointTouchArea",
+        "TouchPoint",
+        "StateGroup",
+        "AnchorChanges",
+        "ParentChange",
+        "StateChangeScript",
+        "AnchorAnimation",
+        "ParentAnimation",
+    ] {
+        let text = lowered(&format!("import QtQuick\nItem {{ {ty} {{ }} }}\n"));
+        assert!(text.contains("import Ljos.Ui\n"), "{ty}: {text}");
+        assert!(
+            text.ends_with(&format!("\nItem {{ {ty} {{ }} }}\n")),
+            "{ty}: {text}"
+        );
+    }
+}
+
 /// A value source Ljos.Ui does not have keeps the file, though what it is
 /// on is a member Ljós renames.
 #[test]
