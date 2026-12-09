@@ -461,6 +461,61 @@ def measure_sizes_note(img: Img, scene: dict) -> dict:
     return measure_stripes_like(img, scene)
 
 
+def _rgb(c) -> tuple[int, int, int]:
+    return tuple(round(v) for v in c)
+
+
+def measure_sidebar(img: Img, scene: dict) -> dict:
+    """The split view's chrome, read off the window as the screen showed it.
+
+    The sidebar ends where the canvas's colour, walked leftward along a row
+    below the sidebar's rows, stops; its last column is the hairline if it has
+    one. The toolbar band's bottom is the lowest row in the top half of the
+    detail column that is not the canvas's colour: the line under the band, or
+    the band's own colour. The close button is the red near the window's top
+    left, its centre the mean of its pixels' centres. ΔE under 1.5 counts as the same colour."""
+    row = int(img.h * 0.75)
+    canvas = img.px[img.w - 20, row]
+    x = img.w - 20
+    while x > 1 and delta_e(img.px[x - 1, row], canvas) < 1.5:
+        x -= 1
+    width = x
+    y0, y1 = int(img.h * 0.6), int(img.h * 0.95)
+    x0, x1 = 8, max(9, width - 8)
+    tint = img.rect_mean(x0, y0, x1, y1)
+    cols = [_rgb(img.rect_mean(c, y0, c + 1, y1)) for c in range(x0, x1, 4)]
+    across = max((delta_e(a, b) for i, a in enumerate(cols) for b in cols[i + 1:]), default=0.0)
+    out = {
+        "sidebar width (pt)": (width, "the example's 256"),
+        "sidebar colour, below its rows": (_rgb(tint), "the tint over the backdrop"),
+        "… the backdrop showing through it (ΔE across)": (across, "0: opaque"),
+        "sidebar's trailing column (the hairline)": (_rgb(img.rect_mean(width - 1, y0, width, y1)), "the example's hairline"),
+        "detail canvas colour": (_rgb(canvas), "the example's canvas"),
+    }
+    col = width + (img.w - width) // 4
+    band_canvas = img.px[col, row]
+    rows = [y for y in range(img.h // 2) if delta_e(img.px[col, y], band_canvas) >= 1.5]
+    if rows:
+        out["toolbar band: row of the line under it (pt)"] = (rows[-1], "the example's chromeHeight")
+        out["… that line's colour"] = (_rgb(img.px[col, rows[-1]]), "the example's hairline")
+    else:
+        out["toolbar band: row of the line under it (pt)"] = ("none", "the example's chromeHeight")
+    reds = [
+        (x + 0.5, y + 0.5)
+        for y in range(min(80, img.h))
+        for x in range(min(120, width))
+        # Clear of the window's corner, where the backdrop's red bar shows.
+        if x + y >= 12 and (lambda r, g, b: r > 200 and r - g > 80 and r - b > 80)(*img.px[x, y])
+    ]
+    if reds:
+        cx = sum(p[0] for p in reds) / len(reds)
+        cy = sum(p[1] for p in reds) / len(reds)
+        out["close button's centre (pt)"] = (f"({cx:.1f}, {cy:.1f})", "the traffic lights' inset")
+    else:
+        out["close button's centre (pt)"] = ("not found", "the traffic lights' inset")
+    return out
+
+
 def measure(img: Img, name: str, scene: dict, gain: float | None) -> dict:
     if name in ("stripes", "variants", "sizes"):
         return measure_stripes_like(img, scene)
@@ -470,6 +525,8 @@ def measure(img: Img, name: str, scene: dict, gain: float | None) -> dict:
         return measure_ramp(img, scene)
     if name == "colors":
         return measure_colors(img, scene, gain)
+    if name == "sidebar":
+        return measure_sidebar(img, scene)
     if name == "container":
         merged = measure_container(img, scene)
         merged.update(measure_stripes_like(img, {"regions": scene["regions"][:1]}))

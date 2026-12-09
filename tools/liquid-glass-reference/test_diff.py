@@ -1,10 +1,11 @@
 #!/usr/bin/env python3
 # Sources: diff.py (what it pairs); scenes.json (the scene names).
-"""The pairing diff.py makes of two directories of pictures.
+"""The pairing diff.py makes of two directories of pictures, and the sidebar
+scene's measures.
 
     python3 -I tools/liquid-glass-reference/test_diff.py
 
-Needs no Pillow: only names are read.
+Needs no Pillow: names are read, and the measures' pictures are painted here.
 """
 
 from __future__ import annotations
@@ -46,6 +47,67 @@ class Pairs(unittest.TestCase):
             for name in ("stripes-dark", "ramp-light"):
                 (a / f"{name}.png").touch()
             self.assertEqual(diff.pairs([a], SCENES, ["stripes"]), [("stripes", "dark", "stripes-dark")])
+
+
+SIDEBAR = {"size": [720, 440]}
+CLOSE = (255, 95, 87)
+
+
+def picture(w: int, h: int, paint) -> "diff.Img":
+    """A picture at logical pixels, painted by `paint(x, y)`, without Pillow."""
+    img = object.__new__(diff.Img)
+    img.w, img.h = w, h
+    img.px = {(x, y): paint(x, y) for x in range(w) for y in range(h)}
+    return img
+
+
+def window(sidebar: int, tint, canvas, line_row: int, line, edge, close: tuple[float, float]):
+    """A split view: a sidebar `sidebar` wide painted by `tint(x)`, its last
+    column `edge`, a canvas with a line across it at `line_row`, and a close
+    button of radius 6 centred at `close` (pixel centres are x + 0.5)."""
+
+    def paint(x, y):
+        if (x + 0.5 - close[0]) ** 2 + (y + 0.5 - close[1]) ** 2 <= 36:
+            return CLOSE
+        if x < sidebar - 1:
+            return tint(x)
+        if x == sidebar - 1:
+            return edge
+        return line if y == line_row else canvas
+
+    return picture(720, 440, paint)
+
+
+class Sidebar(unittest.TestCase):
+    def test_an_opaque_sidebar_is_measured_where_its_colour_ends(self):
+        grey = (238, 238, 238)
+        img = window(144, lambda x: grey, (255, 255, 255), 52, (229, 229, 229), grey, (26, 26))
+        m = diff.measure_sidebar(img, SIDEBAR)
+        self.assertEqual(m["sidebar width (pt)"][0], 144)
+        self.assertEqual(m["sidebar colour, below its rows"][0], grey)
+        self.assertLess(m["… the backdrop showing through it (ΔE across)"][0], 0.5)
+        self.assertEqual(m["sidebar's trailing column (the hairline)"][0], grey)
+        self.assertEqual(m["detail canvas colour"][0], (255, 255, 255))
+        self.assertEqual(m["toolbar band: row of the line under it (pt)"][0], 52)
+        self.assertEqual(m["… that line's colour"][0], (229, 229, 229))
+        self.assertEqual(m["close button's centre (pt)"][0], "(26.0, 26.0)")
+
+    def test_a_sidebar_the_backdrop_shows_through_keeps_its_hairline_apart(self):
+        bars = lambda x: (255, 190, 190) if x < 90 else (255, 230, 190) if x < 180 else (245, 245, 190)
+        line = (219, 219, 219)
+        img = window(256, bars, (250, 250, 250), 44, line, (230, 230, 230), (16, 16))
+        m = diff.measure_sidebar(img, SIDEBAR)
+        self.assertEqual(m["sidebar width (pt)"][0], 256)
+        self.assertGreater(m["… the backdrop showing through it (ΔE across)"][0], 10)
+        self.assertEqual(m["sidebar's trailing column (the hairline)"][0], (230, 230, 230))
+        self.assertEqual(m["toolbar band: row of the line under it (pt)"][0], 44)
+        self.assertEqual(m["close button's centre (pt)"][0], "(16.0, 16.0)")
+
+    def test_a_window_without_a_line_under_its_band_says_so(self):
+        grey = (40, 40, 40)
+        img = window(144, lambda x: grey, (35, 35, 35), -1, None, grey, (26, 26))
+        m = diff.measure_sidebar(img, SIDEBAR)
+        self.assertEqual(m["toolbar band: row of the line under it (pt)"][0], "none")
 
 
 if __name__ == "__main__":
