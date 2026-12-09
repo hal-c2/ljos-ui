@@ -54,10 +54,10 @@ fn main() {
 }
 ```
 
-Once registered on the `Engine` with `ljos::module!`, Ljós and QML files can import the module and instantiate `Counter`. This example is a `.qml` file (Qt's QML) because `ljos migrate` does not yet lower a file that imports the program's own module:
+Once registered on the `Engine` with `ljos::module!`, `.ljos` and `.qml` files can import the module and instantiate `Counter`:
 
-```qml
-import QtQuick
+```ljos
+import Ljos.Ui
 import Example 1.0
 
 Item {
@@ -75,7 +75,7 @@ Item {
         text: "Count: " + counter.count
     }
 
-    MouseArea {
+    PointerArea {
         Accessible.role: Accessible.Button
         Accessible.name: "Increment"
         anchors.fill: parent

@@ -50,10 +50,10 @@ fn main() {
 }
 ```
 
-Once registered on the `Engine` with `ljos::module!`, Ljós and QML files can import the module and instantiate `Counter`. This example is a `.qml` file (Qt's QML) because `ljos migrate` does not yet lower a file that imports the program's own module:
+Once registered on the `Engine` with `ljos::module!`, `.ljos` and `.qml` files can import the module and instantiate `Counter`:
 
-```qml
-import QtQuick
+```ljos group=counter
+import Ljos.Ui
 import Example 1.0
 
 Item {
@@ -71,12 +71,38 @@ Item {
         text: "Count: " + counter.count
     }
 
-    MouseArea {
+    PointerArea {
         Accessible.role: Accessible.Button
         Accessible.name: "Increment"
         anchors.fill: parent
         onClicked: counter.increment()
     }
+}
+```
+
+`ljos check` and `ljos run` know `Counter` from `ljostypes.json`, the description of your types that your test writes (see [Ahead-of-time compilation](#ahead-of-time-compilation-and-ljostypesjson)):
+
+```json file=ljostypes.json group=counter
+{
+  "format": 2,
+  "modules": [
+    {
+      "uri": "Example",
+      "versions": ["1.0"],
+      "types": [
+        {
+          "name": "Counter", "since": "1.0", "base": "QtObject", "baseModule": "QtQml",
+          "singleton": false, "creatable": true, "enums": [], "defaultProperty": null, "attached": null,
+          "properties": [
+            {"name": "count", "type": "int", "kind": "value", "list": false, "readonly": false,
+             "final": false, "required": false, "constant": false, "group": false, "notify": "countChanged"}
+          ],
+          "signals": [{"name": "bumped", "parameters": []}],
+          "methods": [{"name": "increment", "parameters": [], "returnType": "void"}]
+        }
+      ]
+    }
+  ]
 }
 ```
 
@@ -246,7 +272,7 @@ That build rewrites `Cargo.lock`: the Ljós packages lose their `git` source and
 `ljos run` has none of your Rust, but it can show your interface from the same file. It reads the file `--types` names, otherwise `ljostypes.json` in the project directory (the entry file's directory, or `--project`). It looks nowhere else.
 
 ```sh
-ljos run ui/Main.qml --project .
+ljos run ui/Main.ljos --project .
 ```
 
 Your `.ljos` and `.qml` files are checked against `ljostypes.json` as your build checks them. Each type no Rust code provides stands in with what the file declares, and the run says so once:

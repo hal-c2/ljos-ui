@@ -37,14 +37,36 @@ pub fn register(engine: &Engine) {
 }
 ```
 
-Ljós and QML files that import the module can call methods or bind to properties on the singleton by its type name. This example is a `.qml` file (Qt's QML) because `ljos migrate` does not yet lower a file that imports the program's own module:
+`.ljos` and `.qml` files that import the module can call methods or bind to properties on the singleton by its type name:
 
-```qml
-import QtQuick
+```ljos group=filename-provider
+import Ljos.Ui
 import io.qt.filenameprovider
 
 Item {
     property string label: FileNameProvider.getFileName("file:///home/user/Videos/clip.mp4")
+}
+```
+
+`ljos check` and `ljos run` know the singleton from `ljostypes.json`, the description of your types that your test writes (see [Native types](./native-types.md#ahead-of-time-compilation-and-ljostypesjson)):
+
+```json file=ljostypes.json group=filename-provider
+{
+  "format": 2,
+  "modules": [
+    {
+      "uri": "io.qt.filenameprovider",
+      "versions": ["1.0"],
+      "types": [
+        {
+          "name": "FileNameProvider", "since": "1.0", "base": "QtObject", "baseModule": "QtQml",
+          "singleton": true, "creatable": false, "enums": [], "defaultProperty": null, "attached": null,
+          "properties": [], "signals": [],
+          "methods": [{"name": "getFileName", "parameters": [{"name": "path", "type": "string"}], "returnType": "string"}]
+        }
+      ]
+    }
+  ]
 }
 ```
 
