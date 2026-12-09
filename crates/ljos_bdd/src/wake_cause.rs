@@ -649,12 +649,18 @@ mod tests {
             .and_then(|b| b.interface("org.example.Slow"))
             .and_then(|b| b.build(&()))
             .unwrap();
+        // The watch stamps a message when it reads it, which may be after
+        // the service has it: held for a while here, it reads the call
+        // late, as a watch the scheduler left waiting would.
+        let held = lock(&watch.seen);
         asker.send(&call).unwrap();
         let asked = calls
             .filter_map(Result::ok)
             .find(|m| m.header().member().is_some_and(|m| m.as_str() == "Ask"))
             .expect("the call");
-        std::thread::sleep(Duration::from_millis(200));
+        std::thread::sleep(Duration::from_millis(50));
+        drop(held);
+        std::thread::sleep(Duration::from_millis(150));
         let answer = Message::error(&asked.header(), "org.example.Error.Late")
             .and_then(|b| b.build(&()))
             .unwrap();
