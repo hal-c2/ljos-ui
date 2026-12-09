@@ -4220,6 +4220,18 @@ impl CefPage {
     }
 }
 
+/// Pastes its argument into the focused element as a paste from the
+/// clipboard does: a `paste` event carrying it, and the text typed in
+/// where the page lets the event go by.
+const PASTE: &str = r#"text => {
+  let at = document.activeElement || document.body;
+  while (at && at.shadowRoot && at.shadowRoot.activeElement) at = at.shadowRoot.activeElement;
+  const data = new DataTransfer();
+  data.setData("text/plain", text);
+  const ev = new ClipboardEvent("paste", { clipboardData: data, bubbles: true, cancelable: true, composed: true });
+  if (at && at.dispatchEvent(ev)) document.execCommand("insertText", false, text);
+}"#;
+
 impl Page for CefPage {
     fn navigate(&self, url: &str) {
         if self.browser().is_none() && Shared::lock(&self.shared.unborn).is_none() {
@@ -4453,12 +4465,14 @@ impl Page for CefPage {
             ..Default::default()
         };
         host.send_key_event(Some(&ev));
-        // What the key types follows its press; keys held with Control or
-        // Alt type nothing, nor do the ones that only edit.
-        let typing = k.press
-            && k.modifiers & (backend::modifier::CONTROL | backend::modifier::ALT) == 0
-            && !k.text.chars().any(|c| c.is_control() && c != '\r');
-        if typing {
+        // What the key types follows its press. Chromium on Linux types
+        // nothing held with Control, so a character AltGr composes, which
+        // arrives as Control and Alt, is typed without them.
+        if k.press && !k.text.is_empty() {
+            let altgr = backend::modifier::CONTROL | backend::modifier::ALT;
+            if k.modifiers & altgr == altgr {
+                ev.modifiers &= !altgr;
+            }
             for unit in k.text.encode_utf16() {
                 ev.type_ = KeyEventType::from(T::KEYEVENT_CHAR);
                 ev.character = unit;
@@ -4506,6 +4520,17 @@ impl Page for CefPage {
             };
             host.ime_commit_text(Some(&cef_string(text)), Some(&none), 0);
         }
+    }
+
+    fn paste(&self, text: &str) {
+        let Some(frame) = self
+            .browser()
+            .and_then(|b| b.focused_frame().or_else(|| b.main_frame()))
+        else {
+            return;
+        };
+        let text = Json::String(text.to_owned());
+        frame.execute_java_script(Some(&cef_string(&format!("({PASTE})({text})"))), None, 0);
     }
 
     fn answer(&self, id: u64, allow: bool) {

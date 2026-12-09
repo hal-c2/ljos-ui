@@ -1746,6 +1746,14 @@ impl Input for LjosBackend {
         self.input(|b| b.live()?.drive(|d| d.type_text(text)))
     }
 
+    fn type_chord(&mut self, chord: &str, text: &str) -> Result<()> {
+        self.input(|b| {
+            let mut chord = Chord::parse(chord).map_err(failed)?;
+            chord.text = text.to_owned();
+            b.live()?.drive(|d| d.chord(&chord, 0))
+        })
+    }
+
     fn click_button(&mut self, button: super::OtherButton, x: f64, y: f64) -> Result<()> {
         self.input(|b| {
             let which = match button {
