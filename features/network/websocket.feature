@@ -185,6 +185,23 @@ Feature: WebSocket: a connection that both ends send messages on
       Then the property "open" of "ws" becomes true within 3000 milliseconds
       And the property "negotiatedSubprotocol" of "ws" is "v2.echo"
 
+    # Qt's description of its types has `requestedSubprotocols` as a
+    # `QStringList`, which a single string written for it is the list of.
+    @qt-parity @qt-table
+    Scenario: One subprotocol written as a string is asked for
+      Given the QML:
+        """qml
+        import QtQuick
+        import QtWebSockets
+        WebSocket {
+          id: ws; objectName: "ws"; url: "$WS_SERVER/echo"; active: true
+          requestedSubprotocols: "v1.echo"
+          property bool open: status === WebSocket.Open
+        }
+        """
+      Then the property "open" of "ws" becomes true within 3000 milliseconds
+      And the property "negotiatedSubprotocol" of "ws" is "v1.echo"
+
     @qt-parity
     Scenario: A socket that asks for none has none
       Given the QML:
