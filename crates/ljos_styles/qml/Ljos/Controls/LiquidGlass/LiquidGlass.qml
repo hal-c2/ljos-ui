@@ -246,7 +246,7 @@ QtObject {
     // ramp, colour bars and stripes under small and large glass at both
     // ends of the look in both appearances: saturate, brighten, bend the
     // luma by the tone curve (toneKnee, toneWidth, toneSlope), then lay
-    // the fill over (white light, #1c1c1e dark). Tinted is more vivid
+    // the fill over (white light, #1c1c1c dark). Tinted is more vivid
     // and far more opaque; the curve and the brightness are one per
     // appearance. `contrast` is the fill Clear glass adds where what is
     // beneath is busy (BackdropEffect.contrastFill), to keep a label

@@ -217,7 +217,8 @@ custom glass. [glassEffect docs; WWDC25 284]
 The style's tiers, measured on macOS 27 against SwiftUI's
 `glassEffect(.regular)` with `tools/liquid-glass-reference/` (PR #942,
 `shots/pr-942-mac`). Lengths are logical pixels. The alphas are of white in
-light mode and of `#1c1c1e` in dark mode. Apple's glass is two pictures
+light mode and of a neutral `#1c1c1c` in dark mode (round 10: the blue of
+`#1c1c1e` tinted dark glass over grey, which Apple's keeps grey at every tint). Apple's glass is two pictures
 mixed: the backdrop as it is and a frosted copy. How much of the sharp
 one shows (`clarity`, `LiquidGlass.clarityFor`) follows the shape's size,
 not its use: all of it under Clear glass up to 44 tall, a quarter at 100,
@@ -304,7 +305,7 @@ How these values change:
   | | saturation (Clear → Tinted) | brightness | knee | large knee (Clear → Tinted) | width | slope | large slope (Clear → Tinted) | contrast fill (Clear) |
   |---|---|---|---|---|---|---|---|---|
   | light | 1.452 → 1.871 | 0.35 | 0.539 | 0.539 → 0.61 | 0.286 | 0.534 | 0.534 → 0.41 | 0.388 of white |
-  | dark | 1.405 → 1.425 | 0.131 | 0.581 | 0.581 | 0.05 | 0.429 | 0.34 → 0.151 | 0.182 of `#1c1c1e` |
+  | dark | 1.405 → 1.425 | 0.131 | 0.581 | 0.581 | 0.05 | 0.429 | 0.34 → 0.151 | 0.182 of `#1c1c1c` |
 
   Large glass bends its highlights further (`toneSlopeLarge`): Apple's
   large glass over the colour bars (round 4) reads a gain of 0.53 light

@@ -87,9 +87,10 @@ Item {
     readonly property var look: LiquidGlass.materialFor(width, height, darkMaterial, glassTint)
     readonly property real fillAlpha: highContrast ? LiquidGlass.contrastFill
                                       : clear ? 0 : Math.min(1, look.fill)
-    // The material's own fill: white in light mode, #1c1c1e in dark.
+    // The material's own fill: white in light mode, a neutral #1c1c1c in
+    // dark (Apple's dark glass over grey stays grey at every tint, §10.6).
     readonly property color materialFill: darkMaterial
-        ? Qt.rgba(0x1c / 255, 0x1c / 255, 0x1e / 255, fillAlpha * presence)
+        ? Qt.rgba(0x1c / 255, 0x1c / 255, 0x1c / 255, fillAlpha * presence)
         : Qt.rgba(1, 1, 1, fillAlpha * presence)
     // DECISION: a tint is laid over the material's fill as one fill, its
     // alpha times tintAlpha, so an opaque tint is nearly the colour, as
@@ -131,7 +132,7 @@ Item {
     readonly property color contrastFillAmount: {
         const a = highContrast || clear || prominent ? 0
                 : look.contrast * LiquidGlass.clarityFor(width, height, darkMaterial, 0) * (1 - tint.a) * presence
-        return darkMaterial ? Qt.rgba(0x1c / 255, 0x1c / 255, 0x1e / 255, a) : Qt.rgba(1, 1, 1, a)
+        return darkMaterial ? Qt.rgba(0x1c / 255, 0x1c / 255, 0x1c / 255, a) : Qt.rgba(1, 1, 1, a)
     }
     readonly property real saturationAmount: highContrast || clear ? 1 : look.saturation
     readonly property real brightnessAmount: clear ? LiquidGlass.lerp(LiquidGlass.clearVariant.brightness[0],

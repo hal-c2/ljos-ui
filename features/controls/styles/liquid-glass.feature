@@ -619,7 +619,7 @@ Feature: Liquid Glass in the macOS and iOS styles
       # Apple's small dark Clear glass reads about 0.61 x + 47 over a grey
       # ramp: lifted in the shadows, compressed past a knee. Brightness
       # 0.131, the knee at 0.581 (0.05 wide) with slope 0.429, under
-      # #1c1c1e at 0.142.
+      # #1c1c1c at 0.142.
       Given the QML:
         """qml
         import QtQuick

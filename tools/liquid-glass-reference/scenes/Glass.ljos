@@ -97,11 +97,11 @@ BackdropEffect {
     readonly property real lookSlope: darkMaterial ? bySize(0.429, at(0.34, 0.151, slopeCurve))
                                                    : bySize(0.534, at(0.534, 0.41, slopeCurve))
     toneSlope: variant ? at(0.953, 1, straight) : lookSlope
-    contrastFill: darkMaterial ? rgba(28 / 255, 28 / 255, 30 / 255, contrastAlpha)
+    contrastFill: darkMaterial ? rgba(28 / 255, 28 / 255, 28 / 255, contrastAlpha)
                                : rgba(1, 1, 1, contrastAlpha)
     // A tint is laid over the material's fill at 0.95 of its alpha
     // (LiquidGlass.tintAlpha, §10.5), as the style's Glass.fillColor does.
-    readonly property color materialFill: darkMaterial ? rgba(28 / 255, 28 / 255, 30 / 255, fillAlpha)
+    readonly property color materialFill: darkMaterial ? rgba(28 / 255, 28 / 255, 28 / 255, fillAlpha)
                                                        : rgba(1, 1, 1, fillAlpha)
     readonly property real tintShare: tintColor.a * 0.95
     readonly property real underShare: materialFill.a * (1 - tintShare)
