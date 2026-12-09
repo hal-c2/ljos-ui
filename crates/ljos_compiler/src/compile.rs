@@ -111,12 +111,12 @@ fn extension_findings(
                     continue;
                 };
                 let uri = uri.to_string();
-                if qml_compat::ljos_module_for(&uri).is_some() {
+                if let Some(ours) = qml_compat::ljos_module_for(&uri) {
                     found.push(Diagnostic::error(
                         Code::LjosQtImport,
                         format!(
                             "a `.ljos` file is written in Ljós's API, which takes the place of \
-                             `{uri}`; import `Ljos.Ui`, or name the file `{name}.qml`"
+                             `{uri}`; import `{ours}`, or name the file `{name}.qml`"
                         ),
                         lowered(import.span),
                     ));

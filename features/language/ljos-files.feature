@@ -158,10 +158,12 @@ Feature: A file of Ljós's API ends in `.ljos`
       """
     Then loading "Pad.qml" is rejected
 
-  Scenario: A `.ljos` file does not import a Qt module Ljós's API takes the place of
+  # The error names the module of Ljós's that takes the import's place, which is not always `Ljos.Ui`.
+  Scenario Outline: A `.ljos` file does not import a Qt module Ljós's API takes the place of
     Given the file "Pad.ljos":
       """ljos
-      import QtQuick
+      import Ljos.Ui
+      import <module>
       Item {
         property real gap: 4
       }
@@ -169,10 +171,16 @@ Feature: A file of Ljós's API ends in `.ljos`
     When the files are checked
     Then the check reports:
       """
-      Pad.ljos:1:7: error: a `.ljos` file is written in Ljós's API, which takes the place of `QtQuick`; import `Ljos.Ui`, or name the file `Pad.qml` [ljos-qt-import]
+      Pad.ljos:2:7: error: a `.ljos` file is written in Ljós's API, which takes the place of `<module>`; import `<ljos>`, or name the file `Pad.qml` [ljos-qt-import]
       1 files, 1 errors, 0 warnings
       ljos: 1 errors
       """
+
+    Examples:
+      | module          | ljos        |
+      | QtQuick         | Ljos.Ui     |
+      | QtQuick.Layouts | Ljos.Layout |
+      | QtMultimedia    | Ljos.Media  |
 
   Scenario: One type name in two files is an error
     Given the file "Pad.qml":
@@ -260,6 +268,34 @@ Feature: A file of Ljós's API ends in `.ljos`
       }
       """
 
+  Scenario: Migrating a file in Ljós's API that imports a Qt module a module of Ljós's has as it is imports that module
+    Given the file "Clip.qml" without its indentation:
+      """qml
+      import Ljos.Ui
+      import QtMultimedia
+
+      Item {
+          MediaPlayer { audioOutput: AudioOutput { } }
+      }
+      """
+    When the files are migrated and checked
+    Then the check reports:
+      """
+      lowered Clip.qml (1 edits)
+      renamed Clip.qml to Clip.ljos; files outside . were not looked in
+      1 files, 1 lowered, 0 kept
+      1 files, 0 errors, 0 warnings
+      """
+    And the migrated file "Clip.ljos" is:
+      """ljos
+      import Ljos.Ui
+      import Ljos.Media
+
+      Item {
+          MediaPlayer { audioOutput: AudioOutput { } }
+      }
+      """
+
   Scenario: Migrating a file in Ljós's API that does not import `Ljos.Ui` makes the first such Qt import `Ljos.Ui`'s
     Given the file "Halo.qml" without its indentation:
       """qml
@@ -337,9 +373,8 @@ Feature: A file of Ljós's API ends in `.ljos`
       """
 
     Examples:
-      | module       | type        |
-      | QtQuick3D    | View3D      |
-      | QtMultimedia | MediaPlayer |
+      | module    | type   |
+      | QtQuick3D | View3D |
 
   Scenario: Migrating finds the program's own modules on the import path it is given
     Given the file "lib/Parts/qmldir":

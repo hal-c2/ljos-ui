@@ -497,6 +497,53 @@ Feature: Qt's QML lowered to Ljós's API
         }
         """
 
+    # `Ljos.Media` has QtMultimedia's types under their own names, so the import is all that changes,
+    # and it keeps a line of its own: Ljós's API has the player beside the items, not among them. The
+    # handler's script checks as it is, so the file is typed (§8).
+    @ljos-only @headless
+    Scenario: QtMultimedia is lowered to Ljos.Media
+      Given the file "media/Main.qml":
+        """qml
+        import QtQuick
+        import QtMultimedia
+        Item {
+          property string title: ""
+          MediaPlayer {
+            source: "clip.webm"
+            audioOutput: AudioOutput { }
+            videoOutput: output
+            onMetaDataChanged: title = metaData.stringValue(MediaMetaData.Title)
+          }
+          VideoOutput { id: output; anchors.fill: parent }
+          SoundEffect { source: "beep.wav" }
+        }
+        """
+      When the author runs "ljos migrate --write media"
+      Then the command prints:
+        """
+        lowered media/Main.qml (2 edits)
+        renamed media/Main.qml to Main.ljos; files outside . were not looked in
+        1 files, 1 lowered, 0 kept
+        """
+      And the file "media/Main.ljos" is:
+        """ljos
+        import Ljos.Ui
+        import Ljos.Media
+        Item {
+          property string title: ""
+          MediaPlayer {
+            source: "clip.webm"
+            audioOutput: AudioOutput { }
+            videoOutput: output
+            onMetaDataChanged: title = metaData.stringValue(MediaMetaData.Title)
+          }
+          VideoOutput { id: output; anchors.fill: parent }
+          SoundEffect { source: "beep.wav" }
+        }
+        """
+      When the author runs "ljos check media"
+      Then the command exits with status 0
+
   Rule: A module of Qt's imported under a name is lowered as imported without it
 
     # Ljós's import under a name holds one module, and Qt's `QtQuick` is Ljos.Ui, Ljos.Core and

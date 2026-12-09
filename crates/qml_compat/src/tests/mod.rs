@@ -10,6 +10,7 @@ mod gestures;
 mod groups;
 mod layout;
 mod loader;
+mod media;
 mod models;
 mod natives;
 mod network;
@@ -309,7 +310,6 @@ fn a_module_that_is_not_qts_is_the_programs_own() {
 fn a_module_ljos_has_no_api_for_says_what_is_missing() {
     for (uri, missing) in [
         ("QtQuick3D", "module for 3D scenes"),
-        ("QtMultimedia", "module for media playback and capture"),
         ("QtQuick.Pdf", "module for PDF documents"),
     ] {
         assert_eq!(
@@ -329,7 +329,6 @@ fn a_file_in_ljos_api_beside_a_module_ljos_has_no_api_for_is_unchanged() {
     for source in [
         "import Ljos.Ui\nimport QtQuick3D\nItem { View3D { } }\n",
         "import Ljos.Ui\nimport QtQuick3D as Q3\nItem { Q3.View3D { } }\n",
-        "import Ljos.Ui\nimport QtMultimedia\nItem { MediaPlayer { } }\n",
     ] {
         assert_eq!(lower(source, &no_locals), Outcome::Unchanged, "{source}");
     }

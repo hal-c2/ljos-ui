@@ -108,6 +108,10 @@ pub const QT_DIALOGS: &str = "QtQuick.Dialogs";
 /// The module a lowered file imports too when it arranges children.
 pub const LAYOUT: &str = "Ljos.Layout";
 
+/// The module a lowered file imports for `QtMultimedia`'s types, which it
+/// has under their own names.
+pub const MEDIA: &str = "Ljos.Media";
+
 /// What a lowered file says of its scripts: they are Qt's JavaScript, which
 /// the checker of Ljós's API does not hold to its rules. A file is typed by
 /// taking the pragma out, and `ljos check` then says what to change;

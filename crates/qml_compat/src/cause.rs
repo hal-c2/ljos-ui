@@ -19,9 +19,12 @@ pub enum Cause {
     NoDescription {
         module: &'static str,
     },
-    /// The build has no type table of a controls module or of Ljós's.
-    NoControlsDescription {
+    /// The build has no type table of a Qt module the pass reads with
+    /// Ljós's module that takes its place (the controls, the media), or of
+    /// that module of Ljós's.
+    NoPairedDescription {
         uri: String,
+        ljos: &'static str,
     },
     /// `import X as Y` of a module whose names the pass would rename.
     ImportedUnderName {
@@ -575,8 +578,8 @@ impl fmt::Display for Cause {
             Cause::NoDescription { module } => {
                 write!(f, "this build has no description of {module}")
             }
-            Cause::NoControlsDescription { uri } => {
-                write!(f, "this build has no description of `{uri}` or {CONTROLS}")
+            Cause::NoPairedDescription { uri, ljos } => {
+                write!(f, "this build has no description of `{uri}` or {ljos}")
             }
             Cause::ImportedUnderName { uri } => write!(f, "it imports `{uri}` under a name"),
             Cause::ControlsStyle { style: Some(style) } => write!(

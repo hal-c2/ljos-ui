@@ -7,7 +7,7 @@ use std::cell::Cell;
 
 use qt_types::Module;
 
-use crate::{CONTROLS, CORE, Cause, LAYOUT, MODELS_MODULE, MODULE, QT_DIALOGS};
+use crate::{CONTROLS, CORE, Cause, LAYOUT, MEDIA, MODELS_MODULE, MODULE, QT_DIALOGS};
 
 /// A module of Ljós's that a lowered file imports.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -17,17 +17,19 @@ pub(crate) enum Ljos {
     Models,
     Layout,
     Controls,
+    Media,
 }
 
 impl Ljos {
     /// In the order a shared line names them: `import Ljos.Ui; import
     /// Ljos.Core; import Ljos.Models; import Ljos.Layout`.
-    pub(crate) const ALL: [Ljos; 5] = [
+    pub(crate) const ALL: [Ljos; 6] = [
         Ljos::Ui,
         Ljos::Core,
         Ljos::Models,
         Ljos::Layout,
         Ljos::Controls,
+        Ljos::Media,
     ];
 
     pub(crate) fn uri(self) -> &'static str {
@@ -37,18 +39,20 @@ impl Ljos {
             Ljos::Models => MODELS_MODULE,
             Ljos::Layout => LAYOUT,
             Ljos::Controls => CONTROLS,
+            Ljos::Media => MEDIA,
         }
     }
 
     /// The module whose line this one's is, when no Qt import of the file
     /// lowers to it: a file of `QtQuick` alone has `Ljos.Core` on
     /// `Ljos.Ui`'s line, and one of `QtQml` alone `Ljos.Ui` on
-    /// `Ljos.Core`'s. Ljós's controls are only ever on a line of their own.
+    /// `Ljos.Core`'s. Ljós's controls and media are only ever on a line of
+    /// their own.
     fn shares(self) -> Option<Ljos> {
         match self {
             Ljos::Ui => Some(Ljos::Core),
             Ljos::Core | Ljos::Models | Ljos::Layout => Some(Ljos::Ui),
-            Ljos::Controls => None,
+            Ljos::Controls | Ljos::Media => None,
         }
     }
 
@@ -72,10 +76,11 @@ pub(crate) enum Qt {
     Window,
     Controls,
     Dialogs,
+    Multimedia,
 }
 
 impl Qt {
-    const COUNT: usize = 9;
+    const COUNT: usize = 10;
 
     /// The Ljós module its types lower to.
     pub(crate) fn lowers_to(self) -> Ljos {
@@ -96,6 +101,7 @@ impl Qt {
             Qt::Window => &[Qt::Window],
             Qt::Controls => &[Qt::Controls],
             Qt::Dialogs => &[Qt::Dialogs],
+            Qt::Multimedia => &[Qt::Multimedia],
         }
     }
 }
@@ -163,12 +169,13 @@ pub fn ljos_module_for(uri: &str) -> Option<&'static str> {
 /// The module of Ljós's that has the Qt module `uri`'s types under their
 /// own names, so that a file of Ljós's API which imports it needs that
 /// module's import instead and nothing else changed (`QtQuick.Effects`,
-/// whose `MultiEffect` is `Ljos.Ui`'s). None for a module whose types the
-/// pass renames, or which Ljós's API has nothing of.
+/// whose `MultiEffect` is `Ljos.Ui`'s; `QtMultimedia`, whose player is
+/// `Ljos.Media`'s). None for a module whose types the pass renames, or
+/// which Ljós's API has nothing of.
 #[must_use]
 pub fn ljos_module_as_is(uri: &str) -> Option<&'static str> {
     ROWS.iter()
-        .find(|row| row.uri == uri && matches!(row.qt, Qt::Shapes | Qt::Effects))
+        .find(|row| row.uri == uri && matches!(row.qt, Qt::Shapes | Qt::Effects | Qt::Multimedia))
         .map(|row| row.lowers_to.uri())
 }
 
@@ -289,13 +296,23 @@ pub(crate) const ROWS: &[Row] = &[
         takes_the_line: true,
         names_types: true,
     },
+    // `Ljos.Media` has its types as they are, on a line of its own.
+    Row {
+        uri: "QtMultimedia",
+        qt: Qt::Multimedia,
+        under_name: UnderName::Drops,
+        styled: false,
+        described: Described::WithLjos,
+        lowers_to: Ljos::Media,
+        takes_the_line: true,
+        names_types: true,
+    },
 ];
 
 /// Qt's modules that Ljós's API has nothing of yet, with what it lacks:
 /// what a program that imports one waits for.
 const NOT_IN_LJOS: &[(&str, &str)] = &[
     ("QtQuick3D", "module for 3D scenes"),
-    ("QtMultimedia", "module for media playback and capture"),
     ("QtQuick.Pdf", "module for PDF documents"),
 ];
 
@@ -349,6 +366,7 @@ pub(crate) const LOOKED_UP: &[&[Qt]] = &[
     &[Qt::Layouts],
     &[Qt::Controls, Qt::Dialogs],
     &[Qt::Shapes, Qt::Effects],
+    &[Qt::Multimedia],
     &[Qt::Quick],
 ];
 
@@ -437,8 +455,9 @@ impl Modules {
                     qt_types::module(row.uri),
                     qt_types::module(row.lowers_to.uri()),
                 ) else {
-                    return Err(Cause::NoControlsDescription {
+                    return Err(Cause::NoPairedDescription {
                         uri: row.uri.to_owned(),
+                        ljos: row.lowers_to.uri(),
                     });
                 };
                 qt.get_or_insert(described);
@@ -498,7 +517,7 @@ impl Modules {
     /// The Ljós module the lowered file imports that has the type `name`,
     /// in the order the lowered file's imports would find it.
     pub(crate) fn ljos_with(&self, name: &str) -> Option<Ljos> {
-        [Ljos::Ui, Ljos::Layout, Ljos::Controls]
+        [Ljos::Ui, Ljos::Layout, Ljos::Controls, Ljos::Media]
             .into_iter()
             .find(|ljos| {
                 self.ljos(*ljos)
