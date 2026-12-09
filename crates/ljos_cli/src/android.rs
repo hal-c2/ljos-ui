@@ -9,7 +9,7 @@
 //!
 //! | Step | What runs |
 //! |---|---|
-//! | the library | `cargo ndk -t <abi> -P 26 build --lib -p <package>`, each ABI, then its `lib<name>.so` alone copied into `<project>/app/src/main/jniLibs/<abi>/` |
+//! | the library | `cargo ndk -t <abi> -P 26 build --lib -p <package>`, each ABI, then its `lib<name>.so` alone, stripped with the NDK's `llvm-strip`, into `<project>/app/src/main/jniLibs/<abi>/`; cargo's own file keeps its symbols for symbolication |
 //! | the project | the template, filled, in `<target>/android/<package>/` |
 //! | the package | `gradle -p <project> assembleDebug` (or `assembleRelease`), on `JAVA_HOME`'s JDK |
 //! | `run` | `adb install -r <apk>`, then `adb shell am start -n <id>/dev.ljos.LjosActivity` |
@@ -876,6 +876,12 @@ impl Build {
         write_project(&project, &fill)?;
         let jni = project.join("app/src/main/jniLibs");
         keep_only_abis(&jni, &abis)?;
+        let strip = llvm_strip();
+        if strip.is_none() {
+            eprintln!(
+                "ljos android: no llvm-strip in the NDK (set ANDROID_NDK_HOME); the library is packed with its debug information"
+            );
+        }
         for abi in &abis {
             let mut c = Command::new(std::env::var_os("CARGO").unwrap_or_else(|| "cargo".into()));
             // Without `-o`: cargo-ndk would copy every cdylib of the build,
@@ -898,7 +904,7 @@ impl Build {
                 "cargo ndk (cargo install cargo-ndk, and the NDK r27 or newer)",
             )?;
             let profile = if self.release { "release" } else { "debug" };
-            copy_library(&package, abi, profile, &jni)?;
+            copy_library(&package, abi, profile, &jni, strip.as_deref())?;
         }
         if let Some(sdk) = android_sdk() {
             std::fs::write(
@@ -962,19 +968,102 @@ fn keep_only_abis(jni: &Path, abis: &[&str]) -> anyhow::Result<()> {
 }
 
 /// Copies the package's own library, as cargo built it for `abi` with
-/// `profile`, into `jni/<abi>/`, and nothing else of the build.
-fn copy_library(package: &Package, abi: &str, profile: &str, jni: &Path) -> anyhow::Result<()> {
+/// `profile`, into `jni/<abi>/`, and nothing else of the build. With
+/// `strip`, the copy is stripped by it: Gradle packs the library as it
+/// finds it, since the template names no NDK for it to strip with, and an
+/// application's debug information can run to gigabytes (#974). Cargo's
+/// file keeps its symbols, for a crash's stack to be read against.
+fn copy_library(
+    package: &Package,
+    abi: &str,
+    profile: &str,
+    jni: &Path,
+    strip: Option<&Path>,
+) -> anyhow::Result<()> {
     let target = rust_target(abi).with_context(|| format!("no Android ABI {abi}"))?;
     let file = format!("lib{}.so", package.lib);
     let built = package.target_dir.join(target).join(profile).join(&file);
     let dir = jni.join(abi);
     std::fs::create_dir_all(&dir).with_context(|| format!("making {}", dir.display()))?;
     let to = dir.join(&file);
+    if !built.is_file() {
+        bail!("no {}: cargo ndk built no library there", built.display());
+    }
     // Always: Gradle knows an unchanged library by its bytes, and one of
     // another profile is never mistaken for it.
-    std::fs::copy(&built, &to)
-        .with_context(|| format!("copying {} to {}", built.display(), to.display()))?;
+    match strip {
+        Some(strip) => status(
+            Command::new(strip)
+                .arg("--strip-unneeded")
+                .arg("-o")
+                .arg(&to)
+                .arg(&built),
+            "llvm-strip",
+        )?,
+        None => {
+            std::fs::copy(&built, &to)
+                .with_context(|| format!("copying {} to {}", built.display(), to.display()))?;
+        }
+    }
     Ok(())
+}
+
+/// The NDK's `llvm-strip`, of the NDK cargo-ndk builds with: the one its
+/// variables name, else the newest in the SDK's `ndk/`.
+fn llvm_strip() -> Option<PathBuf> {
+    let named = [
+        "ANDROID_NDK_HOME",
+        "ANDROID_NDK_ROOT",
+        "ANDROID_NDK_PATH",
+        "NDK_HOME",
+    ]
+    .into_iter()
+    .filter_map(std::env::var_os)
+    .map(PathBuf::from);
+    strip_of(named, android_sdk().map(|sdk| sdk.join("ndk")).as_deref())
+}
+
+/// The first `llvm-strip` of the NDKs `named`, else of the newest NDK in
+/// `sdk_ndk`. A named directory without the toolchain (a stale variable,
+/// an NDK half removed) is passed over, so the library is still stripped
+/// when the SDK has one.
+fn strip_of(named: impl IntoIterator<Item = PathBuf>, sdk_ndk: Option<&Path>) -> Option<PathBuf> {
+    named
+        .into_iter()
+        .filter(|d| d.is_dir())
+        .find_map(|d| strip_in(&d))
+        .or_else(|| strip_in(&newest_ndk(sdk_ndk?)?))
+}
+
+/// The NDK of the highest version in `dir` (the SDK's `ndk/`, one
+/// directory a version).
+fn newest_ndk(dir: &Path) -> Option<PathBuf> {
+    let version = |p: &Path| -> Vec<u64> {
+        p.file_name()
+            .and_then(|n| n.to_str())
+            .map(|n| n.split('.').map(|v| v.parse().unwrap_or(0)).collect())
+            .unwrap_or_default()
+    };
+    std::fs::read_dir(dir)
+        .ok()?
+        .filter_map(|e| Some(e.ok()?.path()))
+        .filter(|p| p.is_dir())
+        .max_by_key(|p| version(p))
+}
+
+/// `llvm-strip` of the NDK at `ndk`, for the computer it runs on: the
+/// NDK has one prebuilt toolchain (`linux-x86_64`, `darwin-x86_64`,
+/// `windows-x86_64`).
+fn strip_in(ndk: &Path) -> Option<PathBuf> {
+    let name = if cfg!(windows) {
+        "llvm-strip.exe"
+    } else {
+        "llvm-strip"
+    };
+    std::fs::read_dir(ndk.join("toolchains/llvm/prebuilt"))
+        .ok()?
+        .filter_map(|e| Some(e.ok()?.path().join("bin").join(name)))
+        .find(|p| p.is_file())
 }
 
 /// Writes the filled template into `project`, leaving what Gradle and
@@ -1077,7 +1166,7 @@ mod tests {
             permissions: Vec::new(),
         };
         let jni = dir.path().join("jniLibs");
-        copy_library(&package, "arm64-v8a", "debug", &jni).unwrap();
+        copy_library(&package, "arm64-v8a", "debug", &jni, None).unwrap();
         let packed: Vec<_> = std::fs::read_dir(jni.join("arm64-v8a"))
             .unwrap()
             .map(|e| e.unwrap().file_name())
@@ -1089,14 +1178,104 @@ mod tests {
         );
         // Built again, the new library replaces the old.
         std::fs::write(out.join("libapp.so"), b"app, again").unwrap();
-        copy_library(&package, "arm64-v8a", "debug", &jni).unwrap();
+        copy_library(&package, "arm64-v8a", "debug", &jni, None).unwrap();
         assert_eq!(
             std::fs::read(jni.join("arm64-v8a/libapp.so")).unwrap(),
             b"app, again"
         );
         // Not built: said so, by the file looked for.
-        let missing = copy_library(&package, "x86_64", "debug", &jni).unwrap_err();
+        let missing = copy_library(&package, "x86_64", "debug", &jni, None).unwrap_err();
         assert!(format!("{missing:#}").contains("x86_64-linux-android/debug/libapp.so"));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn the_packed_library_is_stripped_and_cargos_keeps_its_symbols() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = tempfile::tempdir().unwrap();
+        let out = dir.path().join("target/x86_64-linux-android/release");
+        std::fs::create_dir_all(&out).unwrap();
+        std::fs::write(out.join("libapp.so"), b"app and its symbols").unwrap();
+        // A stand-in for llvm-strip that says what it was asked.
+        let strip = dir.path().join("llvm-strip");
+        std::fs::write(
+            &strip,
+            "#!/bin/sh\necho \"$1 $(cat \"$4\" | cut -c1-3)\" > \"$3\"\n",
+        )
+        .unwrap();
+        std::fs::set_permissions(&strip, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let package = Package {
+            name: String::from("app"),
+            lib: String::from("app"),
+            target_dir: dir.path().join("target"),
+            permissions: Vec::new(),
+        };
+        let jni = dir.path().join("jniLibs");
+        copy_library(&package, "x86_64", "release", &jni, Some(&strip)).unwrap();
+        assert_eq!(
+            std::fs::read_to_string(jni.join("x86_64/libapp.so")).unwrap(),
+            "--strip-unneeded app\n"
+        );
+        assert_eq!(
+            std::fs::read(out.join("libapp.so")).unwrap(),
+            b"app and its symbols"
+        );
+    }
+
+    #[test]
+    fn the_strip_is_the_newest_ndks() {
+        let dir = tempfile::tempdir().unwrap();
+        let ndk = dir.path().join("ndk");
+        let name = if cfg!(windows) {
+            "llvm-strip.exe"
+        } else {
+            "llvm-strip"
+        };
+        for version in ["27.2.12479018", "30.0.16248370", "9.1.0"] {
+            let bin = ndk.join(version).join("toolchains/llvm/prebuilt/host/bin");
+            std::fs::create_dir_all(&bin).unwrap();
+            std::fs::write(bin.join(name), b"").unwrap();
+        }
+        let newest = newest_ndk(&ndk).unwrap();
+        assert!(newest.ends_with("30.0.16248370"));
+        assert_eq!(
+            strip_in(&newest).unwrap(),
+            newest.join("toolchains/llvm/prebuilt/host/bin").join(name)
+        );
+        // An NDK without the toolchain has none.
+        assert_eq!(strip_in(dir.path()), None);
+    }
+
+    #[test]
+    fn a_named_ndk_without_the_toolchain_falls_back_to_the_sdks() {
+        let dir = tempfile::tempdir().unwrap();
+        let name = if cfg!(windows) {
+            "llvm-strip.exe"
+        } else {
+            "llvm-strip"
+        };
+        let bin = |root: &Path| root.join("toolchains/llvm/prebuilt/host/bin");
+        let empty = dir.path().join("empty-ndk");
+        std::fs::create_dir_all(&empty).unwrap();
+        let sdk_ndk = dir.path().join("sdk/ndk");
+        let newest = sdk_ndk.join("30.0.16248370");
+        std::fs::create_dir_all(bin(&newest)).unwrap();
+        std::fs::write(bin(&newest).join(name), b"").unwrap();
+        let missing = dir.path().join("gone");
+
+        assert_eq!(
+            strip_of([missing.clone(), empty.clone()], Some(&sdk_ndk)),
+            Some(bin(&newest).join(name))
+        );
+        // A named NDK that has the toolchain wins over the SDK's.
+        let named = dir.path().join("named-ndk");
+        std::fs::create_dir_all(bin(&named)).unwrap();
+        std::fs::write(bin(&named).join(name), b"").unwrap();
+        assert_eq!(
+            strip_of([empty.clone(), named.clone()], Some(&sdk_ndk)),
+            Some(bin(&named).join(name))
+        );
+        assert_eq!(strip_of([missing, empty], None), None);
     }
 
     #[test]

@@ -566,6 +566,37 @@ fn regions(engine: &Engine, overlay: ObjectId, out: &mut Vec<ObjectId>) {
     }
 }
 
+/// Whether a shortcut of the window keeps its keys: always while no popup
+/// is shown, and while one is, only when it was declared in the topmost
+/// one. Beneath a sheet, the window's Back is not the sheet's.
+fn shortcut(engine: &Engine, overlay: ObjectId, shortcut: ObjectId) -> bool {
+    let stack = stack(engine, overlay);
+    // Qt 6.11: a tooltip, modal, focused or not, leaves the window its
+    // shortcuts; every other shown popup, a menu's and a combo box's
+    // too, keeps them.
+    let Some(top) = stack
+        .iter()
+        .rev()
+        .find(|s| !is_a::<crate::ToolTip>(engine, s.popup))
+    else {
+        return true;
+    };
+    let mut cur = engine.owner(shortcut);
+    for _ in 0..crate::util::DEPTH {
+        let Some(o) = cur else { break };
+        if is_inside(engine, o, top.item) {
+            return true;
+        }
+        if is_a::<Popup>(engine, o) {
+            // Qt 6.12: a popup that is not shown does not take its
+            // shortcuts away while another one is.
+            return o == top.popup || !stack.iter().any(|s| s.popup == o);
+        }
+        cur = engine.owner(o);
+    }
+    false
+}
+
 /// Walks the shown popups from the top one down to the first the point
 /// is in, or the first modal one: those are the ones a press or release
 /// beside them can close.
@@ -721,6 +752,7 @@ pub(super) fn register(engine: &Engine) {
     ljos_quick::set_layer_take(engine, super::drawer_drag::take);
     ljos_quick::set_layer_inherit(engine, inherit);
     ljos_quick::set_layer_regions(engine, regions);
+    ljos_quick::set_layer_shortcut(engine, shortcut);
     ljos_quick::set_layer_focus(engine, |e, overlay, item| {
         let _ = e.with::<OverlayItem, _>(overlay, |o| o.keyboard.borrow_mut().content_wants(item));
     });
