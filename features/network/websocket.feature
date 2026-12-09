@@ -89,6 +89,27 @@ Feature: WebSocket: a connection that both ends send messages on
       When the method "start" of "ws" is called
       Then the property "open" of "ws" becomes true within 3000 milliseconds
 
+    @qt-parity
+    Scenario: A string sent as bytes is its UTF-8, and what is not bytes is not sent
+      Given the QML:
+        """qml
+        import QtQuick
+        import QtWebSockets
+        WebSocket {
+          id: ws; objectName: "ws"; url: "$WS_SERVER/echo"; active: true
+          property bool open: status === WebSocket.Open
+          property string sent: ""
+          property string got: ""
+          function sendAll() { sent = [sendBinaryMessage(42), sendBinaryMessage({}), sendBinaryMessage("é")].join(" ") }
+          onBinaryMessageReceived: (message) => got += Array.from(new Uint8Array(message)).join(",") + " "
+        }
+        """
+      Then the property "open" of "ws" becomes true within 3000 milliseconds
+      When the method "sendAll" of "ws" is called
+      Then the property "got" of "ws" becomes "195,169 " within 3000 milliseconds
+      And the property "sent" of "ws" is "0 0 2"
+      And the property "open" of "ws" is true
+
   Rule: A socket closes when it is made inactive, or when its server closes it
 
     @qt-parity
