@@ -211,6 +211,7 @@ module Ljos.Controls
 	Control Ljos/Controls/Control.qml
 	DayOfWeekRow Ljos/Controls/DayOfWeekRow.qml
 	DelayButton Ljos/Controls/DelayButton.qml
+	Dial QtQuick/Controls/Basic/Dial.qml
 	Dialog Ljos/Controls/Dialog.qml
 	DialogButtonBox Ljos/Controls/DialogButtonBox.qml
 	EmptyState Ljos/Controls/EmptyState.qml
@@ -554,6 +555,7 @@ module Ljos.Controls.Basic
 	Control QtQuick/Controls/Basic/Control.qml
 	DayOfWeekRow QtQuick/Controls/Basic/DayOfWeekRow.qml
 	DelayButton QtQuick/Controls/Basic/DelayButton.qml
+	Dial QtQuick/Controls/Basic/Dial.qml
 	Dialog QtQuick/Controls/Basic/Dialog.qml
 	EmptyState Ljos/Controls/Basic/EmptyState.qml
 	FileDialog QtQuick.Dialogs.FileDialog
@@ -651,6 +653,7 @@ module Ljos.Controls.Fluent
 	Control Ljos/Controls/Fluent/Control.qml
 	DayOfWeekRow Ljos/Controls/Fluent/DayOfWeekRow.qml
 	DelayButton Ljos/Controls/Fluent/DelayButton.qml
+	Dial QtQuick/Controls/Basic/Dial.qml
 	Dialog Ljos/Controls/Fluent/Dialog.qml
 	DialogButtonBox Ljos/Controls/Fluent/DialogButtonBox.qml
 	EmptyState Ljos/Controls/Fluent/EmptyState.qml
@@ -1351,6 +1354,7 @@ module Ljos.Controls.Material
 	Control Ljos/Controls/Material/Control.qml
 	DayOfWeekRow Ljos/Controls/Material/DayOfWeekRow.qml
 	DelayButton Ljos/Controls/Material/DelayButton.qml
+	Dial QtQuick/Controls/Basic/Dial.qml
 	Dialog Ljos/Controls/Material/Dialog.qml
 	DialogButtonBox Ljos/Controls/Material/DialogButtonBox.qml
 	EmptyState Ljos/Controls/Material/EmptyState.qml
@@ -1856,6 +1860,7 @@ module Ljos.Controls.Windows
 	Control Ljos/Controls/Windows/Control.qml
 	DayOfWeekRow Ljos/Controls/Windows/DayOfWeekRow.qml
 	DelayButton Ljos/Controls/Windows/DelayButton.qml
+	Dial QtQuick/Controls/Basic/Dial.qml
 	Dialog Ljos/Controls/Windows/Dialog.qml
 	DialogButtonBox Ljos/Controls/Windows/DialogButtonBox.qml
 	EmptyState Ljos/Controls/Windows/EmptyState.qml
@@ -2454,6 +2459,7 @@ module Ljos.Controls.iOS
 	Control Ljos/Controls/iOS/Control.qml
 	DayOfWeekRow Ljos/Controls/iOS/DayOfWeekRow.qml
 	DelayButton Ljos/Controls/iOS/DelayButton.qml
+	Dial QtQuick/Controls/Basic/Dial.qml
 	Dialog Ljos/Controls/iOS/Dialog.qml
 	DialogButtonBox Ljos/Controls/iOS/DialogButtonBox.qml
 	EmptyState Ljos/Controls/iOS/EmptyState.qml
@@ -2947,6 +2953,7 @@ module Ljos.Controls.macOS
 	Control Ljos/Controls/macOS/Control.qml
 	DayOfWeekRow Ljos/Controls/macOS/DayOfWeekRow.qml
 	DelayButton Ljos/Controls/macOS/DelayButton.qml
+	Dial QtQuick/Controls/Basic/Dial.qml
 	Dialog Ljos/Controls/macOS/Dialog.qml
 	DialogButtonBox Ljos/Controls/macOS/DialogButtonBox.qml
 	EmptyState Ljos/Controls/macOS/EmptyState.qml

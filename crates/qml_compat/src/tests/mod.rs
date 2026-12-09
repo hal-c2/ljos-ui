@@ -325,9 +325,9 @@ fn a_file_is_kept_for_a_type_its_module_lacks() {
         }
     );
     assert_eq!(
-        cause_of("import QtQuick\nimport QtQuick.Controls.Basic\nItem { Dial { } }\n"),
+        cause_of("import QtQuick\nimport QtQuick.Controls.Basic\nItem { StackView { } }\n"),
         Cause::NotInModule {
-            name: "Dial".into(),
+            name: "StackView".into(),
             module: CONTROLS
         }
     );
