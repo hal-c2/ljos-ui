@@ -7,6 +7,9 @@
 //! routes visual children and resources), so the object creator does not
 //! need to know what a list means to its type.
 
+use std::cell::{Cell, RefCell};
+use std::collections::HashMap;
+use std::rc::Rc;
 use std::sync::Arc;
 
 use ljos_reactive::WriteKind;
@@ -19,6 +22,14 @@ use crate::meta::PropertyAccess;
 use crate::object::{ObjectHeader, find_native_mut};
 use crate::types::{ConvertError, LjosValue, TypeTag};
 use crate::value::Value;
+
+/// Whether a list binding still runs: switched off when it is replaced.
+type Live = Rc<Cell<bool>>;
+
+/// The bindings [`Engine::bind_list`] keeps, each with the switch that
+/// stops it.
+#[derive(Default)]
+struct ListBindings(RefCell<HashMap<(ObjectId, PropIndex), Live>>);
 
 /// The field type of a native list property: the objects, in order.
 ///
@@ -215,6 +226,95 @@ impl Engine {
                     }
                 }
                 None => self.list_edit(obj, prop, &|items| items.truncate(len))?,
+            }
+            Ok(())
+        })
+    }
+
+    /// Whether the list property `prop` of `obj` has an append hook: what
+    /// it holds is what the hook makes of each entry, so a value given it
+    /// whole goes in through [`Engine::list_assign`].
+    pub(crate) fn list_appends_through_hook(&self, obj: ObjectId, prop: PropIndex) -> bool {
+        let (obj, prop) = self.redirect(obj, prop);
+        let store = self.inner.store.borrow();
+        store
+            .objects
+            .get(obj)
+            .and_then(|h| h.meta.property(prop))
+            .is_some_and(|p| p.is_list() && p.list_append.is_some())
+    }
+
+    /// Keeps `obj`'s list property `prop` given what `given` gives, run by
+    /// an effect that dies with `obj`: a binding on a list with an append
+    /// hook, which an assignment ([`Engine::write`]) stops as it would
+    /// break a binding.
+    pub(crate) fn bind_list(
+        &self,
+        obj: ObjectId,
+        prop: PropIndex,
+        mut given: impl FnMut(&Engine) -> Option<Value> + 'static,
+    ) -> Result<(), EngineError> {
+        let (obj, prop) = self.redirect(obj, prop);
+        let live = Rc::new(Cell::new(true));
+        let on = live.clone();
+        self.effect_in(obj, move |e| {
+            if !on.get() {
+                return;
+            }
+            if let Some(v) = given(e)
+                && let Err(err) = e.untrack(|| e.list_assign(obj, prop, &v))
+            {
+                e.warn(format!("{}{err}", e.declared_at(obj).unwrap_or_default()));
+            }
+        })?;
+        let bound = self.extension::<ListBindings>();
+        let mut bound = bound.0.borrow_mut();
+        bound.retain(|(o, _), _| self.is_alive(*o));
+        if let Some(old) = bound.insert((obj, prop), live) {
+            old.set(false);
+        }
+        Ok(())
+    }
+
+    /// Stops what [`Engine::bind_list`] keeps given; whether there was one.
+    fn unbind_list(&self, obj: ObjectId, prop: PropIndex) -> bool {
+        let bound = self.extension::<ListBindings>();
+        let old = bound.0.borrow_mut().remove(&(obj, prop));
+        old.inspect(|live| live.set(false)).is_some()
+    }
+
+    /// A script's assignment to a list property with an append hook:
+    /// what [`Engine::list_assign`] does, in place of a binding it had.
+    pub(crate) fn assign_hooked_list(
+        &self,
+        obj: ObjectId,
+        prop: PropIndex,
+        given: &Value,
+    ) -> Result<(), EngineError> {
+        let (obj, prop) = self.redirect(obj, prop);
+        self.unbind_list(obj, prop);
+        self.list_assign(obj, prop, given)
+    }
+
+    /// Gives the list property `prop` of `obj` the objects of `given` (a
+    /// list, or one object), as assigning to a list property does in Qt:
+    /// the list is emptied, through the remove hook when it has one, and
+    /// each object appended through the append hook.
+    pub fn list_assign(
+        &self,
+        obj: ObjectId,
+        prop: PropIndex,
+        given: &Value,
+    ) -> Result<(), EngineError> {
+        let objects: Vec<ObjectId> = match given {
+            Value::List(l) => l.iter().filter_map(Value::as_object).collect(),
+            Value::Object(o) => vec![*o],
+            _ => Vec::new(),
+        };
+        self.batch(|| {
+            self.list_truncate(obj, prop, 0)?;
+            for o in objects {
+                self.list_append(obj, prop, o)?;
             }
             Ok(())
         })
