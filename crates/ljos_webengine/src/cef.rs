@@ -1196,6 +1196,10 @@ enum Pending {
     /// to the view, named as the log names it: refused, every question
     /// goes to Chromium unasked, and nothing else would say so.
     Setup(&'static str),
+    /// Whether the page of this origin ran [`ASK_FIRST`]: one that did not
+    /// has its questions answered by Chromium unasked, and nothing else
+    /// would say so.
+    AsksFirst(String),
     Ignore,
 }
 
@@ -3261,7 +3265,8 @@ fn dev_result(shared: &Shared, id: i32, success: bool, result: Json) {
     let mut answered = Vec::new();
     let mut booted = false;
     let mut heard = None;
-    let mut refused = None;
+    // What the log is told of the call, once the lock is let go.
+    let mut note = None;
     {
         let mut dev = Shared::lock(&shared.dev);
         let mut pending = dev.pending.remove(&id);
@@ -3310,8 +3315,16 @@ fn dev_result(shared: &Shared, id: i32, success: bool, result: Json) {
             // Asked again when the next page is in.
             Some(Pending::Forgot) => Shared::lock(&shared.boot).forgetting = false,
             Some(Pending::Heard(origin, kind)) => heard = Some((origin, kind)),
-            Some(Pending::Setup(what)) if !success => refused = Some(setup_refused(what, &result)),
-            Some(Pending::Ignore | Pending::Setup(_) | Pending::Focused(_)) | None => {}
+            Some(Pending::Setup(what)) if !success => note = Some(setup_refused(what, &result)),
+            Some(Pending::AsksFirst(origin))
+                if success && result["result"]["value"].as_str() == Some("undefined") =>
+            {
+                note = Some(without_asking_script(&origin));
+            }
+            Some(
+                Pending::Ignore | Pending::Setup(_) | Pending::AsksFirst(_) | Pending::Focused(_),
+            )
+            | None => {}
         }
     }
     for (script, success) in answered {
@@ -3324,7 +3337,7 @@ fn dev_result(shared: &Shared, id: i32, success: bool, result: Json) {
     if let Some((origin, kind)) = heard {
         kept(shared, &origin, kind);
     }
-    if let Some(note) = refused {
+    if let Some(note) = note {
         shared.sink.send(Ev::Note(note));
     }
 }
@@ -3336,6 +3349,34 @@ fn setup_refused(what: &str, result: &Json) -> String {
     format!(
         "WebEngineView: Chromium refused {what} ({why}), and the view is not asked: \
          Chromium answers every page's question itself"
+    )
+}
+
+/// The origin of a new context that is the main frame's page in its own
+/// world, of an origin that can be allowed anything: its document ran
+/// [`ASK_FIRST`] before its own scripts, unless Chromium began it before
+/// the script was in the renderer, which the view then asks the page.
+fn asks_first_in(context: &Json, main_frame: Option<&str>) -> Option<String> {
+    let aux = &context["auxData"];
+    let main = main_frame.is_some() && aux["frameId"].as_str() == main_frame;
+    if !main || aux["isDefault"].as_bool() != Some(true) {
+        return None;
+    }
+    let origin = context["origin"].as_str()?;
+    url::Url::parse(origin)
+        .ok()
+        .filter(|u| u.origin().is_tuple())
+        .map(|_| origin.to_owned())
+}
+
+/// What the engine's log says of a page of `origin` that began without
+/// [`ASK_FIRST`]: what it asks for goes to Chromium, which answers it
+/// itself (notifications at once, refused, as CEF never asks about them).
+fn without_asking_script(origin: &str) -> String {
+    format!(
+        "WebEngineView: {origin:?}'s page began without the script that asks the view first, \
+         and the view is not asked: Chromium answers what it asks for notifications, its \
+         location or the clipboard itself"
     )
 }
 
@@ -3386,6 +3427,24 @@ fn dev_event(shared: &Shared, method: &str, params: &Json) {
                     .and_then(|w| w.parse::<i32>().ok())
             {
                 dev.contexts.insert(world, id);
+            }
+            // A page asks the view only through the script every document
+            // gets; one that missed it says so in the log.
+            if let (Some(origin), Some(id)) = (
+                asks_first_in(c, dev.main_frame.as_deref()),
+                c["id"].as_i64(),
+            ) {
+                let call = dev.call(
+                    "Runtime.evaluate",
+                    json!({
+                        "expression": format!("typeof globalThis.{ANSWERED}"),
+                        "contextId": id,
+                        "returnByValue": true,
+                    }),
+                    Pending::AsksFirst(origin),
+                );
+                drop(dev);
+                shared.send_dev(vec![call]);
             }
         }
         "Runtime.executionContextDestroyed" => {
@@ -4692,6 +4751,45 @@ mod tests {
         assert_eq!(unasked_in_console("\u{1}ljos-unasked 7 binding"), None);
         assert_eq!(unasked_in_console(&format!("{mark}1 binding")), None);
         assert_eq!(unasked_in_console(&format!("{mark}7 anything")), None);
+    }
+
+    #[test]
+    fn the_main_frames_page_of_an_origin_is_checked_for_the_asking_script() {
+        let context = |frame: &str, default: bool, origin: &str| {
+            json!({
+                "id": 3,
+                "origin": origin,
+                "auxData": { "frameId": frame, "isDefault": default },
+            })
+        };
+        let main = Some("F1");
+        assert_eq!(
+            asks_first_in(&context("F1", true, "http://127.0.0.1:8000"), main),
+            Some("http://127.0.0.1:8000".to_owned())
+        );
+        // A frame inside it, a world of the view's own scripts, a page
+        // with no origin to be allowed anything, or no main frame known.
+        assert_eq!(
+            asks_first_in(&context("F2", true, "http://a.example"), main),
+            None
+        );
+        assert_eq!(
+            asks_first_in(&context("F1", false, "http://a.example"), main),
+            None
+        );
+        for origin in ["null", "", "://", "file://"] {
+            assert_eq!(
+                asks_first_in(&context("F1", true, origin), main),
+                None,
+                "{origin}"
+            );
+        }
+        assert_eq!(
+            asks_first_in(&context("F1", true, "http://a.example"), None),
+            None
+        );
+        // Read by the scenarios that check nothing went unasked.
+        assert!(without_asking_script("http://a.example").contains("the view is not asked"));
     }
 
     #[test]
