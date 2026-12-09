@@ -466,9 +466,16 @@ const DRIVER: &str = r#"(function (helper) {
       return "";
     }
   };
+  // What was thrown, as text. Reading it can throw too (a getter, a
+  // `toString` that throws, a Symbol), and then the call would never be
+  // answered, so that is caught here.
   const why = (error) => {
-    if (error !== null && typeof error === "object" && "message" in error) return String(error.message);
-    return String(error);
+    try {
+      if (error !== null && typeof error === "object" && "message" in error) return String(error.message);
+      return String(error);
+    } catch (_) {
+      return "it threw what cannot be read as text";
+    }
   };
   const answer = (number, value, asText) => {
     if (asText && typeof value === "string") return helper.settle(number, true, value);

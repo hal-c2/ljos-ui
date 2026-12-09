@@ -104,6 +104,109 @@ Feature: An application offers its own tools and resources to agents
         }
         """
 
+    Scenario: Each kind of type is the JSON Schema of the values it allows
+      Given the QML:
+        """ljos
+        import Ljos.Mcp
+        import Ljos.Ui
+        Item {
+          McpTool {
+            name: "label"
+            description: "Labels the selection."
+            call: (args: { size: "s" | "m"; tags: string[]; level: 1; at: string | number }): void => {}
+          }
+        }
+        """
+      And the inspector is connected with the capabilities "app"
+      Then the tool "label" takes:
+        """json
+        {
+          "type": "object",
+          "properties": {
+            "size": {"type": "string", "enum": ["s", "m"]},
+            "tags": {"type": "array", "items": {"type": "string"}},
+            "level": {"type": "number", "const": 1},
+            "at": {"anyOf": [{"type": "number"}, {"type": "string"}]}
+          },
+          "required": ["size", "tags", "level", "at"],
+          "additionalProperties": false
+        }
+        """
+
+    Scenario: A tool that gives one of several records gives it as it is
+      Given the QML:
+        """ljos
+        import Ljos.Mcp
+        import Ljos.Ui
+        Item {
+          McpTool {
+            name: "save"
+            description: "Saves the document, or says why not."
+            call: (args: {}): { saved: true } | { saved: false; why: string } => ({ saved: false, why: "read-only" })
+          }
+        }
+        """
+      And the inspector is connected with the capabilities "app"
+      Then the tool "save" answers with:
+        """json
+        {
+          "type": "object",
+          "anyOf": [
+            {
+              "type": "object",
+              "properties": {"saved": {"type": "boolean", "const": true}},
+              "required": ["saved"],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {"saved": {"type": "boolean", "const": false}, "why": {"type": "string"}},
+              "required": ["saved", "why"],
+              "additionalProperties": false
+            }
+          ]
+        }
+        """
+      When the agent calls the tool "save"
+      Then the answer's "/why" is "read-only"
+      And the answer's "/value" is absent
+
+    Scenario: A tool that gives a record or something else gives the something else as its value
+      Given the QML:
+        """ljos
+        import Ljos.Mcp
+        import Ljos.Ui
+        Item {
+          McpTool {
+            name: "find"
+            description: "Finds the first match."
+            call: (args: {}): { at: number } | "none" => "none"
+          }
+        }
+        """
+      And the inspector is connected with the capabilities "app"
+      Then the tool "find" answers with:
+        """json
+        {
+          "type": "object",
+          "anyOf": [
+            {
+              "type": "object",
+              "properties": {"at": {"type": "number"}},
+              "required": ["at"],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {"value": {"type": "string", "const": "none"}},
+              "required": ["value"]
+            }
+          ]
+        }
+        """
+      When the agent calls the tool "find"
+      Then the answer's "/value" is "none"
+
   Rule: A call runs on the application and gives the typed result
 
     Scenario: The agent calls a tool and gets what its call returned
@@ -138,6 +241,25 @@ Feature: An application offers its own tools and resources to agents
       When the agent calls the tool "save"
       Then the agent is refused with "app_faulted"
       And the refusal mentions "the disk is full"
+
+    Scenario: An answer that does not fit what the tool says it gives is refused
+      Given the QML:
+        """ljos
+        import Ljos.Mcp
+        import Ljos.Ui
+        Item {
+          McpTool {
+            name: "count"
+            description: "Counts the words."
+            outputSchema: '{"type": "object", "properties": {"words": {"type": "number"}}, "required": ["words"]}'
+            call: (args: {}) => ({ words: "three" })
+          }
+        }
+        """
+      And the inspector is connected with the capabilities "app"
+      When the agent calls the tool "count"
+      Then the agent is refused with "app_faulted"
+      And the refusal mentions "/words"
 
     Scenario: An application's resource is read through its read
       Given the inspector is connected with the capabilities "app"

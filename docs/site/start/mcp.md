@@ -195,7 +195,7 @@ Item {
 ljos run --mcp=app Main.ljos
 ```
 
-- **The types are the schemas.** The type of `call`'s argument becomes the tool's `inputSchema` and the type it returns becomes its `outputSchema`, as JSON Schema: a record lists its fields, with the optional ones left out of `required` and no others allowed, and a union of strings is an `enum`. A tool that returns something other than an object (a `boolean`, a `string`) answers `{ "value": … }`. Write `inputSchema` or `outputSchema` as JSON text to give your own.
+- **The types are the schemas.** The type of `call`'s argument becomes the tool's `inputSchema` and the type it returns becomes its `outputSchema`, as JSON Schema: a record lists its fields, with the optional ones left out of `required` and no others allowed, and a union of strings is an `enum`. A tool that returns something other than an object (a `boolean`, a `string`) answers `{ "value": … }`; one that returns an object, or one of several records, answers with it as it is. Write `inputSchema` or `outputSchema` as JSON text to give your own.
 - **Arguments are checked first.** A call whose arguments do not fit the `inputSchema` is refused with `invalid_argument`, naming where and what was wanted, and the application is never asked.
 - **The call runs on the UI thread,** as every inspector tool does. A `call` that returns a promise is answered when it settles. A throw, a rejection or an answer that does not fit the `outputSchema` is refused with the error code app_faulted.
 - **A tool lives as long as its object.** One made by a `Loader` is offered while it is loaded; the list is published on the application's next step, so a client lists the tools again to see it change.
