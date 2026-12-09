@@ -87,7 +87,7 @@ use qt_types::Type;
 
 use crate::cause::{Differs, Layout};
 use crate::rules::{File, FileRoot, Rule};
-use crate::{Kept, Ty};
+use crate::{Kept, Ty, object_id};
 
 /// The rule of what the pass lowers to an arrangement.
 pub(crate) struct ArrangeRule;
@@ -1157,6 +1157,11 @@ impl Arrange<'_, '_> {
         for member in &object.members {
             match member {
                 LjosMember::Object(child) if !is_group(child) => {
+                    // A chooser a `Repeater` names by its id makes nothing
+                    // where it is written.
+                    if self.is_qt(child, "DelegateChooser") {
+                        continue;
+                    }
                     let Some(ty) = self.types.qt_type(&child.type_name.to_string()) else {
                         if self.file_child(child)? {
                             out.push(child);
@@ -1166,13 +1171,15 @@ impl Arrange<'_, '_> {
                     if ty.name == "Repeater" {
                         // What a `Repeater` makes is a child of the layout
                         // as one written there is.
-                        let delegate = self.delegate(child)?;
-                        let of_qt = self
-                            .types
-                            .qt_type(&delegate.type_name.to_string())
-                            .is_some();
-                        if of_qt || self.file_child(delegate)? {
-                            out.push(delegate);
+                        let (delegates, _) = self.delegates(object, child)?;
+                        for delegate in delegates {
+                            let of_qt = self
+                                .types
+                                .qt_type(&delegate.type_name.to_string())
+                                .is_some();
+                            if of_qt || self.file_child(delegate)? {
+                                out.push(delegate);
+                            }
                         }
                     } else if is_item(ty) {
                         out.push(child);
@@ -1222,12 +1229,13 @@ impl Arrange<'_, '_> {
 
     /// The delegates of the Repeaters among `object`'s children whose model
     /// the file does not show to have an entry: a number of at least one,
-    /// or an array that holds one. Such a Repeater may make none of them.
+    /// or an array that holds one. Such a Repeater may make none of them,
+    /// and one given a `DelegateChooser` may make none of each choice.
     fn maybe_none<'o, 'a>(&self, object: &'o LjosObject<'a>) -> Vec<&'o LjosObject<'a>> {
         object
             .members
             .iter()
-            .filter_map(|member| match member {
+            .flat_map(|member| match member {
                 LjosMember::Object(child)
                     if !is_group(child)
                         && self
@@ -1242,38 +1250,114 @@ impl Arrange<'_, '_> {
                         Some(model) => number(model).is_some_and(|n| n >= 1.0),
                         None => false,
                     };
-                    (!some).then(|| self.delegate(child).ok()).flatten()
+                    match self.delegates(object, child) {
+                        Ok((delegates, chosen)) if chosen || !some => delegates,
+                        _ => Vec::new(),
+                    }
                 }
-                _ => None,
+                _ => Vec::new(),
             })
             .collect()
     }
 
-    fn delegate<'o, 'a>(&self, repeater: &'o LjosObject<'a>) -> Result<&'o LjosObject<'a>, Kept> {
-        let mut found = None;
-        for member in &repeater.members {
-            match member {
-                LjosMember::Object(o) if !is_group(o) => found = Some(o),
-                LjosMember::Binding(b) if b.name.as_simple() == Some("delegate") => {
-                    if let LjosBindingValue::Object(o) = &b.value
-                        && o.type_name.as_simple() != Some("Component")
-                    {
-                        found = Some(o);
-                    } else {
-                        found = None;
-                        break;
-                    }
-                }
-                _ => {}
-            }
-        }
-        found.ok_or_else(|| {
+    /// What `repeater`, a child of `object`, makes, and whether a row
+    /// makes only one of them, or none: its delegate, or the choices of the
+    /// `DelegateChooser` it is given, inline or by the id of another of
+    /// `object`'s children. A row makes the first choice that matches it.
+    fn delegates<'o, 'a>(
+        &self,
+        object: &'o LjosObject<'a>,
+        repeater: &'o LjosObject<'a>,
+    ) -> Result<(Vec<&'o LjosObject<'a>>, bool), Kept> {
+        let kept = || {
             self.keep(
                 Layout::RepeaterDelegate,
                 repeater.type_name.span.start as usize,
             )
-        })
+        };
+        let delegate = match delegate_of(repeater).ok_or_else(kept)? {
+            Delegate::Written(o) => o,
+            Delegate::Id(id) => object
+                .members
+                .iter()
+                .find_map(|member| match member {
+                    LjosMember::Object(o)
+                        if object_id(o) == Some(id) && self.is_qt(o, "DelegateChooser") =>
+                    {
+                        Some(o)
+                    }
+                    _ => None,
+                })
+                .ok_or_else(kept)?,
+        };
+        if !self.is_qt(delegate, "DelegateChooser") {
+            return Ok((vec![delegate], false));
+        }
+        let mut choices = Vec::new();
+        for member in &delegate.members {
+            match member {
+                LjosMember::Object(choice) if !is_group(choice) => match delegate_of(choice) {
+                    Some(Delegate::Written(made)) if self.is_qt(choice, "DelegateChoice") => {
+                        choices.push(made);
+                    }
+                    _ => return Err(kept()),
+                },
+                // Choices given as a list are not ones the pass reads.
+                LjosMember::Binding(b) if b.name.as_simple() == Some("choices") => {
+                    return Err(kept());
+                }
+                _ => {}
+            }
+        }
+        if choices.is_empty() {
+            return Err(kept());
+        }
+        Ok((choices, true))
     }
+
+    /// Whether `object` is Qt's `name`: a type of the modules an object is
+    /// placed by, or, where the file has no type of those by its name, one
+    /// of another module of Qt's (`QtQml.Models`' `DelegateChooser`) that
+    /// is not a file of the project.
+    fn is_qt(&self, object: &LjosObject<'_>, name: &str) -> bool {
+        let written = object.type_name.to_string();
+        match self.types.qt_type(&written) {
+            Some(ty) => ty.name == name,
+            None => !self.types.is_beside(&written) && written.rsplit('.').next() == Some(name),
+        }
+    }
+}
+
+/// What a `Repeater` or a `DelegateChoice` is given to make.
+enum Delegate<'o, 'a> {
+    /// An object written as its child, or bound to its `delegate`.
+    Written(&'o LjosObject<'a>),
+    /// The id its `delegate` is bound to.
+    Id(&'a str),
+}
+
+/// What `owner` is given to make, when the pass can read it: a `delegate`
+/// bound to a `Component` or to an expression other than an id is not.
+fn delegate_of<'o, 'a>(owner: &'o LjosObject<'a>) -> Option<Delegate<'o, 'a>> {
+    let mut found = None;
+    for member in &owner.members {
+        match member {
+            LjosMember::Object(o) if !is_group(o) => found = Some(Delegate::Written(o)),
+            LjosMember::Binding(b) if b.name.as_simple() == Some("delegate") => {
+                found = Some(match &b.value {
+                    LjosBindingValue::Object(o) if o.type_name.as_simple() != Some("Component") => {
+                        Delegate::Written(o)
+                    }
+                    LjosBindingValue::Expression(Expression::Identifier(id)) => {
+                        Delegate::Id(id.name.as_str())
+                    }
+                    _ => return None,
+                });
+            }
+            _ => {}
+        }
+    }
+    found
 }
 
 /// What a layout's child asks for along one axis.

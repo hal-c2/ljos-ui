@@ -2704,7 +2704,7 @@ impl<'a> Visit<'a> for Unqualified {
 }
 
 /// The `id` an object gives itself.
-fn object_id<'a>(object: &LjosObject<'a>) -> Option<&'a str> {
+pub(crate) fn object_id<'a>(object: &LjosObject<'a>) -> Option<&'a str> {
     object.members.iter().find_map(|member| match member {
         LjosMember::Binding(LjosBinding {
             name,

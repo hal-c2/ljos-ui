@@ -893,6 +893,13 @@ measures both with budget cases.
   that fills, of a `Repeater` whose model the file does not show to have
   an entry (a number of at least 1, or an array that holds one): with
   none, Qt's layout does not grow.
+- A `Repeater` given a `DelegateChooser`, written in place or by the id of
+  another child of the layout, makes its choices' delegates: each is read
+  as a child the `Repeater` may make, and as one it may not, since a row
+  makes the first choice that matches it or none; the chooser itself makes
+  nothing where it is written. A chooser whose choices are a list
+  (`choices:`), or a choice whose delegate is a `Component` or an
+  expression, keeps the file, as such a delegate of a `Repeater` does.
 - `GridLayout` → `Grid`, kept when a child sets an explicit size with no
   `preferred*` and an implicit size not statically 0, as `RowLayout` is.
   The pass writes out Qt's `columnSpacing: 5` and `rowSpacing: 5`, and
