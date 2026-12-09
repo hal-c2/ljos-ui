@@ -154,13 +154,19 @@ impl IconImage {
     fn completed(cx: &Cx) -> Result<(), EngineError> {
         let (e, me) = (cx.engine, cx.this);
         // What the theme's picture depends on. `sourceSize` reloads the
-        // picture by itself; the size counts only without one.
-        for prop in [IconImage::NAME.index, Item::WIDTH.index, Item::HEIGHT.index] {
+        // picture by itself; the item's own size counts only without one,
+        // so with one a resize loads nothing again.
+        for (prop, sized_by_item) in [
+            (IconImage::NAME.index, false),
+            (Item::WIDTH.index, true),
+            (Item::HEIGHT.index, true),
+        ] {
             e.watch(me, prop, move |e, _| {
-                if e.read(me, ImageBase::SOURCE.index)
+                let unsourced = e
+                    .read(me, ImageBase::SOURCE.index)
                     .to_js_string()
-                    .is_empty()
-                {
+                    .is_empty();
+                if unsourced && !(sized_by_item && ljos_quick::asked_source_size(e, me).is_some()) {
                     ljos_quick::reload_image(e, me);
                 }
             })?;
@@ -178,9 +184,11 @@ fn named_picture(e: &Engine, me: ObjectId) -> Option<(String, (u32, u32))> {
         return None;
     }
     let whole = |v: f64| if v > 0.0 { v.round() as u32 } else { 0 };
-    let asked = match e.read(me, ImageBase::SOURCE_SIZE.index) {
-        Value::Size(s) if s.width > 0.0 || s.height > 0.0 => (whole(s.width), whole(s.height)),
-        _ => (
+    // Not the `sourceSize` property: once a picture is loaded it reads
+    // that picture's size, and a resize would keep the first one.
+    let asked = match ljos_quick::asked_source_size(e, me) {
+        Some((w, h)) => (whole(w), whole(h)),
+        None => (
             whole(num(e, me, Item::WIDTH.index)),
             whole(num(e, me, Item::HEIGHT.index)),
         ),

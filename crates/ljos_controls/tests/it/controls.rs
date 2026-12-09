@@ -1282,3 +1282,56 @@ Item {
     settle(&mut s, &e, Time::ZERO);
     assert_eq!(size("renamed"), (20.0, 20.0));
 }
+
+/// A bare `IconImage` with a `sourceSize` is drawn at that size, so its
+/// own size changing asks nothing of the theme and loads nothing again.
+#[test]
+fn a_bare_icon_images_own_size_reloads_it_only_without_a_source_size() {
+    let e = engine();
+    let drawn = std::rc::Rc::new(std::cell::Cell::new(0));
+    let count = drawn.clone();
+    ljos_controls::set_icon_theme(&e, move |name, side| {
+        count.set(count.get() + 1);
+        (name == "gearshape").then(|| red_square(side))
+    });
+    ljos_quick::ImageStore::of(&e).set_held(true);
+    let root = load(
+        &e,
+        r#"
+import QtQuick
+import QtQuick.Controls.impl
+Item {
+    width: 200; height: 200
+    IconImage {
+        objectName: "sized"; name: "gearshape"; sourceSize: Qt.size(20, 20)
+        property int changes: 0
+        onStatusChanged: changes++
+    }
+    IconImage {
+        objectName: "laidOut"; name: "gearshape"; width: 30; height: 30
+        property int changes: 0
+        onStatusChanged: changes++
+    }
+}
+"#,
+    );
+    let mut s = scene(&e, root);
+    settle(&mut s, &e, Time::ZERO);
+    let sized = find(&e, root, "sized");
+    let laid_out = find(&e, root, "laidOut");
+    let changes = |o| e.read_by_name(o, "changes").to_number();
+    let (before, drawn_before) = (changes(sized), drawn.get());
+    for w in [40.0, 50.0, 60.0] {
+        e.write_by_name(sized, "width", Value::Real(w)).unwrap();
+        settle(&mut s, &e, Time::ZERO);
+    }
+    assert_eq!(changes(sized), before);
+    assert_eq!(drawn.get(), drawn_before);
+    // Without one, the size is the picture's, and a new one is drawn.
+    e.write_by_name(laid_out, "width", Value::Real(40.0))
+        .unwrap();
+    e.write_by_name(laid_out, "height", Value::Real(40.0))
+        .unwrap();
+    settle(&mut s, &e, Time::ZERO);
+    assert_eq!(e.read_by_name(laid_out, "implicitWidth").to_number(), 40.0);
+}
