@@ -93,6 +93,8 @@ struct Quad {
 const DISPERSION: f32 = 0.35;
 // `backdrop::RIM_REACH`.
 const RIM_REACH: f32 = 7.0;
+// `backdrop::LENS_ROUNDING`.
+const LENS_ROUNDING: f32 = 1.05;
 
 struct Varyings {
     @builtin(position) position: vec4<f32>,
@@ -430,10 +432,10 @@ fn shade(local: vec2<f32>, dev: vec2<f32>, d_px: f32, d_aa: f32) -> vec4<f32> {
         if (e > 0.0) {
             bend = lens_px * pow(e, glass.params6.w) * lens_profile_at(1.0 - e);
         }
-        // Along the outline rounded by at least the band's width.
+        // Along the outline rounded by at least LENS_ROUNDING band widths.
         var along = normal;
         if (full && bend != 0.0) {
-            let n = field_normal_rounded(local, edge_px / max(glass.params0.y, 1e-6));
+            let n = field_normal_rounded(local, LENS_ROUNDING * edge_px / max(glass.params0.y, 1e-6));
             let m = glass.to_device_linear;
             let on_screen = vec2<f32>(m.x * n.x + m.y * n.y, m.z * n.x + m.w * n.y);
             let len = length(on_screen);

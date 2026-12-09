@@ -448,9 +448,16 @@ How these values change:
   the level range against 0.28–0.29 for the outline's normal; the
   profile refitted with it (edge 30–40, lensing −1.2 to −1.55, fall-off
   4.4–6.4, corner 30–40) gains no more than 0.01, so L, E and k stay
-  (DECISION). Rounding by the band's width (34.8), not a fitted radius
-  (36 is best by 0.008), keeps it one rule for every size; glass whose
-  corners are already as wide as its band (the capsules) is unchanged.
+  (DECISION). The rounding is one rule for every size, a multiple of
+  the band's width (`backdrop::LENS_ROUNDING`); glass whose corners are
+  already as wide as its band (the capsules) is unchanged. Mac round 10
+  set it to 1.05 (36.5 for the 140 × 100 glass, was 1): the fold over
+  the stripes along the top edge, whose error lay in the four points
+  past where the band-wide corner ends (x 262–265 and 334–337), reads
+  4.7 levels RMS from 14.3, and the variants scene 3.20 from 3.36. The
+  side bands pay for it (12.4 / 13.5 → 15.5 / 16.7), and refitting the
+  band, bend, fall-off and profile with it won none of that back. It is
+  sharp: 1.08 is worse again everywhere.
   Round 9 read 42.0 at 1x over x 230–262 (rows 55 to 105) and 41.9 on
   the right, and swept about the fit (band 0.345–0.38, bend −1.30 to
   −1.50, fall-off 4.5–6.5) no better: the form was at its best. Two

@@ -1362,6 +1362,15 @@ pub fn rim_profile(t: f32) -> f32 {
 /// How deep the rim line reaches, in [`Material::rim_width`]s.
 pub const RIM_REACH: f32 = 7.0;
 
+/// The radius, in lens band widths, every corner is rounded to at least
+/// for the direction the lens bends along ([`Field::normal_rounded`]).
+/// Where the band is wider than a corner (`.clear`'s), the bend still
+/// leans sideways a little past where the outline's arc ends, as
+/// Apple's does: 1.05 brings `.clear`'s fold over stripes along its top
+/// edge from an rms of 14.3 levels to 4.7 (Mac round 10,
+/// docs/research/liquid-glass.md §10.2). Mirrored in the glass shader.
+pub const LENS_ROUNDING: f32 = 1.05;
+
 /// What the material makes of the colour `c` (straight) read from
 /// beneath, before the rim, glow, border and coverage.
 pub fn colour(m: &Material, c: [f32; 3]) -> [f32; 3] {
@@ -1592,10 +1601,10 @@ fn shade(
                 0.0
             };
             // The bend's direction: the normal of the outline rounded by
-            // at least the band's width (`Field::normal_rounded`); none
-            // where the tier draws no lens.
+            // at least [`LENS_ROUNDING`] of the band's width
+            // (`Field::normal_rounded`); none where the tier draws no lens.
             let along = if s.full && bend != 0.0 {
-                let min_radius = (s.edge_px / s.scale) as f32;
+                let min_radius = (s.edge_px / s.scale) as f32 * LENS_ROUNDING;
                 let n = s.linear * field.normal_rounded(local, min_radius).to_point();
                 let n = n.to_vec2();
                 let len = n.hypot();
@@ -2561,6 +2570,11 @@ mod tests {
             "the frost ripples by {} levels",
             (hi - lo) * 255.0
         );
+    }
+
+    #[test]
+    fn the_glass_shader_rounds_the_lens_as_the_reference_does() {
+        assert!(GLASS_WGSL.contains(&format!("const LENS_ROUNDING: f32 = {LENS_ROUNDING};")));
     }
 
     #[test]
