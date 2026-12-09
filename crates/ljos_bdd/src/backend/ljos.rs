@@ -1203,6 +1203,12 @@ impl Live {
         loop {
             self.rest_after_grace(advance.end());
             let due = self.reload_due();
+            // A server answers on the wall clock: it is given the time
+            // before each stop, so what the application sent at one timer
+            // can be answered before the next fires.
+            if let Some(at) = advance.next(&self.engine, self.drive.wake, due) {
+                self.drive(|d| d.let_live_sources_run(at))?;
+            }
             let stop = advance
                 .stop(&self.engine, &*self.clock, self.drive.wake, due)
                 .map_err(failed)?;

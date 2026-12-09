@@ -3,13 +3,16 @@
 //!
 //! The application waits for them without working, as it waits for a
 //! worker. A harness whose clock is its own gives them the time it lets
-//! pass, in real time ([`crate::let_workers_run`]): a server answers on
-//! the wall clock, not on the scenario's.
+//! pass, in real time ([`let_live_sources_run`]): a server answers on the
+//! wall clock, not on the scenario's.
 
 use std::cell::Cell;
 use std::rc::Rc;
+use std::time::{Duration, Instant};
 
 use ljos_engine::Engine;
+
+use crate::Platform;
 
 #[derive(Default)]
 struct Live {
@@ -36,4 +39,21 @@ pub fn live_source(engine: &Engine) -> LiveSource {
 /// Whether any source of the engine is live.
 pub fn has_live_sources(engine: &Engine) -> bool {
     engine.extension::<Live>().open.get() > 0
+}
+
+/// Lets the engine's live sources run for `span` of real time, delivering
+/// what they say as it arrives, held answers or not; sooner when the last
+/// of them closes. An engine without one returns at once.
+///
+/// For a harness whose clock is its own, between two of its stops: a
+/// server may speak at any moment, so it is given the time that passes
+/// before the application's next timer, not all of it up front, or an
+/// answer to what the application sent at one timer would arrive only
+/// after the next had fired.
+pub fn let_live_sources_run(engine: &Engine, span: Duration) {
+    if !has_live_sources(engine) {
+        return;
+    }
+    Platform::of(engine)
+        .deliver_until(engine, Instant::now() + span, &mut |e| !has_live_sources(e));
 }
