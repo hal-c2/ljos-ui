@@ -212,6 +212,7 @@ tokio-tungstenite = { version = "=0.30.0", default-features = false, features = 
 tungstenite = { version = "=0.30.0", default-features = false, features = ["handshake"] }
 tokio-rustls = { version = "0.26.6", default-features = false, features = ["ring", "tls12"] }
 webpki-roots = "1.0.10"
+rcgen = { version = "0.14.11", default-features = false, features = ["ring"] }
 # The JS `URL` global: WHATWG parsing and serialisation (ljos_engine).
 url = "2.5.8"
 http-body-util = "0.1.5"

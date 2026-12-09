@@ -25,5 +25,9 @@ tokio-rustls.workspace = true
 rustls = { workspace = true, features = ["ring", "std", "tls12"] }
 webpki-roots.workspace = true
 
+[dev-dependencies]
+# Certificates for the wss:// tests' own loopback server.
+rcgen.workspace = true
+
 [lints]
 workspace = true
