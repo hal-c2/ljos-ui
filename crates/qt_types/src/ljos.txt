@@ -3590,6 +3590,7 @@ module Ljos.Core
 	Instant Ljos.Core.Instant
 	Locale QtQml.Locale
 	Object Ljos.Core.Object
+	Synchronizer Qt.labs.synchronizer.Synchronizer
 	Task Ljos.Core.Task
 	Timer QtQml.Timer
 	Worker Ljos.Core.Worker
