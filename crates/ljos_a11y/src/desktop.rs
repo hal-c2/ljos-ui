@@ -69,18 +69,20 @@ pub struct DesktopSettings {
 
 impl DesktopSettings {
     /// The namespaces to ask the portal for.
-    pub const NAMESPACES: [&str; 5] = [
+    pub const NAMESPACES: [&str; 6] = [
         "org.freedesktop.appearance",
         "org.gnome.desktop.interface",
         "org.gnome.desktop.a11y.interface",
         "org.kde.kdeglobals.KDE",
         "org.kde.kdeglobals.General",
+        "org.kde.kdeglobals.Icons",
     ];
 
-    /// The keys read, by namespace: what [`DesktopSettings::set`] and
-    /// [`DesktopSettings::font_of`] take. A change to any other key is
-    /// dropped, so whoever listens for changes asks for these alone.
-    pub const KEYS: [(&str, &str); 11] = [
+    /// The keys read, by namespace: what [`DesktopSettings::set`],
+    /// [`DesktopSettings::font_of`] and [`DesktopSettings::icon_theme_of`]
+    /// take. A change to any other key is dropped, so whoever listens for
+    /// changes asks for these alone.
+    pub const KEYS: [(&str, &str); 13] = [
         ("org.freedesktop.appearance", "color-scheme"),
         ("org.freedesktop.appearance", "accent-color"),
         ("org.freedesktop.appearance", "reduced-motion"),
@@ -92,6 +94,8 @@ impl DesktopSettings {
         ("org.gnome.desktop.interface", "font-name"),
         ("org.kde.kdeglobals.KDE", "AnimationDurationFactor"),
         ("org.kde.kdeglobals.General", "font"),
+        ("org.gnome.desktop.interface", "icon-theme"),
+        ("org.kde.kdeglobals.Icons", "Theme"),
     ];
 
     /// The interface font one key names, if it is a key that names it.
@@ -102,6 +106,24 @@ impl DesktopSettings {
         match (namespace, key) {
             ("org.gnome.desktop.interface", "font-name") => Some(DesktopFont::Pango(name.clone())),
             ("org.kde.kdeglobals.General", "font") => Some(DesktopFont::Qt(name.clone())),
+            _ => None,
+        }
+    }
+
+    /// The name of the icon theme one key names, if it is a key that names
+    /// it: GNOME's `org.gnome.desktop.interface icon-theme` or KDE's
+    /// `org.kde.kdeglobals.Icons Theme`. An empty name names none.
+    pub fn icon_theme_of(namespace: &str, key: &str, value: &SettingValue) -> Option<String> {
+        let SettingValue::Text(name) = value else {
+            return None;
+        };
+        match (namespace, key) {
+            ("org.gnome.desktop.interface", "icon-theme")
+            | ("org.kde.kdeglobals.Icons", "Theme")
+                if !name.is_empty() =>
+            {
+                Some(name.clone())
+            }
             _ => None,
         }
     }
@@ -227,6 +249,7 @@ mod tests {
         values().iter().any(|v| {
             DesktopSettings::default().set(namespace, key, v)
                 || DesktopSettings::font_of(namespace, key, v).is_some()
+                || DesktopSettings::icon_theme_of(namespace, key, v).is_some()
         })
     }
 

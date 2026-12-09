@@ -277,6 +277,12 @@ impl PathEnv {
         self.xdg("XDG_STATE_HOME", ".local/state", "Preferences/State")
     }
 
+    /// The system's data directories, most wanted first: `XDG_DATA_DIRS`,
+    /// or the Base Directory Specification's default for it.
+    pub fn data_dirs(&self) -> Vec<PathBuf> {
+        self.dirs("XDG_DATA_DIRS", "/usr/local/share:/usr/share")
+    }
+
     /// The organization and application a location is named by: none
     /// when the directories are the application's own.
     fn names<'a>(&self, org: &'a str, app: &'a str) -> (&'a str, &'a str) {
@@ -474,7 +480,7 @@ impl Location {
             }
             return out;
         }
-        let data = || env.dirs("XDG_DATA_DIRS", "/usr/local/share:/usr/share");
+        let data = || env.data_dirs();
         let config = || env.dirs("XDG_CONFIG_DIRS", "/etc/xdg");
         match self {
             Location::GenericData => out.extend(data()),
