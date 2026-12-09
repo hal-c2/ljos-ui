@@ -324,6 +324,10 @@ if [ -n "$desktop" ]; then
     # got its keyboard, say). This sandbox is this run's own, so what it
     # started goes; the scenarios are skipped with env's word on why.
     scripts/cua-sandbox.sh stop > /dev/null 2>&1 || true
+    # features:desktop runs only these scenarios: skipped, its run would
+    # pass having run nothing.
+    [ "${LJOS_FEATURES_DESKTOP_REQUIRED:-}" != 1 ] ||
+      die "features: the @desktop scenarios cannot run, as the desktop sandbox did not start: ${why##*$'\n'}"
     export LJOS_BDD_DESKTOP_SKIP="${why##*$'\n'}"
   fi
   # A subshell, so that this shell lives to run the trap that stops the sandbox.

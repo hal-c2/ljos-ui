@@ -30,6 +30,7 @@ Ljós is a general-purpose Rust UI toolkit for malleable software: apps that peo
 | Gherkin ledger | `mise run features` |
 | Gherkin, only the feature files a branch adds or changes (a change's gate; CI runs the ledger) | `mise run features:changed [--base <rev>] [path…]` |
 | Part of the ledger, on Ljós, on Qt (`@qt-parity`) | `mise run features:run [globs…] [-t tags] [-n name]`, `features:ljos`, `features:parity` |
+| Every `@desktop` scenario in a sandbox of its own; a sandbox that cannot start fails the run | `mise run features:desktop [globs…] [-n name]` |
 | Lint the ledger | `mise run features:lint` |
 | External suite, and the acceptance mechanism's own test | `mise run features:acceptance <suite>`, `mise run features:acceptance-test` |
 | QML tests (`tst_*.qml`), and against Qt's qmltestrunner | `mise run qttest [files…]`, `mise run qttest:parity` |
