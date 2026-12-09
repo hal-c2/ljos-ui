@@ -40,3 +40,22 @@ Feature: A `.ljos` file that names a Qt type Ljós renamed is told Ljós's name
       | TapHandler   | Tap         |
       | MouseArea    | PointerArea |
       | QtObject     | Object      |
+
+  Scenario: A name that is Ljós's own is not told a Qt rename of it
+    `Drag` is Qt's name of what Ljós calls `DragSource`, and Ljós's own name
+    of the handler Qt calls `DragHandler`. A file that writes it where it is
+    not a type is not told to write `DragSource`.
+    Given the file "Main.ljos":
+      """ljos
+      import Ljos.Core as Core
+      Core.Object {
+        Core.Drag {}
+      }
+      """
+    When the files are checked
+    Then the check reports:
+      """
+      Main.ljos:3:9: error: `Core.Drag` is not a type of anything the file imports [unknown-type]
+      1 files, 1 errors, 0 warnings
+      ljos: 1 errors
+      """
