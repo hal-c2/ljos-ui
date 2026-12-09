@@ -39,6 +39,10 @@ pub struct Render {
     /// at 0.
     #[arg(long, value_parser = parse_size, value_name = "WxH")]
     size: Option<(u32, u32)>,
+    /// Device pixels a logical pixel: 2 draws the picture a Retina
+    /// display shows, twice the size in each direction.
+    #[arg(long, default_value_t = 1.0, value_name = "FACTOR")]
+    scale: f32,
     /// Read the roles of `Ljos.Design` from FILE instead of from the
     /// `theme.json` nearest the entry, in its directory or one above it up
     /// to the project's.
@@ -259,7 +263,7 @@ impl Render {
             .map_err(crate::run::theme_refused)?;
         let said = Said::default();
         let (width, height) = self.size.unwrap_or(DEFAULT_SIZE);
-        let picture = ljos::render::Picture::new(width, height);
+        let picture = ljos::render::Picture::new(width, height).scale(self.scale);
         let picture = if self.size.is_none() {
             picture.root_sized()
         } else {

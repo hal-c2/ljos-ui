@@ -617,7 +617,8 @@ impl<'a> Driver<'a> {
 }
 
 /// Makes a frame at `now` and draws it with the CPU reference renderer,
-/// which draws the same on every machine. The caller settles first.
+/// which draws the same on every machine, at the scene's device pixels
+/// a point ([`QuickScene::scale_factor`]). The caller settles first.
 pub fn draw(
     engine: &Engine,
     scene: &mut QuickScene,
@@ -626,7 +627,7 @@ pub fn draw(
 ) -> Result<RgbaImage, DriveError> {
     let out = scene.frame(engine, now);
     VelloCpuReference::new(config)
-        .render(&FrameView::new(&out.snapshot, 1.0))
+        .render(&FrameView::new(&out.snapshot, scene.scale_factor()))
         .map_err(|e| DriveError::Grab(e.to_string()))
 }
 

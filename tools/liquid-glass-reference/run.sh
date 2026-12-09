@@ -98,6 +98,10 @@ done
 # (the primitive, which copies its numbers rather than read the style's) as its
 # `tintAmount` written in. `--example` makes render compile against the running
 # engine, which knows the dialect styles (Ljos.Controls.macOS) the table does not.
+# Ljós draws at 2x, as Apple's window does on a Retina display, and diff.py
+# box-filters both to the scene's size: a 1x render puts each thin stripe
+# and edge on whole pixels where Apple's is averaged from two.
+scale="${LJOS_SCALE:-2}"
 for look in $looks; do
     sdir="$out/scenes-$look"
     rm -rf "$sdir"
@@ -114,8 +118,8 @@ for look in $looks; do
         "$apple" --scene "$s" --appearance "$look" --snapshot "$out/apple/$s-$look.png" -NSGlassTintAmount "$tint" \
             >"$out/apple/$s-$look.log" 2>&1 || { echo "   Apple's $s failed; see $out/apple/$s-$look.log" >&2; }
         echo "== $s ($look): Ljós" >&2
-        LJOS_GLASS_TINT="$tint" "$ljos" render "$sdir" --entry "$entry" --size "${w}x${h}" --settle "$settle" \
-            --system-fonts --example liquid-glass-reference --out "$out/ljos/$s-$look.png" \
+        LJOS_GLASS_TINT="$tint" "$ljos" render "$sdir" --entry "$entry" --size "${w}x${h}" --scale "$scale" \
+            --settle "$settle" --system-fonts --example liquid-glass-reference --out "$out/ljos/$s-$look.png" \
             >"$out/ljos/$s-$look.log" 2>&1 || { echo "   Ljós's $s failed; see $out/ljos/$s-$look.log" >&2; }
     done
 done
