@@ -190,6 +190,24 @@ Feature: WebSocket: a connection that both ends send messages on
       And the property "said" of "ws" is true
       And the property "errorString" of "ws" is ""
 
+    # Qt 6.11 says a failed connection in another order (Closed, then the
+    # reason, then Error), so what a handler that opens the socket again
+    # sees is Ljós's own.
+    @ljos-only
+    Scenario: A handler of the reason that opens another url keeps the socket opening
+      Given the QML:
+        """qml
+        import QtQuick
+        import QtWebSockets
+        WebSocket {
+          id: ws; objectName: "ws"; url: "$WS_SERVER/nobody-here"; active: true
+          property string seen: ""
+          onStatusChanged: seen += ["Connecting", "Open", "Closing", "Closed", "Error"][status] + " "
+          onErrorStringChanged: if (ws.errorString.length > 0) ws.url = "$WS_SERVER/echo"
+        }
+        """
+      Then the property "seen" of "ws" becomes "Connecting Open " within 3000 milliseconds
+
   # Qt has no application lifecycle for a WebSocket to follow: it stays
   # connected while the application is hidden, until the system ends it.
   @ljos-only
