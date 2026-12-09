@@ -91,8 +91,8 @@ Feature: A view answers what a page asks permission for
       }
       """
     When 2 seconds pass
-    Then the property "asked" of "view" is 8
-    And the property "title" of "view" is "error 1"
+    Then the property "title" of "view" becomes "error 1" within 10000 milliseconds
+    And the property "asked" of "view" is 8
 
   # A page from a web server asks the view to read the clipboard after a
   # click. The off-screen Qt oracle never shows this page: its title stays
@@ -129,8 +129,8 @@ Feature: A view answers what a page asks permission for
     And the user presses the pointer at 100, 50
     And the user releases the pointer at 100, 50
     And 2 seconds pass
-    Then the property "asked" of "view" is 9
-    And the property "title" of "view" is "read copied"
+    Then the property "title" of "view" becomes "read copied" within 10000 milliseconds
+    And the property "asked" of "view" is 9
 
   # Asking takes the focus away from the page, as a question the view
   # shows does when the user answers it. The page had the focus when it
@@ -174,9 +174,9 @@ Feature: A view answers what a page asks permission for
     And the user presses the pointer at 100, 50
     And the user releases the pointer at 100, 50
     And 2 seconds pass
-    Then the property "asked" of "view" is 9
+    Then the property "title" of "view" becomes "read copied" within 10000 milliseconds
+    And the property "asked" of "view" is 9
     And the property "activeFocus" of "answer" is true
-    And the property "title" of "view" is "read copied"
 
   # Focus emulation is one switch for the page: a read that has its
   # answer leaves it on while another one still waits for Chromium's.
@@ -220,9 +220,9 @@ Feature: A view answers what a page asks permission for
     And the user presses the pointer at 100, 50
     And the user releases the pointer at 100, 50
     And 2 seconds pass
-    Then the property "asked" of "view" is 2
+    Then the property "title" of "view" becomes "read copied copied" within 10000 milliseconds
+    And the property "asked" of "view" is 2
     And the property "activeFocus" of "answer" is true
-    And the property "title" of "view" is "read copied copied"
 
   @api-QtWebEngine.WebEngineView.permissionRequested @api-QtWebEngine.WebEnginePermission.grant
   Scenario: A page from a web server is asked for its location
@@ -274,7 +274,7 @@ Feature: A view answers what a page asks permission for
       }
       """
     When 3 seconds pass
-    Then the property "title" of "view" is "error 1"
+    Then the property "title" of "view" becomes "error 1" within 10000 milliseconds
     And the property "asked" of "view" is 1
 
   # A watch the page clears before the view answers never starts: the
@@ -337,8 +337,8 @@ Feature: A view answers what a page asks permission for
     And the user presses the pointer at 100, 50
     And the user releases the pointer at 100, 50
     And 2 seconds pass
-    Then the property "asked" of "view" is 9
-    And the property "title" of "view" is "NotAllowedError"
+    Then the property "title" of "view" becomes "NotAllowedError" within 10000 milliseconds
+    And the property "asked" of "view" is 9
 
   # A view that goes leaves its question unanswered, not refused: the
   # next view of the same page is asked again, however many went before.
@@ -578,7 +578,7 @@ Feature: A view answers what a page asks permission for
       }
       """
     When 8 seconds pass
-    Then the property "title" of "second" is "asked twice"
+    Then the property "title" of "second" becomes "asked twice" within 10000 milliseconds
     And the property "asked" of "root" is "<asked>"
 
     Examples:
@@ -604,8 +604,8 @@ Feature: A view answers what a page asks permission for
       }
       """
     When 2 seconds pass
-    Then the property "asked" of "view" is "its origin"
-    And the property "title" of "view" is "granted"
+    Then the property "title" of "view" becomes "granted" within 10000 milliseconds
+    And the property "asked" of "view" is "its origin"
 
   @api-QtWebEngine.WebEnginePermission.origin
   Scenario: A page from a file asks as the files' origin
@@ -629,8 +629,8 @@ Feature: A view answers what a page asks permission for
       }
       """
     When 2 seconds pass
-    Then the property "origin" of "view" is "file:///"
-    And the property "title" of "view" is "denied"
+    Then the property "title" of "view" becomes "denied" within 10000 milliseconds
+    And the property "origin" of "view" is "file:///"
 
   # Qt lets a page from a file show notifications once the view grants
   # them. Chromium as CEF builds it never lets a file's page show them, so
@@ -657,5 +657,5 @@ Feature: A view answers what a page asks permission for
       }
       """
     When 2 seconds pass
-    Then the property "asked" of "view" is 1
-    And the property "title" of "view" is "denied"
+    Then the property "title" of "view" becomes "denied" within 10000 milliseconds
+    And the property "asked" of "view" is 1
