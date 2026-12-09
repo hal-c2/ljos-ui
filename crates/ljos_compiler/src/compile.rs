@@ -2698,11 +2698,7 @@ impl<'t, 'a, 'p, O: TypeOracle> Compiler<'t, 'a, 'p, O> {
                 if outside_project(&key) {
                     self.diagnostics.push(Diagnostic::error(
                         Code::ScriptUnavailable,
-                        format!(
-                            "the script \"{path}\" is unavailable: it is outside the project's \
-                             directory, and only the files below that directory are read; move \
-                             it in, or check and run the directory that holds both"
-                        ),
+                        format!("the script \"{path}\" is unavailable: {OUTSIDE_PROJECT}"),
                         self.span(import.span),
                     ));
                 }
@@ -2772,6 +2768,14 @@ impl<'t, 'a, 'p, O: TypeOracle> Compiler<'t, 'a, 'p, O> {
                 return Some(format!("its imports go round: {}", cycle.join(" -> ")));
             }
             let Some(text) = self.project.script(&import.key) else {
+                if outside_project(&import.key) {
+                    return Some(format!(
+                        "\"{}\" imports \"{}\", which {}",
+                        script.key,
+                        import.path,
+                        OUTSIDE_PROJECT.trim_start_matches("it ")
+                    ));
+                }
                 return Some(format!(
                     "\"{}\" imports \"{}\", which is not there",
                     script.key, import.path
@@ -3293,6 +3297,12 @@ fn type_name(ty: &TypeRef) -> &str {
 fn is_key_name(name: &str) -> bool {
     name.starts_with(|c: char| c.is_ascii_uppercase())
 }
+
+/// Why a file past the project's directory cannot be used, and what to
+/// do: said of a script, a module a module imports and a worker's module.
+const OUTSIDE_PROJECT: &str = "it is outside the project's directory, and only the files below \
+                               that directory are read; move it in, or check and run the \
+                               directory that holds both";
 
 /// Whether the key a path of a file resolves to is past the project's
 /// directory: one that climbs out of it, or one on the disk outside it.

@@ -299,11 +299,31 @@ pub(in crate::compile) fn modules<'a, O: TypeOracle>(
         let directory = project::directory(&key);
         let mut reaches = Vec::new();
         for statement in &parsed.program.body {
-            let path = match statement {
-                Statement::ImportDeclaration(import) => import.source.value.as_str(),
-                Statement::ExportFromDeclaration(export) => export.source.value.as_str(),
+            let (path, at) = match statement {
+                Statement::ImportDeclaration(import) => {
+                    (import.source.value.as_str(), import.source.span)
+                }
+                Statement::ExportFromDeclaration(export) => {
+                    (export.source.value.as_str(), export.source.span)
+                }
                 _ => continue,
             };
+            // A module past the project's directory is never read, so
+            // what this one takes from it would go unchecked.
+            if let Some(key) = reached(directory, path)
+                && crate::compile::outside_project(&key)
+                && project.script(&key).is_none()
+                && project.declaration(&key).is_none()
+            {
+                said.push((
+                    Code::ScriptUnavailable,
+                    format!(
+                        "the module \"{path}\" is unavailable: {}",
+                        crate::compile::OUTSIDE_PROJECT
+                    ),
+                    map.span(at),
+                ));
+            }
             if let Some(key) = reached(directory, path)
                 && (erase::is_module(&key) || project.declaration(&key).is_some())
             {
