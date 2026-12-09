@@ -381,11 +381,18 @@ fn without(answer: &[u8], field: &str) -> Vec<u8> {
     let Ok(mut body) = serde_json::from_str::<Value>(body) else {
         return answer.to_vec();
     };
-    let result = &mut body["result"];
-    if let Some(structured) = result["structuredContent"].as_object_mut() {
+    // `get_mut`, not indexing: indexing a missing member inserts it, and
+    // an error, which has no result, would come back with a made-up one.
+    let Some(result) = body.get_mut("result").and_then(Value::as_object_mut) else {
+        return answer.to_vec();
+    };
+    if let Some(structured) = result
+        .get_mut("structuredContent")
+        .and_then(Value::as_object_mut)
+    {
         structured.remove(field);
     }
-    if let Some(content) = result["content"].as_array_mut() {
+    if let Some(content) = result.get_mut("content").and_then(Value::as_array_mut) {
         for part in content {
             let Some(said) = part["text"].as_str() else {
                 continue;
@@ -628,6 +635,46 @@ pub(super) fn stated(token_file: &Path) -> Result<Value, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_answer_without_a_result_is_passed_on_as_it_came() {
+        let error = r#"{"jsonrpc":"2.0","id":1,"error":{"code":-32602,"message":"no such tool"}}"#;
+        let answer = format!(
+            "HTTP/1.1 200 OK\r\ncontent-type: application/json\r\n\
+             content-length: {}\r\n\r\n{error}",
+            error.len()
+        );
+        assert_eq!(without(answer.as_bytes(), "runtime"), answer.as_bytes());
+    }
+
+    #[test]
+    fn the_field_is_taken_out_of_a_result_and_nothing_is_added_to_it() {
+        let said = r#"{"modules":[],"runtime":null}"#;
+        let body = serde_json::json!({
+            "jsonrpc": "2.0",
+            "id": 1,
+            "result": {"content": [{"type": "text", "text": said}]},
+        })
+        .to_string();
+        let answer = format!(
+            "HTTP/1.1 200 OK\r\ncontent-length: {}\r\n\r\n{body}",
+            body.len()
+        );
+        let out = String::from_utf8(without(answer.as_bytes(), "runtime")).unwrap();
+        let (head, body) = out.split_once("\r\n\r\n").unwrap();
+        assert!(
+            head.contains(&format!("Content-Length: {}", body.len())),
+            "{head}"
+        );
+        let body: Value = serde_json::from_str(body).unwrap();
+        let result = body["result"].as_object().unwrap();
+        assert!(!result.contains_key("structuredContent"), "{body}");
+        let text = result["content"][0]["text"].as_str().unwrap();
+        assert_eq!(
+            serde_json::from_str::<Value>(text).unwrap(),
+            serde_json::json!({"modules": []})
+        );
+    }
 
     #[test]
     fn held_calls_are_turned_away_until_released_and_the_old_address_after() {
