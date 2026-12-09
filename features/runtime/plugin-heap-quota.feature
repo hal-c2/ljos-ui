@@ -62,3 +62,16 @@ Feature: A plugin is held to its part of the script heap
     When 3 seconds pass
     Then the log has a warning matching "file:///plugins/ is at its quota of 8.0 MiB"
     And the log has a warning matching "Loader: its item ran out of script memory"
+
+  Scenario: An agent reads what each plugin holds of the script heap
+    Given the inspector is connected with the capabilities "inspect"
+    When 3 seconds pass
+    And the agent calls the tool "app_metrics" with:
+      """json
+      {"memory": {}}
+      """
+    Then the answer's "/script/owners/0/name" is "file:///plugins/"
+    And the answer's "/script/owners/0/quota" is 8388608
+    And the answer's "/script/owners/0/bytes" is at least 1
+    And the answer's "/script/owners/0/bytes" is at most 8388608
+    And the answer's text contains "file:///plugins/ holds"
