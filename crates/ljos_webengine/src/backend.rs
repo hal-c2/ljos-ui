@@ -201,10 +201,11 @@ pub trait Browser {
     fn compose(&self, text: &str, cursor: usize);
     /// What an input method commits.
     fn commit(&self, text: &str);
-    /// The user pastes `text` into the page's focused field: what the
+    /// The user pastes `text` into the page's focused field with the key
+    /// `paste` (its press; its release comes as any key's): what the
     /// application's clipboard holds, which Chromium drawing off screen
     /// cannot read itself.
-    fn paste(&self, text: &str);
+    fn paste(&self, text: &str, paste: &Key);
     /// Answers the question `id` a page asked ([`Event::Permission`],
     /// [`Event::DesktopMedia`]): allowed or not.
     fn answer(&self, id: u64, allow: bool);

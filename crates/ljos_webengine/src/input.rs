@@ -216,7 +216,7 @@ fn key_press(e: &Engine, me: ObjectId, ev: &KeyEvent) -> bool {
         if clipboard.has_text(e) {
             let text = clipboard.text();
             if !text.is_empty() {
-                b.paste(&text);
+                b.paste(&text, &page_key(ev, true));
                 return true;
             }
         }
@@ -233,7 +233,12 @@ fn send_key(e: &Engine, me: ObjectId, ev: &KeyEvent, press: bool) -> bool {
         return false;
     };
     debug_assert_eq!(press, ev.kind == KeyKind::Press);
-    b.key(&Key {
+    b.key(&page_key(ev, press));
+    true
+}
+
+fn page_key(ev: &KeyEvent, press: bool) -> Key {
+    Key {
         press,
         windows_code: windows_key_code(ev.key),
         native_code: ev.native_scan_code as i32,
@@ -243,8 +248,7 @@ fn send_key(e: &Engine, me: ObjectId, ev: &KeyEvent, press: bool) -> bool {
         } else {
             String::new()
         },
-    });
-    true
+    }
 }
 
 /// The Windows virtual key a `Qt.Key` is, which Chromium reads on every

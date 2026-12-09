@@ -4220,17 +4220,46 @@ impl CefPage {
     }
 }
 
-/// Pastes its argument into the focused element as a paste from the
-/// clipboard does: a `paste` event carrying it, and the text typed in
-/// where the page lets the event go by.
-const PASTE: &str = r#"text => {
+/// Pastes `text` into the focused element as a paste from the clipboard
+/// does: the paste key's `keydown` (`down`, its init), then where the page
+/// lets that go by a `paste` event carrying the text, and where it lets
+/// that go by too the text typed in.
+const PASTE: &str = r#"(text, down) => {
   let at = document.activeElement || document.body;
   while (at && at.shadowRoot && at.shadowRoot.activeElement) at = at.shadowRoot.activeElement;
+  if (!at) return;
+  const flags = { bubbles: true, cancelable: true, composed: true };
+  if (!at.dispatchEvent(new KeyboardEvent("keydown", { ...flags, ...down }))) return;
   const data = new DataTransfer();
   data.setData("text/plain", text);
-  const ev = new ClipboardEvent("paste", { clipboardData: data, bubbles: true, cancelable: true, composed: true });
-  if (at && at.dispatchEvent(ev)) document.execCommand("insertText", false, text);
+  if (at.dispatchEvent(new ClipboardEvent("paste", { ...flags, clipboardData: data })))
+    document.execCommand("insertText", false, text);
 }"#;
+
+/// What a page's `KeyboardEvent` says of the key Chromium is told of as
+/// `k`: the letter and Insert keys paste.
+fn keydown_init(k: &PageKey) -> Json {
+    let shift = k.modifiers & backend::modifier::SHIFT != 0;
+    let (key, code) = match u8::try_from(k.windows_code) {
+        Ok(c @ b'A'..=b'Z') => {
+            let c = char::from(c);
+            let key = if shift { c } else { c.to_ascii_lowercase() };
+            (key.to_string(), format!("Key{c}"))
+        }
+        _ if k.windows_code == 0x2d => ("Insert".to_owned(), "Insert".to_owned()),
+        _ => ("Unidentified".to_owned(), String::new()),
+    };
+    json!({
+        "key": key,
+        "code": code,
+        "keyCode": k.windows_code,
+        "which": k.windows_code,
+        "shiftKey": shift,
+        "ctrlKey": k.modifiers & backend::modifier::CONTROL != 0,
+        "altKey": k.modifiers & backend::modifier::ALT != 0,
+        "metaKey": k.modifiers & backend::modifier::COMMAND != 0,
+    })
+}
 
 impl Page for CefPage {
     fn navigate(&self, url: &str) {
@@ -4522,7 +4551,7 @@ impl Page for CefPage {
         }
     }
 
-    fn paste(&self, text: &str) {
+    fn paste(&self, text: &str, paste: &PageKey) {
         let Some(frame) = self
             .browser()
             .and_then(|b| b.focused_frame().or_else(|| b.main_frame()))
@@ -4530,7 +4559,12 @@ impl Page for CefPage {
             return;
         };
         let text = Json::String(text.to_owned());
-        frame.execute_java_script(Some(&cef_string(&format!("({PASTE})({text})"))), None, 0);
+        let down = keydown_init(paste);
+        frame.execute_java_script(
+            Some(&cef_string(&format!("({PASTE})({text}, {down})"))),
+            None,
+            0,
+        );
     }
 
     fn answer(&self, id: u64, allow: bool) {
