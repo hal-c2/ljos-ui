@@ -5,7 +5,7 @@
 
 use std::fmt;
 
-use crate::{CONTROLS, CONTROLS_STYLE, LAYOUT, MODULE};
+use crate::{CONTROLS, CONTROLS_STYLE, LAYOUT, MATERIAL, MODULE};
 
 /// Why a file is kept as it was written.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -42,6 +42,17 @@ pub enum Cause {
     /// An import of a module the pass does not lower.
     ModuleNotLowered {
         uri: String,
+    },
+    /// A member of Qt's attached `Material` set on an item that Ljós's
+    /// Material theme has nothing like (`Material.elevation`).
+    MaterialMember {
+        member: String,
+    },
+    /// A member or key of Qt's attached `Material` read in a script, or a
+    /// key a member of Ljós's theme has nothing like (`Material.System`):
+    /// Ljós's theme has a `dark` and a `seed`, not Qt's keys.
+    MaterialRead {
+        name: String,
     },
     /// A key of `Qt`'s read through a type of Qt's that has no key, and no
     /// enum, of that name (`Button.ClickFocus`): Qt's QML reads it as
@@ -597,6 +608,14 @@ impl fmt::Display for Cause {
             Cause::ModuleNotLowered { uri } => {
                 write!(f, "it imports `{uri}`, which is not lowered yet")
             }
+            Cause::MaterialMember { member } => write!(
+                f,
+                "it sets `Material.{member}`, which {MATERIAL}'s theme has nothing like yet"
+            ),
+            Cause::MaterialRead { name } => write!(
+                f,
+                "it reads `Material.{name}`, which {MATERIAL}'s theme has nothing like yet"
+            ),
             Cause::NotAKey { ty, key } => write!(
                 f,
                 "it reads `{ty}.{key}`, and `{key}` is a key of `Qt`, not of `{ty}`: \

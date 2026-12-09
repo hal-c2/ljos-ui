@@ -159,8 +159,22 @@ fn no_two_qt_modules_have_a_name_for_two_types() {
             row.uri
         );
     }
+    // DECISION: Material's style by name has a type of its own for every
+    // control (`ApplicationWindow` drawn in Material), as each style does.
+    // A file that imports it beside Qt's controls (QT_CONTROLS) names the one it
+    // imports last, as Qt does (LOOKED_UP); the order of PLACED, Material
+    // first, is the one such files are written in, and only says which
+    // type's members a binding is read against, which the two share.
+    let one_group = |a: &str, b: &str| {
+        [(a, b), (b, a)]
+            .into_iter()
+            .any(|(m, c)| m == crate::QT_MATERIAL && crate::QT_CONTROLS.contains(&c))
+    };
     for (i, (a, of_a)) in described.iter().enumerate() {
         for (b, of_b) in &described[i + 1..] {
+            if one_group(a, b) {
+                continue;
+            }
             let names = [a, b].into_iter().flat_map(|uri| {
                 qt_types::native_types(uri)
                     .unwrap_or_default()

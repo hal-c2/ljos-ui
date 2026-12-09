@@ -266,9 +266,9 @@ fn a_file_is_kept_for_its_imports() {
         })
     );
     assert_eq!(
-        cause_of("import QtQuick\nimport QtQuick.Controls.Material\nButton { }\n"),
+        cause_of("import QtQuick\nimport QtQuick.Controls.Universal\nButton { }\n"),
         Cause::ModuleNotLowered {
-            uri: "QtQuick.Controls.Material".into()
+            uri: "QtQuick.Controls.Universal".into()
         }
     );
     assert_eq!(
