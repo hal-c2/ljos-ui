@@ -508,7 +508,10 @@ impl WindowSystem {
 
     // ---------------------------------------------------------- application
 
-    /// The host says how much of the application its user has.
+    /// The host says how much of the application its user has. Shown, in
+    /// front or not, the application is started; hidden or suspended, it
+    /// is stopped, and the sources that follow its lifecycle stop with it
+    /// (ARCHITECTURE.md §8.2).
     pub fn set_application_state(&self, engine: &Engine, state: ApplicationState) {
         if self.app_state.replace(state) == state {
             return;
@@ -516,6 +519,8 @@ impl WindowSystem {
         if let Some(app) = self.app.get().filter(|a| engine.is_alive(*a)) {
             self.show_application_state(engine, app);
         }
+        let started = matches!(state, ApplicationState::Active | ApplicationState::Inactive);
+        ljos_platform::set_started(engine, started);
     }
 
     pub fn application_state(&self) -> ApplicationState {

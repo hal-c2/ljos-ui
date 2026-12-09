@@ -49,6 +49,8 @@ mod icon;
 #[cfg(target_os = "ios")]
 pub mod ios;
 mod library;
+mod lifecycle;
+mod live;
 mod menu_bar;
 mod network;
 
@@ -93,6 +95,8 @@ pub use file_access::{FileAccess, FileGrants, FileScope};
 #[cfg(feature = "http")]
 pub use http::HttpFetcher;
 pub use icon::{Icon, IconError};
+pub use lifecycle::{is_started, on_lifecycle, set_started};
+pub use live::{LiveSource, has_live_sources, live_source};
 pub use menu_bar::{
     KeyEquivalent, MenuBarService, MenuRole, RecordedMenuBar, SystemBar, SystemEntry, SystemItem,
     SystemMenu,
@@ -126,7 +130,7 @@ pub use window_handle::NativeWindow;
 pub use worker::Worker;
 pub use worker_script::{
     WorkerInfo, WorkerScript, has_workers, let_workers_run, panic_worker, recorded_workers,
-    running_workers, set_worker_time_limit, set_workers_profiled, workers,
+    running_workers, runs_in_real_time, set_worker_time_limit, set_workers_profiled, workers,
 };
 
 /// Registers `QtQuick.Dialogs`, `QtCore`, `Ljos.Platform`, `QtSensors`, `QtNetwork`'s

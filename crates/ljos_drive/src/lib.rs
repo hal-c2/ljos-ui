@@ -238,13 +238,14 @@ impl<'a> Driver<'a> {
         })
     }
 
-    /// Gives the application's workers (`WorkerScript`) up to `ms` of real
-    /// time, delivering what they say, and settles the scene after. The
-    /// test clock does not move a worker's thread, so time a test lets
-    /// pass is given to its workers too; they take no more than they
-    /// need, and a scene without workers is left as it is.
+    /// Gives the application's workers (`WorkerScript`) and live sources
+    /// (a server's connection) up to `ms` of real time, delivering what
+    /// they say, and settles the scene after. The test clock does not move
+    /// a worker's thread or a server, so time a test lets pass is given to
+    /// them too; workers take no more than they need, and a scene with
+    /// neither is left as it is.
     pub fn let_workers_run(&mut self, ms: u64) -> Result<(), DriveError> {
-        if !ljos_platform::has_workers(self.engine) {
+        if !ljos_platform::runs_in_real_time(self.engine) {
             return Ok(());
         }
         // A WorkerScript destroyed in the last step is gone before its
