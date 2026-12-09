@@ -1067,9 +1067,21 @@ impl Blurred {
         let full = Plane::from_captured(c);
         // A blur this wide loses nothing to a smaller picture, and the
         // passes over it cost the square of the shrink less.
+        // A box of `shrink` alone lets a pattern near its size through as
+        // a slow beat the blur keeps: 4-point stripes at 2x, shrunk by 3,
+        // rippled 2 levels under `.clear` Tinted glass where Apple's and
+        // the 1x picture are flat (Mac round 10). A gaussian of half a
+        // block first stops it, and the blur after takes only the rest.
         let frost = |sigma: f32| {
             let shrink = ((sigma / 3.0).floor() as usize).clamp(1, 8);
-            (full.shrink(shrink).blurred(sigma / shrink as f32), shrink)
+            let pre = if shrink > 1 { 0.5 * shrink as f32 } else { 0.0 };
+            let rest = (sigma * sigma - pre * pre).max(0.0).sqrt();
+            (
+                full.blurred(pre)
+                    .shrink(shrink)
+                    .blurred(rest / shrink as f32),
+                shrink,
+            )
         };
         let (plane, shrink) = frost(sigma_px);
         let tail = (tail > 0.0).then(|| {
@@ -2433,6 +2445,41 @@ mod tests {
         };
         let c = colour(&m, [1.0, 0.0, 0.0]);
         assert!((c[0] - 0.299).abs() < 1e-6 && (c[1] - 0.299).abs() < 1e-6);
+    }
+
+    /// Stripes 8 pixels wide, a period of 16, frosted by a sigma of 9
+    /// (shrunk by 3 to blur): flat, as a blur that wide leaves them.
+    #[test]
+    fn a_shrunk_frost_leaves_no_beat_of_the_stripes_beneath() {
+        let (w, h) = (96u32, 8u32);
+        let pixels: Vec<u8> = (0..w * h)
+            .flat_map(|i| {
+                if (i % w) % 16 < 8 {
+                    [255u8; 4]
+                } else {
+                    [0, 0, 0, 255]
+                }
+            })
+            .collect();
+        let c = Captured {
+            pixels: &pixels,
+            width: w,
+            height: h,
+            x: 0,
+            y: 0,
+        };
+        let b = Blurred::new(&c, 9.0, (0.0, BLUR_TAIL_SCALE), false, 0.0);
+        let row: Vec<f32> = (30..66)
+            .map(|x| b.at(Point::new(f64::from(x) + 0.5, 4.5))[0])
+            .collect();
+        let (lo, hi) = row
+            .iter()
+            .fold((1.0f32, 0.0f32), |(l, h), v| (l.min(*v), h.max(*v)));
+        assert!(
+            hi - lo < 0.5 / 255.0,
+            "the frost ripples by {} levels",
+            (hi - lo) * 255.0
+        );
     }
 
     #[test]
