@@ -184,8 +184,9 @@ pub fn ljos_module_for(uri: &str) -> Option<&'static str> {
 /// own names, so that a file of Ljós's API which imports it needs that
 /// module's import instead and nothing else changed (`QtQuick.Effects`,
 /// whose `MultiEffect` is `Ljos.Ui`'s; `QtMultimedia`, whose player is
-/// `Ljos.Media`'s; `QtWebSockets`, whose socket is `Ljos.Net`'s). None for a module whose types the pass renames, or
-/// which Ljós's API has nothing of.
+/// `Ljos.Media`'s; `QtWebSockets`, whose socket is `Ljos.Net`'s). None
+/// for a module whose types the pass renames, or which Ljós's API has
+/// nothing of.
 #[must_use]
 pub fn ljos_module_as_is(uri: &str) -> Option<&'static str> {
     ROWS.iter()
