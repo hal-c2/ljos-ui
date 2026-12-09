@@ -5755,6 +5755,7 @@ dependencies = [
  "ljos_engine",
  "ljos_platform",
  "ljos_runtime",
+ "rcgen",
  "rustls",
  "tokio",
  "tokio-rustls",
