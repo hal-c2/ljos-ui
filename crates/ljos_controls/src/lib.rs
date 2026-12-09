@@ -73,6 +73,7 @@ mod tumbler;
 mod util;
 mod value_controls;
 mod window;
+mod xdg_icons;
 
 use ljos_engine::{Engine, LjosType, MetaRef, Version};
 
@@ -130,6 +131,7 @@ pub use window::{
     WindowSpec, WindowSystem, application_reopened, device_pixel_ratio, quit_on_last_window_closed,
     set_application_arguments, set_quit_on_last_window_closed,
 };
+pub use xdg_icons::{has_xdg_icon_theme, set_xdg_icon_theme, set_xdg_icon_theme_name};
 
 use style::{BASIC, FUSION, MACOS, MATERIAL, StyleLibrary, UNIVERSAL};
 pub use style::{BUILT_CONF, MaterialDefaults, set_material_defaults};

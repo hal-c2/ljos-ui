@@ -197,7 +197,7 @@ fn named_picture(e: &Engine, me: ObjectId) -> Option<(String, (u32, u32))> {
     if side == 0 {
         return None;
     }
-    let url = crate::icon_theme::themed(e, &name, side * 3)?;
+    let url = crate::icon_theme::themed(e, &name, f64::from(side))?;
     Some((url, asked))
 }
 
@@ -419,9 +419,7 @@ fn show(engine: &Engine, label: ObjectId, made: &Made) -> Result<(), EngineError
                 } else {
                     icon.limit.0.max(icon.limit.1)
                 };
-                engine.untrack(|| {
-                    crate::icon_theme::themed(engine, &icon.name, (side * 3.0).ceil() as u32)
-                })
+                engine.untrack(|| crate::icon_theme::themed(engine, &icon.name, side))
             })
             .flatten();
         let source = Value::Url(Atom::from(
