@@ -4259,7 +4259,9 @@ this settles the clash §4.1 left open:
 - In a script, `Object` is ECMAScript's: `Object.keys(row)`,
   `Object.entries(row)`, `Object.freeze(x)`. The checker types them as
   TypeScript's lib does, holding them to §5.1 (`Object.assign` is
-  `ts-readonly` on a readonly target).
+  `ts-readonly` on a readonly target). The same holds in an `.lts`
+  module. Until the checker has tuples, the pairs `Object.entries` gives
+  are not checked.
 - `globalThis.Object` is not needed, and stays `ts-forbidden` with every
   other `globalThis` read.
 - The generated declarations name Ljós's type `LjosObject`, so lib's

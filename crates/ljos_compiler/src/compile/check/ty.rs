@@ -53,6 +53,10 @@ pub(crate) enum Global {
     Array,
     /// `JSON`: what `parse` gives is unknown, for a decoder to narrow.
     Json,
+    /// ECMAScript's `Object`, for its static functions: `Object.keys(row)`
+    /// (docs/DIALECT.md §4.27). Ljós's type of the name is only where a
+    /// type goes.
+    Object,
     /// `fetch` (docs/DIALECT.md §4.19).
     Fetch,
     /// `encodeURIComponent`, `decodeURIComponent`, `encodeURI` or
@@ -128,6 +132,7 @@ impl Global {
             Self::Map => "Map",
             Self::Array => "Array",
             Self::Json => "JSON",
+            Self::Object => "Object",
             Self::Fetch => "fetch",
             Self::Uri(name) => name,
             Self::Class(web) => web.name(),
