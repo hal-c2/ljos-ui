@@ -3914,6 +3914,34 @@ module Ljos.Layout
 		signal addChanged
 		signal moveChanged
 
+module Ljos.Mcp
+	McpResource Ljos.Mcp.McpResource
+	McpTool Ljos.Mcp.McpTool
+	type Ljos.Mcp.McpResource McpResource
+		prototype QtQml.QtObject named
+		prop uri QtQml.string named
+		prop name QtQml.string named
+		prop description QtQml.string named
+		prop mimeType QtQml.string named
+		prop read QtQml.var named
+		signal uriChanged
+		signal nameChanged
+		signal descriptionChanged
+		signal mimeTypeChanged
+		signal readChanged
+	type Ljos.Mcp.McpTool McpTool
+		prototype QtQml.QtObject named
+		prop name QtQml.string named
+		prop description QtQml.string named
+		prop inputSchema QtQml.var named
+		prop outputSchema QtQml.var named
+		prop call QtQml.var named
+		signal nameChanged
+		signal descriptionChanged
+		signal inputSchemaChanged
+		signal outputSchemaChanged
+		signal callChanged
+
 module Ljos.Models
 	Instantiator QtQml.Instantiator
 	JsonListModel Ljos.Models.JsonListModel

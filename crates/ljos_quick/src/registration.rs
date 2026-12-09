@@ -78,6 +78,8 @@ pub static PDF: Part = Part::new("quick::PDF", super::register_pdf);
 pub static LOADER: Part = Part::new("quick::LOADER", super::register_loader).always();
 /// `Ljos.Blocks`.
 pub static BLOCKS: Part = Part::new("quick::BLOCKS", super::register_blocks);
+/// `Ljos.Mcp`: the tools and resources an application offers agents.
+pub static MCP: Part = Part::new("quick::MCP", super::register_mcp);
 /// `QtQuick.Shapes`, and the elements of a `Path`.
 pub static SHAPES: Part = Part::new("quick::SHAPES", super::register_shapes);
 /// An item's transforms.
@@ -133,6 +135,7 @@ pub static ALL: &[&Part] = &[
     &PDF,
     &LOADER,
     &BLOCKS,
+    &MCP,
     &SHAPES,
     &TRANSFORM,
     &FLIPABLE,
