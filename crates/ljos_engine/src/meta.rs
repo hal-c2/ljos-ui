@@ -1390,7 +1390,15 @@ impl MetaBuilder {
     #[inline(never)]
     pub fn object_inherited(mut self, name: &str, class: &str) -> Self {
         let type_name = self.meta.name.clone();
-        match self.inherited_property(name) {
+        // Only what a base declares: an own property of the name is this
+        // type's to declare, not to narrow.
+        let inherited = self.meta.property_offset as usize;
+        let found = self.meta.properties[..inherited]
+            .iter_mut()
+            .rev()
+            .find(|p| p.name == name)
+            .map(Arc::make_mut);
+        match found {
             Some(p) if matches!(p.ty, TypeTag::Object(_)) => {
                 p.ty = TypeTag::Object(Some(Atom::intern(class)));
             }
