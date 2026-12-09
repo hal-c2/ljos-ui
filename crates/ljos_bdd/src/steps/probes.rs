@@ -30,6 +30,13 @@ fn x11_client(w: &mut LjosWorld) -> StepResult {
     w.each(|b| b.probes()?.be_x11_client())
 }
 
+#[given(regex = r"^the X server's compositing manager (announces|stops announcing) KDE's blur$")]
+#[when(regex = r"^the X server's compositing manager (announces|stops announcing) KDE's blur$")]
+fn x11_announces_blur(w: &mut LjosWorld, which: String) -> StepResult {
+    let on = which == "announces";
+    w.each(|b| b.probes()?.announce_kde_blur(on))
+}
+
 #[given("the shell chooses how the window is drawn")]
 fn shell_chooses_painter(w: &mut LjosWorld) -> StepResult {
     w.each(|b| b.probes()?.let_shell_choose_painter())

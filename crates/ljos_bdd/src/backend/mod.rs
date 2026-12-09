@@ -2279,6 +2279,16 @@ pub trait Probes: Backend {
         })
     }
 
+    /// Has the X server's compositing manager announce KDE's blur, as KDE's
+    /// does while its blur effect is on, or stop announcing it.
+    fn announce_kde_blur(&mut self, on: bool) -> Result<()> {
+        let _ = on;
+        Err(BackendError::Unsupported {
+            backend: self.name(),
+            what: "an X server's compositing manager",
+        })
+    }
+
     /// Lets the shell choose what draws the windows the application opens
     /// from now on, as it does for a user who did not choose: the
     /// processor where a graphics driver would draw in software too.

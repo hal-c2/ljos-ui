@@ -150,6 +150,9 @@ pub struct DesktopBackend {
     /// What `ljos run` is told its scripts may read and write, as its
     /// `--allow-read=` and `--allow-write=` arguments.
     allowed: Vec<String>,
+    /// The sandbox's X server, on which the scenario announces what a
+    /// compositing manager draws.
+    compositing: Option<Compositing>,
 }
 
 impl Drop for DesktopBackend {
@@ -983,6 +986,20 @@ impl Probes for DesktopBackend {
         Ok(())
     }
 
+    fn announce_kde_blur(&mut self, on: bool) -> Result<()> {
+        if self.compositing.is_none() {
+            let sandbox = match &self.sandbox {
+                Some(sandbox) => sandbox,
+                None => self.sandbox.insert(Sandbox::from_env()?),
+            };
+            let display = sandbox.env.get("DISPLAY").ok_or_else(|| {
+                BackendError::Failed("the sandbox does not say its DISPLAY".into())
+            })?;
+            self.compositing = Some(Compositing::connect(display)?);
+        }
+        self.compositing.as_mut().expect("made above").announce(on)
+    }
+
     fn let_shell_choose_painter(&mut self) -> Result<()> {
         // Set and empty: chosen by nobody, and not GL by default (`start`).
         self.env.push(("LJOS_PAINTER".to_owned(), String::new()));
@@ -1341,5 +1358,106 @@ impl Tooling for DesktopBackend {
 
     fn inspector_seen(&mut self) -> Result<Seen> {
         Ok(self.seen.clone())
+    }
+}
+
+/// The scenario's part of a compositing manager on the sandbox's X server:
+/// it announces KDE's blur as KDE's compositor does while its effect is
+/// on, with a property of the blur's name on the root window. What it
+/// announced is taken back when the scenario ends, since the next one
+/// shares the server.
+struct Compositing {
+    conn: x11rb::rust_connection::RustConnection,
+    root: x11rb::protocol::xproto::Window,
+    blur: x11rb::protocol::xproto::Atom,
+    announced: bool,
+}
+
+impl std::fmt::Debug for Compositing {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Compositing")
+            .field("announced", &self.announced)
+            .finish_non_exhaustive()
+    }
+}
+
+fn x11<T, E: std::fmt::Display>(r: std::result::Result<T, E>) -> Result<T> {
+    r.map_err(|e| BackendError::Failed(format!("the sandbox's X server: {e}")))
+}
+
+impl Compositing {
+    fn connect(display: &str) -> Result<Self> {
+        use x11rb::connection::Connection as _;
+        use x11rb::protocol::xproto::{ConnectionExt as _, CreateWindowAux, WindowClass};
+
+        let (conn, screen) = x11(x11rb::connect(Some(display)))?;
+        let root = conn
+            .setup()
+            .roots
+            .get(screen)
+            .ok_or_else(|| BackendError::Failed("the X server has no such screen".into()))?
+            .root;
+        let blur =
+            x11(x11(conn.intern_atom(false, b"_KDE_NET_WM_BLUR_BEHIND_REGION"))?.reply())?.atom;
+        let manager_name = format!("_NET_WM_CM_S{screen}");
+        let manager = x11(x11(conn.intern_atom(false, manager_name.as_bytes()))?.reply())?.atom;
+        // The sandbox's window manager for XWayland composites and says
+        // so; a server where nobody does gets this connection as its
+        // compositing manager, for as long as the scenario runs.
+        let owner = x11(x11(conn.get_selection_owner(manager))?.reply())?.owner;
+        if owner == x11rb::NONE {
+            let window = x11(conn.generate_id())?;
+            x11(conn.create_window(
+                0,
+                window,
+                root,
+                0,
+                0,
+                1,
+                1,
+                0,
+                WindowClass::INPUT_ONLY,
+                0,
+                &CreateWindowAux::new(),
+            ))?;
+            x11(conn.set_selection_owner(window, manager, x11rb::CURRENT_TIME))?;
+        }
+        Ok(Self {
+            conn,
+            root,
+            blur,
+            announced: false,
+        })
+    }
+
+    fn announce(&mut self, on: bool) -> Result<()> {
+        use x11rb::protocol::xproto::{ConnectionExt as _, PropMode};
+        use x11rb::wrapper::ConnectionExt as _;
+
+        if on {
+            x11(self.conn.change_property8(
+                PropMode::REPLACE,
+                self.root,
+                self.blur,
+                self.blur,
+                &[0],
+            ))?;
+        } else {
+            x11(self.conn.delete_property(self.root, self.blur))?;
+        }
+        self.announced = on;
+        // A reply says the server has done what was asked before it.
+        x11(x11(self.conn.get_input_focus())?.reply())?;
+        Ok(())
+    }
+}
+
+impl Drop for Compositing {
+    fn drop(&mut self) {
+        if self.announced
+            && let Err(err) = self.announce(false)
+        {
+            eprintln!("[desktop] KDE's blur is still announced: {err}");
+        }
     }
 }

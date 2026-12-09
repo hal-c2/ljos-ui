@@ -1,6 +1,9 @@
 # Sources:
 #   https://doc.qt.io/qt-6/qml-qtquick-window.html#color-prop
 #   https://doc.qt.io/qt-6/qml-qtquick-window.html#flags-prop
+#   https://wayland.app/protocols/kde-blur
+#   https://specifications.freedesktop.org/wm-spec/latest/ (_NET_SUPPORTED, _NET_WM_CM_Sn)
+#   https://learn.microsoft.com/en-us/windows/win32/api/dwmapi/ne-dwmapi-dwmwindowattribute (DWMWA_SYSTEMBACKDROP_TYPE)
 # Qt has no way for a QML window to ask the window system to blur what is
 # behind it; `backdrop` is Ljós's own, so the scenarios run on Ljós only.
 # What the window system does with the request cannot be seen without one:
@@ -220,3 +223,67 @@ Feature: A window asks for a backdrop
     When the window system starts drawing no backdrops
     Then the property "effectiveBackdrop" of "w" is 0
     And the property "changes" of "w" is 3
+
+  Rule: A desktop says what its compositor draws, and when that changes
+
+    # The desktop sandbox is sway: its Wayland has no blur global
+    # (org_kde_kwin_blur_manager), and its X11 window manager, which is the
+    # compositing manager there, announces no blur of KDE's until a
+    # scenario does it for it. KDE's compositor announces the blur on X11
+    # as a property of the root window named after the window property; an
+    # X server's _NET_SUPPORTED naming it says the same. Windows draws its
+    # system backdrop from build 22621 on, and its Transparency effects
+    # switch is Reduce Transparency above; neither KWin nor Windows runs
+    # here.
+    @desktop
+    Scenario: A Wayland compositor without a blur draws no backdrop
+      Given the QML:
+        """qml
+        import QtQuick
+        Window {
+          objectName: "w"
+          width: 200; height: 100; visible: true
+          color: "transparent"
+          backdrop: Window.BlurBackdrop
+        }
+        """
+      Then the property "effectiveBackdrop" of "w" is 0
+
+    @desktop
+    Scenario: On X11 the blur is drawn while the compositing manager announces it
+      Given the application is a client of an X server
+      And the QML:
+        """qml
+        import QtQuick
+        Window {
+          objectName: "w"
+          width: 200; height: 100; visible: true
+          color: "transparent"
+          backdrop: Window.GlassBackdrop
+        }
+        """
+      Then the property "effectiveBackdrop" of "w" is 0
+      When the X server's compositing manager announces KDE's blur
+      Then the property "effectiveBackdrop" of "w" becomes 1 within 2000 milliseconds
+      When the X server's compositing manager stops announcing KDE's blur
+      Then the property "effectiveBackdrop" of "w" becomes 0 within 2000 milliseconds
+
+    @desktop
+    Scenario: A window that listens to its compositor sleeps
+      Given the application is a client of an X server
+      And the X server's compositing manager announces KDE's blur
+      And the QML:
+        """qml
+        import QtQuick
+        Window {
+          objectName: "w"
+          width: 200; height: 100; visible: true
+          color: "transparent"
+          backdrop: Window.BlurBackdrop
+        }
+        """
+      Then the property "effectiveBackdrop" of "w" is 1
+      When 1000 milliseconds pass
+      And the wakes of the application's threads are counted
+      And 2000 milliseconds pass
+      Then no thread but the window's woke since they were counted
