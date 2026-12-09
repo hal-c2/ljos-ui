@@ -238,7 +238,8 @@ are quoted side by side below:
 | `Ljos.Design` | `Theme` roles: colour, space, type, radius, motion (§4.12) | `palette`, `Material.*`, hand-rolled `Style` singletons |
 | `Ljos.Platform` | `StandardPaths`, notifications (`NotificationPermission`, built) | `Qt.labs.platform`, `QtCore.StandardPaths` |
 | `Ljos.Media` | of Qt's media types, under their own names: `MediaPlayer`, `AudioOutput`, `AudioInput`, `AudioDevice`, `VideoOutput`, `Video`, `VideoSink`, `SoundEffect`, `Camera`, `CameraDevice`, `CaptureSession`, `MediaDevices`, `MediaMetaData`; not yet `MediaRecorder`, `ImageCapture`, `ScreenCapture`, `WindowCapture`, whose files keep importing `QtMultimedia` | `QtMultimedia` |
-| `Ljos.Net` | `WebSocket` (`requestedSubprotocols`, `ping`, the change signals' values) | `QtWebSockets` |
+| `Ljos.Net` | `WebSocket` (`requestedSubprotocols`, `ping`, the change signals' values); `NetworkInformation`; not yet `WebSocketServer`, whose files keep importing `QtWebSockets` | `QtWebSockets`, `QtNetwork` |
+| `Ljos.Sensors` | of Qt's sensors, under their own names: `Sensor`, `SensorReading`, `Accelerometer`, `Gyroscope`, `Magnetometer`, `Compass`, `OrientationSensor`, `AmbientLightSensor`, `PressureSensor` and their readings; the others (`ProximitySensor`, `TiltSensor`, `RotationSensor`, …) not yet, whose files keep importing `QtSensors` | `QtSensors` |
 | `Ljos.Blocks` | functional blocks and shells (ADR 0003) | (Ljós's own, already built) |
 
 A program's own modules, the types it registers from Rust, are neither
@@ -3660,7 +3661,8 @@ cannot read says so in its name, and so does a component that Qt cannot.
   since a `.ljos` file has none Ljós's API takes the place of
   (`ljos-qt-import`). One whose types a Ljós module has under the same
   names (`QtQuick.Effects`, `QtQuick.Shapes`: `Ljos.Ui`'s;
-  `QtMultimedia`: `Ljos.Media`'s) is taken out, or becomes that module's
+  `QtMultimedia`: `Ljos.Media`'s; `QtNetwork`, `QtWebSockets`:
+  `Ljos.Net`'s; `QtSensors`: `Ljos.Sensors`') is taken out, or becomes that module's
   import where the file has none. One whose
   types Ljós's API names otherwise (`QtQuick` beside `Ljos.Ui`) keeps the
   file `.qml`, and migrate names the import: what the file names of it is
@@ -4743,7 +4745,9 @@ is to a name of the Ljós API, and the text keeps every line. The edits are:
   lowered to `Ljos.Core` alone. A `QtQuick.Shapes` or `QtQuick.Effects`
   import is left an empty line, since `Ljos.Ui` has the shapes and the
   effects. A `QtMultimedia` import becomes `Ljos.Media`'s, on a line of
-  its own, and its types keep their names. A module imported twice is lowered on the last import's line
+  its own, and its types keep their names, as `QtSensors` becomes
+  `Ljos.Sensors`', and `QtNetwork` and `QtWebSockets` `Ljos.Net`'s, on the
+  last of their lines. A module imported twice is lowered on the last import's line
   (the first, for the controls), and the other import is left an empty
   line: no import of Qt's is left in a lowered file;
 - a type, `MouseArea` → `PointerArea`, made or written
@@ -4756,6 +4760,7 @@ is to a name of the Ljós API, and the text keeps every line. The edits are:
 - `property var` / `variant` → `property unknown`.
 
 `QtQuick.Layouts`, `QtQuick.Shapes`, `QtQuick.Effects`, `QtMultimedia`,
+`QtNetwork`, `QtWebSockets`, `QtSensors`,
 the controls (`QtQuick.Controls.Basic`, and `QtQuick.Controls` where the program starts
 with Basic), `QtQuick.Dialogs`' file and folder dialogs and `QtQml` are
 lowered (§4.6, §4.14, §4.16), and so is each of them, but the layouts and
