@@ -49,7 +49,7 @@ Feature: Fake cameras and microphones
       Given the QML:
         """ljos
         import Ljos.Ui
-        import QtMultimedia
+        import Ljos.Media
         Item {
           id: root
           objectName: "root"
@@ -75,7 +75,7 @@ Feature: Fake cameras and microphones
       Given the QML:
         """ljos
         import Ljos.Ui
-        import QtMultimedia
+        import Ljos.Media
         Item {
           objectName: "root"
           Camera { id: camera; objectName: "camera"; active: true }
@@ -89,7 +89,7 @@ Feature: Fake cameras and microphones
       Given the QML:
         """ljos
         import Ljos.Ui
-        import QtMultimedia
+        import Ljos.Media
         Item { AudioInput { objectName: "input" } }
         """
       When the program taps the microphone of "input"
