@@ -622,6 +622,20 @@ pub enum Kind {
     /// Lets go of what a gone holder held. No tool asks it; the server
     /// sends it when a holder stops watching.
     Release(String),
+    /// A tool or resource the application offers itself (`Ljos.Mcp`).
+    App(App),
+}
+
+/// A call of what the application offers itself, by the name it offers it
+/// under: found again on the UI thread, so one that went meanwhile is
+/// answered as gone.
+#[derive(Clone, Debug)]
+pub enum App {
+    /// Calls the tool `tool` with `args`, the JSON of an object its schema
+    /// was checked to fit.
+    Call { tool: String, args: String },
+    /// Reads the resource at `uri`.
+    Read { uri: String },
 }
 
 /// A request that acts. Each is a tool of its own except in a batch.
@@ -1268,7 +1282,7 @@ mod tests {
     #[test]
     fn descriptions_fit_the_limit_and_the_order_is_the_documented_one() {
         let reg = registry();
-        let names: Vec<&str> = reg.all().map(|d| d.name).collect();
+        let names: Vec<&str> = reg.all().map(|d| &*d.name).collect();
         assert_eq!(names, TOOLS);
         for def in reg.all() {
             assert!(
@@ -1284,7 +1298,7 @@ mod tests {
     fn each_tool_needs_one_capability_and_only_reading_needs_inspect_alone() {
         let reg = registry();
         for def in reg.all() {
-            let want = match def.name {
+            let want = match &*def.name {
                 "app_set_property" | "app_invoke" | "app_reload" | "app_alias" => Cap::Mutate,
                 "app_eval" => Cap::Eval,
                 n if TOOLS[..FIRST_ACT].contains(&n) => Cap::Inspect,

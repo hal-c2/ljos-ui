@@ -96,7 +96,9 @@ pub struct Run {
     /// the frame times); `input` clicks, types, presses, scrolls, touches
     /// and moves a virtual clock; `mutate` assigns properties, calls
     /// methods and asks for a reload; `eval` runs script in the context of
-    /// an object and is never implied by another capability. `--mcp` alone
+    /// an object and is never implied by another capability; `app` serves
+    /// the tools and resources the application offers itself (`Ljos.Mcp`),
+    /// and may be named alone, to serve only those. `--mcp` alone
     /// means `--mcp=inspect`. The server listens on a loopback port of the
     /// system's choosing. The address is printed to stderr; it and the
     /// token a client must show are written to `target/ljos/mcp-<pid>.json`
@@ -229,7 +231,8 @@ pub(crate) fn program() -> String {
 /// What `--mcp` may grant. `fs` and `run` belong to the authoring server
 /// (`ljos mcp`), not to a running application, so they are refused here
 /// and not silently left out. `inspect` has to be named with anything
-/// else: the references every other tool takes come from it.
+/// else but `app`: the references every other tool takes come from it,
+/// and the application's own tools take none.
 pub(crate) fn parse_caps(text: &str) -> Result<CapSet, String> {
     let caps = CapSet::parse_list(text).map_err(|e| e.to_string())?;
     let apart: Vec<String> = caps
@@ -240,11 +243,11 @@ pub(crate) fn parse_caps(text: &str) -> Result<CapSet, String> {
     if !apart.is_empty() {
         return Err(format!(
             "{} belong to the authoring server (`ljos mcp`), not to a running application. \
-             Use --mcp=inspect,input,mutate,eval, naming each capability to grant",
+             Use --mcp=inspect,input,mutate,eval,app, naming each capability to grant",
             apart.join(", ")
         ));
     }
-    if !caps.contains(Cap::Inspect) {
+    if !caps.contains(Cap::Inspect) && caps != CapSet::of([Cap::App]) {
         return Err(
             "`inspect` has to be named: the other tools take the references it \
              gives. Use --mcp or --mcp=inspect,input,mutate,eval"
@@ -1159,6 +1162,12 @@ mod tests {
         // Eval is not implied by the others.
         let run = line(&["Main.qml", "--mcp=inspect,input,mutate"]).unwrap();
         assert!(!run.mcp.unwrap().contains(Cap::Eval));
+        // The application's own tools take no references, so need no
+        // inspector.
+        let run = line(&["Main.qml", "--mcp=app"]).unwrap();
+        assert_eq!(run.mcp, Some(CapSet::of([Cap::App])));
+        let run = line(&["Main.qml", "--mcp=inspect,app"]).unwrap();
+        assert_eq!(run.mcp, Some(CapSet::of([Cap::Inspect, Cap::App])));
     }
 
     #[test]
@@ -1170,6 +1179,8 @@ mod tests {
             assert!(e.contains("authoring server"), "{e}");
         }
         let e = line(&["Main.qml", "--mcp=input"]).err().unwrap();
+        assert!(e.contains("`inspect` has to be named"), "{e}");
+        let e = line(&["Main.qml", "--mcp=input,app"]).err().unwrap();
         assert!(e.contains("`inspect` has to be named"), "{e}");
         let e = line(&["Main.qml", "--mcp=everything"]).err().unwrap();
         assert!(e.contains("everything"), "{e}");

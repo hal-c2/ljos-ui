@@ -1441,7 +1441,7 @@ impl Backend for LjosBackend {
             // An inspector connected before anything was loaded reads
             // this application's log from its first message.
             if let (Some(rig), Some(live)) = (&mut self.inspector, &self.live) {
-                rig.attach(live);
+                rig.attach(live)?;
             }
             // Before the scenario's first object: a reload knows only
             // what was made while it was noted.

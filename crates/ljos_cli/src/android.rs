@@ -134,7 +134,7 @@ pub enum AndroidCommand {
         #[arg(long)]
         device: Option<String>,
         /// Serve the application's inspector to clients holding these
-        /// capabilities (inspect, input, mutate, eval), as `ljos run --mcp`
+        /// capabilities (inspect, input, mutate, eval, app), as `ljos run --mcp`
         /// does; `ljos android connect` then reaches it. Builds the library
         /// with `ljos/mcp`; a debug package only.
         #[arg(long, value_name = "CAPS", value_parser = crate::run::parse_caps)]

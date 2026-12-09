@@ -122,6 +122,7 @@ pub(crate) fn request_kind(req: &DevReq) -> &'static str {
         Kind::Modules(_) => "app_modules",
         Kind::Memory(_) => "app_metrics",
         Kind::Release(_) => "holder release",
+        Kind::App(_) => "application's tool",
         Kind::Resource(r) => match r {
             Resource::Tree => "resource tree",
             Resource::Logs => "resource logs",
