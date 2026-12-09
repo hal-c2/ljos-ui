@@ -4778,7 +4778,16 @@ name = "ljos_dylib"
 version = "0.0.0"
 dependencies = [
  "blake3",
+ "constant_time_eq",
+ "futures-sink",
+ "getrandom 0.4.3",
+ "icu_normalizer",
+ "indexmap",
  "ljos",
+ "rustix 1.1.5",
+ "serde",
+ "serde_json",
+ "uuid",
 ]
 
 [[package]]
