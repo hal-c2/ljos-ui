@@ -8,6 +8,7 @@
 //! that talks faster than the application reads waits for room, and the
 //! peer feels it as TCP back-pressure, so nothing piles up unbounded.
 
+use std::collections::VecDeque;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, OnceLock};
 use std::time::Duration;
@@ -24,6 +25,8 @@ use tokio::sync::{mpsc, oneshot};
 use tokio::task::AbortHandle;
 use tokio::time::Instant;
 use tokio_tungstenite::tungstenite::client::IntoClientRequest;
+use tokio_tungstenite::tungstenite::handshake::client::Response;
+use tokio_tungstenite::tungstenite::http::HeaderValue;
 use tokio_tungstenite::tungstenite::{self, Message};
 
 /// How long a closing connection may take to finish: what it was writing,
@@ -36,18 +39,29 @@ const CLOSE_WAIT: Duration = Duration::from_secs(2);
 /// than held, as the Engine thread never waits on a socket.
 const OUTBOX_BUDGET: usize = 16 << 20;
 
+/// What each queued message costs against [`OUTBOX_BUDGET`] besides its
+/// bytes: its place in the queue, so that empty messages a peer never
+/// takes cannot pile up without end either.
+const MESSAGE_COST: usize = 64;
+
 /// What the Engine thread hands a connection.
 pub(crate) enum Out {
     Text(String),
     Binary(Vec<u8>),
+    Ping(Vec<u8>),
 }
 
 impl Out {
     fn len(&self) -> usize {
         match self {
             Out::Text(t) => t.len(),
-            Out::Binary(b) => b.len(),
+            Out::Binary(b) | Out::Ping(b) => b.len(),
         }
+    }
+
+    /// What it holds of [`OUTBOX_BUDGET`] while it waits.
+    fn cost(&self) -> usize {
+        self.len() + MESSAGE_COST
     }
 }
 
@@ -74,14 +88,14 @@ impl Outbox {
     /// Queues `out` for the peer. One message is taken whatever its size
     /// when nothing waits, so that no message is too large to send.
     pub(crate) fn send(&self, out: Out) -> Result<(), Refused> {
-        let len = out.len();
+        let cost = out.cost();
         let queued = self.queued.load(Ordering::Acquire);
-        if queued > 0 && queued.saturating_add(len) > OUTBOX_BUDGET {
+        if queued > 0 && queued.saturating_add(cost) > OUTBOX_BUDGET {
             return Err(Refused::Full);
         }
-        self.queued.fetch_add(len, Ordering::AcqRel);
+        self.queued.fetch_add(cost, Ordering::AcqRel);
         self.tx.send(out).map_err(|_| {
-            self.queued.fetch_sub(len, Ordering::AcqRel);
+            self.queued.fetch_sub(cost, Ordering::AcqRel);
             Refused::Gone
         })
     }
@@ -111,9 +125,13 @@ fn outbox() -> (Outbox, Queue) {
 
 /// What a connection tells the Engine thread.
 pub(crate) enum Event {
-    Opened,
+    /// Open, with the subprotocol the server chose (empty for none).
+    Opened(String),
     Text(String),
     Binary(Vec<u8>),
+    /// A pong: how long after the ping it answers, in milliseconds, and
+    /// its payload.
+    Pong(f64, Vec<u8>),
     /// The connection ended without fault: either end closed it.
     Closed,
     /// It never opened, or broke: what went wrong, said for `errorString`.
@@ -149,12 +167,18 @@ fn runtime() -> &'static Handle {
     })
 }
 
-/// Opens a connection to `url` (ws:// or wss://), whose news `deliver`
-/// gets on the Engine thread `inbox` belongs to.
-pub(crate) fn connect(url: String, inbox: UiHandle<Job>, deliver: Deliver) -> Connection {
+/// Opens a connection to `url` (ws:// or wss://), asking the server for
+/// one of `protocols`, whose news `deliver` gets on the Engine thread
+/// `inbox` belongs to.
+pub(crate) fn connect(
+    url: String,
+    protocols: Vec<String>,
+    inbox: UiHandle<Job>,
+    deliver: Deliver,
+) -> Connection {
     let (out, queue) = outbox();
     let task = runtime().spawn(async move {
-        let end = run(&url, queue, &inbox, &deliver)
+        let end = run(&url, &protocols, queue, &inbox, &deliver)
             .await
             .unwrap_or_else(Event::Failed);
         tell(&inbox, &deliver, end).await;
@@ -183,19 +207,32 @@ type Ws = tokio_tungstenite::WebSocketStream<Box<dyn Io>>;
 /// why it never opened.
 async fn run(
     url: &str,
+    protocols: &[String],
     queue: Queue,
     inbox: &UiHandle<Job>,
     deliver: &Deliver,
 ) -> Result<Event, String> {
-    let ws = open(url, &tls()).await?;
-    tell(inbox, deliver, Event::Opened).await;
+    let (ws, chosen) = open(url, protocols, &tls()).await?;
+    tell(inbox, deliver, Event::Opened(chosen)).await;
     Ok(pump(ws, queue, inbox, deliver).await)
 }
 
 /// Connects to `url`, over `tls` for wss://, and makes the opening
-/// handshake: the open connection, or why it did not open.
-async fn open(url: &str, tls: &tokio_rustls::TlsConnector) -> Result<Ws, String> {
-    let request = url.into_client_request().map_err(|e| e.to_string())?;
+/// handshake asking for `protocols`: the open connection and the
+/// subprotocol the server chose, or why it did not open.
+async fn open(
+    url: &str,
+    protocols: &[String],
+    tls: &tokio_rustls::TlsConnector,
+) -> Result<(Ws, String), String> {
+    let mut request = url.into_client_request().map_err(|e| e.to_string())?;
+    if !protocols.is_empty() {
+        let asked = HeaderValue::from_str(&protocols.join(", "))
+            .map_err(|_| format!("Not a subprotocol: {}", protocols.join(", ")))?;
+        request
+            .headers_mut()
+            .insert("Sec-WebSocket-Protocol", asked);
+    }
     let uri = request.uri().clone();
     let secure = match uri.scheme_str() {
         Some("ws") => false,
@@ -221,10 +258,22 @@ async fn open(url: &str, tls: &tokio_rustls::TlsConnector) -> Result<Ws, String>
     } else {
         Box::new(tcp)
     };
-    let (ws, _) = tokio_tungstenite::client_async(request, io)
+    let (ws, response) = tokio_tungstenite::client_async(request, io)
         .await
         .map_err(handshake_error)?;
-    Ok(ws)
+    Ok((ws, chosen(&response)))
+}
+
+/// The subprotocol the server chose. tungstenite's client handshake has
+/// already failed the connection, as RFC 6455 §4.1 asks, when the server
+/// chose one that was not asked for, or chose one when none was.
+fn chosen(response: &Response) -> String {
+    response
+        .headers()
+        .get("Sec-WebSocket-Protocol")
+        .and_then(|v| v.to_str().ok())
+        .unwrap_or_default()
+        .to_owned()
 }
 
 fn handshake_error(e: tungstenite::Error) -> String {
@@ -263,6 +312,39 @@ fn trusting(roots: rustls::RootCertStore) -> Arc<rustls::ClientConfig> {
     )
 }
 
+/// How many unanswered pings a connection remembers: a peer that never
+/// answers would otherwise have every ping the application sends kept.
+const PINGS_KEPT: usize = 64;
+
+/// The pings a connection sent that have not been answered yet, each with
+/// its payload and when it was sent, oldest first.
+#[derive(Default)]
+struct Pings(VecDeque<(Vec<u8>, Instant)>);
+
+impl Pings {
+    fn sent(&mut self, payload: Vec<u8>, at: Instant) {
+        if self.0.len() == PINGS_KEPT {
+            self.0.pop_front();
+        }
+        self.0.push_back((payload, at));
+    }
+
+    /// How long the ping a pong of `payload` answers took, in
+    /// milliseconds: the oldest waiting one with that payload. A peer may
+    /// answer only its most recent ping (RFC 6455 §5.5.3), so the ones
+    /// sent before it are answered with it. A pong no ping waits for (a
+    /// heartbeat, which §5.5.3 allows) took no time, and answers none.
+    fn answered(&mut self, payload: &[u8], now: Instant) -> f64 {
+        let Some(i) = self.0.iter().position(|(p, _)| p == payload) else {
+            return 0.0;
+        };
+        self.0
+            .drain(..=i)
+            .next_back()
+            .map_or(0.0, |(_, sent)| (now - sent).as_millis() as f64)
+    }
+}
+
 /// Carries messages both ways until one end closes; what ended it.
 async fn pump(ws: Ws, queue: Queue, inbox: &UiHandle<Job>, deliver: &Deliver) -> Event {
     let Queue {
@@ -271,6 +353,7 @@ async fn pump(ws: Ws, queue: Queue, inbox: &UiHandle<Job>, deliver: &Deliver) ->
         mut stop,
     } = queue;
     let (mut sink, mut stream) = ws.split();
+    let mut pings = Pings::default();
     // Set when the application closes the socket: by then what it sent
     // before has been written, its close frame and the server's answer
     // exchanged, or the connection is let go.
@@ -279,10 +362,14 @@ async fn pump(ws: Ws, queue: Queue, inbox: &UiHandle<Job>, deliver: &Deliver) ->
         tokio::select! {
             out = rx.recv() => {
                 let Some(out) = out else { break };
-                let len = out.len();
+                let cost = out.cost();
                 let message = match out {
                     Out::Text(t) => Message::text(t),
                     Out::Binary(b) => Message::binary(b),
+                    Out::Ping(p) => {
+                        pings.sent(p.clone(), Instant::now());
+                        Message::Ping(p.into())
+                    }
                 };
                 // A peer that stops reading holds the write until its
                 // buffers drain, perhaps never: the application closing
@@ -299,7 +386,7 @@ async fn pump(ws: Ws, queue: Queue, inbox: &UiHandle<Job>, deliver: &Deliver) ->
                 };
                 match sent {
                     Some(Ok(())) => {
-                        queued.fetch_sub(len, Ordering::AcqRel);
+                        queued.fetch_sub(cost, Ordering::AcqRel);
                     }
                     Some(Err(e)) => return ended(e),
                     None => return Event::Closed,
@@ -314,6 +401,10 @@ async fn pump(ws: Ws, queue: Queue, inbox: &UiHandle<Job>, deliver: &Deliver) ->
                 }
                 Some(Ok(Message::Binary(b))) => {
                     tell(inbox, deliver, Event::Binary(b.to_vec())).await;
+                }
+                Some(Ok(Message::Pong(p))) => {
+                    let took = pings.answered(&p, Instant::now());
+                    tell(inbox, deliver, Event::Pong(took, p.to_vec())).await;
                 }
                 // tungstenite answers pings and the server's close itself,
                 // but only queues the answer to a close: it is flushed
@@ -367,8 +458,11 @@ mod tests {
     use ljos_platform::Job;
     use ljos_runtime::{UiHandle, UiInbox};
 
+    use tokio::time::Instant;
+
     use super::{
-        CLOSE_WAIT, Deliver, Event, OUTBOX_BUDGET, Out, Refused, open, outbox, pump, tls, trusting,
+        CLOSE_WAIT, Deliver, Event, OUTBOX_BUDGET, Out, Pings, Refused, open, outbox, pump, tls,
+        trusting,
     };
 
     /// A certificate authority, and a certificate it signed for `localhost`.
@@ -428,7 +522,7 @@ mod tests {
         let mut roots = rustls::RootCertStore::empty();
         roots.add(ca).unwrap();
         let tls = tokio_rustls::TlsConnector::from(trusting(roots));
-        let mut ws = open(&format!("wss://localhost:{port}/"), &tls)
+        let (mut ws, _) = open(&format!("wss://localhost:{port}/"), &[], &tls)
             .await
             .unwrap();
         let got = ws.next().await.unwrap().unwrap();
@@ -442,7 +536,7 @@ mod tests {
         let mut roots = rustls::RootCertStore::empty();
         roots.add(ca).unwrap();
         let tls = tokio_rustls::TlsConnector::from(trusting(roots));
-        let why = open(&format!("wss://127.0.0.1:{port}/"), &tls)
+        let why = open(&format!("wss://127.0.0.1:{port}/"), &[], &tls)
             .await
             .err()
             .unwrap();
@@ -460,6 +554,55 @@ mod tests {
         assert_eq!(out.send(Out::Text("more".into())), Ok(()));
         drop(queue);
         assert_eq!(out.send(Out::Text("gone".into())), Err(Refused::Gone));
+    }
+
+    #[test]
+    fn empty_messages_a_peer_never_takes_are_refused_past_the_budget() {
+        let (out, _queue) = outbox();
+        assert_eq!(out.send(Out::Text("first".into())), Ok(()));
+        // Each empty message still takes room in the queue: there is a
+        // number of them past which the next is refused.
+        let refused = (0..=OUTBOX_BUDGET)
+            .map(|_| out.send(Out::Text(String::new())))
+            .position(|sent| sent == Err(Refused::Full));
+        assert!(
+            refused.is_some(),
+            "empty messages should not queue without end"
+        );
+    }
+
+    #[test]
+    fn a_pong_answers_the_ping_whose_payload_it_carries() {
+        let t0 = Instant::now();
+        let mut pings = Pings::default();
+        pings.sent(b"a".to_vec(), t0);
+        // A heartbeat while "a" waits is no answer to it: it took no time.
+        assert_eq!(pings.answered(b"beat", t0 + Duration::from_millis(30)), 0.0);
+        assert_eq!(pings.answered(b"a", t0 + Duration::from_millis(50)), 50.0);
+        // Answered, "a" is no longer waiting: the same payload again is
+        // unsolicited.
+        assert_eq!(pings.answered(b"a", t0 + Duration::from_millis(70)), 0.0);
+    }
+
+    #[test]
+    fn a_pong_for_the_latest_ping_answers_those_before_it_too() {
+        // RFC 6455 §5.5.3: a peer may answer only the most recent ping.
+        let t0 = Instant::now();
+        let mut pings = Pings::default();
+        pings.sent(b"a".to_vec(), t0);
+        pings.sent(b"b".to_vec(), t0 + Duration::from_millis(10));
+        assert_eq!(pings.answered(b"b", t0 + Duration::from_millis(40)), 30.0);
+        assert_eq!(pings.answered(b"a", t0 + Duration::from_millis(60)), 0.0);
+    }
+
+    #[test]
+    fn pings_with_the_same_payload_are_answered_in_order() {
+        let t0 = Instant::now();
+        let mut pings = Pings::default();
+        pings.sent(Vec::new(), t0);
+        pings.sent(Vec::new(), t0 + Duration::from_millis(10));
+        assert_eq!(pings.answered(b"", t0 + Duration::from_millis(20)), 20.0);
+        assert_eq!(pings.answered(b"", t0 + Duration::from_millis(25)), 15.0);
     }
 
     /// Serves ws:// on loopback; each connection is given to `serve`.
@@ -501,7 +644,7 @@ mod tests {
             std::future::pending::<()>().await;
         })
         .await;
-        let ws = open(&format!("ws://127.0.0.1:{port}/"), &tls())
+        let (ws, _) = open(&format!("ws://127.0.0.1:{port}/"), &[], &tls())
             .await
             .unwrap();
         let (out, queue) = outbox();
@@ -537,7 +680,7 @@ mod tests {
             }
         })
         .await;
-        let ws = open(&format!("ws://127.0.0.1:{port}/"), &tls())
+        let (ws, _) = open(&format!("ws://127.0.0.1:{port}/"), &[], &tls())
             .await
             .unwrap();
         let (_out, queue) = outbox();
@@ -554,7 +697,7 @@ mod tests {
     async fn a_certificate_no_public_root_vouches_for_is_refused() {
         let (_, leaf, key) = certificates();
         let port = serve(leaf, key).await;
-        let why = open(&format!("wss://localhost:{port}/"), &tls())
+        let why = open(&format!("wss://localhost:{port}/"), &[], &tls())
             .await
             .err()
             .unwrap();

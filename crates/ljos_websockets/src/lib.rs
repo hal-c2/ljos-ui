@@ -17,11 +17,13 @@ use ljos_engine::Engine;
 
 pub use types::WebSocket;
 
-/// Registers `QtWebSockets 1.0` with `engine`. One registration serves
-/// every version an import names (Qt's `6.0`, `6.10`): the type is there
-/// since `1.0`.
+/// Registers `QtWebSockets 1.0` with `engine`, and Ljós's own name for
+/// it, `Ljos.Net` (docs/DIALECT.md §4.1). One registration serves every
+/// version an import names (Qt's `6.0`, `6.10`): the type is there since
+/// `1.0`.
 pub fn register(engine: &Engine) {
     engine.register_module(ljos_engine::module!("QtWebSockets" 1.0 => [WebSocket]));
+    engine.register_module(ljos_engine::module!("Ljos.Net" 1.0 => [WebSocket]));
     engine.on_destroyed(driver::destroyed);
     ljos_platform::on_lifecycle(engine, driver::lifecycle);
 }

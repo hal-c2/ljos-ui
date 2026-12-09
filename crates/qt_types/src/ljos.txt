@@ -3953,6 +3953,9 @@ module Ljos.Models
 		method setProperty
 		method clear
 
+module Ljos.Net
+	WebSocket QtWebSockets.WebSocket
+
 module Ljos.Platform
 	NotificationPermission Ljos.Platform.NotificationPermission
 	type Ljos.Platform.NotificationPermission NotificationPermission
@@ -18038,13 +18041,19 @@ module QtWebSockets
 		enum Status Connecting=0 Open=1 Closing=2 Closed=3 Error=4
 		prop url QtQml.url named
 		prop active QtQml.bool named
+		prop requestedSubprotocols QtQml.var named
+		prop negotiatedSubprotocol QtQml.string named readonly
 		prop status Status readonly
 		prop errorString QtQml.string named readonly
 		signal urlChanged
 		signal activeChanged
+		signal requestedSubprotocolsChanged
+		signal negotiatedSubprotocolChanged
 		signal statusChanged
 		signal errorStringChanged
 		signal textMessageReceived message:string
 		signal binaryMessageReceived message:var
+		signal pong elapsedTime:real payload:var
 		method sendTextMessage returns:real
 		method sendBinaryMessage returns:real
+		method ping

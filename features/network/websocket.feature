@@ -9,8 +9,9 @@
 # The server is the scenario's own, on the loopback interface: `$WS_SERVER`
 # is its `ws://127.0.0.1:<port>`. A socket opened at `/echo` is sent back
 # every message it sends, text as text and bytes as bytes; sent the text
-# "bye", the server closes the connection instead. Any other path refuses
-# the opening handshake.
+# "bye", the server closes the connection instead. It agrees to the first
+# subprotocol the client asks for, and answers a ping with a pong of the
+# same payload. Any other path refuses the opening handshake.
 
 Feature: WebSocket: a connection that both ends send messages on
   A `WebSocket` of `QtWebSockets` connects to its `url` while it is
@@ -132,6 +133,107 @@ Feature: WebSocket: a connection that both ends send messages on
       And 500 milliseconds pass
       Then the property "verdict" of "root" is "answered"
 
+  Rule: A change signal carries the new value
+
+    @qt-parity
+    Scenario: statusChanged says the status the socket is in now
+      Given the QML:
+        """qml
+        import QtQuick
+        import QtWebSockets
+        WebSocket {
+          id: ws; objectName: "ws"; url: "$WS_SERVER/echo"; active: true
+          property string seen: ""
+          onStatusChanged: (status) => seen += status + " "
+        }
+        """
+      Then the property "seen" of "ws" becomes "0 1 " within 3000 milliseconds
+
+    @qt-parity
+    Scenario: activeChanged says whether the socket is active now
+      Given the QML:
+        """qml
+        import QtQuick
+        import QtWebSockets
+        WebSocket {
+          id: ws; objectName: "ws"; url: "$WS_SERVER/echo"
+          property string seen: ""
+          onActiveChanged: (isActive) => seen += isActive + " "
+          function toggle() { active = !active }
+        }
+        """
+      When the method "toggle" of "ws" is called
+      And the method "toggle" of "ws" is called
+      Then the property "seen" of "ws" is "true false "
+
+  Rule: A socket asks for subprotocols, and says which one the server chose
+
+    @qt-parity
+    Scenario: The server chooses one of the subprotocols asked for
+      Given the QML:
+        """qml
+        import QtQuick
+        import QtWebSockets
+        WebSocket {
+          id: ws; objectName: "ws"; url: "$WS_SERVER/echo"; active: true
+          requestedSubprotocols: ["v2.echo", "v1.echo"]
+          property bool open: status === WebSocket.Open
+        }
+        """
+      Then the property "open" of "ws" becomes true within 3000 milliseconds
+      And the property "negotiatedSubprotocol" of "ws" is "v2.echo"
+
+    @qt-parity
+    Scenario: A socket that asks for none has none
+      Given the QML:
+        """qml
+        import QtQuick
+        import QtWebSockets
+        WebSocket {
+          id: ws; objectName: "ws"; url: "$WS_SERVER/echo"; active: true
+          property bool open: status === WebSocket.Open
+        }
+        """
+      Then the property "open" of "ws" becomes true within 3000 milliseconds
+      And the property "negotiatedSubprotocol" of "ws" is ""
+
+  Rule: A ping is answered with a pong, which says how long it took
+
+    @qt-parity
+    Scenario: A ping's payload comes back with its pong
+      Given the QML:
+        """qml
+        import QtQuick
+        import QtWebSockets
+        WebSocket {
+          id: ws; objectName: "ws"; url: "$WS_SERVER/echo"; active: true
+          property bool open: status === WebSocket.Open
+          property string got: ""
+          function pingBytes() { ping(new Uint8Array([1, 2, 3]).buffer) }
+          onPong: (elapsedTime, payload) => got = (elapsedTime >= 0) + " " + Array.from(new Uint8Array(payload)).join(",")
+        }
+        """
+      Then the property "open" of "ws" becomes true within 3000 milliseconds
+      When the method "pingBytes" of "ws" is called
+      Then the property "got" of "ws" becomes "true 1,2,3" within 3000 milliseconds
+
+    @qt-parity
+    Scenario: A ping without a payload has a pong without one
+      Given the QML:
+        """qml
+        import QtQuick
+        import QtWebSockets
+        WebSocket {
+          id: ws; objectName: "ws"; url: "$WS_SERVER/echo"; active: true
+          property bool open: status === WebSocket.Open
+          property int got: -1
+          onPong: (elapsedTime, payload) => got = payload.byteLength
+        }
+        """
+      Then the property "open" of "ws" becomes true within 3000 milliseconds
+      When the method "ping" of "ws" is called
+      Then the property "got" of "ws" becomes 0 within 3000 milliseconds
+
   Rule: A socket closes when it is made inactive, or when its server closes it
 
     @qt-parity
@@ -167,6 +269,48 @@ Feature: WebSocket: a connection that both ends send messages on
       Then the property "open" of "ws" becomes true within 3000 milliseconds
       When the method "sendTextMessage" of "ws" is called with "bye"
       Then the property "seen" of "ws" becomes "Closing Closed " within 3000 milliseconds
+
+    @qt-parity
+    Scenario: Made inactive while another url opens, the socket forgets what was negotiated
+      Given the QML:
+        """qml
+        import QtQuick
+        import QtWebSockets
+        WebSocket {
+          id: ws; objectName: "ws"; url: "$WS_SERVER/echo"; active: true
+          requestedSubprotocols: ["v1.echo"]
+          property bool open: status === WebSocket.Open
+          property bool closed: status === WebSocket.Closed
+          function elsewhereThenStop() { url = "$WS_SERVER/echo?elsewhere"; active = false }
+        }
+        """
+      Then the property "open" of "ws" becomes true within 3000 milliseconds
+      And the property "negotiatedSubprotocol" of "ws" is "v1.echo"
+      When the method "elsewhereThenStop" of "ws" is called
+      Then the property "closed" of "ws" is true
+      And the property "negotiatedSubprotocol" of "ws" is ""
+
+    # What a handler that opens the socket again while it closes sees is
+    # Ljós's own, as for a failed connection below: nothing said after the
+    # handler undoes what it opened.
+    @ljos-only
+    Scenario: A handler of the forgotten subprotocol that opens another url keeps the socket opening
+      Given the QML:
+        """qml
+        import QtQuick
+        import QtWebSockets
+        WebSocket {
+          id: ws; objectName: "ws"; url: "$WS_SERVER/echo"; active: true
+          requestedSubprotocols: ["v1.echo"]
+          property bool open: status === WebSocket.Open
+          property string seen: ""
+          onStatusChanged: seen += ["Connecting", "Open", "Closing", "Closed", "Error"][status] + " "
+          onNegotiatedSubprotocolChanged: if (negotiatedSubprotocol === "" && seen.indexOf("Closing") >= 0) ws.url = "$WS_SERVER/echo?again"
+        }
+        """
+      Then the property "open" of "ws" becomes true within 3000 milliseconds
+      When the method "sendTextMessage" of "ws" is called with "bye"
+      Then the property "seen" of "ws" becomes "Connecting Open Closing Connecting Open " within 3000 milliseconds
 
   Rule: A socket that cannot open says why, then is closed
 
@@ -206,6 +350,57 @@ Feature: WebSocket: a connection that both ends send messages on
           onErrorStringChanged: if (ws.errorString.length > 0) ws.url = "$WS_SERVER/echo"
         }
         """
+      Then the property "seen" of "ws" becomes "Connecting Open " within 3000 milliseconds
+
+  Rule: What is sent on a socket that is not open is not sent, and the socket says why
+
+    @qt-parity
+    Scenario Outline: <call> on a socket that was never made active
+      Given the QML:
+        """qml
+        import QtQuick
+        import QtWebSockets
+        WebSocket {
+          id: ws; objectName: "ws"; url: "$WS_SERVER/echo"
+          property string seen: ""
+          property string sent: ""
+          onStatusChanged: (status) => seen += ["Connecting", "Open", "Closing", "Closed", "Error"][status] + " "
+          function sendText() { sent = sendTextMessage("héllo") }
+          function sendBytes() { sent = sendBinaryMessage(new Uint8Array([1, 2]).buffer) }
+          function pingBytes() { ping(new Uint8Array([1, 2, 3]).buffer) }
+        }
+        """
+      When the method "<call>" of "ws" is called
+      Then the property "seen" of "ws" is "Error "
+      And the property "errorString" of "ws" is "Messages can only be sent when the socket is open."
+      And the property "sent" of "ws" is "<sent>"
+      When 300 milliseconds pass
+      Then the property "seen" of "ws" is "Error "
+      And the property "active" of "ws" is false
+
+      Examples:
+        | call      | sent |
+        | sendText  | 0    |
+        | sendBytes | 0    |
+        | pingBytes |      |
+
+    # As for a failed connection above, what a handler that opens the
+    # socket sees here is Ljós's own.
+    @ljos-only
+    Scenario: A handler of the reason that makes the socket active keeps it opening
+      Given the QML:
+        """qml
+        import QtQuick
+        import QtWebSockets
+        WebSocket {
+          id: ws; objectName: "ws"; url: "$WS_SERVER/echo"
+          property string seen: ""
+          onStatusChanged: seen += ["Connecting", "Open", "Closing", "Closed", "Error"][status] + " "
+          onErrorStringChanged: if (errorString.length > 0) active = true
+          function sendText() { sendTextMessage("héllo") }
+        }
+        """
+      When the method "sendText" of "ws" is called
       Then the property "seen" of "ws" becomes "Connecting Open " within 3000 milliseconds
 
   # Qt has no application lifecycle for a WebSocket to follow: it stays
@@ -256,6 +451,19 @@ Feature: WebSocket: a connection that both ends send messages on
         """ljos
         import Ljos.Ui
         import QtWebSockets
+        Item {
+          objectName: "root"
+          property bool open: ws.status === WebSocket.Open
+          WebSocket { id: ws; url: "$WS_SERVER/echo"; active: true }
+        }
+        """
+      Then the property "open" of "root" becomes true within 3000 milliseconds
+
+    Scenario: Ljós's own module has the socket
+      Given the QML:
+        """ljos
+        import Ljos.Ui
+        import Ljos.Net
         Item {
           objectName: "root"
           property bool open: ws.status === WebSocket.Open

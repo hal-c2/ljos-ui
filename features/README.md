@@ -24,7 +24,7 @@ One directory per language or toolkit area, not per surface. Surfaces are tags.
 | `states/` | `State` and what it changes (`PropertyChanges`, `AnchorChanges`, `ParentChange`, `StateChangeScript`), `StateGroup`, the `Binding` element; a `Transition` between states is under `animation/` |
 | `multimedia/` | `QtMultimedia`: `MediaPlayer` and its states, `AudioOutput`, `VideoOutput` and `Video`, `SoundEffect`, `MediaDevices`, `MediaMetaData`; the small files they play are in `multimedia/media` |
 | `webrtc/` | `Ljos.WebRtc`: `PeerConnection` and its data channels, two connections on a network inside the application, on the scenario's clock |
-| `network/` | `QtWebSockets`: a `WebSocket` and its status, the messages both ends send, closing from either end, what a socket that cannot open says, and how a socket follows the application's lifecycle |
+| `network/` | `QtWebSockets`: a `WebSocket` and its status, the messages both ends send, closing from either end, what a socket that cannot open says, what sending on one that is not open says, and how a socket follows the application's lifecycle |
 | `shapes/` | `QtQuick.Shapes`: `Shape`, `ShapePath` (strokes, joins, caps, dashes, fill rules), the linear, radial and conical fill gradients, `Shape.FillContains`; `Path` and its elements, `PathSvg` data and its errors |
 | `text-input/` | `TextInput` and `TextEdit`: typing, keys, selection, the clipboard, undo, validators, echo modes, composing with an input method |
 | `navigation/` | the module `Ljos`'s router: `Router`, `Route`, `Outlet` and `Link`, typed params and search, loaders and guards, history and Back, links from outside, and what the checker holds of them |
