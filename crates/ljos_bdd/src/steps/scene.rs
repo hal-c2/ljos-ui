@@ -81,7 +81,10 @@ const LOOK_AGAIN_MS: u64 = 20;
 /// look costs all the time waited before it, so looking each
 /// [`LOOK_AGAIN_MS`] would cost the square of the bound and a late answer
 /// could outlast the whole run. There the pause doubles after each look:
-/// a few looks, and at most about twice the bound in all.
+/// a few looks, and at most about twice the bound in all. So a look there
+/// lands up to one pause after what it waits for: a step after it that
+/// reads a passing state (a title before a timer grants) reads it late.
+/// Such a scenario has the application note that state when it passes.
 pub(super) fn within(
     w: &mut LjosWorld,
     ms: u64,
