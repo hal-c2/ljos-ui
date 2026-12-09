@@ -2196,6 +2196,16 @@ impl<M: Send + 'static> Desktop<M> {
         self.app.take_answers();
         let engine = Rc::clone(self.app.engine());
         let sys = WindowSystem::of(&engine);
+        // What the window system draws behind a window; nothing happens
+        // unless that changed.
+        let caps = host.capabilities();
+        sys.set_backdrop_support(
+            &engine,
+            ljos_controls::BackdropSupport {
+                blur: caps.blur_backdrop,
+                glass: caps.glass_backdrop,
+            },
+        );
         let mut last = None;
         for _ in 0..ROUNDS {
             if self.unsettled() {

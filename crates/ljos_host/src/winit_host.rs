@@ -166,6 +166,8 @@ fn capabilities(wayland: bool) -> Capabilities {
         insets: cfg!(target_os = "macos"),
         back: false,
         file_drops: !wayland,
+        blur_backdrop: platform::DRAWS_BLUR,
+        glass_backdrop: platform::draws_glass(),
     }
 }
 
@@ -840,6 +842,16 @@ mod platform {
         /// X11 knows kinds of window; Wayland has no word for them.
         pub(crate) const HAS_WINDOW_KINDS: bool = true;
 
+        /// DECISION: no blur said to be drawn until the host can tell
+        /// whether the compositor has it (its blur global on Wayland, the
+        /// atom in `_NET_SUPPORTED` and a compositing manager on X11,
+        /// #985): winit's `set_blur` does nothing without it, silently.
+        pub(crate) const DRAWS_BLUR: bool = false;
+
+        pub(crate) fn draws_glass() -> bool {
+            false
+        }
+
         pub(crate) fn is_wayland(event_loop: &ActiveEventLoop) -> bool {
             event_loop.is_wayland()
         }
@@ -1058,11 +1070,31 @@ mod platform {
 
         #[cfg(target_os = "macos")]
         pub(crate) use crate::winit_host::appkit_backdrop::set as set_backdrop;
+
+        /// AppKit draws an effect view whatever is behind the window.
+        /// DECISION: elsewhere the host says no blur until it can tell
+        /// whether one is drawn (Windows' build, the compositor's blur
+        /// global or atom, #985): a promise it cannot check would leave a
+        /// window see-through over nothing.
+        pub(crate) const DRAWS_BLUR: bool = cfg!(target_os = "macos");
+
+        /// macOS 26's glass, where the class is there.
+        pub(crate) fn draws_glass() -> bool {
+            #[cfg(target_os = "macos")]
+            {
+                objc2::runtime::AnyClass::get(c"NSGlassEffectView").is_some()
+            }
+            #[cfg(not(target_os = "macos"))]
+            {
+                false
+            }
+        }
     }
 
     pub(crate) use imp::{
-        HAS_WINDOW_KINDS, Icons, is_wayland, loop_is_wayland, set_application_icon, set_backdrop,
-        set_taskbar_icon, use_x11, with_app_id, with_kind, with_taskbar_icon,
+        DRAWS_BLUR, HAS_WINDOW_KINDS, Icons, draws_glass, is_wayland, loop_is_wayland,
+        set_application_icon, set_backdrop, set_taskbar_icon, use_x11, with_app_id, with_kind,
+        with_taskbar_icon,
     };
 
     /// The system's frame, or none: winit's decorations, but on macOS a
