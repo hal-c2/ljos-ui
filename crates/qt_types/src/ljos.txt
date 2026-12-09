@@ -1153,6 +1153,7 @@ module Ljos.Controls.LiquidGlass
 		prop brightnessAmount QtQml.real named readonly
 		prop toneKneeAmount QtQml.real named readonly
 		prop toneWidthAmount QtQml.real named readonly
+		prop toneChromaAmount QtQml.real named readonly
 		prop toneSlopeAmount QtQml.real named readonly
 		prop edgeAmount QtQml.real named readonly
 		prop lensingAmount QtQml.real named readonly
@@ -1208,6 +1209,7 @@ module Ljos.Controls.LiquidGlass
 		signal brightnessAmountChanged
 		signal toneKneeAmountChanged
 		signal toneWidthAmountChanged
+		signal toneChromaAmountChanged
 		signal toneSlopeAmountChanged
 		signal edgeAmountChanged
 		signal lensingAmountChanged
@@ -1337,6 +1339,7 @@ module Ljos.Controls.LiquidGlass
 		method spillFor
 		method spillWidthFor
 		method heftFor
+		method vividFor
 		method materialFor
 
 module Ljos.Controls.Material

@@ -717,6 +717,66 @@ Feature: Liquid Glass in the macOS and iOS styles
         | 140   | 100    | false | 1    | 0.529 | 0.469 | 0.577 |
         | 400   | 300    | true  | 0    | 0.25  | 0.34  | 0.581 |
 
+    Scenario Outline: Larger light Clear glass keeps a bright colour's chroma
+      # Apple's light Clear glass lifts a bright colour without taking its
+      # chroma down with its lightness (#1146, the hue sweep's 72-point
+      # squares). From a shorter side of 44 to 72 light Clear glass takes
+      # the tone curve's scale to half its power on the chroma (toneChroma
+      # 1 to 0.5) and saturates less to make up for it (1.452 to 1.32); a
+      # 58 x 58 glass is halfway. Toward Tinted both return along the
+      # saturation's curve, 0.16 of the way at half (0.58, and 1.32 to
+      # 1.871 for 1.408). Dark glass keeps the whole curve.
+      Given the QML:
+        """qml
+        import QtQuick
+        import Ljos.Controls.LiquidGlass
+        Item {
+          objectName: "probe"
+          property var look: LiquidGlass.materialFor(<width>, <height>, <dark>, <tint>)
+          property real saturation: look.saturation
+          property real toneChroma: look.toneChroma
+        }
+        """
+      Then the property "saturation" of "probe" is within 0.001 of <saturation>
+      And the property "toneChroma" of "probe" is within 0.001 of <toneChroma>
+
+      Examples:
+        | width | height | dark  | tint | saturation | toneChroma |
+        | 64    | 24     | false | 0    | 1.452      | 1          |
+        | 58    | 58     | false | 0    | 1.386      | 0.75       |
+        | 72    | 72     | false | 0    | 1.32       | 0.5        |
+        | 200   | 150    | false | 0    | 1.32       | 0.5        |
+        | 200   | 150    | false | 0.5  | 1.4082     | 0.58       |
+        | 200   | 150    | false | 1    | 1.871      | 1          |
+        | 200   | 150    | true  | 0    | 1.405      | 1          |
+
+    Scenario Outline: A glass hands its tone curve's chroma to the effect
+      # The `.clear` variant and Increase Contrast keep the whole curve,
+      # as they keep the backdrop's own saturation.
+      Given the QML:
+        """qml
+        import QtQuick
+        import Ljos.Controls.LiquidGlass
+        Rectangle {
+          objectName: "probe"
+          width: 300; height: 200
+          property real toneChroma: glass.toneChromaAmount
+          Glass {
+            id: glass; width: 200; height: 150; size: LiquidGlass.large
+            schemeDark: <dark>; adaptsToContent: false
+            glassLook: LiquidGlass.clearLook; clear: <clear>
+          }
+        }
+        """
+      When 100 milliseconds pass
+      Then the property "toneChroma" of "probe" is within 0.001 of <toneChroma>
+
+      Examples:
+        | dark  | clear | toneChroma |
+        | false | false | 0.5        |
+        | true  | false | 1          |
+        | false | true  | 1          |
+
     Scenario Outline: A tint takes the contrast fill's place
       # Apple's light .tint(.blue) reads (0, 120, 228); white laid under the
       # blue over a busy backdrop paled Ljós's to (33, 134, 233). The

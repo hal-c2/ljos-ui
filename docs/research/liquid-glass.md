@@ -387,6 +387,27 @@ How these values change:
   1.3 small to 1.871 large (`heftFor`), the sweep 5.88 → 2.22 with the
   bars unchanged. Dark Tinted has no size term.
 
+  The darker row's residue (#1146) is the tone curve's: scaling every
+  channel by the curve's `k = tone(l) / l` takes a colour's chroma down
+  with its lightness, where Apple's light Clear glass lifts a bright
+  colour and keeps its chroma. The material can scale the chroma
+  (`c − l`) by `k^toneChroma` while the luma takes `k`
+  (`Material::tone_chroma`, `toneChroma`, 1 by default, in every path).
+  Light Clear glass takes 0.5 from a shorter side of 72 and saturates
+  less to make up for it (1.452 → 1.32), both returning along the
+  saturation's curve to Tinted's: the sweep reads 3.08 → 2.55 and the
+  colors scene 3.53 → 3.14 under Clear, 3.06 → 2.64 and 3.60 → 3.22 at
+  a quarter, 2.91 → 2.51 and 3.49 → 3.05 at half, 2.68 → 2.45 and
+  3.26 → 2.84 at three quarters, every other scene unchanged. A
+  control's glass (a shorter side of 44 or less) keeps the whole
+  curve: on it the heights scene read 0.61 → 0.73, so the share ramps
+  in between (`vividFor`; DECISION: 72, the sweep's squares, read best
+  of 72, 100 and 150). Dark glass keeps the whole curve too (DECISION:
+  the colors scene read 2.77 → 3.36 with it). Still open: light glass
+  over the stripes reads 1 to 2 levels darker than Apple's in the
+  midtones. A uniform lift on large glass closes it but doubles the
+  edge scene's error (0.63 → 1.29), so it was not taken.
+
   Large Tinted light glass also moves its knee (`toneKneeLarge`, 0.539
   → 0.61). Round 5 read its 200 × 150 body over black 184 / 190 and its
   `#cccc66` bar (241, 246, 178) / (241, 240, 188), both 184 and

@@ -312,10 +312,24 @@ QtObject {
     // Rec. 601's: the sweep's yellows, greens and cyans darken and its
     // magentas lighten as Apple's do (Clear light 2.60 to 2.18).
     readonly property list<real> saturationLuma: [0.2126, 0.7152, 0.0722]
+    // The tone curve darkens a bright colour as it lifts a dark one, and
+    // scaling every channel with the luma takes the colour's chroma down
+    // with it; Apple's light Clear glass keeps it (#1146: the hue sweep's
+    // 0.5-value row read 1.6 L and 5% chroma under Apple's). Larger light
+    // Clear glass scales the chroma by half the curve's power
+    // (toneChromaVivid, BackdropEffect.toneChroma) and saturates less to
+    // make up for what it keeps (saturationVivid): colors 3.53 to 3.14
+    // and the hue sweep 3.08 to 2.55 at Clear, 3.49 to 3.05 and 2.91 to
+    // 2.51 halfway, Tinted unchanged. A control's glass, at a shorter side
+    // of 44 or less, keeps the whole curve: the heights scene read worse
+    // with it (0.61 to 0.73) (vividFor).
+    // DECISION: light only; dark glass got further from Apple's with it
+    // (colors 2.77 to 3.36).
     readonly property var lightLook: ({
         brightness: 0.35, toneKnee: 0.539, toneWidth: 0.286, toneSlope: 0.534,
         toneKneeLarge: [0.539, 0.61], toneSlopeLarge: [0.534, 0.41],
-        saturation: [1.452, 1.871], saturationTintedSmall: 1.3, fillSmall: [0, 0.481], fillLarge: [0.089, 0.572],
+        saturation: [1.452, 1.871], saturationTintedSmall: 1.3, saturationVivid: 1.32, toneChromaVivid: 0.5,
+        fillSmall: [0, 0.481], fillLarge: [0.089, 0.572],
         contrast: [0.388, 0],
         curves: {
             saturation: [0.08, 0.16, 0.4], fill: [0.22, 0.42, 0.72], slope: [0.22, 0.41, 0.58],
@@ -325,7 +339,8 @@ QtObject {
     readonly property var darkLook: ({
         brightness: 0.131, toneKnee: 0.581, toneWidth: 0.05, toneSlope: 0.429,
         toneKneeLarge: [0.581, 0.581], toneSlopeLarge: [0.34, 0.151],
-        saturation: [1.405, 1.425], saturationTintedSmall: 1.425, fillSmall: [0.142, 0.568], fillLarge: [0.25, 0.603],
+        saturation: [1.405, 1.425], saturationTintedSmall: 1.425, saturationVivid: 1.405, toneChromaVivid: 1,
+        fillSmall: [0.142, 0.568], fillLarge: [0.25, 0.603],
         contrast: [0.182, 0],
         curves: {
             saturation: [0.25, 0.5, 0.75], fill: [0.03, 0.06, 0.62], slope: [0.55, 1, 1],
@@ -344,14 +359,24 @@ QtObject {
     function heftFor(width: real, height: real): real {
         return Math.max(0, Math.min(1, (Math.min(width, height) - 44) / 106))
     }
+    // How far a glass this size keeps a colour's chroma through the tone
+    // curve (lightLook's toneChromaVivid): none up to a shorter side of
+    // 44, all of it from 72, the hue sweep's squares. DECISION: 72 read
+    // best of 72, 100 and 150 (the hue sweep 2.55, 2.80, 2.89).
+    function vividFor(width: real, height: real): real {
+        return Math.max(0, Math.min(1, (Math.min(width, height) - 44) / 28))
+    }
     // The material at `tint` (0 Clear, 1 Tinted) for a glass this size.
     function materialFor(width: real, height: real, dark: bool, tint: real): var {
         const l = dark ? glass.darkLook : glass.lightLook
         const at = (pair, knots) => glass.lerp(pair[0], pair[1], glass.along(knots, tint))
         const h = glass.heftFor(width, height)
+        const v = glass.vividFor(width, height)
         return {
-            saturation: at([l.saturation[0], glass.lerp(l.saturationTintedSmall, l.saturation[1], h)],
+            saturation: at([glass.lerp(l.saturation[0], l.saturationVivid, v),
+                            glass.lerp(l.saturationTintedSmall, l.saturation[1], h)],
                            l.curves.saturation),
+            toneChroma: at([glass.lerp(1, l.toneChromaVivid, v), 1], l.curves.saturation),
             brightness: l.brightness,
             toneKnee: glass.lerp(l.toneKnee, at(l.toneKneeLarge, l.curves.slope), h),
             toneWidth: l.toneWidth,
