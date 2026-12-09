@@ -5327,6 +5327,7 @@ dependencies = [
  "arboard",
  "futures",
  "jni 0.22.4",
+ "libc",
  "ljos_a11y",
  "ljos_compiler",
  "ljos_controls",
