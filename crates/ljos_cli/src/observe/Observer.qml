@@ -7369,12 +7369,18 @@ ApplicationWindow {
                 ColumnLayout {
                     id: modules
                     spacing: Spacing.xs
+                    // The shared runtime, when the answer gives one.
                     property var runtime: null
                     property var list: []
                     property var loadable: []
                     // Whether an answer came: until one does, nothing is
                     // said of how the application is linked.
                     property bool known: false
+                    // Whether the answer says the application is linked
+                    // statically, which only `runtime: null` says: an
+                    // answer with no runtime at all (an older inspector's,
+                    // say) tells nothing of how it is linked.
+                    property bool statically: false
 
                     function load() {
                         window.ask("app_modules", {}, "modules")
@@ -7383,7 +7389,9 @@ ApplicationWindow {
                     // An answer missing a part (an older inspector's, say)
                     // shows what it has: the page never throws on one.
                     function show(s) {
-                        runtime = s.runtime ? s.runtime : null
+                        statically = s.runtime === null
+                        runtime = typeof s.runtime === "object" && s.runtime !== null && !Array.isArray(s.runtime)
+                            ? s.runtime : null
                         list = Array.isArray(s.modules) ? s.modules : []
                         loadable = Array.isArray(s.loadable) ? s.loadable : []
                         known = true
@@ -7414,12 +7422,22 @@ ApplicationWindow {
                     }
 
                     Text {
-                        visible: modules.known && modules.runtime === null
+                        visible: modules.known && modules.statically
                         Layout.fillWidth: true
                         wrapMode: Text.Wrap
                         Accessible.role: Accessible.StaticText
                         Accessible.name: text
                         text: "The application is linked statically: everything it has, it was linked with"
+                        color: Colors.textMuted
+                    }
+
+                    Text {
+                        visible: modules.known && !modules.statically && modules.runtime === null
+                        Layout.fillWidth: true
+                        wrapMode: Text.Wrap
+                        Accessible.role: Accessible.StaticText
+                        Accessible.name: text
+                        text: "The answer does not tell how the application is linked"
                         color: Colors.textMuted
                     }
 
