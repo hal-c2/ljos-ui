@@ -72,7 +72,7 @@ fn main() {
     ljos::App::new("Hello")
         .size(640.0, 420.0)
         .register(natives::register)
-        .source(ljos::include_qml!("qml.pack"))
+        .source(ljos::include_qml!("ui.pack"))
         .root("Main")
         .run()
         .unwrap();
@@ -96,7 +96,7 @@ To handle the log yourself, pass a handler to `App::on_log`. Each `LogEntry` the
 
 ```rust
 ljos::App::new("Hello")
-    .source(ljos::include_qml!("qml.pack"))
+    .source(ljos::include_qml!("ui.pack"))
     .root("Main")
     .on_log(|entry| my_logger::info(&entry.line()))
     .run()
