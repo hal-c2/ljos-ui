@@ -141,6 +141,7 @@ Item {
     // `.clear` bends at its lift, so what it lifts is scaled from there.
     readonly property real toneKneeAmount: clear ? brightnessAmount : look.toneKnee
     readonly property real toneWidthAmount: clear ? 0.01 : look.toneWidth
+    readonly property real toneChromaAmount: highContrast || clear ? 1 : look.toneChroma
     readonly property real toneSlopeAmount: clear ? LiquidGlass.lerp(LiquidGlass.clearVariant.toneSlope[0],
                                                                      LiquidGlass.clearVariant.toneSlope[1], glassTint)
                                                   : look.toneSlope
@@ -245,6 +246,7 @@ Item {
         toneKnee: glass.toneKneeAmount
         toneSlope: glass.toneSlopeAmount
         toneWidth: glass.toneWidthAmount
+        toneChroma: glass.toneChromaAmount
         highlight: glass.glow
         highlightAt: glass.glowAt
         borderWidth: glass.borderWidthAmount
@@ -288,6 +290,7 @@ Item {
             toneKnee: glass.toneKneeAmount
             toneSlope: glass.toneSlopeAmount
             toneWidth: glass.toneWidthAmount
+            toneChroma: glass.toneChromaAmount
             highlight: glass.glow
             highlightAt: glass.glowAt
             borderWidth: glass.borderWidthAmount
