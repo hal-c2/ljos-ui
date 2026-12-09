@@ -42,6 +42,11 @@ pub static LJOS_UI_CANVAS: Part =
     Part::new("quick::LJOS_UI_CANVAS", ljos_ui::register_canvas).needs(&["quick::CANVAS"]);
 pub static LJOS_UI_EFFECTS: Part =
     Part::new("quick::LJOS_UI_EFFECTS", ljos_ui::register_effects).needs(&["quick::EFFECTS"]);
+pub static LJOS_UI_VECTOR_IMAGE: Part = Part::new(
+    "quick::LJOS_UI_VECTOR_IMAGE",
+    ljos_ui::register_vector_image,
+)
+.needs(&["quick::VECTOR_IMAGE"]);
 /// `ShaderEffect`, `ShaderEffectSource` and `GridMesh`.
 pub static LJOS_UI_SHADER_EFFECT: Part = Part::new(
     "quick::LJOS_UI_SHADER_EFFECT",
@@ -124,6 +129,7 @@ pub static ALL: &[&Part] = &[
     &LJOS_UI_TEXT_INPUT,
     &LJOS_UI_CANVAS,
     &LJOS_UI_EFFECTS,
+    &LJOS_UI_VECTOR_IMAGE,
     &LJOS_UI_SHADER_EFFECT,
     &LJOS_UI_HANDLERS,
     &LJOS_UI_DROP,

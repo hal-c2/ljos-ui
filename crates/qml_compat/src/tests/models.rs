@@ -336,3 +336,76 @@ fn a_table_the_list_could_be_told_from_stays_a_list_model() {
         }
     }
 }
+
+/// `Qt.labs.qmlmodels`, `QtQml.XmlListModel` and `Qt.labs.folderlistmodel`
+/// lower to `Ljos.Models`, which has their types as they are: the import
+/// takes the line, and nothing of the models changes.
+#[test]
+fn the_models_of_qt_labs_and_of_xml_lower_to_ljos_models() {
+    for (uri, body) in [
+        (
+            "Qt.labs.qmlmodels",
+            "Item { TableModel { TableModelColumn { display: \"name\" } } }\n",
+        ),
+        (
+            "QtQml.XmlListModel",
+            "Item { XmlListModel { XmlListModelRole { name: \"t\"; elementName: \"t\" } } }\n",
+        ),
+        (
+            "Qt.labs.folderlistmodel",
+            "Item { FolderListModel { showDirs: false } }\n",
+        ),
+    ] {
+        let text = lowered(&format!("import QtQuick\nimport {uri}\n{body}"));
+        assert!(
+            text.ends_with(&format!("import Ljos.Ui\nimport {MODELS_MODULE}\n{body}")),
+            "{uri}: {text}"
+        );
+        assert_eq!(crate::ljos_module_for(uri), Some(MODELS_MODULE));
+        assert_eq!(crate::ljos_module_as_is(uri), Some(MODELS_MODULE));
+    }
+    assert_eq!(
+        lowered("import QtQuick\nimport Qt.labs.qmlmodels as M\nItem { M.TableModel { } }\n"),
+        lowered("import QtQuick\nimport Qt.labs.qmlmodels\nItem { TableModel { } }\n")
+    );
+}
+
+/// A chooser of `Qt.labs.qmlmodels` is `Ljos.Models`' as one of
+/// `QtQml.Models` is.
+#[test]
+fn a_delegate_chooser_is_ljos_models() {
+    for uri in ["Qt.labs.qmlmodels", "QtQml.Models"] {
+        let body = "ListView {\n  model: 2\n  delegate: DelegateChooser {\n    DelegateChoice { roleValue: 0; delegate: Text { text: index } }\n  }\n}\n";
+        let text = lowered(&format!("import QtQuick\nimport {uri}\n{body}"));
+        assert!(
+            text.ends_with(&format!("import Ljos.Ui\nimport {MODELS_MODULE}\n{body}")),
+            "{uri}: {text}"
+        );
+    }
+}
+
+/// Every type of `Qt.labs.qmlmodels` the table describes is
+/// `Ljos.Models`', or keeps a file that makes one.
+#[test]
+fn a_type_of_qt_labs_qmlmodels_ljos_models_has_not_keeps_the_file() {
+    let models = qt_types::module(MODELS_MODULE).expect("Ljos.Models is described");
+    let types =
+        qt_types::native_types("Qt.labs.qmlmodels").expect("Qt.labs.qmlmodels is described");
+    assert!(types.contains(&"TableModel"), "{types:?}");
+    for name in types {
+        let source = format!("import QtQuick\nimport Qt.labs.qmlmodels\nItem {{ {name} {{ }} }}\n");
+        match (
+            models.type_named(name).is_some(),
+            lower(&source, &no_locals),
+        ) {
+            (true, Outcome::Lowered(_)) => {}
+            (false, Outcome::Kept(kept)) => {
+                assert_eq!(
+                    kept.to_string(),
+                    format!("`{name}` is not in {MODELS_MODULE} yet")
+                );
+            }
+            (has, other) => panic!("{name} (in Ljos.Models: {has}): {other:?}"),
+        }
+    }
+}

@@ -367,6 +367,12 @@ pub(crate) fn register_effects(engine: &Engine) {
     ]));
 }
 
+/// Qt's `VectorImage`, as it is (docs/DIALECT.md §4.14): an SVG or Lottie
+/// file drawn as shapes.
+pub(crate) fn register_vector_image(engine: &Engine) {
+    engine.register_module(ljos_engine::module!("Ljos.Ui" 1.0 => [crate::VectorImage]));
+}
+
 /// Qt's shader items, as they are (docs/DIALECT.md §4.14): a
 /// `ShaderEffect`'s properties are its shaders' uniforms, and its `status`
 /// and `log` say whether they compiled, which is what a file reads to put

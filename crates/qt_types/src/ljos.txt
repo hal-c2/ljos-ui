@@ -3968,10 +3968,18 @@ module Ljos.Media
 	VideoSink QtMultimedia.VideoSink
 
 module Ljos.Models
+	DelegateChoice QtQml.Models.DelegateChoice
+	DelegateChooser QtQml.Models.DelegateChooser
+	FolderListModel Qt.labs.folderlistmodel.FolderListModel
 	Instantiator QtQml.Instantiator
 	JsonListModel Ljos.Models.JsonListModel
 	ListElement QtQml.Models.ListElement
 	ListModel QtQml.Models.ListModel
+	TableModel Qt.labs.qmlmodels.TableModel
+	TableModelColumn Qt.labs.qmlmodels.TableModelColumn
+	TreeModel Qt.labs.qmlmodels.TreeModel
+	XmlListModel QtQml.XmlListModel.XmlListModel
+	XmlListModelRole QtQml.XmlListModel.XmlListModelRole
 	type Ljos.Models.JsonListModel JsonListModel
 		prototype QtQml.QtObject named
 		enum Status Null=0 Ready=1 Loading=2 Error=3
@@ -4208,6 +4216,7 @@ module Ljos.Ui
 	TransformationMode Ljos.Ui.TransformationMode
 	Transition QtQuick.Transition
 	Translate QtQuick.Translate
+	VectorImage QtQuick.VectorImage.VectorImage
 	ViewTransition QtQuick.ViewTransition
 	Wheel Ljos.Ui.Wheel
 	Window QtQuick.Window

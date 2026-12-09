@@ -233,7 +233,7 @@ are quoted side by side below:
 | `Ljos.Controls` | the controls in Ljós's own style, drawn with the roles of its `Theme`; `FileDialog`, `FolderDialog` (§4.16) | `QtQuick.Controls` in a file written or ported by hand (§4.16) |
 | `Ljos.Controls.Basic` | the same controls as Qt's Basic style draws them; `FileDialog`, `FolderDialog` (§4.16) | `QtQuick.Controls`, `QtQuick.Controls.Basic`, `QtQuick.Dialogs` |
 | `Ljos.Controls.iOS`, `.macOS`, `.Material`, `.Windows`, `.Fluent` | the same controls in a platform's design system, with its `<Name>Theme`; opt-in, `styles-*` features (§4.16) | `QtQuick.Controls.iOS`, `.macOS`, `.Material`, `.Windows`, `.FluentWinUI3` in a file ported by hand |
-| `Ljos.Models` | `ListModel`, `ListElement`, `Instantiator`, `XmlModel`, `FolderModel`, `TreeModel`; keyed views | `QtQml.Models`, `XmlListModel`, `FolderListModel` |
+| `Ljos.Models` | `ListModel`, `ListElement`, `Instantiator`, `DelegateChooser`, `TableModel`, `TreeModel`, `XmlModel`, `FolderModel` (Qt's `XmlListModel` and `FolderListModel` until those are built); keyed views | `QtQml.Models`, `Qt.labs.qmlmodels`, `QtQml.XmlListModel`, `Qt.labs.folderlistmodel` |
 | `Ljos.Core` | `Timer`, `Component`, `Connections`, `Binding`, `Clock`, `Instant`, `Locale`, `App`, `Random`, value types (§4.3) | `QtQml`, the `Qt` namespace |
 | `Ljos.Design` | `Theme` roles: colour, space, type, radius, motion (§4.12) | `palette`, `Material.*`, hand-rolled `Style` singletons |
 | `Ljos.Platform` | `StandardPaths`, notifications (`NotificationPermission`, built) | `Qt.labs.platform`, `QtCore.StandardPaths` |
@@ -1221,8 +1221,12 @@ where Qt's views reset when a model is replaced.
   declare `required`.
 - `import QtQml.Models` → `import Ljos.Models`. A lowered file that makes a
   `ListModel`, `ListElement` or `Instantiator` gets `import Ljos.Models`.
-- `XmlListModel` → `XmlModel` with a generated decoder.
-- `FolderListModel` → `FolderModel`.
+- `import Qt.labs.qmlmodels`, `import QtQml.XmlListModel` and `import
+  Qt.labs.folderlistmodel` → `import Ljos.Models`, whose types keep Qt's
+  names: the chooser, the table and tree models, and for now
+  `XmlListModel` and `FolderListModel` (#1090).
+- `XmlListModel` → `XmlModel` with a generated decoder, once it is built.
+- `FolderListModel` → `FolderModel`, once it is built.
 
 DECISION: typed lists with keys are the default, and ListModel is for
 shared, edited lists. A ListModel's row type is its `row:`, or else the
@@ -1838,7 +1842,7 @@ renames are theirs: they follow when those types are in `Ljos.Ui`.
 | `WindowContainer` | the same | none; the window it is given is drawn where the container is, as large as the container, and the container given no size is as large as its window |
 | `ListModel` of constants | `list<T>` | mechanical, with a generated row type in `<File>.rows.ts` (§4.8). Built |
 | `ListModel` edited | `ListModel` | none |
-| `XmlListModel`, `FolderListModel` | `XmlModel` (decoder), `FolderModel` | mechanical |
+| `XmlListModel`, `FolderListModel` | `XmlModel` (decoder), `FolderModel` | mechanical, once they are built; until then `Ljos.Models` has Qt's as they are (#1090) |
 | `model.<role>` | `modelData.<role>` | mechanical |
 | `DelegateModel`, `ObjectModel`, `Package` | — | DECISION: kept (0–1 uses) |
 | `State`, `PropertyChanges { target: }` | `PropertyChanges { id.prop: }` | mechanical when the target is an id; another target stays; a group or attached member set through a target keeps the file (§4.9) |
@@ -3667,9 +3671,11 @@ cannot read says so in its name, and so does a component that Qt cannot.
   same way, with nothing else changed but its imports of Qt's modules,
   since a `.ljos` file has none Ljós's API takes the place of
   (`ljos-qt-import`). One whose types a Ljós module has under the same
-  names (`QtQuick.Effects`, `QtQuick.Shapes`: `Ljos.Ui`'s;
-  `QtMultimedia`: `Ljos.Media`'s; `QtNetwork`, `QtWebSockets`:
-  `Ljos.Net`'s; `QtSensors`: `Ljos.Sensors`') is taken out, or becomes that module's
+  names (`QtQuick.Effects`, `QtQuick.Shapes`, `QtQuick.VectorImage`:
+  `Ljos.Ui`'s; `QtMultimedia`: `Ljos.Media`'s; `QtNetwork`,
+  `QtWebSockets`: `Ljos.Net`'s; `QtSensors`: `Ljos.Sensors`';
+  `Qt.labs.qmlmodels`, `QtQml.XmlListModel`, `Qt.labs.folderlistmodel`:
+  `Ljos.Models`') is taken out, or becomes that module's
   import where the file has none. One whose
   types Ljós's API names otherwise (`QtQuick` beside `Ljos.Ui`) keeps the
   file `.qml`, and migrate names the import: what the file names of it is
@@ -4751,9 +4757,12 @@ is to a name of the Ljós API, and the text keeps every line. The edits are:
   of its types (`Timer`, `Component.onCompleted`, or a type it writes:
   `property QtObject o`, `signal picked(QtObject o)`) gets
   `; import Ljos.Core` on the import's line. A file of `QtQml` alone is
-  lowered to `Ljos.Core` alone. A `QtQuick.Shapes` or `QtQuick.Effects`
-  import is left an empty line, since `Ljos.Ui` has the shapes and the
-  effects. A `QtMultimedia` import becomes `Ljos.Media`'s, on a line of
+  lowered to `Ljos.Core` alone. A `QtQuick.Shapes`, `QtQuick.Effects` or
+  `QtQuick.VectorImage` import is left an empty line, since `Ljos.Ui` has
+  the shapes, the effects and the vector image. `Qt.labs.qmlmodels`,
+  `QtQml.XmlListModel` and `Qt.labs.folderlistmodel` become
+  `Ljos.Models`', on the last of their lines, and their types keep their
+  names. A `QtMultimedia` import becomes `Ljos.Media`'s, on a line of
   its own, and its types keep their names, as `QtSensors` becomes
   `Ljos.Sensors`', and `QtNetwork` and `QtWebSockets` `Ljos.Net`'s, on the
   last of their lines. A module imported twice is lowered on the last import's line
@@ -4768,8 +4777,10 @@ is to a name of the Ljós API, and the text keeps every line. The edits are:
   (§4.9);
 - `property var` / `variant` → `property unknown`.
 
-`QtQuick.Layouts`, `QtQuick.Shapes`, `QtQuick.Effects`, `QtMultimedia`,
-`QtNetwork`, `QtWebSockets`, `QtSensors`,
+`QtQuick.Layouts`, `QtQuick.Shapes`, `QtQuick.Effects`,
+`QtQuick.VectorImage`, `QtMultimedia`, `QtNetwork`, `QtWebSockets`,
+`QtSensors`, `Qt.labs.qmlmodels`, `QtQml.XmlListModel`,
+`Qt.labs.folderlistmodel`,
 the controls (`QtQuick.Controls.Basic`, and `QtQuick.Controls` where the program starts
 with Basic), `QtQuick.Dialogs`' file and folder dialogs and `QtQml` are
 lowered (§4.6, §4.14, §4.16), and so is each of them, but the layouts and

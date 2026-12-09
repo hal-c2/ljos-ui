@@ -54,3 +54,25 @@ fn a_type_of_qt_shapes_ljos_ui_has_not_keeps_the_file() {
         }
     }
 }
+
+/// `Ljos.Ui` has Qt's `VectorImage` as it is: the import's line is left
+/// empty, and nothing of the image changes.
+#[test]
+fn a_vector_image_lowers_as_it_is() {
+    let body = "Item {\n    VectorImage { source: \"logo.svg\"; fillMode: VectorImage.PreserveAspectFit }\n}\n";
+    let text = lowered(&format!(
+        "import QtQuick\nimport QtQuick.VectorImage\n{body}"
+    ));
+    assert!(
+        text.ends_with(&format!("import Ljos.Ui\n\n{body}")),
+        "{text}"
+    );
+    assert_eq!(
+        lowered("import QtQuick\nimport QtQuick.VectorImage as V\nV.VectorImage { }\n"),
+        lowered("import QtQuick\nimport QtQuick.VectorImage\nVectorImage { }\n")
+    );
+    assert_eq!(
+        crate::ljos_module_as_is("QtQuick.VectorImage"),
+        Some(MODULE)
+    );
+}

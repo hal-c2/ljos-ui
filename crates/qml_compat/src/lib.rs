@@ -96,7 +96,13 @@ pub const CONTROLS_STYLE: &str = "Basic";
 pub const MODELS_MODULE: &str = "Ljos.Models";
 
 /// The types of `QtQml.Models` that are `Ljos.Models`' as they are.
-pub const MODELS: &[&str] = &["ListModel", "ListElement", "Instantiator"];
+pub const MODELS: &[&str] = &[
+    "ListModel",
+    "ListElement",
+    "Instantiator",
+    "DelegateChooser",
+    "DelegateChoice",
+];
 
 /// The module a lowered file imports too when it names what is not an
 /// item: a `Timer`, a `Connections`, a `Component`.
