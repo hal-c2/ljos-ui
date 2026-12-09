@@ -2720,7 +2720,7 @@ impl TextEngine {
             stats: CacheStats::default(),
             timed: None,
         };
-        engine.hold(std::iter::once(fonts::BUNDLED_FAMILY));
+        engine.hold([fonts::BUNDLED_FAMILY, fonts::SYMBOLS_FAMILY].into_iter());
         if system {
             engine.warm_fallback();
         }
