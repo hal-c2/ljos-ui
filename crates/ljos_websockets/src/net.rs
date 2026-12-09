@@ -9,6 +9,8 @@
 //! peer feels it as TCP back-pressure, so nothing piles up unbounded.
 
 use std::collections::VecDeque;
+use std::future::Future;
+use std::pin::Pin;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, OnceLock};
 use std::time::Duration;
@@ -345,23 +347,50 @@ impl Pings {
     }
 }
 
+/// How a connection's pump stopped.
+enum Stop {
+    /// It ended as told: a fault, or the peer gone.
+    Ended(Event),
+    /// The peer sent its close frame.
+    PeerClosed,
+    /// The application closed the socket, and all it sent was written.
+    Closed,
+}
+
+type Sink = futures::stream::SplitSink<Ws, Message>;
+/// A message being written: the sink is the write's while it lasts, and
+/// comes back with how it went.
+type Writing = Pin<Box<dyn Future<Output = (Sink, Result<(), tungstenite::Error>)> + Send>>;
+type Telling<'a> = Pin<Box<dyn Future<Output = ()> + Send + 'a>>;
+
 /// Carries messages both ways until one end closes; what ended it.
+///
+/// Each way has at most one message under way, the other way going on
+/// meanwhile: a peer that takes a large send slowly, or never, still has
+/// what it sends heard (messages, pongs, its close), and an application
+/// slow to take what arrives still has its sends written. Messages one
+/// way keep their order.
 async fn pump(ws: Ws, queue: Queue, inbox: &UiHandle<Job>, deliver: &Deliver) -> Event {
     let Queue {
         mut rx,
         queued,
         mut stop,
     } = queue;
-    let (mut sink, mut stream) = ws.split();
+    let (sink, mut stream) = ws.split();
+    let mut sink = Some(sink);
     let mut pings = Pings::default();
     // Set when the application closes the socket: by then what it sent
     // before has been written, its close frame and the server's answer
     // exchanged, or the connection is let go.
     let mut closing: Option<Instant> = None;
-    loop {
+    // The message being written, and what it holds of the outbox.
+    let mut writing: Option<(Writing, usize)> = None;
+    // What arrived, being handed to the Engine thread.
+    let mut telling: Option<Telling<'_>> = None;
+    let stopped = loop {
         tokio::select! {
-            out = rx.recv() => {
-                let Some(out) = out else { break };
+            out = rx.recv(), if writing.is_none() => {
+                let Some(out) = out else { break Stop::Closed };
                 let cost = out.cost();
                 let message = match out {
                     Out::Text(t) => Message::text(t),
@@ -371,65 +400,96 @@ async fn pump(ws: Ws, queue: Queue, inbox: &UiHandle<Job>, deliver: &Deliver) ->
                         Message::Ping(p.into())
                     }
                 };
-                // A peer that stops reading holds the write until its
-                // buffers drain, perhaps never: the application closing
-                // the socket is heard meanwhile.
-                let mut write = std::pin::pin!(sink.send(message));
-                let sent = loop {
-                    match closing {
-                        Some(by) => break tokio::time::timeout_at(by, &mut write).await.ok(),
-                        None => tokio::select! {
-                            sent = &mut write => break Some(sent),
-                            _ = &mut stop => closing = Some(Instant::now() + CLOSE_WAIT),
-                        },
-                    }
-                };
+                let mut owned = sink.take().expect("free while nothing is written");
+                writing = Some((
+                    Box::pin(async move {
+                        let sent = owned.send(message).await;
+                        (owned, sent)
+                    }),
+                    cost,
+                ));
+            }
+            (back, sent) = async { writing.as_mut().expect("guarded").0.as_mut().await }, if writing.is_some() => {
+                let (_, cost) = writing.take().expect("polled");
+                sink = Some(back);
                 match sent {
-                    Some(Ok(())) => {
+                    Ok(()) => {
                         queued.fetch_sub(cost, Ordering::AcqRel);
                     }
-                    Some(Err(e)) => return ended(e),
-                    None => return Event::Closed,
+                    Err(e) => break Stop::Ended(ended(e)),
                 }
             }
             _ = &mut stop, if closing.is_none() => {
                 closing = Some(Instant::now() + CLOSE_WAIT);
             }
-            got = stream.next() => match got {
+            // A peer that stops reading holds a write until its buffers
+            // drain, perhaps never: once the application has closed the
+            // socket, the connection is let go when its closing time ends.
+            () = tokio::time::sleep_until(closing.unwrap_or_else(Instant::now)), if closing.is_some() => {
+                break Stop::Ended(Event::Closed);
+            }
+            () = async { telling.as_mut().expect("guarded").as_mut().await }, if telling.is_some() => {
+                telling = None;
+            }
+            // What arrives is read only once what came before it has been
+            // handed on: one that talks faster than the application takes
+            // waits, and feels it as TCP back-pressure.
+            got = stream.next(), if telling.is_none() => match got {
                 Some(Ok(Message::Text(t))) => {
-                    tell(inbox, deliver, Event::Text(t.as_str().to_owned())).await;
+                    telling = Some(Box::pin(tell(inbox, deliver, Event::Text(t.as_str().to_owned()))));
                 }
                 Some(Ok(Message::Binary(b))) => {
-                    tell(inbox, deliver, Event::Binary(b.to_vec())).await;
+                    telling = Some(Box::pin(tell(inbox, deliver, Event::Binary(b.to_vec()))));
                 }
                 Some(Ok(Message::Pong(p))) => {
                     let took = pings.answered(&p, Instant::now());
-                    tell(inbox, deliver, Event::Pong(took, p.to_vec())).await;
+                    telling = Some(Box::pin(tell(inbox, deliver, Event::Pong(took, p.to_vec()))));
                 }
-                // tungstenite answers pings and the server's close itself,
-                // but only queues the answer to a close: it is flushed
-                // before the connection is dropped, or the server never
-                // hears it.
-                Some(Ok(Message::Close(_))) => {
-                    let _ = tokio::time::timeout(CLOSE_WAIT, sink.flush()).await;
-                    return Event::Closed;
-                }
-                None => return Event::Closed,
+                Some(Ok(Message::Close(_))) => break Stop::PeerClosed,
+                None => break Stop::Ended(Event::Closed),
                 Some(Ok(_)) => {}
-                Some(Err(e)) => return ended(e),
+                Some(Err(e)) => break Stop::Ended(ended(e)),
             }
         }
+    };
+    // What arrived before the end is told before it.
+    if let Some(telling) = telling {
+        telling.await;
     }
-    // The application closed it: what was being written, a close frame,
-    // then the server's answer, all for as long as a server may
-    // reasonably take.
-    let by = closing.unwrap_or_else(|| Instant::now() + CLOSE_WAIT);
-    let _ = tokio::time::timeout_at(by, async {
-        let _ = sink.send(Message::Close(None)).await;
-        while let Some(Ok(_)) = stream.next().await {}
-    })
-    .await;
-    Event::Closed
+    match stopped {
+        Stop::Ended(event) => event,
+        // tungstenite answers pings and the server's close itself, but
+        // only queues the answer to a close: it is flushed before the
+        // connection is dropped, or the server never hears it.
+        Stop::PeerClosed => {
+            let _ = tokio::time::timeout(CLOSE_WAIT, async {
+                // A write under way has the sink: the answer goes after it.
+                let mut sink = match (sink, writing) {
+                    (Some(sink), _) => sink,
+                    (None, Some((write, _))) => write.await.0,
+                    (None, None) => return,
+                };
+                let _ = sink.flush().await;
+            })
+            .await;
+            Event::Closed
+        }
+        // The application closed it: a close frame, then the server's
+        // answer, for as long as a server may reasonably take.
+        Stop::Closed => {
+            let by = closing.unwrap_or_else(|| Instant::now() + CLOSE_WAIT);
+            // Nothing is under way: the outbox ended between writes.
+            drop(writing);
+            let _ = tokio::time::timeout_at(by, async {
+                if let Some(mut sink) = sink {
+                    let _ = sink.send(Message::Close(None)).await;
+                }
+                while let Some(Ok(_)) = stream.next().await {}
+            })
+            .await;
+            Event::Closed
+        }
+    }
 }
 
 fn ended(e: tungstenite::Error) -> Event {
