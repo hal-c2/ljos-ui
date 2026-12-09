@@ -495,9 +495,7 @@ pub(crate) fn insert(cx: &Cx, child: ObjectId, anchor: ObjectId) -> Result<(), E
 
 fn put(cx: &Cx, child: ObjectId, anchor: Option<ObjectId>) -> Result<(), EngineError> {
     let (e, menu) = (cx.engine, cx.this);
-    let complete = e
-        .flags(menu)
-        .is_some_and(|f| f.contains(ObjectFlags::COMPLETED));
+    let complete = is_complete(e, menu);
     let declared_in = state_of(e, menu).is_some_and(|s| s.declared_in.get());
     if !complete && !declared_in {
         if let Some(st) = state_of(e, menu)
@@ -587,9 +585,7 @@ fn take_in_declared(e: &Engine, menu: ObjectId) -> Result<bool, EngineError> {
 /// qml6 the declared items are the menu's from the start, so the index it
 /// is given counts them.
 fn declared_first(e: &Engine, menu: ObjectId) -> Result<(), EngineError> {
-    let complete = e
-        .flags(menu)
-        .is_some_and(|f| f.contains(ObjectFlags::COMPLETED));
+    let complete = is_complete(e, menu);
     if complete || !take_in_declared(e, menu)? {
         return Ok(());
     }
