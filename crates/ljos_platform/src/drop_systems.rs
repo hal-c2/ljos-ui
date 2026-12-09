@@ -77,9 +77,11 @@ pub mod appkit {
     /// The MIME type a pasteboard type is offered as. A type already
     /// written as a MIME type is itself, a uniform type identifier with
     /// no MIME type is offered by its own name, and `None` is a type
-    /// not offered: a dynamic one (`dyn.…`), which names no format a
-    /// program could ask for, and the old file-name list, which says
-    /// again what `public.file-url` says.
+    /// not offered: a dynamic one (`dyn.…`), which the shell asks the
+    /// system about instead, and the old names AppKit adds beside the
+    /// types a source writes (the file-name list, `Apple URL pasteboard
+    /// type`, `CorePasteboardFlavorType 0x…`, measured on macOS 27),
+    /// which say again what a uniform type says.
     pub fn mime_of(kind: &str) -> Option<&str> {
         Some(match kind {
             "public.file-url" | "public.url" => "text/uri-list",
@@ -99,6 +101,11 @@ pub mod appkit {
             "com.adobe.pdf" => "application/pdf",
             "NSFilenamesPboardType" => return None,
             _ if kind.starts_with("dyn.") => return None,
+            // No uniform type or MIME type has a space in it; the old
+            // names (`Apple URL pasteboard type`) do, and so do the
+            // Carbon flavours.
+            _ if kind.contains(char::is_whitespace) => return None,
+            _ if kind.starts_with("NS") && kind.ends_with("PboardType") => return None,
             _ => kind,
         })
     }
@@ -668,6 +675,10 @@ mod tests {
             "dyn.ah62d4rv4gu8y",
             "com.apple.webarchive",
             "application/x-color",
+            // The old names AppKit adds beside a link's `public.url`.
+            "Apple URL pasteboard type",
+            "CorePasteboardFlavorType 0x75726C20",
+            "NSURLPboardType",
         ];
         let mimes: Vec<&str> = offered.iter().filter_map(|t| appkit::mime_of(t)).collect();
         assert_eq!(
