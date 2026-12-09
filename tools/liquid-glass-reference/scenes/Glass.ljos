@@ -48,7 +48,7 @@ BackdropEffect {
     readonly property list<real> saturationCurve: darkMaterial ? straight : [0.08, 0.16, 0.4]
     readonly property list<real> fillCurve: darkMaterial ? [0.03, 0.06, 0.62] : [0.22, 0.42, 0.72]
     readonly property list<real> slopeCurve: darkMaterial ? [0.55, 1, 1] : [0.22, 0.41, 0.58]
-    readonly property list<real> clarityCurve: darkMaterial ? [0.25, 0.44, 0.68] : [0.25, 0.5, 0.81]
+    readonly property list<real> clarityCurve: darkMaterial ? [0.32, 0.58, 0.80] : [0.36, 0.63, 0.82]
     readonly property list<real> spillCurve: darkMaterial ? [0, 0, 0] : [1, 1, 1]
     readonly property list<real> blurCurve: darkMaterial ? [0.10, 0.42, 0.80] : straight
     // LiquidGlass.blurFor and clarityFor: a frost that grows with the

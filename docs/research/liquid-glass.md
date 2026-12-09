@@ -507,8 +507,8 @@ How these values change:
 
   | | saturation | fill | large slope, large knee | clarity, contrast fill | spill | blur |
   |---|---|---|---|---|---|---|
-  | light | 0.08, 0.16, 0.4 | 0.22, 0.42, 0.72 | 0.22, 0.41, 0.58 | 0.25, 0.5, 0.81 | 1, 1, 1 | a line |
-  | dark | a line | 0.03, 0.06, 0.62 | 0.55, 1, 1 | 0.25, 0.44, 0.68 | 0, 0, 0 | 0.10, 0.42, 0.80 |
+  | light | 0.08, 0.16, 0.4 | 0.22, 0.42, 0.72 | 0.22, 0.41, 0.58 | 0.36, 0.63, 0.82 | 1, 1, 1 | a line |
+  | dark | a line | 0.03, 0.06, 0.62 | 0.55, 1, 1 | 0.32, 0.58, 0.80 | 0, 0, 0 | 0.10, 0.42, 0.80 |
 
   Light glass gains Tinted's saturation slowly, most of it in the last
   quarter (refitted after Mac round 6, below); dark glass keeps Clear's fill and spill to three quarters and has
@@ -533,6 +533,15 @@ How these values change:
   large panel 186.5, 194.3, 201.6, 212.6, 223.2; the ramp's middle 1 to
   3 levels lower at 0.25 to 0.75 (Ljós 188, 197, 206 to 187, 194, 205,
   Apple 187, 195, 205).
+  Mac round 10 measured the sharp picture itself at 2x: over the
+  stripes, Apple's 24 and 44 tall glass keeps 0.67 / 0.39 / 0.14 of its
+  Clear stripe contrast at 0.25 / 0.5 / 0.75 (light 0.62 / 0.34 / 0.14),
+  where Ljós kept 0.77 / 0.57 / 0.23; the container's inside ΔE rose to
+  3.0 / 4.35 / 2.6 dark between ends of 1.7 and 1.5. The clarity curve
+  was refitted per stop on the container and sizes scenes: light
+  0.36, 0.63, 0.82, dark 0.32, 0.58, 0.80, a sharp minimum each (dark
+  container 4.35 to 1.65 at 0.5; light 2.35 to 1.66). DECISION: the dark
+  variants scene (140 x 100 glass) gives back 0.06 to 0.13 for it.
   Mac round 6 read light glass between the ends oversaturated: the
   colors scene's inside ΔE 6.12 / 5.96 / 3.43 at 0.25 / 0.5 / 0.75. Over
   the #66cc66 and #66cccc bars (beyond the spill and the lens) Ljós kept

@@ -319,7 +319,7 @@ QtObject {
         contrast: [0.388, 0],
         curves: {
             saturation: [0.08, 0.16, 0.4], fill: [0.22, 0.42, 0.72], slope: [0.22, 0.41, 0.58],
-            clarity: [0.25, 0.5, 0.81], spill: [1, 1, 1], blur: [0.25, 0.5, 0.75]
+            clarity: [0.36, 0.63, 0.82], spill: [1, 1, 1], blur: [0.25, 0.5, 0.75]
         }
     })
     readonly property var darkLook: ({
@@ -329,7 +329,7 @@ QtObject {
         contrast: [0.182, 0],
         curves: {
             saturation: [0.25, 0.5, 0.75], fill: [0.03, 0.06, 0.62], slope: [0.55, 1, 1],
-            clarity: [0.25, 0.44, 0.68], spill: [0, 0, 0], blur: [0.10, 0.42, 0.80]
+            clarity: [0.32, 0.58, 0.80], spill: [0, 0, 0], blur: [0.10, 0.42, 0.80]
         }
     })
     // How far a glass this size is from the small material (0) to the
