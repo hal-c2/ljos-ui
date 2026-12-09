@@ -14,3 +14,4 @@ dependencyResolutionManagement {
 }
 rootProject.name = "@LIB_NAME@"
 include(":app")
+@OWN_INCLUDE@

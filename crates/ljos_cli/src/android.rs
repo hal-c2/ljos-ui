@@ -10,7 +10,7 @@
 //! | Step | What runs |
 //! |---|---|
 //! | the library | `cargo ndk -t <abi> -P 26 build --lib -p <package>`, each ABI, then its `lib<name>.so` alone, stripped with the NDK's `llvm-strip`, into `<project>/app/src/main/jniLibs/<abi>/`; cargo's own file keeps its symbols for symbolication |
-//! | the project | the template, filled, in `<target>/android/<package>/` |
+//! | the project | the template, filled from the package and its `[package.metadata.ljos.android]` (`android/README.md`), in `<target>/android/<package>/` |
 //! | the package | `gradle -p <project> assembleDebug` (or `assembleRelease`), on `JAVA_HOME`'s JDK |
 //! | `run` | `adb install -r <apk>`, then `adb shell am start -n <id>/dev.ljos.LjosActivity` |
 //! | `run --mcp=<caps>` | the library built with `ljos/mcp`, a debug package, and `am start -S … --es dev.ljos.MCP <caps>`: the activity hands the capabilities to the application as `LJOS_MCP`, with its files directory as `LJOS_MCP_DIR` |
@@ -113,6 +113,13 @@ const TEMPLATE: [(&str, &str); 14] = [
     ),
     ("README.md", include_str!("../../../android/README.md")),
 ];
+
+/// The build script of the application's own sources, written only for a
+/// package that names a directory of them ([`Own`]).
+const OWN_TEMPLATE: (&str, &str) = (
+    "own/build.gradle.kts",
+    include_str!("../../../android/own/build.gradle.kts"),
+);
 
 #[derive(Subcommand)]
 pub enum AndroidCommand {
@@ -696,6 +703,36 @@ struct Fill {
     lib_name: String,
     /// The permissions the manifest declares, by Android's whole names.
     permissions: Vec<String>,
+    /// The package's `versionCode` and `versionName`.
+    version: Version,
+    /// The schemes of the links that open the application.
+    schemes: Vec<String>,
+    /// The application's own sources, if its package names them.
+    own: Option<Own>,
+}
+
+/// What a package is to the system's store and updates.
+#[derive(Clone, Debug, PartialEq)]
+struct Version {
+    /// Which of two packages is newer; an update must raise it.
+    code: u32,
+    /// What the user is shown.
+    name: String,
+}
+
+/// The application's own Java, manifest entries and resources:
+/// `[package.metadata.ljos.android] dir`, a library of the project the
+/// template's application depends on, so Gradle merges its manifest into
+/// the template's.
+#[derive(Clone, Debug, PartialEq)]
+struct Own {
+    /// The directory, whole: `AndroidManifest.xml`, `src/` and `res/` in it.
+    dir: PathBuf,
+    /// The library's namespace, its `R`'s package, when the package names
+    /// one.
+    namespace: Option<String>,
+    /// What its Java uses, as Gradle names a library (`group:name:version`).
+    dependencies: Vec<String>,
 }
 
 impl Fill {
@@ -705,11 +742,212 @@ impl Fill {
             .iter()
             .map(|p| format!("    <uses-permission android:name=\"{}\" />\n", xml_text(p)))
             .collect();
+        let links: String = self
+            .schemes
+            .iter()
+            .map(|scheme| {
+                format!(
+                    concat!(
+                        "            <intent-filter>\n",
+                        "                <action android:name=\"android.intent.action.VIEW\" />\n",
+                        "                <category android:name=\"android.intent.category.DEFAULT\" />\n",
+                        "                <category android:name=\"android.intent.category.BROWSABLE\" />\n",
+                        "                <data android:scheme=\"{}\" />\n",
+                        "            </intent-filter>\n",
+                    ),
+                    xml_text(scheme)
+                )
+            })
+            .collect();
+        let (include, dependency) = if self.own.is_some() {
+            (
+                "include(\":own\")\n",
+                "    implementation(project(\":own\"))\n",
+            )
+        } else {
+            ("", "")
+        };
         text.replace("@APPLICATION_ID@", &self.application_id)
             .replace("@LABEL@", &xml_text(&self.label))
             .replace("@LIB_NAME@", &self.lib_name)
             .replace("    @PERMISSIONS@\n", &declared)
+            .replace("@VERSION_CODE@", &self.version.code.to_string())
+            .replace("@VERSION_NAME@", &kotlin_text(&self.version.name))
+            .replace("            @LINKS@\n", &links)
+            .replace("@OWN_INCLUDE@\n", include)
+            .replace("@OWN_DEPENDENCY@\n", dependency)
     }
+
+    /// The own library's build script, for a package that names its own
+    /// sources.
+    fn apply_own(&self, text: &str) -> Option<String> {
+        let own = self.own.as_ref()?;
+        let path = |p: PathBuf| kotlin_text(&p.to_string_lossy());
+        let mut sources = String::new();
+        // A library may have no manifest of its own; one named that is not
+        // there stops Gradle.
+        let manifest = own.dir.join("AndroidManifest.xml");
+        if manifest.is_file() {
+            sources += &format!("        manifest.srcFile(\"{}\")\n", path(manifest));
+        }
+        sources += &format!("        java.srcDirs(\"{}\")\n", path(own.dir.join("src")));
+        sources += &format!("        res.srcDirs(\"{}\")\n", path(own.dir.join("res")));
+        let dependencies: String = own
+            .dependencies
+            .iter()
+            .map(|d| format!("    implementation(\"{}\")\n", kotlin_text(d)))
+            .collect();
+        let namespace = own
+            .namespace
+            .clone()
+            .unwrap_or_else(|| format!("{}.own", self.application_id));
+        Some(
+            text.replace("@OWN_NAMESPACE@", &namespace)
+                .replace("@OWN_SOURCES@\n", &sources)
+                .replace("@OWN_DEPENDENCIES@\n", &dependencies),
+        )
+    }
+}
+
+/// `text` as it may stand in a Kotlin string: Gradle's build scripts
+/// would otherwise read a `$` as a template.
+fn kotlin_text(text: &str) -> String {
+    text.replace('\\', "\\\\")
+        .replace('"', "\\\"")
+        .replace('$', "\\$")
+}
+
+/// The list of strings `[package.metadata.ljos.android] <key>` holds,
+/// empty when it is not there.
+fn listed(metadata: &serde_json::Value, key: &str) -> anyhow::Result<Vec<String>> {
+    let listed = &metadata["ljos"]["android"][key];
+    if listed.is_null() {
+        return Ok(Vec::new());
+    }
+    let not_a_list = || format!("[package.metadata.ljos.android] {key} is a list of strings");
+    listed
+        .as_array()
+        .with_context(not_a_list)?
+        .iter()
+        .map(|v| v.as_str().map(str::to_owned).with_context(not_a_list))
+        .collect()
+}
+
+/// Whether `name` is a name as Java's packages and Android's permissions
+/// are written: dotted parts, each a letter or `_` and then letters, digits
+/// and `_`.
+fn dotted_name(name: &str) -> bool {
+    !name.is_empty()
+        && name.split('.').all(|part| {
+            part.starts_with(|c: char| c.is_ascii_alphabetic() || c == '_')
+                && part.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')
+        })
+}
+
+/// The schemes of the links that open the application, as
+/// `[package.metadata.ljos.android] schemes` names them: Android matches a
+/// scheme as it is written, and a link's scheme is lower case (RFC 3986).
+fn declared_schemes(metadata: &serde_json::Value) -> anyhow::Result<Vec<String>> {
+    let mut out: Vec<String> = Vec::new();
+    for scheme in listed(metadata, "schemes")? {
+        let valid = scheme.starts_with(|c: char| c.is_ascii_lowercase())
+            && scheme
+                .chars()
+                .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || "+-.".contains(c));
+        if !valid {
+            bail!(
+                "{scheme:?} is not the scheme of a link: a lower-case letter, then lower-case letters, digits, `+`, `-` and `.`"
+            );
+        }
+        if !out.contains(&scheme) {
+            out.push(scheme);
+        }
+    }
+    Ok(out)
+}
+
+/// The application's own sources, if `[package.metadata.ljos.android]
+/// dir` names them, relative to the package's directory `package_dir`.
+fn own_sources(metadata: &serde_json::Value, package_dir: &Path) -> anyhow::Result<Option<Own>> {
+    let android = &metadata["ljos"]["android"];
+    let dir = match &android["dir"] {
+        serde_json::Value::Null => return Ok(None),
+        serde_json::Value::String(dir) => package_dir.join(dir),
+        _ => bail!("[package.metadata.ljos.android] dir is a directory's path"),
+    };
+    if !dir.is_dir() {
+        bail!(
+            "[package.metadata.ljos.android] dir: {} is not a directory",
+            dir.display()
+        );
+    }
+    let dir = std::fs::canonicalize(&dir).with_context(|| format!("reading {}", dir.display()))?;
+    let namespace = match &android["namespace"] {
+        serde_json::Value::Null => None,
+        serde_json::Value::String(ns) if dotted_name(ns) => Some(ns.clone()),
+        other => {
+            bail!("[package.metadata.ljos.android] namespace: {other} is not a Java package's name")
+        }
+    };
+    let dependencies = listed(metadata, "dependencies")?;
+    if let Some(bad) = dependencies.iter().find(|d| {
+        !d.contains(':')
+            || !d
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric() || "._-:+@".contains(c))
+    }) {
+        bail!("{bad:?} is not a library as Gradle names one (group:name:version)");
+    }
+    Ok(Some(Own {
+        dir,
+        namespace,
+        dependencies,
+    }))
+}
+
+/// The package's version on the phone: `versionName` is its version, and
+/// `versionCode` `[package.metadata.ljos.android] version_code` or else
+/// MAJOR·1 000 000 + MINOR·1 000 + PATCH, which rises with each release as
+/// long as MINOR and PATCH stay below 1 000.
+fn version(metadata: &serde_json::Value, version: &str) -> anyhow::Result<Version> {
+    // The largest code Google Play takes.
+    const MAX: u64 = 2_100_000_000;
+    let code = match &metadata["ljos"]["android"]["version_code"] {
+        serde_json::Value::Null => {
+            let core = version.split(['-', '+']).next().unwrap_or_default();
+            let parts: Vec<u64> = core
+                .split('.')
+                .map(str::parse)
+                .collect::<Result<_, _>>()
+                .with_context(|| format!("the version {version:?} is not MAJOR.MINOR.PATCH"))?;
+            let [major, minor, patch] = parts[..] else {
+                bail!("the version {version:?} is not MAJOR.MINOR.PATCH");
+            };
+            if minor >= 1000 || patch >= 1000 {
+                bail!(
+                    "the version {version:?} has no versionCode of its own: set [package.metadata.ljos.android] version_code"
+                );
+            }
+            // A versionCode is at least 1.
+            (major * 1_000_000 + minor * 1_000 + patch).max(1)
+        }
+        given => given
+            .as_u64()
+            .filter(|c| (1..=MAX).contains(c))
+            .with_context(|| {
+                format!(
+                    "[package.metadata.ljos.android] version_code is a whole number from 1 to {MAX}"
+                )
+            })?,
+    };
+    let code = u32::try_from(code)
+        .ok()
+        .filter(|c| u64::from(*c) <= MAX)
+        .with_context(|| format!("the version {version:?} makes a versionCode above {MAX}: set [package.metadata.ljos.android] version_code"))?;
+    Ok(Version {
+        code,
+        name: version.to_owned(),
+    })
 }
 
 /// The permissions a package declares as `[package.metadata.ljos.android]
@@ -718,24 +956,9 @@ impl Fill {
 /// permission the manifest does not declare the system denies without
 /// asking.
 fn declared_permissions(metadata: &serde_json::Value) -> anyhow::Result<Vec<String>> {
-    let listed = &metadata["ljos"]["android"]["permissions"];
-    if listed.is_null() {
-        return Ok(Vec::new());
-    }
-    let listed = listed
-        .as_array()
-        .context("[package.metadata.ljos.android] permissions is a list of names")?;
     let mut out: Vec<String> = Vec::new();
-    for name in listed {
-        let name = name
-            .as_str()
-            .context("[package.metadata.ljos.android] permissions is a list of names")?;
-        let named = !name.is_empty()
-            && name.split('.').all(|part| {
-                part.starts_with(|c: char| c.is_ascii_alphabetic() || c == '_')
-                    && part.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')
-            });
-        if !named {
+    for name in listed(metadata, "permissions")? {
+        if !dotted_name(&name) {
             bail!("{name:?} is not the name of an Android permission");
         }
         let whole = if name.contains('.') {
@@ -787,6 +1010,9 @@ struct Package {
     lib: String,
     target_dir: PathBuf,
     permissions: Vec<String>,
+    version: Version,
+    schemes: Vec<String>,
+    own: Option<Own>,
 }
 
 fn package(dir: &Path) -> anyhow::Result<Package> {
@@ -836,13 +1062,22 @@ fn package(dir: &Path) -> anyhow::Result<Package> {
             format!("{name} has no cdylib library for the activity to load ([lib] crate-type)")
         })?;
     let target_dir = PathBuf::from(meta["target_directory"].as_str().unwrap_or("target"));
-    let permissions = declared_permissions(&found["metadata"])
-        .with_context(|| format!("the metadata of {name}"))?;
+    let metadata = &found["metadata"];
+    let of = || format!("the metadata of {name}");
+    let permissions = declared_permissions(metadata).with_context(of)?;
+    let version =
+        version(metadata, found["version"].as_str().unwrap_or("0.1.0")).with_context(of)?;
+    let schemes = declared_schemes(metadata).with_context(of)?;
+    let package_dir = manifest.parent().unwrap_or(dir);
+    let own = own_sources(metadata, package_dir).with_context(of)?;
     Ok(Package {
         name,
         lib,
         target_dir,
         permissions,
+        version,
+        schemes,
+        own,
     })
 }
 
@@ -871,6 +1106,9 @@ impl Build {
             label: self.label.clone().unwrap_or_else(|| package.name.clone()),
             lib_name: package.lib.clone(),
             permissions: package.permissions.clone(),
+            version: package.version.clone(),
+            schemes: package.schemes.clone(),
+            own: package.own.clone(),
         };
         let project = package.target_dir.join("android").join(&package.name);
         write_project(&project, &fill)?;
@@ -1074,11 +1312,24 @@ fn write_project(project: &Path, fill: &Fill) -> anyhow::Result<()> {
         if let Some(dir) = to.parent() {
             std::fs::create_dir_all(dir).with_context(|| format!("making {}", dir.display()))?;
         }
-        let text = fill.apply(text);
-        // Unchanged files keep their time, so Gradle has nothing to redo.
-        if std::fs::read_to_string(&to).ok().as_deref() != Some(text.as_str()) {
-            std::fs::write(&to, text).with_context(|| format!("writing {}", to.display()))?;
+        write_changed(&to, &fill.apply(text))?;
+    }
+    let (path, text) = OWN_TEMPLATE;
+    if let Some(text) = fill.apply_own(text) {
+        let to = project.join(path);
+        if let Some(dir) = to.parent() {
+            std::fs::create_dir_all(dir).with_context(|| format!("making {}", dir.display()))?;
         }
+        write_changed(&to, &text)?;
+    }
+    Ok(())
+}
+
+/// Writes `text` to `to` unless it holds it already: unchanged files keep
+/// their time, so Gradle has nothing to redo.
+fn write_changed(to: &Path, text: &str) -> anyhow::Result<()> {
+    if std::fs::read_to_string(to).ok().as_deref() != Some(text) {
+        std::fs::write(to, text).with_context(|| format!("writing {}", to.display()))?;
     }
     Ok(())
 }
@@ -1146,6 +1397,12 @@ mod tests {
             label: String::from("Hello & \"you\""),
             lib_name: String::from("ljos_example_android_hello"),
             permissions: vec![String::from("android.permission.CAMERA")],
+            version: Version {
+                code: 1_002_003,
+                name: String::from("1.2.3"),
+            },
+            schemes: Vec::new(),
+            own: None,
         }
     }
 
@@ -1164,6 +1421,9 @@ mod tests {
             lib: String::from("app"),
             target_dir: dir.path().join("target"),
             permissions: Vec::new(),
+            version: fill().version,
+            schemes: Vec::new(),
+            own: None,
         };
         let jni = dir.path().join("jniLibs");
         copy_library(&package, "arm64-v8a", "debug", &jni, None).unwrap();
@@ -1209,6 +1469,9 @@ mod tests {
             lib: String::from("app"),
             target_dir: dir.path().join("target"),
             permissions: Vec::new(),
+            version: fill().version,
+            schemes: Vec::new(),
+            own: None,
         };
         let jni = dir.path().join("jniLibs");
         copy_library(&package, "x86_64", "release", &jni, Some(&strip)).unwrap();
@@ -1293,15 +1556,205 @@ mod tests {
         keep_only_abis(&dir.path().join("none"), &["x86_64"]).unwrap();
     }
 
+    /// A fill with the application's own sources in `dir`.
+    fn fill_with_own(dir: &Path) -> Fill {
+        Fill {
+            schemes: vec![String::from("hello")],
+            own: Some(Own {
+                dir: dir.to_owned(),
+                namespace: None,
+                dependencies: vec![String::from("org.example:push:1.0")],
+            }),
+            ..fill()
+        }
+    }
+
+    /// The template's file at `path`, filled by `fill`.
+    fn filled(fill: &Fill, path: &str) -> String {
+        TEMPLATE
+            .iter()
+            .find(|(p, _)| *p == path)
+            .map(|(_, t)| fill.apply(t))
+            .unwrap()
+    }
+
     #[test]
     fn the_filled_template_has_no_placeholder_left() {
-        for (path, text) in TEMPLATE {
-            let filled = fill().apply(text);
-            assert!(!filled.contains("@APPLICATION_ID@"), "{path}");
-            assert!(!filled.contains("@LABEL@"), "{path}");
-            assert!(!filled.contains("@LIB_NAME@"), "{path}");
-            assert!(!filled.contains("@PERMISSIONS@"), "{path}");
+        let dir = tempfile::tempdir().unwrap();
+        let placeholder = |text: &str| {
+            text.split('@')
+                .skip(1)
+                .step_by(2)
+                .find(|p| !p.is_empty() && p.chars().all(|c| c.is_ascii_uppercase() || c == '_'))
+                .map(str::to_owned)
+        };
+        for fill in [fill(), fill_with_own(dir.path())] {
+            for (path, text) in TEMPLATE {
+                assert_eq!(placeholder(&fill.apply(text)), None, "{path}");
+            }
+            if let Some(own) = fill.apply_own(OWN_TEMPLATE.1) {
+                assert_eq!(placeholder(&own), None, "{}", OWN_TEMPLATE.0);
+            }
         }
+    }
+
+    #[test]
+    fn the_activity_takes_a_view_of_each_scheme_the_package_names() {
+        let path = "app/src/main/AndroidManifest.xml";
+        let manifest = filled(
+            &Fill {
+                schemes: vec![String::from("hello"), String::from("hello+x")],
+                ..fill()
+            },
+            path,
+        );
+        let activity =
+            &manifest[manifest.find("<activity").unwrap()..manifest.find("</activity>").unwrap()];
+        for scheme in ["hello", "hello+x"] {
+            let data = format!("<data android:scheme=\"{scheme}\" />");
+            let at = activity
+                .find(&data)
+                .unwrap_or_else(|| panic!("{scheme}: {activity}"));
+            let filter = &activity[activity[..at].rfind("<intent-filter>").unwrap()..at];
+            assert!(filter.contains("android.intent.action.VIEW"), "{filter}");
+            assert!(
+                filter.contains("android.intent.category.BROWSABLE"),
+                "{filter}"
+            );
+            assert!(
+                filter.contains("android.intent.category.DEFAULT"),
+                "{filter}"
+            );
+        }
+        assert!(!filled(&fill(), path).contains("android.intent.action.VIEW"));
+    }
+
+    #[test]
+    fn a_package_names_the_schemes_of_its_links() {
+        let meta =
+            serde_json::json!({"ljos": {"android": {"schemes": ["hal", "a1+b-c.d", "hal"]}}});
+        assert_eq!(declared_schemes(&meta).unwrap(), ["hal", "a1+b-c.d"]);
+        assert!(
+            declared_schemes(&serde_json::Value::Null)
+                .unwrap()
+                .is_empty()
+        );
+        for bad in ["Hal", "1hal", "", "ha l", "hal:", "h\"/>"] {
+            let meta = serde_json::json!({"ljos": {"android": {"schemes": [bad]}}});
+            assert!(declared_schemes(&meta).is_err(), "{bad:?}");
+        }
+    }
+
+    #[test]
+    fn the_package_is_versioned_as_its_crate() {
+        let none = serde_json::Value::Null;
+        let v = |m: &serde_json::Value, s: &str| version(m, s).map(|v| (v.code, v.name));
+        assert_eq!(
+            v(&none, "1.2.3").unwrap(),
+            (1_002_003, String::from("1.2.3"))
+        );
+        assert_eq!(v(&none, "0.4.0-beta.1+abc").unwrap().0, 4_000);
+        // A versionCode is at least 1.
+        assert_eq!(v(&none, "0.0.0").unwrap().0, 1);
+        let given = serde_json::json!({"ljos": {"android": {"version_code": 42}}});
+        assert_eq!(v(&given, "1.2.3").unwrap(), (42, String::from("1.2.3")));
+        assert!(v(&none, "1.1000.0").is_err());
+        assert!(v(&none, "2101.0.0").is_err());
+        for bad in [
+            serde_json::json!(0),
+            serde_json::json!("7"),
+            serde_json::json!(2_100_000_001_u64),
+        ] {
+            let meta = serde_json::json!({"ljos": {"android": {"version_code": bad}}});
+            assert!(v(&meta, "1.0.0").is_err(), "{meta}");
+        }
+        let app = filled(&fill(), "app/build.gradle.kts");
+        assert!(app.contains("versionCode = 1002003\n"), "{app}");
+        assert!(app.contains("versionName = \"1.2.3\"\n"), "{app}");
+    }
+
+    #[test]
+    fn the_applications_own_sources_are_a_library_it_depends_on() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join("AndroidManifest.xml"), "<manifest/>").unwrap();
+        let with = fill_with_own(dir.path());
+        assert!(
+            filled(&with, "settings.gradle.kts").contains("include(\":app\")\ninclude(\":own\")\n")
+        );
+        assert!(
+            filled(&with, "app/build.gradle.kts")
+                .contains("    implementation(project(\":own\"))\n")
+        );
+        let own = with.apply_own(OWN_TEMPLATE.1).unwrap();
+        let at = |p: &str| kotlin_text(&dir.path().join(p).to_string_lossy());
+        assert!(own.contains("namespace = \"dev.ljos.hello.own\""), "{own}");
+        assert!(
+            own.contains(&format!(
+                "manifest.srcFile(\"{}\")",
+                at("AndroidManifest.xml")
+            )),
+            "{own}"
+        );
+        assert!(
+            own.contains(&format!("java.srcDirs(\"{}\")", at("src"))),
+            "{own}"
+        );
+        assert!(
+            own.contains(&format!("res.srcDirs(\"{}\")", at("res"))),
+            "{own}"
+        );
+        assert!(
+            own.contains("    implementation(\"org.example:push:1.0\")\n"),
+            "{own}"
+        );
+
+        let without = fill();
+        assert!(without.apply_own(OWN_TEMPLATE.1).is_none());
+        assert!(!filled(&without, "settings.gradle.kts").contains(":own"));
+        assert!(!filled(&without, "app/build.gradle.kts").contains(":own"));
+    }
+
+    #[test]
+    fn a_library_without_a_manifest_names_none() {
+        let dir = tempfile::tempdir().unwrap();
+        let own = fill_with_own(dir.path()).apply_own(OWN_TEMPLATE.1).unwrap();
+        assert!(!own.contains("manifest.srcFile"), "{own}");
+    }
+
+    #[test]
+    fn a_package_names_its_own_sources_beside_it() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::create_dir(dir.path().join("android")).unwrap();
+        let meta = serde_json::json!({"ljos": {"android": {
+            "dir": "android", "namespace": "org.example.app",
+            "dependencies": ["org.example:push:1.0"]
+        }}});
+        let own = own_sources(&meta, dir.path()).unwrap().unwrap();
+        assert_eq!(
+            own.dir,
+            std::fs::canonicalize(dir.path().join("android")).unwrap()
+        );
+        assert_eq!(own.namespace.as_deref(), Some("org.example.app"));
+        assert_eq!(own.dependencies, ["org.example:push:1.0"]);
+        assert_eq!(
+            own_sources(&serde_json::Value::Null, dir.path()).unwrap(),
+            None
+        );
+        for bad in [
+            serde_json::json!({"dir": "missing"}),
+            serde_json::json!({"dir": 3}),
+            serde_json::json!({"dir": "android", "namespace": "org.example.1app"}),
+            serde_json::json!({"dir": "android", "dependencies": ["push"]}),
+            serde_json::json!({"dir": "android", "dependencies": ["a:b:\")\nevil(\""]}),
+        ] {
+            let meta = serde_json::json!({"ljos": {"android": bad}});
+            assert!(own_sources(&meta, dir.path()).is_err(), "{meta}");
+        }
+    }
+
+    #[test]
+    fn a_path_in_a_build_script_is_taken_as_written() {
+        assert_eq!(kotlin_text(r#"C:\a "b" $c"#), r#"C:\\a \"b\" \$c"#);
     }
 
     #[test]
