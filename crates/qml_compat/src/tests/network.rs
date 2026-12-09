@@ -182,3 +182,59 @@ fn an_open_whose_arguments_sit_on_lines_of_their_own_is_gathered_and_keeps_its_l
         "{text}"
     );
 }
+
+/// `QtNetwork`'s `NetworkInformation` and `QtWebSockets`' socket are both
+/// `Ljos.Net`'s under their own names: one import of it, on the last of
+/// their lines, and nothing of the file changes.
+#[test]
+fn a_file_of_the_network_lowers_to_ljos_net_with_its_types_as_they_are() {
+    let body = "Item {\n\
+    property bool online: NetworkInformation.reachability === NetworkInformation.Reachability.Online\n\
+    WebSocket { url: \"ws://localhost:1\"; active: online }\n\
+}\n";
+    assert_eq!(
+        lowered(&format!(
+            "import QtQuick\nimport QtNetwork\nimport QtWebSockets\n{body}"
+        )),
+        format!("pragma Scripts: JavaScript; import Ljos.Ui\n\nimport Ljos.Net\n{body}")
+    );
+    assert_eq!(
+        lowered("import QtQuick\nimport QtWebSockets as W\nItem { W.WebSocket { } }\n"),
+        lowered("import QtQuick\nimport QtWebSockets\nItem { WebSocket { } }\n")
+    );
+}
+
+/// Every type of `QtNetwork` and `QtWebSockets` the table describes is
+/// `Ljos.Net`'s, or keeps a file that names one.
+#[test]
+fn a_type_of_the_network_ljos_net_has_not_keeps_the_file() {
+    let net = qt_types::module(NET).expect("Ljos.Net is described");
+    for (uri, made) in [("QtNetwork", false), ("QtWebSockets", true)] {
+        let types = qt_types::native_types(uri).expect("the module is described");
+        assert!(!types.is_empty(), "{uri}");
+        for name in types {
+            let source = if made {
+                format!("import QtQuick\nimport {uri}\nItem {{ {name} {{ }} }}\n")
+            } else {
+                format!("import QtQuick\nimport {uri}\nItem {{ property var a: {name} }}\n")
+            };
+            match (net.type_named(name).is_some(), lower(&source, &no_locals)) {
+                (true, Outcome::Lowered(_)) => {}
+                (false, Outcome::Kept(kept)) => {
+                    assert_eq!(kept.to_string(), format!("`{name}` is not in {NET} yet"));
+                }
+                (has, other) => panic!("{uri} {name} (in Ljos.Net: {has}): {other:?}"),
+            }
+        }
+    }
+}
+
+/// The checker's error for a `.ljos` file that imports either names the
+/// module that takes its place.
+#[test]
+fn ljos_net_takes_the_place_of_qt_network_and_qt_web_sockets() {
+    for uri in ["QtNetwork", "QtWebSockets"] {
+        assert_eq!(crate::ljos_module_for(uri), Some(NET), "{uri}");
+        assert_eq!(crate::ljos_module_as_is(uri), Some(NET), "{uri}");
+    }
+}

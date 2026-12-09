@@ -544,6 +544,71 @@ Feature: Qt's QML lowered to Ljós's API
       When the author runs "ljos check media"
       Then the command exits with status 0
 
+    @ljos-only @headless
+    Scenario: QtNetwork and QtWebSockets are lowered to Ljos.Net, on one line
+      Given the file "net/Main.qml":
+        """qml
+        import QtQuick
+        import QtNetwork
+        import QtWebSockets
+        Item {
+          property bool online: NetworkInformation.reachability === NetworkInformation.Reachability.Online
+          WebSocket { url: "ws://localhost:1"; active: online }
+        }
+        """
+      When the author runs "ljos migrate --write net"
+      Then the command prints:
+        """
+        lowered net/Main.qml (3 edits)
+        renamed net/Main.qml to Main.ljos; files outside . were not looked in
+        1 files, 1 lowered, 0 kept
+        """
+      And the file "net/Main.ljos" is:
+        """ljos
+        import Ljos.Ui
+        import Ljos.Net
+        Item {
+          property bool online: NetworkInformation.reachability === NetworkInformation.Reachability.Online
+          WebSocket { url: "ws://localhost:1"; active: online }
+        }
+        """
+      When the author runs "ljos check net"
+      Then the command exits with status 0
+
+    # A sensor's `reading` is typed as the base SensorReading for now
+    # (#1167), so reading its `x` keeps the scripts JavaScript.
+    @ljos-only @headless
+    Scenario: QtSensors is lowered to Ljos.Sensors
+      Given the file "sensors/Main.qml":
+        """qml
+        import QtQuick
+        import QtSensors
+        Item {
+          property real tilt: acc.reading ? acc.reading.x : 0
+          Accelerometer { id: acc; active: true }
+        }
+        """
+      When the author runs "ljos migrate --write sensors"
+      Then the command prints:
+        """
+        lowered sensors/Main.qml (2 edits)
+        scripts of sensors/Main.qml stay JavaScript: typed, ljos check finds 2
+        renamed sensors/Main.qml to Main.ljos; files outside . were not looked in
+        1 files, 1 lowered, 0 kept
+        """
+      And the file "sensors/Main.ljos" is:
+        """ljos
+        pragma Scripts: JavaScript
+        import Ljos.Ui
+        import Ljos.Sensors
+        Item {
+          property real tilt: acc.reading ? acc.reading.x : 0
+          Accelerometer { id: acc; active: true }
+        }
+        """
+      When the author runs "ljos check sensors"
+      Then the command exits with status 0
+
   Rule: A module of Qt's imported under a name is lowered as imported without it
 
     # Ljós's import under a name holds one module, and Qt's `QtQuick` is Ljos.Ui, Ljos.Core and

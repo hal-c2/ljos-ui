@@ -1399,6 +1399,28 @@ mod tests {
         ));
     }
 
+    /// The socket and the sensors are `Ljos.Net`'s and `Ljos.Sensors`', as
+    /// the player is `Ljos.Media`'s.
+    #[test]
+    fn a_socket_or_sensors_import_in_ljos_api_is_ljos_s_own_module() {
+        for (qt, ljos, ty) in [
+            ("QtWebSockets", "Ljos.Net", "WebSocket"),
+            ("QtSensors", "Ljos.Sensors", "Accelerometer"),
+        ] {
+            assert_eq!(
+                qt_imports(
+                    &format!("import Ljos.Ui\nimport {qt}\nItem {{ {ty} {{ }} }}\n"),
+                    &qml_compat::no_locals
+                ),
+                QtImports::Lowered {
+                    text: format!("import Ljos.Ui\nimport {ljos}\nItem {{ {ty} {{ }} }}\n"),
+                    edits: 1
+                },
+                "{qt}"
+            );
+        }
+    }
+
     /// `import QtQuick as Q` in a file in Ljós's API goes where each
     /// `Q.Name` is Qt's type in Ljós's API, and says the type it lacks
     /// where one is not (docs/DIALECT.md §6).
