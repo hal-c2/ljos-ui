@@ -600,7 +600,7 @@ mkdir -p "$real/desktop/part"
 printf 'Feature: desktop\n  @desktop\n  Scenario: one\n    Given a step\n' >"$real/desktop/part/desktop.feature"
 desktop_run() {
   PATH="$nosway" CARGO_TARGET_DIR="$real/desktop-target" LJOS_BDD_FEATURES_BIN="$real/ledger" \
-    bash mise-tasks/features/run --input "$real/desktop" "$@" 2>&1
+    bash mise-tasks/features/run --input "$real/desktop" 2>&1
 }
 if PATH="$nosway" command -v sway >/dev/null; then
   bad "the PATH without sway still has a sway" "$(PATH="$nosway" command -v sway)"
@@ -613,7 +613,7 @@ elif case "$out" in *"features: the @desktop scenarios cannot run, as the deskto
 else
   bad "features:desktop with no sandbox failed, but not saying why" "$out"
 fi
-if out="$(LJOS_FEATURES_DESKTOP_REQUIRED= desktop_run)"; then
+if out="$(LJOS_FEATURES_DESKTOP_REQUIRED=0 desktop_run)"; then
   case "$out" in
     *"ledger: 1 scenarios"*) ok "features:run with no sandbox still runs the ledger, which skips the @desktop scenarios" ;;
     *) bad "features:run with no sandbox passed, but not through the ledger" "$out" ;;
