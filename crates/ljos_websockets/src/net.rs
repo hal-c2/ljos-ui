@@ -29,6 +29,8 @@ use tokio_tungstenite::tungstenite::handshake::client::Response;
 use tokio_tungstenite::tungstenite::http::HeaderValue;
 use tokio_tungstenite::tungstenite::{self, Message};
 
+use crate::Network;
+
 /// How long a closing connection may take to finish: what it was writing,
 /// its close frame and the other end's answer, before it is let go.
 const CLOSE_WAIT: Duration = Duration::from_secs(2);
@@ -167,20 +169,35 @@ fn runtime() -> &'static Handle {
     })
 }
 
+/// Why a socket of an application without network access did not open:
+/// the words a fetch's `NoNetwork` says, for a connection.
+fn no_network(url: &str) -> String {
+    format!(
+        "this application cannot connect to {}: it has no network access",
+        ljos_engine::diagnostic_url(url)
+    )
+}
+
 /// Opens a connection to `url` (ws:// or wss://), asking the server for
-/// one of `protocols`, whose news `deliver` gets on the Engine thread
-/// `inbox` belongs to.
+/// one of `protocols`, unless `network` says there is none, whose news
+/// `deliver` gets on the Engine thread `inbox` belongs to.
 pub(crate) fn connect(
     url: String,
     protocols: Vec<String>,
+    network: Network,
     inbox: UiHandle<Job>,
     deliver: Deliver,
 ) -> Connection {
     let (out, queue) = outbox();
     let task = runtime().spawn(async move {
-        let end = run(&url, &protocols, queue, &inbox, &deliver)
-            .await
-            .unwrap_or_else(Event::Failed);
+        // Failed on the connection's thread all the same, so that the
+        // application hears it as it hears any connection fail: after it
+        // was told the socket is connecting.
+        let end = match network {
+            Network::Real => run(&url, &protocols, queue, &inbox, &deliver).await,
+            Network::None => Err(no_network(&url)),
+        }
+        .unwrap_or_else(Event::Failed);
         tell(&inbox, &deliver, end).await;
     });
     Connection {
