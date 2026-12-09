@@ -30,7 +30,11 @@ fn x11_client(w: &mut LjosWorld) -> StepResult {
     w.each(|b| b.probes()?.be_x11_client())
 }
 
-#[given(regex = r"^the X server's compositing manager (announces|stops announcing) KDE's blur$")]
+#[given("the X server's compositing manager has announced KDE's blur")]
+fn x11_has_announced_blur(w: &mut LjosWorld) -> StepResult {
+    w.each(|b| b.probes()?.announce_kde_blur(true))
+}
+
 #[when(regex = r"^the X server's compositing manager (announces|stops announcing) KDE's blur$")]
 fn x11_announces_blur(w: &mut LjosWorld, which: String) -> StepResult {
     let on = which == "announces";

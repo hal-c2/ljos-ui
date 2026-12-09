@@ -271,7 +271,7 @@ Feature: A window asks for a backdrop
     @desktop
     Scenario: A window that listens to its compositor sleeps
       Given the application is a client of an X server
-      And the X server's compositing manager announces KDE's blur
+      And the X server's compositing manager has announced KDE's blur
       And the QML:
         """qml
         import QtQuick
