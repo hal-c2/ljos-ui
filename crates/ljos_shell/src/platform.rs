@@ -35,7 +35,7 @@ pub(crate) fn install(engine: &Engine, display: Display, wake: impl Fn() + Send 
     platform.set_fetcher(Arc::new(ljos_platform::NetworkLeftOut));
     crate::settings::install(engine);
     crate::network::install(engine);
-    install_system_icons(engine);
+    install_system_icons(engine, display);
     // A screen reader reads windows, and there is none to read.
     if display != Display::None {
         crate::screen_reader::watch(engine);
@@ -44,13 +44,52 @@ pub(crate) fn install(engine: &Engine, display: Display, wake: impl Fn() + Send 
 }
 
 /// Makes `icon.name` show the system's icon of that name where the system
-/// has an icon theme Ljós can draw (SF Symbols on macOS and iOS), as Qt's
-/// platform does; elsewhere a name keeps showing nothing.
-fn install_system_icons(engine: &Engine) {
+/// has an icon theme Ljós can draw, as Qt's platform does: SF Symbols on
+/// macOS and iOS, and on a Linux desktop the freedesktop icon theme the
+/// desktop names (the settings portal says it as it changes, `gsettings`
+/// when an icon is asked for before it has). A Linux run with no display
+/// has none, as Qt's offscreen platform has none; elsewhere a name keeps
+/// showing nothing.
+fn install_system_icons(engine: &Engine, display: Display) {
     #[cfg(any(target_os = "macos", target_os = "ios"))]
-    crate::system_icons::install(engine);
-    #[cfg(not(any(target_os = "macos", target_os = "ios")))]
-    let _ = engine;
+    {
+        let _ = display;
+        crate::system_icons::install(engine);
+    }
+    #[cfg(target_os = "linux")]
+    if display != Display::None {
+        ljos_controls::set_xdg_icon_theme(engine, gsettings_icon_theme);
+    }
+    #[cfg(not(any(target_os = "macos", target_os = "ios", target_os = "linux")))]
+    let _ = (engine, display);
+}
+
+/// The icon theme GNOME's settings name (`gsettings` prints `'Adwaita'`),
+/// or none where there is no `gsettings` or it names none.
+#[cfg(target_os = "linux")]
+fn gsettings_icon_theme() -> Option<String> {
+    let out = std::process::Command::new("gsettings")
+        .args(["get", "org.gnome.desktop.interface", "icon-theme"])
+        .stdin(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .output()
+        .ok()?;
+    if !out.status.success() {
+        return None;
+    }
+    gsettings_string(&String::from_utf8(out.stdout).ok()?)
+}
+
+/// A string as `gsettings get` prints it: quoted, as GVariant text is.
+#[cfg(any(test, target_os = "linux"))]
+fn gsettings_string(printed: &str) -> Option<String> {
+    let printed = printed.trim();
+    let inner = printed
+        .strip_prefix('\'')
+        .and_then(|p| p.strip_suffix('\''))
+        .or_else(|| printed.strip_prefix('"').and_then(|p| p.strip_suffix('"')))
+        .unwrap_or(printed);
+    (!inner.is_empty()).then(|| inner.to_owned())
 }
 
 /// What only a run on the user's desktop is given: the clipboard, dialogs,
