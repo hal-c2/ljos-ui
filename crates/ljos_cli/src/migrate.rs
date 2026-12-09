@@ -482,6 +482,22 @@ impl Migrate {
                             kept += 1;
                             beside_ljos_api(file, text, &uri, ljos, at);
                         }
+                        (
+                            QtImports::Lacks {
+                                uri,
+                                ljos,
+                                name,
+                                at,
+                            },
+                            _,
+                        ) => {
+                            kept += 1;
+                            let (line, column) = line_column(text, at);
+                            outln!(
+                                "kept {}:{line}:{column}: `{name}` is not in {ljos} yet, so the file keeps importing `{uri}`",
+                                file.display()
+                            );
+                        }
                         (QtImports::Aliased { why, at }, _) => {
                             kept += 1;
                             let (line, column) = line_column(text, at);

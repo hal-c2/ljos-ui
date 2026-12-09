@@ -84,6 +84,15 @@ pub enum QtImports {
         ljos: &'static str,
         at: usize,
     },
+    /// It imports `uri`, whose types `ljos` has under their own names, but
+    /// not `name`, which the file names at `at`: with the import rewritten
+    /// nothing would name it, so the file stays `.qml`, importing `uri`.
+    Lacks {
+        uri: String,
+        ljos: &'static str,
+        name: String,
+        at: usize,
+    },
     /// It imports a module of Qt's under a name, `Q`, and names through it
     /// what the modules of Ljós's API it imports do not have as Qt's:
     /// `why` says what, at `at`.
@@ -120,8 +129,10 @@ pub fn qt_imports(text: &str, locals: &dyn qml_compat::Locals) -> QtImports {
                     },
                     // What the file imports without a name is as it was,
                     // and is read below where it was written.
-                    QtImports::Kept { .. } | QtImports::Aliased { .. } => {
-                        qt_imports_as_written(text, imports)
+                    QtImports::Kept { .. }
+                    | QtImports::Lacks { .. }
+                    | QtImports::Aliased { .. } => {
+                        qt_imports_as_written(text, &parsed.document, locals)
                     }
                 };
             }
@@ -134,12 +145,17 @@ pub fn qt_imports(text: &str, locals: &dyn qml_compat::Locals) -> QtImports {
             None => {}
         }
     }
-    qt_imports_as_written(text, imports)
+    qt_imports_as_written(text, &parsed.document, locals)
 }
 
 /// [`qt_imports`] of `text` as written, its `imports`, a module under a
 /// name among them kept.
-fn qt_imports_as_written(text: &str, imports: &[ljos_syntax::ast::LjosImport<'_>]) -> QtImports {
+fn qt_imports_as_written(
+    text: &str,
+    document: &ljos_syntax::ast::LjosDocument<'_>,
+    locals: &dyn qml_compat::Locals,
+) -> QtImports {
+    let imports = &document.imports;
     let mut imported: Vec<String> = imports
         .iter()
         .filter(|import| import.alias.is_none())
@@ -168,6 +184,14 @@ fn qt_imports_as_written(text: &str, imports: &[ljos_syntax::ast::LjosImport<'_>
                 at: line_start,
             };
         };
+        if let Some((name, at)) = lacking(document, &uri, locals) {
+            return QtImports::Lacks {
+                uri,
+                ljos: ours,
+                name,
+                at,
+            };
+        }
         // The statement from its `import`, and a `;` after it.
         let start = text[line_start..import.span.start as usize]
             .rfind("import")
@@ -208,6 +232,67 @@ fn qt_imports_as_written(text: &str, imports: &[ljos_syntax::ast::LjosImport<'_>
         edits: changes.len(),
         text: lowered,
     }
+}
+
+/// The first type `document` names bare that `uri`'s module of Ljós's
+/// does not have ([`qml_compat::ljos_module_lacks`]), with where it is
+/// named; none where the file's own components, a file beside it, or a
+/// module or directory it imports that no table describes may name it.
+fn lacking(
+    document: &ljos_syntax::ast::LjosDocument<'_>,
+    uri: &str,
+    locals: &dyn qml_compat::Locals,
+) -> Option<(String, usize)> {
+    use ljos_syntax::ast::{LjosBindingValue, LjosMember, LjosObject};
+
+    fn walk<'a>(
+        object: &'a LjosObject<'a>,
+        named: &mut Vec<(&'a str, usize)>,
+        own: &mut Vec<&'a str>,
+    ) {
+        if let Some(name) = object.type_name.as_simple() {
+            named.push((name, object.span.start as usize));
+        }
+        for member in &object.members {
+            match member {
+                LjosMember::Object(object) => walk(object, named, own),
+                LjosMember::Binding(binding) => match &binding.value {
+                    LjosBindingValue::Object(object) => walk(object, named, own),
+                    LjosBindingValue::Objects(objects) => {
+                        for object in objects {
+                            walk(object, named, own);
+                        }
+                    }
+                    LjosBindingValue::Expression(_) | LjosBindingValue::Statement(_) => {}
+                },
+                LjosMember::InlineComponent(component) => {
+                    own.push(component.name.name.as_str());
+                    walk(&component.object, named, own);
+                }
+                _ => {}
+            }
+        }
+    }
+
+    // A module or directory no table describes may have any name.
+    let undescribed = document.imports.iter().any(|import| match &import.source {
+        LjosImportSource::Module(module) => qt_types::module(&module.to_string()).is_none(),
+        LjosImportSource::Path(_) => import.alias.is_none(),
+    });
+    if undescribed {
+        return None;
+    }
+    let mut named = Vec::new();
+    let mut own = Vec::new();
+    walk(&document.root, &mut named, &mut own);
+    named
+        .into_iter()
+        .find(|(name, _)| {
+            !own.contains(name)
+                && locals.root(name).is_none()
+                && qml_compat::ljos_module_lacks(uri, name)
+        })
+        .map(|(name, at)| (name.to_owned(), at))
 }
 
 /// A `.ts` module's rename to `.lts`, with the files that import it, as
@@ -1177,6 +1262,36 @@ mod tests {
                 edits: 1
             }
         );
+    }
+
+    /// `Ljos.Media` has no `MediaRecorder`: the import stays `QtMultimedia`'s
+    /// rather than leave the type named by nothing.
+    #[test]
+    fn a_media_type_ljos_media_lacks_keeps_the_media_import() {
+        let text = "import Ljos.Ui\nimport QtMultimedia\nItem { MediaRecorder { } }\n";
+        assert_eq!(
+            qt_imports(text, &qml_compat::no_locals),
+            QtImports::Lacks {
+                uri: "QtMultimedia".to_owned(),
+                ljos: "Ljos.Media",
+                name: "MediaRecorder".to_owned(),
+                at: text.find("MediaRecorder").unwrap(),
+            }
+        );
+        // A file beside it, or a component of its own, of that name is not
+        // the media type.
+        let beside = |name: &str| (name == "MediaRecorder").then(qml_compat::Root::default);
+        assert!(matches!(
+            qt_imports(text, &beside),
+            QtImports::Lowered { .. }
+        ));
+        assert!(matches!(
+            qt_imports(
+                "import Ljos.Ui\nimport QtMultimedia\nItem { component MediaRecorder: Item { }\n MediaRecorder { } }\n",
+                &qml_compat::no_locals
+            ),
+            QtImports::Lowered { .. }
+        ));
     }
 
     /// `import QtQuick as Q` in a file in Ljós's API goes where each
