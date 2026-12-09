@@ -8,6 +8,7 @@
 //! that talks faster than the application reads waits for room, and the
 //! peer feels it as TCP back-pressure, so nothing piles up unbounded.
 
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 
@@ -19,19 +20,93 @@ use rustls::pki_types::ServerName;
 use tokio::io::{AsyncRead, AsyncWrite};
 use tokio::net::TcpStream;
 use tokio::runtime::Handle;
-use tokio::sync::mpsc;
+use tokio::sync::{mpsc, oneshot};
 use tokio::task::AbortHandle;
+use tokio::time::Instant;
 use tokio_tungstenite::tungstenite::client::IntoClientRequest;
 use tokio_tungstenite::tungstenite::{self, Message};
 
-/// How long a socket closed by the application waits for the server's
-/// answering close frame before it lets the connection go.
+/// How long a closing connection may take to finish: what it was writing,
+/// its close frame and the other end's answer, before it is let go.
 const CLOSE_WAIT: Duration = Duration::from_secs(2);
+
+/// Bytes of messages a connection may hold that its peer has not taken
+/// yet. A peer that stops reading would otherwise have the application's
+/// sends pile up without end; past this, a send is refused at once rather
+/// than held, as the Engine thread never waits on a socket.
+const OUTBOX_BUDGET: usize = 16 << 20;
 
 /// What the Engine thread hands a connection.
 pub(crate) enum Out {
     Text(String),
     Binary(Vec<u8>),
+}
+
+impl Out {
+    fn len(&self) -> usize {
+        match self {
+            Out::Text(t) => t.len(),
+            Out::Binary(b) => b.len(),
+        }
+    }
+}
+
+/// Why the Engine thread's message was not queued.
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) enum Refused {
+    /// The connection has ended.
+    Gone,
+    /// The peer has not taken what was sent before: more would pass
+    /// [`OUTBOX_BUDGET`].
+    Full,
+}
+
+/// The sending end of a connection, on the Engine thread. Dropping it
+/// closes the connection with a close frame, also while a write the peer
+/// does not take is under way.
+pub(crate) struct Outbox {
+    tx: mpsc::UnboundedSender<Out>,
+    queued: Arc<AtomicUsize>,
+    _stop: oneshot::Sender<()>,
+}
+
+impl Outbox {
+    /// Queues `out` for the peer. One message is taken whatever its size
+    /// when nothing waits, so that no message is too large to send.
+    pub(crate) fn send(&self, out: Out) -> Result<(), Refused> {
+        let len = out.len();
+        let queued = self.queued.load(Ordering::Acquire);
+        if queued > 0 && queued.saturating_add(len) > OUTBOX_BUDGET {
+            return Err(Refused::Full);
+        }
+        self.queued.fetch_add(len, Ordering::AcqRel);
+        self.tx.send(out).map_err(|_| {
+            self.queued.fetch_sub(len, Ordering::AcqRel);
+            Refused::Gone
+        })
+    }
+}
+
+/// The receiving end of an [`Outbox`], in the connection's task.
+struct Queue {
+    rx: mpsc::UnboundedReceiver<Out>,
+    queued: Arc<AtomicUsize>,
+    /// Resolves when the [`Outbox`] is dropped.
+    stop: oneshot::Receiver<()>,
+}
+
+fn outbox() -> (Outbox, Queue) {
+    let (tx, rx) = mpsc::unbounded_channel();
+    let (stop_tx, stop) = oneshot::channel();
+    let queued = Arc::new(AtomicUsize::new(0));
+    (
+        Outbox {
+            tx,
+            queued: Arc::clone(&queued),
+            _stop: stop_tx,
+        },
+        Queue { rx, queued, stop },
+    )
 }
 
 /// What a connection tells the Engine thread.
@@ -51,7 +126,7 @@ pub(crate) type Deliver = Arc<dyn Fn(&Engine, Event) + Send + Sync>;
 /// A connection, as the Engine thread holds it. Dropping `out` closes it
 /// with a close frame; `abort` drops it where it stands.
 pub(crate) struct Connection {
-    pub out: mpsc::UnboundedSender<Out>,
+    pub out: Outbox,
     pub abort: AbortHandle,
 }
 
@@ -77,9 +152,9 @@ fn runtime() -> &'static Handle {
 /// Opens a connection to `url` (ws:// or wss://), whose news `deliver`
 /// gets on the Engine thread `inbox` belongs to.
 pub(crate) fn connect(url: String, inbox: UiHandle<Job>, deliver: Deliver) -> Connection {
-    let (out, rx) = mpsc::unbounded_channel();
+    let (out, queue) = outbox();
     let task = runtime().spawn(async move {
-        let end = run(&url, rx, &inbox, &deliver)
+        let end = run(&url, queue, &inbox, &deliver)
             .await
             .unwrap_or_else(Event::Failed);
         tell(&inbox, &deliver, end).await;
@@ -108,13 +183,13 @@ type Ws = tokio_tungstenite::WebSocketStream<Box<dyn Io>>;
 /// why it never opened.
 async fn run(
     url: &str,
-    rx: mpsc::UnboundedReceiver<Out>,
+    queue: Queue,
     inbox: &UiHandle<Job>,
     deliver: &Deliver,
 ) -> Result<Event, String> {
     let ws = open(url, &tls()).await?;
     tell(inbox, deliver, Event::Opened).await;
-    Ok(pump(ws, rx, inbox, deliver).await)
+    Ok(pump(ws, queue, inbox, deliver).await)
 }
 
 /// Connects to `url`, over `tls` for wss://, and makes the opening
@@ -189,24 +264,49 @@ fn trusting(roots: rustls::RootCertStore) -> Arc<rustls::ClientConfig> {
 }
 
 /// Carries messages both ways until one end closes; what ended it.
-async fn pump(
-    ws: Ws,
-    mut rx: mpsc::UnboundedReceiver<Out>,
-    inbox: &UiHandle<Job>,
-    deliver: &Deliver,
-) -> Event {
+async fn pump(ws: Ws, queue: Queue, inbox: &UiHandle<Job>, deliver: &Deliver) -> Event {
+    let Queue {
+        mut rx,
+        queued,
+        mut stop,
+    } = queue;
     let (mut sink, mut stream) = ws.split();
+    // Set when the application closes the socket: by then what it sent
+    // before has been written, its close frame and the server's answer
+    // exchanged, or the connection is let go.
+    let mut closing: Option<Instant> = None;
     loop {
         tokio::select! {
             out = rx.recv() => {
-                let sent = match out {
-                    Some(Out::Text(t)) => sink.send(Message::text(t)).await,
-                    Some(Out::Binary(b)) => sink.send(Message::binary(b)).await,
-                    None => break,
+                let Some(out) = out else { break };
+                let len = out.len();
+                let message = match out {
+                    Out::Text(t) => Message::text(t),
+                    Out::Binary(b) => Message::binary(b),
                 };
-                if let Err(e) = sent {
-                    return ended(e);
+                // A peer that stops reading holds the write until its
+                // buffers drain, perhaps never: the application closing
+                // the socket is heard meanwhile.
+                let mut write = std::pin::pin!(sink.send(message));
+                let sent = loop {
+                    match closing {
+                        Some(by) => break tokio::time::timeout_at(by, &mut write).await.ok(),
+                        None => tokio::select! {
+                            sent = &mut write => break Some(sent),
+                            _ = &mut stop => closing = Some(Instant::now() + CLOSE_WAIT),
+                        },
+                    }
+                };
+                match sent {
+                    Some(Ok(())) => {
+                        queued.fetch_sub(len, Ordering::AcqRel);
+                    }
+                    Some(Err(e)) => return ended(e),
+                    None => return Event::Closed,
                 }
+            }
+            _ = &mut stop, if closing.is_none() => {
+                closing = Some(Instant::now() + CLOSE_WAIT);
             }
             got = stream.next() => match got {
                 Some(Ok(Message::Text(t))) => {
@@ -215,17 +315,26 @@ async fn pump(
                 Some(Ok(Message::Binary(b))) => {
                     tell(inbox, deliver, Event::Binary(b.to_vec())).await;
                 }
-                // tungstenite answers pings and the server's close itself.
-                Some(Ok(Message::Close(_))) | None => return Event::Closed,
+                // tungstenite answers pings and the server's close itself,
+                // but only queues the answer to a close: it is flushed
+                // before the connection is dropped, or the server never
+                // hears it.
+                Some(Ok(Message::Close(_))) => {
+                    let _ = tokio::time::timeout(CLOSE_WAIT, sink.flush()).await;
+                    return Event::Closed;
+                }
+                None => return Event::Closed,
                 Some(Ok(_)) => {}
                 Some(Err(e)) => return ended(e),
             }
         }
     }
-    // The application closed it: a close frame, then the server's answer,
-    // for as long as a server may reasonably take.
-    let _ = sink.send(Message::Close(None)).await;
-    let _ = tokio::time::timeout(CLOSE_WAIT, async {
+    // The application closed it: what was being written, a close frame,
+    // then the server's answer, all for as long as a server may
+    // reasonably take.
+    let by = closing.unwrap_or_else(|| Instant::now() + CLOSE_WAIT);
+    let _ = tokio::time::timeout_at(by, async {
+        let _ = sink.send(Message::Close(None)).await;
         while let Some(Ok(_)) = stream.next().await {}
     })
     .await;
@@ -251,7 +360,16 @@ mod tests {
     use tokio::net::TcpListener;
     use tokio_tungstenite::tungstenite::Message;
 
-    use super::{open, tls, trusting};
+    use std::sync::atomic::Ordering;
+    use std::time::Duration;
+
+    use ljos_engine::Engine;
+    use ljos_platform::Job;
+    use ljos_runtime::{UiHandle, UiInbox};
+
+    use super::{
+        CLOSE_WAIT, Deliver, Event, OUTBOX_BUDGET, Out, Refused, open, outbox, pump, tls, trusting,
+    };
 
     /// A certificate authority, and a certificate it signed for `localhost`.
     fn certificates() -> (
@@ -329,6 +447,107 @@ mod tests {
             .err()
             .unwrap();
         assert!(why.contains("not valid for name"), "{why}");
+    }
+
+    #[test]
+    fn a_peer_that_takes_nothing_has_sends_refused_past_the_budget() {
+        let (out, queue) = outbox();
+        // One message of any size goes when nothing waits.
+        assert_eq!(out.send(Out::Binary(vec![0; OUTBOX_BUDGET + 1])), Ok(()));
+        assert_eq!(out.send(Out::Text("more".into())), Err(Refused::Full));
+        // What the connection took and wrote makes room again.
+        queue.queued.fetch_sub(OUTBOX_BUDGET + 1, Ordering::AcqRel);
+        assert_eq!(out.send(Out::Text("more".into())), Ok(()));
+        drop(queue);
+        assert_eq!(out.send(Out::Text("gone".into())), Err(Refused::Gone));
+    }
+
+    /// Serves ws:// on loopback; each connection is given to `serve`.
+    async fn serve_plain<F, Fut>(serve: F) -> u16
+    where
+        F: Fn(tokio_tungstenite::WebSocketStream<tokio::net::TcpStream>) -> Fut
+            + Send
+            + Sync
+            + 'static,
+        Fut: std::future::Future<Output = ()> + Send + 'static,
+    {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let serve = Arc::new(serve);
+        tokio::spawn(async move {
+            while let Ok((tcp, _)) = listener.accept().await {
+                let serve = Arc::clone(&serve);
+                tokio::spawn(async move {
+                    if let Ok(ws) = tokio_tungstenite::accept_async(tcp).await {
+                        serve(ws).await;
+                    }
+                });
+            }
+        });
+        port
+    }
+
+    fn quiet() -> (UiInbox<Job>, UiHandle<Job>, Deliver) {
+        let (inbox, handle) = UiInbox::channel(8);
+        (inbox, handle, Arc::new(|_: &Engine, _| {}))
+    }
+
+    #[tokio::test]
+    async fn closed_while_a_write_the_peer_never_takes_is_under_way_it_ends() {
+        // The server never reads: the write fills the socket's buffers and
+        // waits for room that never comes.
+        let port = serve_plain(|ws| async move {
+            let _held = ws;
+            std::future::pending::<()>().await;
+        })
+        .await;
+        let ws = open(&format!("ws://127.0.0.1:{port}/"), &tls())
+            .await
+            .unwrap();
+        let (out, queue) = outbox();
+        let (_inbox, handle, deliver) = quiet();
+        let pump = tokio::spawn(async move { pump(ws, queue, &handle, &deliver).await });
+        out.send(Out::Binary(vec![0; 64 << 20])).unwrap();
+        tokio::time::sleep(Duration::from_millis(200)).await;
+        assert!(
+            !pump.is_finished(),
+            "the write should be waiting on the peer"
+        );
+        drop(out);
+        let ended = tokio::time::timeout(CLOSE_WAIT * 3, pump).await;
+        assert!(
+            matches!(ended, Ok(Ok(Event::Closed))),
+            "the connection should end within its closing time"
+        );
+    }
+
+    #[tokio::test]
+    async fn closed_by_the_server_it_answers_the_close() {
+        let (heard_tx, heard) = tokio::sync::oneshot::channel();
+        let heard_tx = std::sync::Mutex::new(Some(heard_tx));
+        let port = serve_plain(move |mut ws| {
+            let heard_tx = heard_tx.lock().unwrap().take();
+            async move {
+                ws.send(Message::Close(None)).await.unwrap();
+                let answer = tokio::time::timeout(CLOSE_WAIT, ws.next()).await;
+                let answered = matches!(answer, Ok(Some(Ok(Message::Close(_)))));
+                if let Some(tx) = heard_tx {
+                    let _ = tx.send(answered);
+                }
+            }
+        })
+        .await;
+        let ws = open(&format!("ws://127.0.0.1:{port}/"), &tls())
+            .await
+            .unwrap();
+        let (_out, queue) = outbox();
+        let (_inbox, handle, deliver) = quiet();
+        let ended = pump(ws, queue, &handle, &deliver).await;
+        assert!(matches!(ended, Event::Closed));
+        assert!(
+            heard.await.unwrap(),
+            "the server should hear the answer to its close"
+        );
     }
 
     #[tokio::test]

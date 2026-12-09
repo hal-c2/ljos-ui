@@ -12,14 +12,17 @@ use std::sync::Arc;
 
 use ljos_engine::{Engine, ObjectId, Value};
 use ljos_platform::{LiveSource, Platform, is_started, live_source};
-use tokio::sync::mpsc::UnboundedSender;
 use tokio::task::AbortHandle;
 
-use crate::net::{self, Event, Out};
+use crate::net::{self, Event, Out, Outbox, Refused};
 use crate::types::{WebSocket, status};
 
 /// Qt 6.11: what a send on a socket that is not open says.
 const NOT_OPEN: &str = "Messages can only be sent when the socket is open.";
+/// What a send says when its peer has not taken enough of what was sent
+/// before (`net::OUTBOX_BUDGET`). The socket stays open: the peer may
+/// catch up.
+const FULL: &str = "The message was not sent: the peer has not yet taken what was sent before.";
 
 #[derive(Default)]
 pub(crate) struct Hub {
@@ -34,7 +37,7 @@ struct Sock {
     url: String,
     /// Taken to close the connection: the task sends a close frame when
     /// the channel ends.
-    out: Option<UnboundedSender<Out>>,
+    out: Option<Outbox>,
     abort: AbortHandle,
     open: bool,
     /// While it is held, the application has a source of news the harness
@@ -197,13 +200,19 @@ fn send(e: &Engine, me: ObjectId, len: usize, out: Out) -> f64 {
         .get(&me)
         .filter(|s| s.open)
         .and_then(|s| s.out.as_ref())
-        .is_some_and(|tx| tx.send(out).is_ok());
-    if sent {
-        return len as f64;
+        .map_or(Err(Refused::Gone), |tx| tx.send(out));
+    match sent {
+        Ok(()) => len as f64,
+        Err(Refused::Full) => {
+            let _ = e.set_internal(me, WebSocket::ERROR_STRING, FULL.to_owned());
+            0.0
+        }
+        Err(Refused::Gone) => {
+            let _ = e.set_internal(me, WebSocket::ERROR_STRING, NOT_OPEN.to_owned());
+            let _ = e.set_internal(me, WebSocket::STATUS, status::ERROR);
+            0.0
+        }
     }
-    let _ = e.set_internal(me, WebSocket::ERROR_STRING, NOT_OPEN.to_owned());
-    let _ = e.set_internal(me, WebSocket::STATUS, status::ERROR);
-    0.0
 }
 
 pub(crate) fn send_text(e: &Engine, me: ObjectId, text: String) -> f64 {
