@@ -374,6 +374,9 @@ where
                     log::info!("touch slop {slop} dp");
                     ljos_quick::set_start_drag_distance(app.engine(), slop.round() as i32);
                 }
+                for url in &config.open_urls {
+                    crate::open_url(app.engine(), url);
+                }
                 self.stage = Stage::Running(Box::new(app));
                 self.apply_insets();
             }
@@ -972,6 +975,17 @@ where
                 }
             }
             Event::MemoryPressure => self.trim(host),
+            // A link the application was opened at goes to the router that
+            // takes it; one that came before the application is built waits
+            // for it, as a desktop's command line's do.
+            Event::OpenUrl(url) => match &mut self.stage {
+                Stage::Waiting(config, _) => config.open_urls.push(url),
+                Stage::Running(app) => {
+                    crate::open_url(app.engine(), &url);
+                    self.want_pass(host);
+                }
+                Stage::Failed => {}
+            },
             Event::Wake | Event::User(Message::Wake) => self.want_pass(host),
             Event::AboutToWait => {
                 if self.quit_requested() {

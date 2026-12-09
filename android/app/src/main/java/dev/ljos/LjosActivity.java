@@ -62,6 +62,12 @@ public class LjosActivity extends GameActivity {
      */
     private static native void nativeClipboardChanged();
 
+    /**
+     * A link the activity was opened at, for the application's router: a
+     * VIEW of a scheme the package's manifest takes.
+     */
+    private static native void nativeOpenedLink(String url);
+
     private OnBackPressedCallback back;
 
     private final ClipboardManager.OnPrimaryClipChangedListener clipChanged =
@@ -196,6 +202,34 @@ public class LjosActivity extends GameActivity {
         ClipboardManager clipboard = getSystemService(ClipboardManager.class);
         if (clipboard != null) {
             clipboard.addPrimaryClipChangedListener(clipChanged);
+        }
+        // An activity made again (the system ended the process, or the user
+        // came back to it from Recents) is handed the intent that first
+        // started it: its link was taken then.
+        boolean fromHistory =
+                (getIntent().getFlags() & Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) != 0;
+        if (savedInstanceState == null && !fromHistory) {
+            openedLink(getIntent());
+        }
+    }
+
+    /**
+     * Another intent for the activity on screen: it is {@code singleTask},
+     * so a link opened while it runs comes here rather than making another.
+     */
+    @Override
+    protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        setIntent(intent);
+        openedLink(intent);
+    }
+
+    /** Hands the intent's link to the application, if it is a VIEW of one. */
+    private static void openedLink(Intent intent) {
+        if (intent != null
+                && Intent.ACTION_VIEW.equals(intent.getAction())
+                && intent.getData() != null) {
+            nativeOpenedLink(intent.getData().toString());
         }
     }
 
