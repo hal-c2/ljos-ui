@@ -1635,11 +1635,10 @@ impl<'t, 'a, 'p, O: TypeOracle> Compiler<'t, 'a, 'p, O> {
                     },
                     None => None,
                 };
+                let held = self.held_kind(owner, &slot, &name);
                 if key.is_none()
                     && let Some(written) = Written::of(expression)
-                    && let Some(said) = self
-                        .held_kind(owner, &slot, &name)
-                        .and_then(|held| held.refuses(&written))
+                    && let Some(said) = held.as_ref().and_then(|held| held.refuses(&written))
                 {
                     // qml6 does not load the file; a binding that gives
                     // the same is left to the run.
@@ -1651,6 +1650,15 @@ impl<'t, 'a, 'p, O: TypeOracle> Compiler<'t, 'a, 'p, O> {
                 let literal = match key {
                     Some(key) => Some(key),
                     None => self.literal(expression, color),
+                };
+                // Qt 6.11: a string written for a `QStringList` is the list
+                // of it; one written for a `list<string>` a file declares is
+                // refused (`held_kind`).
+                let literal = match literal {
+                    Some(Literal::String(text)) if held == Some(Held::Strings) => {
+                        Some(Literal::List(vec![Literal::String(text)]))
+                    }
+                    literal => literal,
                 };
                 if let Some(Literal::Color(text)) = &literal
                     && ljos_ir::color::parse(text).is_none()
@@ -2133,7 +2141,16 @@ impl<'t, 'a, 'p, O: TypeOracle> Compiler<'t, 'a, 'p, O> {
         };
         let property = oracle.property(ty, name)?;
         if property.is_list {
-            return Some(Held::List);
+            // Qt's table names a `QStringList`'s items (`QString`), Ljós's
+            // the list (`list<string>`).
+            let item = type_name
+                .strip_prefix("list<")
+                .and_then(|rest| rest.strip_suffix('>'))
+                .unwrap_or(&type_name);
+            return Some(match Held::of_value(item) {
+                Some(Held::String) => Held::Strings,
+                _ => Held::List,
+            });
         }
         if oracle.holds_object(ty, name) {
             let value = property.value?;

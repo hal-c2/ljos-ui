@@ -21,6 +21,9 @@ pub(crate) enum Held {
     Rect,
     Date,
     List,
+    /// A list of strings of the toolkit's own (`QStringList`), not one a
+    /// file declares.
+    Strings,
     /// One object, of the class named.
     Object(String),
 }
@@ -73,6 +76,9 @@ impl Held {
             // refused here.
             (Held::Date, Number(_) | Bool | Null) => expected("datetime"),
             (Held::List, _) => Some("Cannot assign primitives to lists".into()),
+            (Held::Strings, Number(_) | Bool | Null) => {
+                Some("Invalid property assignment: string or string list expected".into())
+            }
             (Held::Object(class), Text(_) | Number(_) | Bool) => Some(format!(
                 "Invalid property assignment: unsupported type \"{class}*\""
             )),
