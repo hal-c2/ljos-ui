@@ -701,6 +701,16 @@ pub trait Device: Backend {
         ))
     }
 
+    /// The phone sends the application's package the broadcast `action`,
+    /// as another application or the system would; it returns once the
+    /// application's receivers have had it.
+    fn broadcast(&mut self, action: &str) -> Result<()> {
+        let _ = action;
+        Err(BackendError::NotImplemented(
+            "broadcasts to the application",
+        ))
+    }
+
     /// Whether the system keeps the application's permission to the
     /// document or folder `url` of a provider for as long as the
     /// application is installed, past its restarts.

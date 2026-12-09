@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- What ScenarioReceiver hands the library: a resource of the
+     application's own, so the scenario sees the resources merged too. -->
+<resources>
+    <string name="scenario_heard">heard by the receiver\'s library</string>
+</resources>

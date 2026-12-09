@@ -4852,6 +4852,7 @@ dependencies = [
 name = "ljos_example_android_scenarios"
 version = "0.0.0"
 dependencies = [
+ "jni 0.22.4",
  "ljos",
  "ljos_secrets",
 ]

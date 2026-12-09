@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Merged into the package the template makes (`dir` in Cargo.toml's
+     [package.metadata.ljos.android]): a receiver of the scenarios' own,
+     for features/mobile/app-sources.feature. Exported: the runner sends
+     its broadcast from adb's shell, another application to the system,
+     as a push distributor is. -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <application>
+        <receiver
+            android:name="dev.ljos.scenarios.ScenarioReceiver"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="dev.ljos.scenarios.HEAR" />
+            </intent-filter>
+        </receiver>
+    </application>
+</manifest>
