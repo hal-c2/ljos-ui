@@ -302,6 +302,39 @@ fn trusting(roots: rustls::RootCertStore) -> Arc<rustls::ClientConfig> {
     )
 }
 
+/// How many unanswered pings a connection remembers: a peer that never
+/// answers would otherwise have every ping the application sends kept.
+const PINGS_KEPT: usize = 64;
+
+/// The pings a connection sent that have not been answered yet, each with
+/// its payload and when it was sent, oldest first.
+#[derive(Default)]
+struct Pings(VecDeque<(Vec<u8>, Instant)>);
+
+impl Pings {
+    fn sent(&mut self, payload: Vec<u8>, at: Instant) {
+        if self.0.len() == PINGS_KEPT {
+            self.0.pop_front();
+        }
+        self.0.push_back((payload, at));
+    }
+
+    /// How long the ping a pong of `payload` answers took, in
+    /// milliseconds: the oldest waiting one with that payload. A peer may
+    /// answer only its most recent ping (RFC 6455 §5.5.3), so the ones
+    /// sent before it are answered with it. A pong no ping waits for (a
+    /// heartbeat, which §5.5.3 allows) took no time, and answers none.
+    fn answered(&mut self, payload: &[u8], now: Instant) -> f64 {
+        let Some(i) = self.0.iter().position(|(p, _)| p == payload) else {
+            return 0.0;
+        };
+        self.0
+            .drain(..=i)
+            .next_back()
+            .map_or(0.0, |(_, sent)| (now - sent).as_millis() as f64)
+    }
+}
+
 /// Carries messages both ways until one end closes; what ended it.
 async fn pump(ws: Ws, queue: Queue, inbox: &UiHandle<Job>, deliver: &Deliver) -> Event {
     let Queue {
@@ -310,9 +343,7 @@ async fn pump(ws: Ws, queue: Queue, inbox: &UiHandle<Job>, deliver: &Deliver) ->
         mut stop,
     } = queue;
     let (mut sink, mut stream) = ws.split();
-    // When each ping not yet answered was sent: a server answers them in
-    // order (RFC 6455 §5.5.3).
-    let mut pings = VecDeque::new();
+    let mut pings = Pings::default();
     // Set when the application closes the socket: by then what it sent
     // before has been written, its close frame and the server's answer
     // exchanged, or the connection is let go.
@@ -326,7 +357,7 @@ async fn pump(ws: Ws, queue: Queue, inbox: &UiHandle<Job>, deliver: &Deliver) ->
                     Out::Text(t) => Message::text(t),
                     Out::Binary(b) => Message::binary(b),
                     Out::Ping(p) => {
-                        pings.push_back(Instant::now());
+                        pings.sent(p.clone(), Instant::now());
                         Message::Ping(p.into())
                     }
                 };
@@ -362,10 +393,7 @@ async fn pump(ws: Ws, queue: Queue, inbox: &UiHandle<Job>, deliver: &Deliver) ->
                     tell(inbox, deliver, Event::Binary(b.to_vec())).await;
                 }
                 Some(Ok(Message::Pong(p))) => {
-                    // A pong nobody pinged for (a heartbeat) took no time.
-                    let took = pings
-                        .pop_front()
-                        .map_or(0.0, |sent: Instant| sent.elapsed().as_millis() as f64);
+                    let took = pings.answered(&p, Instant::now());
                     tell(inbox, deliver, Event::Pong(took, p.to_vec())).await;
                 }
                 // tungstenite answers pings and the server's close itself,
@@ -420,8 +448,11 @@ mod tests {
     use ljos_platform::Job;
     use ljos_runtime::{UiHandle, UiInbox};
 
+    use tokio::time::Instant;
+
     use super::{
-        CLOSE_WAIT, Deliver, Event, OUTBOX_BUDGET, Out, Refused, open, outbox, pump, tls, trusting,
+        CLOSE_WAIT, Deliver, Event, OUTBOX_BUDGET, Out, Pings, Refused, open, outbox, pump, tls,
+        trusting,
     };
 
     /// A certificate authority, and a certificate it signed for `localhost`.
@@ -513,6 +544,40 @@ mod tests {
         assert_eq!(out.send(Out::Text("more".into())), Ok(()));
         drop(queue);
         assert_eq!(out.send(Out::Text("gone".into())), Err(Refused::Gone));
+    }
+
+    #[test]
+    fn a_pong_answers_the_ping_whose_payload_it_carries() {
+        let t0 = Instant::now();
+        let mut pings = Pings::default();
+        pings.sent(b"a".to_vec(), t0);
+        // A heartbeat while "a" waits is no answer to it: it took no time.
+        assert_eq!(pings.answered(b"beat", t0 + Duration::from_millis(30)), 0.0);
+        assert_eq!(pings.answered(b"a", t0 + Duration::from_millis(50)), 50.0);
+        // Answered, "a" is no longer waiting: the same payload again is
+        // unsolicited.
+        assert_eq!(pings.answered(b"a", t0 + Duration::from_millis(70)), 0.0);
+    }
+
+    #[test]
+    fn a_pong_for_the_latest_ping_answers_those_before_it_too() {
+        // RFC 6455 §5.5.3: a peer may answer only the most recent ping.
+        let t0 = Instant::now();
+        let mut pings = Pings::default();
+        pings.sent(b"a".to_vec(), t0);
+        pings.sent(b"b".to_vec(), t0 + Duration::from_millis(10));
+        assert_eq!(pings.answered(b"b", t0 + Duration::from_millis(40)), 30.0);
+        assert_eq!(pings.answered(b"a", t0 + Duration::from_millis(60)), 0.0);
+    }
+
+    #[test]
+    fn pings_with_the_same_payload_are_answered_in_order() {
+        let t0 = Instant::now();
+        let mut pings = Pings::default();
+        pings.sent(Vec::new(), t0);
+        pings.sent(Vec::new(), t0 + Duration::from_millis(10));
+        assert_eq!(pings.answered(b"", t0 + Duration::from_millis(20)), 20.0);
+        assert_eq!(pings.answered(b"", t0 + Duration::from_millis(25)), 15.0);
     }
 
     /// Serves ws:// on loopback; each connection is given to `serve`.
