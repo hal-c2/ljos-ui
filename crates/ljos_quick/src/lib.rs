@@ -143,7 +143,9 @@ pub use image::{
     ImagePaint, ImageReply, ImageStore, LoadError, Request as ImageRequest, decode_texture_bytes,
     fill_mode, image_status, kept_pixels, requested_size, tile_mode,
 };
-pub use image::{ImageTint, register_image_tint};
+pub use image::{
+    ImageFallback, ImageTint, register_image_fallback, register_image_tint, reload_image,
+};
 pub use image::{VectorImage, vector_fill_mode};
 pub use incubation::{BASE_REFRESH_HZ, MIN_INCUBATION_BUDGET, incubation_budget};
 pub use input::{HandlerPoint, WheelEventObject};
