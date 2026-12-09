@@ -44,12 +44,12 @@ pub(crate) fn install(engine: &Engine, display: Display, wake: impl Fn() + Send 
 }
 
 /// Makes `icon.name` show the system's icon of that name where the system
-/// has an icon theme Ljós can draw (SF Symbols on macOS), as Qt's platform
-/// does; elsewhere a name keeps showing nothing.
+/// has an icon theme Ljós can draw (SF Symbols on macOS and iOS), as Qt's
+/// platform does; elsewhere a name keeps showing nothing.
 fn install_system_icons(engine: &Engine) {
-    #[cfg(target_os = "macos")]
+    #[cfg(any(target_os = "macos", target_os = "ios"))]
     crate::system_icons::install(engine);
-    #[cfg(not(target_os = "macos"))]
+    #[cfg(not(any(target_os = "macos", target_os = "ios")))]
     let _ = engine;
 }
 

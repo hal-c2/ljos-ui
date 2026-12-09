@@ -95,7 +95,7 @@ mod software;
 mod streams;
 mod surface;
 mod system_fonts;
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", target_os = "ios"))]
 mod system_icons;
 #[cfg(all(test, target_os = "linux"))]
 mod test_bus;
