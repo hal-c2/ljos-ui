@@ -14,6 +14,7 @@ mod media;
 mod models;
 mod natives;
 mod network;
+mod sensors;
 mod shapes;
 mod states;
 mod text;

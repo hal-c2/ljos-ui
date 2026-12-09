@@ -177,10 +177,13 @@ Feature: A file of Ljós's API ends in `.ljos`
       """
 
     Examples:
-      | module          | ljos        |
-      | QtQuick         | Ljos.Ui     |
-      | QtQuick.Layouts | Ljos.Layout |
-      | QtMultimedia    | Ljos.Media  |
+      | module          | ljos         |
+      | QtQuick         | Ljos.Ui      |
+      | QtQuick.Layouts | Ljos.Layout  |
+      | QtMultimedia    | Ljos.Media   |
+      | QtNetwork       | Ljos.Net     |
+      | QtWebSockets    | Ljos.Net     |
+      | QtSensors       | Ljos.Sensors |
 
   Scenario: One type name in two files is an error
     Given the file "Pad.qml":

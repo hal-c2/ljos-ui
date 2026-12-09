@@ -480,19 +480,9 @@ Feature: WebSocket: a connection that both ends send messages on
   @ljos-only
   Rule: A file in Ljós's dialect connects as one in Qt's does
 
-    Scenario: The dialect's root import and QtWebSockets together
-      Given the QML:
-        """ljos
-        import Ljos.Ui
-        import QtWebSockets
-        Item {
-          objectName: "root"
-          property bool open: ws.status === WebSocket.Open
-          WebSocket { id: ws; url: "$WS_SERVER/echo"; active: true }
-        }
-        """
-      Then the property "open" of "root" becomes true within 3000 milliseconds
-
+    # It imports the socket from Ljos.Net: QtWebSockets, whose place
+    # Ljos.Net takes, is `ljos-qt-import` in a `.ljos` file
+    # (features/language/ljos-files.feature).
     Scenario: Ljós's own module has the socket
       Given the QML:
         """ljos

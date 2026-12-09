@@ -112,6 +112,14 @@ pub const LAYOUT: &str = "Ljos.Layout";
 /// has under their own names.
 pub const MEDIA: &str = "Ljos.Media";
 
+/// The module a lowered file imports for `QtNetwork`'s `NetworkInformation`
+/// and `QtWebSockets`' socket, which it has under their own names.
+pub const NET: &str = "Ljos.Net";
+
+/// The module a lowered file imports for `QtSensors`' types, which it has
+/// under their own names.
+pub const SENSORS: &str = "Ljos.Sensors";
+
 /// What a lowered file says of its scripts: they are Qt's JavaScript, which
 /// the checker of Ljós's API does not hold to its rules. A file is typed by
 /// taking the pragma out, and `ljos check` then says what to change;

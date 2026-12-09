@@ -14,6 +14,8 @@ Built:
   the reply; a `"json"` `response` is `json().catch(() => null)`, null
   where the body is not JSON, as it was.
 - Every other shape keeps the file, and says what of it has no `fetch`.
+- The `QtNetwork` and `QtWebSockets` imports lowered to `Ljos.Net`, which
+  has `NetworkInformation` and `WebSocket` under their own names (§6.1).
 
 Remaining:
 
