@@ -12,7 +12,7 @@ use std::collections::HashMap;
 use std::rc::Rc;
 use std::sync::Arc;
 
-use ljos_reactive::WriteKind;
+use ljos_reactive::{NodeId, WriteKind};
 
 use crate::cx::Cx;
 use crate::engine::Engine;
@@ -23,11 +23,12 @@ use crate::object::{ObjectHeader, find_native_mut};
 use crate::types::{ConvertError, LjosValue, TypeTag};
 use crate::value::Value;
 
-/// Whether a list binding still runs: switched off when it is replaced.
-type Live = Rc<Cell<bool>>;
+/// A list binding's effect, and whether it still runs: switched off,
+/// and the effect disposed, when it is replaced or an assignment stops
+/// it. The switch covers a run already under way when that happens.
+type Live = (Rc<Cell<bool>>, NodeId);
 
-/// The bindings [`Engine::bind_list`] keeps, each with the switch that
-/// stops it.
+/// The bindings [`Engine::bind_list`] keeps.
 #[derive(Default)]
 struct ListBindings(RefCell<HashMap<(ObjectId, PropIndex), Live>>);
 
@@ -257,7 +258,7 @@ impl Engine {
         let (obj, prop) = self.redirect(obj, prop);
         let live = Rc::new(Cell::new(true));
         let on = live.clone();
-        self.effect_in(obj, move |e| {
+        let effect = self.effect_in(obj, move |e| {
             if !on.get() {
                 return;
             }
@@ -270,8 +271,10 @@ impl Engine {
         let bound = self.extension::<ListBindings>();
         let mut bound = bound.0.borrow_mut();
         bound.retain(|(o, _), _| self.is_alive(*o));
-        if let Some(old) = bound.insert((obj, prop), live) {
-            old.set(false);
+        let old = bound.insert((obj, prop), (live, effect));
+        drop(bound);
+        if let Some(old) = old {
+            self.stop_list_binding(old);
         }
         Ok(())
     }
@@ -280,7 +283,12 @@ impl Engine {
     fn unbind_list(&self, obj: ObjectId, prop: PropIndex) -> bool {
         let bound = self.extension::<ListBindings>();
         let old = bound.0.borrow_mut().remove(&(obj, prop));
-        old.inspect(|live| live.set(false)).is_some()
+        old.map(|old| self.stop_list_binding(old)).is_some()
+    }
+
+    fn stop_list_binding(&self, (live, effect): Live) {
+        live.set(false);
+        self.stop_effect(effect);
     }
 
     /// A script's assignment to a list property with an append hook:
