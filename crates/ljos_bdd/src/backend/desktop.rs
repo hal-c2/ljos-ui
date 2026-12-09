@@ -151,6 +151,8 @@ pub struct DesktopBackend {
     watch: bool,
     /// What turns the application's calls away, held or let go since.
     turning_away: Option<crate::author::rate::Refusals>,
+    /// What answers some of the application's calls without a field.
+    leaving_out: Option<crate::author::rate::LeftOut>,
     /// What `ljos run` is told its scripts may read and write, as its
     /// `--allow-read=` and `--allow-write=` arguments.
     allowed: Vec<String>,
@@ -290,6 +292,7 @@ impl DesktopBackend {
         self.observer = None;
         self.running = None;
         self.turning_away = None;
+        self.leaving_out = None;
         self.other = None;
         let sandbox = match &self.sandbox {
             Some(s) => s,
@@ -1309,6 +1312,17 @@ impl Probes for DesktopBackend {
         let held = self.turning_away.as_ref().ok_or_else(not_turning_away)?;
         held.pass_on(Instant::now() + SEEN)
             .map_err(BackendError::Failed)
+    }
+
+    fn leave_out(&mut self, tool: &str, field: &str) -> Result<()> {
+        let file = self.token_file()?;
+        // The last one gives the file back before this one reads it.
+        self.leaving_out = None;
+        self.leaving_out = Some(
+            crate::author::rate::LeftOut::start(&file, tool, field)
+                .map_err(BackendError::Failed)?,
+        );
+        Ok(())
     }
 
     fn turn_every_call_away(&mut self) -> Result<()> {
