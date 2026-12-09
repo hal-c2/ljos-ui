@@ -630,7 +630,7 @@
         },
         "until_asleep": {
           "default": false,
-          "description": "Wait until the application is at rest and nothing of its own is\ndue (`rest.wake_in_ms` null), for at most `wait_ms`, whatever\n`since` and `topics` say; `rest.asleep` says whether it came. Only\ninput or a message wakes it then, so its wakes can be counted from\nhere: start-up's own work after the first frame is done.",
+          "description": "Wait until the application is at rest and nothing of its own is\ndue (`rest.wake_in_ms` null) and no thread of it waits on what it\nasked as it started (`rest.waiting_on` empty: the desktop's\nsettings, say), for at most `wait_ms`, whatever `since` and\n`topics` say; `rest.asleep` says whether it came. Only input or a\nmessage wakes it then, so its wakes can be counted from here:\nstart-up's own work after the first frame is done.",
           "type": "boolean"
         },
         "until_rest": {
