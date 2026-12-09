@@ -16,7 +16,7 @@ import Ljos.Ui
 import Ljos.Layout
 import Ljos.WebRtc
 import QtCore
-import QtMultimedia
+import Ljos.Media
 
 Rectangle {
     id: root

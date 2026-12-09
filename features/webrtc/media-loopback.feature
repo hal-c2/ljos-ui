@@ -56,7 +56,7 @@ Feature: WebRTC audio and video between two connections
         """ljos
         import Ljos.Ui
         import Ljos.WebRtc
-        import QtMultimedia
+        import Ljos.Media
         Item {
           id: root
           objectName: "root"
@@ -167,7 +167,7 @@ Feature: WebRTC audio and video between two connections
         """ljos
         import Ljos.Ui
         import Ljos.WebRtc
-        import QtMultimedia
+        import Ljos.Media
         Item {
           objectName: "root"
           AudioInput { id: mic }
