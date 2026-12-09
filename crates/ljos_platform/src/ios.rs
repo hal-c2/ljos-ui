@@ -39,8 +39,7 @@ impl ClipboardService for UiKitClipboard {
         // after it, Paste would be offered and paste nothing. `strings`
         // reads every item that has text, in order, so the first of them
         // is what a single-item copy pastes and what `hasStrings` saw.
-        // `hasStrings` counts only text that is not empty, so neither
-        // does this.
+        // Empty text is skipped: there is nothing in it to paste.
         //
         // A pasteboard without text is a clipboard that answered "no
         // text", not one with nothing to say: `None` would let the editors
@@ -74,6 +73,9 @@ impl ClipboardService for UiKitClipboard {
         // over, so it shows no paste prompt (iOS 16 and later show one
         // for `strings`). Without strings the general pasteboard is still
         // there and holds no text: `Some(false)`, as `text` is `Some("")`.
+        // `hasStrings` counts an empty string too, which `set_text` never
+        // leaves there; another application's would still offer a Paste
+        // that pastes nothing, since telling it apart takes a read.
         // SAFETY: as `text`.
         Some(unsafe { general().hasStrings() })
     }
@@ -82,8 +84,16 @@ impl ClipboardService for UiKitClipboard {
         if mode != ClipboardMode::Clipboard {
             return Err(ClipboardError::Unavailable);
         }
+        // Copying nothing empties the pasteboard: an empty string there
+        // is one `hasStrings` counts, and Paste would be offered for it.
         // SAFETY: as `text`.
-        unsafe { general().setString(Some(&NSString::from_str(text))) };
+        unsafe {
+            if text.is_empty() {
+                general().setItems(&NSArray::new());
+            } else {
+                general().setString(Some(&NSString::from_str(text)));
+            }
+        }
         Ok(())
     }
 
@@ -170,5 +180,38 @@ mod tests {
             rgba: vec![0, 0, 0, 0xff],
         };
         assert_eq!(board.set_image(picture), Err(ClipboardError::Unavailable));
+    }
+
+    // One test: the general pasteboard is the simulator's, one for every
+    // test, so steps in tests of their own would race. It needs a
+    // simulator and runs as an application, which reads what it put there
+    // without asking the user (`mise run ios:test`, #1002).
+    #[test]
+    fn the_general_pasteboard_holds_what_was_copied() {
+        let board = UiKitClipboard;
+        let clip = ClipboardMode::Clipboard;
+        board.set_text(clip, "hello").unwrap();
+        assert_eq!(board.has_text(clip), Some(true));
+        assert_eq!(board.text(clip).as_deref(), Some("hello"));
+
+        // Copying nothing leaves nothing to paste.
+        board.set_text(clip, "").unwrap();
+        assert_eq!(board.has_text(clip), Some(false));
+        assert_eq!(board.text(clip).as_deref(), Some(""));
+
+        board.set_html("<b>bold</b>", "bold").unwrap();
+        assert_eq!(board.html().as_deref(), Some("<b>bold</b>"));
+        assert_eq!(board.text(clip).as_deref(), Some("bold"));
+
+        board.clear(clip).unwrap();
+        assert_eq!(board.has_text(clip), Some(false));
+        assert_eq!(board.text(clip).as_deref(), Some(""));
+        assert_eq!(board.html(), None);
+
+        // A write to the selection, which iOS has not, leaves it be.
+        board.set_text(clip, "kept").unwrap();
+        let _ = board.set_text(ClipboardMode::Selection, "x");
+        assert_eq!(board.text(clip).as_deref(), Some("kept"));
+        board.clear(clip).unwrap();
     }
 }
