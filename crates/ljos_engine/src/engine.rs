@@ -1998,17 +1998,10 @@ impl Engine {
         // Assigning to a list whose entries its hook places (`data`) is
         // emptying it and appending each, as in Qt. A value that is no list
         // or object empties it too: Qt 6.12 neither throws nor keeps the
-        // children (features/items/list-bound-to-data.feature). A read-only
-        // list refuses it, as `write_impl` would.
+        // children. A read-only list takes it as well, and the assignment
+        // stops its binding: a script may give a read-only list another
+        // list (features/items/list-bound-to-data.feature).
         if how == WriteKind::Imperative && self.list_appends_through_hook(obj, prop) {
-            {
-                let store = self.inner.store.borrow();
-                let h = store
-                    .objects
-                    .get(obj)
-                    .ok_or_else(|| EngineError::dead(obj))?;
-                self.check_writable(h, prop, false)?;
-            }
             return self.assign_hooked_list(obj, prop, &v);
         }
         self.write_impl(obj, prop, v, how, false)
