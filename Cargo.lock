@@ -5082,6 +5082,7 @@ dependencies = [
  "thiserror 2.0.21",
  "wayland-client",
  "wayland-protocols",
+ "windows-sys 0.52.0",
  "winit",
  "x11rb",
 ]
