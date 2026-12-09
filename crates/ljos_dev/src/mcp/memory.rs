@@ -436,6 +436,16 @@ pub(crate) fn memory(
                 "limit": p.as_ref().and_then(|p| p.limit),
                 "after_last_collection": p.as_ref().map(|p| p.after_last_collection),
                 "past_three_quarters": p.as_ref().map(|p| p.warned),
+                // What each part of the application the host gave a quota
+                // of its own (a plugin) holds, nearest its quota first.
+                "owners": p.as_ref().map(|p| p.owners.iter()
+                    .map(|o| json!({
+                        "name": o.name,
+                        "bytes": o.held,
+                        "quota": o.quota,
+                        "past_three_quarters": o.warned,
+                    }))
+                    .collect::<Vec<_>>()),
                 "grew_most": p.map(|p| p.growers.into_iter()
                     .map(|(at, bytes)| json!({ "at": at, "bytes": bytes }))
                     .collect::<Vec<_>>()),
@@ -547,6 +557,25 @@ pub(crate) fn memory(
     match script {
         Some(b) => {
             let _ = writeln!(out, "script heap: {:.2} MiB", mib(b as u64));
+            for o in value["script"]["owners"].as_array().into_iter().flatten() {
+                let held = mib(o["bytes"].as_u64().unwrap_or(0));
+                let name = o["name"].as_str().unwrap_or("?");
+                let _ = match o["quota"].as_u64() {
+                    Some(q) => write!(
+                        out,
+                        "  {name} holds {held:.2} MiB of its quota of {:.2} MiB",
+                        mib(q)
+                    ),
+                    None => write!(
+                        out,
+                        "  {name} holds {held:.2} MiB, held to the heap's limit"
+                    ),
+                };
+                if o["past_three_quarters"].as_bool() == Some(true) {
+                    out.push_str(", past three quarters of it");
+                }
+                out.push('\n');
+            }
         }
         None => out.push_str("script heap: no script has run\n"),
     }
