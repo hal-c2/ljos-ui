@@ -27,8 +27,9 @@
 //! for `ws://127.0.0.1:<port>`: `/echo` sends back every message it gets, a
 //! text one as text and bytes as bytes, and closes the connection when the
 //! text is `bye`; it agrees to the first subprotocol the client asks for,
-//! and answers a ping with a pong of the same payload. Any other path
-//! refuses the handshake with a 404.
+//! and answers a ping with a pong of the same payload. `/plain` is the
+//! same but agrees to no subprotocol, whatever the client asks for. Any
+//! other path refuses the handshake with a 404.
 
 use std::collections::{BTreeSet, HashMap};
 use std::io::{BufRead as _, BufReader, Read as _, Write as _};
@@ -380,14 +381,15 @@ impl Refusing {
 
 /// Answers a WebSocket handshake: `/echo` agrees to the first subprotocol
 /// the client asks for and sends every message back until the client
-/// closes or sends `bye`; any other path is refused.
+/// closes or sends `bye`; `/plain` does the same but agrees to no
+/// subprotocol; any other path is refused.
 fn websocket(mut stream: TcpStream, path: &str, headers: &[(String, String)]) {
     use tungstenite::{Message, protocol::Role};
     let key = headers
         .iter()
         .find(|(name, _)| name == "sec-websocket-key")
         .map(|(_, value)| value.as_str());
-    let Some(key) = key.filter(|_| path == "/echo") else {
+    let Some(key) = key.filter(|_| path == "/echo" || path == "/plain") else {
         let _ = stream
             .write_all(b"HTTP/1.1 404 Not Found\r\ncontent-length: 0\r\nconnection: close\r\n\r\n");
         return;
@@ -395,7 +397,7 @@ fn websocket(mut stream: TcpStream, path: &str, headers: &[(String, String)]) {
     let accept = tungstenite::handshake::derive_accept_key(key.as_bytes());
     let protocol = headers
         .iter()
-        .filter(|(name, _)| name == "sec-websocket-protocol")
+        .filter(|(name, _)| name == "sec-websocket-protocol" && path == "/echo")
         .flat_map(|(_, value)| value.split(','))
         .map(str::trim)
         .find(|p| !p.is_empty())

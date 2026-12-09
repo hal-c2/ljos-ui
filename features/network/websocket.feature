@@ -11,7 +11,9 @@
 # every message it sends, text as text and bytes as bytes; sent the text
 # "bye", the server closes the connection instead. It agrees to the first
 # subprotocol the client asks for, and answers a ping with a pong of the
-# same payload. Any other path refuses the opening handshake.
+# same payload. `/plain` is the same, but agrees to no subprotocol,
+# whatever the client asks for. Any other path refuses the opening
+# handshake.
 
 Feature: WebSocket: a connection that both ends send messages on
   A `WebSocket` of `QtWebSockets` connects to its `url` while it is
@@ -191,6 +193,21 @@ Feature: WebSocket: a connection that both ends send messages on
         import QtWebSockets
         WebSocket {
           id: ws; objectName: "ws"; url: "$WS_SERVER/echo"; active: true
+          property bool open: status === WebSocket.Open
+        }
+        """
+      Then the property "open" of "ws" becomes true within 3000 milliseconds
+      And the property "negotiatedSubprotocol" of "ws" is ""
+
+    @qt-parity
+    Scenario: A socket whose server chooses none of those asked for opens with none
+      Given the QML:
+        """qml
+        import QtQuick
+        import QtWebSockets
+        WebSocket {
+          id: ws; objectName: "ws"; url: "$WS_SERVER/plain"; active: true
+          requestedSubprotocols: ["v2.echo", "v1.echo"]
           property bool open: status === WebSocket.Open
         }
         """
