@@ -12,6 +12,7 @@
 #   https://m3.material.io/components/switch/specs
 #   docs/research/native-styles.md
 #   crates/ljos_styles/qml/QtQuick/Controls/Material/impl/README.md
+# Verified on Qt 6.12.1 (qml6, offscreen).
 # What the Qt docs promise is written to be checked on qml6 and gains
 # `@qt-parity` once it is; numbers no page states (the dense heights, a
 # radius per scale) are our assumption until then and carry no oracle tag.
