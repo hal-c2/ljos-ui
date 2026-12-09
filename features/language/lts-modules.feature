@@ -427,6 +427,83 @@ Feature: `.lts` modules hold the new syntax, and `.ts` modules stay TypeScript
       """
     Then the property "n" of "root" is 9
 
+  # §4.27: `Object.entries(o)` is an array of pairs, let by until the checker has tuples;
+  # `Object.freeze(x)` is `x` read-only, as lib's `Readonly<T>` is; `Object.assign(t, …)` is its
+  # target, which it writes, so a frozen target is ts-readonly.
+  Scenario: Object.entries, Object.freeze and Object.assign have their types in an `.lts` module
+    Given the file "rows.lts":
+      """ts
+      export function count(row: { a: number; b: number }): number {
+        let n = 0
+        for (const [k, v] of Object.entries(row)) {
+          n += k.length + v
+        }
+        return n
+      }
+      export function frozen(row: { a: number }): number {
+        const kept = Object.freeze(row)
+        kept.a = 2
+        return kept.a
+      }
+      export function frozenList(xs: number[]): void {
+        const kept = Object.freeze(xs)
+        kept[0] = 1
+      }
+      export function merged(row: { a: number }): { a: number } {
+        return Object.assign(row, { a: 2 })
+      }
+      export function mergedWrong(row: { a: number }): string {
+        return Object.assign(row, { a: 2 })
+      }
+      export function mergeFrozen(row: { a: number }): void {
+        Object.assign(Object.freeze(row), { a: 2 })
+      }
+      """
+    And the file "Rows.ljos":
+      """ljos
+      import Ljos.Ui
+      import "rows.lts" as Rows
+      Item {
+        property real n: Rows.count({ a: 1, b: 2 })
+      }
+      """
+    And the file "tsconfig.json":
+      """json
+      { "extends": "./.ljos/tsconfig.base.json" }
+      """
+    When the files are checked
+    Then the check reports:
+      """
+      rows.lts:10:14: error: `a` is readonly: build a new object with the value it should have [ts-readonly]
+      rows.lts:15:9: error: `kept` is a readonly number[]: build a new array rather than change it [ts-readonly]
+      rows.lts:21:16: error: this function returns a string; this gives it an object [ts-assign-type]
+      rows.lts:24:23: error: `Object.assign` writes `Object.freeze(row)`, which is an object: build a new object rather than change it [ts-readonly]
+      2 files, 4 errors, 0 warnings
+      ljos: 4 errors
+      """
+
+  Scenario: An `.lts` module's Object.entries and Object.assign run
+    Given the file "rows.lts":
+      """ts
+      export function count(row: { a: number; b: number }): number {
+        let n = 0
+        for (const [k, v] of Object.entries(row)) {
+          n += k.length + v
+        }
+        return n + Object.assign(row, { a: 10 }).a
+      }
+      """
+    And the QML:
+      """ljos
+      import Ljos.Ui
+      import "rows.lts" as Rows
+      Item {
+        objectName: "root"
+        property real n: Rows.count({ a: 3, b: 4 })
+      }
+      """
+    Then the property "n" of "root" is 19
+
   Scenario: A project with an `.lts` module and no tsconfig.json is told to get one
     Given the file "width.lts":
       """ts
