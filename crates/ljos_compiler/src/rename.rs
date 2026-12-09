@@ -265,6 +265,15 @@ fn lacking(
                     }
                     LjosBindingValue::Expression(_) | LjosBindingValue::Statement(_) => {}
                 },
+                LjosMember::Property(property) => match &property.value {
+                    Some(LjosBindingValue::Object(object)) => walk(object, named, own),
+                    Some(LjosBindingValue::Objects(objects)) => {
+                        for object in objects {
+                            walk(object, named, own);
+                        }
+                    }
+                    _ => {}
+                },
                 LjosMember::InlineComponent(component) => {
                     own.push(component.name.name.as_str());
                     walk(&component.object, named, own);
@@ -1297,6 +1306,12 @@ mod tests {
                 &qml_compat::no_locals
             ),
             QtImports::Lowered { .. }
+        ));
+        // A property's value is named as much as a child is.
+        let held = "import Ljos.Ui\nimport QtMultimedia\nItem { property var recorder: MediaRecorder { } }\n";
+        assert!(matches!(
+            qt_imports(held, &qml_compat::no_locals),
+            QtImports::Lacks { ref name, .. } if name == "MediaRecorder"
         ));
     }
 
