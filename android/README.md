@@ -79,4 +79,6 @@ version_code = 7
   `LJOS_ANDROID_KEYSTORE` (with `LJOS_ANDROID_KEYSTORE_PASSWORD`,
   `LJOS_ANDROID_KEY_ALIAS` and `LJOS_ANDROID_KEY_PASSWORD`), read as Gradle
   runs so no password is written into the project; without it, with the
-  debug key.
+  debug key. `ljos android` makes a relative `LJOS_ANDROID_KEYSTORE`
+  absolute against the directory it runs in; Gradle run by hand in the
+  generated project reads it against `app/`, so give it an absolute path.
