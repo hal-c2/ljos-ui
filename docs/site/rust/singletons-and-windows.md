@@ -11,7 +11,7 @@ After reading this page, you will be able to register native Rust singletons and
 
 ## Engine-wide singletons
 
-By default, a singleton in Ljós belongs to the `Engine` and is shared across every window. It is instantiated lazily the first time a `.ljos` file, `.qml` file or Rust reads it.
+By default, a singleton in Ljós belongs to the `Engine` and is shared across every window. It is instantiated lazily the first time a `.ljos` file or Rust reads it.
 
 To define a native singleton in Rust, add `#[ljos_singleton]` below `#[derive(LjosObject)]` and register it with `Engine::register_singleton`:
 
@@ -20,7 +20,7 @@ use ljos::Engine;
 use ljos::prelude::*;
 
 #[derive(Debug, Default, LjosObject)]
-#[ljos(module = "io.qt.filenameprovider", name = "FileNameProvider")]
+#[ljos(module = "Example.Files", name = "FileNameProvider")]
 #[ljos_singleton]
 pub struct FileNameProvider {}
 
@@ -33,29 +33,29 @@ impl FileNameProvider {
 }
 
 pub fn register(engine: &Engine) {
-    engine.register_singleton::<FileNameProvider>("io.qt.filenameprovider", Version::new(1, 0));
+    engine.register_singleton::<FileNameProvider>("Example.Files", Version::new(1, 0));
 }
 ```
 
-`.ljos` and `.qml` files that import the module can call methods or bind to properties on the singleton by its type name:
+`.ljos` files that import the module can call methods or bind to properties on the singleton by its type name:
 
 ```ljos group=filename-provider
 import Ljos.Ui
-import io.qt.filenameprovider
+import Example.Files
 
 Item {
     property string label: FileNameProvider.getFileName("file:///home/user/Videos/clip.mp4")
 }
 ```
 
-`ljos check` and `ljos run` know the singleton from `ljostypes.json`, the description of your types that your test writes (see [Native types](./native-types.md#ahead-of-time-compilation-and-ljostypesjson)):
+`ljos check` and `ljos run` know the singleton from `ljostypes.json`, the description of your types that your test writes (see [Native types](./native-types.md#ahead-of-time-compilation-and-ljostypesjson)). As there, the base `Object` appears under the name it is registered by, `QtObject` from `QtQml`:
 
 ```json file=ljostypes.json group=filename-provider
 {
   "format": 2,
   "modules": [
     {
-      "uri": "io.qt.filenameprovider",
+      "uri": "Example.Files",
       "versions": ["1.0"],
       "types": [
         {
@@ -72,7 +72,7 @@ Item {
 
 How singleton creation and context state work:
 
-- **Default versus closure construction.** `engine.register_singleton::<T>("Module", Version::new(1, 0))` constructs the singleton with `T::default()` when first read (even if the type is marked `uncreatable`, which only stops `.ljos` and `.qml` files from writing `FileNameProvider {}`). When your singleton does not implement `Default` or needs dependencies from the `Engine`, register it with `engine.register_singleton_with("Module", Version::new(1, 0), |engine| T { .. })`.
+- **Default versus closure construction.** `engine.register_singleton::<T>("Module", Version::new(1, 0))` constructs the singleton with `T::default()` when first read (even if the type is marked `uncreatable`, which only stops `.ljos` files from writing `FileNameProvider {}`). When your singleton does not implement `Default` or needs dependencies from the `Engine`, register it with `engine.register_singleton_with("Module", Version::new(1, 0), |engine| T { .. })`.
 - **Reading a singleton from Rust.** Call `engine.singleton::<T>()` to access an engine-wide singleton from Rust. For example, `engine.singleton::<Application>()` returns the `Application` singleton behind `App` (`Qt.application` in Qt's QML), whose `active` and `state` properties report whether the application has focus.
 - **File `pragma Singleton` components.** A file with `pragma Singleton` (listed on a `singleton` line in `qmldir` or found via a directory import) is also created lazily once per `Engine`, unless its scripts read a window-scoped singleton.
 - **Context properties and initial properties.** When you prefer to pass an object into your UI by name (the counterpart of `setContextProperty`), use `App::context_property` or `engine.set_context_property(engine.root_context(), name, value)`. When creating a root with required properties, pass them as initial `(String, Value)` pairs to `engine.create_from_url("Main", None, initial_properties)`.
@@ -143,7 +143,7 @@ pub fn run_two_windows(engine: &Engine) -> Result<(), EngineError> {
 Window scopes follow clear rules:
 
 - **How a scope is opened.** Every root created with no parent (`engine.create_from_url` or `Component.create` from Rust) opens a new window scope.
-- **How `.ljos` and `.qml` files resolve the singleton.** Everything created under that root—including child components and objects created dynamically by scripts with `createObject(null)`—belongs to that window's scope. Writing `Document.title = "Draft"` in one window modifies only that window's `Document`.
+- **How `.ljos` files resolve the singleton.** Everything created under that root—including child components and objects created dynamically by scripts with `createObject(null)`—belongs to that window's scope. Writing `Document.title = "Draft"` in one window modifies only that window's `Document`.
 - **Lifecycle.** A window's singleton instance is created lazily when something in that window first reads it (running the closure of `register_singleton_with` once for that window) and is destroyed after the window's own objects when the window's root is destroyed. Hot reload preserves each window's singleton instance across reloads.
 - **Transitive file singletons.** If a `pragma Singleton` file reads a window-scoped singleton (directly or through another `pragma Singleton` file), that singleton automatically becomes window-scoped as well and is destroyed with the window. Any other `pragma Singleton` file remains shared across the Engine.
 - **Accessing from Rust.** Calling `engine.singleton::<Document>()` on a window-scoped singleton returns an error because there is no single instance. Instead, call `engine.singleton_in::<Document>(obj)` with any `ObjectId` belonging to that window. Reading a window-scoped singleton where no window scope exists logs a warning once and returns `null`.
