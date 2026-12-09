@@ -1399,6 +1399,28 @@ mod tests {
         ));
     }
 
+    /// What `Ljos.Net` and `Ljos.Sensors` have not built keeps its Qt
+    /// import, as `MediaRecorder` keeps `QtMultimedia`'s.
+    #[test]
+    fn a_socket_or_sensor_type_ljos_lacks_keeps_its_import() {
+        for (qt, ljos, ty) in [
+            ("QtWebSockets", "Ljos.Net", "WebSocketServer"),
+            ("QtSensors", "Ljos.Sensors", "ProximitySensor"),
+        ] {
+            let text = format!("import Ljos.Ui\nimport {qt}\nItem {{ {ty} {{ }} }}\n");
+            assert_eq!(
+                qt_imports(&text, &qml_compat::no_locals),
+                QtImports::Lacks {
+                    uri: qt.to_owned(),
+                    ljos,
+                    name: ty.to_owned(),
+                    at: text.find(ty).unwrap(),
+                },
+                "{qt}"
+            );
+        }
+    }
+
     /// The socket and the sensors are `Ljos.Net`'s and `Ljos.Sensors`', as
     /// the player is `Ljos.Media`'s.
     #[test]
