@@ -81,7 +81,7 @@ Feature: Formatting QML from the command line
     or more, none after a `{` or before a `}`. A `.qml` file's script is
     still copied as it was written, as Qt Creator leaves it.
 
-    Scenario: A typed module is laid out
+    Scenario: A typed module is indented by the brackets it nests in
       Given the file "app/Model.lts":
         """ts
         // What a row reads.
@@ -100,17 +100,6 @@ Feature: Formatting QML from the command line
           /* Every row
              that is kept. */
           return kept.length
-        }
-
-        export function summary(rows: Row[]): string {
-          if (rows.length === 0) {
-          return t`no rows`
-          }
-            const label = `rows:
-          ${rows.length}`
-          return rows.length
-          |> Math.max(%, 1)
-          |> label + String(%)
         }
         """
       When the author runs "ljos fmt app/Model.lts"
@@ -137,14 +126,33 @@ Feature: Formatting QML from the command line
                that is kept. */
             return kept.length
         }
+        """
 
-        export function summary(rows: Row[]): string {
-            if (rows.length === 0) {
+    Scenario: A line that carries the one above on goes one level deeper, and a template literal is left alone
+      Given the file "app/Summary.lts":
+        """ts
+        export function summary(count: number): string {
+          if (count === 0) {
+          return t`no rows`
+          }
+            const label = `rows:
+          ${count}`
+          return count
+          |> Math.max(%, 1)
+          |> label + String(%)
+        }
+        """
+      When the author runs "ljos fmt app/Summary.lts"
+      Then the command exits with status 0
+      And the file "app/Summary.lts" is:
+        """ts
+        export function summary(count: number): string {
+            if (count === 0) {
                 return t`no rows`
             }
             const label = `rows:
-          ${rows.length}`
-            return rows.length
+          ${count}`
+            return count
                 |> Math.max(%, 1)
                 |> label + String(%)
         }
