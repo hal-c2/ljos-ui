@@ -1,6 +1,9 @@
 //! `WebSocket` (QtWebSockets): a client connection to a WebSocket server.
 
-use ljos_engine::{Cx, EngineError, LjosObject, PropIndex, QtObject, Url, Value, ljos_impl};
+use ljos_engine::{
+    Atom, ConvertError, Cx, EngineError, LjosObject, LjosValue, PropIndex, QtObject, TypeTag, Url,
+    Value, ljos_impl,
+};
 
 use crate::driver;
 
@@ -26,6 +29,23 @@ fn enums() -> Vec<(&'static str, Vec<(&'static str, i64)>)> {
     )]
 }
 
+/// `requestedSubprotocols`, a `list<string>` as Qt's table says: one
+/// value given is the list of it, made text.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Subprotocols(pub Vec<String>);
+
+impl LjosValue for Subprotocols {
+    fn type_tag() -> TypeTag {
+        TypeTag::List(Some(Atom::intern("string")))
+    }
+    fn to_value(&self) -> Value {
+        self.0.to_value()
+    }
+    fn from_value(v: &Value) -> Result<Self, ConvertError> {
+        Vec::<String>::from_value(v).map(Subprotocols)
+    }
+}
+
 /// `WebSocket` (QtWebSockets): while `active` and the application is
 /// started (Ljos.Lifecycle), connected to `url`. Hidden, the application
 /// closes it; shown again, it opens a new connection to the same `url`.
@@ -49,7 +69,7 @@ pub struct WebSocket {
     /// first. Qt 6.11: a new list waits for the next opening; an open
     /// connection is kept.
     #[ljos(notify)]
-    pub requested_subprotocols: Vec<String>,
+    pub requested_subprotocols: Subprotocols,
     /// The one of them the server chose, while the socket is open; empty
     /// when it chose none.
     #[ljos(notify, readonly)]
@@ -68,7 +88,7 @@ impl Default for WebSocket {
             object: QtObject::default(),
             url: Url::default(),
             active: false,
-            requested_subprotocols: Vec::new(),
+            requested_subprotocols: Subprotocols::default(),
             negotiated_subprotocol: String::new(),
             status: status::CLOSED,
             // Qt 6.11: what a socket that never opened says.
