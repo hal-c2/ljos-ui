@@ -121,6 +121,10 @@ pub struct DesktopBackend {
     /// application connected, and where it was when counting began.
     bus: Option<BusWatch>,
     bus_from: Option<Mark>,
+    /// The accessibility bus (AT-SPI) the session bus names, watched as
+    /// it is, or why it is not.
+    a11y_bus: Option<std::result::Result<BusWatch, String>>,
+    a11y_from: Option<Mark>,
     /// How many times the window was put out of sight: each time goes to a
     /// workspace of its own, since coming back shows the one before.
     out_of_sight: u32,
@@ -277,6 +281,8 @@ impl DesktopBackend {
         self.wakes_from = None;
         self.bus = None;
         self.bus_from = None;
+        self.a11y_bus = None;
+        self.a11y_from = None;
         self.work_from.clear();
         self.observer = None;
         self.running = None;
@@ -325,6 +331,16 @@ impl DesktopBackend {
             .env
             .get("DBUS_SESSION_BUS_ADDRESS")
             .and_then(|address| BusWatch::start(address).ok());
+        // The accessibility bus a toolkit finds through the session bus,
+        // watched the same way: a burst on it would otherwise go unnamed.
+        self.a11y_bus = Some(
+            sandbox
+                .env
+                .get("DBUS_SESSION_BUS_ADDRESS")
+                .ok_or_else(|| "the sandbox names no session bus".to_owned())
+                .and_then(|session| wake_cause::a11y_bus_address(session))
+                .and_then(|address| BusWatch::start(&address)),
+        );
         // Killed on every way out, until the backend holds it.
         let mut app = Reaped::spawn(&mut command)?;
         let pid = app.id();
@@ -955,6 +971,23 @@ impl Reload for DesktopBackend {
     }
 }
 
+impl DesktopBackend {
+    /// What the accessibility bus sent process `pid` since the wakes were
+    /// counted.
+    fn a11y_sent(&self, pid: u32) -> std::result::Result<Vec<wake_cause::Sent>, String> {
+        match (&self.a11y_bus, self.a11y_from) {
+            (Some(Ok(bus)), Some(since)) => bus.sent_to(pid, since),
+            (Some(Ok(_)), None) => Err("the wakes were not being counted".to_owned()),
+            (Some(Err(why)), _) => Err(format!("the accessibility bus is not watched: {why}")),
+            (None, _) => Err("the accessibility bus is not watched".to_owned()),
+        }
+    }
+
+    fn a11y_said(&self, pid: u32) -> String {
+        wake_cause::said_sent_on("accessibility bus", &self.a11y_sent(pid))
+    }
+}
+
 impl Probes for DesktopBackend {
     fn draw_on_processor(&mut self) -> Result<()> {
         self.env.push(("LJOS_PAINTER".to_owned(), "cpu".to_owned()));
@@ -1054,6 +1087,10 @@ impl Probes for DesktopBackend {
     fn count_wakes(&mut self) -> Result<()> {
         let pid = self.running()?.app.id();
         self.bus_from = self.bus.as_ref().map(BusWatch::mark);
+        self.a11y_from = match &self.a11y_bus {
+            Some(Ok(bus)) => Some(bus.mark()),
+            _ => None,
+        };
         self.wakes_from = Some(thread_wakes(pid)?);
         Ok(())
     }
@@ -1081,7 +1118,13 @@ impl Probes for DesktopBackend {
             (Some(bus), Some(since)) => wake_cause::said_sent(&bus.sent_to(pid, since)),
             _ => "the session bus was not watched".to_owned(),
         });
+        said.push(self.a11y_said(pid));
         Ok(said.join("; "))
+    }
+
+    fn a11y_bus_sent(&mut self) -> Result<Vec<wake_cause::Sent>> {
+        let pid = self.running()?.app.id();
+        self.a11y_sent(pid).map_err(BackendError::Failed)
     }
 
     fn wakes_counted(&mut self) -> Result<Vec<(String, u64)>> {

@@ -335,6 +335,28 @@ impl Drop for BusWatch {
     }
 }
 
+/// The address of the accessibility bus (AT-SPI) that the session bus at
+/// `session` names (`org.a11y.Bus.GetAddress`), starting it if its
+/// launcher is not yet running, as an application's toolkit would.
+///
+/// # Errors
+/// The session bus cannot be reached or knows no accessibility bus.
+pub fn a11y_bus_address(session: &str) -> Result<String, String> {
+    let bus = connect(session)?;
+    let address = bus
+        .call_method(
+            Some("org.a11y.Bus"),
+            "/org/a11y/bus",
+            Some("org.a11y.Bus"),
+            "GetAddress",
+            &(),
+        )
+        .and_then(|reply| reply.body().deserialize::<String>())
+        .map_err(|e| format!("the session bus at {session} names no accessibility bus: {e}"));
+    let _ = bus.close();
+    address
+}
+
 fn connect(address: &str) -> Result<Connection, String> {
     connection::Builder::address(address)
         .map(|b| b.method_timeout(ANSWER))
