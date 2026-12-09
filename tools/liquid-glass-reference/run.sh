@@ -145,6 +145,10 @@ ljos_window() {
     return "$ok"
 }
 
+# A capture that fails says so on stderr, and the run then ends non-zero
+# after the diff, which reports that scene's picture as missing.
+failed=()
+
 for look in $looks; do
     sdir="$out/scenes-$look"
     rm -rf "$sdir"
@@ -157,6 +161,9 @@ for look in $looks; do
     grep -q "tintAmount: $tint\$" "$sdir/Glass.ljos" || { echo "Glass.ljos's tintAmount line moved; fix run.sh" >&2; exit 1; }
     for s in $scenes; do
         read -r w h entry chrome < <(scene_info "$s")
+        # A failed capture must leave no picture: the last run's, left in
+        # place, would be diffed as this run's (a TINT=1 run reporting TINT=0).
+        rm -f "$out/apple/$s-$look.png" "$out/ljos/$s-$look.png"
         echo "== $s ($look): Apple" >&2
         # DECISION: wake the display (no input) before each capture, and try
         # twice. Behind a locked screen macOS turns the display off whatever
@@ -166,17 +173,25 @@ for look in $looks; do
             caffeinate -u -t 2
             "$apple" --scene "$s" --appearance "$look" --snapshot "$out/apple/$s-$look.png" -NSGlassTintAmount "$tint" \
                 >"$out/apple/$s-$look.log" 2>&1 && break
-            [[ $try == 2 ]] && echo "   Apple's $s failed; see $out/apple/$s-$look.log" >&2
+            if [[ $try == 2 ]]; then
+                echo "   Apple's $s failed; see $out/apple/$s-$look.log" >&2
+                failed+=("Apple's $s-$look")
+            fi
         done
         echo "== $s ($look): Ljós" >&2
         if [[ "$chrome" == "titled" ]]; then
-            ljos_window "$sdir/$entry" "$out/ljos/$s-$look.png" "$out/ljos/$s-$look.log" ||
+            if ! ljos_window "$sdir/$entry" "$out/ljos/$s-$look.png" "$out/ljos/$s-$look.log"; then
                 echo "   Ljós's $s failed; see $out/ljos/$s-$look.log" >&2
+                failed+=("Ljós's $s-$look")
+            fi
             continue
         fi
         LJOS_GLASS_TINT="$tint" "$ljos" render "$sdir" --entry "$entry" --size "${w}x${h}" --scale "$scale" \
             --settle "$settle" --system-fonts --example liquid-glass-reference --out "$out/ljos/$s-$look.png" \
-            >"$out/ljos/$s-$look.log" 2>&1 || { echo "   Ljós's $s failed; see $out/ljos/$s-$look.log" >&2; }
+            >"$out/ljos/$s-$look.log" 2>&1 || {
+            echo "   Ljós's $s failed; see $out/ljos/$s-$look.log" >&2
+            failed+=("Ljós's $s-$look")
+        }
     done
 done
 
@@ -186,3 +201,8 @@ grep -h "SIZE " "$out"/apple/heights-*.log "$out"/ljos/heights-*.log 2>/dev/null
 echo "== diffing" >&2
 python3 "$here/diff.py" "$out/apple" "$out/ljos" --out "$out/diff" --md "$out/report.md"
 echo "report: $out/report.md" >&2
+if ((${#failed[@]})); then
+    echo "== ${#failed[@]} capture(s) failed, so their pictures are missing from the report:" >&2
+    printf '   %s\n' "${failed[@]}" >&2
+    exit 1
+fi
