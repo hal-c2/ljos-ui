@@ -665,6 +665,45 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn what_the_peer_sends_is_heard_while_a_write_it_never_takes_is_under_way() {
+        // The server never reads, but speaks once the write has filled the
+        // socket's buffers.
+        let port = serve_plain(|mut ws| async move {
+            tokio::time::sleep(Duration::from_millis(300)).await;
+            let _ = ws.send(Message::text("hello")).await;
+            std::future::pending::<()>().await;
+        })
+        .await;
+        let (ws, _) = open(&format!("ws://127.0.0.1:{port}/"), &[], &tls())
+            .await
+            .unwrap();
+        let (out, queue) = outbox();
+        let (inbox, handle, deliver) = quiet();
+        let pump = tokio::spawn(async move { pump(ws, queue, &handle, &deliver).await });
+        out.send(Out::Binary(vec![0; 64 << 20])).unwrap();
+        let heard = tokio::time::timeout(Duration::from_secs(3), async {
+            while inbox.is_empty() {
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+        })
+        .await;
+        assert!(
+            !pump.is_finished(),
+            "the write should still be waiting on the peer"
+        );
+        assert!(
+            heard.is_ok(),
+            "the peer's message should reach the inbox while the write waits"
+        );
+        drop(out);
+        let ended = tokio::time::timeout(CLOSE_WAIT * 3, pump).await;
+        assert!(
+            matches!(ended, Ok(Ok(Event::Closed))),
+            "the connection should end within its closing time"
+        );
+    }
+
+    #[tokio::test]
     async fn closed_by_the_server_it_answers_the_close() {
         let (heard_tx, heard) = tokio::sync::oneshot::channel();
         let heard_tx = std::sync::Mutex::new(Some(heard_tx));
