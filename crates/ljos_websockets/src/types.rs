@@ -83,10 +83,16 @@ impl WebSocket {
 
     /// Sends `message` (an ArrayBuffer, a typed array or a view of one)
     /// as one binary frame: its length in bytes, or 0 when the socket is
-    /// not open, which is then an error.
+    /// not open, which is then an error. Qt 6.11: a string is sent as its
+    /// UTF-8; anything else that is not bytes is not sent, returns 0 and
+    /// leaves the socket as it is.
     #[ljos(invokable, name = "sendBinaryMessage")]
     fn send_binary_message(cx: &Cx, message: Value) -> f64 {
-        let bytes = cx.engine.js_bytes(&message).unwrap_or_default();
+        let bytes = match (cx.engine.js_bytes(&message), &message) {
+            (Some(bytes), _) => bytes,
+            (None, Value::String(text)) => text.to_string().into_bytes(),
+            (None, _) => return 0.0,
+        };
         driver::send_binary(cx.engine, cx.this, bytes)
     }
 
