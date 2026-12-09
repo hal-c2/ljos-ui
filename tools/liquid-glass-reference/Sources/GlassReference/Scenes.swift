@@ -14,10 +14,17 @@
 
 import SwiftUI
 
+/// The window a scene is drawn in. Most are borderless, so the picture is the
+/// scene alone; `titled` is a real Mac window with its title bar, traffic
+/// lights and toolbar, its content reaching under them, over the colour bars
+/// of a window of the app's own behind it (main.swift, BackdropWindow).
+enum SceneChrome { case borderless, titled }
+
 struct SceneSpec {
     let name: String
     let size: CGSize
     let summary: String
+    var chrome: SceneChrome = .borderless
     let make: () -> AnyView
 }
 
@@ -52,6 +59,10 @@ let allScenes: [SceneSpec] = [
     SceneSpec(name: "heights", size: CGSize(width: 400, height: 200),
               summary: "glass buttons at every control size; prints their sizes (§10.12)",
               make: { AnyView(HeightsScene()) }),
+    SceneSpec(name: "sidebar", size: CGSize(width: 720, height: 440),
+              summary: "a NavigationSplitView in a titled window over the colour bars: sidebar width, toolbar band, traffic lights, tint, hairline",
+              chrome: .titled,
+              make: { AnyView(SidebarScene()) }),
 ]
 
 // MARK: backdrops
@@ -322,6 +333,28 @@ struct HeightsScene: View {
                 size("extraLarge", .extraLarge)
             }
             .offset(x: 20, y: 80)
+        }
+    }
+}
+
+// MARK: sidebar
+
+/// The rows both sidebars list; the same five in scenes/SidebarScene.qml.
+let sidebarRows = ["Inbox", "Drafts", "Sent", "Archive", "Trash"]
+
+/// A Mac app's split view as SwiftUI gives it: a sidebar list, the sidebar
+/// toggle it puts in the toolbar, and a detail column. Nothing is selected,
+/// so no accent lands on the sidebar's tint. The window behind it
+/// (BackdropWindow) is the colour bars: what shows through is measured.
+struct SidebarScene: View {
+    var body: some View {
+        NavigationSplitView {
+            List(sidebarRows, id: \.self) { row in
+                Label(row, systemImage: "folder")
+            }
+        } detail: {
+            Text("Detail")
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
     }
 }
