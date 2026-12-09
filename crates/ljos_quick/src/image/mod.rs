@@ -587,6 +587,14 @@ pub fn reload_image(e: &Engine, me: ObjectId) {
     reload(e, me);
 }
 
+/// The `sourceSize` an image item was asked for, `None` while it was asked
+/// for none. Its `sourceSize` property reads the loaded picture's size then,
+/// as Qt's does, so a fallback that draws at the asked size reads this.
+/// Untracked: what was asked changes with `sourceSize`, which reloads.
+pub fn asked_source_size(e: &Engine, me: ObjectId) -> Option<(f64, f64)> {
+    with_run(e, me, |r| r.requested).flatten()
+}
+
 /// Brings the item in step with its source and what it asks of it.
 fn reload(e: &Engine, me: ObjectId) {
     if !e.is_alive(me) {
