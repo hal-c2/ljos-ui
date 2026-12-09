@@ -600,6 +600,40 @@ Feature: Ljós's one arrangement: Row, Column and Box
       And the author runs "ljos render . --out lowered.png --settle 0 --compat lower"
       Then the pictures "kept.png" and "lowered.png" have the same pixels
 
+    # A row makes the first choice that matches it, or none, so the Column reads every choice's
+    # delegate as one its Repeater may make.
+    @ljos-only @headless
+    Scenario: A Column whose Repeater is given a DelegateChooser is lowered
+      Given the file "Main.qml":
+        """qml
+        import QtQuick
+        import QtQml.Models
+        Rectangle {
+          width: 200; height: 120; color: "white"
+          Column {
+            x: 10; y: 10; spacing: 4
+            ListModel { id: shapes; ListElement { kind: "a" } ListElement { kind: "b" } ListElement { kind: "a" } }
+            DelegateChooser {
+              id: chooser
+              role: "kind"
+              DelegateChoice { roleValue: "a"; Rectangle { width: 60; height: 20; color: "#c03030" } }
+              DelegateChoice { Rectangle { width: 30; height: 30; color: "#3030c0" } }
+            }
+            Repeater { model: shapes; delegate: chooser }
+          }
+        }
+        """
+      When the author runs "ljos migrate ."
+      Then the command prints:
+        """
+        would lower ./Main.qml (5 edits)
+        would rename ./Main.qml to Main.ljos; files outside . were not looked in
+        1 files, 1 lowered, 0 kept
+        """
+      When the author runs "ljos render . --out kept.png --settle 0 --compat keep"
+      And the author runs "ljos render . --out lowered.png --settle 0 --compat lower"
+      Then the pictures "kept.png" and "lowered.png" have the same pixels
+
     @ljos-only @headless
     Scenario: A RowLayout whose child gives a Text a width is kept
       Given the file "Main.qml":
