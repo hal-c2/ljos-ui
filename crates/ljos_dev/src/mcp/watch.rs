@@ -392,6 +392,7 @@ pub(crate) struct ChangeFeed {
 
 impl ChangeFeed {
     /// With start-up waits of its own, which nothing begins but a test.
+    #[cfg(test)]
     pub(crate) fn new() -> Arc<ChangeFeed> {
         Self::with_waits(StartupWaits::new())
     }
