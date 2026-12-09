@@ -16,7 +16,11 @@ Feature: Typing into a web page
       """
       <!doctype html>
       <html><head><title>Field</title></head>
-      <body style="margin:0"><input id="f" autofocus style="width:180px"></body></html>
+      <body style="margin:0"><input id="f" autofocus style="width:180px">
+      <script>
+        let pressed = "";
+        addEventListener("keydown", e => { if (e.ctrlKey) pressed += "Ctrl+" + e.key + " "; });
+      </script></body></html>
       """
     And the QML:
       """qml
@@ -35,6 +39,8 @@ Feature: Typing into a web page
           property string value: "?"
           url: Qt.resolvedUrl("field.html")
           function read() { runJavaScript("document.getElementById('f').value", r => value = r) }
+          property string pressed: "?"
+          function readPressed() { runJavaScript("pressed.trim()", r => pressed = r) }
         }
       }
       """
@@ -77,6 +83,15 @@ Feature: Typing into a web page
     And 300 milliseconds pass
     Then the property "value" of "view" is "apasted"
     And the property "shortcuts" of "root" is 0
+
+  Scenario: The page hears the paste key before it pastes
+    Given "pasted" was copied in another application
+    When 2 seconds pass
+    And the user presses "Ctrl+V"
+    And 300 milliseconds pass
+    And the method "readPressed" of "view" is called
+    And 300 milliseconds pass
+    Then the property "pressed" of "view" is "Ctrl+v"
 
   Scenario: A character the layout composes without modifiers types
     When 2 seconds pass
