@@ -1796,6 +1796,11 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
             Kind::Method(receiver, Method::Array("filter")) => self.filter(receiver, call),
             Kind::Method(_, Method::Static(Global::Array, "from")) => self.array_from(call),
             Kind::Method(_, Method::Static(Global::Array, "of")) => self.array_of(call),
+            Kind::Method(_, Method::Static(Global::Object, name @ ("values" | "entries"))) => {
+                self.object_fields(name, call)
+            }
+            Kind::Method(_, Method::Static(Global::Object, "freeze")) => self.object_freeze(call),
+            Kind::Method(_, Method::Static(Global::Object, "assign")) => self.object_assign(call),
             Kind::Method(receiver, Method::Promise(name)) => {
                 self.promise_call(receiver, name, call)
             }
@@ -2469,6 +2474,119 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
             made = self.arena.widen(ret);
         }
         self.arena.array(made, false)
+    }
+
+    /// `Object.values(o)` or `Object.entries(o)`, as TypeScript's lib types
+    /// them: an array of what the object's fields hold, or of what an
+    /// array's elements are. An object of no type the checker reads into
+    /// fields gives `unknown` values, as lib's `values(o: {})` does with
+    /// `any`. DECISION: an entry is let by (the checker has no tuples to
+    /// say `[string, T]`), so `for (const [k, v] of Object.entries(o))`
+    /// checks as it runs.
+    fn object_fields(&mut self, name: &str, call: &CallExpression<'a>) -> Ty {
+        let given = self.one_object_argument(call);
+        if name == "entries" {
+            return self.arena.array(Ty::ERROR, false);
+        }
+        let mut held = Vec::new();
+        for part in self.arena.members(given) {
+            match self.arena.kind(part) {
+                Kind::Error => return self.arena.array(Ty::ERROR, false),
+                Kind::Record(fields) => {
+                    for field in fields.iter() {
+                        held.push(field.ty);
+                        if field.optional {
+                            held.push(Ty::UNDEFINED);
+                        }
+                    }
+                }
+                Kind::Array { elem, .. } => held.push(*elem),
+                _ => held.push(Ty::UNKNOWN),
+            }
+        }
+        let elem = self.arena.union(held);
+        self.arena.array(elem, false)
+    }
+
+    /// `Object.freeze(x)`: `x`, read-only, as lib's `Readonly<T>` is: an
+    /// array becomes a readonly one and a record's fields readonly.
+    fn object_freeze(&mut self, call: &CallExpression<'a>) -> Ty {
+        let given = self.one_object_argument(call);
+        let parts: Vec<Ty> = self
+            .arena
+            .members(given)
+            .into_iter()
+            .map(|part| match self.arena.kind(part).clone() {
+                Kind::Array { elem, .. } => self.arena.array(elem, true),
+                Kind::Record(fields) => {
+                    let fields = fields
+                        .iter()
+                        .map(|field| Field {
+                            readonly: true,
+                            ..field.clone()
+                        })
+                        .collect();
+                    self.arena.intern(Kind::Record(fields))
+                }
+                _ => part,
+            })
+            .collect();
+        self.arena.union(parts)
+    }
+
+    /// `Object.assign(target, ...sources)`: the target, which it writes, so
+    /// a readonly one is `ts-readonly` (docs/DIALECT.md §4.27, §5.1).
+    fn object_assign(&mut self, call: &CallExpression<'a>) -> Ty {
+        let mut target = Ty::ERROR;
+        for (at, argument) in call.arguments.iter().enumerate() {
+            let ty = self.argument(argument, None);
+            if at == 0 {
+                target = ty;
+            }
+        }
+        let Some(first) = call.arguments.first() else {
+            self.report(
+                Code::TsAssignType,
+                "this call needs 1 arguments, and is given 0".to_string(),
+                call.span,
+            );
+            return Ty::ERROR;
+        };
+        let readonly = self.arena.members(target).into_iter().any(|part| {
+            matches!(self.arena.kind(part), Kind::Array { readonly: true, .. })
+                || matches!(self.arena.kind(part), Kind::Record(fields)
+                    if fields.iter().any(|field| field.readonly))
+        });
+        if readonly {
+            let (text, word) = (self.text(first.span()), self.word(target));
+            self.report(
+                Code::TsReadonly,
+                format!(
+                    "`Object.assign` writes `{text}`, which is {word}: build a new object rather than change it"
+                ),
+                first.span(),
+            );
+        }
+        target
+    }
+
+    /// The one argument of `Object.values`, `entries` or `freeze`, checked
+    /// to be an object, as lib's `o: {}` is.
+    fn one_object_argument(&mut self, call: &CallExpression<'a>) -> Ty {
+        let f = self.arena.function(Sig {
+            generics: Box::new([]),
+            params: Box::new([Param {
+                name: "o".into(),
+                ty: Ty::NON_NULLISH,
+                optional: false,
+                written: None,
+            }]),
+            rest: None,
+            ret: Ty::VOID,
+            guard: None,
+        });
+        let (_, given) = self.apply_with(f, &call.arguments, call.span);
+        given.first().copied().unwrap_or(Ty::ERROR)
     }
 
     /// `Array.of(...items)`, as TypeScript's lib types it: `Array.of<T>(...items:

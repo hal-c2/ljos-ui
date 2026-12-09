@@ -1,6 +1,7 @@
 # Sources:
 #   https://tc39.es/ecma262/#sec-string.prototype.normalize
-#   docs/DIALECT.md (§4.4: TypeScript modules; §4.21: compiled away; §5.1: ts-lts-syntax, module-clash, lts-export-type)
+#   docs/DIALECT.md (§4.4: TypeScript modules; §4.21: compiled away; §4.27: a script's Object; §5.1: ts-lts-syntax, module-clash, lts-export-type)
+#   https://tc39.es/ecma262/#sec-properties-of-the-object-constructor
 #   https://github.com/tc39/proposal-pattern-matching
 #   https://github.com/tc39/proposal-pipeline-operator
 # Qt imports only JavaScript: `.lts` and `.ts` modules are Ljós's own, so there is nothing to compare with.
@@ -369,6 +370,63 @@ Feature: `.lts` modules hold the new syntax, and `.ts` modules stay TypeScript
       """
 
   # S7: the tsconfig that lets stock TypeScript resolve `.lts` imports.
+  # docs/DIALECT.md §4.27: a script's `Object` is ECMAScript's, in a module as in a `.ljos` file's
+  # script. `Object.keys(o)` is `string[]` and `Object.values(row)` holds what the row's fields do, as
+  # TypeScript's lib types them.
+  Scenario: Object's static functions are in scope in an `.lts` module, with their types
+    Given the file "rows.lts":
+      """ts
+      export function names(row: { a: number; b: number }): string[] {
+        return Object.keys(row)
+      }
+      export function sizes(row: { a: number; b: number }): number[] {
+        return Object.values(row)
+      }
+      export function same(a: number, b: number): boolean {
+        return Object.is(a, b)
+      }
+      export function wrong(row: { a: number }): string[] {
+        return Object.values(row)
+      }
+      """
+    And the file "Rows.ljos":
+      """ljos
+      import Ljos.Ui
+      import "rows.lts" as Rows
+      Item {
+        property int n: Rows.names({ a: 1, b: 2 }).length
+      }
+      """
+    And the file "tsconfig.json":
+      """json
+      { "extends": "./.ljos/tsconfig.base.json" }
+      """
+    When the files are checked
+    Then the check reports:
+      """
+      rows.lts:11:16: error: this function returns a string[]; this gives it a number[] [ts-assign-type]
+      2 files, 1 errors, 0 warnings
+      ljos: 1 errors
+      """
+
+  Scenario: An `.lts` module's Object.keys and Object.values run
+    Given the file "rows.lts":
+      """ts
+      export function count(row: { a: number; b: number }): number {
+        return Object.keys(row).length + Object.values(row).reduce((sum, v) => sum + v, 0)
+      }
+      """
+    And the QML:
+      """ljos
+      import Ljos.Ui
+      import "rows.lts" as Rows
+      Item {
+        objectName: "root"
+        property real n: Rows.count({ a: 3, b: 4 })
+      }
+      """
+    Then the property "n" of "root" is 9
+
   Scenario: A project with an `.lts` module and no tsconfig.json is told to get one
     Given the file "width.lts":
       """ts
