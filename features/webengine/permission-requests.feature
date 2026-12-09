@@ -445,14 +445,16 @@ Feature: A view answers what a page asks permission for
         onPermissionRequested: permission => { asked++; permission.grant() }
       }
       """
-    When 2 seconds pass
-    Then the property "title" of "view" is "granted granted"
+    Then the property "asked" of "view" becomes 1 within 10000 milliseconds
+    And the property "title" of "view" becomes "granted granted" within 10000 milliseconds
     And the property "asked" of "view" is 1
 
   # A question that goes on to Chromium without the view asked says why on
   # the log, so a page refused where its view should have been asked
   # names the way it went: here the page's own answer, and the view's
-  # answer before.
+  # answer before. The view is asked first, so a page that heard
+  # "denied" fails there when it began without the script that asks the
+  # view, and at its title when Chromium did not follow the view's answer.
   @ljos-only @api-QtWebEngine.WebEngineView.permissionRequested
   Scenario: The log says a page with its answer goes on without its view asked
     Given the web server serves the text file "twice.html":
@@ -470,12 +472,14 @@ Feature: A view answers what a page asks permission for
       WebEngineView {
         id: view; objectName: "view"
         width: 200; height: 100
+        property int asked: 0
         url: "$SERVER/twice.html"
-        onPermissionRequested: permission => permission.grant()
+        onPermissionRequested: permission => { asked++; permission.grant() }
       }
       """
-    When 2 seconds pass
-    Then the property "title" of "view" is "granted granted"
+    Then the property "asked" of "view" becomes 1 within 10000 milliseconds
+    And the log has no info matching "began without the script that asks the view first"
+    And the property "title" of "view" becomes "granted granted" within 10000 milliseconds
     And the log has 1 info matching "asked for notifications, and the view is not asked: the page had an answer already: Notification.permission was not .default."
 
   @ljos-only @api-QtWebEngine.WebEngineView.permissionRequested @api-QtWebEngine.WebEngineProfile.persistentPermissionsPolicy
@@ -504,8 +508,8 @@ Feature: A view answers what a page asks permission for
         onPermissionRequested: permission => { asked++; permission.grant() }
       }
       """
-    When 2 seconds pass
-    Then the property "title" of "view" is "granted granted"
+    Then the property "asked" of "view" becomes 1 within 10000 milliseconds
+    And the property "title" of "view" becomes "granted granted" within 10000 milliseconds
     And the property "asked" of "view" is 1
     And the log has 1 info matching "asked for notifications, and the view is not asked: the view allowed it before"
 
@@ -536,8 +540,7 @@ Feature: A view answers what a page asks permission for
         onPermissionRequested: permission => permission.grant()
       }
       """
-    When 2 seconds pass
-    Then the property "title" of "view" is "framed granted"
+    Then the property "title" of "view" becomes "framed granted" within 10000 milliseconds
     And the log has 1 info matching "^WebEngineView: .http://127\.0\.0\.1:[0-9]+. asked for notifications, and the view is not asked: the page had an answer already"
     And the log has no info matching "null. asked for"
 
