@@ -572,6 +572,56 @@ else
   bad "features:run --input of a missing path failed, but not with the one line" "$out"
 fi
 
+# --- features:desktop fails when its sandbox cannot start --------------------------
+
+# A PATH without sway, so the sandbox cannot start on any machine, and a
+# target of this test's own, so its sandbox home is not that of a features
+# run beside it. Only a directory that has a sway is replaced, by links to
+# all else in it: the rest of PATH (mise's shims, say) stays as it is.
+# features:run skips the @desktop scenarios then; features:desktop
+# (LJOS_FEATURES_DESKTOP_REQUIRED=1) exists to run them, so it fails before
+# the ledger starts, saying why.
+nosway=
+i=0
+IFS=: read -r -a path_dirs <<<"$PATH"
+for d in ${path_dirs[@]+"${path_dirs[@]}"}; do
+  if [ -e "$d/sway" ]; then
+    i=$((i + 1))
+    copy="$real/nosway/$i"
+    mkdir -p "$copy"
+    for p in "$d"/*; do
+      [ "${p##*/}" = sway ] || ln -s "$p" "$copy/${p##*/}"
+    done
+    d="$copy"
+  fi
+  nosway="${nosway:+$nosway:}$d"
+done
+mkdir -p "$real/desktop/part"
+printf 'Feature: desktop\n  @desktop\n  Scenario: one\n    Given a step\n' >"$real/desktop/part/desktop.feature"
+desktop_run() {
+  PATH="$nosway" CARGO_TARGET_DIR="$real/desktop-target" LJOS_BDD_FEATURES_BIN="$real/ledger" \
+    bash mise-tasks/features/run --input "$real/desktop" "$@" 2>&1
+}
+if PATH="$nosway" command -v sway >/dev/null; then
+  bad "the PATH without sway still has a sway" "$(PATH="$nosway" command -v sway)"
+elif out="$(LJOS_FEATURES_DESKTOP_REQUIRED=1 desktop_run)"; then
+  bad "features:desktop passed with no sandbox to run its scenarios in" "$out"
+elif case "$out" in *"ledger:"*) true ;; *) false ;; esac; then
+  bad "features:desktop with no sandbox failed, but only after the ledger ran" "$out"
+elif case "$out" in *"features: the @desktop scenarios cannot run, as the desktop sandbox did not start: "?*) true ;; *) false ;; esac; then
+  ok "features:desktop with no sandbox fails before the ledger, saying why"
+else
+  bad "features:desktop with no sandbox failed, but not saying why" "$out"
+fi
+if out="$(LJOS_FEATURES_DESKTOP_REQUIRED= desktop_run)"; then
+  case "$out" in
+    *"ledger: 1 scenarios"*) ok "features:run with no sandbox still runs the ledger, which skips the @desktop scenarios" ;;
+    *) bad "features:run with no sandbox passed, but not through the ledger" "$out" ;;
+  esac
+else
+  bad "features:run with no sandbox failed rather than skipping the @desktop scenarios" "$out"
+fi
+
 # --- Where builds go -------------------------------------------------------------
 
 # A repository of the tasks alone, with a linked worktree "wt", a bare clone
