@@ -6,15 +6,15 @@ application's id, label and library, put the library cargo-ndk built for
 each ABI into `app/src/main/jniLibs`, and run Gradle. Nothing here is built
 in place.
 
-| Placeholder | What `ljos android` writes |
+| Placeholder (between two `@` in the files) | What `ljos android` writes |
 |---|---|
-| `@APPLICATION_ID@` | `--application-id`, by default `dev.ljos.<package>` |
-| `@LABEL@` | `--label`, by default the package's name |
-| `@LIB_NAME@` | the package's library (`lib<name>.so`) |
-| `@PERMISSIONS@` | a `<uses-permission>` of each of `permissions` |
-| `@VERSION_CODE@`, `@VERSION_NAME@` | `version_code`, by default MAJOR·1 000 000 + MINOR·1 000 + PATCH of the package's version, and that version |
-| `@LINKS@` | a VIEW filter on the activity for each of `schemes` |
-| `@OWN_INCLUDE@`, `@OWN_DEPENDENCY@` | the `:own` library, when the package names `dir` |
+| `APPLICATION_ID` | `--application-id`, by default `dev.ljos.<package>` |
+| `LABEL` | `--label`, by default the package's name |
+| `LIB_NAME` | the package's library (`lib<name>.so`) |
+| `PERMISSIONS` | a `<uses-permission>` of each of `permissions` |
+| `VERSION_CODE`, `VERSION_NAME` | `version_code`, by default MAJOR·1 000 000 + MINOR·1 000 + PATCH of the package's version, and that version |
+| `LINKS` | a VIEW filter on the activity for each of `schemes` |
+| `OWN_INCLUDE`, `OWN_DEPENDENCY` | the `:own` library, when the package names `dir` |
 
 What an application adds goes in its `Cargo.toml`:
 
