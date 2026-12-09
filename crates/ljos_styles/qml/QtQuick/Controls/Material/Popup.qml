@@ -15,7 +15,7 @@
 // the next open, and the shade features set their own exit.
 import QtQuick
 import QtQuick.Controls.Material
-import QtQuick.Controls.Material.impl
+import Ljos.Controls.Material.impl
 import QtQuick.Templates as T
 import Ljos.Design
 

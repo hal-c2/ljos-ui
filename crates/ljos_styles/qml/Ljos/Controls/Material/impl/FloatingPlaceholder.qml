@@ -1,4 +1,5 @@
-// A Material 3 text field's label (impl/README.md, "Metrics";
+// A Material 3 text field's label (the style spec,
+// QtQuick/Controls/Material/impl/README.md, "Metrics";
 // m3.material.io/components/text-fields/specs): in the field, as large as
 // its text, while the field is empty and unfocused; once it is focused or
 // has text the label floats to the top, 12 px, inside a filled field and
@@ -9,7 +10,7 @@
 // it is at its place at once, and only its colour fades.
 import QtQuick
 import Ljos.Design
-import QtQuick.Controls.Material.impl
+import Ljos.Controls.Material.impl
 
 Text {
     id: label

@@ -14,6 +14,7 @@ import QtQuick
 import QtQuick.Shapes
 import QtQuick.Controls.Material
 import QtQuick.Controls.Material.impl
+import Ljos.Controls.Material.impl
 import QtQuick.Templates as T
 
 T.Dial {

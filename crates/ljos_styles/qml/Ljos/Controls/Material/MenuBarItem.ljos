@@ -11,7 +11,6 @@
 import Ljos.Ui
 import Ljos.Core
 import QtQuick.Controls.impl
-import QtQuick.Controls.Material.impl
 import QtQuick.Templates as T
 import Ljos.Controls.Material.impl
 

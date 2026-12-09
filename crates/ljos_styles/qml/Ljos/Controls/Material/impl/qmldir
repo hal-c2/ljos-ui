@@ -1,4 +1,9 @@
 module Ljos.Controls.Material.impl
+singleton M3 1.0 M3.qml
+StateLayer 1.0 StateLayer.qml
+ElevationShadow 1.0 ElevationShadow.qml
+TextContainer 1.0 TextContainer.qml
+FloatingPlaceholder 1.0 FloatingPlaceholder.qml
 FocusRing 1.0 FocusRing.ljos
 PopupEnter 1.0 PopupEnter.ljos
 PopupSurface 1.0 PopupSurface.ljos

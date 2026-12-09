@@ -10,7 +10,7 @@
 // Each exit ends with the page's opacity and place put back, so a page
 // shown again without a transition (Immediate) is not left clear.
 import QtQuick
-import QtQuick.Controls.Material.impl
+import Ljos.Controls.Material.impl
 import QtQuick.Templates as T
 import Ljos.Design
 
