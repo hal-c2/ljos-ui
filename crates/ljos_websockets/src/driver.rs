@@ -173,23 +173,33 @@ fn arrived(e: &Engine, me: ObjectId, generation: u64, event: Event) {
             {
                 let _ = e.set_internal(me, WebSocket::STATUS, status::CLOSING);
             }
-            if !hub.socks.borrow().contains_key(&me) {
+            if !reopened(&hub, me) {
                 let _ = e.set_internal(me, WebSocket::STATUS, status::CLOSED);
             }
         }
         Event::Failed(why) => {
             hub.socks.borrow_mut().remove(&me);
-            let _ = e.set_internal(me, WebSocket::ERROR_STRING, why);
-            let _ = e.set_internal(me, WebSocket::STATUS, status::ERROR);
             // Qt 6.11: the error is said, then the socket is closed and the
-            // reason cleared. A handler of the error that opened it again
-            // keeps what it opened.
-            if !hub.socks.borrow().contains_key(&me) {
+            // reason cleared. Each change is heard by handlers, and one
+            // that opened the socket again (a new `url`) keeps what it
+            // opened: nothing after it is said.
+            let _ = e.set_internal(me, WebSocket::ERROR_STRING, why);
+            if !reopened(&hub, me) {
+                let _ = e.set_internal(me, WebSocket::STATUS, status::ERROR);
+            }
+            if !reopened(&hub, me) {
                 let _ = e.set_internal(me, WebSocket::ERROR_STRING, String::new());
+            }
+            if !reopened(&hub, me) {
                 let _ = e.set_internal(me, WebSocket::STATUS, status::CLOSED);
             }
         }
     }
+}
+
+/// Whether a handler, told of a change, opened `me` again.
+fn reopened(hub: &Hub, me: ObjectId) -> bool {
+    hub.socks.borrow().contains_key(&me)
 }
 
 fn send(e: &Engine, me: ObjectId, len: usize, out: Out) -> f64 {
