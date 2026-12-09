@@ -607,3 +607,45 @@ Feature: `.lts` modules hold the new syntax, and `.ts` modules stay TypeScript
       """
       2 files, 0 errors, 0 warnings
       """
+
+  # The directory checked is the project: every file below it is read, and
+  # nothing above it. A script past it is never loaded, so an import of one
+  # is an error, not a value of no type whose every use goes unchecked.
+  Scenario: A script imported from outside the checked directory is an error that names it
+    Given the file "shared/x.lts":
+      """ts
+      export function hello(): string { return "from outside" }
+      """
+    And the file "app/Main.ljos":
+      """ljos
+      import Ljos.Ui
+      import * as X from "../shared/x.lts"
+      Item { Text { text: X.nothing() } }
+      """
+    When the files in "app" are checked
+    Then the check reports:
+      """
+      Main.ljos:2:7: error: the script "../shared/x.lts" is unavailable: it is outside the project's directory, and only the files below that directory are read; move it in, or check and run the directory that holds both [script-unavailable]
+      1 files, 1 errors, 0 warnings
+      ljos: 1 errors
+      """
+
+  Scenario: The same script checked from the directory that holds both is read
+    Given the file "shared/x.lts":
+      """ts
+      export function hello(): string { return "from outside" }
+      """
+    And the file "app/Main.ljos":
+      """ljos
+      import Ljos.Ui
+      import * as X from "../shared/x.lts"
+      Item { Text { text: X.nothing() } }
+      """
+    When the files are checked
+    Then the check reports:
+      """
+      app/Main.ljos:3:29: error: `nothing` is not exported by shared/x.lts: it exports `hello` [unknown-member]
+      shared/x.lts:1:1: warning: no `tsconfig.json` extends `.ljos/tsconfig.base.json`, so stock TypeScript cannot resolve an import of `shared/x.lts`; `ljos migrate` writes one [tsconfig-lts]
+      2 files, 1 errors, 1 warnings
+      ljos: 1 errors
+      """

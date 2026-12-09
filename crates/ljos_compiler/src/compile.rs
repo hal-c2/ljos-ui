@@ -2705,6 +2705,20 @@ impl<'t, 'a, 'p, O: TypeOracle> Compiler<'t, 'a, 'p, O> {
                 continue;
             }
             let Some(text) = self.project.script(&key) else {
+                // The project's directory is the boundary of what is read:
+                // a script past it is never loaded, so every use of it
+                // would go unchecked and fail only when it runs.
+                if outside_project(&key) {
+                    self.diagnostics.push(Diagnostic::error(
+                        Code::ScriptUnavailable,
+                        format!(
+                            "the script \"{path}\" is unavailable: it is outside the project's \
+                             directory, and only the files below that directory are read; move \
+                             it in, or check and run the directory that holds both"
+                        ),
+                        self.span(import.span),
+                    ));
+                }
                 continue;
             };
             let script = crate::script::lower(path, &key, text);
@@ -3291,6 +3305,12 @@ fn type_name(ty: &TypeRef) -> &str {
 
 fn is_key_name(name: &str) -> bool {
     name.starts_with(|c: char| c.is_ascii_uppercase())
+}
+
+/// Whether the key a path of a file resolves to is past the project's
+/// directory: one that climbs out of it, or one on the disk outside it.
+fn outside_project(key: &str) -> bool {
+    key == ".." || key.starts_with("../") || key.starts_with('/')
 }
 
 /// `Main` of `app/Main`: `qsTr`'s context and the file component's name.
