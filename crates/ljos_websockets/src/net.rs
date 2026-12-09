@@ -254,8 +254,9 @@ async fn open(
     Ok((ws, chosen(&response)))
 }
 
-/// The subprotocol the server chose; tungstenite has checked it is one
-/// that was asked for.
+/// The subprotocol the server chose. tungstenite's client handshake has
+/// already failed the connection, as RFC 6455 §4.1 asks, when the server
+/// chose one that was not asked for, or chose one when none was.
 fn chosen(response: &Response) -> String {
     response
         .headers()
