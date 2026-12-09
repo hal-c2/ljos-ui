@@ -107,6 +107,29 @@ impl Advance {
         self.due
     }
 
+    /// Where [`stop`](Self::stop) would move the clock now, given the
+    /// same `wake` and `also`; `None` once the end has been reached. What
+    /// runs on the wall clock (a server) is given the time until then
+    /// before the stop is made.
+    pub fn next(&self, engine: &Engine, wake: Option<Time>, also: Option<Time>) -> Option<Time> {
+        if self.done {
+            return None;
+        }
+        Some(self.at(engine, wake, also).0)
+    }
+
+    /// The next stop, and whether something is due there.
+    fn at(&self, engine: &Engine, wake: Option<Time>, also: Option<Time>) -> (Time, bool) {
+        let next = [engine.next_timer_deadline(), wake, also]
+            .into_iter()
+            .flatten()
+            .min();
+        match next {
+            Some(t) if t <= self.end => (t, true),
+            _ => (self.end, false),
+        }
+    }
+
     /// Moves the clock to the next stop and fires the timers due there:
     /// the earliest of the engine's next timer, the scene's `wake` and
     /// `also` (a deadline of the caller's own) that is not after the end,
@@ -126,21 +149,9 @@ impl Advance {
         if self.stops > MAX_TIMER_STEPS {
             return Err(DriveError::Timers { ms: self.ms });
         }
-        let next = [engine.next_timer_deadline(), wake, also]
-            .into_iter()
-            .flatten()
-            .min();
-        let at = match next {
-            Some(t) if t <= self.end => {
-                self.due = true;
-                t
-            }
-            _ => {
-                self.due = false;
-                self.done = true;
-                self.end
-            }
-        };
+        let (at, due) = self.at(engine, wake, also);
+        self.due = due;
+        self.done = !due;
         clock.move_to(at)?;
         let now = clock.now();
         engine.advance_timers(now);

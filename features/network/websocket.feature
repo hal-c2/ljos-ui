@@ -110,6 +110,28 @@ Feature: WebSocket: a connection that both ends send messages on
       And the property "sent" of "ws" is "0 0 2"
       And the property "open" of "ws" is true
 
+    @qt-parity
+    Scenario: An answer comes back before a later timer fires
+      Given the QML:
+        """qml
+        import QtQuick
+        import QtWebSockets
+        Item {
+          id: root; objectName: "root"
+          property bool open: ws.status === WebSocket.Open
+          property string got: ""
+          property string verdict: ""
+          function start() { ping.start(); deadline.start() }
+          WebSocket { id: ws; url: "$WS_SERVER/echo"; active: true; onTextMessageReceived: (message) => root.got = message }
+          Timer { id: ping; interval: 100; onTriggered: ws.sendTextMessage("ping") }
+          Timer { id: deadline; interval: 400; onTriggered: root.verdict = root.got === "ping" ? "answered" : "timed out" }
+        }
+        """
+      Then the property "open" of "root" becomes true within 3000 milliseconds
+      When the method "start" of "root" is called
+      And 500 milliseconds pass
+      Then the property "verdict" of "root" is "answered"
+
   Rule: A socket closes when it is made inactive, or when its server closes it
 
     @qt-parity

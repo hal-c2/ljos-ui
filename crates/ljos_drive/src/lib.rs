@@ -238,20 +238,31 @@ impl<'a> Driver<'a> {
         })
     }
 
-    /// Gives the application's workers (`WorkerScript`) and live sources
-    /// (a server's connection) up to `ms` of real time, delivering what
-    /// they say, and settles the scene after. The test clock does not move
-    /// a worker's thread or a server, so time a test lets pass is given to
-    /// them too; workers take no more than they need, and a scene with
-    /// neither is left as it is.
+    /// Gives the application's workers (`WorkerScript`) up to `ms` of real
+    /// time, delivering what they say, and settles the scene after. The
+    /// test clock does not move a worker's thread, so time a test lets
+    /// pass is given to its workers too; they take no more than they
+    /// need, and a scene without workers is left as it is.
     pub fn let_workers_run(&mut self, ms: u64) -> Result<(), DriveError> {
-        if !ljos_platform::runs_in_real_time(self.engine) {
+        if !ljos_platform::has_workers(self.engine) {
             return Ok(());
         }
         // A WorkerScript destroyed in the last step is gone before its
         // worker is given time to answer it.
         self.settle()?;
         ljos_platform::let_workers_run(self.engine, std::time::Duration::from_millis(ms));
+        self.settle()
+    }
+
+    /// Gives the application's live sources (a server's connection) the
+    /// real time between now and `until` on the test clock, delivering
+    /// what they say, and settles the scene after. A scene without one is
+    /// left as it is.
+    pub fn let_live_sources_run(&mut self, until: Time) -> Result<(), DriveError> {
+        if !ljos_platform::has_live_sources(self.engine) {
+            return Ok(());
+        }
+        ljos_platform::let_live_sources_run(self.engine, until - self.clock.now());
         self.settle()
     }
 
@@ -277,6 +288,9 @@ impl<'a> Driver<'a> {
         self.let_workers_run(ms)?;
         loop {
             let extra = also.as_deref_mut().and_then(|f| f());
+            if let Some(at) = advance.next(self.engine, self.state.wake, extra) {
+                self.let_live_sources_run(at)?;
+            }
             if advance
                 .stop(self.engine, self.clock, self.state.wake, extra)?
                 .is_none()

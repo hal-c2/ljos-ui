@@ -866,25 +866,17 @@ pub fn set_worker_time_limit(engine: &Engine, limit: Option<Duration>) {
     engine.extension::<Workers>().time_limit.set(limit);
 }
 
-/// Whether anything of the engine's runs on the wall clock rather than the
-/// application's: a worker, or a live source ([`crate::live_source`]).
-pub fn runs_in_real_time(engine: &Engine) -> bool {
-    has_workers(engine) || crate::has_live_sources(engine)
-}
-
-/// Lets the engine's workers and live sources run for up to `budget` of
-/// real time, delivering what they say as it arrives, held answers or not,
-/// and returns as soon as every worker has answered everything it was
-/// sent and its answers are delivered: true then, false when `budget` ran
-/// out first.
+/// Lets the engine's workers run for up to `budget` of real time, delivering
+/// what they say as it arrives, held answers or not, and returns as soon
+/// as every worker has answered everything it was sent and its answers
+/// are delivered: true then, false when `budget` ran out first.
 ///
 /// For a harness whose clock is its own: the application's timers move
 /// with it, a worker's thread does not, so time the harness lets pass is
-/// given to the workers too, and no more than they need. A live source (a
-/// server's connection) may speak at any moment, so while one is open the
-/// whole `budget` is given. An engine with neither returns at once.
+/// given to the workers too, and no more than they need. An engine without
+/// workers returns at once.
 pub fn let_workers_run(engine: &Engine, budget: Duration) -> bool {
-    if !runs_in_real_time(engine) {
+    if !has_workers(engine) {
         return true;
     }
     let platform = Platform::of(engine);
@@ -896,7 +888,7 @@ pub fn let_workers_run(engine: &Engine, budget: Duration) -> bool {
             .borrow()
             .values()
             .all(Owner::at_rest);
-        at_rest && platform.is_drained() && !crate::has_live_sources(e)
+        at_rest && platform.is_drained()
     })
 }
 
