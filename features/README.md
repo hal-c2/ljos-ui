@@ -436,7 +436,7 @@ into the answer's structured content.
 | `Given the inspector is connected` | an agent with the `inspect` capability is connected; before or after the QML |
 | `Given the inspector is connected on a platform that measures no process` | the same, with the process's threads, memory and CPU time unmeasured, as on a platform the inspector cannot read them on |
 | `Given the inspector is connected and masks every editable value` | the same, started so that the value of every editable field is masked, not only passwords |
-| `Given the inspector is connected with the capabilities "inspect, input"` | the agent was granted those capabilities (`--mcp=` names them: `inspect`, `input`, `mutate`, `eval`); `… and masks every editable value` as above |
+| `Given the inspector is connected with the capabilities "inspect, input"` | the agent was granted those capabilities (`--mcp=` names them: `inspect`, `input`, `mutate`, `eval`, `app`); `… and masks every editable value` as above |
 | `When the application watches the roots "a, b" for the entries "Main"` / `Given the application has watched the roots …` | `ljos run --watch` over those directories of the scenario, loading those keys |
 | `When the application watches the roots "a" for the entries "Main" with the module "M" aliased to "dir"` | the same, started with `--alias M=dir` |
 | `When the application is asked to watch the roots "a" for the entries "Main" with the module "M" aliased to "dir"` / `Then the application is refused with a message that mentions "text"` / `And the message mentions "text"` | the same, expected to be refused; every message it gave mentions the text |
@@ -491,6 +491,9 @@ into the answer's structured content.
 | `Then the agent is told the reference is stale` | refused with `"stale_ref"` |
 | `Then the refusal mentions "text"` / `Then the refusal names N candidates` | what the refusal says to do next |
 | `Then the agent is offered the tools "a, b, c"` | the tool list, in order |
+| `Then the agent is offered no tools` / `When the agent lists the tools again` | the list as a client asks for it again, after the application has run what was asked of it |
+| `Then the tool "t" takes:` / `answers with:` (a `json` doc string) | the tool's `inputSchema` / `outputSchema`, as JSON and not as text |
+| `Then the tool "t" is described as "text"` | its description |
 | `Then every tool the agent is offered is marked read-only` | |
 | `Then the inspector's instructions match "regex"` | what the server tells an agent when it connects |
 | `Then the answer has a PNG picture W by H pixels` / `Then the pixel at X, Y of the picture is "#rrggbb"` | the picture of `app_screenshot` |
