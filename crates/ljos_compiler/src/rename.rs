@@ -274,9 +274,15 @@ fn lacking(
         }
     }
 
-    // A module or directory no table describes may have any name.
+    // A module or directory no table describes may have any name. A Qt
+    // module this pass lowers counts as described, by the Ljós module it
+    // becomes: without Qt's table `QtMultimedia` itself has no entry, and
+    // that would hide every type `Ljos.Media` lacks.
     let undescribed = document.imports.iter().any(|import| match &import.source {
-        LjosImportSource::Module(module) => qt_types::module(&module.to_string()).is_none(),
+        LjosImportSource::Module(module) => {
+            let module = module.to_string();
+            qt_types::module(&module).is_none() && qml_compat::ljos_module_for(&module).is_none()
+        }
         LjosImportSource::Path(_) => import.alias.is_none(),
     });
     if undescribed {
