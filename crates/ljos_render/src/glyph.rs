@@ -2,8 +2,8 @@
 //!
 //! R fills the outlines directly and B0 fills them into its atlas. Because both
 //! go through this module they agree on geometry: the same unhinted outline,
-//! the same synthetic bold and slant, and the same baseline rounded to a whole
-//! device pixel.
+//! the same synthetic bold and slant, the same growth for macOS's font
+//! smoothing, and the same baseline rounded to a whole device pixel.
 
 use rustc_hash::FxHashMap as HashMap;
 use std::sync::Arc;
@@ -26,6 +26,42 @@ use crate::rgba::Rgba;
 
 /// A synthetic bold grows every outline by this fraction of the em in total.
 const EMBOLDEN_EM: f64 = 1.0 / 24.0;
+
+/// macOS's font smoothing moves every edge of a glyph out by this share of
+/// its size in device pixels for black text, up to [`SMOOTHING_MAX`].
+/// Fitted on macOS 27 so Ljós's ink matches CoreText's smoothed bitmaps of
+/// the system font from 9 to 80 device pixels, in black, white and three
+/// greys (1.4% rms, #1142). The background beneath does not change it; the
+/// text's colour does.
+const SMOOTHING_DARK: f64 = 0.0067;
+/// The same share for white text; a grey between goes by its luminance.
+const SMOOTHING_LIGHT: f64 = 0.0166;
+/// The most an edge moves, in device pixels, whatever the size.
+const SMOOTHING_MAX: f64 = 0.339;
+/// [`smoothing`] counts in steps of 1/`SMOOTHING_STEPS` device pixels, so
+/// B0's atlas holds a glyph once for a few nearby colours.
+const SMOOTHING_STEPS: f64 = 64.0;
+
+/// How far macOS's font smoothing moves the edges of `run`'s glyphs out, in
+/// 1/[`SMOOTHING_STEPS`] device pixels, at `size_px` device pixels in
+/// `colour`: none for a run that does not ask for it.
+pub(crate) fn smoothing(run: &GlyphRun, size_px: f64, colour: Rgba) -> u8 {
+    if !run.smoothing {
+        return 0;
+    }
+    let [r, g, b, _] = colour.to_straight();
+    let linear = |c: f32| {
+        let c = f64::from(c.clamp(0.0, 1.0));
+        if c <= 0.04045 {
+            c / 12.92
+        } else {
+            ((c + 0.055) / 1.055).powf(2.4)
+        }
+    };
+    let luminance = 0.2126 * linear(r) + 0.7152 * linear(g) + 0.0722 * linear(b);
+    let share = SMOOTHING_DARK + (SMOOTHING_LIGHT - SMOOTHING_DARK) * luminance;
+    ((share * size_px).min(SMOOTHING_MAX) * SMOOTHING_STEPS).round() as u8
+}
 
 /// One glyph's outline in font units, y pointing down.
 #[derive(Debug)]
@@ -148,14 +184,26 @@ impl Outline {
         slant * Affine::scale(size / self.units_per_em)
     }
 
-    /// Stroke width, in font units, that draws the run's synthetic bold.
-    pub(crate) fn embolden_width(&self, run: &GlyphRun) -> Option<f64> {
-        run.embolden.then_some(self.units_per_em * EMBOLDEN_EM)
+    /// Stroke width, in font units, that draws the run's synthetic bold and
+    /// `smoothing` (of [`smoothing`]) on a glyph of `size_px` device pixels.
+    pub(crate) fn stroke_width(&self, run: &GlyphRun, size_px: f64, smoothing: u8) -> Option<f64> {
+        let bold = if run.embolden {
+            self.units_per_em * EMBOLDEN_EM
+        } else {
+            0.0
+        };
+        let smooth = if smoothing > 0 && size_px > 0.0 {
+            2.0 * f64::from(smoothing) / SMOOTHING_STEPS * self.units_per_em / size_px
+        } else {
+            0.0
+        };
+        (bold + smooth > 0.0).then_some(bold + smooth)
     }
 
-    /// Ink bounds of the glyph at `size` pixels, at the origin.
-    pub(crate) fn ink_bounds(&self, run: &GlyphRun, size: f64) -> Rect {
-        let grow = self.embolden_width(run).unwrap_or(0.0) / 2.0;
+    /// Ink bounds of the glyph at `size` pixels, at the origin, with the
+    /// run's synthetic bold and `smoothing` at that size.
+    pub(crate) fn ink_bounds(&self, run: &GlyphRun, size: f64, smoothing: u8) -> Rect {
+        let grow = self.stroke_width(run, size, smoothing).unwrap_or(0.0) / 2.0;
         self.to_size(run, size)
             .transform_rect_bbox(self.bounds.inflate(grow, grow))
     }
@@ -931,7 +979,7 @@ pub fn glyph_ink_bounds(run: &GlyphRun) -> Vec<Option<Rect>> {
                 color_ink_bounds(run, g.id, size).or_else(|| {
                     load(run, g.id)
                         .filter(|outline| !outline.path.is_empty())
-                        .map(|outline| outline.ink_bounds(run, size))
+                        .map(|outline| outline.ink_bounds(run, size, 0))
                 })
             });
             at_origin.map(|r| r + Vec2::new(f64::from(g.x), f64::from(g.y)))
@@ -992,6 +1040,29 @@ mod tests {
 
     const COLR_FONT: &[u8] =
         include_bytes!("../../../features/text/fonts/LjosColrTest-Regular.ttf");
+
+    #[test]
+    fn smoothing_follows_the_device_size_and_the_texts_lightness() {
+        let font = FontData::new(Blob::new(Arc::new(COLR_FONT)), 0);
+        let mut run = GlyphRun::new(font, 13.0, Vec::new(), 0.0, Rect::ZERO);
+        assert_eq!(
+            smoothing(&run, 26.0, Rgba::BLACK),
+            0,
+            "only a run that asks for it"
+        );
+        run.smoothing = true;
+        // 13 pt at 2x: 0.17 px for black text, the most (0.34 px) for white.
+        assert_eq!(smoothing(&run, 26.0, Rgba::BLACK), 11);
+        assert_eq!(smoothing(&run, 26.0, Rgba::WHITE), 22);
+        // It grows with the size on the device, up to the most.
+        assert_eq!(smoothing(&run, 9.0, Rgba::BLACK), 4);
+        assert_eq!(smoothing(&run, 13.0, Rgba::BLACK), 6);
+        assert_eq!(smoothing(&run, 80.0, Rgba::BLACK), 22);
+        // A grey goes by its luminance, and fading text does not change it.
+        let grey = Rgba::from_straight(0.5, 0.5, 0.5, 1.0);
+        assert_eq!(smoothing(&run, 26.0, grey), 15);
+        assert_eq!(smoothing(&run, 26.0, Rgba::BLACK.with_opacity(0.3)), 11);
+    }
 
     #[test]
     fn a_capped_picture_holds_a_glyph_much_taller_than_wide() {

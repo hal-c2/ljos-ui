@@ -662,7 +662,7 @@ fn place_glyphs(
             }
             span.add(x, y);
             let q = (x * BINS as f64).round() as i64;
-            let (key, filled) = GlyphKey::new(run, g.id, size, q.rem_euclid(BINS));
+            let (key, filled) = GlyphKey::new(run, g.id, size, q.rem_euclid(BINS), seg.cmd.color);
             f(
                 key,
                 filled,
@@ -680,7 +680,7 @@ fn place_glyphs(
         }
         let size = f64::from(run.font_size) * scale;
         for g in &run.glyphs {
-            let (key, filled) = GlyphKey::new(run, g.id, size, 0);
+            let (key, filled) = GlyphKey::new(run, g.id, size, 0, seg.cmd.color);
             let at = origin + Vec2::new(f64::from(g.x), f64::from(g.y));
             let px_to_local = f64::from(run.font_size) / filled;
             f(

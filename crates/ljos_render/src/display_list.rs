@@ -208,6 +208,10 @@ pub struct GlyphRun {
     pub normalized_coords: Vec<i16>,
     /// Thicken the outlines, for a bold request the font file cannot meet.
     pub embolden: bool,
+    /// Grow the outlines as macOS's font smoothing does, by an amount that
+    /// follows the glyph's size on the device and the text's colour
+    /// (`glyph::smoothing`).
+    pub smoothing: bool,
     /// Slant for an italic request the font file cannot meet: the tangent of
     /// the angle from upright, 0 for none.
     pub skew: f32,
@@ -230,6 +234,7 @@ impl GlyphRun {
             bounds,
             normalized_coords: Vec::new(),
             embolden: false,
+            smoothing: false,
             skew: 0.0,
         }
     }
