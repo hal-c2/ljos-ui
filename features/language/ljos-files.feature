@@ -297,6 +297,8 @@ Feature: A file of Ljós's API ends in `.ljos`
       """
 
   # `Ljos.Media` has not built `MediaRecorder`: with the import rewritten nothing would name it.
+  # Without Qt's table the check cannot tell `MediaRecorder` is Qt's.
+  @no-qt-table
   Scenario: Migrating a file in Ljós's API that names a type the module of Ljós's does not have yet keeps the Qt import
     Given the file "Clip.qml" without its indentation:
       """qml
