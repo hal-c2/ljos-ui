@@ -59,6 +59,7 @@ mod atspi {
     }
 
     fn follow(first: Reply, next_tx: &SyncSender<Reply>, next_rx: &Receiver<Reply>) {
+        let waiting = ljos_platform::StartupWaits::global().begin("the session bus");
         let Ok(bus) = zbus::blocking::Connection::session() else {
             return;
         };
@@ -70,15 +71,21 @@ mod atspi {
         let changes = status.receive_property_changed::<bool>(PROPERTY);
         let mut told = false;
         let mut reply = first;
+        waiting.now(format!("org.a11y.Status.{PROPERTY}"));
         let now = status.get_property::<bool>(PROPERTY).unwrap_or(false);
+        // Let go with the first answer: once the Engine has it, when it
+        // says something new, else here.
+        let mut waiting = Some(waiting);
         let values = std::iter::once(now).chain(changes.filter_map(|c| c.get().ok()));
         for active in values {
+            let settled = waiting.take();
             if active == told {
                 continue;
             }
             told = active;
             let next = next_tx.clone();
             reply.send(move |e| {
+                drop(settled);
                 ljos_quick::set_screen_reader_from_platform(e, active);
                 let _ = next.try_send(Platform::of(e).expect_standing("screen reader setting"));
             });

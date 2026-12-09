@@ -118,6 +118,20 @@ fn report(post: &ljos_platform::Post, prefs: HostPrefs) {
     post.send(move |e: &Engine| ljos_quick::report_system_prefs(e, prefs));
 }
 
+/// [`report`], the start-up wait for them let go once the Engine has them.
+#[cfg(target_os = "linux")]
+fn report_settled(
+    post: &ljos_platform::Post,
+    prefs: HostPrefs,
+    settled: ljos_platform::StartupWait,
+) {
+    let prefs = environment().or(prefs);
+    post.send(move |e: &Engine| {
+        ljos_quick::report_system_prefs(e, prefs);
+        drop(settled);
+    });
+}
+
 #[cfg(target_os = "linux")]
 use portal as imp;
 
