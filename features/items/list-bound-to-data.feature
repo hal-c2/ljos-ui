@@ -85,3 +85,28 @@ Feature: A list bound to an item's data
       """
     When the method "give" of "top" is called
     Then the property "seen" of "top" is "false 0 false"
+
+  @api-QtQml.XmlListModel.XmlListModel.roles
+  Scenario: A list a script gives a read-only list stops its binding
+    Given the QML:
+      """qml
+      import QtQuick
+      import QtQml.XmlListModel
+      Item {
+        id: top; objectName: "top"
+        property string seen: ""
+        property bool flip: false
+        XmlListModelRole { id: a; name: "a"; elementName: "a" }
+        XmlListModelRole { id: b; name: "b"; elementName: "b" }
+        XmlListModelRole { id: c; name: "c"; elementName: "c" }
+        XmlListModel { id: m; roles: top.flip ? [a] : [b] }
+        function give() {
+          var threw = false
+          try { m.roles = [c] } catch (e) { threw = true }
+          flip = true
+          seen = threw + " " + m.roles.length + " " + m.roles[0].name
+        }
+      }
+      """
+    When the method "give" of "top" is called
+    Then the property "seen" of "top" is "false 1 c"
