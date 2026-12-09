@@ -388,6 +388,54 @@ Feature: Checking files that use the modules Ljós adds
         1 files, 0 errors, 0 warnings
         """
 
+  Rule: Ljós's native styles are known as Ljos.Controls is
+
+    Each native style is a module of Ljós's own, `Ljos.Controls.<style>`,
+    that the runtime registers. Ljós's own table lists every one of them
+    with its controls and their members, so a file that imports one checks
+    as a file that imports Ljos.Controls does.
+
+    Scenario Outline: The controls of the <style> style have nothing to report
+      Given the file "Main.ljos":
+        """ljos
+        import Ljos.Ui
+        import Ljos.Controls.<style>
+        Window {
+          Button { text: "OK" }
+          Switch { checked: true }
+          Slider { value: 0.5 }
+        }
+        """
+      When the files are checked
+      Then the check reports:
+        """
+        1 files, 0 errors, 0 warnings
+        """
+
+      Examples:
+        | style    |
+        | macOS    |
+        | iOS      |
+        | Material |
+        | Windows  |
+        | Fluent   |
+
+    Scenario: A misspelt property of a native style's control is reported
+      Given the file "Main.ljos":
+        """ljos
+        import Ljos.Ui
+        import Ljos.Controls.macOS
+        Window {
+          Button { txt: "OK" }
+        }
+        """
+      When the files are checked
+      Then the check reports:
+        """
+        Main.ljos:4:20: warning: `txt` is not a property of `Button`; did you mean `text`? [unknown-property]
+        1 files, 0 errors, 1 warnings
+        """
+
   Rule: A script-string property takes the expression itself, not its value
 
     A ScriptAction's `script` is run when the animation reaches it, so what
