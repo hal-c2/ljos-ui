@@ -15,6 +15,7 @@ import Ljos.Core as LjosCore
 import QtQuick.Controls.Material.impl
 import QtQuick.Templates as T
 import Ljos.Controls.Material.impl
+import Ljos.Controls.Material
 
 T.Control {
     id: control
@@ -49,7 +50,7 @@ T.Control {
             // changes. A popover places itself by its edge.
             if (popup.side === undefined) {
                 popup.x = LjosCore.bind(() => control.mirrored ? 0 : control.width - popup.width)
-                popup.y = LjosCore.bind(() => control.height + MaterialTheme.spacingSmall)
+                popup.y = LjosCore.bind(() => control.height + control.Material.scheme.spacingSmall)
             }
             popup.open()
         }
@@ -60,13 +61,13 @@ T.Control {
         Item {
             readonly property real gap: 2
             implicitWidth: action.implicitWidth + gap + more.implicitWidth
-            implicitHeight: MaterialTheme.buttonHeight
+            implicitHeight: control.Material.scheme.buttonHeight
 
             Button {
                 id: action
                 objectName: "action"
                 x: control.mirrored ? parent.width - width : 0
-                implicitHeight: MaterialTheme.buttonHeight
+                implicitHeight: control.Material.scheme.buttonHeight
                 // All the chevron leaves, so a split button made wider is
                 // all action up to the seam.
                 width: parent.width - parent.gap - more.width
@@ -84,18 +85,18 @@ T.Control {
                 background: Component {
                     Item {
                         id: bg
-                        implicitWidth: MaterialTheme.buttonHeight
-                        implicitHeight: MaterialTheme.buttonHeight
+                        implicitWidth: control.Material.scheme.buttonHeight
+                        implicitHeight: control.Material.scheme.buttonHeight
                         Rectangle {
                             id: surface
                             width: bg.width
                             height: bg.height
-                            topLeftRadius: control.mirrored ? MaterialTheme.shapeExtraSmall : height / 2
+                            topLeftRadius: control.mirrored ? control.Material.scheme.shapeExtraSmall : height / 2
                             bottomLeftRadius: topLeftRadius
-                            topRightRadius: control.mirrored ? height / 2 : MaterialTheme.shapeExtraSmall
+                            topRightRadius: control.mirrored ? height / 2 : control.Material.scheme.shapeExtraSmall
                             bottomRightRadius: topRightRadius
                             fill: action.enabled ? action.fill
-                                   : MaterialTheme.alpha(MaterialTheme.onSurface, MaterialTheme.disabledContainerOpacity)
+                                   : control.Material.scheme.alpha(control.Material.scheme.onSurface, control.Material.scheme.disabledContainerOpacity)
                         }
                         StateLayer {
                             width: bg.width
@@ -112,7 +113,7 @@ T.Control {
                         Ripple {
                             width: bg.width
                             height: bg.height
-                            clipRadius: MaterialTheme.shapeExtraSmall
+                            clipRadius: control.Material.scheme.shapeExtraSmall
                             ink: action.roleInk
                             pressed: action.down
                             pressX: action.pressX
@@ -131,14 +132,14 @@ T.Control {
                 id: more
                 objectName: "more"
                 x: control.mirrored ? 0 : parent.width - width
-                implicitWidth: MaterialTheme.buttonHeight + 8
-                implicitHeight: MaterialTheme.buttonHeight
+                implicitWidth: control.Material.scheme.buttonHeight + 8
+                implicitHeight: control.Material.scheme.buttonHeight
                 height: parent.height
-                padding: (implicitWidth - MaterialTheme.iconSize) / 2
+                padding: (implicitWidth - control.Material.scheme.iconSize) / 2
                 leftPadding: padding
                 rightPadding: padding
                 iconName: "chevron-down"
-                iconSize: MaterialTheme.iconSize
+                iconSize: control.Material.scheme.iconSize
                 enabled: control.menuEnabled
                 Accessible.name: control.menuName
                 onClicked: control.openMenu()
@@ -146,18 +147,18 @@ T.Control {
                 background: Component {
                     Item {
                         id: bg
-                        implicitWidth: MaterialTheme.buttonHeight + 8
-                        implicitHeight: MaterialTheme.buttonHeight
+                        implicitWidth: control.Material.scheme.buttonHeight + 8
+                        implicitHeight: control.Material.scheme.buttonHeight
                         Rectangle {
                             id: surface
                             width: bg.width
                             height: bg.height
-                            topLeftRadius: control.mirrored ? height / 2 : MaterialTheme.shapeExtraSmall
+                            topLeftRadius: control.mirrored ? height / 2 : control.Material.scheme.shapeExtraSmall
                             bottomLeftRadius: topLeftRadius
-                            topRightRadius: control.mirrored ? MaterialTheme.shapeExtraSmall : height / 2
+                            topRightRadius: control.mirrored ? control.Material.scheme.shapeExtraSmall : height / 2
                             bottomRightRadius: topRightRadius
                             fill: more.enabled ? more.fill
-                                   : MaterialTheme.alpha(MaterialTheme.onSurface, MaterialTheme.disabledContainerOpacity)
+                                   : control.Material.scheme.alpha(control.Material.scheme.onSurface, control.Material.scheme.disabledContainerOpacity)
                         }
                         StateLayer {
                             width: bg.width
@@ -174,7 +175,7 @@ T.Control {
                         Ripple {
                             width: bg.width
                             height: bg.height
-                            clipRadius: MaterialTheme.shapeExtraSmall
+                            clipRadius: control.Material.scheme.shapeExtraSmall
                             ink: more.roleInk
                             pressed: more.down
                             pressX: more.pressX

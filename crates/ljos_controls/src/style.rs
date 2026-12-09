@@ -313,7 +313,7 @@ struct PassedBare {
     prune_at: Cell<usize>,
 }
 
-fn passed_bare(engine: &Engine, item: ObjectId) {
+pub(crate) fn passed_bare(engine: &Engine, item: ObjectId) {
     let passed = engine.extension::<PassedBare>();
     let mut items = passed.items.borrow_mut();
     if items.insert(item) && items.len() > passed.prune_at.get().max(64) {
@@ -324,13 +324,21 @@ fn passed_bare(engine: &Engine, item: ObjectId) {
 
 /// An author gave `att` a value: the walks that went past its item
 /// before it had `att` look again. Walks since then read `att` itself.
-fn given_where_passed(engine: &Engine, att: ObjectId) {
+pub(crate) fn given_where_passed(engine: &Engine, att: ObjectId) {
     let passed = engine.extension::<PassedBare>();
     let was = engine
         .owner(att)
         .is_some_and(|item| passed.items.borrow_mut().remove(&item));
     if was {
         bump_style_epoch(engine);
+    }
+}
+
+/// Makes the caller depend on the epoch, which a value given where a walk
+/// went past bare moves on.
+pub(crate) fn read_style_epoch(engine: &Engine) {
+    if let Some(node) = style_epoch(engine) {
+        engine.graph().get(node);
     }
 }
 
@@ -461,7 +469,7 @@ fn author_set(engine: &Engine, obj: ObjectId, prop: PropIndex) -> bool {
     }
 }
 
-fn above(engine: &Engine, obj: ObjectId) -> Option<ObjectId> {
+pub(crate) fn above(engine: &Engine, obj: ObjectId) -> Option<ObjectId> {
     if is_a::<Item>(engine, obj) {
         let _ = engine.read(obj, Item::PARENT.index);
     }
@@ -1674,9 +1682,7 @@ fn parse_assigned_material_color(
 }
 
 fn sync_material(engine: &Engine, att: ObjectId) {
-    if let Some(node) = style_epoch(engine) {
-        engine.graph().get(node);
-    }
+    read_style_epoch(engine);
     let theme = effective_material_theme(engine, att);
     if !author_set(engine, att, MaterialAttached::THEME.index) {
         write_if_changed(
@@ -2624,9 +2630,7 @@ fn parse_assigned_universal_color(
 }
 
 fn sync_universal(engine: &Engine, att: ObjectId) {
-    if let Some(node) = style_epoch(engine) {
-        engine.graph().get(node);
-    }
+    read_style_epoch(engine);
     let theme = effective_universal_theme(engine, att);
     if !author_set(engine, att, UniversalAttached::THEME.index) {
         write_if_changed(

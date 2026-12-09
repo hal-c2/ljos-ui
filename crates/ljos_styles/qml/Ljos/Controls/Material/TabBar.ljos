@@ -15,6 +15,7 @@ import Ljos.Core
 import Ljos.Controls.Material.impl
 import QtQuick.Templates as T
 import Ljos.Design
+import Ljos.Controls.Material
 
 T.TabBar {
     id: control
@@ -54,17 +55,17 @@ T.TabBar {
         Rectangle {
             id: bg
             // Taller when the current tab stacks an icon over its text.
-            implicitHeight: MaterialTheme.tabHeight
+            implicitHeight: control.Material.scheme.tabHeight
                             + (control.currentItem && control.currentItem.contentItem
                                && control.currentItem.contentItem.iconOverText === true ? 16 : 0)
-            fill: MaterialTheme.surface
+            fill: control.Material.scheme.surface
 
             Rectangle {
                 objectName: "divider"
                 width: parent.width
                 height: 1
                 y: parent.height - 1
-                fill: MaterialTheme.outlineVariant
+                fill: control.Material.scheme.outlineVariant
             }
 
             // The active indicator: as wide as the current tab's label or
@@ -85,7 +86,7 @@ T.TabBar {
                 y: parent.height - height
                 topLeftRadius: 3
                 topRightRadius: 3
-                fill: MaterialTheme.primary
+                fill: control.Material.scheme.primary
 
                 // Not while the strip scrolls under it: it follows its tab.
                 Behavior on x {

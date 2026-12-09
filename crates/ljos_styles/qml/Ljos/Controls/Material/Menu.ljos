@@ -8,6 +8,7 @@ import Ljos.Ui
 import Ljos.Core
 import QtQuick.Templates as T
 import Ljos.Controls.Material.impl
+import Ljos.Controls.Material
 
 T.Menu {
     id: control
@@ -53,8 +54,8 @@ T.Menu {
     margins: 0
     // Rows run the menu's full width; only the top and bottom are padded.
     padding: 0
-    topPadding: MaterialTheme.spacing
-    bottomPadding: MaterialTheme.spacing
+    topPadding: control.Material.scheme.spacing
+    bottomPadding: control.Material.scheme.spacing
     overlap: 1
 
     delegate: MenuItem {}
@@ -80,9 +81,9 @@ T.Menu {
     background: Component {
         PopupSurface {
             implicitWidth: 112
-            implicitHeight: MaterialTheme.menuItemHeight
-            color: MaterialTheme.surfaceContainer
-            radius: MaterialTheme.shapeExtraSmall
+            implicitHeight: control.Material.scheme.menuItemHeight
+            color: control.Material.scheme.surfaceContainer
+            radius: control.Material.scheme.shapeExtraSmall
             elevation: 3
         }
     }

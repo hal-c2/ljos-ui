@@ -17,6 +17,7 @@ import Ljos.Core
 import QtQuick.Templates as T
 import Ljos.Controls.Material.impl
 import Ljos.Design
+import Ljos.Controls.Material
 
 T.RangeSlider {
     id: control
@@ -29,7 +30,7 @@ T.RangeSlider {
     // Room for the bars' rings.
     padding: 4
     hoverEnabled: true
-    opacity: enabled ? 1 : MaterialTheme.disabledContentOpacity
+    opacity: enabled ? 1 : control.Material.scheme.disabledContentOpacity
     fullKeyboard: true
     Accessible.focusable: true
 
@@ -85,7 +86,7 @@ T.RangeSlider {
                 width: parent.width
                 height: parent.height
                 radius: 2
-                fill: MaterialTheme.primary
+                fill: control.Material.scheme.primary
             }
 
             FocusRing {
@@ -103,14 +104,14 @@ T.RangeSlider {
                 radius: 16
                 x: control.horizontal ? (parent.width - width) / 2 : -width - 8
                 y: control.horizontal ? -height - 8 : (parent.height - height) / 2
-                fill: MaterialTheme.inverseSurface
+                fill: control.Material.scheme.inverseSurface
                 Text {
                     id: bubbleText
                     anchors.centerIn: parent
                     text: bar.valueText
-                    color: MaterialTheme.inverseOnSurface
-                    font.size: MaterialTheme.labelLarge
-                    font.weight: MaterialTheme.weightMedium
+                    color: control.Material.scheme.inverseOnSurface
+                    font.size: control.Material.scheme.labelLarge
+                    font.weight: control.Material.scheme.weightMedium
                 }
             }
         }
@@ -155,7 +156,7 @@ T.RangeSlider {
                 width: parent.width
                 height: parent.height
                 radius: 2
-                fill: MaterialTheme.primary
+                fill: control.Material.scheme.primary
             }
 
             FocusRing {
@@ -173,14 +174,14 @@ T.RangeSlider {
                 radius: 16
                 x: control.horizontal ? (parent.width - width) / 2 : -width - 8
                 y: control.horizontal ? -height - 8 : (parent.height - height) / 2
-                fill: MaterialTheme.inverseSurface
+                fill: control.Material.scheme.inverseSurface
                 Text {
                     id: bubbleText
                     anchors.centerIn: parent
                     text: bar.valueText
-                    color: MaterialTheme.inverseOnSurface
-                    font.size: MaterialTheme.labelLarge
-                    font.weight: MaterialTheme.weightMedium
+                    color: control.Material.scheme.inverseOnSurface
+                    font.size: control.Material.scheme.labelLarge
+                    font.weight: control.Material.scheme.weightMedium
                 }
             }
         }
@@ -232,7 +233,7 @@ T.RangeSlider {
                     bottomLeftRadius: 8
                     topRightRadius: 2
                     bottomRightRadius: 2
-                    fill: MaterialTheme.secondaryContainer
+                    fill: control.Material.scheme.secondaryContainer
                 }
                 // Active between the bars.
                 Rectangle {
@@ -242,7 +243,7 @@ T.RangeSlider {
                     width: Math.max(0, frame.midEnd - frame.midStart)
                     height: parent.height
                     radius: 2
-                    fill: MaterialTheme.primary
+                    fill: control.Material.scheme.primary
                 }
                 // Inactive after the second bar.
                 Rectangle {
@@ -254,7 +255,7 @@ T.RangeSlider {
                     bottomLeftRadius: 2
                     topRightRadius: 8
                     bottomRightRadius: 8
-                    fill: MaterialTheme.secondaryContainer
+                    fill: control.Material.scheme.secondaryContainer
                 }
                 // Ticks, on the steps only where there are few.
                 Repeater {
@@ -271,7 +272,7 @@ T.RangeSlider {
                         width: 4
                         height: 4
                         radius: 2
-                        fill: inside ? MaterialTheme.onPrimary : MaterialTheme.onSecondaryContainer
+                        fill: inside ? control.Material.scheme.onPrimary : control.Material.scheme.onSecondaryContainer
                     }
                 }
             }

@@ -14,6 +14,7 @@ import Ljos.Core
 import QtQuick.Templates as T
 import QtQuick.Controls.Material.impl
 import Ljos.Controls.Material.impl
+import Ljos.Controls.Material
 
 T.SpinBox {
     id: control
@@ -30,8 +31,8 @@ T.SpinBox {
     rightPadding: control.mirrored ? (down.indicator ? down.indicator.width : 0)
                                    : (up.indicator ? up.indicator.width : 0)
     hoverEnabled: true
-    opacity: enabled ? 1 : MaterialTheme.disabledContentOpacity
-    font.pixelSize: MaterialTheme.bodyLarge
+    opacity: enabled ? 1 : control.Material.scheme.disabledContentOpacity
+    font.pixelSize: control.Material.scheme.bodyLarge
 
     // Above the buttons, so that a press on the number is the number's.
     contentItem: Component {
@@ -39,9 +40,9 @@ T.SpinBox {
             z: 2
             text: control.displayText
             font: control.font
-            color: MaterialTheme.onSurface
-            selectionColor: MaterialTheme.alpha(MaterialTheme.primary, 0.3)
-            selectedTextColor: MaterialTheme.onSurface
+            color: control.Material.scheme.onSurface
+            selectionColor: control.Material.scheme.alpha(control.Material.scheme.primary, 0.3)
+            selectedTextColor: control.Material.scheme.onSurface
             horizontalAlignment: Align.HCenter
             verticalAlignment: Align.VCenter
             readOnly: !control.editable
@@ -51,7 +52,7 @@ T.SpinBox {
             cursorDelegate: Component {
                 Rectangle {
                     width: 2
-                    fill: MaterialTheme.primary
+                    fill: control.Material.scheme.primary
                     visible: control.activeFocus && control.editable
                 }
             }
@@ -63,27 +64,27 @@ T.SpinBox {
             id: ind
             x: control.mirrored ? 0 : control.width - width
             y: 0
-            implicitWidth: MaterialTheme.touchTarget
-            implicitHeight: MaterialTheme.fieldHeight
+            implicitWidth: control.Material.scheme.touchTarget
+            implicitHeight: control.Material.scheme.fieldHeight
             height: control.height
 
             StateLayer {
                 x: (parent.width - width) / 2
                 y: (parent.height - height) / 2
-                width: MaterialTheme.iconButtonSize
+                width: control.Material.scheme.iconButtonSize
                 height: width
                 radius: width / 2
-                ink: MaterialTheme.onSurface
+                ink: control.Material.scheme.onSurface
                 hovered: control.up.hovered
                 pressed: control.up.pressed
             }
             Ripple {
                 x: (parent.width - width) / 2
                 y: (parent.height - height) / 2
-                width: MaterialTheme.iconButtonSize
+                width: control.Material.scheme.iconButtonSize
                 height: width
                 clipRadius: width / 2
-                ink: MaterialTheme.onSurface
+                ink: control.Material.scheme.onSurface
                 pressed: control.up.pressed
             }
             Icon {
@@ -91,11 +92,11 @@ T.SpinBox {
                 x: (parent.width - width) / 2
                 y: (parent.height - height) / 2
                 name: "plus"
-                size: MaterialTheme.iconSizeSmall + 2
+                size: control.Material.scheme.iconSizeSmall + 2
                 // The box says whether this button can step (a reversed
                 // range, a wrapping one); the icon shows that.
-                color: parent.enabled ? MaterialTheme.onSurfaceVariant
-                       : MaterialTheme.alpha(MaterialTheme.onSurface, MaterialTheme.disabledContentOpacity)
+                color: parent.enabled ? control.Material.scheme.onSurfaceVariant
+                       : control.Material.scheme.alpha(control.Material.scheme.onSurface, control.Material.scheme.disabledContentOpacity)
             }
         }
     }
@@ -105,27 +106,27 @@ T.SpinBox {
             id: ind
             x: control.mirrored ? control.width - width : 0
             y: 0
-            implicitWidth: MaterialTheme.touchTarget
-            implicitHeight: MaterialTheme.fieldHeight
+            implicitWidth: control.Material.scheme.touchTarget
+            implicitHeight: control.Material.scheme.fieldHeight
             height: control.height
 
             StateLayer {
                 x: (parent.width - width) / 2
                 y: (parent.height - height) / 2
-                width: MaterialTheme.iconButtonSize
+                width: control.Material.scheme.iconButtonSize
                 height: width
                 radius: width / 2
-                ink: MaterialTheme.onSurface
+                ink: control.Material.scheme.onSurface
                 hovered: control.down.hovered
                 pressed: control.down.pressed
             }
             Ripple {
                 x: (parent.width - width) / 2
                 y: (parent.height - height) / 2
-                width: MaterialTheme.iconButtonSize
+                width: control.Material.scheme.iconButtonSize
                 height: width
                 clipRadius: width / 2
-                ink: MaterialTheme.onSurface
+                ink: control.Material.scheme.onSurface
                 pressed: control.down.pressed
             }
             Icon {
@@ -133,9 +134,9 @@ T.SpinBox {
                 x: (parent.width - width) / 2
                 y: (parent.height - height) / 2
                 name: "minus"
-                size: MaterialTheme.iconSizeSmall + 2
-                color: parent.enabled ? MaterialTheme.onSurfaceVariant
-                       : MaterialTheme.alpha(MaterialTheme.onSurface, MaterialTheme.disabledContentOpacity)
+                size: control.Material.scheme.iconSizeSmall + 2
+                color: parent.enabled ? control.Material.scheme.onSurfaceVariant
+                       : control.Material.scheme.alpha(control.Material.scheme.onSurface, control.Material.scheme.disabledContentOpacity)
             }
         }
     }
@@ -143,16 +144,16 @@ T.SpinBox {
     background: Component {
         TextContainer {
             implicitWidth: 140
-            implicitHeight: MaterialTheme.fieldHeight
+            implicitHeight: control.Material.scheme.fieldHeight
             filled: true
             focused: control.activeFocus
             hovered: control.hovered
-            radius: MaterialTheme.shapeExtraSmall
-            fillColor: MaterialTheme.surfaceContainerHighest
-            lineColor: MaterialTheme.onSurfaceVariant
-            hoverLineColor: MaterialTheme.onSurface
-            focusColor: MaterialTheme.primary
-            ink: MaterialTheme.onSurface
+            radius: control.Material.scheme.shapeExtraSmall
+            fillColor: control.Material.scheme.surfaceContainerHighest
+            lineColor: control.Material.scheme.onSurfaceVariant
+            hoverLineColor: control.Material.scheme.onSurface
+            focusColor: control.Material.scheme.primary
+            ink: control.Material.scheme.onSurface
         }
     }
 }

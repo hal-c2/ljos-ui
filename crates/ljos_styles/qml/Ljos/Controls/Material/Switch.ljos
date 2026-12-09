@@ -16,6 +16,7 @@ import QtQuick.Templates as T
 import QtQuick.Controls.Material.impl
 import Ljos.Controls.Material.impl
 import Ljos.Design
+import Ljos.Controls.Material
 
 T.Switch {
     id: control
@@ -26,11 +27,11 @@ T.Switch {
                              implicitContentHeight + topPadding + bottomPadding,
                              implicitIndicatorHeight + topPadding + bottomPadding)
 
-    padding: MaterialTheme.spacingSmall
-    spacing: MaterialTheme.spacing
+    padding: control.Material.scheme.spacingSmall
+    spacing: control.Material.scheme.spacing
     hoverEnabled: true
-    opacity: enabled ? 1 : MaterialTheme.disabledContentOpacity
-    font.pixelSize: MaterialTheme.bodyLarge
+    opacity: enabled ? 1 : control.Material.scheme.disabledContentOpacity
+    font.pixelSize: control.Material.scheme.bodyLarge
 
     indicator: Component {
         Item {
@@ -48,9 +49,9 @@ T.Switch {
                 width: parent.width
                 height: parent.height
                 radius: height / 2
-                fill: control.checked ? MaterialTheme.primary : MaterialTheme.surfaceContainerHighest
+                fill: control.checked ? control.Material.scheme.primary : control.Material.scheme.surfaceContainerHighest
                 border.width: 2
-                border.color: control.checked ? MaterialTheme.primary : MaterialTheme.outline
+                border.color: control.checked ? control.Material.scheme.primary : control.Material.scheme.outline
                 // Fades, so that under reduced motion, where the handle is at
                 // its end at once, the change still shows as it happens.
                 Behavior on fill { ColorAnimation { duration: M3.short4 } }
@@ -60,8 +61,8 @@ T.Switch {
             // The 40 px layer and the ripple sit on the handle's middle.
             Item {
                 id: halo
-                width: MaterialTheme.iconButtonSize
-                height: MaterialTheme.iconButtonSize
+                width: control.Material.scheme.iconButtonSize
+                height: control.Material.scheme.iconButtonSize
                 x: handle.x + handle.width / 2 - width / 2
                 y: (ind.height - height) / 2
 
@@ -69,7 +70,7 @@ T.Switch {
                     width: parent.width
                     height: parent.height
                     radius: width / 2
-                    ink: control.checked ? MaterialTheme.primary : MaterialTheme.onSurface
+                    ink: control.checked ? control.Material.scheme.primary : control.Material.scheme.onSurface
                     hovered: control.hovered
                     focused: control.visualFocus
                     pressed: control.down
@@ -78,7 +79,7 @@ T.Switch {
                     width: parent.width
                     height: parent.height
                     clipRadius: width / 2
-                    ink: control.checked ? MaterialTheme.primary : MaterialTheme.onSurface
+                    ink: control.checked ? control.Material.scheme.primary : control.Material.scheme.onSurface
                     pressed: control.down
                     pressX: control.pressX - ind.x - halo.x
                     pressY: control.pressY - ind.y - halo.y
@@ -96,8 +97,8 @@ T.Switch {
                 height: width
                 radius: width / 2
                 fill: control.checked
-                       ? (control.down ? MaterialTheme.primaryContainer : MaterialTheme.onPrimary)
-                       : (control.down ? MaterialTheme.onSurfaceVariant : MaterialTheme.outline)
+                       ? (control.down ? control.Material.scheme.primaryContainer : control.Material.scheme.onPrimary)
+                       : (control.down ? control.Material.scheme.onSurfaceVariant : control.Material.scheme.outline)
 
                 Behavior on x {
                     enabled: !Motion.reduced && !control.down
@@ -137,7 +138,7 @@ T.Switch {
                 height: parent.height
                 text: control.text
                 font: control.font
-                color: MaterialTheme.onSurface
+                color: control.Material.scheme.onSurface
                 elide: Text.ElideRight
                 verticalAlignment: Text.AlignVCenter
                 align: control.mirrored ? Text.AlignRight : Text.AlignLeft

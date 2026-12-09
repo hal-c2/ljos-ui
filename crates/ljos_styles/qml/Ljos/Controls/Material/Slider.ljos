@@ -19,6 +19,7 @@ import Ljos.Core
 import QtQuick.Templates as T
 import Ljos.Controls.Material.impl
 import Ljos.Design
+import Ljos.Controls.Material
 
 T.Slider {
     id: control
@@ -31,7 +32,7 @@ T.Slider {
     // Room for the bar's ring.
     padding: 4
     hoverEnabled: true
-    opacity: enabled ? 1 : MaterialTheme.disabledContentOpacity
+    opacity: enabled ? 1 : control.Material.scheme.disabledContentOpacity
     // The keys of WAI-ARIA's slider pattern, as the range slider has them.
     fullKeyboard: true
 
@@ -73,7 +74,7 @@ T.Slider {
                 width: parent.width
                 height: parent.height
                 radius: 2
-                fill: MaterialTheme.primary
+                fill: control.Material.scheme.primary
             }
 
             FocusRing {
@@ -91,14 +92,14 @@ T.Slider {
                 radius: 16
                 x: control.horizontal ? (parent.width - width) / 2 : -width - 8
                 y: control.horizontal ? -height - 8 : (parent.height - height) / 2
-                fill: MaterialTheme.inverseSurface
+                fill: control.Material.scheme.inverseSurface
                 Text {
                     id: bubbleText
                     anchors.centerIn: parent
                     text: bar.valueLabel
-                    color: MaterialTheme.inverseOnSurface
-                    font.size: MaterialTheme.labelLarge
-                    font.weight: MaterialTheme.weightMedium
+                    color: control.Material.scheme.inverseOnSurface
+                    font.size: control.Material.scheme.labelLarge
+                    font.weight: control.Material.scheme.weightMedium
                 }
             }
         }
@@ -145,7 +146,7 @@ T.Slider {
                     bottomLeftRadius: 8
                     topRightRadius: 2
                     bottomRightRadius: 2
-                    fill: MaterialTheme.primary
+                    fill: control.Material.scheme.primary
                 }
                 // Inactive.
                 Rectangle {
@@ -157,7 +158,7 @@ T.Slider {
                     bottomLeftRadius: 2
                     topRightRadius: 8
                     bottomRightRadius: 8
-                    fill: MaterialTheme.secondaryContainer
+                    fill: control.Material.scheme.secondaryContainer
                 }
                 // Ticks, on the steps only where there are few.
                 Repeater {
@@ -172,7 +173,7 @@ T.Slider {
                         width: 4
                         height: 4
                         radius: 2
-                        fill: at < frame.middle ? MaterialTheme.onPrimary : MaterialTheme.onSecondaryContainer
+                        fill: at < frame.middle ? control.Material.scheme.onPrimary : control.Material.scheme.onSecondaryContainer
                     }
                 }
             }

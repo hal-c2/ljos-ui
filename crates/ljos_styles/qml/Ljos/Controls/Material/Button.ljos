@@ -19,6 +19,7 @@ import QtQuick.Controls.impl
 import QtQuick.Controls.Material.impl
 import QtQuick.Templates as T
 import Ljos.Controls.Material.impl
+import Ljos.Controls.Material
 
 T.Button {
     id: control
@@ -30,22 +31,22 @@ T.Button {
     property bool subtle: false
     property bool chevron: false
     property string iconName: ""
-    property real iconSize: MaterialTheme.iconSizeSmall
+    property real iconSize: control.Material.scheme.iconSizeSmall
     readonly property bool filled: primary || destructive
     // A container is drawn: all but an unchecked text button. Without one a
     // disabled button is drawn at opacity .38 instead of on a .12 container.
     readonly property bool hasContainer: filled || !subtle || checked
-    readonly property color fill: destructive ? MaterialTheme.error
-                                  : primary ? MaterialTheme.primary
-                                  : hasContainer ? MaterialTheme.secondaryContainer
+    readonly property color fill: destructive ? control.Material.scheme.error
+                                  : primary ? control.Material.scheme.primary
+                                  : hasContainer ? control.Material.scheme.secondaryContainer
                                   : "transparent"
     // The content colour of the role, enabled.
-    readonly property color roleInk: destructive ? MaterialTheme.onError
-                                     : primary ? MaterialTheme.onPrimary
-                                     : subtle && !checked ? MaterialTheme.primary
-                                     : MaterialTheme.onSecondaryContainer
+    readonly property color roleInk: destructive ? control.Material.scheme.onError
+                                     : primary ? control.Material.scheme.onPrimary
+                                     : subtle && !checked ? control.Material.scheme.primary
+                                     : control.Material.scheme.onSecondaryContainer
     readonly property color ink: hasContainer && !enabled
-                                 ? MaterialTheme.alpha(MaterialTheme.onSurface, MaterialTheme.disabledContentOpacity)
+                                 ? control.Material.scheme.alpha(control.Material.scheme.onSurface, control.Material.scheme.disabledContentOpacity)
                                  : roleInk
 
     // A picture larger than the style's icons is made no larger.
@@ -73,14 +74,14 @@ T.Button {
     // above and below. Content says whether it stacks with `iconOverText`.
     topPadding: (contentItem && contentItem.iconOverText !== undefined
                  ? contentItem.iconOverText === true
-                 : display === T.AbstractButton.TextUnderIcon) ? MaterialTheme.spacing / 2 : 0
+                 : display === T.AbstractButton.TextUnderIcon) ? control.Material.scheme.spacing / 2 : 0
     bottomPadding: topPadding
-    spacing: MaterialTheme.spacing
+    spacing: control.Material.scheme.spacing
     hoverEnabled: true
     // A text button has no container to dim: the whole control fades.
-    opacity: enabled || hasContainer ? 1 : MaterialTheme.disabledContentOpacity
-    font.pixelSize: MaterialTheme.labelLarge
-    font.weight: MaterialTheme.weightMedium
+    opacity: enabled || hasContainer ? 1 : control.Material.scheme.disabledContentOpacity
+    font.pixelSize: control.Material.scheme.labelLarge
+    font.weight: control.Material.scheme.weightMedium
 
     contentItem: Component {
         Item {
@@ -175,7 +176,7 @@ T.Button {
                 x: control.mirrored ? 0 : parent.width - width
                 y: (parent.height - height) / 2
                 name: "chevron-down"
-                size: MaterialTheme.iconSizeSmall
+                size: control.Material.scheme.iconSizeSmall
                 color: control.ink
             }
         }
@@ -184,8 +185,8 @@ T.Button {
     background: Component {
         Item {
             id: bg
-            implicitWidth: MaterialTheme.buttonHeight
-            implicitHeight: MaterialTheme.buttonHeight
+            implicitWidth: control.Material.scheme.buttonHeight
+            implicitHeight: control.Material.scheme.buttonHeight
 
             // Filled and tonal lift a level while hovered (m3 buttons/specs).
             ElevationShadow {
@@ -194,15 +195,15 @@ T.Button {
                 elevation: control.hasContainer && !control.subtle && control.enabled
                            && control.hovered && !control.down ? 1 : 0
                 radius: surface.radius
-                dark: MaterialTheme.dark
+                dark: control.Material.scheme.dark
             }
             Rectangle {
                 id: surface
                 width: bg.width
                 height: bg.height
-                radius: MaterialTheme.full(height)
+                radius: control.Material.scheme.full(height)
                 fill: control.enabled ? control.fill
-                       : control.hasContainer ? MaterialTheme.alpha(MaterialTheme.onSurface, MaterialTheme.disabledContainerOpacity)
+                       : control.hasContainer ? control.Material.scheme.alpha(control.Material.scheme.onSurface, control.Material.scheme.disabledContainerOpacity)
                        : "transparent"
                 Behavior on fill {
                     ColorAnimation { duration: M3.short3; easing.type: Easing.BezierSpline; easing.bezierCurve: M3.standard }

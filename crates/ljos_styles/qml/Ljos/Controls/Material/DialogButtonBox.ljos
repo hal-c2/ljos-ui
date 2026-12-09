@@ -9,6 +9,7 @@
 pragma Scripts: JavaScript
 import Ljos.Ui
 import QtQuick.Templates as T
+import Ljos.Controls.Material
 
 T.DialogButtonBox {
     id: control
@@ -18,8 +19,8 @@ T.DialogButtonBox {
     implicitHeight: Math.max(implicitBackgroundHeight + topInset + bottomInset,
                              implicitContentHeight + topPadding + bottomPadding)
 
-    spacing: MaterialTheme.spacing
-    padding: MaterialTheme.spacingExtraLarge
+    spacing: control.Material.scheme.spacing
+    padding: control.Material.scheme.spacingExtraLarge
     // The dialog's own padding keeps the gap above the actions.
     topPadding: 0
     alignment: Align.Right

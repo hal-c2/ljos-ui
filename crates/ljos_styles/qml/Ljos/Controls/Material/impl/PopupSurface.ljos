@@ -9,8 +9,8 @@ import Ljos.Controls.Material
 Item {
     id: surface
 
-    property color color: MaterialTheme.surfaceContainer
-    property real radius: MaterialTheme.shapeExtraSmall
+    property color color: surface.Material.scheme.surfaceContainer
+    property real radius: surface.Material.scheme.shapeExtraSmall
     // In dp: 3 (level 2) for a menu, 6 (level 3) for a dialog.
     property real elevation: 3
 
@@ -19,7 +19,7 @@ Item {
         height: surface.height
         elevation: surface.elevation
         radius: surface.radius
-        dark: MaterialTheme.dark
+        dark: surface.Material.scheme.dark
     }
 
     Rectangle {

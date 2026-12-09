@@ -16,6 +16,7 @@ import Ljos.Core
 import QtQuick.Templates as T
 import Ljos.Controls.Material.impl
 import Ljos.Design
+import Ljos.Controls.Material
 
 T.ScrollBar {
     id: control
@@ -64,7 +65,7 @@ T.ScrollBar {
                 width: control.horizontal ? parent.width : slot.thickness
                 height: control.horizontal ? slot.thickness : parent.height
                 radius: Math.min(width, height) / 2
-                fill: MaterialTheme.alpha(MaterialTheme.onSurfaceVariant, control.pressed ? 0.6 : 0.38)
+                fill: control.Material.scheme.alpha(control.Material.scheme.onSurfaceVariant, control.pressed ? 0.6 : 0.38)
 
                 Behavior on width {
                     enabled: !Motion.reduced && !control.horizontal
@@ -96,7 +97,7 @@ T.ScrollBar {
     background: Component {
         Rectangle {
             radius: Math.min(width, height) / 2
-            fill: MaterialTheme.alpha(MaterialTheme.surfaceContainerHighest, 0.5)
+            fill: control.Material.scheme.alpha(control.Material.scheme.surfaceContainerHighest, 0.5)
             visible: control.interactive && (control.hovered || control.pressed)
                      && control.size < 1.0
         }

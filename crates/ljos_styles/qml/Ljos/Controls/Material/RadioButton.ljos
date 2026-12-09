@@ -11,6 +11,7 @@ import QtQuick.Templates as T
 import QtQuick.Controls.Material.impl
 import Ljos.Controls.Material.impl
 import Ljos.Design
+import Ljos.Controls.Material
 
 T.RadioButton {
     id: control
@@ -21,20 +22,20 @@ T.RadioButton {
                              implicitContentHeight + topPadding + bottomPadding,
                              implicitIndicatorHeight + topPadding + bottomPadding)
 
-    padding: MaterialTheme.spacingSmall
-    spacing: MaterialTheme.spacingSmall
+    padding: control.Material.scheme.spacingSmall
+    spacing: control.Material.scheme.spacingSmall
     hoverEnabled: true
-    opacity: enabled ? 1 : MaterialTheme.disabledContentOpacity
-    font.pixelSize: MaterialTheme.bodyLarge
+    opacity: enabled ? 1 : control.Material.scheme.disabledContentOpacity
+    font.pixelSize: control.Material.scheme.bodyLarge
 
     indicator: Component {
         Item {
             id: ind
 
-            readonly property color ink: control.checked ? MaterialTheme.primary : MaterialTheme.onSurface
+            readonly property color ink: control.checked ? control.Material.scheme.primary : control.Material.scheme.onSurface
 
-            implicitWidth: MaterialTheme.iconButtonSize
-            implicitHeight: MaterialTheme.iconButtonSize
+            implicitWidth: control.Material.scheme.iconButtonSize
+            implicitHeight: control.Material.scheme.iconButtonSize
             x: control.text.length > 0
                ? (control.mirrored ? control.width - width - control.rightPadding : control.leftPadding)
                : control.leftPadding + (control.availableWidth - width) / 2
@@ -68,8 +69,8 @@ T.RadioButton {
                 radius: 10
                 fill: "transparent"
                 border.width: 2
-                border.color: control.checked ? MaterialTheme.primary
-                            : control.hovered ? MaterialTheme.onSurface : MaterialTheme.onSurfaceVariant
+                border.color: control.checked ? control.Material.scheme.primary
+                            : control.hovered ? control.Material.scheme.onSurface : control.Material.scheme.onSurfaceVariant
                 Behavior on border.color { ColorAnimation { duration: M3.short2 } }
 
                 Rectangle {
@@ -79,7 +80,7 @@ T.RadioButton {
                     width: 10
                     height: 10
                     radius: 5
-                    fill: MaterialTheme.primary
+                    fill: control.Material.scheme.primary
                     visible: scale > 0
                     // Grows from nothing; at once under reduced motion.
                     scale: control.checked ? 1 : 0
@@ -117,7 +118,7 @@ T.RadioButton {
                 height: parent.height
                 text: control.text
                 font: control.font
-                color: MaterialTheme.onSurface
+                color: control.Material.scheme.onSurface
                 elide: Text.ElideRight
                 verticalAlignment: Text.AlignVCenter
                 align: control.mirrored ? Text.AlignRight : Text.AlignLeft

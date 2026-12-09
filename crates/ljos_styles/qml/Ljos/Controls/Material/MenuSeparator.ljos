@@ -5,6 +5,7 @@
 import Ljos.Ui
 import Ljos.Core
 import QtQuick.Templates as T
+import Ljos.Controls.Material
 
 T.MenuSeparator {
     id: control
@@ -15,14 +16,14 @@ T.MenuSeparator {
                              implicitContentHeight + topPadding + bottomPadding)
 
     padding: 0
-    topPadding: MaterialTheme.spacing
-    bottomPadding: MaterialTheme.spacing
+    topPadding: control.Material.scheme.spacing
+    bottomPadding: control.Material.scheme.spacing
 
     contentItem: Component {
         Rectangle {
             implicitWidth: 112
             implicitHeight: 1
-            fill: MaterialTheme.outlineVariant
+            fill: control.Material.scheme.outlineVariant
         }
     }
 }

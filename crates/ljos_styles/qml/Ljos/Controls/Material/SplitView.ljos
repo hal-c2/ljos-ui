@@ -9,6 +9,7 @@ import Ljos.Core
 import QtQuick.Templates as T
 import Ljos.Design
 import Ljos.Controls.Material.impl
+import Ljos.Controls.Material
 
 T.SplitView {
     id: control
@@ -42,7 +43,7 @@ T.SplitView {
                 anchors.centerIn: parent
                 width: control.orientation === Orientation.Horizontal ? 1 : parent.width
                 height: control.orientation === Orientation.Horizontal ? parent.height : 1
-                fill: MaterialTheme.outlineVariant
+                fill: control.Material.scheme.outlineVariant
             }
             Rectangle {
                 objectName: "pill"
@@ -50,7 +51,7 @@ T.SplitView {
                 width: control.orientation === Orientation.Horizontal ? 4 : 48
                 height: control.orientation === Orientation.Horizontal ? 48 : 4
                 radius: 2
-                fill: T.SplitHandle.pressed ? MaterialTheme.outline : MaterialTheme.onSurfaceVariant
+                fill: T.SplitHandle.pressed ? control.Material.scheme.outline : control.Material.scheme.onSurfaceVariant
                 opacity: handle.lit ? 1 : 0
                 visible: opacity > 0
                 Behavior on opacity {

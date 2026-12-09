@@ -10,6 +10,7 @@ import Ljos.Ui
 import Ljos.Core
 import QtQuick.Templates as T
 import Ljos.Controls.Material.impl
+import Ljos.Controls.Material
 
 T.Dialog {
     id: control
@@ -24,19 +25,19 @@ T.Dialog {
                              + (implicitHeaderHeight > 0 ? implicitHeaderHeight + spacing : 0)
                              + (implicitFooterHeight > 0 ? implicitFooterHeight + spacing : 0))
 
-    padding: MaterialTheme.spacingExtraLarge
+    padding: control.Material.scheme.spacingExtraLarge
     // The title sits 24 from the top itself (the header); without one the
     // content does.
-    topPadding: title.length > 0 ? 0 : MaterialTheme.spacingExtraLarge
-    spacing: MaterialTheme.spacingLarge
+    topPadding: title.length > 0 ? 0 : control.Material.scheme.spacingExtraLarge
+    spacing: control.Material.scheme.spacingLarge
     // The body is body medium on surface variant.
-    font.pixelSize: MaterialTheme.bodyMedium
+    font.pixelSize: control.Material.scheme.bodyMedium
 
     enter: PopupEnter {}
     exit: null
 
     T.Overlay.modal: Rectangle {
-        fill: Color.of(MaterialTheme.scrim).alpha(0.32)
+        fill: Color.of(control.Material.scheme.scrim).alpha(0.32)
         // The scrim fades in with the surface; nothing moves, so reduced
         // motion keeps it.
         NumberAnimation on opacity { from: 0; to: 1; duration: M3.short4 }
@@ -47,8 +48,8 @@ T.Dialog {
 
     background: Component {
         PopupSurface {
-            color: MaterialTheme.surfaceContainerHigh
-            radius: MaterialTheme.shapeExtraLarge
+            color: control.Material.scheme.surfaceContainerHigh
+            radius: control.Material.scheme.shapeExtraLarge
             elevation: 6
         }
     }
@@ -59,21 +60,21 @@ T.Dialog {
             property alias font: label.font
 
             visible: control.title.length > 0
-            implicitWidth: label.implicitWidth + MaterialTheme.spacingExtraLarge * 2
-            implicitHeight: label.implicitHeight + MaterialTheme.spacingExtraLarge
+            implicitWidth: label.implicitWidth + control.Material.scheme.spacingExtraLarge * 2
+            implicitHeight: label.implicitHeight + control.Material.scheme.spacingExtraLarge
 
             Text {
                 id: label
                 objectName: "title"
-                x: MaterialTheme.spacingExtraLarge
-                y: MaterialTheme.spacingExtraLarge
-                width: parent.width - MaterialTheme.spacingExtraLarge * 2
+                x: control.Material.scheme.spacingExtraLarge
+                y: control.Material.scheme.spacingExtraLarge
+                width: parent.width - control.Material.scheme.spacingExtraLarge * 2
                 text: control.title
-                font.size: MaterialTheme.headlineSmall
-                font.weight: MaterialTheme.weightRegular
+                font.size: control.Material.scheme.headlineSmall
+                font.weight: control.Material.scheme.weightRegular
                 lineHeight: 32
                 lineHeightMode: Text.FixedHeight
-                color: MaterialTheme.onSurface
+                color: control.Material.scheme.onSurface
                 elide: Text.ElideRight
                 align: control.mirrored ? Text.AlignRight : Text.AlignLeft
             }
@@ -85,9 +86,9 @@ T.Dialog {
     footer: Component {
         DialogButtonBox {
             visible: count > 0
-            leftPadding: MaterialTheme.spacingExtraLarge
-            rightPadding: MaterialTheme.spacingExtraLarge
-            bottomPadding: MaterialTheme.spacingExtraLarge
+            leftPadding: control.Material.scheme.spacingExtraLarge
+            rightPadding: control.Material.scheme.spacingExtraLarge
+            bottomPadding: control.Material.scheme.spacingExtraLarge
         }
     }
 }
