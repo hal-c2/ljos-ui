@@ -179,6 +179,33 @@ pub fn ljos_module_as_is(uri: &str) -> Option<&'static str> {
         .map(|row| row.lowers_to.uri())
 }
 
+/// Whether `name`, a type a file names bare beside `import uri`, is one
+/// of Qt's that [`ljos_module_as_is`] of `uri` does not have: with the
+/// import rewritten the name would be named by nothing, so the import stays
+/// (`QtMultimedia`'s `MediaRecorder`, which `Ljos.Media` has not built).
+/// With Qt's table the name is `uri`'s; without it, Qt's types are not all
+/// known, and a name no module of the table has is taken for one. What
+/// else might name it (a file beside this one, a component of the file's
+/// own, a module the table does not describe) is the caller's to rule out.
+#[must_use]
+pub fn ljos_module_lacks(uri: &str, name: &str) -> bool {
+    let Some(ours) = ljos_module_as_is(uri) else {
+        return false;
+    };
+    if qt_types::module(ours).is_some_and(|module| module.type_named(name).is_some()) {
+        return false;
+    }
+    // Its own types, not those of a module that comes with it (`Item`).
+    let own = |types: Option<Vec<&str>>| types.is_some_and(|types| types.contains(&name));
+    if own(qt_types::native_types(uri)) || own(qt_types::written_types(uri)) {
+        return true;
+    }
+    !qt_types::has_qt_table()
+        && !qt_types::modules().into_iter().any(|uri| {
+            qt_types::module(uri).is_some_and(|module| module.type_named(name).is_some())
+        })
+}
+
 /// Whether `uri` is a Ljós module the pass writes for one of Qt's.
 pub(crate) fn written(uri: &str) -> bool {
     ROWS.iter().any(|row| row.lowers_to.uri() == uri)

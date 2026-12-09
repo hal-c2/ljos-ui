@@ -296,6 +296,36 @@ Feature: A file of Ljós's API ends in `.ljos`
       }
       """
 
+  # `Ljos.Media` has not built `MediaRecorder`: with the import rewritten nothing would name it.
+  Scenario: Migrating a file in Ljós's API that names a type the module of Ljós's does not have yet keeps the Qt import
+    Given the file "Clip.qml" without its indentation:
+      """qml
+      import Ljos.Ui
+      import QtMultimedia
+
+      Item {
+          MediaRecorder { }
+      }
+      """
+    When the files are migrated and checked
+    Then the check reports:
+      """
+      kept Clip.qml:5:5: `MediaRecorder` is not in Ljos.Media yet, so the file keeps importing `QtMultimedia`
+      1 files, 0 lowered, 1 kept
+      Clip.qml:1:1: error: `import Ljos.Ui` is Ljós's API, which Qt's tools cannot read in a `.qml` file; rename `Clip.qml` to `Clip.ljos` [qml-ljos-syntax]
+      1 files, 1 errors, 0 warnings
+      ljos: 1 errors
+      """
+    And the migrated file "Clip.qml" is:
+      """qml
+      import Ljos.Ui
+      import QtMultimedia
+
+      Item {
+          MediaRecorder { }
+      }
+      """
+
   Scenario: Migrating a file in Ljós's API that does not import `Ljos.Ui` makes the first such Qt import `Ljos.Ui`'s
     Given the file "Halo.qml" without its indentation:
       """qml
