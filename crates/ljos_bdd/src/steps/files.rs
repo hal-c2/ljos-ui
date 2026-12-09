@@ -577,6 +577,14 @@ fn a_served_text_file(w: &mut LjosWorld, name: String, step: &Step) -> StepResul
     Ok(())
 }
 
+// A folder of the system's, outside the user's home, with a copy of a
+// fixture's files.
+#[given(regex = r#"^the system has the folder "([^"]+)" with the files of "([^"]+)"$"#)]
+fn the_system_folder(w: &mut LjosWorld, at: String, from: String) -> StepResult {
+    let from = crate::runner::workspace_root().join("features").join(&from);
+    w.each(|b| b.files()?.system_folder(&at, &from))
+}
+
 // A text file under the user's home directory.
 #[given(regex = r#"^the user has the text file "([^"]+)":$"#)]
 fn the_user_file(w: &mut LjosWorld, path: String, step: &Step) -> StepResult {

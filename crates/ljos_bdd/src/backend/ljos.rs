@@ -295,6 +295,9 @@ enum HostSetting {
     ResolveUrlsOnAssignment(bool),
     /// `ljos run --allow-read=<dir>` or `--allow-write=<dir>`.
     Files(ljos_platform::FileAccess, std::path::PathBuf),
+    /// The desktop's icon theme, by its name, which the shell looks
+    /// `icon.name` up in.
+    IconTheme(String),
 }
 
 fn apply(engine: &Engine, said: HostSetting) {
@@ -337,6 +340,7 @@ fn apply(engine: &Engine, said: HostSetting) {
             .allow_files(access, ljos_platform::FileScope::Under(dir)),
         HostSetting::NoExternalDrops => ljos_platform::Platform::of(engine)
             .set_external_drops_unavailable(engine, "the window system has no drag-and-drop"),
+        HostSetting::IconTheme(name) => ljos_controls::set_xdg_icon_theme_name(engine, &name),
     }
 }
 
@@ -1931,6 +1935,10 @@ impl Files for LjosBackend {
     fn user_file(&mut self, path: &str, text: &str) -> Result<()> {
         self.platform
             .write(&format!("{}/{path}", fake_platform::HOME), text)
+    }
+
+    fn system_folder(&mut self, at: &str, from: &std::path::Path) -> Result<()> {
+        self.platform.copy_folder(at, from)
     }
 
     fn read_text_file(&mut self, name: &str) -> Result<Option<String>> {
