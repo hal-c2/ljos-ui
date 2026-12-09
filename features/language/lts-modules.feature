@@ -369,7 +369,6 @@ Feature: `.lts` modules hold the new syntax, and `.ts` modules stay TypeScript
       ljos: 1 errors
       """
 
-  # S7: the tsconfig that lets stock TypeScript resolve `.lts` imports.
   # docs/DIALECT.md §4.27: a script's `Object` is ECMAScript's, in a module as in a `.ljos` file's
   # script. `Object.keys(o)` is `string[]` and `Object.values(row)` holds what the row's fields do, as
   # TypeScript's lib types them.
@@ -572,6 +571,7 @@ Feature: `.lts` modules hold the new syntax, and `.ts` modules stay TypeScript
       """
     Then the property "n" of "root" is 19
 
+  # S7: the tsconfig that lets stock TypeScript resolve `.lts` imports.
   Scenario: A project with an `.lts` module and no tsconfig.json is told to get one
     Given the file "width.lts":
       """ts
