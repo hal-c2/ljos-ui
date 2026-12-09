@@ -4007,6 +4007,7 @@ module Ljos.Models
 		method clear
 
 module Ljos.Net
+	NetworkInformation QtNetwork.NetworkInformation
 	WebSocket QtWebSockets.WebSocket
 
 module Ljos.Platform
@@ -4016,6 +4017,24 @@ module Ljos.Platform
 		prop status Qt::PermissionStatus readonly
 		signal statusChanged
 		method request
+
+module Ljos.Sensors
+	Accelerometer QtSensors.Accelerometer
+	AccelerometerReading QtSensors.AccelerometerReading
+	AmbientLightReading QtSensors.AmbientLightReading
+	AmbientLightSensor QtSensors.AmbientLightSensor
+	Compass QtSensors.Compass
+	CompassReading QtSensors.CompassReading
+	Gyroscope QtSensors.Gyroscope
+	GyroscopeReading QtSensors.GyroscopeReading
+	Magnetometer QtSensors.Magnetometer
+	MagnetometerReading QtSensors.MagnetometerReading
+	OrientationReading QtSensors.OrientationReading
+	OrientationSensor QtSensors.OrientationSensor
+	PressureReading QtSensors.PressureReading
+	PressureSensor QtSensors.PressureSensor
+	Sensor QtSensors.Sensor
+	SensorReading QtSensors.SensorReading
 
 module Ljos.Ui
 	Accessible QtQuick.Accessible

@@ -701,9 +701,20 @@ pub struct OrientationReading {
     pub orientation: i32,
 }
 
-/// Registers `QtSensors`.
+/// Registers `QtSensors`, and `Ljos.Sensors`, which has its types under
+/// their own names (docs/DIALECT.md §4.1).
 pub(crate) fn register(engine: &Engine) {
     engine.register_module(ljos_engine::module!("QtSensors" 6.0 => [
+        Sensor, SensorReading,
+        Accelerometer, AccelerometerReading,
+        Gyroscope, GyroscopeReading,
+        Magnetometer, MagnetometerReading,
+        Compass, CompassReading,
+        PressureSensor, PressureReading,
+        AmbientLightSensor, AmbientLightReading,
+        OrientationSensor, OrientationReading,
+    ]));
+    engine.register_module(ljos_engine::module!("Ljos.Sensors" 1.0 => [
         Sensor, SensorReading,
         Accelerometer, AccelerometerReading,
         Gyroscope, GyroscopeReading,
