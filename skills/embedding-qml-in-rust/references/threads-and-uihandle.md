@@ -95,7 +95,7 @@ enum Msg {
 fn main() {
     ljos::App::new("WorkerDemo")
         .size(640.0, 420.0)
-        .source(ljos::include_qml!("qml.pack"))
+        .source(ljos::include_qml!("ui.pack"))
         .on_message(|_engine, msg: Msg| match msg {
             Msg::Started => {}
         })
