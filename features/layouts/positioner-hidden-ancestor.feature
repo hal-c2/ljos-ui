@@ -21,37 +21,25 @@ Feature: Positioners and layouts under a hidden ancestor
         """qml
         import QtQuick
         Item {
-          id: root
-          objectName: "root"
-          width: 400; height: 400
-          property bool flag: false
-          Item {
-            objectName: "panel"
-            visible: false
-            Row {
-              objectName: "row"
+          Item { id: panel; objectName: "panel"; visible: false; property bool flag: false
+            Row { objectName: "row"
               Rectangle { width: 20; height: 10 }
               Rectangle { width: 10; height: 30; visible: false }
               Rectangle { objectName: "rowLast"; width: 5; height: 10 }
             }
-            Column {
-              objectName: "column"
+            Column { objectName: "column"
               Rectangle { width: 10; height: 20 }
               Rectangle { width: 30; height: 10; visible: false }
               Rectangle { width: 10; height: 5 }
             }
-            Grid {
-              objectName: "grid"
-              columns: 2
+            Grid { objectName: "grid"; columns: 2
               Rectangle { width: 20; height: 10 }
               Rectangle { width: 40; height: 40; visible: false }
               Rectangle { width: 5; height: 10 }
             }
-            Flow {
-              objectName: "flow"
-              width: 100
+            Flow { objectName: "flow"; width: 100
               Rectangle { width: 20; height: 10 }
-              Rectangle { width: 10; height: 30; visible: root.flag }
+              Rectangle { width: 10; height: 30; visible: panel.flag }
               Rectangle { width: 5; height: 10 }
             }
           }
@@ -91,28 +79,18 @@ Feature: Positioners and layouts under a hidden ancestor
         import QtQuick
         import QtQuick.Layouts
         Item {
-          objectName: "root"
-          width: 400; height: 400
-          Item {
-            visible: false
-            RowLayout {
-              objectName: "rowLayout"
-              spacing: 0
+          Item { visible: false
+            RowLayout { objectName: "rowLayout"; spacing: 0
               Rectangle { implicitWidth: 20; implicitHeight: 10 }
               Rectangle { implicitWidth: 10; implicitHeight: 30; visible: false }
               Rectangle { implicitWidth: 5; implicitHeight: 10 }
             }
-            ColumnLayout {
-              objectName: "columnLayout"
-              spacing: 0
+            ColumnLayout { objectName: "columnLayout"; spacing: 0
               Rectangle { implicitWidth: 10; implicitHeight: 20 }
               Rectangle { implicitWidth: 30; implicitHeight: 10; visible: false }
               Rectangle { implicitWidth: 10; implicitHeight: 5 }
             }
-            GridLayout {
-              objectName: "gridLayout"
-              columns: 2
-              columnSpacing: 0; rowSpacing: 0
+            GridLayout { objectName: "gridLayout"; columns: 2; columnSpacing: 0; rowSpacing: 0
               Rectangle { implicitWidth: 20; implicitHeight: 10 }
               Rectangle { implicitWidth: 40; implicitHeight: 40; visible: false }
               Rectangle { implicitWidth: 5; implicitHeight: 10 }
