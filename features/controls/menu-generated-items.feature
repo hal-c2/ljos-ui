@@ -168,3 +168,39 @@ Feature: Items an Instantiator adds to a menu
     @api-QtQuick.Controls.Menu.addItem @api-QtQuick.Controls.Menu.delegate
     Scenario: The item the delegate adds comes before the action's item
       Then the property "seen" of "root" is "Extra,Act,Gen"
+
+  Rule: Menus an Instantiator adds while the menu is made
+
+    Background:
+      Given the QML:
+        """qml
+        import QtQuick
+        import QtQuick.Controls.Basic
+        Item {
+          id: root; objectName: "root"
+          property string seen: ""
+          function look() {
+            top.popup(10, 10)
+            var s = []
+            for (var i = 0; i < top.count; i++) {
+              var it = top.itemAt(i)
+              s.push(it ? it.text + (it.subMenu ? " ›" : "") : "none")
+            }
+            seen = s.join(",")
+          }
+          Menu {
+            id: top
+            MenuItem { text: "plain" }
+          }
+          Instantiator {
+            model: 2
+            delegate: Menu { title: "t" + index; MenuItem { text: "inner" } }
+            onObjectAdded: (index, object) => top.addMenu(object)
+          }
+        }
+        """
+
+    @api-QtQuick.Controls.Menu.addMenu
+    Scenario: Each added menu has a row once the menu opens
+      When the method "look" of "root" is called
+      Then the property "seen" of "root" is "plain,t0 ›,t1 ›"
