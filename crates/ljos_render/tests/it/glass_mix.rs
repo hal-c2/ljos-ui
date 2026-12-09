@@ -10,7 +10,7 @@ use std::sync::Arc;
 use ljos_render::kurbo::{Rect, Size, Vec2};
 use ljos_render::{
     BackdropOp, BackdropShadow, BackdropShape, DisplayListBuilder, FrameView, Material, NodeId,
-    RasterConfig, RenderTree, Rgba, RgbaImage, TextMode, Tier, VelloCpuReference,
+    PixelRect, RasterConfig, RenderTree, Rgba, RgbaImage, TextMode, Tier, VelloCpuReference,
 };
 
 const BLACK: Rgba = Rgba::from_premul(0.0, 0.0, 0.0, 1.0);
@@ -68,13 +68,25 @@ impl Scene {
 
     fn render(&mut self, scale: f32) -> RgbaImage {
         let snap = self.tree.compose(self.vp, 1);
-        VelloCpuReference::new(RasterConfig {
-            background: BLACK,
-            text: TextMode::Skip,
-        })
-        .render(&FrameView::new(&snap, scale))
-        .unwrap()
+        reference().render(&FrameView::new(&snap, scale)).unwrap()
     }
+
+    /// Only `area` of the picture at 1x, premultiplied, a row of
+    /// `area.width` pixels after another.
+    fn render_area(&mut self, area: PixelRect) -> Vec<u8> {
+        let snap = self.tree.compose(self.vp, 1);
+        reference()
+            .render_area(&FrameView::new(&snap, 1.0), area)
+            .unwrap()
+            .to_vec()
+    }
+}
+
+fn reference() -> VelloCpuReference {
+    VelloCpuReference::new(RasterConfig {
+        background: BLACK,
+        text: TextMode::Skip,
+    })
 }
 
 fn grey(img: &RgbaImage, x: u32, y: u32) -> i32 {
@@ -368,4 +380,57 @@ fn a_shadow_cast_down_is_lighter_beside_the_glass_and_lighter_still_above() {
     );
     assert!(at(&down, above) >= 253, "{}", at(&down, above));
     assert_eq!(at(&down, below), at(&even, below));
+}
+
+/// A row of glass, each pane near enough the next to read it: the whole
+/// picture keeps each pane's picture for the ones after it, and an area
+/// in the middle, whose panes are cut to it and so made again beneath
+/// each later one, draws the same pixels.
+#[test]
+fn glass_beside_glass_reads_the_pane_before_it_as_drawn_on_its_own() {
+    let mut s = Scene::new(240.0, 60.0);
+    for (i, x) in [0.0, 40.0, 80.0, 120.0, 160.0, 200.0]
+        .into_iter()
+        .enumerate()
+    {
+        let c = if i % 2 == 0 { 0.9 } else { 0.2 };
+        s.rect(
+            x,
+            0.0,
+            40.0,
+            60.0,
+            Rgba::from_premul(c, c * 0.5, 1.0 - c, 1.0),
+        );
+    }
+    for i in 0..8 {
+        let x = 8.0 + 28.0 * f64::from(i);
+        s.glass(
+            Rect::new(x, 16.0, x + 20.0, 44.0),
+            full(Material {
+                blur: 4.0,
+                ..Material::default()
+            }),
+        );
+    }
+    let whole = s.render(1.0);
+    let area = PixelRect {
+        x: 90,
+        y: 10,
+        width: 60,
+        height: 40,
+    };
+    let part = s.render_area(area);
+    let mut differ = 0;
+    for y in 0..area.height {
+        for x in 0..area.width {
+            let at = ((y * area.width + x) * 4) as usize;
+            if part[at..at + 4] != whole.pixel(area.x + x, area.y + y)[..] {
+                differ += 1;
+            }
+        }
+    }
+    assert_eq!(
+        differ, 0,
+        "{differ} pixels of the area differ from the whole picture"
+    );
 }

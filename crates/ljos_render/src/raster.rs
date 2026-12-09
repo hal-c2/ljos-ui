@@ -94,6 +94,20 @@ pub struct VelloCpuReference {
     area: Option<Pixmap>,
     /// The 3D views' pictures, read back from `ljos_3d`.
     views3d: crate::scene3d::Pictures,
+    /// The backdrop pictures the outermost [`Self::backdrops`] has made
+    /// so far this frame. See [`Made`].
+    made: Option<Made>,
+}
+
+/// Backdrop pictures drawn whole by the outermost pass, by item and op
+/// index, in device pixels with the outermost `origin`. A picture of what
+/// lies beneath a later backdrop draws these as they are: making each
+/// again from its own beneath, as that picture's own pass would, costs
+/// time exponential in a chain of glass beside glass (48 small glasses
+/// in a grid took 14 minutes).
+struct Made {
+    origin: Vec2,
+    glass: HashMap<(usize, usize), (Arc<Pixmap>, Rect)>,
 }
 
 /// The most pixels a picture or area has to be drawn on the calling
@@ -196,6 +210,7 @@ impl VelloCpuReference {
             },
             area: None,
             views3d: crate::scene3d::Pictures::default(),
+            made: None,
         }
     }
 
@@ -414,6 +429,13 @@ impl VelloCpuReference {
     ) -> HashMap<(usize, usize), (Arc<Pixmap>, Rect)> {
         let snap = view.snapshot;
         let mut out = HashMap::new();
+        let outermost = self.made.is_none();
+        if outermost {
+            self.made = Some(Made {
+                origin,
+                glass: HashMap::new(),
+            });
+        }
         // What the material may read: the whole picture, not just the part
         // being drawn, so an area's glass matches the whole frame's.
         let picture = bbox_of(base, snap.viewport);
@@ -423,6 +445,16 @@ impl VelloCpuReference {
                 let DrawOp::Backdrop { op: backdrop, .. } = op else {
                     continue;
                 };
+                if !outermost
+                    && let Some(made) = &self.made
+                    && let Some((pixmap, at)) = made.glass.get(&(index, k))
+                {
+                    out.insert(
+                        (index, k),
+                        (Arc::clone(pixmap), *at + (made.origin - origin)),
+                    );
+                    continue;
+                }
                 let to_device = base * item.world;
                 let within = if cull { canvas } else { picture.union(canvas) };
                 let Some(paint) = pixel_box(bbox_of(to_device, backdrop.bounds()), within) else {
@@ -505,8 +537,24 @@ impl VelloCpuReference {
                 );
                 let meta = PixelMetadata::new(ImageAlphaType::AlphaPremultiplied, true);
                 let pixmap = Arc::new(Pixmap::from_parts(data, w as u16, h as u16, meta));
+                // Kept for the pictures beneath later backdrops only when
+                // drawn whole: those read anywhere in the picture.
+                let whole = pixel_box(bbox_of(to_device, backdrop.bounds()), picture)
+                    .is_none_or(|all| paint.union(all) == paint);
+                if outermost
+                    && whole
+                    && let Some(made) = &mut self.made
+                {
+                    made.glass.insert(
+                        (index, k),
+                        (Arc::clone(&pixmap), paint + (origin - made.origin)),
+                    );
+                }
                 out.insert((index, k), (pixmap, paint));
             }
+        }
+        if outermost {
+            self.made = None;
         }
         out
     }
