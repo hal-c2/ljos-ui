@@ -1443,6 +1443,23 @@ mod tests {
         }
     }
 
+    /// `Qt.labs.synchronizer` in a file in Ljós's API is `Ljos.Core`'s,
+    /// which has its `Synchronizer` as it is.
+    #[test]
+    fn a_synchronizer_import_in_ljos_api_is_ljos_core() {
+        let body = "Item { Synchronizer { } }\n";
+        assert_eq!(
+            qt_imports(
+                &format!("import Ljos.Ui\nimport Qt.labs.synchronizer\n{body}"),
+                &qml_compat::no_locals
+            ),
+            QtImports::Lowered {
+                text: format!("import Ljos.Ui\nimport Ljos.Core\n{body}"),
+                edits: 1
+            }
+        );
+    }
+
     /// `import QtQuick as Q` in a file in Ljós's API goes where each
     /// `Q.Name` is Qt's type in Ljós's API, and says the type it lacks
     /// where one is not (docs/DIALECT.md §6).
