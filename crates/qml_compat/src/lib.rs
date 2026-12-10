@@ -2330,6 +2330,26 @@ impl rules::File for Pass<'_> {
         self.scope.id(name)
     }
 
+    fn object_ty(&self, object: &LjosObject<'_>) -> Option<Ty> {
+        // As [`Pass::object_type`] reads it, without renaming anything: a
+        // qualified name is only ever a module's whose import stays as
+        // written, or the program's own, since Qt's under a name are taken
+        // away before the pass.
+        match object.type_name.as_simple() {
+            Some(name) => self
+                .named_type(name, object.type_name.span.start as usize, 0)
+                .ok(),
+            None => {
+                let written = object.type_name.to_string();
+                let (qualifier, name) = written.split_once('.')?;
+                if name.contains('.') {
+                    return None;
+                }
+                self.scope.qualified_type(qualifier, name)
+            }
+        }
+    }
+
     fn is_read(&self, name: &str) -> bool {
         self.read.contains(name)
     }

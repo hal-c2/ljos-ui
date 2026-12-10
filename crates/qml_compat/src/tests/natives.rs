@@ -6,8 +6,8 @@ use super::*;
 /// `Swatch` built on Qt's `Rectangle`, the singleton `Look` holding a
 /// `Palette` of `Tone`s and a `Swatch`, `Meter` with a `size`, and `Rows`
 /// built on Qt's `Repeater`. And
-/// `Studio.Print`, `Studio.Press` and `Studio.Clock`, whose types are named as Qt's are, and
-/// `Studio.Touch`, whose type is named as Ljós's is.
+/// `Studio.Print`, `Studio.Press`, `Studio.Clock` and `Studio.Choose`, whose types are named
+/// as Qt's are, and `Studio.Touch`, whose type is named as Ljós's is.
 struct Kit;
 
 /// A type's name, whether it is a singleton, the toolkit type it is built
@@ -50,12 +50,16 @@ const CLOCK: &[KitType] = &[("Timer", false, None, &[("interval", None), ("color
 /// A `PointerArea`, which QtQuick has not and `Ljos.Ui` has.
 const TOUCH: &[KitType] = &[("PointerArea", false, None, &[("pressed", None)])];
 
+/// An item named as Qt's `DelegateChooser` is, built on `Item`.
+const CHOOSE: &[KitType] = &[("DelegateChooser", false, Some("Item"), &[])];
+
 const MODULES: &[(&str, &[KitType])] = &[
     ("Studio.Kit", KIT),
     ("Studio.Print", PRINT),
     ("Studio.Press", PRESS),
     ("Studio.Clock", CLOCK),
     ("Studio.Touch", TOUCH),
+    ("Studio.Choose", CHOOSE),
 ];
 
 /// A type of `MODULES` is its module's place times this, plus its own.
@@ -667,4 +671,17 @@ fn a_final_member_of_what_a_native_type_is_built_on_keeps_the_file() {
         kept.to_string(),
         "it declares `right`, which Ljós's `Item` has as a final member: give it another name"
     );
+}
+
+/// An item of the program's own named as Qt's `DelegateChooser` is,
+/// through the name its module is imported under, is a child a positioner
+/// places, not a chooser that makes nothing where it is written: what it
+/// binds is read.
+#[test]
+fn a_program_s_own_item_named_as_a_chooser_is_placed() {
+    let source = "import QtQuick\nimport Studio.Choose as X\nRow { X.DelegateChooser { width: 10; height: 10; y: 4 } }\n";
+    match with_kit(source) {
+        Outcome::Kept(kept) => assert!(kept.to_string().contains("`y`"), "{kept}"),
+        other => panic!("{other:?}"),
+    }
 }

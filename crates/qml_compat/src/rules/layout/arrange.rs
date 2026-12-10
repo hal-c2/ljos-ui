@@ -1333,16 +1333,11 @@ impl Arrange<'_, '_> {
         Ok(())
     }
 
-    /// Whether `object` is Qt's `name`: a type of the modules an object is
-    /// placed by, or, where the file has no type of those by its name, one
-    /// of another module of Qt's (`QtQml.Models`' `DelegateChooser`) that
-    /// is not a file of the project.
+    /// Whether `object` is Qt's `name` itself, as the file's imports and
+    /// the project resolve the name it is written as: a type of the
+    /// program's own, or a file of the project, named the same is not.
     fn is_qt(&self, object: &LjosObject<'_>, name: &str) -> bool {
-        let written = object.type_name.to_string();
-        match self.types.qt_type(&written) {
-            Some(ty) => ty.name == name,
-            None => !self.types.is_beside(&written) && written.rsplit('.').next() == Some(name),
-        }
+        matches!(self.types.object_ty(object), Some(Ty::Exact(ty)) if ty.name == name)
     }
 }
 
