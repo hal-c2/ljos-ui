@@ -34,4 +34,4 @@ runs:
     # and the audio sink links ALSA. The time-zone scenarios name legacy zones (`EST5EDT`), which
     # Ubuntu 26.04 keeps out of tzdata.
     - shell: bash
-      run: sudo apt-get update && sudo apt-get install -y mesa-vulkan-drivers libfontconfig1-dev libasound2-dev pkg-config tzdata-legacy
+      run: scripts/ci-apt-install.sh mesa-vulkan-drivers libfontconfig1-dev libasound2-dev pkg-config tzdata-legacy
