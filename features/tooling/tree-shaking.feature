@@ -280,7 +280,9 @@ Feature: A program built from a directory carries only what its files reach
     else the configuration file QT_QUICK_CONTROLS_CONF names, else the
     program's own qtquickcontrols2.conf, which a Qt build compiles in, else
     the platform's), so a shaken build carries that style, its fallback,
-    and of them only the files its controls reach.
+    and of them only the files its controls reach. Qt's Material draws with
+    parts of Ljós's own that live in Ljos.Controls.Material.impl, so those
+    come with it; Ljós's styled controls do not.
 
     Background:
       Given the file "Main.qml":
@@ -318,9 +320,10 @@ Feature: A program built from a directory carries only what its files reach
       Then the command exits with status 0
       And the command's output mentions "style: Material, falling back to Basic"
       And the command's output mentions "QtQuick/Controls/Material/Button"
+      And the command's output mentions "Ljos/Controls/Material/impl/M3"
       And the command's output does not mention "QtQuick/Controls/Fusion"
       And the command's output does not mention "QtQuick/Controls/Universal"
-      And the command's output does not mention "Ljos/Controls"
+      And the command's output does not mention "Ljos/Controls/Button"
 
     Scenario: A shaken build of an app whose qtquickcontrols2.conf names Material keeps Material and leaves out the style the conf does not name
       Given the text file "qtquickcontrols2.conf":
