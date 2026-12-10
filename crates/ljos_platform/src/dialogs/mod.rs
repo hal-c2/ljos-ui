@@ -17,7 +17,7 @@ use std::path::PathBuf;
 
 use ljos_engine::{
     Atom, Color, Cx, Engine, EngineError, Font, LjosList, LjosObject, LjosType, LogLevel, ObjectId,
-    QtObject, Url, Value, ljos_impl,
+    QtObject, Strings, Url, Value, ljos_impl,
 };
 
 pub use service::{
@@ -205,7 +205,7 @@ pub struct FileDialog {
     #[ljos(notify, reset = ljos_engine::Reset::Default, flags = "FileDialogOption")]
     pub options: i32,
     #[ljos(notify, reset = ljos_engine::Reset::Default)]
-    pub name_filters: Vec<Value>,
+    pub name_filters: Strings,
     #[ljos(group)]
     pub selected_name_filter: FileNameFilter,
     #[ljos(notify, reset = ljos_engine::Reset::Default)]
@@ -227,7 +227,7 @@ impl Default for FileDialog {
             current_files: Vec::new(),
             current_folder: current_folder(),
             options: 0,
-            name_filters: vec![Value::from("All Files (*)")],
+            name_filters: Strings::from_iter(["All Files (*)"]),
             selected_name_filter: FileNameFilter::default(),
             default_suffix: Atom::EMPTY,
             accept_label: Atom::EMPTY,

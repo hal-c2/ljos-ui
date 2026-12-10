@@ -85,7 +85,6 @@ Feature: A value written in the file is of its property's type
     # A toolkit's list of strings (`QStringList`) takes one string as the
     # list of it, but nothing else written: that is what Qt's description of
     # `DropArea.keys` says it is.
-    @qt-table
     Scenario Outline: <written> is refused: a string or a list of them is expected
       Given the file "Bad.qml":
         """qml
@@ -142,7 +141,6 @@ Feature: A value written in the file is of its property's type
 
     # Only a list of strings of the toolkit's own (`QStringList`)
     # takes a string; one declared in a file refuses it, above.
-    @qt-table
     Scenario: A string written for a toolkit's list of strings is the list of that string
       Given the QML:
         """qml
