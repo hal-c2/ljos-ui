@@ -34,7 +34,7 @@ T.RoundButton {
                                      : checked ? control.Material.scheme.onPrimary
                                      : control.Material.scheme.onSecondaryContainer
     readonly property color ink: enabled ? roleInk
-                                 : control.Material.scheme.alpha(control.Material.scheme.onSurface, control.Material.scheme.disabledContentOpacity)
+                                 : control.Material.scheme.disabledOnSurface
 
     implicitWidth: Math.max(implicitBackgroundWidth + leftInset + rightInset,
                             implicitContentWidth + leftPadding + rightPadding)
