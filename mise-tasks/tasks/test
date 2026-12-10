@@ -622,6 +622,62 @@ else
   bad "features:run with no sandbox failed rather than skipping the @desktop scenarios" "$out"
 fi
 
+# --- features:desktop fails when it runs no @desktop scenario ----------------------
+
+# A sandbox that starts (a stand-in for scripts/cua-sandbox.sh) and a ledger
+# that reports the count RAN gives it, as the real one writes the scenarios
+# it started to LJOS_BDD_RAN_FILE: a filter that keeps none (every @desktop
+# scenario @backlog, say) must fail the run, naming what was asked for.
+cat >"$real/sandbox" <<'SH'
+#!/usr/bin/env bash
+exit 0
+SH
+cat >"$real/ran-ledger" <<'SH'
+#!/usr/bin/env bash
+echo "ledger: ran ${RAN-}"
+[ -z "${LJOS_BDD_RAN_FILE:-}" ] || [ -z "${RAN+set}" ] || echo "$RAN" >"$LJOS_BDD_RAN_FILE"
+SH
+chmod +x "$real/sandbox" "$real/ran-ledger"
+mkdir -p "$real/no-desktop/part"
+printf 'Feature: plain\n  Scenario: one\n    Given a step\n' >"$real/no-desktop/part/plain.feature"
+required_run() {
+  CARGO_TARGET_DIR="$real/desktop-target" LJOS_FEATURES_SANDBOX="$real/sandbox" LJOS_BIN="$real/sandbox" \
+    LJOS_BDD_FEATURES_BIN="$real/ran-ledger" LJOS_FEATURES_DESKTOP_REQUIRED=1 \
+    bash mise-tasks/features/run "$@" 2>&1
+}
+if out="$(RAN=0 required_run --input "$real/desktop" -t @desktop)"; then
+  bad "features:desktop passed when its filters kept no @desktop scenario" "$out"
+else
+  case "$out" in
+    *"ledger: ran 0"*"features: no @desktop scenario of $real/desktop -t @desktop ran: the tag and name filters kept none"*)
+      ok "features:desktop fails when its filters keep no @desktop scenario, naming what was asked for" ;;
+    *) bad "features:desktop failed when its filters kept no @desktop scenario, but not naming what was asked for" "$out" ;;
+  esac
+fi
+if out="$(RAN=1 required_run --input "$real/desktop" -t @desktop)"; then
+  ok "features:desktop passes when a @desktop scenario ran"
+else
+  bad "features:desktop failed though a @desktop scenario ran" "$out"
+fi
+if out="$(required_run --input "$real/desktop" -t @desktop)"; then
+  bad "features:desktop passed though the ledger did not say how many scenarios it ran" "$out"
+else
+  case "$out" in
+    *"features: the ledger did not say how many scenarios of $real/desktop -t @desktop it ran"*)
+      ok "features:desktop fails when the ledger does not say how many scenarios it ran" ;;
+    *) bad "features:desktop failed when the ledger did not say how many scenarios it ran, but not saying so" "$out" ;;
+  esac
+fi
+if out="$(RAN=1 required_run --input "$real/no-desktop" -t @desktop)"; then
+  bad "features:desktop passed on files with no @desktop scenario" "$out"
+elif case "$out" in *"ledger:"*) true ;; *) false ;; esac; then
+  bad "features:desktop on files with no @desktop scenario failed, but only after the ledger ran" "$out"
+elif case "$out" in *"features: no file of $real/no-desktop -t @desktop has a @desktop scenario, so there is nothing to run"*) true ;; *) false ;; esac; then
+  ok "features:desktop on files with no @desktop scenario fails before the ledger, naming them"
+else
+  bad "features:desktop on files with no @desktop scenario failed, but not naming them" "$out"
+fi
+
 # --- Where builds go -------------------------------------------------------------
 
 # A repository of the tasks alone, with a linked worktree "wt", a bare clone

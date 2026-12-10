@@ -98,6 +98,9 @@ if [ ${#globs[@]} -gt 0 ]; then
     echo "${globs[*]}"
   )}"
 fi
+# What was asked for, as a message names it: the paths and the filters.
+filters=(${args[@]+"${args[@]}"})
+selection="${asked:-${globs[*]:-features/}}${filters[*]+ ${filters[*]}}"
 [ -z "$input" ] || args+=(--input "$input")
 
 # Qt runs off-screen; a desktop platform theme (gtk3, qt6ct) would still
@@ -300,14 +303,20 @@ if [ "${LJOS_BDD_BACKEND:-ljos}" != qt ]; then
     fi
   done < <(selected)
 fi
+# features:desktop runs only these scenarios: a selection with none of them
+# would pass having run nothing.
+[ -n "$desktop" ] || [ "${LJOS_FEATURES_DESKTOP_REQUIRED:-}" != 1 ] ||
+  die "features: no file of $selection has a @desktop scenario, so there is nothing to run"
+# The desktop sandbox, or tasks:test's stand-in for one.
+sandbox="${LJOS_FEATURES_SANDBOX:-scripts/cua-sandbox.sh}"
 if [ -n "$desktop" ]; then
   LJOS_CUA_HOME="$(checkout_dir cua-features)"
   export LJOS_CUA_HOME
   work="$(checkout_dir features)"
   mkdir -p "$work"
-  if why=$(scripts/cua-sandbox.sh env 2>&1 >"$work/desktop.env"); then
+  if why=$("$sandbox" env 2>&1 >"$work/desktop.env"); then
     # Set before the build, so a build that fails stops the sandbox env started too.
-    trap 'scripts/cua-sandbox.sh stop' EXIT
+    trap '"$sandbox" stop' EXIT
     # Built once here, outside the test, which then runs this one: a build
     # from inside it would be told the test's package (see testrun.rs). The
     # run keeps its own link to it, as another checkout may build into the
@@ -323,15 +332,29 @@ if [ -n "$desktop" ]; then
     # env can fail after it started sway and its bus (a seat that never
     # got its keyboard, say). This sandbox is this run's own, so what it
     # started goes; the scenarios are skipped with env's word on why.
-    scripts/cua-sandbox.sh stop > /dev/null 2>&1 || true
+    "$sandbox" stop > /dev/null 2>&1 || true
     # features:desktop runs only these scenarios: skipped, its run would
     # pass having run nothing.
     [ "${LJOS_FEATURES_DESKTOP_REQUIRED:-}" != 1 ] ||
       die "features: the @desktop scenarios cannot run, as the desktop sandbox did not start: ${why##*$'\n'}"
     export LJOS_BDD_DESKTOP_SKIP="${why##*$'\n'}"
   fi
+  # The ledger says how many scenarios it started: the tag and name filters
+  # are its to apply, and one that keeps none (every @desktop scenario of the
+  # files @backlog, say) passes a run that ran nothing.
+  ran=
+  if [ "${LJOS_FEATURES_DESKTOP_REQUIRED:-}" = 1 ]; then
+    ran="$work/ran"
+    : >"$ran"
+    export LJOS_BDD_RAN_FILE="$ran"
+  fi
   # A subshell, so that this shell lives to run the trap that stops the sandbox.
   (run_ledger ${args[@]+"${args[@]}"})
+  if [ -n "$ran" ]; then
+    count="$(tr -d '[:space:]' <"$ran")"
+    [ -n "$count" ] || die "features: the ledger did not say how many scenarios of $selection it ran (LJOS_BDD_RAN_FILE)"
+    [ "$count" != 0 ] || die "features: no @desktop scenario of $selection ran: the tag and name filters kept none"
+  fi
 else
   export LJOS_BDD_DESKTOP_SKIP=
   # Nothing to stop after it: the ledger takes this task's process, so a
