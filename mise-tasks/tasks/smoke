@@ -78,7 +78,7 @@ mcp|stdio||
 oxc:check|dry||a scratch build of the newest oxc_parser release, minutes long
 oxc:diff|run|--brief|
 parse|dry||a release build over the whole qtdoc corpus
-qttest|run|crates/ljos_test/tests/qml/suite/tst_assertions.qml|
+qttest|run|crates/ljos_test/tests/qml/suite/tst_assertions.qml -import crates/ljos_test/tests/qml/imports|
 qttest:parity|dry||needs Qt 6's qmltestrunner
 quickjs:diff|run|--brief|
 run|run|bench/minimal.qml --check|
