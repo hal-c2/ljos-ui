@@ -1,0 +1,125 @@
+"""Tests for ci-apt-install.sh against a stand-in /etc/apt and apt-get (mise run ci:test)."""
+
+import os
+import subprocess
+import tempfile
+import unittest
+from pathlib import Path
+
+SCRIPT = Path(__file__).resolve().parent / "ci-apt-install.sh"
+
+# Records each call, and fails `install` when FAKE_APT_FAIL is set, with apt's status for a
+# package it cannot find.
+FAKE_APT_GET = """#!/usr/bin/env bash
+echo "$*" >> "$FAKE_APT_LOG"
+if [ "$1" = install ] && [ -n "${FAKE_APT_FAIL:-}" ]; then
+  echo "E: Unable to locate package $3" >&2
+  exit 100
+fi
+"""
+
+
+class CiAptInstall(unittest.TestCase):
+    def setUp(self):
+        self.dir = tempfile.TemporaryDirectory()
+        root = Path(self.dir.name)
+        self.apt = root / "apt"
+        (self.apt / "sources.list.d").mkdir(parents=True)
+        self.os_release = root / "os-release"
+        self.os_release.write_text('NAME="Ubuntu"\nVERSION_CODENAME=resolute\nUBUNTU_CODENAME=resolute\n')
+        self.log = root / "apt.log"
+        fake = root / "apt-get"
+        fake.write_text(FAKE_APT_GET)
+        fake.chmod(0o755)
+        self.env = {
+            **os.environ,
+            "APT_ROOT": str(self.apt),
+            "OS_RELEASE": str(self.os_release),
+            "APT_ARCH": "amd64",
+            "SUDO": "",
+            "APT_GET": str(fake),
+            "FAKE_APT_LOG": str(self.log),
+        }
+
+    def tearDown(self):
+        self.dir.cleanup()
+
+    def run_script(self, *args, **env):
+        return subprocess.run(
+            ["bash", str(SCRIPT), *args],
+            env={**self.env, **env},
+            capture_output=True,
+            text=True,
+        )
+
+    def added(self):
+        return self.apt / "sources.list.d" / "ubuntu.sources"
+
+    def calls(self):
+        return self.log.read_text().splitlines() if self.log.exists() else []
+
+    def test_microsoft_only_adds_the_release_sources(self):
+        ms = self.apt / "sources.list.d" / "microsoft-prod.list"
+        ms.write_text("deb [arch=amd64] https://packages.microsoft.com/ubuntu/26.04/prod resolute main\n")
+        result = self.run_script("libfontconfig1-dev", "libasound2-dev")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        sources = self.added().read_text()
+        self.assertIn("URIs: http://archive.ubuntu.com/ubuntu\nSuites: resolute resolute-updates\n", sources)
+        self.assertIn("URIs: http://security.ubuntu.com/ubuntu\nSuites: resolute-security\n", sources)
+        self.assertEqual(sources.count("Components: main universe"), 2)
+        self.assertIn("no Ubuntu archive source", result.stderr)
+        self.assertEqual(self.calls(), ["update", "install -y libfontconfig1-dev libasound2-dev"])
+
+    def test_no_sources_at_all_adds_them(self):
+        result = self.run_script("pkg-config")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertTrue(self.added().exists())
+
+    def test_existing_ubuntu_sources_is_left_alone(self):
+        self.added().write_text("Types: deb\nURIs: http://azure.archive.ubuntu.com/ubuntu/\n")
+        result = self.run_script("pkg-config")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(self.added().read_text(), "Types: deb\nURIs: http://azure.archive.ubuntu.com/ubuntu/\n")
+        self.assertEqual(self.calls(), ["update", "install -y pkg-config"])
+
+    def test_one_line_sources_list_counts(self):
+        (self.apt / "sources.list").write_text(
+            "deb http://azure.archive.ubuntu.com/ubuntu/ noble main universe\n"
+        )
+        result = self.run_script("pkg-config")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertFalse(self.added().exists())
+
+    def test_commented_out_archive_line_does_not_count(self):
+        (self.apt / "sources.list").write_text("# deb http://archive.ubuntu.com/ubuntu noble main\n")
+        result = self.run_script("pkg-config")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertTrue(self.added().exists())
+
+    def test_arm_uses_ports(self):
+        result = self.run_script("pkg-config", APT_ARCH="arm64")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        sources = self.added().read_text()
+        self.assertNotIn("archive.ubuntu.com", sources)
+        self.assertEqual(sources.count("URIs: http://ports.ubuntu.com/ubuntu-ports"), 2)
+
+    def test_failed_install_fails_with_apts_status(self):
+        result = self.run_script("libfontconfig1-dev", FAKE_APT_FAIL="1")
+        self.assertEqual(result.returncode, 100)
+        self.assertIn("Unable to locate package", result.stderr)
+
+    def test_no_codename_fails_before_apt(self):
+        self.os_release.write_text('NAME="Ubuntu"\n')
+        result = self.run_script("pkg-config")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("VERSION_CODENAME", result.stderr)
+        self.assertEqual(self.calls(), [])
+
+    def test_no_packages_is_a_usage_error(self):
+        result = self.run_script()
+        self.assertEqual(result.returncode, 2)
+        self.assertEqual(self.calls(), [])
+
+
+if __name__ == "__main__":
+    unittest.main()
