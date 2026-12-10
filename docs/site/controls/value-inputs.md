@@ -23,7 +23,7 @@ Pressing on the track or dragging the handle moves `value` to the pointer positi
 ```ljos
 import Ljos.Ui
 import Ljos.Layout
-import Ljos.Controls.Basic
+import Ljos.Controls
 
 Column {
     padding: 12
