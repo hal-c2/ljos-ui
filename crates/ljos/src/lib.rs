@@ -165,8 +165,9 @@ pub mod prelude {
         LjosType, LjosValue, LogEntry, LogLevel, MetaRef, ModelChange, ModelListener,
         ModelListeners, ModelSignals, ObjectId, Point, Prop, PropIndex, PropertyMap, QtObject,
         Quaternion, Rect, RowKey, ScopedEvent, ScopedSingleton, SignalIndex, SingletonScope, Size,
-        Timer, TreeChange, TreeListener, TreeListeners, Url, Value, Vector3d, Version, WindowScope,
-        invalid_model_index, list_model, ljos_impl, ljos_singleton, model_index, tree_model,
+        Strings, Timer, TreeChange, TreeListener, TreeListeners, Url, Value, Vector3d, Version,
+        WindowScope, invalid_model_index, list_model, ljos_impl, ljos_singleton, model_index,
+        tree_model,
     };
     pub use ljos_platform::{
         BadgeService, ClipboardError, ClipboardImage, ClipboardMode, ClipboardService,
