@@ -32,9 +32,9 @@ as_root() {
 }
 
 # Any of the formats apt reads (one-line sources.list, deb822 .sources) naming the archive or
-# its ports mirror; a runner's azure.archive.ubuntu.com mirror counts too.
+# its ports mirror; a runner's azure.archive.ubuntu.com mirror counts too. Read by content, not
+# name: an image can ship an empty or foreign ubuntu.sources.
 has_archive_source() {
-  [ -e "$apt_root/sources.list.d/ubuntu.sources" ] && return 0
   local files=()
   [ -f "$apt_root/sources.list" ] && files+=("$apt_root/sources.list")
   local f
@@ -65,7 +65,8 @@ if ! has_archive_source; then
   esac
   echo "::warning::no Ubuntu archive source under $apt_root; adding $codename's from $archive" >&2
   as_root mkdir -p "$apt_root/sources.list.d"
-  as_root tee "$apt_root/sources.list.d/ubuntu.sources" > /dev/null << EOF
+  # A file of its own, so whatever the image left in ubuntu.sources stays as it was.
+  as_root tee "$apt_root/sources.list.d/ci-ubuntu-archive.sources" > /dev/null << EOF
 Types: deb
 URIs: $archive
 Suites: $codename $codename-updates

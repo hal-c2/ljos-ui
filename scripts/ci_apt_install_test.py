@@ -53,6 +53,9 @@ class CiAptInstall(unittest.TestCase):
         )
 
     def added(self):
+        return self.apt / "sources.list.d" / "ci-ubuntu-archive.sources"
+
+    def image_sources(self):
         return self.apt / "sources.list.d" / "ubuntu.sources"
 
     def calls(self):
@@ -76,11 +79,30 @@ class CiAptInstall(unittest.TestCase):
         self.assertTrue(self.added().exists())
 
     def test_existing_ubuntu_sources_is_left_alone(self):
-        self.added().write_text("Types: deb\nURIs: http://azure.archive.ubuntu.com/ubuntu/\n")
+        self.image_sources().write_text("Types: deb\nURIs: http://azure.archive.ubuntu.com/ubuntu/\n")
         result = self.run_script("pkg-config")
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertEqual(self.added().read_text(), "Types: deb\nURIs: http://azure.archive.ubuntu.com/ubuntu/\n")
+        self.assertEqual(self.image_sources().read_text(), "Types: deb\nURIs: http://azure.archive.ubuntu.com/ubuntu/\n")
+        self.assertFalse(self.added().exists())
         self.assertEqual(self.calls(), ["update", "install -y pkg-config"])
+
+    def test_empty_ubuntu_sources_does_not_count(self):
+        self.image_sources().write_text("")
+        (self.apt / "sources.list.d" / "microsoft-prod.list").write_text(
+            "deb https://packages.microsoft.com/ubuntu/26.04/prod resolute main\n"
+        )
+        result = self.run_script("pkg-config")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("Suites: resolute resolute-updates", self.added().read_text())
+        self.assertEqual(self.image_sources().read_text(), "")
+
+    def test_added_sources_count_on_a_second_run(self):
+        self.assertEqual(self.run_script("pkg-config").returncode, 0)
+        before = self.added().read_text()
+        result = self.run_script("shellcheck")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertNotIn("no Ubuntu archive source", result.stderr)
+        self.assertEqual(self.added().read_text(), before)
 
     def test_one_line_sources_list_counts(self):
         (self.apt / "sources.list").write_text(
