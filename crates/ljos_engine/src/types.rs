@@ -850,6 +850,38 @@ impl<T: LjosValue> LjosValue for Vec<T> {
     }
 }
 
+/// A `list<string>` (Qt's `QStringList`): unlike a `Vec<String>`, which
+/// is data to the checker, the toolkit's own list of strings, so a string
+/// written for it compiles to the list of it and the property is described
+/// as Qt describes it.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Strings(pub Vec<String>);
+
+impl Strings {
+    /// The strings, in order.
+    pub fn iter(&self) -> std::slice::Iter<'_, String> {
+        self.0.iter()
+    }
+}
+
+impl<S: Into<String>> FromIterator<S> for Strings {
+    fn from_iter<I: IntoIterator<Item = S>>(items: I) -> Self {
+        Strings(items.into_iter().map(Into::into).collect())
+    }
+}
+
+impl LjosValue for Strings {
+    fn type_tag() -> TypeTag {
+        TypeTag::List(Some(Atom::intern("string")))
+    }
+    fn to_value(&self) -> Value {
+        self.0.to_value()
+    }
+    fn from_value(v: &Value) -> Result<Self, ConvertError> {
+        Vec::<String>::from_value(v).map(Strings)
+    }
+}
+
 /// `None` is `null`, and `null` or `undefined` is `None`. An object stays
 /// an object type; any other is data, so `null` is not made a `T`.
 impl<T: LjosValue> LjosValue for Option<T> {
