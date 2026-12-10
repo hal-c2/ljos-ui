@@ -1360,7 +1360,14 @@ fn delegate_of<'o, 'a>(owner: &'o LjosObject<'a>) -> Option<Delegate<'o, 'a>> {
     let mut found = None;
     for member in &owner.members {
         match member {
-            LjosMember::Object(o) if !is_group(o) => found = Some(Delegate::Written(o)),
+            // A `Component` written as the child is read no more than one
+            // bound to `delegate` is: what it makes is its own child.
+            LjosMember::Object(o) if !is_group(o) => {
+                if o.type_name.as_simple() == Some("Component") {
+                    return None;
+                }
+                found = Some(Delegate::Written(o));
+            }
             LjosMember::Binding(b) if b.name.as_simple() == Some("delegate") => {
                 found = Some(match &b.value {
                     LjosBindingValue::Object(o) if o.type_name.as_simple() != Some("Component") => {
