@@ -342,19 +342,22 @@ if [ -n "$desktop" ]; then
   # The ledger says how many scenarios it started: the tag and name filters
   # are its to apply, and one that keeps none (every @desktop scenario of the
   # files @backlog, say) passes a run that ran nothing.
-  ran=
-  if [ "${LJOS_FEATURES_DESKTOP_REQUIRED:-}" = 1 ]; then
-    ran="$work/ran"
-    : >"$ran"
-    export LJOS_BDD_RAN_FILE="$ran"
-  fi
+  # Asked on every such run, so CI's whole-ledger run (`mise run features`)
+  # checks the real ledger's count, which tasks:test's stand-in cannot.
+  ran="$work/ran"
+  : >"$ran"
+  export LJOS_BDD_RAN_FILE="$ran"
   # A subshell, so that this shell lives to run the trap that stops the sandbox.
   (run_ledger ${args[@]+"${args[@]}"})
-  if [ -n "$ran" ]; then
-    count="$(tr -d '[:space:]' <"$ran")"
-    [ -n "$count" ] || die "features: the ledger did not say how many scenarios of $selection it ran (LJOS_BDD_RAN_FILE)"
-    [ "$count" != 0 ] || die "features: no @desktop scenario of $selection ran: the tag and name filters kept none"
-  fi
+  count="$(tr -d '[:space:]' <"$ran")"
+  [ -n "$count" ] || die "features: the ledger did not say how many scenarios of $selection it ran (LJOS_BDD_RAN_FILE)"
+  [ "$count" != 0 ] || [ "${LJOS_FEATURES_DESKTOP_REQUIRED:-}" != 1 ] ||
+    die "features: no @desktop scenario of $selection ran: the tag and name filters kept none"
+  # The whole ledger, unfiltered, always has scenarios to run: none ran means
+  # the ledger stopped counting them.
+  [ "$count" != 0 ] || [ -n "$asked" ] || [ ${#globs[@]} -gt 0 ] || [ ${#filters[@]} -gt 0 ] ||
+    die "features: the whole ledger ran no scenario, by its own count (LJOS_BDD_RAN_FILE)"
+  echo "features: the ledger ran $count scenarios of $selection"
 else
   export LJOS_BDD_DESKTOP_SKIP=
   # Nothing to stop after it: the ledger takes this task's process, so a
