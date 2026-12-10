@@ -46,7 +46,7 @@ T.Button {
                                      : subtle && !checked ? control.Material.scheme.primary
                                      : control.Material.scheme.onSecondaryContainer
     readonly property color ink: hasContainer && !enabled
-                                 ? control.Material.scheme.alpha(control.Material.scheme.onSurface, control.Material.scheme.disabledContentOpacity)
+                                 ? control.Material.scheme.disabledOnSurface
                                  : roleInk
 
     // A picture larger than the style's icons is made no larger.

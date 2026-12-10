@@ -25,7 +25,7 @@ T.TabButton {
     property string iconName: ""
     readonly property color roleInk: checked ? control.Material.scheme.primary : control.Material.scheme.onSurfaceVariant
     readonly property color ink: enabled ? roleInk
-                                 : control.Material.scheme.alpha(control.Material.scheme.onSurface, control.Material.scheme.disabledContentOpacity)
+                                 : control.Material.scheme.disabledOnSurface
 
     // Its own width, so the bar does not share its width out among the tabs.
     width: implicitWidth
