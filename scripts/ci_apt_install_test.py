@@ -66,7 +66,7 @@ class CiAptInstall(unittest.TestCase):
         sources = self.added().read_text()
         self.assertIn("URIs: http://archive.ubuntu.com/ubuntu\nSuites: resolute resolute-updates\n", sources)
         self.assertIn("URIs: http://security.ubuntu.com/ubuntu\nSuites: resolute-security\n", sources)
-        self.assertEqual(sources.count("Components: main universe"), 2)
+        self.assertEqual(sources.count("Components: main restricted universe multiverse"), 2)
         self.assertIn("no Ubuntu archive source", result.stderr)
         self.assertEqual(self.calls(), ["update", "install -y libfontconfig1-dev libasound2-dev"])
 

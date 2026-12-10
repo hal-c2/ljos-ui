@@ -3,7 +3,8 @@
 # arguments. Some `ubuntu-latest` images (26.04 "resolute", 2026-12) come up with no source for
 # Ubuntu's own archive, only packages.microsoft.com's, and every install then fails with "Unable
 # to locate package". When no source names the archive, this adds the standard ones for the
-# runner's release (main and universe of the release, -updates and -security) first. An install
+# runner's release (the release, -updates and -security, with every component as Ubuntu's own
+# image has them, so a package installs from the same components on every runner) first. An install
 # that still fails ends the job with apt-get's status.
 #
 # Usage: ci-apt-install.sh <package>...
@@ -68,13 +69,13 @@ if ! has_archive_source; then
 Types: deb
 URIs: $archive
 Suites: $codename $codename-updates
-Components: main universe
+Components: main restricted universe multiverse
 Signed-By: /usr/share/keyrings/ubuntu-archive-keyring.gpg
 
 Types: deb
 URIs: $security
 Suites: $codename-security
-Components: main universe
+Components: main restricted universe multiverse
 Signed-By: /usr/share/keyrings/ubuntu-archive-keyring.gpg
 EOF
 fi
