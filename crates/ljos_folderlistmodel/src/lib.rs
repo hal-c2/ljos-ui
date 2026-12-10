@@ -204,7 +204,7 @@ pub struct FolderListModel {
     pub parent_folder: Url,
     /// Patterns a file's name must match one of (`*.png`).
     #[ljos(notify)]
-    pub name_filters: Vec<Value>,
+    pub name_filters: Strings,
     #[ljos(notify)]
     pub show_dirs: bool,
     #[ljos(notify)]
@@ -253,7 +253,7 @@ impl Default for FolderListModel {
             )),
             root_folder: Url::default(),
             parent_folder: Url::default(),
-            name_filters: vec![Value::from("*")],
+            name_filters: Strings::from_iter(["*"]),
             show_dirs: true,
             show_dirs_first: false,
             show_dot_and_dot_dot: false,
@@ -377,8 +377,8 @@ fn options(m: &FolderListModel) -> Options {
         filters: m
             .name_filters
             .iter()
-            .map(|f| f.to_js_string().to_string())
             .filter(|f| !f.is_empty())
+            .cloned()
             .collect(),
         show_dirs: m.show_dirs,
         show_files: m.show_files,

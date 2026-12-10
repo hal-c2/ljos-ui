@@ -5101,7 +5101,7 @@ module Ljos.Ui
 		prop hotSpot QtQml.point named
 		prop imageSource QtQml.url named
 		prop imageSourceSize QtQml.size named
-		prop keys QtQml.var named list
+		prop keys QtQml.string named list
 		prop mimeData QtQml.var named
 		prop supportedActions Qt::DropActions
 		prop proposedAction Qt::DropAction
@@ -5405,7 +5405,7 @@ module Qt.labs.folderlistmodel
 		prop folder QtQml.url named
 		prop rootFolder QtQml.url named
 		prop parentFolder QtQml.url named readonly
-		prop nameFilters QtQml.var named list
+		prop nameFilters QtQml.string named list
 		prop showDirs QtQml.bool named
 		prop showDirsFirst QtQml.bool named
 		prop showDotAndDotDot QtQml.bool named
@@ -7003,7 +7003,7 @@ module QtQuick
 		prop x QtQml.real named readonly
 		prop y QtQml.real named readonly
 		prop source QtQml.QtObject named pointer readonly
-		prop keys QtQml.var named list readonly
+		prop keys QtQml.string named list readonly
 		prop supportedActions Qt::DropActions readonly
 		prop proposedAction Qt::DropActions readonly
 		prop action Qt::DropAction reset
@@ -7043,7 +7043,7 @@ module QtQuick
 	type QtQuick.DropArea DropArea
 		prototype QtQuick.Item named
 		prop containsDrag QtQml.bool named readonly
-		prop keys QtQml.var named list
+		prop keys QtQml.string named list
 		prop drag QtQuick.DropAreaDrag pointer readonly
 		signal containsDragChanged
 		signal keysChanged
@@ -9170,7 +9170,7 @@ module QtQuick
 		prop hotSpot QtQml.point named
 		prop imageSource QtQml.url named
 		prop imageSourceSize QtQml.size named
-		prop keys QtQml.var named list
+		prop keys QtQml.string named list
 		prop mimeData QtQml.var named
 		prop supportedActions Qt::DropActions
 		prop proposedAction Qt::DropAction
@@ -13293,7 +13293,7 @@ module QtQuick.Dialogs
 		prop currentFiles QtQml.var named list
 		prop currentFolder QtQml.url named
 		prop options FileDialogOption reset
-		prop nameFilters QtQml.var named list reset
+		prop nameFilters QtQml.string named list reset
 		prop selectedNameFilter QtQuick.Dialogs.FileNameFilter pointer readonly
 		prop defaultSuffix QtQml.string named reset
 		prop acceptLabel QtQml.string named reset

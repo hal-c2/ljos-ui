@@ -32,7 +32,7 @@ use std::rc::Rc;
 
 use ljos_engine::{
     Cx, Engine, Interception, LjosObject, LjosType, LogLevel, MetaRef, ObjectId, Point, Reset,
-    Size, Timer, Url, Value, WriteKind, ljos_impl,
+    Size, Strings, Timer, Url, Value, WriteKind, ljos_impl,
 };
 use ljos_render::kurbo;
 
@@ -160,7 +160,7 @@ pub struct DragAttached {
     pub image_source_size: Size,
     /// An area with keys takes the drag only when one of them is here.
     #[ljos(notify)]
-    pub keys: Vec<Value>,
+    pub keys: Strings,
     /// What the drag carries, by MIME type.
     #[ljos(notify)]
     pub mime_data: Value,
@@ -183,7 +183,7 @@ impl Default for DragAttached {
             hot_spot: Point::default(),
             image_source: Url::default(),
             image_source_size: Size::default(),
-            keys: Vec::new(),
+            keys: Strings::default(),
             mime_data: Value::Undefined,
             supported_actions: drop_area::COPY_ACTION
                 | drop_area::MOVE_ACTION

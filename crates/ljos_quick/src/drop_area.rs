@@ -15,7 +15,8 @@ use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
 use ljos_engine::{
-    Atom, Cx, Engine, EngineError, LjosObject, ObjectId, QtObject, Url, Value, WriteKind, ljos_impl,
+    Atom, Cx, Engine, EngineError, LjosObject, ObjectId, QtObject, Strings, Url, Value, WriteKind,
+    ljos_impl,
 };
 use ljos_render::kurbo;
 
@@ -60,7 +61,7 @@ pub struct DropArea {
     pub contains_drag: bool,
     /// The area takes only drags with one of these keys; any when empty.
     #[ljos(notify)]
-    pub keys: Vec<Value>,
+    pub keys: Strings,
     #[ljos(group)]
     pub drag: DropAreaDrag,
 }
@@ -119,7 +120,7 @@ pub struct DragEvent {
     #[ljos(readonly)]
     pub source: Option<ObjectId>,
     #[ljos(readonly)]
-    pub keys: Vec<Value>,
+    pub keys: Strings,
     #[ljos(readonly, flags = "Qt.DropActions")]
     pub supported_actions: i32,
     #[ljos(readonly, flags = "Qt.DropActions")]
@@ -161,7 +162,7 @@ impl Default for DragEvent {
             x: 0.0,
             y: 0.0,
             source: None,
-            keys: Vec::new(),
+            keys: Strings::default(),
             supported_actions: COPY_ACTION | MOVE_ACTION | LINK_ACTION,
             proposed_action: MOVE_ACTION,
             action: MOVE_ACTION,
@@ -411,11 +412,7 @@ fn emit_event(engine: &Engine, area: ObjectId, signal: &str, offer: &Offer) -> (
         x: at.x,
         y: at.y,
         source: offer.source,
-        keys: offer
-            .keys
-            .iter()
-            .map(|k| Value::String(Atom::new(k)))
-            .collect(),
+        keys: Strings(offer.keys.clone()),
         supported_actions: offer.supported,
         proposed_action: offer.proposed,
         action: offer.proposed,
