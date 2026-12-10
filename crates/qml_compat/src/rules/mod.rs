@@ -191,6 +191,10 @@ pub(crate) trait File {
     /// What the pass knows of the object with the id `name`, if it is an
     /// id of the file.
     fn id(&self, name: &str) -> Option<Ty>;
+    /// What the pass knows `object` to be, by the type it is written as:
+    /// that name as the file's imports and the project resolve it, `None`
+    /// where they do not.
+    fn object_ty(&self, object: &LjosObject<'_>) -> Option<Ty>;
     /// Whether `name` is an id of the file.
     fn is_id(&self, name: &str) -> bool {
         self.id(name).is_some()
