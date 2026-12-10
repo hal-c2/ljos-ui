@@ -528,6 +528,8 @@ files=($glob)
 n=0
 [ ${#files[@]} -eq 0 ] || n=$(cat "${files[@]}" | grep -c 'Scenario:' || true)
 echo "ledger: $n scenarios"
+# As the real ledger says how many it started, for features/run to check.
+[ -z "${LJOS_BDD_RAN_FILE:-}" ] || echo "$n" >"$LJOS_BDD_RAN_FILE"
 [ "$n" -gt 0 ]
 SH
 chmod +x "$real/ledger"
@@ -676,6 +678,37 @@ elif case "$out" in *"features: no file of $real/no-desktop -t @desktop has a @d
   ok "features:desktop on files with no @desktop scenario fails before the ledger, naming them"
 else
   bad "features:desktop on files with no @desktop scenario failed, but not naming them" "$out"
+fi
+# The whole ledger, unfiltered, always has a scenario to run, so a count of
+# none there means the ledger stopped counting: CI's `mise run features`
+# fails then, which checks the real ledger's count. The sets the whole ledger
+# lays out before it starts are named as made, so none is built here.
+ledger_run() {
+  CARGO_TARGET_DIR="$real/desktop-target" LJOS_FEATURES_SANDBOX="$real/sandbox" LJOS_BIN="$real/sandbox" \
+    LJOS_DYLIB_SET="$real/sandbox" LJOS_DYLIB_PROGRAMS="$real/sandbox" \
+    LJOS_BDD_FEATURES_BIN="$real/ran-ledger" bash mise-tasks/features/run "$@" 2>&1
+}
+if out="$(RAN=0 ledger_run)"; then
+  bad "features:run passed though the whole ledger ran no scenario" "$out"
+else
+  case "$out" in
+    *"features: the whole ledger ran no scenario, by its own count"*)
+      ok "features:run fails when the whole ledger runs no scenario, saying so" ;;
+    *) bad "features:run failed when the whole ledger ran no scenario, but not saying so" "$out" ;;
+  esac
+fi
+if out="$(RAN=3 ledger_run)"; then
+  case "$out" in
+    *"features: the ledger ran 3 scenarios of features/"*) ok "features:run says how many scenarios the whole ledger ran" ;;
+    *) bad "features:run passed on the whole ledger, but not saying how many scenarios ran" "$out" ;;
+  esac
+else
+  bad "features:run failed though the whole ledger ran its scenarios" "$out"
+fi
+if out="$(RAN=0 ledger_run --input "$real/desktop" -t @desktop)"; then
+  ok "features:run passes when its filters keep no scenario of the paths it was given"
+else
+  bad "features:run failed when its filters kept no scenario of the paths it was given" "$out"
 fi
 
 # --- Where builds go -------------------------------------------------------------
