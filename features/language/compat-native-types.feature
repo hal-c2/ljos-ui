@@ -20,8 +20,11 @@ Feature: Lowering a file that imports the program's own types
   name. A type the description lacks keeps the file too. A module whose
   name is not one of Qt's (every module of Qt's is under `Qt`) is the
   program's own: with nothing describing it the file is kept, saying so and
-  how the program's test writes the description. Of the imports
-  that have a type's name, the last is the one it is.
+  how the program's test writes the description. A layout arranges a
+  native type as what its toolkit base is: one that is no item is left
+  out, and an item, whose size the pass does not know, keeps the file,
+  naming the program's module. Of the imports that have a type's name,
+  the last is the one it is.
 
   Background:
     Given the file "ljostypes.json":
@@ -284,6 +287,58 @@ Feature: Lowering a file that imports the program's own types
         """
         kept ./Main.qml:5:5: `Gauge` is neither a file beside it nor a type of `Studio.Kit` as the program describes it
         1 files, 0 lowered, 1 kept
+        """
+
+  Rule: A layout arranges a native type as what its toolkit base is
+
+    Scenario: A native item in a layout keeps the file, naming the program's module
+      Given the file "Main.qml":
+        """qml
+        import QtQuick
+        import QtQuick.Layouts
+        import Studio.Kit
+
+        RowLayout {
+            Swatch { label: "Sea" }
+        }
+        """
+      When the author runs "ljos migrate ."
+      Then the command prints:
+        """
+        kept ./Main.qml:6:5: `Swatch` is a type of the program's own `Studio.Kit`, whose size in a `RowLayout` the pass does not know
+        1 files, 0 lowered, 1 kept
+        """
+
+    Scenario: A native type that is no item is left out of what a layout arranges
+      Given the file "Main.qml":
+        """qml
+        import QtQuick
+        import QtQuick.Layouts
+        import Studio.Kit
+
+        RowLayout {
+            Rectangle { Layout.fillWidth: true; implicitHeight: 10 }
+            Tone { }
+        }
+        """
+      When the author runs "ljos migrate --write ."
+      Then the command prints:
+        """
+        lowered ./Main.qml (5 edits)
+        renamed ./Main.qml to Main.ljos; files outside . were not looked in
+        1 files, 1 lowered, 0 kept
+        """
+      And the file "Main.ljos" is:
+        """ljos
+        import Ljos.Ui
+        import Ljos.Layout
+        import Studio.Kit
+
+        Row {
+            spacing: 5
+            Rectangle { Layout.alignment: Align.VCenter; Layout.fillWidth: true; implicitHeight: 10 }
+            Tone { }
+        }
         """
 
   Rule: Of the imports that have a type's name, the last is the one it is
