@@ -73,6 +73,44 @@ class CiAptInstall(unittest.TestCase):
         self.assertIn("no Ubuntu archive source", result.stderr)
         self.assertEqual(self.calls(), ["update", "install -y libfontconfig1-dev libasound2-dev"])
 
+    def test_microsoft_one_line_source_is_moved_aside(self):
+        ms = self.apt / "sources.list.d" / "microsoft-prod.list"
+        line = "deb [arch=amd64] https://packages.microsoft.com/ubuntu/26.04/prod resolute main\n"
+        ms.write_text(line)
+        self.image_sources().write_text("Types: deb\nURIs: http://azure.archive.ubuntu.com/ubuntu/\n")
+        result = self.run_script("pkg-config")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertFalse(ms.exists())
+        self.assertEqual((self.apt / "sources.list.d" / "microsoft-prod.list.disabled").read_text(), line)
+        self.assertIn(f"::warning::moving aside {ms}", result.stderr)
+        self.assertTrue(self.image_sources().exists())
+        self.assertEqual(self.calls(), ["update", "install -y pkg-config"])
+
+    def test_microsoft_deb822_source_is_moved_aside(self):
+        ms = self.apt / "sources.list.d" / "microsoft-prod.sources"
+        ms.write_text(
+            "Types: deb\nURIs: https://packages.microsoft.com/ubuntu/26.04/prod\n"
+            "Suites: resolute\nComponents: main\n"
+        )
+        result = self.run_script("pkg-config")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertFalse(ms.exists())
+        self.assertTrue((self.apt / "sources.list.d" / "microsoft-prod.sources.disabled").exists())
+        self.assertIn(f"::warning::moving aside {ms}", result.stderr)
+        # Moving it aside leaves no archive source, so the release's are added as before.
+        self.assertTrue(self.added().exists())
+
+    def test_commented_out_microsoft_line_is_left_alone(self):
+        other = self.apt / "sources.list.d" / "other.list"
+        other.write_text(
+            "# deb https://packages.microsoft.com/ubuntu/26.04/prod resolute main\n"
+            "deb http://azure.archive.ubuntu.com/ubuntu/ resolute main\n"
+        )
+        result = self.run_script("pkg-config")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertTrue(other.exists())
+        self.assertNotIn("moving aside", result.stderr)
+
     def test_no_sources_at_all_adds_them(self):
         result = self.run_script("pkg-config")
         self.assertEqual(result.returncode, 0, result.stderr)

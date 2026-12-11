@@ -7,6 +7,11 @@
 # image has them, so a package installs from the same components on every runner) first. An install
 # that still fails ends the job with apt-get's status.
 #
+# packages.microsoft.com's source on those images answers 403 (2026-12-11), apt calls it "no longer
+# signed", and `apt-get update` exits 100 for it. Nothing here installs from it, so each source file
+# naming it is moved aside (renamed with a .disabled suffix, which apt does not read) before the
+# update, with a warning naming the file.
+#
 # Usage: ci-apt-install.sh <package>...
 # Overridable, for the tests (scripts/ci_apt_install_test.py): APT_ROOT (/etc/apt), OS_RELEASE
 # (/etc/os-release), APT_ARCH (dpkg's architecture), SUDO (sudo; empty runs without it), APT_GET
@@ -44,6 +49,21 @@ has_archive_source() {
   [ "${#files[@]}" -gt 0 ] || return 1
   grep -Eqs '^[^#]*(archive|ports)\.ubuntu\.com' "${files[@]}"
 }
+
+# Third-party sources nothing here installs from, whose outages would otherwise fail
+# `apt-get update` and with it the job.
+disable_foreign_sources() {
+  local f
+  for f in "$apt_root"/sources.list.d/*.list "$apt_root"/sources.list.d/*.sources; do
+    [ -f "$f" ] || continue
+    if grep -Eqs '^[^#]*packages\.microsoft\.com' "$f"; then
+      echo "::warning::moving aside $f: it names packages.microsoft.com, which nothing here installs from and whose failures break apt-get update" >&2
+      as_root mv "$f" "$f.disabled"
+    fi
+  done
+}
+
+disable_foreign_sources
 
 if ! has_archive_source; then
   # shellcheck source=/dev/null
