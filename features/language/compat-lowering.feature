@@ -1228,6 +1228,25 @@ Feature: Qt's QML lowered to Ljós's API
       When the author runs "ljos check style"
       Then the command exits with status 0
 
+    @ljos-only
+    Scenario: A layout keeps a template that takes a control's name, whose size no style gives
+      Given the file "style/Main.qml":
+        """qml
+        import QtQuick
+        import QtQuick.Layouts
+        import QtQuick.Controls.Basic
+        import QtQuick.Templates
+        RowLayout {
+          Button { Layout.fillWidth: true; implicitHeight: 10 }
+        }
+        """
+      When the author runs "ljos migrate style"
+      Then the command prints:
+        """
+        kept style/Main.qml:6:3: `Button` is a type of `QtQuick.Templates`, which stays as written, whose size in a `RowLayout` the pass does not know
+        1 files, 0 lowered, 1 kept
+        """
+
   Rule: Qt's font enums are read off the font type `Qt.font` is lowered to
 
     # `Qt.font({...})` becomes `Font.of({...})`, and the `Font` it is read off has Qt's font enums:

@@ -1206,6 +1206,25 @@ impl Arrange<'_, '_> {
     /// layout arranges; the file is kept when what the layout makes of it
     /// is not known.
     fn file_child(&self, child: &LjosObject<'_>) -> Result<bool, Kept> {
+        let name = child.type_name.to_string();
+        if let Some(ty) = self.types.as_written(&name) {
+            // A type a style is built from has no style's size: Qt's table
+            // says what it is, not what size it asks for.
+            if !is_item(ty) {
+                return Ok(false);
+            }
+            if self.shape.positions() {
+                return Ok(true);
+            }
+            return Err(self.keep(
+                Layout::WrittenSize {
+                    name,
+                    module: ty.module,
+                    qt: self.shape.qt(),
+                },
+                child.type_name.span.start as usize,
+            ));
+        }
         if self.shape.positions() {
             // A positioner places any item the same as Ljós's arrangement
             // does; what it is does not matter.
@@ -1219,7 +1238,7 @@ impl Arrange<'_, '_> {
             Some(qt) if qt.module != "QtQuick.Layouts" && qt.name != "Repeater" => Ok(is_item(qt)),
             _ => Err(self.keep(
                 Layout::FileSize {
-                    name: child.type_name.to_string(),
+                    name,
                     qt: self.shape.qt(),
                 },
                 child.type_name.span.start as usize,
