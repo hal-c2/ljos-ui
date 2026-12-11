@@ -857,7 +857,9 @@ impl<'s> Scope<'s> {
     /// files beside it, but an import is found before those, so the lowered
     /// file would make Ljós's type instead.
     pub(crate) fn ljos_module_with(&self, name: &str) -> Option<(&'static str, Option<usize>)> {
-        let ljos = self.modules.ljos_with(name)?;
+        let ljos = self
+            .modules
+            .ljos_with(name, |ljos| self.imports_ljos(ljos))?;
         Some((ljos.uri(), self.ljos_line(ljos)))
     }
 

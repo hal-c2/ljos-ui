@@ -475,3 +475,33 @@ fn a_type_of_the_project_that_ljos_core_has_keeps_the_file() {
         other => panic!("lowered: {other:?}"),
     }
 }
+
+/// A file that imports only `QtQuick` and names none of `Ljos.Core`'s types
+/// has no `Ljos.Core` once lowered, so the project's `Clock` is still its
+/// own there.
+#[test]
+fn a_type_of_the_project_that_ljos_core_has_lowers_without_core() {
+    let clocks = |name: &str| (name == "Clock").then(|| root_of("Item", &[]));
+    match lower("import QtQuick\nItem { Clock { } }\n", &clocks) {
+        Outcome::Lowered(_) => {}
+        other => panic!("kept: {other:?}"),
+    }
+}
+
+/// Naming one of `Ljos.Core`'s types brings `Ljos.Core` into the lowered
+/// file, and the project's `Clock` would be found in it first.
+#[test]
+fn a_type_of_the_project_that_ljos_core_has_keeps_a_file_that_names_core() {
+    let clocks = |name: &str| (name == "Clock").then(|| root_of("Item", &[]));
+    match lower("import QtQuick\nItem { Timer { } Clock { } }\n", &clocks) {
+        Outcome::Kept(kept) => assert_eq!(
+            kept.cause,
+            Cause::FoundFirst {
+                name: "Clock".into(),
+                is: Some(Owner::Project),
+                module: CORE
+            }
+        ),
+        other => panic!("lowered: {other:?}"),
+    }
+}

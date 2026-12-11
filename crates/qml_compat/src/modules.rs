@@ -567,6 +567,9 @@ pub(crate) struct Modules {
     /// module's line is: an import of the project after it is found before
     /// Ljós's type.
     lines: [Option<usize>; Ljos::ALL.len()],
+    /// Whether one of the file's Qt imports lowers to each, rather than
+    /// sharing another's line.
+    lowered_to: [bool; Ljos::ALL.len()],
     /// Whether the file names a type of each, which it imports then.
     named: [Cell<bool>; Ljos::ALL.len()],
     quick: &'static Module,
@@ -586,6 +589,7 @@ impl Modules {
             qt: [None; Qt::COUNT],
             ljos: [None; Ljos::ALL.len()],
             lines: [None; Ljos::ALL.len()],
+            lowered_to: [false; Ljos::ALL.len()],
             named: Default::default(),
             quick,
             qml,
@@ -658,6 +662,7 @@ impl Modules {
     /// Says that the import `at` of the file's imports lowers to `ljos`,
     /// and so may take its line.
     pub(crate) fn imported(&mut self, ljos: Ljos, at: usize) {
+        self.lowered_to[ljos as usize] = true;
         let line = &mut self.lines[ljos as usize];
         if line.is_none() || !ljos.first_takes_the_line() {
             *line = Some(at);
@@ -704,7 +709,7 @@ impl Modules {
 
     /// The Ljós module the lowered file imports that has the type `name`,
     /// in the order the lowered file's imports would find it.
-    pub(crate) fn ljos_with(&self, name: &str) -> Option<Ljos> {
+    pub(crate) fn ljos_with(&self, name: &str, imports: impl Fn(Ljos) -> bool) -> Option<Ljos> {
         [
             Ljos::Ui,
             Ljos::Core,
@@ -717,10 +722,21 @@ impl Modules {
             Ljos::Material,
         ]
         .into_iter()
+        .filter(|ljos| *ljos != Ljos::Core || self.imports_core(&imports))
         .find(|ljos| {
             self.ljos(*ljos)
                 .is_some_and(|m| m.type_named(name).is_some())
         })
+    }
+
+    /// Whether the lowered file imports `Ljos.Core`: a Qt import lowers to
+    /// it (`QtQml`, `Qt.labs.synchronizer`), the file imports it itself
+    /// (`imports`), or it names one of Core's types. Every file is read
+    /// with Core's types, but one that imports only `QtQuick` and names
+    /// none of them has no `Ljos.Core` once lowered, so a file of the
+    /// project that Core has a type of the name of is still found.
+    fn imports_core(&self, imports: impl Fn(Ljos) -> bool) -> bool {
+        self.lowered_to[Ljos::Core as usize] || imports(Ljos::Core) || self.is_named(Ljos::Core)
     }
 
     /// The type `name` of a Qt module the pass has read, of the first of
