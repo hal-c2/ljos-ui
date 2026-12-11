@@ -707,6 +707,7 @@ impl Modules {
     pub(crate) fn ljos_with(&self, name: &str) -> Option<Ljos> {
         [
             Ljos::Ui,
+            Ljos::Core,
             Ljos::Models,
             Ljos::Layout,
             Ljos::Controls,

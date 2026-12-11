@@ -402,3 +402,24 @@ fn a_synchronizer_on_a_property_lowers() {
         format!("pragma Scripts: JavaScript; import Ljos.Ui\nimport {CORE}\n{body}")
     );
 }
+
+/// A type of the project's whose name `Ljos.Core` has (`Task`) is found in
+/// `Ljos.Core` first once the file imports it, as a synchronizer's does.
+#[test]
+fn a_type_of_the_project_that_ljos_core_has_keeps_the_file() {
+    let tasks = |name: &str| (name == "Task").then(|| root_of("Item", &[]));
+    match lower(
+        "import QtQuick\nimport Qt.labs.synchronizer\nItem { Task { } Synchronizer { } }\n",
+        &tasks,
+    ) {
+        Outcome::Kept(kept) => assert_eq!(
+            kept.cause,
+            Cause::FoundFirst {
+                name: "Task".into(),
+                is: Some(Owner::Project),
+                module: CORE
+            }
+        ),
+        other => panic!("lowered: {other:?}"),
+    }
+}
