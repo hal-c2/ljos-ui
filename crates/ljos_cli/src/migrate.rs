@@ -488,13 +488,23 @@ impl Migrate {
                                 ljos,
                                 name,
                                 at,
+                                also,
                             },
                             _,
                         ) => {
                             kept += 1;
                             let (line, column) = line_column(text, at);
+                            let ljos = std::iter::once(ljos)
+                                .chain(also.iter().map(|(_, ljos)| *ljos))
+                                .collect::<Vec<_>>()
+                                .join(" or ");
+                            let uri = std::iter::once(uri.as_str())
+                                .chain(also.iter().map(|(uri, _)| uri.as_str()))
+                                .map(|uri| format!("`{uri}`"))
+                                .collect::<Vec<_>>()
+                                .join(" and ");
                             outln!(
-                                "kept {}:{line}:{column}: `{name}` is not in {ljos} yet, so the file keeps importing `{uri}`",
+                                "kept {}:{line}:{column}: `{name}` is not in {ljos} yet, so the file keeps importing {uri}",
                                 file.display()
                             );
                         }

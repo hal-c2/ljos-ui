@@ -87,11 +87,15 @@ pub enum QtImports {
     /// It imports `uri`, whose types `ljos` has under their own names, but
     /// not `name`, which the file names at `at`: with the import rewritten
     /// nothing would name it, so the file stays `.qml`, importing `uri`.
+    /// `also` are the file's other imports that may as well be the one
+    /// whose module lacks it, with theirs: where Qt's table describes none
+    /// of them, which has `name` is not known, and `uri` is only the first.
     Lacks {
         uri: String,
         ljos: &'static str,
         name: String,
         at: usize,
+        also: Vec<(String, &'static str)>,
     },
     /// It imports a module of Qt's under a name, `Q`, and names through it
     /// what the modules of Ljós's API it imports do not have as Qt's:
@@ -191,11 +195,13 @@ fn qt_imports_as_written(
             };
         };
         if let Some((name, at)) = lacking(document, &uri, locals) {
+            let also = may_lack(document, &uri, &name);
             return QtImports::Lacks {
                 uri,
                 ljos: ours,
                 name,
                 at,
+                also,
             };
         }
         // The statement from its `import`, and a `;` after it.
@@ -383,6 +389,38 @@ fn lacking(
                 && qml_compat::ljos_module_lacks(uri, name)
         })
         .map(|(name, at)| (name.to_owned(), at))
+}
+
+/// The file's imports other than `uri`, each with its module of Ljós's,
+/// that may as well be the one `name` is of, which that module lacks:
+/// where Qt's table describes none of them, a name none of its modules has
+/// may be any one's ([`qml_compat::ljos_module_lacks`]), so the first is
+/// not said to be the one.
+fn may_lack(
+    document: &ljos_syntax::ast::LjosDocument<'_>,
+    uri: &str,
+    name: &str,
+) -> Vec<(String, &'static str)> {
+    let mut also: Vec<(String, &'static str)> = Vec::new();
+    for import in document
+        .imports
+        .iter()
+        .filter(|import| import.alias.is_none())
+    {
+        let LjosImportSource::Module(module) = &import.source else {
+            continue;
+        };
+        let module = module.to_string();
+        if module == uri || also.iter().any(|(seen, _)| *seen == module) {
+            continue;
+        }
+        if let Some(ours) = qml_compat::ljos_module_as_is(&module)
+            && qml_compat::ljos_module_lacks(&module, name)
+        {
+            also.push((module, ours));
+        }
+    }
+    also
 }
 
 /// A `.ts` module's rename to `.lts`, with the files that import it, as
@@ -1400,6 +1438,7 @@ mod tests {
                 ljos: "Ljos.Media",
                 name: "MediaRecorder".to_owned(),
                 at: text.find("MediaRecorder").unwrap(),
+                also: Vec::new(),
             }
         );
         // A file beside it, or a component of its own, of that name is not
@@ -1493,9 +1532,45 @@ mod tests {
                     ljos,
                     name: ty.to_owned(),
                     at: text.find(ty).unwrap(),
+                    also: Vec::new(),
                 },
                 "{qt}"
             );
+        }
+    }
+
+    /// A name no import's description has is not said to be the first
+    /// import's: where Qt's table describes neither add-on, either may have
+    /// `WebSocketServer`, so both are named, whichever is imported first;
+    /// where it describes `QtWebSockets`, the server is that module's.
+    #[test]
+    fn a_name_two_undescribed_imports_may_have_names_both() {
+        let undescribed = |uri| qt_types::module(uri).is_none_or(|module| module.is_own);
+        for (first, second) in [("QtSensors", "QtWebSockets"), ("QtWebSockets", "QtSensors")] {
+            let text = format!(
+                "import Ljos.Ui\nimport {first}\nimport {second}\nItem {{ WebSocketServer {{ }} }}\n"
+            );
+            let QtImports::Lacks {
+                uri,
+                ljos,
+                name,
+                also,
+                ..
+            } = qt_imports(&text, &qml_compat::no_locals)
+            else {
+                panic!("{first} before {second}: the file is not kept");
+            };
+            assert_eq!(name, "WebSocketServer");
+            let mut named = vec![(uri.as_str(), ljos)];
+            named.extend(also.iter().map(|(uri, ljos)| (uri.as_str(), *ljos)));
+            named.sort_unstable();
+            let expected: Vec<(&str, &str)> =
+                if undescribed("QtWebSockets") && undescribed("QtSensors") {
+                    vec![("QtSensors", "Ljos.Sensors"), ("QtWebSockets", "Ljos.Net")]
+                } else {
+                    vec![("QtWebSockets", "Ljos.Net")]
+                };
+            assert_eq!(named, expected, "{first} before {second}");
         }
     }
 
