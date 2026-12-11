@@ -403,6 +403,58 @@ fn a_synchronizer_on_a_property_lowers() {
     );
 }
 
+/// `sourceProperty` and `targetProperty` name members as strings, looked
+/// up on `sourceObject` and `targetObject` by the names those have: where
+/// Ljós renames the member (`color` is a `Rectangle`'s `fill`) the string
+/// is renamed with it.
+#[test]
+fn a_synchronizer_s_names_are_its_objects_() {
+    let text = lowered(
+        "import QtQuick\nimport Qt.labs.synchronizer\nRectangle {\n    id: root\n    color: \"red\"\n    property color other: \"blue\"\n    Text { id: label }\n    Synchronizer { sourceObject: root; sourceProperty: \"color\"; targetObject: root; targetProperty: \"other\" }\n    Synchronizer { sourceObject: label; sourceProperty: \"color\"; targetObject: root; targetProperty: \"color\" }\n}\n",
+    );
+    assert!(
+        text.contains("sourceObject: root; sourceProperty: \"fill\"; targetObject: root; targetProperty: \"other\""),
+        "{text}"
+    );
+    // A `Text`'s `color` is `color` in Ljós too.
+    assert!(
+        text.contains("sourceObject: label; sourceProperty: \"color\"; targetObject: root; targetProperty: \"fill\""),
+        "{text}"
+    );
+    // On a property, the member it is on is named as a value source's is.
+    let text = lowered(
+        "import QtQuick\nimport Qt.labs.synchronizer\nRectangle {\n    id: root\n    property color other\n    Synchronizer on color { property alias source: root.other }\n}\n",
+    );
+    assert!(text.contains("Synchronizer on fill {"), "{text}");
+}
+
+#[test]
+fn a_synchronizer_whose_names_are_not_known_keeps_the_file() {
+    // The name is made as it runs.
+    assert_eq!(
+        cause_of(
+            "import QtQuick\nimport Qt.labs.synchronizer\nRectangle {\n    id: root\n    property string which: \"color\"\n    property color other\n    Synchronizer { sourceObject: root; sourceProperty: which; targetObject: root; targetProperty: \"other\" }\n}\n"
+        ),
+        Cause::Synchronized(Synchronized::Made {
+            binding: "sourceProperty".into()
+        })
+    );
+    for source in [
+        // An object that is not an id of the file.
+        "import QtQuick\nimport Qt.labs.synchronizer\nItem {\n    id: root\n    property Item box\n    property color c\n    Synchronizer { sourceObject: box; sourceProperty: \"color\"; targetObject: root; targetProperty: \"c\" }\n}\n",
+        // No object.
+        "import QtQuick\nimport Qt.labs.synchronizer\nItem {\n    id: root\n    property color c\n    Synchronizer { sourceProperty: \"color\"; targetObject: root; targetProperty: \"c\" }\n}\n",
+    ] {
+        assert_eq!(
+            cause_of(source),
+            Cause::Synchronized(Synchronized::Unknown {
+                name: "color".into()
+            }),
+            "{source}"
+        );
+    }
+}
+
 /// A type of the project's whose name `Ljos.Core` has (`Task`) is found in
 /// `Ljos.Core` first once the file imports it, as a synchronizer's does.
 #[test]

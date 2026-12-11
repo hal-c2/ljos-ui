@@ -202,6 +202,7 @@ pub enum Cause {
     Message(Message),
     Loader(Loader),
     Animated(Animated),
+    Synchronized(Synchronized),
     Row(Row),
     Layout(Layout),
     /// A module of Qt's imported under a name (`import QtQuick as Q`) that
@@ -439,6 +440,20 @@ pub enum Animated {
     /// `name` is `new` on some of what the animation moves and keeps its
     /// name on others.
     Split { name: String, new: String },
+}
+
+/// Why a `Synchronizer`'s `sourceProperty` or `targetProperty` keeps a
+/// file: each names a member of its object as a string, renamed as that
+/// object renames it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum Synchronized {
+    /// `sourceProperty` or `targetProperty` (`binding`) is not a string
+    /// written out.
+    Made { binding: String },
+    /// `name` is a member Ljós renames, and the object it is of is not
+    /// known.
+    Unknown { name: String },
 }
 
 /// Why what a delegate reads of its model's row keeps a file.
@@ -757,6 +772,7 @@ impl fmt::Display for Cause {
             Cause::Message(message) => message.fmt(f),
             Cause::Loader(loader) => loader.fmt(f),
             Cause::Animated(animated) => animated.fmt(f),
+            Cause::Synchronized(synchronized) => synchronized.fmt(f),
             Cause::Row(row) => row.fmt(f),
             Cause::Layout(layout) => layout.fmt(f),
             Cause::Aliased(aliased) => aliased.fmt(f),
@@ -1183,6 +1199,27 @@ impl fmt::Display for Animated {
                 "an animation's \"{name}\" is `{new}` on some of what it moves and `{name}` on the rest"
             ),
         }
+    }
+}
+
+impl fmt::Display for Synchronized {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Synchronized::Made { binding } => write!(
+                f,
+                "a synchronizer's `{binding}` is made as it runs, so the member it names is not known"
+            ),
+            Synchronized::Unknown { name } => write!(
+                f,
+                "a synchronizer's \"{name}\" names a member Ljós renames, on an object whose type is not known"
+            ),
+        }
+    }
+}
+
+impl From<Synchronized> for Cause {
+    fn from(synchronized: Synchronized) -> Self {
+        Cause::Synchronized(synchronized)
     }
 }
 
