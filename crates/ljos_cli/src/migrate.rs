@@ -494,19 +494,8 @@ impl Migrate {
                         ) => {
                             kept += 1;
                             let (line, column) = line_column(text, at);
-                            let ljos = std::iter::once(ljos)
-                                .chain(also.iter().map(|(_, ljos)| *ljos))
-                                .collect::<Vec<_>>()
-                                .join(" or ");
-                            let uri = std::iter::once(uri.as_str())
-                                .chain(also.iter().map(|(uri, _)| uri.as_str()))
-                                .map(|uri| format!("`{uri}`"))
-                                .collect::<Vec<_>>()
-                                .join(" and ");
-                            outln!(
-                                "kept {}:{line}:{column}: `{name}` is not in {ljos} yet, so the file keeps importing {uri}",
-                                file.display()
-                            );
+                            let why = lacks(&uri, ljos, &name, &also);
+                            outln!("kept {}:{line}:{column}: {why}", file.display());
                         }
                         (QtImports::Aliased { why, at } | QtImports::FoundFirst { why, at }, _) => {
                             kept += 1;
@@ -836,6 +825,22 @@ fn beside_ljos_api(file: &Path, text: &str, uri: &str, ljos: &str, at: usize) {
     );
 }
 
+/// Why a file naming `name` keeps importing `uri`, whose module `ljos`
+/// lacks it, or one of `also`'s: where none is described, which module
+/// should have it is not known, so each is named.
+fn lacks(uri: &str, ljos: &str, name: &str, also: &[(String, &'static str)]) -> String {
+    let ljos = std::iter::once(ljos)
+        .chain(also.iter().map(|(_, ljos)| *ljos))
+        .collect::<Vec<_>>()
+        .join(" or ");
+    let uri = std::iter::once(uri)
+        .chain(also.iter().map(|(uri, _)| uri.as_str()))
+        .map(|uri| format!("`{uri}`"))
+        .collect::<Vec<_>>()
+        .join(" and ");
+    format!("`{name}` is not in {ljos} yet, so the file keeps importing {uri}")
+}
+
 fn line_column(text: &str, at: usize) -> (usize, usize) {
     let before = &text[..at.min(text.len())];
     let line = before.matches('\n').count() + 1;
@@ -993,6 +998,37 @@ fn said_rename(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A name several undescribed imports may have is said to be missing
+    /// from each of their modules, and the file to keep every one of them.
+    #[test]
+    fn a_name_several_imports_may_have_names_each_of_them() {
+        assert_eq!(
+            lacks("QtMultimedia", "Ljos.Media", "MediaRecorder", &[]),
+            "`MediaRecorder` is not in Ljos.Media yet, so the file keeps importing `QtMultimedia`"
+        );
+        assert_eq!(
+            lacks(
+                "QtSensors",
+                "Ljos.Sensors",
+                "WebSocketServer",
+                &[("QtWebSockets".to_owned(), "Ljos.Net")]
+            ),
+            "`WebSocketServer` is not in Ljos.Sensors or Ljos.Net yet, so the file keeps importing `QtSensors` and `QtWebSockets`"
+        );
+        assert_eq!(
+            lacks(
+                "QtSensors",
+                "Ljos.Sensors",
+                "Thing",
+                &[
+                    ("QtWebSockets".to_owned(), "Ljos.Net"),
+                    ("QtMultimedia".to_owned(), "Ljos.Media"),
+                ]
+            ),
+            "`Thing` is not in Ljos.Sensors or Ljos.Net or Ljos.Media yet, so the file keeps importing `QtSensors` and `QtWebSockets` and `QtMultimedia`"
+        );
+    }
 
     /// Below the directory the command runs in, only a file that imports a
     /// named file's directory is read: by its path or by its module.
