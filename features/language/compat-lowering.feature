@@ -1014,6 +1014,114 @@ Feature: Qt's QML lowered to Ljós's API
       When the author runs "ljos check sync"
       Then the command exits with status 0
 
+    # `sourceProperty` and `targetProperty` name members as strings, which the synchronizer looks
+    # up on its objects by the names those have: a `Rectangle`'s `color` is `fill` in Ljós, so the
+    # string is renamed with it. A `Text`'s `color` keeps its name.
+    @ljos-only @headless
+    Scenario: A synchronizer's property names are renamed as its objects rename them
+      Given the file "named/Main.qml":
+        """qml
+        import QtQuick
+        import Qt.labs.synchronizer
+        Rectangle {
+          id: root
+          color: "red"
+          property color other: "blue"
+          Text { id: label }
+          Synchronizer {
+            sourceObject: root
+            sourceProperty: "color"
+            targetObject: label
+            targetProperty: "color"
+          }
+        }
+        """
+      When the author runs "ljos migrate --write named"
+      Then the command prints:
+        """
+        lowered named/Main.qml (4 edits)
+        renamed named/Main.qml to Main.ljos; files outside . were not looked in
+        1 files, 1 lowered, 0 kept
+        """
+      And the file "named/Main.ljos" is:
+        """ljos
+        import Ljos.Ui
+        import Ljos.Core
+        Rectangle {
+          id: root
+          fill: "red"
+          property color other: "blue"
+          Text { id: label }
+          Synchronizer {
+            sourceObject: root
+            sourceProperty: "fill"
+            targetObject: label
+            targetProperty: "color"
+          }
+        }
+        """
+      When the author runs "ljos check named"
+      Then the command exits with status 0
+
+    # A name made as it runs could be any member, renamed or not: the file is left as it is.
+    @ljos-only @headless
+    Scenario: A synchronizer whose property name is made as it runs keeps the file
+      Given the file "made/Main.qml":
+        """qml
+        import QtQuick
+        import Qt.labs.synchronizer
+        Rectangle {
+          id: root
+          property string which: "color"
+          property color other
+          Synchronizer {
+            sourceObject: root
+            sourceProperty: which
+            targetObject: root
+            targetProperty: "other"
+          }
+        }
+        """
+      When the author runs "ljos migrate made"
+      Then the command prints:
+        """
+        kept made/Main.qml:9:5: a synchronizer's `sourceProperty` is made as it runs, so the member it names is not known
+        1 files, 0 lowered, 1 kept
+        """
+
+    # `Ljos.Core` has a `Task`. Qt finds the project's `Task.qml` for `Task`; the lowered file
+    # imports `Ljos.Core` for its synchronizer, which would find `Ljos.Core`'s first.
+    @ljos-only @headless
+    Scenario: A type of the project whose name Ljos.Core has keeps a file that imports it
+      Given the file "tasks/Task.qml":
+        """qml
+        import QtQuick
+        Item { property int done: 0 }
+        """
+      And the file "tasks/Main.qml":
+        """qml
+        import QtQuick
+        import Qt.labs.synchronizer
+        Item {
+          id: root
+          property int count: 0
+          Task { id: task }
+          Synchronizer {
+            sourceObject: task
+            sourceProperty: "done"
+            targetObject: root
+            targetProperty: "count"
+          }
+        }
+        """
+      When the author runs "ljos migrate tasks"
+      Then the command prints:
+        """
+        kept tasks/Main.qml:6:3: `Task` is a file of the project, and Ljos.Core, which the lowered file imports, has a `Task` that would be found first
+        kept tasks/Task.qml:1:1: it is used by `Main.qml`, which is kept: `Task` is a file of the project, and Ljos.Core, which the lowered file imports, has a `Task` that would be found first
+        2 files, 0 lowered, 2 kept
+        """
+
   Rule: Ljós's own modules are Ljós's API already
 
     # A file of Ljós's API has nothing to lower. One that imports a module of Ljós's beside Qt's has
