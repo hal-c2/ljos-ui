@@ -2519,6 +2519,23 @@ impl rules::File for Pass<'_> {
         }
     }
 
+    fn native(&self, name: &str) -> Option<rules::NativeType> {
+        let (module, native) = self.scope.native_module(name)?;
+        // A project's file or a module of Qt's imported after the
+        // program's may have the name too, and then it is theirs. A name
+        // the scope keeps the file over is still the program's: the object
+        // that writes it keeps the file itself.
+        match self.scoped(name) {
+            Ok(Ty::Native(found, _)) if found == native => {}
+            Err(_) => {}
+            Ok(_) => return None,
+        }
+        Some(rules::NativeType {
+            module: module.to_owned(),
+            base: self.scope.toolkit_base(native),
+        })
+    }
+
     fn file_root(&self, name: &str) -> Option<rules::FileRoot> {
         let mut found: Option<rules::FileRoot> = None;
         let mut name = name.to_string();
