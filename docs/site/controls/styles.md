@@ -106,7 +106,7 @@ Pane {
 }
 ```
 
-Qt's attached `Material.theme`, `Material.accent`, `Material.foreground`, `Material.background` and `Material.primary` are this theme's `Material.dark`, `Material.seed`, `Material.onSurface`, `Material.surface` and `Material.surfaceContainer`, and a highlighted Material `Button` is a `primary` one: `ljos migrate` writes a file of Qt's Material style in Ljós's API so. A file that sets `Material.elevation`, `Material.System` or another member the theme has nothing like yet, or reads `Material` in a script, is kept as Qt's QML and says why.
+Qt's attached `Material.theme`, `Material.accent`, `Material.foreground`, `Material.background` and `Material.primary` are this theme's `Material.dark`, `Material.seed`, `Material.onSurface`, `Material.surface` and `Material.surfaceContainer`, and a highlighted Material `Button` is a `primary` one: `ljos migrate` writes a file of Qt's Material style in Ljós's API so. A file that sets `Material.elevation`, `Material.System` or another member the theme has nothing like yet, sets `Material.theme` to anything but `Material.Dark` and `Material.Light` (a value held elsewhere may be `Material.System`), or reads `Material` in a script, is kept as Qt's QML and says why.
 
 For `Universal`, `Universal.theme` accepts `Universal.Light`, `Universal.Dark` (`1`), or `Universal.System` (the platform's colour scheme), and `Universal.accent` sets the accent colour. Universal is one of Qt's styles, kept as its own API, so this example is Qt's QML:
 

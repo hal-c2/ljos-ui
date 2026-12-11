@@ -1906,6 +1906,11 @@ impl<'s> Pass<'s> {
         else {
             return Err(self.no(Cause::MaterialMember { member }, at));
         };
+        // A colour held elsewhere is a colour still, but a theme may be
+        // `Material.System`, which a bool has nothing like.
+        if holds == rules::controls::material::Holds::Dark && !is_theme_keys(value) {
+            return Err(self.no(Cause::MaterialTheme, at));
+        }
         if let Some(range) = part_range(self.source, name, 1) {
             self.change(range, new);
         }
@@ -2866,6 +2871,22 @@ fn part_range(source: &str, name: &LjosQualifiedName<'_>, index: usize) -> Optio
         from = found + part.len();
     }
     None
+}
+
+/// Whether `value` is made of `Material`'s keys alone, a choice between
+/// them included (`night ? Material.Dark : Material.Light`). Which keys is
+/// the script walk's to say ([`Script::material`]): `Material.System`
+/// keeps the file there.
+fn is_theme_keys(value: &Expression<'_>) -> bool {
+    match value.without_parentheses() {
+        Expression::StaticMemberExpression(key) => {
+            matches!(&key.object, Expression::Identifier(owner) if owner.name == "Material")
+        }
+        Expression::ConditionalExpression(choice) => {
+            is_theme_keys(&choice.consequent) && is_theme_keys(&choice.alternate)
+        }
+        _ => false,
+    }
 }
 
 /// The pass over a script: a binding's expression, a handler, a function.

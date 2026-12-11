@@ -430,6 +430,18 @@ fn what_ljos_s_material_theme_lacks_keeps_the_file() {
         kept_for(&file("Pane { Material.theme: Material.System }")),
         "it reads `Material.System`, which Ljos.Controls.Material's theme has nothing like yet"
     );
+    // A theme held elsewhere may be `Material.System` at run time, which
+    // Ljós's `dark`, a bool, has nothing like.
+    for value in ["app.theme", "night ? Material.Dark : app.theme"] {
+        assert_eq!(
+            kept_for(&file(&format!(
+                "Pane {{ id: app; property int theme; property bool night; Material.theme: {value} }}"
+            ))),
+            "it sets `Material.theme` to a value that is not `Material.Dark` or `Material.Light`: \
+             it may be `Material.System`, which Ljos.Controls.Material's theme has nothing like yet",
+            "{value}"
+        );
+    }
     assert_eq!(
         kept_for(&file(
             "Pane { Label { color: Material.theme === Material.Dark ? \"white\" : \"black\" } }"
