@@ -548,6 +548,12 @@ pub enum Layout {
     },
     /// A file of the project whose size is not known.
     FileSize { name: String, qt: &'static str },
+    /// An item of a module imported as written whose size is not known.
+    WrittenSize {
+        name: String,
+        module: &'static str,
+        qt: &'static str,
+    },
     /// Children given through `children` or `data`.
     ChildrenThrough { qt: &'static str, through: String },
     /// A `Repeater`'s delegate the pass cannot read.
@@ -1072,6 +1078,11 @@ impl fmt::Display for Layout {
             Layout::FileSize { name, qt } => write!(
                 f,
                 "`{name}` is a file of the project, whose size in a `{qt}` the pass does not know"
+            ),
+            Layout::WrittenSize { name, module, qt } => write!(
+                f,
+                "`{name}` is a type of `{module}`, which stays as written, whose size in a `{qt}` \
+                 the pass does not know"
             ),
             Layout::ChildrenThrough { qt, through } => {
                 write!(f, "the children of a `{qt}` are given through `{through}`")

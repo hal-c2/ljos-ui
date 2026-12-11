@@ -2263,6 +2263,15 @@ impl<'s> Pass<'s> {
         }
     }
 
+    /// What `name` is where the file's scope finds it. Looking it up says
+    /// the file names it, which a rule's asking alone does not.
+    fn scoped(&self, name: &str) -> Result<Ty, Kept> {
+        let named = self.scope.modules.named_so_far();
+        let ty = self.scope.ty(name, 0, 0);
+        self.scope.modules.restore(named);
+        ty
+    }
+
     /// Whether the type `name` has the property `member`: Qt's, or one a
     /// file of the project or an inline component declares.
     fn type_declares(&self, name: &str, member: &str, depth: usize) -> Option<bool> {
@@ -2397,18 +2406,25 @@ impl rules::File for Pass<'_> {
 
     fn qt_type(&self, name: &str) -> Option<&'static Type> {
         let qt = self.scope.modules.qt_type(&PLACED, name)?;
-        // An import after Qt's that has the name too (the program's own
-        // module, the project's files) makes it that import's, as the
-        // loader takes the last: the name is Qt's only where the file's
-        // scope finds it so. Looking it up says the file names it, which
-        // asking alone does not. A name the scope keeps the file over is
-        // still Qt's: the object that writes it keeps the file itself.
-        let named = self.scope.modules.named_so_far();
-        let ty = self.scope.ty(name, 0, 0);
-        self.scope.modules.restore(named);
-        match ty {
+        // An import after Qt's that has the name too makes it that
+        // import's, as the loader takes the last: the name is Qt's only
+        // where the file's scope finds it so. A name the scope keeps the
+        // file over is still Qt's: the object that writes it keeps the
+        // file itself. `Kept` is a file of the project kept in Qt's QML,
+        // whose root `file_root` follows. `AsWritten` is a module a style
+        // is built from (`Button` of `QtQuick.Templates` imported after
+        // `QtQuick.Controls`): answering the controls' type would size it
+        // by a style it does not have, so a rule asks `as_written`.
+        match self.scoped(name) {
             Ok(Ty::Exact(_)) | Err(_) => Some(qt),
             Ok(_) => None,
+        }
+    }
+
+    fn as_written(&self, name: &str) -> Option<&'static Type> {
+        match self.scoped(name) {
+            Ok(Ty::AsWritten(ty)) => Some(ty),
+            _ => None,
         }
     }
 

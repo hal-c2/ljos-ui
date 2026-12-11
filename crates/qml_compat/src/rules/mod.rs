@@ -181,6 +181,10 @@ pub(crate) trait File {
     /// names in the file; `None` where an import after Qt's has the name
     /// too, and the type is that import's.
     fn qt_type(&self, name: &str) -> Option<&'static Type>;
+    /// The type of a module a style is built from (`QtQuick.Templates`, a
+    /// style's `impl`) `name` is in the file, whose import stays as
+    /// written.
+    fn as_written(&self, name: &str) -> Option<&'static Type>;
     /// For a file of the project or an inline component, what its root
     /// binds, with what the roots it is built on bind; `None` for a type
     /// that is neither.
