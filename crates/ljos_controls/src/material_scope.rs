@@ -142,7 +142,7 @@ fn above_att(engine: &Engine, att: ObjectId, own_roles: [bool; 3], scope: bool) 
             break;
         };
         match engine.existing_attached_object(p, &meta) {
-            None => passed_bare(engine, p),
+            None => passed_bare::<MaterialScope>(engine, p),
             Some(a) if GIVEN.iter().any(|g| given(engine, a, *g)) => {
                 if found.scheme.is_none()
                     && let Value::Object(s) = engine.read(a, MaterialScope::SCHEME.index)
@@ -177,7 +177,7 @@ struct Above {
 }
 
 fn sync(engine: &Engine, att: ObjectId) {
-    read_style_epoch(engine);
+    read_style_epoch::<MaterialScope>(engine);
     let own_dark = given(engine, att, MaterialScope::DARK.index);
     let own_seed = given(engine, att, MaterialScope::SEED.index);
     let own_roles = ROLES.map(|(prop, _)| given(engine, att, prop));
@@ -304,7 +304,7 @@ pub fn register(engine: &Engine) {
                     e.provenance(att, prop),
                     Some(Provenance::Assigned | Provenance::Bound)
                 ) {
-                    given_where_passed(e, att);
+                    given_where_passed::<MaterialScope>(e, att);
                 }
             });
         }
