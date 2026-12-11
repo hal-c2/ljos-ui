@@ -2396,7 +2396,20 @@ impl rules::File for Pass<'_> {
     }
 
     fn qt_type(&self, name: &str) -> Option<&'static Type> {
-        self.scope.modules.qt_type(&PLACED, name)
+        let qt = self.scope.modules.qt_type(&PLACED, name)?;
+        // An import after Qt's that has the name too (the program's own
+        // module, the project's files) makes it that import's, as the
+        // loader takes the last: the name is Qt's only where the file's
+        // scope finds it so. Looking it up says the file names it, which
+        // asking alone does not. A name the scope keeps the file over is
+        // still Qt's: the object that writes it keeps the file itself.
+        let named = self.scope.modules.named_so_far();
+        let ty = self.scope.ty(name, 0, 0);
+        self.scope.modules.restore(named);
+        match ty {
+            Ok(Ty::Exact(_)) | Err(_) => Some(qt),
+            Ok(_) => None,
+        }
     }
 
     fn file_root(&self, name: &str) -> Option<rules::FileRoot> {
