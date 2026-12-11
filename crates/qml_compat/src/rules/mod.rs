@@ -178,7 +178,8 @@ pub(crate) trait File {
     /// [`unqualified`](Rule::unqualified).
     fn names_unqualified(&self, object: &LjosObject<'_>, names: &[&str]) -> bool;
     /// The type of Qt's (QtQuick, QtQuick.Layouts or the controls) `name`
-    /// names in the file.
+    /// names in the file; `None` where an import after Qt's has the name
+    /// too, and the type is that import's.
     fn qt_type(&self, name: &str) -> Option<&'static Type>;
     /// For a file of the project or an inline component, what its root
     /// binds, with what the roots it is built on bind; `None` for a type
