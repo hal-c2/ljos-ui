@@ -1222,6 +1222,21 @@ fn a_chooser_the_pass_cannot_read_keeps_the_file() {
             "the delegate of a `Repeater` is not one the pass can read",
         ),
         (
+            "Row { Repeater { model: 2; delegate: DelegateChooser { DelegateChoice { \
+             Repeater { model: 1; Item { width: 4; height: 4; y: 1 } } } } } }",
+            "the delegate of a `Repeater` is not one the pass can read",
+        ),
+        (
+            "Row { Repeater { model: 2; delegate: DelegateChooser { DelegateChoice { \
+             delegate: Repeater { model: 1; Item { width: 4; height: 4; y: 1 } } } } } }",
+            "the delegate of a `Repeater` is not one the pass can read",
+        ),
+        (
+            "Row { Repeater { model: 2; Repeater { model: 1; \
+             Item { width: 4; height: 4; y: 1 } } } }",
+            "the delegate of a `Repeater` is not one the pass can read",
+        ),
+        (
             "Column { Repeater { model: 2; delegate: elsewhere } }",
             "the delegate of a `Repeater` is not one the pass can read",
         ),
