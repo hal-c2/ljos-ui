@@ -341,6 +341,44 @@ Feature: Lowering a file that imports the program's own types
         }
         """
 
+    Scenario: A positioner places a native item and counts no native type that is no item
+      Given the file "Main.qml":
+        """qml
+        import QtQuick
+        import Studio.Kit
+
+        Grid {
+            columns: 2
+            rows: 1
+            spacing: 4
+            Swatch { width: 10; height: 10; label: "Sea" }
+            Swatch { width: 10; height: 10; label: "Sky" }
+            Tone { }
+        }
+        """
+      When the author runs "ljos migrate --write ."
+      Then the command prints:
+        """
+        lowered ./Main.qml (1 edits)
+        renamed ./Main.qml to Main.ljos; files outside . were not looked in
+        1 files, 1 lowered, 0 kept
+        """
+      And the file "Main.ljos" is:
+        """ljos
+        import Ljos.Ui
+        import Ljos.Layout
+        import Studio.Kit
+
+        Grid {
+            columns: 2
+            rows: 1
+            spacing: 4
+            Swatch { width: 10; height: 10; label: "Sea" }
+            Swatch { width: 10; height: 10; label: "Sky" }
+            Tone { }
+        }
+        """
+
   Rule: Of the imports that have a type's name, the last is the one it is
 
     Scenario: A type of the program's own module named as a Qt type is the program's when it is imported after QtQuick
