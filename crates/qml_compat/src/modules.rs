@@ -236,8 +236,10 @@ pub fn ljos_module_as_is(uri: &str) -> Option<&'static str> {
 /// of Qt's that [`ljos_module_as_is`] of `uri` does not have: with the
 /// import rewritten the name would be named by nothing, so the import stays
 /// (`QtMultimedia`'s `MediaRecorder`, which `Ljos.Media` has not built).
-/// With Qt's table the name is `uri`'s; without it, Qt's types are not all
-/// known, and a name no module of the table has is taken for one. What
+/// Where Qt's table describes `uri` the name is `uri`'s; where it does not
+/// (a build without the table, or a Qt installed without the add-on, as
+/// `QtWebSockets` and `QtSensors` are), Qt's types are not all known, and a
+/// name no module of the table has is taken for one. What
 /// else might name it (a file beside this one, a component of the file's
 /// own, a module the table does not describe) is the caller's to rule out.
 #[must_use]
@@ -253,7 +255,7 @@ pub fn ljos_module_lacks(uri: &str, name: &str) -> bool {
     if own(qt_types::native_types(uri)) || own(qt_types::written_types(uri)) {
         return true;
     }
-    !qt_types::has_qt_table()
+    qt_types::module(uri).is_none_or(|module| module.is_own)
         && !qt_types::modules().into_iter().any(|uri| {
             qt_types::module(uri).is_some_and(|module| module.type_named(name).is_some())
         })
