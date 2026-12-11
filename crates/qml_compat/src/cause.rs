@@ -48,6 +48,10 @@ pub enum Cause {
     MaterialMember {
         member: String,
     },
+    /// `Material.theme` set to a value that is not made of
+    /// `Material.Dark` and `Material.Light` (`Material.theme: app.theme`):
+    /// it may be `Material.System`, and Ljós's `dark` is a bool.
+    MaterialTheme,
     /// A member or key of Qt's attached `Material` read in a script, or a
     /// key a member of Ljós's theme has nothing like (`Material.System`):
     /// Ljós's theme has a `dark` and a `seed`, not Qt's keys.
@@ -611,6 +615,12 @@ impl fmt::Display for Cause {
             Cause::MaterialMember { member } => write!(
                 f,
                 "it sets `Material.{member}`, which {MATERIAL}'s theme has nothing like yet"
+            ),
+            Cause::MaterialTheme => write!(
+                f,
+                "it sets `Material.theme` to a value that is not `Material.Dark` or \
+                 `Material.Light`: it may be `Material.System`, which {MATERIAL}'s theme has \
+                 nothing like yet"
             ),
             Cause::MaterialRead { name } => write!(
                 f,
