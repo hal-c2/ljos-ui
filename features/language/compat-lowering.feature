@@ -575,8 +575,9 @@ Feature: Qt's QML lowered to Ljós's API
       When the author runs "ljos check net"
       Then the command exits with status 0
 
-    # A sensor's `reading` is typed as the base SensorReading for now
-    # (#1167), so reading its `x` keeps the scripts JavaScript.
+    # The accelerometer's `reading` is an AccelerometerReading, so its `x`
+    # checks; testing the reading itself as a `?:` condition is what keeps
+    # the scripts JavaScript, as typed scripts compare a value to null.
     @ljos-only @headless
     Scenario: QtSensors is lowered to Ljos.Sensors
       Given the file "sensors/Main.qml":
@@ -592,7 +593,7 @@ Feature: Qt's QML lowered to Ljós's API
       Then the command prints:
         """
         lowered sensors/Main.qml (2 edits)
-        scripts of sensors/Main.qml stay JavaScript: typed, ljos check finds 2
+        scripts of sensors/Main.qml stay JavaScript: typed, ljos check finds 1
         renamed sensors/Main.qml to Main.ljos; files outside . were not looked in
         1 files, 1 lowered, 0 kept
         """
