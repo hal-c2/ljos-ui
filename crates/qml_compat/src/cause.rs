@@ -454,6 +454,15 @@ pub enum Synchronized {
     /// `name` is a member Ljós renames, and the object it is of is not
     /// known.
     Unknown { name: String },
+    /// `sourceProperty` or `targetProperty` (`binding`) is a string written
+    /// with escapes (`"c\u006flor"`), which the pass does not read as the
+    /// name it is.
+    Escaped { binding: String },
+    /// A name is renamed by its object's type, but the synchronizer may be
+    /// given another object, whose type renames it otherwise or not at
+    /// all: it is the root of its file or of a component (`id` none), or
+    /// the file names its `id` other than where it gives it.
+    Reached { id: Option<String> },
 }
 
 /// Why what a delegate reads of its model's row keeps a file.
@@ -1190,6 +1199,18 @@ impl fmt::Display for Synchronized {
             Synchronized::Unknown { name } => write!(
                 f,
                 "a synchronizer's \"{name}\" names a member Ljós renames, on an object whose type is not known"
+            ),
+            Synchronized::Escaped { binding } => write!(
+                f,
+                "a synchronizer's `{binding}` is written with escapes, so the member it names is not read"
+            ),
+            Synchronized::Reached { id: None } => write!(
+                f,
+                "a synchronizer whose names Ljós renames is the root of a type, so who makes one may give it an object that names them otherwise"
+            ),
+            Synchronized::Reached { id: Some(id) } => write!(
+                f,
+                "a synchronizer whose names Ljós renames is named as `{id}` in the file, which may give it an object that names them otherwise"
             ),
         }
     }

@@ -708,25 +708,39 @@ impl Modules {
     }
 
     /// The Ljós module the lowered file imports that has the type `name`,
-    /// in the order the lowered file's imports would find it.
-    pub(crate) fn ljos_with(&self, name: &str, imports: impl Fn(Ljos) -> bool) -> Option<Ljos> {
-        [
-            Ljos::Ui,
-            Ljos::Core,
-            Ljos::Models,
-            Ljos::Layout,
-            Ljos::Controls,
-            Ljos::Media,
-            Ljos::Net,
-            Ljos::Sensors,
-            Ljos::Material,
-        ]
-        .into_iter()
-        .filter(|ljos| *ljos != Ljos::Core || self.imports_core(&imports))
-        .find(|ljos| {
-            self.ljos(*ljos)
-                .is_some_and(|m| m.type_named(name).is_some())
-        })
+    /// in the order the lowered file's imports would find it. `imports`
+    /// says which the file imports itself. `Ljos.Core` counts only once the
+    /// lowered file is known to import it ([`imports_core`](Self::imports_core));
+    /// `waits` is true when it alone has `name` but is not known to yet.
+    pub(crate) fn ljos_with(
+        &self,
+        name: &str,
+        imports: impl Fn(Ljos) -> bool,
+    ) -> (Option<Ljos>, bool) {
+        let first = |core: bool| {
+            [
+                Ljos::Ui,
+                Ljos::Core,
+                Ljos::Models,
+                Ljos::Layout,
+                Ljos::Controls,
+                Ljos::Media,
+                Ljos::Net,
+                Ljos::Sensors,
+                Ljos::Material,
+            ]
+            .into_iter()
+            .filter(|ljos| core || *ljos != Ljos::Core)
+            .find(|ljos| {
+                self.ljos(*ljos)
+                    .is_some_and(|m| m.type_named(name).is_some())
+            })
+        };
+        if self.imports_core(&imports) {
+            (first(true), false)
+        } else {
+            (first(false), first(true) == Some(Ljos::Core))
+        }
     }
 
     /// Whether the lowered file imports `Ljos.Core`: a Qt import lowers to
@@ -734,8 +748,10 @@ impl Modules {
     /// (`imports`), or it names one of Core's types. Every file is read
     /// with Core's types, but one that imports only `QtQuick` and names
     /// none of them has no `Ljos.Core` once lowered, so a file of the
-    /// project that Core has a type of the name of is still found.
-    fn imports_core(&self, imports: impl Fn(Ljos) -> bool) -> bool {
+    /// project that Core has a type of the name of is still found. What the
+    /// file names is known only once it is all read, so a name that only
+    /// Core has waits for then ([`Scope::core_waits`](crate::scope::Scope)).
+    pub(crate) fn imports_core(&self, imports: impl Fn(Ljos) -> bool) -> bool {
         self.lowered_to[Ljos::Core as usize] || imports(Ljos::Core) || self.is_named(Ljos::Core)
     }
 

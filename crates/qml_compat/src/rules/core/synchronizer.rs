@@ -3,7 +3,10 @@
 //! `targetObject`. It looks each up on its object by the name that object
 //! has, so where Ljós renames the member (`color` is a `Rectangle`'s
 //! `fill`) the string is renamed with it, as an animation's is
-//! ([`crate::rules::states::animation`]).
+//! ([`crate::rules::states::animation`]). The new name is right for the
+//! object written alone, so a synchronizer that may be given another (the
+//! root of a type, or one whose `id` the file names) keeps the file, as
+//! does a name written with escapes.
 
 use ljos_edit::Change;
 use ljos_syntax::ast::{LjosBindingValue, LjosMember, LjosObject};
@@ -32,7 +35,7 @@ impl Rule for SynchronizerRule {
         &self,
         object: &LjosObject<'_>,
         _on: Ty,
-        _a_root: bool,
+        a_root: bool,
         file: &dyn File,
     ) -> Result<Vec<Change>, Kept> {
         let binding = |name: &str| {
@@ -57,9 +60,19 @@ impl Rule for SynchronizerRule {
                     at: named.name.span.start as usize,
                 });
             };
-            // Between the quotes, as written: a name has no escapes.
+            // Between the quotes, as written. A name written with escapes
+            // (`"c\u006flor"`) is another text than the one it is.
             let at = text.span.start as usize + 1..text.span.end as usize - 1;
             let name = &file.source()[at.clone()];
+            if name.contains('\\') {
+                return Err(Kept {
+                    cause: Synchronized::Escaped {
+                        binding: property.to_owned(),
+                    }
+                    .into(),
+                    at: at.start,
+                });
+            }
             if !is_renamed_member(name) {
                 continue;
             }
@@ -79,10 +92,19 @@ impl Rule for SynchronizerRule {
                 at: at.start,
             };
             match file.member_of(name, ty) {
-                Rename::To(new) if new != name => changes.push(Change {
-                    range: at.clone(),
-                    replacement: new,
-                }),
+                Rename::To(new) if new != name => {
+                    // The new name is right for this object alone.
+                    if let Some(id) = reached(object, a_root, file.source()) {
+                        return Err(Kept {
+                            cause: Synchronized::Reached { id }.into(),
+                            at: at.start,
+                        });
+                    }
+                    changes.push(Change {
+                        range: at.clone(),
+                        replacement: new,
+                    });
+                }
                 Rename::To(_) | Rename::Keep => {}
                 Rename::No(cause) => {
                     return Err(Kept {
@@ -95,6 +117,27 @@ impl Rule for SynchronizerRule {
         }
         Ok(changes)
     }
+}
+
+/// How the synchronizer `object` may be given another object than the ones
+/// it is written with, where it may: as the root of a type (`Some(None)`),
+/// whose maker may set its objects, or through its `id`, named in `source`
+/// other than where it is given (`Some(Some(id))`), by a script, a
+/// `PropertyChanges` or an alias. The pass does not follow where those
+/// lead, so a name renamed for the object it is written with is kept.
+fn reached(object: &LjosObject<'_>, a_root: bool, source: &str) -> Option<Option<String>> {
+    if a_root {
+        return Some(None);
+    }
+    let id = crate::object_id(object)?;
+    let word = |c: char| c.is_alphanumeric() || c == '_' || c == '$';
+    let named = source
+        .match_indices(id)
+        .filter(|(at, _)| {
+            !source[..*at].ends_with(word) && !source[at + id.len()..].starts_with(word)
+        })
+        .count();
+    (named > 1).then(|| Some(id.to_owned()))
 }
 
 #[cfg(test)]

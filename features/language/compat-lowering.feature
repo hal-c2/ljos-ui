@@ -1122,6 +1122,38 @@ Feature: Qt's QML lowered to Ljós's API
         2 files, 0 lowered, 2 kept
         """
 
+    # A file that imports only QtQuick has `Ljos.Core` once lowered only if it names one of its
+    # types, which is known once the whole file is read: a `Timer` after the `Clock`, or a
+    # `Qt.darker(…)`, whose lowering Core has, bring it in all the same.
+    @ljos-only @headless
+    Scenario Outline: A type of the project whose name Ljos.Core has keeps a file that names Core after it
+      Given the file "clocks/Clock.qml":
+        """qml
+        import QtQuick
+        Item { property int hour: 0 }
+        """
+      And the file "clocks/Main.qml":
+        """qml
+        import QtQuick
+        Rectangle {
+          <before>
+          Clock { }
+          <after>
+        }
+        """
+      When the author runs "ljos migrate clocks"
+      Then the command prints:
+        """
+        kept clocks/Clock.qml:1:1: it is used by `Main.qml`, which is kept: `Clock` is a file of the project, and Ljos.Core, which the lowered file imports, has a `Clock` that would be found first
+        kept clocks/Main.qml:4:3: `Clock` is a file of the project, and Ljos.Core, which the lowered file imports, has a `Clock` that would be found first
+        2 files, 0 lowered, 2 kept
+        """
+
+      Examples:
+        | before                  | after                     |
+        | width: 10               | Timer { interval: 100 }   |
+        | color: Qt.darker("red") | width: 10                 |
+
   Rule: Ljós's own modules are Ljós's API already
 
     # A file of Ljós's API has nothing to lower. One that imports a module of Ljós's beside Qt's has
