@@ -498,7 +498,7 @@ impl Migrate {
                                 file.display()
                             );
                         }
-                        (QtImports::Aliased { why, at }, _) => {
+                        (QtImports::Aliased { why, at } | QtImports::FoundFirst { why, at }, _) => {
                             kept += 1;
                             let (line, column) = line_column(text, at);
                             outln!("kept {}:{line}:{column}: {why}", file.display());
