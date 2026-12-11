@@ -624,6 +624,16 @@ impl<'s> Scope<'s> {
             })
     }
 
+    /// The module of the program's own the file takes the type `name`
+    /// from, the last import that has it, with that type.
+    pub(crate) fn native_module(&self, name: &str) -> Option<(&str, Native)> {
+        let (at, ty) = self.native_type(name)?;
+        match &self.imports[at] {
+            Import::Native(uri) => Some((uri, ty)),
+            _ => None,
+        }
+    }
+
     /// What Ljós calls the type `name`, where that is Qt's and Ljós calls
     /// it otherwise: a type of the same name imported after QtQuick is
     /// not Qt's, and keeps its name.

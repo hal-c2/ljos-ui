@@ -163,6 +163,14 @@ impl FileRoot {
     }
 }
 
+/// A type of the program's own, as a rule sees it.
+pub(crate) struct NativeType {
+    /// The module the file imports it from.
+    pub(crate) module: String,
+    /// The toolkit type of Qt's it is built on, where the program says.
+    pub(crate) base: Option<&'static Type>,
+}
+
 /// What a rule may ask of the file the pass is lowering.
 pub(crate) trait File {
     /// The file's text.
@@ -185,6 +193,9 @@ pub(crate) trait File {
     /// style's `impl`) `name` is in the file, whose import stays as
     /// written.
     fn as_written(&self, name: &str) -> Option<&'static Type>;
+    /// The program's own type `name` is in the file, where the file's
+    /// scope finds it so.
+    fn native(&self, name: &str) -> Option<NativeType>;
     /// For a file of the project or an inline component, what its root
     /// binds, with what the roots it is built on bind; `None` for a type
     /// that is neither.

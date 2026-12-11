@@ -569,6 +569,12 @@ pub enum Layout {
         module: &'static str,
         qt: &'static str,
     },
+    /// An item of the program's own module whose size is not known.
+    NativeSize {
+        name: String,
+        module: String,
+        qt: &'static str,
+    },
     /// Children given through `children` or `data`.
     ChildrenThrough { qt: &'static str, through: String },
     /// A `Repeater`'s delegate the pass cannot read.
@@ -1112,6 +1118,11 @@ impl fmt::Display for Layout {
                 f,
                 "`{name}` is a type of `{module}`, which stays as written, whose size in a `{qt}` \
                  the pass does not know"
+            ),
+            Layout::NativeSize { name, module, qt } => write!(
+                f,
+                "`{name}` is a type of the program's own `{module}`, whose size in a `{qt}` the \
+                 pass does not know"
             ),
             Layout::ChildrenThrough { qt, through } => {
                 write!(f, "the children of a `{qt}` are given through `{through}`")

@@ -621,6 +621,16 @@ impl Arrange<'_, '_> {
             if ty.is_some_and(|t| !is_item(t)) {
                 continue;
             }
+            // The program's own type that is no item shows nothing either.
+            if ty.is_none()
+                && self
+                    .types
+                    .native(&name)
+                    .and_then(|native| native.base)
+                    .is_some_and(|base| !is_item(base))
+            {
+                continue;
+            }
             let own = bindings(child);
             let value = |n: &str| own.iter().find(|(m, _)| m == n).map(|(_, b)| &b.value);
             let mut maybe = match value("visible") {
@@ -1224,6 +1234,23 @@ impl Arrange<'_, '_> {
                 },
                 child.type_name.span.start as usize,
             ));
+        }
+        if let Some(native) = self.types.native(&name) {
+            // The program's own type is what its toolkit base is: one that
+            // is no item is not laid out, as Qt's `Timer` is not, and an
+            // item's size the program does not describe.
+            return match native.base {
+                Some(base) if !is_item(base) => Ok(false),
+                _ if self.shape.positions() => Ok(true),
+                _ => Err(self.keep(
+                    Layout::NativeSize {
+                        name,
+                        module: native.module,
+                        qt: self.shape.qt(),
+                    },
+                    child.type_name.span.start as usize,
+                )),
+            };
         }
         if self.shape.positions() {
             // A positioner places any item the same as Ljós's arrangement
