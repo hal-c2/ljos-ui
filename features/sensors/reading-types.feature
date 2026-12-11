@@ -22,7 +22,7 @@ Feature: Each sensor's reading has that sensor's reading type
     Given the file "Read.ljos":
       """ljos
       import Ljos.Ui
-      import QtSensors
+      import Ljos.Sensors
       <type> {
         property real value: reading.<property>
       }
@@ -47,7 +47,7 @@ Feature: Each sensor's reading has that sensor's reading type
     Given the file "Read.ljos":
       """ljos
       import Ljos.Ui
-      import QtSensors
+      import Ljos.Sensors
       Compass {
         property real value: reading.x
       }
@@ -65,7 +65,7 @@ Feature: Each sensor's reading has that sensor's reading type
     And the QML:
       """ljos
       import Ljos.Ui
-      import QtSensors
+      import Ljos.Sensors
       Accelerometer {
         objectName: "acc"; dataRate: 25; active: true
         property real y: reading.y
