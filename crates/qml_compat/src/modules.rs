@@ -103,7 +103,9 @@ pub(crate) enum Qt {
 }
 
 impl Qt {
-    const COUNT: usize = 18;
+    // Read off the last variant: two branches that each add one module
+    // and bump a written number merge to a count one short.
+    const COUNT: usize = Qt::Synchronizer as usize + 1;
 
     /// The Ljós module its types lower to.
     pub(crate) fn lowers_to(self) -> Ljos {
