@@ -453,6 +453,45 @@ fn a_synchronizer_whose_names_are_not_known_keeps_the_file() {
             "{source}"
         );
     }
+    // An object the synchronizer may be given that is not the one it is
+    // written with: through its id, or as the root of a type.
+    assert_eq!(
+        cause_of(
+            "import QtQuick\nimport Qt.labs.synchronizer\nRectangle {\n    id: root\n    property color other\n    Text { id: label }\n    Synchronizer { id: sync; sourceObject: root; sourceProperty: \"color\"; targetObject: root; targetProperty: \"other\" }\n    Component.onCompleted: sync.sourceObject = label\n}\n"
+        ),
+        Cause::Synchronized(Synchronized::Reached {
+            id: Some("sync".into())
+        })
+    );
+    assert_eq!(
+        cause_of(
+            "import QtQuick\nimport Qt.labs.synchronizer\nRectangle {\n    id: root\n    property color other\n    component Follow: Synchronizer { sourceObject: root; sourceProperty: \"color\"; targetObject: root; targetProperty: \"other\" }\n}\n"
+        ),
+        Cause::Synchronized(Synchronized::Reached { id: None })
+    );
+    // A name it keeps is right on any object.
+    lowered(
+        "import QtQuick\nimport Qt.labs.synchronizer\nItem {\n    id: root\n    property real other\n    Text { id: label }\n    Synchronizer { id: sync; sourceObject: root; sourceProperty: \"width\"; targetObject: root; targetProperty: \"other\" }\n    Component.onCompleted: sync.sourceObject = label\n}\n",
+    );
+    // A name written with escapes is another text than the one it is.
+    for (binding, source) in [
+        (
+            "sourceProperty",
+            "import QtQuick\nimport Qt.labs.synchronizer\nRectangle {\n    id: root\n    property color other\n    Synchronizer { sourceObject: root; sourceProperty: \"c\\u006flor\"; targetObject: root; targetProperty: \"other\" }\n}\n",
+        ),
+        (
+            "targetProperty",
+            "import QtQuick\nimport Qt.labs.synchronizer\nRectangle {\n    id: root\n    property color other\n    Synchronizer { sourceObject: root; sourceProperty: \"other\"; targetObject: root; targetProperty: \"c\\u006flor\" }\n}\n",
+        ),
+    ] {
+        assert_eq!(
+            cause_of(source),
+            Cause::Synchronized(Synchronized::Escaped {
+                binding: binding.into()
+            }),
+            "{source}"
+        );
+    }
 }
 
 /// A type of the project's whose name `Ljos.Core` has (`Task`) is found in
@@ -489,19 +528,28 @@ fn a_type_of_the_project_that_ljos_core_has_lowers_without_core() {
 }
 
 /// Naming one of `Ljos.Core`'s types brings `Ljos.Core` into the lowered
-/// file, and the project's `Clock` would be found in it first.
+/// file, and the project's `Clock` would be found in it first: before the
+/// `Timer` or after it, or where `Qt.darker(…)` brings Core in as the file
+/// settles.
 #[test]
 fn a_type_of_the_project_that_ljos_core_has_keeps_a_file_that_names_core() {
     let clocks = |name: &str| (name == "Clock").then(|| root_of("Item", &[]));
-    match lower("import QtQuick\nItem { Timer { } Clock { } }\n", &clocks) {
-        Outcome::Kept(kept) => assert_eq!(
-            kept.cause,
-            Cause::FoundFirst {
-                name: "Clock".into(),
-                is: Some(Owner::Project),
-                module: CORE
-            }
-        ),
-        other => panic!("lowered: {other:?}"),
+    for source in [
+        "import QtQuick\nItem { Timer { } Clock { } }\n",
+        "import QtQuick\nItem { Clock { } Timer { } }\n",
+        "import QtQuick\nRectangle { color: Qt.darker(\"red\"); Clock { } }\n",
+    ] {
+        match lower(source, &clocks) {
+            Outcome::Kept(kept) => assert_eq!(
+                kept.cause,
+                Cause::FoundFirst {
+                    name: "Clock".into(),
+                    is: Some(Owner::Project),
+                    module: CORE
+                },
+                "{source}"
+            ),
+            other => panic!("lowered {source}: {other:?}"),
+        }
     }
 }

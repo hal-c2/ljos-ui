@@ -1058,6 +1058,8 @@ impl<'s> Pass<'s> {
         if settled.core {
             self.scope.modules.names(Ljos::Core);
         }
+        // Only now is it known whether the lowered file imports Ljos.Core.
+        self.scope.core_waits()?;
         // On the import's line, so every line stays where it was. Each Qt
         // import takes the line of the Ljós module it lowers to, or is
         // emptied ([`modules::lines`]). The `shared` line has the pragma
@@ -3827,7 +3829,11 @@ impl<'a> Visit<'a> for Script<'_, '_> {
                 .attached_layout(name, it.span.start as usize)
             {
                 self.keep(kept.cause, it.span.start);
-            } else if self.pass.scope.ljos_module_with(name).is_some()
+            } else if self
+                .pass
+                .scope
+                .ljos_module_with(name, it.span.start as usize)
+                .is_some()
                 && let Err(kept) = self.pass.named_type(name, it.span.start as usize, 0)
             {
                 // A name the Qt imports lack, read in a script, is the
