@@ -221,6 +221,7 @@ const RULES: &[&dyn Rule] = &[
     &states::changes::CHANGES,
     &states::animation::ANIMATION,
     &core::connections::CONNECTIONS,
+    &core::synchronizer::SYNCHRONIZER,
 ];
 
 /// The rules of what the pass knows as `on`: the one that owns it, then

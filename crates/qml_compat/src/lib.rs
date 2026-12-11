@@ -63,6 +63,7 @@ use scope::{Base, Home, PLACED};
 pub use cause::Xhr;
 pub use cause::{
     Aliased, Animated, Cause, Differs, Font, Hider, Layout, Loader, Message, Owner, Row,
+    Synchronized,
 };
 pub use group::{Alone, References, group, references};
 pub use lowering::{Changed, Held, Lowering, Project, ProjectScript, ScriptEdit, rows_path};
