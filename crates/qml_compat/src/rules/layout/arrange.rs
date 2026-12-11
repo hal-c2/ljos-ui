@@ -1290,6 +1290,11 @@ impl Arrange<'_, '_> {
                 })
                 .ok_or_else(kept)?,
         };
+        // What a `Repeater` given as the delegate makes is its own child, not
+        // one the pass reads here.
+        if self.is_qt(delegate, "Repeater") {
+            return Err(kept());
+        }
         if !self.is_qt(delegate, "DelegateChooser") {
             return Ok((vec![delegate], false));
         }
@@ -1301,7 +1306,8 @@ impl Arrange<'_, '_> {
     /// Puts in `choices` what each choice of `chooser` makes. A choice
     /// whose delegate is itself a `DelegateChooser` makes one of that
     /// chooser's choices, so those are read in its place. Errs where a
-    /// choice, or a chooser with none, is not one the pass reads.
+    /// choice, or a chooser with none, is not one the pass reads: one that
+    /// makes a `Repeater` is not, since what that makes is not read here.
     fn choices<'o, 'a>(
         &self,
         chooser: &'o LjosObject<'a>,
@@ -1314,6 +1320,10 @@ impl Arrange<'_, '_> {
                     Some(Delegate::Written(made)) if self.is_qt(choice, "DelegateChoice") => {
                         if self.is_qt(made, "DelegateChooser") {
                             self.choices(made, choices)?;
+                        } else if self.is_qt(made, "Repeater") {
+                            // What a `Repeater` written as the choice makes
+                            // is its own child, not one the pass reads here.
+                            return Err(());
                         } else {
                             choices.push(made);
                         }
