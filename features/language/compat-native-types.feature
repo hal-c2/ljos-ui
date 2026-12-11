@@ -348,6 +348,28 @@ Feature: Lowering a file that imports the program's own types
         }
         """
 
+    Scenario: A child of a positioner whose type the program's module shadows is placed as the program's type
+      Given the file "own/ljostypes.json":
+        """json
+        {"format": 2, "modules": [{"uri": "Studio.Choose", "versions": ["1.0"], "types": [
+          {"name": "DelegateChooser", "since": "1.0", "base": "Item", "baseModule": "QtQuick",
+           "creatable": true, "defaultProperty": null, "attached": null, "signals": [], "methods": [],
+           "properties": []}]}]}
+        """
+      And the file "own/Main.qml":
+        """qml
+        import QtQuick
+        import Studio.Choose
+
+        Row { DelegateChooser { width: 10; height: 10; y: 4 } }
+        """
+      When the author runs "ljos migrate own"
+      Then the command prints:
+        """
+        kept own/Main.qml:4:48: Qt's `Row` leaves a child's `y` to it, and Ljós's sets it
+        1 files, 0 lowered, 1 kept
+        """
+
   Rule: A lowered run reads the description the checker reads
 
     Scenario: `ljos run --compat lower` lowers a file that imports the program's own module
