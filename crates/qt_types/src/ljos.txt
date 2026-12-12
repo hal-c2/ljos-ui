@@ -18072,7 +18072,7 @@ module QtSensors
 		signal skipDuplicatesChanged
 		signal typeChanged
 		signal sensorError error:int
-		method start
+		method start returns:bool
 		method stop
 	type QtSensors.SensorReading SensorReading
 		prototype QtQml.QtObject named

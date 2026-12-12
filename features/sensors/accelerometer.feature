@@ -216,3 +216,24 @@ Feature: An accelerometer, read from the system
     When the accelerometer reads 1, 2, 3
     Then the property "connectedToBackend" of "acc" is true
     And the property "y" of "acc" is 2
+
+  # Qt documents start() as returning whether the sensor started, so a
+  # typed script keeps it in a bool, as a JavaScript one does (#1090).
+  @headless
+  Scenario: A typed file keeps what start() says in a bool
+    Given the file "Main.ljos":
+      """ljos
+      import Ljos.Ui
+      import Ljos.Sensors
+      Text {
+        id: root
+        property bool started: false
+        text: started ? "started" : "not started"
+        Accelerometer {
+          id: acc
+          Component.onCompleted: root.started = start()
+        }
+      }
+      """
+    When the author runs "ljos check ."
+    Then the command exits with status 0

@@ -408,8 +408,8 @@ impl Sensor {
     fn sensor_error(error: i32);
 
     #[ljos(invokable)]
-    fn start(cx: &Cx) -> Result<Value, EngineError> {
-        Ok(Value::from(start(cx.engine, cx.this)))
+    fn start(cx: &Cx) -> Result<bool, EngineError> {
+        Ok(start(cx.engine, cx.this))
     }
 
     #[ljos(invokable)]
