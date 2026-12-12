@@ -282,6 +282,23 @@ Feature: An item's appearance
         """
 
     @headless
+    Scenario: The check names Appearance under the name Material is imported as
+      Given the file "Card.ljos":
+        """ljos
+        import Ljos.Ui
+        import Ljos.Controls.Material as M
+        M.Pane {
+          M.Material.dark: true
+        }
+        """
+      When the files are checked
+      Then the check reports:
+        """
+        Card.ljos:4:3: warning: `M.Material.dark` is `M.Appearance.dark` now, which every look of Ljos.Controls has: write that; `M.Material.dark` goes in a later release [renamed-member]
+        1 files, 0 errors, 1 warnings
+        """
+
+    @headless
     Scenario: A file that writes Appearance has nothing to report
       Given the file "Card.ljos":
         """ljos
