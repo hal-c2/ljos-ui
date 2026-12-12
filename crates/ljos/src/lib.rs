@@ -216,6 +216,9 @@ mod oracle {
     //! own so that a set's `compiler` module links it alone.
     pub use ljos_oracle::*;
 }
+#[cfg(feature = "dev")]
+#[cfg(not(target_arch = "wasm32"))]
+mod dev_sources;
 /// Hot reload in a development build (the `dev` feature): what
 /// [`Setup::watch`](crate::Setup) and its kin tell
 /// [`Setup::on_reload`](crate::Setup), and the type oracles
