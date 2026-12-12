@@ -4,7 +4,7 @@
 use cucumber::{then, when};
 use regex::Regex;
 
-use crate::backend::{BackendError, LogLevel};
+use crate::backend::{BackendError, LogEntry, LogLevel};
 use crate::value;
 use crate::world::LjosWorld;
 
@@ -139,13 +139,46 @@ fn property_is(
     expected: String,
 ) -> StepResult {
     let expected = value::parse(&expected)?;
-    expect_value(w, &object, &property, |actual| {
-        if value::same(&expected, actual) {
-            Ok(())
-        } else {
-            Err(format!("expected {expected}, found {actual}"))
+    // A value that is not what a scenario waited for is often the end of
+    // something the scene logged on the way (a page Chromium answered, a
+    // binding that broke): the log's last lines go with the failure, so a
+    // failure seen once carries its cause and is not rerun to find it.
+    w.each(|b| {
+        let actual = b.get(&object, &property)?;
+        if value::same(&expected, &actual) {
+            return Ok(());
         }
+        let log = b.log().unwrap_or_default();
+        Err(BackendError::Failed(format!(
+            "property {property:?} of {object:?}: expected {expected}, found {actual}{}",
+            log_tail(&log)
+        )))
     })
+}
+
+/// How many of the log's last lines a failed property step shows.
+const LOG_TAIL: usize = 40;
+
+/// The log's last [`LOG_TAIL`] lines, after a line saying how many there
+/// are; nothing for an empty log.
+fn log_tail(log: &[LogEntry]) -> String {
+    if log.is_empty() {
+        return String::new();
+    }
+    let shown = &log[log.len().saturating_sub(LOG_TAIL)..];
+    let mut text = if shown.len() == log.len() {
+        "; log was:".to_owned()
+    } else {
+        format!(
+            "; the log's last {} of {} lines were:",
+            shown.len(),
+            log.len()
+        )
+    };
+    for e in shown {
+        text.push_str(&format!("\n  {}: {}", e.level, e.message));
+    }
+    text
 }
 
 #[then(regex = r#"^the property "([^"]+)" of "([^"]+)" is not (.+)$"#)]
@@ -376,4 +409,39 @@ fn method_called_often(
     times: u32,
 ) -> StepResult {
     w.each(|b| (0..times).try_for_each(|_| b.call(&object, &method, &[]).map(drop)))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{LOG_TAIL, LogEntry, LogLevel, log_tail};
+
+    fn entry(n: usize) -> LogEntry {
+        LogEntry {
+            level: LogLevel::Info,
+            message: format!("line {n}"),
+        }
+    }
+
+    #[test]
+    fn a_failed_property_step_shows_a_short_log_whole() {
+        let log = [entry(1), entry(2)];
+        assert_eq!(log_tail(&log), "; log was:\n  info: line 1\n  info: line 2");
+        assert_eq!(log_tail(&[]), "");
+    }
+
+    #[test]
+    fn a_failed_property_step_shows_a_long_log_s_last_lines() {
+        let log: Vec<LogEntry> = (0..LOG_TAIL + 5).map(entry).collect();
+        let tail = log_tail(&log);
+        assert!(tail.starts_with(&format!(
+            "; the log's last {LOG_TAIL} of {} lines were:",
+            LOG_TAIL + 5
+        )));
+        assert!(!tail.contains("line 4\n"), "{tail}");
+        assert!(
+            tail.ends_with(&format!("info: line {}", LOG_TAIL + 4)),
+            "{tail}"
+        );
+        assert_eq!(tail.lines().count(), LOG_TAIL + 1);
+    }
 }
