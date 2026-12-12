@@ -1,0 +1,303 @@
+# Sources:
+#   docs/DIALECT.md §4.16 (a file changes look by its import alone)
+#   https://github.com/hal-c2/ljos-ui/issues/1260 (the design: one Appearance, each look an adapter)
+#   m3.material.io/styles/color/roles (the tones of the seed #6750a4)
+
+# What an app asks of a subtree is the same in every look: light or
+# dark, an accent, more contrast, a ground and the colour on it. That is
+# `Appearance` of `Ljos.Design`, which every `Ljos.Controls*` module has
+# too, and each look draws it its own way.
+@ljos-only
+Feature: An item's appearance
+
+  # The tones are MaterialTheme's for the seed #6750a4: on-surface is
+  # #1c1b1f in the light theme and #e4e1e7 in the dark one.
+  Rule: An appearance set on an item is the appearance of what is in it
+
+    Scenario: A dark pane in a light window draws what is in it dark
+      Given the QML:
+        """ljos
+        import Ljos.Ui
+        import Ljos.Core
+        import Ljos.Controls.Material
+        Item {
+          Component.onCompleted: { MaterialTheme.dark = false; MaterialTheme.seed = "#6750a4" }
+          Label { objectName: "outside"; text: "Ag" }
+          Pane {
+            Appearance.dark: true
+            Label { objectName: "inside"; text: "Ag" }
+          }
+        }
+        """
+      Then the property "color" of "outside" is "#1c1b1f"
+      And the property "color" of "inside" is "#e4e1e7"
+
+    Scenario: What is in an item reads the appearance it is in
+      Given the system setting "color scheme" is "light"
+      And the QML:
+        """ljos
+        import Ljos.Ui
+        import Ljos.Controls.Material
+        Item {
+          Item { objectName: "outside"; property bool dark: Appearance.dark }
+          Pane {
+            Appearance.dark: true
+            Item { objectName: "inside"; property bool dark: Appearance.dark }
+          }
+        }
+        """
+      Then the property "dark" of "outside" is false
+      And the property "dark" of "inside" is true
+
+    Scenario: An appearance an item changes reaches what is in it
+      Given the QML:
+        """ljos
+        import Ljos.Ui
+        import Ljos.Core
+        import Ljos.Controls.Material
+        Item {
+          id: root
+          objectName: "root"
+          property bool night: false
+          Component.onCompleted: { MaterialTheme.dark = false; MaterialTheme.seed = "#6750a4" }
+          Pane {
+            Appearance.dark: root.night
+            Pane { Label { objectName: "inside"; text: "Ag" } }
+          }
+        }
+        """
+      Then the property "color" of "inside" is "#1c1b1f"
+      When the property "night" of "root" is set to true
+      Then the property "color" of "inside" is "#e4e1e7"
+
+    # A look draws what no item sets as its window's scheme does, which
+    # follows Ljos.Design's Colors unless the app sets it.
+    Scenario: What no item sets is the look's window scheme's, and follows it
+      Given the QML:
+        """ljos
+        import Ljos.Ui
+        import Ljos.Core
+        import Ljos.Controls.Material
+        Item {
+          id: root
+          objectName: "root"
+          property bool night: false
+          onNightChanged: MaterialTheme.dark = night
+          Component.onCompleted: { MaterialTheme.dark = false; MaterialTheme.seed = "#6750a4" }
+          Label { objectName: "outside"; text: "Ag" }
+          Pane {
+            Appearance.accent: "#6750a4"
+            Label { objectName: "inside"; text: "Ag" }
+          }
+        }
+        """
+      When the property "night" of "root" is set to true
+      Then the property "color" of "outside" is "#e4e1e7"
+      And the property "color" of "inside" is "#e4e1e7"
+
+    Scenario: An accent set on an item derives its colours again from that accent
+      Given the QML:
+        """ljos
+        import Ljos.Ui
+        import Ljos.Core
+        import Ljos.Controls.Material
+        Item {
+          Component.onCompleted: { MaterialTheme.dark = false; MaterialTheme.seed = "#6750a4" }
+          Item { objectName: "outside"; property color primary: Material.scheme.primary }
+          Pane {
+            Appearance.accent: "#009688"
+            Item { objectName: "inside"; property color primary: Material.scheme.primary }
+          }
+        }
+        """
+      Then the property "primary" of "outside" is "#6750a4"
+      And the property "primary" of "inside" is "#006a60"
+
+    Scenario: A dark item in a dark one may be light again
+      Given the QML:
+        """ljos
+        import Ljos.Ui
+        import Ljos.Core
+        import Ljos.Controls.Material
+        Item {
+          Component.onCompleted: { MaterialTheme.dark = false; MaterialTheme.seed = "#6750a4" }
+          Pane {
+            Appearance.dark: true
+            Pane {
+              Appearance.dark: false
+              Label { objectName: "inside"; text: "Ag" }
+            }
+          }
+        }
+        """
+      Then the property "color" of "inside" is "#1c1b1f"
+
+    Scenario: A colour an item sets is the colour of what is in it, however dark
+      Given the QML:
+        """ljos
+        import Ljos.Ui
+        import Ljos.Core
+        import Ljos.Controls.Material
+        Item {
+          Component.onCompleted: { MaterialTheme.dark = false; MaterialTheme.seed = "#6750a4" }
+          Pane {
+            Appearance.onSurface: "#234567"
+            Label { objectName: "light"; text: "Ag" }
+            Pane {
+              Appearance.dark: true
+              Label { objectName: "dark"; text: "Ag" }
+            }
+          }
+        }
+        """
+      Then the property "color" of "light" is "#234567"
+      And the property "color" of "dark" is "#234567"
+
+    Scenario: A colour no item above sets any longer is derived again
+      Given the QML:
+        """ljos
+        import Ljos.Ui
+        import Ljos.Core
+        import Ljos.Controls.Material
+        Item {
+          id: root
+          objectName: "root"
+          property bool moved: false
+          onMovedChanged: inner.parent = elsewhere
+          Component.onCompleted: { MaterialTheme.dark = false; MaterialTheme.seed = "#6750a4" }
+          Item { id: elsewhere }
+          Pane {
+            Appearance.onSurface: "#234567"
+            Pane {
+              id: inner
+              Appearance.dark: true
+              Label { objectName: "dark"; text: "Ag" }
+            }
+          }
+        }
+        """
+      Then the property "color" of "dark" is "#234567"
+      When the property "moved" of "root" is set to true
+      Then the property "color" of "dark" is "#e4e1e7"
+
+  Rule: A component of no look reads the appearance it is in
+
+    Scenario: A component that imports only Ljos.Design picks by the appearance around it
+      Given the system setting "color scheme" is "light"
+      And the file "Logo.ljos":
+        """ljos
+        import Ljos.Ui
+        import Ljos.Design
+        Item {
+          property string picked: Appearance.dark ? "dark" : "light"
+          property bool contrast: Appearance.highContrast
+        }
+        """
+      And the QML:
+        """ljos
+        import Ljos.Ui
+        import Ljos.Design
+        Item {
+          Logo { objectName: "plain" }
+          Item {
+            Appearance.dark: true
+            Logo { objectName: "night" }
+          }
+          Item {
+            Appearance.highContrast: true
+            Logo { objectName: "contrast" }
+          }
+        }
+        """
+      Then the property "picked" of "plain" is "light"
+      And the property "contrast" of "plain" is false
+      And the property "picked" of "night" is "dark"
+      And the property "picked" of "contrast" is "light"
+      And the property "contrast" of "contrast" is true
+
+    Scenario: What no item sets follows the platform's colour scheme
+      Given the system setting "color scheme" is "light"
+      And the QML:
+        """ljos
+        import Ljos.Ui
+        import Ljos.Design
+        Item {
+          Item { objectName: "plain"; property bool dark: Appearance.dark }
+          Item {
+            Appearance.accent: "#009688"
+            Item { objectName: "tinted"; property bool dark: Appearance.dark }
+          }
+        }
+        """
+      When the system setting "color scheme" changes to "dark"
+      Then the property "dark" of "plain" is true
+      And the property "dark" of "tinted" is true
+
+  # `Material.dark`, `.seed`, `.surface` and `.onSurface` were Material's
+  # before every look had them; they stay a release as Appearance's.
+  Rule: Material's members that every look has now are Appearance's
+
+    Scenario: Material.dark still makes what is in an item dark
+      Given the QML:
+        """ljos
+        import Ljos.Ui
+        import Ljos.Core
+        import Ljos.Controls.Material
+        Item {
+          Component.onCompleted: { MaterialTheme.dark = false; MaterialTheme.seed = "#6750a4" }
+          Pane {
+            Material.dark: true
+            Item { objectName: "inside"; property bool dark: Appearance.dark }
+            Label { objectName: "label"; text: "Ag" }
+          }
+        }
+        """
+      Then the property "dark" of "inside" is true
+      And the property "color" of "label" is "#e4e1e7"
+
+    @headless
+    Scenario: The check names Appearance's member for each of Material's
+      Given the file "Card.ljos":
+        """ljos
+        import Ljos.Ui
+        import Ljos.Controls.Material
+        Pane {
+          Material.dark: true
+          Material.seed: "#6750a4"
+          Material.surface: "#fef7ff"
+          Material.onSurface: "#1d1b20"
+          Material.surfaceContainer: "#f3edf7"
+          Material.elevation: 2
+          Label { text: "Ag" }
+        }
+        """
+      When the files are checked
+      Then the check reports:
+        """
+        Card.ljos:4:3: warning: `Material.dark` is `Appearance.dark` now, which every look of Ljos.Controls has: write that; `Material.dark` goes in a later release [renamed-member]
+        Card.ljos:5:3: warning: `Material.seed` is `Appearance.accent` now, which every look of Ljos.Controls has: write that; `Material.seed` goes in a later release [renamed-member]
+        Card.ljos:6:3: warning: `Material.surface` is `Appearance.surface` now, which every look of Ljos.Controls has: write that; `Material.surface` goes in a later release [renamed-member]
+        Card.ljos:7:3: warning: `Material.onSurface` is `Appearance.onSurface` now, which every look of Ljos.Controls has: write that; `Material.onSurface` goes in a later release [renamed-member]
+        1 files, 0 errors, 4 warnings
+        """
+
+    @headless
+    Scenario: A file that writes Appearance has nothing to report
+      Given the file "Card.ljos":
+        """ljos
+        import Ljos.Ui
+        import Ljos.Controls.Material
+        Pane {
+          Appearance.dark: true
+          Appearance.accent: "#6750a4"
+          Appearance.highContrast: false
+          Material.surfaceContainer: "#f3edf7"
+          Material.elevation: 2
+          Label { text: "Ag" }
+        }
+        """
+      When the files are checked
+      Then the check reports:
+        """
+        1 files, 0 errors, 0 warnings
+        """
