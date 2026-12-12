@@ -8,10 +8,10 @@ pub(super) const AREA: Area = Area {
     members: &[],
 };
 
-/// Qt's attached `Material`, lowered to the theme an item sets in
-/// `Ljos.Controls.Material` for itself and what is in it (docs/DIALECT.md
-/// §4.16). Ljós's theme is made from a seed colour and a light or dark
-/// scheme, so Qt's keys become a `bool` and a colour.
+/// Qt's attached `Material`, lowered to the appearance an item sets for
+/// itself and what is in it (`Appearance`, docs/DIALECT.md §4.16), and
+/// what is Material's alone in `Ljos.Controls.Material`. Ljós's light or
+/// dark is a `bool` and its accent a colour, so Qt's keys become those.
 pub(crate) mod material {
     /// What a member of Ljós's theme holds, and so what Qt's keys in its
     /// value are written as.
@@ -24,17 +24,20 @@ pub(crate) mod material {
         Colour,
     }
 
-    /// Qt's member, Ljós's that takes its place, and what that holds.
+    /// Qt's member, the attached type and member of Ljós's that take its
+    /// place, and what that holds. Light or dark, the accent and the
+    /// ground and the colour on it are `Appearance`'s, which every look
+    /// has (#1260); what is Material's alone stays `Material`'s.
     /// DECISION: `primary`, which Qt paints bars with, is the container
     /// colour Ljós's bars are drawn in; `foreground` and `background` are
-    /// the scheme's text and surface. `elevation`, `roundedScale`,
+    /// the text and the ground. `elevation`, `roundedScale`,
     /// `containerStyle` and the rest keep the file.
-    const MEMBERS: &[(&str, &str, Holds)] = &[
-        ("theme", "dark", Holds::Dark),
-        ("accent", "seed", Holds::Colour),
-        ("foreground", "onSurface", Holds::Colour),
-        ("background", "surface", Holds::Colour),
-        ("primary", "surfaceContainer", Holds::Colour),
+    const MEMBERS: &[(&str, &str, &str, Holds)] = &[
+        ("theme", "Appearance", "dark", Holds::Dark),
+        ("accent", "Appearance", "accent", Holds::Colour),
+        ("foreground", "Appearance", "onSurface", Holds::Colour),
+        ("background", "Appearance", "surface", Holds::Colour),
+        ("primary", "Material", "surfaceContainer", Holds::Colour),
     ];
 
     /// Qt's colour keys, each as the 500 shade of Material Design's palette
@@ -61,13 +64,13 @@ pub(crate) mod material {
         ("BlueGrey", "#607d8b"),
     ];
 
-    /// The member of Ljós's theme Qt's attached `member` is, and what it
-    /// holds.
-    pub(crate) fn member(member: &str) -> Option<(&'static str, Holds)> {
+    /// The attached type and member of Ljós's Qt's attached `member` is,
+    /// and what it holds.
+    pub(crate) fn member(member: &str) -> Option<(&'static str, &'static str, Holds)> {
         MEMBERS
             .iter()
-            .find(|(qt, _, _)| *qt == member)
-            .map(|(_, ljos, holds)| (*ljos, *holds))
+            .find(|(qt, _, _, _)| *qt == member)
+            .map(|(_, attacher, ljos, holds)| (*attacher, *ljos, *holds))
     }
 
     /// What Qt's key `Material.<key>` is written as in the value of a

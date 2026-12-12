@@ -401,20 +401,21 @@ fn a_file_of_the_project_built_on_a_control_keeps_its_final_members() {
 }
 
 /// Qt's Material style by name is Ljós's Material controls, and its
-/// attached theme the one an item sets for what is in it (#1216).
+/// attached theme the appearance an item sets for what is in it (#1216,
+/// #1260).
 #[test]
 fn the_material_style_by_name_is_ljos_s_material() {
     assert_eq!(
         lowered(
             "import QtQuick\nimport QtQuick.Controls.Material\nPane {\n  Material.theme: Material.Dark\n  Material.accent: Material.Teal\n  Button { text: \"Go\"; highlighted: true }\n}\n"
         ),
-        "pragma Scripts: JavaScript; import Ljos.Ui\nimport Ljos.Controls.Material\nPane {\n  Material.dark: true\n  Material.seed: \"#009688\"\n  Button { text: \"Go\"; primary: true }\n}\n"
+        "pragma Scripts: JavaScript; import Ljos.Ui\nimport Ljos.Controls.Material\nPane {\n  Appearance.dark: true\n  Appearance.accent: \"#009688\"\n  Button { text: \"Go\"; primary: true }\n}\n"
     );
     assert_eq!(
         lowered(
             "import QtQuick\nimport QtQuick.Controls.Material\nPane {\n  property bool night\n  Material.theme: night ? Material.Dark : Material.Light\n  Material.primary: \"#123456\"\n  Material.foreground: \"#234567\"\n  Material.background: Material.BlueGrey\n}\n"
         ),
-        "pragma Scripts: JavaScript; import Ljos.Ui\nimport Ljos.Controls.Material\nPane {\n  property bool night\n  Material.dark: night ? true : false\n  Material.surfaceContainer: \"#123456\"\n  Material.onSurface: \"#234567\"\n  Material.surface: \"#607d8b\"\n}\n"
+        "pragma Scripts: JavaScript; import Ljos.Ui\nimport Ljos.Controls.Material\nPane {\n  property bool night\n  Appearance.dark: night ? true : false\n  Material.surfaceContainer: \"#123456\"\n  Appearance.onSurface: \"#234567\"\n  Appearance.surface: \"#607d8b\"\n}\n"
     );
 }
 
