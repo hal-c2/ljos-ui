@@ -17,13 +17,14 @@ ljos_runtime = { path = "../ljos_runtime" }
 ljos_text = { path = "../ljos_text", default-features = false }
 egui.workspace = true
 thiserror.workspace = true
-# Only with `wgpu` (backdrop materials) or `quick3d` (a 3D view), drawn
+# Only with `wgpu` (backdrop materials, shader effects) or `quick3d` (a 3D view), drawn
 # on egui-wgpu's device. The version ljos_shell draws with.
 egui-wgpu = { version = "0.37.0", optional = true }
 ljos_3d = { path = "../ljos_3d", optional = true }
 
 [features]
-# Backdrop materials on egui-wgpu's device (src/backdrop_wgpu.rs).
+# Backdrop materials and shader effects on egui-wgpu's device
+# (src/backdrop_wgpu.rs, src/shader_wgpu.rs).
 wgpu = ["dep:egui-wgpu"]
 quick3d = ["wgpu", "dep:ljos_3d"]
 
@@ -34,6 +35,8 @@ egui_kittest = { workspace = true, features = ["wgpu"] }
 # wraps.
 accesskit_consumer = "0.39.1"
 png.workspace = true
+# tests/it/shader.rs compiles its programs.
+ljos_shader = { path = "../ljos_shader", features = ["compile"] }
 # tests/it/scripts.rs compiles a QML string; the crate never links the parser.
 ljos_compiler = { path = "../ljos_compiler" }
 ljos_front = { path = "../ljos_front" }

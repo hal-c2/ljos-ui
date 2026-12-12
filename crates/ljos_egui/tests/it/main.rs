@@ -11,6 +11,8 @@ mod painter_change;
 #[cfg(feature = "quick3d")]
 mod scene3d;
 mod scripts;
+#[cfg(feature = "wgpu")]
+mod shader;
 mod text;
 mod trim;
 mod view;
