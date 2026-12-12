@@ -189,3 +189,44 @@ Feature: A shader file is a type of Ljós's API
         Main.ljos:4:11: warning: `tme` is not a property of `Ripple`; did you mean `time`? [unknown-property]
         1 files, 0 errors, 1 warnings
         """
+
+  @headless
+  Rule: A test reads the shaders its files import, beside them or above the tests
+
+    Scenario Outline: A test's shader item has the uniforms of the shader at "<path>"
+      Given the file "tests/here.frag":
+        """
+        #version 440
+        layout(location = 0) out vec4 fragColor;
+        layout(std140, binding = 0) uniform buf {
+            mat4 qt_Matrix;
+            float qt_Opacity;
+            float amount;
+        };
+        void main() { fragColor = vec4(amount) * qt_Opacity; }
+        """
+      And the file "tests/tst_tint.ljos":
+        """ljos
+        import Ljos.Ui
+        import QtTest
+        import "<path>" as Tint
+        Item {
+          width: 40; height: 40
+          Tint { id: fx; width: 40; height: 40; amount: 0.5 }
+          TestCase {
+            name: "Tint"
+            function test_amount() { compare(fx.amount, 0.5) }
+          }
+        }
+        """
+      When the tests in "tests" are run
+      Then the test report has the lines:
+        """
+        PASS   : Tint::test_amount()
+        """
+      And the test run exits with status 0
+
+      Examples:
+        | path         |
+        | here.frag    |
+        | ../tint.frag |
