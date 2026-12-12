@@ -2971,10 +2971,12 @@ impl<V: Clone + 'static> Graph<V> {
     }
 
     /// [`Graph::provenance`] as a tracked read: what reads it runs again
-    /// when that changes (it stops being [`Provenance::Default`] or becomes
-    /// it again, say), whether or not the value changes with that. For a default
-    /// that means something else than the same value given on purpose (a
-    /// margin that follows another until it is set).
+    /// when who gave the property its value changes (it stops being
+    /// [`Provenance::Default`] or becomes it again, say), whether or not the
+    /// value changes with that. For a default that means something else
+    /// than the same value given on purpose (a margin that follows another
+    /// until it is set). A value and a binding are both the author's, so
+    /// one given in place of the other is no news.
     pub fn provenance_tracked(&self, n: NodeId) -> Option<Provenance> {
         let p = self.provenance(n)?;
         let mut g = self.inner.borrow_mut();
@@ -4731,17 +4733,17 @@ impl<V: Clone + 'static> Inner<V> {
 
     /// After a change of the active layer: tells the observers of a
     /// property that was asked about ([`Graph::provenance_tracked`]) that
-    /// it is given otherwise than it `was`: set where it was not, or the
-    /// other way round, and also the toolkit's value now the author's
-    /// (`Host` to `Assigned`), which a reader may tell apart though the
-    /// value is the same. A change of the value has told them already;
-    /// telling twice costs nothing.
+    /// another than the one who gave it what it `was` gives it now: set
+    /// where it was not, or the other way round, and also the toolkit's
+    /// value now the author's (`Host` to `Assigned`), which a reader may
+    /// tell apart though the value is the same. A change of the value has
+    /// told them already; telling twice costs nothing.
     fn tell_if_set(&mut self, n: NodeId, was: Option<Provenance>) {
         if self
             .nodes
             .get(n)
             .is_some_and(|node| node.flags.has(Flags::ASKED_IF_SET))
-            && provenance_in(self, n) != was
+            && giver(provenance_in(self, n)) != giver(was)
         {
             self.mark_observers(n, NodeState::Dirty);
         }
@@ -5477,6 +5479,18 @@ impl<V: Clone + 'static> Inner<V> {
         } else if let Some(p) = parent.and_then(|p| self.scopes.get_mut(p)) {
             p.last_child = prev;
         }
+    }
+}
+
+/// Who gave a property its value, as the readers of
+/// [`Graph::provenance_tracked`] are told of it: nobody, the toolkit, an
+/// animation or the author. A value and a binding are both the author's:
+/// one put in place of the other leaves the property as given as it was,
+/// and an item that asks whether it was given has nothing to do again.
+fn giver(p: Option<Provenance>) -> Option<Provenance> {
+    match p {
+        Some(Provenance::Bound) => Some(Provenance::Assigned),
+        p => p,
     }
 }
 

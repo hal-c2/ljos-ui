@@ -678,6 +678,11 @@ fn the_toolkit_s_value_given_by_the_author_is_told() {
             Some(Provenance::Assigned)
         ]
     );
+    // Given by the author another way, a binding for the value, it is
+    // still the author's: nothing is new either.
+    g.bind(p, |_| 1).unwrap();
+    assert_eq!(told.borrow().len(), 3, "a binding for the author's value");
+    assert_eq!(g.provenance(p), Some(Provenance::Bound));
     g.check_invariants().unwrap();
 }
 
