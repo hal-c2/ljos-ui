@@ -650,148 +650,11 @@ Feature: The Material style, in Qt's API and in Ljós's
       Then the property "primary" of "p" is "#006a6a"
       And the property "onPrimary" of "p" is "#ffffff"
 
-  # The tones are MaterialTheme's for the seed #6750a4: on-surface is
-  # #1c1b1f in the light theme and #e4e1e7 in the dark one.
+  # Light and dark, the accent and the ground an item sets are
+  # `Appearance`'s, which every look has (appearance.feature). What only
+  # Material has stays on `Material.`: a container's ground and the scheme.
   @ljos-only
-  Rule: A Material theme set on an item is the theme of what is in it
-
-    Scenario: A dark pane in a light window draws what is in it dark
-      Given the QML:
-        """ljos
-        import Ljos.Ui
-        import Ljos.Core
-        import Ljos.Controls.Material
-        Item {
-          Component.onCompleted: { MaterialTheme.dark = false; MaterialTheme.seed = "#6750a4" }
-          Label { objectName: "outside"; text: "Ag" }
-          Pane {
-            Material.dark: true
-            Label { objectName: "inside"; text: "Ag" }
-          }
-        }
-        """
-      Then the property "color" of "outside" is "#1c1b1f"
-      And the property "color" of "inside" is "#e4e1e7"
-
-    Scenario: What is in an item reads the theme it is drawn with
-      Given the QML:
-        """ljos
-        import Ljos.Ui
-        import Ljos.Core
-        import Ljos.Controls.Material
-        Item {
-          Component.onCompleted: { MaterialTheme.dark = false; MaterialTheme.seed = "#6750a4" }
-          Item { objectName: "outside"; property bool dark: Material.dark }
-          Pane {
-            Material.dark: true
-            Item { objectName: "inside"; property bool dark: Material.dark }
-          }
-        }
-        """
-      Then the property "dark" of "outside" is false
-      And the property "dark" of "inside" is true
-
-    Scenario: A theme an item changes reaches what is in it
-      Given the QML:
-        """ljos
-        import Ljos.Ui
-        import Ljos.Core
-        import Ljos.Controls.Material
-        Item {
-          id: root
-          objectName: "root"
-          property bool night: false
-          Component.onCompleted: { MaterialTheme.dark = false; MaterialTheme.seed = "#6750a4" }
-          Pane {
-            Material.dark: root.night
-            Pane { Label { objectName: "inside"; text: "Ag" } }
-          }
-        }
-        """
-      Then the property "color" of "inside" is "#1c1b1f"
-      When the property "night" of "root" is set to true
-      Then the property "color" of "inside" is "#e4e1e7"
-
-    Scenario: What no item sets is MaterialTheme's, and follows it
-      Given the QML:
-        """ljos
-        import Ljos.Ui
-        import Ljos.Core
-        import Ljos.Controls.Material
-        Item {
-          id: root
-          objectName: "root"
-          property bool night: false
-          onNightChanged: MaterialTheme.dark = night
-          Component.onCompleted: { MaterialTheme.dark = false; MaterialTheme.seed = "#6750a4" }
-          Label { objectName: "outside"; text: "Ag" }
-          Pane {
-            Material.seed: "#6750a4"
-            Label { objectName: "inside"; text: "Ag" }
-          }
-        }
-        """
-      When the property "night" of "root" is set to true
-      Then the property "color" of "outside" is "#e4e1e7"
-      And the property "color" of "inside" is "#e4e1e7"
-
-    Scenario: A seed set on an item derives its colours again from that seed
-      Given the QML:
-        """ljos
-        import Ljos.Ui
-        import Ljos.Core
-        import Ljos.Controls.Material
-        Item {
-          Component.onCompleted: { MaterialTheme.dark = false; MaterialTheme.seed = "#6750a4" }
-          Item { objectName: "outside"; property color primary: Material.scheme.primary }
-          Pane {
-            Material.seed: "#009688"
-            Item { objectName: "inside"; property color primary: Material.scheme.primary }
-          }
-        }
-        """
-      Then the property "primary" of "outside" is "#6750a4"
-      And the property "primary" of "inside" is "#006a60"
-
-    Scenario: A dark item in a dark one may be light again
-      Given the QML:
-        """ljos
-        import Ljos.Ui
-        import Ljos.Core
-        import Ljos.Controls.Material
-        Item {
-          Component.onCompleted: { MaterialTheme.dark = false; MaterialTheme.seed = "#6750a4" }
-          Pane {
-            Material.dark: true
-            Pane {
-              Material.dark: false
-              Label { objectName: "inside"; text: "Ag" }
-            }
-          }
-        }
-        """
-      Then the property "color" of "inside" is "#1c1b1f"
-
-    Scenario: A role an item sets is the role of what is in it, whatever its theme
-      Given the QML:
-        """ljos
-        import Ljos.Ui
-        import Ljos.Core
-        import Ljos.Controls.Material
-        Item {
-          Component.onCompleted: { MaterialTheme.dark = false; MaterialTheme.seed = "#6750a4" }
-          Pane {
-            Material.onSurface: "#234567"
-            Label { objectName: "light"; text: "Ag" }
-            Pane {
-              Material.dark: true
-              Label { objectName: "dark"; text: "Ag" }
-            }
-          }
-        }
-        """
-      Then the property "color" of "light" is "#234567"
-      And the property "color" of "dark" is "#234567"
+  Rule: Material's own colours an item sets are those of what is in it
 
     Scenario: The surface and container roles an item sets are those of what is in it
       Given the QML:
@@ -802,7 +665,7 @@ Feature: The Material style, in Qt's API and in Ljós's
         Item {
           Component.onCompleted: { MaterialTheme.dark = false; MaterialTheme.seed = "#6750a4" }
           Pane {
-            Material.surface: "#345678"
+            Appearance.surface: "#345678"
             Material.surfaceContainer: "#456789"
             Item {
               objectName: "light"
@@ -810,7 +673,7 @@ Feature: The Material style, in Qt's API and in Ljós's
               property color container: Material.scheme.surfaceContainer
             }
             Pane {
-              Material.dark: true
+              Appearance.dark: true
               Item {
                 objectName: "dark"
                 property color surface: Material.scheme.surface
@@ -825,37 +688,29 @@ Feature: The Material style, in Qt's API and in Ljós's
       And the property "surface" of "dark" is "#345678"
       And the property "container" of "dark" is "#456789"
 
-    Scenario: A role no item above sets any longer is derived from the theme again
+    Scenario: An item's scheme is its own only where it sets something
       Given the QML:
         """ljos
         import Ljos.Ui
         import Ljos.Core
         import Ljos.Controls.Material
         Item {
-          id: root
-          objectName: "root"
-          property bool moved: false
-          onMovedChanged: inner.parent = elsewhere
           Component.onCompleted: { MaterialTheme.dark = false; MaterialTheme.seed = "#6750a4" }
-          Item { id: elsewhere }
+          Item { objectName: "outside"; property bool window: Material.scheme === MaterialTheme }
           Pane {
-            Material.onSurface: "#234567"
-            Pane {
-              id: inner
-              Material.dark: true
-              Label { objectName: "dark"; text: "Ag" }
-            }
+            Material.surfaceContainer: "#456789"
+            Item { objectName: "inside"; property bool window: Material.scheme === MaterialTheme }
           }
         }
         """
-      Then the property "color" of "dark" is "#234567"
-      When the property "moved" of "root" is set to true
-      Then the property "color" of "dark" is "#e4e1e7"
+      Then the property "window" of "outside" is true
+      And the property "window" of "inside" is false
 
-  # `ljos migrate` takes Qt's attached Material theme to the theme an item
-  # sets: a dark or light theme, and the colours it is built from.
+  # `ljos migrate` takes Qt's attached Material theme to the appearance an
+  # item sets, which every look has: light or dark, the accent, the ground
+  # and the colour on it (#1260). A container's ground stays Material's.
   @ljos-only @headless
-  Rule: Qt's attached Material theme is migrated to the theme an item sets
+  Rule: Qt's attached Material theme is migrated to the appearance an item sets
 
     Scenario: A dark pane with a teal accent is migrated
       Given the file "Main.qml":
@@ -875,7 +730,7 @@ Feature: The Material style, in Qt's API and in Ljós's
       When the author runs "ljos migrate --write ."
       Then the command prints:
         """
-        lowered ./Main.qml (7 edits)
+        lowered ./Main.qml (9 edits)
         renamed ./Main.qml to Main.ljos; files outside . were not looked in
         1 files, 1 lowered, 0 kept
         """
@@ -885,8 +740,8 @@ Feature: The Material style, in Qt's API and in Ljós's
         import Ljos.Layout
         import Ljos.Controls.Material
         Pane {
-          Material.dark: true
-          Material.seed: "#009688"
+          Appearance.dark: true
+          Appearance.accent: "#009688"
           Column {
             spacing: 12
             Button { text: "Accent button"; primary: true }
@@ -912,7 +767,7 @@ Feature: The Material style, in Qt's API and in Ljós's
       When the author runs "ljos migrate --write ."
       Then the command prints:
         """
-        lowered ./Main.qml (6 edits)
+        lowered ./Main.qml (8 edits)
         renamed ./Main.qml to Main.ljos; files outside . were not looked in
         1 files, 1 lowered, 0 kept
         """
@@ -921,11 +776,29 @@ Feature: The Material style, in Qt's API and in Ljós's
         import Ljos.Ui
         import Ljos.Controls.Material
         Pane {
-          Material.dark: false
+          Appearance.dark: false
           Material.surfaceContainer: "#123456"
-          Material.onSurface: "#234567"
+          Appearance.onSurface: "#234567"
           Label { text: "Takes the foreground colour" }
         }
+        """
+      When the author runs "ljos check ."
+      Then the command exits with status 0
+
+    Scenario: A pane's elevation is migrated as Material's own
+      Given the file "Main.qml":
+        """qml
+        import QtQuick
+        import QtQuick.Controls.Material
+        Pane { Material.elevation: 6 }
+        """
+      When the author runs "ljos migrate --write ."
+      Then the command's output does not mention "kept ./Main.qml"
+      And the file "Main.ljos" is:
+        """ljos
+        import Ljos.Ui
+        import Ljos.Controls.Material
+        Pane { Material.elevation: 6 }
         """
       When the author runs "ljos check ."
       Then the command exits with status 0
@@ -935,12 +808,12 @@ Feature: The Material style, in Qt's API and in Ljós's
         """qml
         import QtQuick
         import QtQuick.Controls.Material
-        Pane { Material.elevation: 6 }
+        Pane { Material.roundedScale: Material.NotRounded }
         """
       When the author runs "ljos migrate ."
       Then the command prints:
         """
-        kept ./Main.qml:3:8: it sets `Material.elevation`, which Ljos.Controls.Material's theme has nothing like yet
+        kept ./Main.qml:3:8: it sets `Material.roundedScale`, which Ljos.Controls.Material's theme has nothing like yet
         1 files, 0 lowered, 1 kept
         """
 

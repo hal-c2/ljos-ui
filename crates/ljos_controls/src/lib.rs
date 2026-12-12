@@ -19,6 +19,7 @@
 mod a11y;
 mod action;
 mod action_group;
+pub mod appearance;
 mod bars;
 mod built;
 mod button;

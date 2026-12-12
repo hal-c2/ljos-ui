@@ -2187,7 +2187,7 @@ impl<V: Clone + 'static> Graph<V> {
                 return Err(ReactiveError::NotAProperty(n));
             }
             i.writer_becomes_eager(n);
-            let was_unset = i.unset(n);
+            let was = provenance_in(i, n);
             let Kind::Property(p) = &mut i.nodes[n].kind else {
                 unreachable!()
             };
@@ -2262,7 +2262,7 @@ impl<V: Clone + 'static> Graph<V> {
                     }
                 }
             }
-            i.tell_if_set(n, was_unset);
+            i.tell_if_set(n, was);
         }
         drop(dropped);
         self.flush_if_idle();
@@ -2301,7 +2301,7 @@ impl<V: Clone + 'static> Graph<V> {
             let Kind::Property(p) = &mut node.kind else {
                 return Err(ReactiveError::NotAProperty(n));
             };
-            let was_unset = !p.animated && p.top().provenance == Provenance::Default;
+            let was_animated = p.animated && !p.host;
             p.animated = true;
             p.host = false;
             let changed = !node.value.as_ref().is_some_and(|old| eq(old, &v));
@@ -2311,9 +2311,9 @@ impl<V: Clone + 'static> Graph<V> {
                 }
                 node.value = Some(v);
             }
-            // Animated, it is set now: what asked whether it was is told
-            // when it was not (`tell_if_set`).
-            let tell = node.flags.has(Flags::ASKED_IF_SET) && was_unset;
+            // Animated now: what asked how it was given is told when it
+            // was given otherwise (`tell_if_set`).
+            let tell = node.flags.has(Flags::ASKED_IF_SET) && !was_animated;
             i.writer_becomes_eager(n);
             if changed {
                 i.stats.propagations += 1;
@@ -2349,7 +2349,7 @@ impl<V: Clone + 'static> Graph<V> {
             if !i.nodes.contains_key(n) {
                 return Err(ReactiveError::DeadNode(n));
             }
-            let was_unset = i.unset(n);
+            let was = provenance_in(i, n);
             let Kind::Property(p) = &mut i.nodes[n].kind else {
                 return Err(ReactiveError::NotAProperty(n));
             };
@@ -2359,7 +2359,7 @@ impl<V: Clone + 'static> Graph<V> {
             p.animated = false;
             i.make_plain(n);
             i.set_value(n, v);
-            i.tell_if_set(n, was_unset);
+            i.tell_if_set(n, was);
             dropped
         };
         // Outside the borrow: dropping a binding may run the embedder's code.
@@ -2509,7 +2509,7 @@ impl<V: Clone + 'static> Graph<V> {
         let dropped = {
             let mut g = self.inner.borrow_mut();
             let i = &mut *g;
-            let was_unset = i.unset(n);
+            let was = provenance_in(i, n);
             let node = i.nodes.get_mut(n).ok_or(ReactiveError::DeadNode(n))?;
             let Kind::Property(p) = &mut node.kind else {
                 return Err(ReactiveError::NotAProperty(n));
@@ -2524,7 +2524,7 @@ impl<V: Clone + 'static> Graph<V> {
             if !covered {
                 i.make_bound_dirty(n);
             }
-            i.tell_if_set(n, was_unset);
+            i.tell_if_set(n, was);
             dropped
         };
         drop(dropped);
@@ -2733,7 +2733,7 @@ impl<V: Clone + 'static> Graph<V> {
             let mut g = self.inner.borrow_mut();
             let i = &mut *g;
             let id = OverrideId(i.next_override);
-            let was_unset = i.unset(n);
+            let was = provenance_in(i, n);
             let node = i.nodes.get_mut(n).ok_or(ReactiveError::DeadNode(n))?;
             let Kind::Property(p) = &mut node.kind else {
                 return Err(ReactiveError::NotAProperty(n));
@@ -2796,7 +2796,7 @@ impl<V: Clone + 'static> Graph<V> {
                     }
                 }
             }
-            i.tell_if_set(n, was_unset);
+            i.tell_if_set(n, was);
             (id, followed)
         };
         drop(followed);
@@ -2819,7 +2819,7 @@ impl<V: Clone + 'static> Graph<V> {
         let dropped = {
             let mut g = self.inner.borrow_mut();
             let i = &mut *g;
-            let was_unset = i.unset(n);
+            let was = provenance_in(i, n);
             let node = i.nodes.get_mut(n).ok_or(ReactiveError::DeadNode(n))?;
             let Kind::Property(p) = &mut node.kind else {
                 return Err(ReactiveError::NotAProperty(n));
@@ -2855,7 +2855,7 @@ impl<V: Clone + 'static> Graph<V> {
                 } else {
                     i.make_bound_dirty(n);
                 }
-                i.tell_if_set(n, was_unset);
+                i.tell_if_set(n, was);
                 Some(removed)
             }
         };
@@ -2879,7 +2879,7 @@ impl<V: Clone + 'static> Graph<V> {
         let moved = {
             let mut g = self.inner.borrow_mut();
             let i = &mut *g;
-            let was_unset = i.unset(n);
+            let was = provenance_in(i, n);
             let node = i.nodes.get_mut(n).ok_or(ReactiveError::DeadNode(n))?;
             let Kind::Property(p) = &mut node.kind else {
                 return Err(ReactiveError::NotAProperty(n));
@@ -2909,7 +2909,7 @@ impl<V: Clone + 'static> Graph<V> {
                     binding => binding,
                 };
                 let old = std::mem::replace(&mut below.content, content);
-                i.tell_if_set(n, was_unset);
+                i.tell_if_set(n, was);
                 Some(old)
             } else {
                 None
@@ -2966,8 +2966,8 @@ impl<V: Clone + 'static> Graph<V> {
     }
 
     /// [`Graph::provenance`] as a tracked read: what reads it runs again
-    /// when the property stops being [`Provenance::Default`] or becomes it
-    /// again, whether or not the value changes with that. For a default
+    /// when that changes (it stops being [`Provenance::Default`] or becomes
+    /// it again, say), whether or not the value changes with that. For a default
     /// that means something else than the same value given on purpose (a
     /// margin that follows another until it is set).
     pub fn provenance_tracked(&self, n: NodeId) -> Option<Provenance> {
@@ -4724,25 +4724,19 @@ impl<V: Clone + 'static> Inner<V> {
         true
     }
 
-    /// Whether nothing has given the property a value: what
-    /// [`Graph::provenance`] calls [`Provenance::Default`].
-    fn unset(&self, n: NodeId) -> bool {
-        match self.nodes.get(n).map(|node| &node.kind) {
-            Some(Kind::Property(p)) => !p.animated && p.top().provenance == Provenance::Default,
-            _ => false,
-        }
-    }
-
     /// After a change of the active layer: tells the observers of a
     /// property that was asked about ([`Graph::provenance_tracked`]) that
-    /// it is now set where it was not, or the other way round. A change of
-    /// the value has told them already; telling twice costs nothing.
-    fn tell_if_set(&mut self, n: NodeId, was_unset: bool) {
+    /// it is given otherwise than it `was`: set where it was not, or the
+    /// other way round, and also the toolkit's value now the author's
+    /// (`Host` to `Assigned`), which a reader may tell apart though the
+    /// value is the same. A change of the value has told them already;
+    /// telling twice costs nothing.
+    fn tell_if_set(&mut self, n: NodeId, was: Option<Provenance>) {
         if self
             .nodes
             .get(n)
             .is_some_and(|node| node.flags.has(Flags::ASKED_IF_SET))
-            && self.unset(n) != was_unset
+            && provenance_in(self, n) != was
         {
             self.mark_observers(n, NodeState::Dirty);
         }

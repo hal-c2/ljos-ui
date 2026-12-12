@@ -1897,15 +1897,16 @@ impl<'s> Pass<'s> {
     }
 
     /// `Material.theme: Material.Dark`, Qt's attached Material, lowered to
-    /// the theme an item sets in `Ljos.Controls.Material` for itself and
-    /// what is in it: `Material.dark: true`. The keys in its value are
+    /// the appearance an item sets for itself and what is in it:
+    /// `Appearance.dark: true`. The keys in its value are
     /// written as the script is walked ([`Self::material_values`]).
     fn material_attached(&mut self, binding: &LjosBinding<'_>, scope: Ty, root: Ty) -> Step {
         let name = &binding.name;
         let at = name.span.start as usize;
         let member = name.parts[1..].join(".");
         let lowered = rules::controls::material::member(&member);
-        let (Some((new, holds)), LjosBindingValue::Expression(value)) = (lowered, &binding.value)
+        let (Some((attacher, new, holds)), LjosBindingValue::Expression(value)) =
+            (lowered, &binding.value)
         else {
             return Err(self.no(Cause::MaterialMember { member }, at));
         };
@@ -1913,6 +1914,20 @@ impl<'s> Pass<'s> {
         // `Material.System`, which a bool has nothing like.
         if holds == rules::controls::material::Holds::Dark && !is_theme_keys(value) {
             return Err(self.no(Cause::MaterialTheme, at));
+        }
+        // `Appearance` is a name the file did not write: where the file
+        // has a type or a qualifier of that name, it would be the file's.
+        if name.parts[0] != attacher
+            && (self.scope.inline.iter().any(|(n, _)| n == attacher)
+                || self.scope.qualifiers.iter().any(|q| q == attacher)
+                || self.scope.may_be_beside(attacher).is_some())
+        {
+            return Err(self.no(Cause::MaterialTaken { name: attacher }, at));
+        }
+        if name.parts[0] != attacher
+            && let Some(range) = part_range(self.source, name, 0)
+        {
+            self.change(range, attacher);
         }
         if let Some(range) = part_range(self.source, name, 1) {
             self.change(range, new);

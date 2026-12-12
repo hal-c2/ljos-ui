@@ -99,6 +99,9 @@ pub(crate) fn register_templates(engine: &Engine, module: &str, version: Version
         BASE,
         MetaRef::Static(Control::static_meta()),
     );
+    // Every look's module has `Appearance`, so a file names it by the
+    // look it imports alone.
+    crate::appearance::register_in(engine, module);
 }
 
 pub(crate) fn register(engine: &Engine, basic: &[String], own_basic: &[String]) {

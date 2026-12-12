@@ -1595,11 +1595,12 @@ roles in one place.
 **Lowering.**
 
 - `palette.<role>` → `Theme.color.<role>` where they map one to one.
-- `Material.*` lowers to `Ljos.Controls.Material`'s theme an item sets
-  (§4.16): `theme` is `Material.dark`, `accent` `Material.seed`,
-  `foreground`, `background` and `primary` the roles `onSurface`,
-  `surface` and `surfaceContainer`. What that theme has nothing like
-  (`Material.System`, `elevation`, a script's read) keeps the file.
+- `Material.*` lowers to the appearance an item sets (§4.16): `theme` is
+  `Appearance.dark`, `accent` `Appearance.accent`, `foreground` and
+  `background` `Appearance.onSurface` and `Appearance.surface`; `primary`
+  is Material's own role `Material.surfaceContainer`, and `elevation`
+  stays `Material.elevation`. What Ljós has nothing like
+  (`Material.System`, `roundedScale`, a script's read) keeps the file.
 - `Universal.*` keeps its file, since a style's own attached API is compat.
 - Colour literals stay. They are legal, and a person moves them to roles.
 
@@ -1866,7 +1867,7 @@ renames are theirs: they follow when those types are in `Ljos.Ui`.
 | `destroy()` | — | DECISION: kept (R1) |
 | `Component { id }` | an inline `component X:` or an inline delegate | mechanical |
 | `palette.*` | `Theme.color.*` | mechanical where 1:1 |
-| `Material.theme`, `.accent`, `.foreground`, `.background`, `.primary` | `Material.dark`, `.seed`, `.onSurface`, `.surface`, `.surfaceContainer` (§4.16) | mechanical as a binding's value, a named colour as its shade 500; kept for `Material.System`, the other members and a script's read |
+| `Material.theme`, `.accent`, `.foreground`, `.background`, `.primary`, `.elevation` | `Appearance.dark`, `Appearance.accent`, `Appearance.onSurface`, `Appearance.surface`, `Material.surfaceContainer`, `Material.elevation` (§4.16) | mechanical as a binding's value, a named colour as its shade 500; kept for `Material.System`, the other members and a script's read |
 | `Universal.*` | — | DECISION: kept (a style's own API) |
 | `font.pixelSize`, `font.bold` | `font.size`, `font.weight` | mechanical; `font.bold` lowers to `Font.Bold`/`Font.Normal`; kept when a script reads or writes `.bold`, both `bold` and `weight` are set (in any form), or a font member is read off a `font`, `var` or `alias` whose type is not known; built |
 | `font.pointSize` | `font.size: Screen.points(…)` | mechanical (a run-time conversion); a script's read or write keeps the file |
@@ -2208,16 +2209,21 @@ in `crates/ljos_styles`, and the styles' files are being written
 (docs/research/native-styles.md).
 
 Material's theme is also one an item sets for itself and what is in it
-(#1216). `Ljos.Controls.Material` gives every item the attached
-`Material.dark`, `Material.seed`, and the roles `Material.surface`,
-`Material.onSurface` and `Material.surfaceContainer`; an item that sets
-one builds a scheme of its own from the seed, and everything in it is drawn
-with that scheme, read as `Material.scheme` (`control.Material.scheme.primary`
-in the controls' files). An item that sets nothing takes its parent's, and
-the window's is `MaterialTheme`. A role set on an item stays set for what is
-in it, whatever theme a part of it takes. `ljos migrate` lowers Qt's
-attached `Material.theme`, `accent`, `foreground`, `background` and
-`primary` to these (§4.12).
+(#1216, #1260). Light or dark, the accent, the ground and the colour on it
+are `Ljos.Design`'s attached `Appearance` (`Appearance.dark`,
+`Appearance.accent`, `Appearance.surface`, `Appearance.onSurface`), which
+every module of the controls has; `Ljos.Controls.Material` adds what is
+Material's alone, the role `Material.surfaceContainer` and
+`Material.elevation`. An item that sets one builds a scheme of its own from
+the accent, and everything in it is drawn with that scheme, read as
+`Material.scheme` (`control.Material.scheme.primary` in the controls'
+files). An item that sets nothing takes its parent's, and the window's is
+`MaterialTheme`. A role set on an item stays set for what is in it, whatever
+theme a part of it takes. `Material.dark`, `Material.seed`,
+`Material.surface` and `Material.onSurface` are still read and written, and
+`ljos check` warns where a file writes one, naming the `Appearance` member
+it is. `ljos migrate` lowers Qt's attached `Material.theme`, `accent`,
+`foreground`, `background`, `primary` and `elevation` to these (§4.12).
 
 DECISION: the theme is `dark`, a bool, rather than Qt's `theme` enum: an
 item's theme is light or dark, and following the platform is what an item

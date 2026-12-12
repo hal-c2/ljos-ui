@@ -81,6 +81,40 @@ pub fn compile_file<O: TypeOracle>(
 /// `ljos migrate` renames it. A name that is Ljós's for another type
 /// (`Drag`, Qt's attached drag and Ljós's DragHandler) is left alone: the
 /// file may well mean Ljós's.
+/// What is said of `{written}.{old}`, where `written` names Material's
+/// attached type `ty` and `old` is one of its members that is
+/// `Appearance`'s now, which every look has. Material's keeps it for a
+/// release, so that an app moves file by file. A binding and a script's
+/// write are both told.
+fn renamed_member<O: TypeOracle>(
+    oracle: &O,
+    ty: O::Type,
+    written: &str,
+    old: &str,
+) -> Option<String> {
+    const MATERIAL: (&str, &str) = ("Ljos.Controls.Material", "Material");
+    const RENAMED: [(&str, &str); 4] = [
+        ("dark", "dark"),
+        ("seed", "accent"),
+        ("surface", "surface"),
+        ("onSurface", "onSurface"),
+    ];
+    let (_, new) = RENAMED.iter().find(|(o, _)| *o == old)?;
+    if oracle.module_type(MATERIAL.0, MATERIAL.1) != Some(ty) {
+        return None;
+    }
+    // `M.Material` under `import … as M` is `M.Appearance`, and
+    // `p.Material` is `p.Appearance`.
+    let new_at = match written.rsplit_once('.') {
+        Some((before, _)) => format!("{before}.Appearance"),
+        None => "Appearance".to_owned(),
+    };
+    Some(format!(
+        "`{written}.{old}` is `{new_at}.{new}` now, which every look of Ljos.Controls has: \
+         write that; `{written}.{old}` goes in a later release"
+    ))
+}
+
 fn ljos_name_of(message: &str) -> Option<&'static str> {
     let written = message.strip_prefix('`')?.split('`').next()?;
     let name = written.rsplit('.').next()?;
@@ -1553,12 +1587,17 @@ impl<'t, 'a, 'p, O: TypeOracle> Compiler<'t, 'a, 'p, O> {
                     && path[1].starts_with(|c: char| c.is_ascii_uppercase())
                     && self.types.namespace(first).is_some();
                 let n = if qualified { 2 } else { 1 };
-                if self.types.find(&path[..n]).is_none() {
-                    self.diagnostics.push(Diagnostic::error(
+                match self.types.find(&path[..n]) {
+                    None => self.diagnostics.push(Diagnostic::error(
                         Code::UnknownType,
                         self.types.unknown_type(&path[..n]),
                         self.span(span),
-                    ));
+                    )),
+                    Some(Found {
+                        kind: Kind::Builtin(ty),
+                        ..
+                    }) if path.len() == n + 1 => self.renamed_member(ty, path, n, span),
+                    Some(_) => {}
                 }
                 (Slot::Attached(owned(&path[..n])), path[n..].join("."))
             }
@@ -1566,6 +1605,19 @@ impl<'t, 'a, 'p, O: TypeOracle> Compiler<'t, 'a, 'p, O> {
                 Slot::Group(owned(&path[..path.len() - 1])),
                 path[path.len() - 1].to_string(),
             ),
+        }
+    }
+
+    /// Warns of a binding to a member of Material's attached type that is
+    /// `Appearance`'s now ([`renamed_member`]).
+    fn renamed_member(&mut self, ty: O::Type, path: &[&str], n: usize, span: Span) {
+        let written = path[..n].join(".");
+        if let Some(message) = renamed_member(self.types.oracle, ty, &written, path[n]) {
+            self.diagnostics.push(Diagnostic::warning(
+                Code::RenamedMember,
+                message,
+                self.span(span),
+            ));
         }
     }
 

@@ -303,6 +303,10 @@ pub enum Code {
     /// A warning: a `/** … */` comment before a declaration of a `.ljos`
     /// file, which describes with `///` lines.
     DocStyle,
+    /// A warning: a member a look had of its own before every look had
+    /// it, written where the member every look has is meant
+    /// (`Material.dark` for `Appearance.dark`, docs/DIALECT.md §4.16).
+    RenamedMember,
     // `Worker` and the module it runs (docs/DIALECT.md §4.28).
     /// A message a worker sends or answers with that cannot be copied
     /// to another thread: a function, a Promise, a QML object, a `Map`
@@ -384,6 +388,7 @@ impl Code {
             Code::DocDetached => "doc-detached",
             Code::DocTag => "doc-tag",
             Code::DocStyle => "doc-style",
+            Code::RenamedMember => "renamed-member",
             Code::WorkerMessage => "worker-message",
             Code::WorkerModule => "worker-module",
             Code::WorkerScope => "worker-scope",

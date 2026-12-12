@@ -44,7 +44,7 @@ pub enum Cause {
         uri: String,
     },
     /// A member of Qt's attached `Material` set on an item that Ljós's
-    /// Material theme has nothing like (`Material.elevation`).
+    /// Material theme has nothing like (`Material.roundedScale`).
     MaterialMember {
         member: String,
     },
@@ -52,6 +52,12 @@ pub enum Cause {
     /// `Material.Dark` and `Material.Light` (`Material.theme: app.theme`):
     /// it may be `Material.System`, and Ljós's `dark` is a bool.
     MaterialTheme,
+    /// A member of Qt's attached `Material` that Ljós's `Appearance` has,
+    /// in a file where `Appearance` is a name of its own (an inline
+    /// component, a file beside it, a qualifier).
+    MaterialTaken {
+        name: &'static str,
+    },
     /// A member or key of Qt's attached `Material` read in a script, or a
     /// key a member of Ljós's theme has nothing like (`Material.System`):
     /// Ljós's theme has a `dark` and a `seed`, not Qt's keys.
@@ -657,6 +663,11 @@ impl fmt::Display for Cause {
                 "it sets `Material.theme` to a value that is not `Material.Dark` or \
                  `Material.Light`: it may be `Material.System`, which {MATERIAL}'s theme has \
                  nothing like yet"
+            ),
+            Cause::MaterialTaken { name } => write!(
+                f,
+                "it sets a member of `Material` that is `{name}`'s in Ljós, and `{name}` is \
+                 another name of the file"
             ),
             Cause::MaterialRead { name } => write!(
                 f,

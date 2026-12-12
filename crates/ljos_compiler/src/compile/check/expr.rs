@@ -3159,6 +3159,7 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
                         let mut short = false;
                         let object = self.link(&m.object, &mut short);
                         let name = m.property.name.as_str();
+                        self.renamed_write(object, name, m);
                         if self.forbid_member(name, m.property.span)
                             || self.write_member(object, name, m.property.span)
                         {
@@ -3761,6 +3762,24 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
 
     /// A write to the member `name` of `object`: whether a part of it
     /// declares the member readonly, which is reported.
+    /// `p.Material.dark = true`: a write to a member of Material's
+    /// attached type that is `Appearance`'s now, told as a binding to it
+    /// is. A read is not: it reads the same either way.
+    fn renamed_write(&mut self, object: Ty, name: &str, m: &StaticMemberExpression<'_>) {
+        let Kind::Object(o) = *self.arena.kind(object) else {
+            return;
+        };
+        let Some(QKind::Builtin(ty)) = self.kind_of(o) else {
+            return;
+        };
+        let written = self.text(m.object.span());
+        if let Some(message) =
+            crate::compile::renamed_member(self.c.types.oracle, ty, written, name)
+        {
+            self.report(Code::RenamedMember, message, m.span);
+        }
+    }
+
     fn write_member(&mut self, object: Ty, name: &str, span: Span) -> bool {
         let readonly = self.arena.members(object).into_iter().any(|part| {
             matches!(self.arena.kind(part), Kind::Record(fields)
