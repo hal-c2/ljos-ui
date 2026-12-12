@@ -1160,7 +1160,8 @@ impl Options {
                 source.insert_left_out_file(address);
             } else {
                 if compiled.contains(&key) {
-                    source.insert_resource_address(format!("{address}.ljsh"), format!("{key}.ljsh"));
+                    source
+                        .insert_resource_address(format!("{address}.ljsh"), format!("{key}.ljsh"));
                 }
                 source.insert_resource_address(address, key);
             }
