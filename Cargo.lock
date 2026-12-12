@@ -4784,6 +4784,7 @@ dependencies = [
  "ljos_quick",
  "ljos_render",
  "ljos_runtime",
+ "ljos_shader",
  "ljos_text",
  "png",
  "pollster 1.0.1",
