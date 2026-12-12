@@ -38,8 +38,13 @@ budget today. The number will be measured two ways:
 ## What the minimal app links today
 
 Measured on `bench/hello` built by `mise run bench:size` (the small profile, stripped,
-x86_64-unknown-linux-gnu, rustc 1.98.1) on 2026-12-09; the baseline in `bench/baseline/size.json` is
-the same program. 33,052,472 bytes stripped, 255 crates with symbols.
+x86_64-unknown-linux-gnu, rustc 1.98.1) on 2026-12-09, in the worktree of branch
+`fix/1186-symbol-glyphs`, not on `main`: 33,052,472 bytes stripped, 255 crates with symbols. The
+budget in `bench/baseline/size.json` is the same program measured on `main` on 2026-12-05, 37,710,008
+bytes; tree-shaking steps landed between the two. Neither is this commit's size, and the budget is
+not refreshed here: measuring needs a build, and none could run when this note was written. Step E2's
+PR measures `main` and this table again with the same command, and refreshes the budget if `main`
+has shrunk.
 
 The table below is not a breakdown of those 33 MB. `bench:size` attributes symbols (`nm`, code and
 data, `tTrRdD`) to crates in the unstripped program; they total 25,690,366 bytes. The rows are the
@@ -63,7 +68,7 @@ Symbol bytes by part:
 | SVG (usvg, resvg) | 273,278 | by reach |
 | ICU | 135,215 | none: dates and numbers from build-time tables |
 | async (async-io and kin) | 131,130 | none |
-| JSON, URL, regex (serde_json, url) | 86,871 | by reach (#1250 removes the kept set's JSON) |
+| JSON, URL (serde_json, url; no regex is linked) | 86,871 | by reach (#1250 removes the kept set's JSON) |
 
 `cargo tree` for `examples/packed-app` with no features names 364 packages. The core's own closures
 are small: `ljos_ir` 24 packages, `ljos_reactive` 9, `ljos_runtime` 9, `ljos_aot` 25. The engine
