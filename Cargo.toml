@@ -3,7 +3,7 @@ resolver = "3"
 members = ["crates/*", "examples/*"]
 # The conformance gate's reference renderer links ThorVG and is built only
 # for the gate (mise run lottie:conformance --oracle), never with the workspace.
-exclude = ["vendor", "third_party/filmcraft", "crates/ljos_lottie_conformance/oracle"]
+exclude = ["vendor", "third_party/filmcraft", "crates/ljos_lottie_conformance/oracle", "examples/esp32s3-probe"]
 
 [workspace.package]
 version = "0.0.0"
