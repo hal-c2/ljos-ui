@@ -198,6 +198,16 @@ pub(crate) fn sets_any_noting(engine: &Engine, item: ObjectId) -> bool {
     found.any()
 }
 
+/// [`given_on`] for a look's walk ([`crate::style`]'s Universal): an
+/// item it passes bare is noted, so that a value given there later makes
+/// the walk look again.
+pub(crate) fn given_on_noting(engine: &Engine, item: ObjectId) -> Given {
+    read_style_epoch::<AppearanceScope>(engine);
+    let mut found = Given::default();
+    take_from(engine, item, &mut found, true);
+    found
+}
+
 /// Takes into `found` what `item` gives of what `found` lacks. A walk
 /// that is to look again when a value is given later notes an item whose
 /// attached objects it did not find.
