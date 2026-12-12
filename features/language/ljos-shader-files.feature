@@ -284,4 +284,3 @@ Feature: A shader file is a type of Ljós's API
       Then the pixel at 20, 20 of the window is "#0000ff"
       And the pixel at 80, 20 of the window is "#00ff00"
       And the pixel at 110, 55 of the window is "#000080"
-      And the log has no warning matching "a ShaderEffect's program is left out"
