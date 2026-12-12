@@ -14,6 +14,10 @@ use crate::{
     Sampler, Stage, Type,
 };
 
+/// The first binding of a GLSL vertex stage's textures in WGSL: half of
+/// the bindings wgpu allows in a group, so far past a fragment stage's.
+const VERTEX_TEXTURES: u32 = 500;
+
 /// Compiles one stage of a GLSL 440 shader (Qt's layout).
 pub fn compile(source: &str, stage: Stage) -> Result<Compiled, Error> {
     let text = rewrite(source);
@@ -28,7 +32,10 @@ pub fn compile(source: &str, stage: Stage) -> Result<Compiled, Error> {
     // WGSL for wgpu: the rewrite's samplers sit 1000 bindings past their
     // textures, past what wgpu allows in a group, so the module's
     // resources are numbered again, in group 0: the block where Qt put
-    // it, then each texture and its sampler after the last binding.
+    // it, then each texture and its sampler after the last binding. Each
+    // stage is compiled alone, so a vertex stage's textures start at
+    // `VERTEX_TEXTURES`, where the fragment stage's do not reach: two
+    // stages sampling different textures never share a binding.
     let mut next = module
         .global_variables
         .iter()
@@ -36,6 +43,9 @@ pub fn compile(source: &str, stage: Stage) -> Result<Compiled, Error> {
         .filter_map(|(_, v)| v.binding.as_ref().map(|b| b.binding + 1))
         .max()
         .unwrap_or(0);
+    if stage == Stage::Vertex {
+        next = next.max(VERTEX_TEXTURES);
+    }
     let mut samplers = Vec::with_capacity(pairs.len());
     for pair in pairs {
         let texture = (0, next);
