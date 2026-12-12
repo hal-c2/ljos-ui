@@ -4393,6 +4393,7 @@ module Ljos.Ui
 	StateChangeScript QtQuick.StateChangeScript
 	StateGroup QtQuick.StateGroup
 	TabFocusBehavior Ljos.Ui.TabFocusBehavior
+	TableView QtQuick.TableView
 	Tap Ljos.Ui.Tap
 	Text Ljos.Ui.Text
 	TextEdit QtQuick.TextEdit
@@ -4411,6 +4412,7 @@ module Ljos.Ui
 	TransformationMode Ljos.Ui.TransformationMode
 	Transition QtQuick.Transition
 	Translate QtQuick.Translate
+	TreeView QtQuick.TreeView
 	VectorImage QtQuick.VectorImage.VectorImage
 	ViewTransition QtQuick.ViewTransition
 	Wheel Ljos.Ui.Wheel
@@ -18070,7 +18072,7 @@ module QtSensors
 		signal skipDuplicatesChanged
 		signal typeChanged
 		signal sensorError error:int
-		method start
+		method start returns:bool
 		method stop
 	type QtSensors.SensorReading SensorReading
 		prototype QtQml.QtObject named

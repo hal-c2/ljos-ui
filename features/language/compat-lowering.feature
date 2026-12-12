@@ -927,6 +927,66 @@ Feature: Qt's QML lowered to Ljós's API
       When the author runs "ljos check models"
       Then the command exits with status 0
 
+    # `Ljos.Ui` has Qt's `TableView` and `TreeView` as they are (docs/DIALECT.md §4.14), as it has
+    # `PathView`, so a table or tree of `Qt.labs.qmlmodels`' models lowers with nothing renamed.
+    @ljos-only @headless
+    Scenario: A table view and a tree view are lowered as they are
+      Given the file "tables/Main.qml":
+        """qml
+        import QtQuick
+        import Qt.labs.qmlmodels
+        Item {
+          TableView {
+            width: 200; height: 60
+            model: TableModel {
+              TableModelColumn { display: "name" }
+              rows: [ { name: "a.txt" }, { name: "b.txt" } ]
+            }
+            delegate: Text { required property string display; text: display; implicitWidth: 100; implicitHeight: 20 }
+          }
+          TreeView {
+            y: 60; width: 200; height: 60
+            model: TreeModel {
+              TableModelColumn { display: "name" }
+              rows: [ { name: "docs", rows: [ { name: "a" } ] } ]
+            }
+            delegate: Text { required property string display; text: display; implicitWidth: 100; implicitHeight: 20 }
+          }
+        }
+        """
+      When the author runs "ljos migrate --write tables"
+      Then the command prints:
+        """
+        lowered tables/Main.qml (2 edits)
+        renamed tables/Main.qml to Main.ljos; files outside . were not looked in
+        1 files, 1 lowered, 0 kept
+        """
+      And the file "tables/Main.ljos" is:
+        """ljos
+        import Ljos.Ui
+        import Ljos.Models
+        Item {
+          TableView {
+            width: 200; height: 60
+            model: TableModel {
+              TableModelColumn { display: "name" }
+              rows: [ { name: "a.txt" }, { name: "b.txt" } ]
+            }
+            delegate: Text { required property string display; text: display; implicitWidth: 100; implicitHeight: 20 }
+          }
+          TreeView {
+            y: 60; width: 200; height: 60
+            model: TreeModel {
+              TableModelColumn { display: "name" }
+              rows: [ { name: "docs", rows: [ { name: "a" } ] } ]
+            }
+            delegate: Text { required property string display; text: display; implicitWidth: 100; implicitHeight: 20 }
+          }
+        }
+        """
+      When the author runs "ljos check tables"
+      Then the command exits with status 0
+
     # `Ljos.Ui` has Qt's `VectorImage` as it is (docs/DIALECT.md §4.14), as it has the shapes: the
     # import goes, and `QtQuick`'s line names `Ljos.Ui`.
     @ljos-only @headless
