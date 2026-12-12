@@ -822,9 +822,14 @@ fn moved(cx: &Cx, jumped: bool, change: impl FnOnce(&mut PdfPageNavigator)) {
     }
 }
 
-/// Registers the types of `QtQuick.Pdf` written in Rust.
+/// Registers the types of `QtQuick.Pdf` written in Rust, which `Ljos.Pdf`
+/// has under the same names: one type whichever module names it.
 pub(crate) fn register(engine: &Engine) {
     engine.register_module(ljos_engine::module!("QtQuick.Pdf" 5.0 => [
+        PdfDocument, PdfPageImage, PdfPageNavigator, PdfSelection, PdfSearchModel,
+        PdfLinkModel, PdfBookmarkModel,
+    ]));
+    engine.register_module(ljos_engine::module!("Ljos.Pdf" 1.0 => [
         PdfDocument, PdfPageImage, PdfPageNavigator, PdfSelection, PdfSearchModel,
         PdfLinkModel, PdfBookmarkModel,
     ]));
