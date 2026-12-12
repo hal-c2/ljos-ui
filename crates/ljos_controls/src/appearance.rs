@@ -30,7 +30,7 @@ use ljos_engine::{
 };
 
 use crate::material_scope::{MaterialScope, MaterialScopeType};
-use crate::style::{above, given_where_passed, passed_bare, read_style_epoch};
+use crate::style::{above, bump_style_epoch, given_where_passed, passed_bare, read_style_epoch};
 
 /// `Appearance`'s home module.
 pub const MODULE: &str = "Ljos.Design";
@@ -423,6 +423,9 @@ pub fn register_in(engine: &Engine, module: &str) {
         return;
     }
     engine.on_attached_created_of::<AppearanceScope>(|e, _owner, att| {
+        if !e.extension::<AnyScope>().0.replace(true) {
+            bump_style_epoch::<AppearanceScope>(e);
+        }
         for m in Member::ALL {
             let prop = m.prop();
             let _ = e.watch(att, prop, move |e, _| {
@@ -441,6 +444,22 @@ pub fn register_in(engine: &Engine, module: &str) {
 
 #[derive(Default)]
 struct Registered(Cell<bool>);
+
+/// Whether any item has had `Appearance` attached yet.
+#[derive(Default)]
+struct AnyScope(Cell<bool>);
+
+/// The members items give from `item` up, as [`resolve_given`] finds
+/// them, for what resolves often and seldom finds any: a window's every
+/// control resolving its palette, say. Until an item has `Appearance`
+/// it walks nothing, and depends on the first one being made.
+pub(crate) fn resolve_given_if_any(engine: &Engine, item: ObjectId) -> Given {
+    if !engine.extension::<AnyScope>().0.get() {
+        read_style_epoch::<AppearanceScope>(engine);
+        return Given::default();
+    }
+    resolve_given(engine, item)
+}
 
 /// `Ljos.Design`: its components, then `Appearance`.
 pub fn register_design(engine: &Engine) {
