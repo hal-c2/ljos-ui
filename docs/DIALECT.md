@@ -903,9 +903,10 @@ measures both with budget cases.
 - `GridLayout` → `Grid`, kept when a child sets an explicit size with no
   `preferred*` and an implicit size not statically 0, as `RowLayout` is.
   The pass writes out Qt's `columnSpacing: 5` and `rowSpacing: 5`, and
-  `Qt.AlignVCenter` on a child, as for `RowLayout`. It keeps the file where
-  Qt's room is spread on either axis that no child fills, and where Qt's
-  `GridLayout` reads it otherwise (below). `GridLayout.TopToBottom` in a
+  `Qt.AlignVCenter` on a child, as for `RowLayout`. Where Qt's may spread
+  room on either axis that no child fills, it writes `spread: true`, which
+  shares the room over the cells as Qt's does. It keeps the file where
+  Qt's `GridLayout` reads it otherwise (below). `GridLayout.TopToBottom` in a
   script is `Grid.TopToBottom`.
 - `Grid` → `Grid`, kept when a child has `Layout.*`, as `Row` is, and where
   Qt's positioner and Ljós's `Grid` place children apart (below).
@@ -923,7 +924,9 @@ measures both with budget cases.
 
 **Grid.** Ljós's `Grid` is a Box in two axes with the one size rule: a
 child keeps its own size, `Layout.row`, `column`, `rowSpan`, `columnSpan`
-and `fill*` are honoured, and room left over stays at the end. Its
+and `fill*` are honoured, and room left over stays at the end, unless
+`spread: true` shares it over the columns and rows by the size each asks
+for, as Qt's layouts do (`spread` is every arrangement's). Its
 counts are `columns` and `rows`; with only one set, the other is as many
 as the children need. With neither, it is one line along `flow`.
 `horizontalItemAlignment` and `verticalItemAlignment` take `Align` flags
