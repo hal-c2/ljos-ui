@@ -5,8 +5,8 @@
 #   https://doc.qt.io/qt-6/qml-qtquick-shadereffectsource.html
 # `Ljos.Ui` is Ljós's own module, so nothing here runs on Qt. Qt Quick's ShaderEffect,
 # ShaderEffectSource and GridMesh stay QtQuick's as they are (features/items/shader-effect.feature).
-# A WGSL file is type-checked now and drawn once shaders are carried as WGSL (FORMAT 2); until then
-# its item says so in its `state`.
+# A `.ljsh` file (FORMAT 2) carries each stage as WGSL as well as GLSL, so the GL painter draws a
+# WGSL file through the GLSL naga makes of it and the wgpu painter draws the WGSL itself.
 
 @ljos-only
 Feature: A shader file is a type of Ljós's API
@@ -103,7 +103,7 @@ Feature: A shader file is a type of Ljós's API
       Then the property "visible" of "fallback" is true
       And the property "told" of "fx" is true
 
-    Scenario: A WGSL shader is checked and says it is not drawn yet
+    Scenario: A WGSL shader compiles and says it is ready
       Given the QML:
         """ljos
         import Ljos.Ui
@@ -112,13 +112,29 @@ Feature: A shader file is a type of Ljós's API
           objectName: "fx"
           width: 40; height: 40
           time: 1
-          readonly property bool failed: state.status === "failed"
-          readonly property bool told: state.log.includes("does not draw them yet")
+          readonly property bool ready: state.status === "ready"
         }
         """
       When 50 milliseconds pass
-      Then the property "failed" of "fx" is true
-      And the property "told" of "fx" is true
+      Then the property "ready" of "fx" is true
+
+    Scenario: A WGSL shader that does not compile says why
+      Given the file "wrong.wgsl":
+        """
+        @fragment fn fragment() -> @location(0) vec4f { return nothing; }
+        """
+      And the QML:
+        """ljos
+        import Ljos.Ui
+        ShaderItem {
+          objectName: "fx"
+          width: 40; height: 40
+          shader: "wrong.wgsl"
+          readonly property bool told: state.status === "failed" && state.log.includes("nothing")
+        }
+        """
+      When 50 milliseconds pass
+      Then the property "told" of "fx" is true
 
     Scenario: A capture and a grid are made
       Given the QML:
@@ -189,6 +205,19 @@ Feature: A shader file is a type of Ljós's API
         Main.ljos:4:11: warning: `tme` is not a property of `Ripple`; did you mean `time`? [unknown-property]
         1 files, 0 errors, 1 warnings
         """
+
+  @headless
+  Rule: `ljos shaders` compiles a WGSL file for a build without naga
+
+    Scenario: A WGSL file's stages are written beside it, once
+      When the author runs "ljos shaders ripple.wgsl"
+      And the author runs "ljos shaders ripple.wgsl"
+      Then the command prints:
+        """
+        1 shaders, 0 compiled
+        """
+      And the JSON file "ripple.wgsl.ljsh" has "/format" equal to 2
+      And the JSON file "ripple.wgsl.ljsh" has "/stages/0/stage" equal to "Fragment"
 
   @headless
   Rule: Qt's ShaderEffect is migrated to a ShaderItem of its shader's source
