@@ -8,7 +8,7 @@ use std::cell::Cell;
 use qt_types::Module;
 
 use crate::{
-    CONTROLS, CORE, Cause, LAYOUT, MATERIAL, MEDIA, MODELS_MODULE, MODULE, NET, QT_DIALOGS,
+    CONTROLS, CORE, Cause, LAYOUT, MATERIAL, MEDIA, MODELS_MODULE, MODULE, NET, PDF, QT_DIALOGS,
     QT_MATERIAL, SENSORS,
 };
 
@@ -23,13 +23,14 @@ pub(crate) enum Ljos {
     Media,
     Net,
     Sensors,
+    Pdf,
     Material,
 }
 
 impl Ljos {
     /// In the order a shared line names them: `import Ljos.Ui; import
     /// Ljos.Core; import Ljos.Models; import Ljos.Layout`.
-    pub(crate) const ALL: [Ljos; 9] = [
+    pub(crate) const ALL: [Ljos; 10] = [
         Ljos::Ui,
         Ljos::Core,
         Ljos::Models,
@@ -38,6 +39,7 @@ impl Ljos {
         Ljos::Media,
         Ljos::Net,
         Ljos::Sensors,
+        Ljos::Pdf,
         Ljos::Material,
     ];
 
@@ -51,6 +53,7 @@ impl Ljos {
             Ljos::Media => MEDIA,
             Ljos::Net => NET,
             Ljos::Sensors => SENSORS,
+            Ljos::Pdf => PDF,
             Ljos::Material => MATERIAL,
         }
     }
@@ -58,13 +61,18 @@ impl Ljos {
     /// The module whose line this one's is, when no Qt import of the file
     /// lowers to it: a file of `QtQuick` alone has `Ljos.Core` on
     /// `Ljos.Ui`'s line, and one of `QtQml` alone `Ljos.Ui` on
-    /// `Ljos.Core`'s. Ljós's controls, media, network and sensors are only
-    /// ever on a line of their own.
+    /// `Ljos.Core`'s. Ljós's controls, media, network, sensors and PDF
+    /// documents are only ever on a line of their own.
     fn shares(self) -> Option<Ljos> {
         match self {
             Ljos::Ui => Some(Ljos::Core),
             Ljos::Core | Ljos::Models | Ljos::Layout => Some(Ljos::Ui),
-            Ljos::Controls | Ljos::Media | Ljos::Net | Ljos::Sensors | Ljos::Material => None,
+            Ljos::Controls
+            | Ljos::Media
+            | Ljos::Net
+            | Ljos::Sensors
+            | Ljos::Pdf
+            | Ljos::Material => None,
         }
     }
 
@@ -92,6 +100,7 @@ pub(crate) enum Qt {
     Network,
     WebSockets,
     Sensors,
+    Pdf,
     QmlModels,
     XmlListModel,
     FolderListModel,
@@ -130,6 +139,7 @@ impl Qt {
             Qt::Network => &[Qt::Network],
             Qt::WebSockets => &[Qt::WebSockets],
             Qt::Sensors => &[Qt::Sensors],
+            Qt::Pdf => &[Qt::Pdf],
             Qt::QmlModels => &[Qt::QmlModels],
             Qt::XmlListModel => &[Qt::XmlListModel],
             Qt::FolderListModel => &[Qt::FolderListModel],
@@ -205,6 +215,7 @@ pub fn ljos_module_for(uri: &str) -> Option<&'static str> {
 /// module's import instead and nothing else changed (`QtQuick.Effects`,
 /// whose `MultiEffect` is `Ljos.Ui`'s; `QtMultimedia`, whose player is
 /// `Ljos.Media`'s; `QtWebSockets`, whose socket is `Ljos.Net`'s;
+/// `QtQuick.Pdf`, whose document and viewers are `Ljos.Pdf`'s;
 /// `Qt.labs.qmlmodels`, whose chooser and tables are `Ljos.Models`';
 /// `Qt.labs.synchronizer`, whose `Synchronizer` is `Ljos.Core`'s). None
 /// for a module whose types the pass renames, or which Ljós's API has
@@ -223,6 +234,7 @@ pub fn ljos_module_as_is(uri: &str) -> Option<&'static str> {
                         | Qt::Network
                         | Qt::WebSockets
                         | Qt::Sensors
+                        | Qt::Pdf
                         | Qt::QmlModels
                         | Qt::XmlListModel
                         | Qt::FolderListModel
@@ -478,6 +490,18 @@ pub(crate) const ROWS: &[Row] = &[
         takes_the_line: true,
         names_types: true,
     },
+    // `Ljos.Pdf` has the document, its models and the viewers as they are,
+    // on a line of its own.
+    Row {
+        uri: "QtQuick.Pdf",
+        qt: Qt::Pdf,
+        under_name: UnderName::Drops,
+        styled: false,
+        described: Described::WithLjos,
+        lowers_to: Ljos::Pdf,
+        takes_the_line: true,
+        names_types: true,
+    },
     // Qt's Material style by name is Ljós's: its controls are
     // `Ljos.Controls.Material`'s, and its attached theme the one an item
     // sets there for what is in it (`rules::controls::material`). Under a
@@ -497,10 +521,7 @@ pub(crate) const ROWS: &[Row] = &[
 
 /// Qt's modules that Ljós's API has nothing of yet, with what it lacks:
 /// what a program that imports one waits for.
-const NOT_IN_LJOS: &[(&str, &str)] = &[
-    ("QtQuick3D", "module for 3D scenes"),
-    ("QtQuick.Pdf", "module for PDF documents"),
-];
+const NOT_IN_LJOS: &[(&str, &str)] = &[("QtQuick3D", "module for 3D scenes")];
 
 /// What Ljós's API lacks of the Qt module `uri`, when it has nothing of it.
 pub(crate) fn missing(uri: &str) -> Option<&'static str> {
@@ -556,6 +577,7 @@ pub(crate) const LOOKED_UP: &[&[Qt]] = &[
     &[Qt::Multimedia],
     &[Qt::Network, Qt::WebSockets],
     &[Qt::Sensors],
+    &[Qt::Pdf],
     &[Qt::Synchronizer],
     &[Qt::Quick],
 ];
@@ -729,6 +751,7 @@ impl Modules {
                 Ljos::Media,
                 Ljos::Net,
                 Ljos::Sensors,
+                Ljos::Pdf,
                 Ljos::Material,
             ]
             .into_iter()

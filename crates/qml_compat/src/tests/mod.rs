@@ -14,6 +14,7 @@ mod media;
 mod models;
 mod natives;
 mod network;
+mod pdf;
 mod sensors;
 mod shapes;
 mod states;
@@ -309,17 +310,10 @@ fn a_module_that_is_not_qts_is_the_programs_own() {
 /// saying what is missing, so a program knows what it waits for.
 #[test]
 fn a_module_ljos_has_no_api_for_says_what_is_missing() {
-    for (uri, missing) in [
-        ("QtQuick3D", "module for 3D scenes"),
-        ("QtQuick.Pdf", "module for PDF documents"),
-    ] {
-        assert_eq!(
-            kept_for(&format!("import QtQuick\nimport {uri}\nItem {{ }}\n")),
-            format!(
-                "it imports `{uri}`, which is not lowered yet: Ljós's API has no {missing} yet"
-            )
-        );
-    }
+    assert_eq!(
+        kept_for("import QtQuick\nimport QtQuick3D\nItem { }\n"),
+        "it imports `QtQuick3D`, which is not lowered yet: Ljós's API has no module for 3D scenes yet"
+    );
 }
 
 /// A file already in Ljós's API that also imports such a module has

@@ -318,3 +318,24 @@ Feature: Viewers of a PDF document
       | PdfPageView           | 2     |
       | PdfScrollablePageView | 1     |
       | PdfMultiPageView      | 1     |
+
+  # A file in Ljós's dialect imports the document and its viewers from
+  # Ljos.Pdf, under Qt's names (DIALECT §4.1): the same types QtQuick.Pdf
+  # has (#788).
+  @ljos-only
+  Scenario: Ljós's own module has the document and its viewers
+    Given the QML:
+      """ljos
+      import Ljos.Ui
+      import Ljos.Pdf
+      PdfMultiPageView {
+        objectName: "v"
+        width: 400; height: 300
+        document: PdfDocument { source: "pages.pdf" }
+        function next() { goToPage(1) }
+      }
+      """
+    When 300 milliseconds pass
+    Then the property "currentPage" of "v" is 0
+    When the method "next" of "v" is called
+    Then the property "currentPage" of "v" is 1

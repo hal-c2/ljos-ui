@@ -4213,6 +4213,20 @@ module Ljos.Net
 	NetworkInformation QtNetwork.NetworkInformation
 	WebSocket QtWebSockets.WebSocket
 
+module Ljos.Pdf
+	PdfBookmarkModel QtQuick.Pdf.PdfBookmarkModel
+	PdfDocument QtQuick.Pdf.PdfDocument
+	PdfLinkDelegate QtQuick/Pdf/PdfLinkDelegate.qml
+	PdfLinkModel QtQuick.Pdf.PdfLinkModel
+	PdfMultiPageView QtQuick/Pdf/PdfMultiPageView.qml
+	PdfPageImage QtQuick.Pdf.PdfPageImage
+	PdfPageNavigator QtQuick.Pdf.PdfPageNavigator
+	PdfPageView QtQuick/Pdf/PdfPageView.qml
+	PdfScrollablePageView QtQuick/Pdf/PdfScrollablePageView.qml
+	PdfSearchModel QtQuick.Pdf.PdfSearchModel
+	PdfSelection QtQuick.Pdf.PdfSelection
+	PdfStyle QtQuick/Pdf/PdfStyle.qml
+
 module Ljos.Platform
 	NotificationPermission Ljos.Platform.NotificationPermission
 	type Ljos.Platform.NotificationPermission NotificationPermission
