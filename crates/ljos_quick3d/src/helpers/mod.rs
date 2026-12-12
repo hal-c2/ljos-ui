@@ -41,7 +41,7 @@ use crate::random_instancing::{InstanceRange, RandomInstancing};
 pub use extended_environment::ExtendedSceneEnvironment;
 
 pub(crate) fn register(engine: &Engine) {
-    engine.register_module(ljos::module!("QtQuick3D.Helpers" 6.0 => [
+    let qt = ljos::module!("QtQuick3D.Helpers" 6.0 => [
         CuboidGeometry,
         SphereGeometry,
         CylinderGeometry,
@@ -65,32 +65,12 @@ pub(crate) fn register(engine: &Engine) {
         ProceduralTextureData,
         ProceduralSkyTextureData,
         ExtrudedTextGeometry,
-    ]));
-    engine.register_module(ljos::module!("Ljos.Scene3D.Helpers" 1.0 => [
-        CuboidGeometry,
-        SphereGeometry,
-        CylinderGeometry,
-        ConeGeometry,
-        PlaneGeometry,
-        TorusGeometry,
-        CapsuleGeometry,
-        GridGeometry,
-        ExtendedSceneEnvironment,
-        InstanceRange,
-        RandomInstancing,
-        HeightFieldGeometry,
-        InfiniteGrid,
-        ProceduralMesh,
-        ProceduralMeshSubset,
-        RenderStatistics,
-        LookAtNode,
-        LodManager,
-        InstanceModel,
-        InstanceRepeater,
-        ProceduralTextureData,
-        ProceduralSkyTextureData,
-        ExtrudedTextGeometry,
-    ]));
+    ]);
+    // Ljós's name holds the very list Qt's does, so the two cannot drift apart.
+    let ljos_names =
+        ljos::ljos_engine::ModuleDef::new("Ljos.Scene3D.Helpers", "1.0", qt.types.clone());
+    engine.register_module(qt);
+    engine.register_module(ljos_names);
     library::register(engine);
     crate::effects::register(engine);
 }

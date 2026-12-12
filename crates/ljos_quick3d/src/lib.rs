@@ -167,7 +167,7 @@ pub fn register(engine: &Engine) {
         "Ljos.Scene3D",
         ljos::prelude::Version::new(1, 0),
     );
-    engine.register_module(ljos::module!("QtQuick3D" 6.0 => [
+    let qt = ljos::module!("QtQuick3D" 6.0 => [
         Object3D,
         Node,
         Model,
@@ -210,51 +210,11 @@ pub fn register(engine: &Engine) {
         Skeleton,
         Joint,
         item::QuaternionAnimation,
-    ]));
-    engine.register_module(ljos::module!("Ljos.Scene3D" 1.0 => [
-        Object3D,
-        Node,
-        Model,
-        Geometry,
-        TextureData,
-        Camera,
-        PerspectiveCamera,
-        OrthographicCamera,
-        Light,
-        DirectionalLight,
-        PointLight,
-        SpotLight,
-        Fog,
-        MorphTarget,
-        ReflectionProbe,
-        Material,
-        DefaultMaterial,
-        PrincipledMaterial,
-        CustomMaterial,
-        TextureInput,
-        SceneEnvironment,
-        Effect,
-        Pass,
-        Shader,
-        Buffer,
-        Command,
-        BufferInput,
-        SetUniformValue,
-        Texture,
-        View3D,
-        helpers::RenderStats,
-        PickResult,
-        Repeater3D,
-        RuntimeLoader,
-        Instancing,
-        InstanceList,
-        InstanceListEntry,
-        FileInstancing,
-        Skin,
-        Skeleton,
-        Joint,
-        item::QuaternionAnimation,
-    ]));
+    ]);
+    // Ljós's name holds the very list Qt's does, so the two cannot drift apart.
+    let ljos_names = ljos::ljos_engine::ModuleDef::new("Ljos.Scene3D", "1.0", qt.types.clone());
+    engine.register_module(qt);
+    engine.register_module(ljos_names);
     helpers::register(engine);
     particles::register(engine);
     item::register_paint_item::<View3D>(engine, view::read);
