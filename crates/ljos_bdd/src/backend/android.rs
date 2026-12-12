@@ -54,6 +54,10 @@ const SOURCES_EXTRA: &str = "dev.ljos.SOURCES";
 /// How long the application has to connect for the saves, and to apply
 /// one it was sent.
 const SAVES: Duration = Duration::from_secs(15);
+/// How long the reload generation holds before what was saved counts as
+/// applied: past the quiet time the application's watcher waits for
+/// (`ljos_dev::debounce::QUIET`, 120 ms) and a pass to apply it.
+const RELOAD_HOLDS: Duration = Duration::from_millis(400);
 /// How long the application may take to start and serve its inspector:
 /// an emulator without a GPU of its own is slow to.
 const STARTUP: Duration = Duration::from_secs(60);
@@ -1112,6 +1116,9 @@ pub struct AndroidBackend {
     entry: Option<String>,
     /// The reload generation before the first save since the last reload.
     saved_at: Option<u64>,
+    /// The saves since the last reload, sent together as it waits, so the
+    /// application's watcher takes them as one save.
+    saving: Vec<ljos_dev::sources::Frame>,
 }
 
 /// The loopback port the developer's saves are served on, as `ljos
@@ -1918,21 +1925,38 @@ impl Reload for AndroidBackend {
         if self.saved_at.is_none() {
             self.saved_at = Some(self.generation()?);
         }
-        ljos_dev::sources::write(self.application_for_saves()?, &frame)?;
+        self.saving.push(frame);
         Ok(())
     }
 
-    /// Waits for the application to apply what was saved: its reload
-    /// generation moves past the one before the first save.
+    /// Sends what was saved and waits for the application to apply all of
+    /// it: its reload generation moves past the one before the first save
+    /// and then holds for [`RELOAD_HOLDS`], longer than its watcher waits
+    /// for a save's files to go quiet. The saves go together, so the
+    /// watcher takes them as one; one it took apart moves the generation
+    /// again within that time.
     fn reload(&mut self) -> Result<()> {
         let Some(before) = self.saved_at.take() else {
             return Ok(());
         };
+        let saving = std::mem::take(&mut self.saving);
+        let application = self.application_for_saves()?;
+        for frame in &saving {
+            ljos_dev::sources::write(application, frame)?;
+        }
         let until = Instant::now() + SAVES;
+        let mut moved: Option<(u64, Instant)> = None;
         loop {
             let now = self.generation()?;
             if now > before {
-                return self.settle();
+                match moved {
+                    Some((at, since)) if at == now => {
+                        if since.elapsed() >= RELOAD_HOLDS {
+                            return self.settle();
+                        }
+                    }
+                    _ => moved = Some((now, Instant::now())),
+                }
             }
             if Instant::now() > until {
                 let fault = self

@@ -9,6 +9,8 @@ use std::collections::BTreeSet;
 use std::io::BufReader;
 use std::net::{TcpListener, TcpStream};
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::mpsc;
 use std::time::Duration;
 
@@ -27,6 +29,11 @@ const QUIET: Duration = Duration::from_millis(100);
 /// How long a connection has to show the token.
 const SHOW: Duration = Duration::from_secs(5);
 
+/// How many connections may be showing their token at once. Each is
+/// checked on a thread of its own, so one that shows nothing does not
+/// keep the application waiting; past this many, a new one is closed.
+const SHOWING: usize = 32;
+
 /// The loopback port the saves are served on, reversed to the phone.
 pub(super) struct Saves<'a> {
     adb: &'a Adb,
@@ -39,6 +46,8 @@ pub(super) struct Saves<'a> {
 enum Heard {
     Changed(Vec<PathBuf>),
     Connected(TcpStream),
+    /// A connection that was closed, and why.
+    Refused(String),
 }
 
 impl<'a> Saves<'a> {
@@ -85,15 +94,7 @@ impl<'a> Saves<'a> {
         watcher.watch(&self.dir, RecursiveMode::Recursive)?;
         let listener = self.listener.try_clone()?;
         let token = self.token.clone();
-        std::thread::spawn(move || {
-            for connection in listener.incoming().flatten() {
-                if shows(&connection, &token) {
-                    let _ = tx.send(Heard::Connected(connection));
-                } else {
-                    outln!("a connection that did not show the token was closed");
-                }
-            }
-        });
+        std::thread::spawn(move || admit(&listener, &token, &tx));
         outln!(
             "sending each save of {} to the application (adb reverse tcp:{})",
             self.dir.display(),
@@ -109,7 +110,11 @@ impl<'a> Saves<'a> {
                     Ok(heard) => Some(heard),
                     Err(mpsc::RecvTimeoutError::Timeout) => {
                         let saved = std::mem::take(&mut waiting);
-                        send(&mut application, &frames(&self.dir, &saved));
+                        let (frames, unsent) = frames(&self.dir, &saved);
+                        for why in unsent {
+                            outln!("not sent: {why}");
+                        }
+                        send(&mut application, &frames);
                         continue;
                     }
                     Err(mpsc::RecvTimeoutError::Disconnected) => None,
@@ -117,6 +122,7 @@ impl<'a> Saves<'a> {
             };
             match heard {
                 Some(Heard::Changed(paths)) => waiting.extend(paths),
+                Some(Heard::Refused(why)) => outln!("{why}"),
                 Some(Heard::Connected(connection)) => {
                     outln!("the application connected");
                     application = Some(connection);
@@ -167,6 +173,36 @@ fn remove_on_signals(adb: Adb, port: u16) {
 #[cfg(not(unix))]
 fn remove_on_signals(_adb: Adb, _port: u16) {}
 
+/// Hands each connection that shows `token` to `heard`, checking each on
+/// a thread of its own, at most [`SHOWING`] at once.
+fn admit(listener: &TcpListener, token: &Token, heard: &mpsc::Sender<Heard>) {
+    let showing = Arc::new(AtomicUsize::new(0));
+    for connection in listener.incoming().flatten() {
+        if showing.fetch_add(1, Ordering::SeqCst) >= SHOWING {
+            showing.fetch_sub(1, Ordering::SeqCst);
+            let _ = heard.send(Heard::Refused(format!(
+                "a connection was closed: {SHOWING} others are still to show the token"
+            )));
+            continue;
+        }
+        let (token, heard, showing) = (token.clone(), heard.clone(), showing.clone());
+        let checked = std::thread::Builder::new()
+            .name("ljos-saves-token".into())
+            .spawn(move || {
+                let said = if shows(&connection, &token) {
+                    Heard::Connected(connection)
+                } else {
+                    Heard::Refused("a connection that did not show the token was closed".into())
+                };
+                showing.fetch_sub(1, Ordering::SeqCst);
+                let _ = heard.send(said);
+            });
+        if checked.is_err() {
+            showing.fetch_sub(1, Ordering::SeqCst);
+        }
+    }
+}
+
 /// Whether `connection` shows `token` in time.
 fn shows(connection: &TcpStream, token: &Token) -> bool {
     let _ = connection.set_read_timeout(Some(SHOW));
@@ -196,10 +232,16 @@ fn send(application: &mut Option<TcpStream>, frames: &[Frame]) {
 }
 
 /// What the saves of `paths` under `dir` send: each file as it is now, or
-/// gone. Hidden files and editors' backups (`.Main.qml.swp`, `Main.qml~`)
-/// and directories send nothing, nor does a path outside `dir`.
-fn frames(dir: &Path, paths: &BTreeSet<PathBuf>) -> Vec<Frame> {
-    paths
+/// gone; and why each file that sends nothing was not sent. Hidden files
+/// and editors' backups (`.Main.qml.swp`, `Main.qml~`) and directories
+/// send nothing, nor does a path outside `dir`, without a word. A file
+/// the application would refuse (more than [`sources::MOST`], a line
+/// break in its path) or that cannot be read now is not sent: only a
+/// file that is not there any more is gone, and the application keeps
+/// what it had of the others.
+fn frames(dir: &Path, paths: &BTreeSet<PathBuf>) -> (Vec<Frame>, Vec<String>) {
+    let mut unsent = Vec::new();
+    let frames = paths
         .iter()
         .filter_map(|path| {
             let relative = path.strip_prefix(dir).ok()?;
@@ -212,15 +254,48 @@ fn frames(dir: &Path, paths: &BTreeSet<PathBuf>) -> Vec<Frame> {
                 return None;
             }
             let path_text = parts.join("/");
-            Some(match std::fs::read(path) {
-                Ok(bytes) => Frame::Put {
+            if path_text.contains(['\n', '\r']) {
+                unsent.push(format!("{path_text:?}: a path with a line break in it"));
+                return None;
+            }
+            let read = std::fs::metadata(path).and_then(|meta| {
+                let length = usize::try_from(meta.len()).unwrap_or(usize::MAX);
+                if length > sources::MOST {
+                    return Ok(Err(format!(
+                        "{path_text}: {length} bytes, more than the {} a source file may be",
+                        sources::MOST
+                    )));
+                }
+                std::fs::read(path).map(Ok)
+            });
+            match read {
+                // It grew as it was read.
+                Ok(Ok(bytes)) if bytes.len() > sources::MOST => {
+                    unsent.push(format!(
+                        "{path_text}: more than the {} bytes a source file may be",
+                        sources::MOST
+                    ));
+                    None
+                }
+                Ok(Ok(bytes)) => Some(Frame::Put {
                     path: path_text,
                     bytes,
-                },
-                Err(_) => Frame::Gone { path: path_text },
-            })
+                }),
+                Ok(Err(why)) => {
+                    unsent.push(why);
+                    None
+                }
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+                    Some(Frame::Gone { path: path_text })
+                }
+                Err(e) => {
+                    unsent.push(format!("{path_text}: {e}"));
+                    None
+                }
+            }
         })
-        .collect()
+        .collect();
+    (frames, unsent)
 }
 
 #[cfg(test)]
@@ -249,7 +324,7 @@ mod tests {
         .chain([PathBuf::from("/elsewhere/X.qml")])
         .collect();
         assert_eq!(
-            frames(dir, &saved),
+            frames(dir, &saved).0,
             [
                 Frame::Gone {
                     path: "Gone.qml".into()
@@ -264,5 +339,68 @@ mod tests {
                 },
             ]
         );
+    }
+
+    // Windows says a path under a file is not found, so there it is gone.
+    #[cfg(unix)]
+    #[test]
+    fn a_file_the_application_would_refuse_or_that_cannot_be_read_is_not_sent() {
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = tmp.path();
+        std::fs::write(dir.join("Main.qml"), "Item {}").unwrap();
+        let big = std::fs::File::create(dir.join("Big.qml")).unwrap();
+        big.set_len(sources::MOST as u64 + 1).unwrap();
+        // Not a file that is gone: reading it fails otherwise.
+        let unreadable = dir.join("Main.qml/In.qml");
+        let saved: BTreeSet<PathBuf> = [dir.join("Big.qml"), unreadable, dir.join("Main.qml")]
+            .into_iter()
+            .collect();
+        let (frames, unsent) = frames(dir, &saved);
+        assert_eq!(
+            frames,
+            [Frame::Put {
+                path: "Main.qml".into(),
+                bytes: b"Item {}".to_vec()
+            }]
+        );
+        assert_eq!(unsent.len(), 2, "{unsent:?}");
+        assert!(
+            unsent[0].starts_with("Big.qml: 16777217 bytes"),
+            "{unsent:?}"
+        );
+        assert!(unsent[1].starts_with("Main.qml/In.qml: "), "{unsent:?}");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_path_no_frame_can_say_is_not_sent() {
+        let tmp = tempfile::tempdir().unwrap();
+        let odd = tmp.path().join("a\nb.qml");
+        std::fs::write(&odd, "Item {}").unwrap();
+        let (frames, unsent) = frames(tmp.path(), &BTreeSet::from([odd]));
+        assert!(frames.is_empty(), "{frames:?}");
+        assert_eq!(unsent, ["\"a\\nb.qml\": a path with a line break in it"]);
+    }
+
+    #[test]
+    fn a_connection_that_shows_nothing_does_not_keep_the_application_waiting() {
+        use std::io::Write as _;
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let token = Token::generate().unwrap();
+        let (tx, rx) = mpsc::channel();
+        let admitted = token.clone();
+        std::thread::spawn(move || admit(&listener, &admitted, &tx));
+        // Says nothing, and stays.
+        let _silent = TcpStream::connect(("127.0.0.1", port)).unwrap();
+        let mut application = TcpStream::connect(("127.0.0.1", port)).unwrap();
+        writeln!(application, "{}", token.as_str()).unwrap();
+        // Well before the silent one's SHOW is up.
+        match rx.recv_timeout(SHOW / 2) {
+            Ok(Heard::Connected(_)) => {}
+            Ok(Heard::Refused(why)) => panic!("refused: {why}"),
+            Ok(Heard::Changed(_)) => panic!("a change"),
+            Err(e) => panic!("the application was not let in while another showed nothing: {e}"),
+        }
     }
 }
