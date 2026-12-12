@@ -56,7 +56,7 @@ use oxc_ast_visit::{Visit, walk};
 use oxc_span::{GetSpan, Span};
 use qt_types::Type;
 use rows::{Delegate, Owns, Rows};
-use rules::controls::{Holds, Look};
+use rules::controls::Look;
 use rules::states::animation::Animating;
 use rules::{arrange, font, gesture, messages};
 use scope::{Base, Home, PLACED};
@@ -902,7 +902,7 @@ struct Pass<'s> {
     /// file sets, the style, and what the member of Ljós's appearance each
     /// is set on holds: the style's keys there are written as Ljós's
     /// values ([`rules::controls::Look`]).
-    look_values: Vec<(Range<usize>, Look, Holds)>,
+    look_values: Vec<(Range<usize>, Look, rules::controls::Holds)>,
 }
 
 type Step = Result<(), Kept>;
@@ -1943,7 +1943,7 @@ impl<'s> Pass<'s> {
         };
         // A colour held elsewhere is a colour still, but a theme may be
         // `System`, which a bool has nothing like.
-        if holds == Holds::Dark && !is_theme_keys(value, look.name()) {
+        if holds == rules::controls::Holds::Dark && !is_theme_keys(value, look.name()) {
             return Err(self.no(
                 Cause::LookTheme {
                     look: look.name(),
@@ -1962,7 +1962,7 @@ impl<'s> Pass<'s> {
         }
         let span = value.span();
         let range = span.start as usize..span.end as usize;
-        if holds == Holds::Colour {
+        if holds == rules::controls::Holds::Colour {
             self.members.colour(range.clone());
         }
         self.look_values.push((range, look, holds));
