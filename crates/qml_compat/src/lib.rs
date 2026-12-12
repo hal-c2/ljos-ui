@@ -134,6 +134,10 @@ pub const NET: &str = "Ljos.Net";
 /// under their own names.
 pub const SENSORS: &str = "Ljos.Sensors";
 
+/// The module a lowered file imports for `QtQuick.Pdf`'s types, which it
+/// has under their own names.
+pub const PDF: &str = "Ljos.Pdf";
+
 /// What a lowered file says of its scripts: they are Qt's JavaScript, which
 /// the checker of Ljós's API does not hold to its rules. A file is typed by
 /// taking the pragma out, and `ljos check` then says what to change;

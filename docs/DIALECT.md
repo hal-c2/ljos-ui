@@ -240,6 +240,7 @@ are quoted side by side below:
 | `Ljos.Media` | of Qt's media types, under their own names: `MediaPlayer`, `AudioOutput`, `AudioInput`, `AudioDevice`, `VideoOutput`, `Video`, `VideoSink`, `SoundEffect`, `Camera`, `CameraDevice`, `CaptureSession`, `MediaDevices`, `MediaMetaData`; not yet `MediaRecorder`, `ImageCapture`, `ScreenCapture`, `WindowCapture`, whose files keep importing `QtMultimedia` | `QtMultimedia` |
 | `Ljos.Net` | `WebSocket` (`requestedSubprotocols`, `ping`, the change signals' values); `NetworkInformation`; not yet `WebSocketServer`, whose files keep importing `QtWebSockets` | `QtWebSockets`, `QtNetwork` |
 | `Ljos.Sensors` | of Qt's sensors, under their own names: `Sensor`, `SensorReading`, `Accelerometer`, `Gyroscope`, `Magnetometer`, `Compass`, `OrientationSensor`, `AmbientLightSensor`, `PressureSensor` and their readings; the others (`ProximitySensor`, `TiltSensor`, `RotationSensor`, …) not yet, whose files keep importing `QtSensors` | `QtSensors` |
+| `Ljos.Pdf` | of Qt's PDF types, under their own names: `PdfDocument`, `PdfPageImage`, `PdfPageNavigator`, `PdfSelection`, `PdfSearchModel`, `PdfLinkModel`, `PdfBookmarkModel`, and the viewers `PdfMultiPageView`, `PdfPageView`, `PdfScrollablePageView`, `PdfLinkDelegate`, `PdfStyle` | `QtQuick.Pdf` |
 | `Ljos.Blocks` | functional blocks and shells (ADR 0003) | (Ljós's own, already built) |
 
 A program's own modules, the types it registers from Rust, are neither
@@ -3636,7 +3637,7 @@ cannot read says so in its name, and so does a component that Qt cannot.
   the compat pass lowers, §6.1): that is `ljos-qt-import`, an error whose
   message names the Ljós module to import (`Ljos.Media` for
   `QtMultimedia`), or says to name the file `.qml`. A Qt module Ljós's
-  API has nothing of yet (`QtQuick3D`, `QtQuick.Pdf`) is imported as it
+  API has nothing of yet (`QtQuick3D`) is imported as it
   is in a `.qml` file.
 - **Ljós in a `.qml` file.** A `.qml` file that imports `Ljos.Ui`, or uses
   `match`, `is` or `|>`, is written for Ljós, which no Qt tool reads. That
@@ -3702,6 +3703,7 @@ cannot read says so in its name, and so does a component that Qt cannot.
   names (`QtQuick.Effects`, `QtQuick.Shapes`, `QtQuick.VectorImage`:
   `Ljos.Ui`'s; `QtMultimedia`: `Ljos.Media`'s; `QtNetwork`,
   `QtWebSockets`: `Ljos.Net`'s; `QtSensors`: `Ljos.Sensors`';
+  `QtQuick.Pdf`: `Ljos.Pdf`'s;
   `Qt.labs.qmlmodels`, `QtQml.XmlListModel`, `Qt.labs.folderlistmodel`:
   `Ljos.Models`'; `Qt.labs.synchronizer`: `Ljos.Core`'s) is taken out, or becomes that module's
   import where the file has none. One whose
@@ -4792,7 +4794,7 @@ is to a name of the Ljós API, and the text keeps every line. The edits are:
   `Ljos.Models`', on the last of their lines, and their types keep their
   names. A `QtMultimedia` import becomes `Ljos.Media`'s, on a line of
   its own, and its types keep their names, as `QtSensors` becomes
-  `Ljos.Sensors`', and `QtNetwork` and `QtWebSockets` `Ljos.Net`'s, on the
+  `Ljos.Sensors`' and `QtQuick.Pdf` `Ljos.Pdf`'s, and `QtNetwork` and `QtWebSockets` `Ljos.Net`'s, on the
   last of their lines. `Qt.labs.synchronizer` becomes `Ljos.Core`'s, whose
   `Synchronizer` it is, on the last of its and `QtQml`'s lines. A module imported twice is lowered on the last import's line
   (the first, for the controls), and the other import is left an empty
@@ -4868,7 +4870,7 @@ type once written without `Q.` (an inline component `Name`, or an import
 after Qt's that has it). So does a type of `QtQuick.Shapes` that
 `Ljos.Ui` doesn't have, made or read through (`` `X` is not in Ljos.Ui yet
 ``). A file kept for a module Ljós's API has nothing of yet
-(`QtQuick3D`, `QtQuick.Pdf`) says what is missing. The
+(`QtQuick3D`) says what is missing. The
 modules a style is built from (`QtQuick.Templates`, `QtQuick.Controls.impl`,
 a style's `.impl`) keep no file: their import stays as written, and so do
 their types' names and members, `T.Button` under the qualifier it is
