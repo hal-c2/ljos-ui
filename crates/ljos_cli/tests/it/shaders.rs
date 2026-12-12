@@ -86,3 +86,34 @@ fn a_shader_that_does_not_compile_is_an_error_and_the_others_are_still_written()
     assert!(!dir.path().join("a.frag.ljsh").exists());
     assert!(dir.path().join("b.frag.ljsh").exists());
 }
+
+const WGSL: &str = "struct Params { tint: vec4f }
+@group(1) @binding(0) var<uniform> params: Params;
+
+@vertex fn vertex(@location(0) at: vec4f, @location(1) uv: vec2f) -> @builtin(position) vec4f {
+    return ljos.matrix * at;
+}
+
+@fragment fn fragment() -> @location(0) vec4f {
+    return params.tint * ljos.opacity;
+}
+";
+
+#[test]
+fn a_wgsl_file_gets_one_artifact_holding_both_its_stages() {
+    let dir = tempfile::tempdir().unwrap();
+    write(dir.path(), "tint.wgsl", WGSL);
+    let (out, err, status) = shaders(dir.path(), &["tint.wgsl"]);
+    assert_eq!(err, "");
+    assert_eq!(out, "compiled tint.wgsl\n1 shaders, 1 compiled\n");
+    assert_eq!(status, 0);
+    let text = std::fs::read_to_string(dir.path().join("tint.wgsl.ljsh")).unwrap();
+    let stages = ljos_shader::read_artifact(&text).expect("the artifact reads");
+    let names: Vec<Stage> = stages.iter().map(|c| c.stage).collect();
+    assert_eq!(names, [Stage::Vertex, Stage::Fragment]);
+    assert!(stages.iter().all(|c| !c.wgsl.is_empty()));
+
+    let (out, _, status) = shaders(dir.path(), &["tint.wgsl"]);
+    assert_eq!(out, "1 shaders, 0 compiled\n");
+    assert_eq!(status, 0);
+}

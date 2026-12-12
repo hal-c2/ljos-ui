@@ -307,8 +307,13 @@ The phase-1 slice (`crates/ljos_quick/src/ljos_ui.rs`):
   typed (`f32` a `real`, `vec4f` a `color` where its name ends in `Color` or
   it says `// @ljos color`, a texture an `Item`), with `state`, `grid`,
   `blending` and `cullMode`; and `Capture`, the picture of an item a shader
-  reads. Qt's `ShaderEffect`, `ShaderEffectSource` and `GridMesh` stay
-  `QtQuick`'s;
+  reads. The file's own uniform struct, textures and samplers are in
+  `@group(1)`; `ljos.matrix`, `ljos.opacity` and `ljos.size`, which every
+  shader is given, are in `@group(0)`. It draws each pixel in `@fragment
+  fn fragment`, and may bend the item's grid in `@vertex fn vertex`.
+  `ljos shaders` writes `ripple.wgsl.ljsh`, both stages compiled, for a
+  build without naga. Qt's `ShaderEffect`, `ShaderEffectSource` and
+  `GridMesh` stay `QtQuick`'s;
 - Qt's shapes, exported as they are (§4.14): `Shape`, `ShapePath`, the
   elements of a `Path` (`PathSvg`, `PathLine` and the rest), and the
   gradients that fill a path (`LinearGradient`, `RadialGradient`,

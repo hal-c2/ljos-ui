@@ -50,7 +50,10 @@ fn a_block_is_laid_out_as_std140() {
         Stage::Fragment,
     )
     .unwrap();
-    let block = c.block.unwrap();
+    let [block] = &c.blocks[..] else {
+        panic!("{:?}", c.blocks);
+    };
+    assert_eq!((block.group, block.offset), (0, 0));
     let at: Vec<(&str, u32, Type)> = block
         .members
         .iter()
@@ -81,6 +84,125 @@ fn a_block_is_laid_out_as_std140() {
     assert!(c.es300.contains(&c.samplers[0].gl_name));
     assert!(c.es300.contains(&block.gl_name));
     assert!(c.gl330.starts_with("#version 330"));
+    // wgpu's: the sampler bound past the texture, both in group 0.
+    assert_eq!(c.samplers[0].texture, (0, 1));
+    assert_eq!(c.samplers[0].sampler, (0, 2));
+    assert_eq!(c.entry, "main");
+    assert!(c.wgsl.contains("@group(0) @binding(2)"), "{}", c.wgsl);
+}
+
+const RIPPLE: &str = "struct Params {
+    time: f32,
+    tintColor: vec4f,
+}
+@group(1) @binding(0) var<uniform> params: Params;
+@group(1) @binding(1) var source: texture_2d<f32>;
+@group(1) @binding(2) var source_sampler: sampler;
+
+@fragment fn fragment(@location(0) uv: vec2f) -> @location(0) vec4f {
+    let c = textureSample(source, source_sampler, uv);
+    return c * params.tintColor * params.time * ljos.opacity + vec4f(ljos.size, 0.0, 0.0);
+}
+";
+
+#[test]
+fn a_wgsl_file_s_blocks_are_the_item_s_and_its_own() {
+    let c = compile_wgsl(RIPPLE, Stage::Fragment).unwrap();
+    let at: Vec<(u32, &str, u32)> = c
+        .blocks
+        .iter()
+        .flat_map(|b| {
+            b.members
+                .iter()
+                .map(move |m| (b.group, m.name.as_str(), m.offset))
+        })
+        .collect();
+    assert_eq!(
+        at,
+        [
+            (0, MATRIX_MEMBER, 0),
+            (0, OPACITY_MEMBER, 64),
+            (0, SIZE_MEMBER, 72),
+            (1, "time", OWN_BLOCK_OFFSET),
+            (1, "tintColor", OWN_BLOCK_OFFSET + 16),
+        ]
+    );
+    assert_eq!(c.samplers.len(), 1);
+    assert_eq!(c.samplers[0].name, "source");
+    assert_eq!(
+        (c.samplers[0].texture, c.samplers[0].sampler),
+        ((1, 1), (1, 2))
+    );
+    assert_eq!(c.entry, "fragment");
+    assert!(c.wgsl.starts_with(RIPPLE));
+    assert!(c.es300.contains(&c.samplers[0].gl_name));
+    // With Qt's default vertex stage: one buffer, by group.
+    let p = Program::new(default_vertex(), Arc::new(c)).unwrap();
+    assert_eq!(
+        p.member("tintColor").map(|m| m.offset),
+        Some(OWN_BLOCK_OFFSET + 16)
+    );
+    let ranges: Vec<(u32, u32)> = p.ranges().iter().map(|r| (r.group, r.offset)).collect();
+    assert_eq!(ranges, [(0, 0), (1, OWN_BLOCK_OFFSET)]);
+    assert!(p.size >= OWN_BLOCK_OFFSET + 32);
+}
+
+#[test]
+fn a_wgsl_file_without_a_vertex_stage_says_so() {
+    assert_eq!(compile_wgsl(RIPPLE, Stage::Vertex), Err(Error::NoVertex));
+    let with = format!(
+        "{RIPPLE}
+@vertex fn vertex(@location(0) p: vec4f, @location(1) t: vec2f) -> VertexOut {{
+    return VertexOut(ljos.matrix * p, t);
+}}
+struct VertexOut {{
+    @builtin(position) at: vec4f,
+    @location(0) uv: vec2f,
+}}
+"
+    );
+    let v = compile_wgsl(&with, Stage::Vertex).unwrap();
+    assert_eq!(v.entry, "vertex");
+    assert!(v.gl330.contains("_p2vs_location1"), "{}", v.gl330);
+}
+
+/// A WGSL file's `.ljsh` holds its stages; one without a vertex stage
+/// gives its item the default one.
+#[test]
+fn a_wgsl_artifact_holds_its_stages() {
+    let fragment = compile_wgsl(RIPPLE, Stage::Fragment).unwrap();
+    let text = write_artifact(std::slice::from_ref(&fragment));
+    assert_eq!(read_artifact(&text), Ok(vec![fragment.clone()]));
+    assert_eq!(
+        program(&text, "fx/ripple.wgsl.ljsh", true, Stage::Fragment),
+        Ok(fragment)
+    );
+    assert_eq!(
+        program(&text, "fx/ripple.wgsl.ljsh", true, Stage::Vertex),
+        Err(Error::NoVertex)
+    );
+    let old = "{\"format\": 1, \"stage\": \"Fragment\"}";
+    assert!(read_artifact(old).unwrap_err().contains("format 1, not 2"));
+}
+
+#[test]
+fn a_wgsl_mistake_names_its_line() {
+    let Err(Error::Compile(log)) = compile_wgsl(
+        "\n@fragment fn fragment() -> @location(0) vec4f { return nothing; }\n",
+        Stage::Fragment,
+    ) else {
+        panic!("compiled");
+    };
+    assert!(log.contains("nothing"), "{log}");
+    assert!(log.contains(":2:"), "{log}");
+}
+
+#[test]
+fn which_files_are_wgsl() {
+    assert!(is_wgsl("a/ripple.wgsl"));
+    assert!(is_wgsl("a/ripple.wgsl.ljsh"));
+    assert!(!is_wgsl("a/tint.frag.ljsh"));
+    assert!(!is_wgsl("a/tint.frag.qsb"));
 }
 
 #[test]
@@ -152,7 +274,7 @@ fn the_corpus_shaders_compile() {
             continue;
         };
         let c = compile(&source, stage).unwrap_or_else(|e| panic!("{file}: {e}"));
-        let block = c.block.as_ref().unwrap();
+        let block = &c.blocks[0];
         assert_eq!(block.members[0].name, "qt_Matrix", "{file}");
         assert_eq!(block.members[1].offset, 64, "{file}");
     }
@@ -183,4 +305,75 @@ fn a_carried_artifact_is_kept_by_its_address_and_bytes() {
     // Other bytes at the same address are not what was kept.
     let vertex = include_bytes!("../defaults/default.vert.ljsh").as_slice();
     assert!(found(vertex).cached(Stage::Fragment).is_none());
+}
+
+/// GL binds a block's whole std140 size, a whole number of `vec4`s, so
+/// a block of one float still takes 16 bytes of the buffer.
+#[test]
+fn a_block_takes_whole_vec4s_of_the_buffer() {
+    let c = compile_wgsl(
+        "struct Params { a: f32 }
+@group(1) @binding(0) var<uniform> params: Params;
+@fragment fn fragment() -> @location(0) vec4f { return vec4f(params.a, 0.0, 0.0, 1.0); }",
+        Stage::Fragment,
+    )
+    .unwrap();
+    let own = c.blocks.iter().find(|b| b.group == 1).unwrap();
+    assert_eq!(own.size, 16);
+    let p = Program::new(default_vertex(), Arc::new(c)).unwrap();
+    let ranges: Vec<(u32, u32, u32)> = p
+        .ranges()
+        .iter()
+        .map(|r| (r.group, r.offset, r.size))
+        .collect();
+    assert_eq!(ranges, [(0, 0, 80), (1, OWN_BLOCK_OFFSET, 16)]);
+    assert!(p.size >= OWN_BLOCK_OFFSET + 16);
+}
+
+/// The GL text declares a WGSL block's members plainly, laid out as
+/// std140; WGSL padding it cannot keep would have GL read other bytes,
+/// so the file is refused, naming the member.
+#[test]
+fn wgsl_padding_gl_cannot_keep_is_a_mistake() {
+    let padded = compile_wgsl(
+        "struct Params { @size(16) a: f32, b: f32 }
+@group(1) @binding(0) var<uniform> params: Params;
+@fragment fn fragment() -> @location(0) vec4f { return vec4f(params.a, params.b, 0.0, 1.0); }",
+        Stage::Fragment,
+    );
+    let Err(Error::Compile(log)) = padded else {
+        panic!("{padded:?}");
+    };
+    assert!(log.contains("`Params.b`"), "{log}");
+    let narrow = compile_wgsl(
+        "struct Params { m: mat2x2f }
+@group(1) @binding(0) var<uniform> params: Params;
+@fragment fn fragment() -> @location(0) vec4f { return vec4f(params.m[0], 0.0, 1.0); }",
+        Stage::Fragment,
+    );
+    let Err(Error::Compile(log)) = narrow else {
+        panic!("{narrow:?}");
+    };
+    assert!(log.contains("`Params.m`"), "{log}");
+}
+
+/// WGSL has no point size and wgpu draws points one pixel wide, so a
+/// vertex stage that sets `gl_PointSize` keeps it in its GL text only.
+#[test]
+fn a_vertex_stage_that_sets_point_size_compiles() {
+    let c = compile(
+        "#version 440
+        layout(location = 0) in vec4 qt_Vertex;
+        layout(std140, binding = 0) uniform buf { mat4 qt_Matrix; float qt_Opacity; };
+        void main() {
+            gl_PointSize = 2.0;
+            gl_Position = qt_Matrix * qt_Vertex;
+        }",
+        Stage::Vertex,
+    )
+    .unwrap();
+    assert!(c.es300.contains("gl_PointSize"), "{}", c.es300);
+    assert!(c.gl330.contains("gl_PointSize"), "{}", c.gl330);
+    assert!(c.wgsl.contains("@builtin(position)"), "{}", c.wgsl);
+    assert!(!c.wgsl.contains("point_size"), "{}", c.wgsl);
 }

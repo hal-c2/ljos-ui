@@ -295,12 +295,9 @@ pub(crate) trait Host: ljos_engine::LjosType {
     /// one is the default stage.
     fn urls(e: &Engine, me: ObjectId) -> [String; 2];
     /// Whether a vertex shader not there is the default one, not a
-    /// failure: a GLSL file's `.vert` beside it, which it may not have.
+    /// failure: a GLSL file's `.vert` beside it, which it may not have, or
+    /// a WGSL file's `@vertex fn vertex`.
     const VERTEX_OPTIONAL: bool = false;
-    /// Why a shader at `url` cannot be drawn by this build, if it cannot.
-    fn refused(_url: &str) -> Option<String> {
-        None
-    }
     fn generation(&mut self) -> &mut u64;
     fn program(&mut self) -> &mut Option<Arc<Program>>;
     /// Says where its program got to; `log` is empty but on a failure.
@@ -364,13 +361,6 @@ pub(crate) fn prepare<H: Host>(e: &Engine, me: ObjectId) {
         H::set_status(e, me, status::COMPILED, "");
         return;
     }
-    if let Some((url, why)) = urls
-        .iter()
-        .filter(|(_, u)| !u.is_empty())
-        .find_map(|(_, u)| H::refused(u).map(|why| (e.resolve_url(me, u.as_str()), why)))
-    {
-        return fail::<H>(e, me, &url, &ljos_shader::Error::Compile(why));
-    }
     let mut wants = Vec::with_capacity(2);
     for (stage, url) in &urls {
         if url.is_empty() {
@@ -408,6 +398,7 @@ pub(crate) fn prepare<H: Host>(e: &Engine, me: ObjectId) {
             });
             match want {
                 Ok(w) => wants.push(w),
+                Err(err) if optional && has_no_vertex(&err) => wants.push(default_vertex()),
                 Err(err) => return fail::<H>(e, me, &resolved, &err),
             }
             continue;
@@ -446,7 +437,7 @@ pub(crate) fn prepare<H: Host>(e: &Engine, me: ObjectId) {
         };
         match want {
             Ok(w) => wants.push(w),
-            Err(ljos_shader::Error::Missing(_)) if optional => wants.push(default_vertex()),
+            Err(err) if optional && has_no_vertex(&err) => wants.push(default_vertex()),
             Err(err) => return fail::<H>(e, me, &resolved, &err),
         }
     }
@@ -466,10 +457,20 @@ pub(crate) fn prepare<H: Host>(e: &Engine, me: ObjectId) {
         let done: Vec<Result<Arc<Compiled>, ljos_shader::Error>> = wants
             .into_iter()
             .zip(stages)
-            .map(|(w, stage)| match w {
-                Want::Ready(c) => Ok(c),
-                Want::Compile(at) => ljos_shader::load(&at, stage),
-                Want::CompileKept(kept) => kept.load(stage),
+            .map(|(w, stage)| {
+                let loaded = match w {
+                    Want::Ready(c) => Ok(c),
+                    Want::Compile(at) => ljos_shader::load(&at, stage),
+                    Want::CompileKept(kept) => kept.load(stage),
+                };
+                match loaded {
+                    Err(err)
+                        if H::VERTEX_OPTIONAL && stage == Stage::Vertex && has_no_vertex(&err) =>
+                    {
+                        Ok(ljos_shader::default_vertex())
+                    }
+                    other => other,
+                }
             })
             .collect();
         reply.send(move |e| {
@@ -490,6 +491,15 @@ pub(crate) fn prepare<H: Host>(e: &Engine, me: ObjectId) {
             finish::<H>(e, me, v, f, &shown);
         });
     });
+}
+
+/// Whether `err` says only that there is no vertex stage to be had: no
+/// `.vert` file, or a WGSL file without `@vertex fn vertex`.
+fn has_no_vertex(err: &ljos_shader::Error) -> bool {
+    matches!(
+        err,
+        ljos_shader::Error::Missing(_) | ljos_shader::Error::NoVertex
+    )
 }
 
 fn ready(wants: Vec<Want>) -> [Arc<Compiled>; 2] {
@@ -603,8 +613,18 @@ impl ShaderEffectPaint {
                 let mut buf = vec![0u8; p.size as usize];
                 let shown = crate::animation::shown::shown(e);
                 for m in &p.members {
-                    if m.name == "qt_Matrix" || m.name == "qt_Opacity" {
-                        continue;
+                    match m.name.as_str() {
+                        // The painter writes these where it draws.
+                        ljos_shader::MATRIX_MEMBER | ljos_shader::OPACITY_MEMBER => continue,
+                        ljos_shader::SIZE_MEMBER => {
+                            let size = [
+                                e.read_by_name(obj, "width").to_number(),
+                                e.read_by_name(obj, "height").to_number(),
+                            ];
+                            write_member(&mut buf, m, &size);
+                            continue;
+                        }
+                        _ => {}
                     }
                     let mut v = e.read_by_name(obj, &m.name);
                     // A UniformAnimator on its way shows its own value.
