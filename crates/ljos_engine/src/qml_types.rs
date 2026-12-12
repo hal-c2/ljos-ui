@@ -263,7 +263,14 @@ impl Engine {
         }
         let stood = self.check_imports(&url, &ir)?;
         let tell = self.note_stood_in(&url, stood, true);
-        let file = Rc::new(LoadedFile::new(key, url, ir, source.bytecode(key)));
+        let file = Rc::new(LoadedFile::new(
+            key,
+            url,
+            ir,
+            crate::loader::file_bytecode(&**source, key),
+        ));
+        #[cfg(not(feature = "js"))]
+        self.refuse_scripts(&file)?;
         self.inner
             .loader
             .borrow_mut()

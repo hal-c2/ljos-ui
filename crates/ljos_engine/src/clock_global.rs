@@ -10,13 +10,17 @@
 //! (ARCHITECTURE.md rule 6): nothing polls.
 
 use std::cell::Cell;
+#[cfg(feature = "js")]
 use std::time::Duration;
 
+#[cfg(feature = "js")]
 use ljos_js::{HostError, HostFn, JsValue};
 use ljos_runtime::TimerId;
 
 use crate::engine::Engine;
+#[cfg(feature = "js")]
 use crate::error::EngineError;
+#[cfg(feature = "js")]
 use crate::js::JsState;
 use crate::value::Value;
 use crate::{LjosObject, NodeId, WriteKind};
@@ -54,6 +58,7 @@ struct ClockState {
 }
 
 impl Engine {
+    #[cfg(feature = "js")]
     /// The running binding reads the clock at resolution `r`, whose value
     /// next changes in `delay_ms`: it depends on that resolution's signal,
     /// and a timer is armed for the change unless one already is.
@@ -111,6 +116,7 @@ impl Engine {
         }
     }
 
+    #[cfg(feature = "js")]
     /// Puts `Clock` and `Instant` behind `__ljos_typeStatics` into a new JS
     /// host: what reads the time is `Date`'s, so a pinned wall clock pins
     /// the clock too.
@@ -141,6 +147,7 @@ impl Engine {
     }
 }
 
+#[cfg(feature = "js")]
 /// `Instant`, `Duration` and `Clock.now`. An instant's own fields are
 /// frozen; `valueOf` is its milliseconds, so `<`, `-`, `new Date(i)` and
 /// `Locale.current.formatDate(i, …)` take it as they take a number.

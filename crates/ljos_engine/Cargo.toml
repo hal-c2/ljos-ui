@@ -12,7 +12,9 @@ publish.workspace = true
 ljos_reactive = { path = "../ljos_reactive" }
 ljos_macros = { path = "../ljos_macros" }
 ljos_ir = { path = "../ljos_ir" }
-ljos_js = { path = "../ljos_js" }
+# QuickJS, behind `js`: without it the engine runs tier-0 bindings, the
+# tier-1 VM and AOT handlers, and refuses at load what only QuickJS runs.
+ljos_js = { path = "../ljos_js", optional = true }
 ljos_runtime = { path = "../ljos_runtime" }
 # Catalogues, plural rules and locales. Without `ts`: a shipped runtime reads
 # `.ljl`, not Qt Linguist XML.
@@ -43,9 +45,20 @@ windows-sys = { workspace = true, features = [
 ] }
 
 [features]
+default = ["js"]
+# The JS engine (QuickJS) for bindings, handlers and scripts the compiler
+# could not lower. An app compiled whole to tier 0, tier 1 or AOT leaves it
+# out and links no QuickJS.
+js = ["dep:ljos_js"]
 # Counts lookups by name (`ljos_engine::lookups`) for budget tests. Off in
 # shipped builds: the counting calls then compile to nothing.
 lookup-counts = []
+
+[[test]]
+name = "it"
+path = "tests/it/main.rs"
+# The QML these tests compile runs its scripts in QuickJS.
+required-features = ["js"]
 
 [dev-dependencies]
 proptest.workspace = true

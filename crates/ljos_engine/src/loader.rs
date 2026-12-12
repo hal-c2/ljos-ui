@@ -9,6 +9,7 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 use ljos_ir::{BindingKind, CompIdx, CompiledFile, ComponentKind, FnIndex, ImportSource};
+#[cfg(feature = "js")]
 use ljos_js::{Bytecode, FnId, JsValue};
 
 use crate::atom::Atom;
@@ -17,6 +18,31 @@ use crate::error::EngineError;
 use crate::ids::ObjectId;
 use crate::meta::MetaRef;
 use crate::value::Value;
+
+/// A file's script precompiled, as a [`ComponentSource`] gives it. Without
+/// the JS engine there is no script to precompile, so there is none.
+#[cfg(feature = "js")]
+pub(crate) type FileBytecode = Bytecode;
+#[cfg(not(feature = "js"))]
+pub(crate) type FileBytecode = crate::js::NoScriptValue;
+
+/// The bytecode `source` has for the file `key`.
+#[cfg(feature = "js")]
+pub(crate) fn file_bytecode<S: ComponentSource + ?Sized>(
+    source: &S,
+    key: &str,
+) -> Option<FileBytecode> {
+    source.bytecode(key)
+}
+
+/// None: without the JS engine no source has bytecode to give.
+#[cfg(not(feature = "js"))]
+pub(crate) fn file_bytecode<S: ComponentSource + ?Sized>(
+    _source: &S,
+    _key: &str,
+) -> Option<FileBytecode> {
+    None
+}
 
 /// Gives the engine compiled files by key (`"Main"`, `"controls/Button"`).
 /// A file's components refer to other files by the same keys.
@@ -48,6 +74,7 @@ pub trait ComponentSource {
         plain_key(url)
     }
 
+    #[cfg(feature = "js")]
     /// The file's JS module precompiled, if the build made it.
     fn bytecode(&self, _key: &str) -> Option<Bytecode> {
         None
@@ -372,6 +399,7 @@ fn has_scheme(url: &str) -> bool {
 #[derive(Clone, Default)]
 pub struct MapSource {
     files: BTreeMap<String, Arc<CompiledFile>>,
+    #[cfg(feature = "js")]
     bytecode: HashMap<String, Bytecode>,
     failures: BTreeMap<String, String>,
     /// The `.ljos` files among the failures, which have no compiled file
@@ -565,6 +593,7 @@ impl MapSource {
     /// a build that leaves it out puts a failure in its place.
     pub fn remove(&mut self, key: &str) {
         self.files.remove(key);
+        #[cfg(feature = "js")]
         self.bytecode.remove(key);
         self.failures.remove(key);
         self.failed_ljos.remove(key);
@@ -627,6 +656,7 @@ impl MapSource {
         }
     }
 
+    #[cfg(feature = "js")]
     pub fn insert_bytecode(&mut self, key: impl Into<String>, code: Bytecode) {
         self.bytecode.insert(key.into(), code);
     }
@@ -870,6 +900,7 @@ impl ComponentSource for MapSource {
         }
     }
 
+    #[cfg(feature = "js")]
     fn bytecode(&self, key: &str) -> Option<Bytecode> {
         self.bytecode.get(key).cloned()
     }
@@ -998,8 +1029,10 @@ pub(crate) struct LoadedFile {
     pub(crate) key: String,
     pub(crate) url: Atom,
     pub(crate) ir: Arc<CompiledFile>,
+    #[cfg(feature = "js")]
     bytecode: Option<Bytecode>,
     /// Function ids by `FnIndex`, once the module is loaded.
+    #[cfg(feature = "js")]
     fns: RefCell<Option<Rc<Vec<Option<FnId>>>>>,
     /// Types of declaring objects, by (component, object).
     pub(crate) metas: RefCell<rustc_hash::FxHashMap<(u32, u32), MetaRef>>,
@@ -1035,6 +1068,7 @@ pub(crate) struct LoadedFile {
     /// Whose the script heap its script fills is, and the change of the
     /// plugins it was found for ([`crate::Engine::add_plugin`]); found
     /// when its script first runs after a change.
+    #[cfg(feature = "js")]
     pub(crate) heap_owner: Cell<(u32, ljos_js::HeapOwner)>,
 }
 
@@ -1057,8 +1091,10 @@ impl LoadedFile {
         key: &str,
         url: String,
         ir: Arc<CompiledFile>,
-        bytecode: Option<Bytecode>,
+        bytecode: Option<FileBytecode>,
     ) -> Self {
+        #[cfg(not(feature = "js"))]
+        let _ = bytecode;
         let tier0 = tier0_table(&ir);
         let tier1 = crate::incubator::tier1::Programs::new(&ir);
         let plans = RefCell::new(Rc::new(crate::plan::Plans::new(&ir)));
@@ -1066,7 +1102,9 @@ impl LoadedFile {
             key: key.to_owned(),
             url: Atom::new(&url),
             ir,
+            #[cfg(feature = "js")]
             bytecode,
+            #[cfg(feature = "js")]
             fns: RefCell::new(None),
             metas: RefCell::default(),
             plans,
@@ -1078,6 +1116,7 @@ impl LoadedFile {
             enum_numbers: RefCell::default(),
             size: OnceCell::new(),
             aot: OnceCell::new(),
+            #[cfg(feature = "js")]
             heap_owner: Cell::new((0, ljos_js::HeapOwner::HOST)),
         }
     }
@@ -1089,7 +1128,7 @@ impl LoadedFile {
     pub(crate) fn bytes(&self) -> usize {
         *self.size.get_or_init(|| {
             self.ir.to_bytes().map_or(0, |b| b.len())
-                + self.bytecode.as_ref().map_or(0, |b| b.as_bytes().len())
+                + self.bytecode_bytes()
                 + self.plans.borrow().bytes()
                 + self.tier0.capacity() * std::mem::size_of::<Option<Tier0>>()
                 + self
@@ -1099,6 +1138,18 @@ impl LoadedFile {
                     .map(|t| t.path.capacity() * std::mem::size_of::<Atom>())
                     .sum::<usize>()
         })
+    }
+
+    /// The bytes of its script's bytecode.
+    #[cfg(feature = "js")]
+    fn bytecode_bytes(&self) -> usize {
+        self.bytecode.as_ref().map_or(0, |b| b.as_bytes().len())
+    }
+
+    /// None: without the JS engine there is no script to precompile.
+    #[cfg(not(feature = "js"))]
+    fn bytecode_bytes(&self) -> usize {
+        0
     }
 
     /// The file's plans (plan.rs).
@@ -1124,6 +1175,7 @@ impl LoadedFile {
             .map(|i| CompIdx(i as u32))
     }
 
+    #[cfg(feature = "js")]
     /// The module's function for `f`, loading the module on first use.
     pub(crate) fn function(&self, engine: &Engine, f: FnIndex) -> Result<FnId, EngineError> {
         let loaded = self.fns.borrow().clone();
@@ -1141,6 +1193,7 @@ impl LoadedFile {
             .ok_or_else(|| EngineError::Js(format!("{}: no function #{}", self.url, f.index())))
     }
 
+    #[cfg(feature = "js")]
     fn load_module(&self, engine: &Engine) -> Result<Vec<Option<FnId>>, EngineError> {
         let js = engine.js()?;
         // QuickJS keeps every module it loaded. A reload that leaves a
@@ -1492,7 +1545,7 @@ impl Engine {
                 None => format!("{}: No such file", source.url(key)),
             })
         })?;
-        self.add_loaded(key, source.url(key), ir, source.bytecode(key))
+        self.add_loaded(key, source.url(key), ir, file_bytecode(&*source, key))
     }
 
     /// A file the source lacks, at `url`, which a script or the host asked
@@ -1551,7 +1604,7 @@ impl Engine {
         key: &str,
         url: String,
         ir: Arc<CompiledFile>,
-        bytecode: Option<Bytecode>,
+        bytecode: Option<FileBytecode>,
     ) -> Result<Rc<LoadedFile>, EngineError> {
         if ir.version != ljos_ir::IR_VERSION {
             return Err(EngineError::Load(format!(
@@ -1564,6 +1617,8 @@ impl Engine {
         let used = modules_of(&ir);
         let tell = self.note_stood_in(&url, stood, false);
         let file = Rc::new(LoadedFile::new(key, url, ir, bytecode));
+        #[cfg(not(feature = "js"))]
+        self.refuse_scripts(&file)?;
         file.epoch.set(self.inner.reload.epoch.get());
         let mut loader = self.inner.loader.borrow_mut();
         let len = loader.used_modules.len();

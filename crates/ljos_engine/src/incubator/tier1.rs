@@ -154,7 +154,8 @@ impl Default for State {
         let env = env();
         State {
             enabled: Cell::new(env.enabled),
-            check: Cell::new(env.check.unwrap_or(cfg!(debug_assertions))),
+            // Tier 2, which the check compares against, is the JS engine.
+            check: Cell::new(cfg!(feature = "js") && env.check.unwrap_or(cfg!(debug_assertions))),
             skip: RefCell::new(Vec::new()),
             stats: Cell::new(Tier1Stats::default()),
             methods: RefCell::new(FxHashMap::default()),
@@ -474,9 +475,10 @@ impl Program {
 
     /// A program that keeps stopping costs its reads twice each time: it
     /// is left to tier 2 once that is what it mostly does.
+    /// Without a JS engine there is no tier 2 to leave it to.
     fn gave_up(&self) -> bool {
         let bails = self.bails.get();
-        bails >= 8 && bails > 2 * self.oks.get()
+        cfg!(feature = "js") && bails >= 8 && bails > 2 * self.oks.get()
     }
 
     fn bailed(&self) {
@@ -805,6 +807,15 @@ impl Engine {
     /// What tier 1 has done in this engine so far.
     pub fn tier1_stats(&self) -> Tier1Stats {
         self.inner.tier1.stats.get()
+    }
+
+    /// Whether tier 1 has a program for the expression at `index` of
+    /// `file` (`Engine::refuse_scripts`).
+    #[cfg(not(feature = "js"))]
+    pub(crate) fn tier1_covers(&self, file: &LoadedFile, index: usize) -> bool {
+        self.inner.tier1.enabled.get()
+            && file.tier1.by_expr.get(index).is_some_and(Option::is_some)
+            && file.ir.exprs.get(index).is_some_and(|b| b.tier1.is_some())
     }
 
     /// Runs `expr` in tier 1. `None`: it has no program, or the program

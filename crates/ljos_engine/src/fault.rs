@@ -37,8 +37,11 @@ use std::collections::VecDeque;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::rc::Rc;
 
+#[cfg(feature = "js")]
 use ljos_js::JsFault;
-use ljos_runtime::{Fault, JsErrorInfo, Time};
+#[cfg(feature = "js")]
+use ljos_runtime::JsErrorInfo;
+use ljos_runtime::{Fault, Time};
 
 use crate::engine::Engine;
 use crate::error::EngineError;
@@ -202,6 +205,7 @@ pub(crate) struct FaultState {
     /// stopped (a later handler of the same signal may destroy it before
     /// the dispatch reports): `Some(None)` once one with no object of its
     /// own has.
+    #[cfg(feature = "js")]
     stopped: RefCell<Option<Option<Stopped>>>,
     handler: RefCell<Option<FaultHandler>>,
     /// Set by the JS bridge for the QML function it is about to call: an
@@ -419,6 +423,7 @@ impl Engine {
     /// The QML frames a JS exception's stack passed through, and the trace
     /// printed under its message: one `    at function (file:line)` line per
     /// frame, given only when there is more than the frame that threw.
+    #[cfg(feature = "js")]
     pub(crate) fn js_trace(&self, stack: &str) -> (Vec<StackFrame>, Option<String>) {
         let frames = self.qml_stack(stack);
         let trace = (frames.len() > 1).then(|| {
@@ -442,6 +447,7 @@ impl Engine {
     /// through when there is more than the one that threw. `stopped` is
     /// the nested run an interrupt stopped in the dispatch, as its
     /// outermost run gave it back ([`Engine::swap_js_stopped`]).
+    #[cfg(feature = "js")]
     pub(crate) fn report_js_fault(&self, fault: &JsFault, stopped: Option<Stopped>) {
         let state = &self.inner.faults;
         let origin = state.origin.get();
@@ -521,6 +527,47 @@ impl Engine {
         }
     }
 
+    /// What compiled code throws as JavaScript would (tier 0's
+    /// `TypeError` on a null path), with no engine to make the exception:
+    /// filed and logged as [`Engine::report_js_fault`] files one, so a
+    /// boundary that asks for exceptions is told of it the same way.
+    #[cfg(not(feature = "js"))]
+    pub(crate) fn report_thrown(&self, message: String, file: Option<String>, line: u32) {
+        let origin = self.inner.faults.origin.get();
+        let fault = Fault::JsException(ljos_runtime::JsErrorInfo {
+            message: message.clone(),
+            file: file.as_deref().map(Into::into),
+            line,
+            column: 0,
+            stack: None,
+        });
+        let through = self.inner.faults.thrown_through.borrow().clone();
+        self.run_again_after(origin, &through, &fault);
+        let text = match &file {
+            Some(f) => format!("{f}:{line}: {message}"),
+            None => message,
+        };
+        let (declared, declared_line) = self.declared_place(origin);
+        self.warn_and_file(
+            text,
+            FaultReport {
+                fault,
+                origin,
+                file: file.or(declared),
+                line: if line == 0 { declared_line } else { line },
+                stack: Vec::new(),
+                at: self.now(),
+                boundaries: self.boundaries_around(origin),
+                target: None,
+                seq: 0,
+                origin_name: origin.and_then(|o| self.label_of(o)),
+                script: None,
+                taken_by: TakenBy::Waiting,
+                stopped: None,
+            },
+        );
+    }
+
     /// Logs `msg` and files `report`, or holds both while a binding runs
     /// during a creation (delayed_errors.rs): a run that is fixed by a
     /// later one is neither logged nor anybody's fault.
@@ -536,12 +583,14 @@ impl Engine {
     /// when it returns, restoring the one it began in: a dispatch made
     /// while an interrupted one unwinds (an object it let go of, held
     /// again) neither drops that one's nor lends it its own.
+    #[cfg(feature = "js")]
     pub(crate) fn swap_js_stopped(&self, with: Option<Option<Stopped>>) -> Option<Option<Stopped>> {
         self.inner.faults.stopped.replace(with)
     }
 
     /// A nested run came back interrupted. The first to come back so is
     /// the run the interrupt stopped, and its object is the one running now.
+    #[cfg(feature = "js")]
     pub(crate) fn note_js_stopped(&self) {
         let state = &self.inner.faults;
         if state.stopped.borrow().is_some() {
@@ -611,6 +660,7 @@ impl Engine {
     /// Only the first is the user's. A plain method is compiled as `fN`
     /// itself, named by the line table. A handler or a binding is the body
     /// of its `fN` and has no name of its own.
+    #[cfg(feature = "js")]
     fn qml_stack(&self, raw: &str) -> Vec<StackFrame> {
         let Some(js) = self.inner.js.borrow().clone() else {
             return Vec::new();
@@ -825,6 +875,7 @@ impl Engine {
     }
 }
 
+#[cfg(feature = "js")]
 /// One line of a QuickJS stack: `at name (module:line:col)`,
 /// `at name (native)` or `at module:line:col`.
 struct RawFrame<'a> {
@@ -833,6 +884,7 @@ struct RawFrame<'a> {
     at: Option<(&'a str, u32)>,
 }
 
+#[cfg(feature = "js")]
 impl<'a> RawFrame<'a> {
     fn parse(line: &'a str) -> Option<Self> {
         let rest = line.trim().strip_prefix("at ")?;
@@ -853,6 +905,7 @@ impl<'a> RawFrame<'a> {
     }
 }
 
+#[cfg(feature = "js")]
 /// `f0`, `f12`: the name the compiler gives each function it writes.
 fn is_generated_name(name: &str) -> bool {
     name.strip_prefix('f')
@@ -891,6 +944,7 @@ mod tests {
         assert_eq!(filed[1].message(), "JS out of memory");
     }
 
+    #[cfg(feature = "js")]
     #[test]
     fn stack_lines_are_parsed() {
         let f = RawFrame::parse("    at inner (Main.qml.js:11:15)").unwrap();
@@ -902,6 +956,7 @@ mod tests {
         assert!(RawFrame::parse("Error: no").is_none());
     }
 
+    #[cfg(feature = "js")]
     #[test]
     fn generated_names() {
         assert!(is_generated_name("f0"));
