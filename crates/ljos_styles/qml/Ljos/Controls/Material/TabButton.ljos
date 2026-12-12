@@ -15,6 +15,7 @@ import QtQuick.Controls.impl
 import QtQuick.Controls.Material.impl
 import QtQuick.Templates as T
 import Ljos.Controls.Material.impl
+import Ljos.Controls.Material
 
 T.TabButton {
     id: control
@@ -22,9 +23,9 @@ T.TabButton {
     pressesOnEnter: true
 
     property string iconName: ""
-    readonly property color roleInk: checked ? MaterialTheme.primary : MaterialTheme.onSurfaceVariant
+    readonly property color roleInk: checked ? control.Material.scheme.primary : control.Material.scheme.onSurfaceVariant
     readonly property color ink: enabled ? roleInk
-                                 : MaterialTheme.alpha(MaterialTheme.onSurface, MaterialTheme.disabledContentOpacity)
+                                 : control.Material.scheme.disabledOnSurface
 
     // Its own width, so the bar does not share its width out among the tabs.
     width: implicitWidth
@@ -40,11 +41,11 @@ T.TabButton {
                       ? contentItem.iconOverText === true
                       : display === T.AbstractButton.TextUnderIcon) ? 8 : 0
     spacing: 2
-    icon.width: MaterialTheme.iconSize
-    icon.height: MaterialTheme.iconSize
+    icon.width: control.Material.scheme.iconSize
+    icon.height: control.Material.scheme.iconSize
     hoverEnabled: true
-    font.pixelSize: MaterialTheme.labelLarge
-    font.weight: MaterialTheme.weightMedium
+    font.pixelSize: control.Material.scheme.labelLarge
+    font.weight: control.Material.scheme.weightMedium
 
     contentItem: Component {
         Item {
@@ -91,7 +92,7 @@ T.TabButton {
                     y: content.iconOverText ? 0 : (row.height - height) / 2
                     visible: content.glyphShown
                     name: control.iconName
-                    size: MaterialTheme.iconSize
+                    size: control.Material.scheme.iconSize
                     color: control.ink
                 }
 
@@ -138,7 +139,7 @@ T.TabButton {
             id: bg
             implicitWidth: 90
             // 48, and 16 more where the icon is over the text (64).
-            implicitHeight: MaterialTheme.tabHeight
+            implicitHeight: control.Material.scheme.tabHeight
                             + (control.contentItem && control.contentItem.iconOverText === true ? 16 : 0)
 
             // The tab itself has no fill; the layers light it whole. This
@@ -146,7 +147,7 @@ T.TabButton {
             // outside its target) lands on the tab's own edge.
             Item {
                 id: shape
-                x: MaterialTheme.focusRingOffset + MaterialTheme.focusRingWidth
+                x: control.Material.scheme.focusRingOffset + control.Material.scheme.focusRingWidth
                 y: x
                 width: bg.width - 2 * x
                 height: bg.height - 2 * x
@@ -154,7 +155,7 @@ T.TabButton {
             StateLayer {
                 width: bg.width
                 height: bg.height
-                ink: control.checked ? MaterialTheme.primary : MaterialTheme.onSurface
+                ink: control.checked ? control.Material.scheme.primary : control.Material.scheme.onSurface
                 hovered: control.hovered && control.enabled
                 focused: control.visualFocus
                 pressed: control.down
@@ -162,7 +163,7 @@ T.TabButton {
             Ripple {
                 width: bg.width
                 height: bg.height
-                ink: control.checked ? MaterialTheme.primary : MaterialTheme.onSurface
+                ink: control.checked ? control.Material.scheme.primary : control.Material.scheme.onSurface
                 pressed: control.down
                 pressX: control.pressX
                 pressY: control.pressY

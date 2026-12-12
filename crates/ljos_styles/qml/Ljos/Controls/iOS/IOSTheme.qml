@@ -24,6 +24,12 @@ QtObject {
     readonly property bool dark: Colors.dark
     readonly property bool highContrast: Colors.highContrast
     readonly property bool reducedMotion: Motion.reduced
+    // Liquid Glass (iOS 26; docs/research/liquid-glass.md): on while the
+    // system has it and the user has not asked for less transparency; an
+    // app may set either. `glassLook` is the user's Clear or Tinted
+    // (Materials.Clear, Materials.Tinted).
+    property bool glass: IOSStyle.glass
+    property int glassLook: IOSStyle.glassLook
 
     function role(name: string): color {
         return IOSStyle.role(name, dark, highContrast)

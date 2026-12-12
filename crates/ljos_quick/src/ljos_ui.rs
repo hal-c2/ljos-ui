@@ -19,6 +19,7 @@ use ljos_engine::{
     Version,
 };
 
+use crate::backdrop::{BackdropEffect, BackdropGroup};
 use crate::canvas::Canvas;
 use crate::effects::MultiEffect;
 use crate::font_enums::FontEnums;
@@ -31,14 +32,16 @@ use crate::shapes::{
 };
 use crate::transform::{Rotation, Scale, Translate};
 use crate::{
-    Accessible, Animation, Behavior, ColorAnimation, DoubleValidator, Drag, DragHandler, DropArea,
-    Easing, Flickable, FontMetrics, FrameAnimation, Gradient, GradientStop, GridMesh, GridView,
-    HoverHandler, Image, IntValidator, Item, LayoutMirroring, ListView, Loader, MouseArea,
-    NumberAnimation, ParallelAnimation, PathView, PauseAnimation, PointHandler, PropertyAction,
-    PropertyAnimation, PropertyChanges, Rectangle, RegularExpressionValidator, Repeater,
-    RotationAnimation, ScriptAction, SequentialAnimation, ShaderEffect, ShaderEffectSource,
-    SmoothedAnimation, SpringAnimation, State, TapHandler, Text, TextEdit, TextInput, TextMetrics,
-    Transition, ViewTransition, WheelHandler, focus, keys,
+    Accessible, AnchorAnimation, AnchorChanges, Animation, Behavior, ColorAnimation,
+    DoubleValidator, Drag, DragHandler, DropArea, Easing, Flickable, FontMetrics, FrameAnimation,
+    GestureEvent, Gradient, GradientStop, GridMesh, GridView, HoverHandler, Image, IntValidator,
+    Item, LayoutMirroring, ListView, Loader, MouseArea, MultiPointTouchArea, NumberAnimation,
+    ParallelAnimation, ParentAnimation, ParentChange, PathView, PauseAnimation, PinchArea,
+    PointHandler, PropertyAction, PropertyAnimation, PropertyChanges, Rectangle,
+    RegularExpressionValidator, Repeater, RotationAnimation, ScriptAction, SequentialAnimation,
+    ShaderEffect, ShaderEffectSource, SmoothedAnimation, SpringAnimation, State, StateChangeScript,
+    StateGroup, TapHandler, Text, TextEdit, TextInput, TextMetrics, TouchPoint, Transition,
+    ViewTransition, WheelHandler, focus, keys,
 };
 
 /// The module's name, as a file imports it.
@@ -272,6 +275,13 @@ pub(crate) fn register(engine: &Engine) {
         Item, State, PropertyChanges, FontEnums, Repeater, PointerDevice,
         Gradient, GradientStop,
     ]));
+    // What else a state holds, as Qt's (docs/DIALECT.md §4.9): an
+    // `AnchorChanges` for an item whose parent does not arrange it, a
+    // `ParentChange`, a `StateChangeScript`, and a `StateGroup` for states
+    // that are no item's.
+    engine.register_module(ljos_engine::module!("Ljos.Ui" 1.0 => [
+        StateGroup, AnchorChanges, ParentChange, StateChangeScript,
+    ]));
     // What says the one thing it says in Qt Quick, under the same name
     // (docs/DIALECT.md §4.14, "none" in its Lowering column). `Window` is
     // attached only here; `ljos_controls` gives the one that is a root,
@@ -292,16 +302,19 @@ pub(crate) fn register(engine: &Engine) {
     // an arrangement tells its transition which child it moves with. An animation's `property` names a
     // member of what it moves by the name that object has, so in a file of
     // Ljós's API it is `fill` on a `Rectangle`; the compat pass renames it.
-    // Those that move what Ljós does not have yet stay `QtQuick`'s:
-    // `AnchorAnimation` and `ParentAnimation` (with `AnchorChanges` and
-    // `ParentChange`), the Animators, `AnimationController` and the 3D
-    // ones.
+    // `AnchorAnimation` and `ParentAnimation` move what an `AnchorChanges`
+    // and a `ParentChange` change. The Animators, `AnimationController` and
+    // the 3D ones stay `QtQuick`'s.
     engine.register_module(ljos_engine::module!("Ljos.Ui" 1.0 => [
         Animation, PropertyAnimation, NumberAnimation, ColorAnimation, RotationAnimation,
         SmoothedAnimation, SpringAnimation, SequentialAnimation, ParallelAnimation,
         PauseAnimation, ScriptAction, PropertyAction, Behavior, Transition, ViewTransition,
-        Easing, FrameAnimation,
+        Easing, FrameAnimation, AnchorAnimation, ParentAnimation,
     ]));
+    // Qt's `PinchArea`, as it is, until the `Pinch` gesture is built
+    // (docs/DIALECT.md §4.14). Its grouped `pinch` is named by no file, so
+    // the gesture's name stays free.
+    engine.register_module(ljos_engine::module!("Ljos.Ui" 1.0 => [PinchArea]));
     faces(engine, &[rectangle, text, pointer_area, loader]);
     for meta in enums() {
         engine.register_type(MODULE, Version::new(1, 0), MetaRef::Static(meta));
@@ -332,17 +345,32 @@ pub(crate) fn register_text_input(engine: &Engine) {
     ]));
 }
 
+/// Qt's `MultiPointTouchArea` and its `TouchPoint`s, as they are, until
+/// the gestures take a finger each (docs/DIALECT.md §4.14).
+pub(crate) fn register_multi_touch(engine: &Engine) {
+    engine.register_module(ljos_engine::module!("Ljos.Ui" 1.0 => [
+        MultiPointTouchArea, TouchPoint, GestureEvent,
+    ]));
+}
+
 /// A `Canvas` is kept as it is (§4.7).
 pub(crate) fn register_canvas(engine: &Engine) {
     engine.register_module(ljos_engine::module!("Ljos.Ui" 1.0 => [Canvas]));
 }
 
 /// Qt's `QtQuick.Effects` (`RectangularShadow`, `MultiEffect`) are items
-/// and visuals, so they are this module's, not one of their own.
+/// and visuals, so they are this module's, not one of their own, and so
+/// are Ljós's `BackdropEffect` and `BackdropGroup` beside them.
 pub(crate) fn register_effects(engine: &Engine) {
     engine.register_module(ljos_engine::module!("Ljos.Ui" 1.0 => [
-        RectangularShadow, MultiEffect,
+        RectangularShadow, MultiEffect, BackdropEffect, BackdropGroup,
     ]));
+}
+
+/// Qt's `VectorImage`, as it is (docs/DIALECT.md §4.14): an SVG or Lottie
+/// file drawn as shapes.
+pub(crate) fn register_vector_image(engine: &Engine) {
+    engine.register_module(ljos_engine::module!("Ljos.Ui" 1.0 => [crate::VectorImage]));
 }
 
 /// Qt's shader items, as they are (docs/DIALECT.md §4.14): a
@@ -660,12 +688,15 @@ mod tests {
             // without it a `Transition` of Ljos.Ui could not ask which
             // child it moves, or to where.
             ("ViewTransition", ViewTransition::static_meta()),
+            // What moves what a state re-anchors or reparents.
+            ("AnchorAnimation", AnchorAnimation::static_meta()),
+            ("ParentAnimation", ParentAnimation::static_meta()),
         ] {
             let ty = engine.lookup_type(MODULE, name).expect(name);
             assert!(MetaRef::ptr_eq(&ty, &MetaRef::Static(native)), "{name}");
         }
-        // What moves a change Ljos.Ui does not have yet is not its own.
-        assert!(engine.lookup_type(MODULE, "AnchorAnimation").is_none());
+        // An animator, run on the render thread in Qt, is not Ljos.Ui's yet.
+        assert!(engine.lookup_type(MODULE, "OpacityAnimator").is_none());
     }
 
     #[test]
@@ -705,6 +736,8 @@ mod tests {
         for (name, native) in [
             ("RectangularShadow", RectangularShadow::static_meta()),
             ("MultiEffect", MultiEffect::static_meta()),
+            ("BackdropEffect", BackdropEffect::static_meta()),
+            ("BackdropGroup", BackdropGroup::static_meta()),
         ] {
             let ours = engine.lookup_type(MODULE, name).expect(name);
             let qt = engine.lookup_type("QtQuick.Effects", name).expect(name);

@@ -1196,6 +1196,10 @@ enum Pending {
     /// to the view, named as the log names it: refused, every question
     /// goes to Chromium unasked, and nothing else would say so.
     Setup(&'static str),
+    /// Whether the page of this origin ran [`ASK_FIRST`]: one that did not
+    /// has its questions answered by Chromium unasked, and nothing else
+    /// would say so.
+    AsksFirst(String),
     Ignore,
 }
 
@@ -3261,7 +3265,8 @@ fn dev_result(shared: &Shared, id: i32, success: bool, result: Json) {
     let mut answered = Vec::new();
     let mut booted = false;
     let mut heard = None;
-    let mut refused = None;
+    // What the log is told of the call, once the lock is let go.
+    let mut note = None;
     {
         let mut dev = Shared::lock(&shared.dev);
         let mut pending = dev.pending.remove(&id);
@@ -3310,8 +3315,16 @@ fn dev_result(shared: &Shared, id: i32, success: bool, result: Json) {
             // Asked again when the next page is in.
             Some(Pending::Forgot) => Shared::lock(&shared.boot).forgetting = false,
             Some(Pending::Heard(origin, kind)) => heard = Some((origin, kind)),
-            Some(Pending::Setup(what)) if !success => refused = Some(setup_refused(what, &result)),
-            Some(Pending::Ignore | Pending::Setup(_) | Pending::Focused(_)) | None => {}
+            Some(Pending::Setup(what)) if !success => note = Some(setup_refused(what, &result)),
+            Some(Pending::AsksFirst(origin))
+                if success && result["result"]["value"].as_str() == Some("undefined") =>
+            {
+                note = Some(without_asking_script(&origin));
+            }
+            Some(
+                Pending::Ignore | Pending::Setup(_) | Pending::AsksFirst(_) | Pending::Focused(_),
+            )
+            | None => {}
         }
     }
     for (script, success) in answered {
@@ -3324,7 +3337,7 @@ fn dev_result(shared: &Shared, id: i32, success: bool, result: Json) {
     if let Some((origin, kind)) = heard {
         kept(shared, &origin, kind);
     }
-    if let Some(note) = refused {
+    if let Some(note) = note {
         shared.sink.send(Ev::Note(note));
     }
 }
@@ -3336,6 +3349,34 @@ fn setup_refused(what: &str, result: &Json) -> String {
     format!(
         "WebEngineView: Chromium refused {what} ({why}), and the view is not asked: \
          Chromium answers every page's question itself"
+    )
+}
+
+/// The origin of a new context that is the main frame's page in its own
+/// world, of an origin that can be allowed anything: its document ran
+/// [`ASK_FIRST`] before its own scripts, unless Chromium began it before
+/// the script was in the renderer, which the view then asks the page.
+fn asks_first_in(context: &Json, main_frame: Option<&str>) -> Option<String> {
+    let aux = &context["auxData"];
+    let main = main_frame.is_some() && aux["frameId"].as_str() == main_frame;
+    if !main || aux["isDefault"].as_bool() != Some(true) {
+        return None;
+    }
+    let origin = context["origin"].as_str()?;
+    url::Url::parse(origin)
+        .ok()
+        .filter(|u| u.origin().is_tuple())
+        .map(|_| origin.to_owned())
+}
+
+/// What the engine's log says of a page of `origin` that began without
+/// [`ASK_FIRST`]: what it asks for goes to Chromium, which answers it
+/// itself (notifications at once, refused, as CEF never asks about them).
+fn without_asking_script(origin: &str) -> String {
+    format!(
+        "WebEngineView: {origin:?}'s page began without the script that asks the view first, \
+         and the view is not asked: Chromium answers what it asks for notifications, its \
+         location or the clipboard itself"
     )
 }
 
@@ -3386,6 +3427,24 @@ fn dev_event(shared: &Shared, method: &str, params: &Json) {
                     .and_then(|w| w.parse::<i32>().ok())
             {
                 dev.contexts.insert(world, id);
+            }
+            // A page asks the view only through the script every document
+            // gets; one that missed it says so in the log.
+            if let (Some(origin), Some(id)) = (
+                asks_first_in(c, dev.main_frame.as_deref()),
+                c["id"].as_i64(),
+            ) {
+                let call = dev.call(
+                    "Runtime.evaluate",
+                    json!({
+                        "expression": format!("typeof globalThis.{ANSWERED}"),
+                        "contextId": id,
+                        "returnByValue": true,
+                    }),
+                    Pending::AsksFirst(origin),
+                );
+                drop(dev);
+                shared.send_dev(vec![call]);
             }
         }
         "Runtime.executionContextDestroyed" => {
@@ -4161,6 +4220,47 @@ impl CefPage {
     }
 }
 
+/// Pastes `text` into the focused element as a paste from the clipboard
+/// does: the paste key's `keydown` (`down`, its init), then where the page
+/// lets that go by a `paste` event carrying the text, and where it lets
+/// that go by too the text typed in.
+const PASTE: &str = r#"(text, down) => {
+  let at = document.activeElement || document.body;
+  while (at && at.shadowRoot && at.shadowRoot.activeElement) at = at.shadowRoot.activeElement;
+  if (!at) return;
+  const flags = { bubbles: true, cancelable: true, composed: true };
+  if (!at.dispatchEvent(new KeyboardEvent("keydown", { ...flags, ...down }))) return;
+  const data = new DataTransfer();
+  data.setData("text/plain", text);
+  if (at.dispatchEvent(new ClipboardEvent("paste", { ...flags, clipboardData: data })))
+    document.execCommand("insertText", false, text);
+}"#;
+
+/// What a page's `KeyboardEvent` says of the key Chromium is told of as
+/// `k`: the letter and Insert keys paste.
+fn keydown_init(k: &PageKey) -> Json {
+    let shift = k.modifiers & backend::modifier::SHIFT != 0;
+    let (key, code) = match u8::try_from(k.windows_code) {
+        Ok(c @ b'A'..=b'Z') => {
+            let c = char::from(c);
+            let key = if shift { c } else { c.to_ascii_lowercase() };
+            (key.to_string(), format!("Key{c}"))
+        }
+        _ if k.windows_code == 0x2d => ("Insert".to_owned(), "Insert".to_owned()),
+        _ => ("Unidentified".to_owned(), String::new()),
+    };
+    json!({
+        "key": key,
+        "code": code,
+        "keyCode": k.windows_code,
+        "which": k.windows_code,
+        "shiftKey": shift,
+        "ctrlKey": k.modifiers & backend::modifier::CONTROL != 0,
+        "altKey": k.modifiers & backend::modifier::ALT != 0,
+        "metaKey": k.modifiers & backend::modifier::COMMAND != 0,
+    })
+}
+
 impl Page for CefPage {
     fn navigate(&self, url: &str) {
         if self.browser().is_none() && Shared::lock(&self.shared.unborn).is_none() {
@@ -4394,12 +4494,14 @@ impl Page for CefPage {
             ..Default::default()
         };
         host.send_key_event(Some(&ev));
-        // What the key types follows its press; keys held with Control or
-        // Alt type nothing, nor do the ones that only edit.
-        let typing = k.press
-            && k.modifiers & (backend::modifier::CONTROL | backend::modifier::ALT) == 0
-            && !k.text.chars().any(|c| c.is_control() && c != '\r');
-        if typing {
+        // What the key types follows its press. Chromium on Linux types
+        // nothing held with Control, so a character AltGr composes, which
+        // arrives as Control and Alt, is typed without them.
+        if k.press && !k.text.is_empty() {
+            let altgr = backend::modifier::CONTROL | backend::modifier::ALT;
+            if k.modifiers & altgr == altgr {
+                ev.modifiers &= !altgr;
+            }
             for unit in k.text.encode_utf16() {
                 ev.type_ = KeyEventType::from(T::KEYEVENT_CHAR);
                 ev.character = unit;
@@ -4447,6 +4549,22 @@ impl Page for CefPage {
             };
             host.ime_commit_text(Some(&cef_string(text)), Some(&none), 0);
         }
+    }
+
+    fn paste(&self, text: &str, paste: &PageKey) {
+        let Some(frame) = self
+            .browser()
+            .and_then(|b| b.focused_frame().or_else(|| b.main_frame()))
+        else {
+            return;
+        };
+        let text = Json::String(text.to_owned());
+        let down = keydown_init(paste);
+        frame.execute_java_script(
+            Some(&cef_string(&format!("({PASTE})({text}, {down})"))),
+            None,
+            0,
+        );
     }
 
     fn answer(&self, id: u64, allow: bool) {
@@ -4692,6 +4810,45 @@ mod tests {
         assert_eq!(unasked_in_console("\u{1}ljos-unasked 7 binding"), None);
         assert_eq!(unasked_in_console(&format!("{mark}1 binding")), None);
         assert_eq!(unasked_in_console(&format!("{mark}7 anything")), None);
+    }
+
+    #[test]
+    fn the_main_frames_page_of_an_origin_is_checked_for_the_asking_script() {
+        let context = |frame: &str, default: bool, origin: &str| {
+            json!({
+                "id": 3,
+                "origin": origin,
+                "auxData": { "frameId": frame, "isDefault": default },
+            })
+        };
+        let main = Some("F1");
+        assert_eq!(
+            asks_first_in(&context("F1", true, "http://127.0.0.1:8000"), main),
+            Some("http://127.0.0.1:8000".to_owned())
+        );
+        // A frame inside it, a world of the view's own scripts, a page
+        // with no origin to be allowed anything, or no main frame known.
+        assert_eq!(
+            asks_first_in(&context("F2", true, "http://a.example"), main),
+            None
+        );
+        assert_eq!(
+            asks_first_in(&context("F1", false, "http://a.example"), main),
+            None
+        );
+        for origin in ["null", "", "://", "file://"] {
+            assert_eq!(
+                asks_first_in(&context("F1", true, origin), main),
+                None,
+                "{origin}"
+            );
+        }
+        assert_eq!(
+            asks_first_in(&context("F1", true, "http://a.example"), None),
+            None
+        );
+        // Read by the scenarios that check nothing went unasked.
+        assert!(without_asking_script("http://a.example").contains("the view is not asked"));
     }
 
     #[test]
@@ -5190,6 +5347,51 @@ mod tests {
     /// it something.
     fn busy_since(platform: &Platform) -> Option<Instant> {
         platform.promises().iter().find(|p| p.busy).map(|p| p.since)
+    }
+
+    /// A new page of the main frame is asked for the script's answer; the
+    /// log says so of one that has none, and nothing of one that has it.
+    #[test]
+    fn a_page_that_began_without_the_asking_script_is_logged() {
+        let engine = Engine::new();
+        let geometry = Geometry {
+            width: 200.0,
+            height: 100.0,
+            scale: 1.0,
+        };
+        let sink = Sink::new(&engine, ObjectId::default());
+        let shared = Shared::new(Keep::Always, sink, geometry, 1.0);
+        Shared::lock(&shared.dev).main_frame = Some("F1".to_owned());
+        let created = |id: i64| {
+            json!({ "context": {
+                "id": id,
+                "origin": "http://a.example",
+                "name": "",
+                "auxData": { "frameId": "F1", "isDefault": true },
+            } })
+        };
+        dev_event(&shared, "Runtime.executionContextCreated", &created(3));
+        let with = Shared::lock(&shared.dev).next_id;
+        dev_event(&shared, "Runtime.executionContextCreated", &created(4));
+        let without = Shared::lock(&shared.dev).next_id;
+        assert_ne!(with, without, "each page is asked");
+        dev_result(
+            &shared,
+            with,
+            true,
+            json!({ "result": { "type": "string", "value": "function" } }),
+        );
+        assert_eq!(shared.sink.notes(), Vec::<String>::new());
+        dev_result(
+            &shared,
+            without,
+            true,
+            json!({ "result": { "type": "string", "value": "undefined" } }),
+        );
+        assert_eq!(
+            shared.sink.notes(),
+            [without_asking_script("http://a.example")]
+        );
     }
 
     #[test]

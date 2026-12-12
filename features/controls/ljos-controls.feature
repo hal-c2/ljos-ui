@@ -99,6 +99,26 @@ Feature: Ljós's controls as Basic draws them: the module Ljos.Controls.Basic
       And the property "implicitHeight" of "save" is 40
 
     @ljos-only
+    Scenario: A property typed with the base of every control holds a control
+      Given the QML:
+        """ljos
+        import Ljos.Ui
+        import Ljos.Controls as Controls
+        Item {
+          id: root; objectName: "root"
+          Controls.Button { id: button; objectName: "button" }
+          Controls.Slider { id: slider; objectName: "slider" }
+          property Controls.AbstractControl held: button
+          property string heldName: held?.objectName ?? "none"
+          function show(): void { held = slider }
+        }
+        """
+      Then the property "heldName" of "root" is "button"
+      When the method "show" of "root" is called
+      Then the property "heldName" of "root" is "slider"
+      And the log has no warning matching "AbstractControl"
+
+    @ljos-only
     Scenario: The file as written for Qt, lowered, does the same
       Given Qt QML is lowered to the Ljós API
       And the QML:
@@ -361,13 +381,13 @@ Feature: Ljós's controls as Basic draws them: the module Ljos.Controls.Basic
         import QtQuick.Controls.Basic
         Item {
           Label { text: "Volume" }
-          Dial { y: 20 }
+          StackView { y: 20 }
         }
         """
       When the author runs "ljos migrate ."
       Then the command prints:
         """
-        kept ./Main.qml:5:3: `Dial` is not in Ljos.Controls.Basic yet
+        kept ./Main.qml:5:3: `StackView` is not in Ljos.Controls.Basic yet
         1 files, 0 lowered, 1 kept
         """
 
@@ -377,12 +397,12 @@ Feature: Ljós's controls as Basic draws them: the module Ljos.Controls.Basic
         """qml
         import QtQuick
         import QtQuick.Controls.Basic
-        Label { text: "Volume"; property int mode: Dial.SnapAlways }
+        Label { text: "Volume"; property int mode: StackView.Immediate }
         """
       When the author runs "ljos migrate ."
       Then the command prints:
         """
-        kept ./Main.qml:3:44: `Dial` is not in Ljos.Controls.Basic yet
+        kept ./Main.qml:3:44: `StackView` is not in Ljos.Controls.Basic yet
         1 files, 0 lowered, 1 kept
         """
 
@@ -393,8 +413,8 @@ Feature: Ljós's controls as Basic draws them: the module Ljos.Controls.Basic
       Given the file "Styled.qml":
         """qml
         import QtQuick
-        import QtQuick.Controls.Material
-        Button { text: "Save"; Material.accent: Material.Teal }
+        import QtQuick.Controls.Universal
+        Button { text: "Save"; Universal.accent: Universal.Teal }
         """
       And the file "Named.qml":
         """qml
@@ -406,7 +426,7 @@ Feature: Ljós's controls as Basic draws them: the module Ljos.Controls.Basic
       Then the command prints:
         """
         kept ./Named.qml:2:1: it imports `QtQuick.Controls`, which is the Fusion style where it runs, and Ljos.Controls.Basic is Basic
-        kept ./Styled.qml:2:1: it imports `QtQuick.Controls.Material`, which is not lowered yet
+        kept ./Styled.qml:2:1: it imports `QtQuick.Controls.Universal`, which is not lowered yet
         2 files, 0 lowered, 2 kept
         """
 

@@ -165,8 +165,9 @@ pub mod prelude {
         LjosType, LjosValue, LogEntry, LogLevel, MetaRef, ModelChange, ModelListener,
         ModelListeners, ModelSignals, ObjectId, Point, Prop, PropIndex, PropertyMap, QtObject,
         Quaternion, Rect, RowKey, ScopedEvent, ScopedSingleton, SignalIndex, SingletonScope, Size,
-        Timer, TreeChange, TreeListener, TreeListeners, Url, Value, Vector3d, Version, WindowScope,
-        invalid_model_index, list_model, ljos_impl, ljos_singleton, model_index, tree_model,
+        Strings, Timer, TreeChange, TreeListener, TreeListeners, Url, Value, Vector3d, Version,
+        WindowScope, invalid_model_index, list_model, ljos_impl, ljos_singleton, model_index,
+        tree_model,
     };
     pub use ljos_platform::{
         BadgeService, ClipboardError, ClipboardImage, ClipboardMode, ClipboardService,
@@ -477,6 +478,14 @@ pub fn reduced_motion(engine: &Engine) -> bool {
     ljos_quick::reduced_motion(engine)
 }
 
+/// Whether the user asked for solid backgrounds in place of translucent
+/// ones (`Qt.styleHints.accessibility.reducedTransparency`). Tracked, as
+/// [`reduced_motion`] is.
+#[cfg(not(target_arch = "wasm32"))]
+pub fn reduced_transparency(engine: &Engine) -> bool {
+    ljos_quick::reduced_transparency(engine)
+}
+
 /// Makes `font` the application font while the application runs, or the
 /// default again for `None`: every control, label and window that
 /// inherits its font takes it, keeping what it or an object above it set,
@@ -538,13 +547,13 @@ pub fn run_headless<M: Send + 'static>(
 }
 
 /// What an Android application's `android_main` is handed
-/// ([`run_android`]).
+/// ([`run_android`], [`run_android_with`]).
 #[cfg(all(feature = "android", target_os = "android"))]
 pub mod android {
     pub use ljos_shell::android::AndroidApp;
 }
 #[cfg(all(feature = "android", target_os = "android"))]
-pub use app::run_android;
+pub use app::{run_android, run_android_with};
 
 /// A side stream (ARCHITECTURE.md §3.3): for a thread that feeds the UI
 /// many small items, made by [`Setup::batch`] and handled by

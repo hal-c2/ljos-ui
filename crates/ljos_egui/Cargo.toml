@@ -17,13 +17,15 @@ ljos_runtime = { path = "../ljos_runtime" }
 ljos_text = { path = "../ljos_text", default-features = false }
 egui.workspace = true
 thiserror.workspace = true
-# Only with `quick3d`: a 3D view drawn on egui-wgpu's device, in its pass.
-# The version ljos_shell draws with.
+# Only with `wgpu` (backdrop materials) or `quick3d` (a 3D view), drawn
+# on egui-wgpu's device. The version ljos_shell draws with.
 egui-wgpu = { version = "0.37.0", optional = true }
 ljos_3d = { path = "../ljos_3d", optional = true }
 
 [features]
-quick3d = ["dep:egui-wgpu", "dep:ljos_3d"]
+# Backdrop materials on egui-wgpu's device (src/backdrop_wgpu.rs).
+wgpu = ["dep:egui-wgpu"]
+quick3d = ["wgpu", "dep:ljos_3d"]
 
 [dev-dependencies]
 egui_kittest = { workspace = true, features = ["wgpu"] }

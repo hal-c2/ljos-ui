@@ -843,3 +843,200 @@ fn a_delegate_of_ljos_ui_reads_its_row_as_model_data_and_one_of_qt_does_not() {
         "Qt: modelData stays undefined without `required`"
     );
 }
+
+/// A type registered under another name than its own, from shared
+/// metadata as from static, is that type to a property declared with the
+/// name: an object of it is held, as it inherits the type by its own name.
+/// (`Card` stands in for `QtQuick`'s `Rectangle` here, a name the
+/// compiler knows; it is no `Rectangle` by inheritance.)
+#[test]
+fn a_property_of_a_shared_type_registered_under_another_name_holds_one() {
+    let h = engine();
+    let card = ljos_engine::MetaBuilder::new("Card")
+        .base(<support::Item as ljos_engine::LjosType>::static_meta())
+        .build_shared();
+    h.engine.register_type_as(
+        "QtQuick",
+        ljos_engine::Version::new(2, 0),
+        "Rectangle",
+        card,
+    );
+    let root = h.load(
+        "import QtQuick\nItem {\n  Rectangle { id: card }\n  \
+         property Rectangle held: card\n  property bool holds: held === card\n}\n",
+    );
+    assert_eq!(h.get(root, "holds"), Value::Bool(true));
+}
+
+/// A name a directory imported after the module gives is the directory's
+/// component, as the compiler chooses it, though the module registers a
+/// type of its own under the name: a property declared with the name holds
+/// that component.
+#[test]
+fn a_property_of_a_type_a_later_directory_import_gives_holds_its_component() {
+    let h = engine();
+    let card = ljos_engine::MetaBuilder::new("Card")
+        .base(<support::Item as ljos_engine::LjosType>::static_meta())
+        .build_shared();
+    h.engine.register_type_as(
+        "QtQuick",
+        ljos_engine::Version::new(2, 0),
+        "Rectangle",
+        card,
+    );
+    h.files(&[
+        (
+            "Main",
+            "import QtQuick\nimport \"parts\"\nItem {\n  Rectangle { id: local }\n  \
+             property Rectangle held: local\n  property bool holds: held === local\n}\n",
+        ),
+        ("parts/Rectangle", "import QtQuick\nItem {}\n"),
+    ]);
+    let root = h
+        .engine
+        .create_from_url("Main", None, Vec::new())
+        .expect("Main.qml creates");
+    assert_eq!(h.get(root, "holds"), Value::Bool(true), "{:?}", h.log());
+}
+
+/// An inline component comes before every import: a property declared with
+/// its name holds one, though a module the file imports registers a type of
+/// its own under the name.
+#[test]
+fn a_property_of_an_inline_component_named_as_a_module_alias_holds_one() {
+    let h = engine();
+    let card = ljos_engine::MetaBuilder::new("Card")
+        .base(<support::Item as ljos_engine::LjosType>::static_meta())
+        .build_shared();
+    h.engine.register_type_as(
+        "QtQuick",
+        ljos_engine::Version::new(2, 0),
+        "Rectangle",
+        card,
+    );
+    let root = h.load(
+        "import QtQuick\nItem {\n  component Rectangle: Item {}\n  Rectangle { id: local }\n  \
+         property Rectangle held: local\n  property bool holds: held === local\n}\n",
+    );
+    assert_eq!(h.get(root, "holds"), Value::Bool(true), "{:?}", h.log());
+}
+
+/// The `Name.ui.qml` Qt Design Studio writes is the type `Name` of the
+/// directory, as the compiler chooses it: a property declared with the name
+/// holds that component, though a module imported before registers a type
+/// of its own under the name.
+#[test]
+fn a_property_of_a_ui_file_a_later_directory_import_gives_holds_its_component() {
+    let h = engine();
+    let card = ljos_engine::MetaBuilder::new("Card")
+        .base(<support::Item as ljos_engine::LjosType>::static_meta())
+        .build_shared();
+    h.engine.register_type_as(
+        "QtQuick",
+        ljos_engine::Version::new(2, 0),
+        "Rectangle",
+        card,
+    );
+    h.files(&[
+        (
+            "Main",
+            "import QtQuick\nimport \"parts\"\nItem {\n  Rectangle { id: local }\n  \
+             property Rectangle held: local\n  property bool holds: held === local\n}\n",
+        ),
+        ("parts/Rectangle.ui", "import QtQuick\nItem {}\n"),
+    ]);
+    let root = h
+        .engine
+        .create_from_url("Main", None, Vec::new())
+        .expect("Main.qml creates");
+    assert_eq!(h.get(root, "holds"), Value::Bool(true), "{:?}", h.log());
+}
+
+/// A module of the project's own, imported after a module that registers a
+/// type of its own under a name the project's module exports, gives the
+/// name, as the compiler chooses it: a property declared with the name
+/// holds the project's component.
+#[test]
+fn a_property_of_a_type_a_later_project_module_exports_holds_its_component() {
+    let h = engine();
+    let card = ljos_engine::MetaBuilder::new("Card")
+        .base(<support::Item as ljos_engine::LjosType>::static_meta())
+        .build_shared();
+    h.engine.register_type_as(
+        "QtQuick",
+        ljos_engine::Version::new(2, 0),
+        "Rectangle",
+        card,
+    );
+    let mut project = ljos_compiler::Project::new(ljos_front::QtTypeOracle);
+    project.add(
+        "Main",
+        "import QtQuick\nimport MyParts\nItem {\n  Rectangle { id: local }\n  \
+         property Rectangle held: local\n  property bool holds: held === local\n}\n",
+    );
+    project.add("parts/Rectangle", "import QtQuick\nItem {}\n");
+    project.add_type("MyParts", "Rectangle", "parts/Rectangle");
+    let mut source = ljos_engine::MapSource::new();
+    for key in ["Main", "parts/Rectangle"] {
+        let c = ljos_compiler::compile_file(&project, key).unwrap_or_else(|d| panic!("{d:?}"));
+        assert!(!c.has_errors(), "{key}: {:?}", c.diagnostics);
+        source.insert(key, c.file);
+    }
+    h.engine.set_component_source(source);
+    let root = h
+        .engine
+        .create_from_url("Main", None, Vec::new())
+        .expect("Main.qml creates");
+    assert_eq!(h.get(root, "holds"), Value::Bool(true), "{:?}", h.log());
+}
+
+/// A `.ljos` file's own `import Ljos.Ui` keeps its place among the imports
+/// it writes, as the compiler reads them: written after a module that
+/// registers a type of its own under a name, it gives the name, and a
+/// property declared with the name holds Ljós's type, not the module's.
+#[test]
+fn a_property_of_a_type_a_later_written_ljos_ui_import_gives_holds_it() {
+    let h = engine();
+    h.engine.register_module(ljos_engine::module!(
+        "Ljos.Ui" 1.0 => [support::Item, support::Rectangle]
+    ));
+    let card = ljos_engine::MetaBuilder::new("Card")
+        .base(<support::Item as ljos_engine::LjosType>::static_meta())
+        .build_shared();
+    h.engine.register_type_as(
+        "MyParts",
+        ljos_engine::Version::new(1, 0),
+        "Rectangle",
+        card,
+    );
+    let mut project = ljos_compiler::Project::new(ljos_front::QtTypeOracle);
+    project.add_ljos(
+        "Main",
+        "import Ljos.Ui\nItem {\n  Rectangle { id: local }\n  \
+         property Rectangle held: local\n  property bool holds: held === local\n}\n",
+    );
+    let mut c = ljos_compiler::compile_file(&project, "Main").unwrap_or_else(|d| panic!("{d:?}"));
+    assert!(!c.has_errors(), "{:?}", c.diagnostics);
+    // `import MyParts` written first, as the compiler writes it down: the
+    // type table here has no such module to compile it against.
+    c.file.imports.insert(
+        0,
+        ljos_ir::Import {
+            source: ljos_ir::ImportSource::Module("MyParts".to_owned()),
+            version: None,
+            alias: None,
+            in_project: false,
+            stands_in: false,
+            stood_in: None,
+            implicit: false,
+        },
+    );
+    let mut source = ljos_engine::MapSource::new();
+    source.insert("Main", c.file);
+    h.engine.set_component_source(source);
+    let root = h
+        .engine
+        .create_from_url("Main", None, Vec::new())
+        .expect("Main.ljos creates");
+    assert_eq!(h.get(root, "holds"), Value::Bool(true), "{:?}", h.log());
+}

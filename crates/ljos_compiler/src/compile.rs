@@ -51,11 +51,22 @@ pub fn compile_file<O: TypeOracle>(
     key: &str,
 ) -> Result<Compiled, Vec<Diagnostic>> {
     let mut compiled = compile_alone(project, key);
+    let diagnostics = match &mut compiled {
+        Ok(compiled) => &mut compiled.diagnostics,
+        Err(diagnostics) => diagnostics,
+    };
+    // A file of Ljós's API imports no Qt module, so a Qt type Ljós calls
+    // otherwise is fixed by writing Ljós's name, which the file is told.
+    if project.dialect(key) == Dialect::Ljos {
+        for d in diagnostics.iter_mut() {
+            if d.code == Code::UnknownType
+                && let Some(name) = ljos_name_of(&d.message)
+            {
+                d.message = format!("{}; Ljós calls this `{name}`", d.message);
+            }
+        }
+    }
     if let Some(note) = project.native_note() {
-        let diagnostics = match &mut compiled {
-            Ok(compiled) => &mut compiled.diagnostics,
-            Err(diagnostics) => diagnostics,
-        };
         for d in diagnostics {
             if matches!(d.code, Code::UnknownType | Code::UnresolvedName) {
                 d.message = format!("{}; {note}", d.message);
@@ -63,6 +74,21 @@ pub fn compile_file<O: TypeOracle>(
         }
     }
     compiled
+}
+
+/// Ljós's name for the Qt type an `unknown-type` message starts with
+/// (`` `HoverHandler` is not… ``, `` `Ui.MouseArea` is not… ``), as
+/// `ljos migrate` renames it. A name that is Ljós's for another type
+/// (`Drag`, Qt's attached drag and Ljós's DragHandler) is left alone: the
+/// file may well mean Ljós's.
+fn ljos_name_of(message: &str) -> Option<&'static str> {
+    let written = message.strip_prefix('`')?.split('`').next()?;
+    let name = written.rsplit('.').next()?;
+    let renames = qml_compat::type_renames;
+    if renames().any(|(_, new)| *new == name) {
+        return None;
+    }
+    renames().find(|(old, _)| *old == name).map(|(_, new)| *new)
 }
 
 /// What the file's extension says of what it is written in
@@ -111,12 +137,12 @@ fn extension_findings(
                     continue;
                 };
                 let uri = uri.to_string();
-                if qml_compat::ljos_module_for(&uri).is_some() {
+                if let Some(ours) = qml_compat::ljos_module_for(&uri) {
                     found.push(Diagnostic::error(
                         Code::LjosQtImport,
                         format!(
                             "a `.ljos` file is written in Ljós's API, which takes the place of \
-                             `{uri}`; import `Ljos.Ui`, or name the file `{name}.qml`"
+                             `{uri}`; import `{ours}`, or name the file `{name}.qml`"
                         ),
                         lowered(import.span),
                     ));
@@ -630,6 +656,19 @@ impl<'t, 'a, 'p, O: TypeOracle> Compiler<'t, 'a, 'p, O> {
         &mut self.components[at.component.index()].objects[at.object.index()]
     }
 
+    /// Gives the object `index` of the tree the value `value` of `name`,
+    /// as if written there, at `span`: what the checker writes from a
+    /// script's types (an `McpTool`'s schemas).
+    fn give(&mut self, index: usize, name: &str, value: Literal, span: Span) {
+        let span = self.span(span);
+        let at = self.place[index];
+        self.def_mut(at).members.assignments.push(Assignment {
+            name: name.to_string(),
+            value,
+            span,
+        });
+    }
+
     /// The enums the file declares, with their numbers: the front end's
     /// summary has their keys only.
     fn collect_enums(&mut self, object: &LjosObject<'a>, inline: Option<&str>) {
@@ -813,16 +852,18 @@ impl<'t, 'a, 'p, O: TypeOracle> Compiler<'t, 'a, 'p, O> {
                         // A parameter of a type that stands in is told where
                         // its type is written, and holds the Item it stands
                         // in as, as a property of that type does.
-                        let ty = param.type_name.as_ref().map(|t| {
+                        let typed = param.type_name.as_ref().map(|t| {
                             if self.module_typed(&t.name.parts, t.span.start) {
-                                "var".to_string()
+                                ("var".to_string(), false)
                             } else {
                                 self.property_type_name(&t.name.parts, t.name.span)
                             }
                         });
+                        let names_component = typed.as_ref().is_some_and(|(_, c)| *c);
                         params.push(SignalParam {
                             name: param.name.name.to_string(),
-                            ty,
+                            ty: typed.map(|(ty, _)| ty),
+                            names_component,
                         });
                     }
                     let declaration = SignalDecl {
@@ -1355,14 +1396,15 @@ impl<'t, 'a, 'p, O: TypeOracle> Compiler<'t, 'a, 'p, O> {
             });
         let span = self.span(declaration.span);
         let module_typed = self.module_typed(&type_name.name.parts, type_name.span.start);
-        let ty = if module_typed {
-            "var".to_string()
+        let (ty, names_component) = if module_typed {
+            ("var".to_string(), false)
         } else {
             self.property_type_name(&type_name.name.parts, type_name.name.span)
         };
         self.def_mut(at).properties.push(PropertyDecl {
             name: name.clone(),
             ty,
+            names_component,
             // `list<Logic.Row>` is a `list<var>`, so that given nothing it is
             // an empty list, as `list<string>` is, and not `undefined`.
             is_list: type_name.is_list,
@@ -1415,22 +1457,32 @@ impl<'t, 'a, 'p, O: TypeOracle> Compiler<'t, 'a, 'p, O> {
     /// that stands in for a type of a module the runtime does not have:
     /// then the `Item` it stands in as, so that the property holds such an
     /// object (`property View3D view: parent`).
-    fn property_type_name(&mut self, parts: &[&str], span: Span) -> String {
+    /// The type a property or a parameter written `parts` at `span` is held
+    /// as, and whether it is a component of the project's
+    /// ([`PropertyDecl::names_component`]).
+    fn property_type_name(&mut self, parts: &[&str], span: Span) -> (String, bool) {
         // A value type (`int`, `vector3d`) is no object type, though a
         // name nothing else has is taken for one of the missing module.
         let object_type = parts
             .last()
             .is_some_and(|name| name.starts_with(|c: char| c.is_ascii_uppercase()));
-        if object_type
-            && let Some(Found {
+        if !object_type {
+            return (parts.join("."), false);
+        }
+        match self.types.find(parts) {
+            Some(Found {
                 origin: Origin::StandIn(uri),
                 ..
-            }) = self.types.find(parts)
-        {
-            self.stood_in_at(parts, &uri, span);
-            return "Item".to_string();
+            }) => {
+                self.stood_in_at(parts, &uri, span);
+                ("Item".to_string(), false)
+            }
+            Some(Found {
+                kind: Kind::Component(_),
+                ..
+            }) => (parts.join("."), true),
+            _ => (parts.join("."), false),
         }
-        parts.join(".")
     }
 
     /// Notes that the dotted name `parts`, written at `span`, stands in
@@ -1609,11 +1661,10 @@ impl<'t, 'a, 'p, O: TypeOracle> Compiler<'t, 'a, 'p, O> {
                     },
                     None => None,
                 };
+                let held = self.held_kind(owner, &slot, &name);
                 if key.is_none()
                     && let Some(written) = Written::of(expression)
-                    && let Some(said) = self
-                        .held_kind(owner, &slot, &name)
-                        .and_then(|held| held.refuses(&written))
+                    && let Some(said) = held.as_ref().and_then(|held| held.refuses(&written))
                 {
                     // qml6 does not load the file; a binding that gives
                     // the same is left to the run.
@@ -1625,6 +1676,15 @@ impl<'t, 'a, 'p, O: TypeOracle> Compiler<'t, 'a, 'p, O> {
                 let literal = match key {
                     Some(key) => Some(key),
                     None => self.literal(expression, color),
+                };
+                // Qt 6.11: a string written for a `QStringList` is the list
+                // of it; one written for a `list<string>` a file declares is
+                // refused (`held_kind`).
+                let literal = match literal {
+                    Some(Literal::String(text)) if held == Some(Held::Strings) => {
+                        Some(Literal::List(vec![Literal::String(text)]))
+                    }
+                    literal => literal,
                 };
                 if let Some(Literal::Color(text)) = &literal
                     && ljos_ir::color::parse(text).is_none()
@@ -2107,7 +2167,16 @@ impl<'t, 'a, 'p, O: TypeOracle> Compiler<'t, 'a, 'p, O> {
         };
         let property = oracle.property(ty, name)?;
         if property.is_list {
-            return Some(Held::List);
+            // Qt's table names a `QStringList`'s items (`QString`), Ljós's
+            // the list (`list<string>`).
+            let item = type_name
+                .strip_prefix("list<")
+                .and_then(|rest| rest.strip_suffix('>'))
+                .unwrap_or(&type_name);
+            return Some(match Held::of_value(item) {
+                Some(Held::String) => Held::Strings,
+                _ => Held::List,
+            });
         }
         if oracle.holds_object(ty, name) {
             let value = property.value?;
@@ -2645,6 +2714,7 @@ impl<'t, 'a, 'p, O: TypeOracle> Compiler<'t, 'a, 'p, O> {
                 in_project: self.project.front.has_module(uri),
                 stands_in: false,
                 stood_in: None,
+                implicit: true,
             })
             .collect()
     }
@@ -2678,6 +2748,16 @@ impl<'t, 'a, 'p, O: TypeOracle> Compiler<'t, 'a, 'p, O> {
                 continue;
             }
             let Some(text) = self.project.script(&key) else {
+                // The project's directory is the boundary of what is read:
+                // a script past it is never loaded, so every use of it
+                // would go unchecked and fail only when it runs.
+                if outside_project(&key) {
+                    self.diagnostics.push(Diagnostic::error(
+                        Code::ScriptUnavailable,
+                        format!("the script \"{path}\" is unavailable: {OUTSIDE_PROJECT}"),
+                        self.span(import.span),
+                    ));
+                }
                 continue;
             };
             let script = crate::script::lower(path, &key, text);
@@ -2744,6 +2824,14 @@ impl<'t, 'a, 'p, O: TypeOracle> Compiler<'t, 'a, 'p, O> {
                 return Some(format!("its imports go round: {}", cycle.join(" -> ")));
             }
             let Some(text) = self.project.script(&import.key) else {
+                if outside_project(&import.key) {
+                    return Some(format!(
+                        "\"{}\" imports \"{}\", which {}",
+                        script.key,
+                        import.path,
+                        OUTSIDE_PROJECT.trim_start_matches("it ")
+                    ));
+                }
                 return Some(format!(
                     "\"{}\" imports \"{}\", which is not there",
                     script.key, import.path
@@ -2932,6 +3020,7 @@ impl<'t, 'a, 'p, O: TypeOracle> Compiler<'t, 'a, 'p, O> {
                         }
                         _ => None,
                     },
+                    implicit: false,
                 })
                 .chain(prelude)
                 .collect(),
@@ -3161,7 +3250,7 @@ const AT: &str = "__ljos_at";
 const QT_AT: &str = "__ljos_qt";
 
 /// The runtime's object of what `Ljos.Core` gives a file that imports it.
-const CORE: &str = "__ljos_core";
+pub(crate) const CORE: &str = "__ljos_core";
 
 /// The `Qt` a file of Ljós's API resolves its `url(…)` against, under a
 /// name its scripts cannot write.
@@ -3263,6 +3352,18 @@ fn type_name(ty: &TypeRef) -> &str {
 
 fn is_key_name(name: &str) -> bool {
     name.starts_with(|c: char| c.is_ascii_uppercase())
+}
+
+/// Why a file past the project's directory cannot be used, and what to
+/// do: said of a script, a module a module imports and a worker's module.
+const OUTSIDE_PROJECT: &str = "it is outside the project's directory, and only the files below \
+                               that directory are read; move it in, or check and run the \
+                               directory that holds both";
+
+/// Whether the key a path of a file resolves to is past the project's
+/// directory: one that climbs out of it, or one on the disk outside it.
+fn outside_project(key: &str) -> bool {
+    key == ".." || key.starts_with("../") || key.starts_with('/')
 }
 
 /// `Main` of `app/Main`: `qsTr`'s context and the file component's name.

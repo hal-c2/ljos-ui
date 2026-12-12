@@ -406,6 +406,21 @@ fn no_external_drops_given(w: &mut LjosWorld) -> StepResult {
     w.each(|b| b.platform()?.no_external_drops())
 }
 
+#[given(
+    regex = r"^the window system draws (glass and blurred backdrops|blurred backdrops but no glass|no backdrops)$"
+)]
+#[when(
+    regex = r"^the window system starts drawing (glass and blurred backdrops|blurred backdrops but no glass|no backdrops)$"
+)]
+fn backdrop_support(w: &mut LjosWorld, which: String) -> StepResult {
+    let (blur, glass) = match which.as_str() {
+        "glass and blurred backdrops" => (true, true),
+        "blurred backdrops but no glass" => (true, false),
+        _ => (false, false),
+    };
+    w.each(|b| b.platform()?.backdrop_support(blur, glass))
+}
+
 #[then(
     regex = r#"^the window system is asked for (no|a (?:(light|dark) )?(blurred|glass)) backdrop behind "([^"]+)"$"#
 )]

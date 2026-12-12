@@ -20,7 +20,7 @@ Rectangle {
     property T.Control control
     // The tokens it draws with: the control's palette's by default,
     // FluentTheme in Ljos.Controls.Fluent.
-    property var theme: Tokens.of(control.palette)
+    property var theme: Tokens.of(control ? control.palette : null)
     property bool accent: false
     // An accent plate in another colour (Ljos.Controls.Fluent's destructive
     // button): rest, hover and press at full, 90 % and 80 % strength, as the

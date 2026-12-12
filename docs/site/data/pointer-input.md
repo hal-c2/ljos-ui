@@ -199,10 +199,10 @@ Item {
 
 ## PinchArea
 
-A `PinchArea` scales its `pinch.target` between `pinch.minimumScale` and `pinch.maximumScale`, emitting `pinchStarted`, `pinchUpdated`, and `pinchFinished`. If both scale limits are set to `1`, the target keeps its scale unchanged. This example is Qt's QML: `PinchArea` is not in `Ljos.Ui` yet.
+A `PinchArea` scales its `pinch.target` between `pinch.minimumScale` and `pinch.maximumScale`, emitting `pinchStarted`, `pinchUpdated`, and `pinchFinished`. If both scale limits are set to `1`, the target keeps its scale unchanged.
 
-```qml
-import QtQuick
+```ljos
+import Ljos.Ui
 
 Item {
     width: 300
@@ -211,7 +211,7 @@ Item {
         id: box
         x: 100; y: 100
         width: 100; height: 100
-        color: palette.accent
+        fill: palette.accent
     }
     PinchArea {
         anchors.fill: parent
@@ -226,10 +226,10 @@ Item {
 
 A `MultiPointTouchArea` follows every finger on it, each as a `TouchPoint` with its `x`, `y`, `startX`, `previousX`, `sceneX`, `pressed` and `pressure`. In each touch event it emits `released`, `canceled`, `updated` (every point still down, still ones too) and `pressed` for the points concerned, then `touchUpdated` with every point down. `gestureStarted` comes first while a point is more than `gesture.dragThreshold` from where it came down; call `gesture.grab()` to stop it. Points declared in `touchPoints` go to fingers in order, and later fingers get points the area makes.
 
-An event is taken only while the number of fingers in it is from `minimumTouchPoints` to `maximumTouchPoints`. While `mouseEnabled` (the default), the left mouse button is one more point; otherwise the mouse goes to what is under the area. This example is Qt's QML: `MultiPointTouchArea` is not in `Ljos.Ui` yet.
+An event is taken only while the number of fingers in it is from `minimumTouchPoints` to `maximumTouchPoints`. While `mouseEnabled` (the default), the left mouse button is one more point; otherwise the mouse goes to what is under the area.
 
-```qml
-import QtQuick
+```ljos
+import Ljos.Ui
 
 Rectangle {
     width: 300
@@ -242,7 +242,7 @@ Rectangle {
         width: 40; height: 40; radius: 20
         visible: finger.pressed
         x: finger.x - 20; y: finger.y - 20
-        color: palette.accent
+        fill: palette.accent
     }
 }
 ```

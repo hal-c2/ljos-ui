@@ -22,6 +22,14 @@
 //! refused, as by a server that has gone. `/held` is never answered: the
 //! connection stays open, the page loading, until the server stops, so a
 //! scenario can replace a load that is still going.
+//!
+//! The same port speaks WebSocket (RFC 6455), as `$WS_SERVER`, which stands
+//! for `ws://127.0.0.1:<port>`: `/echo` sends back every message it gets, a
+//! text one as text and bytes as bytes, and closes the connection when the
+//! text is `bye`; it agrees to the first subprotocol the client asks for,
+//! and answers a ping with a pong of the same payload. `/plain` is the
+//! same but agrees to no subprotocol, whatever the client asks for. Any
+//! other path refuses the handshake with a 404.
 
 use std::collections::{BTreeSet, HashMap};
 use std::io::{BufRead as _, BufReader, Read as _, Write as _};
@@ -32,6 +40,8 @@ use std::thread::JoinHandle;
 
 /// What the QML writes for the server's address.
 pub const PLACEHOLDER: &str = "$SERVER";
+/// What the QML writes for the server's address as a WebSocket's.
+pub const WS_PLACEHOLDER: &str = "$WS_SERVER";
 
 /// The path that redirects to itself.
 const LOOP: &str = "/loop";
@@ -236,6 +246,11 @@ impl WebServer {
         format!("http://127.0.0.1:{}", self.port)
     }
 
+    /// `ws://127.0.0.1:<port>`, what [`WS_PLACEHOLDER`] stands for.
+    pub fn ws_address(&self) -> String {
+        format!("ws://127.0.0.1:{}", self.port)
+    }
+
     /// Streams a synthetic body without allocating its total length.
     pub fn stream_bytes(&self, name: &str, count: usize) {
         self.put(name, Body::Repeated(count, Vec::new()));
@@ -364,6 +379,60 @@ impl Refusing {
     }
 }
 
+/// Answers a WebSocket handshake: `/echo` agrees to the first subprotocol
+/// the client asks for and sends every message back until the client
+/// closes or sends `bye`; `/plain` does the same but agrees to no
+/// subprotocol; any other path is refused.
+fn websocket(mut stream: TcpStream, path: &str, headers: &[(String, String)]) {
+    use tungstenite::{Message, protocol::Role};
+    let key = headers
+        .iter()
+        .find(|(name, _)| name == "sec-websocket-key")
+        .map(|(_, value)| value.as_str());
+    let Some(key) = key.filter(|_| path == "/echo" || path == "/plain") else {
+        let _ = stream
+            .write_all(b"HTTP/1.1 404 Not Found\r\ncontent-length: 0\r\nconnection: close\r\n\r\n");
+        return;
+    };
+    let accept = tungstenite::handshake::derive_accept_key(key.as_bytes());
+    let protocol = headers
+        .iter()
+        .filter(|(name, _)| name == "sec-websocket-protocol" && path == "/echo")
+        .flat_map(|(_, value)| value.split(','))
+        .map(str::trim)
+        .find(|p| !p.is_empty())
+        .map(|p| format!("sec-websocket-protocol: {p}\r\n"))
+        .unwrap_or_default();
+    let handshake = format!(
+        "HTTP/1.1 101 Switching Protocols\r\nupgrade: websocket\r\nconnection: Upgrade\r\nsec-websocket-accept: {accept}\r\n{protocol}\r\n"
+    );
+    if stream.write_all(handshake.as_bytes()).is_err() {
+        return;
+    }
+    // Open for as long as the client keeps it, or until the server stops
+    // and shuts it down.
+    let _ = stream.set_read_timeout(None);
+    let mut ws = tungstenite::WebSocket::from_raw_socket(stream, Role::Server, None);
+    loop {
+        match ws.read() {
+            Ok(Message::Text(text)) if text.as_str() == "bye" => {
+                // The client's answering close frame ends the loop.
+                if ws.close(None).is_err() {
+                    return;
+                }
+            }
+            Ok(message @ (Message::Text(_) | Message::Binary(_))) => {
+                if ws.send(message).is_err() {
+                    return;
+                }
+            }
+            // Pings are answered, and a close frame answered, by tungstenite.
+            Ok(_) => {}
+            Err(_) => return,
+        }
+    }
+}
+
 /// Reads one request and answers it: the file, what `/echo` or `/headers`
 /// was sent, the status `/status/…` names, `/loop` itself again, `/refused`
 /// the refusing port, or 404 for a name nobody served. The connection
@@ -396,6 +465,16 @@ fn answer(stream: TcpStream, files: &Files, refused: &str, held: &Arc<Held>) {
                 }
             }
         }
+    }
+    if headers
+        .iter()
+        .any(|(name, value)| name == "upgrade" && value.eq_ignore_ascii_case("websocket"))
+    {
+        // A client sends no frame before the handshake's answer, so the
+        // reader holds nothing of the connection's that is lost here.
+        drop(reader);
+        websocket(stream, &path, &headers);
+        return;
     }
     let length = headers
         .iter()

@@ -420,6 +420,15 @@ impl Engine {
             .register_type(uri, version, meta);
     }
 
+    /// Registers `meta` under `name` rather than its own: a module that has
+    /// a type of its own by the type's name exports the type under another.
+    pub fn register_type_as(&self, uri: &str, version: Version, name: &str, meta: MetaRef) {
+        self.inner
+            .registry
+            .borrow_mut()
+            .register_type_as(uri, version, name, meta);
+    }
+
     pub fn lookup_type(&self, uri: &str, name: &str) -> Option<MetaRef> {
         let slot = self.inner.registry.borrow().slot(uri, name)?;
         self.described(slot)
@@ -1986,6 +1995,15 @@ impl Engine {
         v: Value,
         how: WriteKind,
     ) -> Result<(), EngineError> {
+        // Assigning to a list whose entries its hook places (`data`) is
+        // emptying it and appending each, as in Qt. A value that is no list
+        // or object empties it too: Qt 6.12 neither throws nor keeps the
+        // children. A read-only list takes it as well, and the assignment
+        // stops its binding: a script may give a read-only list another
+        // list (features/items/list-bound-to-data.feature).
+        if how == WriteKind::Imperative && self.list_appends_through_hook(obj, prop) {
+            return self.assign_hooked_list(obj, prop, &v);
+        }
         self.write_impl(obj, prop, v, how, false)
     }
 
@@ -3204,6 +3222,16 @@ impl Engine {
         node.is_some_and(|n| self.inner.graph.base_provenance(n) == Some(Provenance::Bound))
     }
 
+    /// The value `prop` was given under the covers on it
+    /// ([`Engine::push_cover`]), unseen until they come off; `None` when
+    /// nothing covers it, or it is bound there (a covered binding does not
+    /// run). Not a tracked read: writing under a cover tells nothing.
+    pub fn covered_value(&self, obj: ObjectId, prop: PropIndex) -> Option<Value> {
+        let (obj, prop) = self.redirect(obj, prop);
+        let n = self.node_if_any(obj, prop)?;
+        self.inner.graph.covered_value(n)
+    }
+
     /// Whether the property's binding ran again for the change that is
     /// still spreading. Qt evaluates such a binding after what the change
     /// did natively, so its value has the last word over a native reset.
@@ -4214,6 +4242,18 @@ pub(crate) fn coerce_for(
         && let Some(h) = owner.and_then(|o| store.objects.get(o))
     {
         return Ok(h.meta.coerce_flags(name, v)?);
+    }
+    // Ljós's API has no `null`: an object declared in a `.ljos` file is
+    // given `undefined` to empty an object property (docs/DIALECT.md
+    // §4.23), which an unset object property of the file reads. One of a
+    // `.qml` file refuses it, as Qt does.
+    if let (TypeTag::Object(_), Value::Undefined) = (ty, v)
+        && owner
+            .and_then(|o| store.objects.get(o))
+            .and_then(|h| h.made.as_ref())
+            .is_some_and(|made| made.file.ir.dialect == ljos_ir::Dialect::Ljos)
+    {
+        return Ok(Value::Null);
     }
     let c = ty.coerce(v)?;
     if let (TypeTag::Object(Some(name)), Value::Object(id)) = (ty, &c) {

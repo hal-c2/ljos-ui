@@ -99,11 +99,14 @@ fn xml_enums() -> Vec<(&'static str, Vec<(&'static str, i64)>)> {
 }
 
 /// Registers `XmlListModel` and `XmlListModelRole`
-/// (`QtQml.XmlListModel`) on `engine`: the one seam a host calls.
+/// (`QtQml.XmlListModel`) on `engine`: the one seam a host calls. Ljós's
+/// own API has them in `Ljos.Models` as they are, until the typed
+/// `XmlModel` takes their place (docs/DIALECT.md §4.8).
 pub fn register(engine: &ljos::Engine) {
     engine.register_module(
         ljos::module!("QtQml.XmlListModel" 1.0 => [XmlListModel, XmlListModelRole]),
     );
+    engine.register_module(ljos::module!("Ljos.Models" 1.0 => [XmlListModel, XmlListModelRole]));
 }
 
 /// `XmlListModelRole` (QtQml.XmlListModel): one value to read out of

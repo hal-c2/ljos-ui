@@ -6,11 +6,45 @@ application's id, label and library, put the library cargo-ndk built for
 each ABI into `app/src/main/jniLibs`, and run Gradle. Nothing here is built
 in place.
 
-| Placeholder | What `ljos android` writes |
+| Placeholder (between two `@` in the files) | What `ljos android` writes |
 |---|---|
-| `@APPLICATION_ID@` | `--application-id`, by default `dev.ljos.<package>` |
-| `@LABEL@` | `--label`, by default the package's name |
-| `@LIB_NAME@` | the package's library (`lib<name>.so`) |
+| `APPLICATION_ID` | `--application-id`, by default `dev.ljos.<package>` |
+| `LABEL` | `--label`, by default the package's name |
+| `LIB_NAME` | the package's library (`lib<name>.so`) |
+| `PERMISSIONS` | a `<uses-permission>` of each of `permissions` |
+| `VERSION_CODE`, `VERSION_NAME` | `version_code`, by default MAJOR·1 000 000 + MINOR·1 000 + PATCH of the package's version, and that version |
+| `LINKS` | a VIEW filter on the activity for each of `schemes` |
+| `OWN_INCLUDE`, `OWN_DEPENDENCY` | the `:own` library, when the package names `dir` |
+
+What an application adds goes in its `Cargo.toml`:
+
+```toml
+[package.metadata.ljos.android]
+permissions = ["CAMERA", "POST_NOTIFICATIONS"]
+# Links of these schemes open the application at them (`scheme://…`).
+schemes = ["example"]
+# Its own Java (src/), resources (res/) and manifest entries
+# (AndroidManifest.xml), beside Cargo.toml.
+dir = "android"
+# The namespace of that library's R, by default `<application id>.own`.
+namespace = "org.example.app"
+# What its Java uses.
+dependencies = ["androidx.core:core:1.17.0"]
+# By default made from the package's version.
+version_code = 7
+```
+
+- `dir` is built as a library, `own/` in the project, which the application
+  depends on: Gradle merges its manifest into the template's, so it can add
+  receivers, services, `<queries>`, `<uses-feature>` and attributes of
+  `<application>` (an icon, `allowBackup`); one the template sets too needs
+  `tools:replace`. Its Java can't see the template's classes. A receiver or
+  service runs in a process the system may start without the activity, so it
+  loads the application's library itself (`System.loadLibrary`) before
+  calling into it.
+- A link of a scheme in `schemes` goes to the application's router
+  (ARCHITECTURE.md §10.4): the one that started it, and, since the activity
+  is `singleTask`, the ones it is handed while running.
 
 - GameActivity 4.4.0 (what android-activity 0.6.1 is written against),
   minSdk 26, targetSdk 36, arm64-v8a and x86_64.
@@ -41,5 +75,10 @@ in place.
   a port of the computer to it and writes a token file that `ljos observe`
   and `ljos attach` take.
 - Gradle 8.13 with AGP 8.13 runs on JDK 21; `ljos android` passes the JDK in
-  `JAVA_HOME` to Gradle. Release builds are signed with the debug key until
-  the application gives its own (`--gradle-arg`).
+  `JAVA_HOME` to Gradle. A release is signed with the key in
+  `LJOS_ANDROID_KEYSTORE` (with `LJOS_ANDROID_KEYSTORE_PASSWORD`,
+  `LJOS_ANDROID_KEY_ALIAS` and `LJOS_ANDROID_KEY_PASSWORD`), read as Gradle
+  runs so no password is written into the project; without it, with the
+  debug key. `ljos android` makes a relative `LJOS_ANDROID_KEYSTORE`
+  absolute against the directory it runs in; Gradle run by hand in the
+  generated project reads it against `app/`, so give it an absolute path.

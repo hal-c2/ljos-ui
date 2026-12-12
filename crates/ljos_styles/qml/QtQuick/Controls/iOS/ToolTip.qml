@@ -4,6 +4,7 @@
 import QtQuick
 import QtQuick.Templates as T
 import QtQuick.Controls.iOS.impl
+import Ljos.Controls.LiquidGlass
 
 T.ToolTip {
     id: host
@@ -40,6 +41,8 @@ T.ToolTip {
     background: Component {
         Platter {
             radius: 8
+            // DECISION: a tooltip is a popover's tier, the middle one.
+            glassSize: LiquidGlass.medium
         }
     }
 }

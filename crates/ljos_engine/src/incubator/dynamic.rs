@@ -297,6 +297,7 @@ impl Engine {
                 in_project: false,
                 stands_in: false,
                 stood_in: None,
+                implicit: false,
             }],
             pragmas: Vec::new(),
             components: vec![ljos_ir::ComponentDef {

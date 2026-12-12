@@ -424,9 +424,9 @@ pub struct DelegateModel {
     pub delegate: Option<ObjectId>,
     #[ljos(notify, readonly)]
     pub count: i32,
-    #[ljos(notify, readonly)]
+    #[ljos(notify, readonly, object = "DelegateModelGroup")]
     pub items: Option<ObjectId>,
-    #[ljos(notify, readonly)]
+    #[ljos(notify, readonly, object = "DelegateModelGroup")]
     pub persisted_items: Option<ObjectId>,
     #[ljos(list)]
     pub groups: LjosList,

@@ -283,15 +283,21 @@ enum HostSetting {
     /// application font.
     Font(ljos_engine::Font),
     Network(ljos_platform::NetworkStatus),
+    ApplicationState(ljos_controls::ApplicationState),
     /// The application palette's link colour, as a host sets it.
     LinkColour(ljos_engine::Color),
     NoExternalDrops,
+    /// What the window system draws behind a window, as a host says.
+    Backdrops(ljos_controls::BackdropSupport),
     /// `QML_XHR_ALLOW_FILE_READ` is 1.
     XhrLocalRead,
     /// `QML_COMPAT_RESOLVE_URLS_ON_ASSIGNMENT` turns resolving on (or off).
     ResolveUrlsOnAssignment(bool),
     /// `ljos run --allow-read=<dir>` or `--allow-write=<dir>`.
     Files(ljos_platform::FileAccess, std::path::PathBuf),
+    /// The desktop's icon theme, by its name, which the shell looks
+    /// `icon.name` up in.
+    IconTheme(String),
 }
 
 fn apply(engine: &Engine, said: HostSetting) {
@@ -318,9 +324,15 @@ fn apply(engine: &Engine, said: HostSetting) {
         HostSetting::Desktop(report) => ljos_quick::report_system_prefs(engine, report),
         HostSetting::Font(font) => ljos_controls::set_application_font(engine, Some(&font)),
         HostSetting::Network(status) => ljos_platform::report_network_status(engine, status),
+        HostSetting::ApplicationState(state) => {
+            ljos_controls::WindowSystem::of(engine).set_application_state(engine, state)
+        }
         HostSetting::LinkColour(link) => {
             let palette = ljos_quick::application_palette(engine).with_link(link);
             ljos_quick::set_application_palette(engine, palette)
+        }
+        HostSetting::Backdrops(support) => {
+            ljos_controls::WindowSystem::of(engine).set_backdrop_support(engine, support)
         }
         HostSetting::XhrLocalRead => ljos_platform::Platform::of(engine).set_local_file_read(true),
         HostSetting::ResolveUrlsOnAssignment(on) => engine.set_resolve_urls_on_assignment(on),
@@ -328,6 +340,7 @@ fn apply(engine: &Engine, said: HostSetting) {
             .allow_files(access, ljos_platform::FileScope::Under(dir)),
         HostSetting::NoExternalDrops => ljos_platform::Platform::of(engine)
             .set_external_drops_unavailable(engine, "the window system has no drag-and-drop"),
+        HostSetting::IconTheme(name) => ljos_controls::set_xdg_icon_theme_name(engine, &name),
     }
 }
 
@@ -347,6 +360,11 @@ fn report_all(engine: &Engine, p: ljos_a11y::SystemPrefs) {
             reduced_motion: Some(p.reduced_motion),
             font_scale: Some(p.font_scale),
             screen_reader_active: Some(p.screen_reader_active),
+            reduced_transparency: Some(p.reduced_transparency),
+            differentiate_without_color: Some(p.differentiate_without_color),
+            show_borders: Some(p.show_borders),
+            liquid_glass: Some(p.liquid_glass),
+            glass_tint: Some(p.glass_tint),
             accent: Some(p.accent),
         },
     );
@@ -372,6 +390,14 @@ fn change_setting(p: &mut ljos_a11y::SystemPrefs, setting: super::SystemSetting)
         S::ReducedMotion(reduced) => p.reduced_motion = reduced,
         S::FontScale(scale) => p.font_scale = scale,
         S::ScreenReader(active) => p.screen_reader_active = active,
+        S::ReducedTransparency(reduced) => p.reduced_transparency = reduced,
+        S::DifferentiateWithoutColor(differentiate) => {
+            p.differentiate_without_color = differentiate
+        }
+        S::ShowBorders(shown) => p.show_borders = shown,
+        S::LiquidGlass(drawn) => p.liquid_glass = drawn,
+        S::GlassLook(look) => p.glass_tint = look.tint(),
+        S::GlassTint(tint) => p.glass_tint = tint,
         S::Accent(accent) => p.accent = accent,
         // Not a preference; `apply` hands it to the engine before this.
         S::DragDistance(_) => {}
@@ -475,7 +501,7 @@ impl LjosBackend {
         ljos_compiler::add_linked_styles(ljos_styles::style_names());
         // Opt-in modules a scenario may import (QtQml.XmlListModel,
         // Qt.labs.folderlistmodel, Qt.labs.lottieqt, QtPositioning,
-        // QtMultimedia, QtQuick.LocalStorage, QtWebEngine).
+        // QtMultimedia, QtQuick.LocalStorage, QtWebEngine, QtWebSockets).
         // Sound goes nowhere: the clock is virtual.
         ljos_xml::register(&engine);
         ljos_jsonmodel::register(&engine);
@@ -485,6 +511,7 @@ impl LjosBackend {
         ljos_timeline::register(&engine);
         ljos_folderlistmodel::register(&engine);
         ljos_positioning::register(&engine);
+        ljos_websockets::register(&engine);
         ljos_media::register(&engine);
         ljos_media::use_null_audio(&engine);
         ljos_webengine::register(&engine);
@@ -724,6 +751,7 @@ pub(super) fn oracle() -> ljos::dev::EngineOracle {
                 ljos_timeline::register(&snapshot);
                 ljos_folderlistmodel::register(&snapshot);
                 ljos_positioning::register(&snapshot);
+                ljos_websockets::register(&snapshot);
                 ljos_media::register(&snapshot);
                 ljos_webengine::register(&snapshot);
                 ljos_webrtc::register(&snapshot);
@@ -791,9 +819,10 @@ fn project_of(
         }
     }
     // Only the declarations beside a JavaScript file of theirs, as the
-    // loaders read them: a lone `.d.ts` types nothing.
+    // loaders read them: a lone `.d.ts` types nothing. The names are paths
+    // from the root, so only the root's `context.d.ts` is the context's.
     let names: Vec<String> = files.keys().cloned().collect();
-    for name in ljos_compiler::declared_beside(&names) {
+    for name in ljos_compiler::declared_beside(&names, true) {
         project.add_declarations(name, files[name].as_str());
     }
     // After the files, which are what a module's lines name.
@@ -1196,6 +1225,17 @@ impl Live {
         loop {
             self.rest_after_grace(advance.end());
             let due = self.reload_due();
+            // A server answers on the wall clock: it is given the time
+            // before each stop, so what the application sent at one timer
+            // can be answered before the next fires.
+            // Not past the point where it gives up below, which waits for
+            // the wait to end.
+            let give_up = crate::watchdog::time_left()
+                .map(|left| std::time::Instant::now() + left.saturating_sub(TIME_PASSING_GIVES_UP));
+            if !self.drive(|d| d.let_live_sources_run(&advance, due, give_up))? {
+                let passed = self.clock.now() - from;
+                return Err(failed(slow_time(ms, passed, started.elapsed(), stops)));
+            }
             let stop = advance
                 .stop(&self.engine, &*self.clock, self.drive.wake, due)
                 .map_err(failed)?;
@@ -1401,7 +1441,7 @@ impl Backend for LjosBackend {
             // An inspector connected before anything was loaded reads
             // this application's log from its first message.
             if let (Some(rig), Some(live)) = (&mut self.inspector, &self.live) {
-                rig.attach(live);
+                rig.attach(live)?;
             }
             // Before the scenario's first object: a reload knows only
             // what was made while it was noted.
@@ -1710,6 +1750,14 @@ impl Input for LjosBackend {
         self.input(|b| b.live()?.drive(|d| d.type_text(text)))
     }
 
+    fn type_chord(&mut self, chord: &str, text: &str) -> Result<()> {
+        self.input(|b| {
+            let mut chord = Chord::parse(chord).map_err(failed)?;
+            chord.text = text.to_owned();
+            b.live()?.drive(|d| d.chord(&chord, 0))
+        })
+    }
+
     fn click_button(&mut self, button: super::OtherButton, x: f64, y: f64) -> Result<()> {
         self.input(|b| {
             let which = match button {
@@ -1895,6 +1943,10 @@ impl Files for LjosBackend {
     fn user_file(&mut self, path: &str, text: &str) -> Result<()> {
         self.platform
             .write(&format!("{}/{path}", fake_platform::HOME), text)
+    }
+
+    fn system_folder(&mut self, at: &str, from: &std::path::Path) -> Result<()> {
+        self.platform.copy_folder(at, from)
     }
 
     fn read_text_file(&mut self, name: &str) -> Result<Option<String>> {

@@ -932,6 +932,29 @@ fn is_completed(e: &Engine, obj: ObjectId) -> bool {
         .is_some_and(|f| f.contains(ljos_engine::ObjectFlags::COMPLETED))
 }
 
+/// The `visible` an item was given, which a hidden ancestor's cover keeps
+/// unseen ([`inherit`]). A positioner or a layout goes by it, so one out
+/// of sight measures what it would shown (Qt documents `visible` as both
+/// the item's own and inherited; its positioners leave out the former).
+pub(crate) fn own_visible(e: &Engine, obj: ObjectId) -> bool {
+    if let Some(v) = e.covered_value(obj, Item::VISIBLE.index) {
+        return v.to_boolean();
+    }
+    // A covered binding does not run, so the value it had as the cover
+    // went on stands for it.
+    let scenes = e.extension::<Scenes>();
+    let covered = |s: &SharedRc| {
+        s.borrow()
+            .marks
+            .get(obj)
+            .and_then(|m| m.inherit.visible.map(|_| m.inherit.own_visible))
+    };
+    let pending = scenes.pending().and_then(|s| covered(&s));
+    pending
+        .or_else(|| scenes.live().iter().find_map(covered))
+        .unwrap_or_else(|| e.read(obj, Item::VISIBLE.index).to_boolean())
+}
+
 /// Whether a scene, or the pending records, keep inherited state of `obj`.
 fn recorded(e: &Engine, obj: ObjectId) -> bool {
     let scenes = e.extension::<Scenes>();
@@ -2122,6 +2145,13 @@ impl QuickScene {
             .is_some_and(|s| Arc::ptr_eq(s, &snap));
         self.snapshot = Some(Arc::clone(&snap));
         self.pictured = self.root;
+        // What lies beneath a backdrop is measured on the picture just
+        // composed; a picture that did not change has nothing new beneath.
+        // Its writes mark what reads them, so the answer shows next frame.
+        if changed {
+            let by_node = &self.by_node;
+            crate::backdrop::measure(engine, &snap, |n| by_node.get(n).copied());
+        }
         // Last, so the tree describes the items as this frame left them.
         self.a11y.set_viewport(self.viewport);
         self.a11y.sync(engine, self.root);

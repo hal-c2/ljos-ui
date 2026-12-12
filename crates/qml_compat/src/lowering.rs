@@ -102,6 +102,12 @@ struct File {
     /// Whether it may be lowered: `ljos migrate` reads the files around the
     /// ones it is named, and writes none of them.
     named: bool,
+    /// Whether it is a `.ljos` file, migrated already: it is left as it is
+    /// whatever it imports, and messages name it by its own name.
+    ljos: bool,
+    /// Why it is kept where the pass would lower it, said by the one who
+    /// put it ([`keep`](Lowering::keep)).
+    kept: Option<Cause>,
 }
 
 /// The files of a project, lowered alone and with their groups.
@@ -131,7 +137,7 @@ impl Lowering {
     /// [`settle`](Self::settle), with each file beside it that names it,
     /// as the root the pass read for them is now another or none.
     pub fn put(&mut self, key: &str, text: String) {
-        self.hold(key, text, true);
+        self.hold(key, text, true, false);
     }
 
     /// [`put`](Self::put) for a file that is read, never written, as it is
@@ -140,15 +146,44 @@ impl Lowering {
     /// stays Qt's. The files that name it are not lowered again, as what
     /// they read of it is the same.
     pub fn put_read_only(&mut self, key: &str, text: String) {
-        self.hold(key, text, false);
+        self.hold(key, text, false, false);
     }
 
-    fn hold(&mut self, key: &str, text: String, named: bool) {
-        self.files.insert(key.to_string(), File { text, named });
+    /// [`put_read_only`](Self::put_read_only) for a `.ljos` file, which is
+    /// Ljós's API already (docs/DIALECT.md §4.23): the pass leaves it as it
+    /// is whatever it imports, a module Ljós has none for yet among them
+    /// (`QtQuick3D`), so it keeps none of the files it uses; what it binds
+    /// on them still counts ([`group`](crate::group)).
+    pub fn put_ljos(&mut self, key: &str, text: String) {
+        self.hold(key, text, false, true);
+    }
+
+    fn hold(&mut self, key: &str, text: String, named: bool, ljos: bool) {
+        self.files.insert(
+            key.to_string(),
+            File {
+                text,
+                named,
+                ljos,
+                kept: None,
+            },
+        );
         self.roots.get_mut().remove(key);
         self.stale.insert(key.to_string());
         if named {
             self.stale.extend(self.naming(key));
+        }
+    }
+
+    /// Keeps the file `key` for `cause` where the pass would lower it, and
+    /// with it the files it uses, as any kept file does: `ljos migrate`
+    /// keeps a file whose `.ljos` name another file has. It holds until
+    /// the file is put again, and is said on the next
+    /// [`settle`](Self::settle).
+    pub fn keep(&mut self, key: &str, cause: Cause) {
+        if let Some(file) = self.files.get_mut(key) {
+            file.kept = Some(cause);
+            self.stale.insert(key.to_string());
         }
     }
 
@@ -264,15 +299,18 @@ impl Lowering {
             .or_insert_with(|| crate::root_in(&parsed));
         // The file's name names the module of its constant tables' rows.
         let stem = key.rsplit_once('/').map_or(key, |(_, stem)| stem);
-        let locals = project.locals(key, self);
-        let mut outcome = crate::lower_parsed(
-            &file.text,
-            &parsed,
-            Some(stem),
-            &*locals,
-            &self.translations.named,
-        );
-        drop(locals);
+        let mut outcome = if file.ljos {
+            Outcome::Unchanged
+        } else {
+            let locals = project.locals(key, self);
+            crate::lower_parsed(
+                &file.text,
+                &parsed,
+                Some(stem),
+                &*locals,
+                &self.translations.named,
+            )
+        };
         // A script at the rows module's path that the pass did not write,
         // and that is not the module it would write, is the project's, and
         // does not declare the rows the lowered file imports: the file is
@@ -300,6 +338,14 @@ impl Lowering {
                 at: 0,
             });
         }
+        if let Some(cause) = &file.kept
+            && matches!(outcome, Outcome::Lowered(_))
+        {
+            outcome = Outcome::Kept(Kept {
+                cause: cause.clone(),
+                at: 0,
+            });
+        }
         let references = references_in(&parsed);
         let uses = references
             .modules
@@ -311,6 +357,7 @@ impl Lowering {
             references,
             uses,
             described: project.described(key),
+            ljos: file.ljos,
         }
     }
 

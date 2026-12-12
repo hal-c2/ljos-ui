@@ -1,0 +1,22 @@
+[Icon Theme]
+Name=Fjord
+Comment=A theme the scenarios look icons up in
+Inherits=Heidi
+Directories=16x16/actions,48x48/actions,scalable/actions
+
+[16x16/actions]
+Size=16
+Context=Actions
+Type=Fixed
+
+[48x48/actions]
+Size=48
+Context=Actions
+Type=Fixed
+
+[scalable/actions]
+Size=16
+MinSize=8
+MaxSize=512
+Context=Actions
+Type=Scalable

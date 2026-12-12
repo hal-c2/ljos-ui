@@ -77,8 +77,10 @@ pub fn migrated(written: &str, lowered: &str, typed: bool) -> String {
             in_comment = open;
             continue;
         }
+        // The comment above an import taken out goes with it
+        // (`crate::unalias`), and leaves its lines empty too.
         let trimmed = content.trim();
-        if trimmed.is_empty() && is_import(was) {
+        if trimmed.is_empty() && (is_import(was) || was.trim_start().starts_with("//")) {
             continue;
         }
         match header(rest, false) {
@@ -460,6 +462,19 @@ mod tests {
         assert_eq!(
             migrated(written, lowered, true),
             "// A dial.\nimport Ljos.Ui\nimport Ljos.Layout // items; all\nItem {}"
+        );
+    }
+
+    /// The comment above an import taken out was emptied with it: its line
+    /// goes too. One the file was written with empty stays.
+    #[test]
+    fn a_comment_emptied_with_its_import_goes() {
+        let written =
+            "import QtQuick\n// Q is for the animations\nimport QtQuick as Q\n//\nItem {}\n";
+        let lowered = "\n\npragma Scripts: JavaScript; import Ljos.Ui\n//\nItem {}\n";
+        assert_eq!(
+            migrated(written, lowered, true),
+            "import Ljos.Ui\n//\nItem {}\n"
         );
     }
 

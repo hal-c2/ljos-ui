@@ -24,11 +24,13 @@ Ljós is a general-purpose Rust UI toolkit for malleable software: apps that peo
 | Format, clippy (prints `cargo --version`); format only | `mise run check`, `mise run fmt [--check]` |
 | The web build of the protocol half (`check` runs it) | `mise run check:wasm` |
 | `cargo check` for iOS from any machine (device and simulator; a stand-in C compiler off a Mac) | `mise run check:ios [--target T] [cargo args]` |
+| `cargo test` on the iOS simulator, on a Mac with one booted (each test binary runs as an app of its own, so pasteboard reads return) | `mise run ios:test [cargo test args]` |
 | Rust tests | `mise run test [-p <crate>]` |
 | API docs (rustdoc warnings printed) and the Markdown links | `mise run docs [-p <crate>] [--open]` |
 | Gherkin ledger | `mise run features` |
 | Gherkin, only the feature files a branch adds or changes (a change's gate; CI runs the ledger) | `mise run features:changed [--base <rev>] [path…]` |
 | Part of the ledger, on Ljós, on Qt (`@qt-parity`) | `mise run features:run [globs…] [-t tags] [-n name]`, `features:ljos`, `features:parity` |
+| Every `@desktop` scenario in a sandbox of its own; a sandbox that cannot start fails the run | `mise run features:desktop [globs…] [-n name]` |
 | Lint the ledger | `mise run features:lint` |
 | External suite, and the acceptance mechanism's own test | `mise run features:acceptance <suite>`, `mise run features:acceptance-test` |
 | QML tests (`tst_*.qml`), and against Qt's qmltestrunner | `mise run qttest [files…]`, `mise run qttest:parity` |

@@ -14,7 +14,7 @@
 // moves: the layer and the bubble fade only.
 import QtQuick
 import Ljos.Design
-import QtQuick.Controls.Material.impl
+import Ljos.Controls.Material.impl
 
 Item {
     id: handle

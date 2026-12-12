@@ -2279,6 +2279,7 @@ mod tests {
                         known: true,
                     }]
                 }),
+                implicit: false,
             }],
             pragmas: Vec::new(),
             components: Vec::new(),
@@ -2331,6 +2332,7 @@ mod tests {
             in_project: false,
             stands_in: false,
             stood_in: None,
+            implicit: false,
         });
         assert!(engine.check_imports("app:Refused", &refused).is_err());
         assert!(engine.stood_in_modules().is_empty());

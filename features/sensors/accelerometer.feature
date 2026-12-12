@@ -195,3 +195,24 @@ Feature: An accelerometer, read from the system
       | a pressure sensor      | pressure sensor      | PressureSensor     | 101325, 21   | pressure         | 101325 |
       | an ambient light sensor | ambient light sensor | AmbientLightSensor | 4            | lightLevel       | 4      |
       | an orientation sensor  | orientation sensor   | OrientationSensor  | 5            | orientation      | 5      |
+
+  # A file in Ljós's dialect imports the sensors from Ljós's own module,
+  # beside Ljos.Ui, as it imports the socket from Ljos.Net (DIALECT §4.1).
+  # Its scripts stay JavaScript while a sensor's `reading` is typed as
+  # the base SensorReading (#1167).
+  Scenario: Ljós's own module has the sensors
+    Given the system has an accelerometer
+    And the QML:
+      """ljos
+      pragma Scripts: JavaScript
+      import Ljos.Ui
+      import Ljos.Sensors
+      Accelerometer {
+        objectName: "acc"
+        active: true
+        property real y: reading.y
+      }
+      """
+    When the accelerometer reads 1, 2, 3
+    Then the property "connectedToBackend" of "acc" is true
+    And the property "y" of "acc" is 2

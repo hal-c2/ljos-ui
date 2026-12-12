@@ -37,14 +37,14 @@ impl McpSurface for Deferred {
             uri: "demo://notes".into(),
             name: "notes".into(),
             description: "Some notes.".into(),
-            mime_type: "text/plain",
+            mime_type: "text/plain".into(),
         }]
     }
     fn read_resource(&self, uri: &str, _: &CallCtx) -> Result<Vec<ResourceContent>, SurfaceError> {
         match uri {
             "demo://notes" => Ok(vec![ResourceContent {
                 uri: uri.to_string(),
-                mime_type: "text/plain",
+                mime_type: "text/plain".into(),
                 text: "a note".into(),
             }]),
             "demo://slow" => Err(SurfaceError::new(ErrorCode::Busy, "ask again")

@@ -1168,3 +1168,128 @@ fn a_grid_layout_of_an_import_built_on_what_is_not_lowered_keeps_the_file() {
         other => panic!("not kept: {other:?}"),
     }
 }
+
+const CHOOSER: &str = "import QtQuick\nimport QtQml.Models\n";
+
+/// A `Repeater` given a `DelegateChooser`, by its id or written in place,
+/// makes the choices' delegates: the positioner reads each of them, and
+/// the chooser stays where it is written.
+#[test]
+fn a_repeater_given_a_delegate_chooser_is_lowered() {
+    for body in [
+        "Column {\n    DelegateChooser {\n        id: chooser\n        role: \"kind\"\n        \
+         DelegateChoice { roleValue: \"a\"; Text { text: \"A\" } }\n        \
+         DelegateChoice { Text { text: \"other\" } }\n    }\n    \
+         Repeater { model: 2; delegate: chooser }\n}\n",
+        "Column {\n    Repeater {\n        model: 2\n        delegate: DelegateChooser {\n            \
+         DelegateChoice { roleValue: 0; Text { text: \"A\" } }\n            \
+         DelegateChoice { delegate: Rectangle { width: 4; height: 4 } }\n        }\n    }\n}\n",
+    ] {
+        let text = lowered(&format!("{CHOOSER}{body}"));
+        assert!(text.contains("import Ljos.Models"), "{text}");
+        assert!(text.contains("import Ljos.Layout"), "{text}");
+        assert!(text.contains("DelegateChooser {"), "{text}");
+    }
+}
+
+/// What the pass cannot read of a chooser keeps the file, as a `Repeater`
+/// whose delegate it cannot read does; and every choice's delegate is a
+/// child of the positioner, so what one of them binds is read.
+#[test]
+fn a_chooser_the_pass_cannot_read_keeps_the_file() {
+    for (body, why) in [
+        (
+            "Column { Repeater { model: 2; delegate: DelegateChooser { choices: [] } } }",
+            "the delegate of a `Repeater` is not one the pass can read",
+        ),
+        (
+            "Column { Repeater { model: 2; delegate: DelegateChooser { } } }",
+            "the delegate of a `Repeater` is not one the pass can read",
+        ),
+        (
+            "Column { Repeater { model: 2; delegate: DelegateChooser { \
+             DelegateChoice { delegate: Component { Item { } } } } } }",
+            "the delegate of a `Repeater` is not one the pass can read",
+        ),
+        (
+            "Row { DelegateChooser { id: chooser; DelegateChoice { \
+             Component { Item { width: 4; height: 4; y: 1 } } } } \
+             Repeater { model: 2; delegate: chooser } }",
+            "the delegate of a `Repeater` is not one the pass can read",
+        ),
+        (
+            "Row { Repeater { model: 2; Component { Item { y: 1 } } } }",
+            "the delegate of a `Repeater` is not one the pass can read",
+        ),
+        (
+            "Row { Repeater { model: 2; delegate: DelegateChooser { DelegateChoice { \
+             Repeater { model: 1; Item { width: 4; height: 4; y: 1 } } } } } }",
+            "the delegate of a `Repeater` is not one the pass can read",
+        ),
+        (
+            "Row { Repeater { model: 2; delegate: DelegateChooser { DelegateChoice { \
+             delegate: Repeater { model: 1; Item { width: 4; height: 4; y: 1 } } } } } }",
+            "the delegate of a `Repeater` is not one the pass can read",
+        ),
+        (
+            "Row { Repeater { model: 2; Repeater { model: 1; \
+             Item { width: 4; height: 4; y: 1 } } } }",
+            "the delegate of a `Repeater` is not one the pass can read",
+        ),
+        (
+            "Column { Repeater { model: 2; delegate: elsewhere } }",
+            "the delegate of a `Repeater` is not one the pass can read",
+        ),
+        (
+            "Row { Repeater { model: 2; delegate: DelegateChooser { \
+             DelegateChoice { Item { } } DelegateChoice { Item { y: 1 } } } } }",
+            "`y`",
+        ),
+    ] {
+        let reason = kept_for(&format!("{CHOOSER}{body}\n"));
+        assert!(reason.contains(why), "{body}: {reason}");
+    }
+}
+
+/// A choice whose delegate is another `DelegateChooser` makes one of that
+/// chooser's choices, so the pass reads those: a nested chooser that it
+/// can read is lowered, and what an inner choice binds is read.
+#[test]
+fn a_chooser_in_a_choice_is_read_through() {
+    let text = lowered(&format!(
+        "{CHOOSER}Column {{ Repeater {{ model: 2; delegate: DelegateChooser {{ \
+         DelegateChoice {{ delegate: DelegateChooser {{ DelegateChoice {{ Text {{ text: \"A\" }} }} }} }} \
+         DelegateChoice {{ Text {{ text: \"B\" }} }} }} }} }}\n"
+    ));
+    assert!(text.contains("import Ljos.Layout"), "{text}");
+    assert_eq!(text.matches("DelegateChooser {").count(), 2, "{text}");
+    for (body, why) in [
+        (
+            "Row { Repeater { model: 2; delegate: DelegateChooser { DelegateChoice { \
+             delegate: DelegateChooser { DelegateChoice { Item { y: 1 } } } } } } }",
+            "`y`",
+        ),
+        (
+            "Row { Repeater { model: 2; delegate: DelegateChooser { DelegateChoice { \
+             delegate: DelegateChooser { } } } } }",
+            "the delegate of a `Repeater` is not one the pass can read",
+        ),
+    ] {
+        let reason = kept_for(&format!("{CHOOSER}{body}\n"));
+        assert!(reason.contains(why), "{body}: {reason}");
+    }
+}
+
+/// A row makes one of the choices or none, so a choice that fills fills
+/// only some of the time, even where the model has entries.
+#[test]
+fn a_choice_that_fills_fills_only_some_of_the_time() {
+    let reason = kept_for(&format!(
+        "{CHOOSER}import QtQuick.Layouts\nItem {{ ColumnLayout {{ RowLayout {{ Repeater {{ model: 2; \
+         delegate: DelegateChooser {{ DelegateChoice {{ Item {{ Layout.fillWidth: true }} }} }} }} }} }} }}\n"
+    ));
+    assert!(
+        reason.contains("a `RowLayout` in a `ColumnLayout` grows only where"),
+        "{reason}"
+    );
+}

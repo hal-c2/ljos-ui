@@ -84,10 +84,28 @@ pub enum QtImports {
         ljos: &'static str,
         at: usize,
     },
+    /// It imports `uri`, whose types `ljos` has under their own names, but
+    /// not `name`, which the file names at `at`: with the import rewritten
+    /// nothing would name it, so the file stays `.qml`, importing `uri`.
+    /// `also` are the file's other imports that may as well be the one
+    /// whose module lacks it, with theirs: where Qt's table describes none
+    /// of them, which has `name` is not known, and `uri` is only the first.
+    Lacks {
+        uri: String,
+        ljos: &'static str,
+        name: String,
+        at: usize,
+        also: Vec<(String, &'static str)>,
+    },
     /// It imports a module of Qt's under a name, `Q`, and names through it
     /// what the modules of Ljós's API it imports do not have as Qt's:
     /// `why` says what, at `at`.
     Aliased { why: String, at: usize },
+    /// The import would become one of a Ljós module the file does not
+    /// import yet, which has a type of the name of one of the project's
+    /// that the file names: an import is found before the files beside it,
+    /// so the name would be the module's. `why` says which, at `at`.
+    FoundFirst { why: String, at: usize },
 }
 
 /// [`QtImports`] of `text`, of a project `locals` says the imports of;
@@ -120,8 +138,11 @@ pub fn qt_imports(text: &str, locals: &dyn qml_compat::Locals) -> QtImports {
                     },
                     // What the file imports without a name is as it was,
                     // and is read below where it was written.
-                    QtImports::Kept { .. } | QtImports::Aliased { .. } => {
-                        qt_imports_as_written(text, imports)
+                    QtImports::Kept { .. }
+                    | QtImports::Lacks { .. }
+                    | QtImports::Aliased { .. }
+                    | QtImports::FoundFirst { .. } => {
+                        qt_imports_as_written(text, &parsed.document, locals)
                     }
                 };
             }
@@ -134,12 +155,17 @@ pub fn qt_imports(text: &str, locals: &dyn qml_compat::Locals) -> QtImports {
             None => {}
         }
     }
-    qt_imports_as_written(text, imports)
+    qt_imports_as_written(text, &parsed.document, locals)
 }
 
 /// [`qt_imports`] of `text` as written, its `imports`, a module under a
 /// name among them kept.
-fn qt_imports_as_written(text: &str, imports: &[ljos_syntax::ast::LjosImport<'_>]) -> QtImports {
+fn qt_imports_as_written(
+    text: &str,
+    document: &ljos_syntax::ast::LjosDocument<'_>,
+    locals: &dyn qml_compat::Locals,
+) -> QtImports {
+    let imports = &document.imports;
     let mut imported: Vec<String> = imports
         .iter()
         .filter(|import| import.alias.is_none())
@@ -168,6 +194,16 @@ fn qt_imports_as_written(text: &str, imports: &[ljos_syntax::ast::LjosImport<'_>
                 at: line_start,
             };
         };
+        if let Some((name, at)) = lacking(document, &uri, locals) {
+            let also = may_lack(document, &uri, &name);
+            return QtImports::Lacks {
+                uri,
+                ljos: ours,
+                name,
+                at,
+                also,
+            };
+        }
         // The statement from its `import`, and a `;` after it.
         let start = text[line_start..import.span.start as usize]
             .rfind("import")
@@ -182,6 +218,17 @@ fn qt_imports_as_written(text: &str, imports: &[ljos_syntax::ast::LjosImport<'_>
         let replacement = if imported.iter().any(|m| m == ours) {
             String::new()
         } else {
+            if let Some((name, at)) = found_first(document, ours, locals) {
+                return QtImports::FoundFirst {
+                    why: qml_compat::Cause::FoundFirst {
+                        name,
+                        is: Some(qml_compat::Owner::Project),
+                        module: ours,
+                    }
+                    .to_string(),
+                    at,
+                };
+            }
             imported.push(ours.to_owned());
             format!("import {ours}")
         };
@@ -208,6 +255,172 @@ fn qt_imports_as_written(text: &str, imports: &[ljos_syntax::ast::LjosImport<'_>
         edits: changes.len(),
         text: lowered,
     }
+}
+
+/// Each type `document` names bare, with where it is named, and the names
+/// of its own inline components.
+fn named_types<'a>(
+    document: &'a ljos_syntax::ast::LjosDocument<'a>,
+) -> (Vec<(&'a str, usize)>, Vec<&'a str>) {
+    use ljos_syntax::ast::{LjosBindingValue, LjosMember, LjosObject};
+
+    fn walk<'a>(
+        object: &'a LjosObject<'a>,
+        named: &mut Vec<(&'a str, usize)>,
+        own: &mut Vec<&'a str>,
+    ) {
+        // A file of components alone has a root with no type name.
+        if let Some(name) = object.type_name.as_simple().filter(|name| !name.is_empty()) {
+            named.push((name, object.span.start as usize));
+        }
+        for member in &object.members {
+            match member {
+                LjosMember::Object(object) => walk(object, named, own),
+                LjosMember::Binding(binding) => match &binding.value {
+                    LjosBindingValue::Object(object) => walk(object, named, own),
+                    LjosBindingValue::Objects(objects) => {
+                        for object in objects {
+                            walk(object, named, own);
+                        }
+                    }
+                    LjosBindingValue::Expression(_) | LjosBindingValue::Statement(_) => {}
+                },
+                LjosMember::Property(property) => {
+                    // `property MediaRecorder recorder` names the type too;
+                    // value types (`alias`, `double`) are lower case and not
+                    // all in a table, so only an object type counts.
+                    if let Some(ty) = &property.type_name
+                        && let Some(name) = ty.name.as_simple()
+                        && name.starts_with(|c: char| c.is_ascii_uppercase())
+                    {
+                        named.push((name, ty.span.start as usize));
+                    }
+                    match &property.value {
+                        Some(LjosBindingValue::Object(object)) => walk(object, named, own),
+                        Some(LjosBindingValue::Objects(objects)) => {
+                            for object in objects {
+                                walk(object, named, own);
+                            }
+                        }
+                        _ => {}
+                    }
+                }
+                LjosMember::InlineComponent(component) => {
+                    own.push(component.name.name.as_str());
+                    walk(&component.object, named, own);
+                }
+                _ => {}
+            }
+        }
+    }
+
+    let mut named = Vec::new();
+    let mut own = Vec::new();
+    walk(&document.root, &mut named, &mut own);
+    (named, own)
+}
+
+/// The first type of the project's that `document` names bare, a file
+/// beside it, and that `ljos`, which the file does not import yet, has
+/// too, with where it is named.
+fn found_first(
+    document: &ljos_syntax::ast::LjosDocument<'_>,
+    ljos: &str,
+    locals: &dyn qml_compat::Locals,
+) -> Option<(String, usize)> {
+    let module = qt_types::module(ljos)?;
+    let (named, own) = named_types(document);
+    named
+        .into_iter()
+        .find(|(name, _)| {
+            !own.contains(name) && locals.root(name).is_some() && module.type_named(name).is_some()
+        })
+        .map(|(name, at)| (name.to_owned(), at))
+}
+
+/// The first type `document` names bare that `uri`'s module of Ljós's
+/// does not have ([`qml_compat::ljos_module_lacks`]), with where it is
+/// named; none where the file's own components, a file beside it, or a
+/// module or directory it imports that no table describes may name it
+/// (the project tells which do).
+fn lacking(
+    document: &ljos_syntax::ast::LjosDocument<'_>,
+    uri: &str,
+    locals: &dyn qml_compat::Locals,
+) -> Option<(String, usize)> {
+    // A module or directory no table describes may have any name, so the
+    // project says whether it has this one; what it cannot tell may. A Qt
+    // module this pass lowers counts as described, by the Ljós module it
+    // becomes: without Qt's table `QtMultimedia` itself has no entry, and
+    // that would hide every type `Ljos.Media` lacks. `true` marks a
+    // directory, `false` a module.
+    let undescribed: Vec<(bool, String)> = document
+        .imports
+        .iter()
+        .filter_map(|import| match &import.source {
+            LjosImportSource::Module(module) => {
+                let module = module.to_string();
+                (qt_types::module(&module).is_none()
+                    && qml_compat::ljos_module_for(&module).is_none())
+                .then_some((false, module))
+            }
+            LjosImportSource::Path(path) => {
+                import.alias.is_none().then(|| (true, (*path).to_owned()))
+            }
+        })
+        .collect();
+    let elsewhere = |name: &str| {
+        undescribed.iter().any(|(dir, at)| {
+            let from = if *dir {
+                qml_compat::Imported::Dir(at)
+            } else {
+                qml_compat::Imported::Module(at)
+            };
+            locals.imports_type(from, name) != Some(false)
+        })
+    };
+    let (named, own) = named_types(document);
+    named
+        .into_iter()
+        .find(|(name, _)| {
+            !own.contains(name)
+                && locals.root(name).is_none()
+                && !elsewhere(name)
+                && qml_compat::ljos_module_lacks(uri, name)
+        })
+        .map(|(name, at)| (name.to_owned(), at))
+}
+
+/// The file's imports other than `uri`, each with its module of Ljós's,
+/// that may as well be the one `name` is of, which that module lacks:
+/// where Qt's table describes none of them, a name none of its modules has
+/// may be any one's ([`qml_compat::ljos_module_lacks`]), so the first is
+/// not said to be the one.
+fn may_lack(
+    document: &ljos_syntax::ast::LjosDocument<'_>,
+    uri: &str,
+    name: &str,
+) -> Vec<(String, &'static str)> {
+    let mut also: Vec<(String, &'static str)> = Vec::new();
+    for import in document
+        .imports
+        .iter()
+        .filter(|import| import.alias.is_none())
+    {
+        let LjosImportSource::Module(module) = &import.source else {
+            continue;
+        };
+        let module = module.to_string();
+        if module == uri || also.iter().any(|(seen, _)| *seen == module) {
+            continue;
+        }
+        if let Some(ours) = qml_compat::ljos_module_as_is(&module)
+            && qml_compat::ljos_module_lacks(&module, name)
+        {
+            also.push((module, ours));
+        }
+    }
+    also
 }
 
 /// A `.ts` module's rename to `.lts`, with the files that import it, as
@@ -1163,6 +1376,243 @@ mod tests {
         assert!(!ljos_syntax("import QtQuick\nimport Ljos.Core\nItem { }\n"));
     }
 
+    /// `import QtMultimedia` in a file in Ljós's API is `Ljos.Media`'s,
+    /// which has its types under their own names.
+    #[test]
+    fn a_media_import_in_ljos_api_is_ljos_media_s() {
+        assert_eq!(
+            qt_imports(
+                "import Ljos.Ui\nimport QtMultimedia\nItem { MediaPlayer { } }\n",
+                &qml_compat::no_locals
+            ),
+            QtImports::Lowered {
+                text: "import Ljos.Ui\nimport Ljos.Media\nItem { MediaPlayer { } }\n".to_owned(),
+                edits: 1
+            }
+        );
+    }
+
+    /// `Ljos.Media` has no `MediaRecorder`: the import stays `QtMultimedia`'s
+    /// rather than leave the type named by nothing.
+    #[test]
+    fn a_type_of_the_project_the_new_module_has_keeps_the_import() {
+        // `Qt.labs.synchronizer` becomes `Ljos.Core`, which has a `Task`:
+        // imported, it would be found before the project's `Task.qml`.
+        let text =
+            "import Ljos.Ui\nimport Qt.labs.synchronizer\nItem { Task { } Synchronizer { } }\n";
+        let tasks = |name: &str| (name == "Task").then(qml_compat::Root::default);
+        assert_eq!(
+            qt_imports(text, &tasks),
+            QtImports::FoundFirst {
+                why: qml_compat::Cause::FoundFirst {
+                    name: "Task".into(),
+                    is: Some(qml_compat::Owner::Project),
+                    module: "Ljos.Core",
+                }
+                .to_string(),
+                at: text.find("Task").unwrap(),
+            }
+        );
+        // Without the file, `Task` is Core's in both.
+        assert!(matches!(
+            qt_imports(text, &qml_compat::no_locals),
+            QtImports::Lowered { .. }
+        ));
+        // A file that imports `Ljos.Core` itself finds Core's `Task` already.
+        assert!(matches!(
+            qt_imports(
+                "import Ljos.Ui\nimport Ljos.Core\nimport Qt.labs.synchronizer\nItem { Task { } Synchronizer { } }\n",
+                &tasks
+            ),
+            QtImports::Lowered { .. }
+        ));
+    }
+
+    #[test]
+    fn a_media_type_ljos_media_lacks_keeps_the_media_import() {
+        let text = "import Ljos.Ui\nimport QtMultimedia\nItem { MediaRecorder { } }\n";
+        assert_eq!(
+            qt_imports(text, &qml_compat::no_locals),
+            QtImports::Lacks {
+                uri: "QtMultimedia".to_owned(),
+                ljos: "Ljos.Media",
+                name: "MediaRecorder".to_owned(),
+                at: text.find("MediaRecorder").unwrap(),
+                also: Vec::new(),
+            }
+        );
+        // A file beside it, or a component of its own, of that name is not
+        // the media type.
+        let beside = |name: &str| (name == "MediaRecorder").then(qml_compat::Root::default);
+        assert!(matches!(
+            qt_imports(text, &beside),
+            QtImports::Lowered { .. }
+        ));
+        assert!(matches!(
+            qt_imports(
+                "import Ljos.Ui\nimport QtMultimedia\nItem { component MediaRecorder: Item { }\n MediaRecorder { } }\n",
+                &qml_compat::no_locals
+            ),
+            QtImports::Lowered { .. }
+        ));
+        // A property's value is named as much as a child is.
+        let held = "import Ljos.Ui\nimport QtMultimedia\nItem { property var recorder: MediaRecorder { } }\n";
+        assert!(matches!(
+            qt_imports(held, &qml_compat::no_locals),
+            QtImports::Lacks { ref name, .. } if name == "MediaRecorder"
+        ));
+        // So is a property's type, and a list's.
+        for typed in [
+            "property MediaRecorder recorder",
+            "property list<MediaRecorder> recorders",
+        ] {
+            let text = format!("import Ljos.Ui\nimport QtMultimedia\nItem {{ {typed} }}\n");
+            assert!(matches!(
+                qt_imports(&text, &qml_compat::no_locals),
+                QtImports::Lacks { ref name, .. } if name == "MediaRecorder"
+            ));
+        }
+        // A value type is not an object type a module could lack.
+        assert!(matches!(
+            qt_imports(
+                "import Ljos.Ui\nimport QtMultimedia\nItem { property double level\n MediaPlayer { } }\n",
+                &qml_compat::no_locals
+            ),
+            QtImports::Lowered { .. }
+        ));
+        // A directory the project knows has no `MediaRecorder`, so it
+        // does not stand in for one; one that has it, or that it cannot
+        // tell, does.
+        struct Parts(Option<bool>);
+        impl qml_compat::Locals for Parts {
+            fn root(&self, _: &str) -> Option<qml_compat::Root> {
+                None
+            }
+            fn imports_type(&self, from: qml_compat::Imported<'_>, name: &str) -> Option<bool> {
+                match from {
+                    qml_compat::Imported::Dir("parts") => self.0.map(|has| has || name == "Gauge"),
+                    _ => None,
+                }
+            }
+        }
+        let parted = "import Ljos.Ui\nimport QtMultimedia\nimport \"parts\"\nItem { property MediaRecorder recorder\n Gauge { } }\n";
+        assert!(matches!(
+            qt_imports(parted, &Parts(Some(false))),
+            QtImports::Lacks { ref name, .. } if name == "MediaRecorder"
+        ));
+        for parts in [Parts(Some(true)), Parts(None)] {
+            assert!(!matches!(
+                qt_imports(parted, &parts),
+                QtImports::Lacks { .. }
+            ));
+        }
+        // A file of components has no root type to lack.
+        assert!(matches!(
+            qt_imports(
+                "import Ljos.Ui\nimport QtMultimedia\nexport component Tile: Item { MediaPlayer { } }\n",
+                &qml_compat::no_locals
+            ),
+            QtImports::Lowered { .. }
+        ));
+    }
+
+    /// What `Ljos.Net` and `Ljos.Sensors` have not built keeps its Qt
+    /// import, as `MediaRecorder` keeps `QtMultimedia`'s.
+    #[test]
+    fn a_socket_or_sensor_type_ljos_lacks_keeps_its_import() {
+        for (qt, ljos, ty) in [
+            ("QtWebSockets", "Ljos.Net", "WebSocketServer"),
+            ("QtSensors", "Ljos.Sensors", "ProximitySensor"),
+        ] {
+            let text = format!("import Ljos.Ui\nimport {qt}\nItem {{ {ty} {{ }} }}\n");
+            assert_eq!(
+                qt_imports(&text, &qml_compat::no_locals),
+                QtImports::Lacks {
+                    uri: qt.to_owned(),
+                    ljos,
+                    name: ty.to_owned(),
+                    at: text.find(ty).unwrap(),
+                    also: Vec::new(),
+                },
+                "{qt}"
+            );
+        }
+    }
+
+    /// A name no import's description has is not said to be the first
+    /// import's: where Qt's table describes neither add-on, either may have
+    /// `WebSocketServer`, so both are named, whichever is imported first;
+    /// where it describes `QtWebSockets`, the server is that module's.
+    #[test]
+    fn a_name_two_undescribed_imports_may_have_names_both() {
+        let undescribed = |uri| qt_types::module(uri).is_none_or(|module| module.is_own);
+        for (first, second) in [("QtSensors", "QtWebSockets"), ("QtWebSockets", "QtSensors")] {
+            let text = format!(
+                "import Ljos.Ui\nimport {first}\nimport {second}\nItem {{ WebSocketServer {{ }} }}\n"
+            );
+            let QtImports::Lacks {
+                uri,
+                ljos,
+                name,
+                also,
+                ..
+            } = qt_imports(&text, &qml_compat::no_locals)
+            else {
+                panic!("{first} before {second}: the file is not kept");
+            };
+            assert_eq!(name, "WebSocketServer");
+            let mut named = vec![(uri.as_str(), ljos)];
+            named.extend(also.iter().map(|(uri, ljos)| (uri.as_str(), *ljos)));
+            named.sort_unstable();
+            let expected: Vec<(&str, &str)> =
+                if undescribed("QtWebSockets") && undescribed("QtSensors") {
+                    vec![("QtSensors", "Ljos.Sensors"), ("QtWebSockets", "Ljos.Net")]
+                } else {
+                    vec![("QtWebSockets", "Ljos.Net")]
+                };
+            assert_eq!(named, expected, "{first} before {second}");
+        }
+    }
+
+    /// The socket and the sensors are `Ljos.Net`'s and `Ljos.Sensors`', as
+    /// the player is `Ljos.Media`'s.
+    #[test]
+    fn a_socket_or_sensors_import_in_ljos_api_is_ljos_s_own_module() {
+        for (qt, ljos, ty) in [
+            ("QtWebSockets", "Ljos.Net", "WebSocket"),
+            ("QtSensors", "Ljos.Sensors", "Accelerometer"),
+        ] {
+            assert_eq!(
+                qt_imports(
+                    &format!("import Ljos.Ui\nimport {qt}\nItem {{ {ty} {{ }} }}\n"),
+                    &qml_compat::no_locals
+                ),
+                QtImports::Lowered {
+                    text: format!("import Ljos.Ui\nimport {ljos}\nItem {{ {ty} {{ }} }}\n"),
+                    edits: 1
+                },
+                "{qt}"
+            );
+        }
+    }
+
+    /// `Qt.labs.synchronizer` in a file in Ljós's API is `Ljos.Core`'s,
+    /// which has its `Synchronizer` as it is.
+    #[test]
+    fn a_synchronizer_import_in_ljos_api_is_ljos_core() {
+        let body = "Item { Synchronizer { } }\n";
+        assert_eq!(
+            qt_imports(
+                &format!("import Ljos.Ui\nimport Qt.labs.synchronizer\n{body}"),
+                &qml_compat::no_locals
+            ),
+            QtImports::Lowered {
+                text: format!("import Ljos.Ui\nimport Ljos.Core\n{body}"),
+                edits: 1
+            }
+        );
+    }
+
     /// `import QtQuick as Q` in a file in Ljós's API goes where each
     /// `Q.Name` is Qt's type in Ljós's API, and says the type it lacks
     /// where one is not (docs/DIALECT.md §6).
@@ -1178,14 +1628,15 @@ mod tests {
                 edits: 2
             }
         );
-        let wave = "import Ljos.Ui\nimport QtQuick as Q\nItem { Q.AnchorAnimation { } }\n";
+        let wave = "import Ljos.Ui\nimport QtQuick as Q\nItem { Q.SpriteSequence { } }\n";
         assert_eq!(
             qt_imports(wave, &qml_compat::no_locals),
             QtImports::Aliased {
-                why: "it names `Q.AnchorAnimation`, which is not lowered yet: Ljós's API has no \
-                      AnchorAnimation yet"
+                why: "it names `Q.SpriteSequence`, which is not lowered yet: Ljós's API has no \
+                      SpriteSequence yet; until it is, a `.qml` file of Qt's API of its own \
+                      can hold it, for this file to name"
                     .to_owned(),
-                at: wave.find("Q.AnchorAnimation").unwrap()
+                at: wave.find("Q.SpriteSequence").unwrap()
             }
         );
     }

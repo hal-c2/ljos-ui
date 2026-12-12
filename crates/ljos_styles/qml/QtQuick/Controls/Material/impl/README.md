@@ -21,12 +21,12 @@ Never Qt's style sources (CLEAN_ROOM.md, docs/research/native-styles.md).
 
 | | compat `QtQuick.Controls.Material` | dialect `Ljos.Controls.Material` |
 |---|---|---|
-| colours from | the attached `Material.*` of the control (it propagates) | the `MaterialTheme` singleton |
-| primary colour (M3 `primary`) | `control.Material.accent` | `MaterialTheme.primary` |
-| top app bar colour | `control.Material.primary` (`Material.toolBarColor`) | `MaterialTheme.surfaceContainer` |
+| colours from | the attached `Material.*` of the control (it propagates) | the attached `Material.scheme` of the control (it propagates; `MaterialTheme` where no item sets one) |
+| primary colour (M3 `primary`) | `control.Material.accent` | `control.Material.scheme.primary` |
+| top app bar colour | `control.Material.primary` (`Material.toolBarColor`) | `control.Material.scheme.surfaceContainer` |
 | surface / text | `Material.background` / `Material.foreground` | `surface` / `onSurface` |
-| neutral roles | `M3.surfaceContainer(dark)` … (this directory's singleton) | `MaterialTheme.surfaceContainer` … |
-| parts | `QtQuick.Controls.Material.impl` | the same parts (they take plain values) plus `Ljos.Controls.Material.impl` |
+| neutral roles | `M3.surfaceContainer(dark)` … (`Ljos.Controls.Material.impl`'s singleton) | `control.Material.scheme.surfaceContainer` … |
+| parts | Qt's names in `QtQuick.Controls.Material.impl`, Ljós's own in `Ljos.Controls.Material.impl` | the same parts (they take plain values) |
 
 In compat, `dark` is `control.Material.theme === Material.Dark`.
 
@@ -190,9 +190,20 @@ ripple fades in whole; a popup fades only.
 - Compat: Qt QML over `QtQuick.Templates as T`, delegates as
   `contentItem: Component { … }`, `background: Component { … }` (Ljós's form,
   as in `crates/ljos_controls/qml/QtQuick/Controls/Fusion/*.qml`), `import
-  QtQuick.Controls.Material` and `import QtQuick.Controls.Material.impl`.
+  QtQuick.Controls.Material`, `import QtQuick.Controls.Material.impl` for
+  the parts Qt's module has, and `import Ljos.Controls.Material.impl` for
+  Ljós's own.
   Start from the partial file in `crates/ljos_controls/qml/QtQuick/Controls/
   Material` when there is one and keep what its features measure.
+- The parts: `QtQuick.Controls.Material.impl` has only names Qt's module
+  of the same name has (`BusyIndicatorImpl`, `Ripple`, `CheckIndicator`,
+  `RadioIndicator`, `SwitchIndicator`, `SliderHandle`), with Qt's
+  properties, so a file written for Qt finds there what it finds on Qt and
+  nothing more. A part only Ljós's Material draws with (`M3`,
+  `StateLayer`, `ElevationShadow`, `TextContainer`,
+  `FloatingPlaceholder`, `FocusRing` …) is in `Ljos.Controls.Material.impl`
+  (`own_types::what_qt_says_of_a_type_ljos_has` in `ljos_cli` checks the
+  first against Qt's table).
 - The parts here take plain values (colours, bools, numbers), never a
   `control`: inside a part's component that name would be the part's own.
 - Dialect: the same properties and signals as the control's file in
@@ -201,18 +212,22 @@ ripple fades in whole; a popup fades only.
 
 ## The dialect (`Ljos.Controls.Material`)
 
-- Colours, shapes, sizes, type sizes: `MaterialTheme` (singleton beside the
-  controls, `crates/ljos_styles/qml/Ljos/Controls/Material/MaterialTheme.qml`),
-  seeded from `Ljos.Design`'s `Colors.accent`, light or dark from
-  `Colors.dark`. Every M3 role is a property of the same name
-  (`MaterialTheme.primary`, `.secondaryContainer`, `.surfaceContainerHigh`,
-  `.onSurfaceVariant`, `.outline` …); `MaterialTheme.dense` takes 8 px off
-  each height (`buttonHeight`, `fieldHeight`, `menuItemHeight` …).
-- Parts: `import QtQuick.Controls.Material.impl` for `StateLayer`,
-  `Ripple`, `ElevationShadow`, `TextContainer`, `FloatingPlaceholder`,
-  `M3` (motion tokens and easing); `import
-  Ljos.Controls.Material.impl` for `FocusRing`, `PopupSurface`,
-  `PopupEnter`. `Ljos.Controls.impl`'s `PopoverBase` and `PopupShade` may be
+- Colours, shapes, sizes, type sizes: the control's `Material.scheme`, a
+  `MaterialScheme` (`crates/ljos_styles/qml/Ljos/Controls/Material/MaterialScheme.ljos`).
+  It is the scheme of the nearest item that sets `Material.dark`, `.seed`
+  or a role, else `MaterialTheme`, the singleton scheme seeded from
+  `Ljos.Design`'s `Colors.accent`, light or dark from `Colors.dark`. Every
+  M3 role is a property of the same name (`scheme.primary`,
+  `.secondaryContainer`, `.surfaceContainerHigh`, `.onSurfaceVariant`,
+  `.outline` …); `MaterialTheme.dense` takes 8 px off each height
+  (`buttonHeight`, `fieldHeight`, `menuItemHeight` …). A control reads
+  `control.Material.scheme.<role>`, never `MaterialTheme` itself, so a
+  theme set on an item reaches it.
+- Parts: `import Ljos.Controls.Material.impl` for `StateLayer`,
+  `ElevationShadow`, `TextContainer`, `FloatingPlaceholder`, `M3` (motion
+  tokens and easing), `FocusRing`, `PopupSurface`, `PopupEnter`; `import
+  QtQuick.Controls.Material.impl` for `Ripple` and the indicators.
+  `Ljos.Controls.impl`'s `PopoverBase` and `PopupShade` may be
   reused where their look is neutral.
 - Every control keeps exactly the properties and signals of its file in
   `crates/ljos_controls/qml/Ljos/Controls` (read it first), and its

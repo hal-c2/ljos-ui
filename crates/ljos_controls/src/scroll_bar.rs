@@ -117,9 +117,10 @@ pub struct ScrollBar {
     /// One of [`policy`]. The style shows and hides by it.
     #[ljos(notify, enumeration = "Policy")]
     pub policy: i32,
-    #[ljos(notify, readonly)]
+    // Qt 6.11: `final`, so a style may read them but not declare its own.
+    #[ljos(notify, readonly, sealed)]
     pub horizontal: bool,
-    #[ljos(notify, readonly)]
+    #[ljos(notify, readonly, sealed)]
     pub vertical: bool,
     #[ljos(notify)]
     pub minimum_size: f64,
@@ -194,9 +195,10 @@ pub struct ScrollIndicator {
     /// A `Qt.Orientation`.
     #[ljos(notify, enumeration = "Qt.Orientation")]
     pub orientation: i32,
-    #[ljos(notify, readonly)]
+    // Qt 6.11: `final`, so a style may read them but not declare its own.
+    #[ljos(notify, readonly, sealed)]
     pub horizontal: bool,
-    #[ljos(notify, readonly)]
+    #[ljos(notify, readonly, sealed)]
     pub vertical: bool,
     #[ljos(notify)]
     pub minimum_size: f64,

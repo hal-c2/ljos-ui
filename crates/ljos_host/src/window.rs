@@ -266,6 +266,13 @@ pub struct Capabilities {
     /// raw events. winit 0.30 has no drag-and-drop on Wayland; on X11,
     /// XWayland included, it has.
     pub file_drops: bool,
+    /// The window system draws a blur behind a window that asks for a
+    /// [`Backdrop`]: what is behind it shows through. Only where the host
+    /// knows it is drawn.
+    pub blur_backdrop: bool,
+    /// It draws its own glass for [`Backdrop::Glass`] (macOS 26's), not
+    /// the blur.
+    pub glass_backdrop: bool,
 }
 
 #[cfg(test)]

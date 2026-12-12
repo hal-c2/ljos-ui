@@ -928,6 +928,18 @@ impl Phone {
         ))
     }
 
+    /// Opens `url` as any application on the phone would: a VIEW of it,
+    /// to this application's package, which its activity takes by its
+    /// filter, with the inspector asked for as [`start`](Self::start)
+    /// does, for a link that starts the application.
+    fn open_link(&self, url: &str) -> Result<String> {
+        self.shell(&format!(
+            "am start -W -a android.intent.action.VIEW -d {} --es {MCP_EXTRA} {CAPS} {}",
+            quoted(url),
+            self.id
+        ))
+    }
+
     /// Why the application, started (`am start` said `started`), is not
     /// in front: what is, the application's records and process, the
     /// window with the focus and the end of logcat. Each part says its own
@@ -1782,6 +1794,25 @@ impl Platform for AndroidBackend {
                 "the clipboard's picture() answered {said}"
             ))),
         }
+    }
+
+    fn open_link(&mut self, url: &str) -> Result<()> {
+        let phone = self.phone()?.clone();
+        let before = self.running.as_ref().map(|r| r.app.pid);
+        let started = phone.open_link(url)?;
+        if !phone.wait_front(true, STARTUP)? {
+            return Err(BackendError::Failed(format!(
+                "the application was not in front {} s after it was opened at {url}\n{}",
+                STARTUP.as_secs(),
+                phone.not_in_front(&started)
+            )));
+        }
+        // A link that started the application started a new inspector.
+        if before.is_none() || phone.pid()? != before {
+            self.connect()?;
+        }
+        self.wait_state(ACTIVE, "active")?;
+        self.settle()
     }
 
     fn badge_at_start(&mut self, count: u32) -> Result<()> {
@@ -2684,6 +2715,25 @@ impl Device for AndroidBackend {
             format!("{data}/{name}"),
             format!("/data/data/{}/{name}", phone.id),
         ])
+    }
+
+    fn broadcast(&mut self, action: &str) -> Result<()> {
+        // To the package: since Android 8 a receiver the manifest declares
+        // hears no broadcast that is not sent to its package.
+        let phone = self.phone()?.clone();
+        let said = phone.shell(&format!(
+            "am broadcast -a {} -p {}",
+            quoted(action),
+            phone.id
+        ))?;
+        if said.contains("Broadcast completed") {
+            Ok(())
+        } else {
+            Err(BackendError::Failed(format!(
+                "the broadcast {action:?} was not delivered: {}",
+                said.trim()
+            )))
+        }
     }
 
     fn files_hold(&mut self, text: &str) -> Result<bool> {

@@ -89,6 +89,7 @@ pub struct Picture {
     clock: Arc<VirtualClock>,
     window_colour: bool,
     root_sized: bool,
+    scale: f32,
 }
 
 impl std::fmt::Debug for Picture {
@@ -110,6 +111,7 @@ impl Picture {
             clock: Arc::new(VirtualClock::new()),
             window_colour: true,
             root_sized: false,
+            scale: 1.0,
         }
     }
 
@@ -128,6 +130,14 @@ impl Picture {
     #[must_use]
     pub fn without_window_colour(mut self) -> Self {
         self.window_colour = false;
+        self
+    }
+
+    /// Draws `scale` device pixels a logical pixel, as a display of that
+    /// many does: a 2 is a Retina screen's picture, twice as wide and high.
+    #[must_use]
+    pub fn scale(mut self, scale: f32) -> Self {
+        self.scale = scale;
         self
     }
 
@@ -188,6 +198,7 @@ impl Picture {
     ) -> Result<QuickScene, SceneError> {
         let (mut width, mut height) = self.size;
         let mut scene = QuickScene::new(kurbo::Size::new(f64::from(width), f64::from(height)));
+        scene.set_scale_factor(self.scale);
         scene.set_root(engine, root)?;
         if self.root_sized {
             // Laid out first, as a Text knows its implicit size only then.

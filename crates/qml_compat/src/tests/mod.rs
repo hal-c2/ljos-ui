@@ -10,9 +10,11 @@ mod gestures;
 mod groups;
 mod layout;
 mod loader;
+mod media;
 mod models;
 mod natives;
 mod network;
+mod sensors;
 mod shapes;
 mod states;
 mod text;
@@ -162,6 +164,31 @@ fn var_is_unknown() {
     assert!(text.contains("property unknown old: 1"));
 }
 
+/// Qt's touch areas and what a state changes besides properties are
+/// `Ljos.Ui`'s as they are (docs/DIALECT.md §4.9, §4.14), so a file that
+/// has them loses only its import of `QtQuick`.
+#[test]
+fn the_touch_areas_and_what_a_state_changes_lower_as_they_are() {
+    for ty in [
+        "PinchArea",
+        "MultiPointTouchArea",
+        "TouchPoint",
+        "StateGroup",
+        "AnchorChanges",
+        "ParentChange",
+        "StateChangeScript",
+        "AnchorAnimation",
+        "ParentAnimation",
+    ] {
+        let text = lowered(&format!("import QtQuick\nItem {{ {ty} {{ }} }}\n"));
+        assert!(text.contains("import Ljos.Ui\n"), "{ty}: {text}");
+        assert!(
+            text.ends_with(&format!("\nItem {{ {ty} {{ }} }}\n")),
+            "{ty}: {text}"
+        );
+    }
+}
+
 /// A value source Ljos.Ui does not have keeps the file, though what it is
 /// on is a member Ljós renames.
 #[test]
@@ -201,6 +228,7 @@ fn alone(source: &str) -> Alone {
         references: references(source),
         uses: Vec::new(),
         described: false,
+        ljos: false,
     }
 }
 
@@ -238,9 +266,9 @@ fn a_file_is_kept_for_its_imports() {
         })
     );
     assert_eq!(
-        cause_of("import QtQuick\nimport QtQuick.Controls.Material\nButton { }\n"),
+        cause_of("import QtQuick\nimport QtQuick.Controls.Universal\nButton { }\n"),
         Cause::ModuleNotLowered {
-            uri: "QtQuick.Controls.Material".into()
+            uri: "QtQuick.Controls.Universal".into()
         }
     );
     assert_eq!(
@@ -249,13 +277,40 @@ fn a_file_is_kept_for_its_imports() {
     );
 }
 
+/// A module whose name is not Qt's is the program's own: a file that
+/// imports one with nothing describing it is kept saying so, never as
+/// though it waited on Ljós. Qt's modules are told by their names, so the
+/// answer is the same without Qt's type table.
+#[test]
+fn a_module_that_is_not_qts_is_the_programs_own() {
+    for uri in ["Example 1.0", "io.qt.filenameprovider", "Qtopia"] {
+        let name = uri.split(' ').next().unwrap();
+        assert_eq!(
+            cause_of(&format!("import QtQuick\nimport {uri}\nItem {{ }}\n")),
+            Cause::ProgramModule { uri: name.into() },
+            "{uri}"
+        );
+    }
+    for uri in [
+        "QtCharts",
+        "Qt.labs.platform",
+        "Qt5Compat.GraphicalEffects",
+        "QtQuick.Controls.Material",
+        "Ljos.Nowhere",
+    ] {
+        assert!(crate::modules::is_toolkit_s(uri), "{uri}");
+    }
+    for uri in ["Example", "io.qt.filenameprovider", "Qtopia", "QtyKit"] {
+        assert!(!crate::modules::is_toolkit_s(uri), "{uri}");
+    }
+}
+
 /// A module of Qt's whose API Ljós's has nothing of yet keeps the file,
 /// saying what is missing, so a program knows what it waits for.
 #[test]
 fn a_module_ljos_has_no_api_for_says_what_is_missing() {
     for (uri, missing) in [
         ("QtQuick3D", "module for 3D scenes"),
-        ("QtMultimedia", "module for media playback and capture"),
         ("QtQuick.Pdf", "module for PDF documents"),
     ] {
         assert_eq!(
@@ -265,6 +320,24 @@ fn a_module_ljos_has_no_api_for_says_what_is_missing() {
             )
         );
     }
+}
+
+/// A file already in Ljós's API that also imports such a module has
+/// nothing to lower: it is renamed `.ljos` with the import as it is, which
+/// the checker lets a `.ljos` file have (#1006).
+#[test]
+fn a_file_in_ljos_api_beside_a_module_ljos_has_no_api_for_is_unchanged() {
+    for source in [
+        "import Ljos.Ui\nimport QtQuick3D\nItem { View3D { } }\n",
+        "import Ljos.Ui\nimport QtQuick3D as Q3\nItem { Q3.View3D { } }\n",
+    ] {
+        assert_eq!(lower(source, &no_locals), Outcome::Unchanged, "{source}");
+    }
+    // Alone, the module still says what is missing.
+    assert_eq!(
+        kept_for("import QtQuick3D\nView3D { }\n"),
+        "it imports `QtQuick3D`, which is not lowered yet: Ljós's API has no module for 3D scenes yet"
+    );
 }
 
 #[test]
@@ -277,9 +350,9 @@ fn a_file_is_kept_for_a_type_its_module_lacks() {
         }
     );
     assert_eq!(
-        cause_of("import QtQuick\nimport QtQuick.Controls.Basic\nItem { Dial { } }\n"),
+        cause_of("import QtQuick\nimport QtQuick.Controls.Basic\nItem { StackView { } }\n"),
         Cause::NotInModule {
-            name: "Dial".into(),
+            name: "StackView".into(),
             module: CONTROLS
         }
     );
@@ -351,7 +424,7 @@ fn a_file_of_a_kept_group_says_which_file_keeps_it() {
     assert_eq!(
         kept.cause,
         Cause::Group {
-            with: "Main".into(),
+            with: "Main.qml".into(),
             cause: Box::new(Cause::NotInModule {
                 name: "Flipable".into(),
                 module: MODULE

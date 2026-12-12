@@ -37,7 +37,7 @@
 //! | Status | Means |
 //! |---|---|
 //! | 0 | Every file was read (a kept file is not a failure: it runs as written). |
-//! | 2 | A file could not be read or written, or a directory read as a project; the others were still handled. Or the program's types could not be read, and nothing was. |
+//! | 2 | A file could not be read or written, or a directory read as a project; the others were still handled. Or a file the command would rename to `<Name>.ljos` (lowered whole, or already in Ljós's API) was kept, untouched, as another file has that name; a file kept for another reason gives that reason and leaves the status alone. Or the program's types could not be read, and nothing was. |
 
 use std::{
     collections::{BTreeMap, BTreeSet},
@@ -346,7 +346,13 @@ impl Migrate {
                     continue;
                 };
                 let key = around.place(&file, at);
-                lowering.put_read_only(&key, text);
+                // A `.ljos` file is migrated already: what it imports keeps
+                // none of the files it uses.
+                if file.extension().and_then(|e| e.to_str()) == Some("ljos") {
+                    lowering.put_ljos(&key, text);
+                } else {
+                    lowering.put_read_only(&key, text);
+                }
                 found = true;
             }
             if !found {
@@ -356,6 +362,21 @@ impl Migrate {
         // The modules the lowered files import are written below, to the
         // disk, by rules of the command's own.
         let _ = lowering.settle(&around);
+        // A file the pass lowers whose `.ljos` name another file has is
+        // kept, and with it the files it uses: lowered and renamed, they
+        // would be Ljós's API that the file left as Qt's reads.
+        let mut any_in_the_way = false;
+        for (key, file) in &shown {
+            if let Some(Outcome::Lowered(_)) = lowering.lowering(key)
+                && let Some(to) = ljos_in_the_way(file)
+            {
+                lowering.keep(key, qml_compat::Cause::InTheWay { to });
+                any_in_the_way = true;
+            }
+        }
+        if any_in_the_way {
+            let _ = lowering.settle(&around);
+        }
         if let Some(catalogue) = &catalogue {
             catalogue.translate(&mut lowering, &around, &shown);
         }
@@ -388,7 +409,27 @@ impl Migrate {
                     *failed = true;
                 }
             };
+            // A file the rename would put in Ljós's API whose `.ljos` name
+            // another file has is neither lowered nor renamed: written, it
+            // would be Ljós's API in a `.qml` file, which does not run.
+            let in_the_way = |kept: &mut usize, failed: &mut bool| match ljos_in_the_way(file) {
+                Some(to) => {
+                    *kept += 1;
+                    *failed = true;
+                    outln!(
+                        "kept {}: it would be renamed to {to}, but {to} is in the way",
+                        file.display()
+                    );
+                    true
+                }
+                None => false,
+            };
             match outcome {
+                Outcome::Kept(why) if matches!(why.cause, qml_compat::Cause::InTheWay { .. }) => {
+                    kept += 1;
+                    failed = true;
+                    outln!("kept {}: {}", file.display(), why.cause);
+                }
                 Outcome::Unchanged | Outcome::Kept(_) => {
                     use ljos_compiler::rename::{QtImports, ljos_syntax, qt_imports};
                     let why = match outcome {
@@ -432,17 +473,39 @@ impl Migrate {
                             let (line, column) = line_column(text, why.at);
                             outln!("kept {}:{line}:{column}: {}", file.display(), why);
                         }
-                        (QtImports::None, _) => rename(&mut failed),
+                        (QtImports::None, _) => {
+                            if !in_the_way(&mut kept, &mut failed) {
+                                rename(&mut failed);
+                            }
+                        }
                         (QtImports::Kept { uri, ljos, at }, _) => {
                             kept += 1;
                             beside_ljos_api(file, text, &uri, ljos, at);
                         }
-                        (QtImports::Aliased { why, at }, _) => {
+                        (
+                            QtImports::Lacks {
+                                uri,
+                                ljos,
+                                name,
+                                at,
+                                also,
+                            },
+                            _,
+                        ) => {
+                            kept += 1;
+                            let (line, column) = line_column(text, at);
+                            let why = lacks(&uri, ljos, &name, &also);
+                            outln!("kept {}:{line}:{column}: {why}", file.display());
+                        }
+                        (QtImports::Aliased { why, at } | QtImports::FoundFirst { why, at }, _) => {
                             kept += 1;
                             let (line, column) = line_column(text, at);
                             outln!("kept {}:{line}:{column}: {why}", file.display());
                         }
                         (QtImports::Lowered { text: done, edits }, _) => {
+                            if in_the_way(&mut kept, &mut failed) {
+                                continue;
+                            }
                             lowered += 1;
                             if !self.write {
                                 outln!("would lower {} ({edits} edits)", file.display());
@@ -458,6 +521,9 @@ impl Migrate {
                     }
                 }
                 Outcome::Lowered(done) => {
+                    if in_the_way(&mut kept, &mut failed) {
+                        continue;
+                    }
                     let dir = file.parent().unwrap_or(Path::new("."));
                     let modules: Vec<(PathBuf, &String)> = done
                         .modules
@@ -759,6 +825,22 @@ fn beside_ljos_api(file: &Path, text: &str, uri: &str, ljos: &str, at: usize) {
     );
 }
 
+/// Why a file naming `name` keeps importing `uri`, whose module `ljos`
+/// lacks it, or one of `also`'s: where none is described, which module
+/// should have it is not known, so each is named.
+fn lacks(uri: &str, ljos: &str, name: &str, also: &[(String, &'static str)]) -> String {
+    let ljos = std::iter::once(ljos)
+        .chain(also.iter().map(|(_, ljos)| *ljos))
+        .collect::<Vec<_>>()
+        .join(" or ");
+    let uri = std::iter::once(uri)
+        .chain(also.iter().map(|(uri, _)| uri.as_str()))
+        .map(|uri| format!("`{uri}`"))
+        .collect::<Vec<_>>()
+        .join(" and ");
+    format!("`{name}` is not in {ljos} yet, so the file keeps importing {uri}")
+}
+
 fn line_column(text: &str, at: usize) -> (usize, usize) {
     let before = &text[..at.min(text.len())];
     let line = before.matches('\n').count() + 1;
@@ -818,6 +900,23 @@ fn rename_lts(root: &Path, here: Option<&Path>, module: &Path, write: bool) -> O
         }
     };
     said_rename(&plan, module, base, write, "the imports that name it")
+}
+
+/// The name of `file`'s `.ljos` file where another file has it already
+/// (`ljos_compiler::rename::LjosPlan::InTheWay`), looked at before
+/// anything is written.
+fn ljos_in_the_way(file: &Path) -> Option<String> {
+    if file.extension().is_none_or(|e| e != "qml") {
+        return None;
+    }
+    let target = file.with_extension("ljos");
+    target.exists().then(|| {
+        target
+            .file_name()
+            .unwrap_or_default()
+            .to_string_lossy()
+            .into_owned()
+    })
 }
 
 /// `ljos migrate`'s rename of `file`, a `.qml` file in Ljós's API, to
@@ -899,6 +998,37 @@ fn said_rename(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A name several undescribed imports may have is said to be missing
+    /// from each of their modules, and the file to keep every one of them.
+    #[test]
+    fn a_name_several_imports_may_have_names_each_of_them() {
+        assert_eq!(
+            lacks("QtMultimedia", "Ljos.Media", "MediaRecorder", &[]),
+            "`MediaRecorder` is not in Ljos.Media yet, so the file keeps importing `QtMultimedia`"
+        );
+        assert_eq!(
+            lacks(
+                "QtSensors",
+                "Ljos.Sensors",
+                "WebSocketServer",
+                &[("QtWebSockets".to_owned(), "Ljos.Net")]
+            ),
+            "`WebSocketServer` is not in Ljos.Sensors or Ljos.Net yet, so the file keeps importing `QtSensors` and `QtWebSockets`"
+        );
+        assert_eq!(
+            lacks(
+                "QtSensors",
+                "Ljos.Sensors",
+                "Thing",
+                &[
+                    ("QtWebSockets".to_owned(), "Ljos.Net"),
+                    ("QtMultimedia".to_owned(), "Ljos.Media"),
+                ]
+            ),
+            "`Thing` is not in Ljos.Sensors or Ljos.Net or Ljos.Media yet, so the file keeps importing `QtSensors` and `QtWebSockets` and `QtMultimedia`"
+        );
+    }
 
     /// Below the directory the command runs in, only a file that imports a
     /// named file's directory is read: by its path or by its module.

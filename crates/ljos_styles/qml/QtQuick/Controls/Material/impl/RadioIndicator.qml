@@ -9,6 +9,7 @@
 import QtQuick
 import Ljos.Design
 import QtQuick.Controls.Material.impl
+import Ljos.Controls.Material.impl
 
 Rectangle {
     id: part

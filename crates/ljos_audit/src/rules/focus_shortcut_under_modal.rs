@@ -1,15 +1,15 @@
-//! `focus-shortcut-under-modal`: a `Shortcut` of the window still acts
-//! while a modal popup is open over it.
+//! `focus-shortcut-under-modal`: a `Shortcut` of the application still
+//! acts while a modal popup is open over the window.
 //!
-//! A shortcut is matched wherever focus is, so a modal popup does not
-//! stop it: Ctrl+W behind a rename dialog closes the tab the dialog is
-//! about. The shortcuts that would act now are the enabled ones with a
-//! sequence, of this window or the application, not declared in the
+//! A shown popup keeps the window's shortcuts to itself, but not the
+//! application's: Ctrl+W of the application behind a rename dialog closes
+//! the tab the dialog is about. The shortcuts that would act now are the
+//! enabled ones with a sequence, of the application, not declared in the
 //! popup. Nothing is pressed.
 
 use ljos_engine::{Engine, ObjectId};
 use ljos_quick::keys::Shortcut;
-use ljos_quick::keys::shortcut_context::{APPLICATION, WINDOW};
+use ljos_quick::keys::shortcut_context::APPLICATION;
 
 use crate::cx::{Cx, is_a, within};
 use crate::surfaces::open_surfaces;
@@ -66,7 +66,7 @@ pub(crate) fn check(cx: &mut Cx) {
         if !read(s, "enabled").to_boolean() || !has_keys {
             continue;
         }
-        if context != WINDOW && context != APPLICATION {
+        if context != APPLICATION {
             continue;
         }
         // One declared in the popup belongs to what the popup shows, and
@@ -83,8 +83,8 @@ pub(crate) fn check(cx: &mut Cx) {
     let popup = crate::cx::words(cx, modal.popup);
     for (s, keys) in found {
         let message = format!(
-            "the shortcut {keys} still acts on the window while {popup} is modal and open over \
-             it; set `enabled: !popup.opened`, or move it into the popup"
+            "the application's shortcut {keys} still acts while {popup} is modal and open over \
+             the window; set `enabled: !popup.opened`, or move it into the popup"
         );
         cx.report("focus-shortcut-under-modal", Some(s), message);
     }

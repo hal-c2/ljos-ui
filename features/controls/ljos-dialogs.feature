@@ -211,7 +211,7 @@ Feature: Ljós's file and folder dialogs, in Ljos.Controls and Ljos.Controls.Bas
         """
 
     @ljos-only @headless
-    Scenario: The dialogs under another name are lowered as without it
+    Scenario: The dialogs under another name are lowered keeping it
       Given the file "Main.qml":
         """qml
         import QtQuick
@@ -221,15 +221,15 @@ Feature: Ljós's file and folder dialogs, in Ljos.Controls and Ljos.Controls.Bas
       When the author runs "ljos migrate --write ."
       Then the command prints:
         """
-        lowered ./Main.qml (3 edits)
+        lowered ./Main.qml (2 edits)
         renamed ./Main.qml to Main.ljos; files outside . were not looked in
         1 files, 1 lowered, 0 kept
         """
       And the file "Main.ljos" is:
         """ljos
         import Ljos.Ui
-        import Ljos.Controls.Basic
-        Item { FileDialog { } }
+        import Ljos.Controls.Basic as D
+        Item { D.FileDialog { } }
         """
 
     # A Qt file finds a name its imports lack among the files beside it; the

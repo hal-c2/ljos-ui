@@ -208,6 +208,10 @@ pub struct GlyphRun {
     pub normalized_coords: Vec<i16>,
     /// Thicken the outlines, for a bold request the font file cannot meet.
     pub embolden: bool,
+    /// Grow the outlines as macOS's font smoothing does, by an amount that
+    /// follows the glyph's size on the device and the text's colour
+    /// (`glyph::smoothing`).
+    pub smoothing: bool,
     /// Slant for an italic request the font file cannot meet: the tangent of
     /// the angle from upright, 0 for none.
     pub skew: f32,
@@ -230,6 +234,7 @@ impl GlyphRun {
             bounds,
             normalized_coords: Vec::new(),
             embolden: false,
+            smoothing: false,
             skew: 0.0,
         }
     }
@@ -712,6 +717,16 @@ pub enum DrawOp {
         rect: Rect,
         view: Arc<crate::scene3d::View3dOp>,
     },
+    /// A backdrop material: what the items painted before this one show
+    /// inside `op`'s shapes, blurred, coloured and bent (see
+    /// [`crate::BackdropOp`] and ARCHITECTURE.md section 7.1.1). A painter
+    /// that cannot read back what it drew fills the shapes with the
+    /// material's opaque colour.
+    Backdrop {
+        /// The item's rectangle; the shapes lie in the same coordinates.
+        rect: Rect,
+        op: Arc<crate::backdrop::BackdropOp>,
+    },
     /// Foreign surface (embedded egui widgets, video, ...). Splits batches.
     Embed {
         /// Surface id.
@@ -774,6 +789,8 @@ impl DrawOp {
             | Self::Embed { rect, .. }
             | Self::Shader { rect, .. }
             | Self::View3d { rect, .. } => *rect,
+            // The shadow may reach past the item.
+            Self::Backdrop { op, .. } => op.bounds(),
             Self::Shape { path, style, .. } => {
                 let r = style.reach();
                 path.bounding_box().inflate(r, r)
@@ -1000,6 +1017,10 @@ impl DrawOp {
                 rect: r(rect),
                 view: view.clone(),
             },
+            Self::Backdrop { rect, op } => Self::Backdrop {
+                rect: r(rect),
+                op: Arc::new(op.scaled(s)),
+            },
             Self::Embed { surface, rect } => Self::Embed {
                 surface: *surface,
                 rect: r(rect),
@@ -1182,6 +1203,11 @@ impl DisplayListBuilder {
     /// A 3D view's scene over `rect`.
     pub fn view3d(&mut self, rect: Rect, view: Arc<crate::scene3d::View3dOp>) -> &mut Self {
         self.push(DrawOp::View3d { rect, view })
+    }
+
+    /// A backdrop material over `rect` (see [`DrawOp::Backdrop`]).
+    pub fn backdrop(&mut self, rect: Rect, op: Arc<crate::backdrop::BackdropOp>) -> &mut Self {
+        self.push(DrawOp::Backdrop { rect, op })
     }
 
     /// Embedded surface placeholder.

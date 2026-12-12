@@ -171,6 +171,30 @@ Feature: A `.ljos` file imports and exports with TC39's module syntax
       When "Main.ljos" is loaded
       Then the property "width" of "gauge" is 7
 
+    # Ljós's API has a `Pages` of its own (a StackLayout): the file's wins.
+    Scenario: A property typed by a file imported by name holds that file's object
+      Given the file "Pages.ljos":
+        """ljos
+        Item {
+          property int count
+        }
+        """
+      And the file "Main.ljos":
+        """ljos
+        import { Pages } from "./Pages.ljos"
+        Item {
+          objectName: "root"
+          property Pages deck: Pages { count: 3 }
+          property list<Pages> decks: [Pages { count: 4 }]
+          property int seen: deck.count
+          property int listed: decks.length
+        }
+        """
+      When "Main.ljos" is loaded
+      Then the property "seen" of "root" is 3
+      And the property "listed" of "root" is 1
+      And the log has no warnings
+
   # A reload session does not yet follow a TC39 import from the importer to the file it names.
   Rule: Saving a file reloads the files that import it
 

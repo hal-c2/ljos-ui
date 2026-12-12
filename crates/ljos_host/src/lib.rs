@@ -21,6 +21,15 @@
 pub mod android;
 #[cfg(any(test, all(feature = "android", target_os = "android")))]
 mod android_editor;
+#[cfg(all(
+    feature = "winit",
+    unix,
+    not(target_vendor = "apple"),
+    not(target_os = "android"),
+    not(target_os = "emscripten"),
+    not(target_os = "redox")
+))]
+mod compositor_blur;
 mod event;
 // Only the Android host uses it; it builds everywhere so its tests run.
 #[cfg_attr(not(all(feature = "android", target_os = "android")), allow(dead_code))]

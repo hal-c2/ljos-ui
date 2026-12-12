@@ -370,11 +370,15 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
         let key = self.c.project.front().import_dir(self.c.key, path);
         let Some(module) = self.module_at(&key) else {
             if !self.modules.iter().any(|m| m.key == key) {
-                self.report(
-                    Code::WorkerModule,
-                    format!("there is no module at \"{path}\" for the Worker to run"),
-                    span,
-                );
+                let message = if crate::compile::outside_project(&key) {
+                    format!(
+                        "the worker module \"{path}\" is unavailable: {}",
+                        crate::compile::OUTSIDE_PROJECT
+                    )
+                } else {
+                    format!("there is no module at \"{path}\" for the Worker to run")
+                };
+                self.report(Code::WorkerModule, message, span);
             }
             return;
         };

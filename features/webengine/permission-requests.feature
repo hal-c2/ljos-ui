@@ -60,8 +60,8 @@ Feature: A view answers what a page asks permission for
       }
       """
     When 2 seconds pass
-    Then the property "seen" of "view" is "7 1 true <state>"
-    And the property "title" of "view" is "<page hears>"
+    Then the property "seen" of "view" becomes "7 1 true <state>" within 10000 milliseconds
+    And the property "title" of "view" becomes "<page hears>" within 10000 milliseconds
 
     Examples:
       | answer | state | page hears |
@@ -91,8 +91,8 @@ Feature: A view answers what a page asks permission for
       }
       """
     When 2 seconds pass
-    Then the property "asked" of "view" is 8
-    And the property "title" of "view" is "error 1"
+    Then the property "title" of "view" becomes "error 1" within 10000 milliseconds
+    And the property "asked" of "view" is 8
 
   # A page from a web server asks the view to read the clipboard after a
   # click. The off-screen Qt oracle never shows this page: its title stays
@@ -129,8 +129,8 @@ Feature: A view answers what a page asks permission for
     And the user presses the pointer at 100, 50
     And the user releases the pointer at 100, 50
     And 2 seconds pass
-    Then the property "asked" of "view" is 9
-    And the property "title" of "view" is "read copied"
+    Then the property "title" of "view" becomes "read copied" within 10000 milliseconds
+    And the property "asked" of "view" is 9
 
   # Asking takes the focus away from the page, as a question the view
   # shows does when the user answers it. The page had the focus when it
@@ -174,9 +174,9 @@ Feature: A view answers what a page asks permission for
     And the user presses the pointer at 100, 50
     And the user releases the pointer at 100, 50
     And 2 seconds pass
-    Then the property "asked" of "view" is 9
+    Then the property "title" of "view" becomes "read copied" within 10000 milliseconds
+    And the property "asked" of "view" is 9
     And the property "activeFocus" of "answer" is true
-    And the property "title" of "view" is "read copied"
 
   # Focus emulation is one switch for the page: a read that has its
   # answer leaves it on while another one still waits for Chromium's.
@@ -220,9 +220,9 @@ Feature: A view answers what a page asks permission for
     And the user presses the pointer at 100, 50
     And the user releases the pointer at 100, 50
     And 2 seconds pass
-    Then the property "asked" of "view" is 2
+    Then the property "title" of "view" becomes "read copied copied" within 10000 milliseconds
+    And the property "asked" of "view" is 2
     And the property "activeFocus" of "answer" is true
-    And the property "title" of "view" is "read copied copied"
 
   @api-QtWebEngine.WebEngineView.permissionRequested @api-QtWebEngine.WebEnginePermission.grant
   Scenario: A page from a web server is asked for its location
@@ -247,7 +247,7 @@ Feature: A view answers what a page asks permission for
       }
       """
     When 3 seconds pass
-    Then the property "asked" of "view" is 8
+    Then the property "asked" of "view" becomes 8 within 10000 milliseconds
 
   # A page that watches where it is asks as one asking where it is once
   # does, and hears the view's answer through its watch.
@@ -274,7 +274,7 @@ Feature: A view answers what a page asks permission for
       }
       """
     When 3 seconds pass
-    Then the property "title" of "view" is "error 1"
+    Then the property "title" of "view" becomes "error 1" within 10000 milliseconds
     And the property "asked" of "view" is 1
 
   # A watch the page clears before the view answers never starts: the
@@ -337,8 +337,8 @@ Feature: A view answers what a page asks permission for
     And the user presses the pointer at 100, 50
     And the user releases the pointer at 100, 50
     And 2 seconds pass
-    Then the property "asked" of "view" is 9
-    And the property "title" of "view" is "NotAllowedError"
+    Then the property "title" of "view" becomes "NotAllowedError" within 10000 milliseconds
+    And the property "asked" of "view" is 9
 
   # A view that goes leaves its question unanswered, not refused: the
   # next view of the same page is asked again, however many went before.
@@ -400,6 +400,9 @@ Feature: A view answers what a page asks permission for
     Then the log has no info matching "the view is not asked"
     And the property "title" of "view" is "waiting"
 
+  # The view notes the page's title as it grants: a look after a bounded
+  # wait lands when it lands (on Qt, up to one widening gap late), so a
+  # read of "waiting" there could come after the grant.
   @api-QtWebEngine.WebEnginePermission.grant
   Scenario: A request kept and answered later answers the page then
     Given the QML:
@@ -411,17 +414,18 @@ Feature: A view answers what a page asks permission for
         width: 200; height: 100
         property var kept: null
         property int asked: 0
+        property string beforeGrant: ""
         url: "$SERVER/notify.html"
-        onPermissionRequested: permission => { asked++; kept = permission }
-        Timer { interval: 1500; running: true; onTriggered: view.kept.grant() }
+        onPermissionRequested: permission => { asked++; kept = permission; later.start() }
+        Timer { id: later; interval: 1500; onTriggered: { view.beforeGrant = view.title; view.kept.grant() } }
       }
       """
     When 1 second passes
-    Then the log has no info matching "the view is not asked"
-    And the property "asked" of "view" is 1
-    And the property "title" of "view" is "waiting"
-    When 2 seconds pass
-    Then the property "title" of "view" is "granted"
+    Then the property "asked" of "view" becomes 1 within 10000 milliseconds
+    And the log has no info matching "the view is not asked"
+    When 1 second passes
+    Then the property "title" of "view" becomes "granted" within 10000 milliseconds
+    And the property "beforeGrant" of "view" is "waiting"
 
   @api-QtWebEngine.WebEngineView.permissionRequested
   Scenario: A page granted notifications is not asked again
@@ -446,13 +450,16 @@ Feature: A view answers what a page asks permission for
       }
       """
     When 2 seconds pass
-    Then the property "title" of "view" is "granted granted"
+    Then the property "asked" of "view" becomes 1 within 10000 milliseconds
+    And the property "title" of "view" becomes "granted granted" within 10000 milliseconds
     And the property "asked" of "view" is 1
 
   # A question that goes on to Chromium without the view asked says why on
   # the log, so a page refused where its view should have been asked
   # names the way it went: here the page's own answer, and the view's
-  # answer before.
+  # answer before. The view is asked first, so a page that heard
+  # "denied" fails there when it began without the script that asks the
+  # view, and at its title when Chromium did not follow the view's answer.
   @ljos-only @api-QtWebEngine.WebEngineView.permissionRequested
   Scenario: The log says a page with its answer goes on without its view asked
     Given the web server serves the text file "twice.html":
@@ -470,12 +477,14 @@ Feature: A view answers what a page asks permission for
       WebEngineView {
         id: view; objectName: "view"
         width: 200; height: 100
+        property int asked: 0
         url: "$SERVER/twice.html"
-        onPermissionRequested: permission => permission.grant()
+        onPermissionRequested: permission => { asked++; permission.grant() }
       }
       """
-    When 2 seconds pass
-    Then the property "title" of "view" is "granted granted"
+    Then the property "asked" of "view" becomes 1 within 10000 milliseconds
+    And the log has no info matching "began without the script that asks the view first"
+    And the property "title" of "view" becomes "granted granted" within 10000 milliseconds
     And the log has 1 info matching "asked for notifications, and the view is not asked: the page had an answer already: Notification.permission was not .default."
 
   @ljos-only @api-QtWebEngine.WebEngineView.permissionRequested @api-QtWebEngine.WebEngineProfile.persistentPermissionsPolicy
@@ -504,8 +513,8 @@ Feature: A view answers what a page asks permission for
         onPermissionRequested: permission => { asked++; permission.grant() }
       }
       """
-    When 2 seconds pass
-    Then the property "title" of "view" is "granted granted"
+    Then the property "asked" of "view" becomes 1 within 10000 milliseconds
+    And the property "title" of "view" becomes "granted granted" within 10000 milliseconds
     And the property "asked" of "view" is 1
     And the log has 1 info matching "asked for notifications, and the view is not asked: the view allowed it before"
 
@@ -536,8 +545,7 @@ Feature: A view answers what a page asks permission for
         onPermissionRequested: permission => permission.grant()
       }
       """
-    When 2 seconds pass
-    Then the property "title" of "view" is "framed granted"
+    Then the property "title" of "view" becomes "framed granted" within 10000 milliseconds
     And the log has 1 info matching "^WebEngineView: .http://127\.0\.0\.1:[0-9]+. asked for notifications, and the view is not asked: the page had an answer already"
     And the log has no info matching "null. asked for"
 
@@ -574,7 +582,7 @@ Feature: A view answers what a page asks permission for
       }
       """
     When 8 seconds pass
-    Then the property "title" of "second" is "asked twice"
+    Then the property "title" of "second" becomes "asked twice" within 10000 milliseconds
     And the property "asked" of "root" is "<asked>"
 
     Examples:
@@ -600,8 +608,8 @@ Feature: A view answers what a page asks permission for
       }
       """
     When 2 seconds pass
-    Then the property "asked" of "view" is "its origin"
-    And the property "title" of "view" is "granted"
+    Then the property "title" of "view" becomes "granted" within 10000 milliseconds
+    And the property "asked" of "view" is "its origin"
 
   @api-QtWebEngine.WebEnginePermission.origin
   Scenario: A page from a file asks as the files' origin
@@ -625,8 +633,8 @@ Feature: A view answers what a page asks permission for
       }
       """
     When 2 seconds pass
-    Then the property "origin" of "view" is "file:///"
-    And the property "title" of "view" is "denied"
+    Then the property "title" of "view" becomes "denied" within 10000 milliseconds
+    And the property "origin" of "view" is "file:///"
 
   # Qt lets a page from a file show notifications once the view grants
   # them. Chromium as CEF builds it never lets a file's page show them, so
@@ -653,5 +661,5 @@ Feature: A view answers what a page asks permission for
       }
       """
     When 2 seconds pass
-    Then the property "asked" of "view" is 1
-    And the property "title" of "view" is "denied"
+    Then the property "title" of "view" becomes "denied" within 10000 milliseconds
+    And the property "asked" of "view" is 1

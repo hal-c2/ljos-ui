@@ -8,9 +8,9 @@ pragma Scripts: JavaScript
 import Ljos.Ui
 import Ljos.Core
 import QtQuick.Templates as T
-import QtQuick.Controls.Material.impl
 import Ljos.Controls.Material.impl
 import Ljos.Controls.impl as LI
+import Ljos.Controls.Material
 
 LI.PopoverBase {
     id: control
@@ -20,16 +20,16 @@ LI.PopoverBase {
     implicitHeight: Math.max(implicitBackgroundHeight + topInset + bottomInset,
                              contentHeight + topPadding + bottomPadding)
 
-    gap: MaterialTheme.spacingSmall
-    margins: MaterialTheme.spacing
+    gap: control.Material.scheme.spacingSmall
+    margins: control.Material.scheme.spacing
     // DECISION: M3's rich tooltip pads 16, so the popover does (Ljos.Controls: 4).
-    padding: MaterialTheme.spacingLarge
+    padding: control.Material.scheme.spacingLarge
 
     enter: PopupEnter {}
     exit: null
 
     T.Overlay.modal: Rectangle {
-        fill: Color.of(MaterialTheme.scrim).alpha(0.32)
+        fill: Color.of(control.Material.scheme.scrim).alpha(0.32)
         // The scrim fades in with the surface; nothing moves, so reduced
         // motion keeps it.
         NumberAnimation on opacity { from: 0; to: 1; duration: M3.short4 }
@@ -40,8 +40,8 @@ LI.PopoverBase {
 
     background: Component {
         PopupSurface {
-            color: MaterialTheme.surfaceContainer
-            radius: MaterialTheme.shapeMedium
+            color: control.Material.scheme.surfaceContainer
+            radius: control.Material.scheme.shapeMedium
             elevation: 3
         }
     }

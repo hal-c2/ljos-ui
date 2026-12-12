@@ -220,7 +220,7 @@ fn comment_lines<'s>(source: &'s str, comment: &Comment) -> Vec<&'s str> {
         .collect()
 }
 
-fn comments(sa: &str, a: &[Comment], sb: &str, b: &[Comment]) -> Same {
+pub(crate) fn comments(sa: &str, a: &[Comment], sb: &str, b: &[Comment]) -> Same {
     if a.len() != b.len() {
         return differ("the number of comments", a.len(), b.len());
     }

@@ -18,6 +18,7 @@ use std::{
 use anyhow::Context as _;
 use clap::Args;
 use ljos::dev::{EngineOracle, EngineType};
+use ljos_a11y::{ColorScheme, HostPrefs};
 use ljos_compiler::{Severity, compile_roots_compat};
 use ljos_engine::{Engine, LogLevel, MapSource};
 use ljos_front::TypeOracle;
@@ -38,6 +39,10 @@ pub struct Render {
     /// at 0.
     #[arg(long, value_parser = parse_size, value_name = "WxH")]
     size: Option<(u32, u32)>,
+    /// Device pixels a logical pixel: 2 draws the picture a Retina
+    /// display shows, twice the size in each direction.
+    #[arg(long, default_value_t = 1.0, value_name = "FACTOR")]
+    scale: f32,
     /// Read the roles of `Ljos.Design` from FILE instead of from the
     /// `theme.json` nearest the entry, in its directory or one above it up
     /// to the project's.
@@ -72,8 +77,9 @@ pub struct Render {
     #[arg(long)]
     system_fonts: bool,
     /// Fetches what the project asks the network for (a feed, a remote
-    /// picture), as the program would when run. Without it every fetch
-    /// fails at once as having no network, and the picture is the same
+    /// picture) and opens its WebSockets, as the program would when run.
+    /// Without it every fetch and socket fails at once as having no
+    /// network, and the picture is the same
     /// on every run. `mise run gallery` passes it: qml6 fetches when it
     /// takes its pictures.
     #[arg(long)]
@@ -96,6 +102,12 @@ pub struct Render {
     /// translates the text. Without it, `en-US`, the same on every machine.
     #[arg(long, value_name = "LANGUAGE")]
     language: Option<String>,
+    /// The colour scheme the system says it is in, from before the first
+    /// frame, as a person whose system is set dark or light sees the
+    /// program: `App.hints.colorScheme` reads it from the start. Without
+    /// it, light, the same on every machine.
+    #[arg(long, value_enum, value_name = "SCHEME")]
+    color_scheme: Option<Scheme>,
     #[command(flatten)]
     fake_media: crate::fake_media::FakeMedia,
 }
@@ -107,6 +119,22 @@ pub(crate) enum Compat {
     Keep,
     /// Lowered to Ljós's API first.
     Lower,
+}
+
+/// A colour scheme the system may be in.
+#[derive(Clone, Copy, PartialEq, Eq, clap::ValueEnum)]
+pub(crate) enum Scheme {
+    Dark,
+    Light,
+}
+
+impl From<Scheme> for ColorScheme {
+    fn from(scheme: Scheme) -> Self {
+        match scheme {
+            Scheme::Dark => ColorScheme::Dark,
+            Scheme::Light => ColorScheme::Light,
+        }
+    }
 }
 
 fn parse_now(text: &str) -> Result<f64, String> {
@@ -186,6 +214,21 @@ impl Render {
     }
 
     fn render(&self, notes: &mut Notes) -> anyhow::Result<()> {
+        self.render_under(notes, HostPrefs::from_environment())
+    }
+
+    /// Renders with `host` as what the system says: the environment's
+    /// glass settings for a run, a test's own for a test, so a test is the
+    /// same picture whatever the machine's environment.
+    fn render_under(&self, notes: &mut Notes, host: HostPrefs) -> anyhow::Result<()> {
+        // `--color-scheme` is what the system says, over what `host` does.
+        let host = HostPrefs {
+            color_scheme: self
+                .color_scheme
+                .map(ColorScheme::from)
+                .or(host.color_scheme),
+            ..host
+        };
         let dir = self
             .dir
             .canonicalize()
@@ -205,6 +248,14 @@ impl Render {
             ljos::render::Fonts::Bundled
         });
         register_offscreen(&engine);
+        // The glass settings the shell takes from LJOS_LIQUID_GLASS,
+        // LJOS_GLASS_LOOK and LJOS_GLASS_TINT, so a render shows a tint
+        // the machine's system does not have (tools/liquid-glass-reference
+        // sweeps them). Before the project is made, so nothing binds to the
+        // defaults first.
+        if host != HostPrefs::default() {
+            ljos_quick::report_system_prefs(&engine, host);
+        }
         self.fake_media.install(&engine);
         // The picture is taken on a virtual clock, which real sockets would
         // not keep: connections go over the network inside the program,
@@ -214,6 +265,10 @@ impl Render {
         if self.network {
             ljos_platform::Platform::of(&engine)
                 .set_fetcher(std::sync::Arc::new(ljos_platform::HttpFetcher::new()));
+        } else {
+            // A socket that connected would have the picture depend on its
+            // server answering before the picture is taken.
+            ljos_websockets::set_network(&engine, ljos_websockets::Network::None);
         }
         register_example(&engine, self.example.as_deref());
         // As if the program were started on the entry file, as Qt's
@@ -243,7 +298,7 @@ impl Render {
             .map_err(crate::run::theme_refused)?;
         let said = Said::default();
         let (width, height) = self.size.unwrap_or(DEFAULT_SIZE);
-        let picture = ljos::render::Picture::new(width, height);
+        let picture = ljos::render::Picture::new(width, height).scale(self.scale);
         let picture = if self.size.is_none() {
             picture.root_sized()
         } else {
@@ -417,6 +472,7 @@ pub(crate) fn register_modules(engine: &Engine) {
     ljos_timeline::register(engine);
     ljos_folderlistmodel::register(engine);
     ljos_positioning::register(engine);
+    ljos_websockets::register(engine);
     #[cfg(feature = "webengine")]
     ljos_webengine::register(engine);
     #[cfg(feature = "webrtc")]
@@ -629,25 +685,44 @@ mod tests {
     }
 
     fn render(dir: &Path, entry: &str) -> (anyhow::Result<()>, Notes, PathBuf) {
-        let out = dir.join("out.png");
+        render_at(dir, entry, 1.0)
+    }
+
+    fn render_at(dir: &Path, entry: &str, scale: f32) -> (anyhow::Result<()>, Notes, PathBuf) {
+        render_with(dir, entry, scale, false)
+    }
+
+    fn render_on(dir: &Path, entry: &str, network: bool) -> (anyhow::Result<()>, Notes, PathBuf) {
+        render_with(dir, entry, 1.0, network)
+    }
+
+    fn render_with(
+        dir: &Path,
+        entry: &str,
+        scale: f32,
+        network: bool,
+    ) -> (anyhow::Result<()>, Notes, PathBuf) {
+        let out = dir.join(format!("out-{scale}.png"));
         let r = Render {
             dir: dir.to_owned(),
             entry: entry.to_owned(),
             size: Some((40, 30)),
+            scale,
             settle: 100,
             out: out.clone(),
             example: None,
             now: None,
             system_fonts: false,
-            network: false,
+            network,
             without_window_colour: false,
+            color_scheme: None,
             theme: None,
             compat: Compat::Keep,
             language: None,
             fake_media: Default::default(),
         };
         let mut notes = Notes::default();
-        let result = r.render(&mut notes);
+        let result = r.render_under(&mut notes, HostPrefs::default());
         (result, notes, out)
     }
 
@@ -680,6 +755,33 @@ mod tests {
     }
 
     #[test]
+    fn a_scale_of_2_draws_twice_the_pixels_not_a_1x_picture_enlarged() {
+        // A black disc: at 2x its curved edge is antialiased over device
+        // pixels half the size, so the picture is not the 1x one with each
+        // pixel doubled.
+        let dir = project(&[(
+            "Main.qml",
+            "import QtQuick\nRectangle { width: 40; height: 30; color: \"white\"\n  Rectangle { x: 5; y: 5; width: 20; height: 20; radius: 10; color: \"black\" }\n}\n",
+        )]);
+        let picture = |scale| {
+            let (result, _, out) = render_at(dir.path(), "Main.qml", scale);
+            result.unwrap();
+            ljos_render::RgbaImage::from_png(&std::fs::read(out).unwrap()).unwrap()
+        };
+        let (one, two) = (picture(1.0), picture(2.0));
+        assert_eq!((one.width, one.height), (40, 30));
+        assert_eq!((two.width, two.height), (80, 60));
+        let differ = (0..60)
+            .flat_map(|y| (0..80).map(move |x| (x, y)))
+            .filter(|&(x, y)| two.pixel(x, y)[0].abs_diff(one.pixel(x / 2, y / 2)[0]) > 40)
+            .count();
+        assert!(
+            differ >= 8,
+            "{differ} device pixels differ from the enlarged 1x picture"
+        );
+    }
+
+    #[test]
     fn with_network_what_the_project_fetches_is_in_the_picture() {
         let url = serve_once(
             "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"40\" height=\"30\"><rect width=\"40\" height=\"30\" fill=\"#0000ff\"/></svg>",
@@ -696,6 +798,7 @@ mod tests {
             dir: dir.path().to_owned(),
             entry: "Main.qml".to_owned(),
             size: Some((40, 30)),
+            scale: 1.0,
             settle: 0,
             out: out.clone(),
             example: None,
@@ -703,14 +806,178 @@ mod tests {
             system_fonts: false,
             network: true,
             without_window_colour: false,
+            color_scheme: None,
             theme: None,
             compat: Compat::Keep,
             language: None,
             fake_media: Default::default(),
         };
-        r.render(&mut Notes::default()).unwrap();
+        r.render_under(&mut Notes::default(), HostPrefs::default())
+            .unwrap();
         let image = ljos_render::RgbaImage::from_png(&std::fs::read(out).unwrap()).unwrap();
         assert_eq!(&image.data[(15 * 40 + 20) * 4..][..4], [0, 0, 255, 255]);
+    }
+
+    #[test]
+    fn the_glass_settings_of_the_environment_reach_the_project() {
+        // As LJOS_LIQUID_GLASS=1 LJOS_GLASS_TINT=0.25 say them (the reader
+        // is HostPrefs::from_environment, the shell's).
+        let said = HostPrefs::from_lookup(|name| match name {
+            "LJOS_LIQUID_GLASS" => Some("1".to_owned()),
+            "LJOS_GLASS_TINT" => Some("0.25".to_owned()),
+            _ => None,
+        });
+        let dir = project(&[(
+            "Main.qml",
+            "import QtQuick\nRectangle { width: 40; height: 30\n  color: Qt.styleHints.liquidGlass && Qt.styleHints.glassTint === 0.25 ? \"blue\" : \"red\"\n}\n",
+        )]);
+        let out = dir.path().join("out.png");
+        let r = Render {
+            dir: dir.path().to_owned(),
+            entry: "Main.qml".to_owned(),
+            size: Some((40, 30)),
+            scale: 1.0,
+            settle: 0,
+            out: out.clone(),
+            example: None,
+            now: None,
+            system_fonts: false,
+            network: false,
+            theme: None,
+            compat: Compat::Keep,
+            language: None,
+            fake_media: Default::default(),
+            without_window_colour: false,
+            color_scheme: None,
+        };
+        r.render_under(&mut Notes::default(), said).unwrap();
+        let image = ljos_render::RgbaImage::from_png(&std::fs::read(&out).unwrap()).unwrap();
+        assert_eq!(&image.data[(15 * 40 + 20) * 4..][..4], [0, 0, 255, 255]);
+        // Saying nothing leaves the project's own defaults.
+        r.render_under(&mut Notes::default(), HostPrefs::default())
+            .unwrap();
+        let image = ljos_render::RgbaImage::from_png(&std::fs::read(&out).unwrap()).unwrap();
+        assert_eq!(&image.data[(15 * 40 + 20) * 4..][..4], [255, 0, 0, 255]);
+    }
+
+    /// The Liquid Glass kit's scenes (tools/liquid-glass-reference) compile
+    /// and render the way its run.sh renders them on the Mac: a copy of
+    /// scenes/ with the appearance and the tint written in, through
+    /// `--example liquid-glass-reference`. The kit is compiled nowhere else
+    /// on Linux, so a scene that stops compiling (#942 round 5: `along` in
+    /// Glass.ljos) is found here and not by the Mac's next round.
+    #[test]
+    fn the_liquid_glass_kits_scenes_compile() {
+        let kit = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tools/liquid-glass-reference");
+        let table: serde_json::Value =
+            serde_json::from_str(&std::fs::read_to_string(kit.join("scenes.json")).unwrap())
+                .unwrap();
+        let scenes: Vec<(String, String)> = table
+            .as_object()
+            .unwrap()
+            .iter()
+            .filter(|(name, _)| !name.starts_with('_'))
+            .map(|(name, scene)| (name.clone(), scene["entry"].as_str().unwrap().to_owned()))
+            .collect();
+        assert!(scenes.len() >= 9, "scenes.json lists {scenes:?}");
+        // run.sh's two edits per pass; each must still find its line.
+        for (dark, tint) in [(false, "0"), (true, "0.5")] {
+            let dir = tempfile::tempdir().unwrap();
+            for file in std::fs::read_dir(kit.join("scenes")).unwrap() {
+                let file = file.unwrap().path();
+                let mut text = std::fs::read_to_string(&file).unwrap();
+                if file.file_name().unwrap() == "Glass.ljos" {
+                    let line = "readonly property real tintAmount: tinted ? 1 : 0";
+                    assert!(
+                        text.contains(line),
+                        "Glass.ljos's tintAmount line moved; fix run.sh"
+                    );
+                    text =
+                        text.replace(line, &format!("readonly property real tintAmount: {tint}"));
+                    if dark {
+                        let line = "readonly property bool dark: false";
+                        assert!(
+                            text.contains(line),
+                            "Glass.ljos's dark line moved; fix run.sh"
+                        );
+                        text = text.replace(line, "readonly property bool dark: true");
+                    }
+                }
+                if dark {
+                    text = text.replace("MacOSTheme.dark = false", "MacOSTheme.dark = true");
+                }
+                std::fs::write(dir.path().join(file.file_name().unwrap()), text).unwrap();
+            }
+            for (name, entry) in &scenes {
+                let r = Render {
+                    dir: dir.path().to_owned(),
+                    entry: entry.clone(),
+                    size: Some((100, 75)),
+                    scale: 1.0,
+                    settle: 0,
+                    out: dir.path().join(format!("{name}.png")),
+                    example: Some("liquid-glass-reference".to_owned()),
+                    now: None,
+                    system_fonts: false,
+                    network: false,
+                    theme: None,
+                    compat: Compat::Keep,
+                    language: None,
+                    fake_media: Default::default(),
+                    without_window_colour: false,
+                    color_scheme: None,
+                };
+                let mut notes = Notes::default();
+                let result = r.render_under(&mut notes, HostPrefs::default());
+                assert!(
+                    result.is_ok() && notes.entry_compiles && notes.compile_errors.is_empty(),
+                    "{name} (dark {dark}, tint {tint}): {result:?}, {:#}",
+                    notes.json()
+                );
+            }
+        }
+    }
+
+    /// A scene whose colour says whether its socket was refused as having
+    /// no network, and a listener it connects to.
+    fn socket_project() -> (tempfile::TempDir, std::net::TcpListener) {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        listener.set_nonblocking(true).unwrap();
+        let url = format!("ws://{}/", listener.local_addr().unwrap());
+        let dir = project(&[(
+            "Main.qml",
+            &format!(
+                "import QtQuick\nimport QtWebSockets\nRectangle {{ id: root; width: 40; height: 30; color: \"red\"\n  WebSocket {{ url: \"{url}\"; active: true\n    onErrorStringChanged: if (errorString.indexOf(\"no network\") >= 0) root.color = \"#00ff00\" }}\n}}\n"
+            ),
+        )]);
+        (dir, listener)
+    }
+
+    #[test]
+    fn without_network_a_socket_fails_as_having_none_and_connects_nowhere() {
+        let (dir, listener) = socket_project();
+        let (result, _, out) = render_on(dir.path(), "Main.qml", false);
+        result.unwrap();
+        let image = ljos_render::RgbaImage::from_png(&std::fs::read(out).unwrap()).unwrap();
+        assert_eq!(&image.data[(15 * 40 + 20) * 4..][..4], [0, 255, 0, 255]);
+        assert_eq!(
+            listener.accept().map(|_| ()).map_err(|e| e.kind()),
+            Err(std::io::ErrorKind::WouldBlock),
+            "no connection should reach the listener"
+        );
+    }
+
+    #[test]
+    fn with_network_a_socket_connects() {
+        let (dir, listener) = socket_project();
+        let (result, _, out) = render_on(dir.path(), "Main.qml", true);
+        result.unwrap();
+        assert!(
+            listener.accept().is_ok(),
+            "the socket should reach the listener"
+        );
+        let image = ljos_render::RgbaImage::from_png(&std::fs::read(out).unwrap()).unwrap();
+        assert_eq!(&image.data[(15 * 40 + 20) * 4..][..4], [255, 0, 0, 255]);
     }
 
     #[test]
@@ -873,6 +1140,7 @@ mod tests {
             dir: dir.path().to_owned(),
             entry: "Main.qml".to_owned(),
             size: Some((40, 30)),
+            scale: 1.0,
             settle: 100,
             out: out.clone(),
             example: None,
@@ -880,6 +1148,7 @@ mod tests {
             system_fonts: false,
             network: false,
             without_window_colour: false,
+            color_scheme: None,
             theme: None,
             compat: Compat::Keep,
             language: None,
@@ -902,6 +1171,7 @@ mod tests {
             dir: dir.path().to_owned(),
             entry: "Main.qml".to_owned(),
             size: Some((40, 30)),
+            scale: 1.0,
             settle: 100,
             out: out.clone(),
             example: Some("no-such-example".to_owned()),
@@ -909,6 +1179,7 @@ mod tests {
             system_fonts: false,
             network: false,
             without_window_colour: false,
+            color_scheme: None,
             theme: None,
             compat: Compat::Keep,
             language: None,

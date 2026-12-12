@@ -20,11 +20,10 @@ Pressing on the track or dragging the handle moves `value` to the pointer positi
 
 `ProgressBar` displays progress between `from` (`0`) and `to` (`1`). It starts with `indeterminate: false`, an implicit size of `200 × 6`, a `#e4e4e4` background, and `focusPolicy: 0` so it never takes keyboard focus. Its fill tracks `position` (filling from the right when mirrored), and setting `indeterminate: true` preserves its `value`.
 
-This example is Qt's QML: `Dial` has no home in Ljós's own controls yet. Write it as `Main.qml` and run `ljos check` on its directory:
-
-```qml
-import QtQuick
-import QtQuick.Controls.Basic
+```ljos
+import Ljos.Ui
+import Ljos.Layout
+import Ljos.Controls
 
 Column {
     padding: 12

@@ -3,6 +3,10 @@
 use std::{
     fs,
     path::{Path, PathBuf},
+    sync::{
+        Arc,
+        atomic::{AtomicUsize, Ordering},
+    },
 };
 
 use cucumber::{World as _, WriterExt as _, writer};
@@ -84,13 +88,32 @@ fn surface_of(tags: &[String], phone: bool) -> crate::backend::Surface {
     }
 }
 
+/// Writes how many scenarios the run started to the file `LJOS_BDD_RAN_FILE`
+/// names, when it names one: what `features:desktop` reads to fail a run
+/// whose selection kept no scenario.
+fn write_ran(ran: usize) {
+    let Some(path) = std::env::var_os(RAN_FILE_ENV) else {
+        return;
+    };
+    if let Err(why) = fs::write(&path, format!("{ran}\n")) {
+        panic!(
+            "{RAN_FILE_ENV}: cannot write {}: {why}",
+            Path::new(&path).display()
+        );
+    }
+}
+
+/// The variable naming the file [`run`] writes its count of started scenarios to.
+pub const RAN_FILE_ENV: &str = "LJOS_BDD_RAN_FILE";
+
 /// Run the ledger and return whether every selected scenario passed.
 ///
 /// Every scenario has a deadline (`LJOS_BDD_SCENARIO_DEADLINE`, see
 /// [`crate::watchdog`]); one that runs past it ends the process.
 ///
 /// # Panics
-/// When `LJOS_BDD_BACKEND` or `LJOS_BDD_SCENARIO_DEADLINE` is invalid or the report file cannot be created.
+/// When `LJOS_BDD_BACKEND` or `LJOS_BDD_SCENARIO_DEADLINE` is invalid, or the report file or
+/// the [`RAN_FILE_ENV`] file cannot be written.
 pub fn run() -> bool {
     let mode = BackendMode::from_env();
     // Without Ljós in the run, a scenario that Qt cannot see has nothing to run on.
@@ -154,6 +177,10 @@ pub fn run() -> bool {
     };
     let writer = console.tee::<LjosWorld, _>(junit_out).normalized();
     let hook = dog.clone();
+    // The scenarios that started, for LJOS_BDD_RAN_FILE: a filter that keeps
+    // none passes the run, which a task that exists to run some must not.
+    let ran = Arc::new(AtomicUsize::new(0));
+    let started = Arc::clone(&ran);
     let result = futures::executor::block_on(
         LjosWorld::cucumber::<PathBuf>()
             .with_parser(BacklogFilter::new(
@@ -165,6 +192,7 @@ pub fn run() -> bool {
             .max_concurrent_scenarios(1)
             .fail_on_skipped()
             .before(move |feature, rule, scenario, world| {
+                started.fetch_add(1, Ordering::Relaxed);
                 hook.scenario(feature, rule, scenario);
                 // The wait is the process's, not the scenario's: one at a
                 // time (above) keeps a scenario's wait its own.
@@ -207,6 +235,7 @@ pub fn run() -> bool {
     );
     ljos_webengine::shutdown();
     std::mem::forget(dog);
+    write_ran(ran.load(Ordering::Relaxed));
     use cucumber::writer::Stats as _;
     !result.execution_has_failed() && result.parsing_errors() == 0
 }

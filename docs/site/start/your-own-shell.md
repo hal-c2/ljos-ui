@@ -236,7 +236,7 @@ fn main() {
     let config = Location::AppConfig.writable(&PathEnv::for_process(), "Example", "Notes");
     let shell = file_url(&config.join("shell.ljos"));
     ljos::App::new("Notes")
-        .source(ljos::include_qml!("qml.pack"))
+        .source(ljos::include_qml!("ui.pack"))
         .run_with(move |setup| {
             setup
                 .engine()
@@ -272,7 +272,7 @@ fn main() {
     let out = PathBuf::from(std::env::var("OUT_DIR").unwrap());
     ljos::build::Options::new()
         .with_sources()
-        .compile_dirs(&[&dir.join("qml")], |_| {}, &out.join("qml.pack"))
+        .compile_dirs(&[&dir.join("ui")], |_| {}, &out.join("ui.pack"))
         .unwrap();
 }
 ```
@@ -287,7 +287,7 @@ use ljos::prelude::{Location, PathEnv};
 fn main() {
     let config = Location::AppConfig.writable(&PathEnv::for_process(), "Example", "Notes");
     ljos::App::new("Notes")
-        .source(ljos::include_qml!("qml.pack"))
+        .source(ljos::include_qml!("ui.pack"))
         .user_qml(ljos::UserQml::dir(config).on_fault(|fault| eprintln!("{fault}")))
         .root("Main")
         .run()

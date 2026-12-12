@@ -88,9 +88,22 @@ impl<U: Send + 'static> Attach<U> {
     pub fn pump(&self, app: &AndroidApp) {
         let pumping = Pumping::new(&self.requests, app.create_waker());
         let relay = self.relay.clone();
-        *lock(&FROM_JAVA) = Some(Box::new(move |event| {
-            let _ = relay.send(Arrival::Window(event));
-        }));
+        {
+            let mut to = lock(&FROM_JAVA);
+            *to = Some(Box::new(move |told| {
+                let _ = relay.send(match told {
+                    FromJava::Window(event) => Arrival::Window(event),
+                    FromJava::Link(url) => Arrival::OpenUrl(url),
+                });
+            }));
+            // Links the activity was opened at before this was there to
+            // take them, the one that started the process among them, in
+            // the order they came; under FROM_JAVA's lock, so a later one
+            // cannot overtake them.
+            for url in lock(&LINKS).drain(..) {
+                let _ = self.relay.send(Arrival::OpenUrl(url));
+            }
+        }
         // The activity may have told its insets before this was there to
         // take them; the last ones told stand until it tells others.
         if let Some(insets) = *lock(&INSETS) {
@@ -108,6 +121,7 @@ impl<U: Send + 'static> Attach<U> {
             writes: crate::relay::Writes::default(),
             handled: 0,
             method_holds: false,
+            focused: false,
         };
         while keeps_pumping(pump.destroyed, pump.closed, pump.finishing) {
             // Sleeps until the activity has something or a request wakes it.
@@ -156,7 +170,18 @@ impl<U: Send + 'static> Attach<U> {
 static FROM_JAVA: Mutex<Option<ToApplication>> = Mutex::new(None);
 
 /// What hands an event from the Java side to the application attached.
-type ToApplication = Box<dyn Fn(WindowEvent) + Send>;
+type ToApplication = Box<dyn Fn(FromJava) + Send>;
+
+/// What the Java side tells the application.
+enum FromJava {
+    Window(WindowEvent),
+    /// A link the activity was opened at.
+    Link(String),
+}
+
+/// Links the activity was opened at while no application was attached to
+/// take them, in order; the next to attach takes them.
+static LINKS: Mutex<Vec<String>> = Mutex::new(Vec::new());
 
 /// The insets the activity last told, whether or not an application was
 /// attached to take them.
@@ -168,7 +193,17 @@ fn from_java(event: WindowEvent) {
         *lock(&INSETS) = Some(insets);
     }
     if let Some(send) = &*lock(&FROM_JAVA) {
-        send(event);
+        send(FromJava::Window(event));
+    }
+}
+
+/// A link the activity was opened at, on its UI thread: to the application
+/// attached, else kept for the next to attach.
+fn link_from_java(url: String) {
+    let to = lock(&FROM_JAVA);
+    match &*to {
+        Some(send) => send(FromJava::Link(url)),
+        None => lock(&LINKS).push(url),
     }
 }
 
@@ -227,6 +262,24 @@ pub extern "system" fn Java_dev_ljos_LjosActivity_nativeClipboardChanged(
     from_java(WindowEvent::ClipboardChanged);
 }
 
+/// A link the activity was opened at: the VIEW intent that started it or,
+/// as it is `singleTask`, one it was handed while it ran.
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_dev_ljos_LjosActivity_nativeOpenedLink<'caller>(
+    mut unowned: jni::EnvUnowned<'caller>,
+    _class: jni::objects::JClass<'caller>,
+    url: jni::objects::JString<'caller>,
+) {
+    unowned
+        .with_env(|env| -> jni::errors::Result<()> {
+            if !url.is_null() {
+                link_from_java(url.try_to_string(env)?);
+            }
+            Ok(())
+        })
+        .resolve::<jni::errors::ThrowRuntimeExAndDefault>();
+}
+
 /// What of the window the system keeps, in physical pixels, from the
 /// activity's insets listener.
 #[unsafe(no_mangle)]
@@ -276,6 +329,9 @@ struct Pump<'a, U: Send + 'static> {
     /// Reading it then hands android-activity a null pointer, which a debug
     /// build's `slice::from_raw_parts` refuses with a panic.
     method_holds: bool,
+    /// The activity's window has the focus, which a pause and a resume
+    /// keep.
+    focused: bool,
 }
 
 impl<U: Send + 'static> Pump<'_, U> {
@@ -320,12 +376,20 @@ impl<U: Send + 'static> Pump<'_, U> {
                 self.send(Arrival::Window(WindowEvent::RedrawRequested));
             }
             MainEvent::GainedFocus => {
+                self.focused = true;
                 self.send(Arrival::Window(WindowEvent::Focus(true)));
                 self.send(Arrival::AppState(AppState::Active));
             }
             MainEvent::LostFocus => {
+                self.focused = false;
                 self.send(Arrival::Window(WindowEvent::Focus(false)));
                 self.send(Arrival::AppState(AppState::Inactive));
+            }
+            // A new intent for the activity on screen (a link) pauses and
+            // resumes it with its window's focus kept: no focus is gained
+            // again to make it active.
+            MainEvent::Resume { .. } if self.focused => {
+                self.send(Arrival::AppState(AppState::Active));
             }
             MainEvent::Start | MainEvent::Resume { .. } | MainEvent::Pause => {
                 self.send(Arrival::AppState(AppState::Inactive));

@@ -76,6 +76,10 @@ fn engine() -> Engine {
     let engine = Engine::new();
     ljos_quick::register(&engine);
     ljos_controls::register(&engine);
+    // The platform styles (`Ljos.Controls.macOS` and the rest), which `run`
+    // and `render` register: without them a `.ljos` file that imports one
+    // compiles against nothing in `ljos run`.
+    ljos_styles::register(&engine);
     ljos_media::register(&engine);
     // What `render::register_modules` gives `run`, `render` and `test`.
     ljos_localstorage::register(&engine);
@@ -87,6 +91,7 @@ fn engine() -> Engine {
     ljos_timeline::register(&engine);
     ljos_folderlistmodel::register(&engine);
     ljos_positioning::register(&engine);
+    ljos_websockets::register(&engine);
     ljos_test::qttest::register(&engine);
     // Opt-in for the program (the `webrtc` feature), described all the same.
     ljos_webrtc::register(&engine);
@@ -182,14 +187,21 @@ impl<'a> Types<'a> {
                     Id::File(key) => format!("{key}.qml"),
                     Id::Native(_) => format!("{module}.{name}"),
                 };
-                homes.insert(
-                    registered.id.clone(),
-                    Home {
-                        module,
-                        name: name.clone(),
-                        class,
-                    },
-                );
+                let home = Home {
+                    module,
+                    name: name.clone(),
+                    class,
+                };
+                // A type a module exports under another name
+                // (`Ljos.Controls`' `AbstractControl`) is at home under its
+                // own, wherever that module sorts.
+                let alias =
+                    matches!(registered.id, Id::Native(_)) && *name != *registered.meta.name;
+                if alias {
+                    homes.entry(registered.id.clone()).or_insert(home);
+                } else {
+                    homes.insert(registered.id.clone(), home);
+                }
             }
         }
         Types {
@@ -504,7 +516,19 @@ impl<'a, 'c> Module<'a, 'c> {
             })
             .collect();
         let faced = meta.face_of();
-        for (at, property) in meta.own_properties().iter().enumerate() {
+        // An object property a base declares and this type narrows
+        // (`object_inherited`) is said again, with the class it holds here.
+        let narrowed = match (faced, meta.base.as_ref()) {
+            (None, Some(base)) => meta.properties[..meta.property_offset as usize]
+                .iter()
+                .zip(base.properties.iter())
+                .filter(|(here, there)| here.ty != there.ty)
+                .map(|(here, _)| (None, here))
+                .collect(),
+            _ => Vec::new(),
+        };
+        let own = meta.own_properties().iter().enumerate();
+        for (at, property) in narrowed.into_iter().chain(own.map(|(at, p)| (Some(at), p))) {
             // `fault.kind` is a property of what `fault` is.
             if let PropertyAccess::Group { meta: group, .. } = &property.access {
                 let _ = self.link(&MetaRef::from(*group));
@@ -555,7 +579,8 @@ impl<'a, 'c> Module<'a, 'c> {
             // A face's own members are the faced type's, at its indices:
             // what lowers a file written for that type renames this one.
             if let Some(old) = faced
-                .and_then(|of| of.properties.get(meta.property_offset as usize + at))
+                .zip(at)
+                .and_then(|(of, at)| of.properties.get(meta.property_offset as usize + at))
                 .map(|old| &old.name)
                 .filter(|old| **old != property.name)
             {
@@ -835,7 +860,9 @@ fn the_compiler_sees_every_member_the_types_declare() {
                 // is there is Qt's to say.
                 continue;
             }
-            assert_eq!(oracle.name(ty), name, "{what}");
+            // A name registered for another type (`AbstractControl` for
+            // `Control`) gives the type its home names.
+            assert_eq!(oracle.name(ty), home.name, "{what}");
             assert_eq!(
                 oracle.module(ty).as_deref(),
                 Some(home.module.as_str()),
@@ -1166,7 +1193,9 @@ fn what_qt_says_of_a_type_ljos_has() {
         }
         // Which of the names Ljós has an import of the module gives.
         for name in &every_name {
-            let in_qt = oracle.module_type(uri, name).is_some();
+            // A type only Ljós has is read from its own table beside
+            // Qt's (`QtQuick.Effects.BackdropEffect`): not Qt's.
+            let in_qt = oracle.module_type(uri, name).is_some_and(|ty| !ty.0.is_own);
             let in_ljos = types.visible(uri, name).is_some();
             if in_qt && !in_ljos {
                 differences.push((
@@ -1178,9 +1207,9 @@ fn what_qt_says_of_a_type_ljos_has() {
             }
         }
         for (name, registered) in registered {
-            let Some(ty) = oracle.module_type(uri, name) else {
-                // A type of Ljós's own in a module of Qt's: there only
-                // without Qt's table.
+            let Some(ty) = oracle.module_type(uri, name).filter(|ty| !ty.0.is_own) else {
+                // A type of Ljós's own in a module of Qt's: Qt's table has
+                // nothing of it.
                 differences.push((
                     format!("{uri}: {name}"),
                     "no type of Qt's module".to_owned(),
@@ -1523,6 +1552,26 @@ const NOT_YET: &[(&str, &str)] = &[
         "QtQuick.Controls.Fusion.impl.TextFieldBackground",
         "described by nothing in Qt's table, which so gives it no default property",
     ),
+    // So with the parts of Qt's Material that are files to Qt: the table
+    // names them and says nothing of them. Built on Item from their files,
+    // they take children into `data` on qml6 as here, so it is the table
+    // that says too little. It closes when Qt's table describes them.
+    (
+        "QtQuick.Controls.Material.impl.CheckIndicator",
+        "described by nothing in Qt's table, which so gives it no default property; an Item's `data` here, as its file is; closes when Qt's table describes it",
+    ),
+    (
+        "QtQuick.Controls.Material.impl.RadioIndicator",
+        "described by nothing in Qt's table, which so gives it no default property; an Item's `data` here, as its file is; closes when Qt's table describes it",
+    ),
+    (
+        "QtQuick.Controls.Material.impl.SliderHandle",
+        "described by nothing in Qt's table, which so gives it no default property; an Item's `data` here, as its file is; closes when Qt's table describes it",
+    ),
+    (
+        "QtQuick.Controls.Material.impl.SwitchIndicator",
+        "described by nothing in Qt's table, which so gives it no default property; an Item's `data` here, as its file is; closes when Qt's table describes it",
+    ),
     (
         "QtQuick.Controls.Fusion.impl: BusyIndicatorImpl",
         "a part of Qt's Fusion; Ljós's Fusion draws its ring in BusyIndicator itself, and has the name in QtQuick.Controls.Basic.impl alone",
@@ -1732,6 +1781,14 @@ const NOT_YET: &[(&str, &str)] = &[
     (
         "QtQuick3D: RuntimeLoader",
         "Qt's is in QtQuick3D.AssetUtils, which stands in here; Ljós builds it in QtQuick3D",
+    ),
+    (
+        "QtQuick.Effects: BackdropEffect",
+        "Ljós's own, the item that blurs and tints what is behind it (Liquid Glass, Acrylic); Qt's QtQuick.Effects has no such type",
+    ),
+    (
+        "QtQuick.Effects: BackdropGroup",
+        "Ljós's own, which lets the BackdropEffects in it share one capture; Qt's QtQuick.Effects has no such type",
     ),
 ];
 

@@ -8,7 +8,8 @@ pragma Scripts: JavaScript
 import Ljos.Ui
 import Ljos.Core
 import QtQuick.Templates as T
-import QtQuick.Controls.Material.impl
+import Ljos.Controls.Material.impl
+import Ljos.Controls.Material
 
 T.ToolTip {
     id: control
@@ -22,11 +23,11 @@ T.ToolTip {
                              contentHeight + topPadding + bottomPadding)
 
     margins: 6
-    topPadding: MaterialTheme.spacingSmall
-    bottomPadding: MaterialTheme.spacingSmall
-    leftPadding: MaterialTheme.spacing
-    rightPadding: MaterialTheme.spacing
-    font.pixelSize: MaterialTheme.bodySmall
+    topPadding: control.Material.scheme.spacingSmall
+    bottomPadding: control.Material.scheme.spacingSmall
+    leftPadding: control.Material.scheme.spacing
+    rightPadding: control.Material.scheme.spacing
+    font.pixelSize: control.Material.scheme.bodySmall
 
     enter: Transition {
         NumberAnimation {
@@ -41,7 +42,7 @@ T.ToolTip {
             text: control.text
             font: control.font
             wrap: Text.Wrap
-            color: MaterialTheme.inverseOnSurface
+            color: control.Material.scheme.inverseOnSurface
             verticalAlignment: Text.AlignVCenter
         }
     }
@@ -49,8 +50,8 @@ T.ToolTip {
     background: Component {
         Rectangle {
             implicitHeight: 24
-            radius: MaterialTheme.shapeExtraSmall
-            fill: MaterialTheme.inverseSurface
+            radius: control.Material.scheme.shapeExtraSmall
+            fill: control.Material.scheme.inverseSurface
         }
     }
 }

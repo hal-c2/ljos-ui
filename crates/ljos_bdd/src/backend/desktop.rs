@@ -36,6 +36,7 @@ use super::{
     A11yNode, Backend, BackendError, Files, Input, LogEntry, LogLevel, Platform, PointerStep,
     Probes, QmlFile, Reload, Result, Tooling,
 };
+use crate::wake_cause::{self, BusWatch, Mark};
 
 /// Names the file with the sandbox's sockets; set when one runs.
 pub const ENV: &str = "LJOS_BDD_DESKTOP";
@@ -116,6 +117,14 @@ pub struct DesktopBackend {
     /// Each of the application's threads by id, with its name and the
     /// times it had been woken when counting began.
     wakes_from: Option<BTreeMap<u32, (String, u64)>>,
+    /// What the sandbox's session bus says, watched from before the
+    /// application connected, and where it was when counting began.
+    bus: Option<BusWatch>,
+    bus_from: Option<Mark>,
+    /// The accessibility bus (AT-SPI) the session bus names, watched as
+    /// it is, or why it is not.
+    a11y_bus: Option<std::result::Result<BusWatch, String>>,
+    a11y_from: Option<Mark>,
     /// How many times the window was put out of sight: each time goes to a
     /// workspace of its own, since coming back shows the one before.
     out_of_sight: u32,
@@ -142,9 +151,14 @@ pub struct DesktopBackend {
     watch: bool,
     /// What turns the application's calls away, held or let go since.
     turning_away: Option<crate::author::rate::Refusals>,
+    /// What answers some of the application's calls without a field.
+    leaving_out: Option<crate::author::rate::LeftOut>,
     /// What `ljos run` is told its scripts may read and write, as its
     /// `--allow-read=` and `--allow-write=` arguments.
     allowed: Vec<String>,
+    /// The sandbox's X server, on which the scenario announces what a
+    /// compositing manager draws.
+    compositing: Option<Compositing>,
 }
 
 impl Drop for DesktopBackend {
@@ -270,10 +284,15 @@ impl DesktopBackend {
         self.seen = Seen::default();
         self.passes_from = None;
         self.wakes_from = None;
+        self.bus = None;
+        self.bus_from = None;
+        self.a11y_bus = None;
+        self.a11y_from = None;
         self.work_from.clear();
         self.observer = None;
         self.running = None;
         self.turning_away = None;
+        self.leaving_out = None;
         self.other = None;
         let sandbox = match &self.sandbox {
             Some(s) => s,
@@ -311,6 +330,23 @@ impl DesktopBackend {
             .stderr(std::fs::File::create(
                 crate::runner::target_dir().join("features/desktop.log"),
             )?);
+        // Watched before the application connects, so that each rule it
+        // asks the bus for is seen. A bus that cannot be watched leaves a
+        // failed check without the bus's side of why.
+        self.bus = sandbox
+            .env
+            .get("DBUS_SESSION_BUS_ADDRESS")
+            .and_then(|address| BusWatch::start(address).ok());
+        // The accessibility bus a toolkit finds through the session bus,
+        // watched the same way: a burst on it would otherwise go unnamed.
+        self.a11y_bus = Some(
+            sandbox
+                .env
+                .get("DBUS_SESSION_BUS_ADDRESS")
+                .ok_or_else(|| "the sandbox names no session bus".to_owned())
+                .and_then(|session| wake_cause::a11y_bus_address(session))
+                .and_then(|address| BusWatch::start(&address)),
+        );
         // Killed on every way out, until the backend holds it.
         let mut app = Reaped::spawn(&mut command)?;
         let pid = app.id();
@@ -941,6 +977,23 @@ impl Reload for DesktopBackend {
     }
 }
 
+impl DesktopBackend {
+    /// What the accessibility bus sent process `pid` since the wakes were
+    /// counted.
+    fn a11y_sent(&self, pid: u32) -> std::result::Result<Vec<wake_cause::Sent>, String> {
+        match (&self.a11y_bus, self.a11y_from) {
+            (Some(Ok(bus)), Some(since)) => bus.sent_to(pid, since),
+            (Some(Ok(_)), None) => Err("the wakes were not being counted".to_owned()),
+            (Some(Err(why)), _) => Err(format!("the accessibility bus is not watched: {why}")),
+            (None, _) => Err("the accessibility bus is not watched".to_owned()),
+        }
+    }
+
+    fn a11y_said(&self, pid: u32) -> String {
+        wake_cause::said_sent_on("accessibility bus", &self.a11y_sent(pid))
+    }
+}
+
 impl Probes for DesktopBackend {
     fn draw_on_processor(&mut self) -> Result<()> {
         self.env.push(("LJOS_PAINTER".to_owned(), "cpu".to_owned()));
@@ -967,6 +1020,20 @@ impl Probes for DesktopBackend {
     fn be_x11_client(&mut self) -> Result<()> {
         self.x11 = true;
         Ok(())
+    }
+
+    fn announce_kde_blur(&mut self, on: bool) -> Result<()> {
+        if self.compositing.is_none() {
+            let sandbox = match &self.sandbox {
+                Some(sandbox) => sandbox,
+                None => self.sandbox.insert(Sandbox::from_env()?),
+            };
+            let display = sandbox.env.get("DISPLAY").ok_or_else(|| {
+                BackendError::Failed("the sandbox does not say its DISPLAY".into())
+            })?;
+            self.compositing = Some(Compositing::connect(display)?);
+        }
+        self.compositing.as_mut().expect("made above").announce(on)
     }
 
     fn let_shell_choose_painter(&mut self) -> Result<()> {
@@ -1039,8 +1106,45 @@ impl Probes for DesktopBackend {
 
     fn count_wakes(&mut self) -> Result<()> {
         let pid = self.running()?.app.id();
+        self.bus_from = self.bus.as_ref().map(BusWatch::mark);
+        self.a11y_from = match &self.a11y_bus {
+            Some(Ok(bus)) => Some(bus.mark()),
+            _ => None,
+        };
         self.wakes_from = Some(thread_wakes(pid)?);
         Ok(())
+    }
+
+    fn bus_asked(&mut self) -> Result<Vec<wake_cause::Asked>> {
+        let pid = self.running()?.app.id();
+        self.bus
+            .as_ref()
+            .ok_or_else(|| BackendError::Failed("the session bus is not watched".into()))?
+            .asked_by(pid)
+            .map_err(BackendError::Failed)
+    }
+
+    fn wakes_explained(&mut self, skip: &dyn Fn(&str) -> bool) -> Result<String> {
+        let pid = self.running()?.app.id();
+        let from = self
+            .wakes_from
+            .as_ref()
+            .ok_or_else(|| BackendError::Failed("the wakes were not being counted".into()))?;
+        let now = thread_wakes(pid)?;
+        let mut said = wake_cause::threads_woke(pid, from, &now, |tid, name| {
+            tid == pid || name == "ljos-mcp" || skip(name)
+        });
+        said.push(match (&self.bus, self.bus_from) {
+            (Some(bus), Some(since)) => wake_cause::said_sent(&bus.sent_to(pid, since)),
+            _ => "the session bus was not watched".to_owned(),
+        });
+        said.push(self.a11y_said(pid));
+        Ok(said.join("; "))
+    }
+
+    fn a11y_bus_sent(&mut self) -> Result<Vec<wake_cause::Sent>> {
+        let pid = self.running()?.app.id();
+        self.a11y_sent(pid).map_err(BackendError::Failed)
     }
 
     fn wakes_counted(&mut self) -> Result<Vec<(String, u64)>> {
@@ -1210,6 +1314,17 @@ impl Probes for DesktopBackend {
             .map_err(BackendError::Failed)
     }
 
+    fn leave_out(&mut self, tool: &str, field: &str) -> Result<()> {
+        let file = self.token_file()?;
+        // The last one gives the file back before this one reads it.
+        self.leaving_out = None;
+        self.leaving_out = Some(
+            crate::author::rate::LeftOut::start(&file, tool, field)
+                .map_err(BackendError::Failed)?,
+        );
+        Ok(())
+    }
+
     fn turn_every_call_away(&mut self) -> Result<()> {
         let file = self.token_file()?;
         // The last one gives the file back before this one reads it.
@@ -1300,5 +1415,106 @@ impl Tooling for DesktopBackend {
 
     fn inspector_seen(&mut self) -> Result<Seen> {
         Ok(self.seen.clone())
+    }
+}
+
+/// The scenario's part of a compositing manager on the sandbox's X server:
+/// it announces KDE's blur as KDE's compositor does while its effect is
+/// on, with a property of the blur's name on the root window. What it
+/// announced is taken back when the scenario ends, since the next one
+/// shares the server.
+struct Compositing {
+    conn: x11rb::rust_connection::RustConnection,
+    root: x11rb::protocol::xproto::Window,
+    blur: x11rb::protocol::xproto::Atom,
+    announced: bool,
+}
+
+impl std::fmt::Debug for Compositing {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Compositing")
+            .field("announced", &self.announced)
+            .finish_non_exhaustive()
+    }
+}
+
+fn x11<T, E: std::fmt::Display>(r: std::result::Result<T, E>) -> Result<T> {
+    r.map_err(|e| BackendError::Failed(format!("the sandbox's X server: {e}")))
+}
+
+impl Compositing {
+    fn connect(display: &str) -> Result<Self> {
+        use x11rb::connection::Connection as _;
+        use x11rb::protocol::xproto::{ConnectionExt as _, CreateWindowAux, WindowClass};
+
+        let (conn, screen) = x11(x11rb::connect(Some(display)))?;
+        let root = conn
+            .setup()
+            .roots
+            .get(screen)
+            .ok_or_else(|| BackendError::Failed("the X server has no such screen".into()))?
+            .root;
+        let blur =
+            x11(x11(conn.intern_atom(false, b"_KDE_NET_WM_BLUR_BEHIND_REGION"))?.reply())?.atom;
+        let manager_name = format!("_NET_WM_CM_S{screen}");
+        let manager = x11(x11(conn.intern_atom(false, manager_name.as_bytes()))?.reply())?.atom;
+        // The sandbox's window manager for XWayland composites and says
+        // so; a server where nobody does gets this connection as its
+        // compositing manager, for as long as the scenario runs.
+        let owner = x11(x11(conn.get_selection_owner(manager))?.reply())?.owner;
+        if owner == x11rb::NONE {
+            let window = x11(conn.generate_id())?;
+            x11(conn.create_window(
+                0,
+                window,
+                root,
+                0,
+                0,
+                1,
+                1,
+                0,
+                WindowClass::INPUT_ONLY,
+                0,
+                &CreateWindowAux::new(),
+            ))?;
+            x11(conn.set_selection_owner(window, manager, x11rb::CURRENT_TIME))?;
+        }
+        Ok(Self {
+            conn,
+            root,
+            blur,
+            announced: false,
+        })
+    }
+
+    fn announce(&mut self, on: bool) -> Result<()> {
+        use x11rb::protocol::xproto::{ConnectionExt as _, PropMode};
+        use x11rb::wrapper::ConnectionExt as _;
+
+        if on {
+            x11(self.conn.change_property8(
+                PropMode::REPLACE,
+                self.root,
+                self.blur,
+                self.blur,
+                &[0],
+            ))?;
+        } else {
+            x11(self.conn.delete_property(self.root, self.blur))?;
+        }
+        self.announced = on;
+        // A reply says the server has done what was asked before it.
+        x11(x11(self.conn.get_input_focus())?.reply())?;
+        Ok(())
+    }
+}
+
+impl Drop for Compositing {
+    fn drop(&mut self) {
+        if self.announced
+            && let Err(err) = self.announce(false)
+        {
+            eprintln!("[desktop] KDE's blur is still announced: {err}");
+        }
     }
 }

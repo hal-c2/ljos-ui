@@ -1,5 +1,7 @@
 # Sources:
-#   docs/DIALECT.md (§4.4: TypeScript modules; §4.21: compiled away; §5.1: ts-lts-syntax, module-clash, lts-export-type)
+#   https://tc39.es/ecma262/#sec-string.prototype.normalize
+#   docs/DIALECT.md (§4.4: TypeScript modules; §4.21: compiled away; §4.27: a script's Object; §5.1: ts-lts-syntax, module-clash, lts-export-type)
+#   https://tc39.es/ecma262/#sec-properties-of-the-object-constructor
 #   https://github.com/tc39/proposal-pattern-matching
 #   https://github.com/tc39/proposal-pipeline-operator
 # Qt imports only JavaScript: `.lts` and `.ts` modules are Ljós's own, so there is nothing to compare with.
@@ -367,6 +369,208 @@ Feature: `.lts` modules hold the new syntax, and `.ts` modules stay TypeScript
       ljos: 1 errors
       """
 
+  # docs/DIALECT.md §4.27: a script's `Object` is ECMAScript's, in a module as in a `.ljos` file's
+  # script. `Object.keys(o)` is `string[]` and `Object.values(row)` holds what the row's fields do, as
+  # TypeScript's lib types them.
+  Scenario: Object's static functions are in scope in an `.lts` module, with their types
+    Given the file "rows.lts":
+      """ts
+      export function names(row: { a: number; b: number }): string[] {
+        return Object.keys(row)
+      }
+      export function sizes(row: { a: number; b: number }): number[] {
+        return Object.values(row)
+      }
+      export function same(a: number, b: number): boolean {
+        return Object.is(a, b)
+      }
+      export function wrong(row: { a: number }): string[] {
+        return Object.values(row)
+      }
+      """
+    And the file "Rows.ljos":
+      """ljos
+      import Ljos.Ui
+      import "rows.lts" as Rows
+      Item {
+        property int n: Rows.names({ a: 1, b: 2 }).length
+      }
+      """
+    And the file "tsconfig.json":
+      """json
+      { "extends": "./.ljos/tsconfig.base.json" }
+      """
+    When the files are checked
+    Then the check reports:
+      """
+      rows.lts:11:16: error: this function returns a string[]; this gives it a number[] [ts-assign-type]
+      2 files, 1 errors, 0 warnings
+      ljos: 1 errors
+      """
+
+  Scenario: An `.lts` module's Object.keys and Object.values run
+    Given the file "rows.lts":
+      """ts
+      export function count(row: { a: number; b: number }): number {
+        return Object.keys(row).length + Object.values(row).reduce((sum, v) => sum + v, 0)
+      }
+      """
+    And the QML:
+      """ljos
+      import Ljos.Ui
+      import "rows.lts" as Rows
+      Item {
+        objectName: "root"
+        property real n: Rows.count({ a: 3, b: 4 })
+      }
+      """
+    Then the property "n" of "root" is 9
+
+  # §4.27: `Object.entries(o)` is an array of pairs, let by until the checker has tuples;
+  # `Object.freeze(x)` is `x` read-only, as lib's `Readonly<T>` is; `Object.assign(t, …)` is its
+  # target, which it writes, so a frozen target is ts-readonly.
+  Scenario: Object.entries, Object.freeze and Object.assign have their types in an `.lts` module
+    Given the file "rows.lts":
+      """ts
+      export function count(row: { a: number; b: number }): number {
+        let n = 0
+        for (const [k, v] of Object.entries(row)) {
+          n += k.length + v
+        }
+        return n
+      }
+      export function frozen(row: { a: number }): number {
+        const kept = Object.freeze(row)
+        kept.a = 2
+        return kept.a
+      }
+      export function frozenList(xs: number[]): void {
+        const kept = Object.freeze(xs)
+        kept[0] = 1
+      }
+      export function merged(row: { a: number }): { a: number } {
+        return Object.assign(row, { a: 2 })
+      }
+      export function mergedWrong(row: { a: number }): string {
+        return Object.assign(row, { a: 2 })
+      }
+      export function mergeFrozen(row: { a: number }): void {
+        Object.assign(Object.freeze(row), { a: 2 })
+      }
+      """
+    And the file "Rows.ljos":
+      """ljos
+      import Ljos.Ui
+      import "rows.lts" as Rows
+      Item {
+        property real n: Rows.count({ a: 1, b: 2 })
+      }
+      """
+    And the file "tsconfig.json":
+      """json
+      { "extends": "./.ljos/tsconfig.base.json" }
+      """
+    When the files are checked
+    Then the check reports:
+      """
+      rows.lts:10:14: error: `a` is readonly: build a new object with the value it should have [ts-readonly]
+      rows.lts:15:9: error: `kept` is a readonly number[]: build a new array rather than change it [ts-readonly]
+      rows.lts:21:16: error: this function returns a string; this gives it an object [ts-assign-type]
+      rows.lts:24:23: error: `Object.assign` writes `a` of `Object.freeze(row)`, which is readonly: build a new object rather than change it [ts-readonly]
+      2 files, 4 errors, 0 warnings
+      ljos: 4 errors
+      """
+
+  # Object.assign writes only the fields its sources give: a target with a readonly field is
+  # ts-readonly only where a source writes that field.
+  Scenario: Object.assign on a partly readonly target is reported only for the readonly fields it writes
+    Given the file "rows.lts":
+      """ts
+      export function mutable(row: { readonly a: number; b: number }): void {
+        Object.assign(row, { b: 1 })
+      }
+      export function both(row: { readonly a: number; b: number }): void {
+        Object.assign(row, { b: 1 }, { a: 2 })
+      }
+      """
+    And the file "Rows.ljos":
+      """ljos
+      import Ljos.Ui
+      import "rows.lts" as Rows
+      Item {
+        Component.onCompleted: Rows.mutable({ a: 1, b: 2 })
+      }
+      """
+    And the file "tsconfig.json":
+      """json
+      { "extends": "./.ljos/tsconfig.base.json" }
+      """
+    When the files are checked
+    Then the check reports:
+      """
+      rows.lts:5:23: error: `Object.assign` writes `a` of `row`, which is readonly: build a new object rather than change it [ts-readonly]
+      2 files, 1 errors, 0 warnings
+      ljos: 1 errors
+      """
+
+  # Object.assign's target is lib's `target: {}`, so a nullish one is reported; a frozen array is
+  # reported only when a source writes something to it.
+  Scenario: Object.assign needs an object to write, and a frozen array only a source that writes
+    Given the file "rows.lts":
+      """ts
+      export function nothing(): void {
+        Object.assign(undefined, { a: 1 })
+      }
+      export function empty(): void {
+        Object.assign(Object.freeze([1, 2]), {})
+      }
+      export function items(): void {
+        Object.assign(Object.freeze([1, 2]), [3])
+      }
+      """
+    And the file "Rows.ljos":
+      """ljos
+      import Ljos.Ui
+      import "rows.lts" as Rows
+      Item {
+        Component.onCompleted: Rows.empty()
+      }
+      """
+    And the file "tsconfig.json":
+      """json
+      { "extends": "./.ljos/tsconfig.base.json" }
+      """
+    When the files are checked
+    Then the check reports:
+      """
+      rows.lts:2:23: error: `target` is an unknown value that is not null or undefined; this gives it undefined [ts-assign-type]
+      rows.lts:8:23: error: `Object.assign` writes `Object.freeze([1, 2])`, which is a readonly number[]: build a new array rather than change it [ts-readonly]
+      2 files, 2 errors, 0 warnings
+      ljos: 2 errors
+      """
+
+  Scenario: An `.lts` module's Object.entries and Object.assign run
+    Given the file "rows.lts":
+      """ts
+      export function count(row: { a: number; b: number }): number {
+        let n = 0
+        for (const [k, v] of Object.entries(row)) {
+          n += k.length + v
+        }
+        return n + Object.assign(row, { a: 10 }).a
+      }
+      """
+    And the QML:
+      """ljos
+      import Ljos.Ui
+      import "rows.lts" as Rows
+      Item {
+        objectName: "root"
+        property real n: Rows.count({ a: 3, b: 4 })
+      }
+      """
+    Then the property "n" of "root" is 19
+
   # S7: the tsconfig that lets stock TypeScript resolve `.lts` imports.
   Scenario: A project with an `.lts` module and no tsconfig.json is told to get one
     Given the file "width.lts":
@@ -606,4 +810,156 @@ Feature: `.lts` modules hold the new syntax, and `.ts` modules stay TypeScript
     Then the check reports:
       """
       2 files, 0 errors, 0 warnings
+      """
+
+  # The directory checked is the project: every file below it is read, and
+  # nothing above it. A script past it is never loaded, so an import of one
+  # is an error, not a value of no type whose every use goes unchecked.
+  Scenario: A script imported from outside the checked directory is an error that names it
+    Given the file "shared/x.lts":
+      """ts
+      export function hello(): string { return "from outside" }
+      """
+    And the file "app/Main.ljos":
+      """ljos
+      import Ljos.Ui
+      import * as X from "../shared/x.lts"
+      Item { Text { text: X.nothing() } }
+      """
+    When the files in "app" are checked
+    Then the check reports:
+      """
+      Main.ljos:2:7: error: the script "../shared/x.lts" is unavailable: it is outside the project's directory, and only the files below that directory are read; move it in, or check and run the directory that holds both [script-unavailable]
+      1 files, 1 errors, 0 warnings
+      ljos: 1 errors
+      """
+
+  Scenario: A module that imports one from outside the checked directory is an error that names it
+    Given the file "b.lts":
+      """ts
+      export function b(): number { return 1 }
+      """
+    And the file "app/a.lts":
+      """ts
+      import { b } from "../b.lts"
+      export function a(): number { return b() }
+      """
+    When the files in "app" are checked
+    Then the check reports:
+      """
+      a.lts:1:25: error: the module "../b.lts" is unavailable: it is outside the project's directory, and only the files below that directory are read; move it in, or check and run the directory that holds both [script-unavailable]
+      a.lts:1:1: warning: no `tsconfig.json` extends `.ljos/tsconfig.base.json`, so stock TypeScript cannot resolve an import of `a.lts`; `ljos migrate` writes one [tsconfig-lts]
+      1 files, 1 errors, 1 warnings
+      ljos: 1 errors
+      """
+
+  Scenario: A script that imports one from outside the checked directory leaves its importer an error that names both
+    Given the file "b.lts":
+      """ts
+      export function b(): string { return "b" }
+      """
+    And the file "app/a.lts":
+      """ts
+      import { b } from "../b.lts"
+      export function a(): string { return b() }
+      """
+    And the file "app/Main.ljos":
+      """ljos
+      import Ljos.Ui
+      import * as A from "a.lts"
+      Item { Text { text: A.a() } }
+      """
+    When the files in "app" are checked
+    Then the check reports:
+      """
+      Main.ljos:2:7: error: the script "a.lts" is unavailable: "a.lts" imports "../b.lts", which is outside the project's directory, and only the files below that directory are read; move it in, or check and run the directory that holds both [script-unavailable]
+      a.lts:1:25: error: the module "../b.lts" is unavailable: it is outside the project's directory, and only the files below that directory are read; move it in, or check and run the directory that holds both [script-unavailable]
+      a.lts:1:1: warning: no `tsconfig.json` extends `.ljos/tsconfig.base.json`, so stock TypeScript cannot resolve an import of `a.lts`; `ljos migrate` writes one [tsconfig-lts]
+      2 files, 2 errors, 1 warnings
+      ljos: 2 errors
+      """
+
+  Scenario: A Worker's module outside the checked directory is an error that names it
+    Given the file "w.lts":
+      """ts
+      export function onMessage(n: number): number { return n }
+      """
+    And the file "app/Work.ljos":
+      """ljos
+      import Ljos.Ui
+      Item { Worker { module: "../w.lts" } }
+      """
+    When the files in "app" are checked
+    Then the check reports:
+      """
+      Work.ljos:2:31: error: the worker module "../w.lts" is unavailable: it is outside the project's directory, and only the files below that directory are read; move it in, or check and run the directory that holds both [worker-module]
+      1 files, 1 errors, 0 warnings
+      ljos: 1 errors
+      """
+
+  Scenario: The same script checked from the directory that holds both is read
+    Given the file "shared/x.lts":
+      """ts
+      export function hello(): string { return "from outside" }
+      """
+    And the file "app/Main.ljos":
+      """ljos
+      import Ljos.Ui
+      import * as X from "../shared/x.lts"
+      Item { Text { text: X.nothing() } }
+      """
+    When the files are checked
+    Then the check reports:
+      """
+      app/Main.ljos:3:29: error: `nothing` is not exported by shared/x.lts: it exports `hello` [unknown-member]
+      shared/x.lts:1:1: warning: no `tsconfig.json` extends `.ljos/tsconfig.base.json`, so stock TypeScript cannot resolve an import of `shared/x.lts`; `ljos migrate` writes one [tsconfig-lts]
+      2 files, 1 errors, 1 warnings
+      ljos: 1 errors
+      """
+
+  Scenario: A module folds accents away with normalize
+    Given the file "fold.lts":
+      """ts
+      export function fold(text: string): string {
+        return text.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase()
+      }
+      export function parts(text: string): number {
+        return text.normalize("NFD").length
+      }
+      export function composed(text: string): string {
+        return text.normalize()
+      }
+      """
+    And the QML:
+      """ljos
+      import Ljos.Ui
+      import * as Fold from "fold.lts"
+      Item {
+        objectName: "root"
+        property string folded: Fold.fold("Café")
+        property real parts: Fold.parts("é")
+        property bool same: Fold.composed("é") === "é"
+      }
+      """
+    Then the property "folded" of "root" is "cafe"
+    And the property "parts" of "root" is 2
+    And the property "same" of "root" is true
+
+  Scenario: normalize takes no form but the four Unicode names
+    Given the file "fold.lts":
+      """ts
+      export function fold(text: string): string {
+        return text.normalize("NFX")
+      }
+      export function folded(text: string): string {
+        return text.normalize("NFKD")
+      }
+      """
+    When the files are checked
+    Then the check reports:
+      """
+      fold.lts:2:31: error: `form` is `"NFC" | "NFD" | "NFKC" | "NFKD"`; this gives it `"NFX"` [ts-assign-type]
+      fold.lts:1:1: warning: no `tsconfig.json` extends `.ljos/tsconfig.base.json`, so stock TypeScript cannot resolve an import of `fold.lts`; `ljos migrate` writes one [tsconfig-lts]
+      1 files, 1 errors, 1 warnings
+      ljos: 1 errors
       """

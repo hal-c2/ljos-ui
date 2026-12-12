@@ -369,6 +369,16 @@ pub struct Declaration {
     /// What an alias is an alias of: the type of the object it names, as
     /// written, and the property of that object, where it names one.
     pub alias: Option<(Vec<String>, Vec<String>)>,
+    /// Where the first property along an alias's path is one the object
+    /// it names declares itself (`inner.parts` of `Item { id: inner;
+    /// property int parts }`), which its type as written does not have:
+    /// that property's type as written, and whether it is a list. The rest
+    /// of the path goes on from it.
+    pub alias_through: Option<(String, bool)>,
+    /// It is declared with a value: `property Item target: picker`. An
+    /// object property of a `.ljos` file declared without one may hold
+    /// none, and reads `undefined` (docs/DIALECT.md §4.23).
+    pub has_value: bool,
 }
 
 impl Project {
@@ -788,6 +798,7 @@ fn shape(summary: &mut Summary, inline: Option<&str>, root: &LjosObject<'_>) {
         .collect();
     shape.ids = names.ids;
     let typed = names.typed;
+    let own_properties = names.own_properties;
     for member in &root.members {
         match member {
             LjosMember::Property(property) => {
@@ -804,17 +815,19 @@ fn shape(summary: &mut Summary, inline: Option<&str>, root: &LjosObject<'_>) {
                     shape.default_component = Some(name.clone());
                 }
                 if let Some(type_name) = &property.type_name {
-                    let alias = match &property.value {
+                    let path = match &property.value {
                         Some(LjosBindingValue::Expression(expression))
                             if type_name.name.as_simple() == Some("alias") =>
                         {
-                            dotted(expression).and_then(|path| {
-                                let (id, rest) = path.split_first()?;
-                                Some((typed.get(id)?.clone(), rest.to_vec()))
-                            })
+                            dotted(expression)
                         }
                         _ => None,
                     };
+                    let path = path.as_deref().and_then(|path| path.split_first());
+                    let alias =
+                        path.and_then(|(id, rest)| Some((typed.get(id)?.clone(), rest.to_vec())));
+                    let alias_through = path
+                        .and_then(|(id, rest)| own_properties.get(id)?.get(rest.first()?).cloned());
                     shape.properties.insert(
                         name,
                         Declaration {
@@ -825,6 +838,8 @@ fn shape(summary: &mut Summary, inline: Option<&str>, root: &LjosObject<'_>) {
                             is_final: property.is_final
                                 && type_name.name.as_simple() != Some("alias"),
                             alias,
+                            alias_through,
+                            has_value: property.value.is_some(),
                         },
                     );
                 }
@@ -903,6 +918,9 @@ struct Names {
     ids: HashSet<String>,
     /// The type each id is the id of, as written.
     typed: HashMap<String, Vec<String>>,
+    /// The properties each id's object declares itself: their types as
+    /// written, and whether each is a list.
+    own_properties: HashMap<String, HashMap<String, (String, bool)>>,
     /// What any of its objects declares.
     declared: HashSet<String>,
     mentions: HashSet<String>,
@@ -941,6 +959,22 @@ impl Names {
                             .map(|part| (*part).to_string())
                             .collect(),
                     );
+                    let declares = object
+                        .members
+                        .iter()
+                        .filter_map(|member| match member {
+                            LjosMember::Property(LjosPropertyDeclaration {
+                                name,
+                                type_name: Some(type_name),
+                                ..
+                            }) => Some((
+                                name.name.to_string(),
+                                (type_name.name.to_string(), type_name.is_list),
+                            )),
+                            _ => None,
+                        })
+                        .collect();
+                    self.own_properties.insert(id.name.to_string(), declares);
                 }
                 LjosMember::Binding(LjosBinding { value, .. })
                 | LjosMember::Property(LjosPropertyDeclaration {

@@ -71,6 +71,42 @@ fn a_file_names_the_files_of_the_project_it_may_use() {
     }
 }
 
+/// `P.Card` of `import "Parts" as P` is `Parts/Card.qml`, not the
+/// `Card.qml` beside the file.
+#[test]
+fn a_type_of_a_directory_imported_as_a_namespace_is_that_directorys() {
+    let files = std::collections::BTreeMap::from([
+        (
+            "app/Main".to_string(),
+            // Kept: `Flipable` is not in Ljos.Ui.
+            alone("import QtQuick\nFlipable { Panel { } }\n"),
+        ),
+        (
+            "app/Panel".to_string(),
+            alone("import QtQuick\nimport \"Parts\" as P\nItem { P.Card { } }\n"),
+        ),
+        (
+            "app/Card".to_string(),
+            alone("import QtQuick\nRectangle { color: \"red\" }\n"),
+        ),
+        (
+            "app/Parts/Card".to_string(),
+            alone("import QtQuick\nRectangle { color: \"blue\" }\n"),
+        ),
+    ]);
+    let outcomes = group(&files);
+    assert!(
+        matches!(outcomes["app/Card"], Outcome::Lowered(_)),
+        "{:?}",
+        outcomes["app/Card"]
+    );
+    assert!(
+        matches!(outcomes["app/Parts/Card"], Outcome::Kept(_)),
+        "{:?}",
+        outcomes["app/Parts/Card"]
+    );
+}
+
 /// A kept file that sets `color` on a lowered `Button` would find a `fill`.
 #[test]
 fn a_kept_file_keeps_the_files_it_uses() {
@@ -603,7 +639,7 @@ fn a_module_the_project_does_not_have_as_files_keeps_the_file() {
     );
     assert_eq!(
         kept("import QtQuick\nimport Elsewhere\nItem { }\n").0,
-        "it imports `Elsewhere`, which is not lowered yet"
+        "it imports `Elsewhere`, a module of the program's own, not one of Qt's: neither a description of its types (`ljostypes.json`) nor the import path has it: the program's test writes one with `ljos::types::check_file`, run as `LJOS_TYPES=write cargo test --no-fail-fast`"
     );
     assert_eq!(
         kept("import QtQuick\nimport Gauges as G\nItem { G.Dial { } }\n").0,
@@ -666,6 +702,7 @@ fn the_files_a_module_import_brings_are_of_the_group() {
         references: references(main),
         uses: vec!["src/qml/Dial".to_string()],
         described: false,
+        ljos: false,
     };
     assert!(matches!(importer.outcome, Outcome::Kept(_)));
     let files = std::collections::BTreeMap::from([

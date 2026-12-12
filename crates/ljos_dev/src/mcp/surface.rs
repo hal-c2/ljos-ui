@@ -21,7 +21,8 @@ use ljos_runtime::UiHandle;
 use serde_json::{Value, json};
 use tokio::sync::oneshot;
 
-use super::args::{self, Act, INSTRUCTIONS, Kind, Resource, SERVER_NAME};
+use super::app::{self, AppOffer};
+use super::args::{self, Act, App, INSTRUCTIONS, Kind, Resource, SERVER_NAME};
 use super::holders::Holders;
 use super::observe::{Mailboxes, Owners};
 use super::redact::SharedMasks;
@@ -103,6 +104,9 @@ pub struct InspectorSurface {
     marker: Arc<OnceLock<TurnMarker>>,
     /// The secret book's masks, for the mailboxes told here.
     masks: Arc<SharedMasks>,
+    /// What the application offers agents itself, as the UI thread last
+    /// published it.
+    app: Arc<AppOffer>,
 }
 
 impl fmt::Debug for InspectorSurface {
@@ -163,11 +167,12 @@ impl InspectorSurface {
         changes: Arc<ChangeFeed>,
         marker: Arc<OnceLock<TurnMarker>>,
         masks: Arc<SharedMasks>,
+        app: Arc<AppOffer>,
     ) -> Self {
         let release = handle.clone();
         let holders = Holders::new(move |holder| release_holder(&release, holder));
         InspectorSurface {
-            registry: args::registry(),
+            registry: args::registry().with_app(app.tools.clone()),
             handle,
             snapshots: Arc::new(AtomicUsize::new(0)),
             timeout,
@@ -176,6 +181,7 @@ impl InspectorSurface {
             holders,
             marker,
             masks,
+            app,
         }
     }
 
@@ -292,6 +298,14 @@ impl InspectorSurface {
     /// go there. What it answers is capped by [`McpSurface::call_tool`].
     async fn run(&self, name: &str, ctx: &CallCtx, args: Value, per_copy: usize) -> Answer {
         if !args::TOOLS.contains(&name) {
+            if let Some(def) = self
+                .registry
+                .app_tools()
+                .into_iter()
+                .find(|d| d.name == name)
+            {
+                return self.run_app(def, ctx, args, per_copy).await;
+            }
             // Says which tools there are.
             return args::parse(name, Value::Null).map(|_| ToolReply::from(Value::Null));
         }
@@ -440,6 +454,32 @@ impl InspectorSurface {
         }
         Ok(reply)
     }
+
+    /// Calls a tool the application offers: allowed, then held to its
+    /// schema, then asked of the UI thread.
+    async fn run_app(
+        &self,
+        def: ljos_mcp_core::ToolDef,
+        ctx: &CallCtx,
+        args: Value,
+        per_copy: usize,
+    ) -> Answer {
+        let name = &*def.name;
+        if !ctx.caps.contains(Cap::App) {
+            return Err(refusal(&format!("tool `{name}`"), Cap::App, ctx.caps));
+        }
+        // A call with no arguments is a call with none of them.
+        let args = match args {
+            Value::Null => json!({}),
+            args => args,
+        };
+        app::check(&def, &args)?;
+        let call = App::Call {
+            tool: name.to_string(),
+            args: args.to_string(),
+        };
+        self.ask(Kind::App(call), per_copy, ctx).await
+    }
 }
 
 impl McpSurface for InspectorSurface {
@@ -473,23 +513,52 @@ impl McpSurface for InspectorSurface {
     }
 
     fn resources(&self, ctx: &CallCtx) -> Vec<ResourceDef> {
-        if !ctx.caps.contains(Cap::Inspect) {
-            return Vec::new();
-        }
-        Resource::ALL
-            .into_iter()
-            .map(|r| ResourceDef {
+        let mut resources = Vec::new();
+        if ctx.caps.contains(Cap::Inspect) {
+            resources.extend(Resource::ALL.into_iter().map(|r| ResourceDef {
                 uri: r.uri().to_string(),
                 name: r.name().to_string(),
                 description: r.description().to_string(),
-                mime_type: r.mime(),
-            })
-            .collect()
+                mime_type: r.mime().into(),
+            }));
+        }
+        if ctx.caps.contains(Cap::App) {
+            // The inspector's own URIs are its: one the application also
+            // offers is not listed twice.
+            resources.extend(
+                self.app
+                    .resources()
+                    .iter()
+                    .filter(|r| Resource::of(&r.uri).is_none())
+                    .cloned(),
+            );
+        }
+        resources
     }
 
     fn read_resource_async<'a>(&'a self, uri: &'a str, ctx: &'a CallCtx) -> ResourceFuture<'a> {
         Box::pin(async move {
             let Some(resource) = Resource::of(uri) else {
+                if let Some(def) = self.app.resource(uri) {
+                    if !ctx.caps.contains(Cap::App) {
+                        return Err(refusal(&format!("resource `{uri}`"), Cap::App, ctx.caps));
+                    }
+                    let reply = self
+                        .ask(
+                            Kind::App(App::Read {
+                                uri: uri.to_string(),
+                            }),
+                            ljos_mcp_core::DEFAULT_RESULT_BYTES / 2,
+                            ctx,
+                        )
+                        .await?
+                        .capped(ljos_mcp_core::DEFAULT_RESULT_BYTES / 2);
+                    return Ok(vec![ResourceContent {
+                        uri: uri.to_string(),
+                        mime_type: def.mime_type,
+                        text: reply.text.unwrap_or_default(),
+                    }]);
+                }
                 let all: Vec<&str> = Resource::ALL.into_iter().map(Resource::uri).collect();
                 return Err(SurfaceError::not_found(format!(
                     "no resource `{uri}`. This inspector has: {}",
@@ -515,7 +584,7 @@ impl McpSurface for InspectorSurface {
             };
             Ok(vec![ResourceContent {
                 uri: uri.to_string(),
-                mime_type: resource.mime(),
+                mime_type: resource.mime().into(),
                 text,
             }])
         })
@@ -556,6 +625,8 @@ fn release_holder(handle: &UiHandle<DevReq>, holder: String) {
 
 #[cfg(test)]
 mod tests {
+    use std::sync::atomic::AtomicBool;
+
     use ljos_runtime::{DrainBudget, SystemClock, UiInbox};
 
     use super::*;
@@ -582,17 +653,47 @@ mod tests {
 
     /// A worker's inbox, named after an owner whose name holds what a
     /// field hides, and the worker's thread: each test's own, as tests
-    /// share the mailboxes listed.
-    struct OwnedInbox(&'static str, &'static str);
+    /// share the mailboxes listed. It ends when its [`Worker`] does, as
+    /// a real worker's inbox ends when the worker does: a sample taken
+    /// at that moment may still hold the probe.
+    struct OwnedInbox {
+        name: &'static str,
+        thread: &'static str,
+        running: AtomicBool,
+    }
 
     impl ljos_runtime::observe::MailboxProbe for OwnedInbox {
         fn sample(self: Arc<Self>, _peek: usize) -> Option<ljos_runtime::observe::MailboxSample> {
-            Some(ljos_runtime::observe::MailboxSample {
-                name: self.0.to_owned().into(),
-                thread: Some(self.1.into()),
-                capacity: 4,
-                ..Default::default()
-            })
+            self.running
+                .load(Ordering::SeqCst)
+                .then(|| ljos_runtime::observe::MailboxSample {
+                    name: self.name.to_owned().into(),
+                    thread: Some(self.thread.into()),
+                    capacity: 4,
+                    ..Default::default()
+                })
+        }
+    }
+
+    /// The worker that owns an [`OwnedInbox`], listed while it lives.
+    struct Worker(Arc<OwnedInbox>);
+
+    impl Worker {
+        fn start(name: &'static str, thread: &'static str) -> Self {
+            let inbox = Arc::new(OwnedInbox {
+                name,
+                thread,
+                running: AtomicBool::new(true),
+            });
+            let probe: Arc<dyn ljos_runtime::observe::MailboxProbe> = inbox.clone();
+            ljos_runtime::observe::register(Arc::downgrade(&probe));
+            Worker(inbox)
+        }
+    }
+
+    impl Drop for Worker {
+        fn drop(&mut self) {
+            self.0.running.store(false, Ordering::SeqCst);
         }
     }
 
@@ -601,11 +702,10 @@ mod tests {
     /// is withheld, and the UI thread's own are still told.
     #[tokio::test]
     async fn a_worker_inbox_is_withheld_when_the_ui_thread_does_not_answer() {
-        let probe: Arc<dyn ljos_runtime::observe::MailboxProbe> = Arc::new(OwnedInbox(
+        let worker = Worker::start(
             "surface-test w unlearned-secret (rest.js)",
             "ljos-worker-surface-test-unanswered",
-        ));
-        ljos_runtime::observe::register(Arc::downgrade(&probe));
+        );
         let (_inbox, handle) = UiInbox::channel(INBOX_CAPACITY);
         let _ui = handle.batch::<()>("surface-test.ui", 2, ljos_runtime::BatchPolicy::DropOldest);
         let surface = InspectorSurface::new(
@@ -615,6 +715,7 @@ mod tests {
             ChangeFeed::new(),
             Arc::new(OnceLock::new()),
             Arc::new(SharedMasks::default()),
+            super::super::app::AppOffer::new(),
         );
         let ctx = CallCtx::new(CapSet::of([Cap::Inspect]));
         for args in [json!({ "kind": "mailbox" }), json!({})] {
@@ -626,7 +727,7 @@ mod tests {
             assert!(!all.contains("unlearned-secret"), "{args}: {all}");
             assert!(all.contains("surface-test.ui"), "{args}: {all}");
         }
-        drop(probe);
+        drop(worker);
     }
 
     /// A worker that starts while the UI thread answers has an owner
@@ -646,12 +747,10 @@ mod tests {
             let mut started = Vec::new();
             while started.is_empty() && wakes.recv().is_ok() {
                 inbox.drain(DrainBudget::UNLIMITED, &SystemClock::new(), |r: DevReq| {
-                    let probe: Arc<dyn ljos_runtime::observe::MailboxProbe> = Arc::new(OwnedInbox(
+                    started.push(Worker::start(
                         "surface-test w late-secret (late.js)",
                         "ljos-worker-surface-test-late",
                     ));
-                    ljos_runtime::observe::register(Arc::downgrade(&probe));
-                    started.push(probe);
                     let _ = r
                         .reply
                         .send(Ok(ToolReply::from(json!({ "processes": [] }))));
@@ -666,6 +765,7 @@ mod tests {
             ChangeFeed::new(),
             Arc::new(OnceLock::new()),
             Arc::new(SharedMasks::default()),
+            super::super::app::AppOffer::new(),
         );
         let ctx = CallCtx::new(CapSet::of([Cap::Inspect]));
         let reply = surface
@@ -682,14 +782,17 @@ mod tests {
     /// with it, and the field its owner's name was bound to may have gone
     /// before the UI thread looked: what the masks learned cannot cover
     /// its name, so it is not told. It is asked for by name, which the
-    /// mailboxes other tests make cannot crowd out of the answer.
+    /// mailboxes other tests make cannot crowd out of the answer. A
+    /// sample another caller takes at that moment holds the inbox's probe
+    /// (`observe::mailboxes` upgrades every probe it samples), and the
+    /// inbox has ended all the same.
     #[tokio::test]
     async fn a_worker_whose_owner_goes_while_the_ui_thread_answers_is_not_told() {
-        let probe: Arc<dyn ljos_runtime::observe::MailboxProbe> = Arc::new(OwnedInbox(
+        let worker = Worker::start(
             "surface-test w gone-secret (gone.js)",
             "ljos-worker-surface-test-gone",
-        ));
-        ljos_runtime::observe::register(Arc::downgrade(&probe));
+        );
+        let sampling: Arc<dyn ljos_runtime::observe::MailboxProbe> = worker.0.clone();
         let (woken, wakes) = std::sync::mpsc::channel::<()>();
         let woken = std::sync::Mutex::new(woken);
         let (inbox, handle) = UiInbox::channel_with_wake(
@@ -699,7 +802,7 @@ mod tests {
             }),
         );
         let ui = std::thread::spawn(move || {
-            let mut owner = Some(probe);
+            let mut owner = Some(worker);
             while owner.is_some() && wakes.recv().is_ok() {
                 inbox.drain(DrainBudget::UNLIMITED, &SystemClock::new(), |r: DevReq| {
                     // The owner, and the worker with it, go before the
@@ -718,6 +821,7 @@ mod tests {
             ChangeFeed::new(),
             Arc::new(OnceLock::new()),
             Arc::new(SharedMasks::default()),
+            super::super::app::AppOffer::new(),
         );
         let ctx = CallCtx::new(CapSet::of([Cap::Inspect]));
         let args = json!({
@@ -738,6 +842,7 @@ mod tests {
         let text = reply.text.unwrap_or_default();
         assert!(text.contains("no mailbox by that name"), "{text}");
         assert!(!text.contains("gone-secret"), "{text}");
+        drop(sampling);
     }
 
     #[tokio::test]

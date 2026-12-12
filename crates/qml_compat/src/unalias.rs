@@ -18,11 +18,12 @@ use std::ops::Range;
 
 use ljos_edit::Change;
 use ljos_syntax::ast::{
-    LjosBindingValue, LjosDocument, LjosImportSource, LjosMember, LjosObject, LjosQualifiedName,
-    LjosTypeName,
+    LjosBindingValue, LjosDocument, LjosImport, LjosImportSource, LjosMember, LjosObject,
+    LjosQualifiedName, LjosTypeName,
 };
 use oxc_ast::ast::{
-    Expression, IdentifierReference, StaticMemberExpression, TSQualifiedName, TSTypeName,
+    Comment, CommentKind, Expression, IdentifierReference, StaticMemberExpression, TSQualifiedName,
+    TSTypeName,
 };
 use oxc_ast_visit::{Visit, walk};
 use qt_types::{Module, Type};
@@ -31,7 +32,7 @@ use crate::{
     Kept,
     bindings::{Bindings, Node},
     cause::Aliased,
-    modules,
+    modules::{self, Ljos},
 };
 
 /// The file with the names of its imports of Qt's taken away.
@@ -42,6 +43,19 @@ pub(crate) struct Unaliased {
     /// Each name written as `Q.Name` before: where it stands in
     /// [`text`](Self::text), and the type it is in Qt.
     pub(crate) named: Vec<Named>,
+    /// What was taken away of a name that holds Qt's controls alone, which
+    /// a lowered file may say again ([`Unaliased::keep_names`]): the
+    /// ` as Name` of its imports, and each `Name.` of its uses.
+    named_controls: Vec<(Range<usize>, TakenAway)>,
+}
+
+/// Of what a name that holds the controls had taken away, which it is.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum TakenAway {
+    /// ` as Name` after an import.
+    Alias,
+    /// `Name.` before a type of the controls.
+    Use,
 }
 
 pub(crate) struct Named {
@@ -103,8 +117,9 @@ const GLOBALS: &[&str] = &[
 pub(crate) fn unalias(
     source: &str,
     document: &LjosDocument<'_>,
+    comments: &[Comment],
 ) -> Option<Result<Unaliased, Kept>> {
-    unalias_as(source, document, None)
+    unalias_as(source, document, comments, None)
 }
 
 /// `source`, a file in Ljós's API, with its imports of Qt's modules under
@@ -116,9 +131,10 @@ pub(crate) fn unalias(
 pub(crate) fn unalias_in_ljos_api(
     source: &str,
     document: &LjosDocument<'_>,
+    comments: &[Comment],
     locals: &dyn crate::Locals,
 ) -> Option<Result<(String, usize), Kept>> {
-    unalias_as(source, document, Some(locals)).map(|done| {
+    unalias_as(source, document, comments, Some(locals)).map(|done| {
         done.map(|unaliased| {
             let edits = unaliased.deletions.len();
             (unaliased.text, edits)
@@ -130,8 +146,18 @@ pub(crate) fn unalias_in_ljos_api(
 fn unalias_as(
     source: &str,
     document: &LjosDocument<'_>,
+    comments: &[Comment],
     whole: Option<&dyn crate::Locals>,
 ) -> Option<Result<Unaliased, Kept>> {
+    // Imported bare as well, the controls are named bare: `C.Button` and
+    // `Button` are one type, and a name of them says nothing more.
+    let controls_bare = document.imports.iter().any(|import| {
+        import.alias.is_none()
+            && matches!(&import.source, LjosImportSource::Module(name)
+            if modules::row(&name.to_string()).is_some_and(|row| {
+                row.under_name == modules::UnderName::Drops && row.lowers_to == Ljos::Controls
+            }))
+    });
     let mut qualifiers: Vec<Qualifier> = Vec::new();
     let mut others: Vec<(String, String)> = Vec::new();
     let mut plain: Vec<&'static Module> = Vec::new();
@@ -181,21 +207,51 @@ fn unalias_as(
         let before = source[..at].trim_end_matches([' ', '\t']);
         let before = before.strip_suffix("as")?;
         let start = before.trim_end_matches([' ', '\t']).len();
+        let controls = whole.is_none()
+            && !controls_bare
+            && row.is_some_and(|row| row.lowers_to == Ljos::Controls);
+        let from = import.span.start as usize;
+        let above = comments_above(source, from, &document.imports, comments);
         if whole.is_some() {
-            deletions.push(statement(
-                source,
-                import.span.start as usize,
-                import.span.end as usize,
-            ));
+            let statement = statement(source, from, import.span.end as usize);
+            // Taken out whole, the import takes the comment that says why
+            // it is there with it.
+            deletions.push(match above {
+                Some((first, _)) => first..statement.end,
+                None => statement,
+            });
         } else {
             deletions.push(start..alias.span.end as usize);
+            // Without its name the import is one another import's line
+            // already has, which the lowering empties: the comment that says
+            // why it is there goes with it, leaving its lines empty.
+            let merged = row.is_some_and(|row| {
+                !controls
+                    && document.imports.iter().any(|other| {
+                        other.span.start != import.span.start
+                            && match &other.source {
+                                LjosImportSource::Module(name) => modules::row(&name.to_string())
+                                    .is_some_and(|o| o.lowers_to == row.lowers_to),
+                                LjosImportSource::Path(_) => false,
+                            }
+                    })
+            });
+            if merged && let Some((_, lines)) = above {
+                deletions.extend(lines);
+            }
         }
         match qualifiers.iter_mut().find(|q| q.name == name) {
-            Some(qualifier) => qualifier.modules.push(module),
+            Some(qualifier) => {
+                qualifier.modules.push(module);
+                qualifier.controls &= controls;
+                qualifier.aliases.push(start..alias.span.end as usize);
+            }
             None => qualifiers.push(Qualifier {
                 name,
                 modules: vec![module],
                 at,
+                controls,
+                aliases: std::iter::once(start..alias.span.end as usize).collect(),
             }),
         }
     }
@@ -231,6 +287,50 @@ fn unalias_as(
     Some(walk.document(document).map(|()| walk.finish()))
 }
 
+/// The `//` lines right above the import at `from`, which say why it is
+/// there: where the first starts, and each comment from its `//` to the end
+/// of its line. None where the import does not start its line, or where no
+/// import is above them: those are the file's own (a licence). A line is
+/// one of them where the parse has a line comment start at its `//`: in a
+/// block comment, a `//` is the block's.
+fn comments_above(
+    source: &str,
+    from: usize,
+    imports: &[LjosImport<'_>],
+    parsed: &[Comment],
+) -> Option<(usize, Vec<Range<usize>>)> {
+    let line_comment = |at: usize| {
+        parsed
+            .binary_search_by_key(&at, |comment| comment.span.start as usize)
+            .is_ok_and(|index| parsed[index].kind == CommentKind::Line)
+    };
+    let line_start = source[..from].rfind('\n').map_or(0, |at| at + 1);
+    if !source[line_start..from].trim().is_empty() {
+        return None;
+    }
+    let mut comments = Vec::new();
+    let mut start = line_start;
+    while start > 0 {
+        let above = source[..start - 1].rfind('\n').map_or(0, |at| at + 1);
+        let content = source[above..start - 1].trim_end_matches('\r');
+        let comment = content.trim_start();
+        if !comment.starts_with("//") || !line_comment(above + content.len() - comment.len()) {
+            break;
+        }
+        comments.push(above + content.len() - comment.len()..above + content.len());
+        start = above;
+    }
+    if comments.is_empty()
+        || !imports
+            .iter()
+            .any(|import| import.span.end as usize <= start)
+    {
+        return None;
+    }
+    comments.reverse();
+    Some((start, comments))
+}
+
 /// The import statement `from..to`, from its `import`, with its `;`: its
 /// line where it is alone on it, else with the blanks between it and what
 /// shares the line, so that another import on the line stays as written.
@@ -259,6 +359,11 @@ struct Qualifier {
     modules: Vec<&'static Module>,
     /// Where its first import names it.
     at: usize,
+    /// Whether every import under it is of Qt's controls, which lower to
+    /// one Ljós module (`Ljos.Controls.Basic`), in a file of Qt's.
+    controls: bool,
+    /// The ` as Name` of each of its imports.
+    aliases: Vec<Range<usize>>,
 }
 
 impl Qualifier {
@@ -424,10 +529,25 @@ impl Walk<'_> {
             })
             .collect();
         let text = ljos_edit::splice(self.source, &changes);
+        let controls = |name: &str| self.qualifiers.iter().any(|q| q.name == name && q.controls);
+        let mut named_controls: Vec<(Range<usize>, TakenAway)> = self
+            .qualifiers
+            .iter()
+            .filter(|q| q.controls)
+            .flat_map(|q| q.aliases.iter().map(|r| (r.clone(), TakenAway::Alias)))
+            .chain(
+                self.named
+                    .iter()
+                    .filter(|(_, _, qualifier, _)| controls(qualifier))
+                    .map(|(range, ..)| (range.clone(), TakenAway::Use)),
+            )
+            .collect();
+        named_controls.sort_by_key(|(r, _)| r.start);
         let mut unaliased = Unaliased {
             text,
             deletions: self.deletions,
             named: Vec::new(),
+            named_controls,
         };
         unaliased.named = self
             .named
@@ -794,6 +914,144 @@ impl Unaliased {
         composed.sort_by_key(|c| (c.range.start, c.range.end));
         composed
     }
+}
+
+impl Unaliased {
+    /// The composed edits of the file ([`compose`](Self::compose)), with
+    /// the name a file imports Qt's controls under said again: `import
+    /// QtQuick.Controls as Controls` with `Controls.Button` is `import
+    /// Ljos.Controls.Basic as Controls` with `Controls.Button`, as a person
+    /// writes it, where `lowered` is the text the edits make. The controls
+    /// are one Ljós module, so the name holds what it held. None where the
+    /// file has no such name, or where saying it again would not give each
+    /// use a type of that module: the file is then lowered without it.
+    pub(crate) fn keep_names(
+        &self,
+        source: &str,
+        composed: &[Change],
+        lowered: &str,
+    ) -> Option<Vec<Change>> {
+        if self.named_controls.is_empty() {
+            return None;
+        }
+        let mut changes = composed.to_vec();
+        // Where each name taken away stands in the changes: as its own
+        // deletion, gone; at the start of an edit, written before what it
+        // writes; at the end of one, after.
+        let mut placed: Vec<(Range<usize>, TakenAway, Place)> = Vec::new();
+        for (range, kept) in &self.named_controls {
+            let text = &source[range.clone()];
+            if let Some(at) = changes
+                .iter()
+                .position(|c| c.range == *range && c.replacement.is_empty())
+            {
+                changes.remove(at);
+                placed.push((range.clone(), *kept, Place::Untouched));
+                continue;
+            }
+            let at = changes
+                .iter()
+                .position(|c| c.range.start <= range.start && range.end <= c.range.end)?;
+            let change = &mut changes[at];
+            if change.range.start == range.start {
+                change.replacement.insert_str(0, text);
+                placed.push((range.clone(), *kept, Place::Before(change.range.start)));
+            } else if change.range.end == range.end {
+                change.replacement.push_str(text);
+                placed.push((range.clone(), *kept, Place::After(change.range.start)));
+            } else {
+                return None;
+            }
+        }
+        let text = ljos_edit::splice(source, &changes);
+        // Where a place of the file, outside every edit, is in the text.
+        let shift = |at: usize| -> isize {
+            changes
+                .iter()
+                .filter(|c| c.range.end <= at)
+                .map(|c| c.replacement.len() as isize - c.range.len() as isize)
+                .sum()
+        };
+        let edit = |start: usize| changes.iter().find(|c| c.range.start == start);
+        let mut said: Vec<(Range<usize>, TakenAway)> = placed
+            .iter()
+            .map(|(range, kept, place)| {
+                let len = range.len();
+                let at = match place {
+                    Place::Untouched => (range.start as isize + shift(range.start)) as usize,
+                    Place::Before(start) => (*start as isize + shift(*start)) as usize,
+                    Place::After(start) => {
+                        let replacement = edit(*start).map_or(0, |c| c.replacement.len());
+                        (*start as isize + shift(*start)) as usize + replacement - len
+                    }
+                };
+                (at..at + len, *kept)
+            })
+            .collect();
+        said.sort_by_key(|(r, _)| r.start);
+        // Without what was said again, the text is the lowered one.
+        let mut without = String::with_capacity(text.len());
+        let mut from = 0;
+        for (range, _) in &said {
+            without.push_str(text.get(from..range.start)?);
+            from = range.end;
+        }
+        without.push_str(text.get(from..)?);
+        if without != lowered {
+            return None;
+        }
+        let controls = qt_types::module(Ljos::Controls.uri())?;
+        let import = format!("import {}", Ljos::Controls.uri());
+        let mut named: Vec<&str> = Vec::new();
+        for (range, kept) in &said {
+            match kept {
+                TakenAway::Alias => {
+                    if !text[..range.start].ends_with(&import) {
+                        return None;
+                    }
+                }
+                TakenAway::Use => {
+                    let after = &text[range.end..];
+                    let name = &after[..after
+                        .find(|c: char| !(c.is_ascii_alphanumeric() || c == '_'))
+                        .unwrap_or(after.len())];
+                    controls.type_named(name)?;
+                    named.push(name);
+                }
+            }
+        }
+        // A use the lowering writes itself (the `enabled` a `Hover` copies
+        // from a `MouseArea`) is bare, with no name to say again: the name
+        // would leave it naming nothing.
+        named.sort_unstable();
+        named.dedup();
+        if named
+            .iter()
+            .any(|name| bare_uses(&text, name) > bare_uses(source, name))
+        {
+            return None;
+        }
+        Some(changes)
+    }
+}
+
+/// How many times `text` names `name` bare: as a word of its own, not
+/// read off another (`C.Button`).
+fn bare_uses(text: &str, name: &str) -> usize {
+    let word = |c: char| c.is_ascii_alphanumeric() || c == '_' || c == '$';
+    text.match_indices(name)
+        .filter(|(at, _)| {
+            !text[..*at].ends_with(|c: char| word(c) || c == '.')
+                && !text[at + name.len()..].starts_with(word)
+        })
+        .count()
+}
+
+/// Where a name taken away is said again: the start of the edit it is in.
+enum Place {
+    Untouched,
+    Before(usize),
+    After(usize),
 }
 
 fn kept(cause: Aliased, at: usize) -> Kept {

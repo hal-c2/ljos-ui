@@ -22,6 +22,9 @@ struct Ty {
     /// the type, in no module, that describes what the runtime adds to this
     /// one, as Ljós's own description of a Qt type is beside Qt's table
     added: Option<&'static str>,
+    /// the properties that are lists of their type, as Qt's table writes a
+    /// `QStringList` (`QString`, a list)
+    lists: Vec<&'static str>,
 }
 
 #[derive(Debug)]
@@ -137,6 +140,14 @@ impl Runtime {
                     g("border", "QQuickPen*", "Pen"),
                     p("radius", "double"),
                 ],
+                ..Ty::default()
+            },
+            Ty {
+                name: "DropArea",
+                module: "QtQuick",
+                prototype: Some("Item"),
+                properties: vec![p("keys", "QString")],
+                lists: vec!["keys"],
                 ..Ty::default()
             },
             Ty {
@@ -356,7 +367,7 @@ impl TypeOracle for Runtime {
             is_text: *type_name == "QString",
             is_script: false,
             takes_key: false,
-            is_list: false,
+            is_list: self.chain(ty).any(|ty| ty.lists.contains(&name)),
             is_readonly: false,
             is_final: false,
             has_reset: false,

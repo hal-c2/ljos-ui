@@ -22,6 +22,8 @@ ljos_secrets = { path = "../../crates/ljos_secrets" }
 
 [target.'cfg(target_os = "android")'.dependencies]
 ljos = { path = "../../crates/ljos", default-features = false, features = ["android", "user-qml"] }
+# ScenarioReceiver's native method (src/receiver.rs).
+jni.workspace = true
 
 # `user-qml` here packs the sources a scenario's file is compiled against.
 [build-dependencies]
@@ -29,9 +31,14 @@ ljos = { path = "../../crates/ljos", default-features = false, features = ["buil
 
 # The permissions the scenarios ask the phone for (features/mobile/
 # permissions.feature, notification-permission.feature); the others it
-# denies without asking.
+# denies without asking. The scheme of the links that open it
+# (features/mobile/links.feature), and its own receiver, in `android/`
+# (features/mobile/app-sources.feature).
 [package.metadata.ljos.android]
 permissions = ["CAMERA", "RECORD_AUDIO", "POST_NOTIFICATIONS"]
+schemes = ["ljos-scenarios"]
+dir = "android"
+namespace = "dev.ljos.scenarios"
 
 [lints]
 workspace = true

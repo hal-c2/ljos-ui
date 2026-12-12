@@ -20,6 +20,11 @@
 //!   picture wins over `icon.source`, which is shown for a name it does not
 //!   have; without a theme a name shows nothing.
 //!
+//! An `IconImage` of its own, outside a label, shows the theme's picture
+//! of its `name` while it has no `source`, as on Qt 6.12's cocoa platform
+//! (measured): at its `sourceSize`, else at its own size, else not at
+//! all, with `source` still empty. There a source wins over the name.
+//!
 //! A label shows the icon of the button it belongs to in whatever its own
 //! `icon` was not told. Qt's files write `icon: control.icon`; the engine
 //! copies the members the source set, so the label sees them either way.
@@ -143,6 +148,59 @@ impl Default for IconLabel {
     }
 }
 
+#[ljos_impl]
+impl IconImage {
+    #[ljos(on_complete)]
+    fn completed(cx: &Cx) -> Result<(), EngineError> {
+        let (e, me) = (cx.engine, cx.this);
+        // What the theme's picture depends on. `sourceSize` reloads the
+        // picture by itself; the item's own size counts only without one,
+        // so with one a resize loads nothing again.
+        for (prop, sized_by_item) in [
+            (IconImage::NAME.index, false),
+            (Item::WIDTH.index, true),
+            (Item::HEIGHT.index, true),
+        ] {
+            e.watch(me, prop, move |e, _| {
+                let unsourced = e
+                    .read(me, ImageBase::SOURCE.index)
+                    .to_js_string()
+                    .is_empty();
+                if unsourced && !(sized_by_item && ljos_quick::asked_source_size(e, me).is_some()) {
+                    ljos_quick::reload_image(e, me);
+                }
+            })?;
+        }
+        Ok(())
+    }
+}
+
+/// The theme's picture of an `IconImage`'s `name`, for while it has no
+/// `source`: at its `sourceSize`, else at its own size, drawn at three
+/// times that as a label's is. A label gives its own image a source.
+fn named_picture(e: &Engine, me: ObjectId) -> Option<(String, (u32, u32))> {
+    let name = e.read(me, IconImage::NAME.index).to_js_string();
+    if name.is_empty() {
+        return None;
+    }
+    let whole = |v: f64| if v > 0.0 { v.round() as u32 } else { 0 };
+    // Not the `sourceSize` property: once a picture is loaded it reads
+    // that picture's size, and a resize would keep the first one.
+    let asked = match ljos_quick::asked_source_size(e, me) {
+        Some((w, h)) => (whole(w), whole(h)),
+        None => (
+            whole(num(e, me, Item::WIDTH.index)),
+            whole(num(e, me, Item::HEIGHT.index)),
+        ),
+    };
+    let side = asked.0.max(asked.1);
+    if side == 0 {
+        return None;
+    }
+    let url = crate::icon_theme::themed(e, &name, f64::from(side))?;
+    Some((url, asked))
+}
+
 /// The items a label made for what it shows.
 #[derive(Debug, Default)]
 struct Made {
@@ -172,6 +230,11 @@ pub(crate) fn register(engine: &Engine) {
     engine.register_module(ljos_engine::module!("QtQuick.Controls.impl" 2.15 => [
         IconImage, IconLabel,
     ]));
+    ljos_quick::register_image_fallback(
+        engine,
+        MetaRef::Static(IconImage::static_meta()),
+        named_picture,
+    );
     register_image_tint(
         engine,
         MetaRef::Static(IconImage::static_meta()),
@@ -356,9 +419,7 @@ fn show(engine: &Engine, label: ObjectId, made: &Made) -> Result<(), EngineError
                 } else {
                     icon.limit.0.max(icon.limit.1)
                 };
-                engine.untrack(|| {
-                    crate::icon_theme::themed(engine, &icon.name, (side * 3.0).ceil() as u32)
-                })
+                engine.untrack(|| crate::icon_theme::themed(engine, &icon.name, side))
             })
             .flatten();
         let source = Value::Url(Atom::from(

@@ -25,11 +25,15 @@ const BUDGET: usize = 10 * 1024;
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct FormatArgs {
-    /// `.qml` files or directories, relative to the project root.
+    /// `.qml`, `.ljos`, `.lts` or `.ts` files or directories, relative to
+    /// the project root.
     #[serde(default)]
     paths: Vec<String>,
-    /// QML text to format instead of files. The result is in `formatted`.
+    /// Text to format instead of files. The result is in `formatted`.
     source: Option<String>,
+    /// What `source` is, by the extension of a file of it: `qml` (the
+    /// default), `ljos`, `lts` or `ts`.
+    extension: Option<String>,
     /// Rewrite the files instead of only showing the diff. Needs the `fs`
     /// capability.
     #[serde(default)]
@@ -105,8 +109,8 @@ fn problem(line: u32, column: u32, message: impl Into<String>) -> Problem {
     }
 }
 
-fn lay_out(source: &str) -> Laid {
-    match ljos_fmt::format(source) {
+fn lay_out(kind: ljos_fmt::Kind, source: &str) -> Laid {
+    match ljos_fmt::format_as(kind, source) {
         Ok(formatted) if formatted == source => Laid {
             status: Status::Unchanged,
             formatted: Some(formatted),
@@ -160,7 +164,8 @@ fn file(project: &Project, path: &Path, write: bool) -> FileOut {
         Ok(source) => source,
         Err(e) => return refused(format!("cannot be read: {e}")),
     };
-    let laid = lay_out(&source);
+    let kind = ljos_fmt::Kind::of_path(path).unwrap_or(ljos_fmt::Kind::Qml);
+    let laid = lay_out(kind, &source);
     let mut out = FileOut {
         file: name.clone(),
         status: laid.status,
@@ -199,7 +204,7 @@ fn answer(
     }
 }
 
-pub(crate) const DESCRIPTION: &str = "Lay out QML files, directories or `source` text the one way `ljos fmt` does. Answers a unified diff per file; `write: true` rewrites the files and needs the `fs` capability. A file that does not parse is refused with its diagnostics and left alone.";
+pub(crate) const DESCRIPTION: &str = "Lay out QML, `.ljos`, `.lts` and `.ts` files, directories or `source` text the one way `ljos fmt` does. Answers a unified diff per file; `write: true` rewrites the files and needs the `fs` capability. A file that does not parse is refused with its diagnostics and left alone.";
 
 pub(crate) fn handler(project: &Arc<Project>) -> ToolHandler {
     let project = project.clone();
@@ -223,7 +228,13 @@ pub(crate) fn handler(project: &Arc<Project>) -> ToolHandler {
                     "`write` rewrites files; with `source` the result is in `formatted`",
                 ));
             }
-            let laid = lay_out(source);
+            let extension = args.extension.as_deref().unwrap_or("qml");
+            let Some(kind) = ljos_fmt::Kind::of_extension(extension.trim_start_matches('.')) else {
+                return Err(SurfaceError::invalid_argument(format!(
+                    "`extension` is one of qml, ljos, lts, ts, not `{extension}`"
+                )));
+            };
+            let laid = lay_out(kind, source);
             let name = "<source>".to_owned();
             let (diff, diff_truncated) = match (&laid.formatted, laid.status) {
                 (Some(formatted), Status::Changed) => {
@@ -243,10 +254,10 @@ pub(crate) fn handler(project: &Arc<Project>) -> ToolHandler {
         }
         if args.paths.is_empty() {
             return Err(SurfaceError::invalid_argument(
-                "give `paths` (files or directories, for example [\".\"]) or `source` (QML text)",
+                "give `paths` (files or directories, for example [\".\"]) or `source` (text)",
             ));
         }
-        let files = tools::expand_qml(&project, &args.paths)?;
+        let files = tools::expand_formatted(&project, &args.paths)?;
         let start = tools::cursor(args.cursor.as_deref())?;
         let mut out = Vec::new();
         let mut spent = 0;

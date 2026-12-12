@@ -38,30 +38,32 @@ Each style brings its own default control sizes:
 
 ## Material and Universal attached properties
 
-When you use the Material or Universal style, you can configure themes and colours on any item, window, or control using attached properties. Those properties propagate down the item tree to child controls, update derived colours automatically when the theme changes, and reset to their inherited value when assigned `undefined`.
+When you use the Material or Universal style, you can set a theme and its colours on any item, window, or control with attached properties. What an item sets is the theme of the item and of everything in it, so the controls below it are drawn with it and follow it when it changes; an item that sets nothing takes the theme of the item it is in, and the window's is the global one.
 
-For `Material`:
+In Ljós's API, `Ljos.Controls.Material` gives every item a `Material` theme built from a seed colour:
 
-- `Material.theme`: `Material.Light` (`0`), `Material.Dark` (`1`), or `Material.System` (`2`), which follows the platform's colour scheme
-- `Material.accent`, `Material.primary`, and `Material.foreground`: inherited down the item tree (including named colours such as `Material.Teal` `8` or hex colour strings)
-- `Material.elevation`: stays local to the control it is set on and is not inherited by child controls
+- `Material.dark`: `true` for the dark theme, `false` for the light one; unset, it is `MaterialTheme.dark`, which follows the platform's colour scheme
+- `Material.seed`: the colour the theme's roles are derived from, as Material's accent is
+- `Material.surface`, `Material.onSurface`, and `Material.surfaceContainer`: roles set outright, which stay set for everything in the item, whatever theme a part of it takes
+- `Material.scheme`: the scheme the item is drawn with, read-only, for an item of your own to take its colours from (`Material.scheme.primary`)
 
-Material is one of Qt's styles, and Ljós keeps Qt's style modules as each style's own API, so this example is Qt's QML. Write it as `Main.qml` and run `ljos check` on its directory:
+Write this as `Main.ljos` and run `ljos check` on its directory:
 
-```qml
-import QtQuick
-import QtQuick.Controls.Material
+```ljos
+import Ljos.Ui
+import Ljos.Layout
+import Ljos.Controls.Material
 
 Pane {
-    Material.theme: Material.Dark
-    Material.accent: Material.Teal
+    Material.dark: true
+    Material.seed: "#009688"
 
     Column {
         spacing: 12
 
         Button {
             text: "Accent button"
-            highlighted: true
+            primary: true
         }
 
         Switch {
@@ -71,33 +73,40 @@ Pane {
 }
 ```
 
-Both the `Button` and the `Switch` inherit the dark theme and teal accent attached to the enclosing `Pane`, which paints the dark theme's background behind them. You can also set `Material.primary` and `Material.foreground` on a container; a `Pane` with `Material.theme: Material.Light` paints the light background the dark foreground is read on, whatever the reader's scheme. This example is also Qt's QML, using Material's own module:
+Both the `Button` and the `Switch` take the dark theme and teal seed set on the enclosing `Pane`, which paints the dark theme's surface behind them. You can also set a role outright on a container, as a tool bar's `surfaceContainer` or the text's `onSurface`; a `Pane` with `Material.dark: false` paints the light surface the text is read on, whatever the reader's scheme:
 
-```qml
-import QtQuick
-import QtQuick.Controls.Material
+```ljos
+import Ljos.Ui
+import Ljos.Layout
+import Ljos.Controls.Material
 
 Pane {
     width: 300
     height: 120
-    Material.theme: Material.Light
-    Material.primary: "#123456"
-    Material.foreground: "#234567"
+    Material.dark: false
+    Material.surfaceContainer: "#123456"
+    Material.onSurface: "#234567"
 
     Column {
         padding: 12
         spacing: 8
 
         Label {
-            text: "Takes the foreground colour"
+            text: "Takes the on-surface colour"
         }
 
-        Button {
-            text: "Inherits the primary colour"
+        ToolBar {
+            width: 200
+
+            Label {
+                text: "On the surface container"
+            }
         }
     }
 }
 ```
+
+Qt's attached `Material.theme`, `Material.accent`, `Material.foreground`, `Material.background` and `Material.primary` are this theme's `Material.dark`, `Material.seed`, `Material.onSurface`, `Material.surface` and `Material.surfaceContainer`, and a highlighted Material `Button` is a `primary` one: `ljos migrate` writes a file of Qt's Material style in Ljós's API so. A file that sets `Material.elevation`, `Material.System` or another member the theme has nothing like yet, sets `Material.theme` to anything but `Material.Dark` and `Material.Light` (a value held elsewhere may be `Material.System`), or reads `Material` in a script, is kept as Qt's QML and says why.
 
 For `Universal`, `Universal.theme` accepts `Universal.Light`, `Universal.Dark` (`1`), or `Universal.System` (the platform's colour scheme), and `Universal.accent` sets the accent colour. Universal is one of Qt's styles, kept as its own API, so this example is Qt's QML:
 
@@ -137,7 +146,7 @@ To build a custom style for your application, create a `qmldir` module containin
 ## Limits
 
 - There are no Windows or iOS styles; on Linux the platform style is Fusion.
-- The macOS style differs from Qt's: Qt ships it only on macOS, drawn with native frameworks, and falls back to Fusion for the controls it does not support yet. Ljós compiles it on every platform, draws `Button` itself and takes every other control from Basic. An `icon.name` naming an SF Symbol shows the symbol in any application run on macOS, with or without a window, and nothing on other platforms or in `ljos render`'s pictures; give the button an `icon.source` for those, or let its `text` be its tooltip and accessible name, as a toolbar item does. A program that chooses no style on macOS still gets Basic, where Qt's default there is its macOS style: Ljós's draws only `Button` so far, so it is used only when a program imports it or names it in `QT_QUICK_CONTROLS_STYLE`.
+- The macOS style differs from Qt's: Qt ships it only on macOS, drawn with native frameworks, and falls back to Fusion for the controls it does not support yet. Ljós compiles it on every platform, draws `Button` itself and takes every other control from Basic. An `icon.name` naming an SF Symbol, or a freedesktop icon Qt maps to one, shows the symbol in any application run on macOS or iOS, with or without a window; on a Linux desktop a freedesktop name shows the desktop icon theme's picture, and a name shows nothing on other platforms or in `ljos render`'s pictures; give the button an `icon.source` for those, or let its `text` be its tooltip and accessible name, as a toolbar item does. A program that chooses no style on macOS still gets Basic, where Qt's default there is its macOS style: Ljós's draws only `Button` so far, so it is used only when a program imports it or names it in `QT_QUICK_CONTROLS_STYLE`.
 - Material's `variant` and `shade()` are not available, and the built-in styles draw Basic's shapes in each style's metrics and colours rather than the full Material or Fluent visual effects.
 
 ## See also

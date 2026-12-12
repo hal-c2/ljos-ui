@@ -25,6 +25,7 @@ pub(super) fn global(name: &str) -> Option<Global> {
         "Map" => Global::Map,
         "Array" => Global::Array,
         "JSON" => Global::Json,
+        "Object" => Global::Object,
         "encodeURIComponent" => Global::Uri("encodeURIComponent"),
         "decodeURIComponent" => Global::Uri("decodeURIComponent"),
         "encodeURI" => Global::Uri("encodeURI"),
@@ -53,6 +54,12 @@ const NUMBER_CONSTANTS: &[&str] = &[
     "POSITIVE_INFINITY",
 ];
 const CONSOLE: &[&str] = &["log", "warn", "error"];
+/// `Object`'s functions a script of Ljós's API calls. DECISION: those that
+/// read or copy an object's own fields; the ones that reach its prototype
+/// or describe its properties (`create`, `defineProperty`,
+/// `getPrototypeOf`) are JavaScript's, not the subset's, and
+/// `fromEntries` waits for the checker's tuples.
+const OBJECT_STATICS: &[&str] = &["keys", "values", "entries", "freeze", "assign", "is"];
 
 /// What `global.name` is.
 pub(super) fn global_member(arena: &mut Arena, global: Global, name: &str) -> Option<Ty> {
@@ -88,7 +95,7 @@ pub(super) fn global_member(arena: &mut Arena, global: Global, name: &str) -> Op
             Some(method(arena, found))
         }
         Global::Array => {
-            let found = ["from", "isArray"]
+            let found = ["from", "isArray", "of"]
                 .into_iter()
                 .find(|known| *known == name)?;
             Some(method(arena, found))
@@ -97,6 +104,10 @@ pub(super) fn global_member(arena: &mut Arena, global: Global, name: &str) -> Op
             let found = ["parse", "stringify"]
                 .into_iter()
                 .find(|known| *known == name)?;
+            Some(method(arena, found))
+        }
+        Global::Object => {
+            let found = OBJECT_STATICS.iter().find(|known| **known == name)?;
             Some(method(arena, found))
         }
         Global::Class(class) => super::web::static_member(arena, class, name),
@@ -164,6 +175,7 @@ pub(super) fn global_call(arena: &mut Arena, global: Global) -> Option<Sig> {
         | Global::Map
         | Global::Array
         | Global::Json
+        | Global::Object
         | Global::Class(_) => return None,
     })
 }
@@ -188,6 +200,7 @@ const STRING_METHODS: &[&str] = &[
     "indexOf",
     "lastIndexOf",
     "localeCompare",
+    "normalize",
     "padEnd",
     "padStart",
     "repeat",
@@ -307,6 +320,19 @@ pub(super) fn method_sig(arena: &mut Arena, receiver: Ty, method: Method) -> Opt
         // DECISION: the value alone: a replacer and an indent take `null`
         // and functions of `any`, which the subset does not write.
         Method::Static(Global::Json, _) => sig(vec![param("value", Ty::UNKNOWN)], None, Ty::STRING),
+        // `keys(o: {}): string[]` and `is(a: any, b: any): boolean`, as
+        // TypeScript's lib types them. What `values`, `entries`, `freeze`
+        // and `assign` give hangs on their argument: the checker's.
+        Method::Static(Global::Object, "keys") => sig(
+            vec![param("o", Ty::NON_NULLISH)],
+            None,
+            arena.array(Ty::STRING, false),
+        ),
+        Method::Static(Global::Object, "is") => sig(
+            vec![param("a", Ty::UNKNOWN), param("b", Ty::UNKNOWN)],
+            None,
+            Ty::BOOLEAN,
+        ),
         Method::Static(Global::Class(class), name) => {
             return super::web::static_sig(arena, class, name);
         }
@@ -341,6 +367,13 @@ pub(super) fn method_sig(arena: &mut Arena, receiver: Ty, method: Method) -> Opt
                     sig(vec![string("search"), maybe("position")], None, Ty::NUMBER)
                 }
                 "localeCompare" => sig(vec![string("other")], None, Ty::NUMBER),
+                // Unicode's four normalization forms, by the names
+                // ECMA-262 takes; with none it is "NFC".
+                "normalize" => {
+                    let forms = ["NFC", "NFD", "NFKC", "NFKD"].map(|form| arena.str(form));
+                    let form = arena.union(forms);
+                    sig(vec![optional("form", form)], None, Ty::STRING)
+                }
                 "padEnd" | "padStart" => sig(
                     vec![number("length"), optional("fill", Ty::STRING)],
                     None,

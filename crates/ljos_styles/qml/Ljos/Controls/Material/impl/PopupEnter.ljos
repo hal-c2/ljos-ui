@@ -6,7 +6,7 @@
 // popup goes at once, since a fade out could swallow the next open.
 import Ljos.Ui
 import Ljos.Design
-import QtQuick.Controls.Material.impl
+import Ljos.Controls.Material.impl
 
 Transition {
     NumberAnimation {

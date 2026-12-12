@@ -14,6 +14,8 @@ import Ljos.Core
 import QtQuick.Controls.impl
 import QtQuick.Templates as T
 import QtQuick.Controls.Material.impl
+import Ljos.Controls.Material.impl
+import Ljos.Controls.Material
 
 T.MenuItem {
     id: control
@@ -25,37 +27,37 @@ T.MenuItem {
     // Keeps the icon's column when this row has none, so its label lines
     // up with the rows that do; on wherever another row of the menu has one.
     property bool iconSpace: menu !== null && menu.hasIcons === true
-    readonly property color ink: destructive ? MaterialTheme.error : MaterialTheme.onSurface
-    readonly property color iconInk: destructive ? MaterialTheme.error : MaterialTheme.onSurfaceVariant
+    readonly property color ink: destructive ? control.Material.scheme.error : control.Material.scheme.onSurface
+    readonly property color iconInk: destructive ? control.Material.scheme.error : control.Material.scheme.onSurfaceVariant
     // The leading check's column, only on a row that can be checked.
-    readonly property real checkSpace: checkable ? MaterialTheme.iconSize + spacing : 0
+    readonly property real checkSpace: checkable ? control.Material.scheme.iconSize + spacing : 0
 
     // A picture larger than the icons' column is made no larger.
-    icon.width: MaterialTheme.iconSize
-    icon.height: MaterialTheme.iconSize
+    icon.width: control.Material.scheme.iconSize
+    icon.height: control.Material.scheme.iconSize
 
     implicitWidth: Math.max(implicitBackgroundWidth + leftInset + rightInset,
                             implicitContentWidth + leftPadding + rightPadding)
     implicitHeight: Math.max(implicitBackgroundHeight + topInset + bottomInset,
                              implicitContentHeight + topPadding + bottomPadding,
-                             MaterialTheme.menuItemHeight)
+                             control.Material.scheme.menuItemHeight)
 
     padding: 0
     // The check's column is part of the start padding, so the content
     // lines up whether or not a row is checkable.
-    leftPadding: MaterialTheme.spacing + 4 + (mirrored ? 0 : checkSpace)
-    rightPadding: MaterialTheme.spacing + 4 + (mirrored ? checkSpace : 0)
-    spacing: MaterialTheme.spacing + 4
-    font.pixelSize: MaterialTheme.bodyLarge
+    leftPadding: control.Material.scheme.spacing + 4 + (mirrored ? 0 : checkSpace)
+    rightPadding: control.Material.scheme.spacing + 4 + (mirrored ? checkSpace : 0)
+    spacing: control.Material.scheme.spacing + 4
+    font.pixelSize: control.Material.scheme.bodyLarge
     hoverEnabled: true
-    opacity: enabled ? 1 : MaterialTheme.disabledContentOpacity
+    opacity: enabled ? 1 : control.Material.scheme.disabledContentOpacity
     // The arrow is in the row; the template's would lie on it.
     arrow: null
 
     indicator: Component {
         Icon {
-            x: control.mirrored ? control.width - width - MaterialTheme.spacing - 4
-                                : MaterialTheme.spacing + 4
+            x: control.mirrored ? control.width - width - control.Material.scheme.spacing - 4
+                                : control.Material.scheme.spacing + 4
             y: (control.height - height) / 2
             visible: control.checked
             name: "check"
@@ -78,12 +80,12 @@ T.MenuItem {
             readonly property bool keysShown: control.shortcut.length > 0 && control.subMenu === null
             readonly property bool moreShown: control.subMenu !== null
             readonly property Item mark: glyphShown ? glyph : pictureShown ? picture : null
-            readonly property real iconSize: MaterialTheme.iconSize
+            readonly property real iconSize: control.Material.scheme.iconSize
             readonly property real gutter: mark || control.iconSpace ? iconSize + control.spacing : 0
             readonly property real end: (keysShown ? keys.implicitWidth + control.spacing : 0)
                                         + (moreShown ? more.width + control.spacing : 0)
             implicitWidth: gutter + (showsText ? label.implicitWidth : 0) + end
-            implicitHeight: Math.max(showsText ? label.implicitHeight : 0, MaterialTheme.iconSize)
+            implicitHeight: Math.max(showsText ? label.implicitHeight : 0, control.Material.scheme.iconSize)
 
             Icon {
                 id: glyph
@@ -129,9 +131,9 @@ T.MenuItem {
                 height: parent.height
                 text: control.shortcut
                 font.family: control.font.family
-                font.size: MaterialTheme.labelLarge
-                font.weight: MaterialTheme.weightMedium
-                color: MaterialTheme.onSurfaceVariant
+                font.size: control.Material.scheme.labelLarge
+                font.weight: control.Material.scheme.weightMedium
+                color: control.Material.scheme.onSurfaceVariant
                 verticalAlignment: Text.AlignVCenter
             }
 
@@ -142,7 +144,7 @@ T.MenuItem {
                 x: control.mirrored ? 0 : parent.width - width
                 y: (parent.height - height) / 2
                 name: control.mirrored ? "chevron-left" : "chevron-right"
-                color: MaterialTheme.onSurfaceVariant
+                color: control.Material.scheme.onSurfaceVariant
             }
         }
     }
@@ -151,18 +153,18 @@ T.MenuItem {
     background: Component {
         Item {
             implicitWidth: 112
-            implicitHeight: MaterialTheme.menuItemHeight
+            implicitHeight: control.Material.scheme.menuItemHeight
 
             StateLayer {
                 anchors.fill: parent
-                ink: MaterialTheme.onSurface
+                ink: control.Material.scheme.onSurface
                 hovered: control.hovered
                 focused: control.highlighted || control.visualFocus
                 pressed: control.pressed
             }
             Ripple {
                 anchors.fill: parent
-                ink: MaterialTheme.onSurface
+                ink: control.Material.scheme.onSurface
                 pressed: control.pressed
                 pressX: control.pressX
                 pressY: control.pressY

@@ -1,7 +1,9 @@
 //! The QML module `Ljos.Design`, written from the tokens of this crate: the
 //! palette as singletons that follow the platform's colour scheme and
-//! contrast, motion that follows its reduced-motion preference, the spacing,
-//! corner and type scales, and transitions and behaviours that use them.
+//! contrast, motion that follows its reduced-motion preference, the
+//! materials' settings (reduced transparency, borders, Liquid Glass), the
+//! spacing, corner and type scales, and transitions and behaviours that use
+//! them.
 //!
 //! The text is plain QML that Qt runs as well: no colour maths in a
 //! binding, only tables to pick from. `ljos design export` writes these
@@ -20,7 +22,14 @@ pub const URI: &str = "Ljos.Design";
 /// Where the files are, below a directory on the import path.
 pub const DIRECTORY: &str = "Ljos/Design";
 /// The module's one-object types.
-pub const SINGLETONS: [&str; 5] = ["Colors", "Corners", "Motion", "Spacing", "Typography"];
+pub const SINGLETONS: [&str; 6] = [
+    "Colors",
+    "Corners",
+    "Materials",
+    "Motion",
+    "Spacing",
+    "Typography",
+];
 /// The types an application makes objects of.
 pub const TYPES: [&str; 4] = [
     "EnterTransition",
@@ -58,6 +67,7 @@ pub fn files(seeds: Seeds) -> Vec<File> {
         file("qmldir", qmldir()),
         file("Colors.qml", colors(seeds)),
         file("Corners.qml", corners()),
+        file("Materials.qml", materials()),
         file("Motion.qml", motion_singleton()),
         file("Spacing.qml", spacing()),
         file("Typography.qml", typography()),
@@ -87,6 +97,20 @@ const REDUCED: &str = "Qt.styleHints.accessibility !== undefined \
 /// The platform's high contrast (Qt 6.10).
 const HIGH_CONTRAST: &str = "Qt.styleHints.accessibility !== undefined \
                              && Qt.styleHints.accessibility.contrastPreference === 1";
+
+/// Reduced transparency (Ljós; Qt has no such member yet, so false there).
+const REDUCED_TRANSPARENCY: &str = "Qt.styleHints.accessibility !== undefined \
+                                    && Qt.styleHints.accessibility.reducedTransparency === true";
+
+/// Borders: the user asked for them (iOS's button shapes) or for shapes
+/// over colour.
+const BORDERS: &str = "Qt.styleHints.accessibility !== undefined \
+                       && (Qt.styleHints.accessibility.showBorders === true \
+                       || Qt.styleHints.accessibility.differentiateWithoutColor === true)";
+
+/// The Liquid Glass slider (Ljós; Qt has no such member, so Clear there).
+const GLASS_TINT: &str =
+    "typeof Qt.styleHints.glassTint === \"number\" ? Qt.styleHints.glassTint : 0";
 
 fn qmldir() -> String {
     let mut s = format!("module {URI}\n");
@@ -212,6 +236,40 @@ fn colors(seeds: Seeds) -> String {
             qml_role(role)
         );
     }
+    s.push_str("}\n");
+    s
+}
+
+fn materials() -> String {
+    let mut s = format!("{HEADER}pragma Singleton\nimport QtQuick\n\n");
+    s.push_str(
+        "// Sources: Apple's Human Interface Guidelines, \"Materials\" and\n\
+         // \"Accessibility\" (developer.apple.com/design/human-interface-guidelines);\n\
+         // docs/research/liquid-glass.md §7.\n\
+         //\n\
+         // What the system asks of a translucent surface: be opaque, have an\n\
+         // outline, be Liquid Glass and how it looks. Every member is the\n\
+         // user's to choose, and false (or Clear) where the system says nothing.\n\
+         QtObject {\n",
+    );
+    // DECISION: the looks are a QML enum of the singleton, `Materials.Clear`
+    // and `Materials.Tinted`, as a member's name cannot start with a capital.
+    s.push_str("    enum GlassLook { Clear, Tinted }\n\n");
+    let _ = writeln!(
+        s,
+        "    // The user asked for less transparency: draw glass as a solid fill.\n    \
+         readonly property bool reducedTransparency: {REDUCED_TRANSPARENCY}\n    \
+         // The user asked for shapes over colour or for button shapes: outline\n    \
+         // what would else be told by its fill alone.\n    \
+         readonly property bool borders: {BORDERS}\n    \
+         // The system draws Liquid Glass: macOS 26 or iOS 26 and later.\n    \
+         readonly property bool liquidGlass: Qt.styleHints.liquidGlass === true\n    \
+         // Where the Liquid Glass slider stands, from 0 (Clear) to 1 (Tinted).\n    \
+         readonly property real glassTint: {GLASS_TINT}\n    \
+         // Clear or Tinted, as Materials.Clear and Materials.Tinted: the end\n    \
+         // of the slider nearer.\n    \
+         readonly property int glassLook: Qt.styleHints.glassLook === 1 ? 1 : 0"
+    );
     s.push_str("}\n");
     s
 }
@@ -538,6 +596,22 @@ mod tests {
                 "{name}"
             );
         }
+    }
+
+    #[test]
+    fn materials_say_the_glass_settings_and_have_the_looks_of_the_property() {
+        let text = materials();
+        // Clear and Tinted are the numbers `Qt.styleHints.glassLook` has.
+        assert!(text.contains("enum GlassLook { Clear, Tinted }"));
+        for name in ["reducedTransparency", "borders", "liquidGlass"] {
+            assert!(
+                text.contains(&format!("readonly property bool {name}: ")),
+                "{name}"
+            );
+        }
+        assert!(text.contains("readonly property int glassLook: "));
+        assert!(text.contains("readonly property real glassTint: "));
+        assert!(text.contains("differentiateWithoutColor === true"));
     }
 
     #[test]

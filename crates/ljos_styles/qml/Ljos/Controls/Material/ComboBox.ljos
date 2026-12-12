@@ -24,6 +24,7 @@ import QtQuick.Templates as T
 import QtQuick.Controls.Material.impl
 import Ljos.Controls.Material.impl
 import Ljos.Design
+import Ljos.Controls.Material
 
 T.ComboBox {
     id: control
@@ -43,21 +44,21 @@ T.ComboBox {
 
     // The icon's room is at the start and the arrow's at the end, which
     // mirroring swaps.
-    readonly property real startSpace: MaterialTheme.spacingLarge
-                                       + (iconName.length > 0 ? MaterialTheme.iconSize + MaterialTheme.spacing : 0)
-    readonly property real endSpace: MaterialTheme.spacingLarge + MaterialTheme.iconSize + MaterialTheme.spacing
+    readonly property real startSpace: control.Material.scheme.spacingLarge
+                                       + (iconName.length > 0 ? control.Material.scheme.iconSize + control.Material.scheme.spacing : 0)
+    readonly property real endSpace: control.Material.scheme.spacingLarge + control.Material.scheme.iconSize + control.Material.scheme.spacing
     padding: 0
     leftPadding: mirrored ? endSpace : startSpace
     rightPadding: mirrored ? startSpace : endSpace
     hoverEnabled: true
-    opacity: enabled ? 1 : MaterialTheme.disabledContentOpacity
-    font.pixelSize: MaterialTheme.bodyLarge
+    opacity: enabled ? 1 : control.Material.scheme.disabledContentOpacity
+    font.pixelSize: control.Material.scheme.bodyLarge
 
     delegate: T.ItemDelegate {
         id: row
         objectName: "row" + index
         width: ListView.view ? ListView.view.width : control.width
-        implicitHeight: MaterialTheme.menuItemHeight
+        implicitHeight: control.Material.scheme.menuItemHeight
         text: control.textAt(index)
         readonly property bool chosen: control.markCurrent && index === control.currentIndex
         enabled: control.disabledRows.indexOf(index) < 0
@@ -66,7 +67,7 @@ T.ComboBox {
         leftPadding: 12
         rightPadding: 12
         font: control.font
-        opacity: enabled ? 1 : MaterialTheme.disabledContentOpacity
+        opacity: enabled ? 1 : control.Material.scheme.disabledContentOpacity
 
         Accessible.checkable: control.markCurrent
         Accessible.checked: chosen
@@ -76,7 +77,7 @@ T.ComboBox {
                 objectName: "rowLabel"
                 text: row.text
                 font: row.font
-                color: row.chosen ? MaterialTheme.onSecondaryContainer : MaterialTheme.onSurface
+                color: row.chosen ? control.Material.scheme.onSecondaryContainer : control.Material.scheme.onSurface
                 elide: Text.ElideRight
                 verticalAlignment: Text.AlignVCenter
                 align: control.mirrored ? Text.AlignRight : Text.AlignLeft
@@ -88,12 +89,12 @@ T.ComboBox {
                 Rectangle {
                     width: parent.width
                     height: parent.height
-                    fill: row.chosen ? MaterialTheme.secondaryContainer : "transparent"
+                    fill: row.chosen ? control.Material.scheme.secondaryContainer : "transparent"
                 }
                 StateLayer {
                     width: parent.width
                     height: parent.height
-                    ink: MaterialTheme.onSurface
+                    ink: control.Material.scheme.onSurface
                     hovered: row.hovered
                     focused: row.highlighted
                     pressed: row.down
@@ -101,7 +102,7 @@ T.ComboBox {
                 Ripple {
                     width: parent.width
                     height: parent.height
-                    ink: MaterialTheme.onSurface
+                    ink: control.Material.scheme.onSurface
                     pressed: row.down
                     pressX: row.pressX
                     pressY: row.pressY
@@ -112,10 +113,10 @@ T.ComboBox {
 
     indicator: Component {
         Icon {
-            x: control.mirrored ? MaterialTheme.spacingLarge : control.width - width - MaterialTheme.spacingLarge
+            x: control.mirrored ? control.Material.scheme.spacingLarge : control.width - width - control.Material.scheme.spacingLarge
             y: (control.height - height) / 2
             name: "chevron-down"
-            color: MaterialTheme.onSurfaceVariant
+            color: control.Material.scheme.onSurfaceVariant
             // Turns to point up while the list is open; at once when reduced.
             rotation: control.popup.visible ? 180 : 0
             Behavior on rotation {
@@ -151,7 +152,7 @@ T.ComboBox {
             validator: control.validator
             selectByMouse: control.selectTextByMouse
             font: control.font
-            color: MaterialTheme.onSurface
+            color: control.Material.scheme.onSurface
             horizontalAlignment: control.mirrored ? TextInput.AlignRight : TextInput.AlignLeft
 
             // The combo box speaks for its text.
@@ -161,7 +162,7 @@ T.ComboBox {
             Icon {
                 objectName: "glyph"
                 visible: control.iconName.length > 0
-                x: control.mirrored ? parent.width + MaterialTheme.spacing : -(MaterialTheme.iconSize + MaterialTheme.spacing)
+                x: control.mirrored ? parent.width + control.Material.scheme.spacing : -(control.Material.scheme.iconSize + control.Material.scheme.spacing)
                 y: (parent.height - height) / 2
                 name: control.iconName
             }
@@ -174,7 +175,7 @@ T.ComboBox {
                 height: parent.height
                 text: control.displayText
                 font: control.font
-                color: MaterialTheme.onSurface
+                color: control.Material.scheme.onSurface
                 elide: Text.ElideRight
                 verticalAlignment: Text.AlignVCenter
                 align: control.mirrored ? Text.AlignRight : Text.AlignLeft
@@ -185,7 +186,7 @@ T.ComboBox {
     background: Component {
         Item {
             implicitWidth: 120
-            implicitHeight: MaterialTheme.fieldHeight
+            implicitHeight: control.Material.scheme.fieldHeight
 
             TextContainer {
                 id: container
@@ -194,13 +195,13 @@ T.ComboBox {
                 filled: !control.outline
                 focused: control.activeFocus || control.popup.visible
                 hovered: control.hovered
-                radius: MaterialTheme.shapeExtraSmall
-                fillColor: MaterialTheme.surfaceContainerHighest
-                lineColor: MaterialTheme.outline
-                hoverLineColor: MaterialTheme.onSurface
-                focusColor: MaterialTheme.primary
-                ink: MaterialTheme.onSurface
-                gapColor: MaterialTheme.surface
+                radius: control.Material.scheme.shapeExtraSmall
+                fillColor: control.Material.scheme.surfaceContainerHighest
+                lineColor: control.Material.scheme.outline
+                hoverLineColor: control.Material.scheme.onSurface
+                focusColor: control.Material.scheme.primary
+                ink: control.Material.scheme.onSurface
+                gapColor: control.Material.scheme.surface
             }
             FocusRing {
                 target: container
@@ -220,8 +221,8 @@ T.ComboBox {
             width: Math.max(control.width, 112)
             implicitHeight: Math.min(320, contentItem.implicitHeight + topPadding + bottomPadding)
             padding: 0
-            topPadding: MaterialTheme.spacing
-            bottomPadding: MaterialTheme.spacing
+            topPadding: control.Material.scheme.spacing
+            bottomPadding: control.Material.scheme.spacing
             closePolicy: T.Popup.CloseOnEscape | T.Popup.CloseOnPressOutsideParent
 
             enter: PopupEnter {}
@@ -229,8 +230,8 @@ T.ComboBox {
 
             background: Component {
                 PopupSurface {
-                    color: MaterialTheme.surfaceContainer
-                    radius: MaterialTheme.shapeExtraSmall
+                    color: control.Material.scheme.surfaceContainer
+                    radius: control.Material.scheme.shapeExtraSmall
                     elevation: 3
                 }
             }

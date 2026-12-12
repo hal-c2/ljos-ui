@@ -1,0 +1,34 @@
+[package]
+name = "ljos_websockets"
+description = "The QtWebSockets module for Ljós: a WebSocket client (ws:// and wss://) whose messages reach the Engine thread through its inbox, as an opt-in crate"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+# The engine directly, as ljos_platform is written: the derive and
+# `ljos_impl` name their paths through `::ljos_engine`.
+ljos_engine = { path = "../ljos_engine" }
+# The inbox a connection posts what arrives through, and Ljos.Lifecycle.
+ljos_platform = { path = "../ljos_platform" }
+# The inbox's sending end, to wait on it without a thread.
+ljos_runtime = { path = "../ljos_runtime" }
+# One thread for every connection, asleep in the kernel until a socket has
+# news: `net` for the sockets, `time` for the closing handshake's limit,
+# `io-util` for the opening handshake, made here.
+tokio = { workspace = true, features = ["rt", "net", "time", "sync", "macros", "io-util"] }
+tokio-tungstenite.workspace = true
+futures.workspace = true
+tokio-rustls.workspace = true
+rustls = { workspace = true, features = ["ring", "std", "tls12"] }
+webpki-roots.workspace = true
+
+[dev-dependencies]
+# Certificates for the wss:// tests' own loopback server.
+rcgen.workspace = true
+
+[lints]
+workspace = true

@@ -71,8 +71,9 @@ ljos check [OPTIONS] <DIRS>...
 - `--limit <N>`: Works with `--port`'s text report only (`--json` lists every item): list at most `<N>` missing items per module.
 - `--kept <FILE>`: With `--reaches`, also write the kept set a build of the directory would carry (what `ljos update DIR --for FILE` checks an update against), compiled as the build compiles, against Ljós's own types. `--with <PARTS>` names the dependencies the program is built with besides those its QML needs (`--with markdown,monospace`), and `--sources` makes it the kept set of a program its users may change, which takes any update. The program's own binary, or the `kept.json` its build wrote, is the surer one to check against.
 - `--tsc`: Give the scripts to TypeScript as well, with Ljós's syntax compiled away, and report its findings at their place in your files. Runs `deno check`, or the `tsc` that `LJOS_TSC` names. See [Editor setup](./editors.md#checking-with-typescript-itself).
+- `--types <FILE>`: The type dump describing the program's native types, as `ljos run --types` reads it, for every project checked. Without it, each project's own `ljostypes.json` (in the directory checked, or with `--tree` in each project's directory) is read if it is there, and nothing is looked for anywhere else. A file that is named or found and cannot be read stops the check. Not with `--port` or `--reaches`.
 - `--project <DIR>`: The project root, under which `.ljos/` holds the declarations of its `.lts` modules (default: the nearest directory upward with a `tsconfig.json`).
-- `--reaches`: Instead of checking, print the modules a build of the one directory reaches from its root, as `reaches QtQuick, QtQuick.Controls`: the ones `mise run bundle` builds in. A `needs` line follows, as `needs network, regex` or `needs nothing`: the features of `ljos` (`collation`, `markdown`, `monospace`, `network`, `regex`, `woff`) the program needs for what it reaches, which `mise run bundle` turns on. Then the style the project was compiled for (`style: Basic`, or `carries every style`) and, for a build that shakes, the style files it carries. Then the files beside the sources the build leaves out because nothing it reaches names them, as `leaves out img/old.png, fonts/title.ttf` or `leaves out no files`, or `carries every file` for a build that does not shake. When it leaves any out, a line follows for each path computed with nothing of it written out, which names nothing the build can see, as `computed: Main.qml:4:27 may name a file the build leaves out (--keep keeps it)`; a path whose written parts bound it (`"img/" + name + ".png"`) keeps what they bound (`img/*.png`). Then what it drops of the files it carries because nothing it reaches uses it: the inline components, the exports of a TypeScript module and the modules nothing reads anything of, which do not run, as `drops Main.qml Old, logic.lts cube, unread.lts (not run)`, or `keeps every component and export` for a build that does not shake. A shaken build also drops the files' `///` descriptions: `mise run bundle --keep-docs` keeps them, and `--strip-docs` drops them from a build that does not shake. Then the catalogues in `i18n` the pack carries, with how many of each one's messages the QML reaches, as `carries catalogues is (12 of 40 messages), leaves out catalogues de`, or `carries no catalogues`; a build that does not shake, or whose scripts translate a text they compute, keeps every message. Last, given `--subset-font`, what the build does to each font it names: `subsets icons.ttf (14 of 900 glyphs)`, or `keeps icons.ttf whole (it has colour glyphs)`, or `keeps every font whole` for a build that does not shake. `--root <NAME>` names the root (default: `Main`), each `--keep <PATTERN>` a file the build keeps whatever reaches it (`pages/*.qml`, `img/*.png`), whose own reach counts too, `--shake <none|modules|types>` how it shakes (default: `types`), each `--keep-style <STYLE>` a style it carries whole, each `--locale <LOCALE>` a locale it ships (`is`, `de_AT`; default: every catalogue), and each `--subset-font <PATTERN>` a font it cuts to the glyphs the QML and its catalogues write out (`fonts/icons.ttf`, `*.ttf`). A character made from its number while the program runs (`String.fromCodePoint`) keeps every such font whole, and `ljos check` warns of it where the QML names a font.
+- `--reaches`: Instead of checking, print the modules a build of the one directory reaches from its root, as `reaches QtQuick, QtQuick.Controls`: the ones `mise run bundle` builds in. A `needs` line follows, as `needs network, regex` or `needs nothing`: the features of `ljos` (`collation`, `markdown`, `monospace`, `network`, `regex`, `woff`) the program needs for what it reaches, which `mise run bundle` turns on. Then the style the project was compiled for (`style: Basic`, or `carries every style`) and, for a build that shakes, the style files it carries. Then the files beside the sources the build leaves out because nothing it reaches names them, as `leaves out img/old.png, fonts/title.ttf` or `leaves out no files`, or `carries every file` for a build that does not shake. When it leaves any out, a line follows for each path computed with nothing of it written out, which names nothing the build can see, as `computed: Main.ljos:4:27 may name a file the build leaves out (--keep keeps it)`; a path whose written parts bound it (`"img/" + name + ".png"`) keeps what they bound (`img/*.png`). Then what it drops of the files it carries because nothing it reaches uses it: the inline components, the exports of a TypeScript module and the modules nothing reads anything of, which do not run, as `drops Main.ljos Old, logic.lts cube, unread.lts (not run)`, or `keeps every component and export` for a build that does not shake. A shaken build also drops the files' `///` descriptions: `mise run bundle --keep-docs` keeps them, and `--strip-docs` drops them from a build that does not shake. Then the catalogues in `i18n` the pack carries, with how many of each one's messages the program reaches, as `carries catalogues is (12 of 40 messages), leaves out catalogues de`, or `carries no catalogues`; a build that does not shake, or whose scripts translate a text they compute, keeps every message. Last, given `--subset-font`, what the build does to each font it names: `subsets icons.ttf (14 of 900 glyphs)`, or `keeps icons.ttf whole (it has colour glyphs)`, or `keeps every font whole` for a build that does not shake. `--root <NAME>` names the root (default: `Main`), each `--keep <PATTERN>` a file the build keeps whatever reaches it (`pages/*.ljos`, `img/*.png`), whose own reach counts too, `--shake <none|modules|types>` how it shakes (default: `types`), each `--keep-style <STYLE>` a style it carries whole, each `--locale <LOCALE>` a locale it ships (`is`, `de_AT`; default: every catalogue), and each `--subset-font <PATTERN>` a font it cuts to the glyphs the program and its catalogues write out (`fonts/icons.ttf`, `*.ttf`). A character made from its number while the program runs (`String.fromCodePoint`) keeps every such font whole, and `ljos check` warns of it where a file names a font.
 
 ### Example
 
@@ -88,7 +89,7 @@ ljos: 1 errors
 
 ## `ljos fmt`
 
-Formats `.ljos` and `.qml` files in place to the canonical layout: one member per line, four spaces per indentation level, preserving comments and JavaScript expressions. A file with a syntax error is never modified. Pass `-` to format from standard input to standard output.
+Formats `.ljos` and `.qml` files and `.lts` and `.ts` modules in place to the canonical layout: one member per line, four spaces per indentation level, preserving comments. The code of a `.ljos` file and of a module is indented by how it nests and otherwise kept as written; the code of a `.qml` file is copied as written. A directory stands for all four kinds below it, leaving out `.d.ts` declarations and Qt translations. A file with a syntax error is never modified. Pass `-` to format from standard input to standard output.
 
 ```sh
 ljos fmt [OPTIONS] <PATHS>...
@@ -98,6 +99,7 @@ ljos fmt [OPTIONS] <PATHS>...
 
 - `--check`: Do not write files; exit with status `1` if any file is not formatted.
 - `--diff`: Print a unified diff of the changes without writing files.
+- `--as <EXTENSION>`: What standard input is: `qml` (the default), `ljos`, `lts` or `ts`.
 
 ### Example
 
@@ -112,9 +114,9 @@ formatted Main.ljos
 
 ## `ljos migrate`
 
-Rewrites files written in Qt's QML into Ljós's own API (`ljos migrate [OPTIONS] <PATHS>...`). Each file it lowers whole is renamed `.ljos`, along with the imports and `qmldir` lines that name it; the edits are the same ones `ljos run --compat=lower` applies as a file loads. When `<Name>.ljos` is already there, the file is lowered where it is and keeps its `.qml` name, and a `kept` line says so. A `.ts` module that uses `match` or `is` is renamed `.lts`, and `tsconfig.json` is written or extended so stock TypeScript reads it. Each path may be a file or a directory (every `.qml` file below it).
+Rewrites files written in Qt's QML into Ljós's own API (`ljos migrate [OPTIONS] <PATHS>...`). Each file it lowers whole is renamed `.ljos`, along with the imports and `qmldir` lines that name it; the edits are the same ones `ljos run --compat=lower` applies as a file loads. When a file it would rename (one it lowers whole, or one already in Ljós's API) finds `<Name>.ljos` already there, the file is left as it was and counted as kept, its `kept` line names the file in the way, and the run exits with status `2`; the files a lowered one uses are then kept as they are too, as their lines say. A file kept for another reason is never renamed, and its line gives that reason. A `.ts` module that uses `match` or `is` is renamed `.lts`, and `tsconfig.json` is written or extended so stock TypeScript reads it. Each path may be a file or a directory (every `.qml` file below it).
 
-A file `ljos migrate` cannot lower whole is kept as it was (it still runs as written), with a line saying why: `kept <file>:<line>:<column>: <why>`. The last line reports `N files, M lowered, K kept`. Exits with status `0` when every file was read (a kept file is not a failure), or `2` when a file could not be read or written (the others are still handled) or when the program's types could not be read (then nothing is done). See [Bringing existing QML](../language/porting-from-qt.md).
+A file `ljos migrate` cannot lower whole is kept as it was (it still runs as written), with a line saying why: `kept <file>:<line>:<column>: <why>`. The last line reports `N files, M lowered, K kept`. Exits with status `0` when every file was read (a kept file is not a failure), or `2` when a file could not be read or written or a file it would rename finds its `.ljos` name taken (the others are still handled) or when the program's types could not be read (then nothing is done). See [Bringing existing QML](../language/porting-from-qt.md).
 
 ### Important options
 
@@ -174,7 +176,7 @@ Each path may be a `tst_*.ljos` or `tst_*.qml` file or a directory (searched rec
 ### Example
 
 ```sh
-ljos test tst_math.qml
+ljos test tst_math.ljos
 ```
 
 ```text
@@ -195,13 +197,14 @@ ljos render [OPTIONS] --out <OUT> <DIR>
 ### Important options
 
 - `--out <OUT>`: Output PNG path (required).
-- `--entry <ENTRY>`: Entry file relative to `<DIR>` (default: `Main.qml`, which also finds `Main.ljos`).
+- `--entry <ENTRY>`: Entry file relative to `<DIR>`. Only its name before the extension counts, so the default finds `Main.ljos`, or `Main.qml` for a project in Qt's QML.
 - `--size <WxH>`: Render size in logical pixels. Without `--size`, uses the root item's size (`800x600` for any side left at `0`).
 - `--settle <MS>`: Virtual milliseconds to advance before capturing (default: `1500`).
 - `--now <RFC3339>`: Pin the wall clock that JavaScript `Date` sees (for example, `2026-03-30T14:00:00Z`), which then advances with `--settle`.
 - `--system-fonts`: Load host system fonts. Without this flag, only the bundled font is used so renders are deterministic across machines.
 - `--network`: Allow `http:` and `https:` fetches. Without this flag, network requests fail immediately as offline.
 - `--without-window-colour`: Leave a root `Window`'s own colour out, so the picture is transparent where no item paints (as Qt's `grabToImage` of the window's content item). Without this flag, the window's colour (white by default) is behind its items, as on the desktop.
+- `--color-scheme <dark|light>`: Render as a system set to that colour scheme shows the program, from before its first frame, so `App.hints.colorScheme` reads it from the start. Without this flag, light, the same on every machine.
 - `--example <ID>`: Look `<ID>` up in `corpus/examples.json` and use its entry, imports and size.
 
 ### Example

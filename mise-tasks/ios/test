@@ -1,0 +1,21 @@
+#!/usr/bin/env bash
+#MISE description="cargo test on the iOS simulator, on a Mac: each test binary runs as an application of its own in the booted simulator, or LJOS_IOS_SIMULATOR's: ios:test [cargo test args, default -p ljos_platform]"
+#MISE dir="{{config_root}}"
+#USAGE arg "[args]..." var=#true help="What to test (default -p ljos_platform, whose tests read and write the simulator's pasteboard)"
+set -euo pipefail
+# shellcheck source-path=SCRIPTDIR source=../_lib/env.sh
+. "$(dirname "$0")/../_lib/env.sh"
+cd "$ljos_root"
+need_pinned_rust
+[ "$(uname -s)" = Darwin ] || die "$(task_name) needs a Mac with Xcode: the simulator runs nowhere else (mise run check:ios checks iOS from any machine)"
+triple=aarch64-apple-ios-sim
+need_rust_target "$triple"
+if [ -z "${LJOS_IOS_SIMULATOR:-}" ] && ! xcrun simctl list devices booted | grep -q '(Booted)'; then
+  die "$(task_name) needs a booted simulator (xcrun simctl boot <device>; xcrun simctl list devices available lists them), or LJOS_IOS_SIMULATOR naming one"
+fi
+[ $# -gt 0 ] || set -- -p ljos_platform
+# Cargo splits a runner given as a string at spaces, so the runner is
+# named by itself and found on PATH: a checkout path may have spaces.
+export PATH="$ljos_root/scripts:$PATH"
+export CARGO_TARGET_AARCH64_APPLE_IOS_SIM_RUNNER=ios-sim-run.sh
+cargo test --target "$triple" "$@"

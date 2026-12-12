@@ -132,3 +132,21 @@ Feature: An application knows whether the system can reach the network
     When the system's network changes to "online, ethernet"
     Then the property "status" of "root" is "online"
     And the property "changes" of "root" is 2
+
+  # A file in Ljós's dialect imports NetworkInformation from Ljos.Net,
+  # beside the socket (DIALECT §4.1). It is the same one object.
+  @ljos-only
+  Scenario: Ljós's own module has the network's information
+    Given the system's network is "online, wifi"
+    And the QML:
+      """ljos
+      import Ljos.Ui
+      import Ljos.Net
+      Item {
+        objectName: "root"
+        property string status: NetworkInformation.reachability === NetworkInformation.Reachability.Online ? "online" : "offline"
+      }
+      """
+    Then the property "status" of "root" is "online"
+    When the system's network changes to "disconnected"
+    Then the property "status" of "root" is "offline"

@@ -4,11 +4,12 @@
 import Ljos.Ui
 import Ljos.Core
 import QtQuick.Templates as T
+import Ljos.Controls.Material
 
 T.Page {
     id: control
 
-    font.pixelSize: MaterialTheme.bodyMedium
+    font.pixelSize: control.Material.scheme.bodyMedium
 
     implicitWidth: Math.max(implicitBackgroundWidth + leftInset + rightInset,
                             contentWidth + leftPadding + rightPadding,
@@ -22,7 +23,7 @@ T.Page {
 
     background: Component {
         Rectangle {
-            fill: MaterialTheme.surface
+            fill: control.Material.scheme.surface
         }
     }
 }

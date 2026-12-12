@@ -270,6 +270,24 @@ fn keeps_permission(w: &mut LjosWorld, property: String, object: String) -> Step
     })
 }
 
+#[then(regex = r#"^a file of the application holds "([^"]+)"$"#)]
+fn a_file_holds(w: &mut LjosWorld, text: String) -> StepResult {
+    w.each(|b| {
+        if b.device()?.files_hold(&text)? {
+            Ok(())
+        } else {
+            Err(BackendError::Failed(format!(
+                "no file of the application holds {text:?}"
+            )))
+        }
+    })
+}
+
+#[when(regex = r#"^the phone sends the application the broadcast "([^"]+)"$"#)]
+fn broadcast(w: &mut LjosWorld, action: String) -> StepResult {
+    w.each(|b| b.device()?.broadcast(&action))
+}
+
 #[then(regex = r#"^no file of the application holds "([^"]+)"$"#)]
 fn no_file_holds(w: &mut LjosWorld, text: String) -> StepResult {
     w.each(|b| {

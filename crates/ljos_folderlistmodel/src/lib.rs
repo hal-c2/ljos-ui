@@ -97,9 +97,11 @@ fn enums() -> Vec<(&'static str, Vec<(&'static str, i64)>)> {
 }
 
 /// Registers `FolderListModel` (`Qt.labs.folderlistmodel`) on `engine`:
-/// the one seam a host calls.
+/// the one seam a host calls. Ljós's own API has it in `Ljos.Models` as it
+/// is, until `FolderModel` takes its place (docs/DIALECT.md §4.8).
 pub fn register(engine: &ljos::Engine) {
     engine.register_module(ljos::module!("Qt.labs.folderlistmodel" 1.0 => [FolderListModel]));
+    engine.register_module(ljos::module!("Ljos.Models" 1.0 => [FolderListModel]));
 }
 
 const ROLES: [&str; 9] = [
@@ -202,7 +204,7 @@ pub struct FolderListModel {
     pub parent_folder: Url,
     /// Patterns a file's name must match one of (`*.png`).
     #[ljos(notify)]
-    pub name_filters: Vec<Value>,
+    pub name_filters: Strings,
     #[ljos(notify)]
     pub show_dirs: bool,
     #[ljos(notify)]
@@ -251,7 +253,7 @@ impl Default for FolderListModel {
             )),
             root_folder: Url::default(),
             parent_folder: Url::default(),
-            name_filters: vec![Value::from("*")],
+            name_filters: Strings::from_iter(["*"]),
             show_dirs: true,
             show_dirs_first: false,
             show_dot_and_dot_dot: false,
@@ -375,8 +377,8 @@ fn options(m: &FolderListModel) -> Options {
         filters: m
             .name_filters
             .iter()
-            .map(|f| f.to_js_string().to_string())
             .filter(|f| !f.is_empty())
+            .cloned()
             .collect(),
         show_dirs: m.show_dirs,
         show_files: m.show_files,

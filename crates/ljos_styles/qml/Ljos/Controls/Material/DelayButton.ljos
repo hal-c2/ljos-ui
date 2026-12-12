@@ -14,6 +14,7 @@ import Ljos.Core
 import QtQuick.Controls.Material.impl
 import QtQuick.Templates as T
 import Ljos.Controls.Material.impl
+import Ljos.Controls.Material
 
 T.DelayButton {
     id: control
@@ -22,8 +23,8 @@ T.DelayButton {
 
     // How much of the button is filled, 0 to 1.
     readonly property real reached: checked ? 1 : progress
-    readonly property color ink: enabled ? MaterialTheme.onSecondaryContainer
-                                 : MaterialTheme.alpha(MaterialTheme.onSurface, MaterialTheme.disabledContentOpacity)
+    readonly property color ink: enabled ? control.Material.scheme.onSecondaryContainer
+                                 : control.Material.scheme.disabledOnSurface
 
     implicitWidth: Math.max(implicitBackgroundWidth + leftInset + rightInset,
                             implicitContentWidth + leftPadding + rightPadding)
@@ -34,8 +35,8 @@ T.DelayButton {
     leftPadding: 24
     rightPadding: 24
     hoverEnabled: true
-    font.pixelSize: MaterialTheme.labelLarge
-    font.weight: MaterialTheme.weightMedium
+    font.pixelSize: control.Material.scheme.labelLarge
+    font.weight: control.Material.scheme.weightMedium
 
     contentItem: Component {
         Item {
@@ -73,7 +74,7 @@ T.DelayButton {
                     height: content.height
                     text: control.text
                     font: control.font
-                    color: MaterialTheme.onPrimary
+                    color: control.Material.scheme.onPrimary
                     align: Text.AlignHCenter
                     verticalAlignment: Text.AlignVCenter
                     elide: Text.ElideRight
@@ -86,15 +87,15 @@ T.DelayButton {
         Item {
             id: bg
             implicitWidth: 80
-            implicitHeight: MaterialTheme.buttonHeight
+            implicitHeight: control.Material.scheme.buttonHeight
 
             Rectangle {
                 id: surface
                 width: bg.width
                 height: bg.height
-                radius: MaterialTheme.full(height)
-                fill: control.enabled ? MaterialTheme.secondaryContainer
-                       : MaterialTheme.alpha(MaterialTheme.onSurface, MaterialTheme.disabledContainerOpacity)
+                radius: control.Material.scheme.full(height)
+                fill: control.enabled ? control.Material.scheme.secondaryContainer
+                       : control.Material.scheme.alpha(control.Material.scheme.onSurface, control.Material.scheme.disabledContainerOpacity)
             }
             // The fill, from the start edge. A rounded part of the
             // button's height, so it follows the corners as it grows.
@@ -105,13 +106,13 @@ T.DelayButton {
                 height: parent.height
                 x: control.mirrored ? parent.width - width : 0
                 radius: surface.radius
-                fill: MaterialTheme.primary
+                fill: control.Material.scheme.primary
             }
             StateLayer {
                 width: bg.width
                 height: bg.height
                 radius: surface.radius
-                ink: control.checked ? MaterialTheme.onPrimary : MaterialTheme.onSecondaryContainer
+                ink: control.checked ? control.Material.scheme.onPrimary : control.Material.scheme.onSecondaryContainer
                 hovered: control.hovered && control.enabled
                 focused: control.visualFocus
                 pressed: control.down
@@ -120,7 +121,7 @@ T.DelayButton {
                 width: bg.width
                 height: bg.height
                 clipRadius: surface.radius
-                ink: MaterialTheme.onSecondaryContainer
+                ink: control.Material.scheme.onSecondaryContainer
                 pressed: control.down
                 pressX: control.pressX
                 pressY: control.pressY

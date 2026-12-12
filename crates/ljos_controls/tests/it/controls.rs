@@ -1222,3 +1222,116 @@ fn a_new_theme_replaces_the_pictures_the_old_one_drew() {
     );
     assert!(ljos_quick::ImageStore::of(&e).has_resource(&old), "{old}");
 }
+
+/// A bare `IconImage` with a name and no source shows the theme's picture,
+/// as on Qt 6.12's cocoa platform: at its `sourceSize`, else at its own
+/// size, else not at all. A source wins over the name, and `source` stays
+/// what it was given.
+#[test]
+fn a_bare_icon_image_shows_the_themes_picture_of_its_name() {
+    let e = engine();
+    ljos_controls::set_icon_theme(&e, |name, side| {
+        (name == "gearshape").then(|| red_square(side))
+    });
+    ljos_quick::ImageStore::of(&e).set_held(true);
+    let root = load(
+        &e,
+        r#"
+import QtQuick
+import QtQuick.Controls.impl
+Item {
+    width: 200; height: 200
+    IconImage { objectName: "sized"; name: "gearshape"; sourceSize: Qt.size(20, 20) }
+    IconImage { objectName: "laidOut"; name: "gearshape"; width: 30; height: 30 }
+    IconImage { objectName: "sizeless"; name: "gearshape" }
+    IconImage { objectName: "unknown"; name: "no.such.icon"; sourceSize: Qt.size(20, 20) }
+    IconImage {
+        objectName: "both"; name: "gearshape"; source: "nowhere.png"
+        sourceSize: Qt.size(20, 20)
+    }
+    IconImage { objectName: "renamed"; sourceSize: Qt.size(20, 20) }
+}
+"#,
+    );
+    let mut s = scene(&e, root);
+    settle(&mut s, &e, Time::ZERO);
+    let read = |name: &str, prop: &str| e.read_by_name(find(&e, root, name), prop);
+    let size = |name: &str| {
+        (
+            read(name, "implicitWidth").to_number(),
+            read(name, "implicitHeight").to_number(),
+        )
+    };
+    assert_eq!(size("sized"), (20.0, 20.0));
+    assert_eq!(read("sized", "source").to_js_string().as_str(), "");
+    assert_eq!(size("laidOut"), (30.0, 30.0));
+    assert_eq!(size("sizeless"), (0.0, 0.0));
+    assert_eq!(size("unknown"), (0.0, 0.0));
+    // The file is asked for and is not there: nothing, the theme's
+    // picture neither.
+    assert_eq!(size("both"), (0.0, 0.0));
+    assert!(
+        read("both", "source")
+            .to_js_string()
+            .ends_with("nowhere.png")
+    );
+    // A name given later is shown.
+    let renamed = find(&e, root, "renamed");
+    e.write_by_name(renamed, "name", Value::String("gearshape".into()))
+        .unwrap();
+    settle(&mut s, &e, Time::ZERO);
+    assert_eq!(size("renamed"), (20.0, 20.0));
+}
+
+/// A bare `IconImage` with a `sourceSize` is drawn at that size, so its
+/// own size changing asks nothing of the theme and loads nothing again.
+#[test]
+fn a_bare_icon_images_own_size_reloads_it_only_without_a_source_size() {
+    let e = engine();
+    let drawn = std::rc::Rc::new(std::cell::Cell::new(0));
+    let count = drawn.clone();
+    ljos_controls::set_icon_theme(&e, move |name, side| {
+        count.set(count.get() + 1);
+        (name == "gearshape").then(|| red_square(side))
+    });
+    ljos_quick::ImageStore::of(&e).set_held(true);
+    let root = load(
+        &e,
+        r#"
+import QtQuick
+import QtQuick.Controls.impl
+Item {
+    width: 200; height: 200
+    IconImage {
+        objectName: "sized"; name: "gearshape"; sourceSize: Qt.size(20, 20)
+        property int changes: 0
+        onStatusChanged: changes++
+    }
+    IconImage {
+        objectName: "laidOut"; name: "gearshape"; width: 30; height: 30
+        property int changes: 0
+        onStatusChanged: changes++
+    }
+}
+"#,
+    );
+    let mut s = scene(&e, root);
+    settle(&mut s, &e, Time::ZERO);
+    let sized = find(&e, root, "sized");
+    let laid_out = find(&e, root, "laidOut");
+    let changes = |o| e.read_by_name(o, "changes").to_number();
+    let (before, drawn_before) = (changes(sized), drawn.get());
+    for w in [40.0, 50.0, 60.0] {
+        e.write_by_name(sized, "width", Value::Real(w)).unwrap();
+        settle(&mut s, &e, Time::ZERO);
+    }
+    assert_eq!(changes(sized), before);
+    assert_eq!(drawn.get(), drawn_before);
+    // Without one, the size is the picture's, and a new one is drawn.
+    e.write_by_name(laid_out, "width", Value::Real(40.0))
+        .unwrap();
+    e.write_by_name(laid_out, "height", Value::Real(40.0))
+        .unwrap();
+    settle(&mut s, &e, Time::ZERO);
+    assert_eq!(e.read_by_name(laid_out, "implicitWidth").to_number(), 40.0);
+}

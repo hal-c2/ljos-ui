@@ -254,6 +254,41 @@ impl<'a> Driver<'a> {
         self.settle()
     }
 
+    /// Gives the application's live sources (a server's connection) the
+    /// real time before `advance`'s next stop (given the scene's wake and
+    /// `also`, a deadline of the caller's own), delivering what they say,
+    /// and settles the scene after. The stop is read again after each
+    /// delivery: a timer started for an answer ends the wait at its own
+    /// deadline, not the one before it. Not past `give_up` either, if
+    /// given: false when that ended the wait. A scene without a live
+    /// source is left as it is.
+    pub fn let_live_sources_run(
+        &mut self,
+        advance: &Advance,
+        also: Option<Time>,
+        give_up: Option<std::time::Instant>,
+    ) -> Result<bool, DriveError> {
+        if !ljos_platform::has_live_sources(self.engine) {
+            return Ok(true);
+        }
+        let (from, started, wake) = (self.clock.now(), std::time::Instant::now(), self.state.wake);
+        let mut gave_up = false;
+        ljos_platform::let_live_sources_run(self.engine, &mut |engine| {
+            // The test clock stands still meanwhile, so a time on it is
+            // as far from `from` as the wall clock is from `started`.
+            let due = started + (advance.next(engine, wake, also)? - from);
+            Some(match give_up {
+                Some(g) if g < due => {
+                    gave_up = std::time::Instant::now() >= g;
+                    g
+                }
+                _ => due,
+            })
+        });
+        self.settle()?;
+        Ok(!gave_up)
+    }
+
     /// Lets `ms` pass on the test clock: every timer fires at its own
     /// deadline, and the scene is settled in between.
     pub fn advance(&mut self, ms: u64) -> Result<(), DriveError> {
@@ -276,6 +311,7 @@ impl<'a> Driver<'a> {
         self.let_workers_run(ms)?;
         loop {
             let extra = also.as_deref_mut().and_then(|f| f());
+            self.let_live_sources_run(&advance, extra, None)?;
             if advance
                 .stop(self.engine, self.clock, self.state.wake, extra)?
                 .is_none()
@@ -617,7 +653,8 @@ impl<'a> Driver<'a> {
 }
 
 /// Makes a frame at `now` and draws it with the CPU reference renderer,
-/// which draws the same on every machine. The caller settles first.
+/// which draws the same on every machine, at the scene's device pixels
+/// a point ([`QuickScene::scale_factor`]). The caller settles first.
 pub fn draw(
     engine: &Engine,
     scene: &mut QuickScene,
@@ -626,7 +663,7 @@ pub fn draw(
 ) -> Result<RgbaImage, DriveError> {
     let out = scene.frame(engine, now);
     VelloCpuReference::new(config)
-        .render(&FrameView::new(&out.snapshot, 1.0))
+        .render(&FrameView::new(&out.snapshot, scene.scale_factor()))
         .map_err(|e| DriveError::Grab(e.to_string()))
 }
 

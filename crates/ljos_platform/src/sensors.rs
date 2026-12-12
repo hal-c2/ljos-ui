@@ -465,7 +465,8 @@ fn acceleration_enums() -> Vec<(&'static str, Vec<(&'static str, i64)>)> {
     module = "QtSensors",
     name = "Accelerometer",
     extends = Sensor,
-    enums = acceleration_enums
+    enums = acceleration_enums,
+    object_inherited(reading = "AccelerometerReading")
 )]
 pub struct Accelerometer {
     #[ljos(base)]
@@ -498,7 +499,12 @@ pub struct AccelerometerReading {
 
 /// `Gyroscope` (doc.qt.io/qt-6/qml-qtsensors-gyroscope.html).
 #[derive(Debug, Default, LjosObject)]
-#[ljos(module = "QtSensors", name = "Gyroscope", extends = Sensor)]
+#[ljos(
+    module = "QtSensors",
+    name = "Gyroscope",
+    extends = Sensor,
+    object_inherited(reading = "GyroscopeReading")
+)]
 pub struct Gyroscope {
     #[ljos(base)]
     pub sensor: Sensor,
@@ -528,7 +534,12 @@ pub struct GyroscopeReading {
 
 /// `Magnetometer` (doc.qt.io/qt-6/qml-qtsensors-magnetometer.html).
 #[derive(Debug, Default, LjosObject)]
-#[ljos(module = "QtSensors", name = "Magnetometer", extends = Sensor)]
+#[ljos(
+    module = "QtSensors",
+    name = "Magnetometer",
+    extends = Sensor,
+    object_inherited(reading = "MagnetometerReading")
+)]
 pub struct Magnetometer {
     #[ljos(base)]
     pub sensor: Sensor,
@@ -562,7 +573,12 @@ pub struct MagnetometerReading {
 
 /// `Compass` (doc.qt.io/qt-6/qml-qtsensors-compass.html).
 #[derive(Debug, Default, LjosObject)]
-#[ljos(module = "QtSensors", name = "Compass", extends = Sensor)]
+#[ljos(
+    module = "QtSensors",
+    name = "Compass",
+    extends = Sensor,
+    object_inherited(reading = "CompassReading")
+)]
 pub struct Compass {
     #[ljos(base)]
     pub sensor: Sensor,
@@ -590,7 +606,12 @@ pub struct CompassReading {
 
 /// `PressureSensor` (doc.qt.io/qt-6/qml-qtsensors-pressuresensor.html).
 #[derive(Debug, Default, LjosObject)]
-#[ljos(module = "QtSensors", name = "PressureSensor", extends = Sensor)]
+#[ljos(
+    module = "QtSensors",
+    name = "PressureSensor",
+    extends = Sensor,
+    object_inherited(reading = "PressureReading")
+)]
 pub struct PressureSensor {
     #[ljos(base)]
     pub sensor: Sensor,
@@ -619,7 +640,12 @@ pub struct PressureReading {
 /// `AmbientLightSensor`
 /// (doc.qt.io/qt-6/qml-qtsensors-ambientlightsensor.html).
 #[derive(Debug, Default, LjosObject)]
-#[ljos(module = "QtSensors", name = "AmbientLightSensor", extends = Sensor)]
+#[ljos(
+    module = "QtSensors",
+    name = "AmbientLightSensor",
+    extends = Sensor,
+    object_inherited(reading = "AmbientLightReading")
+)]
 pub struct AmbientLightSensor {
     #[ljos(base)]
     pub sensor: Sensor,
@@ -661,7 +687,12 @@ pub struct AmbientLightReading {
 /// `OrientationSensor`
 /// (doc.qt.io/qt-6/qml-qtsensors-orientationsensor.html).
 #[derive(Debug, Default, LjosObject)]
-#[ljos(module = "QtSensors", name = "OrientationSensor", extends = Sensor)]
+#[ljos(
+    module = "QtSensors",
+    name = "OrientationSensor",
+    extends = Sensor,
+    object_inherited(reading = "OrientationReading")
+)]
 pub struct OrientationSensor {
     #[ljos(base)]
     pub sensor: Sensor,
@@ -701,9 +732,20 @@ pub struct OrientationReading {
     pub orientation: i32,
 }
 
-/// Registers `QtSensors`.
+/// Registers `QtSensors`, and `Ljos.Sensors`, which has its types under
+/// their own names (docs/DIALECT.md §4.1).
 pub(crate) fn register(engine: &Engine) {
     engine.register_module(ljos_engine::module!("QtSensors" 6.0 => [
+        Sensor, SensorReading,
+        Accelerometer, AccelerometerReading,
+        Gyroscope, GyroscopeReading,
+        Magnetometer, MagnetometerReading,
+        Compass, CompassReading,
+        PressureSensor, PressureReading,
+        AmbientLightSensor, AmbientLightReading,
+        OrientationSensor, OrientationReading,
+    ]));
+    engine.register_module(ljos_engine::module!("Ljos.Sensors" 1.0 => [
         Sensor, SensorReading,
         Accelerometer, AccelerometerReading,
         Gyroscope, GyroscopeReading,

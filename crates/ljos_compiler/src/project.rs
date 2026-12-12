@@ -887,7 +887,7 @@ impl<O: TypeOracle> Project<O> {
                     format!("{dir}/{name}")
                 }
             };
-            for name in declared_beside(names) {
+            for name in declared_beside(names, dir.is_empty()) {
                 if let Some(text) = texts.get(&at(name)) {
                     project.add_declarations(&at(name), text.as_str());
                 }
@@ -1049,7 +1049,9 @@ impl<O: TypeOracle> Project<O> {
                     self.add_script(&key, text);
                 }
             }
-            for name in declared_beside(names) {
+            // Only a root keyed under no prefix is the project's root.
+            let at_root = key(dir).is_some_and(|k| k.is_empty());
+            for name in declared_beside(names, at_root) {
                 let path = dir.join(name);
                 let (Some(key), Ok(text)) = (key(&path), std::fs::read_to_string(&path)) else {
                     continue;
@@ -1125,7 +1127,7 @@ impl<O: TypeOracle> Project<O> {
                         project.add_script(&key, text);
                     }
                 }
-                for name in declared_beside(names) {
+                for name in declared_beside(names, dir_key.is_empty()) {
                     let path = dir.join(name);
                     if let (Some(key), Ok(text)) = (
                         key_under(base, prefix, &path),
@@ -2076,15 +2078,25 @@ fn scan_noting_links(
     Ok(out)
 }
 
-/// The declarations among `names`, one directory's files (or paths, each
-/// matched to the JavaScript file at its own path), that are beside a
-/// JavaScript file of theirs: `calc.d.ts` beside `calc.js`, `calc.d.mts`
-/// beside `calc.mjs`. Every loader reads a directory's declarations through
-/// this, so a lone `.d.ts` (`ljos.d.ts`) is read by none of them.
-pub fn declared_beside(names: &[String]) -> impl Iterator<Item = &String> {
-    names.iter().filter(|name| {
-        names.iter().any(|script| {
-            crate::script::module::declarations_of(script).is_some_and(|d| d == **name)
-        })
+/// The file a project declares what its program puts in the root context
+/// in (`App::context_property`): ambient declarations,
+/// `declare const titlesModel: readonly string[];`, that every file of
+/// Ljós's API reads as names in scope (docs/DIALECT.md §5.1). Only the one
+/// at the project's root is read.
+pub const CONTEXT_DECLARATIONS: &str = "context.d.ts";
+
+/// The declarations among `names`, one directory's files (or paths from the
+/// project's root, each matched to the JavaScript file at its own path),
+/// that are beside a JavaScript file of theirs: `calc.d.ts` beside
+/// `calc.js`, `calc.d.mts` beside `calc.mjs`; and, where `at_root` says
+/// `names` are the root's, the context's, [`CONTEXT_DECLARATIONS`]. Every
+/// loader reads a directory's declarations through this, so any other lone
+/// `.d.ts` (`ljos.d.ts`, `parts/context.d.ts`) is read by none of them.
+pub fn declared_beside(names: &[String], at_root: bool) -> impl Iterator<Item = &String> {
+    names.iter().filter(move |name| {
+        (at_root && name.as_str() == CONTEXT_DECLARATIONS)
+            || names.iter().any(|script| {
+                crate::script::module::declarations_of(script).is_some_and(|d| d == **name)
+            })
     })
 }

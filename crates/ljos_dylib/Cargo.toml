@@ -17,6 +17,25 @@ crate-type = ["dylib"]
 [dependencies]
 ljos = { path = "../ljos", default-features = false }
 
+# Not used here: features of the runtime's dependencies that its larger
+# builds turn on (the inspector's MCP server, the compiler, collation),
+# turned on in every build of it. Each runtime of other features is
+# another build, and one that turns a feature on in a crate this low,
+# serde or rustix, rebuilds everything above it: about 320 of the
+# inspector runtime's crates after the plain one, rather than 90. None of
+# them changes what the runtime does or adds a crate of weight to it.
+# Tokio stays as each build has it: its networking would put sockets into
+# every runtime, for the 30 crates above it.
+constant_time_eq.workspace = true
+futures-sink.workspace = true
+getrandom = { workspace = true, features = ["std", "sys_rng"] }
+icu_normalizer = { workspace = true, features = ["utf16_iter", "utf8_iter"] }
+indexmap = { workspace = true, features = ["serde"] }
+rustix = { workspace = true, features = ["param", "thread"] }
+serde = { workspace = true, features = ["rc"] }
+serde_json = { workspace = true, features = ["alloc"] }
+uuid = { workspace = true, features = ["v4"] }
+
 # The set id (build.rs): one digest of the compiler, the profile, the
 # features and the sources, which every module of the set must carry.
 [build-dependencies]

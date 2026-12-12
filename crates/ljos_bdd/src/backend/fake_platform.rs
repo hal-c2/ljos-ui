@@ -73,6 +73,9 @@ pub struct FakePlatform {
     /// The system's speaker, which the scenario listens to, when it says
     /// so; otherwise sound goes nowhere.
     speaker: Option<Option<ljos_media::FakeSpeaker>>,
+    /// The variables the application's environment has, besides the home
+    /// it is given: none, unless the scenario says.
+    vars: Vec<(String, String)>,
 }
 
 /// The system's badge on the application's icon. A system that asks
@@ -132,7 +135,9 @@ impl FakePlatform {
     /// wait until time passes or the user acts, as on a slow system.
     pub fn install(&mut self, engine: &Engine) -> Result<()> {
         let platform = Platform::of(engine);
-        platform.set_env(PathEnv::sandbox(HOME, self.root()?));
+        let mut env = PathEnv::sandbox(HOME, self.root()?);
+        env.vars.extend(self.vars.iter().cloned());
+        platform.set_env(env);
         platform.set_dialogs(Rc::new(self.dialogs.clone()));
         platform.set_open_url(Rc::new(self.opened.clone()));
         platform.set_sensors(Rc::new(self.sensors.clone()));
@@ -359,6 +364,19 @@ impl FakePlatform {
         std::fs::write(&path, text).map_err(failed)
     }
 
+    /// The application starts with `name` set to `value` in its
+    /// environment.
+    pub fn set_var(&mut self, name: &str, value: &str) {
+        self.vars.push((name.to_owned(), value.to_owned()));
+    }
+
+    /// Copies the runner's folder `from`, and all in it, to the
+    /// application's folder `at`.
+    pub fn copy_folder(&mut self, at: &str, from: &Path) -> Result<()> {
+        let to = self.path(at)?;
+        copy_tree(from, &to)
+    }
+
     /// The text of the application's `name`, if it is there.
     pub fn read(&mut self, name: &str) -> Result<Option<String>> {
         let path = self.path(name)?;
@@ -425,6 +443,22 @@ fn sensor_named(name: &str) -> Result<SensorKind> {
     })
 }
 
+fn copy_tree(from: &Path, to: &Path) -> Result<()> {
+    let entries =
+        std::fs::read_dir(from).map_err(|e| failed(format!("{}: {e}", from.display())))?;
+    std::fs::create_dir_all(to).map_err(failed)?;
+    for entry in entries {
+        let entry = entry.map_err(failed)?;
+        let (path, dest) = (entry.path(), to.join(entry.file_name()));
+        if entry.file_type().map_err(failed)?.is_dir() {
+            copy_tree(&path, &dest)?;
+        } else {
+            std::fs::copy(&path, &dest).map_err(|e| failed(format!("{}: {e}", path.display())))?;
+        }
+    }
+    Ok(())
+}
+
 fn read_if_there(path: &Path) -> Result<Option<String>> {
     match std::fs::read_to_string(path) {
         Ok(text) => Ok(Some(text)),
@@ -451,6 +485,29 @@ mod tests {
         let root = platform.root().unwrap();
         assert!(root.join("home/user/notes.txt").is_file());
         assert_ne!(root, Path::new("/"));
+    }
+
+    #[test]
+    fn a_folder_is_copied_with_all_in_it() {
+        let from = tempfile::tempdir().unwrap();
+        std::fs::create_dir_all(from.path().join("a/b")).unwrap();
+        std::fs::write(from.path().join("a/b/c.txt"), "deep").unwrap();
+        std::fs::write(from.path().join("top.txt"), "top").unwrap();
+        let mut platform = FakePlatform::default();
+        platform.copy_folder("/opt/x", from.path()).unwrap();
+        assert_eq!(
+            platform.read("/opt/x/top.txt").unwrap().as_deref(),
+            Some("top")
+        );
+        assert_eq!(
+            platform.read("/opt/x/a/b/c.txt").unwrap().as_deref(),
+            Some("deep")
+        );
+        assert!(
+            platform
+                .copy_folder("/opt/y", &from.path().join("none"))
+                .is_err()
+        );
     }
 
     #[test]

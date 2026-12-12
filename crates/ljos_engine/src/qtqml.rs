@@ -786,11 +786,17 @@ pub(crate) fn register(engine: &Engine) {
         crate::sort_filter::StringSorter
     ]));
     // Ljós's own API (docs/DIALECT.md §4.8) has the models a view is
-    // given as they are, beside `JsonListModel`.
+    // given as they are, beside `JsonListModel`, with the chooser of a
+    // delegate and the table and tree models.
     engine.register_module(crate::module!("Ljos.Models" 1.0 => [
         crate::listmodel::ListModel,
         crate::listmodel::ListElement,
-        crate::instantiator::Instantiator
+        crate::instantiator::Instantiator,
+        crate::chooser::DelegateChooser,
+        crate::chooser::DelegateChoice,
+        crate::tree_model::TreeModel,
+        crate::table_model::TableModel,
+        crate::tree_model::TableModelColumn
     ]));
     engine.register_module(crate::module!("Qt.labs.qmlmodels" 1.0 => [
         crate::chooser::DelegateChooser,
@@ -800,6 +806,11 @@ pub(crate) fn register(engine: &Engine) {
         crate::tree_model::TableModelColumn
     ]));
     engine.register_module(crate::module!("Qt.labs.synchronizer" 1.0 => [
+        crate::synchronizer::Synchronizer
+    ]));
+    // Ljós's own API has it in `Ljos.Core` as it is (docs/DIALECT.md
+    // §4.1), so a file of Ljós's API keeps properties in step as Qt's does.
+    engine.register_module(crate::module!("Ljos.Core" 1.0 => [
         crate::synchronizer::Synchronizer
     ]));
     // `Synchronizer on value { }`.

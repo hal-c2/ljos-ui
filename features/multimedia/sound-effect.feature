@@ -41,6 +41,18 @@ Feature: SoundEffect
       When 300 milliseconds pass
       Then the property "trail" of "sound" is "status2 "
 
+    @ljos-only
+    Scenario: Ljós's own module has the sound
+      Given the media file "beep.wav"
+      And the QML:
+        """ljos
+        import Ljos.Ui
+        import Ljos.Media
+        SoundEffect { objectName: "sound"; source: "beep.wav" }
+        """
+      When 300 milliseconds pass
+      Then the property "status" of "sound" is 2
+
     # As with MediaPlayer: Ljós's sound starts loading when it is complete,
     # after the QML's handlers are connected; Qt's when the source is set.
     @backlog

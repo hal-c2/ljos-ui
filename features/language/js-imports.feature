@@ -410,3 +410,30 @@ Feature: JavaScript files imported by name
     Scenario: A library does not see the importing file's ids
       When the method "library" of "root" is called
       Then the property "out" of "root" is "ReferenceError: label is not defined"
+
+  Rule: An ECMAScript module gives what it exports
+
+    Scenario: The exports of an `.mjs` file are the members of its name
+      Given the file "clock.mjs":
+        """js
+        export function now() {
+          return "it is now"
+        }
+        export const step = 3
+        const hidden = 1
+        """
+      And the QML:
+        """qml
+        import QtQuick
+        import "clock.mjs" as Clock
+        Item {
+          objectName: "root"
+          property string said: Clock.now()
+          property int step: Clock.step
+          property bool hidden: Clock.hidden === undefined
+        }
+        """
+      Then the property "said" of "root" is "it is now"
+      And the property "step" of "root" is 3
+      And the property "hidden" of "root" is true
+      And the log has no warnings

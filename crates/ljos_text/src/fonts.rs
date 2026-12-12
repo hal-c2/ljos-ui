@@ -25,6 +25,17 @@ static BOLD: &[u8] = include_bytes!("../fonts/LiberationSans-Bold.ttf");
 #[cfg(feature = "monospace")]
 static MONO: &[u8] = include_bytes!("../fonts/LiberationMono-Regular.ttf");
 
+/// The family the symbols of keyboard shortcuts and controls come from
+/// when nothing before it has them: ⌘ ⌥ ⇧ ⌃ ⏎ ⌫ ⎋ ⇥ ⌕ ✓ ✕ ▾ and their
+/// kin, which Liberation lacks. About 7 KB, cut from Noto Sans Symbols 2,
+/// Noto Sans Math and Noto Sans Symbols by `scripts/symbols-font.py`
+/// (SIL Open Font License 1.1, see `fonts/LICENSE-LjosSymbols.txt`). Its
+/// line metrics are Liberation Sans's, so a line with a symbol is no
+/// taller.
+pub const SYMBOLS_FAMILY: &str = "Ljos Symbols";
+
+static SYMBOLS: &[u8] = include_bytes!("../fonts/LjosSymbols-Regular.ttf");
+
 /// The regular face of [`BUNDLED_FAMILY`], for a host that draws text of
 /// its own and should not carry another font for it.
 pub fn bundled_regular() -> &'static [u8] {
@@ -164,13 +175,23 @@ pub(crate) fn font_context(system_fonts: bool) -> FontContext {
         .collect();
     #[cfg(not(feature = "monospace"))]
     let mono: Vec<FamilyId> = Vec::new();
+    let symbols: Vec<FamilyId> = collection
+        .register_fonts(Blob::new(std::sync::Arc::new(SYMBOLS)), None)
+        .into_iter()
+        .map(|(id, _)| id)
+        .collect();
     for generic in GENERICS {
         // The fixed-pitch face comes before the proportional one, which
-        // stays as the last resort for the characters it lacks.
+        // stays as the last resort for the characters it lacks, and the
+        // symbols after both, for the few neither has.
         let own: Vec<FamilyId> = if matches!(generic, GenericFamily::Monospace) {
-            mono.iter().chain(&bundled).copied().collect()
+            mono.iter()
+                .chain(&bundled)
+                .chain(&symbols)
+                .copied()
+                .collect()
         } else {
-            bundled.clone()
+            bundled.iter().chain(&symbols).copied().collect()
         };
         if system_fonts {
             // After the platform's own choice: a last resort, not an override.
@@ -359,6 +380,27 @@ mod tests {
         let ids: Vec<FamilyId> = c.generic_families(GenericFamily::Monospace).collect();
         assert_eq!(ids, families_of_file(&mut c, bundled_file()));
         assert_eq!(c.generic_families(GenericFamily::SystemUi).count(), 0);
+    }
+
+    // Liberation has none of these, so they drew as boxes wherever the
+    // system's fonts were not read.
+    #[test]
+    fn the_symbols_face_has_the_shortcut_and_control_symbols() {
+        let font = skrifa::FontRef::new(SYMBOLS).unwrap();
+        let charmap = skrifa::MetadataProvider::charmap(&font);
+        for c in "⌘⌕⇥⇤⌥⇧⌃⏎⌫⎋✓✕▾".chars() {
+            assert!(charmap.map(c).is_some(), "{c} is missing");
+        }
+    }
+
+    #[test]
+    fn every_generic_ends_with_the_symbols_face() {
+        let mut fcx = font_context(false);
+        let symbols = fcx.collection.family_id(SYMBOLS_FAMILY).unwrap();
+        for generic in GENERICS {
+            let ids: Vec<FamilyId> = fcx.collection.generic_families(generic).collect();
+            assert_eq!(ids.last(), Some(&symbols), "{generic:?}");
+        }
     }
 
     #[test]

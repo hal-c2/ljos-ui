@@ -1,5 +1,5 @@
-//! A QML formatter: the layout behind `ljos fmt` and the `qml_format`
-//! authoring tool.
+//! A formatter of QML, `.ljos` files and typed modules: the layout behind
+//! `ljos fmt` and the `qml_format` authoring tool.
 //!
 //! # What it changes
 //!
@@ -25,6 +25,18 @@
 //!   one or more between two members; none is kept after `{` or before `}`.
 //! - **Order.** Nothing is sorted: not the imports, not the members.
 //!
+//! # Scripts
+//!
+//! A typed module (`.lts`, `.ts`) and the code of a `.ljos` file's members
+//! (its functions and its bindings' expressions and blocks) are indented
+//! by how deeply they nest: four spaces a bracket that is open, and one
+//! level more for a line that carries on the expression above it. Nothing
+//! else of a line changes, so the dialect's own forms (`match`, `is`,
+//! `|>`, `` t`…` ``) and the author's comments, line breaks and empty
+//! lines (one where there were several) stay. A line inside text that runs
+//! over lines is copied as it is. A `.qml` file's code is copied as it was
+//! written, as above. See [`Kind`].
+//!
 //! # What it promises
 //!
 //! [`format`] is deterministic (no configuration, no environment) and
@@ -45,6 +57,7 @@
 mod diff;
 mod layout;
 mod same;
+mod script;
 
 pub use diff::unified_diff;
 
@@ -83,19 +96,140 @@ fn normalise(source: &str) -> String {
     source.replace("\r\n", "\n")
 }
 
-/// Lays `source` out. See the crate documentation for the rules.
+/// What a text is, which says how it is laid out.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Kind {
+    /// A `.qml` file: its structure is laid out, its code copied as
+    /// written.
+    Qml,
+    /// A `.ljos` file: its structure is laid out as a `.qml` file's, and its
+    /// code is indented by how it nests.
+    Ljos,
+    /// A typed module, `.lts` or `.ts`: indented by how it nests.
+    Module,
+}
+
+impl Kind {
+    /// The kind of a file by its extension; None for a file `ljos fmt` does
+    /// not lay out.
+    pub fn of_extension(extension: &str) -> Option<Kind> {
+        match extension {
+            "qml" => Some(Kind::Qml),
+            "ljos" => Some(Kind::Ljos),
+            "lts" | "ts" => Some(Kind::Module),
+            _ => None,
+        }
+    }
+
+    /// The kind of the file at `path`, by its extension. A TypeScript
+    /// declaration (`.d.ts`) is not one: it is written by a tool.
+    pub fn of_path(path: &std::path::Path) -> Option<Kind> {
+        let name = path.file_name()?.to_str()?;
+        if name.ends_with(".d.ts") {
+            return None;
+        }
+        Kind::of_extension(path.extension()?.to_str()?)
+    }
+
+    /// The kind of the file at `path` whose text is `source`: as
+    /// [`Kind::of_path`], but a `.ts` file that is a Qt Linguist
+    /// translation (XML, so it starts with `<`) is not one.
+    pub fn of_text(path: &std::path::Path, source: &str) -> Option<Kind> {
+        let kind = Kind::of_path(path)?;
+        let translation = kind == Kind::Module
+            && source
+                .trim_start_matches('\u{feff}')
+                .trim_start()
+                .starts_with('<');
+        (!translation).then_some(kind)
+    }
+}
+
+/// Lays `source` out as a QML file. See the crate documentation for the
+/// rules.
 ///
 /// # Errors
 /// [`Error::Syntax`] when `source` does not parse, [`Error::Unstable`] when
 /// the result failed the formatter's own comparison with the input.
 pub fn format(source: &str) -> Result<String, Error> {
+    format_as(Kind::Qml, source)
+}
+
+/// Lays `source` out as a text of `kind`. See the crate documentation for
+/// the rules.
+///
+/// # Errors
+/// [`Error::Syntax`] when `source` does not parse, [`Error::Unstable`] when
+/// the result failed the formatter's own comparison with the input.
+pub fn format_as(kind: Kind, source: &str) -> Result<String, Error> {
+    match kind {
+        Kind::Qml => document(source, false),
+        Kind::Ljos => document(source, true),
+        Kind::Module => module(source),
+    }
+}
+
+/// A typed module, checked as [`format`] checks a document: the tree of
+/// its desugared text, node by node, and its comments.
+fn module(source: &str) -> Result<String, Error> {
+    let source = normalise(source);
+    let first = ljos_syntax::desugar(&source);
+    if !first.diagnostics.is_empty() {
+        let errors = first
+            .diagnostics
+            .iter()
+            .map(|d| {
+                let (line, column) = d.position(&source);
+                SyntaxError {
+                    line: line as u32,
+                    column: column as u32,
+                    message: d.message.clone(),
+                }
+            })
+            .collect();
+        return Err(Error::Syntax(errors));
+    }
+    let mut out = script::lay_out(&source, 0, None);
+    if !out.is_empty() {
+        out.push('\n');
+    }
+    let again = ljos_syntax::desugar(&out);
+    if let Some(d) = again.diagnostics.first() {
+        let (line, column) = d.position(&out);
+        return Err(Error::Unstable(format!(
+            "the result does not parse: {line}:{column}: {}",
+            d.message
+        )));
+    }
+    same_module(&first.text, &again.text).map_err(Error::Unstable)?;
+    Ok(out)
+}
+
+/// Whether two desugared modules are the same program with the same
+/// comments.
+fn same_module(a: &str, b: &str) -> Result<(), String> {
+    use oxc_span::ContentEq as _;
+    let source_type = ljos_syntax::SourceType::ts().with_module(true);
+    let allocator = ljos_syntax::Allocator::default();
+    let pa = oxc_parser::Parser::new(&allocator, a, source_type).parse();
+    let pb = oxc_parser::Parser::new(&allocator, b, source_type).parse();
+    if pa.panicked || pb.panicked || !pa.diagnostics.is_empty() || !pb.diagnostics.is_empty() {
+        return Err("a desugared module does not parse".to_owned());
+    }
+    if !pa.program.content_eq(&pb.program) {
+        return Err("the module's code changed".to_owned());
+    }
+    same::comments(a, &pa.program.comments, b, &pb.program.comments)
+}
+
+fn document(source: &str, ljos: bool) -> Result<String, Error> {
     let source = normalise(source);
     let allocator = ljos_syntax::Allocator::default();
     let parsed = ljos_syntax::parse(&allocator, &source);
     if !parsed.is_ok() {
         return Err(Error::Syntax(syntax_errors(&parsed, &source)));
     }
-    let out = layout::print(&source, &parsed);
+    let out = layout::print(&source, &parsed, ljos);
     let again = ljos_syntax::parse(&allocator, &out);
     if !again.is_ok() {
         let first = syntax_errors(&again, &out)

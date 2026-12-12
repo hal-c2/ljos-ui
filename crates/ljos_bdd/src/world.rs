@@ -353,7 +353,8 @@ impl LjosWorld {
         self.staged()
     }
 
-    /// Every staged file, with `$SERVER` the scenario's web server.
+    /// Every staged file, with `$SERVER` and `$WS_SERVER` the scenario's
+    /// web server.
     ///
     /// # Errors
     /// The scenario's web server could not be started.
@@ -361,9 +362,10 @@ impl LjosWorld {
         let names_server = self
             .files
             .values()
-            .any(|s| s.contains(crate::web::PLACEHOLDER));
-        let address = if names_server {
-            Some(self.web()?.address())
+            .any(|s| s.contains(crate::web::PLACEHOLDER) || s.contains(crate::web::WS_PLACEHOLDER));
+        let addresses = if names_server {
+            let web = self.web()?;
+            Some((web.ws_address(), web.address()))
         } else {
             None
         };
@@ -372,12 +374,21 @@ impl LjosWorld {
             .iter()
             .map(|(name, source)| QmlFile {
                 name: name.clone(),
-                source: match &address {
-                    Some(a) => source.replace(crate::web::PLACEHOLDER, a),
+                source: match &addresses {
+                    Some((ws, http)) => source
+                        .replace(crate::web::WS_PLACEHOLDER, ws)
+                        .replace(crate::web::PLACEHOLDER, http),
                     None => source.clone(),
                 },
             })
             .collect())
+    }
+
+    /// Whether a backend of the scenario runs everything again for each
+    /// question (see [`Backend::replays`]).
+    #[must_use]
+    pub fn replays(&self) -> bool {
+        self.backends.iter().any(|b| b.replays())
     }
 
     /// Run `f` on every backend of the scenario and gather the failures, each

@@ -47,6 +47,13 @@ T.ToolButton {
             tint: host.palette.accent
             // DECISION: only a checked/highlighted tool button gets a plate.
             kind: host.checked || host.highlighted ? "tinted" : "plain"
+            // DECISION: with Liquid Glass on, a toolbar item is always on
+            // glass (docs/research/liquid-glass.md §6): icon items share
+            // their toolbar's, an item with text or a highlighted one has
+            // its own.
+            toolbarItem: true
+            ownGlass: host.highlighted
+                      || (host.display !== T.AbstractButton.IconOnly && host.text.length > 0)
         }
     }
 }

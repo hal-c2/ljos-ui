@@ -532,7 +532,13 @@ fn a_module_is_described_by_one_table() {
         assert!(!own || module.is_own, "{uri}");
     }
     for ty in &table().types {
-        assert_eq!(ty.is_own, module(ty.module).unwrap().is_own, "{}", ty.class);
+        // An own module has only its own types; one of Qt's may have a
+        // type only Ljós has (`BackdropEffect` in `QtQuick.Effects`).
+        assert!(
+            ty.is_own || !module(ty.module).unwrap().is_own,
+            "{}",
+            ty.class
+        );
     }
     assert!(module("QtQuick").is_some(), "in either table");
     assert_eq!(module("QtQuick").unwrap().is_own, !has_qt_table());
@@ -825,7 +831,14 @@ fn no_singleton_of_ljos_design_takes_the_name_of_another_modules_type() {
     );
     assert_eq!(
         singletons,
-        ["Colors", "Corners", "Motion", "Spacing", "Typography"]
+        [
+            "Colors",
+            "Corners",
+            "Materials",
+            "Motion",
+            "Spacing",
+            "Typography"
+        ]
     );
 }
 
@@ -913,11 +926,13 @@ module QtQuick.Controls.Basic
 #[test]
 fn a_style_has_basic_from_the_table_that_describes_it() {
     let beside: &'static Table = Box::leak(Box::new(read(QT_BASIC, OWN)));
-    for style in [
-        "QtQuick.Controls.Fusion",
-        "QtQuick.Controls.Material",
-        "QtQuick.Controls.Universal",
-        "QtQuick.Controls.macOS",
+    // Each with a control it leaves to Basic; which those are moves as
+    // the native styles draw more of their own.
+    for (style, undrawn) in [
+        ("QtQuick.Controls.Fusion", "ScrollView"),
+        ("QtQuick.Controls.Material", "WeekNumberColumn"),
+        ("QtQuick.Controls.Universal", "ScrollView"),
+        ("QtQuick.Controls.macOS", "Tumbler"),
     ] {
         let find = |table: &Table, name: &str| {
             class_of(table, table.type_named(style, name, &mut Vec::new()))
@@ -933,9 +948,9 @@ fn a_style_has_basic_from_the_table_that_describes_it() {
             "{style} draws its own button"
         );
         assert_eq!(
-            find(own(), "ScrollView"),
-            Some("QtQuick/Controls/Basic/ScrollView.qml"),
-            "{style} has Basic's where it draws none of its own"
+            find(own(), undrawn),
+            Some(format!("QtQuick/Controls/Basic/{undrawn}.qml").as_str()),
+            "{style} has Basic's {undrawn} where it draws none of its own"
         );
         assert!(find(own(), "SearchField").is_none(), "{style}");
     }
@@ -1156,10 +1171,10 @@ fn a_module_both_tables_describe_is_read_from_qt_s() {
     let find =
         |uri: &str, name: &str| class_of(&table, table.type_named(uri, name, &mut Vec::new()));
     assert_eq!(find("Shared", "Thing"), Some("QThing"));
-    // Not even the type only the own description has: the module is Qt's.
-    assert_eq!(find("Shared", "Other"), None);
+    // The type only the own description has is the own one: Qt's has
+    // nothing of it to differ from.
+    assert_eq!(find("Shared", "Other"), Some("Shared.Other"));
     assert!(!table.classes.contains_key("Shared.Thing"));
-    assert!(!table.classes.contains_key("Shared.Other"));
     assert!(!table.modules["Shared"].is_own && table.modules["Mine"].is_own);
     let thing = &table.types[table.classes["QThing"]];
     assert!(!thing.is_own);
@@ -1170,8 +1185,78 @@ fn a_module_both_tables_describe_is_read_from_qt_s() {
     let widget = &table.types[table.classes["Mine.Widget"]];
     assert!(widget.is_own);
     assert_eq!(class_of(&table, widget.prototype), Some("QThing"));
-    // A name Qt's module does not have stays as it was written.
+    // What it names that only the own table has is the own type.
     assert_eq!(widget.properties[0].type_name, "Shared.Other");
+}
+
+/// A module Qt's table describes, where Ljós's own has one type more: what
+/// Qt's module gives, itself or through an import, is Qt's; the type it
+/// has no name for is Ljós's.
+const QT_IMPORTS: &str = "\
+module Base
+\tThing QThing
+\ttype QThing Thing
+module Shared
+\timport Base
+\tWidget QWidget
+\ttype QWidget Widget
+\t\tprop theirs int
+";
+
+const KEEPS: &str = "\
+module Base
+\tThing Base.Thing
+\ttype Base.Thing Thing
+module Shared
+\tThing Base.Thing
+\tWidget Shared.Widget
+\tGlass Shared.Glass
+\ttype Shared.Widget Widget
+\t\tprop ours int
+\ttype Shared.Glass Glass
+\t\tprototype Base.Thing named
+\t\tdefault content
+\t\tprop tint Base.Thing named
+\t\tprop content int
+module Mine
+\tGlass Shared.Glass
+";
+
+/// `BackdropEffect` is Ljós's, in `QtQuick.Effects`, which Qt's table
+/// describes: a file that imports the module has it beside Qt's table too.
+#[test]
+fn a_type_qt_s_module_has_no_name_for_is_the_own_one() {
+    // `adds` answers for a type of the table it is in, which has to live as
+    // long as the global one. `QWidget` inherits nothing.
+    let table: &'static Table = Box::leak(Box::new(read(QT_IMPORTS, KEEPS)));
+    let find =
+        |uri: &str, name: &str| class_of(table, table.type_named(uri, name, &mut Vec::new()));
+    assert_eq!(find("Shared", "Glass"), Some("Shared.Glass"));
+    assert_eq!(find("Mine", "Glass"), Some("Shared.Glass"));
+    // What Qt's module has through an import is Qt's, not kept.
+    assert_eq!(find("Shared", "Thing"), Some("QThing"));
+    assert!(!table.classes.contains_key("Base.Thing"));
+    assert_eq!(find("Shared", "Widget"), Some("QWidget"));
+    let widget = &table.types[table.classes["QWidget"]];
+    assert!(widget.adds("ours") && !widget.adds("theirs"));
+    let glass = &table.types[table.classes["Shared.Glass"]];
+    assert!(glass.is_own && glass.is_built && glass.is_creatable);
+    assert_eq!(glass.module, "Shared");
+    assert_eq!(class_of(table, glass.prototype), Some("QThing"));
+    assert_eq!(glass.default_property, Some("content"));
+    let tint = glass.properties.iter().find(|p| p.name == "tint").unwrap();
+    assert_eq!(tint.type_name, "QThing", "named as Qt's table says");
+}
+
+#[test]
+fn ljos_s_backdrop_types_are_in_qtquick_effects_in_either_build() {
+    let effects = module("QtQuick.Effects").expect("QtQuick.Effects");
+    for name in ["BackdropEffect", "BackdropGroup"] {
+        let ty = effects.type_named(name).expect(name);
+        assert!(ty.is_own && ty.is_built, "{name}");
+        let ui = module("Ljos.Ui").unwrap().type_named(name);
+        assert!(ui.is_some_and(|ui| std::ptr::eq(ui, ty)), "{name}");
+    }
 }
 
 #[test]
@@ -1212,8 +1297,8 @@ fn an_own_module_exports_what_the_type_it_names_is_in_either_build() {
     let beside = read(QT, EXPORTS_ANOTHERS);
     // Beside Qt's table, the type Qt's has of that name.
     assert_eq!(find(&beside, "Thing"), Some("QThing"));
-    // One Qt's module does not have is not made up.
-    assert_eq!(find(&beside, "Other"), None);
+    // One Qt's module does not have is the own one.
+    assert_eq!(find(&beside, "Other"), Some("Shared.Other"));
     let alone = read("", EXPORTS_ANOTHERS);
     assert_eq!(find(&alone, "Thing"), Some("Shared.Thing"));
     assert_eq!(find(&alone, "Other"), Some("Shared.Other"));

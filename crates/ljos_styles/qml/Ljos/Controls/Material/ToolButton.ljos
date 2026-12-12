@@ -14,6 +14,7 @@ import QtQuick.Controls.impl
 import QtQuick.Controls.Material.impl
 import QtQuick.Templates as T
 import Ljos.Controls.Material.impl
+import Ljos.Controls.Material
 
 T.ToolButton {
     id: control
@@ -21,8 +22,8 @@ T.ToolButton {
     pressesOnEnter: true
 
     property string iconName: ""
-    readonly property color ink: checked || highlighted ? MaterialTheme.primary
-                                 : MaterialTheme.onSurfaceVariant
+    readonly property color ink: checked || highlighted ? control.Material.scheme.primary
+                                 : control.Material.scheme.onSurfaceVariant
 
     implicitWidth: Math.max(implicitBackgroundWidth + leftInset + rightInset,
                             implicitContentWidth + leftPadding + rightPadding)
@@ -31,18 +32,18 @@ T.ToolButton {
 
     // 8 round an icon in the 40 circle; 12 at the sides of one with text.
     readonly property bool textShown: contentItem && contentItem.textShown === true
-    leftPadding: textShown ? 12 : (MaterialTheme.iconButtonSize - MaterialTheme.iconSize) / 2
+    leftPadding: textShown ? 12 : (control.Material.scheme.iconButtonSize - control.Material.scheme.iconSize) / 2
     rightPadding: leftPadding
     topPadding: 0
     bottomPadding: 0
-    spacing: MaterialTheme.spacing
+    spacing: control.Material.scheme.spacing
     hoverEnabled: true
-    opacity: enabled ? 1 : MaterialTheme.disabledContentOpacity
-    font.pixelSize: MaterialTheme.labelLarge
-    font.weight: MaterialTheme.weightMedium
+    opacity: enabled ? 1 : control.Material.scheme.disabledContentOpacity
+    font.pixelSize: control.Material.scheme.labelLarge
+    font.weight: control.Material.scheme.weightMedium
 
-    icon.width: MaterialTheme.iconSize
-    icon.height: MaterialTheme.iconSize
+    icon.width: control.Material.scheme.iconSize
+    icon.height: control.Material.scheme.iconSize
     icon.color: ink
 
     contentItem: Component {
@@ -70,7 +71,7 @@ T.ToolButton {
                                                      : (parent.width - width) / 2
                 y: parent.under ? (parent.height - parent.stacked) / 2 : (parent.height - height) / 2
                 name: control.iconName
-                size: MaterialTheme.iconSize
+                size: control.Material.scheme.iconSize
                 color: control.ink
             }
 
@@ -97,15 +98,15 @@ T.ToolButton {
     background: Component {
         Item {
             id: bg
-            implicitWidth: MaterialTheme.iconButtonSize
-            implicitHeight: MaterialTheme.iconButtonSize
+            implicitWidth: control.Material.scheme.iconButtonSize
+            implicitHeight: control.Material.scheme.iconButtonSize
 
             // No container: the shape is only what the layers fill.
             Rectangle {
                 id: shape
                 width: bg.width
                 height: bg.height
-                radius: MaterialTheme.full(height)
+                radius: control.Material.scheme.full(height)
                 fill: "transparent"
             }
             StateLayer {

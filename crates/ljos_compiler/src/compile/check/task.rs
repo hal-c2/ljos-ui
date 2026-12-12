@@ -28,7 +28,8 @@ const TASK: &str = "Task";
 const MODULE: &str = "Ljos.Core";
 
 impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
-    /// Gives each Task of the file the members its `run` types. Before
+    /// Gives each Task of the file the members its `run` types, and each
+    /// `McpTool` the schemas its `call` types (`mcp.rs`). Before
     /// `functions`, which checks their bodies: a function that reads a
     /// Task's `state` or calls its `start` sees them typed.
     ///
@@ -46,6 +47,11 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
             && self.is_task(index)
         {
             self.declare_task(object, index);
+        } else if let Some(index) = index
+            && !is_group(object)
+            && self.is_mcp_tool(index)
+        {
+            self.declare_mcp_tool(object, index);
         }
         for member in &object.members {
             match member {

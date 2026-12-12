@@ -32,6 +32,9 @@ T.Dialog {
             radius: IOSTheme.alertRadius
             color: IOSTheme.elevatedBackground
             translucency: 0.1
+            // Liquid Glass follows the app's IOSTheme, not only the system.
+            glass: IOSTheme.glass
+            glassLook: IOSTheme.glassLook
 
             // The hairline above the buttons. It is drawn here, not in the
             // footer: the footer stays the DialogButtonBox itself, and an

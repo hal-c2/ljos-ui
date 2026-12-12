@@ -1,4 +1,6 @@
-//! Tests of the non-visual core: `QtObject`, `Timer`, `Connections`, `Binding`.
+//! Tests of the non-visual core: `QtObject`, `Timer`, `Connections`,
+//! `Binding`, and `Qt.labs.synchronizer`, whose `Synchronizer` `Ljos.Core`
+//! has as it is.
 
 use super::*;
 
@@ -350,5 +352,204 @@ fn qt_exit_is_lowered_only_with_a_code_of_0() {
             "`Qt.exit` with a code other than 0 has no home in Ljós's API yet: `App.exit` does not carry the code to the process",
             "{written}"
         );
+    }
+}
+
+/// The import takes `Ljos.Core`'s line, and nothing of the synchronizer
+/// changes.
+#[test]
+fn a_synchronizer_lowers_to_ljos_core_as_it_is() {
+    let body = "Item {\n\
+    id: root\n\
+    property int a: 1\n\
+    property int b: 2\n\
+    Synchronizer { sourceObject: root; sourceProperty: \"a\"; targetObject: root; targetProperty: \"b\" }\n\
+}\n";
+    assert_eq!(
+        lowered(&format!(
+            "import QtQuick\nimport Qt.labs.synchronizer\n{body}"
+        )),
+        format!("pragma Scripts: JavaScript; import Ljos.Ui\nimport {CORE}\n{body}")
+    );
+    assert_eq!(
+        lowered("import QtQuick\nimport Qt.labs.synchronizer as S\nItem { S.Synchronizer { } }\n"),
+        lowered("import QtQuick\nimport Qt.labs.synchronizer\nItem { Synchronizer { } }\n")
+    );
+    assert_eq!(crate::ljos_module_for("Qt.labs.synchronizer"), Some(CORE));
+    assert_eq!(crate::ljos_module_as_is("Qt.labs.synchronizer"), Some(CORE));
+}
+
+/// Beside `QtQml`, whose types are `Ljos.Core`'s too, one line imports
+/// `Ljos.Core`: the last of the two imports'.
+#[test]
+fn a_synchronizer_beside_qtqml_shares_ljos_core_s_line() {
+    let body = "QtObject {\n  Synchronizer { }\n  Timer { }\n}\n";
+    let text = lowered(&format!(
+        "import QtQml\nimport Qt.labs.synchronizer\n{body}"
+    ));
+    assert_eq!(text.matches("import Ljos.Core").count(), 1, "{text}");
+    assert!(!text.contains("Qt.labs"), "{text}");
+}
+
+/// The declared `on` form is lowered as it is written.
+#[test]
+fn a_synchronizer_on_a_property_lowers() {
+    let body = "Item {\n  id: root\n  property int p: 1\n  property int q: 2\n  Synchronizer on p { property alias source: root.q }\n}\n";
+    assert_eq!(
+        lowered(&format!(
+            "import QtQuick\nimport Qt.labs.synchronizer\n{body}"
+        )),
+        format!("pragma Scripts: JavaScript; import Ljos.Ui\nimport {CORE}\n{body}")
+    );
+}
+
+/// `sourceProperty` and `targetProperty` name members as strings, looked
+/// up on `sourceObject` and `targetObject` by the names those have: where
+/// Ljós renames the member (`color` is a `Rectangle`'s `fill`) the string
+/// is renamed with it.
+#[test]
+fn a_synchronizer_s_names_are_its_objects_() {
+    let text = lowered(
+        "import QtQuick\nimport Qt.labs.synchronizer\nRectangle {\n    id: root\n    color: \"red\"\n    property color other: \"blue\"\n    Text { id: label }\n    Synchronizer { sourceObject: root; sourceProperty: \"color\"; targetObject: root; targetProperty: \"other\" }\n    Synchronizer { sourceObject: label; sourceProperty: \"color\"; targetObject: root; targetProperty: \"color\" }\n}\n",
+    );
+    assert!(
+        text.contains("sourceObject: root; sourceProperty: \"fill\"; targetObject: root; targetProperty: \"other\""),
+        "{text}"
+    );
+    // A `Text`'s `color` is `color` in Ljós too.
+    assert!(
+        text.contains("sourceObject: label; sourceProperty: \"color\"; targetObject: root; targetProperty: \"fill\""),
+        "{text}"
+    );
+    // On a property, the member it is on is named as a value source's is.
+    let text = lowered(
+        "import QtQuick\nimport Qt.labs.synchronizer\nRectangle {\n    id: root\n    property color other\n    Synchronizer on color { property alias source: root.other }\n}\n",
+    );
+    assert!(text.contains("Synchronizer on fill {"), "{text}");
+}
+
+#[test]
+fn a_synchronizer_whose_names_are_not_known_keeps_the_file() {
+    // The name is made as it runs.
+    assert_eq!(
+        cause_of(
+            "import QtQuick\nimport Qt.labs.synchronizer\nRectangle {\n    id: root\n    property string which: \"color\"\n    property color other\n    Synchronizer { sourceObject: root; sourceProperty: which; targetObject: root; targetProperty: \"other\" }\n}\n"
+        ),
+        Cause::Synchronized(Synchronized::Made {
+            binding: "sourceProperty".into()
+        })
+    );
+    for source in [
+        // An object that is not an id of the file.
+        "import QtQuick\nimport Qt.labs.synchronizer\nItem {\n    id: root\n    property Item box\n    property color c\n    Synchronizer { sourceObject: box; sourceProperty: \"color\"; targetObject: root; targetProperty: \"c\" }\n}\n",
+        // No object.
+        "import QtQuick\nimport Qt.labs.synchronizer\nItem {\n    id: root\n    property color c\n    Synchronizer { sourceProperty: \"color\"; targetObject: root; targetProperty: \"c\" }\n}\n",
+    ] {
+        assert_eq!(
+            cause_of(source),
+            Cause::Synchronized(Synchronized::Unknown {
+                name: "color".into()
+            }),
+            "{source}"
+        );
+    }
+    // An object the synchronizer may be given that is not the one it is
+    // written with: through its id, or as the root of a type.
+    assert_eq!(
+        cause_of(
+            "import QtQuick\nimport Qt.labs.synchronizer\nRectangle {\n    id: root\n    property color other\n    Text { id: label }\n    Synchronizer { id: sync; sourceObject: root; sourceProperty: \"color\"; targetObject: root; targetProperty: \"other\" }\n    Component.onCompleted: sync.sourceObject = label\n}\n"
+        ),
+        Cause::Synchronized(Synchronized::Reached {
+            id: Some("sync".into())
+        })
+    );
+    assert_eq!(
+        cause_of(
+            "import QtQuick\nimport Qt.labs.synchronizer\nRectangle {\n    id: root\n    property color other\n    component Follow: Synchronizer { sourceObject: root; sourceProperty: \"color\"; targetObject: root; targetProperty: \"other\" }\n}\n"
+        ),
+        Cause::Synchronized(Synchronized::Reached { id: None })
+    );
+    // A name it keeps is right on any object.
+    lowered(
+        "import QtQuick\nimport Qt.labs.synchronizer\nItem {\n    id: root\n    property real other\n    Text { id: label }\n    Synchronizer { id: sync; sourceObject: root; sourceProperty: \"width\"; targetObject: root; targetProperty: \"other\" }\n    Component.onCompleted: sync.sourceObject = label\n}\n",
+    );
+    // A name written with escapes is another text than the one it is.
+    for (binding, source) in [
+        (
+            "sourceProperty",
+            "import QtQuick\nimport Qt.labs.synchronizer\nRectangle {\n    id: root\n    property color other\n    Synchronizer { sourceObject: root; sourceProperty: \"c\\u006flor\"; targetObject: root; targetProperty: \"other\" }\n}\n",
+        ),
+        (
+            "targetProperty",
+            "import QtQuick\nimport Qt.labs.synchronizer\nRectangle {\n    id: root\n    property color other\n    Synchronizer { sourceObject: root; sourceProperty: \"other\"; targetObject: root; targetProperty: \"c\\u006flor\" }\n}\n",
+        ),
+    ] {
+        assert_eq!(
+            cause_of(source),
+            Cause::Synchronized(Synchronized::Escaped {
+                binding: binding.into()
+            }),
+            "{source}"
+        );
+    }
+}
+
+/// A type of the project's whose name `Ljos.Core` has (`Task`) is found in
+/// `Ljos.Core` first once the file imports it, as a synchronizer's does.
+#[test]
+fn a_type_of_the_project_that_ljos_core_has_keeps_the_file() {
+    let tasks = |name: &str| (name == "Task").then(|| root_of("Item", &[]));
+    match lower(
+        "import QtQuick\nimport Qt.labs.synchronizer\nItem { Task { } Synchronizer { } }\n",
+        &tasks,
+    ) {
+        Outcome::Kept(kept) => assert_eq!(
+            kept.cause,
+            Cause::FoundFirst {
+                name: "Task".into(),
+                is: Some(Owner::Project),
+                module: CORE
+            }
+        ),
+        other => panic!("lowered: {other:?}"),
+    }
+}
+
+/// A file that imports only `QtQuick` and names none of `Ljos.Core`'s types
+/// has no `Ljos.Core` once lowered, so the project's `Clock` is still its
+/// own there.
+#[test]
+fn a_type_of_the_project_that_ljos_core_has_lowers_without_core() {
+    let clocks = |name: &str| (name == "Clock").then(|| root_of("Item", &[]));
+    match lower("import QtQuick\nItem { Clock { } }\n", &clocks) {
+        Outcome::Lowered(_) => {}
+        other => panic!("kept: {other:?}"),
+    }
+}
+
+/// Naming one of `Ljos.Core`'s types brings `Ljos.Core` into the lowered
+/// file, and the project's `Clock` would be found in it first: before the
+/// `Timer` or after it, or where `Qt.darker(…)` brings Core in as the file
+/// settles.
+#[test]
+fn a_type_of_the_project_that_ljos_core_has_keeps_a_file_that_names_core() {
+    let clocks = |name: &str| (name == "Clock").then(|| root_of("Item", &[]));
+    for source in [
+        "import QtQuick\nItem { Timer { } Clock { } }\n",
+        "import QtQuick\nItem { Clock { } Timer { } }\n",
+        "import QtQuick\nRectangle { color: Qt.darker(\"red\"); Clock { } }\n",
+    ] {
+        match lower(source, &clocks) {
+            Outcome::Kept(kept) => assert_eq!(
+                kept.cause,
+                Cause::FoundFirst {
+                    name: "Clock".into(),
+                    is: Some(Owner::Project),
+                    module: CORE
+                },
+                "{source}"
+            ),
+            other => panic!("lowered {source}: {other:?}"),
+        }
     }
 }

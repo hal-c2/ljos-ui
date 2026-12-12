@@ -7,7 +7,10 @@ use std::cell::Cell;
 
 use qt_types::Module;
 
-use crate::{CONTROLS, CORE, Cause, LAYOUT, MODELS_MODULE, MODULE, QT_DIALOGS};
+use crate::{
+    CONTROLS, CORE, Cause, LAYOUT, MATERIAL, MEDIA, MODELS_MODULE, MODULE, NET, QT_DIALOGS,
+    QT_MATERIAL, SENSORS,
+};
 
 /// A module of Ljós's that a lowered file imports.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -17,17 +20,25 @@ pub(crate) enum Ljos {
     Models,
     Layout,
     Controls,
+    Media,
+    Net,
+    Sensors,
+    Material,
 }
 
 impl Ljos {
     /// In the order a shared line names them: `import Ljos.Ui; import
     /// Ljos.Core; import Ljos.Models; import Ljos.Layout`.
-    pub(crate) const ALL: [Ljos; 5] = [
+    pub(crate) const ALL: [Ljos; 9] = [
         Ljos::Ui,
         Ljos::Core,
         Ljos::Models,
         Ljos::Layout,
         Ljos::Controls,
+        Ljos::Media,
+        Ljos::Net,
+        Ljos::Sensors,
+        Ljos::Material,
     ];
 
     pub(crate) fn uri(self) -> &'static str {
@@ -37,25 +48,30 @@ impl Ljos {
             Ljos::Models => MODELS_MODULE,
             Ljos::Layout => LAYOUT,
             Ljos::Controls => CONTROLS,
+            Ljos::Media => MEDIA,
+            Ljos::Net => NET,
+            Ljos::Sensors => SENSORS,
+            Ljos::Material => MATERIAL,
         }
     }
 
     /// The module whose line this one's is, when no Qt import of the file
     /// lowers to it: a file of `QtQuick` alone has `Ljos.Core` on
     /// `Ljos.Ui`'s line, and one of `QtQml` alone `Ljos.Ui` on
-    /// `Ljos.Core`'s. Ljós's controls are only ever on a line of their own.
+    /// `Ljos.Core`'s. Ljós's controls, media, network and sensors are only
+    /// ever on a line of their own.
     fn shares(self) -> Option<Ljos> {
         match self {
             Ljos::Ui => Some(Ljos::Core),
             Ljos::Core | Ljos::Models | Ljos::Layout => Some(Ljos::Ui),
-            Ljos::Controls => None,
+            Ljos::Controls | Ljos::Media | Ljos::Net | Ljos::Sensors | Ljos::Material => None,
         }
     }
 
     /// Whether the first import that lowers to it takes its line, rather
     /// than the last: a second import of Qt's controls is the first again.
     fn first_takes_the_line(self) -> bool {
-        self == Ljos::Controls
+        matches!(self, Ljos::Controls | Ljos::Material)
     }
 }
 
@@ -72,10 +88,24 @@ pub(crate) enum Qt {
     Window,
     Controls,
     Dialogs,
+    Multimedia,
+    Network,
+    WebSockets,
+    Sensors,
+    QmlModels,
+    XmlListModel,
+    FolderListModel,
+    VectorImage,
+    /// `QtQuick.Controls.Material`, the Material style by name, whatever
+    /// style the program starts with.
+    Material,
+    Synchronizer,
 }
 
 impl Qt {
-    const COUNT: usize = 9;
+    // Read off the last variant: two branches that each add one module
+    // and bump a written number merge to a count one short.
+    const COUNT: usize = Qt::Synchronizer as usize + 1;
 
     /// The Ljós module its types lower to.
     pub(crate) fn lowers_to(self) -> Ljos {
@@ -96,6 +126,16 @@ impl Qt {
             Qt::Window => &[Qt::Window],
             Qt::Controls => &[Qt::Controls],
             Qt::Dialogs => &[Qt::Dialogs],
+            Qt::Multimedia => &[Qt::Multimedia],
+            Qt::Network => &[Qt::Network],
+            Qt::WebSockets => &[Qt::WebSockets],
+            Qt::Sensors => &[Qt::Sensors],
+            Qt::QmlModels => &[Qt::QmlModels],
+            Qt::XmlListModel => &[Qt::XmlListModel],
+            Qt::FolderListModel => &[Qt::FolderListModel],
+            Qt::VectorImage => &[Qt::VectorImage],
+            Qt::Material => &[Qt::Material],
+            Qt::Synchronizer => &[Qt::Synchronizer],
         }
     }
 }
@@ -163,13 +203,62 @@ pub fn ljos_module_for(uri: &str) -> Option<&'static str> {
 /// The module of Ljós's that has the Qt module `uri`'s types under their
 /// own names, so that a file of Ljós's API which imports it needs that
 /// module's import instead and nothing else changed (`QtQuick.Effects`,
-/// whose `MultiEffect` is `Ljos.Ui`'s). None for a module whose types the
-/// pass renames, or which Ljós's API has nothing of.
+/// whose `MultiEffect` is `Ljos.Ui`'s; `QtMultimedia`, whose player is
+/// `Ljos.Media`'s; `QtWebSockets`, whose socket is `Ljos.Net`'s;
+/// `Qt.labs.qmlmodels`, whose chooser and tables are `Ljos.Models`';
+/// `Qt.labs.synchronizer`, whose `Synchronizer` is `Ljos.Core`'s). None
+/// for a module whose types the pass renames, or which Ljós's API has
+/// nothing of.
 #[must_use]
 pub fn ljos_module_as_is(uri: &str) -> Option<&'static str> {
     ROWS.iter()
-        .find(|row| row.uri == uri && matches!(row.qt, Qt::Shapes | Qt::Effects))
+        .find(|row| {
+            row.uri == uri
+                && matches!(
+                    row.qt,
+                    Qt::Shapes
+                        | Qt::Effects
+                        | Qt::VectorImage
+                        | Qt::Multimedia
+                        | Qt::Network
+                        | Qt::WebSockets
+                        | Qt::Sensors
+                        | Qt::QmlModels
+                        | Qt::XmlListModel
+                        | Qt::FolderListModel
+                        | Qt::Synchronizer
+                )
+        })
         .map(|row| row.lowers_to.uri())
+}
+
+/// Whether `name`, a type a file names bare beside `import uri`, is one
+/// of Qt's that [`ljos_module_as_is`] of `uri` does not have: with the
+/// import rewritten the name would be named by nothing, so the import stays
+/// (`QtMultimedia`'s `MediaRecorder`, which `Ljos.Media` has not built).
+/// Where Qt's table describes `uri` the name is `uri`'s; where it does not
+/// (a build without the table, or a Qt installed without the add-on, as
+/// `QtWebSockets` and `QtSensors` are), Qt's types are not all known, and a
+/// name no module of the table has is taken for one. What
+/// else might name it (a file beside this one, a component of the file's
+/// own, a module the table does not describe) is the caller's to rule out.
+#[must_use]
+pub fn ljos_module_lacks(uri: &str, name: &str) -> bool {
+    let Some(ours) = ljos_module_as_is(uri) else {
+        return false;
+    };
+    if qt_types::module(ours).is_some_and(|module| module.type_named(name).is_some()) {
+        return false;
+    }
+    // Its own types, not those of a module that comes with it (`Item`).
+    let own = |types: Option<Vec<&str>>| types.is_some_and(|types| types.contains(&name));
+    if own(qt_types::native_types(uri)) || own(qt_types::written_types(uri)) {
+        return true;
+    }
+    qt_types::module(uri).is_none_or(|module| module.is_own)
+        && !qt_types::modules().into_iter().any(|uri| {
+            qt_types::module(uri).is_some_and(|module| module.type_named(name).is_some())
+        })
 }
 
 /// Whether `uri` is a Ljós module the pass writes for one of Qt's.
@@ -244,6 +333,17 @@ pub(crate) const ROWS: &[Row] = &[
         takes_the_line: false,
         names_types: true,
     },
+    // `Ljos.Ui` has its `VectorImage` as it is.
+    Row {
+        uri: "QtQuick.VectorImage",
+        qt: Qt::VectorImage,
+        under_name: UnderName::Drops,
+        styled: false,
+        described: Described::WhereImported,
+        lowers_to: Ljos::Ui,
+        takes_the_line: false,
+        names_types: true,
+    },
     // Its types are QtQuick's, and `Ljos.Ui` has them.
     Row {
         uri: "QtQuick.Window",
@@ -289,13 +389,116 @@ pub(crate) const ROWS: &[Row] = &[
         takes_the_line: true,
         names_types: true,
     },
+    // `Ljos.Models` has the chooser, the table and tree models, the XML
+    // model and the folder model as they are (docs/DIALECT.md §4.8): the
+    // last of their imports takes its line.
+    Row {
+        uri: "Qt.labs.qmlmodels",
+        qt: Qt::QmlModels,
+        under_name: UnderName::Drops,
+        styled: false,
+        described: Described::WithLjos,
+        lowers_to: Ljos::Models,
+        takes_the_line: true,
+        names_types: true,
+    },
+    Row {
+        uri: "QtQml.XmlListModel",
+        qt: Qt::XmlListModel,
+        under_name: UnderName::Drops,
+        styled: false,
+        described: Described::WithLjos,
+        lowers_to: Ljos::Models,
+        takes_the_line: true,
+        names_types: true,
+    },
+    Row {
+        uri: "Qt.labs.folderlistmodel",
+        qt: Qt::FolderListModel,
+        under_name: UnderName::Drops,
+        styled: false,
+        described: Described::WithLjos,
+        lowers_to: Ljos::Models,
+        takes_the_line: true,
+        names_types: true,
+    },
+    // `Ljos.Media` has its types as they are, on a line of its own.
+    Row {
+        uri: "QtMultimedia",
+        qt: Qt::Multimedia,
+        under_name: UnderName::Drops,
+        styled: false,
+        described: Described::WithLjos,
+        lowers_to: Ljos::Media,
+        takes_the_line: true,
+        names_types: true,
+    },
+    // `Ljos.Net` has `NetworkInformation` and the socket as they are, on
+    // one line of its own: the last of the two imports' takes it.
+    Row {
+        uri: "QtNetwork",
+        qt: Qt::Network,
+        under_name: UnderName::Drops,
+        styled: false,
+        described: Described::WithLjos,
+        lowers_to: Ljos::Net,
+        takes_the_line: true,
+        names_types: true,
+    },
+    Row {
+        uri: "QtWebSockets",
+        qt: Qt::WebSockets,
+        under_name: UnderName::Drops,
+        styled: false,
+        described: Described::WithLjos,
+        lowers_to: Ljos::Net,
+        takes_the_line: true,
+        names_types: true,
+    },
+    // `Ljos.Core` has its `Synchronizer` as it is: the import takes
+    // `Ljos.Core`'s line, as `QtQml`'s does.
+    Row {
+        uri: "Qt.labs.synchronizer",
+        qt: Qt::Synchronizer,
+        under_name: UnderName::Drops,
+        styled: false,
+        described: Described::WithLjos,
+        lowers_to: Ljos::Core,
+        takes_the_line: true,
+        names_types: true,
+    },
+    // `Ljos.Sensors` has its types as they are, on a line of its own.
+    Row {
+        uri: "QtSensors",
+        qt: Qt::Sensors,
+        under_name: UnderName::Drops,
+        styled: false,
+        described: Described::WithLjos,
+        lowers_to: Ljos::Sensors,
+        takes_the_line: true,
+        names_types: true,
+    },
+    // Qt's Material style by name is Ljós's: its controls are
+    // `Ljos.Controls.Material`'s, and its attached theme the one an item
+    // sets there for what is in it (`rules::controls::material`). Under a
+    // name it is kept: what it names through the name would be two
+    // modules' once lowered.
+    Row {
+        uri: QT_MATERIAL,
+        qt: Qt::Material,
+        under_name: UnderName::IsAnother,
+        styled: false,
+        described: Described::WithLjos,
+        lowers_to: Ljos::Material,
+        takes_the_line: true,
+        names_types: true,
+    },
 ];
 
 /// Qt's modules that Ljós's API has nothing of yet, with what it lacks:
 /// what a program that imports one waits for.
 const NOT_IN_LJOS: &[(&str, &str)] = &[
     ("QtQuick3D", "module for 3D scenes"),
-    ("QtMultimedia", "module for media playback and capture"),
     ("QtQuick.Pdf", "module for PDF documents"),
 ];
 
@@ -305,6 +508,20 @@ pub(crate) fn missing(uri: &str) -> Option<&'static str> {
         .iter()
         .find(|(qt, _)| *qt == uri)
         .map(|(_, missing)| *missing)
+}
+
+/// Whether `uri` names one of the toolkit's modules, Qt's or Ljós's, as
+/// against one of the program's own. Every module Qt ships is under `Qt`
+/// (`QtQuick`, `QtQuick3D`, `Qt.labs.platform`, `Qt5Compat.…`), so this is
+/// read off the name, not off the type table: it answers the same where the
+/// table is left out (`LJOS_QT_TYPES=none`).
+pub(crate) fn is_toolkit_s(uri: &str) -> bool {
+    let first = uri.split('.').next().unwrap_or(uri);
+    first == "Ljos"
+        || first == "Qt"
+        || first.strip_prefix("Qt").is_some_and(|rest| {
+            rest.starts_with(|c: char| c.is_ascii_uppercase() || c.is_ascii_digit())
+        })
 }
 
 /// The Qt module `uri`, when it is one a style is built from
@@ -333,8 +550,13 @@ pub(crate) fn row(uri: &str) -> Option<&'static Row> {
 /// imports `QtQuick` or not.
 pub(crate) const LOOKED_UP: &[&[Qt]] = &[
     &[Qt::Layouts],
-    &[Qt::Controls, Qt::Dialogs],
-    &[Qt::Shapes, Qt::Effects],
+    &[Qt::Controls, Qt::Dialogs, Qt::Material],
+    &[Qt::Shapes, Qt::Effects, Qt::VectorImage],
+    &[Qt::QmlModels, Qt::XmlListModel, Qt::FolderListModel],
+    &[Qt::Multimedia],
+    &[Qt::Network, Qt::WebSockets],
+    &[Qt::Sensors],
+    &[Qt::Synchronizer],
     &[Qt::Quick],
 ];
 
@@ -347,6 +569,9 @@ pub(crate) struct Modules {
     /// module's line is: an import of the project after it is found before
     /// Ljós's type.
     lines: [Option<usize>; Ljos::ALL.len()],
+    /// Whether one of the file's Qt imports lowers to each, rather than
+    /// sharing another's line.
+    lowered_to: [bool; Ljos::ALL.len()],
     /// Whether the file names a type of each, which it imports then.
     named: [Cell<bool>; Ljos::ALL.len()],
     quick: &'static Module,
@@ -366,6 +591,7 @@ impl Modules {
             qt: [None; Qt::COUNT],
             ljos: [None; Ljos::ALL.len()],
             lines: [None; Ljos::ALL.len()],
+            lowered_to: [false; Ljos::ALL.len()],
             named: Default::default(),
             quick,
             qml,
@@ -423,8 +649,9 @@ impl Modules {
                     qt_types::module(row.uri),
                     qt_types::module(row.lowers_to.uri()),
                 ) else {
-                    return Err(Cause::NoControlsDescription {
+                    return Err(Cause::NoPairedDescription {
                         uri: row.uri.to_owned(),
+                        ljos: row.lowers_to.uri(),
                     });
                 };
                 qt.get_or_insert(described);
@@ -437,6 +664,7 @@ impl Modules {
     /// Says that the import `at` of the file's imports lowers to `ljos`,
     /// and so may take its line.
     pub(crate) fn imported(&mut self, ljos: Ljos, at: usize) {
+        self.lowered_to[ljos as usize] = true;
         let line = &mut self.lines[ljos as usize];
         if line.is_none() || !ljos.first_takes_the_line() {
             *line = Some(at);
@@ -482,14 +710,51 @@ impl Modules {
     }
 
     /// The Ljós module the lowered file imports that has the type `name`,
-    /// in the order the lowered file's imports would find it.
-    pub(crate) fn ljos_with(&self, name: &str) -> Option<Ljos> {
-        [Ljos::Ui, Ljos::Layout, Ljos::Controls]
+    /// in the order the lowered file's imports would find it. `imports`
+    /// says which the file imports itself. `Ljos.Core` counts only once the
+    /// lowered file is known to import it ([`imports_core`](Self::imports_core));
+    /// `waits` is true when it alone has `name` but is not known to yet.
+    pub(crate) fn ljos_with(
+        &self,
+        name: &str,
+        imports: impl Fn(Ljos) -> bool,
+    ) -> (Option<Ljos>, bool) {
+        let first = |core: bool| {
+            [
+                Ljos::Ui,
+                Ljos::Core,
+                Ljos::Models,
+                Ljos::Layout,
+                Ljos::Controls,
+                Ljos::Media,
+                Ljos::Net,
+                Ljos::Sensors,
+                Ljos::Material,
+            ]
             .into_iter()
+            .filter(|ljos| core || *ljos != Ljos::Core)
             .find(|ljos| {
                 self.ljos(*ljos)
                     .is_some_and(|m| m.type_named(name).is_some())
             })
+        };
+        if self.imports_core(&imports) {
+            (first(true), false)
+        } else {
+            (first(false), first(true) == Some(Ljos::Core))
+        }
+    }
+
+    /// Whether the lowered file imports `Ljos.Core`: a Qt import lowers to
+    /// it (`QtQml`, `Qt.labs.synchronizer`), the file imports it itself
+    /// (`imports`), or it names one of Core's types. Every file is read
+    /// with Core's types, but one that imports only `QtQuick` and names
+    /// none of them has no `Ljos.Core` once lowered, so a file of the
+    /// project that Core has a type of the name of is still found. What the
+    /// file names is known only once it is all read, so a name that only
+    /// Core has waits for then ([`Scope::core_waits`](crate::scope::Scope)).
+    pub(crate) fn imports_core(&self, imports: impl Fn(Ljos) -> bool) -> bool {
+        self.lowered_to[Ljos::Core as usize] || imports(Ljos::Core) || self.is_named(Ljos::Core)
     }
 
     /// The type `name` of a Qt module the pass has read, of the first of

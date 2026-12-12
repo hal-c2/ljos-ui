@@ -17,8 +17,14 @@ Feature: Lowering a file that imports the program's own types
   name, its singletons' members are typed through what they hold, and a
   member of the toolkit type it is built on is that type's. A name Ljós
   renames there keeps the file, as the program's type has it under Qt's
-  name. A type the description lacks keeps the file too. Of the imports
-  that have a type's name, the last is the one it is.
+  name. A type the description lacks keeps the file too. A module whose
+  name is not one of Qt's (every module of Qt's is under `Qt`) is the
+  program's own: with nothing describing it the file is kept, saying so and
+  how the program's test writes the description. A layout arranges a
+  native type as what its toolkit base is: one that is no item is left
+  out, and an item, whose size the pass does not know, keeps the file,
+  naming the program's module. Of the imports that have a type's name,
+  the last is the one it is.
 
   Background:
     Given the file "ljostypes.json":
@@ -122,7 +128,7 @@ Feature: Lowering a file that imports the program's own types
       When the author runs "ljos migrate plain"
       Then the command prints:
         """
-        kept plain/Main.qml:2:1: it imports `Studio.Kit`, which is not lowered yet
+        kept plain/Main.qml:2:1: it imports `Studio.Kit`, a module of the program's own, not one of Qt's: neither a description of its types (`ljostypes.json`) nor the import path has it: the program's test writes one with `ljos::types::check_file`, run as `LJOS_TYPES=write cargo test --no-fail-fast`
         1 files, 0 lowered, 1 kept
         """
       When the author runs "ljos migrate --types ljostypes.json plain"
@@ -131,6 +137,33 @@ Feature: Lowering a file that imports the program's own types
         would lower plain/Main.qml (1 edits)
         would rename plain/Main.qml to Main.ljos; files outside . were not looked in
         1 files, 1 lowered, 0 kept
+        """
+
+    Scenario: A module whose name is not Qt's is the program's own, and its file is kept as it is
+      Given the file "app/Main.qml":
+        """qml
+        import QtQuick
+        import Example 1.0
+        Rectangle { color: "red" }
+        """
+      And the file "app/Viewer.qml":
+        """qml
+        import QtQuick
+        import io.qt.filenameprovider
+        Item { }
+        """
+      When the author runs "ljos migrate --write app"
+      Then the command prints:
+        """
+        kept app/Main.qml:2:1: it imports `Example`, a module of the program's own, not one of Qt's: neither a description of its types (`ljostypes.json`) nor the import path has it: the program's test writes one with `ljos::types::check_file`, run as `LJOS_TYPES=write cargo test --no-fail-fast`
+        kept app/Viewer.qml:2:1: it imports `io.qt.filenameprovider`, a module of the program's own, not one of Qt's: neither a description of its types (`ljostypes.json`) nor the import path has it: the program's test writes one with `ljos::types::check_file`, run as `LJOS_TYPES=write cargo test --no-fail-fast`
+        2 files, 0 lowered, 2 kept
+        """
+      And the file "app/Main.qml" is:
+        """qml
+        import QtQuick
+        import Example 1.0
+        Rectangle { color: "red" }
         """
 
     Scenario: Only the first path given is looked in for a description
@@ -149,8 +182,8 @@ Feature: Lowering a file that imports the program's own types
       When the author runs "ljos migrate plain Main.qml"
       Then the command prints:
         """
-        kept Main.qml:2:1: it imports `Studio.Kit`, which is not lowered yet
-        kept plain/Main.qml:2:1: it imports `Studio.Kit`, which is not lowered yet
+        kept Main.qml:2:1: it imports `Studio.Kit`, a module of the program's own, not one of Qt's: neither a description of its types (`ljostypes.json`) nor the import path has it: the program's test writes one with `ljos::types::check_file`, run as `LJOS_TYPES=write cargo test --no-fail-fast`
+        kept plain/Main.qml:2:1: it imports `Studio.Kit`, a module of the program's own, not one of Qt's: neither a description of its types (`ljostypes.json`) nor the import path has it: the program's test writes one with `ljos::types::check_file`, run as `LJOS_TYPES=write cargo test --no-fail-fast`
         2 files, 0 lowered, 2 kept
         """
       When the author runs "ljos migrate Main.qml plain"
@@ -256,6 +289,96 @@ Feature: Lowering a file that imports the program's own types
         1 files, 0 lowered, 1 kept
         """
 
+  Rule: A layout arranges a native type as what its toolkit base is
+
+    Scenario: A native item in a layout keeps the file, naming the program's module
+      Given the file "Main.qml":
+        """qml
+        import QtQuick
+        import QtQuick.Layouts
+        import Studio.Kit
+
+        RowLayout {
+            Swatch { label: "Sea" }
+        }
+        """
+      When the author runs "ljos migrate ."
+      Then the command prints:
+        """
+        kept ./Main.qml:6:5: `Swatch` is a type of the program's own `Studio.Kit`, whose size in a `RowLayout` the pass does not know
+        1 files, 0 lowered, 1 kept
+        """
+
+    Scenario: A native type that is no item is left out of what a layout arranges
+      Given the file "Main.qml":
+        """qml
+        import QtQuick
+        import QtQuick.Layouts
+        import Studio.Kit
+
+        RowLayout {
+            Rectangle { Layout.fillWidth: true; implicitHeight: 10 }
+            Tone { }
+        }
+        """
+      When the author runs "ljos migrate --write ."
+      Then the command prints:
+        """
+        lowered ./Main.qml (5 edits)
+        renamed ./Main.qml to Main.ljos; files outside . were not looked in
+        1 files, 1 lowered, 0 kept
+        """
+      And the file "Main.ljos" is:
+        """ljos
+        import Ljos.Ui
+        import Ljos.Layout
+        import Studio.Kit
+
+        Row {
+            spacing: 5
+            Rectangle { Layout.alignment: Align.VCenter; Layout.fillWidth: true; implicitHeight: 10 }
+            Tone { }
+        }
+        """
+
+    Scenario: A positioner places a native item and counts no native type that is no item
+      Given the file "Main.qml":
+        """qml
+        import QtQuick
+        import Studio.Kit
+
+        Grid {
+            columns: 2
+            rows: 1
+            spacing: 4
+            Swatch { width: 10; height: 10; label: "Sea" }
+            Swatch { width: 10; height: 10; label: "Sky" }
+            Tone { }
+        }
+        """
+      When the author runs "ljos migrate --write ."
+      Then the command prints:
+        """
+        lowered ./Main.qml (1 edits)
+        renamed ./Main.qml to Main.ljos; files outside . were not looked in
+        1 files, 1 lowered, 0 kept
+        """
+      And the file "Main.ljos" is:
+        """ljos
+        import Ljos.Ui
+        import Ljos.Layout
+        import Studio.Kit
+
+        Grid {
+            columns: 2
+            rows: 1
+            spacing: 4
+            Swatch { width: 10; height: 10; label: "Sea" }
+            Swatch { width: 10; height: 10; label: "Sky" }
+            Tone { }
+        }
+        """
+
   Rule: Of the imports that have a type's name, the last is the one it is
 
     Scenario: A type of the program's own module named as a Qt type is the program's when it is imported after QtQuick
@@ -316,6 +439,28 @@ Feature: Lowering a file that imports the program's own types
             fill: "#204080"
             Text { text: color }
         }
+        """
+
+    Scenario: A child of a positioner whose type the program's module shadows is placed as the program's type
+      Given the file "own/ljostypes.json":
+        """json
+        {"format": 2, "modules": [{"uri": "Studio.Choose", "versions": ["1.0"], "types": [
+          {"name": "DelegateChooser", "since": "1.0", "base": "Item", "baseModule": "QtQuick",
+           "creatable": true, "defaultProperty": null, "attached": null, "signals": [], "methods": [],
+           "properties": []}]}]}
+        """
+      And the file "own/Main.qml":
+        """qml
+        import QtQuick
+        import Studio.Choose
+
+        Row { DelegateChooser { width: 10; height: 10; y: 4 } }
+        """
+      When the author runs "ljos migrate own"
+      Then the command prints:
+        """
+        kept own/Main.qml:4:48: Qt's `Row` leaves a child's `y` to it, and Ljós's sets it
+        1 files, 0 lowered, 1 kept
         """
 
   Rule: A lowered run reads the description the checker reads

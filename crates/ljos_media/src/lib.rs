@@ -134,9 +134,25 @@ pub use video_sink::VideoSink;
 /// The logging category of every warning this module gives.
 const CATEGORY: &str = "qt.multimedia";
 
-/// Registers `QtMultimedia` on `engine`: the one seam a host calls.
+/// Registers `QtMultimedia` on `engine`, and Ljós's own name for it,
+/// `Ljos.Media` (docs/DIALECT.md §4.1): the one seam a host calls.
 pub fn register(engine: &Engine) {
     engine.register_module(ljos_engine::module!("QtMultimedia" 6.0 => [
+        MediaPlayer,
+        AudioOutput,
+        AudioInput,
+        AudioDevice,
+        MediaDevices,
+        MediaMetaData,
+        VideoOutput,
+        Video,
+        VideoSink,
+        SoundEffect,
+        Camera,
+        CameraDevice,
+        CaptureSession,
+    ]));
+    engine.register_module(ljos_engine::module!("Ljos.Media" 1.0 => [
         MediaPlayer,
         AudioOutput,
         AudioInput,

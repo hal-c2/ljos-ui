@@ -14,6 +14,7 @@ pub mod runner;
 pub mod side_streams;
 pub mod steps;
 pub mod value;
+pub mod wake_cause;
 pub mod watchdog;
 pub mod web;
 pub mod world;

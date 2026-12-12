@@ -6,8 +6,8 @@ use super::*;
 /// `Swatch` built on Qt's `Rectangle`, the singleton `Look` holding a
 /// `Palette` of `Tone`s and a `Swatch`, `Meter` with a `size`, and `Rows`
 /// built on Qt's `Repeater`. And
-/// `Studio.Print`, `Studio.Press` and `Studio.Clock`, whose types are named as Qt's are, and
-/// `Studio.Touch`, whose type is named as Ljós's is.
+/// `Studio.Print`, `Studio.Press`, `Studio.Clock` and `Studio.Choose`, whose types are named
+/// as Qt's are, and `Studio.Touch`, whose type is named as Ljós's is.
 struct Kit;
 
 /// A type's name, whether it is a singleton, the toolkit type it is built
@@ -50,12 +50,16 @@ const CLOCK: &[KitType] = &[("Timer", false, None, &[("interval", None), ("color
 /// A `PointerArea`, which QtQuick has not and `Ljos.Ui` has.
 const TOUCH: &[KitType] = &[("PointerArea", false, None, &[("pressed", None)])];
 
+/// An item named as Qt's `DelegateChooser` is, built on `Item`.
+const CHOOSE: &[KitType] = &[("DelegateChooser", false, Some("Item"), &[])];
+
 const MODULES: &[(&str, &[KitType])] = &[
     ("Studio.Kit", KIT),
     ("Studio.Print", PRINT),
     ("Studio.Press", PRESS),
     ("Studio.Clock", CLOCK),
     ("Studio.Touch", TOUCH),
+    ("Studio.Choose", CHOOSE),
 ];
 
 /// A type of `MODULES` is its module's place times this, plus its own.
@@ -133,7 +137,7 @@ fn a_module_of_the_programs_own_types_is_lowered_with_its_import_as_written() {
     ) else {
         panic!("lowered");
     };
-    assert!(kept.to_string().contains("not lowered yet"), "{}", kept);
+    assert!(kept.to_string().contains("the program's own"), "{}", kept);
 }
 
 #[test]
@@ -297,6 +301,38 @@ fn a_native_type_imported_after_the_controls_shadows_their_type_of_its_name() {
         "import QtQuick\nimport Studio.Print\nimport QtQuick.Controls.Basic\n{body}"
     ));
     assert!(before.contains("Button { text: fill }"), "{before}");
+}
+
+/// A key read off a type is checked against the type its name holds:
+/// Qt's control where the controls are imported after a native type of
+/// that name, and not where the native type is imported last.
+#[test]
+fn a_key_of_a_control_a_native_type_has_the_name_of_is_checked_on_the_type_imported_last() {
+    let body = "Item { property int k: Button.ClickFocus }\n";
+    let controls_last = with_kit(&format!(
+        "import QtQuick\nimport Studio.Print\nimport QtQuick.Controls.Basic\n{body}"
+    ));
+    assert!(
+        matches!(
+            &controls_last,
+            Outcome::Kept(Kept { cause: Cause::NotAKey { ty, key }, .. })
+                if ty == "Button" && key == "ClickFocus"
+        ),
+        "{controls_last:?}"
+    );
+    let native_last = with_kit(&format!(
+        "import QtQuick\nimport QtQuick.Controls.Basic\nimport Studio.Print\n{body}"
+    ));
+    assert!(
+        !matches!(
+            &native_last,
+            Outcome::Kept(Kept {
+                cause: Cause::NotAKey { .. },
+                ..
+            })
+        ),
+        "{native_last:?}"
+    );
 }
 
 #[test]
@@ -620,4 +656,32 @@ fn with_beside(body: &str) -> Outcome {
             natives: Some(&Kit),
         },
     )
+}
+
+/// A program's type is built on a toolkit type, whose final members it has
+/// once lowered.
+#[test]
+fn a_final_member_of_what_a_native_type_is_built_on_keeps_the_file() {
+    let Outcome::Kept(kept) =
+        with_kit("import QtQuick\nimport Studio.Kit\nItem { Swatch { property int right: 0 } }\n")
+    else {
+        panic!("lowered");
+    };
+    assert_eq!(
+        kept.to_string(),
+        "it declares `right`, which Ljós's `Item` has as a final member: give it another name"
+    );
+}
+
+/// An item of the program's own named as Qt's `DelegateChooser` is,
+/// through the name its module is imported under, is a child a positioner
+/// places, not a chooser that makes nothing where it is written: what it
+/// binds is read.
+#[test]
+fn a_program_s_own_item_named_as_a_chooser_is_placed() {
+    let source = "import QtQuick\nimport Studio.Choose as X\nRow { X.DelegateChooser { width: 10; height: 10; y: 4 } }\n";
+    match with_kit(source) {
+        Outcome::Kept(kept) => assert!(kept.to_string().contains("`y`"), "{kept}"),
+        other => panic!("{other:?}"),
+    }
 }

@@ -48,7 +48,7 @@ pub enum InspectorError {
     NotForApplication(String),
     #[error(
         "`inspect` has to be granted: the other tools take the references it gives \
-         (inspect, or inspect,input,mutate,eval)"
+         (inspect, or inspect,input,mutate,eval; app alone needs none)"
     )]
     NoInspect,
     #[error("the working directory, for the token file: {0}")]
@@ -67,7 +67,8 @@ pub struct Inspector {
 
 impl Inspector {
     /// An inspector whose clients hold `caps`, under the rules of
-    /// `ljos run --mcp`: `inspect` is among them, and `fs` and `run`,
+    /// `ljos run --mcp`: `inspect` is among them unless `app` is alone,
+    /// and `fs` and `run`,
     /// which are the authoring server's, are not.
     pub fn new(caps: CapSet) -> Result<Self, InspectorError> {
         let apart: Vec<String> = caps
@@ -78,7 +79,7 @@ impl Inspector {
         if !apart.is_empty() {
             return Err(InspectorError::NotForApplication(apart.join(", ")));
         }
-        if !caps.contains(Cap::Inspect) {
+        if !caps.contains(Cap::Inspect) && caps != CapSet::of([Cap::App]) {
             return Err(InspectorError::NoInspect);
         }
         Ok(Self {

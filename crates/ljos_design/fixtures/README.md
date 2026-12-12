@@ -65,7 +65,7 @@ item a reader would fix.
 | `focus-indicator-missing` | `ux-custom-row-no-ring` | a focusable row draws no focus ring |
 | `focus-pointer-only` | `ux-mouse-only-row` | an action on a MouseArea with no key path |
 | `focus-popup-stranded` | `ux-modal-no-focus-no-close` | a modal popup with no focus and no close policy |
-| `focus-shortcut-under-modal` | `ux-global-shortcut-behind-dialog` | a window shortcut stays live under a modal |
+| `focus-shortcut-under-modal` | `ux-global-shortcut-behind-dialog` | an application shortcut stays live under a modal |
 | `layout-fixed-size` | `ux-popup-with-changing-list` | a popup of literal 320x360 holding a changing list |
 | `layout-menu-ungrouped` | `ux-long-flat-menu` | twelve menu items, no separator |
 | `layout-misaligned` | `ux-combo-widths` | one combo box wider than its siblings |

@@ -116,6 +116,24 @@ fn mib(bytes: u64) -> f64 {
     bytes as f64 / (1024.0 * 1024.0)
 }
 
+/// One owner of `script.owners` as the text says it: what it holds, of
+/// its quota or, with none of its own, of the heap's limit.
+fn owner_line(o: &Value) -> String {
+    let held = mib(o["bytes"].as_u64().unwrap_or(0));
+    let name = o["name"].as_str().unwrap_or("?");
+    let mut line = match o["quota"].as_u64() {
+        Some(q) => format!(
+            "{name} holds {held:.2} MiB of its quota of {:.2} MiB",
+            mib(q)
+        ),
+        None => format!("{name} holds {held:.2} MiB, held to the heap's limit"),
+    };
+    if o["past_three_quarters"].as_bool() == Some(true) {
+        line.push_str(", past three quarters of it");
+    }
+    line
+}
+
 /// What the C allocator holds: in use by anyone, and freed but kept.
 #[derive(Clone, Copy, Debug)]
 struct Heap {
@@ -436,6 +454,16 @@ pub(crate) fn memory(
                 "limit": p.as_ref().and_then(|p| p.limit),
                 "after_last_collection": p.as_ref().map(|p| p.after_last_collection),
                 "past_three_quarters": p.as_ref().map(|p| p.warned),
+                // What each part of the application the host gave a quota
+                // of its own (a plugin) holds, nearest its quota first.
+                "owners": p.as_ref().map(|p| p.owners.iter()
+                    .map(|o| json!({
+                        "name": o.name,
+                        "bytes": o.held,
+                        "quota": o.quota,
+                        "past_three_quarters": o.warned,
+                    }))
+                    .collect::<Vec<_>>()),
                 "grew_most": p.map(|p| p.growers.into_iter()
                     .map(|(at, bytes)| json!({ "at": at, "bytes": bytes }))
                     .collect::<Vec<_>>()),
@@ -547,6 +575,9 @@ pub(crate) fn memory(
     match script {
         Some(b) => {
             let _ = writeln!(out, "script heap: {:.2} MiB", mib(b as u64));
+            for o in value["script"]["owners"].as_array().into_iter().flatten() {
+                let _ = writeln!(out, "  {}", owner_line(o));
+            }
         }
         None => out.push_str("script heap: no script has run\n"),
     }
@@ -776,5 +807,32 @@ mod tests {
         assert_eq!(v["glyph_runs_incomplete"], 2);
         assert_eq!(v["glyph_meshes_built"], 40);
         assert_eq!(v["warnings"], 1);
+    }
+
+    /// Each form an owner's line takes: with a quota, past three quarters
+    /// of it, and held to the heap's limit only.
+    #[test]
+    fn an_owner_says_what_it_holds_of_its_quota_or_of_the_heap() {
+        let one_mib = 1024 * 1024;
+        let line = |quota: Value, warned: bool| {
+            owner_line(&json!({
+                "name": "file:///plugins/",
+                "bytes": 3 * one_mib,
+                "quota": quota,
+                "past_three_quarters": warned,
+            }))
+        };
+        assert_eq!(
+            line(json!(4 * one_mib), false),
+            "file:///plugins/ holds 3.00 MiB of its quota of 4.00 MiB"
+        );
+        assert_eq!(
+            line(json!(4 * one_mib), true),
+            "file:///plugins/ holds 3.00 MiB of its quota of 4.00 MiB, past three quarters of it"
+        );
+        assert_eq!(
+            line(Value::Null, false),
+            "file:///plugins/ holds 3.00 MiB, held to the heap's limit"
+        );
     }
 }

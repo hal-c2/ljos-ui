@@ -206,11 +206,11 @@ Here `dm.items.addGroups(1, 1, ["picked"])` puts row `1` (`"b"`) into the `picke
 
 ## XmlListModel
 
-`XmlListModel` and `XmlListModelRole` require `import QtQml.XmlListModel`. An `XmlListModel` is a read-only model of an XML document. Its `query` selects the elements that become rows, and each `XmlListModelRole` gives a `name` and reads either a child element's text (`elementName`) or an attribute (`attributeName`).
+`XmlListModel` and `XmlListModelRole` are in `Ljos.Models` under Qt's names, until `XmlModel` takes their place (Qt's `import QtQml.XmlListModel` lowers to it). An `XmlListModel` is a read-only model of an XML document. Its `query` selects the elements that become rows, and each `XmlListModelRole` gives a `name` and reads either a child element's text (`elementName`) or an attribute (`attributeName`).
 
 `XmlListModel` provides `source`, `query`, `roles`, `count`, `progress`, `status` (`XmlListModel.Null`, `Ready`, `Loading`, or `Error`), `reload()`, and `errorString()`. Setting `source` loads the document and replaces any rows from a previous source; for a local document, `status` becomes `Loading` at once and then `Ready` when its rows are populated.
 
-This example is Qt's QML: `XmlListModel` has no home in Ljós's own API yet. With a `feed.xml` file beside `Main.qml`:
+With a `feed.xml` file beside `Main.ljos`:
 
 ```xml file=feed.xml group=feed
 <rss><channel>
@@ -219,9 +219,10 @@ This example is Qt's QML: `XmlListModel` has no home in Ljós's own API yet. Wit
 </channel></rss>
 ```
 
-```qml group=feed
-import QtQuick
-import QtQml.XmlListModel
+```ljos group=feed
+import Ljos.Ui
+import Ljos.Layout
+import Ljos.Models
 
 Column {
     XmlListModel {
@@ -298,21 +299,23 @@ Be aware of how `JsonListModel` handles bad data and reading again:
 
 ## FolderListModel
 
-`FolderListModel` requires `import Qt.labs.folderlistmodel`. It is a read-only model of the files and folders in `folder`, read in the background (`status` moves from `Loading` to `Ready`, or is `Null` if the folder does not exist). Each row exposes the roles `fileName`, `fileBaseName`, `fileSuffix`, `filePath`, `fileUrl`, `fileModified`, and `fileIsDir`.
+`FolderListModel` is in `Ljos.Models` under Qt's name, until `FolderModel` takes its place (Qt's `import Qt.labs.folderlistmodel` lowers to it). It is a read-only model of the files and folders in `folder`, read in the background (`status` moves from `Loading` to `Ready`, or is `Null` if the folder does not exist). Each row exposes the roles `fileName`, `fileBaseName`, `fileSuffix`, `filePath`, `fileUrl`, `fileModified`, and `fileIsDir`.
 
 You can configure filtering and sorting with `folder`, `rootFolder`, `parentFolder`, `nameFilters`, `showDirs`, `showDirsFirst`, `showDotAndDotDot`, `showFiles`, `showHidden`, `showOnlyReadable`, `caseSensitive`, `sortCaseSensitive`, `sortField` (`FolderListModel.Unsorted`, `Name`, `Time`, `Size`, or `Type`), and `sortReversed`. To inspect rows from script, use `count`, `status`, `get(row, role)`, `indexOf(url)`, and `isFolder(row)`.
 
-The example below lists the pictures beside its own file. `Qt.resolvedUrl(".")` is the folder that file is in, so the model shows a row for `logo.svg` and one for `photo.jpg` wherever the example runs, and leaves out `Main.qml` because it matches no filter. It is Qt's QML: `FolderListModel` has no home in Ljós's own API yet:
+The example below lists the pictures beside its own file. `url(".")` is the folder that file is in, so the model shows a row for `logo.svg` and one for `photo.jpg` wherever the example runs, and leaves out `Main.ljos` because it matches no filter:
 
-```qml files=logo.svg,photo.jpg
-import QtQuick
-import Qt.labs.folderlistmodel
+```ljos files=logo.svg,photo.jpg
+import Ljos.Ui
+import Ljos.Layout
+import Ljos.Core
+import Ljos.Models
 
 Column {
     spacing: 4
     FolderListModel {
         id: files
-        folder: Qt.resolvedUrl(".")
+        folder: url(".")
         nameFilters: ["*.jpg", "*.svg"]
         showDirs: false
     }
@@ -331,7 +334,7 @@ Column {
                 Accessible.ignored: true
             }
             Text {
-                anchors.verticalCenter: parent.verticalCenter
+                Layout.alignment: Align.VCenter
                 color: palette.windowText
                 text: fileName
             }

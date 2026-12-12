@@ -72,7 +72,7 @@ Follow every line. `[code]` is the rule that finds the mistake; its section is `
 - Use controls, not bare `MouseArea`s, for actions. [focus-pointer-only]
 - Show hover-revealed things on `hovered || visualFocus` too. [focus-hover-only]
 - Close every closable popup or overlay on Escape. [focus-escape-dismiss]
-- Disable shortcuts for the window behind an open modal. [focus-shortcut-under-modal]
+- Disable application shortcuts behind an open modal. [focus-shortcut-under-modal]
 - Ask before, or offer undo after, delete, remove, discard and clear. [focus-destructive-undo]
 - Give a tab bar, radio group or list one Tab stop and move inside it with arrows. [focus-arrow-keys]
 - Use arrows inside tabs, lists, radio groups and menus; one Tab stop each.

@@ -30,6 +30,8 @@ pub mod registration;
 mod fluent;
 #[cfg(feature = "ios")]
 mod ios;
+#[cfg(feature = "material")]
+mod material;
 #[cfg(feature = "windows")]
 mod windows;
 
@@ -98,14 +100,18 @@ fn register_pack(engine: &Engine, pack: &'static [u8], built: bool) {
     }
     // Native types first: a style's QML reads its attached type and
     // singletons, which must be in the module by the time a file loads.
-    // Material's and macOS's are `ljos_controls`', which its partial
+    // Qt's Material and macOS ones are `ljos_controls`', which its partial
     // styles use too.
+    #[cfg(feature = "material")]
+    material::register(engine);
     #[cfg(feature = "ios")]
     ios::register(engine);
     #[cfg(feature = "windows")]
     windows::register(engine);
     #[cfg(feature = "fluentwinui3")]
     fluent::register(engine);
+    // Before the styles: their files import it.
+    register_shared(engine, &names);
     for style in STYLES {
         register_compat(engine, style, &names, built);
         register_dialect(engine, style, &names, built);
@@ -145,12 +151,18 @@ fn register_compat(
         &[&format!("QtQuick.Controls.{}", style.fallback_style)],
     );
     for name in all {
-        let has_own = own.iter().chain(&partial).any(|n| n == name);
+        let drawn_here = own.iter().any(|n| n == name);
+        let has_partial = partial.iter().any(|n| n == name);
         let mut from: Vec<String> = Vec::new();
         let control = style.control(name);
         // A control the docs say the style lacks is borrowed even when a
-        // partial file exists, as Qt does.
-        if has_own && control.is_none_or(|c| c.supported || c.fallback.is_empty()) {
+        // partial file exists, as Qt does; a file of this crate's own is
+        // drawn all the same, since one is written only for a control the
+        // style draws on purpose where Qt's borrows (macOS's Switch and
+        // TabBar look as `Ljos.Controls.macOS`' do).
+        if drawn_here
+            || (has_partial && control.is_none_or(|c| c.supported || c.fallback.is_empty()))
+        {
             from.push(style.directory.to_owned());
         }
         if let Some(c) = control.filter(|c| !c.fallback.is_empty()) {
@@ -229,6 +241,20 @@ fn register_dialect(
                 style.theme
             ),
         );
+    }
+}
+
+/// `Ljos.Controls.LiquidGlass`: the glass the macOS and iOS styles draw
+/// (`build.rs` packs it when either is on), a module an app may import
+/// too, for glass of its own that looks as the controls' does.
+fn register_shared(engine: &Engine, names: &HashMap<String, Vec<String>>) {
+    let (uri, directory) = ("Ljos.Controls.LiquidGlass", "Ljos/Controls/LiquidGlass");
+    for name in names.get(directory).map_or(&[][..], Vec::as_slice) {
+        if let Err(err) =
+            engine.register_file_type(uri, Version::new(1, 0), &format!("{directory}/{name}"))
+        {
+            style_kit::warn(engine, format!("{uri}.{name}: {err}"));
+        }
     }
 }
 

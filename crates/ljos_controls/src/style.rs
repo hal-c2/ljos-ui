@@ -11,6 +11,7 @@
 
 use std::cell::{Cell, OnceCell, RefCell};
 use std::collections::{BTreeMap, HashMap, HashSet};
+use std::marker::PhantomData;
 use std::sync::Arc;
 
 use ljos_a11y::ColorScheme;
@@ -291,11 +292,19 @@ fn entries(pack: &[u8]) -> Vec<(&str, &[u8])> {
 // Shared attached-style inheritance helpers
 // ============================================================================
 
-#[derive(Default)]
-struct StyleEpoch(Cell<Option<NodeId>>);
+/// What moves on when a value is given where a walk of the attacher `K`
+/// went past bare. One per attacher, so that a value one style's attached
+/// object is given does not make another style's walks look again.
+struct StyleEpoch<K>(Cell<Option<NodeId>>, PhantomData<K>);
 
-fn style_epoch(engine: &Engine) -> Option<NodeId> {
-    let slot = engine.extension::<StyleEpoch>();
+impl<K> Default for StyleEpoch<K> {
+    fn default() -> Self {
+        Self(Cell::new(None), PhantomData)
+    }
+}
+
+fn style_epoch<K: 'static>(engine: &Engine) -> Option<NodeId> {
+    let slot = engine.extension::<StyleEpoch<K>>();
     if slot.0.get().is_none() {
         let g = engine.graph();
         slot.0.set(g.property(g.root(), Value::Int(0)).ok());
@@ -303,18 +312,28 @@ fn style_epoch(engine: &Engine) -> Option<NodeId> {
     slot.0.get()
 }
 
-/// The items a walk for an inherited value went past while they had no
-/// attached style object. The walk saw nothing there to depend on: a
-/// value given there later must make it look again, and nothing else
-/// must. Dead items are let go when the set has doubled.
-#[derive(Default)]
-struct PassedBare {
+/// The items a walk of the attacher `K` for an inherited value went past
+/// while they had no attached object of `K`'s. The walk saw nothing there
+/// to depend on: a value given there later must make it look again, and
+/// nothing else must. Dead items are let go when the set has doubled.
+struct PassedBare<K> {
     items: RefCell<HashSet<ObjectId>>,
     prune_at: Cell<usize>,
+    of: PhantomData<K>,
 }
 
-fn passed_bare(engine: &Engine, item: ObjectId) {
-    let passed = engine.extension::<PassedBare>();
+impl<K> Default for PassedBare<K> {
+    fn default() -> Self {
+        Self {
+            items: RefCell::default(),
+            prune_at: Cell::default(),
+            of: PhantomData,
+        }
+    }
+}
+
+pub(crate) fn passed_bare<K: 'static>(engine: &Engine, item: ObjectId) {
+    let passed = engine.extension::<PassedBare<K>>();
     let mut items = passed.items.borrow_mut();
     if items.insert(item) && items.len() > passed.prune_at.get().max(64) {
         items.retain(|i| engine.is_alive(*i));
@@ -322,20 +341,29 @@ fn passed_bare(engine: &Engine, item: ObjectId) {
     }
 }
 
-/// An author gave `att` a value: the walks that went past its item
-/// before it had `att` look again. Walks since then read `att` itself.
-fn given_where_passed(engine: &Engine, att: ObjectId) {
-    let passed = engine.extension::<PassedBare>();
+/// An author gave `att`, an attached object of `K`, a value: the walks of
+/// `K` that went past its item before it had `att` look again. Walks
+/// since then read `att` itself.
+pub(crate) fn given_where_passed<K: 'static>(engine: &Engine, att: ObjectId) {
+    let passed = engine.extension::<PassedBare<K>>();
     let was = engine
         .owner(att)
         .is_some_and(|item| passed.items.borrow_mut().remove(&item));
     if was {
-        bump_style_epoch(engine);
+        bump_style_epoch::<K>(engine);
     }
 }
 
-fn bump_style_epoch(engine: &Engine) {
-    if let Some(node) = style_epoch(engine) {
+/// Makes the caller depend on `K`'s epoch, which a value given where a
+/// walk of `K` went past bare moves on.
+pub(crate) fn read_style_epoch<K: 'static>(engine: &Engine) {
+    if let Some(node) = style_epoch::<K>(engine) {
+        engine.graph().get(node);
+    }
+}
+
+fn bump_style_epoch<K: 'static>(engine: &Engine) {
+    if let Some(node) = style_epoch::<K>(engine) {
         let g = engine.graph();
         let n = g.get_untracked(node).to_number() as i32;
         g.set(node, Value::Int(n.wrapping_add(1)));
@@ -461,7 +489,7 @@ fn author_set(engine: &Engine, obj: ObjectId, prop: PropIndex) -> bool {
     }
 }
 
-fn above(engine: &Engine, obj: ObjectId) -> Option<ObjectId> {
+pub(crate) fn above(engine: &Engine, obj: ObjectId) -> Option<ObjectId> {
     if is_a::<Item>(engine, obj) {
         let _ = engine.read(obj, Item::PARENT.index);
     }
@@ -1242,7 +1270,7 @@ fn reset_material_theme(
     let v = engine.untrack(|| material_theme_value(engine, att, prop));
     engine.reset_to(att, prop, v)?;
     sync_material(engine, att);
-    bump_style_epoch(engine);
+    bump_style_epoch::<MaterialAttached>(engine);
     Ok(())
 }
 
@@ -1271,7 +1299,7 @@ fn reset_material_primary(
     let v = engine.untrack(|| material_primary_value(engine, att, prop));
     engine.reset_to(att, prop, v)?;
     sync_material(engine, att);
-    bump_style_epoch(engine);
+    bump_style_epoch::<MaterialAttached>(engine);
     Ok(())
 }
 
@@ -1306,7 +1334,7 @@ fn reset_material_accent(
     let v = engine.untrack(|| material_accent_value(engine, att, prop));
     engine.reset_to(att, prop, v)?;
     sync_material(engine, att);
-    bump_style_epoch(engine);
+    bump_style_epoch::<MaterialAttached>(engine);
     Ok(())
 }
 
@@ -1341,7 +1369,7 @@ fn reset_material_foreground(
     let v = engine.untrack(|| material_foreground_value(engine, att, prop));
     engine.reset_to(att, prop, v)?;
     sync_material(engine, att);
-    bump_style_epoch(engine);
+    bump_style_epoch::<MaterialAttached>(engine);
     Ok(())
 }
 
@@ -1372,7 +1400,7 @@ fn reset_material_background(
     let v = engine.untrack(|| material_background_value(engine, att, prop));
     engine.reset_to(att, prop, v)?;
     sync_material(engine, att);
-    bump_style_epoch(engine);
+    bump_style_epoch::<MaterialAttached>(engine);
     Ok(())
 }
 
@@ -1513,7 +1541,7 @@ fn material_defaults(engine: &Engine) -> MaterialDefaults {
 /// built.
 pub fn set_material_defaults(engine: &Engine, defaults: MaterialDefaults) {
     engine.extension::<MaterialStart>().0.set(Some(defaults));
-    bump_style_epoch(engine);
+    bump_style_epoch::<MaterialAttached>(engine);
 }
 
 /// A Material colour enum's name (`Green`) or a colour (`#123456`, `red`).
@@ -1559,7 +1587,7 @@ fn inherited_material_theme(engine: &Engine, att: ObjectId) -> i32 {
         };
         let attached = engine.existing_attached_object(p, &meta);
         if attached.is_none() {
-            passed_bare(engine, p);
+            passed_bare::<MaterialAttached>(engine, p);
         }
         if let Some(a) = attached
             && author_set(engine, a, MaterialAttached::THEME.index)
@@ -1607,7 +1635,7 @@ fn inherited_material_color(
         };
         let attached = engine.existing_attached_object(p, &meta);
         if attached.is_none() {
-            passed_bare(engine, p);
+            passed_bare::<MaterialAttached>(engine, p);
         }
         if let Some(a) = attached {
             let value = engine.read(a, prop);
@@ -1674,9 +1702,7 @@ fn parse_assigned_material_color(
 }
 
 fn sync_material(engine: &Engine, att: ObjectId) {
-    if let Some(node) = style_epoch(engine) {
-        engine.graph().get(node);
-    }
+    read_style_epoch::<MaterialAttached>(engine);
     let theme = effective_material_theme(engine, att);
     if !author_set(engine, att, MaterialAttached::THEME.index) {
         write_if_changed(
@@ -2416,7 +2442,7 @@ fn reset_universal_theme(
     let v = engine.untrack(|| universal_theme_value(engine, att, prop));
     engine.reset_to(att, prop, v)?;
     sync_universal(engine, att);
-    bump_style_epoch(engine);
+    bump_style_epoch::<UniversalAttached>(engine);
     Ok(())
 }
 
@@ -2442,7 +2468,7 @@ fn reset_universal_accent(
     let v = engine.untrack(|| universal_accent_value(engine, att, prop));
     engine.reset_to(att, prop, v)?;
     sync_universal(engine, att);
-    bump_style_epoch(engine);
+    bump_style_epoch::<UniversalAttached>(engine);
     Ok(())
 }
 
@@ -2474,7 +2500,7 @@ fn reset_universal_foreground(
     let v = engine.untrack(|| universal_foreground_value(engine, att, prop));
     engine.reset_to(att, prop, v)?;
     sync_universal(engine, att);
-    bump_style_epoch(engine);
+    bump_style_epoch::<UniversalAttached>(engine);
     Ok(())
 }
 
@@ -2506,7 +2532,7 @@ fn reset_universal_background(
     let v = engine.untrack(|| universal_background_value(engine, att, prop));
     engine.reset_to(att, prop, v)?;
     sync_universal(engine, att);
-    bump_style_epoch(engine);
+    bump_style_epoch::<UniversalAttached>(engine);
     Ok(())
 }
 
@@ -2519,7 +2545,7 @@ fn inherited_universal_theme(engine: &Engine, att: ObjectId) -> i32 {
         };
         let attached = engine.existing_attached_object(p, &meta);
         if attached.is_none() {
-            passed_bare(engine, p);
+            passed_bare::<UniversalAttached>(engine, p);
         }
         if let Some(a) = attached
             && author_set(engine, a, UniversalAttached::THEME.index)
@@ -2562,7 +2588,7 @@ fn inherited_universal_color(
         };
         let attached = engine.existing_attached_object(p, &meta);
         if attached.is_none() {
-            passed_bare(engine, p);
+            passed_bare::<UniversalAttached>(engine, p);
         }
         if let Some(a) = attached {
             let value = engine.read(a, prop);
@@ -2624,9 +2650,7 @@ fn parse_assigned_universal_color(
 }
 
 fn sync_universal(engine: &Engine, att: ObjectId) {
-    if let Some(node) = style_epoch(engine) {
-        engine.graph().get(node);
-    }
+    read_style_epoch::<UniversalAttached>(engine);
     let theme = effective_universal_theme(engine, att);
     if !author_set(engine, att, UniversalAttached::THEME.index) {
         write_if_changed(
@@ -2900,7 +2924,7 @@ pub(crate) fn register(engine: &Engine) {
                     e.provenance(att, prop),
                     Some(Provenance::Assigned | Provenance::Bound)
                 ) {
-                    given_where_passed(e, att);
+                    given_where_passed::<MaterialAttached>(e, att);
                 }
             });
         }
@@ -2921,7 +2945,7 @@ pub(crate) fn register(engine: &Engine) {
                     e.provenance(att, prop),
                     Some(Provenance::Assigned | Provenance::Bound)
                 ) {
-                    given_where_passed(e, att);
+                    given_where_passed::<UniversalAttached>(e, att);
                 }
             });
         }

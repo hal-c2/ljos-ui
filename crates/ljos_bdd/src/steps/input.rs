@@ -112,6 +112,13 @@ fn user_types(w: &mut LjosWorld, text: String) -> StepResult {
     w.each(|b| b.input()?.type_text(&text))
 }
 
+// A character a layout composes with modifiers: AltGr+Q is `@` on an
+// Icelandic keyboard, and Windows reports AltGr as Ctrl+Alt.
+#[when(regex = r#"^the user presses "([^"]+)", which types "([^"]+)"$"#)]
+fn user_types_chord(w: &mut LjosWorld, chord: String, text: String) -> StepResult {
+    w.each(|b| b.input()?.type_chord(&chord, &text))
+}
+
 #[when(regex = r"^the user double-clicks at (-?\d+(?:\.\d+)?), (-?\d+(?:\.\d+)?)$")]
 fn user_double_clicks(w: &mut LjosWorld, x: f64, y: f64) -> StepResult {
     w.each(|b| b.input()?.clicks(2, x, y))

@@ -35,7 +35,7 @@ pub(crate) fn install(engine: &Engine, display: Display, wake: impl Fn() + Send 
     platform.set_fetcher(Arc::new(ljos_platform::NetworkLeftOut));
     crate::settings::install(engine);
     crate::network::install(engine);
-    install_system_icons(engine);
+    install_system_icons(engine, display);
     // A screen reader reads windows, and there is none to read.
     if display != Display::None {
         crate::screen_reader::watch(engine);
@@ -44,13 +44,66 @@ pub(crate) fn install(engine: &Engine, display: Display, wake: impl Fn() + Send 
 }
 
 /// Makes `icon.name` show the system's icon of that name where the system
-/// has an icon theme Ljós can draw (SF Symbols on macOS), as Qt's platform
-/// does; elsewhere a name keeps showing nothing.
-fn install_system_icons(engine: &Engine) {
-    #[cfg(target_os = "macos")]
-    crate::system_icons::install(engine);
-    #[cfg(not(target_os = "macos"))]
-    let _ = engine;
+/// has an icon theme Ljós can draw, as Qt's platform does: SF Symbols on
+/// macOS and iOS, and on a Linux desktop the freedesktop icon theme the
+/// desktop names (the settings portal says it as it changes, `gsettings`
+/// when an icon is asked for before it has). A Linux run with no display
+/// has none, as Qt's offscreen platform has none; elsewhere a name keeps
+/// showing nothing.
+fn install_system_icons(engine: &Engine, display: Display) {
+    #[cfg(any(target_os = "macos", target_os = "ios"))]
+    {
+        let _ = display;
+        crate::system_icons::install(engine);
+    }
+    #[cfg(target_os = "linux")]
+    if display != Display::None {
+        ljos_controls::set_xdg_icon_theme(engine, gsettings_icon_theme);
+    }
+    #[cfg(not(any(target_os = "macos", target_os = "ios", target_os = "linux")))]
+    let _ = (engine, display);
+}
+
+/// The icon theme GNOME's settings name (`gsettings` prints `'Adwaita'`),
+/// or none where there is no `gsettings` or it names none.
+#[cfg(target_os = "linux")]
+fn gsettings_icon_theme() -> Option<String> {
+    icon_theme_from_gsettings(|args| {
+        let out = std::process::Command::new("gsettings")
+            .args(args)
+            .stdin(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .output()
+            .ok()?;
+        Some((out.status.success(), out.stdout))
+    })
+}
+
+/// What [`gsettings_icon_theme`] makes of what `run` gives for the
+/// arguments it is called with: whether the command succeeded and what
+/// it printed, or nothing when there is no such command. The command is
+/// passed in so a test can stand in for a desktop that has none.
+#[cfg(any(test, target_os = "linux"))]
+fn icon_theme_from_gsettings(
+    run: impl FnOnce(&[&str]) -> Option<(bool, Vec<u8>)>,
+) -> Option<String> {
+    let (succeeded, printed) = run(&["get", "org.gnome.desktop.interface", "icon-theme"])?;
+    if !succeeded {
+        return None;
+    }
+    gsettings_string(&String::from_utf8(printed).ok()?)
+}
+
+/// A string as `gsettings get` prints it: quoted, as GVariant text is.
+#[cfg(any(test, target_os = "linux"))]
+fn gsettings_string(printed: &str) -> Option<String> {
+    let printed = printed.trim();
+    let inner = printed
+        .strip_prefix('\'')
+        .and_then(|p| p.strip_suffix('\''))
+        .or_else(|| printed.strip_prefix('"').and_then(|p| p.strip_suffix('"')))
+        .unwrap_or(printed);
+    (!inner.is_empty()).then(|| inner.to_owned())
 }
 
 /// What only a run on the user's desktop is given: the clipboard, dialogs,
@@ -197,5 +250,47 @@ mod tests {
             assert_eq!(plugin_name(Display::Other), "xcb");
         }
         assert_eq!(plugin_name(Display::None), "offscreen");
+    }
+
+    #[test]
+    fn gsettings_names_the_icon_theme_in_quotes() {
+        assert_eq!(gsettings_string("'Adwaita'\n").as_deref(), Some("Adwaita"));
+        assert_eq!(
+            gsettings_string("\"Papirus-Dark\"").as_deref(),
+            Some("Papirus-Dark")
+        );
+        assert_eq!(gsettings_string("breeze").as_deref(), Some("breeze"));
+        assert_eq!(gsettings_string("''\n"), None);
+        assert_eq!(gsettings_string("  \n"), None);
+    }
+
+    #[test]
+    fn the_icon_theme_is_what_gsettings_prints_when_it_succeeds() {
+        let printing = |succeeded: bool, printed: &'static [u8]| {
+            move |args: &[&str]| {
+                assert_eq!(args, ["get", "org.gnome.desktop.interface", "icon-theme"]);
+                Some((succeeded, printed.to_vec()))
+            }
+        };
+        assert_eq!(
+            icon_theme_from_gsettings(printing(true, b"'Adwaita'\n")).as_deref(),
+            Some("Adwaita")
+        );
+        assert_eq!(
+            icon_theme_from_gsettings(printing(false, b"'Adwaita'\n")),
+            None,
+            "a failed command names no theme, whatever it printed"
+        );
+        assert_eq!(icon_theme_from_gsettings(printing(true, b"''\n")), None);
+        assert_eq!(
+            icon_theme_from_gsettings(printing(true, b"'\xff'\n")),
+            None,
+            "output that is not UTF-8 names no theme"
+        );
+        assert_eq!(
+            icon_theme_from_gsettings(|_| None),
+            None,
+            "a desktop with no gsettings names no theme"
+        );
     }
 }

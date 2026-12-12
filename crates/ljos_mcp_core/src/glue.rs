@@ -117,8 +117,12 @@ fn tool_to_model(def: &ToolDef) -> model::Tool {
         .idempotent(def.annotations.idempotent)
         .open_world(def.annotations.open_world);
     ann.title = None;
-    let mut tool =
-        model::Tool::new(def.name, def.description, def.input_schema.clone()).with_annotations(ann);
+    let mut tool = model::Tool::new(
+        def.name.clone(),
+        def.description.clone(),
+        def.input_schema.clone(),
+    )
+    .with_annotations(ann);
     if let Some(out) = &def.output_schema {
         tool = tool.with_raw_output_schema(out.clone());
     }
@@ -191,6 +195,7 @@ impl<S: McpSurface> ServerHandler for RmcpServer<S> {
             .surface
             .tools()
             .visible(self.caps)
+            .iter()
             .map(tool_to_model)
             .collect();
         std::future::ready(Ok(ListToolsResult::with_all_items(tools)))
@@ -200,6 +205,7 @@ impl<S: McpSurface> ServerHandler for RmcpServer<S> {
         self.surface
             .tools()
             .visible(self.caps)
+            .iter()
             .find(|d| d.name == name)
             .map(tool_to_model)
     }

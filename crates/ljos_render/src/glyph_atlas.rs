@@ -24,7 +24,8 @@ use vello_cpu::{
 };
 
 use crate::display_list::GlyphRun;
-use crate::glyph::OutlineCache;
+use crate::glyph::{OutlineCache, smoothing};
+use crate::rgba::Rgba;
 
 /// Horizontal sub-pixel positions a glyph is filled at. Four keeps a glyph
 /// within an eighth of a pixel of where the shaper put it.
@@ -54,14 +55,23 @@ pub(crate) struct GlyphKey {
     size: u32,
     bin: u8,
     embolden: bool,
+    /// macOS's font smoothing, in the steps `glyph::smoothing` counts.
+    smoothing: u8,
     skew: u32,
     coords: Vec<i16>,
 }
 
 impl GlyphKey {
-    /// Key for `glyph` of `run` at `size_px` device pixels. Returns the key and
-    /// the size the glyph is actually filled at.
-    pub(crate) fn new(run: &GlyphRun, glyph: u32, size_px: f64, bin: i64) -> (Self, f64) {
+    /// Key for `glyph` of `run` at `size_px` device pixels in `colour`, which
+    /// sets how much macOS's font smoothing grows it. Returns the key and the
+    /// size the glyph is actually filled at.
+    pub(crate) fn new(
+        run: &GlyphRun,
+        glyph: u32,
+        size_px: f64,
+        bin: i64,
+        colour: Rgba,
+    ) -> (Self, f64) {
         let steps = (size_px * SIZE_STEPS).round().max(1.0);
         (
             Self {
@@ -71,6 +81,7 @@ impl GlyphKey {
                 size: steps as u32,
                 bin: bin as u8,
                 embolden: run.embolden,
+                smoothing: smoothing(run, steps / SIZE_STEPS, colour),
                 skew: run.skew.to_bits(),
                 coords: run.normalized_coords.clone(),
             },
@@ -359,7 +370,7 @@ impl GlyphAtlas {
             return Ok(Slot::default());
         }
         let shift = f64::from(key.bin) / BINS as f64;
-        let ink = outline.ink_bounds(run, size_px);
+        let ink = outline.ink_bounds(run, size_px, key.smoothing);
         let left = (ink.x0 + shift).floor();
         let top = ink.y0.floor();
         let w = ((ink.x1 + shift).ceil() - left).max(1.0) as usize;
@@ -389,7 +400,7 @@ impl GlyphAtlas {
         ctx.set_paint(WHITE);
         ctx.set_fill_rule(Fill::NonZero);
         ctx.fill_path(&outline.path);
-        if let Some(width) = outline.embolden_width(run) {
+        if let Some(width) = outline.stroke_width(run, size_px, key.smoothing) {
             ctx.set_stroke(Stroke::new(width));
             ctx.stroke_path(&outline.path);
         }

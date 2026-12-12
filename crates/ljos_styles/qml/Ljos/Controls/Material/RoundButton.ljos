@@ -16,6 +16,7 @@ import QtQuick.Controls.impl
 import QtQuick.Controls.Material.impl
 import QtQuick.Templates as T
 import Ljos.Controls.Material.impl
+import Ljos.Controls.Material
 
 T.RoundButton {
     id: control
@@ -24,35 +25,35 @@ T.RoundButton {
 
     property string iconName: ""
     readonly property bool fab: highlighted || text.length > 0
-    readonly property color fill: highlighted ? MaterialTheme.primaryContainer
-                                  : fab ? MaterialTheme.secondaryContainer
-                                  : checked ? MaterialTheme.primary
-                                  : MaterialTheme.secondaryContainer
-    readonly property color roleInk: highlighted ? MaterialTheme.onPrimaryContainer
-                                     : fab ? MaterialTheme.onSecondaryContainer
-                                     : checked ? MaterialTheme.onPrimary
-                                     : MaterialTheme.onSecondaryContainer
+    readonly property color fill: highlighted ? control.Material.scheme.primaryContainer
+                                  : fab ? control.Material.scheme.secondaryContainer
+                                  : checked ? control.Material.scheme.primary
+                                  : control.Material.scheme.secondaryContainer
+    readonly property color roleInk: highlighted ? control.Material.scheme.onPrimaryContainer
+                                     : fab ? control.Material.scheme.onSecondaryContainer
+                                     : checked ? control.Material.scheme.onPrimary
+                                     : control.Material.scheme.onSecondaryContainer
     readonly property color ink: enabled ? roleInk
-                                 : MaterialTheme.alpha(MaterialTheme.onSurface, MaterialTheme.disabledContentOpacity)
+                                 : control.Material.scheme.disabledOnSurface
 
     implicitWidth: Math.max(implicitBackgroundWidth + leftInset + rightInset,
                             implicitContentWidth + leftPadding + rightPadding)
     implicitHeight: Math.max(implicitBackgroundHeight + topInset + bottomInset,
                              implicitContentHeight + topPadding + bottomPadding)
 
-    radius: fab ? MaterialTheme.shapeLarge : Math.min(width, height) / 2
+    radius: fab ? control.Material.scheme.shapeLarge : Math.min(width, height) / 2
     // 16 round a FAB's icon, 20 after its text; 8 round an icon button's.
-    leftPadding: fab ? 16 : (MaterialTheme.iconButtonSize - MaterialTheme.iconSize) / 2
+    leftPadding: fab ? 16 : (control.Material.scheme.iconButtonSize - control.Material.scheme.iconSize) / 2
     rightPadding: fab ? (text.length > 0 ? 20 : 16) : leftPadding
     topPadding: 0
     bottomPadding: 0
-    spacing: MaterialTheme.spacing
+    spacing: control.Material.scheme.spacing
     hoverEnabled: true
-    font.pixelSize: MaterialTheme.labelLarge
-    font.weight: MaterialTheme.weightMedium
+    font.pixelSize: control.Material.scheme.labelLarge
+    font.weight: control.Material.scheme.weightMedium
 
-    icon.width: MaterialTheme.iconSize
-    icon.height: MaterialTheme.iconSize
+    icon.width: control.Material.scheme.iconSize
+    icon.height: control.Material.scheme.iconSize
     icon.color: ink
 
     contentItem: Component {
@@ -80,7 +81,7 @@ T.RoundButton {
                                                      : (parent.width - width) / 2
                 y: parent.under ? (parent.height - parent.stacked) / 2 : (parent.height - height) / 2
                 name: control.iconName
-                size: MaterialTheme.iconSize
+                size: control.Material.scheme.iconSize
                 color: control.ink
             }
 
@@ -105,8 +106,8 @@ T.RoundButton {
     background: Component {
         Item {
             id: bg
-            implicitWidth: control.fab ? 56 : MaterialTheme.iconButtonSize
-            implicitHeight: control.fab ? 56 : MaterialTheme.iconButtonSize
+            implicitWidth: control.fab ? 56 : control.Material.scheme.iconButtonSize
+            implicitHeight: control.fab ? 56 : control.Material.scheme.iconButtonSize
 
             // A FAB: level 3 at rest, a step more hovered (m3 fab/specs).
             ElevationShadow {
@@ -114,7 +115,7 @@ T.RoundButton {
                 height: bg.height
                 elevation: !control.fab || !control.enabled ? 0 : control.hovered && !control.down ? 4 : 3
                 radius: surface.radius
-                dark: MaterialTheme.dark
+                dark: control.Material.scheme.dark
             }
             Rectangle {
                 id: surface
@@ -122,7 +123,7 @@ T.RoundButton {
                 height: bg.height
                 radius: control.radius
                 fill: control.enabled ? control.fill
-                       : MaterialTheme.alpha(MaterialTheme.onSurface, MaterialTheme.disabledContainerOpacity)
+                       : control.Material.scheme.alpha(control.Material.scheme.onSurface, control.Material.scheme.disabledContainerOpacity)
                 Behavior on fill {
                     ColorAnimation { duration: M3.short3; easing.type: Easing.BezierSpline; easing.bezierCurve: M3.standard }
                 }

@@ -30,6 +30,17 @@ fn x11_client(w: &mut LjosWorld) -> StepResult {
     w.each(|b| b.probes()?.be_x11_client())
 }
 
+#[given("the X server's compositing manager has announced KDE's blur")]
+fn x11_has_announced_blur(w: &mut LjosWorld) -> StepResult {
+    w.each(|b| b.probes()?.announce_kde_blur(true))
+}
+
+#[when(regex = r"^the X server's compositing manager (announces|stops announcing) KDE's blur$")]
+fn x11_announces_blur(w: &mut LjosWorld, which: String) -> StepResult {
+    let on = which == "announces";
+    w.each(|b| b.probes()?.announce_kde_blur(on))
+}
+
 #[given("the shell chooses how the window is drawn")]
 fn shell_chooses_painter(w: &mut LjosWorld) -> StepResult {
     w.each(|b| b.probes()?.let_shell_choose_painter())
@@ -97,11 +108,86 @@ fn wakes_are_counted(w: &mut LjosWorld) -> StepResult {
 
 #[then("no thread but the window's woke since they were counted")]
 fn no_other_thread_woke(w: &mut LjosWorld) -> StepResult {
+    others_woke(w, |_| false)
+}
+
+/// An answer that comes after the application looks at rest wakes the
+/// threads that hear the bus, so a desktop answers as it starts.
+#[then(
+    regex = r"^the session bus answered each call the application made within (\d+) milliseconds$"
+)]
+fn bus_answered_within(w: &mut LjosWorld, within: u64) -> StepResult {
+    let within = Duration::from_millis(within);
+    w.each(|b| {
+        let asked = b.probes()?.bus_asked()?;
+        let late: Vec<String> = asked
+            .iter()
+            .filter(|a| a.answered_after.unwrap_or(a.ago) > within)
+            .map(ToString::to_string)
+            .collect();
+        if late.is_empty() {
+            Ok(())
+        } else {
+            Err(BackendError::Failed(format!(
+                "the session bus answered late: {}",
+                late.join("; ")
+            )))
+        }
+    })
+}
+
+/// The accessibility bus (AT-SPI) the desktop runs beside the session
+/// bus said nothing to the application: a still window has nothing to
+/// hear on it while no screen reader asks.
+#[then("the accessibility bus sent the application nothing since the wakes were counted")]
+fn a11y_bus_sent_nothing(w: &mut LjosWorld) -> StepResult {
+    w.each(|b| {
+        let sent = b.probes()?.a11y_bus_sent();
+        match sent {
+            Ok(sent) if sent.is_empty() => Ok(()),
+            Ok(sent) => Err(BackendError::Failed(crate::wake_cause::said_sent_on(
+                "accessibility bus",
+                &Ok(sent),
+            ))),
+            Err(e) => Err(e),
+        }
+    })
+}
+
+/// The threads a session bus wakes when it sends the application
+/// something: zbus's executor, which reads each connection's socket; the
+/// reactor of async-io, which runs on whichever thread waits on it (the
+/// `async-io` thread when none does); and the settings' thread, which
+/// waits on it for the portal's changes.
+const HEAR_THE_BUS: [&str; 3] = ["zbus::Connectio", "async-io", "ljos-settings"];
+
+#[then(
+    "no thread but the window's and those that hear the session bus woke since they were counted"
+)]
+fn no_thread_but_the_bus_woke(w: &mut LjosWorld) -> StepResult {
+    others_woke(w, |name| HEAR_THE_BUS.contains(&name))
+}
+
+/// No thread woke other than the window's and those `allowed` names; on a
+/// failure, why they woke as far as it can be told from outside.
+fn others_woke(w: &mut LjosWorld, allowed: impl Fn(&str) -> bool + Copy) -> StepResult {
     if w.author().0.started() {
         let woke = w.author().0.wakes_counted()?;
-        return threads_woke(&woke).map_err(|e| e.to_string());
+        let woke: Vec<_> = woke.into_iter().filter(|(t, _)| !allowed(t)).collect();
+        return threads_woke(&woke)
+            .map_err(|e| format!("{e}; {}", w.author().0.wakes_explained(allowed)));
     }
-    w.each(|b| threads_woke(&b.probes()?.wakes_counted()?))
+    w.each(|b| {
+        let probes = b.probes()?;
+        let woke = probes.wakes_counted()?;
+        let woke: Vec<_> = woke.into_iter().filter(|(t, _)| !allowed(t)).collect();
+        threads_woke(&woke).map_err(|e| {
+            let why = probes
+                .wakes_explained(&allowed)
+                .unwrap_or_else(|why| format!("why is not known: {why}"));
+            BackendError::Failed(format!("{e}; {why}"))
+        })
+    })
 }
 
 fn threads_woke(woke: &[(String, u64)]) -> Result<(), BackendError> {
@@ -191,6 +277,13 @@ fn woke_at_most(woke: u64, most: u64) -> Result<(), BackendError> {
             "the window's thread woke {woke} times, not at most {most}"
         )))
     }
+}
+
+// As an older inspector's answer, or another make's, may come: what reads
+// it is to take it for what it says and no more.
+#[when(regex = r#"^the application's inspector leaves "([^"]+)" out of its "([^"]+)" answers$"#)]
+fn inspector_leaves_out(w: &mut LjosWorld, field: String, tool: String) -> StepResult {
+    w.each(|b| b.probes()?.leave_out(&tool, &field))
 }
 
 #[when("the application is observed")]

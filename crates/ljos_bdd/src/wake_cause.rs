@@ -1,0 +1,742 @@
+//! Why an application's thread woke, read from outside it so that asking
+//! costs the application nothing: what each thread sleeps in now (its
+//! `wchan`), and what a session bus sent it, read from the bus itself.
+//!
+//! The bus is watched by a monitor (`BecomeMonitor`,
+//! <https://dbus.freedesktop.org/doc/dbus-specification.html#bus-messages-become-monitor>)
+//! started before the application connects, so it sees each match rule
+//! the application's connections ask for (`AddMatch`, `RemoveMatch`) as
+//! well as each message. A message the bus sent the application is one
+//! addressed to one of its connections, or a broadcast signal one of their
+//! rules matched when it was sent. A reply says which of the
+//! application's calls it answers and how long after it was asked, so a
+//! wake a late answer caused names the question.
+
+use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::fmt;
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
+
+use zbus::blocking::{Connection, MessageIterator, connection};
+use zbus::message::{Flags, Message, Type};
+use zbus::names::BusName;
+use zbus::zvariant::{Structure, Value};
+
+/// How many messages a watch keeps: a scenario's bus at rest says a
+/// handful, and one that says more than this says something else is wrong.
+const KEPT: usize = 20_000;
+
+/// How long the bus may take to answer the watch's questions.
+const ANSWER: Duration = Duration::from_secs(5);
+
+const BUS: &str = "org.freedesktop.DBus";
+const BUS_PATH: &str = "/org/freedesktop/DBus";
+
+/// A monitor on a bus while it lives.
+pub struct BusWatch {
+    address: String,
+    seen: Arc<Mutex<Seen>>,
+    monitor: Option<Connection>,
+    /// Asks the bus who its connections are. Connected with the monitor,
+    /// so that asking adds no name the bus would announce to the
+    /// application.
+    asker: Connection,
+}
+
+#[derive(Default)]
+struct Seen {
+    /// Each message, with when the watch read it.
+    messages: Vec<(Instant, Message)>,
+    /// Messages past [`KEPT`], not kept.
+    dropped: usize,
+    /// The monitor's connection ended, and with it the watch.
+    ended: bool,
+}
+
+impl fmt::Debug for BusWatch {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("BusWatch")
+            .field("address", &self.address)
+            .finish_non_exhaustive()
+    }
+}
+
+/// Where a watch had got to: the messages after it are the ones asked for.
+#[derive(Clone, Copy, Debug)]
+pub struct Mark(usize);
+
+/// One message the bus sent the application.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Sent {
+    /// `signal`, `method call`, `method return` or `error`.
+    pub kind: &'static str,
+    pub interface: String,
+    pub member: String,
+    pub path: String,
+    /// The sender's unique name, with the well-known names it owns.
+    pub sender: String,
+    /// The connection of the application's it went to.
+    pub to: String,
+    /// The body's leading text arguments, at most three.
+    pub args: Vec<String>,
+    /// A reply's error, by name.
+    pub error: Option<String>,
+    /// For a reply, the application's call it answers (`interface.member`)
+    /// and how long after the call it came.
+    pub answers: Option<(String, Duration)>,
+}
+
+/// A call of the application's on the bus, and when it was answered.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Asked {
+    /// `interface.member`.
+    pub call: String,
+    /// Who it asked.
+    pub of: String,
+    /// How long the answer took, or `None` while there is none.
+    pub answered_after: Option<Duration>,
+    /// How long ago it was asked.
+    pub ago: Duration,
+    /// The answer's error, by name.
+    pub error: Option<String>,
+}
+
+impl fmt::Display for Asked {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "{} of {}", self.call, self.of)?;
+        match (self.answered_after, &self.error) {
+            (None, _) => write!(f, " unanswered {} ms on", self.ago.as_millis()),
+            (Some(after), None) => write!(f, " answered after {} ms", after.as_millis()),
+            (Some(after), Some(error)) => {
+                write!(f, " answered with {error} after {} ms", after.as_millis())
+            }
+        }
+    }
+}
+
+impl Sent {
+    /// `interface.member`.
+    pub fn name(&self) -> String {
+        format!("{}.{}", self.interface, self.member)
+    }
+}
+
+impl fmt::Display for Sent {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "{}", self.kind)?;
+        if let Some(error) = &self.error {
+            write!(f, " {error}")?;
+        }
+        if !self.member.is_empty() {
+            write!(f, " {}.{}", self.interface, self.member)?;
+        }
+        if !self.args.is_empty() {
+            let args: Vec<String> = self.args.iter().map(|a| format!("{a:?}")).collect();
+            write!(f, "({})", args.join(", "))?;
+        }
+        if let Some((call, after)) = &self.answers {
+            write!(f, " answering {call} asked {} ms before", after.as_millis())?;
+        }
+        if !self.path.is_empty() {
+            write!(f, " on {}", self.path)?;
+        }
+        write!(f, " from {} to {}", self.sender, self.to)
+    }
+}
+
+fn lock(seen: &Mutex<Seen>) -> std::sync::MutexGuard<'_, Seen> {
+    seen.lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
+impl BusWatch {
+    /// Starts watching the bus at `address`.
+    ///
+    /// # Errors
+    /// The bus cannot be reached, or will not let a monitor watch it.
+    pub fn start(address: &str) -> Result<Self, String> {
+        let asker = connect(address)?;
+        let monitor = connect(address)?;
+        // Listened to before the bus is asked, so nothing falls between.
+        let messages = MessageIterator::from(&monitor);
+        let rules: Vec<&str> = Vec::new();
+        monitor
+            .call_method(
+                Some(BUS),
+                BUS_PATH,
+                Some("org.freedesktop.DBus.Monitoring"),
+                "BecomeMonitor",
+                &(rules, 0u32),
+            )
+            .map_err(|e| format!("the bus at {address} would not be monitored: {e}"))?;
+        let seen = Arc::new(Mutex::new(Seen::default()));
+        let shared = Arc::clone(&seen);
+        std::thread::Builder::new()
+            .name("bus-watch".to_owned())
+            .spawn(move || {
+                for message in messages {
+                    let mut seen = lock(&shared);
+                    match message {
+                        Ok(m) if seen.messages.len() < KEPT => {
+                            seen.messages.push((Instant::now(), m));
+                        }
+                        Ok(_) => seen.dropped += 1,
+                        Err(_) => break,
+                    }
+                }
+                lock(&shared).ended = true;
+            })
+            .map_err(|e| format!("cannot start the bus's watch: {e}"))?;
+        Ok(BusWatch {
+            address: address.to_owned(),
+            seen,
+            monitor: Some(monitor),
+            asker,
+        })
+    }
+
+    /// Where the watch is now.
+    pub fn mark(&self) -> Mark {
+        let seen = lock(&self.seen);
+        Mark(seen.messages.len() + seen.dropped)
+    }
+
+    /// What the bus sent the connections of process `pid` after `since`.
+    ///
+    /// # Errors
+    /// The watch ended or kept too little to say, or the bus does not
+    /// answer who its connections are.
+    pub fn sent_to(&self, pid: u32, since: Mark) -> Result<Vec<Sent>, String> {
+        let walk = self.walk(pid)?;
+        Ok(walk.sent.into_iter().skip(since.0).flatten().collect())
+    }
+
+    /// Each call the connections of process `pid` made since the watch
+    /// began, and when it was answered.
+    ///
+    /// # Errors
+    /// As [`BusWatch::sent_to`].
+    pub fn asked_by(&self, pid: u32) -> Result<Vec<Asked>, String> {
+        Ok(self.walk(pid)?.asked)
+    }
+
+    /// Goes through what the watch saw, as the application's connections
+    /// saw it: per message, what it sent them, and each of their calls.
+    fn walk(&self, pid: u32) -> Result<Walk, String> {
+        // Taken before asking the bus anything: the asking is the watch's
+        // own traffic, not the application's.
+        let (messages, ended) = {
+            let seen = lock(&self.seen);
+            if seen.dropped > 0 {
+                return Err(format!(
+                    "the bus said more than the {KEPT} messages its watch keeps"
+                ));
+            }
+            (seen.messages.clone(), seen.ended)
+        };
+        if ended {
+            return Err("the bus's watch was cut off".to_owned());
+        }
+        let now = Instant::now();
+        let names = Names::read(&self.asker)
+            .map_err(|e| format!("the bus at {} does not say its names: {e}", self.address))?;
+        let app: BTreeSet<&str> = names
+            .pids
+            .iter()
+            .filter(|(_, p)| **p == pid)
+            .map(|(n, _)| n.as_str())
+            .collect();
+        let mut rules: HashMap<String, Vec<zbus::OwnedMatchRule>> = HashMap::new();
+        // Each call by its connection and serial, at its place in `asked`.
+        let mut calls: HashMap<(String, u32), (usize, Instant)> = HashMap::new();
+        let mut walk = Walk::default();
+        for (at, message) in &messages {
+            let header = message.header();
+            let sender = header.sender().map(|s| s.to_string()).unwrap_or_default();
+            let member = header.member().map(|m| m.to_string()).unwrap_or_default();
+            walk.sent.push(None);
+            if app.contains(sender.as_str()) && message.message_type() == Type::MethodCall {
+                if header.destination().is_some_and(|d| d.as_str() == BUS)
+                    && matches!(member.as_str(), "AddMatch" | "RemoveMatch")
+                {
+                    let Ok(rule) = message.body().deserialize::<String>() else {
+                        continue;
+                    };
+                    let Ok(rule) = zbus::OwnedMatchRule::try_from(rule.as_str()) else {
+                        continue;
+                    };
+                    let held = rules.entry(sender.clone()).or_default();
+                    if member == "AddMatch" {
+                        held.push(rule);
+                    } else if let Some(at) = held.iter().position(|r| *r == rule) {
+                        held.remove(at);
+                    }
+                }
+                if !header.primary().flags().contains(Flags::NoReplyExpected) {
+                    let serial = header.primary().serial_num().get();
+                    calls.insert((sender.clone(), serial), (walk.asked.len(), *at));
+                    let interface = header
+                        .interface()
+                        .map(|i| i.to_string())
+                        .unwrap_or_default();
+                    walk.asked.push(Asked {
+                        call: format!("{interface}.{member}"),
+                        of: header
+                            .destination()
+                            .map(|d| d.to_string())
+                            .unwrap_or_default(),
+                        answered_after: None,
+                        ago: now.saturating_duration_since(*at),
+                        error: None,
+                    });
+                }
+                continue;
+            }
+            let to = match header.destination() {
+                Some(d) => names.owner(d.as_str()).filter(|o| app.contains(o)),
+                None if message.message_type() == Type::Signal => rules
+                    .iter()
+                    .find(|(_, held)| held.iter().any(|r| names.matches(r, message)))
+                    .map(|(c, _)| c.as_str()),
+                None => None,
+            };
+            let Some(to) = to else { continue };
+            let mut sent = names.sent(message, to);
+            if let Some(serial) = header.reply_serial()
+                && let Some((i, asked_at)) = calls.remove(&(to.to_owned(), serial.get()))
+            {
+                let after = at.saturating_duration_since(asked_at);
+                let asked = &mut walk.asked[i];
+                asked.answered_after = Some(after);
+                asked.error.clone_from(&sent.error);
+                sent.answers = Some((asked.call.clone(), after));
+            }
+            *walk.sent.last_mut().expect("pushed above") = Some(sent);
+        }
+        Ok(walk)
+    }
+}
+
+/// What [`BusWatch::walk`] found.
+#[derive(Default)]
+struct Walk {
+    /// Per message the watch saw, what it sent the application.
+    sent: Vec<Option<Sent>>,
+    /// The application's calls, in the order made.
+    asked: Vec<Asked>,
+}
+
+impl Drop for BusWatch {
+    fn drop(&mut self) {
+        if let Some(monitor) = self.monitor.take() {
+            let _ = monitor.close();
+        }
+        let _ = self.asker.clone().close();
+    }
+}
+
+/// The address of the accessibility bus (AT-SPI) that the session bus at
+/// `session` names (`org.a11y.Bus.GetAddress`), starting it if its
+/// launcher is not yet running, as an application's toolkit would.
+///
+/// # Errors
+/// The session bus cannot be reached or knows no accessibility bus.
+pub fn a11y_bus_address(session: &str) -> Result<String, String> {
+    let bus = connect(session)?;
+    let address = bus
+        .call_method(
+            Some("org.a11y.Bus"),
+            "/org/a11y/bus",
+            Some("org.a11y.Bus"),
+            "GetAddress",
+            &(),
+        )
+        .and_then(|reply| reply.body().deserialize::<String>())
+        .map_err(|e| format!("the session bus at {session} names no accessibility bus: {e}"));
+    let _ = bus.close();
+    address
+}
+
+fn connect(address: &str) -> Result<Connection, String> {
+    connection::Builder::address(address)
+        .map(|b| b.method_timeout(ANSWER))
+        .and_then(connection::Builder::build)
+        .map_err(|e| format!("cannot reach the bus at {address}: {e}"))
+}
+
+/// The bus's names as it says them now: who owns each well-known name,
+/// and each connection's process.
+struct Names {
+    owners: BTreeMap<String, String>,
+    pids: BTreeMap<String, u32>,
+}
+
+impl Names {
+    fn read(bus: &Connection) -> zbus::Result<Self> {
+        let ask =
+            |member: &str, arg: &str| bus.call_method(Some(BUS), BUS_PATH, Some(BUS), member, &arg);
+        let listed: Vec<String> = bus
+            .call_method(Some(BUS), BUS_PATH, Some(BUS), "ListNames", &())?
+            .body()
+            .deserialize()?;
+        let mut owners = BTreeMap::new();
+        let mut pids = BTreeMap::new();
+        for name in listed.iter().filter(|n| *n != BUS) {
+            if !name.starts_with(':') {
+                // A name that changed hands since it was listed has none.
+                if let Ok(owner) = ask("GetNameOwner", name).and_then(|m| m.body().deserialize()) {
+                    owners.insert(name.clone(), owner);
+                }
+                continue;
+            }
+            if let Ok(pid) =
+                ask("GetConnectionUnixProcessID", name).and_then(|m| m.body().deserialize())
+            {
+                pids.insert(name.clone(), pid);
+            }
+        }
+        Ok(Names { owners, pids })
+    }
+
+    /// The unique name `name` is, or is owned by.
+    fn owner<'a>(&'a self, name: &'a str) -> Option<&'a str> {
+        if name.starts_with(':') {
+            Some(name)
+        } else {
+            self.owners.get(name).map(String::as_str)
+        }
+    }
+
+    /// As the bus matches: a rule's well-known sender is whoever owns it.
+    fn matches(&self, rule: &zbus::MatchRule<'_>, message: &Message) -> bool {
+        if let Some(BusName::WellKnown(name)) = rule.sender() {
+            let owner = self.owners.get(name.as_str()).map(String::as_str);
+            let header = message.header();
+            let from = header.sender().map(|s| s.as_str());
+            if owner.is_none() || owner != from {
+                return false;
+            }
+        }
+        rule.matches(message).unwrap_or(false)
+    }
+
+    fn sent(&self, message: &Message, to: &str) -> Sent {
+        let header = message.header();
+        let sender = header.sender().map(|s| s.to_string()).unwrap_or_default();
+        let owned: Vec<&str> = self
+            .owners
+            .iter()
+            .filter(|(_, o)| **o == sender)
+            .map(|(n, _)| n.as_str())
+            .collect();
+        let sender = if owned.is_empty() {
+            sender
+        } else {
+            format!("{sender} ({})", owned.join(", "))
+        };
+        Sent {
+            kind: match message.message_type() {
+                Type::Signal => "signal",
+                Type::MethodCall => "method call",
+                Type::MethodReturn => "method return",
+                Type::Error => "error",
+            },
+            interface: header
+                .interface()
+                .map(|i| i.to_string())
+                .unwrap_or_default(),
+            member: header.member().map(|m| m.to_string()).unwrap_or_default(),
+            path: header.path().map(|p| p.to_string()).unwrap_or_default(),
+            sender,
+            to: to.to_owned(),
+            args: text_args(message),
+            error: header.error_name().map(|e| e.to_string()),
+            answers: None,
+        }
+    }
+}
+
+/// The body's leading arguments that are text, at most three.
+fn text_args(message: &Message) -> Vec<String> {
+    let body = message.body();
+    let Ok(fields) = body.deserialize::<Structure<'_>>() else {
+        // A body of one argument is no structure.
+        return body.deserialize::<String>().into_iter().collect();
+    };
+    fields
+        .fields()
+        .iter()
+        .map_while(|v| match v {
+            Value::Str(s) => Some(s.as_str().to_owned()),
+            Value::ObjectPath(p) => Some(p.as_str().to_owned()),
+            _ => None,
+        })
+        .take(3)
+        .collect()
+}
+
+/// What thread `tid` of process `pid` sleeps in now, in words: the
+/// kernel's wait channel, which a process of the same user may read
+/// without stopping the thread.
+pub fn asleep_in(pid: u32, tid: u32) -> String {
+    let wchan =
+        std::fs::read_to_string(format!("/proc/{pid}/task/{tid}/wchan")).unwrap_or_default();
+    let wchan = wchan.trim();
+    let what = if wchan.contains("epoll") {
+        "an event loop's poll (sockets, timers or another thread's nudge)"
+    } else if wchan.contains("futex") {
+        "a futex (a channel, a lock or a condition)"
+    } else if wchan.contains("nanosleep") || wchan.contains("hrtimer") {
+        "a sleep"
+    } else if wchan.contains("poll") || wchan.contains("select") {
+        "a poll"
+    } else if wchan.is_empty() || wchan == "0" {
+        return "running, or nothing the kernel names".to_owned();
+    } else {
+        "a wait"
+    };
+    format!("asleep in {what}, `{wchan}`")
+}
+
+/// Each thread that woke between two readings of a process's threads
+/// (thread id to name and wakes), other than those `skip` names, said
+/// with how often and what it sleeps in now.
+pub fn threads_woke(
+    pid: u32,
+    from: &BTreeMap<u32, (String, u64)>,
+    now: &BTreeMap<u32, (String, u64)>,
+    skip: impl Fn(u32, &str) -> bool,
+) -> Vec<String> {
+    now.iter()
+        .filter(|(tid, (name, _))| !skip(**tid, name))
+        .filter_map(|(tid, (name, n))| {
+            let was = from.get(tid).map_or(0, |(_, w)| *w);
+            let woke = n.saturating_sub(was);
+            (woke > 0).then(|| {
+                format!(
+                    "{name} (thread {tid}) {woke} times, {}",
+                    asleep_in(pid, *tid)
+                )
+            })
+        })
+        .collect()
+}
+
+/// What the bus sent, in words for a check's failure.
+pub fn said_sent(sent: &Result<Vec<Sent>, String>) -> String {
+    said_sent_on("bus", sent)
+}
+
+/// [`said_sent`] of the bus called `bus` (`session bus`, `accessibility
+/// bus`).
+pub fn said_sent_on(bus: &str, sent: &Result<Vec<Sent>, String>) -> String {
+    match sent {
+        Ok(sent) if sent.is_empty() => format!("the {bus} sent the application nothing"),
+        Ok(sent) => {
+            let each: Vec<String> = sent.iter().map(ToString::to_string).collect();
+            format!("the {bus} sent the application: {}", each.join("; "))
+        }
+        Err(why) => format!("what the {bus} sent the application is not known: {why}"),
+    }
+}
+
+#[cfg(all(test, target_os = "linux"))]
+mod tests {
+    use std::io::{BufRead, BufReader};
+    use std::process::{Command, Stdio};
+
+    use super::*;
+
+    struct Daemon(std::process::Child, String);
+
+    impl Drop for Daemon {
+        fn drop(&mut self) {
+            let _ = self.0.kill();
+            let _ = self.0.wait();
+        }
+    }
+
+    fn daemon(name: &str) -> Option<Daemon> {
+        let mut child = Command::new("dbus-daemon")
+            .args(["--session", "--nofork", "--print-address"])
+            .arg(format!(
+                "--address=unix:abstract={name}-{}",
+                std::process::id()
+            ))
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null())
+            .spawn()
+            .ok()?;
+        let mut address = String::new();
+        BufReader::new(child.stdout.take()?)
+            .read_line(&mut address)
+            .ok()?;
+        Some(Daemon(child, address.trim().to_owned()))
+    }
+
+    fn signal(bus: &Connection, interface: &str, member: &str, args: &(&str, &str)) {
+        bus.emit_signal(None::<&str>, "/a", interface, member, args)
+            .expect("a signal");
+    }
+
+    /// Until the watch has seen `n` more messages than at `from`.
+    fn seen(watch: &BusWatch, from: Mark, n: usize) {
+        let until = std::time::Instant::now() + ANSWER;
+        while watch.mark().0 < from.0 + n {
+            assert!(
+                std::time::Instant::now() < until,
+                "the watch saw too little"
+            );
+            std::thread::yield_now();
+        }
+    }
+
+    /// The watch's mark once it has seen all the bus sent before now: the
+    /// bus sends a new connection its name after the connection has it, so
+    /// the watch may still be reading those when the connection is made.
+    /// A signal `bus` says now comes after them.
+    fn caught_up(watch: &BusWatch, bus: &Connection) -> Mark {
+        signal(bus, "org.example.Sync", "Now", &("", ""));
+        let until = std::time::Instant::now() + ANSWER;
+        loop {
+            let synced = lock(&watch.seen).messages.iter().any(|(_, m)| {
+                m.header()
+                    .interface()
+                    .is_some_and(|i| i.as_str() == "org.example.Sync")
+            });
+            if synced {
+                return watch.mark();
+            }
+            assert!(
+                std::time::Instant::now() < until,
+                "the watch never caught up"
+            );
+            std::thread::yield_now();
+        }
+    }
+
+    #[test]
+    fn what_a_rule_lets_through_is_sent_and_the_rest_is_not() {
+        let Some(daemon) = daemon("ljos-bdd-wake-cause") else {
+            eprintln!("skipped: no dbus-daemon to start");
+            return;
+        };
+        let watch = BusWatch::start(&daemon.1).expect("a watch");
+        // The listener is this process; so is the talker, whose
+        // connection asks for no rule.
+        let listener = connect(&daemon.1).unwrap();
+        let rule = zbus::MatchRule::builder()
+            .msg_type(Type::Signal)
+            .interface("org.example.A")
+            .unwrap()
+            .arg(0, "kept")
+            .unwrap()
+            .build();
+        let _held = MessageIterator::for_match_rule(rule, &listener, None).unwrap();
+        let talker = connect(&daemon.1).unwrap();
+        let mark = caught_up(&watch, &talker);
+        signal(&talker, "org.example.A", "Said", &("dropped", "x"));
+        signal(&talker, "org.example.B", "Said", &("kept", "x"));
+        signal(&talker, "org.example.A", "Said", &("kept", "y"));
+        seen(&watch, mark, 3);
+
+        let sent = watch.sent_to(std::process::id(), mark).unwrap();
+        // The talker is this process too, and its connection sent them:
+        // the listener's rule alone lets one through.
+        assert_eq!(sent.len(), 1, "{sent:?}");
+        assert_eq!(sent[0].name(), "org.example.A.Said");
+        assert_eq!(sent[0].args, ["kept", "y"]);
+        assert_eq!(sent[0].to, listener.unique_name().unwrap().as_str());
+        assert!(
+            sent[0]
+                .to_string()
+                .starts_with(r#"signal org.example.A.Said("kept", "y") on /a from :"#),
+            "{}",
+            sent[0]
+        );
+        // Another process's connections were sent nothing.
+        assert_eq!(watch.sent_to(1, mark).unwrap(), []);
+    }
+
+    #[test]
+    fn a_late_answer_names_the_call_it_answers() {
+        const LATE: Duration = Duration::from_millis(200);
+        let Some(daemon) = daemon("ljos-bdd-late-answer") else {
+            eprintln!("skipped: no dbus-daemon to start");
+            return;
+        };
+        let watch = BusWatch::start(&daemon.1).expect("a watch");
+        let service = connect(&daemon.1).unwrap();
+        service.request_name("org.example.Slow").unwrap();
+        let calls = MessageIterator::from(&service);
+        let asker = connect(&daemon.1).unwrap();
+        // Past the answer to the asker's Hello, which the watch may not
+        // have read yet.
+        let mark = caught_up(&watch, &asker);
+        let call = Message::method_call("/a", "Ask")
+            .and_then(|b| b.destination("org.example.Slow"))
+            .and_then(|b| b.interface("org.example.Slow"))
+            .and_then(|b| b.build(&()))
+            .unwrap();
+        // The watch stamps a message when it reads it, which may be after
+        // the service has it: held for a while here, it reads the call
+        // late, as a watch the scheduler left waiting would.
+        let held = lock(&watch.seen);
+        asker.send(&call).unwrap();
+        let asked = calls
+            .filter_map(Result::ok)
+            .find(|m| m.header().member().is_some_and(|m| m.as_str() == "Ask"))
+            .expect("the call");
+        std::thread::sleep(Duration::from_millis(50));
+        drop(held);
+        // So the answer is held back for `LATE` from the watch's stamp, not
+        // the service's, and the gap the watch measures is at least that.
+        let until = std::time::Instant::now() + ANSWER;
+        while !lock(&watch.seen).messages.iter().any(|(_, m)| {
+            m.message_type() == Type::MethodCall
+                && m.header().member().is_some_and(|m| m.as_str() == "Ask")
+        }) {
+            assert!(std::time::Instant::now() < until, "the watch saw no call");
+            std::thread::yield_now();
+        }
+        std::thread::sleep(LATE);
+        let answer = Message::error(&asked.header(), "org.example.Error.Late")
+            .and_then(|b| b.build(&()))
+            .unwrap();
+        service.send(&answer).unwrap();
+        let until = std::time::Instant::now() + ANSWER;
+        while !lock(&watch.seen)
+            .messages
+            .iter()
+            .any(|(_, m)| m.message_type() == Type::Error)
+        {
+            assert!(std::time::Instant::now() < until, "the watch saw no answer");
+            std::thread::yield_now();
+        }
+
+        let sent = watch.sent_to(std::process::id(), mark).unwrap();
+        let late: Vec<String> = sent
+            .iter()
+            .filter(|s| s.answers.is_some())
+            .map(ToString::to_string)
+            .collect();
+        assert_eq!(late.len(), 1, "{sent:?}");
+        assert!(
+            late[0]
+                .starts_with("error org.example.Error.Late answering org.example.Slow.Ask asked "),
+            "{}",
+            late[0]
+        );
+        let asked = watch.asked_by(std::process::id()).unwrap();
+        let ask = asked
+            .iter()
+            .find(|a| a.call == "org.example.Slow.Ask")
+            .expect("the call is listed");
+        assert!(
+            ask.answered_after.is_some_and(|after| after >= LATE),
+            "answered after {:?}, held back {LATE:?}: {ask}",
+            ask.answered_after
+        );
+        assert_eq!(ask.error.as_deref(), Some("org.example.Error.Late"));
+    }
+}

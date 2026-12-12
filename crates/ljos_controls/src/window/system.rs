@@ -71,6 +71,38 @@ impl WindowBackdrop {
     }
 }
 
+impl WindowBackdrop {
+    /// As a `Window.Backdrop`.
+    pub(super) fn qt_value(self) -> i32 {
+        match self {
+            WindowBackdrop::None => 0,
+            WindowBackdrop::Blur => 1,
+            WindowBackdrop::Glass => 2,
+        }
+    }
+}
+
+/// What the window system draws behind a window when asked, as its host
+/// says: its glass, a blur, both or neither (`Window.effectiveBackdrop`).
+/// Without a host, or from a host that cannot tell, nothing.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct BackdropSupport {
+    pub blur: bool,
+    pub glass: bool,
+}
+
+impl BackdropSupport {
+    /// What is drawn for a window that asks for `asked`: glass is the
+    /// blur where there is no glass, as the hosts draw it.
+    pub fn drawn(self, asked: WindowBackdrop) -> WindowBackdrop {
+        match asked {
+            WindowBackdrop::Glass if self.glass => WindowBackdrop::Glass,
+            WindowBackdrop::Glass | WindowBackdrop::Blur if self.blur => WindowBackdrop::Blur,
+            _ => WindowBackdrop::None,
+        }
+    }
+}
+
 /// `Qt.WindowModality`.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Modality {
@@ -185,6 +217,8 @@ pub struct WindowSystem {
     /// Counts the windows that closed (`close()`, or the user), which is
     /// how a host tells closing from hiding.
     closed: Cell<u64>,
+    /// What the window system draws behind a window, as the host said.
+    backdrops: Cell<BackdropSupport>,
 }
 
 impl std::fmt::Debug for WindowSystem {
@@ -508,7 +542,10 @@ impl WindowSystem {
 
     // ---------------------------------------------------------- application
 
-    /// The host says how much of the application its user has.
+    /// The host says how much of the application its user has. Shown, in
+    /// front or not, the application is started; hidden or suspended, it
+    /// is stopped, and the sources that follow its lifecycle stop with it
+    /// (ARCHITECTURE.md §8.2).
     pub fn set_application_state(&self, engine: &Engine, state: ApplicationState) {
         if self.app_state.replace(state) == state {
             return;
@@ -516,6 +553,24 @@ impl WindowSystem {
         if let Some(app) = self.app.get().filter(|a| engine.is_alive(*a)) {
             self.show_application_state(engine, app);
         }
+        let started = matches!(state, ApplicationState::Active | ApplicationState::Inactive);
+        ljos_platform::set_started(engine, started);
+    }
+
+    /// The host says what its window system draws behind a window, at
+    /// start and whenever that changes (a compositor that comes or goes).
+    /// Every window's `effectiveBackdrop` follows.
+    pub fn set_backdrop_support(&self, engine: &Engine, support: BackdropSupport) {
+        if self.backdrops.replace(support) == support {
+            return;
+        }
+        for win in self.windows(engine) {
+            super::show_effective_backdrop(engine, win);
+        }
+    }
+
+    pub fn backdrop_support(&self) -> BackdropSupport {
+        self.backdrops.get()
     }
 
     pub fn application_state(&self) -> ApplicationState {

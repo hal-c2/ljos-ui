@@ -434,11 +434,17 @@ impl TypeTag {
                 Value::Object(_) | Value::Null => v.clone(),
                 _ => return fail(),
             },
-            TypeTag::List(_) => match v {
+            TypeTag::List(item) => match v {
                 Value::List(_) => v.clone(),
                 Value::Object(_) => Value::list(vec![v.clone()]),
                 Value::Null => Value::List(Arc::default()),
-                _ => return fail(),
+                // Qt 6.11: a `list<string>` (a `QStringList`) takes one
+                // value as the list of it, made text. (A `list<int>` takes
+                // a string as its characters' codes: list_faces.rs.)
+                _ => match item.as_ref().map(|item| TypeTag::parse(item)) {
+                    Some(TypeTag::String) => Value::list(vec![TypeTag::String.coerce(v)?]),
+                    _ => return fail(),
+                },
             },
             TypeTag::Enum(_) | TypeTag::Flags(_) => match v {
                 Value::Enum(_) => v.clone(),
@@ -844,6 +850,38 @@ impl<T: LjosValue> LjosValue for Vec<T> {
     }
 }
 
+/// A `list<string>` (Qt's `QStringList`): unlike a `Vec<String>`, which
+/// is data to the checker, the toolkit's own list of strings, so a string
+/// written for it compiles to the list of it and the property is described
+/// as Qt describes it.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Strings(pub Vec<String>);
+
+impl Strings {
+    /// The strings, in order.
+    pub fn iter(&self) -> std::slice::Iter<'_, String> {
+        self.0.iter()
+    }
+}
+
+impl<S: Into<String>> FromIterator<S> for Strings {
+    fn from_iter<I: IntoIterator<Item = S>>(items: I) -> Self {
+        Strings(items.into_iter().map(Into::into).collect())
+    }
+}
+
+impl LjosValue for Strings {
+    fn type_tag() -> TypeTag {
+        TypeTag::List(Some(Atom::intern("string")))
+    }
+    fn to_value(&self) -> Value {
+        self.0.to_value()
+    }
+    fn from_value(v: &Value) -> Result<Self, ConvertError> {
+        Vec::<String>::from_value(v).map(Strings)
+    }
+}
+
 /// `None` is `null`, and `null` or `undefined` is `None`. An object stays
 /// an object type; any other is data, so `null` is not made a `T`.
 impl<T: LjosValue> LjosValue for Option<T> {
@@ -1142,5 +1180,18 @@ mod tests {
             TypeTag::parse("Rectangle"),
             TypeTag::Object(Some(Atom::new("Rectangle")))
         );
+    }
+
+    #[test]
+    fn a_list_of_strings_takes_one_value_as_the_list_of_it() {
+        let strings = TypeTag::parse("list<string>");
+        let text = |s: &str| Value::String(Atom::from(s));
+        // A list equals only itself (change detection): compare the items.
+        let items = |v: &Value| strings.coerce(v).unwrap().as_list().unwrap().to_vec();
+        assert_eq!(items(&text("v1")), [text("v1")]);
+        assert_eq!(items(&Value::Int(4)), [text("4")]);
+        assert!(items(&Value::Null).is_empty());
+        // Only a list of strings: one of objects is not given a number.
+        assert!(TypeTag::parse("list<Item>").coerce(&Value::Int(4)).is_err());
     }
 }

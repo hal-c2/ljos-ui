@@ -63,11 +63,12 @@ use scope::{Base, Home, PLACED};
 pub use cause::Xhr;
 pub use cause::{
     Aliased, Animated, Cause, Differs, Font, Hider, Layout, Loader, Message, Owner, Row,
+    Synchronized,
 };
 pub use group::{Alone, References, group, references};
 pub use lowering::{Changed, Held, Lowering, Project, ProjectScript, ScriptEdit, rows_path};
 pub use migrated::migrated;
-pub use modules::{ljos_module_as_is, ljos_module_for};
+pub use modules::{ljos_module_as_is, ljos_module_for, ljos_module_lacks};
 pub use qt_members::{Where, where_is};
 pub use rules::messages::{Translated, Translations, rewrite_message};
 pub use rules::{FONT_RENAMES, LAYOUT_RENAMES, member_renames, type_renames};
@@ -83,10 +84,17 @@ pub const CONTROLS: &str = "Ljos.Controls.Basic";
 
 /// The modules of Qt's controls lowered to [`CONTROLS`]: the Basic style,
 /// and `QtQuick.Controls` where the program starts with Basic
-/// ([`Locals::controls_style`]). A style's own module,
-/// `QtQuick.Controls.Material`, keeps its file: its attached API is the
-/// style's.
+/// ([`Locals::controls_style`]). Qt's Material style by name is lowered to
+/// [`MATERIAL`] instead; another style's own module keeps its file.
 pub const QT_CONTROLS: &[&str] = &["QtQuick.Controls", "QtQuick.Controls.Basic"];
+
+/// Qt's Material style, imported by name.
+pub const QT_MATERIAL: &str = "QtQuick.Controls.Material";
+
+/// The module a file that imports [`QT_MATERIAL`] imports its controls from
+/// once lowered: Ljós's Material controls, whose theme an item sets for
+/// what is in it with the attached `Material` (docs/DIALECT.md §4.16).
+pub const MATERIAL: &str = "Ljos.Controls.Material";
 
 /// The style [`CONTROLS`] draws.
 pub const CONTROLS_STYLE: &str = "Basic";
@@ -96,7 +104,13 @@ pub const CONTROLS_STYLE: &str = "Basic";
 pub const MODELS_MODULE: &str = "Ljos.Models";
 
 /// The types of `QtQml.Models` that are `Ljos.Models`' as they are.
-pub const MODELS: &[&str] = &["ListModel", "ListElement", "Instantiator"];
+pub const MODELS: &[&str] = &[
+    "ListModel",
+    "ListElement",
+    "Instantiator",
+    "DelegateChooser",
+    "DelegateChoice",
+];
 
 /// The module a lowered file imports too when it names what is not an
 /// item: a `Timer`, a `Connections`, a `Component`.
@@ -107,6 +121,18 @@ pub const QT_DIALOGS: &str = "QtQuick.Dialogs";
 
 /// The module a lowered file imports too when it arranges children.
 pub const LAYOUT: &str = "Ljos.Layout";
+
+/// The module a lowered file imports for `QtMultimedia`'s types, which it
+/// has under their own names.
+pub const MEDIA: &str = "Ljos.Media";
+
+/// The module a lowered file imports for `QtNetwork`'s `NetworkInformation`
+/// and `QtWebSockets`' socket, which it has under their own names.
+pub const NET: &str = "Ljos.Net";
+
+/// The module a lowered file imports for `QtSensors`' types, which it has
+/// under their own names.
+pub const SENSORS: &str = "Ljos.Sensors";
 
 /// What a lowered file says of its scripts: they are Qt's JavaScript, which
 /// the checker of Ljós's API does not hold to its rules. A file is typed by
@@ -386,7 +412,7 @@ pub fn without_qt_names(
     if !parsed.is_ok() {
         return None;
     }
-    unalias::unalias_in_ljos_api(source, &parsed.document, locals)
+    unalias::unalias_in_ljos_api(source, &parsed.document, &parsed.comments, locals)
 }
 
 /// No files beside this one.
@@ -429,7 +455,7 @@ fn lower_parsed(
         // The compiler says what is wrong with the file as written.
         return kept(Cause::Unparsed, 0);
     }
-    match unalias::unalias(source, &parsed.document) {
+    match unalias::unalias(source, &parsed.document, &parsed.comments) {
         None => lower_unaliased(source, parsed, stem, locals, named, &[]),
         Some(Err(kept)) => Outcome::Kept(kept),
         Some(Ok(unaliased)) => {
@@ -452,6 +478,14 @@ fn lower_parsed(
                 Outcome::Lowered(mut lowered) => {
                     lowered.changes = unaliased.compose(&lowered.changes);
                     debug_assert_eq!(ljos_edit::splice(source, &lowered.changes), lowered.text);
+                    // The name Qt's controls are imported under holds one
+                    // Ljós module, so the lowered file keeps it.
+                    if let Some(changes) =
+                        unaliased.keep_names(source, &lowered.changes, &lowered.text)
+                    {
+                        lowered.text = ljos_edit::splice(source, &changes);
+                        lowered.changes = changes;
+                    }
                     for message in &mut lowered.messages {
                         message.at = unaliased.at(message.at);
                     }
@@ -520,6 +554,7 @@ fn lower_unaliased(
             .iter()
             .map(|c| c.span.start as usize..c.span.end as usize)
             .collect(),
+        material_values: Vec::new(),
     };
     let mut unqualified = Unqualified::default();
     unqualified.object(&parsed.document.root);
@@ -853,6 +888,10 @@ struct Pass<'s> {
     filled: messages::Filled,
     /// Where the file's strings and comments are: a word there is no name.
     quoted: Vec<Range<usize>>,
+    /// The values of Qt's attached `Material` the file sets, and what the
+    /// member of Ljós's theme each is set on holds: Qt's keys there are
+    /// written as Ljós's values ([`rules::controls::material`]).
+    material_values: Vec<(Range<usize>, rules::controls::material::Holds)>,
 }
 
 type Step = Result<(), Kept>;
@@ -1019,6 +1058,8 @@ impl<'s> Pass<'s> {
         if settled.core {
             self.scope.modules.names(Ljos::Core);
         }
+        // Only now is it known whether the lowered file imports Ljos.Core.
+        self.scope.core_waits()?;
         // On the import's line, so every line stays where it was. Each Qt
         // import takes the line of the Ljós module it lowers to, or is
         // emptied ([`modules::lines`]). The `shared` line has the pragma
@@ -1270,6 +1311,34 @@ impl<'s> Pass<'s> {
     /// The type `name` is in this file ([`Scope::ty`]).
     fn named_type(&self, name: &str, at: usize, depth: usize) -> Result<Ty, Kept> {
         self.scope.ty(name, at, depth)
+    }
+
+    /// The Ljós type that declares `name` final for an object of type `on`,
+    /// written as `written`, once lowered, where it is one: `Item`'s
+    /// `right`, say.
+    fn final_owner(&self, on: Ty, written: Option<&str>, name: &str) -> Option<&'static str> {
+        let qt = match on {
+            Ty::Exact(t) | Ty::Derived(t) => t,
+            Ty::Native(native, _) => self.scope.toolkit_base(native)?,
+            // Ljós reads a file kept in Qt's QML as built on what its root
+            // is, whose final members it has.
+            Ty::Kept => self.scope.kept_base(written?)?,
+            // Kept as written, it is the table's type, whose import stays.
+            Ty::AsWritten(t) => return final_in(t, name),
+            Ty::Plain | Ty::Font | Ty::Unknown => return None,
+        };
+        // Of the Ljós modules, as a lowered file's import lines name them: a
+        // control is `Ljos.Controls.Basic`'s. A file of the project built on
+        // one is so though this file does not import it.
+        let ljos = rules::new_name(qt.name).unwrap_or(qt.name);
+        let lowered = Ljos::ALL.into_iter().find_map(|of| {
+            self.scope
+                .modules
+                .ljos(of)
+                .or_else(|| qt_types::module(of.uri()))?
+                .type_named(ljos)
+        })?;
+        final_in(lowered, name)
     }
 
     /// Lowers `object`, of type `ty`, whose unqualified names are looked up
@@ -1524,6 +1593,21 @@ impl<'s> Pass<'s> {
                             property.span.start as usize,
                         ));
                     }
+                    // Ljós refuses a declaration that overrides a final member;
+                    // renaming it would also rename every use in files the
+                    // pass does not read. `required name` declares nothing.
+                    if property.type_name.is_some()
+                        && let Some(owner) =
+                            self.final_owner(scope, object.type_name.as_simple(), name)
+                    {
+                        return Err(self.no(
+                            Cause::DeclaresFinal {
+                                name: name.to_owned(),
+                                owner: owner.to_owned(),
+                            },
+                            property.span.start as usize,
+                        ));
+                    }
                     if let Some(type_name) = &property.type_name {
                         if let Some(simple) = type_name.name.as_simple()
                             && matches!(simple, "var" | "variant")
@@ -1710,6 +1794,15 @@ impl<'s> Pass<'s> {
                 _ if self.built_declares(first) => {}
                 _ => self.member_name(name, ty, "the object")?,
             }
+            // Qt's Material draws a highlighted button filled in the
+            // accent; Ljós's Material button is so where it is `primary`.
+            // DECISION: only what the file sets is renamed: a script that
+            // reads `highlighted` reads Ljós's button's own, which is not
+            // set.
+            if first == "highlighted" && aim.is_none() && self.is_material_s(ty, "Button") {
+                let span = name.span.start as usize..name.span.end as usize;
+                self.change(span, "primary");
+            }
         } else if name.parts.len() > 2 && self.scope.qualified_type(first, name.parts[1]).is_some()
         {
             // `T.Overlay.modal`: an attached object of a module imported
@@ -1718,7 +1811,10 @@ impl<'s> Pass<'s> {
         } else if first.starts_with(|c: char| c.is_ascii_uppercase()) {
             // An attached object: `Keys.onPressed`, `Component.onCompleted`,
             // and `Drag.active`, which is `DragSource.active`.
-            self.named_type(first, at, 0)?;
+            let attached = self.named_type(first, at, 0)?;
+            if self.is_material(attached) {
+                return self.material_attached(binding, scope, root);
+            }
             self.scope.attached_layout(first, at)?;
             if let Some(new) = rules::new_name(first)
                 && let Some(range) = part_range(self.source, name, 0)
@@ -1780,6 +1876,53 @@ impl<'s> Pass<'s> {
             let span = value.span();
             self.members.colour(span.start as usize..span.end as usize);
         }
+        self.value(&binding.value, scope, root)
+    }
+
+    /// Whether `ty` is Qt's attached `Material`, of the Material style the
+    /// file imports by name.
+    fn is_material(&self, ty: Ty) -> bool {
+        self.is_material_s(ty, "Material")
+    }
+
+    /// Whether `ty` is exactly the type `name` of the Material style the
+    /// file imports by name.
+    fn is_material_s(&self, ty: Ty, name: &str) -> bool {
+        let material = self
+            .scope
+            .modules
+            .qt(Qt::Material)
+            .and_then(|m| m.type_named(name));
+        matches!((ty, material), (Ty::Exact(ty), Some(m)) if std::ptr::eq(ty, m))
+    }
+
+    /// `Material.theme: Material.Dark`, Qt's attached Material, lowered to
+    /// the theme an item sets in `Ljos.Controls.Material` for itself and
+    /// what is in it: `Material.dark: true`. The keys in its value are
+    /// written as the script is walked ([`Self::material_values`]).
+    fn material_attached(&mut self, binding: &LjosBinding<'_>, scope: Ty, root: Ty) -> Step {
+        let name = &binding.name;
+        let at = name.span.start as usize;
+        let member = name.parts[1..].join(".");
+        let lowered = rules::controls::material::member(&member);
+        let (Some((new, holds)), LjosBindingValue::Expression(value)) = (lowered, &binding.value)
+        else {
+            return Err(self.no(Cause::MaterialMember { member }, at));
+        };
+        // A colour held elsewhere is a colour still, but a theme may be
+        // `Material.System`, which a bool has nothing like.
+        if holds == rules::controls::material::Holds::Dark && !is_theme_keys(value) {
+            return Err(self.no(Cause::MaterialTheme, at));
+        }
+        if let Some(range) = part_range(self.source, name, 1) {
+            self.change(range, new);
+        }
+        let span = value.span();
+        let range = span.start as usize..span.end as usize;
+        if holds == rules::controls::material::Holds::Colour {
+            self.members.colour(range.clone());
+        }
+        self.material_values.push((range, holds));
         self.value(&binding.value, scope, root)
     }
 
@@ -2194,6 +2337,15 @@ impl<'s> Pass<'s> {
         }
     }
 
+    /// What `name` is where the file's scope finds it. Looking it up says
+    /// the file names it, which a rule's asking alone does not.
+    fn scoped(&self, name: &str) -> Result<Ty, Kept> {
+        let named = self.scope.modules.named_so_far();
+        let ty = self.scope.ty(name, 0, 0);
+        self.scope.modules.restore(named);
+        ty
+    }
+
     /// Whether the type `name` has the property `member`: Qt's, or one a
     /// file of the project or an inline component declares.
     fn type_declares(&self, name: &str, member: &str, depth: usize) -> Option<bool> {
@@ -2259,6 +2411,26 @@ impl rules::File for Pass<'_> {
 
     fn id(&self, name: &str) -> Option<Ty> {
         self.scope.id(name)
+    }
+
+    fn object_ty(&self, object: &LjosObject<'_>) -> Option<Ty> {
+        // As [`Pass::object_type`] reads it, without renaming anything: a
+        // qualified name is only ever a module's whose import stays as
+        // written, or the program's own, since Qt's under a name are taken
+        // away before the pass.
+        match object.type_name.as_simple() {
+            Some(name) => self
+                .named_type(name, object.type_name.span.start as usize, 0)
+                .ok(),
+            None => {
+                let written = object.type_name.to_string();
+                let (qualifier, name) = written.split_once('.')?;
+                if name.contains('.') {
+                    return None;
+                }
+                self.scope.qualified_type(qualifier, name)
+            }
+        }
     }
 
     fn is_read(&self, name: &str) -> bool {
@@ -2327,7 +2499,44 @@ impl rules::File for Pass<'_> {
     }
 
     fn qt_type(&self, name: &str) -> Option<&'static Type> {
-        self.scope.modules.qt_type(&PLACED, name)
+        let qt = self.scope.modules.qt_type(&PLACED, name)?;
+        // An import after Qt's that has the name too makes it that
+        // import's, as the loader takes the last: the name is Qt's only
+        // where the file's scope finds it so. A name the scope keeps the
+        // file over is still Qt's: the object that writes it keeps the
+        // file itself. `Kept` is a file of the project kept in Qt's QML,
+        // whose root `file_root` follows. `AsWritten` is a module a style
+        // is built from (`Button` of `QtQuick.Templates` imported after
+        // `QtQuick.Controls`): answering the controls' type would size it
+        // by a style it does not have, so a rule asks `as_written`.
+        match self.scoped(name) {
+            Ok(Ty::Exact(_)) | Err(_) => Some(qt),
+            Ok(_) => None,
+        }
+    }
+
+    fn as_written(&self, name: &str) -> Option<&'static Type> {
+        match self.scoped(name) {
+            Ok(Ty::AsWritten(ty)) => Some(ty),
+            _ => None,
+        }
+    }
+
+    fn native(&self, name: &str) -> Option<rules::NativeType> {
+        let (module, native) = self.scope.native_module(name)?;
+        // A project's file or a module of Qt's imported after the
+        // program's may have the name too, and then it is theirs. A name
+        // the scope keeps the file over is still the program's: the object
+        // that writes it keeps the file itself.
+        match self.scoped(name) {
+            Ok(Ty::Native(found, _)) if found == native => {}
+            Err(_) => {}
+            Ok(_) => return None,
+        }
+        Some(rules::NativeType {
+            module: module.to_owned(),
+            base: self.scope.toolkit_base(native),
+        })
     }
 
     fn file_root(&self, name: &str) -> Option<rules::FileRoot> {
@@ -2635,7 +2844,7 @@ impl<'a> Visit<'a> for Unqualified {
 }
 
 /// The `id` an object gives itself.
-fn object_id<'a>(object: &LjosObject<'a>) -> Option<&'a str> {
+pub(crate) fn object_id<'a>(object: &LjosObject<'a>) -> Option<&'a str> {
     object.members.iter().find_map(|member| match member {
         LjosMember::Binding(LjosBinding {
             name,
@@ -2644,6 +2853,16 @@ fn object_id<'a>(object: &LjosObject<'a>) -> Option<&'a str> {
         }) if name.as_simple() == Some("id") => Some(id.name.as_str()),
         _ => None,
     })
+}
+
+/// The type that has `name` as a member final in `ty`, where it is one.
+fn final_in(ty: &'static Type, name: &str) -> Option<&'static str> {
+    if !ty.is_final_property(name) {
+        return None;
+    }
+    std::iter::successors(Some(ty), |t| t.prototype())
+        .find(|t| t.properties.iter().any(|p| p.name == name))
+        .map(|t| t.name)
 }
 
 /// The renames of `ty` itself. A type built on one that renames (a
@@ -2723,6 +2942,22 @@ fn part_range(source: &str, name: &LjosQualifiedName<'_>, index: usize) -> Optio
     None
 }
 
+/// Whether `value` is made of `Material`'s keys alone, a choice between
+/// them included (`night ? Material.Dark : Material.Light`). Which keys is
+/// the script walk's to say ([`Script::material`]): `Material.System`
+/// keeps the file there.
+fn is_theme_keys(value: &Expression<'_>) -> bool {
+    match value.without_parentheses() {
+        Expression::StaticMemberExpression(key) => {
+            matches!(&key.object, Expression::Identifier(owner) if owner.name == "Material")
+        }
+        Expression::ConditionalExpression(choice) => {
+            is_theme_keys(&choice.consequent) && is_theme_keys(&choice.alternate)
+        }
+        _ => false,
+    }
+}
+
 /// The pass over a script: a binding's expression, a handler, a function.
 struct Script<'p, 's> {
     pass: &'p mut Pass<'s>,
@@ -2742,6 +2977,59 @@ struct Script<'p, 's> {
 }
 
 impl Script<'_, '_> {
+    /// `Material.Dark`, a key of Qt's attached `Material`, written as the
+    /// value of the member of Ljós's theme it is set on (`true`), and
+    /// anything else read of it keeping the file: `Material.theme`,
+    /// `item.Material.accent`, `Material.color(…)`. True where the member
+    /// was `Material`'s, and nothing in it is walked.
+    fn material(&mut self, it: &StaticMemberExpression<'_>) -> bool {
+        let name = it.property.name.as_str();
+        match it.object.without_parentheses() {
+            Expression::Identifier(owner)
+                if owner.name == "Material"
+                    && matches!(self.meaning(&owner.name, owner.span.start), Meaning::Type)
+                    && self
+                        .pass
+                        .named_type("Material", 0, 0)
+                        .is_ok_and(|ty| self.pass.is_material(ty)) =>
+            {
+                let at = it.span.start as usize;
+                let key = self
+                    .pass
+                    .material_values
+                    .iter()
+                    .find(|(range, _)| range.contains(&at))
+                    .and_then(|(_, holds)| rules::controls::material::key(*holds, name));
+                match key {
+                    Some(text) => self
+                        .pass
+                        .change(it.span.start as usize..it.span.end as usize, text),
+                    None => self.keep(
+                        Cause::MaterialRead {
+                            name: name.to_owned(),
+                        },
+                        it.span.start,
+                    ),
+                }
+                true
+            }
+            // Read off an item: `pane.Material.accent`.
+            Expression::StaticMemberExpression(inner)
+                if inner.property.name == "Material"
+                    && self.pass.scope.modules.qt(Qt::Material).is_some() =>
+            {
+                self.keep(
+                    Cause::MaterialRead {
+                        name: name.to_owned(),
+                    },
+                    inner.property.span.start,
+                );
+                true
+            }
+            _ => false,
+        }
+    }
+
     fn keep(&mut self, cause: impl Into<Cause>, at: u32) {
         if self.kept.is_none() {
             self.kept = Some(Kept {
@@ -3264,6 +3552,9 @@ impl<'a> Visit<'a> for Script<'_, '_> {
     }
 
     fn visit_static_member_expression(&mut self, it: &StaticMemberExpression<'a>) {
+        if self.material(it) {
+            return;
+        }
         if let Expression::Identifier(object) = &it.object
             && object.name == "model"
         {
@@ -3323,6 +3614,45 @@ impl<'a> Visit<'a> for Script<'_, '_> {
                 || key.enumeration.alias == Some("GrabPermissions"))
         {
             self.keep(Cause::GrabPermissions, it.property.span.start);
+        }
+        // `Button.ClickFocus`: Qt's QML reads a key through a type of Qt's
+        // that has neither a key nor an enum of that name as `undefined`.
+        // Lowering `Qt`'s key of the name to Ljós's would make a binding
+        // work that does not, so the file is kept, saying whose key it is.
+        // Only `Qt`'s keys: they are what such a read is mistaken for, and
+        // what else a type is read for (a script's own global) is not.
+        // `(Button).ClickFocus` reads the same.
+        if let Expression::Identifier(owner) = it.object.without_parentheses()
+            && name.starts_with(|c: char| c.is_ascii_uppercase())
+            && owner.name != "Qt"
+            && matches!(self.meaning(&owner.name, owner.span.start), Meaning::Type)
+            && self.pass.stem != Some(owner.name.as_str())
+            && !self
+                .pass
+                .scope
+                .inline
+                .iter()
+                .any(|(n, _)| n == owner.name.as_str())
+            && self
+                .pass
+                .scope
+                .local_root(&owner.name, self.pass.scope.imported_root(&owner.name))
+                .is_none()
+            // The type the name holds, imported last: Qt's where it is
+            // imported after a program's type of that name.
+            && let Ok(Ty::Exact(ty)) = self.pass.named_type(&owner.name, 0, 0)
+            && ty.enum_value(name).is_none()
+            && ty.enum_keys(name).is_none()
+            && let Ok(Ty::Exact(qt)) = self.pass.named_type("Qt", 0, 0)
+            && qt.enum_value(name).is_some()
+        {
+            self.keep(
+                Cause::NotAKey {
+                    ty: owner.name.to_string(),
+                    key: name.to_owned(),
+                },
+                it.property.span.start,
+            );
         }
         // An attached object read off an item: `item.Drag.active`. Of
         // anything else the name is a key of its own (`config.Drag`), and a
@@ -3467,7 +3797,16 @@ impl<'a> Visit<'a> for Script<'_, '_> {
                 .pass
                 .scope
                 .modules
-                .qt_type(&[Qt::Quick, Qt::Controls, Qt::Dialogs, Qt::Shapes], name)
+                .qt_type(
+                    &[
+                        Qt::Quick,
+                        Qt::Controls,
+                        Qt::Dialogs,
+                        Qt::Material,
+                        Qt::Shapes,
+                    ],
+                    name,
+                )
                 .is_some()
                 && let Err(kept) = self.pass.named_type(name, it.span.start as usize, 0)
             {
@@ -3490,7 +3829,11 @@ impl<'a> Visit<'a> for Script<'_, '_> {
                 .attached_layout(name, it.span.start as usize)
             {
                 self.keep(kept.cause, it.span.start);
-            } else if self.pass.scope.ljos_module_with(name).is_some()
+            } else if self
+                .pass
+                .scope
+                .ljos_module_with(name, it.span.start as usize)
+                .is_some()
                 && let Err(kept) = self.pass.named_type(name, it.span.start as usize, 0)
             {
                 // A name the Qt imports lack, read in a script, is the

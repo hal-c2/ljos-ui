@@ -32,7 +32,7 @@ use oxc_span::SourceType;
 use super::ty::{Field, Kind, Ty};
 use super::{Binding, Checker};
 use crate::{
-    Code, Project,
+    CONTEXT_DECLARATIONS, Code, Project,
     script::module::{self as erase, Fault},
 };
 
@@ -82,6 +82,9 @@ pub(super) struct Exports<'a> {
     values: Vec<(&'a str, Ty)>,
     types: Vec<(&'a str, Ty)>,
     own: Vec<(&'a str, &'static str)>,
+    /// The values an ambient file (the context's declarations) declares,
+    /// each with the word that declares it: whether a script may assign it.
+    ambient: Vec<(&'a str, &'static str)>,
 }
 
 /// How far a module is read.
@@ -132,6 +135,11 @@ pub(in crate::compile) fn modules<'a, O: TypeOracle>(
     dialect: bool,
 ) -> Vec<Module<'a>> {
     let mut keys: Vec<String> = Vec::new();
+    // What the program puts in the root context is in scope in every file
+    // of Ljós's API, as the declarations at the project's root say.
+    if dialect && project.declaration(CONTEXT_DECLARATIONS).is_some() {
+        keys.push(CONTEXT_DECLARATIONS.to_owned());
+    }
     // The scripts the file imports, and those they import: a module one
     // of them imports runs as the file does.
     let mut scripts: Vec<String> = Vec::new();
@@ -267,8 +275,22 @@ pub(in crate::compile) fn modules<'a, O: TypeOracle>(
         // Declarations run nothing, so there is nothing to erase. The
         // faults of what was read are where it has them, as the
         // checker's own findings are.
+        // A broken one says where, as its parser found it: erased as a
+        // script it would read as one (`let scale = 1;` runs there), and
+        // say nothing.
         let faults = if declarations {
-            Vec::new()
+            parsed
+                .diagnostics
+                .first()
+                .map(|error| {
+                    let at = error.labels.first().map_or(0, |label| label.offset());
+                    Fault {
+                        span: Span::new(at, at),
+                        message: error.message.to_string(),
+                    }
+                })
+                .into_iter()
+                .collect()
         } else if text != source {
             erase::erase_text(&key, text).faults
         } else {
@@ -277,11 +299,31 @@ pub(in crate::compile) fn modules<'a, O: TypeOracle>(
         let directory = project::directory(&key);
         let mut reaches = Vec::new();
         for statement in &parsed.program.body {
-            let path = match statement {
-                Statement::ImportDeclaration(import) => import.source.value.as_str(),
-                Statement::ExportFromDeclaration(export) => export.source.value.as_str(),
+            let (path, at) = match statement {
+                Statement::ImportDeclaration(import) => {
+                    (import.source.value.as_str(), import.source.span)
+                }
+                Statement::ExportFromDeclaration(export) => {
+                    (export.source.value.as_str(), export.source.span)
+                }
                 _ => continue,
             };
+            // A module past the project's directory is never read, so
+            // what this one takes from it would go unchecked.
+            if let Some(key) = reached(directory, path)
+                && crate::compile::outside_project(&key)
+                && project.script(&key).is_none()
+                && project.declaration(&key).is_none()
+            {
+                said.push((
+                    Code::ScriptUnavailable,
+                    format!(
+                        "the module \"{path}\" is unavailable: {}",
+                        crate::compile::OUTSIDE_PROJECT
+                    ),
+                    map.span(at),
+                ));
+            }
             if let Some(key) = reached(directory, path)
                 && (erase::is_module(&key) || project.declaration(&key).is_some())
             {
@@ -483,6 +525,27 @@ impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
                     .iter()
                     .any(|import| import.type_only && import.namespace.as_deref() == Some(name))
             })
+    }
+
+    /// What the program puts in the root context as `name`, as the
+    /// project's [`CONTEXT_DECLARATIONS`] declare it.
+    pub(super) fn context_value(&mut self, name: &str) -> Option<Ty> {
+        let index = self.module_at(CONTEXT_DECLARATIONS)?;
+        self.exported(index, name).0
+    }
+
+    /// The word the project's [`CONTEXT_DECLARATIONS`] declare the root
+    /// context's `name` with: `const`, `let`, `var` or `function`.
+    pub(super) fn context_word(&mut self, name: &str) -> Option<&'static str> {
+        let index = self.module_at(CONTEXT_DECLARATIONS)?;
+        let Read::Done(exports) = &self.read[index] else {
+            return None;
+        };
+        exports
+            .ambient
+            .iter()
+            .find(|(own, _)| *own == name)
+            .map(|(_, word)| *word)
     }
 
     /// Whether the file reaches a module at `key`.
@@ -1004,6 +1067,22 @@ impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
                         }
                         if let Some(ty) = ty {
                             exports.types.push((exported, ty));
+                        }
+                    }
+                }
+                // The context's declarations are ambient, as TypeScript
+                // reads a `.d.ts` without an import or export: what it
+                // declares is the files'.
+                other if module.key == CONTEXT_DECLARATIONS => {
+                    if let Some(declaration) = other.as_declaration() {
+                        for (name, word) in declared(declaration) {
+                            let value = !is_type_word(word);
+                            self.export_local(&mut exports, name, name, value);
+                            // A type of the name is of the other namespace:
+                            // it says nothing of how the value is assigned.
+                            if value {
+                                exports.ambient.push((name, word));
+                            }
                         }
                     }
                 }

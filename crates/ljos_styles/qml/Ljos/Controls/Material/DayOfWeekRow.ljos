@@ -5,6 +5,7 @@
 import Ljos.Ui
 import Ljos.Core
 import QtQuick.Templates as T
+import Ljos.Controls.Material
 
 T.AbstractDayOfWeekRow {
     id: control
@@ -15,9 +16,9 @@ T.AbstractDayOfWeekRow {
                              implicitContentHeight + topPadding + bottomPadding)
 
     spacing: 0
-    topPadding: MaterialTheme.spacing
-    bottomPadding: MaterialTheme.spacing
-    font.pixelSize: MaterialTheme.bodyLarge
+    topPadding: control.Material.scheme.spacing
+    bottomPadding: control.Material.scheme.spacing
+    font.pixelSize: control.Material.scheme.bodyLarge
 
     delegate: Component {
         Text {
@@ -26,8 +27,8 @@ T.AbstractDayOfWeekRow {
             align: Text.AlignHCenter
             verticalAlignment: Text.AlignVCenter
             text: shortName
-            font.size: MaterialTheme.bodyLarge
-            color: MaterialTheme.onSurface
+            font.size: control.Material.scheme.bodyLarge
+            color: control.Material.scheme.onSurface
         }
     }
 

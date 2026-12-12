@@ -1,3 +1,5 @@
+use std::borrow::Cow;
+
 use crate::{CallCtx, ResourceFuture, SurfaceError, ToolFuture, ToolRegistry, ToolReply};
 
 #[derive(Clone, Debug)]
@@ -13,7 +15,8 @@ pub struct ResourceDef {
     pub uri: String,
     pub name: String,
     pub description: String,
-    pub mime_type: &'static str,
+    /// Owned when an application names it (`McpResource`).
+    pub mime_type: Cow<'static, str>,
 }
 
 #[derive(Clone, Debug)]
@@ -27,7 +30,7 @@ pub struct ResourceTemplateDef {
 #[derive(Clone, Debug)]
 pub struct ResourceContent {
     pub uri: String,
-    pub mime_type: &'static str,
+    pub mime_type: Cow<'static, str>,
     pub text: String,
 }
 

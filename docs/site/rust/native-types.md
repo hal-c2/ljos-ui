@@ -1,13 +1,15 @@
 ---
 title: Native Types in Rust
-description: Expose Rust structs, properties, signals, invokable methods and custom painted items to .ljos and .qml files using #[derive(LjosObject)] and #[ljos_impl].
+description: Expose Rust structs, properties, signals, invokable methods and custom painted items to .ljos files using #[derive(LjosObject)] and #[ljos_impl].
 section: rust
 order: 2
 ---
 
 # Native Types in Rust
 
-After reading this page, you will be able to expose Rust structs to `.ljos` and `.qml` files with reactive properties, custom setters, signals and invokable methods, pass structured data across the boundary, compile your UI ahead of time against your types, and write custom visual items that extend `Item`.
+After reading this page, you will be able to expose Rust structs to `.ljos` files with reactive properties, custom setters, signals and invokable methods, pass structured data across the boundary, compile your UI ahead of time against your types, and write custom visual items that extend `Item`.
+
+What this page says of `.ljos` files holds as well for `.qml` files, written in Qt's QML.
 
 ## Defining a `LjosObject`
 
@@ -50,11 +52,11 @@ fn main() {
 }
 ```
 
-Once registered on the `Engine` with `ljos::module!`, Ljós and QML files can import the module and instantiate `Counter`. This example is a `.qml` file (Qt's QML) because `ljos migrate` does not yet lower a file that imports the program's own module:
+Once registered on the `Engine` with `ljos::module!`, `.ljos` files can import the module, without a version, and instantiate `Counter`. The `1.0` in `ljos::module!` is the version the type dump records:
 
-```qml
-import QtQuick
-import Example 1.0
+```ljos group=counter
+import Ljos.Ui
+import Example
 
 Item {
     width: 200
@@ -71,12 +73,38 @@ Item {
         text: "Count: " + counter.count
     }
 
-    MouseArea {
+    PointerArea {
         Accessible.role: Accessible.Button
         Accessible.name: "Increment"
         anchors.fill: parent
         onClicked: counter.increment()
     }
+}
+```
+
+`ljos check` and `ljos run` know `Counter` from `ljostypes.json`, the description of your types that your test writes (see [Ahead-of-time compilation](#ahead-of-time-compilation-and-ljostypesjson)). The file names a type's base by the name and module it is registered under, so `Object` appears as `QtObject` from `QtQml`:
+
+```json file=ljostypes.json group=counter
+{
+  "format": 2,
+  "modules": [
+    {
+      "uri": "Example",
+      "versions": ["1.0"],
+      "types": [
+        {
+          "name": "Counter", "since": "1.0", "base": "QtObject", "baseModule": "QtQml",
+          "singleton": false, "creatable": true, "enums": [], "defaultProperty": null, "attached": null,
+          "properties": [
+            {"name": "count", "type": "int", "kind": "value", "list": false, "readonly": false,
+             "final": true, "required": false, "constant": false, "group": false, "notify": "countChanged"}
+          ],
+          "signals": [{"name": "bumped", "parameters": []}],
+          "methods": [{"name": "increment", "parameters": [], "returnType": "void"}]
+        }
+      ]
+    }
+  ]
 }
 ```
 
@@ -89,10 +117,10 @@ Key details of how `#[derive(LjosObject)]` works:
 
 ## Property attributes and custom setters
 
-You can control how fields and methods are exposed to `.ljos` and `.qml` files with `#[ljos(...)]` attributes:
+You can control how fields and methods are exposed to `.ljos` files with `#[ljos(...)]` attributes:
 
 - `#[ljos(notify)]` adds a change notification signal (`countChanged` for `count`) so bindings track the property.
-- `#[ljos(readonly, notify)]` exposes a property that `.ljos` and `.qml` files can read and bind to, but cannot assign to. Snake-case field names in Rust (such as `painted_width`) are exposed in camelCase (`paintedWidth`).
+- `#[ljos(readonly, notify)]` exposes a property that `.ljos` files can read and bind to, but cannot assign to. Snake-case field names in Rust (such as `painted_width`) are exposed in camelCase (`paintedWidth`).
 - `#[ljos(name = "getFileName")]` overrides the exposed name of a property or invokable method.
 - `#[ljos(group)]` embeds a grouped property struct (such as `border: Border`), which is stored inline rather than as a separate `Object`.
 - `#[ljos(skip)]` omits a private Rust field from the `MetaObject`.
@@ -135,9 +163,9 @@ pub fn register(engine: &Engine) {
 
 Structured data crosses the boundary between Rust and scripts directly as typed `Map` and `List` values without serialising to or parsing from JSON text:
 
-- **Rust collections as dynamic data.** Any property, method parameter or return value of type `Vec<T>`, `Option<T>` (where `None` maps to `null`), `HashMap<String, T>`, `BTreeMap<String, T>` or `serde_json::Value` has `TypeTag::Data`, which scripts see as `unknown` (or `var` in `.qml` files). Returning `Vec<HashMap<String, Value>>` from an invokable gives scripts a list of plain objects, which a typed script narrows (with a type guard such as `Array.isArray(rows)` and a check of each row's fields) before it reads `rows[1].path`; `Value::map([("path", Value::from("a.txt")), ("size", Value::Int(42))])` builds a single record.
+- **Rust collections as dynamic data.** Any property, method parameter or return value of type `Vec<T>`, `Option<T>` (where `None` maps to `null`), `HashMap<String, T>`, `BTreeMap<String, T>` or `serde_json::Value` has `TypeTag::Data`, which scripts see as `unknown` (or `var` in Qt's QML). Returning `Vec<HashMap<String, Value>>` from an invokable gives scripts a list of plain objects, which a typed script narrows (with a type guard such as `Array.isArray(rows)` and a check of each row's fields) before it reads `rows[1].path`; `Value::map([("path", Value::from("a.txt")), ("size", Value::Int(42))])` builds a single record.
 - **Coercion rules on parameters.** A `Vec<T>` parameter that is omitted or passed `null` becomes an empty `Vec`, and a single non-list argument is wrapped into a one-element `Vec` (matching `list` property coercion). Use `Option<Vec<T>>` if you need to distinguish an omitted argument from an empty list.
-- **`serde_json::Value` parameters.** A `serde_json::Value` parameter copies nested JavaScript objects and arrays using `JSON.stringify` semantics: functions and `undefined` fields are omitted, while `ObjectId` references or value types (`point`, `font`) are rejected with an error naming the method, parameter and path (`Sink.json: payload.item is a QML object, not JSON`). Take a `Value` parameter if you want to accept objects, or use `engine.deep_copy(&v)` to copy an `unknown` value into Rust `Map` and `List` values.
+- **`serde_json::Value` parameters.** A `serde_json::Value` parameter copies nested JavaScript objects and arrays using `JSON.stringify` semantics: functions and `undefined` fields are omitted, while `ObjectId` references or value types (`point`, `font`) are rejected with an error naming the method, parameter and path (`Sink.json: payload.item is a QML object, not JSON`, where a QML object is an object made from a `.ljos` file or a native type). Take a `Value` parameter if you want to accept objects, or use `engine.deep_copy(&v)` to copy an `unknown` value into Rust `Map` and `List` values.
 - **Runtime-keyed objects.** When the set of property names is not known at compile time at all, use `PropertyMap` (in `ljos::prelude`) to create an object with per-key reactive properties at runtime.
 - **Calling a JavaScript function from Rust.** If Rust holds a reference to a JavaScript function, call it with `Engine::try_call_js`. If the function throws, it returns `JsError::Thrown`, which carries both `value` (the thrown `Error` object or primitive, whose properties you can read with `Engine::js_member`) and `JsError::message(&engine)` (which returns the error's `message` field without a leading `Error: ` prefix).
 
@@ -145,7 +173,7 @@ Structured data crosses the boundary between Rust and scripts directly as typed 
 
 To create a visual type in Rust that participates in layout and anchoring, add `extends = Item` to `#[ljos(...)]` and include a `#[ljos(base)] pub item: Item` field.
 
-When your item also paints custom graphics (the counterpart of `QQuickPaintedItem`, such as a gauge, chart or terminal view), implement `ljos::item::ItemPaint` and register a paint hook with `ljos::item::register_paint_item`. Reading properties inside the hook via `item::prop` is tracked in the reactive graph, so the item automatically repaints whenever those properties change:
+When your item also paints custom graphics (what `QQuickPaintedItem` does in Qt, such as a gauge, chart or terminal view), implement `ljos::item::ItemPaint` and register a paint hook with `ljos::item::register_paint_item`. Reading properties inside the hook via `item::prop` is tracked in the reactive graph, so the item automatically repaints whenever those properties change:
 
 ```rust
 use std::rc::Rc;
@@ -194,7 +222,7 @@ The `ljos::item` module provides the remaining hooks a custom visual item needs 
 
 ## Ahead-of-time compilation and `ljostypes.json`
 
-Because Cargo runs `build.rs` before compiling your crate's library or binary, a build script cannot call your crate's `register` function directly when the native types live in the same crate. Instead, your test suite exports a description of your registered native types to `ljostypes.json`, and `build.rs` compiles your `.ljos` and `.qml` files against that file.
+Because Cargo runs `build.rs` before compiling your crate's library or binary, a build script cannot call your crate's `register` function directly when the native types live in the same crate. Instead, your test suite exports a description of your registered native types to `ljostypes.json`, and `build.rs` compiles your `.ljos` files against that file.
 
 Add a test in `tests/types.rs`:
 
@@ -205,15 +233,15 @@ fn the_type_dump_file_is_current() {
 }
 ```
 
-And compile your `qml/` directory in `build.rs`:
+And compile the directory that holds your `.ljos` files (here `ui/`) in `build.rs`:
 
 ```rust
 fn main() {
     let out = std::path::PathBuf::from(std::env::var_os("OUT_DIR").unwrap());
     ljos::build::compile_dir_with_types(
-        "qml".as_ref(),
+        "ui".as_ref(),
         "ljostypes.json".as_ref(),
-        &out.join("qml.pack"),
+        &out.join("ui.pack"),
     )
     .unwrap();
 }
@@ -226,9 +254,9 @@ LJOS_TYPES=write cargo test --no-fail-fast   # writes ljostypes.json; commit it
 cargo test                                   # fails, naming that command, when it is stale
 ```
 
-Write the file again **before** your `.ljos` or `.qml` files use what you added. `build.rs` knows only what `ljostypes.json` says, so a new invokable, property, signal or enum key that a file names fails the build until `ljostypes.json` has it, and `cargo build` cannot write it. `LJOS_TYPES=write` lets that one build through: a file that does not compile against the old description is packed as failing, with a `cargo:warning`, so the test can run and write the new one. The next build compiles everything against it.
+Write the file again **before** your `.ljos` files use what you added. `build.rs` knows only what `ljostypes.json` says, so a new invokable, property, signal or enum key that a file names fails the build until `ljostypes.json` has it, and `cargo build` cannot write it. `LJOS_TYPES=write` lets that one build through: a file that does not compile against the old description is packed as failing, with a `cargo:warning`, so the test can run and write the new one. The next build compiles everything against it.
 
-With `ljostypes.json` in place, the compiler checks every member on your native types—including grouped properties, attached types and enum keys—at build time, failing the build on any unknown property or signal handler name (`onBumpd:`, `Counter.Eleven`). If your native types live in a separate library crate, your application's `build.rs` can call `ljos::build::compile_dir("qml".as_ref(), natives::register, &out)` directly without a `ljostypes.json` file.
+With `ljostypes.json` in place, the compiler checks every member on your native types—including grouped properties, attached types and enum keys—at build time, failing the build on any unknown property or signal handler name (`onBumpd:`, `Counter.Eleven`). If your native types live in a separate library crate, your application's `build.rs` can call `ljos::build::compile_dir("ui".as_ref(), natives::register, &out.join("ui.pack"))` directly without a `ljostypes.json` file.
 
 ## Building against a local checkout of Ljós
 
@@ -246,10 +274,10 @@ That build rewrites `Cargo.lock`: the Ljós packages lose their `git` source and
 `ljos run` has none of your Rust, but it can show your interface from the same file. It reads the file `--types` names, otherwise `ljostypes.json` in the project directory (the entry file's directory, or `--project`). It looks nowhere else.
 
 ```sh
-ljos run ui/Main.qml --project .
+ljos run ui/Main.ljos --project .
 ```
 
-Your `.ljos` and `.qml` files are checked against `ljostypes.json` as your build checks them. Each type no Rust code provides stands in with what the file declares, and the run says so once:
+Your `.ljos` files are checked against `ljostypes.json` as your build checks them. Each type no Rust code provides stands in with what the file declares, and the run says so once:
 
 ```text
 ljos: ljostypes.json: App.Media.Player, App.Media.Wave stand in: no Rust code provides them

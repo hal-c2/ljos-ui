@@ -12,6 +12,7 @@ mod anchors;
 mod animation;
 mod app_font;
 mod application_palette;
+mod backdrop;
 mod blocks;
 mod by_type;
 pub use app_font::application_font_changed;
@@ -49,6 +50,7 @@ mod ljos_layout;
 pub mod ljos_ui;
 mod loader;
 mod long_press;
+pub mod mcp;
 mod metrics;
 mod mirroring;
 mod mouse_drag;
@@ -142,7 +144,10 @@ pub use image::{
     ImagePaint, ImageReply, ImageStore, LoadError, Request as ImageRequest, decode_texture_bytes,
     fill_mode, image_status, kept_pixels, requested_size, tile_mode,
 };
-pub use image::{ImageTint, register_image_tint};
+pub use image::{
+    ImageFallback, ImageTint, asked_source_size, register_image_fallback, register_image_tint,
+    reload_image,
+};
 pub use image::{VectorImage, vector_fill_mode};
 pub use incubation::{BASE_REFRESH_HZ, MIN_INCUBATION_BUDGET, incubation_budget};
 pub use input::{HandlerPoint, WheelEventObject};
@@ -160,9 +165,9 @@ pub use item::{
 };
 pub use item_picture::{ItemPicture, PictureArea, item_picture};
 pub use layer::{
-    LayerFocus, LayerHooks, LayerInherit, LayerRegions, LayerTake, layer_host, layer_of, set_layer,
-    set_layer_focus, set_layer_hooks, set_layer_inherit, set_layer_regions, set_layer_take,
-    tab_scope, window_item, window_of,
+    LayerFocus, LayerHooks, LayerInherit, LayerRegions, LayerShortcut, LayerTake, layer_host,
+    layer_of, set_layer, set_layer_focus, set_layer_hooks, set_layer_inherit, set_layer_regions,
+    set_layer_shortcut, set_layer_take, tab_scope, window_item, window_of,
 };
 pub use layouts::{
     Arrangement, BoxColumn, BoxRow, ColumnLayout, GridLayout, Layout, LayoutAttached,
@@ -173,8 +178,8 @@ pub use live_input::{
     unwatch_input, watch_input,
 };
 pub use ljos_a11y::{
-    Accent, ColorScheme, Contrast, DesktopSettings, HostPrefs, SettingValue, SystemColor,
-    SystemPrefs,
+    Accent, ColorScheme, Contrast, DesktopSettings, GlassLook, HostPrefs, SettingValue,
+    SystemColor, SystemPrefs,
 };
 pub use loader::Loader;
 #[allow(deprecated)]
@@ -213,9 +218,10 @@ pub use states::{
 pub use system_palette::{SystemPalette, color_group};
 pub use system_prefs::{
     AccessibilityHints, HeldPrefs, PRESS_AND_HOLD_INTERVAL, START_DRAG_DISTANCE, StyleHints,
-    accent_color, color_scheme, contrast, font_scale, hold_system_prefs, press_and_hold_interval,
-    reduced_motion, report_system_prefs, restore_system_prefs, screen_reader_active,
-    screen_reader_told, set_screen_reader_from_platform, set_start_drag_distance, set_system_prefs,
+    accent_color, color_scheme, contrast, font_scale, glass_look, glass_tint, hold_system_prefs,
+    liquid_glass, press_and_hold_interval, reduced_motion, reduced_transparency,
+    report_system_prefs, restore_system_prefs, screen_reader_active, screen_reader_told,
+    set_screen_reader_from_platform, set_start_drag_distance, set_system_prefs, show_borders,
     start_drag_distance, style_hints, system_prefs, update_system_prefs,
 };
 pub use text::{
@@ -422,6 +428,10 @@ fn register_loader(engine: &Engine) {
 // Module `Ljos.Blocks`, and ShellLoader as a UI boundary.
 fn register_blocks(engine: &Engine) {
     blocks::register(engine);
+}
+
+fn register_mcp(engine: &Engine) {
+    mcp::register(engine);
 }
 
 fn register_shapes(engine: &Engine) {

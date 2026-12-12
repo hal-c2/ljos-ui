@@ -832,11 +832,10 @@ mod tests {
     fn a_write_over_what_is_not_a_regular_file_is_refused() {
         let root = dir("put-fifo");
         let fifo = root.join("pipe");
-        let made = std::process::Command::new("mkfifo")
-            .arg(&fifo)
-            .status()
-            .unwrap();
-        assert!(made.success());
+        // The call, not the `mkfifo` program: iOS has no programs to run.
+        let path = std::ffi::CString::new(fifo.as_os_str().as_encoded_bytes()).unwrap();
+        // SAFETY: `path` is a C string that outlives the call.
+        assert_eq!(unsafe { libc::mkfifo(path.as_ptr(), 0o600) }, 0);
         let mut grants = FileGrants::default();
         grants.allow(FileAccess::Write, FileScope::Anywhere);
         let put = Request::new(Method::Put, "file:///pipe").body("x");

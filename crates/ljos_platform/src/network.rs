@@ -196,13 +196,23 @@ fn state(engine: &Engine) -> Rc<State> {
     engine.extension::<State>()
 }
 
+/// Registers `NetworkInformation` in `QtNetwork`, and in `Ljos.Net`
+/// beside the socket (docs/DIALECT.md §4.1): one object, whichever module
+/// a file names it through.
 pub(crate) fn register(engine: &Engine) {
-    engine.register_singleton_with("QtNetwork", ljos_engine::Version::new(6, 0), |e| {
-        let s = state(e);
-        s.made.set(true);
-        start(e, &s);
-        NetworkInformation::of(s.status.get())
-    });
+    for (uri, version) in [
+        ("QtNetwork", ljos_engine::Version::new(6, 0)),
+        ("Ljos.Net", ljos_engine::Version::new(1, 0)),
+    ] {
+        engine.register_singleton_with(uri, version, make);
+    }
+}
+
+fn make(engine: &Engine) -> NetworkInformation {
+    let s = state(engine);
+    s.made.set(true);
+    start(engine, &s);
+    NetworkInformation::of(s.status.get())
 }
 
 fn start(engine: &Engine, s: &State) {

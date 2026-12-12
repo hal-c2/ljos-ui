@@ -498,7 +498,7 @@ mod tests {
             crate::Project::open(dir.path()).unwrap(),
             std::sync::Arc::new(crate::StubFrontEnd),
         );
-        let known: Vec<&str> = server.tools().all().map(|def| def.name).collect();
+        let known: Vec<&str> = server.tools().all().map(|def| &*def.name).collect();
         for prompt in list() {
             let args: Map<String, Value> = prompt
                 .arguments
@@ -530,7 +530,7 @@ mod tests {
             std::sync::Arc::new(crate::StubFrontEnd),
         );
         for def in server.tools().all() {
-            assert_eq!(tools_named(&format!("`{}`", def.name)), [def.name]);
+            assert_eq!(tools_named(&format!("`{}`", def.name)), [&*def.name]);
         }
         assert!(
             tools_named("`width` and `Accessible.name` and `i18n-qstr-non-literal`").is_empty()

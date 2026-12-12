@@ -8,6 +8,7 @@ Built:
 - positioner `Grid` and `Flow` lowered
 - `GridLayout` → `Grid`, with Qt's spacing and a child's vertical centring written out
 - `StackLayout` → `Pages`
+- a `Repeater` given a `DelegateChooser` in a layout or positioner, each choice read as a child it may make (#1090)
 
 Remaining:
 

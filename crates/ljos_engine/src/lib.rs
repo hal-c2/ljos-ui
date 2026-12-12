@@ -236,7 +236,7 @@ pub use turns::{
     KEPT_TURNS, Phase, PhaseGuard, RecordedHandler, RecordedTurn, TurnCause, TurnGuard,
     TurnInProgress, TurnMarker, TurnRecord, WATCHDOG_VARIABLE, watchdog_threshold,
 };
-pub use types::{ConvertError, Copied, LjosValue, TypeTag, Url};
+pub use types::{ConvertError, Copied, LjosValue, Strings, TypeTag, Url};
 pub use value::{Color, EnumValue, Font, JsHandle, Point, Rect, Size, Unwritten, Value};
 pub use value_types::{
     IntPoint, Quaternion, Vector2d, Vector3d, Vector4d, general as number_to_general,

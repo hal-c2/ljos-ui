@@ -17,6 +17,10 @@
 //! sources have is a warning too (`catalogues`): a run does not read the
 //! sources to find that out.
 //!
+//! The program's own types are known as `ljos run` knows them: the file
+//! `--types` names, else each project's `ljostypes.json`, found where
+//! `ljos run` looks for it ([`crate::run::types_file`]).
+//!
 //! `--reaches` checks nothing: it prints the modules a build of the
 //! directory reaches from its root (`reaches`) and the dependencies of the
 //! runtime they need (`needs`), for the bundle to build in, then the style
@@ -30,8 +34,9 @@ use std::{
 
 use anyhow::bail;
 use clap::Args;
+use ljos::dev::EngineOracle;
 use ljos_compiler::{
-    Severity, baseline, compile_project, reach,
+    Severity, baseline, compile_project, compile_project_with, reach,
     tier1::{Counts, Coverage, Fell, Tally},
 };
 
@@ -85,6 +90,13 @@ pub struct Check {
     /// projects use that Ljós lacks, by module, most used first.
     #[arg(long)]
     port: bool,
+    /// The program's own types, as `ljos run --types` reads them: every
+    /// project is checked against them. Without it, each project's own
+    /// `ljostypes.json` (in the directory checked, or with `--tree` in each
+    /// project's), if it has one; nowhere else is looked in. A file that is
+    /// named or found and cannot be read stops the check.
+    #[arg(long, value_name = "FILE", conflicts_with_all = ["port", "reaches"])]
+    types: Option<PathBuf>,
     /// With `--port`: print JSON rather than text.
     #[arg(long, requires = "port")]
     json: bool,
@@ -219,6 +231,14 @@ impl Check {
             ahead: self.stats,
             ..Checked::default()
         };
+        // Read once, before any project: a file named that cannot be read
+        // is said before anything else is.
+        let named = self
+            .types
+            .as_deref()
+            .map(|named| read_oracle(crate::run::types_file(Some(named), Path::new("."))))
+            .transpose()?
+            .flatten();
         for dir in &self.dirs {
             if !dir.is_dir() {
                 bail!("{} is not a directory", dir.display());
@@ -226,10 +246,12 @@ impl Check {
             if self.tree {
                 for project in baseline::project_dirs(dir) {
                     let label = project.strip_prefix(dir).unwrap_or(&project);
-                    checked.project(&project, &label.to_string_lossy())?;
+                    let types = project_types(named.as_ref(), &project)?;
+                    checked.project(&project, &label.to_string_lossy(), types)?;
                 }
             } else {
-                checked.project(dir, "")?;
+                let types = project_types(named.as_ref(), dir)?;
+                checked.project(dir, "", types)?;
             }
         }
         // DECISION: each project of a tree has its own `.ljos/`, under the
@@ -318,6 +340,29 @@ impl Check {
     }
 }
 
+/// What the checker is told of the types described in `file`, as `ljos run`
+/// tells its compiler.
+fn read_oracle(file: Option<(PathBuf, String)>) -> anyhow::Result<Option<EngineOracle>> {
+    crate::run::read_types(file)?
+        .map(|types| crate::run::oracle_for_types(&types))
+        .transpose()
+}
+
+/// The types the project in `dir` is checked against: those of the file
+/// `--types` named, else of the project's own `ljostypes.json`.
+fn project_types(named: Option<&EngineOracle>, dir: &Path) -> anyhow::Result<Option<EngineOracle>> {
+    if let Some(named) = named {
+        return Ok(Some(named.clone()));
+    }
+    // Named with its directory: a check reads many projects, and one of
+    // them was not named by the person running it.
+    let found = crate::run::types_file(None, dir).map(|(path, _)| {
+        let label = path.display().to_string();
+        (path, label)
+    });
+    read_oracle(found)
+}
+
 /// The name a report gives the file `key` of a project put under `label`.
 fn shown_name(label: &str, key: &str) -> String {
     if label.is_empty() {
@@ -347,9 +392,14 @@ fn project_files(
 }
 
 impl Checked {
-    /// Compiles the project in `dir` and adds it in. Its files are named
-    /// under `label`.
-    pub fn project(&mut self, dir: &Path, label: &str) -> anyhow::Result<()> {
+    /// Compiles the project in `dir`, against the program's own `types`
+    /// where it has any, and adds it in. Its files are named under `label`.
+    pub fn project(
+        &mut self,
+        dir: &Path,
+        label: &str,
+        types: Option<EngineOracle>,
+    ) -> anyhow::Result<()> {
         let mut keys = Vec::new();
         // This project's lines, the stand-in notes among them, which no
         // finding is the same as.
@@ -357,7 +407,10 @@ impl Checked {
         // A module many files import is checked with each, and said once.
         let mut modules: std::collections::BTreeMap<String, Vec<ljos_compiler::Diagnostic>> =
             std::collections::BTreeMap::new();
-        let results = compile_project(dir)?;
+        let results = match types {
+            Some(oracle) => compile_project_with(dir, oracle)?,
+            None => compile_project(dir)?,
+        };
         // Each file's text as read once here, for the reach pass after:
         // none for a file that did not compile or is generated.
         let mut sources: Vec<Option<String>> = vec![None; results.len()];

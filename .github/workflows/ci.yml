@@ -145,7 +145,7 @@ jobs:
           persist-credentials: false
       - uses: ./.github/actions/setup
       # tasks:smoke lints every task with it.
-      - run: sudo apt-get install -y shellcheck
+      - run: scripts/ci-apt-install.sh shellcheck
       # No Qt and no corpus here: setup says so and goes on.
       - run: mise run setup --no-corpus
       - run: mise run tasks:smoke
@@ -276,6 +276,9 @@ jobs:
           LJOS_PACKED_LOG_BIN: ${{ runner.temp }}/bin/packed_log
           LJOS_DYLIB_SET: ${{ runner.temp }}/bin/set/packed-app
           LJOS_DYLIB_PROGRAMS_OUT: ${{ runner.temp }}/bin/programs
+      # download-artifact can pass having written only part of it: each job that downloads
+      # checks this list first (scripts/artifact_files.py).
+      - run: python3 scripts/artifact_files.py write "$RUNNER_TEMP/bin"
       - uses: actions/upload-artifact@v4
         with:
           name: features-bin
@@ -298,7 +301,9 @@ jobs:
       - uses: ./.github/actions/setup
         with:
           rust: "false"
-      - run: chmod +x "$RUNNER_TEMP"/bin/* && "$RUNNER_TEMP/bin/features-lint"
+      - run: |
+          python3 scripts/artifact_files.py check "$RUNNER_TEMP/bin"
+          chmod +x "$RUNNER_TEMP"/bin/* && "$RUNNER_TEMP/bin/features-lint"
 
   # Every scenario that is not backlog passes on the Ljós backend, so the ledger gates; a
   # pull request runs the files its change reaches. The Qt oracle (features:parity) runs
@@ -327,6 +332,7 @@ jobs:
       # A scenario that runs past its deadline (features/README.md) ends the shard and is named.
       # The artifact drops file modes: the programs, the set's among them, are made runnable again.
       - run: |
+          python3 scripts/artifact_files.py check "$RUNNER_TEMP/bin"
           chmod +x "$RUNNER_TEMP"/bin/* "$LJOS_DYLIB_SET"/bin/*
           read -ra files <<< "$FILES"
           bash mise-tasks/features/run --backend ljos "${files[@]}"
@@ -476,7 +482,7 @@ jobs:
         with:
           # Not the cache the other jobs share: every crate is built against another table here.
           key: qt-types
-      - run: sudo apt-get update && sudo apt-get install -y mesa-vulkan-drivers libfontconfig1-dev libasound2-dev pkg-config tzdata-legacy
+      - run: scripts/ci-apt-install.sh mesa-vulkan-drivers libfontconfig1-dev libasound2-dev pkg-config tzdata-legacy
       # The table is generated from the qmldir and .qmltypes files of the Qt it is written for.
       - uses: jurplel/install-qt-action@v4
         with:
@@ -509,7 +515,7 @@ jobs:
       - uses: jdx/mise-action@v3
       - uses: Swatinem/rust-cache@v2
       # Font discovery links fontconfig and the audio sink ALSA, as in the other jobs.
-      - run: sudo apt-get update && sudo apt-get install -y libfontconfig1-dev libasound2-dev pkg-config tzdata-legacy
+      - run: scripts/ci-apt-install.sh libfontconfig1-dev libasound2-dev pkg-config tzdata-legacy
       # The Qt the floors were set against, as in `qt-types`. Ubuntu's own is older and splits
       # Qt Quick into packages: without Particles, XmlListModel, folderlistmodel and the Controls
       # styles half the reference pictures could not be taken.
@@ -522,7 +528,7 @@ jobs:
       # which sets every line of text at another width. Both runtimes read this through
       # fontconfig, as the gallery task links the user's fontconfig directory.
       - run: |
-          sudo apt-get install -y fonts-liberation
+          scripts/ci-apt-install.sh fonts-liberation
           mkdir -p "$HOME/.config/fontconfig"
           cat > "$HOME/.config/fontconfig/fonts.conf" << 'EOF'
           <?xml version="1.0"?>

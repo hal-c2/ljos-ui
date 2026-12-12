@@ -5,6 +5,7 @@ use std::sync::{Arc, Mutex};
 
 use ljos_a11y::{DesktopSettings, SettingValue};
 use ljos_platform::Post;
+use zbus::Message;
 use zbus::blocking::{Connection, MessageIterator};
 use zbus::zvariant::{OwnedValue, Value};
 
@@ -53,6 +54,9 @@ impl Drop for Watch {
 }
 
 fn hear(connect: Connect, post: &Post, held: &Mutex<Held>) {
+    // Until the settings are read and reported the application has not
+    // settled: what they say may change what it shows.
+    let waiting = ljos_platform::StartupWaits::global().begin("the session bus");
     let Ok(bus) = connect() else {
         return;
     };
@@ -64,20 +68,26 @@ fn hear(connect: Connect, post: &Post, held: &Mutex<Held>) {
         held.bus = Some(bus.clone());
     }
     // Heard before the settings are read, so no change falls between.
+    waiting.now("org.freedesktop.DBus.AddMatch");
     let Ok(changes) = changes(&bus) else {
         return;
     };
     let mut desktop = DesktopSettings::default();
+    waiting.now(format!("{SETTINGS}.ReadAll"));
     for (namespace, keys) in read_all(&bus).unwrap_or_default() {
         for (key, value) in keys {
             if let Some(value) = setting(&value) {
                 desktop.set(&namespace, &key, &value);
                 font(post, &namespace, &key, &value);
+                icon_theme(post, &namespace, &key, &value);
             }
         }
     }
     if desktop != DesktopSettings::default() {
-        super::report(post, desktop.prefs());
+        // Settled once the Engine has them, not once they are sent.
+        super::report_settled(post, desktop.prefs(), waiting);
+    } else {
+        drop(waiting);
     }
     for message in changes {
         // The connection closed: the application is done with it.
@@ -96,6 +106,19 @@ fn hear(connect: Connect, post: &Post, held: &Mutex<Held>) {
             super::report(post, desktop.prefs());
         }
         font(post, &namespace, &key, &value);
+        icon_theme(post, &namespace, &key, &value);
+    }
+}
+
+/// The icon theme the desktop names is the one `icon.name` is looked up
+/// in: on a display, where the shell installed the desktop's theme.
+fn icon_theme(post: &Post, namespace: &str, key: &str, value: &SettingValue) {
+    if let Some(name) = DesktopSettings::icon_theme_of(namespace, key, value) {
+        post.send(move |e| {
+            if ljos_controls::has_xdg_icon_theme(e) {
+                ljos_controls::set_xdg_icon_theme_name(e, &name);
+            }
+        });
     }
 }
 
@@ -111,15 +134,54 @@ fn font(post: &Post, namespace: &str, key: &str, value: &SettingValue) {
     }
 }
 
-fn changes(bus: &Connection) -> zbus::Result<MessageIterator> {
-    let rule = zbus::MatchRule::builder()
+/// The portal's changes to the keys read, as the bus sends them.
+///
+/// The portal says each key of every namespace that changes, and a desktop
+/// changes many the application drops (a cursor's size, a wallpaper, a
+/// clock's format). So the bus is asked for each key read alone, by its
+/// namespace and name (`arg0`, `arg1`), and sends nothing else: a change
+/// nobody reads wakes none of the application's threads. One rule a key,
+/// and the stream is the connection's own (it has no rules but these, and
+/// no calls once the settings are read), since a stream of zbus's for a
+/// rule hears that rule alone.
+fn changes(bus: &Connection) -> zbus::Result<impl Iterator<Item = zbus::Result<Message>>> {
+    let messages = MessageIterator::from(bus);
+    for (namespace, key) in DesktopSettings::KEYS {
+        let rule = changed(namespace, key)?;
+        bus.call_method(
+            Some("org.freedesktop.DBus"),
+            "/org/freedesktop/DBus",
+            Some("org.freedesktop.DBus"),
+            "AddMatch",
+            &(rule.to_string(),),
+        )?;
+    }
+    Ok(messages.filter(|message| match message {
+        Ok(m) => {
+            let header = m.header();
+            m.message_type() == zbus::message::Type::Signal
+                && header.interface().is_some_and(|i| i.as_str() == SETTINGS)
+                && header
+                    .member()
+                    .is_some_and(|i| i.as_str() == "SettingChanged")
+                && header.path().is_some_and(|p| p.as_str() == PATH)
+        }
+        Err(_) => true,
+    }))
+}
+
+/// The portal's changes to `key` of `namespace`. The sender is the
+/// portal's well-known name, which the bus matches against its owner.
+fn changed(namespace: &'static str, key: &'static str) -> zbus::Result<zbus::MatchRule<'static>> {
+    Ok(zbus::MatchRule::builder()
         .msg_type(zbus::message::Type::Signal)
         .sender(PORTAL)?
         .path(PATH)?
         .interface(SETTINGS)?
         .member("SettingChanged")?
-        .build();
-    MessageIterator::for_match_rule(rule, bus, Some(64))
+        .arg(0, namespace)?
+        .arg(1, key)?
+        .build())
 }
 
 type All = HashMap<String, HashMap<String, OwnedValue>>;
@@ -174,7 +236,7 @@ mod tests {
     use zbus::zvariant::{OwnedValue, Value};
 
     use super::{PATH, PORTAL, SETTINGS, setting, watch_with};
-    use crate::test_bus::Bus;
+    use crate::test_bus::{Bus, within};
 
     /// A settings portal with GNOME's animations turned off.
     struct Portal;
@@ -275,5 +337,93 @@ mod tests {
         );
         assert_eq!(setting(&Value::from((1u32, 2u32, 3u32))), None);
         assert_eq!(setting(&Value::from((0.5f64, 0.5f64))), None);
+    }
+
+    /// The namespace and key a `SettingChanged` says.
+    fn said(message: &zbus::Message) -> (String, String) {
+        let (namespace, key, _): (String, String, OwnedValue) =
+            message.body().deserialize().expect("a change");
+        (namespace, key)
+    }
+
+    #[test]
+    fn the_bus_sends_the_changes_of_the_keys_read_and_nothing_else() {
+        within(Duration::from_secs(60), |step| {
+            let Some(bus) = Bus::start() else {
+                eprintln!("skipped: no dbus-daemon to start");
+                return;
+            };
+            step.at("serving the portal");
+            let portal = connection::Builder::address(bus.address.as_str())
+                .and_then(|b| b.name(PORTAL))
+                .and_then(connection::Builder::build)
+                .expect("the portal");
+            let listener = bus.connect();
+            // Everything the bus sends the listener, from before it asks.
+            let sent = zbus::blocking::MessageIterator::from(&listener);
+            step.at("asking for the changes");
+            let mut changes = super::changes(&listener).expect("the changes");
+
+            let say = |namespace: &str, key: &str| {
+                portal
+                    .emit_signal(
+                        None::<&str>,
+                        PATH,
+                        SETTINGS,
+                        "SettingChanged",
+                        &(namespace, key, Value::from(1u32)),
+                    )
+                    .expect("SettingChanged");
+            };
+            say("org.gnome.desktop.interface", "cursor-size");
+            say("org.gnome.desktop.background", "picture-uri");
+            say("org.gnome.desktop.interface", "gtk-theme");
+            step.at("another program's signal and name");
+            let other = bus.connect();
+            other
+                .emit_signal(
+                    None::<&str>,
+                    "/org/example",
+                    "org.example.Weather",
+                    "Changed",
+                    &(),
+                )
+                .expect("another signal");
+            other.request_name("org.example.Passed").expect("a name");
+            other.close().expect("another leaves");
+            say("org.freedesktop.appearance", "reduced-motion");
+
+            step.at("hearing the change");
+            let heard = changes.next().expect("a change").expect("a message");
+            assert_eq!(
+                said(&heard),
+                ("org.freedesktop.appearance".into(), "reduced-motion".into())
+            );
+            // The bus orders what it sends a connection, so what it sent
+            // before the change is all the rest it sent.
+            step.at("reading what the bus sent");
+            let mut signals = Vec::new();
+            for message in sent {
+                let message = message.expect("a message");
+                if message.message_type() != zbus::message::Type::Signal {
+                    continue;
+                }
+                let header = message.header();
+                let member = header.member().map(|m| m.to_string()).unwrap_or_default();
+                // The bus's welcome to the listener itself, its own name.
+                if member == "NameAcquired" {
+                    continue;
+                }
+                if member == "SettingChanged" && said(&message).1 == "reduced-motion" {
+                    break;
+                }
+                signals.push(format!("{:?}.{member}", header.interface()));
+            }
+            assert_eq!(
+                signals,
+                Vec::<String>::new(),
+                "the bus sent the listener more"
+            );
+        });
     }
 }

@@ -8,9 +8,15 @@
 // "plain" (no plate). Put it as a button's background, inside insets
 // that make the target 44 points; `progress` fills it from the leading
 // edge for a DelayButton.
+//
+// With Liquid Glass on (iOS 26; docs/research/liquid-glass.md §5) a
+// filled or tinted plate is a capsule of small glass instead, the filled
+// one prominent in the tint, the tinted one its 15 % wash over the
+// glass; a plain button stays bare, as glass is never put on content.
 import QtQuick
 import QtQuick.Templates as T
 import QtQuick.Controls.iOS.impl
+import Ljos.Controls.LiquidGlass
 
 Item {
     id: plate
@@ -23,6 +29,15 @@ Item {
     property real progress: 0
     readonly property bool held: control ? control.down : false
     readonly property bool usable: control ? control.enabled : true
+    // Liquid Glass, IOSStyle's unless the control passes its theme's.
+    property bool glass: IOSStyle.glass
+    property int glassLook: IOSStyle.glassLook
+    // A toolbar's item: on glass even when plain (§6).
+    property bool toolbarItem: false
+    // Its own glass, not its toolbar group's (a text or prominent item).
+    property bool ownGlass: false
+    readonly property bool glassy: glass && (kind !== "plain" || toolbarItem)
+    readonly property real shapeRadius: glassy ? height / 2 : cornerRadius
 
     implicitWidth: 64
     implicitHeight: IOSStyle.buttonHeight
@@ -37,8 +52,31 @@ Item {
         return "transparent"
     }
 
+    Glass {
+        anchors.fill: parent
+        visible: plate.glassy
+        size: LiquidGlass.small
+        schemeDark: IOSStyle.dark
+        highContrast: IOSStyle.highContrast
+        borders: IOSStyle.glassBorders
+        reducedMotion: IOSStyle.reducedMotion
+        glassLook: plate.glassLook
+        prominent: plate.kind === "filled" && plate.usable
+        tint: !plate.usable ? "transparent"
+            : plate.kind === "filled" ? plate.tint
+            : plate.kind === "tinted" ? IOSStyle.alpha(plate.tint, 0.15)
+            : "transparent"
+        own: plate.ownGlass
+        interactive: true
+        pressed: plate.held
+        pressX: plate.control ? plate.control.pressX - plate.x : width / 2
+        pressY: plate.control ? plate.control.pressY - plate.y : height / 2
+        radius: plate.shapeRadius
+    }
+
     Rectangle {
         anchors.fill: parent
+        visible: !plate.glassy
         radius: plate.cornerRadius
         color: plate.fillColor()
         Behavior on color {
@@ -60,14 +98,14 @@ Item {
             x: plate.control && plate.control.mirrored ? -(plate.width - parent.width) : 0
             width: plate.width
             height: plate.height
-            radius: plate.cornerRadius
+            radius: plate.shapeRadius
             color: plate.usable ? (plate.held ? IOSStyle.pressed(plate.tint) : plate.tint)
                                 : IOSStyle.tertiarySystemFill
         }
     }
 
     FocusRing {
-        cornerRadius: plate.cornerRadius
+        cornerRadius: plate.shapeRadius
         tint: plate.tint
         shown: plate.control ? plate.control.visualFocus : false
     }

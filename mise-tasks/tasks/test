@@ -528,6 +528,8 @@ files=($glob)
 n=0
 [ ${#files[@]} -eq 0 ] || n=$(cat "${files[@]}" | grep -c 'Scenario:' || true)
 echo "ledger: $n scenarios"
+# As the real ledger says how many it started, for features/run to check.
+[ -z "${LJOS_BDD_RAN_FILE:-}" ] || echo "$n" >"$LJOS_BDD_RAN_FILE"
 [ "$n" -gt 0 ]
 SH
 chmod +x "$real/ledger"
@@ -570,6 +572,143 @@ elif [ "$out" = "features:run: --input $suite/missing is no file or directory" ]
   ok "features:run --input of a missing path fails, saying so in one line"
 else
   bad "features:run --input of a missing path failed, but not with the one line" "$out"
+fi
+
+# --- features:desktop fails when its sandbox cannot start --------------------------
+
+# A PATH without sway, so the sandbox cannot start on any machine, and a
+# target of this test's own, so its sandbox home is not that of a features
+# run beside it. Only a directory that has a sway is replaced, by links to
+# all else in it: the rest of PATH (mise's shims, say) stays as it is.
+# features:run skips the @desktop scenarios then; features:desktop
+# (LJOS_FEATURES_DESKTOP_REQUIRED=1) exists to run them, so it fails before
+# the ledger starts, saying why.
+nosway=
+i=0
+IFS=: read -r -a path_dirs <<<"$PATH"
+for d in ${path_dirs[@]+"${path_dirs[@]}"}; do
+  if [ -e "$d/sway" ]; then
+    i=$((i + 1))
+    copy="$real/nosway/$i"
+    mkdir -p "$copy"
+    for p in "$d"/*; do
+      [ "${p##*/}" = sway ] || ln -s "$p" "$copy/${p##*/}"
+    done
+    d="$copy"
+  fi
+  nosway="${nosway:+$nosway:}$d"
+done
+mkdir -p "$real/desktop/part"
+printf 'Feature: desktop\n  @desktop\n  Scenario: one\n    Given a step\n' >"$real/desktop/part/desktop.feature"
+desktop_run() {
+  PATH="$nosway" CARGO_TARGET_DIR="$real/desktop-target" LJOS_BDD_FEATURES_BIN="$real/ledger" \
+    bash mise-tasks/features/run --input "$real/desktop" 2>&1
+}
+if PATH="$nosway" command -v sway >/dev/null; then
+  bad "the PATH without sway still has a sway" "$(PATH="$nosway" command -v sway)"
+elif out="$(LJOS_FEATURES_DESKTOP_REQUIRED=1 desktop_run)"; then
+  bad "features:desktop passed with no sandbox to run its scenarios in" "$out"
+elif case "$out" in *"ledger:"*) true ;; *) false ;; esac; then
+  bad "features:desktop with no sandbox failed, but only after the ledger ran" "$out"
+elif case "$out" in *"features: the @desktop scenarios cannot run, as the desktop sandbox did not start: "?*) true ;; *) false ;; esac; then
+  ok "features:desktop with no sandbox fails before the ledger, saying why"
+else
+  bad "features:desktop with no sandbox failed, but not saying why" "$out"
+fi
+if out="$(LJOS_FEATURES_DESKTOP_REQUIRED=0 desktop_run)"; then
+  case "$out" in
+    *"ledger: 1 scenarios"*) ok "features:run with no sandbox still runs the ledger, which skips the @desktop scenarios" ;;
+    *) bad "features:run with no sandbox passed, but not through the ledger" "$out" ;;
+  esac
+else
+  bad "features:run with no sandbox failed rather than skipping the @desktop scenarios" "$out"
+fi
+
+# --- features:desktop fails when it runs no @desktop scenario ----------------------
+
+# A sandbox that starts (a stand-in for scripts/cua-sandbox.sh) and a ledger
+# that reports the count RAN gives it, as the real one writes the scenarios
+# it started to LJOS_BDD_RAN_FILE: a filter that keeps none (every @desktop
+# scenario @backlog, say) must fail the run, naming what was asked for.
+cat >"$real/sandbox" <<'SH'
+#!/usr/bin/env bash
+exit 0
+SH
+cat >"$real/ran-ledger" <<'SH'
+#!/usr/bin/env bash
+echo "ledger: ran ${RAN-}"
+[ -z "${LJOS_BDD_RAN_FILE:-}" ] || [ -z "${RAN+set}" ] || echo "$RAN" >"$LJOS_BDD_RAN_FILE"
+SH
+chmod +x "$real/sandbox" "$real/ran-ledger"
+mkdir -p "$real/no-desktop/part"
+printf 'Feature: plain\n  Scenario: one\n    Given a step\n' >"$real/no-desktop/part/plain.feature"
+required_run() {
+  CARGO_TARGET_DIR="$real/desktop-target" LJOS_FEATURES_SANDBOX="$real/sandbox" LJOS_BIN="$real/sandbox" \
+    LJOS_BDD_FEATURES_BIN="$real/ran-ledger" LJOS_FEATURES_DESKTOP_REQUIRED=1 \
+    bash mise-tasks/features/run "$@" 2>&1
+}
+if out="$(RAN=0 required_run --input "$real/desktop" -t @desktop)"; then
+  bad "features:desktop passed when its filters kept no @desktop scenario" "$out"
+else
+  case "$out" in
+    *"ledger: ran 0"*"features: no @desktop scenario of $real/desktop -t @desktop ran: the tag and name filters kept none"*)
+      ok "features:desktop fails when its filters keep no @desktop scenario, naming what was asked for" ;;
+    *) bad "features:desktop failed when its filters kept no @desktop scenario, but not naming what was asked for" "$out" ;;
+  esac
+fi
+if out="$(RAN=1 required_run --input "$real/desktop" -t @desktop)"; then
+  ok "features:desktop passes when a @desktop scenario ran"
+else
+  bad "features:desktop failed though a @desktop scenario ran" "$out"
+fi
+if out="$(required_run --input "$real/desktop" -t @desktop)"; then
+  bad "features:desktop passed though the ledger did not say how many scenarios it ran" "$out"
+else
+  case "$out" in
+    *"features: the ledger did not say how many scenarios of $real/desktop -t @desktop it ran"*)
+      ok "features:desktop fails when the ledger does not say how many scenarios it ran" ;;
+    *) bad "features:desktop failed when the ledger did not say how many scenarios it ran, but not saying so" "$out" ;;
+  esac
+fi
+if out="$(RAN=1 required_run --input "$real/no-desktop" -t @desktop)"; then
+  bad "features:desktop passed on files with no @desktop scenario" "$out"
+elif case "$out" in *"ledger:"*) true ;; *) false ;; esac; then
+  bad "features:desktop on files with no @desktop scenario failed, but only after the ledger ran" "$out"
+elif case "$out" in *"features: no file of $real/no-desktop -t @desktop has a @desktop scenario, so there is nothing to run"*) true ;; *) false ;; esac; then
+  ok "features:desktop on files with no @desktop scenario fails before the ledger, naming them"
+else
+  bad "features:desktop on files with no @desktop scenario failed, but not naming them" "$out"
+fi
+# The whole ledger, unfiltered, always has a scenario to run, so a count of
+# none there means the ledger stopped counting: CI's `mise run features`
+# fails then, which checks the real ledger's count. The sets the whole ledger
+# lays out before it starts are named as made, so none is built here.
+ledger_run() {
+  CARGO_TARGET_DIR="$real/desktop-target" LJOS_FEATURES_SANDBOX="$real/sandbox" LJOS_BIN="$real/sandbox" \
+    LJOS_DYLIB_SET="$real/sandbox" LJOS_DYLIB_PROGRAMS="$real/sandbox" \
+    LJOS_BDD_FEATURES_BIN="$real/ran-ledger" bash mise-tasks/features/run "$@" 2>&1
+}
+if out="$(RAN=0 ledger_run)"; then
+  bad "features:run passed though the whole ledger ran no scenario" "$out"
+else
+  case "$out" in
+    *"features: the whole ledger ran no scenario, by its own count"*)
+      ok "features:run fails when the whole ledger runs no scenario, saying so" ;;
+    *) bad "features:run failed when the whole ledger ran no scenario, but not saying so" "$out" ;;
+  esac
+fi
+if out="$(RAN=3 ledger_run)"; then
+  case "$out" in
+    *"features: the ledger ran 3 scenarios of features/"*) ok "features:run says how many scenarios the whole ledger ran" ;;
+    *) bad "features:run passed on the whole ledger, but not saying how many scenarios ran" "$out" ;;
+  esac
+else
+  bad "features:run failed though the whole ledger ran its scenarios" "$out"
+fi
+if out="$(RAN=0 ledger_run --input "$real/desktop" -t @desktop)"; then
+  ok "features:run passes when its filters keep no scenario of the paths it was given"
+else
+  bad "features:run failed when its filters kept no scenario of the paths it was given" "$out"
 fi
 
 # --- Where builds go -------------------------------------------------------------

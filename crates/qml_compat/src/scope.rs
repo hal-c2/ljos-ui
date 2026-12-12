@@ -90,6 +90,10 @@ pub(crate) struct Scope<'s> {
     /// What the roots of the files beside it that the file's types are
     /// built on declare, as far as [`ty`](Self::ty) has followed them.
     beside: RefCell<Vec<String>>,
+    /// The names, and where each was read, that only `Ljos.Core` has
+    /// among Ljós's modules, read before the lowered file was known to
+    /// import it: once it is, each is looked up again.
+    core_waits: RefCell<Vec<(String, usize)>>,
 }
 
 fn no(cause: impl Into<Cause>, at: usize) -> Kept {
@@ -116,6 +120,7 @@ impl<'s> Scope<'s> {
             qualifiers: Vec::new(),
             under: Vec::new(),
             beside: RefCell::default(),
+            core_waits: RefCell::default(),
         }
     }
 
@@ -132,6 +137,13 @@ impl<'s> Scope<'s> {
             .iter()
             .filter_map(|import| import.alias.as_ref().map(|alias| alias.name.to_string()))
             .collect();
+        // A module of Qt's Ljós's API has nothing of (QtQuick3D), first
+        // met: it keeps the file only where there is something to lower
+        // beside it. A file in Ljós's API that imports it too compiles as a
+        // `.ljos` file with the import as written (`ljos-qt-import`), so it
+        // is renamed, not kept (#1006).
+        let mut no_api: Option<Kept> = None;
+        let mut imports_ljos = false;
         for import in imports {
             let at = import.span.start as usize;
             let name = match &import.source {
@@ -150,6 +162,7 @@ impl<'s> Scope<'s> {
                 }
             };
             let uri = name.to_string();
+            imports_ljos |= uri == "Ljos" || uri.starts_with("Ljos.");
             let row = modules::row(&uri).filter(|row| {
                 import.alias.is_none() || row.under_name == modules::UnderName::Drops
             });
@@ -235,13 +248,25 @@ impl<'s> Scope<'s> {
                         // (docs/DIALECT.md).
                         let uri = other.to_owned();
                         let cause = match modules::missing(other) {
-                            Some(missing) => Cause::NoLjosApi { uri, missing },
-                            None => Cause::ModuleNotLowered { uri },
+                            Some(missing) => {
+                                no_api.get_or_insert(no(Cause::NoLjosApi { uri, missing }, at));
+                                continue;
+                            }
+                            None if modules::is_toolkit_s(other) => Cause::ModuleNotLowered { uri },
+                            // Its names may be any type's, a Qt type's
+                            // among them, so the file waits for what
+                            // describes them rather than guess.
+                            None => Cause::ProgramModule { uri },
                         };
                         return Err(no(cause, at));
                     }
                 },
             }
+        }
+        if let Some(kept) = no_api
+            && (!qt_imports.is_empty() || !imports_ljos)
+        {
+            return Err(kept);
         }
         self.modules.share_lines();
         Ok(qt_imports)
@@ -439,7 +464,7 @@ impl<'s> Scope<'s> {
             // A Ljós module whose line comes after the program's import
             // is found first in the lowered file; the line may be that
             // import, the file's own of the Ljós module.
-            if let Some((module, line)) = self.ljos_module_with(name)
+            if let Some((module, line)) = self.ljos_module_with(name, at)
                 && !matches!(line, Some(line) if native_at >= line)
             {
                 return Err(no(
@@ -462,7 +487,7 @@ impl<'s> Scope<'s> {
         // project after the line the Ljós module takes is found before it.
         if depth == 0
             && !inline
-            && let Some((module, line)) = self.ljos_module_with(name)
+            && let Some((module, line)) = self.ljos_module_with(name, at)
             && !matches!((&imported, line), (Some((at, _)), Some(line)) if *at > line)
         {
             let is =
@@ -604,6 +629,16 @@ impl<'s> Scope<'s> {
             })
     }
 
+    /// The module of the program's own the file takes the type `name`
+    /// from, the last import that has it, with that type.
+    pub(crate) fn native_module(&self, name: &str) -> Option<(&str, Native)> {
+        let (at, ty) = self.native_type(name)?;
+        match &self.imports[at] {
+            Import::Native(uri) => Some((uri, ty)),
+            _ => None,
+        }
+    }
+
     /// What Ljós calls the type `name`, where that is Qt's and Ljós calls
     /// it otherwise: a type of the same name imported after QtQuick is
     /// not Qt's, and keeps its name.
@@ -709,6 +744,44 @@ impl<'s> Scope<'s> {
         names
     }
 
+    /// The type of Qt's the type `name` of a file of the project is built
+    /// on, followed through files kept in Qt's QML as through lowered
+    /// ones: the toolkit type a program's type at the end is built on.
+    /// `None` where the pass cannot follow it.
+    pub(crate) fn kept_base(&self, name: &str) -> Option<&'static Type> {
+        let (mut root, mut home) = self.local_root_home(name)?;
+        let mut name = name.to_owned();
+        for depth in 1..16 {
+            if root.type_name == name {
+                return None;
+            }
+            let base = match home {
+                // An inline component's root is written with this file's
+                // names.
+                Home::Here => match self.ty(&root.type_name, 0, depth).ok()? {
+                    Ty::Exact(ty) | Ty::Derived(ty) => return Some(ty),
+                    Ty::Native(ty, _) => return self.toolkit_base(ty),
+                    Ty::Kept => {
+                        let (next, next_home) = self.local_root_home(&root.type_name)?;
+                        Base::File(next, next_home)
+                    }
+                    _ => return None,
+                },
+                ref home => self.step_in(home, &root, &root.type_name),
+            };
+            match base {
+                Base::Qt(_, ty) => return Some(ty),
+                Base::Native(ty) => return self.toolkit_base(ty),
+                Base::File(next, next_home) => {
+                    name = std::mem::replace(&mut root, next).type_name;
+                    home = next_home;
+                }
+                Base::AsWritten(_) | Base::Stop => return None,
+            }
+        }
+        None
+    }
+
     /// What [`local_root`](Self::local_root) finds, with where its file
     /// is: the names its root is written with are that file's.
     pub(crate) fn local_root_home(&self, name: &str) -> Option<(Root, Home)> {
@@ -798,9 +871,39 @@ impl<'s> Scope<'s> {
     /// imports of the line it takes. A Qt file finds such a name among the
     /// files beside it, but an import is found before those, so the lowered
     /// file would make Ljós's type instead.
-    pub(crate) fn ljos_module_with(&self, name: &str) -> Option<(&'static str, Option<usize>)> {
-        let ljos = self.modules.ljos_with(name)?;
+    pub(crate) fn ljos_module_with(
+        &self,
+        name: &str,
+        at: usize,
+    ) -> Option<(&'static str, Option<usize>)> {
+        let (ljos, waits) = self.modules.ljos_with(name, |ljos| self.imports_ljos(ljos));
+        if waits {
+            let mut waiting = self.core_waits.borrow_mut();
+            if !waiting.iter().any(|(n, a)| n == name && *a == at) {
+                waiting.push((name.to_owned(), at));
+            }
+        }
+        let ljos = ljos?;
         Some((ljos.uri(), self.ljos_line(ljos)))
+    }
+
+    /// Looks again, once the file is all read, at each name read before it
+    /// was known that the lowered file imports `Ljos.Core`, which alone of
+    /// Ljós's modules has it: `Clock { }` read before a `Timer { }`, or in
+    /// a file whose `Qt.darker(…)` brings Core in as it settles.
+    pub(crate) fn core_waits(&self) -> Result<(), Kept> {
+        if !self.modules.imports_core(|ljos| self.imports_ljos(ljos)) {
+            return Ok(());
+        }
+        let waiting = self.core_waits.take();
+        // A second look says the file names what it finds, which it does
+        // already.
+        let named = self.modules.named_so_far();
+        let found = waiting
+            .iter()
+            .try_for_each(|(name, at)| self.ty(name, *at, 0).map(|_| ()));
+        self.modules.restore(named);
+        found
     }
 
     /// Whether the type `name` is the project's, imported as the
@@ -875,9 +978,12 @@ pub(crate) enum Base {
 
 /// The modules of Qt's whose types say how an object is placed and sized,
 /// in the order a name is looked up in them.
-pub(crate) const PLACED: [Qt; 5] = [
+/// Material's by name come before the controls': a file that imports both
+/// imports the style it names after the module that chooses one.
+pub(crate) const PLACED: [Qt; 6] = [
     Qt::Quick,
     Qt::Layouts,
+    Qt::Material,
     Qt::Controls,
     Qt::Shapes,
     Qt::Dialogs,

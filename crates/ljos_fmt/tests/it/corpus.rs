@@ -1,18 +1,23 @@
-//! The proof the formatter is held to: every `.qml` file of the repository
-//! that parses is the same document after formatting, and formatting it
-//! again changes nothing. Nothing is written: the files are only read.
+//! The proof the formatter is held to: every `.qml` and `.ljos` file and
+//! every typed module of the repository that parses is the same document
+//! after formatting, and formatting it again changes nothing. Nothing is
+//! written: the files are only read.
 
 use std::path::{Path, PathBuf};
 
-fn qml_below(dir: &Path, out: &mut Vec<PathBuf>) {
+use ljos_fmt::Kind;
+
+fn files_below(dir: &Path, kinds: &[Kind], out: &mut Vec<PathBuf>) {
     let Ok(read) = std::fs::read_dir(dir) else {
         return;
     };
     for entry in read.flatten() {
         let path = entry.path();
         match entry.file_type() {
-            Ok(t) if t.is_dir() && entry.file_name() != "target" => qml_below(&path, out),
-            Ok(t) if t.is_file() && path.extension().is_some_and(|e| e == "qml") => out.push(path),
+            Ok(t) if t.is_dir() && entry.file_name() != "target" => files_below(&path, kinds, out),
+            Ok(t) if t.is_file() && Kind::of_path(&path).is_some_and(|k| kinds.contains(&k)) => {
+                out.push(path);
+            }
             _ => {}
         }
     }
@@ -33,12 +38,14 @@ struct Tally {
     refused: usize,
 }
 
-fn prove(dir: &str) -> Tally {
-    let root = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../..")
-        .join(dir);
+fn prove(dirs: &[&str], kinds: &[Kind]) -> Tally {
     let mut files = Vec::new();
-    qml_below(&root, &mut files);
+    for dir in dirs {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../..")
+            .join(dir);
+        files_below(&root, kinds, &mut files);
+    }
     files.sort();
     let mut tally = Tally {
         files: files.len(),
@@ -50,7 +57,8 @@ fn prove(dir: &str) -> Tally {
         let Ok(source) = std::fs::read_to_string(path) else {
             continue;
         };
-        let formatted = match ljos_fmt::format(&source) {
+        let kind = Kind::of_path(path).expect("only files of a kind are walked");
+        let formatted = match ljos_fmt::format_as(kind, &source) {
             Ok(text) => text,
             Err(ljos_fmt::Error::Syntax(_)) => {
                 tally.refused += 1;
@@ -62,13 +70,16 @@ fn prove(dir: &str) -> Tally {
             }
         };
         tally.formatted += 1;
-        if let Err(e) = ljos_fmt::same_tree(&source, &formatted) {
+        // A module was compared tree to tree by `format_as` itself.
+        if kind != Kind::Module
+            && let Err(e) = ljos_fmt::same_tree(&source, &formatted)
+        {
             faults.push(format!("{}: not the same tree: {e}", path.display()));
         }
         if ink(&source) != ink(&formatted) {
             faults.push(format!("{}: a character came or went", path.display()));
         }
-        match ljos_fmt::format(&formatted) {
+        match ljos_fmt::format_as(kind, &formatted) {
             Ok(again) if again == formatted => {}
             Ok(_) => faults.push(format!("{}: not idempotent", path.display())),
             Err(e) => faults.push(format!("{}: second pass: {e}", path.display())),
@@ -88,7 +99,7 @@ fn prove(dir: &str) -> Tally {
 
 #[test]
 fn every_qml_file_of_the_crates_survives_formatting() {
-    let tally = prove("crates");
+    let tally = prove(&["crates"], &[Kind::Qml]);
     assert!(
         tally.formatted >= 40,
         "only {} of {} files",
@@ -114,7 +125,7 @@ fn every_qml_file_of_the_qtdoc_corpus_survives_formatting() {
         eprintln!("corpus/qtdoc is not there; skipped");
         return;
     }
-    let tally = prove("corpus/qtdoc");
+    let tally = prove(&["corpus/qtdoc"], &[Kind::Qml]);
     assert!(
         tally.formatted >= 400,
         "only {} of {} files",
@@ -125,6 +136,27 @@ fn every_qml_file_of_the_qtdoc_corpus_survives_formatting() {
     // does not have yet, and those are refused, not mangled.
     assert!(
         tally.refused * 20 <= tally.files,
+        "{} of {} refused",
+        tally.refused,
+        tally.files
+    );
+}
+
+#[test]
+fn every_ljos_file_and_module_of_the_repository_survives_formatting() {
+    let tally = prove(
+        &["crates", "examples", "bench", "tools", "features"],
+        &[Kind::Ljos, Kind::Module],
+    );
+    assert!(
+        tally.formatted >= 400,
+        "only {} of {} files",
+        tally.formatted,
+        tally.files
+    );
+    // Fixtures of other tests are broken on purpose; those are refused.
+    assert!(
+        tally.refused * 10 <= tally.files,
         "{} of {} refused",
         tally.refused,
         tally.files

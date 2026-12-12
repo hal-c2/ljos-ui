@@ -1379,6 +1379,34 @@ impl MetaBuilder {
         self
     }
 
+    /// Says that an object property a base declares holds `class` here,
+    /// a narrower one than the base says: every `Accelerometer`'s
+    /// `reading` is an `AccelerometerReading`, though a `Sensor`'s is any
+    /// `SensorReading`.
+    ///
+    /// # Panics
+    ///
+    /// If no base declares an object property `name`.
+    #[inline(never)]
+    pub fn object_inherited(mut self, name: &str, class: &str) -> Self {
+        let type_name = self.meta.name.clone();
+        // Only what a base declares: an own property of the name is this
+        // type's to declare, not to narrow.
+        let inherited = self.meta.property_offset as usize;
+        let found = self.meta.properties[..inherited]
+            .iter_mut()
+            .rev()
+            .find(|p| p.name == name)
+            .map(Arc::make_mut);
+        match found {
+            Some(p) if matches!(p.ty, TypeTag::Object(_)) => {
+                p.ty = TypeTag::Object(Some(Atom::intern(class)));
+            }
+            _ => panic!("{type_name}: no base declares an object property `{name}` to narrow"),
+        }
+        self
+    }
+
     /// Says where the list property just added keeps its items.
     #[inline(never)]
     pub fn list_field(mut self, f: ListField) -> Self {

@@ -17,6 +17,7 @@ T.ToolButton {
 
     property string iconName: ""
     readonly property color ink: !enabled ? MacOSTheme.disabledControlText
+                                 : MacOSTheme.glass && highlighted ? MacOSTheme.accentText
                                  : checked ? MacOSTheme.accent
                                  : MacOSTheme.secondaryLabel
 
@@ -26,8 +27,18 @@ T.ToolButton {
                              implicitContentHeight + topPadding + bottomPadding)
 
     padding: MacOSTheme.spacingSmall
-    leftPadding: MacOSTheme.spacing
-    rightPadding: MacOSTheme.spacing
+    // With Liquid Glass on, a toolbar item with text is a glass button: its
+    // own glass draws its edge `glassOutset` past the box, as a Button's
+    // does, and its text is a glass button's padding from that edge, 12 at
+    // the regular size (measured on macOS 27: Back, Forward and Share 24
+    // high, their boxes 8 apart and their glass 7). An icon item shares its
+    // toolbar's glass and keeps to its box.
+    readonly property bool ownGlass: highlighted
+                                     || (text.length > 0
+                                         && (display !== T.AbstractButton.IconOnly || iconName.length === 0))
+    readonly property real glassOutset: MacOSTheme.glass && ownGlass ? MacOSTheme.metrics.buttonOutset : 0
+    leftPadding: MacOSTheme.glass && text.length > 0 ? MacOSTheme.metrics.buttonPadding - glassOutset : MacOSTheme.spacing
+    rightPadding: MacOSTheme.glass && text.length > 0 ? MacOSTheme.metrics.buttonPadding - glassOutset : MacOSTheme.spacing
     spacing: MacOSTheme.spacingSmall + 2
     hoverEnabled: true
     font.pixelSize: MacOSTheme.fontSize
@@ -76,7 +87,9 @@ T.ToolButton {
                 display: parent.glyphShown ? T.AbstractButton.TextOnly : control.display
                 text: control.text
                 font: control.font
-                color: control.enabled ? MacOSTheme.label : MacOSTheme.disabledControlText
+                color: !control.enabled ? MacOSTheme.disabledControlText
+                     : MacOSTheme.glass && control.highlighted ? MacOSTheme.accentText
+                     : MacOSTheme.label
             }
         }
     }
@@ -90,15 +103,24 @@ T.ToolButton {
                 anchors.fill: parent
                 radius: MacOSTheme.metrics.buttonRadius
                 color: MacOSTheme.quaternaryLabel
-                visible: control.hovered || control.checked || control.highlighted
-                         || control.down
+                visible: (control.hovered || control.checked || control.highlighted
+                          || control.down) && !MacOSTheme.glass
             }
+            // DECISION: with Liquid Glass on, a toolbar item is always on
+            // glass (docs/research/liquid-glass.md §6): icon items share
+            // their toolbar's, an item with text has its own, as does a
+            // highlighted (prominent) one, tinted with the accent.
             Bezel {
                 anchors.fill: parent
                 look: MacOSTheme
                 radius: MacOSTheme.metrics.buttonRadius
                 down: control.down
-                borderless: true
+                borderless: !MacOSTheme.glass
+                filled: MacOSTheme.glass && control.highlighted
+                outset: control.glassOutset
+                ownGlass: control.ownGlass
+                pressX: control.pressX
+                pressY: control.pressY
                 hovered: control.hovered
                 focusShown: control.visualFocus
             }

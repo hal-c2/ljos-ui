@@ -206,11 +206,22 @@ pub enum SystemSetting {
     FontScale(f64),
     /// Whether an assistive technology reads the application.
     ScreenReader(bool),
+    /// Solid backgrounds in place of translucent ones.
+    ReducedTransparency(bool),
+    DifferentiateWithoutColor(bool),
+    /// Shapes around controls (iOS's Show Borders).
+    ShowBorders(bool),
+    /// Whether the platform itself draws Liquid Glass.
+    LiquidGlass(bool),
+    /// Clear or Tinted: the slider at its end.
+    GlassLook(ljos_a11y::GlassLook),
+    /// Where the Liquid Glass slider stands, from 0 (Clear) to 1 (Tinted).
+    GlassTint(f64),
+    /// The accent colour the user picked, or none.
+    Accent(Option<ljos_a11y::Accent>),
     /// How far, in pixels, a pointer goes before a press is a drag: what a
     /// platform such as Android says its touch slop is.
     DragDistance(i32),
-    /// The accent colour the user picked, or none.
-    Accent(Option<ljos_a11y::Accent>),
 }
 
 /// A step of a drag that comes from another application.
@@ -296,6 +307,13 @@ pub trait Backend: fmt::Debug {
 
     /// Let `ms` of application time pass (virtual on Ljós, real on Qt).
     fn advance(&mut self, ms: u64) -> Result<()>;
+
+    /// Whether each question runs everything since `load` again, as Qt's
+    /// recorder does in a fresh `qml6`: a question then costs all the time
+    /// waited before it, and a step that looks often should look less often.
+    fn replays(&self) -> bool {
+        false
+    }
 
     /// Click the control with this accessible role and name, as a hand
     /// would: in its middle, with the pointer moved there first.
@@ -683,6 +701,16 @@ pub trait Device: Backend {
         ))
     }
 
+    /// The phone sends the application's package the broadcast `action`,
+    /// as another application or the system would; it returns once the
+    /// application's receivers have had it.
+    fn broadcast(&mut self, action: &str) -> Result<()> {
+        let _ = action;
+        Err(BackendError::NotImplemented(
+            "broadcasts to the application",
+        ))
+    }
+
     /// Whether the system keeps the application's permission to the
     /// document or folder `url` of a provider for as long as the
     /// application is installed, past its restarts.
@@ -753,6 +781,13 @@ pub trait Input: Backend {
     /// Type `text` on the keyboard, one key press per character.
     fn type_text(&mut self, _text: &str) -> Result<()> {
         Err(BackendError::NotImplemented("typing text"))
+    }
+
+    /// The keys of `chord` pressed and let go, typing `text`: a character
+    /// a layout composes with modifiers, as AltGr+Q types `@` on an
+    /// Icelandic keyboard, which some systems report as Ctrl+Alt.
+    fn type_chord(&mut self, _chord: &str, _text: &str) -> Result<()> {
+        Err(BackendError::NotImplemented("a chord that types"))
     }
 
     /// A click of `button` at one place: down and up, with nothing between.
@@ -884,6 +919,12 @@ pub trait Files: Backend {
         Err(BackendError::NotImplemented("the user's home directory"))
     }
 
+    /// A folder of the system's at `at`, outside the user's home, holding
+    /// a copy of the runner's folder `from` (a fixture under `features/`).
+    fn system_folder(&mut self, _at: &str, _from: &std::path::Path) -> Result<()> {
+        Err(BackendError::NotImplemented("the system's own folders"))
+    }
+
     /// What the text file beside the QML files holds, once everything the
     /// application wrote has reached it; `None` when there is no file.
     fn read_text_file(&mut self, _name: &str) -> Result<Option<String>> {
@@ -940,6 +981,15 @@ pub trait Environment: Backend {
         Err(BackendError::NotImplemented("a controls variable"))
     }
 
+    /// The program starts with the variable `name` set to `value`, as its
+    /// environment had it: one of the directories it finds its files by
+    /// (`XDG_DATA_DIRS`). A path in it is one of the scenario's system.
+    fn environment_variable(&mut self, _name: &str, _value: &str) -> Result<()> {
+        Err(BackendError::NotImplemented(
+            "the application's environment",
+        ))
+    }
+
     /// The program starts with `QML_COMPAT_RESOLVE_URLS_ON_ASSIGNMENT` set
     /// to `value`.
     fn resolve_urls_on_assignment(&mut self, _value: &str) -> Result<()> {
@@ -984,6 +1034,12 @@ pub trait Environment: Backend {
     /// loaded, what it had at start.
     fn network(&mut self, _status: ljos_platform::NetworkStatus) -> Result<()> {
         Err(BackendError::NotImplemented("the system's network"))
+    }
+
+    /// The system says whether the application is shown, and in front:
+    /// `Qt.application.state`, and Ljos.Lifecycle with it.
+    fn application_state(&mut self, _state: ljos_controls::ApplicationState) -> Result<()> {
+        Err(BackendError::NotImplemented("the application's state"))
     }
 
     /// A host sets the application palette's link colour, which QML cannot
@@ -1164,6 +1220,14 @@ pub trait Platform: Backend {
     fn no_external_drops(&mut self) -> Result<()> {
         Err(BackendError::NotImplemented(
             "a window system without drops from outside",
+        ))
+    }
+
+    /// The window system draws a blur behind a window when asked
+    /// (`blur`), and its own glass (`glass`), as its host says.
+    fn backdrop_support(&mut self, _blur: bool, _glass: bool) -> Result<()> {
+        Err(BackendError::NotImplemented(
+            "saying which backdrops the window system draws",
         ))
     }
 
@@ -2048,6 +2112,33 @@ pub trait Probes: Backend {
         })
     }
 
+    /// Each call the application made on the session bus since it
+    /// started, and when it was answered. Only a bus the scenario watches
+    /// can say.
+    fn bus_asked(&mut self) -> Result<Vec<crate::wake_cause::Asked>> {
+        Err(BackendError::Unsupported {
+            backend: self.name(),
+            what: "watching the session bus",
+        })
+    }
+
+    /// What the accessibility bus (AT-SPI) sent the application since
+    /// [`Probes::count_wakes`]. Only a bus the scenario watches can say.
+    fn a11y_bus_sent(&mut self) -> Result<Vec<crate::wake_cause::Sent>> {
+        Err(BackendError::Unsupported {
+            backend: self.name(),
+            what: "watching the accessibility bus",
+        })
+    }
+
+    /// Why the threads that [`Probes::wakes_counted`] names woke, other
+    /// than those `skip` names, as far as can be told from outside the
+    /// application. Asked only when a check failed.
+    fn wakes_explained(&mut self, skip: &dyn Fn(&str) -> bool) -> Result<String> {
+        let _ = skip;
+        Ok(String::new())
+    }
+
     /// The compositor puts the application's window where nobody can see
     /// it (`away`), or back where it was seen. Only a compositor the
     /// scenario runs can be told so.
@@ -2151,6 +2242,18 @@ pub trait Probes: Backend {
         })
     }
 
+    /// Has the application's inspector answer every call of `tool` from
+    /// now on without its `field`, as an older inspector's answer, or
+    /// another make's, may come: what reads it is to take the answer for
+    /// what it says. Every other call is answered as the application
+    /// answers it.
+    fn leave_out(&mut self, _tool: &str, _field: &str) -> Result<()> {
+        Err(BackendError::Unsupported {
+            backend: self.name(),
+            what: "answering in the application's place",
+        })
+    }
+
     /// Turns away every call made of the application's inspector from
     /// now until [`Probes::calls_answered_again`], as the inspector does
     /// when its second is full. The application is not to be asked
@@ -2233,6 +2336,16 @@ pub trait Probes: Backend {
         Err(BackendError::Unsupported {
             backend: self.name(),
             what: "running as a client of an X server",
+        })
+    }
+
+    /// Has the X server's compositing manager announce KDE's blur, as KDE's
+    /// does while its blur effect is on, or stop announcing it.
+    fn announce_kde_blur(&mut self, on: bool) -> Result<()> {
+        let _ = on;
+        Err(BackendError::Unsupported {
+            backend: self.name(),
+            what: "an X server's compositing manager",
         })
     }
 

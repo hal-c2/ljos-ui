@@ -42,6 +42,7 @@ mod inherit;
 mod label;
 pub mod ljos;
 pub mod ljos_style;
+pub mod material_scope;
 mod menu;
 mod menu_bar;
 mod page_indicator;
@@ -73,6 +74,7 @@ mod tumbler;
 mod util;
 mod value_controls;
 mod window;
+mod xdg_icons;
 
 use ljos_engine::{Engine, LjosType, MetaRef, Version};
 
@@ -124,12 +126,13 @@ pub use tooltip::{ToolTip, ToolTipAttached};
 pub use tumbler::{Tumbler, TumblerAttached};
 pub use util::CATEGORY;
 pub use window::{
-    Application, ApplicationState, ApplicationWindow, CloseEvent, FRAMELESS, KIND_MASK, Modality,
-    ResizeEdges, STAYS_ON_BOTTOM, STAYS_ON_TOP, Screen, ScreenAttached, ScreenInfo, ScreenSpec,
-    Window, WindowBackdrop, WindowContainer, WindowRequest, WindowShow, WindowSpec, WindowSystem,
-    application_reopened, device_pixel_ratio, quit_on_last_window_closed,
+    Application, ApplicationState, ApplicationWindow, BackdropSupport, CloseEvent, FRAMELESS,
+    KIND_MASK, Modality, ResizeEdges, STAYS_ON_BOTTOM, STAYS_ON_TOP, Screen, ScreenAttached,
+    ScreenInfo, ScreenSpec, Window, WindowBackdrop, WindowContainer, WindowRequest, WindowShow,
+    WindowSpec, WindowSystem, application_reopened, device_pixel_ratio, quit_on_last_window_closed,
     set_application_arguments, set_quit_on_last_window_closed,
 };
+pub use xdg_icons::{has_xdg_icon_theme, set_xdg_icon_theme, set_xdg_icon_theme_name};
 
 use style::{BASIC, FUSION, MACOS, MATERIAL, StyleLibrary, UNIVERSAL};
 pub use style::{BUILT_CONF, MaterialDefaults, set_material_defaults};

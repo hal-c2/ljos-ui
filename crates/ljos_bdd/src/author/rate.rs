@@ -164,27 +164,9 @@ impl Refusals {
             .again
             .take()
             .ok_or("the late call was passed on already")?;
-        let mut head = format!(
-            "{}\r\nHost: {app}\r\nConnection: close\r\n",
-            request.head.lines().next().unwrap_or_default()
-        );
-        for line in request.head.lines().skip(1) {
-            let name = line.split(':').next().unwrap_or_default();
-            if !name.eq_ignore_ascii_case("host") && !name.eq_ignore_ascii_case("connection") {
-                head += line;
-                head += "\r\n";
-            }
-        }
-        let mut stream = TcpStream::connect(app).map_err(|e| said(&e))?;
         let left = by.saturating_duration_since(Instant::now());
-        stream
-            .set_read_timeout(Some(left.max(Duration::from_millis(1))))
+        let answer = forwarded(&request, app, Some(left.max(Duration::from_millis(1))))
             .map_err(|e| said(&e))?;
-        stream
-            .write_all(&[head.as_bytes(), b"\r\n", &request.body].concat())
-            .map_err(|e| said(&e))?;
-        let mut answer = Vec::new();
-        stream.read_to_end(&mut answer).map_err(|e| said(&e))?;
         let text = String::from_utf8_lossy(&answer);
         if text.split_whitespace().nth(1) != Some("200")
             || !text.contains(r#""result":"#)
@@ -270,6 +252,172 @@ impl Late {
             }
         }
     }
+}
+
+/// A call made of the application's inspector itself, and its whole
+/// answer as it came.
+fn forwarded(
+    request: &Request,
+    app: SocketAddr,
+    wait: Option<Duration>,
+) -> std::io::Result<Vec<u8>> {
+    let mut head = format!(
+        "{}\r\nHost: {app}\r\nConnection: close\r\n",
+        request.head.lines().next().unwrap_or_default()
+    );
+    for line in request.head.lines().skip(1) {
+        let name = line.split(':').next().unwrap_or_default();
+        if !name.eq_ignore_ascii_case("host") && !name.eq_ignore_ascii_case("connection") {
+            head += line;
+            head += "\r\n";
+        }
+    }
+    let mut stream = TcpStream::connect(app)?;
+    stream.set_read_timeout(wait)?;
+    stream.write_all(&[head.as_bytes(), b"\r\n", &request.body].concat())?;
+    let mut answer = Vec::new();
+    stream.read_to_end(&mut answer)?;
+    Ok(answer)
+}
+
+/// Every call of one tool answered without one field, and every other
+/// call as the application answers it, for as long as this is held: the
+/// token file names a listener of the test's own, which passes each call
+/// on to the application's inspector. An older inspector, or another
+/// make's, may answer so; what reads the answer is seen to take it for
+/// what it says and no more. Let go of, the file names the inspector
+/// again.
+#[derive(Debug)]
+pub(crate) struct LeftOut {
+    token_file: PathBuf,
+    kept: String,
+    addr: SocketAddr,
+    stop: Arc<AtomicBool>,
+    answering: Option<JoinHandle<()>>,
+}
+
+impl LeftOut {
+    pub(crate) fn start(token_file: &Path, tool: &str, field: &str) -> Result<Self, String> {
+        let said = |e: &dyn std::fmt::Display| format!("{}: {e}", token_file.display());
+        let kept = std::fs::read_to_string(token_file).map_err(|e| said(&e))?;
+        let (app, _) = target(token_file)?;
+        let mut body: Value = serde_json::from_str(&kept).map_err(|e| said(&e))?;
+        let listener = TcpListener::bind(("127.0.0.1", 0)).map_err(|e| said(&e))?;
+        let addr = listener.local_addr().map_err(|e| said(&e))?;
+        body["url"] = format!("http://{addr}/mcp").into();
+        let stop = Arc::new(AtomicBool::new(false));
+        let stopped = Arc::clone(&stop);
+        let (tool, field) = (Arc::<str>::from(tool), Arc::<str>::from(field));
+        let answering = std::thread::spawn(move || {
+            for stream in listener.incoming() {
+                if stopped.load(Ordering::Relaxed) {
+                    break;
+                }
+                let Ok(stream) = stream else { continue };
+                let (tool, field) = (Arc::clone(&tool), Arc::clone(&field));
+                // A watch is answered when its wait is over: the calls
+                // made meanwhile are not to wait behind it.
+                std::thread::spawn(move || {
+                    // A caller that left has nothing to be told.
+                    let _ = pass_on_without(stream, app, &tool, &field);
+                });
+            }
+        });
+        let held = Self {
+            token_file: token_file.to_owned(),
+            kept,
+            addr,
+            stop,
+            answering: Some(answering),
+        };
+        replace(token_file, &body.to_string())?;
+        Ok(held)
+    }
+}
+
+impl Drop for LeftOut {
+    fn drop(&mut self) {
+        // The file is gone with a scenario's directory that went first.
+        let _ = replace(&self.token_file, &self.kept);
+        self.stop.store(true, Ordering::Relaxed);
+        // A connection is what wakes a listener that waits for one.
+        if TcpStream::connect(self.addr).is_ok()
+            && let Some(answering) = self.answering.take()
+        {
+            let _ = answering.join();
+        }
+    }
+}
+
+/// Passes one call on to the application, and its answer back, without
+/// `field` when the call was of `tool`.
+fn pass_on_without(
+    mut caller: TcpStream,
+    app: SocketAddr,
+    tool: &str,
+    field: &str,
+) -> std::io::Result<()> {
+    caller.set_read_timeout(Some(WINDOW))?;
+    let request = read_request(&mut caller)?;
+    let of_tool = serde_json::from_slice::<Value>(&request.body)
+        .is_ok_and(|body| body["params"]["name"] == tool);
+    let answer = forwarded(&request, app, None)?;
+    if !of_tool {
+        return caller.write_all(&answer);
+    }
+    caller.write_all(&without(&answer, field))
+}
+
+/// A tool's answer as the inspector sends it (JSON, whole, its length
+/// told) with `field` taken out of its structured result and of the
+/// text that repeats it. An answer that is not one is given as it came:
+/// the field is then still in it, and a scenario that looks for it gone
+/// fails on what it sees.
+fn without(answer: &[u8], field: &str) -> Vec<u8> {
+    let text = String::from_utf8_lossy(answer);
+    let Some((head, body)) = text.split_once("\r\n\r\n") else {
+        return answer.to_vec();
+    };
+    let Ok(mut body) = serde_json::from_str::<Value>(body) else {
+        return answer.to_vec();
+    };
+    // `get_mut`, not indexing: indexing a missing member inserts it, and
+    // an error, which has no result, would come back with a made-up one.
+    let Some(result) = body.get_mut("result").and_then(Value::as_object_mut) else {
+        return answer.to_vec();
+    };
+    if let Some(structured) = result
+        .get_mut("structuredContent")
+        .and_then(Value::as_object_mut)
+    {
+        structured.remove(field);
+    }
+    if let Some(content) = result.get_mut("content").and_then(Value::as_array_mut) {
+        for part in content {
+            let Some(said) = part["text"].as_str() else {
+                continue;
+            };
+            if let Ok(Value::Object(mut said)) = serde_json::from_str::<Value>(said) {
+                said.remove(field);
+                part["text"] = Value::Object(said).to_string().into();
+            }
+        }
+    }
+    let body = body.to_string();
+    let mut out = String::new();
+    for line in head.split("\r\n") {
+        let name = line.split(':').next().unwrap_or_default();
+        if !name.eq_ignore_ascii_case("content-length") && !name.eq_ignore_ascii_case("connection")
+        {
+            out += line;
+            out += "\r\n";
+        }
+    }
+    format!(
+        "{out}Connection: close\r\nContent-Length: {}\r\n\r\n{body}",
+        body.len()
+    )
+    .into_bytes()
 }
 
 #[derive(Debug)]
@@ -487,6 +635,46 @@ pub(super) fn stated(token_file: &Path) -> Result<Value, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_answer_without_a_result_is_passed_on_as_it_came() {
+        let error = r#"{"jsonrpc":"2.0","id":1,"error":{"code":-32602,"message":"no such tool"}}"#;
+        let answer = format!(
+            "HTTP/1.1 200 OK\r\ncontent-type: application/json\r\n\
+             content-length: {}\r\n\r\n{error}",
+            error.len()
+        );
+        assert_eq!(without(answer.as_bytes(), "runtime"), answer.as_bytes());
+    }
+
+    #[test]
+    fn the_field_is_taken_out_of_a_result_and_nothing_is_added_to_it() {
+        let said = r#"{"modules":[],"runtime":null}"#;
+        let body = serde_json::json!({
+            "jsonrpc": "2.0",
+            "id": 1,
+            "result": {"content": [{"type": "text", "text": said}]},
+        })
+        .to_string();
+        let answer = format!(
+            "HTTP/1.1 200 OK\r\ncontent-length: {}\r\n\r\n{body}",
+            body.len()
+        );
+        let out = String::from_utf8(without(answer.as_bytes(), "runtime")).unwrap();
+        let (head, body) = out.split_once("\r\n\r\n").unwrap();
+        assert!(
+            head.contains(&format!("Content-Length: {}", body.len())),
+            "{head}"
+        );
+        let body: Value = serde_json::from_str(body).unwrap();
+        let result = body["result"].as_object().unwrap();
+        assert!(!result.contains_key("structuredContent"), "{body}");
+        let text = result["content"][0]["text"].as_str().unwrap();
+        assert_eq!(
+            serde_json::from_str::<Value>(text).unwrap(),
+            serde_json::json!({"modules": []})
+        );
+    }
 
     #[test]
     fn held_calls_are_turned_away_until_released_and_the_old_address_after() {

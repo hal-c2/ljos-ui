@@ -24,6 +24,8 @@ ljos_i18n = { path = "../ljos_i18n", features = ["po"] }
 # `ljos design export` writes the files of Ljos.Design.
 ljos_design = { path = "../ljos_design" }
 ljos_design_qml = { path = "../ljos_design_qml" }
+# `ljos render`: the glass settings of the environment, as the shell reads them.
+ljos_a11y = { path = "../ljos_a11y" }
 ljos_engine = { path = "../ljos_engine" }
 # `ljos run`: the desktop shell, with the dev loop (the watcher and the
 # reload driver) and, for `--mcp`, the read-only inspector. A development
@@ -60,6 +62,7 @@ ljos_quick3d_physics = { path = "../ljos_quick3d_physics" }
 ljos_timeline = { path = "../ljos_timeline" }
 ljos_folderlistmodel = { path = "../ljos_folderlistmodel" }
 ljos_positioning = { path = "../ljos_positioning" }
+ljos_websockets = { path = "../ljos_websockets" }
 # The runner shows every format an Image reads, PDF documents too, and
 # reads every pattern and Markdown document.
 ljos_quick = { path = "../ljos_quick", features = ["pdf", "regex", "markdown"] }

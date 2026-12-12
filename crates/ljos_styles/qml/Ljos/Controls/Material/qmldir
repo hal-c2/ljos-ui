@@ -1,5 +1,6 @@
 module Ljos.Controls.Material
 singleton MaterialTheme 1.0 MaterialTheme.ljos
+MaterialScheme 1.0 MaterialScheme.ljos
 ApplicationWindow 1.0 ApplicationWindow.ljos
 BusyIndicator 1.0 BusyIndicator.ljos
 Button 1.0 Button.ljos

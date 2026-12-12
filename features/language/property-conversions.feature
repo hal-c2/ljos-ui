@@ -523,3 +523,31 @@ Feature: A value a binding gives a property of another type
       | 1     | int    |
       | -0    | double |
       | 1.5   | double |
+
+  # Issue #1224: Ljós's own types had these as lists of anything, which a script's one value
+  # could not be given.
+  Scenario Outline: A toolkit's list of strings a script gives <given> holds it alone
+    Given the QML:
+      """qml
+      import QtQuick
+      import Qt.labs.folderlistmodel
+      Item {
+        objectName: "root"
+        DropArea { id: area }
+        Item { id: dragged }
+        FolderListModel { id: folder }
+        property string seen
+        Component.onCompleted: {
+          <list> = <given>
+          seen = <list>.length + " " + <list>[0]
+        }
+      }
+      """
+    Then the property "seen" of "root" is "<seen>"
+
+    Examples:
+      | list               | given        | seen         |
+      | area.keys          | "text/plain" | 1 text/plain |
+      | area.keys          | 7            | 1 7          |
+      | dragged.Drag.keys  | "a"          | 1 a          |
+      | folder.nameFilters | "*.qml"      | 1 *.qml      |

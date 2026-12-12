@@ -78,6 +78,7 @@ T.Menu {
 
     background: Component {
         PopupBackground {
+            acrylic: true
             implicitWidth: 220
             implicitHeight: FluentTheme.controlHeight
             theme: FluentTheme.tokens

@@ -39,6 +39,8 @@ Rectangle {
 
     PointerArea {
         anchors.fill: parent
+        Accessible.role: Accessible.Button
+        Accessible.name: t`Count`
         onClicked: root.count += 1
     }
 }

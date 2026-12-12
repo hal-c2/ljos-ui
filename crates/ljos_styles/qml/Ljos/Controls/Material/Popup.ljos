@@ -7,8 +7,8 @@ pragma Scripts: JavaScript
 import Ljos.Ui
 import Ljos.Core
 import QtQuick.Templates as T
-import QtQuick.Controls.Material.impl
 import Ljos.Controls.Material.impl
+import Ljos.Controls.Material
 
 T.Popup {
     id: control
@@ -18,13 +18,13 @@ T.Popup {
     implicitHeight: Math.max(implicitBackgroundHeight + topInset + bottomInset,
                              contentHeight + topPadding + bottomPadding)
 
-    padding: MaterialTheme.spacingSmall
+    padding: control.Material.scheme.spacingSmall
 
     enter: PopupEnter {}
     exit: null
 
     T.Overlay.modal: Rectangle {
-        fill: Color.of(MaterialTheme.scrim).alpha(0.32)
+        fill: Color.of(control.Material.scheme.scrim).alpha(0.32)
         // The scrim fades in with the surface; nothing moves, so reduced
         // motion keeps it.
         NumberAnimation on opacity { from: 0; to: 1; duration: M3.short4 }
@@ -35,8 +35,8 @@ T.Popup {
 
     background: Component {
         PopupSurface {
-            color: MaterialTheme.surfaceContainer
-            radius: MaterialTheme.shapeExtraSmall
+            color: control.Material.scheme.surfaceContainer
+            radius: control.Material.scheme.shapeExtraSmall
             elevation: 3
         }
     }

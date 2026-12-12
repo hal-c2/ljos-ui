@@ -12,16 +12,18 @@
 //! type has one slice of member renames and one new name (the test
 //! `rules::one_area_per_type` holds them to it).
 
-mod controls;
+pub(crate) mod controls;
 mod core;
 mod dialogs;
 mod effects;
 pub(crate) mod gestures;
 pub(crate) mod layout;
 mod loader;
+mod media;
 mod models;
 mod natives;
 pub(crate) mod network;
+mod sensors;
 mod shapes;
 pub(crate) mod states;
 mod text;
@@ -161,6 +163,14 @@ impl FileRoot {
     }
 }
 
+/// A type of the program's own, as a rule sees it.
+pub(crate) struct NativeType {
+    /// The module the file imports it from.
+    pub(crate) module: String,
+    /// The toolkit type of Qt's it is built on, where the program says.
+    pub(crate) base: Option<&'static Type>,
+}
+
 /// What a rule may ask of the file the pass is lowering.
 pub(crate) trait File {
     /// The file's text.
@@ -176,8 +186,16 @@ pub(crate) trait File {
     /// [`unqualified`](Rule::unqualified).
     fn names_unqualified(&self, object: &LjosObject<'_>, names: &[&str]) -> bool;
     /// The type of Qt's (QtQuick, QtQuick.Layouts or the controls) `name`
-    /// names in the file.
+    /// names in the file; `None` where an import after Qt's has the name
+    /// too, and the type is that import's.
     fn qt_type(&self, name: &str) -> Option<&'static Type>;
+    /// The type of a module a style is built from (`QtQuick.Templates`, a
+    /// style's `impl`) `name` is in the file, whose import stays as
+    /// written.
+    fn as_written(&self, name: &str) -> Option<&'static Type>;
+    /// The program's own type `name` is in the file, where the file's
+    /// scope finds it so.
+    fn native(&self, name: &str) -> Option<NativeType>;
     /// For a file of the project or an inline component, what its root
     /// binds, with what the roots it is built on bind; `None` for a type
     /// that is neither.
@@ -189,6 +207,10 @@ pub(crate) trait File {
     /// What the pass knows of the object with the id `name`, if it is an
     /// id of the file.
     fn id(&self, name: &str) -> Option<Ty>;
+    /// What the pass knows `object` to be, by the type it is written as:
+    /// that name as the file's imports and the project resolve it, `None`
+    /// where they do not.
+    fn object_ty(&self, object: &LjosObject<'_>) -> Option<Ty>;
     /// Whether `name` is an id of the file.
     fn is_id(&self, name: &str) -> bool {
         self.id(name).is_some()
@@ -215,6 +237,7 @@ const RULES: &[&dyn Rule] = &[
     &states::changes::CHANGES,
     &states::animation::ANIMATION,
     &core::connections::CONNECTIONS,
+    &core::synchronizer::SYNCHRONIZER,
 ];
 
 /// The rules of what the pass knows as `on`: the one that owns it, then
@@ -301,6 +324,8 @@ const AREAS: &[&Area] = &[
     &tools::AREA,
     &types::AREA,
     &network::AREA,
+    &media::AREA,
+    &sensors::AREA,
 ];
 
 /// What Ljós calls Qt's type `name`, where it calls it otherwise. Whether a

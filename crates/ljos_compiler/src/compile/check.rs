@@ -23,6 +23,7 @@ mod builtins;
 mod controller;
 mod expr;
 mod javascript;
+mod mcp;
 mod messages;
 mod module;
 mod shadow;
@@ -40,9 +41,10 @@ use std::collections::HashMap;
 use ljos_front::{
     Special, TypeOracle,
     project::Key,
-    scope::{CHANGES, handled, is_group},
+    scope::{CHANGES, alias_target, handled, is_group},
     types::{Kind as QKind, Types},
 };
+use ljos_ir::files::Dialect;
 use ljos_syntax::{
     GetSpan, Span,
     ast::{LjosBindingValue, LjosDocument, LjosMember, LjosObject},
@@ -77,7 +79,7 @@ pub(super) fn document<'a, O: TypeOracle>(
     document: &LjosDocument<'a>,
     modules: &[Module<'a>],
 ) {
-    let (mut found, in_modules) = {
+    let (mut found, in_modules, context_reads, schemas) = {
         let mut checker = Checker::new(compiler, modules);
         checker.kept =
             super::parents::kept_children(&document.root, compiler.tree, &compiler.types);
@@ -85,11 +87,28 @@ pub(super) fn document<'a, O: TypeOracle>(
         checker.declare(&document.root, None);
         checker.tasks(&document.root, None);
         checker.workers(&document.root, None);
+        // Before the functions' bodies, which read through aliases too.
+        checker.aliases();
         checker.functions(&document.root, None);
         checker.object(&document.root);
         checker.read_all();
-        (checker.found, checker.module_found)
+        (
+            checker.found,
+            checker.module_found,
+            checker.context_reads,
+            checker.mcp_schemas,
+        )
     };
+    for schema in schemas {
+        compiler.give(schema.object, schema.name, schema.value, schema.span);
+    }
+    // The project declares these names, so they are in sight.
+    for span in context_reads {
+        let at = compiler.lines.map.start(span.start);
+        compiler
+            .diagnostics
+            .retain(|d| !(d.code == Code::UnresolvedName && d.span.start == at));
+    }
     compiler.modules = checked_modules(modules, in_modules);
     let map = &compiler.lines.map;
     // A rule of style is about what was written: the text a `match` was
@@ -310,6 +329,16 @@ struct Own {
     resets: bool,
 }
 
+/// `property alias name: id.path` of the object `owner`.
+struct Alias<'a> {
+    owner: usize,
+    name: &'a str,
+    id: &'a str,
+    /// The property path after the id, dotted; empty for an alias of the
+    /// object itself.
+    path: String,
+}
+
 pub(super) struct Checker<'c, 't, 'a, 'p, O: TypeOracle> {
     c: &'c Compiler<'t, 'a, 'p, O>,
     /// The text of what is walked: the file's, or a module's.
@@ -329,6 +358,9 @@ pub(super) struct Checker<'c, 't, 'a, 'p, O: TypeOracle> {
     found: Vec<(Code, String, Span)>,
     /// What was found in the modules, by module.
     module_found: Vec<(usize, Code, String, Span)>,
+    /// Where the file reads a name `context.d.ts` declares: the compiler
+    /// cannot see the declaration, and says the name is not in sight.
+    context_reads: Vec<Span>,
     /// Above 0, nothing is reported: a path is read again for a fact.
     quiet: u32,
     /// The generic function the last call of one was made, by the module
@@ -354,6 +386,12 @@ pub(super) struct Checker<'c, 't, 'a, 'p, O: TypeOracle> {
     assigned: Vec<Fact<'a>>,
     fns: Vec<FnCtx>,
     own: HashMap<(usize, &'a str), Own>,
+    /// The file's `property alias`es, typed once every member they may
+    /// name is declared.
+    aliases: Vec<Alias<'a>>,
+    /// The aliases of other components being followed, by component and
+    /// name.
+    following: Vec<(Key, String)>,
     /// The types `declare_states` gave the file's `state`s.
     states: Vec<Ty>,
     /// The element read by index last: what it gives may be undefined.
@@ -377,6 +415,8 @@ pub(super) struct Checker<'c, 't, 'a, 'p, O: TypeOracle> {
     fresh: Vec<(u32, Ty)>,
     /// The file's Tasks whose `run` is typed, by object.
     tasks_typed: HashMap<usize, task::TaskSig>,
+    /// The schemas written from the types of the file's `McpTool`s.
+    mcp_schemas: Vec<mcp::Written>,
     /// The file's Workers typed from their modules, by object.
     workers_typed: HashMap<usize, worker::Contract<'a>>,
     /// The components used here that are built on a Worker, typed from
@@ -410,6 +450,7 @@ impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
             objs: Vec::new(),
             found: Vec::new(),
             module_found: Vec::new(),
+            context_reads: Vec::new(),
             quiet: 0,
             generic_call: None,
             locals: Vec::new(),
@@ -421,6 +462,8 @@ impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
             assigned: Vec::new(),
             fns: Vec::new(),
             own: HashMap::new(),
+            aliases: Vec::new(),
+            following: Vec::new(),
             states: Vec::new(),
             indexed: None,
             pattern_name: None,
@@ -430,6 +473,7 @@ impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
             nested: 0,
             fresh: Vec::new(),
             tasks_typed: HashMap::new(),
+            mcp_schemas: Vec::new(),
             workers_typed: HashMap::new(),
             component_workers: HashMap::new(),
             posted: HashMap::new(),
@@ -493,6 +537,35 @@ impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
     fn object_ty(&mut self, kind: &QKind<O::Type>) -> Ty {
         let o = self.of_kind(kind);
         self.arena.intern(Kind::Object(o))
+    }
+
+    /// `ty`, or `undefined` too where it is the type of an object property
+    /// the `.ljos` file `file` declares with no value and does not require:
+    /// such a property holds no object until one is given it, and reads
+    /// `undefined` (Ljós's API has no `null`). A value type (`font`,
+    /// `point`) always holds one, and so does a `.qml` file's, which is
+    /// Qt's `null` instead.
+    fn unset(&mut self, ty: Ty, file: &str, has_value: bool, required: bool) -> Ty {
+        if has_value || required || self.c.project.dialect(file) != Dialect::Ljos {
+            return ty;
+        }
+        if self.holds_an_object(ty) {
+            self.arena.or(ty, Ty::UNDEFINED)
+        } else {
+            ty
+        }
+    }
+
+    /// Whether `ty` is an object type that holds a reference, which may
+    /// be none: not a value type (`font`, `point`), which always holds one.
+    fn holds_an_object(&self, ty: Ty) -> bool {
+        let Kind::Object(o) = *self.arena.kind(ty) else {
+            return false;
+        };
+        match &self.objs[o as usize] {
+            Obj::Native(native) => !self.c.types.oracle.is_value(*native),
+            Obj::Component(_) | Obj::Instance(_) => true,
+        }
     }
 
     /// The enum a native type of the name is, where it only holds enums,
@@ -739,7 +812,7 @@ impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
             && self
                 .own
                 .get(&(index, property))
-                .is_some_and(|own| own.written.is_some())
+                .is_some_and(|own| own.property)
         {
             let ty = self.signal_ty(Vec::new());
             return Some(Own {
@@ -751,6 +824,80 @@ impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
         }
         let kind = self.c.tree.objects[index].kind.clone()?;
         self.kind_member(&kind, name)
+    }
+
+    /// Gives each `property alias` of the file its target's type, now that
+    /// every member is declared. An alias may name another alias, so the
+    /// round goes again while one changes; there are no more rounds than
+    /// aliases, as a chain is no longer than they are.
+    fn aliases(&mut self) {
+        let aliases = std::mem::take(&mut self.aliases);
+        for _ in 0..aliases.len() {
+            let mut changed = false;
+            for alias in &aliases {
+                let Some(own) = self.alias_own(alias) else {
+                    continue;
+                };
+                let key = (alias.owner, alias.name);
+                if self
+                    .own
+                    .get(&key)
+                    .is_none_or(|was| was.ty != own.ty || was.written != own.written)
+                {
+                    self.own.insert(key, own);
+                    changed = true;
+                }
+            }
+            if !changed {
+                break;
+            }
+        }
+        self.aliases = aliases;
+    }
+
+    /// What `alias` is: the object its id names in sight of its owner, or
+    /// that object's member along its path. None where either is not found,
+    /// which leaves it let by.
+    fn alias_own(&mut self, alias: &Alias<'a>) -> Option<Own> {
+        let tree = self.c.tree;
+        let mut context = Some(tree.objects[alias.owner].context);
+        let target = loop {
+            let at = context?;
+            if let Some(target) = tree.id_in(at, alias.id) {
+                break target;
+            }
+            context = tree.contexts[at].outer;
+        };
+        let o = self.obj(Obj::Instance(target));
+        let ty = self.arena.intern(Kind::Object(o));
+        self.member_along(
+            Own {
+                ty,
+                written: None,
+                property: true,
+                resets: false,
+            },
+            alias.path.split('.').filter(|name| !name.is_empty()),
+        )
+    }
+
+    /// The member reached from `own` along `path`, as an alias names it: a
+    /// property, whatever it is on its own object.
+    fn member_along<'n>(
+        &mut self,
+        mut own: Own,
+        path: impl IntoIterator<Item = &'n str>,
+    ) -> Option<Own> {
+        for name in path {
+            let Kind::Object(o) = *self.arena.kind(own.ty) else {
+                return None;
+            };
+            own = self.object_member(o, name)?;
+        }
+        Some(Own {
+            property: true,
+            ..own
+        })
     }
 
     /// What a script reads as `name` of the object `index`: its member,
@@ -812,14 +959,55 @@ impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
                     let types = Types::new(front, &self.c.project.oracle, &key.file);
                     if let Some(declaration) = shape.properties.get(name) {
                         if declaration.alias.is_some() || declaration.type_name == "alias" {
-                            return Some(Own {
+                            // The type of the object it names, as its file
+                            // writes it, and the property along the path;
+                            // let by where either is not found. A property
+                            // that object declares itself is its own type.
+                            let through = declaration
+                                .alias_through
+                                .as_ref()
+                                .filter(|(type_name, _)| type_name != "alias");
+                            let target = declaration.alias.as_ref().and_then(|(ty, path)| {
+                                let parts: Vec<&str> = ty.iter().map(String::as_str).collect();
+                                Some((types.find(&parts)?.kind, path.as_slice()))
+                            });
+                            let let_by = Own {
                                 ty: Ty::ERROR,
                                 written: None,
                                 property: true,
                                 resets: false,
-                            });
+                            };
+                            // An alias that reaches itself (`alias x:
+                            // root.x`) is let by, not followed for ever.
+                            let this = (key.clone(), name.to_owned());
+                            let Some((target, path)) = target else {
+                                return Some(let_by);
+                            };
+                            if self.following.contains(&this) {
+                                return Some(let_by);
+                            }
+                            self.following.push(this);
+                            let (ty, path) = match (through, path.split_first()) {
+                                (Some((type_name, is_list)), Some((_, rest))) => {
+                                    (self.written(type_name, *is_list, &types), rest)
+                                }
+                                _ => (self.object_ty(&target), path),
+                            };
+                            let own = Own {
+                                ty,
+                                ..let_by.clone()
+                            };
+                            let own = self.member_along(own, path.iter().map(String::as_str));
+                            self.following.pop();
+                            return Some(own.unwrap_or(let_by));
                         }
                         let ty = self.written(&declaration.type_name, declaration.is_list, &types);
+                        let ty = self.unset(
+                            ty,
+                            &key.file,
+                            declaration.has_value,
+                            shape.required.iter().any(|required| required == name),
+                        );
                         let written =
                             super::declared_name(&declaration.type_name, declaration.is_list);
                         return Some(Own {
@@ -1041,6 +1229,21 @@ impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
         false
     }
 
+    /// The value type QML has for `value`. Qt's table keeps the
+    /// whole-number twins (`QSize`, `QPoint`, `QRect`) apart from `size`,
+    /// `point` and `rect`, but QML has one of each and converts between
+    /// them, so a GridMesh's `resolution` takes `size(4, 2)`.
+    fn qml_value(&self, value: O::Type) -> O::Type {
+        let oracle = self.c.types.oracle;
+        let name = match oracle.class_name(value) {
+            Some("QSize") => "size",
+            Some("QPoint") => "point",
+            Some("QRect") => "rect",
+            _ => return value,
+        };
+        oracle.module_type("QtQml", name).unwrap_or(value)
+    }
+
     fn native_member(&mut self, ty: O::Type, name: &str) -> Option<Own> {
         let oracle = self.c.types.oracle;
         if let Some(property) = oracle.property(ty, name) {
@@ -1061,6 +1264,7 @@ impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
                 self.locale()
             } else if let Some(value) = property.value {
                 let value = self.item_parent(ty, name).unwrap_or(value);
+                let value = self.qml_value(value);
                 self.object_ty(&QKind::Builtin(value))
             } else if let Some(enum_ty) = self.enum_of(ty, text) {
                 enum_ty
@@ -1072,11 +1276,18 @@ impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
             } else {
                 one
             };
+            // A `.ljos` file gives an object property `undefined` to empty
+            // it, as Ljós's API has no `null` (docs/DIALECT.md §4.23): an
+            // unset object property it declares is `undefined`, and goes
+            // where Qt's object properties are.
+            let empties = !property.is_list
+                && self.c.project.dialect(self.c.key) == Dialect::Ljos
+                && self.holds_an_object(one);
             return Some(Own {
                 ty,
                 written,
                 property: true,
-                resets: property.has_reset,
+                resets: property.has_reset || empties,
             });
         }
         if let Some(names) = oracle.signal(ty, name) {
@@ -1249,8 +1460,18 @@ impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
                         let written = type_name.name.to_string();
                         let name = declaration.name.name.as_str();
                         let ty = if written == "alias" {
-                            // DECISION: an alias is let by: its type is its
-                            // target's, which the compiler resolves.
+                            // Its type is its target's, which `aliases`
+                            // gives it once the target is declared; until
+                            // then, and where the target is not found, it
+                            // is let by.
+                            if let Some((id, path)) = alias_target(declaration) {
+                                self.aliases.push(Alias {
+                                    owner: index,
+                                    name,
+                                    id,
+                                    path,
+                                });
+                            }
                             Ty::ERROR
                         } else if matches!(plain(&written), "var" | "variant") {
                             self.untyped(name, "write `property unknown` or a type", type_name.span)
@@ -1271,7 +1492,14 @@ impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
                         } else {
                             let types = self.c.types;
                             self.check_written(&written, &types, type_name.name.span);
-                            self.written(&written, type_name.is_list, &types)
+                            let ty = self.written(&written, type_name.is_list, &types);
+                            let file = self.c.key;
+                            self.unset(
+                                ty,
+                                file,
+                                declaration.value.is_some(),
+                                declaration.is_required,
+                            )
                         };
                         let written = super::declared_name(&written, type_name.is_list);
                         self.own.insert(
@@ -1560,6 +1788,9 @@ impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
                     "QString" => "string",
                     "QUrl" => "url",
                     "QColor" => "color",
+                    "QSize" | "QSizeF" => "size",
+                    "QPoint" | "QPointF" => "point",
+                    "QRect" | "QRectF" => "rect",
                     "double" | "qreal" | "float" => "real",
                     "QVariant" | "variant" => "var",
                     other => other,

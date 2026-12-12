@@ -429,6 +429,10 @@ struct Desktop<M> {
     /// Windows can be drawn into.
     live: bool,
     app_state: AppState,
+    /// A window of the application has been shown. Until then it is
+    /// starting, not hidden: what follows its lifecycle (a WebSocket) would
+    /// otherwise close as it loads and open again with its first window.
+    shown_once: bool,
     /// Windows that cannot be shown; each was said once.
     refused: Vec<ObjectId>,
     warned_hidden_root: bool,
@@ -583,6 +587,7 @@ impl<M: Send + 'static> Desktop<M> {
             root_size: None,
             live: false,
             app_state: AppState::Inactive,
+            shown_once: false,
             refused: Vec::new(),
             warned_hidden_root: false,
             exiting: false,
@@ -1064,12 +1069,14 @@ impl<M: Send + 'static> Desktop<M> {
         let fills = painter.is_some_and(Painter::fills_rects);
         let shaders = painter.is_some_and(Painter::draws_shaders);
         let scenes3d = painter.is_some_and(Painter::draws_3d);
+        let materials = painter.is_some_and(Painter::draws_backdrop_materials);
         let encodes = !painter.is_some_and(Painter::draws_scene);
         let view = view_of_mut(&mut self.slots[i].view, &mut self.app);
         view.set_drawn(true);
         view.set_solid_rects(fills);
         view.set_draws_shaders(shaders);
         view.set_draws_scenes3d(scenes3d);
+        view.set_draws_backdrop_materials(materials);
         view.set_encodes(encodes);
     }
 
@@ -1164,6 +1171,8 @@ impl<M: Send + 'static> Desktop<M> {
             return false;
         };
         if let Some(painter) = slot.painter.as_mut() {
+            // While the window's surface can still be made current.
+            painter.trim_backdrops(MemoryPressure::Critical);
             painter.forget_window();
         }
         let id = surface.id;
@@ -1188,6 +1197,9 @@ impl<M: Send + 'static> Desktop<M> {
     fn trim(&mut self) {
         for i in 0..self.slots.len() {
             let level = crate::pressure::pressure_for(self.slots[i].surface.is_some());
+            if let Some(painter) = &self.slots[i].painter {
+                painter.trim_backdrops(level);
+            }
             let view = view_of_mut(&mut self.slots[i].view, &mut self.app);
             view.trim(level);
         }
@@ -1673,6 +1685,10 @@ impl<M: Send + 'static> Desktop<M> {
             app.record_startup(ljos_dev::mcp::StartupStep::FirstFrame, self.began.elapsed());
         }
         show_when_drawn(host, surface, &mut slot.activate, screens_stale);
+        // Said here, not when the state is next read: a first
+        // `onFrameSwapped` that hides the window removes its surface
+        // before then, and the application would never count as shown.
+        self.shown_once = true;
         slot.swapped = swapped;
         if ahead {
             slot.drawn_ahead(Instant::now(), true, None);
@@ -1993,7 +2009,7 @@ impl<M: Send + 'static> Desktop<M> {
             .iter()
             .any(|s| s.surface.as_ref().is_some_and(|s| s.shown));
         match self.app_state {
-            _ if !shown => ApplicationState::Hidden,
+            _ if !shown && self.shown_once => ApplicationState::Hidden,
             AppState::Active => ApplicationState::Active,
             AppState::Inactive => ApplicationState::Inactive,
             AppState::Hidden => ApplicationState::Hidden,
@@ -2180,6 +2196,16 @@ impl<M: Send + 'static> Desktop<M> {
         self.app.take_answers();
         let engine = Rc::clone(self.app.engine());
         let sys = WindowSystem::of(&engine);
+        // What the window system draws behind a window; nothing happens
+        // unless that changed.
+        let caps = host.capabilities();
+        sys.set_backdrop_support(
+            &engine,
+            ljos_controls::BackdropSupport {
+                blur: caps.blur_backdrop,
+                glass: caps.glass_backdrop,
+            },
+        );
         let mut last = None;
         for _ in 0..ROUNDS {
             if self.unsettled() {

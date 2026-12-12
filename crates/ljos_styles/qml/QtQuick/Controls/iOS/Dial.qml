@@ -72,6 +72,9 @@ T.Dial {
             y: host.height / 2 - Math.cos(turn) * reach - height / 2
             pressed: host.pressed
             visualFocus: host.visualFocus
+            // DECISION: no glass; Apple has no dial to show what its knob
+            // would be, and a slider's thumb lens is for a straight track.
+            glass: false
         }
     }
 }

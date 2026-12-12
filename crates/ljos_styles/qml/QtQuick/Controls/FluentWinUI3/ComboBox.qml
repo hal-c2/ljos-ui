@@ -197,6 +197,7 @@ T.ComboBox {
 
             background: Component {
                 PopupBackground {
+                    acrylic: true
                     theme: Tokens.of(host.palette)
                     depth: 16
                 }

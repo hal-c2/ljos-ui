@@ -90,9 +90,10 @@ fn load_ledger(project: &Project) -> Result<Ledger, SurfaceError> {
 /// for themselves. A path that is named is taken whatever it is called.
 pub(crate) use ljos_compiler::skipped_dir;
 
-/// Expands directories to the `.qml` files below them, sorted so answers
+/// Expands directories to the files `qml_format` lays out below them
+/// (`.qml`, `.ljos`, `.lts` and `.ts`, not a `.d.ts`), sorted so answers
 /// are reproducible and a cursor means the same file on the next call.
-pub(crate) fn expand_qml(
+pub(crate) fn expand_formatted(
     project: &Project,
     paths: &[String],
 ) -> Result<Vec<std::path::PathBuf>, SurfaceError> {
@@ -100,23 +101,41 @@ pub(crate) fn expand_qml(
     for p in paths {
         let path = project.confine(p)?;
         if path.is_dir() {
-            collect(&path, "qml", &mut out);
-            collect(&path, "ljos", &mut out);
-        } else if path
-            .extension()
-            .and_then(|e| e.to_str())
-            .is_some_and(ljos_ir::files::is_component_extension)
-        {
+            let mut below = Vec::new();
+            for extension in ["qml", "ljos", "lts", "ts"] {
+                collect(&path, extension, &mut below);
+            }
+            // A Qt Linguist translation shares `.ts` with TypeScript and is
+            // left out.
+            out.extend(below.into_iter().filter(|f| !is_translation(f)));
+        } else if ljos_fmt::Kind::of_path(&path).is_some() {
             out.push(path);
         } else {
             return Err(SurfaceError::invalid_argument(format!(
-                "`{p}` is not a `.qml` or `.ljos` file or a directory"
+                "`{p}` is not a `.qml`, `.ljos`, `.lts` or `.ts` file or a directory"
             )));
         }
     }
     out.sort();
     out.dedup();
     Ok(out)
+}
+
+/// Whether `path` is a Qt Linguist translation: a `.ts` file that starts
+/// with `<`. Only the head of a `.ts` file is read; the rest are known by
+/// their extension.
+fn is_translation(path: &std::path::Path) -> bool {
+    use std::io::Read as _;
+    if path.extension().is_none_or(|e| e != "ts") {
+        return false;
+    }
+    let mut head = Vec::new();
+    let read = std::fs::File::open(path).and_then(|f| f.take(512).read_to_end(&mut head));
+    if read.is_err() {
+        // Kept, so that formatting it says why it cannot be read.
+        return false;
+    }
+    ljos_fmt::Kind::of_text(path, &String::from_utf8_lossy(&head)).is_none()
 }
 
 /// The files `qml_check` and `qml_lint` read for `paths`: QML files and

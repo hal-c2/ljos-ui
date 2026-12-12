@@ -34,6 +34,9 @@ use crate::{HostApp, HostControl, HostError, PlatformHost, Wake, Waker};
 /// made from [`Wake`] so that the host's waker can post one.
 pub struct WinitHost<U: 'static> {
     event_loop: EventLoop<U>,
+    /// What the system draws behind a window, heard from the start so that
+    /// the first answer is already the compositor's.
+    backdrops: platform::Backdrops,
 }
 
 impl<U: 'static> std::fmt::Debug for WinitHost<U> {
@@ -87,7 +90,17 @@ impl<U: From<Wake> + Send + 'static> WinitHost<U> {
         let event_loop = builder
             .build()
             .map_err(|e| HostError::Loop(e.to_string()))?;
-        Ok(Self { event_loop })
+        let proxy = event_loop.create_proxy();
+        // A send fails only once the loop has ended, when there is nothing
+        // left to tell.
+        let backdrops = platform::Backdrops::watch(
+            platform::loop_is_wayland(&event_loop),
+            Box::new(move || drop(proxy.send_event(U::from(Wake)))),
+        );
+        Ok(Self {
+            event_loop,
+            backdrops,
+        })
     }
 
     /// The loop speaks Wayland rather than X11 (always false off Linux and
@@ -115,7 +128,10 @@ impl<U: From<Wake> + Send + 'static> PlatformHost for WinitHost<U> {
     type Control<'a> = WinitControl<'a, U>;
 
     fn capabilities(&self) -> Capabilities {
-        capabilities(platform::loop_is_wayland(&self.event_loop))
+        capabilities(
+            platform::loop_is_wayland(&self.event_loop),
+            self.backdrops.support(),
+        )
     }
 
     fn waker(&self) -> Waker {
@@ -126,20 +142,27 @@ impl<U: From<Wake> + Send + 'static> PlatformHost for WinitHost<U> {
     }
 
     fn run<A: HostApp<Self>>(self, app: A) -> Result<(), HostError> {
-        let proxy = self.event_loop.create_proxy();
+        let Self {
+            event_loop,
+            backdrops,
+        } = self;
+        let proxy = event_loop.create_proxy();
         #[cfg(target_os = "macos")]
         {
-            let waker = self.event_loop.create_proxy();
+            let waker = event_loop.create_proxy();
             appkit_reopen::install(Box::new(move || drop(waker.send_event(U::from(Wake)))));
         }
         // Until the application asks for a time, the loop sleeps.
-        self.event_loop.set_control_flow(ControlFlow::Wait);
+        event_loop.set_control_flow(ControlFlow::Wait);
         let mut runner = Runner {
             app,
-            state: State::default(),
+            state: State {
+                backdrops,
+                ..State::default()
+            },
             proxy,
         };
-        self.event_loop
+        event_loop
             .run_app(&mut runner)
             .map_err(|e| HostError::Loop(e.to_string()))
     }
@@ -152,7 +175,8 @@ fn chooses_x11(prefer_x11: bool, display: Option<&std::ffi::OsStr>) -> bool {
     prefer_x11 && display.is_some_and(|d| !d.is_empty())
 }
 
-fn capabilities(wayland: bool) -> Capabilities {
+/// `backdrops` is what the system draws behind a window: a blur, glass.
+fn capabilities(wayland: bool, backdrops: (bool, bool)) -> Capabilities {
     Capabilities {
         multi_window: true,
         window_position: !wayland,
@@ -166,6 +190,8 @@ fn capabilities(wayland: bool) -> Capabilities {
         insets: cfg!(target_os = "macos"),
         back: false,
         file_drops: !wayland,
+        blur_backdrop: backdrops.0,
+        glass_backdrop: backdrops.1,
     }
 }
 
@@ -193,6 +219,7 @@ struct State {
     /// the loop is about to wait, and told only of a change.
     insets: HashMap<WindowId, [f64; 4]>,
     insets_stale: BTreeSet<WindowId>,
+    backdrops: platform::Backdrops,
 }
 
 /// Which window is active on a seat that has no keyboard.
@@ -324,7 +351,10 @@ fn screen(m: &MonitorHandle) -> Screen {
 
 impl<U: 'static> HostControl for WinitControl<'_, U> {
     fn capabilities(&self) -> Capabilities {
-        capabilities(platform::is_wayland(self.event_loop))
+        capabilities(
+            platform::is_wayland(self.event_loop),
+            self.state.backdrops.support(),
+        )
     }
 
     fn create_window(&mut self, a: &WindowAttributes) -> Result<WindowId, HostError> {
@@ -840,6 +870,10 @@ mod platform {
         /// X11 knows kinds of window; Wayland has no word for them.
         pub(crate) const HAS_WINDOW_KINDS: bool = true;
 
+        /// The blur is drawn while the compositor says it has one (#985):
+        /// winit's `set_blur` does nothing without it, silently.
+        pub(crate) use crate::compositor_blur::Backdrops;
+
         pub(crate) fn is_wayland(event_loop: &ActiveEventLoop) -> bool {
             event_loop.is_wayland()
         }
@@ -1058,11 +1092,77 @@ mod platform {
 
         #[cfg(target_os = "macos")]
         pub(crate) use crate::winit_host::appkit_backdrop::set as set_backdrop;
+
+        /// What the system draws behind a window. Neither changes while
+        /// the application runs: Windows' switch of transparency effects,
+        /// which does, is the shell's reduced transparency.
+        #[derive(Debug, Default)]
+        pub(crate) struct Backdrops {
+            blur: bool,
+            glass: bool,
+        }
+
+        impl Backdrops {
+            pub(crate) fn watch(_wayland: bool, _wake: Box<dyn Fn() + Send + 'static>) -> Self {
+                Self {
+                    blur: draws_blur(),
+                    glass: draws_glass(),
+                }
+            }
+
+            pub(crate) fn support(&self) -> (bool, bool) {
+                (self.blur, self.glass)
+            }
+        }
+
+        /// AppKit draws an effect view whatever is behind the window;
+        /// Windows 11 draws a system backdrop from its 22H2 (build 22621,
+        /// learn.microsoft.com, DWMWA_SYSTEMBACKDROP_TYPE), and before it
+        /// ignores the request. DECISION: the build, read once through
+        /// `RtlGetVersion`, which an application's manifest does not
+        /// shim, rather than trying the attribute on a window that has
+        /// none yet. Elsewhere nothing is said to be drawn: a promise the
+        /// host cannot check would leave a window see-through over nothing.
+        fn draws_blur() -> bool {
+            #[cfg(target_os = "windows")]
+            {
+                windows_build() >= 22_621
+            }
+            #[cfg(not(target_os = "windows"))]
+            {
+                cfg!(target_os = "macos")
+            }
+        }
+
+        #[cfg(target_os = "windows")]
+        fn windows_build() -> u32 {
+            use windows_sys::Wdk::System::SystemServices::RtlGetVersion;
+            use windows_sys::Win32::System::SystemInformation::OSVERSIONINFOW;
+            // SAFETY: OSVERSIONINFOW is plain data, all zeroes valid.
+            let mut info: OSVERSIONINFOW = unsafe { std::mem::zeroed() };
+            info.dwOSVersionInfoSize = std::mem::size_of::<OSVERSIONINFOW>() as u32;
+            // SAFETY: `info` is a valid, writable OSVERSIONINFOW whose size
+            // field is set, as the call asks.
+            let status = unsafe { RtlGetVersion(&mut info) };
+            if status == 0 { info.dwBuildNumber } else { 0 }
+        }
+
+        /// macOS 26's glass, where the class is there.
+        fn draws_glass() -> bool {
+            #[cfg(target_os = "macos")]
+            {
+                objc2::runtime::AnyClass::get(c"NSGlassEffectView").is_some()
+            }
+            #[cfg(not(target_os = "macos"))]
+            {
+                false
+            }
+        }
     }
 
     pub(crate) use imp::{
-        HAS_WINDOW_KINDS, Icons, is_wayland, loop_is_wayland, set_application_icon, set_backdrop,
-        set_taskbar_icon, use_x11, with_app_id, with_kind, with_taskbar_icon,
+        Backdrops, HAS_WINDOW_KINDS, Icons, is_wayland, loop_is_wayland, set_application_icon,
+        set_backdrop, set_taskbar_icon, use_x11, with_app_id, with_kind, with_taskbar_icon,
     };
 
     /// The system's frame, or none: winit's decorations, but on macOS a
@@ -1642,9 +1742,20 @@ mod tests {
         assert_eq!(measured, [1, 2, 1, 1, 3, 1]);
     }
 
+    /// Neither a blur nor glass drawn behind a window.
+    const NONE: (bool, bool) = (false, false);
+
+    #[test]
+    fn the_backdrops_are_what_the_system_draws() {
+        let c = capabilities(true, (true, false));
+        assert!(c.blur_backdrop && !c.glass_backdrop);
+        let c = capabilities(false, NONE);
+        assert!(!c.blur_backdrop && !c.glass_backdrop);
+    }
+
     #[test]
     fn wayland_has_no_window_positions_and_no_window_kinds() {
-        let c = capabilities(true);
+        let c = capabilities(true, NONE);
         assert!(!c.window_position);
         assert!(!c.window_kinds);
         assert!(c.multi_window && c.ime);
@@ -1652,8 +1763,8 @@ mod tests {
 
     #[test]
     fn files_from_other_applications_come_on_x11_and_not_on_wayland() {
-        assert!(!capabilities(true).file_drops);
-        assert!(capabilities(false).file_drops);
+        assert!(!capabilities(true, NONE).file_drops);
+        assert!(capabilities(false, NONE).file_drops);
     }
 
     #[test]
@@ -1710,8 +1821,8 @@ mod tests {
 
     #[test]
     fn no_desktop_host_can_make_a_window_modal() {
-        assert!(!capabilities(false).modal_windows);
-        assert!(!capabilities(true).modal_windows);
+        assert!(!capabilities(false, NONE).modal_windows);
+        assert!(!capabilities(true, NONE).modal_windows);
     }
 
     #[test]

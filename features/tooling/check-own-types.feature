@@ -330,20 +330,21 @@ Feature: Checking files that use the modules Ljós adds
         """
 
     @qt-table
-    Scenario: A control only Qt's Basic has is the style's where Qt's table describes Basic
+    Scenario: A control only Qt's Basic has is the style's, with the members Qt's table describes
       Given the file "Main.qml":
         """qml
         import QtQuick
         import QtQuick.Controls.macOS
         Item {
-          SearchField { }
+          SearchField { lvie: true }
         }
         """
       When the files are checked
       Then the check reports:
         """
-        Main.qml:4:11: warning: `SearchField` of QtQuick.Controls.macOS is a QML file of Qt's that Ljós's own table of types does not list: what it has is not known, so a name written bare in it is looked up around it, and Ljós cannot make it [unlisted-type]
-        1 files, 0 errors, 1 warnings
+        Main.qml:4:25: error: `lvie` is not a property of `SearchField`; did you mean `live`? [unknown-property]
+        1 files, 1 errors, 0 warnings
+        ljos: 1 errors
         """
 
   Rule: Ljos.Controls' Overlay is known, by its name and through a namespace
@@ -385,6 +386,54 @@ Feature: Checking files that use the modules Ljós adds
       Then the check reports:
         """
         1 files, 0 errors, 0 warnings
+        """
+
+  Rule: Ljós's native styles are known as Ljos.Controls is
+
+    Each native style is a module of Ljós's own, `Ljos.Controls.<style>`,
+    that the runtime registers. Ljós's own table lists every one of them
+    with its controls and their members, so a file that imports one checks
+    as a file that imports Ljos.Controls does.
+
+    Scenario Outline: The controls of the <style> style have nothing to report
+      Given the file "Main.ljos":
+        """ljos
+        import Ljos.Ui
+        import Ljos.Controls.<style>
+        Window {
+          Button { text: "OK" }
+          Switch { checked: true }
+          Slider { value: 0.5 }
+        }
+        """
+      When the files are checked
+      Then the check reports:
+        """
+        1 files, 0 errors, 0 warnings
+        """
+
+      Examples:
+        | style    |
+        | macOS    |
+        | iOS      |
+        | Material |
+        | Windows  |
+        | Fluent   |
+
+    Scenario: A misspelt property of a native style's control is reported
+      Given the file "Main.ljos":
+        """ljos
+        import Ljos.Ui
+        import Ljos.Controls.macOS
+        Window {
+          Button { txt: "OK" }
+        }
+        """
+      When the files are checked
+      Then the check reports:
+        """
+        Main.ljos:4:20: warning: `txt` is not a property of `Button`; did you mean `text`? [unknown-property]
+        1 files, 0 errors, 1 warnings
         """
 
   Rule: A script-string property takes the expression itself, not its value

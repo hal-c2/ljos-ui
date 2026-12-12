@@ -33,8 +33,25 @@ T.ComboBox {
 
     // The icon's room is at the start and the arrows' at the end, which
     // mirroring swaps.
-    readonly property real startSpace: MacOSTheme.spacing + (iconName.length > 0 ? MacOSTheme.iconSize + MacOSTheme.spacingSmall : 0)
-    readonly property real endSpace: MacOSTheme.spacing + 16 + MacOSTheme.spacingSmall
+    // Liquid Glass (macOS 26): a pop-up button that is not editable is a
+    // plain plate (impl/PopUpPlate.qml), measured on macOS 27: 24 high, the
+    // text 12 in from the start (round 5: its ink at 273 on a plate at
+    // 260, Ljós's at 274 with 13), and chevrons 7 by 10.5 whose middle is
+    // 13 in from the end (impl/PopUpArrows.qml's `glass`, in a 16-point
+    // box, as dark as the text). The indicator is the pop-up button's up and down
+    // chevrons (HIG "Pop-up buttons": it picks one of a list), not the
+    // pull-down menu's single one the measured SwiftUI Menu draws. DECISION: drawn with or without
+    // `outline`, as macOS 26's menu-style Picker has it; `outline` frames
+    // only the flat look.
+    readonly property bool plated: MacOSTheme.glass && !editable
+    readonly property real startSpace: (plated ? 12 : MacOSTheme.spacing)
+                                       + (iconName.length > 0 ? MacOSTheme.iconSize + MacOSTheme.spacingSmall : 0)
+    // DECISION: with the plate, 34 from the text to the end: the chevrons'
+    // 16-point box, its middle 13 from the end, and 13 between it and the
+    // text. The point the text moved to the start is given to the end, so
+    // the plate keeps its width (Apple's "Menu" is 81.5 wide with its
+    // 35.5-point word; Ljós's word is narrower).
+    readonly property real endSpace: plated ? 34 : MacOSTheme.spacing + 16 + MacOSTheme.spacingSmall
     padding: 0
     leftPadding: mirrored ? endSpace : startSpace
     rightPadding: mirrored ? startSpace : endSpace
@@ -103,14 +120,18 @@ T.ComboBox {
 
     indicator: Component {
         PopUpArrows {
-            x: control.mirrored ? 3 : control.width - width - 3
+            readonly property real inset: control.plated ? 13 - width / 2 : 3
+            x: control.mirrored ? inset : control.width - width - inset
             y: (control.height - height) / 2
+            implicitWidth: 16
+            implicitHeight: 16
             look: MacOSTheme
             pullDown: control.editable
+            glass: control.plated
             down: control.down
             // A pop-up button without `outline` is borderless: its chevrons
-            // show without the square.
-            filled: control.outline || control.editable
+            // show without the square, as they do on the glass plate.
+            filled: (control.outline || control.editable) && !control.plated
             radius: 4
             opacity: control.enabled ? 1 : 0.5
         }
@@ -170,16 +191,27 @@ T.ComboBox {
 
     background: Component {
         Item {
-            implicitWidth: 120
+            // DECISION: with the plate it is as wide as what it holds, as
+            // Apple's pop-up button is; 120 otherwise.
+            implicitWidth: control.plated ? MacOSTheme.metrics.buttonMinWidth : 120
             implicitHeight: control.editable ? MacOSTheme.metrics.fieldHeight : MacOSTheme.metrics.buttonHeight
             opacity: control.enabled ? 1 : 0.5
             // A field has the keyboard however it got it, so an editable one
             // shows the ring whenever it has it.
             readonly property bool ring: control.visualFocus || control.editable && control.activeFocus
 
+            PopUpPlate {
+                objectName: "popUpPlate"
+                anchors.fill: parent
+                visible: control.plated
+                look: MacOSTheme
+                down: control.down || control.popup.visible
+                hovered: control.hovered
+                focusShown: parent.ring
+            }
             Bezel {
                 anchors.fill: parent
-                visible: !control.editable
+                visible: !control.editable && !control.plated
                 look: MacOSTheme
                 radius: MacOSTheme.metrics.buttonRadius
                 down: control.down || control.popup.visible
@@ -190,7 +222,7 @@ T.ComboBox {
             // Borderless: the plate shows under the pointer.
             Rectangle {
                 anchors.fill: parent
-                visible: !control.editable && !control.outline && control.hovered && !control.down
+                visible: !control.editable && !control.plated && !control.outline && control.hovered && !control.down
                 radius: MacOSTheme.metrics.buttonRadius
                 color: MacOSTheme.quaternaryLabel
             }

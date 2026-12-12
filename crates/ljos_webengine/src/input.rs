@@ -12,7 +12,8 @@ use ljos_engine::{Engine, ObjectId};
 use ljos_quick::focus::{FocusReason, force_active_focus};
 use ljos_quick::keys::{self, KeyItem, Surrounding, TextInputClient, key};
 use ljos_quick::{
-    HoverMove, KeyEvent, KeyKind, Modifiers, MouseButtons, PointerEvent, PointerItem, WheelEvent,
+    Clipboard, HoverMove, KeyEvent, KeyKind, Modifiers, MouseButtons, PointerEvent, PointerItem,
+    WheelEvent,
 };
 use ljos_render::kurbo;
 
@@ -173,16 +174,53 @@ fn wheel(e: &Engine, me: ObjectId, ev: &WheelEvent, at: kurbo::Point) -> bool {
     true
 }
 
+/// The keys a page edits with, which it takes before the application's
+/// shortcuts, as QtWebEngine's view does.
+const EDITING_KEYS: [&str; 6] = ["Cut", "Copy", "Paste", "Undo", "Redo", "SelectAll"];
+
+fn is_standard(e: &Engine, ev: &KeyEvent, name: &str) -> bool {
+    keys::standard_key(name)
+        .is_some_and(|k| keys::matches_standard_key(ev.key, ev.modifiers, k, keys::platform(e)))
+}
+
 /// A page wants every key it can use before the shortcuts see it: what a
-/// text field takes, and what moves in a page.
+/// text field takes, what moves in a page, the keys it edits with, and a
+/// key that types whatever its modifiers, as AltGr arrives as Ctrl+Alt.
 fn shortcut_override(e: &Engine, me: ObjectId, ev: &KeyEvent) -> bool {
     browser_of(e, me).is_some()
-        && !ev
+        && (!ev
             .modifiers
             .intersects(Modifiers::CONTROL | Modifiers::ALT | Modifiers::META)
+            || types(ev.modifiers, &ev.text)
+            || EDITING_KEYS.iter().any(|name| is_standard(e, ev, name)))
+}
+
+/// Whether a key with `modifiers` held types `text`: not with Meta, nor
+/// with Control unless Alt is held too, which is AltGr on some keyboards;
+/// a control character is a command, not text, but Return's types.
+pub(crate) fn types(modifiers: Modifiers, text: &str) -> bool {
+    !text.is_empty()
+        && !modifiers.contains(Modifiers::META)
+        && !(modifiers.contains(Modifiers::CONTROL) && !modifiers.contains(Modifiers::ALT))
+        && !text.chars().any(|c| c.is_control() && c != '\r')
 }
 
 fn key_press(e: &Engine, me: ObjectId, ev: &KeyEvent) -> bool {
+    // Chromium drawing off screen has no window the system tells what its
+    // clipboard holds, so a page pastes what the application's clipboard
+    // holds; with no text there, Chromium pastes what it has, a picture.
+    if is_standard(e, ev, "Paste")
+        && let Some(b) = browser_of(e, me)
+    {
+        let clipboard = Clipboard::of(e);
+        if clipboard.has_text(e) {
+            let text = clipboard.text();
+            if !text.is_empty() {
+                b.paste(&text, &page_key(ev, true));
+                return true;
+            }
+        }
+    }
     send_key(e, me, ev, true)
 }
 
@@ -195,14 +233,22 @@ fn send_key(e: &Engine, me: ObjectId, ev: &KeyEvent, press: bool) -> bool {
         return false;
     };
     debug_assert_eq!(press, ev.kind == KeyKind::Press);
-    b.key(&Key {
+    b.key(&page_key(ev, press));
+    true
+}
+
+fn page_key(ev: &KeyEvent, press: bool) -> Key {
+    Key {
         press,
         windows_code: windows_key_code(ev.key),
         native_code: ev.native_scan_code as i32,
         modifiers: modifiers_of(ev.modifiers),
-        text: ev.text.clone(),
-    });
-    true
+        text: if types(ev.modifiers, &ev.text) {
+            ev.text.clone()
+        } else {
+            String::new()
+        },
+    }
 }
 
 /// The Windows virtual key a `Qt.Key` is, which Chromium reads on every
@@ -319,5 +365,18 @@ mod tests {
         assert_eq!(windows_key_code(key::F1), 0x70);
         assert_eq!(windows_key_code(key::F10), 0x79);
         assert_eq!(windows_key_code(key::BACK), 0);
+    }
+
+    #[test]
+    fn altgr_types_and_commands_do_not() {
+        let ctrl_alt = Modifiers::CONTROL | Modifiers::ALT;
+        assert!(types(Modifiers::empty(), "@"));
+        assert!(types(ctrl_alt, "@"));
+        assert!(types(Modifiers::SHIFT, "A"));
+        assert!(types(Modifiers::empty(), "\r"));
+        assert!(!types(Modifiers::CONTROL, "v"));
+        assert!(!types(Modifiers::META, "v"));
+        assert!(!types(Modifiers::empty(), "\u{8}"));
+        assert!(!types(ctrl_alt, ""));
     }
 }

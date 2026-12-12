@@ -30,7 +30,8 @@ use super::{Live, LjosBackend, Result, failed, not_loaded};
 use crate::backend::{
     BackendError,
     inspector::{
-        Answer, Ask, ClientAnswer, Line, Listening, Refusal, Seen, Stopped, Token, TokenFile, lines,
+        Answer, Ask, ClientAnswer, Described, Line, Listening, Refusal, Seen, Stopped, Token,
+        TokenFile, lines,
     },
 };
 
@@ -265,18 +266,12 @@ impl Rig {
             ..InspectorConfig::default()
         };
         let (inspector, surface) = Inspector::new(cfg, wake);
-        let mut agent = LocalClient::connect(surface.clone(), caps, &local).map_err(failed)?;
+        let agent = LocalClient::connect(surface.clone(), caps, &local).map_err(failed)?;
         let seen = Seen {
-            tools: agent
-                .tools()
-                .map_err(failed)?
-                .into_iter()
-                .map(|t| (t.name, t.read_only))
-                .collect(),
             instructions: agent.instructions().unwrap_or_default(),
             ..Seen::default()
         };
-        Ok(Rig {
+        let mut rig = Rig {
             served: None,
             agent,
             inspector,
@@ -288,15 +283,40 @@ impl Rig {
             cursor: None,
             log_read: None,
             old_token: None,
-        })
+        };
+        rig.list_tools()?;
+        Ok(rig)
+    }
+
+    /// What the agent is offered now, as a client lists it.
+    fn list_tools(&mut self) -> Result<()> {
+        let tools = self.agent.tools().map_err(failed)?;
+        self.seen.tools = tools
+            .iter()
+            .map(|t| (t.name.clone(), t.read_only))
+            .collect();
+        self.seen.described = tools
+            .into_iter()
+            .map(|t| Described {
+                name: t.name,
+                description: t.description,
+                input_schema: t.input_schema,
+                output_schema: t.output_schema,
+            })
+            .collect();
+        Ok(())
     }
 
     /// Has the inspector read the application's log.
-    pub(super) fn attach(&mut self, live: &Live) {
+    pub(super) fn attach(&mut self, live: &Live) -> Result<()> {
         self.inspector.watch_log(&live.engine, |_| {});
         // A host attaches before it runs a frame; what came before is not a
         // reload to tell.
         self.inspector.observe(&live.engine);
+        // Observing published the tools the application offers itself, so
+        // the agent lists them as a client does once it is told they
+        // changed.
+        self.list_tools()
     }
 
     fn serve(&mut self, on_socket: bool) -> Result<()> {
@@ -750,6 +770,16 @@ impl Rig {
                 socket,
             } => self.client(live, *token, origin.as_deref(), host.as_deref(), *socket),
             Ask::Rests => self.rests(live),
+            Ask::ListTools => {
+                // As a host does before it tells a client its tools
+                // changed: the application has run what was asked of it.
+                let mut fault = None;
+                pump(&mut self.inspector, live, &mut fault);
+                if let Some(e) = fault {
+                    return Err(e);
+                }
+                self.list_tools()
+            }
             Ask::TreeGivenBack => {
                 if live.scene.accessibility_active() {
                     Err(failed(
@@ -793,7 +823,7 @@ impl LjosBackend {
                 let mut rig = Rig::connect(caps, redact_all, unmeasured)?;
                 // An application loaded later is attached by its load.
                 if let Some(live) = &self.live {
-                    rig.attach(live);
+                    rig.attach(live)?;
                 }
                 self.inspector = Some(rig);
             }

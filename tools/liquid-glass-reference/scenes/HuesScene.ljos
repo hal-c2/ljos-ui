@@ -1,0 +1,23 @@
+// Sources: docs/research/liquid-glass.md §5, §10; features/items/backdrop-effect.feature;
+//   docs/DIALECT.md (the dialect). Mirrors Sources/GlassReference/Scenes.swift: the same
+//   sizes and backdrops, so ljos render and glass-reference snapshots line up pixel for pixel.
+// 48 patches, 120 points square, eight to a row: 24 hues (HSV s 0.5) at v 0.8,
+// then at v 0.5, each under its own 72-point glass, wide enough that the frost
+// at the glass's middle sees only the patch: the material's hue term.
+import Ljos.Ui
+
+Item {
+    width: 960; height: 720
+    readonly property unknown colors: ["#cc6666", "#cc8066", "#cc9966", "#ccb366", "#cccc66", "#b3cc66", "#99cc66", "#80cc66", "#66cc66", "#66cc80", "#66cc99", "#66ccb3", "#66cccc", "#66b3cc", "#6699cc", "#6680cc", "#6666cc", "#8066cc", "#9966cc", "#b366cc", "#cc66cc", "#cc66b3", "#cc6699", "#cc6680", "#804040", "#805040", "#806040", "#807040", "#808040", "#708040", "#608040", "#508040", "#408040", "#408050", "#408060", "#408070", "#408080", "#407080", "#406080", "#405080", "#404080", "#504080", "#604080", "#704080", "#804080", "#804070", "#804060", "#804050"]
+    Repeater {
+        model: colors
+        Rectangle {
+            x: 120 * (index % 8); y: 120 * Math.floor(index / 8); width: 120; height: 120
+            fill: modelData
+        }
+    }
+    Repeater {
+        model: 48
+        Glass { x: 120 * (index % 8) + 24; y: 120 * Math.floor(index / 8) + 24; width: 72; height: 72; radius: 20 }
+    }
+}

@@ -5,7 +5,7 @@
 
 use std::fmt;
 
-use crate::{CONTROLS, CONTROLS_STYLE, LAYOUT, MODULE};
+use crate::{CONTROLS, CONTROLS_STYLE, LAYOUT, MATERIAL, MODULE};
 
 /// Why a file is kept as it was written.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -19,9 +19,12 @@ pub enum Cause {
     NoDescription {
         module: &'static str,
     },
-    /// The build has no type table of a controls module or of Ljós's.
-    NoControlsDescription {
+    /// The build has no type table of a Qt module the pass reads with
+    /// Ljós's module that takes its place (the controls, the media), or of
+    /// that module of Ljós's.
+    NoPairedDescription {
         uri: String,
+        ljos: &'static str,
     },
     /// `import X as Y` of a module whose names the pass would rename.
     ImportedUnderName {
@@ -38,6 +41,36 @@ pub enum Cause {
     },
     /// An import of a module the pass does not lower.
     ModuleNotLowered {
+        uri: String,
+    },
+    /// A member of Qt's attached `Material` set on an item that Ljós's
+    /// Material theme has nothing like (`Material.elevation`).
+    MaterialMember {
+        member: String,
+    },
+    /// `Material.theme` set to a value that is not made of
+    /// `Material.Dark` and `Material.Light` (`Material.theme: app.theme`):
+    /// it may be `Material.System`, and Ljós's `dark` is a bool.
+    MaterialTheme,
+    /// A member or key of Qt's attached `Material` read in a script, or a
+    /// key a member of Ljós's theme has nothing like (`Material.System`):
+    /// Ljós's theme has a `dark` and a `seed`, not Qt's keys.
+    MaterialRead {
+        name: String,
+    },
+    /// A key of `Qt`'s read through a type of Qt's that has no key, and no
+    /// enum, of that name (`Button.ClickFocus`): Qt's QML reads it as
+    /// `undefined`.
+    NotAKey {
+        ty: String,
+        key: String,
+    },
+    /// An import of a module of the program's own (its name is not one of
+    /// Qt's) that nothing describes: neither a description of its types nor
+    /// the import path has it, so what the names it brings are is not known. The
+    /// message says how the description is written, as one who meets it has
+    /// often never seen it.
+    ProgramModule {
         uri: String,
     },
     /// An import of a module of Qt's that Ljós's API has nothing of yet,
@@ -94,6 +127,12 @@ pub enum Cause {
     /// A property declared under a name Ljós renames on its type.
     DeclaresRenamed {
         name: String,
+    },
+    /// A property declared under the name of a member the lowered type's
+    /// `owner` has as final, which Ljós does not let a declaration override.
+    DeclaresFinal {
+        name: String,
+        owner: String,
     },
     /// A member set on something whose type is not known; `on` says what
     /// (`the object`, `a value source's target`).
@@ -163,17 +202,18 @@ pub enum Cause {
     Message(Message),
     Loader(Loader),
     Animated(Animated),
+    Synchronized(Synchronized),
     Row(Row),
     Layout(Layout),
     /// A module of Qt's imported under a name (`import QtQuick as Q`) that
     /// the file is not lowered without (`crate::unalias`).
     Aliased(Aliased),
-    /// A file lowered alone that `with`, which is kept, uses.
+    /// A file lowered alone that `with` (`Main.qml`), which is kept, uses.
     Group {
         with: String,
         cause: Box<Cause>,
     },
-    /// A file that a file the pass leaves as it is, `by`, uses, binding on
+    /// A file that a file the pass leaves as it is, `by` (`Main.ljos`), uses, binding on
     /// it `name`: what Ljós's `ty`, which the file's root is lowered to,
     /// calls `now`.
     BoundAsQt {
@@ -189,6 +229,11 @@ pub enum Cause {
     /// A file found only through another, which `ljos migrate` was not
     /// named.
     NotNamed,
+    /// A file `ljos migrate` would lower and rename to `to`, a name another
+    /// file has: written, it would be Ljós's API in a `.qml` file.
+    InTheWay {
+        to: String,
+    },
     /// What the catalogue `ljos migrate --catalogue` reads says of the
     /// file's translated texts, as `why` says: two calls that would be one
     /// message are translated differently, or a translation is not one the
@@ -397,6 +442,29 @@ pub enum Animated {
     Split { name: String, new: String },
 }
 
+/// Why a `Synchronizer`'s `sourceProperty` or `targetProperty` keeps a
+/// file: each names a member of its object as a string, renamed as that
+/// object renames it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum Synchronized {
+    /// `sourceProperty` or `targetProperty` (`binding`) is not a string
+    /// written out.
+    Made { binding: String },
+    /// `name` is a member Ljós renames, and the object it is of is not
+    /// known.
+    Unknown { name: String },
+    /// `sourceProperty` or `targetProperty` (`binding`) is a string written
+    /// with escapes (`"c\u006flor"`), which the pass does not read as the
+    /// name it is.
+    Escaped { binding: String },
+    /// A name is renamed by its object's type, but the synchronizer may be
+    /// given another object, whose type renames it otherwise or not at
+    /// all: it is the root of its file or of a component (`id` none), or
+    /// the file names its `id` other than where it gives it.
+    Reached { id: Option<String> },
+}
+
 /// Why what a delegate reads of its model's row keeps a file.
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[non_exhaustive]
@@ -519,6 +587,18 @@ pub enum Layout {
     },
     /// A file of the project whose size is not known.
     FileSize { name: String, qt: &'static str },
+    /// An item of a module imported as written whose size is not known.
+    WrittenSize {
+        name: String,
+        module: &'static str,
+        qt: &'static str,
+    },
+    /// An item of the program's own module whose size is not known.
+    NativeSize {
+        name: String,
+        module: String,
+        qt: &'static str,
+    },
     /// Children given through `children` or `data`.
     ChildrenThrough { qt: &'static str, through: String },
     /// A `Repeater`'s delegate the pass cannot read.
@@ -549,8 +629,8 @@ impl fmt::Display for Cause {
             Cause::NoDescription { module } => {
                 write!(f, "this build has no description of {module}")
             }
-            Cause::NoControlsDescription { uri } => {
-                write!(f, "this build has no description of `{uri}` or {CONTROLS}")
+            Cause::NoPairedDescription { uri, ljos } => {
+                write!(f, "this build has no description of `{uri}` or {ljos}")
             }
             Cause::ImportedUnderName { uri } => write!(f, "it imports `{uri}` under a name"),
             Cause::ControlsStyle { style: Some(style) } => write!(
@@ -568,6 +648,32 @@ impl fmt::Display for Cause {
             Cause::ModuleNotLowered { uri } => {
                 write!(f, "it imports `{uri}`, which is not lowered yet")
             }
+            Cause::MaterialMember { member } => write!(
+                f,
+                "it sets `Material.{member}`, which {MATERIAL}'s theme has nothing like yet"
+            ),
+            Cause::MaterialTheme => write!(
+                f,
+                "it sets `Material.theme` to a value that is not `Material.Dark` or \
+                 `Material.Light`: it may be `Material.System`, which {MATERIAL}'s theme has \
+                 nothing like yet"
+            ),
+            Cause::MaterialRead { name } => write!(
+                f,
+                "it reads `Material.{name}`, which {MATERIAL}'s theme has nothing like yet"
+            ),
+            Cause::NotAKey { ty, key } => write!(
+                f,
+                "it reads `{ty}.{key}`, and `{key}` is a key of `Qt`, not of `{ty}`: \
+                 Qt reads it as `undefined`"
+            ),
+            Cause::ProgramModule { uri } => write!(
+                f,
+                "it imports `{uri}`, a module of the program's own, not one of Qt's: \
+                 neither a description of its types (`ljostypes.json`) nor the import path has it: \
+                 the program's test writes one with `ljos::types::check_file`, \
+                 run as `LJOS_TYPES=write cargo test --no-fail-fast`"
+            ),
             Cause::NoLjosApi { uri, missing } => write!(
                 f,
                 "it imports `{uri}`, which is not lowered yet: Ljós's API has no {missing} yet"
@@ -612,6 +718,11 @@ impl fmt::Display for Cause {
                     "it declares `{name}` on a type whose `{name}` Ljós renames"
                 )
             }
+            Cause::DeclaresFinal { name, owner } => write!(
+                f,
+                "it declares `{name}`, which Ljós's `{owner}` has as a final member: give it \
+                 another name"
+            ),
             Cause::SetOnUnknown { name, on } => {
                 write!(f, "`{name}` is set on {on}, whose type is not known")
             }
@@ -670,21 +781,25 @@ impl fmt::Display for Cause {
             Cause::Message(message) => message.fmt(f),
             Cause::Loader(loader) => loader.fmt(f),
             Cause::Animated(animated) => animated.fmt(f),
+            Cause::Synchronized(synchronized) => synchronized.fmt(f),
             Cause::Row(row) => row.fmt(f),
             Cause::Layout(layout) => layout.fmt(f),
             Cause::Aliased(aliased) => aliased.fmt(f),
             Cause::Group { with, cause } => {
-                write!(f, "it is used by `{with}.qml`, which is kept: {cause}")
+                write!(f, "it is used by `{with}`, which is kept: {cause}")
             }
             Cause::BoundAsQt { by, name, ty, now } => write!(
                 f,
-                "`{by}.qml` is left as it is and binds `{name}` on it, which Ljós's `{ty}` calls `{now}`: rename it there as this file is lowered"
+                "`{by}` is left as it is and binds `{name}` on it, which Ljós's `{ty}` calls `{now}`: rename it there as this file is lowered"
             ),
             Cause::RowsScript { path } => write!(
                 f,
                 "`{path}` is a script of the project's, not the module of this file's rows"
             ),
             Cause::NotNamed => f.write_str("it is not named: name it too"),
+            Cause::InTheWay { to } => {
+                write!(f, "it would be renamed to {to}, but {to} is in the way")
+            }
             Cause::Catalogue { why } => f.write_str(why),
             Cause::Xhr(xhr) => xhr.fmt(f),
             Cause::QtNoHome { member } => {
@@ -1024,6 +1139,16 @@ impl fmt::Display for Layout {
                 f,
                 "`{name}` is a file of the project, whose size in a `{qt}` the pass does not know"
             ),
+            Layout::WrittenSize { name, module, qt } => write!(
+                f,
+                "`{name}` is a type of `{module}`, which stays as written, whose size in a `{qt}` \
+                 the pass does not know"
+            ),
+            Layout::NativeSize { name, module, qt } => write!(
+                f,
+                "`{name}` is a type of the program's own `{module}`, whose size in a `{qt}` the \
+                 pass does not know"
+            ),
             Layout::ChildrenThrough { qt, through } => {
                 write!(f, "the children of a `{qt}` are given through `{through}`")
             }
@@ -1083,6 +1208,39 @@ impl fmt::Display for Animated {
                 "an animation's \"{name}\" is `{new}` on some of what it moves and `{name}` on the rest"
             ),
         }
+    }
+}
+
+impl fmt::Display for Synchronized {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Synchronized::Made { binding } => write!(
+                f,
+                "a synchronizer's `{binding}` is made as it runs, so the member it names is not known"
+            ),
+            Synchronized::Unknown { name } => write!(
+                f,
+                "a synchronizer's \"{name}\" names a member Ljós renames, on an object whose type is not known"
+            ),
+            Synchronized::Escaped { binding } => write!(
+                f,
+                "a synchronizer's `{binding}` is written with escapes, so the member it names is not read"
+            ),
+            Synchronized::Reached { id: None } => write!(
+                f,
+                "a synchronizer whose names Ljós renames is the root of a type, so who makes one may give it an object that names them otherwise"
+            ),
+            Synchronized::Reached { id: Some(id) } => write!(
+                f,
+                "a synchronizer whose names Ljós renames is named as `{id}` in the file, which may give it an object that names them otherwise"
+            ),
+        }
+    }
+}
+
+impl From<Synchronized> for Cause {
+    fn from(synchronized: Synchronized) -> Self {
+        Cause::Synchronized(synchronized)
     }
 }
 
@@ -1279,7 +1437,8 @@ impl std::fmt::Display for Aliased {
             ),
             Aliased::Missing { qualifier, name } => write!(
                 f,
-                "it names `{qualifier}.{name}`, which is not lowered yet: Ljós's API has no {name} yet"
+                "it names `{qualifier}.{name}`, which is not lowered yet: Ljós's API has no {name} yet; \
+                 until it is, a `.qml` file of Qt's API of its own can hold it, for this file to name"
             ),
             Aliased::OwnType {
                 qualifier,

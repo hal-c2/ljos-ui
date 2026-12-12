@@ -180,6 +180,17 @@ fn system_setting(setting: &str, value: &str) -> Result<SystemSetting, String> {
         ("contrast", "normal") => Ok(SystemSetting::HighContrast(false)),
         ("reduced motion", _) => flag().map(SystemSetting::ReducedMotion),
         ("screen reader", _) => flag().map(SystemSetting::ScreenReader),
+        ("reduced transparency", _) => flag().map(SystemSetting::ReducedTransparency),
+        ("differentiate without color", _) => flag().map(SystemSetting::DifferentiateWithoutColor),
+        ("show borders", _) => flag().map(SystemSetting::ShowBorders),
+        ("liquid glass", _) => flag().map(SystemSetting::LiquidGlass),
+        ("glass look", _) => ljos_a11y::GlassLook::named(word)
+            .map(SystemSetting::GlassLook)
+            .ok_or_else(|| format!("{value} is not \"clear\" or \"tinted\"")),
+        ("glass tint", _) => value
+            .parse()
+            .map(SystemSetting::GlassTint)
+            .map_err(|_| format!("{value} is not a number")),
         ("accent color", "none") => Ok(SystemSetting::Accent(None)),
         ("accent color", _) => ljos_a11y::Accent::parse(word)
             .map(|accent| SystemSetting::Accent(Some(accent)))
@@ -308,6 +319,23 @@ fn network_is(w: &mut LjosWorld, said: String) -> StepResult {
 fn network_changes(w: &mut LjosWorld, said: String) -> StepResult {
     let status = network_status(&said)?;
     w.each(|b| b.environment()?.network(status))
+}
+
+#[when(regex = r#"^the system says the application is "(suspended|hidden|inactive|active)"$"#)]
+fn application_state_changes(w: &mut LjosWorld, said: String) -> StepResult {
+    use ljos_controls::ApplicationState;
+    let state = match said.as_str() {
+        "suspended" => ApplicationState::Suspended,
+        "hidden" => ApplicationState::Hidden,
+        "inactive" => ApplicationState::Inactive,
+        _ => ApplicationState::Active,
+    };
+    w.each(|b| b.environment()?.application_state(state))
+}
+
+#[given(regex = r#"^the application's environment has "([^"]+)" set to "([^"]*)"$"#)]
+fn application_environment(w: &mut LjosWorld, name: String, value: String) -> StepResult {
+    w.each(|b| b.environment()?.environment_variable(&name, &value))
 }
 
 #[given(regex = r#"^the desktop setting "([^"]+)" "([^"]+)" is (.+)$"#)]

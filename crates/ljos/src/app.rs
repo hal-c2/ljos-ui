@@ -646,6 +646,10 @@ impl<M> App<M> {
     ///         Value::Object(engine.create_by_name("Example", "Backend", None).unwrap())
     ///     });
     /// ```
+    ///
+    /// `ljos check` cannot see the value's type, so the project declares
+    /// it in `context.d.ts` at its root (`declare const backend: Backend;`,
+    /// docs/DIALECT.md §5.1).
     #[must_use]
     pub fn context_property(
         mut self,
@@ -1097,15 +1101,65 @@ pub fn run_android<M: Send + 'static>(
     app: crate::android::AndroidApp,
     build: impl FnOnce() -> App<M> + Send + 'static,
 ) {
+    android_main(app, move || {
+        let app = build();
+        let root = app.root_setup()?;
+        Ok((app, root))
+    });
+}
+
+/// As [`run_android`], with the root made by `setup` from the shell's
+/// full setup, as [`App::run_with`] makes it on a desktop: the builder's
+/// part (the log, the inspector, the modules, the pack's and the user's
+/// files, the context) is in when `setup` runs, and `setup` can make side
+/// streams ([`Setup::batch`](crate::Setup::batch)), hear the user's
+/// reports and open the root it returns. Both run once per process, on
+/// the application's thread, one after the other; a later activity only
+/// lends the application a screen again.
+///
+/// ```ignore
+/// #[unsafe(no_mangle)]
+/// fn android_main(app: ljos::android::AndroidApp) {
+///     ljos::run_android_with(
+///         app,
+///         || ljos::App::new("Hello").source(ljos::include_qml!("qml.pack")),
+///         |setup| {
+///             let feed = setup.batch("feed", 64, ljos::BatchPolicy::DropOldest);
+///             setup.on_batch(&feed, |engine, items| { /* … */ });
+///             setup
+///                 .engine()
+///                 .create_from_url("Main", None, Vec::new())
+///                 .map_err(|e| e.to_string().into())
+///         },
+///     );
+/// }
+/// ```
+#[cfg(all(feature = "android", target_os = "android"))]
+pub fn run_android_with<M: Send + 'static>(
+    app: crate::android::AndroidApp,
+    build: impl FnOnce() -> App<M> + Send + 'static,
+    setup: impl FnOnce(&mut crate::Setup<'_, M>) -> Result<ObjectId, crate::SetupError> + Send + 'static,
+) {
+    android_main(app, move || Ok((build(), Box::new(setup) as RootSetup<M>)));
+}
+
+/// [`run_android`] and [`run_android_with`]: the builder and the root's
+/// setup `made` gives, once, on the application's thread.
+#[cfg(all(feature = "android", target_os = "android"))]
+fn android_main<M: Send + 'static>(
+    app: crate::android::AndroidApp,
+    made: impl FnOnce() -> Result<(App<M>, RootSetup<M>), crate::ShellError> + Send + 'static,
+) {
     ljos_shell::android::main::<M, RootSetup<M>>(app, move || {
-        let mut app = build();
-        // Unless the application chose, its log goes to logcat: stderr
-        // goes nowhere on Android.
-        if app.log.is_none() {
-            app.log = Some(Log::Handler(Box::new(ljos_shell::android::log_entry)));
-        }
-        let made = app.root_setup().and_then(|root| app.prepared(root));
-        match made {
+        let prepared = made().and_then(|(mut app, root)| {
+            // Unless the application chose, its log goes to logcat: stderr
+            // goes nowhere on Android.
+            if app.log.is_none() {
+                app.log = Some(Log::Handler(Box::new(ljos_shell::android::log_entry)));
+            }
+            app.prepared(root)
+        });
+        match prepared {
             Ok((config, setup)) => (config, Box::new(setup) as RootSetup<M>),
             Err(e) => {
                 let config = crate::ShellConfig::new(String::new());

@@ -106,14 +106,23 @@ fn a_file_of_the_controls_alone_has_the_line_on_their_import() {
 #[test]
 fn a_control_ljos_controls_has_not_taken_keeps_the_file() {
     assert_eq!(
-        kept_for("import QtQuick\nimport QtQuick.Controls.Basic\nItem { Dial { } }\n"),
-        "`Dial` is not in Ljos.Controls.Basic yet"
+        kept_for("import QtQuick\nimport QtQuick.Controls.Basic\nItem { StackView { } }\n"),
+        "`StackView` is not in Ljos.Controls.Basic yet"
     );
     assert_eq!(
         kept_for(
-            "import QtQuick\nimport QtQuick.Controls.Basic\nLabel { property int m: Dial.SnapAlways }\n"
+            "import QtQuick\nimport QtQuick.Controls.Basic\nLabel { property int m: StackView.Immediate }\n"
         ),
-        "`Dial` is not in Ljos.Controls.Basic yet"
+        "`StackView` is not in Ljos.Controls.Basic yet"
+    );
+}
+
+/// A `Dial` is the Basic style's, as the other controls are, and so are
+/// its enums.
+#[test]
+fn a_dial_is_lowered_with_its_enums() {
+    lowered_unchanged(
+        "import QtQuick\nimport QtQuick.Controls.Basic\nDial { snapMode: Dial.SnapAlways; inputMode: Dial.Circular }\n",
     );
 }
 
@@ -122,10 +131,12 @@ fn the_controls_under_a_name_lower_and_a_style_of_their_own_keeps_the_file() {
     assert_eq!(
         lowered("import QtQuick\nimport QtQuick.Controls.Basic as C\nC.Button { }\n"),
         lowered("import QtQuick\nimport QtQuick.Controls.Basic\nButton { }\n")
+            .replace("Basic\n", "Basic as C\n")
+            .replace("Button", "C.Button")
     );
     assert_eq!(
-        kept_for("import QtQuick\nimport QtQuick.Controls.Material\nButton { }\n"),
-        "it imports `QtQuick.Controls.Material`, which is not lowered yet"
+        kept_for("import QtQuick\nimport QtQuick.Controls.Universal\nButton { }\n"),
+        "it imports `QtQuick.Controls.Universal`, which is not lowered yet"
     );
 }
 
@@ -296,5 +307,155 @@ fn a_popup_on_the_window_s_overlay_is_lowered() {
         "import QtQuick\nimport QtQuick.Controls.Basic\nItem {\n  \
          Popup { parent: Overlay.overlay; modal: true\n    \
          Overlay.modal: Item { }\n    Label { text: \"Find\" }\n  }\n}\n",
+    );
+}
+
+/// `Button.ClickFocus` is not a key of `Button`: Qt's QML reads it as
+/// `undefined` (ClickFocus is `Qt`'s), so the file is kept saying so
+/// rather than lowered to a key that would make the binding work (#1094).
+#[test]
+fn a_key_a_control_has_not_keeps_the_file_saying_whose_it_is() {
+    assert_eq!(
+        cause_of(
+            "import QtQuick\nimport QtQuick.Controls.Basic\nItem {\n  \
+             Button { text: \"Apply\"; focusPolicy: Button.ClickFocus }\n}\n"
+        ),
+        Cause::NotAKey {
+            ty: "Button".into(),
+            key: "ClickFocus".into(),
+        }
+    );
+    assert_eq!(
+        kept_for(
+            "import QtQuick\nimport QtQuick.Controls.Basic\nItem { property int k: Switch.AlignTop }\n"
+        ),
+        "it reads `Switch.AlignTop`, and `AlignTop` is a key of `Qt`, not of `Switch`: \
+         Qt reads it as `undefined`"
+    );
+    // Its own keys, and `Qt`'s, are lowered.
+    lowered(
+        "import QtQuick\nimport QtQuick.Controls.Basic\nItem {\n  \
+             Button { display: Button.TextOnly; focusPolicy: Qt.ClickFocus }\n}\n",
+    );
+    // In brackets it is read the same.
+    assert_eq!(
+        cause_of(
+            "import QtQuick\nimport QtQuick.Controls.Basic\nItem { property int k: (Button).ClickFocus }\n"
+        ),
+        Cause::NotAKey {
+            ty: "Button".into(),
+            key: "ClickFocus".into(),
+        }
+    );
+}
+
+/// A control lowers to `Ljos.Controls.Basic`'s, built on Ljós's `Item`,
+/// whose final members it has: a file declaring one is kept.
+#[test]
+fn a_control_declaring_a_final_member_keeps_the_file() {
+    for body in [
+        "Button { property int x: 0 }",
+        "Item {\n  Slider { property real width: 4 }\n}",
+    ] {
+        let source = format!("import QtQuick\nimport QtQuick.Controls.Basic\n{body}\n");
+        let Outcome::Kept(kept) = in_style(&source, "Basic") else {
+            panic!("lowered: {body}");
+        };
+        assert!(
+            kept.to_string()
+                .ends_with("which Ljós's `Item` has as a final member: give it another name"),
+            "{body}: {kept}"
+        );
+        assert_eq!(kept.at, source.find("property").unwrap(), "{body}");
+    }
+    let Outcome::Lowered(_) = in_style(
+        "import QtQuick\nimport QtQuick.Controls.Basic\nButton { property int inset: 0 }\n",
+        "Basic",
+    ) else {
+        panic!("kept");
+    };
+}
+
+/// A file of the project built on a control is so though the file that
+/// uses it imports only `QtQuick`.
+#[test]
+fn a_file_of_the_project_built_on_a_control_keeps_its_final_members() {
+    for kept in [false, true] {
+        let locals = |name: &str| {
+            (name == "Fancy").then(|| Root {
+                kept,
+                imports: vec!["QtQuick".to_owned(), "QtQuick.Controls.Basic".to_owned()],
+                ..root_of("Button", &[])
+            })
+        };
+        let source = "import QtQuick\nItem {\n  Fancy { property int x: 0 }\n}\n";
+        let Outcome::Kept(found) = lower(source, &locals) else {
+            panic!("lowered, kept {kept}");
+        };
+        assert_eq!(
+            found.to_string(),
+            "it declares `x`, which Ljós's `Item` has as a final member: give it another name",
+            "kept {kept}"
+        );
+    }
+}
+
+/// Qt's Material style by name is Ljós's Material controls, and its
+/// attached theme the one an item sets for what is in it (#1216).
+#[test]
+fn the_material_style_by_name_is_ljos_s_material() {
+    assert_eq!(
+        lowered(
+            "import QtQuick\nimport QtQuick.Controls.Material\nPane {\n  Material.theme: Material.Dark\n  Material.accent: Material.Teal\n  Button { text: \"Go\"; highlighted: true }\n}\n"
+        ),
+        "pragma Scripts: JavaScript; import Ljos.Ui\nimport Ljos.Controls.Material\nPane {\n  Material.dark: true\n  Material.seed: \"#009688\"\n  Button { text: \"Go\"; primary: true }\n}\n"
+    );
+    assert_eq!(
+        lowered(
+            "import QtQuick\nimport QtQuick.Controls.Material\nPane {\n  property bool night\n  Material.theme: night ? Material.Dark : Material.Light\n  Material.primary: \"#123456\"\n  Material.foreground: \"#234567\"\n  Material.background: Material.BlueGrey\n}\n"
+        ),
+        "pragma Scripts: JavaScript; import Ljos.Ui\nimport Ljos.Controls.Material\nPane {\n  property bool night\n  Material.dark: night ? true : false\n  Material.surfaceContainer: \"#123456\"\n  Material.onSurface: \"#234567\"\n  Material.surface: \"#607d8b\"\n}\n"
+    );
+}
+
+/// What Ljós's Material theme has nothing like keeps the file, saying so.
+#[test]
+fn what_ljos_s_material_theme_lacks_keeps_the_file() {
+    let file = |body: &str| format!("import QtQuick\nimport QtQuick.Controls.Material\n{body}\n");
+    assert_eq!(
+        kept_for(&file("Pane { Material.elevation: 6 }")),
+        "it sets `Material.elevation`, which Ljos.Controls.Material's theme has nothing like yet"
+    );
+    assert_eq!(
+        kept_for(&file("Pane { Material.theme: Material.System }")),
+        "it reads `Material.System`, which Ljos.Controls.Material's theme has nothing like yet"
+    );
+    // A theme held elsewhere may be `Material.System` at run time, which
+    // Ljós's `dark`, a bool, has nothing like.
+    for value in ["app.theme", "night ? Material.Dark : app.theme"] {
+        assert_eq!(
+            kept_for(&file(&format!(
+                "Pane {{ id: app; property int theme; property bool night; Material.theme: {value} }}"
+            ))),
+            "it sets `Material.theme` to a value that is not `Material.Dark` or `Material.Light`: \
+             it may be `Material.System`, which Ljos.Controls.Material's theme has nothing like yet",
+            "{value}"
+        );
+    }
+    assert_eq!(
+        kept_for(&file(
+            "Pane { Label { color: Material.theme === Material.Dark ? \"white\" : \"black\" } }"
+        )),
+        "it reads `Material.theme`, which Ljos.Controls.Material's theme has nothing like yet"
+    );
+    assert_eq!(
+        kept_for(&file("Pane { id: p; Label { color: p.Material.accent } }")),
+        "it reads `Material.accent`, which Ljos.Controls.Material's theme has nothing like yet"
+    );
+    assert_eq!(
+        kept_for(&file(
+            "Pane { Material.accent: Material.color(Material.Teal) }"
+        )),
+        "it reads `Material.color`, which Ljos.Controls.Material's theme has nothing like yet"
     );
 }

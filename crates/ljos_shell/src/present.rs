@@ -17,7 +17,7 @@ use std::sync::Arc;
 use egui::emath::TSTransform;
 use egui::epaint::{ClippedPrimitive, ClippedShape, CornerRadius, Mesh, Primitive, Shape};
 use egui::{Rect, TextureId};
-use ljos_render::b0::ShaderPaint;
+use ljos_render::b0::{BackdropPaint, ShaderPaint};
 #[cfg(feature = "quick3d")]
 use ljos_render::scene3d::View3dPaint;
 
@@ -820,6 +820,16 @@ fn same_shape(a: &Shape, b: &Shape) -> bool {
             if a.callback.is::<ShaderPaint>() && b.callback.is::<ShaderPaint>() =>
         {
             a.rect == b.rect && Arc::ptr_eq(&a.callback, &b.callback)
+        }
+        // A backdrop's paint is a new `Arc` only when what lies beneath
+        // it, its place or its material changed.
+        (Shape::Callback(a), Shape::Callback(b))
+            if a.callback.is::<BackdropPaint>() && b.callback.is::<BackdropPaint>() =>
+        {
+            a.rect == b.rect
+                && (Arc::ptr_eq(&a.callback, &b.callback)
+                    || a.callback.downcast_ref::<BackdropPaint>()
+                        == b.callback.downcast_ref::<BackdropPaint>())
         }
         // A 3D view's scene is handed out as the same `Arc` while nothing
         // in it changes, in a new callback each frame.

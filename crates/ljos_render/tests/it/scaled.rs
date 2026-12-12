@@ -144,6 +144,7 @@ fn a_glyph_run_grows_with_its_origin_and_decorations() {
         bounds: Rect::new(0.0, 0.0, 12.0, 10.0),
         normalized_coords: Vec::new(),
         embolden: false,
+        smoothing: false,
         skew: 0.0,
     };
     let op = DrawOp::Glyphs {

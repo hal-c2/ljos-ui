@@ -560,6 +560,41 @@ fn request_of(e: &Engine, me: ObjectId) -> Request {
     })
 }
 
+/// The picture an item of a registered type shows while its `source` is
+/// empty: a URL the image store has, and the size the item asks for it
+/// at. Read without being followed: the type calls [`reload_image`] when
+/// what it reads changes.
+pub type ImageFallback = fn(&Engine, ObjectId) -> Option<(String, (u32, u32))>;
+
+#[derive(Default)]
+struct Fallbacks(crate::by_type::ByType<ImageFallback>);
+
+/// Makes items of type `meta` (and of the types derived from it) show the
+/// picture `fallback` gives while their `source` is empty, as a control's
+/// `IconImage` shows the icon theme's picture of its `name`. `source`
+/// still reads empty. A later registration wins.
+pub fn register_image_fallback(
+    engine: &Engine,
+    meta: ljos_engine::MetaRef,
+    fallback: ImageFallback,
+) {
+    engine.extension::<Fallbacks>().0.push(meta, fallback);
+}
+
+/// Loads the item's picture again, for a type whose fallback gives
+/// another now.
+pub fn reload_image(e: &Engine, me: ObjectId) {
+    reload(e, me);
+}
+
+/// The `sourceSize` an image item was asked for, `None` while it was asked
+/// for none. Its `sourceSize` property reads the loaded picture's size then,
+/// as Qt's does, so a fallback that draws at the asked size reads this.
+/// Untracked: what was asked changes with `sourceSize`, which reloads.
+pub fn asked_source_size(e: &Engine, me: ObjectId) -> Option<(f64, f64)> {
+    with_run(e, me, |r| r.requested).flatten()
+}
+
 /// Brings the item in step with its source and what it asks of it.
 fn reload(e: &Engine, me: ObjectId) {
     if !e.is_alive(me) {
@@ -584,14 +619,32 @@ fn reload(e: &Engine, me: ObjectId) {
             e.read(me, ImageBase::CACHE.index).to_boolean(),
         )
     });
+    let fallback = if source.is_empty() {
+        let given = e.extension::<Fallbacks>().0.of(e, me);
+        given.and_then(|f| e.untrack(|| f(e, me)))
+    } else {
+        None
+    };
+    let (source, asked) = match fallback {
+        Some((url, size)) => (ljos_engine::Atom::from(url.as_str()), Some(size)),
+        None => (source, None),
+    };
     if source.is_empty() {
         store.showing(e, me, None);
         unload(e, me, image_status::NULL);
         return;
     }
+    let mut request = request_of(e, me);
+    if let Some((w, h)) = asked
+        && request.width == 0
+        && request.height == 0
+    {
+        request.width = w;
+        request.height = h;
+    }
     let key = ImageKey {
         url: e.resolve_url(me, &source),
-        request: request_of(e, me),
+        request,
     };
     store.showing(e, me, Some(&key.url));
     // The cache keeps single pictures; the frames are the item's own.

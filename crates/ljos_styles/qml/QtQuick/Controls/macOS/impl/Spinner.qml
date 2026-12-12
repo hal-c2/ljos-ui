@@ -2,7 +2,7 @@
 // indicator, after Apple's Human Interface Guidelines ("Progress
 // indicators": spinners). Qt's macOS style has no BusyIndicator
 // (https://doc.qt.io/qt-6/qtquickcontrols-macos.html says it falls back to
-// Fusion); Ljos.Controls.macOS's BusyIndicator draws this.
+// Fusion); Ljós's macOS BusyIndicator draws this, in both modules.
 //
 // Twelve short spokes round a centre, fading from the leading one, the
 // lead stepping round once a second. With reduced motion the spokes
