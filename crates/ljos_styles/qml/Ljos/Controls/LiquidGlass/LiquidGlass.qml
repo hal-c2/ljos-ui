@@ -271,10 +271,11 @@ QtObject {
     // the fill (`backdrop::shade`), which reads 212 / 210 / 207 / 159 /
     // 127 by the model; the saturation stays, as it would move the other
     // bars.
-    // Large Tinted light glass also moves its knee up (toneKneeLarge,
-    // 0.539 to 0.61): Apple's 200 x 150 body over black reads 184 and its
-    // #cccc66 bar (241,246,178), where a lower slope and a fuller fill
-    // alone (0.462, 0.609, Mac round 5) lifted the black to 190 and took
+    // Large Tinted light glass also moves its knee up (toneKneeLarge's
+    // Tinted end, 0.539 to 0.61; its Clear end is 0.547): Apple's
+    // 200 x 150 body over black reads 184 and its #cccc66 bar
+    // (241,246,178), where a lower slope and a fuller fill alone (0.462,
+    // 0.609, Mac round 5) lifted the black to 190 and took
     // blue into the yellow (188). The higher knee leaves the darks to the
     // fill and bends only the highlights: slope 0.41, fill 0.572 keep the
     // gain 0.20 and the mean 228, the black 184 and the yellow's blue 181.
@@ -327,8 +328,9 @@ QtObject {
     // (colors 2.77 to 3.36).
     // Large light Clear glass sets its knee at 0.547 (toneKneeLarge): it
     // read 1 to 2 levels dark in the midtones (stripes 186.3 against
-    // 187.1), and a higher knee lifts only what is past it, so the edge
-    // scene's black stays where a lift of the brightness took it (#1146).
+    // 187.1). A higher knee lifts only what is past it, so the edge
+    // scene's black stays where it was, where a lift of the brightness
+    // would raise it too (#1146).
     readonly property var lightLook: ({
         brightness: 0.35, toneKnee: 0.539, toneWidth: 0.286, toneSlope: 0.534,
         toneKneeLarge: [0.547, 0.61], toneSlopeLarge: [0.534, 0.41],

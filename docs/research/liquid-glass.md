@@ -417,9 +417,10 @@ How these values change:
   of it and read 2.55 → 2.58 (2.64 → 2.68 at a quarter). DECISION: that
   cost is kept, rather than a second size ramp for the knee.
 
-  Large Tinted light glass also moves its knee (`toneKneeLarge`, 0.539
-  → 0.61). Round 5 read its 200 × 150 body over black 184 / 190 and its
-  `#cccc66` bar (241, 246, 178) / (241, 240, 188), both 184 and
+  Large Tinted light glass also moves its knee (`toneKneeLarge`'s
+  Tinted end, 0.539 → 0.61; its Clear end is 0.547, above). Round 5
+  read its 200 × 150 body over black 184 / 190 and its `#cccc66` bar
+  (241, 246, 178) / (241, 240, 188), both 184 and
   (244, 243, 184) in round 4: slope 0.462 and fill 0.609 (round 5's
   highlight fit) lifted the darks with the fill, since black plus the
   brightness lies below the knee, where only the fill acts (0.35 ·
