@@ -246,6 +246,8 @@ are quoted side by side below:
 | `Ljos.Lottie` | `LottieAnimation`, under Qt's name | `Qt.labs.lottieqt` |
 | `Ljos.Positioning` | of Qt's positioning, under their own names: `PositionSource`, `Position`, `PluginParameter` and the `QtPositioning` singleton; Qt's other types not yet, whose files keep importing `QtPositioning` | `QtPositioning` |
 | `Ljos.Particles` | of Qt's particles, under their own names: `ParticleSystem`, the emitters, painters, affectors and directions Ljós draws; Qt's others not yet, whose files keep importing `QtQuick.Particles` | `QtQuick.Particles` |
+| `Ljos.Scene3D` | of Qt's 3D scenes, under their own names: `View3D`, the nodes, cameras, lights, models, materials, textures, instancing, skinning, `Quaternion` | `QtQuick3D` |
+| `Ljos.Scene3D.Helpers`, `.Particles`, `.Physics` | of the scene's helpers (`AxisHelper`, `OrbitCameraController`, the geometries, …), particles and physics, under their own names | `QtQuick3D.Helpers`, `QtQuick3D.Particles3D`, `QtQuick3D.Physics` |
 | `Ljos.Blocks` | functional blocks and shells (ADR 0003) | (Ljós's own, already built) |
 
 A program's own modules, the types it registers from Rust, are neither
@@ -3642,9 +3644,10 @@ cannot read says so in its name, and so does a component that Qt cannot.
   module whose place Ljós's API takes (`QtQuick`, `QtQml`, and the rest
   the compat pass lowers, §6.1): that is `ljos-qt-import`, an error whose
   message names the Ljós module to import (`Ljos.Media` for
-  `QtMultimedia`), or says to name the file `.qml`. A Qt module Ljós's
-  API has nothing of yet (`QtLocation`, for maps) is imported as it is in
-  a `.qml` file, and its types stand in as empty items (`stand-in`).
+  `QtMultimedia`, `Ljos.Scene3D` for `QtQuick3D`), or says to name the
+  file `.qml`. A Qt module Ljós's API has nothing of yet (`QtLocation`,
+  for maps) is imported as it is in a `.qml` file, and its types stand in
+  as empty items (`stand-in`).
 - **Ljós in a `.qml` file.** A `.qml` file that imports `Ljos.Ui`, or uses
   `match`, `is` or `|>`, is written for Ljós, which no Qt tool reads. That
   is `qml-ljos-syntax`, whose message says why and whose fix renames the
@@ -3714,6 +3717,9 @@ cannot read says so in its name, and so does a component that Qt cannot.
   `Ljos.LocalStorage`'s; `Qt.labs.lottieqt`: `Ljos.Lottie`'s;
   `QtPositioning`: `Ljos.Positioning`'s; `QtQuick.Particles`:
   `Ljos.Particles`'; `QtCore`: `Ljos.Platform`'s;
+  `QtQuick3D`, `QtQuick3D.Helpers`, `QtQuick3D.Particles3D`,
+  `QtQuick3D.Physics`: `Ljos.Scene3D`'s, `Ljos.Scene3D.Helpers`',
+  `Ljos.Scene3D.Particles`' and `Ljos.Scene3D.Physics`';
   `Qt.labs.qmlmodels`, `QtQml.XmlListModel`, `Qt.labs.folderlistmodel`:
   `Ljos.Models`'; `Qt.labs.synchronizer`: `Ljos.Core`'s) is taken out, or becomes that module's
   import where the file has none. One whose
@@ -4810,7 +4816,14 @@ is to a name of the Ljós API, and the text keeps every line. The edits are:
   `Ljos.*` module of its last name (`Ljos.Timeline`, `Ljos.Lottie`, …),
   and `QtCore` becomes `Ljos.Platform`'s; a type of one that Ljós's
   module has not yet keeps the file (`` `X` is not in Ljos.Particles yet
-  ``). `Qt.labs.synchronizer` becomes `Ljos.Core`'s, whose
+  ``). `QtQuick3D`, `QtQuick3D.Helpers`,
+  `QtQuick3D.Particles3D` and `QtQuick3D.Physics` become `Ljos.Scene3D`,
+  `Ljos.Scene3D.Helpers`, `Ljos.Scene3D.Particles` and
+  `Ljos.Scene3D.Physics`, each on a line of its own, and their types keep
+  their names. Two of those names are another module's too: `Camera` is
+  `QtMultimedia`'s and `Material` the Material style's. A file that
+  imports both names the type of the one it imports last, as in Qt, and
+  the lowered file keeps that order. `Qt.labs.synchronizer` becomes `Ljos.Core`'s, whose
   `Synchronizer` it is, on the last of its and `QtQml`'s lines. A module imported twice is lowered on the last import's line
   (the first, for the controls), and the other import is left an empty
   line: no import of Qt's is left in a lowered file;
@@ -4827,7 +4840,8 @@ is to a name of the Ljós API, and the text keeps every line. The edits are:
 `QtQuick.VectorImage`, `QtMultimedia`, `QtNetwork`, `QtWebSockets`,
 `QtSensors`, `QtQuick.Timeline`, `QtQuick.LocalStorage`,
 `Qt.labs.lottieqt`, `QtPositioning`, `QtQuick.Particles`, `QtCore`,
-`Qt.labs.qmlmodels`, `QtQml.XmlListModel`,
+`QtQuick3D`, `QtQuick3D.Helpers`, `QtQuick3D.Particles3D`,
+`QtQuick3D.Physics`, `Qt.labs.qmlmodels`, `QtQml.XmlListModel`,
 `Qt.labs.folderlistmodel`, `Qt.labs.synchronizer`,
 the controls (`QtQuick.Controls.Basic`, and `QtQuick.Controls` where the program starts
 with Basic), `QtQuick.Dialogs`' dialogs and `QtQml` are
