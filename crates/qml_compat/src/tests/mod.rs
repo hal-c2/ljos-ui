@@ -20,6 +20,7 @@ mod particles;
 mod pdf;
 mod platform;
 mod positioning;
+mod scene3d;
 mod sensors;
 mod shapes;
 mod states;
@@ -316,10 +317,7 @@ fn a_module_that_is_not_qts_is_the_programs_own() {
 /// saying what is missing, so a program knows what it waits for.
 #[test]
 fn a_module_ljos_has_no_api_for_says_what_is_missing() {
-    for (uri, missing) in [
-        ("QtQuick3D", "module for 3D scenes"),
-        ("QtLocation", "module for maps"),
-    ] {
+    for (uri, missing) in [("QtLocation", "module for maps")] {
         assert_eq!(
             kept_for(&format!("import QtQuick\nimport {uri}\nItem {{ }}\n")),
             format!(
