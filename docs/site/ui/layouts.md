@@ -15,7 +15,7 @@ Import `Ljos.Layout` and use `Row`, `Column`, `Grid` or `Pages` to place childre
 When a `Row` has no explicit size of its own, it takes its implicit size from its children and `spacing`. An invisible (`visible: false`) child takes no cell and no spacing; when it becomes visible it gets a cell, and changing a child's preferred size lays the row out again.
 
 When the layout is wider or narrower than the sum of its children's preferred sizes:
-- **Growing**: children with `Layout.fillWidth: true` share the extra width in proportion to their preferred widths (or in the ratio of `Layout.horizontalStretchFactor` / `Layout.verticalStretchFactor` when set; a stretch factor of `0` leaves the child at its preferred size). A filling child with no preferred width takes whatever the other children leave. If a filling child hits its `Layout.maximumWidth`, it stops growing and the remaining filling children take the rest. When no child can grow, the children stay at the start of the row and the room is left at its end. Room that is shared out is shared in whole pixels, so the edges of filled children fall on pixels.
+- **Growing**: children with `Layout.fillWidth: true` share the extra width in proportion to their preferred widths (or in the ratio of `Layout.horizontalStretchFactor` / `Layout.verticalStretchFactor` when set; a stretch factor of `0` leaves the child at its preferred size). A filling child with no preferred width takes whatever the other children leave. If a filling child hits its `Layout.maximumWidth`, it stops growing and the remaining filling children take the rest. When no child can grow, the children stay at the start of the row and the room is left at its end, unless the row sets `spread: true`, which widens every cell in proportion to its preferred size, as Qt's layouts do. Room that is shared out is shared in whole pixels, so the edges of filled children fall on pixels.
 - **Shrinking**: when the row is narrower than its preferred sizes, `spacing` is subtracted before children shrink. Filling children shrink towards their `Layout.minimumWidth`, with larger children shrinking faster (stretch factors do not change how children shrink). A child at its minimum width keeps it while others shrink; below the sum of minimum widths, the children overflow the layout.
 
 ```ljos
@@ -92,28 +92,27 @@ Margins (`Layout.margins`, `Layout.leftMargin`, `Layout.topMargin`, `Layout.righ
 - Invisible children take no cell.
 - `Layout.row` and `Layout.column` place a child in a specific cell, and the next child without explicit coordinates follows after it.
 - `Layout.rowSpan` and `Layout.columnSpan` stretch a child across multiple cells. Spanning rows keeps the cells beside the child free for subsequent children; spanning columns widens the spanned columns in proportion to their preferred widths.
-- Any column or row containing a filling child takes the extra space (up to `Layout.maximumWidth` / `Layout.maximumHeight`), while non-filling children are aligned within their column or row. Room no column or row takes stays at the end.
+- Any column or row containing a filling child takes the extra space (up to `Layout.maximumWidth` / `Layout.maximumHeight`), while non-filling children are aligned within their column or row. Room no column or row takes stays at the end, unless `spread: true` widens every column and row in proportion to its preferred size.
 
-The example below is still written as `ljos migrate` leaves it, because the pass does not yet move a child placed with `Layout.row` and `Layout.column` into `Grid` (see [Bringing existing QML](../language/porting-from-qt.md)).
+```ljos
+import Ljos.Ui
+import Ljos.Layout
 
-```qml
-import QtQuick
-import QtQuick.Layouts
-
-GridLayout {
+Grid {
     columns: 3
     rowSpacing: 2; columnSpacing: 5
+    spread: true
 
-    Rectangle { width: 40; height: 10; color: palette.accent; Layout.row: 1; Layout.column: 1 }
-    Rectangle { width: 20; height: 20; color: palette.linkVisited }
-    Rectangle { width: 30; height: 12; color: palette.windowText }
-    Rectangle { width: 10; height: 8; color: palette.mid; Layout.column: 2 }
-    Rectangle { width: 20; height: 30; color: palette.link; Layout.rowSpan: 2 }
-    Rectangle { width: 30; height: 6; color: palette.dark }
+    Rectangle { Layout.alignment: Align.VCenter; width: 40; height: 10; fill: palette.accent; Layout.row: 1; Layout.column: 1 }
+    Rectangle { Layout.alignment: Align.VCenter; width: 20; height: 20; fill: palette.linkVisited }
+    Rectangle { Layout.alignment: Align.VCenter; width: 30; height: 12; fill: palette.windowText }
+    Rectangle { Layout.alignment: Align.VCenter; width: 10; height: 8; fill: palette.mid; Layout.column: 2 }
+    Rectangle { Layout.alignment: Align.VCenter; width: 20; height: 30; fill: palette.link; Layout.rowSpan: 2 }
+    Rectangle { Layout.alignment: Align.VCenter; width: 30; height: 6; fill: palette.dark }
 }
 ```
 
-The accent box is placed at row 1, column 1; subsequent boxes fill the remaining cells in order, with the link-coloured box spanning two rows.
+The accent box is placed at row 1, column 1; subsequent boxes fill the remaining cells in order, with the link-coloured box spanning two rows. Given more room than its children ask for, the grid widens every column and row in proportion to what its children ask for and centres each child in its row, as `ljos migrate` writes a `GridLayout` out.
 
 ## Pages and nested boxes
 
