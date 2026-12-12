@@ -2319,6 +2319,17 @@ pub trait Probes: Backend {
         })
     }
 
+    /// Draws the windows the application opens from now on with wgpu
+    /// (egui-wgpu's painter), as `LJOS_PAINTER=wgpu` asks: the painter
+    /// macOS, iOS and Windows use. Only a desktop shell has more than one
+    /// way to draw.
+    fn draw_with_wgpu(&mut self) -> Result<()> {
+        Err(BackendError::Unsupported {
+            backend: self.name(),
+            what: "drawing the window with wgpu",
+        })
+    }
+
     /// Waits for the application's process to end by itself; says so if
     /// it is still there after `within`.
     fn application_ended(&mut self, within: std::time::Duration) -> Result<()> {

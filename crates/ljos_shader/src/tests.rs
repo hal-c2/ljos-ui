@@ -147,6 +147,65 @@ fn a_wgsl_file_s_blocks_are_the_item_s_and_its_own() {
     assert!(p.size >= OWN_BLOCK_OFFSET + 32);
 }
 
+/// A Qt vertex stage that moves each corner by a texture.
+const HEIGHT_VERTEX: &str = "#version 440
+layout(location = 0) in vec4 qt_Vertex;
+layout(location = 1) in vec2 qt_MultiTexCoord0;
+layout(location = 0) out vec2 qt_TexCoord0;
+layout(std140, binding = 0) uniform buf {
+    mat4 qt_Matrix;
+    float qt_Opacity;
+};
+layout(binding = 1) uniform sampler2D heightMap;
+void main() {
+    qt_TexCoord0 = qt_MultiTexCoord0;
+    float h = textureLod(heightMap, qt_MultiTexCoord0, 0.0).r;
+    gl_Position = qt_Matrix * (qt_Vertex + vec4(0.0, h, 0.0, 0.0));
+}
+";
+
+/// A Qt fragment stage that samples `source`.
+const SOURCE_FRAGMENT: &str = "#version 440
+layout(location = 0) in vec2 qt_TexCoord0;
+layout(location = 0) out vec4 fragColor;
+layout(std140, binding = 0) uniform buf {
+    mat4 qt_Matrix;
+    float qt_Opacity;
+};
+layout(binding = 1) uniform sampler2D source;
+void main() {
+    fragColor = texture(source, qt_TexCoord0) * qt_Opacity;
+}
+";
+
+/// Qt numbers each stage's textures from the same binding; in WGSL the
+/// two stages' different textures are bound apart.
+#[test]
+fn two_stages_textures_are_bound_apart_in_wgsl() {
+    let vertex = compile(HEIGHT_VERTEX, Stage::Vertex).unwrap();
+    let fragment = compile(SOURCE_FRAGMENT, Stage::Fragment).unwrap();
+    let at = |c: &Compiled| {
+        c.samplers
+            .iter()
+            .map(|s| (s.name.clone(), s.texture, s.sampler))
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(
+        at(&vertex),
+        [("heightMap".to_owned(), (0, 500), (0, 501))],
+        "{}",
+        vertex.wgsl
+    );
+    assert_eq!(at(&fragment), [("source".to_owned(), (0, 1), (0, 2))]);
+    assert!(
+        vertex.wgsl.contains("@group(0) @binding(500)"),
+        "{}",
+        vertex.wgsl
+    );
+    let p = Program::new(Arc::new(vertex), Arc::new(fragment)).unwrap();
+    assert_eq!(p.texture_names().len(), 2);
+}
+
 #[test]
 fn a_wgsl_file_without_a_vertex_stage_says_so() {
     assert_eq!(compile_wgsl(RIPPLE, Stage::Vertex), Err(Error::NoVertex));

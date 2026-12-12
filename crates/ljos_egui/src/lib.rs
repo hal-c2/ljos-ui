@@ -15,6 +15,8 @@ mod input;
 mod keys;
 #[cfg(feature = "quick3d")]
 pub mod scene3d;
+#[cfg(feature = "wgpu")]
+pub mod shader_wgpu;
 mod text;
 mod view;
 

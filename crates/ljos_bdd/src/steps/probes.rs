@@ -17,6 +17,11 @@ fn drawn_on_processor(w: &mut LjosWorld) -> StepResult {
     w.each(|b| b.probes()?.draw_on_processor())
 }
 
+#[given("the window is drawn with wgpu")]
+fn drawn_with_wgpu(w: &mut LjosWorld) -> StepResult {
+    w.each(|b| b.probes()?.draw_with_wgpu())
+}
+
 #[then(regex = r"^the application has ended within (\d+) milliseconds$")]
 fn application_ended(w: &mut LjosWorld, within: u64) -> StepResult {
     w.each(|b| {

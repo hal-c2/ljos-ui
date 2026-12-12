@@ -222,11 +222,13 @@ impl Painter {
     }
 
     /// Whether the painter runs a `ShaderEffect`'s program
-    /// (`LjosView::set_draws_shaders`). wgpu would need the programs in
-    /// WGSL and a pipeline of their own; it draws nothing in their place.
+    /// (`LjosView::set_draws_shaders`): GL from each stage's GL text,
+    /// egui-wgpu from its WGSL (`ljos_egui::shader_wgpu`). The processor
+    /// draws nothing in their place.
     pub(crate) fn draws_shaders(&self) -> bool {
         match self {
-            Painter::Wgpu(_) | Painter::Cpu(_) => false,
+            Painter::Wgpu(_) => true,
+            Painter::Cpu(_) => false,
             #[cfg(gl_painter)]
             Painter::Gl(_) => true,
         }
@@ -313,8 +315,9 @@ impl Painter {
                 let _ = pixels_per_point;
                 crate::scene3d::paint_views(painter, shapes)
             }
-            // Shader callbacks never reach them (`draws_shaders`), nor 3D
-            // views (`draws_3d`).
+            // Shader callbacks are swapped after the upload
+            // (`ljos_egui::shader_wgpu::paint_shaders`); 3D views never
+            // reach it without `quick3d` (`draws_3d`).
             #[cfg(not(feature = "quick3d"))]
             Painter::Wgpu(_) => {
                 let _ = pixels_per_point;
@@ -421,6 +424,11 @@ impl Painter {
                     };
                 }
                 let upload = wgpu_upload(painter, pending);
+                // After the upload, so an effect's textures are there.
+                let shaded = painter
+                    .render_state()
+                    .and_then(|state| ljos_egui::shader_wgpu::paint_shaders(&state, primitives));
+                let primitives = shaded.as_deref().unwrap_or(primitives);
                 #[cfg(target_os = "macos")]
                 crate::layer_color_space::tag(window, color_space);
                 let started = std::time::Instant::now();
