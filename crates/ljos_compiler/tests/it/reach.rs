@@ -353,6 +353,18 @@ fn a_pattern_validator_needs_the_regular_expressions() {
 }
 
 #[test]
+fn a_worker_needs_the_workers() {
+    for source in [
+        "import QtQuick\nimport QtQml.WorkerScript\n\nItem {\n    WorkerScript { }\n}\n",
+        "import QtQuick\nimport QtQml\n\nItem {\n    WorkerScript { }\n}\n",
+        "import QtQuick\nimport Ljos.Core\n\nItem {\n    Worker { }\n}\n",
+    ] {
+        let (analysis, _) = analyse(&[("Main.qml", source)]);
+        assert_eq!(needs(&analysis), [Need::Worker], "{source}");
+    }
+}
+
+#[test]
 fn markdown_text_needs_the_markdown_reader() {
     let (analysis, _) = analyse(&[(
         "Main.qml",

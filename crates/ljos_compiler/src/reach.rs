@@ -64,6 +64,9 @@ const MARKDOWN_TEXT: f64 = 3.0;
 pub const TYPE_NEEDS: &[(&str, &str, Need)] = &[
     ("QtQuick", "RegularExpressionValidator", Need::Regex),
     ("Ljos.Ui", "RegularExpressionValidator", Need::Regex),
+    ("QtQml", "WorkerScript", Need::Worker),
+    ("QtQml.WorkerScript", "WorkerScript", Need::Worker),
+    ("Ljos.Core", "Worker", Need::Worker),
 ];
 
 /// What a script calls to send a request over the network.
@@ -297,17 +300,23 @@ pub enum Need {
     /// packings that the QML names (`FontLoader { source: "a.woff2" }`).
     /// Without it such a font is an error that names the feature.
     Woff,
+    /// The workers a script runs on a thread of its own in (a script
+    /// runtime and a thread pool of their own): a `WorkerScript` or a
+    /// `Worker`. Without them a file that makes one fails to load, saying
+    /// which feature brings them.
+    Worker,
 }
 
 impl Need {
     /// Every one, in the order they are printed.
-    pub const ALL: [Need; 6] = [
+    pub const ALL: [Need; 7] = [
         Need::Collation,
         Need::Markdown,
         Need::Monospace,
         Need::Network,
         Need::Regex,
         Need::Woff,
+        Need::Worker,
     ];
 
     /// The feature that links it, as `--with` and `ljos`'s Cargo features
@@ -320,6 +329,7 @@ impl Need {
             Need::Network => "network",
             Need::Regex => "regex",
             Need::Woff => "woff",
+            Need::Worker => "worker",
         }
     }
 
