@@ -3,11 +3,12 @@
 #![cfg(feature = "client")]
 
 use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
 use ljos_mcp_core::glue::local::{LocalClient, LocalError, LocalWake};
 use ljos_mcp_core::{
-    CallCtx, Cap, CapSet, ErrorCode, McpSurface, NoArgs, ResourceContent, ResourceDef, ServerMeta,
-    SurfaceError, ToolAnnotations, ToolDef, ToolFuture, ToolRegistry, ToolReply,
+    AppTools, CallCtx, Cap, CapSet, ErrorCode, McpSurface, NoArgs, ResourceContent, ResourceDef,
+    ServerMeta, SurfaceError, ToolAnnotations, ToolDef, ToolFuture, ToolRegistry, ToolReply,
 };
 use serde_json::{Value, json};
 use tokio::sync::oneshot;
@@ -185,4 +186,62 @@ fn resources_are_listed_and_read() {
         }
         other => panic!("{other:?}"),
     }
+}
+
+fn app_tool(name: &str) -> ToolDef {
+    ToolDef::app(
+        name.into(),
+        "An application's.".into(),
+        Default::default(),
+        None,
+    )
+}
+
+/// A surface that serves an application's tools beside its own.
+fn app_rig(caps: CapSet) -> (LocalClient, Arc<AppTools>) {
+    let wake = LocalWake::new();
+    let app = Arc::new(AppTools::default());
+    let surface = Arc::new(Deferred {
+        tools: ToolRegistry::new().with_app(app.clone()),
+        asked: Arc::new(Mutex::new(Vec::new())),
+        wake: wake.hook(),
+    });
+    (LocalClient::connect(surface, caps, &wake).unwrap(), app)
+}
+
+/// Told over a pipe in this process, so it comes at once; the wait is for
+/// a machine that is busy.
+const TOLD: Duration = Duration::from_secs(10);
+
+#[test]
+fn a_client_is_told_when_the_applications_tools_change() {
+    let (mut client, app) = app_rig(CapSet::of([Cap::App]));
+    assert!(client.tells_tool_changes());
+    assert!(client.tools().unwrap().is_empty());
+
+    app.publish(vec![app_tool("save")]);
+    assert!(client.told_tools_changed(TOLD));
+    let names: Vec<String> = client
+        .tools()
+        .unwrap()
+        .into_iter()
+        .map(|t| t.name)
+        .collect();
+    assert_eq!(names, ["save"]);
+
+    // The same tools again are no change, and nothing is told.
+    app.publish(vec![app_tool("save")]);
+    assert!(!client.told_tools_changed(Duration::from_millis(200)));
+
+    app.publish(Vec::new());
+    assert!(client.told_tools_changed(TOLD));
+    assert!(client.tools().unwrap().is_empty());
+}
+
+#[test]
+fn a_client_that_may_not_see_the_applications_tools_is_not_told_of_them() {
+    let (mut client, app) = app_rig(CapSet::of([Cap::Inspect]));
+    assert!(!client.tells_tool_changes());
+    app.publish(vec![app_tool("save")]);
+    assert!(!client.told_tools_changed(Duration::from_millis(200)));
 }

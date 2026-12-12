@@ -113,6 +113,9 @@ pub enum Ask {
     /// The agent asks for the tools again, after the application has run
     /// what was asked of it.
     ListTools,
+    /// Fails unless the agent is told that the tools changed, after the
+    /// application has run what was asked of it.
+    ToldToolsChanged,
 }
 
 /// A tool as it was listed: what it says it does, takes and gives.

@@ -10,15 +10,19 @@
 //! whenever it fires the client runs `pump` between two steps of the
 //! protocol. Nothing spins: the client sleeps on the pipe and the wake.
 
-use std::sync::Arc;
+use std::sync::{
+    Arc,
+    atomic::{AtomicU64, Ordering},
+};
+use std::time::Duration;
 
 use rmcp::{
-    RoleClient, ServiceExt as _,
+    ClientHandler, RoleClient, ServiceExt as _,
     model::{
         CallToolRequestParams, Implementation, ReadResourceRequestParams, RequestMetaObject,
         ResourceContents,
     },
-    service::{RunningService, ServiceError},
+    service::{MaybeSendFuture, NotificationContext, RunningService, ServiceError},
 };
 use serde_json::Value;
 use tokio::sync::Notify;
@@ -126,10 +130,36 @@ impl LocalReply {
     }
 }
 
+/// What the client hears from the server unasked.
+#[derive(Debug, Default)]
+struct Heard {
+    /// `notifications/tools/list_changed` received.
+    tools_changed: AtomicU64,
+    news: Notify,
+}
+
+/// The client's side of the connection: it counts what it is told.
+#[derive(Clone, Debug, Default)]
+struct Listener(Arc<Heard>);
+
+impl ClientHandler for Listener {
+    fn on_tool_list_changed(
+        &self,
+        _context: NotificationContext<RoleClient>,
+    ) -> impl Future<Output = ()> + MaybeSendFuture + '_ {
+        self.0.tools_changed.fetch_add(1, Ordering::SeqCst);
+        self.0.news.notify_waiters();
+        std::future::ready(())
+    }
+}
+
 /// An MCP client connected to a surface in this process.
 pub struct LocalClient {
     // Dropped first: closing the pipe ends the server's task.
-    client: RunningService<RoleClient, ()>,
+    client: RunningService<RoleClient, Listener>,
+    heard: Arc<Heard>,
+    /// How many tool changes the caller has been told of.
+    told_tools: u64,
     wake: LocalWake,
     runtime: tokio::runtime::Runtime,
 }
@@ -153,17 +183,22 @@ impl LocalClient {
             .enable_time()
             .build()
             .map_err(|e| LocalError::Transport(e.to_string()))?;
+        let listener = Listener::default();
+        let heard = listener.0.clone();
         let client = runtime.block_on(async {
             let (client_io, server_io) = tokio::io::duplex(256 * 1024);
             tokio::spawn(async move {
                 let _ = RmcpServer::new(surface, caps).serve(server_io).await;
             });
-            ().serve(client_io)
+            listener
+                .serve(client_io)
                 .await
                 .map_err(|e| LocalError::Transport(e.to_string()))
         })?;
         Ok(LocalClient {
             client,
+            heard,
+            told_tools: 0,
             wake: wake.clone(),
             runtime,
         })
@@ -174,12 +209,59 @@ impl LocalClient {
         self.client.peer_info().and_then(|i| i.instructions.clone())
     }
 
+    /// Whether the server said, when the client connected, that it tells
+    /// the client when its tools change.
+    pub fn tells_tool_changes(&self) -> bool {
+        self.client
+            .peer_info()
+            .and_then(|i| i.capabilities.tools.as_ref()?.list_changed)
+            == Some(true)
+    }
+
+    /// Whether the server has said that its tools changed since the last
+    /// time this was asked, waiting up to `wait` for it to. The server is
+    /// served on this thread's runtime, so it only gets to tell anything
+    /// while this waits.
+    pub fn told_tools_changed(&mut self, wait: Duration) -> bool {
+        let heard = self.heard.clone();
+        let told = self.told_tools;
+        let now = self.runtime.block_on(async move {
+            let news = async {
+                loop {
+                    let next = heard.news.notified();
+                    tokio::pin!(next);
+                    next.as_mut().enable();
+                    let now = heard.tools_changed.load(Ordering::SeqCst);
+                    if now > told {
+                        return now;
+                    }
+                    next.await;
+                }
+            };
+            tokio::time::timeout(wait, news)
+                .await
+                .unwrap_or_else(|_| heard.tools_changed.load(Ordering::SeqCst))
+        });
+        self.told_tools = now;
+        now > told
+    }
+
     /// The tools the client is offered, in the server's order.
     pub fn tools(&mut self) -> Result<Vec<LocalTool>, LocalError> {
+        let heard = self.heard.clone();
         let tools = self
             .runtime
-            .block_on(self.client.list_all_tools())
+            .block_on(async {
+                let tools = self.client.list_all_tools().await;
+                // A change told before the answer came is in the answer,
+                // not news. The client read it off the pipe before the
+                // answer and handed it to a task of its own, which runs
+                // on the turn this yields.
+                tokio::task::yield_now().await;
+                tools
+            })
             .map_err(LocalError::of)?;
+        self.told_tools = heard.tools_changed.load(Ordering::SeqCst);
         Ok(tools
             .into_iter()
             .map(|t| LocalTool {
