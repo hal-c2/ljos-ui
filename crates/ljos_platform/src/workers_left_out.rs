@@ -1,20 +1,39 @@
-//! What a build without the `js` feature has in place of `WorkerScript`
-//! and `Worker`: a worker runs a script on a thread of its own, and with
-//! no JS engine there is nothing to run it, so neither type is registered.
+//! What a build without the `worker` feature registers in place of
+//! `WorkerScript` and `Worker`: no types, and a reason. A shaken build
+//! leaves the workers out when none of its QML reaches them
+//! (docs/research/14-tree-shaking.md S5), so a file that makes one anyway
+//! (one the build could not read, or a module loaded later) fails to load
+//! saying how to build them in, never with a bare "not installed".
 //!
-//! The functions below stand in for the workers' own, for hosts that give
-//! a program's workers time (a test's driver) and are built either way: a
-//! program without workers has none to wait on.
+//! The functions below it stand in for the workers' own, for hosts that
+//! give a program's workers time (a test's driver) and are built either
+//! way: a program without workers has none to wait on.
+
+// With the feature on, registration takes the workers' own parts and
+// nothing calls the registrations here; the stand-ins are still compiled,
+// so a change to them is checked in every build.
+#![cfg_attr(feature = "worker", allow(dead_code))]
 
 use std::time::Duration;
 
 use ljos_engine::Engine;
 
+/// Why a `WorkerScript` or a `Worker` is not here, after the error's
+/// "module … is not installed: " or "type … is not in module …: ".
+pub(crate) const HINT: &str = "its workers were left out of this build, as none of its QML \
+                               reached them. Build them in with --with worker (the feature \
+                               `worker` of `ljos`)";
+
 /// In place of `QtQml`'s `WorkerScript` and `QtQml.WorkerScript`'s.
-pub(crate) fn register_worker_script(_engine: &Engine) {}
+pub(crate) fn register_worker_script(engine: &Engine) {
+    engine.register_module_hint("QtQml.WorkerScript", HINT);
+    engine.register_type_hint("QtQml", "WorkerScript", HINT);
+}
 
 /// In place of `Ljos.Core`'s `Worker`.
-pub(crate) fn register_worker(_engine: &Engine) {}
+pub(crate) fn register_worker(engine: &Engine) {
+    engine.register_type_hint("Ljos.Core", "Worker", HINT);
+}
 
 /// Whether `engine` has a worker: never, in a build without them.
 pub fn has_workers(_engine: &Engine) -> bool {

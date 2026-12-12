@@ -59,6 +59,7 @@ mod records;
 mod refused_root;
 mod render;
 mod run_headless;
+mod runtime_only;
 mod rust_timer;
 mod script_imports;
 mod send_input;

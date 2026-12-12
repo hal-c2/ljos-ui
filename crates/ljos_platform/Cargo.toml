@@ -1,6 +1,6 @@
 [package]
 name = "ljos_platform"
-description = "Ljós platform services behind traits (clipboard, dialogs, settings, standard paths, remote resources, drops from other applications, opening URLs, sensors), their fakes, and the QML modules QtCore, QtQuick.Dialogs, QtSensors and QtQml's WorkerScript"
+description = "Ljós platform services behind traits (clipboard, dialogs, settings, standard paths, remote resources, drops from other applications, opening URLs, sensors), their fakes, and the QML modules QtCore, QtQuick.Dialogs, QtSensors and (with `worker`) QtQml's WorkerScript"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -12,10 +12,8 @@ build = "build.rs"
 [features]
 default = ["js"]
 # The JS engine (QuickJS) for what the compiler could not lower; off, a
-# fully typed app links none (ljos_engine's `js`). The workers come with
-# it: `WorkerScript` and `Worker` run a script, so without the engine a
-# build has none, and links no ljos_worker.
-js = ["ljos_engine/js", "dep:ljos_worker"]
+# fully typed app links none (ljos_engine's `js`).
+js = ["ljos_engine/js"]
 # The services of a desktop: the system clipboard (arboard), native file
 # and message dialogs (rfd), and the system's opener of URLs. Without it every service is the in-process one,
 # which is what tests and headless hosts want. Desktops only: neither
@@ -25,6 +23,14 @@ native = ["dep:arboard", "dep:rfd", "dep:futures"]
 # A fetcher that reaches the network (HttpFetcher): HTTP and HTTPS. Without
 # it an application has only the fetcher its host writes, or none.
 http = ["dep:ureq", "dep:rustls"]
+# QtQml's WorkerScript and Ljos.Core's Worker, each a script on a thread of
+# its own (ljos_worker). Off by default, as ljos_quick's `regex` is: so
+# many crates depend on this one with its defaults that only a feature off
+# by default can be left out. `ljos` turns it on in `standard`, and a
+# shaken build when its QML reaches a worker; without it a file that makes
+# one fails to load, saying how to build them in. A worker runs a script,
+# and ljos_worker links QuickJS, so `worker` brings `js` with it.
+worker = ["js", "dep:ljos_worker"]
 
 [dependencies]
 ljos_engine = { path = "../ljos_engine", default-features = false }
@@ -85,6 +91,13 @@ ljos_test = { path = "../ljos_test" }
 # where it has no `mkfifo` program to run.
 [target.'cfg(unix)'.dev-dependencies]
 libc.workspace = true
+
+# The workers' tests run with the feature on, and tests/it/workers_left_out.rs
+# with it off, as each kind is built only with the feature as it is. CI tests
+# the crate with it on (scripts/ci_changes.py); locally, `cargo test -p
+# ljos_platform` for the build without them.
+[package.metadata.ci]
+test-features = ["worker"]
 
 [lints]
 workspace = true
