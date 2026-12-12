@@ -26,8 +26,8 @@ use serde_json::{Value, json};
 use super::attached::{Reached, Running, SEEN};
 use super::inspector::{Ask, Seen};
 use super::{
-    Backend, BackendError, Device, LogEntry, LogLevel, Platform, PointerStep, QmlFile, Result,
-    SystemDialogAnswer, Tooling,
+    Assistive, Backend, BackendError, Device, LogEntry, LogLevel, Platform, PointerStep, QmlFile,
+    Result, SystemDialogAnswer, Tooling,
 };
 
 /// Names the device the scenarios run on, as `adb -s` takes it; set when
@@ -622,32 +622,172 @@ fn screen_node(tag: &str) -> super::A11yNode {
     }
 }
 
-/// The role a node of the class `class` was, as AccessKit's Android adapter
-/// gives roles their classes. A switch and a button that toggles are both a
-/// ToggleButton there, read here as a switch; a node of no class of these is
-/// "generic", a view that only holds others.
+/// The Android class AccessKit's Android adapter gives each role, by its
+/// last part. A switch and a button that toggles are both a ToggleButton
+/// there, read here as a switch.
+const ROLE_CLASSES: &[(&str, &str)] = &[
+    ("button", "Button"),
+    ("switch", "ToggleButton"),
+    ("checkbox", "CheckBox"),
+    ("radiobutton", "RadioButton"),
+    ("radiogroup", "RadioGroup"),
+    ("textinput", "EditText"),
+    ("slider", "SeekBar"),
+    ("progressindicator", "ProgressBar"),
+    ("combobox", "Spinner"),
+    ("label", "TextView"),
+    ("image", "ImageView"),
+    ("list", "ListView"),
+    ("grid", "GridView"),
+    ("tablist", "TabWidget"),
+    ("menuitem", "MenuItem"),
+    ("dialog", "Dialog"),
+    ("rootwebarea", "WebView"),
+];
+
+/// The role a node of the class `class` was ([`ROLE_CLASSES`]); a node of
+/// no class of these is "generic", a view that only holds others.
 fn role_of_class(class: &str) -> &'static str {
-    match class.rsplit('.').next().unwrap_or_default() {
-        "Button" => "button",
-        "ToggleButton" => "switch",
-        "CheckBox" => "checkbox",
-        "RadioButton" => "radiobutton",
-        "RadioGroup" => "radiogroup",
-        "EditText" => "textinput",
-        "SeekBar" => "slider",
-        "ProgressBar" => "progressindicator",
-        "Spinner" => "combobox",
-        "TextView" => "label",
-        "ImageView" => "image",
-        "ListView" => "list",
-        "GridView" => "grid",
-        "TabWidget" => "tablist",
-        "MenuItem" => "menuitem",
-        "Dialog" => "dialog",
-        "WebView" => "rootwebarea",
-        _ => "generic",
+    let last = class.rsplit('.').next().unwrap_or_default();
+    ROLE_CLASSES
+        .iter()
+        .find(|(_, c)| *c == last)
+        .map_or("generic", |(role, _)| role)
+}
+
+/// The last part of the class a node of `role` has, by which the
+/// scenarios' assistive technology finds it.
+fn class_of_role(role: &str) -> Result<&'static str> {
+    ROLE_CLASSES
+        .iter()
+        .find(|(r, _)| *r == role)
+        .map(|(_, class)| *class)
+        .ok_or_else(|| {
+            BackendError::Failed(format!(
+                "a node of the role {role:?} has no Android class to be found by"
+            ))
+        })
+}
+
+/// AccessibilityNodeInfo's actions, the ones AccessKit's Android adapter
+/// takes.
+const ACTION_FOCUS: i32 = 1;
+const ACTION_CLICK: i32 = 1 << 4;
+const ACTION_SCROLL_FORWARD: i32 = 1 << 12;
+const ACTION_SCROLL_BACKWARD: i32 = 1 << 13;
+const ACTION_SET_SELECTION: i32 = 1 << 17;
+const ACTION_SET_PROGRESS: i32 = 0x0102_003d;
+
+/// An argument of an action, as `am broadcast` passes an extra.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Argument {
+    Int(i64),
+    Float(f64),
+}
+
+/// The action AccessKit's Android adapter is asked for to do `action`,
+/// with its arguments. Its scroll is a page's, forward down or right, so
+/// a scroll by a step has none; nor have showing itself, expanding and
+/// collapsing.
+fn platform_action(action: super::A11yAction) -> Result<(i32, Vec<(&'static str, Argument)>)> {
+    use super::A11yAction as A;
+    Ok(match action {
+        A::Press => (ACTION_CLICK, vec![]),
+        A::Increase
+        | A::Scroll {
+            page: true,
+            dx: 1..,
+            ..
+        }
+        | A::Scroll {
+            page: true,
+            dy: 1..,
+            ..
+        } => (ACTION_SCROLL_FORWARD, vec![]),
+        A::Decrease | A::Scroll { page: true, .. } => (ACTION_SCROLL_BACKWARD, vec![]),
+        A::SetValue(to) => (
+            ACTION_SET_PROGRESS,
+            vec![(
+                "android.view.accessibility.action.ARGUMENT_PROGRESS_VALUE",
+                Argument::Float(to),
+            )],
+        ),
+        A::Scroll { page: false, .. } => {
+            return Err(not_yet(
+                "a scroll by a step on the phone (its scroll is a page's)",
+            ));
+        }
+        A::ShowOnScreen | A::Expand | A::Collapse => {
+            return Err(not_yet(
+                "showing, expanding and collapsing on the phone (AccessKit's adapter takes none)",
+            ));
+        }
+    })
+}
+
+/// The extras of `am broadcast` that hand ScenarioAsk one request.
+fn ask_extras(class: &str, name: &str, action: i32, arguments: &[(&str, Argument)]) -> String {
+    let mut extras = format!(
+        "--es class {} --es name {} --ei action {action}",
+        quoted(class),
+        quoted(name)
+    );
+    for (key, argument) in arguments {
+        let (kind, value) = match argument {
+            Argument::Int(n) => ("--ei", n.to_string()),
+            Argument::Float(n) => ("--ef", n.to_string()),
+        };
+        extras.push_str(&format!(" {kind} {} {value}", quoted(key)));
+    }
+    extras
+}
+
+/// What came of a request to the scenarios' assistive technology, from
+/// what `am broadcast` printed of ScenarioAsk's result.
+#[derive(Debug, PartialEq, Eq)]
+enum Asked {
+    /// The service is not connected (yet, or again after UI Automator
+    /// read the screen): no receiver set a result.
+    NoService,
+    /// The node did it, or refused: a node may refuse.
+    Done,
+    /// There is no such node; what the application's windows hold.
+    NoNode(String),
+}
+
+fn asked(said: &str) -> Result<Asked> {
+    let line = said
+        .lines()
+        .find_map(|l| l.trim().strip_prefix("Broadcast completed: "))
+        .ok_or_else(|| {
+            BackendError::Failed(format!(
+                "the assistive technology was not asked: {}",
+                said.trim()
+            ))
+        })?;
+    let code = line
+        .strip_prefix("result=")
+        .map(|r| r.split(',').next().unwrap_or_default());
+    match code {
+        Some("1" | "2") => Ok(Asked::Done),
+        Some("3") => {
+            let data = line
+                .split_once("data=\"")
+                .map(|(_, d)| d.strip_suffix('"').unwrap_or(d))
+                .unwrap_or_default();
+            Ok(Asked::NoNode(data.to_owned()))
+        }
+        _ => Ok(Asked::NoService),
     }
 }
+
+/// The scenarios' assistive technology, as the secure settings name it.
+const ACCESS_SERVICE: &str = "dev.ljos.scenarios.ScenarioAccess";
+/// The receiver the runner asks it through.
+const ACCESS_ASK: &str = "dev.ljos.scenarios.ScenarioAsk";
+/// How long the system has to connect it, as it is turned on or after UI
+/// Automator's read of the screen put it aside.
+const ACCESS_CONNECTS: Duration = Duration::from_secs(15);
 
 /// The device the scenarios run on, when there is one.
 #[must_use]
@@ -1746,6 +1886,119 @@ impl Backend for AndroidBackend {
     fn as_tooling(&mut self) -> Option<&mut dyn Tooling> {
         Some(self)
     }
+
+    fn as_assistive(&mut self) -> Option<&mut dyn Assistive> {
+        Some(self)
+    }
+}
+
+/// What a screen reader asks of the application, asked as TalkBack asks
+/// it: by a service of the system's, here the scenario application's own
+/// `ScenarioAccess`, which the system hands to the node.
+impl Assistive for AndroidBackend {
+    fn a11y_focus(&mut self, role: &str, name: &str) -> Result<()> {
+        self.ask_node(role, name, ACTION_FOCUS, &[])
+    }
+
+    fn a11y_act(&mut self, role: &str, name: &str, action: super::A11yAction) -> Result<()> {
+        let (action, arguments) = platform_action(action)?;
+        self.ask_node(role, name, action, &arguments)
+    }
+
+    fn a11y_text(&mut self, role: &str, name: &str, action: super::A11yTextAction) -> Result<()> {
+        match action {
+            // Android counts in UTF-16 units: the same as characters in
+            // the text the scenarios select in.
+            super::A11yTextAction::Select(from, to) => self.ask_node(
+                role,
+                name,
+                ACTION_SET_SELECTION,
+                &[
+                    (
+                        "ACTION_ARGUMENT_SELECTION_START_INT",
+                        Argument::Int(from as i64),
+                    ),
+                    (
+                        "ACTION_ARGUMENT_SELECTION_END_INT",
+                        Argument::Int(to as i64),
+                    ),
+                ],
+            ),
+            super::A11yTextAction::ReplaceSelection(_) | super::A11yTextAction::SetValue(_) => {
+                Err(not_yet(
+                    "changing text on the phone (AccessKit's adapter takes no ACTION_SET_TEXT)",
+                ))
+            }
+        }
+    }
+}
+
+impl AndroidBackend {
+    /// Turns the scenarios' assistive technology on, as the only one,
+    /// noting the settings first so they are put back as the scenario ends.
+    /// Once a scenario: putting the settings again could have the system
+    /// connect it again.
+    fn turn_access_on(&mut self, phone: &Phone) -> Result<()> {
+        if self
+            .saved
+            .iter()
+            .any(|s| s.key == "enabled_accessibility_services")
+        {
+            return Ok(());
+        }
+        self.save(phone, "secure", "enabled_accessibility_services")?;
+        self.save(phone, "secure", "accessibility_enabled")?;
+        let service = format!("{}/{ACCESS_SERVICE}", phone.id);
+        phone.shell(&format!(
+            "settings put secure enabled_accessibility_services {}",
+            quoted(&service)
+        ))?;
+        phone.shell("settings put secure accessibility_enabled 1")?;
+        Ok(())
+    }
+
+    /// Asks the node with this role and name for `action`, then lets the
+    /// application take it: a node that refuses is not an error, one that
+    /// is not there is.
+    fn ask_node(
+        &mut self,
+        role: &str,
+        name: &str,
+        action: i32,
+        arguments: &[(&str, Argument)],
+    ) -> Result<()> {
+        let class = class_of_role(role)?;
+        // What a step before changed is in the tree the system reads once
+        // the pass after it has run.
+        self.settle()?;
+        let phone = self.phone()?.clone();
+        self.turn_access_on(&phone)?;
+        let command = format!(
+            "am broadcast -n {} {}",
+            quoted(&format!("{}/{ACCESS_ASK}", phone.id)),
+            ask_extras(class, name, action, arguments)
+        );
+        let until = Instant::now() + ACCESS_CONNECTS;
+        loop {
+            match asked(&phone.shell(&command)?)? {
+                Asked::Done => return self.settle(),
+                // Until the application gave the system its tree, as a
+                // service first asks for it, the node is not there.
+                Asked::NoService | Asked::NoNode(_) if Instant::now() < until => {}
+                Asked::NoService => {
+                    return Err(BackendError::Failed(format!(
+                        "the system did not connect the scenarios' assistive technology in {ACCESS_CONNECTS:?}"
+                    )));
+                }
+                Asked::NoNode(seen) => {
+                    return Err(BackendError::Failed(format!(
+                        "no {role:?} named {name:?} (the application's nodes: {seen})"
+                    )));
+                }
+            }
+            std::thread::sleep(Duration::from_millis(100));
+        }
+    }
 }
 
 impl Tooling for AndroidBackend {
@@ -2824,11 +3077,13 @@ fn forwards_port(listed: &str, serial: &str, port: u16) -> bool {
 #[cfg(test)]
 mod tests {
     use super::{
-        AndroidBackend, BackendError, FORGET_EVENTS, Setting, Shown, Watched, abort_query,
-        about_package, badge_in, clipboard_call, display_turn, download_path, dropped_touches,
-        focused_window, forwards_port, front_record, is_dont_keep, is_question, kept_permissions,
-        locked_to, not_idle, not_put_back, package_in_front, percent_decoded, permission_asked,
-        permission_button, picker_shown, picture_size, port_taken_here, quoted, restored,
+        ACTION_SCROLL_BACKWARD, ACTION_SCROLL_FORWARD, ACTION_SET_SELECTION, AndroidBackend,
+        Argument, Asked, BackendError, FORGET_EVENTS, ROLE_CLASSES, Setting, Shown, Watched,
+        abort_query, about_package, ask_extras, asked, badge_in, class_of_role, clipboard_call,
+        display_turn, download_path, dropped_touches, focused_window, forwards_port, front_record,
+        is_dont_keep, is_question, kept_permissions, locked_to, not_idle, not_put_back,
+        package_in_front, percent_decoded, permission_asked, permission_button, picker_shown,
+        picture_size, platform_action, port_taken_here, quoted, restored, role_of_class,
         scenario_dir, screen_nodes, screen_tree, screens_kept, secrets_answer, secrets_call,
         seen_until, since_query, stays_idle, tear_down, trimmed_bytes, url_port,
     };
@@ -2943,6 +3198,73 @@ mod tests {
             key,
             was: was.to_owned(),
         }
+    }
+
+    #[test]
+    fn a_role_is_found_by_the_class_it_is_read_from() {
+        for (role, _) in ROLE_CLASSES {
+            let class = class_of_role(role).unwrap();
+            assert_eq!(role_of_class(&format!("android.widget.{class}")), *role);
+        }
+        assert!(class_of_role("generic").is_err());
+    }
+
+    #[test]
+    fn what_came_of_a_request_is_read_from_the_broadcasts_result() {
+        assert_eq!(
+            asked("Broadcasting: Intent { … }\nBroadcast completed: result=1\n").unwrap(),
+            Asked::Done
+        );
+        // A node may refuse.
+        assert_eq!(asked("Broadcast completed: result=2").unwrap(), Asked::Done);
+        assert_eq!(
+            asked("Broadcast completed: result=0").unwrap(),
+            Asked::NoService
+        );
+        assert_eq!(
+            asked(r#"Broadcast completed: result=3, data="Button:Send, EditText:hello""#).unwrap(),
+            Asked::NoNode("Button:Send, EditText:hello".into())
+        );
+        assert!(asked("Error: Bad component name").is_err());
+    }
+
+    #[test]
+    fn a_request_is_handed_over_as_extras() {
+        assert_eq!(
+            ask_extras(
+                "EditText",
+                "Jo's note",
+                ACTION_SET_SELECTION,
+                &[
+                    ("ACTION_ARGUMENT_SELECTION_START_INT", Argument::Int(1)),
+                    ("ACTION_ARGUMENT_SELECTION_END_INT", Argument::Int(3)),
+                ]
+            ),
+            "--es class 'EditText' --es name 'Jo'\\''s note' --ei action 131072 \
+             --ei 'ACTION_ARGUMENT_SELECTION_START_INT' 1 --ei 'ACTION_ARGUMENT_SELECTION_END_INT' 3"
+        );
+    }
+
+    #[test]
+    fn a_scroll_by_a_page_goes_forward_down_or_right() {
+        use super::super::A11yAction as A;
+        let action = |a| platform_action(a).map(|(action, _)| action).ok();
+        assert_eq!(action(A::Increase), Some(ACTION_SCROLL_FORWARD));
+        assert_eq!(action(A::Decrease), Some(ACTION_SCROLL_BACKWARD));
+        let page = |dx, dy| A::Scroll { dx, dy, page: true };
+        assert_eq!(action(page(0, 1)), Some(ACTION_SCROLL_FORWARD));
+        assert_eq!(action(page(1, 0)), Some(ACTION_SCROLL_FORWARD));
+        assert_eq!(action(page(0, -1)), Some(ACTION_SCROLL_BACKWARD));
+        assert_eq!(action(page(-1, 0)), Some(ACTION_SCROLL_BACKWARD));
+        assert_eq!(
+            action(A::Scroll {
+                dx: 0,
+                dy: 1,
+                page: false
+            }),
+            None
+        );
+        assert_eq!(action(A::Expand), None);
     }
 
     #[test]
