@@ -7,6 +7,7 @@ pragma Scripts: JavaScript
 import Ljos.Ui
 import Ljos.Core
 import QtQuick.Templates as T
+import Ljos.Controls.iOS.impl
 
 T.AbstractWeekNumberColumn {
     id: control
@@ -16,9 +17,9 @@ T.AbstractWeekNumberColumn {
     implicitHeight: Math.max(implicitBackgroundHeight + topInset + bottomInset,
                              implicitContentHeight + topPadding + bottomPadding)
 
-    spacing: IOSTheme.spacingSmall
-    leftPadding: IOSTheme.spacingSmall
-    rightPadding: IOSTheme.spacingSmall
+    spacing: control.IOSLook.scheme.spacingSmall
+    leftPadding: control.IOSLook.scheme.spacingSmall
+    rightPadding: control.IOSLook.scheme.spacingSmall
 
     delegate: Component {
         Text {
@@ -28,8 +29,8 @@ T.AbstractWeekNumberColumn {
             verticalAlignment: Text.AlignVCenter
             text: weekNumber
             font.family: control.font.family
-            font.size: IOSTheme.caption1Size
-            color: IOSTheme.tertiaryLabel
+            font.size: control.IOSLook.scheme.caption1Size
+            color: control.IOSLook.scheme.tertiaryLabel
         }
     }
 

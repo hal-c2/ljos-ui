@@ -8,8 +8,10 @@
 // coloured from MacOSTheme.
 import QtQuick
 import Ljos.Controls as LC
+import Ljos.Controls.macOS.impl
 
 LC.Icon {
-    size: MacOSTheme.iconSize
-    color: MacOSTheme.label
+    id: control
+    size: control.MacOSLook.scheme.iconSize
+    color: control.MacOSLook.scheme.label
 }

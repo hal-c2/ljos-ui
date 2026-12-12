@@ -10,6 +10,7 @@
 import Ljos.Ui
 import Ljos.Core
 import QtQuick.Templates as T
+import Ljos.Controls.macOS.impl
 
 T.Page {
     id: control
@@ -26,7 +27,7 @@ T.Page {
 
     background: Component {
         Rectangle {
-            fill: MacOSTheme.windowBackground
+            fill: control.MacOSLook.scheme.windowBackground
 
             Rectangle {
                 objectName: "headerEdge"
@@ -36,7 +37,7 @@ T.Page {
                 y: control.header ? control.header.y + control.header.height - height : 0
                 width: control.header ? control.header.width : 0
                 height: 1
-                fill: MacOSTheme.separator
+                fill: control.MacOSLook.scheme.separator
             }
 
             Rectangle {
@@ -47,7 +48,7 @@ T.Page {
                 y: control.footer ? control.footer.y : 0
                 width: control.footer ? control.footer.width : 0
                 height: 1
-                fill: MacOSTheme.separator
+                fill: control.MacOSLook.scheme.separator
             }
         }
     }

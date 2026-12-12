@@ -14,6 +14,7 @@ import QtQuick
 import QtQuick.Controls.FluentWinUI3.impl
 import QtQuick.Templates as T
 import Ljos.Controls.Fluent
+import Ljos.Controls.Fluent.impl
 
 T.RangeSlider {
     id: host
@@ -63,21 +64,21 @@ T.RangeSlider {
             Accessible.name: host.Accessible.name
                              ? qsTr("Minimum %1").arg(host.Accessible.name)
                              : qsTr("Minimum")
-            implicitWidth: FluentTheme.sliderThumb
-            implicitHeight: FluentTheme.sliderThumb
+            implicitWidth: host.FluentLook.scheme.sliderThumb
+            implicitHeight: host.FluentLook.scheme.sliderThumb
 
             Rectangle {
                 id: face
                 anchors.fill: parent
                 radius: width / 2
-                color: FluentTheme.controlSolidFill
+                color: host.FluentLook.scheme.controlSolidFill
                 border.width: 1
-                border.color: FluentTheme.controlStroke
+                border.color: host.FluentLook.scheme.controlStroke
 
                 BottomStroke {
                     radius: face.radius
                     reach: face.height / 2
-                    color: FluentTheme.controlStrokeSecondary
+                    color: host.FluentLook.scheme.controlStrokeSecondary
                     visible: host.enabled
                 }
 
@@ -89,16 +90,16 @@ T.RangeSlider {
                     x: (face.width - width) / 2
                     y: (face.height - height) / 2
                     radius: width / 2
-                    color: !host.enabled ? FluentTheme.accentDisabled
-                         : thumb.pressed ? FluentTheme.accentTertiary
-                         : thumb.hovered ? FluentTheme.accentSecondary : FluentTheme.accentDefault
+                    color: !host.enabled ? host.FluentLook.scheme.accentDisabled
+                         : thumb.pressed ? host.FluentLook.scheme.accentTertiary
+                         : thumb.hovered ? host.FluentLook.scheme.accentSecondary : host.FluentLook.scheme.accentDefault
 
                     Behavior on size {
-                        NumberAnimation { duration: FluentTheme.moveDuration(FluentTheme.fastDuration)
-                                          easing.type: Easing.BezierSpline; easing.bezierCurve: FluentTheme.decelerate }
+                        NumberAnimation { duration: host.FluentLook.scheme.moveDuration(host.FluentLook.scheme.fastDuration)
+                                          easing.type: Easing.BezierSpline; easing.bezierCurve: host.FluentLook.scheme.decelerate }
                     }
                     Behavior on color {
-                        ColorAnimation { duration: FluentTheme.fasterDuration }
+                        ColorAnimation { duration: host.FluentLook.scheme.fasterDuration }
                     }
                 }
             }
@@ -106,7 +107,7 @@ T.RangeSlider {
             FocusFrame {
                 objectName: "focusRing"
                 control: thumb
-                theme: FluentTheme.tokens
+                theme: host.FluentLook.scheme.tokens
                 radius: face.radius
             }
         }
@@ -132,21 +133,21 @@ T.RangeSlider {
             Accessible.name: host.Accessible.name
                              ? qsTr("Maximum %1").arg(host.Accessible.name)
                              : qsTr("Maximum")
-            implicitWidth: FluentTheme.sliderThumb
-            implicitHeight: FluentTheme.sliderThumb
+            implicitWidth: host.FluentLook.scheme.sliderThumb
+            implicitHeight: host.FluentLook.scheme.sliderThumb
 
             Rectangle {
                 id: face
                 anchors.fill: parent
                 radius: width / 2
-                color: FluentTheme.controlSolidFill
+                color: host.FluentLook.scheme.controlSolidFill
                 border.width: 1
-                border.color: FluentTheme.controlStroke
+                border.color: host.FluentLook.scheme.controlStroke
 
                 BottomStroke {
                     radius: face.radius
                     reach: face.height / 2
-                    color: FluentTheme.controlStrokeSecondary
+                    color: host.FluentLook.scheme.controlStrokeSecondary
                     visible: host.enabled
                 }
 
@@ -158,16 +159,16 @@ T.RangeSlider {
                     x: (face.width - width) / 2
                     y: (face.height - height) / 2
                     radius: width / 2
-                    color: !host.enabled ? FluentTheme.accentDisabled
-                         : thumb.pressed ? FluentTheme.accentTertiary
-                         : thumb.hovered ? FluentTheme.accentSecondary : FluentTheme.accentDefault
+                    color: !host.enabled ? host.FluentLook.scheme.accentDisabled
+                         : thumb.pressed ? host.FluentLook.scheme.accentTertiary
+                         : thumb.hovered ? host.FluentLook.scheme.accentSecondary : host.FluentLook.scheme.accentDefault
 
                     Behavior on size {
-                        NumberAnimation { duration: FluentTheme.moveDuration(FluentTheme.fastDuration)
-                                          easing.type: Easing.BezierSpline; easing.bezierCurve: FluentTheme.decelerate }
+                        NumberAnimation { duration: host.FluentLook.scheme.moveDuration(host.FluentLook.scheme.fastDuration)
+                                          easing.type: Easing.BezierSpline; easing.bezierCurve: host.FluentLook.scheme.decelerate }
                     }
                     Behavior on color {
-                        ColorAnimation { duration: FluentTheme.fasterDuration }
+                        ColorAnimation { duration: host.FluentLook.scheme.fasterDuration }
                     }
                 }
             }
@@ -175,7 +176,7 @@ T.RangeSlider {
             FocusFrame {
                 objectName: "focusRing"
                 control: thumb
-                theme: FluentTheme.tokens
+                theme: host.FluentLook.scheme.tokens
                 radius: face.radius
             }
         }
@@ -191,7 +192,7 @@ T.RangeSlider {
             width: host.horizontal ? host.availableWidth - 2 * inset : implicitWidth
             height: host.horizontal ? implicitHeight : host.availableHeight - 2 * inset
             control: host
-            theme: FluentTheme.tokens
+            theme: host.FluentLook.scheme.tokens
             vertical: host.vertical
             offset: host.first.position
             progress: host.second.position

@@ -11,6 +11,7 @@ import Ljos.Core
 import Ljos.Core as LjosCore
 import QtQuick.Templates as T
 import QtQuick.Controls.iOS.impl
+import Ljos.Controls.iOS.impl
 
 T.Control {
     id: control
@@ -35,10 +36,10 @@ T.Control {
                              implicitContentHeight + topPadding + bottomPadding)
 
     // The plate is 34 points in a 44-point target; the halves are targets.
-    topInset: (IOSTheme.minimumTarget - IOSTheme.controlHeight) / 2
+    topInset: (control.IOSLook.scheme.minimumTarget - control.IOSLook.scheme.controlHeight) / 2
     bottomInset: topInset
     padding: 0
-    opacity: enabled ? 1 : IOSTheme.disabledOpacity
+    opacity: enabled ? 1 : control.IOSLook.scheme.disabledOpacity
 
     function openMenu() {
         if (menu) {
@@ -50,7 +51,7 @@ T.Control {
             // changes. A popover places itself by its edge.
             if (popup.side === undefined) {
                 popup.x = LjosCore.bind(() => control.mirrored ? 0 : control.width - popup.width)
-                popup.y = LjosCore.bind(() => control.height + IOSTheme.spacingSmall)
+                popup.y = LjosCore.bind(() => control.height + control.IOSLook.scheme.spacingSmall)
             }
             popup.open()
         }
@@ -60,7 +61,7 @@ T.Control {
     contentItem: Component {
         Item {
             implicitWidth: action.implicitWidth + 1 + more.implicitWidth
-            implicitHeight: IOSTheme.minimumTarget
+            implicitHeight: control.IOSLook.scheme.minimumTarget
 
             // Each half is a plain button of the style, so each is reached
             // by the keys and fades under a press.
@@ -82,17 +83,17 @@ T.Control {
             Rectangle {
                 objectName: "seam"
                 x: control.mirrored ? more.width : action.width
-                y: IOSTheme.spacing
+                y: control.IOSLook.scheme.spacing
                 width: 1
-                height: parent.height - 2 * IOSTheme.spacing
-                fill: IOSTheme.alpha(IOSTheme.tint, 0.4)
+                height: parent.height - 2 * control.IOSLook.scheme.spacing
+                fill: control.IOSLook.scheme.alpha(control.IOSLook.scheme.tint, 0.4)
             }
 
             Button {
                 id: more
                 objectName: "more"
                 x: control.mirrored ? 0 : parent.width - width
-                implicitWidth: IOSTheme.minimumTarget - IOSTheme.spacing
+                implicitWidth: control.IOSLook.scheme.minimumTarget - control.IOSLook.scheme.spacing
                 height: parent.height
                 padding: 0
                 leftPadding: 0
@@ -120,10 +121,10 @@ T.Control {
 
     background: Component {
         Rectangle {
-            implicitWidth: IOSTheme.controlHeight * 2
-            implicitHeight: IOSTheme.controlHeight
-            radius: IOSTheme.radius
-            fill: IOSTheme.tintedFill
+            implicitWidth: control.IOSLook.scheme.controlHeight * 2
+            implicitHeight: control.IOSLook.scheme.controlHeight
+            radius: control.IOSLook.scheme.radius
+            fill: control.IOSLook.scheme.tintedFill
         }
     }
 }

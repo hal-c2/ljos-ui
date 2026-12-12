@@ -14,6 +14,7 @@ import QtQuick
 import QtQuick.Controls.FluentWinUI3.impl
 import QtQuick.Templates as T
 import Ljos.Controls.Fluent
+import Ljos.Controls.Fluent.impl
 
 T.SplitView {
     id: host
@@ -24,7 +25,7 @@ T.SplitView {
                              implicitContentHeight + topPadding + bottomPadding)
 
     windowSplitter: true
-    collapseDuration: FluentTheme.moveDuration(FluentTheme.normalDuration)
+    collapseDuration: host.FluentLook.scheme.moveDuration(host.FluentLook.scheme.normalDuration)
     hoverEnabled: true
 
     handle: Component {
@@ -52,7 +53,7 @@ T.SplitView {
                 anchors.centerIn: parent
                 width: host.orientation === Qt.Horizontal ? 1 : parent.width
                 height: host.orientation === Qt.Horizontal ? parent.height : 1
-                color: FluentTheme.dividerStroke
+                color: host.FluentLook.scheme.dividerStroke
             }
             Rectangle {
                 objectName: "grip"
@@ -60,21 +61,21 @@ T.SplitView {
                 width: host.orientation === Qt.Horizontal ? 4 : 24
                 height: host.orientation === Qt.Horizontal ? 24 : 4
                 radius: 2
-                color: FluentTheme.controlStrongFill
+                color: host.FluentLook.scheme.controlStrongFill
                 // A fade moves nothing, so reduced motion keeps it.
                 opacity: handle.lit ? 1 : 0
                 Behavior on opacity {
                     NumberAnimation {
-                        duration: FluentTheme.fasterDuration
+                        duration: host.FluentLook.scheme.fasterDuration
                         easing.type: Easing.BezierSpline
-                        easing.bezierCurve: FluentTheme.decelerate
+                        easing.bezierCurve: host.FluentLook.scheme.decelerate
                     }
                 }
             }
             FocusFrame {
                 objectName: "focusRing"
                 control: handle
-                theme: FluentTheme.tokens
+                theme: host.FluentLook.scheme.tokens
                 radius: 2
                 margin: 0
             }

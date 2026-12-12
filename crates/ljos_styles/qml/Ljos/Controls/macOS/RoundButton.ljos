@@ -9,6 +9,7 @@ import Ljos.Core
 import QtQuick.Controls.impl
 import QtQuick.Templates as T
 import QtQuick.Controls.macOS.impl
+import Ljos.Controls.macOS.impl
 
 T.RoundButton {
     id: control
@@ -16,9 +17,9 @@ T.RoundButton {
     pressesOnEnter: true
 
     property string iconName: ""
-    readonly property color ink: !enabled ? MacOSTheme.disabledControlText
-                                 : highlighted || checked ? MacOSTheme.accentText
-                                 : MacOSTheme.controlText
+    readonly property color ink: !enabled ? control.MacOSLook.scheme.disabledControlText
+                                 : highlighted || checked ? control.MacOSLook.scheme.accentText
+                                 : control.MacOSLook.scheme.controlText
 
     implicitWidth: Math.max(implicitBackgroundWidth + leftInset + rightInset,
                             implicitContentWidth + leftPadding + rightPadding)
@@ -27,12 +28,12 @@ T.RoundButton {
 
     // The icon with 5 points round it, as the HIG's circular button has.
     padding: 5
-    spacing: MacOSTheme.spacingSmall + 2
+    spacing: control.MacOSLook.scheme.spacingSmall + 2
     hoverEnabled: true
-    font.pixelSize: MacOSTheme.fontSize
+    font.pixelSize: control.MacOSLook.scheme.fontSize
 
-    icon.width: MacOSTheme.iconSize
-    icon.height: MacOSTheme.iconSize
+    icon.width: control.MacOSLook.scheme.iconSize
+    icon.height: control.MacOSLook.scheme.iconSize
     icon.color: ink
 
     contentItem: Component {
@@ -82,8 +83,8 @@ T.RoundButton {
 
     background: Component {
         Item {
-            implicitWidth: MacOSTheme.metrics.buttonHeight
-            implicitHeight: MacOSTheme.metrics.buttonHeight
+            implicitWidth: control.MacOSLook.scheme.metrics.buttonHeight
+            implicitHeight: control.MacOSLook.scheme.metrics.buttonHeight
             opacity: control.enabled ? 1 : 0.5
             Bezel {
                 anchors.fill: parent

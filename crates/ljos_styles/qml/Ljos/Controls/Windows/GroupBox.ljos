@@ -3,6 +3,7 @@ pragma Scripts: JavaScript
 import Ljos.Ui
 import Ljos.Core
 import QtQuick.Templates as T
+import Ljos.Controls.Windows.impl
 
 T.GroupBox {
     id: control
@@ -13,8 +14,8 @@ T.GroupBox {
     implicitHeight: Math.max(implicitBackgroundHeight + topInset + bottomInset,
                              contentHeight + topPadding + bottomPadding)
 
-    spacing: WindowsTheme.spacingSmall
-    padding: WindowsTheme.margin - 2
+    spacing: control.WindowsLook.scheme.spacingSmall
+    padding: control.WindowsLook.scheme.margin - 2
     // The title sits on the frame's top line, so the content starts half
     // its height below the line's top rather than a whole line down. The
     // style's own label has a line's height even with no title, so it
@@ -31,12 +32,12 @@ T.GroupBox {
             // (ctrl-group-boxes), on the window colour so it breaks the line.
             implicitWidth: caption.implicitWidth + 4
             implicitHeight: caption.implicitHeight
-            width: Math.min(implicitWidth, control.width - 2 * WindowsTheme.margin + 4)
+            width: Math.min(implicitWidth, control.width - 2 * control.WindowsLook.scheme.margin + 4)
             x: control.mirrored ? control.width - width - 7 : 7
 
             Rectangle {
                 anchors.fill: parent
-                fill: WindowsTheme.window
+                fill: control.WindowsLook.scheme.window
                 visible: control.title.length > 0
             }
             Text {
@@ -46,7 +47,7 @@ T.GroupBox {
                 text: control.title
                 font.size: control.font.pixelSize
                 font.family: control.font.family
-                color: control.enabled ? WindowsTheme.windowText : WindowsTheme.grayText
+                color: control.enabled ? control.WindowsLook.scheme.windowText : control.WindowsLook.scheme.grayText
                 elide: Text.ElideRight
                 verticalAlignment: Text.AlignVCenter
                 align: control.mirrored ? Text.AlignRight : Text.AlignLeft
@@ -60,10 +61,10 @@ T.GroupBox {
             y: control.topPadding - control.padding
             width: control.width
             height: control.height - y
-            radius: WindowsTheme.radius
+            radius: control.WindowsLook.scheme.radius
             fill: "transparent"
             border.width: 1
-            border.color: WindowsTheme.separator
+            border.color: control.WindowsLook.scheme.separator
         }
     }
 }

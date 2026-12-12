@@ -18,13 +18,13 @@ T.Popup {
     implicitHeight: Math.max(implicitBackgroundHeight + topInset + bottomInset,
                              contentHeight + topPadding + bottomPadding)
 
-    padding: MacOSTheme.spacing
+    padding: control.MacOSLook.scheme.spacing
 
     enter: PopupEnter {}
     exit: PopupExit {}
 
     T.Overlay.modal: Rectangle {
-        color: Qt.rgba(0, 0, 0, MacOSTheme.dark ? 0.4 : 0.2)
+        color: Qt.rgba(0, 0, 0, control.MacOSLook.scheme.dark ? 0.4 : 0.2)
     }
     T.Overlay.modeless: Rectangle {
         color: "transparent"

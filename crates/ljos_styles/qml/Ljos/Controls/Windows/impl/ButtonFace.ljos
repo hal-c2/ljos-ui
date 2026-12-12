@@ -15,6 +15,7 @@ pragma Scripts: JavaScript
 import Ljos.Ui
 import QtQuick.Templates as T
 import Ljos.Controls.Windows
+import Ljos.Controls.Windows.impl
 
 Rectangle {
     id: face
@@ -30,32 +31,32 @@ Rectangle {
 
     readonly property bool plate: !flat || pressed || hovered || checked
 
-    implicitWidth: WindowsTheme.buttonWidth
-    implicitHeight: WindowsTheme.controlHeight
-    radius: WindowsTheme.radius
+    implicitWidth: face.WindowsLook.scheme.buttonWidth
+    implicitHeight: face.WindowsLook.scheme.controlHeight
+    radius: face.WindowsLook.scheme.radius
     visible: plate || showsFocus
     fill: {
         if (!plate)
             return "transparent"
         if (control && !control.enabled)
-            return WindowsTheme.disabledFace
+            return face.WindowsLook.scheme.disabledFace
         if (destructive)
-            return pressed ? WindowsTheme.dangerPressed : hovered ? WindowsTheme.dangerHover : WindowsTheme.danger
+            return pressed ? face.WindowsLook.scheme.dangerPressed : hovered ? face.WindowsLook.scheme.dangerHover : face.WindowsLook.scheme.danger
         if (pressed)
-            return WindowsTheme.buttonPressed
+            return face.WindowsLook.scheme.buttonPressed
         if (hovered || checked)
-            return WindowsTheme.buttonHover
-        return WindowsTheme.buttonFace
+            return face.WindowsLook.scheme.buttonHover
+        return face.WindowsLook.scheme.buttonFace
     }
     border.width: plate ? 1 : 0
     border.color: {
         if (control && !control.enabled)
-            return WindowsTheme.disabledBorder
+            return face.WindowsLook.scheme.disabledBorder
         if (pressed)
-            return WindowsTheme.highlightPressed
+            return face.WindowsLook.scheme.highlightPressed
         if (hovered || isDefault || checked)
-            return WindowsTheme.highlight
-        return WindowsTheme.border
+            return face.WindowsLook.scheme.highlight
+        return face.WindowsLook.scheme.border
     }
 
     // The default button's second line, just inside its edge.
@@ -66,12 +67,12 @@ Rectangle {
         height: parent.height - 2
         fill: "transparent"
         border.width: 1
-        border.color: WindowsTheme.highlight
+        border.color: face.WindowsLook.scheme.highlight
         visible: face.isDefault && face.plate && (!face.control || face.control.enabled)
     }
 
     FocusFrame {
         visible: face.showsFocus
-        border.color: face.destructive ? WindowsTheme.textOnDanger : WindowsTheme.focus
+        border.color: face.destructive ? face.WindowsLook.scheme.textOnDanger : face.WindowsLook.scheme.focus
     }
 }

@@ -7,9 +7,11 @@
 import QtQuick
 import QtQuick.Templates as T
 import Ljos.Controls.Fluent
+import Ljos.Controls.Fluent.impl
 
 T.Label {
-    font: FluentTheme.bodyFont
-    color: enabled ? FluentTheme.textPrimary : FluentTheme.textDisabled
-    linkColor: FluentTheme.accentTextPrimary
+    id: control
+    font: control.FluentLook.scheme.bodyFont
+    color: enabled ? control.FluentLook.scheme.textPrimary : control.FluentLook.scheme.textDisabled
+    linkColor: control.FluentLook.scheme.accentTextPrimary
 }

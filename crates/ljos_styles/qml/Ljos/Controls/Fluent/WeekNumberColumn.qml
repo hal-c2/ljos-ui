@@ -8,6 +8,7 @@
 import QtQuick
 import QtQuick.Templates as T
 import Ljos.Controls.Fluent
+import Ljos.Controls.Fluent.impl
 
 T.AbstractWeekNumberColumn {
     id: host
@@ -17,10 +18,10 @@ T.AbstractWeekNumberColumn {
     implicitHeight: Math.max(implicitBackgroundHeight + topInset + bottomInset,
                              implicitContentHeight + topPadding + bottomPadding)
 
-    spacing: FluentTheme.spacingSmall
-    leftPadding: FluentTheme.spacingSmall
-    rightPadding: FluentTheme.spacingSmall
-    font: FluentTheme.captionFont
+    spacing: host.FluentLook.scheme.spacingSmall
+    leftPadding: host.FluentLook.scheme.spacingSmall
+    rightPadding: host.FluentLook.scheme.spacingSmall
+    font: host.FluentLook.scheme.captionFont
 
     delegate: Component {
         Text {
@@ -32,7 +33,7 @@ T.AbstractWeekNumberColumn {
             verticalAlignment: Text.AlignVCenter
             text: weekNumber
             font: host.font
-            color: FluentTheme.textSecondary
+            color: host.FluentLook.scheme.textSecondary
         }
     }
 

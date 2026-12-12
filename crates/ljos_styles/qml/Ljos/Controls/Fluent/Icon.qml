@@ -11,8 +11,10 @@
 import QtQuick
 import Ljos.Controls as Base
 import Ljos.Controls.Fluent
+import Ljos.Controls.Fluent.impl
 
 Base.Icon {
-    size: FluentTheme.iconSize
-    color: FluentTheme.textPrimary
+    id: control
+    size: control.FluentLook.scheme.iconSize
+    color: control.FluentLook.scheme.textPrimary
 }

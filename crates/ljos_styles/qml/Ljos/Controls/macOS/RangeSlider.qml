@@ -9,6 +9,7 @@
 import QtQuick
 import QtQuick.Templates as T
 import QtQuick.Controls.macOS.impl
+import Ljos.Controls.macOS.impl
 
 T.RangeSlider {
     id: control
@@ -57,8 +58,8 @@ T.RangeSlider {
             down: control.first.pressed
             focusShown: activeFocus && control.visualFocus
             horizontal: control.horizontal
-            size: MacOSTheme.metrics.sliderKnob
-            cross: MacOSTheme.metrics.sliderKnobCross
+            size: control.MacOSLook.scheme.metrics.sliderKnob
+            cross: control.MacOSLook.scheme.metrics.sliderKnobCross
             dimmed: !control.enabled
         }
     }
@@ -83,8 +84,8 @@ T.RangeSlider {
             down: control.second.pressed
             focusShown: activeFocus && control.visualFocus
             horizontal: control.horizontal
-            size: MacOSTheme.metrics.sliderKnob
-            cross: MacOSTheme.metrics.sliderKnobCross
+            size: control.MacOSLook.scheme.metrics.sliderKnob
+            cross: control.MacOSLook.scheme.metrics.sliderKnobCross
             dimmed: !control.enabled
         }
     }
@@ -93,17 +94,17 @@ T.RangeSlider {
         SliderTrack {
             x: control.leftPadding + (control.horizontal ? 0 : (control.availableWidth - width) / 2)
             y: control.topPadding + (control.horizontal ? (control.availableHeight - height) / 2 : 0)
-            implicitWidth: control.horizontal ? 160 : MacOSTheme.metrics.sliderKnob
-            implicitHeight: control.horizontal ? MacOSTheme.metrics.sliderKnob : 160
+            implicitWidth: control.horizontal ? 160 : control.MacOSLook.scheme.metrics.sliderKnob
+            implicitHeight: control.horizontal ? control.MacOSLook.scheme.metrics.sliderKnob : 160
             width: control.horizontal ? control.availableWidth : implicitWidth
             height: control.horizontal ? implicitHeight : control.availableHeight
             look: MacOSTheme
             horizontal: control.horizontal
             mirrored: control.mirrored
-            thickness: MacOSTheme.metrics.sliderTrack
+            thickness: control.MacOSLook.scheme.metrics.sliderTrack
             fillFrom: control.first.position
             fillTo: control.second.position
-            knobSize: MacOSTheme.metrics.sliderKnob
+            knobSize: control.MacOSLook.scheme.metrics.sliderKnob
             dimmed: !control.enabled
         }
     }

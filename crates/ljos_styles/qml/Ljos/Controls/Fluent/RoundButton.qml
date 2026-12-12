@@ -14,6 +14,7 @@ import QtQuick.Controls.impl
 import QtQuick.Controls.FluentWinUI3.impl
 import QtQuick.Templates as T
 import Ljos.Controls.Fluent
+import Ljos.Controls.Fluent.impl
 
 T.RoundButton {
     id: host
@@ -22,22 +23,22 @@ T.RoundButton {
 
     property string iconName: ""
     readonly property bool accented: highlighted || checked
-    readonly property color ink: !enabled ? (accented ? FluentTheme.textOnAccentDisabled : FluentTheme.textDisabled)
-                                 : accented ? FluentTheme.textOnAccentPrimary
-                                 : down ? FluentTheme.textSecondary : FluentTheme.textPrimary
+    readonly property color ink: !enabled ? (accented ? host.FluentLook.scheme.textOnAccentDisabled : host.FluentLook.scheme.textDisabled)
+                                 : accented ? host.FluentLook.scheme.textOnAccentPrimary
+                                 : down ? host.FluentLook.scheme.textSecondary : host.FluentLook.scheme.textPrimary
 
     implicitWidth: Math.max(implicitBackgroundWidth + leftInset + rightInset,
                             implicitContentWidth + leftPadding + rightPadding)
     implicitHeight: Math.max(implicitBackgroundHeight + topInset + bottomInset,
                              implicitContentHeight + topPadding + bottomPadding)
 
-    padding: FluentTheme.spacing
-    spacing: FluentTheme.spacing
+    padding: host.FluentLook.scheme.spacing
+    spacing: host.FluentLook.scheme.spacing
     hoverEnabled: true
-    font: FluentTheme.bodyFont
+    font: host.FluentLook.scheme.bodyFont
 
-    icon.width: FluentTheme.iconSize
-    icon.height: FluentTheme.iconSize
+    icon.width: host.FluentLook.scheme.iconSize
+    icon.height: host.FluentLook.scheme.iconSize
     icon.color: ink
 
     contentItem: Component {
@@ -88,10 +89,10 @@ T.RoundButton {
 
     background: Component {
         ControlBackground {
-            implicitWidth: FluentTheme.controlHeight
-            implicitHeight: FluentTheme.controlHeight
+            implicitWidth: host.FluentLook.scheme.controlHeight
+            implicitHeight: host.FluentLook.scheme.controlHeight
             control: host
-            theme: FluentTheme.tokens
+            theme: host.FluentLook.scheme.tokens
             accent: host.accented
             radius: host.radius
 
@@ -104,14 +105,14 @@ T.RoundButton {
                 radius: Math.max(0, parent.radius - 2)
                 color: "transparent"
                 border.width: 1
-                border.color: FluentTheme.controlStrokeOnAccentDefault
+                border.color: host.FluentLook.scheme.controlStrokeOnAccentDefault
                 visible: host.checked
             }
 
             FocusFrame {
                 objectName: "focusRing"
                 control: host
-                theme: FluentTheme.tokens
+                theme: host.FluentLook.scheme.tokens
                 radius: parent.radius
             }
         }

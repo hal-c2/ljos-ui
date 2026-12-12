@@ -43,6 +43,7 @@ mod inherit;
 mod label;
 pub mod ljos;
 pub mod ljos_style;
+pub mod look_scope;
 mod looks;
 pub mod material_scope;
 mod menu;

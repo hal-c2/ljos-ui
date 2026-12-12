@@ -12,12 +12,13 @@ import Ljos.Ui
 import Ljos.Core
 import QtQuick.Templates as T
 import QtQuick.Controls.macOS.impl
+import Ljos.Controls.macOS.impl
 
 T.SpinBox {
     id: control
 
-    readonly property real stepperWidth: MacOSTheme.metrics.stepperWidth
-    readonly property real stepperHeight: MacOSTheme.metrics.stepperHeight
+    readonly property real stepperWidth: control.MacOSLook.scheme.metrics.stepperWidth
+    readonly property real stepperHeight: control.MacOSLook.scheme.metrics.stepperHeight
 
     implicitWidth: Math.max(implicitBackgroundWidth + leftInset + rightInset,
                             contentItem.implicitWidth + leftPadding + rightPadding)
@@ -30,7 +31,7 @@ T.SpinBox {
     leftPadding: control.mirrored ? stepperWidth + 2 + 6 : 6
     rightPadding: control.mirrored ? 6 : stepperWidth + 2 + 6
     hoverEnabled: true
-    font.pixelSize: MacOSTheme.fontSize
+    font.pixelSize: control.MacOSLook.scheme.fontSize
 
     // Above the buttons, so that a press on the number is the number's.
     contentItem: Component {
@@ -38,9 +39,9 @@ T.SpinBox {
             z: 2
             text: control.displayText
             font: control.font
-            color: control.enabled ? MacOSTheme.text : MacOSTheme.disabledControlText
-            selectionColor: MacOSTheme.selectedTextBackground
-            selectedTextColor: MacOSTheme.text
+            color: control.enabled ? control.MacOSLook.scheme.text : control.MacOSLook.scheme.disabledControlText
+            selectionColor: control.MacOSLook.scheme.selectedTextBackground
+            selectedTextColor: control.MacOSLook.scheme.text
             horizontalAlignment: control.mirrored ? Align.Right : Align.Left
             verticalAlignment: Align.VCenter
             readOnly: !control.editable
@@ -74,7 +75,7 @@ T.SpinBox {
     background: Component {
         Item {
             implicitWidth: 120
-            implicitHeight: MacOSTheme.metrics.fieldHeight
+            implicitHeight: control.MacOSLook.scheme.metrics.fieldHeight
             opacity: control.enabled ? 1 : 0.5
 
             FieldBezel {
@@ -82,7 +83,7 @@ T.SpinBox {
                 width: parent.width - control.stepperWidth - 2
                 height: parent.height
                 look: MacOSTheme
-                radius: MacOSTheme.metrics.fieldRadius
+                radius: control.MacOSLook.scheme.metrics.fieldRadius
                 focusShown: control.activeFocus
             }
             StepperArrows {
@@ -95,7 +96,7 @@ T.SpinBox {
                 downPressed: control.down.pressed
                 upEnabled: control.up.indicator ? control.up.indicator.enabled : true
                 downEnabled: control.down.indicator ? control.down.indicator.enabled : true
-                radius: MacOSTheme.metrics.buttonRadius - 1
+                radius: control.MacOSLook.scheme.metrics.buttonRadius - 1
             }
         }
     }

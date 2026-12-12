@@ -17,15 +17,16 @@ import QtQuick
 import QtQuick.Controls.FluentWinUI3.impl
 import QtQuick.Templates as T
 import Ljos.Controls.Fluent
+import Ljos.Controls.Fluent.impl
 
 T.DelayButton {
     id: host
     // WAI-ARIA's button pattern: Return and Enter press it as Space does.
     pressesOnEnter: true
 
-    readonly property color ink: !enabled ? (checked ? FluentTheme.textOnAccentDisabled : FluentTheme.textDisabled)
-                                 : checked ? FluentTheme.textOnAccentPrimary
-                                 : down ? FluentTheme.textSecondary : FluentTheme.textPrimary
+    readonly property color ink: !enabled ? (checked ? host.FluentLook.scheme.textOnAccentDisabled : host.FluentLook.scheme.textDisabled)
+                                 : checked ? host.FluentLook.scheme.textOnAccentPrimary
+                                 : down ? host.FluentLook.scheme.textSecondary : host.FluentLook.scheme.textPrimary
 
     implicitWidth: Math.max(implicitBackgroundWidth + leftInset + rightInset,
                             implicitContentWidth + leftPadding + rightPadding)
@@ -37,7 +38,7 @@ T.DelayButton {
     topPadding: 5
     bottomPadding: 6
     hoverEnabled: true
-    font: FluentTheme.bodyFont
+    font: host.FluentLook.scheme.bodyFont
 
     contentItem: Component {
         Text {
@@ -54,9 +55,9 @@ T.DelayButton {
     background: Component {
         ControlBackground {
             implicitWidth: 80
-            implicitHeight: FluentTheme.controlHeight
+            implicitHeight: host.FluentLook.scheme.controlHeight
             control: host
-            theme: FluentTheme.tokens
+            theme: host.FluentLook.scheme.tokens
             accent: host.checked
 
             Rectangle {
@@ -67,14 +68,14 @@ T.DelayButton {
                 width: host.progress * parent.width
                 height: parent.height
                 radius: parent.radius
-                color: Qt.alpha(FluentTheme.accentDefault, 0.35)
+                color: Qt.alpha(host.FluentLook.scheme.accentDefault, 0.35)
                 visible: !host.checked && host.progress > 0
             }
 
             FocusFrame {
                 objectName: "focusRing"
                 control: host
-                theme: FluentTheme.tokens
+                theme: host.FluentLook.scheme.tokens
             }
         }
     }
