@@ -1100,7 +1100,7 @@ Feature: Checking the scripts of a file written in Ljós's API
       Given the file "Gauge.ljos":
         """ljos
         import Ljos.Ui
-        import QtCore
+        import Ljos.Platform
         Item {
           property int place: StandardPaths.DesktopLocation
           property int curve: Easing.OutCubic

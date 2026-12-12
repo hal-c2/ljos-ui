@@ -189,3 +189,22 @@ Feature: The permissions of QtCore
       And the user grants the "microphone" permission
       Then the property "status" of "microphone" is 1
       And the property "status" of "camera" is 0
+
+  # A file in Ljós's dialect imports QtCore's permissions from Ljos.Platform,
+  # beside Ljos.Ui and NotificationPermission (DIALECT §4.1).
+  @ljos-only
+  Rule: Ljós's own module has the permissions
+
+    Scenario Outline: A <type> from Ljos.Platform is granted from the start
+      Given the QML:
+        """ljos
+        import Ljos.Ui
+        import Ljos.Platform
+        Item { <type> { objectName: "p" } }
+        """
+      Then the property "status" of "p" is 1
+
+      Examples:
+        | type                 |
+        | CameraPermission     |
+        | BluetoothPermission  |
