@@ -118,9 +118,34 @@
 //! assert_eq!(*seen.borrow(), vec![9]);
 //! ```
 
+#![no_std]
+
+// The graph needs an allocator and nothing else of an operating system, so
+// a device with none runs the same graph a desktop does (mise run
+// check:nostd).
+extern crate alloc;
+#[cfg(feature = "std")]
+extern crate std;
+
 mod graph;
 mod slots;
 mod types;
+
+/// Whether this thread is unwinding from a panic, when the graph must not
+/// flush or report what the unwinding left half done. Without the standard
+/// library a panic cannot unwind (it ends the program), so it never is; a
+/// program with std that links the crate without its `std` feature loses
+/// this care, which is why that feature is on by default.
+fn panicking() -> bool {
+    #[cfg(feature = "std")]
+    {
+        std::thread::panicking()
+    }
+    #[cfg(not(feature = "std"))]
+    {
+        false
+    }
+}
 
 pub use graph::{BatchLift, Changed, Graph, LevelGuard, MAX_JOURNAL, ObserverHold, ScopeHandle};
 pub use types::{

@@ -7,7 +7,9 @@
 //! goes back to the allocator, and new nodes fill the lowest pages first so
 //! the high ones empty.
 
-use std::marker::PhantomData;
+use alloc::boxed::Box;
+use alloc::vec::Vec;
+use core::marker::PhantomData;
 
 use slotmap::{Key, KeyData};
 
@@ -239,16 +241,16 @@ impl<K: Key, T> Slots<K, T> {
     pub(crate) fn bytes(&self) -> usize {
         let made = self.pages.iter().flatten().count();
         let free: usize = self.free.iter().map(Vec::capacity).sum();
-        made * std::mem::size_of::<[Slot<T>; PAGE]>()
-            + free * std::mem::size_of::<u16>()
-            + self.pages.capacity() * std::mem::size_of::<Option<Page<T>>>()
-            + self.free.capacity() * std::mem::size_of::<Vec<u16>>()
-            + self.floors.capacity() * std::mem::size_of::<u32>()
-            + self.open.capacity() * std::mem::size_of::<u64>()
+        made * core::mem::size_of::<[Slot<T>; PAGE]>()
+            + free * core::mem::size_of::<u16>()
+            + self.pages.capacity() * core::mem::size_of::<Option<Page<T>>>()
+            + self.free.capacity() * core::mem::size_of::<Vec<u16>>()
+            + self.floors.capacity() * core::mem::size_of::<u32>()
+            + self.open.capacity() * core::mem::size_of::<u64>()
     }
 }
 
-impl<K: Key, T> std::ops::Index<K> for Slots<K, T> {
+impl<K: Key, T> core::ops::Index<K> for Slots<K, T> {
     type Output = T;
 
     #[inline]
@@ -257,7 +259,7 @@ impl<K: Key, T> std::ops::Index<K> for Slots<K, T> {
     }
 }
 
-impl<K: Key, T> std::ops::IndexMut<K> for Slots<K, T> {
+impl<K: Key, T> core::ops::IndexMut<K> for Slots<K, T> {
     #[inline]
     fn index_mut(&mut self, key: K) -> &mut T {
         self.get_mut(key).expect("a live key")

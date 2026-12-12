@@ -1,6 +1,8 @@
 //! Public vocabulary of the graph: ids, states, write kinds, diagnostics.
 
-use std::fmt;
+use alloc::boxed::Box;
+use alloc::vec::Vec;
+use core::fmt;
 
 use crate::Graph;
 
