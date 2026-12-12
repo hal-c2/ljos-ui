@@ -1,5 +1,5 @@
 //! What a shader file declares, as the properties of the type importing it
-//! makes (`import "ripple.wgsl" as Ripple`, docs/DIALECT.md §4.23): each
+//! makes (`import "ripple.wgsl" as Ripple`, docs/DIALECT.md §4.14): each
 //! uniform a typed property, each texture an `Item`.
 //!
 //! WGSL keeps Ljós's resources in `@group(0)` (the item's matrix, opacity
