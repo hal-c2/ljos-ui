@@ -19,6 +19,7 @@ import QtQuick.Controls.impl
 import QtQuick.Controls.FluentWinUI3.impl
 import QtQuick.Templates as T
 import Ljos.Controls.Fluent
+import Ljos.Controls.Fluent.impl
 
 T.MenuItem {
     id: host
@@ -30,18 +31,18 @@ T.MenuItem {
     // Keeps the icon's column when this row has none, so its label lines
     // up with the rows that do; on wherever another row of the menu has one.
     property bool iconSpace: menu !== null && menu.hasIcons === true
-    readonly property color ink: !enabled ? FluentTheme.textDisabled
-                                 : destructive ? FluentTheme.danger : FluentTheme.textPrimary
+    readonly property color ink: !enabled ? host.FluentLook.scheme.textDisabled
+                                 : destructive ? host.FluentLook.scheme.danger : host.FluentLook.scheme.textPrimary
 
     // A picture larger than the icons' column is made no larger.
-    icon.width: FluentTheme.iconSize
-    icon.height: FluentTheme.iconSize
+    icon.width: host.FluentLook.scheme.iconSize
+    icon.height: host.FluentLook.scheme.iconSize
 
     implicitWidth: Math.max(implicitBackgroundWidth + leftInset + rightInset,
                             implicitContentWidth + leftPadding + rightPadding)
     implicitHeight: Math.max(implicitBackgroundHeight + topInset + bottomInset,
                              implicitContentHeight + topPadding + bottomPadding,
-                             FluentTheme.controlHeight + topInset + bottomInset)
+                             host.FluentLook.scheme.controlHeight + topInset + bottomInset)
 
     // The plate is inset 4 px at its sides and 2 above and below; the text
     // is 12 px in from the plate.
@@ -50,11 +51,11 @@ T.MenuItem {
     topInset: 2
     bottomInset: 2
     padding: 0
-    leftPadding: 4 + FluentTheme.spacingLarge
-    rightPadding: 4 + FluentTheme.spacingLarge
-    spacing: FluentTheme.spacing
+    leftPadding: 4 + host.FluentLook.scheme.spacingLarge
+    rightPadding: 4 + host.FluentLook.scheme.spacingLarge
+    spacing: host.FluentLook.scheme.spacing
     hoverEnabled: true
-    font: FluentTheme.bodyFont
+    font: host.FluentLook.scheme.bodyFont
     // The chevron is in the row; the template's arrow would lie on it.
     arrow: null
 
@@ -92,12 +93,12 @@ T.MenuItem {
                                            ? iconSize + host.spacing : 0
             readonly property real end: (keysShown ? keys.implicitWidth + host.spacing : 0)
                                         + (moreShown ? more.width + host.spacing : 0)
-                                        + (host.checkable ? FluentTheme.iconSize + host.spacing : 0)
-            readonly property real iconSize: FluentTheme.iconSize
+                                        + (host.checkable ? host.FluentLook.scheme.iconSize + host.spacing : 0)
+            readonly property real iconSize: host.FluentLook.scheme.iconSize
             implicitWidth: gutter + (showsText ? label.implicitWidth : 0) + end
             // A hidden label is still measured: its text's height is not
             // the row's.
-            implicitHeight: Math.max(showsText ? label.implicitHeight : 0, FluentTheme.iconSize)
+            implicitHeight: Math.max(showsText ? label.implicitHeight : 0, host.FluentLook.scheme.iconSize)
 
             // Mirroring moves anchors only: the icon's column is at the
             // start of the row, and the shortcut, the check's room and the
@@ -147,12 +148,12 @@ T.MenuItem {
                 id: keys
                 objectName: "keys"
                 visible: parent.keysShown
-                readonly property real checkSpace: host.checkable ? FluentTheme.iconSize + host.spacing : 0
+                readonly property real checkSpace: host.checkable ? host.FluentLook.scheme.iconSize + host.spacing : 0
                 x: host.mirrored ? checkSpace : parent.width - width - checkSpace
                 height: parent.height
                 text: host.shortcut
-                font: FluentTheme.captionFont
-                color: host.enabled ? FluentTheme.textSecondary : FluentTheme.textDisabled
+                font: host.FluentLook.scheme.captionFont
+                color: host.enabled ? host.FluentLook.scheme.textSecondary : host.FluentLook.scheme.textDisabled
                 verticalAlignment: Text.AlignVCenter
             }
 
@@ -162,12 +163,12 @@ T.MenuItem {
                 visible: parent.moreShown
                 // Past the check's room, as the shortcut is: the menu's
                 // delegate draws its submenus' rows too, checked or not.
-                readonly property real checkSpace: host.checkable ? FluentTheme.iconSize + host.spacing : 0
+                readonly property real checkSpace: host.checkable ? host.FluentLook.scheme.iconSize + host.spacing : 0
                 x: host.mirrored ? checkSpace : parent.width - width - checkSpace
                 y: (parent.height - height) / 2
                 name: host.mirrored ? "chevron-left" : "chevron-right"
                 size: 12
-                color: host.enabled ? FluentTheme.textSecondary : FluentTheme.textDisabled
+                color: host.enabled ? host.FluentLook.scheme.textSecondary : host.FluentLook.scheme.textDisabled
             }
         }
     }
@@ -176,9 +177,9 @@ T.MenuItem {
     background: Component {
         SubtleBackground {
             implicitWidth: 200
-            implicitHeight: FluentTheme.controlHeight
+            implicitHeight: host.FluentLook.scheme.controlHeight
             control: host
-            theme: FluentTheme.tokens
+            theme: host.FluentLook.scheme.tokens
             highlighted: host.highlighted || host.visualFocus
             showPill: false
         }

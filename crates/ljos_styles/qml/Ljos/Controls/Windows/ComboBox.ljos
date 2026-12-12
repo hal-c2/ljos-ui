@@ -24,9 +24,9 @@ T.ComboBox {
     // The icon's room is at the start and the drop area's at the end,
     // which mirroring swaps. The text starts 4px in, as an edit box's does
     // (ctrl-text-boxes).
-    readonly property real startSpace: WindowsTheme.spacingSmall - 1
-                                       + (iconName.length > 0 ? WindowsTheme.iconSize + WindowsTheme.spacingSmall : 0)
-    readonly property real endSpace: WindowsTheme.dropButtonWidth + WindowsTheme.spacingTiny
+    readonly property real startSpace: host.WindowsLook.scheme.spacingSmall - 1
+                                       + (iconName.length > 0 ? host.WindowsLook.scheme.iconSize + host.WindowsLook.scheme.spacingSmall : 0)
+    readonly property real endSpace: host.WindowsLook.scheme.dropButtonWidth + host.WindowsLook.scheme.spacingTiny
     padding: 0
     leftPadding: mirrored ? endSpace : startSpace
     rightPadding: mirrored ? startSpace : endSpace
@@ -38,15 +38,15 @@ T.ComboBox {
         id: row
         objectName: "row" + index
         width: ListView.view ? ListView.view.width : host.width
-        implicitHeight: WindowsTheme.menuItemHeight
+        implicitHeight: host.WindowsLook.scheme.menuItemHeight
         text: host.textAt(index)
         readonly property bool chosen: host.markCurrent && index === host.currentIndex
         readonly property bool lit: highlighted || hovered
         enabled: host.disabledRows.indexOf(index) < 0
         highlighted: host.highlightedIndex === index
         hoverEnabled: host.hoverEnabled
-        leftPadding: WindowsTheme.spacingSmall - 1
-        rightPadding: WindowsTheme.spacingSmall - 1
+        leftPadding: host.WindowsLook.scheme.spacingSmall - 1
+        rightPadding: host.WindowsLook.scheme.spacingSmall - 1
         font: host.font
 
         Accessible.checkable: host.markCurrent
@@ -54,19 +54,19 @@ T.ComboBox {
 
         contentItem: Component {
             Item {
-                implicitWidth: label.implicitWidth + WindowsTheme.spacing + WindowsTheme.iconSizeSmall
+                implicitWidth: label.implicitWidth + host.WindowsLook.scheme.spacing + host.WindowsLook.scheme.iconSizeSmall
                 implicitHeight: label.implicitHeight
 
                 Text {
                     id: label
                     objectName: "rowLabel"
-                    x: host.mirrored ? WindowsTheme.spacing + WindowsTheme.iconSizeSmall : 0
-                    width: parent.width - WindowsTheme.spacing - WindowsTheme.iconSizeSmall
+                    x: host.mirrored ? host.WindowsLook.scheme.spacing + host.WindowsLook.scheme.iconSizeSmall : 0
+                    width: parent.width - host.WindowsLook.scheme.spacing - host.WindowsLook.scheme.iconSizeSmall
                     height: parent.height
                     text: row.text
                     font: row.font
-                    color: !row.enabled ? WindowsTheme.grayText
-                           : row.lit ? WindowsTheme.highlightedText : WindowsTheme.fieldText
+                    color: !row.enabled ? host.WindowsLook.scheme.grayText
+                           : row.lit ? host.WindowsLook.scheme.highlightedText : host.WindowsLook.scheme.fieldText
                     elide: Text.ElideRight
                     verticalAlignment: Text.AlignVCenter
                     align: host.mirrored ? Text.AlignRight : Text.AlignLeft
@@ -78,16 +78,16 @@ T.ComboBox {
                     y: (parent.height - height) / 2
                     visible: row.chosen
                     name: "check"
-                    size: WindowsTheme.iconSizeSmall
-                    color: !row.enabled ? WindowsTheme.grayText
-                           : row.lit ? WindowsTheme.highlightedText : WindowsTheme.fieldText
+                    size: host.WindowsLook.scheme.iconSizeSmall
+                    color: !row.enabled ? host.WindowsLook.scheme.grayText
+                           : row.lit ? host.WindowsLook.scheme.highlightedText : host.WindowsLook.scheme.fieldText
                 }
             }
         }
 
         background: Component {
             Rectangle {
-                fill: row.enabled && row.lit ? WindowsTheme.highlight : "transparent"
+                fill: row.enabled && row.lit ? host.WindowsLook.scheme.highlight : "transparent"
             }
         }
     }
@@ -96,9 +96,9 @@ T.ComboBox {
         Item {
             x: host.mirrored ? 0 : host.width - width
             y: 0
-            implicitWidth: WindowsTheme.dropButtonWidth
-            implicitHeight: WindowsTheme.controlHeight
-            width: WindowsTheme.dropButtonWidth
+            implicitWidth: host.WindowsLook.scheme.dropButtonWidth
+            implicitHeight: host.WindowsLook.scheme.controlHeight
+            width: host.WindowsLook.scheme.dropButtonWidth
             height: host.height
 
             // An editable box has a button of its own, inside its edge.
@@ -120,7 +120,7 @@ T.ComboBox {
                 x: Math.round((parent.width - width) / 2)
                 y: Math.round((parent.height - height) / 2)
                 direction: ArrowType.Down
-                color: host.enabled ? WindowsTheme.glyph : WindowsTheme.grayText
+                color: host.enabled ? host.WindowsLook.scheme.glyph : host.WindowsLook.scheme.grayText
             }
         }
     }
@@ -157,11 +157,11 @@ T.ComboBox {
             Icon {
                 objectName: "glyph"
                 visible: host.iconName.length > 0
-                x: host.mirrored ? parent.width + WindowsTheme.spacingSmall : -(WindowsTheme.iconSize + WindowsTheme.spacingSmall)
+                x: host.mirrored ? parent.width + host.WindowsLook.scheme.spacingSmall : -(host.WindowsLook.scheme.iconSize + host.WindowsLook.scheme.spacingSmall)
                 y: (parent.height - height) / 2
                 name: host.iconName
-                size: WindowsTheme.iconSize
-                color: WindowsTheme.textMuted
+                size: host.WindowsLook.scheme.iconSize
+                color: host.WindowsLook.scheme.textMuted
             }
 
             Text {
@@ -172,7 +172,7 @@ T.ComboBox {
                 height: parent.height
                 text: host.displayText
                 font: host.font
-                color: host.enabled ? WindowsTheme.buttonText : WindowsTheme.grayText
+                color: host.enabled ? host.WindowsLook.scheme.buttonText : host.WindowsLook.scheme.grayText
                 elide: Text.ElideRight
                 verticalAlignment: Text.AlignVCenter
                 align: host.mirrored ? Text.AlignRight : Text.AlignLeft
@@ -183,7 +183,7 @@ T.ComboBox {
     background: Component {
         Item {
             implicitWidth: 120
-            implicitHeight: WindowsTheme.controlHeight
+            implicitHeight: host.WindowsLook.scheme.controlHeight
 
             // Pressed while its list is open, as a command button is while
             // its menu is.

@@ -7,6 +7,7 @@ import QtQuick.Controls.impl
 import QtQuick.Templates as T
 import QtQuick.Controls.iOS.impl
 import Ljos.Controls.LiquidGlass
+import Ljos.Controls.iOS.impl
 
 T.ToolButton {
     id: control
@@ -20,19 +21,19 @@ T.ToolButton {
     implicitHeight: Math.max(implicitBackgroundHeight + topInset + bottomInset,
                              implicitContentHeight + topPadding + bottomPadding)
 
-    topInset: (IOSTheme.minimumTarget - IOSTheme.controlHeight) / 2
+    topInset: (control.IOSLook.scheme.minimumTarget - control.IOSLook.scheme.controlHeight) / 2
     bottomInset: topInset
-    padding: IOSTheme.spacingSmall
-    leftPadding: IOSTheme.spacing
-    rightPadding: IOSTheme.spacing
-    spacing: IOSTheme.spacingSmall + 2
+    padding: control.IOSLook.scheme.spacingSmall
+    leftPadding: control.IOSLook.scheme.spacing
+    rightPadding: control.IOSLook.scheme.spacing
+    spacing: control.IOSLook.scheme.spacingSmall + 2
     hoverEnabled: true
-    opacity: enabled ? 1 : IOSTheme.disabledOpacity
-    font.pixelSize: IOSTheme.fontSize
+    opacity: enabled ? 1 : control.IOSLook.scheme.disabledOpacity
+    font.pixelSize: control.IOSLook.scheme.fontSize
 
-    icon.width: IOSTheme.iconSize
-    icon.height: IOSTheme.iconSize
-    icon.color: IOSTheme.tint
+    icon.width: control.IOSLook.scheme.iconSize
+    icon.height: control.IOSLook.scheme.iconSize
+    icon.color: control.IOSLook.scheme.tint
 
     contentItem: Component {
         Item {
@@ -52,7 +53,7 @@ T.ToolButton {
                                   : Math.max(textShown ? label.implicitHeight : 0, glyphShown ? glyph.height : 0)
             opacity: control.down ? 0.3 : 1
             Behavior on opacity {
-                NumberAnimation { duration: IOSTheme.quick; easing.type: Easing.OutCubic }
+                NumberAnimation { duration: control.IOSLook.scheme.quick; easing.type: Easing.OutCubic }
             }
 
             Icon {
@@ -63,8 +64,8 @@ T.ToolButton {
                                                      : (parent.width - width) / 2
                 y: parent.under ? (parent.height - parent.stacked) / 2 : (parent.height - height) / 2
                 name: control.iconName
-                size: IOSTheme.iconSize
-                color: IOSTheme.tint
+                size: control.IOSLook.scheme.iconSize
+                color: control.IOSLook.scheme.tint
             }
 
             // The button's own icon, or its action's, as IconLabel draws
@@ -82,24 +83,24 @@ T.ToolButton {
                 display: parent.glyphShown ? T.AbstractButton.TextOnly : control.display
                 text: control.text
                 font: control.font
-                color: IOSTheme.tint
+                color: control.IOSLook.scheme.tint
             }
         }
     }
 
     background: Component {
         Item {
-            implicitWidth: IOSTheme.controlHeight
-            implicitHeight: IOSTheme.controlHeight
+            implicitWidth: control.IOSLook.scheme.controlHeight
+            implicitHeight: control.IOSLook.scheme.controlHeight
 
             Rectangle {
                 width: parent.width
                 height: parent.height
-                radius: IOSTheme.radius
-                visible: !IOSTheme.glass
-                color: control.checked || control.highlighted ? IOSTheme.tintedFill : "transparent"
+                radius: control.IOSLook.scheme.radius
+                visible: !control.IOSLook.scheme.glass
+                color: control.checked || control.highlighted ? control.IOSLook.scheme.tintedFill : "transparent"
                 Behavior on color {
-                    ColorAnimation { duration: IOSTheme.quick; easing.type: Easing.OutCubic }
+                    ColorAnimation { duration: control.IOSLook.scheme.quick; easing.type: Easing.OutCubic }
                 }
             }
             // DECISION: with Liquid Glass on, a toolbar item is always on
@@ -110,16 +111,16 @@ T.ToolButton {
             Glass {
                 width: parent.width
                 height: parent.height
-                visible: IOSTheme.glass
+                visible: control.IOSLook.scheme.glass
                 size: LiquidGlass.small
-                schemeDark: IOSTheme.dark
-                highContrast: IOSTheme.highContrast
+                schemeDark: control.IOSLook.scheme.dark
+                highContrast: control.IOSLook.scheme.highContrast
                 borders: IOSStyle.glassBorders
-                reducedMotion: IOSTheme.reducedMotion
-                glassLook: IOSTheme.glassLook
+                reducedMotion: control.IOSLook.scheme.reducedMotion
+                glassLook: control.IOSLook.scheme.glassLook
                 prominent: control.highlighted
-                tint: control.highlighted ? IOSTheme.tint
-                    : control.checked ? IOSTheme.tintedFill
+                tint: control.highlighted ? control.IOSLook.scheme.tint
+                    : control.checked ? control.IOSLook.scheme.tintedFill
                     : "transparent"
                 interactive: true
                 pressed: control.down
@@ -132,8 +133,8 @@ T.ToolButton {
             }
             FocusRing {
                 objectName: "focusRing"
-                cornerRadius: IOSTheme.glass ? height / 2 : IOSTheme.radius
-                tint: IOSTheme.tint
+                cornerRadius: control.IOSLook.scheme.glass ? height / 2 : control.IOSLook.scheme.radius
+                tint: control.IOSLook.scheme.tint
                 shown: control.visualFocus
             }
         }

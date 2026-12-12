@@ -14,7 +14,7 @@ T.RadioButton {
                              implicitIndicatorHeight + topPadding + bottomPadding)
 
     padding: 1
-    spacing: WindowsTheme.spacingSmall
+    spacing: host.WindowsLook.scheme.spacingSmall
     hoverEnabled: true
 
     indicator: Component {
@@ -51,7 +51,7 @@ T.RadioButton {
                 height: parent.height
                 text: host.text
                 font: host.font
-                color: host.enabled ? WindowsTheme.windowText : WindowsTheme.grayText
+                color: host.enabled ? host.WindowsLook.scheme.windowText : host.WindowsLook.scheme.grayText
                 elide: Text.ElideRight
                 verticalAlignment: Text.AlignVCenter
                 align: host.mirrored ? Text.AlignRight : Text.AlignLeft

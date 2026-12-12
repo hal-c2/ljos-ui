@@ -15,7 +15,6 @@
 // may set. Light or dark follows Ljos.Design's Colors (the platform's
 // colour scheme), and the HIG's "Increase contrast" follows
 // Colors.highContrast: edges and separators darken.
-pragma Singleton
 import QtQuick
 import Ljos.Design
 import QtQuick.Controls.macOS.impl

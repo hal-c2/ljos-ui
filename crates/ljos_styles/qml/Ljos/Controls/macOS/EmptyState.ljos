@@ -17,6 +17,7 @@ import Ljos.Core
 import Ljos.Layout
 import QtQuick.Templates as T
 import QtQuick.Controls.macOS.impl
+import Ljos.Controls.macOS.impl
 
 T.Control {
     id: control
@@ -41,7 +42,7 @@ T.Control {
     // Placed by its top, so the icon and title stay put as the actions
     // come and go; the view it fills gives the room around it.
     padding: 0
-    spacing: MacOSTheme.spacing
+    spacing: control.MacOSLook.scheme.spacing
 
     // The text keeps to the width the control is given, and wraps or
     // elides in it; what the control asks for is still the width its text
@@ -72,7 +73,7 @@ T.Control {
                         objectName: "tile"
                         anchors.horizontalCenter: parent.horizontalCenter
                         width: 48
-                        height: 48 + MacOSTheme.spacingSmall
+                        height: 48 + control.MacOSLook.scheme.spacingSmall
 
                         Icon {
                             id: glyph
@@ -82,7 +83,7 @@ T.Control {
                             visible: control.status !== "loading"
                             name: control.status === "error" ? "circle-alert" : control.iconName
                             size: 40
-                            color: control.status === "error" ? MacOSTheme.warning : MacOSTheme.tertiaryLabel
+                            color: control.status === "error" ? control.MacOSLook.scheme.warning : control.MacOSLook.scheme.tertiaryLabel
                         }
 
                         // The spinner pulses by itself under reduced motion.
@@ -92,7 +93,7 @@ T.Control {
                             x: (parent.width - width) / 2
                             y: (48 - height) / 2
                             look: MacOSTheme
-                            size: MacOSTheme.metrics.spinner
+                            size: control.MacOSLook.scheme.metrics.spinner
                             visible: control.status === "loading"
                             running: control.status === "loading" && control.visible
                         }
@@ -110,9 +111,9 @@ T.Control {
                         anchors.horizontalCenter: parent.horizontalCenter
                         width: Math.min(implicitWidth, control.maximumTextWidth, column.width)
                         text: control.title
-                        color: MacOSTheme.label
+                        color: control.MacOSLook.scheme.label
                         font.family: control.font.family
-                        font.size: MacOSTheme.fontSize
+                        font.size: control.MacOSLook.scheme.fontSize
                         font.weight: Font.DemiBold
                         align: Text.AlignHCenter
                         elide: Text.ElideRight
@@ -131,9 +132,9 @@ T.Control {
                         anchors.horizontalCenter: parent.horizontalCenter
                         width: Math.min(implicitWidth, control.maximumTextWidth, column.width)
                         text: control.description
-                        color: MacOSTheme.secondaryLabel
+                        color: control.MacOSLook.scheme.secondaryLabel
                         font.family: control.font.family
-                        font.size: MacOSTheme.fontSize - 1
+                        font.size: control.MacOSLook.scheme.fontSize - 1
                         align: Text.AlignHCenter
                         wrap: Text.Wrap
                         maximumLineCount: 2
@@ -150,13 +151,13 @@ T.Control {
                         visible: actions.visible
                         anchors.horizontalCenter: parent.horizontalCenter
                         width: actions.width
-                        height: actions.height + MacOSTheme.spacingSmall
+                        height: actions.height + control.MacOSLook.scheme.spacingSmall
 
                         Row {
                             id: actions
-                            y: MacOSTheme.spacingSmall
+                            y: control.MacOSLook.scheme.spacingSmall
                             visible: control.actionText.length > 0 || control.secondaryActionText.length > 0
-                            spacing: MacOSTheme.spacing
+                            spacing: control.MacOSLook.scheme.spacing
                             layoutDirection: control.mirrored ? Direction.RightToLeft : Direction.LeftToRight
                             // The direction is the control's own mirroring already: the row
                             // mirrored again by what the control passes on would undo it.

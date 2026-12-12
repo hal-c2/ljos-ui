@@ -9,6 +9,7 @@
 import QtQuick
 import QtQuick.Templates as T
 import Ljos.Controls.Fluent
+import Ljos.Controls.Fluent.impl
 
 T.SwipeView {
     id: host
@@ -34,20 +35,20 @@ T.SwipeView {
             highlightRangeMode: ListView.StrictlyEnforceRange
             preferredHighlightBegin: 0
             preferredHighlightEnd: 0
-            highlightMoveDuration: FluentTheme.moveDuration(FluentTheme.normalDuration)
+            highlightMoveDuration: host.FluentLook.scheme.moveDuration(host.FluentLook.scheme.normalDuration)
 
             // A page reached without a swipe: what the slide shows is
             // shown by a fade instead.
-            onCurrentIndexChanged: if (FluentTheme.reducedMotion && !moving) arrive.restart()
+            onCurrentIndexChanged: if (host.FluentLook.scheme.reducedMotion && !moving) arrive.restart()
             NumberAnimation {
                 id: arrive
                 target: pages
                 property: "opacity"
                 from: 0
                 to: 1
-                duration: FluentTheme.fastDuration
+                duration: host.FluentLook.scheme.fastDuration
                 easing.type: Easing.BezierSpline
-                easing.bezierCurve: FluentTheme.decelerate
+                easing.bezierCurve: host.FluentLook.scheme.decelerate
             }
         }
     }

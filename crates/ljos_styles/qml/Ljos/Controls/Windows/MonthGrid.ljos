@@ -3,6 +3,7 @@ pragma Scripts: JavaScript
 import Ljos.Ui
 import Ljos.Core
 import QtQuick.Templates as T
+import Ljos.Controls.Windows.impl
 
 T.AbstractMonthGrid {
     id: control
@@ -12,7 +13,7 @@ T.AbstractMonthGrid {
     implicitHeight: Math.max(implicitBackgroundHeight + topInset + bottomInset,
                              implicitContentHeight + topPadding + bottomPadding)
 
-    spacing: WindowsTheme.spacingTiny
+    spacing: control.WindowsLook.scheme.spacingTiny
 
     delegate: Component {
         Rectangle {
@@ -21,15 +22,15 @@ T.AbstractMonthGrid {
 
             fill: "transparent"
             border.width: model.today ? 1 : 0
-            border.color: WindowsTheme.highlight
+            border.color: control.WindowsLook.scheme.highlight
 
             Text {
                 anchors.fill: parent
                 align: Text.AlignHCenter
                 verticalAlignment: Text.AlignVCenter
                 text: cell.model.day
-                font.size: WindowsTheme.fontSize
-                color: cell.model.month === control.month ? WindowsTheme.windowText : WindowsTheme.textMuted
+                font.size: control.WindowsLook.scheme.fontSize
+                color: cell.model.month === control.month ? control.WindowsLook.scheme.windowText : control.WindowsLook.scheme.textMuted
             }
         }
     }

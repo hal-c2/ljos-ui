@@ -40,7 +40,7 @@ T.SplitView {
             Rectangle {
                 objectName: "bar"
                 anchors.fill: parent
-                fill: handle.lit ? WindowsTheme.highlight : WindowsTheme.window
+                fill: handle.lit ? control.WindowsLook.scheme.highlight : control.WindowsLook.scheme.window
                 Behavior on fill {
                     ColorAnimation { duration: Motion.moveSmall; easing.type: Easing.OutCubic }
                 }
@@ -50,7 +50,7 @@ T.SplitView {
                 anchors.centerIn: parent
                 width: control.orientation === Orientation.Horizontal ? 1 : parent.width
                 height: control.orientation === Orientation.Horizontal ? parent.height : 1
-                fill: handle.lit ? WindowsTheme.highlightPressed : WindowsTheme.separator
+                fill: handle.lit ? control.WindowsLook.scheme.highlightPressed : control.WindowsLook.scheme.separator
             }
             FocusFrame {
                 objectName: "focusRing"

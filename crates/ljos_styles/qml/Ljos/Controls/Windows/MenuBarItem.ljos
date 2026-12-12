@@ -3,6 +3,7 @@ import Ljos.Ui
 import Ljos.Core
 import QtQuick.Controls.impl
 import QtQuick.Templates as T
+import Ljos.Controls.Windows.impl
 
 T.MenuBarItem {
     id: control
@@ -14,13 +15,13 @@ T.MenuBarItem {
 
     // 8px each side of the title (cmd-menus).
     padding: 2
-    leftPadding: WindowsTheme.spacing + 1
-    rightPadding: WindowsTheme.spacing + 1
-    spacing: WindowsTheme.spacing
+    leftPadding: control.WindowsLook.scheme.spacing + 1
+    rightPadding: control.WindowsLook.scheme.spacing + 1
+    spacing: control.WindowsLook.scheme.spacing
 
-    icon.width: WindowsTheme.iconSize
-    icon.height: WindowsTheme.iconSize
-    icon.color: control.enabled ? WindowsTheme.windowText : WindowsTheme.grayText
+    icon.width: control.WindowsLook.scheme.iconSize
+    icon.height: control.WindowsLook.scheme.iconSize
+    icon.color: control.enabled ? control.WindowsLook.scheme.windowText : control.WindowsLook.scheme.grayText
 
     contentItem: Component {
         IconLabel {
@@ -31,18 +32,18 @@ T.MenuBarItem {
             icon: control.icon
             text: control.text
             font: control.font
-            color: control.enabled ? WindowsTheme.windowText : WindowsTheme.grayText
+            color: control.enabled ? control.WindowsLook.scheme.windowText : control.WindowsLook.scheme.grayText
         }
     }
 
     background: Component {
         Rectangle {
-            implicitWidth: WindowsTheme.controlHeight
-            implicitHeight: WindowsTheme.menuItemHeight
+            implicitWidth: control.WindowsLook.scheme.controlHeight
+            implicitHeight: control.WindowsLook.scheme.menuItemHeight
             readonly property bool lit: control.enabled && (control.highlighted || control.hovered)
-            fill: lit ? WindowsTheme.hoverFill : "transparent"
+            fill: lit ? control.WindowsLook.scheme.hoverFill : "transparent"
             border.width: lit ? 1 : 0
-            border.color: WindowsTheme.highlight
+            border.color: control.WindowsLook.scheme.highlight
         }
     }
 }

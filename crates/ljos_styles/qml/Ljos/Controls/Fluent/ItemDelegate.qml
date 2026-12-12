@@ -14,6 +14,7 @@ import QtQuick.Controls.impl
 import QtQuick.Controls.FluentWinUI3.impl
 import QtQuick.Templates as T
 import Ljos.Controls.Fluent
+import Ljos.Controls.Fluent.impl
 
 T.ItemDelegate {
     id: host
@@ -34,16 +35,16 @@ T.ItemDelegate {
     rightInset: 4
     topInset: 2
     bottomInset: 2
-    padding: FluentTheme.spacingSmall
+    padding: host.FluentLook.scheme.spacingSmall
     leftPadding: 16
     rightPadding: 16
-    spacing: FluentTheme.spacing
+    spacing: host.FluentLook.scheme.spacing
     hoverEnabled: true
-    font: FluentTheme.bodyFont
+    font: host.FluentLook.scheme.bodyFont
 
-    icon.width: FluentTheme.iconSize
-    icon.height: FluentTheme.iconSize
-    icon.color: enabled ? FluentTheme.textPrimary : FluentTheme.textDisabled
+    icon.width: host.FluentLook.scheme.iconSize
+    icon.height: host.FluentLook.scheme.iconSize
+    icon.color: enabled ? host.FluentLook.scheme.textPrimary : host.FluentLook.scheme.textDisabled
 
     contentItem: Component {
         Item {
@@ -65,7 +66,7 @@ T.ItemDelegate {
                 x: parent.under ? (parent.width - width) / 2 : host.mirrored ? parent.width - width : 0
                 y: parent.under ? (parent.height - parent.stacked) / 2 : (parent.height - height) / 2
                 name: host.iconName
-                color: host.enabled ? FluentTheme.textPrimary : FluentTheme.textDisabled
+                color: host.enabled ? host.FluentLook.scheme.textPrimary : host.FluentLook.scheme.textDisabled
             }
 
             // The row's own icon, or its action's, as IconLabel draws it,
@@ -86,7 +87,7 @@ T.ItemDelegate {
                            ? Qt.AlignCenter : Qt.AlignLeft | Qt.AlignVCenter
                 text: host.text
                 font: host.font
-                color: host.enabled ? FluentTheme.textPrimary : FluentTheme.textDisabled
+                color: host.enabled ? host.FluentLook.scheme.textPrimary : host.FluentLook.scheme.textDisabled
             }
         }
     }
@@ -94,9 +95,9 @@ T.ItemDelegate {
     background: Component {
         SubtleBackground {
             implicitWidth: 120
-            implicitHeight: FluentTheme.controlHeight
+            implicitHeight: host.FluentLook.scheme.controlHeight
             control: host
-            theme: FluentTheme.tokens
+            theme: host.FluentLook.scheme.tokens
             highlighted: host.highlighted || host.visualFocus
             showPill: false
         }

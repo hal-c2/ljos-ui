@@ -8,6 +8,7 @@ import QtQuick
 import QtQuick.Controls.FluentWinUI3.impl
 import QtQuick.Templates as T
 import Ljos.Controls.Fluent
+import Ljos.Controls.Fluent.impl
 
 T.ToolTip {
     id: host
@@ -25,23 +26,23 @@ T.ToolTip {
     rightPadding: 8
     topPadding: 6
     bottomPadding: 8
-    font: FluentTheme.captionFont
+    font: host.FluentLook.scheme.captionFont
 
     contentItem: Component {
         Text {
             text: host.text
             font: host.font
             wrapMode: Text.Wrap
-            color: FluentTheme.textPrimary
+            color: host.FluentLook.scheme.textPrimary
         }
     }
 
     background: Component {
         PopupBackground {
             acrylic: true
-            theme: FluentTheme.tokens
-            radius: FluentTheme.controlCornerRadius
-            color: FluentTheme.flyoutFill
+            theme: host.FluentLook.scheme.tokens
+            radius: host.FluentLook.scheme.controlCornerRadius
+            color: host.FluentLook.scheme.flyoutFill
             depth: 8
         }
     }

@@ -22,14 +22,14 @@ T.TextArea {
 
     // The text field's 4px across and 2 down (ctrl-text-boxes).
     padding: 2
-    leftPadding: WindowsTheme.spacingSmall - 1
-    rightPadding: WindowsTheme.spacingSmall - 1
+    leftPadding: host.WindowsLook.scheme.spacingSmall - 1
+    rightPadding: host.WindowsLook.scheme.spacingSmall - 1
     hoverEnabled: true
 
-    color: enabled ? WindowsTheme.fieldText : WindowsTheme.grayText
-    selectionColor: WindowsTheme.highlight
-    selectedTextColor: WindowsTheme.highlightedText
-    placeholderTextColor: WindowsTheme.placeholder
+    color: enabled ? host.WindowsLook.scheme.fieldText : host.WindowsLook.scheme.grayText
+    selectionColor: host.WindowsLook.scheme.highlight
+    selectedTextColor: host.WindowsLook.scheme.highlightedText
+    placeholderTextColor: host.WindowsLook.scheme.placeholder
 
     Text {
         id: placeholder
@@ -51,7 +51,7 @@ T.TextArea {
     background: Component {
         FieldFrame {
             implicitWidth: 200
-            implicitHeight: WindowsTheme.controlHeight * 2
+            implicitHeight: host.WindowsLook.scheme.controlHeight * 2
             visible: !host.scrolled
             control: host
         }

@@ -56,7 +56,7 @@ T.Menu {
     exit: null
 
     T.Overlay.modal: Rectangle {
-        fill: WindowsTheme.scrim
+        fill: control.WindowsLook.scheme.scrim
     }
     T.Overlay.modeless: Item {}
 
@@ -73,7 +73,7 @@ T.Menu {
     background: Component {
         MenuFrame {
             implicitWidth: 150
-            implicitHeight: WindowsTheme.menuItemHeight
+            implicitHeight: control.WindowsLook.scheme.menuItemHeight
         }
     }
 }

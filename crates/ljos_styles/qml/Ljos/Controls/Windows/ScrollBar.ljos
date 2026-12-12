@@ -15,10 +15,10 @@ T.ScrollBar {
     // The thumb runs between the arrow buttons: 17px of room at each end
     // along the bar, none across it.
     padding: 0
-    leftPadding: horizontal ? WindowsTheme.scrollBarSize : 0
-    rightPadding: horizontal ? WindowsTheme.scrollBarSize : 0
-    topPadding: vertical ? WindowsTheme.scrollBarSize : 0
-    bottomPadding: vertical ? WindowsTheme.scrollBarSize : 0
+    leftPadding: horizontal ? control.WindowsLook.scheme.scrollBarSize : 0
+    rightPadding: horizontal ? control.WindowsLook.scheme.scrollBarSize : 0
+    topPadding: vertical ? control.WindowsLook.scheme.scrollBarSize : 0
+    bottomPadding: vertical ? control.WindowsLook.scheme.scrollBarSize : 0
     hoverEnabled: true
     // Classic bars are there while there is something to scroll, with no
     // fade between the notches of a wheel.
@@ -31,8 +31,8 @@ T.ScrollBar {
     // the arrow buttons as the template places it.
     contentItem: Component {
         Item {
-            implicitWidth: WindowsTheme.scrollBarSize
-            implicitHeight: WindowsTheme.scrollBarSize
+            implicitWidth: control.WindowsLook.scheme.scrollBarSize
+            implicitHeight: control.WindowsLook.scheme.scrollBarSize
 
             Rectangle {
                 objectName: "thumb"
@@ -41,8 +41,8 @@ T.ScrollBar {
                 anchors.rightMargin: control.horizontal ? 0 : 2
                 anchors.topMargin: control.horizontal ? 2 : 0
                 anchors.bottomMargin: control.horizontal ? 2 : 0
-                fill: control.pressed ? WindowsTheme.scrollThumbPressed
-                       : control.hovered ? WindowsTheme.scrollThumbHover : WindowsTheme.scrollThumb
+                fill: control.pressed ? control.WindowsLook.scheme.scrollThumbPressed
+                       : control.hovered ? control.WindowsLook.scheme.scrollThumbHover : control.WindowsLook.scheme.scrollThumb
             }
         }
     }
@@ -51,20 +51,20 @@ T.ScrollBar {
     // and go on stepping while held.
     background: Component {
         Item {
-            implicitWidth: WindowsTheme.scrollBarSize
-            implicitHeight: WindowsTheme.scrollBarSize
+            implicitWidth: control.WindowsLook.scheme.scrollBarSize
+            implicitHeight: control.WindowsLook.scheme.scrollBarSize
 
             Rectangle {
                 anchors.fill: parent
-                fill: WindowsTheme.scrollTrack
+                fill: control.WindowsLook.scheme.scrollTrack
             }
 
             ArrowButton {
                 id: startButton
                 x: 0
                 y: 0
-                width: WindowsTheme.scrollBarSize
-                height: WindowsTheme.scrollBarSize
+                width: control.WindowsLook.scheme.scrollBarSize
+                height: control.WindowsLook.scheme.scrollBarSize
                 direction: control.horizontal ? ArrowType.Left : ArrowType.Up
                 hovered: startArea.containsMouse
                 pressed: startArea.pressed
@@ -96,8 +96,8 @@ T.ScrollBar {
                 id: endButton
                 x: control.horizontal ? parent.width - width : 0
                 y: control.horizontal ? 0 : parent.height - height
-                width: WindowsTheme.scrollBarSize
-                height: WindowsTheme.scrollBarSize
+                width: control.WindowsLook.scheme.scrollBarSize
+                height: control.WindowsLook.scheme.scrollBarSize
                 direction: control.horizontal ? ArrowType.Right : ArrowType.Down
                 hovered: endArea.containsMouse
                 pressed: endArea.pressed

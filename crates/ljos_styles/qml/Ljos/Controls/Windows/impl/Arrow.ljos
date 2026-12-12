@@ -5,14 +5,15 @@
 // Qt.UpArrow, Qt.DownArrow, Qt.LeftArrow or Qt.RightArrow.
 import Ljos.Ui
 import Ljos.Controls.Windows
+import Ljos.Controls.Windows.impl
 
 Item {
     id: arrow
 
     property int direction: ArrowType.Down
-    property color color: WindowsTheme.glyph
+    property color color: arrow.WindowsLook.scheme.glyph
     // The arrow's long side; the other is half of it.
-    property real size: WindowsTheme.arrowSize
+    property real size: arrow.WindowsLook.scheme.arrowSize
 
     readonly property bool vertical: direction === ArrowType.Up || direction === ArrowType.Down
 

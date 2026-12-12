@@ -8,6 +8,7 @@
 import QtQuick
 import QtQuick.Templates as T
 import Ljos.Controls.Fluent
+import Ljos.Controls.Fluent.impl
 
 T.TabBar {
     id: host
@@ -20,9 +21,9 @@ T.TabBar {
     // Tabs that do not fit end at the strip's edge rather than drawing over
     // what is beside it; the padding inside keeps a tab's ring whole.
     clip: true
-    spacing: FluentTheme.spacingSmall
-    horizontalPadding: FluentTheme.spacing
-    verticalPadding: FluentTheme.spacingSmall
+    spacing: host.FluentLook.scheme.spacingSmall
+    horizontalPadding: host.FluentLook.scheme.spacing
+    verticalPadding: host.FluentLook.scheme.spacingSmall
 
     // A row of the tabs that scrolls when they do not fit, and keeps the
     // current one in view.
@@ -47,7 +48,7 @@ T.TabBar {
     // Transparent: a strip on a pane takes the pane's colour.
     background: Component {
         Item {
-            implicitHeight: FluentTheme.controlHeight + 2 * FluentTheme.spacingSmall
+            implicitHeight: host.FluentLook.scheme.controlHeight + 2 * host.FluentLook.scheme.spacingSmall
         }
     }
 }

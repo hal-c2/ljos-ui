@@ -11,6 +11,7 @@ import QtQuick
 import QtQuick.Controls.impl
 import QtQuick.Templates as T
 import QtQuick.Controls.macOS.impl
+import Ljos.Controls.macOS.impl
 
 T.ItemDelegate {
     id: control
@@ -18,10 +19,10 @@ T.ItemDelegate {
     pressesOnEnter: true
 
     property string iconName: ""
-    readonly property color ink: !enabled ? MacOSTheme.disabledControlText
-                                 : highlighted ? MacOSTheme.selectedText : MacOSTheme.label
-    readonly property color iconInk: !enabled ? MacOSTheme.disabledControlText
-                                     : highlighted ? MacOSTheme.selectedText : MacOSTheme.secondaryLabel
+    readonly property color ink: !enabled ? control.MacOSLook.scheme.disabledControlText
+                                 : highlighted ? control.MacOSLook.scheme.selectedText : control.MacOSLook.scheme.label
+    readonly property color iconInk: !enabled ? control.MacOSLook.scheme.disabledControlText
+                                     : highlighted ? control.MacOSLook.scheme.selectedText : control.MacOSLook.scheme.secondaryLabel
 
     implicitWidth: Math.max(implicitBackgroundWidth + leftInset + rightInset,
                             implicitContentWidth + leftPadding + rightPadding)
@@ -32,12 +33,12 @@ T.ItemDelegate {
     padding: 0
     leftPadding: 10
     rightPadding: 10
-    spacing: MacOSTheme.spacing
+    spacing: control.MacOSLook.scheme.spacing
     hoverEnabled: true
-    font.pixelSize: MacOSTheme.fontSize
+    font.pixelSize: control.MacOSLook.scheme.fontSize
 
-    icon.width: MacOSTheme.iconSize
-    icon.height: MacOSTheme.iconSize
+    icon.width: control.MacOSLook.scheme.iconSize
+    icon.height: control.MacOSLook.scheme.iconSize
     icon.color: iconInk
 
     contentItem: Component {
@@ -87,14 +88,14 @@ T.ItemDelegate {
         Rectangle {
             implicitWidth: 120
             implicitHeight: 24
-            radius: MacOSTheme.menuItemRadius
-            color: control.highlighted ? MacOSTheme.selectedContentBackground
-                   : control.down || control.hovered ? MacOSTheme.quaternaryLabel
+            radius: control.MacOSLook.scheme.menuItemRadius
+            color: control.highlighted ? control.MacOSLook.scheme.selectedContentBackground
+                   : control.down || control.hovered ? control.MacOSLook.scheme.quaternaryLabel
                    : "transparent"
 
             FocusRing {
-                shapeRadius: MacOSTheme.menuItemRadius
-                ringColor: MacOSTheme.keyboardFocusIndicator
+                shapeRadius: control.MacOSLook.scheme.menuItemRadius
+                ringColor: control.MacOSLook.scheme.keyboardFocusIndicator
                 shown: control.visualFocus
             }
         }

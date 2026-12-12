@@ -20,15 +20,15 @@ T.ToolButton {
                              implicitContentHeight + topPadding + bottomPadding)
 
     // Toolbar buttons are tighter than push buttons (cmd-toolbars).
-    padding: WindowsTheme.spacingTiny
-    leftPadding: WindowsTheme.spacingSmall
-    rightPadding: WindowsTheme.spacingSmall
-    spacing: WindowsTheme.spacingSmall
+    padding: host.WindowsLook.scheme.spacingTiny
+    leftPadding: host.WindowsLook.scheme.spacingSmall
+    rightPadding: host.WindowsLook.scheme.spacingSmall
+    spacing: host.WindowsLook.scheme.spacingSmall
     hoverEnabled: true
 
-    icon.width: WindowsTheme.iconSize
-    icon.height: WindowsTheme.iconSize
-    icon.color: enabled ? WindowsTheme.buttonText : WindowsTheme.grayText
+    icon.width: host.WindowsLook.scheme.iconSize
+    icon.height: host.WindowsLook.scheme.iconSize
+    icon.color: enabled ? host.WindowsLook.scheme.buttonText : host.WindowsLook.scheme.grayText
 
     contentItem: Component {
         Item {
@@ -55,7 +55,7 @@ T.ToolButton {
                                                      : (parent.width - width) / 2
                 y: parent.under ? (parent.height - parent.stacked) / 2 : (parent.height - height) / 2
                 name: host.iconName
-                color: host.enabled ? WindowsTheme.buttonText : WindowsTheme.grayText
+                color: host.enabled ? host.WindowsLook.scheme.buttonText : host.WindowsLook.scheme.grayText
             }
 
             // The button's own icon, or its action's, as IconLabel draws
@@ -73,7 +73,7 @@ T.ToolButton {
                 display: parent.glyphShown ? T.AbstractButton.TextOnly : host.display
                 text: host.text
                 font: host.font
-                color: host.enabled ? WindowsTheme.buttonText : WindowsTheme.grayText
+                color: host.enabled ? host.WindowsLook.scheme.buttonText : host.WindowsLook.scheme.grayText
             }
         }
     }

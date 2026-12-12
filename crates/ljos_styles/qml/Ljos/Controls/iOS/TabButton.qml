@@ -14,6 +14,7 @@ import QtQuick
 import QtQuick.Controls.impl
 import QtQuick.Templates as T
 import QtQuick.Controls.iOS.impl
+import Ljos.Controls.iOS.impl
 
 T.TabButton {
     id: control
@@ -21,7 +22,7 @@ T.TabButton {
     pressesOnEnter: true
 
     property string iconName: ""
-    readonly property color ink: IOSTheme.label
+    readonly property color ink: control.IOSLook.scheme.label
     // A hairline after this tab: not the last, and neither it nor the one
     // after it is the current tab, whose pill needs none.
     readonly property bool separatorShown: T.TabBar.tabBar !== null
@@ -36,16 +37,16 @@ T.TabButton {
     implicitHeight: Math.max(implicitBackgroundHeight + topInset + bottomInset,
                              implicitContentHeight + topPadding + bottomPadding)
 
-    horizontalPadding: IOSTheme.spacing
+    horizontalPadding: control.IOSLook.scheme.spacing
     verticalPadding: (contentItem && contentItem.iconOverText !== undefined
                       ? contentItem.iconOverText === true
-                      : display === T.AbstractButton.TextUnderIcon) ? IOSTheme.spacingSmall / 2 : 0
-    spacing: IOSTheme.spacingSmall
-    icon.width: IOSTheme.iconSizeSmall
-    icon.height: IOSTheme.iconSizeSmall
+                      : display === T.AbstractButton.TextUnderIcon) ? control.IOSLook.scheme.spacingSmall / 2 : 0
+    spacing: control.IOSLook.scheme.spacingSmall
+    icon.width: control.IOSLook.scheme.iconSizeSmall
+    icon.height: control.IOSLook.scheme.iconSizeSmall
     hoverEnabled: true
-    opacity: enabled ? 1 : IOSTheme.disabledOpacity
-    font.pixelSize: IOSTheme.footnoteSize
+    opacity: enabled ? 1 : control.IOSLook.scheme.disabledOpacity
+    font.pixelSize: control.IOSLook.scheme.footnoteSize
 
     contentItem: Component {
         Item {
@@ -83,7 +84,7 @@ T.TabButton {
                     objectName: "glyph"
                     visible: content.glyphShown
                     name: control.iconName
-                    size: IOSTheme.iconSizeSmall
+                    size: control.IOSLook.scheme.iconSizeSmall
                     color: control.ink
                 }
 
@@ -131,27 +132,27 @@ T.TabButton {
 
     background: Component {
         Item {
-            implicitWidth: IOSTheme.controlHeight
-            implicitHeight: IOSTheme.segmentHeight - IOSTheme.spacingSmall
+            implicitWidth: control.IOSLook.scheme.controlHeight
+            implicitHeight: control.IOSLook.scheme.segmentHeight - control.IOSLook.scheme.spacingSmall
 
             // Between two unselected segments, 1pt, the opaque separator
             // at 30 %, short of the track's height.
             Rectangle {
                 objectName: "separator"
                 x: control.mirrored ? 0 : parent.width - width
-                y: IOSTheme.spacingSmall
+                y: control.IOSLook.scheme.spacingSmall
                 width: 1
-                height: parent.height - 2 * IOSTheme.spacingSmall
-                color: IOSTheme.alpha(IOSTheme.opaqueSeparator, 0.3)
+                height: parent.height - 2 * control.IOSLook.scheme.spacingSmall
+                color: control.IOSLook.scheme.alpha(control.IOSLook.scheme.opaqueSeparator, 0.3)
                 opacity: control.separatorShown ? 1 : 0
                 Behavior on opacity {
-                    NumberAnimation { duration: IOSTheme.quick; easing.type: Easing.OutCubic }
+                    NumberAnimation { duration: control.IOSLook.scheme.quick; easing.type: Easing.OutCubic }
                 }
             }
             FocusRing {
                 objectName: "focusRing"
-                cornerRadius: IOSTheme.segmentRadius - IOSTheme.spacingSmall / 2
-                tint: IOSTheme.tint
+                cornerRadius: control.IOSLook.scheme.segmentRadius - control.IOSLook.scheme.spacingSmall / 2
+                tint: control.IOSLook.scheme.tint
                 shown: control.visualFocus
             }
         }

@@ -7,6 +7,7 @@
 import QtQuick
 import QtQuick.Templates as T
 import Ljos.Controls.Fluent
+import Ljos.Controls.Fluent.impl
 
 T.GroupBox {
     id: control
@@ -17,9 +18,9 @@ T.GroupBox {
     implicitHeight: Math.max(implicitBackgroundHeight + topInset + bottomInset,
                              contentHeight + topPadding + bottomPadding)
 
-    font: FluentTheme.bodyFont
-    spacing: FluentTheme.spacing
-    padding: FluentTheme.spacingLarge
+    font: control.FluentLook.scheme.bodyFont
+    spacing: control.FluentLook.scheme.spacing
+    padding: control.FluentLook.scheme.spacingLarge
     // The title sits above the frame and pushes the content down. The
     // style's own label has a line's height even with no title, so it
     // asks for room only when there is a title; a label put in its place
@@ -36,8 +37,8 @@ T.GroupBox {
             x: control.leftPadding
             width: control.availableWidth
             text: control.title
-            font: FluentTheme.bodyStrongFont
-            color: control.enabled ? FluentTheme.textPrimary : FluentTheme.textDisabled
+            font: control.FluentLook.scheme.bodyStrongFont
+            color: control.enabled ? control.FluentLook.scheme.textPrimary : control.FluentLook.scheme.textDisabled
             elide: Text.ElideRight
             verticalAlignment: Text.AlignVCenter
             horizontalAlignment: control.mirrored ? Text.AlignRight : Text.AlignLeft
@@ -49,10 +50,10 @@ T.GroupBox {
             y: control.topPadding - control.padding
             width: control.width
             height: control.height - y
-            radius: FluentTheme.controlCornerRadius
+            radius: control.FluentLook.scheme.controlCornerRadius
             color: "transparent"
             border.width: 1
-            border.color: FluentTheme.cardStroke
+            border.color: control.FluentLook.scheme.cardStroke
         }
     }
 }

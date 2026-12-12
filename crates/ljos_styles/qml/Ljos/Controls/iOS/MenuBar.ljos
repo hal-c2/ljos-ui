@@ -3,6 +3,7 @@ import Ljos.Ui
 import Ljos.Core
 import Ljos.Layout
 import QtQuick.Templates as T
+import Ljos.Controls.iOS.impl
 
 T.MenuBar {
     id: control
@@ -15,10 +16,10 @@ T.MenuBar {
     implicitHeight: Math.max(implicitBackgroundHeight + topInset + bottomInset,
                              contentHeight + topPadding + bottomPadding)
 
-    padding: IOSTheme.spacingSmall
-    leftPadding: IOSTheme.spacing
-    rightPadding: IOSTheme.spacing
-    spacing: IOSTheme.spacingSmall
+    padding: control.IOSLook.scheme.spacingSmall
+    leftPadding: control.IOSLook.scheme.spacing
+    rightPadding: control.IOSLook.scheme.spacing
+    spacing: control.IOSLook.scheme.spacingSmall
 
     delegate: MenuBarItem {}
 
@@ -30,15 +31,15 @@ T.MenuBar {
 
     background: Component {
         Rectangle {
-            implicitHeight: IOSTheme.rowHeight
-            fill: IOSTheme.systemGroupedBackground
+            implicitHeight: control.IOSLook.scheme.rowHeight
+            fill: control.IOSLook.scheme.systemGroupedBackground
 
             Rectangle {
                 objectName: "edge"
                 width: parent.width
                 height: 1
                 y: parent.height - 1
-                fill: IOSTheme.separator
+                fill: control.IOSLook.scheme.separator
             }
         }
     }

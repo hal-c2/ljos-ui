@@ -8,21 +8,23 @@
 pragma Scripts: JavaScript
 import Ljos.Ui
 import Ljos.Controls.Windows
+import Ljos.Controls.Windows.impl
 
 Rectangle {
+    id: control
     // An Item, not a Control: a TextField and a TextArea are not Controls.
     property Item control
     // Red edge for a field that holds a wrong value.
     property bool invalid: false
 
     implicitWidth: 120
-    implicitHeight: WindowsTheme.controlHeight
-    radius: WindowsTheme.radius
-    fill: control && !control.enabled ? WindowsTheme.window : WindowsTheme.field
+    implicitHeight: control.WindowsLook.scheme.controlHeight
+    radius: control.WindowsLook.scheme.radius
+    fill: control && !control.enabled ? control.WindowsLook.scheme.window : control.WindowsLook.scheme.field
     border.width: 1
-    border.color: control && !control.enabled ? WindowsTheme.disabledBorder
-                  : invalid ? WindowsTheme.danger
-                  : control && control.activeFocus ? WindowsTheme.highlight
-                  : control && control.hovered ? WindowsTheme.windowText
-                  : WindowsTheme.borderStrong
+    border.color: control && !control.enabled ? control.WindowsLook.scheme.disabledBorder
+                  : invalid ? control.WindowsLook.scheme.danger
+                  : control && control.activeFocus ? control.WindowsLook.scheme.highlight
+                  : control && control.hovered ? control.WindowsLook.scheme.windowText
+                  : control.WindowsLook.scheme.borderStrong
 }

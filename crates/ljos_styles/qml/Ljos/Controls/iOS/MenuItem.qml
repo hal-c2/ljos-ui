@@ -4,6 +4,7 @@ import QtQuick.Controls.impl
 import QtQuick.Templates as T
 import QtQuick.Controls.iOS.impl
 import Ljos.Controls as L
+import Ljos.Controls.iOS.impl
 
 T.MenuItem {
     id: control
@@ -15,24 +16,24 @@ T.MenuItem {
     // Kept for the API's sake: an iOS row's icon is at its trailing end, so
     // no column at the start is kept for it (DECISION).
     property bool iconSpace: menu !== null && menu.hasIcons === true
-    readonly property color ink: destructive ? IOSTheme.destructive : IOSTheme.label
+    readonly property color ink: destructive ? control.IOSLook.scheme.destructive : control.IOSLook.scheme.label
 
-    icon.width: IOSTheme.iconSize
-    icon.height: IOSTheme.iconSize
+    icon.width: control.IOSLook.scheme.iconSize
+    icon.height: control.IOSLook.scheme.iconSize
 
     implicitWidth: Math.max(implicitBackgroundWidth + leftInset + rightInset,
                             implicitContentWidth + leftPadding + rightPadding)
     implicitHeight: Math.max(implicitBackgroundHeight + topInset + bottomInset,
                              implicitContentHeight + topPadding + bottomPadding,
-                             IOSTheme.rowHeight)
+                             control.IOSLook.scheme.rowHeight)
 
     padding: 0
-    leftPadding: IOSTheme.rowInset
-    rightPadding: IOSTheme.rowInset
-    spacing: IOSTheme.spacing
+    leftPadding: control.IOSLook.scheme.rowInset
+    rightPadding: control.IOSLook.scheme.rowInset
+    spacing: control.IOSLook.scheme.spacing
     hoverEnabled: true
-    font.pixelSize: IOSTheme.fontSize
-    opacity: enabled ? 1 : IOSTheme.disabledOpacity
+    font.pixelSize: control.IOSLook.scheme.fontSize
+    opacity: enabled ? 1 : control.IOSLook.scheme.disabledOpacity
     // The chevron is in the row; the template's arrow would lie on it.
     arrow: null
 
@@ -40,10 +41,10 @@ T.MenuItem {
         Checkmark {
             x: control.mirrored ? control.width - width - control.rightPadding : control.leftPadding
             y: (control.height - height) / 2
-            width: IOSTheme.iconSizeSmall
-            height: IOSTheme.iconSizeSmall
+            width: control.IOSLook.scheme.iconSizeSmall
+            height: control.IOSLook.scheme.iconSizeSmall
             visible: control.checked
-            color: IOSTheme.tint
+            color: control.IOSLook.scheme.tint
         }
     }
 
@@ -58,14 +59,14 @@ T.MenuItem {
             readonly property bool pictureShown: control.iconName.length === 0 && showsIcon && picture.implicitWidth > 0
             readonly property bool keysShown: control.shortcut.length > 0 && control.subMenu === null
             readonly property bool moreShown: control.subMenu !== null
-            readonly property real iconSize: IOSTheme.iconSize
+            readonly property real iconSize: control.IOSLook.scheme.iconSize
             // The checkmark's room at the start, kept while the row can be checked.
-            readonly property real lead: control.checkable ? IOSTheme.iconSizeSmall + control.spacing : 0
+            readonly property real lead: control.checkable ? control.IOSLook.scheme.iconSizeSmall + control.spacing : 0
             readonly property real trail: (glyphShown || pictureShown ? iconSize + control.spacing : 0)
                                           + (moreShown ? more.width + control.spacing : 0)
             readonly property real end: trail + (keysShown ? keys.implicitWidth + control.spacing : 0)
             implicitWidth: lead + (showsText ? label.implicitWidth : 0) + end
-            implicitHeight: Math.max(showsText ? label.implicitHeight : 0, IOSTheme.iconSize)
+            implicitHeight: Math.max(showsText ? label.implicitHeight : 0, control.IOSLook.scheme.iconSize)
 
             IconLabel {
                 id: label
@@ -91,8 +92,8 @@ T.MenuItem {
                 height: parent.height
                 text: control.shortcut
                 font.family: control.font.family
-                font.pixelSize: IOSTheme.footnoteSize
-                color: IOSTheme.secondaryLabel
+                font.pixelSize: control.IOSLook.scheme.footnoteSize
+                color: control.IOSLook.scheme.secondaryLabel
                 verticalAlignment: Text.AlignVCenter
             }
 
@@ -103,8 +104,8 @@ T.MenuItem {
                 x: control.mirrored ? 0 : parent.width - width - (parent.moreShown ? more.width + control.spacing : 0)
                 y: (parent.height - height) / 2
                 name: control.iconName
-                size: IOSTheme.iconSize
-                color: control.destructive ? IOSTheme.destructive : IOSTheme.label
+                size: control.IOSLook.scheme.iconSize
+                color: control.destructive ? control.IOSLook.scheme.destructive : control.IOSLook.scheme.label
             }
 
             IconLabel {
@@ -113,7 +114,7 @@ T.MenuItem {
                 visible: parent.pictureShown
                 x: control.mirrored ? 0 : parent.width - width - (parent.moreShown ? more.width + control.spacing : 0)
                 y: (parent.height - height) / 2
-                color: control.destructive ? IOSTheme.destructive : IOSTheme.label
+                color: control.destructive ? control.IOSLook.scheme.destructive : control.IOSLook.scheme.label
             }
 
             Chevron {
@@ -123,26 +124,26 @@ T.MenuItem {
                 x: control.mirrored ? 0 : parent.width - width
                 y: (parent.height - height) / 2
                 direction: control.mirrored ? "left" : "right"
-                color: IOSTheme.tertiaryLabel
+                color: control.IOSLook.scheme.tertiaryLabel
             }
         }
     }
 
     background: Component {
         Item {
-            implicitWidth: IOSTheme.menuWidth
-            implicitHeight: IOSTheme.rowHeight
+            implicitWidth: control.IOSLook.scheme.menuWidth
+            implicitHeight: control.IOSLook.scheme.rowHeight
 
             Rectangle {
                 width: parent.width
                 height: parent.height
                 color: control.highlighted || control.down || control.hovered
-                       ? IOSTheme.systemFill : "transparent"
+                       ? control.IOSLook.scheme.systemFill : "transparent"
             }
             FocusRing {
                 gap: 0
                 shown: control.visualFocus
-                tint: IOSTheme.tint
+                tint: control.IOSLook.scheme.tint
             }
         }
     }

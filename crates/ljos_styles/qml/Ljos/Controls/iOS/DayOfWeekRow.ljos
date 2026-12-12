@@ -6,6 +6,7 @@
 import Ljos.Ui
 import Ljos.Core
 import QtQuick.Templates as T
+import Ljos.Controls.iOS.impl
 
 T.AbstractDayOfWeekRow {
     id: control
@@ -15,9 +16,9 @@ T.AbstractDayOfWeekRow {
     implicitHeight: Math.max(implicitBackgroundHeight + topInset + bottomInset,
                              implicitContentHeight + topPadding + bottomPadding)
 
-    spacing: IOSTheme.spacingSmall
-    topPadding: IOSTheme.spacingSmall
-    bottomPadding: IOSTheme.spacingSmall
+    spacing: control.IOSLook.scheme.spacingSmall
+    topPadding: control.IOSLook.scheme.spacingSmall
+    bottomPadding: control.IOSLook.scheme.spacingSmall
 
     delegate: Component {
         Text {
@@ -27,9 +28,9 @@ T.AbstractDayOfWeekRow {
             verticalAlignment: Text.AlignVCenter
             text: shortName
             font.family: control.font.family
-            font.size: IOSTheme.footnoteSize
+            font.size: control.IOSLook.scheme.footnoteSize
             font.weight: Font.DemiBold
-            color: IOSTheme.tertiaryLabel
+            color: control.IOSLook.scheme.tertiaryLabel
         }
     }
 

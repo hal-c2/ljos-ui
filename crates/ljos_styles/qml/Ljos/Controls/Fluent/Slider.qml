@@ -9,6 +9,7 @@ import QtQuick
 import QtQuick.Controls.FluentWinUI3.impl
 import QtQuick.Templates as T
 import Ljos.Controls.Fluent
+import Ljos.Controls.Fluent.impl
 
 T.Slider {
     id: host
@@ -31,7 +32,7 @@ T.Slider {
             y: Math.round(host.topPadding + (host.horizontal ? (host.availableHeight - height) / 2
                                                              : host.visualPosition * (host.availableHeight - height)))
             control: host
-            theme: FluentTheme.tokens
+            theme: host.FluentLook.scheme.tokens
             pressed: host.pressed
         }
     }
@@ -46,7 +47,7 @@ T.Slider {
             width: host.horizontal ? host.availableWidth - 2 * inset : implicitWidth
             height: host.horizontal ? implicitHeight : host.availableHeight - 2 * inset
             control: host
-            theme: FluentTheme.tokens
+            theme: host.FluentLook.scheme.tokens
             vertical: host.vertical
             progress: host.position
             scale: host.horizontal && host.mirrored ? -1 : 1

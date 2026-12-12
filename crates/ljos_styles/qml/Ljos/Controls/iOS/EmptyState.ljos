@@ -12,6 +12,7 @@ import Ljos.Layout
 import QtQuick.Templates as T
 import QtQuick.Controls.iOS.impl
 import Ljos.Controls as L
+import Ljos.Controls.iOS.impl
 
 T.Control {
     id: control
@@ -36,7 +37,7 @@ T.Control {
     // Placed by its top, so the icon and title stay put as the actions
     // come and go; the view it fills gives the room around it.
     padding: 0
-    spacing: IOSTheme.spacing
+    spacing: control.IOSLook.scheme.spacing
 
     // The text keeps to the width the control is given, and wraps or
     // elides in it; what the control asks for is still the width its text
@@ -66,7 +67,7 @@ T.Control {
                         id: mark
                         anchors.horizontalCenter: parent.horizontalCenter
                         width: 48
-                        height: 48 + IOSTheme.spacingSmall
+                        height: 48 + control.IOSLook.scheme.spacingSmall
 
                         L.Icon {
                             id: glyph
@@ -75,7 +76,7 @@ T.Control {
                             anchors.horizontalCenter: parent.horizontalCenter
                             name: control.status === "error" ? "circle-alert" : control.iconName
                             size: 48
-                            color: control.status === "error" ? IOSTheme.systemRed : IOSTheme.secondaryLabel
+                            color: control.status === "error" ? control.IOSLook.scheme.systemRed : control.IOSLook.scheme.secondaryLabel
                         }
                         // Loading is the system's activity indicator, still
                         // while it is not shown.
@@ -85,7 +86,7 @@ T.Control {
                             anchors.horizontalCenter: parent.horizontalCenter
                             width: 37
                             height: 37
-                            color: IOSTheme.systemGray
+                            color: control.IOSLook.scheme.systemGray
                             running: visible && control.visible
                         }
                     }
@@ -102,8 +103,8 @@ T.Control {
                         anchors.horizontalCenter: parent.horizontalCenter
                         width: Math.min(implicitWidth, control.maximumTextWidth, column.width)
                         text: control.title
-                        color: IOSTheme.label
-                        font.size: IOSTheme.title2Size
+                        color: control.IOSLook.scheme.label
+                        font.size: control.IOSLook.scheme.title2Size
                         font.weight: Font.Bold
                         align: Text.AlignHCenter
                         elide: Text.ElideRight
@@ -122,9 +123,9 @@ T.Control {
                         anchors.horizontalCenter: parent.horizontalCenter
                         width: Math.min(implicitWidth, control.maximumTextWidth, column.width)
                         text: control.description
-                        color: IOSTheme.secondaryLabel
+                        color: control.IOSLook.scheme.secondaryLabel
                         font.family: control.font.family
-                        font.size: IOSTheme.fontSizeSmall
+                        font.size: control.IOSLook.scheme.fontSizeSmall
                         align: Text.AlignHCenter
                         wrap: Text.Wrap
                         maximumLineCount: 2
@@ -141,13 +142,13 @@ T.Control {
                         visible: actions.visible
                         anchors.horizontalCenter: parent.horizontalCenter
                         width: actions.width
-                        height: actions.height + IOSTheme.spacingSmall
+                        height: actions.height + control.IOSLook.scheme.spacingSmall
 
                         Row {
                             id: actions
-                            y: IOSTheme.spacingSmall
+                            y: control.IOSLook.scheme.spacingSmall
                             visible: control.actionText.length > 0 || control.secondaryActionText.length > 0
-                            spacing: IOSTheme.spacing
+                            spacing: control.IOSLook.scheme.spacing
                             layoutDirection: control.mirrored ? Direction.RightToLeft : Direction.LeftToRight
                             // The direction is the control's own mirroring already: the row
                             // mirrored again by what the control passes on would undo it.

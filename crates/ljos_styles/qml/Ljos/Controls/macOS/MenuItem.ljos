@@ -19,6 +19,7 @@ import Ljos.Core
 import QtQuick.Controls.impl
 import QtQuick.Templates as T
 import QtQuick.Controls.macOS.impl
+import Ljos.Controls.macOS.impl
 
 T.MenuItem {
     id: control
@@ -30,12 +31,12 @@ T.MenuItem {
     // Keeps the icon's column when this row has none, so its label lines
     // up with the rows that do; on wherever another row of the menu has one.
     property bool iconSpace: menu !== null && menu.hasIcons === true
-    readonly property color ink: destructive ? MacOSTheme.destructive : MacOSTheme.label
+    readonly property color ink: destructive ? control.MacOSLook.scheme.destructive : control.MacOSLook.scheme.label
 
     // A picture larger than the icons' column is made no larger.
-    icon.width: MacOSTheme.iconSize
-    icon.height: MacOSTheme.iconSize
-    font.pixelSize: MacOSTheme.fontSize
+    icon.width: control.MacOSLook.scheme.iconSize
+    icon.height: control.MacOSLook.scheme.iconSize
+    font.pixelSize: control.MacOSLook.scheme.fontSize
 
     implicitWidth: Math.max(implicitBackgroundWidth + leftInset + rightInset,
                             implicitContentWidth + leftPadding + rightPadding)
@@ -46,7 +47,7 @@ T.MenuItem {
     padding: 0
     leftPadding: 6
     rightPadding: 8
-    spacing: MacOSTheme.spacingSmall + 2
+    spacing: control.MacOSLook.scheme.spacingSmall + 2
     hoverEnabled: true
     // The chevron is in the row; the template's arrow would lie on it.
     arrow: null
@@ -63,8 +64,8 @@ T.MenuItem {
             visible: control.checked
             name: "check"
             size: 12
-            color: !control.enabled ? MacOSTheme.disabledControlText
-                 : lit ? MacOSTheme.accentText : MacOSTheme.label
+            color: !control.enabled ? control.MacOSLook.scheme.disabledControlText
+                 : lit ? control.MacOSLook.scheme.accentText : control.MacOSLook.scheme.label
         }
     }
 
@@ -108,20 +109,20 @@ T.MenuItem {
                                                           ? iconSize + control.spacing : 0)
             readonly property real end: (keysShown ? keys.implicitWidth + control.spacing : 0)
                                         + (moreShown ? more.width + control.spacing : 0)
-            readonly property real iconSize: MacOSTheme.iconSize
+            readonly property real iconSize: control.MacOSLook.scheme.iconSize
             readonly property bool lit: control.enabled && (control.highlighted || control.hovered
                                                             || control.visualFocus)
             // The ink of what is drawn on the row.
-            readonly property color text: !control.enabled ? MacOSTheme.disabledControlText
-                                        : lit ? MacOSTheme.accentText : control.ink
-            readonly property color quiet: !control.enabled ? MacOSTheme.disabledControlText
-                                         : lit ? Aqua.alpha(MacOSTheme.accentText, 0.8)
-                                         : control.destructive ? MacOSTheme.destructive
-                                         : MacOSTheme.secondaryLabel
+            readonly property color text: !control.enabled ? control.MacOSLook.scheme.disabledControlText
+                                        : lit ? control.MacOSLook.scheme.accentText : control.ink
+            readonly property color quiet: !control.enabled ? control.MacOSLook.scheme.disabledControlText
+                                         : lit ? Aqua.alpha(control.MacOSLook.scheme.accentText, 0.8)
+                                         : control.destructive ? control.MacOSLook.scheme.destructive
+                                         : control.MacOSLook.scheme.secondaryLabel
             implicitWidth: gutter + (showsText ? label.implicitWidth : 0) + end
             // A hidden label is still measured: its text's height is not
             // the row's.
-            implicitHeight: Math.max(showsText ? label.implicitHeight : 0, MacOSTheme.iconSize)
+            implicitHeight: Math.max(showsText ? label.implicitHeight : 0, control.MacOSLook.scheme.iconSize)
 
             // Mirroring moves anchors only: the check's and icons' columns
             // are at the start of the row, and the shortcut and the
@@ -177,7 +178,7 @@ T.MenuItem {
                 height: parent.height
                 text: control.shortcut
                 font.family: control.font.family
-                font.size: MacOSTheme.fontSize
+                font.size: control.MacOSLook.scheme.fontSize
                 color: parent.quiet
                 verticalAlignment: Text.AlignVCenter
             }
@@ -202,7 +203,7 @@ T.MenuItem {
             implicitHeight: Aqua.menuItemHeight
             radius: Aqua.menuItemRadius
             fill: control.enabled && (control.highlighted || control.hovered || control.visualFocus)
-                   ? MacOSTheme.accent : "transparent"
+                   ? control.MacOSLook.scheme.accent : "transparent"
         }
     }
 }

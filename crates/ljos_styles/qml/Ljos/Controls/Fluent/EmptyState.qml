@@ -13,6 +13,7 @@
 import QtQuick
 import QtQuick.Templates as T
 import Ljos.Controls.Fluent
+import Ljos.Controls.Fluent.impl
 
 T.Control {
     id: control
@@ -37,8 +38,8 @@ T.Control {
     // Placed by its top, so the icon and title stay put as the actions
     // come and go; the view it fills gives the room around it.
     padding: 0
-    spacing: FluentTheme.spacing
-    font: FluentTheme.bodyFont
+    spacing: control.FluentLook.scheme.spacing
+    font: control.FluentLook.scheme.bodyFont
 
     // The text keeps to the width the control is given, and wraps or
     // elides in it; what the control asks for is still the width its text
@@ -68,7 +69,7 @@ T.Control {
                         id: tileBox
                         anchors.horizontalCenter: parent.horizontalCenter
                         width: tile.width
-                        height: tile.height + FluentTheme.spacingSmall
+                        height: tile.height + control.FluentLook.scheme.spacingSmall
 
                         Item {
                             id: tile
@@ -83,14 +84,14 @@ T.Control {
                                 name: control.status === "loading" ? "circle-dashed"
                                       : control.status === "error" ? "circle-alert" : control.iconName
                                 size: 48
-                                color: control.status === "error" ? FluentTheme.caution : FluentTheme.textTertiary
+                                color: control.status === "error" ? control.FluentLook.scheme.caution : control.FluentLook.scheme.textTertiary
                                 // Loading turns it; with reduced motion it pulses
                                 // instead, so the wait still shows.
                                 rotation: 0
                                 opacity: 1
 
                                 RotationAnimation on rotation {
-                                    running: control.status === "loading" && control.visible && !FluentTheme.reducedMotion
+                                    running: control.status === "loading" && control.visible && !control.FluentLook.scheme.reducedMotion
                                     from: 0
                                     to: 360
                                     duration: 1600
@@ -100,7 +101,7 @@ T.Control {
                                     onRunningChanged: if (!running) glyph.rotation = 0
                                 }
                                 SequentialAnimation on opacity {
-                                    running: control.status === "loading" && control.visible && FluentTheme.reducedMotion
+                                    running: control.status === "loading" && control.visible && control.FluentLook.scheme.reducedMotion
                                     loops: Animation.Infinite
                                     onRunningChanged: if (!running) glyph.opacity = 1
                                     NumberAnimation { to: 0.4; duration: 800; easing.type: Easing.InOutSine }
@@ -122,8 +123,8 @@ T.Control {
                         anchors.horizontalCenter: parent.horizontalCenter
                         width: Math.min(implicitWidth, control.maximumTextWidth, column.width)
                         text: control.title
-                        color: FluentTheme.textPrimary
-                        font: FluentTheme.subtitleFont
+                        color: control.FluentLook.scheme.textPrimary
+                        font: control.FluentLook.scheme.subtitleFont
                         lineHeight: 28
                         lineHeightMode: Text.FixedHeight
                         horizontalAlignment: Text.AlignHCenter
@@ -143,8 +144,8 @@ T.Control {
                         anchors.horizontalCenter: parent.horizontalCenter
                         width: Math.min(implicitWidth, control.maximumTextWidth, column.width)
                         text: control.description
-                        color: FluentTheme.textSecondary
-                        font: FluentTheme.bodyFont
+                        color: control.FluentLook.scheme.textSecondary
+                        font: control.FluentLook.scheme.bodyFont
                         lineHeight: 20
                         lineHeightMode: Text.FixedHeight
                         horizontalAlignment: Text.AlignHCenter
@@ -163,13 +164,13 @@ T.Control {
                         visible: actions.visible
                         anchors.horizontalCenter: parent.horizontalCenter
                         width: actions.width
-                        height: actions.height + FluentTheme.spacingSmall
+                        height: actions.height + control.FluentLook.scheme.spacingSmall
 
                         Row {
                             id: actions
-                            y: FluentTheme.spacingSmall
+                            y: control.FluentLook.scheme.spacingSmall
                             visible: control.actionText.length > 0 || control.secondaryActionText.length > 0
-                            spacing: FluentTheme.spacing
+                            spacing: control.FluentLook.scheme.spacing
                             layoutDirection: control.mirrored ? Qt.RightToLeft : Qt.LeftToRight
                             // The direction is the control's own mirroring already: the row
                             // mirrored again by what the control passes on would undo it.

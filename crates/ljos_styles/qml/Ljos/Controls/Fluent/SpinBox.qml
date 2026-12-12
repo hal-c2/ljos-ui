@@ -13,6 +13,7 @@ import QtQuick
 import QtQuick.Controls.FluentWinUI3.impl
 import QtQuick.Templates as T
 import Ljos.Controls.Fluent
+import Ljos.Controls.Fluent.impl
 
 T.SpinBox {
     id: host
@@ -33,7 +34,7 @@ T.SpinBox {
     leftPadding: host.mirrored ? buttons : 10
     rightPadding: host.mirrored ? 10 : buttons
     hoverEnabled: true
-    font: FluentTheme.bodyFont
+    font: host.FluentLook.scheme.bodyFont
 
     // Above the buttons, so that a press on the number is the number's.
     contentItem: Component {
@@ -41,9 +42,9 @@ T.SpinBox {
             z: 2
             text: host.displayText
             font: host.font
-            color: host.enabled ? FluentTheme.textPrimary : FluentTheme.textDisabled
-            selectionColor: FluentTheme.accentDefault
-            selectedTextColor: FluentTheme.textOnAccentPrimary
+            color: host.enabled ? host.FluentLook.scheme.textPrimary : host.FluentLook.scheme.textDisabled
+            selectionColor: host.FluentLook.scheme.accentDefault
+            selectedTextColor: host.FluentLook.scheme.textOnAccentPrimary
             horizontalAlignment: Qt.AlignLeft
             verticalAlignment: Qt.AlignVCenter
             readOnly: !host.editable
@@ -60,12 +61,12 @@ T.SpinBox {
             y: (host.height - height) / 2
             implicitWidth: host.buttonSize
             implicitHeight: host.buttonSize
-            radius: FluentTheme.controlCornerRadius
+            radius: host.FluentLook.scheme.controlCornerRadius
             color: !enabled ? "transparent"
-                 : host.up.pressed ? FluentTheme.subtleFillTertiary
-                 : host.up.hovered ? FluentTheme.subtleFillSecondary : "transparent"
+                 : host.up.pressed ? host.FluentLook.scheme.subtleFillTertiary
+                 : host.up.hovered ? host.FluentLook.scheme.subtleFillSecondary : "transparent"
             Behavior on color {
-                ColorAnimation { duration: FluentTheme.fasterDuration }
+                ColorAnimation { duration: host.FluentLook.scheme.fasterDuration }
             }
 
             Chevron {
@@ -75,7 +76,7 @@ T.SpinBox {
                 direction: Qt.UpArrow
                 // The box says whether this button can step (a reversed
                 // range, a wrapping one); the chevron shows that.
-                color: parent.enabled ? FluentTheme.textSecondary : FluentTheme.textDisabled
+                color: parent.enabled ? host.FluentLook.scheme.textSecondary : host.FluentLook.scheme.textDisabled
             }
         }
     }
@@ -86,12 +87,12 @@ T.SpinBox {
             y: (host.height - height) / 2
             implicitWidth: host.buttonSize
             implicitHeight: host.buttonSize
-            radius: FluentTheme.controlCornerRadius
+            radius: host.FluentLook.scheme.controlCornerRadius
             color: !enabled ? "transparent"
-                 : host.down.pressed ? FluentTheme.subtleFillTertiary
-                 : host.down.hovered ? FluentTheme.subtleFillSecondary : "transparent"
+                 : host.down.pressed ? host.FluentLook.scheme.subtleFillTertiary
+                 : host.down.hovered ? host.FluentLook.scheme.subtleFillSecondary : "transparent"
             Behavior on color {
-                ColorAnimation { duration: FluentTheme.fasterDuration }
+                ColorAnimation { duration: host.FluentLook.scheme.fasterDuration }
             }
 
             Chevron {
@@ -99,7 +100,7 @@ T.SpinBox {
                 x: (parent.width - width) / 2
                 y: (parent.height - height) / 2
                 direction: Qt.DownArrow
-                color: parent.enabled ? FluentTheme.textSecondary : FluentTheme.textDisabled
+                color: parent.enabled ? host.FluentLook.scheme.textSecondary : host.FluentLook.scheme.textDisabled
             }
         }
     }
@@ -108,7 +109,7 @@ T.SpinBox {
         TextFieldBackground {
             implicitWidth: 140
             control: host
-            theme: FluentTheme.tokens
+            theme: host.FluentLook.scheme.tokens
         }
     }
 }

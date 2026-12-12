@@ -8,6 +8,7 @@ import QtQuick
 import QtQuick.Templates as T
 import QtQuick.Controls.iOS.impl
 import Ljos.Controls.LiquidGlass
+import Ljos.Controls.iOS.impl
 
 T.TabBar {
     id: control
@@ -19,10 +20,10 @@ T.TabBar {
 
     // DECISION: under glass the row clips its tabs and the bar does not,
     // so the glass's shadow is not cut at the bar's edge.
-    clip: !IOSTheme.glass
+    clip: !control.IOSLook.scheme.glass
     spacing: 0
     // The pill's inset from the track.
-    padding: IOSTheme.spacingSmall / 2
+    padding: control.IOSLook.scheme.spacingSmall / 2
 
     // A row of the tabs that scrolls when they do not fit, and keeps the
     // current one in view. The pill is its first child, under the tabs.
@@ -39,9 +40,9 @@ T.TabBar {
 
             highlightMoveDuration: 0
             highlightRangeMode: ListView.ApplyRange
-            preferredHighlightBegin: IOSTheme.minimumTarget
-            preferredHighlightEnd: width - IOSTheme.minimumTarget
-            clip: IOSTheme.glass
+            preferredHighlightBegin: control.IOSLook.scheme.minimumTarget
+            preferredHighlightEnd: width - control.IOSLook.scheme.minimumTarget
+            clip: control.IOSLook.scheme.glass
 
             Item {
                 id: pill
@@ -59,34 +60,34 @@ T.TabBar {
                 // DECISION: a spring where the pill settles, none with
                 // reduced motion; the tabs' weight still changes.
                 Behavior on x {
-                    enabled: !IOSTheme.reducedMotion && pill.visible
+                    enabled: !control.IOSLook.scheme.reducedMotion && pill.visible
                     SpringAnimation {
-                        spring: IOSTheme.spring
-                        damping: IOSTheme.damping
+                        spring: control.IOSLook.scheme.spring
+                        damping: control.IOSLook.scheme.damping
                         epsilon: 0.25
                     }
                 }
                 Behavior on width {
-                    enabled: !IOSTheme.reducedMotion && pill.visible
-                    NumberAnimation { duration: IOSTheme.settle; easing.type: Easing.OutCubic }
+                    enabled: !control.IOSLook.scheme.reducedMotion && pill.visible
+                    NumberAnimation { duration: control.IOSLook.scheme.settle; easing.type: Easing.OutCubic }
                 }
 
                 // On glass: a capsule of plain fill, no shadow, since glass
                 // is never laid on glass (docs/research/liquid-glass.md §6).
                 SoftShadow {
-                    visible: !IOSTheme.glass
+                    visible: !control.IOSLook.scheme.glass
                     width: parent.width
                     height: parent.height
-                    radius: IOSTheme.segmentRadius - control.padding
+                    radius: control.IOSLook.scheme.segmentRadius - control.padding
                     offset: 1
                     spread: 2
-                    color: IOSTheme.shadow
+                    color: control.IOSLook.scheme.shadow
                 }
                 Rectangle {
                     width: parent.width
                     height: parent.height
-                    radius: IOSTheme.glass ? height / 2 : IOSTheme.segmentRadius - control.padding
-                    color: IOSTheme.glass ? IOSTheme.tertiarySystemFill : IOSTheme.selectedSegment
+                    radius: control.IOSLook.scheme.glass ? height / 2 : control.IOSLook.scheme.segmentRadius - control.padding
+                    color: control.IOSLook.scheme.glass ? control.IOSLook.scheme.tertiarySystemFill : control.IOSLook.scheme.selectedSegment
                 }
             }
         }
@@ -94,15 +95,15 @@ T.TabBar {
 
     background: Component {
         Item {
-            implicitHeight: IOSTheme.segmentHeight
+            implicitHeight: control.IOSLook.scheme.segmentHeight
 
             Rectangle {
                 objectName: "track"
                 width: parent.width
                 height: parent.height
-                radius: IOSTheme.segmentRadius
-                color: IOSTheme.tertiarySystemFill
-                visible: !IOSTheme.glass
+                radius: control.IOSLook.scheme.segmentRadius
+                color: control.IOSLook.scheme.tertiarySystemFill
+                visible: !control.IOSLook.scheme.glass
             }
             // Liquid Glass (iOS 26; docs/research/liquid-glass.md §6): the bar is
             // a capsule of glass floating over the content, the current tab a
@@ -113,13 +114,13 @@ T.TabBar {
                 objectName: "glass"
                 width: parent.width
                 height: parent.height
-                visible: IOSTheme.glass
+                visible: control.IOSLook.scheme.glass
                 size: LiquidGlass.medium
-                schemeDark: IOSTheme.dark
-                highContrast: IOSTheme.highContrast
+                schemeDark: control.IOSLook.scheme.dark
+                highContrast: control.IOSLook.scheme.highContrast
                 borders: IOSStyle.glassBorders
-                reducedMotion: IOSTheme.reducedMotion
-                glassLook: IOSTheme.glassLook
+                reducedMotion: control.IOSLook.scheme.reducedMotion
+                glassLook: control.IOSLook.scheme.glassLook
                 radius: height / 2
             }
         }

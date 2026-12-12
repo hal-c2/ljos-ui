@@ -9,6 +9,7 @@ import QtQuick
 import QtQuick.Controls.impl
 import QtQuick.Templates as T
 import QtQuick.Controls.macOS.impl
+import Ljos.Controls.macOS.impl
 
 T.ToolButton {
     id: control
@@ -16,17 +17,17 @@ T.ToolButton {
     pressesOnEnter: true
 
     property string iconName: ""
-    readonly property color ink: !enabled ? MacOSTheme.disabledControlText
-                                 : MacOSTheme.glass && highlighted ? MacOSTheme.accentText
-                                 : checked ? MacOSTheme.accent
-                                 : MacOSTheme.secondaryLabel
+    readonly property color ink: !enabled ? control.MacOSLook.scheme.disabledControlText
+                                 : control.MacOSLook.scheme.glass && highlighted ? control.MacOSLook.scheme.accentText
+                                 : checked ? control.MacOSLook.scheme.accent
+                                 : control.MacOSLook.scheme.secondaryLabel
 
     implicitWidth: Math.max(implicitBackgroundWidth + leftInset + rightInset,
                             implicitContentWidth + leftPadding + rightPadding)
     implicitHeight: Math.max(implicitBackgroundHeight + topInset + bottomInset,
                              implicitContentHeight + topPadding + bottomPadding)
 
-    padding: MacOSTheme.spacingSmall
+    padding: control.MacOSLook.scheme.spacingSmall
     // With Liquid Glass on, a toolbar item with text is a glass button: its
     // own glass draws its edge `glassOutset` past the box, as a Button's
     // does, and its text is a glass button's padding from that edge, 12 at
@@ -36,15 +37,15 @@ T.ToolButton {
     readonly property bool ownGlass: highlighted
                                      || (text.length > 0
                                          && (display !== T.AbstractButton.IconOnly || iconName.length === 0))
-    readonly property real glassOutset: MacOSTheme.glass && ownGlass ? MacOSTheme.metrics.buttonOutset : 0
-    leftPadding: MacOSTheme.glass && text.length > 0 ? MacOSTheme.metrics.buttonPadding - glassOutset : MacOSTheme.spacing
-    rightPadding: MacOSTheme.glass && text.length > 0 ? MacOSTheme.metrics.buttonPadding - glassOutset : MacOSTheme.spacing
-    spacing: MacOSTheme.spacingSmall + 2
+    readonly property real glassOutset: control.MacOSLook.scheme.glass && ownGlass ? control.MacOSLook.scheme.metrics.buttonOutset : 0
+    leftPadding: control.MacOSLook.scheme.glass && text.length > 0 ? control.MacOSLook.scheme.metrics.buttonPadding - glassOutset : control.MacOSLook.scheme.spacing
+    rightPadding: control.MacOSLook.scheme.glass && text.length > 0 ? control.MacOSLook.scheme.metrics.buttonPadding - glassOutset : control.MacOSLook.scheme.spacing
+    spacing: control.MacOSLook.scheme.spacingSmall + 2
     hoverEnabled: true
-    font.pixelSize: MacOSTheme.fontSize
+    font.pixelSize: control.MacOSLook.scheme.fontSize
 
-    icon.width: MacOSTheme.iconSize
-    icon.height: MacOSTheme.iconSize
+    icon.width: control.MacOSLook.scheme.iconSize
+    icon.height: control.MacOSLook.scheme.iconSize
     icon.color: ink
 
     contentItem: Component {
@@ -87,9 +88,9 @@ T.ToolButton {
                 display: parent.glyphShown ? T.AbstractButton.TextOnly : control.display
                 text: control.text
                 font: control.font
-                color: !control.enabled ? MacOSTheme.disabledControlText
-                     : MacOSTheme.glass && control.highlighted ? MacOSTheme.accentText
-                     : MacOSTheme.label
+                color: !control.enabled ? control.MacOSLook.scheme.disabledControlText
+                     : control.MacOSLook.scheme.glass && control.highlighted ? control.MacOSLook.scheme.accentText
+                     : control.MacOSLook.scheme.label
             }
         }
     }
@@ -101,10 +102,10 @@ T.ToolButton {
             opacity: control.enabled ? 1 : 0.5
             Rectangle {
                 anchors.fill: parent
-                radius: MacOSTheme.metrics.buttonRadius
-                color: MacOSTheme.quaternaryLabel
+                radius: control.MacOSLook.scheme.metrics.buttonRadius
+                color: control.MacOSLook.scheme.quaternaryLabel
                 visible: (control.hovered || control.checked || control.highlighted
-                          || control.down) && !MacOSTheme.glass
+                          || control.down) && !control.MacOSLook.scheme.glass
             }
             // DECISION: with Liquid Glass on, a toolbar item is always on
             // glass (docs/research/liquid-glass.md §6): icon items share
@@ -113,10 +114,10 @@ T.ToolButton {
             Bezel {
                 anchors.fill: parent
                 look: MacOSTheme
-                radius: MacOSTheme.metrics.buttonRadius
+                radius: control.MacOSLook.scheme.metrics.buttonRadius
                 down: control.down
-                borderless: !MacOSTheme.glass
-                filled: MacOSTheme.glass && control.highlighted
+                borderless: !control.MacOSLook.scheme.glass
+                filled: control.MacOSLook.scheme.glass && control.highlighted
                 outset: control.glassOutset
                 ownGlass: control.ownGlass
                 pressX: control.pressX

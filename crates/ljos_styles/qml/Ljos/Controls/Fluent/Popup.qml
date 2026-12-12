@@ -20,7 +20,7 @@ T.Popup {
     implicitHeight: Math.max(implicitBackgroundHeight + topInset + bottomInset,
                              contentHeight + topPadding + bottomPadding)
 
-    padding: FluentTheme.spacingLarge
+    padding: host.FluentLook.scheme.spacingLarge
 
     enter: FlyoutEnter {}
     exit: null
@@ -31,9 +31,9 @@ T.Popup {
     background: Component {
         PopupBackground {
             acrylic: true
-            theme: FluentTheme.tokens
-            radius: FluentTheme.overlayCornerRadius
-            color: FluentTheme.flyoutFill
+            theme: host.FluentLook.scheme.tokens
+            radius: host.FluentLook.scheme.overlayCornerRadius
+            color: host.FluentLook.scheme.flyoutFill
             depth: 16
         }
     }

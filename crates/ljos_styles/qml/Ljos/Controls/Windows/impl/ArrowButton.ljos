@@ -9,6 +9,7 @@
 // held down, the pressed face; the arrow darkens with it.
 import Ljos.Ui
 import Ljos.Controls.Windows
+import Ljos.Controls.Windows.impl
 
 Rectangle {
     id: button
@@ -23,23 +24,23 @@ Rectangle {
     // bar's ends sit on its track.
     property bool raised: false
 
-    implicitWidth: WindowsTheme.scrollBarSize
-    implicitHeight: WindowsTheme.scrollBarSize
-    fill: !live ? (raised ? WindowsTheme.disabledFace : "transparent")
-           : pressed ? WindowsTheme.buttonPressed
-           : hovered ? WindowsTheme.buttonHover
-           : raised ? WindowsTheme.buttonFace : "transparent"
+    implicitWidth: button.WindowsLook.scheme.scrollBarSize
+    implicitHeight: button.WindowsLook.scheme.scrollBarSize
+    fill: !live ? (raised ? button.WindowsLook.scheme.disabledFace : "transparent")
+           : pressed ? button.WindowsLook.scheme.buttonPressed
+           : hovered ? button.WindowsLook.scheme.buttonHover
+           : raised ? button.WindowsLook.scheme.buttonFace : "transparent"
     border.width: raised || hovered || pressed ? 1 : 0
-    border.color: !live ? WindowsTheme.disabledBorder
-                  : pressed ? WindowsTheme.highlightPressed
-                  : hovered ? WindowsTheme.highlight : WindowsTheme.border
+    border.color: !live ? button.WindowsLook.scheme.disabledBorder
+                  : pressed ? button.WindowsLook.scheme.highlightPressed
+                  : hovered ? button.WindowsLook.scheme.highlight : button.WindowsLook.scheme.border
 
     Arrow {
         x: Math.round((parent.width - width) / 2)
         y: Math.round((parent.height - height) / 2)
         direction: button.direction
-        size: Math.max(5, Math.min(WindowsTheme.arrowSize, Math.min(parent.width, parent.height) - 6))
-        color: !button.live ? WindowsTheme.grayText
-               : button.pressed ? WindowsTheme.windowText : WindowsTheme.glyph
+        size: Math.max(5, Math.min(button.WindowsLook.scheme.arrowSize, Math.min(parent.width, parent.height) - 6))
+        color: !button.live ? button.WindowsLook.scheme.grayText
+               : button.pressed ? button.WindowsLook.scheme.windowText : button.WindowsLook.scheme.glyph
     }
 }

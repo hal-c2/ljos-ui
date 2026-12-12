@@ -9,8 +9,8 @@ T.DelayButton {
     // WAI-ARIA's button pattern: Return and Enter press it as Space does.
     pressesOnEnter: true
 
-    readonly property color ink: !enabled ? WindowsTheme.grayText
-                                 : checked ? WindowsTheme.highlightedText : WindowsTheme.buttonText
+    readonly property color ink: !enabled ? host.WindowsLook.scheme.grayText
+                                 : checked ? host.WindowsLook.scheme.highlightedText : host.WindowsLook.scheme.buttonText
 
     implicitWidth: Math.max(implicitBackgroundWidth + leftInset + rightInset,
                             implicitContentWidth + leftPadding + rightPadding)
@@ -18,8 +18,8 @@ T.DelayButton {
                              implicitContentHeight + topPadding + bottomPadding)
 
     padding: 2
-    leftPadding: WindowsTheme.spacing + 1
-    rightPadding: WindowsTheme.spacing + 1
+    leftPadding: host.WindowsLook.scheme.spacing + 1
+    rightPadding: host.WindowsLook.scheme.spacing + 1
     hoverEnabled: true
 
     contentItem: Component {
@@ -41,9 +41,9 @@ T.DelayButton {
             // Once it has acted it is the highlight, so the text's colour
             // above is the one on it; ButtonFace would tint a checked face
             // only lightly.
-            fill: host.checked && host.enabled ? WindowsTheme.highlight
-                   : host.down ? WindowsTheme.buttonPressed
-                   : host.hovered ? WindowsTheme.buttonHover : WindowsTheme.buttonFace
+            fill: host.checked && host.enabled ? host.WindowsLook.scheme.highlight
+                   : host.down ? host.WindowsLook.scheme.buttonPressed
+                   : host.hovered ? host.WindowsLook.scheme.buttonHover : host.WindowsLook.scheme.buttonFace
 
             Rectangle {
                 objectName: "held"
@@ -52,7 +52,7 @@ T.DelayButton {
                 y: parent.height - height - 2
                 width: host.progress * (parent.width - 2 * inset)
                 height: 3
-                fill: WindowsTheme.highlight
+                fill: host.WindowsLook.scheme.highlight
                 visible: !host.checked && host.progress > 0
             }
             Item {

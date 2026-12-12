@@ -11,6 +11,7 @@ import Ljos.Core
 import QtQuick.Templates as T
 import QtQuick.Controls.macOS.impl
 import Ljos.Design
+import Ljos.Controls.macOS.impl
 
 T.SplitView {
     id: control
@@ -49,7 +50,7 @@ T.SplitView {
                 height: control.orientation === Orientation.Horizontal ? parent.height : 1
                 // Lit, darker: a pane that folds at once under reduced
                 // motion still shows it by this fade.
-                fill: handle.lit ? MacOSTheme.tertiaryLabel : MacOSTheme.separator
+                fill: handle.lit ? control.MacOSLook.scheme.tertiaryLabel : control.MacOSLook.scheme.separator
                 Behavior on fill {
                     ColorAnimation { duration: Motion.moveSmall; easing.type: Easing.OutCubic }
                 }
@@ -57,7 +58,7 @@ T.SplitView {
             FocusRing {
                 objectName: "focusRing"
                 shapeRadius: 0
-                ringColor: MacOSTheme.keyboardFocusIndicator
+                ringColor: control.MacOSLook.scheme.keyboardFocusIndicator
                 shown: handle.activeFocus
             }
         }

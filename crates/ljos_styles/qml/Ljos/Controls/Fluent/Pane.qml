@@ -7,6 +7,7 @@
 import QtQuick
 import QtQuick.Templates as T
 import Ljos.Controls.Fluent
+import Ljos.Controls.Fluent.impl
 
 T.Pane {
     id: host
@@ -16,11 +17,11 @@ T.Pane {
     implicitHeight: Math.max(implicitBackgroundHeight + topInset + bottomInset,
                              contentHeight + topPadding + bottomPadding)
 
-    padding: FluentTheme.spacingLarge
+    padding: host.FluentLook.scheme.spacingLarge
 
     background: Component {
         Rectangle {
-            color: FluentTheme.solidBase
+            color: host.FluentLook.scheme.solidBase
         }
     }
 }

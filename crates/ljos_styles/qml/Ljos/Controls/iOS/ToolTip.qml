@@ -3,6 +3,7 @@ import QtQuick
 import QtQuick.Templates as T
 import QtQuick.Controls.iOS.impl
 import Ljos.Controls.LiquidGlass
+import Ljos.Controls.iOS.impl
 
 T.ToolTip {
     id: control
@@ -16,26 +17,26 @@ T.ToolTip {
                              contentHeight + topPadding + bottomPadding)
 
     margins: 6
-    padding: IOSTheme.spacingSmall
-    horizontalPadding: IOSTheme.spacing
+    padding: control.IOSLook.scheme.spacingSmall
+    horizontalPadding: control.IOSLook.scheme.spacing
 
     contentItem: Component {
         Text {
             text: control.text
             font.family: control.font.family
-            font.pixelSize: IOSTheme.footnoteSize
+            font.pixelSize: control.IOSLook.scheme.footnoteSize
             wrapMode: Text.Wrap
-            color: IOSTheme.label
+            color: control.IOSLook.scheme.label
         }
     }
 
     background: Component {
         Platter {
-            radius: IOSTheme.radius
-            color: IOSTheme.elevatedBackground
+            radius: control.IOSLook.scheme.radius
+            color: control.IOSLook.scheme.elevatedBackground
             // Liquid Glass follows the app's IOSTheme, not only the system.
-            glass: IOSTheme.glass
-            glassLook: IOSTheme.glassLook
+            glass: control.IOSLook.scheme.glass
+            glassLook: control.IOSLook.scheme.glassLook
             // DECISION: a tooltip is a popover's tier, the middle one.
             glassSize: LiquidGlass.medium
         }

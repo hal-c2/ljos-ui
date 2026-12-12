@@ -2,6 +2,7 @@
 import Ljos.Ui
 import Ljos.Core
 import QtQuick.Templates as T
+import Ljos.Controls.Windows.impl
 
 T.Pane {
     id: control
@@ -11,11 +12,11 @@ T.Pane {
     implicitHeight: Math.max(implicitBackgroundHeight + topInset + bottomInset,
                              contentHeight + topPadding + bottomPadding)
 
-    padding: WindowsTheme.margin
+    padding: control.WindowsLook.scheme.margin
 
     background: Component {
         Rectangle {
-            fill: WindowsTheme.window
+            fill: control.WindowsLook.scheme.window
         }
     }
 }

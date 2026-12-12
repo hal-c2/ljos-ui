@@ -3,9 +3,11 @@
 // Text in the label colour at body size.
 import Ljos.Ui
 import QtQuick.Templates as T
+import Ljos.Controls.iOS.impl
 
 T.Label {
-    color: IOSTheme.label
-    linkColor: IOSTheme.link
-    font.pixelSize: IOSTheme.fontSize
+    id: control
+    color: control.IOSLook.scheme.label
+    linkColor: control.IOSLook.scheme.link
+    font.pixelSize: control.IOSLook.scheme.fontSize
 }

@@ -5,9 +5,11 @@
 // QtQuick/Controls/macOS/impl/README.md.
 import Ljos.Ui
 import QtQuick.Templates as T
+import Ljos.Controls.macOS.impl
 
 T.Label {
-    color: MacOSTheme.label
-    linkColor: MacOSTheme.link
-    font.pixelSize: MacOSTheme.fontSize
+    id: control
+    color: control.MacOSLook.scheme.label
+    linkColor: control.MacOSLook.scheme.link
+    font.pixelSize: control.MacOSLook.scheme.fontSize
 }

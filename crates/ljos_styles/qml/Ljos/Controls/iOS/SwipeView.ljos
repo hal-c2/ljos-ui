@@ -7,6 +7,7 @@
 import Ljos.Ui
 import Ljos.Core
 import QtQuick.Templates as T
+import Ljos.Controls.iOS.impl
 
 T.SwipeView {
     id: control
@@ -33,18 +34,18 @@ T.SwipeView {
             highlightRangeMode: ListView.StrictlyEnforceRange
             preferredHighlightBegin: 0
             preferredHighlightEnd: 0
-            highlightMoveDuration: IOSTheme.reducedMotion ? 0 : IOSTheme.settle
+            highlightMoveDuration: control.IOSLook.scheme.reducedMotion ? 0 : control.IOSLook.scheme.settle
 
             // A page reached without a swipe: what the slide shows is
             // shown by a fade instead.
-            onCurrentIndexChanged: if (IOSTheme.reducedMotion && !moving) arrive.restart()
+            onCurrentIndexChanged: if (control.IOSLook.scheme.reducedMotion && !moving) arrive.restart()
             NumberAnimation {
                 id: arrive
                 target: pages
                 property: "opacity"
                 from: 0
                 to: 1
-                duration: IOSTheme.quick
+                duration: control.IOSLook.scheme.quick
                 easing.type: Easing.OutCubic
             }
         }

@@ -10,6 +10,7 @@ import Ljos.Ui
 import Ljos.Core
 import QtQuick.Templates as T
 import QtQuick.Controls.macOS.impl
+import Ljos.Controls.macOS.impl
 
 T.TextArea {
     id: control
@@ -30,12 +31,12 @@ T.TextArea {
     leftPadding: 6
     rightPadding: 6
     hoverEnabled: true
-    font.pixelSize: MacOSTheme.fontSize
+    font.pixelSize: control.MacOSLook.scheme.fontSize
 
-    color: enabled ? MacOSTheme.text : MacOSTheme.disabledControlText
-    selectionColor: MacOSTheme.selectedTextBackground
-    selectedTextColor: MacOSTheme.text
-    placeholderTextColor: MacOSTheme.placeholderText
+    color: enabled ? control.MacOSLook.scheme.text : control.MacOSLook.scheme.disabledControlText
+    selectionColor: control.MacOSLook.scheme.selectedTextBackground
+    selectedTextColor: control.MacOSLook.scheme.text
+    placeholderTextColor: control.MacOSLook.scheme.placeholderText
 
     Text {
         id: placeholder
@@ -57,10 +58,10 @@ T.TextArea {
     background: Component {
         FieldBezel {
             implicitWidth: 200
-            implicitHeight: MacOSTheme.metrics.fieldHeight * 3
+            implicitHeight: control.MacOSLook.scheme.metrics.fieldHeight * 3
             visible: !control.scrolled
             look: MacOSTheme
-            radius: MacOSTheme.metrics.fieldRadius
+            radius: control.MacOSLook.scheme.metrics.fieldRadius
             focusShown: control.activeFocus
             dimmed: !control.enabled
         }
