@@ -337,6 +337,9 @@ enum SeedKey {
     Hue(f64),
 }
 
+/// How many palettes [`Grounds`] keeps before it starts over.
+const GROUNDS_KEPT: usize = 64;
+
 /// The palettes asked for, by seed, scheme and contrast: one is a few
 /// hundred colour conversions, and a window has few of them.
 #[derive(Default)]
@@ -382,7 +385,14 @@ fn grounds(engine: &Engine, seed: SeedKey, dark: bool, high: bool) -> (Color, Co
             .unwrap_or(Color::INVALID)
     };
     let g = (role("canvas"), role("text"));
-    cache.0.borrow_mut().insert((key, dark, high), g);
+    // A bound accent may pass through many colours (a picker); a palette
+    // is cheap to make again, so the cache starts over rather than grow
+    // with every colour ever chosen.
+    let mut kept = cache.0.borrow_mut();
+    if kept.len() >= GROUNDS_KEPT {
+        kept.clear();
+    }
+    kept.insert((key, dark, high), g);
     g
 }
 

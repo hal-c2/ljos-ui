@@ -1592,10 +1592,17 @@ impl<'t, 'a, 'p, O: TypeOracle> Compiler<'t, 'a, 'p, O> {
             return;
         }
         let written = path[..n].join(".");
+        // `M.Material` under `import … as M` is `M.Appearance`.
+        let new_at = path[..n - 1]
+            .iter()
+            .copied()
+            .chain(["Appearance"])
+            .collect::<Vec<_>>()
+            .join(".");
         self.diagnostics.push(Diagnostic::warning(
             Code::RenamedMember,
             format!(
-                "`{written}.{old}` is `Appearance.{new}` now, which every look of \
+                "`{written}.{old}` is `{new_at}.{new}` now, which every look of \
                  Ljos.Controls has: write that; `{written}.{old}` goes in a later release"
             ),
             self.span(span),
