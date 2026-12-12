@@ -898,17 +898,27 @@ impl Value {
 /// holding JS objects and functions. Equality is by reference: two handles
 /// taken from one JS object at different times differ, which only costs a
 /// spurious change notification.
+#[cfg(feature = "js")]
 #[derive(Clone, Debug)]
 pub struct JsHandle(pub ljos_js::JsRef);
 
+/// Without the `js` feature there is no JS host, so no handle can be made
+/// and every match arm for one is never taken.
+#[cfg(not(feature = "js"))]
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub struct JsHandle(crate::js::NoScriptValue);
+
+#[cfg(feature = "js")]
 impl PartialEq for JsHandle {
     fn eq(&self, other: &Self) -> bool {
         ljos_js::JsRef::ptr_eq(&self.0, &other.0)
     }
 }
 
+#[cfg(feature = "js")]
 impl Eq for JsHandle {}
 
+#[cfg(feature = "js")]
 impl std::hash::Hash for JsHandle {
     fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
         self.0.id().hash(state);

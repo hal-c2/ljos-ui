@@ -118,6 +118,7 @@ impl Run<'_> {
                 Op::Index { dst, obj, index } => {
                     let (of, at) = (&r[usize::from(obj)], &r[usize::from(index)]);
                     let v = match of {
+                        #[cfg(feature = "js")]
                         Value::Js(h) if h.0.is_array() => self.entry(&h.0, at)?,
                         _ => element(of, at)?,
                     };
@@ -266,6 +267,7 @@ impl Run<'_> {
         &self.t.names[usize::from(index)]
     }
 
+    #[cfg(feature = "js")]
     /// `array[index]` for the array a script holds. Only an index that is
     /// one: anything else names a property a script may have given it.
     fn entry(&self, array: &ljos_js::JsRef, index: &Value) -> Option<Value> {
@@ -434,6 +436,7 @@ impl Run<'_> {
                     }
                 }
                 // The array a script holds: how long it is now.
+                #[cfg(feature = "js")]
                 Value::Js(h) if h.0.is_array() && name == "length" => {
                     Value::Real(self.e.array_len(&h.0)? as f64)
                 }

@@ -37,6 +37,12 @@
 //! assert_eq!(engine.get(c, Counter::COUNT), Ok(1));
 //! ```
 
+// Without the `js` feature, much of the machinery that serves scripts
+// (handles, faces, the calling context) has no caller. Tracing each of those
+// helpers through a cfg would split code that changes together. The default
+// `js` build still catches dead code.
+#![cfg_attr(not(feature = "js"), allow(dead_code))]
+
 // Lets the derive's `::ljos_engine::…` paths work inside this crate too.
 extern crate self as ljos_engine;
 
@@ -53,6 +59,7 @@ mod cx;
 mod delayed_errors;
 mod delegates;
 mod describe;
+#[cfg(feature = "js")]
 mod devtools;
 mod diagnostic_url;
 pub use diagnostic_url::diagnostic_url;
@@ -72,7 +79,12 @@ mod incubator;
 mod instantiator;
 mod introspect;
 mod item_selection;
+#[cfg(feature = "js")]
 mod js;
+#[cfg(not(feature = "js"))]
+#[path = "js_absent.rs"]
+mod js;
+mod js_common;
 mod list;
 mod list_faces;
 mod listmodel;
@@ -111,6 +123,7 @@ mod qml_types;
 mod qt_enums;
 mod qt_keys;
 mod qtqml;
+#[cfg(feature = "js")]
 mod records;
 mod registry;
 mod reset;
@@ -131,6 +144,7 @@ mod tree_model;
 mod turns;
 mod types;
 pub mod update;
+#[cfg(feature = "js")]
 mod url_global;
 mod user;
 pub use user::{
@@ -141,6 +155,7 @@ mod url_text;
 mod value;
 mod value_custom;
 pub use value_custom::{CustomMember, CustomType, CustomValue};
+#[cfg(feature = "js")]
 mod value_faces;
 mod value_types;
 mod whole_group;
@@ -157,6 +172,7 @@ pub use delayed_errors::BindingLayer;
 pub use delegates::{DelegateHost, Delegates, RemovalOrder};
 pub use delegates::{Made, Urgency, ViewDelegates, ViewHost};
 pub use describe::{QtNamespaceEnum, VALUE_TYPES, ValueType, qt_namespace};
+#[cfg(feature = "js")]
 pub use devtools::{BindingGraph, DependencyReport, EvalJson, MAX_EVAL_TIME};
 pub use engine::{
     DestroyListener, Engine, IncubatedListener, OverrideContent, ParentListener, WeakEngine,
@@ -184,6 +200,7 @@ pub use item_selection::{ItemSelectionModel, invalid_model_index, model_index};
 pub use journal::{Journal, JournalEntry, JournalKind, MAX_JOURNAL_RUNS};
 pub use list::LjosList;
 pub use listmodel::{CarriedCell, CarriedRows, ListElement, ListModel};
+#[cfg(feature = "js")]
 pub use ljos_js::{JsClock, Timing as JsTiming};
 pub use loader::{
     ComponentSource, MapSource, OnDisk, PACK_VERSION, ResourceBytes, encoded_url, file_url,

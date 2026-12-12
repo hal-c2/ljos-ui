@@ -8,15 +8,20 @@
 
 use std::collections::HashMap;
 use std::mem::size_of;
+#[cfg(feature = "js")]
 use std::sync::Arc;
 
 use smallvec::SmallVec;
 
 use crate::atom::Atom;
-use crate::engine::{Engine, read_access};
+use crate::engine::Engine;
+#[cfg(feature = "js")]
+use crate::engine::read_access;
 use crate::ids::ObjectId;
+#[cfg(feature = "js")]
 use crate::meta::{PropertyAccess, PropertyInfo};
 use crate::object::{ObjectExt, ObjectHeader};
+#[cfg(feature = "js")]
 use crate::types::TypeTag;
 use crate::value::Value;
 
@@ -87,6 +92,7 @@ pub struct ScriptHolders {
 /// object to reach it either way (`held_by` counts each once). A value
 /// that holds the same list twice at each level is gone through once too,
 /// not exponentially often.
+#[cfg(feature = "js")]
 fn push_js<'v>(
     v: &'v Value,
     seen: &mut HashMap<usize, bool>,
@@ -180,6 +186,7 @@ fn push_js<'v>(
 /// Whether `p` is a native field that can keep a script's own value: a
 /// `var` or a list of them. A `LjosList` holds objects only, and what is
 /// read as data ([`TypeTag::Data`]) is a copy.
+#[cfg(feature = "js")]
 fn native_may_hold_js(p: &PropertyInfo) -> bool {
     matches!(
         p.access,
@@ -305,7 +312,11 @@ impl Engine {
             },
         )
     }
+}
 
+/// What only the JS host has: its heap, and the plugins it charges.
+#[cfg(feature = "js")]
+impl Engine {
     /// What holds the script heap: the script values each type's objects
     /// keep in their properties, the ones declared in QML and the native
     /// `var` and list fields, walked for what they reach
@@ -486,6 +497,7 @@ impl Engine {
     }
 }
 
+#[cfg(feature = "js")]
 /// Sets back the heap owner a run of another file's script found
 /// ([`Engine::charge_script_to`]).
 pub(crate) struct OwnerGuard {
@@ -493,6 +505,7 @@ pub(crate) struct OwnerGuard {
     before: ljos_js::HeapOwner,
 }
 
+#[cfg(feature = "js")]
 impl Drop for OwnerGuard {
     fn drop(&mut self) {
         self.js.host.set_heap_owner(self.before);

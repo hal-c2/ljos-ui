@@ -104,10 +104,13 @@ pub(crate) struct Inner {
     completing: Cell<u32>,
     pub(crate) log: RefCell<LogState>,
     /// The JS host, made on first use.
+    #[cfg(feature = "js")]
     pub(crate) js: RefCell<Option<Rc<crate::js::JsState>>>,
     /// The plugins, by the URL their files are under, longest first, and
     /// how many times they changed ([`Engine::add_plugin`]).
+    #[cfg(feature = "js")]
     pub(crate) plugins: RefCell<Vec<(String, ljos_js::HeapOwner)>>,
+    #[cfg(feature = "js")]
     pub(crate) plugins_changed: Cell<u32>,
     pub(crate) loader: RefCell<crate::loader::LoaderState>,
     pub(crate) aot: crate::incubator::aot::State,
@@ -303,6 +306,7 @@ impl Engine {
     pub fn new() -> Self {
         // Most engines run scripts; the first one in a process has the
         // scripts every one runs compiled while it is being set up.
+        #[cfg(feature = "js")]
         crate::js::compile_globals_ahead();
         let graph = Graph::with_options(Options {
             equals: Value::write_equals,
@@ -329,8 +333,11 @@ impl Engine {
             kept_in_hand: RefCell::new(Vec::new()),
             completing: Cell::new(0),
             log: RefCell::new(LogState::default()),
+            #[cfg(feature = "js")]
             js: RefCell::new(None),
+            #[cfg(feature = "js")]
             plugins: RefCell::new(Vec::new()),
+            #[cfg(feature = "js")]
             plugins_changed: Cell::new(0),
             loader: RefCell::new(crate::loader::LoaderState::default()),
             aot: crate::incubator::aot::State::default(),
@@ -1023,8 +1030,8 @@ impl Engine {
         if self.inner.reload.tracking.get() {
             self.reload_forget(&order);
         }
-        let js = self.inner.js.borrow().clone();
-        if let Some(js) = js {
+        #[cfg(feature = "js")]
+        if let Some(js) = self.inner.js.borrow().clone() {
             js.forget(&order);
         }
         // Told before the batch below ends: the effects it runs may make

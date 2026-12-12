@@ -154,6 +154,7 @@ impl EngineError {
         Self::DeadObject(obj)
     }
 
+    #[cfg(feature = "js")]
     /// [`EngineError::Js`], or the kind of fault that is not the script's
     /// own ([`EngineError::is_resource_fault`]), for `map_err` on a
     /// [`ljos_js::JsFault`].

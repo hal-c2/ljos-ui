@@ -18,26 +18,36 @@
 //! engine for its length and entries when they are read, so that a loop
 //! over `children[i]` costs one entry per step, not a copy of the list.
 
+#[cfg(feature = "js")]
 use std::cell::{Cell, RefCell};
+#[cfg(feature = "js")]
 use std::rc::Rc;
 use std::sync::Arc;
 
+#[cfg(feature = "js")]
 use rustc_hash::FxHashMap;
 
+#[cfg(feature = "js")]
 use ljos_js::rquickjs;
+#[cfg(feature = "js")]
 use ljos_js::{HostError, HostFn, JsRef, JsValue, Scope};
+#[cfg(feature = "js")]
 use ljos_reactive::WriteKind;
 
 use crate::atom::Atom;
 use crate::engine::Engine;
+#[cfg(feature = "js")]
 use crate::error::EngineError;
 use crate::ids::{ObjectId, PropIndex};
+#[cfg(feature = "js")]
 use crate::js::{JsState, obj_to_u64, u64_to_obj};
 use crate::meta::PropertyAccess;
+#[cfg(feature = "js")]
 use crate::meta::PropertyFlags;
 use crate::types::TypeTag;
 use crate::value::Value;
 
+#[cfg(feature = "js")]
 /// The faces given out, by property and by the reference a script holds.
 #[derive(Default)]
 pub(crate) struct ListFaces {
@@ -49,6 +59,7 @@ pub(crate) struct ListFaces {
     live_entries: Cell<u64>,
 }
 
+#[cfg(feature = "js")]
 struct Face {
     face: JsRef,
     /// The list the face's array was last filled from. Held, not only
@@ -56,6 +67,7 @@ struct Face {
     seen: Option<Value>,
 }
 
+#[cfg(feature = "js")]
 impl ListFaces {
     pub(crate) fn forget(&self, objects: &[ObjectId]) {
         if self.by_prop.borrow().is_empty() {
@@ -279,6 +291,7 @@ impl Engine {
         Value::list(made)
     }
 
+    #[cfg(feature = "js")]
     /// Whether `r` is the face of a list property.
     pub(crate) fn is_face(&self, r: &JsRef) -> bool {
         !r.is_array()
@@ -290,6 +303,7 @@ impl Engine {
                 .is_some_and(|js| js.lists.of(r).is_some())
     }
 
+    #[cfg(feature = "js")]
     /// The list a face stands for, as it is now; `None` when `r` is not a
     /// face.
     pub(crate) fn face_list(&self, r: &JsRef) -> Option<Value> {
@@ -304,6 +318,7 @@ impl Engine {
         })
     }
 
+    #[cfg(feature = "js")]
     /// What a `var` is given of the list a face stands for: a copy, an
     /// array of the script's own, that makes what is put into it with
     /// `push`, `unshift`, `splice` or `fill` an entry of the list's type,
@@ -321,6 +336,7 @@ impl Engine {
         )))
     }
 
+    #[cfg(feature = "js")]
     /// The face of the list property `prop` of `obj` (the property itself,
     /// see [`Engine::script_list`]), made the first time.
     pub(crate) fn list_face(
@@ -348,6 +364,7 @@ impl Engine {
         Ok(JsValue::Handle(face))
     }
 
+    #[cfg(feature = "js")]
     /// What a script is given of the property `prop` of `obj` when that
     /// is a list of a native type: a list of the property the read ends
     /// at, past any alias. `None` for any other property.
@@ -367,6 +384,7 @@ impl Engine {
         })
     }
 
+    #[cfg(feature = "js")]
     /// What the list a [`JsValue::LiveList`] reads holds now. A read, which
     /// a binding follows.
     pub(crate) fn live_list(&self, obj: u64, prop: u32) -> Option<Arc<Vec<Value>>> {
@@ -376,6 +394,7 @@ impl Engine {
         }
     }
 
+    #[cfg(feature = "js")]
     /// What `f` makes of that list, read as [`live_list`](Self::live_list)
     /// reads it. A list held in a node is looked at where it is: a script
     /// that walks `children[i]` reads one entry, and the length, many times.
@@ -422,6 +441,7 @@ impl Engine {
         }
     }
 
+    #[cfg(feature = "js")]
     /// Entry `index` of that list, as a script is given it.
     pub(crate) fn live_list_entry(&self, obj: u64, prop: u32, index: u32) -> Option<JsValue> {
         let v = self.live_list_with(obj, prop, |items| items.get(index as usize).cloned())??;
@@ -434,6 +454,7 @@ impl Engine {
     /// How many entries scripts have read of native lists of objects: one
     /// per entry read, however long the list.
     #[doc(hidden)]
+    #[cfg(feature = "js")]
     pub fn native_list_entries(&self) -> u64 {
         self.inner
             .js
@@ -442,6 +463,14 @@ impl Engine {
             .map_or(0, |js| js.lists.live_entries.get())
     }
 
+    /// No script reads anything without the JS engine.
+    #[doc(hidden)]
+    #[cfg(not(feature = "js"))]
+    pub fn native_list_entries(&self) -> u64 {
+        0
+    }
+
+    #[cfg(feature = "js")]
     /// Gives the list back to the property after a script changed it. A
     /// binding on the property stays, as it does on Qt: the list is the
     /// binding's again when what it reads changes.
@@ -457,6 +486,7 @@ impl Engine {
         self.write(obj, prop, v, how)
     }
 
+    #[cfg(feature = "js")]
     pub(crate) fn install_list_globals(&self, js: &JsState) -> Result<(), EngineError> {
         let target = |args: &[JsValue]| match args {
             [JsValue::Object(o), JsValue::Number(p), ..] => {
@@ -599,6 +629,7 @@ impl Engine {
     }
 }
 
+#[cfg(feature = "js")]
 /// The face itself. Its array is filled from the property before anything
 /// is read from it, and a function of `Array.prototype` runs on that array
 /// rather than through the face, so that `push` is one change and `join`
