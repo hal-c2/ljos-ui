@@ -16,7 +16,7 @@ publish.workspace = true
 ljos_engine = { path = "../ljos_engine" }
 # The compiler's oracle interface: whoever links this links the parser.
 ljos_front = { path = "../ljos_front" }
-thiserror = { workspace = true, optional = true }
+thiserror = { workspace = true, optional = true, features = ["std"] }
 
 [features]
 # `EngineOracle::from_dump` and `table_only`: a build script describes the

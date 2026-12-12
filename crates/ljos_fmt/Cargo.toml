@@ -12,7 +12,7 @@ publish.workspace = true
 ljos_syntax = { path = "../ljos_syntax" }
 oxc_parser.workspace = true
 oxc_span.workspace = true
-thiserror.workspace = true
+thiserror = { workspace = true, features = ["std"] }
 
 [lints]
 workspace = true

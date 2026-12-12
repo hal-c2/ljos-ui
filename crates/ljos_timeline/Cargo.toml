@@ -12,7 +12,7 @@ publish.workspace = true
 # The facade alone: a module crate opens no windows, and keyframes work on 2D
 # items and on 3D nodes alike.
 ljos = { path = "../ljos", default-features = false }
-thiserror = { workspace = true }
+thiserror = { workspace = true, features = ["std"] }
 
 [lints]
 workspace = true

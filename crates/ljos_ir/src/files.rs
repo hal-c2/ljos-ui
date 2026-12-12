@@ -5,6 +5,8 @@
 //! Here, and not in a parser crate, because the engine names a file by its
 //! URL and links no parser.
 
+use alloc::{format, string::String};
+
 use serde::{Deserialize, Serialize};
 
 /// The extension of a file of Qt's QML, without its dot.

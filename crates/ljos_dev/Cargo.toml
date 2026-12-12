@@ -47,8 +47,8 @@ ljos_quick = { path = "../ljos_quick" }
 ljos_route = { path = "../ljos_route" }
 ljos_runtime = { path = "../ljos_runtime" }
 ljos_front = { path = "../ljos_front" }
-blake3.workspace = true
-thiserror.workspace = true
+blake3 = { workspace = true, features = ["std"] }
+thiserror = { workspace = true, features = ["std"] }
 notify.workspace = true
 ljos_mcp_core = { path = "../ljos_mcp_core", features = ["inspect", "http"], optional = true }
 # The outline is the accessibility tree; a picture is drawn by the R backend.
@@ -62,11 +62,11 @@ ljos_audit = { path = "../ljos_audit", optional = true }
 # that are no QML laid over the application's (`user.rs`).
 ljos_platform = { path = "../ljos_platform" }
 tokio = { workspace = true, optional = true }
-serde = { workspace = true, optional = true }
+serde = { workspace = true, optional = true, features = ["std"] }
 serde_json = { workspace = true, optional = true }
 schemars = { workspace = true, optional = true }
 # A handle names an object by its generational key.
-slotmap = { workspace = true, optional = true }
+slotmap = { workspace = true, optional = true, features = ["std"] }
 
 # glibc's allocator says what it holds in use and free, which splits what
 # `memory` cannot put to an owner.

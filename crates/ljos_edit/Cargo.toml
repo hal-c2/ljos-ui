@@ -11,7 +11,7 @@ publish.workspace = true
 [dependencies]
 ljos_ir = { path = "../ljos_ir" }
 ljos_syntax = { path = "../ljos_syntax" }
-thiserror.workspace = true
+thiserror = { workspace = true, features = ["std"] }
 
 [dev-dependencies]
 proptest.workspace = true

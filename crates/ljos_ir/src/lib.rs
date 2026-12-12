@@ -20,6 +20,17 @@
 //!   that evaluates it, the names it uses and what each name is
 //!   ([`Resolved`]), and how the engine fills the function's parameters
 //!   ([`Arg`]).
+//!
+//! It needs an allocator and nothing else of an operating system, so a
+//! device with none reads the same IR a desktop does (`mise run
+//! check:nostd`); the default `std` feature only lets its dependencies use
+//! the standard library (blake3's SIMD, chosen when the program runs).
+
+#![no_std]
+
+extern crate alloc;
+
+use alloc::{boxed::Box, format, string::String, vec::Vec};
 
 use serde::{Deserialize, Serialize};
 

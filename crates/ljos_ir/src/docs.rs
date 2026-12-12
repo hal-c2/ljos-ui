@@ -12,6 +12,11 @@
 //! with no parser shows (the Observer on a shipped app) is read by the same
 //! rule as what the compiler checked.
 
+use alloc::{
+    string::{String, ToString},
+    vec::Vec,
+};
+
 use serde::{Deserialize, Serialize};
 
 /// A file's descriptions, in the order the file has them.
@@ -250,6 +255,8 @@ fn trim_lines(text: &str) -> &str {
 
 #[cfg(test)]
 mod tests {
+    use alloc::vec;
+
     use super::*;
 
     #[test]

@@ -4,6 +4,8 @@
 //! compiler refuses a colour written in a file that names none, and the
 //! engine reads the same names at run time.
 
+use alloc::string::String;
+
 /// The 16-bit red, green, blue and alpha that `text` names, or `None` when
 /// it names no colour. As qml6 reads them: `#` and its digits exactly (no
 /// space round them, no `#argb`), and a keyword in any case, with spaces

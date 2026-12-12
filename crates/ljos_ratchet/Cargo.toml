@@ -12,9 +12,9 @@ publish.workspace = true
 # must stay free of Gherkin, cucumber and every Ljós runtime crate
 # (tests/dependencies.rs holds it to that).
 [dependencies]
-thiserror.workspace = true
+thiserror = { workspace = true, features = ["std"] }
 # PIN digests of a suite that is a plain directory.
-blake3.workspace = true
+blake3 = { workspace = true, features = ["std"] }
 # The allowlist globs of features.globs and the scenario-name globs.
 globset.workspace = true
 

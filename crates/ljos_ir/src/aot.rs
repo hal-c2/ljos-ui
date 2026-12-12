@@ -16,6 +16,9 @@
 //! uses code compiled for a file only when the file it loaded is the very one
 //! the code was made from.
 
+use alloc::{boxed::Box, string::String, vec::Vec};
+use core::fmt;
+
 use serde::{Deserialize, Serialize};
 
 pub use crate::tier1::{BinaryOp, UnaryOp};
@@ -47,8 +50,8 @@ impl Refused {
     }
 }
 
-impl std::fmt::Display for Refused {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+impl fmt::Display for Refused {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         if self.detail.is_empty() {
             f.write_str(&self.kind)
         } else {

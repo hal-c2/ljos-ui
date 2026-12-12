@@ -14,8 +14,8 @@ doctest = false
 # Light on purpose: ljos_styles' build script depends on this crate, so
 # everything here is built before any style is.
 [dependencies]
-serde.workspace = true
-thiserror.workspace = true
+serde = { workspace = true, features = ["std"] }
+thiserror = { workspace = true, features = ["std"] }
 toml.workspace = true
 
 [lints]

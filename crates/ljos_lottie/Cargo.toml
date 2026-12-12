@@ -13,7 +13,7 @@ publish.workspace = true
 # gradients go through the display list every painted item uses.
 ljos = { path = "../ljos", default-features = false }
 serde_json = { workspace = true }
-thiserror = { workspace = true }
+thiserror = { workspace = true, features = ["std"] }
 
 [lints]
 workspace = true

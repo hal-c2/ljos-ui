@@ -28,7 +28,7 @@ winit = [
 android = ["dep:android-activity", "dep:ndk", "dep:jni", "dep:log"]
 
 [dependencies]
-thiserror.workspace = true
+thiserror = { workspace = true, features = ["std"] }
 # The version ARCHITECTURE.md section 24 pins; not in the workspace pins.
 winit = { version = "0.30.13", optional = true }
 

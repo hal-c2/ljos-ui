@@ -32,14 +32,14 @@ getrandom = { workspace = true, features = ["std", "sys_rng"] }
 icu_normalizer = { workspace = true, features = ["utf16_iter", "utf8_iter"] }
 indexmap = { workspace = true, features = ["serde"] }
 rustix = { workspace = true, features = ["param", "thread"] }
-serde = { workspace = true, features = ["rc"] }
+serde = { workspace = true, features = ["rc", "std"] }
 serde_json = { workspace = true, features = ["alloc"] }
 uuid = { workspace = true, features = ["v4"] }
 
 # The set id (build.rs): one digest of the compiler, the profile, the
 # features and the sources, which every module of the set must carry.
 [build-dependencies]
-blake3.workspace = true
+blake3 = { workspace = true, features = ["std"] }
 
 # The facade's features, by the same names. A program that turns one on
 # in `ljos` turns it on here too, so the runtime it loads was built with

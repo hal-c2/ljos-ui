@@ -46,9 +46,9 @@ remote = ["http", "hyper/client", "tokio/time", "tokio/sync"]
 [dependencies]
 rmcp = { workspace = true, features = ["server", "transport-io"], optional = true }
 schemars.workspace = true
-serde.workspace = true
+serde = { workspace = true, features = ["std"] }
 serde_json.workspace = true
-thiserror.workspace = true
+thiserror = { workspace = true, features = ["std"] }
 tokio = { workspace = true, optional = true }
 regex = { workspace = true, optional = true }
 # Only the `http` feature needs these.

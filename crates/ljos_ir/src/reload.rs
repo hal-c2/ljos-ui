@@ -6,6 +6,8 @@
 //! it wraps whole [`CompiledFile`]s. The engine takes the new bindings and
 //! handler bodies from those files and never looks inside one.
 
+use alloc::{string::String, vec::Vec};
+
 use serde::{Deserialize, Serialize};
 
 use crate::{CompiledFile, Error, KeySeg, ObjectKey};
@@ -193,6 +195,8 @@ impl ObjectKey {
 
 #[cfg(test)]
 mod tests {
+    use alloc::vec;
+
     use super::*;
 
     fn key(segments: Vec<KeySeg>) -> ObjectKey {

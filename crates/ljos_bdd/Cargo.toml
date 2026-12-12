@@ -37,7 +37,7 @@ gherkin.workspace = true
 clap.workspace = true
 futures.workspace = true
 serde_json.workspace = true
-thiserror.workspace = true
+thiserror = { workspace = true, features = ["std"] }
 regex.workspace = true
 # External acceptance suites: reading PIN, features.globs and RATCHET, and
 # judging a run (src/acceptance/).

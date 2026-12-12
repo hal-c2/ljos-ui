@@ -16,9 +16,9 @@ source = ["dep:ljos_syntax"]
 
 [dependencies]
 ljos_syntax = { path = "../ljos_syntax", optional = true }
-serde.workspace = true
+serde = { workspace = true, features = ["std"] }
 serde_json.workspace = true
-thiserror.workspace = true
+thiserror = { workspace = true, features = ["std"] }
 
 [dev-dependencies]
 tempfile.workspace = true

@@ -14,7 +14,7 @@ publish.workspace = true
 rquickjs = { workspace = true, features = ["std", "loader"] }
 ljos_js = { path = "../ljos_js" }
 ljos_runtime = { path = "../ljos_runtime" }
-thiserror.workspace = true
+thiserror = { workspace = true, features = ["std"] }
 # A current-thread runtime with no I/O or timer driver: the worker's thread
 # sleeps in the inbox's `recv` and nothing else can wake it.
 tokio = { workspace = true, features = ["rt", "sync", "macros"] }

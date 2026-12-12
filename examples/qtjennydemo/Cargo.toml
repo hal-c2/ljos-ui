@@ -10,7 +10,7 @@ publish.workspace = true
 
 [dependencies]
 ljos = { path = "../../crates/ljos" }
-thiserror.workspace = true
+thiserror = { workspace = true, features = ["std"] }
 
 [dev-dependencies]
 ljos = { path = "../../crates/ljos", features = ["dev-qml"] }

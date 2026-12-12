@@ -16,9 +16,9 @@ path = "src/main.rs"
 anyhow.workspace = true
 clap.workspace = true
 png.workspace = true
-serde.workspace = true
+serde = { workspace = true, features = ["std"] }
 serde_json.workspace = true
-thiserror.workspace = true
+thiserror = { workspace = true, features = ["std"] }
 ljos_child = { path = "../ljos_child" }
 libc.workspace = true
 

@@ -18,7 +18,7 @@ ljos_quick = { path = "../ljos_quick" }
 # A grab is drawn by the CPU reference renderer. No egui.
 ljos_render = { path = "../ljos_render", default-features = false }
 ljos_runtime = { path = "../ljos_runtime" }
-thiserror.workspace = true
+thiserror = { workspace = true, features = ["std"] }
 
 [dev-dependencies]
 ljos_compiler = { path = "../ljos_compiler" }
