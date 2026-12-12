@@ -98,11 +98,14 @@ Feature: A pack carries the files its QML loads
         """
 
     Scenario: By default the pack carries the kinds of files QML loads
+      # A shader's source comes with the program it compiles to, which a
+      # runtime without the shader compiler runs.
       When the project is packed
       Then the pack carries the files:
         | file                          |
         | LjosSymbolsTest-Regular.woff2 |
         | fx.frag                       |
+        | fx.frag.ljsh                  |
         | pics/dot.png                  |
 
     Scenario: A build that names the kinds gets those alone
@@ -143,6 +146,7 @@ Feature: A pack carries the files its QML loads
         | file                          |
         | LjosSymbolsTest-Regular.woff2 |
         | fx.frag                       |
+        | fx.frag.ljsh                  |
         | pics/dot.png                  |
 
   Rule: A module's address names the files of its own directory
