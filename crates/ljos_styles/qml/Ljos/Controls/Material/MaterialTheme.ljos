@@ -1,7 +1,8 @@
 // Ljós's dialect in Material 3: the application's Material scheme
 // (MaterialScheme), which every control of Ljos.Controls.Material draws
-// with unless an item it is in sets a theme of its own (`Material.dark`,
-// `Material.seed`, a role; docs/DIALECT.md §4.16).
+// with unless an item it is in sets an appearance of its own
+// (`Appearance.dark`, `Appearance.accent`, a colour; docs/DIALECT.md
+// §4.16). What no item sets is this scheme's.
 //
 // The seed is Ljos.Design's accent and the theme follows Ljos.Design's
 // Colors, so the style is light or dark as the platform is and a

@@ -223,6 +223,7 @@ module Ljos.Blocks
 module Ljos.Controls
 	AbstractButton QtQuick.Templates.AbstractButton
 	AbstractControl QtQuick.Templates.Control
+	Appearance Ljos.Design.Appearance
 	ApplicationWindow Ljos/Controls/ApplicationWindow.qml
 	BusyIndicator Ljos/Controls/BusyIndicator.qml
 	Button Ljos/Controls/Button.qml
@@ -570,6 +571,7 @@ module Ljos.Controls
 module Ljos.Controls.Basic
 	AbstractButton QtQuick.Templates.AbstractButton
 	AbstractControl QtQuick.Templates.Control
+	Appearance Ljos.Design.Appearance
 	ApplicationWindow QtQuick/Controls/Basic/ApplicationWindow.qml
 	BusyIndicator QtQuick/Controls/Basic/BusyIndicator.qml
 	Button QtQuick/Controls/Basic/Button.qml
@@ -671,6 +673,7 @@ module Ljos.Controls.Basic
 
 module Ljos.Controls.Fluent
 	AbstractButton QtQuick.Templates.AbstractButton
+	Appearance Ljos.Design.Appearance
 	ApplicationWindow Ljos/Controls/Fluent/ApplicationWindow.qml
 	BusyIndicator Ljos/Controls/Fluent/BusyIndicator.qml
 	Button Ljos/Controls/Fluent/Button.qml
@@ -1378,6 +1381,7 @@ module Ljos.Controls.LiquidGlass
 
 module Ljos.Controls.Material
 	AbstractButton QtQuick.Templates.AbstractButton
+	Appearance Ljos.Design.Appearance
 	ApplicationWindow Ljos/Controls/Material/ApplicationWindow.qml
 	BusyIndicator Ljos/Controls/Material/BusyIndicator.qml
 	Button Ljos/Controls/Material/Button.qml
@@ -1875,12 +1879,14 @@ module Ljos.Controls.Material
 		prop surface QtQuick.color named
 		prop onSurface QtQuick.color named
 		prop surfaceContainer QtQuick.color named
+		prop elevation QtQml.int named
 		prop scheme Ljos.Controls.Material.MaterialScheme named pointer readonly
 		signal darkChanged
 		signal seedChanged
 		signal surfaceChanged
 		signal onSurfaceChanged
 		signal surfaceContainerChanged
+		signal elevationChanged
 		signal schemeChanged
 
 module Ljos.Controls.Material.impl
@@ -2081,6 +2087,7 @@ module Ljos.Controls.Material.impl
 
 module Ljos.Controls.Windows
 	AbstractButton QtQuick.Templates.AbstractButton
+	Appearance Ljos.Design.Appearance
 	ApplicationWindow Ljos/Controls/Windows/ApplicationWindow.qml
 	BusyIndicator Ljos/Controls/Windows/BusyIndicator.qml
 	Button Ljos/Controls/Windows/Button.qml
@@ -2683,6 +2690,7 @@ module Ljos.Controls.Windows.impl
 
 module Ljos.Controls.iOS
 	AbstractButton QtQuick.Templates.AbstractButton
+	Appearance Ljos.Design.Appearance
 	ApplicationWindow Ljos/Controls/iOS/ApplicationWindow.qml
 	BusyIndicator Ljos/Controls/iOS/BusyIndicator.qml
 	Button Ljos/Controls/iOS/Button.qml
@@ -3180,6 +3188,7 @@ module Ljos.Controls.impl
 
 module Ljos.Controls.macOS
 	AbstractButton QtQuick.Templates.AbstractButton
+	Appearance Ljos.Design.Appearance
 	ApplicationWindow Ljos/Controls/macOS/ApplicationWindow.qml
 	BusyIndicator Ljos/Controls/macOS/BusyIndicator.qml
 	Button Ljos/Controls/macOS/Button.qml
@@ -3688,6 +3697,7 @@ module Ljos.Core
 		method terminate
 
 module Ljos.Design
+	Appearance Ljos.Design.Appearance
 	Colors Ljos/Design/Colors.qml
 	Corners Ljos/Design/Corners.qml
 	EnterTransition Ljos/Design/EnterTransition.qml
@@ -3698,6 +3708,9 @@ module Ljos.Design
 	PressBehavior Ljos/Design/PressBehavior.qml
 	Spacing Ljos/Design/Spacing.qml
 	Typography Ljos/Design/Typography.qml
+	type Ljos.Design.Appearance Appearance
+		attached Ljos.Design.AppearanceScope
+		is uncreatable
 	type Ljos/Design/Colors.qml Colors
 		prototype QtQml.QtObject named
 		is singleton
@@ -4097,6 +4110,18 @@ module Ljos.Design
 		signal displaySizeChanged
 		signal displayLineHeightChanged
 		signal displayWeightChanged
+	type Ljos.Design.AppearanceScope AppearanceScope
+		is uncreatable
+		prop dark QtQml.bool named
+		prop accent QtQuick.color named
+		prop highContrast QtQml.bool named
+		prop surface QtQuick.color named
+		prop onSurface QtQuick.color named
+		signal darkChanged
+		signal accentChanged
+		signal highContrastChanged
+		signal surfaceChanged
+		signal onSurfaceChanged
 
 module Ljos.Layout
 	Box Ljos.Layout.Box
