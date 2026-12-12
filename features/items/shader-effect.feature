@@ -14,7 +14,7 @@
 # background, or a `X.frag.ljsh` that `ljos shaders` made from it
 # (docs/ARCHITECTURE.md section 7.1). Ljós's reference renderer, which
 # the ledger reads pixels from, draws custom shaders as nothing, as Qt's
-# software scene graph does; the GL painter draws them.
+# software scene graph does; the GL and wgpu painters draw them.
 
 Feature: ShaderEffect
   A ShaderEffect draws its rectangle with a vertex and a fragment shader.
