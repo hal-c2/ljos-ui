@@ -520,6 +520,7 @@ impl Project {
             for import in &summary.imports {
                 if let Source::Path(path) = &import.source
                     && !is_script(path)
+                    && !is_shader(path)
                 {
                     directories.insert(self.import_dir(file, path));
                 }
@@ -557,6 +558,22 @@ impl Project {
             }
         }
         scripts.into_iter().collect()
+    }
+
+    /// The shaders the files import by path (`import "ripple.wgsl" as
+    /// Ripple`), as the keys they are to be added under.
+    pub fn imported_shaders(&self) -> Vec<String> {
+        let mut shaders = BTreeSet::new();
+        for (file, summary) in &self.files {
+            for import in &summary.imports {
+                if let Source::Path(path) = &import.source
+                    && is_shader(path)
+                {
+                    shaders.insert(self.import_dir(file, path));
+                }
+            }
+        }
+        shaders.into_iter().collect()
     }
 
     /// Says the module `uri` has the type `name`, which is the file `file`:
@@ -1049,6 +1066,14 @@ pub fn is_script(path: &str) -> bool {
         || path.ends_with(".mjs")
         || path.ends_with(".lts")
         || (path.ends_with(".ts") && !path.ends_with(".d.ts"))
+}
+
+/// `import "ripple.wgsl" as Ripple`, `import "glow.frag" as Glow`: a
+/// shader, which is a type of the name the import gives it, not a
+/// directory of types. (`ljos_ir::is_shader_path` says the same for the
+/// runtime.)
+pub fn is_shader(path: &str) -> bool {
+    path.ends_with(".wgsl") || path.ends_with(".frag")
 }
 
 /// The path on disk of a `file:` URL, with `/` between its parts: the

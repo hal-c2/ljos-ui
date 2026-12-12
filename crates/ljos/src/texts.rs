@@ -331,6 +331,8 @@ fn add_beside(
             }
         } else if ljos_front::project::is_script(name) {
             project.add_script(&format!("{prefix}/{name}"), text);
+        } else if ljos_front::project::is_shader(name) {
+            project.add_shader(&format!("{prefix}/{name}"), text);
         }
     }
     // As the project loaders read them: a `.d.ts` with no JavaScript file

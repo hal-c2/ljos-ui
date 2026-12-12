@@ -193,9 +193,13 @@ impl ItemClass {
             Kind::Canvas
         } else if is(crate::effects::MultiEffect::static_meta()) {
             Kind::MultiEffect
-        } else if is(crate::shader_effect::ShaderEffect::static_meta()) {
+        } else if is(crate::shader_effect::ShaderEffect::static_meta())
+            || is(crate::shader_effect::ShaderItem::static_meta())
+        {
             Kind::Shader
-        } else if is(crate::shader_effect::ShaderEffectSource::static_meta()) {
+        } else if is(crate::shader_effect::ShaderEffectSource::static_meta())
+            || is(crate::shader_effect::Capture::static_meta())
+        {
             Kind::Source
         } else {
             Kind::Item
@@ -4851,7 +4855,9 @@ fn shown_changed(e: &Engine, obj: ObjectId, prop: PropIndex, shared: &SharedRc) 
         .any(|p| p.index == prop)
     {
         mark(shared, |s| s.set(obj, Dirty::GEOM, |_| ()));
-    } else if is_a::<crate::shader_effect::ShaderEffect>(e, obj) {
+    } else if is_a::<crate::shader_effect::ShaderEffect>(e, obj)
+        || is_a::<crate::shader_effect::ShaderItem>(e, obj)
+    {
         content_effect(e, obj, Kind::Shader, shared);
     }
 }

@@ -49,6 +49,7 @@ impl PackSources {
         let base = name.rsplit('/').next().unwrap_or(name);
         ljos_ir::files::is_component_file(name)
             || ljos_front::project::is_script(name)
+            || ljos_front::project::is_shader(name)
             || crate::script::module::is_declarations(name)
             || base == "qmldir"
             || base == "CMakeLists.txt"

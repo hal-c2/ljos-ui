@@ -1,0 +1,98 @@
+//! A shader file is a type (docs/DIALECT.md §4.23, issue #1259): `import
+//! "ripple.wgsl" as Ripple` names a `ShaderItem` drawn with the file,
+//! whose properties are the file's uniforms, typed as the file declares
+//! them, and its textures, which are items. The type is made a QML file
+//! keyed under the shader (`ripple.wgsl/Shader`), as a module's
+//! Controllers are ([`crate::controller`]), so the front end, the compiler
+//! and the runtime read it as any other file; an import's alias names it,
+//! whatever the alias is.
+//!
+//! A shader its reflection cannot read is still a type, with no uniforms:
+//! the `ShaderItem` says why in its `state` once it is drawn.
+
+use ljos_shader::{Language, Reflected, reflect};
+
+/// The name of the file a shader's type is, under the shader's key.
+pub(crate) const TYPE: &str = ljos_front::types::SHADER_TYPE;
+
+/// The file of the type the shader at `key` is, and its text: none when
+/// `key` is no shader.
+pub(crate) fn files(key: &str, source: &str) -> Vec<(String, String)> {
+    let Some(language) = Language::of(key) else {
+        return Vec::new();
+    };
+    let reflected = reflect(source, language).unwrap_or_default();
+    let shader = key.rsplit('/').next().unwrap_or(key);
+    vec![(format!("{key}/{TYPE}"), file(shader, &reflected))]
+}
+
+fn file(shader: &str, reflected: &Reflected) -> String {
+    let mut lines = vec![
+        "import Ljos.Ui".to_string(),
+        String::new(),
+        "ShaderItem {".to_string(),
+        // The file's own directory is the shader's key, so the shader is
+        // one up from it.
+        format!("    shader: \"../{shader}\""),
+    ];
+    for uniform in &reflected.uniforms {
+        lines.push(format!(
+            "    property {} {}",
+            uniform.ty.name(),
+            uniform.name
+        ));
+    }
+    for texture in &reflected.textures {
+        lines.push(format!("    property Item {texture}"));
+    }
+    lines.push("}".to_string());
+    lines.push(String::new());
+    lines.join("\n")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_wgsl_file_is_a_shader_item_of_its_uniforms_and_textures() {
+        let made = files(
+            "effects/ripple.wgsl",
+            "struct Params { time: f32, tintColor: vec4f, width: f32 }
+             @group(1) @binding(0) var<uniform> params: Params;
+             @group(1) @binding(1) var source: texture_2d<f32>;
+             @group(1) @binding(2) var sourceSampler: sampler;
+             @fragment fn fragment() -> @location(0) vec4f {
+                 return textureSample(source, sourceSampler, vec2f(params.time))
+                     * params.tintColor * params.width * ljos.opacity;
+             }",
+        );
+        assert_eq!(made.len(), 1);
+        let (key, text) = &made[0];
+        assert_eq!(key, "effects/ripple.wgsl/Shader");
+        assert_eq!(
+            text,
+            "import Ljos.Ui\n\nShaderItem {\n    shader: \"../ripple.wgsl\"\n    \
+             property real time\n    property color tintColor\n    \
+             property Item source\n}\n"
+        );
+    }
+
+    #[test]
+    fn a_shader_that_does_not_compile_is_a_type_of_no_uniforms() {
+        let made = files("broken.frag", "this is not GLSL");
+        assert_eq!(
+            made,
+            vec![(
+                "broken.frag/Shader".to_string(),
+                "import Ljos.Ui\n\nShaderItem {\n    shader: \"../broken.frag\"\n}\n".to_string()
+            )]
+        );
+    }
+
+    #[test]
+    fn other_files_are_no_shaders() {
+        assert!(files("calc.js", "export const a = 1").is_empty());
+        assert!(files("glow.vert", "void main() {}").is_empty());
+    }
+}

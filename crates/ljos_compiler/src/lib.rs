@@ -34,6 +34,7 @@ pub mod reload_lint;
 pub mod rename;
 pub mod roots;
 mod script;
+mod shader;
 pub mod sources;
 mod style;
 pub mod tier1;
@@ -566,6 +567,7 @@ pub fn compile_text_beside<O: TypeOracle>(
         None => (key, None),
     };
     let mut added = Vec::with_capacity(beside.len());
+    let mut shaders = Vec::new();
     let is_ljos =
         |(at, _): &&(String, String)| ljos_ir::Dialect::of(at) == Some(ljos_ir::Dialect::Ljos);
     let ljos_first = beside
@@ -577,6 +579,13 @@ pub fn compile_text_beside<O: TypeOracle>(
             if at != key && project.script(at).is_none() {
                 project.add_script(at, source.clone());
                 added.push((at.as_str(), true));
+            }
+            continue;
+        }
+        if ljos_front::project::is_shader(at) {
+            if project.shader(at).is_none() {
+                project.add_shader(at, source.clone());
+                shaders.push(at.as_str());
             }
             continue;
         }
@@ -599,6 +608,9 @@ pub fn compile_text_beside<O: TypeOracle>(
     match held {
         Some(held) => project.release(held),
         None => project.remove(key),
+    }
+    for at in shaders {
+        project.remove_shader(at);
     }
     for (at, script) in added.into_iter().rev() {
         if script {
