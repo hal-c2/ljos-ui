@@ -33,6 +33,8 @@ Write what the user asks for in Ljós's own dialect, or rewrite the QML they poi
    | `f(g(h(x)))` | `x \|> h(%) \|> g(%) \|> f(%)` |
    | `try { … } finally { r.close() }` | `using r = open()` |
    | `WorkerScript { source: "w.mjs" }` and `WorkerScript.sendMessage` in the script | `Worker { module: "./w.lts" }`; the module exports a typed `onMessage(message)`, whose result is posted back |
+   | `ShaderEffect { fragmentShader: "ripple.frag.qsb" }` with untyped properties | `import "ripple.wgsl" as Ripple`, then `Ripple { tintColor: "white" }`: the file is a type whose uniforms and textures are typed properties |
+   | `ShaderEffectSource { sourceItem: card }`, `GridMesh { resolution: Qt.size(4, 2) }` | `Capture { item: card }`, `grid: size(4, 2)` |
 
 2. Branch on one value with `match`, not with an `if` chain or a `switch`. Each arm is `when <pattern>: <expression>;`, and `default:` takes the place of a last `else`. A `match` on a number or a string needs `default:`; the checker says so (`ts-match-exhaustive`). Keys are a `match` on `event.key`, whose `default` leaves the keys it does not handle to the item's parent:
 

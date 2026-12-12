@@ -6,7 +6,7 @@ order: 6
 ---
 # Shapes, gradients, canvas and effects
 
-Use `Shape` for vector paths, `Canvas` for 2D scripted drawing, `Gradient` and `ShapeGradient` for colour transitions, and `RectangularShadow` and `MultiEffect` for shadows, blurs and masks, all from `Ljos.Ui`. For SVG drawings use `VectorImage` from `QtQuick.VectorImage`, for custom GLSL shaders use `ShaderEffect` from `QtQuick`, and for particle emitters use `ParticleSystem` from `QtQuick.Particles` (Qt's QML; none of the three has a `Ljos.Ui` home yet).
+Use `Shape` for vector paths, `Canvas` for 2D scripted drawing, `Gradient` and `ShapeGradient` for colour transitions, and `RectangularShadow` and `MultiEffect` for shadows, blurs and masks, all from `Ljos.Ui`. For your own shaders, import the shader file as a type (`import "ripple.wgsl" as Ripple`) and use `Capture` for the picture of an item a shader reads, from `Ljos.Ui`. For SVG drawings use `VectorImage` from `QtQuick.VectorImage`, and for particle emitters use `ParticleSystem` from `QtQuick.Particles` (Qt's QML; neither has a `Ljos.Ui` home yet). Qt's `ShaderEffect` still runs as it is.
 
 ## Shape, ShapePath and path elements
 
@@ -134,6 +134,56 @@ Item {
 }
 ```
 
+## Shader files, ShaderItem and Capture
+
+A shader file is a type. Import it under a name and use that name as an item: `Ripple { }` is a `ShaderItem` drawn with `ripple.wgsl`. Its uniforms are its properties, typed as the shader declares them (`f32` is a `real`, `i32` an `int`, a `vec4f` whose name ends in `Color` a `color`), so `ljos check` reports a misspelt uniform or a value of the wrong type. A texture the shader samples is a property you give any item to: an `Image`, or a `Capture` of another item. <!-- check: the shader file scenarios are marked @ljos-only -->
+
+Write the shader in WGSL. Its own uniform struct, textures and samplers are in `@group(1)`. Every shader is also given `ljos.matrix`, `ljos.opacity` and `ljos.size` in `@group(0)`, which you use without declaring them. `@fragment fn fragment` draws each pixel. An optional `@vertex fn vertex` bends the item's grid. A GLSL 440 file written as Qt writes it (`X.frag`, with `qt_Matrix` and `qt_Opacity`) is taken as it is.
+
+```wgsl file=ripple.wgsl group=ripple
+struct Params {
+    time: f32,
+    tintColor: vec4f,
+}
+@group(1) @binding(0) var<uniform> params: Params;
+@group(1) @binding(1) var source: texture_2d<f32>;
+@group(1) @binding(2) var source_sampler: sampler;
+
+@fragment fn fragment(@location(0) uv: vec2f) -> @location(0) vec4f {
+    let wave = vec2f(sin(uv.y * 20.0 + params.time) * 0.01, 0.0);
+    return textureSample(source, source_sampler, uv + wave) * params.tintColor * ljos.opacity;
+}
+```
+
+```ljos group=ripple
+import Ljos.Ui
+import "ripple.wgsl" as Ripple
+
+Item {
+    width: 200; height: 120
+    Rectangle { id: card; width: 200; height: 120; fill: "steelblue" }
+    Capture { id: picture; item: card; hideItem: true }
+    Ripple {
+        id: fx
+        anchors.fill: card
+        source: picture
+        tintColor: "white"
+        time: 1.5
+    }
+    // The page shows the card itself where the shader did not compile.
+    Rectangle { anchors.fill: card; fill: "steelblue"; visible: fx.state.status === "failed" }
+}
+```
+
+- **`state`** says whether the shader compiled: `{status: "compiling"}`, `{status: "ready"}` or `{status: "failed", log}`, where `log` says why. A shader that does not compile draws nothing, so read `state` to show something else in its place. <!-- check: a shader that does not compile says why, marked @ljos-only -->
+- **`grid`** cuts the item's rectangle into cells for a vertex stage that bends it: `grid: size(4, 2)` (`size` from `Ljos.Core`).
+- **`blending`** (on by default) draws the shader's premultiplied output over what is below. **`cullMode`** (`"back"` or `"front"`) hides the faces of a grid the vertex stage turns that way.
+- **`Capture`** is the picture of `item`, cropped by `area` and sized by `size`. `hideItem: true` hides the item itself. `live: false` keeps the first picture until you call `capture()`. `wrap: "repeat"` repeats it past its edges, and `mipmap: true` gives it mipmaps.
+
+Both the GL and the wgpu painters draw shader items. `ljos shaders <dir>` writes `ripple.wgsl.ljsh` beside each shader with its stages compiled, and a pack built with `ljos::build` carries the compiled form of each shader it carries. A program built without the `shader-compile` feature (a shaken build leaves it off) reads only these `.ljsh` files and links no shader compiler. <!-- check: the wgpu painter scenario is marked @desktop -->
+
+`ljos migrate` lowers Qt's `ShaderEffect` to a `ShaderItem` of the source its `.qsb` was made of, and `ShaderEffectSource` to `Capture`.
+
 ## ShaderEffect, ShaderEffectSource and particles
 
 `ShaderEffect` runs custom vertex and fragment shaders named by URL (`vertexShader`, `fragmentShader`). Any property you declare on the `ShaderEffect` becomes a uniform of the same name, and sampler properties accept an `Image`, a `Canvas`, a `ShaderEffectSource` or an `Item` with `layer.enabled: true`.
@@ -148,6 +198,8 @@ Import `QtQuick.Particles` (Qt's QML; `Ljos.Ui` has no home for the particle typ
 ## Limits and edge cases
 
 - `ShaderEffect` does not read the compiled `.qsb` container; for `X.frag.qsb`, provide `X.frag.ljsh` or a GLSL 440 `X.frag` file beside it.
+- A shader item on the wgpu painter keeps no picture of a `Capture` between frames and makes no mipmaps; the GL painter does both.
+- A shader item embedded in another egui program, and the reference renderer that `ljos render` and snapshots use, draw shader items as nothing.
 - Calling `putImageData` on a `Canvas` 2D context replaces existing pixels instead of compositing with them.
 - `ParticleSystem` uses a fixed random seed so particle runs repeat deterministically.
 
