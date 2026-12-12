@@ -30,6 +30,7 @@ mod context_menu;
 mod control;
 mod delay_button;
 mod delegates;
+pub mod appearance;
 pub mod desktop_font;
 mod dial;
 mod dialog;

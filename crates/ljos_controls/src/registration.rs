@@ -9,9 +9,10 @@ pub use crate::built::{Built, MADE_IN_STYLE, built, register_built};
 /// controls, then [`DESIGN`] and [`STUDIO`].
 pub static CONTROLS: Part = Part::new("controls::CONTROLS", super::register_controls);
 
-/// Ljós's design module (`Ljos.Design`): a part of its own, so a build
-/// whose QML reaches none of it neither registers nor carries its files.
-pub static DESIGN: Part = Part::new("controls::DESIGN", ljos_design_qml::register);
+/// Ljós's design module (`Ljos.Design`), with `Appearance`: a part of its
+/// own, so a build whose QML reaches none of it neither registers nor
+/// carries its files.
+pub static DESIGN: Part = Part::new("controls::DESIGN", crate::appearance::register_design);
 
 /// Design Studio's modules (`QtQuick.Studio.*`), as [`DESIGN`].
 pub static STUDIO: Part = Part::new("controls::STUDIO", ljos_studio::register);

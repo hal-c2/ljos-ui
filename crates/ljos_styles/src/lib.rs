@@ -205,6 +205,7 @@ fn register_dialect(
     ] {
         engine.register_type(uri, version, MetaRef::Static(meta));
     }
+    ljos_controls::appearance::register_in(engine, uri);
     let own = names
         .get(style.dialect_directory)
         .cloned()
