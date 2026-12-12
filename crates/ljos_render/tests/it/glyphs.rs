@@ -8,12 +8,12 @@
 use std::path::PathBuf;
 use std::sync::{Arc, OnceLock};
 
-use ljos_render::kurbo::{Affine, Rect, Size, Vec2};
+use ljos_render::kurbo::{Affine, Point, Rect, Shape, Size, Vec2};
 use ljos_render::peniko::{Blob, FontData};
 use ljos_render::{
-    ClipSpec, Decorations, DisplayListBuilder, FrameView, GlyphRun, NodeId, PositionedGlyph,
-    RasterConfig, RenderTree, Rgba, RgbaImage, TextMode, VelloCpuReference, font_tables,
-    glyph_ink_bounds,
+    ClipSpec, Decorations, DisplayListBuilder, FrameView, GlyphOutlines, GlyphRun, NodeId,
+    PositionedGlyph, RasterConfig, RenderTree, Rgba, RgbaImage, TextMode, VelloCpuReference,
+    font_tables, glyph_ink_bounds,
 };
 use skrifa::instance::{LocationRef, Size as FontSize};
 use skrifa::{FontRef, MetadataProvider};
@@ -1496,6 +1496,54 @@ fn ink_bounds_follow_the_glyphs() {
     let leaning = glyph_ink_bounds(&slanted)[0].unwrap();
     assert!(leaning.x1 > upright.x1 + 2.0, "{leaning:?} {upright:?}");
     assert_eq!((leaning.y0, leaning.y1), (upright.y0, upright.y1));
+}
+
+#[test]
+fn glyph_outlines_lie_where_the_run_is_drawn() {
+    let r = run("Hix", 20.0, 30.0);
+    let origin = Point::new(7.0, -3.0);
+    let mut outlines = GlyphOutlines::new();
+    let path = outlines.path(&r, origin);
+    let ink = glyph_ink_bounds(&r)
+        .into_iter()
+        .flatten()
+        .reduce(|a, b| a.union(b))
+        .expect("the run has ink")
+        + origin.to_vec2();
+    let drawn = path.bounding_box();
+    for (a, b) in [
+        (drawn.x0, ink.x0),
+        (drawn.y0, ink.y0),
+        (drawn.x1, ink.x1),
+        (drawn.y1, ink.y1),
+    ] {
+        assert!((a - b).abs() < 1e-6, "{drawn:?} {ink:?}");
+    }
+    // Asked again, from the cache, it is the same path.
+    assert_eq!(outlines.path(&r, origin), path);
+
+    // A slant leans the outlines as it leans the ink.
+    let mut slanted = run("l", 20.0, 30.0);
+    slanted.skew = 0.25;
+    let upright = outlines
+        .path(&run("l", 20.0, 30.0), Point::ZERO)
+        .bounding_box();
+    let leaning = outlines.path(&slanted, Point::ZERO).bounding_box();
+    assert!(leaning.x1 > upright.x1 + 2.0, "{leaning:?} {upright:?}");
+
+    // A space has no outline, and a colour glyph none to give.
+    assert!(
+        outlines
+            .path(&run(" ", 20.0, 30.0), origin)
+            .elements()
+            .is_empty()
+    );
+    assert!(
+        outlines
+            .path(&color_run(20.0, 30.0), origin)
+            .elements()
+            .is_empty()
+    );
 }
 
 #[test]

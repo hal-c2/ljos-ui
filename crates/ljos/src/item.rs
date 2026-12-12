@@ -157,8 +157,8 @@ pub use ljos_quick::{ItemPicture, PictureArea, item_picture};
 pub use ljos_quick::{attach_stateless, register_state_owner};
 pub use ljos_render::{
     Border, Brush, BrushGradient, Decorations, DisplayList, DisplayListBuilder, DrawOp, FillRule,
-    GlyphRun, GradientGeometry, GradientStop, LinearGradient, Paint, PathStyle, PositionedGlyph,
-    Rgba, ShapeStyle, Spread, TextAlign, kurbo, peniko,
+    GlyphOutlines, GlyphRun, GradientGeometry, GradientStop, LinearGradient, Paint, PathStyle,
+    PositionedGlyph, Rgba, ShapeStyle, Spread, TextAlign, kurbo, peniko,
 };
 pub use ljos_render::{
     ImageAlign, ImageEncoding, ImageError, ImageFit, ImageHandle, ImagePlacement, painted_size,

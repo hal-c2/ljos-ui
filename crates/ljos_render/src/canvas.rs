@@ -30,7 +30,7 @@ use vello_cpu::{
 
 use crate::Rgba;
 use crate::display_list::{Brush, FillRule, GlyphRun};
-use crate::glyph::OutlineCache;
+use crate::glyph::GlyphOutlines;
 use crate::image::{ImageHandle, WeakImage};
 use crate::shape::{paint_of, stroke_is_visible, stroke_outline};
 
@@ -110,7 +110,7 @@ pub struct CanvasPainter {
     /// Drawing since `pixels`; `None` when there is none.
     scene: Option<RenderContext>,
     resources: Resources,
-    outlines: OutlineCache,
+    outlines: GlyphOutlines,
     images: HashMap<u64, (WeakImage, Arc<Pixmap>)>,
 }
 
@@ -249,7 +249,7 @@ impl CanvasPainter {
             pixels: None,
             scene: None,
             resources: Resources::new(),
-            outlines: OutlineCache::default(),
+            outlines: GlyphOutlines::default(),
             images: HashMap::new(),
         }
     }
@@ -715,22 +715,7 @@ impl CanvasPainter {
     /// The outlines of `run` with its origin at `origin`, in the run's
     /// space: what `fillText` fills and `strokeText` strokes.
     pub fn glyph_path(&mut self, run: &GlyphRun, origin: Point) -> BezPath {
-        let mut out = BezPath::new();
-        let size = f64::from(run.font_size);
-        for g in &run.glyphs {
-            let Some(outline) = self.outlines.get(run, g.id) else {
-                continue;
-            };
-            if outline.path.is_empty() {
-                continue;
-            }
-            let at = Affine::translate((origin.x + f64::from(g.x), origin.y + f64::from(g.y)))
-                * outline.to_size(run, size);
-            for el in outline.path.elements() {
-                out.push(at * *el);
-            }
-        }
-        out
+        self.outlines.path(run, origin)
     }
 
     /// The pixels of the rectangle at `x`, `y`, straight RGBA, row by row;

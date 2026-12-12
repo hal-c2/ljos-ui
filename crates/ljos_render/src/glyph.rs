@@ -15,7 +15,7 @@ use skrifa::outline::{DrawSettings, OutlinePen};
 use skrifa::raw::TableProvider;
 use skrifa::raw::types::BoundingBox;
 use skrifa::{FontRef, GlyphId, MetadataProvider};
-use vello_cpu::kurbo::{Affine, BezPath, Rect, Shape, Vec2};
+use vello_cpu::kurbo::{Affine, BezPath, Point, Rect, Shape, Vec2};
 use vello_cpu::peniko::{FontData, ImageAlphaType};
 use vello_cpu::{Glyph, Level, Pixmap, RenderContext, RenderSettings, Resources};
 
@@ -206,6 +206,55 @@ impl Outline {
         let grow = self.stroke_width(run, size, smoothing).unwrap_or(0.0) / 2.0;
         self.to_size(run, size)
             .transform_rect_bbox(self.bounds.inflate(grow, grow))
+    }
+}
+
+/// A run's glyphs as one path, for text drawn where a glyph run is not: a
+/// module crate that turns, strokes or warps text (a chart's slanted axis
+/// labels) fills or strokes this path instead of drawing the run upright.
+///
+/// The path is in the run's own coordinates moved by `origin`, so it lies
+/// where [`DisplayListBuilder::glyphs`](crate::DisplayListBuilder::glyphs)
+/// with that offset draws the run. Outlines are unhinted, with the run's
+/// slant but not its synthetic bold, which a caller strokes if it wants it.
+/// A glyph without an outline (a bitmap or colour glyph) is left out.
+///
+/// Outlines are kept by font, glyph and variation position, so a painter
+/// that asks every frame reads each glyph from its font once.
+#[derive(Debug, Default)]
+pub struct GlyphOutlines {
+    cache: OutlineCache,
+}
+
+impl GlyphOutlines {
+    /// An empty cache.
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// The outlines of `run` with its origin at `origin`.
+    pub fn path(&mut self, run: &GlyphRun, origin: Point) -> BezPath {
+        let mut out = BezPath::new();
+        let size = f64::from(run.font_size);
+        for g in &run.glyphs {
+            let Some(outline) = self.cache.get(run, g.id) else {
+                continue;
+            };
+            if outline.path.is_empty() {
+                continue;
+            }
+            let at = Affine::translate((origin.x + f64::from(g.x), origin.y + f64::from(g.y)))
+                * outline.to_size(run, size);
+            for el in outline.path.elements() {
+                out.push(at * *el);
+            }
+        }
+        out
+    }
+
+    /// Drops the outlines kept, as when fonts change or memory is short.
+    pub fn clear(&mut self) {
+        self.cache.clear();
     }
 }
 

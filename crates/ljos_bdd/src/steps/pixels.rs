@@ -484,3 +484,70 @@ mod tests {
         assert!(err.contains("2 by 2"), "{err}");
     }
 }
+
+/// The outlines of `text` laid out at `size` pixels and moved to `origin`,
+/// as a module crate that draws text turned asks for them, beside the ink
+/// box the run is drawn with, moved there too.
+fn outlines_and_ink(
+    text: &str,
+    size: f32,
+    origin: ljos_render::kurbo::Point,
+) -> (
+    ljos_render::kurbo::BezPath,
+    Option<ljos_render::kurbo::Rect>,
+) {
+    let mut engine = ljos_text::TextEngine::new();
+    let style = ljos_text::TextStyle {
+        pixel_size: size,
+        ..Default::default()
+    };
+    let layout = engine.layout(text, &style, &ljos_text::LayoutParams::default());
+    let mut outlines = ljos_render::GlyphOutlines::new();
+    let mut path = ljos_render::kurbo::BezPath::new();
+    let mut ink: Option<ljos_render::kurbo::Rect> = None;
+    for run in layout.lines.iter().flat_map(|l| &l.runs) {
+        path.extend(outlines.path(&run.glyphs, origin));
+        for b in ljos_render::glyph_ink_bounds(&run.glyphs)
+            .into_iter()
+            .flatten()
+        {
+            let b = b + origin.to_vec2();
+            ink = Some(ink.map_or(b, |i| i.union(b)));
+        }
+    }
+    (path, ink)
+}
+
+#[then(
+    regex = r#"^the outlines of "([^"]+)" at (\d+) pixels placed at (-?\d+), (-?\d+) cover the ink it is drawn with there$"#
+)]
+fn outlines_cover_ink(_w: &mut LjosWorld, text: String, size: f32, x: f64, y: f64) -> StepResult {
+    use ljos_render::kurbo::Shape;
+    let (path, ink) = outlines_and_ink(&text, size, (x, y).into());
+    let ink = ink.ok_or_else(|| format!("{text:?} is drawn with no ink"))?;
+    let drawn = path.bounding_box();
+    // Ink boxes are the outlines' own, so they meet to rounding.
+    let near = |a: f64, b: f64| (a - b).abs() < 0.01;
+    if near(drawn.x0, ink.x0)
+        && near(drawn.y0, ink.y0)
+        && near(drawn.x1, ink.x1)
+        && near(drawn.y1, ink.y1)
+    {
+        Ok(())
+    } else {
+        Err(format!("the outlines cover {drawn:?}, the ink {ink:?}"))
+    }
+}
+
+#[then(regex = r#"^the outlines of "([^"]*)" at (\d+) pixels are empty$"#)]
+fn outlines_empty(_w: &mut LjosWorld, text: String, size: f32) -> StepResult {
+    let (path, _) = outlines_and_ink(&text, size, ljos_render::kurbo::Point::ZERO);
+    if path.elements().is_empty() {
+        Ok(())
+    } else {
+        Err(format!(
+            "{text:?} has outlines: {} elements",
+            path.elements().len()
+        ))
+    }
+}
