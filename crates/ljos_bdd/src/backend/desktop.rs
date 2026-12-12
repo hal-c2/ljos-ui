@@ -1001,7 +1001,8 @@ impl Probes for DesktopBackend {
     }
 
     fn draw_with_wgpu(&mut self) -> Result<()> {
-        self.env.push(("LJOS_PAINTER".to_owned(), "wgpu".to_owned()));
+        self.env
+            .push(("LJOS_PAINTER".to_owned(), "wgpu".to_owned()));
         Ok(())
     }
 
