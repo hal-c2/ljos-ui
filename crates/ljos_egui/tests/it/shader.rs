@@ -156,6 +156,13 @@ fn draw(
         });
     h.run();
     let image = h.render().expect("a picture");
+    // kittest takes only a renderer whose font texture is not uploaded
+    // yet; freeing it lets a test draw again on the same device, with
+    // the shader buffers its earlier frames left.
+    state
+        .renderer
+        .write()
+        .free_texture(&egui::epaint::TextureId::Managed(0));
     Picture {
         width: image.width(),
         raw: image.as_raw().clone(),
@@ -282,7 +289,7 @@ fn render_frame(state: &egui_wgpu::RenderState, primitives: &[ClippedPrimitive])
     device
         .poll(wgpu::PollType::wait_indefinitely())
         .expect("the frame is drawn");
-    let mapped = slice.get_mapped_range();
+    let mapped = slice.get_mapped_range().expect("the mapped frame reads");
     let raw = mapped
         .chunks(row as usize)
         .flat_map(|r| &r[..4 * width as usize])
