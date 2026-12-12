@@ -1,6 +1,7 @@
 # Sources:
 #   docs/research/14-tree-shaking.md (the design, the measurements and the plan)
 #   docs/ARCHITECTURE.md goal 1 (malleable software) and crate rule 1 (the parser is the app's choice)
+#   docs/ARCHITECTURE.md §12.2 (production bundles: an update is checked against what the program kept)
 #   docs/DIALECT.md section 4.4 (a module's top level is not an effect to rely on), 4.11 (creation)
 #   and 4.26 (descriptions are metadata)
 #   https://docs.flutter.dev/deployment/flutter-build-release (tree-shake-icons, refused on a computed icon)
@@ -1115,3 +1116,177 @@ Feature: A program built from a directory carries only what its files reach
       Then the command exits with status 0
       And the command's output mentions "carries catalogues de (1 of 1 messages), is (1 of 1 messages)"
       And the command's output mentions "keeps every font whole"
+
+  Rule: A shaken program takes only an update that reaches what it kept
+
+    A shaken program says what it was built with and what it left out: in
+    its binary, and in the `kept.json` its build writes beside the pack.
+    An update of its QML is made for it as it was built, and carries what
+    it reaches. The program checks an update before it runs it: one that
+    reaches a type, a style file or a dependency it was built without is
+    refused with an error naming what is missing, and the program runs
+    the pack it was built with. `ljos update` and `mise run bundle
+    --update-for` say up front whether a program takes an update, from
+    the program itself or its `kept.json`; `ljos check --kept` writes one
+    for a directory as its build would (`--with` for the dependencies it
+    is built with besides, `--sources` for a program its users may
+    change). A program its users may change takes an update reaching any
+    type. An update made by another release of Ljós, whose pack or
+    compiled form the program does not read, is refused saying so.
+
+    Background:
+      Given the file "Main.qml":
+        """qml
+        import QtQuick
+        Item {
+          Text { text: "first" }
+          Timer {
+            interval: 10; running: true
+            onTriggered: {
+              console.log("ran the first")
+              Qt.quit()
+            }
+          }
+        }
+        """
+      And the file "shapes/Main.qml":
+        """qml
+        import QtQuick
+        import QtQuick.Shapes
+        Item {
+          Shape { }
+          Timer {
+            interval: 10; running: true
+            onTriggered: {
+              console.log("ran the shapes")
+              Qt.quit()
+            }
+          }
+        }
+        """
+      And the author's environment has no "MISE_ORIGINAL_CWD"
+
+    Scenario: An update reaching only what the program kept runs in place of its pack
+      Given the file "second/Main.qml":
+        """qml
+        import QtQuick
+        Item {
+          Text { text: "second" }
+          Timer {
+            interval: 10; running: true
+            onTriggered: {
+              console.log("ran the second")
+              Qt.quit()
+            }
+          }
+        }
+        """
+      When the shaken program runs with the update in "second"
+      Then the packed application's errors mention "debug: ran the second"
+      And the packed application's errors do not mention "was not applied"
+
+    Scenario: An update reaching a type the program left out is refused, and the program runs its own pack
+      When the shaken program runs with the update in "shapes"
+      Then the packed application's errors mention "was not applied"
+      And the packed application's errors mention "QtQuick.Shapes.Shape"
+      And the packed application's errors mention "--keep QtQuick.Shapes.Shape"
+      And the packed application's errors mention "debug: ran the first"
+      And the packed application's errors do not mention "ran the shapes"
+
+    Scenario: The author is told up front that an update fits
+      Given the file "second/Main.qml":
+        """qml
+        import QtQuick
+        Item {
+          Text { text: "second" }
+        }
+        """
+      When the author runs "ljos check . --reaches --shake types --kept app.kept.json"
+      And the author runs "ljos update second --for app.kept.json --out second.pack"
+      Then the command exits with status 0
+      And the command's output mentions "fits app.kept.json (shaken as types)"
+      And the command's output mentions "wrote second.pack"
+
+    Scenario: The author is told up front what an update lacks, and nothing is written
+      When the author runs "ljos check . --reaches --shake types --kept app.kept.json"
+      And the author runs "ljos update shapes --for app.kept.json --out shapes.pack"
+      Then the command exits with status 2
+      And the command's output mentions "does not fit app.kept.json"
+      And the command's output mentions "QtQuick.Shapes.Shape"
+      And the command's output mentions "--keep QtQuick.Shapes.Shape"
+      And the command's output does not mention "wrote"
+
+    Scenario: The bundle says whether a program takes an update
+      When the author runs "ljos check . --reaches --shake types --kept app.kept.json"
+      And the author runs "mise-tasks/bundle shapes --update-for app.kept.json --dry"
+      Then the command exits with status 2
+      And the command's output mentions "does not fit"
+      And the command's output mentions "QtQuick.Shapes.Shape"
+
+    Scenario: A program built without shaking takes an update reaching any type
+      When the author runs "ljos check . --reaches --shake none --keep * --kept app.kept.json"
+      And the author runs "ljos update shapes --for app.kept.json"
+      Then the command exits with status 0
+      And the command's output mentions "fits app.kept.json (which keeps everything)"
+
+    Scenario: A program its users may change takes an update reaching any type, carrying the sources
+      When the author runs "ljos check . --reaches --shake types --sources --kept app.kept.json"
+      And the author runs "ljos update shapes --for app.kept.json --out shapes.pack"
+      Then the command exits with status 0
+      And the command's output mentions "fits app.kept.json (which keeps everything)"
+      And the command's output mentions "wrote shapes.pack"
+
+    Scenario: An update that needs a dependency the program was built without is refused, naming it
+      Given the file "notes/Main.qml":
+        """qml
+        import QtQuick
+        Text { text: "**bold**"; textFormat: Text.MarkdownText }
+        """
+      When the author runs "ljos check . --reaches --shake types --kept app.kept.json"
+      And the author runs "ljos update notes --for app.kept.json"
+      Then the command exits with status 2
+      And the command's output mentions "the dependency markdown"
+      And the command's output mentions "--with markdown,monospace"
+
+    Scenario: A program built with a dependency its QML does not reach takes an update that needs it
+      Given the file "notes/Main.qml":
+        """qml
+        import QtQuick
+        Text { text: "**bold**"; textFormat: Text.MarkdownText }
+        """
+      When the author runs "ljos check . --reaches --shake types --with markdown,monospace --kept app.kept.json"
+      And the author runs "ljos update notes --for app.kept.json"
+      Then the command exits with status 0
+      And the command's output mentions "fits app.kept.json (shaken as types)"
+
+    # The one scenario of this file that links a program, as the bundle
+    # ships it (its small profile: LTO, stripped): that the kept set
+    # survives the linker, which `ljos update --for` reads out of the
+    # program, is what no dry run or unit test shows.
+    #
+    # It waits for the same mechanism runtime-modules.feature has: a
+    # features-build step that runs it where cargo is and keeps its
+    # program for the shard (.github/workflows/ci.yml, "Its module
+    # scenarios build a program from each scenario's own files, which a
+    # shard with no Rust cannot"). A shard cannot run `mise-tasks/bundle`
+    # at all, and the link alone takes longer than a scenario's deadline
+    # (crates/ljos_bdd/src/watchdog.rs: 300 s, which is for a run that
+    # hangs, not for a linker doing its work).
+    @blocked
+    Scenario: An update is checked against the shaken program itself
+      Given the file "second/Main.qml":
+        """qml
+        import QtQuick
+        Item {
+          Text { text: "second" }
+        }
+        """
+      When the author runs "mise-tasks/bundle . --out app"
+      And the author runs "ljos update second --for app --out second.pack"
+      Then the command exits with status 0
+      And the command's output mentions "fits app (shaken as types)"
+      And the command's output mentions "wrote second.pack"
+      When the author runs "ljos update shapes --for app"
+      Then the command exits with status 2
+      And the command's output mentions "does not fit app"
+      And the command's output mentions "QtQuick.Shapes.Shape"

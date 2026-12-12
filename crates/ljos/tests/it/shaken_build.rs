@@ -418,6 +418,156 @@ fn a_build_that_does_not_shake_drops_the_descriptions_when_told() {
     assert_eq!(main.objects("Old"), 2);
 }
 
+/// The kept set a build wrote beside its pack.
+fn kept_beside(out: &Path) -> ljos::build::Installed {
+    let text = std::fs::read_to_string(out.join(ljos::build::KEPT_FILE)).unwrap();
+    ljos::build::Installed::from_json(&text).unwrap()
+}
+
+/// A program that draws an Item, and an update of it that draws a Shape.
+fn program_and_update(dir: &Path, update: &Path) {
+    write(dir, "Main.qml", "import QtQuick\nItem { }\n");
+    write(
+        update,
+        "Main.qml",
+        "import QtQuick\nimport QtQuick.Shapes\nItem { Shape { } }\n",
+    );
+}
+
+#[test]
+fn a_shaken_build_says_what_it_kept_in_its_program_and_beside_its_pack() {
+    let (dir, out) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    write(dir.path(), "Main.qml", "import QtQuick\nItem { }\n");
+    let options = Options::new()
+        .without_sources()
+        .with_shake(Shake::Types)
+        .linking([Need::Regex])
+        .keeping("QtQuick.Canvas");
+
+    let (_, modules) = built(options, dir.path(), out.path()).unwrap();
+
+    let kept = kept_beside(out.path());
+    assert_eq!(kept.shake, "types");
+    assert!(
+        kept.left_out["QtQuick.Shapes"].contains("Shape"),
+        "{kept:?}"
+    );
+    assert!(!kept.left_out["QtQuick"].contains("Canvas"), "{kept:?}");
+    assert!(kept.modules.contains("QtQuick"), "{kept:?}");
+    assert_eq!(kept.needs, Some(BTreeSet::from(["regex".to_owned()])));
+    assert_eq!(kept.keep, ["QtQuick.Canvas"]);
+    // The program carries the same set, where `ljos update` finds it.
+    assert!(modules.contains("pub static KEPT: &str"), "{modules}");
+    let found = ljos::build::Installed::find(modules.as_bytes());
+    assert!(found.is_some(), "{modules}");
+}
+
+#[test]
+fn an_update_reaching_a_type_the_program_left_out_is_refused_and_not_written() {
+    let (dir, out) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    let update = tempfile::tempdir().unwrap();
+    program_and_update(dir.path(), update.path());
+    let shaken = Options::new().without_sources().with_shake(Shake::Types);
+    built(shaken, dir.path(), out.path()).unwrap();
+    let kept = kept_beside(out.path());
+    let pack = out.path().join("update.pack");
+
+    let refused =
+        Options::for_installed(&kept).write_update(&[update.path()], |_| {}, &kept, &pack);
+
+    let Err(BuildError::Refused(missing)) = refused else {
+        panic!("an update reaching a Shape was made for a program without one: {refused:?}");
+    };
+    assert!(
+        missing.types["QtQuick.Shapes"].contains("Shape"),
+        "{missing:?}"
+    );
+    assert!(
+        missing.to_string().contains("QtQuick.Shapes.Shape"),
+        "{missing}"
+    );
+    assert!(!pack.exists());
+}
+
+#[test]
+fn an_update_that_fits_carries_what_it_reaches_and_the_program_takes_it() {
+    let (dir, out) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    let update = tempfile::tempdir().unwrap();
+    // The update draws with what the program kept, and nothing else.
+    write(
+        dir.path(),
+        "Main.qml",
+        "import QtQuick\nItem { Text { text: \"first\" } }\n",
+    );
+    write(
+        update.path(),
+        "Main.qml",
+        "import QtQuick\nItem { Text { text: \"second\" } }\n",
+    );
+    let shaken = Options::new().without_sources().with_shake(Shake::Types);
+    built(shaken, dir.path(), out.path()).unwrap();
+    let kept = kept_beside(out.path());
+    let pack = out.path().join("update.pack");
+
+    let wants = Options::for_installed(&kept)
+        .write_update(&[update.path()], |_| {}, &kept, &pack)
+        .unwrap();
+
+    assert!(wants.types["QtQuick"].contains("Text"), "{wants:?}");
+    let taken = ljos::update::check(&kept, &std::fs::read(&pack).unwrap()).unwrap();
+    assert!(taken.keys().any(|key| key == "Main"));
+}
+
+#[test]
+fn a_program_that_does_not_shake_takes_an_update_reaching_anything() {
+    let (dir, out) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    let update = tempfile::tempdir().unwrap();
+    program_and_update(dir.path(), update.path());
+    built(Options::new().without_sources(), dir.path(), out.path()).unwrap();
+    let kept = kept_beside(out.path());
+    assert!(!kept.is_shaken());
+    assert!(kept.left_out.is_empty() && kept.style_files.is_none() && kept.needs.is_none());
+    let pack = out.path().join("update.pack");
+
+    Options::for_installed(&kept)
+        .write_update(&[update.path()], |_| {}, &kept, &pack)
+        .unwrap();
+
+    ljos::update::check(&kept, &std::fs::read(&pack).unwrap()).unwrap();
+}
+
+#[test]
+fn an_update_carries_the_kinds_of_files_its_program_was_built_to_carry() {
+    let (dir, out) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    let update = tempfile::tempdir().unwrap();
+    write(dir.path(), "Main.qml", "import QtQuick\nItem { }\n");
+    write(update.path(), "Main.qml", "import QtQuick\nItem { }\n");
+    write(update.path(), "rows.csv", "a,b\n");
+    write(update.path(), "dot.png", "not a picture");
+    let options = Options::new().without_sources().with_files(["csv"]);
+    built(options, dir.path(), out.path()).unwrap();
+    let kept = kept_beside(out.path());
+    assert_eq!(kept.files, Some(vec!["csv".to_owned()]));
+    let pack = out.path().join("update.pack");
+
+    Options::for_installed(&kept)
+        .write_update(&[update.path()], |_| {}, &kept, &pack)
+        .unwrap();
+
+    let source = ljos::MapSource::from_pack(&std::fs::read(&pack).unwrap()).unwrap();
+    // Beside the program's files, every update carries what it reaches.
+    let carried: Vec<&str> = source.resources().map(|(key, _)| key).collect();
+    assert_eq!(carried, [ljos::update::WANTS, "rows.csv"]);
+}
+
+#[test]
+fn a_kept_set_names_no_kinds_of_files_for_a_build_that_carries_the_defaults() {
+    let (dir, out) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    write(dir.path(), "Main.qml", "import QtQuick\nItem { }\n");
+    built(Options::new().without_sources(), dir.path(), out.path()).unwrap();
+    assert_eq!(kept_beside(out.path()).files, None);
+}
+
 #[test]
 fn a_pack_reached_by_a_build_that_does_not_shake_keeps_the_descriptions_as_its_build_does() {
     let (dir, out) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());

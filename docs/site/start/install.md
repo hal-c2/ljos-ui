@@ -74,6 +74,9 @@ Commands:
   shaders  Compile the GLSL 440 shaders of `ShaderEffect`s to `.ljsh` files beside them, for an
            application that compiles none at run time: `--check` says which are missing or out of
            date
+  update   Make an update of an installed program's QML: compile a directory into a pack for the
+           program (`--for` its binary or the `kept.json` its build wrote) and say whether it takes
+           it. Exits with 2, writing nothing, when the update reaches what a shaken program left out
   bench    Measure QML applications on Ljós and on Qt inside a limit on memory and CPU (a systemd
            scope); writes `report.json` and `report.md`. Exits with 2 when an application was not
            inside the limit asked for

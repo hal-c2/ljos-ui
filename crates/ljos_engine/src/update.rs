@@ -1,0 +1,702 @@
+//! What a shaken program was built with, and what an update of its QML
+//! needs of it (docs/research/14-tree-shaking.md §7, S9).
+//!
+//! A shaken program links only the types, style files and dependencies
+//! its QML reached when it was built. An update shipped to it later (a
+//! new pack of compiled QML for the program already installed) may reach
+//! more, which the program does not have: it would fail where it got
+//! there. So the build writes what it kept into the program
+//! ([`Installed`]), the tool that makes an update writes what the update
+//! reaches into its pack ([`Wants`]), and the program checks the one
+//! against the other before it runs the update ([`check`]). One that does
+//! not fit is refused with what is missing ([`Missing`]), and the program
+//! goes on with the pack it was built with. A program that does not shake
+//! keeps everything, so it takes any update built for it.
+//!
+//! What an update carries in its own pack is not checked: its pictures,
+//! fonts and catalogues travel in it, built with the program's own
+//! choices (its locales, the fonts it cuts), as do its component files.
+
+use std::collections::{BTreeMap, BTreeSet};
+use std::fmt;
+
+use serde::{Deserialize, Serialize};
+
+use crate::loader::{MapSource, PACK_VERSION};
+
+/// The version of the compiled form a program reads: a pack of another
+/// is refused before it is read.
+pub const IR: u32 = ljos_ir::IR_VERSION;
+
+/// The layout of the pack a program reads ([`PACK_VERSION`]): an update
+/// of another is one it cannot read at all.
+pub const PACK: u32 = PACK_VERSION;
+
+/// The release of Ljós this is: an update made by another may name the
+/// toolkit's modules, style files and dependencies otherwise, with no
+/// change to the compiled form, so a refusal says when the two differ.
+pub const RELEASE: &str = env!("CARGO_PKG_VERSION");
+
+/// Where an update's pack carries what it reaches: an address no QML
+/// file loads, as the pack's files are found by their paths.
+pub const WANTS: &str = "qrc:/ljos/update.json";
+
+/// The file a build writes beside its pack with what the program kept,
+/// for the tool that makes an update when the program is not at hand.
+pub const KEPT_FILE: &str = "kept.json";
+
+/// The format of [`Installed`] and [`Wants`] this version writes.
+const FORMAT: u32 = 1;
+
+/// What starts the kept set in a program's bytes, then its length in
+/// eight digits, a colon and the JSON. Made at run time, so that the
+/// program that looks for it does not find its own text.
+fn mark() -> String {
+    ["LJOS-", "KEPT/1:"].concat()
+}
+
+/// What a program was built with: what it kept of the toolkit's modules,
+/// and the choices of its build an update is built with too. A build
+/// writes it into the program (`modules.rs`'s `KEPT`) and beside its pack
+/// ([`KEPT_FILE`]).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Installed {
+    pub format: u32,
+    /// The version of the compiled form the program reads ([`IR`]).
+    pub ir: u32,
+    /// The layout of the pack the program reads ([`PACK`]).
+    pub pack: u32,
+    /// The release of Ljós the program was built with ([`RELEASE`]).
+    /// Empty in a kept set written before it was recorded.
+    #[serde(default)]
+    pub ljos: String,
+    /// How the build shook: `none`, `modules` or `types`.
+    pub shake: String,
+    /// Whether its pack carries the sources a user's file is compiled
+    /// against: a program its users change.
+    pub sources: bool,
+    /// The key of the component it makes as its root.
+    pub root: String,
+    /// The patterns of the files and types it keeps whatever reaches them
+    /// (`--keep`).
+    pub keep: Vec<String>,
+    /// The styles it keeps whatever its QML was compiled for.
+    pub keep_styles: Vec<String>,
+    /// The locales whose catalogues it carries, or none for every one.
+    pub locales: Option<BTreeSet<String>>,
+    /// The patterns of the fonts it cuts to the characters it writes out.
+    pub subset_fonts: Vec<String>,
+    /// The kinds of files under its QML's directories its pack carries,
+    /// by extension, or none for the kinds a build carries unless told
+    /// otherwise.
+    pub files: Option<Vec<String>>,
+    /// Whether its pack drops the files' descriptions, or none for the
+    /// build's own choice.
+    pub strip_docs: Option<bool>,
+    /// Every module the program has, a type of it kept or not: a module
+    /// it does not name is one whose crate it was built without.
+    pub modules: BTreeSet<String>,
+    /// By module, the types it left out.
+    pub left_out: BTreeMap<String, BTreeSet<String>>,
+    /// The style files it carries (`QtQuick/Controls/Basic/Button.qml`),
+    /// or none when it carries every one.
+    pub style_files: Option<BTreeSet<String>>,
+    /// The dependencies of the runtime it links, as `ljos`'s features
+    /// name them (`network`), or none when its build did not say: then
+    /// none is checked.
+    pub needs: Option<BTreeSet<String>>,
+}
+
+impl Default for Installed {
+    fn default() -> Self {
+        Self {
+            format: FORMAT,
+            ir: IR,
+            pack: PACK,
+            ljos: RELEASE.to_owned(),
+            shake: "none".to_owned(),
+            sources: false,
+            root: "Main".to_owned(),
+            keep: Vec::new(),
+            keep_styles: Vec::new(),
+            locales: None,
+            subset_fonts: Vec::new(),
+            files: None,
+            strip_docs: None,
+            modules: BTreeSet::new(),
+            left_out: BTreeMap::new(),
+            style_files: None,
+            needs: None,
+        }
+    }
+}
+
+/// What an update's pack reaches of the program it is for: what its
+/// tool wrote into it at [`WANTS`].
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Wants {
+    pub format: u32,
+    /// The version of the compiled form its files are in.
+    pub ir: u32,
+    /// The layout of its pack ([`PACK`]).
+    pub pack: u32,
+    /// The release of Ljós that made it ([`RELEASE`]). Empty in wants
+    /// written before it was recorded.
+    #[serde(default)]
+    pub ljos: String,
+    /// Whether it carries the sources a user's file is compiled against.
+    pub sources: bool,
+    /// By module, the types of the toolkit its QML names.
+    pub types: BTreeMap<String, BTreeSet<String>>,
+    /// The style files its controls are drawn with.
+    pub style_files: BTreeSet<String>,
+    /// The dependencies of the runtime it needs, as `ljos`'s features name
+    /// them.
+    pub needs: BTreeSet<String>,
+}
+
+impl Default for Wants {
+    fn default() -> Self {
+        Self {
+            format: FORMAT,
+            ir: IR,
+            pack: PACK,
+            ljos: RELEASE.to_owned(),
+            sources: false,
+            types: BTreeMap::new(),
+            style_files: BTreeSet::new(),
+            needs: BTreeSet::new(),
+        }
+    }
+}
+
+/// A kept set or an update's wants that could not be read.
+#[derive(Debug, thiserror::Error)]
+#[non_exhaustive]
+pub enum ReadError {
+    /// The text is not one this version reads.
+    #[error("not a kept set this version of Ljós reads: {0}")]
+    Json(#[from] serde_json::Error),
+    /// The program's bytes hold no kept set: a build that did not write
+    /// one, or one whose program does not name `KEPT`.
+    #[error(
+        "it carries no kept set: build it with this version of Ljós, or give the {KEPT_FILE} its build wrote"
+    )]
+    Unmarked,
+}
+
+impl Installed {
+    /// Whether the program shook: one that did not keeps every type,
+    /// style file and dependency.
+    pub fn is_shaken(&self) -> bool {
+        self.shake != "none"
+    }
+
+    pub fn to_json(&self) -> String {
+        // Of strings, sets and maps alone, which always serialise.
+        serde_json::to_string_pretty(self).unwrap_or_default()
+    }
+
+    /// From [`to_json`](Self::to_json)'s text, or from a program's
+    /// [`to_embedded`](Self::to_embedded) form.
+    pub fn from_json(text: &str) -> Result<Self, ReadError> {
+        match Self::find(text.as_bytes()) {
+            Some(found) => found,
+            None => Ok(serde_json::from_str(text)?),
+        }
+    }
+
+    /// As a program carries it in its bytes: a mark, the length, then the
+    /// JSON, so that [`find`](Self::find) reads it out of the program.
+    pub fn to_embedded(&self) -> String {
+        let json = serde_json::to_string(self).unwrap_or_default();
+        format!("{}{:08}:{json}", mark(), json.len())
+    }
+
+    /// The kept set a program's bytes (or a file holding its
+    /// [`to_embedded`](Self::to_embedded) form) carry, or none when they
+    /// carry none. Each place the mark is found is read until one is a
+    /// kept set.
+    pub fn find(bytes: &[u8]) -> Option<Result<Self, ReadError>> {
+        let mark = mark();
+        let mark = mark.as_bytes();
+        let mut first_error = None;
+        let mut at = 0;
+        while let Some(found) = find_bytes(&bytes[at..], mark) {
+            let start = at + found + mark.len();
+            at = start;
+            let Some(len) = bytes
+                .get(start..start + 8)
+                .and_then(|digits| std::str::from_utf8(digits).ok())
+                .and_then(|digits| digits.parse::<usize>().ok())
+            else {
+                continue;
+            };
+            let Some(json) = bytes.get(start + 9..start + 9 + len) else {
+                continue;
+            };
+            match serde_json::from_slice::<Installed>(json) {
+                Ok(installed) => return Some(Ok(installed)),
+                Err(e) => {
+                    first_error.get_or_insert(e);
+                }
+            }
+        }
+        first_error.map(|e| Err(ReadError::Json(e)))
+    }
+
+    /// Whether the program takes an update that reaches `wants`: nothing,
+    /// or what it is missing. A program that did not shake has every
+    /// type, style file and dependency of the modules it was built with.
+    /// What is missing comes boxed: it names every module, type, file and
+    /// dependency, and an `Ok` should not carry its size.
+    pub fn takes(&self, wants: &Wants) -> Result<(), Box<Missing>> {
+        let mut missing = Missing::default();
+        if wants.ir != self.ir {
+            missing.ir = Some((wants.ir, self.ir));
+        }
+        if wants.pack != self.pack {
+            missing.pack = Some((wants.pack, self.pack));
+        }
+        if self.sources && !wants.sources {
+            missing.sources = true;
+        }
+        for (module, names) in &wants.types {
+            if !self.modules.contains(module) {
+                missing.modules.insert(module.clone(), names.clone());
+                continue;
+            }
+            let Some(left_out) = self.left_out.get(module) else {
+                continue;
+            };
+            let names: BTreeSet<String> = names.intersection(left_out).cloned().collect();
+            if !names.is_empty() {
+                missing.types.insert(module.clone(), names);
+            }
+        }
+        if let Some(carried) = &self.style_files {
+            missing.style_files = wants.style_files.difference(carried).cloned().collect();
+        }
+        if let Some(linked) = &self.needs {
+            missing.needs = wants.needs.difference(linked).cloned().collect();
+        }
+        if missing.is_empty() {
+            Ok(())
+        } else {
+            // Not a refusal of its own: a release says nothing of what a
+            // program has. It says why the rest may be missing.
+            if !wants.ljos.is_empty() && !self.ljos.is_empty() && wants.ljos != self.ljos {
+                missing.releases = Some((wants.ljos.clone(), self.ljos.clone()));
+            }
+            Err(Box::new(missing))
+        }
+    }
+}
+
+impl Wants {
+    pub fn to_json(&self) -> String {
+        serde_json::to_string_pretty(self).unwrap_or_default()
+    }
+
+    pub fn from_json(text: &str) -> Result<Self, ReadError> {
+        Ok(serde_json::from_str(text)?)
+    }
+
+    /// What the pack `source` says it reaches, or none when it says
+    /// nothing: a pack its tool did not make as an update.
+    pub fn of(source: &MapSource) -> Option<Result<Self, ReadError>> {
+        let bytes = source.resource(WANTS)?;
+        Some(serde_json::from_slice::<Wants>(bytes).map_err(ReadError::Json))
+    }
+
+    /// Puts this into `source`, where [`of`](Self::of) reads it.
+    pub fn put(&self, source: &mut MapSource) {
+        source.insert_resource(WANTS, self.to_json().into_bytes());
+    }
+}
+
+/// What a program lacks of what an update reaches: the update is refused,
+/// and the program runs the pack it has.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Missing {
+    /// The update's compiled form and the program's, when they differ.
+    pub ir: Option<(u32, u32)>,
+    /// The update's pack layout and the program's, when they differ.
+    pub pack: Option<(u32, u32)>,
+    /// The releases of Ljós that made the update and built the program,
+    /// when they differ. Never missing on its own: it is said beside what
+    /// is, as a likely reason for it.
+    pub releases: Option<(String, String)>,
+    /// The program compiles its users' files against the sources its pack
+    /// carries, and the update carries none.
+    pub sources: bool,
+    /// By module, what the update names of a module the program was built
+    /// without.
+    pub modules: BTreeMap<String, BTreeSet<String>>,
+    /// By module, the types the update names that the program left out.
+    pub types: BTreeMap<String, BTreeSet<String>>,
+    /// The style files the update's controls are drawn with that the
+    /// program does not carry.
+    pub style_files: BTreeSet<String>,
+    /// The dependencies the update needs that the program is built
+    /// without, as `ljos`'s features name them.
+    pub needs: BTreeSet<String>,
+}
+
+impl Missing {
+    pub fn is_empty(&self) -> bool {
+        self.ir.is_none()
+            && self.pack.is_none()
+            && !self.sources
+            && self.modules.is_empty()
+            && self.types.is_empty()
+            && self.style_files.is_empty()
+            && self.needs.is_empty()
+    }
+
+    /// What the program would be built with to take the update, as the
+    /// bundle takes it: `--keep QtQuick.Canvas --with network`.
+    pub fn flags(&self) -> String {
+        let mut flags: Vec<String> = Vec::new();
+        for (module, names) in &self.types {
+            flags.extend(names.iter().map(|name| format!("--keep {module}.{name}")));
+        }
+        flags.extend(self.style_files.iter().map(|file| format!("--keep {file}")));
+        if !self.needs.is_empty() {
+            let needs: Vec<&str> = self.needs.iter().map(String::as_str).collect();
+            flags.push(format!("--with {}", needs.join(",")));
+        }
+        flags.join(" ")
+    }
+}
+
+impl fmt::Display for Missing {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let built_with = |f: &mut fmt::Formatter<'_>| match &self.releases {
+            Some((update, program)) => write!(
+                f,
+                " (the update was made by Ljós {update}, the program built with Ljós {program})"
+            ),
+            None => Ok(()),
+        };
+        if let Some((update, program)) = self.ir {
+            write!(
+                f,
+                "the update is compiled for version {update} of Ljós's compiled QML, and this program reads version {program}: build the update with the Ljós the program was built with"
+            )?;
+            return built_with(f);
+        }
+        if let Some((update, program)) = self.pack {
+            write!(
+                f,
+                "the update is a pack of layout {update}, and this program reads layout {program}: build the update with the Ljós the program was built with"
+            )?;
+            return built_with(f);
+        }
+        let mut what: Vec<String> = Vec::new();
+        for (module, names) in &self.modules {
+            let names: Vec<&str> = names.iter().map(String::as_str).collect();
+            what.push(format!(
+                "the module {module} ({}), which it was built without",
+                names.join(", ")
+            ));
+        }
+        for (module, names) in &self.types {
+            what.extend(names.iter().map(|name| format!("{module}.{name}")));
+        }
+        what.extend(
+            self.style_files
+                .iter()
+                .map(|file| format!("the style file {file}")),
+        );
+        what.extend(
+            self.needs
+                .iter()
+                .map(|need| format!("the dependency {need}")),
+        );
+        if !what.is_empty() {
+            write!(
+                f,
+                "the update reaches what this program was built without: {}",
+                what.join(", ")
+            )?;
+            let flags = self.flags();
+            if self.modules.is_empty() && !flags.is_empty() {
+                write!(f, "; build the program again keeping them ({flags})")?;
+            } else {
+                f.write_str("; build the program again from the update's QML")?;
+            }
+        }
+        if self.sources {
+            if !what.is_empty() {
+                f.write_str("; and ")?;
+            }
+            f.write_str(
+                "the update carries no sources, which this program compiles its users' files against: make it for this program",
+            )?;
+        }
+        built_with(f)
+    }
+}
+
+impl std::error::Error for Missing {}
+
+/// Why a program does not run an update's pack.
+#[derive(Debug, thiserror::Error)]
+#[non_exhaustive]
+pub enum Refused {
+    /// The program's kept set could not be read.
+    #[error("the program's kept set cannot be read: {0}")]
+    Installed(ReadError),
+    /// The pack could not be read.
+    #[error("the update cannot be read: {0}")]
+    Unreadable(String),
+    /// The pack does not say what it reaches, and the program shook: it
+    /// cannot tell whether it has it.
+    #[error(
+        "the update does not say what it reaches, so this shaken program cannot tell whether it has it: make it with `ljos update` for this program"
+    )]
+    Unsaid,
+    /// What the pack says it reaches could not be read.
+    #[error("what the update reaches cannot be read: {0}")]
+    Wants(ReadError),
+    /// The program lacks what the pack reaches.
+    #[error(transparent)]
+    Missing(#[from] Box<Missing>),
+}
+
+/// The files of the update `pack` when the program `installed` describes
+/// takes it, or why it does not. A program that did not shake takes a
+/// pack that says nothing of what it reaches: it has every type.
+pub fn check(installed: &Installed, pack: &[u8]) -> Result<MapSource, Refused> {
+    let source = MapSource::from_pack(pack).map_err(|e| Refused::Unreadable(e.to_string()))?;
+    match Wants::of(&source) {
+        Some(Ok(wants)) => installed.takes(&wants)?,
+        Some(Err(e)) => return Err(Refused::Wants(e)),
+        None if installed.is_shaken() => return Err(Refused::Unsaid),
+        None => {
+            // Not said, so read from the pack itself: a program whose
+            // users' files compile against its sources needs them.
+            let wants = Wants {
+                sources: source.trailer().is_some(),
+                ..Wants::default()
+            };
+            installed.takes(&wants)?;
+        }
+    }
+    Ok(source)
+}
+
+fn find_bytes(haystack: &[u8], needle: &[u8]) -> Option<usize> {
+    if needle.is_empty() || haystack.len() < needle.len() {
+        return None;
+    }
+    haystack
+        .windows(needle.len())
+        .position(|window| window == needle)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn set(items: &[&str]) -> BTreeSet<String> {
+        items.iter().map(|&item| item.to_owned()).collect()
+    }
+
+    fn shaken() -> Installed {
+        Installed {
+            shake: "types".to_owned(),
+            modules: set(&["QtQuick", "QtQuick.Shapes", "QtQuick.Controls"]),
+            left_out: [
+                ("QtQuick".to_owned(), set(&["Canvas"])),
+                ("QtQuick.Shapes".to_owned(), set(&["Shape", "ShapePath"])),
+            ]
+            .into_iter()
+            .collect(),
+            style_files: Some(set(&["QtQuick/Controls/Basic/Button.qml"])),
+            needs: Some(set(&["regex"])),
+            ..Installed::default()
+        }
+    }
+
+    fn wanting(types: &[(&str, &[&str])]) -> Wants {
+        Wants {
+            types: types
+                .iter()
+                .map(|(module, names)| ((*module).to_owned(), set(names)))
+                .collect(),
+            ..Wants::default()
+        }
+    }
+
+    #[test]
+    fn an_update_of_what_the_program_kept_fits() {
+        let mut wants = wanting(&[("QtQuick", &["Item", "Rectangle"])]);
+        wants.style_files = set(&["QtQuick/Controls/Basic/Button.qml"]);
+        wants.needs = set(&["regex"]);
+        assert_eq!(shaken().takes(&wants), Ok(()));
+    }
+
+    #[test]
+    fn an_update_reaching_what_was_left_out_is_refused_naming_it() {
+        let mut wants = wanting(&[("QtQuick", &["Item"]), ("QtQuick.Shapes", &["Shape"])]);
+        wants.style_files = set(&["QtQuick/Controls/Basic/Slider.qml"]);
+        wants.needs = set(&["network"]);
+        let missing = shaken().takes(&wants).unwrap_err();
+        assert_eq!(missing.types["QtQuick.Shapes"], set(&["Shape"]));
+        let text = missing.to_string();
+        assert!(text.contains("QtQuick.Shapes.Shape"), "{text}");
+        assert!(
+            text.contains("the style file QtQuick/Controls/Basic/Slider.qml"),
+            "{text}"
+        );
+        assert!(text.contains("the dependency network"), "{text}");
+        assert!(
+            text.contains(
+                "--keep QtQuick.Shapes.Shape --keep QtQuick/Controls/Basic/Slider.qml --with network"
+            ),
+            "{text}"
+        );
+    }
+
+    #[test]
+    fn a_module_the_program_was_built_without_is_named() {
+        let wants = wanting(&[("QtQuick3D", &["View3D"])]);
+        let text = shaken().takes(&wants).unwrap_err().to_string();
+        assert!(
+            text.contains("the module QtQuick3D (View3D), which it was built without"),
+            "{text}"
+        );
+    }
+
+    #[test]
+    fn a_program_that_did_not_shake_takes_any_update_of_its_modules() {
+        let installed = Installed {
+            modules: set(&["QtQuick", "QtQuick.Shapes"]),
+            ..Installed::default()
+        };
+        let mut wants = wanting(&[("QtQuick", &["Canvas"]), ("QtQuick.Shapes", &["Shape"])]);
+        wants.style_files = set(&["QtQuick/Controls/Material/Slider.qml"]);
+        wants.needs = set(&["network", "markdown"]);
+        assert_eq!(installed.takes(&wants), Ok(()));
+    }
+
+    #[test]
+    fn another_compiled_form_is_refused() {
+        let wants = Wants {
+            ir: IR + 1,
+            ..Wants::default()
+        };
+        let text = shaken().takes(&wants).unwrap_err().to_string();
+        assert!(text.contains(&format!("version {}", IR + 1)), "{text}");
+    }
+
+    #[test]
+    fn another_pack_layout_is_refused() {
+        let wants = Wants {
+            pack: PACK + 1,
+            ..Wants::default()
+        };
+        let missing = shaken().takes(&wants).unwrap_err();
+        assert_eq!(missing.pack, Some((PACK + 1, PACK)));
+        let text = missing.to_string();
+        assert!(text.contains(&format!("layout {}", PACK + 1)), "{text}");
+        // And the program refuses its bytes before it reads its wants.
+        let mut pack = MapSource::new().to_pack().unwrap();
+        pack[8..12].copy_from_slice(&(PACK_VERSION + 1).to_le_bytes());
+        let refused = check(&Installed::default(), &pack).unwrap_err();
+        assert!(matches!(refused, Refused::Unreadable(_)), "{refused}");
+        assert!(refused.to_string().contains("rebuild"), "{refused}");
+    }
+
+    #[test]
+    fn another_release_is_named_beside_what_is_missing_and_alone_refuses_nothing() {
+        let older = Installed {
+            ljos: "0.1.0".to_owned(),
+            ..shaken()
+        };
+        let newer = Wants {
+            ljos: "0.2.0".to_owned(),
+            ..wanting(&[("QtQuick.Shapes", &["Shape"])])
+        };
+        let text = older.takes(&newer).unwrap_err().to_string();
+        assert!(
+            text.contains("(the update was made by Ljós 0.2.0, the program built with Ljós 0.1.0)"),
+            "{text}"
+        );
+        let fits = Wants {
+            ljos: "0.2.0".to_owned(),
+            ..wanting(&[("QtQuick", &["Item"])])
+        };
+        assert_eq!(older.takes(&fits), Ok(()));
+        // A kept set from before the release was recorded reads as none.
+        let mut json: serde_json::Value = serde_json::from_str(&older.to_json()).unwrap();
+        json.as_object_mut().unwrap().remove("ljos");
+        let unsaid = Installed::from_json(&json.to_string()).unwrap();
+        assert_eq!(unsaid.ljos, "");
+        assert!(
+            !unsaid
+                .takes(&newer)
+                .unwrap_err()
+                .to_string()
+                .contains("made by")
+        );
+    }
+
+    #[test]
+    fn a_program_its_users_change_needs_the_sources() {
+        let installed = Installed {
+            sources: true,
+            ..Installed::default()
+        };
+        let missing = installed.takes(&Wants::default()).unwrap_err();
+        assert!(missing.sources);
+        let with = Wants {
+            sources: true,
+            ..Wants::default()
+        };
+        assert_eq!(installed.takes(&with), Ok(()));
+    }
+
+    #[test]
+    fn the_kept_set_is_found_in_a_programs_bytes() {
+        let installed = shaken();
+        let mut program = b"\x7fELF...LJOS-KEPT/1:garbage...".to_vec();
+        program.extend_from_slice(installed.to_embedded().as_bytes());
+        program.extend_from_slice(b"\0more code");
+        assert_eq!(Installed::find(&program).unwrap().unwrap(), installed);
+        assert!(Installed::find(b"no mark here").is_none());
+        // The file a build writes beside its pack, and the embedded form.
+        assert_eq!(
+            Installed::from_json(&installed.to_json()).unwrap(),
+            installed
+        );
+        assert_eq!(
+            Installed::from_json(&installed.to_embedded()).unwrap(),
+            installed
+        );
+    }
+
+    #[test]
+    fn an_update_carries_what_it_reaches_and_is_checked() {
+        let mut source = MapSource::new();
+        let wants = wanting(&[("QtQuick.Shapes", &["Shape"])]);
+        wants.put(&mut source);
+        let pack = source.to_pack().unwrap();
+        let refused = check(&shaken(), &pack).unwrap_err();
+        assert!(matches!(refused, Refused::Missing(_)), "{refused}");
+        let every = Installed {
+            modules: set(&["QtQuick.Shapes"]),
+            ..Installed::default()
+        };
+        let taken = check(&every, &pack).unwrap();
+        assert_eq!(Wants::of(&taken).unwrap().unwrap(), wants);
+        // A plain pack says nothing: a shaken program cannot tell.
+        let plain = MapSource::new().to_pack().unwrap();
+        assert!(matches!(check(&shaken(), &plain), Err(Refused::Unsaid)));
+        assert!(check(&every, &plain).is_ok());
+    }
+}

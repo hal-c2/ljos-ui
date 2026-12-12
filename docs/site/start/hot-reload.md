@@ -146,21 +146,19 @@ Item {
 
 The parser and hot-reload watcher live behind the `dev` feature of `ljos_shell`; a release shell built without `dev` links no parser at all.
 
-For shipped applications, Ljós uses a content-addressed production bundle containing the compiled intermediate representation (IR), JavaScript source, optional `rquickjs` bytecode cache and assets.
+For shipped applications, `mise run bundle DIR` compiles the QML into a pack the program carries and, by default, shakes the program: it keeps only the types, style files and dependencies the QML reaches. The program carries what it kept, and its build writes the same as `kept.json` beside the pack.
 
-Each bundle carries a `BundleManifest` with:
+An update of a shaken program's QML must reach only what the program kept. Make it for the program, and ask whether it fits before you ship it:
 
-- `native_api`: a semantic version requirement on the exported Rust-to-UI surface;
-- `qjs_bc_version`: the `rquickjs` bytecode format version;
-- `min_app_version`: the minimum host application version;
-- a BLAKE3 hash for every file in the archive;
-- an `ed25519` cryptographic signature.
+```sh
+ljos update new-qml --for ./my-app --out my-app.update
+# fits ./my-app (shaken as types): reaches QtQuick
+# wrote my-app.update (…)
+```
 
-When loading a bundle, the loader verifies the `ed25519` signature first, then checks `native_api` and `qjs_bc_version`. If the bytecode version does not match the host, Ljós compiles the JavaScript from the bundled source.
+`--for` takes the installed program's binary or its `kept.json`; `mise run bundle new-qml --update-for ./my-app` does the same. An update that reaches a type, style file or dependency the program was built without prints `does not fit`, names what is missing and the `--keep` (of a type or a style file) or `--with` that would keep it, exits with status 2 and writes nothing. The program checks again before it runs an update (`ljos::App::update`, `packed-app --update FILE`): it refuses one that does not fit with an error naming what is missing, and keeps running the pack it was built with. A program its users may change, built with the compiler or with `--shake none`, keeps everything and takes any update. An update made by another release of Ljós, whose pack or compiled QML the program does not read, is refused, and the refusal names both releases.
 
-Updated bundles deploy into A/B slots with a trial mode: a new bundle is promoted only after the first frame renders, the server connects and 30 seconds pass with no supervisor escalation. If the trial crashes, the next launch rolls back to the previous slot automatically. Because bundles contain only interpreted IR, JavaScript and assets—never native machine code—they stay within Apple App Store and Google Play rules for interpreted updates.
-
-<!-- check: verify whether there is a CLI subcommand (such as `ljos bundle`) to build or sign a production bundle, as `ljos --help` in the bundle does not list one -->
+The planned production bundle adds a signed manifest (an `ed25519` signature, a BLAKE3 hash per file, the `rquickjs` bytecode version) and A/B slots that promote a new bundle only after a healthy start. These are not built yet. Bundles contain only compiled QML, JavaScript and assets, never native machine code, so they stay within Apple App Store and Google Play rules for interpreted updates.
 
 ## See also
 

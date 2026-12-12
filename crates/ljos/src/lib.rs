@@ -370,6 +370,10 @@ pub use ljos_engine::log_to_stderr;
 #[doc(hidden)]
 #[cfg(not(target_arch = "wasm32"))]
 pub use ljos_engine::module;
+/// What a shaken program was built with, and whether an update of its QML
+/// fits it ([`App::update`], `ljos update`).
+#[cfg(not(target_arch = "wasm32"))]
+pub use ljos_engine::update;
 #[cfg(not(target_arch = "wasm32"))]
 pub use ljos_engine::{ComponentSource, Engine, MapSource, ObjectId, ReloadError};
 /// The headers the shared runtime and its module libraries export for
