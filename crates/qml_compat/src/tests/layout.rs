@@ -270,6 +270,10 @@ fn where_a_grid_layout_or_stack_layout_disagrees_the_file_is_kept() {
             "`uniformCellWidths`",
         ),
         (
+            "Item { GridLayout { property bool spread; width: 100; Item { implicitWidth: 10 } } }",
+            "declares a `spread` of its own",
+        ),
+        (
             "RowLayout { Item { Layout.fillWidth: true } StackLayout { } }",
             "grows only where a child of it fills and is bounded by its children",
         ),
