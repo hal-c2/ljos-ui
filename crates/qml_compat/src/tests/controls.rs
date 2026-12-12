@@ -474,9 +474,9 @@ fn what_ljos_s_universal_lacks_keeps_the_file() {
 fn universal_s_colours_are_read_as_written() {
     assert_eq!(
         lowered(
-            "import QtQuick\nimport QtQuick.Controls.Universal\nPane { id: p; Label { color: Universal.baseHighColor }; Label { color: p.Universal.altHighColor } }\n"
+            "import QtQuick\nimport QtQuick.Controls.Universal\nPane {\n  id: p\n  Label { color: Universal.baseHighColor }\n  Label { color: p.Universal.altHighColor }\n}\n"
         ),
-        "pragma Scripts: JavaScript; import Ljos.Ui\nimport Ljos.Controls.Universal\nPane { id: p; Label { color: Universal.baseHighColor }; Label { color: p.Universal.altHighColor } }\n"
+        "pragma Scripts: JavaScript; import Ljos.Ui\nimport Ljos.Controls.Universal\nPane {\n  id: p\n  Label { color: Universal.baseHighColor }\n  Label { color: p.Universal.altHighColor }\n}\n"
     );
 }
 
