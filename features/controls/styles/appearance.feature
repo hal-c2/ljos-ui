@@ -366,3 +366,79 @@ Feature: An item's appearance
         | Windows |
         | iOS     |
         | macOS   |
+
+  # Basic and Fusion draw with `palette`: an item that sets a member of
+  # Appearance gives the controls in it the look's colours for its light
+  # or dark and its accent, and its ground and the colour on it are the
+  # palette's window and windowText (DECISION: the palette has no colours
+  # of more contrast, so `highContrast` changes nothing in these looks;
+  # a palette a control or an item above it sets is still the author's,
+  # and wins).
+  Rule: The looks that draw with a palette draw an item's appearance
+
+    Scenario Outline: A dark pane in a light window draws its <module> label as it is drawn in the dark
+      Given the system setting "color scheme" is "light"
+      And the QML:
+        """ljos
+        import Ljos.Ui
+        import Ljos.Controls.<module>
+        Item {
+          id: root
+          objectName: "root"
+          property bool taken: false
+          property color kept
+          onTakenChanged: kept = inside.color
+          property bool same: "" + outside.color === "" + kept
+          Label { id: outside; text: "Ag" }
+          Pane {
+            Appearance.dark: true
+            Label { id: inside; text: "Ag" }
+          }
+        }
+        """
+      When the property "taken" of "root" is set to true
+      Then the property "same" of "root" is false
+      When the system setting "color scheme" changes to "dark"
+      Then the property "same" of "root" is true
+
+      Examples:
+        | module |
+        | Basic  |
+        | Fusion |
+
+    Scenario Outline: The colour on a ground an item sets is its <module> label's
+      Given the QML:
+        """ljos
+        import Ljos.Ui
+        import Ljos.Controls.<module>
+        Item {
+          Label { objectName: "outside"; text: "Ag" }
+          Pane {
+            Appearance.onSurface: "#234567"
+            Pane {
+              Appearance.dark: true
+              Label { objectName: "inside"; text: "Ag" }
+            }
+          }
+        }
+        """
+      Then the property "color" of "inside" is "#234567"
+      And the property "color" of "outside" is not "#234567"
+
+      Examples:
+        | module |
+        | Basic  |
+        | Fusion |
+
+    Scenario: A palette an item sets is the author's, whatever its appearance
+      Given the QML:
+        """ljos
+        import Ljos.Ui
+        import Ljos.Controls.Basic
+        Pane {
+          palette.windowText: "#345678"
+          Appearance.dark: true
+          Label { objectName: "inside"; text: "Ag" }
+        }
+        """
+      Then the property "color" of "inside" is "#345678"
