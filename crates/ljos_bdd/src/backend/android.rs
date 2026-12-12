@@ -799,6 +799,32 @@ const ACCESS_CONNECTS: Duration = Duration::from_secs(15);
 /// nodes: what a step before showed is there after the pass `settle`
 /// waited for, so a node still missing after this is not there.
 const ACCESS_FINDS: Duration = Duration::from_secs(2);
+/// How long the application has to run the pass that applies an action
+/// the service asked of it: the node only queues it.
+const ACCESS_APPLIES: Duration = Duration::from_secs(2);
+
+/// Whether to ask for the node again, after `asked` came at `now`: until
+/// the system connects the service and the application gives it its
+/// tree, for [`ACCESS_CONNECTS`] from `began`; once the service sees the
+/// application's nodes, for [`ACCESS_FINDS`] from then (`found`). A tree
+/// the system hands over late, or in parts, still has that long to show
+/// the node.
+fn asks_again(asked: &Asked, began: Instant, found: &mut Option<Instant>, now: Instant) -> bool {
+    let connecting = now < began + ACCESS_CONNECTS;
+    match asked {
+        Asked::Done => false,
+        Asked::NoService => connecting,
+        Asked::NoNode(seen) if seen.is_empty() => connecting,
+        Asked::NoNode(_) => now < *found.get_or_insert(now) + ACCESS_FINDS,
+    }
+}
+
+/// Whether the secure settings, as read, have the scenarios' assistive
+/// technology `service` on. The system takes a service out of them when
+/// its package is stopped, as a restart (`am start -S`) does.
+fn access_is_on(services: &str, enabled: &str, service: &str) -> bool {
+    enabled.trim() == "1" && services.trim().split(':').any(|s| s == service)
+}
 
 /// The device the scenarios run on, when there is one.
 #[must_use]
@@ -1947,19 +1973,20 @@ impl Assistive for AndroidBackend {
 impl AndroidBackend {
     /// Turns the scenarios' assistive technology on, as the only one,
     /// noting the settings first so they are put back as the scenario ends.
-    /// Once a scenario: putting the settings again could have the system
-    /// connect it again.
+    /// Only while it is off: putting the settings again could have the
+    /// system connect it again. It is off again after the application
+    /// restarts, which stops its package, so what the settings say now is
+    /// read, not what was noted.
     fn turn_access_on(&mut self, phone: &Phone) -> Result<()> {
-        if self
-            .saved
-            .iter()
-            .any(|s| s.key == "enabled_accessibility_services")
-        {
+        let service = format!("{}/{ACCESS_SERVICE}", phone.id);
+        let services = phone.shell("settings get secure enabled_accessibility_services")?;
+        let enabled = phone.shell("settings get secure accessibility_enabled")?;
+        if access_is_on(&services, &enabled, &service) {
             return Ok(());
         }
+        // Noted once a scenario: a restart's settings are this backend's.
         self.save(phone, "secure", "enabled_accessibility_services")?;
         self.save(phone, "secure", "accessibility_enabled")?;
-        let service = format!("{}/{ACCESS_SERVICE}", phone.id);
         phone.shell(&format!(
             "settings put secure enabled_accessibility_services {}",
             quoted(&service)
@@ -1990,16 +2017,27 @@ impl AndroidBackend {
             ask_extras(class, name, action, arguments)
         );
         let began = Instant::now();
-        let until = began + ACCESS_CONNECTS;
+        let mut found = None;
         loop {
-            match asked(&phone.shell(&command)?)? {
-                Asked::Done => return self.settle(),
-                // Until the application gave the system its tree, as a
-                // service first asks for it, the node is not there.
-                Asked::NoService if Instant::now() < until => {}
-                Asked::NoNode(seen)
-                    if Instant::now() < until
-                        && (seen.is_empty() || began.elapsed() < ACCESS_FINDS) => {}
+            // Counted before the node is asked: the pass that applies the
+            // action comes after it, and a rest from before it says nothing
+            // of the action, so `settle` alone could take that one.
+            let turns = self.running()?.turns()?;
+            let answer = asked(&phone.shell(&command)?)?;
+            // Until the application gave the system its tree, as a service
+            // first asks for it, the node is not there.
+            if asks_again(&answer, began, &mut found, Instant::now()) {
+                std::thread::sleep(Duration::from_millis(100));
+                continue;
+            }
+            match answer {
+                Asked::Done => {
+                    // An action that changes nothing may run no pass to
+                    // see; the wait is then only longer.
+                    let until = Instant::now() + ACCESS_APPLIES;
+                    self.running()?.turned_after(turns, until)?;
+                    return self.settle();
+                }
                 Asked::NoService => {
                     return Err(BackendError::Failed(format!(
                         "the system did not connect the scenarios' assistive technology in {ACCESS_CONNECTS:?}"
@@ -2011,7 +2049,6 @@ impl AndroidBackend {
                     )));
                 }
             }
-            std::thread::sleep(Duration::from_millis(100));
         }
     }
 }
@@ -3247,6 +3284,47 @@ mod tests {
             Asked::NoNode("Button:Send, EditText:hello".into())
         );
         assert!(asked("Error: Bad component name").is_err());
+    }
+
+    #[test]
+    fn a_node_is_looked_for_from_when_the_service_first_sees_the_application() {
+        let began = Instant::now();
+        let at = |s: u64| began + Duration::from_secs(s);
+        let seen = || Asked::NoNode("Button:Send".into());
+        let mut found = None;
+        assert!(!asks_again(&Asked::Done, began, &mut found, at(0)));
+        // Connecting, the service has the whole connect window.
+        assert!(asks_again(&Asked::NoService, began, &mut found, at(14)));
+        assert!(asks_again(
+            &Asked::NoNode(String::new()),
+            began,
+            &mut found,
+            at(14)
+        ));
+        assert!(!asks_again(&Asked::NoService, began, &mut found, at(15)));
+        assert_eq!(found, None);
+        // The first nodes it sees come late: the find window starts there,
+        // not where the asking began.
+        assert!(asks_again(&seen(), began, &mut found, at(5)));
+        assert_eq!(found, Some(at(5)));
+        assert!(asks_again(&seen(), began, &mut found, at(6)));
+        assert!(!asks_again(&seen(), began, &mut found, at(7)));
+        // Past the connect window, a tree still has its find window.
+        let mut found = None;
+        assert!(asks_again(&seen(), began, &mut found, at(16)));
+        assert!(!asks_again(&seen(), began, &mut found, at(18)));
+    }
+
+    #[test]
+    fn the_assistive_technology_is_on_only_as_the_settings_now_say() {
+        let ours = "dev.ljos.scenarios/dev.ljos.scenarios.ScenarioAccess";
+        assert!(access_is_on(&format!("{ours}\n"), "1\n", ours));
+        assert!(access_is_on(&format!("other/.Talk:{ours}"), "1", ours));
+        // A restart stops the package, and the system takes it out.
+        assert!(!access_is_on("null", "1", ours));
+        assert!(!access_is_on("", "1", ours));
+        assert!(!access_is_on(ours, "0", ours));
+        assert!(!access_is_on(&format!("{ours}x"), "1", ours));
     }
 
     #[test]
