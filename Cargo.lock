@@ -4622,6 +4622,7 @@ dependencies = [
  "ljos_webrtc",
  "ljos_websockets",
  "ljos_xml",
+ "notify",
  "qml_compat",
  "qt_types",
  "serde_json",

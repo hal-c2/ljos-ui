@@ -1236,6 +1236,8 @@ notify watcher (120 ms debounce, 15 ms once every file written is closed; BLAKE3
   → on any error: keep the old generation live, show the overlay, keep watching
 ```
 
+**As built on Android** (`ljos android run --watch`, `ljos_dev::sources`): the device compiles, not the computer. A development build links the compiler and the user layer already, so the computer sends each saved file as it is, and the application writes it where its user layer reads (its own user directory, else `ljos-dev/` in its files directory, emptied as it starts), which applies it with state kept as any user file is. The computer listens on a loopback port that `adb reverse` gives the phone, and the application connects out to it, so nothing on the phone listens. Any application on the phone can reach a reversed port, so the application speaks first with the token it was started with (the `dev.ljos.SOURCES` extra, debuggable packages only), and the computer sends nothing to a connection that does not show it. DECISION: files over the wire rather than `ReloadPatch`es: the computer cannot compile against the application's native types as the device does, and the patch protocol would need both sides to agree on a generation. A file removed on the computer is removed from the user layer, so the application's own file of that name shows again. The pipeline above, with the computer compiling, stays the design for a device without the compiler.
+
 **Object identity**
 
 `ObjectKey = (ComponentId, [KeySeg])`. Segments are chosen in this order of preference:
@@ -2139,6 +2141,7 @@ Each milestone ends on Gherkin exit criteria, not on lists of features. The spik
 - Memory pressure, `Frozen`/Dehydrate, `Ljos.Persist`, Choreographer, frame-rate hints and thermal limits.
 - The Gradle template and `ljos android run|bundle`.
 - MCP inspector over `adb forward` (`ljos android run --mcp`, `ljos android connect`).
+- Saves applied while the application runs, over `adb reverse` (`ljos android run --watch`, §12.1).
 
 **What the M0 spikes changed** (docs/spikes/01–04):
 - `ljos_shell` drives android-activity directly on Android. winit 0.30 drops GameTextInput's text events, ignores the destroy event (BACK deadlocks) and gives no insets.

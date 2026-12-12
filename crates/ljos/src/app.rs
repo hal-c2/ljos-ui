@@ -951,6 +951,10 @@ impl<M> App<M> {
             user_qml,
             ..
         } = self;
+        // A development build started to follow the developer's saves
+        // writes them where its user layer reads.
+        #[cfg(all(feature = "dev", not(target_arch = "wasm32")))]
+        let user_qml = crate::dev_sources::follow(user_qml);
         // The user's files go over the application's in place of them.
         #[cfg(feature = "user-qml-module")]
         let (source, user_qml) = match user_qml {

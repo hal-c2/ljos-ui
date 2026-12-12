@@ -130,6 +130,30 @@ public class LjosActivity extends GameActivity {
         }
     }
 
+    /** The intent's extra that asks to follow the developer's saves (`ljos android run --watch`). */
+    private static final String SOURCES_EXTRA = "dev.ljos.SOURCES";
+
+    /**
+     * Hands the application the loopback port and token of the computer's
+     * saves when the intent asks for them, as {@code LJOS_DEV_SOURCES},
+     * with its own files directory to keep them in as {@code LJOS_DEV_DIR}
+     * (ljos_dev::sources). Before the native side starts, which reads them
+     * once; and only in a debuggable package, as the inspector.
+     */
+    private void followSaves() {
+        String sources = getIntent() == null ? null : getIntent().getStringExtra(SOURCES_EXTRA);
+        boolean debuggable = (getApplicationInfo().flags & ApplicationInfo.FLAG_DEBUGGABLE) != 0;
+        if (sources == null || !debuggable) {
+            return;
+        }
+        try {
+            Os.setenv("LJOS_DEV_SOURCES", sources, true);
+            Os.setenv("LJOS_DEV_DIR", getFilesDir().getAbsolutePath(), true);
+        } catch (ErrnoException e) {
+            android.util.Log.w("ljos", "the developer's saves are not followed", e);
+        }
+    }
+
     /**
      * Where the application last said the editor, its cursor and what it
      * composes are (cursorAnchorChanged), or null; on the UI thread.
@@ -161,6 +185,7 @@ public class LjosActivity extends GameActivity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         serveInspector();
+        followSaves();
         super.onCreate(savedInstanceState);
         current = new WeakReference<>(this);
         // The application draws under the system's bars and the cutout and

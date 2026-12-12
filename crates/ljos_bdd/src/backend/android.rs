@@ -26,8 +26,8 @@ use serde_json::{Value, json};
 use super::attached::{Reached, Running, SEEN};
 use super::inspector::{Ask, Seen};
 use super::{
-    Backend, BackendError, Device, LogEntry, LogLevel, Platform, PointerStep, QmlFile, Result,
-    SystemDialogAnswer, Tooling,
+    Backend, BackendError, Device, LogEntry, LogLevel, Platform, PointerStep, QmlFile, Reload,
+    Result, SystemDialogAnswer, Tooling,
 };
 
 /// Names the device the scenarios run on, as `adb -s` takes it; set when
@@ -48,6 +48,16 @@ const ACTIVE: i64 = 4;
 const MCP_EXTRA: &str = "dev.ljos.MCP";
 /// What the runner asks of the inspector, as on the desktop.
 const CAPS: &str = "inspect,input,mutate,eval";
+/// The extra of the intent that starts the application following the
+/// developer's saves (`ljos android run --watch`, `ljos_dev::sources`).
+const SOURCES_EXTRA: &str = "dev.ljos.SOURCES";
+/// How long the application has to connect for the saves, and to apply
+/// one it was sent.
+const SAVES: Duration = Duration::from_secs(15);
+/// How long the reload generation holds before what was saved counts as
+/// applied: past the quiet time the application's watcher waits for
+/// (`ljos_dev::debounce::QUIET`, 120 ms) and a pass to apply it.
+const RELOAD_HOLDS: Duration = Duration::from_millis(400);
 /// How long the application may take to start and serve its inspector:
 /// an emulator without a GPU of its own is slow to.
 const STARTUP: Duration = Duration::from_secs(60);
@@ -660,6 +670,10 @@ pub fn device() -> Option<String> {
 struct Phone {
     serial: String,
     id: String,
+    /// Where the application connects for the developer's saves
+    /// (`ljos_dev::sources::ENV`), in a scenario that changes its files:
+    /// every start of the scenario asks for it.
+    sources: Option<String>,
 }
 
 impl Phone {
@@ -673,7 +687,11 @@ impl Phone {
             .ok()
             .filter(|i| !i.is_empty())
             .unwrap_or_else(|| DEFAULT_ID.to_owned());
-        Ok(Self { serial, id })
+        Ok(Self {
+            serial,
+            id,
+            sources: None,
+        })
     }
 
     /// adb in the SDK the developer names, else the one on the path.
@@ -922,8 +940,11 @@ impl Phone {
     /// as its process starts.
     fn start(&self, anew: bool) -> Result<String> {
         let stop = if anew { "-S " } else { "" };
+        let sources = self.sources.as_deref().map_or_else(String::new, |s| {
+            format!("--es {SOURCES_EXTRA} {} ", quoted(s))
+        });
         self.shell(&format!(
-            "am start -W {stop}--es {MCP_EXTRA} {CAPS} -n {}/{ACTIVITY}",
+            "am start -W {stop}--es {MCP_EXTRA} {CAPS} {sources}-n {}/{ACTIVITY}",
             self.id
         ))
     }
@@ -1087,6 +1108,28 @@ pub struct AndroidBackend {
     /// `put_back` stopped the scenario's application: Drop, which can run
     /// as the next scenario runs the same application, does not again.
     stopped: bool,
+    /// The scenario changes the application's files while it runs: they
+    /// go as `ljos android run --watch` sends a developer's saves.
+    follows_saves: bool,
+    saves: Option<Saves>,
+    /// The scenario's entry, which is `Main.qml` on the phone.
+    entry: Option<String>,
+    /// The reload generation before the first save since the last reload.
+    saved_at: Option<u64>,
+    /// The saves since the last reload, sent together as it waits, so the
+    /// application's watcher takes them as one save.
+    saving: Vec<ljos_dev::sources::Frame>,
+}
+
+/// The loopback port the developer's saves are served on, as `ljos
+/// android run --watch` serves them, reversed to the phone; and the
+/// application's connection once it showed the token.
+#[derive(Debug)]
+struct Saves {
+    listener: std::net::TcpListener,
+    port: u16,
+    token: ljos_mcp_core::Token,
+    application: Option<std::net::TcpStream>,
 }
 
 impl Drop for AndroidBackend {
@@ -1094,7 +1137,9 @@ impl Drop for AndroidBackend {
         self.running = None;
         // The phone is still here only if `put_back` never ran (no `after`
         // hook) or left something undone: it takes the phone once done.
-        if let Some(phone) = &self.phone {
+        if let Some(phone) = self.phone.clone() {
+            self.close_saves(&phone);
+            let phone = &phone;
             if self.stops_on_drop() {
                 let _ = phone.shell(&format!("am force-stop {}", phone.id));
             }
@@ -1351,8 +1396,107 @@ impl AndroidBackend {
 
     /// The application, started anew, with the scenario's files.
     fn start(&mut self) -> Result<()> {
+        if self.follows_saves {
+            let mut phone = self.phone()?.clone();
+            self.open_saves(&mut phone)?;
+            self.phone = Some(phone);
+        }
         self.phone()?.start(true)?;
         self.reach(true)
+    }
+
+    /// Listens for the application's connection for the developer's
+    /// saves and reverses the port to the phone, once a scenario; the
+    /// application is started with where to connect.
+    fn open_saves(&mut self, phone: &mut Phone) -> Result<()> {
+        let saves = match self.saves.take() {
+            Some(saves) => saves,
+            None => {
+                let listener = std::net::TcpListener::bind("127.0.0.1:0")?;
+                let port = listener.local_addr()?.port();
+                let token = ljos_mcp_core::Token::generate()
+                    .map_err(|e| BackendError::Failed(e.to_string()))?;
+                let tcp = format!("tcp:{port}");
+                phone.output(
+                    phone.adb().args(["reverse", &tcp, &tcp]),
+                    "adb reverse",
+                    None,
+                )?;
+                Saves {
+                    listener,
+                    port,
+                    token,
+                    application: None,
+                }
+            }
+        };
+        phone.sources = Some(format!("{} {}", saves.port, saves.token.as_str()));
+        // The application started anew connects anew.
+        self.saves = Some(Saves {
+            application: None,
+            ..saves
+        });
+        Ok(())
+    }
+
+    /// Takes the reverse away again.
+    fn close_saves(&mut self, phone: &Phone) {
+        if let Some(saves) = self.saves.take() {
+            let tcp = format!("tcp:{}", saves.port);
+            let _ = phone.output(
+                phone.adb().args(["reverse", "--remove", &tcp]),
+                "adb reverse --remove",
+                None,
+            );
+        }
+    }
+
+    /// The application's connection for the saves, once it connected and
+    /// showed the token.
+    fn application_for_saves(&mut self) -> Result<&mut std::net::TcpStream> {
+        let saves = self.saves.as_mut().ok_or_else(|| {
+            BackendError::Failed("this scenario's application does not follow saves".into())
+        })?;
+        if saves.application.is_none() {
+            saves.listener.set_nonblocking(true)?;
+            let until = Instant::now() + SAVES;
+            let connection = loop {
+                match saves.listener.accept() {
+                    Ok((connection, _)) => {
+                        connection.set_nonblocking(false)?;
+                        connection.set_read_timeout(Some(SAVES))?;
+                        let mut shown = std::io::BufReader::new(connection.try_clone()?);
+                        if ljos_dev::sources::shown(&mut shown, |t| saves.token.matches(t))? {
+                            break connection;
+                        }
+                    }
+                    Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => {
+                        if Instant::now() > until {
+                            return Err(BackendError::Failed(format!(
+                                "the application did not connect for the developer's saves in {} s",
+                                SAVES.as_secs()
+                            )));
+                        }
+                        std::thread::sleep(Duration::from_millis(50));
+                    }
+                    Err(e) => return Err(e.into()),
+                }
+            };
+            saves.application = Some(connection);
+        }
+        saves
+            .application
+            .as_mut()
+            .ok_or_else(|| BackendError::Failed("no connection for the saves".into()))
+    }
+
+    /// The generation of what the application runs: it moves with each
+    /// reload it applied.
+    fn generation(&mut self) -> Result<u64> {
+        let status = self.running()?.ask("app_status", json!({}))?;
+        status["reload_generation"].as_u64().ok_or_else(|| {
+            BackendError::Failed(format!("app_status said no reload generation: {status}"))
+        })
     }
 
     /// Whether Drop stops the application: only when `put_back` did not.
@@ -1536,6 +1680,7 @@ impl Backend for AndroidBackend {
         let Some(phone) = self.phone.clone() else {
             return Ok(());
         };
+        self.close_saves(&phone);
         let left = self.left_as_found(&phone);
         // Every scenario has a token file of its own, so no later connect
         // removes this one's forward, and adb keeps it until it restarts:
@@ -1567,6 +1712,7 @@ impl Backend for AndroidBackend {
 
     fn load(&mut self, files: &[QmlFile], entry: &str) -> Result<()> {
         self.running = None;
+        self.entry = Some(entry.to_owned());
         let phone = self.phone()?.clone();
         phone.shell(&format!("am force-stop {}", phone.id))?;
         // Each scenario's application has never been asked for anything:
@@ -1745,6 +1891,95 @@ impl Backend for AndroidBackend {
 
     fn as_tooling(&mut self) -> Option<&mut dyn Tooling> {
         Some(self)
+    }
+
+    fn as_reload(&mut self) -> Option<&mut dyn Reload> {
+        Some(self)
+    }
+}
+
+/// A file changed while the application runs goes to it as `ljos android
+/// run --watch` sends a developer's save: over `adb reverse`, written
+/// into the directory its user layer reads, which applies it with its
+/// state kept.
+impl Reload for AndroidBackend {
+    fn watch_files(&mut self) {
+        self.follows_saves = true;
+    }
+
+    fn change_file(&mut self, name: &str, source: Option<&str>) -> Result<()> {
+        let path = if self.entry.as_deref() == Some(name) {
+            "Main.qml"
+        } else {
+            name
+        };
+        let frame = match source {
+            Some(text) => ljos_dev::sources::Frame::Put {
+                path: path.to_owned(),
+                bytes: text.as_bytes().to_vec(),
+            },
+            None => ljos_dev::sources::Frame::Gone {
+                path: path.to_owned(),
+            },
+        };
+        if self.saved_at.is_none() {
+            self.saved_at = Some(self.generation()?);
+        }
+        self.saving.push(frame);
+        Ok(())
+    }
+
+    /// Sends what was saved and waits for the application to apply all of
+    /// it: its reload generation moves past the one before the first save
+    /// and then holds for [`RELOAD_HOLDS`], longer than its watcher waits
+    /// for a save's files to go quiet. The saves go together, so the
+    /// watcher takes them as one; one it took apart moves the generation
+    /// again within that time.
+    fn reload(&mut self) -> Result<()> {
+        let Some(before) = self.saved_at.take() else {
+            return Ok(());
+        };
+        let saving = std::mem::take(&mut self.saving);
+        let application = self.application_for_saves()?;
+        for frame in &saving {
+            ljos_dev::sources::write(application, frame)?;
+        }
+        let until = Instant::now() + SAVES;
+        let mut moved: Option<(u64, Instant)> = None;
+        loop {
+            let now = self.generation()?;
+            if now > before {
+                match moved {
+                    Some((at, since)) if at == now => {
+                        if since.elapsed() >= RELOAD_HOLDS {
+                            return self.settle();
+                        }
+                    }
+                    _ => moved = Some((now, Instant::now())),
+                }
+            }
+            if Instant::now() > until {
+                let fault = self
+                    .phone()?
+                    .clone()
+                    .as_app(&format!("cat {FAULT} 2>/dev/null || true"), None)
+                    .unwrap_or_default();
+                return Err(BackendError::Failed(format!(
+                    "what was saved was not applied in {} s (the reload generation is still {now}){}",
+                    SAVES.as_secs(),
+                    if fault.trim().is_empty() {
+                        String::new()
+                    } else {
+                        format!(": {}", fault.trim())
+                    }
+                )));
+            }
+            std::thread::sleep(Duration::from_millis(100));
+        }
+    }
+
+    fn reload_generation(&mut self) -> Result<u64> {
+        self.generation()
     }
 }
 

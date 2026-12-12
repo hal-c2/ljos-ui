@@ -36,6 +36,7 @@ pub mod host;
 pub mod mcp;
 pub mod overlay;
 pub mod reloader;
+pub mod sources;
 pub mod text;
 pub mod top;
 pub mod user;
