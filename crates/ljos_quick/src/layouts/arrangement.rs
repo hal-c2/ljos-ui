@@ -480,7 +480,8 @@ fn lines(tracks: &[Track], spacing: f64, content: f64) -> Vec<(f64, f64)> {
     let shared = tracks
         .iter()
         .zip(&sizes)
-        .any(|(t, s)| t.used && *s != t.pref);
+        // So is a spanning child's: the rows it grows meet at whole pixels.
+        .any(|(t, s)| t.used && (*s != t.pref || t.spanned));
     if shared {
         edges(tracks, &sizes, spacing)
     } else {
