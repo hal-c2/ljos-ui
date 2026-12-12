@@ -77,8 +77,18 @@ fn a_file_in_ljos_api_beside_a_scene_is_not_lowered() {
     ));
 }
 
+/// Types of Qt's 3D modules that Ljós leaves out on purpose, as
+/// docs/quick3d.md's non-goals say: each works on the textures of render
+/// passes, and Ljós has no `RenderPass` API for them to read or draw into.
+const NOT_REGISTERED: [(&str, &str); 3] = [
+    ("QtQuick3D.Helpers", "QuadTextureProvider"),
+    ("QtQuick3D.Helpers", "RenderOutputProvider"),
+    ("QtQuick3D.Helpers", "SimpleQuadRenderer"),
+];
+
 /// Every type of each module of the family, native or written in QML, is
-/// its Ljós module's: the runtime registers one list under both names.
+/// its Ljós module's, but for the gaps docs/quick3d.md names: the runtime
+/// registers one list under both names.
 #[test]
 fn every_type_of_qt_s_3d_modules_is_the_scene3d_family_s() {
     for (qt, ljos) in FAMILY {
@@ -87,6 +97,13 @@ fn every_type_of_qt_s_3d_modules_is_the_scene3d_family_s() {
         let written = qt_types::written_types(qt).unwrap_or_default();
         assert!(!native.is_empty(), "{qt}");
         for name in native.into_iter().chain(written) {
+            if NOT_REGISTERED.contains(&(qt, name)) {
+                assert!(
+                    module.type_named(name).is_none(),
+                    "`{name}` is in {ljos}: take it off NOT_REGISTERED and docs/quick3d.md's non-goals"
+                );
+                continue;
+            }
             assert!(
                 module.type_named(name).is_some(),
                 "`{name}` of {qt} is not in {ljos}"
@@ -107,10 +124,14 @@ fn the_scene3d_family_takes_the_place_of_qt_s_3d_modules() {
     }
 }
 
-/// Qt's 3D scenes and its media each have a `Camera`: a file that imports
-/// both names the one it imports last, as Qt does.
+/// Qt's 3D scenes and its media each have a `Camera`, and which one a file
+/// names follows its import lines' order: the pass keeps that order when it
+/// rewrites them. `Camera` is not renamed by either module, so the lowered
+/// text is the same whichever `Camera` wins; that the runtime names the one
+/// imported last is `modules::tests::no_two_qt_modules_have_a_name_for_two_types`'s
+/// and the render features' to show, not this test's.
 #[test]
-fn a_camera_is_the_last_imported_module_s() {
+fn lowering_keeps_the_order_of_a_scene_s_and_media_s_imports() {
     assert_eq!(
         lowered("import QtQuick\nimport QtMultimedia\nimport QtQuick3D\nItem { Camera { } }\n"),
         "pragma Scripts: JavaScript; import Ljos.Ui\nimport Ljos.Media\nimport Ljos.Scene3D\n\
