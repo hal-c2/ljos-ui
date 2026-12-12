@@ -491,7 +491,7 @@ pub(crate) const ROWS: &[Row] = &[
     },
     // Qt's Material style by name is Ljós's: its controls are
     // `Ljos.Controls.Material`'s, and its attached theme the one an item
-    // sets there for what is in it (`rules::controls::material`). Under a
+    // sets there for what is in it (`rules::controls::Look`). Under a
     // name it is kept: what it names through the name would be two
     // modules' once lowered.
     Row {
