@@ -304,7 +304,7 @@ How these values change:
 
   | | saturation (Clear → Tinted) | brightness | knee | large knee (Clear → Tinted) | width | slope | large slope (Clear → Tinted) | contrast fill (Clear) |
   |---|---|---|---|---|---|---|---|---|
-  | light | 1.452 → 1.871 | 0.35 | 0.539 | 0.539 → 0.61 | 0.286 | 0.534 | 0.534 → 0.41 | 0.388 of white |
+  | light | 1.452 → 1.871 | 0.35 | 0.539 | 0.547 → 0.61 | 0.286 | 0.534 | 0.534 → 0.41 | 0.388 of white |
   | dark | 1.405 → 1.425 | 0.131 | 0.581 | 0.581 | 0.05 | 0.429 | 0.34 → 0.151 | 0.182 of `#1c1c1c` |
 
   Large glass bends its highlights further (`toneSlopeLarge`): Apple's
@@ -403,14 +403,24 @@ How these values change:
   curve: on it the heights scene read 0.61 → 0.73, so the share ramps
   in between (`vividFor`; DECISION: 72, the sweep's squares, read best
   of 72, 100 and 150). Dark glass keeps the whole curve too (DECISION:
-  the colors scene read 2.77 → 3.36 with it). Still open: light glass
-  over the stripes reads 1 to 2 levels darker than Apple's in the
-  midtones. A uniform lift on large glass closes it but doubles the
-  edge scene's error (0.63 → 1.29), so it was not taken.
+  the colors scene read 2.77 → 3.36 with it).
 
-  Large Tinted light glass also moves its knee (`toneKneeLarge`, 0.539
-  → 0.61). Round 5 read its 200 × 150 body over black 184 / 190 and its
-  `#cccc66` bar (241, 246, 178) / (241, 240, 188), both 184 and
+  Large light Clear glass read 1 to 2 levels darker than Apple's in the
+  midtones (stripes 186.3 / 187.1, a sheet panel 186.2 / 188). A
+  uniform lift on large glass closed that but doubled the edge scene's
+  error (0.63 → 1.29), since it lifts the black beside the band too.
+  Moving large Clear's knee from 0.539 to 0.547 lifts only what is past
+  the knee, by 0.008 × (1 − slope): light stripes 0.68 → 0.54 and
+  0.66 → 0.49 at a quarter, the sheet panel 0.82 → 0.65 and
+  0.74 → 0.53, colors 3.14 → 3.05, with edge, ramp, container and
+  variants unchanged. The hue sweep's 72-point squares take a quarter
+  of it and read 2.55 → 2.58 (2.64 → 2.68 at a quarter). DECISION: that
+  cost is kept, rather than a second size ramp for the knee.
+
+  Large Tinted light glass also moves its knee (`toneKneeLarge`'s
+  Tinted end, 0.539 → 0.61; its Clear end is 0.547, above). Round 5
+  read its 200 × 150 body over black 184 / 190 and its `#cccc66` bar
+  (241, 246, 178) / (241, 240, 188), both 184 and
   (244, 243, 184) in round 4: slope 0.462 and fill 0.609 (round 5's
   highlight fit) lifted the darks with the fill, since black plus the
   brightness lies below the knee, where only the fill acts (0.35 ·

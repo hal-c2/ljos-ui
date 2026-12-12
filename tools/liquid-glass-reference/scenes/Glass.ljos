@@ -94,9 +94,10 @@ BackdropEffect {
     readonly property list<real> lumaWeights: [0.2126, 0.7152, 0.0722]
     saturationLuma: lumaWeights
     brightness: variant ? at(0.125, 0.104, straight) : darkMaterial ? 0.131 : 0.35
-    // LiquidGlass's toneKneeLarge: large Tinted light glass moves its knee up.
+    // LiquidGlass's toneKneeLarge: large light glass moves its knee up, a
+    // little under Clear (0.547, #1146) and to 0.61 under Tinted.
     // LiquidGlass.clearVariant's slope: `.clear` scales what it lifts.
-    toneKnee: variant ? at(0.125, 0.104, straight) : darkMaterial ? 0.581 : bySize(0.539, at(0.539, 0.61, slopeCurve))
+    toneKnee: variant ? at(0.125, 0.104, straight) : darkMaterial ? 0.581 : bySize(0.539, at(0.547, 0.61, slopeCurve))
     toneWidth: variant ? 0.01 : darkMaterial ? 0.05 : 0.286
     // LiquidGlass's toneSlopeLarge: large glass bends its highlights further.
     readonly property real lookSlope: darkMaterial ? bySize(0.429, at(0.34, 0.151, slopeCurve))

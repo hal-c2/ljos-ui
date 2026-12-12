@@ -375,10 +375,10 @@ Feature: Liquid Glass in the macOS and iOS styles
 
       Examples:
         | dark  | tint | fill   | saturation | contrast | slope  | knee   | blur   | clarity | spill  | tail |
-        | false | 0    | 0      | 1.452      | 0.388    | 0.534  | 0.539  | 7.2    | 0.625   | 0.462  | 0.25 |
-        | false | 0.25 | 0.1058 | 1.4398     | 0.2483   | 0.5067 | 0.5546 | 8.64   | 0.4     | 0.51   | 0.1  |
-        | false | 0.5  | 0.202  | 1.4277     | 0.1436   | 0.4832 | 0.5681 | 10.08  | 0.2313  | 0.51   | 0.1  |
-        | false | 0.75 | 0.3463 | 1.3912     | 0.0698   | 0.4621 | 0.5802 | 11.52  | 0.1125  | 0.51   | 0.1  |
+        | false | 0    | 0      | 1.452      | 0.388    | 0.534  | 0.547  | 7.2    | 0.625   | 0.462  | 0.25 |
+        | false | 0.25 | 0.1058 | 1.4398     | 0.2483   | 0.5067 | 0.5608 | 8.64   | 0.4     | 0.51   | 0.1  |
+        | false | 0.5  | 0.202  | 1.4277     | 0.1436   | 0.4832 | 0.5728 | 10.08  | 0.2313  | 0.51   | 0.1  |
+        | false | 0.75 | 0.3463 | 1.3912     | 0.0698   | 0.4621 | 0.5836 | 11.52  | 0.1125  | 0.51   | 0.1  |
         | false | 1    | 0.481  | 1.3        | 0        | 0.41   | 0.61   | 12.96  | 0       | 0.51   | 0.1  |
         | true  | 0    | 0.142  | 1.405      | 0.182    | 0.34   | 0.581  | 7.2    | 0.625   | 0.2625 | 0.25 |
         | true  | 0.25 | 0.1548 | 1.41       | 0.1238   | 0.2361 | 0.581  | 7.776  | 0.425   | 0.2625 | 0.25 |
@@ -679,12 +679,41 @@ Feature: Liquid Glass in the macOS and iOS styles
 
       Examples:
         | beneath | dark  | look                   | slope | fill  | knee  | glass   |
-        | #6666cc | false | LiquidGlass.clearLook  | 0.534 | 0.089 | 0.539 | #a7a7ff |
+        | #6666cc | false | LiquidGlass.clearLook  | 0.534 | 0.089 | 0.547 | #a7a7ff |
         | #6666cc | false | LiquidGlass.tintedLook | 0.41  | 0.572 | 0.61  | #d5d5ff |
         | #000000 | false | LiquidGlass.tintedLook | 0.41  | 0.572 | 0.61  | #b8b8b8 |
         | #cccc66 | false | LiquidGlass.tintedLook | 0.41  | 0.572 | 0.61  | #f1f1b5 |
         | #6666cc | true  | LiquidGlass.clearLook  | 0.34  | 0.25  | 0.581 | #6868d4 |
         | #808080 | true  | LiquidGlass.tintedLook | 0.151 | 0.603 | 0.581 | #4c4c4c |
+
+    Scenario Outline: Large light Clear glass sets its knee a little higher
+      # Apple's light Clear glass reads 187.1 over the stripes (200 x 150)
+      # and 188 as a sheet panel (160 x 180), where a knee at 0.539 read
+      # 186.3 and 186.2 (Mac round 10, #1146). Large light Clear glass
+      # takes its knee to 0.547: what is past the knee is lifted by 0.008 x
+      # (1 - 0.534), and what is below it, a black, stays (the edge scene's
+      # black beside its white band read 0.63 both ways). Toward Tinted it
+      # returns along the slope's curve to 0.61; a 140 x 100 glass takes
+      # 0.528 of the way to large, and a control's glass none of it.
+      Given the QML:
+        """qml
+        import QtQuick
+        import Ljos.Controls.LiquidGlass
+        Item {
+          objectName: "probe"
+          property real knee: LiquidGlass.materialFor(<width>, <height>, <dark>, <tint>).toneKnee
+        }
+        """
+      Then the property "knee" of "probe" is within 0.001 of <knee>
+
+      Examples:
+        | width | height | dark  | tint | knee  |
+        | 200   | 150    | false | 0    | 0.547 |
+        | 160   | 180    | false | 0    | 0.547 |
+        | 140   | 100    | false | 0    | 0.543 |
+        | 168   | 44     | false | 0    | 0.539 |
+        | 200   | 150    | false | 1    | 0.61  |
+        | 200   | 150    | true  | 0    | 0.581 |
 
     Scenario Outline: The material follows the glass's shorter side
       # Small material up to a shorter side of 44 (a 168 x 44 bar measures
@@ -692,7 +721,8 @@ Feature: Liquid Glass in the macOS and iOS styles
       # 140 x 100 glass reads between the two, so it takes 56 / 106 =
       # 0.528 of the way. Light Clear fill 0.089 x 0.528; dark Clear fill
       # 0.142 to 0.25 and slope 0.429 to 0.34; light Tinted fill 0.481
-      # to 0.572, slope 0.534 to 0.41 and knee 0.539 to 0.61.
+      # to 0.572, slope 0.534 to 0.41 and knee 0.539 to 0.61; light Clear's
+      # knee 0.539 to 0.547.
       Given the QML:
         """qml
         import QtQuick
@@ -712,7 +742,7 @@ Feature: Liquid Glass in the macOS and iOS styles
       Examples:
         | width | height | dark  | tint | fill  | slope | knee  |
         | 168   | 44     | false | 0    | 0     | 0.534 | 0.539 |
-        | 140   | 100    | false | 0    | 0.047 | 0.534 | 0.539 |
+        | 140   | 100    | false | 0    | 0.047 | 0.534 | 0.543 |
         | 140   | 100    | true  | 0    | 0.199 | 0.382 | 0.581 |
         | 140   | 100    | false | 1    | 0.529 | 0.469 | 0.577 |
         | 400   | 300    | true  | 0    | 0.25  | 0.34  | 0.581 |
