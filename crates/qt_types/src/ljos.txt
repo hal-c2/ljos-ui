@@ -4265,6 +4265,7 @@ module Ljos.Scene3D
 	TextureData QtQuick3D.TextureData
 	TextureInput QtQuick3D.TextureInput
 	View3D QtQuick3D.View3D
+
 module Ljos.Scene3D.Helpers
 	AxisHelper QtQuick3D/Helpers/AxisHelper.qml
 	CapsuleGeometry QtQuick3D.Helpers.CapsuleGeometry
@@ -4293,6 +4294,7 @@ module Ljos.Scene3D.Helpers
 	SphereGeometry QtQuick3D.Helpers.SphereGeometry
 	TorusGeometry QtQuick3D.Helpers.TorusGeometry
 	WasdController QtQuick3D/Helpers/WasdController.qml
+
 module Ljos.Scene3D.Particles
 	Affector3D QtQuick3D.Particles3D.Affector3D
 	Attractor3D QtQuick3D.Particles3D.Attractor3D
@@ -4322,6 +4324,7 @@ module Ljos.Scene3D.Particles
 	TrailEmitter3D QtQuick3D.Particles3D.TrailEmitter3D
 	VectorDirection3D QtQuick3D.Particles3D.VectorDirection3D
 	Wander3D QtQuick3D.Particles3D.Wander3D
+
 module Ljos.Scene3D.Physics
 	BoxShape QtQuick3D.Physics.BoxShape
 	CapsuleShape QtQuick3D.Physics.CapsuleShape
@@ -4340,6 +4343,7 @@ module Ljos.Scene3D.Physics
 	StaticRigidBody QtQuick3D.Physics.StaticRigidBody
 	TriangleMeshShape QtQuick3D.Physics.TriangleMeshShape
 	TriggerBody QtQuick3D.Physics.TriggerBody
+
 module Ljos.Sensors
 	Accelerometer QtSensors.Accelerometer
 	AccelerometerReading QtSensors.AccelerometerReading
