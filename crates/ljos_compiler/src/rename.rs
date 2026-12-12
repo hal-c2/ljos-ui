@@ -1574,13 +1574,20 @@ mod tests {
         }
     }
 
-    /// The socket, the sensors and the PDF document are `Ljos.Net`'s,
-    /// `Ljos.Sensors`' and `Ljos.Pdf`'s, as the player is `Ljos.Media`'s.
+    /// The socket, the sensors, the timeline, the storage, the Lottie
+    /// player, the position source, the particles, QtCore's types and the PDF
+    /// document are Ljós's own modules', as the player is `Ljos.Media`'s.
     #[test]
-    fn a_socket_sensors_or_pdf_import_in_ljos_api_is_ljos_s_own_module() {
+    fn an_import_of_a_module_ljos_has_under_its_own_name_is_that_module() {
         for (qt, ljos, ty) in [
             ("QtWebSockets", "Ljos.Net", "WebSocket"),
             ("QtSensors", "Ljos.Sensors", "Accelerometer"),
+            ("QtQuick.Timeline", "Ljos.Timeline", "Timeline"),
+            ("QtQuick.LocalStorage", "Ljos.LocalStorage", "LocalStorage"),
+            ("Qt.labs.lottieqt", "Ljos.Lottie", "LottieAnimation"),
+            ("QtPositioning", "Ljos.Positioning", "PositionSource"),
+            ("QtQuick.Particles", "Ljos.Particles", "ParticleSystem"),
+            ("QtCore", "Ljos.Platform", "Settings"),
             ("QtQuick.Pdf", "Ljos.Pdf", "PdfDocument"),
         ] {
             assert_eq!(

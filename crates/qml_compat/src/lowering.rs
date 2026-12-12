@@ -152,7 +152,7 @@ impl Lowering {
     /// [`put_read_only`](Self::put_read_only) for a `.ljos` file, which is
     /// Ljós's API already (docs/DIALECT.md §4.23): the pass leaves it as it
     /// is whatever it imports, a module Ljós has none for yet among them
-    /// (`QtQuick3D`), so it keeps none of the files it uses; what it binds
+    /// (`QtLocation`), so it keeps none of the files it uses; what it binds
     /// on them still counts ([`group`](crate::group)).
     pub fn put_ljos(&mut self, key: &str, text: String) {
         self.hold(key, text, false, true);

@@ -19,15 +19,21 @@ mod effects;
 pub(crate) mod gestures;
 pub(crate) mod layout;
 mod loader;
+mod local_storage;
+mod lottie;
 mod media;
 mod models;
 mod natives;
 pub(crate) mod network;
+mod particles;
 mod pdf;
+mod platform;
+mod positioning;
 mod sensors;
 mod shapes;
 pub(crate) mod states;
 mod text;
+mod timeline;
 mod tools;
 mod types;
 mod ui;
@@ -326,6 +332,12 @@ const AREAS: &[&Area] = &[
     &types::AREA,
     &network::AREA,
     &media::AREA,
+    &timeline::AREA,
+    &local_storage::AREA,
+    &lottie::AREA,
+    &positioning::AREA,
+    &particles::AREA,
+    &platform::AREA,
     &sensors::AREA,
     &pdf::AREA,
 ];
