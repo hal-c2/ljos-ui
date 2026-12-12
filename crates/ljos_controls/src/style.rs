@@ -362,7 +362,7 @@ pub(crate) fn read_style_epoch<K: 'static>(engine: &Engine) {
     }
 }
 
-fn bump_style_epoch<K: 'static>(engine: &Engine) {
+pub(crate) fn bump_style_epoch<K: 'static>(engine: &Engine) {
     if let Some(node) = style_epoch::<K>(engine) {
         let g = engine.graph();
         let n = g.get_untracked(node).to_number() as i32;

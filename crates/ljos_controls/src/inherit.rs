@@ -83,6 +83,7 @@ use ljos_engine::{
 };
 use ljos_quick::{Item, Text, TextEditor};
 
+use crate::appearance;
 use crate::control::Control;
 use crate::label::Label;
 use crate::style_font::{self, Look, Scope};
@@ -1114,16 +1115,21 @@ fn resolve_palette(
 ) -> Result<(), EngineError> {
     let in_use = in_use(engine, Which::Palette);
     let now = group_now(engine, obj, kind);
-    // Tracked: every palette is resolved again when the scheme changes,
-    // and when the user picks another accent.
-    let dark = palette_is_dark(engine);
-    let accent = ljos_quick::accent_color(engine);
+    // The `Appearance` an item around it gives (crate::appearance) is
+    // the scheme, accent and ground of its colours nobody set, as every
+    // look draws it; what no item gives is the window's. Tracked: every
+    // palette is resolved again when the scheme changes, when the user
+    // picks another accent, and when an item gives another appearance.
+    let given = appearance::resolve_given_if_any(engine, obj);
+    let dark = given.dark.unwrap_or_else(|| palette_is_dark(engine));
+    let accent = given.accent.or_else(|| ljos_quick::accent_color(engine));
     let roles = style_roles(engine);
     if !in_use
         && now == ACTIVE
         && !dark
         && accent.is_none()
         && roles.is_none()
+        && given == appearance::Given::default()
         && !state.palette_touched.get()
     {
         return Ok(());
@@ -1203,6 +1209,11 @@ fn resolve_palette(
     for at in (0..SLOTS).filter(|at| !mine[*at]) {
         let g = group(at);
         let c = found[at]
+            .or_else(|| {
+                (g != DISABLED)
+                    .then(|| ground(roles, at % ROLE_COUNT, &given))
+                    .flatten()
+            })
             .unwrap_or_else(|| style_colour(roles, at % ROLE_COUNT, dark, g != DISABLED, accent));
         let p = prop(at);
         let cur = engine.untrack(|| engine.read(obj, p));
@@ -1215,6 +1226,17 @@ fn resolve_palette(
         }
     }
     Ok(())
+}
+
+/// Role `i` where an item around gives `Appearance` its ground or the
+/// colour on it: the palette's window and windowText, which a pane and
+/// a label draw with. A control that is not enabled keeps the style's.
+fn ground(roles: &[Role; ROLE_COUNT], i: usize, given: &appearance::Given) -> Option<Color> {
+    match roles[i].name {
+        "window" => given.surface,
+        "windowText" => given.on_surface,
+        _ => None,
+    }
 }
 
 /// Which role `p` of an object of kind `kind` is, on its palette or in
