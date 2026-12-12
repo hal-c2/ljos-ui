@@ -113,7 +113,7 @@ Feature: A shader file is a type of Ljós's API
           width: 40; height: 40
           time: 1
           readonly property bool failed: state.status === "failed"
-          readonly property bool told: state.log.includes("does not draw them yet")
+          readonly property bool told: state.status === "failed" && state.log.includes("does not draw them yet")
         }
         """
       When 50 milliseconds pass

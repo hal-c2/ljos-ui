@@ -616,6 +616,11 @@ impl<O: TypeOracle> Project<O> {
         let source = source.into();
         let made = crate::shader::files(path, &source);
         self.shaders.insert(path.to_string(), source);
+        // The type a shader file is is written in Ljós's API (`import
+        // Ljos.Ui`), which a `.qml` file may not import.
+        for (key, _) in &made {
+            self.ljos.insert(key.clone());
+        }
         self.put_controllers(path, made);
     }
 

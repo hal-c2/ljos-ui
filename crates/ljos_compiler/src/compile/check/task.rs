@@ -52,6 +52,11 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
             && self.is_mcp_tool(index)
         {
             self.declare_mcp_tool(object, index);
+        } else if let Some(index) = index
+            && !is_group(object)
+            && self.is_shader_item(index)
+        {
+            self.give_shader_state(index);
         }
         for member in &object.members {
             match member {
