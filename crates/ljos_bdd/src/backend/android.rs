@@ -3131,16 +3131,17 @@ mod tests {
     use super::{
         ACTION_SCROLL_BACKWARD, ACTION_SCROLL_FORWARD, ACTION_SET_SELECTION, AndroidBackend,
         Argument, Asked, BackendError, FORGET_EVENTS, ROLE_CLASSES, Setting, Shown, Watched,
-        abort_query, about_package, ask_extras, asked, badge_in, class_of_role, clipboard_call,
-        display_turn, download_path, dropped_touches, focused_window, forwards_port, front_record,
-        is_dont_keep, is_question, kept_permissions, locked_to, not_idle, not_put_back,
-        package_in_front, percent_decoded, permission_asked, permission_button, picker_shown,
-        picture_size, platform_action, port_taken_here, quoted, restored, role_of_class,
-        scenario_dir, screen_nodes, screen_tree, screens_kept, secrets_answer, secrets_call,
-        seen_until, since_query, stays_idle, tear_down, trimmed_bytes, url_port,
+        abort_query, about_package, access_is_on, ask_extras, asked, asks_again, badge_in,
+        class_of_role, clipboard_call, display_turn, download_path, dropped_touches,
+        focused_window, forwards_port, front_record, is_dont_keep, is_question, kept_permissions,
+        locked_to, not_idle, not_put_back, package_in_front, percent_decoded, permission_asked,
+        permission_button, picker_shown, picture_size, platform_action, port_taken_here, quoted,
+        restored, role_of_class, scenario_dir, screen_nodes, screen_tree, screens_kept,
+        secrets_answer, secrets_call, seen_until, since_query, stays_idle, tear_down,
+        trimmed_bytes, url_port,
     };
     use serde_json::{Value, json};
-    use std::time::Instant;
+    use std::time::{Duration, Instant};
 
     // Trimmed from Android 16's `dumpsys activity activities`, the
     // application's screen kept behind the home screen.
