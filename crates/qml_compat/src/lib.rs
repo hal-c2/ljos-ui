@@ -3068,8 +3068,9 @@ impl Script<'_, '_> {
     /// value of the member of Ljós's appearance it is set on (`true`), and
     /// anything else read of it keeping the file: `Material.theme`,
     /// `item.Universal.accent`, `Material.color(…)`. True where the member
-    /// was a style's, and nothing in it is walked.
-    fn look(&mut self, it: &StaticMemberExpression<'_>) -> bool {
+    /// was a style's, and nothing in it is walked but the item a colour
+    /// that reads as written is read off.
+    fn look<'a>(&mut self, it: &StaticMemberExpression<'a>) -> bool {
         let name = it.property.name.as_str();
         match it.object.without_parentheses() {
             Expression::Identifier(owner)
@@ -3119,6 +3120,9 @@ impl Script<'_, '_> {
                     return false;
                 };
                 if look.reads_as_is(name) {
+                    // The item it is read off is a script still, whose
+                    // reads are lowered: `(r.color.r > 0.5 ? p : q)`.
+                    self.visit_expression(&inner.object);
                     return true;
                 }
                 self.keep(
