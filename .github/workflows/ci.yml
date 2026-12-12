@@ -17,6 +17,15 @@ name: ci
 # `android-bindings`, `features-build`, `lint`, `acceptance` and `tasks-smoke` by name: a job
 # that skips reports as passed, so the heavy-tier ones keep their names and pass on a pull
 # request by skipping.
+#
+# On a pull request or a merge group the first failure stops the run: each job the quick tier
+# runs ends with a step that, after a failed step, cancels the whole run (`gh run cancel`), and
+# a matrix fails fast. The failed job keeps its conclusion, failure, since its own steps had
+# already failed when the cancel came; the jobs it stops report cancelled. So the pull
+# request's wake names the one failure and no runner keeps working on a run already lost,
+# while the organisation's few runners have hundreds of jobs queued. The main check, the
+# nightly run, a dispatch and a push to main run every job to its end, so the `main-check`
+# issue lists every break.
 on:
   push:
     branches: [main]
@@ -73,6 +82,7 @@ jobs:
     permissions:
       contents: read
       issues: read # whether a main check already reported this commit failing
+      actions: write # the fail-fast step cancels the run
     outputs:
       full: ${{ steps.plan.outputs.full }}
       clippy: ${{ steps.plan.outputs.clippy }}
@@ -130,6 +140,13 @@ jobs:
           install: false
       - if: github.event_name == 'pull_request' || github.event_name == 'merge_group'
         run: mise run --skip-tools ci:test
+      # Fail fast (the header): the run's other jobs stop and their runners go back to the queue.
+      - if: failure() && (github.event_name == 'pull_request' || github.event_name == 'merge_group')
+        run: gh run cancel "$RUN" -R "$REPO"
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN: ${{ github.run_id }}
+          REPO: ${{ github.repository }}
 
   # Links and the scripts CI runs: no build, so every run has them. The task a person runs
   # (mise run ci:test), with mise but none of its tools: nothing here compiles. The quick tier
@@ -176,6 +193,9 @@ jobs:
     if: needs.changes.outputs.clippy == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 45
+    permissions:
+      contents: read
+      actions: write # the fail-fast step cancels the run
     steps:
       - uses: actions/checkout@v5
         with:
@@ -186,6 +206,13 @@ jobs:
           CLIPPY_ARGS: ${{ needs.changes.outputs.clippy_args }}
       - run: mise run check:wasm
         if: needs.changes.outputs.wasm == 'true'
+      # Fail fast (the header): the run's other jobs stop and their runners go back to the queue.
+      - if: failure() && (github.event_name == 'pull_request' || github.event_name == 'merge_group')
+        run: gh run cancel "$RUN" -R "$REPO"
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN: ${{ github.run_id }}
+          REPO: ${{ github.repository }}
 
   # ljos_js for Android from the bindings bundled in the vendored rquickjs-sys, and those
   # bindings held to what bindgen makes of the NDK sysroot (#612,
@@ -237,8 +264,11 @@ jobs:
     runs-on: ubuntu-latest
     # The quick tier tests everything its change reaches in one shard: up to the whole workspace.
     timeout-minutes: ${{ (github.event_name == 'pull_request' || github.event_name == 'merge_group') && 120 || 60 }}
+    permissions:
+      contents: read
+      actions: write # the fail-fast step cancels the run
     strategy:
-      fail-fast: false
+      fail-fast: ${{ github.event_name == 'pull_request' || github.event_name == 'merge_group' }}
       matrix:
         shard: ${{ fromJSON(needs.changes.outputs.tests) }}
     steps:
@@ -262,6 +292,13 @@ jobs:
           DOC: ${{ matrix.shard.doc }}
       - run: df -h /
         if: always()
+      # Fail fast (the header): the run's other jobs stop and their runners go back to the queue.
+      - if: failure() && (github.event_name == 'pull_request' || github.event_name == 'merge_group')
+        run: gh run cancel "$RUN" -R "$REPO"
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN: ${{ github.run_id }}
+          REPO: ${{ github.repository }}
 
   # The features runner and the programs its steps run, built once for the lint and every shard
   # of the main check. The quick tier's one features job builds them itself.
@@ -323,8 +360,11 @@ jobs:
     runs-on: ubuntu-latest
     # The quick tier's shard builds as `features-build` does, then runs every file reached.
     timeout-minutes: ${{ (github.event_name == 'pull_request' || github.event_name == 'merge_group') && 120 || 45 }}
+    permissions:
+      contents: read
+      actions: write # the fail-fast step cancels the run
     strategy:
-      fail-fast: false
+      fail-fast: ${{ github.event_name == 'pull_request' || github.event_name == 'merge_group' }}
       matrix:
         shard: ${{ fromJSON(needs.changes.outputs.features) }}
     env:
@@ -366,6 +406,13 @@ jobs:
       # After the scenarios, and whatever they did: in the main check the lint is a job of its own.
       - if: ${{ !cancelled() && steps.programs.outcome == 'success' && needs.changes.outputs.lint == 'true' }}
         run: '"$RUNNER_TEMP/bin/features-lint"'
+      # Fail fast (the header): the run's other jobs stop and their runners go back to the queue.
+      - if: failure() && (github.event_name == 'pull_request' || github.event_name == 'merge_group')
+        run: gh run cancel "$RUN" -R "$REPO"
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN: ${{ github.run_id }}
+          REPO: ${{ github.repository }}
 
   # External acceptance suites (acceptance/README.md): the in-repo example proves the
   # mechanism; both tasks read a fixture in this repository and need no Qt. The heavy tier only.
