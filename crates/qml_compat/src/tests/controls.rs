@@ -135,8 +135,8 @@ fn the_controls_under_a_name_lower_and_a_style_of_their_own_keeps_the_file() {
             .replace("Button", "C.Button")
     );
     assert_eq!(
-        kept_for("import QtQuick\nimport QtQuick.Controls.Universal\nButton { }\n"),
-        "it imports `QtQuick.Controls.Universal`, which is not lowered yet"
+        kept_for("import QtQuick\nimport QtQuick.Controls.Windows\nButton { }\n"),
+        "it imports `QtQuick.Controls.Windows`, which is not lowered yet"
     );
 }
 
@@ -423,6 +423,92 @@ fn the_material_style_by_name_is_ljos_s_material() {
             "import QtQuick\nimport QtQuick.Controls.Material\nPane { Material.elevation: 6 }\n"
         ),
         "pragma Scripts: JavaScript; import Ljos.Ui\nimport Ljos.Controls.Material\nPane { Material.elevation: 6 }\n"
+    );
+}
+
+/// Qt's Universal style by name is Ljós's Universal controls, and its
+/// attached theme the appearance an item sets for what is in it (#1260).
+/// What is Universal's alone, its read-only colours, is read where it is.
+#[test]
+fn the_universal_style_by_name_is_ljos_s_universal() {
+    assert_eq!(
+        lowered(
+            "import QtQuick\nimport QtQuick.Controls.Universal\nPane {\n  Universal.theme: Universal.Dark\n  Universal.accent: Universal.Cobalt\n  Button { text: \"Go\" }\n}\n"
+        ),
+        "pragma Scripts: JavaScript; import Ljos.Ui\nimport Ljos.Controls.Universal\nPane {\n  Appearance.dark: true\n  Appearance.accent: \"#3e65ff\"\n  Button { text: \"Go\" }\n}\n"
+    );
+    assert_eq!(
+        lowered(
+            "import QtQuick\nimport QtQuick.Controls.Universal\nPane {\n  property bool night\n  Universal.theme: night ? Universal.Dark : Universal.Light\n  Universal.foreground: \"#234567\"\n  Universal.background: Universal.Steel\n}\n"
+        ),
+        "pragma Scripts: JavaScript; import Ljos.Ui\nimport Ljos.Controls.Universal\nPane {\n  property bool night\n  Appearance.dark: night ? true : false\n  Appearance.onSurface: \"#234567\"\n  Appearance.surface: \"#647687\"\n}\n"
+    );
+}
+
+/// What Ljós's appearance has nothing like of Universal's keeps the file,
+/// saying so, as Material's does.
+#[test]
+fn what_ljos_s_universal_lacks_keeps_the_file() {
+    let file = |body: &str| format!("import QtQuick\nimport QtQuick.Controls.Universal\n{body}\n");
+    assert_eq!(
+        kept_for(&file("Pane { Universal.theme: Universal.System }")),
+        "it reads `Universal.System`, which Ljos.Controls.Universal's theme has nothing like yet"
+    );
+    assert_eq!(
+        kept_for(&file(
+            "Pane { id: app; property int theme; Universal.theme: app.theme }"
+        )),
+        "it sets `Universal.theme` to a value that is not `Universal.Dark` or \
+         `Universal.Light`: it may be `Universal.System`, which Ljos.Controls.Universal's \
+         theme has nothing like yet"
+    );
+    assert_eq!(
+        kept_for(&file("Pane { id: p; Label { color: p.Universal.accent } }")),
+        "it reads `Universal.accent`, which Ljos.Controls.Universal's theme has nothing like yet"
+    );
+}
+
+/// Universal's read-only colours are read where they are written:
+/// `Ljos.Controls.Universal` has Universal's attached type for them.
+#[test]
+fn universal_s_colours_are_read_as_written() {
+    assert_eq!(
+        lowered(
+            "import QtQuick\nimport QtQuick.Controls.Universal\nPane {\n  id: p\n  Label { color: Universal.baseHighColor }\n  Label { color: p.Universal.altHighColor }\n}\n"
+        ),
+        "pragma Scripts: JavaScript; import Ljos.Ui\nimport Ljos.Controls.Universal\nPane {\n  id: p\n  Label { color: Universal.baseHighColor }\n  Label { color: p.Universal.altHighColor }\n}\n"
+    );
+}
+
+/// Only what a theme can be is written as Ljós's `dark`: a key the choice
+/// tests is compared as the style's number still, which a bool is not, and
+/// keeps the file (#1267).
+#[test]
+fn a_theme_key_a_choice_tests_keeps_the_file() {
+    for look in ["Material", "Universal"] {
+        let source = format!(
+            "import QtQuick\nimport QtQuick.Controls.{look}\nPane {{\n  property int mode\n  \
+             {look}.theme: mode === {look}.Dark ? {look}.Dark : {look}.Light\n}}\n"
+        );
+        assert_eq!(
+            kept_for(&source),
+            format!(
+                "it reads `{look}.Dark`, which Ljos.Controls.{look}'s theme has nothing like yet"
+            ),
+            "{look}"
+        );
+    }
+}
+
+/// The item a Universal colour is read off is lowered as any script is:
+/// `r.color` there is Ljós's `r.fill` (#1267).
+#[test]
+fn the_item_a_universal_colour_is_read_off_is_lowered() {
+    assert_eq!(
+        lowered(
+            "import QtQuick\nimport QtQuick.Controls.Universal\nPane {\n  Rectangle { id: r }\n  Label { color: (r.color.r > 0.5 ? r : r).Universal.baseHighColor }\n}\n"
+        ),
+        "pragma Scripts: JavaScript; import Ljos.Ui\nimport Ljos.Controls.Universal\nPane {\n  Rectangle { id: r }\n  Label { color: (r.fill.r > 0.5 ? r : r).Universal.baseHighColor }\n}\n"
     );
 }
 

@@ -9,7 +9,7 @@ use qt_types::Module;
 
 use crate::{
     CONTROLS, CORE, Cause, LAYOUT, MATERIAL, MEDIA, MODELS_MODULE, MODULE, NET, QT_DIALOGS,
-    QT_MATERIAL, SENSORS,
+    QT_MATERIAL, QT_UNIVERSAL, SENSORS, UNIVERSAL,
 };
 
 /// A module of Ljós's that a lowered file imports.
@@ -24,12 +24,13 @@ pub(crate) enum Ljos {
     Net,
     Sensors,
     Material,
+    Universal,
 }
 
 impl Ljos {
     /// In the order a shared line names them: `import Ljos.Ui; import
     /// Ljos.Core; import Ljos.Models; import Ljos.Layout`.
-    pub(crate) const ALL: [Ljos; 9] = [
+    pub(crate) const ALL: [Ljos; 10] = [
         Ljos::Ui,
         Ljos::Core,
         Ljos::Models,
@@ -39,6 +40,7 @@ impl Ljos {
         Ljos::Net,
         Ljos::Sensors,
         Ljos::Material,
+        Ljos::Universal,
     ];
 
     pub(crate) fn uri(self) -> &'static str {
@@ -52,6 +54,7 @@ impl Ljos {
             Ljos::Net => NET,
             Ljos::Sensors => SENSORS,
             Ljos::Material => MATERIAL,
+            Ljos::Universal => UNIVERSAL,
         }
     }
 
@@ -64,14 +67,19 @@ impl Ljos {
         match self {
             Ljos::Ui => Some(Ljos::Core),
             Ljos::Core | Ljos::Models | Ljos::Layout => Some(Ljos::Ui),
-            Ljos::Controls | Ljos::Media | Ljos::Net | Ljos::Sensors | Ljos::Material => None,
+            Ljos::Controls
+            | Ljos::Media
+            | Ljos::Net
+            | Ljos::Sensors
+            | Ljos::Material
+            | Ljos::Universal => None,
         }
     }
 
     /// Whether the first import that lowers to it takes its line, rather
     /// than the last: a second import of Qt's controls is the first again.
     fn first_takes_the_line(self) -> bool {
-        matches!(self, Ljos::Controls | Ljos::Material)
+        matches!(self, Ljos::Controls | Ljos::Material | Ljos::Universal)
     }
 }
 
@@ -99,6 +107,8 @@ pub(crate) enum Qt {
     /// `QtQuick.Controls.Material`, the Material style by name, whatever
     /// style the program starts with.
     Material,
+    /// `QtQuick.Controls.Universal`, the Universal style by name.
+    Universal,
     Synchronizer,
 }
 
@@ -135,6 +145,7 @@ impl Qt {
             Qt::FolderListModel => &[Qt::FolderListModel],
             Qt::VectorImage => &[Qt::VectorImage],
             Qt::Material => &[Qt::Material],
+            Qt::Universal => &[Qt::Universal],
             Qt::Synchronizer => &[Qt::Synchronizer],
         }
     }
@@ -480,7 +491,7 @@ pub(crate) const ROWS: &[Row] = &[
     },
     // Qt's Material style by name is Ljós's: its controls are
     // `Ljos.Controls.Material`'s, and its attached theme the one an item
-    // sets there for what is in it (`rules::controls::material`). Under a
+    // sets there for what is in it (`rules::controls::Look`). Under a
     // name it is kept: what it names through the name would be two
     // modules' once lowered.
     Row {
@@ -490,6 +501,20 @@ pub(crate) const ROWS: &[Row] = &[
         styled: false,
         described: Described::WithLjos,
         lowers_to: Ljos::Material,
+        takes_the_line: true,
+        names_types: true,
+    },
+    // Qt's Universal style by name is Ljós's: its controls are
+    // `Ljos.Controls.Universal`'s, drawn from the appearance an item sets
+    // for what is in it (`rules::controls::Look`). Under a name it is
+    // kept, as Material's is.
+    Row {
+        uri: QT_UNIVERSAL,
+        qt: Qt::Universal,
+        under_name: UnderName::IsAnother,
+        styled: false,
+        described: Described::WithLjos,
+        lowers_to: Ljos::Universal,
         takes_the_line: true,
         names_types: true,
     },
@@ -550,7 +575,7 @@ pub(crate) fn row(uri: &str) -> Option<&'static Row> {
 /// imports `QtQuick` or not.
 pub(crate) const LOOKED_UP: &[&[Qt]] = &[
     &[Qt::Layouts],
-    &[Qt::Controls, Qt::Dialogs, Qt::Material],
+    &[Qt::Controls, Qt::Dialogs, Qt::Material, Qt::Universal],
     &[Qt::Shapes, Qt::Effects, Qt::VectorImage],
     &[Qt::QmlModels, Qt::XmlListModel, Qt::FolderListModel],
     &[Qt::Multimedia],
@@ -730,6 +755,7 @@ impl Modules {
                 Ljos::Net,
                 Ljos::Sensors,
                 Ljos::Material,
+                Ljos::Universal,
             ]
             .into_iter()
             .filter(|ljos| core || *ljos != Ljos::Core)
