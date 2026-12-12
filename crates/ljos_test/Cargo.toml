@@ -24,7 +24,7 @@ ljos_render = { path = "../ljos_render", default-features = false }
 ljos_runtime = { path = "../ljos_runtime" }
 # The QtTest runner's machine-readable report.
 serde_json.workspace = true
-thiserror.workspace = true
+thiserror = { workspace = true, features = ["std"] }
 
 [dev-dependencies]
 # Tests compile QML strings; the crate itself never links the compiler or

@@ -28,7 +28,7 @@ filmcraft-opus.workspace = true
 # Opus out: libopus, built from source. This crate is linked only through
 # the `webrtc` feature, so a default build has no C dependency.
 opus.workspace = true
-thiserror.workspace = true
+thiserror = { workspace = true, features = ["std"] }
 # A new track's id: a random UUID, as a browser makes it.
 getrandom.workspace = true
 

@@ -50,7 +50,7 @@ png.workspace = true
 gif.workspace = true
 tiff.workspace = true
 # ObjectId is a slotmap key; an accessibility node is named by its number.
-slotmap.workspace = true
+slotmap = { workspace = true, features = ["std"] }
 # The scene's maps of items, looked up many times a frame: no SipHash.
 rustc-hash.workspace = true
 # RegularExpressionValidator (`regex`): a DFA says whether a text can still
@@ -60,7 +60,7 @@ regex-automata = { workspace = true, optional = true }
 # (`regex`).
 fancy-regex = { workspace = true, optional = true }
 smallvec.workspace = true
-thiserror.workspace = true
+thiserror = { workspace = true, features = ["std"] }
 zune-jpeg.workspace = true
 jpeg-decoder.workspace = true
 resvg.workspace = true

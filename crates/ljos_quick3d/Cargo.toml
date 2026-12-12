@@ -23,7 +23,7 @@ ljos = { path = "../ljos", default-features = false, features = ["quick3d"] }
 # The module's QML, packed as IR by build.rs.
 ljos_ir = { path = "../ljos_ir" }
 # A view's key for its painter is its object id, as a number.
-slotmap = { workspace = true }
+slotmap = { workspace = true, features = ["std"] }
 # FileInstancing's XML tables, read with the reader ljos_xml uses.
 quick-xml.workspace = true
 # ExtrudedTextGeometry: the glyph outlines of the text stack's fonts, and

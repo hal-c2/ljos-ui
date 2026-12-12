@@ -22,7 +22,7 @@ ljos_i18n = { path = "../../crates/ljos_i18n" }
 ljos_compiler = { path = "../../crates/ljos_compiler" }
 ljos_front = { path = "../../crates/ljos_front" }
 anyhow.workspace = true
-thiserror.workspace = true
+thiserror = { workspace = true, features = ["std"] }
 
 [build-dependencies]
 # The shipped-file generator (milestone A1) compiles World.qml and Bench.qml

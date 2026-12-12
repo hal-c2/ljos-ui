@@ -33,7 +33,7 @@ ljos_webrtc = { path = "../ljos_webrtc", optional = true }
 ljos_shell = { path = "../ljos_shell", optional = true, default-features = false }
 # Only with `mcp`: the inspector's capabilities (`ljos::mcp::Cap`).
 ljos_dev = { path = "../ljos_dev", optional = true }
-thiserror.workspace = true
+thiserror = { workspace = true, features = ["std"] }
 # Unconditional: the compute pool behind `task::spawn`, and with `shell`
 # the UiHandle type the shell's setup hands out, named here so an
 # application needs no second Ljós dependency to hold one. Default

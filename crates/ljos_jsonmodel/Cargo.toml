@@ -11,7 +11,7 @@ publish.workspace = true
 [dependencies]
 # The facade alone (no shell: a module crate opens no windows).
 ljos = { path = "../ljos", default-features = false }
-serde.workspace = true
+serde = { workspace = true, features = ["std"] }
 serde_json.workspace = true
 
 [dev-dependencies]

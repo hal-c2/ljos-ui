@@ -19,6 +19,8 @@
 //! the JS function runs instead. Programs are written so that this is safe:
 //! everything before the one write a program may end with is free of effects.
 
+use alloc::{string::String, vec::Vec};
+
 use serde::{Deserialize, Serialize};
 
 use crate::{Arg, CompIdx, ExprId};
