@@ -259,10 +259,23 @@ fn fill_up(tracks: &[Track], sizes: &mut [f64], mut surplus: f64) -> f64 {
         .map(|k| if even { 1.0 } else { k.pref.max(1.0) })
         .collect();
     surplus = grow(tracks, sizes, &by_size, surplus);
-    let max: f64 = tracks.iter().filter(|k| k.used).map(|k| k.max).sum();
+    // Past every maximum the same two rules hold as in qml6: a track only
+    // spanning items cover makes every track widen by the same amount, even
+    // when none can grow any more, and a track with no size still gets a
+    // share. A Grid that spreads, or a GridLayout, reaches this.
+    let open = tracks.iter().any(|k| k.used && k.open);
+    let by_max: Vec<f64> = tracks
+        .iter()
+        .map(|k| match (k.used, open) {
+            (false, _) => 0.0,
+            (true, true) => 1.0,
+            (true, false) => k.max.max(1.0),
+        })
+        .collect();
+    let max: f64 = by_max.iter().sum();
     if surplus > 0.0 && max > 0.0 && max.is_finite() {
-        for (s, k) in sizes.iter_mut().zip(tracks).filter(|(_, k)| k.used) {
-            *s += surplus * k.max / max;
+        for (s, w) in sizes.iter_mut().zip(&by_max) {
+            *s += surplus * w / max;
         }
         return 0.0;
     }
@@ -660,6 +673,43 @@ mod tests {
         filling.max = f64::INFINITY;
         let t = tracks(2, &[item(0, 10.0, true), filling], 0.0, false);
         assert_eq!(distribute(&t, 0.0, 300.0), vec![155.0, 145.0]);
+    }
+
+    /// qml6, rows of fixed items in more room than they ask for.
+    #[test]
+    fn past_every_maximum_room_is_shared_as_qt_shares_it() {
+        // Every row has an item of its own: by size, 8:20.
+        let t = tracks(2, &[item(0, 8.0, false), item(1, 20.0, false)], 0.0, false);
+        assert_eq!(rounded(&t, 0.0, 1000.0)[0], (0.0, 286.0));
+        // A row whose item has no height still weighs 1.
+        let t = tracks(
+            3,
+            &[
+                item(0, 8.0, false),
+                item(1, 20.0, false),
+                item(2, 0.0, false),
+            ],
+            0.0,
+            false,
+        );
+        assert_eq!(
+            rounded(&t, 0.0, 1000.0),
+            vec![(0.0, 276.0), (276.0, 966.0), (966.0, 1000.0)]
+        );
+        // A row only a spanning item reaches: every row widens alike.
+        let items = [
+            item(0, 8.0, false),
+            item(1, 10.0, false),
+            item(1, 20.0, false),
+            item(2, 12.0, false),
+            item(2, 6.0, false),
+            wide(2, 2, 30.0),
+        ];
+        let t = tracks(4, &items, 2.0, false);
+        assert_eq!(
+            rounded(&t, 2.0, 120.0),
+            vec![(0.0, 23.0), (25.0, 59.0), (61.0, 88.0), (90.0, 120.0)]
+        );
     }
 
     #[test]
