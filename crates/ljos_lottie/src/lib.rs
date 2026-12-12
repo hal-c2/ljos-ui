@@ -114,10 +114,12 @@ fn enums() -> Vec<(&'static str, Vec<(&'static str, i64)>)> {
     ]
 }
 
-/// Registers `LottieAnimation` (`Qt.labs.lottieqt`) on `engine`: the one
-/// seam a host calls.
+/// Registers `LottieAnimation` (`Qt.labs.lottieqt`) on `engine`, and in
+/// `Ljos.Lottie` under the same name (docs/DIALECT.md §4.1): the one seam a
+/// host calls.
 pub fn register(engine: &Engine) {
     engine.register_module(ljos::module!("Qt.labs.lottieqt" 1.0 => [LottieAnimation]));
+    engine.register_module(ljos::module!("Ljos.Lottie" 1.0 => [LottieAnimation]));
     item::register_paint_item::<LottieAnimation>(engine, read);
 }
 
