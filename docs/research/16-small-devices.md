@@ -20,20 +20,33 @@ buffers, the event loop. What the app's objects, strings, models and pictures ta
 counted and reported beside the runtime's, not inside it. A frame buffer is the app's too: a
 480×480 RGB565 frame is 450 KB and lives in PSRAM.
 
-The number is measured two ways:
+Neither measurement exists yet: the host gate is step E8 and the board's log step E9, and their
+scenarios in `features/tooling/small-devices.feature` are `@backlog`. Nothing in CI holds this
+budget today. The number will be measured two ways:
 
-- **On the host, in CI.** A counting allocator tags each allocation with whose it is (runtime or
-  app) and keeps each side's high-water mark while the smartwatch loads, takes a touch and runs a
-  minute. Statics come from the section sizes of the built program. The gate fails over 256 KB and
-  names the part that went over.
-- **On the board.** The same counting allocator wraps the device's heap; stack watermarks come
-  from painting each stack and reading how much stayed unpainted. The board logs both over serial.
+- **On the host, in CI (E8).** A counting allocator tags each allocation with whose it is (runtime
+  or app) and keeps each side's high-water mark while the smartwatch loads, takes a touch and runs a
+  minute. Statics come from the section sizes of the built program (`.data`, `.bss`). The loop's
+  stack is reserved, not guessed: the run happens on a thread whose stack is the size the board
+  gives its loop, so a run that needs more overflows and fails, and that size is counted whole.
+  The gate adds the runtime's heap high-water mark, its statics and the reserved stack, fails when
+  the sum is over 256 KB, and names the part that went over.
+- **On the board (E9).** The same counting allocator wraps the device's heap; stack watermarks come
+  from painting each stack and reading how much stayed unpainted. The board logs heap, statics and
+  stacks over serial, and their sum against the budget.
 
 ## What the minimal app links today
 
 Measured on `bench/hello` built by `mise run bench:size` (the small profile, stripped,
 x86_64-unknown-linux-gnu, rustc 1.98.1) on 2026-12-09; the baseline in `bench/baseline/size.json` is
-the same program. 33,052,472 bytes stripped, 255 crates with symbols. Grouped:
+the same program. 33,052,472 bytes stripped, 255 crates with symbols.
+
+The table below is not a breakdown of those 33 MB. `bench:size` attributes symbols (`nm`, code and
+data, `tTrRdD`) to crates in the unstripped program; they total 25,690,366 bytes. The rows are the
+parts that matter for a device, 18,910,211 bytes of those symbols. The other symbols are the unwind
+tables (3,427,112), the standard library, and crates not grouped here; the rest of the stripped
+file is sections that are not symbols (`.eh_frame`, `.rela.dyn`, `.gcc_except_table` and their kin).
+Symbol bytes by part:
 
 | part | bytes | on the device |
 |---|---:|---|
