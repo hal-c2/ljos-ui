@@ -191,6 +191,137 @@ pub mod appkit {
         }
     }
 
+    /// What HTML that names no charset is preceded by on a pasteboard:
+    /// marked as Ljós's, so a source's own `<meta charset="utf-8">` is
+    /// never taken for it and stripped. HTML readers pass over the
+    /// attribute (AppKit's does, measured on macOS 27).
+    const UTF8: &str = "<meta charset=\"utf-8\" data-ljos>";
+
+    /// HTML as it goes on a pasteboard, which holds it as UTF-8: AppKit's
+    /// HTML reader (TextEdit's, a rich text view's) takes HTML that names
+    /// no charset as Latin-1, so it is told, as browsers tell it there.
+    /// HTML that names one in a `<meta>` already goes as it is, unless it
+    /// starts with the mark itself: [`html_in`] takes one mark off.
+    pub fn html_out(html: &str) -> String {
+        if !html.starts_with(UTF8) && names_charset(html) {
+            html.to_owned()
+        } else {
+            format!("{UTF8}{html}")
+        }
+    }
+
+    /// Whether a `<meta>` of `html` declares its charset: a `charset`
+    /// attribute, or an `http-equiv="content-type"` whose `content` names
+    /// one. Each byte is read once, comments skipped; a pasteboard's HTML
+    /// is written on the main thread.
+    fn names_charset(html: &str) -> bool {
+        let bytes = html.as_bytes();
+        let mut at = 0;
+        while let Some(lt) = bytes[at..].iter().position(|&b| b == b'<') {
+            let start = at + lt;
+            if bytes[start..].starts_with(b"<!--") {
+                at = html[start + 4..]
+                    .find("-->")
+                    .map_or(bytes.len(), |end| start + 4 + end + 3);
+                continue;
+            }
+            // A `<` before anything but a letter, `/` or `!` is text.
+            if !bytes
+                .get(start + 1)
+                .is_some_and(|b| b.is_ascii_alphabetic() || matches!(b, b'/' | b'!'))
+            {
+                at = start + 1;
+                continue;
+            }
+            let end = tag_end(&bytes[start + 1..]);
+            if meta_names_charset(&html[start + 1..start + 1 + end]) {
+                return true;
+            }
+            at = (start + 1 + end + 1).min(bytes.len());
+        }
+        false
+    }
+
+    /// Where the tag that starts at `tag` (past its `<`) ends: its `>`
+    /// outside quotes, or the end.
+    fn tag_end(tag: &[u8]) -> usize {
+        let mut quote = None;
+        for (at, &b) in tag.iter().enumerate() {
+            match (quote, b) {
+                (None, b'>') => return at,
+                (None, b'"' | b'\'') => quote = Some(b),
+                (Some(q), _) if b == q => quote = None,
+                _ => {}
+            }
+        }
+        tag.len()
+    }
+
+    /// Whether `tag` (between `<` and `>`) is a `<meta>` that declares a
+    /// charset.
+    fn meta_names_charset(tag: &str) -> bool {
+        let name_end = tag
+            .find(|c: char| c.is_ascii_whitespace() || c == '/')
+            .unwrap_or(tag.len());
+        if !tag[..name_end].eq_ignore_ascii_case("meta") {
+            return false;
+        }
+        let (mut content_type, mut content_charset) = (false, false);
+        for (name, value) in attributes(&tag[name_end..]) {
+            if name.eq_ignore_ascii_case("charset") && !value.trim().is_empty() {
+                return true;
+            }
+            if name.eq_ignore_ascii_case("http-equiv") {
+                content_type = value.trim().eq_ignore_ascii_case("content-type");
+            } else if name.eq_ignore_ascii_case("content") {
+                content_charset = value.to_ascii_lowercase().contains("charset=");
+            }
+        }
+        content_type && content_charset
+    }
+
+    /// A tag's attributes, past its name: each name with its value, which
+    /// is empty for an attribute that has none.
+    fn attributes(mut rest: &str) -> impl Iterator<Item = (&str, &str)> {
+        std::iter::from_fn(move || {
+            rest = rest.trim_start_matches(|c: char| c.is_ascii_whitespace() || c == '/');
+            if rest.is_empty() {
+                return None;
+            }
+            let name_end = rest
+                .find(|c: char| c.is_ascii_whitespace() || c == '=' || c == '/')
+                .unwrap_or(rest.len());
+            let name = &rest[..name_end];
+            rest = rest[name_end..].trim_start_matches(|c: char| c.is_ascii_whitespace());
+            let Some(after) = rest.strip_prefix('=') else {
+                return Some((name, ""));
+            };
+            let after = after.trim_start_matches(|c: char| c.is_ascii_whitespace());
+            let (value, left) = match after.chars().next() {
+                Some(q @ ('"' | '\'')) => {
+                    let inner = &after[1..];
+                    let end = inner.find(q).unwrap_or(inner.len());
+                    (&inner[..end], inner.get(end + 1..).unwrap_or(""))
+                }
+                _ => {
+                    let end = after
+                        .find(|c: char| c.is_ascii_whitespace())
+                        .unwrap_or(after.len());
+                    after.split_at(end)
+                }
+            };
+            rest = left;
+            Some((name, value))
+        })
+    }
+
+    /// HTML a drag brought in, without the mark [`html_out`] put before
+    /// it: a Ljós window takes the HTML another Ljós window's drag
+    /// carried. Any other source's HTML is as it wrote it.
+    pub fn html_in(html: &str) -> &str {
+        html.strip_prefix(UTF8).unwrap_or(html)
+    }
+
     /// The pasteboard items a drag out of the application writes: one for
     /// each address, as Finder writes files, and the drag's other formats
     /// on the first, as their data is one thing. Each is its types with
@@ -211,6 +342,11 @@ pub mod appkit {
             .filter(|f| f != "text/uri-list")
             .filter_map(|f| {
                 let text = data.data(&f)?;
+                let text = if f == "text/html" {
+                    html_out(&text)
+                } else {
+                    text
+                };
                 Some((kind_of(&f).to_owned(), text))
             })
             .collect();
@@ -842,6 +978,88 @@ mod tests {
             win32::uri_list_of([PathBuf::from("/tmp/a b.txt")]),
         )]);
         assert_eq!(data.urls, ["file:///tmp/a%20b.txt"]);
+    }
+
+    #[test]
+    fn html_goes_out_on_appkit_saying_it_is_utf8() {
+        // AppKit's HTML reader takes HTML that names no charset as Latin-1:
+        // TextEdit showed "LjÃ³s" for "Ljós".
+        let items = appkit::items(&DragData {
+            html: Some("<b>hello</b> from Ljós".into()),
+            ..DragData::default()
+        });
+        assert_eq!(
+            items[0],
+            [(
+                "public.html".to_owned(),
+                "<meta charset=\"utf-8\" data-ljos><b>hello</b> from Ljós".to_owned()
+            )]
+        );
+        // HTML that names its charset goes as it is.
+        for named in [
+            "<html><head><meta charset=\"utf-8\"></head>x</html>",
+            "<META HTTP-EQUIV=\"Content-Type\" CONTENT=\"text/html; charset=utf-8\">x",
+        ] {
+            assert_eq!(appkit::html_out(named), named);
+        }
+        // A page that only says the word is still told, in its text, in
+        // another attribute or in a comment.
+        for unnamed in [
+            "<p>charset</p>",
+            "<meta name=\"description\" content=\"charset\"><b>Ljós</b>",
+            "<meta http-equiv=\"refresh\" content=\"0; charset=x\">x",
+            "<!-- <meta charset=\"utf-8\"> --><b>x</b>",
+            "<metadata charset=\"utf-8\">x",
+            "<meta content=\"a > b\" name=\"charset\">x",
+        ] {
+            assert_eq!(appkit::html_out(unnamed), format!("{MARK}{unnamed}"));
+        }
+        // A charset after a quoted `>`, and unquoted or in single quotes.
+        for named in [
+            "<meta name=\"x\" content=\"a > b\" charset=\"utf-8\">x",
+            "<meta charset=utf-8>x",
+            "<meta http-equiv='content-type' content='text/html;charset=utf-8'/>x",
+            "a < b <meta charset=\"utf-8\">x",
+        ] {
+            assert_eq!(appkit::html_out(named), named);
+        }
+    }
+
+    /// The mark `appkit::html_out` puts before HTML that names no charset.
+    const MARK: &str = "<meta charset=\"utf-8\" data-ljos>";
+
+    #[test]
+    fn a_long_comment_of_metas_is_read_once() {
+        // Each `<meta ` in a comment once read the rest of the comment
+        // again; read once, a megabyte of them is quick in a debug build.
+        let html = format!("<!--{}-->x", "<meta ".repeat(200_000));
+        let began = std::time::Instant::now();
+        assert_eq!(appkit::html_out(&html), format!("{MARK}{html}"));
+        assert!(
+            began.elapsed() < std::time::Duration::from_secs(2),
+            "{:?}",
+            began.elapsed()
+        );
+    }
+
+    #[test]
+    fn html_a_drag_brings_in_on_appkit_is_what_its_source_wrote() {
+        // What a Ljós window takes back is what went out, whether it named
+        // a charset or not.
+        for html in [
+            "<b>é</b>",
+            "",
+            "<meta charset=\"utf-8\"><b>é</b>",
+            "<meta charset=\"utf-8\">",
+            // HTML that starts with the mark itself keeps it.
+            "<meta charset=\"utf-8\" data-ljos><b>é</b>",
+            "<meta charset=\"utf-8\" data-ljos>",
+        ] {
+            assert_eq!(appkit::html_in(&appkit::html_out(html)), html);
+        }
+        // A browser's own meta stays: only Ljós's mark is taken off.
+        let browsers = "<meta charset=\"utf-8\"><b>x</b>";
+        assert_eq!(appkit::html_in(browsers), browsers);
     }
 
     #[test]

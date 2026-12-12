@@ -298,6 +298,10 @@ fn read(pasteboard: &NSPasteboard, kinds: &[String]) -> DragData {
                 .map(|s| s.to_string())
                 .collect();
             (!lines.is_empty()).then(|| appkit::uri_list(lines, path_url).into_bytes())
+        } else if mime == "text/html" {
+            pasteboard
+                .stringForType(&name)
+                .map(|s| appkit::html_in(&s.to_string()).as_bytes().to_vec())
         } else if appkit::is_text(kind) {
             pasteboard
                 .stringForType(&name)
@@ -396,20 +400,24 @@ mod tests {
 
     #[test]
     fn what_a_ljos_drag_carries_out_is_what_a_ljos_window_takes_in() {
-        let data = DragData {
-            urls: vec![
-                "file:///tmp/a%20b.txt".to_owned(),
-                "https://example.com/page?q=1".to_owned(),
-            ],
-            text: Some("héllo".to_owned()),
-            html: Some("<b>x</b>".to_owned()),
-            other: vec![("application/x-ljos-test".to_owned(), "payload".to_owned())],
-        };
-        let items: Vec<_> = appkit::items(&data)
-            .iter()
-            .map(|k| pasteboard_item(k))
-            .collect();
-        assert_eq!(taken(&holding(&items)), data);
+        // HTML that names no charset goes out told it is UTF-8; HTML that
+        // names one goes as it is. Both come back as they left.
+        for html in ["<b>x</b>", "<meta charset=\"utf-8\"><b>x</b>"] {
+            let data = DragData {
+                urls: vec![
+                    "file:///tmp/a%20b.txt".to_owned(),
+                    "https://example.com/page?q=1".to_owned(),
+                ],
+                text: Some("héllo".to_owned()),
+                html: Some(html.to_owned()),
+                other: vec![("application/x-ljos-test".to_owned(), "payload".to_owned())],
+            };
+            let items: Vec<_> = appkit::items(&data)
+                .iter()
+                .map(|k| pasteboard_item(k))
+                .collect();
+            assert_eq!(taken(&holding(&items)), data);
+        }
     }
 
     #[test]
