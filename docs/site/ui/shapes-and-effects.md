@@ -161,7 +161,7 @@ import "ripple.wgsl" as Ripple
 
 Item {
     width: 200; height: 120
-    Rectangle { id: card; width: 200; height: 120; fill: "steelblue" }
+    Rectangle { id: card; width: 200; height: 120; fill: palette.highlight }
     Capture { id: picture; item: card; hideItem: true }
     Ripple {
         id: fx
@@ -171,7 +171,7 @@ Item {
         time: 1.5
     }
     // The page shows the card itself where the shader did not compile.
-    Rectangle { anchors.fill: card; fill: "steelblue"; visible: fx.state.status === "failed" }
+    Rectangle { anchors.fill: card; fill: palette.highlight; visible: fx.state.status === "failed" }
 }
 ```
 
