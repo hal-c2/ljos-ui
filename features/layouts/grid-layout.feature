@@ -211,6 +211,31 @@ Feature: GridLayout
         | b    | 10 | 17 |
         | c    | 0  | 50 |
 
+    # 40 shared by 8 and 20 is 11.43 and 28.57: the rows meet at a whole pixel.
+    Scenario Outline: A child spanning rows that have children of their own grows them to whole pixels
+      Given the QML:
+        """qml
+        import QtQuick
+        import QtQuick.Layouts
+        GridLayout {
+          objectName: "grid"
+          columns: 2; columnSpacing: 0; rowSpacing: 0
+          Item { objectName: "tall"; width: 10; height: 40; Layout.rowSpan: 2 }
+          Item { objectName: "a"; width: 10; height: 8; Layout.alignment: Qt.AlignTop }
+          Item { objectName: "b"; width: 10; height: 20; Layout.alignment: Qt.AlignTop }
+          Item { objectName: "c"; width: 10; height: 20 }
+        }
+        """
+      When 100 milliseconds pass
+      Then the property "y" of "<item>" is <y>
+      And the property "implicitHeight" of "grid" is 60
+
+      Examples:
+        | item | y  |
+        | a    | 0  |
+        | b    | 11 |
+        | c    | 40 |
+
   Rule: Columns and rows share the grid's size
 
     Background:

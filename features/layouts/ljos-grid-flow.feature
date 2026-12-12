@@ -278,6 +278,33 @@ Feature: Ljós's Grid and Flow
       And the property "y" of "c" is 24
       And the property "width" of "c" is 200
 
+    # A child spanning rows grows them as in Qt's GridLayout, 40 shared by 8 and 20 as 11.43 and
+    # 28.57, and the rows meet at a whole pixel, as there.
+    @ljos-only
+    Scenario Outline: A child spanning rows that have children of their own grows them to whole pixels
+      Given the QML:
+        """ljos
+        import Ljos.Ui
+        import Ljos.Layout
+        Grid {
+          objectName: "grid"
+          columns: 2
+          Item { objectName: "tall"; width: 10; height: 40; Layout.rowSpan: 2 }
+          Item { objectName: "a"; width: 10; height: 8 }
+          Item { objectName: "b"; width: 10; height: 20 }
+          Item { objectName: "c"; width: 10; height: 20 }
+        }
+        """
+      When 100 milliseconds pass
+      Then the property "y" of "<item>" is <y>
+      And the property "implicitHeight" of "grid" is 60
+
+      Examples:
+        | item | y  |
+        | a    | 0  |
+        | b    | 11 |
+        | c    | 40 |
+
     # A child's own alignment says where it sits along an axis it names; the Grid's says where
     # along one it leaves unset.
     @ljos-only
