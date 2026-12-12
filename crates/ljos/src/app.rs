@@ -387,6 +387,63 @@ impl<M> App<M> {
         self
     }
 
+    /// Runs the update `pack` (a pack `ljos update` made for this program,
+    /// shipped to it after it was installed) in place of the
+    /// [`source`](App::source) it was built with, when the program
+    /// `installed` describes takes it: `installed` is the kept set its
+    /// build wrote (`modules.rs`'s `KEPT`, or the text of the `kept.json`
+    /// beside its pack). Call it after [`source`](App::source): a
+    /// `source` after it replaces the update with the pack it names, and
+    /// nothing is logged.
+    ///
+    /// A shaken program links only what its QML reached when it was
+    /// built, so an update that reaches a type, a style file or a
+    /// dependency it left out, or one it cannot tell of, is refused: the
+    /// program logs, as an error, what the update reaches that it lacks,
+    /// and runs the pack it was built with. So is a pack it cannot read.
+    /// A program that did not shake takes any update made for it
+    /// (docs/research/14-tree-shaking.md §7, S9).
+    ///
+    /// ```ignore
+    /// mod modules {
+    ///     include!(concat!(env!("OUT_DIR"), "/modules.rs"));
+    /// }
+    /// let mut app = ljos::App::new("Hello")
+    ///     .register(modules::register)
+    ///     .source(ljos::include_qml!("qml.pack"));
+    /// if let Some(pack) = downloaded_update() {
+    ///     app = app.update(modules::KEPT, pack);
+    /// }
+    /// app.root("Main").run()?;
+    /// ```
+    #[must_use]
+    pub fn update(mut self, installed: &str, pack: impl AsRef<std::path::Path>) -> Self {
+        let pack = pack.as_ref();
+        let checked = crate::update::Installed::from_json(installed)
+            .map_err(crate::update::Refused::Installed)
+            .and_then(|installed| {
+                let bytes = std::fs::read(pack)
+                    .map_err(|e| crate::update::Refused::Unreadable(e.to_string()))?;
+                crate::update::check(&installed, &bytes)
+            });
+        match checked {
+            Ok(source) => self.source = Some(source),
+            Err(refused) => {
+                let message = format!(
+                    "the update {} was not applied: {refused}; running the pack the program was \
+                     built with",
+                    pack.display()
+                );
+                // Once the log is installed, so it goes where the
+                // application's own lines go.
+                self.context.push(Box::new(move |engine: &Engine| {
+                    engine.log(ljos_engine::LogLevel::Critical, "qml", message);
+                }));
+            }
+        }
+        self
+    }
+
     /// Lets the application's users change it while it runs (the
     /// `user-qml` feature, or `user-qml-module` in a program of a set that
     /// has the `compiler` module): the files of the directory `config` names are

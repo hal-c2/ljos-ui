@@ -21,6 +21,7 @@
 #USAGE flag "--profile <name>" help="Cargo's profile (default: small, for size; release builds quicker and larger; with --dylib, dylib, which is release without LTO)"
 #USAGE flag "--out <file>" help="Where the program goes (default: bundle/<directory's name> under this checkout's corner of the target directory; with --dylib, the set's directory, default bundle/sets/<directory's name>)"
 #USAGE flag "--report" help="Say what the program weighs: its stripped size, its size under gzip -9, its sections and its symbols by crate and by family of crates (scripts/size_report.py), also written as <out>.size.json; with --dylib, each file of the set into <out>.size/<file>.size.json and their total into <out>.size.json; needs python3, and nm and strip (binutils, or LLVM's)"
+#USAGE flag "--update-for <program>" help="Make an update of the directory's QML for this installed program (a program this task built, or the kept.json its build wrote) instead of a program: built as the program was, written to --out when the program takes it, and refused, writing nothing (exit status 2), when it reaches a type, style file or dependency the program was built without; the program's own build options are used, so --shake, --keep and the like are not given"
 #USAGE flag "--dry" help="Say what the QML reaches and what would be built, and build nothing but the ljos that reads the reach (LJOS_BIN names one built already)"
 set -euo pipefail
 # shellcheck source-path=SCRIPTDIR source=_lib/env.sh
@@ -31,7 +32,7 @@ set -euo pipefail
 dir=. root=Main title="" triple="" features=() out="" dry=false profile="" report=false dylib=false
 shake=types keep=() keep_styles=() inspector=false list_styles=false list_files=false
 list_code=false docs=""
-locales=() subset_fonts=()
+locales=() subset_fonts=() update_for=""
 while [ $# -gt 0 ]; do
   case "$1" in
     --root) root="${2:?--root needs a name}"; shift ;;
@@ -64,6 +65,8 @@ while [ $# -gt 0 ]; do
     --profile=*) profile="${1#*=}" ;;
     --out) out="${2:?--out needs a file}"; shift ;;
     --out=*) out="${1#*=}" ;;
+    --update-for) update_for="${2:?--update-for needs a program}"; shift ;;
+    --update-for=*) update_for="${1#*=}" ;;
     --dry) dry=true ;;
     --report) report=true ;;
     -*) die "$(task_name): no option $1" ;;
@@ -84,7 +87,8 @@ esac
 dir="$(from_asked "$dir")"
 [ -d "$dir" ] || die "$(task_name): $dir is not a directory"
 dir="$(physical "$dir")"
-[ -f "$dir/$root.ljos" ] || [ -f "$dir/$root.qml" ] ||
+# An update's root is the program's, which `ljos update` reads from it.
+[ -n "$update_for" ] || [ -f "$dir/$root.ljos" ] || [ -f "$dir/$root.qml" ] ||
   die "$(task_name): $dir has no $root.ljos or $root.qml (name the root with --root)"
 name="$(basename "$dir")"
 [ -n "$title" ] || title="$root"
@@ -106,6 +110,8 @@ fi
 [ -n "$profile" ] || profile=small
 if [ -n "$out" ]; then
   out="$(from_asked "$out")"
+elif [ -n "$update_for" ]; then
+  out="$(checkout_dir bundle)/$name.update"
 elif [ "$dylib" = true ]; then
   # Not bundle/<name>, which the same application's static program takes.
   out="$(checkout_dir bundle)/sets/$name"
@@ -154,6 +160,22 @@ else
     die "$(task_name): ljos, which reads what the QML reaches, did not build"
   ljos="$(pinned_program ljos "$ljos_built")"
   [ -n "$ljos" ] || die "$(task_name): the build made no ljos"
+fi
+# An update is made as the program it is for was built, from what that
+# program kept (docs/research/14-tree-shaking.md §7, S9): `ljos update`
+# reads its options there, says whether the program takes the update, and
+# writes the update's pack only when it does.
+if [ -n "$update_for" ]; then
+  update_for="$(from_asked "$update_for")"
+  [ -f "$update_for" ] || die "$(task_name): $update_for is not a file"
+  update_args=(update "$dir" --for "$update_for")
+  if [ "$dry" != true ]; then
+    mkdir -p "$(dirname "$out")"
+    update_args+=(--out "$out")
+  fi
+  status=0
+  "$ljos" "${update_args[@]}" || status=$?
+  exit "$status"
 fi
 reach_args=(check --reaches --root "$root" --shake "$shake")
 if [ "$shake" = none ]; then
