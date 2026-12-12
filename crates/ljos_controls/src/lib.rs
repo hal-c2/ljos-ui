@@ -19,6 +19,7 @@
 mod a11y;
 mod action;
 mod action_group;
+pub mod appearance;
 mod bars;
 mod built;
 mod button;
@@ -30,7 +31,6 @@ mod context_menu;
 mod control;
 mod delay_button;
 mod delegates;
-pub mod appearance;
 pub mod desktop_font;
 mod dial;
 mod dialog;
