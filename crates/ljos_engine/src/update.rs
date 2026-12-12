@@ -16,6 +16,12 @@
 //! What an update carries in its own pack is not checked: its pictures,
 //! fonts and catalogues travel in it, built with the program's own
 //! choices (its locales, the fonts it cuts), as do its component files.
+//!
+//! The program carries its kept set, and an update what it reaches, in a
+//! binary form read as the pack is read (`to_binary`, `from_binary`), so
+//! the check links no JSON reader. The JSON form (`to_json`, `from_json`)
+//! is for people and tools: the `kept.json` a build writes beside its
+//! pack, and what `ljos check --kept` writes.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
@@ -23,6 +29,8 @@ use std::fmt;
 use serde::{Deserialize, Serialize};
 
 use crate::loader::{MapSource, PACK_VERSION};
+
+mod binary;
 
 /// The version of the compiled form a program reads: a pack of another
 /// is refused before it is read.
@@ -37,28 +45,26 @@ pub const PACK: u32 = PACK_VERSION;
 /// change to the compiled form, so a refusal says when the two differ.
 pub const RELEASE: &str = env!("CARGO_PKG_VERSION");
 
-/// Where an update's pack carries what it reaches: an address no QML
-/// file loads, as the pack's files are found by their paths.
-pub const WANTS: &str = "qrc:/ljos/update.json";
+/// Where an update's pack carries what it reaches, in the binary form
+/// [`Wants::to_binary`] writes: an address no QML file loads, as the
+/// pack's files are found by their paths.
+pub const WANTS: &str = "qrc:/ljos/update.bin";
 
-/// The file a build writes beside its pack with what the program kept,
-/// for the tool that makes an update when the program is not at hand.
+/// The file a build writes beside its pack with what the program kept, as
+/// JSON, for the tool that makes an update when the program is not at
+/// hand. The program carries the same in its binary form
+/// ([`Installed::to_binary`]); this file is never shipped or read at run
+/// time.
 pub const KEPT_FILE: &str = "kept.json";
 
 /// The format of [`Installed`] and [`Wants`] this version writes.
 const FORMAT: u32 = 1;
 
-/// What starts the kept set in a program's bytes, then its length in
-/// eight digits, a colon and the JSON. Made at run time, so that the
-/// program that looks for it does not find its own text.
-fn mark() -> String {
-    ["LJOS-", "KEPT/1:"].concat()
-}
-
 /// What a program was built with: what it kept of the toolkit's modules,
 /// and the choices of its build an update is built with too. A build
-/// writes it into the program (`modules.rs`'s `KEPT`) and beside its pack
-/// ([`KEPT_FILE`]).
+/// writes it into the program (`modules.rs`'s `KEPT`, in the form
+/// [`to_binary`](Self::to_binary) writes) and beside its pack
+/// ([`KEPT_FILE`], as JSON).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Installed {
@@ -171,9 +177,36 @@ impl Default for Wants {
 #[derive(Debug, thiserror::Error)]
 #[non_exhaustive]
 pub enum ReadError {
-    /// The text is not one this version reads.
+    /// The text is not one this version reads. The JSON reader's error
+    /// as text: a program reads only the binary form, and this type is
+    /// in its error, so it holds nothing of the JSON reader's own.
     #[error("not a kept set this version of Ljós reads: {0}")]
-    Json(#[from] serde_json::Error),
+    Json(String),
+    /// The bytes are not a binary form of what was asked for: another
+    /// form, a JSON one, or no kept set at all.
+    #[error("{what} is not one Ljós wrote (it does not begin `{mark}`)")]
+    Foreign { what: &'static str, mark: String },
+    /// A binary form of another layout: written by another release of
+    /// Ljós.
+    #[error(
+        "{what} is of layout {found}, and this version of Ljós reads layout {reads}: make it with this version"
+    )]
+    Layout {
+        what: &'static str,
+        found: u32,
+        reads: u32,
+    },
+    /// A binary form that ends before its length or its fields do.
+    #[error("{what} is cut short")]
+    Cut { what: &'static str },
+    /// A binary form whose fields do not read: a flag other than 0 or 1,
+    /// a name past its table, a name that is not UTF-8, or bytes after
+    /// it.
+    #[error("{what} is damaged: {why}")]
+    Damaged {
+        what: &'static str,
+        why: &'static str,
+    },
     /// The program's bytes hold no kept set: a build that did not write
     /// one, or one whose program does not name `KEPT`.
     #[error(
@@ -189,57 +222,17 @@ impl Installed {
         self.shake != "none"
     }
 
+    /// As people and tools read it: the `kept.json` a build writes
+    /// beside its pack. A program carries [`to_binary`](Self::to_binary)'s
+    /// form.
     pub fn to_json(&self) -> String {
         // Of strings, sets and maps alone, which always serialise.
         serde_json::to_string_pretty(self).unwrap_or_default()
     }
 
-    /// From [`to_json`](Self::to_json)'s text, or from a program's
-    /// [`to_embedded`](Self::to_embedded) form.
+    /// From [`to_json`](Self::to_json)'s text.
     pub fn from_json(text: &str) -> Result<Self, ReadError> {
-        match Self::find(text.as_bytes()) {
-            Some(found) => found,
-            None => Ok(serde_json::from_str(text)?),
-        }
-    }
-
-    /// As a program carries it in its bytes: a mark, the length, then the
-    /// JSON, so that [`find`](Self::find) reads it out of the program.
-    pub fn to_embedded(&self) -> String {
-        let json = serde_json::to_string(self).unwrap_or_default();
-        format!("{}{:08}:{json}", mark(), json.len())
-    }
-
-    /// The kept set a program's bytes (or a file holding its
-    /// [`to_embedded`](Self::to_embedded) form) carry, or none when they
-    /// carry none. Each place the mark is found is read until one is a
-    /// kept set.
-    pub fn find(bytes: &[u8]) -> Option<Result<Self, ReadError>> {
-        let mark = mark();
-        let mark = mark.as_bytes();
-        let mut first_error = None;
-        let mut at = 0;
-        while let Some(found) = find_bytes(&bytes[at..], mark) {
-            let start = at + found + mark.len();
-            at = start;
-            let Some(len) = bytes
-                .get(start..start + 8)
-                .and_then(|digits| std::str::from_utf8(digits).ok())
-                .and_then(|digits| digits.parse::<usize>().ok())
-            else {
-                continue;
-            };
-            let Some(json) = bytes.get(start + 9..start + 9 + len) else {
-                continue;
-            };
-            match serde_json::from_slice::<Installed>(json) {
-                Ok(installed) => return Some(Ok(installed)),
-                Err(e) => {
-                    first_error.get_or_insert(e);
-                }
-            }
-        }
-        first_error.map(|e| Err(ReadError::Json(e)))
+        serde_json::from_str(text).map_err(|e| ReadError::Json(e.to_string()))
     }
 
     /// Whether the program takes an update that reaches `wants`: nothing,
@@ -296,19 +289,20 @@ impl Wants {
     }
 
     pub fn from_json(text: &str) -> Result<Self, ReadError> {
-        Ok(serde_json::from_str(text)?)
+        serde_json::from_str(text).map_err(|e| ReadError::Json(e.to_string()))
     }
 
     /// What the pack `source` says it reaches, or none when it says
     /// nothing: a pack its tool did not make as an update.
     pub fn of(source: &MapSource) -> Option<Result<Self, ReadError>> {
         let bytes = source.resource(WANTS)?;
-        Some(serde_json::from_slice::<Wants>(bytes).map_err(ReadError::Json))
+        Some(Self::from_binary(bytes))
     }
 
-    /// Puts this into `source`, where [`of`](Self::of) reads it.
+    /// Puts this into `source`, where [`of`](Self::of) reads it, in the
+    /// binary form ([`to_binary`](Self::to_binary)).
     pub fn put(&self, source: &mut MapSource) {
-        source.insert_resource(WANTS, self.to_json().into_bytes());
+        source.insert_resource(WANTS, self.to_binary());
     }
 }
 
@@ -484,15 +478,6 @@ pub fn check(installed: &Installed, pack: &[u8]) -> Result<MapSource, Refused> {
     Ok(source)
 }
 
-fn find_bytes(haystack: &[u8], needle: &[u8]) -> Option<usize> {
-    if needle.is_empty() || haystack.len() < needle.len() {
-        return None;
-    }
-    haystack
-        .windows(needle.len())
-        .position(|window| window == needle)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -659,20 +644,142 @@ mod tests {
     #[test]
     fn the_kept_set_is_found_in_a_programs_bytes() {
         let installed = shaken();
-        let mut program = b"\x7fELF...LJOS-KEPT/1:garbage...".to_vec();
-        program.extend_from_slice(installed.to_embedded().as_bytes());
+        // A mark with no kept set after it, as the reader's own
+        // constants might hold, is passed over.
+        let mut program = b"\x7fELF...LJOSKEPTgarbage...".to_vec();
+        program.extend_from_slice(&installed.to_binary());
         program.extend_from_slice(b"\0more code");
         assert_eq!(Installed::find(&program).unwrap().unwrap(), installed);
         assert!(Installed::find(b"no mark here").is_none());
-        // The file a build writes beside its pack, and the embedded form.
+        // A mark and nothing that reads says why.
+        let damaged = Installed::find(b"LJOSKEPT\x01\0").unwrap().unwrap_err();
+        assert!(matches!(damaged, ReadError::Cut { .. }), "{damaged}");
+        // The file a build writes beside its pack.
         assert_eq!(
             Installed::from_json(&installed.to_json()).unwrap(),
             installed
         );
+    }
+
+    /// A kept set with every field given, none left at its default.
+    fn every_field() -> Installed {
+        Installed {
+            ljos: "0.1.0".to_owned(),
+            sources: true,
+            root: "app/Main".to_owned(),
+            keep: vec!["QtQuick.Canvas".to_owned(), "images/*.png".to_owned()],
+            keep_styles: vec!["Material".to_owned()],
+            locales: Some(set(&["de", "is"])),
+            subset_fonts: vec!["fonts/*.ttf".to_owned()],
+            strip_docs: Some(false),
+            ..shaken()
+        }
+    }
+
+    #[test]
+    fn a_kept_set_reads_back_from_its_binary_form() {
+        for installed in [every_field(), shaken(), Installed::default()] {
+            let form = installed.to_binary();
+            assert_eq!(Installed::from_binary(&form).unwrap(), installed);
+            assert_eq!(Installed::find(&form).unwrap().unwrap(), installed);
+        }
+        // A name the set gives twice (a module, and a type's name in
+        // another) is in its table once.
+        let installed = Installed {
+            left_out: [("QtQuick".to_owned(), set(&["QtQuick"]))]
+                .into_iter()
+                .collect(),
+            ..shaken()
+        };
+        let form = installed.to_binary();
+        assert_eq!(Installed::from_binary(&form).unwrap(), installed);
+        // QtQuick, QtQuick.Controls, QtQuick.Shapes and the style file
+        // QtQuick/Controls/Basic/Button.qml: no name twice.
+        let times = form.windows(7).filter(|w| *w == b"QtQuick").count();
+        assert_eq!(times, 4);
+    }
+
+    #[test]
+    fn an_updates_wants_read_back_from_their_binary_form() {
+        let mut wants = wanting(&[("QtQuick", &["Item", "Text"]), ("QtQuick.Shapes", &["Shape"])]);
+        wants.sources = true;
+        wants.ljos = "0.2.0".to_owned();
+        wants.style_files = set(&["QtQuick/Controls/Basic/Button.qml"]);
+        wants.needs = set(&["network", "regex"]);
+        for wants in [wants, Wants::default()] {
+            assert_eq!(Wants::from_binary(&wants.to_binary()).unwrap(), wants);
+        }
+    }
+
+    #[test]
+    fn a_binary_form_cut_short_is_refused_saying_so() {
+        let form = every_field().to_binary();
+        for at in 0..form.len() {
+            let refused = Installed::from_binary(&form[..at]).unwrap_err();
+            if at < 8 {
+                assert!(matches!(refused, ReadError::Foreign { .. }), "{at}: {refused}");
+            } else {
+                assert!(matches!(refused, ReadError::Cut { .. }), "{at}: {refused}");
+                assert_eq!(refused.to_string(), "the kept set is cut short");
+            }
+        }
+        let form = wanting(&[("QtQuick", &["Item"])]).to_binary();
+        let refused = Wants::from_binary(&form[..form.len() - 1]).unwrap_err();
         assert_eq!(
-            Installed::from_json(&installed.to_embedded()).unwrap(),
-            installed
+            refused.to_string(),
+            "the update's record of what it reaches is cut short"
         );
+    }
+
+    #[test]
+    fn a_foreign_blob_is_refused_saying_what_it_is_not() {
+        // JSON, as a kept.json holds, is no binary form.
+        let refused = Installed::from_binary(shaken().to_json().as_bytes()).unwrap_err();
+        assert!(matches!(refused, ReadError::Foreign { .. }), "{refused}");
+        assert_eq!(
+            refused.to_string(),
+            "the kept set is not one Ljós wrote (it does not begin `LJOSKEPT`)"
+        );
+        // Nor is an update's record a kept set, or the other way round.
+        let wants = Wants::default().to_binary();
+        assert!(matches!(
+            Installed::from_binary(&wants),
+            Err(ReadError::Foreign { .. })
+        ));
+        assert!(matches!(
+            Wants::from_binary(&shaken().to_binary()),
+            Err(ReadError::Foreign { .. })
+        ));
+        // A form of another layout names both.
+        let mut form = shaken().to_binary();
+        form[8..12].copy_from_slice(&(binary::LAYOUT + 1).to_le_bytes());
+        let refused = Installed::from_binary(&form).unwrap_err();
+        assert!(matches!(refused, ReadError::Layout { .. }), "{refused}");
+        let text = refused.to_string();
+        assert!(
+            text.contains(&format!(
+                "layout {}, and this version of Ljós reads layout {}",
+                binary::LAYOUT + 1,
+                binary::LAYOUT
+            )),
+            "{text}"
+        );
+        // Bytes after the form are not the program's to ignore.
+        let mut form = shaken().to_binary();
+        form.push(0);
+        let refused = Installed::from_binary(&form).unwrap_err();
+        assert!(matches!(refused, ReadError::Damaged { .. }), "{refused}");
+    }
+
+    #[test]
+    fn an_update_whose_record_does_not_read_is_refused_naming_why() {
+        let mut source = MapSource::new();
+        let wants = wanting(&[("QtQuick", &["Item"])]).to_binary();
+        source.insert_resource(WANTS, wants[..wants.len() - 4].to_vec());
+        let pack = source.to_pack().unwrap();
+        let refused = check(&shaken(), &pack).unwrap_err();
+        assert!(matches!(refused, Refused::Wants(_)), "{refused}");
+        assert!(refused.to_string().contains("is cut short"), "{refused}");
     }
 
     #[test]
