@@ -116,7 +116,7 @@ pub const MODELS: &[&str] = &[
 /// item: a `Timer`, a `Connections`, a `Component`.
 pub const CORE: &str = "Ljos.Core";
 
-/// Qt's dialogs, whose file and folder dialogs [`CONTROLS`] has as they are.
+/// Qt's dialogs, which [`CONTROLS`] has as they are.
 pub const QT_DIALOGS: &str = "QtQuick.Dialogs";
 
 /// The module a lowered file imports too when it arranges children.
@@ -129,6 +129,31 @@ pub const MEDIA: &str = "Ljos.Media";
 /// The module a lowered file imports for `QtNetwork`'s `NetworkInformation`
 /// and `QtWebSockets`' socket, which it has under their own names.
 pub const NET: &str = "Ljos.Net";
+
+/// The module a lowered file imports for `QtQuick.Timeline`'s types, which
+/// it has under their own names.
+pub const TIMELINE: &str = "Ljos.Timeline";
+
+/// The module a lowered file imports for `QtQuick.LocalStorage`'s
+/// `LocalStorage`, which it has under its own name.
+pub const LOCAL_STORAGE: &str = "Ljos.LocalStorage";
+
+/// The module a lowered file imports for `Qt.labs.lottieqt`'s
+/// `LottieAnimation`, which it has under its own name.
+pub const LOTTIE: &str = "Ljos.Lottie";
+
+/// The module a lowered file imports for `QtPositioning`'s types, which it
+/// has under their own names.
+pub const POSITIONING: &str = "Ljos.Positioning";
+
+/// The module a lowered file imports for `QtQuick.Particles`' types, which
+/// it has under their own names.
+pub const PARTICLES: &str = "Ljos.Particles";
+
+/// The module a lowered file imports for `QtCore`'s settings, paths and
+/// permissions, which it has under their own names beside Ljós's own
+/// `NotificationPermission`.
+pub const PLATFORM: &str = "Ljos.Platform";
 
 /// The module a lowered file imports for `QtSensors`' types, which it has
 /// under their own names.

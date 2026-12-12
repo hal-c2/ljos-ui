@@ -19,21 +19,25 @@ fn qt_file_and_folder_dialogs_are_lowered_to_ljos_controls() {
     );
 }
 
+/// The colour, font and message dialogs are `Ljos.Controls.Basic`'s too,
+/// and an enum read through a dialog's name is lowered with it.
 #[test]
-fn a_dialog_ljos_controls_has_not_taken_keeps_the_file() {
+fn the_colour_font_and_message_dialogs_are_lowered_with_the_others() {
     for dialog in ["ColorDialog", "FontDialog", "MessageDialog"] {
         assert_eq!(
-            kept_for(&format!(
+            lowered(&format!(
                 "import QtQuick\nimport QtQuick.Dialogs\nItem {{ {dialog} {{ }} }}\n"
             )),
-            format!("`{dialog}` is not in Ljos.Controls.Basic yet")
+            format!(
+                "pragma Scripts: JavaScript; import Ljos.Ui\nimport Ljos.Controls.Basic\nItem {{ {dialog} {{ }} }}\n"
+            )
         );
     }
     assert_eq!(
-        kept_for(
+        lowered(
             "import QtQuick\nimport QtQuick.Dialogs\nItem { property int b: MessageDialog.Ok }\n"
         ),
-        "`MessageDialog` is not in Ljos.Controls.Basic yet"
+        "pragma Scripts: JavaScript; import Ljos.Ui\nimport Ljos.Controls.Basic\nItem { property int b: MessageDialog.Ok }\n"
     );
     // Under a name they keep it, as Qt's controls do (tests/aliased.rs).
     assert_eq!(

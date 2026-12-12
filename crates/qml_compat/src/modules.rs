@@ -11,6 +11,7 @@ use crate::{
     CONTROLS, CORE, Cause, LAYOUT, MATERIAL, MEDIA, MODELS_MODULE, MODULE, NET, QT_DIALOGS,
     QT_MATERIAL, SENSORS,
 };
+use crate::{LOCAL_STORAGE, LOTTIE, PARTICLES, PLATFORM, POSITIONING, TIMELINE};
 
 /// A module of Ljós's that a lowered file imports.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -22,6 +23,12 @@ pub(crate) enum Ljos {
     Controls,
     Media,
     Net,
+    Timeline,
+    LocalStorage,
+    Lottie,
+    Positioning,
+    Particles,
+    Platform,
     Sensors,
     Material,
 }
@@ -29,7 +36,7 @@ pub(crate) enum Ljos {
 impl Ljos {
     /// In the order a shared line names them: `import Ljos.Ui; import
     /// Ljos.Core; import Ljos.Models; import Ljos.Layout`.
-    pub(crate) const ALL: [Ljos; 9] = [
+    pub(crate) const ALL: [Ljos; 15] = [
         Ljos::Ui,
         Ljos::Core,
         Ljos::Models,
@@ -37,6 +44,12 @@ impl Ljos {
         Ljos::Controls,
         Ljos::Media,
         Ljos::Net,
+        Ljos::Timeline,
+        Ljos::LocalStorage,
+        Ljos::Lottie,
+        Ljos::Positioning,
+        Ljos::Particles,
+        Ljos::Platform,
         Ljos::Sensors,
         Ljos::Material,
     ];
@@ -50,6 +63,12 @@ impl Ljos {
             Ljos::Controls => CONTROLS,
             Ljos::Media => MEDIA,
             Ljos::Net => NET,
+            Ljos::Timeline => TIMELINE,
+            Ljos::LocalStorage => LOCAL_STORAGE,
+            Ljos::Lottie => LOTTIE,
+            Ljos::Positioning => POSITIONING,
+            Ljos::Particles => PARTICLES,
+            Ljos::Platform => PLATFORM,
             Ljos::Sensors => SENSORS,
             Ljos::Material => MATERIAL,
         }
@@ -58,13 +77,24 @@ impl Ljos {
     /// The module whose line this one's is, when no Qt import of the file
     /// lowers to it: a file of `QtQuick` alone has `Ljos.Core` on
     /// `Ljos.Ui`'s line, and one of `QtQml` alone `Ljos.Ui` on
-    /// `Ljos.Core`'s. Ljós's controls, media, network and sensors are only
-    /// ever on a line of their own.
+    /// `Ljos.Core`'s. Ljós's controls, and the modules of what Qt has in
+    /// add-ons (media, network, sensors, timelines, …), are only ever on a
+    /// line of their own.
     fn shares(self) -> Option<Ljos> {
         match self {
             Ljos::Ui => Some(Ljos::Core),
             Ljos::Core | Ljos::Models | Ljos::Layout => Some(Ljos::Ui),
-            Ljos::Controls | Ljos::Media | Ljos::Net | Ljos::Sensors | Ljos::Material => None,
+            Ljos::Controls
+            | Ljos::Media
+            | Ljos::Net
+            | Ljos::Timeline
+            | Ljos::LocalStorage
+            | Ljos::Lottie
+            | Ljos::Positioning
+            | Ljos::Particles
+            | Ljos::Platform
+            | Ljos::Sensors
+            | Ljos::Material => None,
         }
     }
 
@@ -91,6 +121,13 @@ pub(crate) enum Qt {
     Multimedia,
     Network,
     WebSockets,
+    Timeline,
+    LocalStorage,
+    Lottie,
+    Positioning,
+    Particles,
+    /// `QtCore`: its settings, paths and permissions.
+    Core,
     Sensors,
     QmlModels,
     XmlListModel,
@@ -129,6 +166,12 @@ impl Qt {
             Qt::Multimedia => &[Qt::Multimedia],
             Qt::Network => &[Qt::Network],
             Qt::WebSockets => &[Qt::WebSockets],
+            Qt::Timeline => &[Qt::Timeline],
+            Qt::LocalStorage => &[Qt::LocalStorage],
+            Qt::Lottie => &[Qt::Lottie],
+            Qt::Positioning => &[Qt::Positioning],
+            Qt::Particles => &[Qt::Particles],
+            Qt::Core => &[Qt::Core],
             Qt::Sensors => &[Qt::Sensors],
             Qt::QmlModels => &[Qt::QmlModels],
             Qt::XmlListModel => &[Qt::XmlListModel],
@@ -192,7 +235,7 @@ pub(crate) struct Row {
 /// The module of Ljós's that takes the place of the Qt module `uri`, when
 /// the pass lowers it: what a `.ljos` file imports in its place
 /// (docs/DIALECT.md §4.23, `ljos-qt-import`). None for a module Ljós's API
-/// has nothing of yet (`QtQuick3D`), which a `.ljos` file imports as is.
+/// has nothing of yet (`QtLocation`), which a `.ljos` file imports as is.
 #[must_use]
 pub fn ljos_module_for(uri: &str) -> Option<&'static str> {
     ROWS.iter()
@@ -206,6 +249,11 @@ pub fn ljos_module_for(uri: &str) -> Option<&'static str> {
 /// whose `MultiEffect` is `Ljos.Ui`'s; `QtMultimedia`, whose player is
 /// `Ljos.Media`'s; `QtWebSockets`, whose socket is `Ljos.Net`'s;
 /// `Qt.labs.qmlmodels`, whose chooser and tables are `Ljos.Models`';
+/// `QtQuick.Timeline`, `QtQuick.LocalStorage`, `Qt.labs.lottieqt`,
+/// `QtPositioning` and `QtQuick.Particles`, whose types are
+/// `Ljos.Timeline`'s, `Ljos.LocalStorage`'s, `Ljos.Lottie`'s,
+/// `Ljos.Positioning`'s and `Ljos.Particles`'; `QtCore`, whose settings,
+/// paths and permissions are `Ljos.Platform`'s;
 /// `Qt.labs.synchronizer`, whose `Synchronizer` is `Ljos.Core`'s). None
 /// for a module whose types the pass renames, or which Ljós's API has
 /// nothing of.
@@ -222,6 +270,12 @@ pub fn ljos_module_as_is(uri: &str) -> Option<&'static str> {
                         | Qt::Multimedia
                         | Qt::Network
                         | Qt::WebSockets
+                        | Qt::Timeline
+                        | Qt::LocalStorage
+                        | Qt::Lottie
+                        | Qt::Positioning
+                        | Qt::Particles
+                        | Qt::Core
                         | Qt::Sensors
                         | Qt::QmlModels
                         | Qt::XmlListModel
@@ -377,8 +431,8 @@ pub(crate) const ROWS: &[Row] = &[
         takes_the_line: true,
         names_types: true,
     },
-    // Its file and folder dialogs are `Ljos.Controls.Basic`'s, so its
-    // import is one of the controls'.
+    // Its file, folder, colour, font and message dialogs are
+    // `Ljos.Controls.Basic`'s, so its import is one of the controls'.
     Row {
         uri: QT_DIALOGS,
         qt: Qt::Dialogs,
@@ -455,6 +509,72 @@ pub(crate) const ROWS: &[Row] = &[
         takes_the_line: true,
         names_types: true,
     },
+    // The modules of what Qt has in add-ons that Ljós's API has under
+    // Qt's names, each on a line of its own: `Ljos.Timeline`,
+    // `Ljos.LocalStorage`, `Ljos.Lottie`, `Ljos.Positioning` and
+    // `Ljos.Particles` have their module's types as they are, and
+    // `Ljos.Platform` `QtCore`'s settings, paths and permissions beside
+    // Ljós's own `NotificationPermission`.
+    Row {
+        uri: "QtQuick.Timeline",
+        qt: Qt::Timeline,
+        under_name: UnderName::Drops,
+        styled: false,
+        described: Described::WithLjos,
+        lowers_to: Ljos::Timeline,
+        takes_the_line: true,
+        names_types: true,
+    },
+    Row {
+        uri: "QtQuick.LocalStorage",
+        qt: Qt::LocalStorage,
+        under_name: UnderName::Drops,
+        styled: false,
+        described: Described::WithLjos,
+        lowers_to: Ljos::LocalStorage,
+        takes_the_line: true,
+        names_types: true,
+    },
+    Row {
+        uri: "Qt.labs.lottieqt",
+        qt: Qt::Lottie,
+        under_name: UnderName::Drops,
+        styled: false,
+        described: Described::WithLjos,
+        lowers_to: Ljos::Lottie,
+        takes_the_line: true,
+        names_types: true,
+    },
+    Row {
+        uri: "QtPositioning",
+        qt: Qt::Positioning,
+        under_name: UnderName::Drops,
+        styled: false,
+        described: Described::WithLjos,
+        lowers_to: Ljos::Positioning,
+        takes_the_line: true,
+        names_types: true,
+    },
+    Row {
+        uri: "QtQuick.Particles",
+        qt: Qt::Particles,
+        under_name: UnderName::Drops,
+        styled: false,
+        described: Described::WithLjos,
+        lowers_to: Ljos::Particles,
+        takes_the_line: true,
+        names_types: true,
+    },
+    Row {
+        uri: "QtCore",
+        qt: Qt::Core,
+        under_name: UnderName::Drops,
+        styled: false,
+        described: Described::WithLjos,
+        lowers_to: Ljos::Platform,
+        takes_the_line: true,
+        names_types: true,
+    },
     // `Ljos.Core` has its `Synchronizer` as it is: the import takes
     // `Ljos.Core`'s line, as `QtQml`'s does.
     Row {
@@ -500,6 +620,7 @@ pub(crate) const ROWS: &[Row] = &[
 const NOT_IN_LJOS: &[(&str, &str)] = &[
     ("QtQuick3D", "module for 3D scenes"),
     ("QtQuick.Pdf", "module for PDF documents"),
+    ("QtLocation", "module for maps"),
 ];
 
 /// What Ljós's API lacks of the Qt module `uri`, when it has nothing of it.
@@ -555,6 +676,12 @@ pub(crate) const LOOKED_UP: &[&[Qt]] = &[
     &[Qt::QmlModels, Qt::XmlListModel, Qt::FolderListModel],
     &[Qt::Multimedia],
     &[Qt::Network, Qt::WebSockets],
+    &[Qt::Timeline],
+    &[Qt::LocalStorage],
+    &[Qt::Lottie],
+    &[Qt::Positioning],
+    &[Qt::Particles],
+    &[Qt::Core],
     &[Qt::Sensors],
     &[Qt::Synchronizer],
     &[Qt::Quick],
@@ -728,6 +855,12 @@ impl Modules {
                 Ljos::Controls,
                 Ljos::Media,
                 Ljos::Net,
+                Ljos::Timeline,
+                Ljos::LocalStorage,
+                Ljos::Lottie,
+                Ljos::Positioning,
+                Ljos::Particles,
+                Ljos::Platform,
                 Ljos::Sensors,
                 Ljos::Material,
             ]
