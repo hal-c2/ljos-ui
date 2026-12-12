@@ -2,6 +2,7 @@
 #   https://developer.android.com/guide/topics/ui/accessibility/custom-views
 #   https://developer.android.com/reference/android/view/accessibility/AccessibilityNodeInfo
 #   https://developer.android.com/reference/android/view/View.AccessibilityDelegate
+#   https://developer.android.com/reference/android/accessibilityservice/AccessibilityService
 #   https://developer.android.com/training/testing/other-components/ui-automator
 #   https://doc.qt.io/qt-6/qml-qtquick-accessible.html
 #   docs/ARCHITECTURE.md (§14: one tree for every assistive technology)
@@ -13,11 +14,17 @@
 # the Android classes the nodes are given, named here as Ljós names them
 # (a Button is a "button", an EditText a "textinput", a CheckBox a
 # "checkbox"). The desktop's screen readers read the same tree: a11y/.
+# What a screen reader asks of a node goes through the system too, from a
+# service in a process of its own, as TalkBack's requests do: the system
+# hands each to the application's node, which takes a press, a move of the
+# focus, a step or a value of a range, and a selection of text (AccessKit's
+# Android adapter takes no other).
 @ljos-only @android
 Feature: A screen reader on a phone reads the application
   TalkBack and the system's other accessibility services see the
   application's controls by their roles and names, with their states and
-  their text, and nothing of what is hidden until it is shown.
+  their text, and nothing of what is hidden until it is shown. What they
+  ask of a control, it does.
 
   Background:
     Given the QML:
@@ -26,10 +33,15 @@ Feature: A screen reader on a phone reads the application
       import QtQuick.Controls
       Window {
         id: w; objectName: "w"; visible: true
+        property int sent: 0
         Column {
-          Button { text: "Send" }
+          Button { text: "Send"; onClicked: w.sent++ }
           CheckBox { text: "Subscribe"; checked: true }
-          TextField { Accessible.name: "Message"; text: "hello" }
+          TextField { objectName: "message"; Accessible.name: "Message"; text: "hello" }
+          Slider {
+            objectName: "volume"; Accessible.name: "Volume"
+            from: 0; to: 10; stepSize: 1; value: 5
+          }
           Button { objectName: "later"; text: "Later"; visible: false }
         }
       }
@@ -49,3 +61,26 @@ Feature: A screen reader on a phone reads the application
     Then the accessibility tree has no "button" named "Later"
     When the property "visible" of "later" is set to true
     Then the accessibility tree has a "button" named "Later"
+
+  Scenario: A screen reader presses a button
+    When an assistive technology asks the "button" named "Send" to press
+    Then the property "sent" of "w" is 1
+
+  Scenario: A screen reader moves the focus to a field
+    When an assistive technology focuses the "textinput" named "Message"
+    Then the property "activeFocus" of "message" is true
+
+  Scenario Outline: A screen reader changes a slider's value
+    When an assistive technology asks the "slider" named "Volume" to <request>
+    Then the property "value" of "volume" is <value>
+
+    Examples:
+      | request          | value |
+      | increase         | 6     |
+      | decrease         | 4     |
+      | take the value 2 | 2     |
+
+  Scenario: A screen reader selects part of a field's text
+    When an assistive technology selects characters 1 to 3 of the "textinput" named "Message"
+    Then the property "selectionStart" of "message" is 1
+    And the property "selectionEnd" of "message" is 3
