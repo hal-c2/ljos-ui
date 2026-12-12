@@ -22,4 +22,3 @@
 
 controls/styles.md 3 gap:imports
 quality/design-guardrails.md 3 shows-findings
-ui/layouts.md 3 gap:layout

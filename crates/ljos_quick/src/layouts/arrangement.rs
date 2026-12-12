@@ -16,7 +16,7 @@
 //!
 //! Where nothing can grow, the box does not spread its children over the
 //! room it has, as RowLayout does: they stay at its start, as in a
-//! positioner. Where room is shared out (a child grows or is squeezed),
+//! positioner, unless its `spread` says to share that room out. Where room is shared out (a child grows or is squeezed),
 //! it is shared in whole pixels, and a child centred or pushed to the far
 //! side lands on one, as in Qt's layouts.
 //!
@@ -71,6 +71,11 @@ pub struct Arrangement {
     /// `Qt.RightToLeft`, and the other way round when it is mirrored.
     #[ljos(notify, enumeration = "Qt.LayoutDirection")]
     pub layout_direction: i32,
+    /// Shares room no child can take over its children, each by the size
+    /// it asks for, as Qt's layouts do, instead of leaving it at the end.
+    /// False: a box keeps its children at its start, as a positioner.
+    #[ljos(notify)]
+    pub spread: bool,
     /// The transitions it runs for its children, as a positioner's:
     /// `populate` for those it has when it is first laid out, `add` for one
     /// that joins later (made, or made visible), `move` for one it places
@@ -289,7 +294,7 @@ fn all_padding(engine: &Engine, obj: ObjectId, _side: PropIndex) -> Value {
 }
 
 /// What a box reads of itself, besides its size.
-pub(super) fn own_props() -> [PropIndex; 7] {
+pub(super) fn own_props() -> [PropIndex; 8] {
     [
         Arrangement::SPACING.index,
         Arrangement::PADDING.index,
@@ -298,6 +303,7 @@ pub(super) fn own_props() -> [PropIndex; 7] {
         Arrangement::TOP_PADDING.index,
         Arrangement::BOTTOM_PADDING.index,
         Arrangement::LAYOUT_DIRECTION.index,
+        Arrangement::SPREAD.index,
     ]
 }
 
@@ -469,12 +475,13 @@ fn fit(
 }
 
 /// Where each of `tracks` starts and ends in `content` along an axis.
-fn lines(tracks: &[Track], spacing: f64, content: f64) -> Vec<(f64, f64)> {
+/// Room nobody can take is left at the end, unless the box `spread`s it.
+fn lines(tracks: &[Track], spacing: f64, content: f64, spread: bool) -> Vec<(f64, f64)> {
     let used = tracks.iter().filter(|t| t.used).count();
     let most: f64 = tracks.iter().filter(|t| t.used).map(|t| t.max).sum::<f64>()
         + spacing * used.saturating_sub(1) as f64;
-    // Room nobody can take is left at the end, not shared out.
-    let sizes = distribute(tracks, spacing, content.min(most));
+    let room = if spread { content } else { content.min(most) };
+    let sizes = distribute(tracks, spacing, room);
     // Room shared out is shared in whole pixels, as Qt's layouts share it;
     // a line of children that keep their sizes is placed as they ask.
     let shared = tracks
@@ -506,7 +513,14 @@ pub(super) fn compute_cells(plan: &Plan, width: f64, height: f64) -> Vec<(Object
     let pad = plan.pad;
     let (lead, trail) = ([pad[0], pad[1]], [pad[2], pad[3]]);
     let content = |axis: usize| (size[axis] - lead[axis] - trail[axis]).max(0.0);
-    let edges = [H, V].map(|axis| lines(&plan.tracks[axis], plan.spacing[axis], content(axis)));
+    let edges = [H, V].map(|axis| {
+        lines(
+            &plan.tracks[axis],
+            plan.spacing[axis],
+            content(axis),
+            plan.spread,
+        )
+    });
     // From the first to the last track the child covers that has a size:
     // the others under a span take no room.
     let cover = |axis: usize, start: usize, len: usize| {
@@ -551,7 +565,12 @@ pub(super) fn compute(plan: &Plan, width: f64, height: f64) -> Vec<(ObjectId, [f
     let pad = plan.pad;
     let (lead, trail) = ([pad[0], pad[1]], [pad[2], pad[3]]);
     let content = |axis: usize| (size[axis] - lead[axis] - trail[axis]).max(0.0);
-    let lines = lines(&plan.tracks[main], plan.spacing[main], content(main));
+    let lines = lines(
+        &plan.tracks[main],
+        plan.spacing[main],
+        content(main),
+        plan.spread,
+    );
     let rtl = plan.rtl && main == H;
     plan.cells
         .iter()
