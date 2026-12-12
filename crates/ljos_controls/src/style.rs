@@ -2408,7 +2408,7 @@ impl UniversalAttached {
     }
 }
 
-fn universal_attacher() -> MetaRef {
+pub(crate) fn universal_attacher() -> MetaRef {
     MetaRef::Static(Universal::static_meta())
 }
 
@@ -2536,9 +2536,21 @@ fn reset_universal_background(
     Ok(())
 }
 
+/// The theme `att` has from above: the nearest item's `Universal.theme`,
+/// or its `Appearance.dark` (Ljos.Controls.Universal draws Appearance as
+/// Universal's theme, #1260). On one item the look's own member wins, and
+/// the owner's own Appearance counts, as an Appearance on an item is the
+/// item's too. Qt's files never write Appearance, so Qt's Universal style
+/// resolves as before.
 fn inherited_universal_theme(engine: &Engine, att: ObjectId) -> i32 {
     let meta = universal_attacher();
-    let mut cur = engine.owner(att).and_then(|o| above(engine, o));
+    let owner = engine.owner(att);
+    if let Some(o) = owner.filter(|o| engine.is_alive(*o))
+        && let Some(dark) = crate::appearance::given_on_noting(engine, o).dark
+    {
+        return i32::from(dark);
+    }
+    let mut cur = owner.and_then(|o| above(engine, o));
     for _ in 0..crate::util::DEPTH {
         let Some(p) = cur.filter(|p| engine.is_alive(*p)) else {
             break;
@@ -2551,6 +2563,9 @@ fn inherited_universal_theme(engine: &Engine, att: ObjectId) -> i32 {
             && author_set(engine, a, UniversalAttached::THEME.index)
         {
             return universal_own_theme(engine, a).0;
+        }
+        if let Some(dark) = crate::appearance::given_on_noting(engine, p).dark {
+            return i32::from(dark);
         }
         cur = above(engine, p);
     }
@@ -2581,7 +2596,13 @@ fn inherited_universal_color(
     default: Color,
 ) -> Color {
     let meta = universal_attacher();
-    let mut cur = engine.owner(att).and_then(|o| above(engine, o));
+    let owner = engine.owner(att);
+    if let Some(o) = owner.filter(|o| engine.is_alive(*o))
+        && let Some(c) = universal_appearance_color(engine, o, prop)
+    {
+        return c;
+    }
+    let mut cur = owner.and_then(|o| above(engine, o));
     for _ in 0..crate::util::DEPTH {
         let Some(p) = cur.filter(|p| engine.is_alive(*p)) else {
             break;
@@ -2605,9 +2626,28 @@ fn inherited_universal_color(
                 }
             }
         }
+        if let Some(c) = universal_appearance_color(engine, p, prop) {
+            return c;
+        }
         cur = above(engine, p);
     }
     default
+}
+
+/// The colour `item`'s Appearance gives for a member of Universal's: the
+/// accent its accent, the surface its background, the colour on the
+/// surface its foreground.
+fn universal_appearance_color(engine: &Engine, item: ObjectId, prop: PropIndex) -> Option<Color> {
+    let given = crate::appearance::given_on_noting(engine, item);
+    if prop == UniversalAttached::ACCENT.index {
+        given.accent
+    } else if prop == UniversalAttached::FOREGROUND.index {
+        given.on_surface
+    } else if prop == UniversalAttached::BACKGROUND.index {
+        given.surface
+    } else {
+        None
+    }
 }
 
 fn parse_assigned_universal_color(
