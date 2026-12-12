@@ -1596,6 +1596,34 @@ mod tests {
         }
     }
 
+    /// Qt's 3D modules in a file in Ljós's API are the `Ljos.Scene3D`
+    /// family's, which has each of their types under its own name.
+    #[test]
+    fn a_3d_import_in_ljos_api_is_the_scene3d_family_s() {
+        for (qt, ljos, ty) in [
+            ("QtQuick3D", "Ljos.Scene3D", "View3D"),
+            ("QtQuick3D.Helpers", "Ljos.Scene3D.Helpers", "GridGeometry"),
+            (
+                "QtQuick3D.Particles3D",
+                "Ljos.Scene3D.Particles",
+                "ParticleSystem3D",
+            ),
+            ("QtQuick3D.Physics", "Ljos.Scene3D.Physics", "PhysicsWorld"),
+        ] {
+            assert_eq!(
+                qt_imports(
+                    &format!("import Ljos.Ui\nimport {qt}\nItem {{ {ty} {{ }} }}\n"),
+                    &qml_compat::no_locals
+                ),
+                QtImports::Lowered {
+                    text: format!("import Ljos.Ui\nimport {ljos}\nItem {{ {ty} {{ }} }}\n"),
+                    edits: 1
+                },
+                "{qt}"
+            );
+        }
+    }
+
     /// `Qt.labs.synchronizer` in a file in Ljós's API is `Ljos.Core`'s,
     /// which has its `Synchronizer` as it is.
     #[test]

@@ -23,6 +23,7 @@ mod media;
 mod models;
 mod natives;
 pub(crate) mod network;
+mod scene3d;
 mod sensors;
 mod shapes;
 pub(crate) mod states;
@@ -326,6 +327,7 @@ const AREAS: &[&Area] = &[
     &network::AREA,
     &media::AREA,
     &sensors::AREA,
+    &scene3d::AREA,
 ];
 
 /// What Ljós calls Qt's type `name`, where it calls it otherwise. Whether a

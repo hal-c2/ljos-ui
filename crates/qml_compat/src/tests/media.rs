@@ -76,5 +76,8 @@ fn ljos_media_lacks_the_recorder_alone() {
     assert!(crate::ljos_module_lacks("QtMultimedia", "MediaRecorder"));
     assert!(!crate::ljos_module_lacks("QtMultimedia", "MediaPlayer"));
     assert!(!crate::ljos_module_lacks("QtMultimedia", "Item"));
-    assert!(!crate::ljos_module_lacks("QtQuick3D", "MediaRecorder"));
+    assert!(!crate::ljos_module_lacks(
+        "QtQuick.Controls",
+        "MediaRecorder"
+    ));
 }
