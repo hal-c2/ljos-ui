@@ -149,7 +149,9 @@ pub use view::View3D;
 use ljos::item;
 use ljos::prelude::*;
 
-/// Registers `QtQuick3D` on `engine`: the one seam a host calls.
+/// Registers `QtQuick3D` on `engine`, and Ljós's own names for its family,
+/// `Ljos.Scene3D` and its `.Helpers`, `.Particles` and `.Physics`
+/// (docs/DIALECT.md §4.1): the one seam a host calls.
 pub fn register(engine: &Engine) {
     ljos::item::register_state_owner::<Object3D>(
         engine,
@@ -161,7 +163,11 @@ pub fn register(engine: &Engine) {
         "QtQuick3D",
         ljos::prelude::Version::new(6, 0),
     );
-    engine.register_module(ljos::module!("QtQuick3D" 6.0 => [
+    engine.register_singleton::<quaternion::Quaternion>(
+        "Ljos.Scene3D",
+        ljos::prelude::Version::new(1, 0),
+    );
+    let qt = ljos::module!("QtQuick3D" 6.0 => [
         Object3D,
         Node,
         Model,
@@ -204,7 +210,11 @@ pub fn register(engine: &Engine) {
         Skeleton,
         Joint,
         item::QuaternionAnimation,
-    ]));
+    ]);
+    // Ljós's name holds the very list Qt's does, so the two cannot drift apart.
+    let ljos_names = ljos::ljos_engine::ModuleDef::new("Ljos.Scene3D", "1.0", qt.types.clone());
+    engine.register_module(qt);
+    engine.register_module(ljos_names);
     helpers::register(engine);
     particles::register(engine);
     item::register_paint_item::<View3D>(engine, view::read);

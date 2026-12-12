@@ -14,6 +14,7 @@ mod media;
 mod models;
 mod natives;
 mod network;
+mod scene3d;
 mod sensors;
 mod shapes;
 mod states;
@@ -309,17 +310,10 @@ fn a_module_that_is_not_qts_is_the_programs_own() {
 /// saying what is missing, so a program knows what it waits for.
 #[test]
 fn a_module_ljos_has_no_api_for_says_what_is_missing() {
-    for (uri, missing) in [
-        ("QtQuick3D", "module for 3D scenes"),
-        ("QtQuick.Pdf", "module for PDF documents"),
-    ] {
-        assert_eq!(
-            kept_for(&format!("import QtQuick\nimport {uri}\nItem {{ }}\n")),
-            format!(
-                "it imports `{uri}`, which is not lowered yet: Ljós's API has no {missing} yet"
-            )
-        );
-    }
+    assert_eq!(
+        kept_for("import QtQuick\nimport QtQuick.Pdf\nItem { }\n"),
+        "it imports `QtQuick.Pdf`, which is not lowered yet: Ljós's API has no module for PDF documents yet"
+    );
 }
 
 /// A file already in Ljós's API that also imports such a module has
@@ -328,15 +322,15 @@ fn a_module_ljos_has_no_api_for_says_what_is_missing() {
 #[test]
 fn a_file_in_ljos_api_beside_a_module_ljos_has_no_api_for_is_unchanged() {
     for source in [
-        "import Ljos.Ui\nimport QtQuick3D\nItem { View3D { } }\n",
-        "import Ljos.Ui\nimport QtQuick3D as Q3\nItem { Q3.View3D { } }\n",
+        "import Ljos.Ui\nimport QtQuick.Pdf\nItem { PdfDocument { } }\n",
+        "import Ljos.Ui\nimport QtQuick.Pdf as P\nItem { P.PdfDocument { } }\n",
     ] {
         assert_eq!(lower(source, &no_locals), Outcome::Unchanged, "{source}");
     }
     // Alone, the module still says what is missing.
     assert_eq!(
-        kept_for("import QtQuick3D\nView3D { }\n"),
-        "it imports `QtQuick3D`, which is not lowered yet: Ljós's API has no module for 3D scenes yet"
+        kept_for("import QtQuick.Pdf\nPdfDocument { }\n"),
+        "it imports `QtQuick.Pdf`, which is not lowered yet: Ljós's API has no module for PDF documents yet"
     );
 }
 

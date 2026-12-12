@@ -610,6 +610,67 @@ Feature: Qt's QML lowered to Ljós's API
       When the author runs "ljos check sensors"
       Then the command exits with status 0
 
+    # The `Ljos.Scene3D` family has the types of QtQuick3D, its helpers, its particles and its
+    # physics under their own names: each import is all that changes, on a line of its own, in
+    # the order written. An enum read through its type's name (`Material.NoCulling`) is as it was.
+    @ljos-only @headless
+    Scenario: QtQuick3D and its helpers, particles and physics are lowered to the Ljos.Scene3D family
+      Given the file "scene/Main.qml":
+        """qml
+        import QtQuick
+        import QtQuick3D
+        import QtQuick3D.Helpers
+        import QtQuick3D.Particles3D
+        import QtQuick3D.Physics
+        Item {
+          width: 200; height: 200
+          View3D {
+            anchors.fill: parent
+            PerspectiveCamera { z: 300 }
+            DirectionalLight { }
+            AxisHelper { }
+            Model {
+              source: "#Cube"
+              materials: DefaultMaterial { cullMode: Material.NoCulling }
+            }
+            ParticleSystem3D { ParticleEmitter3D { } }
+          }
+          PhysicsWorld { running: false }
+        }
+        """
+      When the author runs "ljos migrate --write scene"
+      Then the command prints:
+        """
+        lowered scene/Main.qml (5 edits)
+        renamed scene/Main.qml to Main.ljos; files outside . were not looked in
+        1 files, 1 lowered, 0 kept
+        """
+      And the file "scene/Main.ljos" is:
+        """ljos
+        import Ljos.Ui
+        import Ljos.Scene3D
+        import Ljos.Scene3D.Helpers
+        import Ljos.Scene3D.Particles
+        import Ljos.Scene3D.Physics
+        Item {
+          width: 200; height: 200
+          View3D {
+            anchors.fill: parent
+            PerspectiveCamera { z: 300 }
+            DirectionalLight { }
+            AxisHelper { }
+            Model {
+              source: "#Cube"
+              materials: DefaultMaterial { cullMode: Material.NoCulling }
+            }
+            ParticleSystem3D { ParticleEmitter3D { } }
+          }
+          PhysicsWorld { running: false }
+        }
+        """
+      When the author runs "ljos check scene"
+      Then the command exits with status 0
+
   Rule: A module of Qt's imported under a name is lowered as imported without it
 
     # Ljós's import under a name holds one module, and Qt's `QtQuick` is Ljos.Ui, Ljos.Core and
@@ -1173,9 +1234,9 @@ Feature: Qt's QML lowered to Ljós's API
         """
 
     # A `.ljos` file is migrated already, and may import a module Ljós's API has none for yet
-    # (`QtQuick3D`): what it imports is its own, and keeps none of the `.qml` files it uses.
+    # (`QtQuick.Pdf`): what it imports is its own, and keeps none of the `.qml` files it uses.
     @ljos-only @headless
-    Scenario: A file of Qt's used by a `.ljos` file that imports QtQuick3D is lowered
+    Scenario: A file of Qt's used by a `.ljos` file that imports QtQuick.Pdf is lowered
       Given the file "app/Toggle.qml":
         """qml
         import QtQuick
@@ -1188,11 +1249,11 @@ Feature: Qt's QML lowered to Ljós's API
       And the file "app/Watch.ljos":
         """ljos
         import Ljos.Ui
-        import QtQuick3D
+        import QtQuick.Pdf
 
         Item {
             width: 200; height: 200
-            View3D { anchors.fill: parent }
+            PdfDocument { source: "manual.pdf" }
             Toggle { }
         }
         """

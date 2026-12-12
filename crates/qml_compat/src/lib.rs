@@ -134,6 +134,14 @@ pub const NET: &str = "Ljos.Net";
 /// under their own names.
 pub const SENSORS: &str = "Ljos.Sensors";
 
+/// The modules a lowered file imports for the types of `QtQuick3D`,
+/// `QtQuick3D.Helpers`, `QtQuick3D.Particles3D` and `QtQuick3D.Physics`,
+/// which they have under their own names (docs/DIALECT.md §4.1).
+pub const SCENE3D: &str = "Ljos.Scene3D";
+pub const SCENE3D_HELPERS: &str = "Ljos.Scene3D.Helpers";
+pub const SCENE3D_PARTICLES: &str = "Ljos.Scene3D.Particles";
+pub const SCENE3D_PHYSICS: &str = "Ljos.Scene3D.Physics";
+
 /// What a lowered file says of its scripts: they are Qt's JavaScript, which
 /// the checker of Ljós's API does not hold to its rules. A file is typed by
 /// taking the pragma out, and `ljos check` then says what to change;

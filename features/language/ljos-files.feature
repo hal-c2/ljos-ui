@@ -177,13 +177,17 @@ Feature: A file of Ljós's API ends in `.ljos`
       """
 
     Examples:
-      | module          | ljos         |
-      | QtQuick         | Ljos.Ui      |
-      | QtQuick.Layouts | Ljos.Layout  |
-      | QtMultimedia    | Ljos.Media   |
-      | QtNetwork       | Ljos.Net     |
-      | QtWebSockets    | Ljos.Net     |
-      | QtSensors       | Ljos.Sensors |
+      | module                | ljos                   |
+      | QtQuick               | Ljos.Ui                |
+      | QtQuick.Layouts       | Ljos.Layout            |
+      | QtMultimedia          | Ljos.Media             |
+      | QtNetwork             | Ljos.Net               |
+      | QtWebSockets          | Ljos.Net               |
+      | QtSensors             | Ljos.Sensors           |
+      | QtQuick3D             | Ljos.Scene3D           |
+      | QtQuick3D.Helpers     | Ljos.Scene3D.Helpers   |
+      | QtQuick3D.Particles3D | Ljos.Scene3D.Particles |
+      | QtQuick3D.Physics     | Ljos.Scene3D.Physics   |
 
   Scenario: One type name in two files is an error
     Given the file "Pad.qml":
@@ -296,6 +300,37 @@ Feature: A file of Ljós's API ends in `.ljos`
 
       Item {
           MediaPlayer { audioOutput: AudioOutput { } }
+      }
+      """
+
+  # Each of Qt's 3D modules is a module of the `Ljos.Scene3D` family, which has its types as they are.
+  Scenario: Migrating a file in Ljós's API that imports Qt's 3D modules imports the Ljos.Scene3D family
+    Given the file "Stage.qml" without its indentation:
+      """qml
+      import Ljos.Ui
+      import QtQuick3D
+      import QtQuick3D.Helpers
+
+      Item {
+          View3D { Model { geometry: GridGeometry { } } }
+      }
+      """
+    When the files are migrated and checked
+    Then the check reports:
+      """
+      lowered Stage.qml (2 edits)
+      renamed Stage.qml to Stage.ljos; files outside . were not looked in
+      1 files, 1 lowered, 0 kept
+      1 files, 0 errors, 0 warnings
+      """
+    And the migrated file "Stage.ljos" is:
+      """ljos
+      import Ljos.Ui
+      import Ljos.Scene3D
+      import Ljos.Scene3D.Helpers
+
+      Item {
+          View3D { Model { geometry: GridGeometry { } } }
       }
       """
 
@@ -469,8 +504,8 @@ Feature: A file of Ljós's API ends in `.ljos`
       """
 
     Examples:
-      | module    | type   |
-      | QtQuick3D | View3D |
+      | module      | type        |
+      | QtQuick.Pdf | PdfDocument |
 
   Scenario: Migrating finds the program's own modules on the import path it is given
     Given the file "lib/Parts/qmldir":

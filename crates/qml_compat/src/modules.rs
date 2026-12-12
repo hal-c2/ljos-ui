@@ -9,7 +9,7 @@ use qt_types::Module;
 
 use crate::{
     CONTROLS, CORE, Cause, LAYOUT, MATERIAL, MEDIA, MODELS_MODULE, MODULE, NET, QT_DIALOGS,
-    QT_MATERIAL, SENSORS,
+    QT_MATERIAL, SCENE3D, SCENE3D_HELPERS, SCENE3D_PARTICLES, SCENE3D_PHYSICS, SENSORS,
 };
 
 /// A module of Ljós's that a lowered file imports.
@@ -24,12 +24,16 @@ pub(crate) enum Ljos {
     Net,
     Sensors,
     Material,
+    Scene3D,
+    Scene3DHelpers,
+    Scene3DParticles,
+    Scene3DPhysics,
 }
 
 impl Ljos {
     /// In the order a shared line names them: `import Ljos.Ui; import
     /// Ljos.Core; import Ljos.Models; import Ljos.Layout`.
-    pub(crate) const ALL: [Ljos; 9] = [
+    pub(crate) const ALL: [Ljos; 13] = [
         Ljos::Ui,
         Ljos::Core,
         Ljos::Models,
@@ -39,6 +43,10 @@ impl Ljos {
         Ljos::Net,
         Ljos::Sensors,
         Ljos::Material,
+        Ljos::Scene3D,
+        Ljos::Scene3DHelpers,
+        Ljos::Scene3DParticles,
+        Ljos::Scene3DPhysics,
     ];
 
     pub(crate) fn uri(self) -> &'static str {
@@ -52,19 +60,31 @@ impl Ljos {
             Ljos::Net => NET,
             Ljos::Sensors => SENSORS,
             Ljos::Material => MATERIAL,
+            Ljos::Scene3D => SCENE3D,
+            Ljos::Scene3DHelpers => SCENE3D_HELPERS,
+            Ljos::Scene3DParticles => SCENE3D_PARTICLES,
+            Ljos::Scene3DPhysics => SCENE3D_PHYSICS,
         }
     }
 
     /// The module whose line this one's is, when no Qt import of the file
     /// lowers to it: a file of `QtQuick` alone has `Ljos.Core` on
     /// `Ljos.Ui`'s line, and one of `QtQml` alone `Ljos.Ui` on
-    /// `Ljos.Core`'s. Ljós's controls, media, network and sensors are only
-    /// ever on a line of their own.
+    /// `Ljos.Core`'s. Ljós's controls, media, network, sensors and 3D
+    /// scenes are only ever on a line of their own.
     fn shares(self) -> Option<Ljos> {
         match self {
             Ljos::Ui => Some(Ljos::Core),
             Ljos::Core | Ljos::Models | Ljos::Layout => Some(Ljos::Ui),
-            Ljos::Controls | Ljos::Media | Ljos::Net | Ljos::Sensors | Ljos::Material => None,
+            Ljos::Controls
+            | Ljos::Media
+            | Ljos::Net
+            | Ljos::Sensors
+            | Ljos::Material
+            | Ljos::Scene3D
+            | Ljos::Scene3DHelpers
+            | Ljos::Scene3DParticles
+            | Ljos::Scene3DPhysics => None,
         }
     }
 
@@ -99,6 +119,10 @@ pub(crate) enum Qt {
     /// `QtQuick.Controls.Material`, the Material style by name, whatever
     /// style the program starts with.
     Material,
+    Quick3D,
+    Quick3DHelpers,
+    Particles3D,
+    Physics3D,
     Synchronizer,
 }
 
@@ -135,6 +159,10 @@ impl Qt {
             Qt::FolderListModel => &[Qt::FolderListModel],
             Qt::VectorImage => &[Qt::VectorImage],
             Qt::Material => &[Qt::Material],
+            Qt::Quick3D => &[Qt::Quick3D],
+            Qt::Quick3DHelpers => &[Qt::Quick3DHelpers],
+            Qt::Particles3D => &[Qt::Particles3D],
+            Qt::Physics3D => &[Qt::Physics3D],
             Qt::Synchronizer => &[Qt::Synchronizer],
         }
     }
@@ -192,7 +220,7 @@ pub(crate) struct Row {
 /// The module of Ljós's that takes the place of the Qt module `uri`, when
 /// the pass lowers it: what a `.ljos` file imports in its place
 /// (docs/DIALECT.md §4.23, `ljos-qt-import`). None for a module Ljós's API
-/// has nothing of yet (`QtQuick3D`), which a `.ljos` file imports as is.
+/// has nothing of yet (`QtQuick.Pdf`), which a `.ljos` file imports as is.
 #[must_use]
 pub fn ljos_module_for(uri: &str) -> Option<&'static str> {
     ROWS.iter()
@@ -206,7 +234,8 @@ pub fn ljos_module_for(uri: &str) -> Option<&'static str> {
 /// whose `MultiEffect` is `Ljos.Ui`'s; `QtMultimedia`, whose player is
 /// `Ljos.Media`'s; `QtWebSockets`, whose socket is `Ljos.Net`'s;
 /// `Qt.labs.qmlmodels`, whose chooser and tables are `Ljos.Models`';
-/// `Qt.labs.synchronizer`, whose `Synchronizer` is `Ljos.Core`'s). None
+/// `Qt.labs.synchronizer`, whose `Synchronizer` is `Ljos.Core`'s;
+/// `QtQuick3D`, whose scene is `Ljos.Scene3D`'s). None
 /// for a module whose types the pass renames, or which Ljós's API has
 /// nothing of.
 #[must_use]
@@ -227,6 +256,10 @@ pub fn ljos_module_as_is(uri: &str) -> Option<&'static str> {
                         | Qt::XmlListModel
                         | Qt::FolderListModel
                         | Qt::Synchronizer
+                        | Qt::Quick3D
+                        | Qt::Quick3DHelpers
+                        | Qt::Particles3D
+                        | Qt::Physics3D
                 )
         })
         .map(|row| row.lowers_to.uri())
@@ -478,6 +511,48 @@ pub(crate) const ROWS: &[Row] = &[
         takes_the_line: true,
         names_types: true,
     },
+    // The `Ljos.Scene3D` family has Qt's 3D modules' types as they are,
+    // each module on a line of its own.
+    Row {
+        uri: "QtQuick3D",
+        qt: Qt::Quick3D,
+        under_name: UnderName::Drops,
+        styled: false,
+        described: Described::WithLjos,
+        lowers_to: Ljos::Scene3D,
+        takes_the_line: true,
+        names_types: true,
+    },
+    Row {
+        uri: "QtQuick3D.Helpers",
+        qt: Qt::Quick3DHelpers,
+        under_name: UnderName::Drops,
+        styled: false,
+        described: Described::WithLjos,
+        lowers_to: Ljos::Scene3DHelpers,
+        takes_the_line: true,
+        names_types: true,
+    },
+    Row {
+        uri: "QtQuick3D.Particles3D",
+        qt: Qt::Particles3D,
+        under_name: UnderName::Drops,
+        styled: false,
+        described: Described::WithLjos,
+        lowers_to: Ljos::Scene3DParticles,
+        takes_the_line: true,
+        names_types: true,
+    },
+    Row {
+        uri: "QtQuick3D.Physics",
+        qt: Qt::Physics3D,
+        under_name: UnderName::Drops,
+        styled: false,
+        described: Described::WithLjos,
+        lowers_to: Ljos::Scene3DPhysics,
+        takes_the_line: true,
+        names_types: true,
+    },
     // Qt's Material style by name is Ljós's: its controls are
     // `Ljos.Controls.Material`'s, and its attached theme the one an item
     // sets there for what is in it (`rules::controls::material`). Under a
@@ -497,10 +572,7 @@ pub(crate) const ROWS: &[Row] = &[
 
 /// Qt's modules that Ljós's API has nothing of yet, with what it lacks:
 /// what a program that imports one waits for.
-const NOT_IN_LJOS: &[(&str, &str)] = &[
-    ("QtQuick3D", "module for 3D scenes"),
-    ("QtQuick.Pdf", "module for PDF documents"),
-];
+const NOT_IN_LJOS: &[(&str, &str)] = &[("QtQuick.Pdf", "module for PDF documents")];
 
 /// What Ljós's API lacks of the Qt module `uri`, when it has nothing of it.
 pub(crate) fn missing(uri: &str) -> Option<&'static str> {
@@ -547,13 +619,24 @@ pub(crate) fn row(uri: &str) -> Option<&'static Row> {
 /// The Qt modules a type name is looked up in, in the order the pass looks.
 /// Of those in one group, the type is that of the last imported that has
 /// it. `QtQuick`'s, with `QtQml`'s, are last, and known whether the file
-/// imports `QtQuick` or not.
+/// imports `QtQuick` or not. Qt's 3D scenes have a `Camera` as its media
+/// do and a `Material` as Material's style does: those modules are one
+/// group, so a file that imports two of them names the one it imports
+/// last, as Qt does.
 pub(crate) const LOOKED_UP: &[&[Qt]] = &[
     &[Qt::Layouts],
-    &[Qt::Controls, Qt::Dialogs, Qt::Material],
+    &[
+        Qt::Controls,
+        Qt::Dialogs,
+        Qt::Material,
+        Qt::Multimedia,
+        Qt::Quick3D,
+        Qt::Quick3DHelpers,
+        Qt::Particles3D,
+        Qt::Physics3D,
+    ],
     &[Qt::Shapes, Qt::Effects, Qt::VectorImage],
     &[Qt::QmlModels, Qt::XmlListModel, Qt::FolderListModel],
-    &[Qt::Multimedia],
     &[Qt::Network, Qt::WebSockets],
     &[Qt::Sensors],
     &[Qt::Synchronizer],
@@ -730,6 +813,10 @@ impl Modules {
                 Ljos::Net,
                 Ljos::Sensors,
                 Ljos::Material,
+                Ljos::Scene3D,
+                Ljos::Scene3DHelpers,
+                Ljos::Scene3DParticles,
+                Ljos::Scene3DPhysics,
             ]
             .into_iter()
             .filter(|ljos| core || *ljos != Ljos::Core)

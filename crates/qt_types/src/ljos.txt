@@ -4221,6 +4221,129 @@ module Ljos.Platform
 		signal statusChanged
 		method request
 
+module Ljos.Scene3D
+	Buffer QtQuick3D.Buffer
+	BufferInput QtQuick3D.BufferInput
+	Camera QtQuick3D.Camera
+	Command QtQuick3D.Command
+	CustomMaterial QtQuick3D.CustomMaterial
+	DefaultMaterial QtQuick3D.DefaultMaterial
+	DirectionalLight QtQuick3D.DirectionalLight
+	Effect QtQuick3D.Effect
+	FileInstancing QtQuick3D.FileInstancing
+	Fog QtQuick3D.Fog
+	Geometry QtQuick3D.Geometry
+	InstanceList QtQuick3D.InstanceList
+	InstanceListEntry QtQuick3D.InstanceListEntry
+	Instancing QtQuick3D.Instancing
+	Joint QtQuick3D.Joint
+	Light QtQuick3D.Light
+	Material QtQuick3D.Material
+	Model QtQuick3D.Model
+	MorphTarget QtQuick3D.MorphTarget
+	Node QtQuick3D.Node
+	Object3D QtQuick3D.Object3D
+	OrthographicCamera QtQuick3D.OrthographicCamera
+	Pass QtQuick3D.Pass
+	PerspectiveCamera QtQuick3D.PerspectiveCamera
+	PickResult QtQuick3D.PickResult
+	PointLight QtQuick3D.PointLight
+	PrincipledMaterial QtQuick3D.PrincipledMaterial
+	Quaternion QtQuick3D.Quaternion
+	QuaternionAnimation QtQuick3D.QuaternionAnimation
+	ReflectionProbe QtQuick3D.ReflectionProbe
+	RenderStats QtQuick3D.RenderStats
+	Repeater3D QtQuick3D.Repeater3D
+	RuntimeLoader QtQuick3D.RuntimeLoader
+	SceneEnvironment QtQuick3D.SceneEnvironment
+	SetUniformValue QtQuick3D.SetUniformValue
+	Shader QtQuick3D.Shader
+	Skeleton QtQuick3D.Skeleton
+	Skin QtQuick3D.Skin
+	SpotLight QtQuick3D.SpotLight
+	Texture QtQuick3D.Texture
+	TextureData QtQuick3D.TextureData
+	TextureInput QtQuick3D.TextureInput
+	View3D QtQuick3D.View3D
+
+module Ljos.Scene3D.Helpers
+	AxisHelper QtQuick3D/Helpers/AxisHelper.qml
+	CapsuleGeometry QtQuick3D.Helpers.CapsuleGeometry
+	ConeGeometry QtQuick3D.Helpers.ConeGeometry
+	CuboidGeometry QtQuick3D.Helpers.CuboidGeometry
+	CylinderGeometry QtQuick3D.Helpers.CylinderGeometry
+	DebugView QtQuick3D/Helpers/DebugView.qml
+	ExtendedSceneEnvironment QtQuick3D.Helpers.ExtendedSceneEnvironment
+	ExtrudedTextGeometry QtQuick3D.Helpers.ExtrudedTextGeometry
+	GridGeometry QtQuick3D.Helpers.GridGeometry
+	HeightFieldGeometry QtQuick3D.Helpers.HeightFieldGeometry
+	InfiniteGrid QtQuick3D.Helpers.InfiniteGrid
+	InstanceModel QtQuick3D.Helpers.InstanceModel
+	InstanceRange QtQuick3D.Helpers.InstanceRange
+	InstanceRepeater QtQuick3D.Helpers.InstanceRepeater
+	LodManager QtQuick3D.Helpers.LodManager
+	LookAtNode QtQuick3D.Helpers.LookAtNode
+	OrbitCameraController QtQuick3D/Helpers/OrbitCameraController.qml
+	PlaneGeometry QtQuick3D.Helpers.PlaneGeometry
+	ProceduralMesh QtQuick3D.Helpers.ProceduralMesh
+	ProceduralMeshSubset QtQuick3D.Helpers.ProceduralMeshSubset
+	ProceduralSkyTextureData QtQuick3D.Helpers.ProceduralSkyTextureData
+	ProceduralTextureData QtQuick3D.Helpers.ProceduralTextureData
+	RandomInstancing QtQuick3D.Helpers.RandomInstancing
+	RenderStatistics QtQuick3D.Helpers.RenderStatistics
+	SphereGeometry QtQuick3D.Helpers.SphereGeometry
+	TorusGeometry QtQuick3D.Helpers.TorusGeometry
+	WasdController QtQuick3D/Helpers/WasdController.qml
+
+module Ljos.Scene3D.Particles
+	Affector3D QtQuick3D.Particles3D.Affector3D
+	Attractor3D QtQuick3D.Particles3D.Attractor3D
+	Direction3D QtQuick3D.Particles3D.Direction3D
+	DynamicBurst3D QtQuick3D.Particles3D.DynamicBurst3D
+	EmitBurst3D QtQuick3D.Particles3D.EmitBurst3D
+	Gravity3D QtQuick3D.Particles3D.Gravity3D
+	LineParticle3D QtQuick3D.Particles3D.LineParticle3D
+	ModelBlendParticle3D QtQuick3D.Particles3D.ModelBlendParticle3D
+	ModelParticle3D QtQuick3D.Particles3D.ModelParticle3D
+	Particle3D QtQuick3D.Particles3D.Particle3D
+	ParticleAbstractShape3D QtQuick3D.Particles3D.ParticleAbstractShape3D
+	ParticleCustomShape3D QtQuick3D.Particles3D.ParticleCustomShape3D
+	ParticleEmitter3D QtQuick3D.Particles3D.ParticleEmitter3D
+	ParticleModelShape3D QtQuick3D.Particles3D.ParticleModelShape3D
+	ParticleSceneShape3D QtQuick3D.Particles3D.ParticleSceneShape3D
+	ParticleShape3D QtQuick3D.Particles3D.ParticleShape3D
+	ParticleSystem3D QtQuick3D.Particles3D.ParticleSystem3D
+	ParticleSystem3DLogging QtQuick3D.Particles3D.ParticleSystem3DLogging
+	ParticleTable QtQuick3D.Particles3D.ParticleTable
+	PointRotator3D QtQuick3D.Particles3D.PointRotator3D
+	Repeller3D QtQuick3D.Particles3D.Repeller3D
+	ScaleAffector3D QtQuick3D.Particles3D.ScaleAffector3D
+	SpriteParticle3D QtQuick3D.Particles3D.SpriteParticle3D
+	SpriteSequence3D QtQuick3D.Particles3D.SpriteSequence3D
+	TargetDirection3D QtQuick3D.Particles3D.TargetDirection3D
+	TrailEmitter3D QtQuick3D.Particles3D.TrailEmitter3D
+	VectorDirection3D QtQuick3D.Particles3D.VectorDirection3D
+	Wander3D QtQuick3D.Particles3D.Wander3D
+
+module Ljos.Scene3D.Physics
+	BoxShape QtQuick3D.Physics.BoxShape
+	CapsuleShape QtQuick3D.Physics.CapsuleShape
+	CharacterController QtQuick3D.Physics.CharacterController
+	CollisionShape QtQuick3D.Physics.CollisionShape
+	ConvexMeshShape QtQuick3D.Physics.ConvexMeshShape
+	DynamicRigidBody QtQuick3D.Physics.DynamicRigidBody
+	HeightFieldShape QtQuick3D.Physics.HeightFieldShape
+	MeshShape QtQuick3D.Physics.MeshShape
+	PhysicsBody QtQuick3D.Physics.PhysicsBody
+	PhysicsMaterial QtQuick3D.Physics.PhysicsMaterial
+	PhysicsNode QtQuick3D.Physics.PhysicsNode
+	PhysicsWorld QtQuick3D.Physics.PhysicsWorld
+	PlaneShape QtQuick3D.Physics.PlaneShape
+	SphereShape QtQuick3D.Physics.SphereShape
+	StaticRigidBody QtQuick3D.Physics.StaticRigidBody
+	TriangleMeshShape QtQuick3D.Physics.TriangleMeshShape
+	TriggerBody QtQuick3D.Physics.TriggerBody
+
 module Ljos.Sensors
 	Accelerometer QtSensors.Accelerometer
 	AccelerometerReading QtSensors.AccelerometerReading

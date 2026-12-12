@@ -165,10 +165,16 @@ fn no_two_qt_modules_have_a_name_for_two_types() {
     // imports last, as Qt does (LOOKED_UP); the order of PLACED, Material
     // first, is the one such files are written in, and only says which
     // type's members a binding is read against, which the two share.
+    // DECISION: Qt's 3D scenes have a `Camera` of their own, as its media
+    // do, and a `Material`, as Material's style does. Those modules are one
+    // group of LOOKED_UP too, so the file names the type of the one it
+    // imports last, and the lowered file, whose imports keep that order,
+    // names the same.
     let one_group = |a: &str, b: &str| {
-        [(a, b), (b, a)]
-            .into_iter()
-            .any(|(m, c)| m == crate::QT_MATERIAL && crate::QT_CONTROLS.contains(&c))
+        [(a, b), (b, a)].into_iter().any(|(m, c)| {
+            (m == crate::QT_MATERIAL && crate::QT_CONTROLS.contains(&c))
+                || (m == "QtQuick3D" && [crate::QT_MATERIAL, "QtMultimedia"].contains(&c))
+        })
     };
     for (i, (a, of_a)) in described.iter().enumerate() {
         for (b, of_b) in &described[i + 1..] {

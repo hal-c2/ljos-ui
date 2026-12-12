@@ -47,7 +47,7 @@ pub(crate) fn register(engine: &Engine) {
     for (url, text) in shaders!["sprite.vert", "line.vert", "sprite.frag"] {
         platform.register_resource(url, text.as_bytes());
     }
-    engine.register_module(ljos::module!("QtQuick3D.Particles3D" 6.0 => [
+    let qt = ljos::module!("QtQuick3D.Particles3D" 6.0 => [
         ParticleSystem3D, ParticleSystem3DLogging,
         Particle3D, ModelParticle3D, SpriteParticle3D, LineParticle3D, ModelBlendParticle3D,
         SpriteSequence3D, ParticleTable,
@@ -56,7 +56,12 @@ pub(crate) fn register(engine: &Engine) {
         ParticleAbstractShape3D, ParticleShape3D, ParticleModelShape3D, ParticleCustomShape3D,
         ParticleSceneShape3D,
         Affector3D, Gravity3D, PointRotator3D, Wander3D, Attractor3D, Repeller3D, ScaleAffector3D,
-    ]));
+    ]);
+    // Ljós's name holds the very list Qt's does, so the two cannot drift apart.
+    let ljos_names =
+        ljos::ljos_engine::ModuleDef::new("Ljos.Scene3D.Particles", "1.0", qt.types.clone());
+    engine.register_module(qt);
+    engine.register_module(ljos_names);
 }
 
 fn floats(v: Vector3d) -> [f32; 3] {

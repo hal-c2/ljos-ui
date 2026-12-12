@@ -205,7 +205,7 @@ fn a_file_read_and_not_named_keeps_the_files_it_uses() {
     );
 }
 
-/// A `.ljos` file is migrated already: what it imports (`QtQuick3D`, which
+/// A `.ljos` file is migrated already: what it imports (`QtQuick.Pdf`, which
 /// Ljós's API has no module for yet) is its own, and keeps none of the
 /// files it uses. What it binds on one still holds that one back, and the
 /// reason names it as it is.
@@ -215,7 +215,7 @@ fn a_ljos_file_keeps_no_file_it_uses_for_what_it_imports() {
     let mut lowering = Lowering::new();
     lowering.put_ljos(
         "app/Watch",
-        "import Ljos.Ui\nimport QtQuick3D\nItem { View3D { } Toggle { } }\n".to_string(),
+        "import Ljos.Ui\nimport QtQuick.Pdf\nItem { PdfDocument { } Toggle { } }\n".to_string(),
     );
     lowering.put(
         "app/Toggle",
@@ -231,7 +231,7 @@ fn a_ljos_file_keeps_no_file_it_uses_for_what_it_imports() {
 
     lowering.put_ljos(
         "app/Watch",
-        "import Ljos.Ui\nimport QtQuick3D\nItem { View3D { } Toggle { color: \"red\" } }\n"
+        "import Ljos.Ui\nimport QtQuick.Pdf\nItem { PdfDocument { } Toggle { color: \"red\" } }\n"
             .to_string(),
     );
     lowering.settle(&project);
