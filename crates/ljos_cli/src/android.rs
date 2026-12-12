@@ -14,6 +14,7 @@
 //! | the package | `gradle -p <project> assembleDebug` (or `assembleRelease`), on `JAVA_HOME`'s JDK |
 //! | `run` | `adb install -r <apk>`, then `adb shell am start -n <id>/dev.ljos.LjosActivity` |
 //! | `run --mcp=<caps>` | the library built with `ljos/mcp`, a debug package, and `am start -S … --es dev.ljos.MCP <caps>`: the activity hands the capabilities to the application as `LJOS_MCP`, with its files directory as `LJOS_MCP_DIR` |
+//! | `run --watch[=<dir>]` | the library built with `ljos/dev` (or `ljos/mcp`), a debug package, a loopback port here reversed to the phone (`adb reverse tcp:<port> tcp:<port>`), and `am start -S … --es dev.ljos.SOURCES "<port> <token>"`: the activity hands it to the application as `LJOS_DEV_SOURCES`, which connects back, and each save of `<dir>` (`qml` in the crate) is sent to it, written where its user layer reads and applied with its state kept (`android/saves.rs`) |
 //! | `connect` | `adb shell run-as <id>` lists and reads the inspector's token file, `adb forward tcp:<port> tcp:<port>` reaches its port at the same port here, the one its Host check takes, and a token file for this computer is written (ARCHITECTURE.md §19.7) |
 //! | `disconnect` | `adb forward --remove tcp:<port>` of the forward `connect` made, while adb lists it as this device's, and its token file removed |
 
@@ -26,6 +27,8 @@ use ljos_mcp_core::CapSet;
 use ljos_mcp_core::protocol::TokenFileBody;
 
 use crate::stdout::outln;
+
+mod saves;
 
 /// The lowest Android API level Ljós runs on (ARCHITECTURE.md §10.3).
 const MIN_SDK: u32 = 26;
@@ -49,6 +52,11 @@ const ACTIVITY: &str = "dev.ljos.LjosActivity";
 /// the capabilities, as `--mcp=` takes them. LjosActivity reads it only in
 /// a debuggable package.
 const MCP_EXTRA: &str = "dev.ljos.MCP";
+
+/// The extra of the intent that starts the activity following the
+/// developer's saves: the port and token, as `ljos_dev::sources::ENV`
+/// takes them. LjosActivity reads it only in a debuggable package.
+const SOURCES_EXTRA: &str = "dev.ljos.SOURCES";
 
 /// Where the inspector of an application on the phone writes its token
 /// file, below the application's own directory (`LJOS_MCP_DIR` is its
@@ -139,6 +147,13 @@ pub enum AndroidCommand {
         /// with `ljos/mcp`; a debug package only.
         #[arg(long, value_name = "CAPS", value_parser = crate::run::parse_caps)]
         mcp: Option<CapSet>,
+        /// Send each save of the application's QML directory (`qml` in its
+        /// crate, or DIR there) to the running application, which applies
+        /// it with its state kept, until this is stopped. Over `adb
+        /// reverse`: the application connects to a loopback port here.
+        /// Builds the library with `ljos/dev`; a debug package only.
+        #[arg(long, value_name = "DIR", num_args = 0..=1, default_missing_value = "qml")]
+        watch: Option<PathBuf>,
     },
     /// Reach the inspector of an application running on the phone, one
     /// started with `ljos android run --mcp`: forward a port of this
@@ -209,21 +224,36 @@ pub fn run(command: AndroidCommand) -> anyhow::Result<()> {
             outln!("{}", built.apk.display());
             Ok(())
         }
-        AndroidCommand::Run { build, device, mcp } => {
+        AndroidCommand::Run {
+            build,
+            device,
+            mcp,
+            watch,
+        } => {
             if mcp.is_some() && build.release {
                 bail!(
                     "--mcp serves the inspector from a debug package only \
                      (ARCHITECTURE.md §19.7): leave out --release"
                 );
             }
-            let features: &[&str] = if mcp.is_some() { &["ljos/mcp"] } else { &[] };
-            let built = build.bundle_with(features)?;
+            if watch.is_some() && build.release {
+                bail!("--watch follows saves in a debug package only: leave out --release");
+            }
+            let built = build.bundle_with(features(mcp.is_some(), watch.is_some()))?;
             let adb = Adb::found(device)?;
             let apk = built.apk.to_string_lossy();
             adb.run(&["install", "-r", &apk])?;
-            adb.run(&start_args(&built.application_id, mcp))?;
+            let saves = match &watch {
+                Some(dir) => Some(saves::Saves::open(&adb, &build.path.join(dir))?),
+                None => None,
+            };
+            let extra = saves.as_ref().map(saves::Saves::extra);
+            adb.run(&start_args(&built.application_id, mcp, extra.as_deref()))?;
             outln!("started {}", built.application_id);
-            Ok(())
+            match saves {
+                Some(saves) => saves.serve(),
+                None => Ok(()),
+            }
         }
         AndroidCommand::Connect {
             path,
@@ -267,20 +297,43 @@ pub fn run(command: AndroidCommand) -> anyhow::Result<()> {
     }
 }
 
+/// The features of the facade the library is built with: the inspector's
+/// (`ljos/mcp`, which has the development build's), or the development
+/// build's alone (`ljos/dev`: the compiler and the user layer the saves
+/// go to).
+fn features(mcp: bool, watch: bool) -> &'static [&'static str] {
+    match (mcp, watch) {
+        (true, _) => &["ljos/mcp"],
+        (false, true) => &["ljos/dev"],
+        (false, false) => &[],
+    }
+}
+
 /// What `adb shell am start` is given to start the application, with the
-/// inspector when `mcp` asks for it. `-S` stops a running one first: the
-/// application reads `LJOS_MCP` once, as its process starts.
-fn start_args(application_id: &str, mcp: Option<CapSet>) -> Vec<String> {
+/// inspector when `mcp` asks for it and following the developer's saves
+/// when `sources` names where (`ljos_dev::sources::ENV`). `-S` stops a
+/// running one first: the application reads both once, as its process
+/// starts.
+fn start_args(application_id: &str, mcp: Option<CapSet>, sources: Option<&str>) -> Vec<String> {
     let mut args: Vec<String> = ["shell", "am", "start"].map(String::from).into();
+    if mcp.is_some() || sources.is_some() {
+        args.push("-S".into());
+    }
     if let Some(caps) = mcp {
         let caps: Vec<String> = caps.iter().map(|c| c.to_string()).collect();
-        args.extend(["-S".into(), "--es".into(), MCP_EXTRA.into(), caps.join(",")]);
+        args.extend(["--es".into(), MCP_EXTRA.into(), caps.join(",")]);
+    }
+    if let Some(sources) = sources {
+        // `adb shell` hands the line to the phone's shell: quoted, the
+        // port and token are one argument.
+        args.extend(["--es".into(), SOURCES_EXTRA.into(), format!("'{sources}'")]);
     }
     args.extend(["-n".into(), format!("{application_id}/{ACTIVITY}")]);
     args
 }
 
 /// adb, talking to one device.
+#[derive(Clone)]
 struct Adb {
     program: PathBuf,
     device: Option<String>,
@@ -2050,8 +2103,40 @@ mod tests {
     }
 
     #[test]
+    fn the_saves_are_followed_when_the_intent_says_where() {
+        assert_eq!(
+            start_args("dev.ljos.hello", None, Some("4521 abc")),
+            [
+                "shell",
+                "am",
+                "start",
+                "-S",
+                "--es",
+                "dev.ljos.SOURCES",
+                "'4521 abc'",
+                "-n",
+                "dev.ljos.hello/dev.ljos.LjosActivity"
+            ]
+        );
+        assert_eq!(features(false, true), ["ljos/dev"]);
+        assert_eq!(features(true, true), ["ljos/mcp"]);
+        assert!(features(false, false).is_empty());
+        let java = TEMPLATE
+            .iter()
+            .find(|(p, _)| p.ends_with("LjosActivity.java"))
+            .map(|(_, t)| *t)
+            .unwrap();
+        assert!(java.contains(&format!("\"{SOURCES_EXTRA}\"")));
+        assert!(java.contains(&format!("\"{}\"", ljos_dev::sources::ENV)));
+        assert!(java.contains(&format!("\"{}\"", ljos_dev::sources::DIR_ENV)));
+        // Before super.onCreate, which starts the native side.
+        let follows = java.find("followSaves();").unwrap();
+        assert!(follows < java.find("super.onCreate(savedInstanceState)").unwrap());
+    }
+
+    #[test]
     fn the_inspector_is_asked_for_by_the_intent() {
-        let plain = start_args("dev.ljos.hello", None);
+        let plain = start_args("dev.ljos.hello", None, None);
         assert_eq!(
             plain,
             [
@@ -2063,7 +2148,7 @@ mod tests {
             ]
         );
         let caps = CapSet::parse_list("input,inspect").unwrap();
-        let served = start_args("dev.ljos.hello", Some(caps));
+        let served = start_args("dev.ljos.hello", Some(caps), None);
         assert_eq!(
             served,
             [
