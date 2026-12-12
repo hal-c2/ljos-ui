@@ -1978,9 +1978,15 @@ impl<'s> Pass<'s> {
         let span = value.span();
         let range = span.start as usize..span.end as usize;
         if holds == rules::controls::Holds::Colour {
-            self.members.colour(range.clone());
+            self.members.colour(range);
         }
-        self.look_values.push((range, look, holds));
+        // Only what the value can be is a key of the style's written as
+        // the member's: a key a choice tests is compared as the style's
+        // still (`mode === Material.Dark`), and keeps the file.
+        let mut results = Vec::new();
+        results_of(value, &mut results);
+        self.look_values
+            .extend(results.into_iter().map(|range| (range, look, holds)));
         self.value(&binding.value, scope, root)
     }
 
@@ -3016,6 +3022,21 @@ fn is_theme_keys(value: &Expression<'_>, look: &str) -> bool {
     }
 }
 
+/// Where what `value` can be is: each branch of a choice, never what it
+/// tests (`night ? Material.Dark : Material.Light`).
+fn results_of(value: &Expression<'_>, into: &mut Vec<Range<usize>>) {
+    match value.without_parentheses() {
+        Expression::ConditionalExpression(choice) => {
+            results_of(&choice.consequent, into);
+            results_of(&choice.alternate, into);
+        }
+        result => {
+            let span = result.span();
+            into.push(span.start as usize..span.end as usize);
+        }
+    }
+}
+
 /// The Qt module of the style `look`, imported by name.
 fn look_qt(look: Look) -> Qt {
     match look {
@@ -3047,8 +3068,9 @@ impl Script<'_, '_> {
     /// value of the member of Ljós's appearance it is set on (`true`), and
     /// anything else read of it keeping the file: `Material.theme`,
     /// `item.Universal.accent`, `Material.color(…)`. True where the member
-    /// was a style's, and nothing in it is walked.
-    fn look(&mut self, it: &StaticMemberExpression<'_>) -> bool {
+    /// was a style's, and nothing in it is walked but the item a colour
+    /// that reads as written is read off.
+    fn look<'a>(&mut self, it: &StaticMemberExpression<'a>) -> bool {
         let name = it.property.name.as_str();
         match it.object.without_parentheses() {
             Expression::Identifier(owner)
@@ -3098,6 +3120,9 @@ impl Script<'_, '_> {
                     return false;
                 };
                 if look.reads_as_is(name) {
+                    // The item it is read off is a script still, whose
+                    // reads are lowered: `(r.color.r > 0.5 ? p : q)`.
+                    self.visit_expression(&inner.object);
                     return true;
                 }
                 self.keep(
