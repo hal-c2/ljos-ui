@@ -41,8 +41,11 @@ pub(crate) fn follow(user_qml: Option<crate::UserQml>) -> Option<crate::UserQml>
     let spawned = std::thread::Builder::new()
         .name("ljos-dev-saves".into())
         .spawn(move || {
+            let refused = |path: &str, e: std::io::Error| {
+                eprintln!("ljos: the developer's save of {path} was not written: {e}");
+            };
             let followed = std::net::TcpStream::connect(("127.0.0.1", port))
-                .and_then(|connection| sources::follow(connection, &token, &dir));
+                .and_then(|connection| sources::follow(connection, &token, &dir, refused));
             if let Err(e) = followed {
                 eprintln!("ljos: the developer's saves stopped coming: {e}");
             }

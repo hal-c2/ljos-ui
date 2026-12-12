@@ -142,17 +142,28 @@ pub fn apply(dir: &Path, frame: &Frame) -> io::Result<()> {
 }
 
 /// The application's side: shows `token` on `connection`, then applies
-/// each frame to `dir` until the computer ends the connection.
+/// each frame to `dir` until the computer ends the connection. A frame
+/// that cannot be applied goes to `refused`, with why, and the next is
+/// read: it was read whole, so the connection is still at a frame, and
+/// one file the device cannot write does not end the saves to come.
 ///
 /// # Errors
-/// The connection's, what is not a frame, or a frame that cannot be
-/// applied.
-pub fn follow(connection: impl Read + Write, token: &str, dir: &Path) -> io::Result<()> {
+/// The connection's, or what is not a frame: after that the connection
+/// is not at a frame.
+pub fn follow(
+    connection: impl Read + Write,
+    token: &str,
+    dir: &Path,
+    mut refused: impl FnMut(&str, io::Error),
+) -> io::Result<()> {
     let mut connection = io::BufReader::new(connection);
     writeln!(connection.get_mut(), "{token}")?;
     connection.get_mut().flush()?;
     while let Some(frame) = read(&mut connection)? {
-        apply(dir, &frame)?;
+        if let Err(e) = apply(dir, &frame) {
+            let (Frame::Put { path, .. } | Frame::Gone { path }) = &frame;
+            refused(path, e);
+        }
     }
     Ok(())
 }
@@ -265,22 +276,33 @@ mod tests {
         let tmp = tempfile::tempdir().unwrap();
         let dir = tmp.path().to_owned();
         let app = std::thread::spawn(move || {
-            follow(
+            let mut refused = Vec::new();
+            let followed = follow(
                 TcpStream::connect(("127.0.0.1", port)).unwrap(),
                 "t0k",
                 &dir,
-            )
+                |path, e| refused.push(format!("{path}: {e}")),
+            );
+            followed.map(|()| refused)
         });
         let (connection, _) = listener.accept().unwrap();
         let mut reader = io::BufReader::new(connection.try_clone().unwrap());
         assert!(shown(&mut reader, |t| t == "t0k").unwrap());
         let mut connection = connection;
         write(&mut connection, &put("Main.qml", "Item {}")).unwrap();
+        // One the device cannot write: a directory where a file is.
+        write(&mut connection, &put("Main.qml/In.qml", "x")).unwrap();
+        write(&mut connection, &put("Other.qml", "Item {}")).unwrap();
         drop(connection);
         drop(reader);
-        app.join().unwrap().unwrap();
+        let refused = app.join().unwrap().unwrap();
+        // It is refused, and the saves after it still come.
+        assert_eq!(refused.len(), 1, "{refused:?}");
+        assert!(refused[0].starts_with("Main.qml/In.qml: "), "{refused:?}");
         let main = tmp.path().join("Main.qml");
         assert_eq!(std::fs::read_to_string(main).unwrap(), "Item {}");
+        let other = tmp.path().join("Other.qml");
+        assert_eq!(std::fs::read_to_string(other).unwrap(), "Item {}");
     }
 
     #[test]
