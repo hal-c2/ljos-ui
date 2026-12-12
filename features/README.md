@@ -795,6 +795,13 @@ type takes Back), so Ljós runs them anywhere; they take no phone.
 `Then the signal "s" of "o" has fired once`.
 `Then the shaken pack carries the style "s"` · `Then the shaken pack carries no style besides "s"`
 (`tooling/tree-shaking.feature`, docs/research/14-tree-shaking.md).
+`Given the program is built without the JavaScript engine` · `Then the program carries no JavaScript engine` ·
+`Given memory is counted with the runtime's allocations apart from the app's` ·
+`Then the runtime's high-water mark is at most N bytes` · `Then the app's high-water mark is reported` ·
+`Given the example "e" is flashed to the board` · `When the board starts` ·
+`When the board's screen is touched at x,y` · `When the board's button is pressed` ·
+`When N seconds pass with no input` · `Then the board's log mentions "t"`
+(`tooling/small-devices.feature`, docs/research/16-small-devices.md).
 
 ## Adding a backend operation
 
