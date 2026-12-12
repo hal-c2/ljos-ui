@@ -31,7 +31,7 @@ pub mod reflect;
 mod rewrite;
 
 #[cfg(feature = "compile")]
-pub use compile::{compile, compile_wgsl};
+pub use compile::{compile, compile_file, compile_wgsl};
 #[cfg(feature = "compile")]
 pub use reflect::{Language, PropertyType, Reflected, Uniform, reflect};
 

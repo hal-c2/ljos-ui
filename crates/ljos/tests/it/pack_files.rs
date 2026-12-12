@@ -388,6 +388,40 @@ ShaderEffect { width: 20; height: 20; fragmentShader: "fx.frag" }
     );
 }
 
+/// A shader's source is carried compiled too, so a program built without
+/// `shader-compile` draws it with no naga; one the project compiled
+/// itself is carried as it is.
+#[test]
+fn a_pack_carries_each_shader_source_compiled_unless_it_has_its_own() {
+    let root = tempfile::tempdir().unwrap();
+    let wgsl = "@fragment fn fragment() -> @location(0) vec4f { return vec4f(ljos.opacity); }\n";
+    write(root.path(), "fx.wgsl", wgsl.as_bytes());
+    write(
+        root.path(),
+        "own.frag",
+        include_bytes!("../../../ljos_shader/defaults/default.frag"),
+    );
+    write(root.path(), "own.frag.ljsh", b"the project's own");
+
+    let pack = packed(ljos::build::Options::new(), &[root.path()]);
+
+    let carried: Vec<&str> = pack.0.iter().map(|(key, _)| key.as_str()).collect();
+    assert_eq!(
+        carried,
+        ["fx.wgsl", "fx.wgsl.ljsh", "own.frag", "own.frag.ljsh"]
+    );
+    let artifact = |key: &str| {
+        let (_, bytes) = pack.0.iter().find(|(k, _)| k == key).unwrap();
+        String::from_utf8(bytes.clone()).unwrap()
+    };
+    let stages = ljos_shader::read_artifact(&artifact("fx.wgsl.ljsh")).unwrap();
+    assert_eq!(
+        stages,
+        ljos_shader::compile_file("fx.wgsl", wgsl).unwrap().unwrap()
+    );
+    assert_eq!(artifact("own.frag.ljsh"), "the project's own");
+}
+
 #[test]
 fn a_file_carried_for_its_address_alone_has_that_for_its_url() {
     let address = "qrc:/qt/qml/Shapes/dot.png";
