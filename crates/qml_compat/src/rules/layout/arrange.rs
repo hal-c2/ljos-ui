@@ -42,7 +42,8 @@
 //! what those roots bind is read as the child's.
 //!
 //! A `GridLayout` is a `Grid` held to the same on both axes, with Qt's
-//! `columnSpacing` and `rowSpacing` of 5 written out. A child placed in a
+//! `columnSpacing` and `rowSpacing` of 5 written out, and `spread: true`
+//! where Qt's would share room no child fills over its cells. A child placed in a
 //! cell of its own (`Layout.row`, `column`, `rowSpan`, `columnSpan`) is
 //! placed by Ljós's `Grid` as by Qt's, one rule for both. It is kept where
 //! Qt's reads it otherwise: a count across its flow (Qt's ignores it),
@@ -705,8 +706,20 @@ impl Arrange<'_, '_> {
         }
         // A grid has room to spread on both axes, a line along its own.
         let axes = if grid { vec![W, H] } else { vec![main] };
+        let mut spreads = false;
         for axis in axes {
-            self.spread(object, &own, &children, axis)?;
+            spreads |= self.spread(object, &own, &children, axis)?;
+        }
+        // `spread: true` would bind the layout's own `spread`, not the
+        // `Grid`'s, and the room would not be shared.
+        if spreads && let Some(at) = declared(object, "spread") {
+            return Err(self.keep(
+                Layout::Declared {
+                    name: "spread".to_owned(),
+                    ljos,
+                },
+                at,
+            ));
         }
         let span = object.type_name.span;
         self.changes.push(Change {
@@ -715,10 +728,12 @@ impl Arrange<'_, '_> {
         });
         let has = |n: &str| own.iter().any(|(m, _)| m == n);
         let defaults = if grid {
-            ["columnSpacing", "rowSpacing"]
+            let spacing = ["columnSpacing", "rowSpacing"]
                 .into_iter()
                 .filter(|n| !has(n))
-                .map(|n| format!(" {n}: {LAYOUT_SPACING};"))
+                .map(|n| format!(" {n}: {LAYOUT_SPACING};"));
+            spacing
+                .chain(spreads.then(|| " spread: true;".to_owned()))
                 .collect::<String>()
         } else if has("spacing") {
             String::new()
@@ -763,15 +778,18 @@ impl Arrange<'_, '_> {
         Ok(())
     }
 
-    /// Keeps the file where Qt's layout would spread room along `axis` that
-    /// no child fills, which Ljós's leaves at the end.
+    /// Whether Qt's layout may spread room along `axis` that no child
+    /// fills, which Ljós's leaves at the end unless told to `spread` it. A
+    /// `GridLayout` is lowered with `spread: true`, which shares the room
+    /// as Qt's does; a line layout keeps the file, as a `Column` would
+    /// leave a child at the top of its widened cell where Qt's centres it.
     fn spread(
         &self,
         object: &LjosObject<'_>,
         own: &[(String, &LjosBinding<'_>)],
         children: &[&LjosObject<'_>],
         axis: usize,
-    ) -> Result<(), Kept> {
+    ) -> Result<bool, Kept> {
         let (qt, ljos) = (self.shape.qt(), self.shape.ljos());
         let mut fills = Some(false);
         let maybe_none = self.maybe_none(object);
@@ -801,6 +819,9 @@ impl Arrange<'_, '_> {
             }
         }
         if fills != Some(true) && (sized(own, axis) || self.a_root) {
+            if self.shape == Shape::GridLayout {
+                return Ok(true);
+            }
             // A root is sized by whatever uses it, which this file does not
             // show.
             return Err(self.keep(
@@ -813,7 +834,7 @@ impl Arrange<'_, '_> {
                 object.type_name.span.start as usize,
             ));
         }
-        Ok(())
+        Ok(false)
     }
 
     /// One child of a `RowLayout`, `ColumnLayout` or `GridLayout`.
@@ -1508,6 +1529,20 @@ fn is_item(ty: &'static Type) -> bool {
 
 /// Every binding of `object` by its dotted name, with those of its groups
 /// (`anchors { left: … }` as `anchors.left`).
+/// Where `object` declares `name` as a property, function or signal of its
+/// own.
+fn declared(object: &LjosObject<'_>, name: &str) -> Option<usize> {
+    object.members.iter().find_map(|member| {
+        let (own, at) = match member {
+            LjosMember::Property(p) => (p.name.name.as_str(), p.span.start),
+            LjosMember::Function(f) => (f.id.as_ref()?.name.as_str(), f.span.start),
+            LjosMember::Signal(s) => (s.name.name.as_str(), s.span.start),
+            _ => return None,
+        };
+        (own == name).then_some(at as usize)
+    })
+}
+
 fn bindings<'o, 'a>(object: &'o LjosObject<'a>) -> Vec<(String, &'o LjosBinding<'a>)> {
     let mut out = Vec::new();
     for member in &object.members {

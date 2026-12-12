@@ -537,6 +537,9 @@ pub enum Layout {
     },
     /// A member Ljós's `ljos` lacks.
     NotYet { name: String, ljos: &'static str },
+    /// A name the layout declares that the lowering would set on Ljós's
+    /// `ljos` as its own.
+    Declared { name: String, ljos: &'static str },
     /// `rows` or `columns` of a `Grid` that is not a whole number.
     GridCount { name: String },
     /// Where Qt's `Grid` differs from Ljós's; `for_some`: for some of the
@@ -1065,6 +1068,10 @@ impl fmt::Display for Layout {
                 "`{name}` places a child across Qt's `{qt}`, which honours it; Ljós's `{ljos}` places it across with `Layout.alignment`"
             ),
             Layout::NotYet { name, ljos } => write!(f, "`{name}` is not in Ljós's `{ljos}` yet"),
+            Layout::Declared { name, ljos } => write!(
+                f,
+                "the layout declares a `{name}` of its own, and Ljós's `{ljos}` would read it as its `{name}`"
+            ),
             Layout::GridCount { name } => write!(
                 f,
                 "`{name}` of a `Grid` is not a whole number the pass can read, so it cannot tell \

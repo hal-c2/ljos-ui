@@ -4105,6 +4105,7 @@ module Ljos.Layout
 		prop topPadding QtQml.real named reset
 		prop bottomPadding QtQml.real named reset
 		prop layoutDirection Qt::LayoutDirection
+		prop spread QtQml.bool named
 		prop populate QtQml.QtObject named pointer
 		prop add QtQml.QtObject named pointer
 		prop move QtQml.QtObject named pointer
@@ -4115,6 +4116,7 @@ module Ljos.Layout
 		signal topPaddingChanged
 		signal bottomPaddingChanged
 		signal layoutDirectionChanged
+		signal spreadChanged
 		signal populateChanged
 		signal addChanged
 		signal moveChanged

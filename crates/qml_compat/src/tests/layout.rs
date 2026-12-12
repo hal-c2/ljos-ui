@@ -211,6 +211,30 @@ fn a_top_to_bottom_grid_layout_is_a_grid_of_its_rows() {
     );
 }
 
+/// A `GridLayout` that may have room no child fills, sized by its file or
+/// by one that uses it, is a `Grid` told to `spread` the room over its
+/// cells, as Qt's does; one filled on both axes has none to spread.
+#[test]
+fn a_grid_layout_with_room_to_spare_spreads_it() {
+    for (body, written) in [
+        (
+            "Item { GridLayout { width: 100; Item { implicitWidth: 10 } } }",
+            "Item { Grid { columnSpacing: 5; rowSpacing: 5; spread: true; width: 100; ",
+        ),
+        (
+            "GridLayout { columns: 3; Item { implicitWidth: 10 } }",
+            "Grid { columnSpacing: 5; rowSpacing: 5; spread: true; columns: 3; ",
+        ),
+    ] {
+        let text = lowered(&format!("{LAYOUTS}{body}\n"));
+        assert!(text.contains(written), "{body}: {text}");
+    }
+    let text = lowered(&format!(
+        "{LAYOUTS}GridLayout {{ Item {{ Layout.fillWidth: true; Layout.fillHeight: true }} }}\n"
+    ));
+    assert!(!text.contains("spread"), "{text}");
+}
+
 /// A `StackLayout` is `Pages`, with what it says as it says it.
 #[test]
 fn a_stack_layout_is_pages() {
@@ -246,8 +270,8 @@ fn where_a_grid_layout_or_stack_layout_disagrees_the_file_is_kept() {
             "`uniformCellWidths`",
         ),
         (
-            "Item { GridLayout { width: 100; Item { implicitWidth: 10 } } }",
-            "spreads the room no child fills",
+            "Item { GridLayout { property bool spread; width: 100; Item { implicitWidth: 10 } } }",
+            "declares a `spread` of its own",
         ),
         (
             "RowLayout { Item { Layout.fillWidth: true } StackLayout { } }",

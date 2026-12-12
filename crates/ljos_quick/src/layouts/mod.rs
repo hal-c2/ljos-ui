@@ -534,6 +534,8 @@ struct Plan {
     vertical: bool,
     /// A box's padding: left, top, right, bottom.
     pad: [f64; 4],
+    /// A box's `spread`: room no child takes is shared out, not left over.
+    spread: bool,
     /// A child centred or at the far end of its room sits at a whole pixel,
     /// as in Qt's layouts; in a grid none of whose children has a `Layout`
     /// it sits at the fraction, as in Qt's `Grid` positioner.
@@ -1190,6 +1192,8 @@ fn measure(e: &Engine, obj: ObjectId, kind: Kind) -> Result<bool, EngineError> {
         Kind::Cells => (false, arrangement::paddings(e, obj)),
         _ => (false, [0.0; 4]),
     };
+    let spread = matches!(kind, Kind::Box | Kind::Cells)
+        && e.read(obj, Arrangement::SPREAD.index).to_boolean();
     let hints = if kind.one_rule() {
         arrangement::with_padding(hints, pad)
     } else {
@@ -1219,6 +1223,7 @@ fn measure(e: &Engine, obj: ObjectId, kind: Kind) -> Result<bool, EngineError> {
         current,
         vertical,
         pad,
+        spread,
         whole: round,
     });
     let changed = state(e, obj, |s| {
