@@ -488,6 +488,9 @@ mod tests {
 /// The outlines of `text` laid out at `size` pixels and moved to `origin`,
 /// as a module crate that draws text turned asks for them, beside the ink
 /// box the run is drawn with, moved there too.
+///
+/// For outline text only: the ink box takes in colour and bitmap glyphs,
+/// which have no outline, so text with an emoji in it fails here.
 fn outlines_and_ink(
     text: &str,
     size: f32,
