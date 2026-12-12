@@ -16,7 +16,7 @@ tasks = ["dep:tokio", "dep:tokio-util"]
 [dependencies]
 bitflags.workspace = true
 smallvec.workspace = true
-thiserror.workspace = true
+thiserror = { workspace = true, features = ["std"] }
 tokio = { workspace = true, optional = true }
 # `CancellationToken`.
 tokio-util = { workspace = true, optional = true }

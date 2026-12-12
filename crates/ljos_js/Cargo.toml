@@ -15,9 +15,9 @@ publish.workspace = true
 rquickjs = { workspace = true, features = ["std"] }
 ljos_runtime = { path = "../ljos_runtime" }
 rustc-hash.workspace = true
-slotmap.workspace = true
+slotmap = { workspace = true, features = ["std"] }
 smallvec.workspace = true
-thiserror.workspace = true
+thiserror = { workspace = true, features = ["std"] }
 tracing.workspace = true
 
 # The runtime's allocator asks the C library how large a block is, and a

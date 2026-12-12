@@ -21,7 +21,7 @@ ljos_render = { path = "../ljos_render", default-features = false }
 # The gallery's perceptual score, so a number here means what it means there.
 qml_compare = { path = "../qml_compare" }
 serde_json.workspace = true
-thiserror.workspace = true
+thiserror = { workspace = true, features = ["std"] }
 
 [dev-dependencies]
 tempfile.workspace = true

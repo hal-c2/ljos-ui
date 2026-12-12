@@ -11,9 +11,9 @@ publish.workspace = true
 [dependencies]
 ljos_a11y = { path = "../ljos_a11y" }
 ljos_child = { path = "../ljos_child" }
-serde.workspace = true
+serde = { workspace = true, features = ["std"] }
 serde_json.workspace = true
-thiserror.workspace = true
+thiserror = { workspace = true, features = ["std"] }
 libc.workspace = true
 wayland-client.workspace = true
 wayland-protocols-wlr.workspace = true

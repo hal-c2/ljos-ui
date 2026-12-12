@@ -37,7 +37,7 @@ ljos_platform = { path = "../ljos_platform" }
 ljos_quick = { path = "../ljos_quick" }
 ljos_render = { path = "../ljos_render", default-features = false }
 ljos_runtime = { path = "../ljos_runtime" }
-thiserror.workspace = true
+thiserror = { workspace = true, features = ["std"] }
 filmcraft-codecs = { workspace = true, optional = true }
 filmcraft-media = { workspace = true, optional = true }
 filmcraft-frame = { workspace = true, optional = true }

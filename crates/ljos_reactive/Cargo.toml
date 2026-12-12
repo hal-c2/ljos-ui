@@ -8,6 +8,13 @@ license.workspace = true
 repository.workspace = true
 publish.workspace = true
 
+[features]
+default = ["std"]
+# The standard library, for knowing that a panic is unwinding through the
+# graph (lib.rs `panicking`). Without it the crate needs only an allocator
+# (mise run check:nostd).
+std = ["slotmap/std", "thiserror/std"]
+
 [dependencies]
 slotmap.workspace = true
 smallvec.workspace = true

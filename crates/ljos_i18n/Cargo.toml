@@ -30,7 +30,7 @@ writeable.workspace = true
 # Only the `.ts` reader and writer use it; a shipped app that loads `.ljl`
 # builds without the `ts` feature and does not link an XML parser.
 quick-xml = { workspace = true, optional = true }
-thiserror.workspace = true
+thiserror = { workspace = true, features = ["std"] }
 
 # The local zone, its offset and its abbreviation, as the C library reads
 # TZ and the zone database (tzfile(5)).

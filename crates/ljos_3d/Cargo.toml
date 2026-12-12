@@ -23,8 +23,8 @@ snippets = ["dep:naga"]
 
 [dependencies]
 rustc-hash = { workspace = true, optional = true }
-slotmap.workspace = true
-thiserror.workspace = true
+slotmap = { workspace = true, features = ["std"] }
+thiserror = { workspace = true, features = ["std"] }
 bytemuck = { workspace = true, optional = true }
 tracing = { workspace = true, optional = true }
 gltf = { workspace = true, optional = true }
