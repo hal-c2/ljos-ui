@@ -10,6 +10,10 @@ publish.workspace = true
 build = "build.rs"
 
 [features]
+default = ["js"]
+# The JS engine (QuickJS) for what the compiler could not lower; off, a
+# fully typed app links none (ljos_engine's `js`).
+js = ["ljos_engine/js"]
 # The services of a desktop: the system clipboard (arboard), native file
 # and message dialogs (rfd), and the system's opener of URLs. Without it every service is the in-process one,
 # which is what tests and headless hosts want. Desktops only: neither
@@ -21,7 +25,7 @@ native = ["dep:arboard", "dep:rfd", "dep:futures"]
 http = ["dep:ureq", "dep:rustls"]
 
 [dependencies]
-ljos_engine = { path = "../ljos_engine" }
+ljos_engine = { path = "../ljos_engine", default-features = false }
 ljos_ir = { path = "../ljos_ir" }
 ljos_reactive = { path = "../ljos_reactive" }
 ljos_runtime = { path = "../ljos_runtime" }

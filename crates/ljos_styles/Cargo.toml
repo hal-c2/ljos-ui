@@ -12,10 +12,10 @@ build = "build.rs"
 [dependencies]
 # The pack is read with the controls' own reader, and the modules are
 # registered over theirs (`ljos_controls::style_kit`).
-ljos_controls = { path = "../ljos_controls" }
-ljos_engine = { path = "../ljos_engine" }
+ljos_controls = { path = "../ljos_controls", default-features = false }
+ljos_engine = { path = "../ljos_engine", default-features = false }
 # A file dialog in each dialect module, as Ljos.Controls has.
-ljos_platform = { path = "../ljos_platform" }
+ljos_platform = { path = "../ljos_platform", default-features = false }
 
 [build-dependencies]
 # The styles' QML is compiled when this crate is built; the crate itself
@@ -39,7 +39,10 @@ ljos_ir = { path = "../ljos_ir" }
 # shows. `ljos` turns them on with `styles-<name>`, and `ljos_shell` turns
 # on the platform's own for its target.
 [features]
-default = []
+default = ["js"]
+# The JS engine (QuickJS) for what the compiler could not lower; off, a
+# fully typed app links none (ljos_engine's `js`).
+js = ["ljos_controls/js", "ljos_engine/js", "ljos_platform/js"]
 material = []
 macos = []
 ios = []

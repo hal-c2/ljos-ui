@@ -15,14 +15,14 @@ publish.workspace = true
 # The facade names no engine internal: it re-exports the curated surface
 # an application writes native types against, and registers the standard
 # modules (QtQml, QtQuick, QtQuick.Controls) on an Engine it makes.
-ljos_engine = { path = "../ljos_engine" }
-ljos_quick = { path = "../ljos_quick" }
-ljos_controls = { path = "../ljos_controls" }
+ljos_engine = { path = "../ljos_engine", default-features = false }
+ljos_quick = { path = "../ljos_quick", default-features = false, features = ["shader-compile"] }
+ljos_controls = { path = "../ljos_controls", default-features = false }
 # The native-look styles (iOS, macOS, Material, Windows, FluentWinUI3),
 # each only with its `styles-*` feature: without one the crate carries no
 # style, and its modules say which feature brings them.
-ljos_styles = { path = "../ljos_styles" }
-ljos_platform = { path = "../ljos_platform" }
+ljos_styles = { path = "../ljos_styles", default-features = false }
+ljos_platform = { path = "../ljos_platform", default-features = false }
 # Only with `media` (on by default): QtMultimedia. Its sound output is
 # `media-audio`'s.
 ljos_media = { path = "../ljos_media", optional = true, default-features = false, features = ["decode"] }
@@ -103,7 +103,10 @@ ljos = { path = ".", features = ["dev-qml", "build", "render", "testing"] }
 x11rb.workspace = true
 
 [features]
-default = ["shell", "standard", "media", "media-audio", "media-camera", "collation", "woff", "monospace"]
+default = ["shell", "standard", "media", "media-audio", "media-camera", "collation", "woff", "monospace", "js"]
+# The JS engine (QuickJS) for what the compiler could not lower; off, a
+# fully typed app links none (ljos_engine's `js`).
+js = ["ljos_controls/js", "ljos_engine/js", "ljos_media?/js", "ljos_platform/js", "ljos_quick/js", "ljos_shell?/js", "ljos_styles/js"]
 # An application's own Rust on a page: its derive and `#[ljos_impl]` also
 # generate the face `ljos-web faces` builds. Nothing on any other target.
 web = ["dep:ljos_web"]
@@ -181,7 +184,7 @@ webrtc = ["dep:ljos_webrtc", "ljos_shell?/webrtc"]
 # Development only: `ljos::dev::compile_dir` and `App::qml_dir` compile a
 # directory of QML at start-up. Never in a shipped application: one its
 # users change has `user-qml`.
-dev-qml = ["standard", "dep:ljos_compiler", "dep:ljos_front", "dep:ljos_ir", "dep:ljos_js", "dep:ljos_oracle", "ljos_oracle/dump"]
+dev-qml = ["js", "standard", "dep:ljos_compiler", "dep:ljos_front", "dep:ljos_ir", "dep:ljos_js", "dep:ljos_oracle", "ljos_oracle/dump"]
 # For an application's build script (`[build-dependencies]`):
 # `ljos::build::compile_dir_with_types` compiles its QML ahead of time,
 # against its own native types as its type dump file describes them
@@ -215,7 +218,7 @@ render = ["dep:ljos_drive"]
 # inspector, MCP SDK or HTTP server. The build script's `ljos` with it
 # (beside `build`) packs the sources a user's file is compiled against
 # (`build::Options::with_sources`).
-user-qml-module = ["standard", "ljos_shell?/user-qml-module"]
+user-qml-module = ["js", "standard", "ljos_shell?/user-qml-module"]
 # `user-qml` with the QML compiler linked into the program, which runs only
 # once the user has a file.
 user-qml = ["user-qml-module", "dep:ljos_compiler", "dep:ljos_front", "dep:ljos_oracle", "ljos_shell?/user-qml"]
