@@ -1978,9 +1978,15 @@ impl<'s> Pass<'s> {
         let span = value.span();
         let range = span.start as usize..span.end as usize;
         if holds == rules::controls::Holds::Colour {
-            self.members.colour(range.clone());
+            self.members.colour(range);
         }
-        self.look_values.push((range, look, holds));
+        // Only what the value can be is a key of the style's written as
+        // the member's: a key a choice tests is compared as the style's
+        // still (`mode === Material.Dark`), and keeps the file.
+        let mut results = Vec::new();
+        results_of(value, &mut results);
+        self.look_values
+            .extend(results.into_iter().map(|range| (range, look, holds)));
         self.value(&binding.value, scope, root)
     }
 
@@ -3013,6 +3019,21 @@ fn is_theme_keys(value: &Expression<'_>, look: &str) -> bool {
             is_theme_keys(&choice.consequent, look) && is_theme_keys(&choice.alternate, look)
         }
         _ => false,
+    }
+}
+
+/// Where what `value` can be is: each branch of a choice, never what it
+/// tests (`night ? Material.Dark : Material.Light`).
+fn results_of(value: &Expression<'_>, into: &mut Vec<Range<usize>>) {
+    match value.without_parentheses() {
+        Expression::ConditionalExpression(choice) => {
+            results_of(&choice.consequent, into);
+            results_of(&choice.alternate, into);
+        }
+        result => {
+            let span = result.span();
+            into.push(span.start as usize..span.end as usize);
+        }
     }
 }
 
