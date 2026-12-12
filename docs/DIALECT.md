@@ -1849,6 +1849,7 @@ renames are theirs: they follow when those types are in `Ljos.Ui`.
 | `PinchArea`, `MultiPointTouchArea` | the same until `Pinch` and the gestures are built (M3) | none; `Ljos.Ui` has them, with `TouchPoint`, as Qt's (#1090) |
 | attached `Drag`, `DropArea` | `DragSource`, `DropArea` | mechanical; built |
 | `Flickable` | `Flickable` | none |
+| `TableView`, `TreeView` | the same | none; `Ljos.Ui` has them as Qt's, with what they attach to a delegate, as it has `PathView` (#1090) |
 | `Image`, `Window`, `Screen`, `TextInput`, `TextEdit`, `TextMetrics`, `FontMetrics`, `Shortcut`, `StandardKey`, `FocusScope`, the `Application` singleton, attached `Keys` and `Accessible` | the same | none; a `QtQuick.Window` import leaves its line empty, since its types are `QtQuick`'s. `FocusScope` is Qt's explicit scope while §18's choice is open |
 | `WindowContainer` | the same | none; the window it is given is drawn where the container is, as large as the container, and the container given no size is as large as its window |
 | `ListModel` of constants | `list<T>` | mechanical, with a generated row type in `<File>.rows.ts` (§4.8). Built |
