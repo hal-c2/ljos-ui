@@ -500,6 +500,18 @@ fn a_theme_key_a_choice_tests_keeps_the_file() {
     }
 }
 
+/// The item a Universal colour is read off is lowered as any script is:
+/// `r.color` there is Ljós's `r.fill` (#1267).
+#[test]
+fn the_item_a_universal_colour_is_read_off_is_lowered() {
+    assert_eq!(
+        lowered(
+            "import QtQuick\nimport QtQuick.Controls.Universal\nPane {\n  Rectangle { id: r }\n  Label { color: (r.color.r > 0.5 ? r : r).Universal.baseHighColor }\n}\n"
+        ),
+        "pragma Scripts: JavaScript; import Ljos.Ui\nimport Ljos.Controls.Universal\nPane {\n  Rectangle { id: r }\n  Label { color: (r.fill.r > 0.5 ? r : r).Universal.baseHighColor }\n}\n"
+    );
+}
+
 /// What Ljós's Material theme has nothing like keeps the file, saying so.
 #[test]
 fn what_ljos_s_material_theme_lacks_keeps_the_file() {
