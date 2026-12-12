@@ -4,15 +4,17 @@
 //! Qt 6 names a shader by a `.qsb` file, a container of Qt's own that Ljós
 //! does not read. A Qt project has the GLSL 440 source beside it (what it
 //! gave `qsb`), so Ljós compiles that source, with naga, into the GLSL its
-//! GL painter links: GLSL ES 3.00 and desktop GLSL 3.30. What comes out is
-//! [`Compiled`]: the two texts, the uniform block's members at their std140
-//! offsets, and the samplers by the names QML gives their properties. It
-//! serialises as a `.ljsh` file, which `ljos shaders` writes at build time,
-//! so that a shipped application loads programs without naga (the
-//! `compile` feature off).
+//! GL painter links: GLSL ES 3.00 and desktop GLSL 3.30. Ljós's own shader
+//! files are WGSL (`ripple.wgsl`, both stages in one file), compiled the
+//! same way. What comes out is a [`Compiled`] per stage: the two GL texts,
+//! the WGSL the wgpu painter and the web draw, the uniform blocks' members
+//! at their std140 offsets, and the samplers by the names QML gives their
+//! properties. A file's stages serialise as one `.ljsh` file (FORMAT 2),
+//! which `ljos shaders` writes at build time, so that a shipped application
+//! loads programs without naga (the `compile` feature off).
 //!
 //! Nothing here names a GPU API: the GL painter in `ljos_shell` links the
-//! texts.
+//! GL texts, and the wgpu painter the WGSL.
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -29,7 +31,7 @@ pub mod reflect;
 mod rewrite;
 
 #[cfg(feature = "compile")]
-pub use compile::compile;
+pub use compile::{compile, compile_wgsl};
 #[cfg(feature = "compile")]
 pub use reflect::{Language, PropertyType, Reflected, Uniform, reflect};
 
@@ -37,7 +39,21 @@ pub use reflect::{Language, PropertyType, Reflected, Uniform, reflect};
 pub const ARTIFACT_SUFFIX: &str = "ljsh";
 
 /// What a `.ljsh` file says it holds; any other is refused, and made again.
-const FORMAT: u32 = 1;
+/// 2: every stage of the file, each with its WGSL.
+const FORMAT: u32 = 2;
+
+/// Where a shader's own uniform block (`@group(1)`) starts in the one
+/// buffer of its program. GL binds a range of a buffer only at a multiple
+/// of `GL_UNIFORM_BUFFER_OFFSET_ALIGNMENT`, and wgpu at one of
+/// `min_uniform_buffer_offset_alignment`; 256 is the largest either asks.
+pub const OWN_BLOCK_OFFSET: u32 = 256;
+
+/// The members of a WGSL file's `ljos` block, as the painter fills them:
+/// its matrix and opacity under Qt's names, which a GLSL file's block has.
+pub const MATRIX_MEMBER: &str = "qt_Matrix";
+pub const OPACITY_MEMBER: &str = "qt_Opacity";
+/// The item's width and height, a `vec2f`: no property has this name.
+pub const SIZE_MEMBER: &str = "ljos.size";
 
 /// Which part of the pipeline a shader is.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -58,14 +74,20 @@ impl Stage {
 /// A shader ready to be linked.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Compiled {
-    format: u32,
     pub stage: Stage,
     /// For GLES 3 contexts.
     pub es300: String,
     /// For desktop GL 3.3 and later.
     pub gl330: String,
-    /// The uniform block, when the shader has one.
-    pub block: Option<Block>,
+    /// For wgpu and WebGPU: the whole module, of which [`Self::entry`] is
+    /// this stage. Its resources are at the groups and bindings its blocks
+    /// and samplers give.
+    pub wgsl: String,
+    /// The entry point of this stage in `wgsl`.
+    pub entry: String,
+    /// The uniform blocks: none, Qt's one, or a WGSL file's `ljos` block
+    /// and its own.
+    pub blocks: Vec<Block>,
     /// The textures the shader samples, in the order of their bindings.
     pub samplers: Vec<Sampler>,
 }
@@ -74,10 +96,19 @@ pub struct Compiled {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Block {
     /// The block's name in the GL text, which differs by stage, so the GL
-    /// painter binds each stage's block to the one buffer.
+    /// painter binds each stage's block to the buffer of its group.
     pub gl_name: String,
+    /// Its group and binding in the WGSL: group 0 is the item's (Qt's
+    /// block, or a WGSL file's `ljos`), and the GL binding point too;
+    /// group 1 is a WGSL file's own.
+    pub group: u32,
+    pub binding: u32,
+    /// Where it starts in the program's one buffer: 0 for group 0,
+    /// [`OWN_BLOCK_OFFSET`] for group 1.
+    pub offset: u32,
     /// Bytes, with std140's padding.
     pub size: u32,
+    /// At their offsets in the program's buffer, not in the block.
     pub members: Vec<Member>,
 }
 
@@ -85,6 +116,7 @@ pub struct Block {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Member {
     pub name: String,
+    /// From the start of the program's buffer.
     pub offset: u32,
     pub ty: Type,
 }
@@ -116,27 +148,74 @@ pub struct Sampler {
     pub name: String,
     /// The `sampler2D` uniform in the GL text.
     pub gl_name: String,
+    /// The texture's group and binding in the WGSL.
+    pub texture: (u32, u32),
+    /// The sampler's group and binding in the WGSL, which samples it.
+    pub sampler: (u32, u32),
+}
+
+/// What a `.ljsh` file holds.
+#[derive(Serialize)]
+struct ArtifactOut<'a> {
+    format: u32,
+    stages: &'a [Compiled],
+}
+
+#[derive(Deserialize)]
+struct ArtifactIn {
+    format: u32,
+    /// Absent in a file of another format, which is refused by its number.
+    #[serde(default)]
+    stages: Vec<Compiled>,
+}
+
+/// Reads a `.ljsh` file's text: its stages.
+pub fn read_artifact(text: &str) -> Result<Vec<Compiled>, String> {
+    let a: ArtifactIn = serde_json::from_str(text).map_err(|e| e.to_string())?;
+    if a.format != FORMAT {
+        return Err(format!(
+            "made by another version of Ljós (format {}, not {FORMAT}); run `ljos shaders` again",
+            a.format
+        ));
+    }
+    Ok(a.stages)
+}
+
+/// What a `.ljsh` file of `stages` holds.
+pub fn write_artifact(stages: &[Compiled]) -> String {
+    let mut s = serde_json::to_string_pretty(&ArtifactOut {
+        format: FORMAT,
+        stages,
+    })
+    .unwrap_or_default();
+    s.push('\n');
+    s
 }
 
 impl Compiled {
-    /// Reads a `.ljsh` file's text.
+    /// Reads a `.ljsh` file of one stage, as a GLSL file's is.
     pub fn from_artifact(text: &str) -> Result<Self, String> {
-        let c: Compiled = serde_json::from_str(text).map_err(|e| e.to_string())?;
-        if c.format != FORMAT {
-            return Err(format!(
-                "made by another version of Ljós (format {}, not {FORMAT}); run `ljos shaders` again",
-                c.format
-            ));
-        }
-        Ok(c)
+        read_artifact(text)?
+            .into_iter()
+            .next()
+            .ok_or_else(|| "holds no shader".to_owned())
     }
 
-    /// What a `.ljsh` file holds.
+    /// What a `.ljsh` file of this one stage holds.
     pub fn to_artifact(&self) -> String {
-        let mut s = serde_json::to_string_pretty(self).unwrap_or_default();
-        s.push('\n');
-        s
+        write_artifact(std::slice::from_ref(self))
     }
+}
+
+/// Whether the file at `path` (or the `.ljsh` made of it) is WGSL, which
+/// holds both stages.
+pub fn is_wgsl(path: &str) -> bool {
+    let base = path.strip_suffix(".qsb").unwrap_or(path);
+    let base = base
+        .strip_suffix(ARTIFACT_SUFFIX)
+        .and_then(|b| b.strip_suffix('.'))
+        .unwrap_or(base);
+    base.ends_with(".wgsl")
 }
 
 /// Why a shader could not be had. The texts are what `ShaderEffect.log`
@@ -155,6 +234,10 @@ pub enum Error {
     Compile(String),
     #[error("the vertex and fragment shaders lay out {0} differently in their uniform blocks")]
     Mismatch(String),
+    /// A WGSL file without `@vertex fn vertex`: its item draws the default
+    /// vertex stage.
+    #[error("the file has no `@vertex fn vertex`")]
+    NoVertex,
 }
 
 /// Where the program for a shader's URL is.
@@ -268,19 +351,23 @@ fn program(text: &str, shown: &str, artifact: bool, stage: Stage) -> Result<Comp
         path: shown.to_owned(),
         message,
     };
-    let compiled = if artifact {
-        Compiled::from_artifact(text).map_err(unread)?
-    } else {
-        compile_source(text, stage)?
-    };
-    if compiled.stage != stage {
-        return Err(unread(format!(
-            "is a {} shader, not a {} one",
-            compiled.stage.name(),
-            stage.name()
-        )));
+    let wgsl = is_wgsl(shown);
+    if !artifact {
+        return compile_source(text, stage, wgsl);
     }
-    Ok(compiled)
+    let stages = read_artifact(text).map_err(unread)?;
+    if let Some(c) = stages.iter().find(|c| c.stage == stage) {
+        return Ok(c.clone());
+    }
+    match stages.first() {
+        _ if wgsl && stage == Stage::Vertex => Err(Error::NoVertex),
+        Some(other) => Err(unread(format!(
+            "is a {} shader, not a {} one",
+            other.stage.name(),
+            stage.name()
+        ))),
+        None => Err(unread("holds no shader".to_owned())),
+    }
 }
 
 /// A shader the program carries, which has a URL and no file.
@@ -384,12 +471,16 @@ impl Kept {
 }
 
 #[cfg(feature = "compile")]
-fn compile_source(text: &str, stage: Stage) -> Result<Compiled, Error> {
-    compile(text, stage)
+fn compile_source(text: &str, stage: Stage, wgsl: bool) -> Result<Compiled, Error> {
+    if wgsl {
+        compile_wgsl(text, stage)
+    } else {
+        compile(text, stage)
+    }
 }
 
 #[cfg(not(feature = "compile"))]
-fn compile_source(_text: &str, _stage: Stage) -> Result<Compiled, Error> {
+fn compile_source(_text: &str, _stage: Stage, _wgsl: bool) -> Result<Compiled, Error> {
     Err(Error::NotCompiled(String::new()))
 }
 
@@ -427,18 +518,28 @@ pub struct Program {
     pub fragment: Arc<Compiled>,
     /// Both stages' members, each once.
     pub members: Vec<Member>,
-    /// The buffer's size: the larger block's.
+    /// The buffer's size: to the end of its last block.
+    pub size: u32,
+}
+
+/// The part of a program's buffer a group's blocks read.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Range {
+    /// The group, which is the GL binding point too.
+    pub group: u32,
+    pub offset: u32,
     pub size: u32,
 }
 
 impl Program {
     /// Pairs two shaders. Qt gives both stages one buffer, so a member both
-    /// declare must be at the same place in each.
+    /// declare must be at the same place in each; a WGSL file's blocks are
+    /// two parts of that buffer, by group.
     pub fn new(vertex: Arc<Compiled>, fragment: Arc<Compiled>) -> Result<Self, Error> {
         let mut members: Vec<Member> = Vec::new();
         let mut size = 0;
-        for block in [&vertex.block, &fragment.block].into_iter().flatten() {
-            size = size.max(block.size);
+        for block in vertex.blocks.iter().chain(&fragment.blocks) {
+            size = size.max(block.offset + block.size);
             for m in &block.members {
                 match members.iter().find(|n| n.name == m.name) {
                     Some(n) if n.offset != m.offset || n.ty != m.ty => {
@@ -459,6 +560,29 @@ impl Program {
 
     pub fn member(&self, name: &str) -> Option<&Member> {
         self.members.iter().find(|m| m.name == name)
+    }
+
+    /// Both stages' blocks.
+    pub fn blocks(&self) -> impl Iterator<Item = &Block> {
+        self.vertex.blocks.iter().chain(&self.fragment.blocks)
+    }
+
+    /// For each group a block is in, the part of the buffer it reads: the
+    /// largest of its blocks in either stage.
+    pub fn ranges(&self) -> Vec<Range> {
+        let mut ranges: Vec<Range> = Vec::new();
+        for b in self.blocks() {
+            match ranges.iter_mut().find(|r| r.group == b.group) {
+                Some(r) => r.size = r.size.max(b.size),
+                None => ranges.push(Range {
+                    group: b.group,
+                    offset: b.offset,
+                    size: b.size,
+                }),
+            }
+        }
+        ranges.sort_by_key(|r| r.group);
+        ranges
     }
 
     /// Every sampler of both stages: the QML name, and where the GL text

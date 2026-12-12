@@ -54,7 +54,9 @@ impl ShaderTexture {
 pub struct ShaderOp {
     pub program: Arc<Program>,
     /// The uniform buffer, std140, with `qt_Matrix` and `qt_Opacity` left
-    /// for the backend, which knows where the item is.
+    /// for the backend, which knows where the item is. Each group's
+    /// blocks are a range of it ([`Program::ranges`]): a WGSL file's own
+    /// block starts at [`ljos_shader::OWN_BLOCK_OFFSET`].
     pub uniforms: Vec<u8>,
     /// One per [`Program::texture_names`], in that order.
     pub textures: Vec<ShaderTexture>,
