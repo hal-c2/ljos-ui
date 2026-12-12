@@ -443,6 +443,9 @@ impl Engine {
     ) -> Result<(), Option<EngineError>> {
         let set = match write {
             Write::Bind => {
+                // Without the JS engine a binding function is a value no
+                // write ever holds, so copying it is all a clone would do.
+                #[cfg_attr(not(feature = "js"), expect(clippy::clone_on_copy))]
                 let Some(f) = r.binding.clone() else {
                     return Err(None);
                 };
@@ -719,8 +722,8 @@ impl Engine {
         &self,
         _this: ObjectId,
         _v: &Value,
-    ) -> Option<fn(&Engine) -> Option<Value>> {
-        None
+    ) -> Option<impl FnMut(&Engine) -> Option<Value> + 'static> {
+        None::<fn(&Engine) -> Option<Value>>
     }
 }
 

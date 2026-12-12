@@ -22,7 +22,9 @@ use crate::atom::Atom;
 use crate::builtins::QtObject;
 use crate::cx::Cx;
 use crate::engine::Engine;
-use crate::error::{EngineError, JsError};
+use crate::error::EngineError;
+#[cfg(feature = "js")]
+use crate::error::JsError;
 use crate::ids::{ConnectionId, ContextId, ObjectId};
 use crate::incubator::Initial;
 use crate::incubator::Template;
@@ -1215,17 +1217,16 @@ impl Engine {
             st.draining = Some(now);
             std::mem::take(&mut st.calls)
         };
-        for call in calls {
-            #[cfg(feature = "js")]
-            {
-                let (f, args) = call;
-                self.run_js("Qt.callLater", |s| {
-                    s.call_ref(&f, &JsValue::Undefined, &args)
-                });
-            }
-            #[cfg(not(feature = "js"))]
-            match call {}
+        #[cfg(feature = "js")]
+        for (f, args) in calls {
+            self.run_js("Qt.callLater", |s| {
+                s.call_ref(&f, &JsValue::Undefined, &args)
+            });
         }
+        // Without the JS engine no script queues a call: the list holds a
+        // type that has no values.
+        #[cfg(not(feature = "js"))]
+        let _ = calls;
         self.inner.timers.borrow_mut().draining = None;
     }
 

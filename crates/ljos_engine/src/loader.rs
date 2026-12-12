@@ -8,7 +8,9 @@ use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::rc::Rc;
 use std::sync::Arc;
 
-use ljos_ir::{BindingKind, CompIdx, CompiledFile, ComponentKind, FnIndex, ImportSource};
+#[cfg(feature = "js")]
+use ljos_ir::{BindingKind, FnIndex};
+use ljos_ir::{CompIdx, CompiledFile, ComponentKind, ImportSource};
 #[cfg(feature = "js")]
 use ljos_js::{Bytecode, FnId, JsValue};
 
@@ -1336,6 +1338,7 @@ impl Engine {
     /// nothing). A host calls it when it has nothing else to do, after
     /// the first frame; a file of bindings alone starts nothing, and
     /// what is loaded already is not loaded again.
+    #[cfg(feature = "js")]
     pub fn prepare_scripts(&self) {
         let files: Vec<Rc<LoadedFile>> = self
             .inner
@@ -1358,6 +1361,10 @@ impl Engine {
             }
         }
     }
+
+    /// Nothing to start: without the JS engine no file has a script.
+    #[cfg(not(feature = "js"))]
+    pub fn prepare_scripts(&self) {}
 
     /// `url` as a key of the component source.
     pub(crate) fn url_key(&self, url: &str) -> String {
