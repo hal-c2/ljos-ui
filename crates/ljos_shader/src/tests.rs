@@ -306,3 +306,74 @@ fn a_carried_artifact_is_kept_by_its_address_and_bytes() {
     let vertex = include_bytes!("../defaults/default.vert.ljsh").as_slice();
     assert!(found(vertex).cached(Stage::Fragment).is_none());
 }
+
+/// GL binds a block's whole std140 size, a whole number of `vec4`s, so
+/// a block of one float still takes 16 bytes of the buffer.
+#[test]
+fn a_block_takes_whole_vec4s_of_the_buffer() {
+    let c = compile_wgsl(
+        "struct Params { a: f32 }
+@group(1) @binding(0) var<uniform> params: Params;
+@fragment fn fragment() -> @location(0) vec4f { return vec4f(params.a, 0.0, 0.0, 1.0); }",
+        Stage::Fragment,
+    )
+    .unwrap();
+    let own = c.blocks.iter().find(|b| b.group == 1).unwrap();
+    assert_eq!(own.size, 16);
+    let p = Program::new(default_vertex(), Arc::new(c)).unwrap();
+    let ranges: Vec<(u32, u32, u32)> = p
+        .ranges()
+        .iter()
+        .map(|r| (r.group, r.offset, r.size))
+        .collect();
+    assert_eq!(ranges, [(0, 0, 80), (1, OWN_BLOCK_OFFSET, 16)]);
+    assert!(p.size >= OWN_BLOCK_OFFSET + 16);
+}
+
+/// The GL text declares a WGSL block's members plainly, laid out as
+/// std140; WGSL padding it cannot keep would have GL read other bytes,
+/// so the file is refused, naming the member.
+#[test]
+fn wgsl_padding_gl_cannot_keep_is_a_mistake() {
+    let padded = compile_wgsl(
+        "struct Params { @size(16) a: f32, b: f32 }
+@group(1) @binding(0) var<uniform> params: Params;
+@fragment fn fragment() -> @location(0) vec4f { return vec4f(params.a, params.b, 0.0, 1.0); }",
+        Stage::Fragment,
+    );
+    let Err(Error::Compile(log)) = padded else {
+        panic!("{padded:?}");
+    };
+    assert!(log.contains("`Params.b`"), "{log}");
+    let narrow = compile_wgsl(
+        "struct Params { m: mat2x2f }
+@group(1) @binding(0) var<uniform> params: Params;
+@fragment fn fragment() -> @location(0) vec4f { return vec4f(params.m[0], 0.0, 1.0); }",
+        Stage::Fragment,
+    );
+    let Err(Error::Compile(log)) = narrow else {
+        panic!("{narrow:?}");
+    };
+    assert!(log.contains("`Params.m`"), "{log}");
+}
+
+/// WGSL has no point size and wgpu draws points one pixel wide, so a
+/// vertex stage that sets `gl_PointSize` keeps it in its GL text only.
+#[test]
+fn a_vertex_stage_that_sets_point_size_compiles() {
+    let c = compile(
+        "#version 440
+        layout(location = 0) in vec4 qt_Vertex;
+        layout(std140, binding = 0) uniform buf { mat4 qt_Matrix; float qt_Opacity; };
+        void main() {
+            gl_PointSize = 2.0;
+            gl_Position = qt_Matrix * qt_Vertex;
+        }",
+        Stage::Vertex,
+    )
+    .unwrap();
+    assert!(c.es300.contains("gl_PointSize"), "{}", c.es300);
+    assert!(c.gl330.contains("gl_PointSize"), "{}", c.gl330);
+    assert!(c.wgsl.contains("@builtin(position)"), "{}", c.wgsl);
+    assert!(!c.wgsl.contains("point_size"), "{}", c.wgsl);
+}
