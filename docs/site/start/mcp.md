@@ -44,7 +44,7 @@ ljos mcp --project . --caps fs,run
 | `qml_edit_apply` | Make one structured edit of a `.ljos` or `.qml` file (set or remove a binding; insert, move or remove an object, named by `id` or path), leaving every other byte as written; answers the splices, or writes the file when `write: true` is passed | `fs` to write |
 | `module_rename_lts` | Rename a `.ts` module that uses Ljós's syntax, such as `match`, to `.lts`, with every import that names it; answers the rename, or makes it when `write: true` is passed | `fs` to write |
 | `file_rename_ljos` | Rename a `.qml` file in Ljós's API to `.ljos`, with what names it by file name (`qmldir`, `QML_FILES` and whole-string paths such as a `Loader`'s `source`); answers the rename, or makes it when `write: true` is passed | `fs` to write |
-| `blocks_list` | List the project's functional blocks and their contracts (state, inputs, actions, events, slots), read from `# block` qmldir comments and `ljostypes.json` without running the app | — |
+| `blocks_list` | List the project's functional blocks and their contracts (state, inputs, actions, events, slots, and the MCP tools and resources a block offers), read from `# block` qmldir comments and `ljostypes.json` without running the app | — |
 | `type_lookup` | Inspect a type's properties, signals with each argument's name and type, methods, enums, base chain, default property and attached types, including types in the project's `ljostypes.json` | — |
 | `api_status` | Check the support status of `Module.Type[.member]` (`supported`, `partial`, `dropped` or `unsupported`), with the reason and proving `@api-` scenario | — |
 | `docs_search` | Search Ljós documentation and ledger notes (links out go only to published documentation, never source code) | — |
@@ -199,6 +199,7 @@ ljos run --mcp=app Main.ljos
 - **Arguments are checked first.** A call whose arguments do not fit the `inputSchema` is refused with `invalid_argument`, naming where and what was wanted, and the application is never asked.
 - **The call runs on the UI thread,** as every inspector tool does. A `call` that returns a promise is answered when it settles. A throw, a rejection or an answer that does not fit the `outputSchema` is refused with the error code app_faulted.
 - **A tool lives as long as its object.** One made by a `Loader` is offered while it is loaded; the list is published on the application's next step, so a client lists the tools again to see it change.
+- **A block brings its tools.** A [block](./your-own-shell.md#make-your-own-blocks) whose file declares an `McpTool` or `McpResource` offers it wherever a shell makes the block, and `blocks_list` lists it in the block's contract (`tools` with what each `takes` and `gives`, and `resources`), so an agent knows what a shell brings before it runs. Give the name and URI as plain strings: one computed while the app runs cannot be listed, and `blocks_list` reports it in `errors`.
 - **Off unless granted.** Without `app` the application's tools are not listed, and calling one or reading one of its resources is refused with `capability_denied`. `--mcp=app` serves the application's tools alone; `--mcp=inspect,app` serves the inspector's tools first, then the application's by name. An application's tool never replaces one of the inspector's.
 
 ## See also

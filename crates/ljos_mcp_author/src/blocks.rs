@@ -12,7 +12,7 @@ use crate::{Project, tools};
 
 const PAGE: usize = 50;
 
-pub(crate) const DESCRIPTION: &str = "List the project's functional blocks (`# block` qmldir comments, `#[ljos(block)]` types in ljostypes.json) with their contracts: state, inputs, actions, events and slots. Declarations that could not be read are in `errors`. Paginated.";
+pub(crate) const DESCRIPTION: &str = "List the project's functional blocks (`# block` qmldir comments, `#[ljos(block)]` types in ljostypes.json) with their contracts: state, inputs, actions, events, slots, and the MCP tools and resources a QML block offers while it lives. Declarations that could not be read are in `errors`. Paginated.";
 
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
@@ -31,7 +31,11 @@ pub(crate) struct ListOut {
     /// `origin` (`{"kind": "rust"}` or `{"kind": "qml", "file": ...}`),
     /// optional `category` and `summary`, and the lists `state`, `inputs`
     /// (`name`, `type`, `notify`), `actions` (`name`, `params`, `returns`),
-    /// `events` (`name`, `params`) and `slots` (`name`, `accepts`).
+    /// `events` (`name`, `params`) and `slots` (`name`, `accepts`), and,
+    /// when a QML block declares any, `tools` (`name`, optional
+    /// `description`, and `takes` and `gives`, the TypeScript types of its
+    /// call) and `resources` (`uri`, optional `name`, `description`,
+    /// `mimeType`).
     blocks: Vec<serde_json::Value>,
     /// Declarations that could not be read (`file`, `line`, `message`):
     /// a malformed `# block` comment, a missing file, a file that does not

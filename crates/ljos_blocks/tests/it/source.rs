@@ -4,8 +4,8 @@
 use std::path::Path;
 
 use ljos_blocks::{
-    ActionEntry, BlockContract, BlockRegistry, EventEntry, Origin, Param, Problem, SlotEntry,
-    StateEntry, Version, read_qmldir,
+    ActionEntry, BlockContract, BlockRegistry, EventEntry, Origin, Param, Problem, ResourceEntry,
+    SlotEntry, StateEntry, ToolEntry, Version, read_qmldir,
 };
 
 const PLAYER: &str = r#"import QtQuick
@@ -92,7 +92,85 @@ fn a_qml_blocks_contract_is_its_root_objects_members() {
                 name: "toolbar".into(),
                 accepts: "Contribution".into(),
             }],
+            tools: vec![],
+            resources: vec![],
         }
+    );
+}
+
+const DOCUMENT: &str = r#"import Ljos.Mcp
+import Ljos.Ui
+
+Item {
+    McpTool {
+        name: "save"
+        description: `Saves it.`
+        call: async (args: { url?: string }): Promise<{ ok: boolean }> => ({ ok: true })
+    }
+    McpTool { name: "close"; call: function (args: {}): void { } }
+    McpTool { name: "untyped"; call: (args) => 1 }
+    Column {
+        Repeater {
+            delegate: McpResource { uri: "doc://text"; mimeType: "text/plain"; read: () => "" }
+        }
+    }
+    McpTool { name: "late" + 1 }
+    component Inner: Item { McpTool { name: "inner" } }
+}
+"#;
+
+#[test]
+fn a_blocks_tools_and_resources_are_those_written_anywhere_in_its_file() {
+    let read = read_qmldir("module App.Docs\n# block Document 1.0 Document.qml\n");
+    let decl = &read.blocks[0].1;
+    let contract = ljos_blocks::qml_contract("App.Docs", decl, "Document.qml", DOCUMENT).unwrap();
+    let tool = |name: &str, description: Option<&str>, takes: Option<&str>, gives: Option<&str>| {
+        ToolEntry {
+            name: name.into(),
+            description: description.map(Into::into),
+            takes: takes.map(Into::into),
+            gives: gives.map(Into::into),
+        }
+    };
+    assert_eq!(
+        contract.tools,
+        vec![
+            tool(
+                "save",
+                Some("Saves it."),
+                Some("{ url?: string }"),
+                Some("{ ok: boolean }")
+            ),
+            tool("close", None, Some("{}"), None),
+            tool("untyped", None, None, None),
+        ]
+    );
+    assert_eq!(
+        contract.resources,
+        vec![ResourceEntry {
+            uri: "doc://text".into(),
+            name: None,
+            description: None,
+            mime_type: Some("text/plain".into()),
+        }]
+    );
+}
+
+#[test]
+fn a_tool_named_by_an_expression_is_a_problem_of_its_file() {
+    let mut registry = BlockRegistry::new();
+    let read = read_qmldir("module App.Docs\n# block Document 1.0 Document.qml\n");
+    registry.add_qml_block("App.Docs", &read.blocks[0].1, "Document.qml", DOCUMENT);
+    assert_eq!(registry.blocks().count(), 1);
+    assert_eq!(
+        registry.problems(),
+        [Problem {
+            file: "Document.qml".into(),
+            line: Some(17),
+            message: "block Document: an McpTool whose name is not a string is offered under a \
+                      name only known when it runs"
+                .into(),
+        }]
     );
 }
 

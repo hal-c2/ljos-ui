@@ -265,5 +265,7 @@ fn contract(module: &str, ty: &DumpedType, block: &Block) -> BlockContract {
             })
             .collect(),
         slots,
+        tools: Vec::new(),
+        resources: Vec::new(),
     }
 }
