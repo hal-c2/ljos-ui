@@ -311,7 +311,7 @@ impl Host for ShaderEffect {
     const NAME: &'static str = "ShaderEffect";
 
     fn urls(e: &Engine, me: ObjectId) -> [String; 2] {
-        let url_of = |p| e.untrack(|| e.read(me, p).to_js_string());
+        let url_of = |p| e.untrack(|| e.read(me, p).to_js_string().to_string());
         [
             url_of(ShaderEffect::VERTEX_SHADER.index),
             url_of(ShaderEffect::FRAGMENT_SHADER.index),
