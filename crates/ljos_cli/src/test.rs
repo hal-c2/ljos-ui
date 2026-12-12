@@ -496,11 +496,15 @@ fn project(root: &Path, imports: &[PathBuf]) -> anyhow::Result<Project<QtTypeOra
     for (path, text) in found.declarations() {
         project.add_declarations(path, text);
     }
+    for (path, text) in found.shaders() {
+        project.add_shader(path, text);
+    }
     for dir in imports {
         add_import(&mut project, root, dir);
     }
     add_directories_above(&mut project, root);
     add_scripts_outside(&mut project, root);
+    add_shaders_outside(&mut project, root);
     Ok(project)
 }
 
@@ -526,6 +530,18 @@ fn add_scripts_outside(project: &mut Project<QtTypeOracle>, root: &Path) {
                 project.add_script(&key, text);
             }
             read.insert(key);
+        }
+    }
+}
+
+/// Reads the shaders the files import that the walk over the root did not
+/// come to, as [`add_scripts_outside`] reads scripts. A shader imports
+/// nothing, so one pass reads them all.
+fn add_shaders_outside(project: &mut Project<QtTypeOracle>, root: &Path) {
+    for key in project.unread_shaders() {
+        // One that is not there is the compiler's to report.
+        if let Ok(text) = std::fs::read_to_string(dir_of(root, &key)) {
+            project.add_shader(&key, text);
         }
     }
 }
