@@ -128,3 +128,23 @@ Feature: What a keyframe group can hold
       }
       """
     Then the log has a warning matching "Corrupt keyframeSource"
+
+  # A file in Ljós's dialect imports the timeline from Ljos.Timeline, beside
+  # Ljos.Ui (DIALECT §4.1): the same types, under the same names.
+  Scenario: Ljós's own module has the timeline
+    Given the QML:
+      """ljos
+      import Ljos.Ui
+      import Ljos.Timeline
+      Item {
+        Rectangle { id: box; objectName: "box"; x: 5 }
+        Timeline {
+          startFrame: 0; endFrame: 100; currentFrame: 50; enabled: true
+          KeyframeGroup {
+            target: box; property: "x"
+            Keyframe { frame: 100; value: 205 }
+          }
+        }
+      }
+      """
+    Then the property "x" of "box" is 105
