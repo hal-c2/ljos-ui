@@ -1120,16 +1120,16 @@ fn resolve_palette(
     // look draws it; what no item gives is the window's. Tracked: every
     // palette is resolved again when the scheme changes, when the user
     // picks another accent, and when an item gives another appearance.
-    let given = appearance::resolve_given_if_any(engine, obj);
-    let dark = given.dark.unwrap_or_else(|| palette_is_dark(engine));
-    let accent = given.accent.or_else(|| ljos_quick::accent_color(engine));
+    let look = appearance::resolve_given_if_any(engine, obj);
+    let dark = look.dark.unwrap_or_else(|| palette_is_dark(engine));
+    let accent = look.accent.or_else(|| ljos_quick::accent_color(engine));
     let roles = style_roles(engine);
     if !in_use
         && now == ACTIVE
         && !dark
         && accent.is_none()
         && roles.is_none()
-        && given == appearance::Given::default()
+        && look == appearance::Given::default()
         && !state.palette_touched.get()
     {
         return Ok(());
@@ -1211,7 +1211,7 @@ fn resolve_palette(
         let c = found[at]
             .or_else(|| {
                 (g != DISABLED)
-                    .then(|| ground(roles, at % ROLE_COUNT, &given))
+                    .then(|| ground(roles, at % ROLE_COUNT, &look))
                     .flatten()
             })
             .unwrap_or_else(|| style_colour(roles, at % ROLE_COUNT, dark, g != DISABLED, accent));
