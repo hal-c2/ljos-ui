@@ -676,6 +676,7 @@ mod tests {
             keep_styles: vec!["Material".to_owned()],
             locales: Some(set(&["de", "is"])),
             subset_fonts: vec!["fonts/*.ttf".to_owned()],
+            files: Some(vec!["qml".to_owned(), "svg".to_owned()]),
             strip_docs: Some(false),
             ..shaken()
         }

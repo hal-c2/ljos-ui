@@ -53,6 +53,7 @@ impl Installed {
         names.extend(self.keep_styles.iter().map(String::as_str));
         names.extend(self.locales.iter().flatten().map(String::as_str));
         names.extend(self.subset_fonts.iter().map(String::as_str));
+        names.extend(self.files.iter().flatten().map(String::as_str));
         names.extend(self.modules.iter().map(String::as_str));
         for (module, types) in &self.left_out {
             names.insert(module);
@@ -72,6 +73,7 @@ impl Installed {
         form.names(&self.keep_styles);
         form.maybe(self.locales.as_ref(), |form, locales| form.names(locales));
         form.names(&self.subset_fonts);
+        form.maybe(self.files.as_ref(), |form, files| form.names(files));
         form.maybe(self.strip_docs, Writer::flag);
         form.names(&self.modules);
         form.len(self.left_out.len());
@@ -117,6 +119,7 @@ impl Installed {
             keep_styles: form.names()?,
             locales: form.maybe(|form| form.names())?,
             subset_fonts: form.names()?,
+            files: form.maybe(|form| form.names())?,
             strip_docs: form.maybe(Reader::flag)?,
             modules: form.names()?,
             left_out: {
