@@ -935,7 +935,7 @@ Feature: Qt's QML lowered to Ljós's API
         """qml
         import QtQuick
         import Qt.labs.qmlmodels
-        Column {
+        Item {
           TableView {
             width: 200; height: 60
             model: TableModel {
@@ -945,7 +945,7 @@ Feature: Qt's QML lowered to Ljós's API
             delegate: Text { required property string display; text: display; implicitWidth: 100; implicitHeight: 20 }
           }
           TreeView {
-            width: 200; height: 60
+            y: 60; width: 200; height: 60
             model: TreeModel {
               TableModelColumn { display: "name" }
               rows: [ { name: "docs", rows: [ { name: "a" } ] } ]
@@ -965,7 +965,7 @@ Feature: Qt's QML lowered to Ljós's API
         """ljos
         import Ljos.Ui
         import Ljos.Models
-        Column {
+        Item {
           TableView {
             width: 200; height: 60
             model: TableModel {
@@ -975,7 +975,7 @@ Feature: Qt's QML lowered to Ljós's API
             delegate: Text { required property string display; text: display; implicitWidth: 100; implicitHeight: 20 }
           }
           TreeView {
-            width: 200; height: 60
+            y: 60; width: 200; height: 60
             model: TreeModel {
               TableModelColumn { display: "name" }
               rows: [ { name: "docs", rows: [ { name: "a" } ] } ]
