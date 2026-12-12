@@ -9,7 +9,8 @@ use qt_types::Module;
 
 use crate::{
     CONTROLS, CORE, Cause, LAYOUT, MATERIAL, MEDIA, MODELS_MODULE, MODULE, NET, PDF, QT_DIALOGS,
-    QT_MATERIAL, SCENE3D, SCENE3D_HELPERS, SCENE3D_PARTICLES, SCENE3D_PHYSICS, SENSORS,
+    QT_MATERIAL, QT_UNIVERSAL, SCENE3D, SCENE3D_HELPERS, SCENE3D_PARTICLES, SCENE3D_PHYSICS,
+    SENSORS, UNIVERSAL,
 };
 use crate::{LOCAL_STORAGE, LOTTIE, PARTICLES, PLATFORM, POSITIONING, TIMELINE};
 
@@ -36,12 +37,13 @@ pub(crate) enum Ljos {
     Scene3DHelpers,
     Scene3DParticles,
     Scene3DPhysics,
+    Universal,
 }
 
 impl Ljos {
     /// In the order a shared line names them: `import Ljos.Ui; import
     /// Ljos.Core; import Ljos.Models; import Ljos.Layout`.
-    pub(crate) const ALL: [Ljos; 20] = [
+    pub(crate) const ALL: [Ljos; 21] = [
         Ljos::Ui,
         Ljos::Core,
         Ljos::Models,
@@ -62,6 +64,7 @@ impl Ljos {
         Ljos::Scene3DHelpers,
         Ljos::Scene3DParticles,
         Ljos::Scene3DPhysics,
+        Ljos::Universal,
     ];
 
     pub(crate) fn uri(self) -> &'static str {
@@ -86,6 +89,7 @@ impl Ljos {
             Ljos::Scene3DHelpers => SCENE3D_HELPERS,
             Ljos::Scene3DParticles => SCENE3D_PARTICLES,
             Ljos::Scene3DPhysics => SCENE3D_PHYSICS,
+            Ljos::Universal => UNIVERSAL,
         }
     }
 
@@ -114,14 +118,15 @@ impl Ljos {
             | Ljos::Scene3D
             | Ljos::Scene3DHelpers
             | Ljos::Scene3DParticles
-            | Ljos::Scene3DPhysics => None,
+            | Ljos::Scene3DPhysics
+            | Ljos::Universal => None,
         }
     }
 
     /// Whether the first import that lowers to it takes its line, rather
     /// than the last: a second import of Qt's controls is the first again.
     fn first_takes_the_line(self) -> bool {
-        matches!(self, Ljos::Controls | Ljos::Material)
+        matches!(self, Ljos::Controls | Ljos::Material | Ljos::Universal)
     }
 }
 
@@ -161,6 +166,8 @@ pub(crate) enum Qt {
     Quick3DHelpers,
     Particles3D,
     Physics3D,
+    /// `QtQuick.Controls.Universal`, the Universal style by name.
+    Universal,
     Synchronizer,
 }
 
@@ -208,6 +215,7 @@ impl Qt {
             Qt::Quick3DHelpers => &[Qt::Quick3DHelpers],
             Qt::Particles3D => &[Qt::Particles3D],
             Qt::Physics3D => &[Qt::Physics3D],
+            Qt::Universal => &[Qt::Universal],
             Qt::Synchronizer => &[Qt::Synchronizer],
         }
     }
@@ -704,6 +712,20 @@ pub(crate) const ROWS: &[Row] = &[
         takes_the_line: true,
         names_types: true,
     },
+    // Qt's Universal style by name is Ljós's: its controls are
+    // `Ljos.Controls.Universal`'s, drawn from the appearance an item sets
+    // for what is in it (`rules::controls::Look`). Under a name it is
+    // kept, as Material's is.
+    Row {
+        uri: QT_UNIVERSAL,
+        qt: Qt::Universal,
+        under_name: UnderName::IsAnother,
+        styled: false,
+        described: Described::WithLjos,
+        lowers_to: Ljos::Universal,
+        takes_the_line: true,
+        names_types: true,
+    },
 ];
 
 /// Qt's modules that Ljós's API has nothing of yet, with what it lacks:
@@ -784,6 +806,7 @@ pub(crate) const LOOKED_UP: &[&[Qt]] = &[
         Qt::Quick3DHelpers,
         Qt::Particles3D,
         Qt::Physics3D,
+        Qt::Universal,
     ],
     &[Qt::Shapes, Qt::Effects, Qt::VectorImage],
     &[Qt::QmlModels, Qt::XmlListModel, Qt::FolderListModel],
@@ -981,6 +1004,7 @@ impl Modules {
                 Ljos::Scene3DHelpers,
                 Ljos::Scene3DParticles,
                 Ljos::Scene3DPhysics,
+                Ljos::Universal,
             ]
             .into_iter()
             .filter(|ljos| core || *ljos != Ljos::Core)
