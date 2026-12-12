@@ -16,6 +16,9 @@ ljos_syntax = { path = "../ljos_syntax" }
 ljos_front = { path = "../ljos_front" }
 qml_compat = { path = "../qml_compat" }
 qt_types = { path = "../qt_types" }
+# A shader file imported as a type (`import "ripple.wgsl" as Ripple`) is
+# read with naga for its uniforms, which are the type's properties.
+ljos_shader = { path = "../ljos_shader", features = ["compile"] }
 oxc_allocator.workspace = true
 oxc_ast.workspace = true
 oxc_ast_visit.workspace = true

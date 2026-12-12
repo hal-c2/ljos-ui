@@ -4256,6 +4256,7 @@ module Ljos.Ui
 	Behavior QtQuick.Behavior
 	BrushStyle Ljos.Ui.BrushStyle
 	Canvas QtQuick.Canvas
+	Capture Ljos.Ui.Capture
 	CaseSensitivity Ljos.Ui.CaseSensitivity
 	CheckState Ljos.Ui.CheckState
 	ChecksumType Ljos.Ui.ChecksumType
@@ -4296,7 +4297,6 @@ module Ljos.Ui
 	GestureType Ljos.Ui.GestureType
 	Gradient QtQuick.Gradient
 	GradientStop QtQuick.GradientStop
-	GridMesh QtQuick.GridMesh
 	GridView Ljos.Ui.GridView
 	HighDpiScaleFactorRoundingPolicy Ljos.Ui.HighDpiScaleFactorRoundingPolicy
 	Hover Ljos.Ui.Hover
@@ -4375,8 +4375,7 @@ module Ljos.Ui
 	ScrollBarPolicy Ljos.Ui.ScrollBarPolicy
 	ScrollPhase Ljos.Ui.ScrollPhase
 	SequentialAnimation QtQuick.SequentialAnimation
-	ShaderEffect QtQuick.ShaderEffect
-	ShaderEffectSource QtQuick.ShaderEffectSource
+	ShaderItem Ljos.Ui.ShaderItem
 	Shape QtQuick.Shapes.Shape
 	ShapeGradient QtQuick.Shapes.ShapeGradient
 	ShapePath QtQuick.Shapes.ShapePath
@@ -4440,6 +4439,23 @@ module Ljos.Ui
 	type Ljos.Ui.BrushStyle BrushStyle
 		is uncreatable
 		enum BrushStyle None=0 SolidPattern=1 Dense1Pattern=2 Dense2Pattern=3 Dense3Pattern=4 Dense4Pattern=5 Dense5Pattern=6 Dense6Pattern=7 Dense7Pattern=8 HorPattern=9 VerPattern=10 CrossPattern=11 BDiagPattern=12 FDiagPattern=13 DiagCrossPattern=14 LinearGradientPattern=15 RadialGradientPattern=16 ConicalGradientPattern=17 TexturePattern=24
+	type Ljos.Ui.Capture Capture
+		prototype QtQuick.Item named
+		prop item QtQml.QtObject named pointer
+		prop area QtQml.rect named
+		prop size QtQml.size named
+		prop live QtQml.bool named
+		prop hideItem QtQml.bool named
+		prop mipmap QtQml.bool named
+		prop wrap QtQml.string named
+		signal itemChanged
+		signal areaChanged
+		signal sizeChanged
+		signal liveChanged
+		signal hideItemChanged
+		signal mipmapChanged
+		signal wrapChanged
+		method capture
 	type Ljos.Ui.CaseSensitivity CaseSensitivity
 		is uncreatable
 		enum CaseSensitivity Insensitive=0 Sensitive=1
@@ -4859,6 +4875,18 @@ module Ljos.Ui
 	type Ljos.Ui.ScrollPhase ScrollPhase
 		is uncreatable
 		enum ScrollPhase None=0 Begin=1 Update=2 End=3 Momentum=4
+	type Ljos.Ui.ShaderItem ShaderItem
+		prototype QtQuick.Item named
+		prop shader QtQml.url named
+		prop state QtQml.var named readonly
+		prop grid QtQml.size named
+		prop blending QtQml.bool named
+		prop cullMode QtQml.string named
+		signal shaderChanged
+		signal stateChanged
+		signal gridChanged
+		signal blendingChanged
+		signal cullModeChanged
 	type Ljos.Ui.ShortcutContext ShortcutContext
 		is uncreatable
 		enum ShortcutContext Widget=0 Window=1 Application=2 WidgetWithChildren=3

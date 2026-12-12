@@ -18,6 +18,10 @@
 //! A ShaderEffectSource is a picture of its source item, made on the CPU
 //! by the scene (`QuickScene::draw_effect_sources`) when what the source
 //! shows changed.
+//!
+//! `Ljos.Ui` has neither: its `ShaderItem` is drawn with the shader file a
+//! type is made of, and its `Capture` is the picture ([`item`]). Both are
+//! prepared and painted by what is here.
 
 use std::sync::Arc;
 
@@ -33,6 +37,10 @@ use ljos_shader::{Compiled, Located, Program, Stage, Type, write_member};
 
 use crate::enums::EnumTable;
 use crate::item::{Item, is_a, write_computed};
+
+mod item;
+
+pub use item::{Capture, ShaderItem};
 
 const CATEGORY: &str = "qt.quick.shadereffect";
 
@@ -154,12 +162,12 @@ impl ShaderEffect {
     #[ljos(on_complete)]
     fn completed(cx: &Cx) -> Result<(), EngineError> {
         let (e, me) = (cx.engine, cx.this);
-        prepare(e, me);
+        prepare::<ShaderEffect>(e, me);
         e.watch(me, ShaderEffect::FRAGMENT_SHADER.index, move |e, _| {
-            prepare(e, me);
+            prepare::<ShaderEffect>(e, me);
         })?;
         e.watch(me, ShaderEffect::VERTEX_SHADER.index, move |e, _| {
-            prepare(e, me);
+            prepare::<ShaderEffect>(e, me);
         })?;
         Ok(())
     }
@@ -278,6 +286,58 @@ pub(crate) fn register(engine: &Engine) {
 
 // ---------------------------------------------------------------- programs
 
+/// What has a program made of shader files: `ShaderEffect`, and
+/// `Ljos.Ui`'s `ShaderItem`.
+pub(crate) trait Host: ljos_engine::LjosType {
+    /// What its warnings call it.
+    const NAME: &'static str;
+    /// The URLs of its vertex and fragment shaders, as written; an empty
+    /// one is the default stage.
+    fn urls(e: &Engine, me: ObjectId) -> [String; 2];
+    /// Whether a vertex shader not there is the default one, not a
+    /// failure: a GLSL file's `.vert` beside it, which it may not have.
+    const VERTEX_OPTIONAL: bool = false;
+    /// Why a shader at `url` cannot be drawn by this build, if it cannot.
+    fn refused(_url: &str) -> Option<String> {
+        None
+    }
+    fn generation(&mut self) -> &mut u64;
+    fn program(&mut self) -> &mut Option<Arc<Program>>;
+    /// Says where its program got to; `log` is empty but on a failure.
+    fn set_status(e: &Engine, me: ObjectId, status: i32, log: &str);
+}
+
+impl Host for ShaderEffect {
+    const NAME: &'static str = "ShaderEffect";
+
+    fn urls(e: &Engine, me: ObjectId) -> [String; 2] {
+        let url_of = |p| e.untrack(|| e.read(me, p).to_js_string());
+        [
+            url_of(ShaderEffect::VERTEX_SHADER.index),
+            url_of(ShaderEffect::FRAGMENT_SHADER.index),
+        ]
+    }
+
+    fn generation(&mut self) -> &mut u64 {
+        &mut self.generation
+    }
+
+    fn program(&mut self) -> &mut Option<Arc<Program>> {
+        &mut self.program
+    }
+
+    /// The log first: what watches `status` reads it.
+    fn set_status(e: &Engine, me: ObjectId, status: i32, log: &str) {
+        let _ = write_computed(
+            e,
+            me,
+            ShaderEffect::LOG.index,
+            Value::String(Atom::from(log)),
+        );
+        let _ = write_computed(e, me, ShaderEffect::STATUS.index, Value::Int(status));
+    }
+}
+
 /// One stage: the program had, or where it is to be compiled from.
 enum Want {
     Ready(Arc<Compiled>),
@@ -288,23 +348,28 @@ enum Want {
 /// Finds both shaders of `me` and makes its program: at once when each is
 /// built in, cached or a `.ljsh`; on the compute pool when one is GLSL
 /// source not compiled before.
-fn prepare(e: &Engine, me: ObjectId) {
-    let Ok(generation) = e.with_mut::<ShaderEffect, _>(me, |s| {
-        s.generation += 1;
-        s.generation
+pub(crate) fn prepare<H: Host>(e: &Engine, me: ObjectId) {
+    let Ok(generation) = e.with_mut::<H, _>(me, |s| {
+        let generation = s.generation();
+        *generation += 1;
+        *generation
     }) else {
         return;
     };
-    let url_of = |p| e.untrack(|| e.read(me, p).to_js_string());
-    let urls = [
-        (Stage::Vertex, url_of(ShaderEffect::VERTEX_SHADER.index)),
-        (Stage::Fragment, url_of(ShaderEffect::FRAGMENT_SHADER.index)),
-    ];
+    let [vertex, fragment] = H::urls(e, me);
+    let urls = [(Stage::Vertex, vertex), (Stage::Fragment, fragment)];
     if urls.iter().all(|(_, u)| u.is_empty()) {
         // Qt's default shaders: the scene draws `source` as a picture.
-        set_program(e, me, None);
-        set_status(e, me, status::COMPILED, "");
+        set_program::<H>(e, me, None);
+        H::set_status(e, me, status::COMPILED, "");
         return;
+    }
+    if let Some((url, why)) = urls
+        .iter()
+        .filter(|(_, u)| !u.is_empty())
+        .find_map(|(_, u)| H::refused(u).map(|why| (e.resolve_url(me, u.as_str()), why)))
+    {
+        return fail::<H>(e, me, &url, &ljos_shader::Error::Compile(why));
     }
     let mut wants = Vec::with_capacity(2);
     for (stage, url) in &urls {
@@ -316,6 +381,9 @@ fn prepare(e: &Engine, me: ObjectId) {
             continue;
         }
         let resolved = e.resolve_url(me, url.as_str());
+        // A vertex shader that may be missing and is: the default one.
+        let default_vertex = || Want::Ready(ljos_shader::default_vertex());
+        let optional = H::VERTEX_OPTIONAL && *stage == Stage::Vertex;
         let platform = Platform::of(e);
         // What a pack carries is registered, and is no file. A file laid
         // over the program's is read here too, through its opener, which
@@ -340,7 +408,7 @@ fn prepare(e: &Engine, me: ObjectId) {
             });
             match want {
                 Ok(w) => wants.push(w),
-                Err(err) => return fail(e, me, &resolved, &err),
+                Err(err) => return fail::<H>(e, me, &resolved, &err),
             }
             continue;
         }
@@ -354,7 +422,7 @@ fn prepare(e: &Engine, me: ObjectId) {
                 "could not be read"
             };
             let err = ljos_shader::Error::Missing(format!("{resolved}: {why}"));
-            return fail(e, me, &resolved, &err);
+            return fail::<H>(e, me, &resolved, &err);
         }
         let located = match (platform.own_mounted_file(&resolved), url_path(&resolved)) {
             (Some(path), _) => ljos_shader::locate(&path),
@@ -378,7 +446,8 @@ fn prepare(e: &Engine, me: ObjectId) {
         };
         match want {
             Ok(w) => wants.push(w),
-            Err(err) => return fail(e, me, &resolved, &err),
+            Err(ljos_shader::Error::Missing(_)) if optional => wants.push(default_vertex()),
+            Err(err) => return fail::<H>(e, me, &resolved, &err),
         }
     }
     let shown: Vec<String> = urls
@@ -387,10 +456,10 @@ fn prepare(e: &Engine, me: ObjectId) {
         .collect();
     if wants.iter().all(|w| matches!(w, Want::Ready(_))) {
         let [v, f] = ready(wants);
-        return finish(e, me, v, f, &shown);
+        return finish::<H>(e, me, v, f, &shown);
     }
-    set_program(e, me, None);
-    set_status(e, me, status::UNCOMPILED, "");
+    set_program::<H>(e, me, None);
+    H::set_status(e, me, status::UNCOMPILED, "");
     let reply: Reply = Platform::of(e).expect_for("ShaderEffect shaders", Some(me));
     off_thread(move || {
         let stages = [Stage::Vertex, Stage::Fragment];
@@ -405,7 +474,7 @@ fn prepare(e: &Engine, me: ObjectId) {
             .collect();
         reply.send(move |e| {
             let current = e
-                .with::<ShaderEffect, _>(me, |s| s.generation == generation)
+                .with_mut::<H, _>(me, |s| *s.generation() == generation)
                 .unwrap_or(false);
             if !current {
                 return;
@@ -414,11 +483,11 @@ fn prepare(e: &Engine, me: ObjectId) {
             for (r, url) in done.into_iter().zip(&shown) {
                 match r {
                     Ok(c) => had.push(Want::Ready(c)),
-                    Err(err) => return fail(e, me, url, &err),
+                    Err(err) => return fail::<H>(e, me, url, &err),
                 }
             }
             let [v, f] = ready(had);
-            finish(e, me, v, f, &shown);
+            finish::<H>(e, me, v, f, &shown);
         });
     });
 }
@@ -433,11 +502,11 @@ fn ready(wants: Vec<Want>) -> [Arc<Compiled>; 2] {
     [v, f]
 }
 
-fn finish(e: &Engine, me: ObjectId, v: Arc<Compiled>, f: Arc<Compiled>, urls: &[String]) {
+fn finish<H: Host>(e: &Engine, me: ObjectId, v: Arc<Compiled>, f: Arc<Compiled>, urls: &[String]) {
     match Program::new(v, f) {
         Ok(p) => {
-            set_program(e, me, Some(Arc::new(p)));
-            set_status(e, me, status::COMPILED, "");
+            set_program::<H>(e, me, Some(Arc::new(p)));
+            H::set_status(e, me, status::COMPILED, "");
         }
         Err(err) => {
             let url = urls
@@ -445,45 +514,37 @@ fn finish(e: &Engine, me: ObjectId, v: Arc<Compiled>, f: Arc<Compiled>, urls: &[
                 .find(|u| !u.is_empty())
                 .cloned()
                 .unwrap_or_default();
-            fail(e, me, &url, &err);
+            fail::<H>(e, me, &url, &err);
         }
     }
 }
 
 /// Says why, in `log` and as Qt warns.
-fn fail(e: &Engine, me: ObjectId, url: &str, err: &ljos_shader::Error) {
+fn fail<H: Host>(e: &Engine, me: ObjectId, url: &str, err: &ljos_shader::Error) {
     let message = err.to_string();
     if let ljos_shader::Error::Missing(_) = err {
         e.log(LogLevel::Warning, CATEGORY, message.clone());
         e.log(
             LogLevel::Warning,
             CATEGORY,
-            format!("ShaderEffect: shader preparation failed for {url}"),
+            format!("{}: shader preparation failed for {url}", H::NAME),
         );
     } else {
         e.log(
             LogLevel::Warning,
             CATEGORY,
-            format!("ShaderEffect: shader preparation failed for {url}: {message}"),
+            format!(
+                "{}: shader preparation failed for {url}: {message}",
+                H::NAME
+            ),
         );
     }
-    set_program(e, me, None);
-    set_status(e, me, status::ERROR, &message);
+    set_program::<H>(e, me, None);
+    H::set_status(e, me, status::ERROR, &message);
 }
 
-fn set_program(e: &Engine, me: ObjectId, program: Option<Arc<Program>>) {
-    let _ = e.with_mut::<ShaderEffect, _>(me, |s| s.program = program);
-}
-
-/// The log first: what watches `status` reads it.
-fn set_status(e: &Engine, me: ObjectId, status: i32, log: &str) {
-    let _ = write_computed(
-        e,
-        me,
-        ShaderEffect::LOG.index,
-        Value::String(Atom::from(log)),
-    );
-    let _ = write_computed(e, me, ShaderEffect::STATUS.index, Value::Int(status));
+fn set_program<H: Host>(e: &Engine, me: ObjectId, program: Option<Arc<Program>>) {
+    let _ = e.with_mut::<H, _>(me, |s| *s.program() = program);
 }
 
 // ---------------------------------------------------------------- paint
@@ -515,19 +576,28 @@ pub struct ShaderEffectPaint {
 
 impl ShaderEffectPaint {
     pub(crate) fn read(e: &Engine, obj: ObjectId) -> Self {
-        let st = e.read(obj, ShaderEffect::STATUS.index).to_number() as i32;
-        let blending = e.read(obj, ShaderEffect::BLENDING.index).to_boolean();
-        let cull = match e.read(obj, ShaderEffect::CULL_MODE.index).to_number() as i32 {
-            cull_mode::BACK_FACE_CULLING => Cull::Back,
-            cull_mode::FRONT_FACE_CULLING => Cull::Front,
-            _ => Cull::None,
+        let ours = is_a::<ShaderItem>(e, obj);
+        let (compiled, blending, cull, grid, program) = if ours {
+            item::read(e, obj)
+        } else {
+            let st = e.read(obj, ShaderEffect::STATUS.index).to_number() as i32;
+            let cull = match e.read(obj, ShaderEffect::CULL_MODE.index).to_number() as i32 {
+                cull_mode::BACK_FACE_CULLING => Cull::Back,
+                cull_mode::FRONT_FACE_CULLING => Cull::Front,
+                _ => Cull::None,
+            };
+            let program = e
+                .with::<ShaderEffect, _>(obj, |s| s.program.clone())
+                .ok()
+                .flatten();
+            (
+                st == status::COMPILED,
+                e.read(obj, ShaderEffect::BLENDING.index).to_boolean(),
+                cull,
+                mesh_resolution(e, &e.read(obj, ShaderEffect::MESH.index)),
+                program,
+            )
         };
-        let grid = mesh_resolution(e, &e.read(obj, ShaderEffect::MESH.index));
-        let program = e
-            .with::<ShaderEffect, _>(obj, |s| s.program.clone())
-            .ok()
-            .flatten();
-        let compiled = st == status::COMPILED;
         let (uniforms, textures) = match (&program, compiled) {
             (Some(p), true) => {
                 let mut buf = vec![0u8; p.size as usize];
@@ -549,7 +619,14 @@ impl ShaderEffectPaint {
                 let textures = p
                     .texture_names()
                     .into_iter()
-                    .map(|n| texture(e, &e.read_by_name(obj, n)))
+                    .map(|n| {
+                        let v = e.read_by_name(obj, n);
+                        if ours {
+                            item::texture(e, &v)
+                        } else {
+                            texture(e, &v)
+                        }
+                    })
                     .collect();
                 (buf, textures)
             }
@@ -700,7 +777,7 @@ pub(crate) fn texture(e: &Engine, v: &Value) -> Texture {
     let Value::Object(o) = v else {
         return Texture::None;
     };
-    if is_a::<ShaderEffectSource>(e, *o) {
+    if is_a::<ShaderEffectSource>(e, *o) || is_a::<Capture>(e, *o) {
         return Texture::Source(*o);
     }
     if crate::item::is_item(e, *o) && e.read_by_name(*o, "layer.enabled").to_boolean() {
@@ -742,6 +819,9 @@ pub struct SourcePaint {
 
 impl SourcePaint {
     pub(crate) fn read(e: &Engine, obj: ObjectId) -> Self {
+        if is_a::<Capture>(e, obj) {
+            return item::read_capture(e, obj);
+        }
         let source = e
             .read(obj, ShaderEffectSource::SOURCE_ITEM.index)
             .as_object()

@@ -25,6 +25,7 @@ use crate::effects::MultiEffect;
 use crate::font_enums::FontEnums;
 use crate::handlers::PointerDevice;
 use crate::rectangular_shadow::RectangularShadow;
+use crate::shader_effect::{Capture, ShaderItem};
 use crate::shapes::{
     ConicalGradient, LinearGradient, Path, PathAngleArc, PathArc, PathAttribute, PathCubic,
     PathCurve, PathLine, PathMove, PathMultiline, PathPercent, PathPolyline, PathQuad,
@@ -34,14 +35,14 @@ use crate::transform::{Rotation, Scale, Translate};
 use crate::{
     Accessible, AnchorAnimation, AnchorChanges, Animation, Behavior, ColorAnimation,
     DoubleValidator, Drag, DragHandler, DropArea, Easing, Flickable, FontMetrics, FrameAnimation,
-    GestureEvent, Gradient, GradientStop, GridMesh, GridView, HoverHandler, Image, IntValidator,
-    Item, LayoutMirroring, ListView, Loader, MouseArea, MultiPointTouchArea, NumberAnimation,
+    GestureEvent, Gradient, GradientStop, GridView, HoverHandler, Image, IntValidator, Item,
+    LayoutMirroring, ListView, Loader, MouseArea, MultiPointTouchArea, NumberAnimation,
     ParallelAnimation, ParentAnimation, ParentChange, PathView, PauseAnimation, PinchArea,
     PointHandler, PropertyAction, PropertyAnimation, PropertyChanges, Rectangle,
     RegularExpressionValidator, Repeater, RotationAnimation, ScriptAction, SequentialAnimation,
-    ShaderEffect, ShaderEffectSource, SmoothedAnimation, SpringAnimation, State, StateChangeScript,
-    StateGroup, TapHandler, Text, TextEdit, TextInput, TextMetrics, TouchPoint, Transition,
-    ViewTransition, WheelHandler, focus, keys,
+    SmoothedAnimation, SpringAnimation, State, StateChangeScript, StateGroup, TapHandler, Text,
+    TextEdit, TextInput, TextMetrics, TouchPoint, Transition, ViewTransition, WheelHandler, focus,
+    keys,
 };
 
 /// The module's name, as a file imports it.
@@ -373,16 +374,14 @@ pub(crate) fn register_vector_image(engine: &Engine) {
     engine.register_module(ljos_engine::module!("Ljos.Ui" 1.0 => [crate::VectorImage]));
 }
 
-/// Qt's shader items, as they are (docs/DIALECT.md §4.14): a
-/// `ShaderEffect`'s properties are its shaders' uniforms, and its `status`
-/// and `log` say whether they compiled, which is what a file reads to put
-/// something else in its place. A `ShaderEffectSource` is the picture a
-/// shader reads of an item, and a `GridMesh` the cells a vertex shader
-/// bends.
+/// A shader file is a type of its own (`import "ripple.wgsl" as Ripple`):
+/// what it makes is a `ShaderItem`, whose properties are the shader's
+/// uniforms and whose `state` says whether it compiled, which is what a
+/// file reads to put something else in its place. A `Capture` is the
+/// picture a shader reads of an item. Qt's `ShaderEffect`,
+/// `ShaderEffectSource` and `GridMesh` stay in `QtQuick`.
 pub(crate) fn register_shader_effect(engine: &Engine) {
-    engine.register_module(ljos_engine::module!("Ljos.Ui" 1.0 => [
-        ShaderEffect, ShaderEffectSource, GridMesh,
-    ]));
+    engine.register_module(ljos_engine::module!("Ljos.Ui" 1.0 => [ShaderItem, Capture]));
 }
 
 /// The gestures, and what carries data to a `DropArea`.
@@ -743,15 +742,19 @@ mod tests {
             let qt = engine.lookup_type("QtQuick.Effects", name).expect(name);
             assert!(ours.inherits(native) && qt.inherits(native), "{name}");
         }
+        // A shader is a file of its own type in Ljós; Qt's items stay
+        // QtQuick's alone.
         for (name, native) in [
-            ("ShaderEffect", ShaderEffect::static_meta()),
-            ("ShaderEffectSource", ShaderEffectSource::static_meta()),
-            ("GridMesh", GridMesh::static_meta()),
+            ("ShaderItem", ShaderItem::static_meta()),
+            ("Capture", Capture::static_meta()),
         ] {
             let ours = engine.lookup_type(MODULE, name).expect(name);
-            let qt = engine.lookup_type("QtQuick", name).expect(name);
-            assert!(MetaRef::ptr_eq(&ours, &qt), "{name}");
             assert!(ours.inherits(native), "{name}");
+            assert!(engine.lookup_type("QtQuick", name).is_none(), "{name}");
+        }
+        for name in ["ShaderEffect", "ShaderEffectSource", "GridMesh"] {
+            assert!(engine.lookup_type(MODULE, name).is_none(), "{name}");
+            assert!(engine.lookup_type("QtQuick", name).is_some(), "{name}");
         }
         // The motion a user prefers is an enum of Ljos.Ui beside the
         // contrast, though Qt 6.11's `Qt` has no such enum.

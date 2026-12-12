@@ -47,7 +47,7 @@ pub static LJOS_UI_VECTOR_IMAGE: Part = Part::new(
     ljos_ui::register_vector_image,
 )
 .needs(&["quick::VECTOR_IMAGE"]);
-/// `ShaderEffect`, `ShaderEffectSource` and `GridMesh`.
+/// `ShaderItem`, what a shader file's type is, and `Capture`.
 pub static LJOS_UI_SHADER_EFFECT: Part = Part::new(
     "quick::LJOS_UI_SHADER_EFFECT",
     ljos_ui::register_shader_effect,

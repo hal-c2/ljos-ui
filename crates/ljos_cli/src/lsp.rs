@@ -793,6 +793,8 @@ fn overlay(project: &mut Project<QtTypeOracle>, key: &str, text: &str) {
         }
     } else if is_module(key) && project.script(key) != Some(text) {
         project.add_script(key, text);
+    } else if ljos_front::project::is_shader(key) && project.shader(key) != Some(text) {
+        project.add_shader(key, text);
     }
 }
 

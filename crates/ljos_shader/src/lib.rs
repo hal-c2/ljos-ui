@@ -24,10 +24,14 @@ use serde::{Deserialize, Serialize};
 #[cfg(feature = "compile")]
 mod compile;
 #[cfg(feature = "compile")]
+pub mod reflect;
+#[cfg(feature = "compile")]
 mod rewrite;
 
 #[cfg(feature = "compile")]
 pub use compile::compile;
+#[cfg(feature = "compile")]
+pub use reflect::{Language, PropertyType, Reflected, Uniform, reflect};
 
 /// The suffix of a compiled program beside its source: `X.frag.ljsh`.
 pub const ARTIFACT_SUFFIX: &str = "ljsh";
