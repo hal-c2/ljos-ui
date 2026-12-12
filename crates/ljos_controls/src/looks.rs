@@ -93,7 +93,7 @@ pub(crate) fn register(engine: &Engine, styles: &HashMap<String, Vec<String>>, b
             let key = format!("{dir}/{name}");
             match engine.register_file_type(look.module, version, &key) {
                 // The style's font is the style's, under what an author sets.
-                Ok(()) => crate::style_font::remember(engine, &key, *dir),
+                Ok(()) => crate::style_font::remember(engine, &key, dir),
                 Err(err) => util::warn(engine, format!("{}: {err}", look.module)),
             }
         }
