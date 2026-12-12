@@ -417,6 +417,13 @@ fn the_material_style_by_name_is_ljos_s_material() {
         ),
         "pragma Scripts: JavaScript; import Ljos.Ui\nimport Ljos.Controls.Material\nPane {\n  property bool night\n  Appearance.dark: night ? true : false\n  Material.surfaceContainer: \"#123456\"\n  Appearance.onSurface: \"#234567\"\n  Appearance.surface: \"#607d8b\"\n}\n"
     );
+    // Ljós's Material has Qt's elevation, which an item stands as high as.
+    assert_eq!(
+        lowered(
+            "import QtQuick\nimport QtQuick.Controls.Material\nPane { Material.elevation: 6 }\n"
+        ),
+        "pragma Scripts: JavaScript; import Ljos.Ui\nimport Ljos.Controls.Material\nPane { Material.elevation: 6 }\n"
+    );
 }
 
 /// What Ljós's Material theme has nothing like keeps the file, saying so.
@@ -424,8 +431,8 @@ fn the_material_style_by_name_is_ljos_s_material() {
 fn what_ljos_s_material_theme_lacks_keeps_the_file() {
     let file = |body: &str| format!("import QtQuick\nimport QtQuick.Controls.Material\n{body}\n");
     assert_eq!(
-        kept_for(&file("Pane { Material.elevation: 6 }")),
-        "it sets `Material.elevation`, which Ljos.Controls.Material's theme has nothing like yet"
+        kept_for(&file("Pane { Material.roundedScale: Material.NotRounded }")),
+        "it sets `Material.roundedScale`, which Ljos.Controls.Material's theme has nothing like yet"
     );
     assert_eq!(
         kept_for(&file("Pane { Material.theme: Material.System }")),

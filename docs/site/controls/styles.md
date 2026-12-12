@@ -40,12 +40,15 @@ Each style brings its own default control sizes:
 
 When you use the Material or Universal style, you can set a theme and its colours on any item, window, or control with attached properties. What an item sets is the theme of the item and of everything in it, so the controls below it are drawn with it and follow it when it changes; an item that sets nothing takes the theme of the item it is in, and the window's is the global one.
 
-In Ljós's API, `Ljos.Controls.Material` gives every item a `Material` theme built from a seed colour:
+In Ljós's API, every module of the controls gives every item an `Appearance`, and `Ljos.Controls.Material` builds its theme from it:
 
-- `Material.dark`: `true` for the dark theme, `false` for the light one; unset, it is `MaterialTheme.dark`, which follows the platform's colour scheme
-- `Material.seed`: the colour the theme's roles are derived from, as Material's accent is
-- `Material.surface`, `Material.onSurface`, and `Material.surfaceContainer`: roles set outright, which stay set for everything in the item, whatever theme a part of it takes
+- `Appearance.dark`: `true` for the dark theme, `false` for the light one; unset, it follows the platform's colour scheme
+- `Appearance.accent`: the colour the theme's roles are derived from, as Material's accent is
+- `Appearance.surface` and `Appearance.onSurface`: the ground and the colour on it, set outright, which stay set for everything in the item, whatever theme a part of it takes
+- `Material.surfaceContainer` and `Material.elevation`: what is Material's alone, the colour bars are drawn in and how high an item stands
 - `Material.scheme`: the scheme the item is drawn with, read-only, for an item of your own to take its colours from (`Material.scheme.primary`)
+
+`Material.dark`, `Material.seed`, `Material.surface` and `Material.onSurface` are still read and written, and `ljos check` warns where a file writes one, naming the `Appearance` member it is.
 
 Write this as `Main.ljos` and run `ljos check` on its directory:
 
@@ -55,8 +58,8 @@ import Ljos.Layout
 import Ljos.Controls.Material
 
 Pane {
-    Material.dark: true
-    Material.seed: "#009688"
+    Appearance.dark: true
+    Appearance.accent: "#009688"
 
     Column {
         spacing: 12
@@ -73,7 +76,7 @@ Pane {
 }
 ```
 
-Both the `Button` and the `Switch` take the dark theme and teal seed set on the enclosing `Pane`, which paints the dark theme's surface behind them. You can also set a role outright on a container, as a tool bar's `surfaceContainer` or the text's `onSurface`; a `Pane` with `Material.dark: false` paints the light surface the text is read on, whatever the reader's scheme:
+Both the `Button` and the `Switch` take the dark theme and teal accent set on the enclosing `Pane`, which paints the dark theme's surface behind them. You can also set a role outright on a container, as a tool bar's `surfaceContainer` or the text's `onSurface`; a `Pane` with `Appearance.dark: false` paints the light surface the text is read on, whatever the reader's scheme:
 
 ```ljos
 import Ljos.Ui
@@ -83,9 +86,9 @@ import Ljos.Controls.Material
 Pane {
     width: 300
     height: 120
-    Material.dark: false
+    Appearance.dark: false
     Material.surfaceContainer: "#123456"
-    Material.onSurface: "#234567"
+    Appearance.onSurface: "#234567"
 
     Column {
         padding: 12
@@ -106,7 +109,7 @@ Pane {
 }
 ```
 
-Qt's attached `Material.theme`, `Material.accent`, `Material.foreground`, `Material.background` and `Material.primary` are this theme's `Material.dark`, `Material.seed`, `Material.onSurface`, `Material.surface` and `Material.surfaceContainer`, and a highlighted Material `Button` is a `primary` one: `ljos migrate` writes a file of Qt's Material style in Ljós's API so. A file that sets `Material.elevation`, `Material.System` or another member the theme has nothing like yet, sets `Material.theme` to anything but `Material.Dark` and `Material.Light` (a value held elsewhere may be `Material.System`), or reads `Material` in a script, is kept as Qt's QML and says why.
+Qt's attached `Material.theme`, `Material.accent`, `Material.foreground`, `Material.background`, `Material.primary` and `Material.elevation` are `Appearance.dark`, `Appearance.accent`, `Appearance.onSurface`, `Appearance.surface`, `Material.surfaceContainer` and `Material.elevation`, and a highlighted Material `Button` is a `primary` one: `ljos migrate` writes a file of Qt's Material style in Ljós's API so. A file that sets `Material.roundedScale`, `Material.System` or another member Ljós has nothing like yet, sets `Material.theme` to anything but `Material.Dark` and `Material.Light` (a value held elsewhere may be `Material.System`), or reads `Material` in a script, is kept as Qt's QML and says why.
 
 For `Universal`, `Universal.theme` accepts `Universal.Light`, `Universal.Dark` (`1`), or `Universal.System` (the platform's colour scheme), and `Universal.accent` sets the accent colour. Universal is one of Qt's styles, kept as its own API, so this example is Qt's QML:
 
