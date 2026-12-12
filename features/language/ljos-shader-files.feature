@@ -225,7 +225,7 @@ Feature: A shader file is a type of Ljós's API
       When the author runs "ljos migrate ."
       Then the command prints:
         """
-        kept ./Main.qml:5:13: a `ShaderEffect`'s `mesh` is not lowered to Ljos.Ui's `ShaderItem` yet
+        kept ./Main.qml:5:5: a `ShaderEffect`'s `mesh` is not lowered to Ljos.Ui's `ShaderItem` yet
         1 files, 0 lowered, 1 kept
         """
 
