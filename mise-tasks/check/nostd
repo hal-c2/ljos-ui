@@ -1,0 +1,19 @@
+#!/usr/bin/env bash
+#MISE description="The crates a device without an operating system runs (ljos_ir, ljos_reactive) build with no standard library, for riscv32imac-unknown-none-elf, and pass clippy there"
+#MISE dir="{{config_root}}"
+set -euo pipefail
+# shellcheck source-path=SCRIPTDIR source=../_lib/env.sh
+. "$(dirname "$0")/../_lib/env.sh"
+cd "$ljos_root"
+need_pinned_rust
+# A bare-metal target ships core and alloc but no std, so any std a crate or
+# one of its dependencies still asks for fails here, as it would on a
+# microcontroller. The ESP32-C3/C6 family's ISA comes with stock rustup; the
+# Xtensa ESP32-S3 needs espup's compiler, which CI does not install.
+target=riscv32imac-unknown-none-elf
+need_rust_target "$target"
+# Without their default `std` feature: the same crates a desktop app links,
+# not a build of their own for the device.
+crates=(-p ljos_ir -p ljos_reactive)
+cargo build "${crates[@]}" --no-default-features --target "$target"
+cargo clippy "${crates[@]}" --no-default-features --target "$target" -- -D warnings
