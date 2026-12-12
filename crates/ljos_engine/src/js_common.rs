@@ -4,6 +4,7 @@
 //! feature still reads these: a compiled literal names `Qt.RightToLeft`,
 //! and a dev reload forwards an AOT handler's reads as a script's.
 
+#[cfg(feature = "js")]
 use slotmap::{Key, KeyData};
 
 use crate::atom::Atom;
@@ -15,12 +16,14 @@ use crate::value::Value;
 /// do not declare one.
 pub(crate) const PARENT_ID: u32 = u32::MAX - 1;
 
-/// The id a script holds an object by.
+/// The id a script holds an object by. Only a script holds one.
+#[cfg(feature = "js")]
 pub(crate) fn obj_to_u64(o: ObjectId) -> u64 {
     o.data().as_ffi()
 }
 
 /// The object a script's id names.
+#[cfg(feature = "js")]
 pub(crate) fn u64_to_obj(u: u64) -> ObjectId {
     KeyData::from_ffi(u).into()
 }

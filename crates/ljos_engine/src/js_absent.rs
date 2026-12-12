@@ -15,9 +15,7 @@ use crate::ids::ObjectId;
 use crate::meta::MetaRef;
 use crate::value::{Font, Value};
 
-pub(crate) use crate::js_common::{
-    QT_ENUM_KEYS, forwarded_prop, holds_js, obj_to_u64, qt_class, qt_enum_key, u64_to_obj,
-};
+pub(crate) use crate::js_common::{QT_ENUM_KEYS, forwarded_prop, holds_js, qt_class, qt_enum_key};
 
 /// What a refusal says after naming what was refused and where it is
 /// written (`main.qml:12:5: binding, which the compiler lowered to …,

@@ -20,7 +20,9 @@ use ljos_ir::CompiledFile;
 #[cfg(feature = "js")]
 use ljos_js::{HostError, HostFn, JsValue};
 
-use super::{Instance, Template};
+#[cfg(feature = "js")]
+use super::Instance;
+use super::Template;
 use crate::WriteKind;
 use crate::atom::Atom;
 use crate::engine::Engine;
@@ -28,7 +30,9 @@ use crate::error::EngineError;
 use crate::ids::{ContextId, ObjectId};
 #[cfg(feature = "js")]
 use crate::js::{JsState, obj_to_u64, u64_to_obj};
-use crate::loader::{LoadedFile, join_url};
+use crate::loader::LoadedFile;
+#[cfg(feature = "js")]
+use crate::loader::join_url;
 use crate::meta::MetaRef;
 use crate::object::LjosType;
 use crate::qtqml::Component;
