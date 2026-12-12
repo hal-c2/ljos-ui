@@ -2,6 +2,7 @@
 import Ljos.Ui
 import Ljos.Core
 import QtQuick.Templates as T
+import Ljos.Controls.Windows.impl
 
 T.BusyIndicator {
     id: control
@@ -11,7 +12,7 @@ T.BusyIndicator {
     implicitHeight: Math.max(implicitBackgroundHeight + topInset + bottomInset,
                              implicitContentHeight + topPadding + bottomPadding)
 
-    padding: WindowsTheme.spacingTiny
+    padding: control.WindowsLook.scheme.spacingTiny
 
     contentItem: Component {
         Item {
@@ -23,7 +24,7 @@ T.BusyIndicator {
             visible: opacity > 0
 
             Behavior on opacity {
-                NumberAnimation { duration: WindowsTheme.fade; easing.type: Easing.OutCubic }
+                NumberAnimation { duration: control.WindowsLook.scheme.fade; easing.type: Easing.OutCubic }
             }
 
             Item {
@@ -47,13 +48,13 @@ T.BusyIndicator {
                         radius: 2
                         x: glyph.width / 2 + 8 * Math.cos(angle) - width / 2
                         y: glyph.height / 2 + 8 * Math.sin(angle) - height / 2
-                        fill: WindowsTheme.highlight
+                        fill: control.WindowsLook.scheme.highlight
                         opacity: 1 - index * 0.18
                     }
                 }
 
                 RotationAnimation on rotation {
-                    running: ring.visible && control.visible && !WindowsTheme.reducedMotion
+                    running: ring.visible && control.visible && !control.WindowsLook.scheme.reducedMotion
                     from: 0
                     to: 360
                     duration: 1600
@@ -61,7 +62,7 @@ T.BusyIndicator {
                     onRunningChanged: if (!running) glyph.rotation = 0
                 }
                 SequentialAnimation on opacity {
-                    running: ring.visible && control.visible && WindowsTheme.reducedMotion
+                    running: ring.visible && control.visible && control.WindowsLook.scheme.reducedMotion
                     loops: Animation.Infinite
                     onRunningChanged: if (!running) glyph.opacity = 1
                     NumberAnimation { to: 0.4; duration: 800; easing.type: Easing.InOutSine }

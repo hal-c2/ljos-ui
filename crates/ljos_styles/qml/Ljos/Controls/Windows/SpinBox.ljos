@@ -17,8 +17,8 @@ T.SpinBox {
     // The text keeps 4px from the field's edge (ctrl-text-boxes); the
     // buttons are the 17px pair inside the edge's 1px.
     padding: 0
-    leftPadding: host.mirrored ? WindowsTheme.spinButtonWidth + 1 : 5
-    rightPadding: host.mirrored ? 5 : WindowsTheme.spinButtonWidth + 1
+    leftPadding: host.mirrored ? host.WindowsLook.scheme.spinButtonWidth + 1 : 5
+    rightPadding: host.mirrored ? 5 : host.WindowsLook.scheme.spinButtonWidth + 1
     hoverEnabled: true
 
     // Above the buttons, so that a press on the number is the number's.
@@ -27,9 +27,9 @@ T.SpinBox {
             z: 2
             text: host.displayText
             font: host.font
-            color: host.enabled ? WindowsTheme.fieldText : WindowsTheme.grayText
-            selectionColor: WindowsTheme.highlight
-            selectedTextColor: WindowsTheme.highlightedText
+            color: host.enabled ? host.WindowsLook.scheme.fieldText : host.WindowsLook.scheme.grayText
+            selectionColor: host.WindowsLook.scheme.highlight
+            selectedTextColor: host.WindowsLook.scheme.highlightedText
             horizontalAlignment: Align.Left
             verticalAlignment: Align.VCenter
             readOnly: !host.editable
@@ -45,8 +45,8 @@ T.SpinBox {
             objectName: "increase"
             x: host.mirrored ? 1 : host.width - width - 1
             y: 1
-            implicitWidth: WindowsTheme.spinButtonWidth
-            width: WindowsTheme.spinButtonWidth
+            implicitWidth: host.WindowsLook.scheme.spinButtonWidth
+            width: host.WindowsLook.scheme.spinButtonWidth
             height: Math.floor((host.height - 2) / 2)
             direction: ArrowType.Up
             raised: true
@@ -61,8 +61,8 @@ T.SpinBox {
             objectName: "decrease"
             x: host.mirrored ? 1 : host.width - width - 1
             y: host.height - height - 1
-            implicitWidth: WindowsTheme.spinButtonWidth
-            width: WindowsTheme.spinButtonWidth
+            implicitWidth: host.WindowsLook.scheme.spinButtonWidth
+            width: host.WindowsLook.scheme.spinButtonWidth
             height: Math.floor((host.height - 2) / 2)
             direction: ArrowType.Down
             raised: true

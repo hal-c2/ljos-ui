@@ -11,6 +11,7 @@ import QtQuick
 import QtQuick.Controls.FluentWinUI3.impl
 import QtQuick.Templates as T
 import Ljos.Controls.Fluent
+import Ljos.Controls.Fluent.impl
 
 T.Switch {
     id: host
@@ -22,9 +23,9 @@ T.Switch {
                              implicitIndicatorHeight + topPadding + bottomPadding)
 
     padding: 6
-    spacing: FluentTheme.spacingLarge
+    spacing: host.FluentLook.scheme.spacingLarge
     hoverEnabled: true
-    font: FluentTheme.bodyFont
+    font: host.FluentLook.scheme.bodyFont
 
     indicator: Component {
         SwitchIndicator {
@@ -33,13 +34,13 @@ T.Switch {
                : host.leftPadding + (host.availableWidth - width) / 2
             y: host.topPadding + (host.availableHeight - height) / 2
             control: host
-            theme: FluentTheme.tokens
+            theme: host.FluentLook.scheme.tokens
 
             // Outside the pill, against the ground.
             FocusFrame {
                 objectName: "focusRing"
                 control: host
-                theme: FluentTheme.tokens
+                theme: host.FluentLook.scheme.tokens
                 radius: parent.radius
             }
         }
@@ -64,7 +65,7 @@ T.Switch {
                 height: parent.height
                 text: host.text
                 font: host.font
-                color: host.enabled ? FluentTheme.textPrimary : FluentTheme.textDisabled
+                color: host.enabled ? host.FluentLook.scheme.textPrimary : host.FluentLook.scheme.textDisabled
                 elide: Text.ElideRight
                 verticalAlignment: Text.AlignVCenter
                 // A label inherits no mirroring from its control unless an

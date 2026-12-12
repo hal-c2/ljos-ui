@@ -14,6 +14,7 @@ import QtQuick.Controls.impl
 import QtQuick.Controls.FluentWinUI3.impl
 import QtQuick.Templates as T
 import Ljos.Controls.Fluent
+import Ljos.Controls.Fluent.impl
 
 T.ToolButton {
     id: host
@@ -22,9 +23,9 @@ T.ToolButton {
 
     property string iconName: ""
     readonly property bool accented: checked || highlighted
-    readonly property color ink: !enabled ? (accented ? FluentTheme.textOnAccentDisabled : FluentTheme.textDisabled)
-                                 : accented ? FluentTheme.textOnAccentPrimary
-                                 : down ? FluentTheme.textSecondary : FluentTheme.textPrimary
+    readonly property color ink: !enabled ? (accented ? host.FluentLook.scheme.textOnAccentDisabled : host.FluentLook.scheme.textDisabled)
+                                 : accented ? host.FluentLook.scheme.textOnAccentPrimary
+                                 : down ? host.FluentLook.scheme.textSecondary : host.FluentLook.scheme.textPrimary
 
     implicitWidth: Math.max(implicitBackgroundWidth + leftInset + rightInset,
                             implicitContentWidth + leftPadding + rightPadding)
@@ -32,15 +33,15 @@ T.ToolButton {
                              implicitContentHeight + topPadding + bottomPadding)
 
     // A square for an icon alone; a label gets a button's own side room.
-    padding: FluentTheme.spacing
-    leftPadding: text.length > 0 ? 11 : FluentTheme.spacing
-    rightPadding: text.length > 0 ? 11 : FluentTheme.spacing
-    spacing: FluentTheme.spacing
+    padding: host.FluentLook.scheme.spacing
+    leftPadding: text.length > 0 ? 11 : host.FluentLook.scheme.spacing
+    rightPadding: text.length > 0 ? 11 : host.FluentLook.scheme.spacing
+    spacing: host.FluentLook.scheme.spacing
     hoverEnabled: true
-    font: FluentTheme.bodyFont
+    font: host.FluentLook.scheme.bodyFont
 
-    icon.width: FluentTheme.iconSize
-    icon.height: FluentTheme.iconSize
+    icon.width: host.FluentLook.scheme.iconSize
+    icon.height: host.FluentLook.scheme.iconSize
     icon.color: ink
 
     contentItem: Component {
@@ -93,17 +94,17 @@ T.ToolButton {
 
     background: Component {
         ControlBackground {
-            implicitWidth: FluentTheme.controlHeight
-            implicitHeight: FluentTheme.controlHeight
+            implicitWidth: host.FluentLook.scheme.controlHeight
+            implicitHeight: host.FluentLook.scheme.controlHeight
             control: host
-            theme: FluentTheme.tokens
+            theme: host.FluentLook.scheme.tokens
             subtle: !host.accented
             accent: host.accented
 
             FocusFrame {
                 objectName: "focusRing"
                 control: host
-                theme: FluentTheme.tokens
+                theme: host.FluentLook.scheme.tokens
             }
         }
     }

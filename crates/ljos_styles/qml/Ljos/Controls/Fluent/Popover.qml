@@ -21,9 +21,9 @@ PopoverBase {
     implicitHeight: Math.max(implicitBackgroundHeight + topInset + bottomInset,
                              contentHeight + topPadding + bottomPadding)
 
-    gap: FluentTheme.spacingSmall
-    margins: FluentTheme.spacing
-    padding: FluentTheme.spacingXLarge
+    gap: host.FluentLook.scheme.spacingSmall
+    margins: host.FluentLook.scheme.spacing
+    padding: host.FluentLook.scheme.spacingXLarge
 
     enter: FlyoutEnter {}
     exit: null
@@ -34,9 +34,9 @@ PopoverBase {
     background: Component {
         PopupBackground {
             acrylic: true
-            theme: FluentTheme.tokens
-            radius: FluentTheme.overlayCornerRadius
-            color: FluentTheme.flyoutFill
+            theme: host.FluentLook.scheme.tokens
+            radius: host.FluentLook.scheme.overlayCornerRadius
+            color: host.FluentLook.scheme.flyoutFill
             depth: 16
         }
     }

@@ -1,5 +1,6 @@
 module Ljos.Controls.iOS
-singleton IOSTheme 1.0 IOSTheme.qml
+singleton IOSTheme 1.0 IOSTheme.ljos
+IOSScheme 1.0 IOSScheme.qml
 ApplicationWindow 1.0 ApplicationWindow.ljos
 BusyIndicator 1.0 BusyIndicator.ljos
 Button 1.0 Button.qml

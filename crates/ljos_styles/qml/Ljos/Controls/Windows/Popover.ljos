@@ -14,15 +14,15 @@ PopoverBase {
     implicitHeight: Math.max(implicitBackgroundHeight + topInset + bottomInset,
                              contentHeight + topPadding + bottomPadding)
 
-    gap: WindowsTheme.spacingTiny
-    margins: WindowsTheme.spacing
-    padding: WindowsTheme.spacingSmall
+    gap: control.WindowsLook.scheme.spacingTiny
+    margins: control.WindowsLook.scheme.spacing
+    padding: control.WindowsLook.scheme.spacingSmall
 
     enter: PopupFade {}
     exit: null
 
     T.Overlay.modal: Rectangle {
-        fill: WindowsTheme.scrim
+        fill: control.WindowsLook.scheme.scrim
     }
     T.Overlay.modeless: Item {}
 

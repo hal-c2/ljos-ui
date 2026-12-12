@@ -13,7 +13,6 @@
 // variants when `Colors.highContrast`. `tint` is the app's accent colour:
 // systemBlue until an app sets it. Every other role is a plain property
 // too, so an app may set any one.
-pragma Singleton
 import QtQuick
 import QtQuick.Controls.iOS.impl
 import Ljos.Design
@@ -21,8 +20,8 @@ import Ljos.Design
 QtObject {
     id: theme
 
-    readonly property bool dark: Colors.dark
-    readonly property bool highContrast: Colors.highContrast
+    property bool dark: Colors.dark
+    property bool highContrast: Colors.highContrast
     readonly property bool reducedMotion: Motion.reduced
     // Liquid Glass (iOS 26; docs/research/liquid-glass.md): on while the
     // system has it and the user has not asked for less transparency; an

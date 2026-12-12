@@ -7,6 +7,7 @@ pragma Scripts: JavaScript
 import Ljos.Ui
 import Ljos.Core
 import QtQuick.Templates as T
+import Ljos.Controls.macOS.impl
 
 T.AbstractMonthGrid {
     id: control
@@ -16,7 +17,7 @@ T.AbstractMonthGrid {
     implicitHeight: Math.max(implicitBackgroundHeight + topInset + bottomInset,
                              implicitContentHeight + topPadding + bottomPadding)
 
-    spacing: MacOSTheme.spacingSmall
+    spacing: control.MacOSLook.scheme.spacingSmall
 
     delegate: Component {
         Text {
@@ -26,10 +27,10 @@ T.AbstractMonthGrid {
             verticalAlignment: Text.AlignVCenter
             text: model.day
             font.family: control.font.family
-            font.size: MacOSTheme.fontSize
+            font.size: control.MacOSLook.scheme.fontSize
             font.weight: (model.today) ? Font.Bold : Font.Normal
-            color: model.today ? MacOSTheme.accent
-                 : model.month === control.month ? MacOSTheme.label : MacOSTheme.secondaryLabel
+            color: model.today ? control.MacOSLook.scheme.accent
+                 : model.month === control.month ? control.MacOSLook.scheme.label : control.MacOSLook.scheme.secondaryLabel
         }
     }
 

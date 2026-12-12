@@ -9,6 +9,7 @@ import Ljos.Ui
 import Ljos.Core
 import Ljos.Layout
 import QtQuick.Templates as T
+import Ljos.Controls.macOS.impl
 
 T.MenuBar {
     id: control
@@ -23,8 +24,8 @@ T.MenuBar {
                              contentHeight + topPadding + bottomPadding)
 
     padding: 0
-    leftPadding: MacOSTheme.spacingSmall
-    rightPadding: MacOSTheme.spacingSmall
+    leftPadding: control.MacOSLook.scheme.spacingSmall
+    rightPadding: control.MacOSLook.scheme.spacingSmall
     spacing: 0
 
     delegate: MenuBarItem {}
@@ -38,14 +39,14 @@ T.MenuBar {
     background: Component {
         Rectangle {
             implicitHeight: 24
-            fill: MacOSTheme.windowBackground
+            fill: control.MacOSLook.scheme.windowBackground
 
             Rectangle {
                 objectName: "edge"
                 width: parent.width
                 height: 1
                 y: parent.height - 1
-                fill: MacOSTheme.separator
+                fill: control.MacOSLook.scheme.separator
             }
         }
     }

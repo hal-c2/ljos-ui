@@ -16,23 +16,23 @@ T.MenuItem {
     // Kept for the API: this style's rows always have the gutter, so the
     // labels line up whether or not any row has an icon.
     property bool iconSpace: menu !== null && menu.hasIcons === true
-    readonly property color ink: !enabled ? WindowsTheme.grayText
-                                 : destructive ? WindowsTheme.danger : WindowsTheme.windowText
+    readonly property color ink: !enabled ? control.WindowsLook.scheme.grayText
+                                 : destructive ? control.WindowsLook.scheme.danger : control.WindowsLook.scheme.windowText
 
     // A picture larger than the gutter's room is made no larger.
-    icon.width: WindowsTheme.iconSize
-    icon.height: WindowsTheme.iconSize
+    icon.width: control.WindowsLook.scheme.iconSize
+    icon.height: control.WindowsLook.scheme.iconSize
 
     implicitWidth: Math.max(implicitBackgroundWidth + leftInset + rightInset,
                             implicitContentWidth + leftPadding + rightPadding)
     implicitHeight: Math.max(implicitBackgroundHeight + topInset + bottomInset,
                              implicitContentHeight + topPadding + bottomPadding,
-                             WindowsTheme.menuItemHeight)
+                             control.WindowsLook.scheme.menuItemHeight)
 
     padding: 0
     leftPadding: 0
-    rightPadding: WindowsTheme.spacing
-    spacing: WindowsTheme.spacing
+    rightPadding: control.WindowsLook.scheme.spacing
+    spacing: control.WindowsLook.scheme.spacing
     hoverEnabled: true
     // The arrow is in the row; the template's arrow would lie on it.
     arrow: null
@@ -45,7 +45,7 @@ T.MenuItem {
             readonly property real menuGutter: 28
             visible: control.checked
             name: "check"
-            size: WindowsTheme.iconSizeSmall
+            size: control.WindowsLook.scheme.iconSizeSmall
             color: control.ink
         }
     }
@@ -73,11 +73,11 @@ T.MenuItem {
             readonly property bool moreShown: control.subMenu !== null
             readonly property real end: (keysShown ? keys.implicitWidth + control.spacing : 0)
                                         + (moreShown ? more.width + control.spacing : 0)
-            readonly property real iconSize: WindowsTheme.iconSize
+            readonly property real iconSize: control.WindowsLook.scheme.iconSize
             implicitWidth: gutter + (showsText ? label.implicitWidth : 0) + end
             // A hidden label is still measured: its text's height is not
             // the row's.
-            implicitHeight: Math.max(showsText ? label.implicitHeight : 0, WindowsTheme.iconSize)
+            implicitHeight: Math.max(showsText ? label.implicitHeight : 0, control.WindowsLook.scheme.iconSize)
 
             // Mirroring moves anchors only: the gutter is at the start of
             // the row, and the shortcut and the arrow at its end, on either
@@ -89,9 +89,9 @@ T.MenuItem {
                 x: control.mirrored ? parent.width - (parent.gutter + width) / 2 : (parent.gutter - width) / 2
                 y: (parent.height - height) / 2
                 name: control.iconName
-                size: WindowsTheme.iconSize
-                color: !control.enabled ? WindowsTheme.grayText
-                       : control.destructive ? WindowsTheme.danger : WindowsTheme.textMuted
+                size: control.WindowsLook.scheme.iconSize
+                color: !control.enabled ? control.WindowsLook.scheme.grayText
+                       : control.destructive ? control.WindowsLook.scheme.danger : control.WindowsLook.scheme.textMuted
             }
 
             // Text-less, it is the icon alone, centred in the gutter.
@@ -101,8 +101,8 @@ T.MenuItem {
                 visible: parent.pictureShown
                 x: control.mirrored ? parent.width - (parent.gutter + width) / 2 : (parent.gutter - width) / 2
                 y: (parent.height - height) / 2
-                color: !control.enabled ? WindowsTheme.grayText
-                       : control.destructive ? WindowsTheme.danger : WindowsTheme.textMuted
+                color: !control.enabled ? control.WindowsLook.scheme.grayText
+                       : control.destructive ? control.WindowsLook.scheme.danger : control.WindowsLook.scheme.textMuted
             }
 
             // The text as its mnemonic says, a submenu's title too; the
@@ -133,8 +133,8 @@ T.MenuItem {
                 height: parent.height
                 text: control.shortcut
                 font.family: control.font.family
-                font.size: WindowsTheme.fontSize
-                color: control.enabled ? WindowsTheme.textMuted : WindowsTheme.grayText
+                font.size: control.WindowsLook.scheme.fontSize
+                color: control.enabled ? control.WindowsLook.scheme.textMuted : control.WindowsLook.scheme.grayText
                 verticalAlignment: Text.AlignVCenter
             }
 
@@ -154,9 +154,9 @@ T.MenuItem {
     background: Component {
         Rectangle {
             implicitWidth: 150
-            implicitHeight: WindowsTheme.menuItemHeight
+            implicitHeight: control.WindowsLook.scheme.menuItemHeight
             fill: control.enabled && (control.highlighted || control.hovered || control.visualFocus)
-                   ? WindowsTheme.hoverFill : "transparent"
+                   ? control.WindowsLook.scheme.hoverFill : "transparent"
         }
     }
 }

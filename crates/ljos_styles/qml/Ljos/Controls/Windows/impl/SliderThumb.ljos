@@ -8,6 +8,7 @@
 // side for a vertical slider. The dotted focus rectangle goes round it.
 import Ljos.Ui
 import Ljos.Controls.Windows
+import Ljos.Controls.Windows.impl
 
 Rectangle {
     id: thumb
@@ -20,14 +21,14 @@ Rectangle {
     property bool live: true
     property bool showsFocus: false
 
-    implicitWidth: horizontal ? WindowsTheme.thumbWidth : WindowsTheme.thumbHeight
-    implicitHeight: horizontal ? WindowsTheme.thumbHeight : WindowsTheme.thumbWidth
+    implicitWidth: horizontal ? thumb.WindowsLook.scheme.thumbWidth : thumb.WindowsLook.scheme.thumbHeight
+    implicitHeight: horizontal ? thumb.WindowsLook.scheme.thumbHeight : thumb.WindowsLook.scheme.thumbWidth
     radius: Math.min(width, height) / 2 > 4 ? 2 : 0
-    fill: !live ? WindowsTheme.disabledBorder
-           : pressed ? WindowsTheme.buttonPressed
-           : hovered ? WindowsTheme.windowText : WindowsTheme.highlight
+    fill: !live ? thumb.WindowsLook.scheme.disabledBorder
+           : pressed ? thumb.WindowsLook.scheme.buttonPressed
+           : hovered ? thumb.WindowsLook.scheme.windowText : thumb.WindowsLook.scheme.highlight
     border.width: pressed ? 1 : 0
-    border.color: WindowsTheme.highlightPressed
+    border.color: thumb.WindowsLook.scheme.highlightPressed
 
     FocusFrame {
         inset: -3

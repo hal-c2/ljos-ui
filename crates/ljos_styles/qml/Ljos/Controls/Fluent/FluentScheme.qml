@@ -11,7 +11,6 @@
 // Fluent look as it does Ljós's own. The neutrals are Fluent's own
 // (DECISION: a Fluent app's greys are Fluent's, whatever Ljós's seed hue);
 // `danger` is Fluent's critical colour unless an app sets it.
-pragma Singleton
 import QtQuick
 import QtQuick.Controls.FluentWinUI3.impl
 import Ljos.Design
@@ -23,7 +22,7 @@ QtObject {
     property bool highContrast: Colors.highContrast
     property color accent: Colors.accent
     // The primary text, in high contrast the system's ink.
-    property color text: highContrast ? Colors.text : tokens.textPrimary
+    property color text: highContrast ? Colors.text : textPrimary
 
     // Every token at once, in the form the parts in
     // QtQuick.Controls.FluentWinUI3.impl take as their `theme`: a control
@@ -73,7 +72,7 @@ QtObject {
     readonly property color layerFill: tokens.layerFill
     readonly property color shadow: tokens.shadow
     readonly property color smokeFill: tokens.smokeFill
-    readonly property color solidBase: tokens.solidBase
+    property color solidBase: tokens.solidBase
     readonly property color solidQuarternary: tokens.solidQuarternary
     readonly property color solidSecondary: tokens.solidSecondary
     readonly property color solidTertiary: tokens.solidTertiary
@@ -86,7 +85,7 @@ QtObject {
     readonly property color textOnAccentDisabled: tokens.textOnAccentDisabled
     readonly property color textOnAccentPrimary: tokens.textOnAccentPrimary
     readonly property color textOnAccentSecondary: tokens.textOnAccentSecondary
-    readonly property color textPrimary: tokens.textPrimary
+    property color textPrimary: tokens.textPrimary
     readonly property color textSecondary: tokens.textSecondary
     readonly property color textTertiary: tokens.textTertiary
 

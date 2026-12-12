@@ -12,6 +12,7 @@
 import QtQuick
 import QtQuick.Templates as T
 import Ljos.Controls.Fluent
+import Ljos.Controls.Fluent.impl
 
 T.ProgressBar {
     id: host
@@ -26,7 +27,7 @@ T.ProgressBar {
             id: track
 
             implicitWidth: 200
-            implicitHeight: FluentTheme.progressIndicator
+            implicitHeight: host.FluentLook.scheme.progressIndicator
             clip: host.indeterminate
 
             Rectangle {
@@ -36,17 +37,17 @@ T.ProgressBar {
                 width: host.position * track.width
                 // On the track, however tall the bar is laid out.
                 y: (track.height - height) / 2
-                height: FluentTheme.progressIndicator
+                height: host.FluentLook.scheme.progressIndicator
                 radius: height / 2
-                color: host.enabled ? FluentTheme.accentDefault : FluentTheme.accentDisabled
+                color: host.enabled ? host.FluentLook.scheme.accentDefault : host.FluentLook.scheme.accentDisabled
 
                 // The indicator grows to a new value rather than jumping;
                 // none with reduced motion.
                 Behavior on width {
                     NumberAnimation {
-                        duration: FluentTheme.moveDuration(FluentTheme.fastDuration)
+                        duration: host.FluentLook.scheme.moveDuration(host.FluentLook.scheme.fastDuration)
                         easing.type: Easing.BezierSpline
-                        easing.bezierCurve: FluentTheme.decelerate
+                        easing.bezierCurve: host.FluentLook.scheme.decelerate
                     }
                 }
             }
@@ -65,11 +66,11 @@ T.ProgressBar {
 
                 visible: host.indeterminate
                 x: host.mirrored ? track.width - width - along : along
-                width: FluentTheme.reducedMotion ? track.width / 3 : track.width / 4
+                width: host.FluentLook.scheme.reducedMotion ? track.width / 3 : track.width / 4
                 y: (track.height - height) / 2
-                height: FluentTheme.progressIndicator
+                height: host.FluentLook.scheme.progressIndicator
                 radius: height / 2
-                color: host.enabled ? FluentTheme.accentDefault : FluentTheme.accentDisabled
+                color: host.enabled ? host.FluentLook.scheme.accentDefault : host.FluentLook.scheme.accentDisabled
                 opacity: 1
 
                 NumberAnimation on phase {
@@ -77,15 +78,15 @@ T.ProgressBar {
                     to: 1
                     // DECISION: one pass in 1.6 s, a little over WinUI's
                     // slow duration times five, which keeps the sweep calm.
-                    duration: FluentTheme.slowDuration * 5
+                    duration: host.FluentLook.scheme.slowDuration * 5
                     loops: Animation.Infinite
-                    running: host.indeterminate && host.visible && !FluentTheme.reducedMotion
+                    running: host.indeterminate && host.visible && !host.FluentLook.scheme.reducedMotion
                     // A stopped sweep is put back at the start, where the
                     // pulse shows it.
                     onRunningChanged: if (!running) sweep.phase = Qt.binding(() => sweep.way > 0 ? sweep.width / sweep.way : 0)
                 }
                 SequentialAnimation on opacity {
-                    running: host.indeterminate && host.visible && FluentTheme.reducedMotion
+                    running: host.indeterminate && host.visible && host.FluentLook.scheme.reducedMotion
                     loops: Animation.Infinite
                     onRunningChanged: if (!running) sweep.opacity = 1
                     NumberAnimation { to: 0.4; duration: 800; easing.type: Easing.InOutSine }
@@ -98,11 +99,11 @@ T.ProgressBar {
     background: Component {
         Rectangle {
             implicitWidth: 200
-            implicitHeight: FluentTheme.progressIndicator
+            implicitHeight: host.FluentLook.scheme.progressIndicator
             y: (host.height - height) / 2
-            height: FluentTheme.progressTrack
+            height: host.FluentLook.scheme.progressTrack
             radius: height / 2
-            color: host.enabled ? FluentTheme.controlStrongFill : FluentTheme.controlStrongFillDisabled
+            color: host.enabled ? host.FluentLook.scheme.controlStrongFill : host.FluentLook.scheme.controlStrongFillDisabled
         }
     }
 }

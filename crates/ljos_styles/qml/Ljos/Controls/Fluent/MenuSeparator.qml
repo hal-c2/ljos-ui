@@ -7,6 +7,7 @@
 import QtQuick
 import QtQuick.Templates as T
 import Ljos.Controls.Fluent
+import Ljos.Controls.Fluent.impl
 
 T.MenuSeparator {
     id: control
@@ -17,16 +18,16 @@ T.MenuSeparator {
                              implicitContentHeight + topPadding + bottomPadding)
 
     padding: 0
-    leftPadding: FluentTheme.spacingSmall
-    rightPadding: FluentTheme.spacingSmall
-    topPadding: FluentTheme.spacingSmall
-    bottomPadding: FluentTheme.spacingSmall
+    leftPadding: control.FluentLook.scheme.spacingSmall
+    rightPadding: control.FluentLook.scheme.spacingSmall
+    topPadding: control.FluentLook.scheme.spacingSmall
+    bottomPadding: control.FluentLook.scheme.spacingSmall
 
     contentItem: Component {
         Rectangle {
             implicitWidth: 188
             implicitHeight: 1
-            color: FluentTheme.dividerStroke
+            color: control.FluentLook.scheme.dividerStroke
         }
     }
 }

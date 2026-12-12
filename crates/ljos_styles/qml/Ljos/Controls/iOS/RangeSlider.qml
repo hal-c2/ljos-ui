@@ -6,6 +6,7 @@
 import QtQuick
 import QtQuick.Templates as T
 import QtQuick.Controls.iOS.impl
+import Ljos.Controls.iOS.impl
 
 T.RangeSlider {
     id: control
@@ -18,7 +19,7 @@ T.RangeSlider {
     // Room for the thumbs' shadows and rings.
     padding: 4
     hoverEnabled: true
-    opacity: enabled ? 1 : IOSTheme.disabledOpacity
+    opacity: enabled ? 1 : control.IOSLook.scheme.disabledOpacity
     fullKeyboard: true
     Accessible.focusable: true
 
@@ -37,8 +38,8 @@ T.RangeSlider {
     // pattern has a reader told.
     first.handle: Component {
         SliderHandle {
-            glass: IOSTheme.glass
-            glassLook: IOSTheme.glassLook
+            glass: control.IOSLook.scheme.glass
+            glassLook: control.IOSLook.scheme.glassLook
             x: control.leftPadding + (control.horizontal
                                       ? control.first.visualPosition * (control.availableWidth - width)
                                       : (control.availableWidth - width) / 2)
@@ -60,8 +61,8 @@ T.RangeSlider {
 
     second.handle: Component {
         SliderHandle {
-            glass: IOSTheme.glass
-            glassLook: IOSTheme.glassLook
+            glass: control.IOSLook.scheme.glass
+            glassLook: control.IOSLook.scheme.glassLook
             x: control.leftPadding + (control.horizontal
                                       ? control.second.visualPosition * (control.availableWidth - width)
                                       : (control.availableWidth - width) / 2)
@@ -92,7 +93,7 @@ T.RangeSlider {
             mirrored: control.horizontal && control.mirrored
             from: control.first.position
             to: control.second.position
-            tint: IOSTheme.tint
+            tint: control.IOSLook.scheme.tint
         }
     }
 }

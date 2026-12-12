@@ -16,6 +16,7 @@ import Ljos.Core
 import QtQuick.Templates as T
 import QtQuick.Controls.macOS.impl
 import Ljos.Design
+import Ljos.Controls.macOS.impl
 
 T.ScrollBar {
     id: control
@@ -77,7 +78,7 @@ T.ScrollBar {
                 y: handle.vertical ? 0 : (handle.legacy ? (parent.height - height) / 2
                                                         : parent.height - height)
                 radius: Math.min(width, height) / 2
-                fill: MacOSTheme.scrollerKnob
+                fill: control.MacOSLook.scheme.scrollerKnob
             }
 
             SequentialAnimation {
@@ -99,7 +100,7 @@ T.ScrollBar {
     background: Component {
         Rectangle {
             readonly property bool vertical: control.orientation === Orientation.Vertical
-            fill: MacOSTheme.scrollerTrack
+            fill: control.MacOSLook.scheme.scrollerTrack
             visible: control.policy === T.ScrollBar.AlwaysOn
                      || (control.interactive && (control.hovered || control.pressed)
                          && control.size < 1.0)
@@ -110,7 +111,7 @@ T.ScrollBar {
                 y: 0
                 width: parent.vertical ? 1 : parent.width
                 height: parent.vertical ? parent.height : 1
-                fill: MacOSTheme.separator
+                fill: control.MacOSLook.scheme.separator
             }
         }
     }

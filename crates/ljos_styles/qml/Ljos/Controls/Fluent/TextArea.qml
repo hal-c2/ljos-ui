@@ -12,6 +12,7 @@ import QtQuick
 import QtQuick.Controls.FluentWinUI3.impl
 import QtQuick.Templates as T
 import Ljos.Controls.Fluent
+import Ljos.Controls.Fluent.impl
 
 T.TextArea {
     id: host
@@ -33,12 +34,12 @@ T.TextArea {
     topPadding: 5
     bottomPadding: 6
     hoverEnabled: true
-    font: FluentTheme.bodyFont
+    font: host.FluentLook.scheme.bodyFont
 
-    color: host.enabled ? FluentTheme.textPrimary : FluentTheme.textDisabled
-    selectionColor: FluentTheme.accentDefault
-    selectedTextColor: FluentTheme.textOnAccentPrimary
-    placeholderTextColor: host.enabled ? FluentTheme.textSecondary : FluentTheme.textDisabled
+    color: host.enabled ? host.FluentLook.scheme.textPrimary : host.FluentLook.scheme.textDisabled
+    selectionColor: host.FluentLook.scheme.accentDefault
+    selectedTextColor: host.FluentLook.scheme.textOnAccentPrimary
+    placeholderTextColor: host.enabled ? host.FluentLook.scheme.textSecondary : host.FluentLook.scheme.textDisabled
 
     Text {
         id: placeholder
@@ -60,10 +61,10 @@ T.TextArea {
     background: Component {
         TextFieldBackground {
             implicitWidth: 200
-            implicitHeight: FluentTheme.controlHeight * 2
+            implicitHeight: host.FluentLook.scheme.controlHeight * 2
             visible: !host.scrolled
             control: host
-            theme: FluentTheme.tokens
+            theme: host.FluentLook.scheme.tokens
         }
     }
 }

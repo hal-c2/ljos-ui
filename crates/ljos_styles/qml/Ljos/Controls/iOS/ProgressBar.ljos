@@ -7,6 +7,7 @@
 import Ljos.Ui
 import Ljos.Core
 import QtQuick.Templates as T
+import Ljos.Controls.iOS.impl
 
 T.ProgressBar {
     id: control
@@ -21,7 +22,7 @@ T.ProgressBar {
             id: track
 
             implicitWidth: 200
-            implicitHeight: IOSTheme.sliderTrack
+            implicitHeight: control.IOSLook.scheme.sliderTrack
             clip: control.indeterminate
 
             Rectangle {
@@ -31,9 +32,9 @@ T.ProgressBar {
                 width: control.position * track.width
                 // On the track, however tall the bar is laid out.
                 y: (track.height - height) / 2
-                height: IOSTheme.sliderTrack
+                height: control.IOSLook.scheme.sliderTrack
                 radius: height / 2
-                fill: IOSTheme.tint
+                fill: control.IOSLook.scheme.tint
             }
 
             Rectangle {
@@ -50,11 +51,11 @@ T.ProgressBar {
 
                 visible: control.indeterminate
                 x: control.mirrored ? track.width - width - along : along
-                width: IOSTheme.reducedMotion ? track.width / 3 : track.width / 4
+                width: control.IOSLook.scheme.reducedMotion ? track.width / 3 : track.width / 4
                 y: (track.height - height) / 2
-                height: IOSTheme.sliderTrack
+                height: control.IOSLook.scheme.sliderTrack
                 radius: height / 2
-                fill: IOSTheme.tint
+                fill: control.IOSLook.scheme.tint
                 opacity: 1
 
                 NumberAnimation on phase {
@@ -62,13 +63,13 @@ T.ProgressBar {
                     to: 1
                     duration: 1400
                     loops: Animation.Infinite
-                    running: control.indeterminate && control.visible && !IOSTheme.reducedMotion
+                    running: control.indeterminate && control.visible && !control.IOSLook.scheme.reducedMotion
                     // A stopped sweep is put back at the start, where the
                     // pulse shows it.
                     onRunningChanged: if (!running) sweep.phase = bind(() => sweep.way > 0 ? sweep.width / sweep.way : 0)
                 }
                 SequentialAnimation on opacity {
-                    running: control.indeterminate && control.visible && IOSTheme.reducedMotion
+                    running: control.indeterminate && control.visible && control.IOSLook.scheme.reducedMotion
                     loops: Animation.Infinite
                     onRunningChanged: if (!running) sweep.opacity = 1
                     NumberAnimation { to: 0.4; duration: 800; easing.type: Easing.InOutSine }
@@ -81,11 +82,11 @@ T.ProgressBar {
     background: Component {
         Rectangle {
             implicitWidth: 200
-            implicitHeight: IOSTheme.sliderTrack
+            implicitHeight: control.IOSLook.scheme.sliderTrack
             y: (control.height - height) / 2
-            height: IOSTheme.sliderTrack
+            height: control.IOSLook.scheme.sliderTrack
             radius: height / 2
-            fill: IOSTheme.systemFill
+            fill: control.IOSLook.scheme.systemFill
         }
     }
 }

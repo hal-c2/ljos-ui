@@ -2,6 +2,7 @@
 import Ljos.Ui
 import Ljos.Core
 import QtQuick.Templates as T
+import Ljos.Controls.Windows.impl
 
 T.ToolBar {
     id: control
@@ -11,23 +12,23 @@ T.ToolBar {
     implicitHeight: Math.max(implicitBackgroundHeight + topInset + bottomInset,
                              contentHeight + topPadding + bottomPadding)
 
-    padding: WindowsTheme.spacingTiny
-    leftPadding: WindowsTheme.spacingSmall
-    rightPadding: WindowsTheme.spacingSmall
-    spacing: WindowsTheme.spacingTiny
+    padding: control.WindowsLook.scheme.spacingTiny
+    leftPadding: control.WindowsLook.scheme.spacingSmall
+    rightPadding: control.WindowsLook.scheme.spacingSmall
+    spacing: control.WindowsLook.scheme.spacingTiny
 
     background: Component {
         Rectangle {
             // A 23px button with 2px above and below it (cmd-toolbars).
-            implicitHeight: WindowsTheme.controlHeight + WindowsTheme.spacingSmall
-            fill: WindowsTheme.window
+            implicitHeight: control.WindowsLook.scheme.controlHeight + control.WindowsLook.scheme.spacingSmall
+            fill: control.WindowsLook.scheme.window
 
             Rectangle {
                 objectName: "edge"
                 width: parent.width
                 height: 1
                 y: control.position === T.ToolBar.Footer ? 0 : parent.height - 1
-                fill: WindowsTheme.separator
+                fill: control.WindowsLook.scheme.separator
             }
         }
     }

@@ -3,6 +3,7 @@ import Ljos.Ui
 import Ljos.Core
 import QtQuick.Templates as T
 import Ljos.Design
+import Ljos.Controls.Windows.impl
 
 T.SwipeView {
     id: control
@@ -29,11 +30,11 @@ T.SwipeView {
             highlightRangeMode: ListView.StrictlyEnforceRange
             preferredHighlightBegin: 0
             preferredHighlightEnd: 0
-            highlightMoveDuration: WindowsTheme.reducedMotion ? 0 : Motion.movePanel
+            highlightMoveDuration: control.WindowsLook.scheme.reducedMotion ? 0 : Motion.movePanel
 
             // A page reached without a swipe: what the slide shows is
             // shown by a fade instead.
-            onCurrentIndexChanged: if (WindowsTheme.reducedMotion && !moving) arrive.restart()
+            onCurrentIndexChanged: if (control.WindowsLook.scheme.reducedMotion && !moving) arrive.restart()
             NumberAnimation {
                 id: arrive
                 target: pages

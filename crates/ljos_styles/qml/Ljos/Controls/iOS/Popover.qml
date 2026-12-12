@@ -5,6 +5,7 @@ import QtQuick.Controls.iOS.impl
 import Ljos.Controls.impl
 import Ljos.Controls.iOS.impl as I
 import Ljos.Controls.LiquidGlass
+import Ljos.Controls.iOS.impl
 
 PopoverBase {
     id: control
@@ -14,9 +15,9 @@ PopoverBase {
     implicitHeight: Math.max(implicitBackgroundHeight + topInset + bottomInset,
                              contentHeight + topPadding + bottomPadding)
 
-    gap: IOSTheme.spacingSmall
-    margins: IOSTheme.spacing
-    padding: IOSTheme.spacingSmall
+    gap: control.IOSLook.scheme.spacingSmall
+    margins: control.IOSLook.scheme.spacing
+    padding: control.IOSLook.scheme.spacingSmall
 
     enter: I.PopupEnter { fromScale: 0.95 }
     exit: null
@@ -26,11 +27,11 @@ PopoverBase {
 
     background: Component {
         Platter {
-            radius: IOSTheme.radiusMenu
-            color: IOSTheme.elevatedBackground
+            radius: control.IOSLook.scheme.radiusMenu
+            color: control.IOSLook.scheme.elevatedBackground
             // Liquid Glass follows the app's IOSTheme, not only the system.
-            glass: IOSTheme.glass
-            glassLook: IOSTheme.glassLook
+            glass: control.IOSLook.scheme.glass
+            glassLook: control.IOSLook.scheme.glassLook
             // A popover is the middle tier (docs/research/liquid-glass.md §3).
             glassSize: LiquidGlass.medium
         }

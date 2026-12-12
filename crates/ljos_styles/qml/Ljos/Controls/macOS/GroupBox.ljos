@@ -9,6 +9,7 @@ import Ljos.Ui
 import Ljos.Core
 import QtQuick.Templates as T
 import QtQuick.Controls.macOS.impl
+import Ljos.Controls.macOS.impl
 
 T.GroupBox {
     id: control
@@ -19,8 +20,8 @@ T.GroupBox {
     implicitHeight: Math.max(implicitBackgroundHeight + topInset + bottomInset,
                              contentHeight + topPadding + bottomPadding)
 
-    spacing: MacOSTheme.spacing
-    padding: MacOSTheme.spacing + MacOSTheme.spacingSmall
+    spacing: control.MacOSLook.scheme.spacing
+    padding: control.MacOSLook.scheme.spacing + control.MacOSLook.scheme.spacingSmall
     // The title sits above the box and pushes the content down. The
     // style's own label has a line's height even with no title, so it
     // asks for room only when there is a title; a label put in its place
@@ -38,9 +39,9 @@ T.GroupBox {
             width: control.availableWidth
             text: control.title
             font.family: control.font.family
-            font.size: MacOSTheme.fontSize
+            font.size: control.MacOSLook.scheme.fontSize
             font.weight: Font.DemiBold
-            color: MacOSTheme.label
+            color: control.MacOSLook.scheme.label
             elide: Text.ElideRight
             verticalAlignment: Text.AlignVCenter
             align: control.mirrored ? Text.AlignRight : Text.AlignLeft
@@ -53,9 +54,9 @@ T.GroupBox {
             width: control.width
             height: control.height - y
             radius: Aqua.boxRadius
-            fill: Aqua.alpha(MacOSTheme.label, 0.05)
+            fill: Aqua.alpha(control.MacOSLook.scheme.label, 0.05)
             border.width: 1
-            border.color: MacOSTheme.separator
+            border.color: control.MacOSLook.scheme.separator
         }
     }
 }

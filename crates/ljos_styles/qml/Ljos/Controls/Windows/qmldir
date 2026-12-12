@@ -1,5 +1,6 @@
 module Ljos.Controls.Windows
 singleton WindowsTheme 1.0 WindowsTheme.ljos
+WindowsScheme 1.0 WindowsScheme.ljos
 singleton Theme 1.0 Theme.ljos
 ApplicationWindow 1.0 ApplicationWindow.ljos
 BusyIndicator 1.0 BusyIndicator.ljos

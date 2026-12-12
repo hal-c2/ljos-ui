@@ -661,6 +661,7 @@ module Ljos.Controls.Fluent
 	DialogButtonBox Ljos/Controls/Fluent/DialogButtonBox.qml
 	EmptyState Ljos/Controls/Fluent/EmptyState.qml
 	FileDialog QtQuick.Dialogs.FileDialog
+	FluentScheme Ljos/Controls/Fluent/FluentScheme.qml
 	FluentTheme Ljos/Controls/Fluent/FluentTheme.qml
 	FolderDialog QtQuick.Dialogs.FolderDialog
 	Frame Ljos/Controls/Fluent/Frame.qml
@@ -772,9 +773,8 @@ module Ljos.Controls.Fluent
 		signal maximumTextWidthChanged
 		signal actionTriggered
 		signal secondaryActionTriggered
-	type Ljos/Controls/Fluent/FluentTheme.qml FluentTheme
+	type Ljos/Controls/Fluent/FluentScheme.qml FluentScheme
 		prototype QtQml.QtObject named
-		is singleton
 		prop dark QtQml.bool named
 		prop highContrast QtQml.bool named
 		prop accent QtQuick.color named
@@ -819,7 +819,7 @@ module Ljos.Controls.Fluent
 		prop layerFill QtQuick.color named readonly
 		prop shadow QtQuick.color named readonly
 		prop smokeFill QtQuick.color named readonly
-		prop solidBase QtQuick.color named readonly
+		prop solidBase QtQuick.color named
 		prop solidQuarternary QtQuick.color named readonly
 		prop solidSecondary QtQuick.color named readonly
 		prop solidTertiary QtQuick.color named readonly
@@ -832,7 +832,7 @@ module Ljos.Controls.Fluent
 		prop textOnAccentDisabled QtQuick.color named readonly
 		prop textOnAccentPrimary QtQuick.color named readonly
 		prop textOnAccentSecondary QtQuick.color named readonly
-		prop textPrimary QtQuick.color named readonly
+		prop textPrimary QtQuick.color named
 		prop textSecondary QtQuick.color named readonly
 		prop textTertiary QtQuick.color named readonly
 		prop controlCornerRadius QtQml.real named readonly
@@ -976,6 +976,9 @@ module Ljos.Controls.Fluent
 		signal accelerateChanged
 		signal reducedMotionChanged
 		method moveDuration
+	type Ljos/Controls/Fluent/FluentTheme.qml FluentTheme
+		prototype Ljos.Controls.Fluent.FluentScheme named
+		is singleton
 	type Ljos/Controls/Fluent/Frame.qml Frame
 		prototype QtQuick.Templates.Frame named
 	type Ljos/Controls/Fluent/GroupBox.qml GroupBox
@@ -1106,14 +1109,22 @@ module Ljos.Controls.Fluent
 		prototype QtQuick.Templates.AbstractWeekNumberColumn named
 
 module Ljos.Controls.Fluent.impl
+	FluentLook Ljos.Controls.Fluent.impl.FluentLook
 	FlyoutEnter Ljos/Controls/Fluent/impl/FlyoutEnter.qml
 	Smoke Ljos/Controls/Fluent/impl/Smoke.qml
+	type Ljos.Controls.Fluent.impl.FluentLook FluentLook
+		attached Ljos.Controls.Fluent.impl.FluentLookScope
+		is uncreatable
 	type Ljos/Controls/Fluent/impl/FlyoutEnter.qml FlyoutEnter
 		prototype QtQuick.Transition named
 	type Ljos/Controls/Fluent/impl/Smoke.qml Smoke
 		prototype QtQuick.Rectangle named
 		prop modal QtQml.bool named
 		signal modalChanged
+	type Ljos.Controls.Fluent.impl.FluentLookScope FluentLookScope
+		is uncreatable
+		prop scheme Ljos.Controls.Fluent.FluentScheme named pointer readonly
+		signal schemeChanged
 
 module Ljos.Controls.Fusion
 	AbstractButton QtQuick.Templates.AbstractButton
@@ -2230,6 +2241,7 @@ module Ljos.Controls.Windows
 	ToolButton Ljos/Controls/Windows/ToolButton.qml
 	ToolTip Ljos/Controls/Windows/ToolTip.qml
 	WeekNumberColumn Ljos/Controls/Windows/WeekNumberColumn.qml
+	WindowsScheme Ljos/Controls/Windows/WindowsScheme.qml
 	WindowsTheme Ljos/Controls/Windows/WindowsTheme.qml
 	type Ljos/Controls/Windows/ApplicationWindow.qml ApplicationWindow
 		prototype QtQuick.Templates.ApplicationWindow named
@@ -2512,11 +2524,12 @@ module Ljos.Controls.Windows
 		prototype QtQuick.Templates.ToolTip named
 	type Ljos/Controls/Windows/WeekNumberColumn.qml WeekNumberColumn
 		prototype QtQuick.Templates.AbstractWeekNumberColumn named
-	type Ljos/Controls/Windows/WindowsTheme.qml WindowsTheme
+	type Ljos/Controls/Windows/WindowsScheme.qml WindowsScheme
 		prototype Ljos.Core.Object named
-		is singleton
-		prop dark QtQml.bool named readonly
-		prop highContrast QtQml.bool named readonly
+		prop dark QtQml.bool named
+		prop highContrast QtQml.bool named
+		prop own QtQml.bool named readonly
+		prop roles QtQml.var named readonly
 		prop window QtQuick.color named
 		prop windowText QtQuick.color named
 		prop field QtQuick.color named
@@ -2586,6 +2599,8 @@ module Ljos.Controls.Windows
 		prop menuOut QtQml.int named readonly
 		signal darkChanged
 		signal highContrastChanged
+		signal ownChanged
+		signal rolesChanged
 		signal windowChanged
 		signal windowTextChanged
 		signal fieldChanged
@@ -2654,6 +2669,9 @@ module Ljos.Controls.Windows
 		signal menuInChanged
 		signal menuOutChanged
 		method mix
+	type Ljos/Controls/Windows/WindowsTheme.qml WindowsTheme
+		prototype Ljos.Controls.Windows.WindowsScheme named
+		is singleton
 
 module Ljos.Controls.Windows.impl
 	Arrow Ljos/Controls/Windows/impl/Arrow.qml
@@ -2667,6 +2685,7 @@ module Ljos.Controls.Windows.impl
 	RadioIndicator Ljos/Controls/Windows/impl/RadioIndicator.qml
 	SliderGroove Ljos/Controls/Windows/impl/SliderGroove.qml
 	SliderThumb Ljos/Controls/Windows/impl/SliderThumb.qml
+	WindowsLook Ljos.Controls.Windows.impl.WindowsLook
 	type Ljos/Controls/Windows/impl/Arrow.qml Arrow
 		prototype QtQuick.Item named
 		prop direction QtQml.int named
@@ -2773,6 +2792,13 @@ module Ljos.Controls.Windows.impl
 		signal pressedChanged
 		signal liveChanged
 		signal showsFocusChanged
+	type Ljos.Controls.Windows.impl.WindowsLook WindowsLook
+		attached Ljos.Controls.Windows.impl.WindowsLookScope
+		is uncreatable
+	type Ljos.Controls.Windows.impl.WindowsLookScope WindowsLookScope
+		is uncreatable
+		prop scheme Ljos.Controls.Windows.WindowsScheme named pointer readonly
+		signal schemeChanged
 
 module Ljos.Controls.iOS
 	AbstractButton QtQuick.Templates.AbstractButton
@@ -2795,6 +2821,7 @@ module Ljos.Controls.iOS
 	FolderDialog QtQuick.Dialogs.FolderDialog
 	Frame Ljos/Controls/iOS/Frame.qml
 	GroupBox Ljos/Controls/iOS/GroupBox.qml
+	IOSScheme Ljos/Controls/iOS/IOSScheme.qml
 	IOSTheme Ljos/Controls/iOS/IOSTheme.qml
 	Icon Ljos/Controls/iOS/Icon.qml
 	ItemDelegate Ljos/Controls/iOS/ItemDelegate.qml
@@ -2911,11 +2938,10 @@ module Ljos.Controls.iOS
 		prototype QtQuick.Templates.Frame named
 	type Ljos/Controls/iOS/GroupBox.qml GroupBox
 		prototype QtQuick.Templates.GroupBox named
-	type Ljos/Controls/iOS/IOSTheme.qml IOSTheme
+	type Ljos/Controls/iOS/IOSScheme.qml IOSScheme
 		prototype QtQml.QtObject named
-		is singleton
-		prop dark QtQml.bool named readonly
-		prop highContrast QtQml.bool named readonly
+		prop dark QtQml.bool named
+		prop highContrast QtQml.bool named
 		prop reducedMotion QtQml.bool named readonly
 		prop glass QtQml.bool named
 		prop glassLook QtQml.int named
@@ -3107,6 +3133,9 @@ module Ljos.Controls.iOS
 		method role
 		method alpha
 		method pressed
+	type Ljos/Controls/iOS/IOSTheme.qml IOSTheme
+		prototype Ljos.Controls.iOS.IOSScheme named
+		is singleton
 	type Ljos/Controls/iOS/Icon.qml Icon
 		prototype Ljos.Controls.Icon named
 	type Ljos/Controls/iOS/ItemDelegate.qml ItemDelegate
@@ -3227,8 +3256,12 @@ module Ljos.Controls.iOS
 		prototype QtQuick.Templates.AbstractWeekNumberColumn named
 
 module Ljos.Controls.iOS.impl
+	IOSLook Ljos.Controls.iOS.impl.IOSLook
 	PopupEnter Ljos/Controls/iOS/impl/PopupEnter.qml
 	PopupShade Ljos/Controls/iOS/impl/PopupShade.qml
+	type Ljos.Controls.iOS.impl.IOSLook IOSLook
+		attached Ljos.Controls.iOS.impl.IOSLookScope
+		is uncreatable
 	type Ljos/Controls/iOS/impl/PopupEnter.qml PopupEnter
 		prototype QtQuick.Transition named
 		prop fromScale QtQml.real named
@@ -3239,6 +3272,10 @@ module Ljos.Controls.iOS.impl
 		prototype QtQuick.Rectangle named
 		prop modal QtQml.bool named
 		signal modalChanged
+	type Ljos.Controls.iOS.impl.IOSLookScope IOSLookScope
+		is uncreatable
+		prop scheme Ljos.Controls.iOS.IOSScheme named pointer readonly
+		signal schemeChanged
 
 module Ljos.Controls.impl
 	PopoverBase Ljos/Controls/impl/PopoverBase.qml
@@ -3293,6 +3330,7 @@ module Ljos.Controls.macOS
 	Icon Ljos/Controls/macOS/Icon.qml
 	ItemDelegate Ljos/Controls/macOS/ItemDelegate.qml
 	Label Ljos/Controls/macOS/Label.qml
+	MacOSScheme Ljos/Controls/macOS/MacOSScheme.qml
 	MacOSTheme Ljos/Controls/macOS/MacOSTheme.qml
 	Menu Ljos/Controls/macOS/Menu.qml
 	MenuBar Ljos/Controls/macOS/MenuBar.qml
@@ -3424,9 +3462,8 @@ module Ljos.Controls.macOS
 		signal iconInkChanged
 	type Ljos/Controls/macOS/Label.qml Label
 		prototype QtQuick.Templates.Label named
-	type Ljos/Controls/macOS/MacOSTheme.qml MacOSTheme
+	type Ljos/Controls/macOS/MacOSScheme.qml MacOSScheme
 		prototype QtQml.QtObject named
-		is singleton
 		prop dark QtQml.bool named
 		prop highContrast QtQml.bool named
 		prop glass QtQml.bool named
@@ -3492,6 +3529,7 @@ module Ljos.Controls.macOS
 		prop spacing QtQml.int named readonly
 		prop spacingSmall QtQml.int named readonly
 		prop menuRadius QtQml.real named readonly
+		prop menuItemRadius QtQml.real named readonly
 		prop popoverRadius QtQml.real named readonly
 		prop boxRadius QtQml.real named readonly
 		signal darkChanged
@@ -3559,8 +3597,12 @@ module Ljos.Controls.macOS
 		signal spacingChanged
 		signal spacingSmallChanged
 		signal menuRadiusChanged
+		signal menuItemRadiusChanged
 		signal popoverRadiusChanged
 		signal boxRadiusChanged
+	type Ljos/Controls/macOS/MacOSTheme.qml MacOSTheme
+		prototype Ljos.Controls.macOS.MacOSScheme named
+		is singleton
 	type Ljos/Controls/macOS/Menu.qml Menu
 		prototype QtQuick.Templates.Menu named
 		prop hasIcons QtQml.bool named readonly
@@ -3703,14 +3745,22 @@ module Ljos.Controls.macOS
 		prototype QtQuick.Templates.AbstractWeekNumberColumn named
 
 module Ljos.Controls.macOS.impl
+	MacOSLook Ljos.Controls.macOS.impl.MacOSLook
 	PopupEnter Ljos/Controls/macOS/impl/PopupEnter.qml
 	PopupExit Ljos/Controls/macOS/impl/PopupExit.qml
+	type Ljos.Controls.macOS.impl.MacOSLook MacOSLook
+		attached Ljos.Controls.macOS.impl.MacOSLookScope
+		is uncreatable
 	type Ljos/Controls/macOS/impl/PopupEnter.qml PopupEnter
 		prototype QtQuick.Transition named
 		prop grows QtQml.bool named
 		signal growsChanged
 	type Ljos/Controls/macOS/impl/PopupExit.qml PopupExit
 		prototype QtQuick.Transition named
+	type Ljos.Controls.macOS.impl.MacOSLookScope MacOSLookScope
+		is uncreatable
+		prop scheme Ljos.Controls.macOS.MacOSScheme named pointer readonly
+		signal schemeChanged
 
 module Ljos.Core
 	import QtQml.Models

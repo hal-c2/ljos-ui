@@ -39,7 +39,7 @@ T.Control {
             // changes. A popover places itself by its edge.
             if (popup.side === undefined) {
                 popup.x = bind(() => host.mirrored ? 0 : host.width - popup.width)
-                popup.y = bind(() => host.height + WindowsTheme.spacingTiny)
+                popup.y = bind(() => host.height + host.WindowsLook.scheme.spacingTiny)
             }
             popup.open()
         }
@@ -49,7 +49,7 @@ T.Control {
     contentItem: Component {
         Item {
             implicitWidth: action.implicitWidth + 1 + more.implicitWidth
-            implicitHeight: WindowsTheme.controlHeight
+            implicitHeight: host.WindowsLook.scheme.controlHeight
 
             // Each half is a button of the style, so each is reached by the
             // keys, draws its own ring and gives under a press. They sit
@@ -61,7 +61,7 @@ T.Control {
                 y: 1
                 // Inside the outline, so a pixel shorter at each edge than a
                 // button of its own, and that is its size too.
-                implicitHeight: WindowsTheme.controlHeight - 2
+                implicitHeight: host.WindowsLook.scheme.controlHeight - 2
                 // All the chevron leaves, so a split button made wider is
                 // all action up to the seam.
                 width: parent.width - 1 - more.width
@@ -81,7 +81,7 @@ T.Control {
                 y: 1
                 width: 1
                 height: parent.height - 2
-                fill: WindowsTheme.border
+                fill: host.WindowsLook.scheme.border
             }
 
             // The drop part is Windows' 17px drop-down width, with the
@@ -91,8 +91,8 @@ T.Control {
                 objectName: "more"
                 x: host.mirrored ? 0 : parent.width - width
                 y: 1
-                implicitWidth: WindowsTheme.dropButtonWidth
-                implicitHeight: WindowsTheme.controlHeight - 2
+                implicitWidth: host.WindowsLook.scheme.dropButtonWidth
+                implicitHeight: host.WindowsLook.scheme.controlHeight - 2
                 height: parent.height - 2
                 padding: 0
                 topPadding: 0
@@ -107,7 +107,7 @@ T.Control {
                             objectName: "chevron"
                             anchors.centerIn: parent
                             direction: ArrowType.Down
-                            color: more.enabled ? WindowsTheme.glyph : WindowsTheme.grayText
+                            color: more.enabled ? host.WindowsLook.scheme.glyph : host.WindowsLook.scheme.grayText
                         }
                     }
                 }
@@ -118,7 +118,7 @@ T.Control {
     background: Component {
         ButtonFace {
             control: host
-            implicitWidth: WindowsTheme.buttonWidth
+            implicitWidth: host.WindowsLook.scheme.buttonWidth
         }
     }
 }

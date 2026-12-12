@@ -6,9 +6,11 @@
 // dims nothing.
 import QtQuick
 import Ljos.Controls.Fluent
+import Ljos.Controls.Fluent.impl
 
 Rectangle {
+    id: control
     property bool modal: true
 
-    color: modal ? FluentTheme.smokeFill : "transparent"
+    color: modal ? control.FluentLook.scheme.smokeFill : "transparent"
 }

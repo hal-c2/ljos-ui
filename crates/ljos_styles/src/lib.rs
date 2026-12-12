@@ -30,6 +30,8 @@ pub mod registration;
 mod fluent;
 #[cfg(feature = "ios")]
 mod ios;
+#[cfg(feature = "macos")]
+mod macos;
 #[cfg(feature = "material")]
 mod material;
 #[cfg(feature = "windows")]
@@ -106,6 +108,8 @@ fn register_pack(engine: &Engine, pack: &'static [u8], built: bool) {
     material::register(engine);
     #[cfg(feature = "ios")]
     ios::register(engine);
+    #[cfg(feature = "macos")]
+    macos::register(engine);
     #[cfg(feature = "windows")]
     windows::register(engine);
     #[cfg(feature = "fluentwinui3")]

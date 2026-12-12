@@ -9,6 +9,7 @@
 // unfilled, so the value is the thumb's place alone.
 import Ljos.Ui
 import Ljos.Controls.Windows
+import Ljos.Controls.Windows.impl
 
 Item {
     id: groove
@@ -19,25 +20,25 @@ Item {
     property bool live: true
     // Where the ticks run: the groove's length less the thumb's, so the
     // first and last are under the thumb's centre at either end.
-    property real thumbLength: WindowsTheme.thumbWidth
+    property real thumbLength: groove.WindowsLook.scheme.thumbWidth
     property int tickCount: 0
     // Two values the groove covers, as positions from 0 to 1, drawn in
     // the highlight between them; a range slider's selection. Equal, none.
     property real from: 0
     property real to: 0
 
-    implicitWidth: horizontal ? 160 : WindowsTheme.sliderHeight
-    implicitHeight: horizontal ? WindowsTheme.sliderHeight : 160
+    implicitWidth: horizontal ? 160 : groove.WindowsLook.scheme.sliderHeight
+    implicitHeight: horizontal ? groove.WindowsLook.scheme.sliderHeight : 160
 
     Rectangle {
         id: track
         x: groove.horizontal ? 0 : Math.round((groove.width - width) / 2)
         y: groove.horizontal ? Math.round((groove.height - height) / 2) : 0
-        width: groove.horizontal ? groove.width : WindowsTheme.grooveSize
-        height: groove.horizontal ? WindowsTheme.grooveSize : groove.height
-        fill: WindowsTheme.progressTrack
+        width: groove.horizontal ? groove.width : groove.WindowsLook.scheme.grooveSize
+        height: groove.horizontal ? groove.WindowsLook.scheme.grooveSize : groove.height
+        fill: groove.WindowsLook.scheme.progressTrack
         border.width: 1
-        border.color: groove.live ? WindowsTheme.border : WindowsTheme.disabledBorder
+        border.color: groove.live ? groove.WindowsLook.scheme.border : groove.WindowsLook.scheme.disabledBorder
 
         Rectangle {
             readonly property real lo: Math.min(groove.from, groove.to)
@@ -47,7 +48,7 @@ Item {
             y: groove.horizontal ? 1 : groove.thumbLength / 2 + lo * (track.height - groove.thumbLength)
             width: groove.horizontal ? (hi - lo) * (track.width - groove.thumbLength) : track.width - 2
             height: groove.horizontal ? track.height - 2 : (hi - lo) * (track.height - groove.thumbLength)
-            fill: groove.live ? WindowsTheme.highlight : WindowsTheme.grayText
+            fill: groove.live ? groove.WindowsLook.scheme.highlight : groove.WindowsLook.scheme.grayText
         }
     }
 
@@ -60,9 +61,9 @@ Item {
                                                      - groove.thumbLength) / (groove.tickCount - 1)
             x: groove.horizontal ? Math.round(along) : track.x + track.width + 4
             y: groove.horizontal ? track.y + track.height + 4 : Math.round(along)
-            width: groove.horizontal ? 1 : WindowsTheme.tickLength
-            height: groove.horizontal ? WindowsTheme.tickLength : 1
-            fill: groove.live ? WindowsTheme.borderStrong : WindowsTheme.disabledBorder
+            width: groove.horizontal ? 1 : groove.WindowsLook.scheme.tickLength
+            height: groove.horizontal ? groove.WindowsLook.scheme.tickLength : 1
+            fill: groove.live ? groove.WindowsLook.scheme.borderStrong : groove.WindowsLook.scheme.disabledBorder
         }
     }
 }

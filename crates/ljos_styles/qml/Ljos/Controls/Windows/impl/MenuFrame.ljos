@@ -7,15 +7,16 @@
 import Ljos.Ui
 import Ljos.Core
 import Ljos.Controls.Windows
+import Ljos.Controls.Windows.impl
 
 Item {
     id: frame
 
-    property color color: WindowsTheme.field
+    property color color: frame.WindowsLook.scheme.field
     property bool shadowed: true
 
     implicitWidth: 120
-    implicitHeight: WindowsTheme.menuItemHeight
+    implicitHeight: frame.WindowsLook.scheme.menuItemHeight
 
     RectangularShadow {
         visible: frame.shadowed
@@ -26,7 +27,7 @@ Item {
         offset.x: 2
         offset.y: 2
         blur: 6
-        color: rgba(0, 0, 0, WindowsTheme.dark ? 0.5 : 0.25)
+        color: rgba(0, 0, 0, frame.WindowsLook.scheme.dark ? 0.5 : 0.25)
     }
 
     Rectangle {
@@ -35,6 +36,6 @@ Item {
         height: parent.height
         fill: frame.color
         border.width: 1
-        border.color: WindowsTheme.border
+        border.color: frame.WindowsLook.scheme.border
     }
 }

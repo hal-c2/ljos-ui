@@ -18,19 +18,19 @@ T.Dialog {
                              + (implicitFooterHeight > 0 ? implicitFooterHeight + spacing : 0))
 
     // vis-layout: 11px between the dialog's edge and its contents.
-    padding: WindowsTheme.margin
+    padding: control.WindowsLook.scheme.margin
 
     enter: PopupFade {}
     exit: null
 
     T.Overlay.modal: Rectangle {
-        fill: WindowsTheme.scrim
+        fill: control.WindowsLook.scheme.scrim
     }
     T.Overlay.modeless: Item {}
 
     background: Component {
         MenuFrame {
-            color: WindowsTheme.window
+            color: control.WindowsLook.scheme.window
         }
     }
 
@@ -40,18 +40,18 @@ T.Dialog {
             property alias font: label.font
 
             visible: control.title.length > 0
-            implicitWidth: label.implicitWidth + WindowsTheme.margin * 2
-            implicitHeight: label.implicitHeight + WindowsTheme.margin
+            implicitWidth: label.implicitWidth + control.WindowsLook.scheme.margin * 2
+            implicitHeight: label.implicitHeight + control.WindowsLook.scheme.margin
 
             Text {
                 id: label
                 objectName: "title"
-                x: WindowsTheme.margin
-                y: WindowsTheme.margin
-                width: parent.width - WindowsTheme.margin * 2
+                x: control.WindowsLook.scheme.margin
+                y: control.WindowsLook.scheme.margin
+                width: parent.width - control.WindowsLook.scheme.margin * 2
                 text: control.title
-                font.size: WindowsTheme.fontSizeHeading
-                color: WindowsTheme.windowText
+                font.size: control.WindowsLook.scheme.fontSizeHeading
+                color: control.WindowsLook.scheme.windowText
                 elide: Text.ElideRight
                 align: control.mirrored ? Text.AlignRight : Text.AlignLeft
             }

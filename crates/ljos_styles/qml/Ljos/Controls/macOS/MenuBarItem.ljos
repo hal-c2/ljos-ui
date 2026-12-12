@@ -14,6 +14,7 @@ import Ljos.Core
 import QtQuick.Controls.impl
 import QtQuick.Templates as T
 import QtQuick.Controls.macOS.impl
+import Ljos.Controls.macOS.impl
 
 T.MenuBarItem {
     id: control
@@ -29,12 +30,12 @@ T.MenuBarItem {
     padding: 0
     leftPadding: 10
     rightPadding: 10
-    spacing: MacOSTheme.spacingSmall
-    font.pixelSize: MacOSTheme.fontSize
+    spacing: control.MacOSLook.scheme.spacingSmall
+    font.pixelSize: control.MacOSLook.scheme.fontSize
 
-    icon.width: MacOSTheme.iconSizeSmall
-    icon.height: MacOSTheme.iconSizeSmall
-    icon.color: MacOSTheme.label
+    icon.width: control.MacOSLook.scheme.iconSizeSmall
+    icon.height: control.MacOSLook.scheme.iconSizeSmall
+    icon.color: control.MacOSLook.scheme.label
 
     contentItem: Component {
         IconLabel {
@@ -46,8 +47,8 @@ T.MenuBarItem {
             icon: control.icon
             text: control.text
             font: control.font
-            color: !control.enabled ? MacOSTheme.disabledControlText
-                 : lit ? MacOSTheme.accentText : MacOSTheme.label
+            color: !control.enabled ? control.MacOSLook.scheme.disabledControlText
+                 : lit ? control.MacOSLook.scheme.accentText : control.MacOSLook.scheme.label
         }
     }
 
@@ -58,7 +59,7 @@ T.MenuBarItem {
             implicitHeight: 20
             radius: 4
             fill: control.enabled && (control.highlighted || control.hovered)
-                   ? MacOSTheme.accent : "transparent"
+                   ? control.MacOSLook.scheme.accent : "transparent"
             // Where the keys are: the bar has the keyboard and this is its
             // item, its menu shut.
             readonly property bool keyed: control.highlighted && control.menuBar !== null
@@ -67,7 +68,7 @@ T.MenuBarItem {
 
             FocusRing {
                 shapeRadius: plate.radius
-                ringColor: MacOSTheme.keyboardFocusIndicator
+                ringColor: control.MacOSLook.scheme.keyboardFocusIndicator
                 shown: plate.keyed
             }
         }

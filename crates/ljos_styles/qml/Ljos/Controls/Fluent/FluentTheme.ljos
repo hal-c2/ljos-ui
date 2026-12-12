@@ -1,0 +1,11 @@
+// The application's Fluent scheme (FluentScheme): what every control of
+// Ljos.Controls.Fluent draws with unless an item it is in sets an appearance
+// of its own (`Appearance.dark`, `.accent`, `.highContrast`, `.surface`,
+// `.onSurface`; docs/DIALECT.md §4.16), which draws it and what is in it
+// with a FluentScheme of its own. Light or dark, contrast and the accent
+// follow Ljos.Design's Colors until the app sets them here, and an app
+// may set any role (`FluentTheme.accent = "#0f6cbd"`).
+pragma Singleton
+import Ljos.Ui
+
+FluentScheme {}
