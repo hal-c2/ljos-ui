@@ -10,7 +10,7 @@
 //! other by its import alone.
 
 use ljos_engine::{Engine, LjosType, MetaRef, Version};
-use ljos_platform::{FileDialog, FolderDialog};
+use ljos_platform::{ColorDialog, FileDialog, FolderDialog, FontDialog, MessageDialog};
 
 use crate::ljos::DRAWN;
 use crate::style::BASIC;
@@ -39,7 +39,13 @@ pub(crate) fn register(
     let version = Version::new(1, 0);
     crate::ljos::register_templates(engine, MODULE, version);
     // The same dialogs as `Ljos.Controls.Basic`: the system draws them.
-    for meta in [FileDialog::static_meta(), FolderDialog::static_meta()] {
+    for meta in [
+        FileDialog::static_meta(),
+        FolderDialog::static_meta(),
+        ColorDialog::static_meta(),
+        FontDialog::static_meta(),
+        MessageDialog::static_meta(),
+    ] {
         engine.register_type(MODULE, version, MetaRef::Static(meta));
     }
     if own.is_empty() && !built {

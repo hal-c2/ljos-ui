@@ -6,13 +6,14 @@
 //! the compat pass can lower a file of Qt's that uses it. Each is the
 //! Basic style's control as `QtQuick.Controls` has it, the same file under
 //! the same name: a file in Ljós's API and the Qt file it was lowered from
-//! make the same objects, drawn the same. `FileDialog` and `FolderDialog`
-//! are `QtQuick.Dialogs`' own types under a second name. What the module has decides what
+//! make the same objects, drawn the same. The file, folder, colour, font
+//! and message dialogs are `QtQuick.Dialogs`' own types under a second
+//! name. What the module has decides what
 //! the pass lowers (`qml_compat`, through `ljos.txt`), so a control added
 //! here is one a file of Qt's may now be lowered with.
 
 use ljos_engine::{Engine, LjosType, MetaObject, MetaRef, Version};
-use ljos_platform::{FileDialog, FolderDialog};
+use ljos_platform::{ColorDialog, FileDialog, FolderDialog, FontDialog, MessageDialog};
 
 use crate::style::BASIC;
 use crate::util;
@@ -106,7 +107,13 @@ pub(crate) fn register(engine: &Engine, basic: &[String], own_basic: &[String]) 
     register_templates(engine, MODULE, version);
     // QtQuick.Dialogs' own, as they are: the system's dialog when it has
     // one, else the one ljos_platform draws.
-    for meta in [FileDialog::static_meta(), FolderDialog::static_meta()] {
+    for meta in [
+        FileDialog::static_meta(),
+        FolderDialog::static_meta(),
+        ColorDialog::static_meta(),
+        FontDialog::static_meta(),
+        MessageDialog::static_meta(),
+    ] {
         engine.register_type(MODULE, version, MetaRef::Static(meta));
     }
     for name in DRAWN {

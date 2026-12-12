@@ -50,7 +50,9 @@ pub use source::{
 };
 pub use values::{GeoCircle, GeoPath, GeoPolygon, GeoRectangle, Shape};
 
-/// Registers `QtPositioning` on `engine`: the one seam a host calls.
+/// Registers `QtPositioning` on `engine`, and `Ljos.Positioning`, which has
+/// its types and its helper singleton under the same names
+/// (docs/DIALECT.md §4.1): the one seam a host calls.
 pub fn register(engine: &ljos::Engine) {
     for ty in values::all() {
         engine.register_value_type(ty);
@@ -58,8 +60,13 @@ pub fn register(engine: &ljos::Engine) {
     engine.register_module(
         ljos::module!("QtPositioning" 6.0 => [PositionSource, Position, PluginParameter]),
     );
-    engine.register_singleton::<helpers::QtPositioning>(
-        "QtPositioning",
-        ljos::prelude::Version::new(6, 0),
+    engine.register_module(
+        ljos::module!("Ljos.Positioning" 1.0 => [PositionSource, Position, PluginParameter]),
     );
+    for (uri, version) in [
+        ("QtPositioning", ljos::prelude::Version::new(6, 0)),
+        ("Ljos.Positioning", ljos::prelude::Version::new(1, 0)),
+    ] {
+        engine.register_singleton::<helpers::QtPositioning>(uri, version);
+    }
 }
