@@ -62,7 +62,7 @@ use scope::{Base, Home, PLACED};
 
 pub use cause::Xhr;
 pub use cause::{
-    Aliased, Animated, Cause, Differs, Font, Hider, Layout, Loader, Message, Owner, Row,
+    Aliased, Animated, Cause, Differs, Font, Hider, Layout, Loader, Message, Owner, Row, Shader,
     Synchronized,
 };
 pub use group::{Alone, References, group, references};
