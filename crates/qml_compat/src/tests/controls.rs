@@ -480,6 +480,26 @@ fn universal_s_colours_are_read_as_written() {
     );
 }
 
+/// Only what a theme can be is written as Ljós's `dark`: a key the choice
+/// tests is compared as the style's number still, which a bool is not, and
+/// keeps the file (#1267).
+#[test]
+fn a_theme_key_a_choice_tests_keeps_the_file() {
+    for look in ["Material", "Universal"] {
+        let source = format!(
+            "import QtQuick\nimport QtQuick.Controls.{look}\nPane {{\n  property int mode\n  \
+             {look}.theme: mode === {look}.Dark ? {look}.Dark : {look}.Light\n}}\n"
+        );
+        assert_eq!(
+            kept_for(&source),
+            format!(
+                "it reads `{look}.Dark`, which Ljos.Controls.{look}'s theme has nothing like yet"
+            ),
+            "{look}"
+        );
+    }
+}
+
 /// What Ljós's Material theme has nothing like keeps the file, saying so.
 #[test]
 fn what_ljos_s_material_theme_lacks_keeps_the_file() {
