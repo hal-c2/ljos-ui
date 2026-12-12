@@ -3,7 +3,8 @@
 use naga::back::glsl;
 use naga::valid::{Capabilities, ModuleInfo, ValidationFlags, Validator};
 use naga::{
-    AddressSpace, Handle, Module, ResourceBinding, ScalarKind, ShaderStage, TypeInner, VectorSize,
+    AddressSpace, ArraySize, Binding, BuiltIn, Expression, Handle, Module, ResourceBinding,
+    ScalarKind, ShaderStage, Span, TypeInner, VectorSize,
 };
 
 use crate::reflect::{WGSL_FRAGMENT, WGSL_VERTEX, wgsl_with_prelude};
@@ -68,6 +69,11 @@ pub fn compile(source: &str, stage: Stage) -> Result<Compiled, Error> {
             sampler,
         });
     }
+    let info = if drop_point_size(&mut module) {
+        validate(&module, &text)?
+    } else {
+        info
+    };
     let wgsl =
         naga::back::wgsl::write_string(&module, &info, naga::back::wgsl::WriterFlags::empty())
             .map_err(|e| Error::Compile(format!("cannot write WGSL: {e}")))?;
@@ -107,6 +113,7 @@ pub fn compile_wgsl(source: &str, stage: Stage) -> Result<Compiled, Error> {
         });
     }
     let info = validate(&module, &text)?;
+    same_as_std140(&module)?;
     let gl = gl_texts(&module, &info, stage, entry)?;
     // The `ljos` block's members by the names the painter fills.
     let blocks = blocks(&module, &gl.reflection, |group, name| {
@@ -234,7 +241,11 @@ fn blocks(
                 group,
                 binding,
                 offset,
-                size: *span,
+                // GL binds the block's std140 size, which is at least a
+                // `vec4`; WGSL's span can be shorter.
+                size: (*span)
+                    .max(std140(module, var.ty).size)
+                    .next_multiple_of(16),
                 members: members
                     .iter()
                     .filter_map(|m| {
@@ -309,4 +320,179 @@ fn pairs(module: &Module, reflection: &glsl::ReflectionInfo) -> Vec<Pair> {
         .collect();
     found.sort_by(|a, b| a.0.cmp(&b.0).then_with(|| a.1.name.cmp(&b.1.name)));
     found.into_iter().map(|(_, p)| p).collect()
+}
+
+/// WGSL has no point size and wgpu draws every point one pixel wide, so
+/// a vertex stage's `gl_PointSize` stays in its GL text: the WGSL entry
+/// point's result leaves it out, and the WGSL keeps only what the entry
+/// point uses. Says whether it did.
+fn drop_point_size(module: &mut Module) -> bool {
+    let mut dropped = false;
+    for ep in &mut module.entry_points {
+        let Some(result) = ep.function.result.as_mut() else {
+            continue;
+        };
+        let old = result.ty;
+        let ty = &module.types[old];
+        let TypeInner::Struct { members, span } = &ty.inner else {
+            continue;
+        };
+        let Some(at) = members
+            .iter()
+            .position(|m| m.binding == Some(Binding::BuiltIn(BuiltIn::PointSize)))
+        else {
+            continue;
+        };
+        let mut kept = members.clone();
+        kept.remove(at);
+        let without = naga::Type {
+            name: ty.name.clone(),
+            inner: TypeInner::Struct {
+                members: kept,
+                span: *span,
+            },
+        };
+        let new = module.types.insert(without, Span::UNDEFINED);
+        result.ty = new;
+        for (_, e) in ep.function.expressions.iter_mut() {
+            if let Expression::Compose { ty, components } = e
+                && *ty == old
+            {
+                *ty = new;
+                components.remove(at);
+            }
+        }
+        dropped = true;
+    }
+    if dropped {
+        // The WGSL writer prints every struct in the module, used or not,
+        // so the old result type would bring the point size back.
+        // Compacting keeps what the entry points reach.
+        naga::compact::compact(module, naga::compact::KeepUnused::No);
+    }
+    dropped
+}
+
+/// Where a type sits in a std140 block.
+#[derive(Clone, Copy)]
+struct Std140 {
+    align: u32,
+    size: u32,
+}
+
+/// A type's alignment and size under std140, the layout of the GL text's
+/// blocks.
+fn std140(module: &Module, ty: Handle<naga::Type>) -> Std140 {
+    let vec4 = |a: u32| a.next_multiple_of(16);
+    match &module.types[ty].inner {
+        TypeInner::Scalar(s) | TypeInner::Atomic(s) => Std140 {
+            align: u32::from(s.width),
+            size: u32::from(s.width),
+        },
+        TypeInner::Vector { size, scalar } => {
+            let width = u32::from(scalar.width);
+            let n = *size as u32;
+            Std140 {
+                align: width * if n == 2 { 2 } else { 4 },
+                size: width * n,
+            }
+        }
+        // Columns are an array of vectors, each a `vec4` apart.
+        TypeInner::Matrix {
+            columns, scalar, ..
+        } => Std140 {
+            align: 16,
+            size: vec4(u32::from(scalar.width) * 4) * *columns as u32,
+        },
+        TypeInner::Array { base, size, .. } => {
+            let element = std140(module, *base);
+            let stride = element.size.next_multiple_of(vec4(element.align));
+            let count = match size {
+                ArraySize::Constant(n) => n.get(),
+                _ => 1,
+            };
+            Std140 {
+                align: vec4(element.align),
+                size: stride * count,
+            }
+        }
+        TypeInner::Struct { members, .. } => {
+            let mut end: u32 = 0;
+            let mut align = 16;
+            for m in members {
+                let t = std140(module, m.ty);
+                align = align.max(t.align);
+                end = end.next_multiple_of(t.align) + t.size;
+            }
+            Std140 {
+                align,
+                size: end.next_multiple_of(align),
+            }
+        }
+        _ => Std140 { align: 4, size: 4 },
+    }
+}
+
+/// The GL text declares a WGSL file's blocks member by member, so GL lays
+/// them out as std140. Where WGSL puts a member elsewhere (`@size`,
+/// `@align`, a matrix of two rows, an array of narrow elements), GL would
+/// read other bytes than wgpu: the file is refused, naming the member.
+fn same_as_std140(module: &Module) -> Result<(), Error> {
+    for (_, var) in module.global_variables.iter() {
+        if var.space == AddressSpace::Uniform {
+            same_struct(module, var.ty)?;
+        }
+    }
+    Ok(())
+}
+
+fn same_struct(module: &Module, ty: Handle<naga::Type>) -> Result<(), Error> {
+    let t = &module.types[ty];
+    let TypeInner::Struct { members, .. } = &t.inner else {
+        return Ok(());
+    };
+    let struct_name = t.name.as_deref().unwrap_or("struct");
+    let mut end: u32 = 0;
+    for m in members {
+        let gl = std140(module, m.ty);
+        let at = end.next_multiple_of(gl.align);
+        end = at + gl.size;
+        let name = || format!("`{struct_name}.{}`", m.name.as_deref().unwrap_or("?"));
+        if m.offset != at {
+            return Err(Error::Compile(format!(
+                "{} is at byte {} in WGSL but {at} in the GL text's std140 block, so GL would \
+                 read other bytes; leave out @size and @align, or pad with members of its own",
+                name(),
+                m.offset,
+            )));
+        }
+        same_inside(module, m.ty).map_err(|why| Error::Compile(format!("{}: {why}", name())))?;
+    }
+    Ok(())
+}
+
+/// What makes a member's own layout differ between WGSL and std140.
+fn same_inside(module: &Module, ty: Handle<naga::Type>) -> Result<(), String> {
+    match &module.types[ty].inner {
+        TypeInner::Matrix { rows, .. } if *rows == VectorSize::Bi => Err(
+            "a matrix of two rows has its columns 8 bytes apart in WGSL but 16 in the GL \
+             text's std140 block; use vec4f members"
+                .to_owned(),
+        ),
+        TypeInner::Array { base, stride, .. } => {
+            let element = std140(module, *base);
+            let gl = element
+                .size
+                .next_multiple_of(element.align.next_multiple_of(16));
+            if *stride != gl {
+                return Err(format!(
+                    "its elements are {stride} bytes apart in WGSL but {gl} in the GL text's \
+                     std140 block; use elements of 16 bytes"
+                ));
+            }
+            same_inside(module, *base)
+        }
+        TypeInner::Struct { .. } => same_struct(module, ty).map_err(|e| e.to_string()),
+        _ => Ok(()),
+    }
 }
