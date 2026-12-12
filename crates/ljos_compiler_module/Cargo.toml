@@ -20,7 +20,7 @@ test = false
 doctest = false
 
 [dependencies]
-ljos_dylib = { path = "../ljos_dylib", default-features = false }
+ljos_dylib = { path = "../ljos_dylib", default-features = false, features = ["js"] }
 ljos_dev = { path = "../ljos_dev" }
 ljos_oracle = { path = "../ljos_oracle" }
 ljos_styles = { path = "../ljos_styles" }

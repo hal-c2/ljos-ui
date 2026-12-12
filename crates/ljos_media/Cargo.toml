@@ -9,7 +9,10 @@ repository.workspace = true
 publish.workspace = true
 
 [features]
-default = ["decode", "audio", "v4l2"]
+default = ["decode", "audio", "v4l2", "js"]
+# The JS engine (QuickJS) for what the compiler could not lower; off, a
+# fully typed app links none (ljos_engine's `js`).
+js = ["ljos_engine/js", "ljos_platform/js", "ljos_quick/js"]
 # Demux and decode with FilmCraft. Without it every source is an error
 # (MediaPlayer.FormatError, SoundEffect.Error).
 decode = [
@@ -32,9 +35,9 @@ audio = ["dep:cpal"]
 v4l2 = ["dep:libc", "decode"]
 
 [dependencies]
-ljos_engine = { path = "../ljos_engine" }
-ljos_platform = { path = "../ljos_platform" }
-ljos_quick = { path = "../ljos_quick" }
+ljos_engine = { path = "../ljos_engine", default-features = false }
+ljos_platform = { path = "../ljos_platform", default-features = false }
+ljos_quick = { path = "../ljos_quick", default-features = false, features = ["shader-compile"] }
 ljos_render = { path = "../ljos_render", default-features = false }
 ljos_runtime = { path = "../ljos_runtime" }
 thiserror.workspace = true

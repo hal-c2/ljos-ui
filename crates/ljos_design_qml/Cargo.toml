@@ -12,7 +12,7 @@ build = "build.rs"
 [dependencies]
 # The roles a theme may set and how they are read and checked.
 ljos_design = { path = "../ljos_design" }
-ljos_engine = { path = "../ljos_engine" }
+ljos_engine = { path = "../ljos_engine", default-features = false }
 ljos_ir = { path = "../ljos_ir" }
 
 [build-dependencies]
@@ -24,3 +24,9 @@ qt_types = { path = "../qt_types" }
 
 [lints]
 workspace = true
+
+[features]
+default = ["js"]
+# The JS engine (QuickJS) for what the compiler could not lower; off, a
+# fully typed app links none (ljos_engine's `js`).
+js = ["ljos_engine/js"]

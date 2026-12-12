@@ -10,8 +10,8 @@ publish.workspace = true
 
 [dependencies]
 ljos_a11y = { path = "../ljos_a11y" }
-ljos_engine = { path = "../ljos_engine" }
-ljos_quick = { path = "../ljos_quick" }
+ljos_engine = { path = "../ljos_engine", default-features = false }
+ljos_quick = { path = "../ljos_quick", default-features = false, features = ["shader-compile"] }
 ljos_render = { path = "../ljos_render", features = ["b0"] }
 ljos_runtime = { path = "../ljos_runtime" }
 ljos_text = { path = "../ljos_text", default-features = false }
@@ -23,6 +23,10 @@ egui-wgpu = { version = "0.37.0", optional = true }
 ljos_3d = { path = "../ljos_3d", optional = true }
 
 [features]
+default = ["js"]
+# The JS engine (QuickJS) for what the compiler could not lower; off, a
+# fully typed app links none (ljos_engine's `js`).
+js = ["ljos_engine/js", "ljos_quick/js"]
 # Backdrop materials on egui-wgpu's device (src/backdrop_wgpu.rs).
 wgpu = ["dep:egui-wgpu"]
 quick3d = ["wgpu", "dep:ljos_3d"]

@@ -13,7 +13,10 @@ name = "packed-app"
 path = "src/main.rs"
 
 [features]
-default = []
+# `js`: the JS engine, for QML the compiler could not lower. A program
+# whose QML is fully typed can be built without it (`--no-default-features`).
+default = ["js"]
+js = ["ljos/js", "ljos_dylib?/js"]
 # QtQuick3D (View3D, Model, RuntimeLoader and their kin) and glTF files,
 # drawn on the painter's device through wgpu.
 quick3d = ["ljos/quick3d", "dep:ljos_quick3d", "ljos_dylib?/quick3d"]

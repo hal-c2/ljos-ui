@@ -18,7 +18,7 @@ test = false
 doctest = false
 
 [dependencies]
-ljos_dylib = { path = "../ljos_dylib", default-features = false }
+ljos_dylib = { path = "../ljos_dylib", default-features = false, features = ["js"] }
 ljos_lottie = { path = "../ljos_lottie" }
 
 [lints]

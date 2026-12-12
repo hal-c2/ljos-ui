@@ -9,7 +9,10 @@ repository.workspace = true
 publish.workspace = true
 
 [features]
-default = ["shader-compile"]
+default = ["shader-compile", "js"]
+# The JS engine (QuickJS) for what the compiler could not lower; off, a
+# fully typed app links none (ljos_engine's `js`).
+js = ["ljos_engine/js", "ljos_platform/js"]
 # A ShaderEffect's GLSL source is compiled when it is shown (with naga).
 # Without it only the `.ljsh` files `ljos shaders` makes are read, which is
 # what a shipped application wants.
@@ -34,10 +37,10 @@ markdown = ["ljos_text/markdown"]
 ljos_a11y = { path = "../ljos_a11y" }
 # The limits of docs/design: how long a fade lasts with reduced motion.
 ljos_design = { path = "../ljos_design" }
-ljos_engine = { path = "../ljos_engine" }
+ljos_engine = { path = "../ljos_engine", default-features = false }
 # The clipboard, remote fonts and the modules of the platform (QtCore,
 # QtQuick.Dialogs).
-ljos_platform = { path = "../ljos_platform" }
+ljos_platform = { path = "../ljos_platform", default-features = false }
 ljos_reactive = { path = "../ljos_reactive" }
 ljos_render = { path = "../ljos_render", default-features = false }
 ljos_route = { path = "../ljos_route" }

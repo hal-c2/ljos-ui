@@ -10,17 +10,17 @@ publish.workspace = true
 
 [dependencies]
 ljos_a11y = { path = "../ljos_a11y" }
-ljos_controls = { path = "../ljos_controls" }
+ljos_controls = { path = "../ljos_controls", default-features = false }
 # The native-look styles, registered over the controls. The platform's own
 # is on for its target (below); the facade's `styles-*` add others.
-ljos_styles = { path = "../ljos_styles" }
+ljos_styles = { path = "../ljos_styles", default-features = false }
 # `wgpu`: backdrop materials on the wgpu painter (src/backdrop_wgpu.rs).
-ljos_egui = { path = "../ljos_egui", features = ["wgpu"] }
+ljos_egui = { path = "../ljos_egui", features = ["wgpu"], default-features = false }
 # B0's shader callbacks, which the GL painter runs (src/gl_shader.rs).
 # R draws a window on the processor, with threads (src/cpu.rs).
 ljos_render = { path = "../ljos_render", features = ["b0", "threads"] }
-ljos_engine = { path = "../ljos_engine" }
-ljos_quick = { path = "../ljos_quick" }
+ljos_engine = { path = "../ljos_engine", default-features = false }
+ljos_quick = { path = "../ljos_quick", default-features = false, features = ["shader-compile"] }
 ljos_runtime = { path = "../ljos_runtime" }
 ljos_host = { path = "../ljos_host" }
 # Only with `media` (on by default): QtMultimedia, registered beside the
@@ -34,7 +34,7 @@ ljos_webrtc = { path = "../ljos_webrtc", optional = true }
 # The HTTP fetcher (`network`), and (below, off Android) the desktop's own
 # clipboard and dialogs, which only the shell's loop installs; the other
 # hosts keep the in-process ones.
-ljos_platform = { path = "../ljos_platform" }
+ljos_platform = { path = "../ljos_platform", default-features = false }
 egui.workspace = true
 # The loop is the shell's own (ARCHITECTURE.md §7.3): winit through
 # ljos_host, egui's input translation and its painters. Not in the
@@ -92,7 +92,7 @@ blocking.workspace = true
 # check mark state.
 [target.'cfg(target_os = "macos")'.dependencies]
 # The platform's own style, as Qt's default there.
-ljos_styles = { path = "../ljos_styles", features = ["macos"] }
+ljos_styles = { path = "../ljos_styles", features = ["macos"], default-features = false }
 objc2.workspace = true
 objc2-app-kit = { workspace = true, features = ["NSWorkspace", "NSAccessibility", "NSDragging", "NSDraggingItem", "NSDraggingSession", "NSEvent", "NSGraphicsContext", "NSImage", "NSBitmapImageRep", "NSImageRep", "NSGraphics", "NSPasteboard", "NSPasteboardItem", "NSView", "NSWindow", "objc2-quartz-core", "NSMenu", "NSMenuItem", "NSCell", "NSColor", "NSColorSpace", "NSAppearance", "block2", "objc2-core-foundation"] }
 objc2-foundation = { workspace = true, features = ["NSNotification", "NSOperation", "block2", "NSArray", "NSData", "NSGeometry", "NSProcessInfo", "NSUserDefaults", "NSDictionary", "NSValue", "NSURL", "NSKeyValueObserving"] }
@@ -106,7 +106,7 @@ objc2-core-graphics.workspace = true
 [target.'cfg(target_os = "windows")'.dependencies]
 # The platform's own styles: Windows, Qt's default there, and
 # FluentWinUI3, designed for Windows 11.
-ljos_styles = { path = "../ljos_styles", features = ["windows", "fluentwinui3"] }
+ljos_styles = { path = "../ljos_styles", features = ["windows", "fluentwinui3"], default-features = false }
 windows-sys = { workspace = true, features = [
   "Win32_Foundation",
   "Win32_Graphics_Gdi",
@@ -157,7 +157,7 @@ wgpu = { workspace = true, optional = true, features = ["gles"] }
 
 # The platform's own style, as Qt's default there.
 [target.'cfg(target_os = "ios")'.dependencies]
-ljos_styles = { path = "../ljos_styles", features = ["ios"] }
+ljos_styles = { path = "../ljos_styles", features = ["ios"], default-features = false }
 # UIAccessibility's settings (`settings/uikit.rs`).
 objc2.workspace = true
 objc2-foundation = { workspace = true, features = ["NSNotification", "NSOperation", "block2", "NSProcessInfo"] }
@@ -171,11 +171,11 @@ block2.workspace = true
 # (ljos_platform's `android` and `ios`). On iOS arboard does not even
 # build: it takes iOS for a Unix with Wayland (#971).
 [target.'cfg(not(any(target_os = "android", target_os = "ios")))'.dependencies]
-ljos_platform = { path = "../ljos_platform", features = ["native"] }
+ljos_platform = { path = "../ljos_platform", features = ["native"], default-features = false }
 
 [target.'cfg(target_os = "android")'.dependencies]
 # The platform's own style, as Qt's default there.
-ljos_styles = { path = "../ljos_styles", features = ["material"] }
+ljos_styles = { path = "../ljos_styles", features = ["material"], default-features = false }
 android-activity = { workspace = true, optional = true }
 ndk = { workspace = true, optional = true }
 log = { workspace = true, optional = true }
@@ -188,7 +188,10 @@ ndk-context = { workspace = true, optional = true }
 libc.workspace = true
 
 [features]
-default = ["standard", "network", "regex", "markdown", "media", "media-audio", "media-camera"]
+default = ["standard", "network", "regex", "markdown", "media", "media-audio", "media-camera", "js"]
+# The JS engine (QuickJS) for what the compiler could not lower; off, a
+# fully typed app links none (ljos_engine's `js`).
+js = ["ljos_controls/js", "ljos_egui/js", "ljos_engine/js", "ljos_media?/js", "ljos_platform/js", "ljos_quick/js", "ljos_styles/js"]
 # The standard modules (QtQml, QtQuick, QtQuick.Controls and its styles)
 # registered on the Engine the shell makes, as `ljos::engine()` registers
 # them. A shaken build (docs/research/14-tree-shaking.md) leaves it off and
@@ -235,7 +238,7 @@ eframe = ["dep:eframe"]
 # Has the standard modules whole: a user's file may name any of their
 # types. Links no compiler: the set's `compiler` module is loaded when the
 # user's first file comes (docs/research/15-runtime-modules.md, D4).
-user-qml-module = ["standard", "network", "regex", "markdown", "dep:notify", "dep:ljos_ir", "dep:ljos_js"]
+user-qml-module = ["js", "standard", "network", "regex", "markdown", "dep:notify", "dep:ljos_ir", "dep:ljos_js"]
 # The same with the compiler linked (`Setup::link_user_compiler`, run only
 # once the user has a file).
 user-qml = ["user-qml-module", "dep:ljos_dev"]

@@ -12,11 +12,11 @@ publish.workspace = true
 # derive and the attribute macros generate must resolve through it, as
 # it does for an application outside this repository.
 [dependencies]
-ljos = { path = "../ljos", default-features = false }
+ljos = { path = "../ljos", default-features = false, features = ["js"] }
 
 # `testing`: the facade's window without a platform, for the tests.
 [dev-dependencies]
-ljos = { path = "../ljos", default-features = false, features = ["testing"] }
+ljos = { path = "../ljos", default-features = false, features = ["testing", "js"] }
 
 [lints]
 workspace = true
