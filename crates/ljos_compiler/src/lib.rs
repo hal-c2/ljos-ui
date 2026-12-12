@@ -106,6 +106,15 @@ impl Compiled {
     }
 }
 
+/// The files of the type the shader at `key` (its path from the root, with
+/// its suffix) is, in Ljós's API, and their text: none when `key` is no
+/// shader. A tool that loads a project file by file, rather than through a
+/// [`Project`], adds them to know what an import of the shader names.
+#[must_use]
+pub fn shader_type_files(key: &str, source: &str) -> Vec<(String, String)> {
+    shader::files(key, source)
+}
+
 /// A finding as an error of a QML text (`Qt.createQmlObject`'s): line,
 /// column and message. One in a module the text reaches (`module` is its
 /// key) is at no place of the text, so it is at line 0 and its message
