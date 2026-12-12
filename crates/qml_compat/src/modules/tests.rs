@@ -165,8 +165,13 @@ fn no_two_qt_modules_have_a_name_for_two_types() {
     // imports last, as Qt does (LOOKED_UP); the order of PLACED, Material
     // first, is the one such files are written in, and only says which
     // type's members a binding is read against, which the two share.
-    // Universal's by name is so too, and a file imports one style by name.
-    let by_name = [crate::QT_MATERIAL, crate::QT_UNIVERSAL];
+    // Every other style by name is so too, and a file imports one style by
+    // name.
+    let by_name: Vec<&str> = ROWS
+        .iter()
+        .map(|row| row.uri)
+        .filter(|uri| uri.starts_with("QtQuick.Controls.") && !crate::QT_CONTROLS.contains(uri))
+        .collect();
     let one_group = |a: &str, b: &str| {
         [(a, b), (b, a)].into_iter().any(|(m, c)| {
             by_name.contains(&m) && (crate::QT_CONTROLS.contains(&c) || by_name.contains(&c))

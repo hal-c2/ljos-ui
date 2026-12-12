@@ -978,14 +978,18 @@ pub(crate) enum Base {
 
 /// The modules of Qt's whose types say how an object is placed and sized,
 /// in the order a name is looked up in them.
-/// Material's and Universal's by name come before the controls': a file
-/// that imports both imports the style it names after the module that
-/// chooses one.
-pub(crate) const PLACED: [Qt; 7] = [
+/// The styles by name come before the controls': a file that imports both
+/// imports the style it names after the module that chooses one.
+pub(crate) const PLACED: [Qt; 12] = [
     Qt::Quick,
     Qt::Layouts,
     Qt::Material,
     Qt::Universal,
+    Qt::Fusion,
+    Qt::MacOs,
+    Qt::Ios,
+    Qt::Windows,
+    Qt::FluentWinUI3,
     Qt::Controls,
     Qt::Shapes,
     Qt::Dialogs,

@@ -85,9 +85,9 @@ pub const CONTROLS: &str = "Ljos.Controls.Basic";
 
 /// The modules of Qt's controls lowered to [`CONTROLS`]: the Basic style,
 /// and `QtQuick.Controls` where the program starts with Basic
-/// ([`Locals::controls_style`]). Qt's Material and Universal styles by name
-/// are lowered to [`MATERIAL`] and [`UNIVERSAL`] instead; another style's
-/// own module keeps its file.
+/// ([`Locals::controls_style`]). Qt's styles by name are lowered to Ljós's
+/// look of the same name instead ([`MATERIAL`], [`UNIVERSAL`],
+/// `Ljos.Controls.Fusion`, …); a style Ljós has no look of keeps its file.
 pub const QT_CONTROLS: &[&str] = &["QtQuick.Controls", "QtQuick.Controls.Basic"];
 
 /// Qt's Material style, imported by name.
@@ -3873,6 +3873,11 @@ impl<'a> Visit<'a> for Script<'_, '_> {
                         Qt::Dialogs,
                         Qt::Material,
                         Qt::Universal,
+                        Qt::Fusion,
+                        Qt::MacOs,
+                        Qt::Ios,
+                        Qt::Windows,
+                        Qt::FluentWinUI3,
                         Qt::Shapes,
                     ],
                     name,

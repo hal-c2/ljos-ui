@@ -135,8 +135,8 @@ fn the_controls_under_a_name_lower_and_a_style_of_their_own_keeps_the_file() {
             .replace("Button", "C.Button")
     );
     assert_eq!(
-        kept_for("import QtQuick\nimport QtQuick.Controls.Windows\nButton { }\n"),
-        "it imports `QtQuick.Controls.Windows`, which is not lowered yet"
+        kept_for("import QtQuick\nimport QtQuick.Controls.Imagine\nButton { }\n"),
+        "it imports `QtQuick.Controls.Imagine`, which is not lowered yet"
     );
 }
 
@@ -443,6 +443,30 @@ fn the_universal_style_by_name_is_ljos_s_universal() {
         ),
         "pragma Scripts: JavaScript; import Ljos.Ui\nimport Ljos.Controls.Universal\nPane {\n  property bool night\n  Appearance.dark: night ? true : false\n  Appearance.onSurface: \"#234567\"\n  Appearance.surface: \"#647687\"\n}\n"
     );
+}
+
+/// Qt's Fusion, macOS, iOS, Windows and FluentWinUI3 styles by name are
+/// Ljós's looks of the same name (#1273). None has an attached theme of
+/// its own, so only the import changes.
+#[test]
+fn the_other_styles_by_name_are_ljos_s_looks() {
+    for (qt, ljos) in [
+        ("QtQuick.Controls.Fusion", "Ljos.Controls.Fusion"),
+        ("QtQuick.Controls.macOS", "Ljos.Controls.macOS"),
+        ("QtQuick.Controls.iOS", "Ljos.Controls.iOS"),
+        ("QtQuick.Controls.Windows", "Ljos.Controls.Windows"),
+        ("QtQuick.Controls.FluentWinUI3", "Ljos.Controls.Fluent"),
+    ] {
+        assert_eq!(
+            lowered(&format!(
+                "import QtQuick\nimport {qt}\nPane {{\n  Column {{\n    Button {{ text: \"Go\" }}\n    Label {{ text: \"Ag\" }}\n  }}\n}}\n"
+            )),
+            format!(
+                "pragma Scripts: JavaScript; import Ljos.Ui\nimport {ljos}\nPane {{\n  Column {{\n    Button {{ text: \"Go\" }}\n    Label {{ text: \"Ag\" }}\n  }}\n}}\n"
+            ),
+            "{qt}"
+        );
+    }
 }
 
 /// What Ljós's appearance has nothing like of Universal's keeps the file,

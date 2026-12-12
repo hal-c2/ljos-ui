@@ -25,12 +25,17 @@ pub(crate) enum Ljos {
     Sensors,
     Material,
     Universal,
+    Fusion,
+    MacOs,
+    Ios,
+    Windows,
+    Fluent,
 }
 
 impl Ljos {
     /// In the order a shared line names them: `import Ljos.Ui; import
     /// Ljos.Core; import Ljos.Models; import Ljos.Layout`.
-    pub(crate) const ALL: [Ljos; 10] = [
+    pub(crate) const ALL: [Ljos; 15] = [
         Ljos::Ui,
         Ljos::Core,
         Ljos::Models,
@@ -41,6 +46,11 @@ impl Ljos {
         Ljos::Sensors,
         Ljos::Material,
         Ljos::Universal,
+        Ljos::Fusion,
+        Ljos::MacOs,
+        Ljos::Ios,
+        Ljos::Windows,
+        Ljos::Fluent,
     ];
 
     pub(crate) fn uri(self) -> &'static str {
@@ -55,6 +65,11 @@ impl Ljos {
             Ljos::Sensors => SENSORS,
             Ljos::Material => MATERIAL,
             Ljos::Universal => UNIVERSAL,
+            Ljos::Fusion => "Ljos.Controls.Fusion",
+            Ljos::MacOs => "Ljos.Controls.macOS",
+            Ljos::Ios => "Ljos.Controls.iOS",
+            Ljos::Windows => "Ljos.Controls.Windows",
+            Ljos::Fluent => "Ljos.Controls.Fluent",
         }
     }
 
@@ -72,14 +87,29 @@ impl Ljos {
             | Ljos::Net
             | Ljos::Sensors
             | Ljos::Material
-            | Ljos::Universal => None,
+            | Ljos::Universal
+            | Ljos::Fusion
+            | Ljos::MacOs
+            | Ljos::Ios
+            | Ljos::Windows
+            | Ljos::Fluent => None,
         }
     }
 
     /// Whether the first import that lowers to it takes its line, rather
     /// than the last: a second import of Qt's controls is the first again.
     fn first_takes_the_line(self) -> bool {
-        matches!(self, Ljos::Controls | Ljos::Material | Ljos::Universal)
+        matches!(
+            self,
+            Ljos::Controls
+                | Ljos::Material
+                | Ljos::Universal
+                | Ljos::Fusion
+                | Ljos::MacOs
+                | Ljos::Ios
+                | Ljos::Windows
+                | Ljos::Fluent
+        )
     }
 }
 
@@ -109,6 +139,13 @@ pub(crate) enum Qt {
     Material,
     /// `QtQuick.Controls.Universal`, the Universal style by name.
     Universal,
+    /// `QtQuick.Controls.Fusion`, `.macOS`, `.iOS`, `.Windows` and
+    /// `.FluentWinUI3`: styles by name with no attached theme of their own.
+    Fusion,
+    MacOs,
+    Ios,
+    Windows,
+    FluentWinUI3,
     Synchronizer,
 }
 
@@ -146,6 +183,11 @@ impl Qt {
             Qt::VectorImage => &[Qt::VectorImage],
             Qt::Material => &[Qt::Material],
             Qt::Universal => &[Qt::Universal],
+            Qt::Fusion => &[Qt::Fusion],
+            Qt::MacOs => &[Qt::MacOs],
+            Qt::Ios => &[Qt::Ios],
+            Qt::Windows => &[Qt::Windows],
+            Qt::FluentWinUI3 => &[Qt::FluentWinUI3],
             Qt::Synchronizer => &[Qt::Synchronizer],
         }
     }
@@ -518,7 +560,35 @@ pub(crate) const ROWS: &[Row] = &[
         takes_the_line: true,
         names_types: true,
     },
+    // Qt's other styles by name are Ljós's looks of the same name (#1273).
+    // None has an attached theme of its own: what a file asks of them is
+    // `Appearance`'s, which every look reads. Under a name each is kept,
+    // as Material's is.
+    by_name("QtQuick.Controls.Fusion", Qt::Fusion, Ljos::Fusion),
+    by_name("QtQuick.Controls.macOS", Qt::MacOs, Ljos::MacOs),
+    by_name("QtQuick.Controls.iOS", Qt::Ios, Ljos::Ios),
+    by_name("QtQuick.Controls.Windows", Qt::Windows, Ljos::Windows),
+    by_name(
+        "QtQuick.Controls.FluentWinUI3",
+        Qt::FluentWinUI3,
+        Ljos::Fluent,
+    ),
 ];
+
+/// The row of a Qt style imported by name whose controls are the Ljós look
+/// `ljos`'s.
+const fn by_name(uri: &'static str, qt: Qt, ljos: Ljos) -> Row {
+    Row {
+        uri,
+        qt,
+        under_name: UnderName::IsAnother,
+        styled: false,
+        described: Described::WithLjos,
+        lowers_to: ljos,
+        takes_the_line: true,
+        names_types: true,
+    }
+}
 
 /// Qt's modules that Ljós's API has nothing of yet, with what it lacks:
 /// what a program that imports one waits for.
@@ -575,7 +645,17 @@ pub(crate) fn row(uri: &str) -> Option<&'static Row> {
 /// imports `QtQuick` or not.
 pub(crate) const LOOKED_UP: &[&[Qt]] = &[
     &[Qt::Layouts],
-    &[Qt::Controls, Qt::Dialogs, Qt::Material, Qt::Universal],
+    &[
+        Qt::Controls,
+        Qt::Dialogs,
+        Qt::Material,
+        Qt::Universal,
+        Qt::Fusion,
+        Qt::MacOs,
+        Qt::Ios,
+        Qt::Windows,
+        Qt::FluentWinUI3,
+    ],
     &[Qt::Shapes, Qt::Effects, Qt::VectorImage],
     &[Qt::QmlModels, Qt::XmlListModel, Qt::FolderListModel],
     &[Qt::Multimedia],
@@ -745,24 +825,13 @@ impl Modules {
         imports: impl Fn(Ljos) -> bool,
     ) -> (Option<Ljos>, bool) {
         let first = |core: bool| {
-            [
-                Ljos::Ui,
-                Ljos::Core,
-                Ljos::Models,
-                Ljos::Layout,
-                Ljos::Controls,
-                Ljos::Media,
-                Ljos::Net,
-                Ljos::Sensors,
-                Ljos::Material,
-                Ljos::Universal,
-            ]
-            .into_iter()
-            .filter(|ljos| core || *ljos != Ljos::Core)
-            .find(|ljos| {
-                self.ljos(*ljos)
-                    .is_some_and(|m| m.type_named(name).is_some())
-            })
+            Ljos::ALL
+                .into_iter()
+                .filter(|ljos| core || *ljos != Ljos::Core)
+                .find(|ljos| {
+                    self.ljos(*ljos)
+                        .is_some_and(|m| m.type_named(name).is_some())
+                })
         };
         if self.imports_core(&imports) {
             (first(true), false)
