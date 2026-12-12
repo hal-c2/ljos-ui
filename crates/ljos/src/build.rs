@@ -137,8 +137,10 @@
 //! that does not shake carries every style.
 //!
 //! Every build also says what it kept (§7 S9): [`Installed`], written
-//! beside the pack ([`kept_path`]) and into `modules.rs` as `KEPT`, a
-//! string the program carries. An update of the program's QML is built
+//! beside the pack as JSON ([`kept_path`]) and into `modules.rs` as
+//! `KEPT`, bytes the program carries in a binary form
+//! ([`Installed::to_binary`]) that it reads as it reads its pack, with no
+//! JSON reader. An update of the program's QML is built
 //! with [`Options::for_installed`]'s options and [`Options::update_pack`]
 //! writes into it what it reaches ([`Wants`]); the program checks it
 //! against `KEPT` before it runs it (`App::update`) and refuses one that
@@ -2103,17 +2105,22 @@ pub fn kept_path(pack: &Path) -> PathBuf {
     pack.with_file_name(name)
 }
 
-/// `modules.rs`'s `KEPT`: the program's kept set in the form
-/// [`Installed::find`] reads out of its bytes, and [`App::update`](crate::App::update)
-/// takes.
+/// `modules.rs`'s `KEPT`: the program's kept set in the binary form
+/// ([`Installed::to_binary`]) that [`Installed::find`] reads out of its
+/// bytes and [`App::update`](crate::App::update) takes.
 fn kept_rs(installed: &Installed) -> String {
+    let bytes: String = installed
+        .to_binary()
+        .into_iter()
+        .flat_map(std::ascii::escape_default)
+        .map(char::from)
+        .collect();
     format!(
         "\n/// What the program kept (docs/research/14-tree-shaking.md §7, S9): what an\n\
          /// update of its QML is checked against (`ljos::App::update`, `ljos update`).\n\
          #[allow(dead_code)]\n\
          #[used]\n\
-         pub static KEPT: &str = {:?};\n",
-        installed.to_embedded()
+         pub static KEPT: &[u8] = b\"{bytes}\";\n"
     )
 }
 

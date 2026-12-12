@@ -391,8 +391,10 @@ impl<M> App<M> {
     /// shipped to it after it was installed) in place of the
     /// [`source`](App::source) it was built with, when the program
     /// `installed` describes takes it: `installed` is the kept set its
-    /// build wrote (`modules.rs`'s `KEPT`, or the text of the `kept.json`
-    /// beside its pack). Call it after [`source`](App::source): a
+    /// build wrote into it (`modules.rs`'s `KEPT`), in the binary form
+    /// [`Installed::to_binary`](crate::update::Installed::to_binary)
+    /// writes, which the program reads with no JSON reader. Call it after
+    /// [`source`](App::source): a
     /// `source` after it replaces the update with the pack it names, and
     /// nothing is logged.
     ///
@@ -417,9 +419,9 @@ impl<M> App<M> {
     /// app.root("Main").run()?;
     /// ```
     #[must_use]
-    pub fn update(mut self, installed: &str, pack: impl AsRef<std::path::Path>) -> Self {
+    pub fn update(mut self, installed: &[u8], pack: impl AsRef<std::path::Path>) -> Self {
         let pack = pack.as_ref();
-        let checked = crate::update::Installed::from_json(installed)
+        let checked = crate::update::Installed::from_binary(installed)
             .map_err(crate::update::Refused::Installed)
             .and_then(|installed| {
                 let bytes = std::fs::read(pack)

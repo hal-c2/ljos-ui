@@ -21,8 +21,9 @@
 //!   with `false`); the Engine keeps the log, and at the end the program
 //!   says on stdout how many entries it kept.
 //!
-//! With `LJOS_PACKED_KEPT` naming the `kept.json` a build wrote and
-//! `LJOS_PACKED_UPDATE` an update's pack, it runs the update in place of
+//! With `LJOS_PACKED_KEPT` naming a file of the kept set in the binary
+//! form a program carries (`ljos::update::Installed::to_binary`, what
+//! `modules.rs`'s `KEPT` holds) and `LJOS_PACKED_UPDATE` an update's pack, it runs the update in place of
 //! the pack when the program the kept set describes takes it, and else
 //! says why not and runs the pack ([`ljos::App::update`];
 //! `features/tooling/tree-shaking.feature`).
@@ -67,7 +68,7 @@ fn main() -> ExitCode {
         std::env::var_os("LJOS_PACKED_KEPT"),
         std::env::var_os("LJOS_PACKED_UPDATE"),
     ) {
-        let kept = match std::fs::read_to_string(&kept) {
+        let kept = match std::fs::read(&kept) {
             Ok(kept) => kept,
             Err(e) => {
                 eprintln!("packed_log: {}: {e}", kept.to_string_lossy());

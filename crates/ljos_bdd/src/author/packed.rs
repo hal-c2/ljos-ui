@@ -170,8 +170,10 @@ impl Rig {
             .map_err(|e| format!("the project does not compile against the engine: {e}"))?;
         let reach = options.reach(&built, &[self.dir.path()], &oracle);
         let installed = options.installed(&engine, &reach, &oracle);
-        let kept = self.outside.path().join(ljos::build::KEPT_FILE);
-        std::fs::write(&kept, installed.to_json())
+        // In the form the program carries in `modules.rs`'s `KEPT`, which
+        // `App::update` reads.
+        let kept = self.outside.path().join("kept.bin");
+        std::fs::write(&kept, installed.to_binary())
             .map_err(|e| format!("cannot write the kept set: {e}"))?;
         let dir = self.dir.path().join(update);
         let source = ljos::dev::compile(&dir, Some(&engine), ljos::dev::OnError::Fail)

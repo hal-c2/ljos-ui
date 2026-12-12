@@ -457,7 +457,7 @@ fn a_shaken_build_says_what_it_kept_in_its_program_and_beside_its_pack() {
     assert_eq!(kept.needs, Some(BTreeSet::from(["regex".to_owned()])));
     assert_eq!(kept.keep, ["QtQuick.Canvas"]);
     // The program carries the same set, where `ljos update` finds it.
-    assert!(modules.contains("pub static KEPT: &str"), "{modules}");
+    assert!(modules.contains("pub static KEPT: &[u8] = b\"LJOSKEPT"), "{modules}");
     let found = ljos::build::Installed::find(modules.as_bytes());
     assert!(found.is_some(), "{modules}");
 }
