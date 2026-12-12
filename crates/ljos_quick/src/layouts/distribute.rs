@@ -19,6 +19,10 @@ pub(crate) struct Track {
     /// Only spanning items cover it and none starts in it. While such a
     /// track can grow, every track grows by the same amount.
     pub open: bool,
+    /// A spanning item made it prefer more than its own items ask: its
+    /// size is a share, and shares meet at whole pixels, as in Qt's
+    /// GridLayout.
+    pub spanned: bool,
 }
 
 impl Track {
@@ -29,6 +33,7 @@ impl Track {
         stretch: -1,
         used: false,
         open: false,
+        spanned: false,
     };
 }
 
@@ -166,7 +171,9 @@ fn widen_pref(tracks: &mut [Track], at: &[usize], own: &[bool], want: f64) {
     let n = at.len() as f64;
     for (i, size) in at.iter().zip(sizes) {
         // Nothing could take it (no track has a size at all): equal parts.
-        tracks[*i].pref = size + left / n;
+        let pref = size + left / n;
+        tracks[*i].spanned |= pref != tracks[*i].pref;
+        tracks[*i].pref = pref;
     }
 }
 
@@ -380,6 +387,7 @@ mod tests {
             stretch: -1,
             used: true,
             open: false,
+            spanned: false,
         }
     }
 
@@ -469,6 +477,31 @@ mod tests {
         );
         assert_eq!((t[0].pref, t[1].pref), (12.5, 37.5));
         assert_eq!((t[0].min, t[1].min), (12.5, 37.5));
+    }
+
+    /// qml6: rows of 8 and 20 under a child 40 tall meet at 11, not 11.43.
+    #[test]
+    fn rows_a_spanning_item_grows_are_marked_as_shares() {
+        let t = tracks(
+            3,
+            &[item(0, 8.0, false), item(1, 20.0, false), wide(0, 2, 40.0)],
+            0.0,
+            false,
+        );
+        assert_eq!(prefs(&t[..2]), vec![11.43, 28.57]);
+        assert!(t[0].spanned && t[1].spanned && !t[2].spanned);
+        assert_eq!(
+            edges(&t, &distribute(&t, 0.0, 40.0), 0.0)[..2],
+            [(0.0, 11.0), (11.0, 40.0)]
+        );
+        // A span that fits leaves its rows as their own items ask.
+        let t = tracks(
+            2,
+            &[item(0, 8.0, false), item(1, 20.0, false), wide(0, 2, 20.0)],
+            0.0,
+            false,
+        );
+        assert!(!t[0].spanned && !t[1].spanned);
     }
 
     #[test]
