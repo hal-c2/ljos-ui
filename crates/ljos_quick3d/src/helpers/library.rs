@@ -16,11 +16,22 @@ const URL_PREFIX: &str = "ljos-quick3d-helpers:/";
 
 const CATEGORY: &str = "ljos.quick3d";
 const URI: &str = "QtQuick3D.Helpers";
-/// The modules in the pack, each with the directory of its files.
-const MODULES: [(&str, &str); 3] = [
-    (URI, "QtQuick3D/Helpers"),
-    ("QtQuick3D.Effects", "QtQuick3D/Effects"),
-    ("QtQuick3D.Particles3D.impl", "QtQuick3D/Particles3D/impl"),
+/// The modules in the pack, each with its version and the directory of its
+/// files. `Ljos.Scene3D.Helpers` is Ljós's own name for the helpers
+/// (docs/DIALECT.md §4.1), so it takes the same files.
+const MODULES: [(&str, Version, &str); 4] = [
+    (URI, Version::new(6, 0), "QtQuick3D/Helpers"),
+    (
+        "Ljos.Scene3D.Helpers",
+        Version::new(1, 0),
+        "QtQuick3D/Helpers",
+    ),
+    ("QtQuick3D.Effects", Version::new(6, 0), "QtQuick3D/Effects"),
+    (
+        "QtQuick3D.Particles3D.impl",
+        Version::new(6, 0),
+        "QtQuick3D/Particles3D/impl",
+    ),
 ];
 
 #[derive(Debug)]
@@ -72,8 +83,8 @@ impl ComponentSource for Library {
     }
 }
 
-/// Registers the QML-written types of `QtQuick3D.Helpers` and
-/// `QtQuick3D.Effects` 6.0.
+/// Registers the QML-written types of `QtQuick3D.Helpers` (and
+/// `Ljos.Scene3D.Helpers`) and `QtQuick3D.Effects`.
 pub(super) fn register(engine: &Engine) {
     let (library, undecoded) = Library::embedded();
     let keys = library.keys();
@@ -91,9 +102,9 @@ pub(super) fn register(engine: &Engine) {
             ),
         );
     }
-    for (uri, directory) in MODULES {
+    for (uri, version, directory) in MODULES {
         for key in keys.iter().filter(|k| k.starts_with(directory)) {
-            if let Err(e) = engine.register_file_type(uri, Version::new(6, 0), key) {
+            if let Err(e) = engine.register_file_type(uri, version, key) {
                 engine.log(LogLevel::Warning, CATEGORY, format!("{uri}: {e}"));
             }
         }

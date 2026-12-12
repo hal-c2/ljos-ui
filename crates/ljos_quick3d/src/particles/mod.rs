@@ -57,6 +57,16 @@ pub(crate) fn register(engine: &Engine) {
         ParticleSceneShape3D,
         Affector3D, Gravity3D, PointRotator3D, Wander3D, Attractor3D, Repeller3D, ScaleAffector3D,
     ]));
+    engine.register_module(ljos::module!("Ljos.Scene3D.Particles" 1.0 => [
+        ParticleSystem3D, ParticleSystem3DLogging,
+        Particle3D, ModelParticle3D, SpriteParticle3D, LineParticle3D, ModelBlendParticle3D,
+        SpriteSequence3D, ParticleTable,
+        EmitBurst3D, DynamicBurst3D, ParticleEmitter3D, TrailEmitter3D,
+        Direction3D, VectorDirection3D, TargetDirection3D,
+        ParticleAbstractShape3D, ParticleShape3D, ParticleModelShape3D, ParticleCustomShape3D,
+        ParticleSceneShape3D,
+        Affector3D, Gravity3D, PointRotator3D, Wander3D, Attractor3D, Repeller3D, ScaleAffector3D,
+    ]));
 }
 
 fn floats(v: Vector3d) -> [f32; 3] {

@@ -66,6 +66,31 @@ pub(crate) fn register(engine: &Engine) {
         ProceduralSkyTextureData,
         ExtrudedTextGeometry,
     ]));
+    engine.register_module(ljos::module!("Ljos.Scene3D.Helpers" 1.0 => [
+        CuboidGeometry,
+        SphereGeometry,
+        CylinderGeometry,
+        ConeGeometry,
+        PlaneGeometry,
+        TorusGeometry,
+        CapsuleGeometry,
+        GridGeometry,
+        ExtendedSceneEnvironment,
+        InstanceRange,
+        RandomInstancing,
+        HeightFieldGeometry,
+        InfiniteGrid,
+        ProceduralMesh,
+        ProceduralMeshSubset,
+        RenderStatistics,
+        LookAtNode,
+        LodManager,
+        InstanceModel,
+        InstanceRepeater,
+        ProceduralTextureData,
+        ProceduralSkyTextureData,
+        ExtrudedTextGeometry,
+    ]));
     library::register(engine);
     crate::effects::register(engine);
 }
