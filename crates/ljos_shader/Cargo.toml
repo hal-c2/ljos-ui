@@ -1,6 +1,6 @@
 [package]
 name = "ljos_shader"
-description = "ShaderEffect programs: GLSL 440 to GLSL ES 300 and GL 330, std140 reflection, .ljsh artifacts"
+description = "Shader programs: GLSL 440 and WGSL to GLSL ES 300, GL 330 and WGSL, std140 reflection, .ljsh artifacts"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -9,12 +9,13 @@ repository.workspace = true
 publish.workspace = true
 
 [features]
-# Compiling GLSL source. Without it only `.ljsh` artifacts (and the
-# built-in default shaders) load, and naga is not linked.
+# Compiling GLSL and WGSL source. Without it only `.ljsh` artifacts (and
+# the built-in default shaders) load, and naga is not linked.
 compile = ["dep:naga"]
 
 [dependencies]
-naga = { workspace = true, optional = true }
+# `wgsl-out`: each stage's WGSL, which the wgpu painter draws.
+naga = { workspace = true, optional = true, features = ["wgsl-out"] }
 serde.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true

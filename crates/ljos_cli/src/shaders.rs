@@ -2,8 +2,10 @@
 //! time (ARCHITECTURE.md section 7.1, "As built: shader effects").
 //!
 //! Each GLSL 440 `X.vert` or `X.frag` gets `X.vert.ljsh` or `X.frag.ljsh`
-//! beside it, which an application built without `ljos_quick`'s
-//! `shader-compile` feature loads where QML names `X.frag.qsb`.
+//! beside it, and each WGSL `X.wgsl` an `X.wgsl.ljsh` holding both its
+//! stages, which an application built without `ljos_quick`'s
+//! `shader-compile` feature loads where QML names `X.frag.qsb` or
+//! imports `X.wgsl`.
 //!
 //! | To | What |
 //! |---|---|
@@ -19,7 +21,7 @@
 use std::path::{Path, PathBuf};
 
 use clap::Args;
-use ljos_shader::{Compiled, Stage, artifact_path};
+use ljos_shader::{Stage, artifact_path, read_artifact, write_artifact};
 
 use crate::fmt::shown;
 use crate::stdout::outln;
@@ -27,8 +29,8 @@ use crate::walk::files_below;
 
 #[derive(Args)]
 pub struct Shaders {
-    /// The shaders to compile, or directories for every `.vert` and
-    /// `.frag` file below them.
+    /// The shaders to compile, or directories for every `.vert`, `.frag`
+    /// and `.wgsl` file below them.
     #[arg(required = true)]
     paths: Vec<PathBuf>,
     /// Write nothing; name the artifacts that are missing or out of date
@@ -37,17 +39,44 @@ pub struct Shaders {
     check: bool,
 }
 
-/// The stage a file's suffix names, if it is a shader.
-fn stage(path: &Path) -> Option<Stage> {
+/// What a file's suffix says it is.
+#[derive(Clone, Copy)]
+enum Kind {
+    /// GLSL 440: one stage.
+    Glsl(Stage),
+    /// WGSL: a fragment stage, and a vertex stage if it has one.
+    Wgsl,
+}
+
+fn kind(path: &Path) -> Option<Kind> {
     match path.extension()?.to_str()? {
-        "vert" => Some(Stage::Vertex),
-        "frag" => Some(Stage::Fragment),
+        "vert" => Some(Kind::Glsl(Stage::Vertex)),
+        "frag" => Some(Kind::Glsl(Stage::Fragment)),
+        "wgsl" => Some(Kind::Wgsl),
         _ => None,
     }
 }
 
 fn is_shader(path: &Path) -> bool {
-    stage(path).is_some()
+    kind(path).is_some()
+}
+
+/// What the artifact of a file of `kind` holds.
+fn compile(source: &str, kind: Kind) -> Result<Vec<ljos_shader::Compiled>, ljos_shader::Error> {
+    match kind {
+        Kind::Glsl(stage) => Ok(vec![ljos_shader::compile(source, stage)?]),
+        Kind::Wgsl => {
+            let mut stages = Vec::with_capacity(2);
+            match ljos_shader::compile_wgsl(source, Stage::Vertex) {
+                Ok(vertex) => stages.push(vertex),
+                // The item's default vertex stage draws it.
+                Err(ljos_shader::Error::NoVertex) => {}
+                Err(e) => return Err(e),
+            }
+            stages.push(ljos_shader::compile_wgsl(source, Stage::Fragment)?);
+            Ok(stages)
+        }
+    }
 }
 
 #[derive(Default)]
@@ -93,8 +122,8 @@ impl Shaders {
 
     fn file(&self, path: &Path, tally: &mut Tally) {
         let name = shown(path);
-        let Some(stage) = stage(path) else {
-            eprintln!("{name}: error: not a .vert or .frag file");
+        let Some(kind) = kind(path) else {
+            eprintln!("{name}: error: not a .vert, .frag or .wgsl file");
             tally.failed += 1;
             return;
         };
@@ -107,8 +136,8 @@ impl Shaders {
             }
         };
         tally.files += 1;
-        let compiled = match ljos_shader::compile(&source, stage) {
-            Ok(compiled) => compiled,
+        let stages = match compile(&source, kind) {
+            Ok(stages) => stages,
             Err(e) => {
                 eprintln!("{name}: error: {e}");
                 tally.failed += 1;
@@ -118,14 +147,14 @@ impl Shaders {
         let artifact = artifact_path(path);
         let up_to_date = std::fs::read_to_string(&artifact)
             .ok()
-            .and_then(|text| Compiled::from_artifact(&text).ok())
-            .is_some_and(|old| old == compiled);
+            .and_then(|text| read_artifact(&text).ok())
+            .is_some_and(|old| old == stages);
         if up_to_date {
             return;
         }
         if self.check {
             outln!("would compile {name}");
-        } else if let Err(e) = std::fs::write(&artifact, compiled.to_artifact()) {
+        } else if let Err(e) = std::fs::write(&artifact, write_artifact(&stages)) {
             eprintln!("{}: error: {e}", shown(&artifact));
             tally.failed += 1;
             return;

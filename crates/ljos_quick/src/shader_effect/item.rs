@@ -6,7 +6,11 @@
 //! type, whose properties are the shader's uniforms and textures. What
 //! every such type has is here: the shader, where its program got to
 //! (`state`, a union a file reads with `match`), the cells a vertex stage
-//! bends (`grid`), `blending` and `cullMode`.
+//! bends (`grid`), `blending` and `cullMode`. A WGSL file's stages are
+//! `@vertex fn vertex`, which it may leave out, and `@fragment fn
+//! fragment`; what the item gives every shader (its matrix, opacity and
+//! size) is `ljos`, in `@group(0)`, and the file's own uniforms and
+//! textures are in `@group(1)`.
 //!
 //! A `Capture` is the picture a shader reads of an item: Qt's
 //! `ShaderEffectSource` under Ljós's names, less `recursive` and `format`.
@@ -107,20 +111,17 @@ impl Host for ShaderItem {
     /// there is one.
     fn urls(e: &Engine, me: ObjectId) -> [String; 2] {
         let shader = e.untrack(|| e.read(me, ShaderItem::SHADER.index).to_js_string());
-        let vertex = shader
-            .strip_suffix(".frag")
-            .map(|stem| format!("{stem}.vert"))
-            .unwrap_or_default();
+        // A WGSL file holds both stages; a GLSL `.frag` may have a `.vert`
+        // beside it.
+        let vertex = if ljos_shader::is_wgsl(&shader) {
+            shader.to_string()
+        } else {
+            shader
+                .strip_suffix(".frag")
+                .map(|stem| format!("{stem}.vert"))
+                .unwrap_or_default()
+        };
         [vertex, shader.to_string()]
-    }
-
-    fn refused(url: &str) -> Option<String> {
-        // DECISION: until `.ljsh` carries WGSL (FORMAT 2), no painter has
-        // a WGSL file's text to draw; it says so rather than drawing
-        // nothing.
-        url.ends_with(".wgsl").then(|| {
-            format!("{url}: this build of Ljós type-checks WGSL shaders and does not draw them yet")
-        })
     }
 
     fn generation(&mut self) -> &mut u64 {
