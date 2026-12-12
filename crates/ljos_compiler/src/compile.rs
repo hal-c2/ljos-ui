@@ -1553,12 +1553,17 @@ impl<'t, 'a, 'p, O: TypeOracle> Compiler<'t, 'a, 'p, O> {
                     && path[1].starts_with(|c: char| c.is_ascii_uppercase())
                     && self.types.namespace(first).is_some();
                 let n = if qualified { 2 } else { 1 };
-                if self.types.find(&path[..n]).is_none() {
-                    self.diagnostics.push(Diagnostic::error(
+                match self.types.find(&path[..n]) {
+                    None => self.diagnostics.push(Diagnostic::error(
                         Code::UnknownType,
                         self.types.unknown_type(&path[..n]),
                         self.span(span),
-                    ));
+                    )),
+                    Some(Found {
+                        kind: Kind::Builtin(ty),
+                        ..
+                    }) if path.len() == n + 1 => self.renamed_member(ty, path, n, span),
+                    Some(_) => {}
                 }
                 (Slot::Attached(owned(&path[..n])), path[n..].join("."))
             }
@@ -1567,6 +1572,34 @@ impl<'t, 'a, 'p, O: TypeOracle> Compiler<'t, 'a, 'p, O> {
                 path[path.len() - 1].to_string(),
             ),
         }
+    }
+
+    /// Warns of a member of Material's attached type that is
+    /// `Appearance`'s now, which every look has. Material's keeps it for
+    /// a release, so that an app moves file by file.
+    fn renamed_member(&mut self, ty: O::Type, path: &[&str], n: usize, span: Span) {
+        const MATERIAL: (&str, &str) = ("Ljos.Controls.Material", "Material");
+        const RENAMED: [(&str, &str); 4] = [
+            ("dark", "dark"),
+            ("seed", "accent"),
+            ("surface", "surface"),
+            ("onSurface", "onSurface"),
+        ];
+        let Some((old, new)) = RENAMED.iter().find(|(old, _)| *old == path[n]) else {
+            return;
+        };
+        if self.types.oracle.module_type(MATERIAL.0, MATERIAL.1) != Some(ty) {
+            return;
+        }
+        let written = path[..n].join(".");
+        self.diagnostics.push(Diagnostic::warning(
+            Code::RenamedMember,
+            format!(
+                "`{written}.{old}` is `Appearance.{new}` now, which every look of \
+                 Ljos.Controls has: write that; `{written}.{old}` goes in a later release"
+            ),
+            self.span(span),
+        ));
     }
 
     fn members_mut(&mut self, at: ObjRef, slot: &Slot) -> &mut Members {
