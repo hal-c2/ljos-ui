@@ -1601,6 +1601,8 @@ roles in one place.
   `surface` and `surfaceContainer`. What that theme has nothing like
   (`Material.System`, `elevation`, a script's read) keeps the file.
 - `Universal.*` keeps its file, since a style's own attached API is compat.
+  Ljós's API has no Universal style, and will not: `ljos migrate` says so
+  rather than that the import waits to be lowered.
 - Colour literals stay. They are legal, and a person moves them to roles.
 
 **Cost.** A role is a property of one singleton: one binding read, the same
@@ -1884,7 +1886,7 @@ renames are theirs: they follow when those types are in `Ljos.Ui`.
 | `QtQuick.Controls.Basic` | `Ljos.Controls.Basic` | mechanical, for the controls the module has (§4.16) |
 | `QtQuick.Controls` | `Ljos.Controls.Basic`; `Ljos.Controls` by hand | mechanical to `Ljos.Controls.Basic` where the program starts with Basic, so the look stays; kept with another style. A port by hand (docs, examples) takes `Ljos.Controls`, which has every control Basic has (§4.16) |
 | `QtQuick.Controls.Material` | `Ljos.Controls.Material` | mechanical, the import by its name; a highlighted `Button` is a `primary` one. Kept under a name (`as M`) |
-| `QtQuick.Controls.Fusion`, `.Universal`, `.macOS` | — | DECISION: kept (a style's own API) |
+| `QtQuick.Controls.Fusion`, `.Universal`, `.macOS` | — | DECISION: kept (a style's own API). Universal for good: Ljós's API styles controls with `Ljos.Controls.Material`'s theme and the native looks, and the file says so |
 | `QtQuick.Templates`, `QtQuick.Controls.impl`, a style's `.impl` | the same | DECISION: stays as written, and the file around it is lowered. They are the parts a style is built from, not a program's API, and Ljós's own styles import them as Qt's do; their types keep Qt's names (`T.Label`'s `font.pixelSize`, not renamed to `font.size` as a `Text`'s is), under a qualifier or not, as the `.ljos` checker takes them (§4.23) |
 | `QtQuick.Dialogs` | `Ljos.Controls.Basic` | mechanical for `FileDialog` and `FolderDialog`; kept for the others (§4.16) |
 
@@ -4853,7 +4855,7 @@ module, where a use is not a type of `Ljos.Controls.Basic` once lowered,
 where the controls are imported bare as well (`Button` and `C.Button` are
 then one type), or where the lowering writes a use of them itself (a
 `Hover` that copies a `MouseArea`'s `enabled`). Another style's controls
-(`QtQuick.Controls.Universal`) are a module Ljós's API has nothing of yet,
+(`QtQuick.Controls.Universal`) are a module Ljós's API has nothing of,
 and keep the file, as below.
 
 That says the same only where nothing else in the file is or would be what

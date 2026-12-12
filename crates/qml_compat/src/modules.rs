@@ -502,6 +502,17 @@ const NOT_IN_LJOS: &[(&str, &str)] = &[
     ("QtQuick.Pdf", "module for PDF documents"),
 ];
 
+/// Qt's styles that Ljós's API leaves out on purpose: a file of one stays
+/// Qt's QML, which Ljós runs, rather than wait to be lowered. Ljós's API
+/// styles controls with `Ljos.Controls.Material`'s theme and the native
+/// looks (docs/DIALECT.md §4.14).
+const QT_ONLY_STYLES: &[&str] = &["QtQuick.Controls.Universal"];
+
+/// Whether `uri` is one of Qt's styles that Ljós's API leaves out.
+pub(crate) fn qt_only_style(uri: &str) -> bool {
+    QT_ONLY_STYLES.contains(&uri)
+}
+
 /// What Ljós's API lacks of the Qt module `uri`, when it has nothing of it.
 pub(crate) fn missing(uri: &str) -> Option<&'static str> {
     NOT_IN_LJOS

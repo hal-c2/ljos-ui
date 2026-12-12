@@ -252,6 +252,7 @@ impl<'s> Scope<'s> {
                                 no_api.get_or_insert(no(Cause::NoLjosApi { uri, missing }, at));
                                 continue;
                             }
+                            None if modules::qt_only_style(other) => Cause::QtOnlyStyle { uri },
                             None if modules::is_toolkit_s(other) => Cause::ModuleNotLowered { uri },
                             // Its names may be any type's, a Qt type's
                             // among them, so the file waits for what

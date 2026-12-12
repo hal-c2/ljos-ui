@@ -43,6 +43,11 @@ pub enum Cause {
     ModuleNotLowered {
         uri: String,
     },
+    /// An import of one of Qt's styles that Ljós's API leaves out
+    /// (`QtQuick.Controls.Universal`): the file stays Qt's QML for good.
+    QtOnlyStyle {
+        uri: String,
+    },
     /// A member of Qt's attached `Material` set on an item that Ljós's
     /// Material theme has nothing like (`Material.elevation`).
     MaterialMember {
@@ -648,6 +653,12 @@ impl fmt::Display for Cause {
             Cause::ModuleNotLowered { uri } => {
                 write!(f, "it imports `{uri}`, which is not lowered yet")
             }
+            Cause::QtOnlyStyle { uri } => write!(
+                f,
+                "it imports `{uri}`, a style Ljós's API does not have: the file stays Qt's QML, \
+                 which Ljós runs as it is, and {MATERIAL} or a native look is Ljós's API's way \
+                 to style it"
+            ),
             Cause::MaterialMember { member } => write!(
                 f,
                 "it sets `Material.{member}`, which {MATERIAL}'s theme has nothing like yet"

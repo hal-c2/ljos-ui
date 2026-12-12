@@ -1,6 +1,6 @@
 ---
 title: Styles
-description: Select a built-in style at startup or in a file, configure Material and Universal attached properties, or replace control parts.
+description: Select a built-in style at startup or in a file, configure the Material theme an item sets for what is in it, or replace control parts.
 section: controls
 order: 5
 ---
@@ -108,31 +108,13 @@ Pane {
 
 Qt's attached `Material.theme`, `Material.accent`, `Material.foreground`, `Material.background` and `Material.primary` are this theme's `Material.dark`, `Material.seed`, `Material.onSurface`, `Material.surface` and `Material.surfaceContainer`, and a highlighted Material `Button` is a `primary` one: `ljos migrate` writes a file of Qt's Material style in Ljós's API so. A file that sets `Material.elevation`, `Material.System` or another member the theme has nothing like yet, sets `Material.theme` to anything but `Material.Dark` and `Material.Light` (a value held elsewhere may be `Material.System`), or reads `Material` in a script, is kept as Qt's QML and says why.
 
-For `Universal`, `Universal.theme` accepts `Universal.Light`, `Universal.Dark` (`1`), or `Universal.System` (the platform's colour scheme), and `Universal.accent` sets the accent colour. Universal is one of Qt's styles, kept as its own API, so this example is Qt's QML:
+Ljós's API has no Universal style. A `.qml` file that imports `QtQuick.Controls.Universal` runs as Qt's QML, where `Universal.theme` takes `Universal.Light`, `Universal.Dark` or `Universal.System` (the platform's colour scheme) and `Universal.accent` sets the accent colour, inherited as Material's theme is. `ljos migrate` keeps such a file and says why:
 
-```qml
-import QtQuick
-import QtQuick.Controls.Universal
-
-Pane {
-    id: pane
-    property bool dark: true
-    Universal.theme: dark ? Universal.Dark : Universal.Light
-
-    Column {
-        spacing: 12
-
-        Button {
-            text: pane.dark ? "Switch to light" : "Switch to dark"
-            onClicked: pane.dark = !pane.dark
-        }
-
-        Label {
-            text: pane.dark ? "Dark theme inherited" : "Light theme inherited"
-        }
-    }
-}
+```text
+kept ./Main.qml:2:1: it imports `QtQuick.Controls.Universal`, a style Ljós's API does not have: the file stays Qt's QML, which Ljós runs as it is, and Ljos.Controls.Material or a native look is Ljós's API's way to style it
 ```
+
+To bring it to Ljós's API, give it `Ljos.Controls.Material`'s theme, as above, or a native look.
 
 ## Customising parts and writing a custom style
 
