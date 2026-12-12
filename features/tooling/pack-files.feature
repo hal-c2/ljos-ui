@@ -20,7 +20,10 @@ Feature: A pack carries the files its QML loads
   where the QML names it: relative to the file that names it, or at its
   module's `qrc:` address. Which kinds of files go in is the build's
   choice, besides those a module's build keeps (`RESOURCES`); a file whose
-  link leads out of the project stays out. The pack also says which of the QML files it was given did not
+  link leads out of the project stays out. A shader's source is carried
+  compiled too, as `ljos shaders` compiles it, unless the project has its
+  `.ljsh` already, so a program built without `shader-compile` links no
+  naga and still draws it. The pack also says which of the QML files it was given did not
   compile, those the compile could not read among them, and why. A
   shaken build carries only the files its QML and scripts name
   (`tooling/tree-shaking.feature`); the packs here are not shaken.
@@ -89,7 +92,10 @@ Feature: A pack carries the files its QML loads
       And the text file "fx.frag":
         """
         #version 440
-        void main() {}
+        layout(location = 0) in vec2 qt_TexCoord0;
+        layout(location = 0) out vec4 fragColor;
+        layout(std140, binding = 0) uniform buf { mat4 qt_Matrix; float qt_Opacity; };
+        void main() { fragColor = vec4(1.0, 0.0, 0.0, 1.0) * qt_Opacity; }
         """
       And the file "Main.qml":
         """qml
@@ -97,13 +103,26 @@ Feature: A pack carries the files its QML loads
         Item {}
         """
 
-    Scenario: By default the pack carries the kinds of files QML loads
+    Scenario: By default the pack carries the kinds of files QML loads, and each shader compiled
       When the project is packed
       Then the pack carries the files:
         | file                          |
         | LjosSymbolsTest-Regular.woff2 |
         | fx.frag                       |
+        | fx.frag.ljsh                  |
         | pics/dot.png                  |
+
+    Scenario: A shader that does not compile is carried as its source alone
+      Given the text file "fx.frag":
+        """
+        #version 440
+        layout(location = 0) out vec4 fragColor;
+        void main() { fragColor = nothing; }
+        """
+      When the project is packed carrying only "frag" files
+      Then the pack carries the files:
+        | file    |
+        | fx.frag |
 
     Scenario: A build that names the kinds gets those alone
       When the project is packed carrying only "png" files
@@ -143,6 +162,7 @@ Feature: A pack carries the files its QML loads
         | file                          |
         | LjosSymbolsTest-Regular.woff2 |
         | fx.frag                       |
+        | fx.frag.ljsh                  |
         | pics/dot.png                  |
 
   Rule: A module's address names the files of its own directory
