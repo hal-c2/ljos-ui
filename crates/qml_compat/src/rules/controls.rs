@@ -22,6 +22,8 @@ pub(crate) mod material {
         /// A colour: `Material.Teal` is the colour Qt's documentation gives
         /// it.
         Colour,
+        /// A number, which no key of Qt's is: `Material.elevation`.
+        Number,
     }
 
     /// Qt's member, the attached type and member of Ljós's that take its
@@ -30,14 +32,15 @@ pub(crate) mod material {
     /// has (#1260); what is Material's alone stays `Material`'s.
     /// DECISION: `primary`, which Qt paints bars with, is the container
     /// colour Ljós's bars are drawn in; `foreground` and `background` are
-    /// the text and the ground. `elevation`, `roundedScale`,
-    /// `containerStyle` and the rest keep the file.
+    /// the text and the ground. `elevation` is Material's own, as Qt's
+    /// is; `roundedScale`, `containerStyle` and the rest keep the file.
     const MEMBERS: &[(&str, &str, &str, Holds)] = &[
         ("theme", "Appearance", "dark", Holds::Dark),
         ("accent", "Appearance", "accent", Holds::Colour),
         ("foreground", "Appearance", "onSurface", Holds::Colour),
         ("background", "Appearance", "surface", Holds::Colour),
         ("primary", "Material", "surfaceContainer", Holds::Colour),
+        ("elevation", "Material", "elevation", Holds::Number),
     ];
 
     /// Qt's colour keys, each as the 500 shade of Material Design's palette
@@ -88,6 +91,7 @@ pub(crate) mod material {
                 .iter()
                 .find(|(name, _)| *name == key)
                 .map(|(_, hex)| format!("\"{hex}\"")),
+            Holds::Number => None,
         }
     }
 }
