@@ -2220,6 +2220,7 @@ impl Engine {
         if moved.is_empty() {
             return;
         }
+        #[cfg(feature = "js")]
         if let Some(js) = self.inner.js.borrow().as_ref() {
             let mut lines = js.lines.borrow_mut();
             for c in changed.iter().filter(|c| !c.moved.is_empty()) {

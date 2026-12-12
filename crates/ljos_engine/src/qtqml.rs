@@ -11,6 +11,7 @@ use std::ops::Range;
 use std::rc::Rc;
 use std::time::Duration;
 
+#[cfg(feature = "js")]
 use ljos_js::{JsRef, JsValue, Scope};
 use ljos_reactive::NodeState;
 use ljos_runtime::{Clock, FrameScheduler, SystemClock, Time, TimerId, TimerKind};
@@ -681,6 +682,13 @@ enum Pending {
     Call(Box<dyn FnOnce(&Engine)>),
 }
 
+/// A `Qt.callLater` call: the function and its last args. Only scripts
+/// queue one, so without the JS engine there is none to hold.
+#[cfg(feature = "js")]
+type LaterCall = (JsRef, Vec<JsValue>);
+#[cfg(not(feature = "js"))]
+type LaterCall = crate::js::NoScriptValue;
+
 /// The engine's timer service.
 pub(crate) struct TimerState {
     sched: FrameScheduler,
@@ -697,7 +705,7 @@ pub(crate) struct TimerState {
     /// attached (`ljos_runtime::observe`).
     fired: FxHashMap<ObjectId, u64>,
     /// `Qt.callLater` queue: one entry per function, with its last args.
-    calls: Vec<(JsRef, Vec<JsValue>)>,
+    calls: Vec<LaterCall>,
     /// When the queue may next run: `None` at once. A call queued while
     /// the queue drains waits a frame, as Qt's waits for the next pass of
     /// the event loop, so a function that queues itself lets frames end.
@@ -919,9 +927,12 @@ impl Engine {
     pub fn set_wall_clock_origin(&self, epoch_ms: Option<f64>) {
         let at = self.now();
         self.inner.timers.borrow_mut().wall = epoch_ms.map(|ms| (ms, at));
-        let js = self.inner.js.borrow().clone();
-        if let Some(js) = js {
-            self.tell_scripts_wall_clock(&js);
+        #[cfg(feature = "js")]
+        {
+            let js = self.inner.js.borrow().clone();
+            if let Some(js) = js {
+                self.tell_scripts_wall_clock(&js);
+            }
         }
         self.clock_jumped();
     }
@@ -1204,10 +1215,16 @@ impl Engine {
             st.draining = Some(now);
             std::mem::take(&mut st.calls)
         };
-        for (f, args) in calls {
-            self.run_js("Qt.callLater", |s| {
-                s.call_ref(&f, &JsValue::Undefined, &args)
-            });
+        for call in calls {
+            #[cfg(feature = "js")]
+            {
+                let (f, args) = call;
+                self.run_js("Qt.callLater", |s| {
+                    s.call_ref(&f, &JsValue::Undefined, &args)
+                });
+            }
+            #[cfg(not(feature = "js"))]
+            match call {}
         }
         self.inner.timers.borrow_mut().draining = None;
     }
@@ -1228,6 +1245,7 @@ impl Engine {
         !st.calls.is_empty() && st.draining.is_none() && st.calls_due.is_none_or(|due| due <= now)
     }
 
+    #[cfg(feature = "js")]
     pub(crate) fn call_later(&self, scope: &Scope<'_>, f: JsRef, args: Vec<JsValue>) {
         {
             let mut st = self.inner.timers.borrow_mut();
@@ -1586,7 +1604,12 @@ impl Engine {
         })
         .unwrap_or(false)
     }
+}
 
+/// The values only the JS host makes ([`Value::Js`]): without the `js`
+/// feature `js.rs`'s stand-in answers these as for any other value.
+#[cfg(feature = "js")]
+impl Engine {
     /// The entries of a JS object (`createObject`'s properties); none for
     /// any other value.
     pub fn js_object_entries(&self, v: &Value) -> Vec<(String, Value)> {

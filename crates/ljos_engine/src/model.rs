@@ -1314,9 +1314,12 @@ impl Engine {
         // The JS wrapper was made for the old type and does not know the
         // new names; the next use makes one that does. Only the wrapper
         // goes: connections made from JS stay.
-        let js = self.inner.js.borrow().clone();
-        if let Some(js) = js {
-            js.host.drop_wrapper(crate::js::obj_to_u64(obj));
+        #[cfg(feature = "js")]
+        {
+            let js = self.inner.js.borrow().clone();
+            if let Some(js) = js {
+                js.host.drop_wrapper(crate::js::obj_to_u64(obj));
+            }
         }
         Ok(())
     }
@@ -1340,9 +1343,12 @@ impl Engine {
             h.meta = meta;
         }
         // As with a type extended: the wrapper knows the old names.
-        let js = self.inner.js.borrow().clone();
-        if let Some(js) = js {
-            js.host.drop_wrapper(crate::js::obj_to_u64(obj));
+        #[cfg(feature = "js")]
+        {
+            let js = self.inner.js.borrow().clone();
+            if let Some(js) = js {
+                js.host.drop_wrapper(crate::js::obj_to_u64(obj));
+            }
         }
         true
     }

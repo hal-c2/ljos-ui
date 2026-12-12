@@ -45,6 +45,7 @@ use std::rc::{Rc, Weak};
 use std::sync::Arc;
 
 use ljos_ir::{CompiledFile, KeySeg, ObjIdx, ObjRef, ObjectKey, ReloadOp, ReloadPatch};
+#[cfg(feature = "js")]
 use ljos_js::Bytecode;
 
 pub(super) mod in_place;
@@ -328,6 +329,7 @@ impl ComponentSource for PatchedSource {
         self.base.key(url)
     }
 
+    #[cfg(feature = "js")]
     fn bytecode(&self, key: &str) -> Option<Bytecode> {
         // Bytecode of the build is for the build's source, not the edit's.
         if self.files.contains_key(key) {
@@ -359,7 +361,9 @@ struct SavedLoader {
     stood_in: std::collections::HashSet<String>,
 }
 
-/// The names of a replaced type's members, by index.
+/// The names of a replaced type's members, by index. Without a JS engine
+/// no script holds a replaced object, so none is made.
+#[cfg_attr(not(feature = "js"), allow(dead_code))]
 pub(crate) struct OldMembers {
     pub(crate) props: Vec<Atom>,
     pub(crate) methods: Vec<Atom>,
@@ -1306,6 +1310,7 @@ impl Engine {
         drop(saved);
         // The replaced files' types are held by nothing now but the
         // prototypes made for them, which would pile up reload by reload.
+        #[cfg(feature = "js")]
         if let Some(js) = self.inner.js.borrow().clone() {
             js.release_unused_types();
         }
@@ -1508,6 +1513,17 @@ impl Engine {
             }
         }
         forwards.retain(|_, (to, _)| self.is_alive(*to));
+        // Only a script holds a replaced object.
+        #[cfg(feature = "js")]
+        self.reload_forward_held(p, &mut forwards);
+    }
+
+    #[cfg(feature = "js")]
+    fn reload_forward_held(
+        &self,
+        p: &Pending,
+        forwards: &mut HashMap<ObjectId, (ObjectId, Rc<OldMembers>)>,
+    ) {
         let Some(js) = self.inner.js.borrow().clone() else {
             return;
         };
@@ -1548,6 +1564,7 @@ impl Engine {
         })
     }
 
+    #[cfg(feature = "js")]
     /// Scripts let go of `objs`: a replaced one among them is reached no
     /// more. Every full reload replaces every object, so the forwards
     /// would otherwise grow by a tree each time.

@@ -223,6 +223,7 @@ impl Engine {
         meta.key_text(&meta.property(prop)?.ty, v)
     }
 
+    #[cfg(feature = "js")]
     /// Where the JS that is running right now was written: the innermost
     /// frame that is in a QML file. `None` when no JS is running. A log
     /// handler calls this to learn where a `console.log` was written.
@@ -382,6 +383,7 @@ fn ir_key(file: &CompiledFile, (ci, oi): (usize, usize)) -> Option<String> {
     Some(key)
 }
 
+#[cfg(feature = "js")]
 /// `at fn (module:line:col)` or `at module:line:col`: the module and line.
 pub(crate) fn frame_place(frame: &str) -> Option<(&str, u32)> {
     let frame = frame.trim().strip_prefix("at ")?;
@@ -394,7 +396,7 @@ pub(crate) fn frame_place(frame: &str) -> Option<(&str, u32)> {
     Some((module, line.parse().ok()?))
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "js"))]
 mod tests {
     use super::frame_place;
 

@@ -17,6 +17,7 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 use ljos_ir::CompiledFile;
+#[cfg(feature = "js")]
 use ljos_js::{HostError, HostFn, JsValue};
 
 use super::{Instance, Template};
@@ -25,6 +26,7 @@ use crate::atom::Atom;
 use crate::engine::Engine;
 use crate::error::EngineError;
 use crate::ids::{ContextId, ObjectId};
+#[cfg(feature = "js")]
 use crate::js::{JsState, obj_to_u64, u64_to_obj};
 use crate::loader::{LoadedFile, join_url};
 use crate::meta::MetaRef;
@@ -33,6 +35,7 @@ use crate::qtqml::Component;
 use crate::types::{TypeTag, Url};
 use crate::value::Value;
 
+#[cfg(feature = "js")]
 /// The function of a compiled module the runtime calls with the module's
 /// address, once, before any other. The compiler writes it.
 pub(crate) const AT_EXPORT: &str = "__ljos_at";
@@ -83,6 +86,7 @@ pub(crate) struct Calling {
     root: ObjectId,
 }
 
+#[cfg(feature = "js")]
 /// The live object a script handed over, if it is one.
 fn object(e: &Engine, a: Option<&JsValue>) -> Option<ObjectId> {
     match a {
@@ -91,12 +95,14 @@ fn object(e: &Engine, a: Option<&JsValue>) -> Option<ObjectId> {
     }
 }
 
+#[cfg(feature = "js")]
 /// Puts back who was calling before.
 pub(crate) struct CallingGuard {
     js: Option<Rc<JsState>>,
     prev: Option<Calling>,
 }
 
+#[cfg(feature = "js")]
 impl Drop for CallingGuard {
     fn drop(&mut self) {
         if let Some(js) = &self.js {
@@ -105,6 +111,7 @@ impl Drop for CallingGuard {
     }
 }
 
+#[cfg(feature = "js")]
 /// Why a text did not become an object.
 enum TextFault {
     /// The call itself was wrong.
@@ -128,11 +135,19 @@ impl Engine {
     }
 
     /// The context of the script that is running, if one is.
+    #[cfg(feature = "js")]
     pub(crate) fn calling_context(&self) -> Option<ContextId> {
         let js = self.inner.js.borrow().clone()?;
         js.calling.get().map(|c| c.context)
     }
 
+    /// No script runs without a JS engine.
+    #[cfg(not(feature = "js"))]
+    pub(crate) fn calling_context(&self) -> Option<ContextId> {
+        None
+    }
+
+    #[cfg(feature = "js")]
     /// A script of `inst` runs until the guard is dropped.
     pub(crate) fn calling(&self, inst: &Instance) -> CallingGuard {
         let Ok(js) = self.js() else {
@@ -393,6 +408,7 @@ impl Engine {
         )
     }
 
+    #[cfg(feature = "js")]
     /// `Qt.createQmlObject(text, parent, place)` from a script of the file
     /// at `base`.
     fn text_object(
@@ -504,6 +520,7 @@ impl Engine {
         Some(Calling { context, root: cur })
     }
 
+    #[cfg(feature = "js")]
     /// Puts the makers on `Qt` in a new JS host.
     pub(crate) fn install_dynamic_globals(&self, js: &JsState) -> Result<(), EngineError> {
         let weak = Rc::downgrade(&self.inner);
@@ -646,6 +663,7 @@ fn located(url: &str, message: String) -> ComponentTextError {
     }
 }
 
+#[cfg(feature = "js")]
 /// The JS face of the makers. The argument checks are here because their
 /// messages are what a QML author sees (Qt 6.11.2, by running qml6).
 pub(crate) const PRELUDE: &str = r##"

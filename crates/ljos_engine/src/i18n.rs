@@ -18,13 +18,18 @@
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
+#[cfg(feature = "js")]
+use ljos_i18n::Collator;
+#[cfg(feature = "js")]
 use ljos_i18n::datetime::{Fields, Part};
-use ljos_i18n::{Collator, I18n, LocaleInfo, Messages};
+use ljos_i18n::{I18n, LocaleInfo, Messages};
 use ljos_ir::{Translatable, TranslationKind};
+#[cfg(feature = "js")]
 use ljos_js::{HostError, HostFn, JsValue};
 
 use crate::engine::Engine;
 use crate::error::EngineError;
+#[cfg(feature = "js")]
 use crate::js::JsState;
 use crate::value::Value;
 use crate::{NodeId, WriteKind};
@@ -38,6 +43,7 @@ pub(crate) struct I18nState {
     /// The collator `localeCompare` used last, and the locale name it was
     /// asked for (`None`: the application's). A sort asks for the same one
     /// for every pair.
+    #[cfg(feature = "js")]
     collator: RefCell<Option<(Option<String>, Rc<Collator>)>>,
     /// The languages whose catalogues a build that shakes left out
     /// ([`Engine::set_left_out_catalogs`]), and those already warned of.
@@ -45,6 +51,7 @@ pub(crate) struct I18nState {
     warned: RefCell<Vec<String>>,
 }
 
+#[cfg(feature = "js")]
 /// The count of a plural call, as Qt reads a JS number: an int32, and a
 /// negative one is no count at all (the `%n` stays in the text).
 fn count(n: Option<&JsValue>) -> Option<u32> {
@@ -54,6 +61,7 @@ fn count(n: Option<&JsValue>) -> Option<u32> {
     }
 }
 
+#[cfg(feature = "js")]
 fn string(v: Option<&JsValue>) -> &str {
     match v {
         Some(JsValue::String(s)) => s,
@@ -61,6 +69,7 @@ fn string(v: Option<&JsValue>) -> &str {
     }
 }
 
+#[cfg(feature = "js")]
 /// The locale a host call names: a name, or the application's locale when
 /// it names none.
 fn locale_arg(v: Option<&JsValue>) -> Option<&str> {
@@ -70,6 +79,7 @@ fn locale_arg(v: Option<&JsValue>) -> Option<&str> {
     }
 }
 
+#[cfg(feature = "js")]
 fn number(v: Option<&JsValue>) -> f64 {
     match v {
         Some(JsValue::Number(n)) => *n,
@@ -77,6 +87,7 @@ fn number(v: Option<&JsValue>) -> f64 {
     }
 }
 
+#[cfg(feature = "js")]
 /// A host call of `__ljos_message`: `(message, context, key, names, …values)`.
 pub(crate) fn message_call(e: &Engine, a: &[JsValue]) -> String {
     let names = string(a.get(3));
@@ -107,6 +118,7 @@ pub(crate) fn message_call(e: &Engine, a: &[JsValue]) -> String {
     )
 }
 
+#[cfg(feature = "js")]
 /// `Locale.LongFormat` is the long width; `ShortFormat`, `NarrowFormat`
 /// and anything else is the short one, as a locale's formats have no
 /// narrow kind.
@@ -114,6 +126,7 @@ fn long_format(v: Option<&JsValue>) -> bool {
     number(v) == 0.0
 }
 
+#[cfg(feature = "js")]
 fn part(v: Option<&JsValue>) -> Part {
     match number(v) {
         0.0 => Part::Date,
@@ -411,6 +424,7 @@ impl Engine {
         }
     }
 
+    #[cfg(feature = "js")]
     /// What `localeCompare` orders by: the application's collation
     /// (tracked), or that of the locale `name` names.
     fn collator(&self, name: Option<&str>) -> Rc<Collator> {
@@ -438,6 +452,7 @@ impl Engine {
         c
     }
 
+    #[cfg(feature = "js")]
     fn locale_object(&self, name: Option<&str>) -> JsValue {
         let info = self.locale_info(name);
         let s = |v: String| JsValue::String(v);
@@ -475,6 +490,7 @@ impl Engine {
         ])
     }
 
+    #[cfg(feature = "js")]
     /// Puts the localisation globals into a new JS host. They replace
     /// nothing a script could have made: the host has run only the prelude.
     pub(crate) fn install_i18n_globals(&self, js: &JsState) -> Result<(), EngineError> {
@@ -772,6 +788,7 @@ impl Engine {
 
 /// The JS face of localisation. The argument checks are here because their
 /// messages and error types are part of what a QML author sees.
+#[cfg(feature = "js")]
 pub(crate) const PRELUDE: &str = r##"
 (function () {
   "use strict";

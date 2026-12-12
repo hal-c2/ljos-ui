@@ -10,6 +10,7 @@
 //! verdict out. It does so one property at a time: a path is read on the
 //! object as the properties before it left it.
 
+#[cfg(feature = "js")]
 use ljos_js::{JsRef, JsValue};
 
 use super::Initial;
@@ -19,6 +20,7 @@ use crate::engine::{Engine, Free};
 use crate::error::EngineError;
 use crate::ids::{ObjectId, PropIndex};
 use crate::introspect::SourcePlace;
+#[cfg(feature = "js")]
 use crate::js::obj_to_u64;
 use crate::meta::PropertyFlags;
 use crate::types::TypeTag;
@@ -296,13 +298,19 @@ fn char_codes(items: &[Value]) -> String {
     String::from_utf16_lossy(&units)
 }
 
+/// The function `Qt.binding` was given: none without a JS engine.
+#[cfg(feature = "js")]
+type BindingFn = JsRef;
+#[cfg(not(feature = "js"))]
+type BindingFn = crate::js::NoScriptValue;
+
 /// Where the name of an initial property leads.
 struct Reached {
     obj: ObjectId,
     prop: PropIndex,
     facts: Facts,
     /// The function `Qt.binding` was given, when [`Facts::binding`].
-    binding: Option<JsRef>,
+    binding: Option<BindingFn>,
 }
 
 /// Where what the initial properties could not set is told.
@@ -646,6 +654,7 @@ impl Engine {
     }
 
     /// Binds `prop` to `f`, the function `Qt.binding(f)` was given.
+    #[cfg(feature = "js")]
     fn bind_qt(&self, obj: ObjectId, prop: PropIndex, f: JsRef) -> Result<(), EngineError> {
         let (target, target_prop) = self.redirect(obj, prop);
         let hint = self
@@ -662,6 +671,7 @@ impl Engine {
     }
 
     /// The function `Qt.binding(f)` was given, when `v` is what it gave.
+    #[cfg(feature = "js")]
     fn qt_binding(&self, v: &Value) -> Option<JsRef> {
         let Value::Js(h) = v else {
             return None;
@@ -677,6 +687,7 @@ impl Engine {
 
     /// What computes a member's value when `v` is what `Qt.binding(f)`
     /// gave: `f`, called on `this` as a binding of a property of it is.
+    #[cfg(feature = "js")]
     fn binding_function(
         &self,
         this: ObjectId,
@@ -690,6 +701,26 @@ impl Engine {
                 Ok(e.js_to_value(s, out, &TypeTag::Var))
             })
         })
+    }
+}
+
+/// Without a JS engine no value is what `Qt.binding` gives.
+#[cfg(not(feature = "js"))]
+impl Engine {
+    fn bind_qt(&self, _obj: ObjectId, _prop: PropIndex, f: BindingFn) -> Result<(), EngineError> {
+        match f {}
+    }
+
+    fn qt_binding(&self, _v: &Value) -> Option<BindingFn> {
+        None
+    }
+
+    fn binding_function(
+        &self,
+        _this: ObjectId,
+        _v: &Value,
+    ) -> Option<fn(&Engine) -> Option<Value>> {
+        None
     }
 }
 

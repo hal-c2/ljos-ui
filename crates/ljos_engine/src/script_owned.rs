@@ -14,24 +14,34 @@
 //! by an application that has such objects, and only when it stores or
 //! drops one.
 
-use std::cell::{Cell, RefCell};
+use std::cell::Cell;
+#[cfg(feature = "js")]
+use std::cell::RefCell;
+#[cfg(feature = "js")]
 use std::collections::{HashMap, HashSet};
 
+#[cfg(feature = "js")]
 use ljos_js::JsRef;
 use ljos_runtime::Fault;
 
 use crate::engine::Engine;
 use crate::fault::FaultReport;
 use crate::ids::ObjectId;
+#[cfg(feature = "js")]
 use crate::js::{obj_to_u64, u64_to_obj};
+#[cfg(feature = "js")]
 use crate::object::ObjectFlags;
+#[cfg(feature = "js")]
 use crate::records::Records;
+#[cfg(feature = "js")]
 use crate::value::Value;
 
+#[cfg(feature = "js")]
 /// How many objects properties hold before the properties are first
 /// looked through for those that let go.
 const FIRST_REVIEW: usize = 16;
 
+#[cfg(feature = "js")]
 #[derive(Default)]
 struct ScriptOwned {
     /// The script-owned objects a property holds, each with its wrapper:
@@ -42,6 +52,7 @@ struct ScriptOwned {
 }
 
 impl Engine {
+    #[cfg(feature = "js")]
     /// Gives `obj` to the scripts: it lives as long as one holds it or a
     /// property does. Only before `obj` first crosses to JS; false, and
     /// nothing changes, after that or without a JS host.
@@ -58,6 +69,7 @@ impl Engine {
         true
     }
 
+    #[cfg(feature = "js")]
     /// `obj`, given to the scripts by [`Engine::give_to_script`], was
     /// handed to them (a signal's argument): it lives on while a script
     /// keeps it, as a value a handler is given does, and goes at the end
@@ -72,12 +84,14 @@ impl Engine {
         }
     }
 
+    #[cfg(feature = "js")]
     fn is_script_owned(&self, obj: ObjectId) -> bool {
         self.flags(obj).is_some_and(|f| {
             f.contains(ObjectFlags::JS_OWNED) && !f.contains(ObjectFlags::PENDING_DELETE)
         })
     }
 
+    #[cfg(feature = "js")]
     /// `obj` is about to be the value of a property: a script-owned
     /// object is held for it from now on.
     pub(crate) fn held_by_property(&self, obj: ObjectId) {
@@ -99,6 +113,7 @@ impl Engine {
         self.hold(&owned, obj);
     }
 
+    #[cfg(feature = "js")]
     fn hold(&self, owned: &ScriptOwned, obj: ObjectId) {
         let face = self.run_js("hold", |s| {
             Ok(s.keep(s.wrapper(obj_to_u64(obj))?.into_value()))
@@ -108,6 +123,7 @@ impl Engine {
         }
     }
 
+    #[cfg(feature = "js")]
     /// Lets go of the held objects no property holds any more. Their
     /// wrappers go at the next collection, unless a script holds them.
     /// Whether it let go of any.
@@ -132,6 +148,7 @@ impl Engine {
         any
     }
 
+    #[cfg(feature = "js")]
     /// The collector freed the wrappers of `released`: destroys those
     /// that nothing holds any more.
     pub(crate) fn scripts_let_go(&self, released: &[u64]) {
@@ -159,6 +176,7 @@ impl Engine {
         }
     }
 
+    #[cfg(feature = "js")]
     /// Which of `of` a QML-declared property of a living object holds.
     fn held_in_properties(&self, of: &HashSet<ObjectId>) -> HashSet<ObjectId> {
         fn note(v: &Value, of: &HashSet<ObjectId>, held: &mut HashSet<ObjectId>) {
@@ -188,6 +206,7 @@ impl Engine {
         held
     }
 
+    #[cfg(feature = "js")]
     /// Runs the JS collector now, lets go of the script objects of records
     /// nobody holds any more and destroys the script-owned objects no
     /// script and no property holds any more. For memory pressure and for
@@ -214,6 +233,7 @@ impl Engine {
         true
     }
 
+    #[cfg(feature = "js")]
     /// A collection ran: it covers every time the heap ran out before it,
     /// for each gate on [`HeapRanOut`], and the faults reported by
     /// `covered`, taken before its review. Every path that collects comes
@@ -226,6 +246,7 @@ impl Engine {
         full.collections.set(full.collections.get() + 1);
     }
 
+    #[cfg(feature = "js")]
     /// For the fault numbered `seq` ([`crate::FaultReport::seq`]), that
     /// the script heap ran out: collects, as [`Engine::collect_garbage`]
     /// does, unless a collection already came after it. Faults that come
@@ -341,12 +362,14 @@ impl Engine {
         self.wants_idle_collect() && self.collect_garbage()
     }
 
+    #[cfg(feature = "js")]
     /// Whether [`Engine::collect_if_idle`] would collect now; a host that
     /// is about to rest asks this to decide whether to wake for it.
     pub fn wants_idle_collect(&self) -> bool {
         self.js_started() && self.js().is_ok_and(|js| js.host.wants_idle_collect())
     }
 
+    #[cfg(feature = "js")]
     /// What the script engine holds now, for a tool that watches memory;
     /// None before any script ran and while one runs.
     pub fn script_memory(&self) -> Option<ScriptMemory> {
@@ -362,6 +385,7 @@ impl Engine {
         })
     }
 
+    #[cfg(feature = "js")]
     /// The script work done so far, in the interpreter's polls (one per
     /// about 10k jumps and calls): the same on every run of the same scripts, so
     /// two readings measure the work between them on any clock. Zero
@@ -373,11 +397,61 @@ impl Engine {
         self.js().map_or(0, |js| js.host.work())
     }
 
+    #[cfg(feature = "js")]
     /// The most the script heap may hold, if it is capped.
     pub fn script_memory_limit(&self) -> Option<usize> {
         if !self.js_started() {
             return None;
         }
         self.js().ok()?.host.memory_limit()
+    }
+}
+
+/// Without the JS engine there are no scripts to give objects to, no
+/// script heap to collect and nothing in one to tell of.
+#[cfg(not(feature = "js"))]
+impl Engine {
+    /// False: without the JS engine there is no script to give `obj` to.
+    pub fn give_to_script(&self, _obj: ObjectId) -> bool {
+        false
+    }
+
+    /// No script holds `obj`, so it goes at the end of the turn, as one
+    /// none took up does.
+    pub fn leave_to_scripts(&self, obj: ObjectId) {
+        self.destroy_at_turn_end(obj);
+    }
+
+    /// No object belongs to a script, so a property holds it as any other.
+    pub(crate) fn held_by_property(&self, _obj: ObjectId) {}
+
+    /// False: there is no script heap to collect.
+    pub fn collect_garbage(&self) -> bool {
+        false
+    }
+
+    /// False: there is no script heap to collect.
+    pub fn collect_for_full_heap(&self, _seq: u64) -> bool {
+        false
+    }
+
+    /// False: there is no script heap to collect.
+    pub fn wants_idle_collect(&self) -> bool {
+        false
+    }
+
+    /// None: there is no script engine to hold anything.
+    pub fn script_memory(&self) -> Option<ScriptMemory> {
+        None
+    }
+
+    /// Zero: no script runs.
+    pub fn script_work(&self) -> u64 {
+        0
+    }
+
+    /// None: there is no script heap to cap.
+    pub fn script_memory_limit(&self) -> Option<usize> {
+        None
     }
 }

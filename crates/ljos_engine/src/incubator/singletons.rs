@@ -34,6 +34,7 @@ use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
 use ljos_ir::{Arg, TypeRef};
+#[cfg(feature = "js")]
 use ljos_js::JsValue;
 use ljos_reactive::NodeId;
 
@@ -784,6 +785,7 @@ impl Engine {
         i
     }
 
+    #[cfg(feature = "js")]
     /// `__ljos_single(handle)`: the object, or for a type with none the
     /// keys of its enums.
     pub(crate) fn singleton_js(&self, handle: usize) -> JsValue {
@@ -793,6 +795,7 @@ impl Engine {
         self.singleton_value_at(handle)
     }
 
+    #[cfg(feature = "js")]
     /// The singleton `ty`, read by a script of `ctx`, as the script has it
     /// once it has asked.
     pub(crate) fn singleton_value_js(&self, ty: &TypeRef, ctx: ContextId) -> JsValue {
@@ -800,6 +803,7 @@ impl Engine {
         self.singleton_value_at(handle)
     }
 
+    #[cfg(feature = "js")]
     fn singleton_value_at(&self, handle: usize) -> JsValue {
         let handle = self.singleton_entry(handle);
         if let Some(o) = self.singleton_made(handle) {
@@ -1531,6 +1535,7 @@ fn type_name(ty: &TypeRef) -> &str {
     }
 }
 
+#[cfg(feature = "js")]
 /// A type as a script reads its enums: every key by its name, and every
 /// enum by its own with its keys (`Type.Key`, `Type.Enum.Key`).
 pub(crate) fn enum_keys(meta: &MetaObject) -> JsValue {
@@ -1561,6 +1566,7 @@ pub(crate) fn enum_keys(meta: &MetaObject) -> JsValue {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[cfg(feature = "js")]
     use crate::js::obj_to_u64;
     use crate::{LjosObject, ljos_singleton};
 
@@ -1596,6 +1602,7 @@ mod tests {
         e.singleton_handle(&ty, None)
     }
 
+    #[cfg(feature = "js")]
     /// A script keeps the handle it was given when it first asked, so the
     /// handle, not only the name, reads its own module's object.
     #[test]
@@ -1609,6 +1616,7 @@ mod tests {
         assert_eq!(e.singleton_js(handle), JsValue::Object(obj_to_u64(theirs)));
     }
 
+    #[cfg(feature = "js")]
     /// One type registered in two modules is one object, read through a
     /// handle the second module's name was given before either was there.
     #[test]

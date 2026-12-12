@@ -29,6 +29,7 @@ use ljos_ir::{
     Members, ObjRef, ObjectFlags, ObjectValue, PropertyBinding, PropertyDecl, SourceSpan,
     TranslationKind, TypeRef,
 };
+#[cfg(feature = "js")]
 use ljos_js::{JsValue, Scope};
 use ljos_runtime::{Fault, Job, JobCx, JobPoll, Lane, ProcId};
 
@@ -49,16 +50,19 @@ use crate::{Provenance, WriteKind};
 use request::{Allocated, By, Request};
 
 pub(crate) mod aot;
+#[cfg(feature = "js")]
 pub(crate) mod direct_methods;
 pub(crate) mod dynamic;
 pub(crate) mod initial;
 pub(crate) mod outcome;
 pub(crate) mod reload;
 pub(crate) mod request;
+#[cfg(feature = "js")]
 pub(crate) mod scripts;
 pub(crate) mod singletons;
 mod sliced;
 pub(crate) mod tier1;
+#[cfg(feature = "js")]
 pub(crate) mod types;
 
 /// Deepest nesting of file components; deeper is a component using
@@ -373,6 +377,58 @@ fn handler_place(file: &ljos_ir::CompiledFile, expr: ExprId) -> SourceSpan {
 
 /// What the handler of expression `expr` is called where it is written:
 /// `onClicked`, `font.onPixelSizeChanged`, `Component.onCompleted`.
+impl Engine {
+    /// Without a JS engine, a file the compiler left a script in is
+    /// refused when it loads, never run with the script passed over: each
+    /// of its bindings, handlers and functions is run by tier 0, tier 1 or
+    /// AOT code registered by then, and it imports no script file. The
+    /// first that is not names its place.
+    #[cfg(not(feature = "js"))]
+    pub(crate) fn refuse_scripts(&self, file: &LoadedFile) -> Result<(), EngineError> {
+        use crate::js::NEEDS_JS;
+        if let Some(script) = file.ir.scripts.first() {
+            let named = if script.path.is_empty() {
+                &script.key
+            } else {
+                &script.path
+            };
+            return Err(EngineError::Load(format!(
+                "{}: script \"{named}\" {NEEDS_JS}",
+                file.url
+            )));
+        }
+        for (i, b) in file.ir.exprs.iter().enumerate() {
+            // Tier 0 runs what is read with no arguments: a binding.
+            let tier0 = b.kind == ljos_ir::BindingKind::Property
+                && file.tier0.get(b.js_fn.index()).is_some_and(Option::is_some);
+            if tier0 || self.tier1_covers(file, i) || self.aot_covers(file, i) {
+                continue;
+            }
+            let label = kind_label(b.kind);
+            let named = match b.kind {
+                ljos_ir::BindingKind::Handler => handler_called(&file.ir, ExprId(i as u32))
+                    .map(|name| format!(" ({name})"))
+                    .unwrap_or_default(),
+                _ => String::new(),
+            };
+            return Err(EngineError::Load(format!(
+                "{}:{}:{}: {label}{named}, which the compiler lowered to neither tier 0, tier 1 nor AOT code, {NEEDS_JS}",
+                file.url, b.span.line, b.span.column
+            )));
+        }
+        Ok(())
+    }
+}
+
+/// What a refusal or a dispatch calls an expression of this kind.
+fn kind_label(kind: ljos_ir::BindingKind) -> &'static str {
+    match kind {
+        ljos_ir::BindingKind::Property => "binding",
+        ljos_ir::BindingKind::Handler => "signal handler",
+        ljos_ir::BindingKind::Function => "function",
+    }
+}
+
 fn handler_called(file: &ljos_ir::CompiledFile, expr: ExprId) -> Option<String> {
     let at = |m: &ljos_ir::Members| {
         m.handlers
@@ -1559,6 +1615,7 @@ impl Engine {
         };
         let noted = tier1::Noted::of(inst, f.expr).or_else(|| self.aot_noted(inst, f.expr));
         let code = self.reload_code(inst, f.expr);
+        #[cfg(feature = "js")]
         if let reload::in_place::Code::Fixed(i, e) = &code {
             self.set_direct_method(id, m, i.clone(), *e);
         }
@@ -2404,12 +2461,20 @@ impl Engine {
             Literal::List(items) => {
                 Value::list(items.iter().map(|i| self.literal_value(inst, i)).collect())
             }
+            #[cfg(feature = "js")]
             Literal::Object(_) => self
                 .run_js("object literal", |s| {
                     let v = literal_js(lit);
                     Ok(self.js_to_value(s, v, &TypeTag::Var))
                 })
                 .unwrap_or(Value::Undefined),
+            // The record a script would have made of it, field by field.
+            #[cfg(not(feature = "js"))]
+            Literal::Object(fields) => Value::map(
+                fields
+                    .iter()
+                    .map(|(k, v)| (Atom::new(k), self.literal_value(inst, v))),
+            ),
         }
     }
 
@@ -2747,6 +2812,7 @@ impl Engine {
         // A fault in it is one of the object it belongs to (fault.rs).
         let _origin = self.origin(inst.resolve(b.scope));
         // And what its script makes is its plugin's, if it is in one.
+        #[cfg(feature = "js")]
         let _owner = self.charge_script_to(file);
         let plans = file.plans();
         let planned = plans.args(&file.ir, expr.index());
@@ -2762,6 +2828,25 @@ impl Engine {
         if let Some(v) = self.tier1_eval(inst, expr, hint, args, kept) {
             return v;
         }
+        self.script_eval(inst, expr, planned, hint, args, propagate, kept)
+    }
+
+    /// What none of the compiled tiers ran, run as the script it was
+    /// written as.
+    #[cfg(feature = "js")]
+    #[allow(clippy::too_many_arguments)]
+    fn script_eval(
+        &self,
+        inst: &Instance,
+        expr: ExprId,
+        planned: &[ArgPlan],
+        hint: &TypeTag,
+        args: &[Value],
+        propagate: bool,
+        kept: bool,
+    ) -> Option<Value> {
+        let file = &inst.file;
+        let b = file.ir.expr(expr);
         let f = match file.function(self, b.js_fn) {
             Ok(f) => f,
             Err(e) => {
@@ -2775,11 +2860,7 @@ impl Engine {
         let _calling = self.calling(inst);
         // A handler's dispatch includes every binding its writes wake, so
         // it is told apart from a binding, and both are named by their line.
-        let label = match b.kind {
-            ljos_ir::BindingKind::Property => "binding",
-            ljos_ir::BindingKind::Handler => "signal handler",
-            ljos_ir::BindingKind::Function => "function",
-        };
+        let label = kind_label(b.kind);
         let what = || {
             let at = format!("{}:{}:{}", file.url, b.span.line, b.span.column);
             match b.kind {
@@ -2836,6 +2917,36 @@ impl Engine {
         .flatten()
     }
 
+    /// With no JS engine nothing runs what the compiled tiers did not: a
+    /// file the compiler left any script in is refused when it loads
+    /// (`Engine::refuse_scripts`), so this is compiled code that gave up
+    /// on a value it does not take while running. Said with its place
+    /// and the reason, never passed over in silence.
+    #[cfg(not(feature = "js"))]
+    #[allow(clippy::too_many_arguments)]
+    fn script_eval(
+        &self,
+        inst: &Instance,
+        expr: ExprId,
+        _planned: &[ArgPlan],
+        _hint: &TypeTag,
+        _args: &[Value],
+        _propagate: bool,
+        _kept: bool,
+    ) -> Option<Value> {
+        let file = &inst.file;
+        let b = file.ir.expr(expr);
+        self.warn(format!(
+            "{}:{}:{}: {} {}",
+            file.url,
+            b.span.line,
+            b.span.column,
+            kind_label(b.kind),
+            crate::js::NEEDS_JS
+        ));
+        None
+    }
+
     /// A property path read in Rust. `None`: not expressible here, use JS.
     /// `Some(None)`: it failed as JS would (logged).
     fn tier0_eval(
@@ -2862,9 +2973,11 @@ impl Engine {
                     // What JavaScript would have thrown, to the place its
                     // exceptions go: a boundary that asks for exceptions
                     // is told of this one as well (fault.rs).
+                    let message = format!("TypeError: Cannot read property '{name}' of {what}");
+                    #[cfg(feature = "js")]
                     self.report_js_fault(
                         &ljos_js::JsFault::JsException {
-                            message: format!("TypeError: Cannot read property '{name}' of {what}"),
+                            message,
                             stack: String::new(),
                             file: Some(inst.url().to_string()),
                             line: Some(b.span.line),
@@ -2872,6 +2985,8 @@ impl Engine {
                         },
                         None,
                     );
+                    #[cfg(not(feature = "js"))]
+                    self.report_thrown(message, Some(inst.url().to_string()), b.span.line);
                     return Some(None);
                 }
                 _ => return None,
@@ -2974,6 +3089,7 @@ impl Engine {
         }
     }
 
+    #[cfg(feature = "js")]
     /// `name` of the object `object` when it is a method and not a property:
     /// the function, bound to the object. A name a delegate may have from
     /// its model falls back to the root around it this way, and `add(1)`
@@ -2997,11 +3113,13 @@ impl Engine {
         s.from_value(&bound).ok()
     }
 
+    #[cfg(feature = "js")]
     /// A parameter as JS sees it.
     fn arg_js(&self, s: &Scope<'_>, inst: &Instance, arg: &Arg) -> JsValue {
         self.arg_js_at(s, inst, arg, None)
     }
 
+    #[cfg(feature = "js")]
     /// [`Engine::arg_js`], with what `plan` linked of it.
     fn arg_js_at(
         &self,
@@ -3202,18 +3320,23 @@ fn property_type(ty: &str, own_enums: &[&str], aliases: &[&str]) -> TypeTag {
     TypeTag::parse(ty)
 }
 
+#[cfg(feature = "js")]
 /// The global that stands for a name nothing has (the prelude in `js.rs`).
 const NOWHERE: &str = "__ljos_nowhere";
+#[cfg(feature = "js")]
 /// The global that makes what a script assigns to such a name through.
 const UNHELD: &str = "__ljos_unheld";
+#[cfg(feature = "js")]
 /// The global that makes what a Bound inline component reads an id and
 /// assigns its own property through.
 const MADE_IN: &str = "__ljos_made_in";
 
+#[cfg(feature = "js")]
 fn has_global(s: &Scope<'_>, name: &str) -> bool {
     s.globals().contains_key(name).unwrap_or(false)
 }
 
+#[cfg(feature = "js")]
 fn global(s: &Scope<'_>, name: &str) -> JsValue {
     s.globals()
         .get::<_, ljos_js::rquickjs::Value>(name)
@@ -3222,6 +3345,7 @@ fn global(s: &Scope<'_>, name: &str) -> JsValue {
         .unwrap_or(JsValue::Undefined)
 }
 
+#[cfg(feature = "js")]
 /// What `Ljos.Core` has under `name`, as the module of a file that imports
 /// it reads it.
 fn core(s: &Scope<'_>, name: &str) -> JsValue {
@@ -3233,6 +3357,7 @@ fn core(s: &Scope<'_>, name: &str) -> JsValue {
         .unwrap_or(JsValue::Undefined)
 }
 
+#[cfg(feature = "js")]
 /// An object literal (`{a: 1}`) as a JS value.
 fn literal_js(lit: &Literal) -> JsValue {
     match lit {

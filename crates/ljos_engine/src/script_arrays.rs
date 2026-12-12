@@ -16,18 +16,26 @@
 //! from native code) is not built in the JS heap until a script asks for
 //! it, so a UI that never runs JS still never starts the JS host.
 
+#[cfg(feature = "js")]
 use std::collections::HashSet;
+#[cfg(feature = "js")]
 use std::sync::Arc;
 
+#[cfg(feature = "js")]
 use ljos_js::{JsRef, JsValue};
 
 use crate::engine::Engine;
 use crate::ids::{ObjectId, PropIndex};
+#[cfg(feature = "js")]
 use crate::js::u64_to_obj;
 use crate::meta::PropertyAccess;
+#[cfg(feature = "js")]
 use crate::types::TypeTag;
-use crate::value::{JsHandle, Value};
+#[cfg(feature = "js")]
+use crate::value::JsHandle;
+use crate::value::Value;
 
+#[cfg(feature = "js")]
 /// What a property is to an array on its way in.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Slot {
@@ -38,6 +46,7 @@ pub(crate) enum Slot {
 }
 
 impl Engine {
+    #[cfg(feature = "js")]
     /// `obj` and `prop` are the property itself, not an alias of it.
     pub(crate) fn slot_of(&self, obj: ObjectId, prop: PropIndex) -> Slot {
         let store = self.inner.store.borrow();
@@ -63,6 +72,7 @@ impl Engine {
             .is_some_and(|p| matches!(p.access, PropertyAccess::Dynamic { .. }))
     }
 
+    #[cfg(feature = "js")]
     /// The value as native code reads it: an array a script holds is a
     /// list of what it holds now, arrays inside it too. Anything else is
     /// the value itself. Use it on what a `var` property declared in QML
@@ -86,6 +96,7 @@ impl Engine {
         .unwrap_or_else(|| Value::list(Vec::new()))
     }
 
+    #[cfg(feature = "js")]
     /// How long the array a script holds is now. `None`: it could not be
     /// asked.
     pub(crate) fn array_len(&self, r: &JsRef) -> Option<usize> {
@@ -95,6 +106,7 @@ impl Engine {
         self.run_js("array", |s| s.array_len(r))
     }
 
+    #[cfg(feature = "js")]
     /// The entry of an array a script holds, `undefined` past its end.
     /// `None` for an array inside it, which a caller that reads by value
     /// would hold a copy of where the script holds the array itself.
@@ -116,6 +128,7 @@ impl Engine {
         .flatten()
     }
 
+    #[cfg(feature = "js")]
     /// An entry of an array no script has seen, back as an engine value.
     /// Such an array was made by [`Engine::to_js`], so nothing in it needs
     /// the JS host to be read.
@@ -147,6 +160,7 @@ impl Engine {
         }
     }
 
+    #[cfg(feature = "js")]
     /// A list as an array a script can hold, with an identity of its own.
     pub(crate) fn script_array(&self, items: &[Value]) -> Value {
         Value::Js(JsHandle(JsRef::array(
@@ -154,6 +168,7 @@ impl Engine {
         )))
     }
 
+    #[cfg(feature = "js")]
     /// `v` with copies of the script's arrays and plain objects in it, as
     /// a sequence keeps what it is given ([`ljos_js::Scope::copied`]).
     fn copied(&self, v: Value) -> Value {
@@ -168,6 +183,7 @@ impl Engine {
         .unwrap_or(v)
     }
 
+    #[cfg(feature = "js")]
     /// [`Engine::copied`] for the entries of a list going into the
     /// property, except those it holds already: a list a script changed in
     /// place (`push`) comes back with the entries it had, and they stay
@@ -213,6 +229,7 @@ impl Engine {
         )
     }
 
+    #[cfg(feature = "js")]
     /// What `v` is once it is in the property `prop` of `obj` (the
     /// property itself, not an alias of it): a `var` declared in QML holds
     /// an array, everything else a list.
@@ -259,6 +276,7 @@ impl Engine {
         self.for_list(obj, prop, v)
     }
 
+    #[cfg(feature = "js")]
     /// [`Engine::plain`] of a copy of a typed list ([`JsRef::kind`]), and
     /// `None` of anything else, which is not read.
     fn plain_if_kind(&self, v: &Value) -> Option<Value> {
@@ -268,6 +286,7 @@ impl Engine {
         }
     }
 
+    #[cfg(feature = "js")]
     /// Arguments for native code: see [`Engine::plain`].
     pub(crate) fn plain_args<'a>(&self, args: &'a [Value]) -> std::borrow::Cow<'a, [Value]> {
         if args
@@ -278,5 +297,31 @@ impl Engine {
         } else {
             std::borrow::Cow::Borrowed(args)
         }
+    }
+}
+
+/// Without the JS engine no script holds an array: every list is the
+/// engine's own, so what native code reads is the value itself.
+#[cfg(not(feature = "js"))]
+impl Engine {
+    /// The value as native code reads it: without the JS engine, the
+    /// value itself.
+    pub fn plain(&self, v: &Value) -> Value {
+        v.clone()
+    }
+
+    /// What `v` is once it is in the property `prop` of `obj`: a list
+    /// stays a list, an object is held by the property, and a `list<T>`
+    /// declared in QML makes each entry a `T`.
+    pub(crate) fn for_slot(&self, obj: ObjectId, prop: PropIndex, v: Value) -> Value {
+        if let Value::Object(o) = &v {
+            self.held_by_property(*o);
+        }
+        self.for_list(obj, prop, v)
+    }
+
+    /// Arguments for native code, as they are.
+    pub(crate) fn plain_args<'a>(&self, args: &'a [Value]) -> std::borrow::Cow<'a, [Value]> {
+        std::borrow::Cow::Borrowed(args)
     }
 }

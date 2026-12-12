@@ -22,9 +22,10 @@
 use std::cell::RefCell;
 use std::rc::Rc;
 
-use ljos_js::JsRef;
 use ljos_runtime::Lane;
 
+#[cfg(feature = "js")]
+use crate::TypeTag;
 use crate::boundary::APPLICATION_PROC;
 use crate::builtins::QtObject;
 use crate::cx::Cx;
@@ -34,9 +35,10 @@ use crate::ids::ObjectId;
 use crate::incubator::outcome::Asked;
 use crate::incubator::request::{By, Request};
 use crate::incubator::{CreationHandle, Initial, SharedCreation};
+#[cfg(feature = "js")]
 use crate::js::obj_to_u64;
 use crate::value::Value;
-use crate::{LjosObject, TypeTag, WriteKind, ljos_impl};
+use crate::{LjosObject, WriteKind, ljos_impl};
 
 /// `Component.Status`, as far as an incubator has one.
 mod status {
@@ -63,9 +65,17 @@ pub struct Incubator {
     /// The incubator as scripts see it, held while its object is being
     /// made: what keeps it then, and where `onStatusChanged` is.
     #[ljos(skip)]
-    face: Option<JsRef>,
+    face: Option<Face>,
 }
 
+/// What holds the incubator for scripts. Without the JS engine no script
+/// sees it, so there is none.
+#[cfg(feature = "js")]
+type Face = ljos_js::JsRef;
+#[cfg(not(feature = "js"))]
+type Face = crate::js::NoScriptValue;
+
+#[cfg(feature = "js")]
 /// What a script assigns the function to that is called with the status
 /// when it changes.
 const ON_STATUS_CHANGED: &str = "onStatusChanged";
@@ -147,9 +157,12 @@ impl Engine {
                 .borrow_mut()
                 .push((handle.clone(), shared.clone()));
         }
+        #[cfg(feature = "js")]
         let face = self.run_js("incubator", |s| {
             Ok(s.keep(s.wrapper(obj_to_u64(inc))?.into_value()))
         });
+        #[cfg(not(feature = "js"))]
+        let face = None;
         self.with_mut(inc, |i: &mut Incubator| {
             i.job = Some((shared, handle));
             i.face = face;
@@ -227,16 +240,21 @@ impl Engine {
             status.into(),
             WriteKind::Imperative,
         );
-        let callback = face.and_then(|face| {
-            self.run_js("incubator", |s| {
-                let f = s.get_field(&face, ON_STATUS_CHANGED)?;
-                Ok(self.js_to_value(s, f, &TypeTag::Var))
-            })
-        });
-        if let Some(callback @ Value::Js(_)) = callback {
-            let _origin = self.origin(Some(inc));
-            self.call_js(&callback, &[status.into()]);
+        #[cfg(feature = "js")]
+        {
+            let callback = face.and_then(|face| {
+                self.run_js("incubator", |s| {
+                    let f = s.get_field(&face, ON_STATUS_CHANGED)?;
+                    Ok(self.js_to_value(s, f, &TypeTag::Var))
+                })
+            });
+            if let Some(callback @ Value::Js(_)) = callback {
+                let _origin = self.origin(Some(inc));
+                self.call_js(&callback, &[status.into()]);
+            }
         }
+        #[cfg(not(feature = "js"))]
+        let _ = face;
     }
 
     /// Whether any incubation is running: the cheap question to ask before

@@ -121,7 +121,9 @@ impl Default for State {
         State {
             enabled: Cell::new(env.enabled),
             active: Cell::new(false),
-            check: Cell::new(env.check.unwrap_or(cfg!(debug_assertions))),
+            // Without a JS engine the dynamic run the check compares
+            // against is not there for what only compiled code runs.
+            check: Cell::new(cfg!(feature = "js") && env.check.unwrap_or(cfg!(debug_assertions))),
             table: RefCell::default(),
             skip: RefCell::default(),
             stats: Cell::default(),
@@ -549,6 +551,18 @@ impl Engine {
         let loader = self.inner.loader.borrow();
         let file = loader.files.values().find(|f| &*f.url == url)?;
         Some(file.aot.get()?.is_some())
+    }
+
+    /// Whether compiled code registered by now runs the expression at
+    /// `index` of `file`: what is left to a script once tiers 0 and 1 are
+    /// not either (`Engine::refuse_scripts`).
+    #[cfg(not(feature = "js"))]
+    pub(crate) fn aot_covers(&self, file: &LoadedFile, index: usize) -> bool {
+        self.inner.aot.active.get()
+            && self
+                .aot_linked(file)
+                .and_then(|l| l.file.exprs.get(index).copied().flatten())
+                .is_some()
     }
 
     fn aot_linked<'f>(&self, file: &'f LoadedFile) -> Option<&'f Linked> {

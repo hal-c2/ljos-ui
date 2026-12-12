@@ -18,13 +18,17 @@
 
 use std::cell::RefCell;
 use std::fmt;
+#[cfg(feature = "js")]
 use std::rc::Rc;
 use std::sync::Arc;
 
+#[cfg(feature = "js")]
 use ljos_js::{HostError, HostFn, JsValue, Scope};
 
 use crate::atom::Atom;
+#[cfg(feature = "js")]
 use crate::error::EngineError;
+#[cfg(feature = "js")]
 use crate::js::JsState;
 use crate::types::TypeTag;
 use crate::value::Value;
@@ -279,6 +283,7 @@ pub(crate) fn coerce(name: &Atom, v: &Value) -> Option<Value> {
     }
 }
 
+#[cfg(feature = "js")]
 /// The text that defines the JS face of `ty` (`__ljos_faces.custom`).
 pub(crate) fn face_source(ty: &dyn CustomType) -> String {
     let names = |it: &mut dyn Iterator<Item = &str>| {
@@ -310,11 +315,14 @@ impl crate::Engine {
             }
             types.push(ty);
         }
-        let js = self.inner.js.borrow().clone();
-        if let Some(js) = js
-            && let Err(e) = define_face(&js, ty)
+        #[cfg(feature = "js")]
         {
-            self.warn(format!("the value type {}: {e}", ty.name()));
+            let js = self.inner.js.borrow().clone();
+            if let Some(js) = js
+                && let Err(e) = define_face(&js, ty)
+            {
+                self.warn(format!("the value type {}: {e}", ty.name()));
+            }
         }
     }
 
@@ -323,6 +331,7 @@ impl crate::Engine {
         self.inner.value_types.borrow().clone()
     }
 
+    #[cfg(feature = "js")]
     /// Defines the faces of the types registered before the host started,
     /// and the functions a face calls back.
     pub(crate) fn install_custom_values(&self, js: &JsState) -> Result<(), EngineError> {
@@ -382,6 +391,7 @@ impl crate::Engine {
         Ok(())
     }
 
+    #[cfg(feature = "js")]
     /// A value of a module's type as JS sees it: the face of its kind with
     /// every member.
     pub(crate) fn custom_to_js(&self, v: &CustomValue) -> JsValue {
@@ -402,6 +412,7 @@ impl crate::Engine {
         }
     }
 
+    #[cfg(feature = "js")]
     /// What a [`JsValue::Typed`] that came back from JS holds: one of the
     /// engine's own value types, or a module's.
     pub(crate) fn typed_from_js(&self, kind: ljos_js::ValueKind, fields: Vec<JsValue>) -> Value {
@@ -428,6 +439,7 @@ impl crate::Engine {
         CustomValue::from_members(ty, all).into()
     }
 
+    #[cfg(feature = "js")]
     /// A field of a value back from JS: what the engine made of it going
     /// out, so nothing in it needs a scope.
     fn plain_from_js(&self, v: JsValue) -> Value {
@@ -450,6 +462,7 @@ impl crate::Engine {
         }
     }
 
+    #[cfg(feature = "js")]
     fn custom_member_arg(&self, scope: &Scope<'_>, v: Option<&JsValue>) -> Value {
         match v {
             Some(v) => self.js_to_value(scope, v.clone(), &TypeTag::Var),
@@ -457,6 +470,7 @@ impl crate::Engine {
         }
     }
 
+    #[cfg(feature = "js")]
     fn custom_arg(&self, scope: &Scope<'_>, v: Option<&JsValue>) -> Result<CustomValue, HostError> {
         match self.custom_member_arg(scope, v) {
             Value::Custom(c) => Ok((*c).clone()),
@@ -465,12 +479,14 @@ impl crate::Engine {
     }
 }
 
+#[cfg(feature = "js")]
 fn engine_of(w: &std::rc::Weak<crate::engine::Inner>) -> Result<crate::Engine, HostError> {
     w.upgrade()
         .map(crate::Engine::from_inner)
         .ok_or_else(|| HostError::Message("the engine is gone".into()))
 }
 
+#[cfg(feature = "js")]
 /// Defines the face of `ty` on the host, once.
 fn define_face(js: &JsState, ty: &'static dyn CustomType) -> Result<(), ljos_js::JsFault> {
     if js
@@ -486,7 +502,7 @@ fn define_face(js: &JsState, ty: &'static dyn CustomType) -> Result<(), ljos_js:
     Ok(())
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "js"))]
 mod tests {
     use super::*;
     use crate::Engine;

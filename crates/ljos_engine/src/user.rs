@@ -20,6 +20,7 @@ use std::{
 };
 
 use ljos_ir::CompiledFile;
+#[cfg(feature = "js")]
 use ljos_js::Bytecode;
 use ljos_runtime::{Clock, WakeHook};
 
@@ -389,6 +390,7 @@ impl ComponentSource for SlotSource {
         self.0.get().key(url)
     }
 
+    #[cfg(feature = "js")]
     fn bytecode(&self, key: &str) -> Option<Bytecode> {
         self.0.get().bytecode(key)
     }

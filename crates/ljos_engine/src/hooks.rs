@@ -57,6 +57,7 @@ type MemberSourceListener = Rc<dyn Fn(&Engine, ObjectId, ObjectId, PropIndex, &s
 /// A script property's statement.
 pub(crate) type Script = Rc<dyn Fn(&Engine)>;
 
+#[cfg(feature = "js")]
 /// What [`Engine::on_js_started`] keeps.
 type JsStartedListener = Rc<dyn Fn(&Engine)>;
 
@@ -73,6 +74,7 @@ pub(crate) struct Hooks {
     script_props: RefCell<Vec<(&'static MetaObject, PropIndex)>>,
     scripts: RefCell<FxHashMap<ObjectId, Vec<(PropIndex, Script)>>>,
     /// Called when the JS host has started.
+    #[cfg(feature = "js")]
     js_started: RefCell<Vec<JsStartedListener>>,
     placers: RefCell<Vec<Placer>>,
 }
@@ -123,6 +125,7 @@ impl Engine {
         }
     }
 
+    #[cfg(feature = "js")]
     /// Calls `f` once the JS host has started, or now when it already has.
     /// A crate built on the engine puts its part of the `Qt` global there
     /// (`Qt.styleHints`) without making the host start for it: the host
@@ -135,6 +138,7 @@ impl Engine {
         self.inner.hooks.js_started.borrow_mut().push(Rc::new(f));
     }
 
+    #[cfg(feature = "js")]
     /// Tells [`Engine::on_js_started`]'s listeners. Called unborrowed: a
     /// listener runs scripts.
     pub(crate) fn run_js_started(&self) {
