@@ -521,18 +521,18 @@ Feature: GridLayout lowers to Grid, and StackLayout to Pages
         import Ljos.Ui
         import Ljos.Layout
         Rectangle {
-          width: 300; height: 120; color: "white"
+          width: 300; height: 120; fill: "white"
           Grid {
             spread: true
             anchors.fill: parent
             columns: 3
             rowSpacing: 2; columnSpacing: 5
-            Rectangle { Layout.alignment: Align.VCenter; width: 40; height: 10; color: "#c03030"; Layout.row: 1; Layout.column: 1 }
-            Rectangle { Layout.alignment: Align.VCenter; width: 20; height: 20; color: "#30a050" }
-            Rectangle { Layout.alignment: Align.VCenter; width: 30; height: 12; color: "#3030c0" }
-            Rectangle { Layout.alignment: Align.VCenter; width: 10; height: 8; color: "#c0c030"; Layout.column: 2 }
-            Rectangle { Layout.alignment: Align.VCenter; width: 20; height: 30; color: "#30c0c0"; Layout.rowSpan: 2 }
-            Rectangle { Layout.alignment: Align.VCenter; width: 30; height: 6; color: "#c030c0" }
+            Rectangle { Layout.alignment: Align.VCenter; width: 40; height: 10; fill: "#c03030"; Layout.row: 1; Layout.column: 1 }
+            Rectangle { Layout.alignment: Align.VCenter; width: 20; height: 20; fill: "#30a050" }
+            Rectangle { Layout.alignment: Align.VCenter; width: 30; height: 12; fill: "#3030c0" }
+            Rectangle { Layout.alignment: Align.VCenter; width: 10; height: 8; fill: "#c0c030"; Layout.column: 2 }
+            Rectangle { Layout.alignment: Align.VCenter; width: 20; height: 30; fill: "#30c0c0"; Layout.rowSpan: 2 }
+            Rectangle { Layout.alignment: Align.VCenter; width: 30; height: 6; fill: "#c030c0" }
           }
         }
         """
