@@ -1,23 +1,23 @@
 ---
 title: Multimedia and Sensors
-description: Play audio and video with QtMultimedia and read device sensors with QtSensors while keeping idle CPU usage at 0 %.
+description: Play audio and video with Ljos.Media and read device sensors with Ljos.Sensors while keeping idle CPU usage at 0 %.
 section: rust
 order: 8
 ---
 
 # Multimedia and Sensors
 
-After reading this page, you will be able to play local and streamed audio and video with `MediaPlayer`, `AudioOutput` and `VideoOutput`, play low-latency sound effects from memory with `SoundEffect`, inspect audio and video devices with `MediaDevices`, and read hardware sensors with `QtSensors`.
+After reading this page, you will be able to play local and streamed audio and video with `MediaPlayer`, `AudioOutput` and `VideoOutput`, play low-latency sound effects from memory with `SoundEffect`, inspect audio and video devices with `MediaDevices`, and read hardware sensors with `Ljos.Sensors`.
 
 ## Playing audio and video with `MediaPlayer`
 
-The `QtMultimedia` module provides `MediaPlayer`, `AudioOutput`, `VideoOutput`, `Video`, `VideoSink`, `MediaDevices`, `AudioDevice`, `SoundEffect` and `MediaMetaData`.
+The `Ljos.Media` module (Qt's `QtMultimedia`, under the same names) provides `MediaPlayer`, `AudioOutput`, `VideoOutput`, `Video`, `VideoSink`, `MediaDevices`, `AudioDevice`, `SoundEffect` and `MediaMetaData`.
 
-A `MediaPlayer` opens a local file or URL, reports what tracks and metadata it found, and sends audio and video frames to the `AudioOutput` and `VideoOutput` connected to it. Ljós has no multimedia module of its own yet, so the multimedia examples on this page are Qt's QML:
+A `MediaPlayer` opens a local file or URL, reports what tracks and metadata it found, and sends audio and video frames to the `AudioOutput` and `VideoOutput` connected to it:
 
-```qml files=clip.webm
-import QtQuick
-import QtMultimedia
+```ljos files=clip.webm
+import Ljos.Ui
+import Ljos.Media
 
 Item {
     width: 320
@@ -62,16 +62,17 @@ To keep untrusted or malformed streams from exhausting memory, Ljós enforces tw
 
 ## Short sounds with `SoundEffect`
 
-For short UI sounds such as clicks, alerts and chimes, use `SoundEffect`. Unlike `MediaPlayer`, `SoundEffect` decodes the entire audio clip into memory when its `source` property is set and plays it directly from memory (this example is also Qt's QML):
+For short UI sounds such as clicks, alerts and chimes, use `SoundEffect`. Unlike `MediaPlayer`, `SoundEffect` decodes the entire audio clip into memory when its `source` property is set and plays it directly from memory:
 
-```qml files=beep.wav
-import QtQuick
-import QtMultimedia
+```ljos files=beep.wav
+import Ljos.Ui
+import Ljos.Core
+import Ljos.Media
 
 Rectangle {
     width: 160
     height: 48
-    color: chime.playing ? palette.highlight : palette.button
+    fill: chime.playing ? palette.highlight : palette.button
     property int played: 0
 
     // <!-- check: verify SoundEffect properties beyond source and status against sound-effect.feature -->
@@ -83,12 +84,12 @@ Rectangle {
     Text {
         color: chime.playing ? palette.highlightedText : palette.buttonText
         anchors.centerIn: parent
-        text: parent.played === 0 ? "Play chime" : "Played " + parent.played
+        text: parent.played === 0 ? t`Play chime` : t`Played ${parent.played}`
     }
 
-    MouseArea {
+    PointerArea {
         Accessible.role: Accessible.Button
-        Accessible.name: "Play chime"
+        Accessible.name: t`Play chime`
         anchors.fill: parent
         onClicked: {
             chime.play()
@@ -106,15 +107,16 @@ Multimedia components obey the same 0 % idle CPU guarantee as the rest of Ljós:
 - A `SoundEffect` that is not currently playing schedules no timers or audio work.
 - A video whose `VideoOutput` is not visible asks for no frames and no decoding work.
 
-## Reading hardware sensors with `QtSensors`
+## Reading hardware sensors with `Ljos.Sensors`
 
-The `QtSensors` module provides `Sensor`, `Accelerometer`, `Gyroscope`, `Magnetometer`, `Compass`, `PressureSensor`, `AmbientLightSensor`, `OrientationSensor` and their reading types.
+The `Ljos.Sensors` module (Qt's `QtSensors`, under the same names) provides `Sensor`, `Accelerometer`, `Gyroscope`, `Magnetometer`, `Compass`, `PressureSensor`, `AmbientLightSensor`, `OrientationSensor` and their reading types.
 
-The example below starts an accelerometer and shows what it reads. Where nothing measures motion, `start()` returns `false` and the text says there is no reading. A reading counts once its `timestamp` is set, because a sensor that has started but not yet measured anything holds a reading of all zeros. This example is Qt's QML: Ljós has no sensors module of its own yet:
+The example below starts an accelerometer and shows what it reads. Where nothing measures motion, `start()` returns `false` and the text says there is no reading. A reading counts once its `timestamp` is set, because a sensor that has started but not yet measured anything holds a reading of all zeros:
 
-```qml
-import QtQuick
-import QtSensors
+```ljos
+import Ljos.Ui
+import Ljos.Core
+import Ljos.Sensors
 
 Text {
     id: root
@@ -122,8 +124,8 @@ Text {
     property bool hasReading: acc.reading !== null && acc.reading.timestamp > 0
     color: palette.windowText
     text: hasReading
-        ? qsTr("x %1, y %2, z %3 m/s²").arg(acc.reading.x.toFixed(1)).arg(acc.reading.y.toFixed(1)).arg(acc.reading.z.toFixed(1))
-        : started ? qsTr("Waiting for the first reading") : qsTr("No accelerometer, so no reading")
+        ? t`x ${acc.reading.x.toFixed(1)}, y ${acc.reading.y.toFixed(1)}, z ${acc.reading.z.toFixed(1)} m/s²`
+        : started ? t`Waiting for the first reading` : t`No accelerometer, so no reading`
 
     Accelerometer {
         id: acc
@@ -133,9 +135,9 @@ Text {
 }
 ```
 
-How `QtSensors` interacts with the platform and the UI thread:
+How `Ljos.Sensors` interacts with the platform and the UI thread:
 
-- **Lifecycle and `SensorSink`.** `QtSensors` reads hardware through the platform's `SensorService`. An inactive sensor holds no resources from the service and receives no readings. Calling `start()` on a sensor connected to a backend activates it, registers a `SensorSink` with the background device reader, and exposes an initial `reading` (starting at all zeros, which triggers the first `readingChanged`).
+- **Lifecycle and `SensorSink`.** `Ljos.Sensors` reads hardware through the platform's `SensorService`. An inactive sensor holds no resources from the service and receives no readings. Calling `start()` on a sensor connected to a backend activates it, registers a `SensorSink` with the background device reader, and exposes an initial `reading` (starting at all zeros, which triggers the first `readingChanged`).
 - **Coalescing and `dataRate`.** When a background thread feeds readings into a `SensorSink` faster than the display frame rate, the first reading posts a single job to the platform inbox and subsequent readings replace the pending value in place until the frame runs. If a reading arrives earlier than the sensor's configured `dataRate` allows, the UI side holds it on a timer until its interval elapses and delivers only the latest reading.
 - **Behaviour without a backend.** The default stand-in service is `NoSensors` (and no host ships a native hardware sensor backend yet; on Linux, the planned backend in `ljos_shell` is `iio-sensor-proxy` over the system D-Bus for `OrientationSensor`, `AmbientLightSensor` and `Compass`). When no backend is present for a sensor type, `connectedToBackend` is `false`, `reading` is `null`, and calling `start()` returns `false` while `active` remains `false`. In Rust tests, you can install `FakeSensors` on the platform to feed deterministic readings.
 
