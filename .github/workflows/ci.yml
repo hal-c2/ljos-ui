@@ -1,14 +1,22 @@
 name: ci
 
-# Two tiers, as in hal-c2. A pull request runs the quick tier: what its change reaches
-# (scripts/ci_changes.py), less the phone and tasks:smoke (unless it changes the tasks). A push
-# to main runs only `cache`: its change ran on its pull request. The heavy tier is the main
-# check: every three hours on what changed since `verified`, the last main commit that passed
-# it, and nightly on everything with the jobs that need Qt (qt-types, gallery). A pass moves
-# `verified` to the commit it checked; a failure opens an issue labelled `main-check` (or
+# Two tiers, as in hal-c2. A pull request (and a merge group) runs the quick tier, in as few
+# runner jobs as will hold it, since the organisation shares a handful of hosted runners:
+# `changes`, which also runs ci:test (the `docs` job's), then, as far as its change reaches,
+# `clippy`, one `test` shard and one `features` shard, which builds its own programs and runs
+# the lint (scripts/ci_changes.py --quick). The user chose this over keeping main as stable:
+# "fewer pr jobs. We are giving up stability in main vs being able to merge in a resonable
+# amount of time. But we do have the issue created so we are able to fix breaking main". So `docs`, `tasks-smoke`, `android-bindings`, `acceptance`, `phone`,
+# `features-build` and `lint` run only in the heavy tier, the main check: every three hours on
+# what changed since `verified`, the last main commit that passed it, split into the usual
+# shards, and nightly on everything with the jobs that need Qt (qt-types, gallery). A pass
+# moves `verified` to the commit it checked; a failure opens an issue labelled `main-check` (or
 # comments on the open one) naming the failed jobs and the commits since `verified`
-# (scripts/main-check.sh). Main's ruleset requires the quick tier's jobs by name: a job
-# `changes` skips reports as passed.
+# (scripts/main-check.sh), which is how a break the quick tier let through gets fixed. A push to
+# main runs only `cache`. Main's ruleset requires `changes`, `docs`, `clippy`,
+# `android-bindings`, `features-build`, `lint`, `acceptance` and `tasks-smoke` by name: a job
+# that skips reports as passed, so the heavy-tier ones keep their names and pass on a pull
+# request by skipping.
 on:
   push:
     branches: [main]
@@ -57,8 +65,8 @@ env:
 
 jobs:
   # What the change can reach (scripts/ci_changes.py): a pull request and a merge group run
-  # that, the main check what changed since `verified`; the nightly run and a dispatch run
-  # everything, and a push to main nothing.
+  # that in the quick tier's few jobs, the main check what changed since `verified`; the
+  # nightly run and a dispatch run everything, and a push to main nothing.
   changes:
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -106,19 +114,29 @@ jobs:
           VERIFIED: ${{ steps.since.outputs.base }}
         run: |
           case "$EVENT:$SINCE" in
-            pull_request:*) mode=(--mode pr --base HEAD^1) ;;
-            merge_group:*) mode=(--mode pr --base "$QUEUE_BASE") ;;
+            pull_request:*) mode=(--mode pr --quick --base HEAD^1) ;;
+            merge_group:*) mode=(--mode pr --quick --base "$QUEUE_BASE") ;;
             push:* | schedule:skip) mode=(--mode none) ;;
             schedule:check) mode=(--mode pr --base "$VERIFIED") ;;
             *) if [ -n "$BASE" ]; then mode=(--mode pr --base "$BASE"); else mode=(--mode full); fi ;;
           esac
           python3 scripts/ci_changes.py "${mode[@]}" | tee -a "$GITHUB_OUTPUT"
+      # The `docs` job's check, here on the quick tier rather than on a runner of its own: no
+      # build, and the checkout is already here. After the plan, so a failure here still leaves
+      # the plan in the log.
+      - if: github.event_name == 'pull_request' || github.event_name == 'merge_group'
+        uses: jdx/mise-action@v3
+        with:
+          install: false
+      - if: github.event_name == 'pull_request' || github.event_name == 'merge_group'
+        run: mise run --skip-tools ci:test
 
   # Links and the scripts CI runs: no build, so every run has them. The task a person runs
-  # (mise run ci:test), with mise but none of its tools: nothing here compiles.
+  # (mise run ci:test), with mise but none of its tools: nothing here compiles. The quick tier
+  # runs it in `changes`.
   docs:
     needs: changes
-    if: needs.changes.outputs.docs == 'true'
+    if: needs.changes.outputs.docs == 'true' && github.event_name != 'pull_request' && github.event_name != 'merge_group'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -132,11 +150,11 @@ jobs:
 
   # Every mise task in a quick, non-interactive mode (mise-tasks/tasks/smoke), on a checkout
   # set up as a fresh clone is: a task that no longer runs turns this red. It leaves the
-  # checkout as it found it. The heavy tier: every main check runs it, as any change can break
-  # a task; a pull request only when it changes the tasks.
+  # checkout as it found it. The heavy tier only: every main check runs it, as any change can
+  # break a task; a pull request never.
   tasks-smoke:
     needs: changes
-    if: needs.changes.outputs.tasks == 'true' || (github.event_name == 'schedule' && needs.changes.outputs.skip != 'true')
+    if: github.event_name != 'pull_request' && github.event_name != 'merge_group' && (needs.changes.outputs.tasks == 'true' || (github.event_name == 'schedule' && needs.changes.outputs.skip != 'true'))
     runs-on: ubuntu-latest
     timeout-minutes: 60
     steps:
@@ -174,10 +192,11 @@ jobs:
   # docs/spikes/02-rquickjs-android-bindgen.md): the build needs the NDK and rustup
   # targets only, never libclang, and the regeneration uses the NDK's own libclang, so
   # nothing comes from the runner's distribution. Not the setup action: it removes the
-  # runner's Android directories and installs what only the desktop build needs.
+  # runner's Android directories and installs what only the desktop build needs. The heavy
+  # tier only.
   android-bindings:
     needs: changes
-    if: needs.changes.outputs.android == 'true'
+    if: needs.changes.outputs.android == 'true' && github.event_name != 'pull_request' && github.event_name != 'merge_group'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -216,7 +235,8 @@ jobs:
     if: needs.changes.outputs.tests != '[]'
     name: test ${{ matrix.shard.name }}
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    # The quick tier tests everything its change reaches in one shard: up to the whole workspace.
+    timeout-minutes: ${{ (github.event_name == 'pull_request' || github.event_name == 'merge_group') && 120 || 60 }}
     strategy:
       fail-fast: false
       matrix:
@@ -225,6 +245,10 @@ jobs:
       - uses: actions/checkout@v5
         with:
           persist-credentials: false
+      # Every test program of the workspace, linked, fits beside the restored cache only with
+      # this much more of the image gone, as `cache` found; the quick tier's one shard can be all
+      # of them.
+      - run: sudo rm -rf /opt/hostedtoolcache /usr/local/share/boost /usr/local/share/powershell /usr/share/swift /usr/local/.ghcup /usr/local/lib/node_modules && df -h /
       - uses: ./.github/actions/setup
       # All of them, so one run shows every failure a runner has; a test that runs past its
       # deadline (.config/nextest.toml) is ended and named.
@@ -239,10 +263,11 @@ jobs:
       - run: df -h /
         if: always()
 
-  # The features runner and the programs its steps run, built once for the lint and every shard.
+  # The features runner and the programs its steps run, built once for the lint and every shard
+  # of the main check. The quick tier's one features job builds them itself.
   features-build:
     needs: changes
-    if: needs.changes.outputs.features != '[]' || needs.changes.outputs.lint == 'true'
+    if: (needs.changes.outputs.features != '[]' || needs.changes.outputs.lint == 'true') && github.event_name != 'pull_request' && github.event_name != 'merge_group'
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
@@ -250,32 +275,9 @@ jobs:
         with:
           persist-credentials: false
       - uses: ./.github/actions/setup
-      - run: |
-          set -euo pipefail
-          mkdir -p "$RUNNER_TEMP/bin"
-          runner=$(cargo test -p ljos_bdd --test features --no-run --message-format=json \
-            | jq -r 'select(.reason == "compiler-artifact" and .target.name == "features" and .executable != null) | .executable')
-          cp "$runner" "$RUNNER_TEMP/bin/features"
-          # One build, so that `ljos` is built once, with the features all of them need.
-          cargo build -p ljos_cli -p ljos_fuzz -p ljos_bdd -p ljos --bin ljos --bin ljos-fuzz \
-            --bin features-lint --example packed_log
-          cp target/debug/ljos target/debug/ljos-fuzz target/debug/features-lint \
-            target/debug/examples/packed_log "$RUNNER_TEMP/bin/"
-          # The set runtime-modules.feature reads and runs: a program, the shared runtime and
-          # Rust's standard library, built as one ships. A debug runtime builds no faster and
-          # weighs 2.5 times as much in the artifact every shard downloads.
-          mise-tasks/bundle examples/packed-app/qml --dylib --out "$RUNNER_TEMP/bin/set/packed-app"
-          ls -la "$RUNNER_TEMP/bin"
-      # Its module scenarios build a program from each scenario's own files, which a shard
-      # with no Rust cannot: they run here first, and keep their programs for the shard.
-      - if: contains(needs.changes.outputs.features, 'runtime-modules.feature')
-        run: bash mise-tasks/features/run --backend ljos features/tooling/runtime-modules.feature
+      - run: scripts/ci-features-build.sh "$RUNNER_TEMP/bin" "$MODULES"
         env:
-          LJOS_BDD_FEATURES_BIN: ${{ runner.temp }}/bin/features
-          LJOS_BIN: ${{ runner.temp }}/bin/ljos
-          LJOS_PACKED_LOG_BIN: ${{ runner.temp }}/bin/packed_log
-          LJOS_DYLIB_SET: ${{ runner.temp }}/bin/set/packed-app
-          LJOS_DYLIB_PROGRAMS_OUT: ${{ runner.temp }}/bin/programs
+          MODULES: ${{ contains(needs.changes.outputs.features, 'runtime-modules.feature') && 'modules' || '' }}
       # download-artifact can pass having written only part of it: each job that downloads
       # checks this list first (scripts/artifact_files.py).
       - run: python3 scripts/artifact_files.py write "$RUNNER_TEMP/bin"
@@ -285,9 +287,10 @@ jobs:
           path: ${{ runner.temp }}/bin
           retention-days: 1
 
+  # The heavy tier's; the quick tier's features job runs the lint.
   lint:
     needs: [changes, features-build]
-    if: needs.changes.outputs.lint == 'true'
+    if: needs.changes.outputs.lint == 'true' && github.event_name != 'pull_request' && github.event_name != 'merge_group'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -307,32 +310,48 @@ jobs:
 
   # Every scenario that is not backlog passes on the Ljós backend, so the ledger gates; a
   # pull request runs the files its change reaches. The Qt oracle (features:parity) runs
-  # nightly where Qt is installed (ARCHITECTURE.md 18.6).
+  # nightly where Qt is installed (ARCHITECTURE.md 18.6). The main check's shards download
+  # what `features-build` built and need no Rust; the quick tier's one shard builds it here,
+  # runs the lint when it is reached, and then the files (none when only the lint is).
   features:
     needs: [changes, features-build]
-    if: needs.changes.outputs.features != '[]'
+    if: >-
+      !cancelled() && needs.changes.result == 'success' && needs.changes.outputs.features != '[]'
+      && (needs.features-build.result == 'success'
+      || (needs.features-build.result == 'skipped' && (github.event_name == 'pull_request' || github.event_name == 'merge_group')))
     name: features ${{ matrix.shard.name }}
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    # The quick tier's shard builds as `features-build` does, then runs every file reached.
+    timeout-minutes: ${{ (github.event_name == 'pull_request' || github.event_name == 'merge_group') && 120 || 45 }}
     strategy:
       fail-fast: false
       matrix:
         shard: ${{ fromJSON(needs.changes.outputs.features) }}
+    env:
+      QUICK: ${{ github.event_name == 'pull_request' || github.event_name == 'merge_group' }}
     steps:
       - uses: actions/checkout@v5
         with:
           persist-credentials: false
-      - uses: actions/download-artifact@v4
+      - if: env.QUICK != 'true'
+        uses: actions/download-artifact@v4
         with:
           name: features-bin
           path: ${{ runner.temp }}/bin
       - uses: ./.github/actions/setup
         with:
-          rust: "false"
+          rust: ${{ env.QUICK }}
+      - id: programs
+        if: env.QUICK == 'true'
+        run: scripts/ci-features-build.sh "$RUNNER_TEMP/bin" "$MODULES"
+        env:
+          MODULES: ${{ contains(matrix.shard.files, 'runtime-modules.feature') && 'modules' || '' }}
+      - if: env.QUICK != 'true'
+        run: python3 scripts/artifact_files.py check "$RUNNER_TEMP/bin"
       # A scenario that runs past its deadline (features/README.md) ends the shard and is named.
       # The artifact drops file modes: the programs, the set's among them, are made runnable again.
-      - run: |
-          python3 scripts/artifact_files.py check "$RUNNER_TEMP/bin"
+      - if: matrix.shard.files != ''
+        run: |
           chmod +x "$RUNNER_TEMP"/bin/* "$LJOS_DYLIB_SET"/bin/*
           read -ra files <<< "$FILES"
           bash mise-tasks/features/run --backend ljos "${files[@]}"
@@ -344,12 +363,15 @@ jobs:
           LJOS_PACKED_LOG_BIN: ${{ runner.temp }}/bin/packed_log
           LJOS_DYLIB_SET: ${{ runner.temp }}/bin/set/packed-app
           LJOS_DYLIB_PROGRAMS: ${{ runner.temp }}/bin/programs
+      # After the scenarios, and whatever they did: in the main check the lint is a job of its own.
+      - if: ${{ !cancelled() && steps.programs.outcome == 'success' && needs.changes.outputs.lint == 'true' }}
+        run: '"$RUNNER_TEMP/bin/features-lint"'
 
   # External acceptance suites (acceptance/README.md): the in-repo example proves the
-  # mechanism; both tasks read a fixture in this repository and need no Qt.
+  # mechanism; both tasks read a fixture in this repository and need no Qt. The heavy tier only.
   acceptance:
     needs: changes
-    if: needs.changes.outputs.acceptance == 'true'
+    if: needs.changes.outputs.acceptance == 'true' && github.event_name != 'pull_request' && github.event_name != 'merge_group'
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
@@ -365,8 +387,7 @@ jobs:
   # application with its inspector, then runs each scenario's QML over it. The runner's Android
   # SDK goes with the setup action, so the SDK, the NDK, the JDK and Gradle are installed after
   # it. On a failure the phone's log, its screen and the application's fault are kept. The
-  # heavy tier: the main check runs it when what changed reaches it, a pull request never
-  # (android-bindings builds the Android code there).
+  # heavy tier: the main check runs it when what changed reaches it, a pull request never.
   phone:
     needs: changes
     if: needs.changes.outputs.phone == 'true' && github.event_name != 'pull_request' && github.event_name != 'merge_group'

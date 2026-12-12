@@ -9,11 +9,12 @@
                 and the Android host and shell are checked for each ABI
     phone       "true" when the @android scenarios run on an emulator: a path that
                 names Android, one of PHONE, or one that builds everything
-    tests       a JSON list of test shards, each {"name", "packages", "doc"}: cargo's
+    tests       a JSON list of test shards (one with `--quick`), each {"name", "packages", "doc"}: cargo's
                 arguments for nextest and for the doctests, a `-p` for each package
                 and a `--features` for those whose tests need some
     lint        "true" when features:lint runs
-    features    a JSON list of feature shards, each {"name", "files"}
+    features    a JSON list of feature shards, each {"name", "files"}; with `--quick`
+                one shard, whose `files` may be empty when only the lint runs
     acceptance  "true" when the acceptance suites run
     docs        "true" when the scripts CI runs are tested and the links checked
                 (ci:test): in every mode but `none`
@@ -25,6 +26,10 @@
 main check with nothing new to look at. `--mode pr` runs what the change between `--base`
 and `--head` can reach (a pull request, and the main check of what changed since
 `verified`):
+
+`--quick` is the pull request's tier (a pull request and a merge group): the same work
+reached, in as few runner jobs as hold it, one test shard and one features shard, which
+also runs the lint. The main check keeps its shards.
 
 - A crate that changed, and every crate that depends on it (any kind of dependency, read
   from `cargo metadata`), is built, linted and tested.
@@ -73,6 +78,8 @@ FULL = (
     "crates/ljos_bdd/",
     "scripts/ci_changes.py",
     "scripts/ci_changes_test.py",
+    # What every features job runs: the programs it builds.
+    "scripts/ci-features-build.sh",
     # What every features job checks its downloaded programs against.
     "scripts/artifact_files.py",
     "scripts/artifact_files_test.py",
@@ -562,7 +569,9 @@ def nothing() -> dict:
     }
 
 
-def plan(mode: str, paths: list[str], ws: Workspace, features: dict[str, str]) -> tuple[dict, list[str]]:
+def plan(
+    mode: str, paths: list[str], ws: Workspace, features: dict[str, str], quick: bool = False
+) -> tuple[dict, list[str]]:
     if mode == "none":
         return nothing(), ["nothing: --mode none"]
     c = classify(paths, ws, set(features)) if mode == "pr" else Changes(full=True, why_full=[f"--mode {mode}"])
@@ -586,7 +595,7 @@ def plan(mode: str, paths: list[str], ws: Workspace, features: dict[str, str]) -
         test_shards.append({"name": "1/1", "packages": "--workspace", "doc": "--workspace"})
     elif tested:
         weights = {p: max(ws.test_targets.get(p, 0), 1) for p in tested}
-        n = shard_count(sum(weights.values()), TEST_TARGETS_PER_SHARD, TEST_SHARDS)
+        n = 1 if quick else shard_count(sum(weights.values()), TEST_TARGETS_PER_SHARD, TEST_SHARDS)
         groups = split(weights, n)
         for i, group in enumerate(groups, 1):
             test_shards.append({
@@ -598,10 +607,13 @@ def plan(mode: str, paths: list[str], ws: Workspace, features: dict[str, str]) -
     feature_shards = []
     if files:
         weights = {f: feature_weight(features[f]) for f in files}
-        n = shard_count(sum(weights.values()), SCENARIOS_PER_SHARD, FEATURE_SHARDS)
+        n = 1 if quick else shard_count(sum(weights.values()), SCENARIOS_PER_SHARD, FEATURE_SHARDS)
         groups = split(weights, n)
         for i, group in enumerate(groups, 1):
             feature_shards.append({"name": f"{i}/{len(groups)}", "files": " ".join(group)})
+    elif quick and lint:
+        # The quick tier has no lint job of its own: its features shard runs the lint.
+        feature_shards.append({"name": "1/1", "files": ""})
 
     # Clippy and fmt read what was built from changed code: the crates that changed and
     # those that depend on them. A file only a crate's tests read changes no code.
@@ -673,6 +685,8 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--mode", choices=("pr", "full", "none"), default="pr")
     ap.add_argument("--base", help="the revision the change starts from (its merge base is used)")
     ap.add_argument("--head", default="HEAD")
+    ap.add_argument("--quick", action="store_true",
+                    help="the pull request's tier: as few shards as will hold the work")
     ap.add_argument("--root", type=Path, default=Path(__file__).resolve().parent.parent)
     ap.add_argument("--metadata", type=Path, help="cargo metadata JSON, instead of running cargo")
     ap.add_argument("--at-head", action="store_true",
@@ -699,7 +713,7 @@ def main(argv: list[str] | None = None) -> int:
     ws.scan_includes(args.root)
     features = read_features(args.root, args.head if args.at_head else None)
     paths = changed_paths(args.base, args.head, args.root) if args.mode == "pr" else []
-    out, log = plan(args.mode, paths, ws, features)
+    out, log = plan(args.mode, paths, ws, features, quick=args.quick)
     for line in log:
         print(f"ci_changes: {line}", file=sys.stderr)
     print(emit(out))

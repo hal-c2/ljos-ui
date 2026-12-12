@@ -409,6 +409,34 @@ class Shards(unittest.TestCase):
             self.assertEqual(cc.test_weight({"src_path": str(Path(d) / "crates" / "a" / "src" / "main.rs")}), 1)
             self.assertEqual(cc.test_weight({}), 1)
 
+    def test_the_quick_tier_runs_the_features_and_the_lint_as_one_shard(self):
+        many = {f"features/quick/f{i}.feature": "Feature: f\n" + "  Scenario: s\n" * 1000 for i in range(9)}
+        self.assertGreater(len(run("crates/ljos_engine/src/model.rs", features=many)["features"]), 1)
+        out, _ = cc.plan("pr", ["crates/ljos_engine/src/model.rs"], cc.Workspace.from_metadata(META), many, quick=True)
+        self.assertEqual([s["name"] for s in out["features"]], ["1/1"])
+        self.assertEqual(feature_files(out), set(many))
+        # A deleted feature file runs only the lint, which has no job of its own here.
+        out, _ = cc.plan("pr", ["features/quick/gone.feature"], cc.Workspace.from_metadata(META), FEATURES, quick=True)
+        self.assertTrue(out["lint"])
+        self.assertEqual(out["features"], [{"name": "1/1", "files": ""}])
+        self.assertEqual(run("features/quick/gone.feature")["features"], [])
+        # Nothing to run or lint: no shard at all.
+        out, _ = cc.plan("pr", ["README.md"], cc.Workspace.from_metadata(META), FEATURES, quick=True)
+        self.assertEqual(out["features"], [])
+
+    def test_the_quick_tier_tests_in_one_shard(self):
+        # Thirty crates of five test programs: the main check splits a change reaching six of
+        # them two ways and everything three ways; the quick tier never splits.
+        meta = {"workspace_root": ROOT, "packages": [package(f"c{i}", tests=5) for i in range(30)]}
+        ws = cc.Workspace.from_metadata(meta)
+        some = [f"crates/c{i}/src/lib.rs" for i in range(6)]
+        self.assertEqual(len(cc.plan("pr", some, ws, FEATURES)[0]["tests"]), 2)
+        self.assertEqual(len(cc.plan("full", [], ws, FEATURES)[0]["tests"]), 3)
+        for mode, paths in (("pr", some), ("full", [])):
+            out, _ = cc.plan(mode, paths, ws, FEATURES, quick=True)
+            self.assertEqual([s["name"] for s in out["tests"]], ["1/1"])
+        self.assertEqual(tested(out), set(ws.dirs))
+
     def test_shard_count_is_bounded(self):
         self.assertEqual(cc.shard_count(1, 1500, 6), 1)
         self.assertEqual(cc.shard_count(15_000, 1500, 6), 6)
