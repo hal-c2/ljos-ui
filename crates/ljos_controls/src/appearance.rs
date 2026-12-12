@@ -354,6 +354,9 @@ fn grounds(engine: &Engine, seed: SeedKey, dark: bool, high: bool) -> (Color, Co
             (k, s)
         }
         SeedKey::Hue(h) => {
+            // No `Colors` to read (a build shaken without it) is NaN: take
+            // it as 0°, so that the palette and its key agree.
+            let h = if h.is_finite() { h } else { 0.0 };
             let step = f64::from(HUE_STEP);
             let hue = ((h.rem_euclid(360.0) / step).round() * step).rem_euclid(360.0);
             // Above every colour's key, so that the two never meet.
