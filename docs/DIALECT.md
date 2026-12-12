@@ -1601,7 +1601,12 @@ roles in one place.
   is Material's own role `Material.surfaceContainer`, and `elevation`
   stays `Material.elevation`. What Ljós has nothing like
   (`Material.System`, `roundedScale`, a script's read) keeps the file.
-- `Universal.*` keeps its file, since a style's own attached API is compat.
+- `Universal.*` lowers as Material's does: `theme` is `Appearance.dark`,
+  `accent` `Appearance.accent`, `foreground` and `background`
+  `Appearance.onSurface` and `Appearance.surface`, a named colour its hex
+  (`Universal.Cobalt` is `"#3e65ff"`). Its read-only colours
+  (`Universal.baseHighColor`, …) are read through `Universal` in
+  `Ljos.Controls.Universal` as they are; `Universal.System` keeps the file.
 - Colour literals stay. They are legal, and a person moves them to roles.
 
 **Cost.** A role is a property of one singleton: one binding read, the same
@@ -1868,7 +1873,7 @@ renames are theirs: they follow when those types are in `Ljos.Ui`.
 | `Component { id }` | an inline `component X:` or an inline delegate | mechanical |
 | `palette.*` | `Theme.color.*` | mechanical where 1:1 |
 | `Material.theme`, `.accent`, `.foreground`, `.background`, `.primary`, `.elevation` | `Appearance.dark`, `Appearance.accent`, `Appearance.onSurface`, `Appearance.surface`, `Material.surfaceContainer`, `Material.elevation` (§4.16) | mechanical as a binding's value, a named colour as its shade 500; kept for `Material.System`, the other members and a script's read |
-| `Universal.*` | — | DECISION: kept (a style's own API) |
+| `Universal.theme`, `.accent`, `.foreground`, `.background` | `Appearance.dark`, `Appearance.accent`, `Appearance.onSurface`, `Appearance.surface` (§4.16) | mechanical as a binding's value, a named colour as its hex; the read-only colours stay `Universal.*Color`; kept for `Universal.System` and the other members |
 | `font.pixelSize`, `font.bold` | `font.size`, `font.weight` | mechanical; `font.bold` lowers to `Font.Bold`/`Font.Normal`; kept when a script reads or writes `.bold`, both `bold` and `weight` are set (in any form), or a font member is read off a `font`, `var` or `alias` whose type is not known; built |
 | `font.pointSize` | `font.size: Screen.points(…)` | mechanical (a run-time conversion); a script's read or write keeps the file |
 | `horizontalAlignment`, `wrapMode`, `elide`, `textFormat` (on `Text`) | `align`, `wrap`, `elide`, `format` | mechanical; enum values keep Qt's names until M3; built |
@@ -1885,7 +1890,8 @@ renames are theirs: they follow when those types are in `Ljos.Ui`.
 | `QtQuick.Controls.Basic` | `Ljos.Controls.Basic` | mechanical, for the controls the module has (§4.16) |
 | `QtQuick.Controls` | `Ljos.Controls.Basic`; `Ljos.Controls` by hand | mechanical to `Ljos.Controls.Basic` where the program starts with Basic, so the look stays; kept with another style. A port by hand (docs, examples) takes `Ljos.Controls`, which has every control Basic has (§4.16) |
 | `QtQuick.Controls.Material` | `Ljos.Controls.Material` | mechanical, the import by its name; a highlighted `Button` is a `primary` one. Kept under a name (`as M`) |
-| `QtQuick.Controls.Fusion`, `.Universal`, `.macOS` | — | DECISION: kept (a style's own API) |
+| `QtQuick.Controls.Universal` | `Ljos.Controls.Universal` | mechanical, the import by its name. Kept under a name, as Material's is |
+| `QtQuick.Controls.Fusion`, `.macOS`, `.iOS`, `.Windows`, `.FluentWinUI3` | `Ljos.Controls.Fusion`, `.macOS`, `.iOS`, `.Windows`, `.Fluent` | DECISION (#1260): the module each maps to; not lowered yet, so the file is kept. These looks have no attached API of their own, and `Appearance` says what a file asks of them |
 | `QtQuick.Templates`, `QtQuick.Controls.impl`, a style's `.impl` | the same | DECISION: stays as written, and the file around it is lowered. They are the parts a style is built from, not a program's API, and Ljós's own styles import them as Qt's do; their types keep Qt's names (`T.Label`'s `font.pixelSize`, not renamed to `font.size` as a `Text`'s is), under a qualifier or not, as the `.ljos` checker takes them (§4.23) |
 | `QtQuick.Dialogs` | `Ljos.Controls.Basic` | mechanical for `FileDialog` and `FolderDialog`; kept for the others (§4.16) |
 
@@ -2189,9 +2195,10 @@ file and in the file as written, so lowering does not change it.
 
 The native looks are modules of their own, each the same API drawn in a
 platform's design system: `Ljos.Controls.iOS`, `Ljos.Controls.macOS`,
-`Ljos.Controls.Material`, `Ljos.Controls.Windows` and
-`Ljos.Controls.Fluent`. Each has every name `Ljos.Controls` has, so a
-file moves between them by its import alone, as between `Ljos.Controls`
+`Ljos.Controls.Material`, `Ljos.Controls.Windows`,
+`Ljos.Controls.Fluent` and `Ljos.Controls.Universal`, and
+`Ljos.Controls.Fusion` is Qt's Fusion look in the same API. Each has
+every name `Ljos.Controls` has, so a file moves between them by its import alone, as between `Ljos.Controls`
 and `Ljos.Controls.Basic`; a control a style has no file of yet is
 `Ljos.Controls`' own. The style's roles and sizes are a typed singleton
 beside the controls, `IOSTheme`, `MacOSTheme`, `MaterialTheme`,
@@ -2199,7 +2206,9 @@ beside the controls, `IOSTheme`, `MacOSTheme`, `MaterialTheme`,
 `Ljos.Controls` one, so a file that reads it keeps working when its
 import moves. Each is opt-in: the `ljos` crate's `styles-ios`,
 `styles-macos`, `styles-material`, `styles-windows` and
-`styles-fluentwinui3` features bring them (`styles` brings all), and a
+`styles-fluentwinui3` features bring them (`styles` brings all;
+Universal and Fusion are drawn by `ljos_controls`, which has Qt's
+Universal and Fusion styles, and come with it), and a
 program built without one says, where it imports the module, that it is
 not installed and which feature brings it. The shell has its platform's
 own on for its target. The same features bring Qt's API in each look,
@@ -2208,24 +2217,54 @@ and not yet built: the modules, their registration and the features are
 in `crates/ljos_styles`, and the styles' files are being written
 (docs/research/native-styles.md).
 
-Material's theme is also one an item sets for itself and what is in it
-(#1216, #1260). Light or dark, the accent, the ground and the colour on it
-are `Ljos.Design`'s attached `Appearance` (`Appearance.dark`,
-`Appearance.accent`, `Appearance.surface`, `Appearance.onSurface`), which
-every module of the controls has; `Ljos.Controls.Material` adds what is
-Material's alone, the role `Material.surfaceContainer` and
-`Material.elevation`. An item that sets one builds a scheme of its own from
-the accent, and everything in it is drawn with that scheme, read as
-`Material.scheme` (`control.Material.scheme.primary` in the controls'
-files). An item that sets nothing takes its parent's, and the window's is
-`MaterialTheme`. A role set on an item stays set for what is in it, whatever
-theme a part of it takes. `Material.dark`, `Material.seed`,
-`Material.surface` and `Material.onSurface` are still read and written, and
-`ljos check` warns where a file writes one, naming the `Appearance` member
-it is. `ljos migrate` lowers Qt's attached `Material.theme`, `accent`,
-`foreground`, `background`, `primary` and `elevation` to these (§4.12).
+What an app asks of a part of itself is the same in every look (#1260):
+light or dark, an accent, more contrast, the ground and the colour on it.
+That is `Ljos.Design`'s attached `Appearance` (`Appearance.dark`,
+`Appearance.accent`, `Appearance.highContrast`, `Appearance.surface`,
+`Appearance.onSurface`), which every module of the controls has. A member
+an item gives is given for what is in it too, and an item that gives none
+takes what the item it is in has; what no item gives is the window's,
+`Colors`, which follows the platform. A member given stays given below the
+item, whatever a part of it changes of the rest. Each look is an adapter
+that draws it, so a file that writes only `Appearance` changes look by its
+import alone:
 
-DECISION: the theme is `dark`, a bool, rather than Qt's `theme` enum: an
+- Material builds a scheme of its own from the accent for an item that
+  gives a member, read as `Material.scheme`
+  (`control.Material.scheme.primary` in the controls' files), and adds
+  what is Material's alone: the role `Material.surfaceContainer` and
+  `Material.elevation`. The window's scheme is `MaterialTheme`.
+- Universal draws dark as its dark theme, the accent as its accent, the
+  surface as its background and the colour on it as its foreground, and
+  `Universal.altHighColor` and the other read-only colours follow.
+- Fluent, Windows, iOS and macOS give such an item a scheme of the look's
+  own, of the type their theme singleton is (`FluentScheme`,
+  `WindowsScheme`, `IOSScheme`, `MacOSScheme`), and their controls read
+  their roles from it. It is attached by a type in the look's `.impl`
+  module (`FluentLook.scheme`, …): these looks have no attached API of
+  their own. DECISION: the accent is Fluent's and macOS's `accent`,
+  Windows' `highlight` and iOS's `tint`, and the ground and the colour on
+  it are the roles a `Pane` and a `Label` draw with.
+- Basic and Fusion draw with `palette`: where nobody set a colour, a
+  control's is the style's for the light or dark and the accent of the
+  appearance it is in, and `window` and `windowText` are its surface and
+  the colour on it. DECISION: the palette has no colours of more
+  contrast, so `highContrast` changes nothing there, and a palette colour
+  an author sets wins.
+
+`Material.dark`, `Material.seed`, `Material.surface` and
+`Material.onSurface` were Material's before every look had them. They are
+still read and written as `Appearance`'s, and `ljos check` warns where a
+file writes one, naming the `Appearance` member it is. `ljos migrate`
+lowers Qt's attached `Material.theme`, `accent`, `foreground`,
+`background`, `primary` and `elevation`, and Universal's `theme`,
+`accent`, `foreground` and `background`, to these (§4.12).
+
+DECISION: a file that writes a look's own attached member
+(`Material.elevation`, `Universal.altHighColor`) is tied to that look; a
+file that writes only `Appearance` moves freely.
+
+DECISION: `dark` is a bool, rather than Qt's `theme` enum: an
 item's theme is light or dark, and following the platform is what an item
 that sets nothing does, so `Material.System` has no value of its own.
 
