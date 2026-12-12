@@ -38,8 +38,9 @@ const EXEMPT: &[&str] = &[
 ];
 
 /// The tags of blocks that are a data file of an example when they name a
-/// `group` and a `file`: what the example reads, shown on the page.
-const DATA: &[&str] = &["json", "xml", "text"];
+/// `group` and a `file`: what the example reads, shown on the page. A
+/// `wgsl` block is a shader file the example imports, and is one only so.
+const DATA: &[&str] = &["json", "xml", "text", "wgsl"];
 
 /// Where the files of examples that are not shown on a page live (a
 /// picture, a sound), each named by the root block's `files=`.
