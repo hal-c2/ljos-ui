@@ -10,7 +10,7 @@ publish.workspace = true
 
 # The program and its native module: the facade with no parser.
 [dependencies]
-ljos = { path = "../ljos", default-features = false }
+ljos = { path = "../ljos", default-features = false, features = ["js"] }
 
 # The build script: the facade's `build` feature alone. It reads the
 # native types from `ljostypes.json`, so they stay in this crate.
