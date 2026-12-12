@@ -56,6 +56,7 @@ use oxc_ast_visit::{Visit, walk};
 use oxc_span::{GetSpan, Span};
 use qt_types::Type;
 use rows::{Delegate, Owns, Rows};
+use rules::controls::{Holds, Look};
 use rules::states::animation::Animating;
 use rules::{arrange, font, gesture, messages};
 use scope::{Base, Home, PLACED};
@@ -84,8 +85,9 @@ pub const CONTROLS: &str = "Ljos.Controls.Basic";
 
 /// The modules of Qt's controls lowered to [`CONTROLS`]: the Basic style,
 /// and `QtQuick.Controls` where the program starts with Basic
-/// ([`Locals::controls_style`]). Qt's Material style by name is lowered to
-/// [`MATERIAL`] instead; another style's own module keeps its file.
+/// ([`Locals::controls_style`]). Qt's Material and Universal styles by name
+/// are lowered to [`MATERIAL`] and [`UNIVERSAL`] instead; another style's
+/// own module keeps its file.
 pub const QT_CONTROLS: &[&str] = &["QtQuick.Controls", "QtQuick.Controls.Basic"];
 
 /// Qt's Material style, imported by name.
@@ -95,6 +97,14 @@ pub const QT_MATERIAL: &str = "QtQuick.Controls.Material";
 /// once lowered: Ljós's Material controls, whose theme an item sets for
 /// what is in it with the attached `Material` (docs/DIALECT.md §4.16).
 pub const MATERIAL: &str = "Ljos.Controls.Material";
+
+/// Qt's Universal style, imported by name.
+pub const QT_UNIVERSAL: &str = "QtQuick.Controls.Universal";
+
+/// The module a file that imports [`QT_UNIVERSAL`] imports its controls
+/// from once lowered: Ljós's Universal controls, drawn from the appearance
+/// an item sets for what is in it (docs/DIALECT.md §4.16).
+pub const UNIVERSAL: &str = "Ljos.Controls.Universal";
 
 /// The style [`CONTROLS`] draws.
 pub const CONTROLS_STYLE: &str = "Basic";
@@ -554,7 +564,7 @@ fn lower_unaliased(
             .iter()
             .map(|c| c.span.start as usize..c.span.end as usize)
             .collect(),
-        material_values: Vec::new(),
+        look_values: Vec::new(),
     };
     let mut unqualified = Unqualified::default();
     unqualified.object(&parsed.document.root);
@@ -888,10 +898,11 @@ struct Pass<'s> {
     filled: messages::Filled,
     /// Where the file's strings and comments are: a word there is no name.
     quoted: Vec<Range<usize>>,
-    /// The values of Qt's attached `Material` the file sets, and what the
-    /// member of Ljós's theme each is set on holds: Qt's keys there are
-    /// written as Ljós's values ([`rules::controls::material`]).
-    material_values: Vec<(Range<usize>, rules::controls::material::Holds)>,
+    /// The values of a style's attached type (`Material`, `Universal`) the
+    /// file sets, the style, and what the member of Ljós's appearance each
+    /// is set on holds: the style's keys there are written as Ljós's
+    /// values ([`rules::controls::Look`]).
+    look_values: Vec<(Range<usize>, Look, Holds)>,
 }
 
 type Step = Result<(), Kept>;
@@ -1812,8 +1823,8 @@ impl<'s> Pass<'s> {
             // An attached object: `Keys.onPressed`, `Component.onCompleted`,
             // and `Drag.active`, which is `DragSource.active`.
             let attached = self.named_type(first, at, 0)?;
-            if self.is_material(attached) {
-                return self.material_attached(binding, scope, root);
+            if let Some(look) = self.look_of(attached) {
+                return self.look_attached(look, binding, scope, root);
             }
             self.scope.attached_layout(first, at)?;
             if let Some(new) = rules::new_name(first)
@@ -1879,41 +1890,67 @@ impl<'s> Pass<'s> {
         self.value(&binding.value, scope, root)
     }
 
-    /// Whether `ty` is Qt's attached `Material`, of the Material style the
-    /// file imports by name.
-    fn is_material(&self, ty: Ty) -> bool {
-        self.is_material_s(ty, "Material")
+    /// The style whose attached type `ty` is (`Material`, `Universal`), of
+    /// a style the file imports by name.
+    fn look_of(&self, ty: Ty) -> Option<Look> {
+        Look::ALL
+            .into_iter()
+            .find(|look| self.is_look_s(*look, ty, look.name()))
     }
 
     /// Whether `ty` is exactly the type `name` of the Material style the
     /// file imports by name.
     fn is_material_s(&self, ty: Ty, name: &str) -> bool {
-        let material = self
-            .scope
-            .modules
-            .qt(Qt::Material)
-            .and_then(|m| m.type_named(name));
-        matches!((ty, material), (Ty::Exact(ty), Some(m)) if std::ptr::eq(ty, m))
+        self.is_look_s(Look::Material, ty, name)
     }
 
-    /// `Material.theme: Material.Dark`, Qt's attached Material, lowered to
-    /// the appearance an item sets for itself and what is in it:
-    /// `Appearance.dark: true`. The keys in its value are
-    /// written as the script is walked ([`Self::material_values`]).
-    fn material_attached(&mut self, binding: &LjosBinding<'_>, scope: Ty, root: Ty) -> Step {
+    /// Whether `ty` is exactly the type `name` of the style `look` the
+    /// file imports by name.
+    fn is_look_s(&self, look: Look, ty: Ty, name: &str) -> bool {
+        let of_look = self
+            .scope
+            .modules
+            .qt(look_qt(look))
+            .and_then(|m| m.type_named(name));
+        matches!((ty, of_look), (Ty::Exact(ty), Some(m)) if std::ptr::eq(ty, m))
+    }
+
+    /// `Material.theme: Material.Dark`, a style's attached theme, lowered
+    /// to the appearance an item sets for itself and what is in it:
+    /// `Appearance.dark: true`. The keys in its value are written as the
+    /// script is walked ([`Self::look_values`]).
+    fn look_attached(
+        &mut self,
+        look: Look,
+        binding: &LjosBinding<'_>,
+        scope: Ty,
+        root: Ty,
+    ) -> Step {
         let name = &binding.name;
         let at = name.span.start as usize;
         let member = name.parts[1..].join(".");
-        let lowered = rules::controls::material::member(&member);
         let (Some((attacher, new, holds)), LjosBindingValue::Expression(value)) =
-            (lowered, &binding.value)
+            (look.member(&member), &binding.value)
         else {
-            return Err(self.no(Cause::MaterialMember { member }, at));
+            return Err(self.no(
+                Cause::LookMember {
+                    look: look.name(),
+                    module: look.module(),
+                    member,
+                },
+                at,
+            ));
         };
         // A colour held elsewhere is a colour still, but a theme may be
-        // `Material.System`, which a bool has nothing like.
-        if holds == rules::controls::material::Holds::Dark && !is_theme_keys(value) {
-            return Err(self.no(Cause::MaterialTheme, at));
+        // `System`, which a bool has nothing like.
+        if holds == Holds::Dark && !is_theme_keys(value, look.name()) {
+            return Err(self.no(
+                Cause::LookTheme {
+                    look: look.name(),
+                    module: look.module(),
+                },
+                at,
+            ));
         }
         if name.parts[0] != attacher
             && let Some(range) = part_range(self.source, name, 0)
@@ -1925,10 +1962,10 @@ impl<'s> Pass<'s> {
         }
         let span = value.span();
         let range = span.start as usize..span.end as usize;
-        if holds == rules::controls::material::Holds::Colour {
+        if holds == Holds::Colour {
             self.members.colour(range.clone());
         }
-        self.material_values.push((range, holds));
+        self.look_values.push((range, look, holds));
         self.value(&binding.value, scope, root)
     }
 
@@ -2948,19 +2985,27 @@ fn part_range(source: &str, name: &LjosQualifiedName<'_>, index: usize) -> Optio
     None
 }
 
-/// Whether `value` is made of `Material`'s keys alone, a choice between
+/// Whether `value` is made of the keys of `look` (`Material`) alone, a choice between
 /// them included (`night ? Material.Dark : Material.Light`). Which keys is
-/// the script walk's to say ([`Script::material`]): `Material.System`
+/// the script walk's to say ([`Script::look`]): `Material.System`
 /// keeps the file there.
-fn is_theme_keys(value: &Expression<'_>) -> bool {
+fn is_theme_keys(value: &Expression<'_>, look: &str) -> bool {
     match value.without_parentheses() {
         Expression::StaticMemberExpression(key) => {
-            matches!(&key.object, Expression::Identifier(owner) if owner.name == "Material")
+            matches!(&key.object, Expression::Identifier(owner) if owner.name == look)
         }
         Expression::ConditionalExpression(choice) => {
-            is_theme_keys(&choice.consequent) && is_theme_keys(&choice.alternate)
+            is_theme_keys(&choice.consequent, look) && is_theme_keys(&choice.alternate, look)
         }
         _ => false,
+    }
+}
+
+/// The Qt module of the style `look`, imported by name.
+fn look_qt(look: Look) -> Qt {
+    match look {
+        Look::Material => Qt::Material,
+        Look::Universal => Qt::Universal,
     }
 }
 
@@ -2983,35 +3028,45 @@ struct Script<'p, 's> {
 }
 
 impl Script<'_, '_> {
-    /// `Material.Dark`, a key of Qt's attached `Material`, written as the
-    /// value of the member of Ljós's theme it is set on (`true`), and
+    /// `Material.Dark`, a key of a style's attached type, written as the
+    /// value of the member of Ljós's appearance it is set on (`true`), and
     /// anything else read of it keeping the file: `Material.theme`,
-    /// `item.Material.accent`, `Material.color(…)`. True where the member
-    /// was `Material`'s, and nothing in it is walked.
-    fn material(&mut self, it: &StaticMemberExpression<'_>) -> bool {
+    /// `item.Universal.accent`, `Material.color(…)`. True where the member
+    /// was a style's, and nothing in it is walked.
+    fn look(&mut self, it: &StaticMemberExpression<'_>) -> bool {
         let name = it.property.name.as_str();
         match it.object.without_parentheses() {
             Expression::Identifier(owner)
-                if owner.name == "Material"
-                    && matches!(self.meaning(&owner.name, owner.span.start), Meaning::Type)
-                    && self
-                        .pass
-                        .named_type("Material", 0, 0)
-                        .is_ok_and(|ty| self.pass.is_material(ty)) =>
+                if Look::ALL.iter().any(|look| owner.name == look.name())
+                    && matches!(self.meaning(&owner.name, owner.span.start), Meaning::Type) =>
             {
+                let Some(look) = Look::ALL.into_iter().find(|look| {
+                    owner.name == look.name()
+                        && self
+                            .pass
+                            .named_type(look.name(), 0, 0)
+                            .is_ok_and(|ty| self.pass.look_of(ty) == Some(*look))
+                }) else {
+                    return false;
+                };
+                if look.reads_as_is(name) {
+                    return true;
+                }
                 let at = it.span.start as usize;
                 let key = self
                     .pass
-                    .material_values
+                    .look_values
                     .iter()
-                    .find(|(range, _)| range.contains(&at))
-                    .and_then(|(_, holds)| rules::controls::material::key(*holds, name));
+                    .find(|(range, of, _)| *of == look && range.contains(&at))
+                    .and_then(|(_, _, holds)| look.key(*holds, name));
                 match key {
                     Some(text) => self
                         .pass
                         .change(it.span.start as usize..it.span.end as usize, text),
                     None => self.keep(
-                        Cause::MaterialRead {
+                        Cause::LookRead {
+                            look: look.name(),
+                            module: look.module(),
                             name: name.to_owned(),
                         },
                         it.span.start,
@@ -3020,12 +3075,20 @@ impl Script<'_, '_> {
                 true
             }
             // Read off an item: `pane.Material.accent`.
-            Expression::StaticMemberExpression(inner)
-                if inner.property.name == "Material"
-                    && self.pass.scope.modules.qt(Qt::Material).is_some() =>
-            {
+            Expression::StaticMemberExpression(inner) => {
+                let Some(look) = Look::ALL.into_iter().find(|look| {
+                    inner.property.name == look.name()
+                        && self.pass.scope.modules.qt(look_qt(*look)).is_some()
+                }) else {
+                    return false;
+                };
+                if look.reads_as_is(name) {
+                    return true;
+                }
                 self.keep(
-                    Cause::MaterialRead {
+                    Cause::LookRead {
+                        look: look.name(),
+                        module: look.module(),
                         name: name.to_owned(),
                     },
                     inner.property.span.start,
@@ -3558,7 +3621,7 @@ impl<'a> Visit<'a> for Script<'_, '_> {
     }
 
     fn visit_static_member_expression(&mut self, it: &StaticMemberExpression<'a>) {
-        if self.material(it) {
+        if self.look(it) {
             return;
         }
         if let Expression::Identifier(object) = &it.object
@@ -3809,6 +3872,7 @@ impl<'a> Visit<'a> for Script<'_, '_> {
                         Qt::Controls,
                         Qt::Dialogs,
                         Qt::Material,
+                        Qt::Universal,
                         Qt::Shapes,
                     ],
                     name,

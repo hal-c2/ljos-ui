@@ -5,7 +5,7 @@
 
 use std::fmt;
 
-use crate::{CONTROLS, CONTROLS_STYLE, LAYOUT, MATERIAL, MODULE};
+use crate::{CONTROLS, CONTROLS_STYLE, LAYOUT, MODULE};
 
 /// Why a file is kept as it was written.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -43,19 +43,28 @@ pub enum Cause {
     ModuleNotLowered {
         uri: String,
     },
-    /// A member of Qt's attached `Material` set on an item that Ljós's
-    /// Material theme has nothing like (`Material.roundedScale`).
-    MaterialMember {
+    /// A member of a style's attached type (`Material`, `Universal`) set
+    /// on an item that Ljós's look has nothing like (`Material.roundedScale`).
+    LookMember {
+        /// The style's attached type: `Material`.
+        look: &'static str,
+        /// The Ljós module its controls lower to.
+        module: &'static str,
         member: String,
     },
-    /// `Material.theme` set to a value that is not made of
-    /// `Material.Dark` and `Material.Light` (`Material.theme: app.theme`):
-    /// it may be `Material.System`, and Ljós's `dark` is a bool.
-    MaterialTheme,
-    /// A member or key of Qt's attached `Material` read in a script, or a
-    /// key a member of Ljós's theme has nothing like (`Material.System`):
-    /// Ljós's theme has a `dark` and a `seed`, not Qt's keys.
-    MaterialRead {
+    /// A style's `theme` set to a value that is not made of its `Dark` and
+    /// `Light` (`Material.theme: app.theme`): it may be `System`, and
+    /// Ljós's `dark` is a bool.
+    LookTheme {
+        look: &'static str,
+        module: &'static str,
+    },
+    /// A member or key of a style's attached type read in a script, or a
+    /// key a member of Ljós's appearance has nothing like
+    /// (`Material.System`).
+    LookRead {
+        look: &'static str,
+        module: &'static str,
         name: String,
     },
     /// A key of `Qt`'s read through a type of Qt's that has no key, and no
@@ -648,19 +657,23 @@ impl fmt::Display for Cause {
             Cause::ModuleNotLowered { uri } => {
                 write!(f, "it imports `{uri}`, which is not lowered yet")
             }
-            Cause::MaterialMember { member } => write!(
+            Cause::LookMember {
+                look,
+                module,
+                member,
+            } => write!(
                 f,
-                "it sets `Material.{member}`, which {MATERIAL}'s theme has nothing like yet"
+                "it sets `{look}.{member}`, which {module}'s theme has nothing like yet"
             ),
-            Cause::MaterialTheme => write!(
+            Cause::LookTheme { look, module } => write!(
                 f,
-                "it sets `Material.theme` to a value that is not `Material.Dark` or \
-                 `Material.Light`: it may be `Material.System`, which {MATERIAL}'s theme has \
-                 nothing like yet"
+                "it sets `{look}.theme` to a value that is not `{look}.Dark` or \
+                 `{look}.Light`: it may be `{look}.System`, which {module}'s theme has nothing \
+                 like yet"
             ),
-            Cause::MaterialRead { name } => write!(
+            Cause::LookRead { look, module, name } => write!(
                 f,
-                "it reads `Material.{name}`, which {MATERIAL}'s theme has nothing like yet"
+                "it reads `{look}.{name}`, which {module}'s theme has nothing like yet"
             ),
             Cause::NotAKey { ty, key } => write!(
                 f,
