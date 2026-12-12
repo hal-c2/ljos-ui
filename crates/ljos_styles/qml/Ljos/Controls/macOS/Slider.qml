@@ -9,6 +9,7 @@
 import QtQuick
 import QtQuick.Templates as T
 import QtQuick.Controls.macOS.impl
+import Ljos.Controls.macOS.impl
 
 T.Slider {
     id: control
@@ -29,7 +30,7 @@ T.Slider {
     // Apple's Slider draws its groove from end to end of the control and
     // its knob's top at the control's top (PR #942's pictures, macOS 27),
     // and the ring draws outside, as every glass control's does.
-    padding: MacOSTheme.glass ? 0 : 4
+    padding: control.MacOSLook.scheme.glass ? 0 : 4
     hoverEnabled: true
     // The keys of WAI-ARIA's slider pattern, as the range slider has them.
     fullKeyboard: true
@@ -47,8 +48,8 @@ T.Slider {
             focusShown: control.visualFocus
             ticked: control.tickCount >= 2
             horizontal: control.horizontal
-            size: MacOSTheme.metrics.sliderKnob
-            cross: MacOSTheme.metrics.sliderKnobCross
+            size: control.MacOSLook.scheme.metrics.sliderKnob
+            cross: control.MacOSLook.scheme.metrics.sliderKnobCross
             dimmed: !control.enabled
         }
     }
@@ -60,8 +61,8 @@ T.Slider {
             // Across, as thick as the knob is across it, so the control is
             // no thicker than what it draws; a ticked knob is `sliderKnob`
             // across.
-            readonly property real across: control.tickCount >= 2 ? MacOSTheme.metrics.sliderKnob
-                                                                  : MacOSTheme.metrics.sliderKnobCross
+            readonly property real across: control.tickCount >= 2 ? control.MacOSLook.scheme.metrics.sliderKnob
+                                                                  : control.MacOSLook.scheme.metrics.sliderKnobCross
             implicitWidth: control.horizontal ? 160 : across
             implicitHeight: control.horizontal ? across : 160
             width: control.horizontal ? control.availableWidth : implicitWidth
@@ -69,12 +70,12 @@ T.Slider {
             look: MacOSTheme
             horizontal: control.horizontal
             mirrored: control.mirrored
-            thickness: MacOSTheme.metrics.sliderTrack
+            thickness: control.MacOSLook.scheme.metrics.sliderTrack
             fillFrom: 0
             fillTo: control.position
             tickCount: control.tickCount
-            tickLength: MacOSTheme.metrics.tickLength
-            knobSize: MacOSTheme.metrics.sliderKnob
+            tickLength: control.MacOSLook.scheme.metrics.tickLength
+            knobSize: control.MacOSLook.scheme.metrics.sliderKnob
             dimmed: !control.enabled
         }
     }

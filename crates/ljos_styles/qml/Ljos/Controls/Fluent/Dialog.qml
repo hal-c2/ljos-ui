@@ -25,11 +25,11 @@ T.Dialog {
                              + (implicitHeaderHeight > 0 ? implicitHeaderHeight + spacing : 0)
                              + (implicitFooterHeight > 0 ? implicitFooterHeight + spacing : 0))
 
-    font: FluentTheme.bodyFont
-    padding: FluentTheme.spacingXXLarge
+    font: control.FluentLook.scheme.bodyFont
+    padding: control.FluentLook.scheme.spacingXXLarge
     // The title's own room above it is in the header; a little more
     // between the title and what is under it.
-    topPadding: FluentTheme.spacingLarge
+    topPadding: control.FluentLook.scheme.spacingLarge
 
     enter: FlyoutEnter {}
     exit: null
@@ -39,9 +39,9 @@ T.Dialog {
 
     background: Component {
         PopupBackground {
-            theme: FluentTheme.tokens
+            theme: control.FluentLook.scheme.tokens
             depth: 64
-            color: FluentTheme.solidBase
+            color: control.FluentLook.scheme.solidBase
         }
     }
 
@@ -51,18 +51,18 @@ T.Dialog {
             property alias font: label.font
 
             visible: control.title.length > 0
-            implicitWidth: label.implicitWidth + FluentTheme.spacingXXLarge * 2
-            implicitHeight: label.implicitHeight + FluentTheme.spacingXXLarge
+            implicitWidth: label.implicitWidth + control.FluentLook.scheme.spacingXXLarge * 2
+            implicitHeight: label.implicitHeight + control.FluentLook.scheme.spacingXXLarge
 
             Text {
                 id: label
                 objectName: "title"
-                x: FluentTheme.spacingXXLarge
-                y: FluentTheme.spacingXXLarge
-                width: parent.width - FluentTheme.spacingXXLarge * 2
+                x: control.FluentLook.scheme.spacingXXLarge
+                y: control.FluentLook.scheme.spacingXXLarge
+                width: parent.width - control.FluentLook.scheme.spacingXXLarge * 2
                 text: control.title
-                font: FluentTheme.subtitleFont
-                color: FluentTheme.textPrimary
+                font: control.FluentLook.scheme.subtitleFont
+                color: control.FluentLook.scheme.textPrimary
                 elide: Text.ElideRight
                 horizontalAlignment: control.mirrored ? Text.AlignRight : Text.AlignLeft
             }
@@ -82,23 +82,23 @@ T.Dialog {
                         y: 0
                         width: parent.width - 2
                         height: parent.height - 1
-                        radius: FluentTheme.overlayCornerRadius - 1
-                        color: FluentTheme.solidSecondary
+                        radius: control.FluentLook.scheme.overlayCornerRadius - 1
+                        color: control.FluentLook.scheme.solidSecondary
                     }
                     // Squares the top edge off.
                     Rectangle {
                         x: 1
                         y: 0
                         width: parent.width - 2
-                        height: FluentTheme.overlayCornerRadius
-                        color: FluentTheme.solidSecondary
+                        height: control.FluentLook.scheme.overlayCornerRadius
+                        color: control.FluentLook.scheme.solidSecondary
                     }
                     Rectangle {
                         x: 1
                         y: 0
                         width: parent.width - 2
                         height: 1
-                        color: FluentTheme.dividerStroke
+                        color: control.FluentLook.scheme.dividerStroke
                     }
                 }
             }

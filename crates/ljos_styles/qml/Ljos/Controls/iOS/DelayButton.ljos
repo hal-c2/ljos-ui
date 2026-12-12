@@ -10,6 +10,7 @@ import Ljos.Ui
 import Ljos.Core
 import QtQuick.Templates as T
 import QtQuick.Controls.iOS.impl
+import Ljos.Controls.iOS.impl
 
 T.DelayButton {
     id: control
@@ -18,21 +19,21 @@ T.DelayButton {
 
     // DECISION: white from half way, where the tint covers more of the
     // label than the wash does.
-    readonly property color ink: checked || progress >= 0.5 ? IOSTheme.onTint : IOSTheme.tint
+    readonly property color ink: checked || progress >= 0.5 ? control.IOSLook.scheme.onTint : control.IOSLook.scheme.tint
 
     implicitWidth: Math.max(implicitBackgroundWidth + leftInset + rightInset,
                             implicitContentWidth + leftPadding + rightPadding)
     implicitHeight: Math.max(implicitBackgroundHeight + topInset + bottomInset,
                              implicitContentHeight + topPadding + bottomPadding)
 
-    topInset: (IOSTheme.minimumTarget - IOSTheme.controlHeight) / 2
+    topInset: (control.IOSLook.scheme.minimumTarget - control.IOSLook.scheme.controlHeight) / 2
     bottomInset: topInset
     padding: 0
-    leftPadding: IOSTheme.spacingLarge - 2
-    rightPadding: IOSTheme.spacingLarge - 2
+    leftPadding: control.IOSLook.scheme.spacingLarge - 2
+    rightPadding: control.IOSLook.scheme.spacingLarge - 2
     hoverEnabled: true
-    opacity: enabled ? 1 : IOSTheme.disabledOpacity
-    font.pixelSize: IOSTheme.fontSize
+    opacity: enabled ? 1 : control.IOSLook.scheme.disabledOpacity
+    font.pixelSize: control.IOSLook.scheme.fontSize
     font.weight: Font.DemiBold
 
     contentItem: Component {
@@ -45,7 +46,7 @@ T.DelayButton {
             verticalAlignment: Text.AlignVCenter
             elide: Text.ElideRight
             Behavior on color {
-                ColorAnimation { duration: IOSTheme.quick; easing.type: Easing.OutCubic }
+                ColorAnimation { duration: control.IOSLook.scheme.quick; easing.type: Easing.OutCubic }
             }
         }
     }
@@ -53,14 +54,14 @@ T.DelayButton {
     background: Component {
         Item {
             implicitWidth: 80
-            implicitHeight: IOSTheme.controlHeight
+            implicitHeight: control.IOSLook.scheme.controlHeight
 
             Rectangle {
                 id: plate
                 width: parent.width
                 height: parent.height
-                radius: IOSTheme.radius
-                fill: control.down ? IOSTheme.pressed(IOSTheme.tintedFill) : IOSTheme.tintedFill
+                radius: control.IOSLook.scheme.radius
+                fill: control.down ? control.IOSLook.scheme.pressed(control.IOSLook.scheme.tintedFill) : control.IOSLook.scheme.tintedFill
             }
             // The tint grows from the start edge. The clip keeps the plate's
             // rounded corner on that side and a straight edge on the other.
@@ -77,14 +78,14 @@ T.DelayButton {
                     x: control.mirrored ? -(plate.width - parent.width) : 0
                     width: plate.width
                     height: plate.height
-                    radius: IOSTheme.radius
-                    fill: control.down ? IOSTheme.pressed(IOSTheme.tint) : IOSTheme.tint
+                    radius: control.IOSLook.scheme.radius
+                    fill: control.down ? control.IOSLook.scheme.pressed(control.IOSLook.scheme.tint) : control.IOSLook.scheme.tint
                 }
             }
             FocusRing {
                 objectName: "focusRing"
-                cornerRadius: IOSTheme.radius
-                tint: IOSTheme.tint
+                cornerRadius: control.IOSLook.scheme.radius
+                tint: control.IOSLook.scheme.tint
                 shown: control.visualFocus
             }
         }

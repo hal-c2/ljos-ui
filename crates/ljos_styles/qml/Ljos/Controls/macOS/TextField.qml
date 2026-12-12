@@ -7,6 +7,7 @@
 import QtQuick
 import QtQuick.Templates as T
 import QtQuick.Controls.macOS.impl
+import Ljos.Controls.macOS.impl
 
 T.TextField {
     id: control
@@ -22,12 +23,12 @@ T.TextField {
     topPadding: 3
     bottomPadding: 3
     hoverEnabled: true
-    font.pixelSize: MacOSTheme.fontSize
+    font.pixelSize: control.MacOSLook.scheme.fontSize
 
-    color: enabled ? MacOSTheme.text : MacOSTheme.disabledControlText
-    selectionColor: MacOSTheme.selectedTextBackground
-    selectedTextColor: MacOSTheme.text
-    placeholderTextColor: MacOSTheme.placeholderText
+    color: enabled ? control.MacOSLook.scheme.text : control.MacOSLook.scheme.disabledControlText
+    selectionColor: control.MacOSLook.scheme.selectedTextBackground
+    selectedTextColor: control.MacOSLook.scheme.text
+    placeholderTextColor: control.MacOSLook.scheme.placeholderText
     verticalAlignment: TextInput.AlignVCenter
 
     // The first child: the background comes after it and lies behind.
@@ -51,9 +52,9 @@ T.TextField {
     background: Component {
         FieldBezel {
             implicitWidth: 200
-            implicitHeight: MacOSTheme.metrics.fieldHeight
+            implicitHeight: control.MacOSLook.scheme.metrics.fieldHeight
             look: MacOSTheme
-            radius: MacOSTheme.metrics.fieldRadius
+            radius: control.MacOSLook.scheme.metrics.fieldRadius
             focusShown: control.activeFocus
             dimmed: !control.enabled
         }

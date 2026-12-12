@@ -3,6 +3,7 @@ pragma Scripts: JavaScript
 import Ljos.Ui
 import Ljos.Core
 import QtQuick.Templates as T
+import Ljos.Controls.Windows.impl
 
 T.AbstractWeekNumberColumn {
     id: control
@@ -12,9 +13,9 @@ T.AbstractWeekNumberColumn {
     implicitHeight: Math.max(implicitBackgroundHeight + topInset + bottomInset,
                              implicitContentHeight + topPadding + bottomPadding)
 
-    spacing: WindowsTheme.spacingTiny
-    leftPadding: WindowsTheme.spacingSmall
-    rightPadding: WindowsTheme.spacingSmall
+    spacing: control.WindowsLook.scheme.spacingTiny
+    leftPadding: control.WindowsLook.scheme.spacingSmall
+    rightPadding: control.WindowsLook.scheme.spacingSmall
 
     delegate: Component {
         Text {
@@ -23,8 +24,8 @@ T.AbstractWeekNumberColumn {
             align: Text.AlignHCenter
             verticalAlignment: Text.AlignVCenter
             text: weekNumber
-            font.size: WindowsTheme.fontSize
-            color: WindowsTheme.textMuted
+            font.size: control.WindowsLook.scheme.fontSize
+            color: control.WindowsLook.scheme.textMuted
         }
     }
 

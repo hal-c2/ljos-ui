@@ -11,6 +11,7 @@ import QtQuick
 import QtQuick.Controls.impl
 import QtQuick.Templates as T
 import QtQuick.Controls.macOS.impl
+import Ljos.Controls.macOS.impl
 
 T.TabButton {
     id: control
@@ -20,14 +21,14 @@ T.TabButton {
     property string iconName: ""
     // The accent-filled selection of Liquid Glass (impl/Segment.qml) takes
     // the text on the accent.
-    readonly property color ink: !enabled ? MacOSTheme.disabledControlText
-                                 : MacOSTheme.glass && checked && !down ? MacOSTheme.accentText
-                                 : MacOSTheme.label
+    readonly property color ink: !enabled ? control.MacOSLook.scheme.disabledControlText
+                                 : control.MacOSLook.scheme.glass && checked && !down ? control.MacOSLook.scheme.accentText
+                                 : control.MacOSLook.scheme.label
 
     // Its own width, so the bar does not share its width out among the
     // tabs: a tab is as wide as what it says. With Liquid Glass on, every
     // segment of a bar is as wide as its widest (TabBar.qml).
-    width: MacOSTheme.glass && T.TabBar.tabBar && T.TabBar.tabBar.segmentWidth !== undefined
+    width: control.MacOSLook.scheme.glass && T.TabBar.tabBar && T.TabBar.tabBar.segmentWidth !== undefined
            ? T.TabBar.tabBar.segmentWidth : implicitWidth
     implicitWidth: Math.max(implicitBackgroundWidth + leftInset + rightInset,
                             implicitContentWidth + leftPadding + rightPadding)
@@ -37,15 +38,15 @@ T.TabButton {
     // With Liquid Glass on, a glass button's padding beside the text: 12
     // at the regular size, as Apple's segments measure ("Three", 35 wide,
     // in a 59-point segment).
-    horizontalPadding: MacOSTheme.glass ? MacOSTheme.metrics.buttonPadding : MacOSTheme.spacing + 2
+    horizontalPadding: control.MacOSLook.scheme.glass ? control.MacOSLook.scheme.metrics.buttonPadding : control.MacOSLook.scheme.spacing + 2
     verticalPadding: (contentItem && contentItem.iconOverText !== undefined
                       ? contentItem.iconOverText === true
-                      : display === T.AbstractButton.TextUnderIcon) ? MacOSTheme.spacing / 2 : 0
-    spacing: MacOSTheme.spacingSmall
-    icon.width: MacOSTheme.iconSizeSmall
-    icon.height: MacOSTheme.iconSizeSmall
+                      : display === T.AbstractButton.TextUnderIcon) ? control.MacOSLook.scheme.spacing / 2 : 0
+    spacing: control.MacOSLook.scheme.spacingSmall
+    icon.width: control.MacOSLook.scheme.iconSizeSmall
+    icon.height: control.MacOSLook.scheme.iconSizeSmall
     hoverEnabled: true
-    font.pixelSize: MacOSTheme.fontSize
+    font.pixelSize: control.MacOSLook.scheme.fontSize
 
     contentItem: Component {
         Item {
@@ -78,7 +79,7 @@ T.TabButton {
                     objectName: "glyph"
                     visible: content.glyphShown
                     name: control.iconName
-                    size: MacOSTheme.iconSizeSmall
+                    size: control.MacOSLook.scheme.iconSizeSmall
                     color: control.ink
                 }
 
@@ -112,15 +113,15 @@ T.TabButton {
 
     background: Component {
         Segment {
-            implicitWidth: MacOSTheme.metrics.segmentHeight
-            implicitHeight: MacOSTheme.metrics.segmentHeight
+            implicitWidth: control.MacOSLook.scheme.metrics.segmentHeight
+            implicitHeight: control.MacOSLook.scheme.metrics.segmentHeight
             look: MacOSTheme
             selected: control.checked
             down: control.down
             pressX: control.pressX
             pressY: control.pressY
             focusShown: control.visualFocus
-            radius: MacOSTheme.boxRadius
+            radius: control.MacOSLook.scheme.boxRadius
             mirrored: control.mirrored
             separatorAfter: control.T.TabBar.tabBar ? control.T.TabBar.index !== control.T.TabBar.tabBar.count - 1 : false
             opacity: control.enabled ? 1 : 0.5

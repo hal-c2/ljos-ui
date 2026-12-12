@@ -43,37 +43,37 @@ T.ComboBox {
     // pull-down menu's single one the measured SwiftUI Menu draws. DECISION: drawn with or without
     // `outline`, as macOS 26's menu-style Picker has it; `outline` frames
     // only the flat look.
-    readonly property bool plated: MacOSTheme.glass && !editable
-    readonly property real startSpace: (plated ? 12 : MacOSTheme.spacing)
-                                       + (iconName.length > 0 ? MacOSTheme.iconSize + MacOSTheme.spacingSmall : 0)
+    readonly property bool plated: control.MacOSLook.scheme.glass && !editable
+    readonly property real startSpace: (plated ? 12 : control.MacOSLook.scheme.spacing)
+                                       + (iconName.length > 0 ? control.MacOSLook.scheme.iconSize + control.MacOSLook.scheme.spacingSmall : 0)
     // DECISION: with the plate, 34 from the text to the end: the chevrons'
     // 16-point box, its middle 13 from the end, and 13 between it and the
     // text. The point the text moved to the start is given to the end, so
     // the plate keeps its width (Apple's "Menu" is 81.5 wide with its
     // 35.5-point word; Ljós's word is narrower).
-    readonly property real endSpace: plated ? 34 : MacOSTheme.spacing + 16 + MacOSTheme.spacingSmall
+    readonly property real endSpace: plated ? 34 : control.MacOSLook.scheme.spacing + 16 + control.MacOSLook.scheme.spacingSmall
     padding: 0
     leftPadding: mirrored ? endSpace : startSpace
     rightPadding: mirrored ? startSpace : endSpace
     hoverEnabled: true
-    font.pixelSize: MacOSTheme.fontSize
+    font.pixelSize: control.MacOSLook.scheme.fontSize
 
     delegate: T.ItemDelegate {
         id: row
         objectName: "row" + index
         width: ListView.view ? ListView.view.width : control.width
-        implicitHeight: MacOSTheme.metrics.buttonHeight + 1
+        implicitHeight: control.MacOSLook.scheme.metrics.buttonHeight + 1
         text: control.textAt(index)
         readonly property bool chosen: control.markCurrent && index === control.currentIndex
         enabled: control.disabledRows.indexOf(index) < 0
         highlighted: control.highlightedIndex === index
         hoverEnabled: control.hoverEnabled
         padding: 0
-        leftPadding: MacOSTheme.spacingSmall
-        rightPadding: MacOSTheme.spacing
+        leftPadding: control.MacOSLook.scheme.spacingSmall
+        rightPadding: control.MacOSLook.scheme.spacing
         font: control.font
-        readonly property color ink: !enabled ? MacOSTheme.disabledControlText
-                                     : highlighted ? MacOSTheme.accentText : MacOSTheme.label
+        readonly property color ink: !enabled ? control.MacOSLook.scheme.disabledControlText
+                                     : highlighted ? control.MacOSLook.scheme.accentText : control.MacOSLook.scheme.label
 
         Accessible.checkable: control.markCurrent
         Accessible.checked: chosen
@@ -112,8 +112,8 @@ T.ComboBox {
 
         background: Component {
             Rectangle {
-                radius: MacOSTheme.metrics.buttonRadius - 2
-                color: row.highlighted ? MacOSTheme.accent : "transparent"
+                radius: control.MacOSLook.scheme.metrics.buttonRadius - 2
+                color: row.highlighted ? control.MacOSLook.scheme.accent : "transparent"
             }
         }
     }
@@ -167,10 +167,10 @@ T.ComboBox {
             Icon {
                 objectName: "glyph"
                 visible: control.iconName.length > 0
-                x: control.mirrored ? parent.width + MacOSTheme.spacingSmall : -(MacOSTheme.iconSize + MacOSTheme.spacingSmall)
+                x: control.mirrored ? parent.width + control.MacOSLook.scheme.spacingSmall : -(control.MacOSLook.scheme.iconSize + control.MacOSLook.scheme.spacingSmall)
                 y: (parent.height - height) / 2
                 name: control.iconName
-                color: control.enabled ? MacOSTheme.secondaryLabel : MacOSTheme.disabledControlText
+                color: control.enabled ? control.MacOSLook.scheme.secondaryLabel : control.MacOSLook.scheme.disabledControlText
             }
 
             Text {
@@ -181,7 +181,7 @@ T.ComboBox {
                 height: parent.height
                 text: control.displayText
                 font: control.font
-                color: control.enabled ? MacOSTheme.controlText : MacOSTheme.disabledControlText
+                color: control.enabled ? control.MacOSLook.scheme.controlText : control.MacOSLook.scheme.disabledControlText
                 elide: Text.ElideRight
                 verticalAlignment: Text.AlignVCenter
                 horizontalAlignment: control.mirrored ? Text.AlignRight : Text.AlignLeft
@@ -193,8 +193,8 @@ T.ComboBox {
         Item {
             // DECISION: with the plate it is as wide as what it holds, as
             // Apple's pop-up button is; 120 otherwise.
-            implicitWidth: control.plated ? MacOSTheme.metrics.buttonMinWidth : 120
-            implicitHeight: control.editable ? MacOSTheme.metrics.fieldHeight : MacOSTheme.metrics.buttonHeight
+            implicitWidth: control.plated ? control.MacOSLook.scheme.metrics.buttonMinWidth : 120
+            implicitHeight: control.editable ? control.MacOSLook.scheme.metrics.fieldHeight : control.MacOSLook.scheme.metrics.buttonHeight
             opacity: control.enabled ? 1 : 0.5
             // A field has the keyboard however it got it, so an editable one
             // shows the ring whenever it has it.
@@ -213,7 +213,7 @@ T.ComboBox {
                 anchors.fill: parent
                 visible: !control.editable && !control.plated
                 look: MacOSTheme
-                radius: MacOSTheme.metrics.buttonRadius
+                radius: control.MacOSLook.scheme.metrics.buttonRadius
                 down: control.down || control.popup.visible
                 borderless: !control.outline
                 hovered: control.hovered
@@ -223,14 +223,14 @@ T.ComboBox {
             Rectangle {
                 anchors.fill: parent
                 visible: !control.editable && !control.plated && !control.outline && control.hovered && !control.down
-                radius: MacOSTheme.metrics.buttonRadius
-                color: MacOSTheme.quaternaryLabel
+                radius: control.MacOSLook.scheme.metrics.buttonRadius
+                color: control.MacOSLook.scheme.quaternaryLabel
             }
             FieldBezel {
                 anchors.fill: parent
                 visible: control.editable
                 look: MacOSTheme
-                radius: MacOSTheme.metrics.fieldRadius
+                radius: control.MacOSLook.scheme.metrics.fieldRadius
                 focusShown: parent.ring
             }
         }
@@ -242,7 +242,7 @@ T.ComboBox {
             // below; its rows are not made yet as it says it is about to
             // show, so only where it was put can say which way it opened.
             readonly property bool upward: y < 0
-            y: control.height + MacOSTheme.spacingSmall
+            y: control.height + control.MacOSLook.scheme.spacingSmall
             width: Math.max(control.width, 160)
             implicitHeight: Math.min(320, contentItem.implicitHeight + topPadding + bottomPadding)
             padding: Aqua.menuInset

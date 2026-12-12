@@ -9,6 +9,7 @@ import Ljos.Core
 import QtQuick.Controls.impl
 import QtQuick.Templates as T
 import QtQuick.Controls.iOS.impl
+import Ljos.Controls.iOS.impl
 
 T.RoundButton {
     id: control
@@ -16,10 +17,10 @@ T.RoundButton {
     pressesOnEnter: true
 
     property string iconName: ""
-    readonly property color ink: highlighted ? IOSTheme.onTint : IOSTheme.tint
+    readonly property color ink: highlighted ? control.IOSLook.scheme.onTint : control.IOSLook.scheme.tint
     readonly property color fill: {
-        const base = highlighted ? IOSTheme.tint : IOSTheme.tintedFill
-        return down ? IOSTheme.pressed(base) : base
+        const base = highlighted ? control.IOSLook.scheme.tint : control.IOSLook.scheme.tintedFill
+        return down ? control.IOSLook.scheme.pressed(base) : base
     }
 
     implicitWidth: Math.max(implicitBackgroundWidth + leftInset + rightInset,
@@ -27,18 +28,18 @@ T.RoundButton {
     implicitHeight: Math.max(implicitBackgroundHeight + topInset + bottomInset,
                              implicitContentHeight + topPadding + bottomPadding)
 
-    topInset: (IOSTheme.minimumTarget - IOSTheme.controlHeight) / 2
+    topInset: (control.IOSLook.scheme.minimumTarget - control.IOSLook.scheme.controlHeight) / 2
     bottomInset: topInset
     leftInset: topInset
     rightInset: topInset
-    padding: IOSTheme.spacing
-    spacing: IOSTheme.spacingSmall + 2
+    padding: control.IOSLook.scheme.spacing
+    spacing: control.IOSLook.scheme.spacingSmall + 2
     hoverEnabled: true
-    opacity: enabled ? 1 : IOSTheme.disabledOpacity
-    font.pixelSize: IOSTheme.fontSize
+    opacity: enabled ? 1 : control.IOSLook.scheme.disabledOpacity
+    font.pixelSize: control.IOSLook.scheme.fontSize
 
-    icon.width: IOSTheme.iconSize
-    icon.height: IOSTheme.iconSize
+    icon.width: control.IOSLook.scheme.iconSize
+    icon.height: control.IOSLook.scheme.iconSize
     icon.color: ink
 
     contentItem: Component {
@@ -59,7 +60,7 @@ T.RoundButton {
                                   : Math.max(textShown ? label.implicitHeight : 0, glyphShown ? glyph.height : 0)
             opacity: control.down ? 0.7 : 1
             Behavior on opacity {
-                NumberAnimation { duration: IOSTheme.quick; easing.type: Easing.OutCubic }
+                NumberAnimation { duration: control.IOSLook.scheme.quick; easing.type: Easing.OutCubic }
             }
 
             Icon {
@@ -70,7 +71,7 @@ T.RoundButton {
                                                      : (parent.width - width) / 2
                 y: parent.under ? (parent.height - parent.stacked) / 2 : (parent.height - height) / 2
                 name: control.iconName
-                size: IOSTheme.iconSize
+                size: control.IOSLook.scheme.iconSize
                 color: control.ink
             }
 
@@ -94,8 +95,8 @@ T.RoundButton {
 
     background: Component {
         Item {
-            implicitWidth: IOSTheme.controlHeight
-            implicitHeight: IOSTheme.controlHeight
+            implicitWidth: control.IOSLook.scheme.controlHeight
+            implicitHeight: control.IOSLook.scheme.controlHeight
 
             Rectangle {
                 width: parent.width
@@ -107,7 +108,7 @@ T.RoundButton {
                                            : Math.min(width, height) / 2
                 fill: control.fill
                 Behavior on fill {
-                    ColorAnimation { duration: IOSTheme.quick; easing.type: Easing.OutCubic }
+                    ColorAnimation { duration: control.IOSLook.scheme.quick; easing.type: Easing.OutCubic }
                 }
                 Rectangle {
                     objectName: "checkedMark"
@@ -125,7 +126,7 @@ T.RoundButton {
             FocusRing {
                 objectName: "focusRing"
                 cornerRadius: Math.min(parent.width, parent.height) / 2
-                tint: IOSTheme.tint
+                tint: control.IOSLook.scheme.tint
                 shown: control.visualFocus
             }
         }

@@ -15,6 +15,7 @@ import Ljos.Ui
 import Ljos.Core
 import QtQuick.Templates as T
 import QtQuick.Controls.macOS.impl
+import Ljos.Controls.macOS.impl
 
 T.Switch {
     id: control
@@ -30,7 +31,7 @@ T.Switch {
     // from rounding up a whole one through a float's last digit.
     readonly property real fitWidth: Math.max(implicitBackgroundWidth + leftInset + rightInset,
                                               implicitContentWidth + leftPadding + rightPadding)
-    implicitWidth: MacOSTheme.glass ? Math.ceil(fitWidth * pixelRatio - 0.001) / pixelRatio : fitWidth
+    implicitWidth: control.MacOSLook.scheme.glass ? Math.ceil(fitWidth * pixelRatio - 0.001) / pixelRatio : fitWidth
     implicitHeight: Math.max(implicitBackgroundHeight + topInset + bottomInset,
                              implicitContentHeight + topPadding + bottomPadding,
                              implicitIndicatorHeight + topPadding + bottomPadding)
@@ -38,10 +39,10 @@ T.Switch {
     // As tall as its text and a small inset: a list of options stays dense.
     // With Liquid Glass on, no inset: Apple's Toggle draws from where it is
     // put, as the other glass controls do.
-    padding: MacOSTheme.glass ? 0 : MacOSTheme.spacingSmall
-    spacing: MacOSTheme.glass ? MacOSTheme.spacing : 6
+    padding: control.MacOSLook.scheme.glass ? 0 : control.MacOSLook.scheme.spacingSmall
+    spacing: control.MacOSLook.scheme.glass ? control.MacOSLook.scheme.spacing : 6
     hoverEnabled: true
-    font.pixelSize: MacOSTheme.fontSize
+    font.pixelSize: control.MacOSLook.scheme.fontSize
 
     indicator: Component {
         SwitchMark {
@@ -49,8 +50,8 @@ T.Switch {
                ? (control.mirrored ? control.leftPadding : control.width - width - control.rightPadding)
                : control.leftPadding + (control.availableWidth - width) / 2
             y: control.topPadding + (control.availableHeight - height) / 2
-            implicitWidth: MacOSTheme.metrics.switchWidth
-            implicitHeight: MacOSTheme.metrics.switchHeight
+            implicitWidth: control.MacOSLook.scheme.metrics.switchWidth
+            implicitHeight: control.MacOSLook.scheme.metrics.switchHeight
             look: MacOSTheme
             checked: control.checked
             down: control.down
@@ -82,7 +83,7 @@ T.Switch {
                 height: parent.height
                 text: control.text
                 font: control.font
-                color: control.enabled ? MacOSTheme.label : MacOSTheme.disabledControlText
+                color: control.enabled ? control.MacOSLook.scheme.label : control.MacOSLook.scheme.disabledControlText
                 elide: Text.ElideRight
                 verticalAlignment: Text.AlignVCenter
                 // A label inherits no mirroring from its control unless an

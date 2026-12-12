@@ -9,6 +9,7 @@
 import QtQuick
 import QtQuick.Templates as T
 import Ljos.Controls.Fluent
+import Ljos.Controls.Fluent.impl
 
 T.Frame {
     id: control
@@ -18,15 +19,15 @@ T.Frame {
     implicitHeight: Math.max(implicitBackgroundHeight + topInset + bottomInset,
                              contentHeight + topPadding + bottomPadding)
 
-    padding: FluentTheme.spacingXLarge
-    font: FluentTheme.bodyFont
+    padding: control.FluentLook.scheme.spacingXLarge
+    font: control.FluentLook.scheme.bodyFont
 
     background: Component {
         Rectangle {
-            radius: FluentTheme.overlayCornerRadius
-            color: FluentTheme.cardBackground
+            radius: control.FluentLook.scheme.overlayCornerRadius
+            color: control.FluentLook.scheme.cardBackground
             border.width: 1
-            border.color: FluentTheme.cardStroke
+            border.color: control.FluentLook.scheme.cardStroke
         }
     }
 }

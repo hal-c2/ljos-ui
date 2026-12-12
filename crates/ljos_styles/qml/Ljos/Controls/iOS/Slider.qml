@@ -6,6 +6,7 @@
 import QtQuick
 import QtQuick.Templates as T
 import QtQuick.Controls.iOS.impl
+import Ljos.Controls.iOS.impl
 
 T.Slider {
     id: control
@@ -18,7 +19,7 @@ T.Slider {
     // Room for the thumb's shadow and focus ring.
     padding: 4
     hoverEnabled: true
-    opacity: enabled ? 1 : IOSTheme.disabledOpacity
+    opacity: enabled ? 1 : control.IOSLook.scheme.disabledOpacity
     // The keys of WAI-ARIA's slider pattern, as the range slider has them.
     fullKeyboard: true
 
@@ -32,8 +33,8 @@ T.Slider {
                                      : control.visualPosition * (control.availableHeight - height))
             pressed: control.pressed
             visualFocus: control.visualFocus
-            glass: IOSTheme.glass
-            glassLook: IOSTheme.glassLook
+            glass: control.IOSLook.scheme.glass
+            glassLook: control.IOSLook.scheme.glassLook
         }
     }
 
@@ -47,7 +48,7 @@ T.Slider {
             mirrored: control.horizontal && control.mirrored
             from: 0
             to: control.position
-            tint: IOSTheme.tint
+            tint: control.IOSLook.scheme.tint
         }
     }
 }

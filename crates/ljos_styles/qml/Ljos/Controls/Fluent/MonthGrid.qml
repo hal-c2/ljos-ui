@@ -8,6 +8,7 @@
 import QtQuick
 import QtQuick.Templates as T
 import Ljos.Controls.Fluent
+import Ljos.Controls.Fluent.impl
 
 T.AbstractMonthGrid {
     id: control
@@ -17,7 +18,7 @@ T.AbstractMonthGrid {
     implicitHeight: Math.max(implicitBackgroundHeight + topInset + bottomInset,
                              implicitContentHeight + topPadding + bottomPadding)
 
-    font: FluentTheme.bodyFont
+    font: control.FluentLook.scheme.bodyFont
     // The cells touch, as they do under the day names.
     spacing: 0
 
@@ -35,7 +36,7 @@ T.AbstractMonthGrid {
                 width: 32
                 height: 32
                 radius: width / 2
-                color: FluentTheme.accentDefault
+                color: control.FluentLook.scheme.accentDefault
                 visible: cell.model.today
             }
 
@@ -46,11 +47,11 @@ T.AbstractMonthGrid {
                 text: cell.model.day
                 // Mixing `font:` with `font.bold:` is refused, so the font is
                 // built whole.
-                font: Qt.font({ family: FluentTheme.fontFamily, pixelSize: FluentTheme.bodySize,
+                font: Qt.font({ family: control.FluentLook.scheme.fontFamily, pixelSize: control.FluentLook.scheme.bodySize,
                                 weight: cell.model.today ? Font.DemiBold : Font.Normal })
-                color: cell.model.today ? FluentTheme.textOnAccentPrimary
-                     : cell.model.month === control.month ? FluentTheme.textPrimary
-                     : FluentTheme.textTertiary
+                color: cell.model.today ? control.FluentLook.scheme.textOnAccentPrimary
+                     : cell.model.month === control.month ? control.FluentLook.scheme.textPrimary
+                     : control.FluentLook.scheme.textTertiary
             }
         }
     }

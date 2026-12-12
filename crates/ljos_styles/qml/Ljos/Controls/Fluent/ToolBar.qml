@@ -8,6 +8,7 @@
 import QtQuick
 import QtQuick.Templates as T
 import Ljos.Controls.Fluent
+import Ljos.Controls.Fluent.impl
 
 T.ToolBar {
     id: host
@@ -17,22 +18,22 @@ T.ToolBar {
     implicitHeight: Math.max(implicitBackgroundHeight + topInset + bottomInset,
                              contentHeight + topPadding + bottomPadding)
 
-    padding: FluentTheme.spacingSmall
-    leftPadding: FluentTheme.spacing
-    rightPadding: FluentTheme.spacing
-    spacing: FluentTheme.spacingSmall
+    padding: host.FluentLook.scheme.spacingSmall
+    leftPadding: host.FluentLook.scheme.spacing
+    rightPadding: host.FluentLook.scheme.spacing
+    spacing: host.FluentLook.scheme.spacingSmall
 
     background: Component {
         Rectangle {
             implicitHeight: 48
-            color: FluentTheme.layerFill
+            color: host.FluentLook.scheme.layerFill
 
             Rectangle {
                 objectName: "edge"
                 width: parent.width
                 height: 1
                 y: host.position === T.ToolBar.Footer ? 0 : parent.height - 1
-                color: FluentTheme.dividerStroke
+                color: host.FluentLook.scheme.dividerStroke
             }
         }
     }

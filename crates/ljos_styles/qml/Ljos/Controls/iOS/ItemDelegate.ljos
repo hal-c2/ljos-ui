@@ -12,6 +12,7 @@ import Ljos.Core
 import QtQuick.Controls.impl
 import QtQuick.Templates as T
 import QtQuick.Controls.iOS.impl
+import Ljos.Controls.iOS.impl
 
 T.ItemDelegate {
     id: control
@@ -26,17 +27,17 @@ T.ItemDelegate {
                              implicitContentHeight + topPadding + bottomPadding,
                              implicitIndicatorHeight + topPadding + bottomPadding)
 
-    padding: IOSTheme.spacing
-    leftPadding: IOSTheme.rowInset
-    rightPadding: IOSTheme.rowInset
-    spacing: IOSTheme.spacing
+    padding: control.IOSLook.scheme.spacing
+    leftPadding: control.IOSLook.scheme.rowInset
+    rightPadding: control.IOSLook.scheme.rowInset
+    spacing: control.IOSLook.scheme.spacing
     hoverEnabled: true
-    opacity: enabled ? 1 : IOSTheme.disabledOpacity
-    font.pixelSize: IOSTheme.fontSize
+    opacity: enabled ? 1 : control.IOSLook.scheme.disabledOpacity
+    font.pixelSize: control.IOSLook.scheme.fontSize
 
-    icon.width: IOSTheme.iconSize
-    icon.height: IOSTheme.iconSize
-    icon.color: IOSTheme.tint
+    icon.width: control.IOSLook.scheme.iconSize
+    icon.height: control.IOSLook.scheme.iconSize
+    icon.color: control.IOSLook.scheme.tint
 
     contentItem: Component {
         Item {
@@ -58,8 +59,8 @@ T.ItemDelegate {
                 x: parent.under ? (parent.width - width) / 2 : control.mirrored ? parent.width - width : 0
                 y: parent.under ? (parent.height - parent.stacked) / 2 : (parent.height - height) / 2
                 name: control.iconName
-                size: IOSTheme.iconSize
-                color: IOSTheme.tint
+                size: control.IOSLook.scheme.iconSize
+                color: control.IOSLook.scheme.tint
             }
 
             // The row's own icon, or its action's, as IconLabel draws it,
@@ -80,7 +81,7 @@ T.ItemDelegate {
                            ? Align.Center : Align.Left | Align.VCenter
                 text: control.text
                 font: control.font
-                color: IOSTheme.label
+                color: control.IOSLook.scheme.label
             }
         }
     }
@@ -88,7 +89,7 @@ T.ItemDelegate {
     background: Component {
         Item {
             implicitWidth: 120
-            implicitHeight: IOSTheme.rowHeight
+            implicitHeight: control.IOSLook.scheme.rowHeight
 
             RowBackground {
                 width: parent.width
@@ -96,11 +97,11 @@ T.ItemDelegate {
                 down: control.down
                 highlighted: control.highlighted
                 mirrored: control.mirrored
-                fill: IOSTheme.secondarySystemGroupedBackground
+                fill: control.IOSLook.scheme.secondarySystemGroupedBackground
                 // Under the text: after the inset and the icon's room.
                 separatorInset: control.leftPadding
                                 + (control.iconName.length > 0 && control.display !== T.AbstractButton.TextOnly
-                                   ? IOSTheme.iconSize + control.spacing : 0)
+                                   ? control.IOSLook.scheme.iconSize + control.spacing : 0)
             }
             // Inside the row, so it is not cut off by the next one.
             Rectangle {
@@ -109,10 +110,10 @@ T.ItemDelegate {
                 y: 2
                 width: parent.width - 4
                 height: parent.height - 4
-                radius: IOSTheme.radius
+                radius: control.IOSLook.scheme.radius
                 fill: "transparent"
                 border.width: 2
-                border.color: IOSTheme.alpha(IOSTheme.tint, 0.6)
+                border.color: control.IOSLook.scheme.alpha(control.IOSLook.scheme.tint, 0.6)
                 visible: control.visualFocus
             }
         }
