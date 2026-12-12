@@ -1000,6 +1000,11 @@ impl Probes for DesktopBackend {
         Ok(())
     }
 
+    fn draw_with_wgpu(&mut self) -> Result<()> {
+        self.env.push(("LJOS_PAINTER".to_owned(), "wgpu".to_owned()));
+        Ok(())
+    }
+
     fn application_ended(&mut self, within: Duration) -> Result<()> {
         let until = Instant::now() + within;
         let running = self.running()?;
