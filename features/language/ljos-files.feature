@@ -177,13 +177,19 @@ Feature: A file of Ljós's API ends in `.ljos`
       """
 
     Examples:
-      | module          | ljos         |
-      | QtQuick         | Ljos.Ui      |
-      | QtQuick.Layouts | Ljos.Layout  |
-      | QtMultimedia    | Ljos.Media   |
-      | QtNetwork       | Ljos.Net     |
-      | QtWebSockets    | Ljos.Net     |
-      | QtSensors       | Ljos.Sensors |
+      | module               | ljos              |
+      | QtQuick              | Ljos.Ui           |
+      | QtQuick.Layouts      | Ljos.Layout       |
+      | QtMultimedia         | Ljos.Media        |
+      | QtNetwork            | Ljos.Net          |
+      | QtWebSockets         | Ljos.Net          |
+      | QtSensors            | Ljos.Sensors      |
+      | QtQuick.Timeline     | Ljos.Timeline     |
+      | QtQuick.LocalStorage | Ljos.LocalStorage |
+      | Qt.labs.lottieqt     | Ljos.Lottie       |
+      | QtPositioning        | Ljos.Positioning  |
+      | QtQuick.Particles    | Ljos.Particles    |
+      | QtCore               | Ljos.Platform     |
 
   Scenario: One type name in two files is an error
     Given the file "Pad.qml":
@@ -441,6 +447,8 @@ Feature: A file of Ljós's API ends in `.ljos`
       ljos: 1 errors
       """
 
+  # QtLocation, Qt's module for maps, is one the runtime has nothing of (docs/ARCHITECTURE.md),
+  # so its types stand in as empty Items and the check says so.
   Scenario Outline: Migrating renames a file in Ljós's API that imports a Qt module Ljós's API has nothing of, and keeps the import
     Given the file "Stage.qml" without its indentation:
       """qml
@@ -456,7 +464,8 @@ Feature: A file of Ljós's API ends in `.ljos`
       """
       renamed Stage.qml to Stage.ljos; files outside . were not looked in
       1 files, 0 lowered, 0 kept
-      1 files, 0 errors, 0 warnings
+      Stage.ljos:2:1: warning: module "<module>" is not part of Ljós: its types stand in as empty Items, and what only they have is left out [stand-in]
+      1 files, 0 errors, 1 warnings
       """
     And the migrated file "Stage.ljos" is:
       """ljos
@@ -469,8 +478,8 @@ Feature: A file of Ljós's API ends in `.ljos`
       """
 
     Examples:
-      | module    | type   |
-      | QtQuick3D | View3D |
+      | module     | type |
+      | QtLocation | Map  |
 
   Scenario: Migrating finds the program's own modules on the import path it is given
     Given the file "lib/Parts/qmldir":

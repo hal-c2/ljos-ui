@@ -324,3 +324,31 @@ Feature: LocalStorage
         }
         """
       Then the property "got" of "o" is "0,1"
+
+  # A file in Ljós's dialect imports LocalStorage from Ljos.LocalStorage,
+  # beside Ljos.Ui (DIALECT §4.1): the same singleton, under the same name.
+  @ljos-only
+  Rule: Ljós's own module has LocalStorage
+
+    Scenario: A file in Ljós's API opens a database from Ljos.LocalStorage
+      Given the QML:
+        """ljos
+        pragma Scripts: JavaScript
+        import Ljos.Ui
+        import Ljos.Core
+        import Ljos.LocalStorage
+        Item {
+          objectName: "o"
+          property int got: -1
+          Component.onCompleted: {
+            const db = LocalStorage.openDatabaseSync("ljos-ls-ljos", "1.0", "ljos", 1000)
+            db.transaction(tx => {
+              tx.executeSql("DROP TABLE IF EXISTS t")
+              tx.executeSql("CREATE TABLE t(v INTEGER)")
+              tx.executeSql("INSERT INTO t VALUES(7)")
+              got = tx.executeSql("SELECT v FROM t").rows.item(0).v
+            })
+          }
+        }
+        """
+      Then the property "got" of "o" is 7

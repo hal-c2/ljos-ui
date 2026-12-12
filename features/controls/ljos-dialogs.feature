@@ -1,6 +1,9 @@
 # Sources:
 #   docs/DIALECT.md (Ljós's own API: §4.1 the modules, §4.16 the controls, §6 the compat pass)
 #   https://doc.qt.io/qt-6/qtquickdialogs-index.html
+#   https://doc.qt.io/qt-6/qml-qtquick-dialogs-colordialog.html
+#   https://doc.qt.io/qt-6/qml-qtquick-dialogs-fontdialog.html
+#   https://doc.qt.io/qt-6/qml-qtquick-dialogs-messagedialog.html
 #   https://doc.qt.io/qt-6/qml-qtquick-dialogs-filedialog.html
 #   https://doc.qt.io/qt-6/qml-qtquick-dialogs-folderdialog.html
 # Verified on Qt 6.11.2 (qml6, offscreen).
@@ -10,15 +13,15 @@
 # dialog takes a folder of its own, so the Qt file reads the folder only before it opens. Ljós's
 # tests stand in for the system's dialog and choose in it.
 
-Feature: Ljós's file and folder dialogs, in Ljos.Controls and Ljos.Controls.Basic
-  A file in Ljós's API takes its FileDialog and FolderDialog from
-  Ljos.Controls, or from Ljos.Controls.Basic: the two styles have the same
-  dialogs. They are the dialogs of QtQuick.Dialogs as they are:
-  opened, accepted or rejected, with what the user chose in
-  selectedFile or selectedFolder. A file of Qt's that imports
-  QtQuick.Dialogs is lowered to Ljos.Controls.Basic with no other edit for
-  them; a dialog the module has not taken yet, or the dialogs under
-  another name, keeps the file as it is written.
+Feature: Ljós's dialogs, in Ljos.Controls and Ljos.Controls.Basic
+  A file in Ljós's API takes its FileDialog, FolderDialog, ColorDialog,
+  FontDialog and MessageDialog from Ljos.Controls, or from
+  Ljos.Controls.Basic: the styles have the same dialogs. They are the
+  dialogs of QtQuick.Dialogs as they are: opened, accepted or rejected,
+  with what the user chose in selectedFile, selectedFolder, selectedColor
+  or selectedFont. A file of Qt's that imports QtQuick.Dialogs is lowered
+  to Ljos.Controls.Basic with no other edit for them, under the name it
+  imports them by too.
 
   Rule: A file dialog and a folder dialog are Qt's
 
@@ -178,36 +181,59 @@ Feature: Ljós's file and folder dialogs, in Ljos.Controls and Ljos.Controls.Bas
         """
 
     @ljos-only @headless
-    Scenario: A dialog Ljos.Controls.Basic has not taken yet keeps the file
+    Scenario: The colour, font and message dialogs are lowered with the others
       Given the file "Main.qml":
         """qml
         import QtQuick
         import QtQuick.Dialogs
         Item {
           FileDialog { }
-          ColorDialog { }
+          ColorDialog { selectedColor: "red" }
+          FontDialog { }
+          MessageDialog { text: "Saved"; buttons: MessageDialog.Ok }
         }
         """
-      When the author runs "ljos migrate ."
+      When the author runs "ljos migrate --write ."
       Then the command prints:
         """
-        kept ./Main.qml:5:3: `ColorDialog` is not in Ljos.Controls.Basic yet
-        1 files, 0 lowered, 1 kept
+        lowered ./Main.qml (2 edits)
+        renamed ./Main.qml to Main.ljos; files outside . were not looked in
+        1 files, 1 lowered, 0 kept
         """
+      And the file "Main.ljos" is:
+        """ljos
+        import Ljos.Ui
+        import Ljos.Controls.Basic
+        Item {
+          FileDialog { }
+          ColorDialog { selectedColor: "red" }
+          FontDialog { }
+          MessageDialog { text: "Saved"; buttons: MessageDialog.Ok }
+        }
+        """
+      When the author runs "ljos check ."
+      Then the command exits with status 0
 
     @ljos-only @headless
-    Scenario: An enum of a dialog Ljos.Controls.Basic has not taken yet keeps the file
+    Scenario: An enum of a message dialog is lowered with it
       Given the file "Main.qml":
         """qml
         import QtQuick
         import QtQuick.Dialogs
         Item { property int buttons: MessageDialog.Ok }
         """
-      When the author runs "ljos migrate ."
+      When the author runs "ljos migrate --write ."
       Then the command prints:
         """
-        kept ./Main.qml:3:30: `MessageDialog` is not in Ljos.Controls.Basic yet
-        1 files, 0 lowered, 1 kept
+        lowered ./Main.qml (2 edits)
+        renamed ./Main.qml to Main.ljos; files outside . were not looked in
+        1 files, 1 lowered, 0 kept
+        """
+      And the file "Main.ljos" is:
+        """ljos
+        import Ljos.Ui
+        import Ljos.Controls.Basic
+        Item { property int buttons: MessageDialog.Ok }
         """
 
     @ljos-only @headless

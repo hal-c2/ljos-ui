@@ -183,3 +183,18 @@ Feature: Settings that outlive the application
     Scenario: Settings that change nothing write nothing
       When 1 second passes
       Then the text file "app.conf" does not exist
+
+  # A file in Ljós's dialect imports Settings from Ljos.Platform, beside
+  # Ljos.Ui (DIALECT §4.1): QtCore's type, under the same name.
+  @ljos-only
+  Rule: Ljós's own module has Settings
+
+    Scenario: A file in Ljós's API takes Settings from Ljos.Platform
+      Given the QML:
+        """ljos
+        import Ljos.Ui
+        import Ljos.Platform
+        Item { Settings { objectName: "s"; category: "ljos-never-stored" } }
+        """
+      Then the property "location" of "s" is ""
+      And the property "category" of "s" is "ljos-never-stored"

@@ -610,6 +610,179 @@ Feature: Qt's QML lowered to Ljós's API
       When the author runs "ljos check sensors"
       Then the command exits with status 0
 
+    @ljos-only @headless
+    Scenario: QtQuick.Timeline is lowered to Ljos.Timeline
+      Given the file "timeline/Main.qml":
+        """qml
+        import QtQuick
+        import QtQuick.Timeline
+        Item {
+          Timeline { startFrame: 0; endFrame: 100; currentFrame: 50; enabled: true }
+        }
+        """
+      When the author runs "ljos migrate --write timeline"
+      Then the command prints:
+        """
+        lowered timeline/Main.qml (2 edits)
+        renamed timeline/Main.qml to Main.ljos; files outside . were not looked in
+        1 files, 1 lowered, 0 kept
+        """
+      And the file "timeline/Main.ljos" is:
+        """ljos
+        import Ljos.Ui
+        import Ljos.Timeline
+        Item {
+          Timeline { startFrame: 0; endFrame: 100; currentFrame: 50; enabled: true }
+        }
+        """
+      When the author runs "ljos check timeline"
+      Then the command exits with status 0
+
+    @ljos-only @headless
+    Scenario: QtQuick.Particles is lowered to Ljos.Particles
+      Given the file "particles/Main.qml":
+        """qml
+        import QtQuick
+        import QtQuick.Particles
+        Item {
+          ParticleSystem { id: sys }
+          Emitter { system: sys; emitRate: 10; lifeSpan: 1000 }
+          ImageParticle { system: sys; source: "dot.png" }
+        }
+        """
+      When the author runs "ljos migrate --write particles"
+      Then the command prints:
+        """
+        lowered particles/Main.qml (2 edits)
+        renamed particles/Main.qml to Main.ljos; files outside . were not looked in
+        1 files, 1 lowered, 0 kept
+        """
+      And the file "particles/Main.ljos" is:
+        """ljos
+        import Ljos.Ui
+        import Ljos.Particles
+        Item {
+          ParticleSystem { id: sys }
+          Emitter { system: sys; emitRate: 10; lifeSpan: 1000 }
+          ImageParticle { system: sys; source: "dot.png" }
+        }
+        """
+      When the author runs "ljos check particles"
+      Then the command exits with status 0
+
+    @ljos-only @headless
+    Scenario: Qt.labs.lottieqt is lowered to Ljos.Lottie
+      Given the file "lottie/Main.qml":
+        """qml
+        import QtQuick
+        import Qt.labs.lottieqt
+        Item {
+          LottieAnimation { source: "wave.json"; loops: LottieAnimation.Infinite }
+        }
+        """
+      When the author runs "ljos migrate --write lottie"
+      Then the command prints:
+        """
+        lowered lottie/Main.qml (2 edits)
+        renamed lottie/Main.qml to Main.ljos; files outside . were not looked in
+        1 files, 1 lowered, 0 kept
+        """
+      And the file "lottie/Main.ljos" is:
+        """ljos
+        import Ljos.Ui
+        import Ljos.Lottie
+        Item {
+          LottieAnimation { source: "wave.json"; loops: LottieAnimation.Infinite }
+        }
+        """
+      When the author runs "ljos check lottie"
+      Then the command exits with status 0
+
+    @ljos-only @headless
+    Scenario: QtPositioning is lowered to Ljos.Positioning
+      Given the file "positioning/Main.qml":
+        """qml
+        import QtQuick
+        import QtPositioning
+        Item {
+          PositionSource { active: false; updateInterval: 1000 }
+        }
+        """
+      When the author runs "ljos migrate --write positioning"
+      Then the command prints:
+        """
+        lowered positioning/Main.qml (2 edits)
+        renamed positioning/Main.qml to Main.ljos; files outside . were not looked in
+        1 files, 1 lowered, 0 kept
+        """
+      And the file "positioning/Main.ljos" is:
+        """ljos
+        import Ljos.Ui
+        import Ljos.Positioning
+        Item {
+          PositionSource { active: false; updateInterval: 1000 }
+        }
+        """
+      When the author runs "ljos check positioning"
+      Then the command exits with status 0
+
+    @ljos-only @headless
+    Scenario: QtCore is lowered to Ljos.Platform
+      Given the file "core/Main.qml":
+        """qml
+        import QtQuick
+        import QtCore
+        Item {
+          Settings { category: "ui"; property string theme: "dark" }
+        }
+        """
+      When the author runs "ljos migrate --write core"
+      Then the command prints:
+        """
+        lowered core/Main.qml (2 edits)
+        renamed core/Main.qml to Main.ljos; files outside . were not looked in
+        1 files, 1 lowered, 0 kept
+        """
+      And the file "core/Main.ljos" is:
+        """ljos
+        import Ljos.Ui
+        import Ljos.Platform
+        Item {
+          Settings { category: "ui"; property string theme: "dark" }
+        }
+        """
+      When the author runs "ljos check core"
+      Then the command exits with status 0
+
+    # The `var` the property is declared with is the third edit: Ljós writes it `unknown`.
+    @ljos-only @headless
+    Scenario: QtQuick.LocalStorage is lowered to Ljos.LocalStorage
+      Given the file "storage/Main.qml":
+        """qml
+        import QtQuick
+        import QtQuick.LocalStorage
+        Item {
+          property var db: LocalStorage.openDatabaseSync("notes", "1.0", "Notes", 1000)
+        }
+        """
+      When the author runs "ljos migrate --write storage"
+      Then the command prints:
+        """
+        lowered storage/Main.qml (3 edits)
+        renamed storage/Main.qml to Main.ljos; files outside . were not looked in
+        1 files, 1 lowered, 0 kept
+        """
+      And the file "storage/Main.ljos" is:
+        """ljos
+        import Ljos.Ui
+        import Ljos.LocalStorage
+        Item {
+          property unknown db: LocalStorage.openDatabaseSync("notes", "1.0", "Notes", 1000)
+        }
+        """
+      When the author runs "ljos check storage"
+      Then the command exits with status 0
+
   Rule: A module of Qt's imported under a name is lowered as imported without it
 
     # Ljós's import under a name holds one module, and Qt's `QtQuick` is Ljos.Ui, Ljos.Core and
@@ -1173,9 +1346,9 @@ Feature: Qt's QML lowered to Ljós's API
         """
 
     # A `.ljos` file is migrated already, and may import a module Ljós's API has none for yet
-    # (`QtQuick3D`): what it imports is its own, and keeps none of the `.qml` files it uses.
+    # (`QtLocation`, for maps): what it imports is its own, and keeps none of the `.qml` files it uses.
     @ljos-only @headless
-    Scenario: A file of Qt's used by a `.ljos` file that imports QtQuick3D is lowered
+    Scenario: A file of Qt's used by a `.ljos` file that imports QtLocation is lowered
       Given the file "app/Toggle.qml":
         """qml
         import QtQuick
@@ -1188,11 +1361,11 @@ Feature: Qt's QML lowered to Ljós's API
       And the file "app/Watch.ljos":
         """ljos
         import Ljos.Ui
-        import QtQuick3D
+        import QtLocation
 
         Item {
             width: 200; height: 200
-            View3D { anchors.fill: parent }
+            Map { anchors.fill: parent }
             Toggle { }
         }
         """
