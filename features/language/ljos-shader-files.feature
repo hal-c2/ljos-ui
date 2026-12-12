@@ -113,7 +113,7 @@ Feature: A shader file is a type of Ljós's API
           width: 40; height: 40
           time: 1
           readonly property bool failed: state.status === "failed"
-          readonly property bool told: state.log.includes("does not draw them yet")
+          readonly property bool told: state.status === "failed" && state.log.includes("does not draw them yet")
         }
         """
       When 50 milliseconds pass
@@ -228,3 +228,44 @@ Feature: A shader file is a type of Ljós's API
         kept ./Main.qml:5:13: a `ShaderEffect`'s `mesh` is not lowered to Ljos.Ui's `ShaderItem` yet
         1 files, 0 lowered, 1 kept
         """
+
+  @headless
+  Rule: A test reads the shaders its files import, beside them or above the tests
+
+    Scenario Outline: A test's shader item has the uniforms of the shader at "<path>"
+      Given the file "tests/here.frag":
+        """
+        #version 440
+        layout(location = 0) out vec4 fragColor;
+        layout(std140, binding = 0) uniform buf {
+            mat4 qt_Matrix;
+            float qt_Opacity;
+            float amount;
+        };
+        void main() { fragColor = vec4(amount) * qt_Opacity; }
+        """
+      And the file "tests/tst_tint.ljos":
+        """ljos
+        import Ljos.Ui
+        import QtTest
+        import "<path>" as Tint
+        Item {
+          width: 40; height: 40
+          Tint { id: fx; width: 40; height: 40; amount: 0.5 }
+          TestCase {
+            name: "Tint"
+            function test_amount() { compare(fx.amount, 0.5) }
+          }
+        }
+        """
+      When the tests in "tests" are run
+      Then the test report has the lines:
+        """
+        PASS   : Tint::test_amount()
+        """
+      And the test run exits with status 0
+
+      Examples:
+        | path         |
+        | here.frag    |
+        | ../tint.frag |
