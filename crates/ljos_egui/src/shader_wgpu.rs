@@ -688,11 +688,11 @@ fn render_pipeline(
             module: &layout.vertex,
             entry_point: Some(&program.vertex.entry),
             compilation_options: wgpu::PipelineCompilationOptions::default(),
-            buffers: &[wgpu::VertexBufferLayout {
+            buffers: &[Some(wgpu::VertexBufferLayout {
                 array_stride: 6 * 4,
                 step_mode: wgpu::VertexStepMode::Vertex,
                 attributes: &VERTEX,
-            }],
+            })],
         },
         primitive: wgpu::PrimitiveState {
             topology: wgpu::PrimitiveTopology::TriangleList,
