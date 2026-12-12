@@ -377,3 +377,81 @@ fn a_vertex_stage_that_sets_point_size_compiles() {
     assert!(c.wgsl.contains("@builtin(position)"), "{}", c.wgsl);
     assert!(!c.wgsl.contains("point_size"), "{}", c.wgsl);
 }
+
+/// A WGSL file's own blocks are each a range of the buffer: the second
+/// starts after the first's std140 size, at the next multiple of the
+/// alignment either API binds a range at, and stays there whichever
+/// stage reads it. GL gives each its own binding point.
+#[test]
+fn two_own_blocks_have_ranges_of_their_own() {
+    let source = "struct Wave { speed: f32, tint: vec4f, scale: mat4x4f, more: array<vec4f, 12> }
+struct Light { glow: vec4f }
+@group(1) @binding(0) var<uniform> wave: Wave;
+@group(1) @binding(3) var<uniform> light: Light;
+struct VertexOut {
+    @builtin(position) at: vec4f,
+    @location(0) uv: vec2f,
+}
+@vertex fn vertex(@location(0) p: vec4f, @location(1) t: vec2f) -> VertexOut {
+    return VertexOut(ljos.matrix * light.glow * p, t);
+}
+@fragment fn fragment(@location(0) uv: vec2f) -> @location(0) vec4f {
+    return wave.tint * wave.speed * wave.scale[0] * wave.more[11] + light.glow;
+}";
+    let v = compile_wgsl(source, Stage::Vertex).unwrap();
+    let f = compile_wgsl(source, Stage::Fragment).unwrap();
+    let wave = f.blocks.iter().find(|b| b.binding == 0 && b.group == 1);
+    // speed, tint at 16, scale at 32, more at 96: 288 bytes.
+    assert_eq!(
+        wave.map(|b| (b.offset, b.size)),
+        Some((OWN_BLOCK_OFFSET, 288))
+    );
+    let light_at = (OWN_BLOCK_OFFSET + 288).next_multiple_of(BLOCK_ALIGNMENT);
+    // The vertex stage reads only `light`, and puts it where the fragment
+    // stage does.
+    for c in [&v, &f] {
+        let light = c.blocks.iter().find(|b| b.binding == 3).unwrap();
+        assert_eq!((light.offset, light.size), (light_at, 16), "{:?}", c.stage);
+        assert_eq!(light.members[0].offset, light_at);
+    }
+    let p = Program::new(Arc::new(v), Arc::new(f)).unwrap();
+    let ranges: Vec<(u32, u32, u32, u32, u32)> = p
+        .ranges()
+        .iter()
+        .map(|r| (r.group, r.binding, r.point, r.offset, r.size))
+        .collect();
+    assert_eq!(
+        ranges,
+        [
+            (0, 0, 0, 0, 80),
+            (1, 0, 1, OWN_BLOCK_OFFSET, 288),
+            (1, 3, 2, light_at, 16),
+        ]
+    );
+    assert_eq!(p.size, light_at + 16);
+    for b in p.blocks() {
+        let r = p
+            .ranges()
+            .into_iter()
+            .find(|r| r.point == p.point(b))
+            .unwrap();
+        assert_eq!((r.group, r.binding), (b.group, b.binding));
+    }
+
+    // Distinct values stay distinct: each block reads back its own.
+    let mut buf = vec![0u8; p.size as usize];
+    write_member(&mut buf, p.member("speed").unwrap(), &[2.0]);
+    write_member(&mut buf, p.member("tint").unwrap(), &[0.25, 0.5, 0.75, 1.0]);
+    write_member(&mut buf, p.member("glow").unwrap(), &[5.0, 6.0, 7.0, 8.0]);
+    let floats = |at: u32, n: usize| -> Vec<f32> {
+        (0..n)
+            .map(|i| {
+                let o = at as usize + 4 * i;
+                f32::from_ne_bytes(buf[o..o + 4].try_into().unwrap())
+            })
+            .collect()
+    };
+    assert_eq!(floats(OWN_BLOCK_OFFSET, 1), [2.0]);
+    assert_eq!(floats(OWN_BLOCK_OFFSET + 16, 4), [0.25, 0.5, 0.75, 1.0]);
+    assert_eq!(floats(light_at, 4), [5.0, 6.0, 7.0, 8.0]);
+}
