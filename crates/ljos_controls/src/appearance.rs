@@ -353,7 +353,10 @@ const GROUNDS_KEPT: usize = 64;
 /// The palettes asked for, by seed, scheme and contrast: one is a few
 /// hundred colour conversions, and a window has few of them.
 #[derive(Default)]
-struct Grounds(RefCell<HashMap<(u64, bool, bool), (Color, Color)>>);
+struct Grounds(RefCell<HashMap<GroundKey, (Color, Color)>>);
+
+/// A palette's seed key, whether it is dark, and whether its contrast is high.
+type GroundKey = (u64, bool, bool);
 
 fn grounds(engine: &Engine, seed: SeedKey, dark: bool, high: bool) -> (Color, Color) {
     let (key, seed) = match seed {
