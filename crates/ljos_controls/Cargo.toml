@@ -13,6 +13,9 @@ build = "build.rs"
 ljos_a11y = { path = "../ljos_a11y" }
 # `Ljos.Design`, registered with the controls.
 ljos_design_qml = { path = "../ljos_design_qml" }
+# `Appearance` derives the ground and the colour on it of a subtree that
+# sets its own light, dark, accent or contrast, as `Colors` does.
+ljos_design = { path = "../ljos_design" }
 ljos_studio = { path = "../ljos_studio" }
 ljos_engine = { path = "../ljos_engine" }
 # SpinBox writes and reads its number as the locale does.
@@ -47,8 +50,6 @@ qt_types = { path = "../qt_types" }
 ljos_test = { path = "../ljos_test" }
 # Tests settle, find and click through the scene driver.
 ljos_drive = { path = "../ljos_drive" }
-# Ljós's style is held to the roles it derives in Rust.
-ljos_design = { path = "../ljos_design" }
 # An icon theme's pictures are made at the size they are asked for.
 png.workspace = true
 

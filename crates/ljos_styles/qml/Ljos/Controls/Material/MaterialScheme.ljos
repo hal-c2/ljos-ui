@@ -2,8 +2,9 @@
 // colour roles, shapes, sizes and state opacities every control of
 // Ljos.Controls.Material draws with, derived from a seed colour and a
 // light or dark theme. MaterialTheme is the application's one; an item
-// that sets `Material.dark`, `Material.seed` or a role is drawn, with what
-// is in it, by one of its own (`Material.scheme`, docs/DIALECT.md §4.16).
+// that sets a member of `Appearance` or `Material.surfaceContainer` is
+// drawn, with what is in it, by one of its own (`Material.scheme`,
+// docs/DIALECT.md §4.16).
 //
 // Sources: m3.material.io/styles/color/roles and
 // styles/color/system/how-the-system-works (a seed colour gives tonal

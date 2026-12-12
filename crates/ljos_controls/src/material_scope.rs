@@ -1,13 +1,20 @@
-//! `Material` of `Ljos.Controls.Material`: the Material 3 theme an item
-//! sets for itself and what is in it (docs/DIALECT.md §4.16).
+//! `Material` of `Ljos.Controls.Material`: Material's adapter of
+//! `Appearance` (docs/DIALECT.md §4.16, [`crate::appearance`]), and the
+//! members that are Material's alone.
 //!
-//! `Material.dark`, `Material.seed` and the roles `surface`, `onSurface`
-//! and `surfaceContainer` are given on an item, or taken from the item it
-//! is in, as a font is; what no item sets is the application's
-//! `MaterialTheme`'s. An item that sets one is drawn, with what is in it,
-//! by a `MaterialScheme` of its own, which derives its roles again from
-//! its seed and theme; `Material.scheme` is the scheme an item is drawn
-//! with, and what the style's controls read their roles from.
+//! An item that gives a member of `Appearance`, or a container's ground
+//! (`Material.surfaceContainer`), is drawn, with what is in it, by a
+//! `MaterialScheme` of its own: its seed is the accent, its theme light or
+//! dark as the appearance is, and the ground and the colour on it laid
+//! over what it derives where an item gives them. What no item gives is
+//! the application's `MaterialTheme`'s. `Material.scheme` is the scheme an
+//! item is drawn with, and what the style's controls read their roles
+//! from.
+//!
+//! `Material.dark`, `.seed`, `.surface` and `.onSurface` are Appearance's
+//! `dark`, `accent`, `surface` and `onSurface` for a release: given, they
+//! are read as those; not given, they read as the scheme the item is
+//! drawn with. `elevation` is an item's own.
 //!
 //! The walk up is the compat style's ([`crate::style`]): the same items
 //! above an item, the same note of the items it went past bare.
@@ -19,6 +26,7 @@ use ljos_engine::{
     Provenance, RestoreMode, Value, Version,
 };
 
+use crate::appearance::{self, given};
 use crate::style::{above, given_where_passed, passed_bare, read_style_epoch};
 
 /// The module's name, as a file imports it.
@@ -39,12 +47,12 @@ pub struct MaterialScopeType {}
 
 /// What `Material.` attaches to an object of Ljós's Material API.
 ///
-/// `dark` and `seed` are the scheme's inputs, and `surface`, `onSurface`
-/// and `surfaceContainer` the roles an item may set over what the scheme
-/// derives: the ground, the content on it and a container's ground, the
-/// roles Qt's `Material.background`, `foreground` and `primary` are
-/// (`QtQuick/Controls/Material/impl/README.md`). Each reads what it is
-/// where it is not set. `scheme` is the scheme the item is drawn with.
+/// `surfaceContainer` is a container's ground an item may set over what
+/// the scheme derives, the role Qt's `Material.primary` is
+/// (`QtQuick/Controls/Material/impl/README.md`); it reads what it is where
+/// it is not set. `dark`, `seed`, `surface` and `onSurface` are
+/// Appearance's for a release. `scheme` is the scheme the item is drawn
+/// with.
 #[derive(Debug, Default, LjosObject)]
 #[ljos(name = "MaterialScope")]
 pub struct MaterialScope {
@@ -58,6 +66,10 @@ pub struct MaterialScope {
     pub on_surface: Color,
     #[ljos(notify)]
     pub surface_container: Color,
+    /// How high the item stands, in dp: the shadow Material draws under
+    /// it. An item's own, as Qt's `Material.elevation` is.
+    #[ljos(notify)]
+    pub elevation: i32,
     #[ljos(readonly, notify, object = "MaterialScheme")]
     pub scheme: Option<ObjectId>,
 
@@ -76,7 +88,8 @@ const ROLES: [(PropIndex, &str); 3] = [
     (MaterialScope::SURFACE_CONTAINER.index, "surfaceContainer"),
 ];
 
-/// What an author may give an attached object.
+/// What an author may give an attached object that its item's scope
+/// reads.
 const GIVEN: [PropIndex; 5] = [
     MaterialScope::DARK.index,
     MaterialScope::SEED.index,
@@ -87,13 +100,6 @@ const GIVEN: [PropIndex; 5] = [
 
 fn attacher() -> MetaRef {
     MetaRef::Static(MaterialScopeType::static_meta())
-}
-
-fn given(engine: &Engine, att: ObjectId, prop: PropIndex) -> bool {
-    matches!(
-        engine.provenance_tracked(att, prop),
-        Some(Provenance::Assigned | Provenance::Bound)
-    )
 }
 
 fn color(v: &Value) -> Option<Color> {
@@ -129,86 +135,87 @@ fn set_named(engine: &Engine, obj: ObjectId, name: &str, v: Value) {
     }
 }
 
-/// What is above `att`'s item: the scheme of the nearest item that sets
-/// a value, and the roles items above set, nearest first. A walk for an
-/// item that sets nothing stops at that scheme; one for an item that
-/// sets a value goes on for the roles it does not set.
-fn above_att(engine: &Engine, att: ObjectId, own_roles: [bool; 3], scope: bool) -> Above {
+/// Whether `item` is drawn by a scheme of its own: it gives a member of
+/// `Appearance` (or one of Material's aliases of them), or a container's
+/// ground. A walk notes the items it passes bare, so that a value given
+/// there later makes it look again.
+fn is_scope(engine: &Engine, item: ObjectId) -> bool {
+    if appearance::sets_any_noting(engine, item) {
+        return true;
+    }
+    match engine.existing_attached_object(item, &attacher()) {
+        None => {
+            passed_bare::<MaterialScope>(engine, item);
+            false
+        }
+        Some(a) => given(engine, a, MaterialScope::SURFACE_CONTAINER.index),
+    }
+}
+
+/// The container's ground the nearest item from `item` up gives.
+fn container_given(engine: &Engine, item: ObjectId) -> Option<Color> {
     let meta = attacher();
-    let mut found = Above::default();
-    let mut cur = engine.owner(att).and_then(|o| above(engine, o));
+    let mut cur = Some(item);
     for _ in 0..crate::util::DEPTH {
-        let Some(p) = cur.filter(|p| engine.is_alive(*p)) else {
-            break;
-        };
+        let p = cur.filter(|p| engine.is_alive(*p))?;
         match engine.existing_attached_object(p, &meta) {
             None => passed_bare::<MaterialScope>(engine, p),
-            Some(a) if GIVEN.iter().any(|g| given(engine, a, *g)) => {
-                if found.scheme.is_none()
-                    && let Value::Object(s) = engine.read(a, MaterialScope::SCHEME.index)
-                    && engine.is_alive(s)
-                {
-                    found.scheme = Some(s);
-                    if !scope {
-                        break;
-                    }
-                }
-                for (i, (prop, _)) in ROLES.iter().enumerate() {
-                    if !own_roles[i] && found.roles[i].is_none() && given(engine, a, *prop) {
-                        found.roles[i] = color(&engine.read(a, *prop));
-                    }
-                }
-                let open = (0..3).any(|i| !own_roles[i] && found.roles[i].is_none());
-                if found.scheme.is_some() && !open {
-                    break;
-                }
+            Some(a) if given(engine, a, MaterialScope::SURFACE_CONTAINER.index) => {
+                return color(&engine.read(a, MaterialScope::SURFACE_CONTAINER.index));
             }
             Some(_) => {}
         }
         cur = above(engine, p);
     }
-    found
+    None
 }
 
-#[derive(Default)]
-struct Above {
-    scheme: Option<ObjectId>,
-    roles: [Option<Color>; 3],
+/// The scheme of the nearest scope above `item`: its own Material
+/// attached object's, made if the item gives only `Appearance`.
+fn scope_scheme_above(engine: &Engine, item: ObjectId) -> Option<ObjectId> {
+    let mut cur = above(engine, item);
+    for _ in 0..crate::util::DEPTH {
+        let p = cur.filter(|p| engine.is_alive(*p))?;
+        if is_scope(engine, p) {
+            let a = match engine.existing_attached_object(p, &attacher()) {
+                Some(a) => a,
+                None => engine
+                    .untrack(|| engine.attached_object(p, &attacher()))
+                    .ok()?,
+            };
+            return match engine.read(a, MaterialScope::SCHEME.index) {
+                Value::Object(s) if engine.is_alive(s) => Some(s),
+                _ => None,
+            };
+        }
+        cur = above(engine, p);
+    }
+    None
 }
 
 fn sync(engine: &Engine, att: ObjectId) {
     read_style_epoch::<MaterialScope>(engine);
-    let own_dark = given(engine, att, MaterialScope::DARK.index);
-    let own_seed = given(engine, att, MaterialScope::SEED.index);
-    let own_roles = ROLES.map(|(prop, _)| given(engine, att, prop));
-    let scope = own_dark || own_seed || own_roles.iter().any(|r| *r);
-    let found = above_att(engine, att, own_roles, scope);
-    let Some(base) = found.scheme.or_else(|| theme(engine)) else {
+    let Some(item) = engine.owner(att) else {
         return;
     };
-
-    let scheme = if scope {
+    let Some(theme) = theme(engine) else {
+        return;
+    };
+    let scheme = if is_scope(engine, item) {
         let Some(s) = own_scheme(engine, att) else {
             return;
         };
-        let dark = if own_dark {
-            engine.read(att, MaterialScope::DARK.index)
-        } else {
-            read_named(engine, base, "dark")
-        };
-        let seed = if own_seed {
-            engine.read(att, MaterialScope::SEED.index)
-        } else {
-            read_named(engine, base, "seed")
-        };
-        let dense = read_named(engine, base, "dense");
-        let roles: [Option<Color>; 3] = std::array::from_fn(|i| {
-            if own_roles[i] {
-                color(&engine.read(att, ROLES[i].0))
-            } else {
-                found.roles[i]
-            }
-        });
+        // What no item gives is the window scheme's, which follows
+        // `Colors` unless the app sets it.
+        let g = appearance::resolve_given(engine, item);
+        let dark = g
+            .dark
+            .map_or_else(|| read_named(engine, theme, "dark"), Value::Bool);
+        let seed = g
+            .accent
+            .map_or_else(|| read_named(engine, theme, "seed"), Value::Color);
+        let dense = read_named(engine, theme, "dense");
+        let roles = [g.surface, g.on_surface, container_given(engine, item)];
         engine.untrack(|| {
             set_named(engine, s, "dark", dark);
             set_named(engine, s, "seed", seed);
@@ -217,7 +224,7 @@ fn sync(engine: &Engine, att: ObjectId) {
         });
         s
     } else {
-        base
+        scope_scheme_above(engine, item).unwrap_or(theme)
     };
     let _ = crate::util::set_derived(
         engine,
@@ -227,18 +234,16 @@ fn sync(engine: &Engine, att: ObjectId) {
     );
 
     // What the item does not set reads as what it is drawn with.
-    if !own_dark {
-        let v = read_named(engine, scheme, "dark");
-        let _ = crate::util::set_derived(engine, att, MaterialScope::DARK.index, v);
-    }
-    if !own_seed {
-        let v = read_named(engine, scheme, "seed");
-        let _ = crate::util::set_derived(engine, att, MaterialScope::SEED.index, v);
-    }
-    for (i, (prop, name)) in ROLES.iter().enumerate() {
-        if !own_roles[i] {
+    for (prop, name) in [
+        (MaterialScope::DARK.index, "dark"),
+        (MaterialScope::SEED.index, "seed"),
+    ]
+    .into_iter()
+    .chain(ROLES)
+    {
+        if !given(engine, att, prop) {
             let v = read_named(engine, scheme, name);
-            let _ = crate::util::set_derived(engine, att, *prop, v);
+            let _ = crate::util::set_derived(engine, att, prop, v);
         }
     }
 }
@@ -305,6 +310,7 @@ pub fn register(engine: &Engine) {
                     Some(Provenance::Assigned | Provenance::Bound)
                 ) {
                     given_where_passed::<MaterialScope>(e, att);
+                    appearance::given_here(e, att);
                 }
             });
         }
