@@ -9,7 +9,7 @@ repository.workspace = true
 publish.workspace = true
 
 [dependencies]
-thiserror.workspace = true
+thiserror = { workspace = true, features = ["std"] }
 
 # The Secret Service on the session bus, spoken with zbus (pure Rust; the
 # version the shell already uses).

@@ -15,9 +15,9 @@ compile = ["dep:naga"]
 
 [dependencies]
 naga = { workspace = true, optional = true }
-serde.workspace = true
+serde = { workspace = true, features = ["std"] }
 serde_json.workspace = true
-thiserror.workspace = true
+thiserror = { workspace = true, features = ["std"] }
 
 [dev-dependencies]
 ljos_shader = { path = ".", features = ["compile"] }

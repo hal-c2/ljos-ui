@@ -10,9 +10,9 @@ publish.workspace = true
 
 [dependencies]
 ljos = { path = "../../crates/ljos" }
-serde.workspace = true
+serde = { workspace = true, features = ["std"] }
 serde_json.workspace = true
-thiserror.workspace = true
+thiserror = { workspace = true, features = ["std"] }
 
 [dev-dependencies]
 ljos_compiler = { path = "../../crates/ljos_compiler" }

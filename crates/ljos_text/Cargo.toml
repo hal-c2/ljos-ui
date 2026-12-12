@@ -46,7 +46,7 @@ pulldown-cmark = { version = "0.13.4", default-features = false, optional = true
 rustc-hash.workspace = true
 # Character maps, read for the blocks a font has characters in.
 skrifa.workspace = true
-thiserror.workspace = true
+thiserror = { workspace = true, features = ["std"] }
 # WOFF2 and WOFF fonts, unpacked before they are registered (`woff`).
 wuff = { workspace = true, optional = true }
 # Grapheme clusters for cursor movement.

@@ -23,7 +23,7 @@ ljos_child = { path = "../ljos_child" }
 qt_types = { path = "../qt_types" }
 regex.workspace = true
 serde_json.workspace = true
-thiserror.workspace = true
+thiserror = { workspace = true, features = ["std"] }
 
 [lints]
 workspace = true

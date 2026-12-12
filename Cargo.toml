@@ -50,7 +50,9 @@ rustc-hash = "2.1.3"
 # with an SPIR-V or WGSL front end.
 naga = { version = "30.0.1", default-features = false, features = ["glsl-in", "glsl-out", "wgsl-in"] }
 sha1_smol = "1.0.1"
-slotmap = "1.1.1"
+# No std unless a crate asks for it (features = ["std"]): ljos_reactive builds
+# for a target with no standard library (mise run check:nostd).
+slotmap = { version = "1.1.1", default-features = false }
 # QtQuick3D.Physics, only through ljos_physics.
 rapier3d = "=0.36.1"
 smallvec = { version = "1.16", features = ["union"] }
@@ -60,7 +62,8 @@ bitflags = "2.13"
 # reach it by path; `rquickjs` re-exports nothing else that is used.
 rquickjs = { package = "ljos_rquickjs_core", version = "0.14.0", path = "vendor/rquickjs-core", default-features = false }
 salsa = "0.28.5"
-postcard = { version = "1.1", features = ["alloc"] }
+# Without heapless, which only its fixed-size buffers use; ljos_ir writes to a Vec.
+postcard = { version = "1.1", default-features = false, features = ["alloc"] }
 
 # Rendering, host and accessibility
 # Without egui's own fonts (1.4 MB of Ubuntu Light, Hack and two emoji
@@ -291,16 +294,18 @@ proc-macro-crate = "3.5.0"
 
 # Common
 arcstr = "1.2.0"
-serde = { version = "1.0", features = ["derive"] }
+# serde, thiserror and blake3 leave std to the crate (features = ["std"]), so
+# ljos_ir builds without it (mise run check:nostd).
+serde = { version = "1.0", default-features = false, features = ["derive"] }
 serde_json = "1.0"
-thiserror = "2.0"
+thiserror = { version = "2.0", default-features = false }
 wasm-bindgen = "=0.2.129"
 js-sys = "=0.3.106"
 anyhow = "1.0"
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 clap = { version = "4.6", features = ["derive"] }
-blake3 = "1.8"
+blake3 = { version = "1.8", default-features = false }
 miniz_oxide = "0.8.9"
 png = "0.18"
 # glTF 2.0 for QtQuick3D's RuntimeLoader: the document model and its

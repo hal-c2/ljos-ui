@@ -34,9 +34,9 @@ bitflags.workspace = true
 png.workspace = true
 # Maps keyed by ids looked up many times a frame: no SipHash.
 rustc-hash.workspace = true
-slotmap.workspace = true
+slotmap = { workspace = true, features = ["std"] }
 smallvec.workspace = true
-thiserror.workspace = true
+thiserror = { workspace = true, features = ["std"] }
 tracing.workspace = true
 vello_cpu.workspace = true
 skrifa.workspace = true

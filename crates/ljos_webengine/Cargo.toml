@@ -32,7 +32,7 @@ ljos_platform = { path = "../ljos_platform" }
 ljos_quick = { path = "../ljos_quick" }
 ljos_render = { path = "../ljos_render", default-features = false }
 serde_json.workspace = true
-thiserror.workspace = true
+thiserror = { workspace = true, features = ["std"] }
 cef = { workspace = true, optional = true }
 getrandom = { workspace = true, optional = true }
 sha1_smol = { workspace = true, optional = true }

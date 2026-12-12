@@ -51,7 +51,7 @@ egui-wgpu = { version = "0.37.0", features = ["winit", "wayland", "x11"] }
 softbuffer = { workspace = true, features = ["wayland", "wayland-dlopen", "x11", "x11-dlopen"] }
 # Surface creation is asynchronous in wgpu and immediate on the desktop.
 pollster = "1.0.1"
-thiserror.workspace = true
+thiserror = { workspace = true, features = ["std"] }
 # Only with `eframe`: for a host that has an eframe application of its own
 # and shows a `ShellApp` in it.
 eframe = { workspace = true, optional = true }
