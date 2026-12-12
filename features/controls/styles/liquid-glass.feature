@@ -686,6 +686,35 @@ Feature: Liquid Glass in the macOS and iOS styles
         | #6666cc | true  | LiquidGlass.clearLook  | 0.34  | 0.25  | 0.581 | #6868d4 |
         | #808080 | true  | LiquidGlass.tintedLook | 0.151 | 0.603 | 0.581 | #4c4c4c |
 
+    Scenario Outline: Large light Clear glass sets its knee a little higher
+      # Apple's light Clear glass reads 187.1 over the stripes (200 x 150)
+      # and 188 as a sheet panel (160 x 180), where a knee at 0.539 read
+      # 186.3 and 186.2 (Mac round 10, #1146). Large light Clear glass
+      # takes its knee to 0.547: what is past the knee is lifted by 0.008 x
+      # (1 - 0.534), and what is below it, a black, stays (the edge scene's
+      # black beside its white band read 0.63 both ways). Toward Tinted it
+      # returns along the slope's curve to 0.61; a 140 x 100 glass takes
+      # 0.528 of the way to large, and a control's glass none of it.
+      Given the QML:
+        """qml
+        import QtQuick
+        import Ljos.Controls.LiquidGlass
+        Item {
+          objectName: "probe"
+          property real knee: LiquidGlass.materialFor(<width>, <height>, <dark>, <tint>).toneKnee
+        }
+        """
+      Then the property "knee" of "probe" is within 0.001 of <knee>
+
+      Examples:
+        | width | height | dark  | tint | knee  |
+        | 200   | 150    | false | 0    | 0.547 |
+        | 160   | 180    | false | 0    | 0.547 |
+        | 140   | 100    | false | 0    | 0.543 |
+        | 168   | 44     | false | 0    | 0.539 |
+        | 200   | 150    | false | 1    | 0.61  |
+        | 200   | 150    | true  | 0    | 0.581 |
+
     Scenario Outline: The material follows the glass's shorter side
       # Small material up to a shorter side of 44 (a 168 x 44 bar measures
       # as a 64 x 24 pill), large from 150, a line between: Apple's
