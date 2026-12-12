@@ -43,6 +43,7 @@ mod inherit;
 mod label;
 pub mod ljos;
 pub mod ljos_style;
+mod looks;
 pub mod material_scope;
 mod menu;
 mod menu_bar;
@@ -374,6 +375,8 @@ fn register_styles(
         basic,
         built,
     );
+    // Qt's Universal and Fusion looks in Ljós's API.
+    looks::register(engine, &styles, built);
     // The parts a style draws with, for controls that customise it.
     for (uri, directory) in [
         ("QtQuick.Controls.Basic.impl", BASIC),
