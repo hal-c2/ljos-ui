@@ -33,7 +33,7 @@ One directory per language or toolkit area, not per surface. Surfaces are tags.
 | `hot-reload/`, `network/`, `mobile/` | dev loop, network, phones |
 | `runtime/` | faults (a script's exception, a panic in a native type, a script that is interrupted), `ErrorBoundary` and `Loader` as the boundaries that contain them, `Component.incubateObject` |
 | `tooling/` | MCP servers (`tooling/mcp/`), CLI |
-| `quick3d/` | `QtQuick3D`: `View3D` and the scene in it (nodes, models, cameras, lights, materials, the scene environment), how it is drawn among other items, and that a still scene costs nothing |
+| `quick3d/` | `QtQuick3D`, `Ljos.Scene3D` in Ljós's API: `View3D` and the scene in it (nodes, models, cameras, lights, materials, the scene environment), how it is drawn among other items, and that a still scene costs nothing |
 | `blocks/` | the module `Ljos.Blocks`: a `Slot` and the `Contribution`s it shows, and a `ShellLoader` that falls back when a shell does not work |
 | `design/` | the module `Ljos.Design`: its colours, motion, spacing and type, and the transitions and behaviours made of them |
 | `examples/` | the applications of `examples/`, loaded as they ship and driven by their controls |
