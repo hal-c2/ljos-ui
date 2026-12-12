@@ -207,6 +207,98 @@ Feature: GridLayout lowers to Grid, and StackLayout to Pages
         | b    | 0 | 15 |
         | c    | 0 | 30 |
 
+    # qml6: with no child to fill them, a GridLayout larger than its children widens every column
+    # and row by the size it asks for, 30:40:30 across, and centres a child in its row.
+    @qt-parity
+    Scenario Outline: A GridLayout larger than its children spreads the room over its cells
+      Given the QML:
+        """qml
+        import QtQuick
+        import QtQuick.Layouts
+        GridLayout {
+          objectName: "grid"
+          width: 300; height: 120
+          columns: 3
+          rowSpacing: 2; columnSpacing: 5
+          Rectangle { objectName: "a"; width: 40; height: 10; Layout.row: 1; Layout.column: 1 }
+          Rectangle { objectName: "b"; width: 20; height: 20 }
+          Rectangle { objectName: "c"; width: 30; height: 12 }
+          Rectangle { objectName: "d"; width: 10; height: 8; Layout.column: 2 }
+          Rectangle { objectName: "e"; width: 20; height: 30; Layout.rowSpan: 2 }
+          Rectangle { objectName: "f"; width: 30; height: 6 }
+        }
+        """
+      When 100 milliseconds pass
+      Then the property "x" of "<item>" is <x>
+      And the property "y" of "<item>" is <y>
+      And the property "width" of "<item>" is <width>
+      And the property "height" of "<item>" is <height>
+      And the property "implicitWidth" of "grid" is 110
+      And the property "implicitHeight" of "grid" is 62
+
+      Examples:
+        | item | x   | y  | width | height |
+        | a    | 92  | 37 | 40    | 10     |
+        | b    | 213 | 32 | 20    | 20     |
+        | c    | 0   | 69 | 30    | 12     |
+        | d    | 213 | 8  | 10    | 8      |
+        | e    | 92  | 76 | 20    | 30     |
+        | f    | 213 | 72 | 30    | 6      |
+
+    @ljos-only
+    Scenario Outline: A Ljós Grid told to spread shares the room as Qt's GridLayout does
+      Given the QML:
+        """ljos
+        import Ljos.Ui
+        import Ljos.Layout
+        Grid { spread: true;
+          objectName: "grid"
+          width: 300; height: 120
+          columns: 3
+          rowSpacing: 2; columnSpacing: 5
+          Rectangle { Layout.alignment: Align.VCenter; objectName: "a"; width: 40; height: 10; Layout.row: 1; Layout.column: 1 }
+          Rectangle { Layout.alignment: Align.VCenter; objectName: "b"; width: 20; height: 20 }
+          Rectangle { Layout.alignment: Align.VCenter; objectName: "c"; width: 30; height: 12 }
+          Rectangle { Layout.alignment: Align.VCenter; objectName: "d"; width: 10; height: 8; Layout.column: 2 }
+          Rectangle { Layout.alignment: Align.VCenter; objectName: "e"; width: 20; height: 30; Layout.rowSpan: 2 }
+          Rectangle { Layout.alignment: Align.VCenter; objectName: "f"; width: 30; height: 6 }
+        }
+        """
+      When 100 milliseconds pass
+      Then the property "x" of "<item>" is <x>
+      And the property "y" of "<item>" is <y>
+      And the property "width" of "<item>" is <width>
+      And the property "height" of "<item>" is <height>
+      And the property "implicitWidth" of "grid" is 110
+      And the property "implicitHeight" of "grid" is 62
+
+      Examples:
+        | item | x   | y  | width | height |
+        | a    | 92  | 37 | 40    | 10     |
+        | b    | 213 | 32 | 20    | 20     |
+        | c    | 0   | 69 | 30    | 12     |
+        | d    | 213 | 8  | 10    | 8      |
+        | e    | 92  | 76 | 20    | 30     |
+        | f    | 213 | 72 | 30    | 6      |
+
+    # Without `spread`, a Grid keeps its children at its start, as a positioner does.
+    @ljos-only
+    Scenario: A Ljós Grid not told to spread leaves the room at the end
+      Given the QML:
+        """ljos
+        import Ljos.Ui
+        import Ljos.Layout
+        Grid {
+          width: 300; height: 120
+          columns: 2
+          Rectangle { objectName: "a"; implicitWidth: 30; implicitHeight: 10; Layout.preferredWidth: 30 }
+          Rectangle { objectName: "b"; implicitWidth: 40; implicitHeight: 10; Layout.preferredWidth: 40 }
+        }
+        """
+      When 100 milliseconds pass
+      Then the property "x" of "b" is 30
+      And the property "width" of "a" is 30
+
   Rule: Pages shows one child at a time, as StackLayout does
 
     # qml6: the hidden child keeps its implicit size; the shown one fills the layout.
@@ -394,6 +486,56 @@ Feature: GridLayout lowers to Grid, and StackLayout to Pages
       When the author runs "ljos render . --out kept.png --settle 0 --compat keep"
       And the author runs "ljos render . --out lowered.png --settle 0 --compat lower"
       Then the pictures "kept.png" and "lowered.png" have the same pixels
+
+    # A GridLayout at the root of its file is sized by whatever uses it; Qt's spreads room no child
+    # fills, which Ljós's Grid does once told to `spread`, so the file is lowered with it written.
+    @ljos-only @headless
+    Scenario: A GridLayout with room no child fills is lowered to a Grid that spreads it
+      Given the file "Main.qml":
+        """qml
+        import QtQuick
+        import QtQuick.Layouts
+        Rectangle {
+          width: 300; height: 120; color: "white"
+          GridLayout {
+            anchors.fill: parent
+            columns: 3
+            rowSpacing: 2; columnSpacing: 5
+            Rectangle { width: 40; height: 10; color: "#c03030"; Layout.row: 1; Layout.column: 1 }
+            Rectangle { width: 20; height: 20; color: "#30a050" }
+            Rectangle { width: 30; height: 12; color: "#3030c0" }
+            Rectangle { width: 10; height: 8; color: "#c0c030"; Layout.column: 2 }
+            Rectangle { width: 20; height: 30; color: "#30c0c0"; Layout.rowSpan: 2 }
+            Rectangle { width: 30; height: 6; color: "#c030c0" }
+          }
+        }
+        """
+      When the author runs "ljos migrate ."
+      Then the command's output mentions "1 files, 1 lowered, 0 kept"
+      When the author runs "ljos render . --out kept.png --settle 0 --compat keep"
+      And the author runs "ljos render . --out lowered.png --settle 0 --compat lower"
+      Then the pictures "kept.png" and "lowered.png" have the same pixels
+      When the author runs "ljos migrate . --write"
+      Then the file "Main.ljos" is:
+        """ljos
+        import Ljos.Ui
+        import Ljos.Layout
+        Rectangle {
+          width: 300; height: 120; color: "white"
+          Grid {
+            spread: true
+            anchors.fill: parent
+            columns: 3
+            rowSpacing: 2; columnSpacing: 5
+            Rectangle { Layout.alignment: Align.VCenter; width: 40; height: 10; color: "#c03030"; Layout.row: 1; Layout.column: 1 }
+            Rectangle { Layout.alignment: Align.VCenter; width: 20; height: 20; color: "#30a050" }
+            Rectangle { Layout.alignment: Align.VCenter; width: 30; height: 12; color: "#3030c0" }
+            Rectangle { Layout.alignment: Align.VCenter; width: 10; height: 8; color: "#c0c030"; Layout.column: 2 }
+            Rectangle { Layout.alignment: Align.VCenter; width: 20; height: 30; color: "#30c0c0"; Layout.rowSpan: 2 }
+            Rectangle { Layout.alignment: Align.VCenter; width: 30; height: 6; color: "#c030c0" }
+          }
+        }
+        """
 
     @ljos-only @headless
     Scenario: A StackLayout whose attached properties a child reads is kept
