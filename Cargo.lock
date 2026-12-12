@@ -4648,6 +4648,7 @@ dependencies = [
  "ljos_ir",
  "ljos_oxc_parser",
  "ljos_route",
+ "ljos_shader",
  "ljos_syntax",
  "miniz_oxide 0.8.9",
  "oxc_allocator",
