@@ -302,6 +302,13 @@ The phase-1 slice (`crates/ljos_quick/src/ljos_ui.rs`):
   as they are;
 - `Repeater` and `ListView` with its attached `ListView.*`, exported as
   they are (§4.8);
+- a shader file as a type (#1259): `import "ripple.wgsl" as Ripple` makes
+  `Ripple { }` a `ShaderItem` whose properties are the shader's uniforms,
+  typed (`f32` a `real`, `vec4f` a `color` where its name ends in `Color` or
+  it says `// @ljos color`, a texture an `Item`), with `state`, `grid`,
+  `blending` and `cullMode`; and `Capture`, the picture of an item a shader
+  reads. Qt's `ShaderEffect`, `ShaderEffectSource` and `GridMesh` stay
+  `QtQuick`'s;
 - Qt's shapes, exported as they are (§4.14): `Shape`, `ShapePath`, the
   elements of a `Path` (`PathSvg`, `PathLine` and the rest), and the
   gradients that fill a path (`LinearGradient`, `RadialGradient`,
@@ -312,8 +319,7 @@ The phase-1 slice (`crates/ljos_quick/src/ljos_ui.rs`):
   exported as it is: `Image`, `Flickable`, `Window` and `Screen` (with
   `Screen.points`, §4.3), `TextInput` and its validators, `TextEdit`,
   `TextMetrics`, `FontMetrics`, `Shortcut`, `DropArea`, `FrameAnimation`,
-  `RectangularShadow`, `MultiEffect`, `ShaderEffect` with its
-  `ShaderEffectSource` and `GridMesh`, the enum `MotionPreference`, and the
+  `RectangularShadow`, `MultiEffect`, the enum `MotionPreference`, and the
   attached `Keys` (with its `KeyEvent`), `Accessible`, `LayoutMirroring`
   and `ViewTransition`, which tells a `Transition` of a view or an
   arrangement the child it moves. DECISION: a `Window`
@@ -1880,7 +1886,7 @@ renames are theirs: they follow when those types are in `Ljos.Ui`.
 | `Qt.labs.platform`, `StandardPaths` | `Ljos.Platform` | mechanical |
 | `WorkerScript` | `Worker` (`Ljos.Core`, §4.28) | DECISION: kept as Qt's type, which a `.qml` file goes on using; a `.ljos` file writes `Worker`, whose module is typed. Not mechanical: a `.mjs` worker answers through `WorkerScript.sendMessage` and the module through what `onMessage` returns, so the port is by hand |
 | `Canvas`, `Shape` | the same | none; `QtQuick.Shapes` import lowered (§4.2) |
-| `ShaderEffect`, `ShaderEffectSource`, `GridMesh` | the same | none; a shader's uniforms stay its properties, and `status` (`ShaderEffect.Compiled`, `ShaderEffect.Error`) with `log` is what a file reads to show something else where the shader did not compile |
+| `ShaderEffect`, `ShaderEffectSource`, `GridMesh` | a shader file as a type (`import "ripple.wgsl" as Ripple`, then `Ripple { }`, a `ShaderItem`), `Capture`, `grid: size(…)` | DECISION: kept for now; the lowering is #1259's. A shader file's uniforms are its typed properties, a texture is a property any item is given to, and `state` (`{status: "compiling"}`, `{status: "ready"}`, `{status: "failed", log}`) is what a file reads to show something else where the shader did not compile. WGSL first, GLSL 440 as Qt writes it |
 | `QtQuick.Controls.Basic` | `Ljos.Controls.Basic` | mechanical, for the controls the module has (§4.16) |
 | `QtQuick.Controls` | `Ljos.Controls.Basic`; `Ljos.Controls` by hand | mechanical to `Ljos.Controls.Basic` where the program starts with Basic, so the look stays; kept with another style. A port by hand (docs, examples) takes `Ljos.Controls`, which has every control Basic has (§4.16) |
 | `QtQuick.Controls.Material` | `Ljos.Controls.Material` | mechanical, the import by its name; a highlighted `Button` is a `primary` one. Kept under a name (`as M`) |
