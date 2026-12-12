@@ -21,7 +21,7 @@ use ljos_controls::style_kit::{
     self, BASIC, DRAWN, LJOS_DIRECTORY, LOOKLESS, STYLES_URL_PREFIX, StyleLibrary, TEMPLATES,
 };
 use ljos_engine::{Engine, LjosType, MetaRef, Version};
-use ljos_platform::{FileDialog, FolderDialog};
+use ljos_platform::{ColorDialog, FileDialog, FolderDialog, FontDialog, MessageDialog};
 
 pub mod manifest;
 pub mod registration;
@@ -196,7 +196,13 @@ fn register_dialect(
     for meta in TEMPLATES {
         engine.register_type(uri, version, MetaRef::Static(meta()));
     }
-    for meta in [FileDialog::static_meta(), FolderDialog::static_meta()] {
+    for meta in [
+        FileDialog::static_meta(),
+        FolderDialog::static_meta(),
+        ColorDialog::static_meta(),
+        FontDialog::static_meta(),
+        MessageDialog::static_meta(),
+    ] {
         engine.register_type(uri, version, MetaRef::Static(meta));
     }
     let own = names

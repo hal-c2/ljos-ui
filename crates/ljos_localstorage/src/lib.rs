@@ -49,9 +49,12 @@ use ljos_platform::{Location, Platform};
 use rusqlite::Connection;
 use rusqlite::types::ValueRef;
 
-/// Registers `LocalStorage` (`QtQuick.LocalStorage`) on `engine`.
+/// Registers `LocalStorage` (`QtQuick.LocalStorage`) on `engine`, and in
+/// `Ljos.LocalStorage` (docs/DIALECT.md §4.1): one object, whichever module
+/// a file names it through.
 pub fn register(engine: &Engine) {
     engine.register_singleton::<LocalStorage>(MODULE, Version::new(2, 0));
+    engine.register_singleton::<LocalStorage>("Ljos.LocalStorage", Version::new(1, 0));
 }
 
 /// Where the databases of an engine are kept.
