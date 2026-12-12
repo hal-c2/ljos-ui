@@ -1,14 +1,16 @@
 //! A shader effect's program drawn on egui-wgpu's device, in egui's own
 //! pass, over what egui drew under it: a WGSL file with its own group, a
-//! Qt GLSL pair, a texture, culling, and a program wgpu refuses.
+//! Qt GLSL pair, a texture, culling, and a program wgpu refuses; and a
+//! frame's primitives as `paint_shaders` turns them into draws.
 
 use std::ops::Deref;
 use std::sync::{Arc, MutexGuard};
 
+use egui::epaint::{ClippedPrimitive, Primitive};
 use egui_kittest::Harness;
 use egui_kittest::wgpu::{WgpuTestRenderer, create_render_state, default_wgpu_setup};
 use egui_wgpu::wgpu;
-use ljos_egui::shader_wgpu::{ShaderResources, ShaderWgpuPaint};
+use ljos_egui::shader_wgpu::{ShaderResources, ShaderWgpuPaint, paint_shaders};
 use ljos_render::b0::ShaderPaint;
 use ljos_render::kurbo::{Affine, Rect};
 use ljos_render::{Cull, ShaderOp, ShaderTexture};
@@ -160,6 +162,146 @@ fn draw(
     }
 }
 
+/// Two pixels, green then blue.
+fn green_blue(state: &egui_wgpu::RenderState) -> wgpu::Texture {
+    let size = wgpu::Extent3d {
+        width: 2,
+        height: 1,
+        depth_or_array_layers: 1,
+    };
+    let texture = state.device.create_texture(&wgpu::TextureDescriptor {
+        label: Some("two pixels"),
+        size,
+        mip_level_count: 1,
+        sample_count: 1,
+        dimension: wgpu::TextureDimension::D2,
+        format: wgpu::TextureFormat::Rgba8Unorm,
+        usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+        view_formats: &[],
+    });
+    state.queue.write_texture(
+        texture.as_image_copy(),
+        &[0, 255, 0, 255, 0, 0, 255, 255],
+        wgpu::TexelCopyBufferLayout {
+            offset: 0,
+            bytes_per_row: Some(8),
+            rows_per_image: None,
+        },
+        size,
+    );
+    texture
+}
+
+/// The default program, which samples `source`.
+fn source_program() -> Arc<Program> {
+    Arc::new(
+        Program::new(
+            ljos_shader::default_vertex(),
+            ljos_shader::default_fragment(),
+        )
+        .unwrap(),
+    )
+}
+
+/// Draws a frame's primitives as the shell does: `paint_shaders` first,
+/// then egui's renderer, over red.
+fn render_frame(state: &egui_wgpu::RenderState, primitives: &[ClippedPrimitive]) -> Picture {
+    let primitives = paint_shaders(state, primitives).unwrap_or_else(|| primitives.to_vec());
+    let (device, queue) = (&state.device, &state.queue);
+    let (width, height) = (SIZE.x as u32, SIZE.y as u32);
+    let screen = egui_wgpu::ScreenDescriptor {
+        size_in_pixels: [width, height],
+        pixels_per_point: 1.0,
+    };
+    let target = device.create_texture(&wgpu::TextureDescriptor {
+        label: Some("frame"),
+        size: wgpu::Extent3d {
+            width,
+            height,
+            depth_or_array_layers: 1,
+        },
+        mip_level_count: 1,
+        sample_count: 1,
+        dimension: wgpu::TextureDimension::D2,
+        format: state.target_format,
+        usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
+        view_formats: &[],
+    });
+    let view = target.create_view(&wgpu::TextureViewDescriptor::default());
+    let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor::default());
+    let mut renderer = state.renderer.write();
+    let user = renderer.update_buffers(device, queue, &mut encoder, &primitives, &screen);
+    {
+        let red = |c: u8| f64::from(c) / 255.0;
+        let mut pass = encoder
+            .begin_render_pass(&wgpu::RenderPassDescriptor {
+                label: Some("frame"),
+                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                    view: &view,
+                    resolve_target: None,
+                    ops: wgpu::Operations {
+                        load: wgpu::LoadOp::Clear(wgpu::Color {
+                            r: red(RED[0]),
+                            g: red(RED[1]),
+                            b: red(RED[2]),
+                            a: red(RED[3]),
+                        }),
+                        store: wgpu::StoreOp::Store,
+                    },
+                    depth_slice: None,
+                })],
+                ..Default::default()
+            })
+            .forget_lifetime();
+        renderer.render(&mut pass, &primitives, &screen);
+    }
+    drop(renderer);
+    // Rows of a copy are 256-byte aligned.
+    let row = (4 * width).next_multiple_of(wgpu::COPY_BYTES_PER_ROW_ALIGNMENT);
+    let buffer = device.create_buffer(&wgpu::BufferDescriptor {
+        label: Some("frame pixels"),
+        size: u64::from(row * height),
+        usage: wgpu::BufferUsages::MAP_READ | wgpu::BufferUsages::COPY_DST,
+        mapped_at_creation: false,
+    });
+    encoder.copy_texture_to_buffer(
+        target.as_image_copy(),
+        wgpu::TexelCopyBufferInfo {
+            buffer: &buffer,
+            layout: wgpu::TexelCopyBufferLayout {
+                offset: 0,
+                bytes_per_row: Some(row),
+                rows_per_image: None,
+            },
+        },
+        target.size(),
+    );
+    queue.submit(user.into_iter().chain(std::iter::once(encoder.finish())));
+    let slice = buffer.slice(..);
+    slice.map_async(wgpu::MapMode::Read, |r| r.expect("the frame maps"));
+    device
+        .poll(wgpu::PollType::wait_indefinitely())
+        .expect("the frame is drawn");
+    let mapped = slice.get_mapped_range();
+    let raw = mapped
+        .chunks(row as usize)
+        .flat_map(|r| &r[..4 * width as usize])
+        .copied()
+        .collect();
+    Picture { width, raw }
+}
+
+/// The primitive B0's shape for `paint` tessellates to.
+fn primitive(paint: &Arc<ShaderPaint>) -> ClippedPrimitive {
+    ClippedPrimitive {
+        clip_rect: egui::Rect::from_min_size(egui::Pos2::ZERO, SIZE),
+        primitive: Primitive::Callback(egui::PaintCallback {
+            rect: effect_rect(),
+            callback: Arc::clone(paint) as Arc<dyn std::any::Any + Send + Sync>,
+        }),
+    }
+}
+
 /// What [`draw`] drew, RGBA, premultiplied.
 struct Picture {
     width: u32,
@@ -217,44 +359,117 @@ fn a_texture_is_sampled_as_its_property_asks() {
     let Some(state) = render_state() else { return };
     // Two pixels, green then blue, sampled without smoothing: the left
     // half of the effect is green and the right half blue.
-    let texture = state.device.create_texture(&wgpu::TextureDescriptor {
-        label: Some("two pixels"),
-        size: wgpu::Extent3d {
-            width: 2,
-            height: 1,
-            depth_or_array_layers: 1,
-        },
-        mip_level_count: 1,
-        sample_count: 1,
-        dimension: wgpu::TextureDimension::D2,
-        format: wgpu::TextureFormat::Rgba8Unorm,
-        usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
-        view_formats: &[],
-    });
-    state.queue.write_texture(
-        texture.as_image_copy(),
-        &[0, 255, 0, 255, 0, 0, 255, 255],
-        wgpu::TexelCopyBufferLayout {
-            offset: 0,
-            bytes_per_row: Some(8),
-            rows_per_image: None,
-        },
-        wgpu::Extent3d {
-            width: 2,
-            height: 1,
-            depth_or_array_layers: 1,
-        },
-    );
-    let program = Arc::new(
-        Program::new(
-            ljos_shader::default_vertex(),
-            ljos_shader::default_fragment(),
-        )
-        .unwrap(),
-    );
+    let program = source_program();
     assert_eq!(program.texture_names(), ["source"]);
     let op = op(program, vec![ShaderTexture::new(None, false)], Cull::None);
-    let image = draw(&state, paint(op), vec![Some(texture)]);
+    let image = draw(&state, paint(op), vec![Some(green_blue(&state))]);
+    assert_eq!(image.pixel(60, 60), [0, 255, 0, 255]);
+    assert_eq!(image.pixel(100, 60), BLUE);
+}
+
+#[test]
+fn an_effect_that_takes_over_spare_buffers_samples_as_it_asks() {
+    let Some(state) = render_state() else { return };
+    let program = source_program();
+    let texture = green_blue(&state);
+    // Smoothed and clamped, the effect's left edge is the green pixel.
+    let clamped = paint(op(
+        Arc::clone(&program),
+        vec![ShaderTexture::new(None, true)],
+        Cull::None,
+    ));
+    let image = draw(&state, Arc::clone(&clamped), vec![Some(texture.clone())]);
+    assert_eq!(image.pixel(40, 60), [0, 255, 0, 255], "clamped");
+    // A frame without it leaves its buffers spare, for the next effect
+    // of the same program.
+    assert!(paint_shaders(&state, &[]).is_none());
+    // The same picture repeated: the left edge is smoothed with the blue
+    // pixel past it.
+    let mut repeated = ShaderTexture::new(None, true);
+    repeated.wrap = [true; 2];
+    let image = draw(
+        &state,
+        paint(op(program, vec![repeated], Cull::None)),
+        vec![Some(texture)],
+    );
+    let edge = image.pixel(40, 60);
+    assert!(edge[1] < 200 && edge[2] > 100, "repeated: {edge:?}");
+}
+
+#[test]
+fn paint_shaders_draws_an_effect_with_the_pictures_egui_uploaded() {
+    let Some(state) = render_state() else { return };
+    let id = egui::TextureId::Managed(1 << 20);
+    let picture = egui::ColorImage::new(
+        [2, 1],
+        vec![egui::Color32::GREEN, egui::Color32::from_rgb(0, 0, 255)],
+    );
+    state.renderer.write().update_texture(
+        &state.device,
+        &state.queue,
+        id,
+        &egui::epaint::ImageDelta::full(picture, egui::TextureOptions::NEAREST),
+    );
+    let mut shown = paint(op(
+        source_program(),
+        vec![ShaderTexture::new(None, false)],
+        Cull::None,
+    ));
+    Arc::get_mut(&mut shown).unwrap().textures = vec![Some(id)];
+    let image = render_frame(&state, &[primitive(&shown)]);
+    assert_eq!(image.pixel(60, 60), [0, 255, 0, 255], "the left pixel");
+    assert_eq!(image.pixel(100, 60), BLUE, "the right pixel");
+    assert_eq!(image.pixel(20, 20), RED, "outside it");
+
+    // Gone from a frame, its program is kept while something holds it, and
+    // let go a frame after nothing does.
+    drop(shown);
+    assert_eq!(render_frame(&state, &[]).pixel(80, 60), RED);
+    assert!(paint_shaders(&state, &[]).is_none());
+    let renderer = state.renderer.read();
+    let r = renderer
+        .callback_resources
+        .get::<ShaderResources>()
+        .unwrap();
+    assert_eq!(r.programs(), 0);
+}
+
+/// A Qt vertex stage that samples a texture of its own, and leaves the
+/// corners where they are.
+const SAMPLING_VERTEX: &str = "#version 440
+layout(location = 0) in vec4 qt_Vertex;
+layout(location = 1) in vec2 qt_MultiTexCoord0;
+layout(location = 0) out vec2 qt_TexCoord0;
+layout(std140, binding = 0) uniform buf {
+    mat4 qt_Matrix;
+    float qt_Opacity;
+};
+layout(binding = 1) uniform sampler2D lift;
+void main() {
+    qt_TexCoord0 = qt_MultiTexCoord0;
+    float h = textureLod(lift, qt_MultiTexCoord0, 0.0).a;
+    gl_Position = qt_Matrix * (qt_Vertex + vec4(0.0, 0.0, 0.0, h * 0.0));
+}
+";
+
+#[test]
+fn two_qt_stages_sampling_different_textures_draw() {
+    let Some(state) = render_state() else { return };
+    let vertex = Arc::new(ljos_shader::compile(SAMPLING_VERTEX, Stage::Vertex).unwrap());
+    let program = Arc::new(Program::new(vertex, ljos_shader::default_fragment()).unwrap());
+    let names = program.texture_names();
+    assert_eq!(names.len(), 2, "{names:?}");
+    let textures = names
+        .iter()
+        .map(|_| ShaderTexture::new(None, false))
+        .collect();
+    let texture = green_blue(&state);
+    let op = op(program, textures, Cull::None);
+    let image = draw(
+        &state,
+        paint(op),
+        vec![Some(texture.clone()), Some(texture)],
+    );
     assert_eq!(image.pixel(60, 60), [0, 255, 0, 255]);
     assert_eq!(image.pixel(100, 60), BLUE);
 }
@@ -295,8 +510,7 @@ fn a_program_wgpu_refuses_draws_nothing() {
     let Some(state) = render_state() else { return };
     let mut broken: Compiled = (*ljos_shader::default_fragment()).clone();
     broken.wgsl = "fn fragment( {".to_owned();
-    let program =
-        Arc::new(Program::new(ljos_shader::default_vertex(), Arc::new(broken)).unwrap());
+    let program = Arc::new(Program::new(ljos_shader::default_vertex(), Arc::new(broken)).unwrap());
     let op = op(program, vec![ShaderTexture::new(None, true)], Cull::None);
     let image = draw(&state, paint(op), vec![None]);
     assert_eq!(image.pixel(80, 60), RED);
