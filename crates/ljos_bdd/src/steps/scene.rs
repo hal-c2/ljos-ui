@@ -3,8 +3,9 @@
 
 use cucumber::{then, when};
 use regex::Regex;
+use serde_json::Value;
 
-use crate::backend::{BackendError, LogEntry, LogLevel};
+use crate::backend::{Backend, BackendError, LogEntry, LogLevel};
 use crate::value;
 use crate::world::LjosWorld;
 
@@ -139,21 +140,29 @@ fn property_is(
     expected: String,
 ) -> StepResult {
     let expected = value::parse(&expected)?;
-    // A value that is not what a scenario waited for is often the end of
-    // something the scene logged on the way (a page Chromium answered, a
-    // binding that broke): the log's last lines go with the failure, so a
-    // failure seen once carries its cause and is not rerun to find it.
-    w.each(|b| {
-        let actual = b.get(&object, &property)?;
-        if value::same(&expected, &actual) {
-            return Ok(());
-        }
-        let log = b.log().unwrap_or_default();
-        Err(BackendError::Failed(format!(
-            "property {property:?} of {object:?}: expected {expected}, found {actual}{}",
-            log_tail(&log)
-        )))
-    })
+    w.each(|b| property_holds(b, &object, &property, &expected))
+}
+
+/// Whether `object`'s `property` is `expected`. A value that is not what a
+/// scenario waited for is often the end of something the scene logged on
+/// the way (a page Chromium answered, a binding that broke): the log's last
+/// lines go with the failure, so a failure seen once carries its cause and
+/// is not rerun to find it.
+fn property_holds(
+    b: &mut dyn Backend,
+    object: &str,
+    property: &str,
+    expected: &Value,
+) -> Result<(), BackendError> {
+    let actual = b.get(object, property)?;
+    if value::same(expected, &actual) {
+        return Ok(());
+    }
+    let log = b.log().unwrap_or_default();
+    Err(BackendError::Failed(format!(
+        "property {property:?} of {object:?}: expected {expected}, found {actual}{}",
+        log_tail(&log)
+    )))
 }
 
 /// How many of the log's last lines a failed property step shows.
@@ -413,13 +422,38 @@ fn method_called_often(
 
 #[cfg(test)]
 mod tests {
-    use super::{LOG_TAIL, LogEntry, LogLevel, log_tail};
+    use super::{LOG_TAIL, LogEntry, LogLevel, log_tail, property_holds};
+    use crate::backend::ljos::LjosBackend;
+    use crate::backend::{Backend, QmlFile};
 
     fn entry(n: usize) -> LogEntry {
         LogEntry {
             level: LogLevel::Info,
             message: format!("line {n}"),
         }
+    }
+
+    /// The step's own check, on a scene that logged before it was asked:
+    /// a wrong value carries the log, a right one passes.
+    #[test]
+    fn a_property_that_is_not_what_was_waited_for_fails_with_the_scene_s_log() {
+        let mut b = LjosBackend::new();
+        b.load(
+            &[QmlFile {
+                name: "Main.qml".into(),
+                source: "import QtQuick\nItem { objectName: \"o\"; property int p: 1; \
+                         Component.onCompleted: console.log(\"seeded before the check\") }\n"
+                    .into(),
+            }],
+            "Main.qml",
+        )
+        .expect("Main.qml loads");
+        let failed = property_holds(&mut b, "o", "p", &serde_json::json!(2))
+            .expect_err("p is 1, not 2")
+            .to_string();
+        assert!(failed.contains("expected 2, found 1"), "{failed}");
+        assert!(failed.contains("seeded before the check"), "{failed}");
+        property_holds(&mut b, "o", "p", &serde_json::json!(1)).expect("p is 1");
     }
 
     #[test]
