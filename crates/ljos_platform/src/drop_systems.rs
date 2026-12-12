@@ -191,8 +191,11 @@ pub mod appkit {
         }
     }
 
-    /// What HTML that names no charset is preceded by on a pasteboard.
-    const UTF8: &str = "<meta charset=\"utf-8\">";
+    /// What HTML that names no charset is preceded by on a pasteboard:
+    /// marked as Ljós's, so a source's own `<meta charset="utf-8">` is
+    /// never taken for it and stripped. HTML readers pass over the
+    /// attribute (AppKit's does, measured on macOS 27).
+    const UTF8: &str = "<meta charset=\"utf-8\" data-ljos>";
 
     /// HTML as it goes on a pasteboard, which holds it as UTF-8: AppKit's
     /// HTML reader (TextEdit's, a rich text view's) takes HTML that names
@@ -213,8 +216,9 @@ pub mod appkit {
         }
     }
 
-    /// HTML a drag brought in, without what [`html_out`] put before it: a
-    /// Ljós window takes the HTML another Ljós window's drag carried.
+    /// HTML a drag brought in, without the mark [`html_out`] put before
+    /// it: a Ljós window takes the HTML another Ljós window's drag
+    /// carried. Any other source's HTML is as it wrote it.
     pub fn html_in(html: &str) -> &str {
         html.strip_prefix(UTF8).unwrap_or(html)
     }
@@ -889,7 +893,7 @@ mod tests {
             items[0],
             [(
                 "public.html".to_owned(),
-                "<meta charset=\"utf-8\"><b>hello</b> from Ljós".to_owned()
+                "<meta charset=\"utf-8\" data-ljos><b>hello</b> from Ljós".to_owned()
             )]
         );
         // HTML that names its charset goes as it is.
@@ -902,13 +906,25 @@ mod tests {
         // A page that only says the word is still told.
         assert_eq!(
             appkit::html_out("<p>charset</p>"),
-            "<meta charset=\"utf-8\"><p>charset</p>"
+            "<meta charset=\"utf-8\" data-ljos><p>charset</p>"
         );
-        // What a Ljós window takes back is what went out.
-        assert_eq!(appkit::html_in(&appkit::html_out("<b>é</b>")), "<b>é</b>");
-        assert_eq!(appkit::html_in("<meta charset=\"utf-8\">"), "");
-        let named = "<meta charset=\"utf-8\"><meta charset=\"utf-8\">x";
-        assert_eq!(appkit::html_in(named), "<meta charset=\"utf-8\">x");
+    }
+
+    #[test]
+    fn html_a_drag_brings_in_on_appkit_is_what_its_source_wrote() {
+        // What a Ljós window takes back is what went out, whether it named
+        // a charset or not.
+        for html in [
+            "<b>é</b>",
+            "",
+            "<meta charset=\"utf-8\"><b>é</b>",
+            "<meta charset=\"utf-8\">",
+        ] {
+            assert_eq!(appkit::html_in(&appkit::html_out(html)), html);
+        }
+        // A browser's own meta stays: only Ljós's mark is taken off.
+        let browsers = "<meta charset=\"utf-8\"><b>x</b>";
+        assert_eq!(appkit::html_in(browsers), browsers);
     }
 
     #[test]
