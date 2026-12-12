@@ -544,4 +544,12 @@ fn what_ljos_s_material_theme_lacks_keeps_the_file() {
         )),
         "it reads `Material.color`, which Ljos.Controls.Material's theme has nothing like yet"
     );
+    // `Appearance` would be the file's own component, not the attached type.
+    assert_eq!(
+        kept_for(&file(
+            "Pane { component Appearance: Item {}\n Material.theme: Material.Dark }"
+        )),
+        "it sets a member of `Material` that is `Appearance`'s in Ljós, and `Appearance` is \
+         another name of the file"
+    );
 }

@@ -3529,6 +3529,7 @@ module Ljos.Controls.macOS
 		prop spacing QtQml.int named readonly
 		prop spacingSmall QtQml.int named readonly
 		prop menuRadius QtQml.real named readonly
+		prop menuItemRadius QtQml.real named readonly
 		prop popoverRadius QtQml.real named readonly
 		prop boxRadius QtQml.real named readonly
 		signal darkChanged
@@ -3596,6 +3597,7 @@ module Ljos.Controls.macOS
 		signal spacingChanged
 		signal spacingSmallChanged
 		signal menuRadiusChanged
+		signal menuItemRadiusChanged
 		signal popoverRadiusChanged
 		signal boxRadiusChanged
 	type Ljos/Controls/macOS/MacOSTheme.qml MacOSTheme

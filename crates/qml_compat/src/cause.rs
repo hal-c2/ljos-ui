@@ -59,6 +59,13 @@ pub enum Cause {
         look: &'static str,
         module: &'static str,
     },
+    /// A member of a style's attached type that Ljós's `Appearance` has,
+    /// in a file where `Appearance` is a name of its own (an inline
+    /// component, a file beside it, a qualifier).
+    LookTaken {
+        look: &'static str,
+        name: &'static str,
+    },
     /// A member or key of a style's attached type read in a script, or a
     /// key a member of Ljós's appearance has nothing like
     /// (`Material.System`).
@@ -670,6 +677,11 @@ impl fmt::Display for Cause {
                 "it sets `{look}.theme` to a value that is not `{look}.Dark` or \
                  `{look}.Light`: it may be `{look}.System`, which {module}'s theme has nothing \
                  like yet"
+            ),
+            Cause::LookTaken { look, name } => write!(
+                f,
+                "it sets a member of `{look}` that is `{name}`'s in Ljós, and `{name}` is \
+                 another name of the file"
             ),
             Cause::LookRead { look, module, name } => write!(
                 f,

@@ -1952,6 +1952,21 @@ impl<'s> Pass<'s> {
                 at,
             ));
         }
+        // `Appearance` is a name the file did not write: where the file
+        // has a type or a qualifier of that name, it would be the file's.
+        if name.parts[0] != attacher
+            && (self.scope.inline.iter().any(|(n, _)| n == attacher)
+                || self.scope.qualifiers.iter().any(|q| q == attacher)
+                || self.scope.may_be_beside(attacher).is_some())
+        {
+            return Err(self.no(
+                Cause::LookTaken {
+                    look: look.name(),
+                    name: attacher,
+                },
+                at,
+            ));
+        }
         if name.parts[0] != attacher
             && let Some(range) = part_range(self.source, name, 0)
         {

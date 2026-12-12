@@ -81,6 +81,40 @@ pub fn compile_file<O: TypeOracle>(
 /// `ljos migrate` renames it. A name that is Ljós's for another type
 /// (`Drag`, Qt's attached drag and Ljós's DragHandler) is left alone: the
 /// file may well mean Ljós's.
+/// What is said of `{written}.{old}`, where `written` names Material's
+/// attached type `ty` and `old` is one of its members that is
+/// `Appearance`'s now, which every look has. Material's keeps it for a
+/// release, so that an app moves file by file. A binding and a script's
+/// write are both told.
+fn renamed_member<O: TypeOracle>(
+    oracle: &O,
+    ty: O::Type,
+    written: &str,
+    old: &str,
+) -> Option<String> {
+    const MATERIAL: (&str, &str) = ("Ljos.Controls.Material", "Material");
+    const RENAMED: [(&str, &str); 4] = [
+        ("dark", "dark"),
+        ("seed", "accent"),
+        ("surface", "surface"),
+        ("onSurface", "onSurface"),
+    ];
+    let (_, new) = RENAMED.iter().find(|(o, _)| *o == old)?;
+    if oracle.module_type(MATERIAL.0, MATERIAL.1) != Some(ty) {
+        return None;
+    }
+    // `M.Material` under `import … as M` is `M.Appearance`, and
+    // `p.Material` is `p.Appearance`.
+    let new_at = match written.rsplit_once('.') {
+        Some((before, _)) => format!("{before}.Appearance"),
+        None => "Appearance".to_owned(),
+    };
+    Some(format!(
+        "`{written}.{old}` is `{new_at}.{new}` now, which every look of Ljos.Controls has: \
+         write that; `{written}.{old}` goes in a later release"
+    ))
+}
+
 fn ljos_name_of(message: &str) -> Option<&'static str> {
     let written = message.strip_prefix('`')?.split('`').next()?;
     let name = written.rsplit('.').next()?;
@@ -1574,32 +1608,17 @@ impl<'t, 'a, 'p, O: TypeOracle> Compiler<'t, 'a, 'p, O> {
         }
     }
 
-    /// Warns of a member of Material's attached type that is
-    /// `Appearance`'s now, which every look has. Material's keeps it for
-    /// a release, so that an app moves file by file.
+    /// Warns of a binding to a member of Material's attached type that is
+    /// `Appearance`'s now ([`renamed_member`]).
     fn renamed_member(&mut self, ty: O::Type, path: &[&str], n: usize, span: Span) {
-        const MATERIAL: (&str, &str) = ("Ljos.Controls.Material", "Material");
-        const RENAMED: [(&str, &str); 4] = [
-            ("dark", "dark"),
-            ("seed", "accent"),
-            ("surface", "surface"),
-            ("onSurface", "onSurface"),
-        ];
-        let Some((old, new)) = RENAMED.iter().find(|(old, _)| *old == path[n]) else {
-            return;
-        };
-        if self.types.oracle.module_type(MATERIAL.0, MATERIAL.1) != Some(ty) {
-            return;
-        }
         let written = path[..n].join(".");
-        self.diagnostics.push(Diagnostic::warning(
-            Code::RenamedMember,
-            format!(
-                "`{written}.{old}` is `Appearance.{new}` now, which every look of \
-                 Ljos.Controls has: write that; `{written}.{old}` goes in a later release"
-            ),
-            self.span(span),
-        ));
+        if let Some(message) = renamed_member(self.types.oracle, ty, &written, path[n]) {
+            self.diagnostics.push(Diagnostic::warning(
+                Code::RenamedMember,
+                message,
+                self.span(span),
+            ));
+        }
     }
 
     fn members_mut(&mut self, at: ObjRef, slot: &Slot) -> &mut Members {

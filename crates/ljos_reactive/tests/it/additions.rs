@@ -8,6 +8,7 @@ use std::rc::Rc;
 
 use ljos_reactive::{
     Diagnostic, Graph, NodeId, NodeState, OverrideValue, Provenance, ReactiveError, RestoreMode,
+    WriteKind,
 };
 
 #[test]
@@ -473,8 +474,6 @@ fn a_quiet_replacement_is_read_later_and_runs_nothing() {
 
 #[test]
 fn a_layout_write_leaves_the_binding_and_is_an_assignment_without_one() {
-    use ljos_reactive::WriteKind;
-
     let g: Graph<i64> = Graph::new();
     let r = g.root();
     let input = g.property(r, 50).unwrap();
@@ -649,6 +648,34 @@ fn asking_whether_a_property_is_set_is_a_tracked_read() {
             Some(Provenance::Default),
             Some(Provenance::Assigned),
             Some(Provenance::Default)
+        ]
+    );
+    g.check_invariants().unwrap();
+}
+
+/// The toolkit's value given again by the author, the same value: what
+/// asked how it was given is told, as it may tell the two apart (an
+/// appearance the toolkit worked out, then one an item sets for what is
+/// in it).
+#[test]
+fn the_toolkit_s_value_given_by_the_author_is_told() {
+    let g: Graph<i64> = Graph::new();
+    let r = g.root();
+    let p = g.property(r, 0).unwrap();
+    let told = Rc::new(RefCell::new(Vec::new()));
+    let t = told.clone();
+    g.effect(r, move |g| t.borrow_mut().push(g.provenance_tracked(p)))
+        .unwrap();
+    g.write(p, 1, WriteKind::Host).unwrap();
+    g.set(p, 1);
+    // Given again by the author, nothing is new.
+    g.set(p, 1);
+    assert_eq!(
+        *told.borrow(),
+        [
+            Some(Provenance::Default),
+            Some(Provenance::Host),
+            Some(Provenance::Assigned)
         ]
     );
     g.check_invariants().unwrap();

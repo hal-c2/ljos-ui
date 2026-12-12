@@ -187,7 +187,7 @@ pub(super) fn module_findings<'a, O: TypeOracle>(
 /// only likely wrong.
 fn diagnostic(code: Code, message: String, span: ljos_ir::SourceSpan) -> Diagnostic {
     match code {
-        Code::I18nConcat => Diagnostic::warning(code, message, span),
+        Code::I18nConcat | Code::RenamedMember => Diagnostic::warning(code, message, span),
         _ => Diagnostic::error(code, message, span),
     }
 }
