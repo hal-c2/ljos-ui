@@ -14,8 +14,11 @@
 //! blocks of both stages are ranges of one buffer at the groups and
 //! bindings the WGSL gives them ([`ljos_shader::Program::ranges`]), and each
 //! texture is sampled with the sampler its `ShaderEffect` property asks for.
-//! A program wgpu refuses is said once and draws nothing, as one GL does not
-//! link.
+//! On a native device a program wgpu refuses draws nothing, as one GL does
+//! not link, and is said: its modules once, its pipeline once for each
+//! blending and culling it is drawn with. On the web wgpu's errors come
+//! after the frame, so a refusal is not seen here and is the browser's to
+//! report.
 //!
 //! Unlike the GL painter it keeps no picture of an effect that has not
 //! changed, and samples no mipmaps: egui-wgpu's textures have one level.
@@ -220,7 +223,10 @@ struct Group {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Resource {
     /// A range of the program's one buffer.
-    Buffer { offset: u32, size: u32 },
+    Buffer {
+        offset: u32,
+        size: u32,
+    },
     /// The texture, and the sampler, of the `ShaderOp`'s texture of this
     /// index.
     Texture(usize),
@@ -234,6 +240,9 @@ struct Drawn {
     uniforms: Option<(wgpu::Buffer, Vec<u8>)>,
     grid: Option<Grid>,
     textures: Vec<Option<wgpu::Texture>>,
+    /// How each texture was sampled: an effect that takes over another's
+    /// buffers may sample the same pictures another way.
+    sampling: Vec<Sampling>,
     bind_groups: Vec<Option<wgpu::BindGroup>>,
 }
 
@@ -379,12 +388,21 @@ impl ShaderResources {
                     uniforms: None,
                     grid: None,
                     textures: Vec::new(),
+                    sampling: Vec::new(),
                     bind_groups: Vec::new(),
                 },
             },
         };
         d.pipeline = pipeline;
-        let mut rebind = d.bind_groups.is_empty() || d.textures != p.textures;
+        let sampling: Vec<Sampling> = (0..op.textures.len())
+            .map(|i| match (op.textures.get(i), p.textures.get(i)) {
+                (Some(t), Some(Some(_))) => (t.smooth, t.wrap),
+                // The empty texture is sampled as GL's painter does.
+                _ => (true, [false; 2]),
+            })
+            .collect();
+        let mut rebind =
+            d.bind_groups.is_empty() || d.textures != p.textures || d.sampling != sampling;
 
         let bytes = p.paint.uniforms(viewport);
         if bytes.is_empty() {
@@ -411,8 +429,7 @@ impl ShaderResources {
             }
         }
 
-        if d
-            .grid
+        if d.grid
             .as_ref()
             .is_none_or(|g| g.rect != p.paint.rect || g.cells != op.grid)
         {
@@ -447,13 +464,9 @@ impl ShaderResources {
                     _ => self.empty.clone(),
                 })
                 .collect();
-            let samplers: Vec<wgpu::Sampler> = (0..op.textures.len())
-                .map(|i| {
-                    // The empty texture is sampled as GL's painter does.
-                    let how = match (op.textures.get(i), p.textures.get(i)) {
-                        (Some(t), Some(Some(_))) => (t.smooth, t.wrap),
-                        _ => (true, [false; 2]),
-                    };
+            let samplers: Vec<wgpu::Sampler> = sampling
+                .iter()
+                .map(|&how| {
                     self.samplers
                         .entry(how)
                         .or_insert_with(|| sampler(device, how))
@@ -480,7 +493,9 @@ impl ShaderResources {
                             Resource::Texture(i) => {
                                 wgpu::BindingResource::TextureView(views.get(i)?)
                             }
-                            Resource::Sampler(i) => wgpu::BindingResource::Sampler(samplers.get(i)?),
+                            Resource::Sampler(i) => {
+                                wgpu::BindingResource::Sampler(samplers.get(i)?)
+                            }
                         };
                         entries.push(wgpu::BindGroupEntry { binding, resource });
                     }
@@ -492,6 +507,7 @@ impl ShaderResources {
                 })
                 .collect();
             d.textures = p.textures.clone();
+            d.sampling = sampling;
             let refused = now(scope.pop()).flatten();
             let complete = layout
                 .groups
@@ -641,7 +657,7 @@ fn build(device: &wgpu::Device, program: &Program) -> Option<Layout> {
         immediate_size: 0,
     });
     if let Some(e) = now(scope.pop()).flatten() {
-        eprintln!("ShaderEffect: wgpu refuses the program: {e}");
+        eprintln!("ShaderEffect: wgpu refuses the program's modules: {e}");
         return None;
     }
     Some(Layout {
@@ -707,7 +723,10 @@ fn render_pipeline(
         cache: None,
     });
     if let Some(e) = now(scope.pop()).flatten() {
-        eprintln!("ShaderEffect: wgpu refuses the program: {e}");
+        eprintln!(
+            "ShaderEffect: wgpu refuses the program's pipeline \
+             (blending {blending}, culling {cull:?}): {e}"
+        );
         return None;
     }
     Some(pipeline)

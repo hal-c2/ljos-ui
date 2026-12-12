@@ -26,6 +26,7 @@ mod javascript;
 mod mcp;
 mod messages;
 mod module;
+mod shader;
 mod shadow;
 mod task;
 mod ty;

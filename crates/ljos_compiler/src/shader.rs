@@ -1,4 +1,4 @@
-//! A shader file is a type (docs/DIALECT.md §4.23, issue #1259): `import
+//! A shader file is a type (docs/DIALECT.md §4.14, issue #1259): `import
 //! "ripple.wgsl" as Ripple` names a `ShaderItem` drawn with the file,
 //! whose properties are the file's uniforms, typed as the file declares
 //! them, and its textures, which are items. The type is made a QML file
