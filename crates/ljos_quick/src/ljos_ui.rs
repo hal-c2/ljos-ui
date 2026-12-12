@@ -40,8 +40,8 @@ use crate::{
     PointHandler, PropertyAction, PropertyAnimation, PropertyChanges, Rectangle,
     RegularExpressionValidator, Repeater, RotationAnimation, ScriptAction, SequentialAnimation,
     ShaderEffect, ShaderEffectSource, SmoothedAnimation, SpringAnimation, State, StateChangeScript,
-    StateGroup, TapHandler, Text, TextEdit, TextInput, TextMetrics, TouchPoint, Transition,
-    ViewTransition, WheelHandler, focus, keys,
+    StateGroup, TableView, TapHandler, Text, TextEdit, TextInput, TextMetrics, TouchPoint,
+    Transition, TreeView, ViewTransition, WheelHandler, focus, keys,
 };
 
 /// The module's name, as a file imports it.
@@ -332,10 +332,12 @@ pub(crate) fn register_shapes(engine: &Engine) {
     ]));
 }
 
-/// A `Flickable`, and the views: `PathView` is a view as Qt's are, with
-/// what it attaches to a delegate.
+/// A `Flickable`, and the views: `PathView`, `TableView` and `TreeView` are
+/// views as Qt's are, with what they attach to a delegate.
 pub(crate) fn register_views(engine: &Engine) {
-    engine.register_module(ljos_engine::module!("Ljos.Ui" 1.0 => [Flickable, PathView]));
+    engine.register_module(ljos_engine::module!("Ljos.Ui" 1.0 => [
+        Flickable, PathView, TableView, TreeView,
+    ]));
     faces(engine, &[list_view, grid_view]);
 }
 
@@ -719,6 +721,8 @@ mod tests {
         let engine = engine();
         for (name, native) in [
             ("PathView", PathView::static_meta()),
+            ("TableView", TableView::static_meta()),
+            ("TreeView", TreeView::static_meta()),
             ("Canvas", Canvas::static_meta()),
             ("KeyNavigation", keys::KeyNavigation::static_meta()),
             ("Rotation", Rotation::static_meta()),
