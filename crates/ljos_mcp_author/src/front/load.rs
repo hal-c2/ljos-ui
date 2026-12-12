@@ -155,10 +155,12 @@ impl<'r> Loader<'r> {
     }
 
     /// Follows `import "dir"` into the directories the loaded files import,
+    /// and `import "ripple.wgsl" as Ripple` into the shaders they import,
     /// until no new one turns up.
     pub fn settle(&mut self) {
         loop {
-            let before = self.dirs.len();
+            let before = self.dirs.len() + self.added.len();
+            self.add_shaders();
             for dir in self.project.directories() {
                 let key = join("", &dir);
                 // A directory outside the project is not ours to read.
@@ -172,8 +174,33 @@ impl<'r> Loader<'r> {
                 };
                 self.add_dir(&path);
             }
-            if self.dirs.len() == before {
+            if self.dirs.len() + self.added.len() == before {
                 return;
+            }
+        }
+    }
+
+    /// Makes the type each imported shader is (DIALECT.md §4.14): the
+    /// compiler writes it as a file under the shader's key, whose
+    /// properties are the shader's uniforms, so a check knows them as it
+    /// knows any type's.
+    fn add_shaders(&mut self) {
+        for shader in self.project.imported_shaders() {
+            // A shader outside the project is not ours to read.
+            if shader.starts_with("..") || shader.starts_with('/') {
+                continue;
+            }
+            if !self.added.insert(shader.clone()) {
+                continue;
+            }
+            let Ok(source) = std::fs::read_to_string(self.root.join(&shader)) else {
+                continue;
+            };
+            for (key, text) in ljos_compiler::shader_type_files(&shader, &source) {
+                if self.added.insert(key.clone()) {
+                    // The type is in Ljós's API (`import Ljos.Ui`).
+                    let _ = self.project.add_ljos(&key, &text);
+                }
             }
         }
     }
