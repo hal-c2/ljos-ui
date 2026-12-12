@@ -51,8 +51,14 @@ pub enum EngineError {
     NotCreatable(String),
     #[error("{0} has no attached type")]
     NoAttachedType(String),
-    #[error("type \"{name}\" is not in module \"{uri}\"")]
-    UnknownType { uri: String, name: String },
+    /// `hint` is empty, or `: ` and what brings the type
+    /// ([`Engine::register_type_hint`](crate::Engine::register_type_hint)).
+    #[error("type \"{name}\" is not in module \"{uri}\"{hint}")]
+    UnknownType {
+        uri: String,
+        name: String,
+        hint: String,
+    },
     /// `bind` and override writes on a property that has no reactive node
     /// cannot happen; this reports graph misuse that slipped through.
     #[error(transparent)]
