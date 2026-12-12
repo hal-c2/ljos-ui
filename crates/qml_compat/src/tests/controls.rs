@@ -136,7 +136,14 @@ fn the_controls_under_a_name_lower_and_a_style_of_their_own_keeps_the_file() {
     );
     assert_eq!(
         kept_for("import QtQuick\nimport QtQuick.Controls.Universal\nButton { }\n"),
-        "it imports `QtQuick.Controls.Universal`, which is not lowered yet"
+        "it imports `QtQuick.Controls.Universal`, a style Ljós's API does not have: the file \
+         stays Qt's QML, which Ljós runs as it is, and Ljos.Controls.Material or a native look \
+         is Ljós's API's way to style it"
+    );
+    // Under a name it is the same style.
+    assert_eq!(
+        kept_for("import QtQuick\nimport QtQuick.Controls.Universal as U\nU.Button { }\n"),
+        kept_for("import QtQuick\nimport QtQuick.Controls.Universal\nButton { }\n")
     );
 }
 

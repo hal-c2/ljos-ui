@@ -407,7 +407,9 @@ Feature: Ljós's controls as Basic draws them: the module Ljos.Controls.Basic
         """
 
     # The controls under another name are read as without it (compat-lowering.feature), so they
-    # are kept for the style that runs, as `import QtQuick.Controls` is above.
+    # are kept for the style that runs, as `import QtQuick.Controls` is above. Universal is a
+    # style of Qt's that Ljós's API leaves out on purpose (docs/DIALECT.md §4.14), so its file
+    # says so rather than that it waits to be lowered.
     @ljos-only @headless
     Scenario: A style of its own, and the controls under another name, keep the file
       Given the file "Styled.qml":
@@ -426,7 +428,7 @@ Feature: Ljós's controls as Basic draws them: the module Ljos.Controls.Basic
       Then the command prints:
         """
         kept ./Named.qml:2:1: it imports `QtQuick.Controls`, which is the Fusion style where it runs, and Ljos.Controls.Basic is Basic
-        kept ./Styled.qml:2:1: it imports `QtQuick.Controls.Universal`, which is not lowered yet
+        kept ./Styled.qml:2:1: it imports `QtQuick.Controls.Universal`, a style Ljós's API does not have: the file stays Qt's QML, which Ljós runs as it is, and Ljos.Controls.Material or a native look is Ljós's API's way to style it
         2 files, 0 lowered, 2 kept
         """
 
