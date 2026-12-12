@@ -1182,13 +1182,9 @@ impl Engine {
                     .ok_or_else(|| EngineError::Load(format!("{}: no component {f}", file.url)))?;
                 self.object_meta(&lf, c, 0)
             }
-            TypeRef::Unresolved(name) => {
-                self.lookup_type_any(name)
-                    .ok_or_else(|| EngineError::UnknownType {
-                        uri: String::new(),
-                        name: name.clone(),
-                    })
-            }
+            TypeRef::Unresolved(name) => self
+                .lookup_type_any(name)
+                .ok_or_else(|| self.unknown_type("", name)),
         }
     }
 
@@ -1214,10 +1210,7 @@ impl Engine {
         self.lookup_type(module, name)
             .or_else(|| self.lookup_type("QtQml", name))
             .or_else(|| self.lookup_type_any(name))
-            .ok_or_else(|| EngineError::UnknownType {
-                uri: module.to_owned(),
-                name: name.to_owned(),
-            })
+            .ok_or_else(|| self.unknown_type(module, name))
     }
 
     /// What the type `name` of `module` attaches to `obj`, made on first

@@ -639,10 +639,7 @@ impl Engine {
     ) -> Result<ObjectId, EngineError> {
         let meta = self
             .lookup_type(uri, name)
-            .ok_or_else(|| EngineError::UnknownType {
-                uri: uri.into(),
-                name: name.into(),
-            })?;
+            .ok_or_else(|| self.unknown_type(uri, name))?;
         let obj = self.create(meta, owner)?;
         self.complete_made(obj)
     }

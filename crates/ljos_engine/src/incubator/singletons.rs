@@ -502,6 +502,7 @@ impl Engine {
             .ok_or_else(|| EngineError::UnknownType {
                 uri: String::new(),
                 name: meta.name.to_string(),
+                hint: String::new(),
             })
     }
 

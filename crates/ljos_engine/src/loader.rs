@@ -1692,6 +1692,11 @@ fn modules_of(ir: &CompiledFile) -> Vec<String> {
 #[derive(Default)]
 struct ModuleHints(RefCell<HashMap<String, String>>);
 
+/// What brings a type of a module this engine has, by its module's URI and
+/// its name ([`Engine::register_type_hint`]).
+#[derive(Default)]
+struct TypeHints(RefCell<HashMap<(String, String), String>>);
+
 impl Engine {
     /// Says what brings the module `uri`, and the modules below it
     /// (`uri.impl`), when a file imports it and this engine does not have
@@ -1704,6 +1709,43 @@ impl Engine {
             .0
             .borrow_mut()
             .insert(uri.to_owned(), hint.to_owned());
+    }
+
+    /// Says what brings the type `name` of the module `uri` when a file
+    /// makes one and this engine does not have it, though it has the
+    /// module: a part of a crate the program was built without
+    /// (`ljos_platform`'s workers, its `worker` feature). The message that
+    /// the type is not in the module ends with `hint`.
+    pub fn register_type_hint(&self, uri: &str, name: &str, hint: &str) {
+        self.extension::<TypeHints>()
+            .0
+            .borrow_mut()
+            .insert((uri.to_owned(), name.to_owned()), hint.to_owned());
+    }
+
+    /// The error that `name` is not a type of `uri`, with what brings it
+    /// when [`Engine::register_type_hint`] named it. A file's type may be
+    /// looked for in another module than the one the hint names (`QtQuick`
+    /// sees `QtQml`'s), so a name no hint has with this module takes the
+    /// first hint of that name.
+    pub(crate) fn unknown_type(&self, uri: &str, name: &str) -> EngineError {
+        let hints = self.extension::<TypeHints>();
+        let hints = hints.0.borrow();
+        let hint = hints
+            .get(&(uri.to_owned(), name.to_owned()))
+            .or_else(|| {
+                hints
+                    .iter()
+                    .filter(|((_, n), _)| n == name)
+                    .min_by(|(a, _), (b, _)| a.cmp(b))
+                    .map(|(_, hint)| hint)
+            })
+            .map_or_else(String::new, |hint| format!(": {hint}"));
+        EngineError::UnknownType {
+            uri: uri.to_owned(),
+            name: name.to_owned(),
+            hint,
+        }
     }
 
     /// `: <hint>` for a module [`Engine::register_module_hint`] named, or

@@ -466,6 +466,32 @@ fn a_type_of_a_prelude_module_the_program_lacks_is_said_where_named() {
 }
 
 #[test]
+fn a_type_a_left_out_part_brings_says_what_brings_it() {
+    // A crate built without one of its parts (ljos_platform without its
+    // workers) registers the module and says what brings the type.
+    let h = engine_with_ljos_ui_alone();
+    h.engine
+        .register_type_hint("Ljos.Ui", "Gauge", "the `gauges` feature brings it");
+    let err = h
+        .engine
+        .create_by_name("Ljos.Ui", "Gauge", None)
+        .unwrap_err();
+    assert_eq!(
+        err.to_string(),
+        "type \"Gauge\" is not in module \"Ljos.Ui\": the `gauges` feature brings it"
+    );
+    let err = h
+        .engine
+        .create_by_name("Ljos.Ui", "Dial", None)
+        .unwrap_err();
+    assert_eq!(
+        err.to_string(),
+        "type \"Dial\" is not in module \"Ljos.Ui\"",
+        "a type no hint names is said as before"
+    );
+}
+
+#[test]
 fn a_file_without_the_prelude_needs_every_module_it_imports() {
     // `pragma Prelude: none` makes `import Ljos.Layout` the file's own
     // line, as it is in a `.qml` file.
