@@ -188,7 +188,7 @@ ndk-context = { workspace = true, optional = true }
 libc.workspace = true
 
 [features]
-default = ["standard", "network", "regex", "markdown", "media", "media-audio", "media-camera"]
+default = ["standard", "network", "regex", "markdown", "worker", "shader-compile", "media", "media-audio", "media-camera"]
 # The standard modules (QtQml, QtQuick, QtQuick.Controls and its styles)
 # registered on the Engine the shell makes, as `ljos::engine()` registers
 # them. A shaken build (docs/research/14-tree-shaking.md) leaves it off and
@@ -208,6 +208,15 @@ network = ["ljos_platform/http"]
 # `standard`, and a shaken build only when its QML reaches them.
 regex = ["ljos_quick/regex"]
 markdown = ["ljos_quick/markdown"]
+# WorkerScript and Ljos.Core's Worker (ljos_platform's `worker`), and a
+# ShaderEffect's GLSL compiled while the program runs (ljos_quick's
+# `shader-compile`, naga). On by default here, so that a program on the
+# shell alone keeps them; the facade turns on `worker` with its `standard`
+# and `shader-compile` with its defaults, and a shaken build the workers
+# only when its QML reaches them. Without `shader-compile` a ShaderEffect
+# reads the `.ljsh` beside its source.
+worker = ["ljos_platform/worker"]
+shader-compile = ["ljos_quick/shader-compile"]
 # The Android shell (src/android.rs): the application on a thread of its
 # own, lent a surface by each activity. Only does anything on Android.
 android = ["ljos_host/android", "dep:android-activity", "dep:ndk", "dep:log", "dep:raw-window-handle", "dep:android_logger", "dep:accesskit_android", "dep:ndk-context"]
@@ -235,7 +244,7 @@ eframe = ["dep:eframe"]
 # Has the standard modules whole: a user's file may name any of their
 # types. Links no compiler: the set's `compiler` module is loaded when the
 # user's first file comes (docs/research/15-runtime-modules.md, D4).
-user-qml-module = ["standard", "network", "regex", "markdown", "dep:notify", "dep:ljos_ir", "dep:ljos_js"]
+user-qml-module = ["standard", "network", "regex", "markdown", "worker", "shader-compile", "dep:notify", "dep:ljos_ir", "dep:ljos_js"]
 # The same with the compiler linked (`Setup::link_user_compiler`, run only
 # once the user has a file).
 user-qml = ["user-qml-module", "dep:ljos_dev"]

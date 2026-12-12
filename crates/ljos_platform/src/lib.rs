@@ -19,8 +19,10 @@
 //!   on macOS;
 //! - `QtSensors`: the device's accelerometer and other motion and
 //!   environment sensors, read through a [`SensorService`];
-//! - `QtQml`'s `WorkerScript`, a script on a thread of its own
-//!   ([`ljos_worker`]), whose answers come through the inbox below;
+//! - `QtQml`'s `WorkerScript` and `Ljos.Core`'s `Worker`, a script on a
+//!   thread of its own (`ljos_worker`), whose answers come through the
+//!   inbox below; the `worker` feature, which a build without leaves out,
+//!   saying so to a file that makes one;
 //! - what the application waits on as it starts, off its Engine thread
 //!   ([`StartupWaits`]), for an inspector to tell it has not settled;
 //! - `Qt.platform`.
@@ -69,8 +71,11 @@ mod settings;
 mod startup;
 mod web_fetch;
 mod window_handle;
+#[cfg(feature = "worker")]
 mod worker;
+#[cfg(feature = "worker")]
 mod worker_script;
+mod workers_left_out;
 mod xhr;
 mod xml_dom;
 
@@ -131,17 +136,22 @@ pub use sensors::{
 pub use settings::{Settings, flush_writes};
 pub use startup::{StartupWait, StartupWaits};
 pub use window_handle::NativeWindow;
+#[cfg(feature = "worker")]
 pub use worker::Worker;
+#[cfg(feature = "worker")]
 pub use worker_script::{
     WorkerInfo, WorkerScript, has_workers, let_workers_run, panic_worker, recorded_workers,
     running_workers, set_worker_time_limit, set_workers_profiled, workers,
 };
+#[cfg(not(feature = "worker"))]
+pub use workers_left_out::{has_workers, let_workers_run, running_workers};
 
 /// Registers `QtQuick.Dialogs`, `QtCore`, `Ljos.Platform`, `QtSensors`, `QtNetwork`'s
 /// `NetworkInformation`, `QtQml`'s `WorkerScript`, `Ljos.Core`'s `Worker`, `Qt.platform`,
 /// `Qt.openUrlExternally` and the `XMLHttpRequest` global: every part of [`registration`], in
-/// its order.
-/// Calling it again does nothing. The drawn dialogs are QtQuick.Controls,
+/// its order. Without the `worker` feature `WorkerScript` and `Worker`
+/// are not registered, and a file that makes one is told how to build them
+/// in. Calling it again does nothing. The drawn dialogs are QtQuick.Controls,
 /// so a host registers those too.
 pub fn register(engine: &Engine) {
     for part in registration::ALL {

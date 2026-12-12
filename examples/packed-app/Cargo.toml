@@ -49,6 +49,7 @@ dylib = ["dep:ljos_dylib"]
 network = ["ljos/network", "ljos_dylib?/network"]
 regex = ["ljos/regex", "ljos_dylib?/regex"]
 markdown = ["ljos/markdown", "ljos_dylib?/markdown"]
+worker = ["ljos/worker", "ljos_dylib?/worker"]
 # The opt-in modules, each its own crate, registered when the QML reaches
 # them (mise run bundle reads the reach) or asked for (--with <name>).
 folderlistmodel = ["dep:ljos_folderlistmodel"]

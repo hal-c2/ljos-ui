@@ -71,6 +71,10 @@ ljos_ir = { path = "../ljos_ir", optional = true }
 # (`build::compile_dirs_to_rust`).
 ljos_aot = { path = "../ljos_aot", optional = true }
 ljos_js = { path = "../ljos_js", optional = true }
+# Only with `build`: each ShaderEffect source a pack carries is compiled
+# (with naga) into the `.ljsh` beside it, so a program linked without
+# `shader-compile` shows it.
+ljos_shader = { path = "../ljos_shader", optional = true, features = ["compile"] }
 
 [target.'cfg(target_arch = "wasm32")'.dependencies]
 # Only with `web`: the struct behind a generated face. The macro's backend
@@ -94,6 +98,9 @@ ljos_platform = { path = "../ljos_platform", features = ["http"] }
 png.workspace = true
 # Whether a font a build cut down still reads and draws (`build::fonts`).
 skrifa.workspace = true
+# Whether the program a build compiled a shader into reads
+# (`pack_files.rs`).
+ljos_shader = { path = "../ljos_shader" }
 # So the tests see the facade as an application with dev-qml does.
 ljos = { path = ".", features = ["dev-qml", "build", "render", "testing"] }
 
@@ -103,7 +110,7 @@ ljos = { path = ".", features = ["dev-qml", "build", "render", "testing"] }
 x11rb.workspace = true
 
 [features]
-default = ["shell", "standard", "media", "media-audio", "media-camera", "collation", "woff", "monospace"]
+default = ["shell", "standard", "shader-compile", "media", "media-audio", "media-camera", "collation", "woff", "monospace"]
 # An application's own Rust on a page: its derive and `#[ljos_impl]` also
 # generate the face `ljos-web faces` builds. Nothing on any other target.
 web = ["dep:ljos_web"]
@@ -115,11 +122,24 @@ shell = ["dep:ljos_shell"]
 # registration, so the code of the types it never names is not linked
 # in. `engine()` registers them all, with it or without.
 #
-# It also turns on `network`, `regex`, `markdown`, `collation`, `woff` and
-# `monospace`, so that a program that is not shaken, and one its users
-# change, keeps every dependency a type or a text may need. A shaken build
-# turns on only those its QML reaches (`build::Options::needs`).
-standard = ["ljos_shell?/standard", "network", "regex", "markdown", "collation", "woff", "monospace"]
+# It also turns on `network`, `regex`, `markdown`, `collation`, `woff`,
+# `monospace` and `worker`, so that a program that is not shaken, and one
+# its users change, keeps every dependency a type or a text may need. A
+# shaken build turns on only those its QML reaches
+# (`build::Options::needs`).
+standard = ["ljos_shell?/standard", "network", "regex", "markdown", "collation", "woff", "monospace", "worker"]
+# QtQml's WorkerScript and Ljos.Core's Worker, each a script on a thread of
+# its own (ljos_worker). Without them a file that makes one fails to load,
+# with an error that names this feature. On with `standard`; a shaken
+# build turns it on when its QML reaches a WorkerScript or a Worker.
+worker = ["ljos_platform/worker"]
+# A ShaderEffect's GLSL source compiled while the program runs (naga), so
+# an edit to it is seen at once. On by default and with `dev-qml`, `dev`
+# and `user-qml-module` (a user's shader is source); not with `standard`,
+# so a shipped program (a shaken build, a set's runtime) links no shader
+# compiler. Without it a ShaderEffect reads the `.ljsh` beside its source,
+# which `ljos shaders` makes and `build` packs for each source it carries.
+shader-compile = ["ljos_quick/shader-compile"]
 # The network client (ureq on rustls) the shell fetches with: `http:` and
 # `https:` pictures, fonts, documents and XMLHttpRequest. Without it such a
 # request fails with an error that names this feature. On with `standard`;
@@ -181,7 +201,7 @@ webrtc = ["dep:ljos_webrtc", "ljos_shell?/webrtc"]
 # Development only: `ljos::dev::compile_dir` and `App::qml_dir` compile a
 # directory of QML at start-up. Never in a shipped application: one its
 # users change has `user-qml`.
-dev-qml = ["standard", "dep:ljos_compiler", "dep:ljos_front", "dep:ljos_ir", "dep:ljos_js", "dep:ljos_oracle", "ljos_oracle/dump"]
+dev-qml = ["standard", "shader-compile", "dep:ljos_compiler", "dep:ljos_front", "dep:ljos_ir", "dep:ljos_js", "dep:ljos_oracle", "ljos_oracle/dump"]
 # For an application's build script (`[build-dependencies]`):
 # `ljos::build::compile_dir_with_types` compiles its QML ahead of time,
 # against its own native types as its type dump file describes them
@@ -189,7 +209,11 @@ dev-qml = ["standard", "dep:ljos_compiler", "dep:ljos_front", "dep:ljos_ir", "de
 # `ljos::include_qml!`. The program's own `ljos` leaves it off. It reads
 # the application's `.po` and `.ts` catalogues, which the pack carries as
 # `.ljl` files, so the program links neither reader.
-build = ["dep:ljos_compiler", "dep:ljos_front", "dep:ljos_aot", "dep:ljos_oracle", "ljos_oracle/dump", "ljos_i18n/po", "ljos_i18n/ts"]
+#
+# The build script's Engine knows every type a program may make, so its
+# QML is checked against them: the workers are on with it. It compiles
+# each shader source the pack carries into the `.ljsh` beside it.
+build = ["dep:ljos_compiler", "dep:ljos_front", "dep:ljos_aot", "dep:ljos_oracle", "ljos_oracle/dump", "ljos_i18n/po", "ljos_i18n/ts", "worker", "dep:ljos_shader"]
 # PDF documents in an Image, a page at a time, and the module QtQuick.Pdf
 # (hayro, with a rasteriser and font readers of its own). Off by default:
 # without it a PDF source is an unsupported format and the module is not
@@ -215,7 +239,7 @@ render = ["dep:ljos_drive"]
 # inspector, MCP SDK or HTTP server. The build script's `ljos` with it
 # (beside `build`) packs the sources a user's file is compiled against
 # (`build::Options::with_sources`).
-user-qml-module = ["standard", "ljos_shell?/user-qml-module"]
+user-qml-module = ["standard", "shader-compile", "ljos_shell?/user-qml-module"]
 # `user-qml` with the QML compiler linked into the program, which runs only
 # once the user has a file.
 user-qml = ["user-qml-module", "dep:ljos_compiler", "dep:ljos_front", "dep:ljos_oracle", "ljos_shell?/user-qml"]

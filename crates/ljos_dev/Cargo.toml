@@ -59,8 +59,9 @@ ljos_drive = { path = "../ljos_drive", optional = true }
 # `app_audit`: the design audit, on the scene the inspector looks at.
 ljos_audit = { path = "../ljos_audit", optional = true }
 # Requests out to platform threads, for `app_processes`; the user's files
-# that are no QML laid over the application's (`user.rs`).
-ljos_platform = { path = "../ljos_platform" }
+# that are no QML laid over the application's (`user.rs`). With the
+# workers: the observer lists them, and a profile records them.
+ljos_platform = { path = "../ljos_platform", features = ["worker"] }
 tokio = { workspace = true, optional = true }
 serde = { workspace = true, optional = true }
 serde_json = { workspace = true, optional = true }

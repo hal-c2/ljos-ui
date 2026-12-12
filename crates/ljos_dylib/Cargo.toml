@@ -60,6 +60,11 @@ markdown = ["ljos/markdown"]
 collation = ["ljos/collation"]
 woff = ["ljos/woff"]
 monospace = ["ljos/monospace"]
+worker = ["ljos/worker"]
+# A ShaderEffect's GLSL compiled while the program runs (naga). Off, as in
+# `standard`: a program built from its QML reads the `.ljsh` its build
+# packed beside each shader.
+shader-compile = ["ljos/shader-compile"]
 media = ["ljos/media"]
 media-audio = ["ljos/media-audio"]
 media-camera = ["ljos/media-camera"]

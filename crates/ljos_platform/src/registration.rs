@@ -21,10 +21,25 @@ pub static SENSORS: Part = Part::new("platform::SENSORS", super::sensors::regist
 /// `QtNetwork`'s `NetworkInformation`.
 pub static NETWORK: Part = Part::new("platform::NETWORK", super::network::register);
 /// `QtQml`'s `WorkerScript`, and `QtQml.WorkerScript`'s.
+#[cfg(feature = "worker")]
 pub static WORKER_SCRIPT: Part =
     Part::new("platform::WORKER_SCRIPT", super::worker_script::register);
 /// `Ljos.Core`'s `Worker`, which runs on `WorkerScript`'s machinery.
+#[cfg(feature = "worker")]
 pub static WORKER: Part = Part::new("platform::WORKER", super::worker::register);
+// Without the `worker` feature the parts keep their names, which a shaken
+// build's list of parts may name, and register why the types are missing.
+/// `QtQml`'s `WorkerScript`, left out of this build: what makes one is
+/// told how to build it in.
+#[cfg(not(feature = "worker"))]
+pub static WORKER_SCRIPT: Part = Part::new(
+    "platform::WORKER_SCRIPT",
+    super::workers_left_out::register_worker_script,
+);
+/// `Ljos.Core`'s `Worker`, left out of this build: what makes one is told
+/// how to build it in.
+#[cfg(not(feature = "worker"))]
+pub static WORKER: Part = Part::new("platform::WORKER", super::workers_left_out::register_worker);
 /// What a script has whatever its file imports: `Qt.platform`,
 /// `Qt.openUrlExternally`, `XMLHttpRequest` and `fetch`.
 pub static GLOBALS: Part = Part::new("platform::GLOBALS", super::register_globals).always();

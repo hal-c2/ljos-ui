@@ -385,14 +385,15 @@ Feature: A program built from a directory carries only what its files reach
   Rule: A shaken build links only the dependencies its QML reaches
 
     The network client, the validator's regular expressions, the
-    Markdown reader, the locale's collator, the WOFF reader and the
-    bundled fixed-pitch face are features of `ljos` (`network`, `regex`,
-    `markdown`, `collation`, `woff`, `monospace`). A shaken build turns
-    one on only when a file it reaches needs it: a network address or a
-    request a script sends, a `RegularExpressionValidator`, Markdown
-    text, `localeCompare`, a `.woff` or `.woff2` font, the `monospace`
-    family. `--with` turns one on by name, for what a value computed
-    while the program runs needs.
+    Markdown reader, the locale's collator, the WOFF reader, the
+    bundled fixed-pitch face and the workers are features of `ljos`
+    (`network`, `regex`, `markdown`, `collation`, `woff`, `monospace`,
+    `worker`). A shaken build turns one on only when a file it reaches
+    needs it: a network address or a request a script sends, a
+    `RegularExpressionValidator`, Markdown text, `localeCompare`, a
+    `.woff` or `.woff2` font, the `monospace` family, a `WorkerScript`
+    or a `Worker`. `--with` turns one on by name, for what a value
+    computed while the program runs needs.
 
     Background:
       Given the file "Main.qml":
@@ -519,6 +520,42 @@ Feature: A program built from a directory carries only what its files reach
       Then the command exits with status 0
       And the command's output mentions "needs woff"
       And the command's output mentions "--features woff"
+
+    Scenario: A WorkerScript links the workers
+      Given the file "Main.qml":
+        """qml
+        import QtQuick
+        import QtQml.WorkerScript
+        Item {
+          WorkerScript { source: "work.js" }
+        }
+        """
+      And the file "work.js":
+        """js
+        WorkerScript.onMessage = function (message) { WorkerScript.sendMessage(message) }
+        """
+      When the author runs "mise-tasks/bundle . --dry"
+      Then the command exits with status 0
+      And the command's output mentions "needs worker"
+      And the command's output mentions "--features worker"
+
+    Scenario: A Worker of Ljos.Core links the workers
+      Given the file "Main.qml":
+        """qml
+        import QtQuick
+        import Ljos.Core
+        Item {
+          Worker { module: "./work.lts" }
+        }
+        """
+      And the file "work.lts":
+        """ts
+        export function onMessage(value: number): number { return value * 2 }
+        """
+      When the author runs "mise-tasks/bundle . --dry"
+      Then the command exits with status 0
+      And the command's output mentions "needs worker"
+      And the command's output mentions "--features worker"
 
   Rule: A shaken build takes only the pictures its QML reaches
 
@@ -1079,7 +1116,7 @@ Feature: A program built from a directory carries only what its files reach
       And the command's output mentions "carries every file"
       And the command's output mentions "keeps every component and export"
       And the command's output mentions "keeps descriptions"
-      And the command's output mentions "needs collation, markdown, monospace, network, regex, woff"
+      And the command's output mentions "needs collation, markdown, monospace, network, regex, woff, worker"
 
     Scenario: Shaking is turned off by name
       When the author runs "mise-tasks/bundle . --dry --shake none"
@@ -1089,8 +1126,8 @@ Feature: A program built from a directory carries only what its files reach
       And the command's output mentions "carries every file"
       And the command's output mentions "keeps every component and export"
       And the command's output mentions "keeps descriptions"
-      And the command's output mentions "needs collation, markdown, monospace, network, regex, woff"
-      And the command's output mentions "--features collation,markdown,monospace,network,regex,woff"
+      And the command's output mentions "needs collation, markdown, monospace, network, regex, woff, worker"
+      And the command's output mentions "--features collation,markdown,monospace,network,regex,woff,worker"
 
     Scenario: A build that does not shake keeps every catalogue and font whole
       Given the file "i18n/is.po":

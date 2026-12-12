@@ -63,15 +63,16 @@ ljos_folderlistmodel = { path = "../ljos_folderlistmodel" }
 ljos_positioning = { path = "../ljos_positioning" }
 ljos_websockets = { path = "../ljos_websockets" }
 # The runner shows every format an Image reads, PDF documents too, and
-# reads every pattern and Markdown document.
-ljos_quick = { path = "../ljos_quick", features = ["pdf", "regex", "markdown"] }
+# reads every pattern and Markdown document, and compiles every shader.
+ljos_quick = { path = "../ljos_quick", features = ["pdf", "regex", "markdown", "shader-compile"] }
 # `ljos shaders`: `.ljsh` artifacts made at build time.
 ljos_shader = { path = "../ljos_shader", features = ["compile"] }
 ljos_media = { path = "../ljos_media" }
 ljos_webengine = { path = "../ljos_webengine", optional = true }
 ljos_webrtc = { path = "../ljos_webrtc", optional = true }
-# `ljos render --network`: the fetcher a desktop application has.
-ljos_platform = { path = "../ljos_platform", features = ["http"] }
+# `ljos render --network`: the fetcher a desktop application has; and the
+# workers, which `ljos run` has as a desktop application does.
+ljos_platform = { path = "../ljos_platform", features = ["http", "worker"] }
 ljos_render = { path = "../ljos_render", default-features = false }
 ljos_runtime = { path = "../ljos_runtime" }
 # `ljos test`: the QtTest runner, the IR it is given, and the type oracle

@@ -9,10 +9,12 @@ repository.workspace = true
 publish.workspace = true
 
 [features]
-default = ["shader-compile"]
+default = []
 # A ShaderEffect's GLSL source is compiled when it is shown (with naga).
-# Without it only the `.ljsh` files `ljos shaders` makes are read, which is
-# what a shipped application wants.
+# Without it only the `.ljsh` files `ljos shaders` makes, and `ljos::build`
+# packs, are read, which is what a shipped application wants. Not a
+# default, for the same reason as `regex`: the facade's defaults, `dev-qml`
+# and `user-qml-module` turn it on.
 shader-compile = ["ljos_shader/compile"]
 # An Image shows the pages of a PDF document, drawn by hayro, which brings
 # a rasteriser and font readers of its own. Off, a PDF source is an
@@ -83,15 +85,16 @@ ljos_platform = { path = "../ljos_platform", features = ["http"] }
 # The Loader's fault and retry state machine is checked against a model.
 proptest.workspace = true
 
-# Some tests check patterns and Markdown, and others what a build without
-# their readers does instead, so each kind runs only with its features as
-# they are: a dev-dependency on this crate with the features on would leave
-# the second kind never built. CI tests the crate with both on
-# (scripts/ci_changes.py); locally, `cargo test -p ljos_quick --features
-# regex,markdown`, and without them for the fallbacks (`cargo test -p
+# Some tests check patterns, Markdown and shaders compiled from GLSL, and
+# others what a build without their readers does instead, so each kind runs
+# only with its features as they are: a dev-dependency on this crate with
+# the features on would leave the second kind never built. CI tests the
+# crate with them on (scripts/ci_changes.py); locally, `cargo test -p
+# ljos_quick --features regex,markdown,shader-compile`, and without them for
+# the fallbacks (`cargo test -p
 # ljos_quick -p ljos_text --no-default-features build_left_out`).
 [package.metadata.ci]
-test-features = ["regex", "markdown"]
+test-features = ["regex", "markdown", "shader-compile"]
 
 [lints]
 workspace = true

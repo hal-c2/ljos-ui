@@ -1,6 +1,6 @@
 [package]
 name = "ljos_platform"
-description = "Ljós platform services behind traits (clipboard, dialogs, settings, standard paths, remote resources, drops from other applications, opening URLs, sensors), their fakes, and the QML modules QtCore, QtQuick.Dialogs, QtSensors and QtQml's WorkerScript"
+description = "Ljós platform services behind traits (clipboard, dialogs, settings, standard paths, remote resources, drops from other applications, opening URLs, sensors), their fakes, and the QML modules QtCore, QtQuick.Dialogs, QtSensors and (with `worker`) QtQml's WorkerScript"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -19,6 +19,13 @@ native = ["dep:arboard", "dep:rfd", "dep:futures"]
 # A fetcher that reaches the network (HttpFetcher): HTTP and HTTPS. Without
 # it an application has only the fetcher its host writes, or none.
 http = ["dep:ureq", "dep:rustls"]
+# QtQml's WorkerScript and Ljos.Core's Worker, each a script on a thread of
+# its own (ljos_worker). Off by default, as ljos_quick's `regex` is: so
+# many crates depend on this one with its defaults that only a feature off
+# by default can be left out. `ljos` turns it on in `standard`, and a
+# shaken build when its QML reaches a worker; without it a file that makes
+# one fails to load, saying how to build them in.
+worker = ["dep:ljos_worker"]
 
 [dependencies]
 ljos_engine = { path = "../ljos_engine" }
@@ -26,7 +33,7 @@ ljos_ir = { path = "../ljos_ir" }
 ljos_reactive = { path = "../ljos_reactive" }
 ljos_runtime = { path = "../ljos_runtime" }
 # WorkerScript's script runs on a thread of its own, in a runtime of its own.
-ljos_worker = { path = "../ljos_worker" }
+ljos_worker = { path = "../ljos_worker", optional = true }
 # The Android document picker's portable half warns on every host.
 log.workspace = true
 # responseXML's document is read with the reader XmlListModel uses.
@@ -79,6 +86,13 @@ ljos_test = { path = "../ljos_test" }
 # where it has no `mkfifo` program to run.
 [target.'cfg(unix)'.dev-dependencies]
 libc.workspace = true
+
+# The workers' tests run with the feature on, and tests/it/workers_left_out.rs
+# with it off, as each kind is built only with the feature as it is. CI tests
+# the crate with it on (scripts/ci_changes.py); locally, `cargo test -p
+# ljos_platform` for the build without them.
+[package.metadata.ci]
+test-features = ["worker"]
 
 [lints]
 workspace = true
