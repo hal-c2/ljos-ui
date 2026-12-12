@@ -76,10 +76,11 @@ pub(crate) fn uses_maker(key: &str, source: &str) -> bool {
     !declares_maker(&parsed.program.body)
 }
 
-/// Whether the key `key` is a file made of a module's Controller.
+/// Whether the key `key` is a file made of a module's Controller, or the
+/// type a shader file is ([`crate::shader`]).
 pub fn is_generated(key: &str) -> bool {
     key.rsplit_once('/')
-        .is_some_and(|(dir, _)| module::is_module(dir))
+        .is_some_and(|(dir, _)| module::is_module(dir) || ljos_front::project::is_shader(dir))
 }
 
 /// The spec of `controller({ … })`.

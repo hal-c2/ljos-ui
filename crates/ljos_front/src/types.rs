@@ -199,6 +199,19 @@ impl<'p, O: TypeOracle> Types<'p, O> {
             if summary.named(name).is_some() {
                 return self.named(summary, name);
             }
+            // `import "ripple.wgsl" as Ripple`: the alias is the type the
+            // shader is, made under the shader's key.
+            for import in summary.imports.iter().rev() {
+                if let Source::Path(path) = &import.source
+                    && import.alias.as_deref() == Some(name)
+                    && crate::project::is_shader(path)
+                {
+                    let shader = self.project.import_dir(self.file, path);
+                    return self
+                        .file_named(&shader, SHADER_TYPE)
+                        .map(|file| file_found(&file));
+                }
+            }
         }
         // The last such module the file imports, if the name is nothing
         // else.
@@ -1182,6 +1195,10 @@ fn file_found<T>(file: &str) -> Found<T> {
         origin: Origin::File(file.to_string()),
     }
 }
+
+/// The name of the file the type a shader is has under the shader's key
+/// (`ripple.wgsl/Shader`), which the compiler makes of the shader.
+pub const SHADER_TYPE: &str = "Shader";
 
 /// `Badge` of `ui/Badge.qml`: the name a file's component is used by.
 fn component_name(file: &str) -> &str {
