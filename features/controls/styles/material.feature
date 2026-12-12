@@ -785,17 +785,35 @@ Feature: The Material style, in Qt's API and in Ljós's
       When the author runs "ljos check ."
       Then the command exits with status 0
 
-    Scenario: What the theme has nothing like keeps the file
+    Scenario: A pane's elevation is migrated as Material's own
       Given the file "Main.qml":
         """qml
         import QtQuick
         import QtQuick.Controls.Material
         Pane { Material.elevation: 6 }
         """
+      When the author runs "ljos migrate --write ."
+      Then the command's output does not mention "kept ./Main.qml"
+      And the file "Main.ljos" is:
+        """ljos
+        import Ljos.Ui
+        import Ljos.Controls.Material
+        Pane { Material.elevation: 6 }
+        """
+      When the author runs "ljos check ."
+      Then the command exits with status 0
+
+    Scenario: What the theme has nothing like keeps the file
+      Given the file "Main.qml":
+        """qml
+        import QtQuick
+        import QtQuick.Controls.Material
+        Pane { Material.roundedScale: Material.NotRounded }
+        """
       When the author runs "ljos migrate ."
       Then the command prints:
         """
-        kept ./Main.qml:3:8: it sets `Material.elevation`, which Ljos.Controls.Material's theme has nothing like yet
+        kept ./Main.qml:3:8: it sets `Material.roundedScale`, which Ljos.Controls.Material's theme has nothing like yet
         1 files, 0 lowered, 1 kept
         """
 

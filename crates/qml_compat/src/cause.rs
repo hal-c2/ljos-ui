@@ -44,7 +44,7 @@ pub enum Cause {
         uri: String,
     },
     /// A member of Qt's attached `Material` set on an item that Ljós's
-    /// Material theme has nothing like (`Material.elevation`).
+    /// Material theme has nothing like (`Material.roundedScale`).
     MaterialMember {
         member: String,
     },
