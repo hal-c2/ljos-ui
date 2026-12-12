@@ -555,8 +555,9 @@ fn an_update_carries_the_kinds_of_files_its_program_was_built_to_carry() {
         .unwrap();
 
     let source = ljos::MapSource::from_pack(&std::fs::read(&pack).unwrap()).unwrap();
+    // Beside the program's files, every update carries what it reaches.
     let carried: Vec<&str> = source.resources().map(|(key, _)| key).collect();
-    assert_eq!(carried, ["rows.csv"]);
+    assert_eq!(carried, [ljos::update::WANTS, "rows.csv"]);
 }
 
 #[test]
