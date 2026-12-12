@@ -48,6 +48,12 @@ const FORMAT: u32 = 2;
 /// `min_uniform_buffer_offset_alignment`; 256 is the largest either asks.
 pub const OWN_BLOCK_OFFSET: u32 = 256;
 
+/// What each block's range of the buffer starts at a multiple of: the
+/// largest `GL_UNIFORM_BUFFER_OFFSET_ALIGNMENT` or
+/// `min_uniform_buffer_offset_alignment` a device asks, so one layout
+/// binds on every device.
+pub const BLOCK_ALIGNMENT: u32 = OWN_BLOCK_OFFSET;
+
 /// The members of a WGSL file's `ljos` block, as the painter fills them:
 /// its matrix and opacity under Qt's names, which a GLSL file's block has.
 pub const MATRIX_MEMBER: &str = "qt_Matrix";
@@ -103,8 +109,9 @@ pub struct Block {
     /// group 1 is a WGSL file's own.
     pub group: u32,
     pub binding: u32,
-    /// Where it starts in the program's one buffer: 0 for group 0,
-    /// [`OWN_BLOCK_OFFSET`] for group 1.
+    /// Where it starts in the program's one buffer: 0 for group 0; group
+    /// 1's blocks from [`OWN_BLOCK_OFFSET`], each at a multiple of
+    /// [`BLOCK_ALIGNMENT`] past the end of the one before it.
     pub offset: u32,
     /// Bytes, with std140's padding.
     pub size: u32,
@@ -525,8 +532,12 @@ pub struct Program {
 /// The part of a program's buffer a group's blocks read.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Range {
-    /// The group, which is the GL binding point too.
+    /// The block's group and binding in the WGSL.
     pub group: u32,
+    pub binding: u32,
+    /// Its GL binding point: its place in [`Program::ranges`], so group
+    /// 0's block is at 0 and each own block has one of its own.
+    pub point: u32,
     pub offset: u32,
     pub size: u32,
 }
@@ -567,22 +578,38 @@ impl Program {
         self.vertex.blocks.iter().chain(&self.fragment.blocks)
     }
 
-    /// For each group a block is in, the part of the buffer it reads: the
-    /// largest of its blocks in either stage.
+    /// For each block, by group and binding, the part of the buffer it
+    /// reads: the larger of the two stages' sizes of it.
     pub fn ranges(&self) -> Vec<Range> {
         let mut ranges: Vec<Range> = Vec::new();
         for b in self.blocks() {
-            match ranges.iter_mut().find(|r| r.group == b.group) {
+            match ranges
+                .iter_mut()
+                .find(|r| (r.group, r.binding) == (b.group, b.binding))
+            {
                 Some(r) => r.size = r.size.max(b.size),
                 None => ranges.push(Range {
                     group: b.group,
+                    binding: b.binding,
+                    point: 0,
                     offset: b.offset,
                     size: b.size,
                 }),
             }
         }
-        ranges.sort_by_key(|r| r.group);
+        ranges.sort_by_key(|r| (r.group, r.binding));
+        for (point, r) in ranges.iter_mut().enumerate() {
+            r.point = point as u32;
+        }
         ranges
+    }
+
+    /// The GL binding point of `block`, one of this program's.
+    pub fn point(&self, block: &Block) -> u32 {
+        self.ranges()
+            .iter()
+            .find(|r| (r.group, r.binding) == (block.group, block.binding))
+            .map_or(0, |r| r.point)
     }
 
     /// Every sampler of both stages: the QML name, and where the GL text
