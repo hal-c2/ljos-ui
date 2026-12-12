@@ -325,9 +325,13 @@ QtObject {
     // with it (0.61 to 0.73) (vividFor).
     // DECISION: light only; dark glass got further from Apple's with it
     // (colors 2.77 to 3.36).
+    // Large light Clear glass sets its knee at 0.547 (toneKneeLarge): it
+    // read 1 to 2 levels dark in the midtones (stripes 186.3 against
+    // 187.1), and a higher knee lifts only what is past it, so the edge
+    // scene's black stays where a lift of the brightness took it (#1146).
     readonly property var lightLook: ({
         brightness: 0.35, toneKnee: 0.539, toneWidth: 0.286, toneSlope: 0.534,
-        toneKneeLarge: [0.539, 0.61], toneSlopeLarge: [0.534, 0.41],
+        toneKneeLarge: [0.547, 0.61], toneSlopeLarge: [0.534, 0.41],
         saturation: [1.452, 1.871], saturationTintedSmall: 1.3, saturationVivid: 1.32, toneChromaVivid: 0.5,
         fillSmall: [0, 0.481], fillLarge: [0.089, 0.572],
         contrast: [0.388, 0],
