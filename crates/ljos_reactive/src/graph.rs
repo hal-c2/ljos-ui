@@ -1,10 +1,13 @@
 //! The graph itself. See the crate docs for the algorithm.
 
-use std::cell::RefCell;
-use std::cmp::Reverse;
-use std::collections::{BinaryHeap, HashMap, VecDeque};
-use std::fmt;
-use std::rc::Rc;
+use alloc::boxed::Box;
+use alloc::collections::{BTreeMap, BinaryHeap, VecDeque};
+use alloc::rc::Rc;
+use alloc::string::String;
+use alloc::{format, vec, vec::Vec};
+use core::cell::RefCell;
+use core::cmp::Reverse;
+use core::fmt;
 
 use slotmap::SlotMap;
 use smallvec::SmallVec;
@@ -168,7 +171,7 @@ impl<V> Overrides<V> {
     }
 }
 
-impl<V> std::ops::Deref for Overrides<V> {
+impl<V> core::ops::Deref for Overrides<V> {
     type Target = [Layer<V>];
 
     fn deref(&self) -> &[Layer<V>] {
@@ -176,7 +179,7 @@ impl<V> std::ops::Deref for Overrides<V> {
     }
 }
 
-impl<V> std::ops::DerefMut for Overrides<V> {
+impl<V> core::ops::DerefMut for Overrides<V> {
     fn deref_mut(&mut self) -> &mut [Layer<V>] {
         self.0
             .as_deref_mut()
@@ -362,7 +365,7 @@ struct Node<V> {
 /// count among its sources: its last finished run's, or, while its runs
 /// are cut short, any of them and the whole run before them
 /// ([`Inner::kept`]). Stamps only grow, so those are the runs between.
-fn finished<V>(kept: &HashMap<NodeId, u64>, n: NodeId, node: &Node<V>, run: u64) -> bool {
+fn finished<V>(kept: &BTreeMap<NodeId, u64>, n: NodeId, node: &Node<V>, run: u64) -> bool {
     node.done_stamp == run
         || (!kept.is_empty()
             && kept
@@ -440,15 +443,17 @@ struct Hidden {
 struct Inner<V> {
     nodes: Slots<NodeId, Node<V>>,
     /// [`Graph::set_node_data`]'s tags, beside the nodes: few nodes have
-    /// one, and every node would pay for the room.
-    tags: HashMap<NodeId, u64>,
+    /// one, and every node would pay for the room. A B-tree, as `kept` is:
+    /// both stay small and are looked in only when not empty, and it needs
+    /// no hasher where there is no standard library.
+    tags: BTreeMap<NodeId, u64>,
     /// For a node whose runs since its last whole one were cut short
     /// ([`Graph::cut_short`]), that whole run's stamp, or the first
     /// cut-short run's when none finished whole: what those runs read
     /// without a node still reaches the node, as its node sources do,
     /// since each stopped before reading everything. Beside the nodes, as
     /// the tags are: few runs are cut short.
-    kept: HashMap<NodeId, u64>,
+    kept: BTreeMap<NodeId, u64>,
     scopes: SlotMap<ScopeId, Scope>,
     root: ScopeId,
     /// Queued roots, one heap per flush level. A flush nested in an effect
@@ -663,7 +668,7 @@ impl<V: Clone + 'static> Graph<V> {
             i.batch_depth -= 1;
             (i.batch_depth == 0, i.lifted > 0)
         };
-        if outermost && !std::thread::panicking() {
+        if outermost && !crate::panicking() {
             self.flush();
             if !lifted {
                 self.freeze_waiting();
@@ -734,7 +739,7 @@ impl Waiting {
     /// gives back.
     fn open(&mut self) -> Floor {
         let len = self.ids.len();
-        std::mem::replace(
+        core::mem::replace(
             &mut self.floor,
             Floor {
                 len,
@@ -802,7 +807,7 @@ impl<V: Clone + 'static> Drop for FlushGuard<'_, V> {
             i.flush_depth -= 1;
             i.flush_depth == 0 && i.batch_depth == 0 && i.lifted == 0
         };
-        if idle && !std::thread::panicking() {
+        if idle && !crate::panicking() {
             self.0.freeze_waiting();
         }
     }
@@ -883,7 +888,7 @@ struct WalksAside<'g, V: Clone + 'static>(&'g Graph<V>, u32);
 
 impl<'g, V: Clone + 'static> WalksAside<'g, V> {
     fn new(graph: &'g Graph<V>) -> Self {
-        let walks = std::mem::take(&mut graph.inner.borrow_mut().walks);
+        let walks = core::mem::take(&mut graph.inner.borrow_mut().walks);
         WalksAside(graph, walks)
     }
 }
@@ -946,8 +951,8 @@ impl<V: Clone + 'static> Graph<V> {
         Graph {
             inner: RefCell::new(Inner {
                 nodes: Slots::new(),
-                tags: HashMap::new(),
-                kept: HashMap::new(),
+                tags: BTreeMap::new(),
+                kept: BTreeMap::new(),
                 scopes,
                 root,
                 queues: vec![Queue::new()],
@@ -1107,14 +1112,14 @@ impl<V: Clone + 'static> Graph<V> {
             self.dispose_scope_inner(child);
         }
         let cleanups = match self.inner.borrow_mut().scopes.get_mut(scope) {
-            Some(s) => std::mem::take(&mut s.cleanups),
+            Some(s) => core::mem::take(&mut s.cleanups),
             None => return,
         };
         for cleanup in cleanups.into_iter().rev() {
             cleanup();
         }
         let mut nodes = match self.inner.borrow_mut().scopes.get_mut(scope) {
-            Some(s) => std::mem::take(&mut s.nodes),
+            Some(s) => core::mem::take(&mut s.nodes),
             None => return,
         };
         self.dispose_together(Going::Scope(scope), &nodes);
@@ -1168,7 +1173,7 @@ impl<V: Clone + 'static> Graph<V> {
     fn freeze_waiting(&self) {
         let mut g = self.inner.borrow_mut();
         let i = &mut *g;
-        for scope in std::mem::take(&mut i.freeze_later) {
+        for scope in core::mem::take(&mut i.freeze_later) {
             if let Some(s) = i.scopes.get_mut(scope) {
                 s.frozen_self = true;
                 i.refreeze(scope);
@@ -1483,7 +1488,7 @@ impl<V: Clone + 'static> Graph<V> {
             let Some(node) = i.nodes.get_mut(n) else {
                 return;
             };
-            if !node.flags.take(Flags::MISSED) || std::thread::panicking() {
+            if !node.flags.take(Flags::MISSED) || crate::panicking() {
                 (SmallVec::new(), Vec::new())
             } else {
                 let sources = node.sources.iter().map(|e| e.node).collect();
@@ -1536,7 +1541,7 @@ impl<V: Clone + 'static> Graph<V> {
             // The running node is this watch: what marked it is the change.
             let change = i.eval_stack.last().and_then(|w| i.nodes.get(*w));
             let change = change.map(|w| w.marked_by);
-            std::mem::replace(&mut i.ahead, change)
+            core::mem::replace(&mut i.ahead, change)
         };
         let _ahead = AheadGuard(self, outer);
         let hold = self.hold_for_handler(target);
@@ -1652,7 +1657,7 @@ impl<V: Clone + 'static> Graph<V> {
                     Going::These(these) => !these.contains(&m),
                 })
             };
-            let mut stack = std::mem::take(&mut i.mark_stack);
+            let mut stack = core::mem::take(&mut i.mark_stack);
             for (k, &n) in ids.iter().enumerate().rev() {
                 // Nodes disposed one by one earlier are already gone.
                 let Some(node) = i.nodes.get(n) else {
@@ -1682,14 +1687,14 @@ impl<V: Clone + 'static> Graph<V> {
             i.mark_stack = stack;
             let has_tags = !i.tags.is_empty();
             let has_kept = !i.kept.is_empty();
-            let mut dead = std::mem::take(&mut i.dead_nodes);
+            let mut dead = core::mem::take(&mut i.dead_nodes);
             dead.reserve(ids.len());
             for &n in ids.iter().rev() {
                 let Some(node) = i.nodes.get_mut(n) else {
                     continue;
                 };
                 let scope = node.scope;
-                let kind = std::mem::replace(&mut node.kind, Kind::Effect(None));
+                let kind = core::mem::replace(&mut node.kind, Kind::Effect(None));
                 dead.push((kind, node.value.take()));
                 // What is left of it runs no user code when dropped.
                 i.nodes.delete(n);
@@ -1741,7 +1746,7 @@ impl<V: Clone + 'static> Graph<V> {
             for e in &node.sources {
                 drop_observer_slot(&mut i.nodes, e.node, e.back);
             }
-            let mut stack = std::mem::take(&mut i.mark_stack);
+            let mut stack = core::mem::take(&mut i.mark_stack);
             for e in &node.observers {
                 if drop_source_slot(&mut i.nodes, e.node, e.back).is_some() {
                     stack.push((e.node, NodeState::Dirty, ALWAYS_STALE));
@@ -2014,7 +2019,7 @@ impl<V: Clone + 'static> Graph<V> {
         }
         let stamp = f.stamp;
         // Out and back in, not copied: the frames are looked at meanwhile.
-        let mut reads = std::mem::take(&mut f.reads);
+        let mut reads = core::mem::take(&mut f.reads);
         let (kept, taken) = reads.split_at(at);
         for &n in taken {
             if let Some(node) = i.nodes.get_mut(n)
@@ -2125,7 +2130,7 @@ impl<V: Clone + 'static> Graph<V> {
         {
             let mut g = self.inner.borrow_mut();
             let i = &mut *g;
-            let mut stack = std::mem::take(&mut i.mark_stack);
+            let mut stack = core::mem::take(&mut i.mark_stack);
             for r in readers {
                 if i.nodes
                     .get(r.node)
@@ -2196,11 +2201,11 @@ impl<V: Clone + 'static> Graph<V> {
                     // The item's own value, kept for when the cover comes
                     // off: what reads the property sees no change.
                     (below, true) => {
-                        dropped = std::mem::replace(&mut below.content, Content::Value(Some(v)));
+                        dropped = core::mem::replace(&mut below.content, Content::Value(Some(v)));
                         below.provenance = Provenance::Assigned;
                     }
                     (top, false) => {
-                        dropped = std::mem::replace(&mut top.content, Content::Value(None));
+                        dropped = core::mem::replace(&mut top.content, Content::Value(None));
                         top.provenance = Provenance::Assigned;
                         p.animated = false;
                         i.make_plain(n);
@@ -2214,12 +2219,12 @@ impl<V: Clone + 'static> Graph<V> {
                 WriteKind::Initial => {
                     p.animated = false;
                     if p.overrides.is_empty() {
-                        dropped = std::mem::replace(&mut p.base.content, Content::Value(None));
+                        dropped = core::mem::replace(&mut p.base.content, Content::Value(None));
                         p.base.provenance = Provenance::Assigned;
                         i.make_plain(n);
                         i.set_value(n, v);
                     } else {
-                        dropped = std::mem::replace(&mut p.base.content, Content::Value(Some(v)));
+                        dropped = core::mem::replace(&mut p.base.content, Content::Value(Some(v)));
                         p.base.provenance = Provenance::Assigned;
                     }
                 }
@@ -2237,7 +2242,7 @@ impl<V: Clone + 'static> Graph<V> {
                 }
                 WriteKind::Layout => {
                     let top = p.top_mut();
-                    dropped = std::mem::replace(&mut top.content, Content::Value(None));
+                    dropped = core::mem::replace(&mut top.content, Content::Value(None));
                     top.provenance = Provenance::Assigned;
                     p.animated = false;
                     i.make_plain(n);
@@ -2253,12 +2258,12 @@ impl<V: Clone + 'static> Graph<V> {
                     layer.provenance = Provenance::Assigned;
                     layer.given = false;
                     if is_top {
-                        dropped = std::mem::replace(&mut layer.content, Content::Value(None));
+                        dropped = core::mem::replace(&mut layer.content, Content::Value(None));
                         p.animated = false;
                         i.make_plain(n);
                         i.set_value(n, v);
                     } else {
-                        dropped = std::mem::replace(&mut layer.content, Content::Value(Some(v)));
+                        dropped = core::mem::replace(&mut layer.content, Content::Value(Some(v)));
                     }
                 }
             }
@@ -2354,7 +2359,7 @@ impl<V: Clone + 'static> Graph<V> {
                 return Err(ReactiveError::NotAProperty(n));
             };
             let top = p.top_mut();
-            let dropped = std::mem::replace(&mut top.content, Content::Value(None));
+            let dropped = core::mem::replace(&mut top.content, Content::Value(None));
             top.provenance = Provenance::Default;
             p.animated = false;
             i.make_plain(n);
@@ -2520,7 +2525,7 @@ impl<V: Clone + 'static> Graph<V> {
             layer.given = true;
             layer.following = false;
             let dropped =
-                std::mem::replace(&mut layer.content, Content::Binding(Some(Box::new(f))));
+                core::mem::replace(&mut layer.content, Content::Binding(Some(Box::new(f))));
             if !covered {
                 i.make_bound_dirty(n);
             }
@@ -2746,7 +2751,7 @@ impl<V: Clone + 'static> Graph<V> {
                 let top = p.top_mut();
                 top.following = false;
                 top.provenance = Provenance::Assigned;
-                followed = Some(std::mem::replace(&mut top.content, Content::Value(None)));
+                followed = Some(core::mem::replace(&mut top.content, Content::Value(None)));
                 i.make_plain(n);
             }
             let node = i.nodes.get_mut(n).ok_or(ReactiveError::DeadNode(n))?;
@@ -2842,7 +2847,7 @@ impl<V: Clone + 'static> Graph<V> {
                     RestoreMode::None => false,
                 };
                 if !restore {
-                    let old = std::mem::replace(&mut below.content, Content::Value(None));
+                    let old = core::mem::replace(&mut below.content, Content::Value(None));
                     below.provenance = Provenance::Assigned;
                     i.make_plain(n);
                     drop(old);
@@ -2908,7 +2913,7 @@ impl<V: Clone + 'static> Graph<V> {
                     Content::Value(_) => Content::Value(None),
                     binding => binding,
                 };
-                let old = std::mem::replace(&mut below.content, content);
+                let old = core::mem::replace(&mut below.content, content);
                 i.tell_if_set(n, was_unset);
                 Some(old)
             } else {
@@ -3350,12 +3355,12 @@ impl<V: Clone + 'static> Graph<V> {
         let i = self.inner.borrow();
         let edges = |e: &Edges| {
             if e.spilled() {
-                e.capacity() * std::mem::size_of::<Edge>()
+                e.capacity() * core::mem::size_of::<Edge>()
             } else {
                 0
             }
         };
-        let id = std::mem::size_of::<NodeId>();
+        let id = core::mem::size_of::<NodeId>();
         let nodes: usize = i
             .nodes
             .values()
@@ -3371,11 +3376,11 @@ impl<V: Clone + 'static> Graph<V> {
             .iter()
             .map(|l| l.capacity() * id)
             .sum::<usize>()
-            + i.dead_nodes.capacity() * std::mem::size_of::<(Kind<V>, Option<V>)>();
+            + i.dead_nodes.capacity() * core::mem::size_of::<(Kind<V>, Option<V>)>();
         i.nodes.bytes()
-            + i.scopes.capacity() * std::mem::size_of::<Scope>()
-            + i.tags.capacity() * (id + 8)
-            + i.kept.capacity() * (id + 8)
+            + i.scopes.capacity() * core::mem::size_of::<Scope>()
+            + i.tags.len() * (id + 8)
+            + i.kept.len() * (id + 8)
             + nodes
             + scopes
             + pooled
@@ -3423,8 +3428,8 @@ impl<V: Clone + 'static> Graph<V> {
         let mut i = self.inner.borrow_mut();
         match i.journal.as_mut() {
             Some(j) => (
-                std::mem::take(&mut j.changes),
-                std::mem::take(&mut j.dropped),
+                core::mem::take(&mut j.changes),
+                core::mem::take(&mut j.dropped),
             ),
             None => (Vec::new(), 0),
         }
@@ -3442,7 +3447,7 @@ impl<V: Clone + 'static> Graph<V> {
 
     /// Drains retained diagnostics.
     pub fn take_diagnostics(&self) -> Vec<Diagnostic> {
-        std::mem::take(&mut self.inner.borrow_mut().diagnostics)
+        core::mem::take(&mut self.inner.borrow_mut().diagnostics)
     }
 
     fn dispatch_diagnostics(&self) {
@@ -3451,7 +3456,7 @@ impl<V: Clone + 'static> Graph<V> {
             if i.diagnostics.is_empty() || i.handler.is_none() {
                 return;
             }
-            (i.handler.take(), std::mem::take(&mut i.diagnostics))
+            (i.handler.take(), core::mem::take(&mut i.diagnostics))
         };
         if let Some(h) = handler.as_mut() {
             for d in &diags {
@@ -3644,9 +3649,9 @@ impl<V: Clone + 'static> Graph<V> {
     /// needs what each step reaches run before the next, as when no batch
     /// is open, opens a queue of its own and lifts the batches over it.
     pub fn lift_batches<'g>(&'g self, own: &LevelGuard<'g, V>) -> BatchLift<'g, V> {
-        debug_assert!(std::ptr::eq(own.0, self), "an own queue of another graph");
+        debug_assert!(core::ptr::eq(own.0, self), "an own queue of another graph");
         let mut i = self.inner.borrow_mut();
-        let depth = std::mem::take(&mut i.batch_depth);
+        let depth = core::mem::take(&mut i.batch_depth);
         i.lifted += depth;
         BatchLift(self, depth)
     }
@@ -3913,7 +3918,7 @@ impl<V: Clone + 'static> Graph<V> {
                 return;
             }
             let all = i.eval_stack.is_empty();
-            let (due, rest) = std::mem::take(&mut i.after)
+            let (due, rest) = core::mem::take(&mut i.after)
                 .into_iter()
                 .partition(|(id, _)| all || *id == n);
             i.after = rest;
@@ -4386,7 +4391,7 @@ fn runs_holding<'a>(
         .iter()
         .filter(move |h| h.node == n)
         .map(|h| (h.stamp, true));
-    std::iter::once((read_stamp, false))
+    core::iter::once((read_stamp, false))
         .chain(hid)
         .filter_map(move |(s, was_hidden)| {
             let f = running(frames, s)?;
@@ -4752,7 +4757,7 @@ impl<V: Clone + 'static> Inner<V> {
     fn make_plain(&mut self, n: NodeId) {
         // Back-indices in the (detached) list are only touched through the
         // mirror entries, so draining it in any order is fine.
-        let sources = std::mem::take(&mut self.nodes[n].sources);
+        let sources = core::mem::take(&mut self.nodes[n].sources);
         for e in &sources {
             drop_observer_slot(&mut self.nodes, e.node, e.back);
         }
@@ -4869,7 +4874,7 @@ impl<V: Clone + 'static> Inner<V> {
     /// waits, and only an edge, or a node a change the queue waits on
     /// marks again, brings anything that does ([`Inner::waiting_again`]).
     fn restamp_behind(&mut self, from: NodeId) {
-        let mut stack = std::mem::take(&mut self.lift_stack);
+        let mut stack = core::mem::take(&mut self.lift_stack);
         stack.push(from);
         while let Some(n) = stack.pop() {
             let Some(node) = self.nodes.get_mut(n) else {
@@ -4940,7 +4945,7 @@ impl<V: Clone + 'static> Inner<V> {
     /// grows with an edge, which forgets the walks ([`Inner::edge_added`]).
     /// Once nothing waits below the floors (`Floor::below`), none walks.
     fn lift_behind(&mut self, from: NodeId) {
-        let mut stack = std::mem::take(&mut self.lift_stack);
+        let mut stack = core::mem::take(&mut self.lift_stack);
         stack.push(from);
         while self.told.floor.below + self.noted.floor.below > 0
             && let Some(n) = stack.pop()
@@ -4985,7 +4990,7 @@ impl<V: Clone + 'static> Inner<V> {
             return;
         }
         let all = self.options.eager;
-        let mut stack = std::mem::take(&mut self.lift_stack);
+        let mut stack = core::mem::take(&mut self.lift_stack);
         stack.push(from);
         while let Some(n) = stack.pop() {
             let Some(node) = self.nodes.get_mut(n) else {
@@ -5077,7 +5082,7 @@ impl<V: Clone + 'static> Inner<V> {
             _ => None,
         };
         let reach = self.begin_change(of);
-        let mut stack = std::mem::take(&mut self.mark_stack);
+        let mut stack = core::mem::take(&mut self.mark_stack);
         if let Some(node) = self.nodes.get_mut(n) {
             // The node's own hook or telling comes along, as what the
             // change reaches does (`propagate`). A binding's result too: the
@@ -5139,7 +5144,7 @@ impl<V: Clone + 'static> Inner<V> {
             return;
         }
         let reach = self.begin_change(None);
-        let mut stack = std::mem::take(&mut self.mark_stack);
+        let mut stack = core::mem::take(&mut self.mark_stack);
         self.propagate(&mut stack, reach);
         self.mark_stack = stack;
     }
@@ -5336,7 +5341,7 @@ impl<V: Clone + 'static> Inner<V> {
         // that points into it is fixed by hand below. Entries that move in
         // another node's list never belong to `n`: an edge is unique per
         // pair, and the only entry of `n` that moves is the one removed.
-        let old = std::mem::take(&mut self.nodes[n].sources);
+        let old = core::mem::take(&mut self.nodes[n].sources);
         for e in &old {
             if let Some(src) = self.nodes.get_mut(e.node) {
                 src.mark = old_tag;
@@ -5543,14 +5548,14 @@ mod tests {
     /// What a node holds inline is paid in every slot.
     #[test]
     fn a_node_holds_little_inline() {
-        assert_eq!(std::mem::size_of::<Edges>(), 32);
+        assert_eq!(core::mem::size_of::<Edges>(), 32);
         // A value of two words with room for `None` in them, as the
         // engine's is: an override's id beside it and the flags as bits
         // took a node from 216 bytes to 200. The change that marked it
         // took 8 back: as one byte it wrapped after 256 changes, and an own
         // queue took a change it did not wait on for one it did. The byte
         // it had was the last spare one, so any wider count costs 8.
-        assert!(std::mem::size_of::<Node<(Box<u8>, u64)>>() <= 208);
-        assert!(std::mem::size_of::<Node<[u64; 2]>>() <= 216);
+        assert!(core::mem::size_of::<Node<(Box<u8>, u64)>>() <= 208);
+        assert!(core::mem::size_of::<Node<[u64; 2]>>() <= 216);
     }
 }
