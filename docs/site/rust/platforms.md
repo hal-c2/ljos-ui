@@ -87,6 +87,8 @@ ljos android run
 ljos android bundle
 ```
 
+While you work, `ljos android run --watch` keeps the application on the phone or emulator in step with your QML: each file you save in the crate's `qml/` directory (or the directory you give `--watch`) is applied to the running application with its state kept, as `ljos run --watch` does on the desktop. It uses a debug package, reaches the phone with `adb reverse`, and runs until you stop it with Ctrl-C. A file you remove goes back to the one the application was built with.
+
 ## See also
 
 - [How a Rust and Ljós App Fits Together](./overview.md)
