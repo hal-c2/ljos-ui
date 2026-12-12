@@ -21,10 +21,24 @@ pub static SENSORS: Part = Part::new("platform::SENSORS", super::sensors::regist
 /// `QtNetwork`'s `NetworkInformation`.
 pub static NETWORK: Part = Part::new("platform::NETWORK", super::network::register);
 /// `QtQml`'s `WorkerScript`, and `QtQml.WorkerScript`'s.
+#[cfg(feature = "js")]
 pub static WORKER_SCRIPT: Part =
     Part::new("platform::WORKER_SCRIPT", super::worker_script::register);
 /// `Ljos.Core`'s `Worker`, which runs on `WorkerScript`'s machinery.
+#[cfg(feature = "js")]
 pub static WORKER: Part = Part::new("platform::WORKER", super::worker::register);
+// Without the JS engine the parts keep their names, which a shaken build's
+// list of parts may name, and register nothing: a worker runs a script,
+// and there is no engine to run it.
+/// `QtQml`'s `WorkerScript`, left out with the JS engine.
+#[cfg(not(feature = "js"))]
+pub static WORKER_SCRIPT: Part = Part::new(
+    "platform::WORKER_SCRIPT",
+    super::workers_left_out::register_worker_script,
+);
+/// `Ljos.Core`'s `Worker`, left out with the JS engine.
+#[cfg(not(feature = "js"))]
+pub static WORKER: Part = Part::new("platform::WORKER", super::workers_left_out::register_worker);
 /// What a script has whatever its file imports: `Qt.platform`,
 /// `Qt.openUrlExternally`, `XMLHttpRequest` and `fetch`.
 pub static GLOBALS: Part = Part::new("platform::GLOBALS", super::register_globals).always();

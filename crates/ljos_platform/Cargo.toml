@@ -12,8 +12,10 @@ build = "build.rs"
 [features]
 default = ["js"]
 # The JS engine (QuickJS) for what the compiler could not lower; off, a
-# fully typed app links none (ljos_engine's `js`).
-js = ["ljos_engine/js"]
+# fully typed app links none (ljos_engine's `js`). The workers come with
+# it: `WorkerScript` and `Worker` run a script, so without the engine a
+# build has none, and links no ljos_worker.
+js = ["ljos_engine/js", "dep:ljos_worker"]
 # The services of a desktop: the system clipboard (arboard), native file
 # and message dialogs (rfd), and the system's opener of URLs. Without it every service is the in-process one,
 # which is what tests and headless hosts want. Desktops only: neither
@@ -30,7 +32,7 @@ ljos_ir = { path = "../ljos_ir" }
 ljos_reactive = { path = "../ljos_reactive" }
 ljos_runtime = { path = "../ljos_runtime" }
 # WorkerScript's script runs on a thread of its own, in a runtime of its own.
-ljos_worker = { path = "../ljos_worker" }
+ljos_worker = { path = "../ljos_worker", optional = true }
 # The Android document picker's portable half warns on every host.
 log.workspace = true
 # responseXML's document is read with the reader XmlListModel uses.

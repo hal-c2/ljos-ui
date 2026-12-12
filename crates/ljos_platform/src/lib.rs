@@ -20,7 +20,8 @@
 //! - `QtSensors`: the device's accelerometer and other motion and
 //!   environment sensors, read through a [`SensorService`];
 //! - `QtQml`'s `WorkerScript`, a script on a thread of its own
-//!   ([`ljos_worker`]), whose answers come through the inbox below;
+//!   (`ljos_worker`), whose answers come through the inbox below; only
+//!   with the `js` feature, as a worker's script needs the JS engine;
 //! - what the application waits on as it starts, off its Engine thread
 //!   ([`StartupWaits`]), for an inspector to tell it has not settled;
 //! - `Qt.platform`.
@@ -69,8 +70,12 @@ mod settings;
 mod startup;
 mod web_fetch;
 mod window_handle;
+#[cfg(feature = "js")]
 mod worker;
+#[cfg(feature = "js")]
 mod worker_script;
+#[cfg(not(feature = "js"))]
+mod workers_left_out;
 mod xhr;
 mod xml_dom;
 
@@ -131,11 +136,15 @@ pub use sensors::{
 pub use settings::{Settings, flush_writes};
 pub use startup::{StartupWait, StartupWaits};
 pub use window_handle::NativeWindow;
+#[cfg(feature = "js")]
 pub use worker::Worker;
+#[cfg(feature = "js")]
 pub use worker_script::{
     WorkerInfo, WorkerScript, has_workers, let_workers_run, panic_worker, recorded_workers,
     running_workers, set_worker_time_limit, set_workers_profiled, workers,
 };
+#[cfg(not(feature = "js"))]
+pub use workers_left_out::{has_workers, let_workers_run, running_workers};
 
 /// Registers `QtQuick.Dialogs`, `QtCore`, `Ljos.Platform`, `QtSensors`, `QtNetwork`'s
 /// `NetworkInformation`, `QtQml`'s `WorkerScript`, `Ljos.Core`'s `Worker`, `Qt.platform`,
