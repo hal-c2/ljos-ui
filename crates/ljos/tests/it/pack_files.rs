@@ -307,6 +307,68 @@ QtObject {
 }
 
 #[test]
+fn a_pack_carries_the_program_each_shader_source_compiles_to() {
+    let root = tempfile::tempdir().unwrap();
+    write(
+        root.path(),
+        "CMakeLists.txt",
+        b"qt_add_resources(app s PREFIX /s FILES fx.frag)\n",
+    );
+    write(
+        root.path(),
+        "fx.frag",
+        include_bytes!("../../../ljos_shader/defaults/default.frag"),
+    );
+    // A `.ljsh` the project made itself is carried as it is.
+    write(root.path(), "own.frag", b"not GLSL a ShaderEffect reads");
+    write(root.path(), "own.frag.ljsh", b"the project's own");
+    // A Quick3D material's snippet is no ShaderEffect's program.
+    write(
+        root.path(),
+        "snippet.frag",
+        b"void MAIN() { FRAGCOLOR = vec4(1.0); }\n",
+    );
+    write(
+        root.path(),
+        "Main.qml",
+        br#"import QtQuick
+Item {
+    ShaderEffect { width: 20; height: 20; fragmentShader: "qrc:/s/fx.frag" }
+    ShaderEffect { width: 20; height: 20; fragmentShader: "own.frag" }
+    property url snippet: "snippet.frag"
+}
+"#,
+    );
+    let pack = built(root.path());
+    drop(root);
+
+    let engine = ljos::engine();
+    let source = ljos::MapSource::from_pack(&pack).unwrap();
+    let carried: Vec<String> = source.resources().map(|(key, _)| key.to_owned()).collect();
+    let by_key = source.resource_url("fx.frag.ljsh");
+    let own = source.resource_url("own.frag.ljsh");
+    ljos::create_root(&engine, source, "Main").unwrap();
+    let platform = ljos_platform::Platform::of(&engine);
+    // Found where a ShaderEffect looks for it: beside the source's URL.
+    for url in [by_key.as_str(), "qrc:/s/fx.frag.ljsh"] {
+        let bytes = platform
+            .resource(url)
+            .unwrap_or_else(|| panic!("{url} in {carried:?}"));
+        let text = std::str::from_utf8(&bytes).unwrap();
+        let compiled = ljos_shader::Compiled::from_artifact(text).unwrap();
+        assert_eq!(compiled.stage, ljos_shader::Stage::Fragment, "{url}");
+    }
+    assert_eq!(
+        platform.resource(&own).as_deref(),
+        Some(&b"the project's own"[..])
+    );
+    assert!(
+        !carried.iter().any(|key| key == "snippet.frag.ljsh"),
+        "{carried:?}"
+    );
+}
+
+#[test]
 fn a_shader_effect_compiles_the_source_its_pack_carries() {
     let root = tempfile::tempdir().unwrap();
     write(

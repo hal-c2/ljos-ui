@@ -1132,13 +1132,21 @@ impl Options {
             Some(reach) => self.left_out(&carried, &addresses, reach),
             None => BTreeSet::new(),
         };
-        for (key, (path, _)) in carried {
-            if left_out.contains(&key) {
-                source.insert_left_out_file(key);
+        // Each shader source carried with the program it compiles to, by
+        // the key of the source.
+        let mut precompiled = BTreeMap::new();
+        for (key, (path, _)) in &carried {
+            if left_out.contains(key) {
+                source.insert_left_out_file(key.clone());
                 continue;
             }
-            let bytes = std::fs::read(&path).map_err(unread(&path))?;
-            source.insert_resource(key, bytes);
+            let bytes = std::fs::read(path).map_err(unread(path))?;
+            if let Some(artifact) = precompiled_shader(key, &bytes, &carried) {
+                let artifact_key = format!("{key}.{}", ljos_shader::ARTIFACT_SUFFIX);
+                source.insert_resource(artifact_key.clone(), artifact.into_bytes());
+                precompiled.insert(key.clone(), artifact_key);
+            }
+            source.insert_resource(key.clone(), bytes);
         }
         for (address, key) in addresses {
             // The program is told a file it asks for by its address was
@@ -1146,6 +1154,10 @@ impl Options {
             if left_out.contains(&key) {
                 source.insert_left_out_file(address);
             } else {
+                if let Some(artifact_key) = precompiled.get(&key) {
+                    let artifact = format!("{address}.{}", ljos_shader::ARTIFACT_SUFFIX);
+                    source.insert_resource_address(artifact, artifact_key.clone());
+                }
                 source.insert_resource_address(address, key);
             }
         }
@@ -1669,6 +1681,37 @@ impl Options {
         }
         found
     }
+}
+
+/// The program a carried `.vert` or `.frag` (`key`, `bytes`) compiles to,
+/// as a `.ljsh` file's text, when the project carries no `.ljsh` of its
+/// own beside it. A ShaderEffect finds it as it finds one `ljos shaders`
+/// made, so a program linked without the shader compiler (naga,
+/// `ljos_quick`'s `shader-compile`, which a shipped program leaves off)
+/// shows its shaders all the same. `None` for one that does not compile
+/// as a ShaderEffect's: a Quick3D material's snippet is a `.frag` too,
+/// and its own compiler reads it when it is shown; a ShaderEffect given
+/// one that fails says why when it is shown in a program that compiles.
+fn precompiled_shader(
+    key: &str,
+    bytes: &[u8],
+    carried: &BTreeMap<String, (PathBuf, bool)>,
+) -> Option<String> {
+    let extension = key.rsplit_once('.')?.1;
+    let stage = if extension.eq_ignore_ascii_case("frag") {
+        ljos_shader::Stage::Fragment
+    } else if extension.eq_ignore_ascii_case("vert") {
+        ljos_shader::Stage::Vertex
+    } else {
+        return None;
+    };
+    if carried.contains_key(&format!("{key}.{}", ljos_shader::ARTIFACT_SUFFIX)) {
+        return None;
+    }
+    let text = std::str::from_utf8(bytes).ok()?;
+    ljos_shader::compile(text, stage)
+        .ok()
+        .map(|compiled| compiled.to_artifact())
 }
 
 /// Where a build writes the reach of the pack `pack`: `reach.json` beside
