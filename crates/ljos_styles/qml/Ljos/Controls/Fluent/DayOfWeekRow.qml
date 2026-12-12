@@ -7,6 +7,7 @@
 import QtQuick
 import QtQuick.Templates as T
 import Ljos.Controls.Fluent
+import Ljos.Controls.Fluent.impl
 
 T.AbstractDayOfWeekRow {
     id: control
@@ -16,23 +17,23 @@ T.AbstractDayOfWeekRow {
     implicitHeight: Math.max(implicitBackgroundHeight + topInset + bottomInset,
                              implicitContentHeight + topPadding + bottomPadding)
 
-    font: FluentTheme.captionFont
+    font: control.FluentLook.scheme.captionFont
     // The cells touch, as the days under them do.
     spacing: 0
-    topPadding: FluentTheme.spacingSmall
-    bottomPadding: FluentTheme.spacingSmall
+    topPadding: control.FluentLook.scheme.spacingSmall
+    bottomPadding: control.FluentLook.scheme.spacingSmall
 
     delegate: Component {
         Text {
             required property string shortName
 
             implicitWidth: 40
-            implicitHeight: FluentTheme.controlHeight
+            implicitHeight: control.FluentLook.scheme.controlHeight
             horizontalAlignment: Text.AlignHCenter
             verticalAlignment: Text.AlignVCenter
             text: shortName
-            font: FluentTheme.captionFont
-            color: FluentTheme.textSecondary
+            font: control.FluentLook.scheme.captionFont
+            color: control.FluentLook.scheme.textSecondary
         }
     }
 

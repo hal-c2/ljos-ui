@@ -2,6 +2,7 @@
 import Ljos.Ui
 import Ljos.Core
 import QtQuick.Templates as T
+import Ljos.Controls.Windows.impl
 
 T.MenuSeparator {
     id: control
@@ -19,7 +20,7 @@ T.MenuSeparator {
         Rectangle {
             implicitWidth: 188
             implicitHeight: 1
-            fill: WindowsTheme.separator
+            fill: control.WindowsLook.scheme.separator
         }
     }
 }

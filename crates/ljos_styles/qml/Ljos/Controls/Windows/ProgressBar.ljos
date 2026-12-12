@@ -2,6 +2,7 @@
 import Ljos.Ui
 import Ljos.Core
 import QtQuick.Templates as T
+import Ljos.Controls.Windows.impl
 
 T.ProgressBar {
     id: control
@@ -19,7 +20,7 @@ T.ProgressBar {
             id: track
 
             implicitWidth: 200
-            implicitHeight: WindowsTheme.progressHeight - 2
+            implicitHeight: control.WindowsLook.scheme.progressHeight - 2
             clip: control.indeterminate
 
             Rectangle {
@@ -28,7 +29,7 @@ T.ProgressBar {
                 x: control.mirrored ? track.width - width : 0
                 width: control.position * track.width
                 height: track.height
-                fill: WindowsTheme.progress
+                fill: control.WindowsLook.scheme.progress
             }
 
             Rectangle {
@@ -45,9 +46,9 @@ T.ProgressBar {
 
                 visible: control.indeterminate
                 x: control.mirrored ? track.width - width - along : along
-                width: WindowsTheme.reducedMotion ? track.width / 3 : track.width / 4
+                width: control.WindowsLook.scheme.reducedMotion ? track.width / 3 : track.width / 4
                 height: track.height
-                fill: WindowsTheme.progress
+                fill: control.WindowsLook.scheme.progress
                 opacity: 1
 
                 NumberAnimation on phase {
@@ -55,13 +56,13 @@ T.ProgressBar {
                     to: 1
                     duration: 2000
                     loops: Animation.Infinite
-                    running: control.indeterminate && control.visible && !WindowsTheme.reducedMotion
+                    running: control.indeterminate && control.visible && !control.WindowsLook.scheme.reducedMotion
                     // A stopped sweep is put back at the start, where the
                     // pulse shows it.
                     onRunningChanged: if (!running) sweep.phase = bind(() => sweep.way > 0 ? sweep.width / sweep.way : 0)
                 }
                 SequentialAnimation on opacity {
-                    running: control.indeterminate && control.visible && WindowsTheme.reducedMotion
+                    running: control.indeterminate && control.visible && control.WindowsLook.scheme.reducedMotion
                     loops: Animation.Infinite
                     onRunningChanged: if (!running) sweep.opacity = 1
                     NumberAnimation { to: 0.4; duration: 800; easing.type: Easing.InOutSine }
@@ -74,12 +75,12 @@ T.ProgressBar {
     background: Component {
         Rectangle {
             implicitWidth: 200
-            implicitHeight: WindowsTheme.progressHeight
+            implicitHeight: control.WindowsLook.scheme.progressHeight
             y: (control.height - height) / 2
-            height: WindowsTheme.progressHeight
-            fill: WindowsTheme.progressTrack
+            height: control.WindowsLook.scheme.progressHeight
+            fill: control.WindowsLook.scheme.progressTrack
             border.width: 1
-            border.color: WindowsTheme.border
+            border.color: control.WindowsLook.scheme.border
         }
     }
 }

@@ -11,6 +11,7 @@ import Ljos.Ui
 import Ljos.Core
 import QtQuick.Templates as T
 import QtQuick.Controls.iOS.impl
+import Ljos.Controls.iOS.impl
 
 T.TextArea {
     id: control
@@ -27,22 +28,22 @@ T.TextArea {
                              implicitBackgroundHeight + topInset + bottomInset,
                              placeholder.implicitHeight + topPadding + bottomPadding)
 
-    padding: IOSTheme.spacing
-    leftPadding: IOSTheme.spacing + 2
-    rightPadding: IOSTheme.spacing + 2
+    padding: control.IOSLook.scheme.spacing
+    leftPadding: control.IOSLook.scheme.spacing + 2
+    rightPadding: control.IOSLook.scheme.spacing + 2
     hoverEnabled: true
-    opacity: enabled ? 1 : IOSTheme.disabledOpacity
+    opacity: enabled ? 1 : control.IOSLook.scheme.disabledOpacity
 
-    font.pixelSize: IOSTheme.fontSize
-    color: IOSTheme.label
-    selectionColor: IOSTheme.alpha(IOSTheme.tint, 0.3)
-    selectedTextColor: IOSTheme.label
-    placeholderTextColor: IOSTheme.placeholderText
+    font.pixelSize: control.IOSLook.scheme.fontSize
+    color: control.IOSLook.scheme.label
+    selectionColor: control.IOSLook.scheme.alpha(control.IOSLook.scheme.tint, 0.3)
+    selectedTextColor: control.IOSLook.scheme.label
+    placeholderTextColor: control.IOSLook.scheme.placeholderText
 
     cursorDelegate: Rectangle {
         width: 2
         radius: 1
-        fill: IOSTheme.tint
+        fill: control.IOSLook.scheme.tint
         visible: control.cursorVisible
     }
 
@@ -66,15 +67,15 @@ T.TextArea {
     background: Component {
         Rectangle {
             implicitWidth: 200
-            implicitHeight: IOSTheme.fieldHeight * 2
+            implicitHeight: control.IOSLook.scheme.fieldHeight * 2
             visible: !control.scrolled
-            radius: IOSTheme.fieldRadius
-            fill: IOSTheme.tertiarySystemFill
+            radius: control.IOSLook.scheme.fieldRadius
+            fill: control.IOSLook.scheme.tertiarySystemFill
 
             FocusRing {
                 cornerRadius: parent.radius
                 shown: control.visualFocus
-                tint: IOSTheme.tint
+                tint: control.IOSLook.scheme.tint
             }
         }
     }

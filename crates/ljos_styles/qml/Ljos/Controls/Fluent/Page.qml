@@ -6,6 +6,7 @@
 import QtQuick
 import QtQuick.Templates as T
 import Ljos.Controls.Fluent
+import Ljos.Controls.Fluent.impl
 
 T.Page {
     id: control
@@ -19,11 +20,11 @@ T.Page {
                              + (implicitHeaderHeight > 0 ? implicitHeaderHeight + spacing : 0)
                              + (implicitFooterHeight > 0 ? implicitFooterHeight + spacing : 0))
 
-    font: FluentTheme.bodyFont
+    font: control.FluentLook.scheme.bodyFont
 
     background: Component {
         Rectangle {
-            color: FluentTheme.solidBase
+            color: control.FluentLook.scheme.solidBase
         }
     }
 }

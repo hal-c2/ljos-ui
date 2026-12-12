@@ -24,15 +24,15 @@ Base.PopoverBase {
     implicitHeight: Math.max(implicitBackgroundHeight + topInset + bottomInset,
                              contentHeight + topPadding + bottomPadding)
 
-    gap: MacOSTheme.spacingSmall
-    margins: MacOSTheme.spacing
-    padding: MacOSTheme.spacing + MacOSTheme.spacingSmall
+    gap: control.MacOSLook.scheme.spacingSmall
+    margins: control.MacOSLook.scheme.spacing
+    padding: control.MacOSLook.scheme.spacing + control.MacOSLook.scheme.spacingSmall
 
     enter: PopupEnter { grows: true }
     exit: PopupExit {}
 
     T.Overlay.modal: Rectangle {
-        color: Qt.rgba(0, 0, 0, MacOSTheme.dark ? 0.4 : 0.2)
+        color: Qt.rgba(0, 0, 0, control.MacOSLook.scheme.dark ? 0.4 : 0.2)
     }
     T.Overlay.modeless: Rectangle {
         color: "transparent"

@@ -3,6 +3,7 @@ import Ljos.Ui
 import Ljos.Core
 import QtQuick.Templates as T
 import QtQuick.Controls.iOS.impl
+import Ljos.Controls.iOS.impl
 
 T.Frame {
     id: control
@@ -12,24 +13,24 @@ T.Frame {
     implicitHeight: Math.max(implicitBackgroundHeight + topInset + bottomInset,
                              contentHeight + topPadding + bottomPadding)
 
-    padding: IOSTheme.spacing + IOSTheme.spacingSmall
+    padding: control.IOSLook.scheme.spacing + control.IOSLook.scheme.spacingSmall
 
     background: Component {
         Item {
             SoftShadow {
-                visible: !IOSTheme.dark
+                visible: !control.IOSLook.scheme.dark
                 width: parent.width
                 height: parent.height
-                radius: IOSTheme.radiusLarge
+                radius: control.IOSLook.scheme.radiusLarge
                 offset: 2
                 spread: 6
-                color: IOSTheme.shadow
+                color: control.IOSLook.scheme.shadow
             }
             Rectangle {
                 width: parent.width
                 height: parent.height
-                radius: IOSTheme.radiusLarge
-                fill: IOSTheme.secondarySystemGroupedBackground
+                radius: control.IOSLook.scheme.radiusLarge
+                fill: control.IOSLook.scheme.secondarySystemGroupedBackground
             }
         }
     }

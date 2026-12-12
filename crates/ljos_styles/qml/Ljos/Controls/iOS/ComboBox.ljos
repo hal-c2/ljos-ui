@@ -5,6 +5,7 @@ import Ljos.Core
 import QtQuick.Templates as T
 import QtQuick.Controls.iOS.impl
 import Ljos.Controls as L
+import Ljos.Controls.iOS.impl
 
 T.ComboBox {
     id: control
@@ -22,36 +23,36 @@ T.ComboBox {
                              Math.max(implicitContentHeight, implicitIndicatorHeight)
                              + topPadding + bottomPadding)
 
-    readonly property real startSpace: IOSTheme.spacing + (iconName.length > 0 ? IOSTheme.iconSize + IOSTheme.spacing : 0)
-    readonly property real endSpace: IOSTheme.spacing + 12 + IOSTheme.spacingSmall
+    readonly property real startSpace: control.IOSLook.scheme.spacing + (iconName.length > 0 ? control.IOSLook.scheme.iconSize + control.IOSLook.scheme.spacing : 0)
+    readonly property real endSpace: control.IOSLook.scheme.spacing + 12 + control.IOSLook.scheme.spacingSmall
     padding: 0
     leftPadding: mirrored ? endSpace : startSpace
     rightPadding: mirrored ? startSpace : endSpace
     hoverEnabled: true
-    font.pixelSize: IOSTheme.fontSize
-    opacity: enabled ? 1 : IOSTheme.disabledOpacity
+    font.pixelSize: control.IOSLook.scheme.fontSize
+    opacity: enabled ? 1 : control.IOSLook.scheme.disabledOpacity
 
     delegate: T.ItemDelegate {
         id: row
         objectName: "row" + index
         width: ListView.view ? ListView.view.width : control.width
-        implicitHeight: IOSTheme.rowHeight
+        implicitHeight: control.IOSLook.scheme.rowHeight
         text: control.textAt(index)
         readonly property bool chosen: control.markCurrent && index === control.currentIndex
         enabled: control.disabledRows.indexOf(index) < 0
         highlighted: control.highlightedIndex === index
         hoverEnabled: control.hoverEnabled
-        leftPadding: IOSTheme.rowInset
-        rightPadding: IOSTheme.rowInset
+        leftPadding: control.IOSLook.scheme.rowInset
+        rightPadding: control.IOSLook.scheme.rowInset
         font: control.font
-        opacity: enabled ? 1 : IOSTheme.disabledOpacity
+        opacity: enabled ? 1 : control.IOSLook.scheme.disabledOpacity
 
         Accessible.checkable: control.markCurrent
         Accessible.checked: chosen
 
         contentItem: Component {
             Item {
-                implicitWidth: label.implicitWidth + IOSTheme.spacing + IOSTheme.iconSizeSmall
+                implicitWidth: label.implicitWidth + control.IOSLook.scheme.spacing + control.IOSLook.scheme.iconSizeSmall
                 implicitHeight: label.implicitHeight
 
                 // The checkmark leads, as a menu's does.
@@ -59,21 +60,21 @@ T.ComboBox {
                     objectName: "check"
                     x: control.mirrored ? parent.width - width : 0
                     y: (parent.height - height) / 2
-                    width: IOSTheme.iconSizeSmall
-                    height: IOSTheme.iconSizeSmall
+                    width: control.IOSLook.scheme.iconSizeSmall
+                    height: control.IOSLook.scheme.iconSizeSmall
                     visible: row.chosen
-                    color: IOSTheme.tint
+                    color: control.IOSLook.scheme.tint
                 }
 
                 Text {
                     id: label
                     objectName: "rowLabel"
-                    x: control.mirrored ? 0 : IOSTheme.iconSizeSmall + IOSTheme.spacing
-                    width: parent.width - IOSTheme.spacing - IOSTheme.iconSizeSmall
+                    x: control.mirrored ? 0 : control.IOSLook.scheme.iconSizeSmall + control.IOSLook.scheme.spacing
+                    width: parent.width - control.IOSLook.scheme.spacing - control.IOSLook.scheme.iconSizeSmall
                     height: parent.height
                     text: row.text
                     font: row.font
-                    color: IOSTheme.label
+                    color: control.IOSLook.scheme.label
                     elide: Text.ElideRight
                     verticalAlignment: Text.AlignVCenter
                     align: control.mirrored ? Text.AlignRight : Text.AlignLeft
@@ -86,12 +87,12 @@ T.ComboBox {
                 Rectangle {
                     width: parent.width
                     height: parent.height
-                    fill: row.highlighted || row.down || row.hovered ? IOSTheme.systemFill : "transparent"
+                    fill: row.highlighted || row.down || row.hovered ? control.IOSLook.scheme.systemFill : "transparent"
                 }
                 FocusRing {
                     gap: 0
                     shown: row.highlighted
-                    tint: IOSTheme.tint
+                    tint: control.IOSLook.scheme.tint
                 }
             }
         }
@@ -99,10 +100,10 @@ T.ComboBox {
 
     indicator: Component {
         Chevron {
-            x: control.mirrored ? IOSTheme.spacing : control.width - width - IOSTheme.spacing
+            x: control.mirrored ? control.IOSLook.scheme.spacing : control.width - width - control.IOSLook.scheme.spacing
             y: (control.height - height) / 2
             direction: "updown"
-            color: IOSTheme.tint
+            color: control.IOSLook.scheme.tint
         }
     }
 
@@ -131,11 +132,11 @@ T.ComboBox {
             L.Icon {
                 objectName: "glyph"
                 visible: control.iconName.length > 0
-                x: control.mirrored ? parent.width + IOSTheme.spacing : -(IOSTheme.iconSize + IOSTheme.spacing)
+                x: control.mirrored ? parent.width + control.IOSLook.scheme.spacing : -(control.IOSLook.scheme.iconSize + control.IOSLook.scheme.spacing)
                 y: (parent.height - height) / 2
                 name: control.iconName
-                size: IOSTheme.iconSize
-                color: IOSTheme.tint
+                size: control.IOSLook.scheme.iconSize
+                color: control.IOSLook.scheme.tint
             }
 
             Text {
@@ -146,7 +147,7 @@ T.ComboBox {
                 height: parent.height
                 text: control.displayText
                 font: control.font
-                color: IOSTheme.tint
+                color: control.IOSLook.scheme.tint
                 elide: Text.ElideRight
                 verticalAlignment: Text.AlignVCenter
                 align: control.mirrored ? Text.AlignRight : Text.AlignLeft
@@ -157,7 +158,7 @@ T.ComboBox {
     background: Component {
         Item {
             implicitWidth: 120
-            implicitHeight: IOSTheme.controlHeight
+            implicitHeight: control.IOSLook.scheme.controlHeight
 
             readonly property bool ring: control.visualFocus || control.editable && control.activeFocus
             readonly property bool framed: control.outline || control.editable
@@ -165,13 +166,13 @@ T.ComboBox {
             Rectangle {
                 width: parent.width
                 height: parent.height
-                radius: IOSTheme.radius
-                fill: control.down || control.popup.visible ? IOSTheme.pressed(IOSTheme.tintedFill)
-                     : framed ? IOSTheme.tintedFill : "transparent"
+                radius: control.IOSLook.scheme.radius
+                fill: control.down || control.popup.visible ? control.IOSLook.scheme.pressed(control.IOSLook.scheme.tintedFill)
+                     : framed ? control.IOSLook.scheme.tintedFill : "transparent"
             }
             FocusRing {
-                cornerRadius: IOSTheme.radius
-                tint: IOSTheme.tint
+                cornerRadius: control.IOSLook.scheme.radius
+                tint: control.IOSLook.scheme.tint
                 shown: parent.ring
             }
         }
@@ -182,8 +183,8 @@ T.ComboBox {
             // The combo box flips it above where the window has no room
             // below; only where it was put can say which way it opened.
             readonly property bool upward: y < 0
-            y: control.height + IOSTheme.spacingSmall
-            width: Math.max(control.width, IOSTheme.menuWidth)
+            y: control.height + control.IOSLook.scheme.spacingSmall
+            width: Math.max(control.width, control.IOSLook.scheme.menuWidth)
             implicitHeight: Math.min(320, contentItem.implicitHeight + topPadding + bottomPadding)
             closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutsideParent
 

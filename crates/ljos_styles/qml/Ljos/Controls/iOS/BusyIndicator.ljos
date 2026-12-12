@@ -9,6 +9,7 @@ import Ljos.Ui
 import Ljos.Core
 import QtQuick.Templates as T
 import QtQuick.Controls.iOS.impl
+import Ljos.Controls.iOS.impl
 
 T.BusyIndicator {
     id: control
@@ -20,7 +21,7 @@ T.BusyIndicator {
     implicitHeight: Math.max(implicitBackgroundHeight + topInset + bottomInset,
                              implicitContentHeight + topPadding + bottomPadding)
 
-    padding: IOSTheme.spacingSmall
+    padding: control.IOSLook.scheme.spacingSmall
 
     contentItem: Component {
         Item {
@@ -28,13 +29,13 @@ T.BusyIndicator {
 
             readonly property bool large: control.width > 30 + control.leftPadding + control.rightPadding
                                           && control.height > 30 + control.topPadding + control.bottomPadding
-            implicitWidth: large ? 37 : IOSTheme.iconSize
-            implicitHeight: large ? 37 : IOSTheme.iconSize
+            implicitWidth: large ? 37 : control.IOSLook.scheme.iconSize
+            implicitHeight: large ? 37 : control.IOSLook.scheme.iconSize
             opacity: control.running ? 1 : 0
             visible: opacity > 0
 
             Behavior on opacity {
-                NumberAnimation { duration: IOSTheme.quick; easing.type: Easing.OutCubic }
+                NumberAnimation { duration: control.IOSLook.scheme.quick; easing.type: Easing.OutCubic }
             }
 
             ActivitySpokes {
@@ -42,7 +43,7 @@ T.BusyIndicator {
                 anchors.centerIn: parent
                 width: Math.min(ring.width, ring.height)
                 height: width
-                color: IOSTheme.systemGray
+                color: control.IOSLook.scheme.systemGray
                 running: ring.visible && control.visible
             }
         }

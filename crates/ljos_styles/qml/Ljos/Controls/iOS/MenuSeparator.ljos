@@ -2,6 +2,7 @@
 import Ljos.Ui
 import Ljos.Core
 import QtQuick.Templates as T
+import Ljos.Controls.iOS.impl
 
 T.MenuSeparator {
     id: control
@@ -15,9 +16,9 @@ T.MenuSeparator {
 
     contentItem: Component {
         Rectangle {
-            implicitWidth: IOSTheme.menuWidth
-            implicitHeight: IOSTheme.spacing
-            fill: IOSTheme.alpha(IOSTheme.separator, 0.5)
+            implicitWidth: control.IOSLook.scheme.menuWidth
+            implicitHeight: control.IOSLook.scheme.spacing
+            fill: control.IOSLook.scheme.alpha(control.IOSLook.scheme.separator, 0.5)
         }
     }
 }

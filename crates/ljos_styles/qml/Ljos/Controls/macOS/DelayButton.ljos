@@ -13,15 +13,16 @@ import Ljos.Ui
 import Ljos.Core
 import QtQuick.Templates as T
 import QtQuick.Controls.macOS.impl
+import Ljos.Controls.macOS.impl
 
 T.DelayButton {
     id: control
     // WAI-ARIA's button pattern: Return and Enter press it as Space does.
     pressesOnEnter: true
 
-    readonly property color ink: !enabled ? MacOSTheme.disabledControlText
-                                 : checked || progress > 0.5 ? MacOSTheme.accentText
-                                 : MacOSTheme.controlText
+    readonly property color ink: !enabled ? control.MacOSLook.scheme.disabledControlText
+                                 : checked || progress > 0.5 ? control.MacOSLook.scheme.accentText
+                                 : control.MacOSLook.scheme.controlText
 
     implicitWidth: Math.max(implicitBackgroundWidth + leftInset + rightInset,
                             implicitContentWidth + leftPadding + rightPadding)
@@ -29,9 +30,9 @@ T.DelayButton {
                              implicitContentHeight + topPadding + bottomPadding)
 
     padding: 0
-    horizontalPadding: MacOSTheme.metrics.buttonPadding
+    horizontalPadding: control.MacOSLook.scheme.metrics.buttonPadding
     hoverEnabled: true
-    font.pixelSize: MacOSTheme.fontSize
+    font.pixelSize: control.MacOSLook.scheme.fontSize
 
     contentItem: Component {
         Text {
@@ -49,13 +50,13 @@ T.DelayButton {
         Item {
             id: plate
             implicitWidth: 80
-            implicitHeight: MacOSTheme.metrics.buttonHeight
+            implicitHeight: control.MacOSLook.scheme.metrics.buttonHeight
             opacity: control.enabled ? 1 : 0.5
 
             Bezel {
                 anchors.fill: parent
                 look: MacOSTheme
-                radius: MacOSTheme.metrics.buttonRadius
+                radius: control.MacOSLook.scheme.metrics.buttonRadius
                 down: control.down
                 filled: control.checked
                 focusShown: control.visualFocus
@@ -72,8 +73,8 @@ T.DelayButton {
                     x: control.mirrored ? parent.width - plate.width : 0
                     width: plate.width
                     height: plate.height
-                    radius: MacOSTheme.metrics.buttonRadius
-                    fill: MacOSTheme.accent
+                    radius: control.MacOSLook.scheme.metrics.buttonRadius
+                    fill: control.MacOSLook.scheme.accent
                 }
             }
         }

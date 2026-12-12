@@ -6,8 +6,10 @@
 // label colour.
 import QtQuick
 import Ljos.Controls as L
+import Ljos.Controls.iOS.impl
 
 L.Icon {
-    size: IOSTheme.iconSize
-    color: IOSTheme.label
+    id: control
+    size: control.IOSLook.scheme.iconSize
+    color: control.IOSLook.scheme.label
 }

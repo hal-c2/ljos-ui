@@ -17,6 +17,7 @@ import QtQuick
 import QtQuick.Controls.impl
 import QtQuick.Templates as T
 import QtQuick.Controls.macOS.impl
+import Ljos.Controls.macOS.impl
 
 T.Button {
     id: control
@@ -30,30 +31,30 @@ T.Button {
     property string iconName: ""
     // SwiftUI's `.controlSize` on this one button (MacOSTheme.mini …
     // MacOSTheme.extraLarge), so a row can mix sizes; unset, the theme's.
-    property int controlSize: MacOSTheme.controlSize
+    property int controlSize: control.MacOSLook.scheme.controlSize
     // The measures at that size, as MacOSTheme.metrics gives the theme's.
     // At the theme's own size the theme's font and icon sizes stay, which
     // an app may have set.
-    readonly property bool themeSized: controlSize === MacOSTheme.controlSize
-    readonly property var metrics: themeSized ? MacOSTheme.metrics
-                                   : MacOSTheme.glass ? Aqua.glassMetrics(controlSize)
+    readonly property bool themeSized: controlSize === control.MacOSLook.scheme.controlSize
+    readonly property var metrics: themeSized ? control.MacOSLook.scheme.metrics
+                                   : control.MacOSLook.scheme.glass ? Aqua.glassMetrics(controlSize)
                                    : Aqua.metrics(controlSize)
-    property real iconSize: themeSized ? MacOSTheme.iconSize : metrics.iconSize
+    property real iconSize: themeSized ? control.MacOSLook.scheme.iconSize : metrics.iconSize
     readonly property bool filled: primary || destructive
     // How far the glass draws its edge past the box (Aqua.glassMetrics'
     // `buttonOutset`): only while the bezel is glass, which a borderless
     // button's is not unless filled.
-    readonly property real glassOutset: MacOSTheme.glass && (!subtle || primary || checked)
+    readonly property real glassOutset: control.MacOSLook.scheme.glass && (!subtle || primary || checked)
                                         ? metrics.buttonOutset : 0
     readonly property color fill: destructive
-                                  ? (down ? Aqua.pressed(MacOSTheme.destructive, MacOSTheme.dark)
-                                          : MacOSTheme.destructive)
-                                  : (down ? MacOSTheme.accentPressed : MacOSTheme.accent)
-    readonly property color ink: !enabled ? MacOSTheme.disabledControlText
+                                  ? (down ? Aqua.pressed(control.MacOSLook.scheme.destructive, control.MacOSLook.scheme.dark)
+                                          : control.MacOSLook.scheme.destructive)
+                                  : (down ? control.MacOSLook.scheme.accentPressed : control.MacOSLook.scheme.accent)
+    readonly property color ink: !enabled ? control.MacOSLook.scheme.disabledControlText
                                  : primary || checked
-                                   ? (destructive ? MacOSTheme.destructiveText : MacOSTheme.accentText)
-                                 : destructive ? MacOSTheme.destructive
-                                 : subtle ? MacOSTheme.label : MacOSTheme.controlText
+                                   ? (destructive ? control.MacOSLook.scheme.destructiveText : control.MacOSLook.scheme.accentText)
+                                 : destructive ? control.MacOSLook.scheme.destructive
+                                 : subtle ? control.MacOSLook.scheme.label : control.MacOSLook.scheme.controlText
 
     icon.width: iconSize
     icon.height: iconSize
@@ -75,13 +76,13 @@ T.Button {
     // and below. One line is centred in the plate's height.
     topPadding: (contentItem && contentItem.iconOverText !== undefined
                  ? contentItem.iconOverText === true
-                 : display === T.AbstractButton.TextUnderIcon) ? MacOSTheme.spacing / 2 : 0
+                 : display === T.AbstractButton.TextUnderIcon) ? control.MacOSLook.scheme.spacing / 2 : 0
     bottomPadding: (contentItem && contentItem.iconOverText !== undefined
                     ? contentItem.iconOverText === true
-                    : display === T.AbstractButton.TextUnderIcon) ? MacOSTheme.spacing / 2 : 0
+                    : display === T.AbstractButton.TextUnderIcon) ? control.MacOSLook.scheme.spacing / 2 : 0
     spacing: 6
     hoverEnabled: true
-    font.pixelSize: themeSized ? MacOSTheme.fontSize : metrics.fontSize
+    font.pixelSize: themeSized ? control.MacOSLook.scheme.fontSize : metrics.fontSize
 
     contentItem: Component {
         Item {
@@ -163,9 +164,9 @@ T.Button {
                 x: control.mirrored ? 0 : parent.width - width
                 y: (parent.height - height) / 2
                 name: "chevron-down"
-                size: MacOSTheme.iconSizeSmall
+                size: control.MacOSLook.scheme.iconSizeSmall
                 color: control.primary || control.checked ? control.ink
-                       : control.enabled ? MacOSTheme.secondaryLabel : MacOSTheme.disabledControlText
+                       : control.enabled ? control.MacOSLook.scheme.secondaryLabel : control.MacOSLook.scheme.disabledControlText
             }
         }
     }
@@ -180,7 +181,7 @@ T.Button {
             Rectangle {
                 anchors.fill: parent
                 radius: control.metrics.buttonRadius
-                color: MacOSTheme.quaternaryLabel
+                color: control.MacOSLook.scheme.quaternaryLabel
                 visible: control.subtle && control.hovered && !control.down
                          && !control.primary && !control.checked
             }
@@ -190,7 +191,7 @@ T.Button {
                 radius: control.metrics.buttonRadius
                 down: control.down
                 filled: control.primary || control.checked
-                fillColor: control.destructive ? MacOSTheme.destructive : MacOSTheme.accent
+                fillColor: control.destructive ? control.MacOSLook.scheme.destructive : control.MacOSLook.scheme.accent
                 borderless: control.subtle
                 hovered: control.hovered
                 focusShown: control.visualFocus

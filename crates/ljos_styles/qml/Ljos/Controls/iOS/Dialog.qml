@@ -3,11 +3,12 @@ import QtQuick
 import QtQuick.Templates as T
 import QtQuick.Controls.iOS.impl
 import Ljos.Controls.iOS.impl as I
+import Ljos.Controls.iOS.impl
 
 T.Dialog {
     id: control
 
-    implicitWidth: Math.max(IOSTheme.alertWidth,
+    implicitWidth: Math.max(control.IOSLook.scheme.alertWidth,
                             implicitBackgroundWidth + leftInset + rightInset,
                             contentWidth + leftPadding + rightPadding,
                             implicitHeaderWidth,
@@ -17,8 +18,8 @@ T.Dialog {
                              + (implicitHeaderHeight > 0 ? implicitHeaderHeight + spacing : 0)
                              + (implicitFooterHeight > 0 ? implicitFooterHeight + spacing : 0))
 
-    padding: IOSTheme.spacingLarge
-    topPadding: IOSTheme.spacing
+    padding: control.IOSLook.scheme.spacingLarge
+    topPadding: control.IOSLook.scheme.spacing
     spacing: 0
 
     enter: I.PopupEnter { fromScale: 1.1 }
@@ -29,12 +30,12 @@ T.Dialog {
 
     background: Component {
         Platter {
-            radius: IOSTheme.alertRadius
-            color: IOSTheme.elevatedBackground
+            radius: control.IOSLook.scheme.alertRadius
+            color: control.IOSLook.scheme.elevatedBackground
             translucency: 0.1
             // Liquid Glass follows the app's IOSTheme, not only the system.
-            glass: IOSTheme.glass
-            glassLook: IOSTheme.glassLook
+            glass: control.IOSLook.scheme.glass
+            glassLook: control.IOSLook.scheme.glassLook
 
             // The hairline above the buttons. It is drawn here, not in the
             // footer: the footer stays the DialogButtonBox itself, and an
@@ -46,7 +47,7 @@ T.Dialog {
                 y: shown ? control.footer.y - control.topInset : 0
                 width: parent.width
                 height: 1
-                color: IOSTheme.separator
+                color: control.IOSLook.scheme.separator
             }
         }
     }
@@ -57,19 +58,19 @@ T.Dialog {
             property alias font: label.font
 
             visible: control.title.length > 0
-            implicitWidth: label.implicitWidth + IOSTheme.spacingLarge * 2
-            implicitHeight: label.implicitHeight + IOSTheme.spacingLarge + IOSTheme.spacing
+            implicitWidth: label.implicitWidth + control.IOSLook.scheme.spacingLarge * 2
+            implicitHeight: label.implicitHeight + control.IOSLook.scheme.spacingLarge + control.IOSLook.scheme.spacing
 
             Text {
                 id: label
                 objectName: "title"
-                x: IOSTheme.spacingLarge
-                y: IOSTheme.spacingLarge
-                width: parent.width - IOSTheme.spacingLarge * 2
+                x: control.IOSLook.scheme.spacingLarge
+                y: control.IOSLook.scheme.spacingLarge
+                width: parent.width - control.IOSLook.scheme.spacingLarge * 2
                 text: control.title
-                font.pixelSize: IOSTheme.fontSize
+                font.pixelSize: control.IOSLook.scheme.fontSize
                 font.weight: Font.DemiBold
-                color: IOSTheme.label
+                color: control.IOSLook.scheme.label
                 elide: Text.ElideRight
                 horizontalAlignment: Text.AlignHCenter
             }

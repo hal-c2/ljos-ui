@@ -65,7 +65,7 @@ T.Menu {
     exit: PopupExit {}
 
     T.Overlay.modal: Rectangle {
-        fill: LjosCore.rgba(0, 0, 0, MacOSTheme.dark ? 0.4 : 0.2)
+        fill: LjosCore.rgba(0, 0, 0, control.MacOSLook.scheme.dark ? 0.4 : 0.2)
     }
     T.Overlay.modeless: Rectangle {
         fill: "transparent"

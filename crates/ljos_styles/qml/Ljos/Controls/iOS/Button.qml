@@ -10,6 +10,7 @@ import QtQuick.Controls.impl
 import QtQuick.Templates as T
 import QtQuick.Controls.iOS.impl
 import Ljos.Controls.LiquidGlass
+import Ljos.Controls.iOS.impl
 
 T.Button {
     id: control
@@ -21,22 +22,22 @@ T.Button {
     property bool subtle: false
     property bool chevron: false
     property string iconName: ""
-    property real iconSize: IOSTheme.iconSize
+    property real iconSize: control.IOSLook.scheme.iconSize
     // DECISION: `filled` is what HIG calls a filled button, `primary`; a
     // destructive button that is not primary is tinted red, not filled.
     readonly property bool filled: primary
-    readonly property color accent: destructive ? IOSTheme.destructive : IOSTheme.tint
+    readonly property color accent: destructive ? control.IOSLook.scheme.destructive : control.IOSLook.scheme.tint
     // The tinted look: a light wash of the accent.
-    readonly property color wash: destructive ? IOSTheme.destructiveTintedFill : IOSTheme.tintedFill
+    readonly property color wash: destructive ? control.IOSLook.scheme.destructiveTintedFill : control.IOSLook.scheme.tintedFill
     // The plate's colour; transparent for a plain button.
     readonly property color fill: {
         const base = filled ? accent : wash
         if (subtle && !filled)
             return checked ? base : "transparent"
-        return down ? IOSTheme.pressed(base) : base
+        return down ? control.IOSLook.scheme.pressed(base) : base
     }
     // The label's colour.
-    readonly property color ink: filled ? IOSTheme.onTint : accent
+    readonly property color ink: filled ? control.IOSLook.scheme.onTint : accent
 
     icon.width: iconSize
     icon.height: iconSize
@@ -47,12 +48,12 @@ T.Button {
                              implicitContentHeight + topPadding + bottomPadding)
 
     // The plate is 34 points in a 44-point target.
-    topInset: (IOSTheme.minimumTarget - IOSTheme.controlHeight) / 2
+    topInset: (control.IOSLook.scheme.minimumTarget - control.IOSLook.scheme.controlHeight) / 2
     bottomInset: topInset
     // A checkable one keeps room for the ring a check draws inside its
     // edge, whether checked or not, so checking it does not resize it.
     padding: 0
-    leftPadding: IOSTheme.spacingLarge - 2 + (control.checkable ? 2 : 0)
+    leftPadding: control.IOSLook.scheme.spacingLarge - 2 + (control.checkable ? 2 : 0)
     rightPadding: leftPadding
     // The icon over the text is taller than one line, so the button grows
     // to it and keeps half a spacing above and below. Content says whether
@@ -61,14 +62,14 @@ T.Button {
     // decides.
     topPadding: (contentItem && contentItem.iconOverText !== undefined
                  ? contentItem.iconOverText === true
-                 : display === T.AbstractButton.TextUnderIcon) ? IOSTheme.spacing / 2 : 0
+                 : display === T.AbstractButton.TextUnderIcon) ? control.IOSLook.scheme.spacing / 2 : 0
     bottomPadding: (contentItem && contentItem.iconOverText !== undefined
                     ? contentItem.iconOverText === true
-                    : display === T.AbstractButton.TextUnderIcon) ? IOSTheme.spacing / 2 : 0
-    spacing: IOSTheme.spacingSmall + 2
+                    : display === T.AbstractButton.TextUnderIcon) ? control.IOSLook.scheme.spacing / 2 : 0
+    spacing: control.IOSLook.scheme.spacingSmall + 2
     hoverEnabled: true
-    opacity: enabled ? 1 : IOSTheme.disabledOpacity
-    font.pixelSize: IOSTheme.fontSize
+    opacity: enabled ? 1 : control.IOSLook.scheme.disabledOpacity
+    font.pixelSize: control.IOSLook.scheme.fontSize
     font.weight: filled ? Font.DemiBold : Font.Normal
 
     contentItem: Component {
@@ -77,7 +78,7 @@ T.Button {
             // A plain button's label fades while it is held, as UIKit's.
             opacity: control.subtle && !control.filled && control.down ? 0.3 : 1
             Behavior on opacity {
-                NumberAnimation { duration: IOSTheme.quick; easing.type: Easing.OutCubic }
+                NumberAnimation { duration: control.IOSLook.scheme.quick; easing.type: Easing.OutCubic }
             }
 
             readonly property bool hasIcon: control.iconName.length > 0 || picture.implicitWidth > 0
@@ -171,24 +172,24 @@ T.Button {
     background: Component {
         Item {
             id: face
-            implicitWidth: IOSTheme.controlHeight
-            implicitHeight: IOSTheme.controlHeight
+            implicitWidth: control.IOSLook.scheme.controlHeight
+            implicitHeight: control.IOSLook.scheme.controlHeight
             // Liquid Glass (iOS 26; docs/research/liquid-glass.md §5): a
             // button with a plate is a capsule of glass, tinted, or filled
             // with the accent when it is the filled one; a plain one stays
             // plain. It brightens where it is pressed.
-            readonly property bool glassy: IOSTheme.glass && (control.filled || !control.subtle)
+            readonly property bool glassy: control.IOSLook.scheme.glass && (control.filled || !control.subtle)
 
             Glass {
                 width: parent.width
                 height: parent.height
                 visible: face.glassy
                 size: LiquidGlass.small
-                schemeDark: IOSTheme.dark
-                highContrast: IOSTheme.highContrast
+                schemeDark: control.IOSLook.scheme.dark
+                highContrast: control.IOSLook.scheme.highContrast
                 borders: IOSStyle.glassBorders
-                reducedMotion: IOSTheme.reducedMotion
-                glassLook: IOSTheme.glassLook
+                reducedMotion: control.IOSLook.scheme.reducedMotion
+                glassLook: control.IOSLook.scheme.glassLook
                 prominent: control.filled
                 // The filled button is the accent; the default, tinted
                 // one is a wash of it over the glass, never its plate.
@@ -202,10 +203,10 @@ T.Button {
                 id: plate
                 width: parent.width
                 height: parent.height
-                radius: face.glassy ? height / 2 : IOSTheme.radius
+                radius: face.glassy ? height / 2 : control.IOSLook.scheme.radius
                 color: face.glassy ? "transparent" : control.fill
                 Behavior on color {
-                    ColorAnimation { duration: IOSTheme.quick; easing.type: Easing.OutCubic }
+                    ColorAnimation { duration: control.IOSLook.scheme.quick; easing.type: Easing.OutCubic }
                 }
 
                 // Checked: a ring in the ink, inside the edge, so the
@@ -226,7 +227,7 @@ T.Button {
             // Outside the plate, in the tint, where a key brought the focus.
             FocusRing {
                 objectName: "focusRing"
-                cornerRadius: face.glassy ? height / 2 : IOSTheme.radius
+                cornerRadius: face.glassy ? height / 2 : control.IOSLook.scheme.radius
                 tint: control.accent
                 shown: control.visualFocus
             }

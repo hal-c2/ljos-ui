@@ -11,6 +11,7 @@ import QtQuick.Controls.impl
 import QtQuick.Controls.FluentWinUI3.impl
 import QtQuick.Templates as T
 import Ljos.Controls.Fluent
+import Ljos.Controls.Fluent.impl
 
 T.MenuBarItem {
     id: host
@@ -20,15 +21,15 @@ T.MenuBarItem {
     implicitHeight: Math.max(implicitBackgroundHeight + topInset + bottomInset,
                              implicitContentHeight + topPadding + bottomPadding)
 
-    padding: FluentTheme.spacingSmall
-    leftPadding: FluentTheme.spacingLarge
-    rightPadding: FluentTheme.spacingLarge
-    spacing: FluentTheme.spacing
-    font: FluentTheme.bodyFont
+    padding: host.FluentLook.scheme.spacingSmall
+    leftPadding: host.FluentLook.scheme.spacingLarge
+    rightPadding: host.FluentLook.scheme.spacingLarge
+    spacing: host.FluentLook.scheme.spacing
+    font: host.FluentLook.scheme.bodyFont
 
-    icon.width: FluentTheme.iconSize
-    icon.height: FluentTheme.iconSize
-    icon.color: host.enabled ? FluentTheme.textPrimary : FluentTheme.textDisabled
+    icon.width: host.FluentLook.scheme.iconSize
+    icon.height: host.FluentLook.scheme.iconSize
+    icon.color: host.enabled ? host.FluentLook.scheme.textPrimary : host.FluentLook.scheme.textDisabled
 
     contentItem: Component {
         IconLabel {
@@ -39,16 +40,16 @@ T.MenuBarItem {
             icon: host.icon
             text: host.text
             font: host.font
-            color: host.enabled ? FluentTheme.textPrimary : FluentTheme.textDisabled
+            color: host.enabled ? host.FluentLook.scheme.textPrimary : host.FluentLook.scheme.textDisabled
         }
     }
 
     background: Component {
         SubtleBackground {
-            implicitWidth: FluentTheme.controlHeight
-            implicitHeight: FluentTheme.controlHeight
+            implicitWidth: host.FluentLook.scheme.controlHeight
+            implicitHeight: host.FluentLook.scheme.controlHeight
             control: host
-            theme: FluentTheme.tokens
+            theme: host.FluentLook.scheme.tokens
             highlighted: host.highlighted
             showPill: false
 
@@ -61,7 +62,7 @@ T.MenuBarItem {
             FocusFrame {
                 objectName: "focusRing"
                 control: host
-                theme: FluentTheme.tokens
+                theme: host.FluentLook.scheme.tokens
                 visible: parent.keyed
             }
         }

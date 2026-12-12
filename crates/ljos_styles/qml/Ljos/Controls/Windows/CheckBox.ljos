@@ -16,7 +16,7 @@ T.CheckBox {
     // A row is as tall as its text (17px, vis-layout), so a list of
     // options stays dense.
     padding: 1
-    spacing: WindowsTheme.spacingSmall
+    spacing: host.WindowsLook.scheme.spacingSmall
     hoverEnabled: true
 
     indicator: Component {
@@ -49,7 +49,7 @@ T.CheckBox {
                 height: parent.height
                 text: host.text
                 font: host.font
-                color: host.enabled ? WindowsTheme.windowText : WindowsTheme.grayText
+                color: host.enabled ? host.WindowsLook.scheme.windowText : host.WindowsLook.scheme.grayText
                 elide: Text.ElideRight
                 verticalAlignment: Text.AlignVCenter
                 // A label inherits no mirroring from its control unless an

@@ -5,6 +5,7 @@
 // that destroys in red.
 import QtQuick
 import QtQuick.Templates as T
+import Ljos.Controls.iOS.impl
 
 T.DialogButtonBox {
     id: control
@@ -14,8 +15,8 @@ T.DialogButtonBox {
     implicitHeight: Math.max(implicitBackgroundHeight + topInset + bottomInset,
                              implicitContentHeight + topPadding + bottomPadding)
 
-    spacing: IOSTheme.spacingSmall
-    padding: IOSTheme.spacing
+    spacing: control.IOSLook.scheme.spacingSmall
+    padding: control.IOSLook.scheme.spacing
     alignment: Qt.AlignRight
 
     delegate: Button {

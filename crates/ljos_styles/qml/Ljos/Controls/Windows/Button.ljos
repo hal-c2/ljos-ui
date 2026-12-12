@@ -21,20 +21,20 @@ T.Button {
     property bool subtle: false
     property bool chevron: false
     property string iconName: ""
-    property real iconSize: WindowsTheme.iconSize
+    property real iconSize: host.WindowsLook.scheme.iconSize
     readonly property bool filled: primary || destructive
     // Ljos.Controls' API names the face's colour; here it is the face a
     // Windows push button has in each state (only a destructive one is
     // filled with a colour of its own).
     readonly property color fill: destructive
-                                  ? (down ? WindowsTheme.dangerPressed
-                                     : hovered ? WindowsTheme.dangerHover : WindowsTheme.danger)
-                                  : (down ? WindowsTheme.buttonPressed
-                                     : hovered || checked ? WindowsTheme.buttonHover : WindowsTheme.buttonFace)
+                                  ? (down ? host.WindowsLook.scheme.dangerPressed
+                                     : hovered ? host.WindowsLook.scheme.dangerHover : host.WindowsLook.scheme.danger)
+                                  : (down ? host.WindowsLook.scheme.buttonPressed
+                                     : hovered || checked ? host.WindowsLook.scheme.buttonHover : host.WindowsLook.scheme.buttonFace)
     // Only the danger fill changes the ink; the other faces are light
     // enough for the button text colour, and a disabled one is gray.
-    readonly property color ink: !enabled ? WindowsTheme.grayText
-                                 : destructive ? WindowsTheme.textOnDanger : WindowsTheme.buttonText
+    readonly property color ink: !enabled ? host.WindowsLook.scheme.grayText
+                                 : destructive ? host.WindowsLook.scheme.textOnDanger : host.WindowsLook.scheme.buttonText
 
     // A picture larger than the style's icons is made no larger.
     icon.width: iconSize
@@ -47,16 +47,16 @@ T.Button {
 
     // Windows' push button pads 8 across and 2 down (its 23px height
     // comes from the face's minimum, ctrl-command-buttons / vis-layout).
-    padding: WindowsTheme.spacing + 1
+    padding: host.WindowsLook.scheme.spacing + 1
     // The icon over the text is taller than one line, so the button grows
     // to it and keeps a little air above and below.
     topPadding: (contentItem && contentItem.iconOverText !== undefined
                  ? contentItem.iconOverText === true
-                 : display === T.AbstractButton.TextUnderIcon) ? WindowsTheme.spacingSmall : 2
+                 : display === T.AbstractButton.TextUnderIcon) ? host.WindowsLook.scheme.spacingSmall : 2
     bottomPadding: (contentItem && contentItem.iconOverText !== undefined
                     ? contentItem.iconOverText === true
-                    : display === T.AbstractButton.TextUnderIcon) ? WindowsTheme.spacingSmall : 2
-    spacing: WindowsTheme.spacingSmall
+                    : display === T.AbstractButton.TextUnderIcon) ? host.WindowsLook.scheme.spacingSmall : 2
+    spacing: host.WindowsLook.scheme.spacingSmall
     hoverEnabled: true
 
     contentItem: Component {
@@ -171,8 +171,8 @@ T.Button {
                 direction: ArrowType.Down
                 x: host.mirrored ? 0 : parent.width - width
                 y: (parent.height - height) / 2
-                color: !host.enabled ? WindowsTheme.grayText
-                       : host.destructive ? host.ink : WindowsTheme.glyph
+                color: !host.enabled ? host.WindowsLook.scheme.grayText
+                       : host.destructive ? host.ink : host.WindowsLook.scheme.glyph
             }
         }
     }

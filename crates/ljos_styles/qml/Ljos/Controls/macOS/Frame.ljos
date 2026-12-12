@@ -8,6 +8,7 @@ import Ljos.Ui
 import Ljos.Core
 import QtQuick.Templates as T
 import QtQuick.Controls.macOS.impl
+import Ljos.Controls.macOS.impl
 
 T.Frame {
     id: control
@@ -17,14 +18,14 @@ T.Frame {
     implicitHeight: Math.max(implicitBackgroundHeight + topInset + bottomInset,
                              contentHeight + topPadding + bottomPadding)
 
-    padding: MacOSTheme.spacing + MacOSTheme.spacingSmall
+    padding: control.MacOSLook.scheme.spacing + control.MacOSLook.scheme.spacingSmall
 
     background: Component {
         Rectangle {
             radius: Aqua.boxRadius
-            fill: Aqua.alpha(MacOSTheme.label, 0.05)
+            fill: Aqua.alpha(control.MacOSLook.scheme.label, 0.05)
             border.width: 1
-            border.color: MacOSTheme.separator
+            border.color: control.MacOSLook.scheme.separator
         }
     }
 }

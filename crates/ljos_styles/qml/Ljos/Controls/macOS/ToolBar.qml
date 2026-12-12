@@ -7,6 +7,7 @@
 import QtQuick
 import QtQuick.Templates as T
 import Ljos.Controls.LiquidGlass
+import Ljos.Controls.macOS.impl
 
 T.ToolBar {
     id: control
@@ -21,10 +22,10 @@ T.ToolBar {
     // edge of its own. Off, the group is a plain item.
     // The bar keeps its room from the window's edge with glass on, as a
     // window's toolbar keeps its items off the edge; only its plate goes.
-    padding: MacOSTheme.spacingSmall
-    leftPadding: MacOSTheme.spacing
-    rightPadding: MacOSTheme.spacing
-    spacing: MacOSTheme.spacingSmall
+    padding: control.MacOSLook.scheme.spacingSmall
+    leftPadding: control.MacOSLook.scheme.spacing
+    rightPadding: control.MacOSLook.scheme.spacing
+    spacing: control.MacOSLook.scheme.spacingSmall
 
     contentItem: Component {
         GlassGroup {}
@@ -33,15 +34,15 @@ T.ToolBar {
     background: Component {
         Rectangle {
             implicitHeight: 38
-            color: MacOSTheme.glass ? "transparent" : MacOSTheme.windowBackground
+            color: control.MacOSLook.scheme.glass ? "transparent" : control.MacOSLook.scheme.windowBackground
 
             Rectangle {
                 objectName: "edge"
                 width: parent.width
                 height: 1
                 y: control.position === T.ToolBar.Footer ? 0 : parent.height - 1
-                color: MacOSTheme.separator
-                visible: !MacOSTheme.glass
+                color: control.MacOSLook.scheme.separator
+                visible: !control.MacOSLook.scheme.glass
             }
         }
     }

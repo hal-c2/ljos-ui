@@ -2,6 +2,7 @@
 pragma Scripts: JavaScript
 import Ljos.Ui
 import QtQuick.Templates as T
+import Ljos.Controls.Windows.impl
 
 T.DialogButtonBox {
     id: control
@@ -12,8 +13,8 @@ T.DialogButtonBox {
                              implicitContentHeight + topPadding + bottomPadding)
 
     // vis-layout: 11px dialog margins, 7px between command buttons.
-    spacing: WindowsTheme.spacing
-    padding: WindowsTheme.margin
+    spacing: control.WindowsLook.scheme.spacing
+    padding: control.WindowsLook.scheme.margin
     alignment: Align.Right
 
     delegate: Button {

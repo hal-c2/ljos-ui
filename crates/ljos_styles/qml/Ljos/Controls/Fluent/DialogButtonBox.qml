@@ -13,6 +13,7 @@
 import QtQuick
 import QtQuick.Templates as T
 import Ljos.Controls.Fluent
+import Ljos.Controls.Fluent.impl
 
 T.DialogButtonBox {
     id: control
@@ -22,10 +23,10 @@ T.DialogButtonBox {
     implicitHeight: Math.max(implicitBackgroundHeight + topInset + bottomInset,
                              implicitContentHeight + topPadding + bottomPadding)
 
-    spacing: FluentTheme.spacing
-    padding: FluentTheme.spacingXXLarge
-    topPadding: FluentTheme.spacingXLarge + 2
-    bottomPadding: FluentTheme.spacingXLarge + 2
+    spacing: control.FluentLook.scheme.spacing
+    padding: control.FluentLook.scheme.spacingXXLarge
+    topPadding: control.FluentLook.scheme.spacingXLarge + 2
+    bottomPadding: control.FluentLook.scheme.spacingXLarge + 2
     alignment: Qt.AlignRight
 
     delegate: Button {

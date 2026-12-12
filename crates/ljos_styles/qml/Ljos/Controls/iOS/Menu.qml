@@ -3,6 +3,7 @@ import QtQuick
 import QtQuick.Templates as T
 import QtQuick.Controls.iOS.impl
 import Ljos.Controls.iOS.impl as I
+import Ljos.Controls.iOS.impl
 
 T.Menu {
     id: control
@@ -36,13 +37,13 @@ T.Menu {
         return widest
     }
 
-    implicitWidth: Math.min(360, Math.max(IOSTheme.menuWidth, contentWidth + leftPadding + rightPadding,
+    implicitWidth: Math.min(360, Math.max(control.IOSLook.scheme.menuWidth, contentWidth + leftPadding + rightPadding,
                                           implicitBackgroundWidth + leftInset + rightInset))
     implicitHeight: Math.max(implicitBackgroundHeight + topInset + bottomInset,
                              contentHeight + topPadding + bottomPadding)
 
     margins: 0
-    padding: IOSTheme.spacingSmall
+    padding: control.IOSLook.scheme.spacingSmall
     overlap: 1
 
     delegate: MenuItem {}
@@ -65,13 +66,13 @@ T.Menu {
 
     background: Component {
         Platter {
-            implicitWidth: IOSTheme.menuWidth
-            implicitHeight: IOSTheme.rowHeight
-            radius: IOSTheme.radiusMenu
-            color: IOSTheme.elevatedBackground
+            implicitWidth: control.IOSLook.scheme.menuWidth
+            implicitHeight: control.IOSLook.scheme.rowHeight
+            radius: control.IOSLook.scheme.radiusMenu
+            color: control.IOSLook.scheme.elevatedBackground
             // Liquid Glass follows the app's IOSTheme, not only the system.
-            glass: IOSTheme.glass
-            glassLook: IOSTheme.glassLook
+            glass: control.IOSLook.scheme.glass
+            glassLook: control.IOSLook.scheme.glassLook
         }
     }
 }

@@ -18,6 +18,7 @@ import QtQuick.Controls.impl
 import QtQuick.Controls.FluentWinUI3.impl
 import QtQuick.Templates as T
 import Ljos.Controls.Fluent
+import Ljos.Controls.Fluent.impl
 
 T.TabButton {
     id: host
@@ -25,8 +26,8 @@ T.TabButton {
     pressesOnEnter: true
 
     property string iconName: ""
-    readonly property color ink: !enabled ? FluentTheme.textDisabled
-                                 : checked ? FluentTheme.textPrimary : FluentTheme.textSecondary
+    readonly property color ink: !enabled ? host.FluentLook.scheme.textDisabled
+                                 : checked ? host.FluentLook.scheme.textPrimary : host.FluentLook.scheme.textSecondary
 
     // Its own width, so the bar does not share its width out among the
     // tabs: a tab is as wide as what it says.
@@ -36,7 +37,7 @@ T.TabButton {
     implicitHeight: Math.max(implicitBackgroundHeight + topInset + bottomInset,
                              implicitContentHeight + topPadding + bottomPadding)
 
-    horizontalPadding: FluentTheme.spacingLarge
+    horizontalPadding: host.FluentLook.scheme.spacingLarge
     // One line is centred in the strip's height; the icon over the text is
     // taller, so the tab grows to it and keeps half a spacing above and below.
     // With only one of the two shown it is one line, whatever the display.
@@ -45,14 +46,14 @@ T.TabButton {
     // that does not say, the display decides.
     verticalPadding: (contentItem && contentItem.iconOverText !== undefined
                       ? contentItem.iconOverText === true
-                      : display === T.AbstractButton.TextUnderIcon) ? FluentTheme.spacingSmall : 0
-    spacing: FluentTheme.spacing
+                      : display === T.AbstractButton.TextUnderIcon) ? host.FluentLook.scheme.spacingSmall : 0
+    spacing: host.FluentLook.scheme.spacing
     // The picture is made no larger than the style's icons unless the tab
     // is given its own size.
-    icon.width: FluentTheme.iconSize
-    icon.height: FluentTheme.iconSize
+    icon.width: host.FluentLook.scheme.iconSize
+    icon.height: host.FluentLook.scheme.iconSize
     hoverEnabled: true
-    font: FluentTheme.bodyFont
+    font: host.FluentLook.scheme.bodyFont
 
     contentItem: Component {
         Item {
@@ -94,7 +95,7 @@ T.TabButton {
                     objectName: "glyph"
                     visible: content.glyphShown
                     name: host.iconName
-                    size: FluentTheme.iconSize
+                    size: host.FluentLook.scheme.iconSize
                     color: host.ink
                 }
 
@@ -132,10 +133,10 @@ T.TabButton {
 
     background: Component {
         SubtleBackground {
-            implicitWidth: FluentTheme.controlHeight
-            implicitHeight: FluentTheme.controlHeight
+            implicitWidth: host.FluentLook.scheme.controlHeight
+            implicitHeight: host.FluentLook.scheme.controlHeight
             control: host
-            theme: FluentTheme.tokens
+            theme: host.FluentLook.scheme.tokens
             showPill: false
 
             // WinUI's selection pill, under the current tab and centred.
@@ -146,14 +147,14 @@ T.TabButton {
                 x: (parent.width - width) / 2
                 y: parent.height - height - 1
                 radius: 1.5
-                color: host.enabled ? FluentTheme.accentDefault : FluentTheme.accentDisabled
+                color: host.enabled ? host.FluentLook.scheme.accentDefault : host.FluentLook.scheme.accentDisabled
                 visible: width > 0
 
                 Behavior on width {
                     NumberAnimation {
-                        duration: FluentTheme.moveDuration(FluentTheme.fastDuration)
+                        duration: host.FluentLook.scheme.moveDuration(host.FluentLook.scheme.fastDuration)
                         easing.type: Easing.BezierSpline
-                        easing.bezierCurve: FluentTheme.decelerate
+                        easing.bezierCurve: host.FluentLook.scheme.decelerate
                     }
                 }
             }
@@ -161,7 +162,7 @@ T.TabButton {
             FocusFrame {
                 objectName: "focusRing"
                 control: host
-                theme: FluentTheme.tokens
+                theme: host.FluentLook.scheme.tokens
             }
         }
     }

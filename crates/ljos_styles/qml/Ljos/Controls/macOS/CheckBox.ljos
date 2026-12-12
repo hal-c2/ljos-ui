@@ -9,6 +9,7 @@ import Ljos.Ui
 import Ljos.Core
 import QtQuick.Templates as T
 import QtQuick.Controls.macOS.impl
+import Ljos.Controls.macOS.impl
 
 T.CheckBox {
     id: control
@@ -20,10 +21,10 @@ T.CheckBox {
                              implicitIndicatorHeight + topPadding + bottomPadding)
 
     // As tall as its text and a small inset: a list of options stays dense.
-    padding: MacOSTheme.spacingSmall
+    padding: control.MacOSLook.scheme.spacingSmall
     spacing: 6
     hoverEnabled: true
-    font.pixelSize: MacOSTheme.fontSize
+    font.pixelSize: control.MacOSLook.scheme.fontSize
 
     indicator: Component {
         CheckMark {
@@ -31,14 +32,14 @@ T.CheckBox {
                ? (control.mirrored ? control.width - width - control.rightPadding : control.leftPadding)
                : control.leftPadding + (control.availableWidth - width) / 2
             y: control.topPadding + (control.availableHeight - height) / 2
-            implicitWidth: MacOSTheme.metrics.checkBox
-            implicitHeight: MacOSTheme.metrics.checkBox
+            implicitWidth: control.MacOSLook.scheme.metrics.checkBox
+            implicitHeight: control.MacOSLook.scheme.metrics.checkBox
             look: MacOSTheme
             checkState: control.checkState
             down: control.down
             focusShown: control.visualFocus
             dimmed: !control.enabled
-            radius: MacOSTheme.metrics.checkRadius
+            radius: control.MacOSLook.scheme.metrics.checkRadius
         }
     }
 
@@ -62,7 +63,7 @@ T.CheckBox {
                 height: parent.height
                 text: control.text
                 font: control.font
-                color: control.enabled ? MacOSTheme.label : MacOSTheme.disabledControlText
+                color: control.enabled ? control.MacOSLook.scheme.label : control.MacOSLook.scheme.disabledControlText
                 elide: Text.ElideRight
                 verticalAlignment: Text.AlignVCenter
                 // A label inherits no mirroring from its control unless an

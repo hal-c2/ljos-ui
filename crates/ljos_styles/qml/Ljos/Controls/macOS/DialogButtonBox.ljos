@@ -10,6 +10,7 @@ pragma Scripts: JavaScript
 import Ljos.Ui
 import QtQuick.Templates as T
 import QtQuick.Controls.macOS.impl
+import Ljos.Controls.macOS.impl
 
 T.DialogButtonBox {
     id: control
@@ -19,7 +20,7 @@ T.DialogButtonBox {
     implicitHeight: Math.max(implicitBackgroundHeight + topInset + bottomInset,
                              implicitContentHeight + topPadding + bottomPadding)
 
-    spacing: MacOSTheme.spacing + MacOSTheme.spacingSmall
+    spacing: control.MacOSLook.scheme.spacing + control.MacOSLook.scheme.spacingSmall
     padding: Aqua.windowMargin
     alignment: Align.Right
 

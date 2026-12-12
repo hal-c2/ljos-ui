@@ -25,13 +25,13 @@ T.Dialog {
                              + (implicitFooterHeight > 0 ? implicitFooterHeight + spacing : 0))
 
     padding: Aqua.windowMargin
-    topPadding: MacOSTheme.spacing
+    topPadding: control.MacOSLook.scheme.spacing
 
     enter: PopupEnter {}
     exit: PopupExit {}
 
     T.Overlay.modal: Rectangle {
-        fill: LjosCore.rgba(0, 0, 0, MacOSTheme.dark ? 0.4 : 0.2)
+        fill: LjosCore.rgba(0, 0, 0, control.MacOSLook.scheme.dark ? 0.4 : 0.2)
     }
     T.Overlay.modeless: Rectangle {
         fill: "transparent"
@@ -62,9 +62,9 @@ T.Dialog {
                 width: parent.width - Aqua.windowMargin * 2
                 text: control.title
                 font.family: control.font.family
-                font.size: MacOSTheme.fontSize
+                font.size: control.MacOSLook.scheme.fontSize
                 font.weight: Font.Bold
-                color: MacOSTheme.label
+                color: control.MacOSLook.scheme.label
                 elide: Text.ElideRight
                 align: Text.AlignHCenter
             }
