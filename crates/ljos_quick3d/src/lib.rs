@@ -149,7 +149,9 @@ pub use view::View3D;
 use ljos::item;
 use ljos::prelude::*;
 
-/// Registers `QtQuick3D` on `engine`: the one seam a host calls.
+/// Registers `QtQuick3D` on `engine`, and Ljós's own names for its family,
+/// `Ljos.Scene3D` and its `.Helpers`, `.Particles` and `.Physics`
+/// (docs/DIALECT.md §4.1): the one seam a host calls.
 pub fn register(engine: &Engine) {
     ljos::item::register_state_owner::<Object3D>(
         engine,
@@ -161,7 +163,55 @@ pub fn register(engine: &Engine) {
         "QtQuick3D",
         ljos::prelude::Version::new(6, 0),
     );
+    engine.register_singleton::<quaternion::Quaternion>(
+        "Ljos.Scene3D",
+        ljos::prelude::Version::new(1, 0),
+    );
     engine.register_module(ljos::module!("QtQuick3D" 6.0 => [
+        Object3D,
+        Node,
+        Model,
+        Geometry,
+        TextureData,
+        Camera,
+        PerspectiveCamera,
+        OrthographicCamera,
+        Light,
+        DirectionalLight,
+        PointLight,
+        SpotLight,
+        Fog,
+        MorphTarget,
+        ReflectionProbe,
+        Material,
+        DefaultMaterial,
+        PrincipledMaterial,
+        CustomMaterial,
+        TextureInput,
+        SceneEnvironment,
+        Effect,
+        Pass,
+        Shader,
+        Buffer,
+        Command,
+        BufferInput,
+        SetUniformValue,
+        Texture,
+        View3D,
+        helpers::RenderStats,
+        PickResult,
+        Repeater3D,
+        RuntimeLoader,
+        Instancing,
+        InstanceList,
+        InstanceListEntry,
+        FileInstancing,
+        Skin,
+        Skeleton,
+        Joint,
+        item::QuaternionAnimation,
+    ]));
+    engine.register_module(ljos::module!("Ljos.Scene3D" 1.0 => [
         Object3D,
         Node,
         Model,
