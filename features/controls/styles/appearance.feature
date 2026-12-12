@@ -477,3 +477,46 @@ Feature: An item's appearance
         }
         """
       Then the property "color" of "inside" is "#345678"
+
+  # `ljos migrate` takes each of Qt's styles imported by name to Ljós's
+  # look of the same name (#1273). None of these has an attached theme
+  # of its own, so the import alone changes: what the file then asks of
+  # the look is Appearance's, as above.
+  @headless
+  Rule: Qt's other styles by name are migrated to Ljós's look of the same name
+
+    Scenario Outline: A pane of <qt> is migrated to <ljos>
+      Given the file "Main.qml":
+        """qml
+        import QtQuick
+        import <qt>
+        Pane {
+          Column {
+            Button { text: "Go" }
+            Label { text: "Ag" }
+          }
+        }
+        """
+      When the author runs "ljos migrate --write ."
+      Then the command's output does not mention "kept ./Main.qml"
+      And the file "Main.ljos" is:
+        """ljos
+        import Ljos.Ui
+        import <ljos>
+        Pane {
+          Column {
+            Button { text: "Go" }
+            Label { text: "Ag" }
+          }
+        }
+        """
+      When the author runs "ljos check ."
+      Then the command exits with status 0
+
+      Examples:
+        | qt                            | ljos                  |
+        | QtQuick.Controls.Fusion       | Ljos.Controls.Fusion  |
+        | QtQuick.Controls.macOS        | Ljos.Controls.macOS   |
+        | QtQuick.Controls.iOS          | Ljos.Controls.iOS     |
+        | QtQuick.Controls.Windows      | Ljos.Controls.Windows |
+        | QtQuick.Controls.FluentWinUI3 | Ljos.Controls.Fluent  |
