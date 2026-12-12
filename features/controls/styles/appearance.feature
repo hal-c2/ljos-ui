@@ -301,3 +301,68 @@ Feature: An item's appearance
         """
         1 files, 0 errors, 0 warnings
         """
+
+  # Fluent, Windows, iOS and macOS draw a scheme of roles, as Material
+  # does: an item that sets a member of Appearance draws what is in it
+  # with a scheme of the look's own (DECISION: the accent is Fluent's and
+  # macOS's `accent`, Windows' `highlight` and iOS's `tint`; the ground
+  # and the colour on it are the roles a Pane and a Label draw with).
+  Rule: Every look with a scheme draws an item's appearance
+
+    Scenario Outline: A dark pane in a light window draws its label as <module> draws it in the dark
+      Given the system setting "color scheme" is "light"
+      And the QML:
+        """ljos
+        import Ljos.Ui
+        import Ljos.Controls.<module>
+        Item {
+          id: root
+          objectName: "root"
+          property bool taken: false
+          property color kept
+          onTakenChanged: kept = inside.color
+          property bool same: "" + outside.color === "" + kept
+          Label { id: outside; text: "Ag" }
+          Pane {
+            Appearance.dark: true
+            Label { id: inside; text: "Ag" }
+          }
+        }
+        """
+      When the property "taken" of "root" is set to true
+      Then the property "same" of "root" is false
+      When the system setting "color scheme" changes to "dark"
+      Then the property "same" of "root" is true
+
+      Examples:
+        | module  |
+        | Fluent  |
+        | Windows |
+        | iOS     |
+        | macOS   |
+
+    Scenario Outline: The colour on a ground an item sets is its <module> label's
+      Given the QML:
+        """ljos
+        import Ljos.Ui
+        import Ljos.Controls.<module>
+        Item {
+          Label { objectName: "outside"; text: "Ag" }
+          Pane {
+            Appearance.onSurface: "#234567"
+            Pane {
+              Appearance.dark: true
+              Label { objectName: "inside"; text: "Ag" }
+            }
+          }
+        }
+        """
+      Then the property "color" of "inside" is "#234567"
+      And the property "color" of "outside" is not "#234567"
+
+      Examples:
+        | module  |
+        | Fluent  |
+        | Windows |
+        | iOS     |
+        | macOS   |
