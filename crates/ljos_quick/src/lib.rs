@@ -208,7 +208,7 @@ pub use scene::{
     DOUBLE_CLICK_INTERVAL, DRAG_THRESHOLD, FrameOutput, INCUBATION_BUDGET, MAX_POLISH_PASSES,
     POLISH_CATEGORY, QuickScene, SCENE_CATEGORY, SceneMemory, TimerHook,
 };
-pub use shader_effect::{GridMesh, ShaderEffect, ShaderEffectSource};
+pub use shader_effect::{Capture, GridMesh, ShaderEffect, ShaderEffectSource, ShaderItem};
 pub use shapes::{Shape, ShapePaint, ShapePath};
 pub use states::{
     AnchorChanges, AnchorChangesAnchors, Binding, ParentChange, PropertyChanges, State,

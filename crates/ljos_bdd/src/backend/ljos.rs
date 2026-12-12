@@ -23,7 +23,7 @@ use ljos_a11y::NodeKey;
 use ljos_compiler::{Project, compile_file, failure_reason};
 use ljos_drive::{Advance, Chord, DriveError, DriveState, Driver, Host, Wheel, parse_modifiers};
 use ljos_engine::{Engine, EngineError, MapSource, ObjectId, Value as LjosValue};
-use ljos_front::project::{ControlsStyle, is_script};
+use ljos_front::project::{ControlsStyle, is_script, is_shader};
 use ljos_quick::{Modifiers, MouseButtons, PointerEvent, PointerId, QuickScene, WheelEvent};
 use ljos_render::RasterConfig;
 use ljos_render::kurbo::{self, Point};
@@ -773,10 +773,14 @@ fn compile(
     let keys = files
         .keys()
         .filter(|name| {
-            qmldir_of(name).is_none() && !is_script(name) && !ljos_compiler::is_declarations(name)
+            qmldir_of(name).is_none()
+                && !is_script(name)
+                && !is_shader(name)
+                && !ljos_compiler::is_declarations(name)
         })
         .map(|name| key_of(name))
-        // The files of the Controllers the modules export.
+        // The files of the Controllers the modules export, and the types
+        // the shaders are.
         .chain(
             project
                 .files()
@@ -808,6 +812,8 @@ fn project_of(
     for (name, source) in files {
         if is_script(name) {
             project.add_script(name, source.as_str());
+        } else if is_shader(name) {
+            project.add_shader(name, source.as_str());
         } else if ljos_compiler::is_declarations(name) {
             // Read below, as a loader reads them from disk.
         } else if qmldir_of(name).is_none() {
@@ -955,8 +961,12 @@ impl Live {
     /// `file:///` URLs name. What the program compiles is read from
     /// `files`; this copy is for what reads a script as a file at run
     /// time, as a WorkerScript does, and the modules it imports beside it.
+    /// A shader file is put there too, as its item reads it when it runs.
     fn write_scripts(&self, files: &BTreeMap<String, String>) -> Result<()> {
-        let mut scripts = files.iter().filter(|(name, _)| is_script(name)).peekable();
+        let mut scripts = files
+            .iter()
+            .filter(|(name, _)| is_script(name) || is_shader(name))
+            .peekable();
         // A scenario that left its sandbox for the real disk (roots it
         // watches, a shipped application) may still compile files with
         // no script in them.

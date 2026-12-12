@@ -11,7 +11,7 @@ use std::{
 use ljos_front::{
     TypeOracle,
     discover::{self, Module},
-    project::{self, ControlsStyle, is_script, join},
+    project::{self, ControlsStyle, is_script, is_shader, join},
 };
 
 use ljos_ir::files::{self as file_names, Dialect};
@@ -105,6 +105,9 @@ pub struct Project<O> {
     /// path from the root: what a file in Ljós's API reaches the
     /// JavaScript file through (docs/DIALECT.md §5.1, `ts-boundary`).
     declarations: BTreeMap<String, String>,
+    /// The shader files (`ripple.wgsl`, `glow.frag`), by their path from
+    /// the root: each is a type ([`crate::shader`]).
+    shaders: BTreeMap<String, String>,
     pub(crate) oracle: O,
     /// The modules told to the front end that are built with C++, with its
     /// files: where a name nothing here has may have been meant to come from.
@@ -174,6 +177,7 @@ impl<O: TypeOracle> Project<O> {
             clashes: BTreeSet::new(),
             scripts: BTreeMap::new(),
             declarations: BTreeMap::new(),
+            shaders: BTreeMap::new(),
             oracle,
             native: BTreeMap::new(),
             described: BTreeSet::new(),
@@ -585,7 +589,8 @@ impl<O: TypeOracle> Project<O> {
     }
 
     /// Puts in the files of the Controllers the module at `path` exports
-    /// ([`crate::controller`]), in the place of those it exported before.
+    /// ([`crate::controller`]), or the type the shader at `path` is
+    /// ([`crate::shader`]), in the place of those it made before.
     fn put_controllers(&mut self, path: &str, made: Vec<(String, String)>) {
         let stale: Vec<String> = self
             .sources
@@ -602,6 +607,48 @@ impl<O: TypeOracle> Project<O> {
                 self.put_text(&key, text);
             }
         }
+    }
+
+    /// Adds the shader file at `path` (from the root, with its suffix): the
+    /// type a file names by an import of it (`import "ripple.wgsl" as
+    /// Ripple`), whose properties are its uniforms ([`crate::shader`]).
+    pub fn add_shader(&mut self, path: &str, source: impl Into<String>) {
+        let source = source.into();
+        let made = crate::shader::files(path, &source);
+        self.shaders.insert(path.to_string(), source);
+        // The type a shader file is is written in Ljós's API (`import
+        // Ljos.Ui`), which a `.qml` file may not import.
+        for (key, _) in &made {
+            self.ljos.insert(key.clone());
+        }
+        self.put_controllers(path, made);
+    }
+
+    /// Forgets the shader file at `path`, and the type it is.
+    pub fn remove_shader(&mut self, path: &str) {
+        if self.shaders.remove(path).is_some() {
+            self.put_controllers(path, Vec::new());
+        }
+    }
+
+    /// The shader files: their paths from the root, and their text.
+    pub fn shaders(&self) -> impl Iterator<Item = (&str, &str)> {
+        self.shaders.iter().map(|(k, v)| (k.as_str(), v.as_str()))
+    }
+
+    /// The text of the shader file at `path`.
+    pub fn shader(&self, path: &str) -> Option<&str> {
+        self.shaders.get(path).map(String::as_str)
+    }
+
+    /// The keys of the shader files the files import and the project does
+    /// not have.
+    pub fn unread_shaders(&self) -> Vec<String> {
+        self.front
+            .imported_shaders()
+            .into_iter()
+            .filter(|key| !self.shaders.contains_key(key))
+            .collect()
     }
 
     /// Adds the declarations at `path` (`calc.d.ts`) of the JavaScript
@@ -876,6 +923,8 @@ impl<O: TypeOracle> Project<O> {
                 project.add_file(path, text.as_str());
             } else if is_script(path) {
                 project.add_script(path, text.as_str());
+            } else if is_shader(path) {
+                project.add_shader(path, text.as_str());
             }
         }
         let mut found = Vec::new();
@@ -1049,6 +1098,15 @@ impl<O: TypeOracle> Project<O> {
                     self.add_script(&key, text);
                 }
             }
+            for name in names.iter().filter(|name| is_shader(name)) {
+                let path = dir.join(name);
+                let (Some(key), Ok(text)) = (key(&path), std::fs::read_to_string(&path)) else {
+                    continue;
+                };
+                if !self.shaders.contains_key(&key) {
+                    self.add_shader(&key, text);
+                }
+            }
             // Only a root keyed under no prefix is the project's root.
             let at_root = key(dir).is_some_and(|k| k.is_empty());
             for name in declared_beside(names, at_root) {
@@ -1125,6 +1183,17 @@ impl<O: TypeOracle> Project<O> {
                         std::fs::read_to_string(&path),
                     ) {
                         project.add_script(&key, text);
+                    }
+                }
+                // A shader is small and is a type only by its import, so
+                // each is read as scripts are, whether reached or not.
+                for name in names.iter().filter(|name| is_shader(name)) {
+                    let path = dir.join(name);
+                    if let (Some(key), Ok(text)) = (
+                        key_under(base, prefix, &path),
+                        std::fs::read_to_string(&path),
+                    ) {
+                        project.add_shader(&key, text);
                     }
                 }
                 for name in declared_beside(names, dir_key.is_empty()) {
@@ -1273,6 +1342,7 @@ impl<O: TypeOracle> Project<O> {
             for import in &summary.imports {
                 if let project::Source::Path(path) = &import.source
                     && !is_script(path)
+                    && !is_shader(path)
                 {
                     let dir = self.front.import_dir(&file, path);
                     // A lowered `import * as P from "./parts/"` keeps its `/`.

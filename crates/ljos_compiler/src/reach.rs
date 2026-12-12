@@ -1431,6 +1431,16 @@ impl<'r, O: TypeOracle> Project<'r, O> {
             w.enqueue(here.file.key, Some(name));
             return;
         }
+        // `import "ripple.wgsl" as Ripple`: the type the shader is.
+        for import in &compiled.imports {
+            if let ImportSource::Path(path) = &import.source
+                && import.alias.as_deref() == Some(name)
+                && ljos_ir::is_shader_path(path)
+                && self.dir_type(here, path, crate::shader::TYPE, w)
+            {
+                return;
+            }
+        }
         if self.dir_type(here, ".", name, w) {
             return;
         }

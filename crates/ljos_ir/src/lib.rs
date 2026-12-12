@@ -118,6 +118,13 @@ pub fn is_script_path(path: &str) -> bool {
         || (path.ends_with(".ts") && !path.ends_with(".d.ts"))
 }
 
+/// Whether an import's path names a shader (`.wgsl`, or GLSL's `.frag`),
+/// which is a type of the import's name (docs/DIALECT.md §4.14), not a
+/// directory of types.
+pub fn is_shader_path(path: &str) -> bool {
+    path.ends_with(".wgsl") || path.ends_with(".frag")
+}
+
 /// A JavaScript file a QML file imports by path, ready to run: the engine
 /// has no parser, so what it needs of the file is worked out here. A
 /// TypeScript module is one too, its types erased.

@@ -335,7 +335,8 @@ pub fn compile_dirs_with_types_to_rust(
 /// (`FontLoader`), a model or its buffers (`RuntimeLoader`, a `Model`'s
 /// mesh), a sound or a film, a document (`PdfDocument`), the data a
 /// model reads (`XmlListModel`, `JsonListModel`, a Lottie animation) and
-/// a `ShaderEffect`'s shaders, compiled or as source.
+/// a shader, compiled or as source (a `ShaderEffect`'s, a shader file a
+/// type is made of).
 // One line a kind, so that each comment heads its own.
 #[rustfmt::skip]
 pub const FILE_KINDS: &[&str] = &[
@@ -351,7 +352,7 @@ pub const FILE_KINDS: &[&str] = &[
     // Documents and data.
     "pdf", "json", "xml",
     // Shaders, compiled and as source.
-    "ljsh", "frag", "vert",
+    "ljsh", "wgsl", "frag", "vert",
 ];
 
 /// How a pack is written: whether it carries the sources its files were
