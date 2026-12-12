@@ -769,6 +769,7 @@ fn asked(said: &str) -> Result<Asked> {
         .strip_prefix("result=")
         .map(|r| r.split(',').next().unwrap_or_default());
     match code {
+        Some("0") => Ok(Asked::NoService),
         Some("1" | "2") => Ok(Asked::Done),
         Some("3") => {
             let data = line
@@ -777,7 +778,12 @@ fn asked(said: &str) -> Result<Asked> {
                 .unwrap_or_default();
             Ok(Asked::NoNode(data.to_owned()))
         }
-        _ => Ok(Asked::NoService),
+        // Not an answer ScenarioAsk gives: say what `am` said rather than
+        // wait for a service that is not the trouble.
+        _ => Err(BackendError::Failed(format!(
+            "the assistive technology answered what it does not answer: {}",
+            said.trim()
+        ))),
     }
 }
 
@@ -786,8 +792,13 @@ const ACCESS_SERVICE: &str = "dev.ljos.scenarios.ScenarioAccess";
 /// The receiver the runner asks it through.
 const ACCESS_ASK: &str = "dev.ljos.scenarios.ScenarioAsk";
 /// How long the system has to connect it, as it is turned on or after UI
-/// Automator's read of the screen put it aside.
+/// Automator's read of the screen put it aside, and the application to
+/// give the system its tree.
 const ACCESS_CONNECTS: Duration = Duration::from_secs(15);
+/// How long a node is looked for once the service sees the application's
+/// nodes: what a step before showed is there after the pass `settle`
+/// waited for, so a node still missing after this is not there.
+const ACCESS_FINDS: Duration = Duration::from_secs(2);
 
 /// The device the scenarios run on, when there is one.
 #[must_use]
@@ -1978,13 +1989,17 @@ impl AndroidBackend {
             quoted(&format!("{}/{ACCESS_ASK}", phone.id)),
             ask_extras(class, name, action, arguments)
         );
-        let until = Instant::now() + ACCESS_CONNECTS;
+        let began = Instant::now();
+        let until = began + ACCESS_CONNECTS;
         loop {
             match asked(&phone.shell(&command)?)? {
                 Asked::Done => return self.settle(),
                 // Until the application gave the system its tree, as a
                 // service first asks for it, the node is not there.
-                Asked::NoService | Asked::NoNode(_) if Instant::now() < until => {}
+                Asked::NoService if Instant::now() < until => {}
+                Asked::NoNode(seen)
+                    if Instant::now() < until
+                        && (seen.is_empty() || began.elapsed() < ACCESS_FINDS) => {}
                 Asked::NoService => {
                     return Err(BackendError::Failed(format!(
                         "the system did not connect the scenarios' assistive technology in {ACCESS_CONNECTS:?}"
@@ -3221,6 +3236,12 @@ mod tests {
             asked("Broadcast completed: result=0").unwrap(),
             Asked::NoService
         );
+        // An answer it does not give says what `am` printed.
+        let odd = asked("Broadcast completed: result=-1")
+            .unwrap_err()
+            .to_string();
+        assert!(odd.contains("result=-1"), "{odd}");
+        assert!(asked("Broadcast completed: ").is_err());
         assert_eq!(
             asked(r#"Broadcast completed: result=3, data="Button:Send, EditText:hello""#).unwrap(),
             Asked::NoNode("Button:Send, EditText:hello".into())
