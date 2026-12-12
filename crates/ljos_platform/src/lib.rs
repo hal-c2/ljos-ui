@@ -188,6 +188,13 @@ fn register_core(engine: &Engine) {
     engine.register_module(ljos_engine::module!("Ljos.Platform" 1.0 => [
         NotificationPermission,
     ]));
+    // `Ljos.Platform` has QtCore's types under their own names, after
+    // QtCore's: one type whichever module names it.
+    engine.register_module(ljos_engine::module!("Ljos.Platform" 1.0 => [
+        Settings, CameraPermission, MicrophonePermission, LocationPermission,
+        CalendarPermission, ContactsPermission, BluetoothPermission,
+    ]));
+    engine.register_singleton::<StandardPaths>("Ljos.Platform", Version::new(1, 0));
 }
 
 fn register_globals(engine: &Engine) {

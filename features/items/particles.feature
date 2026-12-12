@@ -392,3 +392,22 @@ Feature: Particles
     When the method "burst" of "emitter" is called with 5
     And 1 second passes
     Then the property "empty" of "system" is true
+
+  # A file in Ljós's dialect imports the particles from Ljos.Particles,
+  # beside Ljos.Ui (DIALECT §4.1): the same types, under the same names.
+  @ljos-only
+  Scenario: Ljós's own module has the particles
+    Given the QML:
+      """ljos
+      import Ljos.Ui
+      import Ljos.Particles
+      ParticleSystem {
+        objectName: "system"
+        width: 100; height: 100
+        Emitter { objectName: "emitter"; enabled: false; lifeSpan: 3000; width: 10; height: 10 }
+        ImageParticle { source: "dot.png" }
+      }
+      """
+    When the method "burst" of "emitter" is called with 5
+    And 50 milliseconds pass
+    Then the property "empty" of "system" is false

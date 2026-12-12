@@ -137,3 +137,24 @@ Feature: A position source, fed by the system
     And the property "latitude" of "source" is 64.1466
     When the system's position moves to latitude 51.5074, longitude -0.1278
     Then the property "fixes" of "source" is 1
+
+  # A file in Ljós's dialect imports the source, and the QtPositioning
+  # helpers, from Ljos.Positioning, beside Ljos.Ui (DIALECT §4.1).
+  Scenario: Ljós's own module has the position source
+    Given the system's position is latitude 64.1466, longitude -21.9426
+    And the QML:
+      """ljos
+      pragma Scripts: JavaScript
+      import Ljos.Ui
+      import Ljos.Positioning
+      PositionSource {
+        objectName: "source"
+        property real latitude: position.coordinate.latitude
+        property real made: QtPositioning.coordinate(10, 20).longitude
+      }
+      """
+    When the method "start" of "source" is called
+    And 100 milliseconds pass
+    Then the property "active" of "source" is true
+    And the property "latitude" of "source" is 64.1466
+    And the property "made" of "source" is 20

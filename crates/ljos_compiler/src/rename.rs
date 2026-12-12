@@ -1574,13 +1574,20 @@ mod tests {
         }
     }
 
-    /// The socket and the sensors are `Ljos.Net`'s and `Ljos.Sensors`', as
-    /// the player is `Ljos.Media`'s.
+    /// The socket, the sensors, the timeline, the storage, the Lottie
+    /// player, the position source, the particles and QtCore's types are
+    /// Ljós's own modules', as the player is `Ljos.Media`'s.
     #[test]
-    fn a_socket_or_sensors_import_in_ljos_api_is_ljos_s_own_module() {
+    fn an_import_of_a_module_ljos_has_under_its_own_name_is_that_module() {
         for (qt, ljos, ty) in [
             ("QtWebSockets", "Ljos.Net", "WebSocket"),
             ("QtSensors", "Ljos.Sensors", "Accelerometer"),
+            ("QtQuick.Timeline", "Ljos.Timeline", "Timeline"),
+            ("QtQuick.LocalStorage", "Ljos.LocalStorage", "LocalStorage"),
+            ("Qt.labs.lottieqt", "Ljos.Lottie", "LottieAnimation"),
+            ("QtPositioning", "Ljos.Positioning", "PositionSource"),
+            ("QtQuick.Particles", "Ljos.Particles", "ParticleSystem"),
+            ("QtCore", "Ljos.Platform", "Settings"),
         ] {
             assert_eq!(
                 qt_imports(

@@ -15,7 +15,7 @@ import Ljos.Core
 import Ljos.Ui
 import Ljos.Layout
 import Ljos.WebRtc
-import QtCore
+import Ljos.Platform
 import Ljos.Media
 
 Rectangle {

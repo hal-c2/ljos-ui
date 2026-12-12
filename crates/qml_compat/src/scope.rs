@@ -137,7 +137,7 @@ impl<'s> Scope<'s> {
             .iter()
             .filter_map(|import| import.alias.as_ref().map(|alias| alias.name.to_string()))
             .collect();
-        // A module of Qt's Ljós's API has nothing of (QtQuick3D), first
+        // A module of Qt's Ljós's API has nothing of (QtLocation), first
         // met: it keeps the file only where there is something to lower
         // beside it. A file in Ljós's API that imports it too compiles as a
         // `.ljos` file with the import as written (`ljos-qt-import`), so it

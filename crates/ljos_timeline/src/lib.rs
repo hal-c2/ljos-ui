@@ -14,9 +14,14 @@ mod timeline;
 pub use animation::TimelineAnimation;
 pub use timeline::{Keyframe, KeyframeGroup, Timeline};
 
-/// Registers the `QtQuick.Timeline` module with an engine.
+/// Registers the `QtQuick.Timeline` module with an engine, and
+/// `Ljos.Timeline`, which has its types under the same names
+/// (docs/DIALECT.md §4.1): one type whichever module names it.
 pub fn register(engine: &ljos::Engine) {
     engine.register_module(ljos::module!("QtQuick.Timeline" 1.0 => [
+        Timeline, KeyframeGroup, Keyframe, TimelineAnimation,
+    ]));
+    engine.register_module(ljos::module!("Ljos.Timeline" 1.0 => [
         Timeline, KeyframeGroup, Keyframe, TimelineAnimation,
     ]));
 }

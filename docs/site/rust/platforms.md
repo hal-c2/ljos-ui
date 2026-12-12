@@ -38,18 +38,16 @@ On the desktop, `ljos::App` and `Platform` expose window-system metadata without
 Every operating-system service in `ljos_platform` sits behind a trait with a desktop implementation in `ljos_shell` and an in-process stand-in for headless tests:
 
 - **Clipboard.** In `.ljos` and `.qml` files, `TextInput` and `TextEdit` provide `copy()`, `cut()`, `paste()` and `canPaste` (refreshed when the window activates or an editor gains focus, never by polling). In Rust, `Platform::clipboard()` returns a `ClipboardService` (`ClipboardMode`, `ClipboardImage`), whose `set_text`, `set_html`, `set_image` and `clear` methods return `Result<(), ClipboardError>` (`Unavailable`, `Denied`, `Other`) so your code knows whether the write succeeded.
-- **Native and fallback dialogs.** `QtQuick.Dialogs` (`FileDialog`, `FolderDialog`, `ColorDialog`, `FontDialog`, `MessageDialog`) uses native system dialogs where available and draws `QtQuick.Controls` fallback dialogs where the system provides none. A custom host can supply its own `DialogService` (`DialogRequest`, `DialogAnswer`, `DialogReply`).
-- **Settings, standard paths and SQLite.** `QtCore`'s `Settings` reads initial values from disk and writes changes back on its own background thread without blocking the UI. `StandardPaths` reports system directories (following the XDG base directory specification on Linux) based on `Platform::env()` (`PathEnv`). `QtQuick.LocalStorage` provides `LocalStorage.openDatabaseSync` backed by SQLite on the background worker pool.
-- **Network reachability and external URLs.** `NetworkInformation` (`import QtNetwork`) reports `reachability` (`Unknown`, `Disconnected`, `Local`, `Site`, `Online`), `transportMedium` (`Unknown`, `Ethernet`, `Cellular`, `WiFi`, `Bluetooth`), captive portal presence and whether the connection is metered, updating reactively when the system reports a change. `App.openUrlExternally` (`Qt.openUrlExternally` in Qt's QML) opens a URL in the user's chosen application (`xdg-open`, `open` or the Windows URL handler on desktop).
-- **Permissions.** `QtCore` provides `CameraPermission`, `MicrophonePermission`, `LocationPermission`, `CalendarPermission`, `ContactsPermission` and `BluetoothPermission` with `status` and `request()`; `Ljos.Platform` adds `NotificationPermission` of the same shape, the permission to show notifications (`POST_NOTIFICATIONS` on Android 13 and later, granted at install before). On desktop Linux, every permission is granted from the start; custom hosts can implement `PermissionService` (`Permission`, `PermissionStatus`, `PermissionAnswer`).
+- **Native and fallback dialogs.** `FileDialog`, `FolderDialog`, `ColorDialog`, `FontDialog` and `MessageDialog`, in `Ljos.Controls` (Qt's `QtQuick.Dialogs`), use native system dialogs where available and draw fallback dialogs with the controls where the system provides none. A custom host can supply its own `DialogService` (`DialogRequest`, `DialogAnswer`, `DialogReply`).
+- **Settings, standard paths and SQLite.** `Ljos.Platform`'s `Settings` (Qt's `QtCore`) reads initial values from disk and writes changes back on its own background thread without blocking the UI. `StandardPaths` reports system directories (following the XDG base directory specification on Linux) based on `Platform::env()` (`PathEnv`). `Ljos.LocalStorage` (Qt's `QtQuick.LocalStorage`) provides `LocalStorage.openDatabaseSync` backed by SQLite on the background worker pool.
+- **Network reachability and external URLs.** `NetworkInformation` (`import Ljos.Net`; Qt's `QtNetwork`) reports `reachability` (`Unknown`, `Disconnected`, `Local`, `Site`, `Online`), `transportMedium` (`Unknown`, `Ethernet`, `Cellular`, `WiFi`, `Bluetooth`), captive portal presence and whether the connection is metered, updating reactively when the system reports a change. `App.openUrlExternally` (`Qt.openUrlExternally` in Qt's QML) opens a URL in the user's chosen application (`xdg-open`, `open` or the Windows URL handler on desktop).
+- **Permissions.** `Ljos.Platform` (Qt's `QtCore`) provides `CameraPermission`, `MicrophonePermission`, `LocationPermission`, `CalendarPermission`, `ContactsPermission` and `BluetoothPermission` with `status` and `request()`, and `NotificationPermission` of the same shape, the permission to show notifications (`POST_NOTIFICATIONS` on Android 13 and later, granted at install before). On desktop Linux, every permission is granted from the start; custom hosts can implement `PermissionService` (`Permission`, `PermissionStatus`, `PermissionAnswer`).
 - **System theme and external drags.** In UI files, `SystemPalette` (`Active`, `Disabled`, `Inactive`), and in Rust, `ljos::color_scheme(engine)`, `ljos::style_hints` and `ljos::reduced_motion` expose the platform's theme and motion preferences. Hosts forward drags from other programs via `external_drag(engine, &drag)` (`ExternalDrag`, `DragData`) to `DropArea` items.
 
-This example is Qt's QML: `NetworkInformation` has no home in Ljós's own API yet.
-
-```qml
-import QtQuick
-import QtNetwork
-import QtQuick.Dialogs
+```ljos
+import Ljos.Ui
+import Ljos.Net
+import Ljos.Controls
 
 Item {
     id: root

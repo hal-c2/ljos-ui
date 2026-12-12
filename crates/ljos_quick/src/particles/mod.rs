@@ -1579,8 +1579,16 @@ fn load_picture(e: &Engine, url: &Atom) -> Option<ImageHandle> {
 
 // ------------------------------------------------------------ registration
 
+/// Registers `QtQuick.Particles`, and `Ljos.Particles`, which has its
+/// types under the same names (docs/DIALECT.md §4.1): one type whichever
+/// module names it.
 pub(crate) fn register(engine: &Engine) {
     engine.register_module(ljos_engine::module!("QtQuick.Particles" 2.0 => [
+        ParticleSystem, ParticleExtruder, EllipseShape, MaskShape,
+        Direction, PointDirection, AngleDirection, TargetDirection,
+        Emitter, ParticlePainter, ImageParticle, ParticleAffector, Wander, Age,
+    ]));
+    engine.register_module(ljos_engine::module!("Ljos.Particles" 1.0 => [
         ParticleSystem, ParticleExtruder, EllipseShape, MaskShape,
         Direction, PointDirection, AngleDirection, TargetDirection,
         Emitter, ParticlePainter, ImageParticle, ParticleAffector, Wander, Age,

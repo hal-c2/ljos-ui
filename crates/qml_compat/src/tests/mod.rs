@@ -10,14 +10,20 @@ mod gestures;
 mod groups;
 mod layout;
 mod loader;
+mod local_storage;
+mod lottie;
 mod media;
 mod models;
 mod natives;
 mod network;
+mod particles;
+mod platform;
+mod positioning;
 mod sensors;
 mod shapes;
 mod states;
 mod text;
+mod timeline;
 mod tools;
 mod types;
 mod ui;
@@ -312,6 +318,7 @@ fn a_module_ljos_has_no_api_for_says_what_is_missing() {
     for (uri, missing) in [
         ("QtQuick3D", "module for 3D scenes"),
         ("QtQuick.Pdf", "module for PDF documents"),
+        ("QtLocation", "module for maps"),
     ] {
         assert_eq!(
             kept_for(&format!("import QtQuick\nimport {uri}\nItem {{ }}\n")),
@@ -328,15 +335,15 @@ fn a_module_ljos_has_no_api_for_says_what_is_missing() {
 #[test]
 fn a_file_in_ljos_api_beside_a_module_ljos_has_no_api_for_is_unchanged() {
     for source in [
-        "import Ljos.Ui\nimport QtQuick3D\nItem { View3D { } }\n",
-        "import Ljos.Ui\nimport QtQuick3D as Q3\nItem { Q3.View3D { } }\n",
+        "import Ljos.Ui\nimport QtLocation\nItem { Map { } }\n",
+        "import Ljos.Ui\nimport QtLocation as L\nItem { L.Map { } }\n",
     ] {
         assert_eq!(lower(source, &no_locals), Outcome::Unchanged, "{source}");
     }
     // Alone, the module still says what is missing.
     assert_eq!(
-        kept_for("import QtQuick3D\nView3D { }\n"),
-        "it imports `QtQuick3D`, which is not lowered yet: Ljós's API has no module for 3D scenes yet"
+        kept_for("import QtLocation\nMap { }\n"),
+        "it imports `QtLocation`, which is not lowered yet: Ljós's API has no module for maps yet"
     );
 }
 
