@@ -610,6 +610,37 @@ Feature: Qt's QML lowered to Ljós's API
       When the author runs "ljos check sensors"
       Then the command exits with status 0
 
+    # The document and its viewers keep Qt's names in Ljos.Pdf (#788).
+    @ljos-only @headless
+    Scenario: QtQuick.Pdf is lowered to Ljos.Pdf
+      Given the file "pdf/Main.qml":
+        """qml
+        import QtQuick
+        import QtQuick.Pdf
+        Item {
+          PdfDocument { id: doc; source: "manual.pdf" }
+          PdfMultiPageView { anchors.fill: parent; document: doc }
+        }
+        """
+      When the author runs "ljos migrate --write pdf"
+      Then the command prints:
+        """
+        lowered pdf/Main.qml (2 edits)
+        renamed pdf/Main.qml to Main.ljos; files outside . were not looked in
+        1 files, 1 lowered, 0 kept
+        """
+      And the file "pdf/Main.ljos" is:
+        """ljos
+        import Ljos.Ui
+        import Ljos.Pdf
+        Item {
+          PdfDocument { id: doc; source: "manual.pdf" }
+          PdfMultiPageView { anchors.fill: parent; document: doc }
+        }
+        """
+      When the author runs "ljos check pdf"
+      Then the command exits with status 0
+
   Rule: A module of Qt's imported under a name is lowered as imported without it
 
     # Ljós's import under a name holds one module, and Qt's `QtQuick` is Ljos.Ui, Ljos.Core and

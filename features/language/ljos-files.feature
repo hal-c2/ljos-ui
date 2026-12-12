@@ -184,6 +184,7 @@ Feature: A file of Ljós's API ends in `.ljos`
       | QtNetwork       | Ljos.Net     |
       | QtWebSockets    | Ljos.Net     |
       | QtSensors       | Ljos.Sensors |
+      | QtQuick.Pdf     | Ljos.Pdf     |
 
   Scenario: One type name in two files is an error
     Given the file "Pad.qml":

@@ -1574,13 +1574,14 @@ mod tests {
         }
     }
 
-    /// The socket and the sensors are `Ljos.Net`'s and `Ljos.Sensors`', as
-    /// the player is `Ljos.Media`'s.
+    /// The socket, the sensors and the PDF document are `Ljos.Net`'s,
+    /// `Ljos.Sensors`' and `Ljos.Pdf`'s, as the player is `Ljos.Media`'s.
     #[test]
-    fn a_socket_or_sensors_import_in_ljos_api_is_ljos_s_own_module() {
+    fn a_socket_sensors_or_pdf_import_in_ljos_api_is_ljos_s_own_module() {
         for (qt, ljos, ty) in [
             ("QtWebSockets", "Ljos.Net", "WebSocket"),
             ("QtSensors", "Ljos.Sensors", "Accelerometer"),
+            ("QtQuick.Pdf", "Ljos.Pdf", "PdfDocument"),
         ] {
             assert_eq!(
                 qt_imports(
