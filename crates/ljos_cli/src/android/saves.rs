@@ -185,7 +185,7 @@ fn admit(listener: &TcpListener, token: &Token, heard: &mpsc::Sender<Heard>) {
             )));
             continue;
         }
-        let (token, heard, showing) = (token.clone(), heard.clone(), showing.clone());
+        let (token, heard, held) = (token.clone(), heard.clone(), Arc::clone(&showing));
         let checked = std::thread::Builder::new()
             .name("ljos-saves-token".into())
             .spawn(move || {
@@ -194,7 +194,7 @@ fn admit(listener: &TcpListener, token: &Token, heard: &mpsc::Sender<Heard>) {
                 } else {
                     Heard::Refused("a connection that did not show the token was closed".into())
                 };
-                showing.fetch_sub(1, Ordering::SeqCst);
+                held.fetch_sub(1, Ordering::SeqCst);
                 let _ = heard.send(said);
             });
         if checked.is_err() {
