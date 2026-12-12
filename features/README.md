@@ -342,7 +342,7 @@ setter tries to write `depth` and logs the error it gets.
 | Step | Meaning |
 |---|---|
 | `Then the application's windows are "a, b"` | the `objectName`s of the platform windows the application shows, in the order they were opened; a root that stands for a window (a `ShellLoader` whose shell is a `Window`) is named by that window (`@ljos-only`) |
-| `Then the property "p" of "o" is V` | equals; numbers compare numerically, colours are lower-case hex |
+| `Then the property "p" of "o" is V` | equals; numbers compare numerically, colours are lower-case hex. A failure shows the scene's last 40 log lines, so a flake seen once says what led to it |
 | `Then the property "p" of "o" is not V` | differs |
 | `Then the property "p" of "o" is at least N` / `is at most N` | numeric bound |
 | `Then the property "p" of "o" becomes V within N milliseconds` | equals, looked at every 20 ms of application time until it does or N milliseconds have passed: for what another thread (a worker) answers. On Qt, where each look runs the scenario again from the start, the pause doubles after each look, so a late answer costs a few runs and not one every 20 ms |
