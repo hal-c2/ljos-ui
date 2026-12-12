@@ -14,6 +14,14 @@
 //! | `actions` | invokable methods | `function` |
 //! | `events` | signals (not change signals) | `signal` |
 //! | `slots` | `list<Contribution>` properties | `property list<Contribution>` |
+//! | `tools` | — | `McpTool` objects anywhere in the file |
+//! | `resources` | — | `McpResource` objects anywhere in the file |
+//!
+//! A block's tools and resources (`Ljos.Mcp`, ARCHITECTURE.md §19.8) are
+//! offered to agents by an application while an instance of the block
+//! lives, so they belong to what the block brings. Like a slot, they are
+//! recognised by their type's name alone. Only the QML side has them: a
+//! Rust block that wants a tool declares it in a QML block over it.
 //!
 //! Inherited members are not part of a block's contract: a block built on
 //! `Item` offers what it declares, not `Item`'s geometry.
@@ -113,6 +121,13 @@ pub struct BlockContract {
     pub actions: Vec<ActionEntry>,
     pub events: Vec<EventEntry>,
     pub slots: Vec<SlotEntry>,
+    /// The MCP tools it offers while it lives. Not written when it has
+    /// none, as most blocks have none.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub tools: Vec<ToolEntry>,
+    /// The MCP resources it offers while it lives.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub resources: Vec<ResourceEntry>,
 }
 
 /// A property of a block's state or inputs.
@@ -161,6 +176,34 @@ pub struct SlotEntry {
     pub name: String,
     /// The list's element type: [`CONTRIBUTION`].
     pub accepts: String,
+}
+
+/// An `McpTool` a block declares. `takes` and `gives` are the TypeScript
+/// types written on its `call`, from which the tool's schemas are made:
+/// what its argument is, and what it answers (a promise's value).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ToolEntry {
+    pub name: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub description: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub takes: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub gives: Option<String>,
+}
+
+/// An `McpResource` a block declares.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ResourceEntry {
+    pub uri: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub description: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mime_type: Option<String>,
 }
 
 /// Something wrong with one declaration, kept beside the blocks that did
@@ -339,8 +382,13 @@ impl BlockRegistry {
     /// of `file`.
     #[cfg(feature = "source")]
     pub fn add_qml_block(&mut self, module: &str, decl: &BlockDecl, file: &str, text: &str) {
-        match qml_contract(module, decl, file, text) {
-            Ok(contract) => self.insert(contract, file, None),
+        match source::read_contract(module, decl, file, text) {
+            Ok((contract, problems)) => {
+                for (line, message) in problems {
+                    self.problem(file, Some(line), message);
+                }
+                self.insert(contract, file, None);
+            }
             Err(message) => self.problem(file, None, message),
         }
     }

@@ -13,7 +13,10 @@ Feature: Listing the functional blocks of a project
   project's type dump. `blocks_list` lists them without running anything,
   each with what it publishes (state), what a skin may set (inputs), what
   it does (actions), what it reports (events) and where others may add
-  pieces (slots).
+  pieces (slots). A block written in QML also lists the MCP tools and
+  resources it declares (`Ljos.Mcp`): an application that makes the block
+  offers them to agents while the block lives, so a shell is known to
+  bring them before it runs.
 
   Background:
     Given the authoring tools are connected
@@ -116,3 +119,58 @@ Feature: Listing the functional blocks of a project
     And the answer's "/blocks/0/category" is "Network"
     And the answer's "/blocks/0/state/0/name" is "loading"
     And the answer's "/blocks/0/actions" is [{"name": "refresh", "params": [], "returns": null}]
+
+  Scenario: The MCP tools and resources a block declares are part of its contract
+    Given the file "App/Docs/qmldir":
+      """
+      module App.Docs
+      # block Document 1.0 Document.qml Documents
+      """
+    And the file "App/Docs/Document.qml":
+      """ljos
+      import Ljos.Mcp
+      import Ljos.Ui
+      Item {
+        property string title
+        McpTool {
+          name: "document_save"
+          description: "Saves the document."
+          call: async (args: { url?: string }): Promise<{ ok: boolean }> => ({ ok: true })
+        }
+        Item {
+          McpResource {
+            uri: "document://text"; name: "text"
+            description: "The document's text."; mimeType: "text/plain"
+            read: (): string => ""
+          }
+        }
+      }
+      """
+    When the agent calls the tool "blocks_list" with:
+      """json
+      {"module": "App.Docs"}
+      """
+    Then the answer's "/blocks/0/tools" is [{"name": "document_save", "description": "Saves the document.", "takes": "{ url?: string }", "gives": "{ ok: boolean }"}]
+    And the answer's "/blocks/0/resources" is [{"uri": "document://text", "name": "text", "description": "The document's text.", "mimeType": "text/plain"}]
+
+  Scenario: A tool whose name is only known when it runs is reported, not listed
+    Given the file "App/Docs/qmldir":
+      """
+      module App.Docs
+      # block Document 1.0 Document.qml
+      """
+    And the file "App/Docs/Document.qml":
+      """ljos
+      import Ljos.Mcp
+      import Ljos.Ui
+      Item {
+        property string prefix: "doc"
+        McpTool { name: prefix + "_save"; call: (args: {}): boolean => true }
+      }
+      """
+    When the agent calls the tool "blocks_list" with:
+      """json
+      {"module": "App.Docs"}
+      """
+    Then the answer's "/blocks/0/name" is "Document"
+    And the answer's "/errors/0" is {"file": "App/Docs/Document.qml", "line": 5, "message": "block Document: an McpTool whose name is not a string is offered under a name only known when it runs"}

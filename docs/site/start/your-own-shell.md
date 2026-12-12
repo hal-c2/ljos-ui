@@ -323,7 +323,7 @@ The showcase on ljos.dev is a whole app built this way.
 
 ## Make your own blocks
 
-A block is a type in a module, written as a `.ljos` or `.qml` component or in Rust. Its contract is its own members: readonly properties for the state it publishes, functions for the actions it takes, signals for what it reports, and `list<Contribution>` properties for the slots it offers. A line in the module's `qmldir` lists it for `blocks_list`:
+A block is a type in a module, written as a `.ljos` or `.qml` component or in Rust. Its contract is its own members: readonly properties for the state it publishes, functions for the actions it takes, signals for what it reports, and `list<Contribution>` properties for the slots it offers. The `McpTool`s and `McpResource`s written in its file are part of it too: the app offers them to agents while the block lives ([MCP servers for agents](./mcp.md)). A line in the module's `qmldir` lists it for `blocks_list`:
 
 ```text
 # block Player 1.0 Player.ljos Media "Plays one source"

@@ -3,13 +3,23 @@
 
 use std::path::{Path, PathBuf};
 
-use ljos_syntax::ast::{LjosMember, LjosTypeName};
+use ljos_syntax::ast::{LjosBindingValue, LjosMember, LjosObject, LjosTypeName};
+use ljos_syntax::js::{Expression, FormalParameters, TSType, TSTypeAnnotation, TSTypeName};
 use ljos_syntax::{Allocator, GetSpan, text};
 
 use crate::{
     ActionEntry, BlockContract, BlockDecl, BlockRegistry, BlocksError, CONTRIBUTION, EventEntry,
-    Origin, Param, SlotEntry, StateEntry, read_qmldir,
+    Origin, Param, ResourceEntry, SlotEntry, StateEntry, ToolEntry, read_qmldir,
 };
+
+/// The types whose objects a block offers to agents (`Ljos.Mcp`), by name
+/// alone, as a slot's `Contribution` is.
+const TOOL: &str = "McpTool";
+const RESOURCE: &str = "McpResource";
+
+/// Something in a block's file that does not stop it having a contract,
+/// with its 1-based line.
+pub(crate) type Noted = Vec<(u32, String)>;
 
 /// The contract of the block `decl` of `module`, from its file's `source`;
 /// `file` is what [`Origin::Qml`] says. `Err` says why a file that does
@@ -21,6 +31,17 @@ pub fn qml_contract(
     file: &str,
     source: &str,
 ) -> Result<BlockContract, String> {
+    read_contract(module, decl, file, source).map(|(contract, _)| contract)
+}
+
+/// [`qml_contract`], with what the file says that the contract cannot
+/// hold: a tool or resource whose name only running it tells.
+pub(crate) fn read_contract(
+    module: &str,
+    decl: &BlockDecl,
+    file: &str,
+    source: &str,
+) -> Result<(BlockContract, Noted), String> {
     let allocator = Allocator::default();
     let parsed = ljos_syntax::parse(&allocator, source);
     if let Some(d) = parsed.diagnostics.first() {
@@ -41,7 +62,17 @@ pub fn qml_contract(
         actions: Vec::new(),
         events: Vec::new(),
         slots: Vec::new(),
+        tools: Vec::new(),
+        resources: Vec::new(),
     };
+    let mut noted = Noted::new();
+    offered(
+        &parsed.document.root,
+        &decl.name,
+        source,
+        &mut contract,
+        &mut noted,
+    );
     let ty = |t: &LjosTypeName<'_>| text(source, t.span).to_string();
     for member in &parsed.document.root.members {
         match member {
@@ -108,7 +139,174 @@ pub fn qml_contract(
             _ => {}
         }
     }
-    Ok(contract)
+    Ok((contract, noted))
+}
+
+/// The tools and resources of `object` and every object under it, in the
+/// order they are written. An inline component is a type of its own, and
+/// what it declares is offered only where it is made, so it is not
+/// walked.
+fn offered(
+    object: &LjosObject<'_>,
+    block: &str,
+    source: &str,
+    contract: &mut BlockContract,
+    noted: &mut Noted,
+) {
+    let kind = object.type_name.last();
+    if object.on.is_none() && (kind == TOOL || kind == RESOURCE) {
+        let key = if kind == TOOL { "name" } else { "uri" };
+        match literal(object, key) {
+            Literal::Text(key) if kind == TOOL => {
+                let call = arrow(object, "call");
+                contract.tools.push(ToolEntry {
+                    name: key,
+                    description: literal(object, "description").text(),
+                    takes: call.and_then(|(params, _)| {
+                        let first = params.items.first()?;
+                        Some(annotation(source, first.type_annotation.as_deref()?))
+                    }),
+                    gives: call.and_then(|(_, returns)| {
+                        Some(promised(source, returns?)).filter(|t| t != "void")
+                    }),
+                });
+            }
+            Literal::Text(key) => contract.resources.push(ResourceEntry {
+                uri: key,
+                name: literal(object, "name").text(),
+                description: literal(object, "description").text(),
+                mime_type: literal(object, "mimeType").text(),
+            }),
+            Literal::Other(line) => {
+                let what = if kind == TOOL {
+                    "an McpTool whose name is not a string is offered under a name"
+                } else {
+                    "an McpResource whose uri is not a string is offered at a uri"
+                };
+                noted.push((
+                    line_of(source, line),
+                    format!("block {block}: {what} only known when it runs"),
+                ));
+            }
+            // Without one the tool is never offered.
+            Literal::Missing => {}
+        }
+    }
+    for member in &object.members {
+        match member {
+            LjosMember::Object(child) => offered(child, block, source, contract, noted),
+            LjosMember::Binding(b) => objects(&b.value, block, source, contract, noted),
+            LjosMember::Property(p) => {
+                if let Some(value) = &p.value {
+                    objects(value, block, source, contract, noted);
+                }
+            }
+            _ => {}
+        }
+    }
+}
+
+fn objects(
+    value: &LjosBindingValue<'_>,
+    block: &str,
+    source: &str,
+    contract: &mut BlockContract,
+    noted: &mut Noted,
+) {
+    match value {
+        LjosBindingValue::Object(o) => offered(o, block, source, contract, noted),
+        LjosBindingValue::Objects(os) => {
+            for o in os {
+                offered(o, block, source, contract, noted);
+            }
+        }
+        _ => {}
+    }
+}
+
+/// What a binding of an object is written as, where only a literal is
+/// known without running it.
+enum Literal {
+    Text(String),
+    /// Some other expression, at this byte offset.
+    Other(u32),
+    Missing,
+}
+
+impl Literal {
+    fn text(self) -> Option<String> {
+        match self {
+            Literal::Text(t) => Some(t),
+            _ => None,
+        }
+    }
+}
+
+/// The expression bound to `name` in `object`'s own members.
+fn bound<'s, 'a>(object: &'s LjosObject<'a>, name: &str) -> Option<&'s Expression<'a>> {
+    object.members.iter().find_map(|member| match member {
+        LjosMember::Binding(b) if b.name.as_simple() == Some(name) => match &b.value {
+            LjosBindingValue::Expression(e) => Some(e),
+            _ => None,
+        },
+        _ => None,
+    })
+}
+
+fn literal(object: &LjosObject<'_>, name: &str) -> Literal {
+    let Some(expression) = bound(object, name) else {
+        return Literal::Missing;
+    };
+    match expression.without_parentheses() {
+        Expression::StringLiteral(s) => Literal::Text(s.value.to_string()),
+        Expression::TemplateLiteral(t) if t.expressions.is_empty() => {
+            match t.quasis.first().and_then(|q| q.value.cooked) {
+                Some(cooked) => Literal::Text(cooked.to_string()),
+                None => Literal::Other(expression.span().start),
+            }
+        }
+        other => Literal::Other(other.span().start),
+    }
+}
+
+/// The parameters and return type of the function bound to `name`.
+fn arrow<'s, 'a>(
+    object: &'s LjosObject<'a>,
+    name: &str,
+) -> Option<(&'s FormalParameters<'a>, Option<&'s TSTypeAnnotation<'a>>)> {
+    match bound(object, name)?.without_parentheses() {
+        Expression::ArrowFunctionExpression(f) => Some((&f.params, f.return_type.as_deref())),
+        Expression::FunctionExpression(f) => Some((&f.params, f.return_type.as_deref())),
+        _ => None,
+    }
+}
+
+fn annotation(source: &str, a: &TSTypeAnnotation<'_>) -> String {
+    text(source, a.type_annotation.span()).to_string()
+}
+
+/// The type a function's answer has once it settles: `T` of `Promise<T>`,
+/// as an agent is given what the promise gives.
+fn promised(source: &str, a: &TSTypeAnnotation<'_>) -> String {
+    if let TSType::TSTypeReference(r) = &a.type_annotation
+        && let TSTypeName::IdentifierReference(id) = &r.type_name
+        && id.name == "Promise"
+        && let Some(args) = &r.type_arguments
+        && let [value] = args.params.as_slice()
+    {
+        return text(source, value.span()).to_string();
+    }
+    annotation(source, a)
+}
+
+/// The 1-based line of the byte `offset` of `source`.
+fn line_of(source: &str, offset: u32) -> u32 {
+    let end = (offset as usize).min(source.len());
+    source.as_bytes()[..end]
+        .iter()
+        .filter(|&&b| b == b'\n')
+        .count() as u32
+        + 1
 }
 
 /// Directories no project keeps its QML in.
@@ -232,8 +430,13 @@ pub(crate) fn from_project(root: &Path) -> Result<BlockRegistry, BlocksError> {
                     Some(*line),
                     format!("block {}: {qml_file} is outside the project", decl.name),
                 ),
-                Ok(Some(source)) => match crate::qml_contract(module, decl, &qml_file, &source) {
-                    Ok(contract) => registry.insert(contract, &file, Some(*line)),
+                Ok(Some(source)) => match read_contract(module, decl, &qml_file, &source) {
+                    Ok((contract, noted)) => {
+                        for (at, message) in noted {
+                            registry.problem(&qml_file, Some(at), message);
+                        }
+                        registry.insert(contract, &file, Some(*line));
+                    }
                     Err(message) => registry.problem(&file, Some(*line), message),
                 },
                 Err(e) if e.kind() == std::io::ErrorKind::NotFound => registry.problem(

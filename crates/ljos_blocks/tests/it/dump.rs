@@ -60,6 +60,8 @@ fn a_rust_blocks_contract_is_its_own_members() {
                 name: "toolbar".into(),
                 accepts: "Contribution".into(),
             }],
+            tools: vec![],
+            resources: vec![],
         }
     );
     assert!(registry.problems().is_empty());

@@ -9,7 +9,7 @@ expression: value
     "open_world": false,
     "read_only": true
   },
-  "description": "List the project's functional blocks (`# block` qmldir comments, `#[ljos(block)]` types in ljostypes.json) with their contracts: state, inputs, actions, events and slots. Declarations that could not be read are in `errors`. Paginated.",
+  "description": "List the project's functional blocks (`# block` qmldir comments, `#[ljos(block)]` types in ljostypes.json) with their contracts: state, inputs, actions, events, slots, and the MCP tools and resources a QML block offers while it lives. Declarations that could not be read are in `errors`. Paginated.",
   "inputSchema": {
     "additionalProperties": false,
     "properties": {
@@ -36,7 +36,7 @@ expression: value
   "outputSchema": {
     "properties": {
       "blocks": {
-        "description": "Ordered by module, then name. Each has `module`, `name`, `version`,\n`origin` (`{\"kind\": \"rust\"}` or `{\"kind\": \"qml\", \"file\": ...}`),\noptional `category` and `summary`, and the lists `state`, `inputs`\n(`name`, `type`, `notify`), `actions` (`name`, `params`, `returns`),\n`events` (`name`, `params`) and `slots` (`name`, `accepts`).",
+        "description": "Ordered by module, then name. Each has `module`, `name`, `version`,\n`origin` (`{\"kind\": \"rust\"}` or `{\"kind\": \"qml\", \"file\": ...}`),\noptional `category` and `summary`, and the lists `state`, `inputs`\n(`name`, `type`, `notify`), `actions` (`name`, `params`, `returns`),\n`events` (`name`, `params`) and `slots` (`name`, `accepts`), and,\nwhen a QML block declares any, `tools` (`name`, optional\n`description`, and `takes` and `gives`, the TypeScript types of its\ncall) and `resources` (`uri`, optional `name`, `description`,\n`mimeType`).",
         "items": true,
         "type": "array"
       },
