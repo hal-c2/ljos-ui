@@ -10,6 +10,8 @@ Built:
 - `Sensor`, `Accelerometer`, `Gyroscope`, `Magnetometer`, `Compass`,
   `PressureSensor`, `AmbientLightSensor` and `OrientationSensor`, and
   their readings, in `Ljos.Sensors`.
+- `start()` typed as the `bool` that says whether the sensor started, so
+  a typed script keeps it.
 - The `QtSensors` import lowered to `Ljos.Sensors` (§6.1).
 
 Remaining:
