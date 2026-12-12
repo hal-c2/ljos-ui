@@ -21,9 +21,16 @@ pub use shapes::{
 };
 pub use world::PhysicsWorld;
 
-/// Registers the `QtQuick3D.Physics` module with an engine.
+/// Registers the `QtQuick3D.Physics` module with an engine, and Ljós's own
+/// name for it, `Ljos.Scene3D.Physics` (docs/DIALECT.md §4.1).
 pub fn register(engine: &ljos::Engine) {
     engine.register_module(ljos::module!("QtQuick3D.Physics" 6.0 => [
+        PhysicsWorld, PhysicsMaterial, PhysicsNode, PhysicsBody, StaticRigidBody,
+        DynamicRigidBody, TriggerBody, CharacterController, CollisionShape, BoxShape,
+        SphereShape, CapsuleShape, PlaneShape, MeshShape, ConvexMeshShape,
+        TriangleMeshShape, HeightFieldShape,
+    ]));
+    engine.register_module(ljos::module!("Ljos.Scene3D.Physics" 1.0 => [
         PhysicsWorld, PhysicsMaterial, PhysicsNode, PhysicsBody, StaticRigidBody,
         DynamicRigidBody, TriggerBody, CharacterController, CollisionShape, BoxShape,
         SphereShape, CapsuleShape, PlaneShape, MeshShape, ConvexMeshShape,

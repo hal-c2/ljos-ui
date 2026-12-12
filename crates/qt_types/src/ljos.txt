@@ -207,7 +207,6 @@ module Ljos.Controls
 	ButtonGroup QtQuick.Templates.ButtonGroup
 	Card Ljos/Controls/Card.qml
 	CheckBox Ljos/Controls/CheckBox.qml
-	ColorDialog QtQuick.Dialogs.ColorDialog
 	ComboBox Ljos/Controls/ComboBox.qml
 	Control Ljos/Controls/Control.qml
 	DayOfWeekRow Ljos/Controls/DayOfWeekRow.qml
@@ -218,7 +217,6 @@ module Ljos.Controls
 	EmptyState Ljos/Controls/EmptyState.qml
 	FileDialog QtQuick.Dialogs.FileDialog
 	FolderDialog QtQuick.Dialogs.FolderDialog
-	FontDialog QtQuick.Dialogs.FontDialog
 	Frame Ljos/Controls/Frame.qml
 	GroupBox Ljos/Controls/GroupBox.qml
 	Icon Ljos/Controls/Icon.qml
@@ -229,7 +227,6 @@ module Ljos.Controls
 	MenuBarItem Ljos/Controls/MenuBarItem.qml
 	MenuItem Ljos/Controls/MenuItem.qml
 	MenuSeparator Ljos/Controls/MenuSeparator.qml
-	MessageDialog QtQuick.Dialogs.MessageDialog
 	MonthGrid Ljos/Controls/MonthGrid.qml
 	Overlay QtQuick.Templates.Overlay
 	Page Ljos/Controls/Page.qml
@@ -554,7 +551,6 @@ module Ljos.Controls.Basic
 	ButtonGroup QtQuick.Templates.ButtonGroup
 	Card Ljos/Controls/Basic/Card.qml
 	CheckBox QtQuick/Controls/Basic/CheckBox.qml
-	ColorDialog QtQuick.Dialogs.ColorDialog
 	ComboBox QtQuick/Controls/Basic/ComboBox.qml
 	Control QtQuick/Controls/Basic/Control.qml
 	DayOfWeekRow QtQuick/Controls/Basic/DayOfWeekRow.qml
@@ -564,7 +560,6 @@ module Ljos.Controls.Basic
 	EmptyState Ljos/Controls/Basic/EmptyState.qml
 	FileDialog QtQuick.Dialogs.FileDialog
 	FolderDialog QtQuick.Dialogs.FolderDialog
-	FontDialog QtQuick.Dialogs.FontDialog
 	Frame QtQuick/Controls/Basic/Frame.qml
 	GroupBox QtQuick/Controls/Basic/GroupBox.qml
 	ItemDelegate QtQuick/Controls/Basic/ItemDelegate.qml
@@ -574,7 +569,6 @@ module Ljos.Controls.Basic
 	MenuBarItem QtQuick/Controls/Basic/MenuBarItem.qml
 	MenuItem QtQuick/Controls/Basic/MenuItem.qml
 	MenuSeparator QtQuick/Controls/Basic/MenuSeparator.qml
-	MessageDialog QtQuick.Dialogs.MessageDialog
 	MonthGrid QtQuick/Controls/Basic/MonthGrid.qml
 	Overlay QtQuick.Templates.Overlay
 	Page QtQuick/Controls/Basic/Page.qml
@@ -655,7 +649,6 @@ module Ljos.Controls.Fluent
 	ButtonGroup QtQuick.Templates.ButtonGroup
 	Card Ljos/Controls/Fluent/Card.qml
 	CheckBox Ljos/Controls/Fluent/CheckBox.qml
-	ColorDialog QtQuick.Dialogs.ColorDialog
 	ComboBox Ljos/Controls/Fluent/ComboBox.qml
 	Control Ljos/Controls/Fluent/Control.qml
 	DayOfWeekRow Ljos/Controls/Fluent/DayOfWeekRow.qml
@@ -667,7 +660,6 @@ module Ljos.Controls.Fluent
 	FileDialog QtQuick.Dialogs.FileDialog
 	FluentTheme Ljos/Controls/Fluent/FluentTheme.qml
 	FolderDialog QtQuick.Dialogs.FolderDialog
-	FontDialog QtQuick.Dialogs.FontDialog
 	Frame Ljos/Controls/Fluent/Frame.qml
 	GroupBox Ljos/Controls/Fluent/GroupBox.qml
 	Icon Ljos/Controls/Fluent/Icon.qml
@@ -678,7 +670,6 @@ module Ljos.Controls.Fluent
 	MenuBarItem Ljos/Controls/Fluent/MenuBarItem.qml
 	MenuItem Ljos/Controls/Fluent/MenuItem.qml
 	MenuSeparator Ljos/Controls/Fluent/MenuSeparator.qml
-	MessageDialog QtQuick.Dialogs.MessageDialog
 	MonthGrid Ljos/Controls/Fluent/MonthGrid.qml
 	Overlay QtQuick.Templates.Overlay
 	Page Ljos/Controls/Fluent/Page.qml
@@ -1362,7 +1353,6 @@ module Ljos.Controls.Material
 	ButtonGroup QtQuick.Templates.ButtonGroup
 	Card Ljos/Controls/Material/Card.qml
 	CheckBox Ljos/Controls/Material/CheckBox.qml
-	ColorDialog QtQuick.Dialogs.ColorDialog
 	ComboBox Ljos/Controls/Material/ComboBox.qml
 	Control Ljos/Controls/Material/Control.qml
 	DayOfWeekRow Ljos/Controls/Material/DayOfWeekRow.qml
@@ -1373,7 +1363,6 @@ module Ljos.Controls.Material
 	EmptyState Ljos/Controls/Material/EmptyState.qml
 	FileDialog QtQuick.Dialogs.FileDialog
 	FolderDialog QtQuick.Dialogs.FolderDialog
-	FontDialog QtQuick.Dialogs.FontDialog
 	Frame Ljos/Controls/Material/Frame.qml
 	GroupBox Ljos/Controls/Material/GroupBox.qml
 	Icon Ljos/Controls/Material/Icon.qml
@@ -1387,7 +1376,6 @@ module Ljos.Controls.Material
 	MenuBarItem Ljos/Controls/Material/MenuBarItem.qml
 	MenuItem Ljos/Controls/Material/MenuItem.qml
 	MenuSeparator Ljos/Controls/Material/MenuSeparator.qml
-	MessageDialog QtQuick.Dialogs.MessageDialog
 	MonthGrid Ljos/Controls/Material/MonthGrid.qml
 	Overlay QtQuick.Templates.Overlay
 	Page Ljos/Controls/Material/Page.qml
@@ -2065,7 +2053,6 @@ module Ljos.Controls.Windows
 	ButtonGroup QtQuick.Templates.ButtonGroup
 	Card Ljos/Controls/Windows/Card.qml
 	CheckBox Ljos/Controls/Windows/CheckBox.qml
-	ColorDialog QtQuick.Dialogs.ColorDialog
 	ComboBox Ljos/Controls/Windows/ComboBox.qml
 	Control Ljos/Controls/Windows/Control.qml
 	DayOfWeekRow Ljos/Controls/Windows/DayOfWeekRow.qml
@@ -2076,7 +2063,6 @@ module Ljos.Controls.Windows
 	EmptyState Ljos/Controls/Windows/EmptyState.qml
 	FileDialog QtQuick.Dialogs.FileDialog
 	FolderDialog QtQuick.Dialogs.FolderDialog
-	FontDialog QtQuick.Dialogs.FontDialog
 	Frame Ljos/Controls/Windows/Frame.qml
 	GroupBox Ljos/Controls/Windows/GroupBox.qml
 	Icon Ljos/Controls/Windows/Icon.qml
@@ -2087,7 +2073,6 @@ module Ljos.Controls.Windows
 	MenuBarItem Ljos/Controls/Windows/MenuBarItem.qml
 	MenuItem Ljos/Controls/Windows/MenuItem.qml
 	MenuSeparator Ljos/Controls/Windows/MenuSeparator.qml
-	MessageDialog QtQuick.Dialogs.MessageDialog
 	MonthGrid Ljos/Controls/Windows/MonthGrid.qml
 	Overlay QtQuick.Templates.Overlay
 	Page Ljos/Controls/Windows/Page.qml
@@ -2667,7 +2652,6 @@ module Ljos.Controls.iOS
 	ButtonGroup QtQuick.Templates.ButtonGroup
 	Card Ljos/Controls/iOS/Card.qml
 	CheckBox Ljos/Controls/iOS/CheckBox.qml
-	ColorDialog QtQuick.Dialogs.ColorDialog
 	ComboBox Ljos/Controls/iOS/ComboBox.qml
 	Control Ljos/Controls/iOS/Control.qml
 	DayOfWeekRow Ljos/Controls/iOS/DayOfWeekRow.qml
@@ -2678,7 +2662,6 @@ module Ljos.Controls.iOS
 	EmptyState Ljos/Controls/iOS/EmptyState.qml
 	FileDialog QtQuick.Dialogs.FileDialog
 	FolderDialog QtQuick.Dialogs.FolderDialog
-	FontDialog QtQuick.Dialogs.FontDialog
 	Frame Ljos/Controls/iOS/Frame.qml
 	GroupBox Ljos/Controls/iOS/GroupBox.qml
 	IOSTheme Ljos/Controls/iOS/IOSTheme.qml
@@ -2690,7 +2673,6 @@ module Ljos.Controls.iOS
 	MenuBarItem Ljos/Controls/iOS/MenuBarItem.qml
 	MenuItem Ljos/Controls/iOS/MenuItem.qml
 	MenuSeparator Ljos/Controls/iOS/MenuSeparator.qml
-	MessageDialog QtQuick.Dialogs.MessageDialog
 	MonthGrid Ljos/Controls/iOS/MonthGrid.qml
 	Overlay QtQuick.Templates.Overlay
 	Page Ljos/Controls/iOS/Page.qml
@@ -3164,7 +3146,6 @@ module Ljos.Controls.macOS
 	ButtonGroup QtQuick.Templates.ButtonGroup
 	Card Ljos/Controls/macOS/Card.qml
 	CheckBox Ljos/Controls/macOS/CheckBox.qml
-	ColorDialog QtQuick.Dialogs.ColorDialog
 	ComboBox Ljos/Controls/macOS/ComboBox.qml
 	Control Ljos/Controls/macOS/Control.qml
 	DayOfWeekRow Ljos/Controls/macOS/DayOfWeekRow.qml
@@ -3175,7 +3156,6 @@ module Ljos.Controls.macOS
 	EmptyState Ljos/Controls/macOS/EmptyState.qml
 	FileDialog QtQuick.Dialogs.FileDialog
 	FolderDialog QtQuick.Dialogs.FolderDialog
-	FontDialog QtQuick.Dialogs.FontDialog
 	Frame Ljos/Controls/macOS/Frame.qml
 	GroupBox Ljos/Controls/macOS/GroupBox.qml
 	Icon Ljos/Controls/macOS/Icon.qml
@@ -3187,7 +3167,6 @@ module Ljos.Controls.macOS
 	MenuBarItem Ljos/Controls/macOS/MenuBarItem.qml
 	MenuItem Ljos/Controls/macOS/MenuItem.qml
 	MenuSeparator Ljos/Controls/macOS/MenuSeparator.qml
-	MessageDialog QtQuick.Dialogs.MessageDialog
 	MonthGrid Ljos/Controls/macOS/MonthGrid.qml
 	Overlay QtQuick.Templates.Overlay
 	Page Ljos/Controls/macOS/Page.qml
@@ -4140,12 +4119,6 @@ module Ljos.Layout
 		signal addChanged
 		signal moveChanged
 
-module Ljos.LocalStorage
-	LocalStorage QtQuick.LocalStorage.LocalStorage
-
-module Ljos.Lottie
-	LottieAnimation Qt.labs.lottieqt.LottieAnimation
-
 module Ljos.Mcp
 	McpResource Ljos.Mcp.McpResource
 	McpTool Ljos.Mcp.McpTool
@@ -4240,22 +4213,6 @@ module Ljos.Net
 	NetworkInformation QtNetwork.NetworkInformation
 	WebSocket QtWebSockets.WebSocket
 
-module Ljos.Particles
-	Age QtQuick.Particles.Age
-	AngleDirection QtQuick.Particles.AngleDirection
-	EllipseShape QtQuick.Particles.EllipseShape
-	Emitter QtQuick.Particles.Emitter
-	ImageParticle QtQuick.Particles.ImageParticle
-	MaskShape QtQuick.Particles.MaskShape
-	NullVector QtQuick.Particles.NullVector
-	ParticleAffector QtQuick.Particles.ParticleAffector
-	ParticleExtruder QtQuick.Particles.ParticleExtruder
-	ParticlePainter QtQuick.Particles.ParticlePainter
-	ParticleSystem QtQuick.Particles.ParticleSystem
-	PointDirection QtQuick.Particles.PointDirection
-	TargetDirection QtQuick.Particles.TargetDirection
-	Wander QtQuick.Particles.Wander
-
 module Ljos.Pdf
 	PdfBookmarkModel QtQuick.Pdf.PdfBookmarkModel
 	PdfDocument QtQuick.Pdf.PdfDocument
@@ -4271,27 +4228,132 @@ module Ljos.Pdf
 	PdfStyle QtQuick/Pdf/PdfStyle.qml
 
 module Ljos.Platform
-	BluetoothPermission QtCore.BluetoothPermission
-	CalendarPermission QtCore.CalendarPermission
-	CameraPermission QtCore.CameraPermission
-	ContactsPermission QtCore.ContactsPermission
-	LocationPermission QtCore.LocationPermission
-	MicrophonePermission QtCore.MicrophonePermission
 	NotificationPermission Ljos.Platform.NotificationPermission
-	Settings QtCore.Settings
-	StandardPaths QtCore.StandardPaths
 	type Ljos.Platform.NotificationPermission NotificationPermission
 		prototype QtQml.QtObject named
 		prop status Qt::PermissionStatus readonly
 		signal statusChanged
 		method request
 
-module Ljos.Positioning
-	PluginParameter QtPositioning.PluginParameter
-	Position QtPositioning.Position
-	PositionSource QtPositioning.PositionSource
-	QtPositioning QtPositioning.QtPositioning
-
+module Ljos.Scene3D
+	Buffer QtQuick3D.Buffer
+	BufferInput QtQuick3D.BufferInput
+	Camera QtQuick3D.Camera
+	Command QtQuick3D.Command
+	CustomMaterial QtQuick3D.CustomMaterial
+	DefaultMaterial QtQuick3D.DefaultMaterial
+	DirectionalLight QtQuick3D.DirectionalLight
+	Effect QtQuick3D.Effect
+	FileInstancing QtQuick3D.FileInstancing
+	Fog QtQuick3D.Fog
+	Geometry QtQuick3D.Geometry
+	InstanceList QtQuick3D.InstanceList
+	InstanceListEntry QtQuick3D.InstanceListEntry
+	Instancing QtQuick3D.Instancing
+	Joint QtQuick3D.Joint
+	Light QtQuick3D.Light
+	Material QtQuick3D.Material
+	Model QtQuick3D.Model
+	MorphTarget QtQuick3D.MorphTarget
+	Node QtQuick3D.Node
+	Object3D QtQuick3D.Object3D
+	OrthographicCamera QtQuick3D.OrthographicCamera
+	Pass QtQuick3D.Pass
+	PerspectiveCamera QtQuick3D.PerspectiveCamera
+	PickResult QtQuick3D.PickResult
+	PointLight QtQuick3D.PointLight
+	PrincipledMaterial QtQuick3D.PrincipledMaterial
+	Quaternion QtQuick3D.Quaternion
+	QuaternionAnimation QtQuick3D.QuaternionAnimation
+	ReflectionProbe QtQuick3D.ReflectionProbe
+	RenderStats QtQuick3D.RenderStats
+	Repeater3D QtQuick3D.Repeater3D
+	RuntimeLoader QtQuick3D.RuntimeLoader
+	SceneEnvironment QtQuick3D.SceneEnvironment
+	SetUniformValue QtQuick3D.SetUniformValue
+	Shader QtQuick3D.Shader
+	Skeleton QtQuick3D.Skeleton
+	Skin QtQuick3D.Skin
+	SpotLight QtQuick3D.SpotLight
+	Texture QtQuick3D.Texture
+	TextureData QtQuick3D.TextureData
+	TextureInput QtQuick3D.TextureInput
+	View3D QtQuick3D.View3D
+module Ljos.Scene3D.Helpers
+	AxisHelper QtQuick3D/Helpers/AxisHelper.qml
+	CapsuleGeometry QtQuick3D.Helpers.CapsuleGeometry
+	ConeGeometry QtQuick3D.Helpers.ConeGeometry
+	CuboidGeometry QtQuick3D.Helpers.CuboidGeometry
+	CylinderGeometry QtQuick3D.Helpers.CylinderGeometry
+	DebugView QtQuick3D/Helpers/DebugView.qml
+	ExtendedSceneEnvironment QtQuick3D.Helpers.ExtendedSceneEnvironment
+	ExtrudedTextGeometry QtQuick3D.Helpers.ExtrudedTextGeometry
+	GridGeometry QtQuick3D.Helpers.GridGeometry
+	HeightFieldGeometry QtQuick3D.Helpers.HeightFieldGeometry
+	InfiniteGrid QtQuick3D.Helpers.InfiniteGrid
+	InstanceModel QtQuick3D.Helpers.InstanceModel
+	InstanceRange QtQuick3D.Helpers.InstanceRange
+	InstanceRepeater QtQuick3D.Helpers.InstanceRepeater
+	LodManager QtQuick3D.Helpers.LodManager
+	LookAtNode QtQuick3D.Helpers.LookAtNode
+	OrbitCameraController QtQuick3D/Helpers/OrbitCameraController.qml
+	PlaneGeometry QtQuick3D.Helpers.PlaneGeometry
+	ProceduralMesh QtQuick3D.Helpers.ProceduralMesh
+	ProceduralMeshSubset QtQuick3D.Helpers.ProceduralMeshSubset
+	ProceduralSkyTextureData QtQuick3D.Helpers.ProceduralSkyTextureData
+	ProceduralTextureData QtQuick3D.Helpers.ProceduralTextureData
+	RandomInstancing QtQuick3D.Helpers.RandomInstancing
+	RenderStatistics QtQuick3D.Helpers.RenderStatistics
+	SphereGeometry QtQuick3D.Helpers.SphereGeometry
+	TorusGeometry QtQuick3D.Helpers.TorusGeometry
+	WasdController QtQuick3D/Helpers/WasdController.qml
+module Ljos.Scene3D.Particles
+	Affector3D QtQuick3D.Particles3D.Affector3D
+	Attractor3D QtQuick3D.Particles3D.Attractor3D
+	Direction3D QtQuick3D.Particles3D.Direction3D
+	DynamicBurst3D QtQuick3D.Particles3D.DynamicBurst3D
+	EmitBurst3D QtQuick3D.Particles3D.EmitBurst3D
+	Gravity3D QtQuick3D.Particles3D.Gravity3D
+	LineParticle3D QtQuick3D.Particles3D.LineParticle3D
+	ModelBlendParticle3D QtQuick3D.Particles3D.ModelBlendParticle3D
+	ModelParticle3D QtQuick3D.Particles3D.ModelParticle3D
+	Particle3D QtQuick3D.Particles3D.Particle3D
+	ParticleAbstractShape3D QtQuick3D.Particles3D.ParticleAbstractShape3D
+	ParticleCustomShape3D QtQuick3D.Particles3D.ParticleCustomShape3D
+	ParticleEmitter3D QtQuick3D.Particles3D.ParticleEmitter3D
+	ParticleModelShape3D QtQuick3D.Particles3D.ParticleModelShape3D
+	ParticleSceneShape3D QtQuick3D.Particles3D.ParticleSceneShape3D
+	ParticleShape3D QtQuick3D.Particles3D.ParticleShape3D
+	ParticleSystem3D QtQuick3D.Particles3D.ParticleSystem3D
+	ParticleSystem3DLogging QtQuick3D.Particles3D.ParticleSystem3DLogging
+	ParticleTable QtQuick3D.Particles3D.ParticleTable
+	PointRotator3D QtQuick3D.Particles3D.PointRotator3D
+	Repeller3D QtQuick3D.Particles3D.Repeller3D
+	ScaleAffector3D QtQuick3D.Particles3D.ScaleAffector3D
+	SpriteParticle3D QtQuick3D.Particles3D.SpriteParticle3D
+	SpriteSequence3D QtQuick3D.Particles3D.SpriteSequence3D
+	TargetDirection3D QtQuick3D.Particles3D.TargetDirection3D
+	TrailEmitter3D QtQuick3D.Particles3D.TrailEmitter3D
+	VectorDirection3D QtQuick3D.Particles3D.VectorDirection3D
+	Wander3D QtQuick3D.Particles3D.Wander3D
+module Ljos.Scene3D.Physics
+	BoxShape QtQuick3D.Physics.BoxShape
+	CapsuleShape QtQuick3D.Physics.CapsuleShape
+	CharacterController QtQuick3D.Physics.CharacterController
+	CollisionShape QtQuick3D.Physics.CollisionShape
+	ConvexMeshShape QtQuick3D.Physics.ConvexMeshShape
+	DynamicRigidBody QtQuick3D.Physics.DynamicRigidBody
+	HeightFieldShape QtQuick3D.Physics.HeightFieldShape
+	MeshShape QtQuick3D.Physics.MeshShape
+	PhysicsBody QtQuick3D.Physics.PhysicsBody
+	PhysicsMaterial QtQuick3D.Physics.PhysicsMaterial
+	PhysicsNode QtQuick3D.Physics.PhysicsNode
+	PhysicsWorld QtQuick3D.Physics.PhysicsWorld
+	PlaneShape QtQuick3D.Physics.PlaneShape
+	SphereShape QtQuick3D.Physics.SphereShape
+	StaticRigidBody QtQuick3D.Physics.StaticRigidBody
+	TriangleMeshShape QtQuick3D.Physics.TriangleMeshShape
+	TriggerBody QtQuick3D.Physics.TriggerBody
 module Ljos.Sensors
 	Accelerometer QtSensors.Accelerometer
 	AccelerometerReading QtSensors.AccelerometerReading
@@ -4309,12 +4371,6 @@ module Ljos.Sensors
 	PressureSensor QtSensors.PressureSensor
 	Sensor QtSensors.Sensor
 	SensorReading QtSensors.SensorReading
-
-module Ljos.Timeline
-	Keyframe QtQuick.Timeline.Keyframe
-	KeyframeGroup QtQuick.Timeline.KeyframeGroup
-	Timeline QtQuick.Timeline.Timeline
-	TimelineAnimation QtQuick.Timeline.TimelineAnimation
 
 module Ljos.Ui
 	Accessible QtQuick.Accessible
