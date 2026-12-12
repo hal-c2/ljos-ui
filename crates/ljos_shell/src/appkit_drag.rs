@@ -400,20 +400,24 @@ mod tests {
 
     #[test]
     fn what_a_ljos_drag_carries_out_is_what_a_ljos_window_takes_in() {
-        let data = DragData {
-            urls: vec![
-                "file:///tmp/a%20b.txt".to_owned(),
-                "https://example.com/page?q=1".to_owned(),
-            ],
-            text: Some("héllo".to_owned()),
-            html: Some("<b>x</b>".to_owned()),
-            other: vec![("application/x-ljos-test".to_owned(), "payload".to_owned())],
-        };
-        let items: Vec<_> = appkit::items(&data)
-            .iter()
-            .map(|k| pasteboard_item(k))
-            .collect();
-        assert_eq!(taken(&holding(&items)), data);
+        // HTML that names no charset goes out told it is UTF-8; HTML that
+        // names one goes as it is. Both come back as they left.
+        for html in ["<b>x</b>", "<meta charset=\"utf-8\"><b>x</b>"] {
+            let data = DragData {
+                urls: vec![
+                    "file:///tmp/a%20b.txt".to_owned(),
+                    "https://example.com/page?q=1".to_owned(),
+                ],
+                text: Some("héllo".to_owned()),
+                html: Some(html.to_owned()),
+                other: vec![("application/x-ljos-test".to_owned(), "payload".to_owned())],
+            };
+            let items: Vec<_> = appkit::items(&data)
+                .iter()
+                .map(|k| pasteboard_item(k))
+                .collect();
+            assert_eq!(taken(&holding(&items)), data);
+        }
     }
 
     #[test]
