@@ -46,11 +46,11 @@ Three of the four rows sit on the straight line at once, and the current row tak
 
 ## TableView and TableModel
 
-A `TableView` displays a grid of cells from a `TableModel` (`import Qt.labs.qmlmodels`, with one `TableModelColumn` per column and data in `rows`) or from a single-column model such as an array, a number, or a `ListModel`. In a `TableModel`, each delegate reads its cell value via `display` or through `required property` bindings; if the model is an array of objects, each delegate receives its object. Appending rows to the model updates the table, and a delegate can write back to its role in the model. This example is Qt's QML: `ljos migrate` does not lower `Qt.labs.qmlmodels` yet.
+A `TableView` displays a grid of cells from a `TableModel` (`import Ljos.Models`, which `import Qt.labs.qmlmodels` lowers to, with one `TableModelColumn` per column and data in `rows`) or from a single-column model such as an array, a number, or a `ListModel`. In a `TableModel`, each delegate reads its cell value via `display` or through `required property` bindings; if the model is an array of objects, each delegate receives its object. Appending rows to the model updates the table, and a delegate can write back to its role in the model.
 
-```qml
-import QtQuick
-import Qt.labs.qmlmodels
+```ljos
+import Ljos.Ui
+import Ljos.Models
 
 TableView {
     width: 300
@@ -77,13 +77,13 @@ Watch out for sizing defaults: if a cell delegate has no `implicitWidth` or `imp
 
 ## TreeView and TreeModel
 
-A `TreeView` displays hierarchical data, such as a `TreeModel` (`import Qt.labs.qmlmodels`) whose `rows` contain nested `rows`. At first, `TreeView` shows only its top-level rows. Every cell in the table has a delegate, and the first column acts as the tree node.
+A `TreeView` displays hierarchical data, such as a `TreeModel` (`import Ljos.Models`) whose `rows` contain nested `rows`. At first, `TreeView` shows only its top-level rows. Every cell in the table has a delegate, and the first column acts as the tree node.
 
-Each delegate can declare `required property` bindings for `depth`, `expanded`, `hasChildren`, `isTreeNode`, `treeView`, and the column role (such as `display`). You can expand and collapse branches from script with `toggleExpanded()`, `expandRecursively()`, `collapseRecursively()`, and `expandToIndex()`, and navigate cells with the arrow keys. This example is also Qt's QML: `ljos migrate` does not lower `Qt.labs.qmlmodels` yet.
+Each delegate can declare `required property` bindings for `depth`, `expanded`, `hasChildren`, `isTreeNode`, `treeView`, and the column role (such as `display`). You can expand and collapse branches from script with `toggleExpanded()`, `expandRecursively()`, `collapseRecursively()`, and `expandToIndex()`, and navigate cells with the arrow keys.
 
-```qml
-import QtQuick
-import Qt.labs.qmlmodels
+```ljos
+import Ljos.Ui
+import Ljos.Models
 
 TreeView {
     width: 200
