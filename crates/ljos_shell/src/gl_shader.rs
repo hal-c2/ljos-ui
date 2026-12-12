@@ -313,8 +313,8 @@ unsafe fn run(
         let uniforms = paint.uniforms(viewport);
 
         gl.use_program(Some(linked.gl));
-        // Each group's blocks read their part of the one buffer: a WGSL
-        // file's own block starts at `OWN_BLOCK_OFFSET`.
+        // Each block reads its part of the one buffer, at a binding point
+        // of its own: a WGSL file's own blocks start at `OWN_BLOCK_OFFSET`.
         let ranges = op.program.ranges();
         if !uniforms.is_empty() {
             gl.bind_buffer(glow::UNIFORM_BUFFER, Some(ubo));
@@ -322,7 +322,7 @@ unsafe fn run(
             for r in &ranges {
                 gl.bind_buffer_range(
                     glow::UNIFORM_BUFFER,
-                    r.group,
+                    r.point,
                     Some(ubo),
                     r.offset as i32,
                     r.size as i32,
@@ -380,7 +380,7 @@ unsafe fn run(
         }
         gl.active_texture(glow::TEXTURE0);
         for r in &ranges {
-            gl.bind_buffer_base(glow::UNIFORM_BUFFER, r.group, None);
+            gl.bind_buffer_base(glow::UNIFORM_BUFFER, r.point, None);
         }
         gl.bind_buffer(glow::UNIFORM_BUFFER, None);
     }
@@ -455,7 +455,7 @@ unsafe fn link(gl: &glow::Context, program: &Arc<Program>) -> Result<Linked, Str
         }
         for block in program.blocks() {
             if let Some(i) = gl.get_uniform_block_index(p, &block.gl_name) {
-                gl.uniform_block_binding(p, i, block.group);
+                gl.uniform_block_binding(p, i, program.point(block));
             }
         }
         let units = program
