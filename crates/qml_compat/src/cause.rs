@@ -201,6 +201,7 @@ pub enum Cause {
     /// A translated text the pass cannot write as Ljós's.
     Message(Message),
     Loader(Loader),
+    Shader(Shader),
     Animated(Animated),
     Synchronized(Synchronized),
     Row(Row),
@@ -424,6 +425,21 @@ pub enum Loader {
     SourceRead,
     /// `sourceComponent` is read or heard.
     ComponentRead,
+}
+
+/// Why a `ShaderEffect` or a `ShaderEffectSource` keeps a file.
+#[derive(Clone, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum Shader {
+    /// A member of Qt's type (`mesh`, `wrapMode`) that Ljós's `ShaderItem`
+    /// or `Capture` has nothing of by that name, or whose value it writes
+    /// otherwise.
+    Member { ty: &'static str, name: String },
+    /// A `vertexShader` that is not the `.vert` of the fragment shader's
+    /// name, written out; `None` where it is made as it runs.
+    Vertex { file: Option<String> },
+    /// A script names Qt's type itself (`ShaderEffect.Compiled`).
+    Named { ty: &'static str },
 }
 
 /// Why an animation's `property` or `properties` keeps a file: the names
@@ -780,6 +796,7 @@ impl fmt::Display for Cause {
             Cause::Font(font) => font.fmt(f),
             Cause::Message(message) => message.fmt(f),
             Cause::Loader(loader) => loader.fmt(f),
+            Cause::Shader(shader) => shader.fmt(f),
             Cause::Animated(animated) => animated.fmt(f),
             Cause::Synchronized(synchronized) => synchronized.fmt(f),
             Cause::Row(row) => row.fmt(f),
@@ -921,6 +938,37 @@ impl fmt::Display for Message {
 impl From<Message> for Cause {
     fn from(message: Message) -> Self {
         Cause::Message(message)
+    }
+}
+
+impl fmt::Display for Shader {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let ljos = |ty: &str| {
+            if ty == "ShaderEffect" {
+                "ShaderItem"
+            } else {
+                "Capture"
+            }
+        };
+        match self {
+            Shader::Member { ty, name } => write!(
+                f,
+                "a `{ty}`'s `{name}` is not lowered to Ljos.Ui's `{}` yet",
+                ljos(ty)
+            ),
+            Shader::Vertex { file: Some(file) } => write!(
+                f,
+                "a `ShaderEffect`'s `vertexShader` is \"{file}\", and a `ShaderItem` reads only the `.vert` of its fragment shader's name"
+            ),
+            Shader::Vertex { file: None } => f.write_str(
+                "a `ShaderEffect`'s `vertexShader` is made as it runs, and a `ShaderItem` reads only the `.vert` of its fragment shader's name",
+            ),
+            Shader::Named { ty } => write!(
+                f,
+                "a script names `{ty}`, which is `{}` in Ljos.Ui, whose values are not lowered yet",
+                ljos(ty)
+            ),
+        }
     }
 }
 
@@ -1253,6 +1301,12 @@ impl From<Animated> for Cause {
 impl From<Loader> for Cause {
     fn from(loader: Loader) -> Self {
         Cause::Loader(loader)
+    }
+}
+
+impl From<Shader> for Cause {
+    fn from(shader: Shader) -> Self {
+        Cause::Shader(shader)
     }
 }
 

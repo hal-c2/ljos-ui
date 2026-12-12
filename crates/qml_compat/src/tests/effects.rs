@@ -1,4 +1,6 @@
-//! Tests of Qt's effects: `MultiEffect` and `RectangularShadow`.
+//! Tests of Qt's effects: `MultiEffect` and `RectangularShadow`, and
+//! `ShaderEffect` and `ShaderEffectSource`, which are `ShaderItem` and
+//! `Capture`.
 
 use super::*;
 
@@ -42,5 +44,97 @@ fn a_type_of_qt_effects_ljos_ui_has_not_keeps_the_file() {
             }
             (has, other) => panic!("{name} (in Ljos.Ui: {has}): {other:?}"),
         }
+    }
+}
+
+/// A `ShaderEffect` is a `ShaderItem` of the source its `fragmentShader`'s
+/// `.qsb` was made of; its uniforms stay declared as they were, and a
+/// `vertexShader` of the same name goes, as a `ShaderItem` reads it by
+/// itself.
+#[test]
+fn a_shader_effect_is_a_shader_item_of_its_source() {
+    assert_eq!(
+        lowered(
+            "import QtQuick\nItem {\n    Image { id: photo; source: \"a.png\" }\n    ShaderEffect {\n        property real amount: 0.5\n        vertexShader: \"wobble.vert.qsb\"\n        fragmentShader: \"wobble.frag.qsb\"\n        onFragmentShaderChanged: amount = 1\n    }\n}\n"
+        ),
+        "pragma Scripts: JavaScript; import Ljos.Ui\nItem {\n    Image { id: photo; source: \"a.png\" }\n    ShaderItem {\n        property real amount: 0.5\n\n        shader: \"wobble.frag\"\n        onShaderChanged: amount = 1\n    }\n}\n"
+    );
+    // A shader made as it runs is found as Qt finds it.
+    assert_eq!(
+        lowered(
+            "import QtQuick\nShaderEffect { property string name; fragmentShader: name + \".frag.qsb\" }\n"
+        ),
+        "pragma Scripts: JavaScript; import Ljos.Ui\nShaderItem { property string name; shader: name + \".frag.qsb\" }\n"
+    );
+}
+
+/// What a `ShaderItem` has nothing of by Qt's name, or writes as a string
+/// where Qt has an enum, keeps the file.
+#[test]
+fn what_a_shader_item_says_otherwise_keeps_the_file() {
+    for (member, name) in [
+        ("mesh: GridMesh { resolution: Qt.size(4, 2) }", "mesh"),
+        ("cullMode: ShaderEffect.BackFaceCulling", "cullMode"),
+        ("onStatusChanged: console.log(\"done\")", "onStatusChanged"),
+        ("supportsAtlasTextures: true", "supportsAtlasTextures"),
+    ] {
+        assert_eq!(
+            kept_for(&format!(
+                "import QtQuick\nShaderEffect {{ fragmentShader: \"a.frag.qsb\"; {member} }}\n"
+            )),
+            format!("a `ShaderEffect`'s `{name}` is not lowered to Ljos.Ui's `ShaderItem` yet"),
+            "{member}"
+        );
+    }
+    assert_eq!(
+        kept_for(
+            "import QtQuick\nItem { ShaderEffect { id: fx; fragmentShader: \"a.frag.qsb\" }\n    Text { text: fx.log } }\n"
+        ),
+        "a `ShaderEffect`'s `log` is not lowered to Ljos.Ui's `ShaderItem` yet"
+    );
+    assert_eq!(
+        kept_for(
+            "import QtQuick\nShaderEffect { vertexShader: \"other.vert.qsb\"; fragmentShader: \"a.frag.qsb\" }\n"
+        ),
+        "a `ShaderEffect`'s `vertexShader` is \"other.vert.qsb\", and a `ShaderItem` reads only the `.vert` of its fragment shader's name"
+    );
+    assert_eq!(
+        kept_for(
+            "import QtQuick\nShaderEffect { property string name; vertexShader: name + \".vert.qsb\"; fragmentShader: \"a.frag.qsb\" }\n"
+        ),
+        "a `ShaderEffect`'s `vertexShader` is made as it runs, and a `ShaderItem` reads only the `.vert` of its fragment shader's name"
+    );
+}
+
+/// A script that names `ShaderEffect` itself, not one of its members,
+/// reads a value of Qt's the file would lose, so the file is kept.
+#[test]
+fn a_script_naming_the_shader_type_keeps_the_file() {
+    assert_eq!(
+        kept_for(
+            "import QtQuick\nItem {\n    ShaderEffect { fragmentShader: \"a.frag.qsb\" }\n    Text { text: ShaderEffect.Compiled ? \"ready\" : \"not yet\" }\n}\n"
+        ),
+        "a script names `ShaderEffect`, which is `ShaderItem` in Ljos.Ui, whose values are not lowered yet"
+    );
+}
+
+/// A `ShaderEffectSource` is a `Capture`, its members by `Capture`'s names.
+#[test]
+fn a_shader_effect_source_is_a_capture() {
+    assert_eq!(
+        lowered(
+            "import QtQuick\nItem {\n    Rectangle { id: card; width: 10; height: 10 }\n    ShaderEffectSource { sourceItem: card; hideSource: true; live: false; generateMipmap: true }\n}\n"
+        ),
+        "pragma Scripts: JavaScript; import Ljos.Ui\nItem {\n    Rectangle { id: card; width: 10; height: 10 }\n    Capture { item: card; hideItem: true; live: false; mipmap: true }\n}\n"
+    );
+    for member in ["wrapMode: ShaderEffectSource.Repeat", "recursive: true"] {
+        let name = member.split_once(':').unwrap().0;
+        assert_eq!(
+            kept_for(&format!(
+                "import QtQuick\nItem {{ Rectangle {{ id: card }}\n    ShaderEffectSource {{ sourceItem: card; {member} }} }}\n"
+            )),
+            format!("a `ShaderEffectSource`'s `{name}` is not lowered to Ljos.Ui's `Capture` yet"),
+            "{member}"
+        );
     }
 }

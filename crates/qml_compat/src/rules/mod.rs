@@ -15,7 +15,7 @@
 pub(crate) mod controls;
 mod core;
 mod dialogs;
-mod effects;
+pub(crate) mod effects;
 pub(crate) mod gestures;
 pub(crate) mod layout;
 mod loader;
@@ -238,6 +238,8 @@ const RULES: &[&dyn Rule] = &[
     &states::animation::ANIMATION,
     &core::connections::CONNECTIONS,
     &core::synchronizer::SYNCHRONIZER,
+    &effects::shader::EFFECT,
+    &effects::shader::SOURCE,
 ];
 
 /// The rules of what the pass knows as `on`: the one that owns it, then

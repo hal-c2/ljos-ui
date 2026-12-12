@@ -191,6 +191,45 @@ Feature: A shader file is a type of Ljós's API
         """
 
   @headless
+  Rule: Qt's ShaderEffect is migrated to a ShaderItem of its shader's source
+
+    Scenario: A ShaderEffect lowered draws what Qt's draws
+      Given the file "Main.qml":
+        """qml
+        import QtQuick
+        Item {
+          width: 60; height: 60
+          ShaderEffect {
+            width: 40; height: 40
+            property color tintColor: "#336699"
+            property real amount: 1
+            fragmentShader: "tint.frag.qsb"
+          }
+        }
+        """
+      When the author runs "ljos render . --out kept.png --settle 0 --compat keep"
+      And the author runs "ljos render . --out lowered.png --settle 0 --compat lower"
+      Then the pictures "kept.png" and "lowered.png" have the same pixels
+
+    Scenario: What a ShaderItem says otherwise keeps the file
+      Given the file "Main.qml":
+        """qml
+        import QtQuick
+        Item {
+          ShaderEffect {
+            fragmentShader: "tint.frag.qsb"
+            mesh: GridMesh { resolution: Qt.size(4, 2) }
+          }
+        }
+        """
+      When the author runs "ljos migrate ."
+      Then the command prints:
+        """
+        kept ./Main.qml:5:13: a `ShaderEffect`'s `mesh` is not lowered to Ljos.Ui's `ShaderItem` yet
+        1 files, 0 lowered, 1 kept
+        """
+
+  @headless
   Rule: A test reads the shaders its files import, beside them or above the tests
 
     Scenario Outline: A test's shader item has the uniforms of the shader at "<path>"
