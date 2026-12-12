@@ -516,6 +516,7 @@ into the answer's structured content.
 | `Then the refusal mentions "text"` / `Then the refusal names N candidates` | what the refusal says to do next |
 | `Then the agent is offered the tools "a, b, c"` | the tool list, in order |
 | `Then the agent is offered no tools` / `When the agent lists the tools again` | the list as a client asks for it again, after the application has run what was asked of it |
+| `Then the agent is told the tools changed` | after the application has run what was asked of it, the inspector sends the agent `notifications/tools/list_changed` (and said at connect that it would) |
 | `Then the tool "t" takes:` / `answers with:` (a `json` doc string) | the tool's `inputSchema` / `outputSchema`, as JSON and not as text |
 | `Then the tool "t" is described as "text"` | its description |
 | `Then every tool the agent is offered is marked read-only` | |

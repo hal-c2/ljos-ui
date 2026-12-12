@@ -780,6 +780,26 @@ impl Rig {
                 }
                 self.list_tools()
             }
+            Ask::ToldToolsChanged => {
+                let mut fault = None;
+                pump(&mut self.inspector, live, &mut fault);
+                if let Some(e) = fault {
+                    return Err(e);
+                }
+                if !self.agent.tells_tool_changes() {
+                    return Err(failed(
+                        "the inspector did not say, when the agent connected, that it tells \
+                         when its tools change",
+                    ));
+                }
+                // Told over a pipe in this process: it comes at once, and
+                // the wait is only there for a machine that is busy.
+                if self.agent.told_tools_changed(Duration::from_secs(10)) {
+                    Ok(())
+                } else {
+                    Err(failed("the agent was not told that the tools changed"))
+                }
+            }
             Ask::TreeGivenBack => {
                 if live.scene.accessibility_active() {
                     Err(failed(

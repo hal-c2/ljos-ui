@@ -705,6 +705,11 @@ fn agent_lists_tools(w: &mut LjosWorld) -> StepResult {
     inspector_ask(w, Ask::ListTools)
 }
 
+#[then("the agent is told the tools changed")]
+fn agent_told_tools_changed(w: &mut LjosWorld) -> StepResult {
+    inspector_ask(w, Ask::ToldToolsChanged)
+}
+
 /// A `json` doc string as the value it is.
 fn inspector_json(step: &Step) -> Result<Value, String> {
     serde_json::from_str(&inspector_doc(step)?)

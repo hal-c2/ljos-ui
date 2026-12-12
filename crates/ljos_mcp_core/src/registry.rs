@@ -1,7 +1,10 @@
 use std::{
     borrow::Cow,
     collections::HashSet,
-    sync::{Arc, RwLock},
+    sync::{
+        Arc, RwLock,
+        atomic::{AtomicU64, Ordering},
+    },
 };
 
 use schemars::JsonSchema;
@@ -74,6 +77,17 @@ fn schema_object<T: JsonSchema>() -> Arc<Map<String, Value>> {
 }
 
 impl ToolDef {
+    /// Whether a client is offered `other` as it is offered this: the
+    /// same name, words, schemas, hints and right.
+    pub fn offered_as(&self, other: &ToolDef) -> bool {
+        self.name == other.name
+            && self.description == other.description
+            && self.input_schema == other.input_schema
+            && self.output_schema == other.output_schema
+            && self.required_cap == other.required_cap
+            && self.annotations == other.annotations
+    }
+
     /// `I` is the argument type; its schema becomes `inputSchema`.
     ///
     /// # Panics
@@ -251,6 +265,12 @@ pub enum ToolRegistryError {
 #[derive(Debug, Default)]
 pub struct AppTools {
     tools: RwLock<Arc<[ToolDef]>>,
+    /// One more for each publish that changed what a client is offered.
+    generation: AtomicU64,
+    /// Rung when `generation` moves, for a connection that tells its
+    /// client (`notifications/tools/list_changed`).
+    #[cfg(feature = "server")]
+    changed: tokio::sync::Notify,
 }
 
 impl AppTools {
@@ -259,16 +279,48 @@ impl AppTools {
     }
 
     /// Replaces the application's tools with `tools`, in the order given.
+    /// The same set again changes nothing: the application publishes its
+    /// resources with its tools, and a client is told of the tools only.
     pub fn publish(&self, tools: Vec<ToolDef>) {
-        let tools: Arc<[ToolDef]> = tools.into();
         // A writer that panicked left a whole set behind: publishing is
         // one assignment.
-        *self.tools.write().unwrap_or_else(|e| e.into_inner()) = tools;
+        let mut held = self.tools.write().unwrap_or_else(|e| e.into_inner());
+        if held.len() == tools.len() && held.iter().zip(&tools).all(|(a, b)| a.offered_as(b)) {
+            return;
+        }
+        *held = tools.into();
+        drop(held);
+        self.generation.fetch_add(1, Ordering::AcqRel);
+        #[cfg(feature = "server")]
+        self.changed.notify_waiters();
     }
 
     /// The tools as last published.
     pub fn current(&self) -> Arc<[ToolDef]> {
         self.tools.read().unwrap_or_else(|e| e.into_inner()).clone()
+    }
+
+    /// How many times what is offered has changed.
+    pub fn generation(&self) -> u64 {
+        self.generation.load(Ordering::Acquire)
+    }
+
+    /// Waits until the [`generation`](Self::generation) is no longer
+    /// `seen`, and gives the new one.
+    #[cfg(feature = "server")]
+    pub async fn changed_since(&self, seen: u64) -> u64 {
+        loop {
+            // Asked for before the look, so a change in between still
+            // rings it.
+            let rung = self.changed.notified();
+            let mut rung = std::pin::pin!(rung);
+            rung.as_mut().enable();
+            let now = self.generation();
+            if now != seen {
+                return now;
+            }
+            rung.await;
+        }
     }
 }
 

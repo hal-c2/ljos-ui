@@ -17,8 +17,8 @@ use rmcp::{
 use serde_json::Value;
 
 use crate::{
-    CallCtx, CapSet, ConnectionId, ErrorCode, McpSurface, SurfaceError, ToolDef, ToolReply,
-    base64_encode,
+    AppTools, CallCtx, CapSet, ConnectionId, ErrorCode, McpSurface, SurfaceError, ToolDef,
+    ToolReply, base64_encode, caps::Cap,
 };
 
 #[cfg(feature = "http")]
@@ -33,6 +33,10 @@ pub struct RmcpServer<S: McpSurface> {
     /// Fixed when the server is made, so every clone serves the same
     /// connection and every `new` is a different one.
     connection: ConnectionId,
+    /// The connection stays open between requests, so the server can tell
+    /// its client what changed. Each request over HTTP is answered on its
+    /// own, with nowhere to send anything after the answer.
+    streams: bool,
 }
 
 impl<S: McpSurface> std::fmt::Debug for RmcpServer<S> {
@@ -49,6 +53,7 @@ impl<S: McpSurface> Clone for RmcpServer<S> {
             surface: self.surface.clone(),
             caps: self.caps,
             connection: self.connection,
+            streams: self.streams,
         }
     }
 }
@@ -67,6 +72,7 @@ impl<S: McpSurface> RmcpServer<S> {
             surface,
             caps,
             connection: ConnectionId::next(),
+            streams: true,
         }
     }
 
@@ -77,6 +83,7 @@ impl<S: McpSurface> RmcpServer<S> {
             surface,
             caps,
             connection,
+            streams: false,
         }
     }
 
@@ -88,20 +95,47 @@ impl<S: McpSurface> RmcpServer<S> {
         }
     }
 
+    /// The application's tools, when this connection tells its client
+    /// that they changed: it stays open, and the client may see them.
+    fn told_of(&self) -> Option<Arc<AppTools>> {
+        let app = self.surface.tools().app()?;
+        (self.streams && self.caps.contains(Cap::App)).then(|| app.clone())
+    }
+
     /// Serves over any rmcp transport (stdio, in-process duplex, worker).
+    ///
+    /// While it serves, a change to the application's tools is told to the
+    /// client as `notifications/tools/list_changed`, so it lists them
+    /// again; nothing polls, the change rings the connection.
     pub async fn serve<T, E, A>(self, transport: T) -> Result<(), ServeError>
     where
         T: IntoTransport<RoleServer, E, A>,
         E: std::error::Error + Send + Sync + 'static,
     {
+        let told = self.told_of();
         let running = ServiceExt::serve(self, transport)
             .await
             .map_err(|e| ServeError::Init(e.to_string()))?;
-        running
-            .waiting()
-            .await
-            .map(|_| ())
-            .map_err(|e| ServeError::Join(e.to_string()))
+        let peer = running.peer().clone();
+        let tell = async move {
+            if let Some(app) = told {
+                let mut seen = app.generation();
+                loop {
+                    seen = app.changed_since(seen).await;
+                    // A client gone is seen by `waiting` too.
+                    if peer.notify_tool_list_changed().await.is_err() {
+                        break;
+                    }
+                }
+            }
+            std::future::pending::<()>().await;
+        };
+        tokio::select! {
+            out = running.waiting() => out
+                .map(|_| ())
+                .map_err(|e| ServeError::Join(e.to_string())),
+            () = tell => unreachable!("telling never ends on its own"),
+        }
     }
 
     /// Serves on this process's stdin/stdout until the client disconnects.
@@ -173,6 +207,11 @@ impl<S: McpSurface> ServerHandler for RmcpServer<S> {
     fn get_info(&self) -> ServerConfig {
         let meta = self.surface.meta();
         let mut caps = ServerCapabilities::builder().enable_tools().build();
+        if self.told_of().is_some()
+            && let Some(tools) = caps.tools.as_mut()
+        {
+            tools.list_changed = Some(true);
+        }
         if !self.surface.resource_templates().is_empty()
             || !self.surface.resources(&self.ctx()).is_empty()
         {
