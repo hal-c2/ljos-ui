@@ -4,8 +4,8 @@
 #   https://github.com/hal-c2/ljos-charts/issues/3 (axis labels a chart turns)
 
 @ljos-only
-Feature: A glyph run's outlines, for text a module crate turns or strokes
-  A display list draws a glyph run upright. A module crate that draws text
+Feature: A glyph run's outlines, for text a module turns or strokes
+  A display list draws a glyph run upright. A module that draws text
   another way (a chart's slanted axis labels, text stroked or warped) asks
   for the run's outlines as one path and draws that path instead. The path
   lies where the run is drawn when it is placed at the same point, so text
