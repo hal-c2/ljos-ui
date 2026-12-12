@@ -5,4 +5,5 @@ mod drawn_dialogs;
 mod fetch_idle;
 mod fetch_memory;
 mod task_idle;
+mod workers_left_out;
 mod xhr_left_out;
