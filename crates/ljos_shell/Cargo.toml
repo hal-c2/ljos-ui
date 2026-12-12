@@ -188,7 +188,7 @@ ndk-context = { workspace = true, optional = true }
 libc.workspace = true
 
 [features]
-default = ["standard", "network", "regex", "markdown", "media", "media-audio", "media-camera"]
+default = ["standard", "network", "regex", "markdown", "shader-compile", "media", "media-audio", "media-camera"]
 # The standard modules (QtQml, QtQuick, QtQuick.Controls and its styles)
 # registered on the Engine the shell makes, as `ljos::engine()` registers
 # them. A shaken build (docs/research/14-tree-shaking.md) leaves it off and
@@ -208,6 +208,10 @@ network = ["ljos_platform/http"]
 # `standard`, and a shaken build only when its QML reaches them.
 regex = ["ljos_quick/regex"]
 markdown = ["ljos_quick/markdown"]
+# A shader's source compiled with naga when it is first drawn (ljos_quick's
+# feature of that name). On by default here, as `regex` is; the facade turns
+# it on with its `standard`, and a program without it reads `.ljsh` files.
+shader-compile = ["ljos_quick/shader-compile"]
 # The Android shell (src/android.rs): the application on a thread of its
 # own, lent a surface by each activity. Only does anything on Android.
 android = ["ljos_host/android", "dep:android-activity", "dep:ndk", "dep:log", "dep:raw-window-handle", "dep:android_logger", "dep:accesskit_android", "dep:ndk-context"]

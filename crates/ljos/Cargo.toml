@@ -61,6 +61,10 @@ ljos_compiler = { path = "../ljos_compiler", optional = true }
 # Only with `dev-qml` or `build`, for `EngineOracle`: the compiler's oracle
 # interface the engine-backed oracle implements.
 ljos_front = { path = "../ljos_front", optional = true }
+# Only with `build`: a pack carries each shader source it carries compiled
+# too (`X.wgsl.ljsh`), so a program built without `shader-compile` links no
+# naga and still draws them.
+ljos_shader = { path = "../ljos_shader", optional = true, features = ["compile"] }
 # Only with `dev-qml`, `build` or `user-qml`: the `EngineOracle` itself, in
 # a crate of its own so that a set's `compiler` module links it alone.
 ljos_oracle = { path = "../ljos_oracle", optional = true }
@@ -96,6 +100,8 @@ png.workspace = true
 skrifa.workspace = true
 # So the tests see the facade as an application with dev-qml does.
 ljos = { path = ".", features = ["dev-qml", "build", "render", "testing"] }
+# tests/it/pack_files.rs reads the shaders a pack carries compiled.
+ljos_shader = { path = "../ljos_shader", features = ["compile"] }
 
 # The `native_window` example asks the X server about the windows it is
 # handed.
@@ -115,11 +121,11 @@ shell = ["dep:ljos_shell"]
 # registration, so the code of the types it never names is not linked
 # in. `engine()` registers them all, with it or without.
 #
-# It also turns on `network`, `regex`, `markdown`, `collation`, `woff` and
-# `monospace`, so that a program that is not shaken, and one its users
+# It also turns on `network`, `regex`, `markdown`, `collation`, `woff`,
+# `monospace` and `shader-compile`, so that a program that is not shaken, and one its users
 # change, keeps every dependency a type or a text may need. A shaken build
 # turns on only those its QML reaches (`build::Options::needs`).
-standard = ["ljos_shell?/standard", "network", "regex", "markdown", "collation", "woff", "monospace"]
+standard = ["ljos_shell?/standard", "network", "regex", "markdown", "collation", "woff", "monospace", "shader-compile"]
 # The network client (ureq on rustls) the shell fetches with: `http:` and
 # `https:` pictures, fonts, documents and XMLHttpRequest. Without it such a
 # request fails with an error that names this feature. On with `standard`;
@@ -137,6 +143,12 @@ regex = ["ljos_quick/regex"]
 # reaches Markdown, and a format computed at run time is a warning of
 # `ljos check --reaches`.
 markdown = ["ljos_quick/markdown", "ljos_text/markdown"]
+# A shader's source (`X.wgsl`, Qt's `X.frag`) compiled with naga when it is
+# first drawn, as a program its users change needs. Without it a shader is
+# read from the `X.wgsl.ljsh` beside it, which `ljos shaders` writes and a
+# build carries for each shader source it carries, so a shipped program
+# links no naga. On with `standard`.
+shader-compile = ["ljos_quick/shader-compile"]
 # An Android application (`run_android`): the shell's Android host on
 # GameActivity. Nothing on any other target.
 android = ["shell", "ljos_shell/android"]
@@ -189,7 +201,7 @@ dev-qml = ["standard", "dep:ljos_compiler", "dep:ljos_front", "dep:ljos_ir", "de
 # `ljos::include_qml!`. The program's own `ljos` leaves it off. It reads
 # the application's `.po` and `.ts` catalogues, which the pack carries as
 # `.ljl` files, so the program links neither reader.
-build = ["dep:ljos_compiler", "dep:ljos_front", "dep:ljos_aot", "dep:ljos_oracle", "ljos_oracle/dump", "ljos_i18n/po", "ljos_i18n/ts"]
+build = ["dep:ljos_shader", "dep:ljos_compiler", "dep:ljos_front", "dep:ljos_aot", "dep:ljos_oracle", "ljos_oracle/dump", "ljos_i18n/po", "ljos_i18n/ts"]
 # PDF documents in an Image, a page at a time, and the module QtQuick.Pdf
 # (hayro, with a rasteriser and font readers of its own). Off by default:
 # without it a PDF source is an unsupported format and the module is not

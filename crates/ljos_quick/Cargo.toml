@@ -9,10 +9,12 @@ repository.workspace = true
 publish.workspace = true
 
 [features]
-default = ["shader-compile"]
-# A ShaderEffect's GLSL source is compiled when it is shown (with naga).
-# Without it only the `.ljsh` files `ljos shaders` makes are read, which is
-# what a shipped application wants.
+default = []
+# A shader's source (WGSL, or a ShaderEffect's GLSL) is compiled when it is
+# shown, with naga. Without it only the `.ljsh` files `ljos shaders` makes,
+# and a build carries, are read, which is what a shipped application wants.
+# Not a default, for the reason `regex` gives: the facade's `standard` and
+# the shell's defaults turn it on.
 shader-compile = ["ljos_shader/compile"]
 # An Image shows the pages of a PDF document, drawn by hayro, which brings
 # a rasteriser and font readers of its own. Off, a PDF source is an
@@ -86,12 +88,14 @@ proptest.workspace = true
 # Some tests check patterns and Markdown, and others what a build without
 # their readers does instead, so each kind runs only with its features as
 # they are: a dev-dependency on this crate with the features on would leave
-# the second kind never built. CI tests the crate with both on
-# (scripts/ci_changes.py); locally, `cargo test -p ljos_quick --features
-# regex,markdown`, and without them for the fallbacks (`cargo test -p
-# ljos_quick -p ljos_text --no-default-features build_left_out`).
+# the second kind never built. Shaders compiled from their source are the
+# same. CI tests the crate with all three on (scripts/ci_changes.py);
+# locally, `cargo test -p ljos_quick --features
+# regex,markdown,shader-compile`, and without them for the fallbacks
+# (`cargo test -p ljos_quick -p ljos_text --no-default-features
+# build_left_out`).
 [package.metadata.ci]
-test-features = ["regex", "markdown"]
+test-features = ["regex", "markdown", "shader-compile"]
 
 [lints]
 workspace = true

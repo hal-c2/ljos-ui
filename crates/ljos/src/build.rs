@@ -1133,12 +1133,24 @@ impl Options {
             Some(reach) => self.left_out(&carried, &addresses, reach),
             None => BTreeSet::new(),
         };
+        let artifacts: BTreeSet<String> = carried
+            .keys()
+            .filter(|key| !left_out.contains(*key) && key.ends_with(".ljsh"))
+            .cloned()
+            .collect();
+        // The shader sources carried compiled: their `.ljsh` is at their
+        // address too.
+        let mut compiled = BTreeSet::new();
         for (key, (path, _)) in carried {
             if left_out.contains(&key) {
                 source.insert_left_out_file(key);
                 continue;
             }
             let bytes = std::fs::read(&path).map_err(unread(&path))?;
+            if let Some(artifact) = shader_artifact(&key, &bytes, &artifacts) {
+                source.insert_resource(format!("{key}.ljsh"), artifact.into_bytes());
+                compiled.insert(key.clone());
+            }
             source.insert_resource(key, bytes);
         }
         for (address, key) in addresses {
@@ -1147,6 +1159,10 @@ impl Options {
             if left_out.contains(&key) {
                 source.insert_left_out_file(address);
             } else {
+                if compiled.contains(&key) {
+                    source
+                        .insert_resource_address(format!("{address}.ljsh"), format!("{key}.ljsh"));
+                }
                 source.insert_resource_address(address, key);
             }
         }
@@ -1879,6 +1895,31 @@ fn write_file(path: PathBuf, text: &str) -> Result<(), BuildError> {
 /// Writes the pack and hands back the files as the program will read
 /// them from it: compiled code is matched to a file by the content of
 /// what the program loads.
+/// The `.ljsh` a pack carries for the shader source `key` (`X.wgsl`, Qt's
+/// `X.frag`), so a program built without `shader-compile` links no naga
+/// and still draws it: none when `key` is no shader, when the project has
+/// one of its own beside it (in `artifacts`, which `ljos shaders` wrote),
+/// or when it does not compile. That one is carried as it is, and says
+/// why in its item's `state` where the program compiles shaders; a
+/// warning says it here.
+fn shader_artifact(key: &str, bytes: &[u8], artifacts: &BTreeSet<String>) -> Option<String> {
+    if artifacts.contains(&format!("{key}.ljsh")) {
+        return None;
+    }
+    let text = std::str::from_utf8(bytes).ok()?;
+    match ljos_shader::compile_file(key, text)? {
+        Ok(stages) => Some(ljos_shader::write_artifact(&stages)),
+        Err(e) => {
+            // A warning is one line.
+            let why = e.to_string().replace('\n', " ");
+            println!(
+                "cargo:warning={key}: the shader does not compile, so the pack carries only its source: {why}"
+            );
+            None
+        }
+    }
+}
+
 fn write_pack(pack: &[u8], out: &Path) -> Result<MapSource, BuildError> {
     std::fs::write(out, pack).map_err(|source| BuildError::Write {
         path: out.to_path_buf(),
