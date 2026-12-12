@@ -191,6 +191,34 @@ pub mod appkit {
         }
     }
 
+    /// What HTML that names no charset is preceded by on a pasteboard.
+    const UTF8: &str = "<meta charset=\"utf-8\">";
+
+    /// HTML as it goes on a pasteboard, which holds it as UTF-8: AppKit's
+    /// HTML reader (TextEdit's, a rich text view's) takes HTML that names
+    /// no charset as Latin-1, so it is told, as browsers tell it there.
+    /// HTML that names one in a `<meta>` already goes as it is.
+    pub fn html_out(html: &str) -> String {
+        let lower = html.to_ascii_lowercase();
+        let names_one = lower.match_indices("<meta").any(|(at, _)| {
+            lower[at..]
+                .split('>')
+                .next()
+                .is_some_and(|tag| tag.contains("charset"))
+        });
+        if names_one {
+            html.to_owned()
+        } else {
+            format!("{UTF8}{html}")
+        }
+    }
+
+    /// HTML a drag brought in, without what [`html_out`] put before it: a
+    /// Ljós window takes the HTML another Ljós window's drag carried.
+    pub fn html_in(html: &str) -> &str {
+        html.strip_prefix(UTF8).unwrap_or(html)
+    }
+
     /// The pasteboard items a drag out of the application writes: one for
     /// each address, as Finder writes files, and the drag's other formats
     /// on the first, as their data is one thing. Each is its types with
@@ -211,6 +239,11 @@ pub mod appkit {
             .filter(|f| f != "text/uri-list")
             .filter_map(|f| {
                 let text = data.data(&f)?;
+                let text = if f == "text/html" {
+                    html_out(&text)
+                } else {
+                    text
+                };
                 Some((kind_of(&f).to_owned(), text))
             })
             .collect();
@@ -842,6 +875,40 @@ mod tests {
             win32::uri_list_of([PathBuf::from("/tmp/a b.txt")]),
         )]);
         assert_eq!(data.urls, ["file:///tmp/a%20b.txt"]);
+    }
+
+    #[test]
+    fn html_goes_out_on_appkit_saying_it_is_utf8() {
+        // AppKit's HTML reader takes HTML that names no charset as Latin-1:
+        // TextEdit showed "LjÃ³s" for "Ljós".
+        let items = appkit::items(&DragData {
+            html: Some("<b>hello</b> from Ljós".into()),
+            ..DragData::default()
+        });
+        assert_eq!(
+            items[0],
+            [(
+                "public.html".to_owned(),
+                "<meta charset=\"utf-8\"><b>hello</b> from Ljós".to_owned()
+            )]
+        );
+        // HTML that names its charset goes as it is.
+        for named in [
+            "<html><head><meta charset=\"utf-8\"></head>x</html>",
+            "<META HTTP-EQUIV=\"Content-Type\" CONTENT=\"text/html; charset=utf-8\">x",
+        ] {
+            assert_eq!(appkit::html_out(named), named);
+        }
+        // A page that only says the word is still told.
+        assert_eq!(
+            appkit::html_out("<p>charset</p>"),
+            "<meta charset=\"utf-8\"><p>charset</p>"
+        );
+        // What a Ljós window takes back is what went out.
+        assert_eq!(appkit::html_in(&appkit::html_out("<b>é</b>")), "<b>é</b>");
+        assert_eq!(appkit::html_in("<meta charset=\"utf-8\">"), "");
+        let named = "<meta charset=\"utf-8\"><meta charset=\"utf-8\">x";
+        assert_eq!(appkit::html_in(named), "<meta charset=\"utf-8\">x");
     }
 
     #[test]

@@ -298,6 +298,10 @@ fn read(pasteboard: &NSPasteboard, kinds: &[String]) -> DragData {
                 .map(|s| s.to_string())
                 .collect();
             (!lines.is_empty()).then(|| appkit::uri_list(lines, path_url).into_bytes())
+        } else if mime == "text/html" {
+            pasteboard
+                .stringForType(&name)
+                .map(|s| appkit::html_in(&s.to_string()).as_bytes().to_vec())
         } else if appkit::is_text(kind) {
             pasteboard
                 .stringForType(&name)
