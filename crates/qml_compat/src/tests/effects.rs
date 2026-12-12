@@ -98,6 +98,24 @@ fn what_a_shader_item_says_otherwise_keeps_the_file() {
         ),
         "a `ShaderEffect`'s `vertexShader` is \"other.vert.qsb\", and a `ShaderItem` reads only the `.vert` of its fragment shader's name"
     );
+    assert_eq!(
+        kept_for(
+            "import QtQuick\nShaderEffect { property string name; vertexShader: name + \".vert.qsb\"; fragmentShader: \"a.frag.qsb\" }\n"
+        ),
+        "a `ShaderEffect`'s `vertexShader` is made as it runs, and a `ShaderItem` reads only the `.vert` of its fragment shader's name"
+    );
+}
+
+/// A script that names `ShaderEffect` itself, not one of its members,
+/// reads a value of Qt's the file would lose, so the file is kept.
+#[test]
+fn a_script_naming_the_shader_type_keeps_the_file() {
+    assert_eq!(
+        kept_for(
+            "import QtQuick\nItem {\n    ShaderEffect { fragmentShader: \"a.frag.qsb\" }\n    Text { text: ShaderEffect.Compiled ? \"ready\" : \"not yet\" }\n}\n"
+        ),
+        "a script names `ShaderEffect`, which is `ShaderItem` in Ljos.Ui, whose values are not lowered yet"
+    );
 }
 
 /// A `ShaderEffectSource` is a `Capture`, its members by `Capture`'s names.
