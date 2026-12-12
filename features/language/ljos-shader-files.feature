@@ -257,3 +257,31 @@ Feature: A shader file is a type of Ljós's API
         kept ./Main.qml:5:13: a `ShaderEffect`'s `mesh` is not lowered to Ljos.Ui's `ShaderItem` yet
         1 files, 0 lowered, 1 kept
         """
+
+  @desktop
+  Rule: The wgpu painter draws a WGSL file itself, and Qt's GLSL through naga's WGSL
+
+    Scenario: A WGSL file and a Qt GLSL file are drawn in a window drawn with wgpu
+      Given the window is drawn with wgpu
+      And the file "blue.wgsl":
+        """
+        @fragment fn fragment() -> @location(0) vec4f {
+            return vec4f(0.0, 0.0, 1.0, 1.0) * ljos.opacity;
+        }
+        """
+      And the QML:
+        """ljos
+        import Ljos.Ui
+        import "blue.wgsl" as Blue
+        import "tint.frag" as Tint
+        Rectangle {
+          width: 120; height: 60; fill: "#000080"
+          Blue { x: 0; width: 40; height: 40 }
+          Tint { x: 60; width: 40; height: 40; tintColor: "#00ff00"; amount: 1 }
+        }
+        """
+      When 300 milliseconds pass
+      Then the pixel at 20, 20 of the window is "#0000ff"
+      And the pixel at 80, 20 of the window is "#00ff00"
+      And the pixel at 110, 55 of the window is "#000080"
+      And the log has no warning matching "a ShaderEffect's program is left out"
