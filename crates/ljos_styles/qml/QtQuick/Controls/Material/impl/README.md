@@ -214,8 +214,9 @@ ripple fades in whole; a popup fades only.
 
 - Colours, shapes, sizes, type sizes: the control's `Material.scheme`, a
   `MaterialScheme` (`crates/ljos_styles/qml/Ljos/Controls/Material/MaterialScheme.ljos`).
-  It is the scheme of the nearest item that sets `Material.dark`, `.seed`
-  or a role, else `MaterialTheme`, the singleton scheme seeded from
+  It is the scheme of the nearest item that sets a member of
+  `Appearance` (`Appearance.dark`, `.accent`, …) or a role of Material's,
+  else `MaterialTheme`, the singleton scheme seeded from
   `Ljos.Design`'s `Colors.accent`, light or dark from `Colors.dark`. Every
   M3 role is a property of the same name (`scheme.primary`,
   `.secondaryContainer`, `.surfaceContainerHigh`, `.onSurfaceVariant`,

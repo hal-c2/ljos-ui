@@ -1,6 +1,6 @@
 ---
 title: Styles
-description: Select a built-in style at startup or in a file, configure Material and Universal attached properties, or replace control parts.
+description: Select a built-in style at startup or in a file, set an item's Appearance in every look, configure Material's and Universal's own attached properties, or replace control parts.
 section: controls
 order: 5
 ---
@@ -27,7 +27,7 @@ A `.ljos` file imports `Ljos.Controls`. When a `.qml` file (Qt's QML) imports th
 
 `ljos run` and a built program (`ljos::build`, `mise run bundle`) read your own `qtquickcontrols2.conf` as a Qt build compiles it in: a built program carries it. Its `[Material]` group's settings, such as `Theme=Dark` and `Accent=Red`, are what the program starts with, and a `QT_QUICK_CONTROLS_MATERIAL_*` variable comes before the file's setting.
 
-Ljós keeps Qt's style modules (Material, Universal, Fusion, macOS) as each style's own API; if a file imports one by name—such as `import QtQuick.Controls.Material`—it always uses that style regardless of the startup setting or platform default.
+Ljós keeps Qt's style modules (Material, Universal, Fusion, macOS) for Qt's QML; if a file imports one by name—such as `import QtQuick.Controls.Material`—it always uses that style regardless of the startup setting or platform default.
 
 Each style brings its own default control sizes:
 
@@ -36,15 +36,26 @@ Each style brings its own default control sizes:
 - **Universal**: `Button` is `32 × 32`
 - **macOS**: `Button` is `64 × 21` empty or with a short one-line label, and grows with larger content; it is a small rounded rectangle, and a flat button has no plate until held down, checked or highlighted, which is the shape of a toolbar item
 
-## Material and Universal attached properties
+## Appearance, in every look
 
-When you use the Material or Universal style, you can set a theme and its colours on any item, window, or control with attached properties. What an item sets is the theme of the item and of everything in it, so the controls below it are drawn with it and follow it when it changes; an item that sets nothing takes the theme of the item it is in, and the window's is the global one.
+You can set a theme and its colours on any item, window, or control with attached properties. What an item sets is the theme of the item and of everything in it, so the controls below it are drawn with it and follow it when it changes; an item that sets nothing takes the theme of the item it is in, and the window's is the global one.
 
-In Ljós's API, every module of the controls gives every item an `Appearance`, and `Ljos.Controls.Material` builds its theme from it:
+In Ljós's API, every module of the controls gives every item an `Appearance`, and every look draws it, so a file that sets only `Appearance` changes look by its import alone:
 
 - `Appearance.dark`: `true` for the dark theme, `false` for the light one; unset, it follows the platform's colour scheme
 - `Appearance.accent`: the colour the theme's roles are derived from, as Material's accent is
+- `Appearance.highContrast`: the look's colours of more contrast, where it has them
 - `Appearance.surface` and `Appearance.onSurface`: the ground and the colour on it, set outright, which stay set for everything in the item, whatever theme a part of it takes
+
+Each look draws these its own way:
+
+- **Material** builds a scheme of its own from them, and adds what is Material's alone (below).
+- **Universal** draws `dark` as its dark theme, the accent as its accent, the surface as its background and the colour on it as its foreground.
+- **Fluent, Windows, iOS and macOS** draw the item with a scheme of the look's own: the accent is Fluent's and macOS's accent, Windows' highlight and iOS's tint, and the surface and the colour on it are the ground a `Pane` paints and a `Label`'s colour.
+- **Basic and Fusion** draw with `palette`: a control's colours nobody set are the style's for the item's light or dark and accent, and its `window` and `windowText` are the surface and the colour on it. A palette colour you set wins, and `highContrast` changes nothing there.
+
+Material adds:
+
 - `Material.surfaceContainer` and `Material.elevation`: what is Material's alone, the colour bars are drawn in and how high an item stands
 - `Material.scheme`: the scheme the item is drawn with, read-only, for an item of your own to take its colours from (`Material.scheme.primary`)
 
@@ -111,31 +122,40 @@ Pane {
 
 Qt's attached `Material.theme`, `Material.accent`, `Material.foreground`, `Material.background`, `Material.primary` and `Material.elevation` are `Appearance.dark`, `Appearance.accent`, `Appearance.onSurface`, `Appearance.surface`, `Material.surfaceContainer` and `Material.elevation`, and a highlighted Material `Button` is a `primary` one: `ljos migrate` writes a file of Qt's Material style in Ljós's API so. A file that sets `Material.roundedScale`, `Material.System` or another member Ljós has nothing like yet, sets `Material.theme` to anything but `Material.Dark` and `Material.Light` (a value held elsewhere may be `Material.System`), or reads `Material` in a script, is kept as Qt's QML and says why.
 
-For `Universal`, `Universal.theme` accepts `Universal.Light`, `Universal.Dark` (`1`), or `Universal.System` (the platform's colour scheme), and `Universal.accent` sets the accent colour. Universal is one of Qt's styles, kept as its own API, so this example is Qt's QML:
+### Universal
 
-```qml
-import QtQuick
-import QtQuick.Controls.Universal
+`Ljos.Controls.Universal` is Qt's Universal look in Ljós's API. Set its theme and colours with `Appearance`, as in every look:
+
+```ljos
+import Ljos.Ui
+import Ljos.Layout
+import Ljos.Controls.Universal
 
 Pane {
     id: pane
-    property bool dark: true
-    Universal.theme: dark ? Universal.Dark : Universal.Light
+    property bool night: true
+    Appearance.dark: night
+    Appearance.accent: "#3e65ff"
 
     Column {
         spacing: 12
 
         Button {
-            text: pane.dark ? "Switch to light" : "Switch to dark"
-            onClicked: pane.dark = !pane.dark
+            text: pane.night ? "Switch to light" : "Switch to dark"
+            onClicked: pane.night = !pane.night
         }
 
         Label {
-            text: pane.dark ? "Dark theme inherited" : "Light theme inherited"
+            text: "Takes the theme of the pane"
+            color: Universal.baseHighColor
         }
     }
 }
 ```
+
+Universal's read-only colours, such as `Universal.baseHighColor` and `Universal.altHighColor`, follow the appearance the item is in. A file that reads them is tied to Universal; one that sets only `Appearance` moves to another look by its import.
+
+Qt's attached `Universal.theme`, `Universal.accent`, `Universal.foreground` and `Universal.background` are `Appearance.dark`, `Appearance.accent`, `Appearance.onSurface` and `Appearance.surface`, and a named colour such as `Universal.Cobalt` is its hex (`"#3e65ff"`): `ljos migrate` writes a file of Qt's Universal style in Ljós's API so. A file that sets `Universal.theme: Universal.System`, which Ljós's theme has nothing like yet, is kept as Qt's QML. In Qt's QML, `QtQuick.Controls.Universal` stays as Qt draws it: light where no item sets its theme.
 
 ## Customising parts and writing a custom style
 
