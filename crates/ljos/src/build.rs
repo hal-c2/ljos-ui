@@ -1615,6 +1615,9 @@ impl Options {
             keep_styles: self.styles.clone(),
             locales: self.locales.clone(),
             subset_fonts: self.subset.clone(),
+            // Only a build that names its own kinds says so: the defaults
+            // would cost every program's kept set the whole list.
+            files: (!self.files.iter().eq(FILE_KINDS)).then(|| self.files.clone()),
             strip_docs: self.strip_docs,
             modules,
             left_out: closure.registration.left_out.clone(),
@@ -1640,8 +1643,8 @@ impl Options {
     }
 
     /// The options an update of the program `installed` describes is
-    /// built with: its shake, root, keep patterns, styles, locales, fonts
-    /// and descriptions, so that the update's pack is made as the
+    /// built with: its shake, root, keep patterns, styles, locales, fonts,
+    /// kinds of files and descriptions, so that the update's pack is made as the
     /// program's was. The crates it registers whole are the caller's to
     /// add ([`registering`](Self::registering)), as the kept set names
     /// them by module alone. A shake this version does not know builds the
@@ -1657,6 +1660,9 @@ impl Options {
         options.styles = installed.keep_styles.clone();
         options.locales = installed.locales.clone();
         options.subset = installed.subset_fonts.clone();
+        if let Some(files) = &installed.files {
+            options.files = files.clone();
+        }
         options.strip_docs = installed.strip_docs;
         options
     }

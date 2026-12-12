@@ -87,6 +87,10 @@ pub struct Installed {
     pub locales: Option<BTreeSet<String>>,
     /// The patterns of the fonts it cuts to the characters it writes out.
     pub subset_fonts: Vec<String>,
+    /// The kinds of files under its QML's directories its pack carries,
+    /// by extension, or none for the kinds a build carries unless told
+    /// otherwise.
+    pub files: Option<Vec<String>>,
     /// Whether its pack drops the files' descriptions, or none for the
     /// build's own choice.
     pub strip_docs: Option<bool>,
@@ -118,6 +122,7 @@ impl Default for Installed {
             keep_styles: Vec::new(),
             locales: None,
             subset_fonts: Vec::new(),
+            files: None,
             strip_docs: None,
             modules: BTreeSet::new(),
             left_out: BTreeMap::new(),

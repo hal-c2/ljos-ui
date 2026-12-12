@@ -537,6 +537,37 @@ fn a_program_that_does_not_shake_takes_an_update_reaching_anything() {
 }
 
 #[test]
+fn an_update_carries_the_kinds_of_files_its_program_was_built_to_carry() {
+    let (dir, out) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    let update = tempfile::tempdir().unwrap();
+    write(dir.path(), "Main.qml", "import QtQuick\nItem { }\n");
+    write(update.path(), "Main.qml", "import QtQuick\nItem { }\n");
+    write(update.path(), "rows.csv", "a,b\n");
+    write(update.path(), "dot.png", "not a picture");
+    let options = Options::new().without_sources().with_files(["csv"]);
+    built(options, dir.path(), out.path()).unwrap();
+    let kept = kept_beside(out.path());
+    assert_eq!(kept.files, Some(vec!["csv".to_owned()]));
+    let pack = out.path().join("update.pack");
+
+    Options::for_installed(&kept)
+        .write_update(&[update.path()], |_| {}, &kept, &pack)
+        .unwrap();
+
+    let source = ljos::MapSource::from_pack(&std::fs::read(&pack).unwrap()).unwrap();
+    let carried: Vec<&str> = source.resources().map(|(key, _)| key).collect();
+    assert_eq!(carried, ["rows.csv"]);
+}
+
+#[test]
+fn a_kept_set_names_no_kinds_of_files_for_a_build_that_carries_the_defaults() {
+    let (dir, out) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    write(dir.path(), "Main.qml", "import QtQuick\nItem { }\n");
+    built(Options::new().without_sources(), dir.path(), out.path()).unwrap();
+    assert_eq!(kept_beside(out.path()).files, None);
+}
+
+#[test]
 fn a_pack_reached_by_a_build_that_does_not_shake_keeps_the_descriptions_as_its_build_does() {
     let (dir, out) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
     dead_code(dir.path());
