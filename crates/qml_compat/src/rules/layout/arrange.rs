@@ -710,6 +710,17 @@ impl Arrange<'_, '_> {
         for axis in axes {
             spreads |= self.spread(object, &own, &children, axis)?;
         }
+        // `spread: true` would bind the layout's own `spread`, not the
+        // `Grid`'s, and the room would not be shared.
+        if spreads && let Some(at) = declared(object, "spread") {
+            return Err(self.keep(
+                Layout::Declared {
+                    name: "spread".to_owned(),
+                    ljos,
+                },
+                at,
+            ));
+        }
         let span = object.type_name.span;
         self.changes.push(Change {
             range: span.start as usize..span.end as usize,
@@ -1518,6 +1529,20 @@ fn is_item(ty: &'static Type) -> bool {
 
 /// Every binding of `object` by its dotted name, with those of its groups
 /// (`anchors { left: … }` as `anchors.left`).
+/// Where `object` declares `name` as a property, function or signal of its
+/// own.
+fn declared(object: &LjosObject<'_>, name: &str) -> Option<usize> {
+    object.members.iter().find_map(|member| {
+        let (own, at) = match member {
+            LjosMember::Property(p) => (p.name.name.as_str(), p.span.start),
+            LjosMember::Function(f) => (f.id.as_ref()?.name.as_str(), f.span.start),
+            LjosMember::Signal(s) => (s.name.name.as_str(), s.span.start),
+            _ => return None,
+        };
+        (own == name).then_some(at as usize)
+    })
+}
+
 fn bindings<'o, 'a>(object: &'o LjosObject<'a>) -> Vec<(String, &'o LjosBinding<'a>)> {
     let mut out = Vec::new();
     for member in &object.members {
