@@ -3,7 +3,10 @@
      [package.metadata.ljos.android]): a receiver of the scenarios' own,
      for features/mobile/app-sources.feature. Exported: the runner sends
      its broadcast from adb's shell, another application to the system,
-     as a push distributor is. -->
+     as a push distributor is. And an assistive technology of the
+     scenarios' own, with the receiver the runner asks it through, for
+     features/mobile/screen-reader.feature: in a process of their own, as
+     TalkBack runs in its. -->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <application>
         <receiver
@@ -13,5 +16,21 @@
                 <action android:name="dev.ljos.scenarios.HEAR" />
             </intent-filter>
         </receiver>
+        <service
+            android:name="dev.ljos.scenarios.ScenarioAccess"
+            android:process=":access"
+            android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="android.accessibilityservice.AccessibilityService" />
+            </intent-filter>
+            <meta-data
+                android:name="android.accessibilityservice"
+                android:resource="@xml/scenario_access" />
+        </service>
+        <receiver
+            android:name="dev.ljos.scenarios.ScenarioAsk"
+            android:process=":access"
+            android:exported="true" />
     </application>
 </manifest>

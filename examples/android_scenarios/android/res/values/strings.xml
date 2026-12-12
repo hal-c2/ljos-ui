@@ -3,4 +3,6 @@
      application's own, so the scenario sees the resources merged too. -->
 <resources>
     <string name="scenario_heard">heard by the receiver\'s library</string>
+    <!-- What the system's accessibility settings say ScenarioAccess is. -->
+    <string name="scenario_access">Asks the scenarios\' application what a screen reader asks</string>
 </resources>
