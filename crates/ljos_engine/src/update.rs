@@ -783,6 +783,107 @@ mod tests {
         assert!(matches!(refused, ReadError::Damaged { .. }), "{refused}");
     }
 
+    /// An update's record put together by hand: its mark, layout and
+    /// length, then `body`.
+    fn wants_form(body: &[u8]) -> Vec<u8> {
+        let mut form = b"LJOSWANT".to_vec();
+        form.extend_from_slice(&binary::LAYOUT.to_le_bytes());
+        form.extend_from_slice(&(body.len() as u32).to_le_bytes());
+        form.extend_from_slice(body);
+        form
+    }
+
+    /// The fields of an update's record after its table of names: the
+    /// format, IR and pack numbers, the release's name (`ljos`, an index
+    /// into the table), the sources flag, then no types, style files or
+    /// needs.
+    fn wants_fields(ljos: u32, sources: u8) -> Vec<u8> {
+        let mut fields = Vec::new();
+        for n in [FORMAT, IR, PACK, ljos] {
+            fields.extend_from_slice(&n.to_le_bytes());
+        }
+        fields.push(sources);
+        for count in [0u32; 3] {
+            fields.extend_from_slice(&count.to_le_bytes());
+        }
+        fields
+    }
+
+    /// A table of one name, `name`'s bytes.
+    fn table_of(name: &[u8]) -> Vec<u8> {
+        let mut table = 1u32.to_le_bytes().to_vec();
+        table.extend_from_slice(&(name.len() as u32).to_le_bytes());
+        table.extend_from_slice(name);
+        table
+    }
+
+    fn damaged_why(refused: ReadError) -> &'static str {
+        match refused {
+            ReadError::Damaged { why, .. } => why,
+            other => panic!("not refused as damaged: {other}"),
+        }
+    }
+
+    #[test]
+    fn a_record_whose_fields_do_not_hold_together_is_refused_never_panics() {
+        // The form a hand-made record follows reads back: the cases
+        // below each break one thing in it.
+        let good = wants_form(&[table_of(b"0.1.0"), wants_fields(0, 1)].concat());
+        let read = Wants::from_binary(&good).unwrap();
+        assert_eq!(read.ljos, "0.1.0");
+        assert!(read.sources);
+
+        // An update's pack is not the program's own: a name's index past
+        // its table is refused, not looked up.
+        let past = wants_form(&[table_of(b"0.1.0"), wants_fields(7, 1)].concat());
+        assert_eq!(
+            damaged_why(Wants::from_binary(&past).unwrap_err()),
+            "a name's index is past its table"
+        );
+        let mut source = MapSource::new();
+        source.insert_resource(WANTS, past);
+        let refused = check(&shaken(), &source.to_pack().unwrap()).unwrap_err();
+        assert!(matches!(refused, Refused::Wants(_)), "{refused}");
+
+        // A flag is a 0 or a 1.
+        let flag = wants_form(&[table_of(b"0.1.0"), wants_fields(0, 2)].concat());
+        assert_eq!(
+            damaged_why(Wants::from_binary(&flag).unwrap_err()),
+            "a flag is neither 0 nor 1"
+        );
+
+        // A name is text.
+        let bytes = wants_form(&[table_of(&[0xff, 0xfe]), wants_fields(0, 1)].concat());
+        assert_eq!(
+            damaged_why(Wants::from_binary(&bytes).unwrap_err()),
+            "a name is not UTF-8"
+        );
+
+        // A length that counts more than the fields hold.
+        let long = wants_form(&[table_of(b"0.1.0"), wants_fields(0, 1), vec![0]].concat());
+        assert_eq!(
+            damaged_why(Wants::from_binary(&long).unwrap_err()),
+            "its length is past its fields"
+        );
+
+        // A kept set is read by the same reader: an index past its table
+        // is refused there too.
+        let mut kept = shaken().to_binary();
+        let table_len = u32::from_le_bytes(kept[16..20].try_into().unwrap()) as usize;
+        let mut at = 20;
+        for _ in 0..table_len {
+            let len = u32::from_le_bytes(kept[at..at + 4].try_into().unwrap()) as usize;
+            at += 4 + len;
+        }
+        // Past format, IR and pack: the index of `ljos`.
+        at += 12;
+        kept[at..at + 4].copy_from_slice(&u32::MAX.to_le_bytes());
+        assert_eq!(
+            damaged_why(Installed::from_binary(&kept).unwrap_err()),
+            "a name's index is past its table"
+        );
+    }
+
     #[test]
     fn an_update_whose_record_does_not_read_is_refused_naming_why() {
         let mut source = MapSource::new();
