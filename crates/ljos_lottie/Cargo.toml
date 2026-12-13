@@ -14,6 +14,15 @@ publish.workspace = true
 ljos = { path = "../ljos", default-features = false }
 serde_json = { workspace = true }
 thiserror = { workspace = true, features = ["std"] }
+# Runs After Effects expressions other than the loops read natively.
+rquickjs = { workspace = true, features = ["std"], optional = true }
+
+[features]
+# Expressions (`x` on a property) run on QuickJS, once, as a file is read.
+# Without it an expression that is not a plain `loopOut`/`loopIn` leaves
+# its property at its own value. The `ljos` runtime links QuickJS
+# already, so an app built on it pays nothing more for this.
+expressions = ["dep:rquickjs"]
 
 [lints]
 workspace = true
