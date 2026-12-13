@@ -676,18 +676,10 @@ fn load_project<O: TypeOracle<Type = EngineType>>(
     Ok(out)
 }
 
-/// [`load_project`] for what needs only the source (`ljos audit`).
-pub(crate) fn load<O: TypeOracle<Type = EngineType>>(
-    dir: &Path,
-    entry: &str,
-    oracle: O,
-) -> anyhow::Result<MapSource> {
-    load_project(dir, &[], entry, oracle, Compat::Keep)?.into_source(dir, entry)
-}
-
-/// [`load`] of a project whose files import the modules and files below
-/// each of `import_path` too, with each of `entries` a file of it that
-/// must compile (`ljos audit` of several files).
+/// [`load_project`] for what needs only the source (`ljos audit`): a
+/// project whose files import the modules and files below each of
+/// `import_path` too, with each of `entries` a file of it that must
+/// compile.
 pub(crate) fn load_with<O: TypeOracle<Type = EngineType>>(
     dir: &Path,
     import_path: &[PathBuf],
