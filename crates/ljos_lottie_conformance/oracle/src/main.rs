@@ -79,9 +79,13 @@ fn draw(line: &Line<'_>) -> Result<()> {
         .map_err(|e| anyhow::anyhow!("load: {e:?}"))?;
     let last = (player.total_frames() - 1.0).max(0.0);
     let frame = (line.frame - in_point(&json)).clamp(0.0, last);
-    player
-        .set_frame(frame)
-        .map_err(|e| anyhow::anyhow!("set_frame({frame}): {e:?}"))?;
+    // ThorVG refuses to move to the frame it already shows, so the first
+    // frame of a file is drawn where loading left the player.
+    if (player.current_frame() - frame).abs() > f32::EPSILON {
+        player
+            .set_frame(frame)
+            .map_err(|e| anyhow::anyhow!("set_frame({frame}): {e:?}"))?;
+    }
     player
         .render()
         .map_err(|e| anyhow::anyhow!("render: {e:?}"))?;
