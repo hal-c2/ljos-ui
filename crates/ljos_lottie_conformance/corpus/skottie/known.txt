@@ -12,11 +12,14 @@ skottie-camera-precomp.json 3d: 3D layers and cameras are drawn flat (48 differi
 skottie-auto-orient-2.json auto-orient: the layer does not turn along its path (score 0.887 at frame 420)
 skottie-auto-orient.json auto-orient: the layer does not turn along its path (score 0.861 at frame 300)
 
+# blend-modes
+skottie-matte-blendmode.json blend-modes: the matte is right; the multiply blend mode is not drawn (#1342) (score 0.092 at frame 1)
+
 # effects
 skottie-blackandwhite-effect.json effects: layer effects are not applied (27 differing pixels together at frame 1 (score 0.999))
 skottie-bulge.json effects: layer effects are not applied, also uses modifiers (score 0.525 at frame 1)
 skottie-cctoner.json effects: layer effects are not applied (99 differing pixels together at frame 1 (score 0.995))
-skottie-fill-effect.json effects: layer effects are not applied (score 0.079 at frame 1)
+skottie-dropshadow-ramp.json effects: the reference (ThorVG) reads Gradient Ramp as an unknown effect and drops the layer's drop shadow; Ljós draws the shadow over the unramped layer (score 0.518 at frame 74)
 skottie-huesaturation-effect.json effects: layer effects are not applied (19 differing pixels together at frame 1 (score 0.999))
 skottie-prolevels-effect.json effects: layer effects are not applied (score 0.345 at frame 300)
 skottie-sharpen.json effects: layer effects are not applied (score 0.735 at frame 1)
@@ -36,17 +39,12 @@ skottie-effects-transform.json image: image layers are not drawn, also uses effe
 skottie_sample_multiframe.json image: image layers are not drawn (score 0.703 at frame 1)
 
 # masks
-skottie-mask-feather.json masks: masks are not applied (score 0.236 at frame 299)
-skottie-masking-opaque.json masks: masks are not applied (score 0.621 at frame 74)
-skottie-masking-translucent.json masks: masks are not applied (score 0.139 at frame 74)
-skottie-motion-blur-mask.json masks: masks are not applied (score 0.519 at frame 1)
+skottie-masking-opaque.json masks: subtract and difference masks after the first are joined as ThorVG joins them; Skia's picture applies each in turn (score 0.676 at frame 149)
+skottie-masking-translucent.json masks: subtract and difference masks after the first are joined as ThorVG joins them, and overlapping shapes each take the mask (#1346) (score 0.464 at frame 149)
 
 # mattes
-skottie-chained-mattes.json mattes: track mattes are not applied (score 0.829 at frame 600)
-skottie-luma-matte.json mattes: track mattes are not applied (score 0.018 at frame 299)
-skottie-matte-blendmode.json mattes: track mattes are not applied, also uses blend-modes (score 0.016 at frame 1)
-skottie-matte-nonsequential.json mattes: track mattes are not applied (score 0.870 at frame 299)
-skottie-matte-visible.json mattes: track mattes are not applied (score 0.242 at frame 299)
+skottie-chained-mattes.json mattes: overlapping shapes under a partial matte each take the matte, so a lower one shows through (#1346 cuts them together) (score 0.988 at frame 300)
+skottie-matte-visible.json mattes: overlapping shapes under a partial matte each take the matte, so a lower one shows through (#1346 cuts them together) (score 0.641 at frame 1)
 
 # modifiers
 skottie-offsetpaths-effect.json modifiers: shape modifiers are not built (score 0.711 at frame 150)
