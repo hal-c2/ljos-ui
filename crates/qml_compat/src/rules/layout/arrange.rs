@@ -1527,8 +1527,6 @@ fn is_item(ty: &'static Type) -> bool {
     false
 }
 
-/// Every binding of `object` by its dotted name, with those of its groups
-/// (`anchors { left: … }` as `anchors.left`).
 /// Where `object` declares `name` as a property, function or signal of its
 /// own.
 fn declared(object: &LjosObject<'_>, name: &str) -> Option<usize> {
@@ -1543,6 +1541,8 @@ fn declared(object: &LjosObject<'_>, name: &str) -> Option<usize> {
     })
 }
 
+/// Every binding of `object` by its dotted name, with those of its groups
+/// (`anchors { left: … }` as `anchors.left`).
 fn bindings<'o, 'a>(object: &'o LjosObject<'a>) -> Vec<(String, &'o LjosBinding<'a>)> {
     let mut out = Vec::new();
     for member in &object.members {
