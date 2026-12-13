@@ -13,6 +13,8 @@ use ljos::item::ImageHandle;
 
 use serde_json::{Map, Value};
 
+use ljos::item::BlendMode;
+
 use crate::anim::{Anim, Blend, Ease, Key};
 
 /// Why a file could not be read as an animation.
@@ -104,6 +106,9 @@ pub struct Layer {
     pub masks: Vec<Mask>,
     /// The layer's effects (`ef`), applied in their order.
     pub effects: Vec<Effect>,
+    /// How the layer, its effects applied, mixes with the layers below it
+    /// (`bm`).
+    pub blend: BlendMode,
 }
 
 /// How a layer is drawn through another one's picture.
@@ -376,11 +381,15 @@ pub enum Shape {
         paint: Paint,
         opacity: Prop,
         even_odd: bool,
+        /// How the fill mixes with what is drawn below it (`bm`).
+        blend: BlendMode,
     },
     Stroke {
         paint: Paint,
         opacity: Prop,
         style: StrokeStyle,
+        /// How the stroke mixes with what is drawn below it (`bm`).
+        blend: BlendMode,
     },
     Transform(Transform),
     Trim {
@@ -663,6 +672,24 @@ pub(crate) fn layer(o: &Map<String, Value>, warnings: &mut Vec<String>) -> Layer
         matte,
         masks,
         effects: effects(o.get("ef"), warnings),
+        blend: blend_mode(o, warnings),
+    }
+}
+
+/// The blend mode `o` names (`bm`). The format numbers them as W3C
+/// Compositing and Blending Level 1 lists them, which is the order of
+/// [`BlendMode`]'s numbers, then 16 for add (`plus-lighter`) and 17 for
+/// hard mix, which no standard defines and which is drawn as normal.
+pub(crate) fn blend_mode(o: &Map<String, Value>, warnings: &mut Vec<String>) -> BlendMode {
+    let Some(n) = o.get("bm").and_then(Value::as_u64) else {
+        return BlendMode::Normal;
+    };
+    match usize::try_from(n).ok().and_then(|n| BlendMode::ALL.get(n)) {
+        Some(mode) => *mode,
+        None => {
+            warnings.push(format!("blend mode {n} is drawn as normal"));
+            BlendMode::Normal
+        }
     }
 }
 
@@ -826,11 +853,13 @@ fn shape(o: &Map<String, Value>, warnings: &mut Vec<String>) -> Shape {
             paint: Paint::Color(get("c")),
             opacity: o.get("o").map(prop).unwrap_or(Anim::Static(vec![100.0])),
             even_odd: int("r", 1) == 2,
+            blend: blend_mode(o, warnings),
         },
         "gf" => Shape::Fill {
             paint: Paint::Gradient(gradient(o)),
             opacity: o.get("o").map(prop).unwrap_or(Anim::Static(vec![100.0])),
             even_odd: int("r", 1) == 2,
+            blend: blend_mode(o, warnings),
         },
         "st" | "gs" => Shape::Stroke {
             paint: if o.get("ty").and_then(Value::as_str) == Some("gs") {
@@ -860,6 +889,7 @@ fn shape(o: &Map<String, Value>, warnings: &mut Vec<String>) -> Shape {
                     })
                     .collect(),
             },
+            blend: blend_mode(o, warnings),
         },
         "tr" => Shape::Transform(transform(o)),
         "tm" => Shape::Trim {

@@ -46,10 +46,7 @@ pub fn frame(comp: &Composition, frame: f64, width: u32, height: u32) -> Result<
     // The same path the item's paint takes: a display list on a node, drawn
     // by R, whose pixels are the same on every machine.
     let mut list = DisplayListBuilder::new();
-    list.reserve(ops.len());
-    for op in ops {
-        list.shape(op.path, op.style, op.brush);
-    }
+    ljos_lottie::render::paint_ops(&ops, &mut list);
     let mut tree = RenderTree::new();
     let root = tree.root();
     tree.set_size(root, Size::new(w, h));
