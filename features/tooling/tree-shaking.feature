@@ -1216,6 +1216,19 @@ Feature: A program built from a directory carries only what its files reach
       And the command's output mentions "--keep QtQuick.Shapes.Shape"
       And the command's output does not mention "wrote"
 
+    Scenario: A kept.json that names a file called after the binary form's mark is read as JSON
+      Given the file "second/Main.qml":
+        """qml
+        import QtQuick
+        Item {
+          Text { text: "second" }
+        }
+        """
+      When the author runs "ljos check . --reaches --shake types --keep assets/LJOSKEPT.png --kept app.kept.json"
+      And the author runs "ljos update second --for app.kept.json"
+      Then the command exits with status 0
+      And the command's output mentions "fits app.kept.json (shaken as types)"
+
     Scenario: The bundle says whether a program takes an update
       When the author runs "ljos check . --reaches --shake types --kept app.kept.json"
       And the author runs "mise-tasks/bundle shapes --update-for app.kept.json --dry"

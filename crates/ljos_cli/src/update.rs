@@ -88,18 +88,9 @@ impl Update {
 }
 
 /// What the program at `path` kept: read out of its binary, or from the
-/// `kept.json` its build wrote.
+/// `kept.json` its build wrote (`Installed::read` tells which by how the
+/// file begins).
 fn installed(path: &Path) -> anyhow::Result<Installed> {
     let bytes = std::fs::read(path).with_context(|| format!("cannot read {}", path.display()))?;
-    if let Some(found) = Installed::find(&bytes) {
-        return found.with_context(|| format!("{}'s kept set", path.display()));
-    }
-    let text = std::str::from_utf8(&bytes).map_err(|_| {
-        anyhow::anyhow!(
-            "{} carries no kept set: give a program built with this version of Ljós, or the \
-             kept.json its build wrote",
-            path.display()
-        )
-    })?;
-    Installed::from_json(text).with_context(|| format!("{} is not a kept set", path.display()))
+    Installed::read(&bytes).with_context(|| format!("{} is not a kept set", path.display()))
 }
