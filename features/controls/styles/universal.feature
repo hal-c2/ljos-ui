@@ -136,9 +136,9 @@ Feature: The Universal style in Ljós's API
           Appearance.onSurface: "#f0f0f0"
           Item {
             objectName: "inside"
-            property color accent: Universal.accent
-            property color background: Universal.background
-            property color foreground: Universal.foreground
+            property unknown accent: Universal.accent
+            property unknown background: Universal.background
+            property unknown foreground: Universal.foreground
           }
         }
         """
