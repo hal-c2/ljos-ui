@@ -282,6 +282,7 @@ impl<M: Send + 'static> Headless<M> {
                 });
             }
             if engine.quit_requested() {
+                WindowSystem::of(&engine).ending(&engine);
                 return;
             }
             self.settle(&engine);

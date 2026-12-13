@@ -6,7 +6,8 @@
 //! window, so it is the same on every system and a test reads it back
 //! without one. The application keeps its own state through two functions
 //! it may declare on the window: `saveState()`, whose answer (anything
-//! JSON can say) is kept when the window closes, and `restoreState(state)`,
+//! JSON can say) is kept when the window closes or the application ends
+//! with it open, and `restoreState(state)`,
 //! given it back when a window of that id is made again.
 
 use std::rc::Rc;
@@ -34,8 +35,23 @@ fn id(engine: &Engine, win: ObjectId) -> Option<String> {
         .filter(|id| !id.is_empty())
 }
 
+/// The window's section in the settings file. The id is the
+/// application's to choose, so a character that would end the section's
+/// name or the line is written as `%` and its bytes in hex, and the file's
+/// other sections stay as they are.
 fn section(id: &str) -> String {
-    format!("Restoration-{id}")
+    let mut name = String::from("Restoration-");
+    for c in id.chars() {
+        if c.is_alphanumeric() || matches!(c, '-' | '_' | '.' | ' ') {
+            name.push(c);
+        } else {
+            let mut bytes = [0; 4];
+            for b in c.encode_utf8(&mut bytes).bytes() {
+                name.push_str(&format!("%{b:02X}"));
+            }
+        }
+    }
+    name
 }
 
 fn number(engine: &Engine, section: &str, key: &str) -> Option<f64> {
@@ -144,6 +160,23 @@ fn keep_frame(engine: &Engine, win: ObjectId, section: &str) {
 /// The window hides: what the application says of it is kept with the
 /// rest, and all of it written.
 fn save(engine: &Engine, win: ObjectId, section: &str) {
+    say(engine, win, section);
+    write_kept(engine);
+}
+
+/// The application ends with `win` shown: what it says of a window that
+/// names itself is kept, as when the window closes. The caller writes.
+pub(super) fn ending(engine: &Engine, win: ObjectId) {
+    let shown = engine
+        .untrack(|| engine.get(win, Window::VISIBLE))
+        .is_ok_and(|v| v.to_boolean());
+    if shown && let Some(id) = id(engine, win) {
+        say(engine, win, &section(&id));
+    }
+}
+
+/// Keeps what the window's `saveState()` answers, when it declares one.
+fn say(engine: &Engine, win: ObjectId, section: &str) {
     if engine.method_index(win, "saveState").is_ok() {
         match engine.invoke_by_name(win, "saveState", &[]) {
             Ok(Value::Undefined) => {}
@@ -151,5 +184,17 @@ fn save(engine: &Engine, win: ObjectId, section: &str) {
             Err(err) => check(engine, "Window.saveState", Err(err)),
         }
     }
-    write_kept(engine);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::section;
+
+    /// An id that would close the section's name or end its line leaves
+    /// the rest of the application's settings file as it is.
+    #[test]
+    fn an_id_cannot_end_its_section() {
+        assert_eq!(section("editor 2"), "Restoration-editor 2");
+        assert_eq!(section("a]b\n[c"), "Restoration-a%5Db%0A%5Bc");
+    }
 }

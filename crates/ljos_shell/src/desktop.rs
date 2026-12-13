@@ -2244,6 +2244,7 @@ impl<M: Send + 'static> Desktop<M> {
             sys.set_application_state(&engine, self.application_state());
             if self.should_exit(&engine, &sys) {
                 self.exiting = true;
+                sys.ending(&engine);
                 host.exit();
                 return;
             }
@@ -2253,6 +2254,7 @@ impl<M: Send + 'static> Desktop<M> {
             // else wakes a window at rest to look.
             if self.should_exit(&engine, &sys) {
                 self.exiting = true;
+                sys.ending(&engine);
                 host.exit();
                 return;
             }
