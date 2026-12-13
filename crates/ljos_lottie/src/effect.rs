@@ -35,6 +35,10 @@ const BLUR_TO_SIGMA: f64 = 0.3;
 /// larger layer is drawn without the effect rather than fill the memory.
 const MAX_PIXELS: f64 = 4096.0 * 4096.0;
 
+/// The longest side [`CanvasPainter`] draws: it cuts a longer one, so a
+/// picture asked longer would not be the size it is indexed as.
+const MAX_SIDE: f64 = u16::MAX as f64;
+
 const TINT: i64 = 20;
 const FILL: i64 = 21;
 const TRITONE: i64 = 23;
@@ -214,16 +218,15 @@ fn recolour_drawn(ops: &mut Vec<Op>, map: &ColorMap, area: Rect) {
     let rect = overlapping(ops)
         .then(|| pixel_rect(ops, |b| b, area, 0.0))
         .flatten();
-    let Some(rect) = rect else {
+    let Some(mut px) = rect.and_then(|r| draw(ops, r)) else {
         recolour(ops, map);
         return;
     };
-    let mut px = draw(ops, rect);
-    for p in px.as_chunks_mut::<4>().0 {
+    for p in px.channels.as_chunks_mut::<4>().0 {
         let c = map.rgba(Rgba::from_premul(p[0], p[1], p[2], p[3]));
         *p = [c.r, c.g, c.b, c.a];
     }
-    if let Some(op) = picture_op(rect, &px) {
+    if let Some(op) = picture_op(&px) {
         *ops = vec![op];
     }
 }
@@ -286,14 +289,29 @@ fn pixel_rect(ops: &[Op], grow: impl Fn(Rect) -> Rect, area: Rect, reach: f64) -
         })
         .reduce(|a, b| a.union(b))?;
     let r = grow(drawn).intersect(area.inflate(reach, reach)).expand();
-    let fits = r.width() > 0.0 && r.height() > 0.0 && r.area() <= MAX_PIXELS;
+    let side = |s: f64| s > 0.0 && s <= MAX_SIDE;
+    let fits = side(r.width()) && side(r.height()) && r.area() <= MAX_PIXELS;
     fits.then_some(r)
 }
 
-/// `ops` drawn into the pixels of `rect`: premultiplied channels, 0 to 1.
-fn draw(ops: &[Op], rect: Rect) -> Vec<f32> {
-    let (w, h) = (rect.width() as u32, rect.height() as u32);
-    let mut painter = CanvasPainter::new(w, h);
+/// A layer drawn into the pixels of `rect`, `w` by `h` of them:
+/// premultiplied channels, 0 to 1.
+struct Pixels {
+    rect: Rect,
+    w: usize,
+    h: usize,
+    channels: Vec<f32>,
+}
+
+/// `ops` drawn into the pixels of `rect`, or `None` when the painter
+/// cannot hold that many: every buffer is then sized and indexed as the
+/// painter allocated, never as asked.
+fn draw(ops: &[Op], rect: Rect) -> Option<Pixels> {
+    let mut painter = CanvasPainter::new(rect.width() as u32, rect.height() as u32);
+    let (w, h) = painter.size();
+    if f64::from(w) != rect.width() || f64::from(h) != rect.height() {
+        return None;
+    }
     let shift = Affine::translate(-rect.origin().to_vec2());
     let st = DrawState {
         transform: shift,
@@ -307,20 +325,31 @@ fn draw(ops: &[Op], rect: Rect) -> Vec<f32> {
             ShapeStyle::Stroke(stroke) => painter.stroke(&path, stroke, &paint, &st),
         }
     }
-    match painter.picture() {
-        Some(p) => p.data().iter().map(|&c| f32::from(c) / 255.0).collect(),
-        None => vec![0.0; (w * h * 4) as usize],
-    }
+    let (w, h) = (w as usize, h as usize);
+    let channels = match painter.picture() {
+        Some(p) if (p.width(), p.height()) == painter.size() => {
+            p.data().iter().map(|&c| f32::from(c) / 255.0).collect()
+        }
+        Some(_) => return None,
+        None => vec![0.0; w * h * 4],
+    };
+    Some(Pixels {
+        rect,
+        w,
+        h,
+        channels,
+    })
 }
 
-/// A picture of `rect`'s pixels as an op that draws it there.
-fn picture_op(rect: Rect, channels: &[f32]) -> Option<Op> {
-    let data = channels
+/// A picture of the pixels as an op that draws it where they were drawn.
+fn picture_op(px: &Pixels) -> Option<Op> {
+    let data = px
+        .channels
         .iter()
         .map(|c| (c * 255.0).round().clamp(0.0, 255.0) as u8)
         .collect();
-    let image =
-        ImageHandle::from_premultiplied(rect.width() as u32, rect.height() as u32, data).ok()?;
+    let image = ImageHandle::from_premultiplied(px.w as u32, px.h as u32, data).ok()?;
+    let rect = px.rect;
     Some(Op {
         path: Arc::new(rect.to_path(TOLERANCE)),
         style: ShapeStyle::Fill(FillRule::NonZero),
@@ -343,10 +372,9 @@ fn blurred(ops: &[Op], area: Rect, sigma: f64, across: bool, down: bool) -> Opti
     }
     let (rx, ry) = (if across { r } else { 0.0 }, if down { r } else { 0.0 });
     let rect = pixel_rect(ops, |b| b.inflate(rx, ry), area, r)?;
-    let (w, h) = (rect.width() as usize, rect.height() as usize);
-    let mut px = draw(ops, rect);
-    blur(&mut px, w, h, 4, radii, across, down);
-    picture_op(rect, &px)
+    let mut px = draw(ops, rect)?;
+    blur(&mut px.channels, px.w, px.h, 4, radii, across, down);
+    picture_op(&px)
 }
 
 /// A drop shadow's colour (premultiplied, its opacity in its alpha), how
@@ -376,8 +404,8 @@ fn shadowed(ops: &[Op], area: Rect, shadow: Shadow) -> Option<Op> {
         area,
         r + offset.hypot(),
     )?;
-    let (w, h) = (rect.width() as usize, rect.height() as usize);
-    let px = draw(ops, rect);
+    let mut px = draw(ops, rect)?;
+    let (w, h) = (px.w, px.h);
     // The coverage, moved.
     let (dx, dy) = (offset.x as isize, offset.y as isize);
     let mut alpha = vec![0.0f32; w * h];
@@ -387,17 +415,17 @@ fn shadowed(ops: &[Op], area: Rect, shadow: Shadow) -> Option<Op> {
         };
         for x in 0..w {
             if let Some(sx) = x.checked_add_signed(-dx).filter(|&s| s < w) {
-                alpha[y * w + x] = px[(sy * w + sx) * 4 + 3];
+                alpha[y * w + x] = px.channels[(sy * w + sx) * 4 + 3];
             }
         }
     }
     blur(&mut alpha, w, h, 1, radii, true, true);
     let c = shadow.color;
-    let channels: Vec<f32> = alpha
+    px.channels = alpha
         .iter()
         .flat_map(|&a| [c.r * a, c.g * a, c.b * a, c.a * a])
         .collect();
-    picture_op(rect, &channels)
+    picture_op(&px)
 }
 
 /// The radii of the three box blurs that together come near a Gaussian
@@ -500,6 +528,54 @@ mod tests {
         assert!((total - 1.0).abs() < 1e-5, "{total}");
         assert_eq!(v[7], v[13]);
         assert_eq!(v[6], 0.0);
+    }
+
+    /// A layer whose side the painter cannot hold is drawn without the
+    /// effects that need it as pixels, not indexed past the painter's
+    /// pixels: 65536 by 200 is under `MAX_PIXELS` but past `MAX_SIDE`.
+    #[test]
+    fn a_layer_too_wide_for_the_painter_keeps_its_shapes() {
+        use serde_json::json;
+        let wide = Rect::new(0.0, 0.0, 65536.0, 200.0);
+        assert!(wide.area() <= MAX_PIXELS);
+        let op = |a: f32| Op {
+            path: Arc::new(wide.to_path(TOLERANCE)),
+            style: ShapeStyle::Fill(FillRule::NonZero),
+            brush: Brush::Solid(Rgba::from_straight(1.0, 0.0, 0.0, a)),
+        };
+        let fixed = |v: serde_json::Value| crate::model::prop(&json!({ "a": 0, "k": v }));
+        let effect = |kind, controls| Effect {
+            kind,
+            enabled: true,
+            controls,
+        };
+        let shadow = effect(
+            DROP_SHADOW,
+            vec![
+                fixed(json!([0, 0, 0, 1])),
+                fixed(json!(255)),
+                fixed(json!(135)),
+                fixed(json!(10)),
+                fixed(json!(20)),
+            ],
+        );
+        let blur = effect(GAUSSIAN_BLUR, vec![fixed(json!(20)), fixed(json!(1))]);
+        let tint = effect(
+            TINT,
+            vec![fixed(json!([0, 0, 0, 1])), fixed(json!([1, 1, 1, 1]))],
+        );
+        for e in [shadow, blur, tint] {
+            let mut ops = vec![op(1.0), op(0.5)];
+            apply(
+                std::slice::from_ref(&e),
+                0.0,
+                Affine::IDENTITY,
+                wide,
+                &mut ops,
+            );
+            assert_eq!(ops.len(), 2, "kind {}", e.kind);
+            assert!(ops.iter().all(|o| matches!(o.brush, Brush::Solid(_))));
+        }
     }
 
     #[test]
