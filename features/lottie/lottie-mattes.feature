@@ -20,6 +20,9 @@ Feature: Track mattes and masks cut a Lottie layer
   (`masksProperties`) cut its content by outlines in its own coordinates,
   joined in order: added, subtracted, intersected, lightened, darkened or
   differenced, each at its opacity, inverted or grown as the mask says.
+  What a mask, a matte, a layer's or a group's opacity lets through
+  applies once, to the picture its shapes make together, so a shape hidden
+  under another stays hidden however faint both become.
 
   Every file here is 100 by 100 and the window behind it is black. The
   layer cut is a white square that fills the file; a matte source is a
@@ -505,3 +508,157 @@ Feature: Track mattes and masks cut a Lottie layer
     Then the pixel at 45, 25 of the window is "#ffffff"
     And the pixel at 50, 7 of the window is "#000000"
     And the pixel at 50, 45 of the window is "#000000"
+
+  Rule: What lets a picture through applies once, to all of it
+
+  # In each of these a white square 50 across lies on a red one that fills
+  # the file, both opaque, and something lets half of the pair through: the
+  # middle is white at half, as the white square alone would be, and the
+  # red under it does not show through it.
+  Scenario: A half opaque mask shows the shapes under it at half, as one picture
+    Given the text file "mask-half-pair.json":
+      """
+      {"v":"5.7.0","fr":10,"ip":0,"op":10,"w":100,"h":100,"layers":[
+      {"ty":4,"ind":1,"ip":0,"op":10,"st":0,"ks":{},"masksProperties":[{"mode":"a","inv":false,"pt":{"a":0,"k":{"c":true,"v":[[0,0],[100,0],[100,100],[0,100]],"i":[[0,0],[0,0],[0,0],[0,0]],"o":[[0,0],[0,0],[0,0],[0,0]]}},"o":{"a":0,"k":50},"x":{"a":0,"k":0}}],"shapes":[{"ty":"gr","it":[{"ty":"rc","p":{"a":0,"k":[50,50]},"s":{"a":0,"k":[50,50]},"r":{"a":0,"k":0}},{"ty":"fl","c":{"a":0,"k":[1,1,1,1]},"o":{"a":0,"k":100}},{"ty":"tr"}]},{"ty":"gr","it":[{"ty":"rc","p":{"a":0,"k":[50,50]},"s":{"a":0,"k":[100,100]},"r":{"a":0,"k":0}},{"ty":"fl","c":{"a":0,"k":[1,0,0,1]},"o":{"a":0,"k":100}},{"ty":"tr"}]}]}
+      ]}
+      """
+    And the QML:
+      """qml
+      import QtQuick
+      import Qt.labs.lottieqt
+      Item {
+        width: 100; height: 100
+        LottieAnimation { source: "mask-half-pair.json"; autoPlay: false }
+      }
+      """
+    Then the pixel at 50, 50 of the window is within 2 of "#808080"
+    And the pixel at 10, 10 of the window is within 2 of "#800000"
+
+  Scenario: A half opaque matte shows the shapes it mattes at half, as one picture
+    Given the text file "matte-half-pair.json":
+      """
+      {"v":"5.7.0","fr":10,"ip":0,"op":10,"w":100,"h":100,"layers":[
+      {"ty":4,"ind":1,"ip":0,"op":10,"st":0,"ks":{},"td":1,"shapes":[{"ty":"gr","it":[{"ty":"rc","p":{"a":0,"k":[50,50]},"s":{"a":0,"k":[100,100]},"r":{"a":0,"k":0}},{"ty":"fl","c":{"a":0,"k":[1,1,1,1]},"o":{"a":0,"k":50}},{"ty":"tr"}]}]},
+      {"ty":4,"ind":2,"ip":0,"op":10,"st":0,"ks":{},"tt":1,"shapes":[{"ty":"gr","it":[{"ty":"rc","p":{"a":0,"k":[50,50]},"s":{"a":0,"k":[50,50]},"r":{"a":0,"k":0}},{"ty":"fl","c":{"a":0,"k":[1,1,1,1]},"o":{"a":0,"k":100}},{"ty":"tr"}]},{"ty":"gr","it":[{"ty":"rc","p":{"a":0,"k":[50,50]},"s":{"a":0,"k":[100,100]},"r":{"a":0,"k":0}},{"ty":"fl","c":{"a":0,"k":[1,0,0,1]},"o":{"a":0,"k":100}},{"ty":"tr"}]}]}
+      ]}
+      """
+    And the QML:
+      """qml
+      import QtQuick
+      import Qt.labs.lottieqt
+      Item {
+        width: 100; height: 100
+        LottieAnimation { source: "matte-half-pair.json"; autoPlay: false }
+      }
+      """
+    Then the pixel at 50, 50 of the window is within 2 of "#808080"
+    And the pixel at 10, 10 of the window is within 2 of "#800000"
+
+  # Skia's skottie-chained-mattes.json: a stroked ring at 70 % over its own
+  # fill showed the fill through the ring.
+  Scenario: A half opaque layer fades its shapes as one picture
+    Given the text file "layer-half-pair.json":
+      """
+      {"v":"5.7.0","fr":10,"ip":0,"op":10,"w":100,"h":100,"layers":[
+      {"ty":4,"ind":1,"ip":0,"op":10,"st":0,"ks":{"o":{"a":0,"k":50}},"shapes":[{"ty":"gr","it":[{"ty":"rc","p":{"a":0,"k":[50,50]},"s":{"a":0,"k":[50,50]},"r":{"a":0,"k":0}},{"ty":"fl","c":{"a":0,"k":[1,1,1,1]},"o":{"a":0,"k":100}},{"ty":"tr"}]},{"ty":"gr","it":[{"ty":"rc","p":{"a":0,"k":[50,50]},"s":{"a":0,"k":[100,100]},"r":{"a":0,"k":0}},{"ty":"fl","c":{"a":0,"k":[1,0,0,1]},"o":{"a":0,"k":100}},{"ty":"tr"}]}]}
+      ]}
+      """
+    And the QML:
+      """qml
+      import QtQuick
+      import Qt.labs.lottieqt
+      Item {
+        width: 100; height: 100
+        LottieAnimation { source: "layer-half-pair.json"; autoPlay: false }
+      }
+      """
+    Then the pixel at 50, 50 of the window is within 2 of "#808080"
+    And the pixel at 10, 10 of the window is within 2 of "#800000"
+
+  Scenario: A half opaque group fades its shapes as one picture
+    Given the text file "group-half-pair.json":
+      """
+      {"v":"5.7.0","fr":10,"ip":0,"op":10,"w":100,"h":100,"layers":[
+      {"ty":4,"ind":1,"ip":0,"op":10,"st":0,"ks":{},"shapes":[{"ty":"gr","it":[{"ty":"gr","it":[{"ty":"rc","p":{"a":0,"k":[50,50]},"s":{"a":0,"k":[50,50]},"r":{"a":0,"k":0}},{"ty":"fl","c":{"a":0,"k":[1,1,1,1]},"o":{"a":0,"k":100}},{"ty":"tr"}]},{"ty":"gr","it":[{"ty":"rc","p":{"a":0,"k":[50,50]},"s":{"a":0,"k":[100,100]},"r":{"a":0,"k":0}},{"ty":"fl","c":{"a":0,"k":[1,0,0,1]},"o":{"a":0,"k":100}},{"ty":"tr"}]},{"ty":"tr","o":{"a":0,"k":50}}]}]}
+      ]}
+      """
+    And the QML:
+      """qml
+      import QtQuick
+      import Qt.labs.lottieqt
+      Item {
+        width: 100; height: 100
+        LottieAnimation { source: "group-half-pair.json"; autoPlay: false }
+      }
+      """
+    Then the pixel at 50, 50 of the window is within 2 of "#808080"
+    And the pixel at 10, 10 of the window is within 2 of "#800000"
+
+  # The source runs from white on the left to black on the right: the layer
+  # shows as the same ramp, not as the grey the ramp averages to.
+  Scenario: A luma matte drawn with a gradient lets the layer through by its colour at each point
+    Given the text file "matte-linear-gradient.json":
+      """
+      {"v":"5.7.0","fr":10,"ip":0,"op":10,"w":100,"h":100,"layers":[
+      {"ty":4,"ind":1,"ip":0,"op":10,"st":0,"ks":{},"td":1,"shapes":[{"ty":"gr","it":[{"ty":"rc","p":{"a":0,"k":[50,50]},"s":{"a":0,"k":[100,100]},"r":{"a":0,"k":0}},{"ty":"gf","t":1,"s":{"a":0,"k":[0,50]},"e":{"a":0,"k":[100,50]},"g":{"p":2,"k":{"a":0,"k":[0,1,1,1,1,0,0,0]}},"o":{"a":0,"k":100}},{"ty":"tr"}]}]},
+      {"ty":4,"ind":2,"ip":0,"op":10,"st":0,"ks":{},"tt":3,"shapes":[{"ty":"gr","it":[{"ty":"rc","p":{"a":0,"k":[50,50]},"s":{"a":0,"k":[100,100]},"r":{"a":0,"k":0}},{"ty":"fl","c":{"a":0,"k":[1,1,1,1]},"o":{"a":0,"k":100}},{"ty":"tr"}]}]}
+      ]}
+      """
+    And the QML:
+      """qml
+      import QtQuick
+      import Qt.labs.lottieqt
+      Item {
+        width: 100; height: 100
+        LottieAnimation { source: "matte-linear-gradient.json"; autoPlay: false }
+      }
+      """
+    Then the pixel at 10, 50 of the window is within 3 of "#e4e4e4"
+    And the pixel at 50, 50 of the window is within 3 of "#7e7e7e"
+    And the pixel at 90, 50 of the window is within 3 of "#181818"
+
+  # White in the middle, black 50 out and beyond.
+  Scenario: A luma matte drawn with a radial gradient lets the layer through ring by ring
+    Given the text file "matte-radial-gradient.json":
+      """
+      {"v":"5.7.0","fr":10,"ip":0,"op":10,"w":100,"h":100,"layers":[
+      {"ty":4,"ind":1,"ip":0,"op":10,"st":0,"ks":{},"td":1,"shapes":[{"ty":"gr","it":[{"ty":"rc","p":{"a":0,"k":[50,50]},"s":{"a":0,"k":[100,100]},"r":{"a":0,"k":0}},{"ty":"gf","t":2,"s":{"a":0,"k":[50,50]},"e":{"a":0,"k":[100,50]},"g":{"p":2,"k":{"a":0,"k":[0,1,1,1,1,0,0,0]}},"o":{"a":0,"k":100}},{"ty":"tr"}]}]},
+      {"ty":4,"ind":2,"ip":0,"op":10,"st":0,"ks":{},"tt":3,"shapes":[{"ty":"gr","it":[{"ty":"rc","p":{"a":0,"k":[50,50]},"s":{"a":0,"k":[100,100]},"r":{"a":0,"k":0}},{"ty":"fl","c":{"a":0,"k":[1,1,1,1]},"o":{"a":0,"k":100}},{"ty":"tr"}]}]}
+      ]}
+      """
+    And the QML:
+      """qml
+      import QtQuick
+      import Qt.labs.lottieqt
+      Item {
+        width: 100; height: 100
+        LottieAnimation { source: "matte-radial-gradient.json"; autoPlay: false }
+      }
+      """
+    Then the pixel at 50, 50 of the window is within 3 of "#fcfcfc"
+    And the pixel at 75, 50 of the window is within 3 of "#7d7d7d"
+    And the pixel at 5, 5 of the window is "#000000"
+
+  # Two masks meet halfway across a column of pixels, one letting the white
+  # square through at half, the other whole: that column is three quarters
+  # white, as the two halves of each pixel make together, with no darker
+  # seam where the pieces meet.
+  Scenario: Where two amounts meet inside a pixel, the pixel shows both, with no seam
+    Given the text file "mask-two-amounts.json":
+      """
+      {"v":"5.7.0","fr":10,"ip":0,"op":10,"w":100,"h":100,"layers":[
+      {"ty":4,"ind":1,"ip":0,"op":10,"st":0,"ks":{},"masksProperties":[{"mode":"a","inv":false,"pt":{"a":0,"k":{"c":true,"v":[[0,0],[50.5,0],[50.5,100],[0,100]],"i":[[0,0],[0,0],[0,0],[0,0]],"o":[[0,0],[0,0],[0,0],[0,0]]}},"o":{"a":0,"k":50},"x":{"a":0,"k":0}},{"mode":"a","inv":false,"pt":{"a":0,"k":{"c":true,"v":[[50.5,0],[100,0],[100,100],[50.5,100]],"i":[[0,0],[0,0],[0,0],[0,0]],"o":[[0,0],[0,0],[0,0],[0,0]]}},"o":{"a":0,"k":100},"x":{"a":0,"k":0}}],"shapes":[{"ty":"gr","it":[{"ty":"rc","p":{"a":0,"k":[50,50]},"s":{"a":0,"k":[100,100]},"r":{"a":0,"k":0}},{"ty":"fl","c":{"a":0,"k":[1,1,1,1]},"o":{"a":0,"k":100}},{"ty":"tr"}]}]}
+      ]}
+      """
+    And the QML:
+      """qml
+      import QtQuick
+      import Qt.labs.lottieqt
+      Item {
+        width: 100; height: 100
+        LottieAnimation { source: "mask-two-amounts.json"; autoPlay: false }
+      }
+      """
+    Then the pixel at 20, 50 of the window is within 2 of "#808080"
+    And the pixel at 50, 50 of the window is within 3 of "#bfbfbf"
+    And the pixel at 80, 50 of the window is "#ffffff"
