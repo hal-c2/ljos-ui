@@ -2461,6 +2461,45 @@ mod tests {
         sum
     }
 
+    /// The 40 square from 30 to 70, its closing side (from 30,70 up to
+    /// 30,30) bulging left by a curve that adds 480 to its 1,600, with no
+    /// `c`: whether it is closed is for its owner to say.
+    const BULGING_OUTLINE: &str = r#"{"v":[[30,30],[70,30],[70,70],[30,70]],"i":[[-20,0],[0,0],[0,0],[0,0]],"o":[[0,0],[0,0],[0,0],[-20,0]]}"#;
+
+    #[test]
+    fn an_open_mask_cuts_nothing() {
+        let open = mask_at("a", [30, 30, 70, 70], 100).replace(r#""c":true"#, r#""c":false"#);
+        let seen = masked_square(std::slice::from_ref(&open));
+        assert!((seen - 10_000.0).abs() < 1e-6, "{seen}");
+        // Beside a closed one, it adds nothing to it.
+        let seen = masked_square(&[mask_at("a", [10, 10, 60, 60], 100), open]);
+        assert!((seen - 2_500.0).abs() < 1e-6, "{seen}");
+    }
+
+    #[test]
+    fn an_old_files_mask_is_closed_as_its_cl_says() {
+        let mask = |cl: bool| {
+            format!(
+                r#"{{"mode":"a","cl":{cl},"o":{{"a":0,"k":100}},"pt":{{"a":0,"k":{BULGING_OUTLINE}}}}}"#
+            )
+        };
+        let seen = masked_square(&[mask(true)]);
+        assert!((seen - 2_080.0).abs() < 8.0, "closed: {seen}");
+        let seen = masked_square(&[mask(false)]);
+        assert!((seen - 10_000.0).abs() < 1e-6, "open: {seen}");
+    }
+
+    #[test]
+    fn an_old_files_path_is_closed_as_its_shape_says() {
+        let c = layers_of(&format!(
+            r#"{{"ty":4,"ip":0,"op":10,"st":0,"ks":{{}},"shapes":[
+                {{"ty":"sh","closed":true,"ks":{{"a":0,"k":{BULGING_OUTLINE}}}}},
+                {{"ty":"fl","c":{{"a":0,"k":[1,1,1,1]}},"o":{{"a":0,"k":100}}}}]}}"#
+        ));
+        let seen = drawn_coverage(&render(&c, 0.0, Affine::IDENTITY));
+        assert!((seen - 2_080.0).abs() < 8.0, "{seen}");
+    }
+
     #[test]
     fn a_first_mask_of_any_mode_keeps_what_is_inside_it() {
         // Lighten, darken and difference each begin as their own mask (as

@@ -274,7 +274,14 @@ pub(crate) fn masked(
     let mut outlines = Vec::new();
     let mut parts = Vec::new();
     for mask in masks.iter().filter(|m| m.mode != MaskMode::None) {
-        let path = bez_path(&mask.path.at(t));
+        let outline = mask.path.at(t);
+        if !outline.closed {
+            // After Effects leaves an open mask out of what the layer
+            // shows (it is there for effects and strokes to follow), and
+            // lottie-web draws it as an empty outline.
+            continue;
+        }
+        let path = bez_path(&outline);
         let at = outlines.len();
         outlines.push(Outline::new(&(world * path.clone()), false, TOLERANCE));
         let grow = mask.expansion.num(t, 0, 0.0);
@@ -302,7 +309,7 @@ pub(crate) fn masked(
         });
     }
     let Some(first) = parts.first() else {
-        // Only masks whose mode is none: they cut nothing.
+        // Only masks whose mode is none, or open ones: they cut nothing.
         faded(ops, opacity, out);
         return;
     };
