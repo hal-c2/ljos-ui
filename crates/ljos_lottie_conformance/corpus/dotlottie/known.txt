@@ -19,7 +19,6 @@ set_random/a/random_timer.json image: image layers are not drawn, also uses modi
 # paths
 emojis/animations/blush.json paths: shapes, paths, strokes or transforms drawn wrong (10 differing pixels together at frame 89 (score 0.996))
 emojis/animations/confused.json paths: shapes, paths, strokes or transforms drawn wrong (1086 differing pixels together at frame 179 (score 0.909))
-emojis/animations/cowboy.json paths: shapes, paths, strokes or transforms drawn wrong (7 differing pixels together at frame 89 (score 0.997))
 emojis/animations/cool.json paths: shapes, paths, strokes or transforms drawn wrong (6 differing pixels together at frame 1 (score 0.997))
 emojis/animations/face-hand.json paths: shapes, paths, strokes or transforms drawn wrong (7 differing pixels together at frame 89 (score 0.999))
 emojis/animations/face-in-clouds.json paths: shapes, paths, strokes or transforms drawn wrong (49 differing pixels together at frame 89 (score 0.994))
