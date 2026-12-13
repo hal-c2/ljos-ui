@@ -78,6 +78,22 @@ Feature: A shader file is a type of Ljós's API
       And the property "amount" of "fx" is 0.5
       And the log has no warnings
 
+    # The type is a component a folder below the shader, which says `../` from there:
+    # read from the file using it, the shader would be looked for a folder too high.
+    Scenario: A program run from its files finds the shader its type names
+      Given the file "Main.ljos":
+        """ljos
+        import Ljos.Ui
+        import "tint.frag" as Tint
+        Rectangle {
+          width: 60; height: 60
+          Tint { width: 40; height: 40; tintColor: "red"; amount: 1 }
+        }
+        """
+      When the author runs "ljos render . --entry Main.ljos --out shot.png --settle 300"
+      Then the command exits with status 0
+      And the command's output does not mention "Failed to find shader"
+
     Scenario: A shader that does not compile says why, and the page shows another item
       Given the QML:
         """ljos
