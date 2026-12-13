@@ -50,11 +50,17 @@ pub fn text(verdict: &Verdict) -> String {
     let mut corpora: BTreeMap<&str, Row> = BTreeMap::new();
     let mut rows: BTreeMap<Feature, Row> = BTreeMap::new();
     for outcome in &verdict.outcomes {
-        let listed = verdict.known.contains_key(&outcome.name) && !verdict.new.contains(&outcome.name);
+        let listed =
+            verdict.known.contains_key(&outcome.name) && !verdict.new.contains(&outcome.name);
         let corpus = outcome.name.split_once('/').map_or(".", |(dir, _)| dir);
-        corpora.entry(corpus).or_default().count(outcome.right, listed);
+        corpora
+            .entry(corpus)
+            .or_default()
+            .count(outcome.right, listed);
         for feature in &outcome.features {
-            rows.entry(*feature).or_default().count(outcome.right, listed);
+            rows.entry(*feature)
+                .or_default()
+                .count(outcome.right, listed);
         }
     }
     if corpora.len() > 1 {
@@ -123,7 +129,8 @@ pub fn text(verdict: &Verdict) -> String {
 pub fn files(verdict: &Verdict) -> String {
     let mut out = String::from("| File | Verdict | Score | Why |\n|---|---|---|---|\n");
     for outcome in &verdict.outcomes {
-        let listed = verdict.known.contains_key(&outcome.name) && !verdict.new.contains(&outcome.name);
+        let listed =
+            verdict.known.contains_key(&outcome.name) && !verdict.new.contains(&outcome.name);
         let said = match (outcome.right, listed) {
             (true, false) => "pass",
             (true, true) => "pass, listed as known",
@@ -141,14 +148,23 @@ pub fn files(verdict: &Verdict) -> String {
         } else {
             outcome.why.clone()
         };
-        let _ = writeln!(
-            out,
-            "| {} | {said} | {score} | {} |",
-            cell(&outcome.name),
-            cell(&why)
-        );
+        row(&mut out, &[&cell(&outcome.name), said, &score, &cell(&why)]);
     }
     out
+}
+
+/// A table row whose empty cells are one space wide, as a person writes
+/// them, so a search for a row finds it.
+fn row(out: &mut String, cells: &[&str]) {
+    out.push('|');
+    for text in cells {
+        if text.is_empty() {
+            out.push_str(" |");
+        } else {
+            let _ = write!(out, " {text} |");
+        }
+    }
+    out.push('\n');
 }
 
 fn cell(text: &str) -> String {

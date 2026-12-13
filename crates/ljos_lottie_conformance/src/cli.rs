@@ -153,7 +153,11 @@ fn plan(corpus: &Path, references: &Path, size: u32) -> Result<String, Error> {
         let last = (op - 1.0).max(ip);
         // The frame after the first: many files fade or grow in from
         // nothing, and a blank first frame checks nothing.
-        let first = if last >= ip.ceil() + 1.0 { ip.ceil() + 1.0 } else { ip.ceil() };
+        let first = if last >= ip.ceil() + 1.0 {
+            ip.ceil() + 1.0
+        } else {
+            ip.ceil()
+        };
         let mut frames = vec![first, ((ip + last) / 2.0).floor().max(first), last.floor()];
         frames.dedup();
         let stem = case.name.strip_suffix(".json").unwrap_or(&case.name);

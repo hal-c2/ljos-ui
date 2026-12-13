@@ -72,12 +72,22 @@ fn every_reference_note_names_a_file() {
     let mut stray = Vec::new();
     for entry in std::fs::read_dir(&corpus).expect("the corpus is readable") {
         let dir = entry.expect("the corpus is readable").path();
+        // The corpus's own lists sit beside its source directories.
+        if !dir.is_dir() {
+            continue;
+        }
         let notes = lists::read(&dir.join("references.txt")).expect("references.txt is readable");
-        let top = dir.file_name().and_then(|n| n.to_str()).unwrap_or_default().to_owned();
+        let top = dir
+            .file_name()
+            .and_then(|n| n.to_str())
+            .unwrap_or_default()
+            .to_owned();
         for (name, why) in notes {
             let full = format!("{top}/{name}");
             if !names.contains(&full) {
-                stray.push(format!("{full}: in {top}/references.txt, not in the corpus"));
+                stray.push(format!(
+                    "{full}: in {top}/references.txt, not in the corpus"
+                ));
             } else if why.is_empty() {
                 stray.push(format!("{full}: in {top}/references.txt with no reason"));
             }
