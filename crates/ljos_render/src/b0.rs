@@ -63,6 +63,7 @@ use rustc_hash::{FxHashMap, FxHashSet};
 use slotmap::SecondaryMap;
 use vello_cpu::kurbo::{Affine, PathEl, Point, Rect, Vec2};
 
+use crate::BlendMode;
 use crate::b0_shape::{ShapeCache, ShapeCmd, ShapeSeg};
 use crate::backdrop::{BackdropOp, BlurPlan, glass_uniforms};
 use crate::backend::{EncodeStats, FrameView, MemoryPressure, RenderBackend, RgbaImage};
@@ -122,6 +123,13 @@ pub struct EguiSink<'a> {
     /// a backdrop is drawn in its opaque colour, as when the user asks for
     /// less transparency.
     pub backdrops: bool,
+    /// Hand over each blend group between two [`Shape::Callback`]s whose
+    /// callbacks are [`BlendPaint`]s: the first begins the group, the
+    /// second composites it with what lies beneath. Off by default: only
+    /// a host whose painter can draw a group off-screen and read back
+    /// what it has drawn may turn it on; without it a group's shapes are
+    /// drawn as they are, in normal blending.
+    pub blends: bool,
 }
 
 impl<'a> EguiSink<'a> {
@@ -137,6 +145,7 @@ impl<'a> EguiSink<'a> {
             shaders: false,
             scenes3d: false,
             backdrops: false,
+            blends: false,
         }
     }
 
@@ -166,6 +175,14 @@ enum LocalSeg {
     /// A backdrop, and its shapes filled with its opaque colour: what is
     /// drawn when the painter cannot capture.
     Backdrop(Rect, Arc<BackdropOp>, Arc<Mesh>),
+    /// Where a blend group begins (`false`) or ends (`true`), and the
+    /// group's bounds.
+    Blend(BlendMode, Rect, bool),
+}
+
+fn warn(warnings: &mut u32, what: &str) {
+    *warnings += 1;
+    tracing::debug!("B0: {what}");
 }
 
 /// Which texture an image quad samples: the image and how it is sampled.
@@ -800,7 +817,11 @@ fn move_segs(segs: &mut [WorldSeg], by: Vec2, to_screen: Affine, clip: ERect, pp
     if segs.iter().any(|s| {
         matches!(
             s,
-            WorldSeg::Shape(_) | WorldSeg::Shader(_) | WorldSeg::View3d(_) | WorldSeg::Backdrop(_)
+            WorldSeg::Shape(_)
+                | WorldSeg::Shader(_)
+                | WorldSeg::View3d(_)
+                | WorldSeg::Backdrop(_)
+                | WorldSeg::Blend(_)
         )
     }) {
         return false;
@@ -830,7 +851,8 @@ fn move_segs(segs: &mut [WorldSeg], by: Vec2, to_screen: Affine, clip: ERect, pp
             WorldSeg::Shape(_)
             | WorldSeg::Shader(_)
             | WorldSeg::View3d(_)
-            | WorldSeg::Backdrop(_) => {
+            | WorldSeg::Backdrop(_)
+            | WorldSeg::Blend(_) => {
                 unreachable!("checked above")
             }
         }
@@ -978,6 +1000,24 @@ enum WorldSeg {
     Shader(ShaderSeg),
     View3d(View3dSeg),
     Backdrop(BackdropSeg),
+    Blend(Arc<BlendPaint>),
+}
+
+/// One end of a blend group, the callback of a [`Shape::Callback`] B0
+/// emits when [`EguiSink::blends`] is on. The painter draws what follows
+/// a beginning into a layer of its own, cleared to transparent; at the
+/// end it composites that layer over what lay beneath, in `mode`, by the
+/// formulas of Compositing and Blending Level 1 ([`BlendMode::composite`],
+/// and [`crate::BLEND_WGSL`] for a GPU). Groups nest; each end closes the
+/// last group begun.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct BlendPaint {
+    pub mode: BlendMode,
+    /// `false` at the beginning, `true` at the end.
+    pub end: bool,
+    /// The group's bounds on the screen, in points: no pixel outside
+    /// them changes.
+    pub rect: egui::Rect,
 }
 
 /// A backdrop placed on the screen. Its callback is made again only when
@@ -1894,11 +1934,36 @@ impl EpaintBackend {
         let mut pictures = Vec::new();
         let mut cur = Mesh::default();
         let mut warnings = 0u32;
-        let mut warn = |what: &str| {
-            warnings += 1;
-            tracing::debug!("B0: {what}");
-        };
-        let ops = list.ops();
+        self.encode_ops(
+            list.ops(),
+            &mut segs,
+            &mut pictures,
+            &mut cur,
+            &mut warnings,
+        );
+        if !cur.is_empty() {
+            segs.push(LocalSeg::Mesh(Arc::new(cur)));
+        }
+        ListEntry {
+            segs: segs.into(),
+            warnings,
+            last_used: self.frame,
+            owner: Arc::downgrade(list),
+            pictures: pictures.into(),
+        }
+    }
+
+    /// The segments of `ops`, appended to `segs`; meshes gather in `cur`
+    /// until something that is not a mesh comes. A blend group is its
+    /// children between a begin and an end segment.
+    fn encode_ops(
+        &mut self,
+        ops: &[DrawOp],
+        segs: &mut Vec<LocalSeg>,
+        pictures: &mut Vec<Arc<ColorGlyph>>,
+        cur: &mut Mesh,
+        warnings: &mut u32,
+    ) {
         for (at, op) in ops.iter().enumerate() {
             match op {
                 DrawOp::Rect {
@@ -1917,7 +1982,7 @@ impl EpaintBackend {
                         .map(|(rect, radii)| (erect(rect), corner_radius(radii)));
                     match (fill, area) {
                         (Paint::Solid(c), Some((r, cr))) if !c.is_transparent() => {
-                            tess.tessellate_rect(&RectShape::filled(r, cr, color32(*c)), &mut cur);
+                            tess.tessellate_rect(&RectShape::filled(r, cr, color32(*c)), cur);
                         }
                         (Paint::LinearGradient(g), Some((r, cr))) if !fill.is_invisible() => {
                             let mut tmp = Mesh::default();
@@ -1925,9 +1990,9 @@ impl EpaintBackend {
                                 &RectShape::filled(r, cr, Color32::WHITE),
                                 &mut tmp,
                             );
-                            apply_gradient(&tmp, g, &mut cur);
+                            apply_gradient(&tmp, g, cur);
                         }
-                        (Paint::Image(_), _) => warn("image fills are not drawn"),
+                        (Paint::Image(_), _) => warn(warnings, "image fills are not drawn"),
                         _ => {}
                     }
                     if let Some(b) = border
@@ -1936,11 +2001,11 @@ impl EpaintBackend {
                         let color = match &b.paint {
                             Paint::Solid(c) => *c,
                             Paint::LinearGradient(g) => {
-                                warn("gradient borders use their first stop colour");
+                                warn(warnings, "gradient borders use their first stop colour");
                                 first_stop(g)
                             }
                             Paint::Image(_) => {
-                                warn("image borders are not drawn");
+                                warn(warnings, "image borders are not drawn");
                                 Rgba::TRANSPARENT
                             }
                         };
@@ -1948,7 +2013,7 @@ impl EpaintBackend {
                             let stroke = Stroke::new(b.width, color32(color));
                             tess.tessellate_rect(
                                 &RectShape::stroke(r, cr, stroke, StrokeKind::Inside),
-                                &mut cur,
+                                cur,
                             );
                         }
                     }
@@ -1970,17 +2035,17 @@ impl EpaintBackend {
                         color: color32(*color),
                     };
                     let shape = shadow.as_shape(erect(*rect), corner_radius(*radii));
-                    self.aa.tessellate_rect(&shape, &mut cur);
+                    self.aa.tessellate_rect(&shape, cur);
                 }
                 DrawOp::Path { path, style, paint } => {
                     let color = match paint {
                         Paint::Solid(c) => *c,
                         Paint::LinearGradient(g) => {
-                            warn("gradient paths use their first stop colour");
+                            warn(warnings, "gradient paths use their first stop colour");
                             first_stop(g)
                         }
                         Paint::Image(_) => {
-                            warn("image paths are not drawn");
+                            warn(warnings, "image paths are not drawn");
                             continue;
                         }
                     };
@@ -2000,11 +2065,11 @@ impl EpaintBackend {
                                 }
                             }
                             PathStyle::Fill | PathStyle::FillEvenOdd => {
-                                warn("path fills assume convex polygons");
+                                warn(warnings, "path fills assume convex polygons");
                                 PathShape::convex_polygon(pts, color32(color), PathStroke::NONE)
                             }
                         };
-                        self.aa.tessellate_shape(Shape::Path(shape), &mut cur);
+                        self.aa.tessellate_shape(Shape::Path(shape), cur);
                     }
                 }
                 DrawOp::Shape { path, style, brush } => {
@@ -2012,7 +2077,7 @@ impl EpaintBackend {
                     // its clip rectangle costs nothing.
                     if let Some(cmd) = ShapeCmd::new(path, style, brush) {
                         if !cur.is_empty() {
-                            segs.push(LocalSeg::Mesh(Arc::new(std::mem::take(&mut cur))));
+                            segs.push(LocalSeg::Mesh(Arc::new(std::mem::take(cur))));
                         }
                         segs.push(LocalSeg::Shape(cmd));
                     }
@@ -2025,7 +2090,7 @@ impl EpaintBackend {
                     align,
                 } => {
                     if !cur.is_empty() {
-                        segs.push(LocalSeg::Mesh(Arc::new(std::mem::take(&mut cur))));
+                        segs.push(LocalSeg::Mesh(Arc::new(std::mem::take(cur))));
                     }
                     segs.push(LocalSeg::Text(TextCmd {
                         rect: *rect,
@@ -2046,7 +2111,7 @@ impl EpaintBackend {
                     tint,
                 } => {
                     if !cur.is_empty() {
-                        segs.push(LocalSeg::Mesh(Arc::new(std::mem::take(&mut cur))));
+                        segs.push(LocalSeg::Mesh(Arc::new(std::mem::take(cur))));
                     }
                     let blit = image_blit(*src, *dst, *tile, *mirror);
                     // The untiled pictures of this image that follow, a
@@ -2060,8 +2125,11 @@ impl EpaintBackend {
                             })
                             .count()
                     };
-                    if !image_segs(&mut segs, image, &[blit], *smooth, *opacity, *tint, run) {
-                        warn("an image is tiled too finely; some tiles are not drawn");
+                    if !image_segs(segs, image, &[blit], *smooth, *opacity, *tint, run) {
+                        warn(
+                            warnings,
+                            "an image is tiled too finely; some tiles are not drawn",
+                        );
                     }
                 }
                 DrawOp::NinePatch {
@@ -2073,12 +2141,15 @@ impl EpaintBackend {
                     smooth,
                 } => {
                     if !cur.is_empty() {
-                        segs.push(LocalSeg::Mesh(Arc::new(std::mem::take(&mut cur))));
+                        segs.push(LocalSeg::Mesh(Arc::new(std::mem::take(cur))));
                     }
                     let size = (image.width(), image.height());
                     let blits = nine_patch_blits(size, *insets, *dst, *tile, *mirror);
-                    if !image_segs(&mut segs, image, &blits, *smooth, 1.0, None, || 0) {
-                        warn("a border image is tiled too finely; some tiles are not drawn");
+                    if !image_segs(segs, image, &blits, *smooth, 1.0, None, || 0) {
+                        warn(
+                            warnings,
+                            "a border image is tiled too finely; some tiles are not drawn",
+                        );
                     }
                 }
                 DrawOp::Glyphs {
@@ -2090,16 +2161,16 @@ impl EpaintBackend {
                     let color = match paint {
                         Paint::Solid(c) => *c,
                         Paint::LinearGradient(g) => {
-                            warn("gradient text uses its first stop colour");
+                            warn(warnings, "gradient text uses its first stop colour");
                             first_stop(g)
                         }
                         Paint::Image(_) => {
-                            warn("image-filled text is not drawn");
+                            warn(warnings, "image-filled text is not drawn");
                             continue;
                         }
                     };
                     if !cur.is_empty() {
-                        segs.push(LocalSeg::Mesh(Arc::new(std::mem::take(&mut cur))));
+                        segs.push(LocalSeg::Mesh(Arc::new(std::mem::take(cur))));
                     }
                     // A colour glyph has no outline for the atlas to fill:
                     // it is a picture, drawn whatever colour the text is.
@@ -2120,7 +2191,7 @@ impl EpaintBackend {
                             r.y1 * inv_ppp,
                         ) + at;
                         let blit = image_blit(picture.image.rect(), dst, None, [false, false]);
-                        image_segs(&mut segs, &picture.image, &[blit], true, 1.0, None, || 1);
+                        image_segs(segs, &picture.image, &[blit], true, 1.0, None, || 1);
                         pictures.push(picture);
                     }
                     if color.is_transparent() {
@@ -2151,19 +2222,19 @@ impl EpaintBackend {
                 }
                 DrawOp::Shader { rect, op } => {
                     if !cur.is_empty() {
-                        segs.push(LocalSeg::Mesh(Arc::new(std::mem::take(&mut cur))));
+                        segs.push(LocalSeg::Mesh(Arc::new(std::mem::take(cur))));
                     }
                     segs.push(LocalSeg::Shader(*rect, Arc::clone(op)));
                 }
                 DrawOp::View3d { rect, view } => {
                     if !cur.is_empty() {
-                        segs.push(LocalSeg::Mesh(Arc::new(std::mem::take(&mut cur))));
+                        segs.push(LocalSeg::Mesh(Arc::new(std::mem::take(cur))));
                     }
                     segs.push(LocalSeg::View3d(*rect, Arc::clone(view)));
                 }
                 DrawOp::Backdrop { rect, op } => {
                     if !cur.is_empty() {
-                        segs.push(LocalSeg::Mesh(Arc::new(std::mem::take(&mut cur))));
+                        segs.push(LocalSeg::Mesh(Arc::new(std::mem::take(cur))));
                     }
                     let fallback = opaque_backdrop_mesh(&mut self.aa, op);
                     segs.push(LocalSeg::Backdrop(
@@ -2172,18 +2243,24 @@ impl EpaintBackend {
                         Arc::new(fallback),
                     ));
                 }
-                DrawOp::Embed { .. } => warn("Embed surfaces are not drawn by the shape encoder"),
+                DrawOp::Blend { mode, ops, bounds } => {
+                    if !cur.is_empty() {
+                        segs.push(LocalSeg::Mesh(Arc::new(std::mem::take(cur))));
+                    }
+                    segs.push(LocalSeg::Blend(*mode, *bounds, false));
+                    self.encode_ops(ops, segs, pictures, cur, warnings);
+                    if !cur.is_empty() {
+                        segs.push(LocalSeg::Mesh(Arc::new(std::mem::take(cur))));
+                    }
+                    segs.push(LocalSeg::Blend(*mode, *bounds, true));
+                }
+                DrawOp::Embed { .. } => {
+                    warn(
+                        warnings,
+                        "Embed surfaces are not drawn by the shape encoder",
+                    );
+                }
             }
-        }
-        if !cur.is_empty() {
-            segs.push(LocalSeg::Mesh(Arc::new(cur)));
-        }
-        ListEntry {
-            segs: segs.into(),
-            warnings,
-            last_used: self.frame,
-            owner: Arc::downgrade(list),
-            pictures: pictures.into(),
         }
     }
 
@@ -2309,6 +2386,11 @@ impl EpaintBackend {
                     beneath: 0,
                     paint: None,
                 }),
+                LocalSeg::Blend(mode, bounds, end) => WorldSeg::Blend(Arc::new(BlendPaint {
+                    mode: *mode,
+                    end: *end,
+                    rect: erect(to_screen.transform_rect_bbox(*bounds)),
+                })),
             })
             .collect()
     }
@@ -2847,6 +2929,17 @@ impl RenderBackend for EpaintBackend {
                                 callback: Arc::clone(paint) as _,
                             }),
                         ));
+                    }
+                    WorldSeg::Blend(paint) => {
+                        if sink.blends {
+                            sink.shapes.push(ClippedShape::new(
+                                clip,
+                                Shape::Callback(PaintCallback {
+                                    rect: paint.rect,
+                                    callback: Arc::clone(paint) as _,
+                                }),
+                            ));
+                        }
                     }
                     WorldSeg::View3d(seg) => {
                         let Some(ctx) = sink.ctx else {

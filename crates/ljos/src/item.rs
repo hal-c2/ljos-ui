@@ -155,6 +155,9 @@ pub use ljos_quick::{ItemGrabResult, grabbed_image};
 pub use ljos_quick::{ItemPicture, PictureArea, item_picture};
 /// For a module crate whose objects hold states as items do.
 pub use ljos_quick::{attach_stateless, register_state_owner};
+/// How a group of drawing mixes with what lies beneath it
+/// ([`DisplayListBuilder::blend`]).
+pub use ljos_render::BlendMode;
 pub use ljos_render::{
     Border, Brush, BrushGradient, Decorations, DisplayList, DisplayListBuilder, DrawOp, FillRule,
     GlyphOutlines, GlyphRun, GradientGeometry, GradientStop, LinearGradient, Paint, PathStyle,
