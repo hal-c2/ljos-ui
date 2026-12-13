@@ -491,7 +491,7 @@ Rectangle {\n\
 }\n";
     assert_eq!(
         lowered(source),
-        "import Ljos.Ui\n\
+        "pragma Scripts: JavaScript; import Ljos.Ui\n\
 Rectangle {\n\
     Pinch { id: pinch; devices: PointerDevice.TouchScreen; rotationAxis.enabled: false }\n\
     scale: pinch.activeScale\n\
