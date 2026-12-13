@@ -904,7 +904,7 @@ pub fn draw(
         }
         x += l.advance + lines.tracking;
         look.matrix = m * matrix;
-        letter(l, &look, doc.stroke_over_fill, alpha, glyph, out);
+        letter(l, &look, doc, alpha, glyph, out);
     }
 }
 
@@ -931,7 +931,7 @@ fn rgba(c: [f64; 4], alpha: f64) -> Brush {
 fn letter(
     l: &Letter<'_>,
     look: &Look,
-    stroke_over_fill: bool,
+    doc: &Document,
     alpha: f64,
     draw_glyph: &mut DrawGlyph<'_>,
     out: &mut Vec<Op>,
@@ -968,13 +968,17 @@ fn letter(
         path: path.clone(),
         style: ShapeStyle::Stroke(Arc::new(
             kurbo::Stroke::new(width)
-                .with_join(Join::Miter)
+                .with_join(match doc.line_join {
+                    1 => Join::Miter,
+                    3 => Join::Bevel,
+                    _ => Join::Round,
+                })
                 .with_miter_limit(4.0)
                 .with_caps(Cap::Butt),
         )),
         brush: rgba(c, alpha),
     });
-    let (under, over) = if stroke_over_fill {
+    let (under, over) = if doc.stroke_over_fill {
         (fill, stroke)
     } else {
         (stroke, fill)

@@ -294,6 +294,27 @@ Feature: Text layers are laid out and drawn
     Then the pixel at 11, 40 of the window is "#00ff00"
     And the pixel at 20, 40 of the window is "#ff0000"
 
+  Scenario: A stroke turns its corners round unless the file asks for mitres
+    Given the text file "text-stroke-join.json":
+      """
+      {"v":"5.7.0","fr":10,"ip":0,"op":10,"w":100,"h":100,"fonts":{"list":[{"fName":"Box","fFamily":"Box","fStyle":"Regular","ascent":75}]},"chars":[{"ch":"a","size":100,"style":"Regular","w":60,"fFamily":"Box","data":{"shapes":[{"ty":"gr","it":[{"ty":"sh","ks":{"a":0,"k":{"c":true,"v":[[0,-50],[50,-50],[50,0],[0,0]],"i":[[0,0],[0,0],[0,0],[0,0]],"o":[[0,0],[0,0],[0,0],[0,0]]}}}]}]}}],"layers":[{"ty":5,"ip":0,"op":10,"st":0,"ks":{"p":{"a":0,"k":[20,50]}},"t":{"d":{"k":[{"s":{"t":"a","f":"Box","s":40,"j":0,"tr":0,"lh":24,"ls":0,"sc":[0,1,0],"sw":20},"t":0}]},"a":[],"m":{"a":{"a":0,"k":[0,0]},"g":1},"p":{}}},{"ty":5,"ip":0,"op":10,"st":0,"ks":{"p":{"a":0,"k":[60,50]}},"t":{"d":{"k":[{"s":{"t":"a","f":"Box","s":40,"j":0,"tr":0,"lh":24,"ls":0,"sc":[0,1,0],"sw":20,"lj":1},"t":0}]},"a":[],"m":{"a":{"a":0,"k":[0,0]},"g":1},"p":{}}}]}
+      """
+    And the QML:
+      """qml
+      import QtQuick
+      import Qt.labs.lottieqt
+      Item {
+        width: 100; height: 100
+        LottieAnimation {
+            source: "text-stroke-join.json"
+            autoPlay: false
+        }
+      }
+      """
+    When 100 milliseconds pass
+    Then the pixel at 11, 21 of the window is "#000000"
+    And the pixel at 51, 21 of the window is "#00ff00"
+
   Scenario: An animator moves only the letters its range selects
     Given the text file "text-animator-position.json":
       """
