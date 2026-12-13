@@ -1658,7 +1658,10 @@ if [ -d "$real/wt" ]; then
       export_settings "$(cargo_config "$real/wt")" env 2>/dev/null
       [ -z "${1-}" ] || export "${1?}"
       bash "$ljos_root/mise-tasks/mcp" "$repo" 2>/dev/null
-      bash -c '. "$1/mise-tasks/_lib/env.sh" && printf "%s|%s|%s\n" "${CARGO_BUILD_JOBS-}" "${CARGO_BUILD_RUSTFLAGS-}" "${SEEN-}"' task "$ljos_root" 2>/dev/null
+      # The main checkout's task is the fixture's, not this checkout's: run
+      # from a linked worktree, this checkout's env.sh would export its own
+      # main checkout's settings, which the fixture does not control.
+      (cd "$repo" && bash -c '. mise-tasks/_lib/env.sh && printf "%s|%s|%s\n" "${CARGO_BUILD_JOBS-}" "${CARGO_BUILD_RUSTFLAGS-}" "${SEEN-}"' task) 2>/dev/null
     )
   }
   out="$(from_worktree | tr '\n' '#')"
