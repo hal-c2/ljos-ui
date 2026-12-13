@@ -214,7 +214,9 @@ pub fn characters(text: &str, caps: u8) -> Vec<String> {
 
 /// Measures from fonts every character the text layers of `comp` show
 /// that its glyph table lacks. Fonts the file carries in `data:` URLs are
-/// registered with `engine` first.
+/// registered in a scope of `engine` ([`TextEngine::scoped`]) that lasts
+/// only while they are measured: what the composition keeps is outlines,
+/// and no other file naming the same family finds this one's fonts.
 pub fn resolve(comp: &mut Composition, engine: &mut TextEngine) {
     let mut wanted = Vec::new();
     texts(&comp.layers, &mut wanted);
@@ -238,14 +240,21 @@ pub fn resolve(comp: &mut Composition, engine: &mut TextEngine) {
     }
     // Families a file's own font files give, by font name.
     let mut families: HashMap<String, String> = HashMap::new();
+    let mut scope: Option<TextEngine> = None;
     for font in &glyphs.fonts {
         if let Some(bytes) = font.source.as_deref().and_then(data_url)
-            && let Ok(names) = engine.register_font(bytes)
+            && let Ok(names) = scope
+                .get_or_insert_with(|| engine.scoped())
+                .register_font(bytes)
             && let Some(first) = names.into_iter().next()
         {
             families.insert(font.name.clone(), first);
         }
     }
+    let engine = match &mut scope {
+        Some(scope) => scope,
+        None => engine,
+    };
     let mut outlines = GlyphOutlines::new();
     for (name, text, caps) in wanted {
         let Some(font) = glyphs.font(name).cloned() else {
@@ -382,6 +391,84 @@ mod tests {
             Some(&b"Hello"[..])
         );
         assert_eq!(data_url("https://fonts.example/x.ttf"), None);
+    }
+
+    fn base64_of(bytes: &[u8]) -> String {
+        const A: &[u8] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+        let mut out = String::new();
+        for chunk in bytes.chunks(3) {
+            let n = chunk
+                .iter()
+                .enumerate()
+                .fold(0u32, |n, (i, b)| n | u32::from(*b) << (16 - 8 * i));
+            for k in 0..=chunk.len() {
+                out.push(A[(n >> (18 - 6 * k) & 63) as usize] as char);
+            }
+        }
+        out
+    }
+
+    /// A file with no glyphs of its own whose one text layer shows U+F8F0
+    /// in font family "Ljos Symbols Test", which `embedded` carries as a
+    /// `data:` URL. That font has the character at 600 units of 1000.
+    fn symbols_file(embedded: bool) -> Composition {
+        let path = if embedded {
+            let bytes = include_bytes!("../../../features/text/fonts/LjosSymbolsTest-Regular.ttf");
+            format!(r#","fPath":"data:font/ttf;base64,{}""#, base64_of(bytes))
+        } else {
+            String::new()
+        };
+        let json = format!(
+            r#"{{"fr":10,"ip":0,"op":10,"w":100,"h":100,
+            "fonts":{{"list":[{{"fName":"S","fFamily":"Ljos Symbols Test",
+                "fStyle":"Regular","ascent":75{path}}}]}},
+            "layers":[{{"ty":5,"ip":0,"op":10,"st":0,"ks":{{}},
+                "t":{{"d":{{"k":[{{"t":0,"s":{{"t":"\uf8f0","f":"S","s":100}}}}]}},
+                "a":[],"m":{{"g":1,"a":{{"k":[0,0]}}}},"p":{{}}}}}}]}}"#
+        );
+        crate::model::parse(json.as_bytes()).unwrap()
+    }
+
+    fn advance_of(comp: &Composition) -> f64 {
+        comp.text.faces[0].glyphs["\u{f8f0}"].advance
+    }
+
+    /// Whether `comp` measured U+F8F0 with the test font's 600 units:
+    /// the engine places advances on a 1/64 pixel grid, so within that.
+    fn has_the_test_fonts_advance(comp: &Composition) -> bool {
+        (advance_of(comp) - 60.0).abs() < 1.0 / 32.0
+    }
+
+    #[test]
+    fn a_files_own_font_draws_its_text_and_no_other_files() {
+        let mut engine = TextEngine::new();
+        let mut own = symbols_file(true);
+        resolve(&mut own, &mut engine);
+        assert!(has_the_test_fonts_advance(&own), "{}", advance_of(&own));
+        // The font went with the measuring: the engine never had it.
+        assert!(!engine.has_family("Ljos Symbols Test"));
+        // A later file naming the family without carrying it falls back,
+        // as it would had the first never been read.
+        let mut other = symbols_file(false);
+        resolve(&mut other, &mut engine);
+        let mut alone = symbols_file(false);
+        resolve(&mut alone, &mut TextEngine::new());
+        assert_eq!(advance_of(&other), advance_of(&alone));
+        assert!(
+            !has_the_test_fonts_advance(&other),
+            "{}",
+            advance_of(&other)
+        );
+    }
+
+    #[test]
+    fn the_bundled_engine_gives_a_file_the_same_glyphs_whatever_came_before() {
+        let mut first = symbols_file(false);
+        resolve_bundled(&mut first);
+        resolve_bundled(&mut symbols_file(true));
+        let mut after = symbols_file(false);
+        resolve_bundled(&mut after);
+        assert_eq!(advance_of(&first), advance_of(&after));
     }
 
     #[test]

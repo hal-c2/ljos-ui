@@ -69,6 +69,21 @@ impl Coverage {
         }
     }
 
+    /// What a scoped engine starts from ([`crate::TextEngine::scoped`]): what
+    /// was found, in the fonts both have, and the families added to the
+    /// fallbacks its copy of the collection carries, so that a font
+    /// registered in the scope takes them out of its copy as here.
+    pub(crate) fn scoped(&self) -> Self {
+        Self {
+            found: self.found.clone(),
+            index: None,
+            added: self.added.clone(),
+            indexes: 0,
+            own: self.own.clone(),
+            system: self.system,
+        }
+    }
+
     /// `family` is one of the fonts the engine holds itself.
     pub(crate) fn hold(&mut self, family: FamilyId) {
         if !self.own.contains(&family) {

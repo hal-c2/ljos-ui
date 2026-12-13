@@ -2694,12 +2694,9 @@ impl TextEngine {
         } else {
             fonts::font_context(false)
         };
-        let generation = next_generation();
-        let mut engine = Self {
+        let mut engine = Self::with_fonts(
             fcx,
-            lcx: LayoutContext::new(),
-            direct: Direct::new(),
-            families: Families {
+            Families {
                 system,
                 default_family: None,
                 substitutes: RefCell::default(),
@@ -2709,6 +2706,46 @@ impl TextEngine {
                 one_style: true,
                 coverage: RefCell::new(coverage::Coverage::new(system)),
             },
+        );
+        engine.hold([fonts::BUNDLED_FAMILY, fonts::SYMBOLS_FAMILY].into_iter());
+        if system {
+            engine.warm_fallback();
+        }
+        engine
+    }
+
+    /// An engine with every font this one has (the system's, the bundled
+    /// ones and those registered so far) and its default family, whose own
+    /// registrations stay with it: a font registered here is not seen by
+    /// this engine, and dropping the scope lets it go. For fonts one
+    /// document carries, which no other document may take for its own.
+    /// Its caches start empty.
+    pub fn scoped(&self) -> Self {
+        let f = &self.families;
+        let mut engine = Self::with_fonts(
+            self.fcx.clone(),
+            Families {
+                system: f.system,
+                default_family: f.default_family.clone(),
+                substitutes: f.substitutes.clone(),
+                first_fonts: RefCell::default(),
+                pinned: Cell::new(0),
+                pin: f.pin,
+                one_style: f.one_style,
+                coverage: RefCell::new(f.coverage.borrow().scoped()),
+            },
+        );
+        engine.keep_frames = self.keep_frames;
+        engine
+    }
+
+    fn with_fonts(fcx: FontContext, families: Families) -> Self {
+        let generation = next_generation();
+        Self {
+            fcx,
+            lcx: LayoutContext::new(),
+            direct: Direct::new(),
+            families,
             shapes: FrameCache::new(MAX_SHAPES),
             layouts: FrameCache::new(MAX_LAYOUTS),
             paragraphs: FrameCache::new(MAX_PARAGRAPHS),
@@ -2719,12 +2756,7 @@ impl TextEngine {
             made: generation,
             stats: CacheStats::default(),
             timed: None,
-        };
-        engine.hold([fonts::BUNDLED_FAMILY, fonts::SYMBOLS_FAMILY].into_iter());
-        if system {
-            engine.warm_fallback();
         }
-        engine
     }
 
     /// Looks up, here, the font a character the default family lacks falls
@@ -3867,6 +3899,44 @@ fn reported_width(width: f32, limit: Option<f64>) -> f64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    const SYMBOLS_TEST: &[u8] =
+        include_bytes!("../../../features/text/fonts/LjosSymbolsTest-Regular.ttf");
+
+    #[test]
+    fn a_scoped_engine_keeps_its_fonts_to_itself_and_lets_them_go() {
+        let mut parent = TextEngine::new();
+        let alternate =
+            include_bytes!("../../../features/text/fonts/LjosAlternateTest-Regular.ttf");
+        parent.register_font(alternate.to_vec()).unwrap();
+        let mut scope = parent.scoped();
+        // It has the parent's fonts, the bundled ones and those registered.
+        assert!(scope.has_family(fonts::BUNDLED_FAMILY));
+        assert!(scope.has_family("Ljos Alternate Test"));
+        assert_ne!(scope.generation(), parent.generation());
+        assert_eq!(
+            scope.register_font(SYMBOLS_TEST.to_vec()).unwrap(),
+            ["Ljos Symbols Test"]
+        );
+        assert!(scope.has_family("Ljos Symbols Test"));
+        assert!(!parent.has_family("Ljos Symbols Test"));
+        // The font's bytes live as long as the scope.
+        let id = scope.fcx.collection.family_id("Ljos Symbols Test").unwrap();
+        let family = scope.fcx.collection.family(id).unwrap();
+        let parley::fontique::SourceKind::Memory(blob) = &family.fonts()[0].source().kind else {
+            panic!("a registered font is held in memory");
+        };
+        let bytes = blob.downgrade();
+        drop(family);
+        assert!(bytes.upgrade().is_some());
+        drop(scope);
+        assert!(
+            bytes.upgrade().is_none(),
+            "dropping the scope drops its fonts"
+        );
+        assert!(!parent.has_family("Ljos Symbols Test"));
+        assert!(parent.has_family("Ljos Alternate Test"));
+    }
 
     #[test]
     fn text_on_macos_takes_the_optical_size_of_its_size() {
