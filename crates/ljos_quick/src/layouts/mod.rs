@@ -1136,10 +1136,21 @@ fn measure(e: &Engine, obj: ObjectId, kind: Kind) -> Result<bool, EngineError> {
         }
     }
 
+    // Qt 6.11: a GridLayout's row is as tall as its children's hints rounded
+    // up to a whole pixel (a child 20.4 tall keeps 20.4, the next row starts
+    // at 21), so a row after shares that meet at whole pixels never overlaps
+    // the one above. Ljós's own boxes and grids never round a size the
+    // author gives.
+    let whole_hints = kind == Kind::Grid;
     let boxed = |c: &Cell, axis: usize| {
         let m = c.margins[axis] + c.margins[axis + 2];
         let h = c.hint[axis];
-        (h.min + m, h.pref + m, h.max + m)
+        let (min, pref, max) = (h.min + m, h.pref + m, h.max + m);
+        if whole_hints {
+            (min.ceil(), pref.ceil(), max.ceil())
+        } else {
+            (min, pref, max)
+        }
     };
     let (plan_tracks, hints) = if kind == Kind::Stack {
         // As large as its largest page wants, and as large as it gets.
