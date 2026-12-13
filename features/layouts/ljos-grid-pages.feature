@@ -537,6 +537,48 @@ Feature: GridLayout lowers to Grid, and StackLayout to Pages
         }
         """
 
+    # `spread: true` on the lowered Grid would bind the layout's own `spread` property, not the
+    # Grid's, so the room would not be shared: the file is kept as written.
+    @ljos-only @headless
+    Scenario: A GridLayout that declares its own spread keeps the file
+      Given the file "Main.qml":
+        """qml
+        import QtQuick
+        import QtQuick.Layouts
+        Item {
+          width: 300; height: 120
+          GridLayout {
+            property bool spread
+            anchors.fill: parent
+            columns: 2
+            Rectangle { width: 40; height: 10 }
+            Rectangle { width: 20; height: 20 }
+          }
+        }
+        """
+      When the author runs "ljos migrate ."
+      Then the command prints:
+        """
+        kept ./Main.qml:6:5: the layout declares a `spread` of its own, and Ljós's `Grid` would read it as its `spread`
+        1 files, 0 lowered, 1 kept
+        """
+      When the author runs "ljos migrate . --write"
+      Then the file "Main.qml" is:
+        """qml
+        import QtQuick
+        import QtQuick.Layouts
+        Item {
+          width: 300; height: 120
+          GridLayout {
+            property bool spread
+            anchors.fill: parent
+            columns: 2
+            Rectangle { width: 40; height: 10 }
+            Rectangle { width: 20; height: 20 }
+          }
+        }
+        """
+
     @ljos-only @headless
     Scenario: A StackLayout whose attached properties a child reads is kept
       Given the file "Main.qml":
