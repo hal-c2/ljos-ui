@@ -63,7 +63,25 @@ pub struct Layer {
     pub transform: Transform,
     /// Drawn only through the layer above it (a track matte), or hidden.
     pub hidden: bool,
+    /// The layer's effects (`ef`), applied in their order.
+    pub effects: Vec<Effect>,
 }
+
+/// One of a layer's effects: its type and its controls, in their order,
+/// as the format identifies them, by position.
+#[derive(Debug)]
+pub struct Effect {
+    /// The effect's `ty`: 20 Tint, 21 Fill, 23 Tritone, 25 Drop Shadow,
+    /// 29 Gaussian Blur, and others this crate does not draw.
+    pub kind: i64,
+    /// Whether it is switched on (`en`).
+    pub enabled: bool,
+    /// Each control's value (`ef[i].v`), a number or a colour.
+    pub controls: Vec<Prop>,
+}
+
+/// The effect types drawn (see [`Effect::kind`]).
+pub const DRAWN_EFFECTS: [i64; 5] = [20, 21, 23, 25, 29];
 
 #[derive(Debug)]
 pub enum LayerKind {
@@ -366,7 +384,45 @@ fn layer(o: &Map<String, Value>, warnings: &mut Vec<String>) -> Layer {
             .unwrap_or_default(),
         // A matte source is drawn only through the layer it masks.
         hidden: flag(o, "hd") || flag(o, "td"),
+        effects: effects(o.get("ef"), warnings),
     }
+}
+
+fn effects(list: Option<&Value>, warnings: &mut Vec<String>) -> Vec<Effect> {
+    let Some(list) = list.and_then(Value::as_array) else {
+        return Vec::new();
+    };
+    let mut out = Vec::new();
+    for o in list.iter().filter_map(Value::as_object) {
+        let kind = o.get("ty").and_then(Value::as_i64).unwrap_or(-1);
+        // `en` is left out by some exporters: an effect is on unless it
+        // says it is off.
+        let enabled = o.get("en").is_none_or(|_| flag(o, "en"));
+        if !DRAWN_EFFECTS.contains(&kind) {
+            // Expression controls (5) hold values for expressions and
+            // draw nothing themselves.
+            if enabled && kind != 5 {
+                let name = o.get("nm").and_then(Value::as_str).unwrap_or("?");
+                warnings.push(format!("effect {kind} ({name}) is not drawn"));
+            }
+            continue;
+        }
+        let controls = o
+            .get("ef")
+            .and_then(Value::as_array)
+            .map(|c| {
+                c.iter()
+                    .map(|c| c.get("v").map(prop).unwrap_or_default())
+                    .collect()
+            })
+            .unwrap_or_default();
+        out.push(Effect {
+            kind,
+            enabled,
+            controls,
+        });
+    }
+    out
 }
 
 fn hex_color(s: &str) -> Option<[f64; 4]> {
