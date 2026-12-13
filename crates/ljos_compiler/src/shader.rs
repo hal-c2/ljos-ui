@@ -28,12 +28,15 @@ pub(crate) fn files(key: &str, source: &str) -> Vec<(String, String)> {
 
 fn file(shader: &str, reflected: &Reflected) -> String {
     let mut lines = vec![
+        "import Ljos.Core".to_string(),
         "import Ljos.Ui".to_string(),
         String::new(),
         "ShaderItem {".to_string(),
         // The file's own directory is the shader's key, so the shader is
-        // one up from it.
-        format!("    shader: \"../{shader}\""),
+        // one up from it. `url` takes it from this file: a plain string
+        // would be read from the file using the type, as a URL written on
+        // a component's root is, and look a folder too high.
+        format!("    shader: url(\"../{shader}\")"),
     ];
     for uniform in &reflected.uniforms {
         lines.push(format!(
@@ -72,7 +75,7 @@ mod tests {
         assert_eq!(key, "effects/ripple.wgsl/Shader");
         assert_eq!(
             text,
-            "import Ljos.Ui\n\nShaderItem {\n    shader: \"../ripple.wgsl\"\n    \
+            "import Ljos.Core\nimport Ljos.Ui\n\nShaderItem {\n    shader: url(\"../ripple.wgsl\")\n    \
              property real time\n    property color tintColor\n    \
              property Item source\n}\n"
         );
@@ -85,7 +88,7 @@ mod tests {
             made,
             vec![(
                 "broken.frag/Shader".to_string(),
-                "import Ljos.Ui\n\nShaderItem {\n    shader: \"../broken.frag\"\n}\n".to_string()
+                "import Ljos.Core\nimport Ljos.Ui\n\nShaderItem {\n    shader: url(\"../broken.frag\")\n}\n".to_string()
             )]
         );
     }
