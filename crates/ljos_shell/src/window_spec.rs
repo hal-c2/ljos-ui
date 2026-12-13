@@ -19,12 +19,20 @@ const NO_FOCUS: u32 = 0x0020_0000;
 const EXPANDED_CLIENT_AREA: u32 = 0x0040_0000;
 /// `Qt.NoTitleBarBackgroundHint`.
 const NO_TITLE_BAR_BACKGROUND: u32 = 0x0080_0000;
+/// `Qt.WindowTitleHint`.
+const TITLE: u32 = 0x0000_1000;
+/// `Qt.CustomizeWindowHint`: the hints that follow it say what of the
+/// title bar shows, instead of the platform's defaults.
+const CUSTOMIZE: u32 = 0x0200_0000;
 
 /// What of the title bar the window's content covers.
 pub(crate) fn client_area(flags: u32) -> ClientArea {
     ClientArea {
         expanded: flags & EXPANDED_CLIENT_AREA != 0,
         title_bar_background: flags & NO_TITLE_BAR_BACKGROUND == 0,
+        // Customized with no title hint: the title goes and the buttons
+        // stay, which only the title bar's own hints can say (#1285).
+        title: flags & CUSTOMIZE == 0 || flags & TITLE != 0,
     }
 }
 
@@ -528,6 +536,7 @@ mod tests {
         let asked = ClientArea {
             expanded: true,
             title_bar_background: false,
+            title: true,
         };
         let a = attributes(&s, desktop());
         assert!(a.decorations);
@@ -535,6 +544,33 @@ mod tests {
         assert_eq!(
             changes(&spec(), &s, desktop()),
             vec![WindowChange::ClientArea(asked)]
+        );
+    }
+
+    /// `Qt.CustomizeWindowHint` with no `Qt.WindowTitleHint` hides the
+    /// title alone; with it, or with no customizing at all, the title
+    /// shows (#1285).
+    #[test]
+    fn a_customized_title_bar_without_its_title_hint_hides_the_title() {
+        let mut s = spec();
+        s.flags = 1 | 0x0040_0000 | 0x0200_0000;
+        let a = attributes(&s, desktop());
+        assert!(a.decorations);
+        assert!(a.client_area.expanded && !a.client_area.title);
+        let untitled = a.client_area;
+        assert_eq!(
+            changes(&spec(), &s, desktop()),
+            vec![WindowChange::ClientArea(untitled)]
+        );
+        let mut titled = s.clone();
+        titled.flags |= 0x0000_1000;
+        assert!(attributes(&titled, desktop()).client_area.title);
+        assert_eq!(
+            changes(&s, &titled, desktop()),
+            vec![WindowChange::ClientArea(ClientArea {
+                title: true,
+                ..untitled
+            })]
         );
     }
 

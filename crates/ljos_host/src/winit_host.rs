@@ -1492,13 +1492,13 @@ fn insets_to_tell<K: Ord + std::hash::Hash + Clone>(
 /// A decorated window whose client area is expanded keeps its title bar
 /// and buttons over the content, as Qt's does with
 /// `NSWindowStyleMaskFullSizeContentView`; without its background the bar
-/// is transparent (#731).
+/// is transparent (#731). Without its title it keeps its buttons (#1285).
 #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 fn title_bar(decorated: bool, area: ClientArea) -> TitleBar {
     let hidden = !decorated;
     TitleBar {
         transparent: hidden || !area.title_bar_background,
-        title_hidden: hidden,
+        title_hidden: hidden || !area.title,
         buttons_hidden: hidden,
         content_under_it: hidden || area.expanded,
     }
@@ -1686,6 +1686,7 @@ mod tests {
         let expanded = ClientArea {
             expanded: true,
             title_bar_background: true,
+            title: true,
         };
         let t = title_bar(true, expanded);
         assert!(t.content_under_it && !t.transparent);
@@ -1699,6 +1700,29 @@ mod tests {
         );
         assert!(bare.content_under_it && bare.transparent);
         assert!(!bare.title_hidden && !bare.buttons_hidden);
+    }
+
+    /// A window that draws its own chrome under an expanded client area
+    /// can hide its title alone: the buttons and the content under the
+    /// bar stay (#1285).
+    #[test]
+    fn a_title_bar_without_its_title_keeps_its_buttons() {
+        let untitled = ClientArea {
+            expanded: true,
+            title_bar_background: false,
+            title: false,
+        };
+        let t = title_bar(true, untitled);
+        assert!(t.title_hidden && !t.buttons_hidden);
+        assert!(t.content_under_it && t.transparent);
+        let plain = title_bar(
+            true,
+            ClientArea {
+                title: false,
+                ..ClientArea::default()
+            },
+        );
+        assert!(plain.title_hidden && !plain.buttons_hidden && !plain.content_under_it);
     }
 
     /// Only windows whose title bar may have changed are measured, a window
