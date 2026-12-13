@@ -420,7 +420,10 @@ pub(crate) fn read_types(
 
 /// Makes the dump's types the Engine has none of, and says which they are:
 /// what such a run shows of them is not what the application does.
-fn stand_in(engine: &Engine, types: Option<&(TypeDump, String)>) -> Result<(), SetupError> {
+pub(crate) fn stand_in(
+    engine: &Engine,
+    types: Option<&(TypeDump, String)>,
+) -> Result<(), SetupError> {
     let Some((dump, label)) = types else {
         return Ok(());
     };

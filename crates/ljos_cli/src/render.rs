@@ -626,6 +626,16 @@ fn load_project<O: TypeOracle<Type = EngineType>>(
         out.files += 1;
         out.entry_seen |= r.key == entry;
         out.keys.insert(r.key.clone());
+        // A file of the import path is not below the project's base: its
+        // own URL, so that what it resolves (`Qt.resolvedUrl`, an image,
+        // a script it imports) is found beside it.
+        if let Some(path) = r.path.as_deref()
+            && !path.starts_with(dir)
+        {
+            let path = path.canonicalize().unwrap_or_else(|_| path.to_owned());
+            out.source
+                .insert_url(r.key.clone(), ljos_engine::file_url(&path));
+        }
         match r.usable() {
             Ok(_) => {}
             Err(why) => {
@@ -1318,5 +1328,41 @@ mod tests {
         let (result, notes, _) = render(dir.path(), "Main.qml");
         result.unwrap();
         assert_eq!(notes.said, vec![("twice".to_owned(), 2)]);
+    }
+
+    #[test]
+    fn a_file_of_the_import_path_has_its_own_url() {
+        let dir = project(&[
+            (
+                "app/Main.qml",
+                "import QtQuick\nimport Parts\nItem { Badge {} }\n",
+            ),
+            ("shared/Parts/qmldir", "module Parts\nBadge 1.0 Badge.qml\n"),
+            ("shared/Parts/Badge.qml", "import QtQuick\nItem {}\n"),
+        ]);
+        let app = dir.path().join("app").canonicalize().unwrap();
+        let shared = dir.path().join("shared");
+        let source = load_with(
+            &app,
+            std::slice::from_ref(&shared),
+            &["Main".to_owned()],
+            EngineOracle::table_only(),
+        )
+        .expect("the project loads");
+        let badge = source
+            .keys()
+            .find(|key| key.ends_with("Badge"))
+            .expect("the import path's file is compiled")
+            .to_owned();
+        let at = shared.join("Parts/Badge.qml").canonicalize().unwrap();
+        assert_eq!(
+            source.url_of(&badge, ljos_ir::Dialect::Qml),
+            ljos_engine::file_url(&at)
+        );
+        // The project's own files stay under its base.
+        assert_eq!(
+            source.url_of("Main", ljos_ir::Dialect::Qml),
+            ljos_engine::file_url(&app.join("Main.qml"))
+        );
     }
 }

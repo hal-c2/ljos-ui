@@ -2253,6 +2253,43 @@ Item {
     assert!(report.findings[0].message.contains('\u{1b}'));
 }
 
+/// A host that makes scenes one after another in one engine gives the
+/// count of faults from before each: what an earlier scene threw is not
+/// this one's, and is not counted as more faults than the engine keeps.
+#[test]
+fn a_fault_filed_before_the_scene_is_not_the_scene_s() {
+    use ljos_runtime::{Clock, VirtualClock};
+    use std::{rc::Rc, sync::Arc};
+    let e = engine();
+    let clock = Arc::new(VirtualClock::new());
+    e.set_clock(Rc::new(Arc::clone(&clock)));
+    crate::watch(&e);
+    let thrower = "import QtQuick
+Item {
+    width: 200; height: 100
+    Component.onCompleted: { throw new Error(\"earlier\") }
+}
+";
+    let mut earlier = mount(&e, thrower);
+    let only = Options::desktop().only(&["health-fault"]).unwrap();
+    let options = Options {
+        clock: (*clock).clone().into(),
+        ..only.clone()
+    };
+    let report = audit(&e, &mut earlier, clock.now(), &options);
+    assert_eq!(report.codes(), ["health-fault"], "\n{report}");
+    drop(earlier);
+    let after = e.faults_reported();
+    let mut later = mount(&e, &page(""));
+    let options = Options {
+        clock: (*clock).clone().into(),
+        faults_after: after,
+        ..only
+    };
+    let report = audit(&e, &mut later, clock.now(), &options);
+    assert!(report.codes().is_empty(), "\n{report}");
+}
+
 /// Of the Loaders one place makes, those inside the audited item are
 /// reported, whichever comes first.
 #[test]

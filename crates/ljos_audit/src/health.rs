@@ -305,8 +305,9 @@ fn fault_place(r: &FaultReport) -> Option<String> {
 /// `health-fault`: one finding a kind of fault and place, saying how
 /// often it came.
 fn faults(cx: &mut Cx) {
-    let all = cx.engine.faults();
-    let filed = cx.engine.faults_reported();
+    let after = cx.options.faults_after;
+    let all = cx.engine.faults().into_iter().filter(|r| r.seq > after);
+    let filed = cx.engine.faults_reported().saturating_sub(after);
     let mut seen: Vec<(&'static str, Option<String>, usize, FaultReport)> = Vec::new();
     for r in all {
         let kind = fault_kind(&r.fault);
