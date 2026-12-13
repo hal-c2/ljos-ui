@@ -4,7 +4,9 @@
 //! Everything is an atomic, written by whichever side does the thing it
 //! counts, so an observer on any thread reads a worker without asking it
 //! and without stopping it. The counts are each exact; read together they
-//! are a moment's, not one instant's.
+//! are a moment's, not one instant's, but read in the order
+//! [`Shared::counts`] reads them they still add up: what shows taken or
+//! waiting was sent (#1316).
 //!
 //! What only an observer reads (refusals, wakes, faults, the heap) moves
 //! only while one is attached ([`ljos_runtime::observe::is_enabled`]), as
@@ -63,7 +65,13 @@ pub(crate) struct Shared {
     /// has caught up: one warning a spell, however many are refused in it.
     pub(crate) full_spell: AtomicBool,
 
+    /// Messages counted on their way into the inbox, refused ones too:
+    /// it only grows, so a reader that loads it last never finds less sent
+    /// than it found taken or waiting. What was sent is this less
+    /// `unsent` ([`Shared::counts`]).
     pub(crate) sent: AtomicU64,
+    /// Of `sent`, the messages the inbox refused after all.
+    pub(crate) unsent: AtomicU64,
     pub(crate) refused: AtomicU64,
     pub(crate) drained: AtomicU64,
     pub(crate) depth: AtomicUsize,
@@ -136,6 +144,7 @@ impl Shared {
             alive: AtomicBool::new(true),
             full_spell: AtomicBool::new(false),
             sent: AtomicU64::new(0),
+            unsent: AtomicU64::new(0),
             refused: AtomicU64::new(0),
             drained: AtomicU64::new(0),
             depth: AtomicUsize::new(0),
@@ -175,8 +184,8 @@ impl Shared {
         // while the worker last rested.
         rested != NEVER
             && self.running.load(Ordering::Acquire) == 0
-            && self.depth.load(Ordering::Acquire) == 0
-            && rested >= self.sent.load(Ordering::Acquire)
+            && self.depth.load(Ordering::SeqCst) == 0
+            && rested >= self.counts().sent
     }
 
     pub(crate) fn stopping(&self) -> bool {
@@ -229,21 +238,50 @@ impl Shared {
 
     /// Counts a message `Worker::put` is about to queue, before the worker
     /// can take it: a rest is never read between the queue and the count.
+    ///
+    /// Both move before the worker can take the message, so it never counts
+    /// `depth` below zero; `sent` first, so that no reader finds a message
+    /// waiting that was not sent ([`Shared::counts`]).
     pub(crate) fn queuing(&self) {
-        // `depth` first: the worker, which counts it down when it takes
-        // the message, never sees it below zero.
-        self.depth.fetch_add(1, Ordering::Relaxed);
-        self.sent.fetch_add(1, Ordering::AcqRel);
+        self.sent.fetch_add(1, Ordering::SeqCst);
+        self.depth.fetch_add(1, Ordering::SeqCst);
     }
 
-    /// Takes back [`Shared::queuing`] for a message the inbox refused.
+    /// Takes back [`Shared::queuing`] for a message the inbox refused:
+    /// out of `depth` first, then counted unsent, the reverse of how it
+    /// came in.
     pub(crate) fn not_queued(&self) {
-        self.sent.fetch_sub(1, Ordering::AcqRel);
-        self.depth.fetch_sub(1, Ordering::Relaxed);
+        self.depth.fetch_sub(1, Ordering::SeqCst);
+        self.unsent.fetch_add(1, Ordering::SeqCst);
     }
 
-    pub(crate) fn bump(counter: &AtomicU64) {
-        counter.fetch_add(1, Ordering::Relaxed);
+    /// Counts a message the worker took out of its inbox: out of `depth`
+    /// first, then drained.
+    pub(crate) fn took(&self) {
+        self.depth.fetch_sub(1, Ordering::SeqCst);
+        self.drained.fetch_add(1, Ordering::SeqCst);
+    }
+
+    /// What was sent, taken and is waiting, read so that they add up
+    /// however the owner and the worker move between the loads (#1316).
+    /// Each count is loaded after every count that moves before it on a
+    /// message's way: `unsent` first (one read early only makes `sent` the
+    /// larger), then `drained`, then `depth`, then `sent`, which the
+    /// others only follow. So whatever shows taken or waiting was counted
+    /// sent by the time `sent` is read: `drained + depth <= sent`.
+    pub(crate) fn counts(&self) -> Counts {
+        let unsent = self.unsent.load(Ordering::SeqCst);
+        seam::reached(1);
+        let drained = self.drained.load(Ordering::SeqCst);
+        seam::reached(2);
+        let depth = self.depth.load(Ordering::SeqCst);
+        seam::reached(3);
+        let sent = self.sent.load(Ordering::SeqCst);
+        Counts {
+            sent: sent.saturating_sub(unsent),
+            drained,
+            depth,
+        }
     }
 
     /// Counts what only an observer reads, while one is attached.
@@ -294,12 +332,17 @@ impl Shared {
 
     pub(crate) fn stats(&self) -> WorkerStats {
         let times = *self.script.lock().unwrap_or_else(PoisonError::into_inner);
+        let Counts {
+            sent,
+            drained,
+            depth,
+        } = self.counts();
         WorkerStats {
             capacity: self.capacity,
-            depth: self.depth.load(Ordering::Relaxed),
-            sent: self.sent.load(Ordering::Relaxed),
+            depth,
+            sent,
             refused: self.refused.load(Ordering::Relaxed),
-            drained: self.drained.load(Ordering::Relaxed),
+            drained,
             wakes: self.wakes.load(Ordering::Relaxed),
             faults: self.faults.load(Ordering::Relaxed),
             heap_bytes: self.heap_bytes.load(Ordering::Relaxed),
@@ -324,7 +367,11 @@ impl MailboxProbe for Shared {
         if !self.alive.load(Ordering::Acquire) {
             return None;
         }
-        let depth = self.depth.load(Ordering::Relaxed);
+        let Counts {
+            sent,
+            drained,
+            depth,
+        } = self.counts();
         Some(MailboxSample {
             name: Cow::Owned(self.mailbox.clone()),
             kind: MailboxKind::Inbox,
@@ -334,12 +381,12 @@ impl MailboxProbe for Shared {
             // The queue keeps no time a message was put in it, and stamping
             // each one would cost every send a clock read.
             oldest: None,
-            sent: self.sent.load(Ordering::Relaxed),
+            sent,
             refused: self.refused.load(Ordering::Relaxed),
             // A worker's inbox neither replaces nor evicts: it refuses.
             replaced: 0,
             evicted: 0,
-            drained: self.drained.load(Ordering::Relaxed),
+            drained,
             // The owner is its one sender, until it retires the worker.
             senders: usize::from(!self.retired.load(Ordering::Acquire)),
             // The owner is the UI thread, which never waits for room.
@@ -353,6 +400,53 @@ impl MailboxProbe for Shared {
             peek: vec!["message"; depth.min(peek)],
         })
     }
+}
+
+/// [`Shared::counts`]: what was sent, taken and is waiting, adding up.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Counts {
+    pub(crate) sent: u64,
+    pub(crate) drained: u64,
+    pub(crate) depth: usize,
+}
+
+/// Between two of a sample's loads: what the owner or the worker can do
+/// there a test does there instead, so a sample that adds up only when
+/// nothing moves between its loads shows up in one run (#1316). Nothing
+/// outside tests.
+mod seam {
+    #[cfg(test)]
+    type At = Option<(u8, Box<dyn FnOnce()>)>;
+
+    #[cfg(test)]
+    thread_local! {
+        static AT: std::cell::RefCell<At> = const { std::cell::RefCell::new(None) };
+    }
+
+    /// Runs `then` once, the next time this thread reaches `point`.
+    #[cfg(test)]
+    pub(super) fn at(point: u8, then: impl FnOnce() + 'static) {
+        AT.with(|at| *at.borrow_mut() = Some((point, Box::new(then))));
+    }
+
+    #[cfg(test)]
+    pub(super) fn reached(point: u8) {
+        let then = AT.with(|at| {
+            let mut at = at.borrow_mut();
+            if at.as_ref().is_some_and(|(p, _)| *p == point) {
+                at.take()
+            } else {
+                None
+            }
+        });
+        if let Some((_, then)) = then {
+            then();
+        }
+    }
+
+    #[cfg(not(test))]
+    #[inline(always)]
+    pub(super) fn reached(_point: u8) {}
 }
 
 /// A worker's counters at one moment, as an observer lists them (Erlang's
@@ -492,8 +586,7 @@ mod tests {
         let shared = rested_worker();
         shared.queuing();
         // The worker takes it at once and has not set it running yet.
-        shared.depth.fetch_sub(1, Ordering::Relaxed);
-        Shared::bump(&shared.drained);
+        shared.took();
         assert!(!shared.at_rest());
     }
 
@@ -505,5 +598,44 @@ mod tests {
         assert_eq!(shared.stats().sent, 0);
         assert_eq!(shared.stats().depth, 0);
         assert!(shared.at_rest());
+    }
+
+    fn worker() -> Arc<Shared> {
+        Arc::new(rested_worker())
+    }
+
+    /// What a sample shows taken or waiting was sent (#1316).
+    fn adds_up(s: &MailboxSample) -> bool {
+        s.drained + s.depth as u64 <= s.sent
+    }
+
+    /// A message put and taken between any two of a sample's loads is
+    /// never counted drained but not sent.
+    #[test]
+    fn a_message_taken_while_a_sample_reads_adds_up() {
+        for point in [1, 2, 3] {
+            let shared = worker();
+            let other = Arc::clone(&shared);
+            seam::at(point, move || {
+                other.queuing();
+                other.took();
+            });
+            let s = Arc::clone(&shared).sample(0).unwrap();
+            assert!(adds_up(&s), "at {point}: {s:?}");
+        }
+    }
+
+    /// A message refused between any two of a sample's loads is never
+    /// counted waiting but not sent.
+    #[test]
+    fn a_message_refused_while_a_sample_reads_adds_up() {
+        for point in [1, 2, 3] {
+            let shared = worker();
+            shared.queuing();
+            let other = Arc::clone(&shared);
+            seam::at(point, move || other.not_queued());
+            let s = Arc::clone(&shared).sample(0).unwrap();
+            assert!(adds_up(&s), "at {point}: {s:?}");
+        }
     }
 }

@@ -502,8 +502,7 @@ impl Serve {
                         }
                     }
                 };
-                self.shared.depth.fetch_sub(1, Ordering::Relaxed);
-                Shared::bump(&self.shared.drained);
+                self.shared.took();
                 if self.shared.stopping() {
                     break;
                 }
