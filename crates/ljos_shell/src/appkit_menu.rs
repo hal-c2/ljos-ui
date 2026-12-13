@@ -16,16 +16,31 @@
 //! shell's loop and the Engine are not to be entered. A key equivalent is
 //! taken by the menu before the window hears the key, so an action's
 //! `Shortcut` does not also fire.
+//!
+//! An item whose `SystemMenu.role` names one of the system's items sends
+//! AppKit's selector for it (`cut:`, `toggleFullScreen:`, …) to no target,
+//! so it goes down the responder chain: a native view that has the
+//! keyboard, the key window, the application. The edits' selectors are
+//! given to the application as well, last in the chain, where an item no
+//! one did is chosen as any other is (`system_menu::choose`).
 
+use std::cell::RefCell;
+use std::ffi::CString;
+
+use ljos_platform::raw_window_handle::RawWindowHandle;
 use ljos_platform::{
-    KeyEquivalent, MenuBarService, Post, SystemBar, SystemEntry, SystemItem, SystemMenu,
+    KeyEquivalent, MenuBarService, NativeWindow, Platform, Post, StandardAction, SystemBar,
+    SystemEntry, SystemItem, SystemMenu,
 };
+use objc2::encode::Encode;
 use objc2::rc::Retained;
-use objc2::runtime::{AnyObject, NSObject, Sel};
-use objc2::{DefinedClass, MainThreadMarker, MainThreadOnly, define_class, msg_send, sel};
+use objc2::runtime::{AnyClass, AnyObject, Imp, NSObject, Sel};
+use objc2::{
+    ClassType, DefinedClass, MainThreadMarker, MainThreadOnly, define_class, msg_send, sel,
+};
 use objc2_app_kit::{
     NSApplication, NSControlStateValueOff, NSControlStateValueOn, NSEventModifierFlags, NSMenu,
-    NSMenuItem, NSWindow,
+    NSMenuItem, NSView, NSWindow,
 };
 use objc2_foundation::{
     NSDictionary, NSInteger, NSNumber, NSObjectProtocol, NSProcessInfo, NSString, NSUserDefaults,
@@ -59,6 +74,128 @@ define_class!(
     }
 );
 
+/// AppKit's selector for one of the system's items, as its own menus send
+/// it.
+fn selector(action: StandardAction) -> Sel {
+    match action {
+        StandardAction::Cut => sel!(cut:),
+        StandardAction::Copy => sel!(copy:),
+        StandardAction::Paste => sel!(paste:),
+        StandardAction::SelectAll => sel!(selectAll:),
+        StandardAction::Undo => sel!(undo:),
+        StandardAction::Redo => sel!(redo:),
+        StandardAction::FullScreen => sel!(toggleFullScreen:),
+        StandardAction::Minimize => sel!(performMiniaturize:),
+        StandardAction::Zoom => sel!(performZoom:),
+        StandardAction::BringAllToFront => sel!(arrangeInFront:),
+    }
+}
+
+/// The edits' selectors: AppKit's window and application do the others.
+const EDITS: [StandardAction; 6] = [
+    StandardAction::Cut,
+    StandardAction::Copy,
+    StandardAction::Paste,
+    StandardAction::SelectAll,
+    StandardAction::Undo,
+    StandardAction::Redo,
+];
+
+thread_local! {
+    /// Where an edit no responder did goes: the menu bar's inbox.
+    static UNDONE: RefCell<Option<Post>> = const { RefCell::new(None) };
+}
+
+/// Gives the application's class the edits' selectors, so that an edit
+/// that went down the whole responder chain undone comes back as the
+/// item chosen. A class that has one of its own keeps it.
+fn catch_undone_edits(post: Post) {
+    UNDONE.with_borrow_mut(|undone| *undone = Some(post));
+    // On NSApplication itself, not on the class the shared application
+    // has now: that is a subclass Key-Value Observing makes and drops,
+    // and a method given it is lost with it. A subclass of the
+    // application's own inherits them.
+    add_edits(NSApplication::class(), &EDITS);
+}
+
+/// NSWindow does Undo and Redo itself, with an undo manager Ljós puts
+/// nothing in, so they would stop there: the class of the window the
+/// host opened (winit's own, past any subclass Key-Value Observing put
+/// over it) sends them on as undone. A window of NSWindow itself is left
+/// as it is.
+fn catch_window_undo(native: &dyn NativeWindow) {
+    let view = match native.window_handle().map(|h| h.as_raw()) {
+        Ok(RawWindowHandle::AppKit(h)) => h.ns_view,
+        _ => return,
+    };
+    // SAFETY: the host's handle is to the window's live content view, on
+    // the main thread, AppKit's.
+    let view: &NSView = unsafe { view.cast().as_ref() };
+    let Some(window) = view.window() else {
+        return;
+    };
+    let object: &AnyObject = window.as_ref();
+    let mut class = object.class();
+    while class.name().to_bytes().starts_with(b"NSKVONotifying_") {
+        let Some(sup) = class.superclass() else {
+            return;
+        };
+        class = sup;
+    }
+    if class != NSWindow::class() {
+        add_edits(class, &[StandardAction::Undo, StandardAction::Redo]);
+    }
+}
+
+fn add_edits(class: &AnyClass, actions: &[StandardAction]) {
+    let Ok(types) = CString::new(format!(
+        "{}{}{}{}",
+        objc2::encode::Encoding::Void,
+        <*mut AnyObject>::ENCODING,
+        Sel::ENCODING,
+        <*mut AnyObject>::ENCODING,
+    )) else {
+        return;
+    };
+    for &action in actions {
+        // SAFETY: the function has the selector's signature, an action's
+        // (`-(void)cut:(id)sender`), as `types` says; adding a method is
+        // refused, harmlessly, where the class has it already.
+        unsafe {
+            let imp: Imp = std::mem::transmute::<
+                unsafe extern "C-unwind" fn(*mut AnyObject, Sel, *mut AnyObject),
+                Imp,
+            >(undone_edit);
+            objc2::ffi::class_addMethod(
+                std::ptr::from_ref(class).cast_mut(),
+                selector(action),
+                imp,
+                types.as_ptr(),
+            );
+        }
+    }
+}
+
+/// An edit nothing in the responder chain did: the item that sent it (a
+/// menu item of the application's, whose tag is its id) is chosen.
+unsafe extern "C-unwind" fn undone_edit(_this: *mut AnyObject, _cmd: Sel, sender: *mut AnyObject) {
+    // SAFETY: AppKit passes the sender of an action, an object or nil.
+    let Some(sender) = (unsafe { sender.as_ref() }) else {
+        return;
+    };
+    let Some(item) = sender.downcast_ref::<NSMenuItem>() else {
+        return;
+    };
+    let id = item.tag() as u64;
+    UNDONE.with_borrow(|undone| {
+        if let Some(post) = undone {
+            post.send(move |e| {
+                ljos_controls::system_menu::choose(e, id);
+            });
+        }
+    });
+}
+
 /// `NSApp.mainMenu`, made again whenever the controls show another bar.
 pub(crate) struct AppKitMenuBar {
     target: Retained<Target>,
@@ -69,8 +206,11 @@ impl AppKitMenuBar {
     /// Made on the main thread, and shows the application menu at once, so
     /// an application with no `MenuBar` has one. `None` off the main
     /// thread.
-    pub(crate) fn new(post: Post) -> Option<Self> {
+    pub(crate) fn new(platform: &Platform) -> Option<Self> {
         let mtm = MainThreadMarker::new()?;
+        let post = platform.poster();
+        catch_undone_edits(post.clone());
+        platform.on_native_window(|_, _, native| catch_window_undo(native));
         let target = mtm.alloc::<Target>().set_ivars(post);
         // SAFETY: NSObject's `init` on a freshly allocated object.
         let target: Retained<Target> = unsafe { msg_send![super(target), init] };
@@ -114,10 +254,17 @@ impl AppKitMenuBar {
         title: &str,
         fallback_key: Option<KeyEquivalent>,
     ) -> Retained<NSMenuItem> {
-        let made = self.item(title, Some(sel!(choose:)), "");
-        // SAFETY: the target lives as long as the service, which outlives
-        // the menus it makes.
-        unsafe { made.setTarget(Some(&self.target)) };
+        let made = match item.standard {
+            // To no target: down the responder chain.
+            Some(action) => self.item(title, Some(selector(action)), ""),
+            None => {
+                let made = self.item(title, Some(sel!(choose:)), "");
+                // SAFETY: the target lives as long as the service, which
+                // outlives the menus it makes.
+                unsafe { made.setTarget(Some(&self.target)) };
+                made
+            }
+        };
         made.setTag(item.id as NSInteger);
         made.setEnabled(item.enabled);
         if item.checkable {
@@ -265,7 +412,8 @@ fn key_char(key: i32) -> Option<char> {
 
 #[cfg(test)]
 mod tests {
-    use super::key_char;
+    use super::{EDITS, StandardAction, key_char, selector};
+    use objc2::sel;
 
     #[test]
     fn keys_are_named_as_appkit_names_them() {
@@ -274,5 +422,28 @@ mod tests {
         assert_eq!(key_char(0x0100_0030), Some('\u{F704}'));
         assert_eq!(key_char(0x0100_0013), Some('\u{F700}'));
         assert_eq!(key_char(0x0100_00ff), None);
+    }
+
+    /// The selectors AppKit's own menus send for its standard items
+    /// (#1286), and the edits are the ones a responder may leave undone.
+    #[test]
+    fn roles_send_the_selectors_appkit_sends() {
+        assert_eq!(selector(StandardAction::Cut), sel!(cut:));
+        assert_eq!(selector(StandardAction::SelectAll), sel!(selectAll:));
+        assert_eq!(selector(StandardAction::Redo), sel!(redo:));
+        assert_eq!(
+            selector(StandardAction::FullScreen),
+            sel!(toggleFullScreen:)
+        );
+        assert_eq!(
+            selector(StandardAction::Minimize),
+            sel!(performMiniaturize:)
+        );
+        assert_eq!(selector(StandardAction::Zoom), sel!(performZoom:));
+        assert_eq!(
+            selector(StandardAction::BringAllToFront),
+            sel!(arrangeInFront:)
+        );
+        assert!(EDITS.iter().all(|a| a.edits()));
     }
 }

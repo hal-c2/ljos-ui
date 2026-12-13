@@ -139,7 +139,7 @@ module Ljos
 	type Ljos.SystemMenu SystemMenu
 		attached Ljos.SystemMenuAttached
 		is uncreatable
-		enum Role TextHeuristicRole=0 NoRole=1 WindowRole=2
+		enum Role TextHeuristicRole=0 NoRole=1 WindowRole=2 CutRole=3 CopyRole=4 PasteRole=5 SelectAllRole=6 UndoRole=7 RedoRole=8 FullScreenRole=9 MinimizeRole=10 ZoomRole=11 BringAllToFrontRole=12
 	type Ljos.ErrorBoundaryFault ErrorBoundaryFault
 		is uncreatable
 		prop kind QtQml.string named readonly
@@ -152,7 +152,7 @@ module Ljos
 		signal lineChanged
 	type Ljos.SystemMenuAttached SystemMenuAttached
 		is uncreatable
-		enum Role TextHeuristicRole=0 NoRole=1 WindowRole=2
+		enum Role TextHeuristicRole=0 NoRole=1 WindowRole=2 CutRole=3 CopyRole=4 PasteRole=5 SelectAllRole=6 UndoRole=7 RedoRole=8 FullScreenRole=9 MinimizeRole=10 ZoomRole=11 BringAllToFrontRole=12
 		prop role Role
 		signal roleChanged
 

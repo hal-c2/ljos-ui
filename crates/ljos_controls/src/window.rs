@@ -433,7 +433,7 @@ pub(crate) fn state_of(engine: &Engine, win: ObjectId) -> Option<Rc<WinState>> {
 
 /// The window `obj` is declared in: the nearest one above it among the
 /// items, or else among its owners.
-fn enclosing_window(engine: &Engine, obj: ObjectId) -> Option<ObjectId> {
+pub(crate) fn enclosing_window(engine: &Engine, obj: ObjectId) -> Option<ObjectId> {
     engine.untrack(|| {
         let walk = |next: &dyn Fn(ObjectId) -> Option<ObjectId>| {
             let mut cur = next(obj);

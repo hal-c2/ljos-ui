@@ -102,9 +102,24 @@ impl MenuItem {
         let (e, item) = (cx.engine, cx.this);
         manage_part(e, item, MenuItem::ARROW.index, PartKind::Free)?;
         e.connect_by_name(item, "clicked", move |e, _| {
-            if e.is_alive(item) {
-                check(e, "triggered", e.emit_by_name(item, "triggered", &[]));
+            if !e.is_alive(item) {
+                return;
             }
+            // `SystemMenu.role`: what had the keyboard before the menu
+            // took it, or the window, does the system's item; the item is
+            // triggered only when nobody does (#1286).
+            let menu = e
+                .untrack(|| object(e, item, MenuItem::MENU.index))
+                .filter(|m| is_a::<Menu>(e, *m));
+            let focus = menu.and_then(|m| popup::content_keyboard(e, m));
+            let window = crate::window::enclosing_window(e, item);
+            if crate::system_menu::perform_role(e, item, focus, window) {
+                if let Some(menu) = menu {
+                    check(e, "menu", close_chain(e, menu));
+                }
+                return;
+            }
+            check(e, "triggered", e.emit_by_name(item, "triggered", &[]));
         })?;
         Ok(())
     }
