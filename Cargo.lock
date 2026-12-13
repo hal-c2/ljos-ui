@@ -5133,6 +5133,7 @@ name = "ljos_lottie"
 version = "0.0.0"
 dependencies = [
  "ljos",
+ "ljos_rquickjs_core",
  "serde_json",
  "thiserror 2.0.21",
 ]

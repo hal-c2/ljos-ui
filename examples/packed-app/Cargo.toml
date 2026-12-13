@@ -59,7 +59,9 @@ folderlistmodel = ["dep:ljos_folderlistmodel"]
 localstorage = ["dep:ljos_localstorage"]
 xml = ["dep:ljos_xml"]
 jsonmodel = ["dep:ljos_jsonmodel"]
-lottie = ["dep:ljos_lottie"]
+# Expressions too, as the shared runtime's Lottie module has them: the
+# program links QuickJS already.
+lottie = ["dep:ljos_lottie", "ljos_lottie/expressions"]
 timeline = ["dep:ljos_timeline"]
 positioning = ["dep:ljos_positioning"]
 
