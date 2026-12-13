@@ -114,6 +114,8 @@ impl Audit {
         // named: the engine is given the canonical path, the report this.
         let mut shown: std::collections::HashMap<PathBuf, PathBuf> =
             std::collections::HashMap::new();
+        // A directory is said file by file even when it holds one.
+        let mut a_directory = false;
         for given in &self.files {
             let path = given
                 .canonicalize()
@@ -132,6 +134,7 @@ impl Audit {
                     shown.entry(file.clone()).or_insert(as_given);
                 }
                 projects.push((path, below));
+                a_directory = true;
                 continue;
             }
             shown.entry(path.clone()).or_insert_with(|| given.clone());
@@ -158,14 +161,15 @@ impl Audit {
             };
             audited.extend(self.project(dir, files, &options, types.as_ref())?);
         }
-        // One file is said as it always was; several each under its name,
-        // with what they found together last.
+        // One file named alone is said as it always was; several, or a
+        // directory's, each under its name, with what they found together
+        // last.
         let shown = |file: &PathBuf| shown.get(file).unwrap_or(file).display().to_string();
         let errors: usize = audited
             .iter()
             .map(|(_, _, report)| report.count(Severity::Error))
             .sum();
-        if let [(_, dir, report)] = audited.as_slice() {
+        if let (false, [(_, dir, report)]) = (a_directory, audited.as_slice()) {
             if self.json {
                 println!("{}", report.json());
             } else {
