@@ -68,12 +68,8 @@ skottie-effects-transform.json image: image layers are not drawn, also uses effe
 skottie_sample_multiframe.json image: image layers are not drawn (score 0.703 at frame 1)
 
 # masks
-skottie-masking-opaque.json masks: subtract and difference masks after the first are joined as ThorVG joins them; Skia's picture applies each in turn (score 0.676 at frame 149)
-skottie-masking-translucent.json masks: subtract and difference masks after the first are joined as ThorVG joins them, and overlapping shapes each take the mask (score 0.464 at frame 149)
-
-# mattes
-skottie-chained-mattes.json mattes: a matte over a matted layer still differs along the shapes' edges (1317 differing pixels together at frame 1 (score 0.975))
-skottie-matte-visible.json mattes: a matte layer that is itself visible is not drawn as the reference draws it (score 0.642 at frame 1)
+skottie-masking-opaque.json masks: lottie-web 5.13.0, whose picture this is, joins darken and difference masks as add masks; Ljós keeps the less of the two and their difference, as the modes say (score 0.676 at frame 149)
+skottie-masking-translucent.json masks: lottie-web 5.13.0, whose picture this is, joins lighten, darken and difference masks as add masks; Ljós keeps the more of the two, the less and their difference, as the modes say (score 0.464 at frame 149)
 
 # modifiers
 skottie-offsetpaths-effect.json modifiers: at frame 300 the offset amount is 0 and Ljós draws the plain stars where the lottie-web picture still draws them grown; at frame 150 lottie-web cuts the miter tips (ratio 3.24, under the limit of 4) shorter than Ljós does (score 0.711 at frame 300)

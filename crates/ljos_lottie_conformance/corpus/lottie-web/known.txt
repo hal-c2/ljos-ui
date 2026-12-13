@@ -4,20 +4,17 @@
 # passes; `mise run lottie:conformance --update` rewrites the list and keeps
 # the reasons already written. A fix removes its line.
 
+# canvas
+bodymovin.json canvas: the 1820 by 275 file is 38.68 pixels tall in its 39 pixel picture, so the canvas covers its top and bottom rows 84 %, as Ljós draws them; lottie-web's picture covers them 56 %, and only those two rows differ (score 0.794 at frame 51)
+
 # expressions
 footage/data.json expressions: its text comes from an expression reading the data layer, which is not run (score 0.239 at frame 1)
 lights.json expressions: expressions are not run, also uses effects (score 0.629 at frame 149)
 ripple.json expressions: expressions are not run, also uses effects (4 differing pixels together at frame 180 (score 0.949))
+starfish.json expressions: the star's outline follows null layers through expressions, which are not run; lottie-web's picture runs them (no star at frame 1), and ThorVG (dotlottie-rs 0.1.61) draws the star as Ljós does (score 0.109 at frame 1)
 
 # masks
-bodymovin.json masks: masks are not applied, also uses modifiers (score 0.545 at frame 51)
-dalek.json masks: masks are not applied (score 0.425 at frame 1)
-starfish.json masks: masks are not applied, also uses expressions, effects, time-remap (score 0.109 at frame 1)
-
-# mattes
-bm_ronda.json mattes: track mattes are not applied, also uses masks, effects, modifiers (score 0.612 at frame 1)
-monster.json mattes: track mattes are not applied, also uses masks, expressions, layer-styles (score 0.888 at frame 1)
-navidad.json mattes: track mattes are not applied, also uses masks, expressions, layer-styles, time-remap (score 0.022 at frame 124)
+navidad.json masks: at frame 62 one spike of the moose's green fur, a solid cut by keyframed add masks in the alce precomp (remapped to its frame 58), ends in a notch where lottie-web draws it pointed; not traced further yet (5 differing pixels together at frame 62 (score 0.998))
 
 # no-reference
 footage/images/footage_0.json no-reference: not an animation but the JSON data (a weather report) that the data layer (ty 15) of footage/data.json reads
@@ -25,6 +22,9 @@ footage/images/footage_0.json no-reference: not an animation but the JSON data (
 # schema
 adrock.json schema: /layers/28/shapes/0/it/2/s: 'a' is a required property
 bacon.json schema: /assets/3/layers/0/shapes/0/it/0/ks/k/10: 's' is a required property
+bm_ronda.json schema: /layers/12/shapes/0/it/2/sk: 'a' is a required property
+dalek.json schema: /layers/45/ks/s: 'a' is a required property
+monster.json schema: /layers/95/ks/s: 'a' is a required property
 
 # text
 banner.json text: laid out as lottie-web lays it out; Chrome's hinted glyphs differ from Ljós's filled outlines at the edges (score 0.997 at frame 602)
