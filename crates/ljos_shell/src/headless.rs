@@ -17,7 +17,6 @@ use std::rc::Rc;
 use std::sync::{Arc, Condvar, Mutex};
 use std::time::Instant;
 
-#[cfg(feature = "mcp")]
 use ljos_controls::WindowSystem;
 use ljos_egui::ResizeMode;
 use ljos_engine::{Engine, ObjectId};
