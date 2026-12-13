@@ -1204,6 +1204,53 @@ module Shared
     assert_eq!(returns, Some("string"));
 }
 
+/// Two own types that mean one Qt class (`Shared.Meta` and `Shared.Alias`
+/// both name `QMetaDerived`): the class is no one own type's, so the group
+/// that holds it gets neither description rather than whichever was read
+/// first.
+#[test]
+fn a_qt_class_two_own_types_mean_describes_no_group() {
+    const QT_GROUP: &str = "\
+module Shared
+\tPlayer QPlayer
+\tMeta QMetaDerived
+\tAlias QMetaDerived
+\ttype QPlayer Player
+\t\tprop meta QMeta readonly
+\ttype QMeta meta
+\t\tis uncreatable value
+\t\tmethod stringValue
+\ttype QMetaDerived Meta
+\t\tprototype QMeta
+\t\tis uncreatable namespace
+";
+    const OWN_GROUP: &str = "\
+module Shared
+\tPlayer Shared.Player
+\tMeta Shared.Meta
+\tAlias Shared.Alias
+\ttype Shared.Player Player
+\t\tprop meta Shared.Meta named pointer readonly
+\t\tprop alias Shared.Alias named pointer readonly
+\ttype Shared.Meta Meta
+\t\tis uncreatable
+\t\tmethod stringValue returns:string
+\ttype Shared.Alias Alias
+\t\tis uncreatable
+\t\tmethod stringValue returns:int
+";
+    let table: &'static Table = Box::leak(Box::new(read(QT_GROUP, OWN_GROUP)));
+    // Each own type still describes the class its own export names.
+    let derived = &table.types[table.classes["QMetaDerived"]];
+    assert_eq!(derived.added.len(), 2);
+    let meta = &table.types[table.classes["QMeta"]];
+    assert!(
+        meta.added.is_empty(),
+        "{:?}",
+        meta.added.iter().map(|ty| ty.class).collect::<Vec<_>>()
+    );
+}
+
 /// The table compiled in, with or without Qt's: what `MediaPlayer.metaData`
 /// holds gives a string from `stringValue`.
 #[test]
