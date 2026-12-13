@@ -11,7 +11,7 @@
 use serde_json::{Map, Value};
 
 use crate::anim::Anim;
-use crate::model::{Bez, Prop, bez_prop, prop};
+use crate::model::{Bez, Prop, bez_prop, flag_value, prop};
 
 /// A text layer's contents.
 #[derive(Debug, Default)]
@@ -353,12 +353,13 @@ fn selector(o: &Map<String, Value>) -> Option<Selector> {
 
 fn text_path(o: &Map<String, Value>, layer: &Map<String, Value>) -> Option<TextPath> {
     let mask = usize::try_from(o.get("m").and_then(Value::as_u64)?).ok()?;
-    let shape = layer
+    let mask = layer
         .get("masksProperties")
         .and_then(Value::as_array)
-        .and_then(|masks| masks.get(mask))
-        .and_then(|m| m.get("pt"))
-        .map(bez_prop)?;
+        .and_then(|masks| masks.get(mask))?;
+    let shape = mask
+        .get("pt")
+        .map(|v| bez_prop(v, mask.get("cl").map(flag_value)))?;
     let get = |k: &str| o.get(k).map(prop).unwrap_or_else(|| static_prop(0.0));
     Some(TextPath {
         shape,

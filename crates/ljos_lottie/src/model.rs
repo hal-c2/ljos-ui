@@ -573,7 +573,10 @@ fn mask(o: &Map<String, Value>) -> Mask {
     Mask {
         mode,
         inverted: o.get("inv").is_some_and(flag_value),
-        path: o.get("pt").map(bez_prop).unwrap_or_default(),
+        path: o
+            .get("pt")
+            .map(|v| bez_prop(v, o.get("cl").map(flag_value)))
+            .unwrap_or_default(),
         opacity: o.get("o").map(prop).unwrap_or(Anim::Static(vec![100.0])),
         expansion: o.get("x").map(prop).unwrap_or_default(),
     }
@@ -693,7 +696,11 @@ fn shape(o: &Map<String, Value>, warnings: &mut Vec<String>) -> Shape {
             position: get("p"),
             size: get("s"),
         },
-        "sh" => Shape::Path(o.get("ks").map(bez_prop).unwrap_or_default()),
+        "sh" => Shape::Path(
+            o.get("ks")
+                .map(|v| bez_prop(v, o.get("closed").map(flag_value)))
+                .unwrap_or_default(),
+        ),
         "sr" => Shape::Star {
             star: int("sy", 1) == 1,
             points: get("pt"),
@@ -844,7 +851,7 @@ fn keyframes(o: &Map<String, Value>) -> Option<&Vec<Value>> {
     keyed.then_some(k).filter(|k| !k.is_empty())
 }
 
-fn flag_value(v: &Value) -> bool {
+pub(crate) fn flag_value(v: &Value) -> bool {
     match v {
         Value::Bool(b) => *b,
         v => v.as_f64().is_some_and(|n| n != 0.0),
@@ -892,16 +899,19 @@ pub fn prop(v: &Value) -> Prop {
     anim(v, numbers, Vec::new())
 }
 
-pub(crate) fn bez_prop(v: &Value) -> Anim<Bez> {
+/// An outline property. `closed` is what its owner (a mask's `cl`, a path
+/// shape's `closed`) says, for an outline that does not say it itself:
+/// files written before bodymovin 4.4.18 keep it there.
+pub(crate) fn bez_prop(v: &Value, closed: Option<bool>) -> Anim<Bez> {
     // A keyframe's value is the outline wrapped in an array of one.
     anim(
         v,
-        |v| bez(v.as_array().and_then(|a| a.first()).unwrap_or(v)),
+        |v| bez(v.as_array().and_then(|a| a.first()).unwrap_or(v), closed),
         Bez::default(),
     )
 }
 
-fn bez(v: &Value) -> Option<Bez> {
+fn bez(v: &Value, closed: Option<bool>) -> Option<Bez> {
     let o = v.as_object()?;
     let points = |k: &str| -> Vec<[f64; 2]> {
         o.get(k)
@@ -912,7 +922,7 @@ fn bez(v: &Value) -> Option<Bez> {
             .collect()
     };
     Some(Bez {
-        closed: o.get("c").is_some_and(flag_value),
+        closed: o.get("c").map(flag_value).or(closed).unwrap_or(false),
         vertices: points("v"),
         in_tangents: points("i"),
         out_tangents: points("o"),
