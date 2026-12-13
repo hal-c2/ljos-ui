@@ -215,7 +215,10 @@ fn register_globals(engine: &Engine) {
         let installed = e.eval_js(INSTALL_PLATFORM).map(|install| {
             e.call_js(
                 &install,
-                &[Value::from(os()), Value::from(platform.plugin_name())],
+                &[
+                    Value::from(platform.os()),
+                    Value::from(platform.plugin_name()),
+                ],
             )
         });
         if let Err(err) = installed {
@@ -241,7 +244,7 @@ pub fn os() -> &'static str {
     }
 }
 
-// The plugin name is read when the first script runs: a host names its
+// The system and the plugin name are read when the first script runs: a host names its
 // window system before it loads any QML.
 const INSTALL_PLATFORM: &str = r#"((os, pluginName) => {
   Object.defineProperty(Qt, "platform", {

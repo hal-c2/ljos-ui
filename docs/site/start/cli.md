@@ -205,6 +205,8 @@ ljos render [OPTIONS] --out <OUT> <DIR>
 - `--network`: Allow `http:` and `https:` fetches. Without this flag, network requests fail immediately as offline.
 - `--without-window-colour`: Leave a root `Window`'s own colour out, so the picture is transparent where no item paints (as Qt's `grabToImage` of the window's content item). Without this flag, the window's colour (white by default) is behind its items, as on the desktop.
 - `--color-scheme <dark|light>`: Render as a system set to that colour scheme shows the program, from before its first frame, so `App.hints.colorScheme` reads it from the start. Without this flag, light, the same on every machine.
+- `--platform <OS>`: Render as the program is laid out on that system: `Qt.platform.os` names it (`osx`, `windows`, `linux`, `ios`, `android`). Without this flag, the system the renderer runs on.
+- `--title-bar <PX>`: A title bar drawn over the top of the window covers that many logical pixels, as on a macOS window that draws under its title bar; `SafeArea.margins.top` reads it. Without this flag, 0.
 - `--example <ID>`: Look `<ID>` up in `corpus/examples.json` and use its entry, imports and size.
 
 ### Example

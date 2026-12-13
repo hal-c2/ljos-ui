@@ -285,6 +285,7 @@ pub struct Platform {
     badge_number: Cell<u32>,
     env: RefCell<Rc<PathEnv>>,
     plugin_name: RefCell<Atom>,
+    os: RefCell<Atom>,
     application: RefCell<Option<(String, String)>>,
     desktop_file_name: RefCell<Option<String>>,
     drop_handler: RefCell<Option<DropHandler>>,
@@ -327,6 +328,7 @@ impl std::fmt::Debug for Platform {
             .field("pending", &self.pending())
             .field("held", &self.held.get())
             .field("plugin_name", &self.plugin_name.borrow())
+            .field("os", &self.os.borrow())
             .finish_non_exhaustive()
     }
 }
@@ -372,6 +374,7 @@ impl Default for Platform {
             env: RefCell::new(Rc::new(PathEnv::for_process())),
             // What a run without a window system is called (Qt.platform).
             plugin_name: RefCell::new(Atom::from("offscreen")),
+            os: RefCell::new(Atom::from(crate::os())),
             application: RefCell::new(None),
             desktop_file_name: RefCell::new(None),
             drop_handler: RefCell::new(None),
@@ -1018,6 +1021,21 @@ impl Platform {
 
     pub fn set_plugin_name(&self, name: &str) {
         *self.plugin_name.borrow_mut() = Atom::from(name);
+    }
+
+    /// `Qt.platform.os`: the system the application runs on, named as Qt
+    /// names it (`osx`, `linux`, `windows`). The one it was built for
+    /// unless a test or a render says another, to see a scene as it is on
+    /// that system.
+    pub fn os(&self) -> Atom {
+        self.os.borrow().clone()
+    }
+
+    /// Names the system `Qt.platform.os` says. It is read when the first
+    /// script runs, so it is said before any QML is loaded; said later, it
+    /// changes nothing the application sees.
+    pub fn set_os(&self, name: &str) {
+        *self.os.borrow_mut() = Atom::from(name);
     }
 
     /// Names the application for where its settings and data go, for a

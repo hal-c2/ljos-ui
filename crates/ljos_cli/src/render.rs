@@ -108,6 +108,16 @@ pub struct Render {
     /// it, light, the same on every machine.
     #[arg(long, value_enum, value_name = "SCHEME")]
     color_scheme: Option<Scheme>,
+    /// The system `Qt.platform.os` names (`osx`, `windows`, `linux`,
+    /// `ios`, `android`), to see the program as it is laid out there.
+    /// Without it, the system the renderer runs on.
+    #[arg(long, value_name = "OS")]
+    platform: Option<String>,
+    /// Logical pixels of title bar over the top of the window, as a
+    /// window that draws under its title bar (`Qt.ExpandedClientAreaHint`
+    /// on macOS) has: `SafeArea.margins.top` reads it. Without it, 0.
+    #[arg(long, value_name = "PX")]
+    title_bar: Option<f64>,
     #[command(flatten)]
     fake_media: crate::fake_media::FakeMedia,
 }
@@ -240,6 +250,13 @@ impl Render {
         // example's own types (a native type is in no table of types) and
         // not only the runtime does.
         let engine = Engine::new();
+        // Before any script runs: the first one reads it.
+        if let Some(os) = &self.platform {
+            ljos_platform::Platform::of(&engine).set_os(os);
+        }
+        if let Some(height) = self.title_bar {
+            ljos_quick::set_safe_area_insets(&engine, 0.0, height, 0.0, 0.0);
+        }
         // Before anything measures text: the engine is the thread's, and the
         // bundled one is made on first use.
         ljos::render::set_fonts(if self.system_fonts {
@@ -716,6 +733,8 @@ mod tests {
             network,
             without_window_colour: false,
             color_scheme: None,
+            platform: None,
+            title_bar: None,
             theme: None,
             compat: Compat::Keep,
             language: None,
@@ -807,6 +826,8 @@ mod tests {
             network: true,
             without_window_colour: false,
             color_scheme: None,
+            platform: None,
+            title_bar: None,
             theme: None,
             compat: Compat::Keep,
             language: None,
@@ -849,6 +870,8 @@ mod tests {
             fake_media: Default::default(),
             without_window_colour: false,
             color_scheme: None,
+            platform: None,
+            title_bar: None,
         };
         r.render_under(&mut Notes::default(), said).unwrap();
         let image = ljos_render::RgbaImage::from_png(&std::fs::read(&out).unwrap()).unwrap();
@@ -926,6 +949,8 @@ mod tests {
                     fake_media: Default::default(),
                     without_window_colour: false,
                     color_scheme: None,
+                    platform: None,
+                    title_bar: None,
                 };
                 let mut notes = Notes::default();
                 let result = r.render_under(&mut notes, HostPrefs::default());
@@ -1149,6 +1174,8 @@ mod tests {
             network: false,
             without_window_colour: false,
             color_scheme: None,
+            platform: None,
+            title_bar: None,
             theme: None,
             compat: Compat::Keep,
             language: None,
@@ -1158,6 +1185,47 @@ mod tests {
         let image = ljos_render::RgbaImage::from_png(&std::fs::read(out).unwrap()).unwrap();
         // "green" is #008000; "red" would have a full red channel.
         assert_eq!(&image.data[..4], [0, 128, 0, 255]);
+    }
+
+    /// `--platform` and `--title-bar` show a program as macOS lays it
+    /// out on any machine: a band clear of the title bar, coloured by the
+    /// system it was told.
+    #[test]
+    fn a_render_shows_the_program_as_another_system_lays_it_out() {
+        let dir = project(&[(
+            "Main.qml",
+            "import QtQuick\n\
+             Rectangle {\n\
+                 width: 40; height: 30; color: \"white\"\n\
+                 Rectangle {\n\
+                     y: parent.SafeArea.margins.top\n\
+                     width: 40; height: 30 - y\n\
+                     color: Qt.platform.os === \"osx\" ? \"green\" : \"red\"\n\
+                 }\n\
+             }\n",
+        )]);
+        let render = |platform: &str, title_bar: f64| {
+            let out = dir.path().join(format!("{platform}.png"));
+            let mut r = line(&["proj", "--out", "p.png"]);
+            r.dir = dir.path().to_owned();
+            r.size = Some((40, 30));
+            r.settle = 100;
+            r.out = out.clone();
+            r.platform = Some(platform.to_owned());
+            r.title_bar = Some(title_bar);
+            r.render_under(&mut Notes::default(), HostPrefs::default())
+                .unwrap();
+            ljos_render::RgbaImage::from_png(&std::fs::read(out).unwrap()).unwrap()
+        };
+        let pixel = |image: &ljos_render::RgbaImage, y: usize| {
+            let at = y * image.width as usize * 4;
+            [image.data[at], image.data[at + 1], image.data[at + 2]]
+        };
+        let mac = render("osx", 10.0);
+        assert_eq!(pixel(&mac, 5), [255, 255, 255], "under the title bar");
+        assert_eq!(pixel(&mac, 20), [0, 128, 0], "clear of it, as on macOS");
+        let linux = render("linux", 0.0);
+        assert_eq!(pixel(&linux, 5), [255, 0, 0]);
     }
 
     #[test]
@@ -1180,6 +1248,8 @@ mod tests {
             network: false,
             without_window_colour: false,
             color_scheme: None,
+            platform: None,
+            title_bar: None,
             theme: None,
             compat: Compat::Keep,
             language: None,

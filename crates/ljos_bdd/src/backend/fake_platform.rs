@@ -53,6 +53,12 @@ pub struct FakePlatform {
     /// A window system that carries drags out of the window, when the
     /// scenario says so; it carries none to anywhere.
     drag_out: Option<RecordedDragOut>,
+    /// The system `Qt.platform.os` names, when the scenario says another
+    /// than the one the runner was built for.
+    os: Option<String>,
+    /// How much of the window's top a title bar drawn over it covers,
+    /// when the scenario says so.
+    title_bar: Option<f64>,
     /// The system's menu bar, which says the system has one when the
     /// scenario says so.
     menu_bar: ljos_platform::RecordedMenuBar,
@@ -169,6 +175,12 @@ impl FakePlatform {
             platform.set_badge_number(count);
         }
         self.install_drag_out(engine);
+        if let Some(os) = &self.os {
+            platform.set_os(os);
+        }
+        if let Some(height) = self.title_bar {
+            ljos_quick::set_safe_area_insets(engine, 0.0, height, 0.0, 0.0);
+        }
         platform.set_menu_bar(Rc::new(self.menu_bar.clone()));
         platform.set_held(true);
         Ok(())
@@ -312,6 +324,16 @@ impl FakePlatform {
     /// The system's dialogs cannot be closed by the application.
     pub fn dialogs_stay(&self) {
         self.dialogs.cannot_close();
+    }
+
+    /// The system `Qt.platform.os` names.
+    pub fn set_os(&mut self, os: &str) {
+        self.os = Some(os.to_owned());
+    }
+
+    /// A title bar covers the top `height` logical pixels of the window.
+    pub fn set_title_bar(&mut self, height: f64) {
+        self.title_bar = Some(height);
     }
 
     /// The system has a menu bar of its own.

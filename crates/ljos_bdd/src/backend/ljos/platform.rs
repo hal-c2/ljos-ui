@@ -458,6 +458,22 @@ impl Platform for LjosBackend {
         live.settle()
     }
 
+    fn platform_os(&mut self, os: &str) -> Result<()> {
+        if self.live.is_some() {
+            return Err(failed("say which system it is before the QML"));
+        }
+        self.platform.set_os(os);
+        Ok(())
+    }
+
+    fn title_bar_over_window(&mut self, height: f64) -> Result<()> {
+        if self.live.is_some() {
+            return Err(failed("say what the title bar covers before the QML"));
+        }
+        self.platform.set_title_bar(height);
+        Ok(())
+    }
+
     fn system_menu_bar(&mut self) -> Result<()> {
         if self.live.is_some() {
             return Err(failed(
