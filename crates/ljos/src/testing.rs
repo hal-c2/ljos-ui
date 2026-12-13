@@ -283,7 +283,7 @@ pub fn update_system_prefs(engine: &Engine, change: impl FnOnce(&mut SystemPrefs
 /// assert_eq!(os.to_js_string().as_str(), "osx");
 /// ```
 pub fn set_platform_os(engine: &Engine, os: &str) {
-    ljos_platform::Platform::of(engine).set_os(os);
+    ljos_platform::set_os(engine, os);
 }
 
 /// Plays the host: says what it covers at the edges of the window, in

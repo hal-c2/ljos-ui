@@ -176,7 +176,7 @@ impl FakePlatform {
         }
         self.install_drag_out(engine);
         if let Some(os) = &self.os {
-            platform.set_os(os);
+            ljos_platform::set_os(engine, os);
         }
         if let Some(height) = self.title_bar {
             ljos_quick::set_safe_area_insets(engine, 0.0, height, 0.0, 0.0);
