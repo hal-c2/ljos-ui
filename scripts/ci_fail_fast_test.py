@@ -145,7 +145,7 @@ class FailFast(unittest.TestCase):
         self.assertNotIn("slow", check["output[summary]"])
         self.assertIn("::error title=Fail fast::test all failed at: Run cargo nextest", out.stdout)
         self.assertIn("### test all failed at: Run cargo nextest", self.summary.read_text())
-        self.assertIn("Fail fast: the run is cancelled, so this job also reads cancelled", self.summary.read_text())
+        self.assertIn("Fail fast: GitHub took the cancel, so this job and the run's others end cancelled", self.summary.read_text())
         self.assertNotIn("::warning", out.stdout)
         # The record comes first: the cancel ends this job too.
         self.assertEqual(self.calls()[-1], ["run", "cancel", "7", "-R", REPO])
@@ -199,6 +199,21 @@ class FailFast(unittest.TestCase):
         self.assertIn("::warning title=Fail fast::could not cancel the run, so its other jobs run to their end:", out.stdout)
         self.assertIn("::error title=Fail fast::test all failed; the run could not be cancelled", out.stdout)
         self.assertIn("Fail fast: the run could not be cancelled", self.summary.read_text())
+        # The check run is posted before the cancel is tried and outlives it, so its body
+        # can only say what a cancel would do, never that one happened.
+        body = check["output[summary]"]
+        self.assertNotIn("Fail fast cancels the run", body)
+        self.assertNotIn("reports cancelled", body.replace("if it does, every job in it, this one too, reports cancelled", ""))
+        self.assertIn("if it does, every job in it, this one too, reports cancelled", body)
+        self.assertIn("The job's log says whether the cancel went through", body)
+
+    def test_a_rerun_whose_supersede_is_refused_promises_no_way_out(self) -> None:
+        # Neither this attempt passing nor anything else clears a failure check run on the
+        # head: only a later supersede or a new head does.
+        self.given(checks=[{"name": "failed: test all", "conclusion": "failure"}], create_error=500)
+        out = self.run_script("retry", ATTEMPT="2")
+        self.assertNotIn("until this attempt passes", out.stdout)
+        self.assertIn("stays red on this head until a later attempt supersedes it or a new head replaces it", out.stdout)
 
     def test_a_first_attempt_has_nothing_to_supersede(self) -> None:
         out = self.run_script("retry")

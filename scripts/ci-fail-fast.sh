@@ -51,7 +51,7 @@ retry)
       -f "output[title]=Rerun in attempt $attempt" \
       -f "output[summary]=The failure an earlier attempt recorded here is being retried in $server/$repo/actions/runs/$run/attempts/$attempt." \
       2>&1 >/dev/null); then
-      echo "::warning title=Fail fast::could not supersede the earlier '$check', so it stays red until this attempt passes and a new head replaces it: $(refusal "$err")"
+      echo "::warning title=Fail fast::could not supersede the earlier '$check', so it stays red on this head until a later attempt supersedes it or a new head replaces it: $(refusal "$err")"
     fi
   fi
   exit 0
@@ -80,7 +80,9 @@ if [ -n "$job_json" ]; then
 fi
 
 title="$job failed${steps:+ at: $steps}"
-summary="### $title"$'\n\n'"Fail fast cancels the run after this failure, so every job in it, this one too, reports cancelled. This check keeps the failure. Log: $job_url"
+# Posted before the cancel is tried and kept after it, so it says what a cancel would do and
+# leaves whether one happened to the job's log; the step summary and `::error` below know.
+summary="### $title"$'\n\n'"This check keeps the failure. Fail fast then asks GitHub to cancel the run; if it does, every job in it, this one too, reports cancelled. The job's log says whether the cancel went through: $job_url"
 if [ -n "$errors" ]; then
   summary+=$'\n\n```\n'"$errors"$'\n```'
 fi
@@ -91,7 +93,7 @@ if err=$(gh api "repos/$repo/check-runs" -X POST \
   -f details_url="$job_url" -f "output[title]=$title" -f "output[summary]=$summary" \
   2>&1 >/dev/null); then
   if err=$(gh run cancel "$run" -R "$repo" 2>&1 >/dev/null); then
-    outcome="the run is cancelled, so this job also reads cancelled; the '$check' check keeps the failure."
+    outcome="GitHub took the cancel, so this job and the run's others end cancelled; the '$check' check keeps the failure."
   else
     echo "::warning title=Fail fast::could not cancel the run, so its other jobs run to their end: $(refusal "$err")"
     outcome="the run could not be cancelled, so this job keeps its failure and the other jobs run on."
