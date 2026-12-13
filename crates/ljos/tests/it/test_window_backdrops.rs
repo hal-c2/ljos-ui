@@ -8,16 +8,15 @@ use ljos::prelude::{Engine, ObjectId, Value};
 use ljos::testing::{BackdropFrame, TestWindow};
 
 const MAIN: &str = r#"
-import QtQuick
 import Ljos.Ui
 Rectangle {
     width: 200; height: 200
-    property alias under: under.color
-    property alias corner: corner.color
+    property alias under: under.fill
+    property alias corner: corner.fill
     property bool streaming: false
     property int ticks: 0
-    Rectangle { id: under; width: 200; height: 120; color: "black" }
-    Rectangle { id: corner; x: 180; y: 180; width: 20; height: 20; color: "white" }
+    Rectangle { id: under; width: 200; height: 120; fill: "black" }
+    Rectangle { id: corner; x: 180; y: 180; width: 20; height: 20; fill: "white" }
     Text { x: 0; y: 150; text: parent.ticks }
     Timer {
         interval: 16; repeat: true; running: parent.streaming
