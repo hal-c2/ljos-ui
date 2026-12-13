@@ -57,10 +57,11 @@ const NESTING: usize = 256;
 const MARKDOWN_TEXT: f64 = 3.0;
 
 /// The runtime's types that need a dependency of their own, once for each
-/// module that registers one. The pass takes them by name: the module a
-/// file imports one by does not change what it links. A build that keeps
-/// a type by `--keep` reads the module to know it keeps the need too, so
-/// `Ljos.Ui.RegularExpressionValidator` keeps it as `QtQuick.…` does.
+/// module that registers one. The pass takes them by module and name: a
+/// type of the same name a program registers in a module of its own
+/// (`Slow.Worker`) is that program's, and links nothing of these. A build
+/// that keeps a type by `--keep` reads the module too, so
+/// `Ljos.Ui.RegularExpressionValidator` keeps the need as `QtQuick.…` does.
 pub const TYPE_NEEDS: &[(&str, &str, Need)] = &[
     ("QtQuick", "RegularExpressionValidator", Need::Regex),
     ("Ljos.Ui", "RegularExpressionValidator", Need::Regex),
@@ -68,6 +69,21 @@ pub const TYPE_NEEDS: &[(&str, &str, Need)] = &[
     ("QtQml.WorkerScript", "WorkerScript", Need::Worker),
     ("Ljos.Core", "Worker", Need::Worker),
 ];
+
+/// What the runtime's types `reach` reaches need ([`TYPE_NEEDS`]), each
+/// matched by its module and its name.
+pub fn type_needs(reach: &Reach) -> BTreeSet<Need> {
+    TYPE_NEEDS
+        .iter()
+        .filter(|(module, name, _)| {
+            reach
+                .modules
+                .get(*module)
+                .is_some_and(|types| types.contains(*name))
+        })
+        .map(|&(_, _, need)| need)
+        .collect()
+}
 
 /// What a script calls to send a request over the network.
 const NETWORK_GLOBALS: &[&str] = &["XMLHttpRequest", "fetch"];
@@ -695,12 +711,7 @@ impl<'r, O: TypeOracle> Project<'r, O> {
             }
             w.reach.scripts.insert(script, names);
         }
-        let types = w.reach.types();
-        let needed: Vec<Need> = TYPE_NEEDS
-            .iter()
-            .filter(|(_, name, _)| types.contains(name))
-            .map(|&(_, _, need)| need)
-            .collect();
+        let needed = type_needs(&w.reach);
         w.reach.needs.extend(needed);
         // A format that may be Markdown says nothing where Markdown is
         // linked anyway: the build has what it needs whichever it is.
