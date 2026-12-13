@@ -327,6 +327,10 @@ pub enum Shape {
         rotation: Prop,
         outer: Prop,
         inner: Prop,
+        /// How far the sides bend out at the outer points (`os`), and at
+        /// the inner ones (`is`), as a percent.
+        outer_roundness: Prop,
+        inner_roundness: Prop,
     },
     Fill {
         paint: Paint,
@@ -346,8 +350,45 @@ pub enum Shape {
         /// Trimmed one after the other, as one long path.
         sequential: bool,
     },
-    /// A kind not drawn yet (repeater, merge, round corners).
+    /// Reshapes the outlines of the shapes before it in its group.
+    Modifier(Modifier),
+    /// Draws the shapes before it again, each copy moved on.
+    Repeater(Repeater),
+    /// A kind not drawn yet (twist).
     Other,
+}
+
+/// A shape item that changes the outlines before it, rather than adding one.
+#[derive(Debug)]
+pub enum Modifier {
+    /// Grows (`amount` > 0) or shrinks an outline; `join` is 1 miter,
+    /// 2 round, 3 bevel.
+    Offset { amount: Prop, join: u8, miter: Prop },
+    /// Moves the points towards the centre (negative) or away from it.
+    PuckerBloat(Prop),
+    /// Ridges along the outline: `size` high, `ridges` per segment,
+    /// `kind` 1 corners, 2 smooth.
+    ZigZag {
+        size: Prop,
+        ridges: Prop,
+        kind: Prop,
+    },
+    /// Rounds the corners between straight segments by a radius.
+    RoundCorners(Prop),
+    /// One outline of the shapes before it: 1 merge, 2 add, 3 subtract,
+    /// 4 intersect, 5 exclude.
+    Merge(u8),
+}
+
+#[derive(Debug)]
+pub struct Repeater {
+    pub copies: Prop,
+    pub offset: Prop,
+    /// Each copy drawn over the one before it (`m` 1), or under it (2).
+    pub above: bool,
+    pub transform: Transform,
+    pub start_opacity: Prop,
+    pub end_opacity: Prop,
 }
 
 impl Shape {
@@ -660,6 +701,8 @@ fn shape(o: &Map<String, Value>, warnings: &mut Vec<String>) -> Shape {
             rotation: get("r"),
             outer: get("or"),
             inner: get("ir"),
+            outer_roundness: get("os"),
+            inner_roundness: get("is"),
         },
         "fl" => Shape::Fill {
             paint: Paint::Color(get("c")),
@@ -707,6 +750,42 @@ fn shape(o: &Map<String, Value>, warnings: &mut Vec<String>) -> Shape {
             offset: get("o"),
             sequential: int("m", 1) == 2,
         },
+        "op" => Shape::Modifier(Modifier::Offset {
+            amount: get("a"),
+            join: int("lj", 1),
+            miter: o.get("ml").map(prop).unwrap_or(Anim::Static(vec![4.0])),
+        }),
+        "pb" => Shape::Modifier(Modifier::PuckerBloat(get("a"))),
+        "zz" => Shape::Modifier(Modifier::ZigZag {
+            size: get("s"),
+            ridges: get("r"),
+            kind: o.get("pt").map(prop).unwrap_or(Anim::Static(vec![1.0])),
+        }),
+        "rd" => Shape::Modifier(Modifier::RoundCorners(get("r"))),
+        "mm" => Shape::Modifier(Modifier::Merge(int("mm", 1))),
+        "rp" => {
+            let tr = o.get("tr").and_then(Value::as_object);
+            let tr_get = |k: &str, or: f64| {
+                tr.and_then(|t| t.get(k))
+                    .map(prop)
+                    .unwrap_or(Anim::Static(vec![or]))
+            };
+            Shape::Repeater(Repeater {
+                copies: get("c"),
+                offset: get("o"),
+                above: int("m", 1) != 2,
+                transform: transform(tr.unwrap_or(&Map::new())),
+                start_opacity: tr_get("so", 100.0),
+                end_opacity: tr_get("eo", 100.0),
+            })
+        }
+        "tw" => {
+            // No spec or reference picture says how a twist bends the
+            // outline, so the shapes are drawn as they are.
+            warnings
+                .push("a twist (tw) is not drawn: the shapes before it keep their outline".into());
+            Shape::Other
+        }
         other => {
             warnings.push(format!("shapes of type {other:?} are not drawn"));
             Shape::Other

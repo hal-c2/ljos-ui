@@ -70,6 +70,7 @@ mod effect;
 pub mod glyphs;
 mod mask;
 pub mod model;
+mod modifiers;
 pub mod render;
 pub mod text;
 mod typeset;

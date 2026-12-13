@@ -22,9 +22,10 @@ use ljos::item::{
 use crate::effect;
 use crate::mask;
 use crate::model::{
-    Bez, Composition, DashKind, Gradient, Layer, LayerKind, Paint, Position, Prop, Shape,
-    StrokeStyle, Transform,
+    Bez, Composition, DashKind, Gradient, Layer, LayerKind, Modifier, Paint, Position, Prop,
+    Repeater, Shape, StrokeStyle, Transform,
 };
+use crate::modifiers;
 
 /// How deep compositions may hold each other: a file whose assets hold
 /// themselves stops here instead of overflowing the stack.
@@ -412,16 +413,30 @@ fn group_transform(items: &[Shape], t: f64) -> (Affine, f64) {
 /// after it first, then each style paints the shapes before it as they
 /// ended up. A modifier reaches the shapes before it in its group and in
 /// the groups before it there, whichever of them a style paints, so a trim
-/// after a group cuts what the group's own stroke draws.
+/// after a group cuts what the group's own stroke draws. A merge is the
+/// exception: its outline is a shape of its own, which the styles after it
+/// paint in place of those it merged, and it takes only the shapes no style
+/// before it has painted. A shape a style has painted passes it as it is,
+/// to the styles after it too: Skia's pictures of
+/// `skottie-mergepaths-effect.json` fill the whole star and circle of every
+/// mode below their group's own fill, and so where the exclude layer's
+/// shapes, painted before its merge, overlap.
 fn shape_layer(items: &[Shape], t: f64, m: Affine, alpha: f64, out: &mut Vec<Op>) {
     let mut pieces = Vec::new();
     collect(items, t, m, &mut pieces);
-    let paths: Vec<BezPath> = pieces
+    let paths: Vec<Drawn> = pieces
         .into_iter()
-        .map(|Piece { mut path, map }| {
-            path.apply_affine(map);
-            path
-        })
+        .map(
+            |Piece {
+                 mut path,
+                 map,
+                 taken,
+                 ..
+             }| {
+                path.apply_affine(map);
+                Drawn { path, taken }
+            },
+        )
         .collect();
     paint(items, t, m, alpha, &paths, out);
 }
@@ -443,131 +458,362 @@ pub(crate) fn outline(items: &[Shape], t: f64) -> BezPath {
 
 /// One shape's path in its own coordinates, and what maps them to the
 /// frame's.
-struct Piece {
+pub(crate) struct Piece {
+    pub(crate) path: BezPath,
+    pub(crate) map: Affine,
+    /// Once a merge after the shape has taken it into its outline: how
+    /// many slots on the merge's own slot is. Modifiers after the merge
+    /// leave the shape be.
+    pub(crate) taken: Option<usize>,
+    /// Once a style after the shape in its group has painted it: a merge
+    /// after that leaves the shape out of its outline.
+    pub(crate) painted: bool,
+}
+
+/// A shape's path in the frame's coordinates, and how many slots on the
+/// merge that took it is, if one did: a style past that slot paints the
+/// merge's outline instead.
+struct Drawn {
     path: BezPath,
-    map: Affine,
+    taken: Option<usize>,
 }
 
 /// How many shapes `items` hold, those of nested groups included: the
 /// slots `collect` gives them, in the same order.
-fn shape_count(items: &[Shape]) -> usize {
-    items
+fn shape_count(items: &[Shape], t: f64) -> usize {
+    match split_at_repeater(items) {
+        Some((prefix, rp, suffix)) => {
+            copies(rp, t) * shape_count(prefix, t) + shape_count(suffix, t)
+        }
+        None => items
+            .iter()
+            .map(|s| match s {
+                Shape::Group(inner) => shape_count(inner, t),
+                Shape::Modifier(Modifier::Merge(_)) => 1,
+                s if s.is_geometry() => 1,
+                _ => 0,
+            })
+            .sum(),
+    }
+}
+
+/// The items before a group's last repeater, the repeater, and the items
+/// after it: the repeater draws all of the first again for each copy.
+fn split_at_repeater(items: &[Shape]) -> Option<(&[Shape], &Repeater, &[Shape])> {
+    let k = items
         .iter()
-        .map(|s| match s {
-            Shape::Group(inner) => shape_count(inner),
-            s if s.is_geometry() => 1,
-            _ => 0,
-        })
-        .sum()
+        .rposition(|s| matches!(s, Shape::Repeater(_)))?;
+    let Shape::Repeater(rp) = &items[k] else {
+        return None;
+    };
+    Some((&items[..k], rp, &items[k + 1..]))
+}
+
+/// How many copies a repeater draws: a fraction of one more is a whole
+/// one, as in After Effects. Bounded, as the count sizes allocations.
+fn copies(rp: &Repeater, t: f64) -> usize {
+    let c = rp.copies.num(t, 0, 1.0).ceil();
+    if c.is_finite() && c > 0.0 {
+        c.min(1000.0) as usize
+    } else {
+        0
+    }
+}
+
+/// Where copy `k` of a repeater's shapes goes: its transform taken
+/// `k + offset` times, the position, rotation and scale each counted
+/// that often about the anchor rather than compounded, so a repeater
+/// that moves and turns lines its copies up rather than spiralling them.
+fn copy_matrix(rp: &Repeater, t: f64, k: usize) -> Affine {
+    let tr = &rp.transform;
+    let steps = k as f64 + rp.offset.num(t, 0, 0.0);
+    let anchor = point(&tr.anchor, t).to_vec2();
+    let position = match &tr.position {
+        Position::Joined(p) => point(p, t).to_vec2(),
+        Position::Split(x, y) => Vec2::new(x.num(t, 0, 0.0), y.num(t, 0, 0.0)),
+    };
+    let scale = tr.scale.at(t);
+    let sx = scale.first().copied().unwrap_or(100.0) / 100.0;
+    let sy = scale.get(1).copied().unwrap_or(sx * 100.0) / 100.0;
+    // Whole steps compound the scale; the fraction left over scales by
+    // as much of one step.
+    let whole = steps.trunc();
+    let frac = steps - whole;
+    let pow = |s: f64| {
+        let n = whole.abs().min(1000.0) as i32;
+        let p = s.powi(n);
+        let p = if whole < 0.0 { 1.0 / p } else { p };
+        p * (1.0 + (s - 1.0) * frac.abs()).powf(frac.signum())
+    };
+    let (sx, sy) = (pow(sx), pow(sy));
+    if !(sx.is_finite() && sy.is_finite()) {
+        return Affine::scale(0.0);
+    }
+    let rotation = (tr.rotation.num(t, 0, 0.0) * steps).to_radians();
+    Affine::translate(position * steps + anchor)
+        * Affine::rotate(rotation)
+        * Affine::scale_non_uniform(sx, sy)
+        * Affine::translate(-anchor)
+}
+
+/// The opacity of copy `k` of `n`: from the start opacity for the first
+/// to the end opacity for the last.
+fn copy_opacity(rp: &Repeater, t: f64, k: usize, n: usize) -> f64 {
+    let so = rp.start_opacity.num(t, 0, 100.0);
+    let eo = rp.end_opacity.num(t, 0, 100.0);
+    let f = if n > 1 {
+        k as f64 / (n - 1) as f64
+    } else {
+        0.0
+    };
+    ((so + (eo - so) * f) / 100.0).clamp(0.0, 1.0)
 }
 
 /// Builds the shapes of `items` in order, each modifier applied to the
 /// shapes before it in its group (nested groups' included) as it comes.
 /// Every shape gets its slot, an empty path when it draws nothing, so
-/// `paint` finds a group's shapes by counting.
+/// `paint` finds a group's shapes by counting; a merge's outline gets one
+/// too.
 fn collect(items: &[Shape], t: f64, m: Affine, pieces: &mut Vec<Piece>) {
     let (own, _) = group_transform(items, t);
-    let m = m * own;
+    collect_body(items, t, m * own, pieces);
+}
+
+/// `collect` for items already in their group's coordinates `m`.
+fn collect_body(items: &[Shape], t: f64, m: Affine, pieces: &mut Vec<Piece>) {
     let first = pieces.len();
+    let items = match split_at_repeater(items) {
+        Some((prefix, rp, suffix)) => {
+            for k in 0..copies(rp, t) {
+                collect_body(prefix, t, m * copy_matrix(rp, t, k), pieces);
+            }
+            suffix
+        }
+        None => items,
+    };
     for item in items {
         match item {
+            Shape::Modifier(Modifier::Merge(mode)) => {
+                let at = pieces.len();
+                let free = |p: &Piece| p.taken.is_none() && !p.painted;
+                let live: Vec<&Piece> = pieces[first..].iter().filter(|p| free(p)).collect();
+                let outline = modifiers::merge(*mode, m, &live);
+                for (k, piece) in pieces[first..].iter_mut().enumerate() {
+                    if free(piece) {
+                        piece.taken = Some(at - (first + k));
+                    }
+                }
+                pieces.push(outline);
+            }
+            Shape::Fill { .. } | Shape::Stroke { .. } => {
+                for piece in &mut pieces[first..] {
+                    piece.painted = true;
+                }
+            }
+            Shape::Modifier(modifier) => untaken(&mut pieces[first..], |live| {
+                modifiers::apply(modifier, t, m, live)
+            }),
             Shape::Group(inner) => collect(inner, t, m, pieces),
             Shape::Trim {
                 start,
                 end,
                 offset,
                 sequential,
-            } => trim(
-                &mut pieces[first..],
-                start.num(t, 0, 0.0) / 100.0,
-                end.num(t, 0, 100.0) / 100.0,
-                offset.num(t, 0, 0.0) / 360.0,
-                *sequential,
-                m,
-            ),
+            } => untaken(&mut pieces[first..], |live| {
+                trim(
+                    live,
+                    start.num(t, 0, 0.0) / 100.0,
+                    end.num(t, 0, 100.0) / 100.0,
+                    offset.num(t, 0, 0.0) / 360.0,
+                    *sequential,
+                    m,
+                )
+            }),
             s if s.is_geometry() => pieces.push(Piece {
                 path: geometry(s, t).unwrap_or_default(),
                 map: m,
+                taken: None,
+                painted: false,
             }),
             _ => {}
         }
     }
 }
 
+/// Runs `f` on the pieces no merge has taken, in their order.
+fn untaken<R>(pieces: &mut [Piece], f: impl FnOnce(&mut [Piece]) -> R) -> R {
+    if pieces.iter().all(|p| p.taken.is_none()) {
+        return f(pieces);
+    }
+    let at: Vec<usize> = (0..pieces.len())
+        .filter(|&k| pieces[k].taken.is_none())
+        .collect();
+    let mut live: Vec<Piece> = at
+        .iter()
+        .map(|&k| Piece {
+            path: std::mem::take(&mut pieces[k].path),
+            map: pieces[k].map,
+            taken: None,
+            painted: pieces[k].painted,
+        })
+        .collect();
+    let out = f(&mut live);
+    for (k, piece) in at.into_iter().zip(live) {
+        pieces[k] = piece;
+    }
+    out
+}
+
 /// Paints the styles of `items`, whose shapes start at `paths[0]`.
-fn paint(items: &[Shape], t: f64, m: Affine, alpha: f64, paths: &[BezPath], out: &mut Vec<Op>) {
+fn paint(items: &[Shape], t: f64, m: Affine, alpha: f64, paths: &[Drawn], out: &mut Vec<Op>) {
     let (own, opacity) = group_transform(items, t);
-    let (m, alpha) = (m * own, alpha * opacity);
+    paint_body(items, t, m * own, alpha * opacity, paths, out);
+}
+
+/// `paint` for items already in their group's coordinates `m`.
+fn paint_body(items: &[Shape], t: f64, m: Affine, alpha: f64, paths: &[Drawn], out: &mut Vec<Op>) {
     if alpha <= 0.0 {
         return;
     }
-    // Where each item's shapes start among `paths`.
-    let mut at = Vec::with_capacity(items.len() + 1);
-    at.push(0);
-    for item in items {
-        let next = at.last().copied().unwrap_or(0) + shape_count(std::slice::from_ref(item));
-        at.push(next);
-    }
-    let before = |j: usize| paths.get(..at[j]).unwrap_or(paths);
-    // Bottom first: the last item of a group is the lowest.
-    for (j, item) in items.iter().enumerate().rev() {
-        match item {
-            Shape::Group(inner) => {
-                let inside = paths.get(at[j]..at[j + 1]).unwrap_or_default();
-                paint(inner, t, m, alpha, inside, out);
+    let Some((prefix, rp, suffix)) = split_at_repeater(items) else {
+        paint_items(items, 0, t, m, alpha, paths, out);
+        return;
+    };
+    let (n, per) = (copies(rp, t), shape_count(prefix, t));
+    // The items after the repeater are below the copies, and their styles
+    // paint every copy's shapes as well as their own.
+    paint_items(suffix, n * per, t, m, alpha, paths, out);
+    // Above, each copy is drawn over the one before it; below, under it.
+    let order: Vec<usize> = if rp.above {
+        (0..n).collect()
+    } else {
+        (0..n).rev().collect()
+    };
+    let copy: Vec<(Affine, f64)> = (0..n)
+        .map(|k| (m * copy_matrix(rp, t, k), alpha * copy_opacity(rp, t, k, n)))
+        .collect();
+    // Item by item, not copy by copy: every copy of an item is drawn before
+    // any copy of the item above it. Skia's picture of
+    // `skottie-repeater.json` draws a group of stars over a group of
+    // circles so, every star whole over every circle.
+    let at = starts(prefix, 0, t);
+    for j in (0..prefix.len()).rev() {
+        for &k in &order {
+            let slots = paths.get(k * per..(k + 1) * per).unwrap_or_default();
+            let (cm, a) = copy[k];
+            if a > 0.0 {
+                paint_item(prefix, j, &at, t, cm, a, slots, out);
             }
-            Shape::Fill {
-                paint,
-                opacity,
-                even_odd,
-            } => {
-                let Some(path) = merged(before(j)) else {
-                    continue;
-                };
-                let a = alpha * opacity.num(t, 0, 100.0) / 100.0;
-                let Some(brush) = brush(paint, t, m, a) else {
-                    continue;
-                };
-                let rule = if *even_odd {
-                    FillRule::EvenOdd
-                } else {
-                    FillRule::NonZero
-                };
-                out.push(Op {
-                    path: Arc::new(path),
-                    style: ShapeStyle::Fill(rule),
-                    brush,
-                });
-            }
-            Shape::Stroke {
-                paint,
-                opacity,
-                style,
-            } => {
-                let Some(path) = merged(before(j)) else {
-                    continue;
-                };
-                let a = alpha * opacity.num(t, 0, 100.0) / 100.0;
-                let Some(brush) = brush(paint, t, m, a) else {
-                    continue;
-                };
-                let Some(stroke) = stroke(style, t, m) else {
-                    continue;
-                };
-                out.push(Op {
-                    path: Arc::new(path),
-                    style: ShapeStyle::Stroke(Arc::new(stroke)),
-                    brush,
-                });
-            }
-            _ => {}
         }
     }
 }
 
-/// One path of all of `paths`, or `None` when nothing would show.
-fn merged(paths: &[BezPath]) -> Option<BezPath> {
-    let mut it = paths.iter().filter(|p| !p.is_empty());
+/// Where each of `items`' shapes start, from `base`, and where the last
+/// ends.
+fn starts(items: &[Shape], base: usize, t: f64) -> Vec<usize> {
+    let mut at = Vec::with_capacity(items.len() + 1);
+    at.push(base);
+    for item in items {
+        let next = at.last().copied().unwrap_or(base) + shape_count(std::slice::from_ref(item), t);
+        at.push(next);
+    }
+    at
+}
+
+/// Paints the styles of `items`, whose shapes start at `paths[base]`; a
+/// style paints every path before it, those before `base` included.
+fn paint_items(
+    items: &[Shape],
+    base: usize,
+    t: f64,
+    m: Affine,
+    alpha: f64,
+    paths: &[Drawn],
+    out: &mut Vec<Op>,
+) {
+    let at = starts(items, base, t);
+    // Bottom first: the last item of a group is the lowest.
+    for j in (0..items.len()).rev() {
+        paint_item(items, j, &at, t, m, alpha, paths, out);
+    }
+}
+
+/// Paints item `j` of `items`, whose shapes start at `paths[at[j]]`; a
+/// style paints every path before it.
+#[allow(clippy::too_many_arguments)]
+fn paint_item(
+    items: &[Shape],
+    j: usize,
+    at: &[usize],
+    t: f64,
+    m: Affine,
+    alpha: f64,
+    paths: &[Drawn],
+    out: &mut Vec<Op>,
+) {
+    let before = paths.get(..at[j]).unwrap_or(paths);
+    match &items[j] {
+        Shape::Group(inner) => {
+            let inside = paths.get(at[j]..at[j + 1]).unwrap_or_default();
+            paint(inner, t, m, alpha, inside, out);
+        }
+        Shape::Fill {
+            paint,
+            opacity,
+            even_odd,
+        } => {
+            let Some(path) = merged(before) else {
+                return;
+            };
+            let a = alpha * opacity.num(t, 0, 100.0) / 100.0;
+            let Some(brush) = brush(paint, t, m, a) else {
+                return;
+            };
+            let rule = if *even_odd {
+                FillRule::EvenOdd
+            } else {
+                FillRule::NonZero
+            };
+            out.push(Op {
+                path: Arc::new(path),
+                style: ShapeStyle::Fill(rule),
+                brush,
+            });
+        }
+        Shape::Stroke {
+            paint,
+            opacity,
+            style,
+        } => {
+            let Some(path) = merged(before) else {
+                return;
+            };
+            let a = alpha * opacity.num(t, 0, 100.0) / 100.0;
+            let Some(brush) = brush(paint, t, m, a) else {
+                return;
+            };
+            let Some(stroke) = stroke(style, t, m) else {
+                return;
+            };
+            out.push(Op {
+                path: Arc::new(path),
+                style: ShapeStyle::Stroke(Arc::new(stroke)),
+                brush,
+            });
+        }
+        _ => {}
+    }
+}
+
+/// One path of all of `paths`, or `None` when nothing would show. A path
+/// a merge among them took is left to the merge's outline.
+fn merged(paths: &[Drawn]) -> Option<BezPath> {
+    let n = paths.len();
+    let mut it = paths
+        .iter()
+        .enumerate()
+        .filter(|(k, p)| !p.path.is_empty() && p.taken.is_none_or(|d| k + d >= n))
+        .map(|(_, p)| &p.path);
     let mut first = it.next()?.clone();
     for p in it {
         first.extend(p.iter());
@@ -614,6 +860,8 @@ fn geometry(shape: &Shape, t: f64) -> Option<BezPath> {
             rotation,
             outer,
             inner,
+            outer_roundness,
+            inner_roundness,
         } => {
             // A count from the file sizes the path: one too large for any
             // drawing would otherwise allocate without bound.
@@ -624,21 +872,51 @@ fn geometry(shape: &Shape, t: f64) -> Option<BezPath> {
             let start = (rotation.num(t, 0, 0.0) - 90.0).to_radians();
             let corners = if *star { 2 * n } else { n };
             let step = std::f64::consts::TAU / corners as f64;
+            let (os, is) = (
+                outer_roundness.num(t, 0, 0.0) / 100.0,
+                inner_roundness.num(t, 0, 0.0) / 100.0,
+            );
+            // A rounded point's handles lie across its radius, as long as a
+            // quarter of the circle's arc from one point to the next.
+            let vertices: Vec<(Point, Vec2)> = (0..corners)
+                .map(|k| {
+                    let inner_point = *star && k % 2 == 1;
+                    let (r, round) = if inner_point { (ri, is) } else { (ro, os) };
+                    let a = start + step * k as f64;
+                    let u = Vec2::new(a.cos(), a.sin());
+                    let handle = Vec2::new(-u.y, u.x) * (round * std::f64::consts::TAU * r)
+                        / (4.0 * n as f64);
+                    (centre + u * r, handle)
+                })
+                .collect();
             let mut path = BezPath::new();
-            for k in 0..corners {
-                let r = if *star && k % 2 == 1 { ri } else { ro };
-                let a = start + step * k as f64;
-                let p = centre + Vec2::new(a.cos(), a.sin()) * r;
+            for (k, &(p, h)) in vertices.iter().enumerate() {
                 if k == 0 {
                     path.move_to(p);
-                } else {
-                    path.line_to(p);
+                    continue;
                 }
+                let (q, g) = vertices[k - 1];
+                star_side(&mut path, q, g, p, h);
+            }
+            // A straight last side is the close itself.
+            if let (Some(&(p, h)), Some(&(q, g))) = (vertices.first(), vertices.last())
+                && (g != Vec2::ZERO || h != Vec2::ZERO)
+            {
+                star_side(&mut path, q, g, p, h);
             }
             path.close_path();
             Some(path)
         }
         _ => None,
+    }
+}
+
+/// One side of a polystar, from `q` to `p`, each with its out handle.
+fn star_side(path: &mut BezPath, q: Point, g: Vec2, p: Point, h: Vec2) {
+    if g == Vec2::ZERO && h == Vec2::ZERO {
+        path.line_to(p);
+    } else {
+        path.curve_to(q + g, p - h, p);
     }
 }
 
@@ -957,7 +1235,7 @@ fn trim(pieces: &mut [Piece], start: f64, end: f64, offset: f64, sequential: boo
 }
 
 /// `m`'s inverse, if it has one.
-fn invert(m: Affine) -> Option<Affine> {
+pub(crate) fn invert(m: Affine) -> Option<Affine> {
     (m.determinant().abs() > f64::EPSILON).then(|| m.inverse())
 }
 
@@ -1010,6 +1288,57 @@ mod tests {
     }
 
     #[test]
+    fn a_repeater_draws_its_copies_one_step_apart_in_order() {
+        let rect = r#"{"ty":"rc","p":{"a":0,"k":[15,50]},"s":{"a":0,"k":[10,10]},"r":{"a":0,"k":0}},
+               {"ty":"fl","c":{"a":0,"k":[1,1,1,1]},"o":{"a":0,"k":100}}"#;
+        let rp = |m: u8, eo: u8| {
+            format!(
+                r#"{rect},{{"ty":"rp","c":{{"a":0,"k":3}},"o":{{"a":0,"k":0}},"m":{m},
+                   "tr":{{"p":{{"a":0,"k":[30,0]}},"so":{{"a":0,"k":100}},"eo":{{"a":0,"k":{eo}}}}}}}"#
+            )
+        };
+        let centres = |m: u8| {
+            render(&one_layer(&rp(m, 100)), 0.0, Affine::IDENTITY)
+                .iter()
+                .map(|op| op.path.bounding_box().center().x)
+                .collect::<Vec<_>>()
+        };
+        // Above: each copy over the one before, so the first is lowest.
+        assert_eq!(centres(1), [15.0, 45.0, 75.0]);
+        assert_eq!(centres(2), [75.0, 45.0, 15.0]);
+        // The copies fade from the start opacity to the end one, where the
+        // last is gone.
+        let ops = render(&one_layer(&rp(1, 0)), 0.0, Affine::IDENTITY);
+        assert_eq!(ops.len(), 2);
+        assert!(matches!(ops[1].brush, Brush::Solid(c) if c.a == 0.5));
+    }
+
+    #[test]
+    fn a_repeater_draws_every_copy_of_an_item_before_the_item_above_it() {
+        // A small red square over a big blue one, repeated twice.
+        let c = one_layer(
+            r#"{"ty":"gr","it":[{"ty":"rc","p":{"a":0,"k":[10,10]},"s":{"a":0,"k":[4,4]}},{"ty":"fl","c":{"a":0,"k":[1,0,0,1]}}]},
+               {"ty":"gr","it":[{"ty":"rc","p":{"a":0,"k":[10,10]},"s":{"a":0,"k":[16,16]}},{"ty":"fl","c":{"a":0,"k":[0,0,1,1]}}]},
+               {"ty":"rp","c":{"a":0,"k":2},"o":{"a":0,"k":0},"m":1,
+                "tr":{"p":{"a":0,"k":[10,0]},"so":{"a":0,"k":100},"eo":{"a":0,"k":100}}}"#,
+        );
+        let ops = render(&c, 0.0, Affine::IDENTITY);
+        let drawn: Vec<(f64, f64)> = ops
+            .iter()
+            .map(|op| {
+                let b = op.path.bounding_box();
+                (b.center().x, b.width())
+            })
+            .collect();
+        // Both blue squares, then both red ones: the second copy's blue
+        // square does not cover the first copy's red one.
+        assert_eq!(
+            drawn,
+            [(10.0, 16.0), (20.0, 16.0), (10.0, 4.0), (20.0, 4.0)]
+        );
+    }
+
+    #[test]
     fn a_fill_paints_the_paths_before_it() {
         let c = one_layer(
             r#"{"ty":"rc","p":{"a":0,"k":[50,50]},"s":{"a":0,"k":[20,20]},"r":{"a":0,"k":0}},
@@ -1047,10 +1376,51 @@ mod tests {
         assert_eq!(ops[0].path.bounding_box().center(), Point::new(15.0, 10.0));
     }
 
+    #[test]
+    fn a_merge_takes_only_the_shapes_no_style_has_painted() {
+        let squares = r#"
+                 {"ty":"rc","p":{"a":0,"k":[40,40]},"s":{"a":0,"k":[40,40]},"r":{"a":0,"k":0}},
+                 {"ty":"rc","p":{"a":0,"k":[60,60]},"s":{"a":0,"k":[40,40]},"r":{"a":0,"k":0}}"#;
+        let near = |a: Rect, b: Rect| {
+            [a.x0 - b.x0, a.y0 - b.y0, a.x1 - b.x1, a.y1 - b.y1]
+                .iter()
+                .all(|d| d.abs() < 1e-6)
+        };
+        let boxes = |shapes: String| -> Vec<Rect> {
+            render(&one_layer(&shapes), 0.0, Affine::IDENTITY)
+                .iter()
+                .map(|op| op.path.bounding_box())
+                .collect()
+        };
+        // A group no style paints: the merge after it takes its squares,
+        // and the fill after the merge fills where they overlap.
+        let free = boxes(format!(
+            r#"{{"ty":"gr","it":[{squares}]}},
+               {{"ty":"mm","mm":4}},
+               {{"ty":"fl","c":{{"a":0,"k":[1,1,1,1]}}}}"#
+        ));
+        assert_eq!(free.len(), 1, "{free:?}");
+        assert!(near(free[0], Rect::new(40.0, 40.0, 60.0, 60.0)), "{free:?}");
+        // The group's stroke has painted them: they pass the merge whole,
+        // to the fill after it too.
+        let painted = boxes(format!(
+            r#"{{"ty":"gr","it":[{squares},
+                 {{"ty":"st","c":{{"a":0,"k":[1,0,0,1]}},"o":{{"a":0,"k":100}},"w":{{"a":0,"k":4}}}}]}},
+               {{"ty":"mm","mm":4}},
+               {{"ty":"fl","c":{{"a":0,"k":[1,1,1,1]}}}}"#
+        ));
+        assert_eq!(painted.len(), 2, "{painted:?}");
+        for b in &painted {
+            assert!(near(*b, Rect::new(20.0, 20.0, 80.0, 80.0)), "{painted:?}");
+        }
+    }
+
     fn piece(path: BezPath) -> Piece {
         Piece {
             path,
             map: Affine::IDENTITY,
+            taken: None,
+            painted: false,
         }
     }
 
@@ -1152,6 +1522,8 @@ mod tests {
         let mut stretched = vec![Piece {
             path: corner,
             map: Affine::scale_non_uniform(4.0, 1.0),
+            taken: None,
+            painted: false,
         }];
         trim(&mut stretched, 0.0, 0.5, 0.0, false, Affine::IDENTITY);
         let b = stretched[0].path.bounding_box();
