@@ -105,6 +105,31 @@ Feature: A tool bar shown as the system's toolbar
       When the user chooses "Send" in the system's toolbar
       Then the property "last" of "window" is "send"
 
+    @api-Ljos.SystemToolBar.style
+    Scenario: The bar says how the system lays it out and keeps it
+      Given the file "Settings.qml":
+        """qml
+        import QtQuick
+        import QtQuick.Controls.Basic
+        import Ljos
+        ApplicationWindow {
+          width: 400; height: 200; visible: true
+          header: ToolBar {
+            SystemToolBar.enabled: true
+            SystemToolBar.style: SystemToolBar.Preference
+            SystemToolBar.customizable: true
+            SystemToolBar.autosaveName: "Settings"
+            ToolButton { text: "General"; checkable: true; checked: true }
+          }
+        }
+        """
+      When "Settings.qml" is loaded
+      Then the system's toolbar is:
+        """
+        (preference, customizable, kept as "Settings")
+        ✓ General
+        """
+
   Rule: Where the system has none
 
     Scenario: The bar is in its window

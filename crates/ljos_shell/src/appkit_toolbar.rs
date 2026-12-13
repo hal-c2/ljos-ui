@@ -94,7 +94,9 @@ define_class!(
 
     impl Delegate {
         /// An item, a group's segment or an overflow menu's item: its tag
-        /// (a group's, its chosen segment's) is the button's id.
+        /// (a segmented group's, its chosen segment's) is the button's id.
+        /// A group of plain buttons is made of items of their own, each
+        /// its own sender.
         #[unsafe(method(choose:))]
         fn choose(&self, sender: &AnyObject) {
             let id = if let Some(group) = sender.downcast_ref::<NSToolbarItemGroup>() {
@@ -133,14 +135,32 @@ impl Delegate {
         let mtm = self.mtm();
         let identifier = NSString::from_str(&identifier_of(entry).unwrap_or_default());
         match entry {
+            // Plain buttons: a group of items, each with its own action, as
+            // the system groups a toolbar's buttons. A momentary segmented
+            // group would leave which segment was clicked to the group's
+            // selection, which a momentary one does not keep.
+            ToolbarEntry::Group(items) if !items.iter().any(|i| i.checkable) => {
+                let group = NSToolbarItemGroup::initWithItemIdentifier(
+                    NSToolbarItemGroup::alloc(mtm),
+                    &identifier,
+                );
+                let subitems: Vec<Retained<NSToolbarItem>> = items
+                    .iter()
+                    .map(|item| self.make(&ToolbarEntry::Item(item.clone())))
+                    .collect();
+                group.setSubitems(&NSArray::from_retained_slice(&subitems));
+                group.setAutovalidates(false);
+                group.setEnabled(items.iter().any(|i| i.enabled));
+                Retained::into_super(group)
+            }
+            // Checkable buttons: one segmented control that keeps which are
+            // checked.
             ToolbarEntry::Group(items) => {
                 let titles: Vec<Retained<NSString>> =
                     items.iter().map(|i| NSString::from_str(&i.text)).collect();
-                let mode = if items.iter().any(|i| i.checkable) {
-                    NSToolbarItemGroupSelectionMode::SelectAny
-                } else {
-                    NSToolbarItemGroupSelectionMode::Momentary
-                };
+                let mode = NSToolbarItemGroupSelectionMode::SelectAny;
+                // A segment without an icon of its own keeps its title; the
+                // others still show theirs (`update_group`).
                 let images: Option<Vec<Retained<NSImage>>> =
                     items.iter().map(|i| symbol(&i.icon, &i.text)).collect();
                 let target: &AnyObject = self.as_ref();
@@ -172,7 +192,7 @@ impl Delegate {
                         }
                     }
                 };
-                update_group(&group, items);
+                self.update_group(&group, items);
                 Retained::into_super(group)
             }
             ToolbarEntry::Item(item) => {
@@ -226,20 +246,29 @@ impl Delegate {
         }
         made.setMenuFormRepresentation(Some(&menu));
     }
-}
 
-/// Makes a group's segments show what its items say.
-fn update_group(group: &NSToolbarItemGroup, items: &[ToolbarItem]) {
-    let subitems = group.subitems();
-    for (at, item) in items.iter().enumerate().take(subitems.count()) {
-        let sub = subitems.objectAtIndex(at);
-        sub.setTag(item.id as isize);
-        sub.setEnabled(item.enabled);
-        sub.setAutovalidates(false);
-        group.setSelected_atIndex(item.checked, at as isize);
+    /// Makes a group's segments or items show what its buttons say.
+    fn update_group(&self, group: &NSToolbarItemGroup, items: &[ToolbarItem]) {
+        let subitems = group.subitems();
+        let segmented = items.iter().any(|i| i.checkable);
+        for (at, item) in items.iter().enumerate().take(subitems.count()) {
+            let sub = subitems.objectAtIndex(at);
+            if segmented {
+                sub.setTag(item.id as isize);
+                sub.setEnabled(item.enabled);
+                sub.setAutovalidates(false);
+                if let Some(image) = symbol(&item.icon, &item.text) {
+                    sub.setImage(Some(&image));
+                }
+                group.setSelected_atIndex(item.checked, at as isize);
+            } else {
+                sub.setAutovalidates(false);
+                self.update_item(&sub, item);
+            }
+        }
+        group.setAutovalidates(false);
+        group.setEnabled(items.iter().any(|i| i.enabled));
     }
-    group.setAutovalidates(false);
-    group.setEnabled(items.iter().any(|i| i.enabled));
 }
 
 /// The system's symbol `name`, described by `text`; `None` for none.
@@ -278,9 +307,25 @@ fn identifiers(
     NSArray::from_retained_slice(&ids)
 }
 
-/// Which items there are, in order: what a toolbar is made again for.
+/// Which items there are, in order, and which buttons each group holds
+/// and how: what a toolbar is made again for. A group is made with its
+/// number of segments, so one that gains or loses a button is made anew.
 fn shape(toolbar: &SystemToolbar) -> Vec<String> {
-    toolbar.entries.iter().filter_map(identifier_of).collect()
+    toolbar
+        .entries
+        .iter()
+        .filter_map(|e| {
+            let id = identifier_of(e)?;
+            Some(match e {
+                ToolbarEntry::Group(g) => {
+                    let members: Vec<String> = g.iter().map(|i| i.id.to_string()).collect();
+                    let segmented = g.iter().any(|i| i.checkable);
+                    format!("{id}:{segmented}:{}", members.join(","))
+                }
+                _ => id,
+            })
+        })
+        .collect()
 }
 
 /// One window's toolbar, made or waiting for its window.
@@ -318,6 +363,8 @@ impl AppKitToolbars {
             let Some(ns) = ns_window(native) else { return };
             let key = ljos_controls::system_toolbar::window_key(window);
             let mut state = heard.borrow_mut();
+            // Closed windows' entries go as new ones come.
+            state.windows.retain(|_, w| w.load().is_some());
             state.windows.insert(key, Weak::from_retained(&ns));
             // A window opened again in another's place gets its toolbar
             // anew.
@@ -393,7 +440,7 @@ fn update(made: &NSToolbar, delegate: &Delegate, toolbar: &SystemToolbar) {
             ToolbarEntry::Item(item) => delegate.update_item(&shown, item),
             ToolbarEntry::Group(group) => {
                 if let Some(g) = shown.downcast_ref::<NSToolbarItemGroup>() {
-                    update_group(g, group);
+                    delegate.update_group(g, group);
                 }
             }
             ToolbarEntry::FlexibleSpace | ToolbarEntry::Space => {}
