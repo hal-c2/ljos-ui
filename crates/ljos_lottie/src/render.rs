@@ -481,32 +481,42 @@ struct Drawn {
 /// How many shapes `items` hold, those of nested groups included: the
 /// slots `collect` gives them, in the same order.
 fn shape_count(items: &[Shape], t: f64) -> usize {
-    match split_at_repeater(items) {
-        Some((prefix, rp, suffix)) => {
-            copies(rp, t) * shape_count(prefix, t) + shape_count(suffix, t)
-        }
-        None => items
-            .iter()
-            .map(|s| match s {
-                Shape::Group(inner) => shape_count(inner, t),
-                Shape::Modifier(Modifier::Merge(_)) => 1,
-                s if s.is_geometry() => 1,
-                _ => 0,
-            })
-            .sum(),
+    units(items).map(|u| unit_count(&u, t)).sum()
+}
+
+/// How many slots `collect` gives one unit.
+fn unit_count(unit: &Unit, t: f64) -> usize {
+    match unit {
+        Unit::Repeated(prefix, rp) => copies(rp, t) * shape_count(prefix, t),
+        Unit::Item(Shape::Group(inner)) => shape_count(inner, t),
+        Unit::Item(Shape::Modifier(Modifier::Merge(_))) => 1,
+        Unit::Item(s) if s.is_geometry() => 1,
+        Unit::Item(_) => 0,
     }
 }
 
-/// The items before a group's last repeater, the repeater, and the items
-/// after it: the repeater draws all of the first again for each copy.
-fn split_at_repeater(items: &[Shape]) -> Option<(&[Shape], &Repeater, &[Shape])> {
-    let k = items
-        .iter()
-        .rposition(|s| matches!(s, Shape::Repeater(_)))?;
-    let Shape::Repeater(rp) = &items[k] else {
-        return None;
+/// One step of a group's items as `collect` builds them and `paint`
+/// paints them: an item, or everything before a repeater, which it draws
+/// again for each copy.
+#[derive(Clone, Copy)]
+enum Unit<'a> {
+    Item(&'a Shape),
+    /// The items before a repeater, the repeater's own before it among
+    /// them: a repeater repeats the copies of one before it.
+    Repeated(&'a [Shape], &'a Repeater),
+}
+
+/// The units of a group's items: everything up to its last repeater as
+/// one, then each item after it. Only the last repeater is split at here;
+/// those before it are inside its unit, split at when that is walked, so
+/// `collect` and `paint` meet every repeater the same way.
+fn units(items: &[Shape]) -> impl DoubleEndedIterator<Item = Unit<'_>> {
+    let last = items.iter().rposition(|s| matches!(s, Shape::Repeater(_)));
+    let (head, rest) = match last.map(|k| (k, &items[k])) {
+        Some((k, Shape::Repeater(rp))) => (Some(Unit::Repeated(&items[..k], rp)), &items[k + 1..]),
+        _ => (None, items),
     };
-    Some((&items[..k], rp, &items[k + 1..]))
+    head.into_iter().chain(rest.iter().map(Unit::Item))
 }
 
 /// How many copies a repeater draws: a fraction of one more is a whole
@@ -526,7 +536,8 @@ fn copies(rp: &Repeater, t: f64) -> usize {
 /// that moves and turns lines its copies up rather than spiralling them.
 fn copy_matrix(rp: &Repeater, t: f64, k: usize) -> Affine {
     let tr = &rp.transform;
-    let steps = k as f64 + rp.offset.num(t, 0, 0.0);
+    let offset = rp.offset.num(t, 0, 0.0);
+    let steps = k as f64 + offset;
     let anchor = point(&tr.anchor, t).to_vec2();
     let position = match &tr.position {
         Position::Joined(p) => point(p, t).to_vec2(),
@@ -535,14 +546,15 @@ fn copy_matrix(rp: &Repeater, t: f64, k: usize) -> Affine {
     let scale = tr.scale.at(t);
     let sx = scale.first().copied().unwrap_or(100.0) / 100.0;
     let sy = scale.get(1).copied().unwrap_or(sx * 100.0) / 100.0;
-    // Whole steps compound the scale; the fraction left over scales by
-    // as much of one step.
-    let whole = steps.trunc();
-    let frac = steps - whole;
+    // Whole steps compound the scale. The offset's fraction scales by as
+    // much of one step, 1 + (s - 1)·f, or back by its reciprocal when it
+    // is negative, and each copy compounds a whole step on that: so
+    // lottie-web's RepeaterModifier, whose copies after a negative
+    // fractional offset keep its fraction rather than crossing to the
+    // other side of a step.
+    let (whole, frac) = (offset.trunc() + k as f64, offset.fract());
     let pow = |s: f64| {
-        let n = whole.abs().min(1000.0) as i32;
-        let p = s.powi(n);
-        let p = if whole < 0.0 { 1.0 / p } else { p };
+        let p = s.powi(whole.clamp(-2000.0, 2000.0) as i32);
         p * (1.0 + (s - 1.0) * frac.abs()).powf(frac.signum())
     };
     let (sx, sy) = (pow(sx), pow(sy));
@@ -582,16 +594,16 @@ fn collect(items: &[Shape], t: f64, m: Affine, pieces: &mut Vec<Piece>) {
 /// `collect` for items already in their group's coordinates `m`.
 fn collect_body(items: &[Shape], t: f64, m: Affine, pieces: &mut Vec<Piece>) {
     let first = pieces.len();
-    let items = match split_at_repeater(items) {
-        Some((prefix, rp, suffix)) => {
-            for k in 0..copies(rp, t) {
-                collect_body(prefix, t, m * copy_matrix(rp, t, k), pieces);
+    for unit in units(items) {
+        let item = match unit {
+            Unit::Repeated(prefix, rp) => {
+                for k in 0..copies(rp, t) {
+                    collect_body(prefix, t, m * copy_matrix(rp, t, k), pieces);
+                }
+                continue;
             }
-            suffix
-        }
-        None => items,
-    };
-    for item in items {
+            Unit::Item(item) => item,
+        };
         match item {
             Shape::Modifier(Modifier::Merge(mode)) => {
                 let at = pieces.len();
@@ -675,14 +687,28 @@ fn paint_body(items: &[Shape], t: f64, m: Affine, alpha: f64, paths: &[Drawn], o
     if alpha <= 0.0 {
         return;
     }
-    let Some((prefix, rp, suffix)) = split_at_repeater(items) else {
-        paint_items(items, 0, t, m, alpha, paths, out);
-        return;
-    };
+    let units: Vec<Unit> = units(items).collect();
+    let at = starts(&units, t);
+    // Bottom first: the last item of a group is the lowest. The items
+    // after a repeater are below its copies, and their styles paint every
+    // copy's shapes as well as their own.
+    for j in (0..units.len()).rev() {
+        paint_unit(&units, j, &at, t, m, alpha, paths, out);
+    }
+}
+
+/// Paints the copies of `prefix`, whose shapes are `paths`, each copy's
+/// `shape_count(prefix)` of them after the one before's.
+fn paint_repeated(
+    prefix: &[Shape],
+    rp: &Repeater,
+    t: f64,
+    m: Affine,
+    alpha: f64,
+    paths: &[Drawn],
+    out: &mut Vec<Op>,
+) {
     let (n, per) = (copies(rp, t), shape_count(prefix, t));
-    // The items after the repeater are below the copies, and their styles
-    // paint every copy's shapes as well as their own.
-    paint_items(suffix, n * per, t, m, alpha, paths, out);
     // Above, each copy is drawn over the one before it; below, under it.
     let order: Vec<usize> = if rp.above {
         (0..n).collect()
@@ -692,57 +718,41 @@ fn paint_body(items: &[Shape], t: f64, m: Affine, alpha: f64, paths: &[Drawn], o
     let copy: Vec<(Affine, f64)> = (0..n)
         .map(|k| (m * copy_matrix(rp, t, k), alpha * copy_opacity(rp, t, k, n)))
         .collect();
-    // Item by item, not copy by copy: every copy of an item is drawn before
+    // Unit by unit, not copy by copy: every copy of an item is drawn before
     // any copy of the item above it. Skia's picture of
     // `skottie-repeater.json` draws a group of stars over a group of
-    // circles so, every star whole over every circle.
-    let at = starts(prefix, 0, t);
-    for j in (0..prefix.len()).rev() {
+    // circles so, every star whole over every circle. A repeater before
+    // this one is a unit of its own, its copies painted as one.
+    let units: Vec<Unit> = units(prefix).collect();
+    let at = starts(&units, t);
+    for j in (0..units.len()).rev() {
         for &k in &order {
             let slots = paths.get(k * per..(k + 1) * per).unwrap_or_default();
             let (cm, a) = copy[k];
             if a > 0.0 {
-                paint_item(prefix, j, &at, t, cm, a, slots, out);
+                paint_unit(&units, j, &at, t, cm, a, slots, out);
             }
         }
     }
 }
 
-/// Where each of `items`' shapes start, from `base`, and where the last
-/// ends.
-fn starts(items: &[Shape], base: usize, t: f64) -> Vec<usize> {
-    let mut at = Vec::with_capacity(items.len() + 1);
-    at.push(base);
-    for item in items {
-        let next = at.last().copied().unwrap_or(base) + shape_count(std::slice::from_ref(item), t);
+/// Where each of `units`' shapes start, and where the last ends.
+fn starts(units: &[Unit], t: f64) -> Vec<usize> {
+    let mut at = Vec::with_capacity(units.len() + 1);
+    let mut next = 0;
+    at.push(next);
+    for unit in units {
+        next += unit_count(unit, t);
         at.push(next);
     }
     at
 }
 
-/// Paints the styles of `items`, whose shapes start at `paths[base]`; a
-/// style paints every path before it, those before `base` included.
-fn paint_items(
-    items: &[Shape],
-    base: usize,
-    t: f64,
-    m: Affine,
-    alpha: f64,
-    paths: &[Drawn],
-    out: &mut Vec<Op>,
-) {
-    let at = starts(items, base, t);
-    // Bottom first: the last item of a group is the lowest.
-    for j in (0..items.len()).rev() {
-        paint_item(items, j, &at, t, m, alpha, paths, out);
-    }
-}
-
-/// Paints item `j` of `items`, whose shapes start at `paths[at[j]]`; a
-/// style paints every path before it.
+/// Paints unit `j` of `units`, whose shapes are `paths[at[j]..at[j + 1]]`;
+/// a style paints every path before it.
 #[allow(clippy::too_many_arguments)]
-fn paint_item(
-    items: &[Shape],
+fn paint_unit(
+    units: &[Unit],
     j: usize,
     at: &[usize],
     t: f64,
@@ -751,12 +761,14 @@ fn paint_item(
     paths: &[Drawn],
     out: &mut Vec<Op>,
 ) {
+    let own = paths.get(at[j]..at[j + 1]).unwrap_or_default();
     let before = paths.get(..at[j]).unwrap_or(paths);
-    match &items[j] {
-        Shape::Group(inner) => {
-            let inside = paths.get(at[j]..at[j + 1]).unwrap_or_default();
-            paint(inner, t, m, alpha, inside, out);
-        }
+    let item = match units[j] {
+        Unit::Repeated(prefix, rp) => return paint_repeated(prefix, rp, t, m, alpha, own, out),
+        Unit::Item(item) => item,
+    };
+    match item {
+        Shape::Group(inner) => paint(inner, t, m, alpha, own, out),
         Shape::Fill {
             paint,
             opacity,
@@ -1335,6 +1347,150 @@ mod tests {
         assert_eq!(
             drawn,
             [(10.0, 16.0), (20.0, 16.0), (10.0, 4.0), (20.0, 4.0)]
+        );
+    }
+
+    fn near(a: Rect, b: Rect) -> bool {
+        [a.x0 - b.x0, a.y0 - b.y0, a.x1 - b.x1, a.y1 - b.y1]
+            .iter()
+            .all(|d| d.abs() < 1e-9)
+    }
+
+    fn boxes(shapes: &str) -> Vec<Rect> {
+        render(&one_layer(shapes), 0.0, Affine::IDENTITY)
+            .iter()
+            .map(|op| op.path.bounding_box())
+            .collect()
+    }
+
+    fn assert_boxes(got: &[Rect], want: &[Rect]) {
+        assert!(
+            got.len() == want.len() && got.iter().zip(want).all(|(g, w)| near(*g, *w)),
+            "got {got:?}, want {want:?}"
+        );
+    }
+
+    #[test]
+    fn a_repeater_draws_the_copies_of_a_repeater_before_it() {
+        let square =
+            r#"{"ty":"rc","p":{"a":0,"k":[10,10]},"s":{"a":0,"k":[4,4]},"r":{"a":0,"k":0}}"#;
+        let fill = r#"{"ty":"fl","c":{"a":0,"k":[1,1,1,1]},"o":{"a":0,"k":100}}"#;
+        let rp = |x: u8, y: u8| {
+            format!(
+                r#"{{"ty":"rp","c":{{"a":0,"k":2}},"o":{{"a":0,"k":0}},"m":1,
+                   "tr":{{"p":{{"a":0,"k":[{x},{y}]}},"so":{{"a":0,"k":100}},"eo":{{"a":0,"k":100}}}}}}"#
+            )
+        };
+        let (inner, outer) = (rp(10, 0), rp(0, 20));
+        // A fill between the repeaters fills both of the inner one's
+        // copies, once for each of the outer one's.
+        assert_boxes(
+            &boxes(&format!("{square},{inner},{fill},{outer}")),
+            &[
+                Rect::new(8.0, 8.0, 22.0, 12.0),
+                Rect::new(8.0, 28.0, 22.0, 32.0),
+            ],
+        );
+        // A fill before both is repeated by each: four squares, the inner
+        // copies of the first outer copy first.
+        assert_boxes(
+            &boxes(&format!("{square},{fill},{inner},{outer}")),
+            &[
+                Rect::new(8.0, 8.0, 12.0, 12.0),
+                Rect::new(18.0, 8.0, 22.0, 12.0),
+                Rect::new(8.0, 28.0, 12.0, 32.0),
+                Rect::new(18.0, 28.0, 22.0, 32.0),
+            ],
+        );
+    }
+
+    /// A square 8 wide centred at 10, 10, filled and repeated by a
+    /// repeater with `copies`, `offset` and the transform fields `tr`.
+    fn repeated(copies: f64, offset: f64, tr: &str) -> Vec<Rect> {
+        boxes(&format!(
+            r#"{{"ty":"rc","p":{{"a":0,"k":[10,10]}},"s":{{"a":0,"k":[8,8]}},"r":{{"a":0,"k":0}}}},
+               {{"ty":"fl","c":{{"a":0,"k":[1,1,1,1]}},"o":{{"a":0,"k":100}}}},
+               {{"ty":"rp","c":{{"a":0,"k":{copies}}},"o":{{"a":0,"k":{offset}}},"m":1,
+                 "tr":{{{tr},"so":{{"a":0,"k":100}},"eo":{{"a":0,"k":100}}}}}}"#
+        ))
+    }
+
+    /// A square of `width` centred at `x`, 10.
+    fn square_at(x: f64, width: f64) -> Rect {
+        Rect::from_center_size((x, 10.0), (width, width))
+    }
+
+    #[test]
+    fn a_fraction_of_a_copy_draws_a_whole_one() {
+        assert_boxes(
+            &repeated(2.3, 0.0, r#""p":{"a":0,"k":[20,0]}"#),
+            &[
+                square_at(10.0, 8.0),
+                square_at(30.0, 8.0),
+                square_at(50.0, 8.0),
+            ],
+        );
+    }
+
+    // lottie-web's RepeaterModifier: the position and rotation move on by
+    // the offset and one step a copy; the scale is the step's taken the
+    // offset's whole number of times and once a copy, and by the offset's
+    // fraction f as 1 + (s - 1)·f, or its reciprocal for a negative f.
+    #[test]
+    fn a_fractional_offset_moves_the_copies_on_by_part_of_a_step() {
+        // Each step halves the square about its centre and moves it 20
+        // right; half a step scales it by 0.75 and moves it 10.
+        assert_boxes(
+            &repeated(
+                3.0,
+                0.5,
+                r#""a":{"a":0,"k":[10,10]},"p":{"a":0,"k":[20,0]},"s":{"a":0,"k":[50,50]}"#,
+            ),
+            &[
+                square_at(20.0, 8.0 * 0.75),
+                square_at(40.0, 8.0 * 0.375),
+                square_at(60.0, 8.0 * 0.1875),
+            ],
+        );
+    }
+
+    #[test]
+    fn a_negative_offset_moves_the_copies_back() {
+        // Each step doubles the square: an offset of -1.5 halves it, then
+        // takes the half step back, 1 / 1.5; each copy doubles that.
+        let first = 0.5 / 1.5;
+        assert_boxes(
+            &repeated(
+                3.0,
+                -1.5,
+                r#""a":{"a":0,"k":[10,10]},"p":{"a":0,"k":[20,0]},"s":{"a":0,"k":[200,200]}"#,
+            ),
+            &[
+                square_at(-20.0, 8.0 * first),
+                square_at(0.0, 8.0 * first * 2.0),
+                square_at(20.0, 8.0 * first * 4.0),
+            ],
+        );
+    }
+
+    #[test]
+    fn a_repeater_turns_and_scales_each_copy_about_its_anchor() {
+        // A quarter turn clockwise and half the size about the origin, a
+        // step: the square at 10, 10 goes to -5, 5, then to -2.5, -2.5.
+        let got = repeated(3.0, 0.0, r#""r":{"a":0,"k":90},"s":{"a":0,"k":[50,50]}"#);
+        let want = [
+            square_at(10.0, 8.0),
+            Rect::from_center_size((-5.0, 5.0), (4.0, 4.0)),
+            Rect::from_center_size((-2.5, -2.5), (2.0, 2.0)),
+        ];
+        let close = |a: Rect, b: Rect| {
+            [a.x0 - b.x0, a.y0 - b.y0, a.x1 - b.x1, a.y1 - b.y1]
+                .iter()
+                .all(|d| d.abs() < 1e-6)
+        };
+        assert!(
+            got.len() == 3 && got.iter().zip(want).all(|(g, w)| close(*g, w)),
+            "got {got:?}, want {want:?}"
         );
     }
 
