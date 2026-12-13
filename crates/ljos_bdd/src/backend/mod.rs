@@ -1552,6 +1552,22 @@ pub trait Platform: Backend {
         Err(BackendError::NotImplemented("a menu bar of the system's"))
     }
 
+    /// The system has toolbars of its own, as macOS has. Said before the
+    /// QML.
+    fn system_toolbars(&mut self) -> Result<()> {
+        Err(BackendError::NotImplemented("a toolbar of the system's"))
+    }
+
+    /// The toolbars the system shows, one a window that has one.
+    fn system_toolbars_shown(&mut self) -> Result<Vec<ljos_platform::SystemToolbar>> {
+        Err(BackendError::NotImplemented("a toolbar of the system's"))
+    }
+
+    /// The user chooses the item `text` in the system's toolbar.
+    fn choose_in_system_toolbar(&mut self, _text: &str) -> Result<()> {
+        Err(BackendError::NotImplemented("a toolbar of the system's"))
+    }
+
     /// The URLs the application asked the system to open, in order.
     fn opened_urls(&mut self) -> Result<Vec<String>> {
         Err(BackendError::NotImplemented("the system's opener of URLs"))

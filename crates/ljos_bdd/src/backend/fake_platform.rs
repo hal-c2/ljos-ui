@@ -62,6 +62,9 @@ pub struct FakePlatform {
     /// The system's menu bar, which says the system has one when the
     /// scenario says so.
     menu_bar: ljos_platform::RecordedMenuBar,
+    /// The system's toolbars, which say the system has them when the
+    /// scenario says so.
+    toolbars: ljos_platform::RecordedToolbars,
     /// The count the system shows on the application's icon.
     badge: Rc<Cell<u32>>,
     /// The count the application sets as it starts, when the scenario
@@ -182,6 +185,7 @@ impl FakePlatform {
             ljos_quick::set_safe_area_insets(engine, 0.0, height, 0.0, 0.0);
         }
         platform.set_menu_bar(Rc::new(self.menu_bar.clone()));
+        platform.set_toolbars(Rc::new(self.toolbars.clone()));
         platform.set_held(true);
         Ok(())
     }
@@ -344,6 +348,16 @@ impl FakePlatform {
     /// The menu bar the system shows last.
     pub fn system_menu_bar_shown(&self) -> Option<ljos_platform::SystemBar> {
         self.menu_bar.shown()
+    }
+
+    /// The system has toolbars of its own.
+    pub fn system_toolbars(&mut self) {
+        self.toolbars = ljos_platform::RecordedToolbars::native();
+    }
+
+    /// The toolbars the system shows, by window.
+    pub fn system_toolbars_shown(&self) -> Vec<ljos_platform::SystemToolbar> {
+        self.toolbars.all().into_iter().map(|(_, t)| t).collect()
     }
 
     /// The system asks the user before it grants a permission.

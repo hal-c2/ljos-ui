@@ -374,6 +374,14 @@ pub struct ToolBar {
     pub position: i32,
 }
 
+#[ljos_impl]
+impl ToolBar {
+    #[ljos(on_complete)]
+    fn completed(cx: &Cx) -> Result<(), EngineError> {
+        crate::system_toolbar::adopt(cx.engine, cx.this)
+    }
+}
+
 // ----------------------------------------------------------------- Page
 
 /// `Page`: a pane with a header above its content and a footer below.

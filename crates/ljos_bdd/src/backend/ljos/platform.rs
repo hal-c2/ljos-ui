@@ -523,6 +523,35 @@ impl Platform for LjosBackend {
         live.settle()
     }
 
+    fn system_toolbars(&mut self) -> Result<()> {
+        if self.live.is_some() {
+            return Err(failed(
+                "say that the system shows toolbars of its own before the QML",
+            ));
+        }
+        self.platform.system_toolbars();
+        Ok(())
+    }
+
+    fn system_toolbars_shown(&mut self) -> Result<Vec<ljos_platform::SystemToolbar>> {
+        Ok(self.platform.system_toolbars_shown())
+    }
+
+    fn choose_in_system_toolbar(&mut self, text: &str) -> Result<()> {
+        let shown = self.platform.system_toolbars_shown();
+        let item = shown
+            .iter()
+            .find_map(|t| t.item_named(text))
+            .ok_or_else(|| failed(format!("no item {text:?} in the system's toolbars")))?;
+        // As the system does: a disabled item cannot be chosen.
+        let (id, enabled) = (item.id, item.enabled);
+        let live = self.live()?;
+        if enabled {
+            ljos_controls::system_toolbar::choose(&live.engine, id);
+        }
+        live.settle()
+    }
+
     fn opened_urls(&mut self) -> Result<Vec<String>> {
         Ok(self.platform.opened_urls())
     }

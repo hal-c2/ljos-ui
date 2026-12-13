@@ -29,6 +29,7 @@ use crate::open_url::{OpenUrlService, RecordedUrls};
 use crate::paths::PathEnv;
 use crate::permissions::{PermissionService, UngatedPermissions};
 use crate::sensors::{NoSensors, SensorService};
+use crate::toolbar::{RecordedToolbars, ToolbarService};
 use crate::window_handle::NativeWindow;
 
 /// The log category of platform services.
@@ -281,6 +282,7 @@ pub struct Platform {
     open_url: RefCell<Rc<dyn OpenUrlService>>,
     badge: RefCell<Rc<dyn BadgeService>>,
     menu_bar: RefCell<Rc<dyn MenuBarService>>,
+    toolbars: RefCell<Rc<dyn ToolbarService>>,
     sensors: RefCell<Rc<dyn SensorService>>,
     badge_number: Cell<u32>,
     env: RefCell<Rc<PathEnv>>,
@@ -369,6 +371,7 @@ impl Default for Platform {
             open_url: RefCell::new(Rc::new(RecordedUrls::default())),
             badge: RefCell::new(Rc::new(RecordedBadge::default())),
             menu_bar: RefCell::new(Rc::new(RecordedMenuBar::default())),
+            toolbars: RefCell::new(Rc::new(RecordedToolbars::default())),
             sensors: RefCell::new(Rc::new(NoSensors)),
             badge_number: Cell::new(0),
             env: RefCell::new(Rc::new(PathEnv::for_process())),
@@ -957,6 +960,19 @@ impl Platform {
     /// is made, so a host installs it before the QML is loaded.
     pub fn set_menu_bar(&self, service: Rc<dyn MenuBarService>) {
         *self.menu_bar.borrow_mut() = service;
+    }
+
+    /// What shows the system's toolbars. Until a host installs one it is a
+    /// [`RecordedToolbars`] that says the system has none, and a `ToolBar`
+    /// is drawn in its window.
+    pub fn toolbars(&self) -> Rc<dyn ToolbarService> {
+        Rc::clone(&self.toolbars.borrow())
+    }
+
+    /// Installs what shows the system's toolbars. A `ToolBar` asks when it
+    /// is complete, so a host installs it before the QML is loaded.
+    pub fn set_toolbars(&self, service: Rc<dyn ToolbarService>) {
+        *self.toolbars.borrow_mut() = service;
     }
 
     /// Calls `hook` with each window the host opens for the application,

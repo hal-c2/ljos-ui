@@ -51,6 +51,8 @@ mod appkit_drag;
 mod appkit_drag_out;
 #[cfg(target_os = "macos")]
 mod appkit_menu;
+#[cfg(target_os = "macos")]
+mod appkit_toolbar;
 mod back_told;
 mod backdrop_wgpu;
 mod badge;
