@@ -189,15 +189,21 @@ unsafe fn begin(
                 matches!(cache.program, Linking::Linked(_))
             });
         let size = [info.screen_size_px[0] as i32, info.screen_size_px[1] as i32];
-        let layered = ready && fit(gl, &mut cache.layers, depth, size);
+        let [_, _, w, h] = gl_px(paint.rect, info.pixels_per_point, info.screen_size_px);
+        // The copy beneath is made ready before anything is drawn into the
+        // layer: once the group's shapes are there, a copy that cannot be
+        // made would lose them, where a group never layered is drawn as
+        // normal.
+        let layered = ready
+            && fit(gl, &mut cache.layers, depth, size)
+            && fit_one(gl, &mut cache.beneath, [w.max(1), h.max(1)]);
         if layered {
             let layer = &cache.layers[depth];
             gl.bind_framebuffer(glow::DRAW_FRAMEBUFFER, Some(layer.fb));
-            // Only where the group lies: a layer of the window's size
-            // cleared whole is a cost a software GL pays per pixel.
-            let [x, y, w, h] = gl_px(paint.rect, info.pixels_per_point, info.screen_size_px);
-            gl.enable(glow::SCISSOR_TEST);
-            gl.scissor(x, y, w, h);
+            // Whole, not only where the group lies: a backdrop inside the
+            // group reads around itself, and the layer still holds what an
+            // earlier group drew there.
+            gl.disable(glow::SCISSOR_TEST);
             gl.clear_color(0.0, 0.0, 0.0, 0.0);
             gl.clear(glow::COLOR_BUFFER_BIT);
         } else {
