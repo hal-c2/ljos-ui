@@ -29,6 +29,10 @@ pub(crate) struct Site {
     /// Where the property is: a JSON pointer from the root.
     pub pointer: String,
     /// What to call it in a warning: its layer's name and the path to it.
+    #[cfg_attr(
+        not(feature = "expressions"),
+        expect(dead_code, reason = "only QuickJS's warnings name one property")
+    )]
     pub label: String,
     pub source: String,
     /// The first and last frame of its layer's own time that can be shown.
