@@ -5,6 +5,7 @@
 # the reasons already written. A fix removes its line.
 
 # expressions
+footage/data.json expressions: its text comes from an expression reading the data layer, which is not run (score 0.239 at frame 1)
 lights.json expressions: expressions are not run, also uses effects (score 0.629 at frame 149)
 ripple.json expressions: expressions are not run, also uses effects (4 differing pixels together at frame 180 (score 0.949))
 
@@ -26,5 +27,4 @@ adrock.json schema: /layers/28/shapes/0/it/2/s: 'a' is a required property
 bacon.json schema: /assets/3/layers/0/shapes/0/it/0/ks/k/10: 's' is a required property
 
 # text
-banner.json text: text layers are not drawn, also uses masks, modifiers (score 0.710 at frame 301)
-footage/data.json text: text layers are not drawn, also uses image, expressions (score 0.242 at frame 1)
+banner.json text: laid out as lottie-web lays it out; Chrome's hinted glyphs differ from Ljós's filled outlines at the edges (score 0.997 at frame 602)

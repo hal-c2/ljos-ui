@@ -11,7 +11,9 @@ traffic_lights/animations/Remix_of_Untitled_file.json effects: layer effects are
 emojis/animations/thumb-up.json expressions: expressions are not run (score 0.885 at frame 89)
 
 # image
+image/animations/f1a48d1d-b6e6-404e-9a0c-687e35d0f2fe.json image: image layers are not drawn; the text is drawn right, also uses masks, slots (score 0.656 at frame 44)
 lottie/gif_embedded.json image: image layers are not drawn (score 0.000 at frame 1)
+lottie/image.json image: image layers are not drawn; the text is drawn right, also uses masks, slots (score 0.656 at frame 44)
 set_random/a/random_timer.json image: image layers are not drawn, also uses modifiers (score 0.138 at frame 1)
 
 # paths
@@ -38,9 +40,3 @@ audio_formats/a/audio_formats.json schema: /assets/4: 'layers' is a required pro
 
 # slots
 multi_themes/a/Main_Scene.json slots: slots are not filled (score 0.099 at frame 89)
-
-# text
-elapsed_time/a/counter.json text: text layers are not drawn, also uses mattes, effects (score 0.555 at frame 1)
-image/animations/f1a48d1d-b6e6-404e-9a0c-687e35d0f2fe.json text: text layers are not drawn, also uses image, masks, slots (score 0.606 at frame 44)
-lottie/image.json text: text layers are not drawn, also uses image, masks, slots (score 0.606 at frame 44)
-lottie/text.json text: text layers are not drawn, also uses slots (score 0.207 at frame 1)
