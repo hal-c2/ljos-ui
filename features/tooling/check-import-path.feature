@@ -88,3 +88,26 @@ Feature: Checking and auditing a program whose modules are on its import path
       And the command's output mentions "app/Panel.qml:"
       And the command's output does not mention "/app/Main.qml:"
       And the command's output mentions "2 file(s): 0 error(s), 0 warning(s), 0 hint(s)"
+
+    Scenario: One file's heavy turn is not counted against the files after it
+      Given the file "app/Heavy.qml":
+        """qml
+        import QtQuick
+        Rectangle {
+            width: 100
+            height: 50
+            property int total: 0
+            Timer {
+                interval: 10
+                running: true
+                onTriggered: {
+                    let sum = 0
+                    for (let i = 0; i < 5000000; i++) sum += i % 7
+                    total = sum
+                }
+            }
+        }
+        """
+      When the author runs "ljos audit app/Heavy.qml app/Main.qml -I shared --matrix current --rules health-turn-over-budget"
+      Then the command exits with status 1
+      And the command's output mentions "2 file(s): 1 error(s), 0 warning(s), 0 hint(s)"
