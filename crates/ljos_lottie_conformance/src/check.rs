@@ -142,7 +142,9 @@ impl Verdict {
     /// Whether `outcome` fails as its known line says it does.
     #[must_use]
     pub fn known_failure(&self, outcome: &Outcome) -> bool {
-        !outcome.right && self.known.contains_key(&outcome.name) && !self.new.contains(&outcome.name)
+        !outcome.right
+            && self.known.contains_key(&outcome.name)
+            && !self.new.contains(&outcome.name)
     }
 }
 
