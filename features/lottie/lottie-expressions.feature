@@ -161,6 +161,77 @@ Feature: A property's expression decides its value
       Then the pixel at 19, 50 of the window is "#ffffff"
       And the pixel at 10, 50 of the window is "#000000"
 
+    Scenario: A loop of the last seconds repeats the keyframes in them
+      Given the text file "last-seconds.json":
+        """
+        {"v":"5.7.0","fr":10,"ip":0,"op":40,"w":100,"h":100,"layers":[{"ty":4,"ip":0,"op":40,"st":0,"ks":{
+        "p":{"a":1,"k":[{"t":0,"s":[10,50],"o":{"x":[0],"y":[0]},"i":{"x":[1],"y":[1]}},
+        {"t":5,"s":[40,50],"o":{"x":[0],"y":[0]},"i":{"x":[1],"y":[1]}},
+        {"t":10,"s":[70,50]}],
+        "x":"var $bm_rt;\n$bm_rt = loopOutDuration('cycle', 0.5);"}},"shapes":[
+        {"ty":"rc","p":{"a":0,"k":[0,0]},"s":{"a":0,"k":[10,10]},"r":{"a":0,"k":0}},
+        {"ty":"fl","c":{"a":0,"k":[1,1,1,1]},"o":{"a":0,"k":100}}]}]}
+        """
+      And the QML:
+        """qml
+        import QtQuick
+        import Qt.labs.lottieqt
+        Item {
+          width: 100; height: 100
+          LottieAnimation { objectName: "anim"; source: "last-seconds.json"; autoPlay: false }
+        }
+        """
+      When the method "gotoAndStop" of "anim" is called with 13
+      Then the pixel at 58, 50 of the window is "#ffffff"
+      And the pixel at 28, 50 of the window is "#000000"
+
+    Scenario: A loop of the first seconds repeats the keyframes in them before the first
+      Given the text file "first-seconds.json":
+        """
+        {"v":"5.7.0","fr":10,"ip":0,"op":40,"w":100,"h":100,"layers":[{"ty":4,"ip":0,"op":40,"st":0,"ks":{
+        "p":{"a":1,"k":[{"t":10,"s":[10,50],"o":{"x":[0],"y":[0]},"i":{"x":[1],"y":[1]}},
+        {"t":15,"s":[40,50],"o":{"x":[0],"y":[0]},"i":{"x":[1],"y":[1]}},
+        {"t":20,"s":[70,50]}],
+        "x":"var $bm_rt;\n$bm_rt = loopInDuration('cycle', 0.5);"}},"shapes":[
+        {"ty":"rc","p":{"a":0,"k":[0,0]},"s":{"a":0,"k":[10,10]},"r":{"a":0,"k":0}},
+        {"ty":"fl","c":{"a":0,"k":[1,1,1,1]},"o":{"a":0,"k":100}}]}]}
+        """
+      And the QML:
+        """qml
+        import QtQuick
+        import Qt.labs.lottieqt
+        Item {
+          width: 100; height: 100
+          LottieAnimation { objectName: "anim"; source: "first-seconds.json"; autoPlay: false }
+        }
+        """
+      When the method "gotoAndStop" of "anim" is called with 7
+      Then the pixel at 22, 50 of the window is "#ffffff"
+      And the pixel at 52, 50 of the window is "#000000"
+
+    Scenario: A loop of seconds that end between two keys repeats from that time
+      Given the text file "between-keys.json":
+        """
+        {"v":"5.7.0","fr":10,"ip":0,"op":40,"w":100,"h":100,"layers":[{"ty":4,"ip":0,"op":40,"st":0,"ks":{
+        "p":{"a":1,"k":[{"t":0,"s":[10,50],"o":{"x":[0],"y":[0]},"i":{"x":[1],"y":[1]}},
+        {"t":10,"s":[40,50]}],
+        "x":"var $bm_rt;\n$bm_rt = loopOutDuration('cycle', 0.5);"}},"shapes":[
+        {"ty":"rc","p":{"a":0,"k":[0,0]},"s":{"a":0,"k":[10,10]},"r":{"a":0,"k":0}},
+        {"ty":"fl","c":{"a":0,"k":[1,1,1,1]},"o":{"a":0,"k":100}}]}]}
+        """
+      And the QML:
+        """qml
+        import QtQuick
+        import Qt.labs.lottieqt
+        Item {
+          width: 100; height: 100
+          LottieAnimation { objectName: "anim"; source: "between-keys.json"; autoPlay: false }
+        }
+        """
+      When the method "gotoAndStop" of "anim" is called with 13
+      Then the pixel at 34, 50 of the window is "#ffffff"
+      And the pixel at 19, 50 of the window is "#000000"
+
   Rule: Any other expression runs as JavaScript against the composition
 
     Scenario: An expression reads the time
@@ -270,6 +341,117 @@ Feature: A property's expression decides its value
       Then the pixel at 30, 50 of the window is "#ffffff"
       And the log has an info matching "expression.*Nowhere"
 
+    Scenario: A random number seeded to be timeless is the same at every time
+      Given the text file "timeless.json":
+        """
+        {"v":"5.7.0","fr":10,"ip":0,"op":40,"w":100,"h":100,"layers":[
+        {"ty":4,"ind":1,"ip":0,"op":40,"st":0,"ks":{"p":{"a":0,"k":[30,50],
+        "x":"var $bm_rt;\nvar o = thisComp.layer('Dice').transform.opacity;\n$bm_rt = [o.valueAtTime(0) == o.valueAtTime(1) ? 50 : 10, 50];"}},"shapes":[
+        {"ty":"rc","p":{"a":0,"k":[0,0]},"s":{"a":0,"k":[10,10]},"r":{"a":0,"k":0}},
+        {"ty":"fl","c":{"a":0,"k":[1,1,1,1]},"o":{"a":0,"k":100}}]},
+        {"ty":3,"nm":"Dice","ind":2,"ip":0,"op":40,"st":0,"ks":{"o":{"a":0,"k":100,
+        "x":"var $bm_rt;\nseedRandom(4, true);\n$bm_rt = random() * 100;"}}}]}
+        """
+      And the QML:
+        """qml
+        import QtQuick
+        import Qt.labs.lottieqt
+        Item {
+          width: 100; height: 100
+          LottieAnimation { source: "timeless.json"; autoPlay: false }
+        }
+        """
+      Then the pixel at 50, 50 of the window is "#ffffff"
+      And the pixel at 10, 50 of the window is "#000000"
+
+    Scenario: A seeded random number still changes with time
+      Given the text file "seeded.json":
+        """
+        {"v":"5.7.0","fr":10,"ip":0,"op":40,"w":100,"h":100,"layers":[
+        {"ty":4,"ind":1,"ip":0,"op":40,"st":0,"ks":{"p":{"a":0,"k":[30,50],
+        "x":"var $bm_rt;\nvar o = thisComp.layer('Dice').transform.opacity;\n$bm_rt = [o.valueAtTime(0) == o.valueAtTime(1) ? 50 : 10, 50];"}},"shapes":[
+        {"ty":"rc","p":{"a":0,"k":[0,0]},"s":{"a":0,"k":[10,10]},"r":{"a":0,"k":0}},
+        {"ty":"fl","c":{"a":0,"k":[1,1,1,1]},"o":{"a":0,"k":100}}]},
+        {"ty":3,"nm":"Dice","ind":2,"ip":0,"op":40,"st":0,"ks":{"o":{"a":0,"k":100,
+        "x":"var $bm_rt;\nseedRandom(4);\n$bm_rt = random() * 100;"}}}]}
+        """
+      And the QML:
+        """qml
+        import QtQuick
+        import Qt.labs.lottieqt
+        Item {
+          width: 100; height: 100
+          LottieAnimation { source: "seeded.json"; autoPlay: false }
+        }
+        """
+      Then the pixel at 10, 50 of the window is "#ffffff"
+      And the pixel at 50, 50 of the window is "#000000"
+
+    Scenario: Another seed gives another wiggle
+      Given the text file "wiggle-seed.json":
+        """
+        {"v":"5.7.0","fr":10,"ip":0,"op":40,"w":100,"h":100,"layers":[{"ty":4,"ip":0,"op":40,"st":0,"ks":{
+        "p":{"a":0,"k":[30,50],"x":"var $bm_rt;\nseedRandom(1);\nvar a = wiggle(2, 30);\nseedRandom(2);\nvar b = wiggle(2, 30);\n$bm_rt = [a[0] != b[0] ? 50 : 10, 50];"}},"shapes":[
+        {"ty":"rc","p":{"a":0,"k":[0,0]},"s":{"a":0,"k":[10,10]},"r":{"a":0,"k":0}},
+        {"ty":"fl","c":{"a":0,"k":[1,1,1,1]},"o":{"a":0,"k":100}}]}]}
+        """
+      And the QML:
+        """qml
+        import QtQuick
+        import Qt.labs.lottieqt
+        Item {
+          width: 100; height: 100
+          LottieAnimation { source: "wiggle-seed.json"; autoPlay: false }
+        }
+        """
+      Then the pixel at 50, 50 of the window is "#ffffff"
+      And the pixel at 10, 50 of the window is "#000000"
+      And the pixel at 30, 50 of the window is "#000000"
+
+    Scenario: An expression draws a path that moves
+      Given the text file "moving-path.json":
+        """
+        {"v":"5.7.0","fr":10,"ip":0,"op":40,"w":100,"h":100,"layers":[{"ty":4,"ip":0,"op":40,"st":0,"ks":{},"shapes":[
+        {"ty":"sh","ks":{"a":0,"k":{"c":true,"v":[[5,45],[15,45],[15,55],[5,55]],"i":[[0,0],[0,0],[0,0],[0,0]],"o":[[0,0],[0,0],[0,0],[0,0]]},
+        "x":"var $bm_rt;\nvar x = 10 + time * 60;\n$bm_rt = createPath([[x - 5, 45], [x + 5, 45], [x + 5, 55], [x - 5, 55]], [], [], true);"}},
+        {"ty":"fl","c":{"a":0,"k":[1,1,1,1]},"o":{"a":0,"k":100}}]}]}
+        """
+      And the QML:
+        """qml
+        import QtQuick
+        import Qt.labs.lottieqt
+        Item {
+          width: 100; height: 100
+          LottieAnimation { objectName: "anim"; source: "moving-path.json"; autoPlay: false }
+        }
+        """
+      When the method "gotoAndStop" of "anim" is called with 5
+      Then the pixel at 40, 50 of the window is "#ffffff"
+      And the pixel at 10, 50 of the window is "#000000"
+
+    Scenario: An expression on a text document is refused and the file still plays
+      Given the text file "text-document.json":
+        """
+        {"v":"5.7.0","fr":10,"ip":0,"op":40,"w":100,"h":100,"layers":[
+        {"ty":4,"ind":1,"ip":0,"op":40,"st":0,"ks":{"p":{"a":0,"k":[30,50]}},"shapes":[
+        {"ty":"rc","p":{"a":0,"k":[0,0]},"s":{"a":0,"k":[10,10]},"r":{"a":0,"k":0}},
+        {"ty":"fl","c":{"a":0,"k":[1,1,1,1]},"o":{"a":0,"k":100}}]},
+        {"ty":5,"nm":"Label","ind":2,"ip":0,"op":40,"st":0,"ks":{},"t":{
+        "d":{"k":[{"s":{"t":"hi","s":10,"f":"Sans","fc":[1,1,1]},"t":0}],"x":"var $bm_rt;\n$bm_rt = 'bye';"},
+        "p":{},"m":{},"a":[]}}]}
+        """
+      And the QML:
+        """qml
+        import QtQuick
+        import Qt.labs.lottieqt
+        Item {
+          width: 100; height: 100
+          LottieAnimation { source: "text-document.json"; autoPlay: false }
+        }
+        """
+      Then the pixel at 30, 50 of the window is "#ffffff"
+      And the log has an info matching "Label.*not a number, a list or a path"
+
     Scenario: An expression that never ends is stopped and the file still plays
       Given the text file "endless.json":
         """
@@ -290,3 +472,4 @@ Feature: A property's expression decides its value
       Then the property "status" of "anim" is 2
       And the pixel at 30, 50 of the window is "#ffffff"
       And the pixel at 80, 50 of the window is "#000000"
+      And the log has an info matching "did not end in time"
