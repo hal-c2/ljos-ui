@@ -61,10 +61,56 @@ pub struct Layer {
     pub start_time: f64,
     pub stretch: f64,
     pub transform: Transform,
-    /// Drawn only through the layer above it (a track matte), or hidden.
     pub hidden: bool,
+    /// A track matte's source (`td`): drawn only through the layer it
+    /// mattes, never by itself.
+    pub matte_source: bool,
+    /// The track matte this layer is drawn through (`tt`).
+    pub matte: Option<Matte>,
+    /// Masks cut the layer's content, in order (`masksProperties`).
+    pub masks: Vec<Mask>,
     /// The layer's effects (`ef`), applied in their order.
     pub effects: Vec<Effect>,
+}
+
+/// How a layer is drawn through another one's picture.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Matte {
+    pub mode: MatteMode,
+    /// The source's `ind` (`tp`); without it the layer just above is.
+    pub source: Option<i64>,
+}
+
+/// What of the matte's picture lets the layer through.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum MatteMode {
+    Alpha,
+    AlphaInverted,
+    Luma,
+    LumaInverted,
+}
+
+#[derive(Debug)]
+pub struct Mask {
+    pub mode: MaskMode,
+    pub inverted: bool,
+    /// In the layer's own coordinates, as its shapes are.
+    pub path: Anim<Bez>,
+    pub opacity: Prop,
+    /// How far the outline grows (shrinks when negative), in pixels.
+    pub expansion: Prop,
+}
+
+/// How a mask joins the masks before it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum MaskMode {
+    None,
+    Add,
+    Subtract,
+    Intersect,
+    Lighten,
+    Darken,
+    Difference,
 }
 
 /// One of a layer's effects: its type and its controls, in their order,
@@ -361,14 +407,25 @@ fn layer(o: &Map<String, Value>, warnings: &mut Vec<String>) -> Layer {
         }
         _ => LayerKind::Empty,
     };
-    if o.get("masksProperties")
-        .is_some_and(|m| m.as_array().is_some_and(|a| !a.is_empty()))
-    {
-        warnings.push("masks are not applied".to_owned());
+    let matte = match o.get("tt").and_then(Value::as_i64) {
+        Some(1) => Some(MatteMode::Alpha),
+        Some(2) => Some(MatteMode::AlphaInverted),
+        Some(3) => Some(MatteMode::Luma),
+        Some(4) => Some(MatteMode::LumaInverted),
+        _ => None,
     }
-    if o.get("tt").is_some() {
-        warnings.push("track mattes are not applied".to_owned());
-    }
+    .map(|mode| Matte {
+        mode,
+        source: o.get("tp").and_then(Value::as_i64),
+    });
+    let masks = o
+        .get("masksProperties")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter_map(Value::as_object)
+        .map(mask)
+        .collect();
     Layer {
         kind,
         index: o.get("ind").and_then(Value::as_i64),
@@ -382,9 +439,32 @@ fn layer(o: &Map<String, Value>, warnings: &mut Vec<String>) -> Layer {
             .and_then(Value::as_object)
             .map(transform)
             .unwrap_or_default(),
-        // A matte source is drawn only through the layer it masks.
-        hidden: flag(o, "hd") || flag(o, "td"),
+        hidden: flag(o, "hd"),
+        matte_source: flag(o, "td"),
+        matte,
+        masks,
         effects: effects(o.get("ef"), warnings),
+    }
+}
+
+fn mask(o: &Map<String, Value>) -> Mask {
+    let mode = match o.get("mode").and_then(Value::as_str) {
+        Some("n") => MaskMode::None,
+        Some("s") => MaskMode::Subtract,
+        Some("i") => MaskMode::Intersect,
+        Some("l") => MaskMode::Lighten,
+        Some("d") => MaskMode::Darken,
+        Some("f") => MaskMode::Difference,
+        // Add is After Effects' default, and what a mask without a mode
+        // does in every player.
+        _ => MaskMode::Add,
+    };
+    Mask {
+        mode,
+        inverted: o.get("inv").is_some_and(flag_value),
+        path: o.get("pt").map(bez_prop).unwrap_or_default(),
+        opacity: o.get("o").map(prop).unwrap_or(Anim::Static(vec![100.0])),
+        expansion: o.get("x").map(prop).unwrap_or_default(),
     }
 }
 

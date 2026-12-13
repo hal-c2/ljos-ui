@@ -65,7 +65,9 @@
 
 pub mod anim;
 pub mod clock;
+mod cut;
 mod effect;
+mod mask;
 pub mod model;
 pub mod render;
 

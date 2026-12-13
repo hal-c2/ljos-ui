@@ -4,11 +4,6 @@
 # the reasons already written. A fix removes its line.
 lottiefiles/layers/image-layer-transform.json image-layer: image layers are not drawn
 lottiefiles/layers/image-layer.json image-layer: image layers are not drawn
-lottiefiles/layers/mask-expansion.json masks: not applied
-lottiefiles/layers/mask-multiple.json masks: not applied
-lottiefiles/layers/mask.json masks: not applied
-lottiefiles/layers/matte-above.json mattes: not applied, the matte source is hidden
-lottiefiles/layers/matte-below.json mattes: not applied, the matte source is hidden
 lottiefiles/properties/position-path-auto-orient.json auto-orient: the layer does not turn along its path
 lottiefiles/shape-modifiers/bloat.json pucker-bloat: not built, the shape is drawn unchanged
 lottiefiles/shape-modifiers/offset-path-round.json offset-path: not built, the shape is drawn unchanged

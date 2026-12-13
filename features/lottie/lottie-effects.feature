@@ -40,6 +40,31 @@ Feature: A layer's effects change how it is drawn
     Then the pixel at 50, 50 of the window is "#00ff00"
     And the pixel at 20, 50 of the window is "#000000"
 
+  # The layer starts at -4, and its Fill turns from red to green at 7:
+  # were the keyframes on the layer's own time, frame 4 would read 8 and be
+  # green already. They are on the composition's time, as its transform's
+  # are, so frame 4 is still red and frame 8 is green.
+  Scenario: A layer's effects keep the time of the composition it sits in
+    Given the text file "fill-time.json":
+      """
+      {"v":"5.7.0","fr":10,"ip":0,"op":10,"w":100,"h":100,"layers":[{"ty":4,"ip":0,"op":10,"st":-4,"ks":{},
+      "ef":[{"ty":21,"nm":"Fill","en":1,"ef":[{"ty":10,"v":{"a":0,"k":0}},{"ty":7,"v":{"a":0,"k":0}},{"ty":2,"v":{"a":1,"k":[{"t":0,"s":[1,0,0,1],"h":1},{"t":7,"s":[0,1,0,1]}]}},{"ty":7,"v":{"a":0,"k":0}},{"ty":0,"v":{"a":0,"k":0}},{"ty":0,"v":{"a":0,"k":0}},{"ty":0,"v":{"a":0,"k":1}}]}],
+      "shapes":[{"ty":"rc","p":{"a":0,"k":[50,50]},"s":{"a":0,"k":[40,40]},"r":{"a":0,"k":0}},{"ty":"fl","c":{"a":0,"k":[1,1,1,1]},"o":{"a":0,"k":100}}]}]}
+      """
+    And the QML:
+      """qml
+      import QtQuick
+      import Qt.labs.lottieqt
+      Item {
+        width: 100; height: 100
+        LottieAnimation { objectName: "anim"; source: "fill-time.json"; autoPlay: false }
+      }
+      """
+    When the method "gotoAndStop" of "anim" is called with 4
+    Then the pixel at 50, 50 of the window is "#ff0000"
+    When the method "gotoAndStop" of "anim" is called with 8
+    Then the pixel at 50, 50 of the window is "#00ff00"
+
   Scenario: Fill at half opacity lets half the layer through
     Given the text file "fill-half.json":
       """

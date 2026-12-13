@@ -20,6 +20,7 @@ use ljos::item::{
 };
 
 use crate::effect;
+use crate::mask;
 use crate::model::{
     Bez, Composition, DashKind, Gradient, Layer, LayerKind, Paint, Position, Prop, Shape,
     StrokeStyle, Transform,
@@ -58,12 +59,16 @@ pub fn render(comp: &Composition, frame: f64, view: Affine) -> Vec<Op> {
         frame
     };
     let mut out = Vec::new();
-    let mut budget = LAYER_BUDGET;
+    let mut budget = Budget {
+        left: LAYER_BUDGET,
+        cut: 0,
+    };
     // What the frame shows, which a blur or a shadow need draw no further
     // than.
     let area = view.transform_rect_bbox(Rect::new(0.0, 0.0, comp.width, comp.height));
     let walk = Walk { comp, area };
-    layers(&walk, &comp.layers, t, view, 1.0, 0, &mut budget, &mut out);
+    // A frame that runs out keeps what it drew before it did.
+    let _ = layers(&walk, &comp.layers, t, view, 1.0, 0, &mut budget, &mut out);
     out
 }
 
@@ -71,6 +76,29 @@ pub fn render(comp: &Composition, frame: f64, view: Affine) -> Vec<Op> {
 struct Walk<'a> {
     comp: &'a Composition,
     area: Rect,
+}
+
+/// The frame's layer budget ran out before all that was asked for was
+/// drawn: what was drawn is only part of the picture, so nothing may be
+/// seen through it.
+struct Spent;
+
+/// What one frame may still visit, and where it stopped short.
+struct Budget {
+    /// Layers and matte links the frame may still visit (LAYER_BUDGET).
+    left: usize,
+    /// How many compositions were left out for lying deeper than
+    /// MAX_DEPTH. Unlike a spent budget this stops only that branch, so a
+    /// picture drawn while it grew is not all there, though the frame goes
+    /// on.
+    cut: usize,
+}
+
+impl Budget {
+    fn spend(&mut self) -> Result<(), Spent> {
+        self.left = self.left.checked_sub(1).ok_or(Spent)?;
+        Ok(())
+    }
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -81,75 +109,222 @@ fn layers(
     m: Affine,
     alpha: f64,
     depth: usize,
-    budget: &mut usize,
+    budget: &mut Budget,
     out: &mut Vec<Op>,
-) {
+) -> Result<(), Spent> {
     if depth > MAX_DEPTH {
-        return;
+        budget.cut += 1;
+        return Ok(());
     }
-    let comp = walk.comp;
-    for layer in list.iter().rev() {
-        let Some(left) = budget.checked_sub(1) else {
-            return;
-        };
-        *budget = left;
-        if layer.hidden || t < layer.in_point || t >= layer.out_point {
+    for (i, layer) in list.iter().enumerate().rev() {
+        budget.spend()?;
+        // A matte source is seen only through the layer it mattes.
+        if layer.hidden || layer.matte_source {
             continue;
         }
-        let local = local_time(layer, t);
-        let a = alpha * (layer.transform.opacity.num(local, 0, 100.0) / 100.0);
-        if a <= 0.0 {
-            continue;
-        }
-        let world = m * layer_matrix(list, layer, t, 0);
-        let start = out.len();
-        match &layer.kind {
-            LayerKind::Shapes(shapes) => shape_layer(shapes, local, world, a, out),
-            LayerKind::Precomp { id, remap } => {
-                let Some(inner) = comp.assets.get(id) else {
-                    continue;
-                };
-                let inner_t = remap
-                    .as_ref()
-                    .map_or(local, |r| r.num(local, 0, 0.0) * comp.frame_rate);
-                layers(walk, inner, inner_t, world, a, depth + 1, budget, out);
-            }
-            LayerKind::Solid {
-                color,
-                width,
-                height,
-            } => {
-                let mut path = Rect::new(0.0, 0.0, *width, *height).to_path(TOLERANCE);
-                path.apply_affine(world);
-                let [r, g, b, _] = *color;
-                out.push(Op {
-                    path: Arc::new(path),
-                    style: ShapeStyle::Fill(FillRule::NonZero),
-                    brush: Brush::Solid(Rgba::from_straight(
-                        r as f32, g as f32, b as f32, a as f32,
-                    )),
-                });
-            }
-            LayerKind::Empty => {}
-        }
-        if layer.effects.iter().any(|e| e.enabled) {
-            let mut drawn = out.split_off(start);
-            effect::apply(&layer.effects, local, world, walk.area, &mut drawn);
-            out.append(&mut drawn);
-        }
+        draw_matted(walk, list, i, t, m, alpha, depth, budget, out)?;
     }
+    Ok(())
 }
 
-/// The time inside a layer: its keyframes count from its start time, at
-/// its stretch.
-fn local_time(layer: &Layer, t: f64) -> f64 {
+/// The layer at `i` of `list`, seen through its track matte if it has one.
+/// A matte source with a matte of its own lends the picture that matte
+/// leaves (Skia's `skottie-chained-mattes.json`), and so on down the
+/// chain. A link whose source is already in the chain (`tp` can name a
+/// layer that mattes it back) lends nothing, as a source that is not there
+/// does; each link is charged to the frame's layer budget, and a frame
+/// that runs out draws nothing more, the layer at `i` included: a matte
+/// drawn in part would show the layer where the rest would hide it. For
+/// that reason too a source that holds compositions deeper than MAX_DEPTH
+/// lends no matte: the layer at `i` is not drawn, though the frame goes on.
+#[allow(clippy::too_many_arguments)]
+fn draw_matted(
+    walk: &Walk<'_>,
+    list: &[Layer],
+    i: usize,
+    t: f64,
+    m: Affine,
+    alpha: f64,
+    depth: usize,
+    budget: &mut Budget,
+    out: &mut Vec<Op>,
+) -> Result<(), Spent> {
+    if list[i].matte.is_none() {
+        return draw_layer(walk, list, &list[i], t, m, alpha, depth, budget, out);
+    }
+    // Each link's own picture, from the layer drawn down its chain. A link
+    // that draws nothing (or only paint that leaves no pixel) shows
+    // nothing whatever its source lends, so the chain is followed only
+    // while there is something to see through.
+    // Walked in a loop, not by recursion: a valid chain is as long as the
+    // list, and the stack is not.
+    let mut links: Vec<(usize, Vec<Op>)> = Vec::new();
+    let mut at = Some(i);
+    while let Some(k) = at {
+        let layer = &list[k];
+        // The source's own opacity counts, what the layers around both
+        // lend counts once, on the layer drawn.
+        let a = if links.is_empty() { alpha } else { 1.0 };
+        let mut own = Vec::new();
+        let cut = budget.cut;
+        draw_layer(walk, list, layer, t, m, a, depth, budget, &mut own)?;
+        if !links.is_empty() && budget.cut != cut {
+            return Ok(());
+        }
+        let Some(matte) = layer.matte else {
+            links.push((k, own));
+            break;
+        };
+        let blank = !shows(&own);
+        links.push((k, own));
+        if blank {
+            break;
+        }
+        let source = match matte.source {
+            Some(ind) => list.iter().position(|l| l.index == Some(ind)),
+            None => k.checked_sub(1),
+        };
+        at = source.filter(|s| !links.iter().any(|(l, _)| l == s));
+        if at.is_some() {
+            budget.spend()?;
+        }
+    }
+    // The chain's end lends its own picture (or, matted by nothing, what
+    // nothing lets through); each link up sees through the one below.
+    let mut picture = Vec::new();
+    for (k, own) in links.into_iter().rev() {
+        let mut next = Vec::new();
+        match list[k].matte {
+            Some(matte) if shows(&own) => mask::matted(own, &picture, matte.mode, &mut next),
+            Some(_) => {}
+            None => next = own,
+        }
+        picture = next;
+    }
+    out.extend(picture);
+    Ok(())
+}
+
+/// Whether any of `ops` can leave a pixel: a shape painted with nothing
+/// (a fill whose colour has alpha 0, say) still takes its place in the
+/// list.
+fn shows(ops: &[Op]) -> bool {
+    ops.iter().any(|op| !op.brush.is_invisible())
+}
+
+/// One layer, its masks applied, whether or not something else is drawn
+/// through it.
+#[allow(clippy::too_many_arguments)]
+fn draw_layer(
+    walk: &Walk<'_>,
+    list: &[Layer],
+    layer: &Layer,
+    t: f64,
+    m: Affine,
+    alpha: f64,
+    depth: usize,
+    budget: &mut Budget,
+    out: &mut Vec<Op>,
+) -> Result<(), Spent> {
+    if t < layer.in_point || t >= layer.out_point {
+        return Ok(());
+    }
+    let a = alpha * (layer.transform.opacity.num(t, 0, 100.0) / 100.0);
+    if a <= 0.0 {
+        return Ok(());
+    }
+    let world = m * layer_matrix(list, layer, t, 0);
+    let start = out.len();
+    if layer.masks.is_empty() {
+        draw_content(walk, layer, t, world, a, depth, budget, out)?;
+    } else {
+        let mut own = Vec::new();
+        draw_content(walk, layer, t, world, a, depth, budget, &mut own)?;
+        mask::masked(own, &layer.masks, t, world, out);
+    }
+    // Effects take the layer as its masks leave it, as After Effects
+    // orders them; their controls' keyframes are on the layer's own time,
+    // as its transform's are.
+    if layer.effects.iter().any(|e| e.enabled) {
+        let mut drawn = out.split_off(start);
+        effect::apply(&layer.effects, t, world, walk.area, &mut drawn);
+        out.append(&mut drawn);
+    }
+    Ok(())
+}
+
+#[allow(clippy::too_many_arguments)]
+fn draw_content(
+    walk: &Walk<'_>,
+    layer: &Layer,
+    t: f64,
+    world: Affine,
+    a: f64,
+    depth: usize,
+    budget: &mut Budget,
+    out: &mut Vec<Op>,
+) -> Result<(), Spent> {
+    let comp = walk.comp;
+    match &layer.kind {
+        LayerKind::Shapes(shapes) => shape_layer(shapes, t, world, a, out),
+        LayerKind::Precomp { id, remap } => {
+            let Some(inner) = comp.assets.get(id) else {
+                return Ok(());
+            };
+            let inner_t = remap.as_ref().map_or_else(
+                || inner_time(layer, t),
+                |r| remapped(layer, r.num(t, 0, 0.0) * comp.frame_rate),
+            );
+            return layers(walk, inner, inner_t, world, a, depth + 1, budget, out);
+        }
+        LayerKind::Solid {
+            color,
+            width,
+            height,
+        } => {
+            let mut path = Rect::new(0.0, 0.0, *width, *height).to_path(TOLERANCE);
+            path.apply_affine(world);
+            let [r, g, b, _] = *color;
+            out.push(Op {
+                path: Arc::new(path),
+                style: ShapeStyle::Fill(FillRule::NonZero),
+                brush: Brush::Solid(Rgba::from_straight(r as f32, g as f32, b as f32, a as f32)),
+            });
+        }
+        LayerKind::Empty => {}
+    }
+    Ok(())
+}
+
+/// The time a precomposition's own layers are drawn at: its start time
+/// and stretch move and scale what is inside it. A layer's own keyframes
+/// (and its in and out points) are on the time of the composition it sits
+/// in, whatever its start time, as lottie-web and ThorVG read them: in
+/// HAL-C2's cat the ball's `st: -1` would otherwise put it a frame ahead.
+fn inner_time(layer: &Layer, t: f64) -> f64 {
     (t - layer.start_time) / layer.stretch
+}
+
+/// The time a remapped precomposition's own layers are drawn at, `frame`
+/// being where its remap (`tm`) points. The remap replaces the start time
+/// and the stretch, as lottie-web 5.13.0 reads it (the format's 1.0.1
+/// spec would stretch first). A remap that ends exactly on the layer's out
+/// point shows the frame before it, as lottie-web does, so the last
+/// frame of a remap that runs to the end is not left blank. "Exactly" is
+/// up to the rounding of seconds times frame rate, a few units in the last
+/// place, so a remap genuinely short of the end keeps its own frame.
+fn remapped(layer: &Layer, frame: f64) -> f64 {
+    if (frame - layer.out_point).abs() <= layer.out_point.abs().max(1.0) * 8.0 * f64::EPSILON {
+        layer.out_point - 1.0
+    } else {
+        frame
+    }
 }
 
 /// A layer's transform with its parents', each at its own time. Parents
 /// lend their transform only, never their opacity.
 fn layer_matrix(list: &[Layer], layer: &Layer, t: f64, depth: usize) -> Affine {
-    let own = matrix(&layer.transform, local_time(layer, t));
+    let own = matrix(&layer.transform, t);
     let parent = layer
         .parent
         .filter(|_| depth < MAX_DEPTH)
@@ -443,7 +618,7 @@ fn ellipse(c: Point, r: Vec2) -> BezPath {
     path
 }
 
-fn bez_path(b: &Bez) -> BezPath {
+pub(crate) fn bez_path(b: &Bez) -> BezPath {
     let mut path = BezPath::new();
     let v = &b.vertices;
     let Some(first) = v.first() else {
@@ -603,7 +778,7 @@ fn piecewise<const M: usize, const N: usize>(
 }
 
 /// How much `m` scales lengths, on average over directions.
-fn mean_scale(m: Affine) -> f64 {
+pub(crate) fn mean_scale(m: Affine) -> f64 {
     m.determinant().abs().sqrt()
 }
 
@@ -1232,5 +1407,486 @@ mod tests {
         let c = parse(json).unwrap();
         let ops = render(&c, 0.0, Affine::IDENTITY);
         assert_eq!(ops[0].path.bounding_box(), Rect::new(30.0, 0.0, 40.0, 10.0));
+    }
+
+    /// A solid 10 wide whose x moves from 0 at frame 0 to 100 at frame 10.
+    const SLIDING: &str = r#""ks":{"p":{"a":1,"k":[{"t":0,"s":[0,0],"i":{"x":1,"y":1},"o":{"x":0,"y":0}},{"t":10,"s":[100,0]}]}}"#;
+
+    #[test]
+    fn a_layers_own_keyframes_are_on_its_compositions_time() {
+        // The start time moves what a precomposition shows, not the
+        // layer's own keyframes: at frame 5 the solid is at x 50 whatever
+        // its `st`.
+        let json = format!(
+            r##"{{"fr":10,"ip":0,"op":10,"w":100,"h":100,"layers":[
+                {{"ty":1,"sc":"#ffffff","sw":10,"sh":10,"ip":0,"op":10,"st":-3,"sr":2,{SLIDING}}}]}}"##
+        );
+        let c = parse(json.as_bytes()).unwrap();
+        let ops = render(&c, 5.0, Affine::IDENTITY);
+        let b = ops[0].path.bounding_box();
+        assert!((b.x0 - 50.0).abs() < 1e-6, "{b:?}");
+    }
+
+    #[test]
+    fn a_precomps_start_time_and_stretch_move_what_is_inside_it() {
+        // Inside, the solid is at frame (8 - 2) / 2 = 3, so x 30.
+        let json = format!(
+            r##"{{"fr":10,"ip":0,"op":10,"w":100,"h":100,
+                "assets":[{{"id":"a","layers":[
+                    {{"ty":1,"sc":"#ffffff","sw":10,"sh":10,"ip":0,"op":10,"st":0,{SLIDING}}}]}}],
+                "layers":[{{"ty":0,"refId":"a","ip":0,"op":10,"st":2,"sr":2,"ks":{{}}}}]}}"##
+        );
+        let c = parse(json.as_bytes()).unwrap();
+        let ops = render(&c, 8.0, Affine::IDENTITY);
+        let b = ops[0].path.bounding_box();
+        assert!((b.x0 - 30.0).abs() < 1e-6, "{b:?}");
+    }
+
+    fn layers_of(layers: &str) -> Composition {
+        let json = format!(r#"{{"fr":10,"ip":0,"op":10,"w":100,"h":100,"layers":[{layers}]}}"#);
+        parse(json.as_bytes()).unwrap()
+    }
+
+    const WHITE_SQUARE: &str = r#"{"ty":"rc","p":{"a":0,"k":[50,50]},"s":{"a":0,"k":[100,100]},"r":{"a":0,"k":0}},
+        {"ty":"fl","c":{"a":0,"k":[1,1,1,1]},"o":{"a":0,"k":100}}"#;
+    const RED_CIRCLE: &str = r#"{"ty":"el","p":{"a":0,"k":[50,50]},"s":{"a":0,"k":[60,60]}},
+        {"ty":"fl","c":{"a":0,"k":[1,0,0,1]},"o":{"a":0,"k":100}}"#;
+
+    /// How much the ops cover, each counted at its alpha.
+    fn coverage(ops: &[Op]) -> f64 {
+        ops.iter()
+            .map(|op| {
+                let Brush::Solid(c) = op.brush else {
+                    panic!("a solid brush")
+                };
+                op.path.area().abs() * f64::from(c.a)
+            })
+            .sum()
+    }
+
+    fn square_mask(mode: &str, extra: &str) -> String {
+        format!(
+            r#"{{"mode":"{mode}","pt":{{"a":0,"k":{{"c":true,"v":[[30,30],[70,30],[70,70],[30,70]],"i":[[0,0],[0,0],[0,0],[0,0]],"o":[[0,0],[0,0],[0,0],[0,0]]}}}}{extra}}}"#
+        )
+    }
+
+    #[test]
+    fn an_alpha_matte_keeps_the_layer_inside_its_source_and_hides_the_source() {
+        let c = layers_of(&format!(
+            r#"{{"ty":4,"ind":1,"td":1,"ip":0,"op":10,"st":0,"ks":{{}},"shapes":[{RED_CIRCLE}]}},
+               {{"ty":4,"ind":2,"tt":1,"ip":0,"op":10,"st":0,"ks":{{}},"shapes":[{WHITE_SQUARE}]}}"#
+        ));
+        let ops = render(&c, 0.0, Affine::IDENTITY);
+        let circle = std::f64::consts::PI * 900.0;
+        assert!((coverage(&ops) - circle).abs() < 5.0, "{}", coverage(&ops));
+        assert!(ops.iter().all(|op| op.brush == Brush::Solid(Rgba::WHITE)));
+        let bounds = Rect::new(19.9, 19.9, 80.1, 80.1);
+        assert!(
+            ops.iter()
+                .all(|op| bounds.contains_rect(op.path.bounding_box()))
+        );
+    }
+
+    #[test]
+    fn an_inverted_matte_keeps_the_layer_outside_its_source() {
+        let c = layers_of(&format!(
+            r#"{{"ty":4,"ind":1,"td":1,"ip":0,"op":10,"st":0,"ks":{{}},"shapes":[{RED_CIRCLE}]}},
+               {{"ty":4,"ind":2,"tt":2,"ip":0,"op":10,"st":0,"ks":{{}},"shapes":[{WHITE_SQUARE}]}}"#
+        ));
+        let ops = render(&c, 0.0, Affine::IDENTITY);
+        let rest = 10_000.0 - std::f64::consts::PI * 900.0;
+        assert!((coverage(&ops) - rest).abs() < 5.0, "{}", coverage(&ops));
+    }
+
+    #[test]
+    fn a_matted_matte_source_lends_what_its_own_matte_leaves() {
+        // The square is seen through the circle, and is itself the source
+        // the next square is seen through: both are cut to the circle.
+        let c = layers_of(&format!(
+            r#"{{"ty":4,"ind":1,"td":1,"ip":0,"op":10,"st":0,"ks":{{}},"shapes":[{RED_CIRCLE}]}},
+               {{"ty":4,"ind":2,"tt":1,"ip":0,"op":10,"st":0,"ks":{{}},"shapes":[{WHITE_SQUARE}]}},
+               {{"ty":4,"ind":3,"tt":1,"ip":0,"op":10,"st":0,"ks":{{}},"shapes":[{WHITE_SQUARE}]}}"#
+        ));
+        let ops = render(&c, 0.0, Affine::IDENTITY);
+        let circle = std::f64::consts::PI * 900.0;
+        assert!(
+            (coverage(&ops) - 2.0 * circle).abs() < 10.0,
+            "{}",
+            coverage(&ops)
+        );
+    }
+
+    #[test]
+    fn mattes_that_name_each_other_lend_nothing() {
+        let c = layers_of(&format!(
+            r#"{{"ty":4,"ind":1,"tt":1,"tp":2,"ip":0,"op":10,"st":0,"ks":{{}},"shapes":[{WHITE_SQUARE}]}},
+               {{"ty":4,"ind":2,"tt":1,"tp":1,"ip":0,"op":10,"st":0,"ks":{{}},"shapes":[{WHITE_SQUARE}]}}"#
+        ));
+        assert!(render(&c, 0.0, Affine::IDENTITY).is_empty());
+    }
+
+    /// Twenty white squares, each seen through the one above it, under
+    /// a first matte source drawing `top`.
+    fn long_chain(top: &str) -> Composition {
+        let mut layers = vec![format!(
+            r#"{{"ty":4,"ind":1,"td":1,"ip":0,"op":10,"st":0,"ks":{{}},"shapes":[{top}]}}"#
+        )];
+        for ind in 2..=21 {
+            let td = if ind < 21 { r#""td":1,"# } else { "" };
+            layers.push(format!(
+                r#"{{"ty":4,"ind":{ind},{td}"tt":1,"ip":0,"op":10,"st":0,"ks":{{}},"shapes":[{WHITE_SQUARE}]}}"#
+            ));
+        }
+        layers_of(&layers.join(","))
+    }
+
+    #[test]
+    fn a_long_matte_chain_is_followed_to_its_end() {
+        // Longer than MAX_DEPTH: the circle at the far end still cuts the
+        // last square, and an empty end hides it.
+        let ops = render(&long_chain(RED_CIRCLE), 0.0, Affine::IDENTITY);
+        let circle = std::f64::consts::PI * 900.0;
+        assert!((coverage(&ops) - circle).abs() < 5.0, "{}", coverage(&ops));
+        let ops = render(&long_chain(""), 0.0, Affine::IDENTITY);
+        assert!(ops.is_empty(), "{}", coverage(&ops));
+    }
+
+    /// A green solid on top; below it `target`, seen through the inverse
+    /// of a precomp too big for one frame (a 1 by 1 red solid ten times
+    /// over, five levels deep).
+    fn under_a_big_inverse(target: &str) -> Vec<Op> {
+        let mut assets = vec![
+            r##"{"id":"a0","layers":[{"ty":1,"sc":"#ff0000","sw":1,"sh":1,"ip":0,"op":10,"st":0,"ks":{}}]}"##
+                .to_owned(),
+        ];
+        for level in 1..=5 {
+            let layer = format!(
+                r#"{{"ty":0,"refId":"a{}","ip":0,"op":10,"st":0,"ks":{{}}}}"#,
+                level - 1
+            );
+            let layers = vec![layer; 10].join(",");
+            assets.push(format!(r#"{{"id":"a{level}","layers":[{layers}]}}"#));
+        }
+        let json = format!(
+            r##"{{"fr":10,"ip":0,"op":10,"w":10,"h":10,"assets":[{}],"layers":[
+                {{"ty":1,"sc":"#00ff00","sw":10,"sh":10,"ip":0,"op":10,"st":0,"ks":{{}}}},
+                {{"ty":0,"refId":"a5","td":1,"ip":0,"op":10,"st":0,"ks":{{}}}},
+                {target}]}}"##,
+            assets.join(",")
+        );
+        let c = parse(json.as_bytes()).unwrap();
+        render(&c, 0.0, Affine::IDENTITY)
+    }
+
+    fn only_green(ops: &[Op]) {
+        assert_eq!(ops.len(), 1);
+        assert_eq!(
+            ops[0].brush,
+            Brush::Solid(Rgba::from_straight(0.0, 1.0, 0.0, 1.0))
+        );
+    }
+
+    #[test]
+    fn a_matted_layer_that_draws_nothing_spends_nothing_on_its_source() {
+        // Not yet in its time, the white solid is never seen, so its
+        // source is never drawn and the green solid still is.
+        only_green(&under_a_big_inverse(
+            r##"{"ty":1,"sc":"#ffffff","sw":10,"sh":10,"tt":2,"ip":5,"op":10,"st":0,"ks":{}}"##,
+        ));
+    }
+
+    #[test]
+    fn a_matted_layer_painted_with_nothing_spends_nothing_on_its_source() {
+        // In its time, at full opacity, but filled with a colour of alpha
+        // 0: its square is in the list, yet leaves no pixel, so its source
+        // is not drawn either.
+        let clear = WHITE_SQUARE.replace("[1,1,1,1]", "[1,1,1,0]");
+        assert_ne!(clear, WHITE_SQUARE);
+        only_green(&under_a_big_inverse(&format!(
+            r#"{{"ty":4,"tt":2,"ip":0,"op":10,"st":0,"ks":{{}},"shapes":[{clear}]}}"#
+        )));
+    }
+
+    #[test]
+    fn a_matte_source_cut_short_by_the_budget_shows_nothing_through_it() {
+        // The precomp runs out of budget part way: the inverse of what it
+        // drew by then would show the white square where the rest of it
+        // hides it, so neither the square nor anything after it is drawn.
+        let ops = under_a_big_inverse(&format!(
+            r#"{{"ty":4,"tt":2,"ip":0,"op":10,"st":0,"ks":{{}},"shapes":[{WHITE_SQUARE}]}}"#
+        ));
+        assert!(ops.is_empty(), "{}", ops.len());
+    }
+
+    #[test]
+    fn a_matte_source_deeper_than_the_cap_shows_nothing_through_it() {
+        // The red solid that would hide the white one sits one level past
+        // MAX_DEPTH: an inverse of what was drawn (nothing) would show all
+        // of the white solid, so it is not drawn. The cap stops only that
+        // branch, so the green and blue solids around it still are.
+        let mut assets = vec![
+            r##"{"id":"d0","layers":[{"ty":1,"sc":"#ff0000","sw":10,"sh":10,"ip":0,"op":10,"st":0,"ks":{}}]}"##
+                .to_owned(),
+        ];
+        for level in 1..=MAX_DEPTH {
+            assets.push(format!(
+                r#"{{"id":"d{level}","layers":[{{"ty":0,"refId":"d{}","ip":0,"op":10,"st":0,"ks":{{}}}}]}}"#,
+                level - 1
+            ));
+        }
+        let json = format!(
+            r##"{{"fr":10,"ip":0,"op":10,"w":10,"h":10,"assets":[{}],"layers":[
+                {{"ty":1,"sc":"#00ff00","sw":5,"sh":10,"ip":0,"op":10,"st":0,"ks":{{}}}},
+                {{"ty":0,"refId":"d{MAX_DEPTH}","td":1,"ip":0,"op":10,"st":0,"ks":{{}}}},
+                {{"ty":1,"sc":"#ffffff","sw":10,"sh":10,"tt":2,"ip":0,"op":10,"st":0,"ks":{{}}}},
+                {{"ty":1,"sc":"#0000ff","sw":10,"sh":10,"ip":0,"op":10,"st":0,"ks":{{}}}}]}}"##,
+            assets.join(",")
+        );
+        let c = parse(json.as_bytes()).unwrap();
+        let brushes: Vec<_> = render(&c, 0.0, Affine::IDENTITY)
+            .into_iter()
+            .map(|op| op.brush)
+            .collect();
+        assert_eq!(
+            brushes,
+            [
+                Brush::Solid(Rgba::from_straight(0.0, 0.0, 1.0, 1.0)),
+                Brush::Solid(Rgba::from_straight(0.0, 1.0, 0.0, 1.0)),
+            ]
+        );
+    }
+
+    #[test]
+    fn a_matte_source_just_inside_the_cap_still_hides() {
+        // One level shallower the red solid is drawn, and the inverse of
+        // it, covering the white solid, hides all of it.
+        let mut assets = vec![
+            r##"{"id":"d0","layers":[{"ty":1,"sc":"#ff0000","sw":10,"sh":10,"ip":0,"op":10,"st":0,"ks":{}}]}"##
+                .to_owned(),
+        ];
+        for level in 1..MAX_DEPTH {
+            assets.push(format!(
+                r#"{{"id":"d{level}","layers":[{{"ty":0,"refId":"d{}","ip":0,"op":10,"st":0,"ks":{{}}}}]}}"#,
+                level - 1
+            ));
+        }
+        let json = format!(
+            r##"{{"fr":10,"ip":0,"op":10,"w":10,"h":10,"assets":[{}],"layers":[
+                {{"ty":0,"refId":"d{}","td":1,"ip":0,"op":10,"st":0,"ks":{{}}}},
+                {{"ty":1,"sc":"#ffffff","sw":10,"sh":10,"tt":2,"ip":0,"op":10,"st":0,"ks":{{}}}}]}}"##,
+            assets.join(","),
+            MAX_DEPTH - 1
+        );
+        let c = parse(json.as_bytes()).unwrap();
+        let ops = render(&c, 0.0, Affine::IDENTITY);
+        assert!(ops.iter().all(|op| op.brush.is_invisible()), "{ops:?}");
+    }
+
+    #[test]
+    fn a_layers_effects_keep_the_time_of_its_composition() {
+        // The Fill turns green at 7. The layer starts at -4, so on its own
+        // time frame 4 would already read 8; on the composition's it reads 4.
+        let fill = r#"{"ty":21,"en":1,"ef":[{"ty":10,"v":{"a":0,"k":0}},{"ty":7,"v":{"a":0,"k":0}},{"ty":2,"v":{"a":1,"k":[{"t":0,"s":[1,0,0,1],"h":1},{"t":7,"s":[0,1,0,1]}]}},{"ty":7,"v":{"a":0,"k":0}},{"ty":0,"v":{"a":0,"k":0}},{"ty":0,"v":{"a":0,"k":0}},{"ty":0,"v":{"a":0,"k":1}}]}"#;
+        let c = layers_of(&format!(
+            r#"{{"ty":4,"ip":0,"op":10,"st":-4,"ks":{{}},"ef":[{fill}],"shapes":[{WHITE_SQUARE}]}}"#
+        ));
+        let brush = |frame| {
+            let ops = render(&c, frame, Affine::IDENTITY);
+            assert_eq!(ops.len(), 1);
+            ops[0].brush.clone()
+        };
+        assert_eq!(
+            brush(4.0),
+            Brush::Solid(Rgba::from_straight(1.0, 0.0, 0.0, 1.0))
+        );
+        assert_eq!(
+            brush(8.0),
+            Brush::Solid(Rgba::from_straight(0.0, 1.0, 0.0, 1.0))
+        );
+    }
+
+    #[test]
+    fn a_matte_source_alone_draws_nothing() {
+        let c = layers_of(&format!(
+            r#"{{"ty":4,"ind":1,"td":1,"ip":0,"op":10,"st":0,"ks":{{}},"shapes":[{RED_CIRCLE}]}}"#
+        ));
+        assert!(render(&c, 0.0, Affine::IDENTITY).is_empty());
+    }
+
+    #[test]
+    fn tp_names_a_matte_source_below_the_layer() {
+        let c = layers_of(&format!(
+            r#"{{"ty":4,"ind":1,"tt":1,"tp":2,"ip":0,"op":10,"st":0,"ks":{{}},"shapes":[{WHITE_SQUARE}]}},
+               {{"ty":4,"ind":2,"td":1,"ip":0,"op":10,"st":0,"ks":{{}},"shapes":[{RED_CIRCLE}]}}"#
+        ));
+        let ops = render(&c, 0.0, Affine::IDENTITY);
+        let circle = std::f64::consts::PI * 900.0;
+        assert!((coverage(&ops) - circle).abs() < 5.0, "{}", coverage(&ops));
+    }
+
+    #[test]
+    fn a_subtracted_mask_takes_its_square_away() {
+        let mask = square_mask("s", "");
+        let c = layers_of(&format!(
+            r#"{{"ty":4,"ip":0,"op":10,"st":0,"ks":{{}},"masksProperties":[{mask}],"shapes":[{WHITE_SQUARE}]}}"#
+        ));
+        let ops = render(&c, 0.0, Affine::IDENTITY);
+        assert!(
+            (coverage(&ops) - 8_400.0).abs() < 1e-6,
+            "{}",
+            coverage(&ops)
+        );
+    }
+
+    #[test]
+    fn a_mask_at_half_opacity_lets_half_through() {
+        let mask = square_mask("a", r#","o":{"a":0,"k":50}"#);
+        let c = layers_of(&format!(
+            r#"{{"ty":4,"ip":0,"op":10,"st":0,"ks":{{}},"masksProperties":[{mask}],"shapes":[{WHITE_SQUARE}]}}"#
+        ));
+        let ops = render(&c, 0.0, Affine::IDENTITY);
+        assert_eq!(ops.len(), 1);
+        assert!((coverage(&ops) - 800.0).abs() < 10.0, "{}", coverage(&ops));
+    }
+
+    fn mask_at(mode: &str, [x0, y0, x1, y1]: [u32; 4], opacity: u32) -> String {
+        format!(
+            r#"{{"mode":"{mode}","o":{{"a":0,"k":{opacity}}},"pt":{{"a":0,"k":{{"c":true,"v":[[{x0},{y0}],[{x1},{y0}],[{x1},{y1}],[{x0},{y1}]],"i":[[0,0],[0,0],[0,0],[0,0]],"o":[[0,0],[0,0],[0,0],[0,0]]}}}}}}"#
+        )
+    }
+
+    fn masked_square(masks: &[String]) -> f64 {
+        let c = layers_of(&format!(
+            r#"{{"ty":4,"ip":0,"op":10,"st":0,"ks":{{}},"masksProperties":[{}],"shapes":[{WHITE_SQUARE}]}}"#,
+            masks.join(",")
+        ));
+        coverage(&render(&c, 0.0, Affine::IDENTITY))
+    }
+
+    #[test]
+    fn a_first_mask_of_any_mode_keeps_what_is_inside_it() {
+        // Lighten, darken and difference each begin as their own mask (as
+        // ThorVG takes the first): a 40 square at half opacity is 800.
+        for mode in ["a", "i", "l", "d", "f"] {
+            let seen = masked_square(&[mask_at(mode, [30, 30, 70, 70], 50)]);
+            assert!((seen - 800.0).abs() < 10.0, "{mode}: {seen}");
+        }
+        let seen = masked_square(&[mask_at("s", [30, 30, 70, 70], 50)]);
+        assert!((seen - (10_000.0 - 800.0)).abs() < 10.0, "s: {seen}");
+    }
+
+    #[test]
+    fn lighten_darken_and_difference_join_masks_as_they_say() {
+        // Two 50 squares overlapping by 20: 2,500 each, 400 shared.
+        let first = mask_at("a", [10, 10, 60, 60], 100);
+        let second = |mode| mask_at(mode, [40, 40, 90, 90], 50);
+        // The lighter of the two: the first whole, the rest of the second
+        // at half.
+        let seen = masked_square(&[first.clone(), second("l")]);
+        assert!((seen - (2_500.0 + 2_100.0 * 0.5)).abs() < 10.0, "l: {seen}");
+        // The darker: only where both are, at half.
+        let seen = masked_square(&[first.clone(), second("d")]);
+        assert!((seen - 400.0 * 0.5).abs() < 10.0, "d: {seen}");
+        // The difference: the first's own part whole, the second's own at
+        // half, and half where both are.
+        let seen = masked_square(&[first, second("f")]);
+        let want = 2_100.0 + 2_100.0 * 0.5 + 400.0 * 0.5;
+        assert!((seen - want).abs() < 10.0, "f: {seen}");
+    }
+
+    #[test]
+    fn lighten_and_darken_at_half_differ_from_add_and_intersect() {
+        // Both squares at half: where they meet, adding gives 0.75 and
+        // intersecting 0.25, lightening and darkening the 0.5 both hold.
+        let first = mask_at("a", [10, 10, 60, 60], 50);
+        let second = |mode| mask_at(mode, [40, 40, 90, 90], 50);
+        let seen = |mode| masked_square(&[first.clone(), second(mode)]);
+        let l = seen("l");
+        assert!((l - 4_600.0 * 0.5).abs() < 10.0, "l: {l}");
+        let a = seen("a");
+        assert!((a - (4_200.0 * 0.5 + 400.0 * 0.75)).abs() < 10.0, "a: {a}");
+        let d = seen("d");
+        assert!((d - 400.0 * 0.5).abs() < 10.0, "d: {d}");
+        let i = seen("i");
+        assert!((i - 400.0 * 0.25).abs() < 10.0, "i: {i}");
+    }
+
+    #[test]
+    fn a_mask_grows_in_its_layers_own_units() {
+        // Twice as wide and half as tall: the 40 square grown by 10 is 120
+        // by 30 in the frame, its corners quarter ellipses.
+        let mask = square_mask("a", r#","x":{"a":0,"k":10}"#);
+        let c = layers_of(&format!(
+            r#"{{"ty":4,"ip":0,"op":10,"st":0,"ks":{{"s":{{"a":0,"k":[200,50]}}}},"masksProperties":[{mask}],"shapes":[{WHITE_SQUARE}]}}"#
+        ));
+        let ops = render(&c, 0.0, Affine::IDENTITY);
+        let bounds = ops
+            .iter()
+            .map(|op| op.path.bounding_box())
+            .reduce(|a, b| a.union(b))
+            .unwrap();
+        assert!(
+            (bounds.x0 - 40.0).abs() < 0.1 && (bounds.x1 - 160.0).abs() < 0.1,
+            "{bounds:?}"
+        );
+        assert!(
+            (bounds.y0 - 10.0).abs() < 0.1 && (bounds.y1 - 40.0).abs() < 0.1,
+            "{bounds:?}"
+        );
+        let grown = 3_600.0 - (400.0 - std::f64::consts::PI * 100.0);
+        assert!((coverage(&ops) - grown).abs() < 5.0, "{}", coverage(&ops));
+    }
+
+    #[test]
+    fn a_time_remap_is_read_unstretched_and_held_at_its_end() {
+        let remap = |keys: &str, sr: f64| {
+            let json = format!(
+                r##"{{"fr":10,"ip":0,"op":10,"w":100,"h":100,
+                    "assets":[{{"id":"a","layers":[
+                        {{"ty":1,"sc":"#ffffff","sw":10,"sh":10,"ip":0,"op":10,"st":0,{SLIDING}}}]}}],
+                    "layers":[{{"ty":0,"refId":"a","ip":0,"op":10,"st":0,"sr":{sr},"ks":{{}},"tm":{{"a":1,"k":{keys}}}}}]}}"##
+            );
+            parse(json.as_bytes()).unwrap()
+        };
+        let x = |c: &Composition, frame| {
+            render(c, frame, Affine::IDENTITY)
+                .first()
+                .map(|op| op.path.bounding_box().x0)
+        };
+        let linear =
+            r#"[{"t":0,"s":[0],"i":{"x":[1],"y":[1]},"o":{"x":[0],"y":[0]}},{"t":10,"s":[1]}]"#;
+        let held =
+            r#"[{"t":0,"s":[0],"i":{"x":[1],"y":[1]},"o":{"x":[0],"y":[0]}},{"t":8,"s":[1]}]"#;
+        // At 0.5 s the remap shows 0.5 s inside, the stretch aside.
+        let at = x(&remap(linear, 2.0), 5.0).unwrap();
+        assert!((at - 50.0).abs() < 1e-6, "{at}");
+        // Held at 1 s, the layer's end, it shows the moment before.
+        let at = x(&remap(held, 1.0), 9.0).unwrap();
+        assert!((at - 90.0).abs() < 1e-6, "{at}");
+    }
+
+    #[test]
+    fn a_remap_reads_its_end_only_up_to_rounding() {
+        let c = layers_of(r#"{"ty":4,"ip":0,"op":7,"st":0,"ks":{},"shapes":[]}"#);
+        let layer = &c.layers[0];
+        // 0.7 s at 10 frames a second is a hair past 7: still the end.
+        assert_eq!(remapped(layer, 0.7 * 10.0), 6.0);
+        assert_eq!(remapped(layer, 7.0), 6.0);
+        // Short of it by more than rounding: its own frame.
+        let short = 7.0 - 5e-10;
+        assert_eq!(remapped(layer, short), short);
+    }
+
+    #[test]
+    fn a_grown_mask_reaches_past_its_outline() {
+        let mask = square_mask("a", r#","x":{"a":0,"k":10}"#);
+        let c = layers_of(&format!(
+            r#"{{"ty":4,"ip":0,"op":10,"st":0,"ks":{{}},"masksProperties":[{mask}],"shapes":[{WHITE_SQUARE}]}}"#
+        ));
+        let ops = render(&c, 0.0, Affine::IDENTITY);
+        // The 40 square grown by 10 with round corners: 60 by 60 less the
+        // four corners a quarter circle of radius 10 leaves.
+        let grown = 3_600.0 - (400.0 - std::f64::consts::PI * 100.0);
+        assert!((coverage(&ops) - grown).abs() < 5.0, "{}", coverage(&ops));
     }
 }
