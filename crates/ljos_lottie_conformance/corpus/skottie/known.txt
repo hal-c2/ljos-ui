@@ -12,9 +12,6 @@ skottie-text-grouping-alignment-2.json 3d: its 3D rotation squashes the letters 
 skottie-auto-orient-2.json auto-orient: the layer does not turn along its path (score 0.887 at frame 420)
 skottie-auto-orient.json auto-orient: the layer does not turn along its path (score 0.861 at frame 300)
 
-# blend-modes
-skottie-matte-blendmode.json blend-modes: the matte is right; the multiply blend mode is not drawn (#1342) (score 0.092 at frame 1)
-
 # effects
 skottie-blackandwhite-effect.json effects: layer effects are not applied (27 differing pixels together at frame 1 (score 0.999))
 skottie-brightnesscontrast-legacy.json effects: Brightness & Contrast is not applied; the text is placed right (score 0.998 at frame 299)
