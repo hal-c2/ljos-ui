@@ -958,15 +958,38 @@ Feature: Ljós's one arrangement: Row, Column and Box
       Then the command's output mentions "would lower ./Main.qml"
       And the command's output mentions "1 files, 1 lowered, 0 kept"
 
+    # A table's body is a Column whose rows a script changes, then asks to be placed at once
+    # (`tableBody.forceLayout()`, the shape of a Markdown table): Ljós's `Column` has `forceLayout()` too,
+    # so the file is lowered with the call as written (#1315).
     @ljos-only @headless
-    Scenario: A column's own forceLayout keeps the file
+    Scenario: A column's own forceLayout is lowered with it
+      Given the file "Table.qml":
+        """qml
+        import QtQuick
+        Item {
+          property var rows: ["a", "b"]
+          Column {
+            id: tableBody
+            Repeater { model: rows; Text { text: modelData } }
+          }
+          onRowsChanged: tableBody.forceLayout()
+        }
+        """
+      When the author runs "ljos migrate --write ."
+      Then the command's output mentions "lowered ./Table.qml"
+      And the command's output mentions "1 files, 1 lowered, 0 kept"
+      And the file "Table.ljos" mentions "import Ljos.Layout"
+      And the file "Table.ljos" mentions "onRowsChanged: tableBody.forceLayout()"
+
+    @ljos-only @headless
+    Scenario: A row's own effectiveLayoutDirection keeps the file
       Given the file "Main.qml":
         """qml
         import QtQuick
         Item {
-          Column { id: column; Text { text: "a" } }
-          Component.onCompleted: column.forceLayout()
+          Row { id: row; Text { text: "a" } }
+          property int direction: row.effectiveLayoutDirection
         }
         """
       When the author runs "ljos migrate ."
-      Then the command's output mentions "kept ./Main.qml:4:33: it uses `forceLayout`, which only Qt's positioners have"
+      Then the command's output mentions "kept ./Main.qml:4:31: it uses `effectiveLayoutDirection`, which only Qt's positioners have"

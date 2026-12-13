@@ -53,8 +53,8 @@
 //! `Layout.` (Qt's ignores it, Ljós's would not), a child sets its own
 //! position across the row (Qt's leaves it, Ljós's sets it), a child is
 //! anchored, or the file uses what only a positioner has
-//! (`positioningComplete`, `Positioner`, `effectiveLayoutDirection`,
-//! `forceLayout`); its `add`, `move` and `populate` are the arrangement's. A
+//! (`positioningComplete`, `Positioner`, `effectiveLayoutDirection`); its
+//! `add`, `move`, `populate` and `forceLayout()` are the arrangement's. A
 //! child that is a file of the project or an inline component is held to
 //! the same by what its root binds.
 //!
@@ -223,10 +223,11 @@ const POSITIONER_ONLY: &[&str] = &["onPositioningComplete", "positioningComplete
 /// `Flow` keeps the file for them still (see [`Layout::FlowOnly`]).
 const TRANSITIONS: &[&str] = &["add", "move", "populate"];
 
-/// Members a script reads of a positioner only: Ljós's arrangement has
-/// neither. Whose they are is the receiver's, as the file's objects say
-/// (#1315): a `ListView`'s `forceLayout()` is the view's own.
-const POSITIONER_ONLY_NAMES: &[&str] = &["effectiveLayoutDirection", "forceLayout"];
+/// Members a script reads of a positioner only, which Ljós's arrangement
+/// does not have (its `forceLayout()` it has). Whose they are is the
+/// receiver's, as the file's objects say (#1315): a `ListView`'s
+/// `effectiveLayoutDirection` is the view's own.
+const POSITIONER_ONLY_NAMES: &[&str] = &["effectiveLayoutDirection"];
 
 /// The attached object only a positioner's children read.
 const POSITIONER_ATTACHED: &str = "Positioner";
@@ -1806,7 +1807,7 @@ impl<'s> Objects<'s> {
     }
 
     /// Whether the read of `name` at `at` is of the object `this`, or may
-    /// be: a receiver the file does not resolve (`a.b.forceLayout()`, a
+    /// be: a receiver the file does not resolve (`a.b.effectiveLayoutDirection`, a
     /// property's or a parameter's) counts, so the file is kept.
     fn reads_member_of(&self, this: usize, name: &str, at: usize, types: &dyn File) -> bool {
         let source = self.source;
