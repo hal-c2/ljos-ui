@@ -19,7 +19,9 @@ Feature: Track mattes and masks cut a Lottie layer
   A matte source (`td`) is never drawn on its own. A layer's masks
   (`masksProperties`) cut its content by outlines in its own coordinates,
   joined in order: added, subtracted, intersected, lightened, darkened or
-  differenced, each at its opacity, inverted or grown as the mask says.
+  differenced, each at its opacity, inverted or grown as the mask says;
+  an open mask cuts nothing. In a file older than bodymovin 4.4.18, a
+  mask's outline or a path's is closed as the mask or the shape says.
   What a mask, a matte, a layer's or a group's opacity lets through
   applies once, to the picture its shapes make together, so a shape hidden
   under another stays hidden however faint both become.
@@ -508,6 +510,93 @@ Feature: Track mattes and masks cut a Lottie layer
     Then the pixel at 45, 25 of the window is "#ffffff"
     And the pixel at 50, 7 of the window is "#000000"
     And the pixel at 50, 45 of the window is "#000000"
+
+  # After Effects leaves an open mask out of what the layer shows: it is
+  # there for effects and strokes to follow. lottie-web draws it as an empty
+  # outline, and a layer whose masks are all open as if it had none.
+  Scenario: An open mask cuts nothing
+    Given the text file "mask-open.json":
+      """
+      {"v":"5.7.0","fr":10,"ip":0,"op":10,"w":100,"h":100,"layers":[
+      {"ty":4,"ind":1,"ip":0,"op":10,"st":0,"ks":{},"masksProperties":[{"mode":"a","inv":false,"pt":{"a":0,"k":{"c":false,"v":[[30,30],[70,30],[70,70],[30,70]],"i":[[0,0],[0,0],[0,0],[0,0]],"o":[[0,0],[0,0],[0,0],[0,0]]}},"o":{"a":0,"k":100},"x":{"a":0,"k":0}}],"shapes":[{"ty":"rc","p":{"a":0,"k":[50,50]},"s":{"a":0,"k":[100,100]},"r":{"a":0,"k":0}},{"ty":"fl","c":{"a":0,"k":[1,1,1,1]},"o":{"a":0,"k":100}}]}
+      ]}
+      """
+    And the QML:
+      """qml
+      import QtQuick
+      import Qt.labs.lottieqt
+      Item {
+        width: 100; height: 100
+        LottieAnimation { source: "mask-open.json"; autoPlay: false }
+      }
+      """
+    Then the pixel at 50, 50 of the window is "#ffffff"
+    And the pixel at 10, 10 of the window is "#ffffff"
+
+  Rule: An outline from a file older than 4.4.18 is closed as its owner says
+
+  # Files written before bodymovin 4.4.18 keep whether an outline is closed
+  # on what holds it, `cl` on a mask and `closed` on a path shape, and not
+  # as `c` on the outline. The outline here closes with a curve that bulges
+  # left to 15 across at 50 down; closed with a straight line instead, the
+  # layer would stop at 30.
+  Scenario: A mask from an old file is closed as its cl says
+    Given the text file "mask-old-closed.json":
+      """
+      {"v":"4.4.11","fr":10,"ip":0,"op":10,"w":100,"h":100,"layers":[
+      {"ty":4,"ind":1,"ip":0,"op":10,"st":0,"ks":{},"hasMask":true,"masksProperties":[{"mode":"a","inv":false,"cl":true,"pt":{"a":0,"k":{"v":[[30,30],[70,30],[70,70],[30,70]],"i":[[-20,0],[0,0],[0,0],[0,0]],"o":[[0,0],[0,0],[0,0],[-20,0]]}},"o":{"a":0,"k":100},"x":{"a":0,"k":0}}],"shapes":[{"ty":"rc","p":{"a":0,"k":[50,50]},"s":{"a":0,"k":[100,100]},"r":{"a":0,"k":0}},{"ty":"fl","c":{"a":0,"k":[1,1,1,1]},"o":{"a":0,"k":100}}]}
+      ]}
+      """
+    And the QML:
+      """qml
+      import QtQuick
+      import Qt.labs.lottieqt
+      Item {
+        width: 100; height: 100
+        LottieAnimation { source: "mask-old-closed.json"; autoPlay: false }
+      }
+      """
+    Then the pixel at 20, 50 of the window is "#ffffff"
+    And the pixel at 10, 50 of the window is "#000000"
+    And the pixel at 80, 50 of the window is "#000000"
+
+  Scenario: A mask from an old file that cl says is open cuts nothing
+    Given the text file "mask-old-open.json":
+      """
+      {"v":"4.4.11","fr":10,"ip":0,"op":10,"w":100,"h":100,"layers":[
+      {"ty":4,"ind":1,"ip":0,"op":10,"st":0,"ks":{},"hasMask":true,"masksProperties":[{"mode":"a","inv":false,"cl":false,"pt":{"a":0,"k":{"v":[[30,30],[70,30],[70,70],[30,70]],"i":[[0,0],[0,0],[0,0],[0,0]],"o":[[0,0],[0,0],[0,0],[0,0]]}},"o":{"a":0,"k":100},"x":{"a":0,"k":0}}],"shapes":[{"ty":"rc","p":{"a":0,"k":[50,50]},"s":{"a":0,"k":[100,100]},"r":{"a":0,"k":0}},{"ty":"fl","c":{"a":0,"k":[1,1,1,1]},"o":{"a":0,"k":100}}]}
+      ]}
+      """
+    And the QML:
+      """qml
+      import QtQuick
+      import Qt.labs.lottieqt
+      Item {
+        width: 100; height: 100
+        LottieAnimation { source: "mask-old-open.json"; autoPlay: false }
+      }
+      """
+    Then the pixel at 50, 50 of the window is "#ffffff"
+    And the pixel at 10, 10 of the window is "#ffffff"
+
+  Scenario: A path from an old file is closed as its shape's closed says
+    Given the text file "path-old-closed.json":
+      """
+      {"v":"4.4.11","fr":10,"ip":0,"op":10,"w":100,"h":100,"layers":[
+      {"ty":4,"ind":1,"ip":0,"op":10,"st":0,"ks":{},"shapes":[{"ty":"sh","closed":true,"ks":{"a":0,"k":{"v":[[30,30],[70,30],[70,70],[30,70]],"i":[[-20,0],[0,0],[0,0],[0,0]],"o":[[0,0],[0,0],[0,0],[-20,0]]}}},{"ty":"fl","c":{"a":0,"k":[1,1,1,1]},"o":{"a":0,"k":100}}]}
+      ]}
+      """
+    And the QML:
+      """qml
+      import QtQuick
+      import Qt.labs.lottieqt
+      Item {
+        width: 100; height: 100
+        LottieAnimation { source: "path-old-closed.json"; autoPlay: false }
+      }
+      """
+    Then the pixel at 20, 50 of the window is "#ffffff"
+    And the pixel at 10, 50 of the window is "#000000"
 
   Rule: What lets a picture through applies once, to all of it
 
