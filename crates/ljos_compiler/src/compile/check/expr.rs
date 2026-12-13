@@ -3762,8 +3762,6 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
         true
     }
 
-    /// A write to the member `name` of `object`: whether a part of it
-    /// declares the member readonly, which is reported.
     /// `p.Material.dark = true`: a write to a member of Material's
     /// attached type that is `Appearance`'s now, told as a binding to it
     /// is. A read is not: it reads the same either way.
@@ -3782,6 +3780,8 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
         }
     }
 
+    /// A write to the member `name` of `object`: whether a part of it
+    /// declares the member readonly, which is reported.
     fn write_member(&mut self, object: Ty, name: &str, span: Span) -> bool {
         let readonly = self.arena.members(object).into_iter().any(|part| {
             matches!(self.arena.kind(part), Kind::Record(fields)
