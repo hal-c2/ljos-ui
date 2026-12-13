@@ -420,4 +420,228 @@ mod tests {
         let off = egui::Rect::from_min_max(egui::pos2(-5.0, -5.0), egui::pos2(-1.0, -1.0));
         assert_eq!(gl_px(off, 1.0, [100, 100])[2], 0);
     }
+
+    mod headless {
+        use std::sync::Arc;
+
+        use egui::epaint::PaintCallbackInfo;
+        use egui::{Rect, pos2};
+        use glow::HasContext;
+        use glutin::api::egl::context::PossiblyCurrentContext;
+        use glutin::api::egl::device::Device;
+        use glutin::api::egl::display::Display;
+        use glutin::config::{ConfigSurfaceTypes, ConfigTemplateBuilder};
+        use glutin::context::{ContextApi, ContextAttributesBuilder};
+        use glutin::display::GlDisplay;
+        use ljos_render::b0::BlendPaint;
+        use ljos_render::{BlendMode, Rgba};
+
+        use super::super::{Cache, begin, end};
+        use crate::gl_backdrop::level;
+
+        const SIZE: u32 = 64;
+        /// What an 8-bit target may differ by from the formula in f32.
+        const TOLERANCE: i32 = 3;
+
+        /// A context with no surface on an EGL device, current on this
+        /// thread, as the painter's is before its first window.
+        struct Headless {
+            // Field order is drop order: the context goes before its
+            // display.
+            glow: glow::Context,
+            _context: PossiblyCurrentContext,
+            _display: Display,
+        }
+
+        fn headless(device: &Device) -> Result<Headless, String> {
+            // SAFETY: no DRM display is handed over; the device is EGL's.
+            let display =
+                unsafe { Display::with_device(device, None) }.map_err(|e| e.to_string())?;
+            let template = ConfigTemplateBuilder::new()
+                .with_surface_type(ConfigSurfaceTypes::empty())
+                .build();
+            // SAFETY: the template names no window.
+            let config = unsafe { display.find_configs(template) }
+                .map_err(|e| e.to_string())?
+                .next()
+                .ok_or("no config")?;
+            let attributes = |api| {
+                ContextAttributesBuilder::new()
+                    .with_context_api(api)
+                    .build(None)
+            };
+            // SAFETY: the config is the display's.
+            let context = unsafe {
+                display
+                    .create_context(&config, &attributes(ContextApi::OpenGl(None)))
+                    .or_else(|_| {
+                        display.create_context(&config, &attributes(ContextApi::Gles(None)))
+                    })
+            }
+            .map_err(|e| e.to_string())?
+            .make_current_surfaceless()
+            .map_err(|e| e.to_string())?;
+            // SAFETY: the context is current and its functions the display's.
+            let glow = unsafe {
+                glow::Context::from_loader_function_cstr(|s| display.get_proc_address(s))
+            };
+            Ok(Headless {
+                glow,
+                _context: context,
+                _display: display,
+            })
+        }
+
+        fn info() -> PaintCallbackInfo {
+            let screen = Rect::from_min_max(pos2(0.0, 0.0), pos2(SIZE as f32, SIZE as f32));
+            PaintCallbackInfo {
+                viewport: screen,
+                clip_rect: screen,
+                pixels_per_point: 1.0,
+                screen_size_px: [SIZE, SIZE],
+            }
+        }
+
+        /// `rect` (points, rows from the top) filled with `c` in whatever
+        /// is bound to draw into: a clear, which writes the premultiplied
+        /// colour as the mesh painter's blending would over nothing.
+        unsafe fn fill(gl: &glow::Context, rect: Rect, c: Rgba) {
+            let [x, y, w, h] = super::super::gl_px(rect, 1.0, [SIZE, SIZE]);
+            // SAFETY: the caller's context is current.
+            unsafe {
+                gl.enable(glow::SCISSOR_TEST);
+                gl.scissor(x, y, w, h);
+                gl.clear_color(c.r, c.g, c.b, c.a);
+                gl.clear(glow::COLOR_BUFFER_BIT);
+                gl.disable(glow::SCISSOR_TEST);
+            }
+        }
+
+        /// The straight RGBA8 pixel at `x`, `y` (rows from the top) of
+        /// what is bound to read.
+        unsafe fn pixel(gl: &glow::Context, x: u32, y: u32) -> [u8; 4] {
+            let mut p = [0u8; 4];
+            // SAFETY: the caller's context is current.
+            unsafe {
+                gl.read_pixels(
+                    x as i32,
+                    (SIZE - 1 - y) as i32,
+                    1,
+                    1,
+                    glow::RGBA,
+                    glow::UNSIGNED_BYTE,
+                    glow::PixelPackData::Slice(Some(&mut p)),
+                );
+            }
+            let a = u32::from(p[3]);
+            let straight = |c: u8| {
+                if a == 0 {
+                    0
+                } else {
+                    ((u32::from(c) * 255 + a / 2) / a).min(255) as u8
+                }
+            };
+            [straight(p[0]), straight(p[1]), straight(p[2]), p[3]]
+        }
+
+        fn close(got: [u8; 4], want: [u8; 4]) -> bool {
+            got.iter()
+                .zip(want)
+                .all(|(&g, w)| (i32::from(g) - i32::from(w)).abs() <= TOLERANCE)
+        }
+
+        /// Every mode on the GL painter's path, begin to end, on every EGL
+        /// device the machine has (a GPU, llvmpipe), with no window: the
+        /// pixels inside the group are the formula's, those outside it
+        /// what lay beneath. The group sits off the middle, so a copy
+        /// beneath read from the wrong rows would show.
+        #[test]
+        fn every_mode_mixes_as_the_formula_says() {
+            let devices: Vec<_> = match Device::query_devices() {
+                Ok(d) => d.collect(),
+                Err(e) => {
+                    eprintln!("SKIPPED: EGL lists no devices: {e}");
+                    return;
+                }
+            };
+            let backdrop_top = Rgba::rgb(0x40, 0x80, 0xc0);
+            let backdrop_bottom = Rgba::rgb(0x20, 0xd0, 0x50);
+            let source = Rgba::from_straight_u8(0xe0, 0x60, 0x20, 0xcc);
+            let group = Rect::from_min_max(pos2(8.0, 8.0), pos2(40.0, 24.0));
+            let mut ran = 0;
+            for d in &devices {
+                let h = match headless(d) {
+                    Ok(h) => h,
+                    Err(e) => {
+                        eprintln!("an EGL device ({:?}) has no context: {e}", d.name());
+                        continue;
+                    }
+                };
+                let gl = &h.glow;
+                if !crate::gl_backdrop::supported(gl) {
+                    continue;
+                }
+                let mut wrong = Vec::new();
+                // SAFETY: the context is current on this thread for the test.
+                unsafe {
+                    let target = level(gl, [SIZE as i32, SIZE as i32]).expect("a target");
+                    let mut cache = Cache::default();
+                    for mode in BlendMode::ALL {
+                        gl.bind_framebuffer(glow::FRAMEBUFFER, Some(target.fb));
+                        gl.viewport(0, 0, SIZE as i32, SIZE as i32);
+                        // Two colours beneath, split across the group, so a
+                        // copy from the wrong rows is seen.
+                        fill(
+                            gl,
+                            Rect::from_min_max(pos2(0.0, 0.0), pos2(64.0, 16.0)),
+                            backdrop_top,
+                        );
+                        fill(
+                            gl,
+                            Rect::from_min_max(pos2(0.0, 16.0), pos2(64.0, 64.0)),
+                            backdrop_bottom,
+                        );
+                        let open = Arc::new(BlendPaint {
+                            mode,
+                            end: false,
+                            rect: group,
+                        });
+                        let close_paint = Arc::new(BlendPaint {
+                            mode,
+                            end: true,
+                            rect: group,
+                        });
+                        begin(&mut cache, &open, &info(), gl);
+                        fill(gl, group, source);
+                        end(&mut cache, &close_paint, &info(), gl);
+                        assert!(cache.open.is_empty(), "the group is closed");
+                        gl.bind_framebuffer(glow::FRAMEBUFFER, Some(target.fb));
+                        for (x, y, beneath) in [(16, 12, backdrop_top), (16, 20, backdrop_bottom)] {
+                            let want = mode.composite(beneath, source).to_straight_u8();
+                            let got = pixel(gl, x, y);
+                            if !close(got, want) {
+                                wrong.push(format!(
+                                    "{} at {x},{y}: {got:?}, want {want:?}",
+                                    mode.css_name()
+                                ));
+                            }
+                        }
+                        let outside = pixel(gl, 50, 40);
+                        if !close(outside, backdrop_bottom.to_straight_u8()) {
+                            wrong.push(format!("{} outside: {outside:?}", mode.css_name()));
+                        }
+                    }
+                    gl.bind_framebuffer(glow::FRAMEBUFFER, None);
+                    super::super::Blends(Arc::new(std::sync::Mutex::new(cache))).destroy(gl);
+                    gl.delete_framebuffer(target.fb);
+                    gl.delete_texture(target.texture);
+                }
+                assert!(wrong.is_empty(), "{wrong:#?}");
+                ran += 1;
+            }
+            if ran == 0 {
+                eprintln!("SKIPPED: no EGL device with GL 3.3 or GLES 3");
+            }
+        }
+    }
 }
