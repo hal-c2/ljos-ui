@@ -30,33 +30,22 @@ Feature: A tool bar shown as the system's toolbar
       import QtQuick.Layouts
       import Ljos
       ApplicationWindow {
-        objectName: "window"
+        id: window; objectName: "window"
         width: 400; height: 200; visible: true
-        property string last: ""
-        property bool canSend: false
+        property string last: ""; property bool canSend: false
         function allowSend() { canSend = true }
         function italic() { italicButton.checked = true }
         header: ToolBar {
-          objectName: "bar"
-          SystemToolBar.enabled: true
+          objectName: "bar"; SystemToolBar.enabled: true
           RowLayout {
-            ToolButton {
-              text: "Open"
-              icon.name: "folder"
-              onClicked: window.last = "open"
-            }
+            ToolButton { text: "Open"; icon.name: "folder"; onClicked: window.last = "open" }
             Row {
               ToolButton { text: "Bold"; checkable: true; checked: true }
               ToolButton { id: italicButton; text: "Italic"; checkable: true }
             }
             Item { SystemToolBar.space: SystemToolBar.FlexibleSpace }
             ToolSeparator {}
-            ToolButton {
-              text: "Send"
-              enabled: window.canSend
-              SystemToolBar.prominent: true
-              onClicked: window.last = "send"
-            }
+            ToolButton { text: "Send"; enabled: window.canSend; SystemToolBar.prominent: true; onClicked: window.last = "send" }
           }
         }
       }
