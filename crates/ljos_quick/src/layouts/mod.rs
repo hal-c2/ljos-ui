@@ -1414,7 +1414,9 @@ fn whole_cell(min: f64, pref: f64, max: f64) -> (f64, f64, f64) {
 
 /// A child in its cell `start..end`, margins `before` and `after`: its
 /// position and size. It takes the room there is, between its minimum and
-/// maximum; if that leaves room it is aligned, on a whole pixel.
+/// maximum. At the near edge, or filling the cell, it starts where its
+/// margin ends, fraction and all, as qml6 places it; centred or at the far
+/// edge it lands on a whole pixel, as `arrangement::fit` does.
 fn fit(start: f64, end: f64, before: f64, after: f64, hint: &Hint, align: Align) -> (f64, f64) {
     let room = (end - start - before - after).max(0.0);
     let size = room.min(hint.max).max(hint.min);
@@ -1424,11 +1426,11 @@ fn fit(start: f64, end: f64, before: f64, after: f64, hint: &Hint, align: Align)
     } else {
         match align {
             Align::Near => start + before,
-            Align::Center => start + before + free / 2.0,
-            Align::Far => end - after - size,
+            Align::Center => round_half_up(start + before + free / 2.0),
+            Align::Far => round_half_up(end - after - size),
         }
     };
-    (round_half_up(at), size)
+    (at, size)
 }
 
 /// The geometry of every child of `plan` in a layout `width` by `height`.
@@ -1550,6 +1552,16 @@ mod tests {
         assert_eq!(fit(0.0, 40.0, 0.0, 0.0, &h, Align::Far), (15.0, 25.0));
         assert_eq!(fit(0.0, 40.0, 3.0, 4.0, &h, Align::Near), (3.0, 25.0));
         assert_eq!(fit(0.0, 40.0, 3.0, 4.0, &h, Align::Far), (11.0, 25.0));
+    }
+
+    // qml6: a near or filling child keeps its margin's fraction, a far one
+    // is rounded (rightMargin 0.3 in 50 puts a 10 wide child at 40).
+    #[test]
+    fn a_fractional_margin_moves_only_a_near_or_filling_child_off_the_pixel() {
+        assert_eq!(fit(0.0, 59.0, 0.3, 0.0, &FILL, Align::Near), (0.3, 58.7));
+        let h = fixed(10.0);
+        assert_eq!(fit(0.0, 50.0, 0.3, 0.0, &h, Align::Near), (0.3, 10.0));
+        assert_eq!(fit(0.0, 50.0, 0.0, 0.3, &h, Align::Far), (40.0, 10.0));
     }
 
     #[test]
