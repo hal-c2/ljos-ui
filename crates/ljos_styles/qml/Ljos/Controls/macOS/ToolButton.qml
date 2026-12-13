@@ -142,7 +142,7 @@ T.ToolButton {
                 anchors.rightMargin: 1.5
                 radius: height / 2
                 color: MacOSTheme.quaternaryLabel
-                visible: MacOSTheme.glass && !control.ownGlass
+                visible: MacOSTheme.glass && !control.ownGlass && control.enabled
                          && (control.hovered || control.checked || control.down)
             }
         }
