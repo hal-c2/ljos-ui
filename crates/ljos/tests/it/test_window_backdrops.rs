@@ -29,7 +29,7 @@ Rectangle {
 
 fn open() -> (Engine, TestWindow, ObjectId) {
     let dir = tempfile::tempdir().unwrap();
-    std::fs::write(dir.path().join("Main.qml"), MAIN).unwrap();
+    std::fs::write(dir.path().join("Main.ljos"), MAIN).unwrap();
     let source = ljos::dev::compile(dir.path(), None, ljos::dev::OnError::Fail).unwrap();
     let engine = App::new("backdrops").source(source).build_engine();
     let mut window = TestWindow::new(&engine, 200.0, 200.0);
