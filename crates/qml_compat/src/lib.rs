@@ -32,6 +32,7 @@ mod rules;
 mod scope;
 mod tables;
 mod unalias;
+mod words;
 
 use std::{
     collections::{BTreeSet, HashSet},
@@ -474,7 +475,32 @@ pub fn lower_as(source: &str, stem: &str, locals: &dyn Locals) -> Outcome {
 fn lower_file(source: &str, stem: Option<&str>, locals: &dyn Locals) -> Outcome {
     let allocator = Allocator::default();
     let parsed = ljos_syntax::parse(&allocator, source);
-    lower_parsed(source, &parsed, stem, locals, &BTreeSet::new())
+    lower_parsed(source, &parsed, stem, locals, &BTreeSet::new(), None)
+}
+
+/// Every reason the pass keeps `source` as it is, in the order they stand
+/// in the file, where [`lower_as`] gives only the first: the pass reads on
+/// past a member it cannot lower to the next one. Empty when the file is
+/// lowered or unchanged.
+pub fn reasons(source: &str, stem: Option<&str>, locals: &dyn Locals) -> Vec<Kept> {
+    let allocator = Allocator::default();
+    let parsed = ljos_syntax::parse(&allocator, source);
+    let mut every = Vec::new();
+    lower_parsed(
+        source,
+        &parsed,
+        stem,
+        locals,
+        &BTreeSet::new(),
+        Some(&mut every),
+    );
+    every
+}
+
+/// The reasons in the order they stand, each once.
+fn ordered(every: &mut Vec<Kept>) {
+    every.sort_by_key(|kept| kept.at);
+    every.dedup();
 }
 
 /// [`lower_file`] of a file parsed already, so that what else is read of
@@ -487,29 +513,55 @@ fn lower_parsed(
     stem: Option<&str>,
     locals: &dyn Locals,
     named: &BTreeSet<String>,
+    every: Option<&mut Vec<Kept>>,
 ) -> Outcome {
+    let outcome = lower_parsed_once(source, parsed, stem, locals, named, every.is_some());
+    let (outcome, reasons) = outcome;
+    if let Some(every) = every {
+        every.extend(reasons);
+        if let Outcome::Kept(kept) = &outcome {
+            every.push(kept.clone());
+        }
+        ordered(every);
+    }
+    outcome
+}
+
+/// [`lower_parsed`], and where `every`, each reason past the first.
+fn lower_parsed_once(
+    source: &str,
+    parsed: &ljos_syntax::Parsed<'_>,
+    stem: Option<&str>,
+    locals: &dyn Locals,
+    named: &BTreeSet<String>,
+    every: bool,
+) -> (Outcome, Vec<Kept>) {
     if !parsed.is_ok() {
         // The compiler says what is wrong with the file as written.
-        return kept(Cause::Unparsed, 0);
+        return (kept(Cause::Unparsed, 0), Vec::new());
     }
     match unalias::unalias(source, &parsed.document, &parsed.comments) {
-        None => lower_unaliased(source, parsed, stem, locals, named, &[]),
-        Some(Err(kept)) => Outcome::Kept(kept),
+        None => lower_unaliased(source, parsed, stem, locals, named, &[], every),
+        Some(Err(kept)) => (Outcome::Kept(kept), Vec::new()),
         Some(Ok(unaliased)) => {
             let allocator = Allocator::default();
             let again = ljos_syntax::parse(&allocator, &unaliased.text);
             if !again.is_ok() {
-                return kept(Cause::Unparsed, 0);
+                return (kept(Cause::Unparsed, 0), Vec::new());
             }
-            let outcome = lower_unaliased(
+            let (outcome, mut reasons) = lower_unaliased(
                 &unaliased.text,
                 &again,
                 stem,
                 locals,
                 named,
                 &unaliased.named,
+                every,
             );
-            match outcome {
+            for reason in &mut reasons {
+                reason.at = unaliased.at(reason.at);
+            }
+            let outcome = match outcome {
                 Outcome::Unchanged => Outcome::Unchanged,
                 Outcome::Kept(Kept { cause, at }) => kept(cause, unaliased.at(at)),
                 Outcome::Lowered(mut lowered) => {
@@ -528,7 +580,8 @@ fn lower_parsed(
                     }
                     Outcome::Lowered(lowered)
                 }
-            }
+            };
+            (outcome, reasons)
         }
     }
 }
@@ -543,10 +596,11 @@ fn lower_unaliased(
     locals: &dyn Locals,
     named: &BTreeSet<String>,
     aliased: &[unalias::Named],
-) -> Outcome {
+    every: bool,
+) -> (Outcome, Vec<Kept>) {
     let modules = match Modules::new() {
         Ok(modules) => modules,
-        Err(module) => return kept(Cause::NoDescription { module }, 0),
+        Err(module) => return (kept(Cause::NoDescription { module }, 0), Vec::new()),
     };
     let mut pass = Pass {
         source,
@@ -592,11 +646,20 @@ fn lower_unaliased(
             .map(|c| c.span.start as usize..c.span.end as usize)
             .collect(),
         material_values: Vec::new(),
+        every: every.then(Vec::new),
     };
     let mut unqualified = Unqualified::default();
     unqualified.object(&parsed.document.root);
     pass.unqualified = unqualified.found;
-    match pass.document(&parsed.document) {
+    let done = pass.document(&parsed.document);
+    let reasons = pass.every.take().unwrap_or_default();
+    // A reason noted past is one the file is kept for, though the pass
+    // read on to the end of it.
+    let done = match (done, reasons.first()) {
+        (Ok(_), Some(first)) => Err(first.clone()),
+        (done, _) => done,
+    };
+    let outcome = match done {
         Ok(false) => Outcome::Unchanged,
         Ok(true) => {
             let mut changes = pass.changes;
@@ -606,13 +669,13 @@ fn lower_unaliased(
             changes.dedup();
             messages::fill(source, &mut changes, &pass.filled);
             if let Some(at) = into_requests(&changes, &pass.requests) {
-                return kept(Cause::Xhr(Xhr::Moved), at);
+                return (kept(Cause::Xhr(Xhr::Moved), at), reasons);
             }
             let text = ljos_edit::splice(source, &changes);
             let allocator = Allocator::default();
             let again = ljos_syntax::parse(&allocator, &text);
             if !again.is_ok() {
-                return kept(Cause::LoweredUnparsed, 0);
+                return (kept(Cause::LoweredUnparsed, 0), reasons);
             }
             let modules = match (stem, pass.tables.is_empty()) {
                 (Some(stem), false) => vec![(
@@ -631,7 +694,8 @@ fn lower_unaliased(
             })
         }
         Err(kept) => Outcome::Kept(kept),
-    }
+    };
+    (outcome, reasons)
 }
 
 /// Where an edit other than a request's reaches into what writing the
@@ -929,6 +993,10 @@ struct Pass<'s> {
     /// member of Ljós's theme each is set on holds: Qt's keys there are
     /// written as Ljós's values ([`rules::controls::material`]).
     material_values: Vec<(Range<usize>, rules::controls::material::Holds)>,
+    /// Where the pass is asked for every reason the file is kept
+    /// ([`reasons`]): each reason past the first, as the pass goes on past
+    /// it to the next member.
+    every: Option<Vec<Kept>>,
 }
 
 type Step = Result<(), Kept>;
@@ -1527,6 +1595,22 @@ impl<'s> Pass<'s> {
             Some(rules::Aimed::All { own, .. }) => own,
             _ => &[],
         };
+        // A member the pass cannot lower keeps the file; asked for every
+        // reason ([`reasons`]), it is noted and the next member is read.
+        macro_rules! step {
+            ($e:expr) => {
+                match $e {
+                    Ok(v) => v,
+                    Err(kept) => match &mut self.every {
+                        Some(every) => {
+                            every.push(kept);
+                            continue;
+                        }
+                        None => return Err(kept),
+                    },
+                }
+            };
+        }
         let names = binding_names(object);
         for (index, member) in object.members.iter().enumerate() {
             match member {
@@ -1535,16 +1619,16 @@ impl<'s> Pass<'s> {
                     if let Some(written) = rules::rules_of(ty)
                         .find_map(|rule| rule.child(object, ty, index, self)) =>
                 {
-                    self.child(child, written, root)?;
+                    step!(self.child(child, written, root));
                 }
                 LjosMember::Object(child) => {
                     if prefix.is_some() {
-                        return Err(self.no(
+                        step!(Err::<(), Kept>(self.no(
                             Cause::ThroughTarget {
                                 what: format!("`{} {{ … }}`", child.type_name),
                             },
                             child.type_name.span.start as usize,
-                        ));
+                        )));
                     }
                     let on = match &aim {
                         Some(aim) if matches!(aim.aimed, rules::Aimed::All { .. }) => aim.at,
@@ -1560,11 +1644,11 @@ impl<'s> Pass<'s> {
                             _ => self.member_or_declared(on, group),
                         };
                         if matches!(group_ty, Ty::Font) || group == "font" {
-                            self.font_group(child, group, group_ty, scope, root, &names)?;
+                            step!(self.font_group(child, group, group_ty, scope, root, &names));
                             continue;
                         }
                     }
-                    let child_ty = self.object_type(child)?;
+                    let child_ty = step!(self.object_type(child));
                     let child_root = if matches!(child_ty, Ty::Plain) {
                         scope
                     } else {
@@ -1578,7 +1662,7 @@ impl<'s> Pass<'s> {
                     // what the child animates is too.
                     let animating = self.animating;
                     if let Some(on) = &child.on {
-                        self.member_name(on, scope, "a value source's target")?;
+                        step!(self.member_name(on, scope, "a value source's target"));
                         // On a member of a group (`border.color`) a name is
                         // the group's, which the pass does not type here.
                         self.animating = match on.as_simple() {
@@ -1588,7 +1672,7 @@ impl<'s> Pass<'s> {
                     }
                     let done = self.object(child, child_ty, child_root, made);
                     self.animating = animating;
-                    done?;
+                    step!(done);
                 }
                 LjosMember::Binding(binding) => {
                     if binding.name.as_simple() == Some("delegate") {
@@ -1601,9 +1685,9 @@ impl<'s> Pass<'s> {
                     }
                     let done = self.binding(binding, ty, scope, root, aim.as_ref(), &names);
                     self.animating = animating;
-                    done?;
+                    step!(done);
                     if let Some(id) = prefix {
-                        self.prefix(binding, id, own, made)?;
+                        step!(self.prefix(binding, id, own, made));
                     }
                 }
                 LjosMember::Property(property) => {
@@ -1623,12 +1707,12 @@ impl<'s> Pass<'s> {
                         .renames_on(scope)
                         .is_some_and(|r| r.iter().any(|(o, n)| *o == name || *n == name))
                     {
-                        return Err(self.no(
+                        step!(Err::<(), Kept>(self.no(
                             Cause::DeclaresRenamed {
                                 name: name.to_owned(),
                             },
                             property.span.start as usize,
-                        ));
+                        )));
                     }
                     // Ljós refuses a declaration that overrides a final member;
                     // renaming it would also rename every use in files the
@@ -1637,13 +1721,13 @@ impl<'s> Pass<'s> {
                         && let Some(owner) =
                             self.final_owner(scope, object.type_name.as_simple(), name)
                     {
-                        return Err(self.no(
+                        step!(Err::<(), Kept>(self.no(
                             Cause::DeclaresFinal {
                                 name: name.to_owned(),
                                 owner: owner.to_owned(),
                             },
                             property.span.start as usize,
-                        ));
+                        )));
                     }
                     if let Some(type_name) = &property.type_name {
                         if let Some(simple) = type_name.name.as_simple()
@@ -1652,10 +1736,10 @@ impl<'s> Pass<'s> {
                             let span = type_name.name.span;
                             self.change(span.start as usize..span.end as usize, "unknown");
                         }
-                        self.written_type(type_name)?;
+                        step!(self.written_type(type_name));
                     }
                     if let Some(value) = &property.value {
-                        self.value(value, scope, root)?;
+                        step!(self.value(value, scope, root));
                     }
                 }
                 LjosMember::Function(function) => {
@@ -1668,12 +1752,16 @@ impl<'s> Pass<'s> {
                         && let (Some(name), Some(span)) =
                             (name, function.id.as_ref().map(|id| id.span))
                     {
-                        self.handler_name(name, span.start as usize..span.end as usize, aim.at)?;
+                        step!(self.handler_name(
+                            name,
+                            span.start as usize..span.end as usize,
+                            aim.at
+                        ));
                     }
-                    self.script(scope, root, Node::Function(function))?;
+                    step!(self.script(scope, root, Node::Function(function)));
                 }
                 LjosMember::InlineComponent(component) => {
-                    let ty = self.object_type(&component.object)?;
+                    let ty = step!(self.object_type(&component.object));
                     // Its own file, as far as names go.
                     let (delegate, root_owns) = (self.delegate.take(), self.root_owns);
                     let loose = std::mem::take(&mut self.loose);
@@ -1683,12 +1771,12 @@ impl<'s> Pass<'s> {
                     let done = self.object(&component.object, ty, ty, true);
                     (self.delegate, self.root_owns, self.loose) = (delegate, root_owns, loose);
                     self.root_typed = root_typed;
-                    done?;
+                    step!(done);
                 }
                 LjosMember::Signal(signal) => {
                     for param in &signal.params {
                         if let Some(type_name) = &param.type_name {
-                            self.written_type(type_name)?;
+                            step!(self.written_type(type_name));
                         }
                     }
                 }
@@ -2829,10 +2917,8 @@ fn lookup_rename(renames: &[(&str, &str)], name: &str) -> Option<String> {
 /// Whether `text` has `id.member` as whole names: `l.source` is not in
 /// `l.sourceComponent` or `pool.source`.
 fn names_member(text: &str, id: &str, member: &str) -> bool {
-    let word = |c: char| c.is_ascii_alphanumeric() || c == '_' || c == '$';
     let needle = format!("{id}.{member}");
-    text.match_indices(&needle)
-        .any(|(at, _)| !text[..at].ends_with(word) && !text[at + needle.len()..].starts_with(word))
+    words::code_words(text, &needle).next().is_some()
 }
 
 /// A QML type's name: an ASCII capital, then letters, digits and `_`.
@@ -3083,11 +3169,16 @@ impl Script<'_, '_> {
     }
 
     fn keep(&mut self, cause: impl Into<Cause>, at: u32) {
+        let kept = Kept {
+            cause: cause.into(),
+            at: at as usize,
+        };
         if self.kept.is_none() {
-            self.kept = Some(Kept {
-                cause: cause.into(),
-                at: at as usize,
-            });
+            self.kept = Some(kept);
+        } else if let Some(every) = &mut self.pass.every {
+            // The first is what the script returns; asked for every reason,
+            // the rest are noted as the pass reads on.
+            every.push(kept);
         }
     }
 
@@ -3583,6 +3674,24 @@ impl<'a> Visit<'a> for Script<'_, '_> {
                             a.as_expression(),
                             Some(Expression::NumericLiteral(n)) if n.value == 0.0
                         )
+                    })
+                    .collect(),
+                locale_formats: it
+                    .arguments
+                    .iter()
+                    .map(|a| match a.as_expression() {
+                        Some(Expression::StaticMemberExpression(key))
+                            if matches!(
+                                &key.object,
+                                Expression::Identifier(owner)
+                                    if owner.name == "Locale"
+                                        && !self.own.binds("Locale", owner.span.start)
+                                        && self.pass.scope.id("Locale").is_none()
+                            ) =>
+                        {
+                            qt_members::locale_format(&key.property.name)
+                        }
+                        _ => None,
                     })
                     .collect(),
                 span: span(it.span),

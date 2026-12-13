@@ -1325,3 +1325,43 @@ fn a_choice_that_fills_fills_only_some_of_the_time() {
         "{reason}"
     );
 }
+
+/// Whose `forceLayout()` a script calls is its receiver's: a view's, or a
+/// call inside the view, leaves the column beside it to be lowered
+/// (#1315).
+#[test]
+fn a_view_s_force_layout_is_the_view_s() {
+    for body in [
+        "Item {\n    ListView { id: view; model: 2; delegate: Text { text: index } }\n    \
+         Column { Text { text: \"a\" } }\n    Component.onCompleted: view.forceLayout()\n}",
+        "Item {\n    ListView { id: view; model: 2; onCountChanged: forceLayout() }\n    \
+         Column { Text { text: \"a\" } }\n}",
+        "Item {\n    // a Column's forceLayout() is not called here\n    \
+         Column { Text { text: \"forceLayout\" } }\n}",
+    ] {
+        let text = lowered(&format!("import QtQuick\n{body}\n"));
+        assert!(text.contains("import Ljos.Layout"), "{body}: {text}");
+    }
+}
+
+/// A positioner's own `forceLayout()` and `effectiveLayoutDirection`, by
+/// its id, by `parent` from a child or unqualified inside it, still keep
+/// the file: Ljós's arrangement has neither.
+#[test]
+fn a_positioner_s_own_force_layout_keeps_the_file() {
+    for body in [
+        "Item {\n    Column { id: column; Text { text: \"a\" } }\n    \
+         Component.onCompleted: column.forceLayout()\n}",
+        "Column { Text { text: \"a\"; Component.onCompleted: parent.forceLayout() } }",
+        "Column { Component.onCompleted: forceLayout(); Text { text: \"a\" } }",
+        "Row { Text { text: \"a\"; Component.onCompleted: console.log(parent.effectiveLayoutDirection) } }",
+        "Item {\n    property Item target\n    Column { Text { text: \"a\" } }\n    \
+         Component.onCompleted: target.forceLayout()\n}",
+    ] {
+        let reason = kept_for(&format!("import QtQuick\n{body}\n"));
+        assert!(
+            reason.contains("which only Qt's positioners have"),
+            "{body}: {reason}"
+        );
+    }
+}

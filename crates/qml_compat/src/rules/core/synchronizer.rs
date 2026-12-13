@@ -130,13 +130,7 @@ fn reached(object: &LjosObject<'_>, a_root: bool, source: &str) -> Option<Option
         return Some(None);
     }
     let id = crate::object_id(object)?;
-    let word = |c: char| c.is_alphanumeric() || c == '_' || c == '$';
-    let named = source
-        .match_indices(id)
-        .filter(|(at, _)| {
-            !source[..*at].ends_with(word) && !source[at + id.len()..].starts_with(word)
-        })
-        .count();
+    let named = crate::words::code_words(source, id).count();
     (named > 1).then(|| Some(id.to_owned()))
 }
 

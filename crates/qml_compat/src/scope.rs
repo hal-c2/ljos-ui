@@ -103,6 +103,26 @@ fn no(cause: impl Into<Cause>, at: usize) -> Kept {
     }
 }
 
+/// What `import QtQuick.Controls` is where its style is not Basic, when
+/// the pass still knows its types: Material's, where the program starts
+/// with Material or where the file imports `QtQuick.Controls.Material`
+/// after it, whose controls then stand for every one it names (#1292).
+fn styled_as(
+    imports: &[LjosImport<'_>],
+    controls: &LjosImport<'_>,
+    style: Option<&str>,
+) -> Option<&'static modules::Row> {
+    let material_after = imports
+        .iter()
+        .skip_while(|import| !std::ptr::eq(*import, controls))
+        .skip(1)
+        .any(|import| {
+            import.alias.is_none()
+                && matches!(&import.source, LjosImportSource::Module(name) if name.to_string() == crate::QT_MATERIAL)
+        });
+    (material_after || style == Some("Material")).then_some(&modules::CONTROLS_AS_MATERIAL)
+}
+
 impl<'s> Scope<'s> {
     pub(crate) fn new(modules: Modules, locals: &'s dyn Locals) -> Scope<'s> {
         Scope {
@@ -172,10 +192,17 @@ impl<'s> Scope<'s> {
                 if import.alias.is_some() {
                     return Err(no(Cause::ImportedUnderName { uri }, at));
                 }
-                if row.styled && self.locals.controls_style() != Some(CONTROLS_STYLE) {
-                    let style = self.locals.controls_style().map(str::to_owned);
-                    return Err(no(Cause::ControlsStyle { style }, at));
-                }
+                let row = if row.styled && self.locals.controls_style() != Some(CONTROLS_STYLE) {
+                    match styled_as(imports, import, self.locals.controls_style()) {
+                        Some(row) => row,
+                        None => {
+                            let style = self.locals.controls_style().map(str::to_owned);
+                            return Err(no(Cause::ControlsStyle { style }, at));
+                        }
+                    }
+                } else {
+                    row
+                };
                 if let Err(cause) = self.modules.read(row) {
                     return Err(no(cause, at));
                 }
@@ -252,6 +279,9 @@ impl<'s> Scope<'s> {
                                 no_api.get_or_insert(no(Cause::NoLjosApi { uri, missing }, at));
                                 continue;
                             }
+                            // A test is kept by design: `ljos test` runs
+                            // `.qml` tests as they are written.
+                            None if other == "QtTest" => Cause::TestStaysQml,
                             None if modules::is_toolkit_s(other) => Cause::ModuleNotLowered { uri },
                             // Its names may be any type's, a Qt type's
                             // among them, so the file waits for what

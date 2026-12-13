@@ -870,3 +870,103 @@ Feature: Ljós's one arrangement: Row, Column and Box
         kept ./Main.qml:5:3: a `RowLayout` in a `ColumnLayout` grows only where a child of it fills and is bounded by its children, and Ljós's `Column` reads what this one is given otherwise
         1 files, 0 lowered, 1 kept
         """
+
+    # Measured with qml6: a file whose root is a RowLayout is, in a ColumnLayout, as large as its root's
+    # Layout.preferredWidth and Layout.preferredHeight say where it does not fill, whatever its children
+    # are; its root's own implicitWidth is not read. A file that says so is sized as Ljós's box reads
+    # it (#1294).
+    @ljos-only @headless
+    Scenario: A file of the project whose root says its layout size is lowered in a layout
+      Given the file "Strip.qml":
+        """qml
+        import QtQuick
+        import QtQuick.Layouts
+        RowLayout {
+          Layout.preferredWidth: 100; Layout.preferredHeight: 30
+          Layout.fillWidth: false; Layout.fillHeight: false
+          Rectangle { implicitWidth: 30; implicitHeight: 20; color: "#c03030" }
+        }
+        """
+      And the file "Main.qml":
+        """qml
+        import QtQuick
+        import QtQuick.Layouts
+        Rectangle {
+          width: 240; height: 120; color: "white"
+          ColumnLayout {
+            x: 10; y: 10; width: 200
+            Strip {}
+            Rectangle { implicitWidth: 40; implicitHeight: 20; color: "#3030c0" }
+          }
+        }
+        """
+      When the author runs "ljos migrate ."
+      Then the command prints:
+        """
+        would lower ./Main.qml (9 edits)
+        would lower ./Strip.qml (7 edits)
+        would rename ./Main.qml to Main.ljos; files outside . were not looked in
+        would rename ./Strip.qml to Strip.ljos; files outside . were not looked in
+        2 files, 2 lowered, 0 kept
+        """
+      When the author runs "ljos render . --out kept.png --settle 0 --compat keep"
+      And the author runs "ljos render . --out lowered.png --settle 0 --compat lower"
+      Then the pictures "kept.png" and "lowered.png" have the same pixels
+
+    @ljos-only @headless
+    Scenario: A file of the project whose root is a layout that does not say its size is kept, and told how to say it
+      Given the file "Strip.qml":
+        """qml
+        import QtQuick
+        import QtQuick.Layouts
+        RowLayout {
+          Rectangle { implicitWidth: 30; implicitHeight: 20 }
+        }
+        """
+      And the file "Main.qml":
+        """qml
+        import QtQuick
+        import QtQuick.Layouts
+        ColumnLayout {
+          width: 200
+          Strip {}
+        }
+        """
+      When the author runs "ljos migrate ."
+      Then the command prints:
+        """
+        kept ./Main.qml:5:3: `Strip` is a file of the project, whose size in a `ColumnLayout` the pass does not know; give its root `Layout.preferredWidth` and `Layout.preferredHeight`, with `Layout.fillWidth: false` and `Layout.fillHeight: false`
+        kept ./Strip.qml:1:1: it is used by `Main.qml`, which is kept: `Strip` is a file of the project, whose size in a `ColumnLayout` the pass does not know; give its root `Layout.preferredWidth` and `Layout.preferredHeight`, with `Layout.fillWidth: false` and `Layout.fillHeight: false`
+        2 files, 0 lowered, 2 kept
+        """
+
+    # Whose `forceLayout()` a script calls is its receiver's (#1315): a ListView has one of its own,
+    # and calling it says nothing of a Column beside the view.
+    @ljos-only @headless
+    Scenario: A view's forceLayout beside a column leaves the column to be lowered
+      Given the file "Main.qml":
+        """qml
+        import QtQuick
+        Item {
+          width: 200; height: 200
+          ListView { id: view; width: 100; height: 100; model: 3; delegate: Text { text: index } }
+          Column { x: 100; Text { text: "a" } }
+          Component.onCompleted: view.forceLayout()
+        }
+        """
+      When the author runs "ljos migrate ."
+      Then the command's output mentions "would lower ./Main.qml"
+      And the command's output mentions "1 files, 1 lowered, 0 kept"
+
+    @ljos-only @headless
+    Scenario: A column's own forceLayout keeps the file
+      Given the file "Main.qml":
+        """qml
+        import QtQuick
+        Item {
+          Column { id: column; Text { text: "a" } }
+          Component.onCompleted: column.forceLayout()
+        }
+        """
+      When the author runs "ljos migrate ."
+      Then the command's output mentions "kept ./Main.qml:4:33: it uses `forceLayout`, which only Qt's positioners have"

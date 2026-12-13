@@ -116,7 +116,7 @@ ljos test --filter "a click" --junit results.xml --json results.json tests/
 
 ## Existing Qt Quick Test suites
 
-Files named `tst_*.qml` that use `import QtTest` and `TestCase` run unchanged under the same `ljos test`, on the same virtual clock, and print what Qt's `qmltestrunner` prints (`PASS   : Case::test_x()`, `Totals: …`). This keeps a migrating application's suites running; new tests are better written in TypeScript, because a `TestCase` runs inside the application and can reach what no user could. `compare`, `verify`, `tryCompare`, `SignalSpy`, `mouseClick`, `keyClick`, `wait` and the rest are supported; `--filter Case::function` and `--import DIR` work as with Qt's runner.
+Files named `tst_*.qml` that use `import QtTest` and `TestCase` run unchanged under the same `ljos test`, on the same virtual clock, and print what Qt's `qmltestrunner` prints (`PASS   : Case::test_x()`, `Totals: …`). This keeps a migrating application's suites running; new tests are better written in TypeScript, because a `TestCase` runs inside the application and can reach what no user could. `compare`, `verify`, `tryCompare`, `SignalSpy`, `mouseClick`, `keyClick`, `wait` and the rest are supported; `--filter Case::function` and `--import DIR` work as with Qt's runner. `ljos migrate` leaves these files as `.qml` by design: a file that imports `QtTest` is kept, and the reason it gives says that tests stay `.qml` and `ljos test` runs them as written.
 
 ## Deterministic pictures with `ljos render`
 

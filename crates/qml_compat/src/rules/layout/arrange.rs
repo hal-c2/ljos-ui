@@ -88,6 +88,7 @@ use qt_types::Type;
 
 use crate::cause::{Differs, Layout};
 use crate::rules::{File, FileRoot, Rule};
+use crate::words::code_words;
 use crate::{Kept, Ty, object_id};
 
 /// The rule of what the pass lowers to an arrangement.
@@ -222,8 +223,13 @@ const POSITIONER_ONLY: &[&str] = &["onPositioningComplete", "positioningComplete
 /// `Flow` keeps the file for them still (see [`Layout::FlowOnly`]).
 const TRANSITIONS: &[&str] = &["add", "move", "populate"];
 
-/// Names a script or another object reads of a positioner only.
-const POSITIONER_ONLY_NAMES: &[&str] = &["effectiveLayoutDirection", "forceLayout", "Positioner."];
+/// Members a script reads of a positioner only: Ljós's arrangement has
+/// neither. Whose they are is the receiver's, as the file's objects say
+/// (#1315): a `ListView`'s `forceLayout()` is the view's own.
+const POSITIONER_ONLY_NAMES: &[&str] = &["effectiveLayoutDirection", "forceLayout"];
+
+/// The attached object only a positioner's children read.
+const POSITIONER_ATTACHED: &str = "Positioner";
 
 /// The edits that lower `object`, a `shape`, or why its file is kept.
 fn arrange(
@@ -373,16 +379,13 @@ impl Arrange<'_, '_> {
                 return Err(self.keep(why, binding.span.start as usize));
             }
         }
-        for name in POSITIONER_ONLY_NAMES {
-            if let Some(at) = self.source.find(name) {
-                let name = name.trim_end_matches('.');
-                return Err(self.keep(
-                    Layout::PositionersUse {
-                        name: name.to_owned(),
-                    },
-                    at,
-                ));
-            }
+        if let Some((name, at)) = Objects::of(self.source).reads_of(object, self.types) {
+            return Err(self.keep(
+                Layout::PositionersUse {
+                    name: name.to_owned(),
+                },
+                at,
+            ));
         }
         for child in self.laid_out(object)? {
             for (name, binding) in bindings(child) {
@@ -1287,6 +1290,18 @@ impl Arrange<'_, '_> {
         // follow may be anything.
         match self.file_root(child).and_then(|root| root.qt) {
             Some(qt) if qt.module != "QtQuick.Layouts" && qt.name != "Repeater" => Ok(is_item(qt)),
+            Some(qt) if qt.name == "Repeater" => Err(self.keep(
+                Layout::FileSize {
+                    name,
+                    qt: self.shape.qt(),
+                },
+                child.type_name.span.start as usize,
+            )),
+            // A root that is a layout, or one the pass cannot follow, is
+            // sized as Ljós's box reads it where the file says all a
+            // layout reads of it: the size it asks for, and whether it
+            // fills, each way (#1294).
+            _ if self.states_its_size(child) => Ok(true),
             _ => Err(self.keep(
                 Layout::FileSize {
                     name,
@@ -1295,6 +1310,21 @@ impl Arrange<'_, '_> {
                 child.type_name.span.start as usize,
             )),
         }
+    }
+
+    /// Whether `child`, or its file's root, says all a layout reads of its
+    /// size: `Layout.preferredWidth` and `Layout.preferredHeight`, with
+    /// `Layout.fillWidth` and `Layout.fillHeight` false. Measured with
+    /// qml6: a `RowLayout` root that says so is as large as it says in a
+    /// `ColumnLayout`, whatever its children are, where its own
+    /// `implicitWidth` is not read (#1294).
+    fn states_its_size(&self, child: &LjosObject<'_>) -> bool {
+        PREFERRED
+            .iter()
+            .all(|name| self.said(child, name).is_some())
+            && FILL
+                .iter()
+                .all(|name| self.said(child, name).and_then(|s| s.boolean()) == Some(false))
     }
 
     /// The delegates of the Repeaters among `object`'s children whose model
@@ -1647,5 +1677,174 @@ mod tests {
     fn the_rule_owns_the_names_of_its_shapes() {
         let names: Vec<&str> = SHAPES.iter().map(|(_, name, _)| *name).collect();
         assert_eq!(ARRANGE.owns(), names.as_slice());
+    }
+}
+
+/// An object of the file, as [`Objects`] has it.
+struct Node {
+    span: Range<usize>,
+    ty: String,
+    id: Option<String>,
+    parent: Option<usize>,
+    /// The root of the component the object is in: the file's, an inline
+    /// component's, or a `Component`'s or a delegate's object.
+    root: usize,
+}
+
+/// The file's objects, in the order they are written, so that the last one
+/// whose span holds an offset is the innermost there.
+struct Objects<'s> {
+    source: &'s str,
+    nodes: Vec<Node>,
+}
+
+impl<'s> Objects<'s> {
+    fn of(source: &'s str) -> Objects<'s> {
+        let allocator = ljos_syntax::Allocator::default();
+        let parsed = ljos_syntax::parse(&allocator, source);
+        let mut objects = Objects {
+            source,
+            nodes: Vec::new(),
+        };
+        objects.walk(&parsed.document.root, None, None);
+        objects
+    }
+
+    fn walk(&mut self, object: &LjosObject<'_>, parent: Option<usize>, root: Option<usize>) {
+        let at = self.nodes.len();
+        let ty = object.type_name.to_string();
+        let root = root.unwrap_or(at);
+        self.nodes.push(Node {
+            span: object.span.start as usize..object.span.end as usize,
+            id: object_id(object).map(str::to_owned),
+            parent,
+            root,
+            ty,
+        });
+        // A `Component`'s object is made apart from the file's, as a
+        // delegate's is: its unqualified names are its own scope's.
+        let a_component = self.nodes[at].ty.rsplit('.').next() == Some("Component");
+        let inner = |own_scope: bool| {
+            if own_scope || a_component {
+                None
+            } else {
+                Some(root)
+            }
+        };
+        for member in &object.members {
+            match member {
+                LjosMember::Object(child) => self.walk(child, Some(at), inner(false)),
+                LjosMember::Binding(LjosBinding { name, value, .. }) => {
+                    let delegate = name.to_string() == "delegate";
+                    self.walk_value(value, at, inner(delegate));
+                }
+                LjosMember::Property(property) => {
+                    if let Some(value) = &property.value {
+                        self.walk_value(value, at, inner(false));
+                    }
+                }
+                LjosMember::InlineComponent(component) => {
+                    self.walk(&component.object, Some(at), None);
+                }
+                _ => {}
+            }
+        }
+    }
+
+    fn walk_value(&mut self, value: &LjosBindingValue<'_>, parent: usize, root: Option<usize>) {
+        match value {
+            LjosBindingValue::Object(object) => self.walk(object, Some(parent), root),
+            LjosBindingValue::Objects(objects) => {
+                for object in objects {
+                    self.walk(object, Some(parent), root);
+                }
+            }
+            _ => {}
+        }
+    }
+
+    /// The innermost object whose span holds `at`.
+    fn at(&self, at: usize) -> Option<usize> {
+        self.nodes.iter().rposition(|node| node.span.contains(&at))
+    }
+
+    /// The first place the file reads a member only Qt's positioner
+    /// `object` has, of it: what it reads and where.
+    fn reads_of(&self, object: &LjosObject<'_>, types: &dyn File) -> Option<(&'static str, usize)> {
+        let this = self
+            .nodes
+            .iter()
+            .position(|node| node.span.start == object.span.start as usize)?;
+        let span = &self.nodes[this].span;
+        let mut first: Option<(&'static str, usize)> = None;
+        let mut note = |name: &'static str, at: usize| {
+            if first.is_none_or(|(_, was)| at < was) {
+                first = Some((name, at));
+            }
+        };
+        let source = self.source;
+        for name in POSITIONER_ONLY_NAMES {
+            for at in code_words(source, name) {
+                if self.reads_member_of(this, name, at, types) {
+                    note(name, at);
+                    break;
+                }
+            }
+        }
+        // A child's `Positioner.index` is its positioner's; one in a
+        // component may be made inside it too.
+        for at in code_words(source, POSITIONER_ATTACHED) {
+            let attached = source[at + POSITIONER_ATTACHED.len()..].starts_with('.');
+            let inside =
+                span.contains(&at) || self.at(at).is_some_and(|node| self.nodes[node].root != 0);
+            if attached && inside {
+                note(POSITIONER_ATTACHED, at);
+                break;
+            }
+        }
+        first
+    }
+
+    /// Whether the read of `name` at `at` is of the object `this`, or may
+    /// be: a receiver the file does not resolve (`a.b.forceLayout()`, a
+    /// property's or a parameter's) counts, so the file is kept.
+    fn reads_member_of(&self, this: usize, name: &str, at: usize, types: &dyn File) -> bool {
+        let source = self.source;
+        let Some(inner) = self.at(at) else {
+            return false;
+        };
+        let before = source[..at].trim_end();
+        if before.ends_with("function") {
+            // A function of the file's own by the name.
+            return false;
+        }
+        let Some(receiver) = before.strip_suffix('.') else {
+            // Unqualified: the innermost object's member, else its
+            // component root's.
+            if inner == this {
+                return true;
+            }
+            let has = |node: usize| {
+                types
+                    .qt_type(&self.nodes[node].ty)
+                    .is_some_and(|ty| ty.has_method(name) || ty.property(name).is_some())
+            };
+            return !has(inner) && self.nodes[inner].root == this;
+        };
+        let receiver = receiver.strip_suffix('?').unwrap_or(receiver).trim_end();
+        let word = receiver
+            .rfind(|c: char| !(c.is_alphanumeric() || c == '_' || c == '$'))
+            .map_or(0, |end| end + 1);
+        let (rest, id) = receiver.split_at(word);
+        if id.is_empty() || rest.trim_end().ends_with('.') {
+            return true;
+        }
+        match id {
+            _ if self.nodes[this].id.as_deref() == Some(id) => true,
+            "parent" => self.nodes[inner].parent == Some(this),
+            "this" => inner == this,
+            _ if types.is_id(id) || self.nodes.iter().any(|n| n.id.as_deref() == Some(id)) => false,
+            _ => true,
+        }
     }
 }
