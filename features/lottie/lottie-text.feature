@@ -441,3 +441,24 @@ Feature: Text layers are laid out and drawn
       """
     When 100 milliseconds pass
     Then the pixel at 15, 45 of the window is "#00ff00"
+
+  Scenario: A glyph that is a composition is drawn as it, in its own colours
+    Given the text file "text-glyph-composition.json":
+      """
+      {"v":"5.7.0","fr":10,"ip":0,"op":10,"w":100,"h":100,"assets":[{"id":"glyph","layers":[{"ty":1,"sc":"#00ff00","sw":50,"sh":50,"ip":0,"op":10,"st":0,"ks":{}}]}],"fonts":{"list":[{"fName":"Box","fFamily":"Box","fStyle":"Regular","ascent":75}]},"chars":[{"ch":"a","size":100,"style":"Regular","w":60,"fFamily":"Box","t":1,"data":{"refId":"glyph","ip":0,"op":99999,"st":0,"sr":1,"ks":{"p":{"a":0,"k":[0,-50]}}}}],"layers":[{"ty":5,"ip":0,"op":10,"st":0,"ks":{"p":{"a":0,"k":[10,50]}},"t":{"d":{"k":[{"s":{"t":"a","f":"Box","s":20,"j":0,"tr":0,"lh":24,"ls":0,"fc":[1,0,0]},"t":0}]},"a":[],"m":{"a":{"a":0,"k":[0,0]},"g":1},"p":{}}}]}
+      """
+    And the QML:
+      """qml
+      import QtQuick
+      import Qt.labs.lottieqt
+      Item {
+        width: 100; height: 100
+        LottieAnimation {
+            source: "text-glyph-composition.json"
+            autoPlay: false
+        }
+      }
+      """
+    When 100 milliseconds pass
+    Then the pixel at 15, 45 of the window is "#00ff00"
+    And the pixel at 25, 45 of the window is "#000000"

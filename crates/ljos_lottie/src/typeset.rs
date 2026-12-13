@@ -18,7 +18,7 @@ use ljos::item::{Brush, FillRule, Rgba, ShapeStyle};
 
 use crate::anim::bezier_ease;
 use crate::glyphs::{Face, Glyph};
-use crate::model::Composition;
+use crate::model::{Composition, Layer};
 use crate::render::Op;
 use crate::text::{Animator, Document, Selector, TextLayer, TextPath};
 
@@ -692,14 +692,19 @@ fn path_track(path: &TextPath, t: f64) -> Track {
     Track::new(&p)
 }
 
-/// Draws a text layer at layer time `t`, through `m` (layer to frame) at
-/// opacity `alpha`.
+/// Draws a glyph that is a composition of its own: the layer, through a
+/// matrix (glyph at size 100 to frame), at an opacity.
+pub type DrawGlyph<'a> = dyn FnMut(&Layer, Affine, f64, &mut Vec<Op>) + 'a;
+
+/// Draws a text layer at time `t` (its composition's), through `m` (layer
+/// to frame) at opacity `alpha`.
 pub fn draw(
     comp: &Composition,
     text: &TextLayer,
     t: f64,
     m: Affine,
     alpha: f64,
+    glyph: &mut DrawGlyph<'_>,
     out: &mut Vec<Op>,
 ) {
     let Some(doc) = text.document(t) else {
@@ -836,7 +841,7 @@ pub fn draw(
         }
         x += l.advance + lines.tracking;
         look.matrix = m * matrix;
-        letter(l, &look, doc.stroke_over_fill, alpha, out);
+        letter(l, &look, doc.stroke_over_fill, alpha, glyph, out);
     }
 }
 
@@ -858,13 +863,33 @@ fn rgba(c: [f64; 4], alpha: f64) -> Brush {
     ))
 }
 
-/// Draws one letter's glyph: its fill, and its stroke over or under it.
-fn letter(l: &Letter<'_>, look: &Look, stroke_over_fill: bool, alpha: f64, out: &mut Vec<Op>) {
+/// Draws one letter's glyph: its fill, and its stroke over or under it;
+/// or the composition it is, in that composition's own colours.
+fn letter(
+    l: &Letter<'_>,
+    look: &Look,
+    stroke_over_fill: bool,
+    alpha: f64,
+    draw_glyph: &mut DrawGlyph<'_>,
+    out: &mut Vec<Op>,
+) {
     let Some(glyph) = l.glyph else {
         return;
     };
     let alpha = alpha * look.opacity.clamp(0.0, 1.0);
-    if glyph.path.is_empty() || alpha <= 0.0 {
+    if alpha <= 0.0 {
+        return;
+    }
+    if let Some(layer) = &glyph.layer {
+        draw_glyph(
+            layer,
+            look.matrix * Affine::scale(l.size / 100.0),
+            alpha,
+            out,
+        );
+        return;
+    }
+    if glyph.path.is_empty() {
         return;
     }
     let mut path = (*glyph.path).clone();
@@ -917,6 +942,53 @@ mod tests {
         assert!((c[1] - 1.0).abs() < 1e-9 && c[0].abs() < 1e-9, "{c:?}");
         shift_hsv(&mut c, 2, -0.5);
         assert!((c[1] - 0.5).abs() < 1e-9, "{c:?}");
+    }
+
+    /// A file whose one glyph, `a`, is a 10 by 10 square standing on the
+    /// baseline, and whose layer shows `text` with `t` (the text data
+    /// beside the document) and `masks`.
+    fn text_file(text: &str, t: &str, masks: &str, assets: &str, glyph_b: &str) -> String {
+        let square = r#"{"ty":"gr","it":[{"ty":"sh","ks":{"a":0,"k":{"c":true,
+            "v":[[0,-10],[10,-10],[10,0],[0,0]],"i":[[0,0],[0,0],[0,0],[0,0]],
+            "o":[[0,0],[0,0],[0,0],[0,0]]}}}]}"#;
+        format!(
+            r#"{{"fr":10,"ip":0,"op":10,"w":200,"h":200,"assets":[{assets}],
+            "fonts":{{"list":[{{"fName":"F","fFamily":"F","fStyle":"R","ascent":75}}]}},
+            "chars":[{{"ch":"a","fFamily":"F","style":"R","size":100,"w":10,
+                "data":{{"shapes":[{square}]}}}}{glyph_b}],
+            "layers":[{{"ty":5,"ip":0,"op":10,"st":0,"ks":{{}},"masksProperties":[{masks}],
+                "t":{{"d":{{"k":[{{"t":0,"s":{{"t":"{text}","f":"F","s":100,"j":0,
+                    "fc":[1,0,0]}}}}]}},"a":[],"m":{{"g":1,"a":{{"k":[0,0]}}}},{t}}}}}]}}"#
+        )
+    }
+
+    fn bounds(ops: &[Op]) -> kurbo::Rect {
+        use kurbo::Shape as _;
+        ops.iter()
+            .map(|o| o.path.bounding_box())
+            .reduce(|a, b| a.union(b))
+            .expect("something is drawn")
+    }
+
+    #[test]
+    fn a_glyph_that_is_a_composition_draws_it() {
+        // `b` is a precomp of a 10 by 10 green solid, moved up by its own
+        // transform so it stands on the baseline, at size 100 drawn 1:1.
+        let assets = r##"{"id":"g","layers":[{"ty":1,"sc":"#00ff00","sw":10,"sh":10,
+            "ip":0,"op":10,"st":0,"ks":{}}]}"##;
+        let b = r#",{"ch":"b","fFamily":"F","style":"R","size":100,"w":10,"t":1,
+            "data":{"refId":"g","ip":0,"op":99999,"st":0,"sr":1,
+                "ks":{"p":{"k":[0,-10]}}}}"#;
+        let json = text_file("b", r#""p":{}"#, "", assets, b);
+        let c = crate::model::parse(json.as_bytes()).unwrap();
+        let ops = crate::render::render(&c, 0.0, Affine::IDENTITY);
+        assert_eq!(bounds(&ops), kurbo::Rect::new(0.0, -10.0, 10.0, 0.0));
+        // In its own colour, not the document's red.
+        assert!(
+            matches!(ops[0].brush, Brush::Solid(c) if c.g > 0.5 && c.r < 0.5),
+            "{:?}",
+            ops[0].brush
+        );
     }
 
     #[test]
