@@ -272,6 +272,46 @@ fn what_the_platform_made_of_a_window_is_what_the_window_says() {
     assert_eq!(int(&e, tool, "visibility"), 0);
 }
 
+/// A system that maximizes a window may give it the screen's size before
+/// it says the window is maximized. That size is not the one the window
+/// goes back to: the size it had as itself is kept.
+#[test]
+fn a_window_that_names_itself_keeps_its_own_size_through_a_maximize() {
+    use ljos_platform::{PathEnv, Platform, kept};
+    let (e, _) = hosted();
+    let platform = Platform::of(&e);
+    let root = std::env::temp_dir().join(format!("ljos-restore-{}", std::process::id()));
+    std::fs::create_dir_all(&root).expect("a sandbox to keep the settings in");
+    platform.set_env(PathEnv::sandbox("/home/user", root));
+    platform.set_application("Example", "Restore");
+    let win = load(
+        &e,
+        "import QtQuick\nWindow { restorationId: \"editor\"; width: 300; height: 200; visible: true }",
+    );
+    let sys = WindowSystem::of(&e);
+    let width = |e: &Engine| kept(e, "Restoration-editor", "width").map(|v| v.to_number());
+    // What the window keeps once the host's event is over.
+    let next_turn = |e: &Engine| {
+        if let Some(due) = e.next_timer_deadline() {
+            e.advance_timers(due.max(e.now()));
+        }
+    };
+
+    sys.resized(&e, win, [400.0, 250.0]);
+    next_turn(&e);
+    assert_eq!(width(&e), Some(400.0), "a resize as itself is kept");
+
+    sys.resized(&e, win, [1440.0, 900.0]);
+    sys.shown_as(&e, win, WindowShow::Maximized);
+    next_turn(&e);
+    assert_eq!(width(&e), Some(400.0), "the screen's size is not kept");
+    assert_eq!(
+        kept(&e, "Restoration-editor", "visibility").map(|v| v.to_number()),
+        Some(4.0)
+    );
+    assert_eq!(e.take_log(), Vec::new());
+}
+
 #[test]
 fn the_user_closing_a_window_asks_the_application() {
     let (e, _) = hosted();

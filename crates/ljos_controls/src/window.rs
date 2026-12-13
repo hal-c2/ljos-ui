@@ -105,6 +105,9 @@ pub(crate) struct WinState {
     adopted: Cell<bool>,
     /// Whether the application gave the window a place.
     pub(crate) placed: Cell<bool>,
+    /// A window that names itself moved or changed size while shown as
+    /// itself, and its frame is not kept yet.
+    pub(crate) frame_moved: Cell<bool>,
     /// What had the keyboard before the window was shown (without a
     /// host): it gets it back when the window hides.
     prev_focus: Cell<Option<ObjectId>>,
@@ -126,6 +129,7 @@ impl Default for WinState {
             root: Cell::new(false),
             adopted: Cell::new(false),
             placed: Cell::new(false),
+            frame_moved: Cell::new(false),
             prev_focus: Cell::new(None),
             self_active: Cell::new(false),
             attached: Cell::new(None),
