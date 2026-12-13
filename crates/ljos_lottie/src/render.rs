@@ -291,6 +291,7 @@ fn draw_content(
                 brush: Brush::Solid(Rgba::from_straight(r as f32, g as f32, b as f32, a as f32)),
             });
         }
+        LayerKind::Text(text) => crate::typeset::draw(comp, text, t, world, a, out),
         LayerKind::Empty => {}
     }
     Ok(())
@@ -393,6 +394,21 @@ fn shape_layer(items: &[Shape], t: f64, m: Affine, alpha: f64, out: &mut Vec<Op>
         })
         .collect();
     paint(items, t, m, alpha, &paths, out);
+}
+
+/// The outline `items` draw at `t`, all their shapes in one path: how a
+/// glyph of the file's `chars` is read.
+pub(crate) fn outline(items: &[Shape], t: f64) -> BezPath {
+    let mut pieces = Vec::new();
+    collect(items, t, Affine::IDENTITY, &mut pieces);
+    let paths: Vec<BezPath> = pieces
+        .into_iter()
+        .map(|Piece { mut path, map }| {
+            path.apply_affine(map);
+            path
+        })
+        .collect();
+    merged(&paths).unwrap_or_default()
 }
 
 /// One shape's path in its own coordinates, and what maps them to the
