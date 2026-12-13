@@ -266,6 +266,22 @@ impl Painter {
         }
     }
 
+    /// Whether the painter composites a blend group's paint callbacks
+    /// (`LjosView::set_draws_blend_modes`); where it does not, a group is
+    /// drawn as normal.
+    pub(crate) fn draws_blend_modes(&self) -> bool {
+        match self {
+            // DECISION: on. `crate::backdrop_wgpu` draws each group into a
+            // layer and composites it, on every target this painter serves.
+            Painter::Wgpu(_) => true,
+            // The processor's window draws the scene itself with R, which
+            // blends without a callback.
+            Painter::Cpu(_) => false,
+            #[cfg(gl_painter)]
+            Painter::Gl(painter) => painter.draws_blend_modes(),
+        }
+    }
+
     /// Notes the 3D views and backdrops the whole frame `shapes` shows,
     /// before it is cut to where it changed: the pictures of the others
     /// are let go of.
@@ -330,6 +346,7 @@ impl Painter {
                     crate::gl::fill_rects(shapes, pixels_per_point, painter.software());
                 crate::gl_shader::programs(painter.programs(), &mut shapes);
                 crate::gl_backdrop::backdrops(painter.backdrops(), &mut shapes);
+                crate::gl_blend::blends(painter.blends(), &mut shapes);
                 shapes
             }
         }

@@ -280,7 +280,8 @@ impl Meshes {
         };
         let shaded = cb.callback.downcast_ref::<crate::gl_shader::Shaded>();
         let glassed = cb.callback.downcast_ref::<crate::gl_backdrop::Glassed>();
-        if shaded.is_none() && glassed.is_none() {
+        let blended = cb.callback.downcast_ref::<crate::gl_blend::Blended>();
+        if shaded.is_none() && glassed.is_none() && blended.is_none() {
             painter.paint_primitives(px, pixels_per_point, std::slice::from_ref(p));
             return;
         }
@@ -305,6 +306,8 @@ impl Meshes {
             shaded.call(&info, painter);
         } else if let Some(glassed) = glassed {
             glassed.call(&info, painter);
+        } else if let Some(blended) = blended {
+            blended.call(&info, painter);
         }
     }
 

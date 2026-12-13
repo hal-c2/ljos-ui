@@ -2,6 +2,8 @@
 //! per file: each file is a module here, so its dependencies link once.
 
 mod a11y;
+#[cfg(feature = "wgpu")]
+mod blend;
 mod common;
 mod drop;
 mod graft;

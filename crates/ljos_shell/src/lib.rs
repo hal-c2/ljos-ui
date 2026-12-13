@@ -66,6 +66,8 @@ mod gl;
 #[cfg(gl_painter)]
 mod gl_backdrop;
 #[cfg(gl_painter)]
+mod gl_blend;
+#[cfg(gl_painter)]
 mod gl_mesh;
 #[cfg(all(gl_painter, feature = "quick3d"))]
 mod gl_scene3d;

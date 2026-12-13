@@ -99,10 +99,10 @@ struct Entry {
     wide: usize,
 }
 
-struct Level {
-    fb: glow::Framebuffer,
-    texture: glow::Texture,
-    size: [i32; 2],
+pub(crate) struct Level {
+    pub(crate) fb: glow::Framebuffer,
+    pub(crate) texture: glow::Texture,
+    pub(crate) size: [i32; 2],
 }
 
 /// What a blurred picture depends on. `opacity` and the rectangle the
@@ -643,7 +643,7 @@ unsafe fn fit_levels(gl: &glow::Context, levels: &mut Vec<Level>, sizes: &[[i32;
 
 /// A framebuffer drawing into a picture of `size`, or none when GL cannot
 /// make or draw into one. It leaves the framebuffer bound for drawing.
-unsafe fn level(gl: &glow::Context, [w, h]: [i32; 2]) -> Option<Level> {
+pub(crate) unsafe fn level(gl: &glow::Context, [w, h]: [i32; 2]) -> Option<Level> {
     // SAFETY: the caller's context is current.
     unsafe {
         let texture = gl.create_texture().ok()?;
@@ -695,7 +695,7 @@ unsafe fn level(gl: &glow::Context, [w, h]: [i32; 2]) -> Option<Level> {
     }
 }
 
-unsafe fn delete_levels(gl: &glow::Context, levels: &[Level]) {
+pub(crate) unsafe fn delete_levels(gl: &glow::Context, levels: &[Level]) {
     // SAFETY: the caller's context is current.
     unsafe {
         for l in levels {
@@ -710,13 +710,13 @@ unsafe fn delete_levels(gl: &glow::Context, levels: &[Level]) {
 
 /// The GLSL of one program and how its resources are bound.
 #[derive(Debug)]
-struct Text {
-    vertex: String,
-    fragment: String,
+pub(crate) struct Text {
+    pub(crate) vertex: String,
+    pub(crate) fragment: String,
     /// Each uniform block's name and the buffer binding it takes.
-    blocks: Vec<(String, u32)>,
+    pub(crate) blocks: Vec<(String, u32)>,
     /// The combined samplers and the texture unit each reads.
-    samplers: Vec<(String, u32)>,
+    pub(crate) samplers: Vec<(String, u32)>,
 }
 
 /// The GLSL version GL runs: ES 3.00 on GLES, 3.30 on desktop GL, as the
@@ -734,7 +734,7 @@ fn version(es: bool) -> glsl::Version {
 
 /// The WGSL `source` parsed and validated, as ljos_render's shader test
 /// does.
-fn parse(source: &str) -> Result<(naga::Module, naga::valid::ModuleInfo), String> {
+pub(crate) fn parse(source: &str) -> Result<(naga::Module, naga::valid::ModuleInfo), String> {
     let module = naga::front::wgsl::parse_str(source).map_err(|e| e.emit_to_string(source))?;
     let info = naga::valid::Validator::new(
         naga::valid::ValidationFlags::all(),
@@ -748,7 +748,7 @@ fn parse(source: &str) -> Result<(naga::Module, naga::valid::ModuleInfo), String
 /// One entry point in GLSL. `flip` is naga's own move from wgpu's clip
 /// space to GL's, which turns the picture upside down in GL's rows: what
 /// keeps a picture drawn into a texture in wgpu's order.
-fn write(
+pub(crate) fn write(
     module: &naga::Module,
     info: &naga::valid::ModuleInfo,
     stage: naga::ShaderStage,
@@ -787,12 +787,12 @@ fn write(
 /// A program's uniform blocks with the buffer binding each takes, and its
 /// samplers with their texture units: what [`Text`] keeps as `blocks` and
 /// `samplers`.
-type Bound = (Vec<(String, u32)>, Vec<(String, u32)>);
+pub(crate) type Bound = (Vec<(String, u32)>, Vec<(String, u32)>);
 
 /// What the shaders read: `uniforms` are the WGSL bindings of the uniform
 /// blocks, in the order of the buffer bindings they take, and `textures`
 /// those of the textures, in the order of the units they are read from.
-fn bound(
+pub(crate) fn bound(
     module: &naga::Module,
     reflections: &[&glsl::ReflectionInfo],
     uniforms: &[u32],
@@ -983,7 +983,7 @@ unsafe fn link_all(gl: &glow::Context) -> Result<Linked, String> {
     }
 }
 
-unsafe fn link(gl: &glow::Context, text: &Text) -> Result<glow::Program, String> {
+pub(crate) unsafe fn link(gl: &glow::Context, text: &Text) -> Result<glow::Program, String> {
     // SAFETY: the caller's context is current.
     unsafe {
         let p = gl.create_program()?;

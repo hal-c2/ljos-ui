@@ -1070,6 +1070,7 @@ impl<M: Send + 'static> Desktop<M> {
         let shaders = painter.is_some_and(Painter::draws_shaders);
         let scenes3d = painter.is_some_and(Painter::draws_3d);
         let materials = painter.is_some_and(Painter::draws_backdrop_materials);
+        let blends = painter.is_some_and(Painter::draws_blend_modes);
         let encodes = !painter.is_some_and(Painter::draws_scene);
         let view = view_of_mut(&mut self.slots[i].view, &mut self.app);
         view.set_drawn(true);
@@ -1077,6 +1078,7 @@ impl<M: Send + 'static> Desktop<M> {
         view.set_draws_shaders(shaders);
         view.set_draws_scenes3d(scenes3d);
         view.set_draws_backdrop_materials(materials);
+        view.set_draws_blend_modes(blends);
         view.set_encodes(encodes);
     }
 

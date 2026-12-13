@@ -285,6 +285,8 @@ pub(crate) struct GlPainter {
     programs: crate::gl_shader::Programs,
     /// The backdrop materials' blurred pictures and programs.
     backdrops: crate::gl_backdrop::Backdrops,
+    /// The blend groups' layers and composite program.
+    blends: crate::gl_blend::Blends,
     /// Whether GL can copy pixels between framebuffers (GL 3, GLES 3).
     blits: bool,
     /// Whether the copies a scroll makes have been made once.
@@ -338,6 +340,7 @@ impl GlPainter {
             window: None,
             programs: crate::gl_shader::Programs::default(),
             backdrops: crate::gl_backdrop::Backdrops::default(),
+            blends: crate::gl_blend::Blends::default(),
             blits,
             warmed: false,
             sizes: HashMap::new(),
@@ -365,6 +368,17 @@ impl GlPainter {
         &self.backdrops
     }
 
+    /// The blend groups this painter draws.
+    pub(crate) fn blends(&self) -> &crate::gl_blend::Blends {
+        &self.blends
+    }
+
+    /// Whether GL composites blend groups: it needs what the backdrop
+    /// materials need, a copy between framebuffers and a uniform block.
+    pub(crate) fn draws_blend_modes(&self) -> bool {
+        crate::gl_backdrop::supported(&self.gl.glow)
+    }
+
     /// Whether GL runs the backdrop materials' passes
     /// ([`crate::gl_backdrop::supported`]).
     pub(crate) fn draws_backdrop_materials(&self) -> bool {
@@ -383,6 +397,7 @@ impl GlPainter {
         let surface = self.window.as_ref().map(|w| (w.id, &w.surface));
         if self.gl.make_current(surface) {
             self.backdrops.trim(&self.gl.glow, level);
+            self.blends.trim(&self.gl.glow);
         }
     }
 
@@ -826,6 +841,7 @@ impl Drop for GlPainter {
             }
             self.programs.destroy(&self.gl.glow);
             self.backdrops.destroy(&self.gl.glow);
+            self.blends.destroy(&self.gl.glow);
             self.meshes.destroy(&self.gl.glow);
             self.painter.destroy();
         }
