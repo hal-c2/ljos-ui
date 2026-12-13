@@ -19,6 +19,7 @@ use ljos::item::{
     Brush, BrushGradient, FillRule, GradientGeometry, GradientStop, Rgba, ShapeStyle, Spread,
 };
 
+use crate::effect;
 use crate::model::{
     Bez, Composition, DashKind, Gradient, Layer, LayerKind, Paint, Position, Prop, Shape,
     StrokeStyle, Transform,
@@ -36,7 +37,7 @@ const LAYER_BUDGET: usize = 10_000;
 
 /// Curve flattening tolerance for the built-in shapes, in composition
 /// pixels.
-const TOLERANCE: f64 = 0.05;
+pub(crate) const TOLERANCE: f64 = 0.05;
 
 /// One shape to draw, in the coordinates the frame was asked for.
 #[derive(Clone, Debug)]
@@ -58,13 +59,23 @@ pub fn render(comp: &Composition, frame: f64, view: Affine) -> Vec<Op> {
     };
     let mut out = Vec::new();
     let mut budget = LAYER_BUDGET;
-    layers(comp, &comp.layers, t, view, 1.0, 0, &mut budget, &mut out);
+    // What the frame shows, which a blur or a shadow need draw no further
+    // than.
+    let area = view.transform_rect_bbox(Rect::new(0.0, 0.0, comp.width, comp.height));
+    let walk = Walk { comp, area };
+    layers(&walk, &comp.layers, t, view, 1.0, 0, &mut budget, &mut out);
     out
+}
+
+/// What every layer of one frame shares.
+struct Walk<'a> {
+    comp: &'a Composition,
+    area: Rect,
 }
 
 #[allow(clippy::too_many_arguments)]
 fn layers(
-    comp: &Composition,
+    walk: &Walk<'_>,
     list: &[Layer],
     t: f64,
     m: Affine,
@@ -76,6 +87,7 @@ fn layers(
     if depth > MAX_DEPTH {
         return;
     }
+    let comp = walk.comp;
     for layer in list.iter().rev() {
         let Some(left) = budget.checked_sub(1) else {
             return;
@@ -90,6 +102,7 @@ fn layers(
             continue;
         }
         let world = m * layer_matrix(list, layer, t, 0);
+        let start = out.len();
         match &layer.kind {
             LayerKind::Shapes(shapes) => shape_layer(shapes, local, world, a, out),
             LayerKind::Precomp { id, remap } => {
@@ -99,7 +112,7 @@ fn layers(
                 let inner_t = remap
                     .as_ref()
                     .map_or(local, |r| r.num(local, 0, 0.0) * comp.frame_rate);
-                layers(comp, inner, inner_t, world, a, depth + 1, budget, out);
+                layers(walk, inner, inner_t, world, a, depth + 1, budget, out);
             }
             LayerKind::Solid {
                 color,
@@ -118,6 +131,11 @@ fn layers(
                 });
             }
             LayerKind::Empty => {}
+        }
+        if layer.effects.iter().any(|e| e.enabled) {
+            let mut drawn = out.split_off(start);
+            effect::apply(&layer.effects, local, world, walk.area, &mut drawn);
+            out.append(&mut drawn);
         }
     }
 }
@@ -454,7 +472,7 @@ fn bez_path(b: &Bez) -> BezPath {
 }
 
 /// A colour of the file: components 0 to 1, or 0 to 255 in some files.
-fn color(v: &[f64]) -> [f64; 3] {
+pub(crate) fn color(v: &[f64]) -> [f64; 3] {
     let c = |i: usize| v.get(i).copied().unwrap_or(0.0);
     let (r, g, b) = (c(0), c(1), c(2));
     if r > 1.0 || g > 1.0 || b > 1.0 {
