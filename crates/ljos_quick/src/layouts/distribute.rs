@@ -74,7 +74,19 @@ pub(crate) fn tracks(count: usize, items: &[Span], spacing: f64, uniform: bool) 
     let mut starts = vec![false; count];
     // A spanning item without a maximum lets the tracks under it grow.
     let mut unbounded = vec![false; count];
-    for s in items {
+    // Qt 6.11: a GridLayout's row is as tall as its children's hints rounded
+    // up to a whole pixel (a child 20.4 tall keeps 20.4, the next row starts
+    // at 21), so rows after shares that meet at whole pixels never overlap.
+    let items: Vec<Span> = items
+        .iter()
+        .map(|s| Span {
+            min: s.min.ceil(),
+            pref: s.pref.ceil(),
+            max: s.max.ceil(),
+            ..*s
+        })
+        .collect();
+    for s in &items {
         let end = (s.start + s.len).min(count);
         for i in s.start..end {
             covered[i] = true;
@@ -502,6 +514,30 @@ mod tests {
             false,
         );
         assert!(!t[0].spanned && !t[1].spanned);
+    }
+
+    /// qml6: a row of a child 20.4 tall after the shares above starts at 40
+    /// and the next at 61, so the two never overlap.
+    #[test]
+    fn a_fractional_hint_takes_a_whole_row() {
+        let t = tracks(
+            4,
+            &[
+                item(0, 8.0, false),
+                item(1, 20.0, false),
+                wide(0, 2, 40.0),
+                item(2, 20.4, false),
+                item(3, 10.0, false),
+            ],
+            0.0,
+            false,
+        );
+        assert_eq!(t[2].pref, 21.0);
+        assert_eq!(total(&t, 0.0).pref, 71.0);
+        assert_eq!(
+            edges(&t, &distribute(&t, 0.0, 71.0), 0.0)[2..],
+            [(40.0, 61.0), (61.0, 71.0)]
+        );
     }
 
     #[test]
