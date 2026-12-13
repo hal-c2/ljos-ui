@@ -369,6 +369,51 @@ Item {
 }
 
 #[test]
+fn the_program_a_project_made_answers_at_its_sources_address() {
+    let root = tempfile::tempdir().unwrap();
+    // The build lists the source alone; the program beside it is the
+    // project's, made by `ljos shaders`.
+    write(
+        root.path(),
+        "CMakeLists.txt",
+        b"qt_add_resources(app s PREFIX /s FILES fx.frag)\n",
+    );
+    let glsl = include_bytes!("../../../ljos_shader/defaults/default.frag");
+    write(root.path(), "fx.frag", glsl);
+    let own = ljos_shader::compile(
+        std::str::from_utf8(glsl).unwrap(),
+        ljos_shader::Stage::Fragment,
+    )
+    .unwrap()
+    .to_artifact();
+    write(root.path(), "fx.frag.ljsh", own.as_bytes());
+    write(
+        root.path(),
+        "Main.qml",
+        br#"import QtQuick
+ShaderEffect { width: 20; height: 20; fragmentShader: "qrc:/s/fx.frag" }
+"#,
+    );
+    let pack = built(root.path());
+    drop(root);
+
+    let engine = ljos::engine();
+    let source = ljos::MapSource::from_pack(&pack).unwrap();
+    let addresses: Vec<(String, String)> = source
+        .resource_addresses()
+        .map(|(address, key)| (address.to_owned(), key.to_owned()))
+        .collect();
+    ljos::create_root(&engine, source, "Main").unwrap();
+    let platform = ljos_platform::Platform::of(&engine);
+    // Where a ShaderEffect without the compiler looks for it, as it is.
+    assert_eq!(
+        platform.resource("qrc:/s/fx.frag.ljsh").as_deref(),
+        Some(own.as_bytes()),
+        "{addresses:?}"
+    );
+}
+
+#[test]
 fn a_shader_effect_compiles_the_source_its_pack_carries() {
     let root = tempfile::tempdir().unwrap();
     write(

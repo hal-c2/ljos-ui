@@ -1153,7 +1153,8 @@ impl Options {
             None => BTreeSet::new(),
         };
         // Each shader source carried with the program it compiles to, by
-        // the key of the source.
+        // the key of the source: the one the project carries beside it
+        // (`ljos shaders` made it), else the one this build makes.
         let mut precompiled = BTreeMap::new();
         for (key, (path, _)) in &carried {
             if left_out.contains(key) {
@@ -1161,10 +1162,19 @@ impl Options {
                 continue;
             }
             let bytes = std::fs::read(path).map_err(unread(path))?;
-            if let Some(artifact) = precompiled_shader(key, &bytes, &carried) {
+            if let Some(stage) = shader_stage(key) {
                 let artifact_key = format!("{key}.{}", ljos_shader::ARTIFACT_SUFFIX);
-                source.insert_resource(artifact_key.clone(), artifact.into_bytes());
-                precompiled.insert(key.clone(), artifact_key);
+                if carried.contains_key(&artifact_key) {
+                    // The project's own, which the loop carries as it is:
+                    // it answers at the source's address as one this
+                    // build makes does.
+                    if !left_out.contains(&artifact_key) {
+                        precompiled.insert(key.clone(), artifact_key);
+                    }
+                } else if let Some(artifact) = precompiled_shader(&bytes, stage) {
+                    source.insert_resource(artifact_key.clone(), artifact.into_bytes());
+                    precompiled.insert(key.clone(), artifact_key);
+                }
             }
             source.insert_resource(key.clone(), bytes);
         }
@@ -1910,31 +1920,30 @@ impl Options {
     }
 }
 
-/// The program a carried `.vert` or `.frag` (`key`, `bytes`) compiles to,
-/// as a `.ljsh` file's text, when the project carries no `.ljsh` of its
-/// own beside it. A ShaderEffect finds it as it finds one `ljos shaders`
-/// made, so a program linked without the shader compiler (naga,
-/// `ljos_quick`'s `shader-compile`, which a shipped program leaves off)
-/// shows its shaders all the same. `None` for one that does not compile
-/// as a ShaderEffect's: a Quick3D material's snippet is a `.frag` too,
-/// and its own compiler reads it when it is shown; a ShaderEffect given
-/// one that fails says why when it is shown in a program that compiles.
-fn precompiled_shader(
-    key: &str,
-    bytes: &[u8],
-    carried: &BTreeMap<String, (PathBuf, bool)>,
-) -> Option<String> {
+/// The stage of a ShaderEffect's shader source a carried file (`key`)
+/// is, by its extension: `.frag` or `.vert`.
+fn shader_stage(key: &str) -> Option<ljos_shader::Stage> {
     let extension = key.rsplit_once('.')?.1;
-    let stage = if extension.eq_ignore_ascii_case("frag") {
-        ljos_shader::Stage::Fragment
+    if extension.eq_ignore_ascii_case("frag") {
+        Some(ljos_shader::Stage::Fragment)
     } else if extension.eq_ignore_ascii_case("vert") {
-        ljos_shader::Stage::Vertex
+        Some(ljos_shader::Stage::Vertex)
     } else {
-        return None;
-    };
-    if carried.contains_key(&format!("{key}.{}", ljos_shader::ARTIFACT_SUFFIX)) {
-        return None;
+        None
     }
+}
+
+/// The program a carried shader source (`bytes`, of `stage`) compiles
+/// to, as a `.ljsh` file's text, for a source the project carries no
+/// `.ljsh` of its own beside. A ShaderEffect finds it as it finds one
+/// `ljos shaders` made, so a program linked without the shader compiler
+/// (naga, `ljos_quick`'s `shader-compile`, which a shipped program leaves
+/// off) shows its shaders all the same. `None` for one that does not
+/// compile as a ShaderEffect's: a Quick3D material's snippet is a `.frag`
+/// too, and its own compiler reads it when it is shown; a ShaderEffect
+/// given one that fails says why when it is shown in a program that
+/// compiles.
+fn precompiled_shader(bytes: &[u8], stage: ljos_shader::Stage) -> Option<String> {
     let text = std::str::from_utf8(bytes).ok()?;
     ljos_shader::compile(text, stage)
         .ok()
