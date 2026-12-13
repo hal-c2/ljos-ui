@@ -294,6 +294,11 @@ fn reopened(w: &mut LjosWorld) -> StepResult {
     w.each(|b| b.application()?.reopen())
 }
 
+#[when(regex = r"^the application ends$")]
+fn application_ends(w: &mut LjosWorld) -> StepResult {
+    w.each(|b| b.application()?.end())
+}
+
 #[then(regex = r"^the application was (not )?asked to quit$")]
 fn asked_to_quit(w: &mut LjosWorld, not: String) -> StepResult {
     let want = not.is_empty();

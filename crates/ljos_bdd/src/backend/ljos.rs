@@ -2248,6 +2248,13 @@ impl Application for LjosBackend {
         live.settle()
     }
 
+    fn end(&mut self) -> Result<()> {
+        let live = self.live()?;
+        let engine = &live.engine;
+        ljos_controls::WindowSystem::of(engine).ending(engine);
+        live.settle()
+    }
+
     fn quit_requested(&mut self) -> Result<bool> {
         Ok(self.live()?.engine.quit_requested())
     }

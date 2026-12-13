@@ -1888,6 +1888,16 @@ pub trait Application: Backend {
         })
     }
 
+    /// The application ends, as a host ends it after `Qt.quit()`: what
+    /// its windows keep of themselves is kept. The oracle is itself the
+    /// application that would end, so it cannot.
+    fn end(&mut self) -> Result<()> {
+        Err(BackendError::Unsupported {
+            backend: self.name(),
+            what: "ending the application",
+        })
+    }
+
     /// Whether the application asked to end (`Qt.quit()`). The oracle is
     /// itself the application that would end, so it cannot say.
     fn quit_requested(&mut self) -> Result<bool> {

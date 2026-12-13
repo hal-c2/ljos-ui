@@ -400,6 +400,17 @@ impl WindowSystem {
         self.closed.set(self.closed.get() + 1);
     }
 
+    /// The application ends (`Qt.quit()`, or its last window closed): each
+    /// window still shown that has a `restorationId` keeps what the
+    /// application says of it, as it would on closing, and all that is
+    /// kept is written. A host calls this once, before it ends.
+    pub fn ending(&self, engine: &Engine) {
+        for win in self.windows(engine) {
+            super::restore::ending(engine, win);
+        }
+        ljos_platform::write_kept(engine);
+    }
+
     /// How many windows closed so far. A host that ends the application
     /// with its last window looks when this has grown.
     pub fn closed_count(&self) -> u64 {

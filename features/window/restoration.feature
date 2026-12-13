@@ -10,8 +10,8 @@ Feature: A window comes back as it was
   how large, and whether it was maximized or full screen. A window of the
   same name made later, in this run or the next, comes back so. What the
   application declares a saveState() function to say is kept when the
-  window closes, and given to restoreState(state) on the window made
-  later.
+  window closes, or when the application ends with it open, and given to
+  restoreState(state) on the window made later.
 
   Background:
     Given the QML:
@@ -53,6 +53,18 @@ Feature: A window comes back as it was
     And the method "close" of "first" is called
     And "Later.qml" is loaded
     Then the property "visibility" of "later" is 4
+
+  Scenario: A window that was full screen comes back full screen
+    When the method "showFullScreen" of "first" is called
+    And the method "close" of "first" is called
+    And "Later.qml" is loaded
+    Then the property "visibility" of "later" is 5
+
+  Scenario: What the application said of a window still open when it ended is given back
+    When the property "draft" of "first" is set to "half a letter"
+    And the application ends
+    And "Later.qml" is loaded
+    Then the property "draft" of "later" is "half a letter"
 
   Scenario: What the application said of the window is given back
     When the property "draft" of "first" is set to "half a letter"
