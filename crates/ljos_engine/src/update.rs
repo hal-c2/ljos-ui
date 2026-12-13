@@ -707,7 +707,10 @@ mod tests {
 
     #[test]
     fn an_updates_wants_read_back_from_their_binary_form() {
-        let mut wants = wanting(&[("QtQuick", &["Item", "Text"]), ("QtQuick.Shapes", &["Shape"])]);
+        let mut wants = wanting(&[
+            ("QtQuick", &["Item", "Text"]),
+            ("QtQuick.Shapes", &["Shape"]),
+        ]);
         wants.sources = true;
         wants.ljos = "0.2.0".to_owned();
         wants.style_files = set(&["QtQuick/Controls/Basic/Button.qml"]);
@@ -723,7 +726,10 @@ mod tests {
         for at in 0..form.len() {
             let refused = Installed::from_binary(&form[..at]).unwrap_err();
             if at < 8 {
-                assert!(matches!(refused, ReadError::Foreign { .. }), "{at}: {refused}");
+                assert!(
+                    matches!(refused, ReadError::Foreign { .. }),
+                    "{at}: {refused}"
+                );
             } else {
                 assert!(matches!(refused, ReadError::Cut { .. }), "{at}: {refused}");
                 assert_eq!(refused.to_string(), "the kept set is cut short");
