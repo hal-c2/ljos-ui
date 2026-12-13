@@ -80,8 +80,14 @@ pub(crate) fn apply(
                     color: rgb(c, 2, t),
                     opacity: num(c, 6, t, 1.0).clamp(0.0, 1.0) as f32,
                 };
-                recolour(ops, &map);
-                continue;
+                // Fill keeps no colour of what it paints, so it maps each
+                // brush alike, unless ops mix with each other in a blend
+                // mode: then what they make together is filled.
+                if !blended(ops) {
+                    recolour(ops, &map);
+                    continue;
+                }
+                map
             }
             EffectKind::Tint => ColorMap::Tint {
                 black: rgb(c, 0, t),
@@ -800,8 +806,19 @@ fn filter_region(ops: &[Op], world: Affine, own: Option<Rect>) -> Option<BezPath
     Some(path)
 }
 
-/// Whether a translucent op of `ops` (bottom first) lies over another.
+/// Whether an op of `ops` mixes in a blend mode: its colour as drawn
+/// depends on what lies beneath it, so mapping its brush and mapping the
+/// mix differ.
+fn blended(ops: &[Op]) -> bool {
+    ops.iter().any(|op| !op.groups.is_empty())
+}
+
+/// Whether a translucent op of `ops` (bottom first) lies over another, or
+/// any op mixes in a blend mode.
 fn overlapping(ops: &[Op]) -> bool {
+    if blended(ops) {
+        return true;
+    }
     let reach = |op: &Op| {
         let r = op.style.reach();
         op.path.bounding_box().inflate(r, r)
@@ -886,21 +903,7 @@ fn draw(ops: &[Op], rect: Rect, moved: Vec2) -> Option<Pixels> {
         transform: shift,
         ..DrawState::default()
     };
-    for op in ops {
-        let path = shift * op.path.as_ref();
-        let paint = CanvasPaint::Brush(op.brush.clone());
-        // A blend group drawn into the layer's pixels is mixed op by op,
-        // as its innermost mode says: the same picture for a style's own
-        // mode, the group of one shape it is.
-        let st = DrawState {
-            blend: op.groups.last().map_or(st.blend, |g| g.mode.peniko()),
-            ..st
-        };
-        match &op.style {
-            ShapeStyle::Fill(rule) => painter.fill(&path, *rule, &paint, &st),
-            ShapeStyle::Stroke(stroke) => painter.stroke(&path, stroke, &paint, &st),
-        }
-    }
+    put(&mut painter, ops, 0, shift, &st);
     let (w, h) = (w as usize, h as usize);
     let channels = match painter.picture() {
         Some(p) if (p.width(), p.height()) == painter.size() => {
@@ -915,6 +918,43 @@ fn draw(ops: &[Op], rect: Rect, moved: Vec2) -> Option<Pixels> {
         h,
         channels,
     })
+}
+
+/// `ops` drawn into `painter`, each blend group into a painter of its
+/// own and mixed in as one picture, nested as `render::paint_ops` nests
+/// them: the ops of a group mix with each other as usual, and only what
+/// they make together with what lies beneath.
+fn put(painter: &mut CanvasPainter, ops: &[Op], depth: usize, shift: Affine, st: &DrawState) {
+    let mut i = 0;
+    while let Some(op) = ops.get(i) {
+        let Some(group) = op.groups.get(depth) else {
+            let path = shift * op.path.as_ref();
+            let paint = CanvasPaint::Brush(op.brush.clone());
+            match &op.style {
+                ShapeStyle::Fill(rule) => painter.fill(&path, *rule, &paint, st),
+                ShapeStyle::Stroke(stroke) => painter.stroke(&path, stroke, &paint, st),
+            }
+            i += 1;
+            continue;
+        };
+        let n = ops[i..]
+            .iter()
+            .take_while(|o| o.groups.get(depth) == Some(group))
+            .count();
+        let (w, h) = painter.size();
+        let mut inner = CanvasPainter::new(w, h);
+        put(&mut inner, &ops[i..i + n], depth + 1, shift, st);
+        if let Some(picture) = inner.picture() {
+            let all = Rect::new(0.0, 0.0, f64::from(w), f64::from(h));
+            let mix = DrawState {
+                transform: Affine::IDENTITY,
+                blend: group.mode.peniko(),
+                ..*st
+            };
+            painter.draw_image(&picture, all, all, &mix);
+        }
+        i += n;
+    }
 }
 
 /// A picture of the pixels as an op that draws it where they were drawn.
