@@ -27,4 +27,3 @@ lottiefiles/shape-modifiers/pucker.json pucker-bloat: the outline matches; the r
 # trim-paths
 lottiefiles/shape-modifiers/trim-individually.json trim-paths: drawn right, but its path direction d: 2 is outside the 1.0.1 schema
 lottiefiles/shape-modifiers/trim-simultaneously.json trim-paths: drawn right, but its path direction d: 2 is outside the 1.0.1 schema
-

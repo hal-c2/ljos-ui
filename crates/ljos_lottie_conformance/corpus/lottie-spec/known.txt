@@ -4,9 +4,5 @@
 # passes; `mise run lottie:conformance --update` rewrites the list and keeps
 # the reasons already written. A fix removes its line.
 
-# modifiers
-examples/pucker_bloat.json modifiers: shape modifiers are not built (score 0.298 at frame 1)
-examples/rounded_corners.json modifiers: shape modifiers are not built (score 0.850 at frame 1)
-
 # paths
 examples/trim_path.json paths: shapes, paths, strokes or transforms drawn wrong (score 0.758 at frame 1)
