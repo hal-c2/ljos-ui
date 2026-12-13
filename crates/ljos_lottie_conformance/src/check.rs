@@ -68,7 +68,12 @@ impl std::str::FromStr for Tolerance {
 pub struct Options {
     pub corpus: PathBuf,
     pub references: PathBuf,
+    /// The corpus's own known list, whose names are the corpus's.
     pub known: PathBuf,
+    /// Whether the `known.txt` of each directory under the corpus counts
+    /// too. Off when a list is given on the command line: that one list
+    /// then stands for all of them.
+    pub nested: bool,
     pub tolerances: PathBuf,
     pub schema: PathBuf,
     pub feature: Option<Feature>,
@@ -84,6 +89,7 @@ impl Options {
         Self {
             references: corpus.clone(),
             known: corpus.join("known.txt"),
+            nested: true,
             tolerances: corpus.join("tolerances.txt"),
             schema: corpus.join("schema.txt"),
             corpus,
@@ -120,6 +126,8 @@ pub struct Verdict {
     pub stale: Vec<String>,
     /// Entries written by `--update`.
     pub written: Option<usize>,
+    /// How many files have limits of their own in a `tolerances.txt`.
+    pub own_tolerances: usize,
 }
 
 impl Verdict {
@@ -130,6 +138,12 @@ impl Verdict {
         let agrees = self.new.is_empty() && self.fixed.is_empty() && self.stale.is_empty();
         i32::from(!(agrees || self.written.is_some()))
     }
+
+    /// Whether `outcome` fails as its known line says it does.
+    #[must_use]
+    pub fn known_failure(&self, outcome: &Outcome) -> bool {
+        !outcome.right && self.known.contains_key(&outcome.name) && !self.new.contains(&outcome.name)
+    }
 }
 
 /// Runs the check.
@@ -139,14 +153,18 @@ pub fn run(options: &Options) -> Result<Verdict, Error> {
         move |source| Error::Io { path, source }
     };
     let cases = corpus::cases(&options.corpus, &options.references).map_err(at(&options.corpus))?;
-    let known = lists::read(&options.known).map_err(at(&options.known))?;
-    let tolerances = lists::read(&options.tolerances).map_err(at(&options.tolerances))?;
+    let known_tree = lists::read_tree(&options.corpus, &options.known, "known.txt", options.nested)
+        .map_err(at(&options.known))?;
+    let known = known_tree.rests();
+    let tolerances = lists::read_tree(&options.corpus, &options.tolerances, "tolerances.txt", true)
+        .map_err(at(&options.tolerances))?
+        .rests();
     let schema = lists::read(&options.schema).map_err(at(&options.schema))?;
     if let Some(dir) = &options.pictures {
         std::fs::create_dir_all(dir).map_err(at(dir))?;
     }
 
-    let mut outcomes = Vec::new();
+    let mut chosen = Vec::new();
     for case in &cases {
         let bytes = std::fs::read(&case.file).map_err(at(&case.file))?;
         let found = serde_json::from_slice(&bytes)
@@ -162,7 +180,15 @@ pub fn run(options: &Options) -> Result<Verdict, Error> {
             })?,
             None => Tolerance::default(),
         };
-        let mut outcome = score(case, &bytes, tolerance, options.pictures.as_deref())?;
+        chosen.push((case, bytes, found, tolerance));
+    }
+    let scored = in_parallel(&chosen, |(case, bytes, _, tolerance)| {
+        score(case, bytes, *tolerance, options.pictures.as_deref())
+    });
+
+    let mut outcomes = Vec::new();
+    for ((case, _, found, _), outcome) in chosen.into_iter().zip(scored) {
+        let mut outcome = outcome?;
         outcome.features = found;
         if outcome.right && !schema.is_empty() {
             match schema.get(&case.name).map(String::as_str) {
@@ -184,7 +210,7 @@ pub fn run(options: &Options) -> Result<Verdict, Error> {
     let mut verdict = Verdict {
         new: outcomes
             .iter()
-            .filter(|o| !o.right && !known.contains_key(&o.name))
+            .filter(|o| !o.right && !known_for(&known, o))
             .map(|o| o.name.clone())
             .collect(),
         fixed: outcomes
@@ -203,6 +229,10 @@ pub fn run(options: &Options) -> Result<Verdict, Error> {
         } else {
             Vec::new()
         },
+        own_tolerances: outcomes
+            .iter()
+            .filter(|o| tolerances.contains_key(&o.name))
+            .count(),
         outcomes,
         known,
         written: None,
@@ -216,14 +246,100 @@ pub fn run(options: &Options) -> Result<Verdict, Error> {
         for outcome in &verdict.outcomes {
             if outcome.right {
                 next.remove(&outcome.name);
-            } else if !next.contains_key(&outcome.name) {
+            } else if !next.contains_key(&outcome.name) || verdict.new.contains(&outcome.name) {
                 next.insert(outcome.name.clone(), outcome.why.clone());
             }
         }
-        lists::write(&options.known, lists::KNOWN_HEADER, &next).map_err(at(&options.known))?;
         verdict.written = Some(next.len());
+        write_known(options, &known_tree, &next)?;
     }
     Ok(verdict)
+}
+
+/// Whether `outcome`'s failure is the one its known line names. A line that
+/// only says the schema finds the file invalid was written while the file was
+/// drawn right, so a file drawn wrong after it is a new failure: the schema
+/// alone must not hide what the pixels say.
+fn known_for(known: &BTreeMap<String, String>, outcome: &Outcome) -> bool {
+    known.get(&outcome.name).is_some_and(|rest| {
+        lists::cause(rest) != Some("schema") || outcome.why.starts_with("schema:")
+    })
+}
+
+/// Writes `next` back, each line to the list it was read from, a new one to
+/// the nearest list above its file. A list there was is written even when
+/// it is left empty, so its header says what it is for.
+fn write_known(
+    options: &Options,
+    tree: &lists::Tree,
+    next: &BTreeMap<String, String>,
+) -> Result<(), Error> {
+    let mut by_list: BTreeMap<PathBuf, BTreeMap<String, String>> = BTreeMap::new();
+    for (_, list) in &tree.lists {
+        by_list.entry(list.clone()).or_default();
+    }
+    if options.known.is_file() {
+        by_list.entry(options.known.clone()).or_default();
+    }
+    for (name, rest) in next {
+        let (list, local) = match tree.entries.get(name) {
+            Some((_, list)) => {
+                let dir = tree
+                    .lists
+                    .iter()
+                    .find(|(_, l)| l == list)
+                    .map_or("", |(dir, _)| dir.as_str());
+                (list.as_path(), name.strip_prefix(dir).unwrap_or(name))
+            }
+            None => {
+                let (dir, list) = tree.list_for(name, &options.known);
+                (list, name.strip_prefix(dir).unwrap_or(name))
+            }
+        };
+        by_list
+            .entry(list.to_owned())
+            .or_default()
+            .insert(local.to_owned(), rest.clone());
+    }
+    for (list, entries) in by_list {
+        lists::write(&list, lists::KNOWN_HEADER, &entries).map_err(|source| Error::Io {
+            path: list.clone(),
+            source,
+        })?;
+    }
+    Ok(())
+}
+
+/// `work` on every item, on as many threads as the machine has, the results
+/// in the items' order. Each file is drawn on its own and the pictures are
+/// big, so the run is as fast as the cores allow.
+fn in_parallel<T: Sync, R: Send>(items: &[T], work: impl Fn(&T) -> R + Sync) -> Vec<R> {
+    let threads = std::thread::available_parallelism()
+        .map_or(1, std::num::NonZero::get)
+        .min(items.len().max(1));
+    let next = std::sync::atomic::AtomicUsize::new(0);
+    let mut results: Vec<(usize, R)> = std::thread::scope(|scope| {
+        let workers: Vec<_> = (0..threads)
+            .map(|_| {
+                scope.spawn(|| {
+                    let mut done = Vec::new();
+                    loop {
+                        let i = next.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                        let Some(item) = items.get(i) else {
+                            return done;
+                        };
+                        done.push((i, work(item)));
+                    }
+                })
+            })
+            .collect();
+        workers
+            .into_iter()
+            .flat_map(|w| w.join().unwrap_or_else(|p| std::panic::resume_unwind(p)))
+            .collect()
+    });
+    results.sort_by_key(|(i, _)| *i);
+    results.into_iter().map(|(_, r)| r).collect()
 }
 
 /// Draws every referenced frame of `case` and scores it.

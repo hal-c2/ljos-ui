@@ -1,11 +1,12 @@
-//! The run as text: one line of totals, a table per feature, then what the
-//! gate fails on and what is known. It is Markdown, so a pull request can
-//! carry it as it is.
+//! The run as text: one line of totals, the tolerance, a table per corpus
+//! and per feature, then what the gate fails on and what is known. It is
+//! Markdown, so a pull request can carry it as it is. [`files`] adds a line
+//! for every file, for `--report`.
 
 use std::collections::BTreeMap;
 use std::fmt::Write as _;
 
-use crate::check::Verdict;
+use crate::check::{DEFAULT_PATCH, DEFAULT_TOLERANCE, Verdict};
 use crate::features::Feature;
 
 #[derive(Default)]
@@ -26,7 +27,7 @@ pub fn text(verdict: &Verdict) -> String {
     let known = verdict
         .outcomes
         .iter()
-        .filter(|o| !o.right && verdict.known.contains_key(&o.name))
+        .filter(|o| verdict.known_failure(o))
         .count();
     let _ = write!(
         out,
@@ -38,39 +39,38 @@ pub fn text(verdict: &Verdict) -> String {
         let _ = write!(out, ", {} listed but gone", verdict.stale.len());
     }
     out.push_str("\n\n");
+    let _ = writeln!(
+        out,
+        "Tolerance: a frame passes when at least {DEFAULT_TOLERANCE} of its content pixels match \
+         its picture and no more than {DEFAULT_PATCH} differing pixels touch; {} files have \
+         their own limits in a tolerances.txt.\n",
+        verdict.own_tolerances
+    );
 
+    let mut corpora: BTreeMap<&str, Row> = BTreeMap::new();
     let mut rows: BTreeMap<Feature, Row> = BTreeMap::new();
     for outcome in &verdict.outcomes {
+        let listed = verdict.known.contains_key(&outcome.name) && !verdict.new.contains(&outcome.name);
+        let corpus = outcome.name.split_once('/').map_or(".", |(dir, _)| dir);
+        corpora.entry(corpus).or_default().count(outcome.right, listed);
         for feature in &outcome.features {
-            let row = rows.entry(*feature).or_default();
-            row.files += 1;
-            let listed = verdict.known.contains_key(&outcome.name);
-            match (outcome.right, listed) {
-                (true, false) => row.right += 1,
-                (true, true) => {
-                    row.right += 1;
-                    row.fixed += 1;
-                }
-                (false, true) => row.known += 1,
-                (false, false) => row.new += 1,
-            }
+            rows.entry(*feature).or_default().count(outcome.right, listed);
         }
+    }
+    if corpora.len() > 1 {
+        out.push_str("| Corpus | Files | Right | Known | New | Fixed |\n");
+        out.push_str("|---|---:|---:|---:|---:|---:|\n");
+        for (corpus, row) in &corpora {
+            let _ = writeln!(out, "| {corpus} | {} |", row.cells());
+        }
+        out.push('\n');
     }
     let mut rows: Vec<(Feature, Row)> = rows.into_iter().collect();
     rows.sort_by(|a, b| b.1.files.cmp(&a.1.files).then(a.0.cmp(&b.0)));
     out.push_str("| Feature | Files | Right | Known | New | Fixed |\n");
     out.push_str("|---|---:|---:|---:|---:|---:|\n");
     for (feature, row) in &rows {
-        let _ = writeln!(
-            out,
-            "| {} | {} | {} | {} | {} | {} |",
-            feature.name(),
-            row.files,
-            row.right,
-            row.known,
-            row.new,
-            row.fixed
-        );
+        let _ = writeln!(out, "| {} | {} |", feature.name(), row.cells());
     }
 
     let why = |name: &str| {
@@ -102,7 +102,7 @@ pub fn text(verdict: &Verdict) -> String {
         verdict
             .outcomes
             .iter()
-            .filter(|o| !o.right && verdict.known.contains_key(&o.name))
+            .filter(|o| verdict.known_failure(o))
             .map(|o| match &o.worst {
                 Some((score, frame)) => format!(
                     "{}: {} (now {score:.3} at frame {frame})",
@@ -115,6 +115,66 @@ pub fn text(verdict: &Verdict) -> String {
         let _ = writeln!(out, "\nWrote the baseline: {n} known failures.");
     }
     out
+}
+
+/// A line for every file: its verdict, its worst score and why it failed,
+/// so a file that is skipped or excluded cannot go unseen.
+#[must_use]
+pub fn files(verdict: &Verdict) -> String {
+    let mut out = String::from("| File | Verdict | Score | Why |\n|---|---|---|---|\n");
+    for outcome in &verdict.outcomes {
+        let listed = verdict.known.contains_key(&outcome.name) && !verdict.new.contains(&outcome.name);
+        let said = match (outcome.right, listed) {
+            (true, false) => "pass",
+            (true, true) => "pass, listed as known",
+            (false, true) => "fail, known",
+            (false, false) => "fail, new",
+        };
+        let score = outcome
+            .worst
+            .map(|(score, frame)| format!("{score:.3} at frame {frame}"))
+            .unwrap_or_default();
+        let why = if outcome.right {
+            String::new()
+        } else if listed && outcome.worst.is_none() {
+            verdict.known[&outcome.name].clone()
+        } else {
+            outcome.why.clone()
+        };
+        let _ = writeln!(
+            out,
+            "| {} | {said} | {score} | {} |",
+            cell(&outcome.name),
+            cell(&why)
+        );
+    }
+    out
+}
+
+fn cell(text: &str) -> String {
+    text.replace('|', "\\|").replace('\n', " ")
+}
+
+impl Row {
+    fn count(&mut self, right: bool, listed: bool) {
+        self.files += 1;
+        match (right, listed) {
+            (true, false) => self.right += 1,
+            (true, true) => {
+                self.right += 1;
+                self.fixed += 1;
+            }
+            (false, true) => self.known += 1,
+            (false, false) => self.new += 1,
+        }
+    }
+
+    fn cells(&self) -> String {
+        format!(
+            "{} | {} | {} | {} | {}",
+            self.files, self.right, self.known, self.new, self.fixed
+        )
+    }
 }
 
 fn section(out: &mut String, title: &str, lines: impl Iterator<Item = String>) {
