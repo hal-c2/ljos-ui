@@ -541,11 +541,9 @@ mod tests {
             }
             let a = u32::from(p[3]);
             let straight = |c: u8| {
-                if a == 0 {
-                    0
-                } else {
-                    ((u32::from(c) * 255 + a / 2) / a).min(255) as u8
-                }
+                (u32::from(c) * 255 + a / 2)
+                    .checked_div(a)
+                    .map_or(0, |v| v.min(255) as u8)
             };
             [straight(p[0]), straight(p[1]), straight(p[2]), p[3]]
         }
