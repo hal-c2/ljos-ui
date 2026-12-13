@@ -1416,6 +1416,32 @@ mod tests {
     }
 
     #[test]
+    fn a_layers_keyframes_count_in_its_compositions_time() {
+        // Opacity rises from frame 10 to 20; the layer starts at 10. The
+        // keys are in the composition's time, not counted from the start.
+        let json = br##"{"fr":10,"ip":0,"op":30,"w":100,"h":100,"layers":[
+            {"ty":1,"sc":"#ff0000","sw":10,"sh":10,"ip":0,"op":30,"st":10,
+             "ks":{"o":{"a":1,"k":[{"t":10,"s":[0]},{"t":20,"s":[100]}]}}}]}"##;
+        let c = parse(json).unwrap();
+        assert!(render(&c, 10.0, Affine::IDENTITY).is_empty());
+        assert_eq!(render(&c, 15.0, Affine::IDENTITY).len(), 1);
+    }
+
+    #[test]
+    fn a_precomps_start_time_moves_what_it_holds() {
+        // The solid inside shows for the precomp's first five frames,
+        // which start at frame 10.
+        let json = br##"{"fr":10,"ip":0,"op":30,"w":100,"h":100,
+            "assets":[{"id":"p","layers":[
+                {"ty":1,"sc":"#ff0000","sw":10,"sh":10,"ip":0,"op":5,"st":0,"ks":{}}]}],
+            "layers":[{"ty":0,"refId":"p","ip":0,"op":30,"st":10,"ks":{}}]}"##;
+        let c = parse(json).unwrap();
+        assert!(render(&c, 5.0, Affine::IDENTITY).is_empty());
+        assert_eq!(render(&c, 12.0, Affine::IDENTITY).len(), 1);
+        assert!(render(&c, 17.0, Affine::IDENTITY).is_empty());
+    }
+
+    #[test]
     fn a_parent_moves_its_child() {
         let json = br##"{"fr":10,"ip":0,"op":10,"w":100,"h":100,"layers":[
             {"ty":1,"sc":"#ffffff","sw":10,"sh":10,"ind":2,"parent":1,"ip":0,"op":10,"st":0,"ks":{}},

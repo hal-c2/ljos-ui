@@ -420,3 +420,24 @@ Feature: Text layers are laid out and drawn
     When 100 milliseconds pass
     Then the pixel at 55, 25 of the window is "#ffffff"
     And the pixel at 15, 45 of the window is "#000000"
+
+  Scenario: A document keyframe counts in the composition's time, whatever the layer's start
+    Given the text file "text-start-time.json":
+      """
+      {"v":"5.7.0","fr":10,"ip":0,"op":10,"w":100,"h":100,"fonts":{"list":[{"fName":"Box","fFamily":"Box","fStyle":"Regular","ascent":75}]},"chars":[{"ch":"a","size":100,"style":"Regular","w":60,"fFamily":"Box","data":{"shapes":[{"ty":"gr","it":[{"ty":"sh","ks":{"a":0,"k":{"c":true,"v":[[0,-50],[50,-50],[50,0],[0,0]],"i":[[0,0],[0,0],[0,0],[0,0]],"o":[[0,0],[0,0],[0,0],[0,0]]}}}]}]}},{"ch":" ","size":100,"style":"Regular","w":30,"fFamily":"Box","data":{"shapes":[]}}],"layers":[{"ty":5,"ip":0,"op":10,"st":5,"ks":{"p":{"a":0,"k":[10,50]}},"t":{"d":{"k":[{"s":{"t":"a","f":"Box","s":20,"j":0,"tr":0,"lh":24,"ls":0,"fc":[1,0,0]},"t":0},{"s":{"t":"a","f":"Box","s":20,"j":0,"tr":0,"lh":24,"ls":0,"fc":[0,1,0]},"t":5}]},"a":[],"m":{"a":{"a":0,"k":[0,0]},"g":1},"p":{}}}]}
+      """
+    And the QML:
+      """qml
+      import QtQuick
+      import Qt.labs.lottieqt
+      Item {
+        width: 100; height: 100
+        LottieAnimation {
+            source: "text-start-time.json"
+            autoPlay: false
+            onStatusChanged: if (status === LottieAnimation.Ready) gotoAndStop(6)
+        }
+      }
+      """
+    When 100 milliseconds pass
+    Then the pixel at 15, 45 of the window is "#00ff00"
