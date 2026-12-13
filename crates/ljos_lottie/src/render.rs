@@ -238,14 +238,18 @@ fn draw_layer(
         return Ok(());
     }
     let world = m * layer_matrix(list, layer, t, 0) * fx;
+    // The layer's opacity fades its picture as a whole, its masks cut.
+    // Out of budget, what was drawn still shows, faded, but not masked:
+    // a mask cuts what it is given, so a part would show as a whole.
     let start = out.len();
+    let mut own = Vec::new();
+    let drawn = draw_content(walk, layer, t, world, depth, budget, &mut own);
     if layer.masks.is_empty() {
-        draw_content(walk, layer, t, world, a, depth, budget, out)?;
-    } else {
-        let mut own = Vec::new();
-        draw_content(walk, layer, t, world, a, depth, budget, &mut own)?;
-        mask::masked(own, &layer.masks, t, world, out);
+        mask::faded(own, a, out);
+    } else if drawn.is_ok() {
+        mask::masked(own, &layer.masks, t, world, a, out);
     }
+    drawn?;
     // Effects take the layer as its masks leave it, as After Effects
     // orders them; their controls' keyframes are on the layer's own time,
     // as its transform's are.
@@ -269,14 +273,13 @@ fn draw_content(
     layer: &Layer,
     t: f64,
     world: Affine,
-    a: f64,
     depth: usize,
     budget: &mut Budget,
     out: &mut Vec<Op>,
 ) -> Result<(), Spent> {
     let comp = walk.comp;
     match &layer.kind {
-        LayerKind::Shapes(shapes) => shape_layer(shapes, t, world, a, out),
+        LayerKind::Shapes(shapes) => shape_layer(shapes, t, world, out),
         LayerKind::Precomp { id, remap, .. } => {
             let Some(inner) = comp.assets.get(id) else {
                 return Ok(());
@@ -285,7 +288,7 @@ fn draw_content(
                 || inner_time(layer, t),
                 |r| remapped(layer, r.num(t, 0, 0.0) * comp.frame_rate),
             );
-            return layers(walk, inner, inner_t, world, a, depth + 1, budget, out);
+            return layers(walk, inner, inner_t, world, 1.0, depth + 1, budget, out);
         }
         LayerKind::Solid {
             color,
@@ -298,7 +301,7 @@ fn draw_content(
             out.push(Op {
                 path: Arc::new(path),
                 style: ShapeStyle::Fill(FillRule::NonZero),
-                brush: Brush::Solid(Rgba::from_straight(r as f32, g as f32, b as f32, a as f32)),
+                brush: Brush::Solid(Rgba::from_straight(r as f32, g as f32, b as f32, 1.0)),
             });
         }
         LayerKind::Text(text) => {
@@ -313,7 +316,7 @@ fn draw_content(
                     spent = layers(walk, one, glyph_t, m, a, depth + 1, budget, out).err();
                 }
             };
-            crate::typeset::draw(comp, text, t, world, a, &mut glyph, out);
+            crate::typeset::draw(comp, text, t, world, 1.0, &mut glyph, out);
             if let Some(spent) = spent {
                 return Err(spent);
             }
@@ -421,7 +424,7 @@ fn group_transform(items: &[Shape], t: f64) -> (Affine, f64) {
 /// `skottie-mergepaths-effect.json` fill the whole star and circle of every
 /// mode below their group's own fill, and so where the exclude layer's
 /// shapes, painted before its merge, overlap.
-fn shape_layer(items: &[Shape], t: f64, m: Affine, alpha: f64, out: &mut Vec<Op>) {
+fn shape_layer(items: &[Shape], t: f64, m: Affine, out: &mut Vec<Op>) {
     let mut pieces = Vec::new();
     collect(items, t, m, &mut pieces);
     let paths: Vec<Drawn> = pieces
@@ -438,7 +441,7 @@ fn shape_layer(items: &[Shape], t: f64, m: Affine, alpha: f64, out: &mut Vec<Op>
             },
         )
         .collect();
-    paint(items, t, m, alpha, &paths, out);
+    paint(items, t, m, 1.0, &paths, out);
 }
 
 /// The outline `items` draw at `t`, all their shapes in one path: how a
@@ -706,10 +709,19 @@ fn untaken<R>(pieces: &mut [Piece], f: impl FnOnce(&mut [Piece]) -> R) -> R {
     out
 }
 
-/// Paints the styles of `items`, whose shapes start at `paths[0]`.
+/// Paints the styles of `items`, whose shapes start at `paths[0]`. The
+/// group's opacity, and `alpha` a repeater's copy gives it, fade what it
+/// paints as a whole.
 fn paint(items: &[Shape], t: f64, m: Affine, alpha: f64, paths: &[Drawn], out: &mut Vec<Op>) {
     let (own, opacity) = group_transform(items, t);
-    paint_body(items, t, m * own, alpha * opacity, paths, out);
+    let a = alpha * opacity;
+    if a >= 1.0 {
+        paint_body(items, t, m * own, 1.0, paths, out);
+    } else if a > 0.0 {
+        let mut inner = Vec::new();
+        paint_body(items, t, m * own, 1.0, paths, &mut inner);
+        mask::faded(inner, a, out);
+    }
 }
 
 /// `paint` for items already in their group's coordinates `m`.
@@ -2423,7 +2435,30 @@ mod tests {
             r#"{{"ty":4,"ip":0,"op":10,"st":0,"ks":{{}},"masksProperties":[{}],"shapes":[{WHITE_SQUARE}]}}"#,
             masks.join(",")
         ));
-        coverage(&render(&c, 0.0, Affine::IDENTITY))
+        drawn_coverage(&render(&c, 0.0, Affine::IDENTITY))
+    }
+
+    /// What `ops` cover in the 100 square, laid over each other as they
+    /// are drawn: a piece drawn over another counts once. Sampled at the
+    /// middle of every half unit, so edges on whole units are exact.
+    fn drawn_coverage(ops: &[Op]) -> f64 {
+        let mut sum = 0.0;
+        for i in 0..200 {
+            for j in 0..200 {
+                let p = Point::new(0.25 + 0.5 * f64::from(i), 0.25 + 0.5 * f64::from(j));
+                let clear = ops
+                    .iter()
+                    .filter(|op| op.path.winding(p) != 0)
+                    .fold(1.0, |k, op| {
+                        let Brush::Solid(c) = op.brush else {
+                            panic!("a solid brush")
+                        };
+                        k * (1.0 - f64::from(c.a))
+                    });
+                sum += (1.0 - clear) * 0.25;
+            }
+        }
+        sum
     }
 
     #[test]

@@ -7,12 +7,17 @@
 //! crossing of an edge. Inside a band the edges run side by side without
 //! crossing, so between two neighbours each outline holds the whole span or
 //! none of it, and what the cutting outlines let through there is one
-//! number. The shape comes out as the trapezoids it keeps, one path for
-//! each amount they are let through by: exact wherever every cutting
-//! outline lets through one amount, as a mask always does and a matte drawn
-//! in flat colours does.
+//! number, or, where a gradient shows, one number per stop of it, which a
+//! gradient brush then runs between. The shape comes out as the trapezoids
+//! it keeps, one path for each amount they are let through by.
+//!
+//! Shapes that may overlap are cut together as one picture
+//! ([`Cutter::cut_stack`]), so what lets them through applies once, to
+//! what they make together. A shape's few flat amounts are then laid over
+//! each other rather than side by side ([`nested`]), so the edges where
+//! they meet leave no seam.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 
 use ljos::item::kurbo::{self, BezPath, PathEl, Point};
 
@@ -96,10 +101,6 @@ impl Outline {
         }
         Outline { edges, even_odd }
     }
-
-    pub(crate) fn is_empty(&self) -> bool {
-        self.edges.is_empty()
-    }
 }
 
 /// Cutting outlines made ready to cut many shapes: their edges in order
@@ -149,25 +150,73 @@ impl Cutter {
     /// amount (`0..=1`, in 255 steps), each to be filled non-zero.
     /// `through` is told which outlines hold a span, one flag per outline
     /// in order, and answers how much of the shape shows there.
+    #[cfg(test)]
     pub(crate) fn cut(
         &self,
         shape: &Outline,
         through: &mut dyn FnMut(&[bool]) -> f64,
     ) -> Vec<(f64, BezPath)> {
-        if shape.is_empty() {
-            return Vec::new();
+        let mut through = |inside: &[bool], values: &mut Vec<f64>| {
+            values.push(through(inside));
+            None
+        };
+        self.cut_stack(&[(shape, 1.0)], &mut through)
+            .pop()
+            .unwrap_or_default()
+            .into_iter()
+            .filter_map(|(shown, path)| match shown {
+                Shown::Flat(a) => Some((a, path)),
+                Shown::Ramp(..) => None,
+            })
+            .collect()
+    }
+
+    /// A stack of shapes (bottom first, each with the least alpha it is
+    /// drawn in) cut by the outlines as one picture: the parts of each
+    /// shape, one path per amount its brush is to be multiplied by, in 255
+    /// steps. `through` is told which outlines hold a span, one flag per
+    /// outline in order, and pushes how much of the picture shows there:
+    /// one value, or, answering `Some(ramp)`, one for each stop of a
+    /// gradient that what shows follows there, which the caller names.
+    ///
+    /// Where `through` answers `m`, the stack drawn this way shows as the
+    /// stack drawn whole and then faded by `m` once: the top shape is
+    /// drawn at `m`, each one under it at `m · P / P'`, `P` being what the
+    /// shapes above it let through as they are and `P'` as they are
+    /// drawn. A shape wholly hidden by opaque shapes drawn whole keeps the
+    /// amount it had beside them, so the edges of what hides it leave no
+    /// seam. A single shape is drawn at `m`; so is every shape where `m`
+    /// is `0` or `1`.
+    pub(crate) fn cut_stack(
+        &self,
+        shapes: &[(&Outline, f64)],
+        through: &mut Through<'_>,
+    ) -> Vec<Vec<(Shown, BezPath)>> {
+        let s = shapes.len();
+        // Owners: 0 is no one, the outlines 1..=n, the shapes after them.
+        let first_shape = self.rules.len() + 1;
+        let mut shape_edges: Vec<Edge> = Vec::new();
+        for (k, (shape, _)) in shapes.iter().enumerate() {
+            shape_edges.extend(shape.edges.iter().map(|e| Edge {
+                owner: first_shape + k,
+                ..*e
+            }));
         }
-        let rules: Vec<bool> = std::iter::once(shape.even_odd)
+        if shape_edges.is_empty() {
+            return vec![Vec::new(); s];
+        }
+        let rules: Vec<bool> = std::iter::once(false)
             .chain(self.rules.iter().copied())
+            .chain(shapes.iter().map(|(o, _)| o.even_odd))
             .collect();
-        let (top, bottom, right) = shape.edges.iter().fold(
+        let alphas: Vec<f64> = shapes.iter().map(|(_, a)| a.clamp(0.0, 1.0)).collect();
+        let (top, bottom, right) = shape_edges.iter().fold(
             (f64::INFINITY, f64::NEG_INFINITY, f64::NEG_INFINITY),
             |(t, b, r), e| (t.min(e.y0), b.max(e.y1), r.max(e.x0).max(e.x1)),
         );
-        // Only the shape's rows matter, and only what lies left of its
+        // Only the shapes' rows matter, and only what lies left of their
         // right side: the winding of a span counts the edges before it.
         let near = |e: &Edge| e.y1 > top && e.y0 < bottom && e.x0.min(e.x1) <= right;
-        let mut shape_edges = shape.edges.clone();
         shape_edges.sort_by(|a, b| a.y0.total_cmp(&b.y0));
         let mut ys: Vec<f64> = Vec::new();
         crossings_among(&shape_edges, &mut ys);
@@ -201,8 +250,266 @@ impl Cutter {
         ys.retain(|y| (top..=bottom).contains(y));
         ys.sort_by(f64::total_cmp);
         ys.dedup();
-        band_cut(&edges, &rules, &ys, through)
+
+        let mut kept: Vec<BTreeMap<Level, BezPath>> = vec![BTreeMap::new(); s];
+        let mut ramps = Ramps::default();
+        let mut active: Vec<usize> = Vec::new();
+        let mut next = 0;
+        let mut row: Vec<(f64, f64, usize)> = Vec::new();
+        let mut winding = vec![0i32; rules.len()];
+        let mut inside = vec![false; self.rules.len()];
+        // Each shape's span left open: its left side and its amount,
+        // never 0.
+        let mut open: Vec<Option<(f64, f64, Level)>> = vec![None; s];
+        // The shapes with a span open, and those holding the span, bottom
+        // first: as many as are stacked at one point, so a crossing costs
+        // that many, not one per shape.
+        let mut lit: Vec<usize> = Vec::new();
+        let mut holding: Vec<usize> = Vec::new();
+        let mut fresh: Vec<(usize, Level)> = Vec::new();
+        let (mut values, mut drawn, mut levels) = (Vec::new(), Vec::new(), Vec::new());
+        for band in ys.windows(2) {
+            let (ya, yb) = (band[0], band[1]);
+            if yb <= ya {
+                continue;
+            }
+            active.retain(|&k| edges[k].y1 > ya);
+            while next < edges.len() && edges[next].y0 <= ya {
+                if edges[next].y1 > ya {
+                    active.push(next);
+                }
+                next += 1;
+            }
+            row.clear();
+            row.extend(
+                active
+                    .iter()
+                    .map(|&k| (edges[k].x_at(ya), edges[k].x_at(yb), k)),
+            );
+            // No two cross inside the band, so their middles order them.
+            row.sort_by(|a, b| (a.0 + a.1).total_cmp(&(b.0 + b.1)));
+            winding.fill(0);
+            for &k in &lit {
+                open[k] = None;
+            }
+            lit.clear();
+            holding.clear();
+            for &(xa, xb, e) in &row {
+                let e = &edges[e];
+                let was = holds(&winding, &rules, e.owner);
+                winding[e.owner] += e.winding;
+                let now = holds(&winding, &rules, e.owner);
+                if e.owner >= first_shape && was != now {
+                    let k = e.owner - first_shape;
+                    match holding.binary_search(&k) {
+                        Ok(i) => {
+                            holding.remove(i);
+                        }
+                        Err(i) => holding.insert(i, k),
+                    }
+                }
+                fresh.clear();
+                if !holding.is_empty() {
+                    for (o, flag) in inside.iter_mut().enumerate() {
+                        *flag = holds(&winding, &rules, o + 1);
+                    }
+                    values.clear();
+                    let ramp = through(&inside, &mut values);
+                    if values.is_empty() {
+                        values.push(0.0);
+                    }
+                    for v in &mut values {
+                        *v = if v.is_nan() { 0.0 } else { v.clamp(0.0, 1.0) };
+                    }
+                    // What the shapes above let through, as they are and
+                    // as they are drawn (at each stop of a ramp).
+                    let mut as_is = 1.0;
+                    drawn.clear();
+                    drawn.resize(values.len(), 1.0);
+                    for &k in holding.iter().rev() {
+                        levels.clear();
+                        for (at, (&m, &d)) in values.iter().zip(&drawn).enumerate() {
+                            levels.push(if d > 1e-6 {
+                                level(m * as_is / d)
+                            } else {
+                                open[k].map_or(level(m), |(_, _, l)| ramps.at(l, ramp, at))
+                            });
+                        }
+                        as_is *= 1.0 - alphas[k];
+                        for (d, &l) in drawn.iter_mut().zip(&levels) {
+                            *d *= 1.0 - alphas[k] * f64::from(l) / 255.0;
+                        }
+                        let was = open[k].map(|(_, _, l)| l);
+                        fresh.push((k, ramps.level(ramp, &levels, was)));
+                    }
+                }
+                let new = |k: usize| {
+                    fresh
+                        .iter()
+                        .find(|f| f.0 == k)
+                        .map_or(Level::Flat(0), |f| f.1)
+                };
+                for &k in lit.iter().chain(fresh.iter().map(|f| &f.0)) {
+                    let amount = new(k);
+                    if open[k].is_some_and(|(_, _, a)| a == amount) {
+                        continue;
+                    }
+                    if let Some((la, lb, a)) = open[k].take()
+                        && (la < xa || lb < xb)
+                    {
+                        let path = kept[k].entry(a).or_default();
+                        path.move_to((la, ya));
+                        path.line_to((xa, ya));
+                        path.line_to((xb, yb));
+                        path.line_to((lb, yb));
+                        path.close_path();
+                    }
+                    if amount != Level::Flat(0) {
+                        open[k] = Some((xa, xb, amount));
+                    }
+                }
+                lit.retain(|&k| open[k].is_some());
+                for &(k, _) in &fresh {
+                    if open[k].is_some() && !lit.contains(&k) {
+                        lit.push(k);
+                    }
+                }
+            }
+        }
+        kept.into_iter()
+            .map(|kept| {
+                kept.into_iter()
+                    .map(|(l, path)| (ramps.shown(l), path))
+                    .collect()
+            })
+            .collect()
     }
+}
+
+/// What a cut asks of what lets a picture through: told which outlines
+/// hold a span, it pushes how much shows there and names the gradient the
+/// amounts are at the stops of, if it pushed one per stop.
+pub(crate) type Through<'a> = dyn FnMut(&[bool], &mut Vec<f64>) -> Option<usize> + 'a;
+
+/// How much of a piece shows: one amount, or one per stop of the gradient
+/// ramp `through` named, each `0..=1`.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) enum Shown {
+    Flat(f64),
+    Ramp(usize, Vec<f64>),
+}
+
+/// A span's amount in 255 steps: one, or the ramp's at each stop, by
+/// where it is kept in [`Ramps`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+enum Level {
+    Flat(u8),
+    Ramp(u32),
+}
+
+/// The ramp amounts one cut has met, each kept once.
+#[derive(Default)]
+struct Ramps {
+    all: Vec<(usize, Box<[u8]>)>,
+    known: HashMap<(usize, Box<[u8]>), u32>,
+}
+
+impl Ramps {
+    /// The level of `levels`, at the stops of `ramp` if there is one;
+    /// `was`, the span's last, is looked at first, a ramp running on.
+    fn level(&mut self, ramp: Option<usize>, levels: &[u8], was: Option<Level>) -> Level {
+        let Some(ramp) = ramp.filter(|_| levels.iter().any(|&l| l != levels[0])) else {
+            return Level::Flat(levels.first().copied().unwrap_or(0));
+        };
+        if let Some(Level::Ramp(id)) = was
+            && self.all[id as usize].0 == ramp
+            && *self.all[id as usize].1 == *levels
+        {
+            return Level::Ramp(id);
+        }
+        let key = (ramp, Box::<[u8]>::from(levels));
+        if let Some(&id) = self.known.get(&key) {
+            return Level::Ramp(id);
+        }
+        let id = u32::try_from(self.all.len()).unwrap_or(u32::MAX);
+        self.all.push(key.clone());
+        self.known.insert(key, id);
+        Level::Ramp(id)
+    }
+
+    /// What `level` is at stop `at` of `ramp`.
+    fn at(&self, level: Level, ramp: Option<usize>, at: usize) -> u8 {
+        match level {
+            Level::Flat(l) => l,
+            Level::Ramp(id) => {
+                let (r, levels) = &self.all[id as usize];
+                match levels.get(at) {
+                    Some(&l) if Some(*r) == ramp => l,
+                    _ => levels.iter().copied().max().unwrap_or(0),
+                }
+            }
+        }
+    }
+
+    fn shown(&self, level: Level) -> Shown {
+        let f = |l: u8| f64::from(l) / 255.0;
+        match level {
+            Level::Flat(l) => Shown::Flat(f(l)),
+            Level::Ramp(id) => {
+                let (ramp, levels) = &self.all[id as usize];
+                Shown::Ramp(*ramp, levels.iter().map(|&l| f(l)).collect())
+            }
+        }
+    }
+}
+
+/// The most flat amounts of one shape [`nested`] lays over each other.
+pub(crate) const MOST_NESTED: usize = 8;
+
+/// A shape's pieces (as [`Cutter::cut_stack`] gives them) laid over each
+/// other rather than side by side: each flat amount's piece is drawn with
+/// every piece of a greater amount, at what takes the amounts under it up
+/// to its own. Two pieces side by side each cover part of a pixel on the
+/// edge they share and leave it fainter than either, a seam; laid over
+/// each other they cover it as one shape does. `alpha` is the alpha the
+/// shape's brush paints with everywhere: over itself a brush adds less
+/// than its amount where it is translucent. Ramps, a single amount and
+/// more than [`MOST_NESTED`] amounts are left as they are.
+pub(crate) fn nested(pieces: Vec<(Shown, BezPath)>, alpha: f64) -> Vec<(Shown, BezPath)> {
+    let flats = pieces
+        .iter()
+        .filter(|(shown, _)| matches!(shown, Shown::Flat(_)))
+        .count();
+    if !(2..=MOST_NESTED).contains(&flats) {
+        return pieces;
+    }
+    let (mut flat, rest): (Vec<_>, Vec<_>) = pieces
+        .into_iter()
+        .partition(|(shown, _)| matches!(shown, Shown::Flat(_)));
+    let amount = |shown: &Shown| match shown {
+        Shown::Flat(a) => *a,
+        Shown::Ramp(..) => 0.0,
+    };
+    flat.sort_by(|a, b| amount(&a.0).total_cmp(&amount(&b.0)));
+    let mut out = Vec::with_capacity(flat.len() + rest.len());
+    let mut under = 0.0;
+    for k in 0..flat.len() {
+        let a = amount(&flat[k].0);
+        // Over `under`, this much more makes `a`: the brush at `x` over
+        // itself at `under` paints `x + under - alpha * x * under` of it.
+        let room = 1.0 - alpha * under;
+        if room <= 1e-9 {
+            break;
+        }
+        let mut path = BezPath::new();
+        for (_, piece) in &flat[k..] {
+            path.extend(piece.iter());
+        }
+        out.push((Shown::Flat(((a - under) / room).clamp(0.0, 1.0)), path));
+        under = a;
+    }
+    out.extend(rest);
+    out
 }
 
 /// Where the edges of `sorted` (by upper end) cross each other.
@@ -214,81 +521,13 @@ fn crossings_among(sorted: &[Edge], ys: &mut Vec<f64>) {
     }
 }
 
-/// The trapezoids of the bands between `ys` that `edges` (by upper end)
-/// leave to the shape, gathered by how much `through` lets through.
-fn band_cut(
-    edges: &[Edge],
-    rules: &[bool],
-    ys: &[f64],
-    through: &mut dyn FnMut(&[bool]) -> f64,
-) -> Vec<(f64, BezPath)> {
-    let mut kept: BTreeMap<u8, BezPath> = BTreeMap::new();
-    let mut active: Vec<usize> = Vec::new();
-    let mut next = 0;
-    let mut row: Vec<(f64, f64, usize)> = Vec::new();
-    let mut winding = vec![0i32; rules.len()];
-    let mut inside = vec![false; rules.len() - 1];
-    for band in ys.windows(2) {
-        let (ya, yb) = (band[0], band[1]);
-        if yb <= ya {
-            continue;
-        }
-        active.retain(|&k| edges[k].y1 > ya);
-        while next < edges.len() && edges[next].y0 <= ya {
-            if edges[next].y1 > ya {
-                active.push(next);
-            }
-            next += 1;
-        }
-        row.clear();
-        row.extend(
-            active
-                .iter()
-                .map(|&k| (edges[k].x_at(ya), edges[k].x_at(yb), k)),
-        );
-        // No two cross inside the band, so their middles order them.
-        row.sort_by(|a, b| (a.0 + a.1).total_cmp(&(b.0 + b.1)));
-        winding.fill(0);
-        // The span left open: its left side and how much it lets through.
-        let mut open: Option<(f64, f64, u8)> = None;
-        for &(xa, xb, k) in &row {
-            let e = &edges[k];
-            winding[e.owner] += e.winding;
-            let holds = |o: usize| {
-                if rules[o] {
-                    winding[o] % 2 != 0
-                } else {
-                    winding[o] != 0
-                }
-            };
-            let amount = if holds(0) {
-                for (o, flag) in inside.iter_mut().enumerate() {
-                    *flag = holds(o + 1);
-                }
-                level(through(&inside))
-            } else {
-                0
-            };
-            if open.is_some_and(|(_, _, a)| a == amount) {
-                continue;
-            }
-            if let Some((la, lb, a)) = open.take()
-                && a > 0
-                && (la < xa || lb < xb)
-            {
-                let path = kept.entry(a).or_default();
-                path.move_to((la, ya));
-                path.line_to((xa, ya));
-                path.line_to((xb, yb));
-                path.line_to((lb, yb));
-                path.close_path();
-            }
-            open = Some((xa, xb, amount));
-        }
+/// Whether outline `o` holds the span after the edges crossed so far.
+fn holds(winding: &[i32], even_odd: &[bool], o: usize) -> bool {
+    if even_odd[o] {
+        winding[o] % 2 != 0
+    } else {
+        winding[o] != 0
     }
-    kept.into_iter()
-        .map(|(a, path)| (f64::from(a) / 255.0, path))
-        .collect()
 }
 
 /// `v` in 255 steps.
@@ -325,6 +564,27 @@ mod tests {
 
     fn area(pieces: &[(f64, BezPath)]) -> f64 {
         pieces.iter().map(|(_, p)| p.area().abs()).sum()
+    }
+
+    /// `shapes` cut by nothing, `m` of them let through.
+    fn stack(shapes: &[(&Outline, f64)], m: f64) -> Vec<Vec<(f64, BezPath)>> {
+        let mut through = |_: &[bool], values: &mut Vec<f64>| {
+            values.push(m);
+            None
+        };
+        Cutter::new(&[])
+            .cut_stack(shapes, &mut through)
+            .into_iter()
+            .map(|pieces| {
+                pieces
+                    .into_iter()
+                    .map(|(shown, path)| match shown {
+                        Shown::Flat(a) => (a, path),
+                        Shown::Ramp(..) => panic!("no ramp was named"),
+                    })
+                    .collect()
+            })
+            .collect()
     }
 
     fn outline(shape: impl kurbo::Shape) -> Outline {
@@ -381,6 +641,121 @@ mod tests {
         tie.close_path();
         let pieces = Cutter::new(&[]).cut(&Outline::new(&tie, false, 1e-3), &mut |_| 1.0);
         assert!((area(&pieces) - 50.0).abs() < 1e-9, "{}", area(&pieces));
+    }
+
+    #[test]
+    fn a_faded_stack_hides_what_is_under_its_top() {
+        // An opaque square with another over its left half, both let
+        // through at a half: the lower one is kept only where the upper
+        // one is not, so the left half is the upper one's alone.
+        let lower = outline(Rect::new(0.0, 0.0, 10.0, 10.0));
+        let upper = outline(Rect::new(0.0, 0.0, 5.0, 10.0));
+        let pieces = stack(&[(&lower, 1.0), (&upper, 1.0)], 0.5);
+        assert_eq!(pieces[0].len(), 1);
+        assert_eq!(pieces[0][0].0, 128.0 / 255.0);
+        assert!(
+            (area(&pieces[0]) - 50.0).abs() < 1e-9,
+            "{}",
+            area(&pieces[0])
+        );
+        assert!(
+            (area(&pieces[1]) - 50.0).abs() < 1e-9,
+            "{}",
+            area(&pieces[1])
+        );
+    }
+
+    #[test]
+    fn a_stack_under_a_translucent_top_is_drawn_fainter() {
+        // Under a half opaque top let through at a half, the lower shape
+        // is drawn at 0.5 * 0.5 / (1 - 0.25) = 1/3 where it is covered.
+        let lower = outline(Rect::new(0.0, 0.0, 10.0, 10.0));
+        let upper = outline(Rect::new(0.0, 0.0, 5.0, 10.0));
+        let pieces = stack(&[(&lower, 1.0), (&upper, 0.5)], 0.5);
+        let amounts: Vec<f64> = pieces[0].iter().map(|(a, _)| *a).collect();
+        assert_eq!(amounts, [85.0 / 255.0, 128.0 / 255.0]);
+    }
+
+    #[test]
+    fn a_stack_let_wholly_through_is_not_cut() {
+        // Where everything shows, a hidden shape keeps the amount it has
+        // beside what hides it: whole, with no seam along the top's edge.
+        let lower = outline(Rect::new(0.0, 0.0, 10.0, 10.0));
+        let upper = outline(Rect::new(0.0, 0.0, 5.0, 10.0));
+        let pieces = stack(&[(&lower, 1.0), (&upper, 1.0)], 1.0);
+        assert_eq!(pieces[0].len(), 1);
+        assert!(
+            (area(&pieces[0]) - 100.0).abs() < 1e-9,
+            "{}",
+            area(&pieces[0])
+        );
+    }
+
+    #[test]
+    fn a_ramp_is_kept_by_its_amount_at_each_stop() {
+        // A square let through by a ramp of three stops where an outline
+        // holds it, and at a half elsewhere: two pieces, the ramp's with
+        // its amounts in 255 steps, and a ramp the same at every stop
+        // comes out flat.
+        let shape = outline(Rect::new(0.0, 0.0, 10.0, 10.0));
+        let by = [outline(Rect::new(0.0, 0.0, 4.0, 10.0))];
+        let mut through = |inside: &[bool], values: &mut Vec<f64>| {
+            if inside[0] {
+                values.extend([0.0, 0.5, 1.0]);
+                Some(7)
+            } else {
+                values.extend([0.5, 0.5, 0.5]);
+                Some(7)
+            }
+        };
+        let pieces = Cutter::new(&by).cut_stack(&[(&shape, 1.0)], &mut through);
+        let shown: Vec<&Shown> = pieces[0].iter().map(|(s, _)| s).collect();
+        assert_eq!(
+            shown,
+            [
+                &Shown::Flat(128.0 / 255.0),
+                &Shown::Ramp(7, vec![0.0, 128.0 / 255.0, 1.0]),
+            ]
+        );
+        assert!((pieces[0][1].1.area().abs() - 40.0).abs() < 1e-9);
+    }
+
+    #[test]
+    fn flat_pieces_are_laid_over_each_other() {
+        // A quarter at a half and the rest whole: the whole square at a
+        // half, and over it the rest at what takes a half to one.
+        let quarter = Rect::new(0.0, 0.0, 5.0, 5.0).to_path(1e-3);
+        let mut rest = Rect::new(5.0, 0.0, 10.0, 10.0).to_path(1e-3);
+        rest.extend(Rect::new(0.0, 5.0, 5.0, 10.0).to_path(1e-3));
+        let out = nested(
+            vec![(Shown::Flat(1.0), rest), (Shown::Flat(0.5), quarter)],
+            1.0,
+        );
+        assert_eq!(out.len(), 2);
+        assert_eq!(out[0].0, Shown::Flat(0.5));
+        assert!((out[0].1.area().abs() - 100.0).abs() < 1e-9);
+        assert_eq!(out[1].0, Shown::Flat(1.0));
+        assert!((out[1].1.area().abs() - 75.0).abs() < 1e-9);
+        // Over a half, a half more makes three quarters.
+        let halves = || {
+            vec![
+                (
+                    Shown::Flat(0.75),
+                    Rect::new(0.0, 0.0, 1.0, 1.0).to_path(1e-3),
+                ),
+                (
+                    Shown::Flat(0.5),
+                    Rect::new(1.0, 0.0, 2.0, 1.0).to_path(1e-3),
+                ),
+            ]
+        };
+        assert_eq!(nested(halves(), 1.0)[1].0, Shown::Flat(0.5));
+        // A brush at a half over itself at a half paints three quarters
+        // of a half: a third more takes it to three quarters of it.
+        let Shown::Flat(x) = nested(halves(), 0.5)[1].0 else {
+            panic!("a flat amount");
+        };
+        assert!((x - 1.0 / 3.0).abs() < 1e-9);
     }
 
     #[test]
