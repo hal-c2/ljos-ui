@@ -48,7 +48,8 @@ One directory per language or toolkit area, not per surface. Surfaces are tags.
 - Observe through properties, the log, the accessibility tree and object counts.
 - One behaviour per scenario. Use a `Scenario Outline` instead of copies.
 - Reverse and failure paths are scenarios of their own: unbind, a file that does not parse, a binding loop.
-- QML goes in a doc string labelled `qml`, at most 25 lines, one concept.
+- QML goes in a doc string labelled `qml`, at most 25 lines, one concept. A file in Ljós's API
+  (docs/DIALECT.md) goes in one labelled `ljos` instead, which a step reads as that file.
 - Counts of live objects are bands (`at most 14`), never exact numbers Qt itself does not guarantee.
 - Every file starts with a `# Sources:` block naming what its rules come from: Qt *documentation*
   URLs, Ljós's own docs and research reports, or published standards. Never Qt or Slint source code
@@ -167,7 +168,7 @@ Objects are named by `objectName`; `a/b` finds `b` below `a`. Properties may be 
 
 | Step | Meaning |
 |---|---|
-| `Given the QML:` + doc string | write the source as `Scenario.qml` and create it |
+| `Given the QML:` + doc string | write the source as `Scenario.qml` and create it; a doc string labelled `ljos` is written as `Scenario.ljos`, Ljós's API |
 | `Given the file "X.qml":` + doc string | make `X.qml` available; nothing is created yet. The name may be a path (`kit/Badge.qml`), and a file named `qmldir` (`kit/qmldir`) describes the module of its directory |
 | `Given the files of the module Ljos.Design` | make the files `ljos design export` writes available in `Ljos/Design`, so that `import Ljos.Design` finds the module in the scenario's directory on either backend |
 | `Given the files of the module Ljos.Design with Spacing.unit edited to 5` | as `Given the files of the module Ljos.Design`, with the `unit` of `Spacing.qml` edited to that number, as an application that owns the files may do; below `edited/`, so a scenario imports them by their directory (`import "edited/Ljos/Design"`) and not the built-in module |
