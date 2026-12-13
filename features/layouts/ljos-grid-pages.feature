@@ -537,20 +537,18 @@ Feature: GridLayout lowers to Grid, and StackLayout to Pages
         }
         """
 
-    # `spread: true` on the lowered Grid would bind the layout's own `spread` property, not the
-    # Grid's, so the room would not be shared: the file is kept as written.
+    # Ljós's Row, Column and Grid have a `spread` of their own: the file's would redeclare it, and
+    # `spread: true` on a lowered Grid would bind the file's, so the room would not be shared.
     @ljos-only @headless
-    Scenario: A GridLayout that declares its own spread keeps the file
+    Scenario Outline: A <qt> that declares its own spread keeps the file
       Given the file "Main.qml":
         """qml
         import QtQuick
         import QtQuick.Layouts
         Item {
           width: 300; height: 120
-          GridLayout {
+          <qt> {
             property bool spread
-            anchors.fill: parent
-            columns: 2
             Rectangle { width: 40; height: 10 }
             Rectangle { width: 20; height: 20 }
           }
@@ -559,7 +557,7 @@ Feature: GridLayout lowers to Grid, and StackLayout to Pages
       When the author runs "ljos migrate ."
       Then the command prints:
         """
-        kept ./Main.qml:6:5: the layout declares a `spread` of its own, and Ljós's `Grid` would read it as its `spread`
+        kept ./Main.qml:6:5: the layout declares a `spread` of its own, and Ljós's `<ljos>` would read it as its `spread`
         1 files, 0 lowered, 1 kept
         """
       When the author runs "ljos migrate . --write"
@@ -569,15 +567,22 @@ Feature: GridLayout lowers to Grid, and StackLayout to Pages
         import QtQuick.Layouts
         Item {
           width: 300; height: 120
-          GridLayout {
+          <qt> {
             property bool spread
-            anchors.fill: parent
-            columns: 2
             Rectangle { width: 40; height: 10 }
             Rectangle { width: 20; height: 20 }
           }
         }
         """
+
+      Examples:
+        | qt           | ljos   |
+        | GridLayout   | Grid   |
+        | RowLayout    | Row    |
+        | ColumnLayout | Column |
+        | Grid         | Grid   |
+        | Row          | Row    |
+        | Column       | Column |
 
     @ljos-only @headless
     Scenario: A StackLayout whose attached properties a child reads is kept
