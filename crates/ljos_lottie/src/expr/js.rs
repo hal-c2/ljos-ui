@@ -19,7 +19,7 @@ use std::collections::HashMap;
 use std::rc::Rc;
 use std::time::{Duration, Instant};
 
-use rquickjs::{Context, Ctx, Function, Object, Runtime};
+use rquickjs::{Context, Ctx, Function, Runtime};
 use serde_json::{Map, Value, json};
 
 use super::{Site, is_property, push_pointer};
@@ -361,7 +361,7 @@ fn describe(ctx: &Ctx<'_>, error: rquickjs::Error) -> String {
             .unwrap_or_else(|_| "Error".to_owned());
         return format!("{name}: {message}");
     }
-    match thrown.as_object().map(Object::clone) {
+    match thrown.as_object().cloned() {
         Some(o) => o
             .get::<_, String>("message")
             .unwrap_or_else(|_| "it threw".to_owned()),
