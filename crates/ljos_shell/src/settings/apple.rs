@@ -32,6 +32,10 @@ pub(crate) trait Source {
     /// (`aqua`) appearance, as sRGB channels from 0 to 1; `None` where the
     /// system cannot say.
     fn accent(&self, dark: bool) -> Option<[f64; 3]>;
+    /// The global defaults key `AppleAccentColor`: the colour the user
+    /// picked in Appearance settings, `None` under Multicolor, where
+    /// `controlAccentColor` is the system's blue all the same.
+    fn accent_picked(&self) -> Option<isize>;
     /// The global defaults key `NSGlassTintAmount`: where the Liquid Glass
     /// slider of Appearance settings stands, `None` while the user has not
     /// moved it.
@@ -50,6 +54,9 @@ pub(crate) fn read(source: &impl Source) -> HostPrefs {
             .and_then(|[r, g, b]| SystemColor::from_unit(clamp(r), clamp(g), clamp(b)))
     };
     let accent = match (color(false), color(true)) {
+        // Under Multicolor an application shows its own accent; only a
+        // colour the user picked takes its place.
+        (Some(_), _) | (_, Some(_)) if source.accent_picked().is_none() => Some(None),
         (Some(light), Some(dark)) => Some(Some(Accent { light, dark })),
         (Some(one), None) | (None, Some(one)) => Some(Some(Accent::same(one))),
         (None, None) => None,
@@ -104,6 +111,7 @@ mod tests {
         light: Option<[f64; 3]>,
         dark: Option<[f64; 3]>,
         tint: Option<f64>,
+        picked: Option<isize>,
         reads: Cell<u32>,
     }
 
@@ -120,6 +128,9 @@ mod tests {
         }
         fn glass_tint(&self) -> Option<f64> {
             self.tint
+        }
+        fn accent_picked(&self) -> Option<isize> {
+            self.picked
         }
     }
 
@@ -150,11 +161,12 @@ mod tests {
                 differentiate_without_color: true,
             },
             major: 26,
-            // System blue, as `defaults read -g AppleAccentColor` names
-            // none: a little lighter under Dark Mode.
+            // Blue, picked (`AppleAccentColor` 4): a little lighter under
+            // Dark Mode.
             light: Some([0.0, 122.0 / 255.0, 1.0]),
             dark: Some([10.0 / 255.0, 132.0 / 255.0, 1.0]),
             tint: Some(0.387),
+            picked: Some(4),
             ..Fake::default()
         });
         assert_eq!(said.reduced_motion, Some(true));
@@ -172,9 +184,22 @@ mod tests {
     fn an_accent_drawn_once_is_drawn_for_both_and_outside_srgb_at_its_edge() {
         let said = read(&Fake {
             light: Some([1.02, 0.584, -0.01]),
+            picked: Some(1),
             ..Fake::default()
         });
         assert_eq!(said.accent, Some(Some(Accent::same(rgb(0xff, 0x95, 0x00)))));
+    }
+
+    #[test]
+    fn multicolor_says_there_is_no_accent() {
+        // `controlAccentColor` is the system's blue under Multicolor, and
+        // `AppleAccentColor` is not set.
+        let said = read(&Fake {
+            light: Some([0.0, 122.0 / 255.0, 1.0]),
+            dark: Some([10.0 / 255.0, 132.0 / 255.0, 1.0]),
+            ..Fake::default()
+        });
+        assert_eq!(said.accent, Some(None));
     }
 
     #[test]
@@ -183,7 +208,8 @@ mod tests {
         let platform = Platform::of(&engine);
         let mac = Fake {
             major: 26,
-            // Purple: `AppleAccentColor` 4.
+            // Purple, picked.
+            picked: Some(5),
             light: Some([
                 0xaf as f64 / 255.0,
                 0x52 as f64 / 255.0,

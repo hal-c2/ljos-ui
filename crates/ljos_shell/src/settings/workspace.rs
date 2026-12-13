@@ -94,6 +94,13 @@ impl Source for AppKit {
         defaults.objectForKey(&key)?;
         Some(defaults.doubleForKey(&key))
     }
+
+    fn accent_picked(&self) -> Option<isize> {
+        let defaults = NSUserDefaults::standardUserDefaults();
+        let key = NSString::from_str("AppleAccentColor");
+        defaults.objectForKey(&key)?;
+        Some(defaults.integerForKey(&key))
+    }
 }
 
 define_class!(
