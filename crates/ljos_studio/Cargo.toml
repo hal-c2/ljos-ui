@@ -10,7 +10,10 @@ publish.workspace = true
 build = "build.rs"
 
 [dependencies]
-ljos_engine = { path = "../ljos_engine" }
+# Without its defaults, so that a program built without `js` links no JS
+# engine through this crate: nothing here calls into one, and a program built
+# with `js` turns it on through ljos_controls.
+ljos_engine = { path = "../ljos_engine", default-features = false }
 ljos_ir = { path = "../ljos_ir" }
 
 [build-dependencies]
