@@ -133,7 +133,7 @@ pub use sensors::{
     Measurement, NoSensors, OrientationReading, OrientationSensor, PressureReading, PressureSensor,
     Sensor, SensorKind, SensorReading, SensorRequest, SensorService, SensorSink,
 };
-pub use settings::{Settings, flush_writes};
+pub use settings::{Settings, flush_writes, keep, kept, write_kept};
 pub use startup::{StartupWait, StartupWaits};
 pub use window_handle::NativeWindow;
 /// Whether this build has the workers (the `worker` feature): with them

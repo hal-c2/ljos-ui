@@ -19,6 +19,7 @@
 
 mod app;
 mod container;
+mod restore;
 mod screen;
 mod system;
 
@@ -203,6 +204,11 @@ pub struct Window {
     pub effective_backdrop: i32,
     #[ljos(notify, readonly)]
     pub active: bool,
+    /// The name the window is kept under between runs: a window that has
+    /// one comes back where it was, as it was shown, and is given back
+    /// what its `saveState()` said (see `restore`).
+    #[ljos(notify)]
+    pub restoration_id: Atom,
     /// The window this one belongs to: the window it was declared in,
     /// unless it is given another or none.
     #[ljos(notify)]
@@ -242,6 +248,7 @@ impl Default for Window {
             backdrop: 0,
             effective_backdrop: 0,
             active: false,
+            restoration_id: Atom::default(),
             transient_parent: None,
             screen: None,
             active_focus_item: None,
@@ -854,6 +861,7 @@ fn init_window(engine: &Engine, win: ObjectId) -> Result<(), EngineError> {
         e.call_at(e.now(), move |e| adopt_loose(e, win, &st));
     }
 
+    let restored = restore::restore(e, win, &st)?;
     watch_showing(e, win, &st)?;
     let (visible, visibility) = e.untrack(|| {
         (
@@ -864,7 +872,7 @@ fn init_window(engine: &Engine, win: ObjectId) -> Result<(), EngineError> {
     if visibility >= WINDOWED {
         present(e, win, Some(visibility.min(FULL_SCREEN)));
     } else if visible {
-        present(e, win, Some(WINDOWED));
+        present(e, win, Some(restored.unwrap_or(WINDOWED)));
     } else {
         // `AutomaticVisibility` on a window nothing shows reads as hidden.
         st.own(|| put(e, win, Window::VISIBILITY.index, Value::Int(HIDDEN)));
