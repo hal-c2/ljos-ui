@@ -475,6 +475,53 @@ Feature: A layer's effects change how it is drawn
       """
     Then the pixel at 50, 50 of the window is within 3 of "#808080"
 
+  Scenario Outline: Easy Levels on one channel maps only that channel
+    # The channel control: 2 red, 3 green, 4 blue, 5 alpha. A quarter goes
+    # to a half on that channel and stays a quarter on the others; at a
+    # quarter's opacity, alpha raised to a half shows twice as much grey.
+    Given the text file "levels-channel.json":
+      """
+      {"v":"5.7.0","fr":10,"ip":0,"op":10,"w":100,"h":100,"layers":[{"ty":4,"ip":0,"op":10,"st":0,"ks":{},
+      "ef":[{"ty":5,"nm":"Levels","mn":"ADBE Easy Levels2","en":1,"ef":[{"ty":0,"v":{"a":0,"k":<channel>}},{"ty":0,"v":{"a":0,"k":0}},{"ty":0,"v":{"a":0,"k":0}},{"ty":0,"v":{"a":0,"k":0.5}},{"ty":0,"v":{"a":0,"k":1}},{"ty":0,"v":{"a":0,"k":0}},{"ty":0,"v":{"a":0,"k":1}},{"ty":0,"v":{"a":0,"k":1}},{"ty":0,"v":{"a":0,"k":1}}]}],
+      "shapes":[{"ty":"gr","it":[{"ty":"rc","p":{"a":0,"k":[50,50]},"s":{"a":0,"k":[40,40]},"r":{"a":0,"k":0}},{"ty":"fl","c":{"a":0,"k":[0.25,0.25,0.25,1]},"o":{"a":0,"k":<opacity>}},{"ty":"tr"}]}]}]}
+      """
+    And the QML:
+      """qml
+      import QtQuick
+      import Qt.labs.lottieqt
+      Item {
+        width: 100; height: 100
+        LottieAnimation { source: "levels-channel.json"; autoPlay: false }
+      }
+      """
+    Then the pixel at 50, 50 of the window is within 3 of "<colour>"
+
+    Examples:
+      | channel | opacity | colour  |
+      | 2       | 100     | #804040 |
+      | 3       | 100     | #408040 |
+      | 4       | 100     | #404080 |
+      | 5       | 25      | #202020 |
+
+  Scenario: Easy Levels on a channel it does not have leaves the layer as it is
+    # As Skottie draws it: channels run from 1 to 5, any other is no curve.
+    Given the text file "levels-no-channel.json":
+      """
+      {"v":"5.7.0","fr":10,"ip":0,"op":10,"w":100,"h":100,"layers":[{"ty":4,"ip":0,"op":10,"st":0,"ks":{},
+      "ef":[{"ty":5,"nm":"Levels","mn":"ADBE Easy Levels2","en":1,"ef":[{"ty":0,"v":{"a":0,"k":6}},{"ty":0,"v":{"a":0,"k":0}},{"ty":0,"v":{"a":0,"k":0}},{"ty":0,"v":{"a":0,"k":0.5}},{"ty":0,"v":{"a":0,"k":1}},{"ty":0,"v":{"a":0,"k":0}},{"ty":0,"v":{"a":0,"k":1}},{"ty":0,"v":{"a":0,"k":1}},{"ty":0,"v":{"a":0,"k":1}}]}],
+      "shapes":[{"ty":"gr","it":[{"ty":"rc","p":{"a":0,"k":[50,50]},"s":{"a":0,"k":[40,40]},"r":{"a":0,"k":0}},{"ty":"fl","c":{"a":0,"k":[0.25,0.25,0.25,1]},"o":{"a":0,"k":100}},{"ty":"tr"}]}]}]}
+      """
+    And the QML:
+      """qml
+      import QtQuick
+      import Qt.labs.lottieqt
+      Item {
+        width: 100; height: 100
+        LottieAnimation { source: "levels-no-channel.json"; autoPlay: false }
+      }
+      """
+    Then the pixel at 50, 50 of the window is within 3 of "#404040"
+
   Scenario: Black & White turns each hue into its own grey
     # Red weighs its reds, 40 %; yellow its yellows, 60 %.
     Given the text file "black-and-white.json":
@@ -606,3 +653,23 @@ Feature: A layer's effects change how it is drawn
       }
       """
     Then the pixel at 50, 50 of the window is within 3 of "#808080"
+
+  Scenario: Hue/Saturation on one channel range leaves the layer as it is
+    # The channel control at 2, the reds: only the master controls (1) are
+    # drawn, as Skottie draws them, so the red is not turned to green.
+    Given the text file "hue-saturation-reds.json":
+      """
+      {"v":"5.7.0","fr":10,"ip":0,"op":10,"w":100,"h":100,"layers":[{"ty":4,"ip":0,"op":10,"st":0,"ks":{},
+      "ef":[{"ty":5,"nm":"Hue/Saturation","mn":"ADBE HUE SATURATION","en":1,"ef":[{"ty":0,"v":{"a":0,"k":2}},{"ty":0,"v":{"a":0,"k":0}},{"ty":0,"v":{"a":0,"k":120}},{"ty":0,"v":{"a":0,"k":0}},{"ty":0,"v":{"a":0,"k":0}},{"ty":0,"v":{"a":0,"k":0}},{"ty":0,"v":{"a":0,"k":0}},{"ty":0,"v":{"a":0,"k":25}},{"ty":0,"v":{"a":0,"k":0}}]}],
+      "shapes":[{"ty":"gr","it":[{"ty":"rc","p":{"a":0,"k":[50,50]},"s":{"a":0,"k":[40,40]},"r":{"a":0,"k":0}},{"ty":"fl","c":{"a":0,"k":[1,0,0,1]},"o":{"a":0,"k":100}},{"ty":"tr"}]}]}]}
+      """
+    And the QML:
+      """qml
+      import QtQuick
+      import Qt.labs.lottieqt
+      Item {
+        width: 100; height: 100
+        LottieAnimation { source: "hue-saturation-reds.json"; autoPlay: false }
+      }
+      """
+    Then the pixel at 50, 50 of the window is "#ff0000"
