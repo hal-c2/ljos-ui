@@ -11,6 +11,7 @@
 //! given it back when a window of that id is made again.
 
 use std::rc::Rc;
+use std::time::Duration;
 
 use ljos_engine::{Engine, EngineError, ObjectId, Value, WriteKind};
 use ljos_platform::{keep, kept, write_kept};
@@ -109,14 +110,20 @@ pub(super) fn restore(
     Ok(shown)
 }
 
+/// How long a window's place and size are to stay as they are before
+/// they are kept. A system that zooms a window animates it through sizes
+/// that are neither the one it leaves nor the screen's, each told as the
+/// window still shown as itself, and says it is maximized only once the
+/// last is drawn (AppKit's zoom does).
+const SETTLE: Duration = Duration::from_millis(400);
+
 /// Keeps the window's place and size while it is shown as itself, and how
 /// it is shown; and what the application says of it when it hides.
 ///
-/// A move or a resize is kept once the event that brought it is over, not
-/// as it comes: a system that maximizes a window may give it the screen's
-/// size before it says the window is maximized, and that size is not the
-/// one the window goes back to. A change of visibility to maximized or
-/// full screen in the meantime drops it.
+/// A move or a resize is kept once the window has stayed where it is for
+/// [`SETTLE`], not as it comes: what a maximize or a return from it passes
+/// through on its way is not where the window goes back to. A change of
+/// visibility to maximized or full screen in the meantime drops it.
 fn watch(
     engine: &Engine,
     win: ObjectId,
@@ -134,15 +141,9 @@ fn watch(
         let st = st.clone();
         engine.watch(win, prop, move |e, _| {
             // Over the screen the window is not where it goes back to.
-            if visibility(e, win) != WINDOWED || st.frame_moved.replace(true) {
-                return;
+            if visibility(e, win) == WINDOWED {
+                settle(e, win, &st, &section);
             }
-            let (section, st) = (section.clone(), st.clone());
-            e.call_at(e.now(), move |e| {
-                if st.frame_moved.take() && e.is_alive(win) && visibility(e, win) == WINDOWED {
-                    keep_frame(e, win, &section);
-                }
-            });
         })?;
     }
     {
@@ -151,10 +152,15 @@ fn watch(
         engine.watch(win, Window::VISIBILITY.index, move |e, v| {
             let v = v.to_number() as i32;
             if [WINDOWED, MAXIMIZED, FULL_SCREEN].contains(&v) {
-                st.frame_moved.set(false);
                 keep(e, &section, VISIBILITY, Value::Int(v));
                 if v == WINDOWED {
-                    keep_frame(e, win, &section);
+                    // Back from the screen: kept where it ends up.
+                    settle(e, win, &st, &section);
+                } else {
+                    st.frame_moved.set(false);
+                    if let Some(id) = st.frame_settle.take() {
+                        e.cancel_call(id);
+                    }
                 }
             }
         })?;
@@ -168,6 +174,22 @@ fn watch(
     Ok(())
 }
 
+/// The window moved: its frame is kept once it has stayed for [`SETTLE`].
+fn settle(engine: &Engine, win: ObjectId, st: &Rc<WinState>, section: &Rc<str>) {
+    st.frame_moved.set(true);
+    if let Some(id) = st.frame_settle.take() {
+        engine.cancel_call(id);
+    }
+    let (section, held) = (section.clone(), st.clone());
+    let id = engine.call_at(engine.now() + SETTLE, move |e| {
+        held.frame_settle.set(None);
+        if e.is_alive(win) {
+            keep_moved(e, win, &held, &section);
+        }
+    });
+    st.frame_settle.set(Some(id));
+}
+
 fn visibility(engine: &Engine, win: ObjectId) -> i32 {
     engine.untrack(|| num(engine, win, Window::VISIBILITY.index)) as i32
 }
@@ -175,6 +197,9 @@ fn visibility(engine: &Engine, win: ObjectId) -> i32 {
 /// A move or resize not kept yet is kept now: the window hides, or the
 /// application ends, before the event that brought it is over.
 fn keep_moved(engine: &Engine, win: ObjectId, st: &WinState, section: &str) {
+    if let Some(id) = st.frame_settle.take() {
+        engine.cancel_call(id);
+    }
     if st.frame_moved.take() {
         keep_frame(engine, win, section);
     }
