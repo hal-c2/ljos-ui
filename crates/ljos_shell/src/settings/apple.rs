@@ -10,7 +10,7 @@
 //! `operatingSystemVersion` (developer.apple.com/documentation);
 //! docs/research/liquid-glass.md §7.
 
-use ljos_a11y::{Accent, Contrast, HostPrefs, SystemColor};
+use ljos_a11y::{Accent, Contrast, HostPrefs, SidebarSize, SystemColor};
 use ljos_platform::Post;
 
 /// `NSWorkspace`'s accessibility display options.
@@ -40,6 +40,10 @@ pub(crate) trait Source {
     /// slider of Appearance settings stands, `None` while the user has not
     /// moved it.
     fn glass_tint(&self) -> Option<f64>;
+    /// The global defaults key `NSTableViewDefaultSizeMode`: the sidebar
+    /// icon size of Appearance settings, `None` while the user has not
+    /// picked one.
+    fn sidebar_size_mode(&self) -> Option<isize>;
 }
 
 /// Everything the system says, as one report. A pure function of `source`.
@@ -77,6 +81,14 @@ pub(crate) fn read(source: &impl Source) -> HostPrefs {
         // A slider never moved stands at Clear, the system's default.
         glass_tint: Some(source.glass_tint().unwrap_or(0.0)),
         accent,
+        // Never picked, or a number AppKit gives no size, is the system's
+        // default, medium.
+        sidebar_size: Some(
+            source
+                .sidebar_size_mode()
+                .and_then(SidebarSize::of_size_mode)
+                .unwrap_or_default(),
+        ),
         ..HostPrefs::default()
     }
 }
@@ -112,6 +124,7 @@ mod tests {
         dark: Option<[f64; 3]>,
         tint: Option<f64>,
         picked: Option<isize>,
+        sidebar: Option<isize>,
         reads: Cell<u32>,
     }
 
@@ -132,6 +145,9 @@ mod tests {
         fn accent_picked(&self) -> Option<isize> {
             self.picked
         }
+        fn sidebar_size_mode(&self) -> Option<isize> {
+            self.sidebar
+        }
     }
 
     fn rgb(r: u8, g: u8, b: u8) -> SystemColor {
@@ -149,6 +165,23 @@ mod tests {
         assert_eq!(said.liquid_glass, Some(false));
         assert_eq!(said.glass_tint, Some(0.0));
         assert_eq!(said.accent, None);
+        assert_eq!(said.sidebar_size, Some(SidebarSize::Medium));
+    }
+
+    #[test]
+    fn the_sidebar_icon_size_is_appkits_default_row_size() {
+        let size = |sidebar| {
+            read(&Fake {
+                sidebar,
+                ..Fake::default()
+            })
+            .sidebar_size
+        };
+        assert_eq!(size(Some(1)), Some(SidebarSize::Small));
+        assert_eq!(size(Some(2)), Some(SidebarSize::Medium));
+        assert_eq!(size(Some(3)), Some(SidebarSize::Large));
+        // 0 is AppKit's "custom": no size of its own.
+        assert_eq!(size(Some(0)), Some(SidebarSize::Medium));
     }
 
     #[test]

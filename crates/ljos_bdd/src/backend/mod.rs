@@ -219,6 +219,8 @@ pub enum SystemSetting {
     GlassTint(f64),
     /// The accent colour the user picked, or none.
     Accent(Option<ljos_a11y::Accent>),
+    /// How large the user wants a sidebar's rows and icons.
+    SidebarSize(ljos_a11y::SidebarSize),
     /// How far, in pixels, a pointer goes before a press is a drag: what a
     /// platform such as Android says its touch slop is.
     DragDistance(i32),

@@ -222,7 +222,7 @@ pub use system_prefs::{
     liquid_glass, press_and_hold_interval, reduced_motion, reduced_transparency,
     report_system_prefs, restore_system_prefs, screen_reader_active, screen_reader_told,
     set_screen_reader_from_platform, set_start_drag_distance, set_system_prefs, show_borders,
-    start_drag_distance, style_hints, system_prefs, update_system_prefs,
+    sidebar_size, start_drag_distance, style_hints, system_prefs, update_system_prefs,
 };
 pub use text::{
     DEFAULT_PIXEL_SIZE, SharedTextEngine, Text, TextInputs, fixed_font_family, font_families,
