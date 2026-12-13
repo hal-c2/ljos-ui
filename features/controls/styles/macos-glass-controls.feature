@@ -874,7 +874,8 @@ Feature: The macOS controls' Liquid Glass measures
       Then the property "visible" of "itemPlate" is false
       When the user moves the pointer to 34, 32
       Then the property "visible" of "itemPlate" is true
-      And the property "radius" of "itemPlate" is 12
+      And the property "height" of "itemPlate" is 19
+      And the property "radius" of "itemPlate" is 9.5
 
     Scenario: Icon items 2 points apart are one glass across their gaps
       # The issue's row (hal-c2/ljos-ui#1314): three icon items in a row 2

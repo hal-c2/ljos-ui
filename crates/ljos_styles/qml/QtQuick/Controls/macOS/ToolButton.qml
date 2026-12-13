@@ -83,12 +83,19 @@ T.ToolButton {
 
             // On the glass it shares, an icon item shows the pointer and a
             // press on a plate of its own, as macOS 26's toolbar items do.
+            // Measured on macOS 27 (a title bar's NSToolbar group, 36 high):
+            // the pressed plate is a capsule 4 in from the glass's top and
+            // bottom and 2.5 from the item's sides, the label's colour at
+            // 10 % in light and dark, quaternaryLabel. Here the insets are
+            // scaled to the 24-high item and kept on device pixels at 2x.
             Rectangle {
                 objectName: "itemPlate"
-                width: parent.width
-                height: parent.height
+                x: 1.5
+                y: 2.5
+                width: parent.width - 3
+                height: parent.height - 5
                 radius: height / 2
-                color: control.down ? control.look.tertiaryLabel : control.look.quaternaryLabel
+                color: control.look.quaternaryLabel
                 visible: control.look.glass && !control.ownGlass && control.enabled
                          && (control.hovered || control.checked || control.down)
             }
