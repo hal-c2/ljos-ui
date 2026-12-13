@@ -49,17 +49,29 @@ pub struct Composition {
     pub text: crate::glyphs::Glyphs,
 }
 
-/// A picture an image layer shows. One the file carries is decoded as the
-/// file is read; one it names (`file`) arrives later, when its host has
-/// loaded it, and until then the layer draws nothing.
-#[derive(Debug, Default)]
+/// A picture an image layer shows, read and decoded after the file is: the
+/// layer draws nothing until it is. Reading the file never decodes a
+/// picture, so a small file carrying a large one stalls no thread that
+/// reads it; the host decodes it off the UI thread
+/// ([`Composition::decode_carried`] for work already off it).
+#[derive(Debug)]
 pub struct Picture {
     /// The size the layer gives it, which the pixels are stretched to.
     pub width: f64,
     pub height: f64,
     pub image: OnceLock<ImageHandle>,
-    /// Where a picture the file does not carry is, relative to the file.
-    pub file: Option<String>,
+    pub source: PictureSource,
+}
+
+/// Where a picture's pixels come from.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum PictureSource {
+    /// Carried in the file as a `data:` URL: the image file's bytes, still
+    /// encoded.
+    Carried(Arc<[u8]>),
+    /// A file beside the animation, as [`crate::asset::contained`] names
+    /// it: a path below the animation's folder.
+    Beside(String),
 }
 
 /// A named frame.
@@ -432,6 +444,30 @@ impl Shape {
     }
 }
 
+impl Composition {
+    /// Decodes, here and now, the pictures the file carries: for work
+    /// already off the UI thread (a tool drawing frames, a parser on the
+    /// compute pool). The item never calls it on the UI thread; it decodes
+    /// each on the compute pool instead. One that does not decode stays
+    /// empty, and says why.
+    pub fn decode_carried(&self) -> Vec<String> {
+        let mut failed = Vec::new();
+        for picture in self.images.values() {
+            if let PictureSource::Carried(bytes) = &picture.source
+                && picture.image.get().is_none()
+            {
+                match ljos::item::decode_image(bytes) {
+                    Ok(image) => {
+                        let _ = picture.image.set(image);
+                    }
+                    Err(e) => failed.push(format!("an image asset is not drawn: {e}")),
+                }
+            }
+        }
+        failed
+    }
+}
+
 /// Reads `bytes` as a Lottie animation.
 pub fn parse(bytes: &[u8]) -> Result<Composition, LoadError> {
     let root: Value = serde_json::from_slice(bytes).map_err(|e| LoadError::Json(e.to_string()))?;
@@ -498,31 +534,38 @@ pub fn parse(bytes: &[u8]) -> Result<Composition, LoadError> {
     })
 }
 
-/// An image asset: a `data:` URL in `p` is decoded here, as a picture the
-/// file carries is part of reading it; any other `p` is a file in the
-/// folder `u` names.
+/// An image asset: a `data:` URL in `p` is the picture's bytes, kept
+/// encoded; any other `p` is a file in the folder `u` names, which must be
+/// at or below the animation's own ([`crate::asset`]). One that is neither
+/// is not drawn, and says why.
 fn picture(o: &Map<String, Value>, warnings: &mut Vec<String>) -> Option<Picture> {
     let path = o.get("p")?.as_str()?;
-    let picture = Picture {
+    let source = if path
+        .get(..5)
+        .is_some_and(|s| s.eq_ignore_ascii_case("data:"))
+    {
+        match ljos::item::data_url_bytes(path) {
+            Ok(bytes) => PictureSource::Carried(Arc::from(bytes)),
+            Err(e) => {
+                warnings.push(format!("an image asset is not drawn: {e}"));
+                return None;
+            }
+        }
+    } else {
+        let folder = o.get("u").and_then(Value::as_str).unwrap_or_default();
+        match crate::asset::contained(folder, path) {
+            Ok(name) => PictureSource::Beside(name),
+            Err(e) => {
+                warnings.push(format!("an image asset is not drawn: {e}"));
+                return None;
+            }
+        }
+    };
+    Some(Picture {
         width: f(o, "w", 0.0),
         height: f(o, "h", 0.0),
-        ..Picture::default()
-    };
-    if path.starts_with("data:") {
-        let decoded = ljos::item::data_url_bytes(path)
-            .and_then(|bytes| ljos::item::decode_image(&Arc::from(bytes)));
-        match decoded {
-            Ok(image) => {
-                let _ = picture.image.set(image);
-            }
-            Err(e) => warnings.push(format!("an image asset is not drawn: {e}")),
-        }
-        return Some(picture);
-    }
-    let folder = o.get("u").and_then(Value::as_str).unwrap_or_default();
-    Some(Picture {
-        file: Some(format!("{folder}{path}")),
-        ..picture
+        image: OnceLock::new(),
+        source,
     })
 }
 
@@ -1000,6 +1043,49 @@ fn bez(v: &Value, closed: Option<bool>) -> Option<Bez> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn reading_a_file_decodes_no_picture_it_carries() {
+        // A picture of any size the file carries is kept as its encoded
+        // bytes: whoever reads the file, on whichever thread, decodes none.
+        let png = "iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAYAAABytg0kAAAAEElEQVR42mNgYPj/H4KhDAA/0gf5XBPgQgAAAABJRU5ErkJggg==";
+        let json = format!(
+            r#"{{"fr":10,"ip":0,"op":10,"w":100,"h":100,
+            "assets":[{{"id":"pic","w":40,"h":40,"e":1,"u":"","p":"data:image/png;base64,{png}"}}],
+            "layers":[{{"ty":2,"refId":"pic","ip":0,"op":10,"st":0,"ks":{{}}}}]}}"#
+        );
+        let c = parse(json.as_bytes()).unwrap();
+        let picture = &c.images["pic"];
+        assert!(picture.image.get().is_none());
+        let PictureSource::Carried(bytes) = &picture.source else {
+            panic!("{:?}", picture.source)
+        };
+        assert!(bytes.starts_with(b"\x89PNG"), "{:?}", &bytes[..8]);
+        // Decoded where the caller says, it is there.
+        assert!(c.decode_carried().is_empty());
+        assert_eq!(
+            picture.image.get().map(|i| (i.width(), i.height())),
+            Some((2, 2))
+        );
+    }
+
+    #[test]
+    fn a_picture_named_outside_the_file_s_folder_is_not_kept_and_warns() {
+        let json = br#"{"fr":10,"ip":0,"op":10,"w":100,"h":100,
+            "assets":[{"id":"out","w":40,"h":40,"u":"../","p":"secret.png"},
+                      {"id":"in","w":40,"h":40,"u":"images/","p":"a.png"}],
+            "layers":[]}"#;
+        let c = parse(json).unwrap();
+        assert!(!c.images.contains_key("out"));
+        assert_eq!(
+            c.images["in"].source,
+            PictureSource::Beside("images/a.png".to_owned())
+        );
+        assert_eq!(
+            c.warnings,
+            ["an image asset is not drawn: \"../secret.png\" is outside the animation's folder"]
+        );
+    }
 
     #[test]
     fn not_json_is_a_parse_error() {

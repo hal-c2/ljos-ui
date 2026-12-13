@@ -808,8 +808,9 @@ Caret and selection geometry come from Parley's `Cursor`/`Selection`. Parley's `
 
 DECISION: a hold keyframe holds, as the format says. Qt 6.11.2 does not hold it, so that scenario is `@qt-diverges`. A layer's out point is exclusive, and the composition's last frame is drawn just before `op`. `quality` is kept but changes nothing. Strokes and radial gradients under a non-uniform scale use the mean scale. DECISION: every shape of a layer is built and cut by its modifiers before any style paints, as the format says modifiers apply to the shapes before them in their scope and its groups; Qt 6.11.2 cuts each shape on its own when a trim runs them as one path, so that scenario is `@qt-diverges` (`features/lottie/lottie-trim.feature`). DECISION: only direction 3 reverses a shape; the 2 After Effects writes for its default lies outside the 1.0.1 schema and draws as 1 in its pictures (`features/lottie/lottie-direction.feature`).
 
+An image layer's picture is decoded off the UI thread, whatever the file's size: one the file carries (`data:`) on the compute pool, one it names through the image store, and the layer draws it once it arrives. DECISION: a picture the file names is read only at or below the file's own folder (on a remote file's origin, below its path), with no opt-in to read elsewhere: a name that climbs out, is absolute or is a URL of its own is refused, its layer draws nothing and the file's warnings name it (`ljos_lottie::asset`). Exporters write pictures beside the file, so those keep working.
+
 **Not built yet:**
-- image layers;
 - colour glyph faces and font variation axes in text layers (letters are drawn from their outlines);
 - expressions;
 - twist (an info in the log says it is not drawn);
