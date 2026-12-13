@@ -109,11 +109,13 @@ T.ToolButton {
             // DECISION: with Liquid Glass on, a toolbar item is always on
             // glass (docs/research/liquid-glass.md §6): icon items share
             // their toolbar's, an item with text has its own, as does a
-            // highlighted (prominent) one, tinted with the accent.
+            // highlighted (prominent) one, tinted with the accent. An icon
+            // item's glass is a capsule, so the run it joins is one.
             Bezel {
                 anchors.fill: parent
                 look: MacOSTheme
                 radius: MacOSTheme.metrics.buttonRadius
+                capsule: !control.ownGlass
                 down: control.down
                 borderless: !MacOSTheme.glass
                 filled: MacOSTheme.glass && control.highlighted
@@ -123,6 +125,16 @@ T.ToolButton {
                 pressY: control.pressY
                 hovered: control.hovered
                 focusShown: control.visualFocus
+            }
+            // On the glass it shares, an icon item shows the pointer and a
+            // press on a plate of its own, as macOS 26's toolbar items do.
+            Rectangle {
+                objectName: "itemPlate"
+                anchors.fill: parent
+                radius: height / 2
+                color: control.down ? MacOSTheme.tertiaryLabel : MacOSTheme.quaternaryLabel
+                visible: MacOSTheme.glass && !control.ownGlass
+                         && (control.hovered || control.checked || control.down)
             }
         }
     }

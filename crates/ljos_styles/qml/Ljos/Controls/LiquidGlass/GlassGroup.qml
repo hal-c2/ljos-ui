@@ -10,10 +10,16 @@
 // A toolbar's content sits in one: its icon buttons join into one glass,
 // a fixed space wider than the spacing parts them, and a text or
 // prominent button keeps its own (Glass.own, or a material of its own).
+//
+// DECISION: the buttons of a run are one shape around them (`union`), not
+// shapes flowed together: macOS 26 draws a toolbar group as one capsule,
+// and flowing capsules a few points apart pinches between each pair. The
+// runs a fixed space parts still lean together as the container's do.
 import QtQuick
 import QtQuick.Effects
 import Ljos.Controls.LiquidGlass
 
 BackdropGroup {
     spacing: LiquidGlass.groupSpacing
+    union: true
 }
