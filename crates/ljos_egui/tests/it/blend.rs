@@ -88,7 +88,7 @@ fn draw(state: &egui_wgpu::RenderState, primitives: &[ClippedPrimitive]) -> Vec<
     // The white texel egui's meshes sample.
     {
         let ctx = egui::Context::default();
-        let out = ctx.run(egui::RawInput::default(), |_| {});
+        let out = ctx.run_ui(egui::RawInput::default(), |_| {});
         let mut renderer = state.renderer.write();
         for (id, delta) in &out.textures_delta.set {
             renderer.update_texture(device, queue, *id, delta);
@@ -172,7 +172,7 @@ fn draw(state: &egui_wgpu::RenderState, primitives: &[ClippedPrimitive]) -> Vec<
         })
         .expect("the device finishes");
     rx.recv().expect("mapped").expect("mapped");
-    let mapped = slice.get_mapped_range();
+    let mapped = slice.get_mapped_range().expect("mapped");
     let bgra = matches!(
         format,
         wgpu::TextureFormat::Bgra8Unorm | wgpu::TextureFormat::Bgra8UnormSrgb
