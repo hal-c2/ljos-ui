@@ -4188,6 +4188,7 @@ module Ljos.Layout
 		signal populateChanged
 		signal addChanged
 		signal moveChanged
+		method forceLayout
 
 module Ljos.LocalStorage
 	LocalStorage QtQuick.LocalStorage.LocalStorage
