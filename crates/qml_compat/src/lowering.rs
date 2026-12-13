@@ -580,8 +580,7 @@ impl Lowering {
         }
         // The file's own reason where a group's says the same at the same
         // place.
-        every.sort_by_key(|kept| kept.at);
-        every.dedup_by(|later, earlier| later.at == earlier.at && later.cause == earlier.cause);
+        crate::ordered(&mut every);
         every
     }
 

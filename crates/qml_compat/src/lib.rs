@@ -497,10 +497,17 @@ pub fn reasons(source: &str, stem: Option<&str>, locals: &dyn Locals) -> Vec<Kep
     every
 }
 
-/// The reasons in the order they stand, each once.
-fn ordered(every: &mut Vec<Kept>) {
+/// The reasons in the order they stand, each once: two of a place that
+/// say the same are one, whatever stands between them.
+pub(crate) fn ordered(every: &mut Vec<Kept>) {
     every.sort_by_key(|kept| kept.at);
-    every.dedup();
+    let mut once: Vec<Kept> = Vec::with_capacity(every.len());
+    for kept in every.drain(..) {
+        if !once.contains(&kept) {
+            once.push(kept);
+        }
+    }
+    *every = once;
 }
 
 /// [`lower_file`] of a file parsed already, so that what else is read of
