@@ -138,6 +138,32 @@ fn a_file_that_imports_a_script_is_refused_and_names_the_script() {
     assert_eq!(h.engine.object_count(), 0);
 }
 
+/// An object literal is a record either way; a binding reads its fields,
+/// nested ones too, with no JS engine to ask.
+const RECORD: &str = r#"
+import QtQuick
+
+Item {
+    property var data: ({a: 3, b: {c: 4}, a: 5})
+    property int top: data.a
+    property int nested: data.b.c
+    property var missing: data.zz
+    property int indexed: data["b"]["c"] + 1
+}
+"#;
+
+#[test]
+fn a_binding_reads_the_fields_of_an_object_literal() {
+    let h = support::engine();
+    let root = h.load(RECORD);
+    // The last of two fields of one name is the one an object keeps.
+    assert_eq!(h.num(root, "top"), 5.0);
+    assert_eq!(h.num(root, "nested"), 4.0);
+    assert_eq!(h.get(root, "missing"), Value::Undefined);
+    assert_eq!(h.num(root, "indexed"), 5.0);
+    assert!(h.warnings().is_empty(), "{:?}", h.warnings());
+}
+
 /// What a file that is refused stood in for is not on record, and its
 /// warning is still said for the first file that loads with it.
 #[cfg(not(feature = "js"))]
