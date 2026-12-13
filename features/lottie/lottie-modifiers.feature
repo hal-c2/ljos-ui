@@ -333,6 +333,36 @@ Feature: Modifiers reshape the shapes before them
       And the pixel at 50, 50 of the window is "#000000"
       And the pixel at 70, 70 of the window is "#ffffff"
 
+    # Every outline stays whole: the fill fills both squares and where they
+    # overlap, and the red stroke over it runs along each square's edge,
+    # inside the other square too.
+    Scenario: Merge paths in its plain mode keeps every outline
+      Given the text file "merge-plain.json":
+        """
+        {"v":"5.7.0","fr":10,"ip":0,"op":10,"w":100,"h":100,"layers":[{"ty":4,"ip":0,"op":10,"st":0,"ks":{},"shapes":[
+        {"ty":"rc","d":1,"p":{"a":0,"k":[40,40]},"s":{"a":0,"k":[40,40]},"r":{"a":0,"k":0}},
+        {"ty":"rc","d":1,"p":{"a":0,"k":[60,60]},"s":{"a":0,"k":[40,40]},"r":{"a":0,"k":0}},
+        {"ty":"mm","mm":1},
+        {"ty":"st","c":{"a":0,"k":[1,0,0,1]},"o":{"a":0,"k":100},"w":{"a":0,"k":4},"lc":1,"lj":1},
+        {"ty":"fl","c":{"a":0,"k":[1,1,1,1]},"o":{"a":0,"k":100},"r":1}
+        ]}]}
+        """
+      And the QML:
+        """qml
+        import QtQuick
+        import Qt.labs.lottieqt
+        Item {
+          width: 100; height: 100
+          LottieAnimation { source: "merge-plain.json"; autoPlay: false }
+        }
+        """
+      Then the pixel at 30, 30 of the window is "#ffffff"
+      And the pixel at 70, 70 of the window is "#ffffff"
+      And the pixel at 50, 50 of the window is "#ffffff"
+      And the pixel at 60, 50 of the window is "#ff0000"
+      And the pixel at 50, 60 of the window is "#ff0000"
+      And the pixel at 30, 70 of the window is "#000000"
+
     # Where each square's edge runs inside the other, the outline does not.
     Scenario: Merge paths adds the shapes into one outline a stroke follows
       Given the text file "merge-add.json":
@@ -495,6 +525,128 @@ Feature: Modifiers reshape the shapes before them
         }
         """
       Then the pixel at 15, 50 of the window is "#000000"
+
+    # Qt drops the fraction and draws one copy.
+    @qt-diverges
+    Scenario: A repeater draws a fraction of a copy as a whole one
+      Given the text file "repeater-fraction.json":
+        """
+        {"v":"5.7.0","fr":10,"ip":0,"op":10,"w":100,"h":100,"layers":[{"ty":4,"ip":0,"op":10,"st":0,"ks":{},"shapes":[
+        {"ty":"rc","d":1,"p":{"a":0,"k":[15,50]},"s":{"a":0,"k":[10,10]},"r":{"a":0,"k":0}},
+        {"ty":"fl","c":{"a":0,"k":[1,1,1,1]},"o":{"a":0,"k":100},"r":1},
+        {"ty":"rp","c":{"a":0,"k":1.2},"o":{"a":0,"k":0},"m":1,"tr":{"ty":"tr","p":{"a":0,"k":[30,0]},"a":{"a":0,"k":[0,0]},"s":{"a":0,"k":[100,100]},"r":{"a":0,"k":0},"so":{"a":0,"k":100},"eo":{"a":0,"k":100}}}
+        ]}]}
+        """
+      And the QML:
+        """qml
+        import QtQuick
+        import Qt.labs.lottieqt
+        Item {
+          width: 100; height: 100
+          LottieAnimation { source: "repeater-fraction.json"; autoPlay: false }
+        }
+        """
+      Then the pixel at 15, 50 of the window is "#ffffff"
+      And the pixel at 45, 50 of the window is "#ffffff"
+      And the pixel at 75, 50 of the window is "#000000"
+
+    # The square is 40 wide, centred at 20, 50, and each step quarters it
+    # about its middle and moves it 30 right. Half a step moves it 15 and
+    # scales it by 1 + (0.25 - 1) / 2: 25 wide, centred at 35. The second
+    # copy is a step further on, a quarter of that. Qt fills 49, 50, past
+    # the first copy's right edge.
+    @qt-diverges
+    Scenario: A repeater's fractional offset moves its copies part of a step on
+      Given the text file "repeater-offset-fraction.json":
+        """
+        {"v":"5.7.0","fr":10,"ip":0,"op":10,"w":100,"h":100,"layers":[{"ty":4,"ip":0,"op":10,"st":0,"ks":{},"shapes":[
+        {"ty":"rc","d":1,"p":{"a":0,"k":[20,50]},"s":{"a":0,"k":[40,40]},"r":{"a":0,"k":0}},
+        {"ty":"fl","c":{"a":0,"k":[1,1,1,1]},"o":{"a":0,"k":100},"r":1},
+        {"ty":"rp","c":{"a":0,"k":2},"o":{"a":0,"k":0.5},"m":1,"tr":{"ty":"tr","p":{"a":0,"k":[30,0]},"a":{"a":0,"k":[20,50]},"s":{"a":0,"k":[25,25]},"r":{"a":0,"k":0},"so":{"a":0,"k":100},"eo":{"a":0,"k":100}}}
+        ]}]}
+        """
+      And the QML:
+        """qml
+        import QtQuick
+        import Qt.labs.lottieqt
+        Item {
+          width: 100; height: 100
+          LottieAnimation { source: "repeater-offset-fraction.json"; autoPlay: false }
+        }
+        """
+      Then the pixel at 35, 50 of the window is "#ffffff"
+      And the pixel at 46, 50 of the window is "#ffffff"
+      And the pixel at 49, 50 of the window is "#000000"
+      And the pixel at 59, 50 of the window is "#000000"
+      And the pixel at 63, 50 of the window is "#ffffff"
+      And the pixel at 70, 50 of the window is "#000000"
+
+    # The square is 24 wide, centred at 50, 50, and each step doubles it
+    # about its middle and moves it 30 right. An offset of -1.5 takes a
+    # step and a half back: half the size, then 1 / (1 + (2 - 1) / 2) of
+    # that, 8 wide at 5. Each copy after it is a whole step on: 16 wide at
+    # 35, then 32 wide at 65. Qt leaves 12, 50, inside the first copy,
+    # unfilled.
+    @qt-diverges
+    Scenario: A repeater's negative offset starts the copies back, smaller
+      Given the text file "repeater-offset-back.json":
+        """
+        {"v":"5.7.0","fr":10,"ip":0,"op":10,"w":100,"h":100,"layers":[{"ty":4,"ip":0,"op":10,"st":0,"ks":{},"shapes":[
+        {"ty":"rc","d":1,"p":{"a":0,"k":[50,50]},"s":{"a":0,"k":[24,24]},"r":{"a":0,"k":0}},
+        {"ty":"fl","c":{"a":0,"k":[1,1,1,1]},"o":{"a":0,"k":100},"r":1},
+        {"ty":"rp","c":{"a":0,"k":3},"o":{"a":0,"k":-1.5},"m":1,"tr":{"ty":"tr","p":{"a":0,"k":[30,0]},"a":{"a":0,"k":[50,50]},"s":{"a":0,"k":[200,200]},"r":{"a":0,"k":0},"so":{"a":0,"k":100},"eo":{"a":0,"k":100}}}
+        ]}]}
+        """
+      And the QML:
+        """qml
+        import QtQuick
+        import Qt.labs.lottieqt
+        Item {
+          width: 100; height: 100
+          LottieAnimation { source: "repeater-offset-back.json"; autoPlay: false }
+        }
+        """
+      Then the pixel at 5, 50 of the window is "#ffffff"
+      And the pixel at 12, 50 of the window is "#000000"
+      And the pixel at 35, 50 of the window is "#ffffff"
+      And the pixel at 45, 50 of the window is "#000000"
+      And the pixel at 50, 50 of the window is "#ffffff"
+      And the pixel at 80, 50 of the window is "#ffffff"
+      And the pixel at 82, 50 of the window is "#000000"
+      And the pixel at 65, 64 of the window is "#ffffff"
+      And the pixel at 65, 67 of the window is "#000000"
+
+    # The square is 10 wide, centred at 15, 30. The first repeater draws it
+    # again 30 right, the fill fills both, and the second repeater draws
+    # all of that again 40 down. Qt fills only the first square and repeats
+    # that, as Skia does.
+    @qt-diverges
+    Scenario: A fill between two repeaters fills every copy of the first in each copy of the second
+      Given the text file "repeater-stacked.json":
+        """
+        {"v":"5.7.0","fr":10,"ip":0,"op":10,"w":100,"h":100,"layers":[{"ty":4,"ip":0,"op":10,"st":0,"ks":{},"shapes":[
+        {"ty":"rc","d":1,"p":{"a":0,"k":[15,30]},"s":{"a":0,"k":[10,10]},"r":{"a":0,"k":0}},
+        {"ty":"rp","c":{"a":0,"k":2},"o":{"a":0,"k":0},"m":1,"tr":{"ty":"tr","p":{"a":0,"k":[30,0]},"a":{"a":0,"k":[0,0]},"s":{"a":0,"k":[100,100]},"r":{"a":0,"k":0},"so":{"a":0,"k":100},"eo":{"a":0,"k":100}}},
+        {"ty":"fl","c":{"a":0,"k":[1,1,1,1]},"o":{"a":0,"k":100},"r":1},
+        {"ty":"rp","c":{"a":0,"k":2},"o":{"a":0,"k":0},"m":1,"tr":{"ty":"tr","p":{"a":0,"k":[0,40]},"a":{"a":0,"k":[0,0]},"s":{"a":0,"k":[100,100]},"r":{"a":0,"k":0},"so":{"a":0,"k":100},"eo":{"a":0,"k":100}}}
+        ]}]}
+        """
+      And the QML:
+        """qml
+        import QtQuick
+        import Qt.labs.lottieqt
+        Item {
+          width: 100; height: 100
+          LottieAnimation { source: "repeater-stacked.json"; autoPlay: false }
+        }
+        """
+      Then the pixel at 15, 30 of the window is "#ffffff"
+      And the pixel at 45, 30 of the window is "#ffffff"
+      And the pixel at 15, 70 of the window is "#ffffff"
+      And the pixel at 45, 70 of the window is "#ffffff"
+      And the pixel at 30, 30 of the window is "#000000"
+      And the pixel at 75, 30 of the window is "#000000"
+      And the pixel at 15, 50 of the window is "#000000"
 
     # The first copy has the start opacity and the last the end one, as the
     # format describes them; Qt fades them the other way round.
