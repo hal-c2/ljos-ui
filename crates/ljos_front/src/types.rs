@@ -833,6 +833,26 @@ impl<'p, O: TypeOracle> Types<'p, O> {
         Lookup::Undecided
     }
 
+    /// The properties the components in the chain of `kind` declare,
+    /// nearest first: none of the builtin type's it ends in. What a name
+    /// written wrong may have meant, besides that type's.
+    pub fn component_properties(&self, kind: &Kind<O::Type>) -> Vec<&'p str> {
+        let mut names = Vec::new();
+        let mut kind = kind.clone();
+        for _ in 0..DEPTH {
+            let Kind::Component(key) = kind else { break };
+            let Some(shape) = self.project.shape(&key) else {
+                break;
+            };
+            names.extend(shape.properties.keys().map(String::as_str));
+            let Some(root) = self.root(&key, shape) else {
+                break;
+            };
+            kind = root;
+        }
+        names
+    }
+
     /// The name of the component in the chain of `kind` that declares the
     /// property `name`, by its file's or inline name; `None` where none does
     /// and the property is the builtin type's the chain ends in. What a
