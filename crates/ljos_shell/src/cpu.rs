@@ -280,7 +280,16 @@ fn has_shader(snapshot: &FrameSnapshot) -> bool {
         .items
         .iter()
         .filter_map(|i| i.list.as_ref())
-        .any(|l| l.ops().iter().any(|op| matches!(op, DrawOp::Shader { .. })))
+        .any(|l| shades(l.ops()))
+}
+
+/// Whether `ops`, or a blend group among them, hold a `Shader`.
+fn shades(ops: &[DrawOp]) -> bool {
+    ops.iter().any(|op| match op {
+        DrawOp::Shader { .. } => true,
+        DrawOp::Blend { ops, .. } => shades(ops),
+        _ => false,
+    })
 }
 
 fn to_rect(r: &PixelRect) -> Option<softbuffer::Rect> {
