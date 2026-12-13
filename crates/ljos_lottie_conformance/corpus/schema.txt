@@ -1,5 +1,133 @@
 avatars/hal-c2-dance.json valid
 avatars/hal-c2-genie.json valid
+dotlottie/audio_formats/a/audio_formats.json invalid /assets/4: 'layers' is a required property
+dotlottie/elapsed_time/a/counter.json valid
+dotlottie/emojis/animations/anger.json valid
+dotlottie/emojis/animations/astonished.json valid
+dotlottie/emojis/animations/blush.json valid
+dotlottie/emojis/animations/clowns.json valid
+dotlottie/emojis/animations/confounded.json valid
+dotlottie/emojis/animations/confused.json valid
+dotlottie/emojis/animations/cool.json valid
+dotlottie/emojis/animations/cowboy.json valid
+dotlottie/emojis/animations/crying.json valid
+dotlottie/emojis/animations/devil.json valid
+dotlottie/emojis/animations/disappointed.json valid
+dotlottie/emojis/animations/disguised.json valid
+dotlottie/emojis/animations/drooling.json valid
+dotlottie/emojis/animations/exhaling.json valid
+dotlottie/emojis/animations/exploding.json valid
+dotlottie/emojis/animations/expressionless.json valid
+dotlottie/emojis/animations/face-hand.json valid
+dotlottie/emojis/animations/face-in-clouds.json valid
+dotlottie/emojis/animations/fearful.json valid
+dotlottie/emojis/animations/flushed.json valid
+dotlottie/emojis/animations/frustrated.json valid
+dotlottie/emojis/animations/glasses.json valid
+dotlottie/emojis/animations/grimacing.json valid
+dotlottie/emojis/animations/grinning.json valid
+dotlottie/emojis/animations/head-bandage.json valid
+dotlottie/emojis/animations/heart-glasses.json valid
+dotlottie/emojis/animations/heart-smiling.json valid
+dotlottie/emojis/animations/hot-face.json valid
+dotlottie/emojis/animations/jealous.json valid
+dotlottie/emojis/animations/kiss.json valid
+dotlottie/emojis/animations/laughing.json valid
+dotlottie/emojis/animations/laying-face.json valid
+dotlottie/emojis/animations/melting.json valid
+dotlottie/emojis/animations/monocle.json valid
+dotlottie/emojis/animations/moustache-kissing.json valid
+dotlottie/emojis/animations/nauseated.json valid
+dotlottie/emojis/animations/nerd-face.json valid
+dotlottie/emojis/animations/party.json valid
+dotlottie/emojis/animations/peeking.json valid
+dotlottie/emojis/animations/pensive.json valid
+dotlottie/emojis/animations/pleading.json valid
+dotlottie/emojis/animations/relaxed.json valid
+dotlottie/emojis/animations/rolling-eyes.json valid
+dotlottie/emojis/animations/showing.json valid
+dotlottie/emojis/animations/shushing.json valid
+dotlottie/emojis/animations/sick-face.json valid
+dotlottie/emojis/animations/sleeping.json valid
+dotlottie/emojis/animations/sleepy.json valid
+dotlottie/emojis/animations/slightly.json valid
+dotlottie/emojis/animations/smiling-tear.json valid
+dotlottie/emojis/animations/smirk.json valid
+dotlottie/emojis/animations/sneezy.json valid
+dotlottie/emojis/animations/star-eyes.json valid
+dotlottie/emojis/animations/stupid.json valid
+dotlottie/emojis/animations/tears-of-joy.json valid
+dotlottie/emojis/animations/thinking.json valid
+dotlottie/emojis/animations/thumb-up.json valid
+dotlottie/emojis/animations/triumphs.json valid
+dotlottie/emojis/animations/wink.json valid
+dotlottie/emojis/animations/woozy.json valid
+dotlottie/emojis/animations/yawning.json valid
+dotlottie/emojis/animations/yummy.json valid
+dotlottie/happy_birthday_audio/a/Main_Scene.json invalid /assets/7: 'layers' is a required property
+dotlottie/image/animations/f1a48d1d-b6e6-404e-9a0c-687e35d0f2fe.json valid
+dotlottie/lottie/bezier_path.json valid
+dotlottie/lottie/bouncy_ball.json valid
+dotlottie/lottie/gif_embedded.json valid
+dotlottie/lottie/gradient.json valid
+dotlottie/lottie/happy_birthday_audio.json invalid /assets/7: 'layers' is a required property
+dotlottie/lottie/image.json valid
+dotlottie/lottie/test.json valid
+dotlottie/lottie/text.json valid
+dotlottie/lottie/toggle.json valid
+dotlottie/multi_anim_theme/a/circle.json valid
+dotlottie/multi_anim_theme/a/rect.json valid
+dotlottie/multi_themes/a/Main_Scene.json valid
+dotlottie/pigeon/a/pigeon.json valid
+dotlottie/set_random/a/random_timer.json valid
+dotlottie/sm-tween/a/Main_Scene.json valid
+dotlottie/smiley-slider/animations/0b261a59-2e64-4b0a-ab96-ae7c5971534e.json valid
+dotlottie/star_rating/animations/251e9c3e-3cd5-4c75-b935-199dafd8ac4f.json valid
+dotlottie/test/a/animation.json valid
+dotlottie/themed/a/Main_Scene.json valid
+dotlottie/traffic_lights/animations/Remix_of_Untitled_file.json valid
+lottie-spec/examples/blend-mode.json valid
+lottie-spec/examples/ellipse.json valid
+lottie-spec/examples/fill.json valid
+lottie-spec/examples/gradient-stroke.json valid
+lottie-spec/examples/gradient.json valid
+lottie-spec/examples/mask.json valid
+lottie-spec/examples/masks.json valid
+lottie-spec/examples/matte.json valid
+lottie-spec/examples/metadata.json valid
+lottie-spec/examples/path.json valid
+lottie-spec/examples/pucker_bloat.json valid
+lottie-spec/examples/rectangle.json valid
+lottie-spec/examples/rounded_corners.json valid
+lottie-spec/examples/slots.json valid
+lottie-spec/examples/star.json valid
+lottie-spec/examples/stroke.json valid
+lottie-spec/examples/time_remap.json valid
+lottie-spec/examples/time_stretch.json valid
+lottie-spec/examples/transform.json valid
+lottie-spec/examples/trim_path.json valid
+lottie-spec/valid/ellipse-xy-pos.json valid
+lottie-spec/valid/ellipse.json valid
+lottie-spec/valid/embedded-image.json valid
+lottie-spec/valid/gradient-fill.json valid
+lottie-spec/valid/gradient-stroke.json valid
+lottie-spec/valid/local-image.json valid
+lottie-spec/valid/metadata.json valid
+lottie-spec/valid/unknown-layer.json valid
+lottie-spec/valid/unknown-shape.json valid
+lottie-web/adrock.json invalid /layers/28/shapes/0/it/2/s: 'a' is a required property
+lottie-web/bacon.json invalid /assets/3/layers/0/shapes/0/it/0/ks/k/10: 's' is a required property
+lottie-web/banner.json invalid /layers/6/shapes/0/it/1/c: {'a': 1, 'k': [{'i': {'x': [0.833], 'y': [0.833]}, 'o': {'x': [0.167], 'y': [0.167]}, 'n': ['0p833_0p833_0p167_0p167'], 't': 62, 's': [0.1215686, 0.7019608, ...
+lottie-web/bm_ronda.json invalid /layers/12/shapes/0/it/2/sk: 'a' is a required property
+lottie-web/bodymovin.json valid
+lottie-web/dalek.json invalid /layers/45/ks/s: 'a' is a required property
+lottie-web/footage/data.json invalid /assets/2: 'layers' is a required property
+lottie-web/footage/images/footage_0.json invalid /: 'w' is a required property
+lottie-web/lights.json invalid /layers/2/ks/p: {'a': 1, 'k': [{'i': {'x': 0.833, 'y': 0.833}, 'o': {'x': 0.92, 'y': 0}, 'n': '0p833_0p833_0p92_0', 't': 0, 's': [397, 276, 0], 'e': [397, 397, 0], 'to': [0,...
+lottie-web/monster.json invalid /layers/95/ks/s: 'a' is a required property
+lottie-web/navidad.json invalid /layers/14/ks/s: 'a' is a required property
+lottie-web/ripple.json invalid /assets/1/layers/3/shapes/2/e: {'a': 1, 'k': [{'i': {'x': 0.6, 'y': 1}, 'o': {'x': 0.4, 'y': 0}, 'n': '0p6_1_0p4_0', 't': 0, 's': [396, -25], 'e': [-7, -25], 'to': [0, 0], 'ti': [0, 0]}, {...
+lottie-web/starfish.json invalid /layers/12/ks/p: {'a': 1, 'k': [{'i': {'x': 0.86, 'y': 1}, 'o': {'x': 0.605, 'y': 0}, 'n': '0p86_1_0p605_0', 't': 0, 's': [165.344, 204.969, 0], 'e': [195.344, 163.969, 0], '...
 lottiefiles/layers/image-layer-transform.json valid
 lottiefiles/layers/image-layer.json valid
 lottiefiles/layers/layer-order.json valid
@@ -80,3 +208,190 @@ lottiefiles/transform/position-split.json valid
 lottiefiles/transform/position.json valid
 lottiefiles/transform/rotate.json valid
 lottiefiles/transform/scale.json valid
+skottie/skottie-3d-2planes.json valid
+skottie/skottie-3d-3planes.json valid
+skottie/skottie-3d-parenting-camera.json valid
+skottie/skottie-3d-parenting-nocamera.json valid
+skottie/skottie-3d-rotation-order.json valid
+skottie/skottie-auto-orient-2.json valid
+skottie/skottie-auto-orient.json valid
+skottie/skottie-bezier-extranormal.json valid
+skottie/skottie-blackandwhite-effect.json valid
+skottie/skottie-blendmode-hardmix.json valid
+skottie/skottie-brightnesscontrast-legacy.json valid
+skottie/skottie-brightnesscontrast.json valid
+skottie/skottie-bulge.json valid
+skottie/skottie-camera-one-node.json valid
+skottie/skottie-camera-parent-1.json valid
+skottie/skottie-camera-parent-2.json valid
+skottie/skottie-camera-parent-3.json valid
+skottie/skottie-camera-precomp.json valid
+skottie/skottie-camera-rotation.json valid
+skottie/skottie-cctoner.json valid
+skottie/skottie-chained-mattes.json valid
+skottie/skottie-coloroverlay-style.json valid
+skottie/skottie-corner-pin-effect.json valid
+skottie/skottie-directional-blur.json valid
+skottie/skottie-displacement-expand.json valid
+skottie/skottie-displacement-hsla.json valid
+skottie/skottie-displacement-lfho.json valid
+skottie/skottie-displacement-rgba.json valid
+skottie/skottie-displacement-tiling.json valid
+skottie/skottie-dropshadow-ramp.json valid
+skottie/skottie-dropshadow-style.json valid
+skottie/skottie-effects-transform.json valid
+skottie/skottie-fill-effect.json valid
+skottie/skottie-fractalnoise-basic.json valid
+skottie/skottie-fractalnoise-block.json valid
+skottie/skottie-fractalnoise-cycle.json valid
+skottie/skottie-fractalnoise-linear.json valid
+skottie/skottie-fractalnoise-scalerotate.json valid
+skottie/skottie-fractalnoise-softlinear.json valid
+skottie/skottie-fractalnoise-sphere.json valid
+skottie/skottie-fractalnoise-suboptions.json valid
+skottie/skottie-fractalnoise-turbulentbasic.json valid
+skottie/skottie-fractalnoise-turbulentsharp.json valid
+skottie/skottie-fractalnoise-turbulentsmooth.json valid
+skottie/skottie-gaussian-blur.json valid
+skottie/skottie-glow-spread.json valid
+skottie/skottie-gradient-opacity.json valid
+skottie/skottie-gradient-radial-highlight.json valid
+skottie/skottie-gradient-ramp.json valid
+skottie/skottie-hidden-shapes-layers.json valid
+skottie/skottie-huesaturation-animated.json valid
+skottie/skottie-huesaturation-effect.json valid
+skottie/skottie-inline-fonts.json valid
+skottie/skottie-innerglow-style.json valid
+skottie/skottie-innershadow-style.json valid
+skottie/skottie-invert-effect-yiq.json valid
+skottie/skottie-invert-effect.json valid
+skottie/skottie-levels-effect.json valid
+skottie/skottie-line-height.json valid
+skottie/skottie-linear-wipe-effect.json valid
+skottie/skottie-luma-matte.json valid
+skottie/skottie-mask-feather.json valid
+skottie/skottie-masking-opaque.json invalid /layers/11/masksProperties/2/mode: 'f' is not one of 'n', 'a', 's', 'i'
+skottie/skottie-masking-translucent.json invalid /layers/11/masksProperties/2/mode: 'f' is not one of 'n', 'a', 's', 'i'
+skottie/skottie-matte-blendmode.json valid
+skottie/skottie-matte-nonsequential.json valid
+skottie/skottie-matte-visible.json valid
+skottie/skottie-mergepaths-effect.json valid
+skottie/skottie-motion-blur-mask.json valid
+skottie/skottie-motion-blur-ph-360.json valid
+skottie/skottie-motion-blur-ph0.json valid
+skottie/skottie-motion-blur-ph360.json valid
+skottie/skottie-motiontile-effect-phase.json valid
+skottie/skottie-motiontile-effect.json valid
+skottie/skottie-multi-range-selectors.json valid
+skottie/skottie-nested-animation.json valid
+skottie/skottie-offsetpaths-effect.json valid
+skottie/skottie-outerglow-style.json valid
+skottie/skottie-phonehub-connecting.json invalid /layers/0/shapes/0/it/9/it/3/sk: 'a' is a required property
+skottie/skottie-phonehub-connecting_min.json invalid /layers/0/shapes/0/it/9/it/2/c: 'a' is a required property
+skottie/skottie-phonehub-generic-error.json invalid /layers/0/shapes/0/it/9/it/1/sk: 'a' is a required property
+skottie/skottie-phonehub-generic-error_min.json invalid /layers/0/shapes/0/it/9/it/0/it/1/c: 'a' is a required property
+skottie/skottie-phonehub-onboard.json invalid /layers/0/shapes/0/it/9/it/2/sk: 'a' is a required property
+skottie/skottie-phonehub-onboard_min.json invalid /layers/0/shapes/0/it/9/it/1/c: 'a' is a required property
+skottie/skottie-phonehub-svgo-connecting.json invalid /layers/0/shapes/0/it/9/it/1/sk: 'a' is a required property
+skottie/skottie-phonehub-svgo-connecting_min.json invalid /layers/0/shapes/0/it/9/it/0/it/0/it/2/s: 'a' is a required property
+skottie/skottie-phonehub-svgo-generic-error.json invalid /layers/0/shapes/0/it/9/it/1/sk: 'a' is a required property
+skottie/skottie-phonehub-svgo-generic-error_min.json invalid /layers/0/shapes/0/it/9/it/0/it/1/c: 'a' is a required property
+skottie/skottie-phonehub-svgo-no-frills-connecting.json invalid /layers/0/shapes/0/it/9/it/2/sk: 'a' is a required property
+skottie/skottie-phonehub-svgo-no-frills-connecting_min.json invalid /layers/0/shapes/0/it/9/it/1/c: 'a' is a required property
+skottie/skottie-phonehub-svgo-no-frills-generic-error.json invalid /layers/0/shapes/0/it/9/it/2/sk: 'a' is a required property
+skottie/skottie-phonehub-svgo-no-frills-generic-error_min.json invalid /layers/0/shapes/0/it/9/it/1/c: 'a' is a required property
+skottie/skottie-phonehub-svgo-no-frills-onboard.json invalid /layers/0/shapes/0/it/9/it/2/sk: 'a' is a required property
+skottie/skottie-phonehub-svgo-no-frills-onboard_min.json invalid /layers/0/shapes/0/it/9/it/1/c: 'a' is a required property
+skottie/skottie-phonehub-svgo-no-masks-connecting.json invalid /layers/0/shapes/0/it/9/it/2/sk: 'a' is a required property
+skottie/skottie-phonehub-svgo-no-masks-connecting_min.json invalid /layers/0/shapes/0/it/9/it/1/c: 'a' is a required property
+skottie/skottie-phonehub-svgo-no-masks-onboard.json invalid /layers/0/shapes/0/it/9/it/2/sk: 'a' is a required property
+skottie/skottie-phonehub-svgo-no-masks-onboard_min.json invalid /layers/0/shapes/0/it/9/it/1/c: 'a' is a required property
+skottie/skottie-phonehub-svgo-onboard.json invalid /layers/0/shapes/0/it/9/it/2/sk: 'a' is a required property
+skottie/skottie-phonehub-svgo-onboard_min.json invalid /layers/0/shapes/0/it/9/it/1/c: 'a' is a required property
+skottie/skottie-prolevels-effect.json valid
+skottie/skottie-puckerbloat-effect.json valid
+skottie/skottie-radial-wipe-effect.json valid
+skottie/skottie-repeater.json valid
+skottie/skottie-sharpen.json valid
+skottie/skottie-shift-channels-effect.json valid
+skottie/skottie-shift-channels-fullon-alpha.json valid
+skottie/skottie-sksl-color-filter.json valid
+skottie/skottie-sksl-effect-2.json valid
+skottie/skottie-sksl-effect.json valid
+skottie/skottie-slots.json valid
+skottie/skottie-spatial-supernormal.json valid
+skottie/skottie-sphere-controls.json valid
+skottie/skottie-sphere-effect.json valid
+skottie/skottie-sphere-lighting-types.json valid
+skottie/skottie-sphere-lighting.json valid
+skottie/skottie-sphere-transparecy.json valid
+skottie/skottie-text-allcaps.json valid
+skottie/skottie-text-animatedglyphs-01.json valid
+skottie/skottie-text-animatedglyphs-02.json valid
+skottie/skottie-text-animatedglyphs-03.json valid
+skottie/skottie-text-animatedglyphs-04.json valid
+skottie/skottie-text-animator-1.json valid
+skottie/skottie-text-animator-2.json valid
+skottie/skottie-text-animator-3.json valid
+skottie/skottie-text-animator-4.json valid
+skottie/skottie-text-animator-5.json valid
+skottie/skottie-text-animator-6.json valid
+skottie/skottie-text-animator-7.json valid
+skottie/skottie-text-animator-8.json valid
+skottie/skottie-text-animator-fillstrokeopacity.json valid
+skottie/skottie-text-animator-linespacing.json valid
+skottie/skottie-text-animator-opacity.json valid
+skottie/skottie-text-animator-randomize-1.json valid
+skottie/skottie-text-animator-randomize-2.json valid
+skottie/skottie-text-animator-strokewidth.json valid
+skottie/skottie-text-baseline-shift.json valid
+skottie/skottie-text-blur.json valid
+skottie/skottie-text-emptylines.json valid
+skottie/skottie-text-fill-over-stroke.json valid
+skottie/skottie-text-grouping-alignment-2.json valid
+skottie/skottie-text-grouping-alignment.json valid
+skottie/skottie-text-perchar-3d.json valid
+skottie/skottie-text-pointmode-downscaletofit.json valid
+skottie/skottie-text-pointmode-scaletofit.json valid
+skottie/skottie-text-resize-to-fit.json valid
+skottie/skottie-text-rtl.json valid
+skottie/skottie-text-scale-to-fit-maxlines.json valid
+skottie/skottie-text-scale-to-fit-minmax.json valid
+skottie/skottie-text-scale-to-fit.json valid
+skottie/skottie-text-strokejoin.json valid
+skottie/skottie-text-strokescale.json valid
+skottie/skottie-text-tracking.json valid
+skottie/skottie-text-valign-2.json valid
+skottie/skottie-text-valign-bottom.json valid
+skottie/skottie-text-valign-scaletofit.json valid
+skottie/skottie-text-valign-visual-2.json valid
+skottie/skottie-text-valign-visual-scaletofit.json valid
+skottie/skottie-text-valign.json valid
+skottie/skottie-text-variations.json valid
+skottie/skottie-text-vertical-clip.json valid
+skottie/skottie-text-whitespace-align.json valid
+skottie/skottie-text-words-linebreak.json valid
+skottie/skottie-textpath-01.json valid
+skottie/skottie-textpath-02.json valid
+skottie/skottie-textpath-03.json valid
+skottie/skottie-textpath-04.json valid
+skottie/skottie-textpath-05.json valid
+skottie/skottie-textpath-paragraph-01.json valid
+skottie/skottie-textpath-paragraph-02.json valid
+skottie/skottie-textpath-paragraph-03.json valid
+skottie/skottie-textpath-tracking.json valid
+skottie/skottie-threshold-compositing.json valid
+skottie/skottie-threshold-effect.json valid
+skottie/skottie-time-reverse.json valid
+skottie/skottie-transform-effect.json valid
+skottie/skottie-transform-skew.json valid
+skottie/skottie-trimpath-fill.json valid
+skottie/skottie-trimpath-modes.json valid
+skottie/skottie-tritone-effect.json valid
+skottie/skottie-venetianblinds-effect.json valid
+skottie/skottie_fill_rule.json valid
+skottie/skottie_sample_1.json valid
+skottie/skottie_sample_2.json valid
+skottie/skottie_sample_multiframe.json valid
+skottie/skottie_sample_search.json valid
+skottie/skottie_sample_webfont.json valid

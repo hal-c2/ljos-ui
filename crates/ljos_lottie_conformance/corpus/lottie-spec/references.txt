@@ -1,0 +1,7 @@
+# The files whose pictures ThorVG drew (dotlottie-rs 0.1.61), not lottie-web,
+# and why. Each name is from this directory.
+
+# lottie-web 5.13.0 draws nothing of a layer without `st`, which the schema
+# lets out (it is 0 then); `st` added, it draws what ThorVG does.
+examples/metadata.json lottie-web draws nothing of a layer without st
+valid/metadata.json lottie-web draws nothing of a layer without st
