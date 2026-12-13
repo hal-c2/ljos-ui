@@ -134,6 +134,41 @@ fn main() {
     let text = format!("[{}]\n", bytes.join(", "));
     let path = out.join("set_id.rs");
     fs::write(&path, text).unwrap_or_else(|e| panic!("cannot write {}: {e}", path.display()));
+
+    export_quickjs(&out);
+}
+
+/// Exports QuickJS's C functions, which a module's own code calls: rquickjs
+/// is generic, so its instances are compiled into the module (Lottie's
+/// expressions), while the C under them is in this library alone, the one
+/// copy of the set. rustc's version script for a `dylib` exports Rust
+/// symbols and makes every other one local, so without this the module
+/// fails to load with "undefined symbol: JS_Call".
+///
+/// A second version script names them. LLD reads both and ranks a named
+/// pattern above the first one's `local: *`; GNU ld refuses two anonymous
+/// scripts, so this is only for the linker rustc picks itself on x86-64
+/// Linux, rust-lld, when nothing chose another. Elsewhere such a module
+/// stays unloadable until the set's other layouts (D9, D10) export them
+/// their own way.
+fn export_quickjs(out: &Path) {
+    let rust_lld = env::var("TARGET").is_ok_and(|t| t == "x86_64-unknown-linux-gnu")
+        && env::var_os("RUSTC_LINKER").is_none()
+        && !env::var("CARGO_ENCODED_RUSTFLAGS")
+            .is_ok_and(|f| f.contains("linker") || f.contains("link-self-contained"));
+    if !rust_lld || env::var_os("CARGO_FEATURE_JS").is_none() {
+        return;
+    }
+    let script = out.join("quickjs.ver");
+    fs::write(
+        &script,
+        "{\n  global:\n    JS_*;\n    js_*;\n    __JS_*;\n};\n",
+    )
+    .unwrap_or_else(|e| panic!("cannot write {}: {e}", script.display()));
+    println!(
+        "cargo:rustc-link-arg=-Wl,--version-script={}",
+        script.display()
+    );
 }
 
 /// The files the set id hashes, gathered by walking directories.
