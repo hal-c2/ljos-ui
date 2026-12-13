@@ -30,7 +30,8 @@ enum Command {
     /// one that now passes, or a listed file that is gone.
     Check {
         corpus: PathBuf,
-        /// The known failures [default: <corpus>/known.txt].
+        /// The known failures, standing for every list [default:
+        /// <corpus>/known.txt and the known.txt of each directory under it].
         #[arg(long)]
         known: Option<PathBuf>,
         /// Where the reference pictures are [default: the corpus].
@@ -45,12 +46,13 @@ enum Command {
         /// Write reference | Ljós | difference pictures of each failure here.
         #[arg(long)]
         pictures: Option<PathBuf>,
-        /// Also write the report to this file.
+        /// Also write the report, with a line for every file, to this file.
         #[arg(long)]
         report: Option<PathBuf>,
     },
     /// Print the reference renderer's plan for the files that have no
-    /// references: the first, middle and last frame of each.
+    /// references: the frame after the first, the middle and the last of
+    /// each.
     Plan {
         corpus: PathBuf,
         /// Where the pictures go [default: the corpus].
@@ -94,6 +96,7 @@ where
             let mut options = Options::new(at(corpus));
             if let Some(known) = known {
                 options.known = at(known);
+                options.nested = false;
             }
             if let Some(references) = references {
                 options.references = at(references);
@@ -104,7 +107,8 @@ where
             let verdict = check::run(&options)?;
             let text = report::text(&verdict);
             if let Some(file) = report_file.map(at) {
-                std::fs::write(&file, &text).map_err(|source| Error::Io { path: file, source })?;
+                let full = format!("{text}\n{}", report::files(&verdict));
+                std::fs::write(&file, full).map_err(|source| Error::Io { path: file, source })?;
             }
             Ok((verdict.status(), text))
         })(),
@@ -147,7 +151,10 @@ fn plan(corpus: &Path, references: &Path, size: u32) -> Result<String, Error> {
             ((h * scale).round() as u32).max(1),
         );
         let last = (op - 1.0).max(ip);
-        let mut frames = vec![ip.ceil(), ((ip + last) / 2.0).floor(), last.floor()];
+        // The frame after the first: many files fade or grow in from
+        // nothing, and a blank first frame checks nothing.
+        let first = if last >= ip.ceil() + 1.0 { ip.ceil() + 1.0 } else { ip.ceil() };
+        let mut frames = vec![first, ((ip + last) / 2.0).floor().max(first), last.floor()];
         frames.dedup();
         let stem = case.name.strip_suffix(".json").unwrap_or(&case.name);
         for frame in frames {

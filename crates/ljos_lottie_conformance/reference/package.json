@@ -1,0 +1,11 @@
+{
+  "name": "ljos-lottie-reference",
+  "private": true,
+  "description": "Draws the Lottie conformance gate's reference pictures with lottie-web in headless Chromium",
+  "license": "MIT",
+  "type": "module",
+  "dependencies": {
+    "lottie-web": "5.13.0",
+    "playwright-core": "1.63.0"
+  }
+}
