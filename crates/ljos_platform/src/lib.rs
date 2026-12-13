@@ -17,6 +17,8 @@
 //!   `QGuiApplication::setBadgeNumber`);
 //! - the system's menu bar ([`MenuBarService`]), where a `MenuBar` is shown
 //!   on macOS;
+//! - the system's toolbars ([`ToolbarService`]), where a `ToolBar` that
+//!   asks for it is shown in its window's title bar on macOS;
 //! - `QtSensors`: the device's accelerometer and other motion and
 //!   environment sensors, read through a [`SensorService`];
 //! - `QtQml`'s `WorkerScript` and `Ljos.Core`'s `Worker`, a script on a
@@ -69,6 +71,7 @@ pub mod registration;
 mod sensors;
 mod settings;
 mod startup;
+mod toolbar;
 mod web_fetch;
 mod window_handle;
 #[cfg(feature = "worker")]
@@ -135,6 +138,9 @@ pub use sensors::{
 };
 pub use settings::{Settings, flush_writes};
 pub use startup::{StartupWait, StartupWaits};
+pub use toolbar::{
+    RecordedToolbars, SystemToolbar, ToolbarEntry, ToolbarItem, ToolbarService, ToolbarStyle,
+};
 pub use window_handle::NativeWindow;
 /// Whether this build has the workers (the `worker` feature): with them
 /// `WorkerScript` and `Ljos.Core`'s `Worker` are registered, and without

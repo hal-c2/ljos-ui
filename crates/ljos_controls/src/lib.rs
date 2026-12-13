@@ -64,6 +64,7 @@ pub mod style_kit;
 mod swipe_delegate;
 mod swipe_view;
 pub mod system_menu;
+pub mod system_toolbar;
 mod tab_bar;
 mod text_area;
 mod text_control;
@@ -238,6 +239,7 @@ fn register_natives(engine: &Engine) {
         PlatformMenuBar, PlatformMenu, PlatformMenuItem, PlatformMenuSeparator,
     ]));
     system_menu::register(engine);
+    system_toolbar::register(engine);
     // Only asked while a reload is tracked (`ljos run --watch`).
     engine.register_migrate::<StackView>();
     parts::register(

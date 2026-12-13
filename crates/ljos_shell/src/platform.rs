@@ -168,6 +168,10 @@ fn install_desktop(engine: &Engine, platform: &std::rc::Rc<Platform>) {
     if let Some(bar) = crate::appkit_menu::AppKitMenuBar::new(platform) {
         platform.set_menu_bar(std::rc::Rc::new(bar));
     }
+    #[cfg(target_os = "macos")]
+    if let Some(toolbars) = crate::appkit_toolbar::AppKitToolbars::new(platform) {
+        platform.set_toolbars(std::rc::Rc::new(toolbars));
+    }
 }
 
 /// What the application is shown on.

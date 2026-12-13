@@ -703,6 +703,55 @@ fn choose_in_application_menu(w: &mut LjosWorld, text: String) -> StepResult {
     w.each(|b| b.platform()?.choose_in_application_menu(&text))
 }
 
+// The system's toolbars (macOS's): what the application shows in its
+// window's title bar and what the user chooses there.
+
+#[given("the system shows toolbars of its own")]
+fn system_toolbars(w: &mut LjosWorld) -> StepResult {
+    w.each(|b| b.platform()?.system_toolbars())
+}
+
+#[then("the system's toolbar is:")]
+fn system_toolbar_is(w: &mut LjosWorld, step: &Step) -> StepResult {
+    let want = super::docstring(step)?;
+    w.each(|b| {
+        let shown = b.platform()?.system_toolbars_shown()?;
+        let [toolbar] = shown.as_slice() else {
+            return Err(BackendError::Failed(format!(
+                "the system shows {} toolbars, not one",
+                shown.len()
+            )));
+        };
+        let got = toolbar.to_string();
+        if got.trim_matches('\n') == want.trim_matches('\n') {
+            Ok(())
+        } else {
+            Err(BackendError::Failed(format!(
+                "the system's toolbar is\n{got}not\n{want}"
+            )))
+        }
+    })
+}
+
+#[then("the system shows no toolbar")]
+fn system_shows_no_toolbar(w: &mut LjosWorld) -> StepResult {
+    w.each(|b| {
+        let shown = b.platform()?.system_toolbars_shown()?;
+        if shown.is_empty() {
+            Ok(())
+        } else {
+            Err(BackendError::Failed(format!(
+                "the system shows the toolbars {shown:?}"
+            )))
+        }
+    })
+}
+
+#[when(regex = r#"^the user chooses "([^"]+)" in the system's toolbar$"#)]
+fn choose_in_system_toolbar(w: &mut LjosWorld, text: String) -> StepResult {
+    w.each(|b| b.platform()?.choose_in_system_toolbar(&text))
+}
+
 // ------------------------------------------------------------ microphones
 
 #[given(
