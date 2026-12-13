@@ -1,35 +1,45 @@
 //! A layer's effects (`ef`), applied to what the layer drew, one after
 //! another in their order.
 //!
-//! The colour effects (Fill, Tint, Tritone) map colours: those of the
-//! ops' brushes, each stop of a gradient and each pixel of a picture, so a
-//! layer stays shapes and stays sharp at any scale. Gaussian Blur and Drop
-//! Shadow need the layer as pixels: its ops are drawn on the processor by
-//! the painter `Canvas` draws with ([`CanvasPainter`]), one pixel to a
-//! unit of the coordinates the frame was asked in, then blurred and drawn
-//! back as a picture.
+//! The colour effects (Fill, Tint, Tritone, the two Levels, Black & White,
+//! Threshold, Invert, Brightness & Contrast, Hue/Saturation) map colours:
+//! those of the ops' brushes, each stop of a gradient and each pixel of a
+//! picture, so a layer stays shapes and stays sharp at any scale. Gaussian
+//! Blur and Drop Shadow need the layer as pixels: its ops are drawn on the
+//! processor by the painter `Canvas` draws with ([`CanvasPainter`]), one
+//! pixel to a unit of the coordinates the frame was asked in, then blurred
+//! and drawn back as a picture. Transform moves what the layer draws inside
+//! the layer's own transform, so the renderer asks for it ([`transform`])
+//! before the layer is drawn.
 //!
-//! The numbers are those of ThorVG and lottie-web, the players the
-//! conformance suite compares with: a blurriness is three tenths of a
-//! standard deviation, scaled as the layer is; the blur is three box
-//! blurs, Kovesi's almost-Gaussian, as ThorVG's is; a drop shadow's
-//! opacity runs to 255 and its direction turns clockwise from straight
-//! up; luma weighs the channels as BT.709 does.
+//! The effects lottie-web draws are drawn as lottie-web 5.13.0 draws them:
+//! a blurriness is three tenths of a standard deviation and a drop
+//! shadow's softness four of them, both scaled as the layer is; a drop
+//! shadow's opacity runs to 255, its direction turns clockwise from
+//! straight up and it moves by parts of a pixel; Tint and Tritone weigh
+//! the channels evenly in linear light. The blur is three box blurs,
+//! Kovesi's almost-Gaussian. After Effects writes the effects a player need
+//! not know as type 5 with their match name; those are drawn as Skia's
+//! Skottie draws them, the one player that does.
 
 use std::sync::Arc;
 
-use ljos::item::kurbo::{Affine, Rect, Shape as _, Vec2};
+use ljos::item::kurbo::{Affine, BezPath, Point, Rect, Shape as _, Vec2};
 use ljos::item::{
     Brush, BrushGradient, CanvasPaint, CanvasPainter, DrawState, FillRule, ImageBrush, ImageHandle,
     Rgba, ShapeStyle,
 };
 
-use crate::model::{Effect, Prop};
-use crate::render::{Op, TOLERANCE, color};
+use crate::model::{Effect, EffectKind, Prop};
+use crate::render::{Op, TOLERANCE, color, skew};
 
 /// After Effects' blurriness to a Gaussian's standard deviation, as
-/// ThorVG converts it.
+/// lottie-web converts it.
 const BLUR_TO_SIGMA: f64 = 0.3;
+
+/// A drop shadow's softness to its standard deviation, as lottie-web
+/// converts it.
+const SOFTNESS_TO_SIGMA: f64 = 0.25;
 
 /// The most pixels one layer is drawn into for a blur or a shadow; a
 /// larger layer is drawn without the effect rather than fill the memory.
@@ -39,47 +49,76 @@ const MAX_PIXELS: f64 = 4096.0 * 4096.0;
 /// picture asked longer would not be the size it is indexed as.
 const MAX_SIDE: f64 = u16::MAX as f64;
 
-const TINT: i64 = 20;
-const FILL: i64 = 21;
-const TRITONE: i64 = 23;
-const DROP_SHADOW: i64 = 25;
-const GAUSSIAN_BLUR: i64 = 29;
+/// Black & White's weights, in After Effects' order, when a file leaves
+/// them out: reds, yellows, greens, cyans, blues, magentas.
+const BLACK_AND_WHITE: [f64; 6] = [40.0, 60.0, 40.0, 60.0, 20.0, 80.0];
 
 /// Applies `effects` at `t` to `ops`, what a layer whose matrix is
 /// `world` drew. `area` is what the frame shows: nothing outside it is
-/// drawn into pixels, only what blurs into it.
-pub(crate) fn apply(effects: &[Effect], t: f64, world: Affine, area: Rect, ops: &mut Vec<Op>) {
+/// drawn into pixels, only what blurs into it. `own` is the layer's own
+/// rectangle in its coordinates, where it has one (a precomp's size): a
+/// map that makes clear pixels show colours them no further.
+pub(crate) fn apply(
+    effects: &[Effect],
+    t: f64,
+    world: Affine,
+    area: Rect,
+    own: Option<Rect>,
+    ops: &mut Vec<Op>,
+) {
     for effect in effects.iter().filter(|e| e.enabled) {
         if ops.is_empty() {
             return;
         }
         let c = &effect.controls;
-        match effect.kind {
-            FILL => {
+        let map = match effect.kind {
+            EffectKind::Fill => {
                 let map = ColorMap::Fill {
                     color: rgb(c, 2, t),
                     opacity: num(c, 6, t, 1.0).clamp(0.0, 1.0) as f32,
                 };
                 recolour(ops, &map);
+                continue;
             }
-            TINT => {
-                let map = ColorMap::Tint {
-                    black: rgb(c, 0, t),
-                    white: rgb(c, 1, t),
-                    amount: (num(c, 2, t, 100.0) / 100.0).clamp(0.0, 1.0) as f32,
-                };
-                recolour_drawn(ops, &map, area);
+            EffectKind::Tint => ColorMap::Tint {
+                black: rgb(c, 0, t),
+                white: rgb(c, 1, t),
+                amount: (num(c, 2, t, 100.0) / 100.0).clamp(0.0, 1.0) as f32,
+            },
+            EffectKind::Tritone => ColorMap::Tritone {
+                bright: rgb(c, 0, t),
+                mid: rgb(c, 1, t),
+                dark: rgb(c, 2, t),
+                blend: (num(c, 3, t, 0.0) / 100.0).clamp(0.0, 1.0) as f32,
+            },
+            EffectKind::ProLevels => ColorMap::Levels(pro_levels(c, t)),
+            EffectKind::EasyLevels => match easy_levels(c, t) {
+                Some(levels) => ColorMap::Levels(levels),
+                None => continue,
+            },
+            EffectKind::BlackAndWhite => ColorMap::BlackAndWhite(std::array::from_fn(|i| {
+                (num(c, i, t, BLACK_AND_WHITE[i]) / 100.0) as f32
+            })),
+            EffectKind::Threshold => ColorMap::Threshold(num(c, 0, t, 0.5) as f32),
+            EffectKind::Invert => ColorMap::Invert(num(c, 0, t, 1.0).trunc() as i64),
+            EffectKind::BrightnessContrast => ColorMap::BrightnessContrast {
+                brightness: num(c, 0, t, 0.0) as f32,
+                contrast: num(c, 1, t, 0.0) as f32,
+                legacy: num(c, 2, t, 0.0).round() != 0.0,
+            },
+            EffectKind::HueSaturation => {
+                // Only the master controls, as Skottie draws it: a
+                // channel range of its own is left undrawn.
+                if num(c, 0, t, 1.0).round() != 1.0 {
+                    continue;
+                }
+                ColorMap::HueSaturation {
+                    hue: num(c, 2, t, 0.0) as f32,
+                    saturation: num(c, 3, t, 0.0) as f32,
+                    lightness: num(c, 4, t, 0.0) as f32,
+                }
             }
-            TRITONE => {
-                let map = ColorMap::Tritone {
-                    bright: rgb(c, 0, t),
-                    mid: rgb(c, 1, t),
-                    dark: rgb(c, 2, t),
-                    blend: (num(c, 3, t, 0.0) / 100.0).clamp(0.0, 1.0) as f32,
-                };
-                recolour_drawn(ops, &map, area);
-            }
-            GAUSSIAN_BLUR => {
+            EffectKind::GaussianBlur => {
                 let sigma = num(c, 0, t, 0.0).max(0.0) * BLUR_TO_SIGMA * x_scale(world);
                 // 1 both ways, 2 across only, 3 down only.
                 let dimensions = num(c, 1, t, 1.0).round() as i64;
@@ -87,18 +126,20 @@ pub(crate) fn apply(effects: &[Effect], t: f64, world: Affine, area: Rect, ops: 
                 if let Some(op) = blurred(ops, area, sigma, across, down) {
                     *ops = vec![op];
                 }
+                continue;
             }
-            DROP_SHADOW => {
+            EffectKind::DropShadow => {
                 let opacity = (num(c, 1, t, 127.5) / 255.0).clamp(0.0, 1.0);
                 let angle = num(c, 2, t, 135.0).to_radians();
                 let distance = num(c, 3, t, 5.0);
-                let sigma = num(c, 4, t, 0.0).max(0.0) * BLUR_TO_SIGMA * x_scale(world);
+                let sigma = num(c, 4, t, 0.0).max(0.0) * SOFTNESS_TO_SIGMA * x_scale(world);
                 // Clockwise from straight up, turned and scaled as the layer
                 // is but not moved.
                 let [a, b, cc, d, _, _] = world.as_coeffs();
                 let (x, y) = (distance * angle.sin(), -distance * angle.cos());
                 let offset = Vec2::new(a * x + cc * y, b * x + d * y);
-                let [r, g, bl] = rgb(c, 0, t);
+                // lottie-web writes the colour in whole steps of 255.
+                let [r, g, bl] = rgb(c, 0, t).map(|v| (v * 255.0).round() / 255.0);
                 let shadow = Shadow {
                     color: Rgba::from_straight(r, g, bl, opacity as f32),
                     offset,
@@ -107,14 +148,48 @@ pub(crate) fn apply(effects: &[Effect], t: f64, world: Affine, area: Rect, ops: 
                 if let Some(op) = shadowed(ops, area, shadow) {
                     ops.insert(0, op);
                 }
+                continue;
             }
-            _ => {}
-        }
+            // Drawn by moving the layer: see `transform`.
+            EffectKind::Transform => continue,
+        };
+        recolour_drawn(ops, &map, area, world, own);
     }
+}
+
+/// The matrix and the opacity a layer's Transform effects give what it
+/// draws, inside the layer's own transform; each moves what those before
+/// it moved. As lottie-web reads one: about its anchor, scaled, turned,
+/// slanted along an axis a quarter turn past the one written, then moved
+/// to its position.
+pub(crate) fn transform(effects: &[Effect], t: f64) -> (Affine, f64) {
+    effects
+        .iter()
+        .filter(|e| e.enabled && e.kind == EffectKind::Transform)
+        .fold((Affine::IDENTITY, 1.0), |(m, alpha), e| {
+            let c = &e.controls;
+            let height = num(c, 3, t, 100.0) / 100.0;
+            let width = if num(c, 2, t, 1.0) != 0.0 {
+                height
+            } else {
+                num(c, 4, t, 100.0) / 100.0
+            };
+            let fx = Affine::translate(point(c, 1, t).to_vec2())
+                * skew(num(c, 5, t, 0.0), num(c, 6, t, 0.0) + 90.0)
+                * Affine::rotate(num(c, 7, t, 0.0).to_radians())
+                * Affine::scale_non_uniform(width, height)
+                * Affine::translate(-point(c, 0, t).to_vec2());
+            let opacity = (num(c, 8, t, 100.0) / 100.0).clamp(0.0, 1.0);
+            (fx * m, alpha * opacity)
+        })
 }
 
 fn num(controls: &[Prop], i: usize, t: f64, or: f64) -> f64 {
     controls.get(i).map_or(or, |p| p.num(t, 0, or))
+}
+
+fn point(controls: &[Prop], i: usize, t: f64) -> Point {
+    controls.get(i).map_or(Point::ZERO, |p| p.point(t))
 }
 
 fn rgb(controls: &[Prop], i: usize, t: f64) -> [f32; 3] {
@@ -125,24 +200,174 @@ fn rgb(controls: &[Prop], i: usize, t: f64) -> [f32; 3] {
     color(&v).map(|c| c.clamp(0.0, 1.0) as f32)
 }
 
-/// How much `m` stretches its x axis, which ThorVG scales a blur by.
+/// How much `m` stretches its x axis, which a blur is scaled by.
 fn x_scale(m: Affine) -> f64 {
     let [a, _, c, ..] = m.as_coeffs();
     a.hypot(c)
 }
 
+/// Pro Levels: a curve for each channel, then one for red, green and blue
+/// together. lottie-web keeps every curve to its output range, whatever
+/// the clip controls say, and draws each through its table of 256 steps.
+fn pro_levels(c: &[Prop], t: f64) -> ChannelLevels {
+    let at = |i| Levels::read(c, i, t, true, true);
+    let mut levels = ChannelLevels {
+        rgb: at(3),
+        channels: [at(10), at(17), at(24), at(31)],
+        tables: None,
+    };
+    let [r, g, b, a] = levels.channels.map(|l| l.table());
+    levels.tables = Some(Box::new([levels.rgb.table(), r, g, b, a]));
+    levels
+}
+
+/// Easy Levels: one curve, for red, green and blue together (1), red (2),
+/// green (3), blue (4) or alpha (5); `None` for any other channel, which
+/// Skottie leaves undrawn.
+fn easy_levels(c: &[Prop], t: f64) -> Option<ChannelLevels> {
+    // 1 clips to the output range, 2 and 3 do not.
+    let clip = |i| num(c, i, t, 1.0).trunc() == 1.0;
+    let levels = Levels::read(c, 2, t, clip(7), clip(8));
+    let mut out = ChannelLevels {
+        rgb: Levels::IDENTITY,
+        channels: [Levels::IDENTITY; 4],
+        tables: None,
+    };
+    match num(c, 0, t, 1.0).trunc() as i64 {
+        1 => out.rgb = levels,
+        channel @ 2..=5 => out.channels[(channel - 2) as usize] = levels,
+        _ => return None,
+    }
+    Some(out)
+}
+
+/// One Levels curve: the input range to the output range, bent by gamma.
+#[derive(Clone, Copy, Debug)]
+struct Levels {
+    in_black: f32,
+    in_white: f32,
+    gamma: f32,
+    out_black: f32,
+    out_white: f32,
+    clip_black: bool,
+    clip_white: bool,
+}
+
+impl Levels {
+    const IDENTITY: Self = Self {
+        in_black: 0.0,
+        in_white: 1.0,
+        gamma: 1.0,
+        out_black: 0.0,
+        out_white: 1.0,
+        clip_black: true,
+        clip_white: true,
+    };
+
+    /// The curve of the five controls from `at`: input black and white,
+    /// gamma, output black and white.
+    fn read(c: &[Prop], at: usize, t: f64, clip_black: bool, clip_white: bool) -> Self {
+        let n = |i, or| num(c, at + i, t, or) as f32;
+        Self {
+            in_black: n(0, 0.0),
+            in_white: n(1, 1.0),
+            gamma: n(2, 1.0),
+            out_black: n(3, 0.0),
+            out_white: n(4, 1.0),
+            clip_black,
+            clip_white,
+        }
+    }
+
+    fn map(&self, v: f32) -> f32 {
+        self.curve(f64::from(v), 1.0 / f64::from(self.gamma.max(1e-6))) as f32
+    }
+
+    /// lottie-web's table: 256 steps, the i-th where adding 256/255 to
+    /// nought i times reaches, over 256. Those sums fall just short of
+    /// 1, so a gamma of 0 (a power of infinity, unguarded) takes even a
+    /// full channel to the output black.
+    fn table(&self) -> [f32; 256] {
+        let power = 1.0 / f64::from(self.gamma);
+        let mut at = 0.0f64;
+        std::array::from_fn(|_| {
+            let v = self.curve(at / 256.0, power) as f32;
+            at += 256.0 / 255.0;
+            v
+        })
+    }
+
+    fn curve(&self, v: f64, power: f64) -> f64 {
+        let [in_black, in_white, out_black, out_white] =
+            [self.in_black, self.in_white, self.out_black, self.out_white].map(f64::from);
+        let d = in_white - in_black;
+        // An input range of no width is a step where it lies; a reversed
+        // one turns the curve round.
+        let t = if d.abs() < 1e-6 {
+            if v > in_black { 1.0 } else { 0.0 }
+        } else {
+            ((v - in_black) / d).max(0.0)
+        };
+        let out = out_black + (out_white - out_black) * t.powf(power);
+        // Kept to [0, 1], and to the output range on the sides asked.
+        let rising = out_black <= out_white;
+        let mut bounds = [0.0f64, 1.0];
+        if self.clip_black {
+            bounds[usize::from(!rising)] = out_black.clamp(0.0, 1.0);
+        }
+        if self.clip_white {
+            bounds[usize::from(rising)] = out_white.clamp(0.0, 1.0);
+        }
+        out.clamp(bounds[0].min(bounds[1]), bounds[0].max(bounds[1]))
+    }
+}
+
+/// A Levels curve for each channel (red, green, blue, alpha) and then one
+/// for red, green and blue together; drawn through `tables` (red, green
+/// and blue together, red, green, blue, alpha) where it has them.
+#[derive(Clone, Debug)]
+struct ChannelLevels {
+    rgb: Levels,
+    channels: [Levels; 4],
+    tables: Option<Box<[[f32; 256]; 5]>>,
+}
+
+impl ChannelLevels {
+    /// Curve `i` (red, green and blue together, red, green, blue, alpha)
+    /// at `v`, read off its table as SVG reads one: between the two
+    /// steps `v` lies between.
+    fn at(&self, i: usize, v: f32) -> f32 {
+        let Some(tables) = &self.tables else {
+            let curve = if i == 0 {
+                self.rgb
+            } else {
+                self.channels[i - 1]
+            };
+            return curve.map(v);
+        };
+        let table = &tables[i];
+        let x = v.clamp(0.0, 1.0) * 255.0;
+        let k = (x.floor() as usize).min(254);
+        let f = x - k as f32;
+        table[k] + (table[k + 1] - table[k]) * f
+    }
+}
+
 /// What a colour effect does to one colour.
 enum ColorMap {
     /// One colour, the layer's coverage scaled by `opacity`.
-    Fill { color: [f32; 3], opacity: f32 },
-    /// Black to `black`, white to `white`, by luma; `amount` of it over
+    Fill {
+        color: [f32; 3],
+        opacity: f32,
+    },
+    /// Black to `black`, white to `white`, by grey; `amount` of it over
     /// the colour as it was.
     Tint {
         black: [f32; 3],
         white: [f32; 3],
         amount: f32,
     },
-    /// Luma 0 to `dark`, a half to `mid`, 1 to `bright`; `blend` of the
+    /// Grey 0 to `dark`, a half to `mid`, 1 to `bright`; `blend` of the
     /// colour as it was over it.
     Tritone {
         bright: [f32; 3],
@@ -150,14 +375,210 @@ enum ColorMap {
         dark: [f32; 3],
         blend: f32,
     },
+    Levels(ChannelLevels),
+    /// A grey for each colour, mixed from the weights of the primary and
+    /// secondary hues it lies between: reds, yellows, greens, cyans, blues,
+    /// magentas.
+    BlackAndWhite([f32; 6]),
+    /// White where the luma reaches the level, black below it.
+    Threshold(f32),
+    /// After Effects' channel to turn round: 1 red, green and blue, 2 to 4
+    /// one of them, 6 to 9 hue, lightness and saturation, 11 to 14 YIQ,
+    /// 16 alpha.
+    Invert(i64),
+    BrightnessContrast {
+        brightness: f32,
+        contrast: f32,
+        legacy: bool,
+    },
+    /// The master hue (degrees), saturation and lightness (-100 to 100).
+    HueSaturation {
+        hue: f32,
+        saturation: f32,
+        lightness: f32,
+    },
 }
 
 fn mix(a: [f32; 3], b: [f32; 3], t: f32) -> [f32; 3] {
     [0, 1, 2].map(|i| a[i] + (b[i] - a[i]) * t)
 }
 
+/// BT.709's luma, which Threshold compares.
 fn luma([r, g, b]: [f32; 3]) -> f32 {
     (0.2126 * r + 0.7152 * g + 0.0722 * b).clamp(0.0, 1.0)
+}
+
+/// The grey lottie-web's Tint and Tritone map: the channels' mean in
+/// linear light, back in sRGB.
+fn grey(rgb: [f32; 3]) -> f32 {
+    to_srgb(rgb.map(to_linear).iter().sum::<f32>() / 3.0).clamp(0.0, 1.0)
+}
+
+fn to_linear(c: f32) -> f32 {
+    if c <= 0.04045 {
+        c / 12.92
+    } else {
+        ((c + 0.055) / 1.055).powf(2.4)
+    }
+}
+
+fn to_srgb(c: f32) -> f32 {
+    if c <= 0.003_130_8 {
+        c * 12.92
+    } else {
+        1.055 * c.powf(1.0 / 2.4) - 0.055
+    }
+}
+
+/// Hue (0 to 1), saturation and lightness.
+fn to_hsl([r, g, b]: [f32; 3]) -> [f32; 3] {
+    let (max, min) = (r.max(g).max(b), r.min(g).min(b));
+    let l = (max + min) / 2.0;
+    let d = max - min;
+    if d <= 0.0 {
+        return [0.0, 0.0, l];
+    }
+    let s = if l > 0.5 {
+        d / (2.0 - max - min)
+    } else {
+        d / (max + min)
+    };
+    let h = if max == r {
+        (g - b) / d + if g < b { 6.0 } else { 0.0 }
+    } else if max == g {
+        (b - r) / d + 2.0
+    } else {
+        (r - g) / d + 4.0
+    };
+    [h / 6.0, s, l]
+}
+
+fn from_hsl([h, s, l]: [f32; 3]) -> [f32; 3] {
+    let (s, l) = (s.clamp(0.0, 1.0), l.clamp(0.0, 1.0));
+    let c = (1.0 - (2.0 * l - 1.0).abs()) * s;
+    let h = h.rem_euclid(1.0) * 6.0;
+    let x = c * (1.0 - (h.rem_euclid(2.0) - 1.0).abs());
+    let [r, g, b] = match h as u32 {
+        0 => [c, x, 0.0],
+        1 => [x, c, 0.0],
+        2 => [0.0, c, x],
+        3 => [0.0, x, c],
+        4 => [x, 0.0, c],
+        _ => [c, 0.0, x],
+    };
+    let m = l - c / 2.0;
+    [r + m, g + m, b + m]
+}
+
+/// Inverts one of After Effects' channels, as Skottie does.
+fn invert(channel: i64, rgb: [f32; 3], a: f32) -> ([f32; 3], f32) {
+    let [r, g, b] = rgb;
+    match channel {
+        1 => ([1.0 - r, 1.0 - g, 1.0 - b], a),
+        2 => ([1.0 - r, g, b], a),
+        3 => ([r, 1.0 - g, b], a),
+        4 => ([r, g, 1.0 - b], a),
+        16 => (rgb, 1.0 - a),
+        // Hue mirrored about a quarter turn (0.5 - h), as Skottie's is.
+        6..=9 => {
+            let [h, s, l] = to_hsl(rgb);
+            let hsl = match channel {
+                6 => [0.5 - h, 1.0 - s, 1.0 - l],
+                7 => [0.5 - h, s, l],
+                8 => [h, s, 1.0 - l],
+                _ => [h, 1.0 - s, l],
+            };
+            (from_hsl(hsl), a)
+        }
+        11..=14 => {
+            let y = 0.299 * r + 0.587 * g + 0.114 * b;
+            let i = 0.5959 * r - 0.2746 * g - 0.3213 * b;
+            let q = 0.2115 * r - 0.5227 * g + 0.3112 * b;
+            let (y, i, q) = match channel {
+                11 => (1.0 - y, -i, -q),
+                12 => (1.0 - y, i, q),
+                13 => (y, -i, q),
+                _ => (y, i, -q),
+            };
+            (
+                [
+                    y + 0.956 * i + 0.619 * q,
+                    y - 0.272 * i - 0.647 * q,
+                    y - 1.106 * i + 1.703 * q,
+                ],
+                a,
+            )
+        }
+        _ => (rgb, a),
+    }
+}
+
+/// Brightness & Contrast, as Skottie draws After Effects' curves.
+fn brightness_contrast(rgb: [f32; 3], brightness: f32, contrast: f32, legacy: bool) -> [f32; 3] {
+    if legacy {
+        // An offset of up to 100 of 255, and a scale about the middle
+        // grey that -100 flattens to it and 100 pulls apart without end.
+        let b = brightness.clamp(-100.0, 100.0) / 255.0;
+        let c = contrast.clamp(-100.0, 100.0) / 100.0;
+        let s = if c > 0.0 {
+            1.0 / (1.0 - c).max(1.0 / 4096.0)
+        } else {
+            1.0 + c
+        };
+        let offset = 0.5 * (1.0 - s) + b * s.max(1.0);
+        return rgb.map(|v| s * v + offset);
+    }
+    let mut rgb = rgb;
+    let b = brightness.clamp(-150.0, 150.0) / 150.0;
+    if b != 0.0 {
+        let e = 2f32.powf(1.8 * b);
+        rgb = rgb.map(|v| 1.0 - (1.0 - v.clamp(0.0, 1.0)).powf(e));
+    }
+    if contrast != 0.0 {
+        // A cubic through (0, 0), (0.5, 0.5) and (1, 1), steeper in the
+        // middle the more contrast.
+        let k = std::f32::consts::PI * contrast.clamp(-50.0, 100.0) / 100.0;
+        let (a, c) = (-2.0 * k / 3.0, 1.0 - k / 3.0);
+        rgb = rgb.map(|v| ((a * v + k) * v + c) * v);
+    }
+    rgb
+}
+
+/// Hue/Saturation's master controls, as Skottie draws them: lightness,
+/// then saturation, then hue.
+fn hue_saturation(rgb: [f32; 3], hue: f32, saturation: f32, lightness: f32) -> [f32; 3] {
+    let mut rgb = rgb;
+    if lightness != 0.0 {
+        // Towards black below 0, towards white above.
+        let l = (lightness / 100.0).clamp(-1.0, 1.0);
+        let scale = 1.0 - l.abs();
+        let offset = if l < 0.0 { 0.0 } else { 1.0 - scale };
+        rgb = rgb.map(|v| scale * v + offset);
+    }
+    if saturation != 0.0 {
+        // Each channel moved from the middle of the darkest and lightest,
+        // no further than keeps them all between 0 and 1, and no more
+        // than 126 times.
+        let s = (saturation / 100.0).clamp(-1.0, 1.0);
+        let scale = if s < 0.0 {
+            s + 1.0
+        } else {
+            (1.0 / (1.0 - s)).min(126.0)
+        };
+        let (max, min) = (
+            rgb[0].max(rgb[1]).max(rgb[2]),
+            rgb[0].min(rgb[1]).min(rgb[2]),
+        );
+        let chroma = (max - min).max(1e-4);
+        let mid = (max + min) / 2.0;
+        let scale = scale.min(mid.min(1.0 - mid) / chroma * 2.0);
+        rgb = rgb.map(|v| mid + (v - mid) * scale);
+    }
+    if hue != 0.0 {
+        let [h, s, l] = to_hsl(rgb);
+        rgb = from_hsl([h + hue / 360.0, s, l]);
+    }
+    rgb
 }
 
 impl ColorMap {
@@ -169,14 +590,14 @@ impl ColorMap {
                 black,
                 white,
                 amount,
-            } => (mix(rgb, mix(black, white, luma(rgb)), amount), a),
+            } => (mix(rgb, mix(black, white, grey(rgb)), amount), a),
             Self::Tritone {
                 bright,
                 mid,
                 dark,
                 blend,
             } => {
-                let l = luma(rgb);
+                let l = grey(rgb);
                 let toned = if l < 0.5 {
                     mix(dark, mid, l * 2.0)
                 } else {
@@ -184,14 +605,49 @@ impl ColorMap {
                 };
                 (mix(toned, rgb, blend), a)
             }
+            Self::Levels(ref l) => {
+                let [r, g, b] = rgb;
+                (
+                    [
+                        l.at(0, l.at(1, r)),
+                        l.at(0, l.at(2, g)),
+                        l.at(0, l.at(3, b)),
+                    ],
+                    l.at(4, a),
+                )
+            }
+            Self::BlackAndWhite(k) => {
+                let [r, g, b] = rgb;
+                let m = r.min(g).min(b);
+                let (dr, dg, db) = (r - m, g - m, b - m);
+                let (wy, wc, wm) = (dr.min(dg), dg.min(db), db.min(dr));
+                let (wr, wg, wb) = (dr - wy - wm, dg - wy - wc, db - wc - wm);
+                let l = m + k[0] * wr + k[1] * wy + k[2] * wg + k[3] * wc + k[4] * wb + k[5] * wm;
+                ([l; 3], a)
+            }
+            Self::Threshold(level) => ([if luma(rgb) >= level { 1.0 } else { 0.0 }; 3], a),
+            Self::Invert(channel) => invert(channel, rgb, a),
+            Self::BrightnessContrast {
+                brightness,
+                contrast,
+                legacy,
+            } => (brightness_contrast(rgb, brightness, contrast, legacy), a),
+            Self::HueSaturation {
+                hue,
+                saturation,
+                lightness,
+            } => (hue_saturation(rgb, hue, saturation, lightness), a),
         }
     }
 
     fn rgba(&self, c: Rgba) -> Rgba {
-        if c.a <= 0.0 {
-            return c;
-        }
-        let ([r, g, b], a) = self.straight([c.r / c.a, c.g / c.a, c.b / c.a], c.a);
+        let straight = if c.a > 0.0 {
+            [c.r / c.a, c.g / c.a, c.b / c.a]
+        } else {
+            [0.0; 3]
+        };
+        let ([r, g, b], a) = self.straight(straight, c.a.max(0.0));
+        let [r, g, b, a] = [r, g, b, a].map(|v| v.clamp(0.0, 1.0));
         Rgba::from_straight(r, g, b, a)
     }
 
@@ -214,11 +670,26 @@ impl ColorMap {
 /// mapped; otherwise the ops stay shapes. Fill needs neither: it keeps no
 /// colour of what it paints, and the coverage of ops one over another is
 /// the layer's.
-fn recolour_drawn(ops: &mut Vec<Op>, map: &ColorMap, area: Rect) {
-    let rect = overlapping(ops)
+///
+/// A map that gives clear pixels a colour (Levels raising alpha's output
+/// black) colours every clear pixel of its [`filter_region`], as far as
+/// lottie-web's filter reaches.
+fn recolour_drawn(ops: &mut Vec<Op>, map: &ColorMap, area: Rect, world: Affine, own: Option<Rect>) {
+    let lifts = map.straight([0.0; 3], 0.0).1 > 0.0;
+    if lifts && let Some(region) = filter_region(ops, world, own) {
+        ops.insert(
+            0,
+            Op {
+                path: Arc::new(region),
+                style: ShapeStyle::Fill(FillRule::NonZero),
+                brush: Brush::Solid(Rgba::TRANSPARENT),
+            },
+        );
+    }
+    let rect = (lifts || overlapping(ops))
         .then(|| pixel_rect(ops, |b| b, area, 0.0))
         .flatten();
-    let Some(mut px) = rect.and_then(|r| draw(ops, r)) else {
+    let Some(mut px) = rect.and_then(|r| draw(ops, r, Vec2::ZERO)) else {
         recolour(ops, map);
         return;
     };
@@ -229,6 +700,35 @@ fn recolour_drawn(ops: &mut Vec<Op>, map: &ColorMap, area: Rect) {
     if let Some(op) = picture_op(&px) {
         *ops = vec![op];
     }
+}
+
+/// Where lottie-web's SVG filter reaches on a layer that drew `ops`
+/// through `world`, in frame coordinates: the box of the paths in the
+/// layer's own coordinates (strokes left out, as SVG measures it), grown
+/// by a tenth of its size each way, the region an SVG filter takes when
+/// it names none, and kept to the layer's `own` rectangle. `None` when
+/// the layer is flattened to nothing.
+fn filter_region(ops: &[Op], world: Affine, own: Option<Rect>) -> Option<BezPath> {
+    if world.determinant().abs() < f64::EPSILON {
+        return None;
+    }
+    let local = world.inverse();
+    let drawn = ops
+        .iter()
+        .map(|op| {
+            let mut path = (*op.path).clone();
+            path.apply_affine(local);
+            path.bounding_box()
+        })
+        .reduce(|a, b| a.union(b))?;
+    let grown = drawn.inflate(drawn.width() / 10.0, drawn.height() / 10.0);
+    let region = own.map_or(grown, |own| grown.intersect(own));
+    if region.width() <= 0.0 || region.height() <= 0.0 {
+        return None;
+    }
+    let mut path = region.to_path(TOLERANCE);
+    path.apply_affine(world);
+    Some(path)
 }
 
 /// Whether a translucent op of `ops` (bottom first) lies over another.
@@ -303,16 +803,16 @@ struct Pixels {
     channels: Vec<f32>,
 }
 
-/// `ops` drawn into the pixels of `rect`, or `None` when the painter
-/// cannot hold that many: every buffer is then sized and indexed as the
-/// painter allocated, never as asked.
-fn draw(ops: &[Op], rect: Rect) -> Option<Pixels> {
+/// `ops` drawn into the pixels of `rect`, moved by `moved`, or `None`
+/// when the painter cannot hold that many: every buffer is then sized and
+/// indexed as the painter allocated, never as asked.
+fn draw(ops: &[Op], rect: Rect, moved: Vec2) -> Option<Pixels> {
     let mut painter = CanvasPainter::new(rect.width() as u32, rect.height() as u32);
     let (w, h) = painter.size();
     if f64::from(w) != rect.width() || f64::from(h) != rect.height() {
         return None;
     }
-    let shift = Affine::translate(-rect.origin().to_vec2());
+    let shift = Affine::translate(moved - rect.origin().to_vec2());
     let st = DrawState {
         transform: shift,
         ..DrawState::default()
@@ -372,7 +872,7 @@ fn blurred(ops: &[Op], area: Rect, sigma: f64, across: bool, down: bool) -> Opti
     }
     let (rx, ry) = (if across { r } else { 0.0 }, if down { r } else { 0.0 });
     let rect = pixel_rect(ops, |b| b.inflate(rx, ry), area, r)?;
-    let mut px = draw(ops, rect)?;
+    let mut px = draw(ops, rect, Vec2::ZERO)?;
     blur(&mut px.channels, px.w, px.h, 4, radii, across, down);
     picture_op(&px)
 }
@@ -386,40 +886,25 @@ struct Shadow {
     sigma: f64,
 }
 
-/// The shadow `ops` cast: a picture to draw under them.
+/// The shadow `ops` cast: a picture to draw under them. One that neither
+/// moves nor softens still shows through a translucent layer.
 fn shadowed(ops: &[Op], area: Rect, shadow: Shadow) -> Option<Op> {
     if shadow.color.a <= 0.0 {
         return None;
     }
-    // Whole pixels, as ThorVG moves it.
-    let offset = Vec2::new(shadow.offset.x.trunc(), shadow.offset.y.trunc());
+    let offset = shadow.offset;
     let radii = box_radii(shadow.sigma);
     let r = radii.iter().sum::<usize>() as f64;
-    if r == 0.0 && offset == Vec2::ZERO {
-        return None;
-    }
     let rect = pixel_rect(
         ops,
         |b| b.union(b + offset).inflate(r, r),
         area,
         r + offset.hypot(),
     )?;
-    let mut px = draw(ops, rect)?;
-    let (w, h) = (px.w, px.h);
-    // The coverage, moved.
-    let (dx, dy) = (offset.x as isize, offset.y as isize);
-    let mut alpha = vec![0.0f32; w * h];
-    for y in 0..h {
-        let Some(sy) = y.checked_add_signed(-dy).filter(|&s| s < h) else {
-            continue;
-        };
-        for x in 0..w {
-            if let Some(sx) = x.checked_add_signed(-dx).filter(|&s| s < w) {
-                alpha[y * w + x] = px.channels[(sy * w + sx) * 4 + 3];
-            }
-        }
-    }
-    blur(&mut alpha, w, h, 1, radii, true, true);
+    // The coverage, drawn where the shadow falls, parts of a pixel too.
+    let mut px = draw(ops, rect, offset)?;
+    let mut alpha: Vec<f32> = px.channels.iter().skip(3).step_by(4).copied().collect();
+    blur(&mut alpha, px.w, px.h, 1, radii, true, true);
     let c = shadow.color;
     px.channels = alpha
         .iter()
@@ -550,7 +1035,7 @@ mod tests {
             controls,
         };
         let shadow = effect(
-            DROP_SHADOW,
+            EffectKind::DropShadow,
             vec![
                 fixed(json!([0, 0, 0, 1])),
                 fixed(json!(255)),
@@ -559,9 +1044,12 @@ mod tests {
                 fixed(json!(20)),
             ],
         );
-        let blur = effect(GAUSSIAN_BLUR, vec![fixed(json!(20)), fixed(json!(1))]);
+        let blur = effect(
+            EffectKind::GaussianBlur,
+            vec![fixed(json!(20)), fixed(json!(1))],
+        );
         let tint = effect(
-            TINT,
+            EffectKind::Tint,
             vec![fixed(json!([0, 0, 0, 1])), fixed(json!([1, 1, 1, 1]))],
         );
         for e in [shadow, blur, tint] {
@@ -571,11 +1059,46 @@ mod tests {
                 0.0,
                 Affine::IDENTITY,
                 wide,
+                None,
                 &mut ops,
             );
-            assert_eq!(ops.len(), 2, "kind {}", e.kind);
+            assert_eq!(ops.len(), 2, "{:?}", e.kind);
             assert!(ops.iter().all(|o| matches!(o.brush, Brush::Solid(_))));
         }
+    }
+
+    /// Levels whose alpha output black is above 0 shows the clear pixels
+    /// of a precomp's whole rectangle, not only what it drew.
+    #[test]
+    fn levels_raising_alpha_colour_the_layers_box_grown_by_a_tenth() {
+        let area = Rect::new(0.0, 0.0, 40.0, 40.0);
+        let mut ops = vec![Op {
+            path: Arc::new(Rect::new(10.0, 10.0, 20.0, 20.0).to_path(TOLERANCE)),
+            style: ShapeStyle::Fill(FillRule::NonZero),
+            brush: Brush::Solid(Rgba::from_straight(1.0, 1.0, 1.0, 1.0)),
+        }];
+        let half = Levels {
+            out_black: 0.5,
+            ..Levels::IDENTITY
+        };
+        let map = ColorMap::Levels(ChannelLevels {
+            rgb: Levels::IDENTITY,
+            channels: [Levels::IDENTITY, Levels::IDENTITY, Levels::IDENTITY, half],
+            tables: None,
+        });
+        recolour_drawn(&mut ops, &map, area, Affine::IDENTITY, None);
+        let [op] = ops.as_slice() else {
+            panic!("{} ops", ops.len());
+        };
+        let Brush::Image(image) = &op.brush else {
+            panic!("not drawn into pixels");
+        };
+        // The square is 10 wide, so the region runs from 9 to 21.
+        assert_eq!((image.image.width(), image.image.height()), (12, 12));
+        // A clear corner is now black at half opacity; the square stays.
+        assert_eq!(image.image.data()[..4], [0, 0, 0, 128]);
+        let middle = (6 * 12 + 6) * 4;
+        assert_eq!(image.image.data()[middle..middle + 4], [255; 4]);
     }
 
     #[test]
@@ -586,13 +1109,179 @@ mod tests {
             dark: [1.0, 0.0, 0.0],
             blend: 0.0,
         };
-        assert_eq!(map.straight([0.0; 3], 1.0).0, [1.0, 0.0, 0.0]);
-        assert_eq!(map.straight([1.0; 3], 1.0).0, [1.0, 1.0, 0.0]);
-        let (mid, _) = map.straight([0.5; 3], 1.0);
-        assert!(
-            mid.iter()
-                .zip([0.0, 1.0, 0.0])
-                .all(|(a, b)| (a - b).abs() < 1e-3)
-        );
+        assert!(near(map.straight([0.0; 3], 1.0).0, [1.0, 0.0, 0.0]));
+        assert!(near(map.straight([1.0; 3], 1.0).0, [1.0, 1.0, 0.0]));
+        assert!(near(map.straight([0.5; 3], 1.0).0, [0.0, 1.0, 0.0]));
+    }
+
+    fn near(a: [f32; 3], b: [f32; 3]) -> bool {
+        a.iter().zip(b).all(|(a, b)| (a - b).abs() < 2e-3)
+    }
+
+    #[test]
+    fn levels_map_the_input_range_to_the_output_range() {
+        let levels = |in_black, in_white, gamma, out_black, out_white| Levels {
+            in_black,
+            in_white,
+            gamma,
+            out_black,
+            out_white,
+            ..Levels::IDENTITY
+        };
+        assert_eq!(Levels::IDENTITY.map(0.25), 0.25);
+        assert_eq!(levels(0.0, 0.5, 1.0, 0.0, 1.0).map(0.25), 0.5);
+        assert_eq!(levels(0.0, 0.5, 1.0, 0.0, 1.0).map(0.75), 1.0);
+        assert!((levels(0.0, 1.0, 2.0, 0.0, 1.0).map(0.25) - 0.5).abs() < 1e-6);
+        // A reversed input range turns the curve round.
+        assert_eq!(levels(1.0, 0.0, 1.0, 0.0, 1.0).map(0.25), 0.75);
+        // An output range alone squeezes it.
+        assert_eq!(levels(0.0, 1.0, 1.0, 0.25, 0.75).map(1.0), 0.75);
+        // Unclipped, the curve runs past the output white up to 1.
+        let open = Levels {
+            clip_white: false,
+            ..levels(0.0, 0.5, 1.0, 0.0, 0.8)
+        };
+        assert_eq!(open.map(0.5), 0.8);
+        assert_eq!(open.map(1.0), 1.0);
+        assert_eq!(levels(0.0, 0.5, 1.0, 0.0, 0.8).map(1.0), 0.8);
+    }
+
+    #[test]
+    fn pro_levels_tables_take_a_full_channel_to_black_at_a_gamma_of_0() {
+        let curve = Levels {
+            gamma: 0.0,
+            out_black: 0.25,
+            ..Levels::IDENTITY
+        };
+        let mut levels = ChannelLevels {
+            rgb: curve,
+            channels: [Levels::IDENTITY; 4],
+            tables: None,
+        };
+        // Read straight off the curve, a full channel stays full.
+        assert_eq!(levels.at(0, 1.0), 1.0);
+        levels.tables = Some(Box::new([
+            curve.table(),
+            Levels::IDENTITY.table(),
+            Levels::IDENTITY.table(),
+            Levels::IDENTITY.table(),
+            Levels::IDENTITY.table(),
+        ]));
+        assert_eq!(levels.at(0, 1.0), 0.25);
+        assert_eq!(levels.at(0, 0.5), 0.25);
+        // An identity table reads back what it is given, near enough.
+        assert!((levels.at(1, 0.3) - 0.3).abs() < 2e-3);
+        assert!((levels.at(1, 1.0) - 1.0).abs() < 1e-6);
+    }
+
+    #[test]
+    fn black_and_white_weighs_each_hue() {
+        let map = ColorMap::BlackAndWhite([0.4, 0.6, 0.4, 0.6, 0.2, 0.8]);
+        assert!(near(map.straight([1.0, 0.0, 0.0], 1.0).0, [0.4; 3]));
+        assert!(near(map.straight([1.0, 1.0, 0.0], 1.0).0, [0.6; 3]));
+        assert!(near(map.straight([1.0, 0.0, 1.0], 1.0).0, [0.8; 3]));
+        assert!(near(map.straight([0.5; 3], 1.0).0, [0.5; 3]));
+    }
+
+    #[test]
+    fn brightness_and_contrast_follow_after_effects_curves() {
+        // 2^(1.8 / 3) steeper towards white.
+        let b = brightness_contrast([0.5; 3], 50.0, 0.0, false);
+        assert!(near(b, [1.0 - 0.5f32.powf(2f32.powf(0.6)); 3]), "{b:?}");
+        // Contrast keeps the middle grey and the ends.
+        for v in [0.0, 0.5, 1.0] {
+            assert!(near(brightness_contrast([v; 3], 0.0, 80.0, false), [v; 3]));
+        }
+        assert!(brightness_contrast([0.25; 3], 0.0, 80.0, false)[0] < 0.25);
+        // Legacy: brightness an offset out of 255, contrast -100 flat grey.
+        assert!(near(
+            brightness_contrast([0.4; 3], 51.0, 0.0, true),
+            [0.6; 3]
+        ));
+        assert!(near(
+            brightness_contrast([0.9; 3], 0.0, -100.0, true),
+            [0.5; 3]
+        ));
+    }
+
+    #[test]
+    fn hue_saturation_turns_hues_and_greys_them() {
+        assert!(near(
+            hue_saturation([1.0, 0.0, 0.0], 120.0, 0.0, 0.0),
+            [0.0, 1.0, 0.0]
+        ));
+        assert!(near(
+            hue_saturation([1.0, 0.5, 0.0], 0.0, -100.0, 0.0),
+            [0.5; 3]
+        ));
+        assert!(near(hue_saturation([0.5; 3], 0.0, 0.0, 50.0), [0.75; 3]));
+        assert!(near(hue_saturation([0.5; 3], 0.0, 0.0, -50.0), [0.25; 3]));
+        // Saturating stops where a channel would leave 0 to 1.
+        let s = hue_saturation([0.6, 0.4, 0.4], 0.0, 100.0, 0.0);
+        assert!(s.iter().all(|c| (0.0..=1.0).contains(c)), "{s:?}");
+    }
+
+    #[test]
+    fn hsl_goes_there_and_back() {
+        for rgb in [
+            [1.0, 0.0, 0.0],
+            [0.2, 0.6, 0.9],
+            [0.5, 0.5, 0.5],
+            [0.9, 0.1, 0.7],
+        ] {
+            assert!(near(from_hsl(to_hsl(rgb)), rgb), "{rgb:?}");
+        }
+    }
+
+    #[test]
+    fn invert_turns_the_channel_asked() {
+        let red = [1.0, 0.0, 0.0];
+        assert!(near(invert(1, red, 1.0).0, [0.0, 1.0, 1.0]));
+        assert!(near(invert(3, red, 1.0).0, [1.0, 1.0, 0.0]));
+        assert_eq!(invert(16, red, 0.25).1, 0.75);
+        // Y only: the luma turned round, the colour kept.
+        let (y, _) = invert(12, [0.5; 3], 1.0);
+        assert!(near(y, [0.5; 3]), "{y:?}");
+    }
+
+    #[test]
+    fn grey_is_the_mean_of_the_light() {
+        // Blue is a third of white's light.
+        assert!((grey([0.0, 0.0, 1.0]) - to_srgb(1.0 / 3.0)).abs() < 1e-6);
+        assert!((grey([0.5; 3]) - 0.5).abs() < 1e-6);
+    }
+
+    #[test]
+    fn a_transform_effect_moves_scales_and_fades_about_its_anchor() {
+        use serde_json::json;
+        let fixed = |v: serde_json::Value| crate::model::prop(&json!({ "a": 0, "k": v }));
+        let controls = [
+            json!([50, 50]),
+            json!([30, 50]),
+            json!(1),
+            json!(50),
+            json!(200),
+            json!(0),
+            json!(0),
+            json!(90),
+            json!(50),
+        ]
+        .map(fixed)
+        .into();
+        let effect = Effect {
+            kind: EffectKind::Transform,
+            enabled: true,
+            controls,
+        };
+        let (m, alpha) = transform(std::slice::from_ref(&effect), 0.0);
+        assert_eq!(alpha, 0.5);
+        // Uniform: the height's 50 both ways, then a quarter turn.
+        let p = m * Point::new(70.0, 50.0);
+        assert!((p - Point::new(30.0, 60.0)).hypot() < 1e-9, "{p:?}");
+        let off = Effect {
+            enabled: false,
+            ..effect
+        };
+        assert_eq!(transform(&[off], 0.0), (Affine::IDENTITY, 1.0));
     }
 }

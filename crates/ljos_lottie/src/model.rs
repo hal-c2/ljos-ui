@@ -115,21 +115,82 @@ pub enum MaskMode {
     Difference,
 }
 
-/// One of a layer's effects: its type and its controls, in their order,
-/// as the format identifies them, by position.
+/// One of a layer's effects that is drawn: which it is and its controls,
+/// in their order, as the format identifies them, by position.
 #[derive(Debug)]
 pub struct Effect {
-    /// The effect's `ty`: 20 Tint, 21 Fill, 23 Tritone, 25 Drop Shadow,
-    /// 29 Gaussian Blur, and others this crate does not draw.
-    pub kind: i64,
+    pub kind: EffectKind,
     /// Whether it is switched on (`en`).
     pub enabled: bool,
-    /// Each control's value (`ef[i].v`), a number or a colour.
+    /// Each control's value (`ef[i].v`), a number, a point or a colour.
     pub controls: Vec<Prop>,
 }
 
-/// The effect types drawn (see [`Effect::kind`]).
-pub const DRAWN_EFFECTS: [i64; 5] = [20, 21, 23, 25, 29];
+/// The effects drawn. lottie-web knows an effect by its type (`ty`);
+/// After Effects writes those it has no type for as type 5 with their
+/// match name (`mn`), the name Skia's Skottie knows them by.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum EffectKind {
+    /// 20, `ADBE Tint`.
+    Tint,
+    /// 21, `ADBE Fill`.
+    Fill,
+    /// 23, `ADBE Tritone`.
+    Tritone,
+    /// 24, `ADBE Pro Levels2`: Levels (Individual Controls).
+    ProLevels,
+    /// 25, `ADBE Drop Shadow`.
+    DropShadow,
+    /// 29, `ADBE Gaussian Blur 2`.
+    GaussianBlur,
+    /// 35, `ADBE Geometry2`.
+    Transform,
+    /// `ADBE Easy Levels2`: Levels.
+    EasyLevels,
+    /// `ADBE Black&White`.
+    BlackAndWhite,
+    /// `ADBE Threshold2`.
+    Threshold,
+    /// `ADBE Invert`.
+    Invert,
+    /// `ADBE Brightness & Contrast 2`.
+    BrightnessContrast,
+    /// `ADBE HUE SATURATION`.
+    HueSaturation,
+}
+
+impl EffectKind {
+    /// The effect of type `ty` and match name `mn`, if it is drawn. A type
+    /// lottie-web knows is that effect, whatever its name; any other is
+    /// known by its name.
+    pub fn of(ty: i64, mn: Option<&str>) -> Option<Self> {
+        Some(match ty {
+            20 => Self::Tint,
+            21 => Self::Fill,
+            23 => Self::Tritone,
+            24 => Self::ProLevels,
+            25 => Self::DropShadow,
+            29 => Self::GaussianBlur,
+            35 => Self::Transform,
+            _ => match mn? {
+                "ADBE Tint" => Self::Tint,
+                "ADBE Fill" => Self::Fill,
+                "ADBE Tritone" => Self::Tritone,
+                "ADBE Pro Levels2" => Self::ProLevels,
+                "ADBE Drop Shadow" => Self::DropShadow,
+                "ADBE Gaussian Blur 2" => Self::GaussianBlur,
+                "ADBE Geometry2" => Self::Transform,
+                "ADBE Easy Levels2" => Self::EasyLevels,
+                "ADBE Black&White" => Self::BlackAndWhite,
+                "ADBE Threshold2" => Self::Threshold,
+                "ADBE Invert" => Self::Invert,
+                "ADBE Brightness & Contrast 2" => Self::BrightnessContrast,
+                "ADBE HUE SATURATION" => Self::HueSaturation,
+                _ => return None,
+            },
+        })
+    }
+}
 
 #[derive(Debug)]
 pub enum LayerKind {
@@ -138,6 +199,9 @@ pub enum LayerKind {
         id: String,
         /// Time remapping, in seconds.
         remap: Option<Prop>,
+        /// The rectangle it shows its composition in, from its origin.
+        width: f64,
+        height: f64,
     },
     Solid {
         color: [f64; 4],
@@ -390,6 +454,8 @@ pub(crate) fn layer(o: &Map<String, Value>, warnings: &mut Vec<String>) -> Layer
                 .unwrap_or_default()
                 .to_owned(),
             remap: o.get("tm").map(prop),
+            width: f(o, "w", 0.0),
+            height: f(o, "h", 0.0),
         },
         1 => LayerKind::Solid {
             color: o
@@ -478,19 +544,24 @@ fn effects(list: Option<&Value>, warnings: &mut Vec<String>) -> Vec<Effect> {
     };
     let mut out = Vec::new();
     for o in list.iter().filter_map(Value::as_object) {
-        let kind = o.get("ty").and_then(Value::as_i64).unwrap_or(-1);
+        let ty = o.get("ty").and_then(Value::as_i64).unwrap_or(-1);
+        let mn = o.get("mn").and_then(Value::as_str);
         // `en` is left out by some exporters: an effect is on unless it
         // says it is off.
         let enabled = o.get("en").is_none_or(|_| flag(o, "en"));
-        if !DRAWN_EFFECTS.contains(&kind) {
-            // Expression controls (5) hold values for expressions and
-            // draw nothing themselves.
-            if enabled && kind != 5 {
-                let name = o.get("nm").and_then(Value::as_str).unwrap_or("?");
-                warnings.push(format!("effect {kind} ({name}) is not drawn"));
+        let Some(kind) = EffectKind::of(ty, mn) else {
+            // Expression controls (type 5, "ADBE Slider Control" and the
+            // like) hold values for expressions and draw nothing
+            // themselves.
+            let control = ty == 5 && mn.is_none_or(|mn| mn.ends_with(" Control"));
+            if enabled && !control {
+                let name = mn
+                    .or_else(|| o.get("nm").and_then(Value::as_str))
+                    .unwrap_or("?");
+                warnings.push(format!("effect {ty} ({name}) is not drawn"));
             }
             continue;
-        }
+        };
         let controls = o
             .get("ef")
             .and_then(Value::as_array)
