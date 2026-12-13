@@ -187,7 +187,8 @@ Feature: Modifiers reshape the shapes before them
           LottieAnimation { source: "offset-round.json"; autoPlay: false }
         }
         """
-      Then the pixel at 22, 22 of the window is "#000000"
+      Then the pixel at 21, 21 of the window is "#000000"
+      And the pixel at 23, 23 of the window is "#ffffff"
       And the pixel at 21, 50 of the window is "#ffffff"
       And the pixel at 50, 21 of the window is "#ffffff"
 
@@ -255,7 +256,7 @@ Feature: Modifiers reshape the shapes before them
         """
       Then the pixel at 13, 50 of the window is "#ffffff"
       And the pixel at 87, 50 of the window is "#ffffff"
-      And the pixel at 12, 42 of the window is "#000000"
+      And the pixel at 11, 41 of the window is "#000000"
 
   # Qt's Lottie player draws none of these modifiers: the shapes before
   # them are drawn as they are.
