@@ -16,9 +16,6 @@ lottie/gif_embedded.json image: image layers are not drawn (score 0.000 at frame
 lottie/image.json image: image layers are not drawn; the text is drawn right, also uses masks, slots (score 0.656 at frame 44)
 set_random/a/random_timer.json image: image layers are not drawn, also uses modifiers (score 0.138 at frame 1)
 
-# modifiers
-star_rating/animations/251e9c3e-3cd5-4c75-b935-199dafd8ac4f.json modifiers: the round corners match; at frame 44 stars 4 and 5 are filled in the picture and only outlined in Ljós, where their filled layers start at 30 and 40 and scale up from 0 (score 0.767 at frame 44)
-
 # paths
 emojis/animations/blush.json paths: shapes, paths, strokes or transforms drawn wrong (10 differing pixels together at frame 89 (score 0.996))
 emojis/animations/confused.json paths: shapes, paths, strokes or transforms drawn wrong (1086 differing pixels together at frame 179 (score 0.909))
