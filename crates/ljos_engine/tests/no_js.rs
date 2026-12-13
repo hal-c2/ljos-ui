@@ -138,6 +138,113 @@ fn a_file_that_imports_a_script_is_refused_and_names_the_script() {
     assert_eq!(h.engine.object_count(), 0);
 }
 
+/// What a file that is refused stood in for is not on record, and its
+/// warning is still said for the first file that loads with it.
+#[cfg(not(feature = "js"))]
+#[test]
+fn a_refused_file_leaves_no_stand_in_behind() {
+    use ljos_compiler::{Project, compile_file};
+    use ljos_engine::MapSource;
+    use ljos_front::QtTypeOracle;
+
+    let mut project = Project::new(QtTypeOracle);
+    project.add_script("logic.js", "function twice(x) { return x * 2 }\n");
+    let gizmo = "import QtQuick\nimport QtQuick3D.Helpers\n";
+    project.add(
+        "Refused",
+        &format!("{gizmo}import \"logic.js\" as Logic\n\nItem {{ SceneGizmo {{ }} }}\n"),
+    );
+    project.add("Main", &format!("{gizmo}\nItem {{ SceneGizmo {{ }} }}\n"));
+    let mut source = MapSource::new();
+    for key in ["Refused", "Main"] {
+        let compiled = compile_file(&project, key).expect("compiles");
+        assert!(!compiled.has_errors(), "{:?}", compiled.diagnostics);
+        source.insert(key, compiled.file);
+    }
+
+    let h = support::engine();
+    h.engine.set_component_source(source);
+    assert!(
+        h.engine
+            .create_from_url("Refused", None, Vec::new())
+            .is_err()
+    );
+    assert!(h.engine.stood_in_modules().is_empty());
+    let refused = h.warnings();
+    assert!(
+        !refused.iter().any(|w| w.contains("SceneGizmo")),
+        "{refused:?}"
+    );
+
+    h.engine.create_from_url("Main", None, Vec::new()).unwrap();
+    assert_eq!(h.engine.stood_in_modules(), ["QtQuick3D.Helpers"]);
+    let loaded = h.warnings();
+    assert!(
+        loaded
+            .iter()
+            .any(|w| w.contains("Main") && w.contains("SceneGizmo")),
+        "{loaded:?}"
+    );
+}
+
+/// The same for a library file a type of the application is.
+#[cfg(not(feature = "js"))]
+#[test]
+fn a_refused_library_file_leaves_no_stand_in_behind() {
+    use ljos_compiler::{Project, compile_file};
+    use ljos_engine::MapSource;
+    use ljos_front::QtTypeOracle;
+
+    let mut project = Project::new(QtTypeOracle);
+    project.add(
+        "Lib/Gizmo",
+        "import QtQuick\nimport QtQuick3D.Helpers\nItem {\n  visible: /^a+$/.test(\"aaa\")\n  SceneGizmo { }\n}\n",
+    );
+    project.add_type("Kit", "Gizmo", "Lib/Gizmo");
+    project.add(
+        "Uses",
+        "import QtQuick\nimport Kit\nItem {\n  Gizmo { }\n}\n",
+    );
+    project.add(
+        "Main",
+        "import QtQuick\nimport QtQuick3D.Helpers\nItem {\n  SceneGizmo { }\n}\n",
+    );
+    let compiled = |key: &str| {
+        let c = compile_file(&project, key).unwrap_or_else(|d| panic!("{d:?}"));
+        assert!(!c.has_errors(), "{key}: {:?}", c.diagnostics);
+        c.file
+    };
+    let mut library = MapSource::new();
+    library.insert("Lib/Gizmo", compiled("Lib/Gizmo"));
+    let mut app = MapSource::new();
+    app.insert("Uses", compiled("Uses"));
+    app.insert("Main", compiled("Main"));
+
+    let h = support::engine();
+    h.engine.add_component_library(library);
+    h.engine.set_component_source(app);
+    let err = h
+        .engine
+        .create_from_url("Uses", None, Vec::new())
+        .expect_err("a library file with a binding only QuickJS runs cannot load without it");
+    assert!(err.to_string().contains("needs the `js` feature"), "{err}");
+    let refused = h.warnings();
+    assert!(
+        !refused.iter().any(|w| w.contains("SceneGizmo")),
+        "{refused:?}"
+    );
+
+    h.engine.create_from_url("Main", None, Vec::new()).unwrap();
+    assert_eq!(h.engine.stood_in_modules(), ["QtQuick3D.Helpers"]);
+    let loaded = h.warnings();
+    assert!(
+        loaded
+            .iter()
+            .any(|w| w.contains("Main") && w.contains("SceneGizmo")),
+        "{loaded:?}"
+    );
+}
+
 #[test]
 fn a_value_stays_sixteen_bytes() {
     assert_eq!(std::mem::size_of::<Value>(), 16);

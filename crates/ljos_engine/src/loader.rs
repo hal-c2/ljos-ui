@@ -1622,10 +1622,12 @@ impl Engine {
         }
         let stood = self.check_imports(&url, &ir)?;
         let used = modules_of(&ir);
-        let tell = self.note_stood_in(&url, stood, false);
         let file = Rc::new(LoadedFile::new(key, url, ir, bytecode));
         #[cfg(not(feature = "js"))]
         self.refuse_scripts(&file)?;
+        // Only once nothing can refuse the file: a refused file leaves no
+        // stand-in on record and no warning said for it.
+        let tell = self.note_stood_in(&file.url, stood, false);
         file.epoch.set(self.inner.reload.epoch.get());
         let mut loader = self.inner.loader.borrow_mut();
         let len = loader.used_modules.len();
