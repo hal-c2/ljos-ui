@@ -13,7 +13,8 @@ Feature: Checking and auditing a program whose modules are on its import path
   is compiled with the project and not reported on itself. `ljos audit`
   takes several files, or a directory for every file below it, and
   audits a directory's files in one engine, in one report, failing when
-  any of them has an error.
+  any of them has an error. It knows the program's own types as `ljos run`
+  does: from the file `--types` names, else the project's `ljostypes.json`.
 
   Background:
     Given the file "shared/Parts/qmldir":
@@ -111,3 +112,72 @@ Feature: Checking and auditing a program whose modules are on its import path
       When the author runs "ljos audit app/Heavy.qml app/Main.qml -I shared --matrix current --rules health-turn-over-budget"
       Then the command exits with status 1
       And the command's output mentions "2 file(s): 1 error(s), 0 warning(s), 0 hint(s)"
+
+    Scenario: A directory of one file is said as a directory of several
+      Given the file "solo/Main.qml":
+        """qml
+        import QtQuick
+        Rectangle { width: 200; height: 100; color: "white" }
+        """
+      When the author runs "ljos audit solo --matrix current --rules layout-offscreen"
+      Then the command exits with status 0
+      And the command's output mentions "solo/Main.qml:"
+      And the command's output mentions "1 file(s): 0 error(s), 0 warning(s), 0 hint(s)"
+
+  Rule: The audit knows the program's own types as ljos run does
+
+    Scenario: The project's ljostypes.json is read
+      Given the file "meter/ljostypes.json":
+        """json
+        {"format": 2, "modules": [{"uri": "App.Gauges", "versions": ["1.0"], "types": [
+          {"name": "Gauge", "since": "1.0", "base": "Item", "baseModule": "QtQuick",
+           "creatable": true, "defaultProperty": null, "attached": null,
+           "properties": [{"name": "value", "type": "real", "kind": "value", "readonly": false,
+             "final": true, "required": false, "constant": false, "group": false,
+             "notify": "valueChanged"}],
+           "signals": [], "methods": []}]}]}
+        """
+      And the file "meter/Main.qml":
+        """qml
+        import QtQuick
+        import App.Gauges
+
+        Rectangle {
+            width: 200
+            height: 100
+            color: "white"
+            Gauge { x: 10; y: 10; width: 40; height: 20; value: 3 }
+        }
+        """
+      When the author runs "ljos audit meter/Main.qml --matrix current --rules layout-offscreen"
+      Then the command exits with status 0
+      And the command's output mentions "Gauge stand in: no Rust code provides them"
+      And the command's output mentions "0 error(s), 0 warning(s), 0 hint(s) at 1 point(s)"
+
+    Scenario: --types names the file to read
+      Given the file "types/gauges.json":
+        """json
+        {"format": 2, "modules": [{"uri": "App.Gauges", "versions": ["1.0"], "types": [
+          {"name": "Gauge", "since": "1.0", "base": "Item", "baseModule": "QtQuick",
+           "creatable": true, "defaultProperty": null, "attached": null,
+           "properties": [{"name": "value", "type": "real", "kind": "value", "readonly": false,
+             "final": true, "required": false, "constant": false, "group": false,
+             "notify": "valueChanged"}],
+           "signals": [], "methods": []}]}]}
+        """
+      And the file "plain/Main.qml":
+        """qml
+        import QtQuick
+        import App.Gauges
+
+        Rectangle {
+            width: 200
+            height: 100
+            color: "white"
+            Gauge { x: 10; y: 10; width: 40; height: 20; value: 3 }
+        }
+        """
+      When the author runs "ljos audit plain/Main.qml --types types/gauges.json --matrix current --rules layout-offscreen"
+      Then the command exits with status 0
+      And the command's output mentions "Gauge stand in: no Rust code provides them"
+      And the command's output mentions "0 error(s), 0 warning(s), 0 hint(s) at 1 point(s)"
