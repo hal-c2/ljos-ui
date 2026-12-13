@@ -108,6 +108,8 @@ pub(crate) struct WinState {
     /// A window that names itself moved or changed size while shown as
     /// itself, and its frame is not kept yet.
     pub(crate) frame_moved: Cell<bool>,
+    /// When the moved frame is kept, if nothing moves it again first.
+    pub(crate) frame_settle: Cell<Option<ljos_runtime::TimerId>>,
     /// What had the keyboard before the window was shown (without a
     /// host): it gets it back when the window hides.
     prev_focus: Cell<Option<ObjectId>>,
@@ -130,6 +132,7 @@ impl Default for WinState {
             adopted: Cell::new(false),
             placed: Cell::new(false),
             frame_moved: Cell::new(false),
+            frame_settle: Cell::new(None),
             prev_focus: Cell::new(None),
             self_active: Cell::new(false),
             attached: Cell::new(None),

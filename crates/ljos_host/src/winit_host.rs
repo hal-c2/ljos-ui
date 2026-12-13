@@ -363,15 +363,21 @@ impl<U: 'static> HostControl for WinitControl<'_, U> {
     }
 
     fn create_window(&mut self, a: &WindowAttributes) -> Result<WindowId, HostError> {
+        // On macOS a window made maximized goes back, when the user
+        // un-maximizes it, to the frame it was made with, which winit puts
+        // a title bar off (below). Such a window is made hidden and as
+        // itself, put in its place, and maximized before it shows.
+        let zoom_after =
+            cfg!(target_os = "macos") && a.state == WindowState::Maximized && a.position.is_some();
         let mut attrs = Window::default_attributes()
             .with_title(a.title.clone())
-            .with_visible(a.visible)
+            .with_visible(a.visible && !zoom_after)
             .with_resizable(a.resizable)
             .with_enabled_buttons(buttons(a.buttons))
             .with_transparent(a.transparent)
             .with_window_level(level(a.level))
             .with_active(a.active)
-            .with_maximized(a.state == WindowState::Maximized)
+            .with_maximized(a.state == WindowState::Maximized && !zoom_after)
             .with_fullscreen(fullscreen(a.state));
         if let Some(size) = a.size {
             attrs = attrs.with_inner_size(logical(size));
@@ -408,6 +414,12 @@ impl<U: 'static> HostControl for WinitControl<'_, U> {
         #[cfg(target_os = "macos")]
         if let Some([x, y]) = a.position {
             window.set_outer_position(LogicalPosition::new(x, y));
+        }
+        if zoom_after {
+            window.set_maximized(true);
+            if a.visible {
+                window.set_visible(true);
+            }
         }
         if a.state == WindowState::Minimized {
             window.set_minimized(true);
