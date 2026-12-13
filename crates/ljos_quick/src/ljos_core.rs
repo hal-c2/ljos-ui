@@ -75,7 +75,6 @@ mod tests {
             "Task",
             "Clock",
             "Instant",
-            "Worker",
         ] {
             assert!(engine.lookup_type(MODULE, name).is_some(), "{name}");
             assert!(
@@ -83,6 +82,17 @@ mod tests {
                 "{name} is still in Ljos.Ui"
             );
         }
+        // A Worker is here only in a build with the workers; in one
+        // without, a file that makes one is told how to build them in.
+        assert_eq!(
+            engine.lookup_type(MODULE, "Worker").is_some(),
+            ljos_platform::WORKERS
+        );
+        assert!(
+            engine
+                .lookup_type(crate::ljos_ui::MODULE, "Worker")
+                .is_none()
+        );
     }
 
     #[test]
