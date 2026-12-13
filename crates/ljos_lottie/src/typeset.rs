@@ -1086,8 +1086,9 @@ mod tests {
     #[test]
     fn text_on_a_closed_path_goes_round_again() {
         // A square of side 100 is 400 round: a letter whose middle is 455
-        // along stands 55 along its top edge.
-        let mask = r#"{"pt":{"a":0,"k":{"c":true,"v":[[0,0],[100,0],[100,100],[0,100]],
+        // along stands 55 along its top edge. The mask is the text's path
+        // only (mode None), so it cuts nothing away.
+        let mask = r#"{"mode":"n","pt":{"a":0,"k":{"c":true,"v":[[0,0],[100,0],[100,100],[0,100]],
             "i":[[0,0],[0,0],[0,0],[0,0]],"o":[[0,0],[0,0],[0,0],[0,0]]}}}"#;
         let json = text_file("a", r#""p":{"m":0,"f":{"k":450}}"#, mask, "", "", PLAIN);
         let c = crate::model::parse(json.as_bytes()).unwrap();
