@@ -2966,26 +2966,56 @@ mod tests {
         assert_eq!(offsets, [0.0, 0.5, 0.75, 1.0], "{stops:?}");
     }
 
+    /// A layer drawing a 60 by 10 bar that reaches from its position along
+    /// its x axis, so which way it turns shows as well as how far.
     fn layer_with(ks: &str, extra: &str) -> Composition {
         let json = format!(
             r#"{{"fr":10,"ip":0,"op":10,"w":100,"h":100,"layers":[{{"ty":4,"ip":0,"op":10,"st":0{extra},"ks":{ks},
-               "shapes":[{{"ty":"rc","p":{{"a":0,"k":[0,0]}},"s":{{"a":0,"k":[60,10]}},"r":{{"a":0,"k":0}}}},
+               "shapes":[{{"ty":"rc","p":{{"a":0,"k":[30,0]}},"s":{{"a":0,"k":[60,10]}},"r":{{"a":0,"k":0}}}},
                          {{"ty":"fl","c":{{"a":0,"k":[1,1,1,1]}}}}]}}]}}"#
         );
         parse(json.as_bytes()).unwrap()
+    }
+
+    /// Whether the bar of [`layer_with`] points from `(x, y)` the way
+    /// `(dx, dy)` goes, one of the four straight ways.
+    fn points(c: &Composition, t: f64, (x, y): (f64, f64), (dx, dy): (f64, f64)) -> bool {
+        let b = render(c, t, Affine::IDENTITY)[0].path.bounding_box();
+        eprintln!("frame {t}: {b:?}");
+        let tip = (x + 60.0 * dx, y + 60.0 * dy);
+        let near = |a: f64, b: f64| (a - b).abs() < 1e-6;
+        let (x0, x1) = (x.min(tip.0), x.max(tip.0));
+        let (y0, y1) = (y.min(tip.1), y.max(tip.1));
+        if dx == 0.0 {
+            near(b.y0, y0) && near(b.y1, y1) && near(b.width(), 10.0)
+        } else {
+            near(b.x0, x0) && near(b.x1, x1) && near(b.height(), 10.0)
+        }
     }
 
     #[test]
     fn an_auto_oriented_layer_turns_along_its_path() {
         let ks = r#"{"p":{"a":1,"k":[{"t":0,"s":[50,10],"e":[50,90],"i":{"x":[1],"y":[1]},"o":{"x":[0],"y":[0]}},{"t":10,"s":[50,90]}]}}"#;
         let c = layer_with(ks, r#","ao":1"#);
-        for frame in [0.0, 5.0, 10.0] {
-            let b = render(&c, frame, Affine::IDENTITY)[0].path.bounding_box();
-            assert!(
-                (b.width() - 10.0).abs() < 1e-6 && (b.height() - 60.0).abs() < 1e-6,
-                "frame {frame}: {b:?}"
-            );
+        // Frame 9 is the last it is shown at: `op` 10 is the first it is out.
+        for (frame, y) in [(0.0, 10.0), (5.0, 50.0), (9.0, 82.0)] {
+            assert!(points(&c, frame, (50.0, y), (0.0, 1.0)), "frame {frame}");
         }
+        // Back up the same path it points up, and right to left, left.
+        let up = r#"{"p":{"a":1,"k":[{"t":0,"s":[50,90],"e":[50,10],"i":{"x":[1],"y":[1]},"o":{"x":[0],"y":[0]}},{"t":10,"s":[50,10]}]}}"#;
+        assert!(points(
+            &layer_with(up, r#","ao":1"#),
+            5.0,
+            (50.0, 50.0),
+            (0.0, -1.0)
+        ));
+        let left = r#"{"p":{"a":1,"k":[{"t":0,"s":[90,50],"e":[10,50],"i":{"x":[1],"y":[1]},"o":{"x":[0],"y":[0]}},{"t":10,"s":[10,50]}]}}"#;
+        assert!(points(
+            &layer_with(left, r#","ao":1"#),
+            5.0,
+            (50.0, 50.0),
+            (-1.0, 0.0)
+        ));
         // Without `ao` it stays across.
         let c = layer_with(ks, "");
         let b = render(&c, 5.0, Affine::IDENTITY)[0].path.bounding_box();
@@ -3008,8 +3038,7 @@ mod tests {
             r#","ao":1"#,
         );
         for t in [7.0, 10.0] {
-            let b = render(&c, t, Affine::IDENTITY)[0].path.bounding_box();
-            assert!((b.height() - 60.0).abs() < 1e-6, "{t}: {b:?}");
+            assert!(points(&c, t, (50.0, 50.0), (0.0, 1.0)), "{t}");
         }
     }
 
@@ -3022,8 +3051,7 @@ mod tests {
             r#","ao":1"#,
         );
         for t in [0.0, 3.0] {
-            let b = render(&c, t, Affine::IDENTITY)[0].path.bounding_box();
-            assert!((b.height() - 60.0).abs() < 1e-6, "{t}: {b:?}");
+            assert!(points(&c, t, (50.0, 10.0), (0.0, 1.0)), "{t}");
         }
     }
 
