@@ -1414,23 +1414,23 @@ fn whole_cell(min: f64, pref: f64, max: f64) -> (f64, f64, f64) {
 
 /// A child in its cell `start..end`, margins `before` and `after`: its
 /// position and size. It takes the room there is, between its minimum and
-/// maximum. At the near edge, or filling the cell, it starts where its
-/// margin ends, fraction and all, as qml6 places it; centred or at the far
-/// edge it lands on a whole pixel, as `arrangement::fit` does.
+/// maximum. What is left over moves it by a whole number of pixels, all
+/// of it for the far edge and half for the centre; it still starts where
+/// its margin ends, fraction and all, which is where qml6 puts it.
 fn fit(start: f64, end: f64, before: f64, after: f64, hint: &Hint, align: Align) -> (f64, f64) {
     let room = (end - start - before - after).max(0.0);
     let size = room.min(hint.max).max(hint.min);
     let free = room - size;
-    let at = if free <= 0.0 {
-        start + before
+    let offset = if free <= 0.0 {
+        0.0
     } else {
         match align {
-            Align::Near => start + before,
-            Align::Center => round_half_up(start + before + free / 2.0),
-            Align::Far => round_half_up(end - after - size),
+            Align::Near => 0.0,
+            Align::Center => round_half_up(free / 2.0),
+            Align::Far => round_half_up(free),
         }
     };
-    (at, size)
+    (start + before + offset, size)
 }
 
 /// The geometry of every child of `plan` in a layout `width` by `height`.
@@ -1554,14 +1554,19 @@ mod tests {
         assert_eq!(fit(0.0, 40.0, 3.0, 4.0, &h, Align::Far), (11.0, 25.0));
     }
 
-    // qml6: a near or filling child keeps its margin's fraction, a far one
-    // is rounded (rightMargin 0.3 in 50 puts a 10 wide child at 40).
+    // qml6 (RowLayout 50 high, 10 high children): topMargin 0.3 centred
+    // is 20.3, 0.7 is 20.7; at the bottom 0.3 is 40.3, with bottomMargin
+    // 0.4 too it is 39.3.
     #[test]
-    fn a_fractional_margin_moves_only_a_near_or_filling_child_off_the_pixel() {
+    fn a_fractional_margin_keeps_its_fraction_and_the_offset_is_whole() {
         assert_eq!(fit(0.0, 59.0, 0.3, 0.0, &FILL, Align::Near), (0.3, 58.7));
         let h = fixed(10.0);
         assert_eq!(fit(0.0, 50.0, 0.3, 0.0, &h, Align::Near), (0.3, 10.0));
-        assert_eq!(fit(0.0, 50.0, 0.0, 0.3, &h, Align::Far), (40.0, 10.0));
+        assert_eq!(fit(0.0, 50.0, 0.3, 0.0, &h, Align::Center), (20.3, 10.0));
+        assert_eq!(fit(0.0, 50.0, 0.7, 0.0, &h, Align::Center), (20.7, 10.0));
+        assert_eq!(fit(0.0, 50.0, 0.3, 0.0, &h, Align::Far), (40.3, 10.0));
+        let (y, _) = fit(0.0, 50.0, 0.3, 0.4, &h, Align::Far);
+        assert!((y - 39.3).abs() < 1e-9, "{y}");
     }
 
     #[test]

@@ -176,6 +176,57 @@ Feature: Sizes with a fraction of a pixel
         | b    | 21 | 0  | 10    |
         | c    | 0  | 21 | 10    |
 
+  Rule: A child is moved by whole pixels from where its margin ends
+
+    Scenario Outline: A child aligned in a taller cell keeps its margin's fraction
+      Given the QML:
+        """qml
+        import QtQuick
+        import QtQuick.Layouts
+        RowLayout {
+          width: 200
+          height: 50
+          spacing: 0
+          Item { objectName: "a"; width: 10; height: <height>; Layout.topMargin: <top>; Layout.bottomMargin: <bottom>; Layout.alignment: <align> }
+        }
+        """
+      When 100 milliseconds pass
+      Then the property "y" of "a" is <y>
+
+      Examples:
+        | height | top | bottom | align           | y    |
+        | 10     | 0.3 | 0      | Qt.AlignVCenter | 20.3 |
+        | 10     | 0.7 | 0      | Qt.AlignVCenter | 20.7 |
+        | 10.4   | 0.3 | 0      | Qt.AlignVCenter | 20.3 |
+        | 10.4   | 0   | 0      | Qt.AlignVCenter | 20   |
+        | 10     | 0.3 | 0      | Qt.AlignBottom  | 40.3 |
+        | 10     | 0.3 | 0.4    | Qt.AlignBottom  | 39.3 |
+        | 10.4   | 0   | 0      | Qt.AlignBottom  | 40   |
+        | 10     | 0.3 | 0      | Qt.AlignTop     | 0.3  |
+
+    Scenario: A child at the near edge, or filling, starts where its margin ends
+      Given the QML:
+        """qml
+        import QtQuick
+        import QtQuick.Layouts
+        ColumnLayout {
+          width: 50
+          height: 100
+          spacing: 0
+          Item { objectName: "fill"; width: 10; implicitHeight: 10; Layout.fillHeight: true; Layout.topMargin: 0.3 }
+          Item { objectName: "near"; width: 10; height: 10; Layout.leftMargin: 0.3 }
+          Item { objectName: "far"; width: 10; height: 10; Layout.rightMargin: 0.3; Layout.alignment: Qt.AlignRight }
+          Item { objectName: "wide"; height: 10; Layout.fillWidth: true; Layout.leftMargin: 0.3 }
+        }
+        """
+      When 100 milliseconds pass
+      Then the property "y" of "fill" is 0.3
+      And the property "height" of "fill" is 69.7
+      And the property "x" of "near" is 0.3
+      And the property "x" of "far" is 40
+      And the property "x" of "wide" is 0.3
+      And the property "width" of "wide" is 49.7
+
   Rule: A positioner keeps the fraction
 
     Scenario: A Column places the next child at the fraction
