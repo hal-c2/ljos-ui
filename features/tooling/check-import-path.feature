@@ -1,0 +1,86 @@
+# Sources:
+#   docs/ARCHITECTURE.md section 12.1 (development)
+#   https://github.com/hal-c2/ljos-ui/issues/1291
+#   https://github.com/hal-c2/ljos-ui/issues/1298
+# `ljos check` and `ljos audit` are Ljós's own: Qt has nothing to compare them with.
+
+@ljos-only @headless
+Feature: Checking and auditing a program whose modules are on its import path
+  A program's shared components are often in a directory of their own,
+  found on its import path. `ljos migrate` takes that path as `-I DIR`;
+  `ljos check` and `ljos audit` take it too, so a type of a module there
+  is known to them as it is to the program. What is below the import path
+  is compiled with the project and not reported on itself. `ljos audit`
+  takes several files, or a directory for every file below it, and
+  audits a directory's files in one engine, in one report, failing when
+  any of them has an error.
+
+  Background:
+    Given the file "shared/Parts/qmldir":
+      """
+      module Parts
+      Badge 1.0 Badge.qml
+      """
+    And the file "shared/Parts/Badge.qml":
+      """qml
+      import QtQuick
+      Rectangle { width: 40; height: 20; color: "steelblue" }
+      """
+    And the file "app/Main.qml":
+      """qml
+      import QtQuick
+      import Parts
+
+      Rectangle {
+          width: 200
+          height: 100
+          color: "white"
+          Badge { x: 10; y: 10 }
+      }
+      """
+
+  Rule: `ljos check` reads the import path
+
+    Scenario: A module on the import path is known to the check
+      When the author runs "ljos check app -I shared --no-lint"
+      Then the command exits with status 0
+      And the command's output mentions "1 files, 0 errors"
+
+    Scenario: Without it the module is not found
+      When the author runs "ljos check app --no-lint"
+      Then the command exits with status 1
+      And the command's output mentions "Parts"
+
+  Rule: `ljos audit` reads the import path, and audits many files at once
+
+    Scenario: A file whose module is on the import path is audited
+      When the author runs "ljos audit app/Main.qml -I shared --matrix current --rules layout-offscreen"
+      Then the command exits with status 0
+      And the command's output mentions "0 error(s), 0 warning(s), 0 hint(s) at 1 point(s)"
+
+    Scenario: A directory's files are audited in one report
+      Given the file "app/Panel.qml":
+        """qml
+        import QtQuick
+        Rectangle {
+            width: 100
+            height: 50
+            color: "white"
+            Rectangle { x: 90; width: 40; height: 20; color: "red" }
+        }
+        """
+      When the author runs "ljos audit app -I shared --matrix current --rules layout-offscreen"
+      Then the command exits with status 1
+      And the command's output mentions "Main.qml:"
+      And the command's output mentions "Panel.qml:"
+      And the command's output mentions "2 file(s): 1 error(s), 0 warning(s), 0 hint(s)"
+
+    Scenario: Files named together are audited in one report
+      Given the file "app/Panel.qml":
+        """qml
+        import QtQuick
+        Rectangle { width: 100; height: 50; color: "white" }
+        """
+      When the author runs "ljos audit app/Main.qml app/Panel.qml -I shared --matrix current --rules layout-offscreen"
+      Then the command exits with status 0
+      And the command's output mentions "2 file(s): 0 error(s), 0 warning(s), 0 hint(s)"

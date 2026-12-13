@@ -6,6 +6,12 @@
 //! `--json` it is the object `app_audit` gives. The exit status is 1 when
 //! a finding is an error (certain), 0 otherwise: warnings and hints are
 //! for a person to look at, not a gate.
+//!
+//! Given a directory or several files, each project (a directory, or the
+//! directory of a file named) is loaded once, into one engine, and each
+//! file is audited in turn: its report under `<file>:`, then
+//! `N file(s): E error(s), W warning(s), H hint(s)`. The status is 1 when
+//! any file has an error.
 
 use std::path::PathBuf;
 
@@ -18,9 +24,21 @@ use crate::render;
 
 #[derive(Args)]
 pub struct Audit {
-    /// The `.ljos` or `.qml` file to audit. Every `.ljos` and `.qml` file
-    /// in its directory and below is part of its project.
-    file: PathBuf,
+    /// The `.ljos` or `.qml` files to audit, or directories for every one
+    /// below them. Every `.ljos` and `.qml` file in a file's directory and
+    /// below is part of its project; a directory is a project, whose
+    /// files are audited in one engine, each as the root of a scene.
+    #[arg(required = true)]
+    files: Vec<PathBuf>,
+    /// A directory of the program's import path, as the program is run
+    /// with: its modules and files are compiled with the project's. Given
+    /// again for each directory, the first looked in first.
+    #[arg(short = 'I', long = "import-path", value_name = "DIR")]
+    import_path: Vec<PathBuf>,
+    /// The program's own types, as `ljos run --types` reads them. Without
+    /// it, each project's `ljostypes.json`, if it has one.
+    #[arg(long, value_name = "FILE", conflicts_with = "example")]
+    types: Option<PathBuf>,
     /// The settings to audit under: `current` (the scene as it opens),
     /// `full` (also light and dark at normal and high contrast, larger
     /// text and the small window), or points such as
@@ -87,18 +105,101 @@ impl Audit {
         options.act = self.act;
         let options = options.only(&self.rules)?;
 
-        let file = self
-            .file
-            .canonicalize()
-            .with_context(|| format!("{}", self.file.display()))?;
-        let Some(dir) = file.parent() else {
-            bail!("{} is in no directory", file.display());
-        };
-        let Some(entry) = file.file_name().and_then(|n| n.to_str()) else {
-            bail!("{} has no file name", file.display());
-        };
-        let key = ljos_ir::files::stem(entry).to_owned();
+        // Each project with the files of it audited: a file named alone
+        // is of its directory's project, and a directory is one project.
+        let mut projects: Vec<(PathBuf, Vec<PathBuf>)> = Vec::new();
+        for path in &self.files {
+            let path = path
+                .canonicalize()
+                .with_context(|| format!("{}", path.display()))?;
+            if path.is_dir() {
+                let mut below = Vec::new();
+                crate::walk::files_below(&path, crate::walk::is_qml, &mut below)
+                    .with_context(|| format!("{}", path.display()))?;
+                if below.is_empty() {
+                    bail!("{} holds no `.ljos` or `.qml` file", path.display());
+                }
+                projects.push((path, below));
+                continue;
+            }
+            let Some(dir) = path.parent() else {
+                bail!("{} is in no directory", path.display());
+            };
+            match projects.iter_mut().find(|(d, _)| d == dir) {
+                Some((_, files)) => files.push(path),
+                None => projects.push((dir.to_owned(), vec![path])),
+            }
+        }
+        // Read once, before any project: a file named that cannot be read
+        // is said before anything is audited.
+        let named = crate::run::read_types(
+            self.types
+                .as_deref()
+                .and_then(|named| crate::run::types_file(Some(named), std::path::Path::new("."))),
+        )?;
+        let mut audited = Vec::new();
+        for (dir, files) in &projects {
+            let types = match &named {
+                Some(named) => Some(named.clone()),
+                None => crate::run::read_types(crate::run::types_file(None, dir))?,
+            };
+            audited.extend(self.project(dir, files, &options, types.as_ref())?);
+        }
+        // One file is said as it always was; several each under its name,
+        // with what they found together last.
+        let errors: usize = audited
+            .iter()
+            .map(|(_, _, report)| report.count(Severity::Error))
+            .sum();
+        if let [(_, dir, report)] = audited.as_slice() {
+            if self.json {
+                println!("{}", report.json());
+            } else {
+                say(report, dir);
+            }
+        } else if self.json {
+            let files: Vec<serde_json::Value> = audited
+                .iter()
+                .map(|(file, _, report)| {
+                    serde_json::json!({
+                        "file": file.display().to_string(),
+                        "report": report.json(),
+                    })
+                })
+                .collect();
+            println!("{}", serde_json::json!({ "files": files }));
+        } else {
+            for (file, dir, report) in &audited {
+                println!("{}:", file.display());
+                say(report, dir);
+            }
+            let count = |severity| -> usize {
+                audited
+                    .iter()
+                    .map(|(_, _, report)| report.count(severity))
+                    .sum()
+            };
+            println!(
+                "{} file(s): {} error(s), {} warning(s), {} hint(s)",
+                audited.len(),
+                count(Severity::Error),
+                count(Severity::Warning),
+                count(Severity::Hint),
+            );
+        }
+        Ok(i32::from(errors > 0))
+    }
 
+    /// Audits each of `files`, of the project in `dir`, in one engine: the
+    /// project is compiled once, and each file is made the root of a scene
+    /// of its own, audited, and destroyed before the next is made.
+    fn project(
+        &self,
+        dir: &std::path::Path,
+        files: &[PathBuf],
+        options: &Options,
+        types: Option<&(ljos_engine::TypeDump, String)>,
+    ) -> anyhow::Result<Vec<(PathBuf, PathBuf, ljos_audit::Report)>> {
         let engine = Engine::new();
         // From the start: a turn of the application's startup is judged
         // as any other.
@@ -112,19 +213,77 @@ impl Audit {
         // the run's own, so that what one audit's points wrote (a theme
         // that followed the scheme) is not what the next one starts from,
         // and the user's own settings are neither audited nor changed.
+        // DECISION: the files of one project share it, as they share the
+        // engine; a project's next file starts from what the last wrote.
         let home = Home::new()?;
         ljos_platform::Platform::of(&engine).set_env(home.env());
         render::register_example(&engine, self.example.as_deref());
-        ljos_controls::set_application_arguments(
-            &engine,
-            [crate::run::program(), file.display().to_string()],
-        );
-        let oracle = match &self.example {
-            Some(_) => ljos::dev::EngineOracle::from_engine(&engine),
-            None => ljos::dev::EngineOracle::table_only(),
+        if let Some((dump, label)) = types {
+            let standing = engine
+                .register_stand_ins(dump)
+                .map_err(|e| anyhow::anyhow!("{label}: {e}"))?;
+            if !standing.types.is_empty() {
+                crate::stderr::line(&format!(
+                    "ljos: {label}: {} stand in: no Rust code provides them",
+                    standing.types.join(", ")
+                ));
+            }
+        }
+        let oracle = match (&self.example, types) {
+            (Some(_), _) => ljos::dev::EngineOracle::from_engine(&engine),
+            (None, Some(types)) => crate::run::oracle_for_types(types)?,
+            (None, None) => ljos::dev::EngineOracle::table_only(),
         };
-        let source = render::load(dir, &key, oracle)?;
+        let keys = files
+            .iter()
+            .map(|file| {
+                let key = file
+                    .strip_prefix(dir)
+                    .ok()
+                    .and_then(|below| below.to_str())
+                    .map(|below| {
+                        let below = below.replace('\\', "/");
+                        match below.rsplit_once('.') {
+                            Some((stem, _)) => stem.to_owned(),
+                            None => below,
+                        }
+                    });
+                key.with_context(|| format!("{} has no file name", file.display()))
+            })
+            .collect::<anyhow::Result<Vec<String>>>()?;
+        let source = render::load_with(dir, &self.import_path, &keys, oracle)?;
+        // Before the roots are made, so nothing binds to the module's own
+        // roles first.
+        let theme = crate::run::read_theme(self.theme.as_deref(), &files[0], dir)?;
+        ljos_design_qml::theme::apply(&engine, theme.as_ref())
+            .map_err(crate::run::theme_refused)?;
+        engine.set_component_source(source);
+        render::stage_resources(&engine, dir);
+        let mut audited = Vec::new();
+        for (file, key) in files.iter().zip(&keys) {
+            ljos_controls::set_application_arguments(
+                &engine,
+                [crate::run::program(), file.display().to_string()],
+            );
+            let report = self.file(&engine, key, options)?;
+            audited.push((file.clone(), dir.to_owned(), report));
+        }
+        // The engine writes what `Settings` holds as it goes, before the
+        // home it writes in goes.
+        drop(engine);
+        ljos_platform::flush_writes();
+        drop(home);
+        Ok(audited)
+    }
 
+    /// The audit of the file `key`, made the root of a scene of its own in
+    /// `engine`, which is destroyed once audited.
+    fn file(
+        &self,
+        engine: &Engine,
+        key: &str,
+        options: &Options,
+    ) -> anyhow::Result<ljos_audit::Report> {
         let (width, height) = self.size.unwrap_or(render::DEFAULT_SIZE);
         let picture = ljos::render::Picture::new(width, height).settle(self.settle);
         let picture = if self.size.is_none() {
@@ -132,17 +291,10 @@ impl Audit {
         } else {
             picture
         };
-        picture.install(&engine);
-        // Before the root is made, so nothing binds to the module's own
-        // roles first.
-        let theme = crate::run::read_theme(self.theme.as_deref(), &file, dir)?;
-        ljos_design_qml::theme::apply(&engine, theme.as_ref())
-            .map_err(crate::run::theme_refused)?;
-        engine.set_component_source(source);
-        render::stage_resources(&engine, dir);
+        picture.install(engine);
         let root = engine
             .create_from_url(
-                &key,
+                key,
                 None,
                 render::example_properties(self.example.as_deref()),
             )
@@ -155,8 +307,8 @@ impl Audit {
                 .meta_of(root)
                 .is_some_and(|m| m.inherits(ljos_controls::Window::static_meta()))
         {
-            ljos_controls::WindowSystem::of(&engine).resized(
-                &engine,
+            ljos_controls::WindowSystem::of(engine).resized(
+                engine,
                 root,
                 [f64::from(w), f64::from(h)],
             );
@@ -165,40 +317,36 @@ impl Audit {
         // what moved since is a layout shift.
         let mut before = None;
         let mut scene = picture
-            .scene_seen(&engine, root, |e, s| {
+            .scene_seen(engine, root, |e, s| {
                 before = Some(std::sync::Arc::new(ljos_audit::Placement::of(e, s)));
             })
             .map_err(|e| anyhow::anyhow!("{e}"))?;
         let options = Options {
             before,
             clock: picture.clock().into(),
-            ..options
+            ..options.clone()
         };
-        let report = ljos_audit::audit(&engine, &mut scene, picture.now(), &options);
-        // The engine writes what `Settings` holds as it goes, before the
-        // home it writes in goes.
+        let report = ljos_audit::audit(engine, &mut scene, picture.now(), &options);
         drop(scene);
-        drop(engine);
-        ljos_platform::flush_writes();
-        drop(home);
-
-        if self.json {
-            println!("{}", report.json());
-        } else {
-            let base = format!("file://{}", dir.to_string_lossy());
-            print!("{}", report.by_rule(&base));
-            let points: Vec<String> = report.points.iter().map(ToString::to_string).collect();
-            println!(
-                "{} error(s), {} warning(s), {} hint(s) at {} point(s): {}",
-                report.count(Severity::Error),
-                report.count(Severity::Warning),
-                report.count(Severity::Hint),
-                points.len(),
-                points.join("; ")
-            );
-        }
-        Ok(i32::from(report.count(Severity::Error) > 0))
+        engine.destroy_now(root);
+        Ok(report)
     }
+}
+
+/// A report as `ljos audit` says it: by rule, then what it found at which
+/// points.
+fn say(report: &ljos_audit::Report, dir: &std::path::Path) {
+    let base = format!("file://{}", dir.to_string_lossy());
+    print!("{}", report.by_rule(&base));
+    let points: Vec<String> = report.points.iter().map(ToString::to_string).collect();
+    println!(
+        "{} error(s), {} warning(s), {} hint(s) at {} point(s): {}",
+        report.count(Severity::Error),
+        report.count(Severity::Warning),
+        report.count(Severity::Hint),
+        points.len(),
+        points.join("; ")
+    );
 }
 
 /// A home directory for one run, under the temporary directory, removed

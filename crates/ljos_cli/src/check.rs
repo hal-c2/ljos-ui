@@ -36,7 +36,7 @@ use anyhow::bail;
 use clap::Args;
 use ljos::dev::EngineOracle;
 use ljos_compiler::{
-    Severity, baseline, compile_project, compile_project_with, reach,
+    Severity, baseline, compile_project, compile_project_with, compile_roots_with, reach,
     tier1::{Counts, Coverage, Fell, Tally},
 };
 
@@ -97,6 +97,17 @@ pub struct Check {
     /// named or found and cannot be read stops the check.
     #[arg(long, value_name = "FILE", conflicts_with_all = ["port", "reaches"])]
     types: Option<PathBuf>,
+    /// A directory of the program's import path, as the program is run
+    /// with: the modules and files below it are the ones its files import,
+    /// compiled with them, and not reported on themselves. Given again for
+    /// each directory, the first looked in first.
+    #[arg(
+        short = 'I',
+        long = "import-path",
+        value_name = "DIR",
+        conflicts_with_all = ["port", "reaches"]
+    )]
+    import_path: Vec<PathBuf>,
     /// With `--port`: print JSON rather than text.
     #[arg(long, requires = "port")]
     json: bool,
@@ -247,11 +258,16 @@ impl Check {
                 for project in baseline::project_dirs(dir) {
                     let label = project.strip_prefix(dir).unwrap_or(&project);
                     let types = project_types(named.as_ref(), &project)?;
-                    checked.project(&project, &label.to_string_lossy(), types)?;
+                    checked.project(
+                        &project,
+                        &label.to_string_lossy(),
+                        types,
+                        &self.import_path,
+                    )?;
                 }
             } else {
                 let types = project_types(named.as_ref(), dir)?;
-                checked.project(dir, "", types)?;
+                checked.project(dir, "", types, &self.import_path)?;
             }
         }
         // DECISION: each project of a tree has its own `.ljos/`, under the
@@ -399,6 +415,7 @@ impl Checked {
         dir: &Path,
         label: &str,
         types: Option<EngineOracle>,
+        import_path: &[PathBuf],
     ) -> anyhow::Result<()> {
         let mut keys = Vec::new();
         // This project's lines, the stand-in notes among them, which no
@@ -407,9 +424,29 @@ impl Checked {
         // A module many files import is checked with each, and said once.
         let mut modules: std::collections::BTreeMap<String, Vec<ljos_compiler::Diagnostic>> =
             std::collections::BTreeMap::new();
-        let results = match types {
-            Some(oracle) => compile_project_with(dir, oracle)?,
-            None => compile_project(dir)?,
+        let results = if import_path.is_empty() {
+            match types {
+                Some(oracle) => compile_project_with(dir, oracle)?,
+                None => compile_project(dir)?,
+            }
+        } else {
+            // The import path's files are compiled with the project's, as
+            // the program reads them, and are the project's to check only
+            // where they are below it.
+            let roots: Vec<&Path> = std::iter::once(dir)
+                .chain(import_path.iter().map(PathBuf::as_path))
+                .collect();
+            let all = match types {
+                Some(oracle) => compile_roots_with(&roots, oracle)?,
+                None => compile_roots_with(&roots, ljos_front::QtTypeOracle)?,
+            };
+            all.into_iter()
+                .filter(|file| {
+                    file.path
+                        .as_deref()
+                        .is_none_or(|path| path.starts_with(dir))
+                })
+                .collect()
         };
         // Each file's text as read once here, for the reach pass after:
         // none for a file that did not compile or is generated.

@@ -574,6 +574,11 @@ struct Loaded {
     entry_seen: bool,
     /// The entry's own first error, with its name.
     entry_error: Option<String>,
+    /// Every file's key.
+    keys: std::collections::BTreeSet<String>,
+    /// The first error of each file that did not compile, with its name,
+    /// by key.
+    errors: BTreeMap<String, String>,
 }
 
 impl Loaded {
@@ -595,6 +600,7 @@ impl Loaded {
 /// made, so only the entry's own mistake stops the program.
 fn load_project<O: TypeOracle<Type = EngineType>>(
     dir: &Path,
+    import_path: &[PathBuf],
     entry: &str,
     oracle: O,
     compat: Compat,
@@ -607,13 +613,19 @@ fn load_project<O: TypeOracle<Type = EngineType>>(
         compile_errors: BTreeMap::new(),
         entry_seen: false,
         entry_error: None,
+        keys: std::collections::BTreeSet::new(),
+        errors: BTreeMap::new(),
     };
     let lower = compat == Compat::Lower;
+    let roots: Vec<&Path> = std::iter::once(dir)
+        .chain(import_path.iter().map(PathBuf::as_path))
+        .collect();
     for r in
-        compile_roots_compat(&[dir], oracle, lower).with_context(|| format!("{}", dir.display()))?
+        compile_roots_compat(&roots, oracle, lower).with_context(|| format!("{}", dir.display()))?
     {
         out.files += 1;
         out.entry_seen |= r.key == entry;
+        out.keys.insert(r.key.clone());
         match r.usable() {
             Ok(_) => {}
             Err(why) => {
@@ -632,6 +644,8 @@ fn load_project<O: TypeOracle<Type = EngineType>>(
                 };
                 out.source.insert_failure_as(r.key.clone(), r.dialect, why);
                 out.compile_errors.insert(r.name(), first.clone());
+                out.errors
+                    .insert(r.key.clone(), format!("{}:{first}", r.name()));
                 if r.key == entry {
                     out.entry_error = Some(format!("{}:{first}", r.name()));
                 }
@@ -651,7 +665,26 @@ pub(crate) fn load<O: TypeOracle<Type = EngineType>>(
     entry: &str,
     oracle: O,
 ) -> anyhow::Result<MapSource> {
-    load_project(dir, entry, oracle, Compat::Keep)?.into_source(dir, entry)
+    load_project(dir, &[], entry, oracle, Compat::Keep)?.into_source(dir, entry)
+}
+
+/// [`load`] of a project whose files import the modules and files below
+/// each of `import_path` too, with each of `entries` a file of it that
+/// must compile (`ljos audit` of several files).
+pub(crate) fn load_with<O: TypeOracle<Type = EngineType>>(
+    dir: &Path,
+    import_path: &[PathBuf],
+    entries: &[String],
+    oracle: O,
+) -> anyhow::Result<MapSource> {
+    let loaded = load_project(dir, import_path, "", oracle, Compat::Keep)?;
+    if let Some(error) = entries.iter().find_map(|entry| loaded.errors.get(entry)) {
+        anyhow::bail!("{error}");
+    }
+    if let Some(missing) = entries.iter().find(|entry| !loaded.keys.contains(*entry)) {
+        anyhow::bail!("{missing}.qml is not in {}", dir.display());
+    }
+    Ok(loaded.source)
 }
 
 /// [`load_project`], told in `notes`.
@@ -662,7 +695,7 @@ fn compile<O: TypeOracle<Type = EngineType>>(
     oracle: O,
     compat: Compat,
 ) -> anyhow::Result<MapSource> {
-    let loaded = load_project(dir, entry, oracle, compat)?;
+    let loaded = load_project(dir, &[], entry, oracle, compat)?;
     notes.files = loaded.files;
     notes.compiled = loaded.compiled;
     notes.compile_errors = loaded.compile_errors.clone();
