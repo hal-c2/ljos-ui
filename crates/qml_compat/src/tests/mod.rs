@@ -466,7 +466,10 @@ fn a_font_loader_lowers_as_it_is() {
     let text = lowered(
         "import QtQuick\nText { FontLoader { id: face; source: \"Face.ttf\" }\n    font.family: face.name }\n",
     );
-    assert!(text.starts_with("import Ljos.Ui\n"), "{text}");
+    assert!(
+        text.starts_with("pragma Scripts: JavaScript; import Ljos.Ui\n"),
+        "{text}"
+    );
     assert!(
         text.contains("FontLoader { id: face; source: \"Face.ttf\" }"),
         "{text}"
