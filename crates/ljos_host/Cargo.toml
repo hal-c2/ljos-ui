@@ -54,12 +54,13 @@ objc2-app-kit = { workspace = true, optional = true, features = [
     "NSGraphics",
     "NSImage",
     "NSImageRep",
+    "NSScreen",
     "NSUserInterfaceItemIdentification",
     "NSView",
     "NSVisualEffectView",
     "NSWindow",
 ] }
-objc2-foundation = { workspace = true, optional = true, features = ["NSArray", "NSEnumerator", "NSGeometry"] }
+objc2-foundation = { workspace = true, optional = true, features = ["NSArray", "NSEnumerator", "NSGeometry", "NSUserDefaults"] }
 
 # The build of Windows, which says whether it draws a system backdrop.
 [target.'cfg(target_os = "windows")'.dependencies]

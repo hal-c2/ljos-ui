@@ -485,6 +485,7 @@ impl<U: 'static> HostControl for WinitControl<'_, U> {
             WindowChange::StartResize(edge) => {
                 let _ = w.drag_resize_window(resize_direction(edge));
             }
+            WindowChange::TitleBarDoubleClick => platform::title_bar_double_click(w),
             WindowChange::Icon(icon) => {
                 w.set_window_icon(icon.as_ref().and_then(winit_icon));
                 platform::set_taskbar_icon(w, icon.as_ref());
@@ -1192,9 +1193,15 @@ mod platform {
     #[cfg(not(target_os = "macos"))]
     pub(crate) fn made(_: &Window) {}
 
+    /// What Windows' and the Linux desktops' title bars do by default.
+    #[cfg(not(target_os = "macos"))]
+    pub(crate) fn title_bar_double_click(window: &Window) {
+        window.set_maximized(!window.is_maximized());
+    }
+
     #[cfg(target_os = "macos")]
     pub(crate) use crate::winit_host::appkit_frame::{
-        made, set_frame, title_bar_insets, with_frame,
+        made, set_frame, title_bar_double_click, title_bar_insets, with_frame,
     };
 }
 
@@ -1587,6 +1594,50 @@ mod appkit_frame {
         ns.makeFirstResponder(Some(content));
     }
 
+    /// The user's action for a double click on a title bar (see
+    /// [`super::double_click_action`]). Fill puts the window back where it
+    /// was when it is asked again while it still fills the screen, as the
+    /// system's own title bar does.
+    pub(crate) fn title_bar_double_click(window: &Window) {
+        use objc2_foundation::{NSRect, NSString, NSUserDefaults};
+        thread_local! {
+            static BEFORE_FILL: std::cell::RefCell<Vec<(usize, NSRect)>> =
+                const { std::cell::RefCell::new(Vec::new()) };
+        }
+        let Some(ns) = content(window).and_then(|c| c.window()) else {
+            return;
+        };
+        let defaults = NSUserDefaults::standardUserDefaults();
+        let action = defaults
+            .stringForKey(&NSString::from_str("AppleActionOnDoubleClick"))
+            .map(|s| s.to_string());
+        let miniaturize = defaults.boolForKey(&NSString::from_str("AppleMiniaturizeOnDoubleClick"));
+        match super::double_click_action(action.as_deref(), miniaturize) {
+            super::DoubleClickAction::Zoom => ns.zoom(None),
+            super::DoubleClickAction::Minimize => ns.miniaturize(None),
+            super::DoubleClickAction::Nothing => {}
+            super::DoubleClickAction::Fill => {
+                let Some(screen) = ns.screen() else {
+                    return;
+                };
+                let key = std::ptr::from_ref(&*ns) as usize;
+                let fill = screen.visibleFrame();
+                let now = ns.frame();
+                let back = BEFORE_FILL.with_borrow_mut(|kept| {
+                    let at = kept.iter().position(|(k, _)| *k == key);
+                    let was = at.map(|i| kept.swap_remove(i).1);
+                    if now == fill {
+                        was
+                    } else {
+                        kept.push((key, now));
+                        None
+                    }
+                });
+                ns.setFrame_display_animate(back.unwrap_or(fill), true, true);
+            }
+        }
+    }
+
     /// Done for each window made: the content under a hidden title bar
     /// takes its presses, which would otherwise move the window. A view
     /// says so with `mouseDownCanMoveWindow`; winit's view does not, and
@@ -1640,6 +1691,33 @@ mod appkit_frame {
         // SAFETY: the handle is winit's content view, which lives as long
         // as `window`, and this is the main thread.
         Some(unsafe { handle.ns_view.cast().as_ref() })
+    }
+}
+
+/// What a double click on a macOS title bar does, as System Settings
+/// keeps it: `AppleActionOnDoubleClick`, or before that
+/// `AppleMiniaturizeOnDoubleClick`.
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum DoubleClickAction {
+    Zoom,
+    /// The window fills the screen but for the menu bar and the Dock.
+    Fill,
+    Minimize,
+    Nothing,
+}
+
+/// Zoom when nothing is set, as a Mac does out of the box, and for a
+/// setting a newer system may add.
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+fn double_click_action(action: Option<&str>, miniaturize: bool) -> DoubleClickAction {
+    match action {
+        Some("Fill") => DoubleClickAction::Fill,
+        Some("Minimize") => DoubleClickAction::Minimize,
+        Some("None") => DoubleClickAction::Nothing,
+        Some(_) => DoubleClickAction::Zoom,
+        None if miniaturize => DoubleClickAction::Minimize,
+        None => DoubleClickAction::Zoom,
     }
 }
 
@@ -1723,6 +1801,21 @@ mod tests {
             },
         );
         assert!(plain.title_hidden && !plain.buttons_hidden && !plain.content_under_it);
+    }
+
+    /// The keys and values System Settings writes, newest first, and zoom
+    /// for none or one unknown (#1288).
+    #[test]
+    fn a_title_bar_double_click_does_what_the_user_set() {
+        use DoubleClickAction as A;
+        assert_eq!(double_click_action(None, false), A::Zoom);
+        assert_eq!(double_click_action(Some("Maximize"), false), A::Zoom);
+        assert_eq!(double_click_action(Some("Fill"), false), A::Fill);
+        assert_eq!(double_click_action(Some("Minimize"), false), A::Minimize);
+        assert_eq!(double_click_action(Some("None"), false), A::Nothing);
+        assert_eq!(double_click_action(Some("Tile"), false), A::Zoom);
+        assert_eq!(double_click_action(None, true), A::Minimize);
+        assert_eq!(double_click_action(Some("Maximize"), true), A::Zoom);
     }
 
     /// Only windows whose title bar may have changed are measured, a window
