@@ -26,6 +26,7 @@ Feature: An item that is one of the system's own
         import QtQuick.Controls.Basic
         import Ljos
         ApplicationWindow {
+          id: app
           objectName: "window"
           width: 200; height: 100; visible: true
           property int triggers: 0
@@ -37,7 +38,7 @@ Feature: An item that is one of the system's own
               MenuItem {
                 text: "Select All"
                 SystemMenu.role: SystemMenu.SelectAllRole
-                onTriggered: window.triggers++
+                onTriggered: app.triggers++
               }
             }
           }
@@ -107,27 +108,16 @@ Feature: An item that is one of the system's own
         import QtQuick.Controls.Basic
         import Ljos
         ApplicationWindow {
+          id: app
           objectName: "window"
           width: 200; height: 100; visible: true
           property int triggers: 0
           menuBar: MenuBar {
             Menu {
               title: "Window"
-              MenuItem {
-                text: "Full Screen"
-                SystemMenu.role: SystemMenu.FullScreenRole
-                onTriggered: window.triggers++
-              }
-              MenuItem {
-                text: "Zoom"
-                SystemMenu.role: SystemMenu.ZoomRole
-                onTriggered: window.triggers++
-              }
-              MenuItem {
-                text: "Minimize"
-                SystemMenu.role: SystemMenu.MinimizeRole
-                onTriggered: window.triggers++
-              }
+              MenuItem { text: "Full Screen"; SystemMenu.role: SystemMenu.FullScreenRole; onTriggered: app.triggers++ }
+              MenuItem { text: "Zoom"; SystemMenu.role: SystemMenu.ZoomRole; onTriggered: app.triggers++ }
+              MenuItem { text: "Minimize"; SystemMenu.role: SystemMenu.MinimizeRole; onTriggered: app.triggers++ }
             }
           }
         }
