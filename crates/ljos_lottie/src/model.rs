@@ -379,7 +379,7 @@ fn flag(o: &Map<String, Value>, k: &str) -> bool {
     }
 }
 
-fn layer(o: &Map<String, Value>, warnings: &mut Vec<String>) -> Layer {
+pub(crate) fn layer(o: &Map<String, Value>, warnings: &mut Vec<String>) -> Layer {
     let ty = o.get("ty").and_then(Value::as_i64).unwrap_or(-1);
     let kind = match ty {
         4 => LayerKind::Shapes(shapes(o.get("shapes"), warnings)),

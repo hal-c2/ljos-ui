@@ -291,7 +291,23 @@ fn draw_content(
                 brush: Brush::Solid(Rgba::from_straight(r as f32, g as f32, b as f32, a as f32)),
             });
         }
-        LayerKind::Text(text) => crate::typeset::draw(comp, text, t, world, a, out),
+        LayerKind::Text(text) => {
+            // A glyph that is a composition of its own runs from the
+            // text layer's start, as a precomp's layers do. A frame whose
+            // budget a glyph spends stops there, as it does for any layer.
+            let glyph_t = t - layer.start_time;
+            let mut spent = None;
+            let mut glyph = |g: &Layer, m: Affine, a: f64, out: &mut Vec<Op>| {
+                if spent.is_none() {
+                    let one = std::slice::from_ref(g);
+                    spent = layers(walk, one, glyph_t, m, a, depth + 1, budget, out).err();
+                }
+            };
+            crate::typeset::draw(comp, text, t, world, a, &mut glyph, out);
+            if let Some(spent) = spent {
+                return Err(spent);
+            }
+        }
         LayerKind::Empty => {}
     }
     Ok(())

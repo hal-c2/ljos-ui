@@ -29,6 +29,9 @@ use crate::model::{Composition, Layer, LayerKind};
 pub struct Glyph {
     pub advance: f64,
     pub path: Arc<BezPath>,
+    /// A glyph drawn by a composition of its own (`data.refId`): a
+    /// precomp layer, at size 100, in its own colours.
+    pub layer: Option<Arc<Layer>>,
 }
 
 /// A font of `fonts.list`.
@@ -133,13 +136,20 @@ pub fn read(root: &Map<String, Value>) -> Glyphs {
         let Some(ch) = c.get("ch").and_then(Value::as_str) else {
             continue;
         };
-        // A glyph drawn by a composition of its own (`data.refId`) has no
-        // outline here: it keeps its advance and draws nothing.
-        let shapes = c.get("data").and_then(|d| d.get("shapes"));
+        let data = c.get("data").and_then(Value::as_object);
+        let shapes = data.and_then(|d| d.get("shapes"));
         let path = crate::render::outline(&crate::model::shapes(shapes, &mut Vec::new()), 0.0);
+        // A glyph drawn by a composition of its own (`data.refId`, `t` 1)
+        // is that composition as a precomp layer, as lottie-web draws it.
+        let layer = data.filter(|d| d.contains_key("refId")).map(|d| {
+            let mut d = d.clone();
+            d.insert("ty".to_owned(), Value::from(0));
+            Arc::new(crate::model::layer(&d, &mut Vec::new()))
+        });
         let glyph = Glyph {
             advance: c.get("w").and_then(Value::as_f64).unwrap_or(0.0),
             path: Arc::new(path),
+            layer,
         };
         glyphs
             .face_mut(&text(c, "fFamily"), &text(c, "style"))
@@ -307,6 +317,7 @@ fn measure(
     Glyph {
         advance: layout.advance,
         path: Arc::new(path),
+        layer: None,
     }
 }
 
