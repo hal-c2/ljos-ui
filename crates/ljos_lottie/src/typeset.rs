@@ -78,6 +78,8 @@ struct Letter<'a> {
     before: f64,
     /// Width of the space or break that ends its group.
     extra: f64,
+    /// Which group it is in, counted from the first.
+    ind: usize,
 }
 
 impl<'a> Letter<'a> {
@@ -93,6 +95,7 @@ impl<'a> Letter<'a> {
             group: 0.0,
             before: 0.0,
             extra: 0.0,
+            ind: 0,
         }
     }
 }
@@ -143,6 +146,7 @@ fn letters<'a>(doc: &Document, face: Option<&'a Face>) -> Vec<Letter<'a>> {
             group: 0.0,
             before: 0.0,
             extra: 0.0,
+            ind: 0,
         });
     }
     out
@@ -210,13 +214,14 @@ fn line_widths(letters: &mut [Letter<'_>], tracking: f64) -> Vec<f64> {
 /// word or its line (`m.g` 1, 2, 3).
 fn group(letters: &mut [Letter<'_>], grouping: u8) {
     if grouping != 2 && grouping != 3 {
-        for l in letters.iter_mut() {
-            (l.group, l.before, l.extra) = (l.advance, 0.0, 0.0);
+        for (i, l) in letters.iter_mut().enumerate() {
+            (l.group, l.before, l.extra, l.ind) = (l.advance, 0.0, 0.0, i);
         }
         return;
     }
     let len = letters.len();
     let mut start = 0;
+    let mut ind = 0;
     let mut width = 0.0;
     for i in 0..len {
         let l = &letters[i];
@@ -231,8 +236,10 @@ fn group(letters: &mut [Letter<'_>], grouping: u8) {
                 g.group = width;
                 g.before = before;
                 g.extra = extra;
+                g.ind = ind;
                 before += g.advance;
             }
+            ind += 1;
             start = i + 1;
             width = 0.0;
         }
@@ -634,10 +641,12 @@ fn shift_hsv(c: &mut [f64; 4], which: usize, by: f64) {
 struct Track {
     segments: Vec<(f64, PathSeg)>,
     length: f64,
+    /// A closed path goes round again past its end.
+    closed: bool,
 }
 
 impl Track {
-    fn new(path: &BezPath) -> Self {
+    fn new(path: &BezPath, closed: bool) -> Self {
         let mut segments = Vec::new();
         let mut length = 0.0;
         for seg in path.segments() {
@@ -645,12 +654,22 @@ impl Track {
             segments.push((length, seg));
             length += l;
         }
-        Track { segments, length }
+        Track {
+            segments,
+            length,
+            closed,
+        }
     }
 
-    /// The point `d` along the track and the direction there; past an end,
-    /// along the end's tangent.
+    /// The point `d` along the track and the direction there: round again
+    /// on a closed track, and past an open one's end along the end's
+    /// tangent.
     fn at(&self, d: f64) -> Option<(Point, Vec2)> {
+        let d = if self.closed && self.length > 0.0 {
+            d.rem_euclid(self.length)
+        } else {
+            d
+        };
         let i = self
             .segments
             .partition_point(|(start, _)| *start <= d)
@@ -685,11 +704,12 @@ impl Track {
 }
 
 fn path_track(path: &TextPath, t: f64) -> Track {
-    let mut p = crate::render::bez_path(&path.shape.at(t));
+    let shape = path.shape.at(t);
+    let mut p = crate::render::bez_path(&shape);
     if path.reversed.num(t, 0, 0.0) != 0.0 {
         p = p.reverse_subpaths();
     }
-    Track::new(&p)
+    Track::new(&p, shape.closed)
 }
 
 /// Draws a glyph that is a composition of its own: the layer, through a
@@ -745,14 +765,33 @@ pub fn draw(
     let mut line = usize::MAX;
     let mut gap = 0.0;
     let mut start = 0.0;
+    // On a path, how far along it the current group's middle is, as
+    // lottie-web walks it: each line from the first margin, each group
+    // half its width past the last one's end, tracking once per group.
+    let along_start = track
+        .as_ref()
+        .map_or(0.0, |(p, _)| p.first_margin.num(t, 0, 0.0));
+    let mut along = along_start;
+    let mut ind = usize::MAX;
+    let mut extra = 0.0;
     for (i, l) in lines.letters.iter().enumerate() {
         if l.brk {
             x = 0.0;
             y += lines.line_step;
+            along = along_start;
+            extra = 0.0;
             continue;
         }
         if l.line != line {
             line = l.line;
+            if let Some((_, track)) = &track {
+                let width = lines.widths.get(line).copied().unwrap_or(0.0);
+                along += match doc.justify {
+                    1 => track.length - width,
+                    2 => (track.length - width) / 2.0,
+                    _ => 0.0,
+                };
+            }
             let (share, spread) = alignment(doc, &lines, line);
             gap = spread;
             let width = lines.widths.get(line).copied().unwrap_or(0.0);
@@ -769,8 +808,15 @@ pub fn draw(
             };
         }
         let mult: Vec<f64> = mults.iter().map(|m| m[i]).collect();
-        if x != 0.0 || doc.justify != 0 {
-            x += tracking_by(i);
+        // Animated tracking moves the letters after this one; off a path
+        // this one too, unless it starts its line.
+        let tracked = if x != 0.0 || doc.justify != 0 {
+            tracking_by(i)
+        } else {
+            0.0
+        };
+        if track.is_none() {
+            x += tracked;
         }
         let centre = l.group / 2.0 - l.before;
         let mut look = paint(doc, animators, &mult, t);
@@ -786,10 +832,20 @@ pub fn draw(
         }
         match &track {
             Some((path, track)) => {
-                let first = path.first_margin.num(t, 0, 0.0);
-                let width = lines.widths.get(line).copied().unwrap_or(0.0);
-                let mut along =
+                if l.ind != ind {
+                    along += extra + l.group / 2.0;
+                    (ind, extra) = (l.ind, l.extra);
+                }
+                // Animated anchors move along the path as positions do.
+                let mut offset = moved.x;
+                for (a, mult) in animators.iter().zip(&mult) {
+                    if let Some(p) = &a.props.anchor {
+                        offset += p.num(t, 0, 0.0) * *mult;
+                    }
+                }
+                let at_along =
                     if path.force_alignment.num(t, 0, 0.0) != 0.0 && lines.widths.len() == 1 {
+                        let first = path.first_margin.num(t, 0, 0.0);
                         let last = path.last_margin.num(t, 0, 0.0);
                         let visible: Vec<&Letter<'_>> =
                             lines.letters.iter().filter(|l| !l.brk).collect();
@@ -808,14 +864,21 @@ pub fn draw(
                                 0.0
                             }
                     } else {
-                        let shift = match doc.justify {
-                            1 => track.length - width,
-                            2 => (track.length - width) / 2.0,
-                            _ => 0.0,
-                        };
-                        first + shift + x - l.before + l.group / 2.0
+                        along
                     };
-                along += align(0) * l.group * 0.005 + moved.x;
+                // That is the group's middle: the letter's own place in it
+                // is the shift by `centre` its matrix starts with.
+                if lines
+                    .letters
+                    .get(i + 1)
+                    .is_some_and(|n| n.ind != l.ind && !n.brk)
+                {
+                    along += l.group / 2.0 + lines.tracking;
+                }
+                if doc.justify != 0 {
+                    along += tracked;
+                }
+                let along = at_along + align(0) * l.group * 0.005 + offset;
                 let Some((at, tangent)) = track.at(along) else {
                     continue;
                 };
@@ -968,6 +1031,21 @@ mod tests {
             .map(|o| o.path.bounding_box())
             .reduce(|a, b| a.union(b))
             .expect("something is drawn")
+    }
+
+    #[test]
+    fn text_on_a_closed_path_goes_round_again() {
+        // A square of side 100 is 400 round: a letter whose middle is 455
+        // along stands 55 along its top edge.
+        let mask = r#"{"pt":{"a":0,"k":{"c":true,"v":[[0,0],[100,0],[100,100],[0,100]],
+            "i":[[0,0],[0,0],[0,0],[0,0]],"o":[[0,0],[0,0],[0,0],[0,0]]}}}"#;
+        let json = text_file("a", r#""p":{"m":0,"f":{"k":450}}"#, mask, "", "");
+        let c = crate::model::parse(json.as_bytes()).unwrap();
+        let b = bounds(&crate::render::render(&c, 0.0, Affine::IDENTITY));
+        assert!(
+            (b.x0 - 50.0).abs() < 1e-6 && (b.y1 - 0.0).abs() < 1e-6,
+            "{b:?}"
+        );
     }
 
     #[test]

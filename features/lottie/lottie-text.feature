@@ -442,6 +442,27 @@ Feature: Text layers are laid out and drawn
     When 100 milliseconds pass
     Then the pixel at 15, 45 of the window is "#00ff00"
 
+  Scenario: Text on a closed path goes round again past its end
+    Given the text file "text-path-closed.json":
+      """
+      {"v":"5.7.0","fr":10,"ip":0,"op":10,"w":100,"h":100,"fonts":{"list":[{"fName":"Box","fFamily":"Box","fStyle":"Regular","ascent":75}]},"chars":[{"ch":"a","size":100,"style":"Regular","w":60,"fFamily":"Box","data":{"shapes":[{"ty":"gr","it":[{"ty":"sh","ks":{"a":0,"k":{"c":true,"v":[[0,-50],[50,-50],[50,0],[0,0]],"i":[[0,0],[0,0],[0,0],[0,0]],"o":[[0,0],[0,0],[0,0],[0,0]]}}}]}]}},{"ch":" ","size":100,"style":"Regular","w":30,"fFamily":"Box","data":{"shapes":[]}}],"layers":[{"ty":5,"ip":0,"op":10,"st":0,"ks":{"p":{"a":0,"k":[0,0]}},"t":{"d":{"k":[{"s":{"t":"a","f":"Box","s":20,"j":0,"tr":0,"lh":24,"ls":0,"fc":[1,1,1]},"t":0}]},"a":[],"m":{"a":{"a":0,"k":[0,0]},"g":1},"p":{"m":0,"f":{"a":0,"k":290},"l":{"a":0,"k":0},"r":{"a":0,"k":0},"a":{"a":0,"k":0},"p":{"a":0,"k":1}}},"masksProperties":[{"mode":"n","inv":false,"pt":{"a":0,"k":{"c":true,"v":[[10,30],[90,30],[90,90],[10,90]],"i":[[0,0],[0,0],[0,0],[0,0]],"o":[[0,0],[0,0],[0,0],[0,0]]}},"o":{"a":0,"k":100}}]}]}
+      """
+    And the QML:
+      """qml
+      import QtQuick
+      import Qt.labs.lottieqt
+      Item {
+        width: 100; height: 100
+        LottieAnimation {
+            source: "text-path-closed.json"
+            autoPlay: false
+        }
+      }
+      """
+    When 100 milliseconds pass
+    Then the pixel at 25, 25 of the window is "#ffffff"
+    And the pixel at 9, 9 of the window is "#000000"
+
   Scenario: A glyph that is a composition is drawn as it, in its own colours
     Given the text file "text-glyph-composition.json":
       """
