@@ -79,7 +79,8 @@ pub(crate) struct Shared {
     pub(crate) faults: AtomicU64,
     pub(crate) heap_bytes: AtomicU64,
     /// `drained` when the worker last ran out of messages; [`NEVER`] before
-    /// it first did. At rest while it is at least `sent`.
+    /// it first did. At rest while it is at least what was sent: `sent`
+    /// less `unsent` ([`Shared::counts`]).
     pub(crate) rested: AtomicU64,
 
     /// Which recording of the script's time this is: odd while one runs.
