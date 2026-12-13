@@ -314,27 +314,29 @@ impl<T> BatchSender<T> {
             // which would come after, for a frame with nothing in it.
             (shared.wake)();
         }
-        drop(ring);
+        // Counted under the lock the drain and a sample take: a sample
+        // never finds an item drained or queued that was not yet counted
+        // sent (#1316).
         let counts = &shared.counts;
-        match sent {
-            Sent::Refused(item) => {
-                bump(&counts.refused, 1);
-                return Err(SendError::Full(item));
-            }
-            Sent::Queued { .. } => {
-                bump(&counts.sent, 1);
-            }
-            // Dropped outside the lock: arbitrary `T::drop` code.
-            Sent::Replaced(old) => {
+        match &sent {
+            Sent::Refused(_) => bump(&counts.refused, 1),
+            Sent::Queued { .. } => bump(&counts.sent, 1),
+            Sent::Replaced(_) => {
                 bump(&counts.sent, 1);
                 bump(&counts.replaced, 1);
-                drop(old);
             }
-            Sent::Evicted(old) => {
+            Sent::Evicted(_) => {
                 bump(&counts.sent, 1);
                 bump(&counts.evicted, 1);
-                drop(old);
             }
+        }
+        drop(ring);
+        observe::seam::reached("batch.send");
+        match sent {
+            Sent::Refused(item) => return Err(SendError::Full(item)),
+            Sent::Queued { .. } => {}
+            // Dropped outside the lock: arbitrary `T::drop` code.
+            Sent::Replaced(old) | Sent::Evicted(old) => drop(old),
         }
         Ok(())
     }
@@ -463,16 +465,18 @@ impl<T> UiBatch<T> {
             }
             let drained = n.min(take);
             ring.front_seq += drained as u64;
+            // Under the lock, as a send counts: see `BatchSender::send`.
+            bump(&self.shared.counts.drained, drained as u64);
             let remaining = ring.items.len();
             if remaining == 0 {
                 self.shared.pending.store(false, Ordering::Release);
             }
             (drained, remaining)
         };
+        observe::seam::reached("batch.drain");
         if drained == 0 {
             return DrainReport::default();
         }
-        bump(&self.shared.counts.drained, drained as u64);
         if remaining > 0 {
             // Before the handler: no sender will move the stream from
             // empty to non-empty for what is left, and a handler that
@@ -560,16 +564,22 @@ impl<T: Send> MailboxProbe for Shared<T> {
         if self.closed.load(Ordering::Acquire) {
             return None;
         }
-        let (depth, oldest) = {
+        // The counts are read under the lock that every count moves
+        // under, with the depth: one moment's, so they add up (#1316).
+        let (depth, oldest, counts) = {
             let ring = self.lock();
             let oldest = ring
                 .items
                 .front()
                 .and_then(|item| item.at)
                 .map(|at| at.elapsed());
-            (ring.items.len(), oldest)
+            let c = &self.counts;
+            let counts = [&c.sent, &c.refused, &c.replaced, &c.evicted, &c.drained]
+                .map(|n| n.load(Ordering::Relaxed));
+            (ring.items.len(), oldest, counts)
         };
-        let c = &self.counts;
+        observe::seam::reached_in("batch.sample", self.name);
+        let [sent, refused, replaced, evicted, drained] = counts;
         Some(MailboxSample {
             name: self.name.into(),
             kind: MailboxKind::Batch,
@@ -577,11 +587,11 @@ impl<T: Send> MailboxProbe for Shared<T> {
             capacity: self.capacity,
             depth,
             oldest,
-            sent: c.sent.load(Ordering::Relaxed),
-            refused: c.refused.load(Ordering::Relaxed),
-            replaced: c.replaced.load(Ordering::Relaxed),
-            evicted: c.evicted.load(Ordering::Relaxed),
-            drained: c.drained.load(Ordering::Relaxed),
+            sent,
+            refused,
+            replaced,
+            evicted,
+            drained,
             // Besides the senders, the stream and this sample hold one.
             senders: Arc::strong_count(&self).saturating_sub(2),
             // A side stream's senders never wait, and its items have no
@@ -903,6 +913,81 @@ mod tests {
         all(&mut batch);
         let s = sample_of("test.observed-batch").unwrap();
         assert_eq!((s.depth, s.drained, s.oldest), (0, 3, None));
+        drop(guard);
+    }
+
+    /// What a sample says went in is what it says came out or waits:
+    /// each item sent is drained, queued, replaced or evicted (#1316).
+    fn balances(s: &MailboxSample) -> bool {
+        s.sent == s.drained + s.depth as u64 + s.replaced + s.evicted
+    }
+
+    /// A stream behind a `RefCell`, so a seam inside a send or a sample can
+    /// drain it as the UI thread would there.
+    fn shared_stream(
+        name: &'static str,
+    ) -> (
+        UiInbox<()>,
+        std::rc::Rc<std::cell::RefCell<UiBatch<u32>>>,
+        BatchSender<u32>,
+    ) {
+        let (inbox, batch, tx, _) = stream(name, 4, BatchPolicy::DropOldest);
+        (inbox, std::rc::Rc::new(std::cell::RefCell::new(batch)), tx)
+    }
+
+    /// A frame that drains the item a send has just queued, before the
+    /// send counts it, must still find it counted as sent.
+    #[test]
+    fn a_drain_right_after_a_send_lets_go_finds_the_item_sent() {
+        let guard = observe::enable();
+        let (_inbox, batch, tx) = shared_stream("test.batch-balance-send");
+        let seen = std::rc::Rc::new(std::cell::RefCell::new(None));
+        let (b, out) = (batch.clone(), seen.clone());
+        observe::seam::at("batch.send", move || {
+            all(&mut b.borrow_mut());
+            *out.borrow_mut() = sample_of("test.batch-balance-send");
+        });
+        tx.send(1).unwrap();
+        assert!(observe::seam::passed());
+        let s = seen.borrow_mut().take().unwrap();
+        assert!(balances(&s), "{s:?}");
+        drop(guard);
+    }
+
+    /// A sample taken while a drain has taken the items and not yet said
+    /// so still adds up.
+    #[test]
+    fn a_sample_inside_a_drain_balances() {
+        let guard = observe::enable();
+        let (_inbox, batch, tx) = shared_stream("test.batch-balance-drain");
+        tx.send(1).unwrap();
+        tx.send(2).unwrap();
+        let seen = std::rc::Rc::new(std::cell::RefCell::new(None));
+        let out = seen.clone();
+        observe::seam::at("batch.drain", move || {
+            *out.borrow_mut() = sample_of("test.batch-balance-drain");
+        });
+        all(&mut batch.borrow_mut());
+        assert!(observe::seam::passed());
+        let s = seen.borrow_mut().take().unwrap();
+        assert!(balances(&s), "{s:?}");
+        drop(guard);
+    }
+
+    /// A drain between a sample's look at the ring and its look at the
+    /// counts must not show the items both waiting and drained.
+    #[test]
+    fn a_drain_inside_a_sample_does_not_count_twice() {
+        let guard = observe::enable();
+        let (_inbox, batch, tx) = shared_stream("test.batch-balance-sample");
+        tx.send(1).unwrap();
+        let b = batch.clone();
+        observe::seam::at_in("batch.sample", "test.batch-balance-sample", move || {
+            all(&mut b.borrow_mut());
+        });
+        let s = sample_of("test.batch-balance-sample").unwrap();
+        assert!(observe::seam::passed());
+        assert!(balances(&s), "{s:?}");
         drop(guard);
     }
 }

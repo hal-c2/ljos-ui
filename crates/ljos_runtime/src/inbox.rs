@@ -243,6 +243,10 @@ impl<M> Shared<M> {
     fn pop(&self) -> Option<M> {
         let mut q = self.lock();
         let m = q.pop_front();
+        if m.is_some() {
+            // Under the lock, as a send counts: see `UiHandle::pushed`.
+            Counts::bump(&self.counts.drained);
+        }
         if m.is_none() || (q.blocked == 0 && q.wakers.is_empty()) {
             return m;
         }
@@ -335,23 +339,25 @@ impl<M> UiHandle<M> {
         if matches!(pushed, Ok(Pushed::Queued { was_empty: true })) {
             self.shared.fire_wake();
         }
-        drop(q);
+        // Counted under the lock the drain and a sample take: a sample
+        // never finds a message drained or queued that was not yet counted
+        // sent (#1316).
         let counts = &self.shared.counts;
-        match pushed {
-            Ok(Pushed::Queued { .. }) => {
-                Counts::bump(&counts.sent);
-            }
-            Ok(Pushed::Replaced(old)) => {
+        match &pushed {
+            Ok(Pushed::Queued { .. }) => Counts::bump(&counts.sent),
+            Ok(Pushed::Replaced(_)) => {
                 Counts::bump(&counts.sent);
                 Counts::bump(&counts.replaced);
-                drop(old);
             }
-            Err(e) => {
-                if e.is_full() {
-                    Counts::bump(&counts.refused);
-                }
-                return Err(e);
-            }
+            Err(e) if e.is_full() => Counts::bump(&counts.refused),
+            Err(_) => {}
+        }
+        drop(q);
+        observe::seam::reached("inbox.send");
+        match pushed {
+            Ok(Pushed::Queued { .. }) => {}
+            Ok(Pushed::Replaced(old)) => drop(old),
+            Err(e) => return Err(e),
         }
         Ok(())
     }
@@ -641,7 +647,7 @@ impl<M> UiInbox<M> {
             match next {
                 Some(m) => {
                     start.get_or_insert_with(|| clock.now());
-                    Counts::bump(&self.shared.counts.drained);
+                    observe::seam::reached("inbox.drain");
                     handle(m);
                     drained += 1;
                 }
@@ -699,7 +705,7 @@ impl<M: Send> MailboxProbe for Shared<M> {
         }
         let mut kinds: Vec<(&'static str, usize)> = Vec::new();
         let mut front = Vec::new();
-        let (depth, oldest, waiting) = {
+        let (depth, oldest, waiting, counts) = {
             let q = self.lock();
             if let Some(kind_of) = watch.kind_of {
                 for (i, slot) in q.slots.iter().enumerate() {
@@ -714,10 +720,16 @@ impl<M: Send> MailboxProbe for Shared<M> {
                 }
             }
             let oldest = q.slots.front().and_then(|s| s.at).map(|at| at.elapsed());
-            (q.slots.len(), oldest, q.blocked + q.wakers.len())
+            // Read under the lock every count moves under, with the depth:
+            // one moment's, so they add up (#1316).
+            let c = &self.counts;
+            let counts =
+                [&c.sent, &c.refused, &c.replaced, &c.drained].map(|n| n.load(Ordering::Relaxed));
+            (q.slots.len(), oldest, q.blocked + q.wakers.len(), counts)
         };
+        observe::seam::reached_in("inbox.sample", watch.name);
+        let [sent, refused, replaced, drained] = counts;
         kinds.sort_by(|a, b| b.1.cmp(&a.1).then(a.0.cmp(b.0)));
-        let c = &self.counts;
         Some(MailboxSample {
             name: watch.name.into(),
             kind: MailboxKind::Inbox,
@@ -725,12 +737,12 @@ impl<M: Send> MailboxProbe for Shared<M> {
             capacity: self.capacity,
             depth,
             oldest,
-            sent: c.sent.load(Ordering::Relaxed),
-            refused: c.refused.load(Ordering::Relaxed),
-            replaced: c.replaced.load(Ordering::Relaxed),
+            sent,
+            refused,
+            replaced,
             // An inbox refuses rather than evicts.
             evicted: 0,
-            drained: c.drained.load(Ordering::Relaxed),
+            drained,
             // Besides the handles, the inbox and this sample hold one.
             senders: Arc::strong_count(&self).saturating_sub(2),
             waiting,
@@ -1284,5 +1296,72 @@ pub(crate) mod tests {
         drop(guard);
         drop(inbox);
         assert!(sample_of("test.observed").is_none());
+    }
+
+    /// What a sample says went in is what it says came out or waits
+    /// (#1316).
+    fn balances(s: &MailboxSample) -> bool {
+        s.sent == s.drained + s.depth as u64 + s.replaced
+    }
+
+    fn observed(name: &'static str) -> (Arc<UiInbox<u32>>, UiHandle<u32>) {
+        let (inbox, tx) = UiInbox::<u32>::channel(4);
+        inbox.observe_as(name, None);
+        (Arc::new(inbox), tx)
+    }
+
+    /// A frame that drains the message a send has just queued, before the
+    /// send counts it, must still find it counted as sent.
+    #[test]
+    fn a_drain_right_after_a_send_lets_go_finds_the_message_sent() {
+        let guard = observe::enable();
+        let (inbox, tx) = observed("test.inbox-balance-send");
+        let seen = std::rc::Rc::new(std::cell::RefCell::new(None));
+        let (i, out) = (Arc::clone(&inbox), seen.clone());
+        observe::seam::at("inbox.send", move || {
+            drain_all(&i);
+            *out.borrow_mut() = sample_of("test.inbox-balance-send");
+        });
+        tx.send(1).unwrap();
+        assert!(observe::seam::passed());
+        let s = seen.borrow_mut().take().unwrap();
+        assert!(balances(&s), "{s:?}");
+        drop(guard);
+    }
+
+    /// A sample taken while a drain has taken a message and not yet said
+    /// so still adds up.
+    #[test]
+    fn a_sample_inside_a_drain_balances() {
+        let guard = observe::enable();
+        let (inbox, tx) = observed("test.inbox-balance-drain");
+        tx.send(1).unwrap();
+        let seen = std::rc::Rc::new(std::cell::RefCell::new(None));
+        let out = seen.clone();
+        observe::seam::at("inbox.drain", move || {
+            *out.borrow_mut() = sample_of("test.inbox-balance-drain");
+        });
+        drain_all(&inbox);
+        assert!(observe::seam::passed());
+        let s = seen.borrow_mut().take().unwrap();
+        assert!(balances(&s), "{s:?}");
+        drop(guard);
+    }
+
+    /// A drain between a sample's look at the queue and its look at the
+    /// counts must not show a message both waiting and drained.
+    #[test]
+    fn a_drain_inside_a_sample_does_not_count_twice() {
+        let guard = observe::enable();
+        let (inbox, tx) = observed("test.inbox-balance-sample");
+        tx.send(1).unwrap();
+        let i = Arc::clone(&inbox);
+        observe::seam::at_in("inbox.sample", "test.inbox-balance-sample", move || {
+            drain_all(&i);
+        });
+        let s = sample_of("test.inbox-balance-sample").unwrap();
+        assert!(observe::seam::passed());
+        assert!(balances(&s), "{s:?}");
+        drop(guard);
     }
 }

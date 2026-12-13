@@ -144,3 +144,66 @@ pub fn mailboxes(peek: usize) -> Vec<MailboxSample> {
     };
     live.into_iter().filter_map(|p| p.sample(peek)).collect()
 }
+
+/// Where a mailbox has just let its lock go: what another thread can do
+/// there (a drain, a send, a sample) a test runs there instead, so a
+/// count published only after the lock is let go shows up in one run,
+/// with no timing in it (#1316). Nothing outside tests.
+#[cfg(test)]
+pub(crate) mod seam {
+    use std::cell::RefCell;
+
+    /// The point, the mailbox it is for (any, if none) and what to run.
+    type At = Option<(&'static str, Option<&'static str>, Box<dyn FnOnce()>)>;
+
+    thread_local! {
+        static AT: RefCell<At> = const { RefCell::new(None) };
+    }
+
+    /// Runs `then` once, the next time this thread reaches `point`.
+    pub(crate) fn at(point: &'static str, then: impl FnOnce() + 'static) {
+        AT.with(|at| *at.borrow_mut() = Some((point, None, Box::new(then))));
+    }
+
+    /// Runs `then` once, the next time this thread reaches `point` for the
+    /// mailbox named `mailbox`: a sample of every mailbox reaches it for
+    /// the other tests' mailboxes too.
+    pub(crate) fn at_in(point: &'static str, mailbox: &'static str, then: impl FnOnce() + 'static) {
+        AT.with(|at| *at.borrow_mut() = Some((point, Some(mailbox), Box::new(then))));
+    }
+
+    pub(crate) fn reached(point: &'static str) {
+        reached_by(point, None);
+    }
+
+    pub(crate) fn reached_in(point: &'static str, mailbox: &'static str) {
+        reached_by(point, Some(mailbox));
+    }
+
+    fn reached_by(point: &'static str, mailbox: Option<&'static str>) {
+        let then = AT.with(|at| {
+            let mut at = at.borrow_mut();
+            let here = at
+                .as_ref()
+                .is_some_and(|(p, m, _)| *p == point && (m.is_none() || *m == mailbox));
+            if here { at.take() } else { None }
+        });
+        if let Some((_, _, then)) = then {
+            then();
+        }
+    }
+
+    /// Whether `point` was reached since [`at`] set it.
+    pub(crate) fn passed() -> bool {
+        AT.with(|at| at.borrow().is_none())
+    }
+}
+
+#[cfg(not(test))]
+pub(crate) mod seam {
+    #[inline(always)]
+    pub(crate) fn reached(_point: &'static str) {}
+
+    #[inline(always)]
+    pub(crate) fn reached_in(_point: &'static str, _mailbox: &'static str) {}
+}
