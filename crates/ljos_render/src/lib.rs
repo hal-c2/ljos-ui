@@ -10,6 +10,7 @@
 
 mod backdrop;
 mod backend;
+mod blend;
 mod canvas;
 mod compose;
 mod damage;
@@ -43,6 +44,7 @@ pub use backdrop::{
 pub use backend::{
     BackendMemory, EncodeStats, FrameView, MemoryPressure, RenderBackend, RenderError, RgbaImage,
 };
+pub use blend::{BLEND_UNIFORMS_SIZE, BLEND_WGSL, BlendMode, blend_uniforms};
 pub use canvas::{CanvasPaint, CanvasPainter, CanvasShadow, DrawState};
 pub use compose::{
     ClipEntry, ClipId, ComposeStats, FrameSnapshot, PaintItem, hit_test, hit_test_seen,

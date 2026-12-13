@@ -2002,9 +2002,7 @@ pub fn lightness_beneath(
                 let Some(list) = &item.list else { continue };
                 let local = item.world.inverse() * p;
                 for op in list.ops() {
-                    if let Some(src) = op_colour_at(op, local, image_mean) {
-                        c = over(c, src.with_opacity(item.opacity));
-                    }
+                    c = lay(c, op, local, item.opacity, image_mean);
                 }
             }
             sum += lightness(straight(c));
@@ -2014,6 +2012,35 @@ pub fn lightness_beneath(
 }
 
 const MID_GREY: Rgba = Rgba::from_premul(0.5, 0.5, 0.5, 1.0);
+
+/// `c` with what `op` paints at `p` (its own coordinates) laid over it,
+/// faded by `opacity`; a blend group's ops are laid over nothing first and
+/// then mixed with `c` by its mode.
+fn lay(
+    c: [f32; 4],
+    op: &DrawOp,
+    p: Point,
+    opacity: f32,
+    image_mean: &mut dyn FnMut(&crate::image::ImageHandle) -> Option<Rgba>,
+) -> [f32; 4] {
+    if let DrawOp::Blend { mode, ops, .. } = op {
+        let mut layer = [0.0; 4];
+        for op in ops.iter() {
+            layer = lay(layer, op, p, opacity, image_mean);
+        }
+        let [r, g, b, a] = c;
+        let [sr, sg, sb, sa] = layer;
+        let out = mode.composite(
+            Rgba::from_premul(r, g, b, a),
+            Rgba::from_premul(sr, sg, sb, sa),
+        );
+        return [out.r, out.g, out.b, out.a];
+    }
+    match op_colour_at(op, p, image_mean) {
+        Some(src) => over(c, src.with_opacity(opacity)),
+        None => c,
+    }
+}
 
 /// What one op paints at `p` (its own coordinates), roughly.
 fn op_colour_at(
@@ -2095,7 +2122,8 @@ fn op_colour_at(
         DrawOp::Backdrop { op, .. } => (op.field().distance(p) <= 0.0)
             .then_some(op.material.fill)
             .filter(|c| c.a > 0.0),
-        DrawOp::Shadow { .. } => None,
+        // Laid by `lay`, which mixes the group by its mode.
+        DrawOp::Shadow { .. } | DrawOp::Blend { .. } => None,
     }
 }
 

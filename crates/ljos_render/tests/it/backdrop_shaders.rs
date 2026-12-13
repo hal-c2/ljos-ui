@@ -5,7 +5,10 @@
 //! Sources: crates/ljos_render/src/shaders/backdrop_*.wgsl and
 //! crates/ljos_render/src/backdrop.rs; naga's public API.
 
-use ljos_render::{BLUR_PASS_SIZE, BLUR_WGSL, GLASS_WGSL, GlassUniforms, QUAD_SIZE};
+use ljos_render::{
+    BLEND_UNIFORMS_SIZE, BLEND_WGSL, BLUR_PASS_SIZE, BLUR_WGSL, GLASS_WGSL, GlassUniforms,
+    QUAD_SIZE,
+};
 use naga::back::glsl;
 use naga::valid::{Capabilities, ModuleInfo, ValidationFlags, Validator};
 
@@ -71,6 +74,12 @@ fn the_blur_uniforms_are_the_size_the_renderer_writes() {
 }
 
 #[test]
+fn the_blend_uniforms_are_the_size_the_renderer_writes() {
+    let (module, _) = parse("blend", BLEND_WGSL);
+    assert_eq!(uniform_size(&module, "blend") as usize, BLEND_UNIFORMS_SIZE);
+}
+
+#[test]
 fn the_backdrop_shaders_translate_to_glsl_es() {
     use naga::ShaderStage::{Fragment, Vertex};
     translates(
@@ -85,6 +94,11 @@ fn the_backdrop_shaders_translate_to_glsl_es() {
     translates(
         "glass",
         GLASS_WGSL,
+        &[(Vertex, "vs_main"), (Fragment, "fs_main")],
+    );
+    translates(
+        "blend",
+        BLEND_WGSL,
         &[(Vertex, "vs_main"), (Fragment, "fs_main")],
     );
 }

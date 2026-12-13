@@ -727,6 +727,20 @@ pub enum DrawOp {
         rect: Rect,
         op: Arc<crate::backdrop::BackdropOp>,
     },
+    /// A group of ops drawn together into a layer of their own, then mixed
+    /// with what lies beneath by `mode` and laid over it (see
+    /// [`crate::BlendMode`]). The group is isolated: its ops mix with each
+    /// other as usual, and only the finished layer with the backdrop. A
+    /// painter that cannot read back what it drew draws the ops as if the
+    /// mode were [`BlendMode::Normal`](crate::BlendMode::Normal).
+    Blend {
+        /// How the layer is mixed with the backdrop.
+        mode: crate::BlendMode,
+        /// The group, in the node's coordinates, in paint order.
+        ops: Arc<[DrawOp]>,
+        /// The union of the ops' bounds.
+        bounds: Rect,
+    },
     /// Foreign surface (embedded egui widgets, video, ...). Splits batches.
     Embed {
         /// Surface id.
@@ -791,6 +805,7 @@ impl DrawOp {
             | Self::View3d { rect, .. } => *rect,
             // The shadow may reach past the item.
             Self::Backdrop { op, .. } => op.bounds(),
+            Self::Blend { bounds, .. } => *bounds,
             Self::Shape { path, style, .. } => {
                 let r = style.reach();
                 path.bounding_box().inflate(r, r)
@@ -1021,6 +1036,11 @@ impl DrawOp {
                 rect: r(rect),
                 op: Arc::new(op.scaled(s)),
             },
+            Self::Blend { mode, ops, bounds } => Self::Blend {
+                mode: *mode,
+                ops: ops.iter().map(|op| op.scaled(s)).collect(),
+                bounds: r(bounds),
+            },
             Self::Embed { surface, rect } => Self::Embed {
                 surface: *surface,
                 rect: r(rect),
@@ -1210,6 +1230,27 @@ impl DisplayListBuilder {
         self.push(DrawOp::Backdrop { rect, op })
     }
 
+    /// The ops of `group`, drawn together and mixed with what lies beneath
+    /// by `mode` (see [`DrawOp::Blend`]). An empty group adds nothing, and
+    /// one of [`BlendMode::Normal`](crate::BlendMode::Normal) adds its ops
+    /// as they are: laying each over the last is the same as laying their
+    /// layer over all at once.
+    pub fn blend(&mut self, mode: crate::BlendMode, group: DisplayListBuilder) -> &mut Self {
+        if group.ops.is_empty() {
+            return self;
+        }
+        if mode == crate::BlendMode::Normal {
+            self.ops.extend(group.ops);
+            return self;
+        }
+        let bounds = union_bounds(&group.ops);
+        self.push(DrawOp::Blend {
+            mode,
+            ops: group.ops.into(),
+            bounds,
+        })
+    }
+
     /// Embedded surface placeholder.
     pub fn embed(&mut self, surface: EmbedId, rect: Rect) -> &mut Self {
         self.push(DrawOp::Embed { surface, rect })
@@ -1239,15 +1280,10 @@ impl DisplayListBuilder {
 
     /// Freeze into an immutable list with a fresh id.
     pub fn finish(self) -> DisplayList {
-        let mut bounds: Option<Rect> = None;
-        for op in &self.ops {
-            let b = op.bounds();
-            bounds = Some(bounds.map_or(b, |acc| acc.union(b)));
-        }
         DisplayList {
             id: DisplayListId(NEXT_LIST_ID.fetch_add(1, Ordering::Relaxed)),
+            bounds: union_bounds(&self.ops),
             ops: self.ops.into_boxed_slice(),
-            bounds: bounds.unwrap_or(Rect::ZERO),
         }
     }
 
@@ -1255,6 +1291,16 @@ impl DisplayListBuilder {
     pub fn finish_arc(self) -> Arc<DisplayList> {
         Arc::new(self.finish())
     }
+}
+
+/// The union of the ops' bounds; a zero rect when there are none.
+fn union_bounds(ops: &[DrawOp]) -> Rect {
+    let mut bounds: Option<Rect> = None;
+    for op in ops {
+        let b = op.bounds();
+        bounds = Some(bounds.map_or(b, |acc| acc.union(b)));
+    }
+    bounds.unwrap_or(Rect::ZERO)
 }
 
 /// Read-only context handed to [`PaintContent::paint`].

@@ -5,6 +5,7 @@ mod b0;
 mod b0_image;
 mod b0_shader;
 mod backdrop_shaders;
+mod blend;
 mod compose;
 mod damage;
 mod glass_mix;

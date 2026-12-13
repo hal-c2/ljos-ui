@@ -43,6 +43,8 @@ extern "C" {
     fn set_line_dash_offset(this: &Ctx, value: f64);
     #[wasm_bindgen(structural, method, setter = globalAlpha)]
     fn set_alpha(this: &Ctx, value: f64);
+    #[wasm_bindgen(structural, method, setter = globalCompositeOperation)]
+    fn set_composite(this: &Ctx, value: &str);
     #[wasm_bindgen(structural, method, setter = imageSmoothingEnabled)]
     fn set_smoothing(this: &Ctx, value: bool);
     #[wasm_bindgen(structural, method, setter = shadowColor)]
@@ -461,6 +463,19 @@ pub(super) fn replay(ctx: &Ctx, ops: &[DrawOp]) {
                 }
             }
             DrawOp::NinePatch { .. } => unsupported("NinePatch"),
+            // The canvas mixes each op by the mode as it lands, not the
+            // group as one layer: the same where the group's ops do not
+            // overlap, which is the common case (one shape or one
+            // picture).
+            DrawOp::Blend { mode, ops, .. } => {
+                ctx.save();
+                ctx.set_composite(match mode {
+                    ljos_render::BlendMode::PlusLighter => "lighter",
+                    other => other.css_name(),
+                });
+                replay(ctx, ops);
+                ctx.restore();
+            }
             #[allow(unreachable_patterns)]
             _ => unsupported("Shader, View3d or Embed"),
         }

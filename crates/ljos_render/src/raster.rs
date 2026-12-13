@@ -1072,8 +1072,22 @@ impl VelloCpuReference {
                 self.draw_blit(ctx, &image, &blit, look, warned);
             }
             // Drawn by `draw` from the picture `backdrops` made, which
-            // needs the op's place in the frame; never reached.
-            DrawOp::Backdrop { .. } => {}
+            // needs the op's place in the frame; inside a blend group it
+            // is not drawn.
+            DrawOp::Backdrop { .. } => {
+                if warned.insert("blend-backdrop") {
+                    tracing::debug!("R: a backdrop inside a blend group is not drawn");
+                }
+            }
+            DrawOp::Blend { mode, ops, .. } => {
+                // The item's opacity fades each op, as it does outside a
+                // group, so that R and B0 draw a faded group alike.
+                ctx.push_blend_layer(mode.peniko());
+                for op in ops.iter() {
+                    self.draw_op(ctx, op, opacity, to_device, warned);
+                }
+                ctx.pop_layer();
+            }
             DrawOp::Embed { .. } => {
                 if warned.insert("embed") {
                     tracing::debug!("R: Embed surfaces are not rendered");
