@@ -298,9 +298,15 @@ pub fn decode_image_bytes(bytes: &Arc<[u8]>) -> Result<ImageHandle, LoadError> {
     Ok(loaded.image)
 }
 
+/// Whether `url` is a `data:` URL. Its scheme is read in any case, as
+/// RFC 3986 says and as an image's `source` reads it.
+pub fn is_data_url(url: &str) -> bool {
+    scheme(url).as_deref() == Some("data")
+}
+
 /// The bytes a `data:` URL carries, base64 or percent-encoded.
 pub fn data_url_bytes(url: &str) -> Result<Vec<u8>, LoadError> {
-    if !url.starts_with("data:") {
+    if !is_data_url(url) {
         return Err(LoadError::CannotOpen(url.to_owned()));
     }
     data_url(url)
@@ -2470,6 +2476,15 @@ mod tests {
         assert_eq!(bytes("data:,a%20b"), b"a b");
         assert!(locate("data:image/png;base64,***", None).is_err());
         assert!(locate("data:no-comma", None).is_err());
+    }
+
+    #[test]
+    fn a_data_url_s_scheme_is_read_in_any_case() {
+        assert!(is_data_url("DATA:,a") && is_data_url("Data:,a"));
+        assert!(!is_data_url("data") && !is_data_url("dat:,a"));
+        assert_eq!(data_url_bytes("DATA:,a%20b").unwrap(), b"a b");
+        assert_eq!(data_url_bytes("Data:;base64,aGVsbG8").unwrap(), b"hello");
+        assert!(data_url_bytes("file:/a.png").is_err());
     }
 
     #[test]

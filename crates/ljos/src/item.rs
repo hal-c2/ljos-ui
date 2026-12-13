@@ -287,6 +287,12 @@ pub fn decode_image(bytes: &std::sync::Arc<[u8]>) -> Result<ImageHandle, ImageLo
     ljos_quick::decode_image_bytes(bytes)
 }
 
+/// Whether `url` is a `data:` URL, its scheme read in any case: the test
+/// [`data_url_bytes`] makes.
+pub fn is_data_url(url: &str) -> bool {
+    ljos_quick::is_data_url(url)
+}
+
 /// The bytes a `data:` URL carries, base64 or percent-encoded; an error for
 /// a URL that is not one.
 pub fn data_url_bytes(url: &str) -> Result<Vec<u8>, ImageLoadError> {
