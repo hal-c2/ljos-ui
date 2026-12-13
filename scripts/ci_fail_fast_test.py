@@ -23,9 +23,9 @@ HEAD = "a" * 40
 
 # STATE: `jobs` (the jobs API's list), `annotations` (job id -> the annotations API's
 # answer), `checks` (the commit's check runs), `read_error` (an HTTP status every read fails
-# with), `create_error` and `cancel_error` (one every check run creation, or the cancel, fails
-# with: a fork's read-only token is 403 for both). Every call is appended to CALLS, one JSON
-# list per line.
+# with), `annotations_error` (one only the annotations read fails with), `create_error` and
+# `cancel_error` (one every check run creation, or the cancel, fails with: a fork's read-only
+# token is 403 for both). Every call is appended to CALLS, one JSON list per line.
 GH = textwrap.dedent('''\
     #!/usr/bin/env python3
     import json, os, subprocess, sys
@@ -58,6 +58,8 @@ GH = textwrap.dedent('''\
     if path.endswith("/jobs"):
         answer({"jobs": state.get("jobs", [])})
     if path.endswith("/annotations"):
+        if "annotations_error" in state:
+            refuse(state["annotations_error"])
         answer(state.get("annotations", {}).get(path.split("/")[1], []))
     if path.endswith("/check-runs") and path.startswith("commits/"):
         answer({"check_runs": state.get("checks", [])})
@@ -154,7 +156,8 @@ class FailFast(unittest.TestCase):
         return ["run", "cancel", "7", "-R", REPO] in self.calls()
 
     def test_the_run_is_cancelled_when_nothing_can_be_read(self) -> None:
-        # The record still names the job and points at the run.
+        # The record still names the job and points at the run, and a warning says why it
+        # names no step: a failed read is not an empty one.
         self.given(read_error=502)
         out = self.run_script("stop")
         self.assertEqual(out.returncode, 0, out.stderr)
@@ -162,7 +165,36 @@ class FailFast(unittest.TestCase):
         self.assertEqual(check["output[title]"], "test all failed")
         self.assertEqual(check["details_url"], "https://github.com/owner/repo/actions/runs/7")
         self.assertEqual(self.calls()[-1], ["run", "cancel", "7", "-R", REPO])
+        self.assertIn("::warning title=Fail fast::could not read this attempt's jobs, so the 'failed: test all' check "
+                      "names no failed step or error and links the run, not the job: "
+                      "gh: Resource not accessible by integration (HTTP 502)", out.stdout)
+        self.assertNotIn("read-only token", out.stdout)
+
+    def test_a_job_with_no_failed_step_read_gives_no_warning(self) -> None:
+        # An empty answer is an answer: nothing to warn about.
+        self.given(jobs=[{"name": "test all", "id": 2, "html_url": "https://job/2", "steps": []}])
+        out = self.run_script("stop")
+        self.assertEqual(out.returncode, 0, out.stderr)
+        [check] = self.created()
+        self.assertEqual(check["output[title]"], "test all failed")
         self.assertNotIn("::warning", out.stdout)
+
+    def test_a_failed_annotations_read_warns_and_keeps_the_failed_steps(self) -> None:
+        self.given(
+            jobs=[{"name": "test all", "id": 2, "html_url": "https://job/2", "steps": [
+                {"name": "Run cargo nextest", "conclusion": "failure"},
+            ]}],
+            annotations_error=502,
+        )
+        out = self.run_script("stop")
+        self.assertEqual(out.returncode, 0, out.stderr)
+        [check] = self.created()
+        self.assertEqual(check["output[title]"], "test all failed at: Run cargo nextest")
+        self.assertEqual(check["details_url"], "https://job/2")
+        self.assertNotIn("```", check["output[summary]"])
+        self.assertIn("::warning title=Fail fast::could not read the job's annotations, so the 'failed: test all' "
+                      "check quotes no error lines: gh: Resource not accessible by integration (HTTP 502)", out.stdout)
+        self.assertTrue(self.cancelled())
 
     def test_a_fork_with_a_read_only_token_neither_records_nor_cancels(self) -> None:
         # Both writes are refused. The failed job keeps its failure, the step does not fail on
@@ -211,18 +243,55 @@ class FailFast(unittest.TestCase):
         # Neither this attempt passing nor anything else clears a failure check run on the
         # head: only a later supersede or a new head does.
         self.given(checks=[{"name": "failed: test all", "conclusion": "failure"}], create_error=500)
-        out = self.run_script("retry", ATTEMPT="2")
+        out = self.run_script("reconcile", ATTEMPT="2")
         self.assertNotIn("until this attempt passes", out.stdout)
-        self.assertIn("stays red on this head until a later attempt supersedes it or a new head replaces it", out.stdout)
+        self.assertIn("stays red on this head until a later run supersedes it or a new head replaces it", out.stdout)
 
-    def test_a_first_attempt_has_nothing_to_supersede(self) -> None:
-        out = self.run_script("retry")
+    def test_a_first_attempt_with_no_failure_on_its_head_only_looks(self) -> None:
+        # A new head has nothing to supersede: one read, no write.
+        self.given(checks=[])
+        out = self.run_script("reconcile")
         self.assertEqual(out.returncode, 0, out.stderr)
-        self.assertEqual(self.calls(), [])
+        [lookup] = self.calls()
+        self.assertIn(f"repos/{REPO}/commits/{HEAD}/check-runs?check_name=failed%3A%20test%20all", lookup[1])
+        self.assertEqual(self.created(), [])
+        self.assertNotIn("::warning", out.stdout)
+
+    def test_a_first_attempt_supersedes_a_failure_an_earlier_run_left_on_its_head(self) -> None:
+        # A pull request closed and reopened with no new commit (or a new run of the same
+        # head) starts at attempt 1 on a head an earlier run recorded a failure on; passing
+        # must not leave that failure red.
+        self.given(checks=[{"name": "failed: test all", "conclusion": "failure"}])
+        out = self.run_script("reconcile", RUN="8")
+        self.assertEqual(out.returncode, 0, out.stderr)
+        [check] = self.created()
+        self.assertEqual(check["name"], "failed: test all")
+        self.assertEqual(check["head_sha"], HEAD)
+        self.assertEqual(check["conclusion"], "neutral")
+        self.assertIn("https://github.com/owner/repo/actions/runs/8/attempts/1", check["output[summary]"])
+        self.assertNotIn("::warning", out.stdout)
+
+    def test_a_failed_lookup_warns_with_githubs_answer_and_writes_nothing(self) -> None:
+        # A 502 is not "no failure here": the step says the lookup failed and what GitHub
+        # answered, and still never fails the job.
+        self.given(checks=[{"name": "failed: test all", "conclusion": "failure"}], read_error=502)
+        out = self.run_script("reconcile", ATTEMPT="2")
+        self.assertEqual(out.returncode, 0, out.stderr)
+        self.assertEqual(self.created(), [])
+        self.assertIn("::warning title=Fail fast::could not look for a 'failed: test all' an earlier run left on "
+                      "this head, so one there stays red until a later run supersedes it or a new head replaces it: "
+                      "gh: Resource not accessible by integration (HTTP 502)", out.stdout)
+
+    def test_a_lookup_refused_to_a_fork_says_why(self) -> None:
+        self.given(read_error=403)
+        out = self.run_script("reconcile")
+        self.assertEqual(out.returncode, 0, out.stderr)
+        self.assertIn("could not look for a 'failed: test all'", out.stdout)
+        self.assertIn("(HTTP 403) (a fork's pull request gets a read-only token)", out.stdout)
 
     def test_a_rerun_supersedes_the_failure_an_earlier_attempt_left(self) -> None:
         self.given(checks=[{"name": "failed: test all", "conclusion": "failure"}])
-        out = self.run_script("retry", ATTEMPT="2")
+        out = self.run_script("reconcile", ATTEMPT="2")
         self.assertEqual(out.returncode, 0, out.stderr)
         [check] = self.created()
         self.assertEqual(check["name"], "failed: test all")
@@ -232,14 +301,14 @@ class FailFast(unittest.TestCase):
 
     def test_a_rerun_whose_supersede_is_refused_warns_and_goes_on(self) -> None:
         self.given(checks=[{"name": "failed: test all", "conclusion": "failure"}], create_error=403)
-        out = self.run_script("retry", ATTEMPT="2")
+        out = self.run_script("reconcile", ATTEMPT="2")
         self.assertEqual(out.returncode, 0, out.stderr)
         self.assertIn("::warning title=Fail fast::could not supersede the earlier 'failed: test all'", out.stdout)
         self.assertIn("(a fork's pull request gets a read-only token)", out.stdout)
 
     def test_a_rerun_with_no_failure_left_writes_nothing(self) -> None:
         self.given(checks=[{"name": "failed: test all", "conclusion": "neutral"}])
-        out = self.run_script("retry", ATTEMPT="3")
+        out = self.run_script("reconcile", ATTEMPT="3")
         self.assertEqual(out.returncode, 0, out.stderr)
         self.assertEqual(self.created(), [])
 

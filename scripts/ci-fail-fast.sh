@@ -8,22 +8,27 @@
 # cancel cannot touch it, and it names the failed steps and their first errors. The same
 # lines go to the job's step summary and an `::error::` annotation.
 #
-# Every write can be refused. A fork's pull request gets a read-only token whatever the
+# Every call can be refused. A fork's pull request gets a read-only token whatever the
 # workflow's `permissions:` say, so there neither the check run nor the cancel happens: the
 # run goes on to its end and the failed job keeps its own conclusion, failure. Without the
 # check run the cancel is skipped too, since it would end the failed job `cancelled` with
-# nothing left that reads failure. A refused write is a warning naming GitHub's answer, never
-# a failure of this step: the job has already failed, and an extra error would only hide why.
+# nothing left that reads failure. A refused write, and a refused read, is a warning naming
+# GitHub's answer, never a failure of this step: the job has already failed, and an extra error
+# would only hide why. A read that fails is never taken for an empty answer: that would drop
+# what it was for without a word.
 #
 # Usage:
-#   ci-fail-fast.sh stop    after a failed step: record the failure, then cancel the run
-#   ci-fail-fast.sh retry   first step of a rerun: a `failed: <job>` left on the head by an
-#                           earlier attempt is superseded, so the retry is not red from the start
+#   ci-fail-fast.sh stop        after a failed step: record the failure, then cancel the run
+#   ci-fail-fast.sh reconcile   first step of every run: a `failed: <job>` an earlier run left on
+#                               the head is superseded, so this run is not red from the start.
+#                               Not only a rerun lands on a head that has one: a pull request
+#                               closed and reopened, a dispatch, a new run of the same commit
+#                               all start at attempt 1 there.
 # Environment: GH_TOKEN, REPO, RUN, ATTEMPT, JOB (the job's display name, as the jobs API
 #   gives it), HEAD_SHA; GITHUB_SERVER_URL and GITHUB_STEP_SUMMARY when set.
 set -euo pipefail
 
-mode=${1:?usage: ci-fail-fast.sh stop|retry}
+mode=${1:?usage: ci-fail-fast.sh stop|reconcile}
 repo=${REPO:?} run=${RUN:?} attempt=${ATTEMPT:-1} job=${JOB:?} head=${HEAD_SHA:?}
 server=${GITHUB_SERVER_URL:-https://github.com}
 check="failed: $job"
@@ -38,44 +43,59 @@ refusal() {
   esac
 }
 
+# gh writes GitHub's answer to a failed call here; a read's answer goes to stdout, so the two
+# stay apart.
+gh_err=$(mktemp)
+trap 'rm -f "$gh_err"' EXIT
+
 case "$mode" in
-retry)
-  # Only a later attempt can find one; the newest check run of a name is the one a pull
-  # request shows and a ruleset reads, so a neutral one over it clears the red.
-  [ "$attempt" -gt 1 ] || exit 0
-  found=$(gh api "repos/$repo/commits/$head/check-runs?check_name=$(jq -rn --arg c "$check" '$c|@uri')&filter=latest" \
-    --jq '[.check_runs[] | select(.conclusion == "failure")] | length' 2>/dev/null) || found=0
+reconcile)
+  # One read on every run, a write only when an earlier run left a failure here. The newest
+  # check run of a name is the one a pull request shows and a ruleset reads, so a neutral one
+  # over it clears the red.
+  if ! found=$(gh api "repos/$repo/commits/$head/check-runs?check_name=$(jq -rn --arg c "$check" '$c|@uri')&filter=latest" \
+    --jq '[.check_runs[] | select(.conclusion == "failure")] | length' 2>"$gh_err"); then
+    echo "::warning title=Fail fast::could not look for a '$check' an earlier run left on this head, so one there stays red until a later run supersedes it or a new head replaces it: $(refusal "$(<"$gh_err")")"
+    exit 0
+  fi
   if [ "${found:-0}" -gt 0 ]; then
     if ! err=$(gh api "repos/$repo/check-runs" -X POST \
       -f name="$check" -f head_sha="$head" -f status=completed -f conclusion=neutral \
-      -f "output[title]=Rerun in attempt $attempt" \
-      -f "output[summary]=The failure an earlier attempt recorded here is being retried in $server/$repo/actions/runs/$run/attempts/$attempt." \
+      -f "output[title]=Checked again in run $run, attempt $attempt" \
+      -f "output[summary]=The failure an earlier run recorded here is being checked again in $server/$repo/actions/runs/$run/attempts/$attempt." \
       2>&1 >/dev/null); then
-      echo "::warning title=Fail fast::could not supersede the earlier '$check', so it stays red on this head until a later attempt supersedes it or a new head replaces it: $(refusal "$err")"
+      echo "::warning title=Fail fast::could not supersede the earlier '$check', so it stays red on this head until a later run supersedes it or a new head replaces it: $(refusal "$err")"
     fi
   fi
   exit 0
   ;;
 stop) ;;
 *)
-  echo "usage: ci-fail-fast.sh stop|retry" >&2
+  echo "usage: ci-fail-fast.sh stop|reconcile" >&2
   exit 2
   ;;
 esac
 
 # The failed steps and the job's page from the jobs API; its error annotations (a job's id is
-# its check run's) for the first error lines. Each read is best effort: a failed read holds up neither the record nor the cancel.
+# its check run's) for the first error lines. Each read is best effort: a failed read holds up
+# neither the record nor the cancel, and says what the record goes without.
 run_url="$server/$repo/actions/runs/$run"
-job_json=$(gh api "repos/$repo/actions/runs/$run/attempts/$attempt/jobs?per_page=100" \
-  --jq "[.jobs[] | select(.name == $(jq -n --arg j "$job" '$j'))][0] // empty" 2>/dev/null) || job_json=""
-job_url=$run_url steps="" errors=""
+job_url=$run_url steps="" errors="" job_json=""
+if ! job_json=$(gh api "repos/$repo/actions/runs/$run/attempts/$attempt/jobs?per_page=100" \
+  --jq "[.jobs[] | select(.name == $(jq -n --arg j "$job" '$j'))][0] // empty" 2>"$gh_err"); then
+  job_json=""
+  echo "::warning title=Fail fast::could not read this attempt's jobs, so the '$check' check names no failed step or error and links the run, not the job: $(refusal "$(<"$gh_err")")"
+fi
 if [ -n "$job_json" ]; then
   job_url=$(jq -r --arg u "$run_url" '.html_url // $u' <<<"$job_json")
   steps=$(jq -r '[.steps[]? | select(.conclusion == "failure") | .name] | join(", ")' <<<"$job_json")
   job_id=$(jq -r '.id // empty' <<<"$job_json")
   if [ -n "$job_id" ]; then
-    errors=$(gh api "repos/$repo/check-runs/$job_id/annotations?per_page=50" \
-      --jq '[.[] | select(.annotation_level == "failure") | .message | split("\n")[0]] | .[:10] | .[]' 2>/dev/null) || errors=""
+    if ! errors=$(gh api "repos/$repo/check-runs/$job_id/annotations?per_page=50" \
+      --jq '[.[] | select(.annotation_level == "failure") | .message | split("\n")[0]] | .[:10] | .[]' 2>"$gh_err"); then
+      errors=""
+      echo "::warning title=Fail fast::could not read the job's annotations, so the '$check' check quotes no error lines: $(refusal "$(<"$gh_err")")"
+    fi
   fi
 fi
 
