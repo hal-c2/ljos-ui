@@ -160,6 +160,9 @@ pub use ljos_render::{
     GlyphOutlines, GlyphRun, GradientGeometry, GradientStop, LinearGradient, Paint, PathStyle,
     PositionedGlyph, Rgba, ShapeStyle, Spread, TextAlign, kurbo, peniko,
 };
+/// Drawing into pixels on the processor, as `Canvas` does: for a painted
+/// item whose effect needs its drawing as a picture (a blur, a shadow).
+pub use ljos_render::{CanvasPaint, CanvasPainter, DrawState, ImageBrush};
 pub use ljos_render::{
     ImageAlign, ImageEncoding, ImageError, ImageFit, ImageHandle, ImagePlacement, painted_size,
     place_image,
