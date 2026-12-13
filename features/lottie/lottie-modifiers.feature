@@ -361,7 +361,7 @@ Feature: Modifiers reshape the shapes before them
     # The group's red stroke paints both squares before the merge, so the
     # merge leaves them whole, and the white fill after it fills both.
     # Skia draws its merge paths test file so.
-    Scenario: Merge paths leaves the shapes a style above it has painted
+    Scenario: Merge paths leaves the shapes a style above it has painted and merges the rest
       Given the text file "merge-before.json":
         """
         {"v":"5.7.0","fr":10,"ip":0,"op":10,"w":100,"h":100,"layers":[{"ty":4,"ip":0,"op":10,"st":0,"ks":{},"shapes":[
@@ -369,6 +369,11 @@ Feature: Modifiers reshape the shapes before them
           {"ty":"rc","d":1,"p":{"a":0,"k":[40,40]},"s":{"a":0,"k":[40,40]},"r":{"a":0,"k":0}},
           {"ty":"rc","d":1,"p":{"a":0,"k":[60,60]},"s":{"a":0,"k":[40,40]},"r":{"a":0,"k":0}},
           {"ty":"st","c":{"a":0,"k":[1,0,0,1]},"o":{"a":0,"k":100},"w":{"a":0,"k":4},"lc":1,"lj":1},
+          {"ty":"tr","p":{"a":0,"k":[0,0]},"a":{"a":0,"k":[0,0]},"s":{"a":0,"k":[100,100]},"r":{"a":0,"k":0},"o":{"a":0,"k":100}}
+        ]},
+        {"ty":"gr","it":[
+          {"ty":"rc","d":1,"p":{"a":0,"k":[15,85]},"s":{"a":0,"k":[20,20]},"r":{"a":0,"k":0}},
+          {"ty":"rc","d":1,"p":{"a":0,"k":[25,85]},"s":{"a":0,"k":[20,20]},"r":{"a":0,"k":0}},
           {"ty":"tr","p":{"a":0,"k":[0,0]},"a":{"a":0,"k":[0,0]},"s":{"a":0,"k":[100,100]},"r":{"a":0,"k":0},"o":{"a":0,"k":100}}
         ]},
         {"ty":"mm","mm":4},
@@ -390,6 +395,9 @@ Feature: Modifiers reshape the shapes before them
       And the pixel at 30, 30 of the window is "#ffffff"
       And the pixel at 70, 70 of the window is "#ffffff"
       And the pixel at 30, 70 of the window is "#000000"
+      And the pixel at 20, 85 of the window is "#ffffff"
+      And the pixel at 10, 85 of the window is "#000000"
+      And the pixel at 30, 85 of the window is "#000000"
 
     Scenario: Merge paths takes the shapes of a group no style paints
       Given the text file "merge-group.json":
