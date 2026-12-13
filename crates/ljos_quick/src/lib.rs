@@ -491,5 +491,6 @@ fn register_fonts(engine: &Engine) {
     engine.register_module(ljos_engine::module!("QtQuick" 2.15 => [
         FontLoader, SystemPalette, Palette,
     ]));
+    ljos_ui::register_fonts(engine);
     font_loader::register(engine);
 }

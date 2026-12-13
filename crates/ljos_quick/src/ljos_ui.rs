@@ -34,15 +34,15 @@ use crate::shapes::{
 use crate::transform::{Rotation, Scale, Translate};
 use crate::{
     Accessible, AnchorAnimation, AnchorChanges, Animation, Behavior, ColorAnimation,
-    DoubleValidator, Drag, DragHandler, DropArea, Easing, Flickable, FontMetrics, FrameAnimation,
-    GestureEvent, Gradient, GradientStop, GridView, HoverHandler, Image, IntValidator, Item,
-    LayoutMirroring, ListView, Loader, MouseArea, MultiPointTouchArea, NumberAnimation,
-    ParallelAnimation, ParentAnimation, ParentChange, PathView, PauseAnimation, PinchArea,
-    PointHandler, PropertyAction, PropertyAnimation, PropertyChanges, Rectangle,
-    RegularExpressionValidator, Repeater, RotationAnimation, ScriptAction, SequentialAnimation,
-    SmoothedAnimation, SpringAnimation, State, StateChangeScript, StateGroup, TableView,
-    TapHandler, Text, TextEdit, TextInput, TextMetrics, TouchPoint, Transition, TreeView,
-    ViewTransition, WheelHandler, focus, keys,
+    DoubleValidator, Drag, DragHandler, DropArea, Easing, Flickable, FontLoader, FontMetrics,
+    FrameAnimation, GestureEvent, Gradient, GradientStop, GridView, HoverHandler, Image,
+    IntValidator, Item, LayoutMirroring, ListView, Loader, MouseArea, MultiPointTouchArea,
+    NumberAnimation, ParallelAnimation, ParentAnimation, ParentChange, PathView, PauseAnimation,
+    PinchArea, PinchHandler, PointHandler, PropertyAction, PropertyAnimation, PropertyChanges,
+    Rectangle, RegularExpressionValidator, Repeater, RotationAnimation, ScriptAction,
+    SequentialAnimation, SmoothedAnimation, SpringAnimation, State, StateChangeScript, StateGroup,
+    TableView, TapHandler, Text, TextEdit, TextInput, TextMetrics, TouchPoint, Transition,
+    TreeView, ViewTransition, WheelHandler, focus, keys,
 };
 
 /// The module's name, as a file imports it.
@@ -246,6 +246,13 @@ fn pointer() -> &'static MetaObject {
     META.get_or_init(|| gesture("Pointer", PointHandler::static_meta()))
 }
 
+/// `PinchHandler`, called `Pinch`: two fingers or more that scale,
+/// rotate and move its target.
+fn pinch() -> &'static MetaObject {
+    static META: OnceLock<MetaObject> = OnceLock::new();
+    META.get_or_init(|| gesture("Pinch", PinchHandler::static_meta()))
+}
+
 /// `WheelHandler`, called `Wheel`.
 fn wheel() -> &'static MetaObject {
     static META: OnceLock<MetaObject> = OnceLock::new();
@@ -312,9 +319,9 @@ pub(crate) fn register(engine: &Engine) {
         PauseAnimation, ScriptAction, PropertyAction, Behavior, Transition, ViewTransition,
         Easing, FrameAnimation, AnchorAnimation, ParentAnimation,
     ]));
-    // Qt's `PinchArea`, as it is, until the `Pinch` gesture is built
-    // (docs/DIALECT.md §4.14). Its grouped `pinch` is named by no file, so
-    // the gesture's name stays free.
+    // Qt's `PinchArea`, as it is, beside the `Pinch` gesture
+    // (docs/DIALECT.md §4.14). Its grouped `pinch` is a member, not a
+    // type, so it does not take the gesture's name.
     engine.register_module(ljos_engine::module!("Ljos.Ui" 1.0 => [PinchArea]));
     faces(engine, &[rectangle, text, pointer_area, loader]);
     for meta in enums() {
@@ -388,7 +395,16 @@ pub(crate) fn register_shader_effect(engine: &Engine) {
 
 /// The gestures, and what carries data to a `DropArea`.
 pub(crate) fn register_handlers(engine: &Engine) {
-    faces(engine, &[tap, hover, drag, pointer, wheel, drag_source]);
+    faces(
+        engine,
+        &[tap, hover, drag, pointer, pinch, wheel, drag_source],
+    );
+}
+
+/// A `FontLoader` is kept as it is: it adds a font a file names by its
+/// family, as Qt's does.
+pub(crate) fn register_fonts(engine: &Engine) {
+    engine.register_module(ljos_engine::module!("Ljos.Ui" 1.0 => [FontLoader]));
 }
 
 pub(crate) fn register_drop_area(engine: &Engine) {
@@ -539,6 +555,7 @@ mod tests {
             ("Hover", HoverHandler::static_meta()),
             ("Drag", DragHandler::static_meta()),
             ("Pointer", PointHandler::static_meta()),
+            ("Pinch", PinchHandler::static_meta()),
             ("Wheel", WheelHandler::static_meta()),
         ];
         for (name, native) in gestures {

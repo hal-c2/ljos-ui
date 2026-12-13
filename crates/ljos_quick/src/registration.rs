@@ -53,7 +53,7 @@ pub static LJOS_UI_SHADER_EFFECT: Part = Part::new(
     ljos_ui::register_shader_effect,
 )
 .needs(&["quick::SHADER_EFFECT"]);
-/// The gestures: `Tap`, `Hover`, `Drag`, `Pointer`, `Wheel` and
+/// The gestures: `Tap`, `Hover`, `Drag`, `Pointer`, `Pinch`, `Wheel` and
 /// `DragSource`.
 pub static LJOS_UI_HANDLERS: Part =
     Part::new("quick::LJOS_UI_HANDLERS", ljos_ui::register_handlers)
