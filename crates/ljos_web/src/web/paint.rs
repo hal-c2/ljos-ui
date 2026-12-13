@@ -463,23 +463,58 @@ pub(super) fn replay(ctx: &Ctx, ops: &[DrawOp]) {
                 }
             }
             DrawOp::NinePatch { .. } => unsupported("NinePatch"),
-            // The canvas mixes each op by the mode as it lands, not the
-            // group as one layer: the same where the group's ops do not
-            // overlap, which is the common case (one shape or one
-            // picture).
-            DrawOp::Blend { mode, ops, .. } => {
-                ctx.save();
-                ctx.set_composite(match mode {
-                    ljos_render::BlendMode::PlusLighter => "lighter",
-                    other => other.css_name(),
-                });
-                replay(ctx, ops);
-                ctx.restore();
-            }
+            DrawOp::Blend { mode, ops, .. } => blend_group(ctx, *mode, ops),
             #[allow(unreachable_patterns)]
             _ => unsupported("Shader, View3d or Embed"),
         }
     }
+}
+
+/// A blend group: its ops drawn into a transparent canvas of the target's
+/// size under the same transform, then that canvas mixed onto the target
+/// as one picture, so overlapping ops mix with each other as usual and
+/// only the finished group with what lies beneath (`DrawOp::Blend`).
+fn blend_group(ctx: &Ctx, mode: ljos_render::BlendMode, ops: &[DrawOp]) {
+    let call = |target: &JsValue, name: &str, args: &Array| {
+        Reflect::get(target, &name.into())
+            .ok()
+            .map(js_sys::Function::from)
+            .and_then(|f| Reflect::apply(&f, target, args).ok())
+    };
+    let target = Reflect::get(ctx, &"canvas".into()).unwrap_or(JsValue::UNDEFINED);
+    let size = |name: &str| {
+        Reflect::get(&target, &name.into())
+            .ok()
+            .and_then(|v| v.as_f64())
+            .unwrap_or(0.0)
+    };
+    let (w, h) = (size("width"), size("height"));
+    if w <= 0.0 || h <= 0.0 {
+        return;
+    }
+    let layer = new_canvas(w as u32, h as u32);
+    let lctx = context_of(&layer);
+    if let Some(m) = call(ctx.as_ref(), "getTransform", &Array::new()) {
+        call(lctx.as_ref(), "setTransform", &Array::of1(&m));
+    }
+    replay(&lctx, ops);
+    ctx.save();
+    call(
+        ctx.as_ref(),
+        "setTransform",
+        &[1.0, 0.0, 0.0, 1.0, 0.0, 0.0]
+            .iter()
+            .map(|v| JsValue::from(*v))
+            .collect(),
+    );
+    // Canvas 2D's names are CSS's, but for these two.
+    ctx.set_composite(match mode {
+        ljos_render::BlendMode::Normal => "source-over",
+        ljos_render::BlendMode::PlusLighter => "lighter",
+        other => other.css_name(),
+    });
+    ctx.draw_image(&layer, 0.0, 0.0, w, h, 0.0, 0.0, w, h);
+    ctx.restore();
 }
 
 // A shadow's offset is in device pixels whatever the transform is.
