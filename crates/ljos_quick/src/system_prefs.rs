@@ -12,8 +12,8 @@
 //!
 //! The Liquid Glass settings (`reducedTransparency`,
 //! `differentiateWithoutColor`, `showBorders`, `liquidGlass`, `glassTint`,
-//! `glassLook`) and the user's accent colour (`accentColor`) follow the
-//! same path; docs/research/liquid-glass.md §7 says what each
+//! `glassLook`), the user's accent colour (`accentColor`) and the
+//! height of a sidebar's rows (`sidebarRowHeight`) follow the same path; docs/research/liquid-glass.md §7 says what each
 //! does to a material. A control's `palette.accent` follows the accent in
 //! turn (`ljos_controls`).
 //!
@@ -27,7 +27,7 @@
 use std::cell::Cell;
 use std::rc::Rc;
 
-use ljos_a11y::{Accent, ColorScheme, Contrast, GlassLook, HostPrefs, SystemPrefs};
+use ljos_a11y::{Accent, ColorScheme, Contrast, GlassLook, HostPrefs, SidebarSize, SystemPrefs};
 use ljos_engine::{Color, Engine, Interception, LjosObject, ObjectId, Value};
 use ljos_reactive::WriteKind;
 
@@ -118,6 +118,11 @@ pub struct StyleHints {
     /// none.
     #[ljos(notify, readonly)]
     pub accent_color: Color,
+    /// Ours: how tall, in logical pixels, the user wants a sidebar's rows,
+    /// 24, 28 or 32 for macOS's small, medium and large sidebar icons. A
+    /// system that says nothing is medium, 28.
+    #[ljos(notify, readonly)]
+    pub sidebar_row_height: i32,
 }
 
 /// `startDragDistance` until a host says otherwise: Qt's own default, what
@@ -260,6 +265,7 @@ fn objects(engine: &Engine) -> Option<(ObjectId, ObjectId)> {
                 glass_tint: p.glass_tint,
                 glass_look: p.glass_look().qml_value(),
                 accent_color: accent_color_in(p.accent, shown_scheme(&s)),
+                sidebar_row_height: p.sidebar_size.row_height(),
             },
             None,
         )
@@ -392,6 +398,11 @@ fn show(engine: &Engine, s: &State, p: SystemPrefs) {
             StyleHints::ACCENT_COLOR.index,
             Value::Color(accent_color_in(p.accent, shown_scheme(s))),
         );
+        set(
+            hints,
+            StyleHints::SIDEBAR_ROW_HEIGHT.index,
+            Value::Int(p.sidebar_size.row_height()),
+        );
     });
 }
 
@@ -409,6 +420,7 @@ struct Pinned {
     liquid_glass: bool,
     glass_tint: bool,
     accent: bool,
+    sidebar_size: bool,
 }
 
 impl Pinned {
@@ -427,6 +439,7 @@ impl Pinned {
             liquid_glass: set.liquid_glass != host.liquid_glass,
             glass_tint: set.glass_tint != host.glass_tint,
             accent: set.accent != host.accent,
+            sidebar_size: set.sidebar_size != host.sidebar_size,
         }
     }
 
@@ -446,6 +459,7 @@ impl Pinned {
             liquid_glass: pick(self.liquid_glass).liquid_glass,
             glass_tint: pick(self.glass_tint).glass_tint,
             accent: pick(self.accent).accent,
+            sidebar_size: pick(self.sidebar_size).sidebar_size,
         }
     }
 }
@@ -670,6 +684,18 @@ pub fn glass_tint(engine: &Engine) -> f64 {
     match objects(engine) {
         Some((hints, _)) => engine.read(hints, StyleHints::GLASS_TINT.index).to_number(),
         None => system_prefs(engine).glass_tint,
+    }
+}
+
+/// How large the user wants a sidebar's rows and icons. Tracked.
+pub fn sidebar_size(engine: &Engine) -> SidebarSize {
+    match objects(engine) {
+        Some((hints, _)) => SidebarSize::of_row_height(
+            engine
+                .read(hints, StyleHints::SIDEBAR_ROW_HEIGHT.index)
+                .to_number() as i32,
+        ),
+        None => system_prefs(engine).sidebar_size,
     }
 }
 

@@ -191,6 +191,9 @@ fn system_setting(setting: &str, value: &str) -> Result<SystemSetting, String> {
             .parse()
             .map(SystemSetting::GlassTint)
             .map_err(|_| format!("{value} is not a number")),
+        ("sidebar icon size", _) => ljos_a11y::SidebarSize::named(word)
+            .map(SystemSetting::SidebarSize)
+            .ok_or_else(|| format!("{value} is not \"small\", \"medium\" or \"large\"")),
         ("accent color", "none") => Ok(SystemSetting::Accent(None)),
         ("accent color", _) => ljos_a11y::Accent::parse(word)
             .map(|accent| SystemSetting::Accent(Some(accent)))

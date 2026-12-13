@@ -7,11 +7,12 @@
 //!   transparency, differentiate without colour.
 //! - `NSSystemColorsDidChangeNotification`, on the default centre: the
 //!   accent colour (`controlAccentColor` says to watch it).
-//! - Key-value observing of `NSGlassTintAmount` on the standard user
-//!   defaults: the Liquid Glass slider.
+//! - Key-value observing of `NSGlassTintAmount` and
+//!   `NSTableViewDefaultSizeMode` on the standard user defaults: the Liquid
+//!   Glass slider and the sidebar icon size.
 //!
 //! Sources: Apple's NSWorkspace, NSColor, NSAppearance, NSUserDefaults and
-//! NSKeyValueObserving references (developer.apple.com/documentation), and
+//! NSKeyValueObserving references, NSTableView's `RowSizeStyle` (developer.apple.com/documentation), and
 //! the Foundation release notes for macOS 10.12; NSProcessInfo's
 //! `operatingSystemVersion`; docs/research/liquid-glass.md §7.
 
@@ -39,6 +40,13 @@ use super::apple::{self, Display, Source};
 
 /// The global defaults key the Liquid Glass slider writes.
 const GLASS_TINT_KEY: &str = "NSGlassTintAmount";
+
+/// The global defaults key the sidebar icon size of Appearance settings
+/// writes.
+const SIDEBAR_SIZE_KEY: &str = "NSTableViewDefaultSizeMode";
+
+/// The defaults keys followed by key-value observing.
+const OBSERVED_KEYS: [&str; 2] = [GLASS_TINT_KEY, SIDEBAR_SIZE_KEY];
 
 /// The system, as AppKit and Foundation say it.
 pub(crate) struct AppKit;
@@ -96,24 +104,33 @@ impl Source for AppKit {
     }
 
     fn accent_picked(&self) -> Option<isize> {
-        let defaults = NSUserDefaults::standardUserDefaults();
-        let key = NSString::from_str("AppleAccentColor");
-        defaults.objectForKey(&key)?;
-        Some(defaults.integerForKey(&key))
+        global_integer("AppleAccentColor")
     }
+
+    fn sidebar_size_mode(&self) -> Option<isize> {
+        global_integer(SIDEBAR_SIZE_KEY)
+    }
+}
+
+/// The integer a global defaults key holds, `None` while it holds nothing.
+fn global_integer(key: &str) -> Option<isize> {
+    let defaults = NSUserDefaults::standardUserDefaults();
+    let key = NSString::from_str(key);
+    defaults.objectForKey(&key)?;
+    Some(defaults.integerForKey(&key))
 }
 
 define_class!(
     // SAFETY: NSObject has no subclassing requirements, and the class
     // does not implement `Drop`.
     #[unsafe(super(NSObject))]
-    #[name = "LjosShellGlassTintObserver"]
+    #[name = "LjosShellDefaultsObserver"]
     #[ivars = Post]
-    struct TintObserver;
+    struct DefaultsObserver;
 
-    unsafe impl NSObjectProtocol for TintObserver {}
+    unsafe impl NSObjectProtocol for DefaultsObserver {}
 
-    impl TintObserver {
+    impl DefaultsObserver {
         /// Key-value observing calls it on the thread the change was made
         /// on, or for another process's change on one of its own; the read
         /// is made on the main queue, as the other notifications' are.
@@ -139,7 +156,7 @@ define_class!(
 pub(crate) struct Watch {
     display: Option<Retained<ProtocolObject<dyn NSObjectProtocol>>>,
     colors: Option<Retained<ProtocolObject<dyn NSObjectProtocol>>>,
-    tint: Option<Retained<TintObserver>>,
+    defaults: Option<Retained<DefaultsObserver>>,
 }
 
 /// Calls `apple::heard` on the main queue whenever `name` is posted to
@@ -185,28 +202,31 @@ pub(crate) fn watch(post: Post) -> Watch {
         colors_changed,
         &post,
     );
-    // DECISION: the slider is followed by key-value observing, not by
+    // DECISION: the slider (and the sidebar size, which System Settings
+    // writes the same way) is followed by key-value observing, not by
     // NSUserDefaultsDidChangeNotification. That notification is posted for
     // changes made in this process only; since macOS 10.12, observing a key
     // of NSUserDefaults is told of changes other processes make to it too
     // (Foundation release notes), and System Settings is another process.
-    let tint = TintObserver::alloc().set_ivars(post);
+    let observer = DefaultsObserver::alloc().set_ivars(post);
     // SAFETY: NSObject's `init` on a freshly allocated object.
-    let tint: Retained<TintObserver> = unsafe { msg_send![super(tint), init] };
-    // SAFETY: the observer implements `observeValueForKeyPath:…`, stays
-    // alive until it is taken off in `drop`, and takes no context.
-    unsafe {
-        NSUserDefaults::standardUserDefaults().addObserver_forKeyPath_options_context(
-            &tint,
-            &NSString::from_str(GLASS_TINT_KEY),
-            NSKeyValueObservingOptions::empty(),
-            std::ptr::null_mut(),
-        );
+    let observer: Retained<DefaultsObserver> = unsafe { msg_send![super(observer), init] };
+    for key in OBSERVED_KEYS {
+        // SAFETY: the observer implements `observeValueForKeyPath:…`, stays
+        // alive until it is taken off in `drop`, and takes no context.
+        unsafe {
+            NSUserDefaults::standardUserDefaults().addObserver_forKeyPath_options_context(
+                &observer,
+                &NSString::from_str(key),
+                NSKeyValueObservingOptions::empty(),
+                std::ptr::null_mut(),
+            );
+        }
     }
     Watch {
         display: Some(display),
         colors: Some(colors),
-        tint: Some(tint),
+        defaults: Some(observer),
     }
 }
 
@@ -223,9 +243,11 @@ impl Drop for Watch {
             if let Some(observer) = self.colors.take() {
                 NSNotificationCenter::defaultCenter().removeObserver(observer.as_ref());
             }
-            if let Some(observer) = self.tint.take() {
-                NSUserDefaults::standardUserDefaults()
-                    .removeObserver_forKeyPath(&observer, &NSString::from_str(GLASS_TINT_KEY));
+            if let Some(observer) = self.defaults.take() {
+                for key in OBSERVED_KEYS {
+                    NSUserDefaults::standardUserDefaults()
+                        .removeObserver_forKeyPath(&observer, &NSString::from_str(key));
+                }
             }
         }
     }

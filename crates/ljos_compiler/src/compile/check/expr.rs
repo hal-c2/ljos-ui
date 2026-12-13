@@ -1015,6 +1015,8 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
             boolean("showIsFullScreen"),
             boolean("showIsMaximized"),
             field("showShortcutsInContextMenus", Ty::BOOLEAN, false),
+            // Ours: 24, 28 or 32, the user's sidebar icon size.
+            number("sidebarRowHeight"),
             boolean("singleClickActivation"),
             number("startDragDistance"),
             number("startDragTime"),

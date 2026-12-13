@@ -207,6 +207,66 @@ impl Accent {
     }
 }
 
+/// How large the user wants the rows and icons of a sidebar: macOS's
+/// Appearance setting "Sidebar icon size", which AppKit calls the default
+/// table row size (`NSTableView.RowSizeStyle.default`) and keeps in the
+/// global defaults key `NSTableViewDefaultSizeMode` (1 small, 2 medium,
+/// 3 large). Apple's guidelines ask a sidebar to follow it. Medium is the
+/// system's default, and what a system that says nothing reads as.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub enum SidebarSize {
+    Small,
+    #[default]
+    Medium,
+    Large,
+}
+
+impl SidebarSize {
+    /// The height of a sidebar row in logical pixels: 24, 28 or 32, what
+    /// AppKit draws a source list's rows at for each size and what
+    /// `Qt.styleHints.sidebarRowHeight` reads.
+    pub fn row_height(self) -> i32 {
+        match self {
+            SidebarSize::Small => 24,
+            SidebarSize::Medium => 28,
+            SidebarSize::Large => 32,
+        }
+    }
+
+    /// The size whose row is nearest `height`, as a property reads it back.
+    pub fn of_row_height(height: i32) -> SidebarSize {
+        if height < 26 {
+            SidebarSize::Small
+        } else if height < 30 {
+            SidebarSize::Medium
+        } else {
+            SidebarSize::Large
+        }
+    }
+
+    /// The size `NSTableViewDefaultSizeMode` holds; `None` for a number
+    /// AppKit gives no size (0 is "custom", -1 "the default" itself).
+    pub fn of_size_mode(mode: isize) -> Option<SidebarSize> {
+        match mode {
+            1 => Some(SidebarSize::Small),
+            2 => Some(SidebarSize::Medium),
+            3 => Some(SidebarSize::Large),
+            _ => None,
+        }
+    }
+
+    /// `small`, `medium` or `large`, in any case, as a feature step
+    /// writes it.
+    pub fn named(name: &str) -> Option<SidebarSize> {
+        match name.trim().to_ascii_lowercase().as_str() {
+            "small" => Some(SidebarSize::Small),
+            "medium" => Some(SidebarSize::Medium),
+            "large" => Some(SidebarSize::Large),
+            _ => None,
+        }
+    }
+}
+
 /// The settings of the system an application adapts to.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct SystemPrefs {
@@ -238,6 +298,8 @@ pub struct SystemPrefs {
     /// The accent colour the user picked, or `None` while the system names
     /// none and a style keeps its own.
     pub accent: Option<Accent>,
+    /// How large the user wants a sidebar's rows and icons.
+    pub sidebar_size: SidebarSize,
 }
 
 impl Default for SystemPrefs {
@@ -255,6 +317,7 @@ impl Default for SystemPrefs {
             liquid_glass: false,
             glass_tint: 0.0,
             accent: None,
+            sidebar_size: SidebarSize::Medium,
         }
     }
 }
@@ -307,6 +370,7 @@ pub struct HostPrefs {
     pub glass_tint: Option<f64>,
     /// `Some(None)`: the system says the user picked no accent.
     pub accent: Option<Option<Accent>>,
+    pub sidebar_size: Option<SidebarSize>,
 }
 
 impl HostPrefs {
@@ -330,6 +394,7 @@ impl HostPrefs {
             liquid_glass: self.liquid_glass.unwrap_or(prefs.liquid_glass),
             glass_tint: self.glass_tint.unwrap_or(prefs.glass_tint),
             accent: self.accent.unwrap_or(prefs.accent),
+            sidebar_size: self.sidebar_size.unwrap_or(prefs.sidebar_size),
         }
     }
 
@@ -351,6 +416,7 @@ impl HostPrefs {
             liquid_glass: self.liquid_glass.or(under.liquid_glass),
             glass_tint: self.glass_tint.or(under.glass_tint),
             accent: self.accent.or(under.accent),
+            sidebar_size: self.sidebar_size.or(under.sidebar_size),
         }
     }
 
@@ -420,6 +486,7 @@ mod tests {
         assert_eq!(p.glass_tint, 0.0);
         assert_eq!(p.glass_look(), GlassLook::Clear);
         assert_eq!(p.accent, None);
+        assert_eq!(p.sidebar_size, SidebarSize::Medium);
     }
 
     #[test]
@@ -597,5 +664,35 @@ mod tests {
         assert_eq!(SystemPrefs::sane_font_scale(f64::INFINITY), 1.0);
         assert_eq!(SystemPrefs::sane_font_scale(100.0), 8.0);
         assert_eq!(SystemPrefs::sane_font_scale(0.01), 0.25);
+    }
+
+    #[test]
+    fn a_sidebar_size_is_appkits_mode_and_a_row_height() {
+        let sizes = [SidebarSize::Small, SidebarSize::Medium, SidebarSize::Large];
+        for (mode, size) in (1..=3).zip(sizes) {
+            assert_eq!(SidebarSize::of_size_mode(mode), Some(size));
+        }
+        assert_eq!(SidebarSize::of_size_mode(0), None);
+        assert_eq!(SidebarSize::of_size_mode(-1), None);
+        assert_eq!(sizes.map(SidebarSize::row_height), [24, 28, 32]);
+        for size in sizes {
+            assert_eq!(SidebarSize::of_row_height(size.row_height()), size);
+        }
+        assert_eq!(SidebarSize::named(" Large "), Some(SidebarSize::Large));
+        assert_eq!(SidebarSize::named("huge"), None);
+    }
+
+    #[test]
+    fn a_host_that_names_no_sidebar_size_keeps_the_one_there_was() {
+        let large = HostPrefs {
+            sidebar_size: Some(SidebarSize::Large),
+            ..HostPrefs::default()
+        }
+        .over(SystemPrefs::default());
+        assert_eq!(large.sidebar_size, SidebarSize::Large);
+        assert_eq!(
+            HostPrefs::default().over(large).sidebar_size,
+            SidebarSize::Large
+        );
     }
 }

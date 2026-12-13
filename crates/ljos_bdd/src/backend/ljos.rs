@@ -366,6 +366,7 @@ fn report_all(engine: &Engine, p: ljos_a11y::SystemPrefs) {
             liquid_glass: Some(p.liquid_glass),
             glass_tint: Some(p.glass_tint),
             accent: Some(p.accent),
+            sidebar_size: Some(p.sidebar_size),
         },
     );
 }
@@ -399,6 +400,7 @@ fn change_setting(p: &mut ljos_a11y::SystemPrefs, setting: super::SystemSetting)
         S::GlassLook(look) => p.glass_tint = look.tint(),
         S::GlassTint(tint) => p.glass_tint = tint,
         S::Accent(accent) => p.accent = accent,
+        S::SidebarSize(size) => p.sidebar_size = size,
         // Not a preference; `apply` hands it to the engine before this.
         S::DragDistance(_) => {}
     }
