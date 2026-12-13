@@ -2,16 +2,20 @@
 """Says which of ci.yml's jobs a change needs, as `name=value` lines for $GITHUB_OUTPUT.
 
     full        "true" when everything runs
-    clippy      "true" when fmt and clippy run; `clippy_args` names the packages
+    clippy      "true" when fmt and clippy run; `clippy_args` names the packages, and
+                `clippy_no_default` those among them linted again without their
+                default features (empty when none)
     wasm        "true" when the web build of ljos_mcp_core is checked
     android     "true" when ljos_js is built for Android and its bundled
                 QuickJS bindings are held to bindgen's (scripts/android-bindings.sh),
                 and the Android host and shell are checked for each ABI
     phone       "true" when the @android scenarios run on an emulator: a path that
                 names Android, one of PHONE, or one that builds everything
-    tests       a JSON list of test shards (one with `--quick`), each {"name", "packages", "doc"}: cargo's
-                arguments for nextest and for the doctests, a `-p` for each package
-                and a `--features` for those whose tests need some
+    tests       a JSON list of test shards (one with `--quick`), each {"name", "packages", "doc",
+                "no_default"}: cargo's arguments for nextest and for the doctests, a `-p`
+                for each package and a `--features` for those whose tests need some, and
+                a `-p` for each package of the shard tested again without its default
+                features (empty when none)
     lint        "true" when features:lint runs
     features    a JSON list of feature shards, each {"name", "files"}; with `--quick`
                 one shard, whose `files` may be empty when only the lint runs
@@ -44,6 +48,11 @@ also runs the lint. The main check keeps its shards.
 - A package whose tests check only what its cargo features turn on says which features its
   tests need, as `test-features` under `[package.metadata.ci]` in its Cargo.toml; its shard
   turns them on. Without them such tests would pass having checked nothing.
+- A package whose build without its default features is one people ship (the engine
+  without QuickJS) says so, as `test-no-default-features = true` under
+  `[package.metadata.ci]`; whenever it is tested, its shard also tests it with
+  `--no-default-features`, and clippy lints it that way too. Without that no job ever
+  built it so.
 - Everything a path list here does not name runs everything. Each list names what is known
   to be safe to leave out, so a path no one thought of tests it all.
 
@@ -257,13 +266,16 @@ class Workspace:
     # package name -> the features its tests need, as `package/feature`, from
     # `[package.metadata.ci] test-features` in its Cargo.toml
     test_features: dict[str, list[str]] = field(default_factory=dict)
+    # packages also tested and linted with `--no-default-features`, from
+    # `[package.metadata.ci] test-no-default-features` in their Cargo.toml
+    no_default: set[str] = field(default_factory=set)
 
     @classmethod
     def from_metadata(cls, meta: dict) -> Workspace:
         root = PurePosixPath(meta["workspace_root"])
         members = {p["name"]: p for p in meta["packages"]}
         dirs, deps, path_deps, test_targets, doctests = {}, {}, {}, {}, set()
-        test_features = {}
+        test_features, no_default = {}, set()
         for name, p in members.items():
             dirs[name] = str(PurePosixPath(p["manifest_path"]).parent.relative_to(root))
             deps[name] = set()
@@ -277,10 +289,16 @@ class Workspace:
             test_targets[name] = sum(test_weight(t) for t in p["targets"] if t.get("test", False))
             if any("lib" in t["kind"] and t.get("doctest", False) for t in p["targets"]):
                 doctests.add(name)
-            wanted = ((p.get("metadata") or {}).get("ci") or {}).get("test-features") or []
+            ci = (p.get("metadata") or {}).get("ci") or {}
+            wanted = ci.get("test-features") or []
             if wanted:
                 test_features[name] = [f"{name}/{f}" for f in wanted]
-        return cls(root, dirs, deps, path_deps, test_targets, doctests, test_features=test_features)
+            if ci.get("test-no-default-features") is True:
+                no_default.add(name)
+        return cls(
+            root, dirs, deps, path_deps, test_targets, doctests,
+            test_features=test_features, no_default=no_default,
+        )
 
     def scan_includes(self, root: Path) -> None:
         """Finds the files each package's code names outside its own directory.
@@ -563,7 +581,8 @@ def on_phone(path: str) -> bool:
 def nothing() -> dict:
     """The plan of `--mode none`: every job is skipped, and a skipped job passes."""
     return {
-        "full": False, "clippy": False, "clippy_args": "", "wasm": False, "android": False,
+        "full": False, "clippy": False, "clippy_args": "", "clippy_no_default": "", "wasm": False,
+        "android": False,
         "tests": [], "lint": False, "features": [], "acceptance": False, "phone": False,
         "docs": False, "tasks": False,
     }
@@ -591,8 +610,9 @@ def plan(
 
     test_shards = []
     if c.full and not ws.dirs:
-        # cargo metadata failed: no packages to split, so one shard tests them all.
-        test_shards.append({"name": "1/1", "packages": "--workspace", "doc": "--workspace"})
+        # cargo metadata failed: no packages to split, so one shard tests them all. Which
+        # packages ship without their default features is not known either.
+        test_shards.append({"name": "1/1", "packages": "--workspace", "doc": "--workspace", "no_default": ""})
     elif tested:
         weights = {p: max(ws.test_targets.get(p, 0), 1) for p in tested}
         n = 1 if quick else shard_count(sum(weights.values()), TEST_TARGETS_PER_SHARD, TEST_SHARDS)
@@ -602,6 +622,9 @@ def plan(
                 "name": f"{i}/{len(groups)}",
                 "packages": cargo_args(group, ws),
                 "doc": cargo_args([p for p in group if p in ws.doctests], ws),
+                # Without `--features`: those are the default build's, and the point here is
+                # the build that leaves them out.
+                "no_default": " ".join(f"-p {p}" for p in group if p in ws.no_default),
             })
 
     feature_shards = []
@@ -622,6 +645,7 @@ def plan(
         "full": c.full,
         "clippy": bool(clippy_set),
         "clippy_args": "--workspace" if c.full else " ".join(f"-p {p}" for p in sorted(clippy_set)),
+        "clippy_no_default": " ".join(f"-p {p}" for p in sorted(clippy_set & ws.no_default)),
         "wasm": c.full or any(p in clippy_set for p in WASM),
         "android": c.full or ANDROID in clippy_set or any(p in clippy_set for p in ANDROID_HOST),
         "tests": test_shards,
