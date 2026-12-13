@@ -803,6 +803,10 @@ type takes Back), so Ljós runs them anywhere; they take no phone.
 `When the board's screen is touched at x,y` · `When the board's button is pressed` ·
 `When N seconds pass with no input` · `Then the board's log mentions "t"`
 (`tooling/small-devices.feature`, docs/research/16-small-devices.md).
+`When the file is loaded by a program built without the JS engine` (the scenario's `Main.qml`, loaded by an
+engine built without its `js` feature; `Then loading fails with "text"` then reads its refusal) ·
+`Then the failure mentions "t"` (the refusal has the text)
+(`tooling/no-js-engine.feature`; `crates/ljos_engine/tests/no_js.rs` pins the same behaviour until then).
 
 ## Adding a backend operation
 
