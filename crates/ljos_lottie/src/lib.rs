@@ -67,9 +67,12 @@ pub mod anim;
 pub mod clock;
 mod cut;
 mod effect;
+pub mod glyphs;
 mod mask;
 pub mod model;
 pub mod render;
+pub mod text;
+mod typeset;
 
 use std::fmt;
 use std::rc::Rc;
@@ -616,7 +619,7 @@ fn arrived(e: &Engine, me: ObjectId, generation: u64, outcome: Outcome) {
             return;
         }
     };
-    let comp = match parsed {
+    let mut comp = match parsed {
         Ok(comp) => comp,
         Err(err) => {
             if matches!(err, LoadError::Json(_)) {
@@ -636,6 +639,10 @@ fn arrived(e: &Engine, me: ObjectId, generation: u64, outcome: Outcome) {
     let end = comp.out_point.round() as i32;
     let rate = comp.frame_rate.round() as i32;
     let (w, h) = (comp.width, comp.height);
+    // Text layers' glyphs come from the scene's fonts, measured once here.
+    if glyphs::has_text(&comp) {
+        item::with_text_engine(|engine| glyphs::resolve(&mut comp, engine));
+    }
     let comp = Rc::new(comp);
     let (loops, direction) = e.untrack(|| {
         (

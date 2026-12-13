@@ -41,6 +41,8 @@ pub struct Composition {
     pub markers: Vec<Marker>,
     /// What was read but is not drawn, for the warning a host may log.
     pub warnings: Vec<String>,
+    /// The fonts text layers name and the glyphs they draw.
+    pub text: crate::glyphs::Glyphs,
 }
 
 /// A named frame.
@@ -142,7 +144,8 @@ pub enum LayerKind {
         width: f64,
         height: f64,
     },
-    /// A null layer, or one of a kind not drawn yet (image, text).
+    Text(Box<crate::text::TextLayer>),
+    /// A null layer, or one of a kind not drawn yet (image).
     Empty,
 }
 
@@ -353,6 +356,7 @@ pub fn parse(bytes: &[u8]) -> Result<Composition, LoadError> {
         assets,
         markers,
         warnings,
+        text: crate::glyphs::read(root),
     })
 }
 
@@ -401,10 +405,10 @@ fn layer(o: &Map<String, Value>, warnings: &mut Vec<String>) -> Layer {
             warnings.push("image layers are not drawn".to_owned());
             LayerKind::Empty
         }
-        5 => {
-            warnings.push("text layers are not drawn".to_owned());
-            LayerKind::Empty
-        }
+        5 => match o.get("t").and_then(Value::as_object) {
+            Some(t) => LayerKind::Text(Box::new(crate::text::layer(t, o))),
+            None => LayerKind::Empty,
+        },
         _ => LayerKind::Empty,
     };
     let matte = match o.get("tt").and_then(Value::as_i64) {
@@ -537,7 +541,7 @@ fn transform(o: &Map<String, Value>) -> Transform {
     }
 }
 
-fn shapes(list: Option<&Value>, warnings: &mut Vec<String>) -> Vec<Shape> {
+pub(crate) fn shapes(list: Option<&Value>, warnings: &mut Vec<String>) -> Vec<Shape> {
     list.and_then(Value::as_array)
         .into_iter()
         .flatten()
@@ -738,7 +742,7 @@ pub fn prop(v: &Value) -> Prop {
     anim(v, numbers, Vec::new())
 }
 
-fn bez_prop(v: &Value) -> Anim<Bez> {
+pub(crate) fn bez_prop(v: &Value) -> Anim<Bez> {
     // A keyframe's value is the outline wrapped in an array of one.
     anim(
         v,
