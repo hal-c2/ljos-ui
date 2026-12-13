@@ -1,0 +1,174 @@
+#!/usr/bin/env python3
+"""Tests for ci-fail-fast.sh, ci.yml's fail fast, against a stand-in `gh`:
+python3 scripts/ci_fail_fast_test.py
+
+The stand-in runs each call's `--jq` through jq, as gh does, so the filters are tested too.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+import textwrap
+import unittest
+from pathlib import Path
+
+SCRIPT = Path(__file__).resolve().parent / "ci-fail-fast.sh"
+REPO = "owner/repo"
+HEAD = "a" * 40
+
+# STATE: `jobs` (the jobs API's list), `annotations` (job id -> the annotations API's
+# answer), `checks` (the commit's check runs), `create_error` (an HTTP status every check run
+# creation fails with). Every call is appended to CALLS, one JSON list per line.
+GH = textwrap.dedent('''\
+    #!/usr/bin/env python3
+    import json, os, subprocess, sys
+    args = sys.argv[1:]
+    with open(os.environ["CALLS"], "a") as f:
+        f.write(json.dumps(args) + "\\n")
+    state = json.load(open(os.environ["STATE"]))
+
+    def answer(data):
+        jq = args[args.index("--jq") + 1] if "--jq" in args else None
+        text = json.dumps(data)
+        if jq:
+            text = subprocess.run(["jq", "-r", jq], input=text, text=True,
+                                  capture_output=True, check=True).stdout
+        sys.stdout.write(text)
+        sys.exit(0)
+
+    if args[:2] == ["run", "cancel"]:
+        sys.exit(0)
+    path = args[1].split("?")[0].split("/", 3)[3]
+    if path.endswith("/jobs"):
+        answer({"jobs": state.get("jobs", [])})
+    if path.endswith("/annotations"):
+        answer(state.get("annotations", {}).get(path.split("/")[1], []))
+    if path.endswith("/check-runs") and path.startswith("commits/"):
+        answer({"check_runs": state.get("checks", [])})
+    if path == "check-runs":
+        if "create_error" in state:
+            print(f"gh: Resource not accessible by integration (HTTP {state['create_error']})", file=sys.stderr)
+            sys.exit(1)
+        sys.exit(0)
+    sys.exit(f"stand-in gh: no answer for {args}")
+''')
+
+
+class FailFast(unittest.TestCase):
+    def setUp(self) -> None:
+        self.dir = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, self.dir)
+        bin_dir = self.dir / "bin"
+        bin_dir.mkdir()
+        (bin_dir / "gh").write_text(GH)
+        (bin_dir / "gh").chmod(0o755)
+        self.summary = self.dir / "summary.md"
+        self.env = {
+            **os.environ,
+            "PATH": f"{bin_dir}:{os.environ['PATH']}",
+            "CALLS": str(self.dir / "calls"),
+            "STATE": str(self.dir / "state.json"),
+            "GH_TOKEN": "x",
+            "REPO": REPO,
+            "RUN": "7",
+            "ATTEMPT": "1",
+            "JOB": "test all",
+            "HEAD_SHA": HEAD,
+            "GITHUB_SERVER_URL": "https://github.com",
+            "GITHUB_STEP_SUMMARY": str(self.summary),
+        }
+        self.given()
+
+    def given(self, **state: object) -> None:
+        (self.dir / "state.json").write_text(json.dumps(state))
+
+    def run_script(self, mode: str, **env: str) -> subprocess.CompletedProcess[str]:
+        return subprocess.run(["bash", str(SCRIPT), mode], env={**self.env, **env},
+                              capture_output=True, text=True, check=False)
+
+    def calls(self) -> list[list[str]]:
+        path = self.dir / "calls"
+        return [json.loads(line) for line in path.read_text().splitlines()] if path.exists() else []
+
+    def created(self) -> list[dict[str, str]]:
+        out = []
+        for call in self.calls():
+            if call[1] == f"repos/{REPO}/check-runs":
+                fields = {}
+                for i, a in enumerate(call):
+                    if a == "-f":
+                        k, _, v = call[i + 1].partition("=")
+                        fields[k] = v
+                out.append(fields)
+        return out
+
+    def test_a_failure_is_kept_as_a_check_run_before_the_cancel(self) -> None:
+        self.given(
+            jobs=[
+                {"name": "clippy", "id": 1, "html_url": "https://job/1", "steps": []},
+                {"name": "test all", "id": 2, "html_url": "https://job/2", "steps": [
+                    {"name": "Run cargo nextest", "conclusion": "failure"},
+                    {"name": "Run df -h /", "conclusion": "success"},
+                ]},
+            ],
+            annotations={"2": [
+                {"annotation_level": "failure", "message": "test it::a ... FAILED\nmore"},
+                {"annotation_level": "warning", "message": "slow"},
+                {"annotation_level": "failure", "message": "Process completed with exit code 101."},
+            ]},
+        )
+        out = self.run_script("stop")
+        self.assertEqual(out.returncode, 0, out.stderr)
+        [check] = self.created()
+        self.assertEqual(check["name"], "failed: test all")
+        self.assertEqual(check["head_sha"], HEAD)
+        self.assertEqual(check["conclusion"], "failure")
+        self.assertEqual(check["details_url"], "https://job/2")
+        self.assertEqual(check["output[title]"], "test all failed at: Run cargo nextest")
+        self.assertIn("test it::a ... FAILED\nProcess completed with exit code 101.", check["output[summary]"])
+        self.assertNotIn("slow", check["output[summary]"])
+        self.assertIn("::error title=Fail fast::test all failed at: Run cargo nextest", out.stdout)
+        self.assertIn("### test all failed at: Run cargo nextest", self.summary.read_text())
+        # The record comes first: the cancel ends this job too.
+        self.assertEqual(self.calls()[-1], ["run", "cancel", "7", "-R", REPO])
+
+    def test_the_run_is_cancelled_when_nothing_can_be_read_or_written(self) -> None:
+        # A fork's read-only token: no check run, but the run still stops and says why.
+        self.given(create_error=403)
+        out = self.run_script("stop")
+        self.assertEqual(out.returncode, 0, out.stderr)
+        self.assertIn("::warning title=Fail fast::could not write the 'failed: test all' check run", out.stdout)
+        self.assertIn("::error title=Fail fast::test all failed;", out.stdout)
+        self.assertEqual(self.calls()[-1], ["run", "cancel", "7", "-R", REPO])
+
+    def test_a_first_attempt_has_nothing_to_supersede(self) -> None:
+        out = self.run_script("retry")
+        self.assertEqual(out.returncode, 0, out.stderr)
+        self.assertEqual(self.calls(), [])
+
+    def test_a_rerun_supersedes_the_failure_an_earlier_attempt_left(self) -> None:
+        self.given(checks=[{"name": "failed: test all", "conclusion": "failure"}])
+        out = self.run_script("retry", ATTEMPT="2")
+        self.assertEqual(out.returncode, 0, out.stderr)
+        [check] = self.created()
+        self.assertEqual(check["name"], "failed: test all")
+        self.assertEqual(check["conclusion"], "neutral")
+        lookup = self.calls()[0][1]
+        self.assertIn("check_name=failed%3A%20test%20all", lookup)
+
+    def test_a_rerun_with_no_failure_left_writes_nothing(self) -> None:
+        self.given(checks=[{"name": "failed: test all", "conclusion": "neutral"}])
+        out = self.run_script("retry", ATTEMPT="3")
+        self.assertEqual(out.returncode, 0, out.stderr)
+        self.assertEqual(self.created(), [])
+
+
+if __name__ == "__main__":
+    if not shutil.which("jq"):
+        sys.exit("jq is needed: the stand-in gh runs each --jq through it")
+    unittest.main()
