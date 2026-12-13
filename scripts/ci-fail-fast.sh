@@ -8,6 +8,13 @@
 # cancel cannot touch it, and it names the failed steps and their first errors. The same
 # lines go to the job's step summary and an `::error::` annotation.
 #
+# Every write can be refused. A fork's pull request gets a read-only token whatever the
+# workflow's `permissions:` say, so there neither the check run nor the cancel happens: the
+# run goes on to its end and the failed job keeps its own conclusion, failure. Without the
+# check run the cancel is skipped too, since it would end the failed job `cancelled` with
+# nothing left that reads failure. A refused write is a warning naming GitHub's answer, never
+# a failure of this step: the job has already failed, and an extra error would only hide why.
+#
 # Usage:
 #   ci-fail-fast.sh stop    after a failed step: record the failure, then cancel the run
 #   ci-fail-fast.sh retry   first step of a rerun: a `failed: <job>` left on the head by an
@@ -21,6 +28,16 @@ repo=${REPO:?} run=${RUN:?} attempt=${ATTEMPT:-1} job=${JOB:?} head=${HEAD_SHA:?
 server=${GITHUB_SERVER_URL:-https://github.com}
 check="failed: $job"
 
+# GitHub's answer to a refused write, on one line, and what a 403 means here.
+refusal() {
+  local first=${1%%$'\n'*}
+  first=${first:-no answer}
+  case "$1" in
+  *"HTTP 403"*) printf "%s (a fork's pull request gets a read-only token)" "$first" ;;
+  *) printf '%s' "$first" ;;
+  esac
+}
+
 case "$mode" in
 retry)
   # Only a later attempt can find one; the newest check run of a name is the one a pull
@@ -29,11 +46,13 @@ retry)
   found=$(gh api "repos/$repo/commits/$head/check-runs?check_name=$(jq -rn --arg c "$check" '$c|@uri')&filter=latest" \
     --jq '[.check_runs[] | select(.conclusion == "failure")] | length' 2>/dev/null) || found=0
   if [ "${found:-0}" -gt 0 ]; then
-    gh api "repos/$repo/check-runs" -X POST \
+    if ! err=$(gh api "repos/$repo/check-runs" -X POST \
       -f name="$check" -f head_sha="$head" -f status=completed -f conclusion=neutral \
       -f "output[title]=Rerun in attempt $attempt" \
       -f "output[summary]=The failure an earlier attempt recorded here is being retried in $server/$repo/actions/runs/$run/attempts/$attempt." \
-      >/dev/null || echo "::warning title=Fail fast::could not supersede the earlier '$check'"
+      2>&1 >/dev/null); then
+      echo "::warning title=Fail fast::could not supersede the earlier '$check', so it stays red until this attempt passes and a new head replaces it: $(refusal "$err")"
+    fi
   fi
   exit 0
   ;;
@@ -45,7 +64,7 @@ stop) ;;
 esac
 
 # The failed steps and the job's page from the jobs API; its error annotations (a job's id is
-# its check run's) for the first error lines. Each read is best effort: the cancel must come.
+# its check run's) for the first error lines. Each read is best effort: a failed read holds up neither the record nor the cancel.
 run_url="$server/$repo/actions/runs/$run"
 job_json=$(gh api "repos/$repo/actions/runs/$run/attempts/$attempt/jobs?per_page=100" \
   --jq "[.jobs[] | select(.name == $(jq -n --arg j "$job" '$j'))][0] // empty" 2>/dev/null) || job_json=""
@@ -61,19 +80,31 @@ if [ -n "$job_json" ]; then
 fi
 
 title="$job failed${steps:+ at: $steps}"
-summary="### $title"$'\n\n'"The run was cancelled after this failure (fail fast), so every job in it, this one too, reports cancelled. This check keeps the failure. Log: $job_url"
+summary="### $title"$'\n\n'"Fail fast cancels the run after this failure, so every job in it, this one too, reports cancelled. This check keeps the failure. Log: $job_url"
 if [ -n "$errors" ]; then
   summary+=$'\n\n```\n'"$errors"$'\n```'
 fi
 
-echo "::error title=Fail fast::$title; the run is cancelled, so this job also reads cancelled. Log: $job_url"
-if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
-  printf '%s\n' "$summary" >>"$GITHUB_STEP_SUMMARY"
-fi
-# A fork's pull request gets a read-only token: no check run then, but the run still stops.
-gh api "repos/$repo/check-runs" -X POST \
+# The record first: the cancel ends this job too, and only the record then reads failure.
+if err=$(gh api "repos/$repo/check-runs" -X POST \
   -f name="$check" -f head_sha="$head" -f status=completed -f conclusion=failure \
   -f details_url="$job_url" -f "output[title]=$title" -f "output[summary]=$summary" \
-  >/dev/null || echo "::warning title=Fail fast::could not write the '$check' check run"
+  2>&1 >/dev/null); then
+  if err=$(gh run cancel "$run" -R "$repo" 2>&1 >/dev/null); then
+    outcome="the run is cancelled, so this job also reads cancelled; the '$check' check keeps the failure."
+  else
+    echo "::warning title=Fail fast::could not cancel the run, so its other jobs run to their end: $(refusal "$err")"
+    outcome="the run could not be cancelled, so this job keeps its failure and the other jobs run on."
+  fi
+else
+  echo "::warning title=Fail fast::could not write the '$check' check run, so the run is not cancelled (that would leave nothing reading failure) and its other jobs run to their end: $(refusal "$err")"
+  outcome="the run is not cancelled, so this job keeps its failure and the other jobs run on."
+fi
 
-gh run cancel "$run" -R "$repo"
+echo "::error title=Fail fast::$title; $outcome Log: $job_url"
+if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
+  printf '### %s\n\nFail fast: %s Log: %s\n' "$title" "$outcome" "$job_url" >>"$GITHUB_STEP_SUMMARY"
+  if [ -n "$errors" ]; then
+    printf '\n%s\n%s\n%s\n' '```' "$errors" '```' >>"$GITHUB_STEP_SUMMARY"
+  fi
+fi

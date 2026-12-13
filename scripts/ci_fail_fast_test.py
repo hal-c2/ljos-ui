@@ -22,8 +22,10 @@ REPO = "owner/repo"
 HEAD = "a" * 40
 
 # STATE: `jobs` (the jobs API's list), `annotations` (job id -> the annotations API's
-# answer), `checks` (the commit's check runs), `create_error` (an HTTP status every check run
-# creation fails with). Every call is appended to CALLS, one JSON list per line.
+# answer), `checks` (the commit's check runs), `read_error` (an HTTP status every read fails
+# with), `create_error` and `cancel_error` (one every check run creation, or the cancel, fails
+# with: a fork's read-only token is 403 for both). Every call is appended to CALLS, one JSON
+# list per line.
 GH = textwrap.dedent('''\
     #!/usr/bin/env python3
     import json, os, subprocess, sys
@@ -41,9 +43,18 @@ GH = textwrap.dedent('''\
         sys.stdout.write(text)
         sys.exit(0)
 
+    def refuse(status):
+        print(f"gh: Resource not accessible by integration (HTTP {status})", file=sys.stderr)
+        sys.exit(1)
+
     if args[:2] == ["run", "cancel"]:
+        if "cancel_error" in state:
+            refuse(state["cancel_error"])
+        print(f"✓ Request to cancel workflow {args[2]} submitted.")
         sys.exit(0)
     path = args[1].split("?")[0].split("/", 3)[3]
+    if path != "check-runs" and "read_error" in state:
+        refuse(state["read_error"])
     if path.endswith("/jobs"):
         answer({"jobs": state.get("jobs", [])})
     if path.endswith("/annotations"):
@@ -52,8 +63,8 @@ GH = textwrap.dedent('''\
         answer({"check_runs": state.get("checks", [])})
     if path == "check-runs":
         if "create_error" in state:
-            print(f"gh: Resource not accessible by integration (HTTP {state['create_error']})", file=sys.stderr)
-            sys.exit(1)
+            refuse(state["create_error"])
+        print('{"id": 1}')
         sys.exit(0)
     sys.exit(f"stand-in gh: no answer for {args}")
 ''')
@@ -134,17 +145,60 @@ class FailFast(unittest.TestCase):
         self.assertNotIn("slow", check["output[summary]"])
         self.assertIn("::error title=Fail fast::test all failed at: Run cargo nextest", out.stdout)
         self.assertIn("### test all failed at: Run cargo nextest", self.summary.read_text())
+        self.assertIn("Fail fast: the run is cancelled, so this job also reads cancelled", self.summary.read_text())
+        self.assertNotIn("::warning", out.stdout)
         # The record comes first: the cancel ends this job too.
         self.assertEqual(self.calls()[-1], ["run", "cancel", "7", "-R", REPO])
 
-    def test_the_run_is_cancelled_when_nothing_can_be_read_or_written(self) -> None:
-        # A fork's read-only token: no check run, but the run still stops and says why.
-        self.given(create_error=403)
+    def cancelled(self) -> bool:
+        return ["run", "cancel", "7", "-R", REPO] in self.calls()
+
+    def test_the_run_is_cancelled_when_nothing_can_be_read(self) -> None:
+        # The record still names the job and points at the run.
+        self.given(read_error=502)
         out = self.run_script("stop")
         self.assertEqual(out.returncode, 0, out.stderr)
-        self.assertIn("::warning title=Fail fast::could not write the 'failed: test all' check run", out.stdout)
-        self.assertIn("::error title=Fail fast::test all failed;", out.stdout)
+        [check] = self.created()
+        self.assertEqual(check["output[title]"], "test all failed")
+        self.assertEqual(check["details_url"], "https://github.com/owner/repo/actions/runs/7")
         self.assertEqual(self.calls()[-1], ["run", "cancel", "7", "-R", REPO])
+        self.assertNotIn("::warning", out.stdout)
+
+    def test_a_fork_with_a_read_only_token_neither_records_nor_cancels(self) -> None:
+        # Both writes are refused. The failed job keeps its failure, the step does not fail on
+        # top of it, and the annotation says why the other jobs go on.
+        self.given(create_error=403, cancel_error=403)
+        out = self.run_script("stop")
+        self.assertEqual(out.returncode, 0, out.stderr)
+        self.assertFalse(self.cancelled(), "a cancel without the record would leave nothing reading failure")
+        self.assertIn(
+            "::warning title=Fail fast::could not write the 'failed: test all' check run, so the run is not cancelled",
+            out.stdout)
+        self.assertIn("(HTTP 403) (a fork's pull request gets a read-only token)", out.stdout)
+        self.assertIn("::error title=Fail fast::test all failed; the run is not cancelled, so this job keeps its failure",
+                      out.stdout)
+        self.assertNotIn("reads cancelled", out.stdout)
+        self.assertIn("Fail fast: the run is not cancelled", self.summary.read_text())
+        self.assertNotIn("is cancelled", self.summary.read_text())
+
+    def test_a_check_run_refused_for_another_reason_also_keeps_the_run_going(self) -> None:
+        self.given(create_error=500)
+        out = self.run_script("stop")
+        self.assertEqual(out.returncode, 0, out.stderr)
+        self.assertFalse(self.cancelled())
+        self.assertIn("(HTTP 500)", out.stdout)
+        self.assertNotIn("read-only token", out.stdout)
+
+    def test_a_refused_cancel_after_the_record_says_the_run_goes_on(self) -> None:
+        self.given(cancel_error=403)
+        out = self.run_script("stop")
+        self.assertEqual(out.returncode, 0, out.stderr)
+        [check] = self.created()
+        self.assertEqual(check["conclusion"], "failure")
+        self.assertTrue(self.cancelled())
+        self.assertIn("::warning title=Fail fast::could not cancel the run, so its other jobs run to their end:", out.stdout)
+        self.assertIn("::error title=Fail fast::test all failed; the run could not be cancelled", out.stdout)
+        self.assertIn("Fail fast: the run could not be cancelled", self.summary.read_text())
 
     def test_a_first_attempt_has_nothing_to_supersede(self) -> None:
         out = self.run_script("retry")
@@ -160,6 +214,13 @@ class FailFast(unittest.TestCase):
         self.assertEqual(check["conclusion"], "neutral")
         lookup = self.calls()[0][1]
         self.assertIn("check_name=failed%3A%20test%20all", lookup)
+
+    def test_a_rerun_whose_supersede_is_refused_warns_and_goes_on(self) -> None:
+        self.given(checks=[{"name": "failed: test all", "conclusion": "failure"}], create_error=403)
+        out = self.run_script("retry", ATTEMPT="2")
+        self.assertEqual(out.returncode, 0, out.stderr)
+        self.assertIn("::warning title=Fail fast::could not supersede the earlier 'failed: test all'", out.stdout)
+        self.assertIn("(a fork's pull request gets a read-only token)", out.stdout)
 
     def test_a_rerun_with_no_failure_left_writes_nothing(self) -> None:
         self.given(checks=[{"name": "failed: test all", "conclusion": "neutral"}])
