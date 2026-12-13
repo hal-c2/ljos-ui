@@ -1,0 +1,30 @@
+# Lottie files the conformance gate knows Ljós draws wrong, with why: the
+# cause first (the lane that owns it), then what is wrong.
+# The gate fails on a failure not listed here and on a listed file that now
+# passes; `mise run lottie:conformance --update` rewrites the list and keeps
+# the reasons already written. A fix removes its line.
+
+# expressions
+lights.json expressions: expressions are not run, also uses effects (score 0.629 at frame 149)
+ripple.json expressions: expressions are not run, also uses effects (4 differing pixels together at frame 180 (score 0.949))
+
+# masks
+bodymovin.json masks: masks are not applied, also uses modifiers (score 0.545 at frame 51)
+dalek.json masks: masks are not applied (score 0.425 at frame 1)
+starfish.json masks: masks are not applied, also uses expressions, effects, time-remap (score 0.109 at frame 1)
+
+# mattes
+bm_ronda.json mattes: track mattes are not applied, also uses masks, effects, modifiers (score 0.612 at frame 1)
+monster.json mattes: track mattes are not applied, also uses masks, expressions, layer-styles (score 0.888 at frame 1)
+navidad.json mattes: track mattes are not applied, also uses masks, expressions, layer-styles, time-remap (score 0.022 at frame 124)
+
+# no-reference
+footage/images/footage_0.json no-reference: not an animation but the JSON data (a weather report) that the data layer (ty 15) of footage/data.json reads
+
+# schema
+adrock.json schema: /layers/28/shapes/0/it/2/s: 'a' is a required property
+bacon.json schema: /assets/3/layers/0/shapes/0/it/0/ks/k/10: 's' is a required property
+
+# text
+banner.json text: text layers are not drawn, also uses masks, modifiers (score 0.710 at frame 301)
+footage/data.json text: text layers are not drawn, also uses image, expressions (score 0.242 at frame 1)

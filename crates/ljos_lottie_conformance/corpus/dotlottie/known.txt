@@ -1,0 +1,66 @@
+# Lottie files the conformance gate knows Ljós draws wrong, with why: the
+# cause first (the lane that owns it), then what is wrong.
+# The gate fails on a failure not listed here and on a listed file that now
+# passes; `mise run lottie:conformance --update` rewrites the list and keeps
+# the reasons already written. A fix removes its line.
+
+# effects
+traffic_lights/animations/Remix_of_Untitled_file.json effects: layer effects are not applied, also uses blend-modes (591 differing pixels together at frame 1 (score 0.975))
+
+# expressions
+emojis/animations/thumb-up.json expressions: expressions are not run (score 0.885 at frame 89)
+
+# image
+lottie/gif_embedded.json image: image layers are not drawn (score 0.000 at frame 1)
+set_random/a/random_timer.json image: image layers are not drawn, also uses modifiers (score 0.138 at frame 1)
+
+# mattes
+emojis/animations/crying.json mattes: track mattes are not applied (1265 differing pixels together at frame 89 (score 0.926))
+emojis/animations/expressionless.json mattes: track mattes are not applied (score 0.787 at frame 179)
+emojis/animations/glasses.json mattes: track mattes are not applied (551 differing pixels together at frame 89 (score 0.901))
+emojis/animations/heart-glasses.json mattes: track mattes are not applied (score 0.755 at frame 179)
+emojis/animations/kiss.json mattes: track mattes are not applied (862 differing pixels together at frame 1 (score 0.943))
+lottie/toggle.json mattes: track mattes are not applied (score 0.764 at frame 1)
+pigeon/a/pigeon.json mattes: track mattes are not applied, also uses time-remap (score 0.348 at frame 55)
+themed/a/Main_Scene.json mattes: track mattes are not applied, also uses slots (score 0.734 at frame 153)
+
+# modifiers
+star_rating/animations/251e9c3e-3cd5-4c75-b935-199dafd8ac4f.json modifiers: shape modifiers are not built (score 0.769 at frame 44)
+
+# paths
+emojis/animations/blush.json paths: shapes, paths, strokes or transforms drawn wrong (10 differing pixels together at frame 89 (score 0.996))
+emojis/animations/clowns.json paths: shapes, paths, strokes or transforms drawn wrong (1562 differing pixels together at frame 89 (score 0.953))
+emojis/animations/confused.json paths: shapes, paths, strokes or transforms drawn wrong (1086 differing pixels together at frame 179 (score 0.909))
+emojis/animations/cool.json paths: shapes, paths, strokes or transforms drawn wrong (6 differing pixels together at frame 1 (score 0.997))
+emojis/animations/disappointed.json paths: shapes, paths, strokes or transforms drawn wrong (212 differing pixels together at frame 179 (score 0.986))
+emojis/animations/exhaling.json paths: shapes, paths, strokes or transforms drawn wrong (18 differing pixels together at frame 1 (score 0.999))
+emojis/animations/face-hand.json paths: shapes, paths, strokes or transforms drawn wrong (7 differing pixels together at frame 89 (score 0.999))
+emojis/animations/face-in-clouds.json paths: shapes, paths, strokes or transforms drawn wrong (49 differing pixels together at frame 89 (score 0.994))
+emojis/animations/grimacing.json paths: shapes, paths, strokes or transforms drawn wrong (43 differing pixels together at frame 82 (score 0.985))
+emojis/animations/heart-smiling.json paths: shapes, paths, strokes or transforms drawn wrong (score 0.829 at frame 89)
+emojis/animations/hot-face.json paths: shapes, paths, strokes or transforms drawn wrong (1622 differing pixels together at frame 179 (score 0.908))
+emojis/animations/jealous.json paths: shapes, paths, strokes or transforms drawn wrong (6 differing pixels together at frame 89 (score 0.999))
+emojis/animations/nerd-face.json paths: shapes, paths, strokes or transforms drawn wrong (24 differing pixels together at frame 179 (score 0.999))
+emojis/animations/party.json paths: shapes, paths, strokes or transforms drawn wrong (135 differing pixels together at frame 179 (score 0.959))
+emojis/animations/relaxed.json paths: shapes, paths, strokes or transforms drawn wrong (score 0.785 at frame 1)
+emojis/animations/rolling-eyes.json paths: shapes, paths, strokes or transforms drawn wrong (4 differing pixels together at frame 89 (score 1.000))
+emojis/animations/sleepy.json paths: shapes, paths, strokes or transforms drawn wrong (7 differing pixels together at frame 89 (score 1.000))
+emojis/animations/sneezy.json paths: shapes, paths, strokes or transforms drawn wrong (4 differing pixels together at frame 89 (score 1.000))
+emojis/animations/star-eyes.json paths: shapes, paths, strokes or transforms drawn wrong (12 differing pixels together at frame 89 (score 0.999))
+emojis/animations/tears-of-joy.json paths: shapes, paths, strokes or transforms drawn wrong (584 differing pixels together at frame 89 (score 0.937))
+emojis/animations/yawning.json paths: shapes, paths, strokes or transforms drawn wrong (15 differing pixels together at frame 89 (score 0.998))
+emojis/animations/yummy.json paths: shapes, paths, strokes or transforms drawn wrong (114 differing pixels together at frame 87 (score 0.972))
+happy_birthday_audio/a/Main_Scene.json paths: shapes, paths, strokes or transforms drawn wrong (24 differing pixels together at frame 1 (score 0.990))
+lottie/happy_birthday_audio.json paths: shapes, paths, strokes or transforms drawn wrong (24 differing pixels together at frame 1 (score 0.990))
+
+# schema
+audio_formats/a/audio_formats.json schema: /assets/4: 'layers' is a required property
+
+# slots
+multi_themes/a/Main_Scene.json slots: slots are not filled (score 0.099 at frame 89)
+
+# text
+elapsed_time/a/counter.json text: text layers are not drawn, also uses mattes, effects (score 0.555 at frame 1)
+image/animations/f1a48d1d-b6e6-404e-9a0c-687e35d0f2fe.json text: text layers are not drawn, also uses image, masks, slots (score 0.606 at frame 44)
+lottie/image.json text: text layers are not drawn, also uses image, masks, slots (score 0.606 at frame 44)
+lottie/text.json text: text layers are not drawn, also uses slots (score 0.207 at frame 1)

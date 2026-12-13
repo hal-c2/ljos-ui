@@ -25,21 +25,6 @@ skottie-sksl-effect.json lottie-web reads a property this file does not have
 skottie-sksl-effect-2.json lottie-web reads a property this file does not have
 skottie-text-animator-8.json lottie-web reads a property this file does not have
 
-# Minified: animated properties without `a`, which the schema requires and
-# lottie-web reads ("Cannot read properties of undefined (reading
-# 'length')"); ThorVG takes a missing `a` as 0.
-skottie-phonehub-connecting_min.json lottie-web needs the a the minifier took out
-skottie-phonehub-generic-error_min.json lottie-web needs the a the minifier took out
-skottie-phonehub-onboard_min.json lottie-web needs the a the minifier took out
-skottie-phonehub-svgo-connecting_min.json lottie-web needs the a the minifier took out
-skottie-phonehub-svgo-generic-error_min.json lottie-web needs the a the minifier took out
-skottie-phonehub-svgo-no-frills-connecting_min.json lottie-web needs the a the minifier took out
-skottie-phonehub-svgo-no-frills-generic-error_min.json lottie-web needs the a the minifier took out
-skottie-phonehub-svgo-no-frills-onboard_min.json lottie-web needs the a the minifier took out
-skottie-phonehub-svgo-no-masks-connecting_min.json lottie-web needs the a the minifier took out
-skottie-phonehub-svgo-no-masks-onboard_min.json lottie-web needs the a the minifier took out
-skottie-phonehub-svgo-onboard_min.json lottie-web needs the a the minifier took out
-
 # lottie-web stops on this file ("Cannot read properties of undefined
 # (reading 'x')").
 skottie_sample_multiframe.json lottie-web cannot read this file

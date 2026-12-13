@@ -1,0 +1,19 @@
+# Lottie files the conformance gate knows Ljós draws wrong, with why: the
+# cause first (the lane that owns it), then what is wrong.
+# The gate fails on a failure not listed here and on a listed file that now
+# passes; `mise run lottie:conformance --update` rewrites the list and keeps
+# the reasons already written. A fix removes its line.
+
+# masks
+examples/mask.json masks: masks are not applied (score 0.673 at frame 600)
+examples/masks.json masks: masks are not applied (score 0.363 at frame 1)
+
+# mattes
+examples/matte.json mattes: track mattes are not applied (score 0.495 at frame 1)
+
+# modifiers
+examples/pucker_bloat.json modifiers: shape modifiers are not built (score 0.298 at frame 1)
+examples/rounded_corners.json modifiers: shape modifiers are not built (score 0.850 at frame 1)
+
+# paths
+examples/trim_path.json paths: shapes, paths, strokes or transforms drawn wrong (score 0.758 at frame 1)

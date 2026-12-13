@@ -1,0 +1,154 @@
+# Lottie files the conformance gate knows Ljós draws wrong, with why: the
+# cause first (the lane that owns it), then what is wrong.
+# The gate fails on a failure not listed here and on a listed file that now
+# passes; `mise run lottie:conformance --update` rewrites the list and keeps
+# the reasons already written. A fix removes its line.
+
+# 3d
+skottie-3d-rotation-order.json 3d: 3D layers and cameras are drawn flat (score 0.587 at frame 299)
+skottie-camera-precomp.json 3d: 3D layers and cameras are drawn flat (48 differing pixels together at frame 150 (score 0.989))
+
+# auto-orient
+skottie-auto-orient-2.json auto-orient: the layer does not turn along its path (score 0.887 at frame 420)
+skottie-auto-orient.json auto-orient: the layer does not turn along its path (score 0.861 at frame 300)
+
+# effects
+skottie-blackandwhite-effect.json effects: layer effects are not applied (27 differing pixels together at frame 1 (score 0.999))
+skottie-bulge.json effects: layer effects are not applied, also uses modifiers (score 0.525 at frame 1)
+skottie-cctoner.json effects: layer effects are not applied (99 differing pixels together at frame 1 (score 0.995))
+skottie-fill-effect.json effects: layer effects are not applied (score 0.079 at frame 1)
+skottie-huesaturation-effect.json effects: layer effects are not applied (19 differing pixels together at frame 1 (score 0.999))
+skottie-prolevels-effect.json effects: layer effects are not applied (score 0.345 at frame 300)
+skottie-sharpen.json effects: layer effects are not applied (score 0.735 at frame 1)
+skottie-sphere-controls.json effects: layer effects are not applied, also uses modifiers (799 differing pixels together at frame 1 (score 0.940))
+skottie-sphere-effect.json effects: layer effects are not applied, also uses modifiers (score 0.876 at frame 1)
+skottie-sphere-lighting-types.json effects: layer effects are not applied, also uses modifiers (score 0.849 at frame 1)
+skottie-sphere-lighting.json effects: layer effects are not applied, also uses modifiers (score 0.825 at frame 1)
+skottie-threshold-effect.json effects: layer effects are not applied (4 differing pixels together at frame 1 (score 1.000))
+skottie-tritone-effect.json effects: layer effects are not applied (score 0.083 at frame 300)
+
+# image
+skottie-displacement-hsla.json image: image layers are not drawn, also uses effects (score 0.407 at frame 1)
+skottie-displacement-lfho.json image: image layers are not drawn, also uses effects (score 0.407 at frame 1)
+skottie-displacement-rgba.json image: image layers are not drawn, also uses effects (score 0.407 at frame 1)
+skottie-displacement-tiling.json image: image layers are not drawn, also uses effects (score 0.409 at frame 1)
+skottie-effects-transform.json image: image layers are not drawn, also uses effects (score 0.607 at frame 899)
+skottie_sample_multiframe.json image: image layers are not drawn (score 0.703 at frame 1)
+
+# masks
+skottie-mask-feather.json masks: masks are not applied (score 0.236 at frame 299)
+skottie-masking-opaque.json masks: masks are not applied (score 0.621 at frame 74)
+skottie-masking-translucent.json masks: masks are not applied (score 0.139 at frame 74)
+skottie-motion-blur-mask.json masks: masks are not applied (score 0.519 at frame 1)
+
+# mattes
+skottie-chained-mattes.json mattes: track mattes are not applied (score 0.829 at frame 600)
+skottie-luma-matte.json mattes: track mattes are not applied (score 0.018 at frame 299)
+skottie-matte-blendmode.json mattes: track mattes are not applied, also uses blend-modes (score 0.016 at frame 1)
+skottie-matte-nonsequential.json mattes: track mattes are not applied (score 0.870 at frame 299)
+skottie-matte-visible.json mattes: track mattes are not applied (score 0.242 at frame 299)
+
+# modifiers
+skottie-offsetpaths-effect.json modifiers: shape modifiers are not built (score 0.711 at frame 150)
+skottie-puckerbloat-effect.json modifiers: shape modifiers are not built (9 differing pixels together at frame 1 (score 0.989))
+skottie-repeater.json modifiers: shape modifiers are not built (score 0.136 at frame 599)
+
+# no-reference
+skottie-phonehub-connecting_min.json no-reference: minified without the `a` of its animated properties, which the 1.0.1 schema requires: lottie-web 5.13.0 stops on it ("Cannot read properties of undefined (reading 'length')") and ThorVG (dotlottie-rs 0.1.61) draws nothing ("render: Unknown")
+skottie-phonehub-generic-error_min.json no-reference: minified without the `a` of its animated properties, which the 1.0.1 schema requires: lottie-web 5.13.0 stops on it ("Cannot read properties of undefined (reading 'length')") and ThorVG (dotlottie-rs 0.1.61) draws nothing ("render: Unknown")
+skottie-phonehub-onboard_min.json no-reference: minified without the `a` of its animated properties, which the 1.0.1 schema requires: lottie-web 5.13.0 stops on it ("Cannot read properties of undefined (reading 'length')") and ThorVG (dotlottie-rs 0.1.61) draws nothing ("render: Unknown")
+skottie-phonehub-svgo-connecting_min.json no-reference: minified without the `a` of its animated properties, which the 1.0.1 schema requires: lottie-web 5.13.0 stops on it ("Cannot read properties of undefined (reading 'length')") and ThorVG (dotlottie-rs 0.1.61) draws nothing ("render: Unknown")
+skottie-phonehub-svgo-generic-error_min.json no-reference: minified without the `a` of its animated properties, which the 1.0.1 schema requires: lottie-web 5.13.0 stops on it ("Cannot read properties of undefined (reading 'length')") and ThorVG (dotlottie-rs 0.1.61) draws nothing ("render: Unknown")
+skottie-phonehub-svgo-no-frills-connecting_min.json no-reference: minified without the `a` of its animated properties, which the 1.0.1 schema requires: lottie-web 5.13.0 stops on it ("Cannot read properties of undefined (reading 'length')") and ThorVG (dotlottie-rs 0.1.61) draws nothing ("render: Unknown")
+skottie-phonehub-svgo-no-frills-generic-error_min.json no-reference: minified without the `a` of its animated properties, which the 1.0.1 schema requires: lottie-web 5.13.0 stops on it ("Cannot read properties of undefined (reading 'length')") and ThorVG (dotlottie-rs 0.1.61) draws nothing ("render: Unknown")
+skottie-phonehub-svgo-no-frills-onboard_min.json no-reference: minified without the `a` of its animated properties, which the 1.0.1 schema requires: lottie-web 5.13.0 stops on it ("Cannot read properties of undefined (reading 'length')") and ThorVG (dotlottie-rs 0.1.61) draws nothing ("render: Unknown")
+skottie-phonehub-svgo-no-masks-connecting_min.json no-reference: minified without the `a` of its animated properties, which the 1.0.1 schema requires: lottie-web 5.13.0 stops on it ("Cannot read properties of undefined (reading 'length')") and ThorVG (dotlottie-rs 0.1.61) draws nothing ("render: Unknown")
+skottie-phonehub-svgo-no-masks-onboard_min.json no-reference: minified without the `a` of its animated properties, which the 1.0.1 schema requires: lottie-web 5.13.0 stops on it ("Cannot read properties of undefined (reading 'length')") and ThorVG (dotlottie-rs 0.1.61) draws nothing ("render: Unknown")
+skottie-phonehub-svgo-onboard_min.json no-reference: minified without the `a` of its animated properties, which the 1.0.1 schema requires: lottie-web 5.13.0 stops on it ("Cannot read properties of undefined (reading 'length')") and ThorVG (dotlottie-rs 0.1.61) draws nothing ("render: Unknown")
+
+# paths
+skottie-gradient-opacity.json paths: shapes, paths, strokes or transforms drawn wrong (400 differing pixels together at frame 1 (score 0.990))
+skottie-gradient-radial-highlight.json paths: shapes, paths, strokes or transforms drawn wrong (4 differing pixels together at frame 1 (score 0.998))
+skottie-motion-blur-ph-360.json paths: shapes, paths, strokes or transforms drawn wrong (10 differing pixels together at frame 59 (score 0.991))
+skottie-motion-blur-ph0.json paths: shapes, paths, strokes or transforms drawn wrong (10 differing pixels together at frame 59 (score 0.991))
+skottie-motion-blur-ph360.json paths: shapes, paths, strokes or transforms drawn wrong (10 differing pixels together at frame 59 (score 0.991))
+skottie-nested-animation.json paths: shapes, paths, strokes or transforms drawn wrong (4 differing pixels together at frame 299 (score 0.998))
+skottie-phonehub-onboard.json paths: shapes, paths, strokes or transforms drawn wrong (5 differing pixels together at frame 0 (score 0.999))
+skottie-phonehub-svgo-no-frills-onboard.json paths: shapes, paths, strokes or transforms drawn wrong (5 differing pixels together at frame 0 (score 0.999))
+skottie-phonehub-svgo-no-masks-onboard.json paths: shapes, paths, strokes or transforms drawn wrong (5 differing pixels together at frame 0 (score 0.999))
+skottie-phonehub-svgo-onboard.json paths: shapes, paths, strokes or transforms drawn wrong (5 differing pixels together at frame 0 (score 0.999))
+skottie-spatial-supernormal.json paths: shapes, paths, strokes or transforms drawn wrong (score 0.651 at frame 199)
+skottie-transform-skew.json paths: shapes, paths, strokes or transforms drawn wrong (45 differing pixels together at frame 300 (score 0.969))
+skottie-trimpath-fill.json paths: shapes, paths, strokes or transforms drawn wrong (score 0.725 at frame 299)
+skottie-trimpath-modes.json paths: shapes, paths, strokes or transforms drawn wrong (score 0.723 at frame 1)
+
+# schema
+skottie-phonehub-connecting.json schema: /layers/0/shapes/0/it/9/it/3/sk: 'a' is a required property
+skottie-phonehub-generic-error.json schema: /layers/0/shapes/0/it/9/it/1/sk: 'a' is a required property
+skottie-phonehub-svgo-connecting.json schema: /layers/0/shapes/0/it/9/it/1/sk: 'a' is a required property
+skottie-phonehub-svgo-generic-error.json schema: /layers/0/shapes/0/it/9/it/1/sk: 'a' is a required property
+skottie-phonehub-svgo-no-frills-connecting.json schema: /layers/0/shapes/0/it/9/it/2/sk: 'a' is a required property
+skottie-phonehub-svgo-no-frills-generic-error.json schema: /layers/0/shapes/0/it/9/it/2/sk: 'a' is a required property
+skottie-phonehub-svgo-no-masks-connecting.json schema: /layers/0/shapes/0/it/9/it/2/sk: 'a' is a required property
+
+# text
+skottie-brightnesscontrast-legacy.json text: text layers are not drawn, also uses effects (78 differing pixels together at frame 299 (score 0.956))
+skottie-brightnesscontrast.json text: text layers are not drawn, also uses effects (58 differing pixels together at frame 299 (score 0.966))
+skottie-gaussian-blur.json text: text layers are not drawn, also uses effects (score 0.662 at frame 149)
+skottie-inline-fonts.json text: text layers are not drawn (score 0.575 at frame 299)
+skottie-shift-channels-fullon-alpha.json text: text layers are not drawn, also uses effects (85 differing pixels together at frame 1 (score 0.967))
+skottie-slots.json text: text layers are not drawn, also uses image, effects, slots (score 0.754 at frame 1049)
+skottie-sphere-transparecy.json text: text layers are not drawn, also uses effects, 3d (score 0.388 at frame 1)
+skottie-text-allcaps.json text: text layers are not drawn (score 0.536 at frame 1)
+skottie-text-animatedglyphs-01.json text: text layers are not drawn, also uses modifiers (score 0.139 at frame 89)
+skottie-text-animatedglyphs-02.json text: text layers are not drawn, also uses masks, modifiers (score 0.301 at frame 1)
+skottie-text-animatedglyphs-03.json text: text layers are not drawn, also uses 3d, modifiers (score 0.139 at frame 1)
+skottie-text-animatedglyphs-04.json text: text layers are not drawn, also uses modifiers (score 0.139 at frame 89)
+skottie-text-animator-1.json text: text layers are not drawn (score 0.273 at frame 1)
+skottie-text-animator-2.json text: text layers are not drawn (score 0.224 at frame 1)
+skottie-text-animator-3.json text: text layers are not drawn (score 0.593 at frame 1)
+skottie-text-animator-4.json text: text layers are not drawn, also uses effects (score 0.394 at frame 24)
+skottie-text-animator-5.json text: text layers are not drawn (score 0.539 at frame 149)
+skottie-text-animator-6.json text: text layers are not drawn (score 0.575 at frame 299)
+skottie-text-animator-7.json text: text layers are not drawn, also uses effects (score 0.381 at frame 28)
+skottie-text-animator-fillstrokeopacity.json text: text layers are not drawn (score 0.549 at frame 1)
+skottie-text-animator-linespacing.json text: text layers are not drawn (score 0.554 at frame 149)
+skottie-text-animator-opacity.json text: text layers are not drawn (score 0.513 at frame 149)
+skottie-text-animator-randomize-1.json text: text layers are not drawn (score 0.564 at frame 149)
+skottie-text-animator-randomize-2.json text: text layers are not drawn (score 0.476 at frame 1)
+skottie-text-animator-strokewidth.json text: text layers are not drawn (score 0.368 at frame 149)
+skottie-text-baseline-shift.json text: text layers are not drawn (score 0.654 at frame 1)
+skottie-text-blur.json text: text layers are not drawn (score 0.580 at frame 299)
+skottie-text-emptylines.json text: text layers are not drawn (12 differing pixels together at frame 71 (score 0.955))
+skottie-text-fill-over-stroke.json text: text layers are not drawn (score 0.216 at frame 1)
+skottie-text-grouping-alignment-2.json text: text layers are not drawn, also uses 3d (score 0.498 at frame 1)
+skottie-text-grouping-alignment.json text: text layers are not drawn, also uses 3d (score 0.678 at frame 1)
+skottie-text-perchar-3d.json text: text layers are not drawn, also uses 3d, layer-styles (score 0.581 at frame 599)
+skottie-text-pointmode-downscaletofit.json text: text layers are not drawn, also uses effects (score 0.836 at frame 1)
+skottie-text-pointmode-scaletofit.json text: text layers are not drawn, also uses effects (score 0.836 at frame 1)
+skottie-text-rtl.json text: text layers are not drawn (score 0.625 at frame 1)
+skottie-text-scale-to-fit-maxlines.json text: text layers are not drawn (score 0.864 at frame 299)
+skottie-text-scale-to-fit-minmax.json text: text layers are not drawn (score 0.864 at frame 299)
+skottie-text-scale-to-fit.json text: text layers are not drawn (score 0.864 at frame 299)
+skottie-text-strokejoin.json text: text layers are not drawn (score 0.069 at frame 1)
+skottie-text-strokescale.json text: text layers are not drawn (score 0.890 at frame 300)
+skottie-text-tracking.json text: text layers are not drawn (score 0.607 at frame 1)
+skottie-text-valign-2.json text: text layers are not drawn (33 differing pixels together at frame 59 (score 0.960))
+skottie-text-valign-scaletofit.json text: text layers are not drawn (26 differing pixels together at frame 119 (score 0.960))
+skottie-text-valign-visual-2.json text: text layers are not drawn (33 differing pixels together at frame 59 (score 0.960))
+skottie-text-valign-visual-scaletofit.json text: text layers are not drawn (26 differing pixels together at frame 119 (score 0.960))
+skottie-text-valign.json text: text layers are not drawn (127 differing pixels together at frame 1 (score 0.916))
+skottie-text-variations.json text: text layers are not drawn (score 0.896 at frame 1)
+skottie-text-vertical-clip.json text: text layers are not drawn, also uses layer-styles (35 differing pixels together at frame 1 (score 0.931))
+skottie-text-whitespace-align.json text: text layers are not drawn (201 differing pixels together at frame 1 (score 0.923))
+skottie-text-words-linebreak.json text: text layers are not drawn (score 0.486 at frame 74)
+skottie-textpath-01.json text: text layers are not drawn, also uses masks (score 0.744 at frame 299)
+skottie-textpath-02.json text: text layers are not drawn, also uses masks, 3d (score 0.545 at frame 299)
+skottie-textpath-03.json text: text layers are not drawn, also uses masks, 3d (score 0.596 at frame 149)
+skottie-textpath-04.json text: text layers are not drawn, also uses masks, 3d (score 0.542 at frame 149)
+skottie-textpath-05.json text: text layers are not drawn, also uses masks, 3d (score 0.538 at frame 149)
+skottie-textpath-paragraph-01.json text: text layers are not drawn, also uses masks (score 0.721 at frame 149)
+skottie-textpath-paragraph-02.json text: text layers are not drawn, also uses masks (score 0.750 at frame 149)
+skottie-textpath-paragraph-03.json text: text layers are not drawn, also uses masks (score 0.627 at frame 1)
+skottie-textpath-tracking.json text: text layers are not drawn, also uses masks (score 0.610 at frame 150)
+skottie_sample_webfont.json text: text layers are not drawn (score 0.804 at frame 1)
