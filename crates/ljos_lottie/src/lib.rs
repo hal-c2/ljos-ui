@@ -644,6 +644,7 @@ fn arrived(e: &Engine, me: ObjectId, generation: u64, outcome: Outcome) {
     if glyphs::has_text(&comp) {
         item::with_text_engine(|engine| glyphs::resolve(&mut comp, engine));
     }
+    load_pictures(e, me, generation, &comp);
     let comp = Rc::new(comp);
     let (loops, direction) = e.untrack(|| {
         (
@@ -679,6 +680,57 @@ fn arrived(e: &Engine, me: ObjectId, generation: u64, outcome: Outcome) {
         });
         changed(e, me);
     }
+}
+
+/// Has the pictures `comp`'s image layers name (not those it carries) read
+/// beside the file, each drawn once it is decoded. One that does not load
+/// leaves its layer empty, with a warning.
+fn load_pictures(e: &Engine, me: ObjectId, generation: u64, comp: &Composition) {
+    let pending = comp
+        .images
+        .values()
+        .filter(|p| p.image.get().is_none())
+        .filter_map(|p| Some((p.file.clone()?, p.clone())));
+    let mut base = None;
+    for (file, picture) in pending {
+        let base = base.get_or_insert_with(|| {
+            let source = e.untrack(|| e.read(me, LottieAnimation::SOURCE.index).to_js_string());
+            e.resolve_url(me, &source)
+        });
+        let url = beside(base, &file);
+        item::load_image(e, &url, move |e, got| match got {
+            Ok(image) => {
+                let _ = picture.image.set(image);
+                let current = e.is_alive(me)
+                    && e.with(me, |m: &LottieAnimation| m.generation == generation)
+                        .unwrap_or(false);
+                if current {
+                    item::repaint(e, me);
+                }
+            }
+            Err(err) => e.log(
+                LogLevel::Warning,
+                CATEGORY,
+                format!("an image asset is not drawn: {err}"),
+            ),
+        });
+    }
+}
+
+/// `file` as the file at `url` names it: itself when it is a URL of its
+/// own, otherwise in the folder `url` is in.
+fn beside(url: &str, file: &str) -> String {
+    let is_url = file.split_once(':').is_some_and(|(scheme, _)| {
+        scheme.len() > 1
+            && scheme
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || b == b'+' || b == b'-' || b == b'.')
+    });
+    if is_url {
+        return file.to_owned();
+    }
+    let folder = url.rfind('/').map_or("", |i| &url[..=i]);
+    format!("{folder}{}", file.trim_start_matches("./"))
 }
 
 /// One frame, drawn.

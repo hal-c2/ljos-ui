@@ -7,7 +7,9 @@
 //! JSON, or not an animation at all, is an error.
 
 use std::collections::HashMap;
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
+
+use ljos::item::ImageHandle;
 
 use serde_json::{Map, Value};
 
@@ -38,11 +40,26 @@ pub struct Composition {
     pub layers: Arc<[Layer]>,
     /// Compositions layers can hold, by id.
     pub assets: HashMap<String, Arc<[Layer]>>,
+    /// Pictures image layers show, by id.
+    pub images: HashMap<String, Arc<Picture>>,
     pub markers: Vec<Marker>,
     /// What was read but is not drawn, for the warning a host may log.
     pub warnings: Vec<String>,
     /// The fonts text layers name and the glyphs they draw.
     pub text: crate::glyphs::Glyphs,
+}
+
+/// A picture an image layer shows. One the file carries is decoded as the
+/// file is read; one it names (`file`) arrives later, when its host has
+/// loaded it, and until then the layer draws nothing.
+#[derive(Debug, Default)]
+pub struct Picture {
+    /// The size the layer gives it, which the pixels are stretched to.
+    pub width: f64,
+    pub height: f64,
+    pub image: OnceLock<ImageHandle>,
+    /// Where a picture the file does not carry is, relative to the file.
+    pub file: Option<String>,
 }
 
 /// A named frame.
@@ -63,6 +80,8 @@ pub struct Layer {
     pub start_time: f64,
     pub stretch: f64,
     pub transform: Transform,
+    /// Turned along the path its position moves on (`ao`).
+    pub auto_orient: bool,
     pub hidden: bool,
     /// A track matte's source (`td`): drawn only through the layer it
     /// mattes, never by itself.
@@ -209,7 +228,11 @@ pub enum LayerKind {
         height: f64,
     },
     Text(Box<crate::text::TextLayer>),
-    /// A null layer, or one of a kind not drawn yet (image).
+    /// A picture, by the id of its asset.
+    Image {
+        id: String,
+    },
+    /// A null layer, or one of a kind not drawn yet (camera).
     Empty,
 }
 
@@ -219,6 +242,11 @@ pub struct Transform {
     pub position: Position,
     pub scale: Prop,
     pub rotation: Prop,
+    /// A 3D layer's turns about x and y, after the one about z, and its
+    /// orientation (x, y, z) after those; degrees.
+    pub rotation_x: Prop,
+    pub rotation_y: Prop,
+    pub orientation: Prop,
     pub opacity: Prop,
     pub skew: Prop,
     pub skew_axis: Prop,
@@ -422,6 +450,7 @@ pub fn parse(bytes: &[u8]) -> Result<Composition, LoadError> {
     let mut warnings = Vec::new();
     let layers = layers_of(layers_json, &mut warnings);
     let mut assets = HashMap::new();
+    let mut images = HashMap::new();
     for asset in root
         .get("assets")
         .and_then(Value::as_array)
@@ -432,8 +461,11 @@ pub fn parse(bytes: &[u8]) -> Result<Composition, LoadError> {
             asset.get("id").and_then(Value::as_str),
             asset.get("layers").and_then(Value::as_array),
         ) else {
-            if asset.get("p").is_some() {
-                warnings.push("image assets are not drawn".to_owned());
+            if let (Some(id), Some(picture)) = (
+                asset.get("id").and_then(Value::as_str),
+                asset.as_object().and_then(|a| picture(a, &mut warnings)),
+            ) {
+                images.insert(id.to_owned(), Arc::new(picture));
             }
             continue;
         };
@@ -459,9 +491,38 @@ pub fn parse(bytes: &[u8]) -> Result<Composition, LoadError> {
         out_point,
         layers,
         assets,
+        images,
         markers,
         warnings,
         text: crate::glyphs::read(root),
+    })
+}
+
+/// An image asset: a `data:` URL in `p` is decoded here, as a picture the
+/// file carries is part of reading it; any other `p` is a file in the
+/// folder `u` names.
+fn picture(o: &Map<String, Value>, warnings: &mut Vec<String>) -> Option<Picture> {
+    let path = o.get("p")?.as_str()?;
+    let picture = Picture {
+        width: f(o, "w", 0.0),
+        height: f(o, "h", 0.0),
+        ..Picture::default()
+    };
+    if path.starts_with("data:") {
+        let decoded = ljos::item::data_url_bytes(path)
+            .and_then(|bytes| ljos::item::decode_image(&Arc::from(bytes)));
+        match decoded {
+            Ok(image) => {
+                let _ = picture.image.set(image);
+            }
+            Err(e) => warnings.push(format!("an image asset is not drawn: {e}")),
+        }
+        return Some(picture);
+    }
+    let folder = o.get("u").and_then(Value::as_str).unwrap_or_default();
+    Some(Picture {
+        file: Some(format!("{folder}{path}")),
+        ..picture
     })
 }
 
@@ -508,10 +569,13 @@ pub(crate) fn layer(o: &Map<String, Value>, warnings: &mut Vec<String>) -> Layer
             height: f(o, "sh", 0.0),
         },
         3 => LayerKind::Empty,
-        2 => {
-            warnings.push("image layers are not drawn".to_owned());
-            LayerKind::Empty
-        }
+        2 => LayerKind::Image {
+            id: o
+                .get("refId")
+                .and_then(Value::as_str)
+                .unwrap_or_default()
+                .to_owned(),
+        },
         5 => match o.get("t").and_then(Value::as_object) {
             Some(t) => LayerKind::Text(Box::new(crate::text::layer(t, o))),
             None => LayerKind::Empty,
@@ -550,6 +614,7 @@ pub(crate) fn layer(o: &Map<String, Value>, warnings: &mut Vec<String>) -> Layer
             .and_then(Value::as_object)
             .map(transform)
             .unwrap_or_default(),
+        auto_orient: flag(o, "ao"),
         hidden: flag(o, "hd"),
         matte_source: flag(o, "td"),
         matte,
@@ -650,6 +715,9 @@ fn transform(o: &Map<String, Value>) -> Transform {
             .or_else(|| o.get("rz"))
             .map(prop)
             .unwrap_or(Anim::Static(vec![0.0])),
+        rotation_x: get("rx", &[0.0]),
+        rotation_y: get("ry", &[0.0]),
+        orientation: get("or", &[0.0, 0.0, 0.0]),
         opacity: get("o", &[100.0]),
         skew: get("sk", &[0.0]),
         skew_axis: get("sa", &[0.0]),

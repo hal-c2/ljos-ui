@@ -146,3 +146,27 @@ Feature: A trim path cuts every shape before it
     Then the pixel at 25, 20 of the window is "#ffffff"
     And the pixel at 35, 80 of the window is "#ffffff"
     And the pixel at 45, 80 of the window is "#000000"
+
+  Scenario: A rectangle is cut from its top right corner, clockwise
+    # The square's sides are 80 and its outline 320 long. The first
+    # quarter of it is the right side, from the top right corner down.
+    Given the text file "trim-rectangle.json":
+      """
+      {"v":"5.7.0","fr":10,"ip":0,"op":10,"w":100,"h":100,"layers":[{"ty":4,"ip":0,"op":10,"st":0,"ks":{},"shapes":[
+      {"ty":"rc","p":{"a":0,"k":[50,50]},"s":{"a":0,"k":[80,80]},"r":{"a":0,"k":0}},
+      {"ty":"st","c":{"a":0,"k":[1,1,1,1]},"o":{"a":0,"k":100},"w":{"a":0,"k":10},"lc":1,"lj":1},
+      {"ty":"tm","s":{"a":0,"k":0},"e":{"a":0,"k":25},"o":{"a":0,"k":0},"m":1}
+      ]}]}
+      """
+    And the QML:
+      """qml
+      import QtQuick
+      import Qt.labs.lottieqt
+      Item {
+        width: 100; height: 100
+        LottieAnimation { source: "trim-rectangle.json"; autoPlay: false }
+      }
+      """
+    Then the pixel at 90, 50 of the window is "#ffffff"
+    And the pixel at 50, 10 of the window is "#000000"
+    And the pixel at 10, 50 of the window is "#000000"

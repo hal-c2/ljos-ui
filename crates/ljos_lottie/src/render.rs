@@ -13,10 +13,11 @@ use std::sync::Arc;
 
 use ljos::item::kurbo::{
     self, Affine, BezPath, Cap, Join, ParamCurve, ParamCurveArclen, PathSeg, Point, Rect,
-    RoundedRect, Shape as _, Vec2,
+    Shape as _, Vec2,
 };
 use ljos::item::{
-    Brush, BrushGradient, FillRule, GradientGeometry, GradientStop, Rgba, ShapeStyle, Spread,
+    Brush, BrushGradient, FillRule, GradientGeometry, GradientStop, ImageBrush, Rgba, ShapeStyle,
+    Spread,
 };
 
 use crate::effect;
@@ -322,6 +323,37 @@ fn draw_content(
                 return Err(spent);
             }
         }
+        LayerKind::Image { id } => {
+            let Some(picture) = comp.images.get(id) else {
+                return Ok(());
+            };
+            let Some(image) = picture.image.get() else {
+                return Ok(());
+            };
+            // The layer is the asset's size; pixels of another size are
+            // stretched to it, as other players draw them.
+            let (iw, ih) = (f64::from(image.width()), f64::from(image.height()));
+            let (w, h) = match (picture.width, picture.height) {
+                (w, h) if w > 0.0 && h > 0.0 => (w, h),
+                _ => (iw, ih),
+            };
+            if iw <= 0.0 || ih <= 0.0 {
+                return Ok(());
+            }
+            let mut path = Rect::new(0.0, 0.0, w, h).to_path(TOLERANCE);
+            path.apply_affine(world);
+            out.push(Op {
+                path: Arc::new(path),
+                style: ShapeStyle::Fill(FillRule::NonZero),
+                brush: Brush::Image(Arc::new(ImageBrush {
+                    image: image.clone(),
+                    transform: world * Affine::scale_non_uniform(w / iw, h / ih),
+                    repeat: [false, false],
+                    smooth: true,
+                    opacity: a as f32,
+                })),
+            });
+        }
         LayerKind::Empty => {}
     }
     Ok(())
@@ -355,7 +387,7 @@ fn remapped(layer: &Layer, frame: f64) -> f64 {
 /// A layer's transform with its parents', each at its own time. Parents
 /// lend their transform only, never their opacity.
 fn layer_matrix(list: &[Layer], layer: &Layer, t: f64, depth: usize) -> Affine {
-    let own = matrix(&layer.transform, t);
+    let own = own_matrix(layer, t);
     let parent = layer
         .parent
         .filter(|_| depth < MAX_DEPTH)
@@ -366,24 +398,73 @@ fn layer_matrix(list: &[Layer], layer: &Layer, t: f64, depth: usize) -> Affine {
     }
 }
 
+/// A layer's own transform at `t`, turned along its path when it orients
+/// itself.
+fn own_matrix(layer: &Layer, t: f64) -> Affine {
+    let turn = if layer.auto_orient {
+        heading(&layer.transform.position, t)
+    } else {
+        0.0
+    };
+    turned_matrix(&layer.transform, t, turn)
+}
+
 fn point(p: &Prop, t: f64) -> Point {
     p.point(t)
 }
 
-/// Position, then rotation, skew and scale about the anchor.
-fn matrix(tr: &Transform, t: f64) -> Affine {
-    let anchor = point(&tr.anchor, t);
-    let position = match &tr.position {
+/// Frames apart of the two points whose line gives an auto-oriented
+/// layer's heading.
+const HEADING_STEP: f64 = 0.01;
+
+/// The direction a moving position heads in at `t`, in radians: that of the
+/// step from it to just after it, or, at and past the last key, from just
+/// before the last key to it. Zero for a position that does not move, so a
+/// layer turns only while it has a path to follow.
+fn heading(position: &Position, t: f64) -> f64 {
+    let span = match position {
+        Position::Joined(p) => p.span(),
+        Position::Split(x, y) => match (x.span(), y.span()) {
+            (Some(a), Some(b)) => Some((a.0.min(b.0), a.1.max(b.1))),
+            (a, b) => a.or(b),
+        },
+    };
+    let Some((first, last)) = span else {
+        return 0.0;
+    };
+    let from = t.clamp(first, (last - HEADING_STEP).max(first));
+    let step = position_at(position, from + HEADING_STEP) - position_at(position, from);
+    if step.hypot2() < 1e-18 {
+        return 0.0;
+    }
+    step.atan2()
+}
+
+fn position_at(position: &Position, t: f64) -> Point {
+    match position {
         Position::Joined(p) => point(p, t),
         Position::Split(x, y) => Point::new(x.num(t, 0, 0.0), y.num(t, 0, 0.0)),
-    };
+    }
+}
+
+/// Position, then rotation, skew and scale about the anchor.
+fn matrix(tr: &Transform, t: f64) -> Affine {
+    turned_matrix(tr, t, 0.0)
+}
+
+/// As [`matrix`], turned by `turn` radians more, and a 3D layer's turns
+/// about x and y seen straight on: the picture After Effects' orthographic
+/// view gives, with no camera.
+fn turned_matrix(tr: &Transform, t: f64, turn: f64) -> Affine {
+    let anchor = point(&tr.anchor, t);
+    let position = position_at(&tr.position, t);
     let scale = tr.scale.at(t);
     let sx = scale.first().copied().unwrap_or(100.0) / 100.0;
     let sy = scale.get(1).copied().unwrap_or(sx * 100.0) / 100.0;
-    let rotation = tr.rotation.num(t, 0, 0.0).to_radians();
+    let rotation = tr.rotation.num(t, 0, 0.0).to_radians() + turn;
     let skew = skew(tr.skew.num(t, 0, 0.0), tr.skew_axis.num(t, 0, 0.0));
     Affine::translate(position.to_vec2())
-        * Affine::rotate(rotation)
+        * turns(tr, t, rotation)
         * skew
         * Affine::scale_non_uniform(sx, sy)
         * Affine::translate(-anchor.to_vec2())
@@ -400,6 +481,55 @@ pub(crate) fn skew(degrees: f64, axis: f64) -> Affine {
     // `group-skew-axis.json` stretches a square along its 45° axis.
     let axis = axis.to_radians();
     Affine::rotate(-axis) * Affine::skew((-degrees.to_radians()).tan(), 0.0) * Affine::rotate(axis)
+}
+
+/// A layer's turns in the plane of the picture: about z alone for a 2D
+/// layer; for a 3D one, about z, then y, then x, then its orientation's z,
+/// y and x, flattened onto the picture by dropping depth. Angles turn
+/// clockwise on the screen, y pointing down.
+fn turns(tr: &Transform, t: f64, about_z: f64) -> Affine {
+    let rx = tr.rotation_x.num(t, 0, 0.0).to_radians();
+    let ry = tr.rotation_y.num(t, 0, 0.0).to_radians();
+    let or = tr.orientation.at(t);
+    let o = |k: usize| or.get(k).copied().unwrap_or(0.0).to_radians();
+    if rx == 0.0 && ry == 0.0 && or.iter().all(|v| *v == 0.0) {
+        return Affine::rotate(about_z);
+    }
+    let m = [
+        about_x(o(0)),
+        about_y(o(1)),
+        about_z_3d(o(2)),
+        about_x(rx),
+        about_y(ry),
+        about_z_3d(about_z),
+    ]
+    .into_iter()
+    .reduce(mul3)
+    .unwrap_or(IDENTITY3);
+    Affine::new([m[0][0], m[1][0], m[0][1], m[1][1], 0.0, 0.0])
+}
+
+type Mat3 = [[f64; 3]; 3];
+
+const IDENTITY3: Mat3 = [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]];
+
+fn mul3(a: Mat3, b: Mat3) -> Mat3 {
+    std::array::from_fn(|i| std::array::from_fn(|j| (0..3).map(|k| a[i][k] * b[k][j]).sum()))
+}
+
+fn about_x(a: f64) -> Mat3 {
+    let (s, c) = a.sin_cos();
+    [[1.0, 0.0, 0.0], [0.0, c, -s], [0.0, s, c]]
+}
+
+fn about_y(a: f64) -> Mat3 {
+    let (s, c) = a.sin_cos();
+    [[c, 0.0, s], [0.0, 1.0, 0.0], [-s, 0.0, c]]
+}
+
+fn about_z_3d(a: f64) -> Mat3 {
+    let (s, c) = a.sin_cos();
+    [[c, -s, 0.0], [s, c, 0.0], [0.0, 0.0, 1.0]]
 }
 
 /// The transform and opacity a group's `tr` item gives everything in it.
@@ -899,11 +1029,7 @@ fn geometry(shape: &Shape, t: f64) -> Option<BezPath> {
             let r = roundness
                 .num(t, 0, 0.0)
                 .min(size.x.abs().min(size.y.abs()) / 2.0);
-            Some(if r > 0.0 {
-                RoundedRect::from_rect(rect, r).to_path(TOLERANCE)
-            } else {
-                rect.to_path(TOLERANCE)
-            })
+            Some(rectangle(rect, r))
         }
         Shape::Ellipse { position, size } => {
             let size = vec2(size, t);
@@ -1000,6 +1126,37 @@ fn ellipse(c: Point, r: Vec2) -> BezPath {
     path
 }
 
+/// A rectangle from its top right corner, clockwise, as the format draws
+/// it, so a trim starts where it does in other players; a rounded one from
+/// just below that corner. The last side is drawn back to the start before
+/// the path closes, as [`ellipse`]'s, so a reversed rectangle starts there
+/// too.
+fn rectangle(rect: Rect, r: f64) -> BezPath {
+    let (x0, y0, x1, y1) = (rect.x0, rect.y0, rect.x1, rect.y1);
+    let mut path = BezPath::new();
+    if r <= 0.0 {
+        path.move_to((x1, y0));
+        path.line_to((x1, y1));
+        path.line_to((x0, y1));
+        path.line_to((x0, y0));
+        path.line_to((x1, y0));
+        path.close_path();
+        return path;
+    }
+    let k = r * (1.0 - KAPPA);
+    path.move_to((x1, y0 + r));
+    path.line_to((x1, y1 - r));
+    path.curve_to((x1, y1 - k), (x1 - k, y1), (x1 - r, y1));
+    path.line_to((x0 + r, y1));
+    path.curve_to((x0 + k, y1), (x0, y1 - k), (x0, y1 - r));
+    path.line_to((x0, y0 + r));
+    path.curve_to((x0, y0 + k), (x0 + k, y0), (x0 + r, y0));
+    path.line_to((x1 - r, y0));
+    path.curve_to((x1 - k, y0), (x1, y0 + k), (x1, y0 + r));
+    path.close_path();
+    path
+}
+
 pub(crate) fn bez_path(b: &Bez) -> BezPath {
     let mut path = BezPath::new();
     let v = &b.vertices;
@@ -1080,17 +1237,41 @@ fn gradient(g: &Gradient, t: f64, m: Affine, alpha: f64) -> BrushGradient {
     offsets.dedup();
     // Where stops of either list share an offset the gradient changes
     // there at once: both sides are kept, the one before and the one after.
-    let mut stops = Vec::with_capacity(offsets.len());
+    let mut straight: Vec<(f64, [f64; 3], f64)> = Vec::with_capacity(offsets.len());
     for offset in offsets {
         let (colour_before, colour_after) = sides(colour_stops, offset, [1.0; 3]);
         let ([opacity_before], [opacity_after]) = sides(opacity_stops, offset, [1.0]);
-        let stop = |[r, g, b]: [f64; 3], a: f64| GradientStop {
-            offset: offset.clamp(0.0, 1.0) as f32,
-            color: Rgba::from_straight(r as f32, g as f32, b as f32, (a * alpha) as f32),
-        };
-        stops.push(stop(colour_before, opacity_before));
+        let offset = offset.clamp(0.0, 1.0);
+        straight.push((offset, colour_before, opacity_before));
         if colour_after != colour_before || opacity_after != opacity_before {
-            stops.push(stop(colour_after, opacity_after));
+            straight.push((offset, colour_after, opacity_after));
+        }
+    }
+    let stop = |(offset, [r, g, b], a): (f64, [f64; 3], f64)| GradientStop {
+        offset: offset as f32,
+        color: Rgba::from_straight(r as f32, g as f32, b as f32, (a * alpha) as f32),
+    };
+    let mut stops = Vec::with_capacity(straight.len());
+    for (k, &here) in straight.iter().enumerate() {
+        stops.push(stop(here));
+        // The format mixes colour and opacity apart, as straight colour;
+        // the display list mixes premultiplied colour. The two agree while
+        // only one of them changes; where both do, stops in between keep
+        // the straight mix, or a colour fading out would darken on its way.
+        if let Some(&next) = straight.get(k + 1)
+            && here.1 != next.1
+            && here.2 != next.2
+            && next.0 > here.0
+        {
+            for i in 1..STRAIGHT_STEPS {
+                let u = i as f64 / STRAIGHT_STEPS as f64;
+                let mix = |a: f64, b: f64| a + (b - a) * u;
+                stops.push(stop((
+                    mix(here.0, next.0),
+                    std::array::from_fn(|c| mix(here.1[c], next.1[c])),
+                    mix(here.2, next.2),
+                )));
+            }
         }
     }
     let start = point(&g.start, t);
@@ -1114,6 +1295,9 @@ fn gradient(g: &Gradient, t: f64, m: Affine, alpha: f64) -> BrushGradient {
     };
     BrushGradient::new(geometry, stops, Spread::Pad)
 }
+
+/// Steps between two stops whose colour and opacity both change.
+const STRAIGHT_STEPS: usize = 8;
 
 /// The values of `stops` just before and just after `offset`: those of
 /// the first and the last stop at it when any sit there, a hard edge
@@ -1948,11 +2132,16 @@ mod tests {
         let Brush::Gradient(g) = &ops[0].brush else {
             panic!("{:?}", ops[0].brush)
         };
-        let offsets: Vec<f32> = g.stops.iter().map(|s| s.offset).collect();
-        assert_eq!(offsets, [0.0, 0.5, 1.0]);
-        let mid = g.stops[1].color;
+        // The file's stops, with the straight mixes between them.
+        let kept: Vec<_> = g
+            .stops
+            .iter()
+            .filter(|s| [0.0, 0.5, 1.0].contains(&s.offset))
+            .collect();
+        assert_eq!(kept.len(), 3, "{:?}", g.stops);
+        let mid = kept[1].color;
         assert_eq!(mid.a, 0.0);
-        let ends = (g.stops[0].color, g.stops[2].color);
+        let ends = (kept[0].color, kept[2].color);
         assert!(
             ends.0.r == 1.0 && ends.0.a == 1.0 && ends.1.b == 1.0,
             "{ends:?}"
@@ -2626,5 +2815,182 @@ mod tests {
         // four corners a quarter circle of radius 10 leaves.
         let grown = 3_600.0 - (400.0 - std::f64::consts::PI * 100.0);
         assert!((coverage(&ops) - grown).abs() < 5.0, "{}", coverage(&ops));
+    }
+
+    #[test]
+    fn a_rectangle_starts_at_its_top_right_and_goes_clockwise() {
+        let c = one_layer(
+            r#"{"ty":"rc","p":{"a":0,"k":[50,50]},"s":{"a":0,"k":[40,20]},"r":{"a":0,"k":0}},
+               {"ty":"fl","c":{"a":0,"k":[1,0,0,1]}}"#,
+        );
+        let ops = render(&c, 0.0, Affine::IDENTITY);
+        let ends: Vec<Point> = elements(&ops[0].path)
+            .iter()
+            .filter_map(PathEl::end_point)
+            .collect();
+        assert_eq!(
+            ends,
+            [
+                (70.0, 40.0),
+                (70.0, 60.0),
+                (30.0, 60.0),
+                (30.0, 40.0),
+                (70.0, 40.0)
+            ]
+            .map(Point::from)
+        );
+    }
+
+    #[test]
+    fn a_rounded_rectangle_starts_below_its_top_right_corner() {
+        let c = one_layer(
+            r#"{"ty":"rc","p":{"a":0,"k":[50,50]},"s":{"a":0,"k":[40,20]},"r":{"a":0,"k":5}},
+               {"ty":"fl","c":{"a":0,"k":[1,0,0,1]}}"#,
+        );
+        let ops = render(&c, 0.0, Affine::IDENTITY);
+        let els = elements(&ops[0].path);
+        assert_eq!(els[0], PathEl::MoveTo(Point::new(70.0, 45.0)));
+        assert_eq!(els[1], PathEl::LineTo(Point::new(70.0, 55.0)));
+        assert_eq!(
+            ops[0].path.bounding_box(),
+            Rect::new(30.0, 40.0, 70.0, 60.0)
+        );
+    }
+
+    #[test]
+    fn a_reversed_rectangle_still_starts_at_its_top_right() {
+        let c = one_layer(
+            r#"{"ty":"rc","d":3,"p":{"a":0,"k":[50,50]},"s":{"a":0,"k":[40,20]},"r":{"a":0,"k":0}},
+               {"ty":"fl","c":{"a":0,"k":[1,0,0,1]}}"#,
+        );
+        let ops = render(&c, 0.0, Affine::IDENTITY);
+        let els = elements(&ops[0].path);
+        assert_eq!(els[0], PathEl::MoveTo(Point::new(70.0, 40.0)));
+        assert_eq!(els[1], PathEl::LineTo(Point::new(30.0, 40.0)));
+    }
+
+    #[test]
+    fn a_colour_fading_out_mixes_as_straight_colour() {
+        // Red opaque to blue clear: halfway is half red, half blue, half
+        // seen. Mixed premultiplied it would be mostly red.
+        let c = one_layer(
+            r#"{"ty":"rc","p":{"a":0,"k":[50,50]},"s":{"a":0,"k":[100,100]}},
+               {"ty":"gf","t":1,"s":{"a":0,"k":[0,0]},"e":{"a":0,"k":[100,0]},
+                "g":{"p":2,"k":{"a":0,"k":[0,1,0,0, 1,0,0,1, 0,1, 1,0]}}}"#,
+        );
+        let ops = render(&c, 0.0, Affine::IDENTITY);
+        let Brush::Gradient(g) = &ops[0].brush else {
+            panic!("{:?}", ops[0].brush)
+        };
+        let half = g
+            .stops
+            .iter()
+            .find(|s| s.offset == 0.5)
+            .expect("a stop at 0.5");
+        let straight = Rgba::from_straight(0.5, 0.0, 0.5, 0.5);
+        assert_eq!(half.color, straight);
+        assert_eq!(g.stops.len(), STRAIGHT_STEPS + 1);
+    }
+
+    #[test]
+    fn one_change_at_a_time_needs_no_stops_between() {
+        // Colour alone, then opacity alone: premultiplied mixes are right.
+        let stops = gradient_stops("0,1,0,0, 0.5,0,0,1, 0.75,0,0,1, 1,0,0,1, 0,1, 0.5,1, 1,0");
+        let offsets: Vec<f32> = stops.iter().map(|s| s.offset).collect();
+        assert_eq!(offsets, [0.0, 0.5, 0.75, 1.0], "{stops:?}");
+    }
+
+    fn layer_with(ks: &str, extra: &str) -> Composition {
+        let json = format!(
+            r#"{{"fr":10,"ip":0,"op":10,"w":100,"h":100,"layers":[{{"ty":4,"ip":0,"op":10,"st":0{extra},"ks":{ks},
+               "shapes":[{{"ty":"rc","p":{{"a":0,"k":[0,0]}},"s":{{"a":0,"k":[60,10]}},"r":{{"a":0,"k":0}}}},
+                         {{"ty":"fl","c":{{"a":0,"k":[1,1,1,1]}}}}]}}]}}"#
+        );
+        parse(json.as_bytes()).unwrap()
+    }
+
+    #[test]
+    fn an_auto_oriented_layer_turns_along_its_path() {
+        let ks = r#"{"p":{"a":1,"k":[{"t":0,"s":[50,10],"e":[50,90],"i":{"x":[1],"y":[1]},"o":{"x":[0],"y":[0]}},{"t":10,"s":[50,90]}]}}"#;
+        let c = layer_with(ks, r#","ao":1"#);
+        for frame in [0.0, 5.0, 10.0] {
+            let b = render(&c, frame, Affine::IDENTITY)[0].path.bounding_box();
+            assert!(
+                (b.width() - 10.0).abs() < 1e-6 && (b.height() - 60.0).abs() < 1e-6,
+                "frame {frame}: {b:?}"
+            );
+        }
+        // Without `ao` it stays across.
+        let c = layer_with(ks, "");
+        let b = render(&c, 5.0, Affine::IDENTITY)[0].path.bounding_box();
+        assert!((b.width() - 60.0).abs() < 1e-6, "{b:?}");
+    }
+
+    #[test]
+    fn an_auto_oriented_layer_that_stays_put_does_not_turn() {
+        let c = layer_with(r#"{"p":{"a":0,"k":[50,50]}}"#, r#","ao":1"#);
+        let b = render(&c, 5.0, Affine::IDENTITY)[0].path.bounding_box();
+        assert!((b.width() - 60.0).abs() < 1e-6, "{b:?}");
+    }
+
+    #[test]
+    fn a_turn_about_y_narrows_a_layer() {
+        let c = layer_with(
+            r#"{"p":{"a":0,"k":[50,50]},"ry":{"a":0,"k":60}}"#,
+            r#","ddd":1"#,
+        );
+        let b = render(&c, 0.0, Affine::IDENTITY)[0].path.bounding_box();
+        assert!(
+            (b.width() - 30.0).abs() < 1e-6 && (b.height() - 10.0).abs() < 1e-6,
+            "{b:?}"
+        );
+    }
+
+    #[test]
+    fn a_3d_layer_turns_about_z_before_x() {
+        // Stood on end by z, a 60 by 10 bar is 60 tall; x then flattens
+        // that to 30. Turned about x first it would be 60 wide.
+        let c = layer_with(
+            r#"{"p":{"a":0,"k":[50,50]},"rx":{"a":0,"k":60},"rz":{"a":0,"k":90}}"#,
+            r#","ddd":1"#,
+        );
+        let b = render(&c, 0.0, Affine::IDENTITY)[0].path.bounding_box();
+        assert!(
+            (b.width() - 10.0).abs() < 1e-6 && (b.height() - 30.0).abs() < 1e-6,
+            "{b:?}"
+        );
+    }
+
+    #[test]
+    fn an_image_layer_fills_its_asset_size_with_its_picture() {
+        // A 2 by 2 picture an asset 40 wide and tall stretches.
+        let json = br##"{"fr":10,"ip":0,"op":10,"w":100,"h":100,
+            "assets":[{"id":"pic","w":40,"h":40,"e":1,"u":"","p":"data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAYAAABytg0kAAAAEElEQVR42mNgYPj/H4KhDAA/0gf5XBPgQgAAAABJRU5ErkJggg=="}],
+            "layers":[{"ty":2,"refId":"pic","ip":0,"op":10,"st":0,"ks":{"p":{"a":0,"k":[50,50]},"a":{"a":0,"k":[20,20]}}}]}"##;
+        let c = parse(json).unwrap();
+        assert!(c.warnings.is_empty(), "{:?}", c.warnings);
+        let ops = render(&c, 0.0, Affine::IDENTITY);
+        assert_eq!(ops.len(), 1);
+        assert_eq!(
+            ops[0].path.bounding_box(),
+            Rect::new(30.0, 30.0, 70.0, 70.0)
+        );
+        let Brush::Image(brush) = &ops[0].brush else {
+            panic!("{:?}", ops[0].brush)
+        };
+        assert_eq!(
+            brush.transform * Point::new(2.0, 2.0),
+            Point::new(70.0, 70.0)
+        );
+    }
+
+    #[test]
+    fn an_image_the_file_names_waits_for_its_picture() {
+        let json = br##"{"fr":10,"ip":0,"op":10,"w":100,"h":100,
+            "assets":[{"id":"pic","w":40,"h":40,"u":"images/","p":"a.png"}],
+            "layers":[{"ty":2,"refId":"pic","ip":0,"op":10,"st":0,"ks":{}}]}"##;
+        let c = parse(json).unwrap();
+        assert_eq!(c.images["pic"].file.as_deref(), Some("images/a.png"));
+        assert!(render(&c, 0.0, Affine::IDENTITY).is_empty());
     }
 }
