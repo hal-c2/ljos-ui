@@ -275,6 +275,10 @@ impl Audit {
         render::stage_resources(&engine, dir);
         let mut audited = Vec::new();
         for (file, key) in files.iter().zip(&keys) {
+            // A fresh record for each file: the engine is shared, and a
+            // turn of one file's startup is not a later file's.
+            engine.record_turns(false);
+            ljos_audit::watch(&engine);
             ljos_controls::set_application_arguments(
                 &engine,
                 [crate::run::program(), file.display().to_string()],
