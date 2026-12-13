@@ -72,10 +72,13 @@ thorvg() {
 lottie_web() {
   need node "install Node.js 24 (Arch: pacman -S nodejs npm; Debian, Ubuntu: apt install nodejs npm; macOS: brew install node)"
   local modules="$dir/reference-node" plan drawn
-  if ! cmp -s crates/ljos_lottie_conformance/reference/package-lock.json "$modules/package-lock.json"; then
+  # installed.lock is written only once npm and Chromium have installed,
+  # so an install cut short is tried again on the next run.
+  if ! cmp -s crates/ljos_lottie_conformance/reference/package-lock.json "$modules/installed.lock"; then
     mkdir -p "$modules"
     cp crates/ljos_lottie_conformance/reference/package.json crates/ljos_lottie_conformance/reference/package-lock.json "$modules/"
     (cd "$modules" && npm ci --no-audit --no-fund --silent && node node_modules/playwright-core/cli.js install chromium-headless-shell >&2)
+    cp crates/ljos_lottie_conformance/reference/package-lock.json "$modules/installed.lock"
   fi
   plan="$(cat)"
   [ -n "$plan" ] || return 0
