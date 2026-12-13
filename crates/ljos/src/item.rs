@@ -279,6 +279,20 @@ pub fn decode_texture(
     }
 }
 
+/// The picture in the bytes of an image file, decoded here and now, as
+/// [`load_image`] shows it: premultiplied, the whole picture. For work
+/// already off the UI thread (a module's parser on the compute pool), or a
+/// picture too small to be worth a trip; others go to [`load_image`].
+pub fn decode_image(bytes: &std::sync::Arc<[u8]>) -> Result<ImageHandle, ImageLoadError> {
+    ljos_quick::decode_image_bytes(bytes)
+}
+
+/// The bytes a `data:` URL carries, base64 or percent-encoded; an error for
+/// a URL that is not one.
+pub fn data_url_bytes(url: &str) -> Result<Vec<u8>, ImageLoadError> {
+    ljos_quick::data_url_bytes(url)
+}
+
 /// The texture at `url` ([`load_texture`]) at once, as an `Image` has a
 /// picture at once: when it is cached, or a local file small enough to
 /// decode in less than a frame. None for one to [`load_texture`].

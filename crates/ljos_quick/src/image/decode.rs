@@ -286,6 +286,26 @@ pub fn decode_texture_bytes(bytes: &Arc<[u8]>) -> Result<ImageHandle, LoadError>
     Ok(loaded.image)
 }
 
+/// The image file `bytes` as an item shows it: the whole picture, in
+/// premultiplied sRGB. Slow: for work already off the UI thread, as a
+/// module's parser on the compute pool. The bytes are kept to make the
+/// pixels again, as [`decode_texture_bytes`] keeps them.
+pub fn decode_image_bytes(bytes: &Arc<[u8]>) -> Result<ImageHandle, LoadError> {
+    const WHAT: &str = "bytes given to an image";
+    let request = Request::default();
+    let loaded = load_bytes(WHAT, bytes, request)?;
+    made_again_from_bytes(&loaded, WHAT, bytes, request);
+    Ok(loaded.image)
+}
+
+/// The bytes a `data:` URL carries, base64 or percent-encoded.
+pub fn data_url_bytes(url: &str) -> Result<Vec<u8>, LoadError> {
+    if !url.starts_with("data:") {
+        return Err(LoadError::CannotOpen(url.to_owned()));
+    }
+    data_url(url)
+}
+
 /// The bytes `origin` holds or names.
 pub(crate) fn read<'a>(
     url: &str,
