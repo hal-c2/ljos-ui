@@ -58,6 +58,10 @@ pub struct Document {
     pub stroke_width: f64,
     /// The stroke is drawn over the fill rather than under it.
     pub stroke_over_fill: bool,
+    /// How the stroke turns a corner: 1 mitred, 2 round, 3 bevelled
+    /// (Skottie's `lj`). Round when the file says nothing, as lottie-web
+    /// strokes every letter.
+    pub line_join: u8,
     /// A paragraph box: its top left and size. Text in a box wraps at
     /// its width.
     pub box_position: Option<[f64; 2]>,
@@ -80,6 +84,7 @@ impl Default for Document {
             stroke: None,
             stroke_width: 0.0,
             stroke_over_fill: false,
+            line_join: 2,
             box_position: None,
             box_size: None,
             caps: 0,
@@ -228,6 +233,7 @@ pub fn document(o: &Map<String, Value>) -> Document {
             Value::Bool(b) => *b,
             v => v.as_f64().is_some_and(|n| n != 0.0),
         }),
+        line_join: int(o, "lj", 2),
         box_position: pair(o.get("ps")),
         box_size: pair(o.get("sz")).filter(|s| s[0] > 0.0 || s[1] > 0.0),
         caps: int(o, "ca", 0),
