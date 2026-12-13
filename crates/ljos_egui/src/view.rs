@@ -225,6 +225,8 @@ pub struct LjosView {
     draws_scenes3d: bool,
     /// See [`LjosView::set_draws_backdrop_materials`].
     draws_backdrop_materials: bool,
+    /// See [`LjosView::set_draws_blend_modes`].
+    draws_blend_modes: bool,
     /// See [`LjosView::set_encodes`].
     encodes: bool,
     emitted: a11y::Emitted,
@@ -342,6 +344,7 @@ impl LjosView {
             draws_shaders: false,
             draws_scenes3d: false,
             draws_backdrop_materials: false,
+            draws_blend_modes: false,
             encodes: true,
             emitted: a11y::Emitted::new(),
             emitted_runs: a11y::TextRuns::new(),
@@ -644,6 +647,16 @@ impl LjosView {
     /// fallback colour. Not the window's backdrop (`fold_backdrop`).
     pub fn set_draws_backdrop_materials(&mut self, on: bool) {
         self.draws_backdrop_materials = on;
+    }
+
+    /// Whether a blend group (`DrawOp::Blend`) is handed to egui between
+    /// two paint callbacks holding `ljos_render::b0::BlendPaint`s
+    /// (`EguiSink::blends`), for a host whose painter can draw a group
+    /// into a layer of its own and composite it with what lies beneath
+    /// (`backdrop_wgpu::draw_backdrops` does both on egui-wgpu). Off by
+    /// default: a group's shapes are then drawn in normal blending.
+    pub fn set_draws_blend_modes(&mut self, on: bool) {
+        self.draws_blend_modes = on;
     }
 
     /// Whether a pass hands the scene to egui to draw. Off for a host that
@@ -1093,6 +1106,7 @@ impl LjosView {
             sink.shaders = self.draws_shaders;
             sink.scenes3d = self.draws_scenes3d;
             sink.backdrops = self.draws_backdrop_materials;
+            sink.blends = self.draws_blend_modes;
             again = self.backend.encode(&view, &mut sink).again;
             sink.paint(&painter);
             self.backdrop = sink.backdrop;

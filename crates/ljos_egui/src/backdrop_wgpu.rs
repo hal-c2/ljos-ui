@@ -44,11 +44,11 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 
 use egui::epaint::{ClippedPrimitive, Primitive};
 use egui_wgpu::{CallbackResources, CallbackTrait, RenderState, ScreenDescriptor, wgpu};
-use ljos_render::b0::BackdropPaint;
+use ljos_render::b0::{BackdropPaint, BlendPaint};
 use ljos_render::kurbo::{Affine, Rect};
 use ljos_render::{
-    BLUR_PASS_SIZE, BLUR_WGSL, BackdropOp, GLASS_WGSL, GlassUniforms, NodeId, QUAD_SIZE,
-    blur_pass_uniforms, quad_uniforms,
+    BLEND_UNIFORMS_SIZE, BLEND_WGSL, BLUR_PASS_SIZE, BLUR_WGSL, BackdropOp, GLASS_WGSL,
+    GlassUniforms, NodeId, QUAD_SIZE, blend_uniforms, blur_pass_uniforms, quad_uniforms,
 };
 
 /// How many painters hold a canvas or a backdrop's textures. While none
@@ -84,10 +84,48 @@ fn backdrop_of(primitive: &ClippedPrimitive) -> Option<Arc<BackdropPaint>> {
     }
 }
 
+/// If `primitive` begins or ends a blend group, its paint.
+fn blend_of(primitive: &ClippedPrimitive) -> Option<Arc<BlendPaint>> {
+    match &primitive.primitive {
+        Primitive::Callback(cb) if cb.callback.is::<BlendPaint>() => {
+            Arc::clone(&cb.callback).downcast::<BlendPaint>().ok()
+        }
+        _ => None,
+    }
+}
+
+/// Whether `primitive` is drawn here rather than by egui-wgpu.
+fn ours(primitive: &ClippedPrimitive) -> bool {
+    match &primitive.primitive {
+        Primitive::Callback(cb) => {
+            cb.callback.is::<BackdropPaint>() || cb.callback.is::<BlendPaint>()
+        }
+        Primitive::Mesh(_) => false,
+    }
+}
+
+/// What a segment is drawn into: the canvas, or a blend group's layer.
+struct Target {
+    canvas: Canvas,
+    /// The group it holds, `None` for the canvas.
+    group: Option<Arc<BlendPaint>>,
+    /// How many beginnings of the group it stands for: a host that draws
+    /// a frame in parts hands over one beginning and one end per part,
+    /// one after another.
+    open: usize,
+    /// Whether it has been cleared this frame.
+    cleared: bool,
+}
+
 /// Draws the part of `primitives` up to and with the last backdrop
-/// material into a canvas of `size_px`, and returns what egui-wgpu draws
-/// into the window in its stead: the canvas, then the rest. `None` when
-/// there is no backdrop: the frame is drawn as it is.
+/// material or blend group into a canvas of `size_px`, and returns what
+/// egui-wgpu draws into the window in its stead: the canvas, then the
+/// rest. `None` when there is neither: the frame is drawn as it is.
+///
+/// A blend group (`BlendPaint`) is drawn into a layer of the window's
+/// size cleared to transparent; at its end the part of what lies beneath
+/// that it covers is copied out and the two are composited back, in the
+/// group's mode, by [`ljos_render::BLEND_WGSL`].
 ///
 /// `clear` is what egui-wgpu would clear the window to, and the canvas is
 /// cleared to it. The caller has uploaded the frame's textures, and draws
@@ -99,7 +137,7 @@ pub fn draw_backdrops(
     clear: [f32; 4],
     primitives: &[ClippedPrimitive],
 ) -> Option<Vec<ClippedPrimitive>> {
-    let last = primitives.iter().rposition(|p| backdrop_of(p).is_some());
+    let last = primitives.iter().rposition(ours);
     let Some(last) = last else {
         if HOLDING.load(Ordering::Relaxed) > 0 {
             let mut renderer = state.renderer.write();
@@ -112,13 +150,7 @@ pub fn draw_backdrops(
     if size_px[0] == 0 || size_px[1] == 0 {
         // Nothing can be seen; the callbacks are left out so that egui does
         // not warn of callbacks it does not know.
-        return Some(
-            primitives
-                .iter()
-                .filter(|p| backdrop_of(p).is_none())
-                .cloned()
-                .collect(),
-        );
+        return Some(primitives.iter().filter(|p| !ours(p)).cloned().collect());
     }
     let device = &state.device;
     let queue = &state.queue;
@@ -146,12 +178,31 @@ pub fn draw_backdrops(
         b: f64::from(clear[2]),
         a: f64::from(clear[3]),
     };
+    let mut targets = vec![Target {
+        canvas,
+        group: None,
+        open: 1,
+        cleared: false,
+    }];
     let mut drawn = Vec::new();
     let mut start = 0;
     for (i, primitive) in primitives.iter().enumerate().take(last + 1) {
-        let Some(paint) = backdrop_of(primitive) else {
+        let backdrop = backdrop_of(primitive);
+        let blend = blend_of(primitive);
+        if backdrop.is_none() && blend.is_none() {
             continue;
-        };
+        }
+        // Another beginning of the group just begun: the same layer.
+        if let Some(b) = &blend
+            && !b.end
+            && let Some(top) = targets.last_mut()
+            && top.group.as_ref().is_some_and(|g| Arc::ptr_eq(g, b))
+            && i == start
+        {
+            top.open += 1;
+            start = i + 1;
+            continue;
+        }
         let segment = &primitives[start..i];
         let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
             label: Some("ljos backdrop segment"),
@@ -161,17 +212,20 @@ pub fn draw_backdrops(
         } else {
             renderer.update_buffers(device, queue, &mut encoder, segment, &screen)
         };
-        // The first segment clears the canvas even when it draws nothing.
-        if start == 0 || !segment.is_empty() {
-            let load = if start == 0 {
-                wgpu::LoadOp::Clear(clear)
-            } else {
-                wgpu::LoadOp::Load
+        let top = targets.last_mut().expect("the canvas stays");
+        // A target is cleared the first time it is drawn into, even when
+        // that draws nothing.
+        if !top.cleared || !segment.is_empty() {
+            let load = match (top.cleared, &top.group) {
+                (true, _) => wgpu::LoadOp::Load,
+                (false, None) => wgpu::LoadOp::Clear(clear),
+                (false, Some(_)) => wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT),
             };
+            top.cleared = true;
             let pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                 label: Some("ljos backdrop segment"),
                 color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                    view: &canvas.view,
+                    view: &top.canvas.view,
                     depth_slice: None,
                     resolve_target: None,
                     ops: wgpu::Operations {
@@ -191,19 +245,61 @@ pub fn draw_backdrops(
             .callback_resources
             .get_mut::<BackdropResources>()
             .expect("installed above");
-        r.draw(
-            device,
-            queue,
-            &mut encoder,
-            &canvas,
-            &paint,
-            primitive.clip_rect,
-            pixels_per_point,
-        );
+        if let Some(paint) = backdrop {
+            let top = targets.last().expect("the canvas stays");
+            r.draw(
+                device,
+                queue,
+                &mut encoder,
+                &top.canvas,
+                &paint,
+                primitive.clip_rect,
+                pixels_per_point,
+            );
+            drawn.push(paint.node);
+        } else if let Some(paint) = blend {
+            if paint.end {
+                // An end is an `Arc` of its own, not its beginning's: it
+                // closes the last group begun.
+                if targets.len() > 1 {
+                    let depth = targets.len() - 1;
+                    let [under, layer] = &targets[depth - 1..] else {
+                        unreachable!("two targets at least")
+                    };
+                    r.composite(
+                        device,
+                        queue,
+                        &mut encoder,
+                        &under.canvas,
+                        &layer.canvas,
+                        depth,
+                        &paint,
+                        primitive.clip_rect,
+                        pixels_per_point,
+                    );
+                    let top = targets.last_mut().expect("checked");
+                    top.open -= 1;
+                    if top.open == 0 {
+                        targets.pop();
+                    }
+                }
+                // An end of no group begun (B0 makes none) composites
+                // nothing: what was drawn stays as drawn.
+            } else {
+                let depth = targets.len();
+                let layer = r.layer(device, size_px, depth).clone();
+                targets.push(Target {
+                    canvas: layer,
+                    group: Some(paint),
+                    open: 1,
+                    cleared: false,
+                });
+            }
+        }
         queue.submit(prepared.into_iter().chain([encoder.finish()]));
-        drawn.push(paint.node);
         start = i + 1;
     }
+    // A group begun and never ended (B0 makes none) is left in its layer.
     if let Some(r) = renderer.callback_resources.get_mut::<BackdropResources>() {
         r.nodes.retain(|node, _| drawn.contains(node));
     }
@@ -244,7 +340,17 @@ struct BackdropResources {
     up: wgpu::RenderPipeline,
     glass: wgpu::RenderPipeline,
     blit: wgpu::RenderPipeline,
+    blend_layout: wgpu::BindGroupLayout,
+    /// Replaces its target: the composite is the whole result.
+    composite: wgpu::RenderPipeline,
+    blend_uniforms: wgpu::Buffer,
     canvas: Option<Canvas>,
+    /// The blend groups' layers, by how deep the group is (1 is a group
+    /// in no other), each with what [`Self::composite`] binds for it.
+    layers: Vec<(Canvas, Option<wgpu::BindGroup>)>,
+    /// What lies beneath the group being composited, copied out of the
+    /// target the composite draws into.
+    beneath: Option<Canvas>,
     nodes: HashMap<NodeId, Node>,
     /// Counted in [`HOLDING`].
     holding: bool,
@@ -412,6 +518,15 @@ impl BackdropResources {
         let blur_module = module("ljos backdrop blur", BLUR_WGSL);
         let glass_module = module("ljos backdrop glass", GLASS_WGSL);
         let blit_module = module("ljos backdrop canvas", BLIT_WGSL);
+        let blend_module = module("ljos blend", BLEND_WGSL);
+        let blend_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("ljos blend"),
+            entries: &[
+                uniform(0, BLEND_UNIFORMS_SIZE),
+                texture(1, false),
+                texture(2, false),
+            ],
+        });
         let pipeline = |label,
                         layout: &wgpu::BindGroupLayout,
                         module: &wgpu::ShaderModule,
@@ -486,6 +601,20 @@ impl BackdropResources {
             format,
             None,
         );
+        let composite = pipeline(
+            "ljos blend",
+            &blend_layout,
+            &blend_module,
+            "fs_main",
+            gamma,
+            None,
+        );
+        let blend_uniforms = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("ljos blend"),
+            size: BLEND_UNIFORMS_SIZE as u64,
+            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
         Self {
             format,
             gamma,
@@ -497,7 +626,12 @@ impl BackdropResources {
             up,
             glass,
             blit,
+            blend_layout,
+            composite,
+            blend_uniforms,
             canvas: None,
+            layers: Vec::new(),
+            beneath: None,
             nodes: HashMap::new(),
             holding: false,
         }
@@ -518,6 +652,8 @@ impl BackdropResources {
     /// stay for the next backdrop.
     fn release(&mut self) {
         self.canvas = None;
+        self.layers.clear();
+        self.beneath = None;
         self.nodes.clear();
         self.set_holding(false);
     }
@@ -525,41 +661,147 @@ impl BackdropResources {
     /// The canvas, of `size`.
     fn canvas(&mut self, device: &wgpu::Device, size: [u32; 2]) -> &Canvas {
         if self.canvas.as_ref().is_none_or(|c| c.size != size) {
-            let texture = device.create_texture(&wgpu::TextureDescriptor {
-                label: Some("ljos backdrop canvas"),
-                size: extent(size),
-                mip_level_count: 1,
-                sample_count: 1,
-                dimension: wgpu::TextureDimension::D2,
-                format: self.format,
-                usage: wgpu::TextureUsages::RENDER_ATTACHMENT
-                    | wgpu::TextureUsages::TEXTURE_BINDING
-                    | wgpu::TextureUsages::COPY_SRC,
-                view_formats: &[self.gamma],
-            });
-            let view = texture.create_view(&wgpu::TextureViewDescriptor::default());
-            let gamma_view = texture.create_view(&wgpu::TextureViewDescriptor {
-                format: Some(self.gamma),
-                ..Default::default()
-            });
-            let blit = device.create_bind_group(&wgpu::BindGroupDescriptor {
-                label: Some("ljos backdrop canvas"),
-                layout: &self.blit_layout,
-                entries: &[wgpu::BindGroupEntry {
-                    binding: 0,
-                    resource: wgpu::BindingResource::TextureView(&view),
-                }],
-            });
-            self.canvas = Some(Canvas {
-                size,
-                texture,
-                view,
-                gamma_view,
-                blit,
-            });
+            self.canvas = Some(self.new_canvas(device, size, "ljos backdrop canvas"));
         }
         self.set_holding(true);
         self.canvas.as_ref().expect("made above")
+    }
+
+    /// The layer of a blend group `depth` deep, of `size`.
+    fn layer(&mut self, device: &wgpu::Device, size: [u32; 2], depth: usize) -> &Canvas {
+        let at = depth - 1;
+        while self.layers.len() <= at {
+            let layer = self.new_canvas(device, size, "ljos blend layer");
+            self.layers.push((layer, None));
+        }
+        if self.layers[at].0.size != size {
+            self.layers[at] = (self.new_canvas(device, size, "ljos blend layer"), None);
+        }
+        &self.layers[at].0
+    }
+
+    /// A texture of `size` in the window's format that egui draws into and
+    /// that is copied from and to.
+    fn new_canvas(&self, device: &wgpu::Device, size: [u32; 2], label: &str) -> Canvas {
+        let texture = device.create_texture(&wgpu::TextureDescriptor {
+            label: Some(label),
+            size: extent(size),
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: self.format,
+            usage: wgpu::TextureUsages::RENDER_ATTACHMENT
+                | wgpu::TextureUsages::TEXTURE_BINDING
+                | wgpu::TextureUsages::COPY_SRC
+                | wgpu::TextureUsages::COPY_DST,
+            view_formats: &[self.gamma],
+        });
+        let view = texture.create_view(&wgpu::TextureViewDescriptor::default());
+        let gamma_view = texture.create_view(&wgpu::TextureViewDescriptor {
+            format: Some(self.gamma),
+            ..Default::default()
+        });
+        let blit = device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some(label),
+            layout: &self.blit_layout,
+            entries: &[wgpu::BindGroupEntry {
+                binding: 0,
+                resource: wgpu::BindingResource::TextureView(&view),
+            }],
+        });
+        Canvas {
+            size,
+            texture,
+            view,
+            gamma_view,
+            blit,
+        }
+    }
+
+    /// Composites `layer`, the group of `paint` `depth` deep, over `under`
+    /// in the group's mode, within the group's bounds and `clip` (points).
+    #[allow(clippy::too_many_arguments)]
+    fn composite(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        encoder: &mut wgpu::CommandEncoder,
+        under: &Canvas,
+        layer: &Canvas,
+        depth: usize,
+        paint: &BlendPaint,
+        clip: egui::Rect,
+        pixels_per_point: f32,
+    ) {
+        let [x, y, w, h] = scissor(clip.intersect(paint.rect), pixels_per_point, under.size);
+        if w == 0 || h == 0 {
+            return;
+        }
+        if self.beneath.as_ref().is_none_or(|b| b.size != under.size) {
+            self.beneath = Some(self.new_canvas(device, under.size, "ljos blend beneath"));
+            for (_, bind) in &mut self.layers {
+                *bind = None;
+            }
+        }
+        let beneath = self.beneath.as_ref().expect("made above");
+        let at = depth - 1;
+        let bind = self.layers[at].1.get_or_insert_with(|| {
+            device.create_bind_group(&wgpu::BindGroupDescriptor {
+                label: Some("ljos blend"),
+                layout: &self.blend_layout,
+                entries: &[
+                    wgpu::BindGroupEntry {
+                        binding: 0,
+                        resource: self.blend_uniforms.as_entire_binding(),
+                    },
+                    wgpu::BindGroupEntry {
+                        binding: 1,
+                        resource: wgpu::BindingResource::TextureView(&layer.gamma_view),
+                    },
+                    wgpu::BindGroupEntry {
+                        binding: 2,
+                        resource: wgpu::BindingResource::TextureView(&beneath.gamma_view),
+                    },
+                ],
+            })
+        });
+        encoder.copy_texture_to_texture(
+            wgpu::TexelCopyTextureInfo {
+                texture: &under.texture,
+                mip_level: 0,
+                origin: wgpu::Origin3d { x, y, z: 0 },
+                aspect: wgpu::TextureAspect::All,
+            },
+            wgpu::TexelCopyTextureInfo {
+                texture: &beneath.texture,
+                mip_level: 0,
+                origin: wgpu::Origin3d::ZERO,
+                aspect: wgpu::TextureAspect::All,
+            },
+            extent([w, h]),
+        );
+        // One composite per submission, so the one buffer serves all.
+        queue.write_buffer(&self.blend_uniforms, 0, &blend_uniforms(paint.mode, [x, y]));
+        let mut rp = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+            label: Some("ljos blend"),
+            color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                view: &under.gamma_view,
+                depth_slice: None,
+                resolve_target: None,
+                ops: wgpu::Operations {
+                    load: wgpu::LoadOp::Load,
+                    store: wgpu::StoreOp::Store,
+                },
+            })],
+            depth_stencil_attachment: None,
+            timestamp_writes: None,
+            occlusion_query_set: None,
+            multiview_mask: None,
+        });
+        rp.set_scissor_rect(x, y, w, h);
+        rp.set_pipeline(&self.composite);
+        rp.set_bind_group(0, &*bind, &[]);
+        rp.draw(0..3, 0..1);
     }
 
     /// Captures, blurs (unless the last picture still holds) and draws the

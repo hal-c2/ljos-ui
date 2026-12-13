@@ -17,7 +17,7 @@ use std::sync::Arc;
 use egui::emath::TSTransform;
 use egui::epaint::{ClippedPrimitive, ClippedShape, CornerRadius, Mesh, Primitive, Shape};
 use egui::{Rect, TextureId};
-use ljos_render::b0::{BackdropPaint, ShaderPaint};
+use ljos_render::b0::{BackdropPaint, BlendPaint, ShaderPaint};
 #[cfg(feature = "quick3d")]
 use ljos_render::scene3d::View3dPaint;
 
@@ -653,6 +653,9 @@ fn samples(shape: &Shape, changed: &[(TextureId, Option<Rect>)]) -> bool {
                 })
         }
         Shape::Vec(shapes) => shapes.iter().any(|s| samples(s, changed)),
+        // A blend group's markers sample none; what they composite is the
+        // shapes between them, looked at on their own.
+        Shape::Callback(cb) if cb.callback.is::<BlendPaint>() => false,
         // What a callback samples is not known.
         Shape::Callback(_) => true,
         Shape::Rect(rect) => match &rect.brush {
@@ -831,6 +834,16 @@ fn same_shape(a: &Shape, b: &Shape) -> bool {
                     || a.callback.downcast_ref::<BackdropPaint>()
                         == b.callback.downcast_ref::<BackdropPaint>())
         }
+        // A blend group's beginning or end is the same while its mode and
+        // place are: what it composites is the shapes between, compared
+        // on their own.
+        (Shape::Callback(a), Shape::Callback(b))
+            if a.callback.is::<BlendPaint>() && b.callback.is::<BlendPaint>() =>
+        {
+            a.rect == b.rect
+                && a.callback.downcast_ref::<BlendPaint>()
+                    == b.callback.downcast_ref::<BlendPaint>()
+        }
         // A 3D view's scene is handed out as the same `Arc` while nothing
         // in it changes, in a new callback each frame.
         #[cfg(feature = "quick3d")]
@@ -1005,6 +1018,36 @@ mod tests {
             drawn(&passes),
             2,
             "a new paint is drawn, the same one is not"
+        );
+    }
+
+    #[test]
+    fn a_blend_group_unchanged_is_the_same_picture() {
+        use ljos_render::BlendMode;
+        let marker = |mode, end| {
+            ClippedShape::new(
+                Rect::EVERYTHING,
+                Shape::Callback(egui::PaintCallback {
+                    rect: Rect::from_min_size(Pos2::ZERO, vec2(10.0, 10.0)),
+                    // B0 hands out new markers each frame.
+                    callback: Arc::new(BlendPaint {
+                        mode,
+                        end,
+                        rect: Rect::from_min_size(Pos2::ZERO, vec2(10.0, 10.0)),
+                    }),
+                }),
+            )
+        };
+        let group = |mode| vec![marker(mode, false), rect(0.0), marker(mode, true)];
+        let passes = vec![
+            group(BlendMode::Multiply),
+            group(BlendMode::Multiply),
+            group(BlendMode::Screen),
+        ];
+        assert_eq!(
+            drawn(&passes),
+            2,
+            "a group in another mode is drawn, the same one is not"
         );
     }
 
