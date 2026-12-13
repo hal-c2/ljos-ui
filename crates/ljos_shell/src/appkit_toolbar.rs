@@ -254,12 +254,18 @@ impl Delegate {
         for (at, item) in items.iter().enumerate().take(subitems.count()) {
             let sub = subitems.objectAtIndex(at);
             if segmented {
+                // A segment's text and icon follow as a plain item's do;
+                // whether the group shows images or titles was settled when
+                // it was made, and `shape` makes it again when that changes.
+                let text = NSString::from_str(&item.text);
+                sub.setLabel(&text);
+                sub.setPaletteLabel(&text);
+                sub.setTitle(&text);
+                sub.setToolTip(Some(&text));
                 sub.setTag(item.id as isize);
                 sub.setEnabled(item.enabled);
                 sub.setAutovalidates(false);
-                if let Some(image) = symbol(&item.icon, &item.text) {
-                    sub.setImage(Some(&image));
-                }
+                sub.setImage(symbol(&item.icon, &item.text).as_deref());
                 group.setSelected_atIndex(item.checked, at as isize);
             } else {
                 sub.setAutovalidates(false);
@@ -309,7 +315,9 @@ fn identifiers(
 
 /// Which items there are, in order, and which buttons each group holds
 /// and how: what a toolbar is made again for. A group is made with its
-/// number of segments, so one that gains or loses a button is made anew.
+/// number of segments, so one that gains or loses a button is made anew;
+/// a segmented group is made from images when every button has one and
+/// from titles otherwise, so one that crosses between the two is too.
 fn shape(toolbar: &SystemToolbar) -> Vec<String> {
     toolbar
         .entries
@@ -320,7 +328,8 @@ fn shape(toolbar: &SystemToolbar) -> Vec<String> {
                 ToolbarEntry::Group(g) => {
                     let members: Vec<String> = g.iter().map(|i| i.id.to_string()).collect();
                     let segmented = g.iter().any(|i| i.checkable);
-                    format!("{id}:{segmented}:{}", members.join(","))
+                    let images = segmented && g.iter().all(|i| symbol(&i.icon, &i.text).is_some());
+                    format!("{id}:{segmented}:{images}:{}", members.join(","))
                 }
                 _ => id,
             })
