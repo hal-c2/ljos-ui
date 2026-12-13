@@ -9,7 +9,9 @@
 //!
 //! Given a directory or several files, each project (a directory, or the
 //! directory of a file named) is loaded once, into one engine, and each
-//! file is audited in turn: its report under `<file>:`, then
+//! file is audited in turn: its report under `<file>:`, the path as it
+//! was given (below a directory given, that directory's path joined with
+//! the rest), then
 //! `N file(s): E error(s), W warning(s), H hint(s)`. The status is 1 when
 //! any file has an error.
 
@@ -108,20 +110,31 @@ impl Audit {
         // Each project with the files of it audited: a file named alone
         // is of its directory's project, and a directory is one project.
         let mut projects: Vec<(PathBuf, Vec<PathBuf>)> = Vec::new();
-        for path in &self.files {
-            let path = path
+        // Each file as the author named it, or as below the directory they
+        // named: the engine is given the canonical path, the report this.
+        let mut shown: std::collections::HashMap<PathBuf, PathBuf> =
+            std::collections::HashMap::new();
+        for given in &self.files {
+            let path = given
                 .canonicalize()
-                .with_context(|| format!("{}", path.display()))?;
+                .with_context(|| format!("{}", given.display()))?;
             if path.is_dir() {
                 let mut below = Vec::new();
                 crate::walk::files_below(&path, crate::walk::is_qml, &mut below)
-                    .with_context(|| format!("{}", path.display()))?;
+                    .with_context(|| format!("{}", given.display()))?;
                 if below.is_empty() {
-                    bail!("{} holds no `.ljos` or `.qml` file", path.display());
+                    bail!("{} holds no `.ljos` or `.qml` file", given.display());
+                }
+                for file in &below {
+                    let as_given = file
+                        .strip_prefix(&path)
+                        .map_or_else(|_| file.clone(), |rest| given.join(rest));
+                    shown.entry(file.clone()).or_insert(as_given);
                 }
                 projects.push((path, below));
                 continue;
             }
+            shown.entry(path.clone()).or_insert_with(|| given.clone());
             let Some(dir) = path.parent() else {
                 bail!("{} is in no directory", path.display());
             };
@@ -147,6 +160,7 @@ impl Audit {
         }
         // One file is said as it always was; several each under its name,
         // with what they found together last.
+        let shown = |file: &PathBuf| shown.get(file).unwrap_or(file).display().to_string();
         let errors: usize = audited
             .iter()
             .map(|(_, _, report)| report.count(Severity::Error))
@@ -162,7 +176,7 @@ impl Audit {
                 .iter()
                 .map(|(file, _, report)| {
                     serde_json::json!({
-                        "file": file.display().to_string(),
+                        "file": shown(file),
                         "report": report.json(),
                     })
                 })
@@ -170,7 +184,7 @@ impl Audit {
             println!("{}", serde_json::json!({ "files": files }));
         } else {
             for (file, dir, report) in &audited {
-                println!("{}:", file.display());
+                println!("{}:", shown(file));
                 say(report, dir);
             }
             let count = |severity| -> usize {

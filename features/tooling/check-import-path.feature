@@ -71,8 +71,9 @@ Feature: Checking and auditing a program whose modules are on its import path
         """
       When the author runs "ljos audit app -I shared --matrix current --rules layout-offscreen"
       Then the command exits with status 1
-      And the command's output mentions "Main.qml:"
-      And the command's output mentions "Panel.qml:"
+      And the command's output mentions "app/Main.qml:"
+      And the command's output mentions "app/Panel.qml:"
+      And the command's output does not mention "/app/Panel.qml:"
       And the command's output mentions "2 file(s): 1 error(s), 0 warning(s), 0 hint(s)"
 
     Scenario: Files named together are audited in one report
@@ -83,4 +84,7 @@ Feature: Checking and auditing a program whose modules are on its import path
         """
       When the author runs "ljos audit app/Main.qml app/Panel.qml -I shared --matrix current --rules layout-offscreen"
       Then the command exits with status 0
+      And the command's output mentions "app/Main.qml:"
+      And the command's output mentions "app/Panel.qml:"
+      And the command's output does not mention "/app/Main.qml:"
       And the command's output mentions "2 file(s): 0 error(s), 0 warning(s), 0 hint(s)"
