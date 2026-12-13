@@ -120,6 +120,11 @@ impl Run<'_> {
                     let v = match of {
                         #[cfg(feature = "js")]
                         Value::Js(h) if h.0.is_array() => self.entry(&h.0, at)?,
+                        // `row["name"]`: the field, as `row.name` reads it.
+                        Value::Map(fields) => match at {
+                            Value::String(name) => normal(self.e, record_field(fields, name)?),
+                            _ => return None,
+                        },
                         _ => element(of, at)?,
                     };
                     r[usize::from(dst)] = v;
@@ -725,6 +730,7 @@ pub(crate) fn field(v: &Value, name: &str) -> Option<Value> {
             _ => None,
         },
         Value::Color(c) => color_field(*c, name),
+        Value::Map(fields) => record_field(fields, name),
         // A number as a register holds it; anything else JS answers.
         Value::Custom(c) => match c.member(name)? {
             Value::Int(i) => Some(Value::Real(f64::from(i))),
@@ -734,6 +740,32 @@ pub(crate) fn field(v: &Value, name: &str) -> Option<Value> {
         // `null.x` throws; a number's or a boolean's members are methods.
         _ => None,
     }
+}
+
+/// The field `name` of a record, as the plain object JavaScript makes of
+/// it reads it: an object literal written in a file, or a row a model
+/// hands out. A name the record lacks is `undefined`, unless every object
+/// has it from `Object.prototype`: that is a method, which JS answers.
+pub(crate) fn record_field(fields: &[(crate::atom::Atom, Value)], name: &str) -> Option<Value> {
+    // The last of two fields of one name is the one an object keeps.
+    if let Some((_, v)) = fields.iter().rev().find(|(k, _)| k.as_str() == name) {
+        return Some(v.clone());
+    }
+    const INHERITED: &[&str] = &[
+        "constructor",
+        "hasOwnProperty",
+        "isPrototypeOf",
+        "propertyIsEnumerable",
+        "toLocaleString",
+        "toString",
+        "valueOf",
+        "__proto__",
+        "__defineGetter__",
+        "__defineSetter__",
+        "__lookupGetter__",
+        "__lookupSetter__",
+    ];
+    (!INHERITED.contains(&name)).then_some(Value::Undefined)
 }
 
 /// A channel of a colour is a single-precision fraction, as the JS colour

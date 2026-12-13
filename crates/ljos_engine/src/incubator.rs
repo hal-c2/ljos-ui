@@ -2982,6 +2982,13 @@ impl Engine {
                     self.report_thrown(message, Some(inst.url().to_string()), b.span.line);
                     return Some(None);
                 }
+                // A record, an object literal of the file among them: its
+                // field, and on down the path from there.
+                Value::Map(fields) => {
+                    cur = tier1::record_field(fields, name)?;
+                    i += 1;
+                    continue;
+                }
                 _ => return None,
             };
             match self.linked_property(o, &t0.steps[i], name) {

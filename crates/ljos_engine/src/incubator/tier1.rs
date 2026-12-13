@@ -68,7 +68,7 @@ mod vm;
 
 pub(crate) use builtins::round;
 pub(crate) use ops::{compare, pow, utf16_len};
-pub(crate) use vm::field as member_of;
+pub(crate) use vm::{field as member_of, record_field};
 
 /// What tier 1 has done in one engine.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
