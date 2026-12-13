@@ -588,12 +588,10 @@ fn paint(doc: &Document, animators: &[Animator], mults: &[f64], t: f64) -> Look 
     }
 }
 
+/// Moves `c`'s red, green and blue towards `to`'s by `mult`; its alpha
+/// stays, as lottie-web's animators colour letters by red, green and blue.
 fn lerp(c: &mut [f64; 4], to: &[f64], mult: f64) {
-    let scale = if to.iter().take(3).any(|v| *v > 1.0) {
-        255.0
-    } else {
-        1.0
-    };
+    let scale = crate::text::colour_scale(to);
     for (k, v) in c.iter_mut().take(3).enumerate() {
         let target = to.get(k).copied().unwrap_or(*v) / scale;
         *v += (target - *v) * mult;
