@@ -64,7 +64,7 @@ use slotmap::SecondaryMap;
 use vello_cpu::kurbo::{Affine, PathEl, Point, Rect, Vec2};
 
 use crate::b0_shape::{ShapeCache, ShapeCmd, ShapeSeg};
-use crate::backdrop::{BackdropOp, BlurPlan, blur_plan, glass_uniforms};
+use crate::backdrop::{BackdropOp, BlurPlan, glass_uniforms};
 use crate::backend::{EncodeStats, FrameView, MemoryPressure, RenderBackend, RgbaImage};
 use crate::compose::bbox_of;
 use crate::display_list::{
@@ -1056,18 +1056,19 @@ impl BackdropPaint {
 
     /// The dual-filter passes for the blur.
     pub fn blur_plan(&self) -> BlurPlan {
-        let scale = self.to_device().determinant().abs().sqrt() as f32;
-        blur_plan(self.op.material.blur.max(0.0) * scale)
+        crate::backdrop::frost_plans(&self.op.material, self.scale()).0
     }
 
     /// The passes for the frost's wider gaussian, when the material has
     /// one (`Material::blur_tail`): drawn into a picture of its own, which
     /// the glass reads at binding 5.
     pub fn tail_plan(&self) -> Option<BlurPlan> {
-        let m = &self.op.material;
-        let scale = self.to_device().determinant().abs().sqrt() as f32;
-        let plan = blur_plan(m.blur.max(0.0) * m.blur_tail_scale * scale);
-        (m.tail() > 0.0 && plan.levels > 0).then_some(plan)
+        crate::backdrop::frost_plans(&self.op.material, self.scale()).1
+    }
+
+    /// Device pixels to the logical pixel, as the blur sees them.
+    fn scale(&self) -> f32 {
+        self.to_device().determinant().abs().sqrt() as f32
     }
 
     /// The composite pass's uniform buffer, for a capture that covers

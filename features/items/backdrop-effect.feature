@@ -945,3 +945,42 @@ Feature: BackdropEffect
       And 100 milliseconds pass
       Then the pixel at 10, 10 of the window is "#00ff00"
       And the pixel at 130, 130 of the window is within 2 of "#000000"
+
+  Rule: It blurs again only when what lies beneath it changes
+
+    # What the glass costs is counted as a painter that keeps its blurred
+    # picture draws it (ljos::testing::TestWindow::backdrop_frames says the
+    # same to an application's own tests).
+    Background:
+      Given the QML:
+        """ljos
+        import Ljos.Ui
+        Rectangle {
+          objectName: "window"
+          width: 200; height: 200; fill: "#000000"
+          property bool streaming: false
+          property int ticks: 0
+          Rectangle { objectName: "under"; width: 200; height: 120; fill: "#000000" }
+          Rectangle { objectName: "corner"; x: 180; y: 180; width: 20; height: 20; fill: "#ff0000" }
+          Text { y: 150; text: parent.ticks }
+          Timer { interval: 16; repeat: true; running: parent.streaming; onTriggered: parent.ticks++ }
+          BackdropEffect { x: 20; y: 20; width: 60; height: 60; radius: 10; blur: 10 }
+        }
+        """
+      When 100 milliseconds pass
+      And what the window's glass costs is counted
+
+    Scenario: A window at rest blurs nothing
+      When 1 second passes
+      Then the glass's picture of what lies beneath was taken again at most 0 times since that was counted
+
+    Scenario: Content streaming away from the glass blurs nothing
+      When the property "streaming" of "window" is set to true
+      And 500 milliseconds pass
+      Then the property "ticks" of "window" is at least 10
+      And the glass's picture of what lies beneath was taken again at most 0 times since that was counted
+
+    Scenario: A change beneath the glass blurs it again
+      When the property "fill" of "under" is set to "#ffffff"
+      And 100 milliseconds pass
+      Then the glass was blurred again at least once since that was counted

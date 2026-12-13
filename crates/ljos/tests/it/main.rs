@@ -70,6 +70,7 @@ mod singletons;
 mod system_prefs;
 mod task;
 mod test_window_accessibility;
+mod test_window_backdrops;
 mod test_window_clock;
 mod test_window_resize;
 mod test_window_serve;
