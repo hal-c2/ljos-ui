@@ -194,25 +194,38 @@ fn register_globals(engine: &Engine) {
     open_url::register(engine);
     xhr::register(engine);
     web_fetch::register(engine);
-    engine.on_js_started(|e| {
-        let platform = Platform::of(e);
-        let installed = e.eval_js(INSTALL_PLATFORM).map(|install| {
-            e.call_js(
-                &install,
-                &[
-                    Value::from(platform.os()),
-                    Value::from(platform.plugin_name()),
-                ],
-            )
-        });
-        if let Err(err) = installed {
-            e.log(
-                LogLevel::Warning,
-                CATEGORY,
-                format!("Qt.platform and Qt.PermissionStatus are not available: {err}"),
-            );
-        }
+    engine.on_js_started(install_platform);
+}
+
+/// Names the system `Qt.platform.os` says, as [`Platform::set_os`] does,
+/// and shows it to scripts already running: a host that learns it late (a
+/// test that sets up its scene after the engine has started) still has the
+/// application see it.
+pub fn set_os(engine: &Engine, name: &str) {
+    Platform::of(engine).set_os(name);
+    if engine.js_started() {
+        install_platform(engine);
+    }
+}
+
+fn install_platform(e: &Engine) {
+    let platform = Platform::of(e);
+    let installed = e.eval_js(INSTALL_PLATFORM).map(|install| {
+        e.call_js(
+            &install,
+            &[
+                Value::from(platform.os()),
+                Value::from(platform.plugin_name()),
+            ],
+        )
     });
+    if let Err(err) = installed {
+        e.log(
+            LogLevel::Warning,
+            CATEGORY,
+            format!("Qt.platform and Qt.PermissionStatus are not available: {err}"),
+        );
+    }
 }
 
 /// `Qt.platform.os`, as Qt names the systems.
@@ -229,11 +242,13 @@ pub fn os() -> &'static str {
 }
 
 // The system and the plugin name are read when the first script runs: a host names its
-// window system before it loads any QML.
+// window system before it loads any QML. Configurable so that `set_os` can say it again
+// once scripts run; the object itself stays frozen.
 const INSTALL_PLATFORM: &str = r#"((os, pluginName) => {
   Object.defineProperty(Qt, "platform", {
     value: Object.freeze({ os: os, pluginName: pluginName }),
     enumerable: true,
+    configurable: true,
   });
   // The keys alone (`Qt.Granted`) are the engine's; the scoped name is
   // the permissions' own.

@@ -1033,7 +1033,8 @@ impl Platform {
 
     /// Names the system `Qt.platform.os` says. It is read when the first
     /// script runs, so it is said before any QML is loaded; said later, it
-    /// changes nothing the application sees.
+    /// changes nothing the application sees: [`crate::set_os`] says it to
+    /// scripts already running.
     pub fn set_os(&self, name: &str) {
         *self.os.borrow_mut() = Atom::from(name);
     }

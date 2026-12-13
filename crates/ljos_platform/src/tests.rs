@@ -59,6 +59,22 @@ fn a_test_shows_the_application_as_another_system_sees_it() {
 }
 
 #[test]
+fn a_system_named_after_scripts_run_is_the_one_they_see() {
+    let dir = tempfile::tempdir().expect("temp dir");
+    let e = engine(dir.path());
+    let other = if crate::os() == "osx" { "linux" } else { "osx" };
+    let before = e.eval_js("Qt.platform.os").expect("evaluated");
+    assert_eq!(before.to_js_string().as_str(), crate::os());
+    crate::set_os(&e, other);
+    let os = e.eval_js("Qt.platform.os").expect("evaluated");
+    assert_eq!(os.to_js_string().as_str(), other);
+    let frozen = e
+        .eval_js("Object.isFrozen(Qt.platform)")
+        .expect("evaluated");
+    assert!(frozen.to_boolean());
+}
+
+#[test]
 fn a_stored_value_is_in_the_file_and_read_by_the_next_run() {
     let dir = tempfile::tempdir().expect("temp dir");
     {
