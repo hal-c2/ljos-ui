@@ -106,7 +106,24 @@ impl SystemToolbar {
 /// be chosen ends in ` (disabled)`, a checked one starts with `✓ `, a
 /// prominent one ends in ` !`, an icon follows in braces.
 impl fmt::Display for SystemToolbar {
+    /// One line an entry; a first line in brackets says how the bar is
+    /// laid out and kept, when that is not the system's default.
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let mut how = Vec::new();
+        match self.style {
+            ToolbarStyle::Automatic => {}
+            ToolbarStyle::Unified => how.push("unified".to_owned()),
+            ToolbarStyle::Preference => how.push("preference".to_owned()),
+        }
+        if self.customizable {
+            how.push("customizable".to_owned());
+        }
+        if !self.autosave.is_empty() {
+            how.push(format!("kept as \"{}\"", self.autosave));
+        }
+        if !how.is_empty() {
+            writeln!(f, "({})", how.join(", "))?;
+        }
         for entry in &self.entries {
             match entry {
                 ToolbarEntry::Item(i) => writeln!(f, "{i}")?,
