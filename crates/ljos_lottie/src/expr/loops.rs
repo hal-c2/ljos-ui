@@ -104,6 +104,36 @@ pub(crate) fn parse(source: &str) -> Option<Loop> {
     Some(Loop { out, kind, span })
 }
 
+/// Whether `l` repeats whole segments of `prop_json`'s keyframes: a
+/// span in seconds whose edge falls between two keys does not.
+pub(crate) fn on_keys(prop_json: &Value, l: &Loop, frame_rate: f64) -> bool {
+    let Span::Seconds(s) = l.span else {
+        return true;
+    };
+    if s <= 0.0 || l.kind == Kind::Continue {
+        return true;
+    }
+    let times: Vec<f64> = match prop_json.as_object() {
+        Some(o) if is_path(o) => match bez_prop(prop_json) {
+            Anim::Keyed(keys) => keys.iter().map(|k| k.t).collect(),
+            Anim::Static(_) => Vec::new(),
+        },
+        _ => match prop(prop_json) {
+            Anim::Keyed(keys) => keys.iter().map(|k| k.t).collect(),
+            Anim::Static(_) => Vec::new(),
+        },
+    };
+    let (Some(&first), Some(&last)) = (times.first(), times.last()) else {
+        return true;
+    };
+    let edge = if l.out {
+        last - s * frame_rate
+    } else {
+        first + s * frame_rate
+    };
+    edge <= first + 1e-6 || edge >= last - 1e-6 || times.iter().any(|t| (t - edge).abs() <= 1e-6)
+}
+
 fn strip_comments(source: &str) -> String {
     source
         .lines()
@@ -635,5 +665,58 @@ mod tests {
     fn a_single_key_stays_as_it_is() {
         let p = json!({"a": 1, "k": [{"t": 0, "s": [5]}], "x": "loopOut('cycle')"});
         assert_eq!(bake(&p, &read("loopOut('cycle')"), (0.0, 30.0), 10.0), None);
+    }
+
+    #[test]
+    fn a_duration_loops_the_last_seconds() {
+        // At ten frames a second, half a second is the last key interval.
+        let p = baked(
+            linear_keys(&[(0.0, 10.0), (5.0, 40.0), (10.0, 70.0)]),
+            "loopOutDuration('cycle', 0.5)",
+            (0.0, 40.0),
+        );
+        close(p.num(13.0, 0, 0.0), 58.0);
+        close(p.num(19.0, 0, 0.0), 64.0);
+        let whole = baked(
+            linear_keys(&[(0.0, 10.0), (5.0, 40.0), (10.0, 70.0)]),
+            "loopOutDuration('cycle')",
+            (0.0, 40.0),
+        );
+        close(whole.num(13.0, 0, 0.0), 28.0);
+    }
+
+    #[test]
+    fn a_duration_in_loops_the_first_seconds() {
+        let p = baked(
+            linear_keys(&[(10.0, 10.0), (15.0, 40.0), (20.0, 70.0)]),
+            "loopInDuration('cycle', 0.5)",
+            (0.0, 40.0),
+        );
+        close(p.num(7.0, 0, 0.0), 22.0);
+        close(p.num(3.0, 0, 0.0), 28.0);
+        let whole = baked(
+            linear_keys(&[(10.0, 10.0), (15.0, 40.0), (20.0, 70.0)]),
+            "loopInDuration('cycle', 0)",
+            (0.0, 40.0),
+        );
+        close(whole.num(7.0, 0, 0.0), 52.0);
+    }
+
+    #[test]
+    fn a_duration_between_keys_is_not_whole_segments() {
+        let keys = json!({"a": 1, "k": linear_keys(&[(0.0, 10.0), (5.0, 40.0), (10.0, 70.0)])});
+        let on = |source: &str| on_keys(&keys, &read(source), 10.0);
+        assert!(on("loopOutDuration('cycle', 0.5)"));
+        assert!(!on("loopOutDuration('cycle', 0.3)"));
+        assert!(!on("loopInDuration('pingpong', 0.7)"));
+        assert!(
+            on("loopInDuration('cycle', 2)"),
+            "past the last key: all of them"
+        );
+        assert!(
+            on("loopOutDuration('continue', 0.3)"),
+            "continue repeats nothing"
+        );
+        assert!(on("loopOut('cycle', 1)"));
     }
 }

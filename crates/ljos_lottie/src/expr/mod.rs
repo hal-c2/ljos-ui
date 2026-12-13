@@ -56,7 +56,14 @@ pub(crate) fn settle(root: &mut Value, warnings: &mut Vec<String>) {
         let Some(prop) = root.pointer_mut(&site.pointer) else {
             continue;
         };
-        match loops::parse(&site.source) {
+        // A span in seconds that starts between keys repeats part of a
+        // segment, which QuickJS samples exactly; without it, the loop
+        // repeats from the key inside the span, the nearest the
+        // keyframes come.
+        let parsed = loops::parse(&site.source).filter(|l| {
+            cfg!(not(feature = "expressions")) || loops::on_keys(&*prop, l, frame_rate)
+        });
+        match parsed {
             Some(l) => {
                 if let Some(baked) = loops::bake(prop, &l, site.range, frame_rate) {
                     *prop = baked;
@@ -318,4 +325,149 @@ fn remap_range(tm: &Value, frame_rate: f64) -> Option<(f64, f64)> {
     let max = values.iter().copied().fold(f64::NEG_INFINITY, f64::max);
     let min = values.iter().copied().fold(f64::INFINITY, f64::min);
     (min <= max).then_some((min * frame_rate, max * frame_rate))
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+
+    use super::*;
+
+    /// `layer` with the fields of `more` added.
+    fn with(mut layer: Value, more: Value) -> Value {
+        if let (Some(o), Value::Object(more)) = (layer.as_object_mut(), more) {
+            o.extend(more);
+        }
+        layer
+    }
+
+    /// A layer that shows asset `id`.
+    fn precomp(id: &str, more: Value) -> Value {
+        with(json!({"ty": 0, "refId": id, "ks": {}}), more)
+    }
+
+    /// A layer whose position carries an expression.
+    fn moving(more: Value) -> Value {
+        with(
+            json!({"ty": 4, "nm": "Inner", "shapes": [],
+                   "ks": {"p": {"a": 0, "k": [0, 0], "x": "[time, 0]"}}}),
+            more,
+        )
+    }
+
+    fn file(layers: Value, assets: Value) -> Value {
+        json!({"v": "5.7.0", "fr": 10, "ip": 0, "op": 60, "w": 100, "h": 100,
+               "layers": layers, "assets": assets})
+    }
+
+    fn only_site(root: &Value) -> Site {
+        let mut all = sites(root, 10.0);
+        assert_eq!(all.len(), 1, "{all:?}");
+        all.remove(0)
+    }
+
+    #[test]
+    fn an_expression_in_a_precomp_is_sampled_over_what_its_layer_shows() {
+        // The precomp layer shows frames 10 to 30 of the root, starting
+        // the asset at 5: the asset's frames 5 to 25.
+        let root = file(
+            json!([precomp("inner", json!({"ip": 10, "op": 30, "st": 5}))]),
+            json!([{"id": "inner", "layers": [moving(json!({"ip": 0, "op": 100, "st": 0}))]}]),
+        );
+        let site = only_site(&root);
+        assert_eq!(site.pointer, "/assets/0/layers/0/ks/p");
+        assert_eq!(site.range, (5.0, 25.0));
+    }
+
+    #[test]
+    fn a_stretched_precomp_layer_shows_its_asset_slower() {
+        let root = file(
+            json!([precomp(
+                "inner",
+                json!({"ip": 0, "op": 40, "st": 0, "sr": 2})
+            )]),
+            json!([{"id": "inner", "layers": [moving(json!({"ip": 0, "op": 100}))]}]),
+        );
+        assert_eq!(only_site(&root).range, (0.0, 20.0));
+    }
+
+    #[test]
+    fn a_time_remap_decides_the_frames_of_the_asset_shown() {
+        // Seconds 0.5 to 2 of the asset, at ten frames a second.
+        let tm = json!({"a": 1, "k": [{"t": 0, "s": [0.5]}, {"t": 60, "s": [2.0]}]});
+        let root = file(
+            json!([precomp("inner", json!({"ip": 0, "op": 60, "tm": tm}))]),
+            json!([{"id": "inner", "layers": [moving(json!({"ip": 0, "op": 100}))]}]),
+        );
+        assert_eq!(only_site(&root).range, (5.0, 20.0));
+        let held = json!({"a": 0, "k": 1.5});
+        let root = file(
+            json!([precomp("inner", json!({"ip": 0, "op": 60, "tm": held}))]),
+            json!([{"id": "inner", "layers": [moving(json!({"ip": 0, "op": 100}))]}]),
+        );
+        assert_eq!(only_site(&root).range, (15.0, 15.0));
+    }
+
+    #[test]
+    fn a_precomp_shown_twice_is_sampled_over_both() {
+        let root = file(
+            json!([
+                precomp("inner", json!({"ip": 0, "op": 10, "st": 0})),
+                precomp("inner", json!({"ip": 30, "op": 50, "st": 0})),
+            ]),
+            json!([{"id": "inner", "layers": [moving(json!({"ip": 0, "op": 100}))]}]),
+        );
+        assert_eq!(only_site(&root).range, (0.0, 50.0));
+    }
+
+    #[test]
+    fn a_precomp_inside_a_precomp_is_followed_down() {
+        let root = file(
+            json!([precomp("outer", json!({"ip": 10, "op": 30, "st": 10}))]),
+            json!([
+                {"id": "outer", "layers": [precomp("inner", json!({"ip": 0, "op": 100, "st": -5}))]},
+                {"id": "inner", "layers": [moving(json!({"ip": 0, "op": 100}))]},
+            ]),
+        );
+        // outer shows 0 to 20; inner, started 5 before outer's 0, shows 5 to 25.
+        assert_eq!(only_site(&root).range, (5.0, 25.0));
+    }
+
+    #[test]
+    fn an_asset_no_layer_shows_is_sampled_over_its_own_layers() {
+        let root = file(
+            json!([{"ty": 3, "ks": {}}]),
+            json!([{"id": "unused", "layers": [
+                moving(json!({"ip": 4, "op": 12})),
+                {"ty": 3, "ip": 2, "op": 8, "ks": {}},
+            ]}]),
+        );
+        assert_eq!(only_site(&root).range, (4.0, 12.0));
+        assert_eq!(own_range(&[]), (0.0, 0.0));
+    }
+
+    #[test]
+    fn precomps_that_show_each_other_end() {
+        // Each turn round the loop starts the asset 10 frames later, so
+        // its range grows by 10 a level until the depth guard stops the
+        // walk at 16 levels.
+        let growing = file(
+            json!([precomp("a", json!({"st": 0}))]),
+            json!([{"id": "a", "layers": [precomp("a", json!({"st": -10})), moving(json!({}))]}]),
+        );
+        let ranges = comp_ranges(&growing, 10.0);
+        assert_eq!(ranges.get("a"), Some(&(0.0, 220.0)));
+        // A loop that adds nothing ends as soon as a turn changes nothing.
+        let still = file(
+            json!([precomp("a", json!({"st": 0}))]),
+            json!([
+                {"id": "a", "layers": [precomp("b", json!({"st": 0})), moving(json!({}))]},
+                {"id": "b", "layers": [precomp("a", json!({"st": 0}))]},
+            ]),
+        );
+        let ranges = comp_ranges(&still, 10.0);
+        assert_eq!(ranges.get("a"), Some(&(0.0, 60.0)));
+        assert_eq!(ranges.get("b"), Some(&(0.0, 60.0)));
+        assert_eq!(only_site(&still).range, (0.0, 60.0));
+    }
 }
