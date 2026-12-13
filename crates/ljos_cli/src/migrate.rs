@@ -406,6 +406,7 @@ impl Migrate {
             }
         }
         let mut report = Vec::new();
+        let mentions = Mentions::default();
         for (key, file) in shown {
             let (Some(outcome), Some(text)) = (lowering.lowering(&key), lowering.written(&key))
             else {
@@ -416,7 +417,7 @@ impl Migrate {
             // written in it already.
             let rename = |failed: &mut bool| {
                 let at = around.root_of(&key).unwrap_or_default();
-                if rename_ljos(&roots[at], here.as_deref(), file, self.write).is_none() {
+                if rename_ljos(&roots[at], here.as_deref(), file, self.write, &mentions).is_none() {
                     *failed = true;
                 }
             };
@@ -1028,7 +1029,13 @@ fn ljos_in_the_way(file: &Path) -> Option<String> {
 /// `.ljos`, with what names it by its file name looked for below `root`
 /// (or the directory the command runs in, where that holds it), and said
 /// as [`rename_lts`] says its own. `None` where it failed.
-fn rename_ljos(root: &Path, here: Option<&Path>, file: &Path, write: bool) -> Option<bool> {
+fn rename_ljos(
+    root: &Path,
+    here: Option<&Path>,
+    file: &Path,
+    write: bool,
+    mentions: &Mentions,
+) -> Option<bool> {
     use ljos_compiler::rename::{LjosPlan, plan_ljos};
     let base = here.filter(|here| root.starts_with(here)).unwrap_or(root);
     let plan = match plan_ljos(base, file) {
@@ -1051,33 +1058,75 @@ fn rename_ljos(root: &Path, here: Option<&Path>, file: &Path, write: bool) -> Op
     };
     let said = said_rename(&plan, file, base, write, "what names it");
     if said == Some(true) {
-        said_mentions(base, file, plan.to_name());
+        said_mentions(base, file, plan.to_name(), mentions);
     }
     said
+}
+
+/// The files below a base that the rename does not rewrite, read once
+/// for every rename under it: a rename changes none of them, so what one
+/// rename read holds for the next.
+#[derive(Default)]
+struct Mentions {
+    read: std::cell::RefCell<std::collections::HashMap<PathBuf, std::rc::Rc<Texts>>>,
+}
+
+/// Each file read, with its text.
+type Texts = Vec<(PathBuf, String)>;
+
+impl Mentions {
+    fn below(&self, base: &Path) -> std::rc::Rc<Texts> {
+        if let Some(files) = self.read.borrow().get(base) {
+            return files.clone();
+        }
+        let mut below = Vec::new();
+        // What cannot be listed was said already by the rename's own walk.
+        let _ = files_below(base, not_rewritten, &mut below);
+        let files: Vec<(PathBuf, String)> = below
+            .into_iter()
+            // A file too large to be a list of files is not read.
+            .filter(|path| std::fs::metadata(path).is_ok_and(|m| m.len() <= 4 << 20))
+            .filter_map(|path| std::fs::read_to_string(&path).ok().map(|text| (path, text)))
+            .collect();
+        let files = std::rc::Rc::new(files);
+        self.read
+            .borrow_mut()
+            .insert(base.to_owned(), files.clone());
+        files
+    }
+}
+
+/// Whether `text` names a file `name`: as a whole file name, not the end
+/// of a longer one (`MyPanel.qml` does not name `Panel.qml`) nor the start
+/// of one (`Panel.qml.bak`'s name is its own).
+fn names_file(text: &str, name: &str) -> bool {
+    let of_a_name = |c: char| c.is_alphanumeric() || c == '_' || c == '-';
+    text.match_indices(name).any(|(at, _)| {
+        let before = text[..at].chars().next_back();
+        let after = text[at + name.len()..].chars().next();
+        !before.is_some_and(|c| of_a_name(c) || c == '.')
+            && !after.is_some_and(|c| {
+                of_a_name(c) || c == '.' && text[at + name.len() + 1..].starts_with(of_a_name)
+            })
+    })
 }
 
 /// Says which files below `base` that the rename does not rewrite name
 /// `file` by its file name: a plugin's manifest, a build script, a list
 /// of resources, a test. What they mean by it is theirs, so they are only
 /// listed, for the person to name the `.ljos` file there.
-fn said_mentions(base: &Path, file: &Path, to: &str) {
+fn said_mentions(base: &Path, file: &Path, to: &str, mentions: &Mentions) {
     let Some(name) = file
         .file_name()
         .map(|name| name.to_string_lossy().into_owned())
     else {
         return;
     };
-    let mut below = Vec::new();
-    // What cannot be listed was said already by the rename's own walk.
-    let _ = files_below(base, not_rewritten, &mut below);
-    let shown: Vec<String> = below
+    let shown: Vec<String> = mentions
+        .below(base)
         .iter()
-        .filter(|path| {
-            // A file too large to be a list of files is not read.
-            std::fs::metadata(path).is_ok_and(|m| m.len() <= 4 << 20)
-                && std::fs::read_to_string(path).is_ok_and(|text| text.contains(name.as_str()))
-        })
-        .map(|path| match path.strip_prefix(base) {
+        .filter(|(_, text)| names_file(text, &name))
+        .map(|(path, _)| match path.strip_prefix(base) {
             Ok(key) => key.display().to_string(),
             Err(_) => path.display().to_string(),
         })
@@ -1155,6 +1204,31 @@ fn said_rename(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A file is named by its whole file name: the end of a longer name, or
+    /// the start of one, is another file's.
+    #[test]
+    fn a_file_is_named_by_its_whole_name() {
+        for text in [
+            "Panel.qml",
+            "qml/Panel.qml",
+            "\"Panel.qml\",",
+            "files: Panel.qml MyPanel.qml",
+            "see Panel.qml.",
+        ] {
+            assert!(names_file(text, "Panel.qml"), "{text}");
+        }
+        for text in [
+            "MyPanel.qml",
+            "my-Panel.qml",
+            "old.Panel.qml",
+            "Panel.qml.bak",
+            "Panel.qmlx",
+            "Panel.qml_2",
+        ] {
+            assert!(!names_file(text, "Panel.qml"), "{text}");
+        }
+    }
 
     /// A name several undescribed imports may have is said to be missing
     /// from each of their modules, and the file to keep every one of them.
