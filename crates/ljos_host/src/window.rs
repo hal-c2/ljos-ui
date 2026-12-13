@@ -135,6 +135,11 @@ pub struct ClientArea {
     pub expanded: bool,
     /// The title bar paints its own background.
     pub title_bar_background: bool,
+    /// The title bar shows the window's title. Without it the bar keeps
+    /// its buttons, so a window that draws its own chrome under an
+    /// expanded client area shows no title beneath it (#1285). A platform
+    /// whose title bar cannot hide its title alone keeps it.
+    pub title: bool,
 }
 
 impl Default for ClientArea {
@@ -142,6 +147,7 @@ impl Default for ClientArea {
         Self {
             expanded: false,
             title_bar_background: true,
+            title: true,
         }
     }
 }
