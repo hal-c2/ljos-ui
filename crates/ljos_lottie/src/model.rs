@@ -877,6 +877,26 @@ mod tests {
         assert_eq!(old.num(9.0, 0, -1.0), 4.0);
     }
 
+    /// After Effects writes expression controls and the effects a player
+    /// need not know as type 5: a control holds values and draws nothing,
+    /// so it is passed over quietly; a known match name is drawn; any
+    /// other type 5 is an effect not drawn, and says so.
+    #[test]
+    fn type_5_effects_are_controls_known_effects_or_a_warning() {
+        let list = serde_json::json!([
+            {"ty": 5, "nm": "Size", "mn": "ADBE Slider Control", "en": 1, "ef": []},
+            {"ty": 5, "nm": "Unnamed", "en": 1, "ef": []},
+            {"ty": 5, "nm": "Invert", "mn": "ADBE Invert", "en": 1, "ef": []},
+            {"ty": 5, "nm": "Glow", "mn": "ADBE Glo2", "en": 1, "ef": []},
+            {"ty": 5, "nm": "Off", "mn": "ADBE Glo2", "en": 0, "ef": []},
+        ]);
+        let mut warnings = Vec::new();
+        let drawn = effects(Some(&list), &mut warnings);
+        assert_eq!(warnings, ["effect 5 (ADBE Glo2) is not drawn"]);
+        let kinds: Vec<_> = drawn.iter().map(|e| e.kind).collect();
+        assert_eq!(kinds, [EffectKind::Invert]);
+    }
+
     #[test]
     fn markers_and_assets_are_kept() {
         let c = parse(
