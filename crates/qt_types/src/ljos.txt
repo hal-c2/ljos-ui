@@ -13527,7 +13527,9 @@ module QtQuick.Effects
 	type QtQuick.Effects.BackdropGroup BackdropGroup
 		prototype QtQuick.Item named
 		prop spacing QtQml.real named
+		prop union QtQml.bool named
 		signal spacingChanged
+		signal unionChanged
 	type QtQuick.Effects.MultiEffect MultiEffect
 		prototype QtQuick.Item named
 		prop source QtQml.QtObject named pointer

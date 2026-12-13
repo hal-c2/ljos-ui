@@ -821,6 +821,77 @@ Feature: BackdropEffect
       When 100 milliseconds pass
       Then the pixel at 85, 100 of the window is "#ff0000"
 
+  Rule: A union draws a run of near effects as one shape around them
+
+    # SwiftUI's glassEffectUnion: effects "combined into a single shape",
+    # and the one capsule macOS 26 draws under a toolbar group's icon items.
+    # Effects nearer each other than half the spacing are one box around
+    # them, its corners the ends' own; runs further apart stay their own.
+
+    Scenario: Two capsules a gap apart are one capsule across the gap
+      # Gap 10, spacing 24: half the spacing is 12, so they join. Flowed
+      # together the gap's middle 2 below the top stays open: 4.5 outside
+      # once pulled in by the smooth union. As one shape it is inside.
+      Given the QML:
+        """ljos
+        import Ljos.Ui
+        Rectangle {
+          width: 200; height: 200; fill: "#ff0000"
+          BackdropGroup {
+            anchors.fill: parent
+            spacing: 24
+            union: true
+            BackdropEffect { x: 20; y: 80; width: 40; height: 40; radius: 20; saturation: 0 }
+            BackdropEffect { x: 70; y: 80; width: 40; height: 40; radius: 20; saturation: 0 }
+          }
+        }
+        """
+      When 100 milliseconds pass
+      Then the pixel at 65, 82 of the window is within 8 of "#4c4c4c"
+      And the pixel at 21, 81 of the window is "#ff0000"
+
+    Scenario: A run further than half the spacing away keeps its own shape
+      Given the QML:
+        """ljos
+        import Ljos.Ui
+        Rectangle {
+          width: 200; height: 200; fill: "#ff0000"
+          BackdropGroup {
+            anchors.fill: parent
+            spacing: 24
+            union: true
+            BackdropEffect { x: 20; y: 80; width: 40; height: 40; radius: 20; saturation: 0 }
+            BackdropEffect { x: 70; y: 80; width: 40; height: 40; radius: 20; saturation: 0 }
+            BackdropEffect { x: 140; y: 80; width: 40; height: 40; radius: 20; saturation: 0 }
+          }
+        }
+        """
+      When 100 milliseconds pass
+      Then the pixel at 125, 100 of the window is "#ff0000"
+
+    Scenario: A pressed effect stays in its group's shape
+      # A press lights one item: its glow is the group's, where it is, and
+      # it does not leave the union to draw alone.
+      Given the QML:
+        """ljos
+        import Ljos.Ui
+        Rectangle {
+          width: 200; height: 200; fill: "#ff0000"
+          BackdropGroup {
+            anchors.fill: parent
+            spacing: 24
+            union: true
+            BackdropEffect { x: 20; y: 80; width: 40; height: 40; radius: 20; saturation: 0 }
+            BackdropEffect {
+              x: 70; y: 80; width: 40; height: 40; radius: 20; saturation: 0
+              highlight: 1; highlightAt: "20,20"
+            }
+          }
+        }
+        """
+      When 100 milliseconds pass
+      Then the pixel at 65, 82 of the window is not "#ff0000"
+
   Rule: It costs nothing while nothing changes
 
     # Only a shell's process can be read, so this runs in the desktop sandbox.

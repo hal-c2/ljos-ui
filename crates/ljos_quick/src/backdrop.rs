@@ -284,6 +284,12 @@ impl BackdropEffect {}
 /// leans together where two come nearer than `spacing` and flows into one
 /// where they come nearer than half of it, as SwiftUI's
 /// `GlassEffectContainer` measures on macOS 27.
+///
+/// With `union` set, effects nearer each other than half the spacing are
+/// instead one shape around them all, its corners the outer ones of the
+/// effects at its ends: SwiftUI's `glassEffectUnion`, and the one capsule
+/// a toolbar's icon buttons share on macOS 26. Runs further apart still
+/// lean together as above.
 #[derive(Debug, Default, LjosObject)]
 #[ljos(module = "QtQuick.Effects", name = "BackdropGroup", extends = Item)]
 pub struct BackdropGroup {
@@ -291,6 +297,8 @@ pub struct BackdropGroup {
     pub item: Item,
     #[ljos(notify)]
     pub spacing: f64,
+    #[ljos(notify)]
+    pub union: bool,
 }
 
 #[ljos_impl]
@@ -394,10 +402,12 @@ fn material(e: &Engine, obj: ObjectId) -> Material {
     }
 }
 
-/// Whether two effects draw as one: the same material wherever each
-/// is touched.
+/// Whether two effects draw as one: the same material, wherever and
+/// however brightly each is touched. A press lights one item of a group,
+/// and must not take it out of the group's shape.
 fn same_material(a: &Material, b: &Material) -> bool {
     let at = |m: &Material| Material {
+        highlight: 0.0,
         highlight_at: kurbo::Point::ZERO,
         ..*m
     };
@@ -572,21 +582,93 @@ fn read_effect(e: &Engine, obj: ObjectId) -> Rc<dyn ItemPaint> {
     })
 }
 
+/// How brightly an effect is touched, and where in its own coordinates.
+fn touch(e: &Engine, obj: ObjectId) -> (f32, kurbo::Point) {
+    type B = BackdropEffect;
+    (
+        num(e, obj, B::HIGHLIGHT.index).clamp(0.0, 1.0) as f32,
+        point(e, obj, B::HIGHLIGHT_AT.index),
+    )
+}
+
+/// The gap between two boxes: how far apart they are along the axis they
+/// are furthest apart on, negative where they overlap.
+fn gap(a: Rect, b: Rect) -> f64 {
+    (a.x0 - b.x1)
+        .max(b.x0 - a.x1)
+        .max(a.y0 - b.y1)
+        .max(b.y0 - a.y1)
+}
+
+/// Shapes nearer each other than `reach`, made one shape around them: the
+/// box around them all, each corner rounded as the shape whose own corner
+/// is nearest it. Repeated until no two are near, as a box grown by one
+/// join can reach a third.
+fn unite(mut shapes: Vec<BackdropShape>, reach: f64) -> Vec<BackdropShape> {
+    'join: loop {
+        for i in 0..shapes.len() {
+            for j in i + 1..shapes.len() {
+                if gap(shapes[i].rect, shapes[j].rect) < reach {
+                    let b = shapes.swap_remove(j);
+                    let a = shapes[i];
+                    shapes[i] = around(a, b);
+                    continue 'join;
+                }
+            }
+        }
+        return shapes;
+    }
+}
+
+fn around(a: BackdropShape, b: BackdropShape) -> BackdropShape {
+    let rect = a.rect.union(b.rect);
+    let corners = |r: Rect| {
+        [
+            kurbo::Point::new(r.x0, r.y0),
+            kurbo::Point::new(r.x1, r.y0),
+            kurbo::Point::new(r.x1, r.y1),
+            kurbo::Point::new(r.x0, r.y1),
+        ]
+    };
+    let (ours, ta, tb) = (corners(rect), corners(a.rect), corners(b.rect));
+    let radii = std::array::from_fn(|k| {
+        if ours[k].distance(ta[k]) <= ours[k].distance(tb[k]) {
+            a.radii[k]
+        } else {
+            b.radii[k]
+        }
+    });
+    BackdropShape { rect, radii }
+}
+
 fn read_group(e: &Engine, group: ObjectId) -> Rc<dyn ItemPaint> {
     let Some(m) = merged(e, group) else {
         forget_painter(e, group);
         return Rc::new(GroupPaint(None));
     };
-    let (first, first_at) = m.effects[0];
+    let (first, _) = m.effects[0];
     let spacing = num(e, group, BackdropGroup::SPACING.index).max(0.0) as f32;
     let mut material = m.material;
-    // The touch glow is where the first effect says, in the group's place.
-    material.highlight_at = first_at * material.highlight_at;
+    // The touch glow is the brightest effect's, where it says, in the
+    // group's place: the item pressed, not the first.
+    let lit = m
+        .effects
+        .iter()
+        .map(|&(o, at)| (touch(e, o), at))
+        .max_by(|a, b| a.0.0.total_cmp(&b.0.0));
+    if let Some(((highlight, here), at)) = lit {
+        material.highlight = highlight;
+        material.highlight_at = at * here;
+    }
     // DECISION: the group's shadow is its first effect's, around the whole
     // merged shape: a shadow per piece would darken the bridges.
     let shadow = shadow(e, first);
+    let mut shapes: Vec<BackdropShape> = m.effects.iter().map(|&(o, at)| shape(e, o, at)).collect();
+    if e.read(group, BackdropGroup::UNION.index).to_boolean() {
+        shapes = unite(shapes, f64::from(spacing) / 2.0);
+    }
     let op = BackdropOp {
-        shapes: m.effects.iter().map(|&(o, at)| shape(e, o, at)).collect(),
+        shapes,
         // Two shapes a gap `g` apart bridge when `g < smooth / 2`: Apple's
         // GlassEffectContainer, measured on macOS 27, draws two capsules
         // half its spacing apart into the gap until they meet tip to tip.
@@ -729,5 +811,47 @@ pub(crate) fn measure(
                 WriteKind::Imperative,
             );
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn capsule(x: f64, w: f64) -> BackdropShape {
+        BackdropShape {
+            rect: Rect::new(x, 0.0, x + w, 24.0),
+            radii: [12.0; 4],
+        }
+    }
+
+    #[test]
+    fn a_run_of_near_shapes_is_one_shape_around_them() {
+        let one = unite(
+            vec![capsule(0.0, 28.0), capsule(30.0, 28.0), capsule(60.0, 28.0)],
+            12.0,
+        );
+        assert_eq!(one.len(), 1);
+        assert_eq!(one[0].rect, Rect::new(0.0, 0.0, 88.0, 24.0));
+        assert_eq!(one[0].radii, [12.0; 4]);
+    }
+
+    #[test]
+    fn a_gap_of_the_reach_parts_two_runs() {
+        let two = unite(
+            vec![capsule(0.0, 28.0), capsule(30.0, 28.0), capsule(70.0, 28.0)],
+            12.0,
+        );
+        assert_eq!(two.len(), 2);
+    }
+
+    #[test]
+    fn each_corner_is_rounded_as_the_shape_at_that_end() {
+        let square = BackdropShape {
+            rect: Rect::new(30.0, 0.0, 58.0, 24.0),
+            radii: [2.0; 4],
+        };
+        let one = unite(vec![capsule(0.0, 28.0), square], 12.0);
+        assert_eq!(one[0].radii, [12.0, 2.0, 2.0, 12.0]);
     }
 }

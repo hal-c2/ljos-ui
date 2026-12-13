@@ -831,3 +831,75 @@ Feature: The macOS controls' Liquid Glass measures
         """
       Then the property "contentItem.x" of "bar" is 0
       And the property "contentItem.y" of "bar" is 0
+
+  Rule: A toolbar's icon items share one capsule, each with a plate of its own
+
+    # macOS 26 draws a toolbar group's icon items on one smooth capsule and
+    # shows the pointer and a press on the item under it (Apple's HIG,
+    # "Toolbars"; docs/research/liquid-glass.md §6). Each item's glass is a
+    # capsule, and the group draws the run as one shape around them.
+
+    Background:
+      Given the system setting "liquid glass" is true
+
+    Scenario: An icon item's glass is a capsule
+      Given the QML:
+        """qml
+        import QtQuick
+        import Ljos.Controls.macOS
+        ToolButton { objectName: "control"; iconName: "share" }
+        """
+      Then the property "height" of "control" is 24
+      And the property "radius" of "bezelGlass" is 12
+
+    Scenario: An item with text keeps its rounded glass button
+      Given the QML:
+        """qml
+        import QtQuick
+        import Ljos.Controls.macOS
+        ToolButton { objectName: "control"; text: "Back" }
+        """
+      Then the property "radius" of "bezelGlass" is not 12
+
+    Scenario: The pointer over an icon item shows its plate
+      Given the QML:
+        """qml
+        import QtQuick
+        import Ljos.Controls.macOS
+        Item {
+          width: 100; height: 100
+          ToolButton { objectName: "control"; x: 20; y: 20; iconName: "share" }
+        }
+        """
+      Then the property "visible" of "itemPlate" is false
+      When the user moves the pointer to 34, 32
+      Then the property "visible" of "itemPlate" is true
+      And the property "radius" of "itemPlate" is 12
+
+    Scenario: Icon items 2 points apart are one glass across their gaps
+      # The issue's row (hal-c2/ljos-ui#1314): three icon items in a row 2
+      # apart. The gaps' tops are glass, not the window's red.
+      Given the QML:
+        """qml
+        import QtQuick
+        import QtQuick.Layouts
+        import QtQuick.Controls.macOS
+        import Ljos.Controls.LiquidGlass
+        Rectangle {
+          width: 160; height: 120; color: "#ff0000"
+          GlassGroup {
+            objectName: "group"
+            x: 20; y: 40; width: 88; height: 24
+            RowLayout {
+              spacing: 2
+              ToolButton { icon.name: "go-previous"; display: AbstractButton.IconOnly }
+              ToolButton { icon.name: "go-next"; display: AbstractButton.IconOnly }
+              ToolButton { icon.name: "edit-find"; display: AbstractButton.IconOnly }
+            }
+          }
+        }
+        """
+      When 100 milliseconds pass
+      Then the property "union" of "group" is true
+      And the pixel at 48, 41 of the window is not "#ff0000"
+      And the pixel at 78, 41 of the window is not "#ff0000"
