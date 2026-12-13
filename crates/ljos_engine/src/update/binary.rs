@@ -22,6 +22,16 @@ use super::{Installed, ReadError, Wants};
 /// rather than misread.
 pub(super) const LAYOUT: u32 = 1;
 
+/// How many times its own length the names a form's fields spell out may
+/// come to. Each field names an entry of the table by index, so a few
+/// bytes can stand for a long name, and a record read from an update's
+/// pack is not the program's own: a name of a mebibyte named four
+/// thousand times would spell out four gibibytes. A form Ljós writes
+/// names each module, type and file once or twice, and its fields come
+/// to well under its length; this leaves room for that and refuses the
+/// rest before it is allocated.
+const SPELLED_PER_BYTE: usize = 16;
+
 /// The kind of a program's kept set, after `LJOS` in its mark.
 const KEPT: &[u8; 4] = b"KEPT";
 
@@ -297,6 +307,9 @@ struct Reader<'a> {
     rest: &'a [u8],
     names: Vec<&'a str>,
     what: &'static str,
+    /// How many more bytes of names the fields may spell out
+    /// ([`SPELLED_PER_BYTE`]).
+    spell: usize,
 }
 
 impl<'a> Reader<'a> {
@@ -318,6 +331,7 @@ impl<'a> Reader<'a> {
             rest,
             names: Vec::new(),
             what,
+            spell: 0,
         };
         let layout = head.u32()?;
         if layout != LAYOUT {
@@ -333,6 +347,7 @@ impl<'a> Reader<'a> {
             rest: body,
             names: Vec::new(),
             what,
+            spell: body.len().saturating_mul(SPELLED_PER_BYTE),
         };
         for _ in 0..form.len()? {
             let len = form.len()?;
@@ -371,10 +386,20 @@ impl<'a> Reader<'a> {
 
     fn name(&mut self) -> Result<String, ReadError> {
         let at = self.len()?;
-        match self.names.get(at) {
-            Some(name) => Ok((*name).to_owned()),
-            None => Err(self.damaged("a name's index is past its table")),
+        let Some(name) = self.names.get(at).copied() else {
+            return Err(self.damaged("a name's index is past its table"));
+        };
+        // Counted before the copy is made, so a record that would spell
+        // out more than its bound allocates none of the excess.
+        match self.spell.checked_sub(name.len()) {
+            Some(left) => self.spell = left,
+            None => {
+                return Err(
+                    self.damaged("its fields spell out names far longer than the record itself")
+                );
+            }
         }
+        Ok(name.to_owned())
     }
 
     fn names<C: FromIterator<String>>(&mut self) -> Result<C, ReadError> {
