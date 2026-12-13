@@ -236,6 +236,35 @@ Feature: GridLayout
         | b    | 11 |
         | c    | 40 |
 
+    # A row below them that keeps its own fractional height still starts where qml6 puts it,
+    # after that height rounded up, so it never overlaps the row above.
+    Scenario Outline: Rows below the ones a spanning child grows keep their own heights
+      Given the QML:
+        """qml
+        import QtQuick
+        import QtQuick.Layouts
+        GridLayout {
+          objectName: "grid"
+          columns: 2; columnSpacing: 0; rowSpacing: 0
+          Item { objectName: "tall"; width: 10; height: 40; Layout.rowSpan: 2 }
+          Item { objectName: "a"; width: 10; height: 8; Layout.alignment: Qt.AlignTop }
+          Item { objectName: "b"; width: 10; height: 20; Layout.alignment: Qt.AlignTop }
+          Item { objectName: "c"; width: 10; height: 20.4; Layout.row: 2; Layout.column: 0 }
+          Item { objectName: "d"; width: 10; height: 10; Layout.row: 3; Layout.column: 0 }
+        }
+        """
+      When 100 milliseconds pass
+      Then the property "y" of "<item>" is <y>
+      And the property "height" of "<item>" is <height>
+      And the property "implicitHeight" of "grid" is 71
+
+      Examples:
+        | item | y  | height |
+        | a    | 0  | 8      |
+        | b    | 11 | 20     |
+        | c    | 40 | 20.4   |
+        | d    | 61 | 10     |
+
   Rule: Columns and rows share the grid's size
 
     Background:
