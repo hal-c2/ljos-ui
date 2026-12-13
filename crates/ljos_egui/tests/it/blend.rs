@@ -90,8 +90,10 @@ fn draw(state: &egui_wgpu::RenderState, primitives: &[ClippedPrimitive]) -> Vec<
         let ctx = egui::Context::default();
         let out = ctx.run_ui(egui::RawInput::default(), |_| {});
         let mut renderer = state.renderer.write();
-        for (id, delta) in &out.textures_delta.set {
-            renderer.update_texture(device, queue, *id, delta);
+        for (id, deltas) in &out.textures_delta.set {
+            for delta in deltas {
+                renderer.update_texture(device, queue, *id, delta);
+            }
         }
     }
     let shown = draw_backdrops(state, [SIZE, SIZE], 1.0, [0.0; 4], primitives)
