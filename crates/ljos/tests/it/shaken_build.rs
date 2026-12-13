@@ -558,9 +558,13 @@ fn an_update_carries_the_kinds_of_files_its_program_was_built_to_carry() {
         .unwrap();
 
     let source = ljos::MapSource::from_pack(&std::fs::read(&pack).unwrap()).unwrap();
-    // Beside the program's files, every update carries what it reaches.
+    // Beside the program's files, every update carries what it reaches,
+    // in the binary form and as JSON for programs built before it.
     let carried: Vec<&str> = source.resources().map(|(key, _)| key).collect();
-    assert_eq!(carried, [ljos::update::WANTS, "rows.csv"]);
+    assert_eq!(
+        carried,
+        [ljos::update::WANTS, ljos::update::LEGACY_WANTS, "rows.csv"]
+    );
 }
 
 #[test]

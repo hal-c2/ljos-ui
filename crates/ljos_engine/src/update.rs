@@ -50,6 +50,15 @@ pub const RELEASE: &str = env!("CARGO_PKG_VERSION");
 /// pack's files are found by their paths.
 pub const WANTS: &str = "qrc:/ljos/update.bin";
 
+/// Where a pack made before the binary form carried what it reaches, as
+/// JSON: what a program built before it reads. An update's pack still
+/// carries it beside [`WANTS`], so a program of either kind checks the
+/// same record and `ljos update --for` speaks for both. A program built
+/// with this version reads only [`WANTS`] and refuses a pack that
+/// carries this alone: it links no JSON reader to check it with, and a
+/// pack it cannot check is never run as one that says nothing.
+pub const LEGACY_WANTS: &str = "qrc:/ljos/update.json";
+
 /// The file a build writes beside its pack with what the program kept, as
 /// JSON, for the tool that makes an update when the program is not at
 /// hand. The program carries the same in its binary form
@@ -212,6 +221,13 @@ pub enum ReadError {
         what: &'static str,
         why: &'static str,
     },
+    /// An update's pack that says what it reaches only in the JSON form
+    /// of a release before the binary one ([`LEGACY_WANTS`]): this
+    /// program cannot check it, so it does not run it.
+    #[error(
+        "it says what it reaches only as JSON, as a release of Ljós before {RELEASE} wrote it, which this program does not read: make it again with `ljos update` of this release"
+    )]
+    Legacy,
     /// The program's bytes hold no kept set: a build that did not write
     /// one, or one whose program does not name `KEPT`.
     #[error(
@@ -238,6 +254,23 @@ impl Installed {
     /// From [`to_json`](Self::to_json)'s text.
     pub fn from_json(text: &str) -> Result<Self, ReadError> {
         serde_json::from_str(text).map_err(|e| ReadError::Json(e.to_string()))
+    }
+
+    /// The kept set of a file given for a program: the [`KEPT_FILE`] its
+    /// build wrote, a file of the binary form, or the program's binary,
+    /// which carries the binary form among its other bytes
+    /// ([`find`](Self::find)). Which it is, is told by how the file
+    /// begins, never by whether the binary form's mark is somewhere in
+    /// it: a `kept.json` may name a file called `LJOSKEPT.png`, and a
+    /// program's bytes never begin `{`. For tools: a program reads its
+    /// own kept set with [`from_binary`](Self::from_binary).
+    pub fn read(bytes: &[u8]) -> Result<Self, ReadError> {
+        let text = bytes.strip_prefix("\u{feff}".as_bytes()).unwrap_or(bytes);
+        if text.trim_ascii_start().starts_with(b"{") {
+            let text = std::str::from_utf8(text).map_err(|e| ReadError::Json(e.to_string()))?;
+            return Self::from_json(text);
+        }
+        Self::find(bytes).unwrap_or(Err(ReadError::Unmarked))
     }
 
     /// Whether the program takes an update that reaches `wants`: nothing,
@@ -298,16 +331,30 @@ impl Wants {
     }
 
     /// What the pack `source` says it reaches, or none when it says
-    /// nothing: a pack its tool did not make as an update.
+    /// nothing: a pack its tool did not make as an update. A pack that
+    /// says it only in the JSON form of an earlier release
+    /// ([`LEGACY_WANTS`]) says something this cannot read
+    /// ([`ReadError::Legacy`]), never nothing: read as nothing, a program
+    /// that did not shake would take it unchecked.
     pub fn of(source: &MapSource) -> Option<Result<Self, ReadError>> {
-        let bytes = source.resource(WANTS)?;
-        Some(Self::from_binary(bytes))
+        match source.resource(WANTS) {
+            Some(bytes) => Some(Self::from_binary(bytes)),
+            None => source
+                .resource(LEGACY_WANTS)
+                .map(|_| Err(ReadError::Legacy)),
+        }
     }
 
     /// Puts this into `source`, where [`of`](Self::of) reads it, in the
-    /// binary form ([`to_binary`](Self::to_binary)).
+    /// binary form ([`to_binary`](Self::to_binary)), and as JSON at
+    /// [`LEGACY_WANTS`], where a program built before the binary form
+    /// reads it: `ljos update --for` checks a kept set by the rules both
+    /// kinds of program share, so the pack it calls a fit must be one
+    /// either kind can check. The tool that writes it links the JSON
+    /// writer; a program that checks it does not.
     pub fn put(&self, source: &mut MapSource) {
         source.insert_resource(WANTS, self.to_binary());
+        source.insert_resource(LEGACY_WANTS, self.to_json().into_bytes());
     }
 }
 
@@ -913,5 +960,126 @@ mod tests {
         let plain = MapSource::new().to_pack().unwrap();
         assert!(matches!(check(&shaken(), &plain), Err(Refused::Unsaid)));
         assert!(check(&every, &plain).is_ok());
+    }
+
+    #[test]
+    fn an_update_says_what_it_reaches_to_programs_built_before_the_binary_form_too() {
+        let mut source = MapSource::new();
+        let wants = wanting(&[("QtQuick.Shapes", &["Shape"])]);
+        wants.put(&mut source);
+        // What a program built before the binary form reads, and checks
+        // by the same rules `ljos update --for` does.
+        let legacy = source
+            .resource(LEGACY_WANTS)
+            .expect("the JSON form beside it");
+        let read: Wants = serde_json::from_slice(legacy).unwrap();
+        assert_eq!(read, wants);
+        // A program of this version reads the binary form, never the JSON.
+        assert_eq!(Wants::of(&source).unwrap().unwrap(), wants);
+    }
+
+    #[test]
+    fn an_update_that_says_what_it_reaches_only_as_json_is_refused_by_every_program() {
+        // A pack an earlier release made: the JSON form and no binary one.
+        let wants = wanting(&[("QtQuick.Shapes", &["Shape"])]);
+        let mut source = MapSource::new();
+        source.insert_resource(LEGACY_WANTS, wants.to_json().into_bytes());
+        let pack = source.to_pack().unwrap();
+        // A program that did not shake and was built without the module
+        // the update names: read as saying nothing, it would take it.
+        let unshaken = Installed {
+            modules: set(&["QtQuick"]),
+            ..Installed::default()
+        };
+        assert!(!unshaken.is_shaken());
+        for program in [unshaken, shaken()] {
+            let refused = check(&program, &pack).unwrap_err();
+            assert!(
+                matches!(refused, Refused::Wants(ReadError::Legacy)),
+                "{refused}"
+            );
+            assert!(
+                refused
+                    .to_string()
+                    .contains("make it again with `ljos update`"),
+                "{refused}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_kept_json_is_told_from_a_binary_by_how_it_begins_not_by_the_mark_inside_it() {
+        // A kept set that names a file called after the binary form's mark.
+        let installed = Installed {
+            keep: vec!["assets/LJOSKEPT.png".to_owned()],
+            ..shaken()
+        };
+        let json = installed.to_json();
+        assert!(json.contains("LJOSKEPT"));
+        assert_eq!(Installed::read(json.as_bytes()).unwrap(), installed);
+        // With a byte-order mark and blank lines before it, as an editor
+        // may save it.
+        let saved = format!("\u{feff}\n  {json}");
+        assert_eq!(Installed::read(saved.as_bytes()).unwrap(), installed);
+        // A kept.json that does not read says why as JSON, not as a
+        // damaged binary form.
+        let broken = Installed::read(b"{\"keep\": [\"LJOSKEPT\"").unwrap_err();
+        assert!(matches!(broken, ReadError::Json(_)), "{broken}");
+        // A file of the binary form, and a program's bytes carrying it.
+        let form = installed.to_binary();
+        assert_eq!(Installed::read(&form).unwrap(), installed);
+        let program = [b"\x7fELF...".as_slice(), &form, b"\0more code"].concat();
+        assert_eq!(Installed::read(&program).unwrap(), installed);
+        // Neither: no kept set.
+        let none = Installed::read(b"\x7fELF no mark here").unwrap_err();
+        assert!(matches!(none, ReadError::Unmarked), "{none}");
+    }
+
+    /// An update's record whose table holds one long name and `modules`
+    /// short ones, each of those a module whose one type is the long
+    /// name: each module's field spells it out again from four bytes.
+    fn spelling_out(long: usize, modules: u32) -> Vec<u8> {
+        let mut body = (modules + 2).to_le_bytes().to_vec();
+        let mut name = |bytes: &[u8]| {
+            body.extend_from_slice(&(bytes.len() as u32).to_le_bytes());
+            body.extend_from_slice(bytes);
+        };
+        name(&vec![b'T'; long]);
+        name(b"0.1.0");
+        for module in 0..modules {
+            name(format!("m{module}").as_bytes());
+        }
+        for n in [FORMAT, IR, PACK, 1] {
+            body.extend_from_slice(&n.to_le_bytes());
+        }
+        body.push(0);
+        body.extend_from_slice(&modules.to_le_bytes());
+        for module in 0..modules {
+            for n in [module + 2, 1, 0] {
+                body.extend_from_slice(&n.to_le_bytes());
+            }
+        }
+        body.extend_from_slice(&[0; 8]);
+        wants_form(&body)
+    }
+
+    #[test]
+    fn a_record_that_spells_out_far_more_than_it_holds_is_refused_before_it_is_allocated() {
+        // Four modules naming a 64 KiB type: four times what it holds,
+        // as a record Ljós writes never comes near, still reads.
+        let honest = Wants::from_binary(&spelling_out(64 * 1024, 4)).unwrap();
+        assert_eq!(honest.types.len(), 4);
+        // Four thousand of them would spell out a quarter of a GiB from
+        // 64 KiB: refused, as the reader counts before it copies.
+        let refused = Wants::from_binary(&spelling_out(64 * 1024, 4096)).unwrap_err();
+        assert_eq!(
+            damaged_why(refused),
+            "its fields spell out names far longer than the record itself"
+        );
+        // An update's pack carrying one is refused, not run out of memory.
+        let mut source = MapSource::new();
+        source.insert_resource(WANTS, spelling_out(64 * 1024, 4096));
+        let refused = check(&shaken(), &source.to_pack().unwrap()).unwrap_err();
+        assert!(matches!(refused, Refused::Wants(_)), "{refused}");
     }
 }
