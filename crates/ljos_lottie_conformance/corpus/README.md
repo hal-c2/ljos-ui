@@ -19,7 +19,7 @@ the file's own frame number.
 | `known.txt` | The baseline: one line per file known to be drawn wrong, its path, then why: its cause first (one word: `text`, `effects`, `modifiers`, `paths`, `expressions`, `mattes`, the lane that owns it, or `schema` and `no-reference`), then what is wrong. Each source directory keeps its own, naming files from that directory, grouped under a `# <cause>` line per cause, so work on one source or one cause never touches another's lines; the one at the top names the files of `lottiefiles/` and `avatars/`. `--update` writes each line to the list it was read from, a new one to its own directory's, and keeps the reasons already written. |
 | `schema.txt` | What the [Lottie 1.0.1 JSON schema](https://lottie.github.io/lottie-spec/1.0.1/) says of each file (`scripts/lottie_schema.py`); `--schema` writes it. A file the schema finds invalid fails even when it is drawn right; its known line says `schema:`, and when it is then drawn wrong too it is a new failure. |
 | `tolerances.txt` | A file's own limits where the defaults are wrong for it: the least share of matching content pixels (default 0.9), then, if given, the most differing pixels that may touch (default 3), with a `#` line above saying why. Like `known.txt`, a source directory may keep its own. |
-| `references.txt` | In a source directory: the files whose pictures are ThorVG's, not lottie-web's, and why lottie-web cannot draw them. |
+| `references.txt` | In a source directory: the files whose pictures are ThorVG's, not lottie-web's, and why lottie-web cannot draw them right. |
 
 ## Where the pictures come from
 
@@ -33,9 +33,10 @@ draws: a file that asks for a web font is drawn with the font fontconfig picks f
 machine's. An image is found beside the file (`u` + `p`), or by name in the `i/` or `images/`
 of the dotLottie archive the file sits in; an image on the web, or not on disk, draws
 nothing (`lottie-spec/valid/local-image.json` names one it does not carry). Where
-lottie-web cannot draw a file, ThorVG draws it (dotlottie-rs 0.1.61, `../oracle/`), and the
-directory's `references.txt` says why. Each file is drawn at the frame after its first (its
-first, if it has one frame), its middle frame and its last, 256 pixels on its longer side.
+lottie-web cannot draw a file, or draws it against the format, ThorVG draws it (dotlottie-rs
+0.1.61, `../oracle/`), and the directory's `references.txt` says why. Each file is drawn at
+the frame after its first (its first, if it has one frame), its middle frame and its last,
+256 pixels on its longer side.
 `mise run lottie:conformance --references` draws the pictures a file lacks the same way.
 Nothing is fetched when the gate runs.
 
