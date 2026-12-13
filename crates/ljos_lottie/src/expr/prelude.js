@@ -13,7 +13,12 @@ var __fr = 30;
 var __now = [];
 var __byId = [];
 var __compsByName = {};
+// The random numbers of the expression that runs: `__next` steps
+// `__seed`; `__seedId` is its property, and `__seedOffset` what its
+// `seedRandom` last set, which shifts `wiggle` too.
 var __seed = 1;
+var __seedId = 0;
+var __seedOffset = 0;
 
 function __time() {
   return __now.length ? __now[__now.length - 1] : 0;
@@ -268,8 +273,10 @@ function __run(p, t) {
   var fn = __fn(p);
   p.busy = true;
   __now.push(t);
-  var seed = __seed;
-  __seed = __hashSeed(p.id, t);
+  var seed = __seed, seedId = __seedId, seedOffset = __seedOffset;
+  __seedId = p.id;
+  __seedOffset = 0;
+  __seed = __hashSeed(p.id, 0, t);
   try {
     var ctx = Object.create(__scope(p));
     ctx.time = t;
@@ -282,6 +289,8 @@ function __run(p, t) {
     return __result(p, fn(ctx, p.src), t);
   } finally {
     __seed = seed;
+    __seedId = seedId;
+    __seedOffset = seedOffset;
     __now.pop();
     p.busy = false;
   }
@@ -486,7 +495,7 @@ Prop.prototype.wiggle = function (freq, amp, octaves, ampMult, t) {
   for (var d = 0; d < list.length; d++) {
     var s = 0, a = 1, f = freq;
     for (var o = 0; o < octaves; o++) {
-      s += a * __noise1((this.id | 0) * 7 + d * 131 + o * 17, t * f);
+      s += a * __noise1((this.id | 0) * 7 + d * 131 + o * 17 + __seedOffset * 1013, t * f);
       a *= ampMult;
       f *= 2;
     }
@@ -1091,6 +1100,13 @@ function __isNum(x) {
   return typeof x === "number" || typeof x === "boolean";
 }
 
+// Component `k` of a list, 0 where it has none: After Effects pads the
+// shorter of two vectors with zeros.
+function __c(list, k) {
+  var x = __u(list[k]);
+  return __isNum(x) ? +x : 0;
+}
+
 function sum(a, b) {
   a = __u(a);
   b = __u(b);
@@ -1211,7 +1227,7 @@ function clamp(v, lo, hi) {
   if (!Array.isArray(v)) return one(v, lo, hi);
   var out = [];
   for (var k = 0; k < v.length; k++) {
-    out.push(one(__u(v[k]), Array.isArray(lo) ? lo[k] : lo, Array.isArray(hi) ? hi[k] : hi));
+    out.push(one(__c(v, k), Array.isArray(lo) ? __c(lo, k) : lo, Array.isArray(hi) ? __c(hi, k) : hi));
   }
   return out;
 }
@@ -1221,7 +1237,7 @@ function length(a, b) {
   if (b !== undefined) a = sub(a, b);
   if (!Array.isArray(a)) return Math.abs(a);
   var s = 0;
-  for (var k = 0; k < a.length; k++) s += a[k] * a[k];
+  for (var k = 0; k < a.length; k++) s += __c(a, k) * __c(a, k);
   return Math.sqrt(s);
 }
 
@@ -1234,14 +1250,16 @@ function dot(a, b) {
   a = __u(a);
   b = __u(b);
   var s = 0;
-  for (var k = 0; k < Math.min(a.length, b.length); k++) s += a[k] * b[k];
+  for (var k = 0; k < Math.max(a.length, b.length); k++) s += __c(a, k) * __c(b, k);
   return s;
 }
 
 function cross(a, b) {
   a = __u(a);
   b = __u(b);
-  return [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+  var a0 = __c(a, 0), a1 = __c(a, 1), a2 = __c(a, 2);
+  var b0 = __c(b, 0), b1 = __c(b, 1), b2 = __c(b, 2);
+  return [a1 * b2 - a2 * b1, a2 * b0 - a0 * b2, a0 * b1 - a1 * b0];
 }
 
 function radiansToDegrees(r) {
@@ -1320,9 +1338,23 @@ function framesToTime(f, fps) {
   return +__u(f) / fps;
 }
 
-function __hashSeed(id, t) {
-  var h = Math.sin((id + 1) * 12.9898 + t * 78.233) * 43758.5453;
-  return Math.floor((h - Math.floor(h)) * 4294967296) >>> 0 || 1;
+function __mix(h, x) {
+  h = Math.imul(h ^ (x | 0), 0x01000193);
+  h ^= h >>> 15;
+  h = Math.imul(h, 0x2c1b3c6d);
+  h ^= h >>> 12;
+  return h >>> 0;
+}
+
+// The seed of property `id`'s random numbers: its `seedRandom` offset
+// and, unless they are timeless (`t` null), the time.
+function __hashSeed(id, offset, t) {
+  var h = __mix(__mix(0x811c9dc5, id), offset);
+  if (t !== null) {
+    var us = Math.round(t * 1e6);
+    h = __mix(__mix(h, us % 4294967296), Math.floor(us / 4294967296));
+  }
+  return h || 1;
 }
 
 function __next() {
@@ -1334,8 +1366,11 @@ function __next() {
   return ((z ^ (z >>> 14)) >>> 0) / 4294967296;
 }
 
-function seedRandom(n) {
-  __seed = (Math.floor(+__u(n) || 0) * 2654435761) >>> 0 || 1;
+// As in After Effects, the offset changes the numbers and they still
+// change with time, unless `timeless` holds them for the whole layer.
+function seedRandom(offset, timeless) {
+  __seedOffset = Math.floor(+__u(offset) || 0);
+  __seed = __hashSeed(__seedId, __seedOffset, __u(timeless) ? null : __time());
 }
 
 function random(a, b) {
@@ -1349,7 +1384,7 @@ function random(a, b) {
   if (Array.isArray(a) || Array.isArray(b)) {
     var n = Math.max(Array.isArray(a) ? a.length : 1, Array.isArray(b) ? b.length : 1), out = [];
     for (var k = 0; k < n; k++) {
-      var lo = Array.isArray(a) ? a[k] : a, hi = Array.isArray(b) ? b[k] : b;
+      var lo = Array.isArray(a) ? __c(a, k) : a, hi = Array.isArray(b) ? __c(b, k) : b;
       out.push(lo + __next() * (hi - lo));
     }
     return out;
@@ -1368,7 +1403,15 @@ function gaussRandom(a, b) {
   b = __u(b);
   if (a === undefined) return g();
   if (b === undefined) return Array.isArray(a) ? a.map(function (x) { return g() * x; }) : g() * a;
-  return Array.isArray(a) ? a.map(function (x, k) { return x + g() * (b[k] - x); }) : a + g() * (b - a);
+  if (Array.isArray(a) || Array.isArray(b)) {
+    var n = Math.max(Array.isArray(a) ? a.length : 1, Array.isArray(b) ? b.length : 1), out = [];
+    for (var k = 0; k < n; k++) {
+      var lo = Array.isArray(a) ? __c(a, k) : a, hi = Array.isArray(b) ? __c(b, k) : b;
+      out.push(lo + g() * (hi - lo));
+    }
+    return out;
+  }
+  return a + g() * (b - a);
 }
 
 function __noise1(seed, x) {
@@ -1381,15 +1424,17 @@ function __noise1(seed, x) {
   return a + (b - a) * u;
 }
 
+// A function of its argument alone: as in After Effects, `seedRandom`
+// does not change it.
 function noise(v) {
   v = __u(v);
-  var x = Array.isArray(v) ? v[0] + 0.37 * (v[1] || 0) + 0.11 * (v[2] || 0) : v;
+  var x = Array.isArray(v) ? __c(v, 0) + 0.37 * __c(v, 1) + 0.11 * __c(v, 2) : +v || 0;
   return __noise1(0, x);
 }
 
 function hslToRgb(hsla) {
   hsla = __u(hsla);
-  var h = hsla[0], s = hsla[1], l = hsla[2];
+  var h = __c(hsla, 0), s = __c(hsla, 1), l = __c(hsla, 2);
   var hue = function (p, q, t) {
     if (t < 0) t += 1;
     if (t > 1) t -= 1;
@@ -1407,12 +1452,12 @@ function hslToRgb(hsla) {
     g = hue(p, q, h);
     b = hue(p, q, h - 1 / 3);
   }
-  return [r, g, b, hsla.length > 3 ? hsla[3] : 1];
+  return [r, g, b, hsla.length > 3 ? __c(hsla, 3) : 1];
 }
 
 function rgbToHsl(rgba) {
   rgba = __u(rgba);
-  var r = rgba[0], g = rgba[1], b = rgba[2];
+  var r = __c(rgba, 0), g = __c(rgba, 1), b = __c(rgba, 2);
   var max = Math.max(r, g, b), min = Math.min(r, g, b), h, s, l = (max + min) / 2;
   if (max === min) {
     h = s = 0;
@@ -1424,7 +1469,7 @@ function rgbToHsl(rgba) {
     else h = (r - g) / d + 4;
     h /= 6;
   }
-  return [h, s, l, rgba.length > 3 ? rgba[3] : 1];
+  return [h, s, l, rgba.length > 3 ? __c(rgba, 3) : 1];
 }
 
 // Holding time to a lower frame rate needs the expression's own time,
