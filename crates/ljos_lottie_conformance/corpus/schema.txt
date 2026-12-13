@@ -1,3 +1,4 @@
+avatars/hal-c2-cat-playing.json valid
 avatars/hal-c2-dance.json valid
 avatars/hal-c2-genie.json valid
 dotlottie/audio_formats/a/audio_formats.json invalid /assets/4: 'layers' is a required property
@@ -208,6 +209,7 @@ lottiefiles/transform/position-split.json valid
 lottiefiles/transform/position.json valid
 lottiefiles/transform/rotate.json valid
 lottiefiles/transform/scale.json valid
+reductions/eyelid-matte.json valid
 skottie/skottie-3d-2planes.json valid
 skottie/skottie-3d-3planes.json valid
 skottie/skottie-3d-parenting-camera.json valid
