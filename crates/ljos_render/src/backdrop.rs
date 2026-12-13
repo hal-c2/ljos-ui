@@ -660,6 +660,113 @@ pub fn blur_plan(sigma_px: f32) -> BlurPlan {
     }
 }
 
+/// The passes a material's frost takes at `scale` device pixels to the
+/// logical pixel: its blur, and the wider gaussian of its tail when it has
+/// one ([`Material::tail`]), which a painter draws into a picture of its
+/// own.
+pub fn frost_plans(material: &Material, scale: f32) -> (BlurPlan, Option<BlurPlan>) {
+    let plan = blur_plan(material.blur.max(0.0) * scale);
+    let tail = blur_plan(material.blur.max(0.0) * material.blur_tail_scale * scale);
+    let tail = (material.tail() > 0.0 && tail.levels > 0).then_some(tail);
+    (plan, tail)
+}
+
+/// The passes a [`BlurPlan`] runs: a halving and a doubling for each level.
+pub fn blur_passes(plan: BlurPlan) -> u32 {
+    plan.levels * 2
+}
+
+/// What the backdrops of one picture of a window cost a painter that keeps
+/// each one's blurred picture while what it depends on is the same: the
+/// op, its place on the screen and what lies beneath it. The GPU painters
+/// do (`BackdropPaint` in [`crate::b0`]); a CPU raster blurs anew each
+/// time it draws one.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct BackdropFrame {
+    /// Backdrops shown that read what lies beneath them.
+    pub shown: u32,
+    /// Of those, the ones whose picture is taken and blurred again.
+    pub redrawn: u32,
+    /// The dual-filter passes those ran ([`blur_passes`]), their tails'
+    /// included.
+    pub blur_passes: u32,
+}
+
+impl std::ops::AddAssign for BackdropFrame {
+    fn add_assign(&mut self, other: Self) {
+        self.shown += other.shown;
+        self.redrawn += other.redrawn;
+        self.blur_passes += other.blur_passes;
+    }
+}
+
+/// Counts [`BackdropFrame`]s picture by picture, remembering what each
+/// backdrop's kept picture depends on. Platform-independent: it reads only
+/// the composed pictures, as the painters' caches do.
+#[derive(Debug, Default)]
+pub struct BackdropTally {
+    kept: rustc_hash::FxHashMap<(crate::NodeId, usize), KeptPicture>,
+}
+
+#[derive(Debug)]
+struct KeptPicture {
+    op: Arc<BackdropOp>,
+    world: Affine,
+    ppp: f32,
+    beneath: u64,
+}
+
+impl KeptPicture {
+    fn holds_for(&self, op: &Arc<BackdropOp>, world: Affine, ppp: f32, beneath: u64) -> bool {
+        (Arc::ptr_eq(&self.op, op) || *self.op == **op)
+            && self.world == world
+            && self.ppp == ppp
+            && self.beneath == beneath
+    }
+}
+
+impl BackdropTally {
+    /// What drawing `snap` at `ppp` device pixels to the logical pixel
+    /// costs, after the pictures counted before it. A backdrop no longer
+    /// shown lets its picture go, as the painters do.
+    pub fn frame(&mut self, snap: &FrameSnapshot, ppp: f32) -> BackdropFrame {
+        let mut out = BackdropFrame::default();
+        let mut kept = std::mem::take(&mut self.kept);
+        for (index, item) in snap.items.iter().enumerate() {
+            let Some(list) = &item.list else { continue };
+            let backdrops = list.ops().iter().filter_map(|d| match d {
+                DrawOp::Backdrop { op, .. } if op.material.samples() => Some(op),
+                _ => None,
+            });
+            for (nth, op) in backdrops.enumerate() {
+                out.shown += 1;
+                let region = bbox_of(item.world, op.sample_region());
+                let beneath = beneath_fingerprint(snap, index, region, Rgba::TRANSPARENT);
+                let key = (item.node, nth);
+                let held = kept
+                    .remove(&key)
+                    .filter(|k| k.holds_for(op, item.world, ppp, beneath));
+                if held.is_none() {
+                    out.redrawn += 1;
+                    let scale = item.world.determinant().abs().sqrt() as f32 * ppp;
+                    let (plan, tail) = frost_plans(&op.material, scale);
+                    out.blur_passes += blur_passes(plan) + tail.map_or(0, blur_passes);
+                }
+                self.kept.insert(
+                    key,
+                    held.unwrap_or_else(|| KeptPicture {
+                        op: Arc::clone(op),
+                        world: item.world,
+                        ppp,
+                        beneath,
+                    }),
+                );
+            }
+        }
+        out
+    }
+}
+
 // ---------------------------------------------------------------------------
 // The uniforms of shaders/backdrop_glass.wgsl.
 
@@ -2711,5 +2818,122 @@ mod tests {
         let out = glass_cpu(&op, &place, &beneath, (0, 0, 4, 4));
         let i = (4 + 1) * 4;
         assert_eq!(&out[i..i + 4], &[0x33, 0x66, 0xcc, 0xff]);
+    }
+}
+
+#[cfg(test)]
+mod tally_tests {
+    use super::*;
+    use crate::display_list::DisplayListBuilder;
+    use crate::tree::RenderTree;
+
+    fn list(fill: Rgba) -> Arc<crate::DisplayList> {
+        let mut b = DisplayListBuilder::new();
+        b.fill_rect(Rect::new(0.0, 0.0, 20.0, 20.0), fill);
+        b.finish_arc()
+    }
+
+    fn glass(blur: f32) -> Arc<crate::DisplayList> {
+        let shape = BackdropShape::rounded(Rect::new(0.0, 0.0, 60.0, 60.0), 10.0);
+        let op = BackdropOp::single(
+            shape,
+            Material {
+                blur,
+                blur_tail: 0.0,
+                ..Material::default()
+            },
+        );
+        let mut b = DisplayListBuilder::new();
+        b.backdrop(Rect::new(0.0, 0.0, 60.0, 60.0), Arc::new(op));
+        b.finish_arc()
+    }
+
+    /// The glass's picture is taken and blurred once; a picture in which
+    /// only something away from it changed costs it no blur pass, and one
+    /// that changes what lies beneath it blurs it again (#1290).
+    #[test]
+    fn a_kept_picture_costs_no_blur_until_what_lies_beneath_changes() {
+        let mut tree = RenderTree::new();
+        let root = tree.root();
+        let under = tree.add_child(root);
+        tree.set_size(under, kurbo_size(200.0, 200.0));
+        tree.set_content(under, Some(list(Rgba::BLACK)));
+        let corner = tree.add_child(root);
+        tree.set_pos(corner, 180.0, 180.0);
+        tree.set_content(corner, Some(list(Rgba::WHITE)));
+        let pane = tree.add_child(root);
+        tree.set_pos(pane, 20.0, 20.0);
+        tree.set_content(pane, Some(glass(10.0)));
+        let viewport = Rect::new(0.0, 0.0, 200.0, 200.0);
+        let mut tally = BackdropTally::default();
+
+        let first = tally.frame(&tree.compose(viewport, 1), 1.0);
+        let plan = frost_plans(&glass_material(10.0), 1.0).0;
+        assert!(plan.levels > 0);
+        assert_eq!(
+            first,
+            BackdropFrame {
+                shown: 1,
+                redrawn: 1,
+                blur_passes: blur_passes(plan),
+            }
+        );
+
+        tree.set_content(corner, Some(list(Rgba::from_straight(1.0, 0.0, 0.0, 1.0))));
+        let away = tally.frame(&tree.compose(viewport, 2), 1.0);
+        assert_eq!(
+            away,
+            BackdropFrame {
+                shown: 1,
+                redrawn: 0,
+                blur_passes: 0,
+            }
+        );
+
+        tree.set_content(under, Some(list(Rgba::WHITE)));
+        let beneath = tally.frame(&tree.compose(viewport, 3), 1.0);
+        assert_eq!(beneath.redrawn, 1);
+        assert_eq!(beneath.blur_passes, blur_passes(plan));
+
+        // At twice the pixels the blur reaches twice as far.
+        let sharp = tally.frame(&tree.compose(viewport, 3), 2.0);
+        let at_two = frost_plans(&glass_material(10.0), 2.0).0;
+        assert_eq!(sharp.blur_passes, blur_passes(at_two));
+
+        tree.set_content(pane, None);
+        assert_eq!(
+            tally.frame(&tree.compose(viewport, 4), 2.0),
+            BackdropFrame::default()
+        );
+    }
+
+    #[test]
+    fn a_tail_adds_the_passes_of_its_wider_gaussian() {
+        let m = Material {
+            blur: 10.0,
+            blur_tail: 0.5,
+            blur_tail_scale: 2.5,
+            ..Material::default()
+        };
+        let (plan, tail) = frost_plans(&m, 1.0);
+        let tail = tail.expect("a tail");
+        assert!(tail.levels > plan.levels);
+        let none = Material {
+            blur_tail: 0.0,
+            ..m
+        };
+        assert_eq!(frost_plans(&none, 1.0).1, None);
+    }
+
+    fn glass_material(blur: f32) -> Material {
+        Material {
+            blur,
+            blur_tail: 0.0,
+            ..Material::default()
+        }
+    }
+
+    fn kurbo_size(w: f64, h: f64) -> vello_cpu::kurbo::Size {
+        vello_cpu::kurbo::Size::new(w, h)
     }
 }

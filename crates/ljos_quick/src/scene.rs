@@ -1527,6 +1527,8 @@ pub struct QuickScene {
     scale_factor: f32,
     frame: u64,
     snapshot: Option<Arc<FrameSnapshot>>,
+    /// What the backdrops of each new picture cost, while someone counts.
+    backdrop_tally: Option<(ljos_render::BackdropTally, Vec<ljos_render::BackdropFrame>)>,
     /// The root `snapshot` was composed with: a picture of a root the
     /// scene has since replaced finds none of the new one's items.
     pictured: Option<ObjectId>,
@@ -1653,6 +1655,7 @@ impl QuickScene {
             layer: None,
             viewport: kurbo::Rect::from_origin_size((0.0, 0.0), viewport),
             scale_factor: 1.0,
+            backdrop_tally: None,
             frame: 0,
             snapshot: None,
             pictured: None,
@@ -2002,6 +2005,31 @@ impl QuickScene {
         self.snapshot.as_ref()
     }
 
+    /// Starts counting what the backdrops of each new picture of the
+    /// window cost a painter that keeps their blurred pictures (see
+    /// [`ljos_render::BackdropTally`]), or stops when `on` is false. Off
+    /// by default: the count reads every op of each picture.
+    pub fn count_backdrops(&mut self, on: bool) {
+        self.backdrop_tally = on.then(|| {
+            let mut tally = ljos_render::BackdropTally::default();
+            // What is shown already is kept, as a painter keeps it: the
+            // count starts from the picture on the screen.
+            if let Some(snap) = &self.snapshot {
+                tally.frame(snap, self.scale_factor);
+            }
+            (tally, Vec::new())
+        });
+    }
+
+    /// One [`ljos_render::BackdropFrame`] for each new picture since the
+    /// last call, or since counting started; empty while none is counted.
+    pub fn take_backdrop_frames(&mut self) -> Vec<ljos_render::BackdropFrame> {
+        self.backdrop_tally
+            .as_mut()
+            .map(|(_, frames)| std::mem::take(frames))
+            .unwrap_or_default()
+    }
+
     /// Whether `frame` has work to do.
     pub fn needs_frame(&self) -> bool {
         self.shared.borrow().dirty
@@ -2151,6 +2179,9 @@ impl QuickScene {
         if changed {
             let by_node = &self.by_node;
             crate::backdrop::measure(engine, &snap, |n| by_node.get(n).copied());
+            if let Some((tally, frames)) = &mut self.backdrop_tally {
+                frames.push(tally.frame(&snap, self.scale_factor));
+            }
         }
         // Last, so the tree describes the items as this frame left them.
         self.a11y.set_viewport(self.viewport);

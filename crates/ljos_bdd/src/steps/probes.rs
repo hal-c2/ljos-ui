@@ -65,6 +65,42 @@ fn ran_at_most_passes(w: &mut LjosWorld, most: u64) -> StepResult {
     })
 }
 
+#[when("what the window's glass costs is counted")]
+fn backdrops_are_counted(w: &mut LjosWorld) -> StepResult {
+    w.each(|b| b.probes()?.count_backdrops())
+}
+
+#[then(
+    regex = r"^the glass's picture of what lies beneath was taken again at most (\d+) times? since that was counted$"
+)]
+fn backdrops_taken_at_most(w: &mut LjosWorld, most: u32) -> StepResult {
+    w.each(|b| {
+        let counted = b.probes()?.backdrops_counted()?;
+        if counted.redrawn <= most {
+            Ok(())
+        } else {
+            Err(BackendError::Failed(format!(
+                "the glass's picture was taken again {} times, not at most {most} ({counted:?})",
+                counted.redrawn
+            )))
+        }
+    })
+}
+
+#[then(regex = r"^the glass was blurred again at least once since that was counted$")]
+fn backdrops_blurred_again(w: &mut LjosWorld) -> StepResult {
+    w.each(|b| {
+        let counted = b.probes()?.backdrops_counted()?;
+        if counted.redrawn > 0 && counted.blur_passes > 0 {
+            Ok(())
+        } else {
+            Err(BackendError::Failed(format!(
+                "the glass was not blurred again ({counted:?})"
+            )))
+        }
+    })
+}
+
 #[when("the times text is measured are counted")]
 fn text_measures_are_counted(w: &mut LjosWorld) -> StepResult {
     w.each(|b| b.probes()?.count_text_measures())

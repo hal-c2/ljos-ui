@@ -24,6 +24,7 @@ use std::sync::Arc;
 use ljos_drive::{Driver, Stage};
 use ljos_engine::{Engine, ObjectId};
 use ljos_quick::Item;
+pub use ljos_render::BackdropFrame;
 use ljos_render::{DisplayList, kurbo};
 use ljos_runtime::{Clock as _, Time};
 
@@ -57,10 +58,9 @@ impl TestWindow {
     /// Make it before the root is made, for the root's timers and
     /// animations to start on its clock.
     pub fn new(engine: &Engine, width: f64, height: f64) -> Self {
-        Self {
-            stage: Stage::new(engine, width, height),
-            serve: None,
-        }
+        let mut stage = Stage::new(engine, width, height);
+        stage.scene.count_backdrops(true);
+        Self { stage, serve: None }
     }
 
     /// Shows `root`, an item or a `Window`, and lets the scene come to
@@ -241,6 +241,30 @@ impl TestWindow {
     /// in a text), that item. `None` for an announcement.
     pub fn accessible_item(&self, node: NodeKey) -> Option<ObjectId> {
         self.stage.scene.accessible_item(node)
+    }
+
+    /// What the backdrops (`BackdropEffect`, glass, acrylic) of each new
+    /// picture of the window cost since the last call, one entry for each
+    /// picture, as a GPU painter that keeps a backdrop's blurred picture
+    /// while what lies beneath it is the same would draw them. A window
+    /// at rest makes no new picture, so it lists none: a test asserts that
+    /// idle time draws no backdrop, and that content changing away from
+    /// the glass blurs nothing again.
+    ///
+    /// ```
+    /// use ljos::prelude::*;
+    /// use ljos::testing::TestWindow;
+    ///
+    /// let engine = ljos::engine();
+    /// let mut window = TestWindow::new(&engine, 200.0, 200.0);
+    /// let root = engine.create_by_name("QtQuick", "Rectangle", None).unwrap();
+    /// window.show(root).unwrap();
+    /// window.backdrop_frames();
+    /// window.advance(1000).unwrap();
+    /// assert!(window.backdrop_frames().iter().all(|f| f.blur_passes == 0));
+    /// ```
+    pub fn backdrop_frames(&mut self) -> Vec<BackdropFrame> {
+        self.stage.scene.take_backdrop_frames()
     }
 
     /// What `item` painted in the last frame, in its own coordinates;

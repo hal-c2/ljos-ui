@@ -2355,6 +2355,20 @@ impl Probes for LjosBackend {
         Ok((ran, live.engine.aot_stats().runs))
     }
 
+    fn count_backdrops(&mut self) -> Result<()> {
+        self.live()?.scene.count_backdrops(true);
+        Ok(())
+    }
+
+    fn backdrops_counted(&mut self) -> Result<ljos_render::BackdropFrame> {
+        let live = self.live()?;
+        let mut sum = ljos_render::BackdropFrame::default();
+        for f in live.scene.take_backdrop_frames() {
+            sum += f;
+        }
+        Ok(sum)
+    }
+
     fn count_timer_wakes(&mut self) -> Result<()> {
         let live = self.live()?;
         live.wakes_counted = Some(live.wakes);

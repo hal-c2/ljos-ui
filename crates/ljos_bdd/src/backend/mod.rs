@@ -2064,6 +2064,25 @@ pub trait Probes: Backend {
         })
     }
 
+    /// Starts counting what the window's glass (each `BackdropEffect`)
+    /// costs: how often its picture of what lies beneath is taken and
+    /// blurred again, and the blur passes that takes. Qt has no such item.
+    fn count_backdrops(&mut self) -> Result<()> {
+        Err(BackendError::Unsupported {
+            backend: self.name(),
+            what: "counting what the window's glass costs",
+        })
+    }
+
+    /// The glass's pictures taken again, and the blur passes run, since
+    /// [`Probes::count_backdrops`].
+    fn backdrops_counted(&mut self) -> Result<ljos_render::BackdropFrame> {
+        Err(BackendError::Unsupported {
+            backend: self.name(),
+            what: "counting what the window's glass costs",
+        })
+    }
+
     /// Starts counting how many times Text items are laid out to say what
     /// they measure. The oracle does not say when it lays text out.
     fn count_text_measures(&mut self) -> Result<()> {
