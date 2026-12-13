@@ -108,8 +108,9 @@ pub(crate) fn apply(
             },
             EffectKind::HueSaturation => {
                 // Only the master controls, as Skottie draws it: a
-                // channel range of its own is left undrawn.
-                if num(c, 0, t, 1.0).round() != 1.0 {
+                // channel range of its own is left undrawn. Skottie
+                // truncates the channel, as Easy Levels does.
+                if num(c, 0, t, 1.0).trunc() != 1.0 {
                     continue;
                 }
                 ColorMap::HueSaturation {
@@ -1154,6 +1155,90 @@ mod tests {
             square.brush,
             Brush::Solid(Rgba::from_straight(1.0, 1.0, 1.0, 1.0))
         );
+    }
+
+    fn fixed(v: serde_json::Value) -> Prop {
+        crate::model::prop(&serde_json::json!({ "a": 0, "k": v }))
+    }
+
+    fn red_square() -> Vec<Op> {
+        vec![Op {
+            path: Arc::new(Rect::new(10.0, 10.0, 20.0, 20.0).to_path(TOLERANCE)),
+            style: ShapeStyle::Fill(FillRule::NonZero),
+            brush: Brush::Solid(Rgba::from_straight(1.0, 0.0, 0.0, 1.0)),
+        }]
+    }
+
+    fn applied(kind: EffectKind, controls: Vec<Prop>) -> Vec<Op> {
+        let mut ops = red_square();
+        let effect = Effect {
+            kind,
+            enabled: true,
+            controls,
+        };
+        let area = Rect::new(0.0, 0.0, 40.0, 40.0);
+        apply(&[effect], 0.0, Affine::IDENTITY, area, None, &mut ops);
+        ops
+    }
+
+    fn solid(ops: &[Op]) -> Rgba {
+        let [op] = ops else {
+            panic!("{} ops", ops.len());
+        };
+        let Brush::Solid(c) = op.brush else {
+            panic!("not a solid");
+        };
+        c
+    }
+
+    /// Hue/Saturation draws its master controls only, as Skottie does:
+    /// with a channel range of its own selected the layer is drawn as it
+    /// was. The channel is truncated, as Skottie reads it.
+    #[test]
+    fn hue_saturation_turns_only_with_the_master_channel() {
+        let hue_120 = |channel: f64| {
+            let controls = [channel, 0.0, 120.0, 0.0, 0.0]
+                .map(|v| fixed(serde_json::json!(v)))
+                .into();
+            solid(&applied(EffectKind::HueSaturation, controls))
+        };
+        let red = Rgba::from_straight(1.0, 0.0, 0.0, 1.0);
+        for master in [1.0, 1.5] {
+            let c = hue_120(master);
+            assert!(near([c.r, c.g, c.b], [0.0, 1.0, 0.0]), "{master}: {c:?}");
+        }
+        for range in [0.0, 2.0, 0.9, 7.0] {
+            assert_eq!(hue_120(range), red, "{range}");
+        }
+    }
+
+    /// Easy Levels' channel control: 1 red, green and blue together, 2
+    /// red, 3 green, 4 blue, 5 alpha, as Skottie maps it; any other is
+    /// left undrawn and the layer drawn as it was.
+    #[test]
+    fn easy_levels_maps_the_channel_its_control_names() {
+        // Input white at a half: 0.25 goes to 0.5 on the curve's channel.
+        let controls = |channel: f64| -> Vec<Prop> {
+            [channel, 0.0, 0.0, 0.5, 1.0, 0.0, 1.0, 1.0, 1.0]
+                .map(|v| fixed(serde_json::json!(v)))
+                .into()
+        };
+        // Curves of `ChannelLevels::at`: together, red, green, blue, alpha.
+        for (channel, curve) in [(1.0, 0), (2.0, 1), (3.0, 2), (4.0, 3), (5.0, 4)] {
+            let levels = easy_levels(&controls(channel), 0.0).expect("a channel");
+            for i in 0..5 {
+                let want = if i == curve { 0.5 } else { 0.25 };
+                assert_eq!(levels.at(i, 0.25), want, "channel {channel}, curve {i}");
+            }
+        }
+        for other in [0.0, 6.0, -1.0] {
+            assert!(easy_levels(&controls(other), 0.0).is_none(), "{other}");
+            let red = Rgba::from_straight(1.0, 0.0, 0.0, 1.0);
+            assert_eq!(
+                solid(&applied(EffectKind::EasyLevels, controls(other))),
+                red
+            );
+        }
     }
 
     #[test]
