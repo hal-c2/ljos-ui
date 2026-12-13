@@ -1432,6 +1432,88 @@ mod tests {
         }
     }
 
+    fn square(c: [f32; 3], groups: Vec<crate::render::BlendGroup>) -> Op {
+        Op {
+            path: Arc::new(Rect::new(0.0, 0.0, 8.0, 8.0).to_path(TOLERANCE)),
+            style: ShapeStyle::Fill(FillRule::NonZero),
+            brush: Brush::Solid(Rgba::from_straight(c[0], c[1], c[2], 1.0)),
+            groups,
+        }
+    }
+
+    fn group(mode: ljos::item::BlendMode, id: u32) -> crate::render::BlendGroup {
+        crate::render::BlendGroup { mode, id }
+    }
+
+    fn near(got: &[f32], want: Rgba) -> bool {
+        got.iter()
+            .zip([want.r, want.g, want.b, want.a])
+            .all(|(a, b)| (a - b).abs() <= 2.0 / 255.0)
+    }
+
+    /// A tint over a blend group maps what the group made with what lies
+    /// beneath it: red multiplied by green is black, and stays black. Op
+    /// by op it would be the product of two greys.
+    #[test]
+    fn a_tint_maps_a_blend_group_as_mixed() {
+        use serde_json::json;
+        let fixed = |v: serde_json::Value| crate::model::prop(&json!({ "a": 0, "k": v }));
+        let tint = Effect {
+            kind: EffectKind::Tint,
+            enabled: true,
+            controls: vec![
+                fixed(json!([0, 0, 0, 1])),
+                fixed(json!([1, 1, 1, 1])),
+                fixed(json!(100)),
+            ],
+        };
+        let multiply = group(ljos::item::BlendMode::Multiply, 1);
+        let mut ops = vec![
+            square([1.0, 0.0, 0.0], Vec::new()),
+            square([0.0, 1.0, 0.0], vec![multiply]),
+        ];
+        let area = Rect::new(0.0, 0.0, 8.0, 8.0);
+        apply(&[tint], 0.0, Affine::IDENTITY, area, None, &mut ops);
+        let [op] = ops.as_slice() else {
+            panic!("drawn into one picture, not {} ops", ops.len())
+        };
+        let Brush::Image(brush) = &op.brush else {
+            panic!("a picture")
+        };
+        let at = (4 * brush.image.width() as usize + 4) * 4;
+        let data = brush.image.data().to_vec();
+        let px: Vec<f32> = data[at..at + 4]
+            .iter()
+            .map(|&c| f32::from(c) / 255.0)
+            .collect();
+        assert!(near(&px, Rgba::from_straight(0.0, 0.0, 0.0, 1.0)), "{px:?}");
+    }
+
+    /// Groups nest: the inner one mixes with the outer one's own drawing
+    /// only, and the outer one's result with what lies beneath.
+    #[test]
+    fn nested_blend_groups_mix_inside_out() {
+        use ljos::item::BlendMode;
+        let (c0, c1, c2) = ([0.5, 0.25, 0.75], [0.9, 0.1, 0.3], [0.2, 0.8, 0.6]);
+        let screen = group(BlendMode::Screen, 1);
+        let difference = group(BlendMode::Difference, 2);
+        let ops = vec![
+            square(c0, Vec::new()),
+            square(c1, vec![screen]),
+            square(c2, vec![screen, difference]),
+        ];
+        let px = draw(&ops, Rect::new(0.0, 0.0, 8.0, 8.0), Vec2::ZERO).expect("drawn");
+        let solid = |c: [f32; 3]| Rgba::from_straight(c[0], c[1], c[2], 1.0);
+        let inner = BlendMode::Difference.composite(solid(c1), solid(c2));
+        let want = BlendMode::Screen.composite(solid(c0), inner);
+        let at = (4 * px.w + 4) * 4;
+        assert!(
+            near(&px.channels[at..at + 4], want),
+            "{:?} vs {want:?}",
+            &px.channels[at..at + 4]
+        );
+    }
+
     #[test]
     fn tritone_meets_its_three_colours() {
         let map = ColorMap::Tritone {
