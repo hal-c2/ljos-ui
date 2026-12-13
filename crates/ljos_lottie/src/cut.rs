@@ -185,7 +185,10 @@ impl Cutter {
     /// shapes above it let through as they are and `P'` as they are
     /// drawn. A shape wholly hidden by opaque shapes drawn whole keeps the
     /// amount it had beside them, so the edges of what hides it leave no
-    /// seam. A single shape is drawn at `m`; so is every shape where `m`
+    /// seam; one nearly so (the stack at 98 %, say) is drawn at `m`, as it
+    /// is, where that is off by less than the seam a cut would leave along
+    /// those edges, two pieces meeting inside a pixel showing less of it
+    /// than either. A single shape is drawn at `m`; so is every shape where `m`
     /// is `0` or `1`.
     pub(crate) fn cut_stack(
         &self,
@@ -330,7 +333,17 @@ impl Cutter {
                         levels.clear();
                         for (at, (&m, &d)) in values.iter().zip(&drawn).enumerate() {
                             levels.push(if d > 1e-6 {
-                                level(m * as_is / d)
+                                let exact = m * as_is / d;
+                                // Cut down to `exact` under what hides it,
+                                // the shape leaves a seam along those
+                                // shapes' edges up to `m (m - exact) / 4`
+                                // deep; drawn at `m`, it shows through by
+                                // `m (d - as_is)`. The lesser error wins.
+                                if 4.0 * (d - as_is) <= m - exact {
+                                    level(m)
+                                } else {
+                                    level(exact)
+                                }
                             } else {
                                 open[k].map_or(level(m), |(_, _, l)| ramps.at(l, ramp, at))
                             });
@@ -674,6 +687,31 @@ mod tests {
         let pieces = stack(&[(&lower, 1.0), (&upper, 0.5)], 0.5);
         let amounts: Vec<f64> = pieces[0].iter().map(|(a, _)| *a).collect();
         assert_eq!(amounts, [85.0 / 255.0, 128.0 / 255.0]);
+    }
+
+    #[test]
+    fn a_nearly_opaque_stack_keeps_what_is_under_its_top_whole() {
+        // At 98 % the lower square cut away under the upper one would
+        // leave a seam along the upper one's edge up to 0.98² / 4 deep,
+        // where drawn whole it shows through by only 0.98 · 0.02: it is
+        // kept whole, one piece at 0.98.
+        let lower = outline(Rect::new(0.0, 0.0, 10.0, 10.0));
+        let upper = outline(Rect::new(0.0, 0.0, 5.0, 10.0));
+        let pieces = stack(&[(&lower, 1.0), (&upper, 1.0)], 0.98);
+        assert_eq!(pieces[0].len(), 1);
+        assert_eq!(pieces[0][0].0, 250.0 / 255.0);
+        assert!(
+            (area(&pieces[0]) - 100.0).abs() < 1e-9,
+            "{}",
+            area(&pieces[0])
+        );
+        // At 80 % either way is off by 0.16 at worst; the cut is kept.
+        let pieces = stack(&[(&lower, 1.0), (&upper, 1.0)], 0.79);
+        assert!(
+            (area(&pieces[0]) - 50.0).abs() < 1e-9,
+            "{}",
+            area(&pieces[0])
+        );
     }
 
     #[test]
