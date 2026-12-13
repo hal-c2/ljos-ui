@@ -262,7 +262,6 @@ impl Engine {
             )));
         }
         let stood = self.check_imports(&url, &ir)?;
-        let tell = self.note_stood_in(&url, stood, true);
         let file = Rc::new(LoadedFile::new(
             key,
             url,
@@ -271,6 +270,9 @@ impl Engine {
         ));
         #[cfg(not(feature = "js"))]
         self.refuse_scripts(&file)?;
+        // As for a source's file: what stands in goes on record only for a
+        // file that loads.
+        let tell = self.note_stood_in(&file.url, stood, true);
         self.inner
             .loader
             .borrow_mut()
