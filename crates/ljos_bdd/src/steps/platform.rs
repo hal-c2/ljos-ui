@@ -563,6 +563,19 @@ fn system_asks_no_permission(w: &mut LjosWorld) -> StepResult {
     })
 }
 
+// Another system than the runner's: what it is named and what its title
+// bar covers.
+
+#[given(regex = r#"^the application runs on "([^"]+)"$"#)]
+fn platform_os(w: &mut LjosWorld, os: String) -> StepResult {
+    w.each(|b| b.platform()?.platform_os(&os))
+}
+
+#[given(regex = r"^a title bar covers the top (\d+(?:\.\d+)?) pixels of the window$")]
+fn title_bar_over_window(w: &mut LjosWorld, height: f64) -> StepResult {
+    w.each(|b| b.platform()?.title_bar_over_window(height))
+}
+
 // The system's menu bar (macOS's): what the application shows there and
 // what the user chooses in it.
 

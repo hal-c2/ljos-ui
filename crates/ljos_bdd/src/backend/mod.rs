@@ -1508,6 +1508,18 @@ pub trait Platform: Backend {
         Err(BackendError::NotImplemented("a position the system is at"))
     }
 
+    /// The application runs on the system Qt names `os` (`osx`,
+    /// `windows`). Said before the QML.
+    fn platform_os(&mut self, _os: &str) -> Result<()> {
+        Err(BackendError::NotImplemented("another system"))
+    }
+
+    /// A title bar drawn over the window covers its top `height` logical
+    /// pixels. Said before the QML.
+    fn title_bar_over_window(&mut self, _height: f64) -> Result<()> {
+        Err(BackendError::NotImplemented("a title bar over the window"))
+    }
+
     /// The system has a menu bar of its own, as macOS has. Said before the
     /// QML.
     fn system_menu_bar(&mut self) -> Result<()> {

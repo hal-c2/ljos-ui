@@ -49,6 +49,16 @@ fn qt_platform_names_the_system_and_the_window_system() {
 }
 
 #[test]
+fn a_test_shows_the_application_as_another_system_sees_it() {
+    let dir = tempfile::tempdir().expect("temp dir");
+    let e = engine(dir.path());
+    let other = if crate::os() == "osx" { "linux" } else { "osx" };
+    Platform::of(&e).set_os(other);
+    let os = e.eval_js("Qt.platform.os").expect("evaluated");
+    assert_eq!(os.to_js_string().as_str(), other);
+}
+
+#[test]
 fn a_stored_value_is_in_the_file_and_read_by_the_next_run() {
     let dir = tempfile::tempdir().expect("temp dir");
     {

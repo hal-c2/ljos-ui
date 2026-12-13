@@ -271,6 +271,29 @@ pub fn update_system_prefs(engine: &Engine, change: impl FnOnce(&mut SystemPrefs
     ljos_quick::update_system_prefs(engine, change);
 }
 
+/// Plays another system: `Qt.platform.os` says `os` (`"osx"`,
+/// `"windows"`, `"linux"`, `"ios"`, `"android"`), so a test sees a scene
+/// as it is there, such as a window that leaves its title bar's controls
+/// to macOS. Say it before any QML is loaded: the first script reads it.
+///
+/// ```
+/// let engine = ljos::engine();
+/// ljos::testing::set_platform_os(&engine, "osx");
+/// let os = engine.eval_js("Qt.platform.os").unwrap();
+/// assert_eq!(os.to_js_string().as_str(), "osx");
+/// ```
+pub fn set_platform_os(engine: &Engine, os: &str) {
+    ljos_platform::Platform::of(engine).set_os(os);
+}
+
+/// Plays the host: says what it covers at the edges of the window, in
+/// logical pixels, as `SafeArea.margins` reads it. A title bar drawn over
+/// the application's content (`Qt.ExpandedClientAreaHint` on macOS) is a
+/// `top` of its height.
+pub fn set_safe_area_insets(engine: &Engine, left: f64, top: f64, right: f64, bottom: f64) {
+    ljos_quick::set_safe_area_insets(engine, left, top, right, bottom);
+}
+
 /// Plays the host: says how much of the application its user has
 /// (`Qt.application.state`).
 pub fn set_application_state(engine: &Engine, state: ApplicationState) {
