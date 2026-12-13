@@ -86,6 +86,41 @@ pub struct SystemItem {
     pub checkable: bool,
     pub checked: bool,
     pub key: Option<KeyEquivalent>,
+    /// What the system does for the item where something of its own
+    /// takes it (macOS's responder chain): the item is chosen only when
+    /// nothing does.
+    pub standard: Option<StandardAction>,
+}
+
+/// An item of the system's own, as `SystemMenu.role` names it: the
+/// system sends it to what has the keyboard, or to the window, and the
+/// application hears of it only when none of them does it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum StandardAction {
+    Cut,
+    Copy,
+    Paste,
+    SelectAll,
+    Undo,
+    Redo,
+    /// Into full screen, or out of it.
+    FullScreen,
+    Minimize,
+    /// The window's zoom (macOS's green button), or back.
+    Zoom,
+    /// Every window of the application's above those of others.
+    BringAllToFront,
+}
+
+impl StandardAction {
+    /// Whether it acts on what has the keyboard (the rest act on the
+    /// window, or on the application).
+    pub fn edits(self) -> bool {
+        matches!(
+            self,
+            Self::Cut | Self::Copy | Self::Paste | Self::SelectAll | Self::Undo | Self::Redo
+        )
+    }
 }
 
 /// A shortcut of one chord, as a menu shows it and takes it. The
@@ -276,6 +311,7 @@ mod tests {
             checkable: false,
             checked: false,
             key: None,
+            standard: None,
         }
     }
 

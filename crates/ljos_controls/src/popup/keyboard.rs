@@ -70,6 +70,11 @@ impl<Id: Copy + Eq> Ledger<Id> {
         true
     }
 
+    /// The item of the window's content that had the keyboard last.
+    pub(super) fn content(&self) -> Option<Id> {
+        self.content
+    }
+
     /// Whether `popup` took the keyboard and has not gone since.
     pub(super) fn holds(&self, popup: Id) -> bool {
         self.took.contains(&popup)

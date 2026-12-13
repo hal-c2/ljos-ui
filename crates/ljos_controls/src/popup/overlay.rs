@@ -107,6 +107,18 @@ pub(crate) fn last_pointer(engine: &Engine, popup: ObjectId) -> Option<kurbo::Po
         .map(|(x, y)| kurbo::Point::new(x, y))
 }
 
+/// The item of the window's content that has the keyboard, or had it
+/// before the popups that hold it now took it: what an edit chosen in
+/// `popup` (a menu's Cut, say) acts on.
+pub(crate) fn content_keyboard(engine: &Engine, popup: ObjectId) -> Option<ObjectId> {
+    let overlay = engine.visual_parent(super::item_of(engine, popup)?)?;
+    engine
+        .with::<OverlayItem, _>(overlay, |o| o.keyboard.borrow().content())
+        .ok()
+        .flatten()
+        .filter(|c| engine.is_alive(*c) && !is_inside(engine, *c, overlay))
+}
+
 /// The overlay of the window whose top item is `top`, made if there is
 /// none.
 pub(super) fn ensure(engine: &Engine, top: ObjectId) -> Result<ObjectId, EngineError> {

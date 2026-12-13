@@ -28,6 +28,17 @@
 //! in the one titled "Window" ([`SystemBar::windows_menu`]); such a menu
 //! is shown even with nothing of its own in it. Qt has no such role: a
 //! menu whose title is translated says it.
+//!
+//! On a `MenuItem`, `SystemMenu.role` names one of the system's own items
+//! ([`StandardAction`]): Cut, Copy, Paste, Select All, Undo and Redo go to
+//! what has the keyboard, Full Screen, Minimize and Zoom to the window,
+//! Bring All to Front to the application. The system's menu bar sends
+//! them down its responder chain (AppKit's `cut:`, `toggleFullScreen:`,
+//! …), so a native view that has the keyboard does its own; the item is
+//! chosen only when nothing there does. Then, as in a menu in a window,
+//! the item that has the keyboard does it if it has the method
+//! (`cut()`, …), the window does the window's, and only with nobody to
+//! do it is the item `triggered`.
 
 use std::cell::RefCell;
 
@@ -35,11 +46,12 @@ use ljos_engine::{
     Engine, EngineError, LjosObject, LjosType, MetaRef, ObjectId, OverrideContent, Value,
 };
 use ljos_platform::{
-    KeyEquivalent, MenuRole, Platform, SystemBar, SystemEntry, SystemItem, SystemMenu,
+    KeyEquivalent, MenuRole, Platform, StandardAction, SystemBar, SystemEntry, SystemItem,
+    SystemMenu,
 };
 use ljos_quick::Item;
 use ljos_quick::Modifiers;
-use ljos_quick::keys::{KeySequence, platform, standard_key_sequences};
+use ljos_quick::keys::{KeySequence, platform, standard_key, standard_key_sequences};
 use slotmap::{Key, KeyData};
 
 use crate::action::Action;
@@ -67,8 +79,10 @@ pub struct SystemMenuAttacher {}
 #[derive(Debug, Default, LjosObject)]
 #[ljos(name = "SystemMenuAttached", enums = system_menu_enums)]
 pub struct SystemMenuAttached {
-    /// `SystemMenu.TextHeuristicRole` (the title says), `NoRole` or
-    /// `WindowRole` (the system lists the windows in it).
+    /// Of a menu: `SystemMenu.TextHeuristicRole` (the title says),
+    /// `NoRole` or `WindowRole` (the system lists the windows in it). Of
+    /// an item: one of the system's own items, `CutRole` to
+    /// `BringAllToFrontRole` ([`StandardAction`]).
     #[ljos(notify, enumeration = "Role")]
     pub role: i32,
 }
@@ -77,15 +91,126 @@ const TEXT_HEURISTIC_ROLE: i32 = 0;
 const NO_ROLE: i32 = 1;
 const WINDOW_ROLE: i32 = 2;
 
+/// The items' roles, after the menus'.
+const ITEM_ROLES: [(&str, StandardAction); 10] = [
+    ("CutRole", StandardAction::Cut),
+    ("CopyRole", StandardAction::Copy),
+    ("PasteRole", StandardAction::Paste),
+    ("SelectAllRole", StandardAction::SelectAll),
+    ("UndoRole", StandardAction::Undo),
+    ("RedoRole", StandardAction::Redo),
+    ("FullScreenRole", StandardAction::FullScreen),
+    ("MinimizeRole", StandardAction::Minimize),
+    ("ZoomRole", StandardAction::Zoom),
+    ("BringAllToFrontRole", StandardAction::BringAllToFront),
+];
+const FIRST_ITEM_ROLE: i32 = 3;
+
 fn system_menu_enums() -> Vec<(&'static str, Vec<(&'static str, i64)>)> {
-    vec![(
-        "Role",
-        vec![
-            ("TextHeuristicRole", i64::from(TEXT_HEURISTIC_ROLE)),
-            ("NoRole", i64::from(NO_ROLE)),
-            ("WindowRole", i64::from(WINDOW_ROLE)),
-        ],
-    )]
+    let mut roles = vec![
+        ("TextHeuristicRole", i64::from(TEXT_HEURISTIC_ROLE)),
+        ("NoRole", i64::from(NO_ROLE)),
+        ("WindowRole", i64::from(WINDOW_ROLE)),
+    ];
+    roles.extend(
+        ITEM_ROLES
+            .iter()
+            .zip(i64::from(FIRST_ITEM_ROLE)..)
+            .map(|((name, _), n)| (*name, n)),
+    );
+    vec![("Role", roles)]
+}
+
+/// The system's item a `SystemMenu.role` value names; `None` for a
+/// menu's role.
+fn standard_action(role: i32) -> Option<StandardAction> {
+    let i = usize::try_from(role.checked_sub(FIRST_ITEM_ROLE)?).ok()?;
+    ITEM_ROLES.get(i).map(|(_, a)| *a)
+}
+
+/// The method of an item with the keyboard that does `action`, as
+/// `TextInput` and `TextEdit` name them; `None` for the window's.
+fn edit_method(action: StandardAction) -> Option<&'static str> {
+    Some(match action {
+        StandardAction::Cut => "cut",
+        StandardAction::Copy => "copy",
+        StandardAction::Paste => "paste",
+        StandardAction::SelectAll => "selectAll",
+        StandardAction::Undo => "undo",
+        StandardAction::Redo => "redo",
+        _ => return None,
+    })
+}
+
+/// The system's item `SystemMenu.role` makes of `item` (tracked).
+fn item_action(e: &Engine, item: ObjectId) -> Option<StandardAction> {
+    let attacher = MetaRef::Static(SystemMenuAttacher::static_meta());
+    let att = e.existing_attached_object(item, &attacher)?;
+    standard_action(e.read(att, SystemMenuAttached::ROLE.index).to_number() as i32)
+}
+
+/// `Qt.WindowFullScreen` and `Qt.Maximized` of `Window.visibility`.
+const FULL_SCREEN: i32 = 5;
+const MAXIMIZED: i32 = 4;
+
+/// Does what `item`'s `SystemMenu.role` names, as a menu in a window does
+/// it: the method of `focus` (what has the keyboard) for an edit, the
+/// `window`'s for the window's. Whether anyone did it; an item nobody does
+/// it for is triggered instead.
+pub(crate) fn perform_role(
+    e: &Engine,
+    item: ObjectId,
+    focus: Option<ObjectId>,
+    window: Option<ObjectId>,
+) -> bool {
+    let Some(action) = e.untrack(|| item_action(e, item)) else {
+        return false;
+    };
+    if let Some(method) = edit_method(action) {
+        let Some(focus) = focus.filter(|f| e.method_index(*f, method).is_ok()) else {
+            return false;
+        };
+        check(e, method, e.invoke_by_name(focus, method, &[]).map(drop));
+        return true;
+    }
+    if action == StandardAction::BringAllToFront {
+        let sys = crate::window::WindowSystem::of(e);
+        for win in sys.windows(e) {
+            if e.untrack(|| flag(e, win, Window::VISIBLE.index)) {
+                check(e, "raise", e.invoke_by_name(win, "raise", &[]).map(drop));
+            }
+        }
+        return true;
+    }
+    let Some(window) = window else {
+        return false;
+    };
+    let visibility = e.untrack(|| e.read_by_name(window, "visibility").to_number() as i32);
+    let method = match action {
+        StandardAction::FullScreen if visibility == FULL_SCREEN => "showNormal",
+        StandardAction::FullScreen => "showFullScreen",
+        StandardAction::Zoom if visibility == MAXIMIZED => "showNormal",
+        StandardAction::Zoom => "showMaximized",
+        _ => "showMinimized",
+    };
+    check(e, method, e.invoke_by_name(window, method, &[]).map(drop));
+    true
+}
+
+/// The active window, and what has the keyboard in it: what the
+/// system's menu bar acts on. With none active (the menu chosen as the
+/// application comes to the front), the first that is shown.
+fn active_window(e: &Engine) -> (Option<ObjectId>, Option<ObjectId>) {
+    let sys = crate::window::WindowSystem::of(e);
+    let window = e.untrack(|| {
+        let all = sys.windows(e);
+        all.iter()
+            .find(|w| flag(e, **w, Window::ACTIVE.index))
+            .or_else(|| all.iter().find(|w| flag(e, **w, Window::VISIBLE.index)))
+            .copied()
+    });
+    let focus = window.and_then(|w| e.untrack(|| object(e, w, Window::ACTIVE_FOCUS_ITEM.index)));
+    (window, focus)
 }
 
 /// Registers `SystemMenu` in `Ljos`.
@@ -240,6 +365,12 @@ pub fn choose(e: &Engine, id: u64) -> bool {
     }
     if !is_a::<AbstractButton>(e, item) {
         return false;
+    }
+    // Nothing of the system's did the item's role (AppKit chose it):
+    // what has the keyboard, or the window, may still.
+    let (window, focus) = active_window(e);
+    if perform_role(e, item, focus, window) {
+        return true;
     }
     let _ = e.invoke_by_name(item, "click", &[]);
     true
@@ -510,6 +641,7 @@ fn describe_platform_menu(
             checkable: flag(e, item, PlatformMenuItem::CHECKABLE.index),
             checked: flag(e, item, PlatformMenuItem::CHECKED.index),
             key: key_of(e, &e.read(item, PlatformMenuItem::SHORTCUT.index)),
+            standard: None,
         };
         if let Some(described) = place(app.as_deref_mut(), role, described) {
             entries.push(SystemEntry::Item(described));
@@ -536,6 +668,10 @@ fn describe_item(e: &Engine, item: ObjectId) -> SystemItem {
     // Read so that an action set later is seen.
     let _ = e.read(item, AbstractButton::ACTION.index);
     let key = action_of(e, item).and_then(|a| key_of(e, &e.read(a, Action::SHORTCUT.index)));
+    let standard = item_action(e, item);
+    // An item of the system's own shows the system's shortcut for it, as
+    // the system's own item does, unless it says one of its own.
+    let key = key.or_else(|| standard.and_then(|s| standard_key_of(e, s)));
     SystemItem {
         id: item.data().as_ffi(),
         text,
@@ -543,7 +679,26 @@ fn describe_item(e: &Engine, item: ObjectId) -> SystemItem {
         checkable: flag(e, item, AbstractButton::CHECKABLE.index),
         checked: flag(e, item, AbstractButton::CHECKED.index),
         key,
+        standard,
     }
+}
+
+/// The shortcut the system gives one of its own items: the standard key
+/// of the same name, and Command-M for Minimize (which has none). Zoom
+/// and Bring All to Front have no shortcut.
+fn standard_key_of(e: &Engine, action: StandardAction) -> Option<KeyEquivalent> {
+    let name = match action {
+        StandardAction::Cut => "Cut",
+        StandardAction::Copy => "Copy",
+        StandardAction::Paste => "Paste",
+        StandardAction::SelectAll => "SelectAll",
+        StandardAction::Undo => "Undo",
+        StandardAction::Redo => "Redo",
+        StandardAction::FullScreen => "FullScreen",
+        StandardAction::Minimize => return key_of(e, &Value::String("Ctrl+M".into())),
+        StandardAction::Zoom | StandardAction::BringAllToFront => return None,
+    };
+    key_of(e, &Value::Int(standard_key(name)?))
 }
 
 /// A shortcut of one chord as a key equivalent: a sequence, or a
@@ -584,6 +739,7 @@ mod tests {
             checkable: false,
             checked: false,
             key: None,
+            standard: None,
         };
         let bar = |item: &SystemItem| SystemBar {
             quit: Some(item.clone()),
@@ -594,6 +750,27 @@ mod tests {
         item.enabled = false;
         assert_eq!(quit_target(&bar(&item)), None);
         assert_eq!(quit_target(&SystemBar::default()), None);
+    }
+
+    /// The roles after the menus' name the system's items, in the order
+    /// QML numbers them, and each edit has the method an item with the
+    /// keyboard does it with (#1286).
+    #[test]
+    fn an_item_role_names_one_of_the_systems_items() {
+        assert_eq!(standard_action(TEXT_HEURISTIC_ROLE), None);
+        assert_eq!(standard_action(WINDOW_ROLE), None);
+        assert_eq!(standard_action(3), Some(StandardAction::Cut));
+        assert_eq!(standard_action(12), Some(StandardAction::BringAllToFront));
+        assert_eq!(standard_action(13), None);
+        assert_eq!(standard_action(-1), None);
+        let enums = system_menu_enums();
+        let roles = &enums[0].1;
+        assert!(roles.contains(&("SelectAllRole", 6)));
+        assert!(roles.contains(&("ZoomRole", 11)));
+        for (name, action) in ITEM_ROLES {
+            assert_eq!(edit_method(action).is_some(), action.edits(), "{name}");
+        }
+        assert_eq!(edit_method(StandardAction::SelectAll), Some("selectAll"));
     }
 
     #[test]

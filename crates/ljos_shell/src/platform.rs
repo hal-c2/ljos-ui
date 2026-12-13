@@ -165,7 +165,7 @@ fn install_desktop(engine: &Engine, platform: &std::rc::Rc<Platform>) {
         platform.set_badge(badge);
     }
     #[cfg(target_os = "macos")]
-    if let Some(bar) = crate::appkit_menu::AppKitMenuBar::new(platform.poster()) {
+    if let Some(bar) = crate::appkit_menu::AppKitMenuBar::new(platform) {
         platform.set_menu_bar(std::rc::Rc::new(bar));
     }
 }

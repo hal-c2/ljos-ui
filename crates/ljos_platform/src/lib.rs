@@ -101,8 +101,8 @@ pub use icon::{Icon, IconError};
 pub use lifecycle::{is_started, on_lifecycle, set_started};
 pub use live::{LiveSource, has_live_sources, let_live_sources_run, live_source};
 pub use menu_bar::{
-    KeyEquivalent, MenuBarService, MenuRole, RecordedMenuBar, SystemBar, SystemEntry, SystemItem,
-    SystemMenu,
+    KeyEquivalent, MenuBarService, MenuRole, RecordedMenuBar, StandardAction, SystemBar,
+    SystemEntry, SystemItem, SystemMenu,
 };
 pub use network::{
     NetworkInformation, NetworkStatus, Reachability, TransportMedium, network_status,
