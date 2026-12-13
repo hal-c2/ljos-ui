@@ -4514,6 +4514,7 @@ module Ljos.Ui
 	FocusReason Ljos.Ui.FocusReason
 	FocusScope QtQuick.FocusScope
 	Font QtQuick.Font
+	FontLoader QtQuick.FontLoader
 	FontMetrics QtQuick.FontMetrics
 	FrameAnimation QtQuick.FrameAnimation
 	GestureEvent QtQuick.GestureEvent
@@ -4578,6 +4579,7 @@ module Ljos.Ui
 	PenJoinStyle Ljos.Ui.PenJoinStyle
 	PenStyle Ljos.Ui.PenStyle
 	Permission Ljos.Ui.Permission
+	Pinch Ljos.Ui.Pinch
 	PinchArea QtQuick.PinchArea
 	Pointer Ljos.Ui.Pointer
 	PointerArea Ljos.Ui.PointerArea
@@ -5004,6 +5006,75 @@ module Ljos.Ui
 	type Ljos.Ui.Permission Permission
 		is uncreatable
 		enum Status Undetermined=0 Granted=1 Denied=2
+	type Ljos.Ui.Pinch Pinch
+		prototype Ljos.Core.Controller named
+		flags GrabPermissions TakeOverForbidden=0 CanTakeOverFromHandlersOfSameType=1 CanTakeOverFromHandlersOfDifferentType=2 CanTakeOverFromItems=4 CanTakeOverFromAnything=15 ApprovesTakeOverByHandlersOfSameType=16 ApprovesTakeOverByHandlersOfDifferentType=32 ApprovesTakeOverByItems=64 ApprovesCancellation=128 ApprovesTakeOverByAnything=240
+		enum DeviceType Unknown=0 UnknownDevice=0 Mouse=1 TouchScreen=2 TouchPad=4 Puck=8 Stylus=16 Airbrush=32 Keyboard=4096 AllDevices=2147483647
+		flags DeviceTypes Unknown=0 UnknownDevice=0 Mouse=1 TouchScreen=2 TouchPad=4 Puck=8 Stylus=16 Airbrush=32 Keyboard=4096 AllDevices=2147483647
+		enum PointerType Unknown=0 Generic=1 Finger=2 Pen=4 Eraser=8 Cursor=16 AllPointerTypes=32767
+		flags PointerTypes Unknown=0 Generic=1 Finger=2 Pen=4 Eraser=8 Cursor=16 AllPointerTypes=32767
+		prop enabled QtQml.bool named
+		prop active QtQml.bool named readonly
+		prop target QtQml.QtObject named pointer
+		prop parent QtQml.QtObject named pointer
+		prop grabPermissions GrabPermissions
+		prop margin QtQml.real named
+		prop dragThreshold QtQml.int named reset
+		prop cursorShape Qt::CursorShape reset
+		prop devices DeviceTypes was=acceptedDevices
+		prop pointerTypes PointerTypes was=acceptedPointerTypes
+		prop buttons Qt::MouseButtons was=acceptedButtons
+		prop modifiers Qt::KeyboardModifiers was=acceptedModifiers
+		prop minimumPointCount QtQml.int named
+		prop maximumPointCount QtQml.int named
+		prop centroid Ljos.Ui.HandlerPoint pointer readonly
+		prop scaleAxis Ljos.Ui.DragAxis pointer readonly
+		prop rotationAxis Ljos.Ui.DragAxis pointer readonly
+		prop xAxis Ljos.Ui.DragAxis pointer readonly
+		prop yAxis Ljos.Ui.DragAxis pointer readonly
+		prop minimumScale QtQml.real named
+		prop maximumScale QtQml.real named
+		prop minimumRotation QtQml.real named
+		prop maximumRotation QtQml.real named
+		prop scale QtQml.real named readonly
+		prop activeScale QtQml.real named readonly
+		prop persistentScale QtQml.real named
+		prop rotation QtQml.real named readonly
+		prop activeRotation QtQml.real named readonly
+		prop persistentRotation QtQml.real named
+		prop translation QtQuick.vector2d named readonly
+		prop activeTranslation QtQml.point named readonly
+		prop persistentTranslation QtQml.point named
+		prop takeOver QtQml.bool named
+		signal enabledChanged
+		signal activeChanged
+		signal targetChanged
+		signal parentChanged
+		signal marginChanged
+		signal dragThresholdChanged
+		signal cursorShapeChanged
+		signal devicesChanged
+		signal pointerTypesChanged
+		signal buttonsChanged
+		signal modifiersChanged
+		signal grabChanged transition:int point:var
+		signal canceled point:var
+		signal minimumPointCountChanged
+		signal maximumPointCountChanged
+		signal minimumScaleChanged
+		signal maximumScaleChanged
+		signal minimumRotationChanged
+		signal maximumRotationChanged
+		signal activeScaleChanged
+		signal persistentScaleChanged
+		signal activeRotationChanged
+		signal persistentRotationChanged
+		signal activeTranslationChanged
+		signal persistentTranslationChanged
+		signal centroidChanged
+		signal scaleChanged delta:real
+		signal rotationChanged delta:real
+		signal translationChanged delta:vector2d
 	type Ljos.Ui.Pointer Pointer
 		prototype Ljos.Core.Controller named
 		flags GrabPermissions TakeOverForbidden=0 CanTakeOverFromHandlersOfSameType=1 CanTakeOverFromHandlersOfDifferentType=2 CanTakeOverFromItems=4 CanTakeOverFromAnything=15 ApprovesTakeOverByHandlersOfSameType=16 ApprovesTakeOverByHandlersOfDifferentType=32 ApprovesTakeOverByItems=64 ApprovesCancellation=128 ApprovesTakeOverByAnything=240
