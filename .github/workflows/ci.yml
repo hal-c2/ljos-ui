@@ -87,6 +87,7 @@ jobs:
       full: ${{ steps.plan.outputs.full }}
       clippy: ${{ steps.plan.outputs.clippy }}
       clippy_args: ${{ steps.plan.outputs.clippy_args }}
+      clippy_no_default: ${{ steps.plan.outputs.clippy_no_default }}
       wasm: ${{ steps.plan.outputs.wasm }}
       android: ${{ steps.plan.outputs.android }}
       tests: ${{ steps.plan.outputs.tests }}
@@ -204,6 +205,12 @@ jobs:
       - run: read -ra args <<< "$CLIPPY_ARGS" && mise run check -- "${args[@]}"
         env:
           CLIPPY_ARGS: ${{ needs.changes.outputs.clippy_args }}
+      # The packages also shipped without their default features (the engine without
+      # QuickJS), linted that way: no other build turns those features off.
+      - run: read -ra args <<< "$CLIPPY_NO_DEFAULT" && mise run check -- --no-default-features "${args[@]}"
+        if: needs.changes.outputs.clippy_no_default != ''
+        env:
+          CLIPPY_NO_DEFAULT: ${{ needs.changes.outputs.clippy_no_default }}
       - run: mise run check:wasm
         if: needs.changes.outputs.wasm == 'true'
       # Fail fast (the header): the run's other jobs stop and their runners go back to the queue.
@@ -290,6 +297,12 @@ jobs:
         if: ${{ !cancelled() && matrix.shard.doc != '' }}
         env:
           DOC: ${{ matrix.shard.doc }}
+      # The shard's packages also shipped without their default features (the engine without
+      # QuickJS), tested that way: every other run here builds them with their defaults on.
+      - run: read -ra args <<< "$NO_DEFAULT" && cargo nextest run --profile ci --no-tests=pass --no-default-features "${args[@]}"
+        if: ${{ !cancelled() && matrix.shard.no_default != '' }}
+        env:
+          NO_DEFAULT: ${{ matrix.shard.no_default }}
       - run: df -h /
         if: always()
       # Fail fast (the header): the run's other jobs stop and their runners go back to the queue.

@@ -54,6 +54,12 @@ js = ["dep:ljos_js"]
 # shipped builds: the counting calls then compile to nothing.
 lookup-counts = []
 
+# CI also tests and lints the engine without `js` (scripts/ci_changes.py): the
+# build a microcontroller or an app compiled whole ships, which no default
+# build reaches. Locally: `cargo test -p ljos_engine --no-default-features`.
+[package.metadata.ci]
+test-no-default-features = true
+
 [[test]]
 name = "it"
 path = "tests/it/main.rs"
