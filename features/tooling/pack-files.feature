@@ -225,6 +225,42 @@ Feature: A pack carries the files its QML loads
         | address                         | file                |
         | qrc:/qt/qml/Shapes/data/new.csv | Shapes/data/new.csv |
 
+  Rule: A shader's program answers where its source does
+
+    Scenario: A shader's program is at its source's address, whether the build made it or the project did
+      # A runtime without the shader compiler looks for the program beside
+      # the address its QML names the source by.
+      Given the text file "CMakeLists.txt":
+        """
+        qt_add_resources(app s PREFIX /s FILES made.frag own.frag)
+        """
+      And the text file "made.frag":
+        """
+        #version 440
+        void main() {}
+        """
+      And the text file "own.frag":
+        """
+        #version 440
+        void main() {}
+        """
+      And the text file "own.frag.ljsh":
+        """
+        the program the project made
+        """
+      And the file "Main.qml":
+        """qml
+        import QtQuick
+        Item {}
+        """
+      When the project is packed
+      Then the pack names its files at the addresses:
+        | address               | file           |
+        | qrc:/s/made.frag      | made.frag      |
+        | qrc:/s/made.frag.ljsh | made.frag.ljsh |
+        | qrc:/s/own.frag       | own.frag       |
+        | qrc:/s/own.frag.ljsh  | own.frag.ljsh  |
+
   Rule: The pack says which QML files did not compile
 
     Background:
