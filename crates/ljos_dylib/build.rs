@@ -16,6 +16,9 @@
 //! `examples/` members are not walked: they are programs, and the runtime
 //! and its modules are built from no crate there.
 
+#[path = "src/linker.rs"]
+mod linker;
+
 use std::{
     env, fs,
     path::{Path, PathBuf},
@@ -152,10 +155,11 @@ fn main() {
 /// stays unloadable until the set's other layouts (D9, D10) export them
 /// their own way.
 fn export_quickjs(out: &Path) {
-    let rust_lld = env::var("TARGET").is_ok_and(|t| t == "x86_64-unknown-linux-gnu")
-        && env::var_os("RUSTC_LINKER").is_none()
-        && !env::var("CARGO_ENCODED_RUSTFLAGS")
-            .is_ok_and(|f| f.contains("linker") || f.contains("link-self-contained"));
+    let rust_lld = linker::links_with_rust_lld(
+        &env::var("TARGET").unwrap_or_default(),
+        env::var_os("RUSTC_LINKER").is_some(),
+        &env::var("CARGO_ENCODED_RUSTFLAGS").unwrap_or_default(),
+    );
     if !rust_lld || env::var_os("CARGO_FEATURE_JS").is_none() {
         return;
     }

@@ -16,6 +16,10 @@
 
 pub use ljos::*;
 
+// build.rs reads the linker with it; built here only for its tests.
+#[cfg(test)]
+mod linker;
+
 /// The set id of this runtime: BLAKE3 over the compiler, the target, the
 /// profile, the features and the sources it was built from (build.rs). A
 /// module built in the same build copies it at compile time
