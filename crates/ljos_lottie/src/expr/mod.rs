@@ -144,7 +144,9 @@ fn sites(root: &Value, frame_rate: f64) -> Vec<Site> {
             };
             let pointer = format!("{}/{i}", comp.pointer);
             let name = o.get("nm").and_then(Value::as_str).unwrap_or("");
-            let local = local_range(o, range);
+            // A layer out for the whole window is never drawn, but another
+            // can still take it as its parent and move with it then.
+            let local = local_range(o, range).unwrap_or_else(|| to_local(o, range));
             find(layer, &pointer, "", &mut |p, path, source| {
                 out.push(Site {
                     pointer: p.to_owned(),
@@ -244,13 +246,23 @@ fn num(o: &Map<String, Value>, k: &str) -> Option<f64> {
 }
 
 /// The frames of a layer's own time that a composition showing frames
-/// `range` can show of it.
-pub(crate) fn local_range(o: &Map<String, Value>, range: (f64, f64)) -> (f64, f64) {
+/// `range` can show of it; none when the layer is out for all of them.
+pub(crate) fn local_range(o: &Map<String, Value>, range: (f64, f64)) -> Option<(f64, f64)> {
+    let a = range.0.max(num(o, "ip").unwrap_or(range.0));
+    let b = range.1.min(num(o, "op").unwrap_or(range.1));
+    // `op` is the first frame the layer is out; a window of one frame
+    // shows a layer that is in at it.
+    if a > b || (a == b && range.0 < range.1) {
+        return None;
+    }
+    Some(to_local(o, (a, b)))
+}
+
+/// Frames `range` of the composition in the layer's own time.
+fn to_local(o: &Map<String, Value>, range: (f64, f64)) -> (f64, f64) {
     let st = num(o, "st").unwrap_or(0.0);
     let sr = num(o, "sr").unwrap_or(1.0).max(1e-6);
-    let a = range.0.max(num(o, "ip").unwrap_or(range.0));
-    let b = range.1.min(num(o, "op").unwrap_or(range.1)).max(a);
-    ((a - st) / sr, (b - st) / sr)
+    ((range.0 - st) / sr, (range.1 - st) / sr)
 }
 
 /// The frames of an asset no layer shows, from its own layers.
@@ -295,7 +307,10 @@ fn visit(
         let Some(inner) = assets.get(id) else {
             continue;
         };
-        let local = local_range(o, range);
+        // A precomp layer out for the whole window shows none of its asset.
+        let Some(local) = local_range(o, range) else {
+            continue;
+        };
         let shown = match o.get("tm") {
             Some(tm) => remap_range(tm, frame_rate).unwrap_or(local),
             None => local,
@@ -377,6 +392,42 @@ mod tests {
         let site = only_site(&root);
         assert_eq!(site.pointer, "/assets/0/layers/0/ks/p");
         assert_eq!(site.range, (5.0, 25.0));
+    }
+
+    #[test]
+    fn a_layer_out_for_the_whole_window_is_sampled_over_the_window() {
+        // Frames 80 to 100 lie past the root's 0 to 60: the layer is never
+        // drawn, but a child that takes it as parent moves with it then.
+        let root = file(
+            json!([moving(json!({"ip": 80, "op": 100, "st": 10}))]),
+            json!([]),
+        );
+        assert_eq!(only_site(&root).range, (-10.0, 50.0));
+        // Out from frame 60 on is out for the whole of 0 to 60 as well.
+        let root = file(json!([moving(json!({"ip": 60, "op": 100}))]), json!([]));
+        assert_eq!(only_site(&root).range, (0.0, 60.0));
+        // In for part of it, it is sampled over that part.
+        let root = file(json!([moving(json!({"ip": 40, "op": 100}))]), json!([]));
+        assert_eq!(only_site(&root).range, (40.0, 60.0));
+    }
+
+    #[test]
+    fn a_precomp_layer_out_for_the_whole_window_shows_nothing_of_its_asset() {
+        let inner = json!([{"id": "inner", "layers": [moving(json!({"ip": 0, "op": 100}))]}]);
+        let shown = file(
+            json!([
+                precomp("inner", json!({"ip": 80, "op": 100})),
+                precomp("inner", json!({"ip": 10, "op": 20}))
+            ]),
+            inner.clone(),
+        );
+        assert_eq!(only_site(&shown).range, (10.0, 20.0));
+        // Shown by nobody, the asset falls back to its own layers' frames.
+        let hidden = file(
+            json!([precomp("inner", json!({"ip": 80, "op": 100}))]),
+            inner,
+        );
+        assert_eq!(only_site(&hidden).range, (0.0, 100.0));
     }
 
     #[test]
