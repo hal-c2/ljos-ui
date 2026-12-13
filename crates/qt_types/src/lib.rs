@@ -1142,9 +1142,18 @@ fn read(qt: &'static str, own: &'static str) -> Table {
     }
     // What a passed-over type's property holds is named as the other
     // properties are, and is Qt's type of that name (`QtQml.int` is `int`).
+    // Where that name is a type of Ljós's own too (`metaData` holds
+    // `QtMultimedia.MediaMetaData`, which Qt's table has as well), the own
+    // description is kept by the Qt class it now names, so the group below
+    // still finds what the runtime says of the value.
+    let mut own_of_class: HashMap<&'static str, usize> = HashMap::new();
     for (at, property) in over.named {
-        let meant = table.type_meant(over.types[at].ty.properties[property].type_name);
+        let written = over.types[at].ty.properties[property].type_name;
+        let meant = table.type_meant(written);
         if let Some(class) = meant.map(|index| table.types[index].class) {
+            if let Some(&own) = over.classes.get(written) {
+                own_of_class.entry(class).or_insert(own);
+            }
             let property = &mut over.types[at].ty.properties[property];
             property.type_name = class;
             property.is_component = class::COMPONENT.contains(&class);
@@ -1223,7 +1232,8 @@ fn read(qt: &'static str, own: &'static str) -> Table {
         let mut groups = Vec::new();
         for own in &table.types[index].added {
             for property in &own.properties {
-                let Some(&of) = over.classes.get(property.type_name) else {
+                let own = over.classes.get(property.type_name);
+                let Some(&of) = own.or_else(|| own_of_class.get(property.type_name)) else {
                     continue;
                 };
                 if let Some(to) = held_class(&table, index, property.name) {

@@ -1165,6 +1165,60 @@ module Shared
     assert!(!tip.adds("size"));
 }
 
+/// A group property may hold a value Ljós's own table names by a name Qt's
+/// module has too (`MediaPlayer.metaData` holds `QtMultimedia.MediaMetaData`,
+/// which Qt exports as a namespace over the value type `QMediaMetaData` the
+/// property holds there): Ljós's description still reaches that value, so
+/// `metaData.stringValue(…)` gives a string beside Qt's table as it does
+/// without it.
+#[test]
+fn ljos_describes_the_value_a_group_holds_where_qt_names_it_too() {
+    const QT_GROUP: &str = "\
+module Shared
+\tPlayer QPlayer
+\tMeta QMetaDerived
+\ttype QPlayer Player
+\t\tprop meta QMeta readonly
+\ttype QMeta meta
+\t\tis uncreatable value
+\t\tenum Key Title Author
+\t\tmethod stringValue
+\ttype QMetaDerived Meta
+\t\tprototype QMeta
+\t\tis uncreatable namespace
+";
+    const OWN_GROUP: &str = "\
+module Shared
+\tPlayer Shared.Player
+\tMeta Shared.Meta
+\ttype Shared.Player Player
+\t\tprop meta Shared.Meta named pointer readonly
+\ttype Shared.Meta Meta
+\t\tis uncreatable
+\t\tmethod stringValue returns:string
+";
+    let table: &'static Table = Box::leak(Box::new(read(QT_GROUP, OWN_GROUP)));
+    let meta = &table.types[table.classes["QMeta"]];
+    let returns =
+        (meta.additions().into_iter()).find_map(|ty| ty.method_returns_in(table, "stringValue"));
+    assert_eq!(returns, Some("string"));
+}
+
+/// The table compiled in, with or without Qt's: what `MediaPlayer.metaData`
+/// holds gives a string from `stringValue`.
+#[test]
+fn a_player_s_meta_data_gives_a_string() {
+    let player = module("QtMultimedia")
+        .and_then(|m| m.type_named("MediaPlayer"))
+        .unwrap();
+    let held = player.property("metaData").unwrap().type_name;
+    let meta = type_of_class(held).unwrap();
+    let returns = std::iter::once(meta)
+        .chain(meta.additions())
+        .find_map(|ty| ty.method_returns("stringValue"));
+    assert_eq!(returns, Some("string"), "{held}");
+}
+
 #[test]
 fn a_module_both_tables_describe_is_read_from_qt_s() {
     let table = read(QT, BESIDE);
