@@ -1670,17 +1670,6 @@ fn after_brace(source: &str, object: &LjosObject<'_>) -> Option<usize> {
     source.get(range)?.find('{').map(|i| from + i + 1)
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn the_rule_owns_the_names_of_its_shapes() {
-        let names: Vec<&str> = SHAPES.iter().map(|(_, name, _)| *name).collect();
-        assert_eq!(ARRANGE.owns(), names.as_slice());
-    }
-}
-
 /// An object of the file, as [`Objects`] has it.
 struct Node {
     span: Range<usize>,
@@ -1792,18 +1781,67 @@ impl<'s> Objects<'s> {
                 }
             }
         }
-        // A child's `Positioner.index` is its positioner's; one in a
-        // component may be made inside it too.
-        for at in code_words(source, POSITIONER_ATTACHED) {
-            let attached = source[at + POSITIONER_ATTACHED.len()..].starts_with('.');
-            let inside =
-                span.contains(&at) || self.at(at).is_some_and(|node| self.nodes[node].root != 0);
-            if attached && inside {
-                note(POSITIONER_ATTACHED, at);
-                break;
-            }
+        if let Some(at) = self.attached_read(span) {
+            note(POSITIONER_ATTACHED, at);
         }
         first
+    }
+
+    /// The first `Positioner.` the positioner spanning `span` gives: a
+    /// child's is its positioner's, and one in a component may be made
+    /// inside it too, when the positioner names it (`delegate: cell`).
+    fn attached_read(&self, span: &Range<usize>) -> Option<usize> {
+        let source = self.source;
+        code_words(source, POSITIONER_ATTACHED).find(|&at| {
+            source[at + POSITIONER_ATTACHED.len()..].starts_with('.')
+                && (span.contains(&at) || self.at(at).is_some_and(|node| self.named_in(node, span)))
+        })
+    }
+
+    /// Whether a component `node` is in, or one around that, is named
+    /// inside `span`: by the id of its object or of its `Component`, or by
+    /// its inline component's name. The file's own scope is no component.
+    fn named_in(&self, node: usize, span: &Range<usize>) -> bool {
+        let source = self.source;
+        let mut root = self.nodes[node].root;
+        while root != 0 {
+            let component = &self.nodes[root];
+            let wrapper = component
+                .parent
+                .filter(|&p| self.nodes[p].ty.rsplit('.').next() == Some("Component"));
+            let inline = source[..component.span.start]
+                .trim_end()
+                .strip_suffix(':')
+                .map(str::trim_end)
+                .and_then(|before| {
+                    let of_a_word = |c: char| c.is_alphanumeric() || c == '_';
+                    // Past the last character not of a word, whatever its width.
+                    let name_at = before
+                        .char_indices()
+                        .rev()
+                        .find(|&(_, c)| !of_a_word(c))
+                        .map_or(0, |(at, c)| at + c.len_utf8());
+                    let keyword = before[..name_at]
+                        .trim_end()
+                        .strip_suffix("component")
+                        .is_some_and(|rest| !rest.ends_with(of_a_word));
+                    (keyword && name_at < before.len()).then(|| &before[name_at..])
+                });
+            let names = [
+                component.id.as_deref(),
+                wrapper.and_then(|p| self.nodes[p].id.as_deref()),
+                inline,
+            ];
+            if names
+                .into_iter()
+                .flatten()
+                .any(|name| code_words(source, name).any(|at| span.contains(&at)))
+            {
+                return true;
+            }
+            root = component.parent.map_or(0, |p| self.nodes[p].root);
+        }
+        false
     }
 
     /// Whether the read of `name` at `at` is of the object `this`, or may
@@ -1851,5 +1889,56 @@ impl<'s> Objects<'s> {
             _ if types.is_id(id) || self.nodes.iter().any(|n| n.id.as_deref() == Some(id)) => false,
             _ => true,
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Whether the file's `Positioner.` is one the file's positioner of
+    /// type `ty` gives.
+    fn gives(source: &str, ty: &str) -> bool {
+        let objects = Objects::of(source);
+        let node = objects
+            .nodes
+            .iter()
+            .find(|node| node.ty == ty)
+            .expect("the positioner");
+        objects.attached_read(&node.span).is_some()
+    }
+
+    /// A component's `Positioner.index` is a positioner's only when the
+    /// positioner names it: by its `Component`'s id or its inline name.
+    #[test]
+    fn a_component_s_positioner_read_is_of_the_positioner_that_names_it() {
+        let cell = "Component { id: cell; Text { text: Positioner.index } }";
+        assert!(gives(
+            &format!("Item {{ {cell} Column {{ Repeater {{ delegate: cell }} }} }}"),
+            "Column"
+        ));
+        assert!(!gives(
+            &format!("Item {{ {cell} Column {{ Text {{ }} }} }}"),
+            "Column"
+        ));
+        let inline = "component Cell: Text { text: Positioner.index }";
+        assert!(gives(
+            &format!("Item {{ {inline}\n Column {{ Cell {{ }} }} }}"),
+            "Column"
+        ));
+        assert!(!gives(
+            &format!("Item {{ {inline}\n Column {{ MyCell {{ }} }} }}"),
+            "Column"
+        ));
+        assert!(gives(
+            "Item { Column { Text { text: Positioner.index } } }",
+            "Column"
+        ));
+    }
+
+    #[test]
+    fn the_rule_owns_the_names_of_its_shapes() {
+        let names: Vec<&str> = SHAPES.iter().map(|(_, name, _)| *name).collect();
+        assert_eq!(ARRANGE.owns(), names.as_slice());
     }
 }
