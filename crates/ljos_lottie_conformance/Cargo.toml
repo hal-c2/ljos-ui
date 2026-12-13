@@ -14,7 +14,7 @@ path = "src/main.rs"
 
 [dependencies]
 clap.workspace = true
-ljos_lottie = { path = "../ljos_lottie" }
+ljos_lottie = { path = "../ljos_lottie", features = ["expressions"] }
 # Only the R (vello_cpu) backend: the same pixels on every machine, and egui
 # stays out of this crate.
 ljos_render = { path = "../ljos_render", default-features = false }

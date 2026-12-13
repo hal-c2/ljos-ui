@@ -58,7 +58,7 @@ ljos_audit = { path = "../ljos_audit" }
 ljos_localstorage = { path = "../ljos_localstorage" }
 ljos_xml = { path = "../ljos_xml" }
 ljos_jsonmodel = { path = "../ljos_jsonmodel" }
-ljos_lottie = { path = "../ljos_lottie" }
+ljos_lottie = { path = "../ljos_lottie", features = ["expressions"] }
 ljos_quick3d = { path = "../ljos_quick3d" }
 ljos_quick3d_physics = { path = "../ljos_quick3d_physics" }
 ljos_timeline = { path = "../ljos_timeline" }
