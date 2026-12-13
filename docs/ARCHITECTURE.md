@@ -801,13 +801,15 @@ Caret and selection geometry come from Parley's `Cursor`/`Selection`. Parley's `
 - trim paths, simultaneous and sequential (in the shapes' order), reaching the shapes of the groups before them, measured in the coordinates of the trim's own group (so lengths under differently scaled groups add up, as ThorVG measures them), and cutting what a stroke before them draws as well;
 - keyframes with per-component bezier easing, holds, the `e` values of older files, and curved motion paths;
 - layer in and out points;
-- markers.
+- markers;
+- text layers: the file's glyphs, or a font's where it has none (fonts the file carries in `data:` URLs reach only that file), justification, tracking, line height, baseline shift, all caps, paragraph boxes, fill and stroke, animators with range, word and ramp selectors and their groupings, text on a path, and glyphs that are compositions (`features/lottie/lottie-text.feature`).
 
 DECISION: a hold keyframe holds, as the format says. Qt 6.11.2 does not hold it, so that scenario is `@qt-diverges`. A layer's out point is exclusive, and the composition's last frame is drawn just before `op`. `quality` is kept but changes nothing. Strokes and radial gradients under a non-uniform scale use the mean scale. DECISION: every shape of a layer is built and cut by its modifiers before any style paints, as the format says modifiers apply to the shapes before them in their scope and its groups; Qt 6.11.2 cuts each shape on its own when a trim runs them as one path, so that scenario is `@qt-diverges` (`features/lottie/lottie-trim.feature`). DECISION: only direction 3 reverses a shape; the 2 After Effects writes for its default lies outside the 1.0.1 schema and draws as 1 in its pictures (`features/lottie/lottie-direction.feature`).
 
 **Not built yet:**
 - masks and track mattes (a matte's source layer is hidden, and a warning says so);
-- image and text layers;
+- image layers;
+- colour glyph faces and font variation axes in text layers (letters are drawn from their outlines);
 - expressions;
 - repeaters, merge paths, round corners, and star roundness;
 - clipping a precomp to its size, and clipping to the canvas;
