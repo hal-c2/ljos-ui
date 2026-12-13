@@ -1146,13 +1146,24 @@ fn read(qt: &'static str, own: &'static str) -> Table {
     // `QtMultimedia.MediaMetaData`, which Qt's table has as well), the own
     // description is kept by the Qt class it now names, so the group below
     // still finds what the runtime says of the value.
-    let mut own_of_class: HashMap<&'static str, usize> = HashMap::new();
+    // Two own names can mean one Qt class (a type re-exported under another
+    // module's name), so the class is not 1:1 with an own type by
+    // construction: a class two different own types claim keeps neither
+    // (`None`), rather than whichever came first.
+    let mut own_of_class: HashMap<&'static str, Option<usize>> = HashMap::new();
     for (at, property) in over.named {
         let written = over.types[at].ty.properties[property].type_name;
         let meant = table.type_meant(written);
         if let Some(class) = meant.map(|index| table.types[index].class) {
             if let Some(&own) = over.classes.get(written) {
-                own_of_class.entry(class).or_insert(own);
+                own_of_class
+                    .entry(class)
+                    .and_modify(|kept| {
+                        if *kept != Some(own) {
+                            *kept = None;
+                        }
+                    })
+                    .or_insert(Some(own));
             }
             let property = &mut over.types[at].ty.properties[property];
             property.type_name = class;
@@ -1233,7 +1244,10 @@ fn read(qt: &'static str, own: &'static str) -> Table {
         for own in &table.types[index].added {
             for property in &own.properties {
                 let own = over.classes.get(property.type_name);
-                let Some(&of) = own.or_else(|| own_of_class.get(property.type_name)) else {
+                let of = own
+                    .copied()
+                    .or_else(|| own_of_class.get(property.type_name).copied().flatten());
+                let Some(of) = of else {
                     continue;
                 };
                 if let Some(to) = held_class(&table, index, property.name) {
