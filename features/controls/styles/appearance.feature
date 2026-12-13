@@ -654,6 +654,7 @@ Feature: An item's appearance
       And the file "Main.ljos" is:
         """ljos
         import Ljos.Ui
+        import Ljos.Layout
         import <ljos>
         Pane {
           Column {

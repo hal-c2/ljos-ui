@@ -447,7 +447,8 @@ fn the_universal_style_by_name_is_ljos_s_universal() {
 
 /// Qt's Fusion, macOS, iOS, Windows and FluentWinUI3 styles by name are
 /// Ljós's looks of the same name (#1273). None has an attached theme of
-/// its own, so only the import changes.
+/// its own, so only the import changes; the `Column` brings `Ljos.Layout`
+/// in, as it does under any style.
 #[test]
 fn the_other_styles_by_name_are_ljos_s_looks() {
     for (qt, ljos) in [
@@ -462,7 +463,7 @@ fn the_other_styles_by_name_are_ljos_s_looks() {
                 "import QtQuick\nimport {qt}\nPane {{\n  Column {{\n    Button {{ text: \"Go\" }}\n    Label {{ text: \"Ag\" }}\n  }}\n}}\n"
             )),
             format!(
-                "pragma Scripts: JavaScript; import Ljos.Ui\nimport {ljos}\nPane {{\n  Column {{\n    Button {{ text: \"Go\" }}\n    Label {{ text: \"Ag\" }}\n  }}\n}}\n"
+                "pragma Scripts: JavaScript; import Ljos.Ui; import Ljos.Layout\nimport {ljos}\nPane {{\n  Column {{\n    Button {{ text: \"Go\" }}\n    Label {{ text: \"Ag\" }}\n  }}\n}}\n"
             ),
             "{qt}"
         );
