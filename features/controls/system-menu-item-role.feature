@@ -96,3 +96,56 @@ Feature: An item that is one of the system's own
       Then the property "selectedText" of "field" is "all of it"
       And the property "triggers" of "root" is 0
       And the property "opened" of "menu" is false
+
+  Rule: The window's items act on the active window
+
+    Background:
+      Given the system shows menu bars of its own
+      And the QML:
+        """qml
+        import QtQuick
+        import QtQuick.Controls.Basic
+        import Ljos
+        ApplicationWindow {
+          objectName: "window"
+          width: 200; height: 100; visible: true
+          property int triggers: 0
+          menuBar: MenuBar {
+            Menu {
+              title: "Window"
+              MenuItem {
+                text: "Full Screen"
+                SystemMenu.role: SystemMenu.FullScreenRole
+                onTriggered: window.triggers++
+              }
+              MenuItem {
+                text: "Zoom"
+                SystemMenu.role: SystemMenu.ZoomRole
+                onTriggered: window.triggers++
+              }
+              MenuItem {
+                text: "Minimize"
+                SystemMenu.role: SystemMenu.MinimizeRole
+                onTriggered: window.triggers++
+              }
+            }
+          }
+        }
+        """
+
+    Scenario Outline: An item puts the window in its state and back
+      When the user chooses "Window > <item>" in the system's menu bar
+      Then the property "visibility" of "window" is <in>
+      When the user chooses "Window > <item>" in the system's menu bar
+      Then the property "visibility" of "window" is 2
+      And the property "triggers" of "window" is 0
+
+      Examples:
+        | item        | in |
+        | Full Screen | 5  |
+        | Zoom        | 4  |
+
+    Scenario: Minimize puts the window away
+      When the user chooses "Window > Minimize" in the system's menu bar
+      Then the property "visibility" of "window" is 3
+      And the property "triggers" of "window" is 0
