@@ -366,6 +366,83 @@ Feature: No Qt global in a file of Ljós's API
         1 files, 0 lowered, 1 kept
         """
 
+    # Qt 6.11 reads a Locale.FormatType handed to Qt.formatDate and the rest
+    # as the Qt.DateFormat of the same number: LongFormat writes a text date,
+    # ShortFormat an ISO one. The lowered file writes the same with a pattern
+    # in the C locale, whose names Qt's text dates use (#1296).
+    @ljos-only @headless
+    Scenario: A date written in a locale's long or short format is lowered to the pattern Qt writes
+      Given the file "Stamp.qml":
+        """qml
+        import QtQuick
+        Item {
+          readonly property var day: new Date(2024, 0, 5, 14, 7, 9)
+          property string time: Qt.formatTime(day, Locale.ShortFormat)
+          property string date: Qt.formatDate(day, Locale.LongFormat)
+          property string both: Qt.formatDateTime(day, Locale.ShortFormat)
+        }
+        """
+      When the author runs "ljos migrate --write ."
+      Then the command prints:
+        """
+        lowered ./Stamp.qml (8 edits)
+        renamed ./Stamp.qml to Stamp.ljos; files outside . were not looked in
+        1 files, 1 lowered, 0 kept
+        """
+      And the file "Stamp.ljos" is:
+        """ljos
+        import Ljos.Ui
+        import Ljos.Core
+        Item {
+          readonly property var day: new Date(2024, 0, 5, 14, 7, 9)
+          property string time: Locale.named("C").formatTime(day, "HH:mm:ss")
+          property string date: Locale.named("C").formatDate(day, "ddd MMM d yyyy")
+          property string both: Locale.named("C").formatDateTime(day, "yyyy-MM-dd'T'HH:mm:ss")
+        }
+        """
+
+    @ljos-only
+    Scenario: A date in a locale's format, lowered, writes what Qt writes
+      Given Qt QML is lowered to the Ljós API
+      And the QML:
+        """qml
+        import QtQuick
+        Item {
+          objectName: "root"
+          readonly property var day: new Date(2024, 0, 5, 14, 7, 9)
+          property string shortTime: Qt.formatTime(day, Locale.ShortFormat)
+          property string longTime: Qt.formatTime(day, Locale.LongFormat)
+          property string shortDate: Qt.formatDate(day, Locale.ShortFormat)
+          property string longDate: Qt.formatDate(day, Locale.LongFormat)
+          property string shortBoth: Qt.formatDateTime(day, Locale.ShortFormat)
+          property string longBoth: Qt.formatDateTime(day, Locale.LongFormat)
+        }
+        """
+      Then the property "shortTime" of "root" is "14:07:09"
+      And the property "longTime" of "root" is "14:07:09"
+      And the property "shortDate" of "root" is "2024-01-05"
+      And the property "longDate" of "root" is "Fri Jan 5 2024"
+      And the property "shortBoth" of "root" is "2024-01-05T14:07:09"
+      And the property "longBoth" of "root" is "Fri Jan 5 14:07:09 2024"
+
+    # DECISION: NarrowFormat writes nothing in Qt 6.11; a file that asks for
+    # it is kept rather than lowered to an empty string.
+    @ljos-only @headless
+    Scenario: A date in a locale's narrow format stays Qt's
+      Given the file "Stamp.qml":
+        """qml
+        import QtQuick
+        Item {
+          property string time: Qt.formatTime(new Date(), Locale.NarrowFormat)
+        }
+        """
+      When the author runs "ljos migrate ."
+      Then the command prints:
+        """
+        kept ./Stamp.qml:3:25: `Qt.formatTime` given a format that is not a string has no home in Ljós's API yet
+        1 files, 0 lowered, 1 kept
+        """
+
     @ljos-only @headless
     Scenario: A file whose own property hides a home reaches it through Ljos.Core's name
       Given the file "Main.qml":
@@ -458,3 +535,22 @@ Feature: No Qt global in a file of Ljós's API
         }
         """
       Then the log has a warning matching "App\.exit\(3\): the code does not reach the process yet"
+
+  Rule: A word of a string or a comment names nothing
+
+    # https://github.com/hal-c2/ljos-ui/issues/1304
+    @api-QtQml.Qt.alpha
+    @ljos-only @headless
+    Scenario: UI copy that says "Color" does not keep `Qt.alpha` from lowering
+      Given the file "Settings.qml":
+        """qml
+        import QtQuick
+        Rectangle {
+          // Color, as the settings page calls it
+          property string label: "Color scheme"
+          color: Qt.alpha("red", 0.5)
+        }
+        """
+      When the author runs "ljos migrate --write ."
+      Then the command's output mentions "lowered ./Settings.qml"
+      And the command's output mentions "1 files, 1 lowered, 0 kept"

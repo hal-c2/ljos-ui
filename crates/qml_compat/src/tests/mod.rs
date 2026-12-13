@@ -475,3 +475,12 @@ fn a_font_loader_lowers_as_it_is() {
         "{text}"
     );
 }
+
+/// A test is kept by design: it stays `.qml`, and `ljos test` runs it as
+/// written, so its reason says that rather than wait on Ljós (#1293).
+#[test]
+fn a_test_stays_qml() {
+    let source = "import QtQuick\nimport QtTest\nTestCase { name: \"T\"; function test_a() { compare(1, 1) } }\n";
+    assert_eq!(cause_of(source), Cause::TestStaysQml);
+    assert!(kept_for(source).contains("tests stay `.qml`"));
+}

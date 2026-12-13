@@ -748,6 +748,20 @@ pub(crate) fn as_written(uri: &str) -> Option<&'static Module> {
 }
 
 /// The row of the module `uri`, when the pass lowers it.
+/// `import QtQuick.Controls` where its controls are Material's: the
+/// program starts with Material, or the file imports Material's after it.
+/// Its types are those of `QtQuick.Controls`, and its line Ljós's Material.
+pub(crate) static CONTROLS_AS_MATERIAL: Row = Row {
+    uri: "QtQuick.Controls",
+    qt: Qt::Controls,
+    under_name: UnderName::Drops,
+    styled: false,
+    described: Described::WithLjos,
+    lowers_to: Ljos::Material,
+    takes_the_line: true,
+    names_types: true,
+};
+
 pub(crate) fn row(uri: &str) -> Option<&'static Row> {
     ROWS.iter().find(|row| row.uri == uri)
 }

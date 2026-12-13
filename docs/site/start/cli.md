@@ -126,12 +126,17 @@ A file `ljos migrate` cannot lower whole is kept as it was (it still runs as wri
 - `--types <FILE>`: The program's own types, as `ljos run --types` reads them (default: `ljostypes.json` in the first path's directory).
 - `--catalogue <FILE>`: Rewrite a Qt translation catalogue (`app_xx.ts`) as `xx.po` beside it.
 - `-I, --import-path <DIR>`: A directory on the program's import path; a module below it is treated as the program's own.
+- `--all-reasons`: Say every reason a file is kept, each on a line of its own after the first: `  and <file>:<line>:<column>: <why>`.
+- `--json <FILE>`: Also write a report to `<FILE>`: for each file whether it was lowered (with its edits) or kept, with every reason as `line`, `column`, `reason` and, for a file kept because another one is, that file as `cascade`.
 
 ### Example
+
+A file that imports `QtTest` is a test: it stays `.qml`, and its `kept` line says so (`ljos test` runs it as written). When a file is renamed to `.ljos`, the files below the directory that the rename does not rewrite (a plugin's manifest, a build script) and that name it are listed: `<file> is named in <files>, which are not rewritten: name <Name>.ljos there`.
 
 ```sh
 ljos migrate .
 ljos migrate --write .
+ljos migrate --all-reasons --json report.json .
 ```
 
 ## `ljos audit`
