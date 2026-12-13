@@ -233,17 +233,7 @@ impl Audit {
         let home = Home::new()?;
         ljos_platform::Platform::of(&engine).set_env(home.env());
         render::register_example(&engine, self.example.as_deref());
-        if let Some((dump, label)) = types {
-            let standing = engine
-                .register_stand_ins(dump)
-                .map_err(|e| anyhow::anyhow!("{label}: {e}"))?;
-            if !standing.types.is_empty() {
-                crate::stderr::line(&format!(
-                    "ljos: {label}: {} stand in: no Rust code provides them",
-                    standing.types.join(", ")
-                ));
-            }
-        }
+        crate::run::stand_in(&engine, types).map_err(|e| anyhow::anyhow!("{e}"))?;
         let oracle = match (&self.example, types) {
             (Some(_), _) => ljos::dev::EngineOracle::from_engine(&engine),
             (None, Some(types)) => crate::run::oracle_for_types(types)?,
@@ -267,11 +257,6 @@ impl Audit {
             })
             .collect::<anyhow::Result<Vec<String>>>()?;
         let source = render::load_with(dir, &self.import_path, &keys, oracle)?;
-        // Before the roots are made, so nothing binds to the module's own
-        // roles first.
-        let theme = crate::run::read_theme(self.theme.as_deref(), &files[0], dir)?;
-        ljos_design_qml::theme::apply(&engine, theme.as_ref())
-            .map_err(crate::run::theme_refused)?;
         engine.set_component_source(source);
         render::stage_resources(&engine, dir);
         let mut audited = Vec::new();
@@ -281,11 +266,22 @@ impl Audit {
             // is shared, and a turn of one file's is not a later file's.
             engine.record_turns(false);
             ljos_audit::watch(&engine);
+            // Each file's own theme, the nearest `theme.json` above it,
+            // before its root is made so nothing binds to the module's own
+            // roles first; none takes the last file's away.
+            let theme = crate::run::read_theme(self.theme.as_deref(), file, dir)?;
+            ljos_design_qml::theme::apply(&engine, theme.as_ref())
+                .map_err(crate::run::theme_refused)?;
+            // The faults filed from here on are this file's.
+            let options = Options {
+                faults_after: engine.faults_reported(),
+                ..options.clone()
+            };
             ljos_controls::set_application_arguments(
                 &engine,
                 [crate::run::program(), file.display().to_string()],
             );
-            let report = self.file(&engine, key, options)?;
+            let report = self.file(&engine, key, &options)?;
             audited.push((file.clone(), dir.to_owned(), report));
         }
         // The engine writes what `Settings` holds as it goes, before the

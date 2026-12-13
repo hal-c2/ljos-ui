@@ -47,10 +47,47 @@ Feature: Checking and auditing a program whose modules are on its import path
       Then the command exits with status 0
       And the command's output mentions "1 files, 0 errors"
 
-    Scenario: Without it the module is not found
+    Scenario: Without it the module's types are not known
       When the author runs "ljos check app --no-lint"
       Then the command exits with status 1
-      And the command's output mentions "Parts"
+      And the command's output mentions "`Badge` is not a type of anything the file imports"
+
+    Scenario: A mistake below the import path is not the project's
+      Given the file "shared/Parts/Spare.qml":
+        """qml
+        import QtQuick
+        Rectangle { width: 40; height: 20; color: "steelblue"
+        """
+      When the author runs "ljos check app -I shared --no-lint"
+      Then the command exits with status 0
+      And the command's output mentions "1 files, 0 errors"
+      And the command's output does not mention "Spare.qml"
+
+    Scenario: The project's own types and the import path are read together
+      Given the file "app/ljostypes.json":
+        """json
+        {"format": 2, "modules": [{"uri": "App.Gauges", "versions": ["1.0"], "types": [
+          {"name": "Gauge", "since": "1.0", "base": "Item", "baseModule": "QtQuick",
+           "creatable": true, "defaultProperty": null, "attached": null,
+           "properties": [], "signals": [], "methods": []}]}]}
+        """
+      And the file "app/Main.qml":
+        """qml
+        import QtQuick
+        import App.Gauges
+        import Parts
+
+        Rectangle {
+            width: 200
+            height: 100
+            color: "white"
+            Badge { x: 10; y: 10 }
+            Gauge { x: 60; y: 10; width: 40; height: 20 }
+        }
+        """
+      When the author runs "ljos check app -I shared --no-lint"
+      Then the command exits with status 0
+      And the command's output mentions "1 files, 0 errors"
 
   Rule: `ljos audit` reads the import path, and audits many files at once
 
@@ -63,11 +100,12 @@ Feature: Checking and auditing a program whose modules are on its import path
       Given the file "app/Panel.qml":
         """qml
         import QtQuick
+        import QtQuick.Controls
         Rectangle {
             width: 100
             height: 50
             color: "white"
-            Rectangle { x: 90; width: 40; height: 20; color: "red" }
+            Button { x: 90; text: "Help" }
         }
         """
       When the author runs "ljos audit app -I shared --matrix current --rules layout-offscreen"
@@ -112,6 +150,47 @@ Feature: Checking and auditing a program whose modules are on its import path
       When the author runs "ljos audit app/Heavy.qml app/Main.qml -I shared --matrix current --rules health-turn-over-budget"
       Then the command exits with status 1
       And the command's output mentions "2 file(s): 1 error(s), 0 warning(s), 0 hint(s)"
+
+    Scenario: One file's fault is not counted against the files after it
+      Given the file "app/Broken.qml":
+        """qml
+        import QtQuick
+        Rectangle {
+            width: 100
+            height: 50
+            Component.onCompleted: { throw new Error("broken at start") }
+        }
+        """
+      When the author runs "ljos audit app/Broken.qml app/Main.qml -I shared --matrix current --rules health-fault"
+      Then the command exits with status 1
+      And the command's output mentions "broken at start"
+      And the command's output mentions "2 file(s): 1 error(s), 0 warning(s), 0 hint(s)"
+
+    Scenario: Several files' reports in JSON are each under its file
+      Given the file "app/Panel.qml":
+        """qml
+        import QtQuick
+        Rectangle { width: 100; height: 50; color: "white" }
+        """
+      When the author runs "ljos audit app/Main.qml app/Panel.qml -I shared --matrix current --rules layout-offscreen --json"
+      Then the command exits with status 0
+      And the command's output mentions "{\"files\":[{\"file\":\"app/Main.qml\",\"report\":{"
+      And the command's output mentions "{\"file\":\"app/Panel.qml\",\"report\":{"
+      And the command's output does not mention "file(s):"
+
+    Scenario: Each file of a directory is audited under its own theme
+      Given the file "app/sub/Card.qml":
+        """qml
+        import QtQuick
+        Rectangle { width: 100; height: 50; color: "white" }
+        """
+      And the file "app/sub/theme.json":
+        """
+        { this is not a theme
+        """
+      When the author runs "ljos audit app -I shared --matrix current --rules layout-offscreen"
+      Then the command exits with status 1
+      And the command's output mentions "sub/theme.json"
 
     Scenario: A directory of one file is said as a directory of several
       Given the file "solo/Main.qml":

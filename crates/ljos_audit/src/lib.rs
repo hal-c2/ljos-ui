@@ -93,6 +93,11 @@ pub struct Options {
     /// on it for a few seconds of its time to see its heap and its frames
     /// ([`watch`]). Not given, [`Report::not_checked`] names those codes.
     pub clock: AppClock,
+    /// The faults the scene is judged by are those filed after this many
+    /// ([`Engine::faults_reported`]): a host that makes scenes one after
+    /// another in one engine gives the count from before each, so one
+    /// scene's fault is not a later one's. 0: every fault.
+    pub faults_after: u64,
 }
 
 /// The clock an application's timers run on, for [`Options::clock`].
@@ -142,6 +147,7 @@ impl Options {
             // host (app_audit, the observer) turns it off.
             act: true,
             clock: AppClock::default(),
+            faults_after: 0,
         }
     }
 
