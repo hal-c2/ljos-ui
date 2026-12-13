@@ -1443,23 +1443,13 @@ fn compute(plan: &Plan, width: f64, height: f64) -> Vec<(ObjectId, Geometry)> {
             .ok()
             .and_then(|i| plan.cells.get(i))
             .map(|c| {
-                let (x, w) = fit(
-                    0.0,
-                    width,
-                    c.margins[0],
-                    c.margins[2],
-                    &c.hint[H],
-                    h_align(c.align, false),
-                );
-                let (y, h) = fit(
-                    0.0,
-                    height,
-                    c.margins[1],
-                    c.margins[3],
-                    &c.hint[V],
-                    v_align(c.align),
-                );
-                (c.item, [x, y, w, h])
+                // Qt 6.11: a stack's page takes its margins into its own
+                // size, stays at 0, 0 and ignores its Layout.alignment.
+                let size = |axis: usize, room: f64| {
+                    let m = c.margins[axis] + c.margins[axis + 2];
+                    room.min(c.hint[axis].max + m).max(c.hint[axis].min + m)
+                };
+                (c.item, [0.0, 0.0, size(H, width), size(V, height)])
             })
             .into_iter()
             .collect();
