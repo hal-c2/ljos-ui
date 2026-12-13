@@ -5,7 +5,6 @@
 # the reasons already written. A fix removes its line.
 
 # 3d
-skottie-3d-rotation-order.json 3d: 3D layers and cameras are drawn flat (score 0.587 at frame 299)
 skottie-camera-precomp.json 3d: 3D layers and cameras are drawn flat (48 differing pixels together at frame 150 (score 0.989))
 skottie-text-grouping-alignment-2.json 3d: its 3D rotation squashes the letters flat; ThorVG, whose picture this is, draws them unturned (score 0.764 at frame 2159)
 
@@ -90,7 +89,6 @@ skottie-phonehub-svgo-no-masks-onboard_min.json no-reference: minified without t
 skottie-phonehub-svgo-onboard_min.json no-reference: minified without the `a` of its animated properties, which the 1.0.1 schema requires: lottie-web 5.13.0 stops on it ("Cannot read properties of undefined (reading 'length')") and ThorVG (dotlottie-rs 0.1.61) draws nothing ("render: Unknown")
 
 # paths
-skottie-gradient-opacity.json paths: shapes, paths, strokes or transforms drawn wrong (400 differing pixels together at frame 1 (score 0.990))
 skottie-gradient-radial-highlight.json paths: shapes, paths, strokes or transforms drawn wrong (4 differing pixels together at frame 1 (score 0.998))
 skottie-motion-blur-ph-360.json paths: shapes, paths, strokes or transforms drawn wrong (10 differing pixels together at frame 59 (score 0.991))
 skottie-motion-blur-ph0.json paths: shapes, paths, strokes or transforms drawn wrong (10 differing pixels together at frame 59 (score 0.991))
@@ -103,7 +101,6 @@ skottie-phonehub-svgo-onboard.json paths: shapes, paths, strokes or transforms d
 skottie-spatial-supernormal.json paths: shapes, paths, strokes or transforms drawn wrong (score 0.651 at frame 199)
 skottie-transform-skew.json paths: shapes, paths, strokes or transforms drawn wrong (45 differing pixels together at frame 300 (score 0.969))
 skottie-trimpath-fill.json paths: shapes, paths, strokes or transforms drawn wrong (score 0.725 at frame 299)
-skottie-trimpath-modes.json paths: shapes, paths, strokes or transforms drawn wrong (score 0.723 at frame 1)
 
 # reference
 skottie-multi-range-selectors.json reference: lottie-web 5.13.0 draws nothing for Skottie's list of range selectors, so its picture is blank (score 0.524 at frame 299)
