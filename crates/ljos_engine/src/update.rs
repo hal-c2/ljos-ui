@@ -263,14 +263,65 @@ impl Installed {
     /// begins, never by whether the binary form's mark is somewhere in
     /// it: a `kept.json` may name a file called `LJOSKEPT.png`, and a
     /// program's bytes never begin `{`. For tools: a program reads its
-    /// own kept set with [`from_binary`](Self::from_binary).
+    /// own kept set with [`from_binary`](Self::from_binary). A program
+    /// built before the binary form carries its kept set as JSON after
+    /// its own mark ([`find_legacy`](Self::find_legacy)), and is read
+    /// too: it reads an update's record as JSON, which an update still
+    /// carries ([`LEGACY_WANTS`]), so it is one an update is made for.
     pub fn read(bytes: &[u8]) -> Result<Self, ReadError> {
         let text = bytes.strip_prefix("\u{feff}".as_bytes()).unwrap_or(bytes);
         if text.trim_ascii_start().starts_with(b"{") {
             let text = std::str::from_utf8(text).map_err(|e| ReadError::Json(e.to_string()))?;
             return Self::from_json(text);
         }
-        Self::find(bytes).unwrap_or(Err(ReadError::Unmarked))
+        match Self::find(bytes) {
+            Some(Ok(installed)) => Ok(installed),
+            found => match Self::find_legacy(bytes) {
+                Some(legacy) => legacy,
+                None => found.unwrap_or(Err(ReadError::Unmarked)),
+            },
+        }
+    }
+
+    /// The kept set a program built before the binary form carries:
+    /// `LJOS-KEPT/1:`, its length in eight digits, a colon and the JSON.
+    /// Each place the mark is found is read until one is a kept set, as
+    /// [`find`](Self::find) reads the binary form's. For tools only.
+    fn find_legacy(bytes: &[u8]) -> Option<Result<Self, ReadError>> {
+        // Made at run time, so that the tool that looks for it does not
+        // find its own constant.
+        let mark = ["LJOS-", "KEPT/1:"].concat();
+        let mark = mark.as_bytes();
+        let mut first_error = None;
+        let mut at = 0;
+        while let Some(found) = bytes[at..]
+            .windows(mark.len())
+            .position(|window| window == mark)
+        {
+            let start = at + found + mark.len();
+            at = start;
+            let Some(len) = bytes
+                .get(start..start + 8)
+                .and_then(|digits| std::str::from_utf8(digits).ok())
+                .and_then(|digits| digits.parse::<usize>().ok())
+            else {
+                continue;
+            };
+            let Some(json) = bytes
+                .get(start + 9..)
+                .and_then(|rest| rest.get(..len))
+                .and_then(|json| std::str::from_utf8(json).ok())
+            else {
+                continue;
+            };
+            match Self::from_json(json) {
+                Ok(installed) => return Some(Ok(installed)),
+                Err(e) => {
+                    first_error.get_or_insert(e);
+                }
+            }
+        }
+        first_error.map(Err)
     }
 
     /// Whether the program takes an update that reaches `wants`: nothing,
@@ -1033,6 +1084,29 @@ mod tests {
         // Neither: no kept set.
         let none = Installed::read(b"\x7fELF no mark here").unwrap_err();
         assert!(matches!(none, ReadError::Unmarked), "{none}");
+    }
+
+    #[test]
+    fn a_program_built_before_the_binary_form_is_read_for_its_kept_set() {
+        // As such a program carries it: a mark, the length in eight
+        // digits, a colon and the JSON, among the program's other bytes.
+        let installed = shaken();
+        let json = serde_json::to_string(&installed).unwrap();
+        let mark = ["LJOS-", "KEPT/1:"].concat();
+        let embedded = format!("{mark}{:08}:{json}", json.len());
+        let program = [
+            format!("\x7fELF...{mark}garbage...").as_bytes(),
+            embedded.as_bytes(),
+            b"\0more code".as_slice(),
+        ]
+        .concat();
+        assert_eq!(Installed::read(&program).unwrap(), installed);
+        // One whose JSON does not read says why.
+        let json = r#"{"shake": 1}"#;
+        let broken = format!("{mark}{:08}:{json}", json.len());
+        let program = [b"\x7fELF".as_slice(), broken.as_bytes()].concat();
+        let refused = Installed::read(&program).unwrap_err();
+        assert!(matches!(refused, ReadError::Json(_)), "{refused}");
     }
 
     /// An update's record whose table holds one long name and `modules`
