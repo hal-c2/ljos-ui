@@ -169,7 +169,7 @@ fn save(engine: &Engine, win: ObjectId, section: &str) {
 pub(super) fn ending(engine: &Engine, win: ObjectId) {
     let shown = engine
         .untrack(|| engine.get(win, Window::VISIBLE))
-        .is_ok_and(|v| v.to_boolean());
+        .unwrap_or(false);
     if shown && let Some(id) = id(engine, win) {
         say(engine, win, &section(&id));
     }
