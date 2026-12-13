@@ -136,6 +136,11 @@ pub use sensors::{
 pub use settings::{Settings, flush_writes};
 pub use startup::{StartupWait, StartupWaits};
 pub use window_handle::NativeWindow;
+/// Whether this build has the workers (the `worker` feature): with them
+/// `WorkerScript` and `Ljos.Core`'s `Worker` are registered, and without
+/// them a file that makes one is told how to build them in.
+pub const WORKERS: bool = cfg!(feature = "worker");
+
 #[cfg(feature = "worker")]
 pub use worker::Worker;
 #[cfg(feature = "worker")]
