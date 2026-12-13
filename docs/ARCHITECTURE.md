@@ -811,7 +811,7 @@ DECISION: a hold keyframe holds, as the format says. Qt 6.11.2 does not hold it,
 - image layers;
 - colour glyph faces and font variation axes in text layers (letters are drawn from their outlines);
 - expressions;
-- repeaters, merge paths, round corners, and star roundness;
+- twist (a warning says it is not drawn);
 - clipping a precomp to its size, and clipping to the canvas;
 - 3D layers and auto-orient;
 - elliptical radial gradients and non-uniform stroke scaling;
