@@ -21,24 +21,10 @@ lottiefiles/shape-style/gradient-linear-midpoint.json gradient-fill: the stops b
 lottiefiles/layers/image-layer-transform.json image-layer: image layers are not drawn
 lottiefiles/layers/image-layer.json image-layer: image layers are not drawn
 
-# offset-path
-lottiefiles/shape-modifiers/offset-path-round.json offset-path: not built, the shape is drawn unchanged
-lottiefiles/shape-modifiers/offset-path.json offset-path: not built, the shape is drawn unchanged
-
-# polystar
-lottiefiles/shapes/star-round.json polystar: star roundness is ignored, tips stay sharp
-
 # pucker-bloat
-lottiefiles/shape-modifiers/bloat.json pucker-bloat: not built, the shape is drawn unchanged
-lottiefiles/shape-modifiers/pucker.json pucker-bloat: not built, the shape is drawn unchanged
-
-# round-corners
-lottiefiles/shape-modifiers/round-corners.json round-corners: not built, corners stay sharp
+lottiefiles/shape-modifiers/pucker.json pucker-bloat: the outline matches; the round join where it turns straight back at the two side cusps ends about half a pixel short of After Effects'
 
 # trim-paths
 lottiefiles/shape-modifiers/trim-individually.json trim-paths: drawn right, but its path direction d: 2 is outside the 1.0.1 schema
 lottiefiles/shape-modifiers/trim-simultaneously.json trim-paths: drawn right, but its path direction d: 2 is outside the 1.0.1 schema
 
-# zig-zag
-lottiefiles/shape-modifiers/zig-zag-smooth.json zig-zag: not built, the shape is drawn unchanged
-lottiefiles/shape-modifiers/zig-zag.json zig-zag: not built, the shape is drawn unchanged
