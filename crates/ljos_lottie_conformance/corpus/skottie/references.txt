@@ -1,6 +1,6 @@
 # The files whose pictures ThorVG drew (dotlottie-rs 0.1.61), not lottie-web,
 # and why. Each name is from this directory; the reason is what lottie-web
-# 5.13.0 said when it refused the file.
+# 5.13.0 said when it refused the file, or what it draws against the format.
 
 # A 3D camera layer: lottie-web's SVG renderer draws none ("You're using a 3d
 # camera. Try the html renderer.").
@@ -28,3 +28,11 @@ skottie-text-animator-8.json lottie-web reads a property this file does not have
 # lottie-web stops on this file ("Cannot read properties of undefined
 # (reading 'x')").
 skottie_sample_multiframe.json lottie-web cannot read this file
+
+# A track matte lottie-web 5.13.0 draws against the format: it lends a matte
+# only from a layer marked `td` (a `<use>` of an element only those get), so
+# a layer `tp` names without `td` hides all it mattes, and it makes no mask
+# for a luma inverted matte (`tt` 4), so such a layer is drawn whole. ThorVG,
+# Skia and After Effects use the named layer's picture and invert its luma.
+skottie-chained-mattes.json lottie-web draws a luma inverted matte (tt 4) as no matte
+skottie-matte-visible.json lottie-web lends no matte from a layer tp names without td
