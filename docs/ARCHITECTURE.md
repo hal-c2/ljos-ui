@@ -805,13 +805,14 @@ Caret and selection geometry come from Parley's `Cursor`/`Selection`. Parley's `
 - markers;
 - text layers: the file's glyphs, or a font's where it has none (fonts the file carries in `data:` URLs reach only that file), justification, tracking, line height, baseline shift, all caps, paragraph boxes, fill and stroke, animators with range, word and ramp selectors and their groupings, text on a path, and glyphs that are compositions (`features/lottie/lottie-text.feature`).
 - the path modifiers: offset path (holes shrink as the region grows), pucker and bloat, zig-zag (sharp and smooth), round corners, merge paths (all five modes, cut in the frame's pixels), and the repeater (copies, offset, transform, opacity, above or below), with star and polygon roundness. A repeater draws at most 16 384 shapes, a zig-zag makes at most 65 536 points, and a merge that would cut too much keeps its shapes as they are.
+- expressions, settled into keyframes as the file is read: `loopIn` and `loopOut` natively, anything else on QuickJS with the `expressions` feature, under one deadline per file (`features/lottie/lottie-expressions.feature`).
 
 DECISION: a hold keyframe holds, as the format says. Qt 6.11.2 does not hold it, so that scenario is `@qt-diverges`. A layer's out point is exclusive, and the composition's last frame is drawn just before `op`. `quality` is kept but changes nothing. Strokes and radial gradients under a non-uniform scale use the mean scale. DECISION: every shape of a layer is built and cut by its modifiers before any style paints, as the format says modifiers apply to the shapes before them in their scope and its groups; Qt 6.11.2 cuts each shape on its own when a trim runs them as one path, so that scenario is `@qt-diverges` (`features/lottie/lottie-trim.feature`). DECISION: only direction 3 reverses a shape; the 2 After Effects writes for its default lies outside the 1.0.1 schema and draws as 1 in its pictures (`features/lottie/lottie-direction.feature`).
 
 **Not built yet:**
 - image layers;
 - colour glyph faces and font variation axes in text layers (letters are drawn from their outlines);
-- expressions;
+- expressions on a text document (refused with an info, the document keeps its keyframes), and, without the `expressions` feature, any expression but the `loopIn` and `loopOut` loops (the property keeps its own value);
 - twist (an info in the log says it is not drawn);
 - clipping a precomp to its size, and clipping to the canvas;
 - 3D layers and auto-orient;
