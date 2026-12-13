@@ -712,7 +712,10 @@ pub struct BackdropTally {
 #[derive(Debug)]
 struct KeptPicture {
     op: Arc<BackdropOp>,
-    world: Affine,
+    /// Logical to device pixels, the viewport's corner included: a moved
+    /// viewport moves the picture on the target even where what it
+    /// captures stays the same.
+    device: Affine,
     ppp: f32,
     beneath: u64,
     captured: Rect,
@@ -722,13 +725,13 @@ impl KeptPicture {
     fn holds_for(
         &self,
         op: &Arc<BackdropOp>,
-        world: Affine,
+        device: Affine,
         ppp: f32,
         beneath: u64,
         captured: Rect,
     ) -> bool {
         (Arc::ptr_eq(&self.op, op) || *self.op == **op)
-            && self.world == world
+            && self.device == device
             && self.ppp == ppp
             && self.beneath == beneath
             && self.captured == captured
@@ -760,15 +763,26 @@ impl BackdropTally {
             if let Some(id) = item.clip {
                 clip = clip.intersect(snap.clip(id).bbox);
             }
-            if !(clip.width() > 0.0 && clip.height() > 0.0) {
+            // The painters cut it to whole device pixels, rounding each
+            // edge, so a clip narrower than one paints nothing either.
+            let cut = to_device.transform_rect_bbox(clip);
+            let cut = Rect::new(
+                cut.x0.round(),
+                cut.y0.round(),
+                cut.x1.round(),
+                cut.y1.round(),
+            )
+            .intersect(target);
+            if !(cut.width() >= 1.0 && cut.height() >= 1.0) {
                 continue;
             }
             let backdrops = list.ops().iter().filter_map(|d| match d {
                 DrawOp::Backdrop { op, .. } if op.material.samples() => Some(op),
                 _ => None,
             });
+            let device = to_device * item.world;
             for op in backdrops {
-                let sample = (to_device * item.world).transform_rect_bbox(op.sample_region());
+                let sample = device.transform_rect_bbox(op.sample_region());
                 let captured = Rect::new(
                     sample.x0.floor(),
                     sample.y0.floor(),
@@ -788,7 +802,7 @@ impl BackdropTally {
                 let held = kept
                     .remove(&item.node)
                     .or_else(|| self.kept.remove(&item.node))
-                    .filter(|k| k.holds_for(op, item.world, ppp, beneath, captured));
+                    .filter(|k| k.holds_for(op, device, ppp, beneath, captured));
                 if held.is_none() {
                     out.redrawn += 1;
                     let scale = item.world.determinant().abs().sqrt() as f32 * ppp;
@@ -799,7 +813,7 @@ impl BackdropTally {
                     item.node,
                     held.unwrap_or_else(|| KeptPicture {
                         op: Arc::clone(op),
-                        world: item.world,
+                        device,
                         ppp,
                         beneath,
                         captured,
@@ -3001,6 +3015,44 @@ mod tally_tests {
         );
         let open = tally.frame(&tree.compose(viewport, 2), 1.0);
         assert_eq!((open.shown, open.redrawn), (1, 1), "{open:?}");
+    }
+
+    /// A clip that rounds to no device pixel paints nothing, so it reads
+    /// nothing: once it opens, the glass's first picture is counted.
+    #[test]
+    fn glass_clipped_under_a_device_pixel_costs_nothing() {
+        let mut tree = RenderTree::new();
+        let pane = glass_on(&mut tree, 20.0);
+        let thin = Rect::new(0.1, 0.0, 0.3, 60.0);
+        tree.set_clip(pane, Some(crate::tree::ClipSpec::rect(thin)));
+        let viewport = Rect::new(0.0, 0.0, 200.0, 200.0);
+        let mut tally = BackdropTally::default();
+        assert_eq!(
+            tally.frame(&tree.compose(viewport, 1), 1.0),
+            BackdropFrame::default()
+        );
+        tree.set_clip(
+            pane,
+            Some(crate::tree::ClipSpec::rect(Rect::new(0.0, 0.0, 60.0, 60.0))),
+        );
+        let open = tally.frame(&tree.compose(viewport, 2), 1.0);
+        assert_eq!((open.shown, open.redrawn), (1, 1), "{open:?}");
+    }
+
+    /// Glass wider than the window captures the whole window wherever the
+    /// window looks, but a moved viewport moves the picture on the target,
+    /// so it is taken again; an unmoved one keeps it.
+    #[test]
+    fn a_moved_viewport_takes_the_picture_again() {
+        let mut tree = RenderTree::new();
+        glass_on(&mut tree, 0.0);
+        let mut tally = BackdropTally::default();
+        let here = Rect::new(0.0, 20.0, 40.0, 60.0);
+        assert_eq!(tally.frame(&tree.compose(here, 1), 1.0).redrawn, 1);
+        let still = tally.frame(&tree.compose(here, 2), 1.0);
+        assert_eq!(still.redrawn, 0, "{still:?}");
+        let moved = tally.frame(&tree.compose(Rect::new(10.0, 20.0, 50.0, 60.0), 3), 1.0);
+        assert_eq!((moved.shown, moved.redrawn), (1, 1), "{moved:?}");
     }
 
     /// The painters keep one picture a node, so two different glasses on
