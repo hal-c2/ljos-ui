@@ -498,6 +498,63 @@ fn write_now(engine: &Engine, file: &SettingsFile) {
     writer().post(file.path.clone(), text, Some(reply));
 }
 
+/// The application's own settings file (the one a `Settings` with no
+/// location keeps), as the engine holds it.
+fn application_file(engine: &Engine) -> Option<Rc<SettingsFile>> {
+    let path = match default_path(engine) {
+        Ok(path) => path,
+        Err(err) => {
+            engine.log(
+                LogLevel::Warning,
+                CATEGORY,
+                format!("Settings: cannot resolve file: {err}"),
+            );
+            return None;
+        }
+    };
+    Some(Rc::clone(
+        engine
+            .extension::<SettingsFiles>()
+            .files
+            .borrow_mut()
+            .entry(path.clone())
+            .or_insert_with(|| Rc::new(SettingsFile::load(path))),
+    ))
+}
+
+/// What the toolkit keeps for the application in its settings file,
+/// beside what its `Settings` keep: a window's place and state between
+/// runs. A number reads back as its text, as from a `Settings`; an object
+/// or a list as it was kept.
+pub fn kept(engine: &Engine, section: &str, key: &str) -> Option<Value> {
+    application_file(engine)?
+        .get(section, key)
+        .map(|stored| stored.value(engine))
+}
+
+/// Keeps `value` under `key` of `section` of the application's settings
+/// file. It is written by [`write_kept`], or when the engine goes.
+pub fn keep(engine: &Engine, section: &str, key: &str, value: Value) {
+    let Some(file) = application_file(engine) else {
+        return;
+    };
+    if file
+        .get(section, key)
+        .is_some_and(|old| old.text(engine) == Stored::Value(value.clone()).text(engine))
+    {
+        return;
+    }
+    file.put(section, key.to_owned(), Stored::Value(value));
+    *file.pending_text.borrow_mut() = Some(file.render(engine));
+}
+
+/// Writes what [`keep`] kept, if anything changed.
+pub fn write_kept(engine: &Engine) {
+    if let Some(file) = application_file(engine) {
+        write_now(engine, &file);
+    }
+}
+
 /// Waits until every settings file handed to the writer is on disk. For
 /// tests and for a host that is about to exit.
 pub fn flush_writes() {

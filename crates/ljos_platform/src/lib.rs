@@ -136,7 +136,7 @@ pub use sensors::{
     Measurement, NoSensors, OrientationReading, OrientationSensor, PressureReading, PressureSensor,
     Sensor, SensorKind, SensorReading, SensorRequest, SensorService, SensorSink,
 };
-pub use settings::{Settings, flush_writes};
+pub use settings::{Settings, flush_writes, keep, kept, write_kept};
 pub use startup::{StartupWait, StartupWaits};
 pub use toolbar::{
     RecordedToolbars, SystemToolbar, ToolbarEntry, ToolbarItem, ToolbarService, ToolbarStyle,

@@ -9254,6 +9254,7 @@ module QtQuick
 		prop backdrop Backdrop
 		prop effectiveBackdrop Backdrop readonly
 		prop active QtQml.bool named readonly
+		prop restorationId QtQml.string named
 		prop transientParent QtQml.QtObject named pointer
 		prop screen QtQml.QtObject named pointer readonly
 		prop activeFocusItem QtQml.QtObject named pointer readonly
@@ -9272,6 +9273,7 @@ module QtQuick
 		signal backdropChanged
 		signal effectiveBackdropChanged
 		signal activeChanged
+		signal restorationIdChanged
 		signal transientParentChanged
 		signal screenChanged
 		signal activeFocusItemChanged

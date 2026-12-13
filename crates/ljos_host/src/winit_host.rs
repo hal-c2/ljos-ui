@@ -400,6 +400,15 @@ impl<U: 'static> HostControl for WinitControl<'_, U> {
             .map_err(|e| HostError::Window(e.to_string()))?;
         platform::made(&window);
         platform::set_buttons(&window, a.decorations, a.buttons);
+        // winit on macOS puts the content's corner, not the frame's, at a
+        // new window's position, where it moves the frame and tells of the
+        // frame's when the window moves: the frame goes where it was told,
+        // so that a window put back where it said it was (a restored one,
+        // #1289) is not a title bar higher.
+        #[cfg(target_os = "macos")]
+        if let Some([x, y]) = a.position {
+            window.set_outer_position(LogicalPosition::new(x, y));
+        }
         if a.state == WindowState::Minimized {
             window.set_minimized(true);
         }
