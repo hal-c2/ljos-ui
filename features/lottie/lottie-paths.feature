@@ -14,11 +14,13 @@ Feature: Layers move along their paths and in depth, and show pictures
   An image layer shows a picture from the file's assets, embedded in the
   file as a `data:` URL, stretched to the size the asset declares and moved
   as any layer is. A layer that orients itself along its path (`ao`) turns
-  to face the way its position moves. A 3D layer (`ddd`) also turns about x
-  (`rx`) and y (`ry`): it is seen straight on, so a turn about y narrows it
-  and one about x flattens it; it turns about z first, then y, then x. A
-  gradient's opacity stops blend with its colours before the colour is laid
-  down, so a colour fading out still turns into the next one.
+  to face the way its position moves, keeps facing so while it stops, and
+  before it first moves faces the way it will set off. A 3D layer (`ddd`)
+  also turns about x (`rx`) and y (`ry`): it is seen straight on, so a turn
+  about y narrows it and one about x flattens it; it turns about z first,
+  then y, then x. A gradient's opacity stops blend with its colours before
+  the colour is laid down, so a colour fading out still turns into the next
+  one.
 
   Every file here is 100 by 100 and the window behind it is black.
 
@@ -85,6 +87,55 @@ Feature: Layers move along their paths and in depth, and show pictures
       """
     Then the pixel at 50, 30 of the window is "#ffffff"
     And the pixel at 70, 10 of the window is "#000000"
+
+  Scenario: A layer that stops on its path keeps facing the way it came
+    The layer moves straight down until frame 5 and then stays at 50, 50.
+    The file starts at frame 7, in the stop: the bar still stands upright,
+    as it did when it arrived, and does not fall back across.
+
+    Given the text file "auto-orient-stop.json":
+      """
+      {"v":"5.7.0","fr":10,"ip":7,"op":10,"w":100,"h":100,"layers":[{"ty":4,"ao":1,"ip":0,"op":10,"st":0,
+      "ks":{"p":{"a":1,"k":[{"t":0,"s":[50,10],"i":{"x":1,"y":1},"o":{"x":0,"y":0}},
+      {"t":5,"s":[50,50],"i":{"x":1,"y":1},"o":{"x":0,"y":0}},{"t":10,"s":[50,50]}]}},
+      "shapes":[{"ty":"rc","p":{"a":0,"k":[0,0]},"s":{"a":0,"k":[60,10]},"r":{"a":0,"k":0}},
+      {"ty":"fl","c":{"a":0,"k":[1,1,1,1]},"o":{"a":0,"k":100}}]}]}
+      """
+    And the QML:
+      """qml
+      import QtQuick
+      import Qt.labs.lottieqt
+      Item {
+        width: 100; height: 100
+        LottieAnimation { source: "auto-orient-stop.json"; autoPlay: false }
+      }
+      """
+    Then the pixel at 50, 70 of the window is "#ffffff"
+    And the pixel at 70, 50 of the window is "#000000"
+
+  Scenario: A layer that waits on its path already faces the way it will go
+    The layer stays at 50, 50 until frame 5 and then moves straight down.
+    At frame 2 the bar already stands upright, as it will when it moves.
+
+    Given the text file "auto-orient-wait.json":
+      """
+      {"v":"5.7.0","fr":10,"ip":2,"op":10,"w":100,"h":100,"layers":[{"ty":4,"ao":1,"ip":0,"op":10,"st":0,
+      "ks":{"p":{"a":1,"k":[{"t":0,"s":[50,50],"i":{"x":1,"y":1},"o":{"x":0,"y":0}},
+      {"t":5,"s":[50,50],"i":{"x":1,"y":1},"o":{"x":0,"y":0}},{"t":10,"s":[50,90]}]}},
+      "shapes":[{"ty":"rc","p":{"a":0,"k":[0,0]},"s":{"a":0,"k":[60,10]},"r":{"a":0,"k":0}},
+      {"ty":"fl","c":{"a":0,"k":[1,1,1,1]},"o":{"a":0,"k":100}}]}]}
+      """
+    And the QML:
+      """qml
+      import QtQuick
+      import Qt.labs.lottieqt
+      Item {
+        width: 100; height: 100
+        LottieAnimation { source: "auto-orient-wait.json"; autoPlay: false }
+      }
+      """
+    Then the pixel at 50, 70 of the window is "#ffffff"
+    And the pixel at 70, 50 of the window is "#000000"
 
   Scenario: A 3D layer turned about y is seen narrower
     The square is 60 wide; turned 60 degrees about y it is seen 30 wide.
