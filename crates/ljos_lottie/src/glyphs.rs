@@ -3,11 +3,16 @@
 //! A file may carry its glyphs (`chars`): outlines at size 100 and their
 //! advances, by family, style and character. One that does not names
 //! fonts (`fonts.list`) the player is to find. Both end in the same table:
-//! `chars` are read with the file, and [`resolve`] fills in every
-//! character its text layers show that `chars` lacks, from the fonts the
-//! text engine finds (the family the file names, else the engine's own),
-//! measured one character at a time and without kerning, as other players
-//! lay Lottie text out. Drawing then needs no font and no text engine.
+//! `chars` are read with the file; for a file without them, [`resolve`]
+//! measures every character its text layers show from the fonts the text
+//! engine finds (the family the file names, else the engine's own), one
+//! character at a time and without kerning, as other players lay Lottie
+//! text out. Drawing then needs no font and no text engine.
+//!
+//! A file that carries `chars` is drawn from them alone, as lottie-web
+//! draws it and as the specification allows ("a player might only render
+//! characters defined in this list"): a character they lack, or one of
+//! another family or style, takes no room and draws nothing.
 
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -54,6 +59,8 @@ pub struct Face {
 pub struct Glyphs {
     pub fonts: Vec<Font>,
     pub faces: Vec<Face>,
+    /// The file carries its glyphs (`chars`): no font is measured.
+    pub carried: bool,
 }
 
 impl Glyphs {
@@ -121,6 +128,7 @@ pub fn read(root: &Map<String, Value>) -> Glyphs {
         });
     }
     let chars = root.get("chars").and_then(Value::as_array);
+    glyphs.carried = chars.is_some();
     for c in chars.into_iter().flatten().filter_map(Value::as_object) {
         let Some(ch) = c.get("ch").and_then(Value::as_str) else {
             continue;
@@ -203,7 +211,7 @@ pub fn resolve(comp: &mut Composition, engine: &mut TextEngine) {
     for layers in comp.assets.values() {
         texts(layers, &mut wanted);
     }
-    if wanted.is_empty() {
+    if wanted.is_empty() || comp.text.carried {
         return;
     }
     let glyphs = &mut comp.text;

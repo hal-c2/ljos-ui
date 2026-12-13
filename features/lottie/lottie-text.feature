@@ -9,12 +9,13 @@
 @ljos-only
 Feature: Text layers are laid out and drawn
   A text layer shows the document in force at its time: each character
-  drawn as its glyph, from the file's own glyphs (`chars`) or else from
-  the font the file names, at the document's size, one after the other by
-  its advance and the tracking. Lines break at a line break or where a
-  paragraph box wraps them, a line height apart, and are aligned as the
-  document's justification says. Animators move, scale, colour and hide
-  the characters their range selectors pick, each by its share.
+  drawn as its glyph, from the file's own glyphs (`chars`) when it
+  carries them, else from the font the file names, at the document's
+  size, one after the other by its advance and the tracking. Lines break
+  at a line break or where a paragraph box wraps them, a line height
+  apart, and are aligned as the document's justification says.
+  Animators move, scale, colour and hide the characters their range
+  selectors pick, each by its share.
 
   Every file here is 100 by 100 and the window behind it is black. The
   file's glyph "a" is a square 50 wide and 50 high on the baseline, with
@@ -62,6 +63,27 @@ Feature: Text layers are laid out and drawn
     When 100 milliseconds pass
     Then the pixel at 50, 60 of the window is not "#000000"
     And the pixel at 10, 60 of the window is "#000000"
+
+  Scenario: A file with glyphs of its own draws no character it lacks, and gives it no room
+    Given the text file "text-missing-glyph.json":
+      """
+      {"v":"5.7.0","fr":10,"ip":0,"op":10,"w":100,"h":100,"fonts":{"list":[{"fName":"Box","fFamily":"Box","fStyle":"Regular","ascent":75}]},"chars":[{"ch":"a","size":100,"style":"Regular","w":60,"fFamily":"Box","data":{"shapes":[{"ty":"gr","it":[{"ty":"sh","ks":{"a":0,"k":{"c":true,"v":[[0,-50],[50,-50],[50,0],[0,0]],"i":[[0,0],[0,0],[0,0],[0,0]],"o":[[0,0],[0,0],[0,0],[0,0]]}}}]}]}}],"layers":[{"ty":5,"ip":0,"op":10,"st":0,"ks":{"p":{"a":0,"k":[10,50]}},"t":{"d":{"k":[{"s":{"t":"aWa","f":"Box","s":20,"j":0,"tr":0,"lh":24,"ls":0,"fc":[1,0,0]},"t":0}]},"a":[],"m":{"a":{"a":0,"k":[0,0]},"g":1},"p":{}}}]}
+      """
+    And the QML:
+      """qml
+      import QtQuick
+      import Qt.labs.lottieqt
+      Item {
+        width: 100; height: 100
+        LottieAnimation {
+            source: "text-missing-glyph.json"
+            autoPlay: false
+        }
+      }
+      """
+    When 100 milliseconds pass
+    Then the pixel at 27, 45 of the window is "#ff0000"
+    And the pixel at 39, 45 of the window is "#000000"
 
   Scenario: Characters follow each other by their advance and the tracking
     Given the text file "text-tracking.json":
