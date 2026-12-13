@@ -76,16 +76,11 @@ pub fn compile_file<O: TypeOracle>(
     compiled
 }
 
-/// Ljós's name for the Qt type an `unknown-type` message starts with
-/// (`` `HoverHandler` is not… ``, `` `Ui.MouseArea` is not… ``), as
-/// `ljos migrate` renames it. A name that is Ljós's for another type
-/// (`Drag`, Qt's attached drag and Ljós's DragHandler) is left alone: the
-/// file may well mean Ljós's.
 /// What is said of `{written}.{old}`, where `written` names Material's
-/// attached type `ty` and `old` is one of its members that is
-/// `Appearance`'s now, which every look has. Material's keeps it for a
-/// release, so that an app moves file by file. A binding and a script's
-/// write are both told.
+/// attached type `ty` (Material itself, or the object it attaches) and
+/// `old` is one of its members that is `Appearance`'s now, which every
+/// look has. Material's keeps it for a release, so that an app moves file
+/// by file. A binding and a script's write are both told.
 fn renamed_member<O: TypeOracle>(
     oracle: &O,
     ty: O::Type,
@@ -100,7 +95,10 @@ fn renamed_member<O: TypeOracle>(
         ("onSurface", "onSurface"),
     ];
     let (_, new) = RENAMED.iter().find(|(o, _)| *o == old)?;
-    if oracle.module_type(MATERIAL.0, MATERIAL.1) != Some(ty) {
+    // A binding names the type, `Material.dark: …`; a script reads the
+    // object it attaches, `p.Material`, whose type is the attached one.
+    let material = oracle.module_type(MATERIAL.0, MATERIAL.1)?;
+    if ty != material && oracle.attached(material) != Some(ty) {
         return None;
     }
     // `M.Material` under `import … as M` is `M.Appearance`, and
@@ -115,6 +113,11 @@ fn renamed_member<O: TypeOracle>(
     ))
 }
 
+/// Ljós's name for the Qt type an `unknown-type` message starts with
+/// (`` `HoverHandler` is not… ``, `` `Ui.MouseArea` is not… ``), as
+/// `ljos migrate` renames it. A name that is Ljós's for another type
+/// (`Drag`, Qt's attached drag and Ljós's DragHandler) is left alone: the
+/// file may well mean Ljós's.
 fn ljos_name_of(message: &str) -> Option<&'static str> {
     let written = message.strip_prefix('`')?.split('`').next()?;
     let name = written.rsplit('.').next()?;
