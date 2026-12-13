@@ -241,6 +241,20 @@ fn arrange(
         changes: Vec::new(),
         roots: RefCell::default(),
     };
+    // Ljós's `Row`, `Column` and `Grid` have a `spread` of their own: one
+    // the file declares would redeclare it, and `spread: true` would bind
+    // the file's, so the room would not be shared.
+    if shape != Shape::Flow
+        && let Some(at) = declared(object, "spread")
+    {
+        return Err(a.keep(
+            Layout::Declared {
+                name: "spread".to_owned(),
+                ljos: shape.ljos(),
+            },
+            at,
+        ));
+    }
     match shape {
         Shape::Positioner { .. } | Shape::Flow => a.positioner(object)?,
         Shape::Grid => {
@@ -709,17 +723,6 @@ impl Arrange<'_, '_> {
         let mut spreads = false;
         for axis in axes {
             spreads |= self.spread(object, &own, &children, axis)?;
-        }
-        // `spread: true` would bind the layout's own `spread`, not the
-        // `Grid`'s, and the room would not be shared.
-        if spreads && let Some(at) = declared(object, "spread") {
-            return Err(self.keep(
-                Layout::Declared {
-                    name: "spread".to_owned(),
-                    ljos,
-                },
-                at,
-            ));
         }
         let span = object.type_name.span;
         self.changes.push(Change {

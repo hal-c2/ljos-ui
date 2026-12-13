@@ -274,6 +274,14 @@ fn where_a_grid_layout_or_stack_layout_disagrees_the_file_is_kept() {
             "declares a `spread` of its own",
         ),
         (
+            "RowLayout { property bool spread; Item { Layout.fillWidth: true } }",
+            "Ljós's `Row` would read it as its `spread`",
+        ),
+        (
+            "Column { function spread() {} Item { width: 10; height: 10 } }",
+            "Ljós's `Column` would read it as its `spread`",
+        ),
+        (
             "RowLayout { Item { Layout.fillWidth: true } StackLayout { } }",
             "grows only where a child of it fills and is bounded by its children",
         ),
