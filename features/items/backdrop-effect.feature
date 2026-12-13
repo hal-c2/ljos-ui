@@ -875,6 +875,7 @@ Feature: BackdropEffect
       Given the QML:
         """ljos
         import Ljos.Ui
+        import Ljos.Core
         Rectangle {
           width: 200; height: 200; fill: "#ff0000"
           BackdropGroup {
@@ -884,7 +885,7 @@ Feature: BackdropEffect
             BackdropEffect { x: 20; y: 80; width: 40; height: 40; radius: 20; saturation: 0 }
             BackdropEffect {
               x: 70; y: 80; width: 40; height: 40; radius: 20; saturation: 0
-              highlight: 1; highlightAt: "20,20"
+              highlight: 1; highlightAt: point(20, 20)
             }
           }
         }
