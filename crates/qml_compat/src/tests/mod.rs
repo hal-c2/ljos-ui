@@ -55,6 +55,20 @@ fn kept_for(source: &str) -> String {
     }
 }
 
+/// A reason said twice at one place is said once, even when another
+/// reason of that place stands between the two.
+#[test]
+fn a_reason_said_twice_at_a_place_is_said_once() {
+    let at = |cause: Cause| Kept { cause, at: 7 };
+    let mut every = vec![
+        at(Cause::TestStaysQml),
+        at(Cause::Unparsed),
+        at(Cause::TestStaysQml),
+    ];
+    ordered(&mut every);
+    assert_eq!(every, vec![at(Cause::TestStaysQml), at(Cause::Unparsed)]);
+}
+
 /// Every rename in the table says what `Ljos.Ui` has: the new name is
 /// there (or in `Ljos.Core`, as `QtObject`'s `Object` is) and the old one is
 /// not, so the table and the runtime cannot drift.

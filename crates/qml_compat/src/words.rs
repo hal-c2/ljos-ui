@@ -147,10 +147,17 @@ fn template_text(bytes: &[u8], from: usize) -> (usize, bool) {
 
 /// Whether a `/` after `last` starts a regular expression: where a value
 /// cannot end, as after an operator or an opening bracket.
+///
+/// After `}` it may be either: a block ends there, or an object literal
+/// (`{a: 1} / Color`) that is divided. It is read as a division: a
+/// regular expression misread as code names more than it does, and so
+/// keeps a file that could be lowered, while a division misread as a
+/// regular expression hides the rest of its line, and a name there that
+/// should keep the file would be missed.
 fn starts_regex(last: Option<u8>) -> bool {
     match last {
         None => true,
-        Some(c) => b"(,=:[!&|?{};+-*%<>~^".contains(&c),
+        Some(c) => b"(,=:[!&|?{;+-*%<>~^".contains(&c),
     }
 }
 
@@ -215,6 +222,11 @@ mod tests {
     fn a_regular_expression_is_not_code_and_a_division_is() {
         assert!(found("let r = /Color\"/; let s = 1", "Color").is_empty());
         assert_eq!(found("a / b / Color", "Color").len(), 1);
+    }
+
+    #[test]
+    fn a_division_after_a_closing_brace_is_code() {
+        assert_eq!(found("let y = {a: 1} / Color", "Color").len(), 1);
     }
 
     #[test]

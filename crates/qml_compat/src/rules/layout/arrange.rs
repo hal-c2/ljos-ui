@@ -1833,9 +1833,13 @@ impl<'s> Objects<'s> {
             return !has(inner) && self.nodes[inner].root == this;
         };
         let receiver = receiver.strip_suffix('?').unwrap_or(receiver).trim_end();
+        // Past the last character that is not of a word, whatever its
+        // width: a no-break space before the receiver is one of two bytes.
         let word = receiver
-            .rfind(|c: char| !(c.is_alphanumeric() || c == '_' || c == '$'))
-            .map_or(0, |end| end + 1);
+            .char_indices()
+            .rev()
+            .find(|&(_, c)| !(c.is_alphanumeric() || c == '_' || c == '$'))
+            .map_or(0, |(end, c)| end + c.len_utf8());
         let (rest, id) = receiver.split_at(word);
         if id.is_empty() || rest.trim_end().ends_with('.') {
             return true;

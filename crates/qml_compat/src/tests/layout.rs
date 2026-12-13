@@ -1362,6 +1362,35 @@ fn a_view_s_layout_direction_is_the_view_s() {
     }
 }
 
+/// The read that keeps a file is the positioner's own, not a view's
+/// earlier in the file: the reason stands where the positioner is read.
+#[test]
+fn a_positioner_s_read_is_the_one_that_keeps_the_file() {
+    let source = "import QtQuick\nItem {\n    ListView { id: view; model: 2 }\n    \
+                  Row { id: row; Text { text: \"a\" } }\n    \
+                  property int a: view.effectiveLayoutDirection\n    \
+                  property int d: row.effectiveLayoutDirection\n}\n";
+    let Outcome::Kept(kept) = lower(source, &no_locals) else {
+        panic!("lowered: {source}");
+    };
+    assert!(
+        kept.to_string()
+            .contains("which only Qt's positioners have"),
+        "{kept}"
+    );
+    assert_eq!(kept.at, source.rfind("effectiveLayoutDirection").unwrap());
+}
+
+/// A receiver after a character of more than one byte (a no-break
+/// space, which a script reads as a space) is read whole, not cut inside
+/// the character.
+#[test]
+fn a_receiver_after_a_wide_character_is_read_whole() {
+    let source = "import QtQuick\nItem {\n    Row { id: row; Text { text: \"a\" } }\n    \
+                  property int d:\u{a0}row.effectiveLayoutDirection\n}\n";
+    assert!(kept_for(source).contains("which only Qt's positioners have"));
+}
+
 /// A positioner's own `effectiveLayoutDirection`, by its id, by `parent`
 /// from a child or unqualified inside it, still keeps the file: Ljós's
 /// arrangement has none. So does a receiver the file does not resolve.
