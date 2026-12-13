@@ -92,7 +92,7 @@ pub(super) fn restore(
     if let Some(v) = shown {
         st.wanted.set(v);
     }
-    if let Some(state) = kept(e, &section, STATE) {
+    if let Some(state) = kept(e, &section, STATE).and_then(|text| state_of(e, &text)) {
         // Once everything the window holds is complete, as a handler of
         // `Component.onCompleted` would find it.
         e.call_at(e.now(), move |e| {
@@ -182,15 +182,67 @@ fn say(engine: &Engine, win: ObjectId, section: &str) {
     if engine.method_index(win, "saveState").is_ok() {
         match engine.invoke_by_name(win, "saveState", &[]) {
             Ok(Value::Undefined) => {}
-            Ok(state) => keep(engine, section, STATE, state),
+            Ok(state) => match state_text(engine, &state) {
+                Some(text) => keep(engine, section, STATE, Value::from(text.as_str())),
+                None => check(
+                    engine,
+                    "Window.saveState",
+                    Err(EngineError::Invoke(
+                        "what saveState() answers is not something JSON can say".into(),
+                    )),
+                ),
+            },
             Err(err) => check(engine, "Window.saveState", Err(err)),
         }
     }
 }
 
+/// The state as JSON text. It is kept as that text, not as the value: the
+/// settings file writes a number or a boolean as bare text and reads that
+/// back as a string, so `false` would come back as `"false"` after a
+/// relaunch. Text reads back as itself, in this run and the next.
+fn state_text(engine: &Engine, state: &Value) -> Option<String> {
+    let stringify = engine.eval_js("JSON.stringify").ok()?;
+    match engine.call_js(&stringify, std::slice::from_ref(state))? {
+        Value::String(text) => Some(text.to_string()),
+        _ => None,
+    }
+}
+
+/// The state kept as [`state_text`] made.
+fn state_of(engine: &Engine, kept: &Value) -> Option<Value> {
+    let Value::String(text) = kept else {
+        return None;
+    };
+    let parse = engine.eval_js("JSON.parse").ok()?;
+    engine.call_js(&parse, &[Value::String(text.clone())])
+}
+
 #[cfg(test)]
 mod tests {
-    use super::section;
+    use ljos_engine::{Engine, Value};
+
+    use super::{section, state_of, state_text};
+
+    /// A state that is a number, a boolean or a string comes back as the
+    /// same type: the file holds it as text, which reads back as itself.
+    #[test]
+    fn a_kept_state_keeps_its_type() {
+        let engine = Engine::new();
+        let back = |state: Value| {
+            let text = state_text(&engine, &state).expect("JSON can say it");
+            state_of(&engine, &Value::from(text.as_str())).expect("it parses")
+        };
+        assert!(matches!(back(Value::Bool(false)), Value::Bool(false)));
+        let n = back(Value::Int(42));
+        assert!(
+            !matches!(n, Value::String(_)) && n.to_number() == 42.0,
+            "{n:?}"
+        );
+        assert!(matches!(back(Value::Null), Value::Null));
+        let s = back(Value::from("42"));
+        assert!(matches!(&s, Value::String(t) if t == "42"), "{s:?}");
+    }
 
     /// An id that would close the section's name or end its line leaves
     /// the rest of the application's settings file as it is.
