@@ -257,7 +257,7 @@ Feature: An item's appearance
 
     @headless
     Scenario: The check names Appearance's member for each of Material's
-      Given the file "Card.ljos":
+      Given the file "Card.ljos" without its indentation:
         """ljos
         import Ljos.Ui
         import Ljos.Controls.Material
@@ -283,7 +283,7 @@ Feature: An item's appearance
 
     @headless
     Scenario: The check names Appearance under the name Material is imported as
-      Given the file "Card.ljos":
+      Given the file "Card.ljos" without its indentation:
         """ljos
         import Ljos.Ui
         import Ljos.Controls.Material as M
@@ -300,7 +300,7 @@ Feature: An item's appearance
 
     @headless
     Scenario: The check names Appearance for a script's write to Material's member
-      Given the file "Card.ljos":
+      Given the file "Card.ljos" without its indentation:
         """ljos
         import Ljos.Ui
         import Ljos.Controls.Material
