@@ -702,10 +702,11 @@ impl std::ops::AddAssign for BackdropFrame {
 
 /// Counts [`BackdropFrame`]s picture by picture, remembering what each
 /// backdrop's kept picture depends on. Platform-independent: it reads only
-/// the composed pictures, as the painters' caches do.
+/// the composed pictures, as the painters' caches do, and keeps what they
+/// keep: one picture a node, read from the device pixels it captured.
 #[derive(Debug, Default)]
 pub struct BackdropTally {
-    kept: rustc_hash::FxHashMap<(crate::NodeId, usize), KeptPicture>,
+    kept: rustc_hash::FxHashMap<crate::NodeId, KeptPicture>,
 }
 
 #[derive(Debug)]
@@ -714,14 +715,23 @@ struct KeptPicture {
     world: Affine,
     ppp: f32,
     beneath: u64,
+    captured: Rect,
 }
 
 impl KeptPicture {
-    fn holds_for(&self, op: &Arc<BackdropOp>, world: Affine, ppp: f32, beneath: u64) -> bool {
+    fn holds_for(
+        &self,
+        op: &Arc<BackdropOp>,
+        world: Affine,
+        ppp: f32,
+        beneath: u64,
+        captured: Rect,
+    ) -> bool {
         (Arc::ptr_eq(&self.op, op) || *self.op == **op)
             && self.world == world
             && self.ppp == ppp
             && self.beneath == beneath
+            && self.captured == captured
     }
 }
 
@@ -732,20 +742,53 @@ impl BackdropTally {
     pub fn frame(&mut self, snap: &FrameSnapshot, ppp: f32) -> BackdropFrame {
         let mut out = BackdropFrame::default();
         let mut kept = std::mem::take(&mut self.kept);
+        let scale = f64::from(ppp);
+        // The painters' target, in device pixels, with the viewport's
+        // corner at its origin.
+        let target = Rect::new(
+            0.0,
+            0.0,
+            (snap.viewport.width() * scale).round(),
+            (snap.viewport.height() * scale).round(),
+        );
+        let to_device =
+            Affine::scale(scale) * Affine::translate((-snap.viewport.x0, -snap.viewport.y0));
         for (index, item) in snap.items.iter().enumerate() {
             let Some(list) = &item.list else { continue };
+            // An item clipped to nothing is skipped before it paints.
+            let mut clip = snap.viewport;
+            if let Some(id) = item.clip {
+                clip = clip.intersect(snap.clip(id).bbox);
+            }
+            if !(clip.width() > 0.0 && clip.height() > 0.0) {
+                continue;
+            }
             let backdrops = list.ops().iter().filter_map(|d| match d {
                 DrawOp::Backdrop { op, .. } if op.material.samples() => Some(op),
                 _ => None,
             });
-            for (nth, op) in backdrops.enumerate() {
+            for op in backdrops {
+                let sample = (to_device * item.world).transform_rect_bbox(op.sample_region());
+                let captured = Rect::new(
+                    sample.x0.floor(),
+                    sample.y0.floor(),
+                    sample.x1.ceil(),
+                    sample.y1.ceil(),
+                )
+                .intersect(target);
+                // Off the window: it reads and shows nothing.
+                if !(captured.width() >= 1.0 && captured.height() >= 1.0) {
+                    continue;
+                }
                 out.shown += 1;
                 let region = bbox_of(item.world, op.sample_region());
                 let beneath = beneath_fingerprint(snap, index, region, Rgba::TRANSPARENT);
-                let key = (item.node, nth);
+                // A second backdrop on a node takes the first one's place in
+                // the painters' caches, so it reads its picture anew.
                 let held = kept
-                    .remove(&key)
-                    .filter(|k| k.holds_for(op, item.world, ppp, beneath));
+                    .remove(&item.node)
+                    .or_else(|| self.kept.remove(&item.node))
+                    .filter(|k| k.holds_for(op, item.world, ppp, beneath, captured));
                 if held.is_none() {
                     out.redrawn += 1;
                     let scale = item.world.determinant().abs().sqrt() as f32 * ppp;
@@ -753,12 +796,13 @@ impl BackdropTally {
                     out.blur_passes += blur_passes(plan) + tail.map_or(0, blur_passes);
                 }
                 self.kept.insert(
-                    key,
+                    item.node,
                     held.unwrap_or_else(|| KeptPicture {
                         op: Arc::clone(op),
                         world: item.world,
                         ppp,
                         beneath,
+                        captured,
                     }),
                 );
             }
@@ -2905,6 +2949,79 @@ mod tally_tests {
             tally.frame(&tree.compose(viewport, 4), 2.0),
             BackdropFrame::default()
         );
+    }
+
+    fn glass_on(tree: &mut RenderTree, x: f64) -> crate::NodeId {
+        let root = tree.root();
+        let under = tree.add_child(root);
+        tree.set_size(under, kurbo_size(200.0, 200.0));
+        tree.set_content(under, Some(list(Rgba::BLACK)));
+        let pane = tree.add_child(root);
+        tree.set_pos(pane, x, 20.0);
+        tree.set_content(pane, Some(glass(10.0)));
+        pane
+    }
+
+    /// A window made narrower cuts what the glass reads, so the painters
+    /// take its picture again; one that leaves what it reads alone keeps it.
+    #[test]
+    fn a_capture_cut_by_a_smaller_window_is_taken_again() {
+        let mut tree = RenderTree::new();
+        glass_on(&mut tree, 100.0);
+        let mut tally = BackdropTally::default();
+        assert_eq!(
+            tally
+                .frame(&tree.compose(Rect::new(0.0, 0.0, 200.0, 200.0), 1), 1.0)
+                .redrawn,
+            1
+        );
+        let wider = tally.frame(&tree.compose(Rect::new(0.0, 0.0, 200.0, 260.0), 2), 1.0);
+        assert_eq!(wider.redrawn, 0, "{wider:?}");
+        let narrower = tally.frame(&tree.compose(Rect::new(0.0, 0.0, 140.0, 260.0), 3), 1.0);
+        assert_eq!(narrower.redrawn, 1, "{narrower:?}");
+    }
+
+    /// Glass clipped to nothing paints nothing and reads nothing; once the
+    /// clip opens, its first picture is counted.
+    #[test]
+    fn glass_clipped_to_nothing_costs_nothing() {
+        let mut tree = RenderTree::new();
+        let pane = glass_on(&mut tree, 20.0);
+        let none = Rect::new(0.0, 0.0, 0.0, 60.0);
+        tree.set_clip(pane, Some(crate::tree::ClipSpec::rect(none)));
+        let viewport = Rect::new(0.0, 0.0, 200.0, 200.0);
+        let mut tally = BackdropTally::default();
+        assert_eq!(
+            tally.frame(&tree.compose(viewport, 1), 1.0),
+            BackdropFrame::default()
+        );
+        tree.set_clip(
+            pane,
+            Some(crate::tree::ClipSpec::rect(Rect::new(0.0, 0.0, 60.0, 60.0))),
+        );
+        let open = tally.frame(&tree.compose(viewport, 2), 1.0);
+        assert_eq!((open.shown, open.redrawn), (1, 1), "{open:?}");
+    }
+
+    /// The painters keep one picture a node, so two different glasses on
+    /// one node each take theirs again every picture.
+    #[test]
+    fn two_glasses_on_one_node_share_its_one_kept_picture() {
+        let mut tree = RenderTree::new();
+        let pane = glass_on(&mut tree, 20.0);
+        let mut b = DisplayListBuilder::new();
+        for blur in [10.0, 20.0] {
+            let shape = BackdropShape::rounded(Rect::new(0.0, 0.0, 60.0, 60.0), 10.0);
+            let op = BackdropOp::single(shape, glass_material(blur));
+            b.backdrop(Rect::new(0.0, 0.0, 60.0, 60.0), Arc::new(op));
+        }
+        tree.set_content(pane, Some(b.finish_arc()));
+        let viewport = Rect::new(0.0, 0.0, 200.0, 200.0);
+        let mut tally = BackdropTally::default();
+        let first = tally.frame(&tree.compose(viewport, 1), 1.0);
+        assert_eq!((first.shown, first.redrawn), (2, 2));
+        let again = tally.frame(&tree.compose(viewport, 2), 1.0);
+        assert_eq!((again.shown, again.redrawn), (2, 2), "{again:?}");
     }
 
     #[test]

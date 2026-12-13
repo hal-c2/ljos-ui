@@ -149,6 +149,10 @@ struct Live {
     wakes: u64,
     /// `wakes` when a step last counted them.
     wakes_counted: Option<u64>,
+    /// What the window's glass cost since a step started counting it, or
+    /// none before one did. The scene's frames are drained into it, so
+    /// each step that reads it sees the whole stretch.
+    backdrops: Option<ljos_render::BackdropFrame>,
     /// The program's tap on a microphone, and what it heard.
     ear: Option<platform::Ear>,
 }
@@ -568,6 +572,7 @@ impl LjosBackend {
             kept: None,
             wakes: 0,
             wakes_counted: None,
+            backdrops: None,
             ear: None,
         };
         // A decode takes as long as it takes; scenarios see its result when
@@ -2356,17 +2361,22 @@ impl Probes for LjosBackend {
     }
 
     fn count_backdrops(&mut self) -> Result<()> {
-        self.live()?.scene.count_backdrops(true);
+        let live = self.live()?;
+        live.scene.count_backdrops(true);
+        live.backdrops = Some(ljos_render::BackdropFrame::default());
         Ok(())
     }
 
     fn backdrops_counted(&mut self) -> Result<ljos_render::BackdropFrame> {
         let live = self.live()?;
-        let mut sum = ljos_render::BackdropFrame::default();
+        let sum = live
+            .backdrops
+            .as_mut()
+            .ok_or_else(|| failed("what the window's glass costs was not counted"))?;
         for f in live.scene.take_backdrop_frames() {
-            sum += f;
+            *sum += f;
         }
-        Ok(sum)
+        Ok(*sum)
     }
 
     fn count_timer_wakes(&mut self) -> Result<()> {
