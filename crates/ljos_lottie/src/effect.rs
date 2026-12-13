@@ -676,7 +676,9 @@ impl ColorMap {
 /// lottie-web's filter reaches.
 fn recolour_drawn(ops: &mut Vec<Op>, map: &ColorMap, area: Rect, world: Affine, own: Option<Rect>) {
     let lifts = map.straight([0.0; 3], 0.0).1 > 0.0;
+    let mut placed = false;
     if lifts && let Some(region) = filter_region(ops, world, own) {
+        placed = true;
         ops.insert(
             0,
             Op {
@@ -690,6 +692,12 @@ fn recolour_drawn(ops: &mut Vec<Op>, map: &ColorMap, area: Rect, world: Affine, 
         .then(|| pixel_rect(ops, |b| b, area, 0.0))
         .flatten();
     let Some(mut px) = rect.and_then(|r| draw(ops, r, Vec2::ZERO)) else {
+        // The clear region was there only to be drawn into pixels:
+        // mapped as a shape it would be a solid of the lifted colour.
+        // Only it goes; a file's own clear ops are mapped as they are.
+        if placed {
+            ops.remove(0);
+        }
         recolour(ops, map);
         return;
     };
@@ -1099,6 +1107,53 @@ mod tests {
         assert_eq!(image.image.data()[..4], [0, 0, 0, 128]);
         let middle = (6 * 12 + 6) * 4;
         assert_eq!(image.image.data()[middle..middle + 4], [255; 4]);
+    }
+
+    /// Levels raising alpha that cannot be drawn into pixels (more of
+    /// them than `MAX_PIXELS`) maps the layer's shapes, and only those:
+    /// the clear region put in to be drawn into pixels is taken out
+    /// again, not left as a solid of the lifted colour. A clear op of the
+    /// layer's own is kept.
+    #[test]
+    fn levels_raising_alpha_past_the_pixels_maps_only_the_layers_own_ops() {
+        let big = Rect::new(0.0, 0.0, 5000.0, 5000.0);
+        assert!(big.area() > MAX_PIXELS);
+        let op = |rect: Rect, c: Rgba| Op {
+            path: Arc::new(rect.to_path(TOLERANCE)),
+            style: ShapeStyle::Fill(FillRule::NonZero),
+            brush: Brush::Solid(c),
+        };
+        let mut ops = vec![
+            op(Rect::new(0.0, 0.0, 10.0, 10.0), Rgba::TRANSPARENT),
+            op(big, Rgba::from_straight(1.0, 1.0, 1.0, 1.0)),
+        ];
+        let half = Levels {
+            out_black: 0.5,
+            ..Levels::IDENTITY
+        };
+        let map = ColorMap::Levels(ChannelLevels {
+            rgb: Levels::IDENTITY,
+            channels: [Levels::IDENTITY, Levels::IDENTITY, Levels::IDENTITY, half],
+            tables: None,
+        });
+        recolour_drawn(&mut ops, &map, big, Affine::IDENTITY, None);
+        let [own_clear, square] = ops.as_slice() else {
+            panic!("{} ops", ops.len());
+        };
+        assert_eq!(
+            own_clear.path.bounding_box(),
+            Rect::new(0.0, 0.0, 10.0, 10.0)
+        );
+        // Mapped as the file has it: clear raised to black at half opacity.
+        assert_eq!(
+            own_clear.brush,
+            Brush::Solid(Rgba::from_straight(0.0, 0.0, 0.0, 0.5))
+        );
+        assert_eq!(square.path.bounding_box(), big);
+        assert_eq!(
+            square.brush,
+            Brush::Solid(Rgba::from_straight(1.0, 1.0, 1.0, 1.0))
+        );
     }
 
     #[test]
