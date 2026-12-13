@@ -409,6 +409,8 @@ impl WindowSystem {
             super::restore::ending(engine, win);
         }
         ljos_platform::write_kept(engine);
+        // The writer is a thread of its own, and the host exits next.
+        ljos_platform::flush_writes();
     }
 
     /// How many windows closed so far. A host that ends the application
