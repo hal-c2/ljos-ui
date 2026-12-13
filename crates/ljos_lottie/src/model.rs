@@ -542,10 +542,8 @@ pub fn parse(bytes: &[u8]) -> Result<Composition, LoadError> {
 /// is not drawn, and says why.
 fn picture(o: &Map<String, Value>, warnings: &mut Vec<String>) -> Option<Picture> {
     let path = o.get("p")?.as_str()?;
-    let source = if path
-        .get(..5)
-        .is_some_and(|s| s.eq_ignore_ascii_case("data:"))
-    {
+    // The test `data_url_bytes` makes, so a `DATA:` URL is carried and read.
+    let source = if ljos::item::is_data_url(path) {
         match ljos::item::data_url_bytes(path) {
             Ok(bytes) => PictureSource::Carried(Arc::from(bytes)),
             Err(e) => {
@@ -1069,6 +1067,22 @@ mod tests {
             picture.image.get().map(|i| (i.width(), i.height())),
             Some((2, 2))
         );
+    }
+
+    #[test]
+    fn a_data_url_in_capitals_is_carried_and_read() {
+        let png = "iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAYAAABytg0kAAAAEElEQVR42mNgYPj/H4KhDAA/0gf5XBPgQgAAAABJRU5ErkJggg==";
+        let json = format!(
+            r#"{{"fr":10,"ip":0,"op":10,"w":100,"h":100,
+            "assets":[{{"id":"pic","w":40,"h":40,"e":1,"u":"","p":"DATA:image/png;base64,{png}"}}],
+            "layers":[{{"ty":2,"refId":"pic","ip":0,"op":10,"st":0,"ks":{{}}}}]}}"#
+        );
+        let c = parse(json.as_bytes()).unwrap();
+        assert!(c.warnings.is_empty(), "{:?}", c.warnings);
+        let PictureSource::Carried(bytes) = &c.images["pic"].source else {
+            panic!("{:?}", c.images["pic"].source)
+        };
+        assert!(bytes.starts_with(b"\x89PNG"));
     }
 
     #[test]
