@@ -9,6 +9,7 @@
 //! path before it in its group, those of nested groups included, each
 //! group's own transform applied; a trim cuts the paths before it.
 
+use std::cell::Cell;
 use std::sync::Arc;
 
 use ljos::item::kurbo::{
@@ -16,8 +17,8 @@ use ljos::item::kurbo::{
     Shape as _, Vec2,
 };
 use ljos::item::{
-    Brush, BrushGradient, FillRule, GradientGeometry, GradientStop, ImageBrush, Rgba, ShapeStyle,
-    Spread,
+    BlendMode, Brush, BrushGradient, DisplayListBuilder, FillRule, GradientGeometry, GradientStop,
+    ImageBrush, Rgba, ShapeStyle, Spread,
 };
 
 use crate::effect;
@@ -48,6 +49,45 @@ pub struct Op {
     pub path: Arc<BezPath>,
     pub style: ShapeStyle,
     pub brush: Brush,
+    /// The blend groups the shape is drawn in, outermost first: empty for
+    /// one laid over what is below it as normal. Ops next to each other
+    /// in one group are drawn together ([`paint_ops`]).
+    pub groups: Vec<BlendGroup>,
+}
+
+/// A layer's or a style's blend mode (`bm`): what it draws is drawn
+/// together and mixed with what is below it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct BlendGroup {
+    pub mode: BlendMode,
+    /// Tells apart two groups next to each other, each mixed on its own.
+    pub id: u32,
+}
+
+/// Draws `ops` into `out`, each run of ops in one blend group as one
+/// group of the display list ([`DisplayListBuilder::blend`]).
+pub fn paint_ops(ops: &[Op], out: &mut DisplayListBuilder) {
+    out.reserve(ops.len());
+    put(ops, 0, out);
+}
+
+fn put(ops: &[Op], depth: usize, out: &mut DisplayListBuilder) {
+    let mut i = 0;
+    while let Some(op) = ops.get(i) {
+        let Some(group) = op.groups.get(depth) else {
+            out.shape(op.path.clone(), op.style.clone(), op.brush.clone());
+            i += 1;
+            continue;
+        };
+        let n = ops[i..]
+            .iter()
+            .take_while(|o| o.groups.get(depth) == Some(group))
+            .count();
+        let mut inner = DisplayListBuilder::new();
+        put(&ops[i..i + n], depth + 1, &mut inner);
+        out.blend(group.mode, inner);
+        i += n;
+    }
 }
 
 /// The shapes of `comp` at `frame`, mapped by `view` (composition to
@@ -68,7 +108,11 @@ pub fn render(comp: &Composition, frame: f64, view: Affine) -> Vec<Op> {
     // What the frame shows, which a blur or a shadow need draw no further
     // than.
     let area = view.transform_rect_bbox(Rect::new(0.0, 0.0, comp.width, comp.height));
-    let walk = Walk { comp, area };
+    let walk = Walk {
+        comp,
+        area,
+        ids: Cell::new(0),
+    };
     // A frame that runs out keeps what it drew before it did.
     let _ = layers(&walk, &comp.layers, t, view, 1.0, 0, &mut budget, &mut out);
     out
@@ -78,6 +122,16 @@ pub fn render(comp: &Composition, frame: f64, view: Affine) -> Vec<Op> {
 struct Walk<'a> {
     comp: &'a Composition,
     area: Rect,
+    /// The next blend group's id.
+    ids: Cell<u32>,
+}
+
+impl Walk<'_> {
+    fn group(&self, mode: BlendMode) -> BlendGroup {
+        let id = self.ids.get();
+        self.ids.set(id.wrapping_add(1));
+        BlendGroup { mode, id }
+    }
 }
 
 /// The frame's layer budget ran out before all that was asked for was
@@ -124,7 +178,16 @@ fn layers(
         if layer.hidden || layer.matte_source {
             continue;
         }
+        let start = out.len();
         draw_matted(walk, list, i, t, m, alpha, depth, budget, out)?;
+        // The layer, its matte, masks and effects applied, is what mixes
+        // with the layers below it.
+        if layer.blend != BlendMode::Normal && out.len() > start {
+            let group = walk.group(layer.blend);
+            for op in &mut out[start..] {
+                op.groups.insert(0, group);
+            }
+        }
     }
     Ok(())
 }
@@ -281,7 +344,7 @@ fn draw_content(
 ) -> Result<(), Spent> {
     let comp = walk.comp;
     match &layer.kind {
-        LayerKind::Shapes(shapes) => shape_layer(shapes, t, world, out),
+        LayerKind::Shapes(shapes) => shape_layer(walk, shapes, t, world, out),
         LayerKind::Precomp { id, remap, .. } => {
             let Some(inner) = comp.assets.get(id) else {
                 return Ok(());
@@ -304,6 +367,7 @@ fn draw_content(
                 path: Arc::new(path),
                 style: ShapeStyle::Fill(FillRule::NonZero),
                 brush: Brush::Solid(Rgba::from_straight(r as f32, g as f32, b as f32, 1.0)),
+                groups: Vec::new(),
             });
         }
         LayerKind::Text(text) => {
@@ -352,6 +416,7 @@ fn draw_content(
                     smooth: true,
                     opacity: 1.0,
                 })),
+                groups: Vec::new(),
             });
         }
         LayerKind::Empty => {}
@@ -581,7 +646,7 @@ fn group_transform(items: &[Shape], t: f64) -> (Affine, f64) {
 /// `skottie-mergepaths-effect.json` fill the whole star and circle of every
 /// mode below their group's own fill, and so where the exclude layer's
 /// shapes, painted before its merge, overlap.
-fn shape_layer(items: &[Shape], t: f64, m: Affine, out: &mut Vec<Op>) {
+fn shape_layer(walk: &Walk<'_>, items: &[Shape], t: f64, m: Affine, out: &mut Vec<Op>) {
     let mut pieces = Vec::new();
     collect(items, t, m, &mut pieces);
     let paths: Vec<Drawn> = pieces
@@ -598,7 +663,7 @@ fn shape_layer(items: &[Shape], t: f64, m: Affine, out: &mut Vec<Op>) {
             },
         )
         .collect();
-    paint(items, t, m, 1.0, &paths, out);
+    paint(walk, items, t, m, 1.0, &paths, out);
 }
 
 /// The outline `items` draw at `t`, all their shapes in one path: how a
@@ -869,20 +934,36 @@ fn untaken<R>(pieces: &mut [Piece], f: impl FnOnce(&mut [Piece]) -> R) -> R {
 /// Paints the styles of `items`, whose shapes start at `paths[0]`. The
 /// group's opacity, and `alpha` a repeater's copy gives it, fade what it
 /// paints as a whole.
-fn paint(items: &[Shape], t: f64, m: Affine, alpha: f64, paths: &[Drawn], out: &mut Vec<Op>) {
+fn paint(
+    walk: &Walk<'_>,
+    items: &[Shape],
+    t: f64,
+    m: Affine,
+    alpha: f64,
+    paths: &[Drawn],
+    out: &mut Vec<Op>,
+) {
     let (own, opacity) = group_transform(items, t);
     let a = alpha * opacity;
     if a >= 1.0 {
-        paint_body(items, t, m * own, 1.0, paths, out);
+        paint_body(walk, items, t, m * own, 1.0, paths, out);
     } else if a > 0.0 {
         let mut inner = Vec::new();
-        paint_body(items, t, m * own, 1.0, paths, &mut inner);
+        paint_body(walk, items, t, m * own, 1.0, paths, &mut inner);
         mask::faded(inner, a, out);
     }
 }
 
 /// `paint` for items already in their group's coordinates `m`.
-fn paint_body(items: &[Shape], t: f64, m: Affine, alpha: f64, paths: &[Drawn], out: &mut Vec<Op>) {
+fn paint_body(
+    walk: &Walk<'_>,
+    items: &[Shape],
+    t: f64,
+    m: Affine,
+    alpha: f64,
+    paths: &[Drawn],
+    out: &mut Vec<Op>,
+) {
     if alpha <= 0.0 {
         return;
     }
@@ -892,13 +973,15 @@ fn paint_body(items: &[Shape], t: f64, m: Affine, alpha: f64, paths: &[Drawn], o
     // after a repeater are below its copies, and their styles paint every
     // copy's shapes as well as their own.
     for j in (0..units.len()).rev() {
-        paint_unit(&units, j, &at, t, m, alpha, paths, out);
+        paint_unit(walk, &units, j, &at, t, m, alpha, paths, out);
     }
 }
 
 /// Paints the copies of `prefix`, whose shapes are `paths`, each copy's
 /// `shape_count(prefix)` of them after the one before's.
+#[allow(clippy::too_many_arguments)]
 fn paint_repeated(
+    walk: &Walk<'_>,
     prefix: &[Shape],
     rp: &Repeater,
     t: f64,
@@ -932,7 +1015,7 @@ fn paint_repeated(
             let slots = paths.get(k * per..(k + 1) * per).unwrap_or_default();
             let (cm, a) = copy[k];
             if a > 0.0 {
-                paint_unit(&units, j, &at, t, cm, a, slots, out);
+                paint_unit(walk, &units, j, &at, t, cm, a, slots, out);
             }
         }
     }
@@ -954,6 +1037,7 @@ fn starts(units: &[Unit], t: f64) -> Vec<usize> {
 /// a style paints every path before it.
 #[allow(clippy::too_many_arguments)]
 fn paint_unit(
+    walk: &Walk<'_>,
     units: &[Unit],
     j: usize,
     at: &[usize],
@@ -966,15 +1050,23 @@ fn paint_unit(
     let own = paths.get(at[j]..at[j + 1]).unwrap_or_default();
     let before = paths.get(..at[j]).unwrap_or(paths);
     let item = match units[j] {
-        Unit::Repeated(prefix, rp) => return paint_repeated(prefix, rp, t, m, alpha, own, out),
+        Unit::Repeated(prefix, rp) => {
+            return paint_repeated(walk, prefix, rp, t, m, alpha, own, out);
+        }
         Unit::Item(item) => item,
     };
+    // A style's own blend mode mixes what it alone paints.
+    let groups = |mode: &BlendMode| match mode {
+        BlendMode::Normal => Vec::new(),
+        mode => vec![walk.group(*mode)],
+    };
     match item {
-        Shape::Group(inner) => paint(inner, t, m, alpha, own, out),
+        Shape::Group(inner) => paint(walk, inner, t, m, alpha, own, out),
         Shape::Fill {
             paint,
             opacity,
             even_odd,
+            blend,
         } => {
             let Some(path) = merged(before) else {
                 return;
@@ -992,12 +1084,14 @@ fn paint_unit(
                 path: Arc::new(path),
                 style: ShapeStyle::Fill(rule),
                 brush,
+                groups: groups(blend),
             });
         }
         Shape::Stroke {
             paint,
             opacity,
             style,
+            blend,
         } => {
             let Some(path) = merged(before) else {
                 return;
@@ -1014,6 +1108,7 @@ fn paint_unit(
                     path: Arc::new(path),
                     style: ShapeStyle::Stroke(Arc::new(stroke)),
                     brush,
+                    groups: groups(blend),
                 });
                 return;
             }
@@ -1037,6 +1132,7 @@ fn paint_unit(
                 path: Arc::new(outline),
                 style: ShapeStyle::Fill(FillRule::NonZero),
                 brush,
+                groups: groups(blend),
             });
         }
         _ => {}

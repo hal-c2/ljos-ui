@@ -770,10 +770,7 @@ struct Frame(Vec<Op>);
 
 impl ItemPaint for Frame {
     fn paint(&self, _: Size, _: &mut TextEngine, out: &mut DisplayListBuilder) {
-        out.reserve(self.0.len());
-        for op in &self.0 {
-            out.shape(op.path.clone(), op.style.clone(), op.brush.clone());
-        }
+        render::paint_ops(&self.0, out);
     }
 }
 

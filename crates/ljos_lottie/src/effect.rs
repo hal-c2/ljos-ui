@@ -889,6 +889,13 @@ fn draw(ops: &[Op], rect: Rect, moved: Vec2) -> Option<Pixels> {
     for op in ops {
         let path = shift * op.path.as_ref();
         let paint = CanvasPaint::Brush(op.brush.clone());
+        // A blend group drawn into the layer's pixels is mixed op by op,
+        // as its innermost mode says: the same picture for a style's own
+        // mode, the group of one shape it is.
+        let st = DrawState {
+            blend: op.groups.last().map_or(st.blend, |g| g.mode.peniko()),
+            ..st
+        };
         match &op.style {
             ShapeStyle::Fill(rule) => painter.fill(&path, *rule, &paint, &st),
             ShapeStyle::Stroke(stroke) => painter.stroke(&path, stroke, &paint, &st),
@@ -929,6 +936,7 @@ fn picture_op(px: &Pixels) -> Option<Op> {
             smooth: true,
             opacity: 1.0,
         })),
+        groups: Vec::new(),
     })
 }
 
@@ -1096,6 +1104,7 @@ mod tests {
             path: Arc::new(wide.to_path(TOLERANCE)),
             style: ShapeStyle::Fill(FillRule::NonZero),
             brush: Brush::Solid(Rgba::from_straight(1.0, 0.0, 0.0, a)),
+            groups: Vec::new(),
         };
         let fixed = |v: serde_json::Value| crate::model::prop(&json!({ "a": 0, "k": v }));
         let effect = |kind, controls| Effect {

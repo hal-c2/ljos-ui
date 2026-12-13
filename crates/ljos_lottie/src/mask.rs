@@ -87,6 +87,8 @@ fn cut_one(
                 path: Arc::new(path),
                 style: ShapeStyle::Fill(FillRule::NonZero),
                 brush,
+                // A shape cut stays in the blend groups it was drawn in.
+                groups: ops[i].groups.clone(),
             });
         }
     }
@@ -158,6 +160,7 @@ pub(crate) fn faded(ops: Vec<Op>, opacity: f64, out: &mut Vec<Op>) {
                     path: op.path.clone(),
                     style: op.style.clone(),
                     brush,
+                    groups: op.groups.clone(),
                 });
             }
             continue;
@@ -450,6 +453,7 @@ mod tests {
             path: Arc::new(rect.to_path(1e-3)),
             style: ShapeStyle::Fill(FillRule::NonZero),
             brush: Brush::Solid(color),
+            groups: Vec::new(),
         }
     }
 
@@ -534,6 +538,7 @@ mod tests {
             path: Arc::new(Rect::new(0.0, 0.0, 100.0, 10.0).to_path(1e-3)),
             style: ShapeStyle::Fill(FillRule::NonZero),
             brush: Brush::Gradient(Arc::new(ramp.clone())),
+            groups: Vec::new(),
         }];
         let red = Rgba::from_straight(1.0, 0.0, 0.0, 1.0);
         let mut out = Vec::new();
