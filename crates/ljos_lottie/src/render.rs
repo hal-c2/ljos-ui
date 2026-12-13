@@ -419,8 +419,13 @@ const HEADING_STEP: f64 = 0.01;
 
 /// The direction a moving position heads in at `t`, in radians: that of the
 /// step from it to just after it, or, at and past the last key, from just
-/// before the last key to it. Zero for a position that does not move, so a
-/// layer turns only while it has a path to follow.
+/// before the last key to it. While the position stands still between keys
+/// it keeps the heading it arrived with, the path's own tangent at the key
+/// it stopped on, and before it first moves it already faces the way it
+/// will set off, rather than snapping back upright for the length of the
+/// stop. Players differ while a layer stands still; this follows the path.
+/// Zero for a position that never moves, so a layer turns only once it has
+/// a path.
 fn heading(position: &Position, t: f64) -> f64 {
     let span = match position {
         Position::Joined(p) => p.span(),
@@ -434,10 +439,31 @@ fn heading(position: &Position, t: f64) -> f64 {
     };
     let from = t.clamp(first, (last - HEADING_STEP).max(first));
     let step = position_at(position, from + HEADING_STEP) - position_at(position, from);
-    if step.hypot2() < 1e-18 {
-        return 0.0;
+    if step.hypot2() >= 1e-18 {
+        return step.atan2();
     }
-    step.atan2()
+    // Standing still: the latest key at or before `from` that the position
+    // reached by moving gives the way it was last heading; with none, the
+    // first key after it that it leaves by moving gives the way it will go.
+    let mut keys: Vec<f64> = match position {
+        Position::Joined(p) => p.key_times().collect(),
+        Position::Split(x, y) => x.key_times().chain(y.key_times()).collect(),
+    };
+    keys.sort_by(f64::total_cmp);
+    keys.dedup();
+    let arrivals = keys
+        .iter()
+        .rev()
+        .filter(|&&k| k <= from && k > first)
+        .map(|&k| position_at(position, k) - position_at(position, k - HEADING_STEP));
+    let departures = keys
+        .iter()
+        .filter(|&&k| k > from && k < last)
+        .map(|&k| position_at(position, k + HEADING_STEP) - position_at(position, k));
+    arrivals
+        .chain(departures)
+        .find(|way| way.hypot2() >= 1e-18)
+        .map_or(0.0, |way| way.atan2())
 }
 
 fn position_at(position: &Position, t: f64) -> Point {
@@ -2931,6 +2957,34 @@ mod tests {
         let c = layer_with(r#"{"p":{"a":0,"k":[50,50]}}"#, r#","ao":1"#);
         let b = render(&c, 5.0, Affine::IDENTITY)[0].path.bounding_box();
         assert!((b.width() - 60.0).abs() < 1e-6, "{b:?}");
+    }
+
+    #[test]
+    fn an_auto_oriented_layer_that_stops_keeps_its_heading() {
+        // Down to 50, 50 by frame 5, then still: at frame 7 the 60 by 10 bar
+        // still stands on end, as it did when it arrived.
+        let c = layer_with(
+            r#"{"p":{"a":1,"k":[{"t":0,"s":[50,10],"i":{"x":1,"y":1},"o":{"x":0,"y":0}},{"t":5,"s":[50,50],"i":{"x":1,"y":1},"o":{"x":0,"y":0}},{"t":10,"s":[50,50]}]}}"#,
+            r#","ao":1"#,
+        );
+        for t in [7.0, 10.0] {
+            let b = render(&c, t, Affine::IDENTITY)[0].path.bounding_box();
+            assert!((b.height() - 60.0).abs() < 1e-6, "{t}: {b:?}");
+        }
+    }
+
+    #[test]
+    fn an_auto_oriented_layer_faces_the_way_it_will_set_off() {
+        // Still at 50, 10 until frame 5, then down to 50, 50: from the
+        // start the 60 by 10 bar stands on end.
+        let c = layer_with(
+            r#"{"p":{"a":1,"k":[{"t":0,"s":[50,10],"i":{"x":1,"y":1},"o":{"x":0,"y":0}},{"t":5,"s":[50,10],"i":{"x":1,"y":1},"o":{"x":0,"y":0}},{"t":10,"s":[50,50]}]}}"#,
+            r#","ao":1"#,
+        );
+        for t in [0.0, 3.0] {
+            let b = render(&c, t, Affine::IDENTITY)[0].path.bounding_box();
+            assert!((b.height() - 60.0).abs() < 1e-6, "{t}: {b:?}");
+        }
     }
 
     #[test]

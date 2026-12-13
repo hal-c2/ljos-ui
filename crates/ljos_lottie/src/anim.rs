@@ -91,6 +91,15 @@ impl<T: Blend> Anim<T> {
         }
     }
 
+    /// The frames of the keys, first to last; none for a static value.
+    pub fn key_times(&self) -> impl DoubleEndedIterator<Item = f64> + '_ {
+        let keys: &[Key<T>] = match self {
+            Anim::Keyed(keys) => keys,
+            Anim::Static(_) => &[],
+        };
+        keys.iter().map(|k| k.t)
+    }
+
     /// The value at frame `t`.
     pub fn at(&self, t: f64) -> Cow<'_, T> {
         let keys = match self {
