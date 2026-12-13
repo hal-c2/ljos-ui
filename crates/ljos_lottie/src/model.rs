@@ -406,7 +406,10 @@ impl Shape {
 
 /// Reads `bytes` as a Lottie animation.
 pub fn parse(bytes: &[u8]) -> Result<Composition, LoadError> {
-    let root: Value = serde_json::from_slice(bytes).map_err(|e| LoadError::Json(e.to_string()))?;
+    let mut root: Value =
+        serde_json::from_slice(bytes).map_err(|e| LoadError::Json(e.to_string()))?;
+    let mut warnings = Vec::new();
+    crate::expr::settle(&mut root, &mut warnings);
     let root = root.as_object().ok_or(LoadError::NotAnimation("object"))?;
     let num = |k: &'static str| {
         root.get(k)
@@ -419,7 +422,6 @@ pub fn parse(bytes: &[u8]) -> Result<Composition, LoadError> {
         .get("layers")
         .and_then(Value::as_array)
         .ok_or(LoadError::NotAnimation("layers"))?;
-    let mut warnings = Vec::new();
     let layers = layers_of(layers_json, &mut warnings);
     let mut assets = HashMap::new();
     for asset in root
