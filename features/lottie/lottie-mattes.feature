@@ -594,6 +594,31 @@ Feature: Track mattes and masks cut a Lottie layer
     Then the pixel at 50, 50 of the window is within 2 of "#808080"
     And the pixel at 10, 10 of the window is within 2 of "#800000"
 
+  # The cowboy emoji's hat, its group fading in and at 99 %, showed a pale
+  # seam along every shape's edge, where the shape under it was cut away.
+  # Here the white square's left edge halves the column of pixels at 25 and
+  # the group is at 98 %: that column is half white and half red, as the
+  # pair faded whole would be, not darker red where the two pieces meet.
+  Scenario: A nearly opaque group fades its shapes with no seam where one hides another
+    Given the text file "group-nearly-opaque-pair.json":
+      """
+      {"v":"5.7.0","fr":10,"ip":0,"op":10,"w":100,"h":100,"layers":[
+      {"ty":4,"ind":1,"ip":0,"op":10,"st":0,"ks":{},"shapes":[{"ty":"gr","it":[{"ty":"gr","it":[{"ty":"rc","p":{"a":0,"k":[50.5,50]},"s":{"a":0,"k":[50,100]},"r":{"a":0,"k":0}},{"ty":"fl","c":{"a":0,"k":[1,1,1,1]},"o":{"a":0,"k":100}},{"ty":"tr"}]},{"ty":"gr","it":[{"ty":"rc","p":{"a":0,"k":[50,50]},"s":{"a":0,"k":[100,100]},"r":{"a":0,"k":0}},{"ty":"fl","c":{"a":0,"k":[1,0,0,1]},"o":{"a":0,"k":100}},{"ty":"tr"}]},{"ty":"tr","o":{"a":0,"k":98}}]}]}
+      ]}
+      """
+    And the QML:
+      """qml
+      import QtQuick
+      import Qt.labs.lottieqt
+      Item {
+        width: 100; height: 100
+        LottieAnimation { source: "group-nearly-opaque-pair.json"; autoPlay: false }
+      }
+      """
+    Then the pixel at 25, 50 of the window is within 4 of "#fa7d7d"
+    And the pixel at 50, 50 of the window is within 6 of "#fafafa"
+    And the pixel at 10, 50 of the window is within 2 of "#fa0000"
+
   # The source runs from white on the left to black on the right: the layer
   # shows as the same ramp, not as the grey the ramp averages to.
   Scenario: A luma matte drawn with a gradient lets the layer through by its colour at each point
