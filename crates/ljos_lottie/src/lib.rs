@@ -55,6 +55,17 @@
 //! QtQuick.Shapes uses. What is not drawn yet is listed in
 //! `docs/ARCHITECTURE.md` (Lottie).
 //!
+//! ## Pictures
+//!
+//! An image layer's picture is decoded off the UI thread, whatever the
+//! file's size or where it came from, and the layer draws it once it
+//! arrives; until then it draws nothing. A picture the file carries (a
+//! `data:` URL) is decoded on the compute pool. One the file names is read
+//! relative to the file, and only at or below the file's folder: a name
+//! that climbs out, is absolute or is a URL of its own is refused, its
+//! layer draws nothing and the file's warnings name it ([`asset`] has the
+//! rule). A file from anywhere can show no picture but its own.
+//!
 //! ## At rest
 //!
 //! The frame clock runs only while the animation plays and can be seen:
@@ -64,6 +75,7 @@
 //! or finished, nothing is scheduled.
 
 pub mod anim;
+pub mod asset;
 pub mod clock;
 mod cut;
 mod effect;
@@ -78,14 +90,15 @@ mod typeset;
 
 use std::fmt;
 use std::rc::Rc;
+use std::sync::Arc;
 use std::time::Duration;
 
 use ljos::item::kurbo::{Affine, Size};
-use ljos::item::{self, DisplayListBuilder, ItemPaint, PaintedItem, TextEngine};
+use ljos::item::{self, DisplayListBuilder, ImageHandle, ItemPaint, PaintedItem, TextEngine};
 use ljos::prelude::*;
 
 use crate::clock::Clock;
-use crate::model::{Composition, LoadError};
+use crate::model::{Composition, LoadError, PictureSource};
 use crate::render::Op;
 
 const CATEGORY: &str = "qt.lottieqt.lottie.parser";
@@ -683,55 +696,71 @@ fn arrived(e: &Engine, me: ObjectId, generation: u64, outcome: Outcome) {
     }
 }
 
-/// Has the pictures `comp`'s image layers name (not those it carries) read
-/// beside the file, each drawn once it is decoded. One that does not load
-/// leaves its layer empty, with a warning.
+/// Has the pictures of `comp`'s image layers read and decoded off the UI
+/// thread, each drawn once it arrives: those the file carries on the
+/// compute pool, those it names beside the file ([`asset`]) through the
+/// image store. One that does not load leaves its layer empty, with a
+/// warning.
 fn load_pictures(e: &Engine, me: ObjectId, generation: u64, comp: &Composition) {
-    let pending = comp
-        .images
-        .values()
-        .filter(|p| p.image.get().is_none())
-        .filter_map(|p| Some((p.file.clone()?, p.clone())));
     let mut base = None;
-    for (file, picture) in pending {
-        let base = base.get_or_insert_with(|| {
-            let source = e.untrack(|| e.read(me, LottieAnimation::SOURCE.index).to_js_string());
-            e.resolve_url(me, &source)
-        });
-        let url = beside(base, &file);
-        item::load_image(e, &url, move |e, got| match got {
-            Ok(image) => {
-                let _ = picture.image.set(image);
-                let current = e.is_alive(me)
-                    && e.with(me, |m: &LottieAnimation| m.generation == generation)
-                        .unwrap_or(false);
-                if current {
-                    item::repaint(e, me);
+    for picture in comp.images.values().filter(|p| p.image.get().is_none()) {
+        let arrived = {
+            let picture = Arc::clone(picture);
+            move |e: &Engine, got: Result<ImageHandle, String>| match got {
+                Ok(image) => {
+                    let _ = picture.image.set(image);
+                    let current = e.is_alive(me)
+                        && e.with(me, |m: &LottieAnimation| m.generation == generation)
+                            .unwrap_or(false);
+                    if current {
+                        item::repaint(e, me);
+                    }
+                }
+                Err(err) => e.log(
+                    LogLevel::Warning,
+                    CATEGORY,
+                    format!("an image asset is not drawn: {err}"),
+                ),
+            }
+        };
+        match &picture.source {
+            PictureSource::Carried(bytes) => {
+                let bytes = Arc::clone(bytes);
+                let spawned = ljos::task::spawn_for(
+                    e,
+                    "a picture a Lottie file carries",
+                    Some(me),
+                    move || item::decode_image(&bytes).map_err(|err| err.to_string()),
+                    move |e, got| arrived(e, got.unwrap_or_else(|panic| Err(panic.to_string()))),
+                );
+                if let Err(full) = spawned {
+                    e.log(
+                        LogLevel::Warning,
+                        CATEGORY,
+                        format!("an image asset is not drawn: {full}"),
+                    );
                 }
             }
-            Err(err) => e.log(
-                LogLevel::Warning,
-                CATEGORY,
-                format!("an image asset is not drawn: {err}"),
-            ),
-        });
+            PictureSource::Beside(name) => {
+                let base = base.get_or_insert_with(|| {
+                    let source =
+                        e.untrack(|| e.read(me, LottieAnimation::SOURCE.index).to_js_string());
+                    e.resolve_url(me, &source)
+                });
+                let Some(url) = asset::beside(base, name) else {
+                    e.log(
+                        LogLevel::Warning,
+                        CATEGORY,
+                        format!("an image asset is not drawn: {base:?} is in no folder"),
+                    );
+                    continue;
+                };
+                item::load_image(e, &url, move |e, got| {
+                    arrived(e, got.map_err(|err| err.to_string()));
+                });
+            }
+        }
     }
-}
-
-/// `file` as the file at `url` names it: itself when it is a URL of its
-/// own, otherwise in the folder `url` is in.
-fn beside(url: &str, file: &str) -> String {
-    let is_url = file.split_once(':').is_some_and(|(scheme, _)| {
-        scheme.len() > 1
-            && scheme
-                .bytes()
-                .all(|b| b.is_ascii_alphanumeric() || b == b'+' || b == b'-' || b == b'.')
-    });
-    if is_url {
-        return file.to_owned();
-    }
-    let folder = url.rfind('/').map_or("", |i| &url[..=i]);
-    format!("{folder}{}", file.trim_start_matches("./"))
 }
 
 /// One frame, drawn.

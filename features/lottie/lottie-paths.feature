@@ -12,8 +12,11 @@
 @ljos-only
 Feature: Layers move along their paths and in depth, and show pictures
   An image layer shows a picture from the file's assets, embedded in the
-  file as a `data:` URL, stretched to the size the asset declares and moved
-  as any layer is. A layer that orients itself along its path (`ao`) turns
+  file as a `data:` URL or a file beside it, stretched to the size the asset
+  declares and moved as any layer is. The picture is decoded off the UI
+  thread and drawn once it arrives. A picture file is read only at or below
+  the animation's folder: one named outside it is not read, its layer draws
+  nothing and the log says why. A layer that orients itself along its path (`ao`) turns
   to face the way its position moves, keeps facing so while it stops, and
   before it first moves faces the way it will set off. A 3D layer (`ddd`)
   also turns about x (`rx`) and y (`ry`): it is seen straight on, so a turn
@@ -41,6 +44,7 @@ Feature: Layers move along their paths and in depth, and show pictures
         LottieAnimation { source: "image.json"; autoPlay: false }
       }
       """
+    When 100 milliseconds pass
     Then the pixel at 50, 50 of the window is "#ff0000"
     And the pixel at 35, 65 of the window is "#ff0000"
     And the pixel at 25, 50 of the window is "#000000"
@@ -62,9 +66,39 @@ Feature: Layers move along their paths and in depth, and show pictures
         LottieAnimation { source: "image-stretched.json"; autoPlay: false }
       }
       """
+    When 100 milliseconds pass
     Then the pixel at 35, 35 of the window is "#0000ff"
     And the pixel at 65, 65 of the window is "#0000ff"
     And the pixel at 25, 25 of the window is "#000000"
+
+  Scenario: A picture named outside the animation's folder is not read
+    The file is in a folder of its own. Its left layer names a picture by a
+    URL of its own, outside that folder; its right layer one in a folder
+    below it.
+
+    Given a 20 by 20 image file "outside.png" filled with "#ff0000"
+    And a 20 by 20 image file "anim/images/inside.png" filled with "#0000ff"
+    And the text file "anim/escape.json":
+      """
+      {"v":"5.7.0","fr":10,"ip":0,"op":10,"w":100,"h":100,
+      "assets":[{"id":"out","w":20,"h":20,"u":"","p":"file:///outside.png"},
+      {"id":"in","w":20,"h":20,"u":"images/","p":"inside.png"}],
+      "layers":[{"ty":2,"refId":"out","ip":0,"op":10,"st":0,"ks":{"p":{"a":0,"k":[25,50]},"a":{"a":0,"k":[10,10]}}},
+      {"ty":2,"refId":"in","ip":0,"op":10,"st":0,"ks":{"p":{"a":0,"k":[75,50]},"a":{"a":0,"k":[10,10]}}}]}
+      """
+    And the QML:
+      """qml
+      import QtQuick
+      import Qt.labs.lottieqt
+      Item {
+        width: 100; height: 100
+        LottieAnimation { source: "anim/escape.json"; autoPlay: false }
+      }
+      """
+    When 100 milliseconds pass
+    Then the pixel at 25, 50 of the window is "#000000"
+    And the pixel at 75, 50 of the window is "#0000ff"
+    And the log has an info matching "an image asset is not drawn: .*outside.png.* is outside the animation's folder"
 
   Scenario: A layer that orients along its path turns the way it moves
     The bar lies across, 60 by 10, and the layer moves straight down from

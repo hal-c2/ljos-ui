@@ -3091,6 +3091,8 @@ mod tests {
             "layers":[{"ty":2,"refId":"pic","ip":0,"op":10,"st":0,"ks":{"p":{"a":0,"k":[50,50]},"a":{"a":0,"k":[20,20]}}}]}"##;
         let c = parse(json).unwrap();
         assert!(c.warnings.is_empty(), "{:?}", c.warnings);
+        assert!(render(&c, 0.0, Affine::IDENTITY).is_empty());
+        assert!(c.decode_carried().is_empty());
         let ops = render(&c, 0.0, Affine::IDENTITY);
         assert_eq!(ops.len(), 1);
         assert_eq!(
@@ -3112,7 +3114,10 @@ mod tests {
             "assets":[{"id":"pic","w":40,"h":40,"u":"images/","p":"a.png"}],
             "layers":[{"ty":2,"refId":"pic","ip":0,"op":10,"st":0,"ks":{}}]}"##;
         let c = parse(json).unwrap();
-        assert_eq!(c.images["pic"].file.as_deref(), Some("images/a.png"));
+        assert_eq!(
+            c.images["pic"].source,
+            crate::model::PictureSource::Beside("images/a.png".to_owned())
+        );
         assert!(render(&c, 0.0, Affine::IDENTITY).is_empty());
     }
 }
