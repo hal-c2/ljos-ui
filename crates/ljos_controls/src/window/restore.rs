@@ -38,11 +38,13 @@ fn id(engine: &Engine, win: ObjectId) -> Option<String> {
 /// The window's section in the settings file. The id is the
 /// application's to choose, so a character that would end the section's
 /// name or the line is written as `%` and its bytes in hex, and the file's
-/// other sections stay as they are.
+/// other sections stay as they are. A space is one of them: the file is
+/// read with a section's name trimmed, so an id ending in one would come
+/// back as another window's.
 fn section(id: &str) -> String {
     let mut name = String::from("Restoration-");
     for c in id.chars() {
-        if c.is_alphanumeric() || matches!(c, '-' | '_' | '.' | ' ') {
+        if c.is_alphanumeric() || matches!(c, '-' | '_' | '.') {
             name.push(c);
         } else {
             let mut bytes = [0; 4];
@@ -194,7 +196,8 @@ mod tests {
     /// the rest of the application's settings file as it is.
     #[test]
     fn an_id_cannot_end_its_section() {
-        assert_eq!(section("editor 2"), "Restoration-editor 2");
+        assert_eq!(section("editor 2"), "Restoration-editor%202");
+        assert_ne!(section("editor "), section("editor"));
         assert_eq!(section("a]b\n[c"), "Restoration-a%5Db%0A%5Bc");
     }
 }
