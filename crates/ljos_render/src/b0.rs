@@ -2389,7 +2389,10 @@ impl EpaintBackend {
                 LocalSeg::Blend(mode, bounds, end) => WorldSeg::Blend(Arc::new(BlendPaint {
                     mode: *mode,
                     end: *end,
-                    rect: erect(to_screen.transform_rect_bbox(*bounds)),
+                    // A point wider on each side: egui's tessellator feathers
+                    // edges by a pixel outside the shape, and a feather the
+                    // group's rect cut off would be drawn Normal.
+                    rect: erect(to_screen.transform_rect_bbox(*bounds)).expand(1.0),
                 })),
             })
             .collect()

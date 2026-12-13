@@ -252,6 +252,7 @@ pub fn draw_backdrops(
                 queue,
                 &mut encoder,
                 &top.canvas,
+                targets.len() - 1,
                 &paint,
                 primitive.clip_rect,
                 pixels_per_point,
@@ -426,6 +427,10 @@ struct BlurPass {
 /// picture (`BackdropPaint::beneath` stands for what was drawn there).
 struct Blurred {
     op: Arc<BackdropOp>,
+    /// Which canvas it was captured from: the screen's (0) or a blend
+    /// group's layer, which holds only the group's own drawing, so the same
+    /// `beneath` there is another picture.
+    depth: usize,
     to_screen: Affine,
     ppp: f32,
     beneath: u64,
@@ -433,8 +438,9 @@ struct Blurred {
 }
 
 impl Blurred {
-    fn same(&self, paint: &BackdropPaint, captured: Rect) -> bool {
+    fn same(&self, paint: &BackdropPaint, captured: Rect, depth: usize) -> bool {
         (Arc::ptr_eq(&self.op, &paint.op) || *self.op == *paint.op)
+            && self.depth == depth
             && self.to_screen == paint.to_screen
             && self.ppp == paint.ppp
             && self.beneath == paint.beneath
@@ -813,6 +819,7 @@ impl BackdropResources {
         queue: &wgpu::Queue,
         encoder: &mut wgpu::CommandEncoder,
         canvas: &Canvas,
+        depth: usize,
         paint: &Arc<BackdropPaint>,
         clip: egui::Rect,
         pixels_per_point: f32,
@@ -854,7 +861,7 @@ impl BackdropResources {
         if !node
             .blurred
             .as_ref()
-            .is_some_and(|b| b.same(paint, captured))
+            .is_some_and(|b| b.same(paint, captured, depth))
         {
             encoder.copy_texture_to_texture(
                 wgpu::TexelCopyTextureInfo {
@@ -905,6 +912,7 @@ impl BackdropResources {
             }
             node.blurred = Some(Blurred {
                 op: Arc::clone(&paint.op),
+                depth,
                 to_screen: paint.to_screen,
                 ppp: paint.ppp,
                 beneath: paint.beneath,
