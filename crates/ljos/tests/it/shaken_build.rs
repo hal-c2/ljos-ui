@@ -148,6 +148,37 @@ fn a_shaken_build_without_a_dependency_its_qml_needs_stops_and_names_it() {
     .unwrap();
 }
 
+/// A program's own type named as one of the runtime's that needs a
+/// dependency (`Ljos.Core`'s `Worker`): it is the program's, and needs
+/// none of it.
+#[derive(Debug, Default, LjosObject)]
+#[ljos(module = "Slow", name = "Worker")]
+struct SlowWorker {}
+
+#[test]
+fn a_type_of_the_programs_own_named_as_the_runtimes_needs_nothing_of_it() {
+    let (dir, out) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    write(
+        dir.path(),
+        "Main.qml",
+        "import QtQuick\nimport Slow\nItem {\n  Worker { }\n}\n",
+    );
+    let register = |engine: &Engine| {
+        engine.register_module(ljos::module!("Slow" 1.0 => [SlowWorker]));
+    };
+    let pack = out.path().join("qml.pack");
+
+    Options::new()
+        .without_sources()
+        .with_shake(Shake::Types)
+        .linking(Vec::<Need>::new())
+        .compile_dirs(&[dir.path()], register, &pack)
+        .unwrap();
+
+    let reach = reach_beside(out.path());
+    assert!(reach.needs.is_empty(), "{:?}", reach.modules);
+}
+
 /// A picture named without its suffix, a font named in a list, and a
 /// picture and a font nothing names.
 fn pictures(dir: &Path) {

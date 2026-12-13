@@ -365,6 +365,39 @@ fn a_worker_needs_the_workers() {
 }
 
 #[test]
+fn a_type_needs_by_its_module_and_its_name() {
+    // Ljós's dialect reaches them through its own modules.
+    let (analysis, _) = analyse(&[(
+        "Main.ljos",
+        "TextInput {\n    validator: RegularExpressionValidator { regularExpression: /[0-9]+/ }\n}\n",
+    )]);
+    assert_eq!(
+        needs(&analysis),
+        [Need::Regex],
+        "{:?}",
+        analysis.reach.modules
+    );
+    // A type of the same name in a module that is not the runtime's is
+    // another type, and needs nothing of these.
+    let mut reach = reach::Reach {
+        version: reach::VERSION,
+        ..Default::default()
+    };
+    reach.modules.insert(
+        "Slow".to_owned(),
+        set(&["Worker", "WorkerScript", "RegularExpressionValidator"]),
+    );
+    assert!(reach::type_needs(&reach).is_empty());
+    reach
+        .modules
+        .insert("Ljos.Core".to_owned(), set(&["Worker"]));
+    assert_eq!(
+        reach::type_needs(&reach).into_iter().collect::<Vec<_>>(),
+        [Need::Worker]
+    );
+}
+
+#[test]
 fn markdown_text_needs_the_markdown_reader() {
     let (analysis, _) = analyse(&[(
         "Main.qml",
