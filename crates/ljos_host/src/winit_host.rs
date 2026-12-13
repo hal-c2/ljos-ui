@@ -420,6 +420,7 @@ impl<U: 'static> HostControl for WinitControl<'_, U> {
             self.state.frames.remove(&id);
             self.state.insets.remove(&id);
             self.state.insets_stale.remove(&id);
+            platform::forget_title_bar(id);
         }
     }
 
@@ -485,7 +486,7 @@ impl<U: 'static> HostControl for WinitControl<'_, U> {
             WindowChange::StartResize(edge) => {
                 let _ = w.drag_resize_window(resize_direction(edge));
             }
-            WindowChange::TitleBarDoubleClick => platform::title_bar_double_click(w),
+            WindowChange::TitleBarDoubleClick => platform::title_bar_double_click(id, w),
             WindowChange::Icon(icon) => {
                 w.set_window_icon(icon.as_ref().and_then(winit_icon));
                 platform::set_taskbar_icon(w, icon.as_ref());
@@ -1195,13 +1196,17 @@ mod platform {
 
     /// What Windows' and the Linux desktops' title bars do by default.
     #[cfg(not(target_os = "macos"))]
-    pub(crate) fn title_bar_double_click(window: &Window) {
+    pub(crate) fn title_bar_double_click(_: crate::window::WindowId, window: &Window) {
         window.set_maximized(!window.is_maximized());
     }
 
+    /// Nothing of a window's title bar outlives it.
+    #[cfg(not(target_os = "macos"))]
+    pub(crate) fn forget_title_bar(_: crate::window::WindowId) {}
+
     #[cfg(target_os = "macos")]
     pub(crate) use crate::winit_host::appkit_frame::{
-        made, set_frame, title_bar_double_click, title_bar_insets, with_frame,
+        forget_title_bar, made, set_frame, title_bar_double_click, title_bar_insets, with_frame,
     };
 }
 
@@ -1594,16 +1599,26 @@ mod appkit_frame {
         ns.makeFirstResponder(Some(content));
     }
 
+    thread_local! {
+        /// Where each window was before a double click filled the screen
+        /// with it, by the host's id: an id is never given twice, where an
+        /// NSWindow's address is once the window is freed.
+        static BEFORE_FILL: std::cell::RefCell<
+            Vec<(crate::window::WindowId, objc2_foundation::NSRect)>,
+        > = const { std::cell::RefCell::new(Vec::new()) };
+    }
+
+    /// Lets go of where a closed window was before it filled the screen.
+    pub(crate) fn forget_title_bar(id: crate::window::WindowId) {
+        BEFORE_FILL.with_borrow_mut(|kept| kept.retain(|(k, _)| *k != id));
+    }
+
     /// The user's action for a double click on a title bar (see
     /// [`super::double_click_action`]). Fill puts the window back where it
     /// was when it is asked again while it still fills the screen, as the
     /// system's own title bar does.
-    pub(crate) fn title_bar_double_click(window: &Window) {
-        use objc2_foundation::{NSRect, NSString, NSUserDefaults};
-        thread_local! {
-            static BEFORE_FILL: std::cell::RefCell<Vec<(usize, NSRect)>> =
-                const { std::cell::RefCell::new(Vec::new()) };
-        }
+    pub(crate) fn title_bar_double_click(id: crate::window::WindowId, window: &Window) {
+        use objc2_foundation::{NSString, NSUserDefaults};
         let Some(ns) = content(window).and_then(|c| c.window()) else {
             return;
         };
@@ -1620,20 +1635,11 @@ mod appkit_frame {
                 let Some(screen) = ns.screen() else {
                     return;
                 };
-                let key = std::ptr::from_ref(&*ns) as usize;
                 let fill = screen.visibleFrame();
                 let now = ns.frame();
-                let back = BEFORE_FILL.with_borrow_mut(|kept| {
-                    let at = kept.iter().position(|(k, _)| *k == key);
-                    let was = at.map(|i| kept.swap_remove(i).1);
-                    if now == fill {
-                        was
-                    } else {
-                        kept.push((key, now));
-                        None
-                    }
-                });
-                ns.setFrame_display_animate(back.unwrap_or(fill), true, true);
+                let to =
+                    BEFORE_FILL.with_borrow_mut(|kept| super::fill_or_back(kept, id, now, fill));
+                ns.setFrame_display_animate(to, true, true);
             }
         }
     }
@@ -1718,6 +1724,29 @@ fn double_click_action(action: Option<&str>, miniaturize: bool) -> DoubleClickAc
         Some(_) => DoubleClickAction::Zoom,
         None if miniaturize => DoubleClickAction::Minimize,
         None => DoubleClickAction::Zoom,
+    }
+}
+
+/// Where a Fill double click puts window `id`, now at `now`: back where it
+/// was when it already fills the screen and was put there by one, else
+/// over all of `fill`, remembering `now` in `kept` to come back to. A
+/// window that fills the screen with nothing kept stays as it is.
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+fn fill_or_back<R: Copy + PartialEq>(
+    kept: &mut Vec<(crate::window::WindowId, R)>,
+    id: crate::window::WindowId,
+    now: R,
+    fill: R,
+) -> R {
+    let was = kept
+        .iter()
+        .position(|(k, _)| *k == id)
+        .map(|i| kept.swap_remove(i).1);
+    if now == fill {
+        was.unwrap_or(fill)
+    } else {
+        kept.push((id, now));
+        fill
     }
 }
 
@@ -1816,6 +1845,27 @@ mod tests {
         assert_eq!(double_click_action(Some("Tile"), false), A::Zoom);
         assert_eq!(double_click_action(None, true), A::Minimize);
         assert_eq!(double_click_action(Some("Maximize"), true), A::Zoom);
+    }
+
+    /// Fill and back, as the system's own title bar does, each window to
+    /// where it was, and a window moved off the full screen filling it
+    /// again rather than going back.
+    #[test]
+    fn fill_goes_back_where_the_window_was() {
+        use crate::window::WindowId;
+        let (one, two) = (WindowId(1), WindowId(2));
+        let mut kept = Vec::new();
+        assert_eq!(fill_or_back(&mut kept, one, 10, 99), 99);
+        assert_eq!(fill_or_back(&mut kept, two, 20, 99), 99);
+        assert_eq!(fill_or_back(&mut kept, one, 99, 99), 10);
+        assert_eq!(fill_or_back(&mut kept, two, 99, 99), 20);
+        assert!(kept.is_empty());
+        // Filled with nothing kept: it stays filling the screen.
+        assert_eq!(fill_or_back(&mut kept, one, 99, 99), 99);
+        // Moved after filling: the next double click fills again.
+        assert_eq!(fill_or_back(&mut kept, one, 10, 99), 99);
+        assert_eq!(fill_or_back(&mut kept, one, 30, 99), 99);
+        assert_eq!(fill_or_back(&mut kept, one, 99, 99), 30);
     }
 
     /// Only windows whose title bar may have changed are measured, a window
