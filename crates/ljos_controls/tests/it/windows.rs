@@ -749,3 +749,65 @@ fn a_grab_whose_window_s_scene_goes_calls_back_where_the_host_frames() {
     ljos_drive::settle_at(&e, &mut main_scene, Time::ZERO).unwrap();
     assert_eq!(e.next_timer_deadline(), None, "nothing is scheduled");
 }
+
+/// Bring All to Front, chosen in the system's menu bar, asks the host to
+/// raise each window that is shown: the windows are left as they are and
+/// the item is not triggered, since the system did what it names (#1286).
+#[test]
+fn bring_all_to_front_raises_every_shown_window() {
+    use slotmap::Key;
+    let (e, _) = hosted();
+    let main = load(
+        &e,
+        r#"
+import QtQuick
+import QtQuick.Controls.Basic
+import Ljos
+ApplicationWindow {
+    id: app
+    objectName: "main"
+    width: 200; height: 100; visible: true
+    property int triggers: 0
+    property var frontItem: front
+    menuBar: MenuBar {
+        Menu {
+            title: "Window"
+            MenuItem {
+                id: front
+                text: "Bring All to Front"
+                SystemMenu.role: SystemMenu.BringAllToFrontRole
+                onTriggered: app.triggers++
+            }
+        }
+    }
+    Window { objectName: "shown"; width: 100; height: 100; visible: true }
+    Window { objectName: "hidden"; width: 100; height: 100 }
+}
+"#,
+    );
+    let shown = find(&e, main, "shown");
+    let front = e
+        .read_by_name(main, "frontItem")
+        .as_object()
+        .expect("the item");
+    let sys = WindowSystem::of(&e);
+    sys.take_requests();
+
+    assert!(ljos_controls::system_menu::choose(
+        &e,
+        front.data().as_ffi()
+    ));
+
+    let mut raised: Vec<ObjectId> = sys
+        .take_requests()
+        .into_iter()
+        .filter(|(_, what)| *what == WindowRequest::Raise)
+        .map(|(win, _)| win)
+        .collect();
+    raised.sort();
+    let mut want = vec![main, shown];
+    want.sort();
+    assert_eq!(raised, want);
+    assert_eq!(int(&e, main, "visibility"), 2);
+    assert_eq!(int(&e, main, "triggers"), 0);
+}

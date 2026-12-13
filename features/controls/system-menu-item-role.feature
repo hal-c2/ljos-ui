@@ -71,6 +71,7 @@ Feature: An item that is one of the system's own
         import QtQuick.Controls.Basic
         import Ljos
         Item {
+          id: root
           objectName: "root"
           width: 300; height: 200
           property int triggers: 0
@@ -98,6 +99,7 @@ Feature: An item that is one of the system's own
       And the property "triggers" of "root" is 0
       And the property "opened" of "menu" is false
 
+  @api-Ljos.SystemMenu.role
   Rule: The window's items act on the active window
 
     Background:
@@ -118,6 +120,7 @@ Feature: An item that is one of the system's own
               MenuItem { text: "Full Screen"; SystemMenu.role: SystemMenu.FullScreenRole; onTriggered: app.triggers++ }
               MenuItem { text: "Zoom"; SystemMenu.role: SystemMenu.ZoomRole; onTriggered: app.triggers++ }
               MenuItem { text: "Minimize"; SystemMenu.role: SystemMenu.MinimizeRole; onTriggered: app.triggers++ }
+              MenuItem { text: "Bring All to Front"; SystemMenu.role: SystemMenu.BringAllToFrontRole; onTriggered: app.triggers++ }
             }
           }
         }
@@ -138,4 +141,9 @@ Feature: An item that is one of the system's own
     Scenario: Minimize puts the window away
       When the user chooses "Window > Minimize" in the system's menu bar
       Then the property "visibility" of "window" is 3
+      And the property "triggers" of "window" is 0
+
+    Scenario: Bring All to Front leaves the window as it is
+      When the user chooses "Window > Bring All to Front" in the system's menu bar
+      Then the property "visibility" of "window" is 2
       And the property "triggers" of "window" is 0
