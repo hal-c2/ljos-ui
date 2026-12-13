@@ -1171,11 +1171,20 @@ fn measure(e: &Engine, obj: ObjectId, kind: Kind) -> Result<bool, EngineError> {
         };
         ([Vec::new(), Vec::new()], [of(H), of(V)])
     } else {
+        // Qt's layouts keep a child's fraction of a pixel but give it a
+        // cell of whole pixels, so what comes after starts on a whole pixel
+        // (#1318). A box keeps the sizes its author gives.
+        let whole = matches!(kind, Kind::Row | Kind::Column | Kind::Grid);
         let axis = |axis: usize| {
             let spans: Vec<Span> = cells
                 .iter()
                 .map(|c| {
                     let (min, pref, max) = boxed(c, axis);
+                    let (min, pref, max) = if whole {
+                        whole_cell(min, pref, max)
+                    } else {
+                        (min, pref, max)
+                    };
                     let (start, len) = if axis == H {
                         (c.slot.column, c.slot.column_span)
                     } else {
@@ -1407,6 +1416,16 @@ fn v_align(flags: i32) -> Align {
     } else {
         Align::Center
     }
+}
+
+/// A cell of whole pixels for a child that asks for `min`, `pref` and
+/// `max`, margins in. Its smallest and largest sizes round up; its
+/// preferred size keeps its fraction unless that bound moves past it: a
+/// child that fills keeps what it prefers, as Qt measures it, and one that
+/// does not, whose three are one, takes the whole pixel.
+fn whole_cell(min: f64, pref: f64, max: f64) -> (f64, f64, f64) {
+    let (min, max) = (min.ceil(), max.ceil());
+    (min, pref.max(min).min(max), max)
 }
 
 /// A child in its cell `start..end`, margins `before` and `after`: its
