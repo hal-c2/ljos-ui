@@ -4,8 +4,8 @@
 # passes; `mise run lottie:conformance --update` rewrites the list and keeps
 # the reasons already written. A fix removes its line.
 
-# effects
-traffic_lights/animations/Remix_of_Untitled_file.json effects: layer effects are not applied, also uses blend-modes (591 differing pixels together at frame 1 (score 0.975))
+# blend-modes
+traffic_lights/animations/Remix_of_Untitled_file.json blend-modes: the lamps' screen, lighten and colour-dodge layers are drawn as normal ones; their Gaussian Blur glow agrees (591 differing pixels together at frame 1 (score 0.975))
 
 # expressions
 emojis/animations/thumb-up.json expressions: expressions are not run (score 0.885 at frame 89)
