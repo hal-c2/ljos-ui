@@ -113,6 +113,35 @@ fn unknown_properties_signals_and_attached_members_are_found() {
 }
 
 #[test]
+fn a_misspelt_property_a_component_declares_is_suggested() {
+    let dir = project(&[
+        (
+            "Gauge.qml",
+            "import QtQuick\nRectangle {\n    property real level\n}\n",
+        ),
+        (
+            "Main.qml",
+            "import QtQuick\nItem {\n    property int count\n    Gauge { levl: 0.5 }\n    cont: 1\n}\n",
+        ),
+    ]);
+    let diagnostics = run(dir.path(), &["Main.qml"], false);
+    assert_eq!(
+        brief(&diagnostics),
+        ["4:13 unknown-property", "5:5 unknown-property"]
+    );
+    assert!(
+        diagnostics[0].message.contains("did you mean `level`"),
+        "{:?}",
+        diagnostics[0]
+    );
+    assert!(
+        diagnostics[1].message.contains("did you mean `count`"),
+        "{:?}",
+        diagnostics[1]
+    );
+}
+
+#[test]
 fn check_leaves_lint_rules_to_lint() {
     assert_eq!(brief(&check("a11y.qml")), Vec::<String>::new());
     assert_eq!(brief(&check("i18n.qml")), Vec::<String>::new());

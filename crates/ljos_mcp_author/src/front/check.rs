@@ -10,7 +10,7 @@ use ljos_front::{
     Code, QtType, QtTypeOracle, Special, TypeOracle,
     names::Names,
     project::{Project, summarize},
-    scope::{Tree, handled, is_group},
+    scope::{Declared, Tree, handled, is_group},
     types::{Kind, Lookup, Member, Types},
 };
 use ljos_syntax::{
@@ -672,7 +672,19 @@ impl<'a> Walker<'_, 'a> {
                     self.type_label(owner)
                 );
                 if let Shape::Complete(base) = self.shapes[owner] {
-                    let mut names: Vec<&str> = Vec::new();
+                    // What the object and the components its type is built
+                    // on declare (a shader file's uniforms), then the
+                    // builtin type's.
+                    let object = &self.tree.objects[owner];
+                    let mut names: Vec<&str> = object
+                        .declared
+                        .iter()
+                        .filter(|(_, d)| matches!(d, Declared::Property { .. }))
+                        .map(|(name, _)| *name)
+                        .collect();
+                    if let Some(kind) = &object.kind {
+                        names.extend(self.types.component_properties(kind));
+                    }
                     let mut ty = Some(base.0);
                     while let Some(t) = ty {
                         names.extend(t.properties.iter().map(|p| p.name));
