@@ -180,6 +180,17 @@ fn static_prop(v: f64) -> Prop {
     Anim::Static(vec![v])
 }
 
+/// What a colour's numbers are out of: 1, or 255 in some exporters'
+/// files, which any of its components (alpha too) above 1 gives away.
+/// Every component is divided by it.
+pub(crate) fn colour_scale(c: &[f64]) -> f64 {
+    if c.iter().take(4).any(|x| *x > 1.0) {
+        255.0
+    } else {
+        1.0
+    }
+}
+
 /// A colour given as three or four numbers, 0 to 1 (or 0 to 255 in some
 /// exporters' files).
 fn colour(v: Option<&Value>) -> Option<[f64; 4]> {
@@ -188,16 +199,12 @@ fn colour(v: Option<&Value>) -> Option<[f64; 4]> {
     if c.len() < 3 {
         return None;
     }
-    let scale = if c[..3].iter().any(|x| *x > 1.0) {
-        255.0
-    } else {
-        1.0
-    };
+    let scale = colour_scale(&c);
     Some([
         c[0] / scale,
         c[1] / scale,
         c[2] / scale,
-        c.get(3).copied().unwrap_or(1.0).min(1.0),
+        (c.get(3).copied().unwrap_or(scale) / scale).min(1.0),
     ])
 }
 
@@ -361,4 +368,27 @@ fn text_path(o: &Map<String, Value>, layer: &Map<String, Value>) -> Option<TextP
         force_alignment: get("a"),
         perpendicular: get("p"),
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn read(json: &str) -> Option<[f64; 4]> {
+        colour(Some(&serde_json::from_str::<Value>(json).unwrap()))
+    }
+
+    #[test]
+    fn a_colour_out_of_255_scales_every_component_alpha_too() {
+        let [r, g, b, a] = read("[255,0,0,128]").unwrap();
+        assert_eq!((r, g, b), (1.0, 0.0, 0.0));
+        assert!((a - 128.0 / 255.0).abs() < 1e-9, "alpha {a}");
+        // Only alpha above 1 still says the colour is out of 255.
+        let [r, _, _, a] = read("[0,0,0,128]").unwrap();
+        assert_eq!(r, 0.0);
+        assert!((a - 128.0 / 255.0).abs() < 1e-9, "alpha {a}");
+        assert_eq!(read("[255,0,0]"), Some([1.0, 0.0, 0.0, 1.0]));
+        assert_eq!(read("[1,0,0,0.5]"), Some([1.0, 0.0, 0.0, 0.5]));
+        assert_eq!(read("[1,0.5,0]"), Some([1.0, 0.5, 0.0, 1.0]));
+    }
 }
