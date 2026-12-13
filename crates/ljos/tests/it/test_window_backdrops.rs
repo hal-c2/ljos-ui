@@ -10,6 +10,7 @@ use ljos::testing::{BackdropFrame, TestWindow};
 const MAIN: &str = r#"
 import Ljos.Ui
 Rectangle {
+    id: scene
     width: 200; height: 200
     property alias under: under.fill
     property alias corner: corner.fill
@@ -17,10 +18,10 @@ Rectangle {
     property int ticks: 0
     Rectangle { id: under; width: 200; height: 120; fill: "black" }
     Rectangle { id: corner; x: 180; y: 180; width: 20; height: 20; fill: "white" }
-    Text { x: 0; y: 150; text: parent.ticks }
+    Text { x: 0; y: 150; text: `${scene.ticks}` }
     Timer {
-        interval: 16; repeat: true; running: parent.streaming
-        onTriggered: parent.ticks++
+        interval: 16; repeat: true; running: scene.streaming
+        onTriggered: scene.ticks++
     }
     BackdropEffect { x: 20; y: 20; width: 60; height: 60; radius: 10; blur: 10 }
 }
