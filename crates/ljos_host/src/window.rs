@@ -203,6 +203,9 @@ pub enum WindowChange {
     StartMove,
     /// The same for resizing the window by an edge or a corner.
     StartResize(ResizeEdge),
+    /// Do what a double click on the system's title bar does: on macOS
+    /// the action its user set, elsewhere maximize or restore.
+    TitleBarDoubleClick,
     /// What the desktop shows for the window; `None` gives it back the
     /// desktop's.
     Icon(Option<Icon>),

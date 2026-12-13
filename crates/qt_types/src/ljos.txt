@@ -9146,6 +9146,7 @@ module QtQuick
 		method requestActivate
 		method alert
 		method startSystemMove returns:bool
+		method titleBarDoubleClicked returns:bool
 		method startSystemResize returns:bool
 	type QtQuick.WindowContainer WindowContainer
 		prototype QtQuick.Item named

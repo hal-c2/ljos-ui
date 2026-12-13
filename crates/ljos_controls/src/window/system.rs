@@ -132,6 +132,10 @@ pub enum WindowRequest {
     /// `startSystemResize(edges)`: the same for resizing it by the edge or
     /// the corner [`ResizeEdges`] names.
     StartResize(ResizeEdges),
+    /// `titleBarDoubleClicked()`: a title bar of the application's own was
+    /// double-clicked; the window does what its platform's title bar
+    /// would, as its user set it.
+    TitleBarDoubleClick,
 }
 
 /// One edge of a window, or two that meet in a corner: a `Qt.Edges` that

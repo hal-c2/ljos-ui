@@ -375,6 +375,21 @@ impl Window {
         Ok(true)
     }
 
+    /// Tells the window system that a title bar of the application's own
+    /// was double-clicked, so that the window does what a double click on
+    /// the system's title bar does there: on macOS what its user set
+    /// (zoom, fill, minimize or nothing), elsewhere maximize or restore.
+    /// Whether there was a window system to tell.
+    #[ljos(invokable, name = "titleBarDoubleClicked")]
+    fn title_bar_double_clicked(cx: &Cx) -> Result<bool, EngineError> {
+        let sys = WindowSystem::of(cx.engine);
+        if !sys.is_hosted() {
+            return Ok(false);
+        }
+        sys.request(cx.this, WindowRequest::TitleBarDoubleClick);
+        Ok(true)
+    }
+
     /// The same for resizing the window by `edges`, a `Qt.Edges` of one
     /// edge or two that meet; anything else is refused.
     #[ljos(invokable, name = "startSystemResize")]

@@ -352,6 +352,20 @@ fn a_host_is_asked_to_move_or_resize_from_the_press() {
     );
 }
 
+/// A title bar of the application's own tells the host it was
+/// double-clicked; the host does the user's action (#1288).
+#[test]
+fn a_host_is_told_of_a_title_bar_double_click() {
+    let (e, _) = hosted();
+    let main = load(&e, TWO);
+    let sys = WindowSystem::of(&e);
+    assert_eq!(call(&e, main, "titleBarDoubleClicked"), Value::Bool(true));
+    assert_eq!(
+        sys.take_requests(),
+        vec![(main, WindowRequest::TitleBarDoubleClick)]
+    );
+}
+
 #[test]
 fn a_modal_window_keeps_the_user_out_of_the_others() {
     let (e, _) = hosted();

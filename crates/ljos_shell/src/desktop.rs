@@ -1999,6 +1999,9 @@ impl<M: Send + 'static> Desktop<M> {
                 WindowRequest::StartResize(edges) => {
                     host.change_window(surface.id, WindowChange::StartResize(resize_edge(edges)));
                 }
+                WindowRequest::TitleBarDoubleClick => {
+                    host.change_window(surface.id, WindowChange::TitleBarDoubleClick);
+                }
             }
         }
     }
