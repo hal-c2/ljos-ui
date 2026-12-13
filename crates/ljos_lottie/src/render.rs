@@ -1444,17 +1444,23 @@ mod tests {
     }
 
     #[test]
-    fn a_precomps_start_time_moves_what_it_holds() {
-        // The solid inside shows for the precomp's first five frames,
-        // which start at frame 10.
+    fn a_precomps_start_time_moves_what_it_holds_not_its_own_keys() {
+        // The solid inside shows for the precomp's first ten frames, which
+        // start at frame 10. The precomp layer's own move, from 0 at frame
+        // 10 to 50 at frame 20, is keyed in the outer composition's time:
+        // at frame 15 it is halfway, where counting from its start would
+        // put frame 5, before its first key.
         let json = br##"{"fr":10,"ip":0,"op":30,"w":100,"h":100,
             "assets":[{"id":"p","layers":[
-                {"ty":1,"sc":"#ff0000","sw":10,"sh":10,"ip":0,"op":5,"st":0,"ks":{}}]}],
-            "layers":[{"ty":0,"refId":"p","ip":0,"op":30,"st":10,"ks":{}}]}"##;
+                {"ty":1,"sc":"#ff0000","sw":10,"sh":10,"ip":0,"op":10,"st":0,"ks":{}}]}],
+            "layers":[{"ty":0,"refId":"p","ip":0,"op":30,"st":10,
+                "ks":{"p":{"a":1,"k":[{"t":10,"s":[0,0]},{"t":20,"s":[50,0]}]}}}]}"##;
         let c = parse(json).unwrap();
         assert!(render(&c, 5.0, Affine::IDENTITY).is_empty());
-        assert_eq!(render(&c, 12.0, Affine::IDENTITY).len(), 1);
-        assert!(render(&c, 17.0, Affine::IDENTITY).is_empty());
+        let ops = render(&c, 15.0, Affine::IDENTITY);
+        assert_eq!(ops.len(), 1);
+        assert_eq!(ops[0].path.bounding_box(), Rect::new(25.0, 0.0, 35.0, 10.0));
+        assert!(render(&c, 22.0, Affine::IDENTITY).is_empty());
     }
 
     #[test]
