@@ -211,8 +211,11 @@ fn line_widths(letters: &mut [Letter<'_>], tracking: f64) -> Vec<f64> {
 }
 
 /// Gives each letter the group its anchor is the middle of: itself, its
-/// word or its line (`m.g` 1, 2, 3).
+/// word or its line (`m.g` 1, 2, 3). The whole text (4) is grouped by
+/// line here: on a path its lines are the groups, and off one [`draw`]
+/// takes the block's middle instead.
 fn group(letters: &mut [Letter<'_>], grouping: u8) {
+    let grouping = if grouping == 4 { 3 } else { grouping };
     if grouping != 2 && grouping != 3 {
         for (i, l) in letters.iter_mut().enumerate() {
             (l.group, l.before, l.extra, l.ind) = (l.advance, 0.0, 0.0, i);
@@ -761,6 +764,46 @@ pub fn draw(
             }
         }
     }
+    // Where each line starts, and the room each of its word gaps gets.
+    let starts: Vec<(f64, f64)> = (0..lines.widths.len())
+        .map(|line| {
+            let (share, spread) = alignment(doc, &lines, line);
+            let width = lines.widths[line];
+            let start = match doc.justify {
+                1 | 2 => {
+                    let mult = if doc.justify == 2 { 0.5 } else { 1.0 };
+                    line_tracking[line] + lines.justify_offset + (lines.box_width - width) * mult
+                }
+                _ if doc.box_size.is_some() => (lines.box_width - width) * share,
+                _ => {
+                    lines.justify_offset * if share > 0.0 { 1.0 } else { 0.0 }
+                        + (lines.box_width - width) * share
+                }
+            };
+            (start, spread)
+        })
+        .collect();
+    // Grouped as a whole (`m.g` 4), every letter turns and scales about
+    // the block's middle: across from its leftmost line start to its
+    // rightmost line end, down halfway from the first baseline to the
+    // last. One line is grouped as its line is.
+    let block = (text.grouping == 4).then(|| {
+        let (mut left, mut right) = (f64::INFINITY, f64::NEG_INFINITY);
+        for (line, (start, gap)) in starts.iter().enumerate() {
+            let gaps = lines
+                .letters
+                .iter()
+                .filter(|l| l.space && l.line == line)
+                .count() as f64;
+            left = left.min(*start);
+            right = right.max(start + lines.widths[line] + gap * gaps);
+        }
+        let last = lines.letters.last().map_or(0, |l| l.line) as f64;
+        (
+            Vec2::new((left + right) / 2.0, last * lines.line_step / 2.0),
+            (right - left).max(0.0),
+        )
+    });
     let (mut x, mut y) = (0.0, 0.0);
     let mut line = usize::MAX;
     let mut gap = 0.0;
@@ -792,20 +835,7 @@ pub fn draw(
                     _ => 0.0,
                 };
             }
-            let (share, spread) = alignment(doc, &lines, line);
-            gap = spread;
-            let width = lines.widths.get(line).copied().unwrap_or(0.0);
-            start = match doc.justify {
-                1 | 2 => {
-                    let mult = if doc.justify == 2 { 0.5 } else { 1.0 };
-                    line_tracking[line] + lines.justify_offset + (lines.box_width - width) * mult
-                }
-                _ if doc.box_size.is_some() => (lines.box_width - width) * share,
-                _ => {
-                    lines.justify_offset * if share > 0.0 { 1.0 } else { 0.0 }
-                        + (lines.box_width - width) * share
-                }
-            };
+            (start, gap) = starts.get(line).copied().unwrap_or((0.0, 0.0));
         }
         let mult: Vec<f64> = mults.iter().map(|m| m[i]).collect();
         // Animated tracking moves the letters after this one; off a path
@@ -818,11 +848,17 @@ pub fn draw(
         if track.is_none() {
             x += tracked;
         }
-        let centre = l.group / 2.0 - l.before;
+        let at = Vec2::new(x + start + gap * space_count(&lines, i), y);
+        // The letter's anchor, from its origin, and the width `m.a` is a
+        // share of.
+        let (centre, group_width) = match (block, &track) {
+            (Some((middle, width)), None) => (middle - at, width),
+            _ => (Vec2::new(l.group / 2.0 - l.before, 0.0), l.group),
+        };
         let mut look = paint(doc, animators, &mult, t);
-        let mut matrix = Affine::translate((-centre, 0.0));
+        let mut matrix = Affine::translate(-centre);
         matrix =
-            Affine::translate((-align(0) * l.group * 0.005, -align(1) * y_off * 0.01)) * matrix;
+            Affine::translate((-align(0) * group_width * 0.005, -align(1) * y_off * 0.01)) * matrix;
         matrix = shape_animators(animators, &mult, t, matrix);
         let mut moved = Vec2::ZERO;
         for (a, mult) in animators.iter().zip(&mult) {
@@ -892,14 +928,15 @@ pub fn draw(
             }
             None => {
                 matrix = Affine::translate(moved) * matrix;
-                matrix = Affine::translate((x + start + gap * space_count(&lines, i), y)) * matrix;
+                matrix = Affine::translate(at) * matrix;
                 if let Some([px, py]) = doc.box_position {
                     matrix = Affine::translate((px, py + lines.ascent)) * matrix;
                 }
                 matrix = Affine::translate((0.0, -doc.baseline_shift)) * matrix;
-                matrix = Affine::translate((centre, 0.0)) * matrix;
-                matrix = Affine::translate((align(0) * l.group * 0.005, align(1) * y_off * 0.01))
-                    * matrix;
+                matrix = Affine::translate(centre) * matrix;
+                matrix =
+                    Affine::translate((align(0) * group_width * 0.005, align(1) * y_off * 0.01))
+                        * matrix;
             }
         }
         x += l.advance + lines.tracking;
@@ -1011,10 +1048,21 @@ mod tests {
         assert!((c[1] - 0.5).abs() < 1e-9, "{c:?}");
     }
 
+    /// No animators, each letter grouped alone, aligned at its middle.
+    const PLAIN: &str = r#""a":[],"m":{"g":1,"a":{"k":[0,0]}}"#;
+
     /// A file whose one glyph, `a`, is a 10 by 10 square standing on the
     /// baseline, and whose layer shows `text` with `t` (the text data
-    /// beside the document) and `masks`.
-    fn text_file(text: &str, t: &str, masks: &str, assets: &str, glyph_b: &str) -> String {
+    /// beside the document), `masks`, and `more`: its animators (`a`) and
+    /// how they group letters (`m`).
+    fn text_file(
+        text: &str,
+        t: &str,
+        masks: &str,
+        assets: &str,
+        glyph_b: &str,
+        more: &str,
+    ) -> String {
         let square = r#"{"ty":"gr","it":[{"ty":"sh","ks":{"a":0,"k":{"c":true,
             "v":[[0,-10],[10,-10],[10,0],[0,0]],"i":[[0,0],[0,0],[0,0],[0,0]],
             "o":[[0,0],[0,0],[0,0],[0,0]]}}}]}"#;
@@ -1025,7 +1073,7 @@ mod tests {
                 "data":{{"shapes":[{square}]}}}}{glyph_b}],
             "layers":[{{"ty":5,"ip":0,"op":10,"st":0,"ks":{{}},"masksProperties":[{masks}],
                 "t":{{"d":{{"k":[{{"t":0,"s":{{"t":"{text}","f":"F","s":100,"j":0,
-                    "fc":[1,0,0]}}}}]}},"a":[],"m":{{"g":1,"a":{{"k":[0,0]}}}},{t}}}}}]}}"#
+                    "fc":[1,0,0]}}}}]}},{more},{t}}}}}]}}"#
         )
     }
 
@@ -1043,7 +1091,7 @@ mod tests {
         // along stands 55 along its top edge.
         let mask = r#"{"pt":{"a":0,"k":{"c":true,"v":[[0,0],[100,0],[100,100],[0,100]],
             "i":[[0,0],[0,0],[0,0],[0,0]],"o":[[0,0],[0,0],[0,0],[0,0]]}}}"#;
-        let json = text_file("a", r#""p":{"m":0,"f":{"k":450}}"#, mask, "", "");
+        let json = text_file("a", r#""p":{"m":0,"f":{"k":450}}"#, mask, "", "", PLAIN);
         let c = crate::model::parse(json.as_bytes()).unwrap();
         let b = bounds(&crate::render::render(&c, 0.0, Affine::IDENTITY));
         assert!(
@@ -1061,7 +1109,7 @@ mod tests {
         let b = r#",{"ch":"b","fFamily":"F","style":"R","size":100,"w":10,"t":1,
             "data":{"refId":"g","ip":0,"op":99999,"st":0,"sr":1,
                 "ks":{"p":{"k":[0,-10]}}}}"#;
-        let json = text_file("b", r#""p":{}"#, "", assets, b);
+        let json = text_file("b", r#""p":{}"#, "", assets, b, PLAIN);
         let c = crate::model::parse(json.as_bytes()).unwrap();
         let ops = crate::render::render(&c, 0.0, Affine::IDENTITY);
         assert_eq!(bounds(&ops), kurbo::Rect::new(0.0, -10.0, 10.0, 0.0));
@@ -1078,5 +1126,38 @@ mod tests {
         let mut s = shuffled(10, 3);
         s.sort_by(f64::total_cmp);
         assert_eq!(s, (0..10).map(f64::from).collect::<Vec<_>>());
+    }
+
+    /// The bounds of "aa aa" over "a", every letter doubled in size about
+    /// its group's anchor, grouped by `grouping` and aligned at `align`.
+    fn grouped(grouping: u8, align: f64) -> kurbo::Rect {
+        let space = r#",{"ch":" ","fFamily":"F","style":"R","size":100,"w":10,"data":{}}"#;
+        let more = format!(
+            r#""a":[{{"s":{{"t":0,"r":1}},"a":{{"s":{{"a":0,"k":[200,200,100]}}}}}}],
+            "m":{{"g":{grouping},"a":{{"k":[{align},0]}}}}"#
+        );
+        let json = text_file("aa aa\\ra", r#""p":{}"#, "", "", space, &more);
+        let c = crate::model::parse(json.as_bytes()).unwrap();
+        bounds(&crate::render::render(&c, 0.0, Affine::IDENTITY))
+    }
+
+    #[test]
+    fn letters_scale_about_their_letter_word_line_or_whole_text() {
+        use kurbo::Rect;
+        // Line one: letters at 0, 10, 30 and 40, 50 wide; line two: one
+        // letter, its baseline 120 lower. Each letter is 10 by 10.
+        assert_eq!(grouped(1, 0.0), Rect::new(-5.0, -20.0, 55.0, 120.0));
+        // Words "aa" turn about 10 and 40.
+        assert_eq!(grouped(2, 0.0), Rect::new(-10.0, -20.0, 60.0, 120.0));
+        // Lines about 25 and 5, on their baselines.
+        assert_eq!(grouped(3, 0.0), Rect::new(-25.0, -20.0, 75.0, 120.0));
+        // The whole text about the block's middle: 25 across, 60 down.
+        assert_eq!(grouped(4, 0.0), Rect::new(-25.0, -80.0, 75.0, 180.0));
+        // `m.a` 100 moves each anchor half its group's width to the right:
+        // a letter's 5, a word's 10, a line's its own half, the block's 25.
+        assert_eq!(grouped(1, 100.0), Rect::new(-10.0, -20.0, 50.0, 120.0));
+        assert_eq!(grouped(2, 100.0), Rect::new(-20.0, -20.0, 50.0, 120.0));
+        assert_eq!(grouped(3, 100.0), Rect::new(-50.0, -20.0, 50.0, 120.0));
+        assert_eq!(grouped(4, 100.0), Rect::new(-50.0, -80.0, 50.0, 180.0));
     }
 }

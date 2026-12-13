@@ -399,6 +399,32 @@ Feature: Text layers are laid out and drawn
     Then the pixel at 22, 35 of the window is "#ffffff"
     And the pixel at 6, 45 of the window is "#ffffff"
 
+  Scenario: Grouped as a whole, the letters scale about the middle of the text
+    The two lines' letters stand at 10 to 32 across, on baselines at 50
+    and 74; grouped as a whole (`m.g` 4) they are doubled about 22, 62,
+    where grouped by line the first line would stay on its baseline.
+    Given the text file "text-grouping-all.json":
+      """
+      {"v":"5.7.0","fr":10,"ip":0,"op":10,"w":100,"h":100,"fonts":{"list":[{"fName":"Box","fFamily":"Box","fStyle":"Regular","ascent":75}]},"chars":[{"ch":"a","size":100,"style":"Regular","w":60,"fFamily":"Box","data":{"shapes":[{"ty":"gr","it":[{"ty":"sh","ks":{"a":0,"k":{"c":true,"v":[[0,-50],[50,-50],[50,0],[0,0]],"i":[[0,0],[0,0],[0,0],[0,0]],"o":[[0,0],[0,0],[0,0],[0,0]]}}}]}]}},{"ch":" ","size":100,"style":"Regular","w":30,"fFamily":"Box","data":{"shapes":[]}}],"layers":[{"ty":5,"ip":0,"op":10,"st":0,"ks":{"p":{"a":0,"k":[10,50]}},"t":{"d":{"k":[{"s":{"t":"aa\ra","f":"Box","s":20,"j":0,"tr":0,"lh":24,"ls":0,"fc":[1,1,1]},"t":0}]},"a":[{"nm":"Animator","s":{"t":0,"r":1,"b":1,"sh":1,"s":{"a":0,"k":0},"e":{"a":0,"k":100},"o":{"a":0,"k":0},"a":{"a":0,"k":100}},"a":{"s":{"a":0,"k":[200,200]}}}],"m":{"a":{"a":0,"k":[0,0]},"g":4},"p":{}}}]}
+      """
+    And the QML:
+      """qml
+      import QtQuick
+      import Qt.labs.lottieqt
+      Item {
+        width: 100; height: 100
+        LottieAnimation {
+            source: "text-grouping-all.json"
+            autoPlay: false
+        }
+      }
+      """
+    When 100 milliseconds pass
+    Then the pixel at 30, 22 of the window is "#ffffff"
+    And the pixel at 30, 45 of the window is "#000000"
+    And the pixel at 10, 80 of the window is "#ffffff"
+    And the pixel at 22, 60 of the window is "#000000"
+
   Scenario: A ramp selector moves the letters by how far along they are
     Given the text file "text-animator-ramp.json":
       """
