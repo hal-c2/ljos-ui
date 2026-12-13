@@ -74,14 +74,18 @@ Feature: StackLayout
     Layout.alignment.
 
     Background:
-      Given the QML:
+      Given the file "Page.qml":
+        """qml
+        import QtQuick
+        import QtQuick.Layouts
+        StackLayout { width: 50; height: 50 }
+        """
+      And the file "Fixed.qml":
         """qml
         import QtQuick
         import QtQuick.Layouts
         Item {
-          width: 300; height: 300
-          StackLayout {
-            width: 50; height: 50
+          Page {
             Item {
               objectName: "aligned"
               width: 10; height: 10
@@ -90,8 +94,7 @@ Feature: StackLayout
               Layout.alignment: Qt.AlignHCenter | Qt.AlignBottom
             }
           }
-          StackLayout {
-            width: 50; height: 50
+          Page {
             Item {
               objectName: "fractional"
               width: 10; height: 10
@@ -99,39 +102,40 @@ Feature: StackLayout
               Layout.fillWidth: false; Layout.fillHeight: false
             }
           }
-          StackLayout {
-            width: 50; height: 50
-            Item { objectName: "filling"; Layout.margins: 4 }
-          }
-          StackLayout {
-            width: 50; height: 50
+        }
+        """
+      And the file "Hinted.qml":
+        """qml
+        import QtQuick
+        import QtQuick.Layouts
+        Item {
+          Page { Item { objectName: "filling"; Layout.margins: 4 } }
+          Page {
             Item {
               objectName: "large"
               implicitWidth: 80; implicitHeight: 80; Layout.margins: 4
               Layout.fillWidth: false; Layout.fillHeight: false
             }
           }
-          StackLayout {
-            width: 50; height: 50
-            Item {
-              objectName: "capped"
-              Layout.maximumWidth: 20; Layout.maximumHeight: 20; Layout.margins: 4
-            }
+          Page {
+            Item { objectName: "capped"; Layout.maximumWidth: 20; Layout.maximumHeight: 20; Layout.margins: 4 }
           }
-          StackLayout {
-            width: 50; height: 50
-            Item {
-              objectName: "smallest"
-              Layout.minimumWidth: 60; Layout.minimumHeight: 60; Layout.margins: 4
-            }
+          Page {
+            Item { objectName: "smallest"; Layout.minimumWidth: 60; Layout.minimumHeight: 60; Layout.margins: 4 }
           }
-          StackLayout {
-            width: 50; height: 50
-            Item {
-              objectName: "half"
-              Layout.preferredWidth: 20; Layout.fillHeight: false; Layout.margins: 2.5
-            }
+          Page {
+            Item { objectName: "half"; Layout.preferredWidth: 20; Layout.fillHeight: false; Layout.margins: 2.5 }
           }
+        }
+        """
+      And the QML:
+        """qml
+        import QtQuick
+        import QtQuick.Layouts
+        Item {
+          width: 300; height: 300
+          Fixed {}
+          Hinted {}
           StackLayout {
             objectName: "implicit"
             Item { implicitWidth: 10; implicitHeight: 20; Layout.margins: 3; Layout.rightMargin: 5 }
