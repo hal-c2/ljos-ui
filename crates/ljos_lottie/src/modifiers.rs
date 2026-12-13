@@ -816,6 +816,27 @@ mod tests {
     }
 
     #[test]
+    fn a_plain_merge_keeps_every_outline_whole() {
+        let piece = |path, map| Piece {
+            path,
+            map,
+            taken: None,
+            painted: false,
+        };
+        let a = piece(square(0.0, 0.0, 10.0), Affine::IDENTITY);
+        let b = piece(square(0.0, 0.0, 10.0), Affine::translate((5.0, 5.0)));
+        // The group's coordinates are twice the frame's: the outline is in
+        // the group's, mapped back by the group.
+        let m = Affine::scale(2.0);
+        let out = merge(1, m, &[&a, &b]);
+        assert_eq!(out.map, m);
+        let mut want = square(0.0, 0.0, 5.0);
+        want.extend(square(2.5, 2.5, 5.0).iter());
+        // Both squares, overlap and all, in order: no union cut from them.
+        assert_eq!(out.path.elements(), want.elements());
+    }
+
+    #[test]
     fn merging_two_squares_cuts_them_as_asked() {
         let ops = [square(0.0, 0.0, 10.0), square(5.0, 5.0, 10.0)];
         let area = |mode| boolean(&ops, mode, 0.01).unwrap().area().abs();
