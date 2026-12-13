@@ -1326,37 +1326,54 @@ fn a_choice_that_fills_fills_only_some_of_the_time() {
     );
 }
 
-/// Whose `forceLayout()` a script calls is its receiver's: a view's, or a
-/// call inside the view, leaves the column beside it to be lowered
-/// (#1315).
+/// `forceLayout()` is Ljós's arrangement's as it is a positioner's: a
+/// column's own call, by its id, by `parent` or unqualified inside it,
+/// lowers with it, as a view's beside it does (#1315).
 #[test]
-fn a_view_s_force_layout_is_the_view_s() {
+fn a_force_layout_lowers_whoever_it_is_of() {
     for body in [
         "Item {\n    ListView { id: view; model: 2; delegate: Text { text: index } }\n    \
          Column { Text { text: \"a\" } }\n    Component.onCompleted: view.forceLayout()\n}",
-        "Item {\n    ListView { id: view; model: 2; onCountChanged: forceLayout() }\n    \
-         Column { Text { text: \"a\" } }\n}",
-        "Item {\n    // a Column's forceLayout() is not called here\n    \
-         Column { Text { text: \"forceLayout\" } }\n}",
+        "Item {\n    Column { id: tableBody; Text { text: \"a\" } }\n    \
+         function relayout() { tableBody.forceLayout() }\n}",
+        "Column { Text { text: \"a\"; Component.onCompleted: parent.forceLayout() } }",
+        "Column { Component.onCompleted: forceLayout(); Text { text: \"a\" } }",
+    ] {
+        let text = lowered(&format!("import QtQuick\n{body}\n"));
+        assert!(text.contains("import Ljos.Layout"), "{body}: {text}");
+        assert!(text.contains("forceLayout()"), "{body}: {text}");
+    }
+}
+
+/// Whose `effectiveLayoutDirection` a script reads is its receiver's: a
+/// view's, or a word of a string, leaves the row beside it to be lowered.
+#[test]
+fn a_view_s_layout_direction_is_the_view_s() {
+    for body in [
+        "Item {\n    ListView { id: view; model: 2 }\n    \
+         Row { Text { text: \"a\" } }\n    property int d: view.effectiveLayoutDirection\n}",
+        "Item {\n    ListView { model: 2; property int d: effectiveLayoutDirection }\n    \
+         Row { Text { text: \"a\" } }\n}",
+        "Item {\n    // a Row's effectiveLayoutDirection is not read here\n    \
+         Row { Text { text: \"effectiveLayoutDirection\" } }\n}",
     ] {
         let text = lowered(&format!("import QtQuick\n{body}\n"));
         assert!(text.contains("import Ljos.Layout"), "{body}: {text}");
     }
 }
 
-/// A positioner's own `forceLayout()` and `effectiveLayoutDirection`, by
-/// its id, by `parent` from a child or unqualified inside it, still keep
-/// the file: Ljós's arrangement has neither.
+/// A positioner's own `effectiveLayoutDirection`, by its id, by `parent`
+/// from a child or unqualified inside it, still keeps the file: Ljós's
+/// arrangement has none. So does a receiver the file does not resolve.
 #[test]
-fn a_positioner_s_own_force_layout_keeps_the_file() {
+fn a_positioner_s_own_layout_direction_keeps_the_file() {
     for body in [
-        "Item {\n    Column { id: column; Text { text: \"a\" } }\n    \
-         Component.onCompleted: column.forceLayout()\n}",
-        "Column { Text { text: \"a\"; Component.onCompleted: parent.forceLayout() } }",
-        "Column { Component.onCompleted: forceLayout(); Text { text: \"a\" } }",
-        "Row { Text { text: \"a\"; Component.onCompleted: console.log(parent.effectiveLayoutDirection) } }",
-        "Item {\n    property Item target\n    Column { Text { text: \"a\" } }\n    \
-         Component.onCompleted: target.forceLayout()\n}",
+        "Item {\n    Row { id: row; Text { text: \"a\" } }\n    \
+         property int d: row.effectiveLayoutDirection\n}",
+        "Row { Text { text: \"a\"; property int d: parent.effectiveLayoutDirection } }",
+        "Row { property int d: effectiveLayoutDirection; Text { text: \"a\" } }",
+        "Item {\n    property Item target\n    Row { Text { text: \"a\" } }\n    \
+         property int d: target.effectiveLayoutDirection\n}",
     ] {
         let reason = kept_for(&format!("import QtQuick\n{body}\n"));
         assert!(

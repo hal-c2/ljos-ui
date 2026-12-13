@@ -29,7 +29,9 @@
 
 use std::hash::{DefaultHasher, Hash, Hasher};
 
-use ljos_engine::{Engine, EngineError, LjosObject, ObjectId, PropIndex, Provenance, Value};
+use ljos_engine::{
+    Cx, Engine, EngineError, LjosObject, ObjectId, PropIndex, Provenance, Value, ljos_impl,
+};
 
 use super::distribute::{Total, Track, distribute, edges};
 use super::{Attached, H, Hint, Layout, Plan, V, give, given_to, show_own_minimum, state};
@@ -88,6 +90,19 @@ pub struct Arrangement {
     pub add: Option<ObjectId>,
     #[ljos(notify, rename = "move")]
     pub move_transition: Option<ObjectId>,
+}
+
+#[ljos_impl]
+impl Arrangement {
+    /// `forceLayout()`: the children are placed now rather than at the
+    /// next frame, so the script that asked reads the new places and size
+    /// on its next line, as a positioner's does (#1315).
+    #[ljos(invokable, name = "forceLayout")]
+    fn force_layout(cx: &Cx) -> Result<(), EngineError> {
+        let (e, obj) = (cx.engine, cx.this);
+        super::state(e, obj, |s| s.dirty = true)?;
+        super::polish(e, obj)
+    }
 }
 
 /// `[populate, add, move]` of an arrangement, or `None` when it has none:
