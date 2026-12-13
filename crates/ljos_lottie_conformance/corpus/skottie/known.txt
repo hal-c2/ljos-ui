@@ -76,9 +76,9 @@ skottie-chained-mattes.json mattes: overlapping shapes under a partial matte eac
 skottie-matte-visible.json mattes: overlapping shapes under a partial matte each take the matte, so a lower one shows through (#1346 cuts them together) (score 0.641 at frame 1)
 
 # modifiers
-skottie-offsetpaths-effect.json modifiers: shape modifiers are not built (score 0.711 at frame 150)
-skottie-puckerbloat-effect.json modifiers: shape modifiers are not built (9 differing pixels together at frame 1 (score 0.989))
-skottie-repeater.json modifiers: shape modifiers are not built (score 0.136 at frame 599)
+skottie-offsetpaths-effect.json modifiers: at frame 300 the offset amount is 0 and Ljós draws the plain stars where the lottie-web picture still draws them grown; at frame 150 lottie-web cuts the miter tips (ratio 3.24, under the limit of 4) shorter than Ljós does (score 0.711 at frame 300)
+skottie-puckerbloat-effect.json modifiers: frames 210 and 420 match; frame 1 has 5 differing pixels together (score 0.997)
+skottie-repeater.json modifiers: frames 1 and 599 match; at frame 299, while the star's own rotation runs from 0 to 1800 degrees, each copy is turned differently from the lottie-web picture (score 0.833 at frame 299)
 
 # no-reference
 skottie-phonehub-connecting_min.json no-reference: minified without the `a` of its animated properties, which the 1.0.1 schema requires: lottie-web 5.13.0 stops on it ("Cannot read properties of undefined (reading 'length')") and ThorVG (dotlottie-rs 0.1.61) draws nothing ("render: Unknown")
