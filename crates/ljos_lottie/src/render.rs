@@ -1006,12 +1006,36 @@ fn paint_unit(
             let Some(brush) = brush(paint, t, m, a) else {
                 return;
             };
-            let Some(stroke) = stroke(style, t, m) else {
+            if is_similarity(m) {
+                let Some(stroke) = stroke(style, t, mean_scale(m)) else {
+                    return;
+                };
+                out.push(Op {
+                    path: Arc::new(path),
+                    style: ShapeStyle::Stroke(Arc::new(stroke)),
+                    brush,
+                });
+                return;
+            }
+            // A stroke belongs to its group's space: a skew or an uneven
+            // scale there thins and thickens the line by direction, which a
+            // line of one width drawn in the frame cannot show. So the
+            // outline is made there and filled.
+            let (Some(back), Some(stroke)) = (invert(m), stroke(style, t, 1.0)) else {
                 return;
             };
+            let local = back * path;
+            let tolerance = TOLERANCE / largest_scale(m);
+            let mut outline = kurbo::stroke(
+                local.iter(),
+                &stroke,
+                &kurbo::StrokeOpts::default(),
+                tolerance,
+            );
+            outline.apply_affine(m);
             out.push(Op {
-                path: Arc::new(path),
-                style: ShapeStyle::Stroke(Arc::new(stroke)),
+                path: Arc::new(outline),
+                style: ShapeStyle::Fill(FillRule::NonZero),
                 brush,
             });
         }
@@ -1374,8 +1398,24 @@ pub(crate) fn mean_scale(m: Affine) -> f64 {
     m.determinant().abs().sqrt()
 }
 
-fn stroke(style: &StrokeStyle, t: f64, m: Affine) -> Option<kurbo::Stroke> {
-    let scale = mean_scale(m);
+/// How much `m` scales lengths in the direction it stretches most.
+fn largest_scale(m: Affine) -> f64 {
+    let [a, b, c, d, _, _] = m.as_coeffs();
+    let sum = a * a + b * b + c * c + d * d;
+    let det = a * d - b * c;
+    ((sum + (sum * sum - 4.0 * det * det).max(0.0).sqrt()) / 2.0).sqrt()
+}
+
+/// Whether `m` keeps shapes' angles: a turn, a mirror and one scale for
+/// every direction, so a line's width scales by one number.
+fn is_similarity(m: Affine) -> bool {
+    let [a, b, c, d, _, _] = m.as_coeffs();
+    let close = |x: f64, y: f64| (x - y).abs() <= 1e-9 * (a.abs() + b.abs() + c.abs() + d.abs());
+    (close(a, d) && close(b, -c)) || (close(a, -d) && close(b, c))
+}
+
+/// The stroke of `style` at `t`, its width and dashes scaled by `scale`.
+fn stroke(style: &StrokeStyle, t: f64, scale: f64) -> Option<kurbo::Stroke> {
     let width = style.width.num(t, 0, 0.0) * scale;
     if width <= 0.0 {
         return None;
@@ -2985,6 +3025,34 @@ mod tests {
             let b = render(&c, t, Affine::IDENTITY)[0].path.bounding_box();
             assert!((b.height() - 60.0).abs() < 1e-6, "{t}: {b:?}");
         }
+    }
+
+    #[test]
+    fn a_stroke_stretched_one_way_is_thicker_that_way() {
+        // A 20 by 20 square outlined 4 wide, scaled 300 % across: its
+        // sides are 12 wide and its top and bottom 4, so the outline is
+        // 60 + 12 across and 20 + 4 down.
+        let json = r#"{"fr":10,"ip":0,"op":10,"w":100,"h":100,"layers":[{"ty":4,"ip":0,"op":10,"st":0,
+            "ks":{"p":{"a":0,"k":[50,50]},"s":{"a":0,"k":[300,100]}},"shapes":[
+            {"ty":"rc","p":{"a":0,"k":[0,0]},"s":{"a":0,"k":[20,20]},"r":{"a":0,"k":0}},
+            {"ty":"st","c":{"a":0,"k":[1,1,1,1]},"o":{"a":0,"k":100},"w":{"a":0,"k":4},"lc":2,"lj":1,"ml":4}]}]}"#;
+        let c = parse(json.as_bytes()).unwrap();
+        let ops = render(&c, 0.0, Affine::IDENTITY);
+        assert!(matches!(ops[0].style, ShapeStyle::Fill(_)));
+        let b = ops[0].path.bounding_box();
+        assert!(
+            (b.width() - 72.0).abs() < 1e-6 && (b.height() - 24.0).abs() < 1e-6,
+            "{b:?}"
+        );
+    }
+
+    #[test]
+    fn only_turns_mirrors_and_even_scales_keep_a_stroke_one_width() {
+        assert!(is_similarity(
+            Affine::rotate(0.5).then_scale(2.0) * Affine::FLIP_X
+        ));
+        assert!(!is_similarity(Affine::skew(0.3, 0.0)));
+        assert!(!is_similarity(Affine::scale_non_uniform(3.0, 1.0)));
     }
 
     #[test]

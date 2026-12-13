@@ -18,9 +18,10 @@ Feature: Layers move along their paths and in depth, and show pictures
   before it first moves faces the way it will set off. A 3D layer (`ddd`)
   also turns about x (`rx`) and y (`ry`): it is seen straight on, so a turn
   about y narrows it and one about x flattens it; it turns about z first,
-  then y, then x. A gradient's opacity stops blend with its colours before
-  the colour is laid down, so a colour fading out still turns into the next
-  one.
+  then y, then x. A stroke is drawn in its group's space, so a layer
+  stretched one way, or skewed, stretches its lines with it. A gradient's
+  opacity stops blend with its colours before the colour is laid down, so a
+  colour fading out still turns into the next one.
 
   Every file here is 100 by 100 and the window behind it is black.
 
@@ -186,6 +187,33 @@ Feature: Layers move along their paths and in depth, and show pictures
     And the pixel at 57, 50 of the window is "#ffffff"
     And the pixel at 50, 30 of the window is "#000000"
     And the pixel at 63, 50 of the window is "#000000"
+
+  Scenario: A line stretched three times as wide is three times as thick across
+    A 20 by 20 square outlined 4 wide, on a layer scaled to 300 % across
+    and 100 % down: its sides are 12 wide, from 14 to 26, and its top and
+    bottom stay 4 thick, from 38 to 42.
+
+    Given the text file "stroke-stretched.json":
+      """
+      {"v":"5.7.0","fr":10,"ip":0,"op":10,"w":100,"h":100,"layers":[{"ty":4,"ip":0,"op":10,"st":0,
+      "ks":{"p":{"a":0,"k":[50,50]},"s":{"a":0,"k":[300,100]}},"shapes":[
+      {"ty":"rc","p":{"a":0,"k":[0,0]},"s":{"a":0,"k":[20,20]},"r":{"a":0,"k":0}},
+      {"ty":"st","c":{"a":0,"k":[1,1,1,1]},"o":{"a":0,"k":100},"w":{"a":0,"k":4},"lc":2,"lj":1,"ml":4}
+      ]}]}
+      """
+    And the QML:
+      """qml
+      import QtQuick
+      import Qt.labs.lottieqt
+      Item {
+        width: 100; height: 100
+        LottieAnimation { source: "stroke-stretched.json"; autoPlay: false }
+      }
+      """
+    Then the pixel at 15, 50 of the window is "#ffffff"
+    And the pixel at 50, 39 of the window is "#ffffff"
+    And the pixel at 50, 37 of the window is "#000000"
+    And the pixel at 50, 50 of the window is "#000000"
 
   Scenario: A colour fading out still turns into the next colour
     Red fades into blue across the square while the opacity falls from
