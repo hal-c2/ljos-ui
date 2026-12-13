@@ -459,3 +459,16 @@ fn a_file_is_kept_for_a_name_the_lowered_file_finds_first() {
         other => panic!("lowered: {other:?}"),
     }
 }
+
+/// A `FontLoader` is `Ljos.Ui`'s as it is (#1295).
+#[test]
+fn a_font_loader_lowers_as_it_is() {
+    let text = lowered(
+        "import QtQuick\nText { FontLoader { id: face; source: \"Face.ttf\" }\n    font.family: face.name }\n",
+    );
+    assert!(text.starts_with("import Ljos.Ui\n"), "{text}");
+    assert!(
+        text.contains("FontLoader { id: face; source: \"Face.ttf\" }"),
+        "{text}"
+    );
+}

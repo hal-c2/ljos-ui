@@ -479,3 +479,22 @@ Item {\n\
         "pragma Scripts: JavaScript; import Ljos.Ui\nItem { id: card\n    Item { property bool a: card.DragSource.active || parent.DragSource.active }\n}\n"
     );
 }
+
+/// A `PinchHandler` is the `Pinch` gesture, with what it accepts named as
+/// every gesture names it (#1295).
+#[test]
+fn a_pinch_handler_is_the_pinch_gesture() {
+    let source = "import QtQuick\n\
+Rectangle {\n\
+    PinchHandler { id: pinch; acceptedDevices: PointerDevice.TouchScreen; rotationAxis.enabled: false }\n\
+    scale: pinch.activeScale\n\
+}\n";
+    assert_eq!(
+        lowered(source),
+        "import Ljos.Ui\n\
+Rectangle {\n\
+    Pinch { id: pinch; devices: PointerDevice.TouchScreen; rotationAxis.enabled: false }\n\
+    scale: pinch.activeScale\n\
+}\n"
+    );
+}

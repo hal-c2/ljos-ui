@@ -10,6 +10,7 @@ pub(super) const AREA: Area = Area {
         ("HoverHandler", "Hover"),
         ("DragHandler", "Drag"),
         ("PointHandler", "Pointer"),
+        ("PinchHandler", "Pinch"),
         ("WheelHandler", "Wheel"),
         // Qt's attached `Drag` carries data to a `DropArea`; Ljós's `Drag` is
         // the gesture that moves an item.
