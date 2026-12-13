@@ -105,33 +105,53 @@ pub(super) fn restore(
             }
         });
     }
-    watch(e, win, section)?;
+    watch(e, win, st, section)?;
     Ok(shown)
 }
 
 /// Keeps the window's place and size while it is shown as itself, and how
 /// it is shown; and what the application says of it when it hides.
-fn watch(engine: &Engine, win: ObjectId, section: String) -> Result<(), EngineError> {
+///
+/// A move or a resize is kept once the event that brought it is over, not
+/// as it comes: a system that maximizes a window may give it the screen's
+/// size before it says the window is maximized, and that size is not the
+/// one the window goes back to. A change of visibility to maximized or
+/// full screen in the meantime drops it.
+fn watch(
+    engine: &Engine,
+    win: ObjectId,
+    st: &Rc<WinState>,
+    section: String,
+) -> Result<(), EngineError> {
     let section = Rc::<str>::from(section);
-    for (key, prop) in [
-        (X, Window::X.index),
-        (Y, Window::Y.index),
-        (WIDTH, Item::WIDTH.index),
-        (HEIGHT, Item::HEIGHT.index),
+    for prop in [
+        Window::X.index,
+        Window::Y.index,
+        Item::WIDTH.index,
+        Item::HEIGHT.index,
     ] {
         let section = section.clone();
-        engine.watch(win, prop, move |e, v| {
+        let st = st.clone();
+        engine.watch(win, prop, move |e, _| {
             // Over the screen the window is not where it goes back to.
-            if e.untrack(|| num(e, win, Window::VISIBILITY.index)) as i32 == WINDOWED {
-                keep(e, &section, key, Value::Real(v.to_number()));
+            if visibility(e, win) != WINDOWED || st.frame_moved.replace(true) {
+                return;
             }
+            let (section, st) = (section.clone(), st.clone());
+            e.call_at(e.now(), move |e| {
+                if st.frame_moved.take() && e.is_alive(win) && visibility(e, win) == WINDOWED {
+                    keep_frame(e, win, &section);
+                }
+            });
         })?;
     }
     {
         let section = section.clone();
+        let st = st.clone();
         engine.watch(win, Window::VISIBILITY.index, move |e, v| {
             let v = v.to_number() as i32;
             if [WINDOWED, MAXIMIZED, FULL_SCREEN].contains(&v) {
+                st.frame_moved.set(false);
                 keep(e, &section, VISIBILITY, Value::Int(v));
                 if v == WINDOWED {
                     keep_frame(e, win, &section);
@@ -139,12 +159,25 @@ fn watch(engine: &Engine, win: ObjectId, section: String) -> Result<(), EngineEr
             }
         })?;
     }
+    let st = st.clone();
     engine.watch(win, Window::VISIBLE.index, move |e, v| {
         if !v.to_boolean() {
-            save(e, win, &section);
+            save(e, win, &st, &section);
         }
     })?;
     Ok(())
+}
+
+fn visibility(engine: &Engine, win: ObjectId) -> i32 {
+    engine.untrack(|| num(engine, win, Window::VISIBILITY.index)) as i32
+}
+
+/// A move or resize not kept yet is kept now: the window hides, or the
+/// application ends, before the event that brought it is over.
+fn keep_moved(engine: &Engine, win: ObjectId, st: &WinState, section: &str) {
+    if st.frame_moved.take() {
+        keep_frame(engine, win, section);
+    }
 }
 
 fn keep_frame(engine: &Engine, win: ObjectId, section: &str) {
@@ -161,7 +194,8 @@ fn keep_frame(engine: &Engine, win: ObjectId, section: &str) {
 
 /// The window hides: what the application says of it is kept with the
 /// rest, and all of it written.
-fn save(engine: &Engine, win: ObjectId, section: &str) {
+fn save(engine: &Engine, win: ObjectId, st: &WinState, section: &str) {
+    keep_moved(engine, win, st, section);
     say(engine, win, section);
     write_kept(engine);
 }
@@ -173,7 +207,11 @@ pub(super) fn ending(engine: &Engine, win: ObjectId) {
         .untrack(|| engine.get(win, Window::VISIBLE))
         .unwrap_or(false);
     if shown && let Some(id) = id(engine, win) {
-        say(engine, win, &section(&id));
+        let section = section(&id);
+        if let Some(st) = super::state_of(engine, win) {
+            keep_moved(engine, win, &st, &section);
+        }
+        say(engine, win, &section);
     }
 }
 
