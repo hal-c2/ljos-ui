@@ -13,7 +13,12 @@ use qml_compare::image::Rgba as Picture;
 /// Reads a file the way the item does, with a panic counted as a failure to
 /// load: one broken file costs the gate one line, not the run.
 pub fn load(bytes: &[u8]) -> Result<Composition, String> {
-    match catch_unwind(|| ljos_lottie::model::parse(bytes)) {
+    let read = || {
+        let mut comp = ljos_lottie::model::parse(bytes)?;
+        ljos_lottie::glyphs::resolve_bundled(&mut comp);
+        Ok::<_, ljos_lottie::model::LoadError>(comp)
+    };
+    match catch_unwind(read) {
         Ok(Ok(comp)) => Ok(comp),
         Ok(Err(e)) => Err(e.to_string()),
         Err(panic) => Err(format!("the reader panicked: {}", panic_text(&*panic))),
