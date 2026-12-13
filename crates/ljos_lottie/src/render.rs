@@ -229,11 +229,14 @@ fn draw_layer(
     if t < layer.in_point || t >= layer.out_point {
         return Ok(());
     }
-    let a = alpha * (layer.transform.opacity.num(t, 0, 100.0) / 100.0);
+    // A Transform effect moves what the layer draws inside its own
+    // transform; the layers parented to it do not move with it.
+    let (fx, fx_alpha) = effect::transform(&layer.effects, t);
+    let a = alpha * (layer.transform.opacity.num(t, 0, 100.0) / 100.0) * fx_alpha;
     if a <= 0.0 {
         return Ok(());
     }
-    let world = m * layer_matrix(list, layer, t, 0);
+    let world = m * layer_matrix(list, layer, t, 0) * fx;
     let start = out.len();
     if layer.masks.is_empty() {
         draw_content(walk, layer, t, world, a, depth, budget, out)?;
@@ -247,7 +250,13 @@ fn draw_layer(
     // as its transform's are.
     if layer.effects.iter().any(|e| e.enabled) {
         let mut drawn = out.split_off(start);
-        effect::apply(&layer.effects, t, world, walk.area, &mut drawn);
+        let own = match layer.kind {
+            LayerKind::Precomp { width, height, .. } if width > 0.0 && height > 0.0 => {
+                Some(Rect::new(0.0, 0.0, width, height))
+            }
+            _ => None,
+        };
+        effect::apply(&layer.effects, t, world, walk.area, own, &mut drawn);
         out.append(&mut drawn);
     }
     Ok(())
@@ -267,7 +276,7 @@ fn draw_content(
     let comp = walk.comp;
     match &layer.kind {
         LayerKind::Shapes(shapes) => shape_layer(shapes, t, world, a, out),
-        LayerKind::Precomp { id, remap } => {
+        LayerKind::Precomp { id, remap, .. } => {
             let Some(inner) = comp.assets.get(id) else {
                 return Ok(());
             };
@@ -367,20 +376,25 @@ fn matrix(tr: &Transform, t: f64) -> Affine {
     let sx = scale.first().copied().unwrap_or(100.0) / 100.0;
     let sy = scale.get(1).copied().unwrap_or(sx * 100.0) / 100.0;
     let rotation = tr.rotation.num(t, 0, 0.0).to_radians();
-    let skew = tr.skew.num(t, 0, 0.0);
-    let mut m = Affine::translate(position.to_vec2()) * Affine::rotate(rotation);
-    if skew != 0.0 {
-        // The format turns the shape by the skew axis, slants it across
-        // and turns it back (the reverse of what is read here, as kurbo
-        // applies the rightmost matrix first). After Effects' picture of
-        // `group-skew-axis.json` stretches a square along its 45° axis.
-        let axis = tr.skew_axis.num(t, 0, 0.0).to_radians();
-        m = m
-            * Affine::rotate(-axis)
-            * Affine::skew((-skew.to_radians()).tan(), 0.0)
-            * Affine::rotate(axis);
+    let skew = skew(tr.skew.num(t, 0, 0.0), tr.skew_axis.num(t, 0, 0.0));
+    Affine::translate(position.to_vec2())
+        * Affine::rotate(rotation)
+        * skew
+        * Affine::scale_non_uniform(sx, sy)
+        * Affine::translate(-anchor.to_vec2())
+}
+
+/// A slant of `degrees` along an axis `axis` degrees from the x axis.
+pub(crate) fn skew(degrees: f64, axis: f64) -> Affine {
+    if degrees == 0.0 {
+        return Affine::IDENTITY;
     }
-    m * Affine::scale_non_uniform(sx, sy) * Affine::translate(-anchor.to_vec2())
+    // The format turns the shape by the skew axis, slants it across and
+    // turns it back (the reverse of what is read here, as kurbo applies
+    // the rightmost matrix first). After Effects' picture of
+    // `group-skew-axis.json` stretches a square along its 45° axis.
+    let axis = axis.to_radians();
+    Affine::rotate(-axis) * Affine::skew((-degrees.to_radians()).tan(), 0.0) * Affine::rotate(axis)
 }
 
 /// The transform and opacity a group's `tr` item gives everything in it.
