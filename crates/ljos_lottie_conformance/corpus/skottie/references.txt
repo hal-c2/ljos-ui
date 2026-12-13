@@ -1,0 +1,45 @@
+# The files whose pictures ThorVG drew (dotlottie-rs 0.1.61), not lottie-web,
+# and why. Each name is from this directory; the reason is what lottie-web
+# 5.13.0 said when it refused the file.
+
+# A 3D camera layer: lottie-web's SVG renderer draws none ("You're using a 3d
+# camera. Try the html renderer.").
+skottie-3d-2planes.json lottie-web's SVG renderer draws no 3D camera
+skottie-3d-3planes.json lottie-web's SVG renderer draws no 3D camera
+skottie-3d-parenting-camera.json lottie-web's SVG renderer draws no 3D camera
+skottie-3d-rotation-order.json lottie-web's SVG renderer draws no 3D camera
+skottie-camera-one-node.json lottie-web's SVG renderer draws no 3D camera
+skottie-camera-parent-1.json lottie-web's SVG renderer draws no 3D camera
+skottie-camera-parent-2.json lottie-web's SVG renderer draws no 3D camera
+skottie-camera-parent-3.json lottie-web's SVG renderer draws no 3D camera
+skottie-camera-precomp.json lottie-web's SVG renderer draws no 3D camera
+skottie-camera-rotation.json lottie-web's SVG renderer draws no 3D camera
+skottie-text-grouping-alignment-2.json lottie-web's SVG renderer draws no 3D camera
+
+# A property lottie-web does not read: Skia's SkSL effects and text range
+# selectors it has no field for ("Cannot read properties of undefined
+# (reading 'sid')").
+skottie-multi-range-selectors.json lottie-web reads a property this file does not have
+skottie-sksl-color-filter.json lottie-web reads a property this file does not have
+skottie-sksl-effect.json lottie-web reads a property this file does not have
+skottie-sksl-effect-2.json lottie-web reads a property this file does not have
+skottie-text-animator-8.json lottie-web reads a property this file does not have
+
+# Minified: animated properties without `a`, which the schema requires and
+# lottie-web reads ("Cannot read properties of undefined (reading
+# 'length')"); ThorVG takes a missing `a` as 0.
+skottie-phonehub-connecting_min.json lottie-web needs the a the minifier took out
+skottie-phonehub-generic-error_min.json lottie-web needs the a the minifier took out
+skottie-phonehub-onboard_min.json lottie-web needs the a the minifier took out
+skottie-phonehub-svgo-connecting_min.json lottie-web needs the a the minifier took out
+skottie-phonehub-svgo-generic-error_min.json lottie-web needs the a the minifier took out
+skottie-phonehub-svgo-no-frills-connecting_min.json lottie-web needs the a the minifier took out
+skottie-phonehub-svgo-no-frills-generic-error_min.json lottie-web needs the a the minifier took out
+skottie-phonehub-svgo-no-frills-onboard_min.json lottie-web needs the a the minifier took out
+skottie-phonehub-svgo-no-masks-connecting_min.json lottie-web needs the a the minifier took out
+skottie-phonehub-svgo-no-masks-onboard_min.json lottie-web needs the a the minifier took out
+skottie-phonehub-svgo-onboard_min.json lottie-web needs the a the minifier took out
+
+# lottie-web stops on this file ("Cannot read properties of undefined
+# (reading 'x')").
+skottie_sample_multiframe.json lottie-web cannot read this file

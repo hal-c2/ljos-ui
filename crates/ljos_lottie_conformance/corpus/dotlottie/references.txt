@@ -1,0 +1,6 @@
+# The files whose pictures ThorVG drew (dotlottie-rs 0.1.61), not lottie-web,
+# and why: none yet.
+
+# lottie/gif_embedded.json is lottie-web's: its image is a GIF of two frames,
+# red then blue, and a Lottie file gives a GIF no clock, so the picture is
+# its first frame, red (ThorVG draws no GIF). Checked on each re-render.
