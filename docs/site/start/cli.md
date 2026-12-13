@@ -136,7 +136,7 @@ ljos migrate --write .
 
 ## `ljos audit`
 
-Loads a `.ljos` or `.qml` file without a window (`ljos audit <FILE> [OPTIONS]`), as `ljos render` does, and runs the design audit on the scene it shows at each point of a matrix of settings. Every `.ljos` and `.qml` file in its directory and below is part of its project. Findings are grouped by rule, each at its `file:line`, followed by `N error(s), N warning(s), N hint(s) at N point(s): <points>`. Exits with status `1` when any finding is an error and `0` otherwise; warnings and hints are for a person, not a gate. See [Design guardrails](../quality/design-guardrails.md).
+Loads a `.ljos` or `.qml` file without a window (`ljos audit <FILES>... [OPTIONS]`), as `ljos render` does, and runs the design audit on the scene it shows at each point of a matrix of settings. Every `.ljos` and `.qml` file in its directory and below is part of its project. Findings are grouped by rule, each at its `file:line`, followed by `N error(s), N warning(s), N hint(s) at N point(s): <points>`. Given a directory or several files, it audits every file in one engine per project, prints each file's report under `<file>:`, and ends with `N file(s): N error(s), N warning(s), N hint(s)`. Exits with status `1` when any finding (of any file) is an error and `0` otherwise; warnings and hints are for a person, not a gate. See [Design guardrails](../quality/design-guardrails.md).
 
 ### Important options
 

@@ -215,9 +215,6 @@ impl Audit {
         types: Option<&(ljos_engine::TypeDump, String)>,
     ) -> anyhow::Result<Vec<(PathBuf, PathBuf, ljos_audit::Report)>> {
         let engine = Engine::new();
-        // From the start: a turn of the application's startup is judged
-        // as any other.
-        ljos_audit::watch(&engine);
         // The bundled font: the same layout, and so the same report, on
         // every machine.
         ljos::render::set_fonts(ljos::render::Fonts::Bundled);
@@ -275,8 +272,9 @@ impl Audit {
         render::stage_resources(&engine, dir);
         let mut audited = Vec::new();
         for (file, key) in files.iter().zip(&keys) {
-            // A fresh record for each file: the engine is shared, and a
-            // turn of one file's startup is not a later file's.
+            // A fresh record for each file, armed before its root is made
+            // so that its startup turn is judged as any other: the engine
+            // is shared, and a turn of one file's is not a later file's.
             engine.record_turns(false);
             ljos_audit::watch(&engine);
             ljos_controls::set_application_arguments(
