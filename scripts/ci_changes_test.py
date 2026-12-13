@@ -18,7 +18,7 @@ import ci_changes as cc  # noqa: E402
 ROOT = "/w"
 
 
-def package(name, deps=(), tests=1, doctest=True, path=None, test_features=None):
+def package(name, deps=(), tests=1, doctest=True, path=None, test_features=None, no_default=False):
     """`deps` are names, or (name, kind) pairs, or ("path", dir) for a path outside members."""
     dependencies = []
     for d in deps:
@@ -35,7 +35,10 @@ def package(name, deps=(), tests=1, doctest=True, path=None, test_features=None)
         "manifest_path": f"{ROOT}/{path or 'crates/' + name}/Cargo.toml",
         "dependencies": dependencies,
         "targets": targets,
-        "metadata": {"ci": {"test-features": test_features}} if test_features else None,
+        "metadata": (
+            {"ci": {k: v for k, v in (("test-features", test_features), ("test-no-default-features", no_default)) if v}}
+            if test_features or no_default else None
+        ),
     }
 
 
@@ -302,7 +305,9 @@ class Plans(unittest.TestCase):
 
     def test_full_mode_without_metadata_tests_the_workspace(self):
         out, _ = cc.plan("full", [], cc.Workspace.from_metadata({"workspace_root": ROOT, "packages": []}), FEATURES)
-        self.assertEqual(out["tests"], [{"name": "1/1", "packages": "--workspace", "doc": "--workspace"}])
+        self.assertEqual(
+            out["tests"], [{"name": "1/1", "packages": "--workspace", "doc": "--workspace", "no_default": ""}]
+        )
 
 
     def test_a_package_tests_with_the_features_its_tests_need(self):
@@ -312,7 +317,7 @@ class Plans(unittest.TestCase):
         self.assertEqual(
             out["tests"],
             [{"name": "1/1", "packages": "-p ljos_looks --features ljos_looks/all",
-              "doc": "-p ljos_looks --features ljos_looks/all"}],
+              "doc": "-p ljos_looks --features ljos_looks/all", "no_default": ""}],
         )
         # The shard that tests it with others turns on only its features.
         out, _ = cc.plan("full", [], cc.Workspace.from_metadata(meta), FEATURES)
@@ -320,6 +325,40 @@ class Plans(unittest.TestCase):
         self.assertTrue(shard["packages"].endswith("--features ljos_looks/all"))
         others = [s for s in out["tests"] if s is not shard]
         self.assertFalse(any("--features" in s["packages"] for s in others))
+
+    def test_a_package_shipped_without_its_defaults_is_tested_and_linted_so(self):
+        meta = json.loads(json.dumps(META))
+        # Heavy enough that the main check splits the workspace over shards.
+        meta["packages"][0] = package("ljos_engine", deps=[("path", "vendor/rquickjs")], tests=25, no_default=True)
+        meta["packages"].append(package("ljos_looks", deps=["ljos_quick"], tests=25, test_features=["all"], no_default=True))
+        ws = cc.Workspace.from_metadata(meta)
+        # A change reaching it: its shard tests it again, without `--features`, and clippy too.
+        out, _ = cc.plan("pr", ["crates/ljos_quick/src/lib.rs"], ws, FEATURES, quick=True)
+        self.assertEqual(out["tests"][0]["no_default"], "-p ljos_looks")
+        self.assertEqual(out["clippy_no_default"], "-p ljos_looks")
+        out, _ = cc.plan("pr", ["crates/ljos_engine/src/model.rs"], ws, FEATURES, quick=True)
+        self.assertEqual(out["tests"][0]["no_default"], "-p ljos_engine -p ljos_looks")
+        self.assertEqual(out["clippy_no_default"], "-p ljos_engine -p ljos_looks")
+        # A change it cannot feel: nothing builds it either way.
+        out, _ = cc.plan("pr", ["crates/ljos_fmt/src/lib.rs"], ws, FEATURES)
+        self.assertEqual([s["no_default"] for s in out["tests"]], [""])
+        self.assertEqual(out["clippy_no_default"], "")
+        # Only a file its tests read: tested so, but no code changed to lint.
+        out, _ = cc.plan("pr", ["crates/ljos_engine/NOTES.md"], ws, FEATURES)
+        self.assertEqual([s["no_default"] for s in out["tests"]], ["-p ljos_engine"])
+        self.assertEqual(out["clippy_no_default"], "")
+        # Split into shards, each package goes with the shard that tests it.
+        out, _ = cc.plan("full", [], ws, FEATURES)
+        self.assertGreater(len(out["tests"]), 1)
+        for shard in out["tests"]:
+            for p in ("ljos_engine", "ljos_looks"):
+                self.assertEqual(p in shard["no_default"].split(), p in shard["packages"].split())
+        self.assertEqual(out["clippy_no_default"], "-p ljos_engine -p ljos_looks")
+        # Without the key, or with anything but true, nothing changes.
+        self.assertEqual(run("crates/ljos_engine/src/model.rs")["clippy_no_default"], "")
+        meta["packages"][0]["metadata"] = {"ci": {"test-no-default-features": "yes"}}
+        self.assertEqual(cc.Workspace.from_metadata(meta).no_default, {"ljos_looks"})
+        self.assertEqual(cc.nothing()["clippy_no_default"], "")
 
     def test_qml_anywhere_tests_the_tree_wide_qml_readers(self):
         meta = json.loads(json.dumps(META))
@@ -445,7 +484,7 @@ class Shards(unittest.TestCase):
     def test_output_is_one_line_per_key(self):
         text = cc.emit(run("crates/ljos_engine/src/model.rs"))
         keys = [line.split("=", 1)[0] for line in text.splitlines()]
-        self.assertEqual(keys, ["full", "clippy", "clippy_args", "wasm", "android", "tests", "lint", "features", "acceptance", "phone", "docs", "tasks"])
+        self.assertEqual(keys, ["full", "clippy", "clippy_args", "clippy_no_default", "wasm", "android", "tests", "lint", "features", "acceptance", "phone", "docs", "tasks"])
         json.loads(dict(line.split("=", 1) for line in text.splitlines())["tests"])
 
 
