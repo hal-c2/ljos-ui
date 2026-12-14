@@ -3773,8 +3773,14 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
             return;
         };
         let written = self.text(m.object.span());
+        // `(p.Material).dark` is `p.Appearance.dark`: the parentheses are
+        // around the attached object, not part of what it is read from.
+        let receiver = match m.object.without_parentheses() {
+            Expression::StaticMemberExpression(at) => Some(self.text(at.object.span())),
+            _ => None,
+        };
         if let Some(message) =
-            crate::compile::renamed_member(self.c.types.oracle, ty, written, name)
+            crate::compile::renamed_member(self.c.types.oracle, ty, written, receiver, name)
         {
             self.report(Code::RenamedMember, message, m.span);
         }
