@@ -237,6 +237,7 @@ fn blocks(
     all.sort_by_key(|b| b.0);
     // Every block of the module is laid out, read or not: both stages
     // come from one module, so a block is where the other stage has it.
+    // Stages from two files are placed again by `Program::new`.
     let mut end: u32 = 0;
     let mut found = Vec::new();
     for ((group, binding), handle, members, size) in all {

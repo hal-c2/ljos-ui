@@ -455,3 +455,76 @@ struct VertexOut {
     assert_eq!(floats(OWN_BLOCK_OFFSET + 16, 4), [0.25, 0.5, 0.75, 1.0]);
     assert_eq!(floats(light_at, 4), [5.0, 6.0, 7.0, 8.0]);
 }
+
+/// The two stages can come from two files: a block both read is at one
+/// place in the program, whatever else each file declares before it.
+#[test]
+fn stages_from_two_files_share_a_block() {
+    let vertex = "struct Big { more: array<vec4f, 18> }
+struct Params { tint: vec4f }
+@group(1) @binding(0) var<uniform> big: Big;
+@group(1) @binding(3) var<uniform> params: Params;
+@vertex fn vertex(@location(0) p: vec4f) -> @builtin(position) vec4f {
+    return ljos.matrix * p * params.tint;
+}
+@fragment fn fragment() -> @location(0) vec4f {
+    return big.more[17];
+}";
+    let fragment = "struct Params { tint: vec4f }
+@group(1) @binding(3) var<uniform> params: Params;
+@vertex fn vertex(@location(0) p: vec4f) -> @builtin(position) vec4f {
+    return ljos.matrix * p;
+}
+@fragment fn fragment() -> @location(0) vec4f {
+    return params.tint;
+}";
+    let v = compile_wgsl(vertex, Stage::Vertex).unwrap();
+    let f = compile_wgsl(fragment, Stage::Fragment).unwrap();
+    let at = |c: &Compiled| c.blocks.iter().find(|b| b.binding == 3).unwrap().offset;
+    // Each file alone puts `params` after what it declares.
+    assert_ne!(at(&v), at(&f));
+    let p = Program::new(Arc::new(v), Arc::new(f)).unwrap();
+    assert_eq!(at(&p.vertex), OWN_BLOCK_OFFSET);
+    assert_eq!(at(&p.fragment), OWN_BLOCK_OFFSET);
+    let tints: Vec<u32> = p
+        .members
+        .iter()
+        .filter(|m| m.name == "tint")
+        .map(|m| m.offset)
+        .collect();
+    assert_eq!(tints, [OWN_BLOCK_OFFSET]);
+    assert_eq!(p.size, OWN_BLOCK_OFFSET + 16);
+    let ranges: Vec<(u32, u32, u32)> = p
+        .ranges()
+        .iter()
+        .map(|r| (r.binding, r.offset, r.size))
+        .filter(|r| r.0 == 3)
+        .collect();
+    assert_eq!(ranges, [(3, OWN_BLOCK_OFFSET, 16)]);
+}
+
+/// Two blocks of one struct share its members' names, and each keeps its
+/// own place: the property writes both.
+#[test]
+fn two_blocks_of_one_struct_keep_both_members() {
+    let source = "struct Params { tint: vec4f }
+@group(1) @binding(0) var<uniform> a: Params;
+@group(1) @binding(3) var<uniform> b: Params;
+@vertex fn vertex(@location(0) p: vec4f) -> @builtin(position) vec4f {
+    return ljos.matrix * p;
+}
+@fragment fn fragment() -> @location(0) vec4f {
+    return a.tint + b.tint;
+}";
+    let v = compile_wgsl(source, Stage::Vertex).unwrap();
+    let f = compile_wgsl(source, Stage::Fragment).unwrap();
+    let p = Program::new(Arc::new(v), Arc::new(f)).unwrap();
+    let tints: Vec<u32> = p
+        .members
+        .iter()
+        .filter(|m| m.name == "tint")
+        .map(|m| m.offset)
+        .collect();
+    let second = (OWN_BLOCK_OFFSET + 16).next_multiple_of(BLOCK_ALIGNMENT);
+    assert_eq!(tints, [OWN_BLOCK_OFFSET, second]);
+}
