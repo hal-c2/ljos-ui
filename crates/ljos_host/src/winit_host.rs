@@ -213,8 +213,12 @@ struct State {
     keyboardless: Keyboardless,
     /// The icons of windows that winit does not set.
     icons: platform::Icons,
-    /// Each window's frame as last asked: decorated, and its client area.
+    /// Each window's frame as last asked: decorated, its client area, and
+    /// its title bar's buttons.
     frames: HashMap<WindowId, (bool, ClientArea, WindowButtons)>,
+    /// Windows whose buttons changed while they filled the screen: they
+    /// get them once they are out of it (#1355).
+    buttons_after_full_screen: BTreeSet<WindowId>,
     /// The safe area each window was last said to have, and the windows
     /// whose title bar may have changed since: they are looked at once
     /// the loop is about to wait, and told only of a change.
@@ -425,6 +429,7 @@ impl<U: 'static> HostControl for WinitControl<'_, U> {
             self.state.frames.remove(&id);
             self.state.insets.remove(&id);
             self.state.insets_stale.remove(&id);
+            self.state.buttons_after_full_screen.remove(&id);
             platform::forget_title_bar(id);
         }
     }
@@ -480,15 +485,22 @@ impl<U: 'static> HostControl for WinitControl<'_, U> {
                 platform::set_buttons(w, frame.0, frame.2);
                 self.state.insets_stale.insert(id);
             }
+            // A Mac's window that fills the screen keeps its buttons until
+            // it is out of it: AppKit puts back the style it had before, and
+            // a zoom button greyed while it fills the screen leaves it no
+            // way out of it (#1355).
             WindowChange::Buttons(b) => {
-                w.set_enabled_buttons(buttons(b));
                 let frame = self.state.frames.entry(id).or_insert((
                     true,
                     ClientArea::default(),
                     WindowButtons::default(),
                 ));
                 frame.2 = b;
-                platform::set_buttons(w, frame.0, frame.2);
+                if platform::fills_screen(w) {
+                    self.state.buttons_after_full_screen.insert(id);
+                } else {
+                    give_buttons(w, frame.0, frame.2);
+                }
             }
             WindowChange::Resizable(on) => w.set_resizable(on),
             WindowChange::Level(l) => w.set_window_level(level(l)),
@@ -587,6 +599,20 @@ where
         if self.state.app_state != Some(state) {
             self.state.app_state = Some(state);
             self.deliver(event_loop, Event::AppState(state));
+        }
+    }
+
+    /// Gives the buttons asked for while a window filled the screen to
+    /// each window that is out of it now.
+    fn give_buttons_after_full_screen(&mut self) {
+        let state = &mut self.state;
+        let due = buttons_due(&mut state.buttons_after_full_screen, |id| {
+            state.windows.get(id).map(|w| platform::fills_screen(w))
+        });
+        for id in due {
+            if let (Some(w), Some(frame)) = (state.windows.get(&id), state.frames.get(&id)) {
+                give_buttons(w, frame.0, frame.2);
+            }
         }
     }
 
@@ -733,6 +759,7 @@ where
             };
             self.report_app_state(event_loop, state);
         }
+        self.give_buttons_after_full_screen();
         self.report_insets(event_loop);
         self.deliver(event_loop, Event::AboutToWait);
     }
@@ -1215,6 +1242,12 @@ mod platform {
     #[cfg(not(target_os = "macos"))]
     pub(crate) fn set_buttons(_: &Window, _: bool, _: crate::window::WindowButtons) {}
 
+    /// Only a Mac's window keeps its old style through full screen.
+    #[cfg(not(target_os = "macos"))]
+    pub(crate) fn fills_screen(_: &Window) -> bool {
+        false
+    }
+
     #[cfg(not(target_os = "macos"))]
     pub(crate) fn app_zooms<R>(zoom: impl FnOnce() -> R) -> R {
         zoom()
@@ -1232,8 +1265,8 @@ mod platform {
 
     #[cfg(target_os = "macos")]
     pub(crate) use crate::winit_host::appkit_frame::{
-        app_zooms, forget_title_bar, made, set_buttons, set_frame, title_bar_double_click,
-        title_bar_insets, with_frame,
+        app_zooms, fills_screen, forget_title_bar, made, set_buttons, set_frame,
+        title_bar_double_click, title_bar_insets, with_frame,
     };
 }
 
@@ -1528,6 +1561,32 @@ fn insets_to_tell<K: Ord + std::hash::Hash + Clone>(
         .collect()
 }
 
+/// The title bar's buttons on the window: winit's enabled buttons, and on a
+/// Mac the buttons left out hidden.
+fn give_buttons(w: &Window, decorated: bool, b: WindowButtons) {
+    w.set_enabled_buttons(buttons(b));
+    platform::set_buttons(w, decorated, b);
+}
+
+/// Which of the windows `waiting` for their buttons are out of full
+/// screen and get them now; a window that has gone waits no more, and one
+/// that still fills the screen (`fills`) waits on.
+fn buttons_due<K: Ord + Clone>(
+    waiting: &mut BTreeSet<K>,
+    mut fills: impl FnMut(&K) -> Option<bool>,
+) -> Vec<K> {
+    let mut due = Vec::new();
+    waiting.retain(|id| match fills(id) {
+        Some(true) => true,
+        Some(false) => {
+            due.push(id.clone());
+            false
+        }
+        None => false,
+    });
+    due
+}
+
 /// What winit leaves out where the window system lets it: on a Mac a
 /// button left out is disabled (zoom) or gone with its style (minimize,
 /// close); Windows greys or drops it; Wayland and X11 keep every button.
@@ -1650,6 +1709,14 @@ mod appkit_frame {
                 button.setHidden(none || !on);
             }
         }
+    }
+
+    /// Whether AppKit has the window in full screen, or on its way out of
+    /// it: its style says so until the way out is over.
+    pub(crate) fn fills_screen(window: &Window) -> bool {
+        content(window)
+            .and_then(|c| c.window())
+            .is_some_and(|ns| ns.styleMask().contains(NSWindowStyleMask::FullScreen))
     }
 
     thread_local! {
@@ -2038,6 +2105,34 @@ mod tests {
             "back to a plain window"
         );
         assert_eq!(measured, [1, 2, 1, 1, 3, 1]);
+    }
+
+    /// Buttons asked for while a window fills the screen are given once it
+    /// is out of it, and not before; a window closed meanwhile is
+    /// forgotten (#1355).
+    #[test]
+    fn buttons_asked_for_in_full_screen_are_given_after_it() {
+        let mut waiting = BTreeSet::from([1, 2, 3]);
+        let mut full = BTreeMap::from([(1, true), (2, true)]);
+        assert!(
+            buttons_due(&mut waiting, |id| full.get(id).copied()).is_empty(),
+            "still in full screen"
+        );
+        assert_eq!(
+            waiting,
+            BTreeSet::from([1, 2]),
+            "a closed window waits no more"
+        );
+        full.insert(1, false);
+        assert_eq!(
+            buttons_due(&mut waiting, |id| full.get(id).copied()),
+            vec![1]
+        );
+        assert_eq!(waiting, BTreeSet::from([2]));
+        assert!(
+            buttons_due(&mut waiting, |id| full.get(id).copied()).is_empty(),
+            "given once"
+        );
     }
 
     /// Neither a blur nor glass drawn behind a window.
