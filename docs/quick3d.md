@@ -10,11 +10,11 @@ Sources: [Qt Quick 3D](https://doc.qt.io/qt-6/qtquick3d-index.html), [View3D](ht
    - `View3D`, including as an item in a 2D scene;
    - the `Node` hierarchy;
    - `Model` with `#Cube`, `#Sphere`, `#Cylinder`, `#Cone`, `#Rectangle`, custom geometry and `.mesh` files;
-   - perspective and orthographic cameras;
+   - perspective, orthographic, frustum (`FrustumCamera`) and custom (`CustomCamera`) cameras;
    - directional, point and spot lights;
    - `DefaultMaterial` and `PrincipledMaterial`;
    - `Texture`;
-   - `SceneEnvironment` (clear colour, skybox and image-based light, antialiasing);
+   - `SceneEnvironment` (clear colour, skybox and image-based light, antialiasing) and its `DebugSettings` (wireframe, material overrides);
    - shadows;
    - glTF through `RuntimeLoader`;
    - picking;
@@ -477,6 +477,13 @@ The riskiest seam was rendering 3D with egui's own wgpu device and queue and com
 - **The renderer is shared with the device** (`Gpu`), not made per view. What it keeps is let go when no scene holds it any more (the textures, probes, programs and custom meshes are held by weak references), not per view, so sharing it is correct as well as cheaper. It is behind a `Mutex` so a `SurfaceView` stays `Send` where wgpu's types are. `Gpu::new` takes no surface target: making an adapter that can present to a surface needs the surface, made from the instance `Gpu` makes, so the first view makes its `Gpu` (`SurfaceView::new`) and hands it on (`SurfaceView::gpu`).
 - **`Fetch` replies by callback with a context** (`type Cx`): the native reply needs the engine, which a callback cannot keep, and a browser's needs nothing. No futures, so no executor and no thread on either side. Files a glTF names are fetched together, where the loader used to fetch remote ones one at a time.
 - **A configure is answered with a frame on every painter.** The processor's painter draws what its buffer lacks and commits, even if nothing changed. Committing nothing left sway's transaction to time out after 200 ms and held the window's next resize that long (§ Performance, first frame that answers input).
+
+- **`CustomCamera.projection` is an OpenGL matrix,** as the documentation writes one (depth -1 at the near plane to 1 at the far). The renderer moves its depth into wgpu's 0..1 (`z' = (z + w) / 2`), so x, y and w, and the picture, are as given. Its clip planes, for shadows, fog and picking, are read back from where the depth's ends lie down the middle of the view; an identity projection is flat, draws nothing visible, and picks as an orthographic one. The default `projection` is the identity, as qml6 6.12 has it.
+- **`FrustumCamera` with no width or height draws nothing,** as qml6 6.12 does with its zero `top`, `bottom`, `left` and `right`, instead of a projection of infinities.
+- **Picking goes through the camera that draws.** qml6 6.12's `View3D.pick` with a `FrustumCamera` or `CustomCamera` misses a model where it is drawn (it seems to pick through a centred view); `mapToViewport` and `mapFromViewport` agree with the picture there, and so does Ljós's pick (`@ljos-only` in features/quick3d/cameras-custom-frustum.feature).
+- **`DebugSettings.wireframeEnabled` draws each triangle's edges** in the colour the surface would have, over what is behind; shadow maps and the depth pass stay filled. Where the adapter has `POLYGON_MODE_LINE` (`ljos_3d::wireframe_features`, asked for by every device Ljós opens) the rasterizer draws the lines; where it lacks it (WebGPU, WebGL2, some mobile GPUs) each mesh gets a line list of its edges, made once when first drawn so, every edge once (`ljos_3d::wire`). That fallback is not culled, so the edges at the back of a closed mesh show too.
+- **`DebugSettings.materialOverride` draws one term of the built-in materials' shading,** untonemapped: colours (base colour, diffuse, specular, emission) encoded to sRGB, amounts (roughness, metalness, shadow occlusion, ambient occlusion, F0) and directions (normal, tangent, binormal as `d × 0.5 + 0.5`) as they are, as qml6 6.12 draws them. Shadow occlusion is the product of what each light's shadow leaves. An unlit material shows its colour for base colour and diffuse, 1 for the occlusions and 0 for the rest. A `CustomMaterial` is drawn as its shader says, not overridden (DECISION: Ljós cannot know which of its values is which term).
+- **The shadow-map debug switches** (`drawDirectionalLightShadowBoxes`, `drawPointLightShadowBoxes`, `drawShadowCasterBounds`, `drawShadowReceiverBounds`, `drawCascades`, `drawSceneCascadeIntersection`, `disableShadowCameraUpdate`) are real properties, read and written, and not drawn yet: they need line overlays the renderer does not have.
 
 ## Open risks
 
