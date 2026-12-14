@@ -594,6 +594,9 @@ fn a_file_in_ljos_api_beside_a_module_ljos_has_no_api_for_is_unchanged() {
         "import Ljos.Ui\nimport QtLocation as L\nItem { L.Map { } }\n",
     ] {
         assert_eq!(lower(source, &no_locals), Outcome::Unchanged, "{source}");
+        // Asked for every reason, it has none either: the module's names
+        // are read on as not known only there.
+        assert!(reasons(source, None, &no_locals).is_empty(), "{source}");
     }
     // Alone, the module still says what is missing.
     assert_eq!(

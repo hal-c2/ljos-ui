@@ -344,9 +344,12 @@ impl<'s> Scope<'s> {
                         let cause = match modules::missing(other) {
                             Some(missing) => {
                                 no_api.get_or_insert(no(Cause::NoLjosApi { uri, missing }, at));
-                                // Its names are none the pass knows; a file
-                                // in Ljós's API alone is not read past here.
-                                if import.alias.is_none() {
+                                // Its names are none the pass knows: asked
+                                // for every reason, they are read on as not
+                                // known, like any import that keeps the
+                                // file. Lowering plainly, a file in Ljós's
+                                // API alone reads them as it did before.
+                                if every.is_some() && import.alias.is_none() {
                                     self.imports.push(Import::Unread(qt_types::module(other)));
                                 }
                                 continue;
