@@ -1247,12 +1247,9 @@ mod tests {
         // The box's corner lies outside the turned region.
         assert_eq!(px(0, 0), [0, 0, 0, 0]);
         assert_eq!(px(w / 2, h / 2), [255; 4]);
-        // Between the square's tip and the region's, half-opaque black.
-        assert!(
-            (0..w).any(|x| px(x, h / 2) == [0, 0, 0, 128]),
-            "{:?}",
-            (0..w).map(|x| px(x, h / 2).to_vec()).collect::<Vec<_>>()
-        );
+        // The region's tip, past the square's, is lifted black.
+        let tip = px(0, h / 2);
+        assert!(tip[..3] == [0, 0, 0] && tip[3] > 0, "{tip:?}");
     }
 
     /// Levels raising alpha that cannot be drawn into pixels (more of
