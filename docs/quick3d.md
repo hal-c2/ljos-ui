@@ -343,6 +343,8 @@ The riskiest seam was rendering 3D with egui's own wgpu device and queue and com
 
 **Web embedding contract.** `ljos_physics` builds for `wasm32-unknown-unknown` (`cargo check --target wasm32-unknown-unknown -p ljos_physics`). It takes plain numbers and returns plain numbers: bodies and shapes are described and commanded through its API, `step` is called with a time, and what moved and what touched is read back afterwards. It owns no clock, thread, file or GPU handle. A web embedding therefore drives it from its own frame callback, writes the poses into its own scene, and loads mesh bytes itself.
 
+**Which bodies a world has.** A world has the bodies in its `scene`, and only while they are there. A body that leaves it, moved itself or with a node it is in, is let go at the world's next frame, and the world whose scene it is in now takes it as new, at the place it has then; one that comes back is taken again the same way. A world whose `scene` changes lets go of everything and takes the new scene from scratch, and one whose `scene` is cleared, or that is destroyed, lets go of all it had. A body watches the nodes it is in and wakes the worlds when they change, so a resting world sees the move (`features/quick3d/physics-world.feature`).
+
 **Writing back.** A world steps on a hidden `FrameAnimation`, and each body that moved has `position` and `rotation` written as ordinary properties, so bindings on them and the scene's tracking work as for any other write. The clock stops when every body is asleep and nothing was asked of the world, and an application's write or command wakes it, so a resting world costs no processor time (`features/quick3d/physics-idle.feature`).
 
 **Where it differs from PhysX, which Qt uses.**
