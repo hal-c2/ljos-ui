@@ -12,25 +12,17 @@ emojis/animations/thumb-up.json expressions: expressions are not run (score 0.88
 
 # image
 image/animations/f1a48d1d-b6e6-404e-9a0c-687e35d0f2fe.json image: image layers are not drawn; the text is drawn right, also uses masks, slots (score 0.656 at frame 44)
-lottie/gif_embedded.json image: image layers are not drawn (score 0.000 at frame 1)
 lottie/image.json image: image layers are not drawn; the text is drawn right, also uses masks, slots (score 0.656 at frame 44)
 set_random/a/random_timer.json image: image layers are not drawn, also uses modifiers (score 0.138 at frame 1)
 
 # paths
 emojis/animations/blush.json paths: shapes, paths, strokes or transforms drawn wrong (10 differing pixels together at frame 89 (score 0.996))
 emojis/animations/confused.json paths: shapes, paths, strokes or transforms drawn wrong (1086 differing pixels together at frame 179 (score 0.909))
-emojis/animations/cool.json paths: shapes, paths, strokes or transforms drawn wrong (6 differing pixels together at frame 1 (score 0.997))
-emojis/animations/face-hand.json paths: shapes, paths, strokes or transforms drawn wrong (7 differing pixels together at frame 89 (score 0.999))
 emojis/animations/face-in-clouds.json paths: shapes, paths, strokes or transforms drawn wrong (49 differing pixels together at frame 89 (score 0.994))
-emojis/animations/grimacing.json paths: shapes, paths, strokes or transforms drawn wrong (43 differing pixels together at frame 82 (score 0.985))
 emojis/animations/heart-smiling.json paths: shapes, paths, strokes or transforms drawn wrong (score 0.829 at frame 89)
-emojis/animations/jealous.json paths: shapes, paths, strokes or transforms drawn wrong (6 differing pixels together at frame 89 (score 0.999))
 emojis/animations/nerd-face.json paths: shapes, paths, strokes or transforms drawn wrong (24 differing pixels together at frame 179 (score 0.999))
 emojis/animations/rolling-eyes.json paths: shapes, paths, strokes or transforms drawn wrong (4 differing pixels together at frame 89 (score 1.000))
-emojis/animations/sleepy.json paths: shapes, paths, strokes or transforms drawn wrong (7 differing pixels together at frame 89 (score 1.000))
 emojis/animations/sneezy.json paths: shapes, paths, strokes or transforms drawn wrong (4 differing pixels together at frame 89 (score 1.000))
-emojis/animations/star-eyes.json paths: shapes, paths, strokes or transforms drawn wrong (12 differing pixels together at frame 89 (score 0.999))
-emojis/animations/yawning.json paths: shapes, paths, strokes or transforms drawn wrong (15 differing pixels together at frame 89 (score 0.998))
 happy_birthday_audio/a/Main_Scene.json paths: shapes, paths, strokes or transforms drawn wrong (24 differing pixels together at frame 1 (score 0.990))
 lottie/happy_birthday_audio.json paths: shapes, paths, strokes or transforms drawn wrong (24 differing pixels together at frame 1 (score 0.990))
 
