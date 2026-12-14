@@ -308,7 +308,12 @@ pub fn register(engine: &Engine) {
                 }
             });
         }
-        let _ = e.effect_in(att, move |e| sync(e, att));
+        // The binding that first reads `control.Material` made this object
+        // and reads its `scheme` straight after. Inside a batch (a
+        // Repeater's delegate, a file that sets a member of the style's
+        // `font` group) a queued effect would not have run yet, and the
+        // binding would read a null scheme (#1370, #1371).
+        let _ = e.effect_now_in(att, move |e| sync(e, att));
         true
     });
 }
