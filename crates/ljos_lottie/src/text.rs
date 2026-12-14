@@ -11,7 +11,7 @@
 use serde_json::{Map, Value};
 
 use crate::anim::Anim;
-use crate::model::{Bez, Prop, bez_prop, flag_value, prop};
+use crate::model::{Bez, Prop, bez_prop, owner_closed, prop};
 
 /// A text layer's contents.
 #[derive(Debug, Default)]
@@ -356,10 +356,11 @@ fn text_path(o: &Map<String, Value>, layer: &Map<String, Value>) -> Option<TextP
     let mask = layer
         .get("masksProperties")
         .and_then(Value::as_array)
-        .and_then(|masks| masks.get(mask))?;
+        .and_then(|masks| masks.get(mask))
+        .and_then(Value::as_object)?;
     let shape = mask
         .get("pt")
-        .map(|v| bez_prop(v, mask.get("cl").map(flag_value)))?;
+        .map(|v| bez_prop(v, owner_closed(mask, "pt")))?;
     let get = |k: &str| o.get(k).map(prop).unwrap_or_else(|| static_prop(0.0));
     Some(TextPath {
         shape,
@@ -377,6 +378,20 @@ mod tests {
 
     fn read(json: &str) -> Option<[f64; 4]> {
         colour(Some(&serde_json::from_str::<Value>(json).unwrap()))
+    }
+
+    #[test]
+    fn a_text_paths_outline_is_closed_as_its_mask_says() {
+        let layer: Value = serde_json::from_str(
+            r#"{"masksProperties":[{"cl":true,"pt":{"a":0,"k":{"v":[[0,0],[1,0],[1,1]],"i":[[0,0],[0,0],[0,0]],"o":[[0,0],[0,0],[0,0]]}}}]}"#,
+        )
+        .unwrap();
+        let p: Value = serde_json::from_str(r#"{"m":0}"#).unwrap();
+        let path = text_path(p.as_object().unwrap(), layer.as_object().unwrap()).unwrap();
+        match path.shape {
+            Anim::Static(b) => assert!(b.closed, "a mask's cl closes an outline without c"),
+            Anim::Keyed(_) => panic!("a static outline"),
+        }
     }
 
     #[test]
