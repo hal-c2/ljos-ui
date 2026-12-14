@@ -705,6 +705,19 @@ mod tests {
     }
 
     #[test]
+    fn local_time_is_utc_on_every_machine() {
+        // Bites only where the process's zone is not UTC: run the tests
+        // under TZ=Pacific/Auckland, say, to see it.
+        let f = file(
+            r#"{"a":0,"k":[30,50],"x":"[new Date(2020, 0, 1, 5).getHours() + new Date(0).getTimezoneOffset() * 1000 + (new Date('2020-01-01T05:00').getTime() === Date.UTC(2020, 0, 1, 5) ? 10 : 0) + (String(new Date(0)).indexOf('00:00:00') >= 0 ? 20 : 0), new Date(0).getFullYear() - 1920 + new Date(0).getDate() - 1]"}"#,
+            "",
+        );
+        let (x, y, warnings) = layer_position(&f, 0.0);
+        assert!((x - 35.0).abs() < 1e-6, "{x} {warnings:?}");
+        assert!((y - 50.0).abs() < 1e-6, "{y} {warnings:?}");
+    }
+
+    #[test]
     fn vectors_of_fewer_dimensions_are_padded_with_zeros() {
         for (source, want) in [
             (
