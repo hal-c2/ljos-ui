@@ -1667,6 +1667,9 @@ pub struct SceneEnvironment {
     pub temporal_aa_enabled: bool,
     #[ljos(notify, rename = "temporalAAStrength")]
     pub temporal_aa_strength: f64,
+    /// Made with the environment, as Qt's is (`debug.rs`).
+    #[ljos(notify, object = "DebugSettings")]
+    pub debug_settings: Option<ObjectId>,
 }
 
 /// `Fog`: lit surfaces fade into a colour, with their distance from the
@@ -1774,6 +1777,7 @@ impl Default for SceneEnvironment {
             depth_pre_pass_enabled: d::scene_environment::DEPTH_PRE_PASS_ENABLED,
             temporal_aa_enabled: d::scene_environment::TEMPORAL_AA_ENABLED,
             temporal_aa_strength: d::scene_environment::TEMPORAL_AA_STRENGTH,
+            debug_settings: None,
         }
     }
 }

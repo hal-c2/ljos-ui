@@ -4791,12 +4791,15 @@ module Ljos.Scene3D
 	BufferInput QtQuick3D.BufferInput
 	Camera QtQuick3D.Camera
 	Command QtQuick3D.Command
+	CustomCamera QtQuick3D.CustomCamera
 	CustomMaterial QtQuick3D.CustomMaterial
+	DebugSettings QtQuick3D.DebugSettings
 	DefaultMaterial QtQuick3D.DefaultMaterial
 	DirectionalLight QtQuick3D.DirectionalLight
 	Effect QtQuick3D.Effect
 	FileInstancing QtQuick3D.FileInstancing
 	Fog QtQuick3D.Fog
+	FrustumCamera QtQuick3D.FrustumCamera
 	Geometry QtQuick3D.Geometry
 	InstanceList QtQuick3D.InstanceList
 	InstanceListEntry QtQuick3D.InstanceListEntry
@@ -16733,12 +16736,15 @@ module QtQuick3D
 	BufferInput QtQuick3D.BufferInput
 	Camera QtQuick3D.Camera
 	Command QtQuick3D.Command
+	CustomCamera QtQuick3D.CustomCamera
 	CustomMaterial QtQuick3D.CustomMaterial
+	DebugSettings QtQuick3D.DebugSettings
 	DefaultMaterial QtQuick3D.DefaultMaterial
 	DirectionalLight QtQuick3D.DirectionalLight
 	Effect QtQuick3D.Effect
 	FileInstancing QtQuick3D.FileInstancing
 	Fog QtQuick3D.Fog
+	FrustumCamera QtQuick3D.FrustumCamera
 	Geometry QtQuick3D.Geometry
 	InstanceList QtQuick3D.InstanceList
 	InstanceListEntry QtQuick3D.InstanceListEntry
@@ -16810,6 +16816,10 @@ module QtQuick3D
 	type QtQuick3D.Command Command
 		prototype QtQuick3D.Object3D named
 		is uncreatable
+	type QtQuick3D.CustomCamera CustomCamera
+		prototype QtQuick3D.Camera named
+		prop projection QtQml.var named
+		signal projectionChanged
 	type QtQuick3D.CustomMaterial CustomMaterial
 		prototype QtQuick3D.Material named
 		enum ShadingMode Unshaded=0 Shaded=1
@@ -16836,6 +16846,27 @@ module QtQuick3D
 		signal lineWidthChanged
 		signal __vertexShaderCodeChanged
 		signal __fragmentShaderCodeChanged
+	type QtQuick3D.DebugSettings DebugSettings
+		prototype QtQml.QtObject named
+		enum MaterialOverrides None=0 BaseColor=1 Roughness=2 Metalness=3 Diffuse=4 Specular=5 ShadowOcclusion=6 Emission=7 AmbientOcclusion=8 Normals=9 Tangents=10 Binormals=11 F0=12
+		prop wireframeEnabled QtQml.bool named
+		prop materialOverride MaterialOverrides
+		prop disableShadowCameraUpdate QtQml.bool named
+		prop drawCascades QtQml.bool named
+		prop drawDirectionalLightShadowBoxes QtQml.bool named
+		prop drawPointLightShadowBoxes QtQml.bool named
+		prop drawSceneCascadeIntersection QtQml.bool named
+		prop drawShadowCastingBounds QtQml.bool named
+		prop drawShadowReceivingBounds QtQml.bool named
+		signal wireframeEnabledChanged
+		signal materialOverrideChanged
+		signal disableShadowCameraUpdateChanged
+		signal drawCascadesChanged
+		signal drawDirectionalLightShadowBoxesChanged
+		signal drawPointLightShadowBoxesChanged
+		signal drawSceneCascadeIntersectionChanged
+		signal drawShadowCastingBoundsChanged
+		signal drawShadowReceivingBoundsChanged
 	type QtQuick3D.DefaultMaterial DefaultMaterial
 		prototype QtQuick3D.Material named
 		enum Lighting NoLighting=0 FragmentLighting=1
@@ -16949,6 +16980,16 @@ module QtQuick3D
 		signal heightCurveChanged
 		signal transmitEnabledChanged
 		signal transmitCurveChanged
+	type QtQuick3D.FrustumCamera FrustumCamera
+		prototype QtQuick3D.PerspectiveCamera named
+		prop top QtQml.real named
+		prop bottom QtQml.real named
+		prop left QtQml.real named
+		prop right QtQml.real named
+		signal topChanged
+		signal bottomChanged
+		signal leftChanged
+		signal rightChanged
 	type QtQuick3D.Geometry Geometry
 		prototype QtQuick3D.Object3D named
 		enum PrimitiveType Points=0 LineStrip=1 Lines=2 TriangleStrip=3 TriangleFan=4 Triangles=5
@@ -17472,6 +17513,7 @@ module QtQuick3D
 		prop depthPrePassEnabled QtQml.bool named
 		prop temporalAAEnabled QtQml.bool named
 		prop temporalAAStrength QtQml.real named
+		prop debugSettings QtQuick3D.DebugSettings named pointer
 		signal clearColorChanged
 		signal backgroundModeChanged
 		signal tonemapModeChanged
@@ -17497,6 +17539,7 @@ module QtQuick3D
 		signal depthPrePassEnabledChanged
 		signal temporalAAEnabledChanged
 		signal temporalAAStrengthChanged
+		signal debugSettingsChanged
 	type QtQuick3D.SetUniformValue SetUniformValue
 		prototype QtQuick3D.Command named
 		prop target QtQml.string named
