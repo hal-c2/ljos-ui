@@ -686,6 +686,34 @@ fn the_toolkit_s_value_given_by_the_author_is_told() {
     g.check_invariants().unwrap();
 }
 
+/// A property made with an animation's value, written the same by an
+/// animation again: nobody gave it otherwise, so what asked how it was
+/// given is not told, in a batch as outside one (issue #1366).
+#[test]
+fn an_animated_property_animated_again_to_the_same_value_tells_nobody() {
+    for batched in [false, true] {
+        let g: Graph<i64> = Graph::new();
+        let r = g.root();
+        let p = g.property_with(r, 1, Provenance::Animated).unwrap();
+        let runs = Rc::new(Cell::new(0));
+        let n = runs.clone();
+        g.effect(r, move |g| {
+            n.set(n.get() + 1);
+            g.provenance_tracked(p);
+        })
+        .unwrap();
+        assert_eq!(runs.get(), 1);
+        if batched {
+            g.batch(|| g.write_animated(p, 1, |_| {}).unwrap());
+        } else {
+            g.write_animated(p, 1, |_| {}).unwrap();
+        }
+        assert_eq!(runs.get(), 1, "batched: {batched}");
+        assert_eq!(g.provenance(p), Some(Provenance::Animated));
+        g.check_invariants().unwrap();
+    }
+}
+
 #[test]
 fn a_reset_property_is_unset_again() {
     let g: Graph<i64> = Graph::new();

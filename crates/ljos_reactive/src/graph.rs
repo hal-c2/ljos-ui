@@ -2300,13 +2300,15 @@ impl<V: Clone + 'static> Graph<V> {
             // `write`, with the node looked up once rather than at each
             // step of it.
             let eq = i.options.equals;
+            // As `write` has it: a property made animated is not news to
+            // what asked how it was given (`tell_if_set`).
+            let was = provenance_in(i, n);
             let Some(node) = i.nodes.get_mut(n) else {
                 return Err(ReactiveError::DeadNode(n));
             };
             let Kind::Property(p) = &mut node.kind else {
                 return Err(ReactiveError::NotAProperty(n));
             };
-            let was_animated = p.animated && !p.host;
             p.animated = true;
             p.host = false;
             let changed = !node.value.as_ref().is_some_and(|old| eq(old, &v));
@@ -2318,7 +2320,8 @@ impl<V: Clone + 'static> Graph<V> {
             }
             // Animated now: what asked how it was given is told when it
             // was given otherwise (`tell_if_set`).
-            let tell = node.flags.has(Flags::ASKED_IF_SET) && !was_animated;
+            let tell = node.flags.has(Flags::ASKED_IF_SET)
+                && giver(was) != giver(Some(Provenance::Animated));
             i.writer_becomes_eager(n);
             if changed {
                 i.stats.propagations += 1;
