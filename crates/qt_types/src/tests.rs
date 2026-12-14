@@ -956,6 +956,37 @@ fn a_style_has_basic_from_the_table_that_describes_it() {
     }
 }
 
+/// Qt's 3D modules as its table describes them: `RuntimeLoader` is
+/// `QtQuick3D.AssetUtils`' alone.
+const QT_3D: &str = "\
+module QtQuick3D
+\tView3D QQuick3DViewport
+\ttype QQuick3DViewport View3D
+module QtQuick3D.AssetUtils
+\tRuntimeLoader QQuick3DRuntimeLoader
+\ttype QQuick3DRuntimeLoader RuntimeLoader
+";
+
+/// Ljós builds `RuntimeLoader` in its own `QtQuick3D`; beside Qt's table it
+/// is Qt's type of `QtQuick3D.AssetUtils`, built, and the one
+/// `Ljos.Scene3D` has: no second type of the name in `QtQuick3D`.
+#[test]
+fn a_type_built_for_another_module_is_that_one_s_beside_qt_s_table() {
+    let beside: &'static Table = Box::leak(Box::new(read(QT_3D, OWN)));
+    let find = |uri: &str| beside.type_named(uri, "RuntimeLoader", &mut Vec::new());
+    assert_eq!(find("QtQuick3D"), None);
+    let loader = find("QtQuick3D.AssetUtils").expect("Qt's RuntimeLoader");
+    assert_eq!(beside.types[loader].class, "QQuick3DRuntimeLoader");
+    assert!(beside.types[loader].is_built);
+    assert_eq!(find("Ljos.Scene3D"), Some(loader));
+    // Ljós's own table alone has it where Ljós builds it.
+    assert!(
+        own()
+            .type_named("QtQuick3D", "RuntimeLoader", &mut Vec::new())
+            .is_some()
+    );
+}
+
 #[test]
 fn the_own_table_alone_has_the_values_and_the_namespace() {
     let font = own_type("QtQuick", "font");
