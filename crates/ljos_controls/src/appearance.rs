@@ -162,9 +162,12 @@ fn material_attacher() -> MetaRef {
     MetaRef::Static(MaterialScopeType::static_meta())
 }
 
+/// Whether the author gave `prop` of `att`, and it is a scope of it: a
+/// value or a binding, under any animation over it. A `Behavior` animates
+/// what the author gave; what `sync` derives is not given however it moves.
 pub(crate) fn given(engine: &Engine, att: ObjectId, prop: PropIndex) -> bool {
     matches!(
-        engine.provenance_tracked(att, prop),
+        engine.given_provenance_tracked(att, prop),
         Some(Provenance::Assigned | Provenance::Bound)
     )
 }
@@ -430,7 +433,7 @@ pub fn register_in(engine: &Engine, module: &str) {
             let prop = m.prop();
             let _ = e.watch(att, prop, move |e, _| {
                 if matches!(
-                    e.provenance(att, prop),
+                    e.given_provenance(att, prop),
                     Some(Provenance::Assigned | Provenance::Bound)
                 ) {
                     given_here(e, att);
