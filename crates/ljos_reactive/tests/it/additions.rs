@@ -1,7 +1,7 @@
 //! What the graph grew past bindings and effects: `is_tracking`, node data,
 //! `refresh`, diagnostics, `peek`, `hold`, `modify`, quiet replacement,
-//! `settled`, effects made now, disposal at once, `ran_this_flush` and the
-//! journal.
+//! `settled`, effects made now, disposal at once, `ran_this_flush`, due
+//! effects run early and the journal.
 
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
@@ -947,6 +947,78 @@ fn ran_this_flush_tells_a_run_the_change_reached_from_one_it_did_not() {
     assert_eq!(*seen.borrow(), [false, true]);
     assert_eq!(g.peek(by_b), Some(6), "the due run was made");
     assert!(!g.ran_this_flush(by_b), "no flush is under way");
+}
+
+#[test]
+fn a_scopes_due_effects_run_early_in_a_batch_and_once() {
+    let g: Graph<i64> = Graph::new();
+    let r = g.root();
+    let owner = g.create_scope(r).unwrap();
+    let other = g.create_scope(r).unwrap();
+    let a = g.property(r, 1).unwrap();
+    let made = g.property(r, 0).unwrap();
+    let runs = Rc::new(Cell::new(0));
+    let n = runs.clone();
+    g.effect(owner, move |g| {
+        n.set(n.get() + 1);
+        let v = g.get(a) * 10;
+        g.untrack(|| g.set(made, v));
+    })
+    .unwrap();
+    let elsewhere = Rc::new(Cell::new(0));
+    let m = elsewhere.clone();
+    g.effect(other, move |g| {
+        g.get(a);
+        m.set(m.get() + 1);
+    })
+    .unwrap();
+    assert_eq!((runs.get(), elsewhere.get()), (1, 1));
+
+    let seen = g.batch(|| {
+        g.set(a, 2);
+        let before = g.get_untracked(made);
+        g.run_due_in(owner);
+        (before, g.get_untracked(made))
+    });
+    assert_eq!(
+        seen,
+        (10, 20),
+        "the owner's effect ran before the batch ended"
+    );
+    assert_eq!(runs.get(), 2, "and the flush did not run it again");
+    assert_eq!(
+        elsewhere.get(),
+        2,
+        "another scope's effect waited for the flush"
+    );
+
+    g.run_due_in(owner);
+    assert_eq!(runs.get(), 2, "an effect nothing reached does not run");
+    g.check_invariants().unwrap();
+}
+
+#[test]
+fn run_if_due_runs_one_effect_a_change_reached() {
+    let g: Graph<i64> = Graph::new();
+    let r = g.root();
+    let a = g.property(r, 1).unwrap();
+    let runs = Rc::new(Cell::new(0));
+    let n = runs.clone();
+    let effect = g
+        .effect(r, move |g| {
+            g.get(a);
+            n.set(n.get() + 1);
+        })
+        .unwrap();
+    g.run_if_due(effect);
+    assert_eq!(runs.get(), 1, "a clean effect does not run");
+    g.batch(|| {
+        g.set(a, 2);
+        g.run_if_due(effect);
+        assert_eq!(runs.get(), 2);
+    });
+    assert_eq!(runs.get(), 2);
+    g.check_invariants().unwrap();
 }
 
 #[test]

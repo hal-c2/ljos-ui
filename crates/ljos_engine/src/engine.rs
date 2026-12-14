@@ -3452,6 +3452,20 @@ impl Engine {
         self.effect_scoped(self.inner.graph.root(), f)
     }
 
+    /// Runs now the effects `obj` owns ([`Engine::effect_in`]) that a
+    /// change reached and that the flush has not run yet, as
+    /// [`Graph::run_due_in`] does. A handler runs before the flush reaches
+    /// the effects its own change queued: a caller about to measure what
+    /// those make (a `Repeater`'s delegates, a view's rows) brings them up
+    /// to date first, so it does not measure what the model had before.
+    ///
+    /// [`Graph::run_due_in`]: ljos_reactive::Graph::run_due_in
+    pub fn run_due_effects(&self, obj: ObjectId) {
+        if let Some(scope) = self.object_scope(obj) {
+            self.inner.graph.run_due_in(scope);
+        }
+    }
+
     /// Stops an effect made by [`Engine::effect`]: it runs no more.
     pub fn stop_effect(&self, effect: NodeId) {
         let _ = self.inner.graph.dispose(effect);

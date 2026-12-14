@@ -255,6 +255,10 @@ pub(crate) struct ViewState {
     pub delegates: RefCell<Option<ViewDelegates>>,
     /// Bumped to make the layout effect run again.
     pub trigger: Cell<Option<NodeId>>,
+    /// The effect that takes a new model's rows: a layout asked for now
+    /// runs it first when a model given in the same handler is still to
+    /// come to it, and does not lay out the old rows.
+    pub source: Cell<Option<NodeId>>,
     /// Bumped whenever the delegates are numbered anew (rows came, went
     /// or moved): what reads a row's place hears of it then, whatever
     /// lays the rows out next. Made on the first such read.
@@ -423,6 +427,7 @@ impl Default for ViewState {
             grid: Cell::new(false),
             delegates: RefCell::new(None),
             trigger: Cell::new(None),
+            source: Cell::new(None),
             order: Cell::new(None),
             in_pass: Cell::new(false),
             dirty: Cell::new(false),
