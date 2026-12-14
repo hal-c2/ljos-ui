@@ -834,6 +834,14 @@ pub struct ReflectionProbe {
     pub box_offset: Vec3,
 }
 
+/// Textures and meshes uploaded before anything draws them, and kept
+/// while nothing does: a `ResourceLoader`'s lists.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Resident {
+    pub textures: Vec<Texture>,
+    pub meshes: Vec<Arc<CustomGeometry>>,
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct Node {
     pub kind: NodeKind,
@@ -866,6 +874,9 @@ pub struct Node {
     pub depth_bias: f32,
     /// A light's `scope`: it lights only this node and what is inside it.
     pub scope: Option<NodeId>,
+    /// What a `ResourceLoader` keeps on the device while this node is in
+    /// the scene, drawn or not.
+    pub resident: Option<Arc<Resident>>,
     parent: Option<NodeId>,
     children: Vec<NodeId>,
 }
@@ -886,6 +897,7 @@ impl Node {
             skin: None,
             depth_bias: 0.0,
             scope: None,
+            resident: None,
             parent: None,
             children: Vec::new(),
         }
@@ -1395,6 +1407,12 @@ impl Scene {
             self.camera = camera;
             self.touch();
         }
+    }
+
+    /// What the scene keeps on the device though nothing may draw it,
+    /// hidden nodes' too: a hidden loader still keeps its resources.
+    pub fn resident(&self) -> impl Iterator<Item = &Resident> {
+        self.nodes.values().filter_map(|n| n.resident.as_deref())
     }
 
     /// Every visible node with its world transform, parents before

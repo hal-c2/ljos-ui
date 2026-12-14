@@ -22,14 +22,16 @@ use std::sync::Arc;
 
 use super::build::{
     environment, given, grid_lines, kind, material_of, mesh_file, num, on, shadow, skeleton_joints,
-    transform,
+    texture, transform,
 };
 use super::{Built, Prop3d as P, SceneSource, Type3d as T, defaults as d};
 use crate::custom::{Morphing, Morphs};
 use crate::geometry::CustomGeometry;
 use crate::instancing::Skin;
 use crate::math::Mat4;
-use crate::scene::{Environment, Material, MeshSource, Model, Node, NodeId, NodeKind, Scene};
+use crate::scene::{
+    Environment, Material, MeshSource, Model, Node, NodeId, NodeKind, Resident, Scene,
+};
 
 /// A part of a view read on its own: what a host tracks apart.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -191,6 +193,9 @@ pub fn read<S: SceneSource>(src: &S, view: S::Object, piece: Piece<S::Object>) -
 }
 
 fn part<S: SceneSource>(s: &S, view: S::Object, obj: S::Object) -> Option<Part<S::Object>> {
+    if s.is(obj, T::ResourceLoader) {
+        return Some(resident(s, view, obj));
+    }
     // Materials, environments and anything else declared among the nodes
     // are not drawn by themselves.
     if !s.is(obj, T::Node) {
@@ -279,6 +284,41 @@ fn part<S: SceneSource>(s: &S, view: S::Object, obj: S::Object) -> Option<Part<S
         part.skin = skin_of(s, obj);
     }
     Some(part)
+}
+
+/// A `ResourceLoader`: a node that draws nothing and holds what the
+/// renderer keeps uploaded for it.
+fn resident<S: SceneSource>(s: &S, view: S::Object, obj: S::Object) -> Part<S::Object> {
+    let textures = s.objects(obj, P::Textures);
+    let textures = textures.into_iter().filter_map(|t| texture(s, view, t));
+    let geometries = s.objects(obj, P::Geometries).into_iter();
+    let geometries = geometries.filter(|&g| s.is(g, T::Geometry));
+    let files = s.mesh_files(view, obj);
+    let parts = files
+        .iter()
+        .flat_map(|f| f.parts.iter())
+        .filter(|p| !p.empty);
+    let resident = Resident {
+        textures: textures.collect(),
+        meshes: geometries
+            .filter_map(|g| s.geometry(g))
+            .chain(parts.map(|p| p.geometry.clone()))
+            .collect(),
+    };
+    let mut n = Node::new(NodeKind::Group);
+    n.resident = Some(Arc::new(resident));
+    Part {
+        nodes: vec![(None, n)],
+        later: Vec::new(),
+        loaded: Vec::new(),
+        local: HashMap::new(),
+        children: Vec::new(),
+        quad: None,
+        light: false,
+        scope: None,
+        instance_root: None,
+        skin: None,
+    }
 }
 
 /// Adds what a model's mesh is made of under its own node, each with the

@@ -2412,6 +2412,15 @@ impl Renderer {
         // What this frame uploads is kept for other renderers from when it ends.
         let _frame = self.frame();
         self.maps.sweep();
+        // After the sweep, so a resource listed again since is uploaded.
+        for resident in scene.resident() {
+            for texture in &resident.textures {
+                self.maps.keep(device, queue, texture);
+            }
+            for mesh in &resident.meshes {
+                self.custom_mesh(device, mesh);
+            }
+        }
         self.programs.sweep();
         self.ibl.sweep();
         self.ibl.ready(device, queue);

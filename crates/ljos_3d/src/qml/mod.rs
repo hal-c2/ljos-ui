@@ -255,6 +255,12 @@ pub trait SceneSource {
         None
     }
 
+    /// The mesh files the `ResourceLoader` `loader` lists in its
+    /// `meshSources`, those read so far; as [`SceneSource::mesh_file`].
+    fn mesh_files(&self, _view: Self::Object, _loader: Self::Object) -> Vec<Arc<MeshFile>> {
+        Vec::new()
+    }
+
     /// The vertices the `Geometry` `geometry` last committed.
     fn geometry(&self, geometry: Self::Object) -> Option<Arc<CustomGeometry>> {
         let _ = geometry;

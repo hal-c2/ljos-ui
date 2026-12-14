@@ -19,9 +19,9 @@ use crate::helpers::ExtendedSceneEnvironment as X;
 use crate::view::Reading;
 use crate::{
     Camera, CustomMaterial, DefaultMaterial, DirectionalLight, Effect, Fog, Geometry, Instancing,
-    Joint, Light, Material, Model, MorphTarget, Node, Object3D, OrthographicCamera,
-    PerspectiveCamera, PointLight, PrincipledMaterial, ReflectionProbe, RuntimeLoader,
-    SceneEnvironment, Skeleton, Skin, SpotLight, Texture, View3D,
+    Joint, Light, Loader3D, Material, Model, MorphTarget, Node, Object3D, OrthographicCamera,
+    PerspectiveCamera, PointLight, PrincipledMaterial, ReflectionProbe, ResourceLoader,
+    RuntimeLoader, SceneEnvironment, Skeleton, Skin, SpotLight, Texture, View3D,
 };
 
 /// The engine `e`'s objects, read by the mapping. Reads are tracked: a
@@ -106,12 +106,22 @@ impl<'e> EngineSource<'e> {
             Prop3d::MorphTargets if e.is::<Model>(o) => Model::MORPH_TARGETS.index,
             Prop3d::Effects if e.is::<SceneEnvironment>(o) => SceneEnvironment::EFFECTS.index,
             Prop3d::Joints if e.is::<Skin>(o) => Skin::JOINTS.index,
+            Prop3d::Textures if e.is::<ResourceLoader>(o) => ResourceLoader::TEXTURES.index,
+            Prop3d::Geometries if e.is::<ResourceLoader>(o) => ResourceLoader::GEOMETRIES.index,
             _ => return Vec::new(),
         };
+        if p == Prop3d::Data && e.is::<Loader3D>(o) {
+            // Its node is in its `data` while it is made in the background,
+            // and is shown once it is the item.
+            e.read(o, Loader3D::ITEM.index);
+        }
         match e.read(o, index) {
             Value::List(l) => l
                 .iter()
-                .map(|v| v.as_object().filter(|x| e.is_alive(*x)))
+                .map(|v| {
+                    v.as_object()
+                        .filter(|x| e.is_alive(*x) && crate::loader3d::shown(e, *x))
+                })
                 .filter(|x| holes || x.is_some())
                 .collect(),
             _ => Vec::new(),
@@ -154,6 +164,7 @@ impl SceneSource for EngineSource<'_> {
             Type3d::Fog => e.is::<Fog>(o),
             Type3d::MorphTarget => e.is::<MorphTarget>(o),
             Type3d::ReflectionProbe => e.is::<ReflectionProbe>(o),
+            Type3d::ResourceLoader => e.is::<ResourceLoader>(o),
         }
     }
 
@@ -251,6 +262,14 @@ impl SceneSource for EngineSource<'_> {
         obj: ObjectId,
     ) -> Option<Arc<ljos_3d::mesh_file::MeshFile>> {
         crate::mesh_source::file_of(self.e, view, obj)
+    }
+
+    fn mesh_files(
+        &self,
+        view: ObjectId,
+        loader: ObjectId,
+    ) -> Vec<Arc<ljos_3d::mesh_file::MeshFile>> {
+        crate::resource_loader::mesh_files(self.e, view, loader)
     }
 
     fn geometry(&self, g: ObjectId) -> Option<Arc<ljos_3d::CustomGeometry>> {

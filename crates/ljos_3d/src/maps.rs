@@ -240,6 +240,24 @@ impl Maps {
         Some((self.textures[&k].view.clone(), sampler.clone()))
     }
 
+    /// Uploads `texture` as a colour map unless it is there: what a
+    /// `ResourceLoader` lists, kept on the device before anything draws
+    /// it. Kept as long as a scene holds its image, as a drawn map is.
+    pub(crate) fn keep(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, texture: &Texture) {
+        let k = TextureKey {
+            image: texture.image.id(),
+            srgb: true,
+            mipmapped: texture.sampling.mipmapped(),
+        };
+        if self.textures.contains_key(&k) {
+            return;
+        }
+        if let Some(uploaded) = self.upload(device, queue, texture, k) {
+            self.textures.insert(k, uploaded);
+            crate::uploads::uploaded(&self.reader, [&texture.image]);
+        }
+    }
+
     /// How a Buffer of an effect is read.
     pub(crate) fn effect_sampler(
         &mut self,
