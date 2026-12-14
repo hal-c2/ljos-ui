@@ -48,7 +48,7 @@ mod live_input;
 mod ljos_core;
 mod ljos_layout;
 pub mod ljos_ui;
-mod loader;
+pub mod loader;
 mod long_press;
 pub mod mcp;
 mod metrics;
