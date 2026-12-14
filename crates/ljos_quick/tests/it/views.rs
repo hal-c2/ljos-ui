@@ -1,4 +1,4 @@
-//! ListView and GridView against the scene: what a scenario in
+//! ListView, GridView and TableView against the scene: what a scenario in
 //! `features/views/` cannot see, or cannot count exactly because Qt does
 //! not promise it (how many delegates there are, and when they are made).
 
@@ -706,6 +706,102 @@ ListView {
     assert_eq!(view_layout_passes(&e, root) - before, 2);
     assert_eq!(num(&e, root, "contentY"), 13.0 * 20.0 - 100.0);
     assert_eq!(warnings(&e), Vec::<String>::new());
+}
+
+#[test]
+fn a_table_view_forced_in_a_batch_lays_its_cells_out_once() {
+    let e = engine();
+    let root = load(
+        &e,
+        r#"import QtQuick
+TableView {
+  width: 200; height: 200
+  model: 4
+  delegate: Item { implicitWidth: 100; implicitHeight: 20 }
+}
+"#,
+    );
+    let _s = settled(&e, root);
+    let force = |model: Option<i32>| {
+        let before = view_layout_passes(&e, root);
+        e.batch(|| {
+            if let Some(n) = model {
+                set(&e, root, "model", Value::Int(n));
+            }
+            e.invoke_by_name(root, "forceLayout", &[]).unwrap();
+        });
+        view_layout_passes(&e, root) - before
+    };
+    // The pass the batch's end runs is the one asked for: one laid out
+    // at once as well would be the same pass twice.
+    assert_eq!(force(None), 1);
+    assert_eq!(force(Some(6)), 1);
+    assert_eq!(num(&e, root, "rows"), 6.0);
+    assert_eq!(num(&e, root, "contentHeight"), 120.0);
+    // Outside a batch the effect asked runs at once, and is the pass.
+    let before = view_layout_passes(&e, root);
+    e.invoke_by_name(root, "forceLayout", &[]).unwrap();
+    assert_eq!(view_layout_passes(&e, root) - before, 1);
+    assert_eq!(warnings(&e), Vec::<String>::new());
+}
+
+#[test]
+fn a_table_view_forced_again_while_it_takes_a_model_lays_out_the_new_cells() {
+    // Taking the model closes the editor, whose onDestruction forces a
+    // layout of the cells there still are: the layout forced after the
+    // model was given is of the cells that come after. It is forced where
+    // the model is given, in the handler of the model's change, and in
+    // the handler of what the model is bound to, which runs in the flush
+    // before the view has the model.
+    for (way, forced) in ["swap", "onModelChanged", "onUseMoreChanged"]
+        .into_iter()
+        .enumerate()
+    {
+        let e = engine();
+        let root = load(
+            &e,
+            r#"import QtQuick
+import QtQml.Models
+import Qt.labs.qmlmodels
+TableView {
+  id: tv
+  width: 200; height: 400
+  property int way: 0
+  property bool useMore: false
+  property bool editing: false
+  property real seen: -1
+  selectionModel: ItemSelectionModel {}
+  property var few: TableModel { rows: [{ a: "0" }, { a: "1" }]; TableModelColumn { display: "a" } }
+  property var more: TableModel {
+    rows: [{ a: "0" }, { a: "1" }, { a: "2" }, { a: "3" }, { a: "4" }, { a: "5" }]
+    TableModelColumn { display: "a" }
+  }
+  model: useMore ? more : few
+  delegate: Rectangle {
+    required property string display
+    implicitWidth: 100; implicitHeight: 20
+    TableView.editDelegate: Item {
+      Component.onCompleted: tv.editing = true
+      Component.onDestruction: { tv.editing = false; tv.forceLayout() }
+    }
+  }
+  function force() { forceLayout(); seen = contentHeight }
+  function open() { edit(few.index(0, 0)) }
+  function swap() { useMore = true; if (way === 0) force() }
+  onModelChanged: if (way === 1) force()
+  onUseMoreChanged: if (way === 2) force()
+}
+"#,
+        );
+        let _s = settled(&e, root);
+        set(&e, root, "way", Value::Int(way as i32));
+        e.invoke_by_name(root, "open", &[]).unwrap();
+        assert_eq!(get(&e, root, "editing"), Value::Bool(true), "{forced}");
+        e.invoke_by_name(root, "swap", &[]).unwrap();
+        assert_eq!(get(&e, root, "editing"), Value::Bool(false), "{forced}");
+        assert_eq!(num(&e, root, "seen"), 120.0, "forced in {forced}");
+        assert_eq!(warnings(&e), Vec::<String>::new(), "{forced}");
+    }
 }
 
 #[test]
