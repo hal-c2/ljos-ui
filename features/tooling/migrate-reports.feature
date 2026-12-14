@@ -53,6 +53,82 @@ Feature: `ljos migrate` reports what is left to do
         1 files, 0 lowered, 1 kept
         """
 
+    Scenario: An import Ljós cannot lower does not hide the reasons after it
+      Given the file "Main.qml":
+        """qml
+        import QtQuick
+        import QtLocation
+        Item {
+          property string page: "Page"
+          Map { anchors.fill: parent }
+          Loader { source: page + ".qml" }
+        }
+        """
+      When the author runs "ljos migrate --all-reasons ."
+      Then the command prints:
+        """
+        kept ./Main.qml:2:1: it imports `QtLocation`, which is not lowered yet: Ljós's API has no module for maps yet
+          and ./Main.qml:6:12: a `Loader`'s `source` is made as it runs, so what it loads is not known
+        1 files, 0 lowered, 1 kept
+        """
+      And the command exits with status 0
+
+    Scenario: Without it the import is the one reason said
+      Given the file "Main.qml":
+        """qml
+        import QtQuick
+        import QtLocation
+        Item {
+          property string page: "Page"
+          Loader { source: page + ".qml" }
+        }
+        """
+      When the author runs "ljos migrate ."
+      Then the command prints:
+        """
+        kept ./Main.qml:2:1: it imports `QtLocation`, which is not lowered yet: Ljós's API has no module for maps yet
+        1 files, 0 lowered, 1 kept
+        """
+
+    Scenario: A module of the program's own does not hide the reasons after it
+      Given the file "Main.qml":
+        """qml
+        import QtQuick
+        import Example.Gauges
+        Item {
+          property string page: "Page"
+          Gauge { value: 3 }
+          Loader { source: page + ".qml" }
+        }
+        """
+      When the author runs "ljos migrate --all-reasons ."
+      Then the command prints:
+        """
+        kept ./Main.qml:2:1: it imports `Example.Gauges`, a module of the program's own, not one of Qt's: neither a description of its types (`ljostypes.json`) nor the import path has it: the program's test writes one with `ljos::types::check_file`, run as `LJOS_TYPES=write cargo test --no-fail-fast`
+          and ./Main.qml:6:12: a `Loader`'s `source` is made as it runs, so what it loads is not known
+        1 files, 0 lowered, 1 kept
+        """
+
+    Scenario: A type the pass cannot read does not hide the reasons inside it
+      Given the file "Main.qml":
+        """qml
+        import QtQuick
+        import "shapes.js" as Shapes
+        Item {
+          property string page: "Page"
+          Shapes.Star {
+            Loader { source: page + ".qml" }
+          }
+        }
+        """
+      When the author runs "ljos migrate --all-reasons ."
+      Then the command prints:
+        """
+        kept ./Main.qml:5:3: `Shapes.Star` is a type of a module named in the file
+          and ./Main.qml:6:14: a `Loader`'s `source` is made as it runs, so what it loads is not known
+        1 files, 0 lowered, 1 kept
+        """
+
     Scenario: The JSON report holds every reason, and the file that keeps another apart
       Given the file "Page.qml":
         """qml

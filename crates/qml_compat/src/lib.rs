@@ -1079,7 +1079,7 @@ impl<'s> Pass<'s> {
     }
 
     fn document(&mut self, document: &LjosDocument<'_>) -> Result<bool, Kept> {
-        let qt_imports = self.scope.read(&document.imports)?;
+        let qt_imports = self.scope.read(&document.imports, self.every.as_mut())?;
         let lines = modules::lines(&qt_imports.iter().map(|(row, _)| *row).collect::<Vec<_>>());
         let own = |ljos: Ljos| lines.contains(&modules::Line::Takes(ljos));
         // `QtQuick`'s line, else `QtQml`'s, else that of the first import
@@ -1098,7 +1098,8 @@ impl<'s> Pass<'s> {
         };
         // Only once there is something to lower: a file in Ljós's API
         // alone imports what the pass writes and is no one's to keep.
-        self.scope.beside_what_it_lowers_to()?;
+        let beside = self.scope.beside_what_it_lowers_to();
+        self.read_on(beside)?;
         if self.stem.is_some() {
             let quick = self.scope.modules.quick();
             self.tables = tables::tables(self.source, &document.root, &|name| {
@@ -1106,7 +1107,8 @@ impl<'s> Pass<'s> {
             });
         }
         self.collect(&document.root);
-        self.unaliased()?;
+        let unaliased = self.unaliased();
+        self.read_on(unaliased)?;
         let mut names = gesture::Names::default();
         names.object(&document.root);
         self.read = names.0;
@@ -1120,15 +1122,28 @@ impl<'s> Pass<'s> {
         .filter(|(id, _)| matches!(self.scope.id(id), Some(Ty::Exact(t)) if t.name == "Component"))
         .collect();
         self.by_id = by_id;
-        let root = self.object_type(&document.root)?;
+        let root = self.object_type(&document.root);
+        let root = self.or_unknown(root)?;
         self.root_owns = self.owns(&document.root, root);
         self.root_typed = typed(&document.root);
-        self.object(&document.root, root, root, true)?;
+        let done = self.object(&document.root, root, root, true);
+        self.read_on(done)?;
         let members = std::mem::take(&mut self.members);
-        self.messages(&members)?;
-        let settled = members.settle(self.source, self.scope.natives, |name| {
+        let messages = self.messages(&members);
+        self.read_on(messages)?;
+        let settled = match members.settle(self.source, self.scope.natives, |name| {
             self.scope.may_be_beside(name)
-        })?;
+        }) {
+            Ok(settled) => settled,
+            // What is lowered rests on the members settled: with every
+            // reason noted, the file is kept and there is nothing to write.
+            Err(kept) => {
+                self.read_on(Err(kept))?;
+                let waits = self.scope.core_waits();
+                self.read_on(waits)?;
+                return Ok(true);
+            }
+        };
         let lowered: Vec<Change> = settled
             .changes
             .iter()
@@ -1171,7 +1186,8 @@ impl<'s> Pass<'s> {
             self.scope.modules.names(Ljos::Core);
         }
         // Only now is it known whether the lowered file imports Ljos.Core.
-        self.scope.core_waits()?;
+        let waits = self.scope.core_waits();
+        self.read_on(waits)?;
         // On the import's line, so every line stays where it was. Each Qt
         // import takes the line of the Ljós module it lowers to, or is
         // emptied ([`modules::lines`]). The `shared` line has the pragma
@@ -1233,6 +1249,28 @@ impl<'s> Pass<'s> {
             Ok(Ty::Exact(t) | Ty::Derived(t))
                 if t.property("model").is_some() && t.property("delegate").is_some()
         )
+    }
+
+    /// What keeps the file, `done`; asked for every reason ([`reasons`]),
+    /// it is noted and the pass reads on.
+    fn read_on(&mut self, done: Result<(), Kept>) -> Result<(), Kept> {
+        match (done, &mut self.every) {
+            (Err(kept), Some(every)) => {
+                every.push(kept);
+                Ok(())
+            }
+            (done, _) => done,
+        }
+    }
+
+    /// The type an object is, `ty`, or where that keeps the file and the
+    /// pass is asked for every reason, a type not known: what is inside the
+    /// object is read on as an unknown type's.
+    fn or_unknown(&mut self, ty: Result<Ty, Kept>) -> Result<Ty, Kept> {
+        match ty {
+            Ok(ty) => Ok(ty),
+            Err(kept) => self.read_on(Err(kept)).map(|()| Ty::Unknown),
+        }
     }
 
     fn no(&self, cause: impl Into<Cause>, at: usize) -> Kept {
@@ -1571,8 +1609,10 @@ impl<'s> Pass<'s> {
             _ => false,
         };
         for rule in rules::rules_of(ty) {
-            let changes = rule.object(object, ty, a_root, self)?;
-            self.changes.extend(changes);
+            match rule.object(object, ty, a_root, self) {
+                Ok(changes) => self.changes.extend(changes),
+                Err(kept) => self.read_on(Err(kept))?,
+            }
         }
         let scope = match ty {
             Ty::Plain => root,
@@ -1655,7 +1695,8 @@ impl<'s> Pass<'s> {
                             continue;
                         }
                     }
-                    let child_ty = step!(self.object_type(child));
+                    let child_ty = self.object_type(child);
+                    let child_ty = self.or_unknown(child_ty)?;
                     let child_root = if matches!(child_ty, Ty::Plain) {
                         scope
                     } else {
@@ -1820,7 +1861,8 @@ impl<'s> Pass<'s> {
     /// `written` it as.
     fn child(&mut self, child: &LjosObject<'_>, written: rules::Child, root: Ty) -> Step {
         let before = self.changes.len();
-        let ty = self.object_type(child)?;
+        let ty = self.object_type(child);
+        let ty = self.or_unknown(ty)?;
         self.object(child, ty, root, false)?;
         let made = self.changes.split_off(before);
         self.changes.extend(made.iter().cloned());

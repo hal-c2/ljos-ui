@@ -44,7 +44,9 @@ fn scope_of(allocator: &Allocator, imports: &str) -> Scope<'static> {
     assert!(parsed.is_ok(), "{source}");
     let modules = Modules::new().expect("Qt's and Ljós's modules are described");
     let mut scope = Scope::new(modules, &Project);
-    scope.read(&parsed.document.imports).expect("imports read");
+    scope
+        .read(&parsed.document.imports, None)
+        .expect("imports read");
     scope
 }
 
