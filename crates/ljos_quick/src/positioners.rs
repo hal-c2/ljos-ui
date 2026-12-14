@@ -331,7 +331,7 @@ impl Row {
     /// size on its next line.
     #[ljos(invokable, name = "forceLayout")]
     fn force_layout(cx: &Cx) -> Result<(), EngineError> {
-        polish(cx.engine, cx.this, Which::Row)
+        forced(cx.engine, cx.this, Which::Row)
     }
 }
 
@@ -347,7 +347,7 @@ impl Column {
     /// size on its next line.
     #[ljos(invokable, name = "forceLayout")]
     fn force_layout(cx: &Cx) -> Result<(), EngineError> {
-        polish(cx.engine, cx.this, Which::Column)
+        forced(cx.engine, cx.this, Which::Column)
     }
 }
 
@@ -363,7 +363,7 @@ impl Grid {
     /// size on its next line.
     #[ljos(invokable, name = "forceLayout")]
     fn force_layout(cx: &Cx) -> Result<(), EngineError> {
-        polish(cx.engine, cx.this, Which::Grid)
+        forced(cx.engine, cx.this, Which::Grid)
     }
 }
 
@@ -379,7 +379,7 @@ impl Flow {
     /// size on its next line.
     #[ljos(invokable, name = "forceLayout")]
     fn force_layout(cx: &Cx) -> Result<(), EngineError> {
-        polish(cx.engine, cx.this, Which::Flow)
+        forced(cx.engine, cx.this, Which::Flow)
     }
 }
 
@@ -792,6 +792,13 @@ struct Placed {
     x: f64,
     y: f64,
     w: f64,
+}
+
+/// `forceLayout()`: the children a model gave in the handler that asks are
+/// made before they are measured, then placed now.
+fn forced(engine: &Engine, obj: ObjectId, which: Which) -> Result<(), EngineError> {
+    crate::tree::children_up_to_date(engine, obj);
+    polish(engine, obj, which)
 }
 
 /// Positions the children and sets the positioner's implicit size.

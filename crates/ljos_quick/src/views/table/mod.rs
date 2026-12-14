@@ -105,6 +105,10 @@ pub(crate) struct TableState {
     pub delegates: RefCell<Option<ViewDelegates>>,
     /// Bumped to make the layout effect run again.
     pub trigger: Cell<Option<NodeId>>,
+    /// The effect that takes a new model's rows: a layout asked for now
+    /// runs it first when a model given in the same handler is still to
+    /// come to it, and does not lay out the old rows.
+    pub source: Cell<Option<NodeId>>,
     /// The model object, whose model indexes the view's are.
     pub model: Cell<Option<ObjectId>>,
     /// Whether the view is a `TreeView`, which tells delegates their row.
@@ -495,7 +499,7 @@ fn start(cx: &Cx, is_tree: bool) -> Result<(), EngineError> {
     // equal to the one shown is not new (qml6).
     let source = st.clone();
     let seen = ljos_engine::ModelSeen::default();
-    e.effect_in(me, move |e| {
+    let taking = e.effect_in(me, move |e| {
         let model = e.get(me, TableView::MODEL).unwrap_or_default();
         let delegate = e.get(me, TableView::DELEGATE).ok().flatten();
         let root = if is_tree {
@@ -535,6 +539,7 @@ fn start(cx: &Cx, is_tree: bool) -> Result<(), EngineError> {
             layout::bump(e, &source);
         });
     })?;
+    st.source.set(Some(taking));
 
     // A selection model without a model is of the view's.
     e.effect_in(me, move |e| {

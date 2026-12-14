@@ -44,6 +44,11 @@ pub(crate) fn refresh(e: &Engine, view: ObjectId) {
     let Some(st) = state_of(e, view) else {
         return;
     };
+    // A model given in the handler that asks is taken before the cells
+    // are laid out: they are its cells, not the old model's.
+    if let Some(n) = st.source.get() {
+        e.graph().run_if_due(n);
+    }
     e.untrack(|| pass(e, view, &st));
     bump(e, &st);
 }

@@ -80,6 +80,11 @@ pub(crate) fn refresh(e: &Engine, view: ObjectId) {
     let Some(st) = state_of(e, view) else {
         return;
     };
+    // A model given in the handler that asks is taken before the rows
+    // are laid out: they are its rows, not the old model's.
+    if let Some(n) = st.source.get() {
+        e.graph().run_if_due(n);
+    }
     // The layout effect lays the rows out and reads the sizes of the
     // delegates there are now. Where it cannot run at once (in a batch,
     // or behind the effect that is running) the rows are laid out here.

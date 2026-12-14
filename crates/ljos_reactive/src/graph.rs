@@ -380,6 +380,13 @@ impl<V> Node<V> {
             Kind::Property(p) => self.flags.has(Flags::EAGER) || (all && p.is_bound()),
         }
     }
+
+    /// An effect a change reached that has not run for it. A told node is
+    /// not one: its owner reads what changed when it has use for it.
+    fn runs_when_due(&self) -> bool {
+        matches!(self.kind, Kind::Effect(_))
+            && matches!(self.state, NodeState::Dirty | NodeState::Check)
+    }
 }
 
 struct Scope {
@@ -1399,6 +1406,50 @@ impl<V: Clone + 'static> Graph<V> {
     /// they know the value it read has just changed.
     pub fn run_effect_now(&self, n: NodeId) {
         self.recompute(n);
+        self.flush_if_idle();
+    }
+
+    /// Runs the effect `n` now if a change reached it that it has not run
+    /// for, as [`Graph::run_due_in`] does for a scope's.
+    pub fn run_if_due(&self, n: NodeId) {
+        let due = {
+            let i = self.inner.borrow();
+            i.nodes.get(n).is_some_and(|node| {
+                node.runs_when_due() && i.scopes.get(node.scope).is_some_and(|s| !s.frozen)
+            })
+        };
+        if due {
+            self.update(n);
+            self.flush_if_idle();
+        }
+    }
+
+    /// Runs now, in the order they were made, the effects `scope` owns
+    /// (not its child scopes') that a change reached and that have not run
+    /// for it yet: one whose sources only might have changed runs only if
+    /// one did. The flush that queued them then finds them done. For an
+    /// owner about to read what those effects make, inside a batch or a
+    /// handler that runs before the flush reaches them. A frozen scope's
+    /// effects wait for the thaw, as they would anyway.
+    pub fn run_due_in(&self, scope: ScopeId) {
+        let due: Vec<NodeId> = {
+            let i = self.inner.borrow();
+            let Some(s) = i.scopes.get(scope) else {
+                return;
+            };
+            if s.frozen {
+                return;
+            }
+            s.nodes
+                .iter()
+                .copied()
+                .filter(|n| i.nodes.get(*n).is_some_and(Node::runs_when_due))
+                .collect()
+        };
+        for n in due {
+            // An earlier run may have reached it, or ended it.
+            self.update(n);
+        }
         self.flush_if_idle();
     }
 
