@@ -1203,6 +1203,12 @@ pub trait Platform: Backend {
         Err(BackendError::NotImplemented("window backdrops"))
     }
 
+    /// The buttons the window system is asked to give the title bar of
+    /// the window at `object`, of "minimize", "maximize" and "close".
+    fn title_bar_buttons(&mut self, _object: &str) -> Result<Vec<&'static str>> {
+        Err(BackendError::NotImplemented("title bar buttons"))
+    }
+
     /// The window system brings no files dragged in from other
     /// applications, as winit has none on Wayland.
     fn xhr_local_read(&mut self) -> Result<()> {

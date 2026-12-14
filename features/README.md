@@ -371,6 +371,7 @@ setter tries to write `depth` and logs the error it gets.
 | `Then the clipboard holds "text"` | the text a paste would insert |
 | `Then the clipboard holds a picture 3 by 2 pixels` | the size of the picture a paste in the application would read back (`@ljos-only`) |
 | `Then the window system is asked for a blurred backdrop behind "w"` | what the host asks the window system to draw behind a `Window` (`backdrop`); also `no backdrop` (`@ljos-only`) |
+| `Then the window system is asked for the title bar buttons "minimize, close" on "w"` | the buttons the host asks the window system to give a `Window`'s title bar, in the order minimize, maximize, close, from its `flags`; `"none"` for none (`@ljos-only`) |
 | `Then the text file "X" has the line "text"` | a file the application wrote beside the QML files (or `Given` there) has that whole line, once what it writes in the background is on disk (`@ljos-only`: the oracle's files cannot be read back) |
 | `Then the text file "X" does not exist` | the application has not written that file (`@ljos-only`) |
 | `Then the system shows a "kind" dialog titled "title"` | the system's own dialog is up: `"open file"`, `"open files"`, `"save file"`, `"folder"`, `"message"`, `"color"`, `"font"` (`@ljos-only`) |
