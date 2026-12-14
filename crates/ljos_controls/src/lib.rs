@@ -50,10 +50,12 @@ mod page_indicator;
 mod parts;
 mod platform_menu;
 mod popup;
+mod popup_list;
 pub mod registration;
 mod rows;
 mod scroll_bar;
 mod scroll_view;
+mod search_field;
 mod selection_rectangle;
 mod slider;
 mod spin_box;
@@ -113,6 +115,7 @@ pub use scroll_bar::{
     ScrollBar, ScrollBarAttached, ScrollIndicator, ScrollIndicatorAttached, scrolled_by_bar,
 };
 pub use scroll_view::ScrollView;
+pub use search_field::SearchField;
 pub use selection_rectangle::{SelectionRectangle, SelectionRectangleAttached};
 pub use slider::{RangeSlider, RangeSliderNode, Slider};
 pub use spin_box::{DoubleSpinBox, SpinBox, SpinButton};
@@ -274,6 +277,7 @@ fn register_natives(engine: &Engine) {
         TextArea::static_meta(),
         SpinBox::static_meta(),
         DoubleSpinBox::static_meta(),
+        SearchField::static_meta(),
     ] {
         engine.register_type(
             "QtQuick.Templates",
@@ -283,6 +287,7 @@ fn register_natives(engine: &Engine) {
     }
     text_control::register(engine);
     spin_box::register(engine);
+    search_field::register(engine);
     value_controls::register(engine);
     header_view::register(engine);
     selection_rectangle::register(engine);

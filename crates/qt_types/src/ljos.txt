@@ -265,6 +265,7 @@ module Ljos.Controls
 	RoundButton Ljos/Controls/RoundButton.qml
 	ScrollBar Ljos/Controls/ScrollBar.qml
 	ScrollView Ljos/Controls/ScrollView.qml
+	SearchField Ljos/Controls/SearchField.qml
 	Slider Ljos/Controls/Slider.qml
 	SpinBox Ljos/Controls/SpinBox.qml
 	SplitButton Ljos/Controls/SplitButton.qml
@@ -429,6 +430,12 @@ module Ljos.Controls
 		prototype QtQuick.Templates.ScrollBar named
 	type Ljos/Controls/ScrollView.qml ScrollView
 		prototype QtQuick.Templates.ScrollView named
+	type Ljos/Controls/SearchField.qml SearchField
+		prototype QtQuick.Templates.SearchField named
+		prop placeholderText QtQml.string named
+		prop buttonSpace QtQml.real named readonly
+		signal placeholderTextChanged
+		signal buttonSpaceChanged
 	type Ljos/Controls/Slider.qml Slider
 		prototype QtQuick.Templates.Slider named
 	type Ljos/Controls/SpinBox.qml SpinBox
@@ -611,6 +618,7 @@ module Ljos.Controls.Basic
 	RoundButton QtQuick/Controls/Basic/RoundButton.qml
 	ScrollBar QtQuick/Controls/Basic/ScrollBar.qml
 	ScrollView QtQuick/Controls/Basic/ScrollView.qml
+	SearchField QtQuick/Controls/Basic/SearchField.qml
 	Slider QtQuick/Controls/Basic/Slider.qml
 	SpinBox QtQuick/Controls/Basic/SpinBox.qml
 	SplitButton Ljos/Controls/Basic/SplitButton.qml
@@ -716,6 +724,7 @@ module Ljos.Controls.Fluent
 	RoundButton Ljos/Controls/Fluent/RoundButton.qml
 	ScrollBar Ljos/Controls/Fluent/ScrollBar.qml
 	ScrollView Ljos/Controls/Fluent/ScrollView.qml
+	SearchField Ljos/Controls/SearchField.qml
 	Slider Ljos/Controls/Fluent/Slider.qml
 	SpinBox Ljos/Controls/Fluent/SpinBox.qml
 	SplitButton Ljos/Controls/Fluent/SplitButton.qml
@@ -1426,6 +1435,7 @@ module Ljos.Controls.Material
 	RoundButton Ljos/Controls/Material/RoundButton.qml
 	ScrollBar Ljos/Controls/Material/ScrollBar.qml
 	ScrollView Ljos/Controls/Material/ScrollView.qml
+	SearchField Ljos/Controls/SearchField.qml
 	Slider Ljos/Controls/Material/Slider.qml
 	SpinBox Ljos/Controls/Material/SpinBox.qml
 	SplitButton Ljos/Controls/Material/SplitButton.qml
@@ -2129,6 +2139,7 @@ module Ljos.Controls.Windows
 	RoundButton Ljos/Controls/Windows/RoundButton.qml
 	ScrollBar Ljos/Controls/Windows/ScrollBar.qml
 	ScrollView Ljos/Controls/Windows/ScrollView.qml
+	SearchField Ljos/Controls/SearchField.qml
 	Slider Ljos/Controls/Windows/Slider.qml
 	SpinBox Ljos/Controls/Windows/SpinBox.qml
 	SplitButton Ljos/Controls/Windows/SplitButton.qml
@@ -2733,6 +2744,7 @@ module Ljos.Controls.iOS
 	RoundButton Ljos/Controls/iOS/RoundButton.qml
 	ScrollBar Ljos/Controls/iOS/ScrollBar.qml
 	ScrollView Ljos/Controls/iOS/ScrollView.qml
+	SearchField Ljos/Controls/SearchField.qml
 	Slider Ljos/Controls/iOS/Slider.qml
 	SpinBox Ljos/Controls/iOS/SpinBox.qml
 	SplitButton Ljos/Controls/iOS/SplitButton.qml
@@ -3231,6 +3243,7 @@ module Ljos.Controls.macOS
 	RoundButton Ljos/Controls/macOS/RoundButton.qml
 	ScrollBar Ljos/Controls/macOS/ScrollBar.qml
 	ScrollView Ljos/Controls/macOS/ScrollView.qml
+	SearchField Ljos/Controls/SearchField.qml
 	Slider Ljos/Controls/macOS/Slider.qml
 	SpinBox Ljos/Controls/macOS/SpinBox.qml
 	SplitButton Ljos/Controls/macOS/SplitButton.qml
@@ -10192,6 +10205,7 @@ module QtQuick.Controls
 	ScrollBar QtQuick/Controls/Basic/ScrollBar.qml
 	ScrollIndicator QtQuick/Controls/Basic/ScrollIndicator.qml
 	ScrollView QtQuick/Controls/Basic/ScrollView.qml
+	SearchField QtQuick/Controls/Basic/SearchField.qml
 	SelectionRectangle QtQuick/Controls/Basic/SelectionRectangle.qml
 	Slider QtQuick/Controls/Basic/Slider.qml
 	SpinBox QtQuick/Controls/Basic/SpinBox.qml
@@ -10287,6 +10301,7 @@ module QtQuick.Controls.Basic
 	ScrollBar QtQuick/Controls/Basic/ScrollBar.qml
 	ScrollIndicator QtQuick/Controls/Basic/ScrollIndicator.qml
 	ScrollView QtQuick/Controls/Basic/ScrollView.qml
+	SearchField QtQuick/Controls/Basic/SearchField.qml
 	SelectionRectangle QtQuick/Controls/Basic/SelectionRectangle.qml
 	Slider QtQuick/Controls/Basic/Slider.qml
 	SpinBox QtQuick/Controls/Basic/SpinBox.qml
@@ -10387,6 +10402,12 @@ module QtQuick.Controls.Basic
 		prototype QtQuick.Templates.ScrollIndicator named
 	type QtQuick/Controls/Basic/ScrollView.qml ScrollView
 		prototype QtQuick.Templates.ScrollView named
+	type QtQuick/Controls/Basic/SearchField.qml SearchField
+		prototype QtQuick.Templates.SearchField named
+		prop searchWidth QtQml.real named readonly
+		prop clearWidth QtQml.real named readonly
+		signal searchWidthChanged
+		signal clearWidthChanged
 	type QtQuick/Controls/Basic/SelectionRectangle.qml SelectionRectangle
 		prototype QtQuick.Templates.SelectionRectangle named
 	type QtQuick/Controls/Basic/Slider.qml Slider
@@ -14671,6 +14692,7 @@ module QtQuick.Templates
 	ScrollBar QtQuick.Templates.ScrollBar
 	ScrollIndicator QtQuick.Templates.ScrollIndicator
 	ScrollView QtQuick.Templates.ScrollView
+	SearchField QtQuick.Templates.SearchField
 	SelectionRectangle QtQuick.Templates.SelectionRectangle
 	Slider QtQuick.Templates.Slider
 	SpinBox QtQuick.Templates.SpinBox
@@ -15587,6 +15609,37 @@ module QtQuick.Templates
 		prop effectiveScrollBarHeight QtQml.real named readonly
 		signal effectiveScrollBarWidthChanged
 		signal effectiveScrollBarHeightChanged
+	type QtQuick.Templates.SearchField SearchField
+		prototype QtQuick.Templates.Control named
+		prop suggestionModel QtQml.var named
+		prop delegateModel QtQml.var named readonly
+		prop suggestionCount QtQml.int named readonly
+		prop currentIndex QtQml.int named
+		prop highlightedIndex QtQml.int named readonly
+		prop text QtQml.string named
+		prop textRole QtQml.string named
+		prop live QtQml.bool named
+		prop searchIndicator QtQuick.Templates.SpinButton pointer readonly
+		prop clearIndicator QtQuick.Templates.SpinButton pointer readonly
+		prop popup QtQuick.Templates.Popup named pointer
+		prop delegate QtQml.Component named pointer
+		signal suggestionModelChanged
+		signal delegateModelChanged
+		signal suggestionCountChanged
+		signal currentIndexChanged
+		signal highlightedIndexChanged
+		signal textChanged
+		signal textRoleChanged
+		signal liveChanged
+		signal popupChanged
+		signal delegateChanged
+		signal activated index:int
+		signal highlighted index:int
+		signal accepted
+		signal searchTriggered
+		signal textEdited
+		signal searchButtonPressed
+		signal clearButtonPressed
 	type QtQuick.Templates.SelectionRectangle SelectionRectangle
 		prototype QtQuick.Templates.Control named
 		attached QtQuick.Templates.SelectionRectangleAttached

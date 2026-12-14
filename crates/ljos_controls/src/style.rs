@@ -3280,7 +3280,7 @@ Item {
         bad.extend(libraries.values().flat_map(StyleLibrary::undecodable));
         assert!(bad.is_empty(), "{bad:?}");
         let basic = libraries[BASIC].type_names();
-        assert_eq!(basic.len(), 61);
+        assert_eq!(basic.len(), 62);
         for directory in [MATERIAL, FUSION, UNIVERSAL, MACOS] {
             for name in libraries[directory].type_names() {
                 assert!(

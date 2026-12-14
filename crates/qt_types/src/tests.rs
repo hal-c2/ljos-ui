@@ -913,11 +913,12 @@ fn the_own_table_alone_has_the_style_s_files() {
 }
 
 /// Basic as Qt's table describes it where it is there, with a control
-/// Ljós's own Basic has not.
+/// Ljós's own Basic has not: a made-up one, as Ljós's Basic has every
+/// control Qt's has.
 const QT_BASIC: &str = "\
 module QtQuick.Controls.Basic
-\tSearchField QtQuick/Controls/Basic/SearchField.qml
-\ttype QtQuick/Controls/Basic/SearchField.qml SearchField
+\tOnlyInQt QtQuick/Controls/Basic/OnlyInQt.qml
+\ttype QtQuick/Controls/Basic/OnlyInQt.qml OnlyInQt
 ";
 
 /// A style of Ljós's own table imports Basic, as Qt's qmldir of it does,
@@ -938,8 +939,8 @@ fn a_style_has_basic_from_the_table_that_describes_it() {
             class_of(table, table.type_named(style, name, &mut Vec::new()))
         };
         assert_eq!(
-            find(beside, "SearchField"),
-            Some("QtQuick/Controls/Basic/SearchField.qml"),
+            find(beside, "OnlyInQt"),
+            Some("QtQuick/Controls/Basic/OnlyInQt.qml"),
             "{style}"
         );
         assert_eq!(
@@ -952,7 +953,7 @@ fn a_style_has_basic_from_the_table_that_describes_it() {
             Some(format!("QtQuick/Controls/Basic/{undrawn}.qml").as_str()),
             "{style} has Basic's {undrawn} where it draws none of its own"
         );
-        assert!(find(own(), "SearchField").is_none(), "{style}");
+        assert!(find(own(), "OnlyInQt").is_none(), "{style}");
     }
 }
 

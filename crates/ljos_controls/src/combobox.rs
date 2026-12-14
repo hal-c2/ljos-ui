@@ -20,14 +20,12 @@
 //! of that item in the order of the rows.
 
 use std::cell::{Cell, RefCell};
-use std::collections::HashMap;
 use std::rc::Rc;
 
-use ljos_a11y::{NodeData, Role};
+use ljos_a11y::NodeData;
 use ljos_engine::{
-    Atom, ConnectionId, Cx, DelegateHost, DelegateRows, Delegates, Engine, EngineError, ItemModel,
-    LjosObject, LjosType, MetaRef, ModelChange, ObjectId, PropIndex, RemovalOrder, Value,
-    WriteKind, ljos_impl,
+    Atom, ConnectionId, Cx, Engine, EngineError, LjosObject, LjosType, MetaRef, ObjectId,
+    PropIndex, Value, WriteKind, ljos_impl,
 };
 use ljos_quick::flickable::{WheelItem, register_wheel_item};
 use ljos_quick::focus::{
@@ -36,17 +34,17 @@ use ljos_quick::focus::{
 use ljos_quick::keys::{KeyItem, key, register_key_item};
 use ljos_quick::text_input::{input_method_hint, last_edit_typed};
 use ljos_quick::{
-    AccessibleAction, AccessibleItem, DelegateModel, Item, ItemView, KeyEvent, PointerEvent,
-    PointerItem, TextEditor, TextInput, WheelEvent, contains_point, drive_delegate_model, is_item,
-    register_accessible_item, register_pointer_item, set_parent_item, view_index_of,
+    AccessibleAction, AccessibleItem, Item, KeyEvent, PointerEvent, PointerItem, TextEditor,
+    TextInput, WheelEvent, contains_point, is_item, register_accessible_item,
+    register_pointer_item,
 };
 use ljos_render::kurbo;
 
 use crate::button::AbstractButton;
 use crate::control::{Control, focus_policy, hover, is_left, no_key, takes_input};
-use crate::parts::{PartKind, declared_by_style, manage_part};
-use crate::popup::{self, Popup};
-use crate::rows;
+use crate::parts::{PartKind, manage_part};
+use crate::popup::Popup;
+use crate::popup_list::{self as list, ListKind, ListState, int};
 use crate::util::{
     bind_default, check, flag, is_a, is_unset, num, object, on_model_made, set_computed, warn,
 };
@@ -90,20 +88,10 @@ impl Default for ItemDelegate {
 
 // ------------------------------------------------------------- ComboBox
 
-/// What a combo box remembers that QML does not see.
-#[derive(Default)]
+/// What a combo box remembers that QML does not see, besides its rows
+/// ([`ListState`]).
+#[derive(Debug, Default)]
 pub(crate) struct ComboState {
-    /// The rows, read from `model`.
-    model: RefCell<Option<Rc<dyn ItemModel>>>,
-    /// The combo box's own ear on the model.
-    subscription: Cell<u64>,
-    /// The delegates the combo box makes itself, once the popup was
-    /// opened, where its content item is no view.
-    delegates: RefCell<Option<Delegates>>,
-    /// The rows of `delegateModel`: what a view in the popup shows.
-    list_rows: RefCell<Option<Rc<DelegateRows>>>,
-    /// The popup was opened: a combo box that never is has no delegates.
-    opened: Cell<bool>,
     /// The value the combo box last gave `currentValue`: a write of
     /// anything else is the application's.
     own_value: RefCell<Value>,
@@ -111,42 +99,8 @@ pub(crate) struct ComboState {
     held: Cell<bool>,
     /// Space, Return or Enter is down.
     key_held: Cell<bool>,
-    /// The popup the combo box listens to.
-    wired: RefCell<Option<(ObjectId, ConnectionId)>>,
     /// The field the combo box listens to, and what it hears with.
     listening: RefCell<Option<(ObjectId, Vec<ConnectionId>)>>,
-}
-
-impl Drop for ComboState {
-    fn drop(&mut self) {
-        // The model may outlive the combo box, and would go on telling it.
-        if let Some(model) = self.model.get_mut().take() {
-            model.unsubscribe(self.subscription.get());
-        }
-    }
-}
-
-impl std::fmt::Debug for ComboState {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("ComboState")
-            .field("rows", &self.rows())
-            .field("held", &self.held.get())
-            .finish()
-    }
-}
-
-impl ComboState {
-    fn model(&self) -> Option<Rc<dyn ItemModel>> {
-        self.model.borrow().clone()
-    }
-
-    fn rows(&self) -> usize {
-        self.model.borrow().as_ref().map_or(0, |m| m.row_count())
-    }
-
-    fn delegates(&self) -> Option<Delegates> {
-        self.delegates.borrow().clone()
-    }
 }
 
 fn combo_enums() -> Vec<(&'static str, Vec<(&'static str, i64)>)> {
@@ -234,6 +188,8 @@ pub struct ComboBox {
     pub implicit_content_width_policy: i32,
     #[ljos(skip)]
     pub(crate) state: Rc<ComboState>,
+    #[ljos(skip)]
+    pub(crate) list: Rc<ListState>,
 }
 
 impl Default for ComboBox {
@@ -276,6 +232,7 @@ impl Default for ComboBox {
             implicit_indicator_height: 0.0,
             implicit_content_width_policy: 0,
             state: Rc::default(),
+            list: Rc::default(),
         }
     }
 }
@@ -368,23 +325,36 @@ fn state_of(engine: &Engine, combo: ObjectId) -> Option<Rc<ComboState>> {
     engine.with::<ComboBox, _>(combo, |c| c.state.clone()).ok()
 }
 
-/// A binding that asks about a row is run again when the rows or the
-/// roles change: a delegate's `text: control.textAt(index)` follows a row
-/// that is renamed.
-fn depend_on_rows(engine: &Engine, combo: ObjectId) {
-    for p in [
-        ComboBox::DELEGATE_MODEL.index,
-        ComboBox::TEXT_ROLE.index,
-        ComboBox::VALUE_ROLE.index,
-    ] {
-        let _ = engine.read(combo, p);
-    }
+fn list_state(engine: &Engine, combo: ObjectId) -> Option<Rc<ListState>> {
+    engine.with::<ComboBox, _>(combo, |c| c.list.clone()).ok()
 }
 
-/// Runs what depends on the rows again ([`depend_on_rows`]).
-fn rows_changed(engine: &Engine, combo: ObjectId) {
-    let r = engine.notify(combo, ComboBox::DELEGATE_MODEL.index);
-    check(engine, "delegateModel", r);
+/// Where a combo box keeps its rows and its popup.
+static LIST: ListKind = ListKind {
+    name: "ComboBox",
+    model: ComboBox::MODEL.index,
+    delegate_model: ComboBox::DELEGATE_MODEL.index,
+    delegate: ComboBox::DELEGATE.index,
+    popup: ComboBox::POPUP.index,
+    count: ComboBox::COUNT.index,
+    text_role: ComboBox::TEXT_ROLE,
+    other_roles: &[ComboBox::VALUE_ROLE.index],
+    current_index: ComboBox::CURRENT_INDEX.index,
+    highlighted_index: ComboBox::HIGHLIGHTED_INDEX.index,
+    state: list_state,
+    pick,
+    rows_changed: model_changed,
+    switched: popup_switched,
+    shown_at: ComboBox::CURRENT_INDEX.index,
+    hover_highlights: true,
+};
+
+fn rows(engine: &Engine, combo: ObjectId) -> usize {
+    list::rows_of(&LIST, engine, combo)
+}
+
+fn depend_on_rows(engine: &Engine, combo: ObjectId) {
+    list::depend_on_rows(&LIST, engine, combo);
 }
 
 fn row_arg(index: &Value) -> Option<usize> {
@@ -392,77 +362,32 @@ fn row_arg(index: &Value) -> Option<usize> {
     (n >= 0.0 && n.is_finite()).then_some(n as usize)
 }
 
-fn int(engine: &Engine, obj: ObjectId, p: PropIndex) -> i32 {
-    engine.untrack(|| num(engine, obj, p)) as i32
-}
-
-fn popup_of(engine: &Engine, combo: ObjectId) -> Option<ObjectId> {
-    engine
-        .untrack(|| object(engine, combo, ComboBox::POPUP.index))
-        .filter(|p| is_a::<Popup>(engine, *p))
-}
-
 fn is_open(engine: &Engine, combo: ObjectId) -> bool {
-    popup_of(engine, combo)
-        .is_some_and(|p| engine.untrack(|| flag(engine, p, Popup::VISIBLE.index)))
+    list::is_open(&LIST, engine, combo)
 }
 
-/// Writes a property the application may have bound, as the type's own
-/// code does: the binding stays.
 fn put(engine: &Engine, combo: ObjectId, prop: PropIndex, v: Value) {
-    check(
-        engine,
-        "ComboBox",
-        crate::util::set_derived(engine, combo, prop, v),
-    );
+    list::put(&LIST, engine, combo, prop, v);
 }
 
-fn emit(engine: &Engine, combo: ObjectId, signal: &str, index: i32) {
-    if engine.is_alive(combo) {
-        let r = engine.emit_by_name(combo, signal, &[Value::Int(index)]);
-        check(engine, signal, r);
-    }
-}
-
-// ------------------------------------------------------------- the rows
-
-/// One role of a row. A row of a list of JS objects has its roles in the
-/// object.
-fn role_of(engine: &Engine, model: &dyn ItemModel, row: usize, role: &str) -> Value {
-    match model.data(engine, row, role) {
-        Value::Undefined => match model.model_data(engine, row) {
-            Some(data @ Value::Js(_)) => engine.js_member(&data, role).unwrap_or_default(),
-            _ => Value::Undefined,
-        },
-        v => v,
-    }
-}
-
-/// The text of a row: its text role, or the row itself where a row is
-/// one value. A row that has neither reads as no text.
 fn text_of(engine: &Engine, combo: ObjectId, row: usize) -> Atom {
-    let Some(model) = state_of(engine, combo).and_then(|s| s.model()) else {
-        return Atom::EMPTY;
-    };
-    if row >= model.row_count() {
-        return Atom::EMPTY;
-    }
-    let role = engine.untrack(|| engine.get(combo, ComboBox::TEXT_ROLE).unwrap_or_default());
-    let v = if role.is_empty() {
-        model.model_data(engine, row).unwrap_or_default()
-    } else {
-        role_of(engine, &*model, row, role.as_str())
-    };
-    match v {
-        Value::Undefined | Value::Null | Value::Object(_) | Value::Js(_) | Value::List(_) => {
-            Atom::EMPTY
-        }
-        v => engine.to_js_string(&v),
-    }
+    list::text_of(&LIST, engine, combo, row)
+}
+
+fn open_popup(engine: &Engine, combo: ObjectId) {
+    list::open_popup(&LIST, engine, combo);
+}
+
+fn close_popup(engine: &Engine, combo: ObjectId) {
+    list::close_popup(&LIST, engine, combo);
+}
+
+fn highlight(engine: &Engine, combo: ObjectId, index: i32, by_user: bool) {
+    list::highlight(&LIST, engine, combo, index, by_user);
 }
 
 fn value_of(engine: &Engine, combo: ObjectId, row: usize) -> Value {
-    let Some(model) = state_of(engine, combo).and_then(|s| s.model()) else {
+    let Some(model) = list_state(engine, combo).and_then(|s| s.model()) else {
         return Value::Undefined;
     };
     if row >= model.row_count() {
@@ -472,7 +397,7 @@ fn value_of(engine: &Engine, combo: ObjectId, row: usize) -> Value {
     if role.is_empty() {
         model.model_data(engine, row).unwrap_or_default()
     } else {
-        role_of(engine, &*model, row, role.as_str())
+        list::role_of(engine, &*model, row, role.as_str())
     }
 }
 
@@ -504,7 +429,7 @@ fn index_of_value(engine: &Engine, combo: ObjectId, value: &Value) -> i32 {
     if matches!(value, Value::Undefined | Value::Null) {
         return -1;
     }
-    let rows = state_of(engine, combo).map_or(0, |s| s.rows());
+    let rows = rows(engine, combo);
     (0..rows)
         .find(|row| same_value(&value_of(engine, combo, *row), value))
         .map_or(-1, |row| row as i32)
@@ -536,7 +461,7 @@ fn find(engine: &Engine, combo: ObjectId, wanted: &str, flags: i32) -> i32 {
     let cased = |s: &str| if fold { s.to_lowercase() } else { s.to_owned() };
     let wanted = cased(wanted);
     let pattern: Vec<char> = wanted.chars().collect();
-    let rows = state_of(engine, combo).map_or(0, |s| s.rows());
+    let rows = rows(engine, combo);
     (0..rows)
         .find(|row| {
             let text = cased(text_of(engine, combo, *row).as_str());
@@ -560,7 +485,9 @@ fn refresh(engine: &Engine, combo: ObjectId) {
     };
     let current = int(engine, combo, ComboBox::CURRENT_INDEX.index);
     let (text, value) = match usize::try_from(current) {
-        Ok(row) if row < st.rows() => (text_of(engine, combo, row), value_of(engine, combo, row)),
+        Ok(row) if row < rows(engine, combo) => {
+            (text_of(engine, combo, row), value_of(engine, combo, row))
+        }
         _ => (Atom::EMPTY, Value::Undefined),
     };
     let r = set_computed(
@@ -572,15 +499,6 @@ fn refresh(engine: &Engine, combo: ObjectId) {
     check(engine, "currentText", r);
     *st.own_value.borrow_mut() = value.clone();
     put(engine, combo, ComboBox::CURRENT_VALUE.index, value);
-}
-
-fn set_count(engine: &Engine, combo: ObjectId, st: &ComboState) {
-    let n = Value::Int(st.rows() as i32);
-    check(
-        engine,
-        "count",
-        set_computed(engine, combo, ComboBox::COUNT.index, n),
-    );
 }
 
 fn set_current(engine: &Engine, combo: ObjectId, index: i32) {
@@ -598,24 +516,11 @@ fn set_current(engine: &Engine, combo: ObjectId, index: i32) {
 /// Takes the rows of `model`. With `restart` the first row becomes
 /// current, as Qt does for a model given after the combo box was made.
 fn adopt_model(engine: &Engine, combo: ObjectId, restart: bool) {
-    let Some(st) = state_of(engine, combo) else {
-        return;
-    };
-    let value = engine.untrack(|| engine.read(combo, ComboBox::MODEL.index));
-    let model = engine.untrack(|| engine.model_from_value(&value, Some(combo)));
-    let id = model.subscribe(Rc::new(move |e: &Engine, change: &ModelChange| {
-        model_changed(e, combo, change);
-    }));
-    let old = st.model.replace(Some(model));
-    if let Some(old) = old {
-        old.unsubscribe(st.subscription.get());
-    }
-    st.subscription.set(id);
-    set_count(engine, combo, &st);
+    list::adopt_model(&LIST, engine, combo);
     // A bound index that the same change ran again is evaluated after the
     // reset on Qt, so it keeps the row it names.
     if restart && !engine.ran_this_change(combo, ComboBox::CURRENT_INDEX.index) {
-        let first = if st.rows() > 0 { 0 } else { -1 };
+        let first = if rows(engine, combo) > 0 { 0 } else { -1 };
         put(
             engine,
             combo,
@@ -624,368 +529,16 @@ fn adopt_model(engine: &Engine, combo: ObjectId, restart: bool) {
         );
     }
     refresh(engine, combo);
-    rows_changed(engine, combo);
-    resource(engine, combo, &st);
+    list::model_adopted(&LIST, engine, combo);
 }
 
 /// The model's rows changed. The index stays where it is, whatever row
 /// it then names, except that an emptied model has no current row.
-fn model_changed(engine: &Engine, combo: ObjectId, _change: &ModelChange) {
-    if !engine.is_alive(combo) {
-        return;
-    }
-    let Some(st) = state_of(engine, combo) else {
-        return;
-    };
-    set_count(engine, combo, &st);
-    if st.rows() == 0 {
+fn model_changed(engine: &Engine, combo: ObjectId) {
+    if rows(engine, combo) == 0 {
         put(engine, combo, ComboBox::CURRENT_INDEX.index, Value::Int(-1));
     }
     refresh(engine, combo);
-    rows_changed(engine, combo);
-}
-
-// -------------------------------------------------------- the delegates
-
-/// The content item of the popup.
-fn content_of(engine: &Engine, combo: ObjectId) -> Option<ObjectId> {
-    let popup = popup_of(engine, combo)?;
-    engine
-        .untrack(|| object(engine, popup, Popup::CONTENT_ITEM.index))
-        .filter(|c| is_item(engine, *c))
-}
-
-/// The popup's content item, when it is a view: it makes the delegates
-/// of the rows it shows, and puts each where its row is.
-fn list_of(engine: &Engine, combo: ObjectId) -> Option<ObjectId> {
-    content_of(engine, combo).filter(|c| is_a::<ItemView>(engine, *c))
-}
-
-/// Where the delegates the combo box makes itself go: what the popup's
-/// content item scrolls, or that item itself.
-fn rows_home(engine: &Engine, combo: ObjectId) -> Option<ObjectId> {
-    content_of(engine, combo).map(|c| rows::home(engine, c))
-}
-
-/// Puts `items` at the end of `parent`'s lists of children, in their
-/// order: a positioner lays its children out in the order of the list.
-fn order(engine: &Engine, parent: ObjectId, items: &[ObjectId]) -> Result<(), EngineError> {
-    for p in [Item::CHILDREN.index, Item::DATA.index] {
-        let Value::List(old) = engine.untrack(|| engine.read(parent, p)) else {
-            continue;
-        };
-        let mine = |v: &Value| v.as_object().is_some_and(|o| items.contains(&o));
-        let mut new: Vec<Value> = old.iter().filter(|v| !mine(v)).cloned().collect();
-        new.extend(
-            items
-                .iter()
-                .filter(|i| old.iter().any(|v| v.as_object() == Some(**i)))
-                .map(|i| Value::Object(*i)),
-        );
-        if new.as_slice() != old.as_slice() {
-            engine.write_internal(parent, p, Value::list(new), WriteKind::Initial)?;
-        }
-    }
-    Ok(())
-}
-
-struct Host(ObjectId);
-
-impl Host {
-    /// The delegates that exist, with `object` where row `index` puts it.
-    fn with(&self, engine: &Engine, object: ObjectId, before: Option<ObjectId>) -> Vec<ObjectId> {
-        let mut all = state_of(engine, self.0)
-            .and_then(|s| s.delegates())
-            .map(|d| d.objects())
-            .unwrap_or_default();
-        all.retain(|o| *o != object);
-        let at = before
-            .and_then(|b| all.iter().position(|o| *o == b))
-            .unwrap_or(all.len());
-        all.insert(at, object);
-        all
-    }
-}
-
-impl DelegateHost for Host {
-    fn allocated(&self, e: &Engine, _: usize, object: ObjectId, before: Option<ObjectId>) {
-        let combo = self.0;
-        if !is_item(e, object) {
-            warn(e, "ComboBox: Delegate must be of Item type");
-            return;
-        }
-        own_row(e, combo, object);
-        let Some(content) = rows_home(e, combo) else {
-            return;
-        };
-        // Before the delegate's bindings run, so that `parent` reads
-        // right in them.
-        let placed = e.batch(|| {
-            set_parent_item(e, object, Some(content))?;
-            order(e, content, &self.with(e, object, before))
-        });
-        check(e, "delegate", placed);
-    }
-
-    fn added(&self, e: &Engine, _: usize, object: ObjectId) {
-        listen_to_row(e, self.0, object);
-    }
-
-    fn removed(&self, e: &Engine, _: usize, object: ObjectId) {
-        disown_row(e, object);
-        // Out of the popup now; the object itself goes at the next frame.
-        if is_item(e, object) {
-            let _ = set_parent_item(e, object, None);
-        }
-    }
-
-    fn moved(&self, e: &Engine) {
-        let combo = self.0;
-        let (Some(content), Some(delegates)) = (
-            rows_home(e, combo),
-            state_of(e, combo).and_then(|s| s.delegates()),
-        ) else {
-            return;
-        };
-        check(e, "delegate", order(e, content, &delegates.objects()));
-    }
-
-    fn count_changed(&self, _: &Engine, _: usize) {}
-}
-
-/// The combo box each delegate is a row of, so that a row can say where
-/// it is without the combo box describing it.
-#[derive(Default)]
-struct RowOwners {
-    of: RefCell<HashMap<ObjectId, ObjectId>>,
-}
-
-/// `object` is the delegate of a row of `combo`, whoever made it. False
-/// if that was known.
-fn own_row(e: &Engine, combo: ObjectId, object: ObjectId) -> bool {
-    e.extension::<RowOwners>()
-        .of
-        .borrow_mut()
-        .insert(object, combo)
-        .is_none()
-}
-
-fn disown_row(e: &Engine, object: ObjectId) {
-    e.extension::<RowOwners>().of.borrow_mut().remove(&object);
-}
-
-/// A click on a delegate picks its row, and the pointer over it
-/// highlights the row.
-fn listen_to_row(e: &Engine, combo: ObjectId, object: ObjectId) {
-    if is_a::<AbstractButton>(e, object) {
-        let r = e.connect_by_name(object, "clicked", move |e, _| {
-            if let Some(row) = row_of(e, combo, object) {
-                pick(e, combo, row);
-            }
-        });
-        check(e, "delegate", r.map(|_| ()));
-    }
-    if is_a::<Control>(e, object) {
-        let r = e.connect_by_name(object, "hoveredChanged", move |e, _| {
-            let over = e.untrack(|| flag(e, object, Control::HOVERED.index));
-            if over
-                && is_open(e, combo)
-                && let Some(row) = row_of(e, combo, object)
-            {
-                highlight(e, combo, row, true);
-            }
-        });
-        check(e, "delegate", r.map(|_| ()));
-    }
-}
-
-/// Where a row is among the rows of its combo box.
-pub(crate) struct RowPlace {
-    /// From 1.
-    pub place: usize,
-    pub of: usize,
-    /// The row is the combo box's current one.
-    pub picked: bool,
-}
-
-/// What `delegate` tells an assistive technology of its place, when it is
-/// a row of a combo box. Read inside an effect, it follows the rows and
-/// the current index.
-pub(crate) fn place_of_row(engine: &Engine, delegate: ObjectId) -> Option<RowPlace> {
-    let owners = engine.extension::<RowOwners>();
-    let combo = owners.of.borrow().get(&delegate).copied()?;
-    if !engine.is_alive(combo) {
-        return None;
-    }
-    depend_on_rows(engine, combo);
-    let of = engine.read(combo, ComboBox::COUNT.index).to_number() as usize;
-    let current = engine
-        .read(combo, ComboBox::CURRENT_INDEX.index)
-        .to_number() as i32;
-    let row = row_of(engine, combo, delegate)?;
-    Some(RowPlace {
-        place: row as usize + 1,
-        of,
-        picked: row == current,
-    })
-}
-
-fn row_of(engine: &Engine, combo: ObjectId, delegate: ObjectId) -> Option<i32> {
-    if let Some(view) = list_of(engine, combo) {
-        return view_index_of(engine, view, delegate).map(|at| at as i32);
-    }
-    let delegates = state_of(engine, combo)?.delegates()?;
-    let at = delegates.objects().iter().position(|o| *o == delegate)?;
-    Some(at as i32)
-}
-
-/// Makes the delegates when the popup is first opened: a combo box that
-/// is never opened has none.
-fn ensure_delegates(engine: &Engine, combo: ObjectId) {
-    let Some(st) = state_of(engine, combo) else {
-        return;
-    };
-    if st.delegates.borrow().is_some() {
-        return;
-    }
-    st.opened.set(true);
-    let delegates = Delegates::new(combo, Rc::new(Host(combo)), RemovalOrder::FirstToLast);
-    *st.delegates.borrow_mut() = Some(delegates);
-    if let Some(p) = popup_of(engine, combo) {
-        // The popup is a list of rows, not a dialog.
-        check(engine, "popup", popup::set_role(engine, p, Role::List));
-    }
-    resource(engine, combo, &st);
-}
-
-/// Makes the delegates again, of the delegate and the rows there are now:
-/// a view in the popup does, of what `delegateModel` is given here, and
-/// without one the combo box does.
-fn resource(engine: &Engine, combo: ObjectId, st: &ComboState) {
-    let component = engine.untrack(|| object(engine, combo, ComboBox::DELEGATE.index));
-    let rows = st.list_rows.borrow().clone();
-    if let Some(rows) = rows {
-        let model = st.model();
-        let same = match (rows.model(), &model) {
-            (Some(a), Some(b)) => std::ptr::addr_eq(Rc::as_ptr(&a), Rc::as_ptr(b)),
-            (None, None) => true,
-            _ => false,
-        };
-        // The model counts its rows from the start, and has their
-        // delegate once the popup was opened: a combo box that never is
-        // makes none.
-        let shown = component.filter(|_| st.opened.get());
-        engine.untrack(|| {
-            rows.set_component(engine, shown);
-            if !same {
-                rows.set_model(engine, model);
-            }
-            describe_delegate_model(engine, combo, component);
-        });
-    }
-    let Some(delegates) = st.delegates() else {
-        return;
-    };
-    let in_view = list_of(engine, combo).is_some();
-    let model = st
-        .model()
-        .filter(|_| !in_view && content_of(engine, combo).is_some());
-    engine.untrack(|| delegates.set_source(engine, model, component));
-}
-
-/// What QML reads of `delegateModel`: the combo box's own model and
-/// delegate.
-fn describe_delegate_model(engine: &Engine, combo: ObjectId, component: Option<ObjectId>) {
-    let Some(dm) = object(engine, combo, ComboBox::DELEGATE_MODEL.index) else {
-        return;
-    };
-    let model = engine.read(combo, ComboBox::MODEL.index);
-    let delegate = component.map_or(Value::Null, Value::Object);
-    for (prop, now) in [
-        (DelegateModel::MODEL.index, model),
-        (DelegateModel::DELEGATE.index, delegate),
-    ] {
-        if !engine.read(dm, prop).change_equals(&now) {
-            check(engine, "delegateModel", set_computed(engine, dm, prop, now));
-        }
-    }
-}
-
-/// Makes the `DelegateModel` that `delegateModel` reads. The combo box
-/// says what its rows and its delegate are; the model tells it of every
-/// delegate a view makes.
-fn make_delegate_model(
-    engine: &Engine,
-    combo: ObjectId,
-    st: &ComboState,
-) -> Result<(), EngineError> {
-    let model = engine.create_native_incomplete(DelegateModel::default(), Some(combo))?;
-    let rows = drive_delegate_model(engine, model);
-    engine.complete(model)?;
-    if let Some(rows) = &rows {
-        // Before the delegate's bindings run, so that a row knows whose
-        // it is when it is first asked.
-        rows.on_allocated(Some(Rc::new(move |e: &Engine, _, object| {
-            if e.is_alive(combo) {
-                own_row(e, combo, object);
-            }
-        })));
-        // A delegate a view uses again for another row is listened to
-        // already.
-        let heard: Rc<RefCell<Vec<ObjectId>>> = Rc::default();
-        let gone = heard.clone();
-        rows.on_delegates(
-            Some(Rc::new(move |e: &Engine, _, object| {
-                if e.is_alive(combo) && !heard.borrow().contains(&object) {
-                    heard.borrow_mut().push(object);
-                    listen_to_row(e, combo, object);
-                }
-            })),
-            Some(Rc::new(move |e: &Engine, object| {
-                gone.borrow_mut().retain(|o| *o != object);
-                disown_row(e, object);
-            })),
-        );
-    }
-    *st.list_rows.borrow_mut() = rows;
-    set_computed(
-        engine,
-        combo,
-        ComboBox::DELEGATE_MODEL.index,
-        Value::Object(model),
-    )
-}
-
-// ------------------------------------------------------------ the popup
-
-fn open_popup(engine: &Engine, combo: ObjectId) {
-    if let Some(p) = popup_of(engine, combo) {
-        check(engine, "popup", popup::open(engine, p));
-    }
-}
-
-fn close_popup(engine: &Engine, combo: ObjectId) {
-    if let Some(p) = popup_of(engine, combo) {
-        check(engine, "popup", popup::close(engine, p));
-    }
-}
-
-/// Moves the highlight of the open popup. `by_user` says the user moved
-/// it, which the application is told; that the popup opened on the
-/// current row is not said (checked on qml6).
-fn highlight(engine: &Engine, combo: ObjectId, index: i32, by_user: bool) {
-    let p = ComboBox::HIGHLIGHTED_INDEX.index;
-    if int(engine, combo, p) == index {
-        return;
-    }
-    check(
-        engine,
-        "highlightedIndex",
-        set_computed(engine, combo, p, Value::Int(index)),
-    );
-    if by_user {
-        emit(engine, combo, "highlighted", index);
-    }
 }
 
 /// The user chose a row of the open popup.
@@ -993,7 +546,7 @@ fn pick(engine: &Engine, combo: ObjectId, index: i32) {
     if int(engine, combo, ComboBox::CURRENT_INDEX.index) != index {
         set_current(engine, combo, index);
     }
-    emit(engine, combo, "activated", index);
+    list::emit(engine, combo, "activated", index);
     if engine.is_alive(combo) {
         close_popup(engine, combo);
     }
@@ -1013,7 +566,7 @@ enum Step {
 /// current row of a closed one, which the user is then said to have
 /// activated. True if there was a row to move to.
 fn step(engine: &Engine, combo: ObjectId, step: Step) -> bool {
-    let rows = state_of(engine, combo).map_or(0, |s| s.rows()) as i32;
+    let rows = rows(engine, combo) as i32;
     let open = is_open(engine, combo);
     let from = if open {
         int(engine, combo, ComboBox::HIGHLIGHTED_INDEX.index)
@@ -1048,7 +601,7 @@ fn step(engine: &Engine, combo: ObjectId, step: Step) -> bool {
         highlight(engine, combo, to, true);
     } else {
         set_current(engine, combo, to);
-        emit(engine, combo, "activated", to);
+        list::emit(engine, combo, "activated", to);
     }
     true
 }
@@ -1056,76 +609,12 @@ fn step(engine: &Engine, combo: ObjectId, step: Step) -> bool {
 /// The popup opened or closed: it opens with the current row highlighted
 /// and closes with none.
 fn popup_switched(engine: &Engine, combo: ObjectId, open: bool) {
-    if open {
-        ensure_delegates(engine, combo);
-        let current = int(engine, combo, ComboBox::CURRENT_INDEX.index);
-        highlight(engine, combo, current, false);
+    let row = if open {
+        int(engine, combo, ComboBox::CURRENT_INDEX.index)
     } else {
-        highlight(engine, combo, -1, false);
-    }
-}
-
-/// `ListView.Beginning`, for `positionViewAtIndex`.
-const AT_BEGINNING: i32 = 0;
-
-/// The popup is on the screen: its rows start at the current one, as
-/// far as they go (read off qml6), whatever was in view when it was last
-/// open.
-fn popup_shown(engine: &Engine, combo: ObjectId) {
-    if !engine.is_alive(combo) {
-        return;
-    }
-    engine.untrack(|| {
-        ensure_delegates(engine, combo);
-        let Some(view) = list_of(engine, combo) else {
-            return;
-        };
-        let current = int(engine, combo, ComboBox::CURRENT_INDEX.index);
-        let placed = if current >= 0 {
-            let args = [Value::Int(current), Value::Int(AT_BEGINNING)];
-            engine.invoke_by_name(view, "positionViewAtIndex", &args)
-        } else {
-            engine.invoke_by_name(view, "positionViewAtBeginning", &[])
-        };
-        check(engine, "popup", placed.map(|_| ()));
-    });
-}
-
-/// Listens to the popup the combo box has now.
-fn wire_popup(engine: &Engine, combo: ObjectId, st: &ComboState) {
-    let popup = popup_of(engine, combo);
-    if st.wired.borrow().map(|(p, _)| p) == popup {
-        return;
-    }
-    if let Some((old, conn)) = st.wired.take() {
-        engine.disconnect(conn);
-        if engine.is_alive(old) {
-            popup::when_shown(engine, old, None);
-            popup::set_flips(engine, old, popup::Flips::NONE);
-        }
-    }
-    let Some(popup) = popup else {
-        return;
+        -1
     };
-    popup::set_flips(engine, popup, popup::Flips::VERTICAL);
-    popup::when_shown(
-        engine,
-        popup,
-        Some(Rc::new(move |e: &Engine| popup_shown(e, combo))),
-    );
-    // Before the popup is shown: it is placed with its rows in it.
-    let conn = engine.connect_by_name(popup, "aboutToShow", move |e, _| {
-        if e.is_alive(combo) {
-            ensure_delegates(e, combo);
-        }
-    });
-    match conn {
-        Ok(c) => *st.wired.borrow_mut() = Some((popup, c)),
-        Err(err) => check(engine, "popup", Err(err)),
-    }
-    // The delegates live in the content item of the popup they were made
-    // for.
-    resource(engine, combo, st);
+    highlight(engine, combo, row, false);
 }
 
 // ------------------------------------------------------------ the field
@@ -1153,7 +642,7 @@ fn text_in(engine: &Engine, field: ObjectId) -> String {
 /// letters; with `starts`, the first that starts with it.
 fn row_like(engine: &Engine, combo: ObjectId, wanted: &str, starts: bool) -> Option<usize> {
     let wanted = wanted.to_lowercase();
-    let rows = state_of(engine, combo).map_or(0, |s| s.rows());
+    let rows = rows(engine, combo);
     (0..rows).find(|row| {
         let text = text_of(engine, combo, *row).as_str().to_lowercase();
         if starts {
@@ -1343,9 +832,9 @@ fn focus_self(engine: &Engine, combo: ObjectId, reason: FocusReason) {
 // ----------------------------------------------------------------- init
 
 fn init_combo(engine: &Engine, combo: ObjectId) -> Result<(), EngineError> {
-    let Some(st) = state_of(engine, combo) else {
+    if state_of(engine, combo).is_none() {
         return Ok(());
-    };
+    }
     for (prop, size) in [
         (ComboBox::IMPLICIT_INDICATOR_WIDTH, Item::IMPLICIT_WIDTH),
         (ComboBox::IMPLICIT_INDICATOR_HEIGHT, Item::IMPLICIT_HEIGHT),
@@ -1359,18 +848,7 @@ fn init_combo(engine: &Engine, combo: ObjectId) -> Result<(), EngineError> {
     }
     manage_part(engine, combo, ComboBox::INDICATOR.index, PartKind::Free)?;
 
-    // The popup the style declared, when the application gave its own:
-    // it was made, since a style file is instantiated whole, and nothing
-    // can reach it.
-    let current = popup_of(engine, combo);
-    for child in engine.untrack(|| engine.children(combo)) {
-        if is_a::<Popup>(engine, child)
-            && Some(child) != current
-            && declared_by_style(engine, child)
-        {
-            engine.destroy(child);
-        }
-    }
+    list::drop_unused_popups(&LIST, engine, combo);
 
     bind_default(engine, combo, ComboBox::DOWN.index, move |e| {
         let open = object(e, combo, ComboBox::POPUP.index)
@@ -1384,7 +862,7 @@ fn init_combo(engine: &Engine, combo: ObjectId) -> Result<(), EngineError> {
         })?;
     }
 
-    make_delegate_model(engine, combo, &st)?;
+    list::make_delegate_model(&LIST, engine, combo)?;
 
     // A declared `currentIndex` is kept, whatever the model has.
     let restart = is_unset(engine, combo, ComboBox::CURRENT_INDEX.index);
@@ -1412,11 +890,6 @@ fn init_combo(engine: &Engine, combo: ObjectId) -> Result<(), EngineError> {
         // The application asks for the row that has the value.
         let row = index_of_value(e, combo, v);
         set_current(e, combo, row);
-    })?;
-    engine.watch(combo, ComboBox::DELEGATE.index, move |e, _| {
-        if let Some(st) = state_of(e, combo) {
-            resource(e, combo, &st);
-        }
     })?;
 
     // The field: what it is typing, whether its text is acceptable, and
@@ -1447,18 +920,7 @@ fn init_combo(engine: &Engine, combo: ObjectId) -> Result<(), EngineError> {
     })?;
 
     // The popup: which one it is, and whether it is open.
-    let state = st.clone();
-    engine.effect_in(combo, move |e| {
-        let popup = object(e, combo, ComboBox::POPUP.index).filter(|p| is_a::<Popup>(e, *p));
-        let open = popup.is_some_and(|p| flag(e, p, Popup::VISIBLE.index));
-        // Tracked: the delegates move when the popup gets another
-        // content item.
-        let _ = popup.map(|p| object(e, p, Popup::CONTENT_ITEM.index));
-        e.untrack(|| {
-            wire_popup(e, combo, &state);
-            popup_switched(e, combo, open);
-        });
-    })?;
+    list::follow_popup(&LIST, engine, combo)?;
 
     // The popup does not outlive the combo box's being usable, nor its
     // having the keyboard.
@@ -1569,9 +1031,7 @@ fn key_press(engine: &Engine, combo: ObjectId, ev: &KeyEvent) -> bool {
         }
         // The popup does not have the keyboard, so its own Escape never
         // comes: the combo box hands it the key.
-        key::ESCAPE => popup_of(engine, combo)
-            .filter(|_| is_open(engine, combo))
-            .is_some_and(|p| popup::escape(engine, p)),
+        key::ESCAPE => list::escape(&LIST, engine, combo),
         key::DOWN => {
             step(engine, combo, Step::Next);
             true
@@ -1675,10 +1135,7 @@ fn describe(engine: &Engine, combo: ObjectId, node: &mut NodeData) {
     if node.expanded.is_some() {
         return;
     }
-    let open = object(engine, combo, ComboBox::POPUP.index)
-        .filter(|p| is_a::<Popup>(engine, *p))
-        .is_some_and(|p| flag(engine, p, Popup::VISIBLE.index));
-    node.expanded = Some(open);
+    node.expanded = Some(list::is_open_tracked(&LIST, engine, combo));
 }
 
 fn act(engine: &Engine, combo: ObjectId, action: AccessibleAction) -> bool {
