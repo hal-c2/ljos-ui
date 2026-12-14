@@ -19,7 +19,7 @@
 use std::sync::Arc;
 
 use ljos::item::kurbo::{self, Affine, Join, Rect, Shape as _, StrokeOpts};
-use ljos::item::{Brush, BrushGradient, FillRule, GradientStop, Rgba, ShapeStyle};
+use ljos::item::{BlendMode, Brush, BrushGradient, FillRule, GradientStop, Rgba, ShapeStyle};
 
 use crate::cut::{Cutter, Outline, Shown, Through, nested};
 use crate::model::{Mask, MaskMode, MatteMode};
@@ -370,24 +370,19 @@ pub(crate) fn matted(ops: Vec<Op>, matte: &[Op], mode: MatteMode, out: &mut Vec<
     // What the matte lets through where it is `inside`, the shape `ramp`
     // painting `instead`.
     let value = |inside: &[bool], ramp: Option<(usize, Rgba)>| {
-        // The matte's own pixel there: its shapes laid over each other.
-        let [mut r, mut g, mut b, mut a] = [0.0f64; 4];
-        for (k, _) in inside
-            .iter()
-            .enumerate()
-            .take(matte.len())
-            .filter(|(_, i)| **i)
-        {
-            let c = match ramp {
-                Some((at, instead)) if at == k => instead,
-                _ => flat[k],
-            };
-            let keep = 1.0 - f64::from(c.a);
-            r = f64::from(c.r) + r * keep;
-            g = f64::from(c.g) + g * keep;
-            b = f64::from(c.b) + b * keep;
-            a = f64::from(c.a) + a * keep;
-        }
+        // The matte's own pixel there: its shapes laid over each other,
+        // each blend group mixed in by its mode.
+        let colour = |k: usize| match ramp {
+            Some((at, instead)) if at == k => instead,
+            _ => flat[k],
+        };
+        let c = laid(matte, 0, inside, 0, &colour);
+        let (r, g, b, a) = (
+            f64::from(c.r),
+            f64::from(c.g),
+            f64::from(c.b),
+            f64::from(c.a),
+        );
         // Luma counts light as Rec. 709 does, on the premultiplied colour,
         // so a transparent matte lets nothing through either way.
         let v = if luma {
@@ -421,6 +416,39 @@ pub(crate) fn matted(ops: Vec<Op>, matte: &[Op], mode: MatteMode, out: &mut Vec<
         }
     };
     cut_ops(&ops, &Cutter::new(&outlines), &mut through, &ramps, out);
+}
+
+/// The matte's ops laid over each other where `inside` says each covers
+/// the pixel, nested as `render::paint_ops` nests blend groups: a group's
+/// ops are laid over nothing, and what they make is mixed with what lies
+/// beneath by the group's mode. `ops` start at index `at` of the matte,
+/// whose op `k` paints `colour(k)` there.
+fn laid(
+    ops: &[Op],
+    at: usize,
+    inside: &[bool],
+    depth: usize,
+    colour: &dyn Fn(usize) -> Rgba,
+) -> Rgba {
+    let mut c = Rgba::TRANSPARENT;
+    let mut i = 0;
+    while let Some(op) = ops.get(i) {
+        let Some(group) = op.groups.get(depth) else {
+            if inside[at + i] {
+                c = BlendMode::Normal.composite(c, colour(at + i));
+            }
+            i += 1;
+            continue;
+        };
+        let n = ops[i..]
+            .iter()
+            .take_while(|o| o.groups.get(depth) == Some(group))
+            .count();
+        let layer = laid(&ops[i..i + n], at + i, inside, depth + 1, colour);
+        c = group.mode.composite(c, layer);
+        i += n;
+    }
+    c
 }
 
 /// One premultiplied colour for what `brush` paints: a gradient's stops
@@ -557,6 +585,39 @@ mod tests {
             assert_eq!(g.stops.len(), 2);
             assert_eq!(g.stops[0].color, red);
             assert!(g.stops[1].color.a < 0.01, "{:?}", g.stops[1]);
+        }
+    }
+
+    /// A luma matte sees its source as drawn: a grey multiplied over a
+    /// grey is darker than either, not the top grey alone.
+    #[test]
+    fn a_luma_matte_mixes_its_sources_blend_groups() {
+        let grey = |groups| Op {
+            groups,
+            ..fill(
+                Rect::new(0.0, 0.0, 10.0, 10.0),
+                Rgba::from_premul(0.5, 0.5, 0.5, 1.0),
+            )
+        };
+        let multiply = crate::render::BlendGroup {
+            mode: BlendMode::Multiply,
+            id: 0,
+        };
+        let matte = [grey(Vec::new()), grey(vec![multiply])];
+        let white = Rgba::from_premul(1.0, 1.0, 1.0, 1.0);
+        let mut out = Vec::new();
+        matted(
+            vec![fill(Rect::new(0.0, 0.0, 10.0, 10.0), white)],
+            &matte,
+            MatteMode::Luma,
+            &mut out,
+        );
+        assert!((area(&out, |_| true) - 100.0).abs() < 1e-6);
+        for op in &out {
+            let Brush::Solid(c) = op.brush else {
+                panic!("a colour, not {:?}", op.brush)
+            };
+            assert!((c.a - 0.25).abs() < 1e-3, "{c:?}");
         }
     }
 }

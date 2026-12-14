@@ -179,15 +179,17 @@ fn layers(
             continue;
         }
         let start = out.len();
-        draw_matted(walk, list, i, t, m, alpha, depth, budget, out)?;
+        let drawn = draw_matted(walk, list, i, t, m, alpha, depth, budget, out);
         // The layer, its matte, masks and effects applied, is what mixes
-        // with the layers below it.
+        // with the layers below it. A precomp that ran out of budget part
+        // way keeps what it drew, so that part mixes by its mode too.
         if layer.blend != BlendMode::Normal && out.len() > start {
             let group = walk.group(layer.blend);
             for op in &mut out[start..] {
                 op.groups.insert(0, group);
             }
         }
+        drawn?;
     }
     Ok(())
 }
@@ -2380,6 +2382,38 @@ mod tests {
             !ops.is_empty() && ops.len() <= LAYER_BUDGET,
             "{}",
             ops.len()
+        );
+    }
+
+    #[test]
+    fn a_precomp_cut_short_by_the_budget_still_mixes_by_its_mode() {
+        // The fan-out above, its top precomp multiplied: what it drew
+        // before the budget ran out is kept, and mixes as the layer does.
+        let mut assets = vec![
+            r##"{"id":"a0","layers":[{"ty":1,"sc":"#ff0000","sw":1,"sh":1,"ip":0,"op":10,"st":0,"ks":{}}]}"##
+                .to_owned(),
+        ];
+        for level in 1..=5 {
+            let layer = format!(
+                r#"{{"ty":0,"refId":"a{}","ip":0,"op":10,"st":0,"ks":{{}}}}"#,
+                level - 1
+            );
+            let layers = vec![layer; 10].join(",");
+            assets.push(format!(r#"{{"id":"a{level}","layers":[{layers}]}}"#));
+        }
+        let json = format!(
+            r#"{{"fr":10,"ip":0,"op":10,"w":10,"h":10,"assets":[{}],
+                "layers":[{{"ty":0,"refId":"a5","bm":1,"ip":0,"op":10,"st":0,"ks":{{}}}}]}}"#,
+            assets.join(",")
+        );
+        let c = parse(json.as_bytes()).unwrap();
+        let ops = render(&c, 0.0, Affine::IDENTITY);
+        assert!(!ops.is_empty());
+        assert!(
+            ops.iter()
+                .all(|op| op.groups.first().map(|g| g.mode) == Some(BlendMode::Multiply)),
+            "{:?}",
+            ops.iter().map(|op| &op.groups).collect::<Vec<_>>()
         );
     }
 

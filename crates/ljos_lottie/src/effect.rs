@@ -943,20 +943,51 @@ fn put(painter: &mut CanvasPainter, ops: &[Op], depth: usize, shift: Affine, st:
             .iter()
             .take_while(|o| o.groups.get(depth) == Some(group))
             .count();
-        let (w, h) = painter.size();
-        let mut inner = CanvasPainter::new(w, h);
-        put(&mut inner, &ops[i..i + n], depth + 1, shift, st);
+        let members = &ops[i..i + n];
+        i += n;
+        // Only the pixels the group's ink can reach: a small group on a
+        // big layer allocates and mixes no more than it covers.
+        let Some(r) = group_pixels(members, shift, painter.size()) else {
+            continue;
+        };
+        let mut inner = CanvasPainter::new(r.width() as u32, r.height() as u32);
+        let moved = Affine::translate(-r.origin().to_vec2()) * shift;
+        let inner_st = DrawState {
+            transform: moved,
+            ..*st
+        };
+        put(&mut inner, members, depth + 1, moved, &inner_st);
         if let Some(picture) = inner.picture() {
-            let all = Rect::new(0.0, 0.0, f64::from(w), f64::from(h));
+            let (w, h) = inner.size();
+            let src = Rect::new(0.0, 0.0, f64::from(w), f64::from(h));
+            let dst = Rect::from_origin_size(r.origin(), src.size());
             let mix = DrawState {
                 transform: Affine::IDENTITY,
                 blend: group.mode.peniko(),
                 ..*st
             };
-            painter.draw_image(&picture, all, all, &mix);
+            painter.draw_image(&picture, src, dst, &mix);
         }
-        i += n;
     }
+}
+
+/// The whole pixels of a `w` by `h` painter that `ops`, moved by
+/// `shift`, can ink: their bounds, a stroke's reach and a pixel of
+/// smoothing on each side, kept to the painter. `None` when that is none.
+fn group_pixels(ops: &[Op], shift: Affine, (w, h): (u32, u32)) -> Option<Rect> {
+    let ink = ops
+        .iter()
+        .map(|op| {
+            let r = op.style.reach() + 1.0;
+            shift
+                .transform_rect_bbox(op.path.bounding_box())
+                .inflate(r, r)
+        })
+        .reduce(|a, b| a.union(b))?;
+    let r = ink
+        .intersect(Rect::new(0.0, 0.0, f64::from(w), f64::from(h)))
+        .expand();
+    (r.width() > 0.0 && r.height() > 0.0).then_some(r)
 }
 
 /// A picture of the pixels as an op that draws it where they were drawn.
@@ -1456,6 +1487,36 @@ mod tests {
         got.iter()
             .zip([want.r, want.g, want.b, want.a])
             .all(|(a, b)| (a - b).abs() <= 2.0 / 255.0)
+    }
+
+    /// A blend group is drawn into the pixels its ink reaches, not the
+    /// whole layer, and mixed in where it was drawn.
+    #[test]
+    fn a_blend_group_is_drawn_into_its_own_pixels_and_mixed_in_place() {
+        let multiply = group(ljos::item::BlendMode::Multiply, 1);
+        let at = |r: Rect, c: [f32; 3], groups| Op {
+            path: Arc::new(r.to_path(TOLERANCE)),
+            ..square(c, groups)
+        };
+        let small = Rect::new(20.0, 20.0, 28.0, 28.0);
+        let ops = vec![
+            at(Rect::new(0.0, 0.0, 32.0, 32.0), [1.0, 0.0, 0.0], Vec::new()),
+            at(small, [0.0, 1.0, 0.0], vec![multiply]),
+        ];
+        assert_eq!(
+            group_pixels(&ops[1..], Affine::IDENTITY, (32, 32)),
+            Some(Rect::new(19.0, 19.0, 29.0, 29.0))
+        );
+        // Kept to the painter: a group off its edge has no pixels.
+        let off = Affine::translate((100.0, 0.0));
+        assert_eq!(group_pixels(&ops[1..], off, (32, 32)), None);
+        let px = draw(&ops, Rect::new(0.0, 0.0, 32.0, 32.0), Vec2::ZERO).unwrap();
+        let pixel = |x: usize, y: usize| &px.channels[(y * px.w + x) * 4..][..4];
+        let red = Rgba::from_straight(1.0, 0.0, 0.0, 1.0);
+        let black = Rgba::from_straight(0.0, 0.0, 0.0, 1.0);
+        assert!(near_px(pixel(24, 24), black), "{:?}", pixel(24, 24));
+        assert!(near_px(pixel(4, 4), red), "{:?}", pixel(4, 4));
+        assert!(near_px(pixel(18, 24), red), "{:?}", pixel(18, 24));
     }
 
     /// A tint over a blend group maps what the group made with what lies
