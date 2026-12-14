@@ -53,6 +53,7 @@ pub(crate) fn settle(root: &mut Value, warnings: &mut Vec<String>) {
     }
     let mut scripts = Vec::new();
     for site in sites {
+        let closed = closed_at(root, &site.pointer);
         let Some(prop) = root.pointer_mut(&site.pointer) else {
             continue;
         };
@@ -61,11 +62,11 @@ pub(crate) fn settle(root: &mut Value, warnings: &mut Vec<String>) {
         // repeats from the key inside the span, the nearest the
         // keyframes come.
         let parsed = loops::parse(&site.source).filter(|l| {
-            cfg!(not(feature = "expressions")) || loops::on_keys(&*prop, l, frame_rate)
+            cfg!(not(feature = "expressions")) || loops::on_keys(&*prop, closed, l, frame_rate)
         });
         match parsed {
             Some(l) => {
-                if let Some(baked) = loops::bake(prop, &l, site.range, frame_rate) {
+                if let Some(baked) = loops::bake(prop, closed, &l, site.range, frame_rate) {
                     *prop = baked;
                 }
                 drop_expression(prop);
@@ -89,6 +90,13 @@ pub(crate) fn settle(root: &mut Value, warnings: &mut Vec<String>) {
             drop_expression(prop);
         }
     }
+}
+
+/// What the owner of the property at `pointer` says of whether an
+/// outline there is closed.
+fn closed_at(root: &Value, pointer: &str) -> Option<bool> {
+    let (owner, key) = pointer.rsplit_once('/')?;
+    crate::model::owner_closed(root.pointer(owner)?.as_object()?, key)
 }
 
 pub(crate) fn drop_expression(prop: &mut Value) {
@@ -392,6 +400,26 @@ mod tests {
     use serde_json::json;
 
     use super::*;
+
+    #[test]
+    fn a_loop_over_an_old_outline_keeps_it_closed_as_its_shape_says() {
+        // An outline with no c is closed as its path shape's closed says.
+        let shape = |x: f64| json!([{"v": [[x, 0], [x, 10], [x + 10.0, 10]], "i": [[0, 0], [0, 0], [0, 0]], "o": [[0, 0], [0, 0], [0, 0]]}]);
+        let mut root = json!({"v": "4.4.0", "fr": 10, "ip": 0, "op": 40, "w": 100, "h": 100, "layers": [
+            {"ty": 4, "nm": "Shape", "ip": 0, "op": 40, "st": 0, "ks": {}, "shapes": [
+                {"ty": "sh", "nm": "Path", "closed": true, "ks": {"a": 1, "k": [
+                    {"t": 0, "s": shape(0.0), "o": {"x": 0, "y": 0}, "i": {"x": 1, "y": 1}},
+                    {"t": 10, "s": shape(20.0)}], "x": "loopOut('cycle')"}}]}]});
+        let mut warnings = Vec::new();
+        settle(&mut root, &mut warnings);
+        assert!(warnings.is_empty(), "{warnings:?}");
+        let ks = &root["layers"][0]["shapes"][0]["ks"];
+        assert!(ks.get("x").is_none(), "{ks}");
+        assert!(
+            crate::model::bez_prop(ks, Some(true)).at(15.0).closed,
+            "{ks}"
+        );
+    }
 
     /// `layer` with the fields of `more` added.
     fn with(mut layer: Value, more: Value) -> Value {

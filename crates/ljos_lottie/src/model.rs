@@ -577,7 +577,7 @@ fn mask(o: &Map<String, Value>) -> Mask {
         inverted: o.get("inv").is_some_and(flag_value),
         path: o
             .get("pt")
-            .map(|v| bez_prop(v, o.get("cl").map(flag_value)))
+            .map(|v| bez_prop(v, owner_closed(o, "pt")))
             .unwrap_or_default(),
         opacity: o.get("o").map(prop).unwrap_or(Anim::Static(vec![100.0])),
         expansion: o.get("x").map(prop).unwrap_or_default(),
@@ -700,7 +700,7 @@ fn shape(o: &Map<String, Value>, warnings: &mut Vec<String>) -> Shape {
         },
         "sh" => Shape::Path(
             o.get("ks")
-                .map(|v| bez_prop(v, o.get("closed").map(flag_value)))
+                .map(|v| bez_prop(v, owner_closed(o, "ks")))
                 .unwrap_or_default(),
         ),
         "sr" => Shape::Star {
@@ -904,6 +904,19 @@ pub fn prop(v: &Value) -> Prop {
 /// An outline property. `closed` is what its owner (a mask's `cl`, a path
 /// shape's `closed`) says, for an outline that does not say it itself:
 /// files written before bodymovin 4.4.18 keep it there.
+/// Whether the outline `owner` holds under `key` is closed, as `owner`
+/// says it: files before bodymovin 4.4.18 write it on a mask's `cl` or a
+/// path shape's `closed`, not on the outline's own `c`. Anything else
+/// says nothing (a shape's `cl` is a CSS class).
+pub(crate) fn owner_closed(owner: &Map<String, Value>, key: &str) -> Option<bool> {
+    let flag = match (key, owner.get("ty")) {
+        ("pt", None) => "cl",
+        ("ks", Some(ty)) if ty == "sh" => "closed",
+        _ => return None,
+    };
+    owner.get(flag).map(flag_value)
+}
+
 pub(crate) fn bez_prop(v: &Value, closed: Option<bool>) -> Anim<Bez> {
     // A keyframe's value is the outline wrapped in an array of one.
     anim(
