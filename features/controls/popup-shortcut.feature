@@ -5,8 +5,9 @@
 
 @qt-parity
 Feature: A shown popup keeps the window's shortcuts to itself
-  While a popup is shown, a shortcut of its window acts only when it was
-  declared in the topmost shown popup. A sheet's own Back closes the sheet,
+  While a popup that is modal or closes on Escape is shown, a shortcut of
+  its window acts only when it was declared in the topmost such popup
+  (popup-shortcut-close-policy.feature has the others). A sheet's own Back closes the sheet,
   and the Back of the window under it does nothing. A shortcut of the
   whole application still acts.
 
