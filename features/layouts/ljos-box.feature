@@ -940,6 +940,34 @@ Feature: Ljós's one arrangement: Row, Column and Box
         2 files, 0 lowered, 2 kept
         """
 
+    # No size a `Repeater` root says helps: what the pass does not read is what it makes.
+    @ljos-only @headless
+    Scenario: A file of the project whose root is a Repeater is kept, and not told to say its size
+      Given the file "Cells.qml":
+        """qml
+        import QtQuick
+        Repeater {
+          model: 3
+          Rectangle { implicitWidth: 30; implicitHeight: 20 }
+        }
+        """
+      And the file "Main.qml":
+        """qml
+        import QtQuick
+        import QtQuick.Layouts
+        ColumnLayout {
+          width: 200
+          Cells {}
+        }
+        """
+      When the author runs "ljos migrate ."
+      Then the command prints:
+        """
+        kept ./Cells.qml:1:1: it is used by `Main.qml`, which is kept: `Cells` is a file of the project whose root is a `Repeater`, and the pass does not read the items a `Repeater` root makes, in a `ColumnLayout` or anywhere
+        kept ./Main.qml:5:3: `Cells` is a file of the project whose root is a `Repeater`, and the pass does not read the items a `Repeater` root makes, in a `ColumnLayout` or anywhere
+        2 files, 0 lowered, 2 kept
+        """
+
     # Whose `forceLayout()` a script calls is its receiver's (#1315): a ListView has one of its own,
     # and calling it says nothing of a Column beside the view.
     @ljos-only @headless
@@ -980,6 +1008,35 @@ Feature: Ljós's one arrangement: Row, Column and Box
       And the command's output mentions "1 files, 1 lowered, 0 kept"
       And the file "Table.ljos" mentions "import Ljos.Layout"
       And the file "Table.ljos" mentions "onRowsChanged: tableBody.forceLayout()"
+
+    # Asked, a Row places its children again even where nothing it places them by has changed:
+    # a script may have moved one since.
+    @ljos-only
+    Scenario: A Ljós Row told to lay out puts back a child a script moved
+      Given the QML:
+        """ljos
+        import Ljos.Ui
+        import Ljos.Layout
+        Item {
+          id: root
+          objectName: "root"
+          width: 200; height: 100
+          property real seen: -1
+          function move() {
+            second.x = 99
+            row.forceLayout()
+            seen = second.x
+          }
+          Row {
+            id: row
+            Rectangle { width: 10; height: 10 }
+            Rectangle { id: second; width: 10; height: 10 }
+          }
+        }
+        """
+      When 100 milliseconds pass
+      And the method "move" of "root" is called
+      Then the property "seen" of "root" is 10
 
     @ljos-only @headless
     Scenario: A row's own effectiveLayoutDirection keeps the file

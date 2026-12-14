@@ -615,6 +615,9 @@ pub enum Layout {
     },
     /// A file of the project whose size is not known.
     FileSize { name: String, qt: &'static str },
+    /// A file of the project whose root is a `Repeater`: what it makes is
+    /// not read, so no size declared on it helps.
+    FileRepeater { name: String, qt: &'static str },
     /// An item of a module imported as written whose size is not known.
     WrittenSize {
         name: String,
@@ -1213,6 +1216,11 @@ impl fmt::Display for Layout {
                 "`{name}` is a file of the project, whose size in a `{qt}` the pass does not \
                  know; give its root `Layout.preferredWidth` and `Layout.preferredHeight`, with \
                  `Layout.fillWidth: false` and `Layout.fillHeight: false`"
+            ),
+            Layout::FileRepeater { name, qt } => write!(
+                f,
+                "`{name}` is a file of the project whose root is a `Repeater`, and the pass does \
+                 not read the items a `Repeater` root makes, in a `{qt}` or anywhere"
             ),
             Layout::WrittenSize { name, module, qt } => write!(
                 f,
