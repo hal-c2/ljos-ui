@@ -89,6 +89,7 @@
 
 mod arrival;
 mod custom;
+mod debug;
 mod effects;
 mod fetch;
 mod helpers;
@@ -121,6 +122,7 @@ pub use custom::{
     Buffer, BufferInput, Command, CustomMaterial, Effect, Pass, SetUniformValue, Shader,
     SkyMaterial, TextureInput,
 };
+pub use debug::{CustomCamera, DebugSettings, FrustumCamera};
 pub use helpers::ExtendedSceneEnvironment;
 pub use instancing::{FileInstancing, InstanceList, InstanceListEntry, Instancing};
 pub use ljos::item::ljos_3d::{ComponentType, PrimitiveType, Semantic, math::Vec3};
@@ -180,6 +182,8 @@ pub fn register(engine: &Engine) {
         Camera,
         PerspectiveCamera,
         OrthographicCamera,
+        CustomCamera,
+        FrustumCamera,
         Light,
         DirectionalLight,
         PointLight,
@@ -194,6 +198,7 @@ pub fn register(engine: &Engine) {
         TextureInput,
         SkyMaterial,
         SceneEnvironment,
+        DebugSettings,
         Effect,
         Pass,
         Shader,
@@ -223,6 +228,7 @@ pub fn register(engine: &Engine) {
     engine.register_module(qt);
     engine.register_module(ljos_names);
     helpers::register(engine);
+    debug::register(engine);
     particles::register(engine);
     loader3d::register(engine);
     item::register_paint_item::<View3D>(engine, view::read);

@@ -18,10 +18,11 @@ use ljos::prelude::*;
 use crate::helpers::ExtendedSceneEnvironment as X;
 use crate::view::Reading;
 use crate::{
-    Camera, CustomMaterial, DefaultMaterial, DirectionalLight, Effect, Fog, Geometry, Instancing,
-    Joint, Light, Loader3D, Material, Model, MorphTarget, Node, Object3D, OrthographicCamera,
-    PerspectiveCamera, PointLight, PrincipledMaterial, ReflectionProbe, ResourceLoader,
-    RuntimeLoader, SceneEnvironment, Skeleton, Skin, SpotLight, Texture, View3D,
+    Camera, CustomCamera, CustomMaterial, DebugSettings, DefaultMaterial, DirectionalLight, Effect,
+    Fog, FrustumCamera, Geometry, Instancing, Joint, Light, Loader3D, Material, Model, MorphTarget,
+    Node, Object3D, OrthographicCamera, PerspectiveCamera, PointLight, PrincipledMaterial,
+    ReflectionProbe, ResourceLoader, RuntimeLoader, SceneEnvironment, Skeleton, Skin, SpotLight,
+    Texture, View3D,
 };
 
 /// The engine `e`'s objects, read by the mapping. Reads are tracked: a
@@ -165,6 +166,9 @@ impl SceneSource for EngineSource<'_> {
             Type3d::MorphTarget => e.is::<MorphTarget>(o),
             Type3d::ReflectionProbe => e.is::<ReflectionProbe>(o),
             Type3d::ResourceLoader => e.is::<ResourceLoader>(o),
+            Type3d::FrustumCamera => e.is::<FrustumCamera>(o),
+            Type3d::CustomCamera => e.is::<CustomCamera>(o),
+            Type3d::DebugSettings => e.is::<DebugSettings>(o),
         }
     }
 
@@ -230,6 +234,17 @@ impl SceneSource for EngineSource<'_> {
                 Some(Provenance::Assigned | Provenance::Bound)
             )
         })
+    }
+
+    fn matrix(&self, o: ObjectId, p: Prop3d) -> Option<Mat4> {
+        let e = self.e;
+        match p {
+            Prop3d::Projection if e.is::<CustomCamera>(o) => Some(crate::skin::matrix(
+                e,
+                &e.read(o, CustomCamera::PROJECTION.index),
+            )),
+            _ => None,
+        }
     }
 
     fn matrices(&self, o: ObjectId, p: Prop3d) -> Vec<Mat4> {
@@ -366,6 +381,10 @@ fn numbers(p: Prop3d) -> &'static [Prop<f64>] {
         P::ClipFar => &[PerspectiveCamera::CLIP_FAR, OrthographicCamera::CLIP_FAR],
         P::HorizontalMagnification => &[OrthographicCamera::HORIZONTAL_MAGNIFICATION],
         P::VerticalMagnification => &[OrthographicCamera::VERTICAL_MAGNIFICATION],
+        P::Top => &[FrustumCamera::TOP],
+        P::Bottom => &[FrustumCamera::BOTTOM],
+        P::Left => &[FrustumCamera::LEFT],
+        P::Right => &[FrustumCamera::RIGHT],
         P::Brightness => &[Light::BRIGHTNESS],
         P::ShadowBias => &[Light::SHADOW_BIAS],
         P::ShadowFactor => &[Light::SHADOW_FACTOR],
@@ -474,6 +493,7 @@ fn ints(p: Prop3d) -> &'static [Prop<i32>] {
         P::MagFilter => &[Texture::MAG_FILTER],
         P::MipFilter => &[Texture::MIP_FILTER],
         P::BackgroundMode => &[SceneEnvironment::BACKGROUND_MODE],
+        P::MaterialOverride => &[DebugSettings::MATERIAL_OVERRIDE],
         P::AntialiasingMode => &[SceneEnvironment::ANTIALIASING_MODE],
         P::AntialiasingQuality => &[SceneEnvironment::ANTIALIASING_QUALITY],
         P::TonemapMode => &[SceneEnvironment::TONEMAP_MODE],
@@ -507,6 +527,7 @@ fn bools(p: Prop3d) -> &'static [Prop<bool>] {
         }
         P::SpecularAAEnabled => &[SceneEnvironment::SPECULAR_AA_ENABLED],
         P::DepthTestEnabled => &[SceneEnvironment::DEPTH_TEST_ENABLED],
+        P::WireframeEnabled => &[DebugSettings::WIREFRAME_ENABLED],
         P::Enabled => &[Fog::ENABLED],
         P::DepthEnabled => &[Fog::DEPTH_ENABLED],
         P::HeightEnabled => &[Fog::HEIGHT_ENABLED],
@@ -600,6 +621,7 @@ fn objects(p: Prop3d) -> &'static [Prop<Option<ObjectId>>] {
         P::HeightMap => &[PrincipledMaterial::HEIGHT_MAP],
         P::Scope => &[Light::SCOPE],
         P::Fog => &[SceneEnvironment::FOG],
+        P::DebugSettings => &[SceneEnvironment::DEBUG_SETTINGS],
         P::NormalMap => &[PrincipledMaterial::NORMAL_MAP, DefaultMaterial::NORMAL_MAP],
         P::EmissiveMap => &[
             PrincipledMaterial::EMISSIVE_MAP,
