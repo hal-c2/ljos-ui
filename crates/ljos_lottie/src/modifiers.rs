@@ -31,11 +31,22 @@ const ROUND_CORNER: f64 = 0.5519;
 /// the shapes are kept as they are rather than spending a frame's time.
 const MAX_MERGE_EDGES: usize = 4096;
 
+/// The most points where edges cross that a merge cuts at, and the most
+/// edge visits its classification of the cut pieces may take: crossing
+/// edges multiply the pieces, so the input's edges alone bound neither.
+const MAX_MERGE_CUTS: usize = 1 << 14;
+const MAX_MERGE_VISITS: usize = 1 << 27;
+
+/// The most points one zig-zag makes of an outline. A zig-zag reshapes
+/// the zig-zag before it, so without a bound on what each makes a chain
+/// of them multiplies the points; past it the ridges thin out, down to
+/// none, the points themselves still moved.
+const MAX_ZIG_ZAG_POINTS: usize = 1 << 16;
+
 /// Applies `modifier` to `pieces`, the shapes before it, in the group
 /// whose coordinates `m` maps to the frame's.
 /// A merge is not one of them: see [`merge`].
 pub(crate) fn apply(modifier: &Modifier, t: f64, m: Affine, pieces: &mut [Piece]) {
-    let tolerance = tolerance_in(m);
     match modifier {
         Modifier::PuckerBloat(amount) => {
             let a = amount.num(t, 0, 0.0) / 100.0;
@@ -73,7 +84,7 @@ pub(crate) fn apply(modifier: &Modifier, t: f64, m: Affine, pieces: &mut [Piece]
             let a = amount.num(t, 0, 0.0);
             let ml = miter.num(t, 0, 4.0);
             if a != 0.0 && a.is_finite() {
-                each(pieces, m, |path| offset(path, a, *join, ml, tolerance));
+                each(pieces, m, |path| offset(path, a, *join, ml, m));
             }
         }
         Modifier::Merge(_) => {}
@@ -318,6 +329,7 @@ fn zig_zag(c: &Contour, size: f64, ridges: usize, smooth: bool) -> Contour {
     if segments == 0 {
         return c.clone();
     }
+    let ridges = ridges.min((MAX_ZIG_ZAG_POINTS / segments).saturating_sub(1));
     let parts = (ridges + 1) as f64;
     let chord = |k: usize| (c.v[(k + 1) % n].p - c.v[k].p).hypot();
     let unit = |d: Vec2| {
@@ -385,12 +397,17 @@ fn tangent(seg: &CubicBez, s: f64) -> Vec2 {
 }
 
 /// Grows each closed subpath by `a` (shrinks it, below 0), its corners
-/// joined as `join` says, and an open one into the outline around it.
+/// joined as `join` says, and an open one into the outline around it. A
+/// subpath turning the other way from the largest is a hole in it, which
+/// grows the region by shrinking, as lottie-web and ThorVG offset each
+/// point along its own outline's normal. `m` maps the path's coordinates
+/// to the frame's.
 /// A stroke `2|a|` wide covers a band `|a|` either side of the outline, so
 /// the shape with that band added is the grown one and the shape less
 /// the band the shrunk one. The stroke's own edges cannot stand in: they
 /// turn a corner's inner side through the corner itself.
-fn offset(path: &BezPath, a: f64, join: u8, miter: f64, tolerance: f64) -> BezPath {
+fn offset(path: &BezPath, a: f64, join: u8, miter: f64, m: Affine) -> BezPath {
+    let tolerance = tolerance_in(m);
     let join_kind = match join {
         2 => Join::Round,
         3 => Join::Bevel,
@@ -407,18 +424,28 @@ fn offset(path: &BezPath, a: f64, join: u8, miter: f64, tolerance: f64) -> BezPa
         .with_join(join_kind)
         .with_miter_limit(miter.max(1.0))
         .with_caps(cap);
+    let subs = subpaths(path);
+    let is_closed = |sub: &BezPath| sub.elements().last() == Some(&PathEl::ClosePath);
+    let outer = subs
+        .iter()
+        .filter(|sub| is_closed(sub))
+        .map(|sub| sub.area())
+        .max_by(|x, y| x.abs().total_cmp(&y.abs()))
+        .unwrap_or(0.0)
+        .signum();
     let mut out = BezPath::new();
-    for sub in subpaths(path) {
-        let closed = sub.elements().last() == Some(&PathEl::ClosePath);
+    for sub in subs {
+        let closed = is_closed(&sub);
+        let a = if closed && sub.area().signum() == -outer {
+            -a
+        } else {
+            a
+        };
         let band = kurbo::stroke(sub.iter(), &style, &StrokeOpts::default(), tolerance);
         let edge = if !closed {
-            boolean(std::slice::from_ref(&band), 2, tolerance)
+            boolean(std::slice::from_ref(&band), 2, m)
         } else {
-            boolean(
-                &[sub.clone(), band.clone()],
-                if a > 0.0 { 2 } else { 3 },
-                tolerance,
-            )
+            boolean(&[sub.clone(), band.clone()], if a > 0.0 { 2 } else { 3 }, m)
         };
         let Some(mut edge) = edge else {
             // Too many edges to cut in a frame: the band filled as it is
@@ -467,7 +494,6 @@ pub(crate) fn merge(mode: u8, m: Affine, pieces: &[&Piece]) -> Piece {
         Some(inverse) => (m, inverse),
         None => (Affine::IDENTITY, Affine::IDENTITY),
     };
-    let tolerance = tolerance_in(m);
     let operands: Vec<BezPath> = pieces
         .iter()
         .map(|p| {
@@ -477,7 +503,7 @@ pub(crate) fn merge(mode: u8, m: Affine, pieces: &[&Piece]) -> Piece {
         })
         .collect();
     let path = match mode {
-        2..=5 => boolean(&operands, mode, tolerance).unwrap_or_else(|| concat(&operands)),
+        2..=5 => boolean(&operands, mode, map).unwrap_or_else(|| concat(&operands)),
         _ => concat(&operands),
     };
     Piece {
@@ -500,26 +526,46 @@ fn concat(paths: &[BezPath]) -> BezPath {
 struct Edge {
     a: Point,
     b: Point,
-    operand: usize,
 }
 
 /// The outline of the region `mode` makes of the operands' non-zero
 /// insides, as straight edges: every edge is cut where another crosses
 /// it, and kept where the region is on one side of it only, turned so the
-/// region is on the same side of every kept edge. `None` when there are
-/// too many edges to cut in a frame.
-fn boolean(operands: &[BezPath], mode: u8, tolerance: f64) -> Option<BezPath> {
+/// region is on the same side of every kept edge. `None` when there is
+/// too much to cut in a frame.
+///
+/// The operands are in the coordinates `m` maps to the frame's, and are
+/// cut in the frame's: there a side's probes, a fraction of a pixel off
+/// it, land inside whatever is drawn at least that wide, however unevenly
+/// a group scales.
+fn boolean(operands: &[BezPath], mode: u8, m: Affine) -> Option<BezPath> {
+    let (to_frame, back) = match invert(m) {
+        Some(inverse) => (m, inverse),
+        None => (Affine::IDENTITY, Affine::IDENTITY),
+    };
     let mut edges = Vec::new();
-    for (operand, path) in operands.iter().enumerate() {
-        flat_edges(path, operand, tolerance, &mut edges);
+    // Each operand's edges, which `flat_edges` pushes one after another.
+    let mut spans = Vec::with_capacity(operands.len());
+    for path in operands {
+        let start = edges.len();
+        let mut path = path.clone();
+        path.apply_affine(to_frame);
+        flat_edges(&path, TOLERANCE, &mut edges);
         if edges.len() > MAX_MERGE_EDGES {
             return None;
         }
+        spans.push(start..edges.len());
     }
-    let pieces = split(&edges);
-    let count = operands.len();
+    let pieces = split(&edges)?;
+    // Each piece's two probes visit every edge once between them.
+    if pieces.len().saturating_mul(2 * edges.len()) > MAX_MERGE_VISITS {
+        return None;
+    }
     let inside = |q: Point| {
-        let mut ins = (0..count).map(|o| winding(&edges, o, q) != 0);
+        let count = spans.len();
+        let mut ins = spans
+            .iter()
+            .map(|span| winding(&edges[span.clone()], q) != 0);
         match mode {
             2 => ins.any(|i| i),
             3 => ins.next().unwrap_or(false) && !ins.any(|i| i),
@@ -527,7 +573,7 @@ fn boolean(operands: &[BezPath], mode: u8, tolerance: f64) -> Option<BezPath> {
             _ => ins.filter(|&i| i).count() % 2 == 1,
         }
     };
-    let eps = tolerance * 0.01;
+    let eps = TOLERANCE * 0.01;
     let mut kept: Vec<(Point, Point)> = Vec::new();
     for (a, b) in pieces {
         let d = b - a;
@@ -543,18 +589,20 @@ fn boolean(operands: &[BezPath], mode: u8, tolerance: f64) -> Option<BezPath> {
             _ => {}
         }
     }
-    Some(chain(&kept))
+    let mut out = chain(&kept);
+    out.apply_affine(back);
+    Some(out)
 }
 
 /// The straight edges of `path` flattened, each subpath closed.
-fn flat_edges(path: &BezPath, operand: usize, tolerance: f64, edges: &mut Vec<Edge>) {
+fn flat_edges(path: &BezPath, tolerance: f64, edges: &mut Vec<Edge>) {
     let mut start: Option<Point> = None;
     let mut last: Option<Point> = None;
     let close = |from: Option<Point>, to: Option<Point>, edges: &mut Vec<Edge>| {
         if let (Some(a), Some(b)) = (from, to)
             && a != b
         {
-            edges.push(Edge { a, b, operand });
+            edges.push(Edge { a, b });
         }
     };
     kurbo::flatten(path.iter(), tolerance, |el| match el {
@@ -576,10 +624,10 @@ fn flat_edges(path: &BezPath, operand: usize, tolerance: f64, edges: &mut Vec<Ed
     close(last, start, edges);
 }
 
-/// How many times the edges of `operand` wind round `q`.
-fn winding(edges: &[Edge], operand: usize, q: Point) -> i32 {
+/// How many times `edges`, one operand's, wind round `q`.
+fn winding(edges: &[Edge], q: Point) -> i32 {
     let mut w = 0;
-    for e in edges.iter().filter(|e| e.operand == operand) {
+    for e in edges {
         let side = (e.b - e.a).cross(q - e.a);
         if e.a.y <= q.y {
             if e.b.y > q.y && side > 0.0 {
@@ -593,14 +641,18 @@ fn winding(edges: &[Edge], operand: usize, q: Point) -> i32 {
 }
 
 /// The edges cut at every crossing and at every point of another edge
-/// that lies on them, each piece once.
-fn split(edges: &[Edge]) -> Vec<(Point, Point)> {
+/// that lies on them, each piece once. `None` past `MAX_MERGE_CUTS`.
+fn split(edges: &[Edge]) -> Option<Vec<(Point, Point)>> {
     let mut cuts: Vec<Vec<(f64, Point)>> = vec![Vec::new(); edges.len()];
+    let mut made = 0;
     for (i, e) in edges.iter().enumerate() {
         for (j, f) in edges.iter().enumerate().skip(i + 1) {
             if boxes_meet(e, f) {
-                cross(e, f, &mut cuts, i, j);
+                made += cross(e, f, &mut cuts, i, j);
             }
+        }
+        if made > MAX_MERGE_CUTS {
+            return None;
         }
     }
     let mut seen = HashSet::new();
@@ -621,7 +673,7 @@ fn split(edges: &[Edge]) -> Vec<(Point, Point)> {
             from = p;
         }
     }
-    out
+    Some(out)
 }
 
 fn boxes_meet(e: &Edge, f: &Edge) -> bool {
@@ -633,21 +685,22 @@ fn boxes_meet(e: &Edge, f: &Edge) -> bool {
 
 /// Records where edges `e` (number `i`) and `f` (`j`) cut each other. A
 /// crossing at an end of one is that end itself, so both edges share the
-/// very same point.
-fn cross(e: &Edge, f: &Edge, cuts: &mut [Vec<(f64, Point)>], i: usize, j: usize) {
+/// very same point. Returns how many cuts it made.
+fn cross(e: &Edge, f: &Edge, cuts: &mut [Vec<(f64, Point)>], i: usize, j: usize) -> usize {
     const EPS: f64 = 1e-9;
+    let mut made = 0;
     let (r, s) = (e.b - e.a, f.b - f.a);
     let denom = r.cross(s);
     let qp = f.a - e.a;
     let (rl, sl) = (r.hypot(), s.hypot());
     if rl == 0.0 || sl == 0.0 {
-        return;
+        return made;
     }
     if denom.abs() > 1e-12 * rl * sl {
         let t = qp.cross(s) / denom;
         let u = qp.cross(r) / denom;
         if !(-EPS..=1.0 + EPS).contains(&t) || !(-EPS..=1.0 + EPS).contains(&u) {
-            return;
+            return made;
         }
         let p = if u <= EPS {
             f.a
@@ -662,29 +715,34 @@ fn cross(e: &Edge, f: &Edge, cuts: &mut [Vec<(f64, Point)>], i: usize, j: usize)
         };
         if t > EPS && t < 1.0 - EPS {
             cuts[i].push((t, p));
+            made += 1;
         }
         if u > EPS && u < 1.0 - EPS {
             cuts[j].push((u, p));
+            made += 1;
         }
-        return;
+        return made;
     }
     // Parallel: where they lie along each other, each is cut at the
     // other's ends.
     if (qp.cross(r) / rl).abs() > 1e-9 * (1.0 + rl) {
-        return;
+        return made;
     }
     for p in [f.a, f.b] {
         let t = (p - e.a).dot(r) / (rl * rl);
         if t > EPS && t < 1.0 - EPS {
             cuts[i].push((t, p));
+            made += 1;
         }
     }
     for p in [e.a, e.b] {
         let u = (p - f.a).dot(s) / (sl * sl);
         if u > EPS && u < 1.0 - EPS {
             cuts[j].push((u, p));
+            made += 1;
         }
     }
+    made
 }
 
 fn key(p: Point) -> (i64, i64) {
@@ -728,6 +786,7 @@ fn chain(edges: &[(Point, Point)]) -> BezPath {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use ljos::item::kurbo::Rect;
 
     fn square(x: f64, y: f64, s: f64) -> BezPath {
         let mut p = BezPath::new();
@@ -866,18 +925,76 @@ mod tests {
 
     #[test]
     fn an_offset_square_grows_by_the_amount() {
-        let grown = offset(&square(0.0, 0.0, 10.0), 5.0, 1, 4.0, 0.01);
+        let grown = offset(&square(0.0, 0.0, 10.0), 5.0, 1, 4.0, Affine::IDENTITY);
         let b = grown.bounding_box();
         assert!(
             (b.x0 + 5.0).abs() < 1e-6 && (b.x1 - 15.0).abs() < 1e-6,
             "{b:?}"
         );
-        let shrunk = offset(&square(0.0, 0.0, 10.0), -2.0, 1, 4.0, 0.01);
+        let shrunk = offset(&square(0.0, 0.0, 10.0), -2.0, 1, 4.0, Affine::IDENTITY);
         let b = shrunk.bounding_box();
         assert!(
             (b.x0 - 2.0).abs() < 1e-6 && (b.x1 - 8.0).abs() < 1e-6,
             "{b:?}"
         );
+    }
+
+    #[test]
+    fn an_offset_grows_the_region_round_a_hole_by_shrinking_the_hole() {
+        // A 40-unit square less a 20-unit one, the hole turning the other
+        // way, as a subtract merge leaves it.
+        let mut ring = square(0.0, 0.0, 40.0);
+        ring.extend(square(10.0, 10.0, 20.0).reverse_subpaths().iter());
+        let grown = offset(&ring, 2.0, 1, 4.0, Affine::IDENTITY);
+        let subs = subpaths(&grown);
+        let widths: Vec<f64> = subs.iter().map(|p| p.bounding_box().width()).collect();
+        assert_eq!(widths.len(), 2, "{widths:?}");
+        assert!((widths[0] - 44.0).abs() < 1e-6, "{widths:?}");
+        assert!((widths[1] - 16.0).abs() < 1e-6, "{widths:?}");
+        // Still a hole: it turns the other way from the outside.
+        assert!(subs[0].area().signum() != subs[1].area().signum());
+    }
+
+    #[test]
+    fn a_merge_under_a_lopsided_scale_keeps_a_thin_shape() {
+        // 0.0002 wide and 100000 high in the group, 2 by 10 pixels in the
+        // frame: its sides are probed a fraction of a pixel off them.
+        let m = Affine::scale_non_uniform(10000.0, 0.0001);
+        let thin = Rect::new(0.0, 0.0, 0.0002, 100000.0).to_path(0.1);
+        let far = Rect::new(0.01, 0.0, 0.0102, 100000.0).to_path(0.1);
+        let out = boolean(&[thin, far], 2, m).unwrap();
+        let area = out.area().abs();
+        assert!((area - 2.0 * 0.0002 * 100000.0).abs() < 1e-6, "{area}");
+    }
+
+    #[test]
+    fn a_merge_that_would_cut_too_many_crossings_gives_up() {
+        // 64 strips each way cross 4096 times, so tens of thousands of
+        // pieces: kept as they are rather than spend the frame.
+        let strip = |k: usize, across: bool| {
+            let at = k as f64 * 2.0;
+            let r = if across {
+                Rect::new(0.0, at, 128.0, at + 1.0)
+            } else {
+                Rect::new(at, 0.0, at + 1.0, 128.0)
+            };
+            r.to_path(0.1)
+        };
+        let ops: Vec<BezPath> = (0..64)
+            .flat_map(|k| [strip(k, true), strip(k, false)])
+            .collect();
+        assert!(boolean(&ops, 5, Affine::IDENTITY).is_none());
+    }
+
+    #[test]
+    fn zig_zags_after_zig_zags_stay_bounded() {
+        let c = &contours(&square(0.0, 0.0, 100.0))[0];
+        let once = zig_zag(c, 1.0, 1000, false);
+        let twice = zig_zag(&once, 1.0, 1000, false);
+        let thrice = zig_zag(&twice, 1.0, 1000, false);
+        assert_eq!(once.v.len(), 4 * 1001);
+        assert!(twice.v.len() <= MAX_ZIG_ZAG_POINTS, "{}", twice.v.len());
+        assert!(thrice.v.len() <= MAX_ZIG_ZAG_POINTS, "{}", thrice.v.len());
     }
 
     #[test]
@@ -904,7 +1021,7 @@ mod tests {
     #[test]
     fn merging_two_squares_cuts_them_as_asked() {
         let ops = [square(0.0, 0.0, 10.0), square(5.0, 5.0, 10.0)];
-        let area = |mode| boolean(&ops, mode, 0.01).unwrap().area().abs();
+        let area = |mode| boolean(&ops, mode, Affine::IDENTITY).unwrap().area().abs();
         assert!((area(2) - 175.0).abs() < 1e-6, "add {}", area(2));
         assert!((area(3) - 75.0).abs() < 1e-6, "subtract {}", area(3));
         assert!((area(4) - 25.0).abs() < 1e-6, "intersect {}", area(4));
