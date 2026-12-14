@@ -135,6 +135,15 @@ Feature: SearchField
       Then the property "text" of "s" is ""
       And the property "log" of "root" is "edit;search;"
 
+    Scenario: Escape that empties the field after a pick keeps the picked suggestion current
+      When the user types "a"
+      And the user presses "Down"
+      And the user presses "Return"
+      And the user presses "Escape"
+      Then the property "text" of "s" is ""
+      And the property "currentIndex" of "s" is 1
+      And the property "log" of "root" is "edit;search;hl1;ci1;act1;acc;search;"
+
     Scenario: Return with the suggestions closed accepts and searches
       When the user presses "Return"
       Then the property "log" of "root" is "acc;search;"

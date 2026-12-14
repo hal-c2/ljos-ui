@@ -16,7 +16,7 @@
 //! - Return picks the highlighted suggestion of an open popup, as a click
 //!   on it does, and then says `accepted` and `searchTriggered`.
 //! - Escape closes the open popup, and empties the field when it is
-//!   closed.
+//!   closed, keeping the current suggestion.
 //! - A press on the clear button empties the field and forgets the
 //!   current suggestion; a press on the search button closes the popup.
 //!   Each says so with its own signal.
@@ -310,7 +310,9 @@ fn pick(engine: &Engine, obj: ObjectId, index: i32) {
 }
 
 /// Empties the field, as Escape on a closed popup and the clear button
-/// do. Nothing was typed, so nothing is searched for.
+/// do. Nothing was typed, so nothing is searched for. The current
+/// suggestion stays: Qt 6.12 keeps it through Escape, and only the clear
+/// button forgets it (`features/controls/search-field.feature`).
 fn clear(engine: &Engine, obj: ObjectId) {
     set_text(engine, obj, Atom::EMPTY);
     list::close_popup(&LIST, engine, obj);
