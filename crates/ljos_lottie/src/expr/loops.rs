@@ -106,7 +106,7 @@ pub(crate) fn parse(source: &str) -> Option<Loop> {
 
 /// Whether `l` repeats whole segments of `prop_json`'s keyframes: a
 /// span in seconds whose edge falls between two keys does not.
-pub(crate) fn on_keys(prop_json: &Value, l: &Loop, frame_rate: f64) -> bool {
+pub(crate) fn on_keys(prop_json: &Value, closed: Option<bool>, l: &Loop, frame_rate: f64) -> bool {
     let Span::Seconds(s) = l.span else {
         return true;
     };
@@ -114,7 +114,7 @@ pub(crate) fn on_keys(prop_json: &Value, l: &Loop, frame_rate: f64) -> bool {
         return true;
     }
     let times: Vec<f64> = match prop_json.as_object() {
-        Some(o) if is_path(o) => match bez_prop(prop_json) {
+        Some(o) if is_path(o) => match bez_prop(prop_json, closed) {
             Anim::Keyed(keys) => keys.iter().map(|k| k.t).collect(),
             Anim::Static(_) => Vec::new(),
         },
@@ -157,16 +157,19 @@ const MAX_KEYS: usize = 20_000;
 
 /// `prop` with `l` written into its keyframes over `range`, the frames
 /// of its layer's time that can be shown; `None` when there is nothing
-/// to repeat (a value with one key or none stays as it is).
+/// to repeat (a value with one key or none stays as it is). `closed` is
+/// what the property's owner says of an outline that does not say
+/// itself, so the keys written keep it.
 pub(crate) fn bake(
     prop_json: &Value,
+    closed: Option<bool>,
     l: &Loop,
     range: (f64, f64),
     frame_rate: f64,
 ) -> Option<Value> {
     let o = prop_json.as_object()?;
     let keys = if is_path(o) {
-        let Anim::Keyed(keys) = bez_prop(prop_json) else {
+        let Anim::Keyed(keys) = bez_prop(prop_json, closed) else {
             return None;
         };
         repeat(&keys, l, range, frame_rate)?
@@ -550,7 +553,7 @@ mod tests {
 
     fn baked(keys: Value, source: &str, range: (f64, f64)) -> crate::model::Prop {
         let p = json!({"a": 1, "k": keys, "x": source});
-        let out = bake(&p, &read(source), range, 10.0).expect("a loop to write");
+        let out = bake(&p, None, &read(source), range, 10.0).expect("a loop to write");
         assert!(out.get("x").is_none());
         prop(&out)
     }
@@ -691,15 +694,18 @@ mod tests {
             {"t": 0, "s": shape(0.0), "o": {"x": 0, "y": 0}, "i": {"x": 1, "y": 1}},
             {"t": 10, "s": shape(20.0)}
         ], "x": "loopOut('cycle')"});
-        let out = bake(&p, &read("loopOut('cycle')"), (0.0, 30.0), 10.0).unwrap();
-        let path = bez_prop(&out);
+        let out = bake(&p, None, &read("loopOut('cycle')"), (0.0, 30.0), 10.0).unwrap();
+        let path = bez_prop(&out, None);
         close(path.at(15.0).vertices[0][0], 10.0);
     }
 
     #[test]
     fn a_single_key_stays_as_it_is() {
         let p = json!({"a": 1, "k": [{"t": 0, "s": [5]}], "x": "loopOut('cycle')"});
-        assert_eq!(bake(&p, &read("loopOut('cycle')"), (0.0, 30.0), 10.0), None);
+        assert_eq!(
+            bake(&p, None, &read("loopOut('cycle')"), (0.0, 30.0), 10.0),
+            None
+        );
     }
 
     #[test]
@@ -740,7 +746,7 @@ mod tests {
     #[test]
     fn a_duration_between_keys_is_not_whole_segments() {
         let keys = json!({"a": 1, "k": linear_keys(&[(0.0, 10.0), (5.0, 40.0), (10.0, 70.0)])});
-        let on = |source: &str| on_keys(&keys, &read(source), 10.0);
+        let on = |source: &str| on_keys(&keys, None, &read(source), 10.0);
         assert!(on("loopOutDuration('cycle', 0.5)"));
         assert!(!on("loopOutDuration('cycle', 0.3)"));
         assert!(!on("loopInDuration('pingpong', 0.7)"));
@@ -782,7 +788,7 @@ mod tests {
             ("loopIn('continue')", (-f64::MAX, 40.0)),
         ] {
             let p = json!({"a": 1, "k": keys.clone(), "x": source});
-            assert_eq!(bake(&p, &read(source), range, 10.0), None, "{source}");
+            assert_eq!(bake(&p, None, &read(source), range, 10.0), None, "{source}");
         }
     }
 
@@ -803,7 +809,7 @@ mod tests {
             ),
         ] {
             let p = json!({"a": 1, "k": keys, "x": source});
-            assert_eq!(bake(&p, &read(source), range, 10.0), None, "{source}");
+            assert_eq!(bake(&p, None, &read(source), range, 10.0), None, "{source}");
         }
     }
 }

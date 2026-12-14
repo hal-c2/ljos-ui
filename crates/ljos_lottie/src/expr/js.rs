@@ -25,7 +25,7 @@ use serde_json::{Map, Value, json};
 use super::{Site, is_property, push_pointer};
 use crate::anim::Anim;
 use crate::expr::loops::is_path;
-use crate::model::{Bez, Prop, bez_prop, prop};
+use crate::model::{Bez, Prop, bez_prop, owner_closed, prop};
 
 const PRELUDE: &str = include_str!("prelude.js");
 
@@ -58,12 +58,14 @@ enum Raw {
 }
 
 impl Raw {
-    fn read(o: &Value) -> Raw {
+    /// `closed` is what the property's owner says of an outline that
+    /// does not say itself, so one written back keeps it.
+    fn read(o: &Value, closed: Option<bool>) -> Raw {
         let Some(map) = o.as_object() else {
             return Raw::Other;
         };
         if is_path(map) {
-            return Raw::Path(bez_prop(o));
+            return Raw::Path(bez_prop(o, closed));
         }
         let p = prop(o);
         let empty = match &p {
@@ -150,6 +152,7 @@ fn path_json(flat: &[f64]) -> Option<Value> {
 /// table of the properties' own values by id.
 fn skeleton(
     v: &Value,
+    closed: Option<bool>,
     pointer: &str,
     table: &mut Vec<Raw>,
     ids: &mut HashMap<String, usize>,
@@ -157,7 +160,7 @@ fn skeleton(
     match v {
         Value::Object(o) if is_property(o) => {
             let id = table.len();
-            let raw = Raw::read(v);
+            let raw = Raw::read(v, closed);
             let mut meta = Map::new();
             meta.insert("$p".to_owned(), json!(id));
             meta.insert("d".to_owned(), json!(raw.dims()));
@@ -176,7 +179,13 @@ fn skeleton(
                 .map(|(k, child)| {
                     (
                         k.clone(),
-                        skeleton(child, &push_pointer(pointer, k), table, ids),
+                        skeleton(
+                            child,
+                            owner_closed(o, k),
+                            &push_pointer(pointer, k),
+                            table,
+                            ids,
+                        ),
                     )
                 })
                 .collect(),
@@ -184,7 +193,7 @@ fn skeleton(
         Value::Array(a) => Value::Array(
             a.iter()
                 .enumerate()
-                .map(|(i, child)| skeleton(child, &format!("{pointer}/{i}"), table, ids))
+                .map(|(i, child)| skeleton(child, None, &format!("{pointer}/{i}"), table, ids))
                 .collect(),
         ),
         other => other.clone(),
@@ -218,7 +227,7 @@ fn bake_within(
     let file_end = limits.file_end;
     let mut table = Vec::new();
     let mut ids = HashMap::new();
-    let skeleton = skeleton(root, "", &mut table, &mut ids);
+    let skeleton = skeleton(root, None, "", &mut table, &mut ids);
     let table = Rc::new(table);
     // Setting up the composition comes out of the file's time too.
     let deadline = Rc::new(Cell::new(file_end));
@@ -781,13 +790,36 @@ mod tests {
         let ks = &root["layers"][0]["shapes"][0]["ks"];
         assert_eq!(ks["a"], json!(1), "{ks}");
         assert!(ks.get("x").is_none());
-        let path = crate::model::bez_prop(ks);
+        let path = crate::model::bez_prop(ks, None);
         let at = path.at(5.0);
         assert!(at.closed);
         assert_eq!(at.vertices.len(), 3);
         assert!((at.vertices[1][0] - 60.0).abs() < 1e-6, "{:?}", at.vertices);
         assert_eq!(at.in_tangents[1], [-5.0, 0.0]);
         assert!((path.at(40.0).vertices[1][0] - 410.0).abs() < 1e-6);
+    }
+
+    #[test]
+    fn an_outline_read_from_an_old_mask_stays_closed_as_its_mask_says() {
+        // Before bodymovin 4.4.18 an outline has no c: its mask's cl says
+        // it is closed. Copied by an expression, it must not come back
+        // written as open, or the mask it lands in cuts nothing.
+        let outline = json!({"v": [[0, 0], [10, 0], [10, 10]], "i": [[0, 0], [0, 0], [0, 0]], "o": [[0, 0], [0, 0], [0, 0]]});
+        let mut root = json!({"v": "4.4.0", "fr": 10, "ip": 0, "op": 40, "w": 100, "h": 100, "layers": [
+            {"ty": 4, "nm": "Source", "ip": 0, "op": 40, "st": 0, "ks": {}, "shapes": [], "hasMask": true,
+                "masksProperties": [{"nm": "Mask 1", "mode": "a", "cl": true, "pt": {"a": 0, "k": outline.clone()}}]},
+            {"ty": 4, "nm": "Copy", "ip": 0, "op": 40, "st": 0, "ks": {}, "shapes": [], "hasMask": true,
+                "masksProperties": [{"nm": "Mask 1", "mode": "a", "cl": true, "pt": {"a": 0, "k": outline,
+                    "x": "var $bm_rt;\n$bm_rt = thisComp.layer('Source').mask('Mask 1').maskPath;"}}]}]});
+        let mut warnings = Vec::new();
+        super::super::settle(&mut root, &mut warnings);
+        assert!(warnings.is_empty(), "{warnings:?}");
+        let pt = &root["layers"][1]["masksProperties"][0]["pt"];
+        assert!(pt.get("x").is_none(), "{pt}");
+        assert!(
+            crate::model::bez_prop(pt, Some(true)).at(5.0).closed,
+            "{pt}"
+        );
     }
 
     #[test]

@@ -82,6 +82,24 @@ impl<T: Blend> Anim<T> {
         }
     }
 
+    /// The frames of the first and the last key; None when the value does
+    /// not move.
+    pub fn span(&self) -> Option<(f64, f64)> {
+        match self {
+            Anim::Keyed(keys) if keys.len() > 1 => Some((keys[0].t, keys[keys.len() - 1].t)),
+            _ => None,
+        }
+    }
+
+    /// The frames of the keys, first to last; none for a static value.
+    pub fn key_times(&self) -> impl DoubleEndedIterator<Item = f64> + '_ {
+        let keys: &[Key<T>] = match self {
+            Anim::Keyed(keys) => keys,
+            Anim::Static(_) => &[],
+        };
+        keys.iter().map(|k| k.t)
+    }
+
     /// The value at frame `t`.
     pub fn at(&self, t: f64) -> Cow<'_, T> {
         let keys = match self {

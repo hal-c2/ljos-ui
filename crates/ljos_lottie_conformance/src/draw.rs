@@ -13,9 +13,12 @@ use qml_compare::image::Rgba as Picture;
 /// Reads a file the way the item does, with a panic counted as a failure to
 /// load: one broken file costs the gate one line, not the run.
 pub fn load(bytes: &[u8]) -> Result<Composition, String> {
+    // The item decodes the pictures a file carries on the compute pool;
+    // this tool is off the UI thread already and decodes them here.
     let read = || {
         let mut comp = ljos_lottie::model::parse(bytes)?;
         ljos_lottie::glyphs::resolve_bundled(&mut comp);
+        comp.decode_carried();
         Ok::<_, ljos_lottie::model::LoadError>(comp)
     };
     match catch_unwind(read) {

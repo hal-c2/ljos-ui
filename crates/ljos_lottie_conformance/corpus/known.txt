@@ -4,9 +4,6 @@
 # passes; `mise run lottie:conformance --update` rewrites the list and keeps
 # the reasons already written. A fix removes its line.
 
-# auto-orient
-lottiefiles/properties/position-path-auto-orient.json auto-orient: the layer does not turn along its path
-
 # blend-modes
 lottiefiles/shape-style/fill-blend-darken.json blend-modes: a layer's blend mode is ignored
 
@@ -16,10 +13,6 @@ lottiefiles/shape-style/winding-nonzero.json even-odd: drawn right, but its path
 
 # gradient-fill
 lottiefiles/shape-style/gradient-linear-midpoint.json gradient-fill: the stops blend later than in the picture (blue by 0.4 there, 0.69 in Ljós)
-
-# image-layer
-lottiefiles/layers/image-layer-transform.json image-layer: image layers are not drawn
-lottiefiles/layers/image-layer.json image-layer: image layers are not drawn
 
 # pucker-bloat
 lottiefiles/shape-modifiers/pucker.json pucker-bloat: the outline matches; the round join where it turns straight back at the two side cusps ends about half a pixel short of After Effects'

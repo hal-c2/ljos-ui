@@ -461,6 +461,44 @@ Feature: Test files, test cases and what they import
         | A    |
         | N    |
 
+    # The runner's project does not hold a file outside the tests' directory, so one a test
+    # loads by its address is compiled as it is reached. Its address says its dialect: a
+    # `.ljos` file is Ljós's API, and its `import Ljos.Ui` is not refused as a `.qml` file's
+    # would be (#1357).
+    @ljos-only
+    Scenario Outline: A Ljós file outside the directory of the tests that a test loads by its address is read as Ljós's API
+      Given the file "ui/Header.ljos":
+        """ljos
+        import Ljos.Ui
+        Item { property string title: "Hi" }
+        """
+      And the file "tests/tst_load.qml":
+        """qml
+        import QtQuick
+        import QtTest
+        TestCase {
+          name: "Load"
+          Loader { id: loader }
+          function test_it() {
+            <load>
+            verify(made !== null, "made")
+            compare(made.title, "Hi")
+          }
+        }
+        """
+      When the tests in "tests" are run
+      Then the test report has the lines:
+        """
+        PASS   : Load::test_it()
+        """
+      And the test run exits with status 0
+
+      Examples:
+        | load                                                                                     |
+        | loader.source = Qt.resolvedUrl("../ui/Header.ljos"); const made = loader.item            |
+        | loader.setSource(Qt.resolvedUrl("../ui/Header.ljos"), {}); const made = loader.item      |
+        | const made = Qt.createComponent("../ui/Header.ljos").createObject(this)                  |
+
     @qt-parity
     Scenario: A file of a module in an import path has the script beside it
       Given the file "imports/Helpers/qmldir":

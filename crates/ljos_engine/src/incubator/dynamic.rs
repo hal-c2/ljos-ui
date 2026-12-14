@@ -51,13 +51,31 @@ const UNNAMED: &str = "inline";
 #[derive(Debug, Clone, Copy)]
 pub struct ComponentText<'a> {
     /// The key the text is compiled under: the types it names are looked
-    /// for as a file of this key would find them.
+    /// for as a file of this key would find them. It is named with the
+    /// extension its address has (`ui/Header.ljos`), which says the dialect
+    /// it is written in; the engine's own keys have none, as `Page.qml` and
+    /// `Page.ljos` are one type.
     pub key: &'a str,
     /// The place the text was given, resolved against the calling file:
     /// a compiler that reads files finds those beside it there, also
     /// where no file it compiled is.
     pub url: &'a str,
     pub text: &'a str,
+}
+
+/// `key` named with the extension of the file at `url`, if it is a
+/// component file's: the compiler reads the dialect from the key, and
+/// without it a `.ljos` file reached by its address (a `Loader`'s source,
+/// `Qt.createComponent`) is read as Qt's QML and its `import Ljos.Ui`
+/// refused (#1357).
+fn named<'a>(key: &'a str, url: &str) -> std::borrow::Cow<'a, str> {
+    let path = url.split(['?', '#']).next().unwrap_or(url);
+    match ljos_ir::files::split(path) {
+        Some((_, dialect)) if ljos_ir::files::split(key).is_none() => {
+            std::borrow::Cow::Owned(dialect.file_name(key))
+        }
+        _ => std::borrow::Cow::Borrowed(key),
+    }
 }
 
 /// What was wrong with a text, and where in it.
@@ -393,9 +411,10 @@ impl Engine {
             Ok(text) => text,
             Err(e) => return Some(Err(format!("{url}: {e}"))),
         };
+        let key = named(key, url);
         Some(
             compiler(ComponentText {
-                key,
+                key: &key,
                 url,
                 text: &text,
             })
@@ -442,7 +461,7 @@ impl Engine {
             }])
         };
         let ir = compiler(ComponentText {
-            key: &key,
+            key: &named(&key, &url),
             url: &url,
             text,
         })

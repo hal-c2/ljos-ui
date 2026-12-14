@@ -7,7 +7,9 @@
 //! JSON, or not an animation at all, is an error.
 
 use std::collections::HashMap;
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
+
+use ljos::item::ImageHandle;
 
 use serde_json::{Map, Value};
 
@@ -38,11 +40,38 @@ pub struct Composition {
     pub layers: Arc<[Layer]>,
     /// Compositions layers can hold, by id.
     pub assets: HashMap<String, Arc<[Layer]>>,
+    /// Pictures image layers show, by id.
+    pub images: HashMap<String, Arc<Picture>>,
     pub markers: Vec<Marker>,
     /// What was read but is not drawn, for the warning a host may log.
     pub warnings: Vec<String>,
     /// The fonts text layers name and the glyphs they draw.
     pub text: crate::glyphs::Glyphs,
+}
+
+/// A picture an image layer shows, read and decoded after the file is: the
+/// layer draws nothing until it is. Reading the file never decodes a
+/// picture, so a small file carrying a large one stalls no thread that
+/// reads it; the host decodes it off the UI thread
+/// ([`Composition::decode_carried`] for work already off it).
+#[derive(Debug)]
+pub struct Picture {
+    /// The size the layer gives it, which the pixels are stretched to.
+    pub width: f64,
+    pub height: f64,
+    pub image: OnceLock<ImageHandle>,
+    pub source: PictureSource,
+}
+
+/// Where a picture's pixels come from.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum PictureSource {
+    /// Carried in the file as a `data:` URL: the image file's bytes, still
+    /// encoded.
+    Carried(Arc<[u8]>),
+    /// A file beside the animation, as [`crate::asset::contained`] names
+    /// it: a path below the animation's folder.
+    Beside(String),
 }
 
 /// A named frame.
@@ -63,6 +92,8 @@ pub struct Layer {
     pub start_time: f64,
     pub stretch: f64,
     pub transform: Transform,
+    /// Turned along the path its position moves on (`ao`).
+    pub auto_orient: bool,
     pub hidden: bool,
     /// A track matte's source (`td`): drawn only through the layer it
     /// mattes, never by itself.
@@ -209,7 +240,11 @@ pub enum LayerKind {
         height: f64,
     },
     Text(Box<crate::text::TextLayer>),
-    /// A null layer, or one of a kind not drawn yet (image).
+    /// A picture, by the id of its asset.
+    Image {
+        id: String,
+    },
+    /// A null layer, or one of a kind not drawn yet (camera).
     Empty,
 }
 
@@ -219,6 +254,11 @@ pub struct Transform {
     pub position: Position,
     pub scale: Prop,
     pub rotation: Prop,
+    /// A 3D layer's turns about x and y, after the one about z, and its
+    /// orientation (x, y, z) after those; degrees.
+    pub rotation_x: Prop,
+    pub rotation_y: Prop,
+    pub orientation: Prop,
     pub opacity: Prop,
     pub skew: Prop,
     pub skew_axis: Prop,
@@ -404,6 +444,30 @@ impl Shape {
     }
 }
 
+impl Composition {
+    /// Decodes, here and now, the pictures the file carries: for work
+    /// already off the UI thread (a tool drawing frames, a parser on the
+    /// compute pool). The item never calls it on the UI thread; it decodes
+    /// each on the compute pool instead. One that does not decode stays
+    /// empty, and says why.
+    pub fn decode_carried(&self) -> Vec<String> {
+        let mut failed = Vec::new();
+        for picture in self.images.values() {
+            if let PictureSource::Carried(bytes) = &picture.source
+                && picture.image.get().is_none()
+            {
+                match ljos::item::decode_image(bytes) {
+                    Ok(image) => {
+                        let _ = picture.image.set(image);
+                    }
+                    Err(e) => failed.push(format!("an image asset is not drawn: {e}")),
+                }
+            }
+        }
+        failed
+    }
+}
+
 /// Reads `bytes` as a Lottie animation.
 pub fn parse(bytes: &[u8]) -> Result<Composition, LoadError> {
     let mut root: Value =
@@ -424,6 +488,7 @@ pub fn parse(bytes: &[u8]) -> Result<Composition, LoadError> {
         .ok_or(LoadError::NotAnimation("layers"))?;
     let layers = layers_of(layers_json, &mut warnings);
     let mut assets = HashMap::new();
+    let mut images = HashMap::new();
     for asset in root
         .get("assets")
         .and_then(Value::as_array)
@@ -434,8 +499,11 @@ pub fn parse(bytes: &[u8]) -> Result<Composition, LoadError> {
             asset.get("id").and_then(Value::as_str),
             asset.get("layers").and_then(Value::as_array),
         ) else {
-            if asset.get("p").is_some() {
-                warnings.push("image assets are not drawn".to_owned());
+            if let (Some(id), Some(picture)) = (
+                asset.get("id").and_then(Value::as_str),
+                asset.as_object().and_then(|a| picture(a, &mut warnings)),
+            ) {
+                images.insert(id.to_owned(), Arc::new(picture));
             }
             continue;
         };
@@ -461,9 +529,43 @@ pub fn parse(bytes: &[u8]) -> Result<Composition, LoadError> {
         out_point,
         layers,
         assets,
+        images,
         markers,
         warnings,
         text: crate::glyphs::read(root),
+    })
+}
+
+/// An image asset: a `data:` URL in `p` is the picture's bytes, kept
+/// encoded; any other `p` is a file in the folder `u` names, which must be
+/// at or below the animation's own ([`crate::asset`]). One that is neither
+/// is not drawn, and says why.
+fn picture(o: &Map<String, Value>, warnings: &mut Vec<String>) -> Option<Picture> {
+    let path = o.get("p")?.as_str()?;
+    // The test `data_url_bytes` makes, so a `DATA:` URL is carried and read.
+    let source = if ljos::item::is_data_url(path) {
+        match ljos::item::data_url_bytes(path) {
+            Ok(bytes) => PictureSource::Carried(Arc::from(bytes)),
+            Err(e) => {
+                warnings.push(format!("an image asset is not drawn: {e}"));
+                return None;
+            }
+        }
+    } else {
+        let folder = o.get("u").and_then(Value::as_str).unwrap_or_default();
+        match crate::asset::contained(folder, path) {
+            Ok(name) => PictureSource::Beside(name),
+            Err(e) => {
+                warnings.push(format!("an image asset is not drawn: {e}"));
+                return None;
+            }
+        }
+    };
+    Some(Picture {
+        width: f(o, "w", 0.0),
+        height: f(o, "h", 0.0),
+        image: OnceLock::new(),
+        source,
     })
 }
 
@@ -510,10 +612,13 @@ pub(crate) fn layer(o: &Map<String, Value>, warnings: &mut Vec<String>) -> Layer
             height: f(o, "sh", 0.0),
         },
         3 => LayerKind::Empty,
-        2 => {
-            warnings.push("image layers are not drawn".to_owned());
-            LayerKind::Empty
-        }
+        2 => LayerKind::Image {
+            id: o
+                .get("refId")
+                .and_then(Value::as_str)
+                .unwrap_or_default()
+                .to_owned(),
+        },
         5 => match o.get("t").and_then(Value::as_object) {
             Some(t) => LayerKind::Text(Box::new(crate::text::layer(t, o))),
             None => LayerKind::Empty,
@@ -552,6 +657,7 @@ pub(crate) fn layer(o: &Map<String, Value>, warnings: &mut Vec<String>) -> Layer
             .and_then(Value::as_object)
             .map(transform)
             .unwrap_or_default(),
+        auto_orient: flag(o, "ao"),
         hidden: flag(o, "hd"),
         matte_source: flag(o, "td"),
         matte,
@@ -577,7 +683,7 @@ fn mask(o: &Map<String, Value>) -> Mask {
         inverted: o.get("inv").is_some_and(flag_value),
         path: o
             .get("pt")
-            .map(|v| bez_prop(v, o.get("cl").map(flag_value)))
+            .map(|v| bez_prop(v, owner_closed(o, "pt")))
             .unwrap_or_default(),
         opacity: o.get("o").map(prop).unwrap_or(Anim::Static(vec![100.0])),
         expansion: o.get("x").map(prop).unwrap_or_default(),
@@ -652,6 +758,9 @@ fn transform(o: &Map<String, Value>) -> Transform {
             .or_else(|| o.get("rz"))
             .map(prop)
             .unwrap_or(Anim::Static(vec![0.0])),
+        rotation_x: get("rx", &[0.0]),
+        rotation_y: get("ry", &[0.0]),
+        orientation: get("or", &[0.0, 0.0, 0.0]),
         opacity: get("o", &[100.0]),
         skew: get("sk", &[0.0]),
         skew_axis: get("sa", &[0.0]),
@@ -700,7 +809,7 @@ fn shape(o: &Map<String, Value>, warnings: &mut Vec<String>) -> Shape {
         },
         "sh" => Shape::Path(
             o.get("ks")
-                .map(|v| bez_prop(v, o.get("closed").map(flag_value)))
+                .map(|v| bez_prop(v, owner_closed(o, "ks")))
                 .unwrap_or_default(),
         ),
         "sr" => Shape::Star {
@@ -901,6 +1010,19 @@ pub fn prop(v: &Value) -> Prop {
     anim(v, numbers, Vec::new())
 }
 
+/// Whether the outline `owner` holds under `key` is closed, as `owner`
+/// says it: files before bodymovin 4.4.18 write it on a mask's `cl` or a
+/// path shape's `closed`, not on the outline's own `c`. Anything else
+/// says nothing (a shape's `cl` is a CSS class).
+pub(crate) fn owner_closed(owner: &Map<String, Value>, key: &str) -> Option<bool> {
+    let flag = match (key, owner.get("ty")) {
+        ("pt", None) => "cl",
+        ("ks", Some(ty)) if ty == "sh" => "closed",
+        _ => return None,
+    };
+    owner.get(flag).map(flag_value)
+}
+
 /// An outline property. `closed` is what its owner (a mask's `cl`, a path
 /// shape's `closed`) says, for an outline that does not say it itself:
 /// files written before bodymovin 4.4.18 keep it there.
@@ -934,6 +1056,65 @@ fn bez(v: &Value, closed: Option<bool>) -> Option<Bez> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn reading_a_file_decodes_no_picture_it_carries() {
+        // A picture of any size the file carries is kept as its encoded
+        // bytes: whoever reads the file, on whichever thread, decodes none.
+        let png = "iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAYAAABytg0kAAAAEElEQVR42mNgYPj/H4KhDAA/0gf5XBPgQgAAAABJRU5ErkJggg==";
+        let json = format!(
+            r#"{{"fr":10,"ip":0,"op":10,"w":100,"h":100,
+            "assets":[{{"id":"pic","w":40,"h":40,"e":1,"u":"","p":"data:image/png;base64,{png}"}}],
+            "layers":[{{"ty":2,"refId":"pic","ip":0,"op":10,"st":0,"ks":{{}}}}]}}"#
+        );
+        let c = parse(json.as_bytes()).unwrap();
+        let picture = &c.images["pic"];
+        assert!(picture.image.get().is_none());
+        let PictureSource::Carried(bytes) = &picture.source else {
+            panic!("{:?}", picture.source)
+        };
+        assert!(bytes.starts_with(b"\x89PNG"), "{:?}", &bytes[..8]);
+        // Decoded where the caller says, it is there.
+        assert!(c.decode_carried().is_empty());
+        assert_eq!(
+            picture.image.get().map(|i| (i.width(), i.height())),
+            Some((2, 2))
+        );
+    }
+
+    #[test]
+    fn a_data_url_in_capitals_is_carried_and_read() {
+        let png = "iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAYAAABytg0kAAAAEElEQVR42mNgYPj/H4KhDAA/0gf5XBPgQgAAAABJRU5ErkJggg==";
+        let json = format!(
+            r#"{{"fr":10,"ip":0,"op":10,"w":100,"h":100,
+            "assets":[{{"id":"pic","w":40,"h":40,"e":1,"u":"","p":"DATA:image/png;base64,{png}"}}],
+            "layers":[{{"ty":2,"refId":"pic","ip":0,"op":10,"st":0,"ks":{{}}}}]}}"#
+        );
+        let c = parse(json.as_bytes()).unwrap();
+        assert!(c.warnings.is_empty(), "{:?}", c.warnings);
+        let PictureSource::Carried(bytes) = &c.images["pic"].source else {
+            panic!("{:?}", c.images["pic"].source)
+        };
+        assert!(bytes.starts_with(b"\x89PNG"));
+    }
+
+    #[test]
+    fn a_picture_named_outside_the_file_s_folder_is_not_kept_and_warns() {
+        let json = br#"{"fr":10,"ip":0,"op":10,"w":100,"h":100,
+            "assets":[{"id":"out","w":40,"h":40,"u":"../","p":"secret.png"},
+                      {"id":"in","w":40,"h":40,"u":"images/","p":"a.png"}],
+            "layers":[]}"#;
+        let c = parse(json).unwrap();
+        assert!(!c.images.contains_key("out"));
+        assert_eq!(
+            c.images["in"].source,
+            PictureSource::Beside("images/a.png".to_owned())
+        );
+        assert_eq!(
+            c.warnings,
+            ["an image asset is not drawn: \"../secret.png\" is outside the animation's folder"]
+        );
+    }
 
     #[test]
     fn not_json_is_a_parse_error() {

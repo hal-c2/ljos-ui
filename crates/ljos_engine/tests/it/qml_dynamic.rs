@@ -242,6 +242,27 @@ fn the_place_named_for_a_text_is_where_its_types_are_looked_for() {
     assert_eq!(h.num(object(&h, root, "kid"), "n"), 2.0);
 }
 
+/// The place a text is given names its file, and so its dialect: text
+/// placed at a `.ljos` file is Ljós's API (#1357).
+#[test]
+fn a_text_placed_at_a_ljos_file_is_compiled_as_ljos() {
+    let (h, root) = made();
+    h.engine.set_component_text_compiler(Some(compiler()));
+    call(
+        &h,
+        root,
+        "text",
+        &[
+            "import Ljos.Ui\nItem { objectName: \"placed\"; property int n: 7 }",
+            "sub/Placed.ljos",
+        ],
+    );
+    assert_eq!(string(&h, root, "caught"), "");
+    let kid = object(&h, root, "kid");
+    assert_eq!(string(&h, kid, "objectName"), "placed");
+    assert_eq!(h.num(kid, "n"), 7.0);
+}
+
 #[test]
 fn what_is_wrong_with_a_text_is_an_error_that_says_where() {
     let (h, root) = made();
@@ -414,6 +435,31 @@ fn a_file_written_while_the_program_runs_is_compiled_when_a_script_asks() {
         h.engine.resolve_url(kid, "art.png"),
         ljos_engine::file_url(&dir.join("art.png"))
     );
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+/// The engine's key has no extension, so the compiler is told the file's
+/// dialect by the key it is asked with: `.ljos` from the address (#1357).
+#[test]
+fn a_ljos_file_reached_by_its_address_is_compiled_as_ljos() {
+    let (h, root) = made();
+    h.engine.set_component_text_compiler(Some(compiler()));
+    let dir = scratch("dialect");
+    let part = dir.join("Part.ljos");
+    std::fs::write(
+        &part,
+        "import Ljos.Ui\nItem { objectName: \"part\"; property int n: 6 }\n",
+    )
+    .unwrap();
+    let url = ljos_engine::file_url(&part);
+
+    call(&h, root, "load", &[&url]);
+    let comp = object(&h, root, "comp");
+    assert_eq!(h.num(comp, "status"), 1.0, "{}", error_string(&h, comp));
+    h.engine.invoke_by_name(root, "make", &[]).unwrap();
+    let kid = object(&h, root, "kid");
+    assert_eq!(string(&h, kid, "objectName"), "part");
+    assert_eq!(h.num(kid, "n"), 6.0);
     let _ = std::fs::remove_dir_all(dir);
 }
 

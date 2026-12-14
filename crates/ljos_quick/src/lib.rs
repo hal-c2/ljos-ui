@@ -141,8 +141,9 @@ pub use handlers::{
 };
 pub use image::{
     AnimatedImage, BorderImage, BorderImageBorder, Image, ImageBase, ImageKey, ImageLoad,
-    ImagePaint, ImageReply, ImageStore, LoadError, Request as ImageRequest, decode_texture_bytes,
-    fill_mode, image_status, kept_pixels, requested_size, tile_mode,
+    ImagePaint, ImageReply, ImageStore, LoadError, Request as ImageRequest, data_url_bytes,
+    decode_image_bytes, decode_texture_bytes, fill_mode, image_status, is_data_url, kept_pixels,
+    requested_size, tile_mode,
 };
 pub use image::{
     ImageFallback, ImageTint, asked_source_size, register_image_fallback, register_image_tint,

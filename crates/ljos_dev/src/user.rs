@@ -501,7 +501,8 @@ fn beside(loads: &[PathBuf], url: &str, key: &str, shared: &Shared) -> Vec<(Stri
                 None => return None,
             };
             let path = entry.path();
-            if format!("{dir}/{stem}") == key || !path.is_file() {
+            // The key may be named with its extension (`ComponentText::key`).
+            if format!("{dir}/{stem}") == ljos_ir::files::stem(key) || !path.is_file() {
                 return None;
             }
             // Named with its extension, which says its dialect.

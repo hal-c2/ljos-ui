@@ -55,6 +55,17 @@
 //! QtQuick.Shapes uses. What is not drawn yet is listed in
 //! `docs/ARCHITECTURE.md` (Lottie).
 //!
+//! ## Pictures
+//!
+//! An image layer's picture is decoded off the UI thread, whatever the
+//! file's size or where it came from, and the layer draws it once it
+//! arrives; until then it draws nothing. A picture the file carries (a
+//! `data:` URL) is decoded on the compute pool. One the file names is read
+//! relative to the file, and only at or below the file's folder: a name
+//! that climbs out, is absolute or is a URL of its own is refused, its
+//! layer draws nothing and the file's warnings name it ([`asset`] has the
+//! rule). A file from anywhere can show no picture but its own.
+//!
 //! ## At rest
 //!
 //! The frame clock runs only while the animation plays and can be seen:
@@ -64,6 +75,7 @@
 //! or finished, nothing is scheduled.
 
 pub mod anim;
+pub mod asset;
 pub mod clock;
 mod cut;
 mod effect;
@@ -78,14 +90,15 @@ mod typeset;
 
 use std::fmt;
 use std::rc::Rc;
+use std::sync::Arc;
 use std::time::Duration;
 
 use ljos::item::kurbo::{Affine, Size};
-use ljos::item::{self, DisplayListBuilder, ItemPaint, PaintedItem, TextEngine};
+use ljos::item::{self, DisplayListBuilder, ImageHandle, ItemPaint, PaintedItem, TextEngine};
 use ljos::prelude::*;
 
 use crate::clock::Clock;
-use crate::model::{Composition, LoadError};
+use crate::model::{Composition, LoadError, PictureSource};
 use crate::render::Op;
 
 const CATEGORY: &str = "qt.lottieqt.lottie.parser";
@@ -517,7 +530,8 @@ fn shown_tracked(e: &Engine, me: ObjectId) -> bool {
 /// What one load carries back.
 enum Outcome {
     Bytes(Vec<u8>),
-    Parsed(Result<Composition, LoadError>),
+    /// Boxed: a composition is large beside the bytes it was read from.
+    Parsed(Box<Result<Composition, LoadError>>),
     Missing,
 }
 
@@ -573,7 +587,7 @@ fn load(e: &Engine, me: ObjectId) {
             let spawned = ljos::task::spawn(
                 e,
                 move || match read(&mut file) {
-                    Ok(bytes) => Outcome::Parsed(model::parse(&bytes)),
+                    Ok(bytes) => Outcome::Parsed(Box::new(model::parse(&bytes))),
                     Err(_) => Outcome::Missing,
                 },
                 move |e, got| arrived(e, me, generation, got.unwrap_or(Outcome::Missing)),
@@ -593,7 +607,7 @@ fn load(e: &Engine, me: ObjectId) {
 fn parse_in_background(e: &Engine, me: ObjectId, generation: u64, bytes: Vec<u8>) {
     let spawned = ljos::task::spawn(
         e,
-        move || Outcome::Parsed(model::parse(&bytes)),
+        move || Outcome::Parsed(Box::new(model::parse(&bytes))),
         move |e, got| arrived(e, me, generation, got.unwrap_or(Outcome::Missing)),
     );
     if spawned.is_err() {
@@ -615,7 +629,7 @@ fn arrived(e: &Engine, me: ObjectId, generation: u64, outcome: Outcome) {
     }
     let parsed = match outcome {
         Outcome::Bytes(bytes) => model::parse(&bytes),
-        Outcome::Parsed(parsed) => parsed,
+        Outcome::Parsed(parsed) => *parsed,
         Outcome::Missing => {
             set_status(e, me, status::ERROR);
             return;
@@ -645,6 +659,7 @@ fn arrived(e: &Engine, me: ObjectId, generation: u64, outcome: Outcome) {
     if glyphs::has_text(&comp) {
         item::with_text_engine(|engine| glyphs::resolve(&mut comp, engine));
     }
+    load_pictures(e, me, generation, &comp);
     let comp = Rc::new(comp);
     let (loops, direction) = e.untrack(|| {
         (
@@ -679,6 +694,73 @@ fn arrived(e: &Engine, me: ObjectId, generation: u64, outcome: Outcome) {
             m.anchor = now;
         });
         changed(e, me);
+    }
+}
+
+/// Has the pictures of `comp`'s image layers read and decoded off the UI
+/// thread, each drawn once it arrives: those the file carries on the
+/// compute pool, those it names beside the file ([`asset`]) through the
+/// image store. One that does not load leaves its layer empty, with a
+/// warning.
+fn load_pictures(e: &Engine, me: ObjectId, generation: u64, comp: &Composition) {
+    let mut base = None;
+    for picture in comp.images.values().filter(|p| p.image.get().is_none()) {
+        let arrived = {
+            let picture = Arc::clone(picture);
+            move |e: &Engine, got: Result<ImageHandle, String>| match got {
+                Ok(image) => {
+                    let _ = picture.image.set(image);
+                    let current = e.is_alive(me)
+                        && e.with(me, |m: &LottieAnimation| m.generation == generation)
+                            .unwrap_or(false);
+                    if current {
+                        item::repaint(e, me);
+                    }
+                }
+                Err(err) => e.log(
+                    LogLevel::Warning,
+                    CATEGORY,
+                    format!("an image asset is not drawn: {err}"),
+                ),
+            }
+        };
+        match &picture.source {
+            PictureSource::Carried(bytes) => {
+                let bytes = Arc::clone(bytes);
+                let spawned = ljos::task::spawn_for(
+                    e,
+                    "a picture a Lottie file carries",
+                    Some(me),
+                    move || item::decode_image(&bytes).map_err(|err| err.to_string()),
+                    move |e, got| arrived(e, got.unwrap_or_else(|panic| Err(panic.to_string()))),
+                );
+                if let Err(full) = spawned {
+                    e.log(
+                        LogLevel::Warning,
+                        CATEGORY,
+                        format!("an image asset is not drawn: {full}"),
+                    );
+                }
+            }
+            PictureSource::Beside(name) => {
+                let base = base.get_or_insert_with(|| {
+                    let source =
+                        e.untrack(|| e.read(me, LottieAnimation::SOURCE.index).to_js_string());
+                    e.resolve_url(me, &source)
+                });
+                let Some(url) = asset::beside(base, name) else {
+                    e.log(
+                        LogLevel::Warning,
+                        CATEGORY,
+                        format!("an image asset is not drawn: {base:?} is in no folder"),
+                    );
+                    continue;
+                };
+                item::load_image(e, &url, move |e, got| {
+                    arrived(e, got.map_err(|err| err.to_string()));
+                });
+            }
+        }
     }
 }
 
