@@ -214,7 +214,12 @@ fn lay_roles<S: LookScope>(engine: &Engine, att: ObjectId, s: ObjectId, roles: [
 pub fn register<S: LookScope>(engine: &Engine) {
     engine.register_type(S::LOOK.attached_module, Version::new(1, 0), S::attacher());
     engine.on_attached_created_of::<S>(|e, _owner, att| {
-        let _ = e.effect_in(att, move |e| sync::<S>(e, att));
+        // The object is made by the first read of it, often a control's
+        // binding evaluated while the control is made, in a batch. An effect
+        // that waited for the batch's end would let that read see no
+        // `scheme` (`font.pixelSize: control.MacOSLook.scheme.fontSize`
+        // threw on null), so its first run is now.
+        let _ = e.effect_now_in(att, move |e| sync::<S>(e, att));
         true
     });
 }

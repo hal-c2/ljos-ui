@@ -511,6 +511,31 @@ Feature: An item's appearance
         | iOS     |
         | macOS   |
 
+    # A control's first read of its scheme is made while the control is,
+    # in a grouped binding such as `font.pixelSize`: the scheme is there
+    # already, so nothing is read off null.
+    Scenario Outline: A <module> control has its scheme from the moment it is made
+      Given the QML:
+        """ljos
+        import Ljos.Ui
+        import Ljos.Controls.<module>
+        Item {
+          Switch { objectName: "outside"; text: "Ag" }
+          Pane {
+            Appearance.dark: true
+            Switch { objectName: "inside"; text: "Ag" }
+          }
+        }
+        """
+      Then the log has no warnings
+
+      Examples:
+        | module  |
+        | Fluent  |
+        | Windows |
+        | iOS     |
+        | macOS   |
+
   # Basic and Fusion draw with `palette`: an item that sets a member of
   # Appearance gives the controls in it the look's colours for its light
   # or dark and its accent, and its ground and the colour on it are the
