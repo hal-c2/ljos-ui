@@ -49,6 +49,9 @@ const MAX_PIXELS: f64 = 4096.0 * 4096.0;
 /// picture asked longer would not be the size it is indexed as.
 const MAX_SIDE: f64 = u16::MAX as f64;
 
+/// How near two of Skottie's numbers are to count as the same.
+const NEARLY_ZERO: f32 = 1.0 / 4096.0;
+
 /// Black & White's weights, in After Effects' order, when a file leaves
 /// them out: reds, yellows, greens, cyans, blues, magentas.
 const BLACK_AND_WHITE: [f64; 6] = [40.0, 60.0, 40.0, 60.0, 20.0, 80.0];
@@ -234,10 +237,23 @@ fn easy_levels(c: &[Prop], t: f64) -> Option<ChannelLevels> {
         channels: [Levels::IDENTITY; 4],
         tables: None,
     };
-    match num(c, 0, t, 1.0).trunc() as i64 {
+    let channel = num(c, 0, t, 1.0).trunc() as i64;
+    if !(1..=5).contains(&channel) {
+        return None;
+    }
+    // Each end going where it is, unbent, is no map to Skottie, whatever
+    // the ends are: a range of no width is not then a step, nor does a
+    // clip cut what lies past them.
+    let near = |a: f32, b: f32| (a - b).abs() <= NEARLY_ZERO;
+    if near(levels.gamma, 1.0)
+        && near(levels.in_black, levels.out_black)
+        && near(levels.in_white, levels.out_white)
+    {
+        return Some(out);
+    }
+    match channel {
         1 => out.rgb = levels,
-        channel @ 2..=5 => out.channels[(channel - 2) as usize] = levels,
-        _ => return None,
+        channel => out.channels[(channel - 2) as usize] = levels,
     }
     Some(out)
 }
@@ -288,13 +304,29 @@ impl Levels {
     /// nought i times reaches, over 256. Those sums fall just short of
     /// 1, so a gamma of 0 (a power of infinity, unguarded) takes even a
     /// full channel to the output black.
+    ///
+    /// A step at or past either end of the input range is that end's
+    /// output, as lottie-web takes it, before gamma bends anything: a
+    /// gamma of 0 past the input white would otherwise be nought times
+    /// infinity.
     fn table(&self) -> [f32; 256] {
         let power = 1.0 / f64::from(self.gamma);
+        let [in_black, in_white, out_black, out_white] =
+            [self.in_black, self.in_white, self.out_black, self.out_white].map(f64::from);
+        let reversed = in_white < in_black;
+        let (low, high) = (in_black.min(in_white), in_black.max(in_white));
         let mut at = 0.0f64;
         std::array::from_fn(|_| {
-            let v = self.curve(at / 256.0, power) as f32;
+            let v = at / 256.0;
+            let out = if v <= low {
+                self.clamped(if reversed { out_white } else { out_black })
+            } else if v >= high {
+                self.clamped(if reversed { out_black } else { out_white })
+            } else {
+                self.curve(v, power)
+            };
             at += 256.0 / 255.0;
-            v
+            out as f32
         })
     }
 
@@ -309,8 +341,12 @@ impl Levels {
         } else {
             ((v - in_black) / d).max(0.0)
         };
-        let out = out_black + (out_white - out_black) * t.powf(power);
-        // Kept to [0, 1], and to the output range on the sides asked.
+        self.clamped(out_black + (out_white - out_black) * t.powf(power))
+    }
+
+    /// `out` kept to [0, 1], and to the output range on the sides asked.
+    fn clamped(&self, out: f64) -> f64 {
+        let [out_black, out_white] = [self.out_black, self.out_white].map(f64::from);
         let rising = out_black <= out_white;
         let mut bounds = [0.0f64, 1.0];
         if self.clip_black {
@@ -641,6 +677,12 @@ impl ColorMap {
         }
     }
 
+    /// Whether the map is a straight line in colour, so that mapping a
+    /// gradient's stops maps every colour between them: only Tint is.
+    fn is_linear(&self) -> bool {
+        matches!(self, Self::Tint { .. })
+    }
+
     fn rgba(&self, c: Rgba) -> Rgba {
         let straight = if c.a > 0.0 {
             [c.r / c.a, c.g / c.a, c.b / c.a]
@@ -672,24 +714,33 @@ impl ColorMap {
 /// colour of what it paints, and the coverage of ops one over another is
 /// the layer's.
 ///
+/// A gradient is drawn into pixels too, unless the map is a straight line
+/// in colour: mapping its stops maps the colours between them only then
+/// (a Threshold of a black to white ramp is black then white, not the
+/// ramp between its mapped ends).
+///
 /// A map that gives clear pixels a colour (Levels raising alpha's output
 /// black) colours every clear pixel of its [`filter_region`], as far as
-/// lottie-web's filter reaches.
+/// lottie-web's filter reaches, and nothing outside it: on a turned layer
+/// that region is turned with it, and the pixels around it stay clear.
 fn recolour_drawn(ops: &mut Vec<Op>, map: &ColorMap, area: Rect, world: Affine, own: Option<Rect>) {
     let lifts = map.straight([0.0; 3], 0.0).1 > 0.0;
-    let mut placed = false;
-    if lifts && let Some(region) = filter_region(ops, world, own) {
-        placed = true;
+    let mut region = None;
+    if lifts && let Some(path) = filter_region(ops, world, own) {
+        let path = Arc::new(path);
+        region = Some(path.clone());
         ops.insert(
             0,
             Op {
-                path: Arc::new(region),
+                path,
                 style: ShapeStyle::Fill(FillRule::NonZero),
                 brush: Brush::Solid(Rgba::TRANSPARENT),
             },
         );
     }
-    let rect = (lifts || overlapping(ops))
+    let placed = region.is_some();
+    let graded = !map.is_linear() && ops.iter().any(|op| matches!(op.brush, Brush::Gradient(_)));
+    let rect = (lifts || graded || overlapping(ops))
         .then(|| pixel_rect(ops, |b| b, area, 0.0))
         .flatten();
     let Some(mut px) = rect.and_then(|r| draw(ops, r, Vec2::ZERO)) else {
@@ -702,9 +753,18 @@ fn recolour_drawn(ops: &mut Vec<Op>, map: &ColorMap, area: Rect, world: Affine, 
         recolour(ops, map);
         return;
     };
-    for p in px.channels.as_chunks_mut::<4>().0 {
+    let inside = region.and_then(|path| {
+        let cover = Op {
+            path,
+            style: ShapeStyle::Fill(FillRule::NonZero),
+            brush: Brush::Solid(Rgba::from_straight(1.0, 1.0, 1.0, 1.0)),
+        };
+        draw(&[cover], px.rect, Vec2::ZERO)
+    });
+    for (k, p) in px.channels.as_chunks_mut::<4>().0.iter_mut().enumerate() {
         let c = map.rgba(Rgba::from_premul(p[0], p[1], p[2], p[3]));
-        *p = [c.r, c.g, c.b, c.a];
+        let cover = inside.as_ref().map_or(1.0, |m| m.channels[k * 4 + 3]);
+        *p = [c.r, c.g, c.b, c.a].map(|v| v * cover);
     }
     if let Some(op) = picture_op(&px) {
         *ops = vec![op];
@@ -1110,6 +1170,91 @@ mod tests {
         assert_eq!(image.image.data()[middle..middle + 4], [255; 4]);
     }
 
+    /// A Threshold of a gradient thresholds each colour along it, not the
+    /// two stops: black then white, never the ramp between mapped ends.
+    #[test]
+    fn threshold_of_a_gradient_is_drawn_into_pixels() {
+        use ljos::item::{GradientGeometry, GradientStop, Spread};
+        let stop = |offset, v| GradientStop {
+            offset,
+            color: Rgba::from_straight(v, v, v, 1.0),
+        };
+        let ramp = BrushGradient::new(
+            GradientGeometry::Linear {
+                start: Point::new(0.0, 0.0),
+                end: Point::new(20.0, 0.0),
+            },
+            vec![stop(0.0, 0.0), stop(1.0, 1.0)],
+            Spread::Pad,
+        );
+        let area = Rect::new(0.0, 0.0, 40.0, 40.0);
+        let mut ops = vec![Op {
+            path: Arc::new(Rect::new(0.0, 0.0, 20.0, 4.0).to_path(TOLERANCE)),
+            style: ShapeStyle::Fill(FillRule::NonZero),
+            brush: Brush::Gradient(Arc::new(ramp)),
+        }];
+        recolour_drawn(
+            &mut ops,
+            &ColorMap::Threshold(0.5),
+            area,
+            Affine::IDENTITY,
+            None,
+        );
+        let [op] = ops.as_slice() else {
+            panic!("{} ops", ops.len());
+        };
+        let Brush::Image(image) = &op.brush else {
+            panic!("the gradient's stops mapped, not its pixels");
+        };
+        let (w, data) = (image.image.width() as usize, image.image.data());
+        let row = w * 4 * 2;
+        assert_eq!(data[row..row + 4], [0, 0, 0, 255]);
+        assert_eq!(data[row + (w - 1) * 4..row + w * 4], [255; 4]);
+    }
+
+    /// On a turned layer the lifted region is turned with it: the pixels
+    /// of its box outside it stay clear.
+    #[test]
+    fn levels_raising_alpha_colour_only_a_turned_layers_region() {
+        let area = Rect::new(0.0, 0.0, 40.0, 40.0);
+        let world = Affine::rotate_about(std::f64::consts::FRAC_PI_4, Point::new(15.0, 15.0));
+        let mut square = Rect::new(10.0, 10.0, 20.0, 20.0).to_path(TOLERANCE);
+        square.apply_affine(world);
+        let mut ops = vec![Op {
+            path: Arc::new(square),
+            style: ShapeStyle::Fill(FillRule::NonZero),
+            brush: Brush::Solid(Rgba::from_straight(1.0, 1.0, 1.0, 1.0)),
+        }];
+        let half = Levels {
+            out_black: 0.5,
+            ..Levels::IDENTITY
+        };
+        let map = ColorMap::Levels(ChannelLevels {
+            rgb: Levels::IDENTITY,
+            channels: [Levels::IDENTITY, Levels::IDENTITY, Levels::IDENTITY, half],
+            tables: None,
+        });
+        recolour_drawn(&mut ops, &map, area, world, None);
+        let [op] = ops.as_slice() else {
+            panic!("{} ops", ops.len());
+        };
+        let Brush::Image(image) = &op.brush else {
+            panic!("not drawn into pixels");
+        };
+        let (w, h) = (image.image.width() as usize, image.image.height() as usize);
+        let data = image.image.data();
+        let px = |x: usize, y: usize| &data[(y * w + x) * 4..(y * w + x) * 4 + 4];
+        // The box's corner lies outside the turned region.
+        assert_eq!(px(0, 0), [0, 0, 0, 0]);
+        assert_eq!(px(w / 2, h / 2), [255; 4]);
+        // Between the square's tip and the region's, half-opaque black.
+        assert!(
+            (0..w).any(|x| px(x, h / 2) == [0, 0, 0, 128]),
+            "{:?}",
+            (0..w).map(|x| px(x, h / 2).to_vec()).collect::<Vec<_>>()
+        );
+    }
+
     /// Levels raising alpha that cannot be drawn into pixels (more of
     /// them than `MAX_PIXELS`) maps the layer's shapes, and only those:
     /// the clear region put in to be drawn into pixels is taken out
@@ -1312,6 +1457,46 @@ mod tests {
         // An identity table reads back what it is given, near enough.
         assert!((levels.at(1, 0.3) - 0.3).abs() < 2e-3);
         assert!((levels.at(1, 1.0) - 1.0).abs() < 1e-6);
+    }
+
+    /// Gamma 0 past an input white below 1, onto an output range of no
+    /// width, is that output, not nought times infinity.
+    #[test]
+    fn pro_levels_tables_past_the_input_range_take_its_end() {
+        let curve = Levels {
+            in_white: 0.5,
+            gamma: 0.0,
+            out_black: 0.5,
+            out_white: 0.5,
+            ..Levels::IDENTITY
+        };
+        assert!(
+            curve.table().iter().all(|&v| v == 0.5),
+            "{:?}",
+            curve.table()
+        );
+        let reversed = Levels {
+            in_black: 0.5,
+            in_white: 0.0,
+            gamma: 0.0,
+            ..Levels::IDENTITY
+        };
+        let table = reversed.table();
+        assert_eq!((table[0], table[255]), (1.0, 0.0));
+        assert!(table.iter().all(|v| v.is_finite()));
+    }
+
+    /// Easy Levels whose ends go where they are, unbent, maps nothing,
+    /// as Skottie skips it: not even a clip.
+    #[test]
+    fn easy_levels_with_each_end_in_place_maps_nothing() {
+        let controls: Vec<Prop> = [1.0, 0.0, 0.3, 0.3, 1.0, 0.3, 0.3, 1.0, 1.0]
+            .map(|v| fixed(serde_json::json!(v)))
+            .into();
+        let levels = easy_levels(&controls, 0.0).expect("a channel");
+        for v in [0.0, 0.2, 0.3, 0.9] {
+            assert_eq!(levels.at(0, v), v);
+        }
     }
 
     #[test]
