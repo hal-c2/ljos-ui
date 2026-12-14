@@ -1452,7 +1452,7 @@ mod tests {
         crate::render::BlendGroup { mode, id }
     }
 
-    fn near(got: &[f32], want: Rgba) -> bool {
+    fn near_px(got: &[f32], want: Rgba) -> bool {
         got.iter()
             .zip([want.r, want.g, want.b, want.a])
             .all(|(a, b)| (a - b).abs() <= 2.0 / 255.0)
@@ -1493,7 +1493,10 @@ mod tests {
             .iter()
             .map(|&c| f32::from(c) / 255.0)
             .collect();
-        assert!(near(&px, Rgba::from_straight(0.0, 0.0, 0.0, 1.0)), "{px:?}");
+        assert!(
+            near_px(&px, Rgba::from_straight(0.0, 0.0, 0.0, 1.0)),
+            "{px:?}"
+        );
     }
 
     /// Groups nest: the inner one mixes with the outer one's own drawing
@@ -1515,7 +1518,7 @@ mod tests {
         let want = BlendMode::Screen.composite(solid(c0), inner);
         let at = (4 * px.w + 4) * 4;
         assert!(
-            near(&px.channels[at..at + 4], want),
+            near_px(&px.channels[at..at + 4], want),
             "{:?} vs {want:?}",
             &px.channels[at..at + 4]
         );
