@@ -299,8 +299,19 @@ fn ease_json(e: &Ease) -> Option<Value> {
 }
 
 /// Writes segments one after the other from `t`, then `last` where they
-/// end.
-fn emit<T: LoopValue>(t: f64, segs: &[Seg<T>], last: &T) -> Vec<Value> {
+/// end; none when a number in them is past what an f64 holds, since JSON
+/// would write it as `null` and the property would lose its value. Every
+/// loop goes through here, so `offset`, `pingpong` and `continue` are
+/// guarded alike.
+fn emit<T: LoopValue>(t: f64, segs: &[Seg<T>], last: &T) -> Option<Vec<Value>> {
+    let finite = t.is_finite()
+        && last.is_finite()
+        && segs
+            .iter()
+            .all(|s| s.dur.is_finite() && s.from.is_finite() && s.to.is_finite());
+    if !finite {
+        return None;
+    }
     let mut out = Vec::with_capacity(segs.len() + 1);
     let mut t = t;
     for s in segs {
@@ -325,7 +336,7 @@ fn emit<T: LoopValue>(t: f64, segs: &[Seg<T>], last: &T) -> Vec<Value> {
         t += s.dur;
     }
     out.push(json!({"t": t, "s": last.to_json()}));
-    out
+    t.is_finite().then_some(out)
 }
 
 fn segments<T: LoopValue>(keys: &[Key<T>]) -> Vec<Seg<T>> {
@@ -356,8 +367,9 @@ fn segments<T: LoopValue>(keys: &[Key<T>]) -> Vec<Seg<T>> {
 const SLOPE_STEP: f64 = 1e-3;
 
 /// The keyframes of `keys` with the loop written in, as JSON. `None` also
-/// when `continue` would go past what an `f64` holds (a layer that ends
-/// near `f64::MAX`): the property keeps its own value.
+/// when the loop would go past what an `f64` holds (`continue` to a layer
+/// that ends near `f64::MAX`, `offset` over keys near it): the property
+/// keeps its own value.
 fn repeat<T: LoopValue>(
     keys: &[Key<T>],
     l: &Loop,
@@ -400,12 +412,9 @@ fn repeat<T: LoopValue>(
             }
             let before = anim.at(last.t - h).into_owned();
             let to = last.start.moved(&before, &last.start, (end - last.t) / h);
-            if !to.is_finite() {
-                return None;
-            }
             let mut all = segs.clone();
             all.push(linear(end - last.t, last.start.clone(), to.clone()));
-            return Some(emit(first.t, &all, &to));
+            return emit(first.t, &all, &to);
         }
         let room = MAX_KEYS.saturating_sub(segs.len()) / span.len().max(1);
         let times = (((range.1 - last.t) / period).ceil() as usize).clamp(1, room.max(1));
@@ -428,7 +437,7 @@ fn repeat<T: LoopValue>(
                 }
             }
         }
-        return Some(emit(first.t, &all, &end));
+        return emit(first.t, &all, &end);
     }
     // The span: the first key to key `b`.
     let b = match l.span {
@@ -459,12 +468,9 @@ fn repeat<T: LoopValue>(
         let from = first
             .start
             .moved(&first.start, &after, -(first.t - start) / h);
-        if !from.is_finite() {
-            return None;
-        }
         let mut all = vec![linear(first.t - start, from, first.start.clone())];
         all.extend(segs);
-        return Some(emit(start, &all, &last.start));
+        return emit(start, &all, &last.start);
     }
     let room = MAX_KEYS.saturating_sub(segs.len()) / span.len().max(1);
     let times = (((first.t - range.0) / period).ceil() as usize).clamp(1, room.max(1));
@@ -478,7 +484,7 @@ fn repeat<T: LoopValue>(
         }
     }
     all.extend(segs);
-    Some(emit(first.t - times as f64 * period, &all, &last.start))
+    emit(first.t - times as f64 * period, &all, &last.start)
 }
 
 fn linear<T: LoopValue>(dur: f64, from: T, to: T) -> Seg<T> {
@@ -776,6 +782,27 @@ mod tests {
             ("loopIn('continue')", (-f64::MAX, 40.0)),
         ] {
             let p = json!({"a": 1, "k": keys.clone(), "x": source});
+            assert_eq!(bake(&p, &read(source), range, 10.0), None, "{source}");
+        }
+    }
+
+    #[test]
+    fn offset_past_what_a_number_holds_keeps_the_property_s_own_value() {
+        // Each repeat adds the span's change once more, so the third copy
+        // of a change of 1e308 is past f64::MAX either way.
+        for (keys, source, range) in [
+            (
+                linear_keys(&[(0.0, 0.0), (10.0, 1e308)]),
+                "loopOut('offset')",
+                (0.0, 40.0),
+            ),
+            (
+                linear_keys(&[(10.0, 0.0), (20.0, 1e308)]),
+                "loopIn('offset')",
+                (-20.0, 20.0),
+            ),
+        ] {
+            let p = json!({"a": 1, "k": keys, "x": source});
             assert_eq!(bake(&p, &read(source), range, 10.0), None, "{source}");
         }
     }
