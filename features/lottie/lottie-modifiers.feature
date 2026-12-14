@@ -585,8 +585,9 @@ Feature: Modifiers reshape the shapes before them
     # about its middle and moves it 30 right. An offset of -1.5 takes a
     # step and a half back: half the size, then 1 / (1 + (2 - 1) / 2) of
     # that, 8 wide at 5. Each copy after it is a whole step on: 16 wide at
-    # 35, then 32 wide at 65. Qt leaves 12, 50, inside the first copy,
-    # unfilled.
+    # 35, then 32 wide at 65. Qt's copies grow far larger: its picture is
+    # white from x 11 on, so 12, 50 and 45, 50, between the copies here,
+    # are filled there.
     @qt-diverges
     Scenario: A repeater's negative offset starts the copies back, smaller
       Given the text file "repeater-offset-back.json":
@@ -778,3 +779,58 @@ Feature: Modifiers reshape the shapes before them
       And the pixel at 28, 72 of the window is "#ffffff"
       And the pixel at 50, 50 of the window is "#ffffff"
       And the pixel at 80, 20 of the window is "#000000"
+
+    # A two-pointed star, its tips 45 above and below its middle and its
+    # inner corners 25 to either side. Each inner corner's handles, a
+    # quarter of the circle through it long, run across its radius, so
+    # the sides swell out past where the straight sides run: 66, 30 and
+    # 33, 69 are outside the straight star by more than two pixels and
+    # inside this one.
+    Scenario: A star's inner roundness bends the sides through its inner corners
+      Given the text file "star-inner-round.json":
+        """
+        {"v":"5.7.0","fr":10,"ip":0,"op":10,"w":100,"h":100,"layers":[{"ty":4,"ip":0,"op":10,"st":0,"ks":{},"shapes":[
+        {"ty":"sr","sy":1,"d":1,"pt":{"a":0,"k":2},"p":{"a":0,"k":[50,50]},"r":{"a":0,"k":0},"or":{"a":0,"k":45},"ir":{"a":0,"k":25},"os":{"a":0,"k":0},"is":{"a":0,"k":100}},
+        {"ty":"fl","c":{"a":0,"k":[1,1,1,1]},"o":{"a":0,"k":100},"r":1}
+        ]}]}
+        """
+      And the QML:
+        """qml
+        import QtQuick
+        import Qt.labs.lottieqt
+        Item {
+          width: 100; height: 100
+          LottieAnimation { source: "star-inner-round.json"; autoPlay: false }
+        }
+        """
+      Then the pixel at 66, 30 of the window is "#ffffff"
+      And the pixel at 33, 69 of the window is "#ffffff"
+      And the pixel at 50, 50 of the window is "#ffffff"
+      And the pixel at 85, 15 of the window is "#000000"
+
+  # Qt's Lottie player says nothing of a twist.
+  @ljos-only
+  Rule: A twist is not drawn, and the log says so
+
+    Scenario: A twist leaves the shapes before it as they are and says so
+      Given the text file "twist.json":
+        """
+        {"v":"5.7.0","fr":10,"ip":0,"op":10,"w":100,"h":100,"layers":[{"ty":4,"ip":0,"op":10,"st":0,"ks":{},"shapes":[
+        {"ty":"rc","d":1,"p":{"a":0,"k":[50,50]},"s":{"a":0,"k":[60,60]},"r":{"a":0,"k":0}},
+        {"ty":"tw","a":{"a":0,"k":90},"c":{"a":0,"k":[50,50]}},
+        {"ty":"fl","c":{"a":0,"k":[1,1,1,1]},"o":{"a":0,"k":100},"r":1}
+        ]}]}
+        """
+      And the QML:
+        """qml
+        import QtQuick
+        import Qt.labs.lottieqt
+        Item {
+          width: 100; height: 100
+          LottieAnimation { source: "twist.json"; autoPlay: false }
+        }
+        """
+      Then the pixel at 22, 22 of the window is "#ffffff"
+      And the pixel at 78, 78 of the window is "#ffffff"
+      And the pixel at 50, 50 of the window is "#ffffff"
+      And the log has an info matching "a twist .tw. is not drawn"
