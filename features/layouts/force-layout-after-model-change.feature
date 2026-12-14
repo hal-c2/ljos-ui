@@ -4,6 +4,8 @@
 #   https://doc.qt.io/qt-6/qml-qtquick-grid.html#forceLayout-method
 #   https://doc.qt.io/qt-6/qml-qtquick-flow.html#forceLayout-method
 #   https://doc.qt.io/qt-6/qml-qtquick-listview.html#forceLayout-method
+#   https://doc.qt.io/qt-6/qml-qtquick-tableview.html#forceLayout-method
+#   https://doc.qt.io/qt-6/qml-qtquick-treeview.html
 #   https://doc.qt.io/qt-6/qml-qtquick-repeater.html
 # Verified on Qt 6.11.2 (qml6, offscreen).
 
@@ -123,25 +125,44 @@ Feature: A layout forced after a model change measures the new delegates
         objectName: "root"
         width: 400; height: 400
         property var rows: ["a", "b"]
-        property int n: 2
         property string seen: ""
         Timer { id: later; objectName: "later"; interval: 10; onTriggered: root.grow() }
         function grow() {
           rows = ["a", "b", "c", "d"]
-          byList.forceLayout()
-          n = 3
-          byCount.forceLayout()
-          seen = [byList.count, byList.contentHeight, byList.itemAtIndex(3) !== null].join(",")
-            + " " + [byCount.count, byCount.contentHeight, byCount.itemAtIndex(2) !== null].join(",")
+          list.forceLayout()
+          seen = [list.count, list.contentHeight, list.itemAtIndex(3) !== null].join(",")
         }
         ListView {
-          id: byList
+          id: list
           width: 100; height: 300
           model: root.rows
           delegate: Rectangle { width: 100; height: 20 }
         }
+      }
+      """
+    When the method "start" of "later" is called
+    And 20 milliseconds pass
+    Then the property "seen" of "root" is "4,80,true"
+
+  @qt-parity
+  Scenario: A list view forced after its count changed has the new rows
+    Given the QML:
+      """qml
+      import QtQuick
+      Item {
+        id: root
+        objectName: "root"
+        width: 400; height: 400
+        property int n: 2
+        property string seen: ""
+        Timer { id: later; objectName: "later"; interval: 10; onTriggered: root.grow() }
+        function grow() {
+          n = 3
+          list.forceLayout()
+          seen = [list.count, list.contentHeight, list.itemAtIndex(2) !== null].join(",")
+        }
         ListView {
-          id: byCount
+          id: list
           width: 100; height: 300
           model: root.n
           delegate: Rectangle { width: 100; height: 20 }
@@ -150,14 +171,11 @@ Feature: A layout forced after a model change measures the new delegates
       """
     When the method "start" of "later" is called
     And 20 milliseconds pass
-    Then the property "seen" of "root" is "4,80,true 3,60,true"
+    Then the property "seen" of "root" is "3,60,true"
 
-  # Qt 6.11 runs this handler before the Repeater and the view hear of the
-  # change, and its forced layouts measure the old delegates ("40", and
-  # "25x20 2,40"). Ljós brings them up to date first, as forceLayout()
-  # says it lays out what there is now.
-  @qt-diverges
-  Scenario: A layout forced in the handler of its model's own change has the new delegates
+  # Without the forced layout Qt 6.11 still shows "2,40,false" here.
+  @qt-parity
+  Scenario: A table view forced after its model was given anew has the new rows
     Given the QML:
       """qml
       import QtQuick
@@ -166,23 +184,103 @@ Feature: A layout forced after a model change measures the new delegates
         objectName: "root"
         width: 400; height: 400
         property var rows: ["a", "b"]
-        property int n: 2
         property string seen: ""
-        property string seenByCount: ""
+        Timer { id: later; objectName: "later"; interval: 10; onTriggered: root.grow() }
+        function grow() {
+          rows = ["a", "b", "c", "d"]
+          table.forceLayout()
+          seen = [table.rows, table.contentHeight, table.itemAtCell(0, 3) !== null].join(",")
+        }
+        TableView {
+          id: table
+          width: 100; height: 300
+          model: root.rows
+          delegate: Rectangle { implicitWidth: 100; implicitHeight: 20 }
+        }
+      }
+      """
+    When the method "start" of "later" is called
+    And 20 milliseconds pass
+    Then the property "seen" of "root" is "4,80,true"
+
+  # Without the forced layout Qt 6.11 still shows "1,20,false" here.
+  @qt-parity
+  Scenario: A tree view forced after it was given another model has the new rows
+    Given the QML:
+      """qml
+      import QtQuick
+      import Qt.labs.qmlmodels
+      Item {
+        id: root
+        objectName: "root"
+        width: 400; height: 400
+        property string seen: ""
+        Timer { id: later; objectName: "later"; interval: 10; onTriggered: root.swap() }
+        function swap() {
+          tree.model = more
+          tree.forceLayout()
+          seen = [tree.rows, tree.contentHeight, tree.itemAtCell(0, 2) !== null].join(",")
+        }
+        TreeModel { id: one; rows: [{ name: "a" }]; TableModelColumn { display: "name" } }
+        TreeModel { id: more; rows: [{ name: "a" }, { name: "b" }, { name: "c" }]; TableModelColumn { display: "name" } }
+        TreeView {
+          id: tree
+          width: 100; height: 300
+          model: one
+          delegate: Rectangle { implicitWidth: 100; implicitHeight: 20 }
+        }
+      }
+      """
+    When the method "start" of "later" is called
+    And 20 milliseconds pass
+    Then the property "seen" of "root" is "3,60,true"
+
+  # Qt 6.11 runs this handler before the Repeater hears of the change, and
+  # its forced layout measures the old delegates ("40"). Ljós brings them
+  # up to date first, as forceLayout() says it lays out what there is now.
+  @qt-diverges
+  Scenario: A column forced in the handler of its model's own change has the new rows
+    Given the QML:
+      """qml
+      import QtQuick
+      Item {
+        id: root
+        objectName: "root"
+        width: 400; height: 400
+        property var rows: ["a", "b"]
+        property string seen: ""
         function grow() { rows = ["a", "b", "c", "d"] }
-        function more() { n = 5 }
         onRowsChanged: {
           column.forceLayout()
           seen = column.height
         }
-        onNChanged: {
-          flow.forceLayout()
-          list.forceLayout()
-          seenByCount = flow.width + "x" + flow.height + " " + [list.count, list.contentHeight].join(",")
-        }
         Column {
           id: column
           Repeater { model: root.rows; Rectangle { width: 10; height: 20 } }
+        }
+      }
+      """
+    When the method "grow" of "root" is called
+    Then the property "seen" of "root" is "80"
+
+  # Qt 6.11 runs this handler before the Repeater and the view hear of the
+  # change, and their forced layouts measure the old delegates ("25x20 2,40").
+  @qt-diverges
+  Scenario: A flow and a list view forced in the handler of their count's own change have the new delegates
+    Given the QML:
+      """qml
+      import QtQuick
+      Item {
+        id: root
+        objectName: "root"
+        width: 400; height: 400
+        property int n: 2
+        property string seen: ""
+        function more() { n = 5 }
+        onNChanged: {
+          flow.forceLayout()
+          list.forceLayout()
+          seen = flow.width + "x" + flow.height + " " + [list.count, list.contentHeight].join(",")
         }
         Flow {
           id: flow
@@ -197,7 +295,5 @@ Feature: A layout forced after a model change measures the new delegates
         }
       }
       """
-    When the method "grow" of "root" is called
-    And the method "more" of "root" is called
-    Then the property "seen" of "root" is "80"
-    And the property "seenByCount" of "root" is "25x60 5,100"
+    When the method "more" of "root" is called
+    Then the property "seen" of "root" is "25x60 5,100"
