@@ -5,7 +5,7 @@
 //
 // DECISION: SF Symbols are Apple's and may not ship outside its
 // platforms; the icon is Ljos.Controls' own Lucide set, sized and
-// coloured from MacOSTheme.
+// coloured from the item's MacOSLook.scheme.
 import QtQuick
 import Ljos.Controls as LC
 import Ljos.Controls.macOS.impl
