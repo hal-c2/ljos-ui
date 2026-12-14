@@ -350,7 +350,7 @@ fn draw_content(
                     transform: world * Affine::scale_non_uniform(w / iw, h / ih),
                     repeat: [false, false],
                     smooth: true,
-                    opacity: a as f32,
+                    opacity: 1.0,
                 })),
             });
         }
