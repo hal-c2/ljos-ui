@@ -71,46 +71,15 @@ Feature: `ljos migrate` reports what is left to do
         """
       When the author runs "ljos migrate --json report.json ."
       Then the command exits with status 0
-      And the file "report.json" is:
-        """
-        {
-          "files": 2,
-          "kept": 2,
-          "lowered": 0,
-          "report": [
-            {
-              "file": "./Main.qml",
-              "reasons": [
-                {
-                  "cascade": null,
-                  "column": 12,
-                  "line": 5,
-                  "reason": "a `Loader`'s `source` is made as it runs, so what it loads is not known"
-                },
-                {
-                  "cascade": null,
-                  "column": 12,
-                  "line": 6,
-                  "reason": "a `Loader`'s `source` is made as it runs, so what it loads is not known"
-                }
-              ],
-              "status": "kept"
-            },
-            {
-              "file": "./Page.qml",
-              "reasons": [
-                {
-                  "cascade": "Main.qml",
-                  "column": 1,
-                  "line": 1,
-                  "reason": "a `Loader`'s `source` is made as it runs, so what it loads is not known"
-                }
-              ],
-              "status": "kept"
-            }
-          ]
-        }
-        """
+      And the JSON file "report.json" has "/files" equal to 2
+      And the JSON file "report.json" has "/kept" equal to 2
+      And the JSON file "report.json" has "/lowered" equal to 0
+      And the JSON file "report.json" has "/report/0/file" equal to "./Main.qml"
+      And the JSON file "report.json" has "/report/0/status" equal to "kept"
+      And the JSON file "report.json" has "/report/0/reasons" equal to [{"cascade": null, "line": 5, "column": 12, "reason": "a `Loader`'s `source` is made as it runs, so what it loads is not known"}, {"cascade": null, "line": 6, "column": 12, "reason": "a `Loader`'s `source` is made as it runs, so what it loads is not known"}]
+      And the JSON file "report.json" has "/report/1/file" equal to "./Page.qml"
+      And the JSON file "report.json" has "/report/1/status" equal to "kept"
+      And the JSON file "report.json" has "/report/1/reasons" equal to [{"cascade": "Main.qml", "line": 1, "column": 1, "reason": "a `Loader`'s `source` is made as it runs, so what it loads is not known"}]
 
   Rule: Files the rename does not rewrite that name a renamed file are listed
 
