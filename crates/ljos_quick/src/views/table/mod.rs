@@ -109,6 +109,8 @@ pub(crate) struct TableState {
     /// runs it first when a model given in the same handler is still to
     /// come to it, and does not lay out the old rows.
     pub source: Cell<Option<NodeId>>,
+    /// How many times the cells were laid out.
+    pub passes: Cell<u64>,
     /// The model object, whose model indexes the view's are.
     pub model: Cell<Option<ObjectId>>,
     /// Whether the view is a `TreeView`, which tells delegates their row.
