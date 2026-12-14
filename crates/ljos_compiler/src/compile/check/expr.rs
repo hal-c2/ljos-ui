@@ -3773,10 +3773,13 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
             return;
         };
         let written = self.text(m.object.span());
-        // `(p.Material).dark` is `p.Appearance.dark`: the parentheses are
-        // around the attached object, not part of what it is read from.
+        // `(p.Material).dark` and `(p).Material.dark` are both
+        // `p.Appearance.dark`: parentheses group what is read, they are not
+        // part of the object it is read from.
         let receiver = match m.object.without_parentheses() {
-            Expression::StaticMemberExpression(at) => Some(self.text(at.object.span())),
+            Expression::StaticMemberExpression(at) => {
+                Some(self.text(at.object.without_parentheses().span()))
+            }
             _ => None,
         };
         if let Some(message) =
