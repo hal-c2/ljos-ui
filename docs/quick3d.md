@@ -28,7 +28,16 @@ Sources: [Qt Quick 3D](https://doc.qt.io/qt-6/qtquick3d-index.html), [View3D](ht
 - **2D items in 3D beyond clicks.** Items in 3D take presses and what follows them, not hover or the wheel; their pictures are CPU pixels, not a texture shared on the GPU.
 - **What custom shaders cannot have yet.** `AO_TEXTURE` and `NORMAL_ROUGHNESS_TEXTURE` in a material: those are drawn after the scene pass, for the post passes, and a material would need them before. `DEPTH_TEXTURE` is there: a scene with a material that names it draws the depth of what writes depth first, not moved by a custom vertex shader, as the post passes' depth is not. `MORPH_*` built-ins, as morph targets are applied when a file is built. A snippet on the network is not read.
 - **XR.**
-- **`QuadTextureProvider`, `RenderOutputProvider` and `SimpleQuadRenderer` from `QtQuick3D.Helpers`.** They are not registered: each works on the textures of render passes, and Ljós has no `RenderPass` API for them to read or draw into. The rest of the module is built (M10, M11, M12).
+- **Qt's render-pass API.** Ljós has no `RenderPass` API, so none of what makes a pass or works on its textures is registered: `RenderPass`, `SubRenderPass`, `ColorAttachment`, `DepthStencilAttachment`, `DepthTextureAttachment`, `RenderPassTexture`, `RenderTargetBlend`, `PipelineStateOverride`, `RenderablesFilter` and the `ContentLayer` flags it filters by, a pass's `AddDefine` command, `RenderExtension` and `TextureProviderExtension` from `QtQuick3D`, and `QuadTextureProvider`, `RenderOutputProvider` and `SimpleQuadRenderer` from `QtQuick3D.Helpers`. The rest of the Helpers module is built (M10, M11, M12). `crates/qml_compat/src/tests/scene3d.rs` holds the list (`RENDER_PASSES`).
+- **Types not built yet**, each with the issue that builds it, the list `NOT_YET` beside `RENDER_PASSES`:
+  - `SkyMaterial` (Qt 6.12), a sky drawn by a fragment shader: #1385.
+  - `CustomCamera` and `FrustumCamera`: #1386.
+  - `CubeMapTexture`: #1387.
+  - `DebugSettings`: #1388.
+  - `Loader3D`: #1389.
+  - `ResourceLoader`: #1390.
+  - `SpecularGlossyMaterial`: #1391.
+  - Baked lightmaps, `BakedLightmap`, `Lightmapper` and `LightmapperOutputWindow`: #1392.
 - **`TextureData` with depth or a block-compressed format.** Both are reported in the log and not drawn.
 - **Animations in a glTF file**, so a skin's joints and a mesh's morph weights stay as the file leaves them. Joints move when QML moves them.
 - **`FileInstancing`'s binary tables** (`.bin`, written by Qt's `instancer` tool): only the XML form is read. A `.bin` source warns and draws nothing.
@@ -324,7 +333,9 @@ The riskiest seam was rendering 3D with egui's own wgpu device and queue and com
 
 ## Physics
 
-`QtQuick3D.Physics` is built natively: `PhysicsWorld`, `PhysicsMaterial`, `StaticRigidBody`, `DynamicRigidBody`, `TriggerBody`, `CharacterController` and the shapes `BoxShape`, `SphereShape`, `CapsuleShape`, `PlaneShape`, `ConvexMeshShape`, `TriangleMeshShape`, `HeightFieldShape`.
+`QtQuick3D.Physics` is built natively: `PhysicsWorld`, `PhysicsMaterial`, `StaticRigidBody`, `DynamicRigidBody`, `TriggerBody`, `CharacterController` the shapes `BoxShape`, `SphereShape`, `CapsuleShape`, `PlaneShape`, `ConvexMeshShape`, `TriangleMeshShape`, `HeightFieldShape`, and Qt 6.12's joints `FixedJoint`, `RevoluteJoint`, `PrismaticJoint`, `SphericalJoint` and `DistanceJoint` over `PhysicsJoint`.
+
+**Joints.** A joint is no node: it belongs to the world that holds its bodies, and is made in that world once both are in it (an unset `bodyA` or `bodyB` is the world itself, held by a fixed body with no shapes). It is made again when a property of it changes, or a body of it is taken out of the world and put back, and taken away when it is destroyed or a body leaves (`features/quick3d/physics-joints.feature`).
 
 **Engine (decision).** [rapier3d](https://rapier.rs) 0.36.1, Apache-2.0, with `f32`, pinned in `[workspace.dependencies]`. It is pure Rust, so it builds for every target without a C++ toolchain, wasm included.
 
@@ -342,6 +353,8 @@ The riskiest seam was rendering 3D with egui's own wgpu device and queue and com
 - A contact's start may be reported slightly before the shapes touch, as rapier predicts contacts.
 - `forceDebugDraw`, `numThreads` and `viewport` are kept without effect. The tuning values are read when the world is made.
 - `frameDone` is signalled only while steps run.
+- A `SphericalJoint`'s cone limits each axis on its own, `coneLimitY` about y and `coneLimitZ` about z, where PhysX bounds the two together by an elliptical cone, so the corners between the axes reach further.
+- Two jointed bodies pass through each other, as under PhysX by default; Qt has no property that turns their contacts on.
 - A body's mass is worked out before the commands of a step are applied. `MassAndInertiaMatrix` takes `inertiaMatrix` as a list of nine numbers; anything else counts as identity.
 
 **Cost.** 100 box dice with continuous collision detection on a plane, stepping 1/60 s, in release, rapier's step only: dropped from a spaced grid, 0.114 ms a step on average and 0.213 ms at most, all asleep at step 143; a pile of 5×5×4, 0.116 ms over the first 20 steps and 0.085 ms over the next 20, asleep at step 48. Writing the poses back to properties is not in those numbers.
