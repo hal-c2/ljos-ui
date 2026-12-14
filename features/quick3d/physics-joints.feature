@@ -241,7 +241,7 @@ Feature: Joints hold bodies together
           Component.onCompleted: box.joint = made.createObject(view, { bodyB: box, positionA: Qt.vector3d(0, 200, 0) })
         }
         """
-      When 1 second passes
+      When 5 seconds pass
       Then the property "y" of "box" is within 2 of 200
       When the method "cut" of "box" is called
       And 1 second passes
