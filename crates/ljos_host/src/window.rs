@@ -102,6 +102,8 @@ pub struct WindowAttributes {
     pub decorations: bool,
     /// Whether what is drawn reaches under the title bar.
     pub client_area: ClientArea,
+    /// What the title bar's buttons are.
+    pub buttons: WindowButtons,
     pub resizable: bool,
     pub level: WindowLevel,
     pub kind: WindowKind,
@@ -152,6 +154,27 @@ impl Default for ClientArea {
     }
 }
 
+/// The buttons of a decorated window's title bar: `Qt.WindowMinimizeButtonHint`,
+/// `Qt.WindowMaximizeButtonHint` and `Qt.WindowCloseButtonHint` under
+/// `Qt.CustomizeWindowHint`. A platform whose window system cannot leave a
+/// button out (Wayland, X11) keeps it; on a Mac maximize is the zoom button.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct WindowButtons {
+    pub minimize: bool,
+    pub maximize: bool,
+    pub close: bool,
+}
+
+impl Default for WindowButtons {
+    fn default() -> Self {
+        Self {
+            minimize: true,
+            maximize: true,
+            close: true,
+        }
+    }
+}
+
 impl Default for WindowAttributes {
     fn default() -> Self {
         Self {
@@ -164,6 +187,7 @@ impl Default for WindowAttributes {
             state: WindowState::Normal,
             decorations: true,
             client_area: ClientArea::default(),
+            buttons: WindowButtons::default(),
             resizable: true,
             level: WindowLevel::Normal,
             kind: WindowKind::Normal,
@@ -189,6 +213,7 @@ pub enum WindowChange {
     State(WindowState),
     Decorations(bool),
     ClientArea(ClientArea),
+    Buttons(WindowButtons),
     Resizable(bool),
     Level(WindowLevel),
     /// The backdrop and its appearance, told together: a platform picks

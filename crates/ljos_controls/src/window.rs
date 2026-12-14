@@ -43,7 +43,8 @@ pub use container::WindowContainer;
 pub use screen::{Screen, ScreenAttached, device_pixel_ratio};
 use system::NO_MAXIMUM;
 pub use system::{
-    BackdropSupport, FRAMELESS, KIND_MASK, Modality, ResizeEdges, STAYS_ON_BOTTOM, STAYS_ON_TOP,
+    BackdropSupport, CLOSE_BUTTON, CUSTOMIZE, FRAMELESS, KIND_MASK, MAXIMIZE_BUTTON,
+    MINIMIZE_BUTTON, Modality, ResizeEdges, STAYS_ON_BOTTOM, STAYS_ON_TOP, TitleBarButtons,
     WindowBackdrop, WindowRequest, WindowShow, WindowSpec, WindowSystem,
 };
 
