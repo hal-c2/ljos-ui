@@ -4786,6 +4786,7 @@ dependencies = [
  "ljos_runtime",
  "ljos_text",
  "png",
+ "pollster 1.0.1",
  "thiserror 2.0.21",
 ]
 
