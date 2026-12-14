@@ -94,6 +94,9 @@ pub(crate) struct Scope<'s> {
     /// among Ljós's modules, read before the lowered file was known to
     /// import it: once it is, each is looked up again.
     core_waits: RefCell<Vec<(String, usize)>>,
+    /// The Ljós module `QtQuick.Controls`'s types lower to: Basic's, or
+    /// Material's where [`styled_as`] made its import Material's.
+    controls: Ljos,
 }
 
 fn no(cause: impl Into<Cause>, at: usize) -> Kept {
@@ -141,6 +144,7 @@ impl<'s> Scope<'s> {
             under: Vec::new(),
             beside: RefCell::default(),
             core_waits: RefCell::default(),
+            controls: Qt::Controls.lowers_to(),
         }
     }
 
@@ -164,6 +168,7 @@ impl<'s> Scope<'s> {
         // is renamed, not kept (#1006).
         let mut no_api: Option<Kept> = None;
         let mut imports_ljos = false;
+        let mut controls: Option<Ljos> = None;
         for import in imports {
             let at = import.span.start as usize;
             let name = match &import.source {
@@ -205,6 +210,20 @@ impl<'s> Scope<'s> {
                 };
                 if let Err(cause) = self.modules.read(row) {
                     return Err(no(cause, at));
+                }
+                // A name of the plain import's is looked up in the module
+                // its import lowers to, not in Basic's (#1292). Basic's
+                // controls beside Material's under one Qt module would be
+                // two Ljós modules for one name: the file is kept.
+                if row.qt == Qt::Controls {
+                    match controls {
+                        Some(earlier) if earlier != row.lowers_to => {
+                            let style = self.locals.controls_style().map(str::to_owned);
+                            return Err(no(Cause::ControlsStyle { style }, at));
+                        }
+                        _ => controls = Some(row.lowers_to),
+                    }
+                    self.controls = row.lowers_to;
                 }
                 qt_imports.push((row, import.span));
                 if row.names_types {
@@ -337,6 +356,11 @@ impl<'s> Scope<'s> {
                     .any(|qt| qt.type_named(name).is_some_and(|q| !std::ptr::eq(q, ty)))
             })
         })
+    }
+
+    /// The Ljós module `QtQuick.Controls`'s types lower to in this file.
+    pub(crate) fn controls(&self) -> Ljos {
+        self.controls
     }
 
     /// Whether the file imports `ljos` itself, without a name, beside the
@@ -901,6 +925,7 @@ impl<'s> Scope<'s> {
                     (Ljos::Ui, has(Ljos::Ui, new))
                 }
             }
+            Qt::Controls => (self.controls, has(self.controls, name)),
             other => {
                 let ljos = other.lowers_to();
                 (ljos, has(ljos, name))

@@ -475,3 +475,87 @@ fn what_ljos_s_material_theme_lacks_keeps_the_file() {
          another name of the file"
     );
 }
+
+/// `import QtQuick.Controls` is Material's controls where Material's
+/// import follows it, or where the program starts with Material (#1292):
+/// either way the file imports Ljós's Material once, whatever Qt module
+/// brought it in, and what Ljós's Material theme lacks still keeps it.
+#[test]
+fn plain_controls_are_material_s_where_material_is_the_style() {
+    let body = "Pane {\n  Material.theme: Material.Dark\n  Button { text: \"Go\" }\n}\n";
+    // Material's import after the plain one: one import of Ljós's
+    // Material, on the first one's line; the second line is emptied, so
+    // every line stays where it was.
+    let beside = format!(
+        "import QtQuick\nimport QtQuick.Controls\nimport QtQuick.Controls.Material\n{body}"
+    );
+    let material = "pragma Scripts: JavaScript; import Ljos.Ui\nimport Ljos.Controls.Material\n\nPane {\n  Material.dark: true\n  Button { text: \"Go\" }\n}\n";
+    assert_eq!(lowered(&beside), material);
+    // Both at once are still one import.
+    let Outcome::Lowered(done) = in_style(&beside, "Material") else {
+        panic!("not lowered beside Material in Material");
+    };
+    assert_eq!(done.text, material);
+    // The program starts with Material: the plain import alone is it.
+    let Outcome::Lowered(done) = in_style(
+        "import QtQuick\nimport QtQuick.Controls\nPane {\n  Button { text: \"Go\" }\n}\n",
+        "Material",
+    ) else {
+        panic!("not lowered in Material");
+    };
+    assert_eq!(
+        done.text,
+        "pragma Scripts: JavaScript; import Ljos.Ui\nimport Ljos.Controls.Material\nPane {\n  Button { text: \"Go\" }\n}\n"
+    );
+    // What the theme lacks keeps the file.
+    assert_eq!(
+        kept_for(
+            "import QtQuick\nimport QtQuick.Controls\nimport QtQuick.Controls.Material\nPane { Material.elevation: 6 }\n"
+        ),
+        "it sets `Material.elevation`, which Ljos.Controls.Material's theme has nothing like yet"
+    );
+    // As in Qt, Material's attached theme is named only through Material's
+    // own import, whatever style the program starts with.
+    assert!(matches!(
+        in_style(
+            "import QtQuick\nimport QtQuick.Controls\nPane { Material.theme: Material.Dark }\n",
+            "Material"
+        ),
+        Outcome::Kept(_)
+    ));
+}
+
+/// Material's import before the plain one does not make it Material's:
+/// in another style, or one not known, the plain import keeps the file.
+#[test]
+fn plain_controls_after_material_s_keep_the_file_in_another_style() {
+    let source = "import QtQuick\nimport QtQuick.Controls.Material\nimport QtQuick.Controls\nPane { Button { text: \"Go\" } }\n";
+    for outcome in [lower(source, &no_locals), in_style(source, "Fusion")] {
+        assert!(matches!(outcome, Outcome::Kept(_)), "{outcome:?}");
+    }
+}
+
+/// A plain import that is Material's names Material's controls: one
+/// Basic lacks lowers, and a Material control's own names are renamed
+/// (#1292).
+#[test]
+fn plain_controls_in_material_name_material_s_controls() {
+    let Outcome::Lowered(done) = in_style(
+        "import QtQuick\nimport QtQuick.Controls\nPane {\n  Button { text: \"Go\"; highlighted: true }\n}\n",
+        "Material",
+    ) else {
+        panic!("not lowered");
+    };
+    assert_eq!(
+        done.text,
+        "pragma Scripts: JavaScript; import Ljos.Ui\nimport Ljos.Controls.Material\nPane {\n  Button { text: \"Go\"; primary: true }\n}\n"
+    );
+}
+
+/// Basic's controls beside a plain import that is Material's would be two
+/// Ljós modules for one name: the file is kept.
+#[test]
+fn basic_s_controls_beside_material_s_keep_the_file() {
+    let source = "import QtQuick\nimport QtQuick.Controls.Basic\nimport QtQuick.Controls\nPane { Button { text: \"Go\" } }\n";
+    assert!(matches!(in_style(source, "Material"), Outcome::Kept(_)));
+}
