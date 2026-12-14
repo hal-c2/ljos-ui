@@ -44,13 +44,19 @@ pub(crate) fn refresh(e: &Engine, view: ObjectId) {
     let Some(st) = state_of(e, view) else {
         return;
     };
+    let before = st.passes.get();
     // A model given in the handler that asks is taken before the cells
     // are laid out: they are its cells, not the old model's.
     if let Some(n) = st.source.get() {
         e.graph().run_if_due(n);
     }
-    e.untrack(|| pass(e, view, &st));
-    bump(e, &st);
+    // Taking it asks the layout effect for a pass, which outside a batch
+    // runs at once and reads the new delegates' sizes: laying the cells
+    // out here too would do it twice.
+    if st.passes.get() == before {
+        e.untrack(|| pass(e, view, &st));
+        bump(e, &st);
+    }
 }
 
 fn rd(e: &Engine, obj: ObjectId, p: PropIndex) -> f64 {
@@ -243,6 +249,7 @@ pub(crate) fn pass(e: &Engine, view: ObjectId, st: &TableState) {
     let Some(d) = st.delegates() else {
         return;
     };
+    st.passes.set(st.passes.get() + 1);
     let rows = st.cells.line_count();
     let cols = st.cells.columns();
     let n = |p: PropIndex| rd(e, view, p);
