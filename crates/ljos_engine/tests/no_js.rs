@@ -178,9 +178,9 @@ fn a_refused_file_leaves_no_stand_in_behind() {
     let gizmo = "import QtQuick\nimport QtQuick3D.Helpers\n";
     project.add(
         "Refused",
-        &format!("{gizmo}import \"logic.js\" as Logic\n\nItem {{ SceneGizmo {{ }} }}\n"),
+        format!("{gizmo}import \"logic.js\" as Logic\n\nItem {{ SceneGizmo {{ }} }}\n"),
     );
-    project.add("Main", &format!("{gizmo}\nItem {{ SceneGizmo {{ }} }}\n"));
+    project.add("Main", format!("{gizmo}\nItem {{ SceneGizmo {{ }} }}\n"));
     let mut source = MapSource::new();
     for key in ["Refused", "Main"] {
         let compiled = compile_file(&project, key).expect("compiles");
