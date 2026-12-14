@@ -344,3 +344,116 @@ Feature: Ljos.Core: timers, connections, bindings and components
         kept ./Kinds.qml:4:43: `QtObject` is `Object` in Ljós's API, which a script reads as JavaScript's
         1 files, 0 lowered, 1 kept
         """
+
+  # Ljos.Core's `Object` is a type, and JavaScript's `Object` is a global of every script. A script
+  # that calls `Object.assign` or `Object.keys` means JavaScript's in Qt's QML, where no type is
+  # called `Object`, and in Ljós's API too, where a script's globals come before the types the file
+  # imports. So such a file is lowered: the lowered file imports Ljos.Core and still calls
+  # JavaScript's. The same holds for every global of JavaScript's (`Math`, `JSON`, `Array`, …) that a
+  # module of Ljós's may one day have a type of.
+  Rule: A script's globals are JavaScript's beside the types of Ljos.Core
+
+    @qt-parity
+    Scenario: A script calls JavaScript's Object beside a QtObject, as written in Qt's QML
+      Given the QML:
+        """qml
+        import QtQuick
+        Item {
+          id: root; objectName: "root"
+          property QtObject holder: QtObject { property int n: 2 }
+          readonly property var merged: Object.assign({ a: 1 }, { b: holder.n })
+          readonly property string keys: Object.keys(merged).join(",")
+          readonly property int entries: Object.entries(merged).length
+          readonly property string text: JSON.stringify(merged)
+          readonly property bool listed: Array.isArray(Object.values(merged))
+          readonly property int most: Math.max(merged.a, merged.b)
+        }
+        """
+      Then the property "keys" of "root" is "a,b"
+      And the property "entries" of "root" is 2
+      And the property "listed" of "root" is true
+      And the property "most" of "root" is 2
+
+    @ljos-only
+    Scenario: A script calls JavaScript's Object beside Ljos.Core's Object in Ljós's API
+      Given the QML:
+        """ljos
+        import Ljos.Ui
+        import Ljos.Core
+        Item {
+          id: root; objectName: "root"
+          Object { id: holder; property int n: 2 }
+          readonly property string keys: Object.keys(Object.assign({ a: 1 }, { b: holder.n })).join(",")
+          readonly property int entries: Object.entries({ a: 1, b: holder.n }).length
+          readonly property string text: JSON.stringify(Object.assign({}, { a: 1 }))
+          readonly property bool listed: Array.isArray(Object.values({ a: 1, b: holder.n }))
+          readonly property int most: Math.max(1, holder.n)
+        }
+        """
+      Then the property "keys" of "root" is "a,b"
+      And the property "entries" of "root" is 2
+      And the property "listed" of "root" is true
+      And the property "most" of "root" is 2
+
+    @ljos-only @headless
+    Scenario: A file whose script calls JavaScript's Object is lowered to import Ljos.Core
+      Given the file "Merge.qml":
+        """qml
+        import QtQuick
+        Item {
+          property QtObject holder: QtObject { property int n: 2 }
+          readonly property var merged: Object.assign({ a: 1 }, { b: holder.n })
+          readonly property string keys: Object.keys(merged).join(",")
+          function plain(v) { return typeof v === "object" && Object.getPrototypeOf(v) === Object.prototype }
+        }
+        """
+      When the author runs "ljos migrate --write ."
+      Then the command prints:
+        """
+        lowered ./Merge.qml (4 edits)
+        scripts of ./Merge.qml stay JavaScript: typed, ljos check finds 5
+        renamed ./Merge.qml to Merge.ljos; files outside . were not looked in
+        1 files, 1 lowered, 0 kept
+        """
+      And the file "Merge.ljos" is:
+        """ljos
+        pragma Scripts: JavaScript
+        import Ljos.Ui
+        import Ljos.Core
+        Item {
+          property Object holder: Object { property int n: 2 }
+          readonly property unknown merged: Object.assign({ a: 1 }, { b: holder.n })
+          readonly property string keys: Object.keys(merged).join(",")
+          function plain(v) { return typeof v === "object" && Object.getPrototypeOf(v) === Object.prototype }
+        }
+        """
+      When the files are checked
+      Then the check reports:
+        """
+        1 files, 0 errors, 0 warnings
+        """
+
+    # A file of the project called `Object` is the type Qt's file names, not JavaScript's global:
+    # the lowered file would read another `Object`, so the file stays as written.
+    @ljos-only @headless
+    Scenario: A script that names a file of the project called Object keeps its file
+      Given the file "objects/Object.qml":
+        """qml
+        import QtQuick
+        Item { }
+        """
+      And the file "objects/Main.qml":
+        """qml
+        import QtQuick
+        Item {
+          Timer { }
+          readonly property var made: Object
+        }
+        """
+      When the author runs "ljos migrate objects"
+      Then the command prints:
+        """
+        kept objects/Main.qml:4:31: `Object` is a file of the project, and Ljos.Core, which the lowered file imports, has a `Object` that would be found first
+        kept objects/Object.qml:1:1: it is used by `Main.qml`, which is kept: `Object` is a file of the project, and Ljos.Core, which the lowered file imports, has a `Object` that would be found first
+        2 files, 0 lowered, 2 kept
+        """
