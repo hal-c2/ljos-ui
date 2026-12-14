@@ -40,33 +40,60 @@ const VNC_NOTICE: &str = "QVncServer created on port";
 
 /// What the driver gets only in a run that sends input: the handler that
 /// sees the pointer move ending each input step (see `rfb.rs`).
-const INPUT_HANDLER: &str = r"    HoverHandler {
-        onPointChanged: {
-            var p = point.position
-            if (driver.waiting && p.y === driver.height - 1 && p.x === driver.width - 2 + driver.acks % 2) {
-                driver.waiting = false
-                driver.acks++
-                driver.run()
+///
+/// The two pixels that move lands on are the driver's own, on the window's
+/// content item above everything the scenario shows. A modal popup's
+/// overlay is the driver's sibling there, and it takes every hover beneath
+/// it, the driver's and the content item's included: a handler anywhere
+/// lower never saw the move, and the run waited until it timed out (#1365).
+/// An item that takes hover hides it from the items under it, so the spot
+/// is as small as the move: the scenario never sees the pointer there.
+const INPUT_HANDLER: &str = r"    Item {
+        parent: driver.Window.window ? driver.Window.window.contentItem : driver
+        x: driver.width - 2
+        y: driver.height - 1
+        width: 2
+        height: 1
+        z: Number.MAX_VALUE
+        HoverHandler {
+            onPointChanged: {
+                var p = point.scenePosition
+                if (driver.waiting && p.y === driver.height - 1 && p.x === driver.width - 2 + driver.acks % 2) {
+                    driver.waiting = false
+                    driver.acks++
+                    driver.run()
+                }
             }
         }
     }
 ";
 /// What the driver gets besides in a run that holds the pointer down across
 /// steps. Such a step cannot end with the move to the corner pixel: with the
-/// button down that move would be part of the drag. A handler above
-/// everything sees the step's own event instead (a passive grab, which takes
-/// nothing from what is beneath) and goes on once Qt has delivered it.
+/// button down that move would be part of the drag. Handlers see the step's
+/// own event instead and go on once Qt has delivered it.
+///
+/// Both sit where a popup cannot hide the event from them (#1365). The
+/// press, move and release reach an item above everything, a popup's
+/// overlay included, whose handler takes a passive grab: that takes nothing
+/// from what is beneath. A hover is watched from the window's content item,
+/// the ancestor of the driver and of every popup alike, since an item above
+/// that took the hover would hide it from the scenario's own. Where a modal
+/// popup's dim covers the target no handler sees a hover, as no item
+/// beneath the dim does.
 const HELD_HANDLER: &str = r#"    function heldDone() { expect = null; waiting = false; Qt.callLater(run) }
     function heldAt(p) { return p.x === expect.x && p.y === expect.y }
     HoverHandler {
+        parent: driver.Window.window ? driver.Window.window.contentItem : driver
         onPointChanged: {
             var e = driver.expect
-            if (driver.waiting && e && e.step === "hover" && driver.heldAt(point.position)) driver.heldDone()
+            if (driver.waiting && e && e.step === "hover" && driver.heldAt(point.scenePosition)) driver.heldDone()
         }
     }
     Item {
-        anchors.fill: parent
-        z: 1000000
+        parent: driver.Window.window ? driver.Window.window.contentItem : driver
+        width: driver.width
+        height: driver.height
+        z: Number.MAX_VALUE
         PointHandler {
             onActiveChanged: {
                 var e = driver.expect
@@ -74,7 +101,7 @@ const HELD_HANDLER: &str = r#"    function heldDone() { expect = null; waiting =
             }
             onPointChanged: {
                 var e = driver.expect
-                if (active && driver.waiting && e && e.step === "move" && driver.heldAt(point.position)) driver.heldDone()
+                if (active && driver.waiting && e && e.step === "move" && driver.heldAt(point.scenePosition)) driver.heldDone()
             }
         }
     }
@@ -450,17 +477,19 @@ impl QtBackend {
         });
         let deadline = Instant::now() + timeout;
         let mut rfb: Option<Rfb> = None;
+        // The input op the driver last asked for: a run that times out
+        // says where it stood, since a bare timeout names no cause (#1365).
+        let mut asked: Option<usize> = None;
         let outcome = loop {
             if child.try_wait()?.is_some() {
                 break Ok(());
             }
             if Instant::now() > deadline {
-                break Err(BackendError::Failed(format!(
-                    "qml6 timed out after {timeout:?}"
-                )));
+                break Err(None);
             }
             match wanted.recv_timeout(Duration::from_millis(5)) {
                 Ok(index) => {
+                    asked = Some(index);
                     let sent = input
                         .as_ref()
                         .ok_or_else(|| BackendError::Failed("input on a run without it".into()))
@@ -472,7 +501,7 @@ impl QtBackend {
                             self.send_input(rfb, index)
                         });
                     if let Err(e) = sent {
-                        break Err(e);
+                        break Err(Some(e));
                     }
                 }
                 Err(mpsc::RecvTimeoutError::Timeout) => {}
@@ -491,7 +520,15 @@ impl QtBackend {
         let text = reader
             .join()
             .map_err(|_| BackendError::Failed("the reader of qml6's log panicked".into()))?;
-        outcome.map(|()| text)
+        match outcome {
+            Ok(()) => Ok(text),
+            Err(Some(e)) => Err(e),
+            Err(None) => Err(BackendError::Failed(timed_out(
+                timeout,
+                asked.map(|i| (i, self.program.get(i).unwrap_or(&Value::Null))),
+                &text,
+            ))),
+        }
     }
 
     /// Record `op`, replay, and return the record of that op.
@@ -517,6 +554,33 @@ impl Drop for QtBackend {
         }
     }
 }
+
+/// What a run that timed out says: where the driver stood, and what qml6
+/// logged until then.
+fn timed_out(timeout: Duration, asked: Option<(usize, &Value)>, log: &str) -> String {
+    let mut message = format!("qml6 timed out after {timeout:?}");
+    match asked {
+        Some((index, op)) => message.push_str(&format!(
+            ": the driver waited on input op {index} {op}, which was sent; the event that \
+             ends it never reached the driver's handler, so something in the window took it"
+        )),
+        None => message.push_str(
+            ": the driver asked for no input and never printed its result, so it was \
+             still at an op that did not finish",
+        ),
+    }
+    // The end of the log is where the run stopped.
+    let lines: Vec<&str> = log.lines().collect();
+    let tail = &lines[lines.len().saturating_sub(LOG_TAIL)..];
+    if !tail.is_empty() {
+        message.push_str("\nqml6's log, at its end:\n");
+        message.push_str(&tail.join("\n"));
+    }
+    message
+}
+
+/// The lines of qml6's log a timed out run reports.
+const LOG_TAIL: usize = 20;
 
 /// Qt 6's `lrelease`. Distributions that also ship Qt 5 put the Qt 5 tool
 /// first on the path, so the Qt 6 names are tried before the bare one.
@@ -1078,6 +1142,28 @@ mod tests {
         let ts = "<?xml version=\"1.0\"?>\n<!DOCTYPE TS>\n<TS version=\"2.1\" language=\"is_IS\">\n</TS>";
         assert_eq!(ts_language(ts).as_deref(), Some("is_IS"));
         assert_eq!(ts_language("<TS version=\"2.1\">"), None);
+    }
+
+    #[test]
+    fn a_timeout_names_the_input_the_driver_waited_on() {
+        let op = json!({ "op": "key", "chord": "Ctrl+K" });
+        let message = timed_out(Duration::from_secs(20), Some((3, &op)), "debug|opened\n");
+        assert!(message.starts_with("qml6 timed out after 20s: the driver waited on input op 3"));
+        assert!(message.contains(r#""chord":"Ctrl+K""#), "{message}");
+        assert!(
+            message.ends_with("qml6's log, at its end:\ndebug|opened"),
+            "{message}"
+        );
+    }
+
+    #[test]
+    fn a_timeout_without_input_says_so_and_keeps_the_end_of_the_log() {
+        let log: String = (0..30).map(|i| format!("debug|line {i}\n")).collect();
+        let message = timed_out(Duration::from_secs(20), None, &log);
+        assert!(message.contains("asked for no input"), "{message}");
+        assert!(!message.contains("line 9\n"), "{message}");
+        assert!(message.ends_with("debug|line 29"), "{message}");
+        assert_eq!(message.matches("debug|line").count(), LOG_TAIL);
     }
 
     #[test]
