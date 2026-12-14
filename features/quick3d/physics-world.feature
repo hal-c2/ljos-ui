@@ -168,6 +168,170 @@ Feature: A world of falling bodies
       When 300 milliseconds pass
       Then the property "y" of "box" is 200
 
+    Scenario: A body moved out of the scene stops moving there
+      Given the QML:
+        """qml
+        import QtQuick
+        import QtQuick3D
+        import QtQuick3D.Physics
+        Item {
+          objectName: "root"
+          function leave() { box.parent = outside; box.y = 500 }
+          function comeBack() { box.parent = inside }
+          View3D {
+            Node {
+              id: inside
+              PhysicsWorld { scene: inside }
+              DynamicRigidBody {
+                id: box
+                objectName: "box"; y: 200
+                collisionShapes: BoxShape {}
+              }
+            }
+            Node { id: outside }
+          }
+        }
+        """
+      When 200 milliseconds pass
+      Then the property "y" of "box" is at most 195
+      When the method "leave" of "root" is called
+      And 300 milliseconds pass
+      Then the property "y" of "box" is 500
+      When the method "comeBack" of "root" is called
+      And 300 milliseconds pass
+      Then the property "y" of "box" is at most 495
+
+    Scenario: A body under a node moved out of the scene stops moving there
+      Given the QML:
+        """qml
+        import QtQuick
+        import QtQuick3D
+        import QtQuick3D.Physics
+        Item {
+          objectName: "root"
+          function leave() { group.parent = outside; box.y = 500 }
+          View3D {
+            Node {
+              id: inside
+              PhysicsWorld { scene: inside }
+              Node {
+                id: group
+                DynamicRigidBody {
+                  id: box
+                  objectName: "box"; y: 200
+                  collisionShapes: BoxShape {}
+                }
+              }
+            }
+            Node { id: outside }
+          }
+        }
+        """
+      When 200 milliseconds pass
+      Then the property "y" of "box" is at most 195
+      When the method "leave" of "root" is called
+      And 300 milliseconds pass
+      Then the property "y" of "box" is 500
+
+    Scenario: A body moved into another world's scene falls there
+      Given the QML:
+        """qml
+        import QtQuick
+        import QtQuick3D
+        import QtQuick3D.Physics
+        Item {
+          objectName: "root"
+          function move() { box.parent = falling }
+          View3D {
+            Node {
+              id: still
+              PhysicsWorld { scene: still; gravity: Qt.vector3d(0, 0, 0) }
+              DynamicRigidBody {
+                id: box
+                objectName: "box"; y: 200
+                collisionShapes: BoxShape {}
+              }
+            }
+            Node {
+              id: falling
+              PhysicsWorld { scene: falling }
+            }
+          }
+        }
+        """
+      When 300 milliseconds pass
+      Then the property "y" of "box" is 200
+      When the method "move" of "root" is called
+      And 300 milliseconds pass
+      Then the property "y" of "box" is at most 195
+
+    Scenario: A world whose scene changes simulates the new one only
+      Given the QML:
+        """qml
+        import QtQuick
+        import QtQuick3D
+        import QtQuick3D.Physics
+        Item {
+          objectName: "root"
+          function swap() { world.scene = two; first.y = 500 }
+          View3D {
+            PhysicsWorld { id: world; scene: one }
+            Node {
+              id: one
+              DynamicRigidBody {
+                id: first
+                objectName: "first"; y: 200
+                collisionShapes: BoxShape {}
+              }
+            }
+            Node {
+              id: two
+              DynamicRigidBody {
+                objectName: "second"; y: 200
+                collisionShapes: BoxShape {}
+              }
+            }
+          }
+        }
+        """
+      When 200 milliseconds pass
+      Then the property "y" of "first" is at most 195
+      And the property "y" of "second" is 200
+      When the method "swap" of "root" is called
+      And 300 milliseconds pass
+      Then the property "y" of "first" is 500
+      And the property "y" of "second" is at most 195
+
+    Scenario: A character moved out of the scene stops moving there
+      Given the QML:
+        """qml
+        import QtQuick
+        import QtQuick3D
+        import QtQuick3D.Physics
+        Item {
+          objectName: "root"
+          function leave() { walker.parent = outside; walker.y = 500 }
+          View3D {
+            Node {
+              id: inside
+              PhysicsWorld { scene: inside }
+              CharacterController {
+                id: walker
+                objectName: "walker"; y: 200
+                gravity: Qt.vector3d(0, -981, 0)
+                collisionShapes: CapsuleShape { diameter: 40; height: 80 }
+              }
+            }
+            Node { id: outside }
+          }
+        }
+        """
+      When 200 milliseconds pass
+      Then the property "y" of "walker" is at most 195
+      When the method "leave" of "root" is called
+      And 300 milliseconds pass
+      Then the property "y" of "walker" is 500
+
     Scenario: A node made in the view's scene at run time is drawn from there
       Given the QML:
         """qml
