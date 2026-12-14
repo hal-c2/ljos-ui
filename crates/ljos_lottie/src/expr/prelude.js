@@ -20,22 +20,54 @@ var __seed = 1;
 var __seedId = 0;
 var __seedOffset = 0;
 
-// A file bakes the same values on every run, so nothing an expression
-// can reach reads the clock: `Math.random` steps the seeded numbers
-// `random` does, `Date` with no argument and `Date.now` are 1970's first
-// instant, and `performance.now` is 0.
+// A file bakes the same values on every run and on every machine, so
+// nothing an expression can reach reads the clock or the process's
+// timezone: `Math.random` steps the seeded numbers `random` does, `Date`
+// with no argument and `Date.now` are 1970's first instant,
+// `performance.now` is 0, and local time is UTC (its getters, setters,
+// strings, a date built from parts and a date-time read with no zone).
 Math.random = function () { return __next(); };
 globalThis.Date = (function (RealDate) {
+  var P = RealDate.prototype;
+  var zoneOffset = P.getTimezoneOffset;
+  // A date-time with no zone is read as local time: as UTC, it is that
+  // many minutes off. A date alone, or one naming its zone, is kept.
+  function parse(s) {
+    var t = RealDate.parse(s);
+    s = String(s).trim();
+    if (t !== t || /^[+-]?\d{4,6}(-\d\d(-\d\d)?)?$/.test(s) ||
+        /(Z|[+-]\d\d:?\d\d|\b(GMT|UTC|UT|[ECMP][SD]T)\b.*)$/i.test(s)) {
+      return t;
+    }
+    return t - zoneOffset.call(new RealDate(t)) * 60000;
+  }
+  ["FullYear", "Month", "Date", "Hours", "Minutes", "Seconds", "Milliseconds"].forEach(function (n) {
+    P["get" + n] = P["getUTC" + n];
+    P["set" + n] = P["setUTC" + n];
+  });
+  P.getDay = P.getUTCDay;
+  P.getYear = function () { return this.getUTCFullYear() - 1900; };
+  P.setYear = function (y) {
+    y = Number(y);
+    return this.setUTCFullYear(y >= 0 && y <= 99 ? 1900 + Math.trunc(y) : y);
+  };
+  P.getTimezoneOffset = function () { return 0; };
+  P.toString = P.toLocaleString = P.toUTCString;
+  P.toDateString = P.toLocaleDateString = function () { return this.toUTCString().slice(0, 16); };
+  P.toTimeString = P.toLocaleTimeString = function () { return this.toUTCString().slice(17); };
   function Date() {
-    var d = arguments.length
-      ? new (Function.prototype.bind.apply(RealDate, [null].concat(Array.prototype.slice.call(arguments))))()
-      : new RealDate(0);
+    var a = arguments;
+    var d = !a.length ? new RealDate(0)
+      : a.length > 1 ? new RealDate(RealDate.UTC.apply(null, a))
+      : typeof a[0] === "string" ? new RealDate(parse(a[0]))
+      : new RealDate(a[0]);
     return new.target ? d : d.toString();
   }
-  Date.prototype = RealDate.prototype;
+  Date.prototype = P;
+  P.constructor = Date;
   Date.now = function () { return 0; };
   Date.UTC = RealDate.UTC;
-  Date.parse = RealDate.parse;
+  Date.parse = parse;
   return Date;
 })(Date);
 // QuickJS's `performance.now` is read-only: the whole object is replaced.
@@ -347,7 +379,11 @@ function __result(p, r, t) {
     }
     if (out.length < p.d) {
       var own = __rawAt(p, t);
-      for (var j = out.length; j < p.d; j++) out.push(Array.isArray(own) ? own[j] : 0);
+      for (var j = out.length; j < p.d; j++) {
+        // An own value shorter than the property pads with 0 too.
+        var v = Array.isArray(own) ? own[j] : undefined;
+        out.push(typeof v === "number" ? v : 0);
+      }
     }
     return out.slice(0, p.d);
   }
