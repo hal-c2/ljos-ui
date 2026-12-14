@@ -175,6 +175,7 @@ pub fn run() -> bool {
         Ok(None) => Watchdog::off(),
         Err(why) => panic!("{why}"),
     };
+    crate::watchdog::report_when_stopped(&dog);
     let writer = console.tee::<LjosWorld, _>(junit_out).normalized();
     let hook = dog.clone();
     // The scenarios that started, for LJOS_BDD_RAN_FILE: a filter that keeps
