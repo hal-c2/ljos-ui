@@ -316,6 +316,46 @@ Feature: An item's appearance
         1 files, 0 errors, 1 warnings
         """
 
+    # The member every look has is named on the object written, however
+    # the receiver is written (issue #1366).
+    @headless
+    Scenario: The check names Appearance on the object a parenthesised receiver writes
+      Given the file "Card.ljos" without its indentation:
+        """ljos
+        import Ljos.Ui
+        import Ljos.Controls.Material
+        Pane {
+          id: p
+          function night(): void { (p.Material).dark = true }
+        }
+        """
+      When the files are checked
+      Then the check reports:
+        """
+        Card.ljos:5:28: warning: `(p.Material).dark` is `p.Appearance.dark` now, which every look of Ljos.Controls has: write that; `(p.Material).dark` goes in a later release [renamed-member]
+        1 files, 0 errors, 1 warnings
+        """
+
+    # A warning where an error starts does not stand in for the error.
+    @headless
+    Scenario: A write to Material's member that is also wrongly typed is told both ways
+      Given the file "Card.ljos" without its indentation:
+        """ljos
+        import Ljos.Ui
+        import Ljos.Controls.Material
+        Pane {
+          id: p
+          function f(): number { return p.Material.dark = true }
+        }
+        """
+      When the files are checked
+      Then the check reports:
+        """
+        Card.ljos:5:33: error: this function returns a number; this gives it a boolean [ts-assign-type]
+        Card.ljos:5:33: warning: `p.Material.dark` is `p.Appearance.dark` now, which every look of Ljos.Controls has: write that; `p.Material.dark` goes in a later release [renamed-member]
+        1 files, 1 errors, 1 warnings
+        """
+
     @headless
     Scenario: A file that writes Appearance has nothing to report
       Given the file "Card.ljos":
