@@ -32,8 +32,8 @@ frameworks, only on macOS; Ljós draws it in QML on every platform.
 
 | | compat `QtQuick.Controls.macOS` | dialect `Ljos.Controls.macOS` |
 |---|---|---|
-| colours from | `control.palette`, through `Aqua.roles(control.palette)` | the `MacOSTheme` singleton |
-| measures from | `Aqua.metrics(Aqua.regular)` | `MacOSTheme.metrics` (its `controlSize`) |
+| colours from | `control.palette`, through `Aqua.roles(control.palette)` | the item's `MacOSLook.scheme`: `MacOSTheme`, the app's, unless an item it is in sets an `Appearance` |
+| measures from | `Aqua.metrics(Aqua.regular)` | `MacOSLook.scheme.metrics` (its `controlSize`) |
 | motion | `Aqua.reducedMotion`, `Aqua.moveDuration` … (no Ljos.Design import) | `Motion.reduced`, `Motion.*` from `Ljos.Design` |
 | parts | `QtQuick.Controls.macOS.impl` | the same parts, plus `Ljos.Controls.macOS.impl` (PopupEnter, PopupExit) |
 | imports | `QtQuick`, `QtQuick.Templates as T`, `QtQuick.Controls.impl` (IconLabel…), `QtQuick.Controls.macOS.impl` | `QtQuick`, `QtQuick.Templates as T`, `QtQuick.Controls.impl` when it needs IconLabel, `Ljos.Design`, `Ljos.Controls.macOS` (for MacOSTheme, Icon), `QtQuick.Controls.macOS.impl`, `Ljos.Controls.macOS.impl` |

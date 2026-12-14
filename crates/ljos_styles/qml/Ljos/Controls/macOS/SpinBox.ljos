@@ -82,7 +82,7 @@ T.SpinBox {
                 x: control.mirrored ? control.stepperWidth + 2 : 0
                 width: parent.width - control.stepperWidth - 2
                 height: parent.height
-                look: MacOSTheme
+                look: control.MacOSLook.scheme
                 radius: control.MacOSLook.scheme.metrics.fieldRadius
                 focusShown: control.activeFocus
             }
@@ -91,7 +91,7 @@ T.SpinBox {
                 y: (parent.height - height) / 2
                 implicitWidth: control.stepperWidth
                 implicitHeight: control.stepperHeight
-                look: MacOSTheme
+                look: control.MacOSLook.scheme
                 upPressed: control.up.pressed
                 downPressed: control.down.pressed
                 upEnabled: control.up.indicator ? control.up.indicator.enabled : true

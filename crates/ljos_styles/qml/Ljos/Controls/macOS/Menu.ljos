@@ -83,7 +83,7 @@ T.Menu {
 
     background: Component {
         MenuSurface {
-            look: MacOSTheme
+            look: control.MacOSLook.scheme
             implicitWidth: 180
             implicitHeight: Aqua.menuItemHeight
         }

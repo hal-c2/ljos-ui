@@ -34,7 +34,7 @@ T.RadioButton {
             y: control.topPadding + (control.availableHeight - height) / 2
             implicitWidth: control.MacOSLook.scheme.metrics.radio
             implicitHeight: control.MacOSLook.scheme.metrics.radio
-            look: MacOSTheme
+            look: control.MacOSLook.scheme
             checked: control.checked
             down: control.down
             focusShown: control.visualFocus

@@ -22,7 +22,7 @@ T.ProgressBar {
     contentItem: Component {
         ProgressTrack {
             implicitWidth: 200
-            look: MacOSTheme
+            look: control.MacOSLook.scheme
             position: control.position
             indeterminate: control.indeterminate
             mirrored: control.mirrored

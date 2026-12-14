@@ -39,7 +39,7 @@ T.Dialog {
 
     background: Component {
         MenuSurface {
-            look: MacOSTheme
+            look: control.MacOSLook.scheme
             menu: false
             radius: Aqua.sheetRadius
         }

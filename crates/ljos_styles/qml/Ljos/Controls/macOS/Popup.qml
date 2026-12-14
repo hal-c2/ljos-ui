@@ -32,7 +32,7 @@ T.Popup {
 
     background: Component {
         MenuSurface {
-            look: MacOSTheme
+            look: control.MacOSLook.scheme
             menu: false
         }
     }

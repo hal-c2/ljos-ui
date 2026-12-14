@@ -43,7 +43,7 @@ T.Slider {
             y: control.topPadding + (control.horizontal
                                      ? (control.availableHeight - height) / 2
                                      : control.visualPosition * (control.availableHeight - height))
-            look: MacOSTheme
+            look: control.MacOSLook.scheme
             down: control.pressed
             focusShown: control.visualFocus
             ticked: control.tickCount >= 2
@@ -67,7 +67,7 @@ T.Slider {
             implicitHeight: control.horizontal ? across : 160
             width: control.horizontal ? control.availableWidth : implicitWidth
             height: control.horizontal ? implicitHeight : control.availableHeight
-            look: MacOSTheme
+            look: control.MacOSLook.scheme
             horizontal: control.horizontal
             mirrored: control.mirrored
             thickness: control.MacOSLook.scheme.metrics.sliderTrack
