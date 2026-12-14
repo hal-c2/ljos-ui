@@ -382,6 +382,7 @@ Feature: An item's appearance
         Card.ljos:5:33: error: this function returns a number; this gives it a boolean [ts-assign-type]
         Card.ljos:5:33: warning: `p.Material.dark` is `p.Appearance.dark` now, which every look of Ljos.Controls has: write that; `p.Material.dark` goes in a later release [renamed-member]
         1 files, 1 errors, 1 warnings
+        ljos: 1 errors
         """
 
     @headless
