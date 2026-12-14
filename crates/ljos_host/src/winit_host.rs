@@ -214,7 +214,7 @@ struct State {
     /// The icons of windows that winit does not set.
     icons: platform::Icons,
     /// Each window's frame as last asked: decorated, and its client area.
-    frames: HashMap<WindowId, (bool, ClientArea)>,
+    frames: HashMap<WindowId, (bool, ClientArea, WindowButtons)>,
     /// The safe area each window was last said to have, and the windows
     /// whose title bar may have changed since: they are looked at once
     /// the loop is about to wait, and told only of a change.
@@ -395,6 +395,7 @@ impl<U: 'static> HostControl for WinitControl<'_, U> {
             .create_window(attrs)
             .map_err(|e| HostError::Window(e.to_string()))?;
         platform::made(&window);
+        platform::set_buttons(&window, a.decorations, a.buttons);
         if a.state == WindowState::Minimized {
             window.set_minimized(true);
         }
@@ -408,7 +409,9 @@ impl<U: 'static> HostControl for WinitControl<'_, U> {
         }
         self.state.ids.insert(window.id(), id);
         self.state.windows.insert(id, Arc::new(window));
-        self.state.frames.insert(id, (a.decorations, a.client_area));
+        self.state
+            .frames
+            .insert(id, (a.decorations, a.client_area, a.buttons));
         self.state.insets_stale.insert(id);
         Ok(id)
     }
@@ -446,36 +449,47 @@ impl<U: 'static> HostControl for WinitControl<'_, U> {
                     WindowState::Minimized => w.set_minimized(true),
                     WindowState::Maximized => {
                         w.set_minimized(false);
-                        w.set_maximized(true);
+                        platform::app_zooms(|| w.set_maximized(true));
                     }
                     WindowState::Normal => {
                         w.set_minimized(false);
-                        w.set_maximized(false);
+                        platform::app_zooms(|| w.set_maximized(false));
                     }
                     WindowState::FullScreen => w.set_minimized(false),
                 }
             }
             WindowChange::Decorations(on) => {
-                let frame = self
-                    .state
-                    .frames
-                    .entry(id)
-                    .or_insert((true, ClientArea::default()));
+                let frame = self.state.frames.entry(id).or_insert((
+                    true,
+                    ClientArea::default(),
+                    WindowButtons::default(),
+                ));
                 frame.0 = on;
                 platform::set_frame(w, frame.0, frame.1);
+                platform::set_buttons(w, frame.0, frame.2);
                 self.state.insets_stale.insert(id);
             }
             WindowChange::ClientArea(area) => {
-                let frame = self
-                    .state
-                    .frames
-                    .entry(id)
-                    .or_insert((true, ClientArea::default()));
+                let frame = self.state.frames.entry(id).or_insert((
+                    true,
+                    ClientArea::default(),
+                    WindowButtons::default(),
+                ));
                 frame.1 = area;
                 platform::set_frame(w, frame.0, frame.1);
+                platform::set_buttons(w, frame.0, frame.2);
                 self.state.insets_stale.insert(id);
             }
-            WindowChange::Buttons(b) => w.set_enabled_buttons(buttons(b)),
+            WindowChange::Buttons(b) => {
+                w.set_enabled_buttons(buttons(b));
+                let frame = self.state.frames.entry(id).or_insert((
+                    true,
+                    ClientArea::default(),
+                    WindowButtons::default(),
+                ));
+                frame.2 = b;
+                platform::set_buttons(w, frame.0, frame.2);
+            }
             WindowChange::Resizable(on) => w.set_resizable(on),
             WindowChange::Level(l) => w.set_window_level(level(l)),
             WindowChange::Backdrop(b, look) => platform::set_backdrop(w, b, look),
@@ -583,11 +597,11 @@ where
         let state = &mut self.state;
         let changed = insets_to_tell(&mut state.insets_stale, &mut state.insets, |id| {
             let window = state.windows.get(id)?;
-            let (decorated, area) = state
-                .frames
-                .get(id)
-                .copied()
-                .unwrap_or((true, ClientArea::default()));
+            let (decorated, area, _) = state.frames.get(id).copied().unwrap_or((
+                true,
+                ClientArea::default(),
+                WindowButtons::default(),
+            ));
             Some(platform::title_bar_insets(window, decorated, area))
         });
         for (id, now) in changed {
@@ -1197,6 +1211,15 @@ mod platform {
     #[cfg(not(target_os = "macos"))]
     pub(crate) fn made(_: &Window) {}
 
+    /// Windows leaves out the buttons winit's enabled buttons leave out.
+    #[cfg(not(target_os = "macos"))]
+    pub(crate) fn set_buttons(_: &Window, _: bool, _: crate::window::WindowButtons) {}
+
+    #[cfg(not(target_os = "macos"))]
+    pub(crate) fn app_zooms<R>(zoom: impl FnOnce() -> R) -> R {
+        zoom()
+    }
+
     /// What Windows' and the Linux desktops' title bars do by default.
     #[cfg(not(target_os = "macos"))]
     pub(crate) fn title_bar_double_click(_: crate::window::WindowId, window: &Window) {
@@ -1209,7 +1232,8 @@ mod platform {
 
     #[cfg(target_os = "macos")]
     pub(crate) use crate::winit_host::appkit_frame::{
-        forget_title_bar, made, set_frame, title_bar_double_click, title_bar_insets, with_frame,
+        app_zooms, forget_title_bar, made, set_buttons, set_frame, title_bar_double_click,
+        title_bar_insets, with_frame,
     };
 }
 
@@ -1542,13 +1566,16 @@ mod appkit_frame {
     use objc2::encode::Encode;
     use objc2::runtime::{AnyClass, AnyObject, Bool, Imp, Sel};
     use objc2::sel;
-    use objc2_app_kit::{NSView, NSWindowButton, NSWindowStyleMask, NSWindowTitleVisibility};
+    use objc2_app_kit::{
+        NSView, NSWindow, NSWindowButton, NSWindowStyleMask, NSWindowTitleVisibility,
+    };
+    use objc2_foundation::NSRect;
     use winit::platform::macos::WindowAttributesExtMacOS;
     use winit::raw_window_handle::{HasWindowHandle, RawWindowHandle};
     use winit::window::{Window, WindowAttributes};
 
     use super::{TitleBar, title_bar};
-    use crate::window::ClientArea;
+    use crate::window::{ClientArea, WindowButtons};
 
     pub(crate) fn with_frame(
         attrs: WindowAttributes,
@@ -1599,18 +1626,68 @@ mod appkit_frame {
         } else {
             NSWindowTitleVisibility::Visible
         });
-        for b in [
-            NSWindowButton::CloseButton,
-            NSWindowButton::MiniaturizeButton,
-            NSWindowButton::ZoomButton,
-        ] {
-            if let Some(button) = ns.standardWindowButton(b) {
-                button.setHidden(t.buttons_hidden);
-            }
-        }
+        // The buttons are `set_buttons`'s, told after this.
         // A new style mask leaves the window without a first responder
         // until it is clicked; keys go to the content again.
         ns.makeFirstResponder(Some(content));
+    }
+
+    /// Shows the buttons the window asks for and hides the others: a
+    /// title bar without its own (`buttons_hidden`) has none, and a
+    /// customized one only those its hints ask for (#1354). Left out,
+    /// AppKit's button would only be greyed.
+    pub(crate) fn set_buttons(window: &Window, decorated: bool, asked: WindowButtons) {
+        let Some(ns) = content(window).and_then(|c| c.window()) else {
+            return;
+        };
+        let none = title_bar(decorated, ClientArea::default()).buttons_hidden;
+        for (b, on) in [
+            (NSWindowButton::CloseButton, asked.close),
+            (NSWindowButton::MiniaturizeButton, asked.minimize),
+            (NSWindowButton::ZoomButton, asked.maximize),
+        ] {
+            if let Some(button) = ns.standardWindowButton(b) {
+                button.setHidden(none || !on);
+            }
+        }
+    }
+
+    thread_local! {
+        /// The application itself is maximizing or restoring a window, which
+        /// it may do without a zoom button; the user may not (#1354).
+        static APP_ZOOMS: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    }
+
+    /// Runs `zoom`, the application's own maximize or restore, which a
+    /// window without its zoom button still does.
+    pub(crate) fn app_zooms<R>(zoom: impl FnOnce() -> R) -> R {
+        let was = APP_ZOOMS.replace(true);
+        let out = zoom();
+        APP_ZOOMS.set(was);
+        out
+    }
+
+    /// AppKit's `windowShouldZoom:toFrame:` for winit's window delegate: a
+    /// window whose zoom button is hidden or greyed does not zoom from a
+    /// double click on its title bar or the Window menu's Zoom, as it has
+    /// no button for it; the application's own maximize still does.
+    unsafe extern "C-unwind" fn should_zoom(
+        _this: *mut AnyObject,
+        _cmd: Sel,
+        window: *mut NSWindow,
+        _to: NSRect,
+    ) -> Bool {
+        if APP_ZOOMS.get() {
+            return Bool::YES;
+        }
+        // SAFETY: AppKit passes the window that asks, alive for the call.
+        let Some(ns) = (unsafe { window.as_ref() }) else {
+            return Bool::YES;
+        };
+        let zooms = ns
+            .standardWindowButton(NSWindowButton::ZoomButton)
+            .is_none_or(|b| !b.isHidden() && b.isEnabled());
+        Bool::new(zooms)
     }
 
     thread_local! {
@@ -1667,9 +1744,19 @@ mod appkit_frame {
     /// parts it lets move the window.
     pub(crate) fn made(window: &Window) {
         static ADDED: Once = Once::new();
+        static ZOOM_ASKED: Once = Once::new();
         let Some(content) = content(window) else {
             return;
         };
+        if let Some(ns) = content.window() {
+            // SAFETY: `delegate` takes nothing and returns an object or nil.
+            let delegate: *mut AnyObject = unsafe { objc2::msg_send![&*ns, delegate] };
+            // SAFETY: the delegate is winit's, alive as long as its window.
+            if let Some(delegate) = unsafe { delegate.as_ref() } {
+                let class: &AnyClass = delegate.class();
+                ZOOM_ASKED.call_once(|| add_should_zoom(class));
+            }
+        }
         let object: &AnyObject = content.as_ref();
         let class: &AnyClass = object.class();
         ADDED.call_once(|| {
@@ -1697,6 +1784,36 @@ mod appkit_frame {
                 );
             }
         });
+    }
+
+    /// Gives winit's window delegate `windowShouldZoom:toFrame:`, which it
+    /// does not answer itself.
+    fn add_should_zoom(class: &AnyClass) {
+        let Ok(types) = CString::new(format!(
+            "{}{}{}{}{}",
+            Bool::ENCODING,
+            <*mut AnyObject>::ENCODING,
+            Sel::ENCODING,
+            <*mut AnyObject>::ENCODING,
+            NSRect::ENCODING,
+        )) else {
+            return;
+        };
+        // SAFETY: the function has the selector's signature, as `types`
+        // says; the class is winit's delegate, made at run time, and gets
+        // one method of NSWindowDelegate it does not have.
+        unsafe {
+            let imp: Imp = std::mem::transmute::<
+                unsafe extern "C-unwind" fn(*mut AnyObject, Sel, *mut NSWindow, NSRect) -> Bool,
+                Imp,
+            >(should_zoom);
+            objc2::ffi::class_addMethod(
+                std::ptr::from_ref(class).cast_mut(),
+                sel!(windowShouldZoom:toFrame:),
+                imp,
+                types.as_ptr(),
+            );
+        }
     }
 
     unsafe extern "C-unwind" fn cannot_move_window(_this: *mut AnyObject, _cmd: Sel) -> Bool {
