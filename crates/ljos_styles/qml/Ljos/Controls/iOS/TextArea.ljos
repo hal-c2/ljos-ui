@@ -73,7 +73,7 @@ T.TextArea {
 
             FocusRing {
                 cornerRadius: parent.radius
-                shown: control.visualFocus
+                shown: control.activeFocus
                 tint: IOSTheme.tint
             }
         }
