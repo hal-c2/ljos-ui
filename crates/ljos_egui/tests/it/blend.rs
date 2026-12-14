@@ -88,13 +88,19 @@ fn draw(state: &egui_wgpu::RenderState, primitives: &[ClippedPrimitive]) -> Vec<
     // The white texel egui's meshes sample.
     {
         let ctx = egui::Context::default();
-        let out = ctx.run_ui(egui::RawInput::default(), |_| {});
+        let mut out = ctx.run_ui(egui::RawInput::default(), |_| {});
         let mut renderer = state.renderer.write();
         for (id, deltas) in &out.textures_delta.set {
             for delta in deltas {
                 renderer.update_texture(device, queue, *id, delta);
             }
         }
+        for id in &out.textures_delta.free {
+            renderer.free_texture(id);
+        }
+        // epaint 0.37 asserts in debug builds that a dropped delta was
+        // handled; it has been, but only by reference.
+        out.textures_delta.clear();
     }
     let shown = draw_backdrops(state, [SIZE, SIZE], 1.0, [0.0; 4], primitives)
         .expect("a frame with a blend group is drawn in segments");
