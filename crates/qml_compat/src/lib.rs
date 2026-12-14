@@ -2020,12 +2020,19 @@ impl<'s> Pass<'s> {
     /// Whether `ty` is exactly the type `name` of the Material style the
     /// file imports by name.
     fn is_material_s(&self, ty: Ty, name: &str) -> bool {
-        let material = self
-            .scope
-            .modules
-            .qt(Qt::Material)
-            .and_then(|m| m.type_named(name));
-        matches!((ty, material), (Ty::Exact(ty), Some(m)) if std::ptr::eq(ty, m))
+        let of = |qt: Qt| self.scope.modules.qt(qt).and_then(|m| m.type_named(name));
+        // A plain `QtQuick.Controls` import that is Material's (#1292)
+        // names Material's controls, as it does in Qt where it runs.
+        let plain = (self.scope.controls() == Ljos::Material)
+            .then(|| of(Qt::Controls))
+            .flatten();
+        let Ty::Exact(ty) = ty else {
+            return false;
+        };
+        [of(Qt::Material), plain]
+            .into_iter()
+            .flatten()
+            .any(|m| std::ptr::eq(ty, m))
     }
 
     /// `Material.theme: Material.Dark`, Qt's attached Material, lowered to
