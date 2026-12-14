@@ -306,7 +306,7 @@ pub fn register(engine: &Engine) {
         for prop in GIVEN {
             let _ = e.watch(att, prop, move |e, _| {
                 if matches!(
-                    e.provenance(att, prop),
+                    e.given_provenance(att, prop),
                     Some(Provenance::Assigned | Provenance::Bound)
                 ) {
                     given_where_passed::<MaterialScope>(e, att);

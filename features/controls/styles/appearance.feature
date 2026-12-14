@@ -180,6 +180,34 @@ Feature: An item's appearance
       When the property "moved" of "root" is set to true
       Then the property "color" of "dark" is "#e4e1e7"
 
+    # An animation writes the member, but the item still gives it: what
+    # is in it reads the animated value, and the item keeps it when the
+    # animation ends (issue #1366).
+    Scenario: An appearance an item animates is the appearance of what is in it
+      Given the system setting "color scheme" is "light"
+      And the QML:
+        """ljos
+        import Ljos.Ui
+        import Ljos.Design
+        Item {
+          id: root
+          objectName: "root"
+          property bool teal: false
+          Item {
+            objectName: "scope"
+            property color accent: Appearance.accent
+            Appearance.accent: root.teal ? "#009688" : "#6750a4"
+            Behavior on Appearance.accent { ColorAnimation { duration: 100 } }
+            Item { objectName: "inside"; property color accent: Appearance.accent }
+          }
+        }
+        """
+      Then the property "accent" of "inside" is "#6750a4"
+      When the property "teal" of "root" is set to true
+      And 300 milliseconds pass
+      Then the property "accent" of "scope" is "#009688"
+      And the property "accent" of "inside" is "#009688"
+
   Rule: A component of no look reads the appearance it is in
 
     Scenario: A component that imports only Ljos.Design picks by the appearance around it

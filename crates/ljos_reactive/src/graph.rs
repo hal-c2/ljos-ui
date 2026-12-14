@@ -3010,6 +3010,27 @@ impl<V: Clone + 'static> Graph<V> {
         }
     }
 
+    /// Who gave the property the value an animation or the toolkit writes
+    /// over, if one does: the top layer's provenance, which such a write
+    /// leaves as it was ([`Graph::write`] with [`WriteKind::Animation`] or
+    /// [`WriteKind::Host`]). A `Behavior` on a value the author bound
+    /// animates it, and it is still the author's.
+    pub fn given_provenance(&self, n: NodeId) -> Option<Provenance> {
+        given_in(&self.inner.borrow(), n)
+    }
+
+    /// [`Graph::given_provenance`] as a tracked read, as
+    /// [`Graph::provenance_tracked`] is. Under an animation the top layer
+    /// changes only by a write that ends the animation, which
+    /// [`Graph::provenance`] tells.
+    pub fn given_provenance_tracked(&self, n: NodeId) -> Option<Provenance> {
+        let p = self.given_provenance(n)?;
+        let mut g = self.inner.borrow_mut();
+        g.nodes[n].flags.set(Flags::ASKED_IF_SET, true);
+        g.record_read(n);
+        Some(p)
+    }
+
     /// Provenance of the base layer, ignoring overrides and animation. Hot
     /// reload uses it to tell assigned state from bound state.
     pub fn base_provenance(&self, n: NodeId) -> Option<Provenance> {
@@ -5491,6 +5512,13 @@ fn giver(p: Option<Provenance>) -> Option<Provenance> {
     match p {
         Some(Provenance::Bound) => Some(Provenance::Assigned),
         p => p,
+    }
+}
+
+fn given_in<V>(inner: &Inner<V>, n: NodeId) -> Option<Provenance> {
+    match &inner.nodes.get(n)?.kind {
+        Kind::Property(p) => Some(p.top().provenance),
+        Kind::Effect(_) | Kind::Told { .. } => None,
     }
 }
 
