@@ -274,9 +274,7 @@ impl Watchdog {
         rule: Option<&gherkin::Rule>,
         scenario: &gherkin::Scenario,
     ) {
-        if self.shared.is_none() {
-            return;
-        }
+        let Some(shared) = &self.shared else { return };
         let step = |s: &gherkin::Step| Step {
             line: s.position.line,
             keyword: s.keyword.trim().to_owned(),
@@ -292,9 +290,7 @@ impl Watchdog {
         .chain(&scenario.steps)
         .map(step)
         .collect();
-        if let Some(shared) = &self.shared {
-            shared.lock().started += 1;
-        }
+        shared.lock().started += 1;
         self.set(
             Some(Running::Scenario {
                 feature: feature.path.clone().unwrap_or_default(),
@@ -903,34 +899,47 @@ mod tests {
         );
     }
 
+    /// Set in the child [`a_signal_from_outside_reports_what_ran`] starts.
+    #[cfg(unix)]
+    const STOP_CHILD_VAR: &str = "LJOS_BDD_STOP_CHILD";
+
+    /// The handlers [`report_when_stopped`] installs are the whole
+    /// process's and stay, so the signal is sent to a child of its own: in
+    /// this test binary they would swallow every later SIGINT or SIGTERM.
     #[cfg(unix)]
     #[test]
     fn a_signal_from_outside_reports_what_ran() {
-        let (dog, _rx) = firing(Duration::from_secs(3600));
-        let (tx, rx) = mpsc::channel();
-        let tx = Mutex::new(tx);
-        report_when_stopped_with(
-            &dog,
-            Box::new(move |report, signal| {
-                let _ = tx.lock().unwrap().send((report.to_owned(), signal));
-            }),
-        );
-        let mut running = scenario(&["a"]);
-        at(&mut running, 0, true);
-        dog.set(Some(running), None);
-        // SAFETY: the handler installed above only writes to its pipe.
-        unsafe { libc::raise(libc::SIGTERM) };
-        let (report, signal) = rx
-            .recv_timeout(Duration::from_secs(30))
-            .expect("it reports");
-        assert_eq!(signal, libc::SIGTERM);
-        assert!(
-            report.starts_with("ljos-bdd: the run was stopped by SIGTERM"),
-            "{report}"
-        );
+        if std::env::var_os(STOP_CHILD_VAR).is_some() {
+            let (dog, _rx) = firing(Duration::from_secs(3600));
+            report_when_stopped(&dog);
+            let mut running = scenario(&["a"]);
+            at(&mut running, 0, true);
+            dog.set(Some(running), None);
+            // SAFETY: the handler installed above only writes to its pipe.
+            unsafe { libc::raise(libc::SIGTERM) };
+            std::thread::sleep(Duration::from_secs(30));
+            panic!("the stop reporter did not end the process");
+        }
+        let out = std::process::Command::new(std::env::current_exe().unwrap())
+            .args([
+                "--exact",
+                "watchdog::tests::a_signal_from_outside_reports_what_ran",
+                "--nocapture",
+                "--test-threads=1",
+            ])
+            .env(STOP_CHILD_VAR, "1")
+            .output()
+            .expect("run the child");
+        let stderr = String::from_utf8_lossy(&out.stderr);
+        assert_eq!(out.status.code(), Some(128 + libc::SIGTERM), "{stderr}");
+        let report = stderr
+            .lines()
+            .skip_while(|l| !l.starts_with("ljos-bdd: the run was stopped by SIGTERM"))
+            .collect::<Vec<_>>()
+            .join("\n");
         assert!(
             report.ends_with("step 1 of 1: features/pdf/views.feature:13: Given a"),
-            "{report}"
+            "{stderr}"
         );
     }
 
