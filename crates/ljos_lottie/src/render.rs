@@ -239,8 +239,9 @@ fn draw_layer(
     }
     let world = m * layer_matrix(list, layer, t, 0) * fx;
     // The layer's opacity fades its picture as a whole, its masks cut.
-    // Out of budget, what was drawn still shows, faded, but not masked:
-    // a mask cuts what it is given, so a part would show as a whole.
+    // Out of budget, an unmasked layer still shows what it drew, faded;
+    // a masked one shows nothing, as a mask cuts what it is given and a
+    // part would show as if it were the whole.
     let start = out.len();
     let mut own = Vec::new();
     let drawn = draw_content(walk, layer, t, world, depth, budget, &mut own);
