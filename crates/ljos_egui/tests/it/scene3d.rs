@@ -5,7 +5,7 @@ use std::ops::Deref;
 use std::sync::{Arc, MutexGuard};
 
 use egui_kittest::Harness;
-use egui_kittest::wgpu::{WgpuTestRenderer, create_render_state, default_wgpu_setup};
+use egui_kittest::wgpu::WgpuTestRenderer;
 use ljos_3d::math::{Quat, Vec3};
 use ljos_3d::offscreen::Offscreen;
 use ljos_3d::{
@@ -89,22 +89,9 @@ fn render_state() -> Option<Gpu> {
     // The one turn of this program: the other modules' tests draw on the
     // GPU in the same process.
     let turn = crate::common::gpu_turn();
-    let state = std::panic::catch_unwind(|| {
-        create_render_state(
-            default_wgpu_setup(),
-            egui_wgpu::RendererOptions::PREDICTABLE,
-        )
-    });
-    match state {
-        Ok(state) => {
-            Scene3dResources::install(&state);
-            Some(Gpu { state, _turn: turn })
-        }
-        Err(_) => {
-            eprintln!("SKIPPED: no wgpu adapter for egui's test renderer");
-            None
-        }
-    }
+    let state = crate::common::render_state()?;
+    Scene3dResources::install(&state);
+    Some(Gpu { state, _turn: turn })
 }
 
 /// Paints, in egui, a red rectangle over the whole screen and then each

@@ -11,7 +11,6 @@ use std::sync::{Arc, MutexGuard};
 
 use egui::epaint::{ClippedPrimitive, PaintCallback, Primitive};
 use egui::{Color32, Mesh, Rect, pos2};
-use egui_kittest::wgpu::{create_render_state, default_wgpu_setup};
 use egui_wgpu::{ScreenDescriptor, wgpu};
 use ljos_egui::backdrop_wgpu::draw_backdrops;
 use ljos_render::b0::BlendPaint;
@@ -34,19 +33,8 @@ struct Gpu {
 /// where the machine has no adapter at all.
 fn gpu() -> Option<Gpu> {
     let turn = crate::common::gpu_turn();
-    let state = std::panic::catch_unwind(|| {
-        create_render_state(
-            default_wgpu_setup(),
-            egui_wgpu::RendererOptions::PREDICTABLE,
-        )
-    });
-    match state {
-        Ok(state) => Some(Gpu { state, _turn: turn }),
-        Err(_) => {
-            eprintln!("SKIPPED: no wgpu adapter for egui's test renderer");
-            None
-        }
-    }
+    let state = crate::common::render_state()?;
+    Some(Gpu { state, _turn: turn })
 }
 
 fn color32(c: Rgba) -> Color32 {

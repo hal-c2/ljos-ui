@@ -53,3 +53,34 @@ pub fn gpu_turn() -> MutexGuard<'static, ()> {
     let _ = writeln!(std::io::stderr(), "ljos_egui: {test} takes the device");
     turn
 }
+
+/// egui's renderer for tests on kittest's setup; `None`, said, only where
+/// the machine has no adapter. kittest's own `create_render_state` panics
+/// on every error, so catching that would also skip a device that failed
+/// to start: that fails the test here.
+#[cfg(feature = "wgpu")]
+pub fn render_state() -> Option<egui_wgpu::RenderState> {
+    let setup = egui_kittest::wgpu::default_wgpu_setup();
+    let instance = pollster::block_on(setup.new_instance());
+    let state = pollster::block_on(egui_wgpu::RenderState::create(
+        &egui_wgpu::WgpuConfiguration {
+            wgpu_setup: setup,
+            ..Default::default()
+        },
+        &instance,
+        None,
+        egui_wgpu::RendererOptions::PREDICTABLE,
+    ));
+    match state {
+        Ok(state) => Some(state),
+        // kittest's selector says so in its own words when the list is empty.
+        Err(
+            e @ (egui_wgpu::WgpuError::RequestAdapterError(_)
+            | egui_wgpu::WgpuError::CustomNativeAdapterSelectionError(_)),
+        ) => {
+            eprintln!("SKIPPED: no wgpu adapter for egui's test renderer: {e}");
+            None
+        }
+        Err(e) => panic!("egui's test renderer has an adapter but no device: {e}"),
+    }
+}

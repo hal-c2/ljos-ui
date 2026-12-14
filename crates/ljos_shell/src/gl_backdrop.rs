@@ -38,7 +38,7 @@ use std::sync::{Arc, Mutex};
 
 use egui::epaint::{ClippedShape, PaintCallbackInfo, Shape};
 use glow::HasContext;
-use ljos_render::b0::BackdropPaint;
+use ljos_render::b0::{BackdropPaint, BlendPaint};
 use ljos_render::kurbo::{Affine, Rect};
 use ljos_render::{BackdropOp, NodeId};
 use ljos_runtime::MemoryPressure;
@@ -115,25 +115,58 @@ struct Key {
     /// The device pixels taken, cut to the target: a resized window
     /// changes it.
     captured: Rect,
+    /// Whether it was taken from a blend group's layer.
+    grouped: bool,
 }
 
 impl Key {
-    fn of(paint: &BackdropPaint, captured: Rect) -> Self {
+    fn of(paint: &BackdropPaint, captured: Rect, grouped: bool) -> Self {
         Self {
             op: Arc::clone(&paint.op),
             to_screen: paint.to_screen,
             ppp: paint.ppp,
             beneath: paint.beneath,
             captured,
+            grouped,
         }
     }
 
-    fn holds_for(&self, paint: &BackdropPaint, captured: Rect) -> bool {
-        (Arc::ptr_eq(&self.op, &paint.op) || *self.op == *paint.op)
+    /// `beneath` stands only for what was drawn on the screen before the
+    /// node. A group's layer holds the group's own drawing, which another
+    /// group, or a framebuffer a later group reuses, holds differently
+    /// under the same `beneath`: a picture taken from a layer, or wanted
+    /// from one, is taken again.
+    fn holds_for(&self, paint: &BackdropPaint, captured: Rect, grouped: bool) -> bool {
+        !self.grouped
+            && !grouped
+            && (Arc::ptr_eq(&self.op, &paint.op) || *self.op == *paint.op)
             && self.to_screen == paint.to_screen
             && self.ppp == paint.ppp
             && self.beneath == paint.beneath
             && self.captured == captured
+    }
+}
+
+/// Follows the blend groups of a frame's shapes, in paint order.
+#[derive(Default)]
+struct Groups(usize);
+
+impl Groups {
+    /// Steps past `shape`: whether a backdrop there draws into a group's
+    /// layer rather than the screen.
+    fn grouped(&mut self, shape: &ClippedShape) -> bool {
+        if let Shape::Callback(cb) = &shape.shape
+            && let Some(b) = cb.callback.downcast_ref::<BlendPaint>()
+        {
+            // Every beginning has its end, a group handed over in parts
+            // too, so the count balances.
+            self.0 = if b.end {
+                self.0.saturating_sub(1)
+            } else {
+                self.0 + 1
+            };
+        }
+        self.0 > 0
     }
 }
 
@@ -185,15 +218,19 @@ impl Backdrops {
         }
         let target = Rect::new(0.0, 0.0, f64::from(px[0]), f64::from(px[1]));
         let ppp = f64::from(pixels_per_point.max(f32::MIN_POSITIVE));
+        let mut groups = Groups::default();
         shapes
             .iter()
-            .filter_map(painted)
-            .filter_map(|paint| {
+            .filter_map(|shape| {
+                let grouped = groups.grouped(shape);
+                painted(shape).map(|paint| (paint, grouped))
+            })
+            .filter_map(|(paint, grouped)| {
                 let captured = captured(paint, px)?;
                 let kept = cache
                     .nodes
                     .get(&paint.node)
-                    .is_some_and(|e| e.key.holds_for(paint, captured));
+                    .is_some_and(|e| e.key.holds_for(paint, captured, grouped));
                 if kept {
                     return None;
                 }
@@ -319,6 +356,8 @@ impl Backdrops {
 pub(crate) struct Glassed {
     backdrops: Backdrops,
     paint: Arc<BackdropPaint>,
+    /// Whether it draws into a blend group's layer.
+    grouped: bool,
 }
 
 impl Glassed {
@@ -327,13 +366,15 @@ impl Glassed {
     pub(crate) fn call(&self, info: &PaintCallbackInfo, painter: &egui_glow::Painter) {
         let mut cache = crate::lock(&self.backdrops.0);
         // SAFETY: the mesh painter runs callbacks with its context current.
-        unsafe { draw(&mut cache, &self.paint, info, painter.gl()) };
+        unsafe { draw(&mut cache, &self.paint, self.grouped, info, painter.gl()) };
     }
 }
 
 /// Turns every backdrop callback of `shapes` into one the GL painter runs.
 pub(crate) fn backdrops(backdrops: &Backdrops, shapes: &mut [ClippedShape]) {
+    let mut groups = Groups::default();
     for shape in shapes {
+        let grouped = groups.grouped(shape);
         let Shape::Callback(cb) = &mut shape.shape else {
             continue;
         };
@@ -343,6 +384,7 @@ pub(crate) fn backdrops(backdrops: &Backdrops, shapes: &mut [ClippedShape]) {
         cb.callback = Arc::new(Glassed {
             backdrops: backdrops.clone(),
             paint,
+            grouped,
         });
     }
 }
@@ -361,6 +403,7 @@ pub(crate) fn supported(gl: &glow::Context) -> bool {
 unsafe fn draw(
     cache: &mut Cache,
     paint: &BackdropPaint,
+    grouped: bool,
     info: &PaintCallbackInfo,
     gl: &Arc<glow::Context>,
 ) {
@@ -399,7 +442,7 @@ unsafe fn draw(
         let read_from = gl.get_parameter_framebuffer(glow::READ_FRAMEBUFFER_BINDING);
         let fresh = nodes
             .get(&paint.node)
-            .is_some_and(|e| e.key.holds_for(paint, captured));
+            .is_some_and(|e| e.key.holds_for(paint, captured, grouped));
         if !fresh {
             let mut levels = nodes
                 .remove(&paint.node)
@@ -454,7 +497,7 @@ unsafe fn draw(
             nodes.insert(
                 paint.node,
                 Entry {
-                    key: Key::of(paint, captured),
+                    key: Key::of(paint, captured, grouped),
                     levels,
                     frosted,
                     wide,
@@ -1074,25 +1117,75 @@ mod tests {
     fn a_picture_holds_while_what_lies_beneath_is_the_same() {
         let p = paint(1);
         let c = captured(&p, [800, 600]).expect("on the target");
-        let key = Key::of(&p, c);
-        assert!(key.holds_for(&paint(1), c));
-        assert!(!key.holds_for(&paint(2), c), "what lies beneath changed");
+        let key = Key::of(&p, c, false);
+        assert!(key.holds_for(&paint(1), c, false));
+        assert!(
+            !key.holds_for(&paint(2), c, false),
+            "what lies beneath changed"
+        );
         let mut moved = paint(1);
         moved.to_screen = Affine::translate((1.0, 0.0));
-        assert!(!key.holds_for(&moved, c));
+        assert!(!key.holds_for(&moved, c, false));
         let mut finer = paint(1);
         finer.ppp = 3.0;
-        assert!(!key.holds_for(&finer, c));
+        assert!(!key.holds_for(&finer, c, false));
         let mut faded = paint(1);
         faded.opacity = 0.5;
         assert!(
-            key.holds_for(&faded, c),
+            key.holds_for(&faded, c, false),
             "opacity is the glass's, not the blur's"
         );
         let smaller = Rect::new(c.x0, c.y0, c.x1 - 1.0, c.y1);
         assert!(
-            !key.holds_for(&p, smaller),
+            !key.holds_for(&p, smaller, false),
             "the window was resized under it"
+        );
+    }
+
+    #[test]
+    fn a_picture_from_a_group_s_layer_is_taken_again() {
+        let p = paint(1);
+        let c = captured(&p, [800, 600]).expect("on the target");
+        // From the screen into a group, as the same node and `beneath`.
+        assert!(!Key::of(&p, c, false).holds_for(&p, c, true));
+        // Another group as deep, or the same one drawn again.
+        assert!(!Key::of(&p, c, true).holds_for(&p, c, true));
+        // Out of a group onto the screen.
+        assert!(!Key::of(&p, c, true).holds_for(&p, c, false));
+    }
+
+    #[test]
+    fn a_backdrop_between_a_group_s_markers_draws_into_its_layer() {
+        let marker = |end| {
+            ClippedShape::new(
+                egui::Rect::EVERYTHING,
+                Shape::Callback(egui::PaintCallback {
+                    rect: egui::Rect::EVERYTHING,
+                    callback: Arc::new(BlendPaint {
+                        mode: ljos_render::BlendMode::Multiply,
+                        end,
+                        rect: egui::Rect::EVERYTHING,
+                    }),
+                }),
+            )
+        };
+        let other = ClippedShape::new(egui::Rect::EVERYTHING, Shape::Noop);
+        let shapes = [
+            other.clone(),
+            marker(false),
+            other.clone(),
+            marker(false),
+            other.clone(),
+            marker(true),
+            other.clone(),
+            marker(true),
+            other,
+        ];
+        let mut groups = Groups::default();
+        let grouped: Vec<bool> = shapes.iter().map(|s| groups.grouped(s)).collect();
+        assert_eq!(
+            grouped,
+            [false, true, true, true, true, true, true, false, false]
         );
     }
 
