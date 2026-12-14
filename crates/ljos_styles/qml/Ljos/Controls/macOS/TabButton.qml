@@ -115,7 +115,7 @@ T.TabButton {
         Segment {
             implicitWidth: control.MacOSLook.scheme.metrics.segmentHeight
             implicitHeight: control.MacOSLook.scheme.metrics.segmentHeight
-            look: MacOSTheme
+            look: control.MacOSLook.scheme
             selected: control.checked
             down: control.down
             pressX: control.pressX

@@ -53,7 +53,7 @@ T.TextField {
         FieldBezel {
             implicitWidth: 200
             implicitHeight: control.MacOSLook.scheme.metrics.fieldHeight
-            look: MacOSTheme
+            look: control.MacOSLook.scheme
             radius: control.MacOSLook.scheme.metrics.fieldRadius
             focusShown: control.activeFocus
             dimmed: !control.enabled

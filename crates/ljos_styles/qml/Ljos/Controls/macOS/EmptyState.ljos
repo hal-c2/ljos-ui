@@ -92,7 +92,7 @@ T.Control {
                             objectName: "spinner"
                             x: (parent.width - width) / 2
                             y: (48 - height) / 2
-                            look: MacOSTheme
+                            look: control.MacOSLook.scheme
                             size: control.MacOSLook.scheme.metrics.spinner
                             visible: control.status === "loading"
                             running: control.status === "loading" && control.visible

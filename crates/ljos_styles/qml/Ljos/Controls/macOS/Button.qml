@@ -187,7 +187,7 @@ T.Button {
             }
             Bezel {
                 anchors.fill: parent
-                look: MacOSTheme
+                look: control.MacOSLook.scheme
                 radius: control.metrics.buttonRadius
                 down: control.down
                 filled: control.primary || control.checked

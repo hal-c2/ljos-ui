@@ -34,7 +34,7 @@ T.CheckBox {
             y: control.topPadding + (control.availableHeight - height) / 2
             implicitWidth: control.MacOSLook.scheme.metrics.checkBox
             implicitHeight: control.MacOSLook.scheme.metrics.checkBox
-            look: MacOSTheme
+            look: control.MacOSLook.scheme
             checkState: control.checkState
             down: control.down
             focusShown: control.visualFocus

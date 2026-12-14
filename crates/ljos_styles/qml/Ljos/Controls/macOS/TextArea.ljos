@@ -60,7 +60,7 @@ T.TextArea {
             implicitWidth: 200
             implicitHeight: control.MacOSLook.scheme.metrics.fieldHeight * 3
             visible: !control.scrolled
-            look: MacOSTheme
+            look: control.MacOSLook.scheme
             radius: control.MacOSLook.scheme.metrics.fieldRadius
             focusShown: control.activeFocus
             dimmed: !control.enabled

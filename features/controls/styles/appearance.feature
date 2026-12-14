@@ -536,6 +536,24 @@ Feature: An item's appearance
         | iOS     |
         | macOS   |
 
+    # A part a macOS control draws with (its bezel, a toolbar item's plate)
+    # reads the control's scheme too, not the app's MacOSTheme: in a dark
+    # pane of a light window the bezel's glass and the plate are dark.
+    Scenario: A macOS toolbar item's bezel and plate are drawn in the appearance it is in
+      Given the QML:
+        """ljos
+        import Ljos.Ui
+        import Ljos.Controls.macOS
+        Item {
+          Pane {
+            Appearance.dark: true
+            ToolButton { objectName: "control"; iconName: "share" }
+          }
+        }
+        """
+      Then the property "color" of "itemPlate" is "#1affffff"
+      And the property "schemeDark" of "bezelGlass" is true
+
   # Basic and Fusion draw with `palette`: an item that sets a member of
   # Appearance gives the controls in it the look's colours for its light
   # or dark and its accent, and its ground and the colour on it are the

@@ -88,7 +88,7 @@ T.RoundButton {
             opacity: control.enabled ? 1 : 0.5
             Bezel {
                 anchors.fill: parent
-                look: MacOSTheme
+                look: control.MacOSLook.scheme
                 // Half its height unless the app says otherwise.
                 radius: control.radius > 0 ? control.radius : Math.min(width, height) / 2
                 down: control.down

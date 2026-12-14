@@ -23,7 +23,7 @@ T.BusyIndicator {
 
     contentItem: Component {
         Spinner {
-            look: MacOSTheme
+            look: control.MacOSLook.scheme
             running: control.running
             size: control.MacOSLook.scheme.metrics.spinner
         }

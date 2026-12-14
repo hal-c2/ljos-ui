@@ -55,7 +55,7 @@ T.DelayButton {
 
             Bezel {
                 anchors.fill: parent
-                look: MacOSTheme
+                look: control.MacOSLook.scheme
                 radius: control.MacOSLook.scheme.metrics.buttonRadius
                 down: control.down
                 filled: control.checked

@@ -54,7 +54,7 @@ T.RangeSlider {
             Accessible.name: control.Accessible.name
                              ? qsTr("Minimum %1").arg(control.Accessible.name)
                              : qsTr("Minimum")
-            look: MacOSTheme
+            look: control.MacOSLook.scheme
             down: control.first.pressed
             focusShown: activeFocus && control.visualFocus
             horizontal: control.horizontal
@@ -80,7 +80,7 @@ T.RangeSlider {
             Accessible.name: control.Accessible.name
                              ? qsTr("Maximum %1").arg(control.Accessible.name)
                              : qsTr("Maximum")
-            look: MacOSTheme
+            look: control.MacOSLook.scheme
             down: control.second.pressed
             focusShown: activeFocus && control.visualFocus
             horizontal: control.horizontal
@@ -98,7 +98,7 @@ T.RangeSlider {
             implicitHeight: control.horizontal ? control.MacOSLook.scheme.metrics.sliderKnob : 160
             width: control.horizontal ? control.availableWidth : implicitWidth
             height: control.horizontal ? implicitHeight : control.availableHeight
-            look: MacOSTheme
+            look: control.MacOSLook.scheme
             horizontal: control.horizontal
             mirrored: control.mirrored
             thickness: control.MacOSLook.scheme.metrics.sliderTrack

@@ -52,7 +52,7 @@ T.Switch {
             y: control.topPadding + (control.availableHeight - height) / 2
             implicitWidth: control.MacOSLook.scheme.metrics.switchWidth
             implicitHeight: control.MacOSLook.scheme.metrics.switchHeight
-            look: MacOSTheme
+            look: control.MacOSLook.scheme
             checked: control.checked
             down: control.down
             focusShown: control.visualFocus

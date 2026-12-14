@@ -125,7 +125,7 @@ T.ComboBox {
             y: (control.height - height) / 2
             implicitWidth: 16
             implicitHeight: 16
-            look: MacOSTheme
+            look: control.MacOSLook.scheme
             pullDown: control.editable
             glass: control.plated
             down: control.down
@@ -204,7 +204,7 @@ T.ComboBox {
                 objectName: "popUpPlate"
                 anchors.fill: parent
                 visible: control.plated
-                look: MacOSTheme
+                look: control.MacOSLook.scheme
                 down: control.down || control.popup.visible
                 hovered: control.hovered
                 focusShown: parent.ring
@@ -212,7 +212,7 @@ T.ComboBox {
             Bezel {
                 anchors.fill: parent
                 visible: !control.editable && !control.plated
-                look: MacOSTheme
+                look: control.MacOSLook.scheme
                 radius: control.MacOSLook.scheme.metrics.buttonRadius
                 down: control.down || control.popup.visible
                 borderless: !control.outline
@@ -229,7 +229,7 @@ T.ComboBox {
             FieldBezel {
                 anchors.fill: parent
                 visible: control.editable
-                look: MacOSTheme
+                look: control.MacOSLook.scheme
                 radius: control.MacOSLook.scheme.metrics.fieldRadius
                 focusShown: parent.ring
             }
@@ -264,7 +264,7 @@ T.ComboBox {
 
             background: Component {
                 MenuSurface {
-                    look: MacOSTheme
+                    look: control.MacOSLook.scheme
                     menu: true
                 }
             }

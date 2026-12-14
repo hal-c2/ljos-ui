@@ -114,7 +114,7 @@ T.ToolButton {
             // item's glass is a capsule, so the run it joins is one.
             Bezel {
                 anchors.fill: parent
-                look: MacOSTheme
+                look: control.MacOSLook.scheme
                 radius: control.MacOSLook.scheme.metrics.buttonRadius
                 capsule: !control.ownGlass
                 down: control.down
@@ -142,8 +142,8 @@ T.ToolButton {
                 anchors.leftMargin: 1.5
                 anchors.rightMargin: 1.5
                 radius: height / 2
-                color: MacOSTheme.quaternaryLabel
-                visible: MacOSTheme.glass && !control.ownGlass && control.enabled
+                color: control.MacOSLook.scheme.quaternaryLabel
+                visible: control.MacOSLook.scheme.glass && !control.ownGlass && control.enabled
                          && (control.hovered || control.checked || control.down)
             }
         }
