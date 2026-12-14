@@ -2928,7 +2928,9 @@ pub(crate) fn register(engine: &Engine) {
                 }
             });
         }
-        let _ = e.effect_in(att, move |e| {
+        // At once, as `Ljos.Controls.Material`'s scope: the binding that
+        // made this object reads it next, maybe inside a batch.
+        let _ = e.effect_now_in(att, move |e| {
             sync_material(e, att);
         });
         true
@@ -2949,7 +2951,9 @@ pub(crate) fn register(engine: &Engine) {
                 }
             });
         }
-        let _ = e.effect_in(att, move |e| {
+        // At once, as `Ljos.Controls.Material`'s scope: the binding that
+        // made this object reads it next, maybe inside a batch.
+        let _ = e.effect_now_in(att, move |e| {
             sync_universal(e, att);
         });
         true
