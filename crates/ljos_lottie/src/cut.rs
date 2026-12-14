@@ -420,6 +420,9 @@ enum Level {
     Ramp(u32),
 }
 
+/// The most ramps one cut keeps: every id a [`Level::Ramp`] can hold.
+const MOST_RAMPS: usize = u32::MAX as usize;
+
 /// The ramp amounts one cut has met, each kept once.
 #[derive(Default)]
 struct Ramps {
@@ -440,11 +443,23 @@ impl Ramps {
         {
             return Level::Ramp(id);
         }
+        self.intern(ramp, levels, MOST_RAMPS)
+    }
+
+    /// `levels` at the stops of `ramp`, kept once among at most `most`.
+    /// Past that a ramp has no id that names it alone, so it shows at its
+    /// greatest amount, as a ramp read at a stop it lacks does.
+    fn intern(&mut self, ramp: usize, levels: &[u8], most: usize) -> Level {
         let key = (ramp, Box::<[u8]>::from(levels));
         if let Some(&id) = self.known.get(&key) {
             return Level::Ramp(id);
         }
-        let id = u32::try_from(self.all.len()).unwrap_or(u32::MAX);
+        let Some(id) = u32::try_from(self.all.len())
+            .ok()
+            .filter(|_| self.all.len() < most)
+        else {
+            return Level::Flat(levels.iter().copied().max().unwrap_or(0));
+        };
         self.all.push(key.clone());
         self.known.insert(key, id);
         Level::Ramp(id)
@@ -756,6 +771,24 @@ mod tests {
             ]
         );
         assert!((pieces[0][1].1.area().abs() - 40.0).abs() < 1e-9);
+    }
+
+    #[test]
+    fn a_ramp_past_the_most_kept_shows_at_its_greatest_amount() {
+        // With room for one ramp, a second neither takes the first's id
+        // nor overruns: it comes out flat at its greatest amount, and the
+        // first still reads as itself.
+        let mut ramps = Ramps::default();
+        let first = ramps.intern(7, &[0, 128, 255], 1);
+        let second = ramps.intern(7, &[10, 20, 30], 1);
+        assert_eq!(first, Level::Ramp(0));
+        assert_eq!(second, Level::Flat(30));
+        assert_eq!(ramps.intern(7, &[0, 128, 255], 1), Level::Ramp(0));
+        assert_eq!(
+            ramps.shown(first),
+            Shown::Ramp(7, vec![0.0, 128.0 / 255.0, 1.0])
+        );
+        assert_eq!(ramps.shown(second), Shown::Flat(30.0 / 255.0));
     }
 
     #[test]
