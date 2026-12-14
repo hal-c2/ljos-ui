@@ -416,10 +416,11 @@ Feature: A layer's effects change how it is drawn
 
   Scenario: Transform moves, scales and fades a layer before its own transform
     # Anchor 50,50 moves to 30,50 at half the size: the square is 20 wide,
-    # from 20 to 40, at half opacity.
+    # from 20 to 40, at half opacity; then the layer's own move takes it 20
+    # right, to 40 to 60. The other way round it would end at 30 to 50.
     Given the text file "transform-effect.json":
       """
-      {"v":"5.7.0","fr":10,"ip":0,"op":10,"w":100,"h":100,"layers":[{"ty":4,"ip":0,"op":10,"st":0,"ks":{},
+      {"v":"5.7.0","fr":10,"ip":0,"op":10,"w":100,"h":100,"layers":[{"ty":4,"ip":0,"op":10,"st":0,"ks":{"p":{"a":0,"k":[20,0]}},
       "ef":[{"ty":35,"nm":"Transform","en":1,"ef":[{"ty":0,"v":{"a":0,"k":[50,50]}},{"ty":0,"v":{"a":0,"k":[30,50]}},{"ty":0,"v":{"a":0,"k":1}},{"ty":0,"v":{"a":0,"k":50}},{"ty":0,"v":{"a":0,"k":50}},{"ty":0,"v":{"a":0,"k":0}},{"ty":0,"v":{"a":0,"k":0}},{"ty":0,"v":{"a":0,"k":0}},{"ty":0,"v":{"a":0,"k":50}}]}],
       "shapes":[{"ty":"gr","it":[{"ty":"rc","p":{"a":0,"k":[50,50]},"s":{"a":0,"k":[40,40]},"r":{"a":0,"k":0}},{"ty":"fl","c":{"a":0,"k":[1,1,1,1]},"o":{"a":0,"k":100}},{"ty":"tr"}]}]}]}
       """
@@ -432,16 +433,16 @@ Feature: A layer's effects change how it is drawn
         LottieAnimation { source: "transform-effect.json"; autoPlay: false }
       }
       """
-    Then the pixel at 30, 50 of the window is within 3 of "#808080"
-    And the pixel at 45, 50 of the window is "#000000"
-    And the pixel at 15, 50 of the window is "#000000"
+    Then the pixel at 50, 50 of the window is within 3 of "#808080"
+    And the pixel at 35, 50 of the window is "#000000"
+    And the pixel at 65, 50 of the window is "#000000"
 
   Scenario: Transform written as an expression-only effect is the same Transform
     # After Effects writes effects a player need not know as type 5 with
     # their match name; ADBE Geometry2 is Transform.
     Given the text file "transform-geometry.json":
       """
-      {"v":"5.7.0","fr":10,"ip":0,"op":10,"w":100,"h":100,"layers":[{"ty":4,"ip":0,"op":10,"st":0,"ks":{},
+      {"v":"5.7.0","fr":10,"ip":0,"op":10,"w":100,"h":100,"layers":[{"ty":4,"ip":0,"op":10,"st":0,"ks":{"p":{"a":0,"k":[20,0]}},
       "ef":[{"ty":5,"nm":"Transform","en":1,"ef":[{"ty":0,"v":{"a":0,"k":[50,50]}},{"ty":0,"v":{"a":0,"k":[30,50]}},{"ty":0,"v":{"a":0,"k":1}},{"ty":0,"v":{"a":0,"k":50}},{"ty":0,"v":{"a":0,"k":50}},{"ty":0,"v":{"a":0,"k":0}},{"ty":0,"v":{"a":0,"k":0}},{"ty":0,"v":{"a":0,"k":0}},{"ty":0,"v":{"a":0,"k":50}}],"mn":"ADBE Geometry2"}],
       "shapes":[{"ty":"gr","it":[{"ty":"rc","p":{"a":0,"k":[50,50]},"s":{"a":0,"k":[40,40]},"r":{"a":0,"k":0}},{"ty":"fl","c":{"a":0,"k":[1,1,1,1]},"o":{"a":0,"k":100}},{"ty":"tr"}]}]}]}
       """
@@ -454,8 +455,9 @@ Feature: A layer's effects change how it is drawn
         LottieAnimation { source: "transform-geometry.json"; autoPlay: false }
       }
       """
-    Then the pixel at 30, 50 of the window is within 3 of "#808080"
-    And the pixel at 45, 50 of the window is "#000000"
+    # Moved 20 right by the layer after the effect, as above.
+    Then the pixel at 50, 50 of the window is within 3 of "#808080"
+    And the pixel at 35, 50 of the window is "#000000"
 
   Scenario: Easy Levels maps the layer's input range to its output range
     Given the text file "levels.json":
