@@ -997,6 +997,7 @@ fn letter(
         path: path.clone(),
         style: ShapeStyle::Fill(FillRule::NonZero),
         brush: rgba(c, alpha),
+        groups: Vec::new(),
     });
     let width = look.stroke_width * look.matrix.determinant().abs().sqrt();
     let stroke = look.stroke.filter(|_| width > 0.0).map(|c| Op {
@@ -1012,6 +1013,7 @@ fn letter(
                 .with_caps(Cap::Butt),
         )),
         brush: rgba(c, alpha),
+        groups: Vec::new(),
     });
     let (under, over) = if doc.stroke_over_fill {
         (fill, stroke)

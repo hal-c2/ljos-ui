@@ -741,6 +741,7 @@ fn recolour_drawn(ops: &mut Vec<Op>, map: &ColorMap, area: Rect, world: Affine, 
                 path,
                 style: ShapeStyle::Fill(FillRule::NonZero),
                 brush: Brush::Solid(Rgba::TRANSPARENT),
+                groups: Vec::new(),
             },
         );
     }
@@ -764,6 +765,7 @@ fn recolour_drawn(ops: &mut Vec<Op>, map: &ColorMap, area: Rect, world: Affine, 
             path,
             style: ShapeStyle::Fill(FillRule::NonZero),
             brush: Brush::Solid(Rgba::from_straight(1.0, 1.0, 1.0, 1.0)),
+            groups: Vec::new(),
         };
         draw(&[cover], px.rect, Vec2::ZERO)
     });
@@ -1194,6 +1196,7 @@ mod tests {
             path: Arc::new(Rect::new(10.0, 10.0, 20.0, 20.0).to_path(TOLERANCE)),
             style: ShapeStyle::Fill(FillRule::NonZero),
             brush: Brush::Solid(Rgba::from_straight(1.0, 1.0, 1.0, 1.0)),
+            groups: Vec::new(),
         }];
         let half = Levels {
             out_black: 0.5,
@@ -1241,6 +1244,7 @@ mod tests {
             path: Arc::new(Rect::new(0.0, 0.0, 20.0, 4.0).to_path(TOLERANCE)),
             style: ShapeStyle::Fill(FillRule::NonZero),
             brush: Brush::Gradient(Arc::new(ramp)),
+            groups: Vec::new(),
         }];
         recolour_drawn(
             &mut ops,
@@ -1273,6 +1277,7 @@ mod tests {
             path: Arc::new(square),
             style: ShapeStyle::Fill(FillRule::NonZero),
             brush: Brush::Solid(Rgba::from_straight(1.0, 1.0, 1.0, 1.0)),
+            groups: Vec::new(),
         }];
         let half = Levels {
             out_black: 0.5,
@@ -1314,6 +1319,7 @@ mod tests {
             path: Arc::new(rect.to_path(TOLERANCE)),
             style: ShapeStyle::Fill(FillRule::NonZero),
             brush: Brush::Solid(c),
+            groups: Vec::new(),
         };
         let mut ops = vec![
             op(Rect::new(0.0, 0.0, 10.0, 10.0), Rgba::TRANSPARENT),
@@ -1357,6 +1363,7 @@ mod tests {
             path: Arc::new(Rect::new(10.0, 10.0, 20.0, 20.0).to_path(TOLERANCE)),
             style: ShapeStyle::Fill(FillRule::NonZero),
             brush: Brush::Solid(Rgba::from_straight(1.0, 0.0, 0.0, 1.0)),
+            groups: Vec::new(),
         }]
     }
 
