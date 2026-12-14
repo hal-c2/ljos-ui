@@ -364,6 +364,26 @@ Feature: An item's appearance
         1 files, 0 errors, 1 warnings
         """
 
+    # Parentheses around the object Material is attached to are not part
+    # of the object named either.
+    @headless
+    Scenario: The check names Appearance on a parenthesised object a write reaches Material through
+      Given the file "Card.ljos" without its indentation:
+        """ljos
+        import Ljos.Ui
+        import Ljos.Controls.Material
+        Pane {
+          id: p
+          function night(): void { (p).Material.dark = true }
+        }
+        """
+      When the files are checked
+      Then the check reports:
+        """
+        Card.ljos:5:28: warning: `(p).Material.dark` is `p.Appearance.dark` now, which every look of Ljos.Controls has: write that; `(p).Material.dark` goes in a later release [renamed-member]
+        1 files, 0 errors, 1 warnings
+        """
+
     # A warning where an error starts does not stand in for the error.
     @headless
     Scenario: A write to Material's member that is also wrongly typed is told both ways
