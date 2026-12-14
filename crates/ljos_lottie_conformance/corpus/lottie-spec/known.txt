@@ -3,6 +3,3 @@
 # The gate fails on a failure not listed here and on a listed file that now
 # passes; `mise run lottie:conformance --update` rewrites the list and keeps
 # the reasons already written. A fix removes its line.
-
-# paths
-examples/trim_path.json paths: shapes, paths, strokes or transforms drawn wrong (score 0.758 at frame 1)
