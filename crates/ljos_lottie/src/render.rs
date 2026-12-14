@@ -432,12 +432,19 @@ fn shape_layer(items: &[Shape], t: f64, m: Affine, alpha: f64, out: &mut Vec<Op>
 pub(crate) fn outline(items: &[Shape], t: f64) -> BezPath {
     let mut pieces = Vec::new();
     collect(items, t, Affine::IDENTITY, &mut pieces);
-    let paths: Vec<BezPath> = pieces
+    let paths: Vec<Drawn> = pieces
         .into_iter()
-        .map(|Piece { mut path, map }| {
-            path.apply_affine(map);
-            path
-        })
+        .map(
+            |Piece {
+                 mut path,
+                 map,
+                 taken,
+                 ..
+             }| {
+                path.apply_affine(map);
+                Drawn { path, taken }
+            },
+        )
         .collect();
     merged(&paths).unwrap_or_default()
 }
