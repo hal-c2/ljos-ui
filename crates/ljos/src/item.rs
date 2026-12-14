@@ -287,8 +287,8 @@ pub fn decode_image(bytes: &std::sync::Arc<[u8]>) -> Result<ImageHandle, ImageLo
     ljos_quick::decode_image_bytes(bytes)
 }
 
-/// Whether `url` is a `data:` URL, its scheme read in any case: the test
-/// [`data_url_bytes`] makes.
+/// Whether `url` is a `data:` URL, its scheme read in any case, as
+/// RFC 3986 says and as an image's `source` reads it.
 pub fn is_data_url(url: &str) -> bool {
     ljos_quick::is_data_url(url)
 }
