@@ -10,6 +10,11 @@
 //! back. The end of the run (web pages closing, CEF shutting down) has a
 //! deadline of its own.
 //!
+//! A run can also be stopped from outside before any one scenario's
+//! deadline: the time a CI step allows runs out while every scenario is
+//! merely slow. [`report_when_stopped`] makes such a stop say what ran and
+//! how far the run got, where it would otherwise end with nothing said.
+//!
 //! The step that runs is told by the steps themselves: [`watched_steps`]
 //! registers every step through one function that tells the watchdog the
 //! step's line before it calls the step. (cucumber's writer is no use for
@@ -147,6 +152,8 @@ struct Busy {
 struct State {
     running: Option<(Running, Instant, Duration)>,
     busy: Option<Busy>,
+    /// How many scenarios have started, for a stop's report.
+    started: usize,
     closed: bool,
 }
 
@@ -158,6 +165,7 @@ struct Shared {
     root: PathBuf,
     deadline: Duration,
     overrun: Overrun,
+    born: Instant,
 }
 
 impl Shared {
@@ -240,6 +248,7 @@ impl Watchdog {
             root: root.to_path_buf(),
             deadline,
             overrun,
+            born: Instant::now(),
         });
         let keeper = Arc::clone(&shared);
         std::thread::Builder::new()
@@ -283,6 +292,9 @@ impl Watchdog {
         .chain(&scenario.steps)
         .map(step)
         .collect();
+        if let Some(shared) = &self.shared {
+            shared.lock().started += 1;
+        }
         self.set(
             Some(Running::Scenario {
                 feature: feature.path.clone().unwrap_or_default(),
@@ -403,6 +415,21 @@ fn keep_time(shared: &Shared) {
 fn report(running: &Running, deadline: Duration, root: &Path) -> String {
     let secs = deadline.as_secs();
     match running {
+        Running::Scenario { .. } => format!(
+            "ljos-bdd: a scenario ran past its deadline of {secs} s ({TIMEOUT_VAR}) and failed; \
+             the run ends here\n{}",
+            whereabouts(running, root)
+        ),
+        Running::Phase(what) => {
+            format!("ljos-bdd: {what} ran past its deadline of {secs} s; the run ends here")
+        }
+    }
+}
+
+/// Where the run is: for a scenario, its file and line and the step that
+/// runs or ran last, one line each.
+fn whereabouts(running: &Running, root: &Path) -> String {
+    match running {
         Running::Scenario {
             feature,
             line,
@@ -413,10 +440,7 @@ fn report(running: &Running, deadline: Duration, root: &Path) -> String {
             in_step,
         } => {
             let path = feature.strip_prefix(root).unwrap_or(feature).display();
-            let mut out = format!(
-                "ljos-bdd: a scenario ran past its deadline of {secs} s ({TIMEOUT_VAR}) and failed; \
-                 the run ends here\n  scenario: {path}:{line}: {keyword}: {name}\n"
-            );
+            let mut out = format!("  scenario: {path}:{line}: {keyword}: {name}\n");
             let step = |s: &Step| {
                 format!(
                     "{} of {}: {path}:{}: {} {}",
@@ -438,9 +462,147 @@ fn report(running: &Running, deadline: Duration, root: &Path) -> String {
             }
             out
         }
-        Running::Phase(what) => {
-            format!("ljos-bdd: {what} ran past its deadline of {secs} s; the run ends here")
+        Running::Phase(what) => format!("  {what}"),
+    }
+}
+
+/// What a run stopped by `signal` prints: how long it ran, how many
+/// scenarios started, and what ran when the signal came and for how long.
+fn stopped_report(shared: &Shared, signal: &str) -> String {
+    let state = shared.lock();
+    let ran = shared.born.elapsed().as_secs();
+    let mut out = format!(
+        "ljos-bdd: the run was stopped by {signal} after {} min {} s, {} scenarios in; \
+         the run ends here",
+        ran / 60,
+        ran % 60,
+        state.started
+    );
+    match &state.running {
+        Some((running, since, _)) => {
+            out.push_str(&format!(
+                "\n  running for {} s:\n{}",
+                since.elapsed().as_secs(),
+                whereabouts(running, &shared.root)
+            ));
+            if let Some(busy) = &state.busy {
+                out.push_str(&busy_note(busy));
+            }
         }
+        None => out.push_str("\n  between scenarios"),
+    }
+    out
+}
+
+/// What a stop does with its report and the signal's number.
+pub type Stopped = Box<dyn Fn(&str, i32) + Send>;
+
+/// The write end of the pipe the signal handler tells the stop thread
+/// through; -1 before [`report_when_stopped_with`] makes it.
+#[cfg(unix)]
+static STOP_PIPE: std::sync::atomic::AtomicI32 = std::sync::atomic::AtomicI32::new(-1);
+
+#[cfg(unix)]
+extern "C" fn on_stop_signal(signal: libc::c_int) {
+    let fd = STOP_PIPE.load(std::sync::atomic::Ordering::Relaxed);
+    if fd >= 0 {
+        // Signals are small numbers; one byte carries any this handles.
+        #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+        let byte = signal as u8;
+        // SAFETY: `write` is async-signal-safe, and the pipe stays open
+        // for the life of the process.
+        unsafe {
+            libc::write(fd, (&raw const byte).cast(), 1);
+        }
+    }
+}
+
+/// When the run is stopped from outside (SIGTERM, SIGINT or SIGHUP, as
+/// `timeout(1)` or CI sends when the time it allows runs out), prints on
+/// stderr what ran and how far the run got, and ends the process with
+/// 128 + the signal's number, as a shell reports a death by that signal.
+/// Without this the run would end saying nothing of where it was.
+pub fn report_when_stopped(dog: &Watchdog) {
+    report_when_stopped_with(
+        dog,
+        Box::new(|report, signal| {
+            eprintln!("{report}");
+            exit_now(128 + signal);
+        }),
+    );
+}
+
+/// [`report_when_stopped`] that calls `stopped` instead. Once per process:
+/// a later call does nothing.
+pub fn report_when_stopped_with(dog: &Watchdog, stopped: Stopped) {
+    #[cfg(unix)]
+    {
+        use std::sync::atomic::Ordering;
+        let Some(shared) = &dog.shared else { return };
+        if STOP_PIPE.load(Ordering::Relaxed) >= 0 {
+            return;
+        }
+        let mut fds = [0 as libc::c_int; 2];
+        // SAFETY: `fds` has room for the two ends `pipe` writes.
+        if unsafe { libc::pipe(fds.as_mut_ptr()) } != 0 {
+            eprintln!(
+                "ljos-bdd: no pipe for the stop report ({}); a stopped run will say nothing",
+                std::io::Error::last_os_error()
+            );
+            return;
+        }
+        for fd in fds {
+            // SAFETY: `fd` is an end of the pipe just made. Neither end is
+            // for the programs a scenario starts.
+            unsafe { libc::fcntl(fd, libc::F_SETFD, libc::FD_CLOEXEC) };
+        }
+        STOP_PIPE.store(fds[1], Ordering::Relaxed);
+        let read_end = fds[0];
+        // Weak, as the watchdog's thread stops when the last strong one goes.
+        let shared = Arc::downgrade(shared);
+        std::thread::Builder::new()
+            .name("ljos-bdd-stop".to_owned())
+            .spawn(move || {
+                loop {
+                    let mut byte = 0u8;
+                    // SAFETY: one byte into `byte`, from the pipe's read end.
+                    let n = unsafe { libc::read(read_end, (&raw mut byte).cast(), 1) };
+                    if n == 1 {
+                        let signal = libc::c_int::from(byte);
+                        let name = match signal {
+                            libc::SIGTERM => "SIGTERM",
+                            libc::SIGINT => "SIGINT",
+                            libc::SIGHUP => "SIGHUP",
+                            _ => "a signal",
+                        };
+                        let report = shared.upgrade().map_or_else(
+                            || format!("ljos-bdd: the run was stopped by {name}"),
+                            |s| stopped_report(&s, name),
+                        );
+                        stopped(&report, signal);
+                    } else if n == 0
+                        || std::io::Error::last_os_error().kind() != std::io::ErrorKind::Interrupted
+                    {
+                        return;
+                    }
+                }
+            })
+            .expect("start the stop reporter");
+        for signal in [libc::SIGTERM, libc::SIGINT, libc::SIGHUP] {
+            // SAFETY: a zeroed sigaction with only the handler and its
+            // flags set is a valid one; the handler only writes a byte.
+            unsafe {
+                let mut action: libc::sigaction = std::mem::zeroed();
+                action.sa_sigaction = on_stop_signal as extern "C" fn(libc::c_int) as usize;
+                action.sa_flags = libc::SA_RESTART;
+                libc::sigemptyset(&raw mut action.sa_mask);
+                libc::sigaction(signal, &raw const action, std::ptr::null_mut());
+            }
+        }
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = (dog, stopped);
     }
 }
 
@@ -714,6 +876,60 @@ mod tests {
         );
         assert!(
             report.ends_with("bundle.log; its last line: Compiling ljos_dylib v0.1.0"),
+            "{report}"
+        );
+    }
+
+    #[test]
+    fn a_stop_says_how_far_the_run_got_and_what_ran() {
+        let (dog, _rx) = firing(Duration::from_secs(3600));
+        let shared = dog.shared.clone().unwrap();
+        let text = stopped_report(&shared, "SIGTERM");
+        assert_eq!(
+            text,
+            "ljos-bdd: the run was stopped by SIGTERM after 0 min 0 s, 0 scenarios in; the run \
+             ends here\n  between scenarios"
+        );
+        shared.lock().started = 20_766;
+        let mut running = scenario(&["a", "b"]);
+        at(&mut running, 1, true);
+        dog.set(Some(running), None);
+        let text = stopped_report(&shared, "SIGTERM");
+        assert_eq!(
+            text,
+            "ljos-bdd: the run was stopped by SIGTERM after 0 min 0 s, 20766 scenarios in; the \
+             run ends here\n  running for 0 s:\n  scenario: features/pdf/views.feature:12: \
+             Scenario: A view opens\n  step 2 of 2: features/pdf/views.feature:14: Given b"
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_signal_from_outside_reports_what_ran() {
+        let (dog, _rx) = firing(Duration::from_secs(3600));
+        let (tx, rx) = mpsc::channel();
+        let tx = Mutex::new(tx);
+        report_when_stopped_with(
+            &dog,
+            Box::new(move |report, signal| {
+                let _ = tx.lock().unwrap().send((report.to_owned(), signal));
+            }),
+        );
+        let mut running = scenario(&["a"]);
+        at(&mut running, 0, true);
+        dog.set(Some(running), None);
+        // SAFETY: the handler installed above only writes to its pipe.
+        unsafe { libc::raise(libc::SIGTERM) };
+        let (report, signal) = rx
+            .recv_timeout(Duration::from_secs(30))
+            .expect("it reports");
+        assert_eq!(signal, libc::SIGTERM);
+        assert!(
+            report.starts_with("ljos-bdd: the run was stopped by SIGTERM"),
+            "{report}"
+        );
+        assert!(
+            report.ends_with("step 1 of 1: features/pdf/views.feature:13: Given a"),
             "{report}"
         );
     }

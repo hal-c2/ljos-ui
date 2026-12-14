@@ -147,6 +147,19 @@ the run prints
 `ljos-bdd: closing web pages, shutting the web engine down and exiting ran past its deadline of 60 s; the run ends here`.
 A CI step can match on the `ljos-bdd: ` prefix and on status 124.
 
+A run can also be stopped from outside while every scenario is in time: CI's features step runs the
+ledger under `timeout(1)` (`LEDGER_MINUTES` in `.github/workflows/ci.yml`), so that many slow
+scenarios fail the step as themselves before the job's own bound ends the job with nothing said.
+On SIGTERM, SIGINT or SIGHUP `ljos-bdd` prints how long the run went, how many scenarios had
+started and what ran then, and ends with 128 plus the signal's number:
+
+```text
+ljos-bdd: the run was stopped by SIGTERM after 75 min 0 s, 20766 scenarios in; the run ends here
+  running for 12 s:
+  scenario: features/examples/smartwatch.feature:40: Scenario: The timer counts down
+  step 3 of 7: features/examples/smartwatch.feature:44: And 400 milliseconds pass
+```
+
 A scene that does too much each frame does not hang, but lets time pass slowly. On Ljós a step that
 lets time pass (`When N seconds pass` and the like) gives up 10 s before the deadline and fails its
 scenario as itself, saying how far it got, so the run goes on. So does one that waits in real time
