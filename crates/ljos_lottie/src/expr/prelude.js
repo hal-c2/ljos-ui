@@ -20,6 +20,31 @@ var __seed = 1;
 var __seedId = 0;
 var __seedOffset = 0;
 
+// A file bakes the same values on every run, so nothing an expression
+// can reach reads the clock: `Math.random` steps the seeded numbers
+// `random` does, `Date` with no argument and `Date.now` are 1970's first
+// instant, and `performance.now` is 0.
+Math.random = function () { return __next(); };
+globalThis.Date = (function (RealDate) {
+  function Date() {
+    var d = arguments.length
+      ? new (Function.prototype.bind.apply(RealDate, [null].concat(Array.prototype.slice.call(arguments))))()
+      : new RealDate(0);
+    return new.target ? d : d.toString();
+  }
+  Date.prototype = RealDate.prototype;
+  Date.now = function () { return 0; };
+  Date.UTC = RealDate.UTC;
+  Date.parse = RealDate.parse;
+  return Date;
+})(Date);
+// QuickJS's `performance.now` is read-only: the whole object is replaced.
+Object.defineProperty(globalThis, "performance", {
+  value: { now: function () { return 0; } },
+  writable: true,
+  configurable: true,
+});
+
 function __time() {
   return __now.length ? __now[__now.length - 1] : 0;
 }

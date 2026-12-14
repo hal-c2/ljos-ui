@@ -691,6 +691,20 @@ mod tests {
     }
 
     #[test]
+    fn neither_math_random_nor_the_clock_changes_from_one_bake_to_the_next() {
+        let f = file(
+            r#"{"a":0,"k":[30,50],"x":"[10 + Math.random() * 80 + Date.now() + new Date().getTime() + (typeof performance == 'object' ? performance.now() : 0), 50 + Date.UTC(1970, 0, 1) + new Date(5).getTime()]"}"#,
+            "",
+        );
+        let x = xs(&f, &FRAMES);
+        assert_eq!(x, xs(&f, &FRAMES));
+        assert!(x.iter().all(|x| (10.0..=90.0).contains(x)), "{x:?}");
+        assert!(x.windows(2).any(|w| w[0] != w[1]), "{x:?}");
+        let (_, y, _) = layer_position(&f, 0.0);
+        assert!((y - 55.0).abs() < 1e-6, "{y}");
+    }
+
+    #[test]
     fn vectors_of_fewer_dimensions_are_padded_with_zeros() {
         for (source, want) in [
             (
