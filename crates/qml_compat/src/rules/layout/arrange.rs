@@ -1793,9 +1793,58 @@ impl<'s> Objects<'s> {
     fn attached_read(&self, span: &Range<usize>) -> Option<usize> {
         let source = self.source;
         code_words(source, POSITIONER_ATTACHED).find(|&at| {
-            source[at + POSITIONER_ATTACHED.len()..].starts_with('.')
-                && (span.contains(&at) || self.at(at).is_some_and(|node| self.named_in(node, span)))
+            if !source[at + POSITIONER_ATTACHED.len()..].starts_with('.') {
+                return false;
+            }
+            if let Some(receiver) = source[..at].trim_end().strip_suffix('.') {
+                // `cell.Positioner` is `cell`'s, wherever it is read.
+                return self.attached_of(receiver, at, span);
+            }
+            span.contains(&at) || self.at(at).is_some_and(|node| self.named_in(node, span))
         })
+    }
+
+    /// Whether `receiver.Positioner`, read at `at`, may be the attached
+    /// object of a child of the positioner spanning `span`: the object the
+    /// receiver names is inside it. A receiver the file does not resolve
+    /// counts, so the file is kept.
+    fn attached_of(&self, receiver: &str, at: usize, span: &Range<usize>) -> bool {
+        let Some(inner) = self.at(at) else {
+            return true;
+        };
+        let inside = |node: usize| {
+            let of = &self.nodes[node].span;
+            (span.contains(&of.start) && of != span) || self.named_in(node, span)
+        };
+        match receiver_id(receiver) {
+            None => true,
+            Some("parent") => self.visual_parent(inner).is_none_or(inside),
+            Some("this") => inside(inner),
+            Some(id) if binds_lexically(self.source, id) => true,
+            Some(id) => self
+                .nodes
+                .iter()
+                .position(|n| n.id.as_deref() == Some(id))
+                .is_none_or(inside),
+        }
+    }
+
+    /// The object `node` is shown in: a `Repeater`'s delegate is its
+    /// parent's, not the `Repeater`'s.
+    fn visual_parent(&self, node: usize) -> Option<usize> {
+        let last = |n: usize| self.nodes[n].ty.rsplit('.').next().map(str::to_owned);
+        let mut parent = self.nodes[node].parent?;
+        // `delegate: Component { … }` puts a `Component` between them.
+        if last(parent).as_deref() == Some("Component")
+            && let Some(up) = self.nodes[parent].parent
+            && last(up).as_deref() == Some("Repeater")
+        {
+            parent = up;
+        }
+        while last(parent).as_deref() == Some("Repeater") {
+            parent = self.nodes[parent].parent?;
+        }
+        Some(parent)
     }
 
     /// Whether a component `node` is in, or one around that, is named
@@ -1870,26 +1919,114 @@ impl<'s> Objects<'s> {
             };
             return !has(inner) && self.nodes[inner].root == this;
         };
-        let receiver = receiver.strip_suffix('?').unwrap_or(receiver).trim_end();
-        // Past the last character that is not of a word, whatever its
-        // width: a no-break space before the receiver is one of two bytes.
-        let word = receiver
-            .char_indices()
-            .rev()
-            .find(|&(_, c)| !(c.is_alphanumeric() || c == '_' || c == '$'))
-            .map_or(0, |(end, c)| end + c.len_utf8());
-        let (rest, id) = receiver.split_at(word);
-        if id.is_empty() || rest.trim_end().ends_with('.') {
+        let Some(id) = receiver_id(receiver) else {
             return true;
-        }
+        };
         match id {
-            _ if self.nodes[this].id.as_deref() == Some(id) => true,
-            "parent" => self.nodes[inner].parent == Some(this),
+            "parent" => self.visual_parent(inner) == Some(this),
             "this" => inner == this,
+            // A parameter or a local by the name of an id hides the id: what
+            // it holds is not known.
+            _ if binds_lexically(source, id) => true,
+            _ if self.nodes[this].id.as_deref() == Some(id) => true,
             _ if types.is_id(id) || self.nodes.iter().any(|n| n.id.as_deref() == Some(id)) => false,
             _ => true,
         }
     }
+}
+
+/// The name a member is read off, at the end of `receiver` (`a?.` is
+/// `a`'s); none when it is not one word, as `a.b`'s or a call's.
+fn receiver_id(receiver: &str) -> Option<&str> {
+    let receiver = receiver.strip_suffix('?').unwrap_or(receiver).trim_end();
+    // Past the last character that is not of a word, whatever its
+    // width: a no-break space before the receiver is one of two bytes.
+    let word = receiver
+        .char_indices()
+        .rev()
+        .find(|&(_, c)| !is_word(c))
+        .map_or(0, |(end, c)| end + c.len_utf8());
+    let (rest, id) = receiver.split_at(word);
+    (!id.is_empty() && !rest.trim_end().ends_with('.')).then_some(id)
+}
+
+fn is_word(c: char) -> bool {
+    c.is_alphanumeric() || c == '_' || c == '$'
+}
+
+/// Whether a script of `source` binds `name` itself: a parameter of a
+/// function or an arrow, a `let`, `const` or `var`, or a `catch`'s. Where
+/// it does, the name may not be the id it spells, so a read off it is not
+/// known to be the id's; the scope it binds in is not looked at.
+fn binds_lexically(source: &str, name: &str) -> bool {
+    code_words(source, name).any(|at| {
+        let before = source[..at].trim_end();
+        let after = source[at + name.len()..].trim_start();
+        if ["let", "const", "var"]
+            .iter()
+            .any(|word| ends_with_keyword(before, word))
+        {
+            return true;
+        }
+        // `name => …`.
+        if after.starts_with("=>") {
+            return true;
+        }
+        // In a parameter list: the `(` it is in opens one of a function,
+        // an arrow or a `catch`.
+        let Some(open) = open_paren(source, at) else {
+            return false;
+        };
+        let head = source[..open].trim_end();
+        // `function f(` as well as `function (`.
+        let named = head.trim_end_matches(is_word).trim_end();
+        ends_with_keyword(head, "function")
+            || ends_with_keyword(named, "function")
+            || ends_with_keyword(head, "catch")
+            || close_paren(source, open)
+                .is_some_and(|close| source[close + 1..].trim_start().starts_with("=>"))
+    })
+}
+
+/// Whether `text` ends with the word `word`, not with a longer word that
+/// ends in it.
+fn ends_with_keyword(text: &str, word: &str) -> bool {
+    text.strip_suffix(word)
+        .is_some_and(|rest| !rest.ends_with(is_word))
+}
+
+/// The `(` left open before `at`, looking back no further than a
+/// statement or a block.
+fn open_paren(source: &str, at: usize) -> Option<usize> {
+    let mut depth = 0usize;
+    for (i, b) in source[..at].bytes().enumerate().rev() {
+        match b {
+            b')' => depth += 1,
+            b'(' if depth == 0 => return Some(i),
+            b'(' => depth -= 1,
+            b';' | b'{' | b'}' => return None,
+            _ => {}
+        }
+    }
+    None
+}
+
+/// The `)` that closes the `(` at `open`.
+fn close_paren(source: &str, open: usize) -> Option<usize> {
+    let mut depth = 0usize;
+    for (i, b) in source[open..].bytes().enumerate() {
+        match b {
+            b'(' => depth += 1,
+            b')' => {
+                depth -= 1;
+                if depth == 0 {
+                    return Some(open + i);
+                }
+            }
+            _ => {}
+        }
+    }
+    None
 }
 
 #[cfg(test)]

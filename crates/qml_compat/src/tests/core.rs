@@ -619,4 +619,13 @@ Item {\n\
         ),
         "`Qt.alpha` needs `Color`, which the file names something else"
     );
+    // A regular expression's quote, after `return`, opens no string that
+    // would hide a parameter of that name later on its line.
+    assert_eq!(
+        kept_for(
+            "import QtQuick\nItem { function f() { return /\"/ } \
+             function g(Color) { return Qt.alpha(\"red\", 0.5) } }\n"
+        ),
+        "`Qt.alpha` needs `Color`, which the file names something else"
+    );
 }

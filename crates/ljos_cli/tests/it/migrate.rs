@@ -316,6 +316,73 @@ fn a_file_it_cannot_read_or_write_is_status_2_and_the_rest_are_still_done() {
     assert!(read(dir.path(), "app/Swatch.ljos").contains("import Ljos.Ui"));
 }
 
+/// The report says what was done: a file whose write failed is not
+/// lowered, in the count or in the JSON, though the pass lowered it.
+#[cfg(unix)]
+#[test]
+fn a_file_whose_write_failed_is_reported_failed_not_lowered() {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = tempfile::tempdir().unwrap();
+    write(dir.path(), "app/Swatch.qml", SWATCH);
+    write(dir.path(), "locked/Lone.qml", BUTTON);
+    let locked = dir.path().join("locked");
+    std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o555)).unwrap();
+    std::fs::set_permissions(
+        locked.join("Lone.qml"),
+        std::fs::Permissions::from_mode(0o444),
+    )
+    .unwrap();
+    // Writable again however the test ends, or the temporary directory
+    // cannot be removed.
+    struct Writable<'a>(&'a std::path::Path);
+    impl Drop for Writable<'_> {
+        fn drop(&mut self) {
+            let _ = std::fs::set_permissions(self.0, std::fs::Permissions::from_mode(0o755));
+        }
+    }
+    let _writable = Writable(&locked);
+    // A process that writes past permissions (root, CAP_DAC_OVERRIDE)
+    // lowers it anyway, so the case cannot be made.
+    if std::fs::write(locked.join(".probe"), "").is_ok() {
+        eprintln!(
+            "skipped: {} can still be written by this process",
+            locked.display()
+        );
+        return;
+    }
+    let (status, out, err) = ljos(
+        dir.path(),
+        &[
+            "migrate",
+            "--write",
+            "--json",
+            "report.json",
+            "app",
+            "locked",
+        ],
+    );
+    assert_eq!(status, 2, "{out}{err}");
+    assert!(err.contains("locked/Lone.qml: "), "{err}");
+    assert!(out.ends_with("2 files, 1 lowered, 0 kept\n"), "{out}");
+    let report: serde_json::Value = serde_json::from_str(&read(dir.path(), "report.json")).unwrap();
+    assert_eq!(report["lowered"], 1, "{report}");
+    let entries = report["report"].as_array().unwrap();
+    let of = |name: &str| {
+        entries
+            .iter()
+            .find(|e| e["file"].as_str().is_some_and(|f| f.ends_with(name)))
+            .unwrap_or_else(|| panic!("{name} is not in {report}"))
+    };
+    assert_eq!(of("Swatch.qml")["status"], "lowered", "{report}");
+    assert_eq!(of("Lone.qml")["status"], "failed", "{report}");
+    assert!(
+        of("Lone.qml")["error"]
+            .as_str()
+            .is_some_and(|e| !e.is_empty()),
+        "{report}"
+    );
+}
+
 // `import QtQuick.Controls` is the style the program starts with.
 const CONTROLS: &str = "import QtQuick\nimport QtQuick.Controls\nLabel { text: \"Ready\" }\n";
 

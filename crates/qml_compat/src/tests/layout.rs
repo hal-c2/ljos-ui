@@ -1411,3 +1411,33 @@ fn a_positioner_s_own_layout_direction_keeps_the_file() {
         );
     }
 }
+
+/// What decides whether a read is of a positioner is what the receiver
+/// names where it is read: a child's attached `Positioner` read from
+/// outside the row, a delegate's `parent` (the row, past its `Repeater`)
+/// and a function's parameter that shadows a view's id all keep the file.
+#[test]
+fn a_positioner_read_through_another_name_keeps_the_file() {
+    for (body, why) in [
+        (
+            "Item {\n    Row { Text { id: cell; text: \"a\" } }\n    \
+             property int n: cell.Positioner.index\n}",
+            "it uses `Positioner`",
+        ),
+        (
+            "Row { Repeater { model: 2; delegate: Text { \
+             property int d: parent.effectiveLayoutDirection } } }",
+            "which only Qt's positioners have",
+        ),
+        (
+            "Item {\n    ListView { id: view; model: 2 }\n    \
+             Row { id: row; Text { text: \"a\" } }\n    \
+             function direction(view) { return view.effectiveLayoutDirection }\n    \
+             property int d: direction(row)\n}",
+            "which only Qt's positioners have",
+        ),
+    ] {
+        let reason = kept_for(&format!("import QtQuick\n{body}\n"));
+        assert!(reason.contains(why), "{body}: {reason}");
+    }
+}
