@@ -242,6 +242,27 @@ fn the_place_named_for_a_text_is_where_its_types_are_looked_for() {
     assert_eq!(h.num(object(&h, root, "kid"), "n"), 2.0);
 }
 
+/// The place a text is given names its file, and so its dialect: text
+/// placed at a `.ljos` file is Ljós's API (#1357).
+#[test]
+fn a_text_placed_at_a_ljos_file_is_compiled_as_ljos() {
+    let (h, root) = made();
+    h.engine.set_component_text_compiler(Some(compiler()));
+    call(
+        &h,
+        root,
+        "text",
+        &[
+            "import Ljos.Ui\nItem { objectName: \"placed\"; property int n: 7 }",
+            "sub/Placed.ljos",
+        ],
+    );
+    assert_eq!(string(&h, root, "caught"), "");
+    let kid = object(&h, root, "kid");
+    assert_eq!(string(&h, kid, "objectName"), "placed");
+    assert_eq!(h.num(kid, "n"), 7.0);
+}
+
 #[test]
 fn what_is_wrong_with_a_text_is_an_error_that_says_where() {
     let (h, root) = made();
