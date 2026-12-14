@@ -331,6 +331,18 @@ impl<'s> Scope<'s> {
             .or_else(|| self.modules.line(ljos))
     }
 
+    /// Whether `name`, read in a script, is JavaScript's global of the name
+    /// in Qt's file and in the lowered one alike: no type of the project,
+    /// of the program's own or of an inline component has it. Lowered, a
+    /// script reads its globals before the types the file imports, so a
+    /// type of Ljós's of the name (Ljos.Core's `Object`) is not found.
+    pub(crate) fn is_script_global(&self, name: &str) -> bool {
+        ljos_syntax::JS_GLOBALS.contains(&name)
+            && !self.inline.iter().any(|(n, _)| n == name)
+            && self.native_type(name).is_none()
+            && self.may_be_beside(name).is_none()
+    }
+
     /// What may take `name`, which lowering a member of `Qt` would bring
     /// into the file, beside it: a type of a directory or a module of the
     /// project it imports not under a name, a file beside it, or what the

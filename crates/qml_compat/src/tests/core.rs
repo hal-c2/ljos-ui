@@ -553,3 +553,42 @@ fn a_type_of_the_project_that_ljos_core_has_keeps_a_file_that_names_core() {
         }
     }
 }
+
+/// A script's `Object.assign` is JavaScript's in Qt's file, and in the
+/// lowered one too, beside Ljos.Core's `Object` type: the file is lowered.
+/// So for each of JavaScript's globals, which a type of Ljós's may share a
+/// name with.
+#[test]
+fn a_script_global_beside_a_type_of_ljos_core_of_its_name_is_lowered() {
+    assert_eq!(
+        lowered(
+            "import QtQuick\nItem { Timer { }\n  property var m: Object.assign({}, { a: 1 })\n  \
+             property int n: Object.keys(m).length + Math.max(1, 2) }\n"
+        ),
+        "pragma Scripts: JavaScript; import Ljos.Ui; import Ljos.Core\nItem { Timer { }\n  \
+         property unknown m: Object.assign({}, { a: 1 })\n  \
+         property int n: Object.keys(m).length + Math.max(1, 2) }\n"
+    );
+    // Read before anything brings Ljos.Core in, it is no less the global.
+    assert_eq!(
+        lowered("import QtQuick\nItem { property var k: Object.keys({}); Timer { } }\n"),
+        "pragma Scripts: JavaScript; import Ljos.Ui; import Ljos.Core\n\
+         Item { property unknown k: Object.keys({}); Timer { } }\n"
+    );
+    // A file of the project called `Object` is what Qt's file reads.
+    let objects = |name: &str| (name == "Object").then(|| root_of("Item", &[]));
+    match lower(
+        "import QtQuick\nItem { Timer { }\n  property var o: Object }\n",
+        &objects,
+    ) {
+        Outcome::Kept(kept) => assert_eq!(
+            kept.cause,
+            Cause::FoundFirst {
+                name: "Object".into(),
+                is: Some(Owner::Project),
+                module: "Ljos.Core"
+            }
+        ),
+        other => panic!("lowered: {other:?}"),
+    }
+}

@@ -3866,15 +3866,17 @@ impl<'a> Visit<'a> for Script<'_, '_> {
                 .attached_layout(name, it.span.start as usize)
             {
                 self.keep(kept.cause, it.span.start);
-            } else if self
-                .pass
-                .scope
-                .ljos_module_with(name, it.span.start as usize)
-                .is_some()
+            } else if !self.pass.scope.is_script_global(name)
+                && self
+                    .pass
+                    .scope
+                    .ljos_module_with(name, it.span.start as usize)
+                    .is_some()
                 && let Err(kept) = self.pass.named_type(name, it.span.start as usize, 0)
             {
                 // A name the Qt imports lack, read in a script, is the
-                // project's or the context's; lowered, it would be Ljós's.
+                // project's or the context's, or JavaScript's global, which
+                // it stays; lowered, the first two would be Ljós's.
                 self.keep(kept.cause, it.span.start);
             }
             return;
