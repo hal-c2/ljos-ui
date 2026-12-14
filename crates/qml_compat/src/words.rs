@@ -24,10 +24,8 @@ pub(crate) fn code_words<'a>(source: &'a str, name: &'a str) -> impl Iterator<It
     source.match_indices(name).filter_map(move |(at, _)| {
         let before = source[..at].chars().next_back();
         let after = source[at + name.len()..].chars().next();
-        (!before.is_some_and(is_word)
-            && !after.is_some_and(is_word)
-            && !read.not_code.iter().any(|r| r.contains(&at)))
-        .then_some(at)
+        (!before.is_some_and(is_word) && !after.is_some_and(is_word) && !read.is_not_code(at))
+            .then_some(at)
     })
 }
 
@@ -37,6 +35,17 @@ struct Read {
     /// Strings, a template's text (its `${…}` are code), regular
     /// expressions and comments, in order.
     not_code: Vec<Range<usize>>,
+}
+
+impl Read {
+    /// Whether `at` is in a string, a template's text, a regular
+    /// expression or a comment. The ranges are in order and apart, so the
+    /// one that may hold it is found by halves: a file of many strings
+    /// that spell a name is not walked once for each.
+    fn is_not_code(&self, at: usize) -> bool {
+        let i = self.not_code.partition_point(|r| r.end <= at);
+        self.not_code.get(i).is_some_and(|r| r.contains(&at))
+    }
 }
 
 thread_local! {
@@ -134,6 +143,69 @@ pub(crate) fn read_off(source: &str, at: usize) -> bool {
         kind(next),
         Some(Kind::Dot | Kind::QuestionDot | Kind::LBrack)
     )
+}
+
+/// Whether the word at `at` is bound there by a script: declared by
+/// `let`, `const` or `var`, an arrow's lone parameter, or a parameter of a
+/// function, an arrow or a `catch`. Read off the parser's tokens, so a
+/// `(`, `;` or brace in a string or a comment of the parameters is none.
+/// Where no token starts at `at` it may be: a name that may be bound is
+/// not known to be the id it spells.
+pub(crate) fn bound_at(source: &str, at: usize) -> bool {
+    let read = read(source);
+    let tokens = &read.tokens;
+    let Ok(i) = tokens.binary_search_by_key(&at, |(_, span)| span.start) else {
+        return true;
+    };
+    let kind = |j: usize| tokens.get(j).map(|(kind, _)| *kind);
+    if matches!(
+        i.checked_sub(1).and_then(kind),
+        Some(Kind::Let | Kind::Const | Kind::Var)
+    ) || kind(i + 1) == Some(Kind::Arrow)
+    {
+        return true;
+    }
+    // In a parameter list: the `(` it is in, looking back no further than
+    // a statement or a block, opens one of a function, an arrow or a
+    // `catch`.
+    let mut depth = 0usize;
+    let mut open = None;
+    for j in (0..i).rev() {
+        match tokens[j].0 {
+            Kind::RParen => depth += 1,
+            Kind::LParen if depth == 0 => {
+                open = Some(j);
+                break;
+            }
+            Kind::LParen => depth -= 1,
+            Kind::Semicolon | Kind::LCurly | Kind::RCurly => return false,
+            _ => {}
+        }
+    }
+    let Some(open) = open else {
+        return false;
+    };
+    let head = open.checked_sub(1).and_then(kind);
+    if matches!(head, Some(Kind::Function | Kind::Catch))
+        || (head.is_some_and(|k| k.is_identifier_name())
+            && open.checked_sub(2).and_then(kind) == Some(Kind::Function))
+    {
+        return true;
+    }
+    let mut depth = 0usize;
+    for (j, (kind_here, _)) in tokens.iter().enumerate().skip(open) {
+        match kind_here {
+            Kind::LParen => depth += 1,
+            Kind::RParen => {
+                depth -= 1;
+                if depth == 0 {
+                    return kind(j + 1) == Some(Kind::Arrow);
+                }
+            }
+            _ => {}
+        }
+    }
+    false
 }
 
 /// Where `name` is read as a quoted key, as in `row["name"]`: the offsets
@@ -300,6 +372,30 @@ mod tests {
     fn a_division_after_an_update_is_code() {
         let source = "x++ / 2; const Color = 1; y-- / Color";
         assert_eq!(which(source), vec![0, 1]);
+    }
+
+    /// A word that ends in a keyword's letters is a name, whatever its
+    /// letters before them: the `/` after it divides.
+    #[test]
+    fn a_name_of_any_letters_before_a_division_is_a_name() {
+        let source = "var ñin = 4; var a = ñin / 2; console.log(l.source)";
+        assert_eq!(
+            code_words(source, "source").collect::<Vec<_>>(),
+            [source.find("source").unwrap()]
+        );
+    }
+
+    /// A `(` or a brace in a string of a function's parameters is the
+    /// string's: the parameter after it is bound all the same.
+    #[test]
+    fn a_parameter_after_a_brace_in_a_string_is_bound() {
+        let source = "function f(a = \"{\", row) { return row.x }";
+        assert!(bound_at(source, source.find("row").unwrap()));
+        assert!(!bound_at(source, source.rfind("row").unwrap()));
+        let arrow = "const g = (a = \")\", row) => row";
+        assert!(bound_at(arrow, arrow.find("row").unwrap()));
+        assert!(bound_at("let row = 1", 4));
+        assert!(bound_at("try {} catch (row) {}", 14));
     }
 
     #[test]

@@ -11,7 +11,7 @@
 //! | To | What |
 //! |---|---|
 //! | stdout | `renamed <module> to <name>.lts, and the imports that name it in <files>; files outside <directory> were not looked in` (or `would rename`) first, for each `.ts` module that uses Ljós's `match` or `is` (`ts-lts-syntax`), or `kept <module>: it would be renamed to <name>.lts, but <name>.lts is in the way`; then, for a project with an `.lts` module, `wrote tsconfig.json`, `extended tsconfig.json with ./.ljos/tsconfig.base.json` or `added "." and ".ljos/types" to the rootDirs of tsconfig.json` (or `would write`, `would extend`, `would add`) where its `tsconfig.json` does not let stock TypeScript read them (`tsconfig-lts`); then, with `--catalogue`, `wrote <xx.po>` (or `would write`); then `lowered <file> (N edits)` (or `would lower`) for each file the pass lowers, then `wrote <module>` (or `would write`) for each module beside it the lowered file imports, and `scripts of <file> stay JavaScript: typed, ljos check finds N` where its scripts break the checker's rules, then `renamed <file> to <Name>.ljos, and what names it in <files>; files outside <directory> were not looked in` (or `would rename`, or `kept <file>: it would be renamed to <Name>.ljos, but <Name>.ljos is in the way`) for it and for each `.qml` file already in Ljós's API (docs/DIALECT.md §4.23), after `lowered <file> (N edits)` where its import of a Qt module whose types a Ljós module has under their names was taken out, or `kept <file>:<line>:<column>: it imports `<module>` beside Ljós's API, …` where it imports one Ljós's API names otherwise, or `kept <file>:<line>:<column>: it names `<Q>.<Name>`, …` where it names a type under a Qt import's name that Ljós's API has not, or has otherwise, `kept <file>:<line>:<column>: <why>` for each it cannot lower whole (with `--all-reasons` followed by `  and <file>:<line>:<column>: <why>` for each other reason; a file that imports `QtTest` is kept as a test, which stays `.qml`), and after each rename `<file> is named in <files>, which are not rewritten: name <Name>.ljos there` where files below the directory that the rename does not rewrite name it, then `N files, M lowered, K kept` |
-//! | `--json <FILE>` | `{files, lowered, kept, report}`: for each file `{file, status: "lowered", edits}` (with `--write`, once it is written), `{file, status: "failed", error}` where a write it needed failed, or `{file, status: "kept", reasons: [{line, column, reason, cascade}]}`, `cascade` the file that keeps this one, or null |
+//! | `--json <FILE>` | `{files, lowered, kept, report}`: for each file `{file, status: "lowered", edits}` (with `--write`, once it is written), `{file, status: "failed", error}` where it could not be read, a module it imports would overwrite another file, or a write it needed failed, or `{file, status: "kept", reasons: [{line, column, reason, cascade}]}`, `cascade` the file that keeps this one, or null |
 //! | stderr | `<file>: <error>` for a file that could not be read or written, or a catalogue that could not be read (nothing is done then), or a module that would overwrite another file, or a description of the program's types that could not be read (one found beside the files is named with its directory) |
 //!
 //! A file's constant `ListModel`s are written as typed lists, with their
@@ -313,11 +313,15 @@ impl Migrate {
         // together, as a lowered run lowers them (`qml_compat::Lowering`).
         let mut lowering = qml_compat::Lowering::new();
         let mut shown = BTreeMap::new();
+        // Every file asked for has its entry, one that could not be read
+        // too: the report's count of files is of them all.
+        let mut report = Vec::new();
         for (file, at) in &files {
             let text = match std::fs::read_to_string(file) {
                 Ok(text) => text,
                 Err(e) => {
                     eprintln!("{}: {e}", file.display());
+                    report.push(failed_json(file, &e));
                     failed = true;
                     continue;
                 }
@@ -405,7 +409,6 @@ impl Migrate {
                 outln!("wrote {}", path.display());
             }
         }
-        let mut report = Vec::new();
         let mentions = Mentions::default();
         for (key, file) in shown {
             let (Some(outcome), Some(text)) = (lowering.lowering(&key), lowering.written(&key))
@@ -562,11 +565,13 @@ impl Migrate {
                                 Err(e) => e.kind() != std::io::ErrorKind::NotFound,
                             })
                     {
-                        eprintln!(
+                        let error = format!(
                             "{}: is there already, and is not the module {} would import; neither is written",
                             path.display(),
                             file.display()
                         );
+                        eprintln!("{error}");
+                        report.push(failed_json(file, &error));
                         failed = true;
                         continue;
                     }

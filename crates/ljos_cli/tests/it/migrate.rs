@@ -383,6 +383,36 @@ fn a_file_whose_write_failed_is_reported_failed_not_lowered() {
     );
 }
 
+/// A file asked for that cannot be read is in the JSON report as failed,
+/// beside the files that could be: every file counted has its entry.
+#[test]
+fn a_file_that_cannot_be_read_is_in_the_json_report() {
+    let dir = tempfile::tempdir().unwrap();
+    write(dir.path(), "app/Main.qml", "import QtQuick\nItem { }\n");
+    std::fs::write(dir.path().join("app/Bad.qml"), [0xff, 0xfe, b'x']).unwrap();
+    let (status, out, err) = ljos(
+        dir.path(),
+        &[
+            "migrate",
+            "--json",
+            "report.json",
+            "app/Main.qml",
+            "app/Bad.qml",
+        ],
+    );
+    assert_eq!(status, 2, "{out}{err}");
+    assert!(err.contains("app/Bad.qml: "), "{err}");
+    let report: serde_json::Value = serde_json::from_str(&read(dir.path(), "report.json")).unwrap();
+    let entries = report["report"].as_array().unwrap();
+    assert_eq!(report["files"], 2, "{report}");
+    assert_eq!(entries.len(), 2, "{report}");
+    let bad = entries
+        .iter()
+        .find(|e| e["file"].as_str().is_some_and(|f| f.ends_with("Bad.qml")))
+        .unwrap_or_else(|| panic!("Bad.qml is not in {report}"));
+    assert_eq!(bad["status"], "failed", "{report}");
+}
+
 /// A file in Ljós's API already, kept as its `.ljos` name is another's,
 /// is in the JSON report as it is in the lines printed: the count and the
 /// entries agree.
@@ -721,10 +751,25 @@ fn a_rows_module_there_already_is_not_overwritten() {
         let dir = tempfile::tempdir().unwrap();
         write(dir.path(), "app/Main.qml", TABLE);
         std::fs::write(dir.path().join("app/Main.rows.ts"), there).unwrap();
-        let (status, out, err) = ljos(dir.path(), &["migrate", "--write", "app"]);
+        let (status, out, err) = ljos(
+            dir.path(),
+            &["migrate", "--write", "--json", "report.json", "app"],
+        );
+        let report: serde_json::Value =
+            serde_json::from_str(&read(dir.path(), "report.json")).unwrap();
         if there == not_text {
             assert_eq!(status, 2, "{out}{err}");
             assert!(err.contains("app/Main.rows.ts: is there already"), "{err}");
+            // The report says so of the file too.
+            let entries = report["report"].as_array().unwrap();
+            assert_eq!(entries.len(), 1, "{report}");
+            assert_eq!(entries[0]["status"], "failed", "{report}");
+            assert!(
+                entries[0]["error"]
+                    .as_str()
+                    .is_some_and(|e| e.contains("Main.rows.ts: is there already")),
+                "{report}"
+            );
         } else {
             assert_eq!(status, 0, "{out}{err}");
             assert!(

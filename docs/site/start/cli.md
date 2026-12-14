@@ -127,7 +127,7 @@ A file `ljos migrate` cannot lower whole is kept as it was (it still runs as wri
 - `--catalogue <FILE>`: Rewrite a Qt translation catalogue (`app_xx.ts`) as `xx.po` beside it.
 - `-I, --import-path <DIR>`: A directory on the program's import path; a module below it is treated as the program's own.
 - `--all-reasons`: Say every reason a file is kept, each on a line of its own after the first: `  and <file>:<line>:<column>: <why>`.
-- `--json <FILE>`: Also write a report to `<FILE>`: for each file whether it was lowered (with its edits) or kept, with every reason as `line`, `column`, `reason` and, for a file kept because another one is, that file as `cascade`.
+- `--json <FILE>`: Also write a report to `<FILE>`: for each file whether it was lowered (with its edits), kept (with every reason as `line`, `column`, `reason` and, for a file kept because another one is, that file as `cascade`) or failed (with its `error`: it could not be read, a module it imports would overwrite another file, or a write it needed failed).
 
 ### Example
 
