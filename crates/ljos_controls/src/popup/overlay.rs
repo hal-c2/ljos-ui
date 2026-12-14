@@ -578,9 +578,11 @@ fn regions(engine: &Engine, overlay: ObjectId, out: &mut Vec<ObjectId>) {
     }
 }
 
-/// Whether a shortcut of the window keeps its keys: always while no popup
-/// is shown, and while one is, only when it was declared in the topmost
-/// one. Beneath a sheet, the window's Back is not the sheet's.
+/// Whether a shortcut of the window keeps its keys. Only a shown popup that
+/// is modal or closes on Escape takes them away, and only from shortcuts
+/// declared outside it and the popups above it; one held in a window's
+/// property always keeps them. Beneath a sheet, the window's Back is not
+/// the sheet's.
 fn shortcut(engine: &Engine, overlay: ObjectId, shortcut: ObjectId) -> bool {
     let stack = stack(engine, overlay);
     // Qt 6.12: from the top down, a tooltip is passed over, and the first
