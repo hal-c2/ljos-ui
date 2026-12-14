@@ -118,7 +118,9 @@ fn theme(engine: &Engine) -> Option<ObjectId> {
     if let Some(t) = slot.0.get().filter(|t| engine.is_alive(*t)) {
         return Some(t);
     }
-    let t = engine.untrack(|| engine.singleton_by_name(MODULE, "MaterialTheme"));
+    // Tracked, as `Colors` is read for Appearance: a scheme that could not
+    // be made is tried again, and what read it is told.
+    let t = engine.singleton_by_name(MODULE, "MaterialTheme");
     slot.0.set(t);
     t
 }
