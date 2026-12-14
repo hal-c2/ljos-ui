@@ -90,7 +90,8 @@ impl Device3d {
         let adapter = unsafe { instance.create_adapter_from_hal::<wgpu::hal::api::Gles>(exposed) };
         let (device, queue) = pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor {
             label: Some("ljos_shell 3D on GL"),
-            required_features: ljos_3d::timing_features(&adapter),
+            required_features: ljos_3d::timing_features(&adapter)
+                | ljos_3d::wireframe_features(&adapter),
             required_limits: ljos_3d::device_limits(&adapter),
             ..Default::default()
         }))

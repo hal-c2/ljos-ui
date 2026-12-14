@@ -683,13 +683,15 @@ fn create_new(display: OwnedDisplayHandle) -> WgpuSetupCreateNew {
             .remove(wgpu::InstanceFlags::VALIDATION);
     }
     // 3D views time their drawing where the device can do it without
-    // waiting; what egui-wgpu asks for otherwise stays as it is.
+    // waiting, and outline a wireframe's triangles where it can; what
+    // egui-wgpu asks for otherwise stays as it is.
     #[cfg(feature = "quick3d")]
     {
         let asked = std::sync::Arc::clone(&new.device_descriptor);
         new.device_descriptor = std::sync::Arc::new(move |adapter| {
             let mut d = asked(adapter);
-            d.required_features |= ljos_3d::timing_features(adapter);
+            d.required_features |=
+                ljos_3d::timing_features(adapter) | ljos_3d::wireframe_features(adapter);
             d.required_limits.max_inter_stage_shader_variables = ljos_3d::varying_limit(adapter);
             d
         });
