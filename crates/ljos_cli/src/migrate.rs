@@ -424,17 +424,21 @@ impl Migrate {
             // A file the rename would put in Ljós's API whose `.ljos` name
             // another file has is neither lowered nor renamed: written, it
             // would be Ljós's API in a `.qml` file, which does not run.
-            let in_the_way = |kept: &mut usize, failed: &mut bool| match ljos_in_the_way(file) {
-                Some(to) => {
-                    *kept += 1;
-                    *failed = true;
-                    outln!(
-                        "kept {}: it would be renamed to {to}, but {to} is in the way",
-                        file.display()
-                    );
-                    true
+            let in_the_way = |kept: &mut usize,
+                              failed: &mut bool,
+                              report: &mut Vec<serde_json::Value>| {
+                match ljos_in_the_way(file) {
+                    Some(to) => {
+                        *kept += 1;
+                        *failed = true;
+                        let why = format!("it would be renamed to {to}, but {to} is in the way");
+                        outln!("kept {}: {why}", file.display());
+                        // Said of no place in the file, as the line says it.
+                        report.push(kept_json(file, text, 0, &why));
+                        true
+                    }
+                    None => false,
                 }
-                None => false,
             };
             match outcome {
                 Outcome::Kept(why) if matches!(why.cause, qml_compat::Cause::InTheWay { .. }) => {
@@ -485,7 +489,7 @@ impl Migrate {
                             self.kept_for(file, text, why, &lowering, &around, &key, &mut report);
                         }
                         (QtImports::None, _) => {
-                            if !in_the_way(&mut kept, &mut failed) {
+                            if !in_the_way(&mut kept, &mut failed, &mut report) {
                                 rename(&mut failed);
                             }
                         }
@@ -517,7 +521,7 @@ impl Migrate {
                             report.push(kept_json(file, text, at, &why));
                         }
                         (QtImports::Lowered { text: done, edits }, _) => {
-                            if in_the_way(&mut kept, &mut failed) {
+                            if in_the_way(&mut kept, &mut failed, &mut report) {
                                 continue;
                             }
                             if !self.write {
@@ -539,7 +543,7 @@ impl Migrate {
                     }
                 }
                 Outcome::Lowered(done) => {
-                    if in_the_way(&mut kept, &mut failed) {
+                    if in_the_way(&mut kept, &mut failed, &mut report) {
                         continue;
                     }
                     let dir = file.parent().unwrap_or(Path::new("."));

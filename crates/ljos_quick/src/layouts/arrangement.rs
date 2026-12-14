@@ -100,7 +100,12 @@ impl Arrangement {
     #[ljos(invokable, name = "forceLayout")]
     fn force_layout(cx: &Cx) -> Result<(), EngineError> {
         let (e, obj) = (cx.engine, cx.this);
-        super::state(e, obj, |s| s.dirty = true)?;
+        // Asked, it places them again even where nothing it places them by
+        // changed: a script may have moved one since.
+        super::state(e, obj, |s| {
+            s.dirty = true;
+            s.lined = None;
+        })?;
         super::polish(e, obj)
     }
 }

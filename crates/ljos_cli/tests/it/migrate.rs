@@ -383,6 +383,37 @@ fn a_file_whose_write_failed_is_reported_failed_not_lowered() {
     );
 }
 
+/// A file in Ljós's API already, kept as its `.ljos` name is another's,
+/// is in the JSON report as it is in the lines printed: the count and the
+/// entries agree.
+#[test]
+fn a_rename_in_the_way_is_in_the_json_report() {
+    let dir = tempfile::tempdir().unwrap();
+    write(dir.path(), "app/Main.qml", "import Ljos.Ui\nItem { }\n");
+    write(
+        dir.path(),
+        "app/Main.ljos",
+        "import Ljos.Ui\nRectangle { }\n",
+    );
+    let (status, out, err) = ljos(
+        dir.path(),
+        &["migrate", "--json", "report.json", "app/Main.qml"],
+    );
+    assert_eq!(status, 2, "{out}{err}");
+    assert!(out.contains("but Main.ljos is in the way"), "{out}");
+    let report: serde_json::Value = serde_json::from_str(&read(dir.path(), "report.json")).unwrap();
+    assert_eq!(report["kept"], 1, "{report}");
+    let entries = report["report"].as_array().unwrap();
+    assert_eq!(entries.len(), 1, "{report}");
+    assert_eq!(entries[0]["status"], "kept", "{report}");
+    assert!(
+        entries[0]["reasons"][0]["reason"]
+            .as_str()
+            .is_some_and(|r| r.contains("but Main.ljos is in the way")),
+        "{report}"
+    );
+}
+
 // `import QtQuick.Controls` is the style the program starts with.
 const CONTROLS: &str = "import QtQuick\nimport QtQuick.Controls\nLabel { text: \"Ready\" }\n";
 

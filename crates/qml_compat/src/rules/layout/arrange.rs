@@ -88,7 +88,7 @@ use qt_types::Type;
 
 use crate::cause::{Differs, Layout};
 use crate::rules::{File, FileRoot, Rule};
-use crate::words::code_words;
+use crate::words::{Receiver, code_words, member_keys, read_off, receiver};
 use crate::{Kept, Ty, object_id};
 
 /// The rule of what the pass lowers to an arrangement.
@@ -1292,7 +1292,7 @@ impl Arrange<'_, '_> {
         match self.file_root(child).and_then(|root| root.qt) {
             Some(qt) if qt.module != "QtQuick.Layouts" && qt.name != "Repeater" => Ok(is_item(qt)),
             Some(qt) if qt.name == "Repeater" => Err(self.keep(
-                Layout::FileSize {
+                Layout::FileRepeater {
                     name,
                     qt: self.shape.qt(),
                 },
@@ -1670,6 +1670,22 @@ fn after_brace(source: &str, object: &LjosObject<'_>) -> Option<usize> {
     source.get(range)?.find('{').map(|i| from + i + 1)
 }
 
+/// What `object`'s own `parent:` binding names, where it has one: the
+/// id, where it is one name alone.
+fn reparented(object: &LjosObject<'_>) -> Option<Option<String>> {
+    object.members.iter().find_map(|member| match member {
+        LjosMember::Binding(LjosBinding { name, value, .. }) if name.to_string() == "parent" => {
+            Some(match value {
+                LjosBindingValue::Expression(Expression::Identifier(id)) => {
+                    Some(id.name.to_string())
+                }
+                _ => None,
+            })
+        }
+        _ => None,
+    })
+}
+
 /// An object of the file, as [`Objects`] has it.
 struct Node {
     span: Range<usize>,
@@ -1679,6 +1695,21 @@ struct Node {
     /// The root of the component the object is in: the file's, an inline
     /// component's, or a `Component`'s or a delegate's object.
     root: usize,
+    /// Its own `parent:` binding, where it has one: the id it names, if it
+    /// names one alone.
+    reparented: Option<Option<String>>,
+}
+
+/// Where an object is shown.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum ShownIn {
+    /// In this object of the file.
+    In(usize),
+    /// In none of the file's: it is the file's root.
+    Outside,
+    /// The pass does not know: its `parent:` binding says what it is not
+    /// able to follow.
+    Unknown,
 }
 
 /// The file's objects, in the order they are written, so that the last one
@@ -1710,6 +1741,7 @@ impl<'s> Objects<'s> {
             parent,
             root,
             ty,
+            reparented: reparented(object),
         });
         // A `Component`'s object is made apart from the file's, as a
         // delegate's is: its unqualified names are its own scope's.
@@ -1774,7 +1806,12 @@ impl<'s> Objects<'s> {
         };
         let source = self.source;
         for name in POSITIONER_ONLY_NAMES {
-            for at in code_words(source, name) {
+            // `row["effectiveLayoutDirection"]` reads it as
+            // `row.effectiveLayoutDirection` does.
+            let mut places: Vec<usize> = code_words(source, name).collect();
+            places.extend(member_keys(source, name));
+            places.sort_unstable();
+            for at in places {
                 if self.reads_member_of(this, name, at, types) {
                     note(name, at);
                     break;
@@ -1792,15 +1829,20 @@ impl<'s> Objects<'s> {
     /// inside it too, when the positioner names it (`delegate: cell`).
     fn attached_read(&self, span: &Range<usize>) -> Option<usize> {
         let source = self.source;
-        code_words(source, POSITIONER_ATTACHED).find(|&at| {
-            if !source[at + POSITIONER_ATTACHED.len()..].starts_with('.') {
+        let mut places: Vec<usize> = code_words(source, POSITIONER_ATTACHED).collect();
+        places.extend(member_keys(source, POSITIONER_ATTACHED));
+        places.sort_unstable();
+        places.into_iter().find(|&at| {
+            if !read_off(source, at) {
                 return false;
             }
-            if let Some(receiver) = source[..at].trim_end().strip_suffix('.') {
+            match receiver(source, at) {
+                Receiver::None => {
+                    span.contains(&at) || self.at(at).is_some_and(|node| self.named_in(node, span))
+                }
                 // `cell.Positioner` is `cell`'s, wherever it is read.
-                return self.attached_of(receiver, at, span);
+                read => self.attached_of(read, at, span),
             }
-            span.contains(&at) || self.at(at).is_some_and(|node| self.named_in(node, span))
         })
     }
 
@@ -1808,7 +1850,7 @@ impl<'s> Objects<'s> {
     /// object of a child of the positioner spanning `span`: the object the
     /// receiver names is inside it. A receiver the file does not resolve
     /// counts, so the file is kept.
-    fn attached_of(&self, receiver: &str, at: usize, span: &Range<usize>) -> bool {
+    fn attached_of(&self, receiver: Receiver<'_>, at: usize, span: &Range<usize>) -> bool {
         let Some(inner) = self.at(at) else {
             return true;
         };
@@ -1816,24 +1858,53 @@ impl<'s> Objects<'s> {
             let of = &self.nodes[node].span;
             (span.contains(&of.start) && of != span) || self.named_in(node, span)
         };
-        match receiver_id(receiver) {
-            None => true,
-            Some("parent") => self.visual_parent(inner).is_none_or(inside),
-            Some("this") => inside(inner),
-            Some(id) if binds_lexically(self.source, id) => true,
-            Some(id) => self
-                .nodes
-                .iter()
-                .position(|n| n.id.as_deref() == Some(id))
-                .is_none_or(inside),
+        match receiver {
+            Receiver::None | Receiver::Other => true,
+            Receiver::Id("parent") => match self.visual_parent(inner) {
+                ShownIn::In(parent) => inside(parent),
+                ShownIn::Outside | ShownIn::Unknown => true,
+            },
+            Receiver::Id("this") => inside(inner),
+            Receiver::Id(id) if binds_lexically(self.source, id) => true,
+            Receiver::Id(id) => self.resolve_id(inner, id).is_none_or(inside),
         }
     }
 
-    /// The object `node` is shown in: a `Repeater`'s delegate is its
+    /// The object `id` names where `node` reads it: the one of its
+    /// component that has it, else of a component around that. None
+    /// where none has it, or two of one component do.
+    fn resolve_id(&self, node: usize, id: &str) -> Option<usize> {
+        let mut root = self.nodes[node].root;
+        loop {
+            let mut found = (0..self.nodes.len())
+                .filter(|&n| self.nodes[n].root == root && self.nodes[n].id.as_deref() == Some(id));
+            if let Some(first) = found.next() {
+                return found.next().is_none().then_some(first);
+            }
+            if root == 0 {
+                return None;
+            }
+            root = self.nodes[root].parent.map_or(0, |p| self.nodes[p].root);
+        }
+    }
+
+    /// The object `node` is shown in: the one its own `parent:` names,
+    /// else the one it is written in, and a `Repeater`'s delegate is its
     /// parent's, not the `Repeater`'s.
-    fn visual_parent(&self, node: usize) -> Option<usize> {
+    fn visual_parent(&self, node: usize) -> ShownIn {
+        match &self.nodes[node].reparented {
+            Some(Some(id)) => {
+                return self
+                    .resolve_id(node, id)
+                    .map_or(ShownIn::Unknown, ShownIn::In);
+            }
+            Some(None) => return ShownIn::Unknown,
+            None => {}
+        }
         let last = |n: usize| self.nodes[n].ty.rsplit('.').next().map(str::to_owned);
-        let mut parent = self.nodes[node].parent?;
+        let Some(mut parent) = self.nodes[node].parent else {
+            return ShownIn::Outside;
+        };
         // `delegate: Component { … }` puts a `Component` between them.
         if last(parent).as_deref() == Some("Component")
             && let Some(up) = self.nodes[parent].parent
@@ -1842,9 +1913,12 @@ impl<'s> Objects<'s> {
             parent = up;
         }
         while last(parent).as_deref() == Some("Repeater") {
-            parent = self.nodes[parent].parent?;
+            let Some(up) = self.nodes[parent].parent else {
+                return ShownIn::Outside;
+            };
+            parent = up;
         }
-        Some(parent)
+        ShownIn::In(parent)
     }
 
     /// Whether a component `node` is in, or one around that, is named
@@ -1906,24 +1980,29 @@ impl<'s> Objects<'s> {
             // A function of the file's own by the name.
             return false;
         }
-        let Some(receiver) = before.strip_suffix('.') else {
-            // Unqualified: the innermost object's member, else its
-            // component root's.
-            if inner == this {
-                return true;
+        let id = match receiver(source, at) {
+            Receiver::Id(id) => id,
+            Receiver::Other => return true,
+            Receiver::None => {
+                // Unqualified: the innermost object's member, else its
+                // component root's.
+                if inner == this {
+                    return true;
+                }
+                let has = |node: usize| {
+                    types
+                        .qt_type(&self.nodes[node].ty)
+                        .is_some_and(|ty| ty.has_method(name) || ty.property(name).is_some())
+                };
+                return !has(inner) && self.nodes[inner].root == this;
             }
-            let has = |node: usize| {
-                types
-                    .qt_type(&self.nodes[node].ty)
-                    .is_some_and(|ty| ty.has_method(name) || ty.property(name).is_some())
-            };
-            return !has(inner) && self.nodes[inner].root == this;
-        };
-        let Some(id) = receiver_id(receiver) else {
-            return true;
         };
         match id {
-            "parent" => self.visual_parent(inner) == Some(this),
+            "parent" => match self.visual_parent(inner) {
+                ShownIn::In(parent) => parent == this,
+                ShownIn::Outside => false,
+                ShownIn::Unknown => true,
+            },
             "this" => inner == this,
             // A parameter or a local by the name of an id hides the id: what
             // it holds is not known.
@@ -1933,21 +2012,6 @@ impl<'s> Objects<'s> {
             _ => true,
         }
     }
-}
-
-/// The name a member is read off, at the end of `receiver` (`a?.` is
-/// `a`'s); none when it is not one word, as `a.b`'s or a call's.
-fn receiver_id(receiver: &str) -> Option<&str> {
-    let receiver = receiver.strip_suffix('?').unwrap_or(receiver).trim_end();
-    // Past the last character that is not of a word, whatever its
-    // width: a no-break space before the receiver is one of two bytes.
-    let word = receiver
-        .char_indices()
-        .rev()
-        .find(|&(_, c)| !is_word(c))
-        .map_or(0, |(end, c)| end + c.len_utf8());
-    let (rest, id) = receiver.split_at(word);
-    (!id.is_empty() && !rest.trim_end().ends_with('.')).then_some(id)
 }
 
 fn is_word(c: char) -> bool {

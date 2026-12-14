@@ -1356,6 +1356,10 @@ fn a_view_s_layout_direction_is_the_view_s() {
          Row { Text { text: \"a\" } }\n}",
         "Item {\n    // a Row's effectiveLayoutDirection is not read here\n    \
          Row { Text { text: \"effectiveLayoutDirection\" } }\n}",
+        "Item {\n    ListView { id: view; model: 2 }\n    \
+         Row { Text { text: \"a\" } }\n    property int d: view[\"effectiveLayoutDirection\"]\n}",
+        "Item {\n    ListView { id: view; model: 2 }\n    \
+         Row { Text { text: \"a\" } }\n    property int d: view./* it */effectiveLayoutDirection\n}",
     ] {
         let text = lowered(&format!("import QtQuick\n{body}\n"));
         assert!(text.contains("import Ljos.Layout"), "{body}: {text}");
@@ -1403,6 +1407,18 @@ fn a_positioner_s_own_layout_direction_keeps_the_file() {
         "Row { property int d: effectiveLayoutDirection; Text { text: \"a\" } }",
         "Item {\n    property Item target\n    Row { Text { text: \"a\" } }\n    \
          property int d: target.effectiveLayoutDirection\n}",
+        // Read with its name as a key, or past a comment, it is read all
+        // the same.
+        "Item {\n    Row { id: row; Text { text: \"a\" } }\n    \
+         property int d: row[\"effectiveLayoutDirection\"]\n}",
+        "Item {\n    Row { id: row; Text { text: \"a\" } }\n    \
+         property int d: row./* direction */effectiveLayoutDirection\n}",
+        // Its `parent` is the one its `parent:` names, not the one it is
+        // written in; and one the pass cannot follow may be the row.
+        "Item {\n    Row { id: row; Text { text: \"a\" } }\n    \
+         Rectangle { parent: row; property int d: parent.effectiveLayoutDirection }\n}",
+        "Item {\n    Row { id: row; Text { text: \"a\" } }\n    \
+         Rectangle { parent: [row][0]; property int d: parent.effectiveLayoutDirection }\n}",
     ] {
         let reason = kept_for(&format!("import QtQuick\n{body}\n"));
         assert!(
@@ -1421,6 +1437,14 @@ fn a_positioner_read_through_another_name_keeps_the_file() {
     for (body, why) in [
         (
             "Item {\n    Row { Text { id: cell; text: \"a\" } }\n    \
+             property int n: cell.Positioner.index\n}",
+            "it uses `Positioner`",
+        ),
+        (
+            // The `cell` read at the root is the row's child: an inline
+            // component's `cell` is of its own scope.
+            "Item {\n    component Cell: Text { id: cell }\n    \
+             Row { Text { id: cell; text: \"a\" } }\n    \
              property int n: cell.Positioner.index\n}",
             "it uses `Positioner`",
         ),
