@@ -10,13 +10,13 @@
 
 @ljos-only
 Feature: Joints hold bodies together
-  A joint ties bodyB to bodyA, each at a frame of its own: positionA and
+  A joint ties bodyB to bodyA, each at an anchor of its own: positionA and
   orientationA relative to bodyA, positionB and orientationB relative to
-  bodyB. A body left unset is the world, so a frame on it is in the world.
-  What the joint lets the frames do apart is the joint's kind: nothing for a
-  FixedJoint, turning about the frame's x axis for a RevoluteJoint, sliding
-  along it for a PrismaticJoint, turning every way for a SphericalJoint, and
-  anything within a distance for a DistanceJoint.
+  bodyB. A body left unset is the world, so an anchor on it is in the world.
+  What the joint lets the anchors do apart is the joint's kind: nothing for
+  a FixedJoint, turning about the anchor's x axis for a RevoluteJoint,
+  sliding along it for a PrismaticJoint, turning every way for a
+  SphericalJoint, and anything within a distance for a DistanceJoint.
 
   Rule: A joint to the world holds a body up
 
@@ -152,7 +152,7 @@ Feature: Joints hold bodies together
 
   Rule: A SphericalJoint's cone holds each axis to its own angle
 
-    A ball hangs 100 out along the frame's x axis: falling turns it about z,
+    A ball hangs 100 out along the anchor's x axis: falling turns it about z,
     a push along z turns it about y. Each angle is in radians.
 
     Scenario: A tight coneLimitZ keeps the ball from falling
@@ -217,6 +217,83 @@ Feature: Joints hold bodies together
       And 1 second passes
       Then the property "swing" of "ball" is at most 12
       And the property "reach" of "ball" is within 4 of 100
+
+  Rule: A joint goes when it or a body of it goes, and comes back with the body
+
+    Scenario: Destroying a joint lets its body fall
+      Given the QML:
+        """qml
+        import QtQuick
+        import QtQuick3D
+        import QtQuick3D.Physics
+        Item {
+          View3D {
+            id: view
+            PhysicsWorld { objectName: "world"; scene: view.scene }
+            DynamicRigidBody {
+              id: box; objectName: "box"; y: 200
+              property var joint: null
+              function cut() { joint.destroy() }
+              collisionShapes: SphereShape {}
+            }
+          }
+          Component { id: made; FixedJoint {} }
+          Component.onCompleted: box.joint = made.createObject(view, { bodyB: box, positionA: Qt.vector3d(0, 200, 0) })
+        }
+        """
+      When 1 second passes
+      Then the property "y" of "box" is within 2 of 200
+      When the method "cut" of "box" is called
+      And 1 second passes
+      Then the property "y" of "box" is at most 150
+
+    Scenario: A body asleep on a joint falls when what holds it leaves the world
+      Given the QML:
+        """qml
+        import QtQuick
+        import QtQuick3D
+        import QtQuick3D.Physics
+        Item {
+          View3D {
+            id: view
+            PhysicsWorld { objectName: "world"; scene: view.scene }
+            StaticRigidBody { id: anchor; objectName: "anchor"; y: 200 }
+            DynamicRigidBody {
+              id: box; objectName: "box"; y: 200
+              collisionShapes: SphereShape {}
+            }
+            FixedJoint { bodyA: anchor; bodyB: box }
+          }
+        }
+        """
+      When 5 seconds pass
+      And the property "simulationEnabled" of "anchor" is set to false
+      And 1 second passes
+      Then the property "y" of "box" is at most 150
+
+    Scenario: A body put back into the world is joined again
+      Given the QML:
+        """qml
+        import QtQuick
+        import QtQuick3D
+        import QtQuick3D.Physics
+        Item {
+          View3D {
+            id: view
+            PhysicsWorld { objectName: "world"; scene: view.scene }
+            DynamicRigidBody {
+              id: box; objectName: "box"; y: 200
+              collisionShapes: SphereShape {}
+            }
+            FixedJoint { bodyB: box; positionA: Qt.vector3d(0, 200, 0) }
+          }
+        }
+        """
+      When the property "simulationEnabled" of "box" is set to false
+      And 100 milliseconds pass
+      And the property "simulationEnabled" of "box" is set to true
+      And 1 second passes
+      Then the property "y" of "box" is within 2 of 200
 
   Rule: A joint between two bodies moves them together
 

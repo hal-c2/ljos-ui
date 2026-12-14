@@ -541,9 +541,11 @@ impl World {
     }
 
     pub fn remove_body(&mut self, id: BodyId) {
-        if self.bodies.remove(&id.0).is_none() {
+        if !self.bodies.contains_key(&id.0) {
             return;
         }
+        self.wake_neighbours(id);
+        self.bodies.remove(&id.0);
         self.forced.remove(&id.0);
         self.touching.retain(|k, _| k.0 != id.0 && k.1 != id.0);
         let r = &mut self.raw;
@@ -808,21 +810,29 @@ impl World {
     }
 
     /// Puts a body somewhere at once: a static body or a trigger whose node
-    /// moved. Whatever rests on it wakes.
+    /// moved. Whatever rests on it, or hangs from it by a joint, wakes.
     pub fn place(&mut self, id: BodyId, pose: Pose) {
         if let Some(b) = self.raw.bodies.get_mut(id.0) {
             b.set_position(pose.raw(), true);
-            self.wake_what_touches(id);
+            self.wake_neighbours(id);
         }
     }
 
-    /// A body asleep on one that is moved would otherwise hang in the air:
-    /// waking a fixed body wakes nothing that rests on it.
-    fn wake_what_touches(&mut self, id: BodyId) {
+    /// Wakes what rests on a body and what its joints hold, now. A body
+    /// asleep on one that is moved or taken away would otherwise hang in the
+    /// air: waking a fixed body wakes neither, and rapier's own wake when a
+    /// body goes waits for the next step, which a world whose bodies all
+    /// sleep is not given ([`World::has_motion`]).
+    fn wake_neighbours(&mut self, id: BodyId) {
         let Some(b) = self.raw.bodies.get(id.0) else {
             return;
         };
-        let mut others = Vec::new();
+        let mut others: Vec<RigidBodyHandle> = self
+            .raw
+            .impulse_joints
+            .attached_joints(id.0)
+            .map(|(a, b, _, _)| if a == id.0 { b } else { a })
+            .collect();
         for &c in b.colliders() {
             for pair in self.raw.narrow_phase.contact_pairs_with(c) {
                 let other = if pair.collider1 == c {
