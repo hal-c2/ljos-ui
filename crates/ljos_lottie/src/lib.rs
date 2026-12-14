@@ -529,7 +529,8 @@ fn shown_tracked(e: &Engine, me: ObjectId) -> bool {
 /// What one load carries back.
 enum Outcome {
     Bytes(Vec<u8>),
-    Parsed(Result<Composition, LoadError>),
+    /// Boxed: a composition is large beside the bytes it was read from.
+    Parsed(Box<Result<Composition, LoadError>>),
     Missing,
 }
 
@@ -585,7 +586,7 @@ fn load(e: &Engine, me: ObjectId) {
             let spawned = ljos::task::spawn(
                 e,
                 move || match read(&mut file) {
-                    Ok(bytes) => Outcome::Parsed(model::parse(&bytes)),
+                    Ok(bytes) => Outcome::Parsed(Box::new(model::parse(&bytes))),
                     Err(_) => Outcome::Missing,
                 },
                 move |e, got| arrived(e, me, generation, got.unwrap_or(Outcome::Missing)),
@@ -605,7 +606,7 @@ fn load(e: &Engine, me: ObjectId) {
 fn parse_in_background(e: &Engine, me: ObjectId, generation: u64, bytes: Vec<u8>) {
     let spawned = ljos::task::spawn(
         e,
-        move || Outcome::Parsed(model::parse(&bytes)),
+        move || Outcome::Parsed(Box::new(model::parse(&bytes))),
         move |e, got| arrived(e, me, generation, got.unwrap_or(Outcome::Missing)),
     );
     if spawned.is_err() {
@@ -627,7 +628,7 @@ fn arrived(e: &Engine, me: ObjectId, generation: u64, outcome: Outcome) {
     }
     let parsed = match outcome {
         Outcome::Bytes(bytes) => model::parse(&bytes),
-        Outcome::Parsed(parsed) => parsed,
+        Outcome::Parsed(parsed) => *parsed,
         Outcome::Missing => {
             set_status(e, me, status::ERROR);
             return;
