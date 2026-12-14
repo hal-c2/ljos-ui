@@ -990,6 +990,123 @@ fn run_if_due_runs_one_effect_a_change_reached() {
 }
 
 #[test]
+fn an_effect_whose_sources_only_might_have_changed_runs_early_only_if_one_did() {
+    let g: Graph<i64> = Graph::new();
+    let r = g.root();
+    let owner = g.create_scope(r).unwrap();
+    let a = g.property(r, 1).unwrap();
+    let odd = g.binding(r, 0, move |g| g.get(a) % 2).unwrap();
+    let runs = Rc::new(Cell::new(0));
+    let n = runs.clone();
+    let effect = g
+        .effect(owner, move |g| {
+            g.get(odd);
+            n.set(n.get() + 1);
+        })
+        .unwrap();
+    assert_eq!(runs.get(), 1);
+
+    // 1 to 3: the binding it reads gives what it gave, so it does not run.
+    g.batch(|| {
+        g.set(a, 3);
+        g.run_if_due(effect);
+        g.run_due_in(owner);
+        assert_eq!(runs.get(), 1, "a source that gave the same is no change");
+    });
+    assert_eq!(runs.get(), 1, "nor does the flush run it");
+
+    // 3 to 4: it gives something else now, so it runs, once.
+    g.batch(|| {
+        g.set(a, 4);
+        g.run_if_due(effect);
+        assert_eq!(runs.get(), 2, "run_if_due ran it");
+    });
+    assert_eq!(runs.get(), 2, "and the flush did not run it again");
+    g.batch(|| {
+        g.set(a, 5);
+        g.run_due_in(owner);
+        assert_eq!(runs.get(), 3, "run_due_in ran it");
+    });
+    assert_eq!(runs.get(), 3);
+    g.check_invariants().unwrap();
+}
+
+/// An effect run early from a handler ahead of its change's bindings reads
+/// those bindings as they are now, as the flush runs it: the handler's
+/// "as it was" is for what the handler itself reads.
+#[test]
+fn an_effect_run_early_in_a_handler_ahead_reads_the_bindings_as_they_are() {
+    for by_scope in [false, true] {
+        let g: Graph<i64> = Graph::new();
+        let r = g.root();
+        let owner = g.create_scope(r).unwrap();
+        let p = g.property(r, 1).unwrap();
+        let b = g.binding(r, 0, move |g| g.get(p) * 10).unwrap();
+        let made = g.property(r, 0).unwrap();
+        let captured = Rc::new(Cell::new(0));
+        let effect = Rc::new(Cell::new(None));
+        let (c, e) = (captured.clone(), effect.clone());
+        g.watch_ahead(r, p, move |g, _| {
+            if by_scope {
+                g.run_due_in(owner);
+            } else if let Some(n) = e.get() {
+                g.run_if_due(n);
+            }
+            c.set(g.peek(made).unwrap());
+        })
+        .unwrap();
+        let n = g
+            .effect(owner, move |g| {
+                let v = g.get(p) + g.get(b);
+                g.untrack(|| g.set(made, v));
+            })
+            .unwrap();
+        effect.set(Some(n));
+        assert_eq!(g.peek(made), Some(11));
+
+        g.set(p, 2);
+        assert_eq!(captured.get(), 22, "by_scope: {by_scope}");
+        assert_eq!(g.peek(made), Some(22));
+        g.check_invariants().unwrap();
+    }
+}
+
+#[test]
+fn a_scope_frozen_by_an_effect_run_early_leaves_its_other_effects_for_the_thaw() {
+    let g: Graph<i64> = Graph::new();
+    let r = g.root();
+    let asleep = g.create_scope(r).unwrap();
+    g.set_frozen(asleep, true).unwrap();
+    let owner = g.create_scope(r).unwrap();
+    let a = g.property(r, 1).unwrap();
+    g.effect(owner, move |g| {
+        if g.get(a) == 2 {
+            g.untrack(|| g.reparent_scope(owner, asleep).unwrap());
+        }
+    })
+    .unwrap();
+    let runs = Rc::new(Cell::new(0));
+    let n = runs.clone();
+    g.effect(owner, move |g| {
+        g.get(a);
+        n.set(n.get() + 1);
+    })
+    .unwrap();
+    assert_eq!(runs.get(), 1);
+
+    g.batch(|| {
+        g.set(a, 2);
+        g.run_due_in(owner);
+        assert!(g.is_frozen(owner), "the first effect froze its scope");
+        assert_eq!(runs.get(), 1, "the second waits for the thaw");
+    });
+    assert_eq!(runs.get(), 1, "the flush parks it too");
+    g.set_frozen(asleep, false).unwrap();
+    assert_eq!(runs.get(), 2, "the thaw runs it, once");
+    g.check_invariants().unwrap();
+}
+
+#[test]
 fn a_journaled_graph_keeps_each_change_old_and_new_in_order() {
     let g: Graph<i64> = Graph::new();
     let r = g.root();

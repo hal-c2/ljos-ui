@@ -1419,7 +1419,7 @@ impl<V: Clone + 'static> Graph<V> {
             })
         };
         if due {
-            self.update(n);
+            self.run_early(n);
             self.flush_if_idle();
         }
     }
@@ -1447,10 +1447,32 @@ impl<V: Clone + 'static> Graph<V> {
                 .collect()
         };
         for n in due {
+            // An earlier one may have frozen the scope (moved it under a
+            // frozen one): the rest wait for the thaw, where the flush
+            // parks them.
+            let frozen = {
+                let i = self.inner.borrow();
+                i.nodes
+                    .get(n)
+                    .is_some_and(|node| i.scopes.get(node.scope).is_some_and(|s| s.frozen))
+            };
+            if frozen {
+                break;
+            }
             // An earlier run may have reached it, or ended it.
-            self.update(n);
+            self.run_early(n);
         }
         self.flush_if_idle();
+    }
+
+    /// Brings the effect `n` up to date before the flush reaches it. In a
+    /// [`Graph::watch_ahead`] handler the bindings its change reached read
+    /// as they were only to the handler: the effect reads them as they are
+    /// now, as it would when the flush ran it.
+    fn run_early(&self, n: NodeId) {
+        let ahead = self.inner.borrow_mut().ahead.take();
+        let _ahead = ahead.map(|a| AheadGuard(self, Some(a)));
+        self.update(n);
     }
 
     /// Subscribes to changes of one property, like `onXChanged` or a Rust
