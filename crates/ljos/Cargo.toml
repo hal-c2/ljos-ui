@@ -71,9 +71,9 @@ ljos_ir = { path = "../ljos_ir", optional = true }
 # (`build::compile_dirs_to_rust`).
 ljos_aot = { path = "../ljos_aot", optional = true }
 ljos_js = { path = "../ljos_js", optional = true }
-# Only with `build`: each ShaderEffect source a pack carries is compiled
-# (with naga) into the `.ljsh` beside it, so a program linked without
-# `shader-compile` shows it.
+# Only with `build`: each shader source a pack carries (a ShaderEffect's
+# GLSL, a WGSL file) is compiled (with naga) into the `.ljsh` beside it, so
+# a program linked without `shader-compile` shows it.
 ljos_shader = { path = "../ljos_shader", optional = true, features = ["compile"] }
 
 [target.'cfg(target_arch = "wasm32")'.dependencies]
