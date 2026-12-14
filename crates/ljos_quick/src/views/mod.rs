@@ -537,10 +537,13 @@ pub fn view_item_at(e: &Engine, view: ObjectId, index: usize) -> Option<ObjectId
     state_of(e, view)?.delegates()?.object_at(index)
 }
 
-/// How many times `view` laid its rows out. For tests and tools: an idle
-/// view never adds to it.
+/// How many times `view` laid its rows out, or a table view its cells.
+/// For tests and tools: an idle view never adds to it.
 pub fn view_layout_passes(e: &Engine, view: ObjectId) -> u64 {
-    state_of(e, view).map_or(0, |st| st.passes.get())
+    match state_of(e, view) {
+        Some(st) => st.passes.get(),
+        None => table::state_of(e, view).map_or(0, |st| st.passes.get()),
+    }
 }
 
 /// Rows that came or went since the last layout move no current row:
