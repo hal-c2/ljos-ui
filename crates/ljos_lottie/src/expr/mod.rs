@@ -14,7 +14,7 @@
 //! frames its layer can show. Without the feature, or when one fails or
 //! does not end in time, the property keeps its own value.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet, VecDeque};
 
 use serde_json::{Map, Value};
 
@@ -270,43 +270,86 @@ fn own_range(layers: &[Value]) -> (f64, f64) {
     let (mut lo, mut hi) = (f64::INFINITY, f64::NEG_INFINITY);
     for o in layers.iter().filter_map(Value::as_object) {
         lo = lo.min(num(o, "ip").unwrap_or(0.0));
-        hi = hi.max(num(o, "op").unwrap_or(0.0));
+        // A layer with no `op` ends where it starts, as the root's does.
+        hi = hi.max(num(o, "op").or_else(|| num(o, "ip")).unwrap_or(0.0));
     }
     if lo > hi { (0.0, 0.0) } else { (lo, hi) }
 }
 
+/// How often an asset's layers are read. Only precomps that show each
+/// other (an asset inside itself, started later each turn) would widen
+/// its frames, and read it again, without end; the bound ends them.
+const MAX_READS: usize = 16;
+
 /// The frames of each asset's own time its precomposition layers show,
 /// following them from the root down.
+///
+/// A worklist, not a descent per layer: an asset waits in the queue while
+/// every layer that shows it widens its frames, and its own layers are
+/// then read once over all of them. A file of many layers showing one
+/// asset, each showing the next, reads each asset at most [`MAX_READS`] times,
+/// never a walk of every path through it.
 fn comp_ranges(root: &Value, frame_rate: f64) -> HashMap<String, (f64, f64)> {
     let assets: HashMap<&str, &[Value]> = comps(root)
         .into_iter()
         .filter_map(|c| Some((c.id?, c.layers)))
         .collect();
-    let mut out = HashMap::new();
+    let mut out: HashMap<String, (f64, f64)> = HashMap::new();
+    let mut reads: HashMap<&str, usize> = HashMap::new();
+    let mut queue: VecDeque<&str> = VecDeque::new();
+    let mut queued: HashSet<&str> = HashSet::new();
     if let Some(layers) = root.get("layers").and_then(Value::as_array) {
-        visit(layers, root_range(root), frame_rate, &assets, &mut out, 0);
+        show(
+            layers,
+            root_range(root),
+            frame_rate,
+            &assets,
+            &mut out,
+            &mut queue,
+            &mut queued,
+        );
+    }
+    while let Some(id) = queue.pop_front() {
+        queued.remove(id);
+        let (Some(&layers), Some(&range)) = (assets.get(id), out.get(id)) else {
+            continue;
+        };
+        let n = reads.entry(id).or_default();
+        if *n >= MAX_READS {
+            continue;
+        }
+        *n += 1;
+        show(
+            layers,
+            range,
+            frame_rate,
+            &assets,
+            &mut out,
+            &mut queue,
+            &mut queued,
+        );
     }
     out
 }
 
-fn visit(
-    layers: &[Value],
+/// Widens the frames of each asset `layers` show over frames `range`,
+/// queueing those that changed to be read in turn.
+fn show<'a>(
+    layers: &'a [Value],
     range: (f64, f64),
     frame_rate: f64,
-    assets: &HashMap<&str, &[Value]>,
+    assets: &HashMap<&'a str, &'a [Value]>,
     out: &mut HashMap<String, (f64, f64)>,
-    depth: usize,
+    queue: &mut VecDeque<&'a str>,
+    queued: &mut HashSet<&'a str>,
 ) {
-    if depth > 16 {
-        return;
-    }
     for o in layers.iter().filter_map(Value::as_object) {
         let Some(id) = o.get("refId").and_then(Value::as_str) else {
             continue;
         };
-        let Some(inner) = assets.get(id) else {
+        if !assets.contains_key(id) {
             continue;
-        };
+        }
         // A precomp layer out for the whole window shows none of its asset.
         let Some(local) = local_range(o, range) else {
             continue;
@@ -323,7 +366,9 @@ fn visit(
             continue;
         }
         out.insert(id.to_owned(), merged);
-        visit(inner, merged, frame_rate, assets, out, depth + 1);
+        if queued.insert(id) {
+            queue.push_back(id);
+        }
     }
 }
 
@@ -500,8 +545,7 @@ mod tests {
     #[test]
     fn precomps_that_show_each_other_end() {
         // Each turn round the loop starts the asset 10 frames later, so
-        // its range grows by 10 a level until the depth guard stops the
-        // walk at 16 levels.
+        // its range grows by 10 a turn until its layers have been read 16 times.
         let growing = file(
             json!([precomp("a", json!({"st": 0}))]),
             json!([{"id": "a", "layers": [precomp("a", json!({"st": -10})), moving(json!({}))]}]),
@@ -520,5 +564,34 @@ mod tests {
         assert_eq!(ranges.get("a"), Some(&(0.0, 60.0)));
         assert_eq!(ranges.get("b"), Some(&(0.0, 60.0)));
         assert_eq!(only_site(&still).range, (0.0, 60.0));
+    }
+
+    #[test]
+    fn many_layers_showing_a_chain_of_precomps_are_read_once_each() {
+        // Twenty layers show each asset of a chain sixteen deep, each
+        // starting it a frame later: every path through the chain is
+        // 20^16 walks, but each asset waits for all of its layers and is
+        // read once over them.
+        let fan = |id: &str| -> Value {
+            Value::Array((0..20).map(|i| precomp(id, json!({"st": -i}))).collect())
+        };
+        let mut assets: Vec<Value> = (0..15)
+            .map(|k| json!({"id": format!("a{k}"), "layers": fan(&format!("a{}", k + 1))}))
+            .collect();
+        assets.push(json!({"id": "a15", "layers": [moving(json!({}))]}));
+        let root = file(fan("a0"), Value::Array(assets));
+        let ranges = comp_ranges(&root, 10.0);
+        // Each level starts up to 19 frames earlier than the one above.
+        assert_eq!(ranges.get("a0"), Some(&(0.0, 79.0)));
+        assert_eq!(ranges.get("a15"), Some(&(0.0, 60.0 + 16.0 * 19.0)));
+    }
+
+    #[test]
+    fn an_asset_s_layer_with_no_end_ends_where_it_starts() {
+        let root = file(
+            json!([{"ty": 3, "ks": {}}]),
+            json!([{"id": "unused", "layers": [moving(json!({"ip": 5}))]}]),
+        );
+        assert_eq!(only_site(&root).range, (5.0, 5.0));
     }
 }
