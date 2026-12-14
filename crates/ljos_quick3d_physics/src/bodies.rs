@@ -4,7 +4,7 @@
 //! A dynamic body does not track its own place: the world writes that, and
 //! once it is in a world only `reset` moves it.
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
 use ljos::item::ljos_3d::math::{Mat4, Quat as MQuat, Vec3 as MVec3};
@@ -21,6 +21,10 @@ pub(crate) struct Registry {
     pub fresh: RefCell<Vec<ObjectId>>,
     pub gone: RefCell<Vec<ObjectId>>,
     pub worlds: RefCell<Vec<ObjectId>>,
+    /// Counts the times a body, or something it is in, moved: a world looks
+    /// again at which of its bodies are still in its scene only once this
+    /// changed since it last looked, not every frame it steps.
+    pub moves: Cell<u64>,
 }
 
 /// What a body is, for a world.
@@ -725,6 +729,8 @@ fn install(e: &Engine, me: ObjectId) -> Result<(), EngineError> {
             })
             .unwrap_or(false);
         if moved {
+            let moves = &e.extension::<Registry>().moves;
+            moves.set(moves.get().wrapping_add(1));
             e.untrack(|| world::wake_all(e));
         }
     })?;

@@ -125,6 +125,9 @@ struct Sim {
     entries: HashMap<ObjectId, Entry>,
     owners: HashMap<BodyId, ObjectId>,
     waited: f64,
+    /// [`Registry::moves`] as it was when the world last looked at which of
+    /// its bodies left its scene.
+    moves_seen: Option<u64>,
     /// A step's outcome, told at the next frame.
     stepped: Option<(Stepped, f64)>,
 }
@@ -245,6 +248,7 @@ fn new_sim(e: &Engine, me: ObjectId, scene: ObjectId) -> Sim {
         entries: HashMap::new(),
         owners: HashMap::new(),
         waited: 0.0,
+        moves_seen: None,
         stepped: None,
     }
 }
@@ -407,6 +411,13 @@ fn finish(e: &Engine, me: ObjectId, scene: ObjectId, sim: &mut Sim) {
 /// or a node they are in, moved): the world they are in now, if any, takes
 /// them as fresh.
 fn leave(e: &Engine, scene: ObjectId, sim: &mut Sim) {
+    // Only a move takes a body out of a scene the world keeps: the scene
+    // itself changing is `release_all`'s.
+    let moves = e.extension::<Registry>().moves.get();
+    if sim.moves_seen == Some(moves) {
+        return;
+    }
+    sim.moves_seen = Some(moves);
     let left: Vec<ObjectId> = sim
         .entries
         .keys()
