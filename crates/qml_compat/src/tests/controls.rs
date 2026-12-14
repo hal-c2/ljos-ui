@@ -489,7 +489,7 @@ fn plain_controls_are_material_s_where_material_is_the_style() {
     let beside = format!(
         "import QtQuick\nimport QtQuick.Controls\nimport QtQuick.Controls.Material\n{body}"
     );
-    let material = "pragma Scripts: JavaScript; import Ljos.Ui\nimport Ljos.Controls.Material\n\nPane {\n  Material.dark: true\n  Button { text: \"Go\" }\n}\n";
+    let material = "pragma Scripts: JavaScript; import Ljos.Ui\nimport Ljos.Controls.Material\n\nPane {\n  Appearance.dark: true\n  Button { text: \"Go\" }\n}\n";
     assert_eq!(lowered(&beside), material);
     // Both at once are still one import.
     let Outcome::Lowered(done) = in_style(&beside, "Material") else {
@@ -510,9 +510,9 @@ fn plain_controls_are_material_s_where_material_is_the_style() {
     // What the theme lacks keeps the file.
     assert_eq!(
         kept_for(
-            "import QtQuick\nimport QtQuick.Controls\nimport QtQuick.Controls.Material\nPane { Material.elevation: 6 }\n"
+            "import QtQuick\nimport QtQuick.Controls\nimport QtQuick.Controls.Material\nPane { Material.roundedScale: Material.NotRounded }\n"
         ),
-        "it sets `Material.elevation`, which Ljos.Controls.Material's theme has nothing like yet"
+        "it sets `Material.roundedScale`, which Ljos.Controls.Material's theme has nothing like yet"
     );
     // As in Qt, Material's attached theme is named only through Material's
     // own import, whatever style the program starts with.

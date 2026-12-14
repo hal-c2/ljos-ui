@@ -820,7 +820,7 @@ Feature: The Material style, in Qt's API and in Ljós's
       When the author runs "ljos migrate --write ."
       Then the command prints:
         """
-        lowered ./Main.qml (6 edits)
+        lowered ./Main.qml (7 edits)
         renamed ./Main.qml to Main.ljos; files outside . were not looked in
         1 files, 1 lowered, 0 kept
         """
@@ -829,7 +829,7 @@ Feature: The Material style, in Qt's API and in Ljós's
         import Ljos.Ui
         import Ljos.Controls.Material
         Pane {
-          Material.dark: true
+          Appearance.dark: true
           Button { text: "Go"; primary: true }
         }
         """
