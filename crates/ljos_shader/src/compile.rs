@@ -18,6 +18,33 @@ use crate::{
 /// the bindings wgpu allows in a group, so far past a fragment stage's.
 const VERTEX_TEXTURES: u32 = 500;
 
+/// Compiles the shader file `name` (by its suffix: GLSL 440 `.vert` or
+/// `.frag`, one stage; `.wgsl`, its fragment stage and its vertex stage if
+/// it has one) to the stages its `.ljsh` holds. `None`: `name` is no
+/// shader file. What `ljos shaders` writes, and what a build carries for a
+/// program that links no naga.
+pub fn compile_file(name: &str, source: &str) -> Option<Result<Vec<Compiled>, Error>> {
+    let suffix = name.rsplit_once('.')?.1;
+    Some(match suffix {
+        "vert" => compile(source, Stage::Vertex).map(|stage| vec![stage]),
+        "frag" => compile(source, Stage::Fragment).map(|stage| vec![stage]),
+        "wgsl" => compile_wgsl_file(source),
+        _ => return None,
+    })
+}
+
+fn compile_wgsl_file(source: &str) -> Result<Vec<Compiled>, Error> {
+    let mut stages = Vec::with_capacity(2);
+    match compile_wgsl(source, Stage::Vertex) {
+        Ok(vertex) => stages.push(vertex),
+        // The item's default vertex stage draws it.
+        Err(Error::NoVertex) => {}
+        Err(e) => return Err(e),
+    }
+    stages.push(compile_wgsl(source, Stage::Fragment)?);
+    Ok(stages)
+}
+
 /// Compiles one stage of a GLSL 440 shader (Qt's layout).
 pub fn compile(source: &str, stage: Stage) -> Result<Compiled, Error> {
     let text = rewrite(source);
