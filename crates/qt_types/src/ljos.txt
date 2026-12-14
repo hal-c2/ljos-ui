@@ -4532,6 +4532,7 @@ module Ljos.Scene3D
 	Instancing QtQuick3D.Instancing
 	Joint QtQuick3D.Joint
 	Light QtQuick3D.Light
+	Loader3D QtQuick3D.Loader3D
 	Material QtQuick3D.Material
 	Model QtQuick3D.Model
 	MorphTarget QtQuick3D.MorphTarget
@@ -4548,6 +4549,7 @@ module Ljos.Scene3D
 	ReflectionProbe QtQuick3D.ReflectionProbe
 	RenderStats QtQuick3D.RenderStats
 	Repeater3D QtQuick3D.Repeater3D
+	ResourceLoader QtQuick3D.ResourceLoader
 	RuntimeLoader QtQuick3D.RuntimeLoader
 	SceneEnvironment QtQuick3D.SceneEnvironment
 	SetUniformValue QtQuick3D.SetUniformValue
@@ -16416,6 +16418,7 @@ module QtQuick3D
 	Instancing QtQuick3D.Instancing
 	Joint QtQuick3D.Joint
 	Light QtQuick3D.Light
+	Loader3D QtQuick3D.Loader3D
 	Material QtQuick3D.Material
 	Model QtQuick3D.Model
 	MorphTarget QtQuick3D.MorphTarget
@@ -16432,6 +16435,7 @@ module QtQuick3D
 	ReflectionProbe QtQuick3D.ReflectionProbe
 	RenderStats QtQuick3D.RenderStats
 	Repeater3D QtQuick3D.Repeater3D
+	ResourceLoader QtQuick3D.ResourceLoader
 	RuntimeLoader QtQuick3D.RuntimeLoader
 	SceneEnvironment QtQuick3D.SceneEnvironment
 	SetUniformValue QtQuick3D.SetUniformValue
@@ -16704,6 +16708,25 @@ module QtQuick3D
 		signal shadowFilterChanged
 		signal use32BitShadowmapChanged
 		signal scopeChanged
+	type QtQuick3D.Loader3D Loader3D
+		prototype QtQuick3D.Node named
+		enum Status Null=0 Ready=1 Loading=2 Error=3
+		prop source QtQml.url named
+		prop sourceComponent QtQml.Component named pointer reset
+		prop active QtQml.bool named
+		prop asynchronous QtQml.bool named
+		prop item QtQuick3D.Object3D named pointer readonly
+		prop status Status readonly
+		prop progress QtQml.real named readonly
+		signal sourceChanged
+		signal sourceComponentChanged
+		signal activeChanged
+		signal asynchronousChanged
+		signal itemChanged
+		signal statusChanged
+		signal progressChanged
+		signal loaded
+		method setSource
 	type QtQuick3D.Material Material
 		prototype QtQuick3D.Object3D named
 		is uncreatable
@@ -17069,6 +17092,14 @@ module QtQuick3D
 		signal objectAdded index:int object:QtObject
 		signal objectRemoved index:int object:QtObject
 		method objectAt
+	type QtQuick3D.ResourceLoader ResourceLoader
+		prototype QtQuick3D.Object3D named
+		prop textures QtQml.var named list
+		prop geometries QtQml.var named list
+		prop meshSources QtQml.var named
+		signal texturesChanged
+		signal geometriesChanged
+		signal meshSourcesChanged
 	type QtQuick3D.RuntimeLoader RuntimeLoader
 		prototype QtQuick3D.Node named
 		enum Status Empty=0 Success=1 Error=2

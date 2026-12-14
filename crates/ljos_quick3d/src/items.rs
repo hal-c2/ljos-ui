@@ -32,6 +32,7 @@ struct Holders(RefCell<HashMap<ObjectId, ObjectId>>);
 /// its visual child, and into the list with the rest.
 pub(crate) fn data_append(cx: &Cx, child: ObjectId) -> Result<(), EngineError> {
     let e = cx.engine;
+    ljos::loader::note_child::<crate::Loader3D>(e, cx.this, child);
     e.list_push(cx.this, Object3D::DATA.index, child)?;
     if !e.is::<Item>(child) || !e.is::<Node>(cx.this) {
         return Ok(());
