@@ -7,7 +7,7 @@
 //! can move the frame animation stops, and the application asks for no more
 //! frames until something changes: a body, a command, gravity.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 
 use ljos::item::FrameAnimation;
@@ -417,7 +417,7 @@ fn adopt(e: &Engine, scene: ObjectId, sim: &mut Sim, density: f64) {
 /// made again when it or a body of it changed: a body taken out and put back
 /// lost its joints with it.
 fn join(e: &Engine, sim: &mut Sim) {
-    let mut seen = Vec::new();
+    let mut seen = HashSet::new();
     for (j, spec) in joints::all(e) {
         // A body that is set but is not in this world: the joint is not
         // this world's, or not yet.
@@ -431,7 +431,7 @@ fn join(e: &Engine, sim: &mut Sim) {
         if a.is_none() && b.is_none() {
             continue;
         }
-        seen.push(j);
+        seen.insert(j);
         let ends = (a, b);
         if let Some(was) = sim.joints.get(&j) {
             if Rc::ptr_eq(&was.spec, &spec) && was.ends == ends {

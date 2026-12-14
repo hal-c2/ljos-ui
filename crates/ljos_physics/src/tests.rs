@@ -282,6 +282,47 @@ fn a_body_asleep_on_a_joint_wakes_when_the_joint_changes() {
 }
 
 #[test]
+fn a_body_asleep_on_a_joint_wakes_when_its_anchor_moves_or_goes() {
+    for goes in [false, true] {
+        let mut w = world(100.0);
+        // A static body with no shapes: nothing touches it but the joint.
+        let anchor = w.add_body(Kind::Static, at(200.0));
+        let b = ball(&mut w, [0.0, 200.0, 0.0]);
+        w.add_joint(
+            Some(anchor),
+            Some(b),
+            Pose::default(),
+            Pose::default(),
+            Joint::Fixed,
+        )
+        .unwrap();
+        run(&mut w, 5.0);
+        assert!(w.is_sleeping(b), "never slept");
+        assert!(!w.has_motion());
+        if goes {
+            w.remove_body(anchor);
+        } else {
+            w.place(anchor, at(100.0));
+        }
+        assert!(w.has_motion(), "goes {goes}: it did not wake");
+        run(&mut w, 1.0);
+        let y = w.pose(b).unwrap().position[1];
+        assert!(y < 150.0, "goes {goes}: held at {y}");
+    }
+}
+
+#[test]
+fn a_body_asleep_on_one_taken_away_wakes() {
+    let mut w = world(100.0);
+    let ground = floor(&mut w, 0.0);
+    let b = ball(&mut w, [0.0, 10.0, 0.0]);
+    run(&mut w, 5.0);
+    assert!(w.is_sleeping(b), "never slept");
+    w.remove_body(ground);
+    assert!(w.has_motion(), "it did not wake");
+}
+
+#[test]
 fn a_joint_needs_a_body_of_the_world() {
     let mut w = world(100.0);
     let b = ball(&mut w, [0.0; 3]);
