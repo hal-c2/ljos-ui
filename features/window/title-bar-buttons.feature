@@ -77,3 +77,18 @@ Feature: A window's flags say which buttons its title bar has
       """
     When the property "flags" of "w" is set to 167776257
     Then the window system is asked for the title bar buttons "close" on "w"
+
+  @api-QtQuick.Window.flags
+  Scenario: Flags set back to a plain window while it is up give back every button
+    Given the QML:
+      """qml
+      import QtQuick
+      Window {
+        objectName: "w"
+        width: 100; height: 100
+        visible: true
+        flags: Qt.Window | Qt.CustomizeWindowHint | Qt.WindowTitleHint | Qt.WindowCloseButtonHint
+      }
+      """
+    When the property "flags" of "w" is set to 1
+    Then the window system is asked for the title bar buttons "minimize, maximize, close" on "w"
