@@ -69,6 +69,172 @@ fn a_reason_said_twice_at_a_place_is_said_once() {
     assert_eq!(every, vec![at(Cause::TestStaysQml), at(Cause::Unparsed)]);
 }
 
+// Asked for every reason a file is kept ([`reasons`]), the pass reads on
+// past each one, an import it cannot read included, so that no reason
+// hides another that does not depend on it (#1373).
+
+/// Each reason `source` is kept for, written out, in the order they stand.
+fn said(source: &str) -> Vec<String> {
+    reasons(source, None, &no_locals)
+        .iter()
+        .map(|kept| format!("{}: {kept}", kept.at))
+        .collect()
+}
+
+const LOADER: &str = "a `Loader`'s `source` is made as it runs, so what it loads is not known";
+
+/// The issue's own file: the import of a module Ljós has nothing of is a
+/// reason, and the `Loader` after it is another.
+#[test]
+fn an_import_ljos_cannot_lower_does_not_hide_the_reasons_after_it() {
+    let source = "import QtQuick\nimport QtLocation\nItem {\n    property string page: \"Page\"\n    Map { anchors.fill: parent }\n    Loader { source: page + \".qml\" }\n}\n";
+    let loader = source.find("source:").unwrap();
+    assert_eq!(
+        said(source),
+        vec![
+            "15: it imports `QtLocation`, which is not lowered yet: Ljós's API has no module for maps yet".to_owned(),
+            format!("{loader}: {LOADER}"),
+        ]
+    );
+}
+
+/// Lowered on its own, the file is still kept for the import alone: only
+/// the pass asked for every reason reads on.
+#[test]
+fn lowering_stops_at_the_import() {
+    let source = "import QtQuick\nimport QtLocation\nItem {\n    property string page: \"Page\"\n    Loader { source: page + \".qml\" }\n}\n";
+    assert_eq!(
+        kept_for(source),
+        "it imports `QtLocation`, which is not lowered yet: Ljós's API has no module for maps yet"
+    );
+}
+
+/// A module of the program's own that nothing describes is a reason, and
+/// a type the file names that may be that module's is read as unknown,
+/// not as another reason.
+#[test]
+fn a_module_of_the_program_s_own_does_not_hide_the_reasons_after_it() {
+    let source = "import QtQuick\nimport Example.Gauges\nItem {\n    property string page: \"Page\"\n    Gauge { value: 3 }\n    Loader { source: page + \".qml\" }\n}\n";
+    let reasons = reasons(source, None, &no_locals);
+    let loader = source.find("source:").unwrap();
+    assert_eq!(reasons.len(), 2, "{reasons:?}");
+    assert!(
+        matches!(&reasons[0].cause, Cause::ProgramModule { uri } if uri == "Example.Gauges"),
+        "{reasons:?}"
+    );
+    assert_eq!(reasons[1].at, loader);
+    assert_eq!(reasons[1].to_string(), LOADER);
+}
+
+/// A name a later import of Qt's has is Qt's, whatever the import the pass
+/// could not read before it holds: the `Loader` is QtQuick's, and so what
+/// is wrong with it is said. Read as the unread module's, it would be of a
+/// type not known, and say nothing.
+#[test]
+fn a_type_of_an_import_after_the_unread_one_is_still_read() {
+    let source = "import Example.Gauges\nimport QtQuick\nLoader {\n    property string page: \"Page\"\n    source: page + \".qml\"\n}\n";
+    let reasons = reasons(source, None, &no_locals);
+    assert_eq!(reasons.len(), 2, "{reasons:?}");
+    assert!(
+        matches!(&reasons[0].cause, Cause::ProgramModule { uri } if uri == "Example.Gauges"),
+        "{reasons:?}"
+    );
+    assert_eq!(reasons[1].at, source.find("source:").unwrap());
+    assert_eq!(reasons[1].to_string(), LOADER);
+}
+
+/// A type the pass cannot read is a reason, and what is inside it is read
+/// on, as an object of a type not known.
+#[test]
+fn a_type_the_pass_cannot_read_does_not_hide_the_reasons_inside_it() {
+    let source = "import QtQuick\nimport \"shapes.js\" as Shapes\nItem {\n    property string page: \"Page\"\n    Shapes.Star {\n        Loader { source: page + \".qml\" }\n    }\n}\n";
+    let star = source.find("Shapes.Star").unwrap();
+    let loader = source.find("source:").unwrap();
+    assert_eq!(
+        said(source),
+        vec![
+            format!("{star}: `Shapes.Star` is a type of a module named in the file"),
+            format!("{loader}: {LOADER}"),
+        ]
+    );
+}
+
+/// The root's type is read the same way: a reason, and its members are
+/// still read.
+#[test]
+fn a_root_the_pass_cannot_read_does_not_hide_the_reasons_inside_it() {
+    let source = "import QtQuick\nimport \"shapes.js\" as Shapes\nShapes.Star {\n    property string page: \"Page\"\n    Loader { source: page + \".qml\" }\n}\n";
+    let star = source.find("Shapes.Star").unwrap();
+    let loader = source.find("source:").unwrap();
+    assert_eq!(
+        said(source),
+        vec![
+            format!("{star}: `Shapes.Star` is a type of a module named in the file"),
+            format!("{loader}: {LOADER}"),
+        ]
+    );
+}
+
+/// An import the pass cannot read under a name makes that name a module's
+/// it does not know: a type under it is a reason of its own, and the
+/// `Loader` after it is still read.
+#[test]
+fn an_import_ljos_cannot_lower_under_a_name_does_not_hide_the_reasons_after_it() {
+    let source = "import QtQuick\nimport QtLocation as Maps\nItem {\n    property string page: \"Page\"\n    Maps.Map { }\n    Loader { source: page + \".qml\" }\n}\n";
+    let map = source.find("Maps.Map").unwrap();
+    let loader = source.find("source:").unwrap();
+    assert_eq!(
+        said(source),
+        vec![
+            "15: it imports `QtLocation`, which is not lowered yet: Ljós's API has no module for maps yet".to_owned(),
+            format!("{map}: `Maps.Map` is a type of a module named in the file"),
+            format!("{loader}: {LOADER}"),
+        ]
+    );
+}
+
+/// A plain `QtQuick.Controls`, whose style is not known, is a reason, and
+/// the file is read on past it.
+#[test]
+fn an_import_of_controls_of_no_style_does_not_hide_the_reasons_after_it() {
+    let source = "import QtQuick\nimport QtQuick.Controls\nItem {\n    property string page: \"Page\"\n    Loader { source: page + \".qml\" }\n}\n";
+    let reasons = reasons(source, None, &no_locals);
+    assert_eq!(reasons.len(), 2, "{reasons:?}");
+    assert_eq!(reasons[0].cause, Cause::ControlsStyle { style: None });
+    assert_eq!(reasons[1].at, source.find("source:").unwrap());
+    assert_eq!(reasons[1].to_string(), LOADER);
+}
+
+/// When the members of `Qt` cannot all be lowered, nothing is written, but
+/// the names `Ljos.Core` would find first are still looked at again: the
+/// project's `Clock`, read before the `Timer` that brings Core in, is a
+/// reason too.
+#[test]
+fn a_member_of_qt_the_pass_cannot_lower_does_not_hide_what_core_finds_first() {
+    let clocks = |name: &str| (name == "Clock").then(|| root_of("Item", &[]));
+    let source = "import QtQuick\nItem {\n    property url b: Qt.resolvedUrl(\"b.png\", this)\n    Clock { }\n    Timer { }\n}\n";
+    let reasons = reasons(source, None, &clocks);
+    assert_eq!(reasons.len(), 2, "{reasons:?}");
+    assert_eq!(
+        reasons[0],
+        Kept {
+            cause: Cause::QtResolvedAgainst,
+            at: source.find("Qt.resolvedUrl").unwrap()
+        }
+    );
+    assert_eq!(
+        reasons[1],
+        Kept {
+            cause: Cause::FoundFirst {
+                name: "Clock".into(),
+                is: Some(Owner::Project),
+                module: "Ljos.Core"
+            },
+            at: source.find("Clock").unwrap()
+        }
+    );
+}
+
 /// Every rename in the table says what `Ljos.Ui` has: the new name is
 /// there (or in `Ljos.Core`, as `QtObject`'s `Object` is) and the old one is
 /// not, so the table and the runtime cannot drift.
