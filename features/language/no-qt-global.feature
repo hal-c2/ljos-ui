@@ -386,15 +386,17 @@ Feature: No Qt global in a file of Ljós's API
       Then the command prints:
         """
         lowered ./Stamp.qml (8 edits)
+        scripts of ./Stamp.qml stay JavaScript: typed, ljos check finds 1
         renamed ./Stamp.qml to Stamp.ljos; files outside . were not looked in
         1 files, 1 lowered, 0 kept
         """
       And the file "Stamp.ljos" is:
         """ljos
+        pragma Scripts: JavaScript
         import Ljos.Ui
         import Ljos.Core
         Item {
-          readonly property var day: new Date(2024, 0, 5, 14, 7, 9)
+          readonly property unknown day: new Date(2024, 0, 5, 14, 7, 9)
           property string time: Locale.named("C").formatTime(day, "HH:mm:ss")
           property string date: Locale.named("C").formatDate(day, "ddd MMM d yyyy")
           property string both: Locale.named("C").formatDateTime(day, "yyyy-MM-dd'T'HH:mm:ss")

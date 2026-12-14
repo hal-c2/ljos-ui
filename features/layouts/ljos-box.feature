@@ -884,7 +884,7 @@ Feature: Ljós's one arrangement: Row, Column and Box
         RowLayout {
           Layout.preferredWidth: 100; Layout.preferredHeight: 30
           Layout.fillWidth: false; Layout.fillHeight: false
-          Rectangle { implicitWidth: 30; implicitHeight: 20; color: "#c03030" }
+          Rectangle { Layout.fillWidth: true; implicitWidth: 30; implicitHeight: 20; color: "#c03030" }
         }
         """
       And the file "Main.qml":
@@ -903,9 +903,9 @@ Feature: Ljós's one arrangement: Row, Column and Box
       When the author runs "ljos migrate ."
       Then the command prints:
         """
-        would lower ./Main.qml (9 edits)
-        would lower ./Strip.qml (7 edits)
+        would lower ./Main.qml (6 edits)
         would rename ./Main.qml to Main.ljos; files outside . were not looked in
+        would lower ./Strip.qml (6 edits)
         would rename ./Strip.qml to Strip.ljos; files outside . were not looked in
         2 files, 2 lowered, 0 kept
         """
@@ -920,7 +920,7 @@ Feature: Ljós's one arrangement: Row, Column and Box
         import QtQuick
         import QtQuick.Layouts
         RowLayout {
-          Rectangle { implicitWidth: 30; implicitHeight: 20 }
+          Rectangle { Layout.fillWidth: true; implicitWidth: 30; implicitHeight: 20 }
         }
         """
       And the file "Main.qml":
