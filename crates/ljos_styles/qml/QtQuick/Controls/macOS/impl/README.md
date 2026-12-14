@@ -47,9 +47,10 @@ readonly property var metrics: Aqua.metrics(Aqua.regular)
 ```
 
 and passes `look: control.look`; a dialect control passes
-`look: MacOSTheme` and reads `MacOSTheme.metrics`. Read colours only
-through `look.<role>` (compat) or `MacOSTheme.<role>` (dialect): never a
-literal colour in a control file, except `"transparent"`.
+`look: control.MacOSLook.scheme` and reads `control.MacOSLook.scheme.metrics`,
+so an `Appearance` set on an item it is in reaches it. Read colours only
+through `look.<role>` (compat) or `control.MacOSLook.scheme.<role>`
+(dialect): never a literal colour in a control file, except `"transparent"`.
 
 ## Colour roles (AppKit's system colour names)
 
@@ -87,7 +88,7 @@ literal colour in a control file, except `"transparent"`.
 | `shadow` | a menu's or a popover's drop shadow | black 20 % | black 50 % |
 | `dark`, `highContrast` | appearance flags | | |
 
-In the dialect only: `MacOSTheme.destructiveText` (white).
+In the dialect only: `control.MacOSLook.scheme.destructiveText` (white).
 
 ## Measures (`Aqua.metrics(size)`, points = logical pixels)
 
