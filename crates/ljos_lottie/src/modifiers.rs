@@ -771,6 +771,71 @@ mod tests {
     }
 
     #[test]
+    fn rounding_leaves_an_open_outline_s_ends_and_its_curved_points() {
+        let open = Contour {
+            closed: false,
+            v: vec![
+                Vertex::at(Point::new(0.0, 0.0)),
+                Vertex::at(Point::new(10.0, 0.0)),
+                Vertex::at(Point::new(10.0, 10.0)),
+            ],
+        };
+        let points: Vec<Point> = round_corners(&open, 2.0).v.iter().map(|v| v.p).collect();
+        let want = [(0.0, 0.0), (8.0, 0.0), (10.0, 2.0), (10.0, 10.0)];
+        assert_eq!(points, want.map(Point::from), "{points:?}");
+        let curved = Vertex {
+            p: Point::new(10.0, 0.0),
+            i: Point::new(8.0, -2.0),
+            o: Point::new(12.0, 2.0),
+        };
+        let closed = Contour {
+            closed: true,
+            v: vec![
+                Vertex::at(Point::new(0.0, 0.0)),
+                curved,
+                Vertex::at(Point::new(10.0, 10.0)),
+                Vertex::at(Point::new(0.0, 10.0)),
+            ],
+        };
+        let out = round_corners(&closed, 2.0);
+        // Three corners become two points each; the curved point stays.
+        assert_eq!(out.v.len(), 7, "{:?}", out.v);
+        assert_eq!(out.v[2], curved);
+    }
+
+    #[test]
+    fn a_rounded_corner_goes_halfway_only_along_its_short_side() {
+        let thin = Contour {
+            closed: true,
+            v: [(0.0, 0.0), (20.0, 0.0), (20.0, 4.0), (0.0, 4.0)]
+                .map(|p| Vertex::at(Point::from(p)))
+                .to_vec(),
+        };
+        let out = round_corners(&thin, 5.0);
+        // Towards (0, 4), two away: half that side; towards (20, 0), all five.
+        assert_eq!(out.v[0].p, Point::new(0.0, 2.0));
+        assert_eq!(out.v[1].p, Point::new(5.0, 0.0));
+    }
+
+    #[test]
+    fn a_smooth_zig_zag_s_handles_run_along_the_outline() {
+        let mut p = BezPath::new();
+        p.move_to((10.0, 50.0));
+        p.line_to((90.0, 50.0));
+        let c = &contours(&p)[0];
+        let out = zig_zag(c, 20.0, 1, true);
+        assert_eq!(out.v.len(), 3, "{:?}", out.v);
+        // The ends stay plain points.
+        assert!(out.v[0].is_corner() && out.v[2].is_corner(), "{:?}", out.v);
+        // The ridge's handles point back and ahead along the line, each a
+        // quarter of it: half the step between ridge and end.
+        let ridge = out.v[1];
+        assert!(ridge.p.distance(Point::new(50.0, 30.0)) < 1e-2, "{ridge:?}");
+        assert!(ridge.i.distance(Point::new(30.0, 30.0)) < 1e-2, "{ridge:?}");
+        assert!(ridge.o.distance(Point::new(70.0, 30.0)) < 1e-2, "{ridge:?}");
+    }
+
+    #[test]
     fn a_zig_zag_line_keeps_its_ends_and_lifts_its_middle() {
         let mut p = BezPath::new();
         p.move_to((10.0, 50.0));
