@@ -333,7 +333,7 @@ The riskiest seam was rendering 3D with egui's own wgpu device and queue and com
 
 ## Physics
 
-`QtQuick3D.Physics` is built natively: `PhysicsWorld`, `PhysicsMaterial`, `StaticRigidBody`, `DynamicRigidBody`, `TriggerBody`, `CharacterController` the shapes `BoxShape`, `SphereShape`, `CapsuleShape`, `PlaneShape`, `ConvexMeshShape`, `TriangleMeshShape`, `HeightFieldShape`, and Qt 6.12's joints `FixedJoint`, `RevoluteJoint`, `PrismaticJoint`, `SphericalJoint` and `DistanceJoint` over `PhysicsJoint`.
+`QtQuick3D.Physics` is built natively: `PhysicsWorld`, `PhysicsMaterial`, `StaticRigidBody`, `DynamicRigidBody`, `TriggerBody`, `CharacterController` and the shapes `BoxShape`, `SphereShape`, `CapsuleShape`, `PlaneShape`, `ConvexMeshShape`, `TriangleMeshShape`, `HeightFieldShape`, and Qt 6.12's joints `FixedJoint`, `RevoluteJoint`, `PrismaticJoint`, `SphericalJoint` and `DistanceJoint` over `PhysicsJoint`.
 
 **Joints.** A joint is no node: it belongs to the world that holds its bodies, and is made in that world once both are in it (an unset `bodyA` or `bodyB` is the world itself, held by a fixed body with no shapes). It is made again when a property of it changes, or a body of it is taken out of the world and put back, and taken away when it is destroyed or a body leaves (`features/quick3d/physics-joints.feature`).
 

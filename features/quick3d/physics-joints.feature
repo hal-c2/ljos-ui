@@ -150,6 +150,74 @@ Feature: Joints hold bodies together
       And the property "reach" of "ball" is within 4 of 100
       And the property "x" of "ball" is at least 305
 
+  Rule: A SphericalJoint's cone holds each axis to its own angle
+
+    A ball hangs 100 out along the frame's x axis: falling turns it about z,
+    a push along z turns it about y. Each angle is in radians.
+
+    Scenario: A tight coneLimitZ keeps the ball from falling
+      Given the QML:
+        """qml
+        import QtQuick
+        import QtQuick3D
+        import QtQuick3D.Physics
+        Item {
+          View3D {
+            id: view
+            PhysicsWorld { objectName: "world"; scene: view.scene }
+            DynamicRigidBody {
+              id: ball; objectName: "ball"; x: 100; y: 200
+              property real reach: Math.hypot(x, y - 200, z)
+              collisionShapes: SphereShape {}
+            }
+            SphericalJoint {
+              bodyB: ball
+              positionA: Qt.vector3d(0, 200, 0)
+              positionB: Qt.vector3d(-100, 0, 0)
+              enableConeLimit: true
+              coneLimitY: 1.0
+              coneLimitZ: 0.1
+            }
+          }
+        }
+        """
+      When 1 second passes
+      Then the property "y" of "ball" is at least 188
+      And the property "reach" of "ball" is within 4 of 100
+
+    Scenario: A tight coneLimitY keeps a pushed ball from swinging
+      Given the QML:
+        """qml
+        import QtQuick
+        import QtQuick3D
+        import QtQuick3D.Physics
+        Item {
+          View3D {
+            id: view
+            PhysicsWorld { objectName: "world"; scene: view.scene; gravity: Qt.vector3d(0, 0, 0) }
+            DynamicRigidBody {
+              id: ball; objectName: "ball"; x: 100; y: 200
+              property real swing: Math.abs(z)
+              property real reach: Math.hypot(x, y - 200, z)
+              collisionShapes: SphereShape {}
+              function push(x, y, z) { setLinearVelocity(Qt.vector3d(x, y, z)) }
+            }
+            SphericalJoint {
+              bodyB: ball
+              positionA: Qt.vector3d(0, 200, 0)
+              positionB: Qt.vector3d(-100, 0, 0)
+              enableConeLimit: true
+              coneLimitY: 0.1
+              coneLimitZ: 1.0
+            }
+          }
+        }
+        """
+      When the method "push" of "ball" is called with 0, 0, 80
+      And 1 second passes
+      Then the property "swing" of "ball" is at most 12
+      And the property "reach" of "ball" is within 4 of 100
+
   Rule: A joint between two bodies moves them together
 
     Scenario: A FixedJoint carries one body along with the other

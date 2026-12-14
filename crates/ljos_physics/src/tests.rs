@@ -331,28 +331,32 @@ fn a_distance_joint_without_bounds_holds_nothing() {
 
 #[test]
 fn a_prismatic_joint_slides_along_its_x_axis_to_a_limit() {
-    let mut w = world(100.0);
-    let b = ball(&mut w, [0.0, 200.0, 0.0]);
     // A quarter turn about z points the frames' x axis up.
     let s = std::f32::consts::FRAC_1_SQRT_2;
     let up = |position| Pose {
         position,
         rotation: [s, 0.0, 0.0, s],
     };
-    w.add_joint(
-        None,
-        Some(b),
-        up([0.0, 200.0, 0.0]),
-        up([0.0; 3]),
-        Joint::Prismatic {
-            limits: [-50.0, 50.0],
-        },
-    );
-    w.command(b, Command::LinearVelocity([80.0, 0.0, 80.0]));
-    run(&mut w, 1.0);
-    let p = w.pose(b).unwrap().position;
-    assert!((p[1] - 150.0).abs() < 3.0, "slid to {p:?}");
-    assert!(p[0].abs() < 1.0 && p[2].abs() < 1.0, "left its axis: {p:?}");
+    // Limits given the wrong way round are the same limits.
+    for limits in [[-50.0, 50.0], [50.0, -50.0]] {
+        let mut w = world(100.0);
+        let b = ball(&mut w, [0.0, 200.0, 0.0]);
+        w.add_joint(
+            None,
+            Some(b),
+            up([0.0, 200.0, 0.0]),
+            up([0.0; 3]),
+            Joint::Prismatic { limits },
+        );
+        w.command(b, Command::LinearVelocity([80.0, 0.0, 80.0]));
+        run(&mut w, 1.0);
+        let p = w.pose(b).unwrap().position;
+        assert!((p[1] - 150.0).abs() < 3.0, "{limits:?}: slid to {p:?}");
+        assert!(
+            p[0].abs() < 1.0 && p[2].abs() < 1.0,
+            "{limits:?}: left its axis: {p:?}"
+        );
+    }
 }
 
 #[test]
@@ -380,24 +384,70 @@ fn a_revolute_joint_turns_about_its_x_axis_only() {
 
 #[test]
 fn a_revolute_joint_stops_at_its_limit() {
+    // Limits given the wrong way round are the same limits.
+    for limit in [[-0.1, 0.1], [0.1, -0.1]] {
+        let mut w = world(100.0);
+        let b = ball(&mut w, [0.0, 200.0, 100.0]);
+        w.add_joint(
+            None,
+            Some(b),
+            at(200.0),
+            Pose {
+                position: [0.0, 0.0, -100.0],
+                ..Pose::default()
+            },
+            Joint::Revolute { limit: Some(limit) },
+        );
+        run(&mut w, 1.0);
+        // Turned 0.1 rad at most: it sinks by 100·sin 0.1 at most.
+        let y = w.pose(b).unwrap().position[1];
+        assert!(y > 188.0, "{limit:?}: swung down to {y}");
+    }
+}
+
+/// Where a ball hung 100 out along the frames' x axis, from (0, 200, 0),
+/// within `cone`, is after a second, pushed along z by `push`: falling turns
+/// it about z, the push about y. One axis moves at a time, because the cone
+/// bounds each angle on its own and a turn about both measures neither as
+/// the ball's elevation or heading.
+fn coned(cone: [f32; 2], gravity: bool, push: f32) -> Vec3 {
     let mut w = world(100.0);
-    let b = ball(&mut w, [0.0, 200.0, 100.0]);
+    if !gravity {
+        w.set_gravity([0.0; 3]);
+    }
+    let b = ball(&mut w, [100.0, 200.0, 0.0]);
     w.add_joint(
         None,
         Some(b),
         at(200.0),
         Pose {
-            position: [0.0, 0.0, -100.0],
+            position: [-100.0, 0.0, 0.0],
             ..Pose::default()
         },
-        Joint::Revolute {
-            limit: Some([-0.1, 0.1]),
-        },
+        Joint::Spherical { cone: Some(cone) },
     );
+    w.command(b, Command::LinearVelocity([0.0, 0.0, push]));
     run(&mut w, 1.0);
-    // Turned 0.1 rad at most: it sinks by 100·sin 0.1 at most.
-    let y = w.pose(b).unwrap().position[1];
-    assert!(y > 188.0, "swung down to {y}");
+    let r = reach(&w, b, [0.0, 200.0, 0.0]);
+    assert!((r - 100.0).abs() < 2.0, "{cone:?}: reach {r}");
+    w.pose(b).unwrap().position
+}
+
+#[test]
+fn a_spherical_joint_s_cone_holds_each_axis_to_its_own_angle() {
+    // About z, falling: 100·sin 0.1 is as far as it sinks, and the wide
+    // cone of the other axis is no help to it.
+    for cone in [[1.0, 0.1], [-1.0, -0.1]] {
+        let p = coned(cone, true, 0.0);
+        assert!(p[1] > 188.0, "{cone:?}: sank to {p:?}");
+    }
+    let p = coned([0.1, 1.0], true, 0.0);
+    assert!(p[1] < 180.0, "a wide cone about z held it up: {p:?}");
+    // About y, pushed along z: 100·sin 0.1 is as far as it swings.
+    let p = coned([0.1, 1.0], false, 80.0);
+    assert!(p[2].abs() < 12.0, "swung along z to {p:?}");
+    let p = coned([1.0, 0.1], false, 80.0);
+    assert!(p[2].abs() > 15.0, "a wide cone about y held it: {p:?}");
 }
 
 #[test]
