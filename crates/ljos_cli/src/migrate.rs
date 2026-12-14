@@ -11,7 +11,7 @@
 //! | To | What |
 //! |---|---|
 //! | stdout | `renamed <module> to <name>.lts, and the imports that name it in <files>; files outside <directory> were not looked in` (or `would rename`) first, for each `.ts` module that uses Ljós's `match` or `is` (`ts-lts-syntax`), or `kept <module>: it would be renamed to <name>.lts, but <name>.lts is in the way`; then, for a project with an `.lts` module, `wrote tsconfig.json`, `extended tsconfig.json with ./.ljos/tsconfig.base.json` or `added "." and ".ljos/types" to the rootDirs of tsconfig.json` (or `would write`, `would extend`, `would add`) where its `tsconfig.json` does not let stock TypeScript read them (`tsconfig-lts`); then, with `--catalogue`, `wrote <xx.po>` (or `would write`); then `lowered <file> (N edits)` (or `would lower`) for each file the pass lowers, then `wrote <module>` (or `would write`) for each module beside it the lowered file imports, and `scripts of <file> stay JavaScript: typed, ljos check finds N` where its scripts break the checker's rules, then `renamed <file> to <Name>.ljos, and what names it in <files>; files outside <directory> were not looked in` (or `would rename`, or `kept <file>: it would be renamed to <Name>.ljos, but <Name>.ljos is in the way`) for it and for each `.qml` file already in Ljós's API (docs/DIALECT.md §4.23), after `lowered <file> (N edits)` where its import of a Qt module whose types a Ljós module has under their names was taken out, or `kept <file>:<line>:<column>: it imports `<module>` beside Ljós's API, …` where it imports one Ljós's API names otherwise, or `kept <file>:<line>:<column>: it names `<Q>.<Name>`, …` where it names a type under a Qt import's name that Ljós's API has not, or has otherwise, `kept <file>:<line>:<column>: <why>` for each it cannot lower whole (with `--all-reasons` followed by `  and <file>:<line>:<column>: <why>` for each other reason; a file that imports `QtTest` is kept as a test, which stays `.qml`), and after each rename `<file> is named in <files>, which are not rewritten: name <Name>.ljos there` where files below the directory that the rename does not rewrite name it, then `N files, M lowered, K kept` |
-//! | `--json <FILE>` | `{files, lowered, kept, report}`: for each file `{file, status: "lowered", edits}` or `{file, status: "kept", reasons: [{line, column, reason, cascade}]}`, `cascade` the file that keeps this one, or null |
+//! | `--json <FILE>` | `{files, lowered, kept, report}`: for each file `{file, status: "lowered", edits}` (with `--write`, once it is written), `{file, status: "failed", error}` where a write it needed failed, or `{file, status: "kept", reasons: [{line, column, reason, cascade}]}`, `cascade` the file that keeps this one, or null |
 //! | stderr | `<file>: <error>` for a file that could not be read or written, or a catalogue that could not be read (nothing is done then), or a module that would overwrite another file, or a description of the program's types that could not be read (one found beside the files is named with its directory) |
 //!
 //! A file's constant `ListModel`s are written as typed lists, with their
@@ -520,21 +520,20 @@ impl Migrate {
                             if in_the_way(&mut kept, &mut failed) {
                                 continue;
                             }
-                            lowered += 1;
-                            report.push(serde_json::json!({
-                                "file": file.display().to_string(),
-                                "status": "lowered",
-                                "edits": edits,
-                            }));
                             if !self.write {
                                 outln!("would lower {} ({edits} edits)", file.display());
                             } else if let Err(e) = replace(file, &done) {
                                 eprintln!("{}: {e}", file.display());
+                                report.push(failed_json(file, &e));
                                 failed = true;
                                 continue;
                             } else {
                                 outln!("lowered {} ({edits} edits)", file.display());
                             }
+                            // Counted once it is written: a file the write
+                            // failed on is not lowered, whatever the pass made.
+                            lowered += 1;
+                            report.push(lowered_json(file, edits));
                             rename(&mut failed);
                         }
                     }
@@ -573,13 +572,7 @@ impl Migrate {
                         .into_iter()
                         .filter(|(path, _)| !path.exists())
                         .collect();
-                    lowered += 1;
                     let edits = done.changes.len();
-                    report.push(serde_json::json!({
-                        "file": file.display().to_string(),
-                        "status": "lowered",
-                        "edits": edits,
-                    }));
                     // A file nothing compiled typed is not known to keep
                     // the checker's rules: it stays JavaScript.
                     let findings = typed.get(&key).copied();
@@ -597,22 +590,28 @@ impl Migrate {
                         // leaves the file as it was, never a file that
                         // imports a module that is not there.
                         let mut wrote = Vec::new();
+                        let mut refused = None;
                         for (path, text) in &modules {
                             if let Err(e) = std::fs::write(path, text) {
                                 eprintln!("{}: {e}", path.display());
-                                failed = true;
+                                refused = Some(e);
                                 break;
                             }
                             wrote.push(path);
                         }
-                        if wrote.len() < modules.len() {
+                        if let Some(e) = refused {
+                            report.push(failed_json(file, &e));
+                            failed = true;
                             continue;
                         }
                         if let Err(e) = std::fs::write(file, &migrated) {
                             eprintln!("{}: {e}", file.display());
+                            report.push(failed_json(file, &e));
                             failed = true;
                             continue;
                         }
+                        lowered += 1;
+                        report.push(lowered_json(file, edits));
                         outln!("lowered {} ({edits} edits)", file.display());
                         for path in wrote {
                             outln!("wrote {}", path.display());
@@ -620,6 +619,8 @@ impl Migrate {
                         javascript();
                         rename(&mut failed);
                     } else {
+                        lowered += 1;
+                        report.push(lowered_json(file, edits));
                         outln!("would lower {} ({edits} edits)", file.display());
                         for (path, _) in &modules {
                             outln!("would write {}", path.display());
@@ -707,6 +708,22 @@ impl Migrate {
 }
 
 /// A file kept for one reason, `why` at `at`, as the JSON report has it.
+fn lowered_json(file: &Path, edits: usize) -> serde_json::Value {
+    serde_json::json!({
+        "file": file.display().to_string(),
+        "status": "lowered",
+        "edits": edits,
+    })
+}
+
+fn failed_json(file: &Path, error: &dyn std::fmt::Display) -> serde_json::Value {
+    serde_json::json!({
+        "file": file.display().to_string(),
+        "status": "failed",
+        "error": error.to_string(),
+    })
+}
+
 fn kept_json(file: &Path, text: &str, at: usize, why: &str) -> serde_json::Value {
     let (line, column) = line_column(text, at);
     serde_json::json!({

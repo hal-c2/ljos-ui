@@ -50,7 +50,7 @@ pub(crate) fn not_code(source: &str) -> Vec<Range<usize>> {
                 out.push(i..end);
                 i = end;
             }
-            b'/' if starts_regex(last) => {
+            b'/' if starts_regex(last) || after_keyword(bytes, i) => {
                 let end = regex_end(bytes, i);
                 out.push(i..end);
                 last = Some(b'/');
@@ -161,6 +161,45 @@ fn starts_regex(last: Option<u8>) -> bool {
     }
 }
 
+/// Whether the code before the `/` at `at` ends with a keyword after which
+/// a value starts, as `return /"/`: read as a division, the regular
+/// expression's quote would open a string that hides the rest of its line.
+/// A member of that name (`a.return / 2`) is a value, and divides.
+fn after_keyword(bytes: &[u8], at: usize) -> bool {
+    let is_word = |c: u8| c.is_ascii_alphanumeric() || c == b'_' || c == b'$';
+    let end = bytes[..at]
+        .iter()
+        .rposition(|c| !c.is_ascii_whitespace())
+        .map_or(0, |e| e + 1);
+    let start = bytes[..end]
+        .iter()
+        .rposition(|&c| !is_word(c))
+        .map_or(0, |s| s + 1);
+    let word = &bytes[start..end];
+    let member = bytes[..start]
+        .iter()
+        .rposition(|c| !c.is_ascii_whitespace())
+        .is_some_and(|d| bytes[d] == b'.');
+    !member
+        && [
+            &b"return"[..],
+            b"typeof",
+            b"instanceof",
+            b"in",
+            b"of",
+            b"case",
+            b"delete",
+            b"void",
+            b"throw",
+            b"new",
+            b"yield",
+            b"await",
+            b"else",
+            b"do",
+        ]
+        .contains(&word)
+}
+
 /// Past the regular expression that opens at `from`, with its flags.
 fn regex_end(bytes: &[u8], from: usize) -> usize {
     let mut i = from + 1;
@@ -227,6 +266,14 @@ mod tests {
     #[test]
     fn a_division_after_a_closing_brace_is_code() {
         assert_eq!(found("let y = {a: 1} / Color", "Color").len(), 1);
+    }
+
+    #[test]
+    fn a_regular_expression_after_a_keyword_hides_nothing_after_it() {
+        let source = "function f() { return /\"/ } function g(Color) { }";
+        assert_eq!(found(source, "Color").len(), 1);
+        assert_eq!(found("x = typeof /a/; Color", "Color").len(), 1);
+        assert_eq!(found("n = a.return / Color", "Color").len(), 1);
     }
 
     #[test]
