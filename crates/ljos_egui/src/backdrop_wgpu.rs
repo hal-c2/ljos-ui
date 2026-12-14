@@ -185,6 +185,7 @@ pub fn draw_backdrops(
         cleared: false,
     }];
     let mut drawn = Vec::new();
+    let mut deepest = 0;
     let mut start = 0;
     for (i, primitive) in primitives.iter().enumerate().take(last + 1) {
         let backdrop = backdrop_of(primitive);
@@ -288,6 +289,7 @@ pub fn draw_backdrops(
                 // nothing: what was drawn stays as drawn.
             } else {
                 let depth = targets.len();
+                deepest = deepest.max(depth);
                 let layer = r.layer(device, size_px, depth).clone();
                 targets.push(Target {
                     canvas: layer,
@@ -303,6 +305,12 @@ pub fn draw_backdrops(
     // A group begun and never ended (B0 makes none) is left in its layer.
     if let Some(r) = renderer.callback_resources.get_mut::<BackdropResources>() {
         r.nodes.retain(|node, _| drawn.contains(node));
+        // Each layer is the window's size: those deeper than this frame's
+        // groups go, rather than wait for a frame with no group at all.
+        r.layers.truncate(deepest);
+        if deepest == 0 {
+            r.beneath = None;
+        }
     }
     drop(guard);
 
@@ -428,8 +436,7 @@ struct BlurPass {
 struct Blurred {
     op: Arc<BackdropOp>,
     /// Which canvas it was captured from: the screen's (0) or a blend
-    /// group's layer, which holds only the group's own drawing, so the same
-    /// `beneath` there is another picture.
+    /// group's layer.
     depth: usize,
     to_screen: Affine,
     ppp: f32,
@@ -439,7 +446,12 @@ struct Blurred {
 
 impl Blurred {
     fn same(&self, paint: &BackdropPaint, captured: Rect, depth: usize) -> bool {
-        (Arc::ptr_eq(&self.op, &paint.op) || *self.op == *paint.op)
+        // `beneath` stands only for what was drawn on the screen before the
+        // node. A group's layer holds the group's own drawing, which another
+        // group as deep holds differently under the same `beneath`, so a
+        // capture from a layer is never reused.
+        depth == 0
+            && (Arc::ptr_eq(&self.op, &paint.op) || *self.op == *paint.op)
             && self.depth == depth
             && self.to_screen == paint.to_screen
             && self.ppp == paint.ppp

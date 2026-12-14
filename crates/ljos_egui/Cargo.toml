@@ -33,6 +33,9 @@ quick3d = ["wgpu", "dep:ljos_3d"]
 
 [dev-dependencies]
 egui_kittest = { workspace = true, features = ["wgpu"] }
+# tests/it/common: egui-wgpu's fallible setup, so a test skips only where
+# the machine has no adapter (kittest's own panics on any error).
+pollster = "1.0.1"
 # tests/it/graft.rs reads the trees the way the platform adapters of this egui
 # do: the version accesskit_unix builds on, which is not the one kittest
 # wraps.
