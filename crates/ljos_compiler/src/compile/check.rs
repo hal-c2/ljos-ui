@@ -116,9 +116,10 @@ pub(super) fn document<'a, O: TypeOracle>(
     // lowered to is the compiler's, and a subject it repeats in each arm
     // is one place of the file.
     found.retain(|(code, _, span)| !(is_style(*code) && map.is_written(span.start)));
-    // A sum's `i18n-concat` starts where its first value does, which may
-    // have a finding of its own; each is said.
-    let at = |code: &Code, span: &Span| (map.start(span.start), *code == Code::I18nConcat);
+    // A sum's `i18n-concat` starts where its first value does, and a
+    // renamed member's write where the write does, which may have a
+    // finding of its own; each is said.
+    let at = |code: &Code, span: &Span| (map.start(span.start), said_apart(*code));
     found.sort_by_key(|(code, _, span)| at(code, span));
     found.dedup_by_key(|(code, _, span)| at(code, span));
     for (code, message, span) in found {
@@ -131,12 +132,19 @@ pub(super) fn document<'a, O: TypeOracle>(
                 .diagnostics
                 .retain(|d| !(d.code == Code::UnresolvedName && d.span.start == at));
         }
-        if code != Code::I18nConcat && compiler.diagnostics.iter().any(|d| d.span.start == at) {
+        if !said_apart(code) && compiler.diagnostics.iter().any(|d| d.span.start == at) {
             continue;
         }
         let span = compiler.span(span);
         compiler.diagnostics.push(diagnostic(code, message, span));
     }
+}
+
+/// A warning told beside whatever else is found where it starts: a sum's
+/// `i18n-concat` starts at its first value, a renamed member's write at the
+/// write, and either may be wrong in its own right too.
+fn said_apart(code: Code) -> bool {
+    matches!(code, Code::I18nConcat | Code::RenamedMember)
 }
 
 /// The rules about how a script is written rather than what it does.
@@ -213,8 +221,8 @@ fn checked_modules(
                 .map(|(_, code, message, span)| (*code, message.clone(), module.map.span(*span)))
                 .chain(module.said.iter().cloned())
                 .collect();
-            here.sort_by_key(|(_, _, span)| span.start);
-            here.dedup_by_key(|(_, _, span)| span.start);
+            here.sort_by_key(|(code, _, span)| (span.start, said_apart(*code)));
+            here.dedup_by_key(|(code, _, span)| (span.start, said_apart(*code)));
             let lines = super::Lines::new(module.original);
             let diagnostics = here
                 .into_iter()
@@ -429,6 +437,9 @@ pub(super) struct Checker<'c, 't, 'a, 'p, O: TypeOracle> {
     posted: HashMap<usize, Vec<(Ty, worker::Written<'a>)>>,
     /// The sums `+` reads as part of a sum around them.
     summed: Vec<Span>,
+    /// The locals a module's `import { t } from "@ljos/core"` binds: the
+    /// message macros the module has, as the runtime gives them only so.
+    core_macros: Vec<u32>,
     /// Above 0, the walk is in a `ListElement`, whose `qsTr` stays Qt's
     /// with its `ListModel` (docs/DIALECT.md §4.13).
     listed: u32,
@@ -479,6 +490,7 @@ impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
             component_workers: HashMap::new(),
             posted: HashMap::new(),
             summed: Vec::new(),
+            core_macros: Vec::new(),
             listed: 0,
             kept: HashMap::new(),
         }

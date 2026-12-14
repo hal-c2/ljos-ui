@@ -51,10 +51,16 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
         true
     }
 
-    /// Whether `name`, read at `at`, is `Ljos.Core`'s: no local, property
-    /// or id of the file has it.
+    /// Whether `name`, read at `at`, is `Ljos.Core`'s: a module's import
+    /// of it from `@ljos/core`, or, in a file, no local, property or id
+    /// has it.
     fn core_name(&self, name: &str, at: u32) -> bool {
-        self.local(name).is_none()
+        if let Some(local) = self.local(name) {
+            return self.core_macros.contains(&local.id);
+        }
+        // A module has no QML scope, and without the import its name is
+        // not the macro.
+        self.module.is_none()
             && match self.c.lookup(name, at) {
                 None => true,
                 Some(resolution) => matches!(resolution.target, Some(Target::Global(_)) | None),

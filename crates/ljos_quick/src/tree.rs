@@ -262,6 +262,17 @@ pub fn child_items(engine: &Engine, obj: ObjectId) -> Vec<ObjectId> {
     list(engine, obj, Item::CHILDREN.index)
 }
 
+/// Brings what makes `obj`'s children up to date before a layout asked
+/// for now measures them: a child (a `Repeater`) whose model changed in
+/// the handler that asks makes its new delegates first, which it would
+/// otherwise do only once that handler returns
+/// ([`Engine::run_due_effects`]).
+pub(crate) fn children_up_to_date(engine: &Engine, obj: ObjectId) {
+    for child in engine.untrack(|| child_items(engine, obj)) {
+        engine.run_due_effects(child);
+    }
+}
+
 /// The non-visual children (`TapHandler`, `Timer` …).
 pub fn resources(engine: &Engine, obj: ObjectId) -> Vec<ObjectId> {
     list(engine, obj, Item::RESOURCES.index)

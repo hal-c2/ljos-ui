@@ -83,6 +83,27 @@ Feature: Checking translated text
       1 files, 0 errors, 1 warnings
       """
 
+  Scenario: A module's own t joined to another value is two messages too
+    Given the file "Main.ljos" without its indentation:
+      """ljos
+      import Ljos.Ui
+      import "greet.ts" as Greet
+      Item {
+        property string hello: Greet.greet("Ada")
+      }
+      """
+    And the file "greet.ts" without its indentation:
+      """ts
+      import { t } from "@ljos/core"
+      export function greet(name: string): string { return t`Hello ` + name }
+      """
+    When the files are checked
+    Then the check reports:
+      """
+      greet.ts:2:54: warning: a translated text joined to another value is two messages: write one, t`Hello ${name}` [i18n-concat]
+      2 files, 0 errors, 1 warnings
+      """
+
   Scenario: Forms without other are an error
     Given the file "Role.ljos" without its indentation:
       """ljos

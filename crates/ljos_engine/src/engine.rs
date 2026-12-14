@@ -3113,6 +3113,23 @@ impl Engine {
 
     /// Where the property's current value came from.
     pub fn provenance(&self, obj: ObjectId, prop: PropIndex) -> Option<Provenance> {
+        self.provenance_by(obj, prop, |g, n| g.provenance(n))
+    }
+
+    /// Who gave the property the value an animation or the toolkit writes
+    /// over, if one does ([`ljos_reactive::Graph::given_provenance`]): a
+    /// value the author bound stays theirs while a `Behavior` animates it,
+    /// where [`Engine::provenance`] says [`Provenance::Animated`].
+    pub fn given_provenance(&self, obj: ObjectId, prop: PropIndex) -> Option<Provenance> {
+        self.provenance_by(obj, prop, |g, n| g.given_provenance(n))
+    }
+
+    fn provenance_by(
+        &self,
+        obj: ObjectId,
+        prop: PropIndex,
+        of: impl FnOnce(&Graph<Value>, NodeId) -> Option<Provenance>,
+    ) -> Option<Provenance> {
         let look = |obj: ObjectId, prop: PropIndex, alias: bool| {
             let store = self.inner.store.borrow();
             let h = store.objects.get(obj)?;
@@ -3132,7 +3149,7 @@ impl Engine {
             }
         };
         match node {
-            Some(n) => self.inner.graph.provenance(n),
+            Some(n) => of(&self.inner.graph, n),
             None if assigned => Some(Provenance::Assigned),
             None => Some(Provenance::Default),
         }
@@ -3185,9 +3202,35 @@ impl Engine {
     /// that means something else than the same value given on purpose
     /// (`Layout.leftMargin` follows `Layout.margins` until it is set).
     pub fn provenance_tracked(&self, obj: ObjectId, prop: PropIndex) -> Option<Provenance> {
+        self.provenance_tracked_by(
+            obj,
+            prop,
+            |g, n| g.provenance(n),
+            |g, n| g.provenance_tracked(n),
+        )
+    }
+
+    /// [`Engine::given_provenance`] as a tracked read, as
+    /// [`Engine::provenance_tracked`] is.
+    pub fn given_provenance_tracked(&self, obj: ObjectId, prop: PropIndex) -> Option<Provenance> {
+        self.provenance_tracked_by(
+            obj,
+            prop,
+            |g, n| g.given_provenance(n),
+            |g, n| g.given_provenance_tracked(n),
+        )
+    }
+
+    fn provenance_tracked_by(
+        &self,
+        obj: ObjectId,
+        prop: PropIndex,
+        untracked: impl FnOnce(&Graph<Value>, NodeId) -> Option<Provenance>,
+        tracked: impl FnOnce(&Graph<Value>, NodeId) -> Option<Provenance>,
+    ) -> Option<Provenance> {
         let (obj, prop) = self.redirect(obj, prop);
         if self.inner.tracking.get() == 0 {
-            return self.provenance(obj, prop);
+            return self.provenance_by(obj, prop, untracked);
         }
         // A node is what a reader can depend on.
         let n = self.ensure_node(obj, prop).ok()?;
@@ -3197,7 +3240,7 @@ impl Engine {
         if self.inner.graph.is_bound(n) {
             let _ = self.read(obj, prop);
         }
-        self.inner.graph.provenance_tracked(n)
+        tracked(&self.inner.graph, n)
     }
 
     /// Whether a binding is active on the property.
@@ -3450,6 +3493,20 @@ impl Engine {
     /// Rust subscriber. Dispose the returned node to stop it.
     pub fn effect(&self, f: impl FnMut(&Engine) + 'static) -> Result<NodeId, EngineError> {
         self.effect_scoped(self.inner.graph.root(), f)
+    }
+
+    /// Runs now the effects `obj` owns ([`Engine::effect_in`]) that a
+    /// change reached and that the flush has not run yet, as
+    /// [`Graph::run_due_in`] does. A handler runs before the flush reaches
+    /// the effects its own change queued: a caller about to measure what
+    /// those make (a `Repeater`'s delegates, a view's rows) brings them up
+    /// to date first, so it does not measure what the model had before.
+    ///
+    /// [`Graph::run_due_in`]: ljos_reactive::Graph::run_due_in
+    pub fn run_due_effects(&self, obj: ObjectId) {
+        if let Some(scope) = self.object_scope(obj) {
+            self.inner.graph.run_due_in(scope);
+        }
     }
 
     /// Stops an effect made by [`Engine::effect`]: it runs no more.

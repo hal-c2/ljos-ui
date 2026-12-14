@@ -153,16 +153,18 @@ Feature: An agent is told the warnings of a reload
         """
       And the file "greet.ts":
         """ts
+        import { t } from "@ljos/core"
         export function greet(name: string): string { return t`Hello ` + name }
         """
       When the author starts "ljos run Main.qml --headless --watch --mcp=inspect,mutate"
       And the agent calls the tool "app_status"
       Then the answer's "/reload/warnings" has 1 entry
       And the answer's "/reload/warnings/0/file" is "greet.ts"
-      And the answer's "/reload/warnings/0/line" is 1
+      And the answer's "/reload/warnings/0/line" is 2
       And the answer's "/reload/warnings/0/message" matches "^a translated text joined to another value"
       When the file "greet.ts" is changed to:
         """ts
+        import { t } from "@ljos/core"
         // Greets someone by name.
         export function greet(name: string): string { return t`Hi ` + name }
         """
@@ -170,7 +172,7 @@ Feature: An agent is told the warnings of a reload
       Then the answer's "/outcome" is "applied"
       And the answer's "/warnings" has 1 entry
       And the answer's "/warnings/0/file" is "greet.ts"
-      And the answer's "/warnings/0/line" is 2
+      And the answer's "/warnings/0/line" is 3
 
     Scenario: Without watching, no warnings are known
       When the author starts "ljos run Main.qml --headless --mcp=inspect"

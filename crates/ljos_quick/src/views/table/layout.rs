@@ -39,13 +39,29 @@ pub(crate) fn bump(e: &Engine, st: &TableState) {
     }
 }
 
-/// Lays the cells out now, and again when the effect next runs.
+/// Lays the cells out now, or in a batch when the batch ends.
 pub(crate) fn refresh(e: &Engine, view: ObjectId) {
     let Some(st) = state_of(e, view) else {
         return;
     };
-    e.untrack(|| pass(e, view, &st));
-    bump(e, &st);
+    let before = st.passes.get();
+    // A model given in the handler that asks is taken before the cells
+    // are laid out: they are its cells, not the old model's.
+    if let Some(n) = st.source.get() {
+        e.graph().run_if_due(n);
+    }
+    // Taking it asks the layout effect for a pass; if it did not, this
+    // asks. The effect lays the cells out and reads the delegates' sizes.
+    if st.passes.get() == before {
+        e.batch(|| bump(e, &st));
+    }
+    // Where the effect cannot run at once (behind the effect that is
+    // running) the cells are laid out here. In a batch it runs when the
+    // batch ends, before the caller that began it goes on: laying the
+    // cells out here too would do it twice.
+    if st.passes.get() == before && !e.graph().batching() {
+        e.untrack(|| pass(e, view, &st));
+    }
 }
 
 fn rd(e: &Engine, obj: ObjectId, p: PropIndex) -> f64 {
@@ -238,6 +254,7 @@ pub(crate) fn pass(e: &Engine, view: ObjectId, st: &TableState) {
     let Some(d) = st.delegates() else {
         return;
     };
+    st.passes.set(st.passes.get() + 1);
     let rows = st.cells.line_count();
     let cols = st.cells.columns();
     let n = |p: PropIndex| rd(e, view, p);

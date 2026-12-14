@@ -537,10 +537,13 @@ pub fn view_item_at(e: &Engine, view: ObjectId, index: usize) -> Option<ObjectId
     state_of(e, view)?.delegates()?.object_at(index)
 }
 
-/// How many times `view` laid its rows out. For tests and tools: an idle
-/// view never adds to it.
+/// How many times `view` laid its rows out, or a table view its cells.
+/// For tests and tools: an idle view never adds to it.
 pub fn view_layout_passes(e: &Engine, view: ObjectId) -> u64 {
-    state_of(e, view).map_or(0, |st| st.passes.get())
+    match state_of(e, view) {
+        Some(st) => st.passes.get(),
+        None => table::state_of(e, view).map_or(0, |st| st.passes.get()),
+    }
 }
 
 /// Rows that came or went since the last layout move no current row:
@@ -725,7 +728,7 @@ fn start(cx: &Cx, grid: bool) -> Result<(), EngineError> {
     let source = st.clone();
     let seen = ljos_engine::ModelSeen::default();
     let keyed = ljos_engine::KeyedSource::default();
-    e.effect_in(me, move |e| {
+    let taking = e.effect_in(me, move |e| {
         let model = e.get(me, ItemView::MODEL).unwrap_or_default();
         let delegate = e.get(me, ItemView::DELEGATE).ok().flatten();
         let key = e.get(me, ItemView::KEY).unwrap_or_default();
@@ -746,6 +749,7 @@ fn start(cx: &Cx, grid: bool) -> Result<(), EngineError> {
             pass::bump(e, &source);
         });
     })?;
+    st.source.set(Some(taking));
 
     let layout = st.clone();
     let mut asked = None;
