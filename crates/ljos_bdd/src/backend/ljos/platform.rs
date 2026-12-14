@@ -572,6 +572,23 @@ impl Platform for LjosBackend {
         Ok(Some(crate::backend::BackdropAsked { kind, look }))
     }
 
+    fn title_bar_buttons(&mut self, object: &str) -> Result<Vec<&'static str>> {
+        let live = self.live()?;
+        let win = live.find(object)?;
+        let spec = ljos_controls::WindowSystem::of(&live.engine)
+            .spec(&live.engine, win)
+            .ok_or_else(|| failed(format!("\"{object}\" is no window")))?;
+        let b = ljos_controls::TitleBarButtons::of(spec.flags);
+        Ok([
+            (b.minimize, "minimize"),
+            (b.maximize, "maximize"),
+            (b.close, "close"),
+        ]
+        .into_iter()
+        .filter_map(|(on, name)| on.then_some(name))
+        .collect())
+    }
+
     fn xhr_local_read(&mut self) -> Result<()> {
         self.apply_or_queue(HostSetting::XhrLocalRead)
     }

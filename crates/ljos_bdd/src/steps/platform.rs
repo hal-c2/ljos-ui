@@ -449,6 +449,25 @@ fn window_backdrop(
     })
 }
 
+#[then(regex = r#"^the window system is asked for the title bar buttons "([^"]*)" on "([^"]+)"$"#)]
+fn title_bar_buttons(w: &mut LjosWorld, expected: String, object: String) -> StepResult {
+    w.each(|b| {
+        let asked = b.platform()?.title_bar_buttons(&object)?;
+        let seen = if asked.is_empty() {
+            "none".to_owned()
+        } else {
+            asked.join(", ")
+        };
+        if seen == expected {
+            Ok(())
+        } else {
+            Err(BackendError::Failed(format!(
+                "the window system is asked for the title bar buttons \"{seen}\" on \"{object}\", not \"{expected}\""
+            )))
+        }
+    })
+}
+
 #[then(regex = r#"^the clipboard holds "([^"]*)"$"#)]
 fn clipboard_holds(w: &mut LjosWorld, text: String) -> StepResult {
     w.each(|b| {
