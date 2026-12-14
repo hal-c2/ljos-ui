@@ -204,6 +204,38 @@ pub const STAYS_ON_BOTTOM: u32 = 0x0400_0000;
 /// `Qt.SplashScreen` 15).
 pub const KIND_MASK: u32 = 0x0000_00ff;
 
+/// `Qt.CustomizeWindowHint`: the hints that follow it say what of the
+/// title bar shows, instead of the platform's defaults.
+pub const CUSTOMIZE: u32 = 0x0200_0000;
+/// `Qt.WindowMinimizeButtonHint`.
+pub const MINIMIZE_BUTTON: u32 = 0x0000_4000;
+/// `Qt.WindowMaximizeButtonHint`.
+pub const MAXIMIZE_BUTTON: u32 = 0x0000_8000;
+/// `Qt.WindowCloseButtonHint`.
+pub const CLOSE_BUTTON: u32 = 0x0800_0000;
+
+/// The buttons a window's title bar has, as its `Qt.WindowFlags` say.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct TitleBarButtons {
+    pub minimize: bool,
+    /// Zoom on a Mac.
+    pub maximize: bool,
+    pub close: bool,
+}
+
+impl TitleBarButtons {
+    /// Every button the platform gives, unless the flags customize the
+    /// title bar: then only those their button hints ask for (#1354).
+    pub fn of(flags: u32) -> Self {
+        let asked = |hint: u32| flags & CUSTOMIZE == 0 || flags & hint != 0;
+        Self {
+            minimize: asked(MINIMIZE_BUTTON),
+            maximize: asked(MAXIMIZE_BUTTON),
+            close: asked(CLOSE_BUTTON),
+        }
+    }
+}
+
 /// Qt's "no maximum": the largest size a window may be given.
 pub(super) const NO_MAXIMUM: i32 = 16_777_215;
 

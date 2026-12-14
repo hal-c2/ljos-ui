@@ -126,10 +126,11 @@ pub use tooltip::{ToolTip, ToolTipAttached};
 pub use tumbler::{Tumbler, TumblerAttached};
 pub use util::CATEGORY;
 pub use window::{
-    Application, ApplicationState, ApplicationWindow, BackdropSupport, CloseEvent, FRAMELESS,
-    KIND_MASK, Modality, ResizeEdges, STAYS_ON_BOTTOM, STAYS_ON_TOP, Screen, ScreenAttached,
-    ScreenInfo, ScreenSpec, Window, WindowBackdrop, WindowContainer, WindowRequest, WindowShow,
-    WindowSpec, WindowSystem, application_reopened, device_pixel_ratio, quit_on_last_window_closed,
+    Application, ApplicationState, ApplicationWindow, BackdropSupport, CLOSE_BUTTON, CUSTOMIZE,
+    CloseEvent, FRAMELESS, KIND_MASK, MAXIMIZE_BUTTON, MINIMIZE_BUTTON, Modality, ResizeEdges,
+    STAYS_ON_BOTTOM, STAYS_ON_TOP, Screen, ScreenAttached, ScreenInfo, ScreenSpec, TitleBarButtons,
+    Window, WindowBackdrop, WindowContainer, WindowRequest, WindowShow, WindowSpec, WindowSystem,
+    application_reopened, device_pixel_ratio, quit_on_last_window_closed,
     set_application_arguments, set_quit_on_last_window_closed,
 };
 pub use xdg_icons::{has_xdg_icon_theme, set_xdg_icon_theme, set_xdg_icon_theme_name};

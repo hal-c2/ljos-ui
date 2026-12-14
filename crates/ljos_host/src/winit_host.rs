@@ -17,6 +17,7 @@ use winit::event::{
 use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop, EventLoopProxy};
 use winit::keyboard::{Key as WinitKey, PhysicalKey};
 use winit::monitor::MonitorHandle;
+use winit::window::WindowButtons as Buttons;
 use winit::window::{Fullscreen, ResizeDirection, Theme, UserAttentionType, Window};
 
 use crate::event::{
@@ -25,8 +26,8 @@ use crate::event::{
 };
 use crate::schedule::{Schedule, Sleep};
 use crate::window::{
-    Backdrop, Capabilities, ClientArea, Icon, Screen, WindowAttributes, WindowChange, WindowId,
-    WindowLevel, WindowState,
+    Backdrop, Capabilities, ClientArea, Icon, Screen, WindowAttributes, WindowButtons,
+    WindowChange, WindowId, WindowLevel, WindowState,
 };
 use crate::{HostApp, HostControl, HostError, PlatformHost, Wake, Waker};
 
@@ -362,6 +363,7 @@ impl<U: 'static> HostControl for WinitControl<'_, U> {
             .with_title(a.title.clone())
             .with_visible(a.visible)
             .with_resizable(a.resizable)
+            .with_enabled_buttons(buttons(a.buttons))
             .with_transparent(a.transparent)
             .with_window_level(level(a.level))
             .with_active(a.active)
@@ -473,6 +475,7 @@ impl<U: 'static> HostControl for WinitControl<'_, U> {
                 platform::set_frame(w, frame.0, frame.1);
                 self.state.insets_stale.insert(id);
             }
+            WindowChange::Buttons(b) => w.set_enabled_buttons(buttons(b)),
             WindowChange::Resizable(on) => w.set_resizable(on),
             WindowChange::Level(l) => w.set_window_level(level(l)),
             WindowChange::Backdrop(b, look) => platform::set_backdrop(w, b, look),
@@ -1499,6 +1502,17 @@ fn insets_to_tell<K: Ord + std::hash::Hash + Clone>(
             (told.insert(id.clone(), now) != Some(now)).then_some((id, now))
         })
         .collect()
+}
+
+/// What winit leaves out where the window system lets it: on a Mac a
+/// button left out is disabled (zoom) or gone with its style (minimize,
+/// close); Windows greys or drops it; Wayland and X11 keep every button.
+fn buttons(b: WindowButtons) -> Buttons {
+    let mut out = Buttons::empty();
+    out.set(Buttons::MINIMIZE, b.minimize);
+    out.set(Buttons::MAXIMIZE, b.maximize);
+    out.set(Buttons::CLOSE, b.close);
+    out
 }
 
 /// A decorated window whose client area is expanded keeps its title bar

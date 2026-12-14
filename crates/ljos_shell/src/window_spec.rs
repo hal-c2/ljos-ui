@@ -6,11 +6,12 @@
 
 use ljos_a11y::ColorScheme;
 use ljos_controls::{
-    FRAMELESS, KIND_MASK, STAYS_ON_BOTTOM, STAYS_ON_TOP, WindowBackdrop, WindowShow, WindowSpec,
+    CUSTOMIZE, FRAMELESS, KIND_MASK, STAYS_ON_BOTTOM, STAYS_ON_TOP, TitleBarButtons,
+    WindowBackdrop, WindowShow, WindowSpec,
 };
 use ljos_host::{
-    Appearance, Backdrop, Capabilities, ClientArea, WindowAttributes, WindowChange, WindowKind,
-    WindowLevel, WindowState,
+    Appearance, Backdrop, Capabilities, ClientArea, WindowAttributes, WindowButtons, WindowChange,
+    WindowKind, WindowLevel, WindowState,
 };
 
 /// `Qt.WindowDoesNotAcceptFocus`.
@@ -21,18 +22,30 @@ const EXPANDED_CLIENT_AREA: u32 = 0x0040_0000;
 const NO_TITLE_BAR_BACKGROUND: u32 = 0x0080_0000;
 /// `Qt.WindowTitleHint`.
 const TITLE: u32 = 0x0000_1000;
-/// `Qt.CustomizeWindowHint`: the hints that follow it say what of the
-/// title bar shows, instead of the platform's defaults.
-const CUSTOMIZE: u32 = 0x0200_0000;
 
 /// What of the title bar the window's content covers.
 pub(crate) fn client_area(flags: u32) -> ClientArea {
     ClientArea {
         expanded: flags & EXPANDED_CLIENT_AREA != 0,
         title_bar_background: flags & NO_TITLE_BAR_BACKGROUND == 0,
-        // Customized with no title hint: the title goes and the buttons
-        // stay, which only the title bar's own hints can say (#1285).
+        // Customized with no title hint: the title goes, and the buttons
+        // their own hints ask for stay (#1285, #1354).
         title: flags & CUSTOMIZE == 0 || flags & TITLE != 0,
+    }
+}
+
+/// The title bar's buttons, which only a customized title bar leaves out
+/// (#1354).
+pub(crate) fn buttons(flags: u32) -> WindowButtons {
+    let TitleBarButtons {
+        minimize,
+        maximize,
+        close,
+    } = TitleBarButtons::of(flags);
+    WindowButtons {
+        minimize,
+        maximize,
+        close,
     }
 }
 
@@ -185,6 +198,7 @@ pub(crate) fn attributes(spec: &WindowSpec, caps: Capabilities) -> WindowAttribu
         state: state(spec.show),
         decorations: decorated(spec.flags),
         client_area: client_area(spec.flags),
+        buttons: buttons(spec.flags),
         resizable: resizable(spec),
         level: level(spec.flags),
         kind,
@@ -228,6 +242,9 @@ pub(crate) fn changes(old: &WindowSpec, new: &WindowSpec, caps: Capabilities) ->
     }
     if client_area(old.flags) != client_area(new.flags) {
         out.push(WindowChange::ClientArea(client_area(new.flags)));
+    }
+    if buttons(old.flags) != buttons(new.flags) {
+        out.push(WindowChange::Buttons(buttons(new.flags)));
     }
     if level(old.flags) != level(new.flags) {
         out.push(WindowChange::Level(level(new.flags)));
@@ -548,12 +565,14 @@ mod tests {
     }
 
     /// `Qt.CustomizeWindowHint` with no `Qt.WindowTitleHint` hides the
-    /// title alone; with it, or with no customizing at all, the title
-    /// shows (#1285).
+    /// title alone, the buttons asked for staying (`Qt.WindowMinMaxButtonsHint
+    /// | Qt.WindowCloseButtonHint`); with it, or with no customizing at all,
+    /// the title shows (#1285).
     #[test]
     fn a_customized_title_bar_without_its_title_hint_hides_the_title() {
         let mut s = spec();
-        s.flags = 1 | 0x0040_0000 | 0x0200_0000;
+        s.flags = 1 | 0x0040_0000 | 0x0200_0000 | 0x0000_c000 | 0x0800_0000;
+        assert_eq!(attributes(&s, desktop()).buttons, WindowButtons::default());
         let a = attributes(&s, desktop());
         assert!(a.decorations);
         assert!(a.client_area.expanded && !a.client_area.title);
@@ -571,6 +590,73 @@ mod tests {
                 title: true,
                 ..untitled
             })]
+        );
+    }
+
+    /// A Mac settings window asks for
+    /// `Qt.Window | Qt.CustomizeWindowHint | Qt.WindowTitleHint | Qt.WindowCloseButtonHint`
+    /// and has no minimize or zoom button (#1354).
+    #[test]
+    fn a_customized_title_bar_has_only_the_buttons_its_hints_ask_for() {
+        const MIN: u32 = 0x0000_4000;
+        const MAX: u32 = 0x0000_8000;
+        const CLOSE: u32 = 0x0800_0000;
+        let all = WindowButtons::default();
+        assert_eq!(attributes(&spec(), desktop()).buttons, all);
+        let mut s = spec();
+        s.flags = 1 | CLOSE | MIN;
+        assert_eq!(
+            attributes(&s, desktop()).buttons,
+            all,
+            "without customizing, the platform's buttons stay"
+        );
+        for (hints, minimize, maximize, close) in [
+            (CLOSE, false, false, true),
+            (MIN, true, false, false),
+            (MAX, false, true, false),
+            (MIN | MAX, true, true, false),
+            (MIN | MAX | CLOSE, true, true, true),
+            (0, false, false, false),
+        ] {
+            s.flags = 1 | CUSTOMIZE | TITLE | hints;
+            assert_eq!(
+                attributes(&s, desktop()).buttons,
+                WindowButtons {
+                    minimize,
+                    maximize,
+                    close
+                },
+                "hints {hints:#x}"
+            );
+        }
+    }
+
+    #[test]
+    fn buttons_that_change_are_told_and_others_are_not() {
+        let settings = WindowSpec {
+            flags: 1 | CUSTOMIZE | TITLE | 0x0800_0000,
+            ..spec()
+        };
+        let only_close = WindowButtons {
+            minimize: false,
+            maximize: false,
+            close: true,
+        };
+        assert_eq!(
+            changes(&spec(), &settings, desktop()),
+            vec![WindowChange::Buttons(only_close)]
+        );
+        assert_eq!(
+            changes(&settings, &spec(), desktop()),
+            vec![WindowChange::Buttons(WindowButtons::default())]
+        );
+        let on_top = WindowSpec {
+            flags: settings.flags | STAYS_ON_TOP,
+            ..settings.clone()
+        };
+        assert_eq!(
+            changes(&settings, &on_top, desktop()),
+            vec![WindowChange::Level(WindowLevel::AlwaysOnTop)]
         );
     }
 
