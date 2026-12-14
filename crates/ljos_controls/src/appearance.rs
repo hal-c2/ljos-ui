@@ -274,7 +274,10 @@ fn window(engine: &Engine) -> Option<ObjectId> {
     if let Some(c) = slot.0.get().filter(|c| engine.is_alive(*c)) {
         return Some(c);
     }
-    let c = engine.untrack(|| engine.singleton_by_name(MODULE, "Colors"));
+    // Tracked: a `Colors` that could not be made for want of room is
+    // tried again on a timer, which tells what read it here. Making it
+    // reads nothing for the reader (`singleton_by_name`).
+    let c = engine.singleton_by_name(MODULE, "Colors");
     slot.0.set(c);
     c
 }

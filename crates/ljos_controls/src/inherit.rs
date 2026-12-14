@@ -1733,7 +1733,9 @@ fn tell_look(engine: &Engine, item: ObjectId, again: bool) {
 fn palette_is_dark(engine: &Engine) -> bool {
     use ljos_design_qml::URI;
     if engine.uses_module(URI)
-        && let Some(colors) = engine.untrack(|| engine.singleton_by_name(URI, "Colors"))
+        // Tracked: a `Colors` that could not be made is tried again, and
+        // what read it here is told then.
+        && let Some(colors) = engine.singleton_by_name(URI, "Colors")
         && let Some(prop) = engine.find_property(colors, "dark")
     {
         return engine.read(colors, prop).to_boolean();
