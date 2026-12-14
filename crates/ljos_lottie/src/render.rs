@@ -488,13 +488,16 @@ struct Drawn {
 /// How many shapes `items` hold, those of nested groups included: the
 /// slots `collect` gives them, in the same order.
 fn shape_count(items: &[Shape], t: f64) -> usize {
-    units(items).map(|u| unit_count(&u, t)).sum()
+    units(items).fold(0, |n, u| n.saturating_add(unit_count(&u, t)))
 }
 
 /// How many slots `collect` gives one unit.
 fn unit_count(unit: &Unit, t: f64) -> usize {
     match unit {
-        Unit::Repeated(prefix, rp) => copies(rp, t) * shape_count(prefix, t),
+        Unit::Repeated(prefix, rp) => {
+            let (n, per) = repeat_plan(prefix, rp, t);
+            n * per
+        }
         Unit::Item(Shape::Group(inner)) => shape_count(inner, t),
         Unit::Item(Shape::Modifier(Modifier::Merge(_))) => 1,
         Unit::Item(s) if s.is_geometry() => 1,
@@ -524,6 +527,26 @@ fn units(items: &[Shape]) -> impl DoubleEndedIterator<Item = Unit<'_>> {
         _ => (None, items),
     };
     head.into_iter().chain(rest.iter().map(Unit::Item))
+}
+
+/// The most shapes one repeater's copies make. Repeaters repeat the
+/// copies of those before them, so each one's copies bounded alone would
+/// still multiply; past this, a repeater draws as many copies as fit.
+const MAX_REPEATED_SHAPES: usize = 1 << 14;
+
+/// How many copies of `prefix` a repeater draws and how many shapes each
+/// holds: none when it draws no copy or they hold no shape, before the
+/// shapes are counted or anything is built.
+fn repeat_plan(prefix: &[Shape], rp: &Repeater, t: f64) -> (usize, usize) {
+    let n = copies(rp, t);
+    if n == 0 {
+        return (0, 0);
+    }
+    let per = shape_count(prefix, t);
+    if per == 0 {
+        return (0, 0);
+    }
+    (n.min(MAX_REPEATED_SHAPES / per), per)
 }
 
 /// How many copies a repeater draws: a fraction of one more is a whole
@@ -604,7 +627,7 @@ fn collect_body(items: &[Shape], t: f64, m: Affine, pieces: &mut Vec<Piece>) {
     for unit in units(items) {
         let item = match unit {
             Unit::Repeated(prefix, rp) => {
-                for k in 0..copies(rp, t) {
+                for k in 0..repeat_plan(prefix, rp, t).0 {
                     collect_body(prefix, t, m * copy_matrix(rp, t, k), pieces);
                 }
                 continue;
@@ -715,7 +738,10 @@ fn paint_repeated(
     paths: &[Drawn],
     out: &mut Vec<Op>,
 ) {
-    let (n, per) = (copies(rp, t), shape_count(prefix, t));
+    let (n, per) = repeat_plan(prefix, rp, t);
+    if n == 0 {
+        return;
+    }
     // Above, each copy is drawn over the one before it; below, under it.
     let order: Vec<usize> = if rp.above {
         (0..n).collect()
@@ -1409,6 +1435,30 @@ mod tests {
                 Rect::new(18.0, 28.0, 22.0, 32.0),
             ],
         );
+    }
+
+    #[test]
+    fn stacked_repeaters_draw_no_more_copies_than_fit_a_frame() {
+        let rp = |copies: u32| {
+            format!(
+                r#"{{"ty":"rp","c":{{"a":0,"k":{copies}}},"o":{{"a":0,"k":0}},"m":1,
+                   "tr":{{"p":{{"a":0,"k":[0,0]}},"so":{{"a":0,"k":100}},"eo":{{"a":0,"k":100}}}}}}"#
+            )
+        };
+        let square =
+            r#"{"ty":"rc","p":{"a":0,"k":[10,10]},"s":{"a":0,"k":[4,4]},"r":{"a":0,"k":0}}"#;
+        let fill = r#"{"ty":"fl","c":{"a":0,"k":[1,1,1,1]},"o":{"a":0,"k":100}}"#;
+        let thousands = |k: usize| vec![rp(1000); k].join(",");
+        // A billion copies asked for: as many as fit are drawn.
+        let ops = boxes(&format!("{square},{fill},{}", thousands(3)));
+        assert!(
+            !ops.is_empty() && ops.len() <= MAX_REPEATED_SHAPES,
+            "{}",
+            ops.len()
+        );
+        // A repeater of no copies draws nothing, and the repeaters before
+        // it are never counted out.
+        assert!(boxes(&format!("{square},{fill},{},{}", thousands(7), rp(0))).is_empty());
     }
 
     /// A square 8 wide centred at 10, 10, filled and repeated by a
