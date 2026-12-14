@@ -523,7 +523,7 @@ const DEFAULT_FRAGMENT_ARTIFACT: &str = include_str!("../defaults/default.frag.l
 pub struct Program {
     pub vertex: Arc<Compiled>,
     pub fragment: Arc<Compiled>,
-    /// Both stages' members, each once.
+    /// Both stages' members, each once per block it is in.
     pub members: Vec<Member>,
     /// The buffer's size: to the end of its last block.
     pub size: u32,
@@ -545,26 +545,54 @@ pub struct Range {
 impl Program {
     /// Pairs two shaders. Qt gives both stages one buffer, so a member both
     /// declare must be at the same place in each; a WGSL file's blocks are
-    /// two parts of that buffer, by group.
+    /// ranges of that buffer, by group and binding.
+    ///
+    /// The two stages can come from different files, each of which placed
+    /// its blocks after the ones it declares, so the program places them
+    /// again: every block either stage reads, by group and binding, at the
+    /// larger of its two sizes, as [`Compiled`] lays out one file's.
     pub fn new(vertex: Arc<Compiled>, fragment: Arc<Compiled>) -> Result<Self, Error> {
-        let mut members: Vec<Member> = Vec::new();
-        let mut size = 0;
+        let mut sizes: Vec<((u32, u32), u32)> = Vec::new();
+        for b in vertex.blocks.iter().chain(&fragment.blocks) {
+            let at = (b.group, b.binding);
+            match sizes.iter_mut().find(|(k, _)| *k == at) {
+                Some((_, size)) => *size = (*size).max(b.size),
+                None => sizes.push((at, b.size)),
+            }
+        }
+        sizes.sort_by_key(|(at, _)| *at);
+        let mut size: u32 = 0;
+        let mut places: Vec<((u32, u32), u32)> = Vec::new();
+        for ((group, binding), block_size) in sizes {
+            let mut offset = size.next_multiple_of(BLOCK_ALIGNMENT);
+            if group > 0 {
+                offset = offset.max(OWN_BLOCK_OFFSET);
+            }
+            size = offset + block_size;
+            places.push(((group, binding), offset));
+        }
+        let vertex = placed(vertex, &places);
+        let fragment = placed(fragment, &places);
+
+        // A member is one per block: two blocks may share a struct, and so
+        // its members' names, each at its own place.
+        let mut members: Vec<((u32, u32), Member)> = Vec::new();
         for block in vertex.blocks.iter().chain(&fragment.blocks) {
-            size = size.max(block.offset + block.size);
+            let at = (block.group, block.binding);
             for m in &block.members {
-                match members.iter().find(|n| n.name == m.name) {
-                    Some(n) if n.offset != m.offset || n.ty != m.ty => {
+                match members.iter().find(|(k, n)| *k == at && n.name == m.name) {
+                    Some((_, n)) if n.offset != m.offset || n.ty != m.ty => {
                         return Err(Error::Mismatch(m.name.clone()));
                     }
                     Some(_) => {}
-                    None => members.push(m.clone()),
+                    None => members.push((at, m.clone())),
                 }
             }
         }
         Ok(Self {
             vertex,
             fragment,
-            members,
+            members: members.into_iter().map(|(_, m)| m).collect(),
             size,
         })
     }
@@ -629,6 +657,29 @@ impl Program {
         }
         names
     }
+}
+
+/// `compiled` with each block at its place in `places`, by group and
+/// binding; the same `Arc` when every block is there already.
+fn placed(compiled: Arc<Compiled>, places: &[((u32, u32), u32)]) -> Arc<Compiled> {
+    let place = |b: &Block| {
+        places
+            .iter()
+            .find(|(at, _)| *at == (b.group, b.binding))
+            .map_or(b.offset, |(_, offset)| *offset)
+    };
+    if compiled.blocks.iter().all(|b| place(b) == b.offset) {
+        return compiled;
+    }
+    let mut moved = (*compiled).clone();
+    for b in &mut moved.blocks {
+        let offset = place(b);
+        for m in &mut b.members {
+            m.offset = offset + (m.offset - b.offset);
+        }
+        b.offset = offset;
+    }
+    Arc::new(moved)
 }
 
 /// Writes `values` (floats or ints, as `ty` wants) into a std140 buffer at
