@@ -547,10 +547,10 @@ fn lower_parsed_once(
         // The compiler says what is wrong with the file as written.
         return (kept(Cause::Unparsed, 0), Vec::new());
     }
-    match unalias::unalias(source, &parsed.document, &parsed.comments) {
+    match unalias::unalias(source, &parsed.document, &parsed.comments, every) {
         None => lower_unaliased(source, parsed, stem, locals, named, &[], every),
         Some(Err(kept)) => (Outcome::Kept(kept), Vec::new()),
-        Some(Ok(unaliased)) => {
+        Some(Ok(mut unaliased)) => {
             let allocator = Allocator::default();
             let again = ljos_syntax::parse(&allocator, &unaliased.text);
             if !again.is_ok() {
@@ -567,6 +567,25 @@ fn lower_parsed_once(
             );
             for reason in &mut reasons {
                 reason.at = unaliased.at(reason.at);
+            }
+            // A name the file could not have written without its
+            // qualifier is left as written: what the pass then says of
+            // the same place is said of that name already.
+            if !unaliased.kept.is_empty() {
+                let said = |at: usize| unaliased.kept.iter().any(|k| k.at == at);
+                let mut every: Vec<Kept> = reasons.into_iter().filter(|r| !said(r.at)).collect();
+                if let Outcome::Kept(Kept { cause, at }) = outcome
+                    && !said(unaliased.at(at))
+                {
+                    every.push(Kept {
+                        cause,
+                        at: unaliased.at(at),
+                    });
+                }
+                every.append(&mut unaliased.kept);
+                ordered(&mut every);
+                let first = every.remove(0);
+                return (Outcome::Kept(first), every);
             }
             let outcome = match outcome {
                 Outcome::Unchanged => Outcome::Unchanged,
@@ -1138,7 +1157,9 @@ impl<'s> Pass<'s> {
             // What is lowered rests on the members settled: with every
             // reason noted, the file is kept and there is nothing to write.
             Err(kept) => {
-                self.read_on(Err(kept))?;
+                for kept in kept {
+                    self.read_on(Err(kept))?;
+                }
                 let waits = self.scope.core_waits();
                 self.read_on(waits)?;
                 return Ok(true);
@@ -1809,7 +1830,10 @@ impl<'s> Pass<'s> {
                     step!(self.script(scope, root, Node::Function(function)));
                 }
                 LjosMember::InlineComponent(component) => {
-                    let ty = step!(self.object_type(&component.object));
+                    // Asked for every reason, a base not known is read as
+                    // an unknown type's, and what is inside it read on.
+                    let ty = self.object_type(&component.object);
+                    let ty = step!(self.or_unknown(ty));
                     // Its own file, as far as names go.
                     let (delegate, root_owns) = (self.delegate.take(), self.root_owns);
                     let loose = std::mem::take(&mut self.loose);
@@ -2444,12 +2468,14 @@ impl<'s> Pass<'s> {
                 self.script(scope, root, Node::Statement(statement))
             }
             LjosBindingValue::Object(object) => {
-                let ty = self.object_type(object)?;
+                let ty = self.object_type(object);
+                let ty = self.or_unknown(ty)?;
                 self.object(object, ty, root, true)
             }
             LjosBindingValue::Objects(objects) => {
                 for object in objects {
-                    let ty = self.object_type(object)?;
+                    let ty = self.object_type(object);
+                    let ty = self.or_unknown(ty)?;
                     self.object(object, ty, root, true)?;
                 }
                 Ok(())

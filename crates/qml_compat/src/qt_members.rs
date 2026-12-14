@@ -618,15 +618,15 @@ impl Members {
     }
 
     /// The changes that lower every member of `Qt` of the file, or why the
-    /// file is kept: the first member, in the file's order, that has no
-    /// home or whose name is not free. `beside` says what beside the file
+    /// file is kept: each member, in the file's order, that has no home or
+    /// whose name is not free, the first of them first. `beside` says what beside the file
     /// may take a name ([`Scope::may_be_beside`](crate::scope::Scope::may_be_beside)).
     pub(crate) fn settle(
         mut self,
         source: &str,
         natives: Option<&dyn Natives>,
         beside: impl Fn(&str) -> Option<Hider>,
-    ) -> Result<Settled, Kept> {
+    ) -> Result<Settled, Vec<Kept>> {
         self.uses.sort_by_key(|u| u.at);
         let changed: Vec<Range<usize>> = self
             .uses
@@ -642,6 +642,7 @@ impl Members {
         let mut changes = Vec::new();
         let mut core = false;
         let mut qualified = false;
+        let mut kept = Vec::new();
         // A name of `Ljos.Core` the file hides is the module's through the
         // name the file imports it under, where nothing takes that name.
         let qualifier_free = hider(QUALIFIER).is_none();
@@ -677,14 +678,20 @@ impl Members {
                     })
                 }),
             };
+            // Every use that keeps the file is noted, so asked for every
+            // reason, the pass says each one and not only the first.
             if let Some(cause) = cause {
-                return Err(Kept { cause, at: u.at });
+                kept.push(Kept { cause, at: u.at });
+                continue;
             }
             if let Ok(lowered) = &u.lowered {
                 changes.extend(lowered.changes.iter().cloned());
                 core |=
                     !u.points && lowered.name.is_some() && ljos_enums::home(&u.member).is_none();
             }
+        }
+        if !kept.is_empty() {
+            return Err(kept);
         }
         Ok(Settled {
             changes,
