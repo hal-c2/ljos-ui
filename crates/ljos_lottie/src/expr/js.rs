@@ -63,7 +63,7 @@ impl Raw {
             return Raw::Other;
         };
         if is_path(map) {
-            return Raw::Path(bez_prop(o));
+            return Raw::Path(bez_prop(o, None));
         }
         let p = prop(o);
         let empty = match &p {
@@ -781,7 +781,7 @@ mod tests {
         let ks = &root["layers"][0]["shapes"][0]["ks"];
         assert_eq!(ks["a"], json!(1), "{ks}");
         assert!(ks.get("x").is_none());
-        let path = crate::model::bez_prop(ks);
+        let path = crate::model::bez_prop(ks, None);
         let at = path.at(5.0);
         assert!(at.closed);
         assert_eq!(at.vertices.len(), 3);

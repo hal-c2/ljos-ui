@@ -114,7 +114,7 @@ pub(crate) fn on_keys(prop_json: &Value, l: &Loop, frame_rate: f64) -> bool {
         return true;
     }
     let times: Vec<f64> = match prop_json.as_object() {
-        Some(o) if is_path(o) => match bez_prop(prop_json) {
+        Some(o) if is_path(o) => match bez_prop(prop_json, None) {
             Anim::Keyed(keys) => keys.iter().map(|k| k.t).collect(),
             Anim::Static(_) => Vec::new(),
         },
@@ -166,7 +166,7 @@ pub(crate) fn bake(
 ) -> Option<Value> {
     let o = prop_json.as_object()?;
     let keys = if is_path(o) {
-        let Anim::Keyed(keys) = bez_prop(prop_json) else {
+        let Anim::Keyed(keys) = bez_prop(prop_json, None) else {
             return None;
         };
         repeat(&keys, l, range, frame_rate)?
@@ -692,7 +692,7 @@ mod tests {
             {"t": 10, "s": shape(20.0)}
         ], "x": "loopOut('cycle')"});
         let out = bake(&p, &read("loopOut('cycle')"), (0.0, 30.0), 10.0).unwrap();
-        let path = bez_prop(&out);
+        let path = bez_prop(&out, None);
         close(path.at(15.0).vertices[0][0], 10.0);
     }
 
