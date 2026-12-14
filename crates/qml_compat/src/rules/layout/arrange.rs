@@ -88,7 +88,7 @@ use qt_types::Type;
 
 use crate::cause::{Differs, Layout};
 use crate::rules::{File, FileRoot, Rule};
-use crate::words::{Receiver, code_words, member_keys, read_off, receiver};
+use crate::words::{Receiver, bound_at, code_words, member_keys, read_off, receiver};
 use crate::{Kept, Ty, object_id};
 
 /// The rule of what the pass lowers to an arrangement.
@@ -2014,83 +2014,12 @@ impl<'s> Objects<'s> {
     }
 }
 
-fn is_word(c: char) -> bool {
-    c.is_alphanumeric() || c == '_' || c == '$'
-}
-
 /// Whether a script of `source` binds `name` itself: a parameter of a
 /// function or an arrow, a `let`, `const` or `var`, or a `catch`'s. Where
 /// it does, the name may not be the id it spells, so a read off it is not
 /// known to be the id's; the scope it binds in is not looked at.
 fn binds_lexically(source: &str, name: &str) -> bool {
-    code_words(source, name).any(|at| {
-        let before = source[..at].trim_end();
-        let after = source[at + name.len()..].trim_start();
-        if ["let", "const", "var"]
-            .iter()
-            .any(|word| ends_with_keyword(before, word))
-        {
-            return true;
-        }
-        // `name => …`.
-        if after.starts_with("=>") {
-            return true;
-        }
-        // In a parameter list: the `(` it is in opens one of a function,
-        // an arrow or a `catch`.
-        let Some(open) = open_paren(source, at) else {
-            return false;
-        };
-        let head = source[..open].trim_end();
-        // `function f(` as well as `function (`.
-        let named = head.trim_end_matches(is_word).trim_end();
-        ends_with_keyword(head, "function")
-            || ends_with_keyword(named, "function")
-            || ends_with_keyword(head, "catch")
-            || close_paren(source, open)
-                .is_some_and(|close| source[close + 1..].trim_start().starts_with("=>"))
-    })
-}
-
-/// Whether `text` ends with the word `word`, not with a longer word that
-/// ends in it.
-fn ends_with_keyword(text: &str, word: &str) -> bool {
-    text.strip_suffix(word)
-        .is_some_and(|rest| !rest.ends_with(is_word))
-}
-
-/// The `(` left open before `at`, looking back no further than a
-/// statement or a block.
-fn open_paren(source: &str, at: usize) -> Option<usize> {
-    let mut depth = 0usize;
-    for (i, b) in source[..at].bytes().enumerate().rev() {
-        match b {
-            b')' => depth += 1,
-            b'(' if depth == 0 => return Some(i),
-            b'(' => depth -= 1,
-            b';' | b'{' | b'}' => return None,
-            _ => {}
-        }
-    }
-    None
-}
-
-/// The `)` that closes the `(` at `open`.
-fn close_paren(source: &str, open: usize) -> Option<usize> {
-    let mut depth = 0usize;
-    for (i, b) in source[open..].bytes().enumerate() {
-        match b {
-            b'(' => depth += 1,
-            b')' => {
-                depth -= 1;
-                if depth == 0 {
-                    return Some(open + i);
-                }
-            }
-            _ => {}
-        }
-    }
-    None
+    code_words(source, name).any(|at| bound_at(source, at))
 }
 
 #[cfg(test)]

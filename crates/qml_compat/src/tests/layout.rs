@@ -1419,6 +1419,10 @@ fn a_positioner_s_own_layout_direction_keeps_the_file() {
          Rectangle { parent: row; property int d: parent.effectiveLayoutDirection }\n}",
         "Item {\n    Row { id: row; Text { text: \"a\" } }\n    \
          Rectangle { parent: [row][0]; property int d: parent.effectiveLayoutDirection }\n}",
+        // A parameter by an id's name may hold the row, a brace in a
+        // string of the parameters before it or not.
+        "Item {\n    Row { id: row; Text { text: \"a\" } }\n    Item { id: other }\n    \
+         function f(a = \"{\", other) { return other.effectiveLayoutDirection }\n}",
     ] {
         let reason = kept_for(&format!("import QtQuick\n{body}\n"));
         assert!(
