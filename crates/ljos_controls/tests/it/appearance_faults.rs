@@ -137,7 +137,7 @@ fn load_with_the_heap_full(e: &Engine) -> ObjectId {
         assert!(!c.has_errors(), "{:?}", c.diagnostics);
         files.insert(name, c.file);
     }
-    project.add("Ljos/Design/Colors", &own_colors());
+    project.add("Ljos/Design/Colors", own_colors());
     let c = compile_file(&project, "Ljos/Design/Colors").unwrap_or_else(|d| panic!("{d:?}"));
     assert!(!c.has_errors(), "{:?}", c.diagnostics);
     let mut over = ljos_engine::MapSource::new();
