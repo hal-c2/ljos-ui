@@ -92,10 +92,12 @@ use oxc_diagnostics::OxcDiagnostic;
 use oxc_parser::Parser;
 
 pub mod docs;
+mod globals;
 mod imports;
 mod literals;
 mod sugar;
 
+pub use globals::JS_GLOBALS;
 pub use literals::multiline_literals;
 pub use sugar::{Desugared, Lowered, SpanMap, desugar, parse_lowered};
 
