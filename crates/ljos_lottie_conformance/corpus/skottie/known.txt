@@ -24,7 +24,6 @@ skottie-bulge.json effects: layer effects are not applied, also uses modifiers (
 skottie-cctoner.json effects: layer effects are not applied (99 differing pixels together at frame 1 (score 0.995))
 skottie-dropshadow-ramp.json effects: the reference (ThorVG) reads Gradient Ramp as an unknown effect and drops the layer's drop shadow; Ljós draws the shadow over the unramped layer (score 0.518 at frame 74)
 skottie-huesaturation-effect.json effects: layer effects are not applied (19 differing pixels together at frame 1 (score 0.999))
-skottie-prolevels-effect.json effects: layer effects are not applied (score 0.345 at frame 300)
 skottie-sharpen.json effects: layer effects are not applied (score 0.735 at frame 1)
 skottie-shift-channels-fullon-alpha.json effects: Shift Channels is not applied; the text is placed right (score 0.937 at frame 1)
 skottie-slots.json effects: Gradient Ramp is not applied, also uses image, slots (score 0.754 at frame 1049)
@@ -35,7 +34,6 @@ skottie-sphere-lighting.json effects: layer effects are not applied, also uses m
 skottie-sphere-transparecy.json effects: CC Sphere is not applied (and Bangers is not bundled) (score 0.495 at frame 1)
 skottie-text-animator-7.json effects: the ADBE Fill effect over the text is not drawn as lottie-web draws it; the letters are placed right (score 0.745 at frame 1)
 skottie-threshold-effect.json effects: layer effects are not applied (4 differing pixels together at frame 1 (score 1.000))
-skottie-tritone-effect.json effects: layer effects are not applied (score 0.083 at frame 300)
 
 # fonts
 skottie-inline-fonts.json fonts: Arial is not bundled; Ljós's stand-in face has other advances, so letters drift a few pixels (score 0.744 at frame 149)
@@ -128,6 +126,14 @@ skottie-phonehub-svgo-generic-error.json schema: /layers/0/shapes/0/it/9/it/1/sk
 skottie-phonehub-svgo-no-frills-connecting.json schema: /layers/0/shapes/0/it/9/it/2/sk: 'a' is a required property
 skottie-phonehub-svgo-no-frills-generic-error.json schema: /layers/0/shapes/0/it/9/it/2/sk: 'a' is a required property
 skottie-phonehub-svgo-no-masks-connecting.json schema: /layers/0/shapes/0/it/9/it/2/sk: 'a' is a required property
+
+# suite
+skottie-huesaturation-animated.json suite: lottie-web 5.13.0 does not draw Hue/Saturation (a type 5 effect it knows by match name only) and shows the layer as if it had none; Ljós draws it as Skottie does (features/lottie/lottie-effects.feature). A Skottie picture would hold it (score 0.694 at frame 149)
+skottie-invert-effect-yiq.json suite: lottie-web 5.13.0 does not draw Invert (a type 5 effect it knows by match name only) and shows the layer as if it had none; Ljós draws it as Skottie does (features/lottie/lottie-effects.feature). A Skottie picture would hold it (score 0.230 at frame 1)
+skottie-invert-effect.json suite: lottie-web 5.13.0 does not draw Invert (a type 5 effect it knows by match name only) and shows the layer as if it had none; Ljós draws it as Skottie does (features/lottie/lottie-effects.feature). A Skottie picture would hold it (score 0.260 at frame 1)
+skottie-levels-effect.json suite: lottie-web 5.13.0 does not draw Levels (ADBE Easy Levels2) (a type 5 effect it knows by match name only) and shows the layer as if it had none; Ljós draws it as Skottie does (features/lottie/lottie-effects.feature). A Skottie picture would hold it; the Gradient Ramp beside it neither lottie-web nor Ljós draws (score 0.075 at frame 1)
+skottie-threshold-compositing.json suite: lottie-web 5.13.0 does not draw Threshold (a type 5 effect it knows by match name only) and shows the layer as if it had none; Ljós draws it as Skottie does (features/lottie/lottie-effects.feature). A Skottie picture would hold it (score 0.036 at frame 600)
+skottie-transform-effect.json suite: lottie-web 5.13.0 does not draw Transform (ADBE Geometry2) (a type 5 effect it knows by match name only) and shows the layer as if it had none; Ljós draws it as Skottie does (features/lottie/lottie-effects.feature). A Skottie picture would hold it (score 0.161 at frame 149)
 
 # text
 skottie-text-animatedglyphs-01.json text: laid out as lottie-web lays it out; Chrome's hinted glyphs differ from Ljós's filled outlines at the edges (score 0.995 at frame 89)
