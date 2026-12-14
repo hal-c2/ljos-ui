@@ -437,6 +437,9 @@ pub(super) struct Checker<'c, 't, 'a, 'p, O: TypeOracle> {
     posted: HashMap<usize, Vec<(Ty, worker::Written<'a>)>>,
     /// The sums `+` reads as part of a sum around them.
     summed: Vec<Span>,
+    /// The locals a module's `import { t } from "@ljos/core"` binds: the
+    /// message macros the module has, as the runtime gives them only so.
+    core_macros: Vec<u32>,
     /// Above 0, the walk is in a `ListElement`, whose `qsTr` stays Qt's
     /// with its `ListModel` (docs/DIALECT.md §4.13).
     listed: u32,
@@ -487,6 +490,7 @@ impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
             component_workers: HashMap::new(),
             posted: HashMap::new(),
             summed: Vec::new(),
+            core_macros: Vec::new(),
             listed: 0,
             kept: HashMap::new(),
         }
