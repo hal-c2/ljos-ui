@@ -15,13 +15,13 @@ use crate::custom::{
 };
 use crate::geometry::CustomGeometry;
 use crate::instancing::MAX_JOINTS;
-use crate::math::{Quat, Vec3};
+use crate::math::{Mat4, Quat, Vec3};
 use crate::mesh_file::MeshFile;
 use crate::scene::{
-    AlphaMode, Background, BlendMode, Camera, Cascades, Color, CullMode, DefaultMaps,
+    AlphaMode, Background, BlendMode, Camera, Cascades, Color, CullMode, DebugView, DefaultMaps,
     DefaultMaterial, Environment, Fade, Fog, Fresnel, Light, LightProbe, Lighting, Material,
-    MeshSource, Model, Node, NodeId, NodeKind, Primitive, PrincipledMaps, PrincipledMaterial,
-    ReflectionProbe, Scene, Shadow, Surface, Tonemap, Transform,
+    MaterialOverride, MeshSource, Model, Node, NodeId, NodeKind, Primitive, PrincipledMaps,
+    PrincipledMaterial, ReflectionProbe, Scene, Shadow, Surface, Tonemap, Transform,
 };
 use crate::texture::{Channel, Filter, Sampling, Texture, Tiling, UvTransform};
 
@@ -100,6 +100,25 @@ pub fn camera<S: SceneSource>(s: &S, obj: S::Object) -> Option<Camera> {
             d::camera::FRUSTUM_CULLING_ENABLED,
         )
     };
+    // Before PerspectiveCamera, which a FrustumCamera also is.
+    if s.is(obj, T::FrustumCamera) {
+        use d::frustum_camera as f;
+        return Some(Camera::Frustum {
+            left: num(s, obj, P::Left, f::LEFT),
+            right: num(s, obj, P::Right, f::RIGHT),
+            top: num(s, obj, P::Top, f::TOP),
+            bottom: num(s, obj, P::Bottom, f::BOTTOM),
+            clip_near: num(s, obj, P::ClipNear, d::perspective_camera::CLIP_NEAR),
+            clip_far: num(s, obj, P::ClipFar, d::perspective_camera::CLIP_FAR),
+            frustum_culling: frustum_culling(),
+        });
+    }
+    if s.is(obj, T::CustomCamera) {
+        return Some(Camera::Custom {
+            projection: s.matrix(obj, P::Projection).unwrap_or(Mat4::IDENTITY),
+            frustum_culling: frustum_culling(),
+        });
+    }
     if s.is(obj, T::PerspectiveCamera) {
         return Some(Camera::Perspective {
             fov_degrees: num(s, obj, P::FieldOfView, d::perspective_camera::FIELD_OF_VIEW),
@@ -743,6 +762,22 @@ pub(super) fn environment<S: SceneSource>(s: &S, view: S::Object, env: S::Object
     })
     .filter(|ao| ao_on && ao.shows());
     let fog = s.object(env, P::Fog).and_then(|f| fog(s, f));
+    let debug = s
+        .object(env, P::DebugSettings)
+        .filter(|o| s.is(*o, T::DebugSettings))
+        .map(|o| {
+            use d::debug_settings as ds;
+            DebugView {
+                wireframe: on(s, o, P::WireframeEnabled, ds::WIREFRAME_ENABLED),
+                material_override: MaterialOverride::from_number(int(
+                    s,
+                    o,
+                    P::MaterialOverride,
+                    ds::MATERIAL_OVERRIDE,
+                )),
+            }
+        })
+        .unwrap_or_default();
     let mut environment = Environment {
         fog,
         specular_aa: on(s, env, P::SpecularAAEnabled, se::SPECULAR_AA_ENABLED),
@@ -757,6 +792,7 @@ pub(super) fn environment<S: SceneSource>(s: &S, view: S::Object, env: S::Object
         tonemap,
         effects,
         ambient_occlusion,
+        debug,
         ..Environment::default()
     };
     if s.is(env, T::ExtendedSceneEnvironment) {

@@ -210,6 +210,23 @@ impl Mat4 {
         ])
     }
 
+    /// A right-handed perspective whose view's edges cross the near plane
+    /// at `left`, `right`, `bottom` and `top`, depth 0 at `near` and 1 at
+    /// `far`. Edges that meet give a projection that draws nothing.
+    pub fn frustum(left: f32, right: f32, bottom: f32, top: f32, near: f32, far: f32) -> Mat4 {
+        let (w, h, d) = (right - left, top - bottom, near - far);
+        if w.abs() < f32::EPSILON || h.abs() < f32::EPSILON || d.abs() < f32::EPSILON {
+            return Mat4([[0.0; 4]; 4]);
+        }
+        let r = far / d;
+        Mat4([
+            [2.0 * near / w, 0.0, 0.0, 0.0],
+            [0.0, 2.0 * near / h, 0.0, 0.0],
+            [(right + left) / w, (top + bottom) / h, r, -1.0],
+            [0.0, 0.0, r * near, 0.0],
+        ])
+    }
+
     /// A right-handed orthographic projection with depth 0 at `near` and 1
     /// at `far`, `width` by `height` scene units across.
     pub fn orthographic(width: f32, height: f32, near: f32, far: f32) -> Mat4 {

@@ -38,6 +38,7 @@ use crate::scene::{
 use crate::screen::ScreenTexture;
 use crate::shadow::{self, Layer as ShadowLayer, Plan};
 use crate::uniform_slots::UniformSlots;
+use crate::wire::{self, Wire};
 
 /// What the picture is kept in: sRGB values written by the shader, so the
 /// same bytes blend in a 2D pass that works in gamma space.
@@ -99,6 +100,8 @@ struct FrameUniform {
     /// The transmission's curve, 1 when on, and 1 where highlights are
     /// widened against aliasing.
     fog_transmit: [f32; 4],
+    /// The DebugSettings term drawn in place of the light, 0 for none.
+    debug: [f32; 4],
 }
 
 #[repr(C)]
@@ -191,6 +194,10 @@ struct GpuMesh {
     indices: wgpu::Buffer,
     count: u32,
     topology: Topology,
+    /// Its triangles' edges as a line list, and how many indices: made
+    /// the first time a wireframe is drawn where the device cannot
+    /// outline triangles ([`Wire::Edges`]).
+    edges: Option<(wgpu::Buffer, u32)>,
 }
 
 /// A custom geometry as last uploaded. `None` for one that cannot be
@@ -220,6 +227,8 @@ struct PipelineKey {
     /// Drawn upside down, where a face turned to the camera winds the
     /// other way: see [`Target::draw_bottom_up`].
     upside_down: bool,
+    /// `DebugSettings.wireframeEnabled`: its triangles drawn as edges.
+    wire: Wire,
 }
 
 /// The pipelines and meshes of one device. One per device, shared by every
@@ -1123,22 +1132,6 @@ fn fog_uniforms(frame: &mut FrameUniform, environment: &Environment, clip_far: f
     }
 }
 
-/// The camera's near and far clip planes.
-fn clip_planes(camera: &Camera) -> (f32, f32) {
-    match *camera {
-        Camera::Perspective {
-            clip_near,
-            clip_far,
-            ..
-        }
-        | Camera::Orthographic {
-            clip_near,
-            clip_far,
-            ..
-        } => (clip_near, clip_far),
-    }
-}
-
 fn pick_samples(counts: &[u32], wanted: u32) -> u32 {
     if wanted <= 1 {
         return 1;
@@ -1871,20 +1864,16 @@ impl Renderer {
                             key.extra.then(gpu_extra::extra_layout),
                         ],
                     },
-                    primitive: wgpu::PrimitiveState {
-                        topology: key.topology.wgpu(),
-                        front_face: if key.upside_down {
+                    primitive: wire::primitive(
+                        key.topology,
+                        key.wire,
+                        key.cull,
+                        if key.upside_down {
                             wgpu::FrontFace::Cw
                         } else {
                             wgpu::FrontFace::Ccw
                         },
-                        cull_mode: match key.cull {
-                            CullMode::Back => Some(wgpu::Face::Back),
-                            CullMode::Front => Some(wgpu::Face::Front),
-                            CullMode::None => None,
-                        },
-                        ..Default::default()
-                    },
+                    ),
                     depth_stencil: Some(wgpu::DepthStencilState {
                         format: DEPTH_FORMAT,
                         depth_write_enabled: Some(key.depth_write && key.depth_test),
@@ -2068,6 +2057,41 @@ impl Renderer {
                 },
             )
         });
+    }
+
+    /// Makes `key`'s edges for a wireframe drawn as lines, once: from the
+    /// primitive made again, or the geometry decoded again, as the
+    /// triangles uploaded are not kept on this side.
+    fn edges(&mut self, device: &wgpu::Device, key: MeshKey) {
+        let (mesh, indices) = match key {
+            MeshKey::Primitive(p) => match self.meshes.get_mut(&p) {
+                Some(m) if m.edges.is_none() => (m, Mesh::primitive(p).indices),
+                _ => return,
+            },
+            MeshKey::Custom(id) => {
+                let Some(c) = self.custom.get_mut(&id) else {
+                    return;
+                };
+                let source = c.source.upgrade();
+                let Some(m) = c.mesh.as_mut().filter(|m| m.edges.is_none()) else {
+                    return;
+                };
+                let Some(decoded) = source.and_then(|g| g.to_mesh().ok()) else {
+                    return;
+                };
+                (m, decoded.indices)
+            }
+        };
+        let edges = wire::edge_indices(&indices);
+        let buffer = crate::counted::create_buffer_init(
+            device,
+            &wgpu::util::BufferInitDescriptor {
+                label: Some("ljos_3d edges"),
+                contents: bytemuck::cast_slice(&edges),
+                usage: wgpu::BufferUsages::INDEX,
+            },
+        );
+        mesh.edges = Some((buffer, edges.len() as u32));
     }
 
     fn mesh(&mut self, device: &wgpu::Device, p: Primitive) -> &GpuMesh {
@@ -2255,6 +2279,7 @@ fn upload(device: &wgpu::Device, mesh: &Mesh) -> GpuMesh {
         ),
         count: mesh.indices.len() as u32,
         topology: mesh.topology,
+        edges: None,
     }
 }
 
@@ -2586,8 +2611,9 @@ impl Renderer {
             (None, None) => None,
         };
         environment_uniforms(&mut frame, environment, around, bound, levels);
-        let clip_far = camera.map_or(1.0, |(c, _)| clip_planes(&c).1);
+        let clip_far = camera.map_or(1.0, |(c, _)| c.clip_planes().1);
         fog_uniforms(&mut frame, environment, clip_far);
+        frame.debug[0] = environment.debug.material_override as u32 as f32;
         if processed && (!captured || environment.behind) {
             // Tone mapping is the last pass's.
             frame.tone[0] = 5.0;
@@ -2595,7 +2621,7 @@ impl Renderer {
         if let Some((camera, world)) = camera {
             let p = world.translation();
             let d = world.forward();
-            let ortho = matches!(camera, Camera::Orthographic { .. });
+            let ortho = camera.is_orthographic();
             frame.camera = [p.x, p.y, p.z, f32::from(u8::from(ortho))];
             frame.camera_dir = [d.x, d.y, d.z, 0.0];
         }
@@ -2881,6 +2907,7 @@ impl Renderer {
                 if environment.behind && (blends || reads) {
                     continue;
                 }
+                let wire = Wire::of(environment.debug.wireframe, self.topology_of(key), device);
                 let custom = match &model.material {
                     Material::Custom(m) => Some(Custom {
                         material: customs.len() as u32,
@@ -2900,6 +2927,7 @@ impl Renderer {
                             }),
                             topology: self.topology_of(key),
                             extra,
+                            wire,
                         },
                     }),
                     _ => None,
@@ -2925,6 +2953,7 @@ impl Renderer {
                         blend: model.material.blend_mode(),
                         depth_test: environment.depth_test,
                         upside_down,
+                        wire,
                     },
                     uniform: at,
                     slot,
@@ -3043,7 +3072,7 @@ impl Renderer {
             next[slot as usize] = uniform;
         }
         write_slots(queue, target, self.model_stride);
-        let (near, far) = camera.map_or((0.0, 1.0), |(c, _)| clip_planes(&c));
+        let (near, far) = camera.map_or((0.0, 1.0), |(c, _)| c.clip_planes());
         let inverse_projection = proj.inverse().unwrap_or(Mat4::IDENTITY);
         // Materials read it while they draw, so it is drawn before the scene;
         // the post passes' own is drawn after, and only when they ask.
@@ -3117,6 +3146,9 @@ impl Renderer {
                     slot += 1;
                 }
                 None => self.pipeline(device, draw.key),
+            }
+            if draw.key.wire == Wire::Edges {
+                self.edges(device, draw.mesh);
             }
         }
         target.custom_slots.truncate(slot);
@@ -3329,7 +3361,13 @@ impl Renderer {
                     bind_mesh(&mut pass, mesh, &target.instances.buffer, draw.copies);
                     bound_mesh = Some((draw.mesh, draw.copies.first));
                 }
-                pass.draw_indexed(0..mesh.count, 0, 0..draw.copies.count);
+                match (draw.key.wire, &mesh.edges) {
+                    (Wire::Edges, Some((edges, count))) => {
+                        pass.set_index_buffer(edges.slice(..), wgpu::IndexFormat::Uint32);
+                        pass.draw_indexed(0..*count, 0, 0..draw.copies.count);
+                    }
+                    _ => pass.draw_indexed(0..mesh.count, 0, 0..draw.copies.count),
+                }
             }
         }
         if processed && !environment.behind {

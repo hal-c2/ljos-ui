@@ -68,10 +68,12 @@ impl Offscreen {
                 .await?;
             // Asked for where the adapter has it, so multisampling can use
             // the sample counts this adapter has beyond WebGPU's 1 and 4;
-            // and the timestamps a target's GPU time is read from.
+            // the timestamps a target's GPU time is read from; and the outlines a
+            // wireframe is drawn with.
             let required_features = (adapter.features()
                 & wgpu::Features::TEXTURE_ADAPTER_SPECIFIC_FORMAT_FEATURES)
-                | crate::timing_features(&adapter);
+                | crate::timing_features(&adapter)
+                | crate::wireframe_features(&adapter);
             let (device, queue) = adapter
                 .request_device(&wgpu::DeviceDescriptor {
                     label: Some("ljos_3d offscreen"),

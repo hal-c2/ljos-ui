@@ -163,6 +163,24 @@ pub mod enums {
         pub const CUSTOM: i32 = 5;
     }
 
+    /// `DebugSettings.materialOverride`: what a lit surface shows in place
+    /// of its shaded colour.
+    pub mod material_override {
+        pub const NONE: i32 = 0;
+        pub const BASE_COLOR: i32 = 1;
+        pub const ROUGHNESS: i32 = 2;
+        pub const METALNESS: i32 = 3;
+        pub const DIFFUSE: i32 = 4;
+        pub const SPECULAR: i32 = 5;
+        pub const SHADOW_OCCLUSION: i32 = 6;
+        pub const EMISSION: i32 = 7;
+        pub const AMBIENT_OCCLUSION: i32 = 8;
+        pub const NORMALS: i32 = 9;
+        pub const TANGENTS: i32 = 10;
+        pub const BINORMALS: i32 = 11;
+        pub const F0: i32 = 12;
+    }
+
     /// `Texture.tilingModeHorizontal` and the rest.
     pub mod tiling {
         pub const CLAMP_TO_EDGE: i32 = 0;
@@ -233,6 +251,14 @@ pub trait SceneSource {
     /// when one of them is gone.
     fn object_slots(&self, o: Self::Object, p: Prop3d) -> Vec<Option<Self::Object>> {
         self.objects(o, p).into_iter().map(Some).collect()
+    }
+
+    /// A `Qt.matrix4x4` member (`CustomCamera.projection`), by columns as
+    /// [`Mat4`] keeps it; `None` when it has none. A source with no
+    /// matrices gives a custom camera the identity, as Qt's default is.
+    fn matrix(&self, o: Self::Object, p: Prop3d) -> Option<Mat4> {
+        let _ = (o, p);
+        None
     }
 
     /// A list of `Qt.matrix4x4` values (`inverseBindPoses`); a missing or

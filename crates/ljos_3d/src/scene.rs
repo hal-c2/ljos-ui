@@ -587,6 +587,26 @@ pub enum Camera {
         vertical_magnification: f32,
         frustum_culling: bool,
     },
+    /// `FrustumCamera`: a perspective camera whose view's edges cross its
+    /// near clip plane `left`, `right`, `top` and `bottom` scene units from
+    /// where it looks, so the view can lie off to one side. Without width
+    /// or height it sees nothing, as Qt's does.
+    Frustum {
+        left: f32,
+        right: f32,
+        top: f32,
+        bottom: f32,
+        clip_near: f32,
+        clip_far: f32,
+        frustum_culling: bool,
+    },
+    /// `CustomCamera`: draws through `projection`, which takes view space
+    /// to clip space the way OpenGL's do, its depth from -1 at the near
+    /// plane to 1 at the far, as Qt's documentation writes one.
+    Custom {
+        projection: Mat4,
+        frustum_culling: bool,
+    },
 }
 
 impl Camera {
@@ -606,7 +626,64 @@ impl Camera {
             }
             | Camera::Orthographic {
                 frustum_culling, ..
+            }
+            | Camera::Frustum {
+                frustum_culling, ..
+            }
+            | Camera::Custom {
+                frustum_culling, ..
             } => frustum_culling,
+        }
+    }
+
+    /// How far in front of the camera its near and far clip planes are. A
+    /// custom projection's are where its depth's ends lie in front of the
+    /// middle of the view; one that cannot be undone has none, and gives
+    /// 0 and 1.
+    pub fn clip_planes(&self) -> (f32, f32) {
+        match *self {
+            Camera::Perspective {
+                clip_near,
+                clip_far,
+                ..
+            }
+            | Camera::Orthographic {
+                clip_near,
+                clip_far,
+                ..
+            }
+            | Camera::Frustum {
+                clip_near,
+                clip_far,
+                ..
+            } => (clip_near, clip_far),
+            Camera::Custom { projection, .. } => {
+                let Some(inv) = from_gl(projection).inverse() else {
+                    return (0.0, 1.0);
+                };
+                let distance = |depth: f32| {
+                    let [_, _, z, w] = inv.project(Vec3::new(0.0, 0.0, depth));
+                    let d = -z / w;
+                    d.is_finite().then_some(d)
+                };
+                match (distance(0.0), distance(1.0)) {
+                    (Some(near), Some(far)) => (near, far),
+                    _ => (0.0, 1.0),
+                }
+            }
+        }
+    }
+
+    /// Whether its rays are parallel: an orthographic camera, or a custom
+    /// projection that leaves `w` as it is.
+    pub fn is_orthographic(&self) -> bool {
+        match *self {
+            Camera::Orthographic { .. } => true,
+            Camera::Perspective { .. } | Camera::Frustum { .. } => false,
+            Camera::Custom { projection, .. } => {
+                let m = projection.0;
+                m[0][3].abs() < 1e-6 && m[1][3].abs() < 1e-6 && m[2][3].abs() < 1e-6
+            }
         }
     }
 
@@ -643,8 +720,29 @@ impl Camera {
                 clip_near,
                 clip_far,
             ),
+            Camera::Frustum {
+                left,
+                right,
+                top,
+                bottom,
+                clip_near,
+                clip_far,
+                ..
+            } => Mat4::frustum(left, right, bottom, top, clip_near, clip_far),
+            Camera::Custom { projection, .. } => from_gl(projection),
         }
     }
+}
+
+/// An OpenGL projection, its depth from -1 to 1, as one onto wgpu's clip
+/// space, whose depth runs from 0 to 1: x, y and w are kept, so it draws
+/// the same picture.
+fn from_gl(gl: Mat4) -> Mat4 {
+    let mut m = gl;
+    for column in &mut m.0 {
+        column[2] = 0.5 * column[2] + 0.5 * column[3];
+    }
+    m
 }
 
 /// How a point or spot light fades with the distance `d` from it: its
@@ -1057,6 +1155,72 @@ pub struct Environment {
     pub specular_aa: bool,
     /// `depthTestEnabled`: off, a surface hides nothing and nothing hides it.
     pub depth_test: bool,
+    /// `debugSettings`: what is drawn in place of the shading.
+    pub debug: DebugView,
+}
+
+/// `SceneEnvironment.debugSettings`: what the scene is drawn as in place
+/// of its shading, to see how it is made.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub struct DebugView {
+    /// `wireframeEnabled`: each triangle's edges alone, in the colour the
+    /// surface would have, over the background.
+    pub wireframe: bool,
+    pub material_override: MaterialOverride,
+}
+
+/// `DebugSettings.materialOverride`: one part of a lit surface's shading,
+/// drawn alone. Colours (base colour, diffuse, specular, emission) are
+/// drawn as the light they are; the rest are numbers drawn as they are,
+/// directions as `n × 0.5 + 0.5`. Its number is the enumeration's.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+#[repr(u32)]
+pub enum MaterialOverride {
+    #[default]
+    None = 0,
+    BaseColor = 1,
+    Roughness = 2,
+    Metalness = 3,
+    /// The light the surface scatters: its base colour less what is metal,
+    /// by how squarely the lights fall on it.
+    Diffuse = 4,
+    /// The light it reflects from the lights, untinted for what is not
+    /// metal.
+    Specular = 5,
+    /// How much of each light's shadow leaves it lit: 1 out of shadow.
+    ShadowOcclusion = 6,
+    Emission = 7,
+    /// The material's own `occlusionAmount`-weighted map, not the screen's.
+    AmbientOcclusion = 8,
+    Normals = 9,
+    Tangents = 10,
+    Binormals = 11,
+    /// What it reflects head on: 0.04 for what is not metal, its base
+    /// colour for what is.
+    F0 = 12,
+}
+
+impl MaterialOverride {
+    /// The term numbered `n`, as QML's enumeration numbers them; `None`
+    /// for one it does not have.
+    pub fn from_number(n: i32) -> MaterialOverride {
+        use MaterialOverride as M;
+        match n {
+            1 => M::BaseColor,
+            2 => M::Roughness,
+            3 => M::Metalness,
+            4 => M::Diffuse,
+            5 => M::Specular,
+            6 => M::ShadowOcclusion,
+            7 => M::Emission,
+            8 => M::AmbientOcclusion,
+            9 => M::Normals,
+            10 => M::Tangents,
+            11 => M::Binormals,
+            12 => M::F0,
+            _ => M::None,
+        }
+    }
 }
 
 impl Environment {
@@ -1085,6 +1249,7 @@ impl Default for Environment {
             fog: None,
             specular_aa: false,
             depth_test: true,
+            debug: DebugView::default(),
         }
     }
 }
@@ -1517,6 +1682,91 @@ impl Scene {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn same(a: Mat4, b: Mat4) -> bool {
+        a.0.iter()
+            .flatten()
+            .zip(b.0.iter().flatten())
+            .all(|(x, y)| (x - y).abs() < 1e-4)
+    }
+
+    #[test]
+    fn a_centred_frustum_is_the_perspective_with_its_field_of_view() {
+        let near = 10.0;
+        let half = near * (30.0f32).to_radians().tan();
+        let frustum = Camera::Frustum {
+            left: -2.0 * half,
+            right: 2.0 * half,
+            top: half,
+            bottom: -half,
+            clip_near: near,
+            clip_far: 1000.0,
+            frustum_culling: false,
+        };
+        let perspective = Mat4::perspective(60.0f32.to_radians(), 2.0, near, 1000.0);
+        assert!(same(frustum.projection(200.0, 100.0), perspective));
+    }
+
+    #[test]
+    fn a_frustum_without_width_draws_nothing() {
+        let frustum = Camera::Frustum {
+            left: 0.0,
+            right: 0.0,
+            top: 0.0,
+            bottom: 0.0,
+            clip_near: 10.0,
+            clip_far: 10000.0,
+            frustum_culling: false,
+        };
+        assert!(same(frustum.projection(200.0, 100.0), Mat4([[0.0; 4]; 4])));
+    }
+
+    #[test]
+    fn a_custom_projection_s_depth_is_moved_into_wgpu_s() {
+        let gl = Mat4([
+            [1.0, 0.0, 0.0, 0.0],
+            [0.0, 2.0, 0.0, 0.0],
+            [0.5, 0.0, -1100.0 / 900.0, -1.0],
+            [0.0, 0.0, -200000.0 / 900.0, 0.0],
+        ]);
+        let custom = Camera::Custom {
+            projection: gl,
+            frustum_culling: false,
+        };
+        let frustum = Camera::Frustum {
+            left: -50.0,
+            right: 150.0,
+            top: 50.0,
+            bottom: -50.0,
+            clip_near: 100.0,
+            clip_far: 1000.0,
+            frustum_culling: false,
+        };
+        assert!(same(
+            custom.projection(1.0, 1.0),
+            frustum.projection(1.0, 1.0)
+        ));
+        let (near, far) = custom.clip_planes();
+        assert!(
+            (near - 100.0).abs() < 1e-2 && (far - 1000.0).abs() < 0.5,
+            "{near} {far}"
+        );
+        assert!(!custom.is_orthographic());
+        let flat = Camera::Custom {
+            projection: Mat4::IDENTITY,
+            frustum_culling: false,
+        };
+        assert!(flat.is_orthographic());
+    }
+
+    #[test]
+    fn material_overrides_take_qml_s_numbers() {
+        for n in 0..=12 {
+            assert_eq!(MaterialOverride::from_number(n) as i32, n);
+        }
+        assert_eq!(MaterialOverride::from_number(13), MaterialOverride::None);
+        assert_eq!(MaterialOverride::from_number(-1), MaterialOverride::None);
+    }
 
     #[test]
     fn a_child_moves_with_its_parent() {

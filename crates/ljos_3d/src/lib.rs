@@ -74,6 +74,8 @@ mod timing;
 mod uniform_slots;
 #[cfg(feature = "gpu")]
 mod uploads;
+#[cfg(feature = "gpu")]
+mod wire;
 
 pub use custom::{
     Adjustments, AmbientOcclusion, Blend, BufferFormat, CustomMaterial, DepthDraw, DepthOfField,
@@ -87,10 +89,10 @@ pub use geometry::{
 };
 pub use instancing::{Instance, InstanceTable, Instancing, Skin};
 pub use scene::{
-    AlphaMode, Background, Camera, Cascades, Color, CullMode, DefaultMaps, DefaultMaterial,
-    Environment, Fade, Light, LightProbe, Lighting, Material, MeshSource, Model, Node, NodeId,
-    NodeKind, Primitive, PrincipledMaps, PrincipledMaterial, Resident, Scene, Shadow, Tonemap,
-    Transform,
+    AlphaMode, Background, Camera, Cascades, Color, CullMode, DebugView, DefaultMaps,
+    DefaultMaterial, Environment, Fade, Light, LightProbe, Lighting, Material, MaterialOverride,
+    MeshSource, Model, Node, NodeId, NodeKind, Primitive, PrincipledMaps, PrincipledMaterial,
+    Resident, Scene, Shadow, Tonemap, Transform,
 };
 pub use slot::SceneSlot;
 pub use texture::{
@@ -104,3 +106,5 @@ pub use gpu::{Renderer, Target, TextureBytes};
 pub use surface::{Gpu, SurfaceView, SurfaceViewError};
 #[cfg(feature = "gpu")]
 pub use timing::{TIMED_EVERY, device_limits, timing_features, varying_limit};
+#[cfg(feature = "gpu")]
+pub use wire::wireframe_features;

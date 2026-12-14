@@ -70,6 +70,9 @@ struct Frame {
     // x the transmission's curve, y 1 when on; z 1 where highlights are
     // widened against aliasing.
     fog_transmit: vec4<f32>,
+    // x the term DebugSettings.materialOverride draws in place of the
+    // light, 0 for none (MaterialOverride's numbers).
+    debug: vec4<f32>,
 };
 
 struct Model {
@@ -623,6 +626,20 @@ fn soft_tap(light: Light, layer: u32, p: vec3<f32>, l: vec3<f32>) -> f32 {
     return sum / f32(n);
 }
 
+// The normal, tangent or binormal DebugSettings draws (terms 9 to 11), each
+// as its direction halved and lifted into 0..1.
+fn debug_frame(term: u32, n_in: vec3<f32>, tangent: vec4<f32>, front: bool) -> vec3<f32> {
+    let n = select(-n_in, n_in, front);
+    let t = normalize(tangent.xyz - n * dot(n, tangent.xyz));
+    var d = n;
+    if term == 10u {
+        d = t;
+    } else if term == 11u {
+        d = tangent.w * cross(n, t);
+    }
+    return d * 0.5 + vec3<f32>(0.5);
+}
+
 // What a light's shadow leaves of its light at `p`, lit along `l`.
 fn shadowed(light: Light, p: vec3<f32>, l: vec3<f32>) -> f32 {
     if light.shadow.x < 0.0 || model.params2.w < 0.5 {
@@ -697,6 +714,15 @@ fn fs_main(raw: VsOut, @builtin(front_facing) front: bool) -> @location(0) vec4<
     a *= model.map_params.z;
     let through = model.coat_edge.w * channel_of(transmission_t, model.flags.w);
     var rgb = base.rgb * (1.0 - through);
+    let override_term = u32(frame.debug.x + 0.5);
+    // What an unlit material shows of each term: its colour as it is, a
+    // surface nothing shades or shadows, and the mesh's own frame.
+    var debug = debug_frame(override_term, unit_normal, in.tangent, front);
+    if override_term == 1u || override_term == 4u {
+        debug = srgb3(base.rgb);
+    } else if override_term == 6u || override_term == 8u {
+        debug = vec3<f32>(1.0);
+    }
     if model.params.x > 0.5 {
         // A face seen from behind (with culling off) is lit as its front.
         var n = normalize(in.normal);
@@ -719,6 +745,9 @@ fn fs_main(raw: VsOut, @builtin(front_facing) front: bool) -> @location(0) vec4<
             var m = normal_t.xyz * 2.0 - vec3<f32>(1.0);
             m = vec3<f32>(m.xy * model.map_params.x, m.z);
             n = normalize(t * m.x + b * m.y + n * m.z);
+        }
+        if override_term >= 9u && override_term <= 11u {
+            debug = debug_frame(override_term, n, in.tangent, true);
         }
         // From where the camera is, even for a flat projection: Qt's sums do
         // not know a camera's kind, and a highlight runs across a plane.
@@ -766,6 +795,9 @@ fn fs_main(raw: VsOut, @builtin(front_facing) front: bool) -> @location(0) vec4<
             diffuse *= 1.0 - metal;
         }
         var glossy = vec3<f32>(0.0);
+        // What the shadows leave of every light that reaches here, for
+        // DebugSettings: lights facing away cast no shadow worth showing.
+        var occlusion = 1.0;
         for (var i = 0u; i < min(frame.counts.x, MAX_LIGHTS); i++) {
             if (model.flags.x & (1u << i)) == 0u {
                 continue;
@@ -794,7 +826,9 @@ fn fs_main(raw: VsOut, @builtin(front_facing) front: bool) -> @location(0) vec4<
             if nl <= 0.0 {
                 continue;
             }
-            radiance = radiance * shadowed(light, in.world, l);
+            let kept = shadowed(light, in.world, l);
+            occlusion *= kept;
+            radiance = radiance * kept;
             let h = normalize(l + v);
             if principled {
                 diffuse += base.rgb * radiance * (1.0 - metal) * burley(n, l, v, roughness);
@@ -904,6 +938,24 @@ fn fs_main(raw: VsOut, @builtin(front_facing) front: bool) -> @location(0) vec4<
             lit = lit * (vec3<f32>(1.0) - coat * back) + coating * coat;
         }
         rgb = lit;
+        // Colours are encoded for display as the picture is; amounts and
+        // directions are written as they are, so they can be read back.
+        switch override_term {
+            case 1u: { debug = srgb3(base.rgb); }
+            case 2u: { debug = vec3<f32>(rough_here); }
+            case 3u: { debug = vec3<f32>(metal); }
+            case 4u: { debug = srgb3(diffuse); }
+            case 5u: { debug = srgb3(glossy); }
+            case 6u: { debug = vec3<f32>(occlusion); }
+            case 7u: { debug = srgb3(emissive); }
+            case 8u: { debug = vec3<f32>(ao); }
+            case 12u: { debug = f0; }
+            default: {}
+        }
+    }
+    if override_term != 0u {
+        // In place of the light, unmapped by the tone: Qt's debug view.
+        return vec4<f32>(clamp(debug, vec3<f32>(0.0), vec3<f32>(1.0)) * a, a);
     }
     return vec4<f32>(tonemap(rgb, frame.tone) * a, a * (1.0 - through));
 }
