@@ -369,13 +369,15 @@ jobs:
     needs: changes
     if: (needs.changes.outputs.features != '[]' || needs.changes.outputs.lint == 'true') && github.event_name != 'pull_request' && github.event_name != 'merge_group'
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    # The build takes up to 39 min (2026-12-14); its own step bound below says which part ran out.
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v5
         with:
           persist-credentials: false
       - uses: ./.github/actions/setup
       - run: scripts/ci-features-build.sh "$RUNNER_TEMP/bin" "$MODULES"
+        timeout-minutes: 50
         env:
           MODULES: ${{ contains(needs.changes.outputs.features, 'runtime-modules.feature') && 'modules' || '' }}
       # download-artifact can pass having written only part of it: each job that downloads
@@ -421,8 +423,12 @@ jobs:
       || (needs.features-build.result == 'skipped' && (github.event_name == 'pull_request' || github.event_name == 'merge_group')))
     name: features ${{ matrix.shard.name }}
     runs-on: ubuntu-latest
-    # The quick tier's shard builds as `features-build` does, then runs every file reached.
-    timeout-minutes: ${{ (github.event_name == 'pull_request' || github.event_name == 'merge_group') && 120 || 45 }}
+    # The quick tier's shard builds as `features-build` does, then runs every file reached:
+    # with the whole ledger reached that was 3 + 39 + 63 + 5 min (2026-12-14), close to the old
+    # 120. Each long step has a bound of its own below, so a step that runs out fails as itself,
+    # with its cause in the log, before the job's bound ends the job with nothing said. This is
+    # their sum and the setup's.
+    timeout-minutes: ${{ (github.event_name == 'pull_request' || github.event_name == 'merge_group') && 150 || 45 }}
     permissions:
       contents: read
       actions: write # the fail-fast step cancels the run
@@ -458,19 +464,32 @@ jobs:
           rust: ${{ env.QUICK }}
       - id: programs
         if: env.QUICK == 'true'
+        timeout-minutes: 50
         run: scripts/ci-features-build.sh "$RUNNER_TEMP/bin" "$MODULES"
         env:
           MODULES: ${{ contains(matrix.shard.files, 'runtime-modules.feature') && 'modules' || '' }}
       - if: env.QUICK != 'true'
         run: python3 scripts/artifact_files.py check "$RUNNER_TEMP/bin"
       # A scenario that runs past its deadline (features/README.md) ends the shard and is named.
+      # So does a run whose scenarios are each in time but together run past the step's
+      # LEDGER_MINUTES: timeout(1) stops them first, and ljos-bdd says what ran then and how many
+      # had (features/README.md, "The scenario deadline"). The step's own timeout-minutes is
+      # above that, for a stop that is not obeyed. The whole ledger took 39 to 63 min on the
+      # quick tier (2026-12-14), a main shard up to 16.
       # The artifact drops file modes: the programs, the set's among them, are made runnable again.
       - if: matrix.shard.files != ''
+        timeout-minutes: ${{ (github.event_name == 'pull_request' || github.event_name == 'merge_group') && 80 || 35 }}
         run: |
           chmod +x "$RUNNER_TEMP"/bin/* "$LJOS_DYLIB_SET"/bin/*
           read -ra files <<< "$FILES"
-          bash mise-tasks/features/run --backend ljos "${files[@]}"
+          status=0
+          timeout --kill-after=1m "${LEDGER_MINUTES}m" bash mise-tasks/features/run --backend ljos "${files[@]}" || status=$?
+          if [ "$status" -ne 0 ] && [ "$SECONDS" -ge $((LEDGER_MINUTES * 60)) ]; then
+            echo "::error::the scenarios ran past this step's ${LEDGER_MINUTES} min and were stopped; the ljos-bdd line above says what ran then"
+          fi
+          exit "$status"
         env:
+          LEDGER_MINUTES: ${{ (github.event_name == 'pull_request' || github.event_name == 'merge_group') && 75 || 30 }}
           FILES: ${{ matrix.shard.files }}
           LJOS_BDD_FEATURES_BIN: ${{ runner.temp }}/bin/features
           LJOS_BIN: ${{ runner.temp }}/bin/ljos
@@ -480,6 +499,7 @@ jobs:
           LJOS_DYLIB_PROGRAMS: ${{ runner.temp }}/bin/programs
       # After the scenarios, and whatever they did: in the main check the lint is a job of its own.
       - if: ${{ !cancelled() && steps.programs.outcome == 'success' && needs.changes.outputs.lint == 'true' }}
+        timeout-minutes: 10
         run: '"$RUNNER_TEMP/bin/features-lint"'
       # Fail fast (the header): a `failed: <job>` check run keeps the failure, then the run is
       # cancelled and its other jobs' runners go back to the queue.
