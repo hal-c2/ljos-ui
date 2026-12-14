@@ -583,30 +583,59 @@ fn regions(engine: &Engine, overlay: ObjectId, out: &mut Vec<ObjectId>) {
 /// one. Beneath a sheet, the window's Back is not the sheet's.
 fn shortcut(engine: &Engine, overlay: ObjectId, shortcut: ObjectId) -> bool {
     let stack = stack(engine, overlay);
-    // Qt 6.11: a tooltip, modal, focused or not, leaves the window its
-    // shortcuts; every other shown popup, a menu's and a combo box's
-    // too, keeps them.
-    let Some(top) = stack
-        .iter()
-        .rev()
-        .find(|s| !is_a::<crate::ToolTip>(engine, s.popup))
-    else {
+    // Qt 6.12: from the top down, a tooltip is passed over, and the first
+    // popup that is modal or closes on Escape keeps the window's shortcuts
+    // from the ones outside it and the popups it covers; one that is
+    // neither keeps none.
+    let blocks = |p| is_modal(engine, p) || policy(engine, p) & close_policy::ON_ESCAPE != 0;
+    let mut over = Vec::new();
+    for s in stack.iter().rev() {
+        if is_a::<crate::ToolTip>(engine, s.popup) {
+            continue;
+        }
+        over.push(s);
+        if blocks(s.popup) {
+            break;
+        }
+    }
+    if !over.last().is_some_and(|s| blocks(s.popup)) {
         return true;
-    };
+    }
+    let mut prev = shortcut;
     let mut cur = engine.owner(shortcut);
     for _ in 0..crate::util::DEPTH {
         let Some(o) = cur else { break };
-        if is_inside(engine, o, top.item) {
+        if over.iter().any(|s| is_inside(engine, o, s.item)) {
             return true;
         }
         if is_a::<Popup>(engine, o) {
             // Qt 6.12: a popup that is not shown does not take its
             // shortcuts away while another one is.
-            return o == top.popup || !stack.iter().any(|s| s.popup == o);
+            return over.iter().any(|s| s.popup == o) || !stack.iter().any(|s| s.popup == o);
         }
+        if is_a::<crate::Window>(engine, o) {
+            // Qt 6.12: a shortcut a window holds in a property is in no
+            // item, and no popup keeps it; one declared in the window is
+            // in its content.
+            return !is_item(engine, prev) && !declared_in(engine, o, prev);
+        }
+        prev = o;
         cur = engine.owner(o);
     }
     false
+}
+
+/// Whether `obj` was declared in the body of `window`.
+fn declared_in(engine: &Engine, window: ObjectId, obj: ObjectId) -> bool {
+    let mut lists = vec![Item::DATA.index, Item::RESOURCES.index];
+    if is_a::<crate::ApplicationWindow>(engine, window) {
+        lists.push(crate::ApplicationWindow::CONTENT_DATA.index);
+    }
+    engine.untrack(|| {
+        lists.into_iter().any(|p| {
+            (0..engine.list_count(window, p)).any(|i| engine.list_at(window, p, i) == Some(obj))
+        })
+    })
 }
 
 /// Walks the shown popups from the top one down to the first the point
