@@ -16,7 +16,7 @@ use crate::item::{Item, is_item};
 pub(crate) fn item_data_append(cx: &Cx, child: ObjectId) -> Result<(), EngineError> {
     let e = cx.engine;
     if is_item(e, child) {
-        crate::loader::note_child(e, cx.this, child);
+        crate::loader::note_child::<crate::loader::Loader>(e, cx.this, child);
         set_parent_item(e, child, Some(cx.this))
     } else {
         e.batch(|| {
@@ -36,7 +36,7 @@ pub(crate) fn item_data_insert(
 ) -> Result<(), EngineError> {
     let e = cx.engine;
     if is_item(e, child) {
-        crate::loader::note_child(e, cx.this, child);
+        crate::loader::note_child::<crate::loader::Loader>(e, cx.this, child);
         set_parent_item_before(e, child, cx.this, anchor).map(drop)
     } else {
         e.batch(|| {

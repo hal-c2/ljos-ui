@@ -97,7 +97,8 @@ pub(crate) fn tap_handler_enums() -> EnumTable {
     enums
 }
 
-pub(crate) fn loader_enums() -> EnumTable {
+/// `Loader.Status`, which every type that [`crate::loader::Loads`] has.
+pub fn loader_enums() -> EnumTable {
     use loader_status as l;
     vec![(
         "Status",
