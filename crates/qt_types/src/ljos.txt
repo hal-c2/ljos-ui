@@ -4451,15 +4451,21 @@ module Ljos.Scene3D.Physics
 	CharacterController QtQuick3D.Physics.CharacterController
 	CollisionShape QtQuick3D.Physics.CollisionShape
 	ConvexMeshShape QtQuick3D.Physics.ConvexMeshShape
+	DistanceJoint QtQuick3D.Physics.DistanceJoint
 	DynamicRigidBody QtQuick3D.Physics.DynamicRigidBody
+	FixedJoint QtQuick3D.Physics.FixedJoint
 	HeightFieldShape QtQuick3D.Physics.HeightFieldShape
 	MeshShape QtQuick3D.Physics.MeshShape
 	PhysicsBody QtQuick3D.Physics.PhysicsBody
+	PhysicsJoint QtQuick3D.Physics.PhysicsJoint
 	PhysicsMaterial QtQuick3D.Physics.PhysicsMaterial
 	PhysicsNode QtQuick3D.Physics.PhysicsNode
 	PhysicsWorld QtQuick3D.Physics.PhysicsWorld
 	PlaneShape QtQuick3D.Physics.PlaneShape
+	PrismaticJoint QtQuick3D.Physics.PrismaticJoint
+	RevoluteJoint QtQuick3D.Physics.RevoluteJoint
 	SphereShape QtQuick3D.Physics.SphereShape
+	SphericalJoint QtQuick3D.Physics.SphericalJoint
 	StaticRigidBody QtQuick3D.Physics.StaticRigidBody
 	TriangleMeshShape QtQuick3D.Physics.TriangleMeshShape
 	TriggerBody QtQuick3D.Physics.TriggerBody
@@ -18112,15 +18118,21 @@ module QtQuick3D.Physics
 	CharacterController QtQuick3D.Physics.CharacterController
 	CollisionShape QtQuick3D.Physics.CollisionShape
 	ConvexMeshShape QtQuick3D.Physics.ConvexMeshShape
+	DistanceJoint QtQuick3D.Physics.DistanceJoint
 	DynamicRigidBody QtQuick3D.Physics.DynamicRigidBody
+	FixedJoint QtQuick3D.Physics.FixedJoint
 	HeightFieldShape QtQuick3D.Physics.HeightFieldShape
 	MeshShape QtQuick3D.Physics.MeshShape
 	PhysicsBody QtQuick3D.Physics.PhysicsBody
+	PhysicsJoint QtQuick3D.Physics.PhysicsJoint
 	PhysicsMaterial QtQuick3D.Physics.PhysicsMaterial
 	PhysicsNode QtQuick3D.Physics.PhysicsNode
 	PhysicsWorld QtQuick3D.Physics.PhysicsWorld
 	PlaneShape QtQuick3D.Physics.PlaneShape
+	PrismaticJoint QtQuick3D.Physics.PrismaticJoint
+	RevoluteJoint QtQuick3D.Physics.RevoluteJoint
 	SphereShape QtQuick3D.Physics.SphereShape
+	SphericalJoint QtQuick3D.Physics.SphericalJoint
 	StaticRigidBody QtQuick3D.Physics.StaticRigidBody
 	TriangleMeshShape QtQuick3D.Physics.TriangleMeshShape
 	TriggerBody QtQuick3D.Physics.TriggerBody
@@ -18156,6 +18168,12 @@ module QtQuick3D.Physics
 		signal enableDebugDrawChanged
 	type QtQuick3D.Physics.ConvexMeshShape ConvexMeshShape
 		prototype QtQuick3D.Physics.MeshShape named
+	type QtQuick3D.Physics.DistanceJoint DistanceJoint
+		prototype QtQuick3D.Physics.PhysicsJoint named
+		prop minDistance QtQml.real named
+		prop maxDistance QtQml.real named
+		signal minDistanceChanged
+		signal maxDistanceChanged
 	type QtQuick3D.Physics.DynamicRigidBody DynamicRigidBody
 		prototype QtQuick3D.Physics.PhysicsBody named
 		enum MassMode DefaultDensity=0 CustomDensity=1 Mass=2 MassAndInertiaTensor=3 MassAndInertiaMatrix=4
@@ -18201,6 +18219,8 @@ module QtQuick3D.Physics
 		method setLinearVelocity
 		method setAngularVelocity
 		method reset
+	type QtQuick3D.Physics.FixedJoint FixedJoint
+		prototype QtQuick3D.Physics.PhysicsJoint named
 	type QtQuick3D.Physics.HeightFieldShape HeightFieldShape
 		prototype QtQuick3D.Physics.CollisionShape named
 		prop source QtQml.url named
@@ -18225,6 +18245,21 @@ module QtQuick3D.Physics
 		prop simulationEnabled QtQml.bool named
 		signal physicsMaterialChanged
 		signal simulationEnabledChanged
+	type QtQuick3D.Physics.PhysicsJoint PhysicsJoint
+		prototype QtQml.QtObject named
+		is uncreatable
+		prop bodyA QtQuick3D.Physics.PhysicsBody named pointer
+		prop bodyB QtQuick3D.Physics.PhysicsBody named pointer
+		prop positionA QtQuick.vector3d named
+		prop positionB QtQuick.vector3d named
+		prop orientationA QtQuick.quaternion named
+		prop orientationB QtQuick.quaternion named
+		signal bodyAChanged
+		signal bodyBChanged
+		signal positionAChanged
+		signal positionBChanged
+		signal orientationAChanged
+		signal orientationBChanged
 	type QtQuick3D.Physics.PhysicsMaterial PhysicsMaterial
 		prototype QtQml.QtObject named
 		prop staticFriction QtQml.real named
@@ -18286,10 +18321,32 @@ module QtQuick3D.Physics
 		signal frameDone timestep:real
 	type QtQuick3D.Physics.PlaneShape PlaneShape
 		prototype QtQuick3D.Physics.CollisionShape named
+	type QtQuick3D.Physics.PrismaticJoint PrismaticJoint
+		prototype QtQuick3D.Physics.PhysicsJoint named
+		prop lowerLimit QtQml.real named
+		prop upperLimit QtQml.real named
+		signal lowerLimitChanged
+		signal upperLimitChanged
+	type QtQuick3D.Physics.RevoluteJoint RevoluteJoint
+		prototype QtQuick3D.Physics.PhysicsJoint named
+		prop angularLimitLower QtQml.real named
+		prop angularLimitUpper QtQml.real named
+		prop enableAngularLimit QtQml.bool named
+		signal angularLimitLowerChanged
+		signal angularLimitUpperChanged
+		signal enableAngularLimitChanged
 	type QtQuick3D.Physics.SphereShape SphereShape
 		prototype QtQuick3D.Physics.CollisionShape named
 		prop diameter QtQml.real named
 		signal diameterChanged
+	type QtQuick3D.Physics.SphericalJoint SphericalJoint
+		prototype QtQuick3D.Physics.PhysicsJoint named
+		prop coneLimitY QtQml.real named
+		prop coneLimitZ QtQml.real named
+		prop enableConeLimit QtQml.bool named
+		signal coneLimitYChanged
+		signal coneLimitZChanged
+		signal enableConeLimitChanged
 	type QtQuick3D.Physics.StaticRigidBody StaticRigidBody
 		prototype QtQuick3D.Physics.PhysicsBody named
 	type QtQuick3D.Physics.TriangleMeshShape TriangleMeshShape
