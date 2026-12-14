@@ -2075,9 +2075,21 @@ fn op_colour_at(
             }
             Some(paint(fill, image_mean))
         }
-        DrawOp::Image { image, dst, .. } => dst
-            .contains(p)
-            .then(|| image_mean(image).unwrap_or(MID_GREY)),
+        // As faded and tinted as it is drawn: a particle at a tenth of its
+        // opacity hides a tenth of what lies behind it, not all of it.
+        DrawOp::Image {
+            image,
+            dst,
+            opacity,
+            tint,
+            ..
+        } => dst.contains(p).then(|| {
+            let c = image_mean(image).unwrap_or(MID_GREY);
+            let c = tint.map_or(c, |t| {
+                Rgba::from_premul(c.r * t.r, c.g * t.g, c.b * t.b, c.a * t.a)
+            });
+            c.with_opacity(*opacity)
+        }),
         DrawOp::NinePatch { image, dst, .. } => dst
             .contains(p)
             .then(|| image_mean(image).unwrap_or(MID_GREY)),
@@ -2803,6 +2815,31 @@ mod tests {
     #[test]
     fn the_glass_shader_rounds_the_lens_as_the_reference_does() {
         assert!(GLASS_WGSL.contains(&format!("const LENS_ROUNDING: f32 = {LENS_ROUNDING};")));
+    }
+
+    #[test]
+    fn a_faded_or_tinted_picture_hides_only_as_much_as_it_is_drawn() {
+        let image = crate::image::ImageHandle::from_premultiplied(1, 1, vec![0, 0, 0, 255])
+            .expect("a pixel");
+        let picture = |opacity, tint| DrawOp::Image {
+            image: image.clone(),
+            src: Rect::new(0.0, 0.0, 1.0, 1.0),
+            dst: Rect::new(0.0, 0.0, 10.0, 10.0),
+            tint,
+            mirror: [false; 2],
+            smooth: true,
+            opacity,
+            tile: None,
+        };
+        let black = |_: &crate::image::ImageHandle| Some(Rgba::from_premul(0.0, 0.0, 0.0, 1.0));
+        let white = [1.0; 4];
+        let at = Point::new(5.0, 5.0);
+        let faded = lay(white, &picture(0.1, None), at, 1.0, &mut { black });
+        assert!((faded[0] - 0.9).abs() < 1e-4, "{faded:?}");
+        // A tint with half its alpha hides half as much.
+        let tint = Some(Rgba::from_premul(0.5, 0.5, 0.5, 0.5));
+        let tinted = lay(white, &picture(1.0, tint), at, 1.0, &mut { black });
+        assert!((tinted[0] - 0.5).abs() < 1e-4, "{tinted:?}");
     }
 
     #[test]

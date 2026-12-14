@@ -175,9 +175,27 @@ enum LocalSeg {
     /// A backdrop, and its shapes filled with its opaque colour: what is
     /// drawn when the painter cannot capture.
     Backdrop(Rect, Arc<BackdropOp>, Arc<Mesh>),
-    /// Where a blend group begins (`false`) or ends (`true`), and the
-    /// group's bounds.
-    Blend(BlendMode, Rect, bool),
+    /// Where a blend group begins (`false`) or ends (`true`), and what its
+    /// ink reaches ([`blend_reach`]).
+    Blend(BlendMode, Option<Rect>, bool),
+}
+
+/// What a blend group's ink reaches, in the node's coordinates: its
+/// bounds, and the feather the tessellator adds outside each edge before
+/// the node's transform, which scales it with the shape. `None` where the
+/// ink is not known before layout: a `Text` op's line is not wrapped and
+/// runs past its rect.
+fn blend_reach(ops: &[DrawOp], bounds: Rect, ppp: f32) -> Option<Rect> {
+    fn laid_out(ops: &[DrawOp]) -> bool {
+        ops.iter().all(|op| match op {
+            DrawOp::Text { .. } => false,
+            DrawOp::Blend { ops, .. } => laid_out(ops),
+            _ => true,
+        })
+    }
+    // egui feathers by one pixel of the `ppp` it tessellates at.
+    let feather = 1.0 / f64::from(ppp.max(f32::MIN_POSITIVE));
+    laid_out(ops).then(|| bounds.inflate(feather, feather))
 }
 
 fn warn(warnings: &mut u32, what: &str) {
@@ -2247,12 +2265,13 @@ impl EpaintBackend {
                     if !cur.is_empty() {
                         segs.push(LocalSeg::Mesh(Arc::new(std::mem::take(cur))));
                     }
-                    segs.push(LocalSeg::Blend(*mode, *bounds, false));
+                    let reach = blend_reach(ops, *bounds, self.ppp);
+                    segs.push(LocalSeg::Blend(*mode, reach, false));
                     self.encode_ops(ops, segs, pictures, cur, warnings);
                     if !cur.is_empty() {
                         segs.push(LocalSeg::Mesh(Arc::new(std::mem::take(cur))));
                     }
-                    segs.push(LocalSeg::Blend(*mode, *bounds, true));
+                    segs.push(LocalSeg::Blend(*mode, reach, true));
                 }
                 DrawOp::Embed { .. } => {
                     warn(
@@ -2386,13 +2405,16 @@ impl EpaintBackend {
                     beneath: 0,
                     paint: None,
                 }),
-                LocalSeg::Blend(mode, bounds, end) => WorldSeg::Blend(Arc::new(BlendPaint {
+                LocalSeg::Blend(mode, reach, end) => WorldSeg::Blend(Arc::new(BlendPaint {
                     mode: *mode,
                     end: *end,
-                    // A point wider on each side: egui's tessellator feathers
-                    // edges by a pixel outside the shape, and a feather the
-                    // group's rect cut off would be drawn Normal.
-                    rect: erect(to_screen.transform_rect_bbox(*bounds)).expand(1.0),
+                    // And a point wider on each side on the screen: text,
+                    // glyphs and images are smoothed at the screen's pixels,
+                    // and a pixel the group's rect cut off would be drawn
+                    // Normal. The node's clip still limits what is drawn.
+                    rect: reach.map_or(egui::Rect::EVERYTHING, |r| {
+                        erect(to_screen.transform_rect_bbox(r)).expand(1.0)
+                    }),
                 })),
             })
             .collect()
@@ -3351,5 +3373,32 @@ mod tests {
                 );
             }
         }
+    }
+
+    /// A group's reach is its bounds and egui's feather of one pixel at
+    /// the tessellated scale; unwrapped text, which runs past its rect,
+    /// has none, at any depth.
+    #[test]
+    fn a_blend_group_reaches_past_its_bounds_by_the_feather_unless_it_holds_text() {
+        use crate::display_list::{DisplayListBuilder, TextAlign};
+        let bounds = Rect::new(10.0, 10.0, 20.0, 20.0);
+        let mut shapes = DisplayListBuilder::new();
+        shapes.fill_rect(bounds, Rgba::from_premul(1.0, 0.0, 0.0, 1.0));
+        let shapes = shapes.finish();
+        assert_eq!(
+            super::blend_reach(shapes.ops(), bounds, 2.0),
+            Some(Rect::new(9.5, 9.5, 20.5, 20.5))
+        );
+        let mut text = DisplayListBuilder::new();
+        text.text_stopgap(
+            bounds,
+            "a line longer than its rect",
+            12.0,
+            Rgba::default(),
+            TextAlign::Left,
+        );
+        let mut nested = DisplayListBuilder::new();
+        nested.blend(crate::BlendMode::Multiply, text);
+        assert_eq!(super::blend_reach(nested.finish().ops(), bounds, 2.0), None);
     }
 }
