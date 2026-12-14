@@ -10,7 +10,7 @@ use std::rc::Rc;
 use ljos::item::ljos_3d::math::{Mat4, Quat as MQuat, Vec3 as MVec3};
 use ljos::prelude::*;
 use ljos_physics::{Command, Filter, Kind, Locks, Mass, Material, Part, Pose, Quat, Vec3};
-use ljos_quick3d::{Node, in_scene, parent_node, place};
+use ljos_quick3d::{Node, ancestors, in_scene, parent_node, place};
 
 use crate::shapes::{self, CapsuleShape};
 use crate::world;
@@ -63,6 +63,9 @@ pub(crate) struct BodyState {
     pub teleport: Option<Vec3>,
     /// Bodies inside a trigger.
     pub inside: Vec<ObjectId>,
+    /// What the body is in, as it last was: a world lets go of a body that
+    /// leaves its scene, and has to be woken to see that it did.
+    pub path: Vec<ObjectId>,
 }
 
 /// `PhysicsMaterial`.
@@ -710,8 +713,32 @@ fn install(e: &Engine, me: ObjectId) -> Result<(), EngineError> {
             e.untrack(|| world::wake_all(e));
         }
     })?;
+    e.effect_in(me, move |e| {
+        let path = ancestors(e, me);
+        let moved = e
+            .untrack(|| {
+                e.with_mut(me, |n: &mut PhysicsNode| {
+                    let moved = n.state.path != path;
+                    n.state.path = path;
+                    moved
+                })
+            })
+            .unwrap_or(false);
+        if moved {
+            e.untrack(|| world::wake_all(e));
+        }
+    })?;
     world::wake_all(e);
     Ok(())
+}
+
+/// Puts `o` back for a world to take, once however often it is let go.
+pub(crate) fn make_fresh(e: &Engine, o: ObjectId) {
+    let registry = e.extension::<Registry>();
+    let mut fresh = registry.fresh.borrow_mut();
+    if !fresh.contains(&o) {
+        fresh.push(o);
+    }
 }
 
 /// The fresh bodies in `scene`, taken out of the list.

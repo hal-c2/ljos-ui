@@ -120,6 +120,8 @@ impl std::fmt::Debug for Sim {
 
 struct Sim {
     world: World,
+    /// The scene its bodies were taken from.
+    scene: ObjectId,
     entries: HashMap<ObjectId, Entry>,
     owners: HashMap<BodyId, ObjectId>,
     waited: f64,
@@ -159,12 +161,13 @@ impl PhysicsWorld {
                 .worlds
                 .borrow_mut()
                 .retain(|w| *w != me);
+            let_go(e, me);
         })?;
         let mut was_running = true;
         e.effect_in(me, move |e| {
             let running = e.get(me, PhysicsWorld::RUNNING).unwrap_or(true);
             let gravity = e.get(me, PhysicsWorld::GRAVITY).unwrap_or_default();
-            let _ = e.get(me, PhysicsWorld::SCENE);
+            let scene = e.get(me, PhysicsWorld::SCENE).ok().flatten();
             let _ = e.get(me, PhysicsWorld::DEFAULT_DENSITY);
             let restarted = running && !was_running;
             was_running = running;
@@ -179,6 +182,11 @@ impl PhysicsWorld {
                         }
                     }
                 });
+                // A world with no scene runs no frame, so lets go here of
+                // what it held: another world may take it.
+                if scene.is_none() {
+                    let_go(e, me);
+                }
                 wake(e, me);
             });
         })?;
@@ -218,7 +226,7 @@ fn wake(e: &Engine, me: ObjectId) {
     set_clock(e, me, running && scene.is_some());
 }
 
-fn new_sim(e: &Engine, me: ObjectId) -> Sim {
+fn new_sim(e: &Engine, me: ObjectId, scene: ObjectId) -> Sim {
     let gravity = e.get(me, PhysicsWorld::GRAVITY).unwrap_or_default();
     let tuning = Tuning {
         length: e.get(me, PhysicsWorld::TYPICAL_LENGTH).unwrap_or(100.0) as f32,
@@ -233,6 +241,7 @@ fn new_sim(e: &Engine, me: ObjectId) -> Sim {
     };
     Sim {
         world: World::new(tuning, [gravity.x, gravity.y, gravity.z]),
+        scene,
         entries: HashMap::new(),
         owners: HashMap::new(),
         waited: 0.0,
@@ -283,7 +292,13 @@ fn frame_inner(e: &Engine, me: ObjectId) {
         .get(me, PhysicsWorld::MAXIMUM_TIMESTEP)
         .unwrap_or(33.333)
         .max(minimum);
-    let mut sim = take_sim(e, me).unwrap_or_else(|| Box::new(new_sim(e, me)));
+    let mut sim = take_sim(e, me).unwrap_or_else(|| Box::new(new_sim(e, me, scene)));
+    if sim.scene != scene {
+        // A new scene is taken from scratch: what is in both comes back as
+        // fresh, in this same frame.
+        release_all(e, &mut sim);
+        sim.scene = scene;
+    }
     let frame_ms = clock_ms(e, me);
     let _ = e.with_mut(me, |w: &mut PhysicsWorld| w.woken = false);
     finish(e, me, scene, &mut sim);
@@ -374,6 +389,7 @@ fn finish(e: &Engine, me: ObjectId, scene: ObjectId, sim: &mut Sim) {
     if let Some((stepped, _)) = &stepped {
         tell_triggers(e, sim, stepped);
     }
+    leave(e, scene, sim);
     adopt(e, scene, sim, density);
     if let Some((stepped, _)) = &stepped {
         tell_contacts(e, sim, stepped);
@@ -387,6 +403,55 @@ fn finish(e: &Engine, me: ObjectId, scene: ObjectId, sim: &mut Sim) {
     }
 }
 
+/// Lets go of the bodies no longer in `scene`, whatever took them out (they,
+/// or a node they are in, moved): the world they are in now, if any, takes
+/// them as fresh.
+fn leave(e: &Engine, scene: ObjectId, sim: &mut Sim) {
+    let left: Vec<ObjectId> = sim
+        .entries
+        .keys()
+        .copied()
+        .filter(|o| e.is_alive(*o) && !ljos_quick3d::in_scene(e, *o, scene))
+        .collect();
+    if left.is_empty() {
+        return;
+    }
+    for o in left {
+        release(e, sim, o);
+    }
+    wake_all(e);
+}
+
+fn release(e: &Engine, sim: &mut Sim, o: ObjectId) {
+    remove(sim, o);
+    if e.is_alive(o) {
+        bodies::make_fresh(e, o);
+    }
+}
+
+fn release_all(e: &Engine, sim: &mut Sim) {
+    let held: Vec<ObjectId> = sim.entries.keys().copied().collect();
+    for o in held {
+        release(e, sim, o);
+    }
+    // What was under way was of bodies this world no longer has.
+    sim.stepped = None;
+}
+
+/// A world that stops having a scene, or stops being, lets go of all it
+/// held, and the other worlds look for it.
+fn let_go(e: &Engine, me: ObjectId) {
+    let Some(mut sim) = take_sim(e, me) else {
+        return;
+    };
+    let held = !sim.entries.is_empty();
+    release_all(e, &mut sim);
+    put_sim(e, me, sim);
+    if held {
+        wake_all(e);
+    }
+}
+
 fn adopt(e: &Engine, scene: ObjectId, sim: &mut Sim, density: f64) {
     for o in bodies::fresh_in(e, scene) {
         let Ok(Some(spec)) = e.with(o, |n: &PhysicsNode| n.state.spec.clone()) else {
@@ -394,7 +459,7 @@ fn adopt(e: &Engine, scene: ObjectId, sim: &mut Sim, density: f64) {
         };
         if !spec.enabled {
             // Taken when it is enabled: its spec changing wakes the world.
-            e.extension::<Registry>().fresh.borrow_mut().push(o);
+            bodies::make_fresh(e, o);
             continue;
         }
         add(e, sim, o, spec, density);
@@ -478,8 +543,7 @@ fn apply_changes(e: &Engine, sim: &mut Sim, density: f64) {
         if !Rc::ptr_eq(&now, &entry.spec) || (now.mass.is_none() && entry.density != density) {
             let was = entry.spec.clone();
             if !now.enabled {
-                remove(sim, o);
-                e.extension::<Registry>().fresh.borrow_mut().push(o);
+                release(e, sim, o);
                 continue;
             }
             update(e, sim, body, &was, &now, density);
