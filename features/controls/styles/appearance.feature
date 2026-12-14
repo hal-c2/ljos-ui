@@ -336,3 +336,23 @@ Feature: An item's appearance
         """
         1 files, 0 errors, 0 warnings
         """
+
+    # Only a write is renamed: a read gives the same value under either
+    # name, so reading Material's member is left as it is.
+    @headless
+    Scenario: A read of Material's member has nothing to report
+      Given the file "Card.ljos" without its indentation:
+        """ljos
+        import Ljos.Ui
+        import Ljos.Controls.Material
+        Pane {
+          id: p
+          property bool night: p.Material.dark
+          function dark(): bool { return p.Material.dark }
+        }
+        """
+      When the files are checked
+      Then the check reports:
+        """
+        1 files, 0 errors, 0 warnings
+        """
