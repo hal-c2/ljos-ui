@@ -10,4 +10,5 @@ Built:
 
 Remaining:
 
-- `SearchField` (Qt 6.10), which Ljós draws no style of yet; the other styles
+- `SearchField` (Qt 6.10), the one control of Qt's Basic style that `Ljos.Controls.Basic` has not yet (#1383); migrate keeps a file that makes one
+- the other styles

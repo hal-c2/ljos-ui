@@ -29,7 +29,7 @@ fn a_file_of_a_scene_lowers_with_its_types_as_they_are() {
 }\n";
     assert_eq!(
         lowered(&format!("import QtQuick\nimport QtQuick3D\n{body}")),
-        format!("pragma Scripts: JavaScript; import Ljos.Ui\n\nimport Ljos.Scene3D\n{body}")
+        format!("pragma Scripts: JavaScript; import Ljos.Ui\nimport Ljos.Scene3D\n{body}")
     );
     assert_eq!(
         lowered("import QtQuick\nimport QtQuick3D as Q3\nItem { Q3.View3D { } }\n"),

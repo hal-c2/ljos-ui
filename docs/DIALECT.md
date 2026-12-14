@@ -2128,7 +2128,8 @@ it is lowered only where that is Basic. `ljos migrate --style NAME` says
 what the program starts with; without it, migrate takes what a program
 started there would get. Every control the Basic style has is in the
 module, with its enums (`StackView.Immediate`, a `TreeViewDelegate`), so
-none keeps the file. A `Rectangle` given to a control (`background:`) is
+none keeps the file, but `SearchField` (Qt 6.10), which the module has not
+yet (#1383): a file that makes one is kept. A `Rectangle` given to a control (`background:`) is
 still a `Rectangle`, so its `color` becomes `fill`; a member read off what
 the style gave (`b.background.color`) keeps the file, because that may be
 a `Rectangle`.
