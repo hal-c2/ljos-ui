@@ -207,6 +207,9 @@ pub(crate) trait LoopValue: Blend {
     fn moved(&self, from: &Self, to: &Self, times: f64) -> Self;
     /// Whether `continue` can go on from it.
     const SLOPED: bool;
+    /// Whether every number in it is finite: JSON has no infinity, and
+    /// writes one as `null`.
+    fn is_finite(&self) -> bool;
 }
 
 impl LoopValue for Vec<f64> {
@@ -223,6 +226,9 @@ impl LoopValue for Vec<f64> {
             .collect()
     }
     const SLOPED: bool = true;
+    fn is_finite(&self) -> bool {
+        self.iter().all(|v| v.is_finite())
+    }
 }
 
 impl LoopValue for Bez {
@@ -238,6 +244,10 @@ impl LoopValue for Bez {
         self.clone()
     }
     const SLOPED: bool = false;
+    fn is_finite(&self) -> bool {
+        // `continue` never moves an outline.
+        true
+    }
 }
 
 /// The way from one key to the next.
@@ -341,7 +351,13 @@ fn segments<T: LoopValue>(keys: &[Key<T>]) -> Vec<Seg<T>> {
         .collect()
 }
 
-/// The keyframes of `keys` with the loop written in, as JSON.
+/// The step, in frames, `continue` measures the speed at an end key
+/// over, or the end segment's length when that is shorter.
+const SLOPE_STEP: f64 = 1e-3;
+
+/// The keyframes of `keys` with the loop written in, as JSON. `None` also
+/// when `continue` would go past what an `f64` holds (a layer that ends
+/// near `f64::MAX`): the property keeps its own value.
 fn repeat<T: LoopValue>(
     keys: &[Key<T>],
     l: &Loop,
@@ -377,9 +393,16 @@ fn repeat<T: LoopValue>(
                 return None;
             }
             let end = range.1.max(last.t + 1.0);
-            let h = 1e-3;
+            // The speed is the last segment's, so the step stays inside it.
+            let h = SLOPE_STEP.min(last.t - keys[n - 2].t);
+            if h <= 0.0 {
+                return None;
+            }
             let before = anim.at(last.t - h).into_owned();
             let to = last.start.moved(&before, &last.start, (end - last.t) / h);
+            if !to.is_finite() {
+                return None;
+            }
             let mut all = segs.clone();
             all.push(linear(end - last.t, last.start.clone(), to.clone()));
             return Some(emit(first.t, &all, &to));
@@ -428,11 +451,17 @@ fn repeat<T: LoopValue>(
             return None;
         }
         let start = range.0.min(first.t - 1.0);
-        let h = 1e-3;
+        let h = SLOPE_STEP.min(keys[1].t - first.t);
+        if h <= 0.0 {
+            return None;
+        }
         let after = anim.at(first.t + h).into_owned();
         let from = first
             .start
             .moved(&first.start, &after, -(first.t - start) / h);
+        if !from.is_finite() {
+            return None;
+        }
         let mut all = vec![linear(first.t - start, from, first.start.clone())];
         all.extend(segs);
         return Some(emit(start, &all, &last.start));
@@ -718,5 +747,36 @@ mod tests {
             "continue repeats nothing"
         );
         assert!(on("loopOut('cycle', 1)"));
+    }
+
+    #[test]
+    fn continue_measures_the_speed_on_a_short_end_segment() {
+        // The last segment is shorter than the step the speed is measured
+        // over: 0.5 up in 5e-4 frames is 1000 a frame, not the half of it
+        // a step reaching into the segment before measures.
+        let p = baked(
+            linear_keys(&[(0.0, 10.0), (9.9995, 39.9985), (10.0, 40.4985)]),
+            "loopOut('continue')",
+            (0.0, 11.0),
+        );
+        assert!(p.num(10.5, 0, 0.0) > 400.0, "{}", p.num(10.5, 0, 0.0));
+        let p = baked(
+            linear_keys(&[(10.0, 10.0), (10.0005, 10.5), (20.0, 40.0)]),
+            "loopIn('continue')",
+            (9.0, 40.0),
+        );
+        assert!(p.num(9.5, 0, 0.0) < -400.0, "{}", p.num(9.5, 0, 0.0));
+    }
+
+    #[test]
+    fn continue_past_what_a_number_holds_keeps_the_property_s_own_value() {
+        let keys = linear_keys(&[(0.0, 10.0), (10.0, 40.0)]);
+        for (source, range) in [
+            ("loopOut('continue')", (0.0, f64::MAX)),
+            ("loopIn('continue')", (-f64::MAX, 40.0)),
+        ] {
+            let p = json!({"a": 1, "k": keys.clone(), "x": source});
+            assert_eq!(bake(&p, &read(source), range, 10.0), None, "{source}");
+        }
     }
 }
