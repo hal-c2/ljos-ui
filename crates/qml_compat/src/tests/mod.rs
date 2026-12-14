@@ -193,6 +193,87 @@ fn an_import_ljos_cannot_lower_under_a_name_does_not_hide_the_reasons_after_it()
     );
 }
 
+/// A name written without the qualifier its import is under is a reason,
+/// in the file's objects and in its scripts alike, and the walk that takes
+/// the qualifiers away reads on past each one: the `Loader` after them is
+/// still read.
+#[test]
+fn a_name_without_its_qualifier_does_not_hide_the_reasons_after_it() {
+    let source = "import QtQuick as Q\nQ.Item {\n    property string page: \"Page\"\n    property int align: Text.AlignLeft\n    Item { }\n    Q.Loader { source: page + \".qml\" }\n}\n";
+    let text = source.find("Text.").unwrap();
+    let item = source.find("Item { }").unwrap();
+    let loader = source.find("source:").unwrap();
+    let bare = |name: &str| {
+        format!(
+            "it names `{name}` without `Q.`, which Qt does not find: written without its name, the import would give it"
+        )
+    };
+    assert_eq!(
+        said(source),
+        vec![
+            format!("{text}: {}", bare("Text")),
+            format!("{item}: {}", bare("Item")),
+            format!("{loader}: {LOADER}"),
+        ]
+    );
+    // Lowered on its own, the file is kept for the first name alone.
+    assert_eq!(kept_for(source), bare("Text"));
+}
+
+/// Each member of `Qt` that keeps the file is a reason of its own, not
+/// only the first.
+#[test]
+fn a_member_of_qt_does_not_hide_another() {
+    let source = "import QtQuick\nItem {\n    property url b: Qt.resolvedUrl(\"b.png\", this)\n    property var a: Qt.application\n}\n";
+    let reasons = reasons(source, None, &no_locals);
+    assert_eq!(reasons.len(), 2, "{reasons:?}");
+    assert!(
+        matches!(reasons[0].cause, Cause::QtResolvedAgainst),
+        "{reasons:?}"
+    );
+    assert_eq!(reasons[0].at, source.find("Qt.resolvedUrl").unwrap());
+    assert!(
+        matches!(reasons[1].cause, Cause::QtApplicationWhole),
+        "{reasons:?}"
+    );
+    assert_eq!(reasons[1].at, source.find("Qt.application").unwrap());
+}
+
+/// An inline component, an object a property holds and the objects of a
+/// list are read as the other objects are: a type the pass cannot read is
+/// a reason, and what is inside it is read on.
+#[test]
+fn a_type_the_pass_cannot_read_hides_nothing_wherever_the_object_stands() {
+    for (shape, object) in [
+        (
+            "an inline component",
+            "component Big: Shapes.Star { Loader { source: page + \".qml\" } }",
+        ),
+        (
+            "a property's object",
+            "property Item big: Shapes.Star { Loader { source: page + \".qml\" } }",
+        ),
+        (
+            "a list of objects",
+            "property list<Item> big: [Shapes.Star { Loader { source: page + \".qml\" } }]",
+        ),
+    ] {
+        let source = format!(
+            "import QtQuick\nimport \"shapes.js\" as Shapes\nItem {{\n    property string page: \"Page\"\n    {object}\n}}\n"
+        );
+        let star = source.find("Shapes.Star").unwrap();
+        let loader = source.find("source:").unwrap();
+        assert_eq!(
+            said(&source),
+            vec![
+                format!("{star}: `Shapes.Star` is a type of a module named in the file"),
+                format!("{loader}: {LOADER}"),
+            ],
+            "{shape}"
+        );
+    }
+}
+
 /// A plain `QtQuick.Controls`, whose style is not known, is a reason, and
 /// the file is read on past it.
 #[test]
