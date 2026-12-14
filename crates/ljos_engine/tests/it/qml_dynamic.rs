@@ -417,6 +417,31 @@ fn a_file_written_while_the_program_runs_is_compiled_when_a_script_asks() {
     let _ = std::fs::remove_dir_all(dir);
 }
 
+/// The engine's key has no extension, so the compiler is told the file's
+/// dialect by the key it is asked with: `.ljos` from the address (#1357).
+#[test]
+fn a_ljos_file_reached_by_its_address_is_compiled_as_ljos() {
+    let (h, root) = made();
+    h.engine.set_component_text_compiler(Some(compiler()));
+    let dir = scratch("dialect");
+    let part = dir.join("Part.ljos");
+    std::fs::write(
+        &part,
+        "import Ljos.Ui\nItem { objectName: \"part\"; property int n: 6 }\n",
+    )
+    .unwrap();
+    let url = ljos_engine::file_url(&part);
+
+    call(&h, root, "load", &[&url]);
+    let comp = object(&h, root, "comp");
+    assert_eq!(h.num(comp, "status"), 1.0, "{}", error_string(&h, comp));
+    h.engine.invoke_by_name(root, "make", &[]).unwrap();
+    let kid = object(&h, root, "kid");
+    assert_eq!(string(&h, kid, "objectName"), "part");
+    assert_eq!(h.num(kid, "n"), 6.0);
+    let _ = std::fs::remove_dir_all(dir);
+}
+
 #[test]
 fn a_file_written_while_the_program_runs_that_does_not_compile_says_where() {
     let (h, root) = made();
