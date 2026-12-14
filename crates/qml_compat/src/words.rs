@@ -165,6 +165,11 @@ fn starts_regex(last: Option<u8>) -> bool {
 /// a value starts, as `return /"/`: read as a division, the regular
 /// expression's quote would open a string that hides the rest of its line.
 /// A member of that name (`a.return / 2`) is a value, and divides.
+///
+/// Only reserved words are listed: `of` is special only inside
+/// `for (… of …)` and is otherwise a name (`var of = 5; of / 2`), so after
+/// it a `/` divides. Reading `for (x of /re/)`'s expression as code names
+/// more, and so keeps a file rather than missing a name.
 fn after_keyword(bytes: &[u8], at: usize) -> bool {
     let is_word = |c: u8| c.is_ascii_alphanumeric() || c == b'_' || c == b'$';
     let end = bytes[..at]
@@ -186,7 +191,6 @@ fn after_keyword(bytes: &[u8], at: usize) -> bool {
             b"typeof",
             b"instanceof",
             b"in",
-            b"of",
             b"case",
             b"delete",
             b"void",
@@ -274,6 +278,11 @@ mod tests {
         assert_eq!(found(source, "Color").len(), 1);
         assert_eq!(found("x = typeof /a/; Color", "Color").len(), 1);
         assert_eq!(found("n = a.return / Color", "Color").len(), 1);
+    }
+
+    #[test]
+    fn a_name_that_is_only_contextually_a_keyword_divides() {
+        assert_eq!(found("var of = 5; x = of / Color", "Color").len(), 1);
     }
 
     #[test]
