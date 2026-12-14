@@ -374,36 +374,23 @@ Feature: Ljós's controls as Basic draws them: the module Ljos.Controls.Basic
         """
 
     @ljos-only @headless
-    Scenario: A control Ljos.Controls.Basic has not taken yet keeps the file
+    Scenario: Every control the Basic style has is lowered, and so are its enums
       Given the file "Main.qml":
         """qml
         import QtQuick
         import QtQuick.Controls.Basic
         Item {
           Label { text: "Volume" }
-          StackView { y: 20 }
+          StackView { y: 20; property int mode: StackView.Immediate }
+          TreeView { y: 60; delegate: TreeViewDelegate { } }
         }
         """
       When the author runs "ljos migrate ."
       Then the command prints:
         """
-        kept ./Main.qml:5:3: `StackView` is not in Ljos.Controls.Basic yet
-        1 files, 0 lowered, 1 kept
-        """
-
-    @ljos-only @headless
-    Scenario: An enum of a control Ljos.Controls.Basic has not taken yet keeps the file
-      Given the file "Main.qml":
-        """qml
-        import QtQuick
-        import QtQuick.Controls.Basic
-        Label { text: "Volume"; property int mode: StackView.Immediate }
-        """
-      When the author runs "ljos migrate ."
-      Then the command prints:
-        """
-        kept ./Main.qml:3:44: `StackView` is not in Ljos.Controls.Basic yet
-        1 files, 0 lowered, 1 kept
+        would lower ./Main.qml (2 edits)
+        would rename ./Main.qml to Main.ljos; files outside . were not looked in
+        1 files, 1 lowered, 0 kept
         """
 
     # The controls under another name are read as without it (compat-lowering.feature), so they

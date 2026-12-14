@@ -103,18 +103,29 @@ fn a_file_of_the_controls_alone_has_the_line_on_their_import() {
     }
 }
 
+/// Every control Qt's Basic style has is in Ljós's, so no file is kept
+/// for making one.
 #[test]
-fn a_control_ljos_controls_has_not_taken_keeps_the_file() {
-    assert_eq!(
-        kept_for("import QtQuick\nimport QtQuick.Controls.Basic\nItem { StackView { } }\n"),
-        "`StackView` is not in Ljos.Controls.Basic yet"
-    );
-    assert_eq!(
-        kept_for(
-            "import QtQuick\nimport QtQuick.Controls.Basic\nLabel { property int m: StackView.Immediate }\n"
-        ),
-        "`StackView` is not in Ljos.Controls.Basic yet"
-    );
+fn every_control_of_qt_s_basic_style_is_in_ljos_controls() {
+    let controls = qt_types::module(CONTROLS).expect("Ljos.Controls.Basic is described");
+    for uri in ["QtQuick.Controls", "QtQuick.Controls.Basic"] {
+        let mut names = qt_types::native_types(uri).expect("Qt's controls are described");
+        names.extend(qt_types::written_types(uri).expect("Qt's controls are described"));
+        assert!(names.contains(&"TreeViewDelegate"), "{uri}: {names:?}");
+        for name in names {
+            assert!(
+                controls.type_named(name).is_some(),
+                "{uri}: `{name}` is not in {CONTROLS}"
+            );
+            let source = format!("import QtQuick\nimport {uri}\nItem {{ {name} {{ }} }}\n");
+            if let Outcome::Kept(kept) = lower(&source, &no_locals) {
+                assert!(
+                    !matches!(kept.cause, Cause::NotInModule { .. }),
+                    "{uri}: {kept}"
+                );
+            }
+        }
+    }
 }
 
 /// A `Dial` is the Basic style's, as the other controls are, and so are

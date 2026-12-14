@@ -231,6 +231,16 @@ pub fn built_in(uri: &str, name: &str) -> Option<&'static str> {
         .map(|(_, _, home)| *home)
 }
 
+/// Of a module Ljós builds part of, the module of its own Ljós builds
+/// those types in, when it builds them in another: where Qt's table does
+/// not describe `uri`, that one's description has them.
+pub fn builds_elsewhere(uri: &str) -> Option<&'static str> {
+    BUILT_ELSEWHERE
+        .iter()
+        .find(|(module, _, _)| *module == uri)
+        .map(|(_, _, home)| *home)
+}
+
 /// The types of those modules that are Items in Qt, placed in a window as
 /// any other: the rest (a 3D node, a material, a keyframe) is not, and
 /// keeps nothing of the Item it stands in as but its name, its children

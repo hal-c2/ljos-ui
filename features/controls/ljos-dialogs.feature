@@ -279,9 +279,10 @@ Feature: Ljós's dialogs, in Ljos.Controls and Ljos.Controls.Basic
       When the author runs "ljos migrate ."
       Then the command prints:
         """
-        kept ./Button.qml:1:1: it is used by `Main.qml`, which is kept: `Button` is a file of the project, and Ljos.Controls.Basic, which the lowered file imports, has a `Button` that would be found first
+        would lower ./Button.qml (2 edits)
+        would rename ./Button.qml to Button.ljos; files outside . were not looked in
         kept ./Main.qml:4:3: `Button` is a file of the project, and Ljos.Controls.Basic, which the lowered file imports, has a `Button` that would be found first
-        2 files, 0 lowered, 2 kept
+        2 files, 1 lowered, 1 kept
         """
 
     # A qualifier is found before a type of an import, in Qt and in Ljós,
@@ -354,7 +355,7 @@ Feature: Ljós's dialogs, in Ljos.Controls and Ljos.Controls.Basic
       When the author runs "ljos migrate app"
       Then the command prints:
         """
-        kept app/Gauges/Label.qml:1:1: it is used by `Main.qml`, which is kept: `Label` is Qt's, but in the lowered file the project's `Label`, imported after the line Ljos.Controls.Basic takes, would be found first
+        kept app/Gauges/Label.qml:1:1: `Main.qml` is left as it is and binds `color` on it, which Ljós's `Rectangle` calls `fill`: rename it there as this file is lowered
         kept app/Main.qml:6:3: `Label` is Qt's, but in the lowered file the project's `Label`, imported after the line Ljos.Controls.Basic takes, would be found first
         2 files, 0 lowered, 2 kept
         """

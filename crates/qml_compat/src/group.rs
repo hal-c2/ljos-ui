@@ -1,13 +1,17 @@
-//! A file kept keeps the files it uses.
+//! A file kept keeps the files it uses whose names it binds as Qt's.
 //!
 //! A file kept in Qt's QML that sets `color` on a `Button` of the project
 //! whose root is a `Rectangle` needs that `Button` to have a `color`: lowered,
 //! it has a `fill`. So a file that a kept file uses, by a name of it (a
-//! type, a `"Button.qml"`, an imported directory or module), is kept too,
-//! and so are the files that one uses. A lowered file may use a kept one:
-//! the pass lowers it knowing the type is Qt's, keeping each name it binds
-//! on it ([`Root::kept`](crate::Root::kept)), so a project is lowered a
-//! file at a time.
+//! type, a `"Button.qml"`, an imported directory or module), is kept too
+//! when the kept file binds on it a name its lowering renames, and so on
+//! for the files that one uses. A file that binds nothing renamed on it is
+//! lowered: a kept `.qml` names a `.ljos` beside it as it names a `.qml`,
+//! and `ljos migrate` renames the addresses that name it. Only a kept file
+//! that does with its files what the pass cannot read keeps every one. A
+//! lowered file may use a kept one: the pass lowers it knowing the type is
+//! Qt's, keeping each name it binds on it ([`Root::kept`](crate::Root::kept)),
+//! so a project is lowered a file at a time.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -589,33 +593,28 @@ pub struct Alone {
 
 /// What each file of a project is lowered to, keyed as `files` is by the
 /// file's path without `.qml` (`qml/Button`): a file the pass lowered stays
-/// lowered unless a kept file uses it, or uses a file that one uses, and is
-/// otherwise kept, saying which kept file uses it.
+/// lowered unless a file left as it is, or kept, binds on it a name its
+/// lowering renames, or a kept file whose dealings with the files it uses
+/// the pass cannot read ([`hides_its_uses`]) uses it, or uses a file that
+/// one uses. Then it is kept, saying which file keeps it.
 pub fn group(files: &BTreeMap<String, Alone>) -> BTreeMap<String, Outcome> {
     let uses = uses(files);
     let keys: Vec<&String> = files.keys().collect();
-    // A file left as it is that uses one in Qt's QML binds Qt's names on
-    // it: lowered, the file would rename what that one binds.
-    let alone: Vec<Outcome> = files
-        .values()
-        .enumerate()
-        .map(|(at, file)| match &file.outcome {
-            Outcome::Lowered(_) => match bound_as_qt(files, &keys, &uses, at) {
-                Some(cause) => Outcome::Kept(Kept { cause, at: 0 }),
-                None => file.outcome.clone(),
-            },
-            outcome => outcome.clone(),
-        })
-        .collect();
     // Per file, the kept file that keeps it, found from each kept file
-    // along what it uses: the first to reach it. A file left as it is goes
-    // on in Qt's names too, so what it uses is reached through it, and only
-    // a lowered file changes.
-    let mut kept_by: Vec<Option<(usize, &Kept)>> = vec![None; keys.len()];
+    // that hides what it does with the files it uses, along what it uses:
+    // the first to reach it. A file left as it is goes on in Qt's names
+    // too, so what it uses is reached through it, and only a lowered file
+    // changes. This comes first, so the reason a file gives is the kept
+    // file that hides its uses rather than a name one binds on it.
+    let mut kept_by: Vec<Option<(usize, Kept)>> = vec![None; keys.len()];
     let mut reached = vec![false; keys.len()];
     let mut next: Vec<(usize, usize, &Kept)> = Vec::new();
-    for (at, outcome) in alone.iter().enumerate() {
-        if let Outcome::Kept(kept) = outcome {
+    let mut alone: Vec<Outcome> = files.values().map(|file| file.outcome.clone()).collect();
+    let first = alone.clone();
+    for (at, outcome) in first.iter().enumerate() {
+        if let Outcome::Kept(kept) = outcome
+            && hides_its_uses(&kept.cause)
+        {
             reached[at] = true;
             next.push((at, at, kept));
         }
@@ -627,10 +626,9 @@ pub fn group(files: &BTreeMap<String, Alone>) -> BTreeMap<String, Outcome> {
                 if reached[used] {
                     continue;
                 }
-                match alone[used] {
-                    Outcome::Lowered(_) => kept_by[used] = Some((from, kept)),
-                    Outcome::Unchanged => {}
-                    Outcome::Kept(_) => continue,
+                match first[used] {
+                    Outcome::Lowered(_) => kept_by[used] = Some((from, kept.clone())),
+                    Outcome::Unchanged | Outcome::Kept(_) => {}
                 }
                 reached[used] = true;
                 after.push((from, used, kept));
@@ -638,48 +636,82 @@ pub fn group(files: &BTreeMap<String, Alone>) -> BTreeMap<String, Outcome> {
         }
         next = after;
     }
-    files
-        .keys()
-        .zip(&alone)
-        .enumerate()
-        .map(|(at, (key, outcome))| {
-            let outcome = match (outcome, kept_by[at]) {
-                (Outcome::Lowered(_), Some((by, why))) => Outcome::Kept(Kept {
-                    cause: Cause::Group {
-                        with: shown(key, keys[by], &files[keys[by]]),
-                        cause: Box::new(why.cause.clone()),
-                    },
-                    at: 0,
-                }),
-                (outcome, _) => outcome.clone(),
-            };
-            (key.clone(), outcome)
-        })
-        .collect()
+    for (at, kept) in kept_by.into_iter().enumerate() {
+        if let Some((by, why)) = kept {
+            alone[at] = Outcome::Kept(Kept {
+                cause: Cause::Group {
+                    with: shown(keys[at], keys[by], &files[keys[by]]),
+                    cause: Box::new(why.cause),
+                },
+                at: 0,
+            });
+        }
+    }
+    // A file left as it is, or kept, that uses one in Qt's QML binds Qt's
+    // names on it: lowered, the file would rename what that one binds. A
+    // file kept so is Qt's QML too, and may bind Qt's names on the files it
+    // uses, so this goes on until no file is kept anew. Each round keeps a
+    // file more, so there are at most as many rounds as files.
+    loop {
+        let found: Vec<(usize, Cause)> = (0..keys.len())
+            .filter(|&at| matches!(alone[at], Outcome::Lowered(_)))
+            .filter_map(|at| bound_as_qt(files, &alone, &keys, &uses, at).map(|c| (at, c)))
+            .collect();
+        if found.is_empty() {
+            break;
+        }
+        for (at, cause) in found {
+            alone[at] = Outcome::Kept(Kept { cause, at: 0 });
+        }
+    }
+    files.keys().cloned().zip(alone).collect()
 }
 
-/// Why the file at `at`, which the pass lowered, is kept for a file the
-/// pass leaves as it is that uses it (one in Ljós's API, or one that
-/// imports no Qt module the pass lowers): that one binds on it a name its lowering
-/// renames (`color` on a `Dial` whose root is a `Rectangle`, which Ljós's
-/// calls `fill`), in a binding, a `Behavior on color`, a grouped property,
-/// or a `PropertyChanges` or `Binding` whose `target` is the `Dial`'s id;
-/// also on a file left as it is that is built on it, through such files.
-/// What a script of that file sets is not read, nor a target that is no id
-/// of the file: `ljos check` says it once the file is lowered.
+/// Whether a file kept for `cause` does with the files it uses what the
+/// pass cannot read: it makes objects from QML text, which may name them
+/// and bind Qt's names on them, or it reads or sets a `Loader`'s `source`,
+/// which names a file by its `.qml` address at run time; or it is one
+/// `ljos migrate` was not named, which it reads but does not migrate. Such
+/// a file keeps every file it uses. Any other kept file binds on the files
+/// it uses only what [`bound_as_qt`] reads.
+fn hides_its_uses(cause: &Cause) -> bool {
+    matches!(
+        cause,
+        Cause::ComponentText | Cause::Loader(crate::cause::Loader::SourceRead) | Cause::NotNamed
+    )
+}
+
+/// Whether the pass writes the file of `outcome` as it is in Qt's QML: it
+/// leaves it as it is, or keeps it.
+fn as_qt(outcome: &Outcome) -> bool {
+    matches!(outcome, Outcome::Unchanged | Outcome::Kept(_))
+}
+
+/// Why the file at `at`, which the pass lowered, is kept for a file
+/// written as it is in Qt's QML that uses it (one the pass leaves as it is,
+/// as one in Ljós's API or one that imports no Qt module the pass lowers,
+/// or one it keeps): that one binds on it a name its lowering renames
+/// (`color` on a `Dial` whose root is a `Rectangle`, which Ljós's calls
+/// `fill`), in a binding, a `Behavior on color`, a grouped property, or a
+/// `PropertyChanges` or `Binding` whose `target` is the `Dial`'s id; also on
+/// a file written as it is that is built on it, through such files. What a
+/// script of that file sets is not read, nor a target that is no id of the
+/// file: `ljos check` says it once the file is lowered. `alone` is each
+/// file's outcome so far.
 fn bound_as_qt(
     files: &BTreeMap<String, Alone>,
+    alone: &[Outcome],
     keys: &[&String],
     uses: &[BTreeSet<usize>],
     at: usize,
 ) -> Option<Cause> {
-    let wrappers = wrappers(files, keys, uses, at);
+    let wrappers = wrappers(files, alone, keys, uses, at);
     files.values().enumerate().find_map(|(by, user)| {
-        if !matches!(user.outcome, Outcome::Unchanged) {
+        if !as_qt(&alone[by]) {
             return None;
         }
-        // What `by` binds on the file, or on a file left as it is that is
-        // built on it (`Bridge.qml`, `Swatch {}`), which has its names.
+        // What `by` binds on the file, or on a file written as it is that
+        // is built on it (`Bridge.qml`, `Swatch {}`), which has its names.
         let (qt, (name, now)) = wrappers.iter().find_map(|(wrapper, between)| {
             if !uses[by].contains(wrapper) {
                 return None;
@@ -695,10 +727,10 @@ fn bound_as_qt(
                     return None;
                 }
                 let found = if on == ty {
-                    renamed(files, keys, uses, at, name, depth)
+                    renamed(files, alone, keys, uses, at, name, depth)
                 } else if *wrapper == at {
                     let component = on.strip_prefix(ty)?.strip_prefix('.')?;
-                    component_renamed(files, keys, uses, at, component, name, depth)
+                    component_renamed(files, alone, keys, uses, at, component, name, depth)
                 } else {
                     None
                 };
@@ -746,6 +778,7 @@ fn files_named<'u>(
 /// as they are between them, any of which may declare a name itself.
 fn wrappers(
     files: &BTreeMap<String, Alone>,
+    alone: &[Outcome],
     keys: &[&String],
     uses: &[BTreeSet<usize>],
     at: usize,
@@ -757,7 +790,7 @@ fn wrappers(
         let (on, between) = found[next].clone();
         next += 1;
         for (wrapper, file) in files.values().enumerate() {
-            if seen.contains(&wrapper) || !matches!(file.outcome, Outcome::Unchanged) {
+            if seen.contains(&wrapper) || !as_qt(&alone[wrapper]) {
                 continue;
             }
             let Some(root) = file.references.root.as_deref() else {
@@ -777,8 +810,10 @@ fn wrappers(
 /// [`renamed`] for the inline component `component` of the file at `at`
 /// (`Dial` of `Kit.Dial`): through the components of the file it is built
 /// on, to the type of the project or Qt's they end on.
+#[allow(clippy::too_many_arguments)]
 fn component_renamed<'f>(
     files: &'f BTreeMap<String, Alone>,
+    alone: &[Outcome],
     keys: &[&String],
     uses: &[BTreeSet<usize>],
     at: usize,
@@ -796,7 +831,7 @@ fn component_renamed<'f>(
         }
         match of(&on.base) {
             Some(base) => on = base,
-            None => return renamed_on(files, keys, uses, at, &on.base, name, depth),
+            None => return renamed_on(files, alone, keys, uses, at, &on.base, name, depth),
         }
     }
     None
@@ -808,6 +843,7 @@ fn component_renamed<'f>(
 /// too. A handler (`onColorChanged`) follows its property.
 fn renamed<'f>(
     files: &'f BTreeMap<String, Alone>,
+    alone: &[Outcome],
     keys: &[&String],
     uses: &[BTreeSet<usize>],
     at: usize,
@@ -819,14 +855,16 @@ fn renamed<'f>(
         return None;
     }
     let root = file.references.root.as_deref()?;
-    renamed_on(files, keys, uses, at, root, name, depth)
+    renamed_on(files, alone, keys, uses, at, root, name, depth)
 }
 
 /// What [`renamed`] finds for `name` on the type `root`, as the file at
 /// `at` names it: a file of the project beside it while it is lowered too,
 /// else Qt's.
+#[allow(clippy::too_many_arguments)]
 fn renamed_on<'f>(
     files: &'f BTreeMap<String, Alone>,
+    alone: &[Outcome],
     keys: &[&String],
     uses: &[BTreeSet<usize>],
     at: usize,
@@ -838,8 +876,8 @@ fn renamed_on<'f>(
     // counts: keeping the file is safe, lowering it under the wrong one not.
     let mut bases = files_named(keys, uses, at, root).peekable();
     if bases.peek().is_some() {
-        return bases.find_map(|base| match files[keys[base]].outcome {
-            Outcome::Lowered(_) => renamed(files, keys, uses, base, name, depth - 1),
+        return bases.find_map(|base| match alone[base] {
+            Outcome::Lowered(_) => renamed(files, alone, keys, uses, base, name, depth - 1),
             _ => None,
         });
     }

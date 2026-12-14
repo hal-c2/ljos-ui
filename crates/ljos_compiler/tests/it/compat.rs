@@ -49,7 +49,7 @@ fn a_file_kept_keeps_the_files_it_names() {
     let mut project = Project::new(Runtime::new());
     project.add("Button", BUTTON);
     // An OpacityAnimator is not of Ljós's API yet: Main is kept, and so is the
-    // Button it would set a `color` on.
+    // Button it sets a `color` on, which Ljós calls `fill`.
     project.add(
         "Main",
         "import QtQuick\nRectangle { OpacityAnimator on opacity { } Button { color: \"blue\" } }\n",
@@ -61,7 +61,8 @@ fn a_file_kept_keeps_the_files_it_names() {
         panic!("Button is kept: {:?}", project.lowering("Button"));
     };
     assert!(
-        kept.to_string().contains("`Main.qml`, which is kept"),
+        kept.to_string()
+            .contains("`Main.qml` is left as it is and binds `color` on it"),
         "{}",
         kept
     );
@@ -81,7 +82,7 @@ fn a_file_changed_while_lowering_is_lowered_with_its_group_again() {
 
     project.add(
         "Main",
-        "import QtQuick\nItem { OpacityAnimator on opacity { } Button { } }\n",
+        "import QtQuick\nItem { OpacityAnimator on opacity { } Button { color: \"blue\" } }\n",
     );
     assert!(matches!(project.lowering("Button"), Some(Outcome::Kept(_))));
     assert_eq!(project.source("Button"), Some(BUTTON));
