@@ -120,7 +120,7 @@ Sources: https://www.w3.org/WAI/ARIA/apg/patterns/dialog-modal/ , https://www.w3
 <a id="focus-shortcut-under-modal"></a>
 ### `focus-shortcut-under-modal`
 
-**Warning, runtime.** A shortcut of the application acts behind an open modal popup: Ctrl+W closes a tab while a dialog about that tab is open. A shown popup keeps the window's own shortcuts to itself; the application's still act.
+**Warning, runtime.** A shortcut of the application acts behind an open modal popup: Ctrl+W closes a tab while a dialog about that tab is open. A shown popup that is modal or closes on Escape keeps the window's own shortcuts to itself (but for those the window holds in a property); the application's still act.
 
 ```qml
 // Bad

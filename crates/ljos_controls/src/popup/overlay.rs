@@ -578,21 +578,19 @@ fn regions(engine: &Engine, overlay: ObjectId, out: &mut Vec<ObjectId>) {
     }
 }
 
-/// Whether a shortcut of the window keeps its keys: always while no popup
-/// is shown, and while one is, only when it was declared in the topmost
-/// one. Beneath a sheet, the window's Back is not the sheet's.
+/// Whether a shortcut of the window keeps its keys: always while no shown
+/// popup keeps them, and while one does, only when it was declared in the
+/// topmost such one. Beneath a sheet, the window's Back is not the sheet's.
 fn shortcut(engine: &Engine, overlay: ObjectId, shortcut: ObjectId) -> bool {
     let stack = stack(engine, overlay);
-    // Qt 6.11: a tooltip, modal, focused or not, leaves the window its
-    // shortcuts; every other shown popup, a menu's and a combo box's
-    // too, keeps them.
     let Some(top) = stack
         .iter()
         .rev()
-        .find(|s| !is_a::<crate::ToolTip>(engine, s.popup))
+        .find(|s| keeps_shortcuts(engine, s.popup))
     else {
         return true;
     };
+    let mut held = shortcut;
     let mut cur = engine.owner(shortcut);
     for _ in 0..crate::util::DEPTH {
         let Some(o) = cur else { break };
@@ -601,12 +599,47 @@ fn shortcut(engine: &Engine, overlay: ObjectId, shortcut: ObjectId) -> bool {
         }
         if is_a::<Popup>(engine, o) {
             // Qt 6.12: a popup that is not shown does not take its
-            // shortcuts away while another one is.
+            // shortcuts away while another one is, and one shown above
+            // the popup that keeps them waits with the window.
             return o == top.popup || !stack.iter().any(|s| s.popup == o);
         }
+        if is_a::<crate::Window>(engine, o) {
+            return !in_content(engine, o, held);
+        }
+        held = o;
         cur = engine.owner(o);
     }
     false
+}
+
+/// Whether a shown popup takes the window's shortcuts from it. Qt 6.12:
+/// one that is modal or closes on Escape does; a tooltip, which only
+/// describes what is under the pointer, never does, modal or not; and one
+/// the user can leave only by pressing beside it, or not at all, leaves
+/// them alone.
+fn keeps_shortcuts(engine: &Engine, popup: ObjectId) -> bool {
+    !is_a::<crate::ToolTip>(engine, popup)
+        && (is_modal(engine, popup) || policy(engine, popup) & close_policy::ON_ESCAPE != 0)
+}
+
+/// Whether `obj`, owned by the window `win`, was declared in its content
+/// rather than held in one of its properties. Qt's window is no item, so
+/// what it holds in a property is in no item a popup could keep it from;
+/// Ljós's is one, so the lists the content goes to are asked.
+fn in_content(engine: &Engine, win: ObjectId, obj: ObjectId) -> bool {
+    let has = |owner: ObjectId, p| {
+        engine.untrack(|| match engine.read(owner, p) {
+            Value::List(l) => l.iter().any(|v| v.as_object() == Some(obj)),
+            _ => false,
+        })
+    };
+    if is_item(engine, obj) && engine.visual_parent(obj).is_some() {
+        return true;
+    }
+    has(win, Item::DATA.index)
+        || has(win, Item::RESOURCES.index)
+        || (is_a::<crate::ApplicationWindow>(engine, win)
+            && has(win, crate::ApplicationWindow::CONTENT_DATA.index))
 }
 
 /// Walks the shown popups from the top one down to the first the point
