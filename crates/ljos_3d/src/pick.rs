@@ -314,11 +314,7 @@ impl Viewport {
             return None;
         }
         let projection = camera.projection(width, height);
-        let clip_near = match *camera {
-            Camera::Perspective { clip_near, .. } | Camera::Orthographic { clip_near, .. } => {
-                clip_near
-            }
-        };
+        let (clip_near, _) = camera.clip_planes();
         Some(Viewport {
             world,
             view: world.inverse()?,
@@ -577,5 +573,53 @@ mod tests {
             "{r:?}"
         );
         assert!(close(r.direction.z, -1.0), "{r:?}");
+    }
+
+    // Measured on Qt 6.12: a FrustumCamera at z 300 with near 100 and
+    // edges -50, 150, 50, -50 sees the origin a quarter of the way across.
+    const OFF_CENTRE: Camera = Camera::Frustum {
+        left: -50.0,
+        right: 150.0,
+        top: 50.0,
+        bottom: -50.0,
+        clip_near: 100.0,
+        clip_far: 1000.0,
+        frustum_culling: false,
+    };
+
+    #[test]
+    fn an_off_centre_view_maps_to_the_scene_and_back() {
+        let world = Mat4::from_trs(Vec3::new(0.0, 0.0, 300.0), Quat::IDENTITY, Vec3::ONE);
+        let v = Viewport::new(&OFF_CENTRE, world, 200.0, 100.0).unwrap();
+        let o = v.from_scene(Vec3::ZERO).unwrap();
+        assert!(
+            close(o.x, 50.0) && close(o.y, 50.0) && close(o.z, 200.0),
+            "{o:?}"
+        );
+        let back = v.to_scene(Vec3::new(50.0, 50.0, 200.0)).unwrap();
+        assert!(back.length() < 1e-2, "{back:?}");
+    }
+
+    #[test]
+    fn a_custom_projection_picks_as_the_frustum_it_writes() {
+        // OFF_CENTRE written as Qt's documentation writes a projection,
+        // row by row with OpenGL's depth.
+        let gl = Mat4([
+            [1.0, 0.0, 0.0, 0.0],
+            [0.0, 2.0, 0.0, 0.0],
+            [0.5, 0.0, -1100.0 / 900.0, -1.0],
+            [0.0, 0.0, -200000.0 / 900.0, 0.0],
+        ]);
+        let custom = Camera::Custom {
+            projection: gl,
+            frustum_culling: false,
+        };
+        let mut s = Scene::new();
+        model(&mut s, Primitive::Cube, Vec3::ZERO, CullMode::Back);
+        camera(&mut s, custom, 300.0);
+        let v = Viewport::of_scene(&s, 200.0, 100.0).unwrap();
+        let hits = pick(&s, &v.ray(50.0, 50.0).unwrap(), |_| true);
+        assert_eq!(hits.len(), 1);
+        assert!(pick(&s, &v.ray(100.0, 50.0).unwrap(), |_| true).is_empty());
     }
 }

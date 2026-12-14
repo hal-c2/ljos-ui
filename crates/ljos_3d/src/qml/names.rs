@@ -10,6 +10,8 @@ pub enum Type3d {
     Camera,
     PerspectiveCamera,
     OrthographicCamera,
+    FrustumCamera,
+    CustomCamera,
     Light,
     DirectionalLight,
     PointLight,
@@ -33,6 +35,7 @@ pub enum Type3d {
     Fog,
     MorphTarget,
     ResourceLoader,
+    DebugSettings,
 }
 
 impl Type3d {
@@ -45,6 +48,8 @@ impl Type3d {
             Type3d::Camera => "Camera",
             Type3d::PerspectiveCamera => "PerspectiveCamera",
             Type3d::OrthographicCamera => "OrthographicCamera",
+            Type3d::FrustumCamera => "FrustumCamera",
+            Type3d::CustomCamera => "CustomCamera",
             Type3d::Light => "Light",
             Type3d::DirectionalLight => "DirectionalLight",
             Type3d::PointLight => "PointLight",
@@ -68,15 +73,17 @@ impl Type3d {
             Type3d::Fog => "Fog",
             Type3d::MorphTarget => "MorphTarget",
             Type3d::ResourceLoader => "ResourceLoader",
+            Type3d::DebugSettings => "DebugSettings",
         }
     }
 
-    /// The type this one derives from; `None` for `Object3D` and for
-    /// `View3D`, which is a 2D item.
+    /// The type this one derives from; `None` for `Object3D`, for
+    /// `View3D`, which is a 2D item, and for `DebugSettings`, a plain
+    /// object.
     pub fn base(self) -> Option<Type3d> {
         use Type3d as T;
         match self {
-            T::View3D | T::Object3D => None,
+            T::View3D | T::Object3D | T::DebugSettings => None,
             T::Node
             | T::Material
             | T::Texture
@@ -96,7 +103,8 @@ impl Type3d {
             | T::Joint
             | T::RuntimeLoader
             | T::ReflectionProbe => Some(T::Node),
-            T::PerspectiveCamera | T::OrthographicCamera => Some(T::Camera),
+            T::PerspectiveCamera | T::OrthographicCamera | T::CustomCamera => Some(T::Camera),
+            T::FrustumCamera => Some(T::PerspectiveCamera),
             T::DirectionalLight | T::PointLight | T::SpotLight => Some(T::Light),
             T::DefaultMaterial | T::PrincipledMaterial | T::CustomMaterial => Some(T::Material),
             T::ExtendedSceneEnvironment => Some(T::SceneEnvironment),
@@ -154,6 +162,10 @@ props! {
     Fog = "fog",
     SpecularAAEnabled = "specularAAEnabled",
     DepthTestEnabled = "depthTestEnabled",
+    DebugSettings = "debugSettings",
+    // DebugSettings
+    WireframeEnabled = "wireframeEnabled",
+    MaterialOverride = "materialOverride",
     // Fog
     Enabled = "enabled",
     Density = "density",
@@ -227,6 +239,11 @@ props! {
     ClipFar = "clipFar",
     HorizontalMagnification = "horizontalMagnification",
     VerticalMagnification = "verticalMagnification",
+    Top = "top",
+    Bottom = "bottom",
+    Left = "left",
+    Right = "right",
+    Projection = "projection",
     // Light
     Color = "color",
     AmbientColor = "ambientColor",

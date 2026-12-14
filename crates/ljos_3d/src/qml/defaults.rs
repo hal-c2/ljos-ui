@@ -41,6 +41,21 @@ pub mod perspective_camera {
     pub const CLIP_FAR: f64 = 10000.0;
 }
 
+/// Zero sides, as Qt has them: such a camera sees nothing until they are
+/// set.
+pub mod frustum_camera {
+    pub const TOP: f64 = 0.0;
+    pub const BOTTOM: f64 = 0.0;
+    pub const LEFT: f64 = 0.0;
+    pub const RIGHT: f64 = 0.0;
+}
+
+pub mod debug_settings {
+    use super::enums::material_override;
+    pub const WIREFRAME_ENABLED: bool = false;
+    pub const MATERIAL_OVERRIDE: i32 = material_override::NONE;
+}
+
 pub mod orthographic_camera {
     pub const CLIP_NEAR: f64 = 10.0;
     pub const CLIP_FAR: f64 = 10000.0;

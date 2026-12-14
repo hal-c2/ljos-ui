@@ -114,6 +114,8 @@ pub(crate) struct MaterialKey {
     pub topology: Topology,
     /// The mesh has a second vertex buffer.
     pub extra: bool,
+    /// `DebugSettings.wireframeEnabled`: its triangles drawn as edges.
+    pub wire: crate::wire::Wire,
 }
 
 /// What one custom draw binds on a target, kept while the material keeps
@@ -439,16 +441,12 @@ impl Programs {
                         key.extra.then(crate::gpu_extra::extra_layout),
                     ],
                 },
-                primitive: wgpu::PrimitiveState {
-                    topology: key.topology.wgpu(),
-                    front_face: wgpu::FrontFace::Ccw,
-                    cull_mode: match key.cull {
-                        CullMode::Back => Some(wgpu::Face::Back),
-                        CullMode::Front => Some(wgpu::Face::Front),
-                        CullMode::None => None,
-                    },
-                    ..Default::default()
-                },
+                primitive: crate::wire::primitive(
+                    key.topology,
+                    key.wire,
+                    key.cull,
+                    wgpu::FrontFace::Ccw,
+                ),
                 depth_stencil: Some(wgpu::DepthStencilState {
                     format: depth_format,
                     depth_write_enabled: Some(key.depth_write),

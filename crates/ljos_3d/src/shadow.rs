@@ -199,21 +199,6 @@ fn fitted(dir: Vec3, bounds: &[(Vec3, f32)]) -> Layer {
     layer(ortho(turn, lo, hi))
 }
 
-fn clip_range(camera: &Camera) -> (f32, f32) {
-    match *camera {
-        Camera::Perspective {
-            clip_near,
-            clip_far,
-            ..
-        }
-        | Camera::Orthographic {
-            clip_near,
-            clip_far,
-            ..
-        } => (clip_near, clip_far),
-    }
-}
-
 /// A map per stretch of the camera's view depth, each fitted to what the
 /// camera sees in it and reaching back to every caster in front of it.
 fn cascades(
@@ -225,7 +210,7 @@ fn cascades(
     size: u32,
 ) {
     let turn = look_along(Vec3::ZERO, dir);
-    let (n, f) = clip_range(view.camera);
+    let (n, f) = view.camera.clip_planes();
     let end = f.min(s.far).max(n + 1e-3);
     let inv = view.view_proj.inverse().unwrap_or(Mat4::IDENTITY);
     let corner = |x: f32, y: f32, z: f32| {
