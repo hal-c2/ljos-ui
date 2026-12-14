@@ -579,9 +579,9 @@ fn regions(engine: &Engine, overlay: ObjectId, out: &mut Vec<ObjectId>) {
 }
 
 /// Whether a shortcut of the window keeps its keys. Only a shown popup that
-/// is modal or closes on Escape takes them away, and only from shortcuts
-/// declared outside it and the popups above it; one held in a window's
-/// property always keeps them. Beneath a sheet, the window's Back is not
+/// is modal or closes on Escape takes them away, from every shortcut not
+/// declared in it or in a popup above it; one held in a window's property
+/// always keeps them. Beneath a sheet, the window's Back is not
 /// the sheet's.
 fn shortcut(engine: &Engine, overlay: ObjectId, shortcut: ObjectId) -> bool {
     let stack = stack(engine, overlay);
