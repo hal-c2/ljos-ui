@@ -9,12 +9,16 @@
 ///
 /// Each codegen option is read in every form rustc takes: `-C opt`,
 /// `-Copt`, `--codegen opt` and `--codegen=opt`; `linker-features` also
-/// under `-Z`. A later flag overrides an earlier one, as in rustc.
+/// under `-Z`. A later flag overrides an earlier one, as in rustc, but
+/// only on its own axis: whether the linker is LLD (`linker-features`,
+/// `linker-flavor`, `linker`, `-fuse-ld=`) and whether it is rustc's own
+/// copy (`link-self-contained`) are separate options, and both must hold.
 pub(crate) fn links_with_rust_lld(target: &str, linker_set: bool, encoded_rustflags: &str) -> bool {
     if target != "x86_64-unknown-linux-gnu" || linker_set {
         return false;
     }
     let mut lld = true;
+    let mut own = true;
     for (flag, option) in options(encoded_rustflags) {
         let (name, value) = option.split_once('=').unwrap_or((option, ""));
         match (flag, name) {
@@ -23,7 +27,7 @@ pub(crate) fn links_with_rust_lld(target: &str, linker_set: bool, encoded_rustfl
             ('C', "linker-flavor") => lld = value.contains("lld"),
             ('C', "link-self-contained") => {
                 if let Some(on) = toggle(value, "linker") {
-                    lld = on;
+                    own = on;
                 }
             }
             ('C' | 'Z', "linker-features") => {
@@ -48,7 +52,7 @@ pub(crate) fn links_with_rust_lld(target: &str, linker_set: bool, encoded_rustfl
             _ => {}
         }
     }
-    lld
+    lld && own
 }
 
 /// Each `-C`/`-Z` option in `encoded`, with the letter it came under.
@@ -88,9 +92,14 @@ fn toggle(value: &str, component: &str) -> Option<bool> {
 }
 
 /// What a linker argument says of the linker under the C compiler:
-/// `-fuse-ld=lld` is LLD, any other `-fuse-ld=` is not.
+/// `-fuse-ld=lld` is LLD, and so is a path to one (`/usr/bin/ld.lld`,
+/// `ld.lld-18`); any other `-fuse-ld=` is not.
 fn fuse_ld(arg: &str) -> Option<bool> {
-    arg.strip_prefix("-fuse-ld=").map(|ld| ld == "lld")
+    arg.strip_prefix("-fuse-ld=").map(|ld| {
+        let name = ld.rsplit('/').next().unwrap_or(ld);
+        let name = name.strip_prefix("ld.").unwrap_or(name);
+        name == "lld" || name.starts_with("lld-")
+    })
 }
 
 #[cfg(test)]
@@ -155,6 +164,11 @@ mod tests {
         assert!(!lld(&["-C", "link-arg=-fuse-ld=bfd"]));
         assert!(!lld(&["-Clink-args=-Wl,-O1 -fuse-ld=gold"]));
         assert!(lld(&["-Clink-arg=-fuse-ld=lld"]));
+        assert!(lld(&["-Clink-arg=-fuse-ld=/usr/bin/ld.lld"]));
+        assert!(lld(&["-Clink-arg=-fuse-ld=ld.lld-18"]));
+        assert!(lld(&["-Clink-arg=-fuse-ld=lld-18"]));
+        assert!(!lld(&["-Clink-arg=-fuse-ld=/usr/bin/ld.bfd"]));
+        assert!(!lld(&["-Clink-arg=-fuse-ld=/opt/lldb-tools/mold"]));
         assert!(lld(&["-Clink-arg=-Wl,--as-needed"]));
     }
 
@@ -167,6 +181,25 @@ mod tests {
         assert!(!lld(&[
             "-Clink-self-contained=+linker",
             "-Clinker-features=-lld"
+        ]));
+    }
+
+    #[test]
+    fn a_flag_overrides_only_its_own_axis() {
+        // rustc's own linker turned on after LLD is turned off still runs
+        // GNU ld, which refuses a second version script.
+        assert!(!lld(&[
+            "-Clinker-features=-lld",
+            "-Clink-self-contained=+linker"
+        ]));
+        assert!(!lld(&[
+            "-Clink-self-contained=-linker",
+            "-Clinker-features=+lld"
+        ]));
+        assert!(lld(&[
+            "-Clink-self-contained=-linker",
+            "-Clinker-features=+lld",
+            "-Clink-self-contained=+linker"
         ]));
     }
 }
