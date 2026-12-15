@@ -288,7 +288,6 @@ impl Glib {
     /// wait on until the next turn.
     pub(super) fn turn(&mut self) -> Wait {
         let mut wait = Wait::default();
-        let now = Instant::now();
         for i in 0..self.contexts.len() {
             let wakeup = self.wakeups[i];
             let mut left = BURST;
@@ -296,7 +295,7 @@ impl Glib {
             // dispatched nothing.
             let mut held: Vec<c_int> = Vec::new();
             loop {
-                let (dispatched, timeout, read) = self.iterate(self.contexts[i]);
+                let (dispatched, due, read) = self.iterate(self.contexts[i]);
                 left -= 1;
                 if dispatched {
                     held.clear();
@@ -319,8 +318,7 @@ impl Glib {
                     if !read && !woken() && ready().all(|p| held.contains(&p.fd)) {
                         wait.fds
                             .extend(self.fds.iter().filter(|p| p.revents == 0).copied());
-                        if let Ok(ms @ 1..) = u64::try_from(timeout) {
-                            let due = now + Duration::from_millis(ms);
+                        if let Some(due) = due {
                             wait.due = Some(wait.due.map_or(due, |d| d.min(due)));
                         }
                         break;
@@ -328,7 +326,7 @@ impl Glib {
                     held = ready().map(|p| p.fd).collect();
                 }
                 if left == 0 {
-                    wait.due = Some(now);
+                    wait.due = Some(Instant::now());
                     break;
                 }
             }
@@ -337,11 +335,18 @@ impl Glib {
     }
 
     /// One iteration of `context` that waits for nothing: whether it
-    /// dispatched a source, glib's timeout for the wait after it (-1 for
-    /// none), and, when it dispatched nothing, whether a descriptor ready
-    /// before the check is not after it. Its descriptors are left in
-    /// `self.fds`, polled again after a check that dispatched nothing.
-    fn iterate(&mut self, context: Context) -> (bool, c_int, bool) {
+    /// dispatched a source, when glib's timeout for the wait after it is
+    /// due (None for none), and, when it dispatched nothing, whether a
+    /// descriptor ready before the check is not after it. Its descriptors
+    /// are left in `self.fds`, polled again after a check that dispatched
+    /// nothing.
+    ///
+    /// glib counts the timeout from the time its sources read in this
+    /// prepare, so it is due that long after the query, never from an
+    /// earlier instant: a turn slow to reach this context (another context
+    /// before it, a loaded machine) would otherwise wake the watcher before
+    /// the source is due, for a turn that finds nothing to dispatch (#1416).
+    fn iterate(&mut self, context: Context) -> (bool, Option<Instant>, bool) {
         let f = self.fns;
         let mut priority = 0;
         let mut timeout = -1;
@@ -350,6 +355,11 @@ impl Glib {
         unsafe {
             (f.prepare)(context, &mut priority);
             self.query(context, priority, &mut timeout);
+            let queried = Instant::now();
+            let due = u64::try_from(timeout)
+                .ok()
+                .filter(|&ms| ms > 0)
+                .map(|ms| queried + Duration::from_millis(ms));
             #[cfg(test)]
             if let Some(hook) = tests::AFTER_QUERY.take() {
                 hook();
@@ -386,7 +396,7 @@ impl Glib {
                     .zip(&self.polled)
                     .any(|(p, &was)| was != 0 && p.revents == 0);
             }
-            (ready, timeout, read)
+            (ready, due, read)
         }
     }
 }
@@ -489,8 +499,6 @@ mod tests {
 
     type Source = *mut c_void;
 
-    static FIRED: AtomicUsize = AtomicUsize::new(0);
-
     thread_local! {
         /// Run once on this thread between a query and the poll after it.
         pub(super) static AFTER_QUERY: std::cell::Cell<Option<Box<dyn FnOnce()>>> =
@@ -501,60 +509,116 @@ mod tests {
             const { std::cell::Cell::new(None) };
     }
 
-    unsafe extern "C" fn fired(_: *mut c_void) -> c_int {
-        FIRED.fetch_add(1, Ordering::SeqCst);
+    thread_local! {
+        /// When the timed source's prepare last ran.
+        static PREPARED_AT: std::cell::Cell<Option<Instant>> = const { std::cell::Cell::new(None) };
+        /// The timed source's next prepare comes late, as one does in a turn
+        /// slow to reach its context.
+        static SLOW: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+        /// When the timed source is due; before it is set, the source says
+        /// it is due 50 ms from each prepare.
+        static DEADLINE: std::cell::Cell<Option<Instant>> = const { std::cell::Cell::new(None) };
+        /// How many times the timed source was dispatched.
+        static FIRED: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+    }
+
+    /// The test's own timer, so that what it reads is when its prepare ran
+    /// and not when the test hoped it would.
+    unsafe extern "C" fn timed_prepare(_: Source, timeout: *mut c_int) -> c_int {
+        if SLOW.take() {
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        let now = Instant::now();
+        PREPARED_AT.set(Some(now));
+        let left = DEADLINE.get().map_or(Duration::from_millis(50), |d| {
+            d.saturating_duration_since(now)
+        });
+        let ms = c_int::try_from(left.as_micros().div_ceil(1000)).unwrap_or(c_int::MAX);
+        // SAFETY: glib passes a timeout to write.
+        unsafe { *timeout = ms };
+        c_int::from(ms == 0)
+    }
+
+    unsafe extern "C" fn timed_check(_: Source) -> c_int {
+        c_int::from(DEADLINE.get().is_some_and(|d| Instant::now() >= d))
+    }
+
+    unsafe extern "C" fn timed_dispatch(_: Source, _: *mut c_void, _: *mut c_void) -> c_int {
+        FIRED.set(FIRED.get() + 1);
+        // G_SOURCE_REMOVE: dispatched once.
         0
     }
 
     /// A source of the UI thread's own context, as the display's is, is
     /// dispatched by a turn once it is due, and the wait between says
-    /// when it is: nothing else wakes the thread for it.
+    /// when it is: nothing else wakes the thread for it. The wait is due
+    /// as long after the prepare as glib's timeout says, even when the
+    /// turn reached the context late, so the turn after the wait finds the
+    /// source due and dispatches it.
     #[test]
     fn a_source_of_the_threads_context_is_dispatched_when_due() {
+        let funcs: &'static Funcs = Box::leak(Box::new(Funcs {
+            prepare: timed_prepare,
+            check: timed_check,
+            dispatch: Some(timed_dispatch),
+            finalize: None,
+            closure_callback: std::ptr::null_mut(),
+            closure_marshal: std::ptr::null_mut(),
+        }));
         // SAFETY: glib's functions, as it documents them, on a context of
-        // this thread only.
+        // this test's own; the source's funcs live for good.
         let context = unsafe {
             let new: unsafe extern "C" fn() -> Context = sym(c"g_main_context_new").unwrap();
-            let push: unsafe extern "C" fn(Context) =
-                sym(c"g_main_context_push_thread_default").unwrap();
-            let timeout: unsafe extern "C" fn(u32) -> Source =
-                sym(c"g_timeout_source_new").unwrap();
-            type Callback = unsafe extern "C" fn(*mut c_void) -> c_int;
-            let set_callback: unsafe extern "C" fn(Source, Callback, *mut c_void, *mut c_void) =
-                sym(c"g_source_set_callback").unwrap();
+            let source_new: unsafe extern "C" fn(*const Funcs, u32) -> Source =
+                sym(c"g_source_new").unwrap();
             let attach: unsafe extern "C" fn(Source, Context) -> u32 =
                 sym(c"g_source_attach").unwrap();
             let unref: unsafe extern "C" fn(Source) = sym(c"g_source_unref").unwrap();
             let context = new();
-            push(context);
-            let source = timeout(50);
-            set_callback(source, fired, std::ptr::null_mut(), std::ptr::null_mut());
+            // GSource is 96 bytes on 64-bit Linux; a larger size is fine.
+            let source = source_new(funcs, 256);
             attach(source, context);
             unref(source);
             context
         };
         let mut glib = Glib::owning(vec![context]).expect("libcef's glib is in the process");
+        SLOW.set(true);
         let first = glib.turn();
-        assert_eq!(
-            FIRED.load(Ordering::SeqCst),
-            0,
-            "dispatched before it was due"
+        let after = Instant::now();
+        assert_eq!(FIRED.get(), 0, "dispatched before it was due");
+        let prepared = PREPARED_AT.get().expect("the turn prepared the source");
+        let due = first.due.expect("the turn waits for the source's timeout");
+        let timeout = Duration::from_millis(50);
+        assert!(
+            due >= prepared + timeout,
+            "the wait is due {:?} before the source: due {due:?}, its prepare at {prepared:?} \
+             said 50 ms",
+            (prepared + timeout).saturating_duration_since(due),
         );
-        let due = first.due.expect("the timeout is waited for");
-        assert!(due > Instant::now(), "due {due:?} at once");
+        assert!(
+            due <= after + timeout,
+            "the wait is due {:?} after 50 ms from the turn's end",
+            due.saturating_duration_since(after + timeout),
+        );
+        // From now on the source is due when the prepare that the wait
+        // went by said.
+        DEADLINE.set(Some(prepared + timeout));
         let (_wake, woken) = UnixStream::pair().unwrap();
-        let started = Instant::now();
         assert!(first.block(woken.as_raw_fd()), "woken by the socket");
-        assert!(started.elapsed() >= Duration::from_millis(40));
-        let mut turns = 0;
-        while FIRED.load(Ordering::SeqCst) == 0 && turns < 5 {
-            let _ = glib.turn();
-            turns += 1;
-        }
+        let woke = Instant::now();
+        assert!(
+            woke >= due,
+            "the wait ended {:?} before it was due",
+            due.saturating_duration_since(woke),
+        );
+        let _ = glib.turn();
         assert_eq!(
-            FIRED.load(Ordering::SeqCst),
+            FIRED.get(),
             1,
-            "dispatched once it was due"
+            "the turn after the wait dispatched the source {} times; the wait ended {:?} \
+             after the source's deadline",
+            FIRED.get(),
+            woke.saturating_duration_since(prepared + timeout),
         );
     }
 
