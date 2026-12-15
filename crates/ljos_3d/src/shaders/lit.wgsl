@@ -73,6 +73,9 @@ struct Frame {
     // x the term DebugSettings.materialOverride draws in place of the
     // light, 0 for none (MaterialOverride's numbers).
     debug: vec4<f32>,
+    // xyz the way an orthographic camera's parallel rays run, its forward
+    // unless a custom projection shears them.
+    rays: vec4<f32>,
 };
 
 struct Model {
@@ -427,7 +430,7 @@ fn carved(in: VsOut, front: bool) -> VsOut {
     }
     let t = normalize(in.tangent.xyz - n * dot(n, in.tangent.xyz));
     let b = in.tangent.w * cross(n, t);
-    var v = -frame.camera_dir.xyz;
+    var v = -frame.rays.xyz;
     if frame.camera.w < 0.5 {
         v = normalize(frame.camera.xyz - in.world);
     }

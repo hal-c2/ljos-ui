@@ -639,7 +639,9 @@ impl Camera {
     /// How far in front of the camera its near and far clip planes are. A
     /// custom projection's are where its depth's ends lie in front of the
     /// middle of the view; one that cannot be undone has none, and gives
-    /// 0 and 1.
+    /// 0 and 1. One whose far end never comes (an infinite perspective)
+    /// keeps its near plane and has its far at `f32::INFINITY`, which a
+    /// reader of the far plane is ready for.
     pub fn clip_planes(&self) -> (f32, f32) {
         match *self {
             Camera::Perspective {
@@ -668,6 +670,7 @@ impl Camera {
                 };
                 match (distance(0.0), distance(1.0)) {
                     (Some(near), Some(far)) => (near, far),
+                    (Some(near), None) => (near, f32::INFINITY),
                     _ => (0.0, 1.0),
                 }
             }
@@ -1757,6 +1760,24 @@ mod tests {
             frustum_culling: false,
         };
         assert!(flat.is_orthographic());
+    }
+
+    #[test]
+    fn an_infinite_custom_projection_keeps_its_near_plane() {
+        // OpenGL's perspective with its far plane taken to infinity, near 1.
+        let gl = Mat4([
+            [1.0, 0.0, 0.0, 0.0],
+            [0.0, 1.0, 0.0, 0.0],
+            [0.0, 0.0, -1.0, -1.0],
+            [0.0, 0.0, -2.0, 0.0],
+        ]);
+        let custom = Camera::Custom {
+            projection: gl,
+            frustum_culling: false,
+        };
+        let (near, far) = custom.clip_planes();
+        assert!((near - 1.0).abs() < 1e-5, "{near}");
+        assert_eq!(far, f32::INFINITY);
     }
 
     #[test]

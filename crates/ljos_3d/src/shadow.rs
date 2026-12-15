@@ -217,13 +217,26 @@ fn cascades(
         let p = inv.project(Vec3::new(x, y, z));
         Vec3::new(p[0], p[1], p[2]) * (1.0 / p[3])
     };
+    // The view's edges from the near plane to where the cascades end, not
+    // to the far plane, which an infinite projection never reaches. The
+    // depth at `end` is the projection's down the middle of the view; no
+    // camera's depth depends on the view's shape.
+    let [_, _, z, w] = view
+        .camera
+        .projection(1.0, 1.0)
+        .project(Vec3::new(0.0, 0.0, -end));
+    let far_depth = if w != 0.0 && (z / w).is_finite() {
+        z / w
+    } else {
+        1.0
+    };
     let edges: Vec<(Vec3, Vec3)> = [(-1.0, -1.0), (1.0, -1.0), (-1.0, 1.0), (1.0, 1.0)]
         .into_iter()
-        .map(|(x, y)| (corner(x, y, 0.0), corner(x, y, 1.0)))
+        .map(|(x, y)| (corner(x, y, 0.0), corner(x, y, far_depth)))
         .collect();
     // A point on an edge at view depth `d`: depth runs evenly along it.
     let at = |d: f32| {
-        let t = (d - n) / (f - n).max(1e-6);
+        let t = (d - n) / (end - n).max(1e-6);
         edges.iter().map(move |&(a, b)| (a + (b - a) * t, 0.0))
     };
     let splits = s.cascades.splits.min(3) as usize;
@@ -461,6 +474,56 @@ mod tests {
             .collect();
         let plan = Plan::new(&all, &[(Vec3::ZERO, 1.0)], None, 8192);
         assert_eq!(plan.lights.len(), MAX_SHADOW_LIGHTS);
+    }
+
+    /// A camera whose far plane is at infinity still has its cascades
+    /// fitted, out to the light's `shadowMapFar`.
+    #[test]
+    fn cascades_reach_to_the_shadow_far_under_an_infinite_projection() {
+        let world = sun(30.0);
+        let light = Light::Directional {
+            color: crate::Color::WHITE,
+            ambient_color: crate::Color::TRANSPARENT,
+            brightness: 1.0,
+        };
+        let mut shadow = Shadow::default();
+        shadow.cascades.splits = 2;
+        let camera = Camera::Custom {
+            projection: Mat4([
+                [1.0, 0.0, 0.0, 0.0],
+                [0.0, 1.0, 0.0, 0.0],
+                [0.0, 0.0, -1.0, -1.0],
+                [0.0, 0.0, -20.0, 0.0],
+            ]),
+            frustum_culling: false,
+        };
+        assert_eq!(camera.clip_planes().1, f32::INFINITY);
+        let view_proj = camera.projection(1.0, 1.0);
+        let plan = Plan::new(
+            &[Caster {
+                light: &light,
+                world: &world,
+                shadow: &shadow,
+            }],
+            &[(Vec3::new(0.0, 0.0, -100.0), 50.0)],
+            Some(View {
+                camera: &camera,
+                view_proj: &view_proj,
+            }),
+            8192,
+        );
+        assert_eq!(plan.lights, vec![(0, 3)]);
+        for l in &plan.layers {
+            assert!(
+                l.view_proj.iter().flatten().all(|x| x.is_finite()),
+                "{:?}",
+                l.view_proj
+            );
+            // Each cascade ends further out than it starts, the last at
+            // the shadow's far.
+            assert!(l.params[0] > l.params[1], "{:?}", l.params);
+        }
+        assert!((plan.layers[2].params[0] - shadow.far).abs() < 1e-2);
     }
 
     #[test]
