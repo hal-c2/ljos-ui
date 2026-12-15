@@ -337,14 +337,12 @@ impl Viewport {
     /// it are from the camera, and under the point for an orthographic
     /// one, whose rays are parallel.
     pub fn ray(&self, x: f32, y: f32) -> Option<Ray> {
-        let (near, far) = self.line(x, y)?;
-        // Where the line through the near and far points crosses the
-        // camera's plane, z = 0 in view space.
-        let s = -near.z / (far.z - near.z);
-        let origin = near + (far - near) * s;
+        let (near, along) = self.line(x, y)?;
+        // Where the line crosses the camera's plane, z = 0 in view space.
+        let origin = near + along * (-near.z / along.z);
         Ray::new(
             self.world.transform_point(origin),
-            self.world.transform_vector(far - near),
+            self.world.transform_vector(along),
         )
     }
 
@@ -367,28 +365,38 @@ impl Viewport {
     /// The scene position of a point of the view at a depth past the near
     /// plane: [`Viewport::from_scene`] undone.
     pub fn to_scene(&self, p: Vec3) -> Option<Vec3> {
-        let (near, far) = self.line(p.x, p.y)?;
+        let (near, along) = self.line(p.x, p.y)?;
         let depth = -(self.clip_near + p.z);
-        let s = (depth - near.z) / (far.z - near.z);
+        let s = (depth - near.z) / along.z;
         s.is_finite()
-            .then(|| self.world.transform_point(near + (far - near) * s))
+            .then(|| self.world.transform_point(near + along * s))
     }
 
     pub fn size(&self) -> (f32, f32) {
         (self.width, self.height)
     }
 
-    /// The points of the near and far clip planes under a point of the
-    /// view, in view space.
+    /// The point of the near clip plane under a point of the view, and the
+    /// way from it towards the far plane's, in view space. The far point is
+    /// taken as it unprojects, `(x, y, z, w)`: an infinite projection's has
+    /// `w` 0, a point at infinity that is only a direction. Scaling the
+    /// difference of the two points by both `w`s keeps it finite there and
+    /// its sense elsewhere, as the two `w`s of a projection's near and far
+    /// planes share a sign.
     fn line(&self, x: f32, y: f32) -> Option<(Vec3, Vec3)> {
         let ndc_x = x / self.width * 2.0 - 1.0;
         let ndc_y = 1.0 - y / self.height * 2.0;
         let unproject = |depth: f32| {
             let [px, py, pz, w] = self.unprojection.project(Vec3::new(ndc_x, ndc_y, depth));
-            (w.abs() > f32::EPSILON).then(|| Vec3::new(px / w, py / w, pz / w))
+            (Vec3::new(px, py, pz), w)
         };
-        let (near, far) = (unproject(0.0)?, unproject(1.0)?);
-        ((far.z - near.z).abs() > f32::EPSILON).then_some((near, far))
+        let ((near, near_w), (far, far_w)) = (unproject(0.0), unproject(1.0));
+        if near_w.abs() <= f32::EPSILON {
+            return None;
+        }
+        let along = far * near_w - near * far_w;
+        let near = near * (1.0 / near_w);
+        (along.z.abs() > f32::EPSILON).then_some((near, along))
     }
 }
 
@@ -621,5 +629,44 @@ mod tests {
         let hits = pick(&s, &v.ray(50.0, 50.0).unwrap(), |_| true);
         assert_eq!(hits.len(), 1);
         assert!(pick(&s, &v.ray(100.0, 50.0).unwrap(), |_| true).is_empty());
+    }
+
+    #[test]
+    fn an_infinite_far_projection_still_picks_and_maps() {
+        // Near 1, far at infinity, rows as Qt's documentation writes them:
+        // the far plane unprojects to a point at infinity, w = 0.
+        let gl = Mat4([
+            [1.0, 0.0, 0.0, 0.0],
+            [0.0, 1.0, 0.0, 0.0],
+            [0.0, 0.0, -1.0, -1.0],
+            [0.0, 0.0, -2.0, 0.0],
+        ]);
+        let custom = Camera::Custom {
+            projection: gl,
+            frustum_culling: false,
+        };
+        let mut s = Scene::new();
+        let cube = model(&mut s, Primitive::Cube, Vec3::ZERO, CullMode::Back);
+        camera(&mut s, custom, 300.0);
+        let v = Viewport::of_scene(&s, 200.0, 100.0).unwrap();
+        let r = v.ray(100.0, 50.0).expect("a ray through the middle");
+        assert!(
+            close(r.origin.z, 300.0) && close(r.direction.z, -1.0),
+            "{r:?}"
+        );
+        let hits = pick(&s, &r, |_| true);
+        assert_eq!(hits.len(), 1);
+        assert_eq!(hits[0].node, cube);
+        assert!(close(hits[0].distance, 250.0), "{:?}", hits[0]);
+        let o = v.from_scene(Vec3::ZERO).unwrap();
+        assert!(
+            close(o.x, 100.0) && close(o.y, 50.0) && close(o.z, 299.0),
+            "{o:?}"
+        );
+        let back = v.to_scene(Vec3::new(150.0, 25.0, 299.0)).unwrap();
+        assert!(
+            close(back.x, 150.0) && close(back.y, 150.0) && back.z.abs() < 1e-2,
+            "{back:?}"
+        );
     }
 }

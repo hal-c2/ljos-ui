@@ -25,17 +25,19 @@ Feature: Cameras with a projection of their own
       Rectangle {
         width: 200; height: 100; color: "black"
         property View3D view
-        property real toX: 0
-        property real toY: 0
-        property real toZ: 0
-        property real fromX: -1
-        property real fromZ: -1
+        property real toX: 0; property real toY: 0; property real toZ: 0
+        property real fromX: -1; property real fromZ: -1
+        property real asideX: 0; property real asideY: 0; property real asideZ: -1
         property string hit: ""
         function measure() {
           const at = view.camera.mapToViewport(Qt.vector3d(0, 0, 0))
           toX = at.x; toY = at.y; toZ = at.z
           const back = view.camera.mapFromViewport(Qt.vector3d(0.25, 0.5, 200))
           fromX = back.x; fromZ = back.z
+        }
+        function measureAside() {
+          const p = view.camera.mapFromViewport(Qt.vector3d(0.5, 0.25, 200))
+          asideX = p.x; asideY = p.y; asideZ = p.z
         }
         function centre() { view.camera.projection.m13 = 0 }
         function endless() { view.camera.projection = Qt.matrix4x4(1, 0, 0.5, 0, 0, 2, 0, 0, 0, 0, -1, -200, 0, 0, -1, 0) }
@@ -110,13 +112,6 @@ Feature: Cameras with a projection of their own
       Then the pixel at 100, 50 of the window is within 2 of "#ff0000"
       And the pixel at 50, 50 of the window is "#1e1e1e"
 
-    Scenario: A point maps to the view where it is drawn, and back
-      When the method "measure" of "root" is called
-      Then the property "toX" of "root" is within 0.001 of 0.25
-      And the property "toY" of "root" is within 0.001 of 0.5
-      And the property "toZ" of "root" is within 0.01 of 200
-      And the property "fromX" of "root" is within 0.01 of 0
-      And the property "fromZ" of "root" is within 0.01 of 0
 
   Rule: A CustomCamera draws through the matrix it is given
 
@@ -125,14 +120,6 @@ Feature: Cameras with a projection of their own
       Then the pixel at 50, 50 of the window is within 2 of "#ff0000"
       And the pixel at 100, 50 of the window is "#1e1e1e"
       And the pixel at 63, 50 of the window is "#1e1e1e"
-
-    Scenario: A point maps to the view through the matrix, and back
-      When the property "custom" of "root" is set to true
-      And the method "measure" of "root" is called
-      Then the property "toX" of "root" is within 0.001 of 0.25
-      And the property "toZ" of "root" is within 0.01 of 200
-      And the property "fromX" of "root" is within 0.01 of 0
-      And the property "fromZ" of "root" is within 0.01 of 0
 
     Scenario: Writing one member of the matrix redraws through the new one
       When the property "custom" of "root" is set to true
@@ -156,6 +143,22 @@ Feature: Cameras with a projection of their own
       When the property "x" of "square" is set to 2000
       Then the pixel at 50, 50 of the window is "#1e1e1e"
 
+  Rule: Each maps a point to the view where it draws it, and back
+
+    Scenario Outline: A point maps to the view and back through <camera>
+      When the property "custom" of "root" is set to <custom>
+      And the method "measure" of "root" is called
+      Then the property "toX" of "root" is within 0.001 of 0.25
+      And the property "toY" of "root" is within 0.001 of 0.5
+      And the property "toZ" of "root" is within 0.01 of 200
+      And the property "fromX" of "root" is within 0.01 of 0
+      And the property "fromZ" of "root" is within 0.01 of 0
+
+      Examples:
+        | camera                | custom |
+        | the frustum's edges   | false  |
+        | the matrix            | true   |
+
   # Qt 6.12's View3D.pick sends its ray through the middle of the view for
   # these cameras whatever their frustum, so it hits the square at the
   # view's middle, where nothing is drawn. Ljós picks what is drawn.
@@ -173,3 +176,19 @@ Feature: Cameras with a projection of their own
         | custom |
         | false  |
         | true   |
+
+    # With its far plane at infinity the far end of every ray is a point at
+    # infinity, a direction. Qt 6.12 picks through the middle here as well,
+    # and maps the point aside to 137.3, 68.6, 25.4, short of the square's
+    # plane; the point 200 past the near plane is on it, at 150, 75, 0.
+    Scenario: A matrix with no far plane still picks and maps back
+      When the property "custom" of "root" is set to true
+      And the method "endless" of "root" is called
+      And the method "pickAt" of "root" is called with 50, 50
+      Then the property "hit" of "root" is "square"
+      When the method "pickAt" of "root" is called with 100, 50
+      Then the property "hit" of "root" is "nothing"
+      When the method "measureAside" of "root" is called
+      Then the property "asideX" of "root" is within 0.01 of 150
+      And the property "asideY" of "root" is within 0.01 of 75
+      And the property "asideZ" of "root" is within 0.01 of 0
