@@ -110,10 +110,7 @@ pub(crate) fn primitive(
             polygon_mode: wgpu::PolygonMode::Line,
             ..Default::default()
         },
-        // Lines have no face to cull. They have no face to shade by
-        // either: every line fragment is front-facing, so a back face's
-        // edges are lit as its front's would be, normals unflipped
-        // (hal-c2/ljos-ui#1407).
+        // Lines have no face to cull.
         Wire::Edges => wgpu::PrimitiveState {
             topology: wgpu::PrimitiveTopology::LineList,
             ..Default::default()
