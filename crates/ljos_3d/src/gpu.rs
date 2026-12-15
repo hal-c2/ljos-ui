@@ -102,6 +102,9 @@ struct FrameUniform {
     fog_transmit: [f32; 4],
     /// The DebugSettings term drawn in place of the light, 0 for none.
     debug: [f32; 4],
+    /// The way an orthographic camera's parallel rays run: its forward,
+    /// unless a custom projection shears them.
+    rays: [f32; 4],
 }
 
 #[repr(C)]
@@ -1112,6 +1115,28 @@ fn blend_state(mode: BlendMode) -> wgpu::BlendState {
 
 /// Writes the environment's fog and whether highlights are widened.
 /// A depth fog with no far of its own is whole at the camera's far clip.
+/// A far clip plane as the GPU is given it: one at infinity, an infinite
+/// projection's, as the largest number, which divides to nothing as
+/// infinity does without a shader compiler folding it into a NaN.
+fn finite_far(far: f32) -> f32 {
+    far.min(f32::MAX)
+}
+
+/// The way the parallel rays of the orthographic projection `proj` run
+/// through the scene, for a camera placed at `world`: from a point of the
+/// near plane to the far plane's point under it. A custom projection may
+/// shear them off the camera's forward. `None` for one with no inverse.
+fn parallel_rays(proj: &Mat4, world: &Mat4) -> Option<Vec3> {
+    let inv = proj.inverse()?;
+    let at = |depth: f32| {
+        let [x, y, z, w] = inv.project(Vec3::new(0.0, 0.0, depth));
+        (w != 0.0).then(|| Vec3::new(x, y, z) * (1.0 / w))
+    };
+    let along = world.transform_vector(at(1.0)? - at(0.0)?).normalized();
+    (along.length() > 0.0 && along.x.is_finite() && along.y.is_finite() && along.z.is_finite())
+        .then_some(along)
+}
+
 fn fog_uniforms(frame: &mut FrameUniform, environment: &Environment, clip_far: f32) {
     frame.fog_transmit[2] = f32::from(u8::from(environment.specular_aa));
     let Some(fog) = &environment.fog else {
@@ -2611,7 +2636,7 @@ impl Renderer {
             (None, None) => None,
         };
         environment_uniforms(&mut frame, environment, around, bound, levels);
-        let clip_far = camera.map_or(1.0, |(c, _)| c.clip_planes().1);
+        let clip_far = camera.map_or(1.0, |(c, _)| finite_far(c.clip_planes().1));
         fog_uniforms(&mut frame, environment, clip_far);
         frame.debug[0] = environment.debug.material_override as u32 as f32;
         if processed && (!captured || environment.behind) {
@@ -2624,6 +2649,9 @@ impl Renderer {
             let ortho = camera.is_orthographic();
             frame.camera = [p.x, p.y, p.z, f32::from(u8::from(ortho))];
             frame.camera_dir = [d.x, d.y, d.z, 0.0];
+            let r = ortho.then(|| parallel_rays(&proj, &world)).flatten();
+            let r = r.unwrap_or(d);
+            frame.rays = [r.x, r.y, r.z, 0.0];
         }
         let mut ambient = [0.0f32; 3];
         let mut count = 0;
@@ -3072,7 +3100,10 @@ impl Renderer {
             next[slot as usize] = uniform;
         }
         write_slots(queue, target, self.model_stride);
-        let (near, far) = camera.map_or((0.0, 1.0), |(c, _)| c.clip_planes());
+        let (near, far) = camera.map_or((0.0, 1.0), |(c, _)| {
+            let (near, far) = c.clip_planes();
+            (near, finite_far(far))
+        });
         let inverse_projection = proj.inverse().unwrap_or(Mat4::IDENTITY);
         // Materials read it while they draw, so it is drawn before the scene;
         // the post passes' own is drawn after, and only when they ask.
@@ -3809,6 +3840,48 @@ mod tests {
         assert_eq!(pick_samples(&webgpu, 8), 4, "down to the most there is");
         assert_eq!(pick_samples(&[1, 2, 4, 8], 2), 2);
         assert_eq!(pick_samples(&[1], 8), 1, "none without multisampling");
+    }
+
+    #[test]
+    fn a_sheared_orthographic_projection_casts_its_rays_slanted() {
+        // x on screen moves with depth: the rays lean to +x as they go in.
+        let proj = Mat4([
+            [1.0, 0.0, 0.0, 0.0],
+            [0.0, 1.0, 0.0, 0.0],
+            [1.0, 0.0, -0.1, 0.0],
+            [0.0, 0.0, 0.0, 1.0],
+        ]);
+        let r = parallel_rays(&proj, &Mat4::IDENTITY).unwrap();
+        let h = std::f32::consts::FRAC_1_SQRT_2;
+        assert!(
+            (r.x - h).abs() < 1e-5 && r.y.abs() < 1e-5 && (r.z + h).abs() < 1e-5,
+            "{r:?}"
+        );
+        let turned = Mat4::from_trs(
+            Vec3::ZERO,
+            Quat::from_axis_angle(Vec3::new(0.0, 1.0, 0.0), std::f32::consts::FRAC_PI_2),
+            Vec3::ONE,
+        );
+        let straight = Camera::Orthographic {
+            clip_near: 10.0,
+            clip_far: 1000.0,
+            horizontal_magnification: 1.0,
+            vertical_magnification: 1.0,
+            frustum_culling: false,
+        }
+        .projection(200.0, 100.0);
+        let r = parallel_rays(&straight, &turned).unwrap();
+        let d = turned.forward();
+        assert!(
+            (r - d).length() < 1e-5,
+            "an unsheared one looks ahead: {r:?} {d:?}"
+        );
+    }
+
+    #[test]
+    fn a_far_plane_at_infinity_reaches_the_gpu_as_the_largest_float() {
+        assert_eq!(finite_far(f32::INFINITY), f32::MAX);
+        assert_eq!(finite_far(1000.0), 1000.0);
     }
 
     #[test]
