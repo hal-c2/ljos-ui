@@ -384,7 +384,13 @@ impl Mat4 {
         inv[3][1] = (a(0, 0) * c3 - a(0, 1) * c1 + a(0, 2) * c0) * d;
         inv[3][2] = (-a(3, 0) * s3 + a(3, 1) * s1 - a(3, 2) * s0) * d;
         inv[3][3] = (a(2, 0) * s3 - a(2, 1) * s1 + a(2, 2) * s0) * d;
-        Some(Mat4(inv))
+        // A normal determinant does not keep every entry in range: one
+        // brought near 1 from diag(1792, 1792, 1792, 2^-118) has an entry
+        // past f32::MAX, where the matrix as it is inverts.
+        inv.iter()
+            .flatten()
+            .all(|v| v.is_finite())
+            .then_some(Mat4(inv))
     }
 
     /// The matrix that carries normals: the inverse transpose of the upper
@@ -463,6 +469,24 @@ mod tests {
         let inv = m.inverse().expect("a translation inverts");
         assert_eq!(inv.0[3], [-far, far, -far, 1.0]);
         assert!(m.inverse_projective().is_some());
+    }
+
+    #[test]
+    fn a_matrix_whose_balanced_inverse_overflows_inverts_as_it_is() {
+        // Brought near 1 it is diag(1.75, 1.75, 1.75, 2^-128), whose
+        // inverse's last entry is past f32::MAX (review on #1421).
+        let tiny = 2f32.powi(-118);
+        let mut m = Mat4::IDENTITY;
+        for i in 0..3 {
+            m.0[i][i] = 1792.0;
+        }
+        m.0[3][3] = tiny;
+        let inv = m.inverse().expect("the true inverse fits");
+        assert!(inv.0.iter().flatten().all(|v| v.is_finite()));
+        assert!((inv.0[0][0] * 1792.0 - 1.0).abs() < 1e-6);
+        assert!((inv.0[3][3] * tiny - 1.0).abs() < 1e-6);
+        let p = m.inverse_projective().expect("a projective inverse");
+        assert!(p.0.iter().flatten().all(|v| v.is_finite()));
     }
 
     #[test]
