@@ -1122,6 +1122,21 @@ fn finite_far(far: f32) -> f32 {
     far.min(f32::MAX)
 }
 
+/// What the shaders unproject a point of the view with: the exact inverse
+/// of `proj`, whatever its scale as a whole, as some read it without a
+/// divide by `w`. The identity for a projection with none.
+fn unprojection(proj: &Mat4) -> Mat4 {
+    proj.inverse().unwrap_or(Mat4::IDENTITY)
+}
+
+/// The sky's unprojection: from a point of the view to the direction the
+/// camera looks through it, turned with the camera but not moved with it.
+fn sky_unprojection(proj: &Mat4, view: &Mat4) -> Mat4 {
+    let mut turn = *view;
+    turn.0[3] = [0.0, 0.0, 0.0, 1.0];
+    unprojection(&(*proj * turn))
+}
+
 /// The way the parallel rays of the orthographic projection `proj` run
 /// through the scene, for a camera placed at `world`: from a point of the
 /// near plane to the far plane's point under it. A custom projection may
@@ -2608,11 +2623,7 @@ impl Renderer {
                         column[1] = -column[1];
                     }
                 }
-                let mut turn = view;
-                turn.0[3] = [0.0, 0.0, 0.0, 1.0];
-                // The sky shader divides by `w`, so the projection's scale
-                // as a whole is no matter.
-                let sky = (proj * turn).inverse_projective().unwrap_or(Mat4::IDENTITY);
+                let sky = sky_unprojection(&proj, &view);
                 (view, proj, proj * view, sky)
             }
             None => (
@@ -3107,14 +3118,7 @@ impl Renderer {
             let (near, far) = c.clip_planes();
             (near, finite_far(far))
         });
-        // A custom material reads it as the true inverse where there is
-        // one. A projection scaled so far down that its determinant is
-        // subnormal still unprojects, off only by a scale that dividing by
-        // `w`, as depth is read back, takes away.
-        let inverse_projection = proj
-            .inverse()
-            .or_else(|| proj.inverse_projective())
-            .unwrap_or(Mat4::IDENTITY);
+        let inverse_projection = unprojection(&proj);
         // Materials read it while they draw, so it is drawn before the scene;
         // the post passes' own is drawn after, and only when they ask.
         let material_depth = draws
@@ -3894,6 +3898,81 @@ mod tests {
             (r - d).length() < 1e-5,
             "an unsheared one looks ahead: {r:?} {d:?}"
         );
+    }
+
+    /// `proj` multiplied through by 2^-35, which draws the same picture.
+    fn shrunk(proj: &Mat4) -> Mat4 {
+        Mat4(proj.0.map(|c| c.map(|v| v * 2f32.powi(-35))))
+    }
+
+    fn sheared_frustum() -> Mat4 {
+        // Qt's rows (1,0,0.5,0; 0,2,0,0; 0,0,-11/9,-2000/9; 0,0,-1,0).
+        Mat4([
+            [1.0, 0.0, 0.0, 0.0],
+            [0.0, 2.0, 0.0, 0.0],
+            [0.5, 0.0, -11.0 / 9.0, -1.0],
+            [0.0, 0.0, -2000.0 / 9.0, 0.0],
+        ])
+    }
+
+    fn near_enough(a: &Mat4, b: &Mat4) -> bool {
+        a.0.iter()
+            .flatten()
+            .zip(b.0.iter().flatten())
+            .all(|(x, y)| (x - y).abs() <= 1e-5 * x.abs().max(y.abs()).max(1.0))
+    }
+
+    #[test]
+    fn a_projection_scaled_down_casts_its_rays_the_same_way() {
+        let proj = Mat4([
+            [1.0, 0.0, 0.0, 0.0],
+            [0.0, 1.0, 0.0, 0.0],
+            [1.0, 0.0, -0.1, 0.0],
+            [0.0, 0.0, 0.0, 1.0],
+        ]);
+        let want = parallel_rays(&proj, &Mat4::IDENTITY).unwrap();
+        let got = parallel_rays(&shrunk(&proj), &Mat4::IDENTITY);
+        assert!(
+            got.is_some_and(|r| (r - want).length() < 1e-5),
+            "{got:?} {want:?}"
+        );
+    }
+
+    #[test]
+    fn a_projection_scaled_down_unprojects_exactly_up_to_its_scale() {
+        let proj = sheared_frustum();
+        let want = unprojection(&proj);
+        let got = unprojection(&shrunk(&proj));
+        let back = Mat4(got.0.map(|c| c.map(|v| v * 2f32.powi(-35))));
+        assert!(near_enough(&back, &want), "{:?} {:?}", got.0, want.0);
+    }
+
+    #[test]
+    fn a_projection_scaled_down_shows_the_same_sky() {
+        let proj = sheared_frustum();
+        let view = Mat4::from_trs(
+            Vec3::new(5.0, -2.0, 300.0),
+            Quat::from_axis_angle(Vec3::new(0.0, 1.0, 0.0), 0.7),
+            Vec3::ONE,
+        )
+        .inverse()
+        .unwrap();
+        let want = sky_unprojection(&proj, &view);
+        let got = sky_unprojection(&shrunk(&proj), &view);
+        for p in [
+            Vec3::new(0.0, 0.0, 1.0),
+            Vec3::new(-1.0, 1.0, 1.0),
+            Vec3::new(1.0, -1.0, 0.5),
+        ] {
+            let [x, y, z, w] = want.project(p);
+            let a = Vec3::new(x, y, z) * (1.0 / w);
+            let [x, y, z, w] = got.project(p);
+            let b = Vec3::new(x, y, z) * (1.0 / w);
+            assert!(
+                (a.normalized() - b.normalized()).length() < 1e-5,
+                "{p:?}: {a:?} {b:?}"
+            );
+        }
     }
 
     #[test]

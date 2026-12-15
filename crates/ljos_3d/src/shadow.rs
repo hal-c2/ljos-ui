@@ -553,6 +553,17 @@ mod tests {
     /// other depths.
     #[test]
     fn a_cascade_ends_at_its_depth_however_a_projection_leans() {
+        a_leaning_projections_first_cascade_holds_its_receiver(1.0);
+    }
+
+    /// The same, through the projection multiplied by 2^-35, which draws
+    /// the same picture and so casts the same cascades.
+    #[test]
+    fn a_cascade_ends_at_its_depth_however_a_projection_is_scaled() {
+        a_leaning_projections_first_cascade_holds_its_receiver(2f32.powi(-35));
+    }
+
+    fn a_leaning_projections_first_cascade_holds_its_receiver(scale: f32) {
         let world = sun(0.0);
         let light = Light::Directional {
             color: crate::Color::WHITE,
@@ -570,12 +581,15 @@ mod tests {
         // Near 1, far 10, x leaning into depth by 0.01; Qt's rows
         // (1,0,0,0; 0,1,0,0; 0.01,0,-11/9,-20/9; 0,0,-1,0) as columns.
         let camera = Camera::Custom {
-            projection: Mat4([
-                [1.0, 0.0, 0.01, 0.0],
-                [0.0, 1.0, 0.0, 0.0],
-                [0.0, 0.0, -11.0 / 9.0, -1.0],
-                [0.0, 0.0, -20.0 / 9.0, 0.0],
-            ]),
+            projection: Mat4(
+                [
+                    [1.0, 0.0, 0.01, 0.0],
+                    [0.0, 1.0, 0.0, 0.0],
+                    [0.0, 0.0, -11.0 / 9.0, -1.0],
+                    [0.0, 0.0, -20.0 / 9.0, 0.0],
+                ]
+                .map(|c| c.map(|v| v * scale)),
+            ),
             frustum_culling: false,
         };
         let view_proj = camera.projection(1.0, 1.0);
