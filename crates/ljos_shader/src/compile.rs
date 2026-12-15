@@ -10,13 +10,40 @@ use naga::{
 use crate::reflect::{WGSL_FRAGMENT, WGSL_VERTEX, wgsl_with_prelude};
 use crate::rewrite::{TEXTURE_SUFFIX, rewrite};
 use crate::{
-    Block, Compiled, Error, MATRIX_MEMBER, Member, OPACITY_MEMBER, OWN_BLOCK_OFFSET, SIZE_MEMBER,
-    Sampler, Stage, Type,
+    BLOCK_ALIGNMENT, Block, Compiled, Error, MATRIX_MEMBER, Member, OPACITY_MEMBER,
+    OWN_BLOCK_OFFSET, SIZE_MEMBER, Sampler, Stage, Type,
 };
 
 /// The first binding of a GLSL vertex stage's textures in WGSL: half of
 /// the bindings wgpu allows in a group, so far past a fragment stage's.
 const VERTEX_TEXTURES: u32 = 500;
+
+/// Compiles the shader file `name` (by its suffix: GLSL 440 `.vert` or
+/// `.frag`, one stage; `.wgsl`, its fragment stage and its vertex stage if
+/// it has one) to the stages its `.ljsh` holds. `None`: `name` is no
+/// shader file. What `ljos shaders` writes, and what a build carries for a
+/// program that links no naga.
+pub fn compile_file(name: &str, source: &str) -> Option<Result<Vec<Compiled>, Error>> {
+    let suffix = name.rsplit_once('.')?.1;
+    Some(match suffix {
+        "vert" => compile(source, Stage::Vertex).map(|stage| vec![stage]),
+        "frag" => compile(source, Stage::Fragment).map(|stage| vec![stage]),
+        "wgsl" => compile_wgsl_file(source),
+        _ => return None,
+    })
+}
+
+fn compile_wgsl_file(source: &str) -> Result<Vec<Compiled>, Error> {
+    let mut stages = Vec::with_capacity(2);
+    match compile_wgsl(source, Stage::Vertex) {
+        Ok(vertex) => stages.push(vertex),
+        // The item's default vertex stage draws it.
+        Err(Error::NoVertex) => {}
+        Err(e) => return Err(e),
+    }
+    stages.push(compile_wgsl(source, Stage::Fragment)?);
+    Ok(stages)
+}
 
 /// Compiles one stage of a GLSL 440 shader (Qt's layout).
 pub fn compile(source: &str, stage: Stage) -> Result<Compiled, Error> {
@@ -214,15 +241,17 @@ fn gl_texts(
     })
 }
 
-/// The uniform blocks the GL text has, by group: group 0 at the start of
-/// the program's buffer, group 1 at [`OWN_BLOCK_OFFSET`]. `name` gives a
-/// member's name by its group and its name in the source.
+/// The uniform blocks the GL text has, each a range of the program's
+/// buffer: by group and binding, the first at its start, group 1's from
+/// [`OWN_BLOCK_OFFSET`], and each after the one before it at the next
+/// multiple of [`BLOCK_ALIGNMENT`]. `name` gives a member's name by its
+/// group and its name in the source.
 fn blocks(
     module: &Module,
     reflection: &glsl::ReflectionInfo,
     name: impl Fn(u32, &str) -> String,
 ) -> Vec<Block> {
-    let mut found: Vec<Block> = module
+    let mut all: Vec<_> = module
         .global_variables
         .iter()
         .filter(|(_, v)| v.space == AddressSpace::Uniform)
@@ -230,36 +259,52 @@ fn blocks(
             let TypeInner::Struct { members, span } = &module.types[var.ty].inner else {
                 return None;
             };
-            let (group, binding) = var
+            let at = var
                 .binding
                 .as_ref()
                 .map_or((0, 0), |b| (b.group, b.binding));
-            let offset = if group == 0 { 0 } else { OWN_BLOCK_OFFSET };
-            Some(Block {
-                // Only what the stage reads is in its GL text.
-                gl_name: reflection.uniforms.get(&handle)?.clone(),
-                group,
-                binding,
-                offset,
-                // GL binds the block's std140 size, which is at least a
-                // `vec4`; WGSL's span can be shorter.
-                size: (*span)
-                    .max(std140(module, var.ty).size)
-                    .next_multiple_of(16),
-                members: members
-                    .iter()
-                    .filter_map(|m| {
-                        Some(Member {
-                            name: name(group, m.name.as_deref()?),
-                            offset: offset + m.offset,
-                            ty: ty(&module.types[m.ty].inner),
-                        })
-                    })
-                    .collect(),
-            })
+            // GL binds the block's std140 size, which is at least a
+            // `vec4`; WGSL's span can be shorter.
+            let size = (*span)
+                .max(std140(module, var.ty).size)
+                .next_multiple_of(16);
+            Some((at, handle, members, size))
         })
         .collect();
-    found.sort_by_key(|b| (b.group, b.binding));
+    all.sort_by_key(|b| b.0);
+    // Every block of the module is laid out, read or not: both stages
+    // come from one module, so a block is where the other stage has it.
+    // Stages from two files are placed again by `Program::new`.
+    let mut end: u32 = 0;
+    let mut found = Vec::new();
+    for ((group, binding), handle, members, size) in all {
+        let mut offset = end.next_multiple_of(BLOCK_ALIGNMENT);
+        if group > 0 {
+            offset = offset.max(OWN_BLOCK_OFFSET);
+        }
+        end = offset + size;
+        // Only what the stage reads is in its GL text.
+        let Some(gl_name) = reflection.uniforms.get(&handle) else {
+            continue;
+        };
+        found.push(Block {
+            gl_name: gl_name.clone(),
+            group,
+            binding,
+            offset,
+            size,
+            members: members
+                .iter()
+                .filter_map(|m| {
+                    Some(Member {
+                        name: name(group, m.name.as_deref()?),
+                        offset: offset + m.offset,
+                        ty: ty(&module.types[m.ty].inner),
+                    })
+                })
+                .collect(),
+        });
+    }
     found
 }
 

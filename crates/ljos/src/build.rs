@@ -1165,7 +1165,7 @@ impl Options {
                 continue;
             }
             let bytes = std::fs::read(path).map_err(unread(path))?;
-            if let Some(stage) = shader_stage(key) {
+            if is_shader_source(key) {
                 let artifact_key = format!("{key}.{}", ljos_shader::ARTIFACT_SUFFIX);
                 if carried.contains_key(&artifact_key) {
                     // The project's own, which the loop carries as it is:
@@ -1174,7 +1174,7 @@ impl Options {
                     if !left_out.contains(&artifact_key) {
                         precompiled.insert(key.clone(), artifact_key);
                     }
-                } else if let Some(artifact) = precompiled_shader(&bytes, stage) {
+                } else if let Some(artifact) = precompiled_shader(key, &bytes) {
                     source.insert_resource(artifact_key.clone(), artifact.into_bytes());
                     precompiled.insert(key.clone(), artifact_key);
                 }
@@ -1923,34 +1923,31 @@ impl Options {
     }
 }
 
-/// The stage of a ShaderEffect's shader source a carried file (`key`)
-/// is, by its extension: `.frag` or `.vert`.
-fn shader_stage(key: &str) -> Option<ljos_shader::Stage> {
-    let extension = key.rsplit_once('.')?.1;
-    if extension.eq_ignore_ascii_case("frag") {
-        Some(ljos_shader::Stage::Fragment)
-    } else if extension.eq_ignore_ascii_case("vert") {
-        Some(ljos_shader::Stage::Vertex)
-    } else {
-        None
-    }
+/// Whether a carried file (`key`) is a shader source, by its extension: a
+/// ShaderEffect's GLSL `.frag` or `.vert`, or a WGSL file.
+fn is_shader_source(key: &str) -> bool {
+    key.rsplit_once('.').is_some_and(|(_, extension)| {
+        ["frag", "vert", "wgsl"]
+            .iter()
+            .any(|kind| extension.eq_ignore_ascii_case(kind))
+    })
 }
 
-/// The program a carried shader source (`bytes`, of `stage`) compiles
-/// to, as a `.ljsh` file's text, for a source the project carries no
-/// `.ljsh` of its own beside. A ShaderEffect finds it as it finds one
-/// `ljos shaders` made, so a program linked without the shader compiler
-/// (naga, `ljos_quick`'s `shader-compile`, which a shipped program leaves
-/// off) shows its shaders all the same. `None` for one that does not
-/// compile as a ShaderEffect's: a Quick3D material's snippet is a `.frag`
-/// too, and its own compiler reads it when it is shown; a ShaderEffect
-/// given one that fails says why when it is shown in a program that
-/// compiles.
-fn precompiled_shader(bytes: &[u8], stage: ljos_shader::Stage) -> Option<String> {
+/// The program a carried shader source (`key`, `bytes`) compiles to, as a
+/// `.ljsh` file's text (every stage of a WGSL file), for a source the
+/// project carries no `.ljsh` of its own beside. A ShaderEffect or a
+/// ShaderItem finds it as it finds one `ljos shaders` made, so a program
+/// linked without the shader compiler (naga, `ljos_quick`'s
+/// `shader-compile`, which a shipped program leaves off) shows its shaders
+/// all the same. `None` for one that does not compile: a Quick3D
+/// material's snippet is a `.frag` too, and its own compiler reads it when
+/// it is shown; a shader given one that fails says why when it is shown in
+/// a program that compiles.
+fn precompiled_shader(key: &str, bytes: &[u8]) -> Option<String> {
     let text = std::str::from_utf8(bytes).ok()?;
-    ljos_shader::compile(text, stage)
+    ljos_shader::compile_file(&key.to_ascii_lowercase(), text)?
         .ok()
-        .map(|compiled| compiled.to_artifact())
+        .map(|stages| ljos_shader::write_artifact(&stages))
 }
 
 /// Where a build writes the reach of the pack `pack`: `reach.json` beside

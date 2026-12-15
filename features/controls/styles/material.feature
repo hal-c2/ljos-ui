@@ -803,6 +803,81 @@ Feature: The Material style, in Qt's API and in Ljós's
       When the author runs "ljos check ."
       Then the command exits with status 0
 
+    # A plain `import QtQuick.Controls` is Material's controls where
+    # Material's import follows it, or where the program starts with
+    # Material (#1292).
+    Scenario: Qt's controls beside Material's import are migrated to Ljós's Material once
+      Given the file "Main.qml":
+        """qml
+        import QtQuick
+        import QtQuick.Controls
+        import QtQuick.Controls.Material
+        Pane {
+          Material.theme: Material.Dark
+          Button { text: "Go"; highlighted: true }
+        }
+        """
+      When the author runs "ljos migrate --write ."
+      Then the command prints:
+        """
+        lowered ./Main.qml (7 edits)
+        renamed ./Main.qml to Main.ljos; files outside . were not looked in
+        1 files, 1 lowered, 0 kept
+        """
+      And the file "Main.ljos" is:
+        """ljos
+        import Ljos.Ui
+        import Ljos.Controls.Material
+        Pane {
+          Appearance.dark: true
+          Button { text: "Go"; primary: true }
+        }
+        """
+      When the author runs "ljos check ."
+      Then the command exits with status 0
+
+    Scenario: Qt's controls in a program that starts with Material are migrated to Ljós's Material
+      Given the file "Main.qml":
+        """qml
+        import QtQuick
+        import QtQuick.Controls
+        Pane {
+          Button { text: "Go"; highlighted: true }
+        }
+        """
+      When the author runs "ljos migrate --style Material --write ."
+      Then the command prints:
+        """
+        lowered ./Main.qml (3 edits)
+        renamed ./Main.qml to Main.ljos; files outside . were not looked in
+        1 files, 1 lowered, 0 kept
+        """
+      And the file "Main.ljos" is:
+        """ljos
+        import Ljos.Ui
+        import Ljos.Controls.Material
+        Pane {
+          Button { text: "Go"; primary: true }
+        }
+        """
+      When the author runs "ljos check ."
+      Then the command exits with status 0
+
+    Scenario: What the theme has nothing like keeps a file of Qt's controls beside Material's import
+      Given the file "Main.qml":
+        """qml
+        import QtQuick
+        import QtQuick.Controls
+        import QtQuick.Controls.Material
+        Pane { Material.roundedScale: Material.NotRounded }
+        """
+      When the author runs "ljos migrate ."
+      Then the command prints:
+        """
+        kept ./Main.qml:4:8: it sets `Material.roundedScale`, which Ljos.Controls.Material's theme has nothing like yet
+        1 files, 0 lowered, 1 kept
+        """
+
     Scenario: What the theme has nothing like keeps the file
       Given the file "Main.qml":
         """qml

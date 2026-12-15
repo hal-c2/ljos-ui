@@ -118,7 +118,9 @@ fn theme(engine: &Engine) -> Option<ObjectId> {
     if let Some(t) = slot.0.get().filter(|t| engine.is_alive(*t)) {
         return Some(t);
     }
-    let t = engine.untrack(|| engine.singleton_by_name(MODULE, "MaterialTheme"));
+    // Tracked, as `Colors` is read for Appearance: a scheme that could not
+    // be made is tried again, and what read it is told.
+    let t = engine.singleton_by_name(MODULE, "MaterialTheme");
     slot.0.set(t);
     t
 }
@@ -306,7 +308,7 @@ pub fn register(engine: &Engine) {
         for prop in GIVEN {
             let _ = e.watch(att, prop, move |e, _| {
                 if matches!(
-                    e.provenance(att, prop),
+                    e.given_provenance(att, prop),
                     Some(Provenance::Assigned | Provenance::Bound)
                 ) {
                     given_where_passed::<MaterialScope>(e, att);

@@ -31,7 +31,7 @@ pub mod reflect;
 mod rewrite;
 
 #[cfg(feature = "compile")]
-pub use compile::{compile, compile_wgsl};
+pub use compile::{compile, compile_file, compile_wgsl};
 #[cfg(feature = "compile")]
 pub use reflect::{Language, PropertyType, Reflected, Uniform, reflect};
 
@@ -47,6 +47,12 @@ const FORMAT: u32 = 2;
 /// of `GL_UNIFORM_BUFFER_OFFSET_ALIGNMENT`, and wgpu at one of
 /// `min_uniform_buffer_offset_alignment`; 256 is the largest either asks.
 pub const OWN_BLOCK_OFFSET: u32 = 256;
+
+/// What each block's range of the buffer starts at a multiple of: the
+/// largest `GL_UNIFORM_BUFFER_OFFSET_ALIGNMENT` or
+/// `min_uniform_buffer_offset_alignment` a device asks, so one layout
+/// binds on every device.
+pub const BLOCK_ALIGNMENT: u32 = OWN_BLOCK_OFFSET;
 
 /// The members of a WGSL file's `ljos` block, as the painter fills them:
 /// its matrix and opacity under Qt's names, which a GLSL file's block has.
@@ -103,8 +109,9 @@ pub struct Block {
     /// group 1 is a WGSL file's own.
     pub group: u32,
     pub binding: u32,
-    /// Where it starts in the program's one buffer: 0 for group 0,
-    /// [`OWN_BLOCK_OFFSET`] for group 1.
+    /// Where it starts in the program's one buffer: 0 for group 0; group
+    /// 1's blocks from [`OWN_BLOCK_OFFSET`], each at a multiple of
+    /// [`BLOCK_ALIGNMENT`] past the end of the one before it.
     pub offset: u32,
     /// Bytes, with std140's padding.
     pub size: u32,
@@ -516,7 +523,7 @@ const DEFAULT_FRAGMENT_ARTIFACT: &str = include_str!("../defaults/default.frag.l
 pub struct Program {
     pub vertex: Arc<Compiled>,
     pub fragment: Arc<Compiled>,
-    /// Both stages' members, each once.
+    /// Both stages' members, each once per block it is in.
     pub members: Vec<Member>,
     /// The buffer's size: to the end of its last block.
     pub size: u32,
@@ -525,8 +532,12 @@ pub struct Program {
 /// The part of a program's buffer a group's blocks read.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Range {
-    /// The group, which is the GL binding point too.
+    /// The block's group and binding in the WGSL.
     pub group: u32,
+    pub binding: u32,
+    /// Its GL binding point: its place in [`Program::ranges`], so group
+    /// 0's block is at 0 and each own block has one of its own.
+    pub point: u32,
     pub offset: u32,
     pub size: u32,
 }
@@ -534,26 +545,54 @@ pub struct Range {
 impl Program {
     /// Pairs two shaders. Qt gives both stages one buffer, so a member both
     /// declare must be at the same place in each; a WGSL file's blocks are
-    /// two parts of that buffer, by group.
+    /// ranges of that buffer, by group and binding.
+    ///
+    /// The two stages can come from different files, each of which placed
+    /// its blocks after the ones it declares, so the program places them
+    /// again: every block either stage reads, by group and binding, at the
+    /// larger of its two sizes, as [`Compiled`] lays out one file's.
     pub fn new(vertex: Arc<Compiled>, fragment: Arc<Compiled>) -> Result<Self, Error> {
-        let mut members: Vec<Member> = Vec::new();
-        let mut size = 0;
+        let mut sizes: Vec<((u32, u32), u32)> = Vec::new();
+        for b in vertex.blocks.iter().chain(&fragment.blocks) {
+            let at = (b.group, b.binding);
+            match sizes.iter_mut().find(|(k, _)| *k == at) {
+                Some((_, size)) => *size = (*size).max(b.size),
+                None => sizes.push((at, b.size)),
+            }
+        }
+        sizes.sort_by_key(|(at, _)| *at);
+        let mut size: u32 = 0;
+        let mut places: Vec<((u32, u32), u32)> = Vec::new();
+        for ((group, binding), block_size) in sizes {
+            let mut offset = size.next_multiple_of(BLOCK_ALIGNMENT);
+            if group > 0 {
+                offset = offset.max(OWN_BLOCK_OFFSET);
+            }
+            size = offset + block_size;
+            places.push(((group, binding), offset));
+        }
+        let vertex = placed(vertex, &places);
+        let fragment = placed(fragment, &places);
+
+        // A member is one per block: two blocks may share a struct, and so
+        // its members' names, each at its own place.
+        let mut members: Vec<((u32, u32), Member)> = Vec::new();
         for block in vertex.blocks.iter().chain(&fragment.blocks) {
-            size = size.max(block.offset + block.size);
+            let at = (block.group, block.binding);
             for m in &block.members {
-                match members.iter().find(|n| n.name == m.name) {
-                    Some(n) if n.offset != m.offset || n.ty != m.ty => {
+                match members.iter().find(|(k, n)| *k == at && n.name == m.name) {
+                    Some((_, n)) if n.offset != m.offset || n.ty != m.ty => {
                         return Err(Error::Mismatch(m.name.clone()));
                     }
                     Some(_) => {}
-                    None => members.push(m.clone()),
+                    None => members.push((at, m.clone())),
                 }
             }
         }
         Ok(Self {
             vertex,
             fragment,
-            members,
+            members: members.into_iter().map(|(_, m)| m).collect(),
             size,
         })
     }
@@ -567,22 +606,38 @@ impl Program {
         self.vertex.blocks.iter().chain(&self.fragment.blocks)
     }
 
-    /// For each group a block is in, the part of the buffer it reads: the
-    /// largest of its blocks in either stage.
+    /// For each block, by group and binding, the part of the buffer it
+    /// reads: the larger of the two stages' sizes of it.
     pub fn ranges(&self) -> Vec<Range> {
         let mut ranges: Vec<Range> = Vec::new();
         for b in self.blocks() {
-            match ranges.iter_mut().find(|r| r.group == b.group) {
+            match ranges
+                .iter_mut()
+                .find(|r| (r.group, r.binding) == (b.group, b.binding))
+            {
                 Some(r) => r.size = r.size.max(b.size),
                 None => ranges.push(Range {
                     group: b.group,
+                    binding: b.binding,
+                    point: 0,
                     offset: b.offset,
                     size: b.size,
                 }),
             }
         }
-        ranges.sort_by_key(|r| r.group);
+        ranges.sort_by_key(|r| (r.group, r.binding));
+        for (point, r) in ranges.iter_mut().enumerate() {
+            r.point = point as u32;
+        }
         ranges
+    }
+
+    /// The GL binding point of `block`, one of this program's.
+    pub fn point(&self, block: &Block) -> u32 {
+        self.ranges()
+            .iter()
+            .find(|r| (r.group, r.binding) == (block.group, block.binding))
+            .map_or(0, |r| r.point)
     }
 
     /// Every sampler of both stages: the QML name, and where the GL text
@@ -602,6 +657,29 @@ impl Program {
         }
         names
     }
+}
+
+/// `compiled` with each block at its place in `places`, by group and
+/// binding; the same `Arc` when every block is there already.
+fn placed(compiled: Arc<Compiled>, places: &[((u32, u32), u32)]) -> Arc<Compiled> {
+    let place = |b: &Block| {
+        places
+            .iter()
+            .find(|(at, _)| *at == (b.group, b.binding))
+            .map_or(b.offset, |(_, offset)| *offset)
+    };
+    if compiled.blocks.iter().all(|b| place(b) == b.offset) {
+        return compiled;
+    }
+    let mut moved = (*compiled).clone();
+    for b in &mut moved.blocks {
+        let offset = place(b);
+        for m in &mut b.members {
+            m.offset = offset + (m.offset - b.offset);
+        }
+        b.offset = offset;
+    }
+    Arc::new(moved)
 }
 
 /// Writes `values` (floats or ints, as `ty` wants) into a std140 buffer at

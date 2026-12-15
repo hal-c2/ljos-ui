@@ -1325,3 +1325,147 @@ fn a_choice_that_fills_fills_only_some_of_the_time() {
         "{reason}"
     );
 }
+
+/// `forceLayout()` is Ljós's arrangement's as it is a positioner's: a
+/// column's own call, by its id, by `parent` or unqualified inside it,
+/// lowers with it, as a view's beside it does (#1315).
+#[test]
+fn a_force_layout_lowers_whoever_it_is_of() {
+    for body in [
+        "Item {\n    ListView { id: view; model: 2; delegate: Text { text: index } }\n    \
+         Column { Text { text: \"a\" } }\n    Component.onCompleted: view.forceLayout()\n}",
+        "Item {\n    Column { id: tableBody; Text { text: \"a\" } }\n    \
+         function relayout() { tableBody.forceLayout() }\n}",
+        "Column { Text { text: \"a\"; Component.onCompleted: parent.forceLayout() } }",
+        "Column { Component.onCompleted: forceLayout(); Text { text: \"a\" } }",
+    ] {
+        let text = lowered(&format!("import QtQuick\n{body}\n"));
+        assert!(text.contains("import Ljos.Layout"), "{body}: {text}");
+        assert!(text.contains("forceLayout()"), "{body}: {text}");
+    }
+}
+
+/// Whose `effectiveLayoutDirection` a script reads is its receiver's: a
+/// view's, or a word of a string, leaves the row beside it to be lowered.
+#[test]
+fn a_view_s_layout_direction_is_the_view_s() {
+    for body in [
+        "Item {\n    ListView { id: view; model: 2 }\n    \
+         Row { Text { text: \"a\" } }\n    property int d: view.effectiveLayoutDirection\n}",
+        "Item {\n    ListView { model: 2; property int d: effectiveLayoutDirection }\n    \
+         Row { Text { text: \"a\" } }\n}",
+        "Item {\n    // a Row's effectiveLayoutDirection is not read here\n    \
+         Row { Text { text: \"effectiveLayoutDirection\" } }\n}",
+        "Item {\n    ListView { id: view; model: 2 }\n    \
+         Row { Text { text: \"a\" } }\n    property int d: view[\"effectiveLayoutDirection\"]\n}",
+        "Item {\n    ListView { id: view; model: 2 }\n    \
+         Row { Text { text: \"a\" } }\n    property int d: view./* it */effectiveLayoutDirection\n}",
+    ] {
+        let text = lowered(&format!("import QtQuick\n{body}\n"));
+        assert!(text.contains("import Ljos.Layout"), "{body}: {text}");
+    }
+}
+
+/// The read that keeps a file is the positioner's own, not a view's
+/// earlier in the file: the reason stands where the positioner is read.
+#[test]
+fn a_positioner_s_read_is_the_one_that_keeps_the_file() {
+    let source = "import QtQuick\nItem {\n    ListView { id: view; model: 2 }\n    \
+                  Row { id: row; Text { text: \"a\" } }\n    \
+                  property int a: view.effectiveLayoutDirection\n    \
+                  property int d: row.effectiveLayoutDirection\n}\n";
+    let Outcome::Kept(kept) = lower(source, &no_locals) else {
+        panic!("lowered: {source}");
+    };
+    assert!(
+        kept.to_string()
+            .contains("which only Qt's positioners have"),
+        "{kept}"
+    );
+    assert_eq!(kept.at, source.rfind("effectiveLayoutDirection").unwrap());
+}
+
+/// A receiver after a character of more than one byte (a no-break
+/// space, which a script reads as a space) is read whole, not cut inside
+/// the character.
+#[test]
+fn a_receiver_after_a_wide_character_is_read_whole() {
+    let source = "import QtQuick\nItem {\n    Row { id: row; Text { text: \"a\" } }\n    \
+                  property int d:\u{a0}row.effectiveLayoutDirection\n}\n";
+    assert!(kept_for(source).contains("which only Qt's positioners have"));
+}
+
+/// A positioner's own `effectiveLayoutDirection`, by its id, by `parent`
+/// from a child or unqualified inside it, still keeps the file: Ljós's
+/// arrangement has none. So does a receiver the file does not resolve.
+#[test]
+fn a_positioner_s_own_layout_direction_keeps_the_file() {
+    for body in [
+        "Item {\n    Row { id: row; Text { text: \"a\" } }\n    \
+         property int d: row.effectiveLayoutDirection\n}",
+        "Row { Text { text: \"a\"; property int d: parent.effectiveLayoutDirection } }",
+        "Row { property int d: effectiveLayoutDirection; Text { text: \"a\" } }",
+        "Item {\n    property Item target\n    Row { Text { text: \"a\" } }\n    \
+         property int d: target.effectiveLayoutDirection\n}",
+        // Read with its name as a key, or past a comment, it is read all
+        // the same.
+        "Item {\n    Row { id: row; Text { text: \"a\" } }\n    \
+         property int d: row[\"effectiveLayoutDirection\"]\n}",
+        "Item {\n    Row { id: row; Text { text: \"a\" } }\n    \
+         property int d: row./* direction */effectiveLayoutDirection\n}",
+        // Its `parent` is the one its `parent:` names, not the one it is
+        // written in; and one the pass cannot follow may be the row.
+        "Item {\n    Row { id: row; Text { text: \"a\" } }\n    \
+         Rectangle { parent: row; property int d: parent.effectiveLayoutDirection }\n}",
+        "Item {\n    Row { id: row; Text { text: \"a\" } }\n    \
+         Rectangle { parent: [row][0]; property int d: parent.effectiveLayoutDirection }\n}",
+        // A parameter by an id's name may hold the row, a brace in a
+        // string of the parameters before it or not.
+        "Item {\n    Row { id: row; Text { text: \"a\" } }\n    Item { id: other }\n    \
+         function f(a = \"{\", other) { return other.effectiveLayoutDirection }\n}",
+    ] {
+        let reason = kept_for(&format!("import QtQuick\n{body}\n"));
+        assert!(
+            reason.contains("which only Qt's positioners have"),
+            "{body}: {reason}"
+        );
+    }
+}
+
+/// What decides whether a read is of a positioner is what the receiver
+/// names where it is read: a child's attached `Positioner` read from
+/// outside the row, a delegate's `parent` (the row, past its `Repeater`)
+/// and a function's parameter that shadows a view's id all keep the file.
+#[test]
+fn a_positioner_read_through_another_name_keeps_the_file() {
+    for (body, why) in [
+        (
+            "Item {\n    Row { Text { id: cell; text: \"a\" } }\n    \
+             property int n: cell.Positioner.index\n}",
+            "it uses `Positioner`",
+        ),
+        (
+            // The `cell` read at the root is the row's child: an inline
+            // component's `cell` is of its own scope.
+            "Item {\n    component Cell: Text { id: cell }\n    \
+             Row { Text { id: cell; text: \"a\" } }\n    \
+             property int n: cell.Positioner.index\n}",
+            "it uses `Positioner`",
+        ),
+        (
+            "Row { Repeater { model: 2; delegate: Text { \
+             property int d: parent.effectiveLayoutDirection } } }",
+            "which only Qt's positioners have",
+        ),
+        (
+            "Item {\n    ListView { id: view; model: 2 }\n    \
+             Row { id: row; Text { text: \"a\" } }\n    \
+             function direction(view) { return view.effectiveLayoutDirection }\n    \
+             property int d: direction(row)\n}",
+            "which only Qt's positioners have",
+        ),
+    ] {
+        let reason = kept_for(&format!("import QtQuick\n{body}\n"));
+        assert!(reason.contains(why), "{body}: {reason}");
+    }
+}

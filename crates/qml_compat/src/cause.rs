@@ -43,6 +43,9 @@ pub enum Cause {
     ModuleNotLowered {
         uri: String,
     },
+    /// An import of `QtTest`: a test stays `.qml`, as `ljos test` runs it
+    /// as written, so the file is kept by design, not for a gap (#1293).
+    TestStaysQml,
     /// A member of Qt's attached `Material` set on an item that Ljós's
     /// Material theme has nothing like (`Material.roundedScale`).
     MaterialMember {
@@ -612,6 +615,9 @@ pub enum Layout {
     },
     /// A file of the project whose size is not known.
     FileSize { name: String, qt: &'static str },
+    /// A file of the project whose root is a `Repeater`: what it makes is
+    /// not read, so no size declared on it helps.
+    FileRepeater { name: String, qt: &'static str },
     /// An item of a module imported as written whose size is not known.
     WrittenSize {
         name: String,
@@ -673,6 +679,10 @@ impl fmt::Display for Cause {
             Cause::ModuleNotLowered { uri } => {
                 write!(f, "it imports `{uri}`, which is not lowered yet")
             }
+            Cause::TestStaysQml => f.write_str(
+                "it is a test (it imports `QtTest`): tests stay `.qml`, and `ljos test` runs \
+                 them as written",
+            ),
             Cause::MaterialMember { member } => write!(
                 f,
                 "it sets `Material.{member}`, which {MATERIAL}'s theme has nothing like yet"
@@ -1203,7 +1213,14 @@ impl fmt::Display for Layout {
             ),
             Layout::FileSize { name, qt } => write!(
                 f,
-                "`{name}` is a file of the project, whose size in a `{qt}` the pass does not know"
+                "`{name}` is a file of the project, whose size in a `{qt}` the pass does not \
+                 know; give its root `Layout.preferredWidth` and `Layout.preferredHeight`, with \
+                 `Layout.fillWidth: false` and `Layout.fillHeight: false`"
+            ),
+            Layout::FileRepeater { name, qt } => write!(
+                f,
+                "`{name}` is a file of the project whose root is a `Repeater`, and the pass does \
+                 not read the items a `Repeater` root makes, in a `{qt}` or anywhere"
             ),
             Layout::WrittenSize { name, module, qt } => write!(
                 f,

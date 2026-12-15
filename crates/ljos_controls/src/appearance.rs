@@ -162,9 +162,12 @@ fn material_attacher() -> MetaRef {
     MetaRef::Static(MaterialScopeType::static_meta())
 }
 
+/// Whether the author gave `prop` of `att`, and it is a scope of it: a
+/// value or a binding, under any animation over it. A `Behavior` animates
+/// what the author gave; what `sync` derives is not given however it moves.
 pub(crate) fn given(engine: &Engine, att: ObjectId, prop: PropIndex) -> bool {
     matches!(
-        engine.provenance_tracked(att, prop),
+        engine.given_provenance_tracked(att, prop),
         Some(Provenance::Assigned | Provenance::Bound)
     )
 }
@@ -196,6 +199,16 @@ pub(crate) fn sets_any_noting(engine: &Engine, item: ObjectId) -> bool {
     let mut found = Given::default();
     take_from(engine, item, &mut found, true);
     found.any()
+}
+
+/// [`given_on`] for a look's walk ([`crate::style`]'s Universal): an
+/// item it passes bare is noted, so that a value given there later makes
+/// the walk look again.
+pub(crate) fn given_on_noting(engine: &Engine, item: ObjectId) -> Given {
+    read_style_epoch::<AppearanceScope>(engine);
+    let mut found = Given::default();
+    take_from(engine, item, &mut found, true);
+    found
 }
 
 /// Takes into `found` what `item` gives of what `found` lacks. A walk
@@ -271,7 +284,10 @@ fn window(engine: &Engine) -> Option<ObjectId> {
     if let Some(c) = slot.0.get().filter(|c| engine.is_alive(*c)) {
         return Some(c);
     }
-    let c = engine.untrack(|| engine.singleton_by_name(MODULE, "Colors"));
+    // Tracked: a `Colors` that could not be made for want of room is
+    // tried again on a timer, which tells what read it here. Making it
+    // reads nothing for the reader (`singleton_by_name`).
+    let c = engine.singleton_by_name(MODULE, "Colors");
     slot.0.set(c);
     c
 }
@@ -430,7 +446,7 @@ pub fn register_in(engine: &Engine, module: &str) {
             let prop = m.prop();
             let _ = e.watch(att, prop, move |e, _| {
                 if matches!(
-                    e.provenance(att, prop),
+                    e.given_provenance(att, prop),
                     Some(Provenance::Assigned | Provenance::Bound)
                 ) {
                     given_here(e, att);

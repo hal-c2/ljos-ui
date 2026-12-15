@@ -2373,13 +2373,15 @@ impl<V: Clone + 'static> Graph<V> {
             // `write`, with the node looked up once rather than at each
             // step of it.
             let eq = i.options.equals;
+            // As `write` has it: a property made animated is not news to
+            // what asked how it was given (`tell_if_set`).
+            let was = provenance_in(i, n);
             let Some(node) = i.nodes.get_mut(n) else {
                 return Err(ReactiveError::DeadNode(n));
             };
             let Kind::Property(p) = &mut node.kind else {
                 return Err(ReactiveError::NotAProperty(n));
             };
-            let was_animated = p.animated && !p.host;
             p.animated = true;
             p.host = false;
             let changed = !node.value.as_ref().is_some_and(|old| eq(old, &v));
@@ -2391,7 +2393,8 @@ impl<V: Clone + 'static> Graph<V> {
             }
             // Animated now: what asked how it was given is told when it
             // was given otherwise (`tell_if_set`).
-            let tell = node.flags.has(Flags::ASKED_IF_SET) && !was_animated;
+            let tell = node.flags.has(Flags::ASKED_IF_SET)
+                && giver(was) != giver(Some(Provenance::Animated));
             i.writer_becomes_eager(n);
             if changed {
                 i.stats.propagations += 1;
@@ -3081,6 +3084,27 @@ impl<V: Clone + 'static> Graph<V> {
             Content::Value(v) => v.clone(),
             Content::Binding(_) => None,
         }
+    }
+
+    /// Who gave the property the value an animation or the toolkit writes
+    /// over, if one does: the top layer's provenance, which such a write
+    /// leaves as it was ([`Graph::write`] with [`WriteKind::Animation`] or
+    /// [`WriteKind::Host`]). A `Behavior` on a value the author bound
+    /// animates it, and it is still the author's.
+    pub fn given_provenance(&self, n: NodeId) -> Option<Provenance> {
+        given_in(&self.inner.borrow(), n)
+    }
+
+    /// [`Graph::given_provenance`] as a tracked read, as
+    /// [`Graph::provenance_tracked`] is. Under an animation the top layer
+    /// changes only by a write that ends the animation, which
+    /// [`Graph::provenance`] tells.
+    pub fn given_provenance_tracked(&self, n: NodeId) -> Option<Provenance> {
+        let p = self.given_provenance(n)?;
+        let mut g = self.inner.borrow_mut();
+        g.nodes[n].flags.set(Flags::ASKED_IF_SET, true);
+        g.record_read(n);
+        Some(p)
     }
 
     /// Provenance of the base layer, ignoring overrides and animation. Hot
@@ -5564,6 +5588,13 @@ fn giver(p: Option<Provenance>) -> Option<Provenance> {
     match p {
         Some(Provenance::Bound) => Some(Provenance::Assigned),
         p => p,
+    }
+}
+
+fn given_in<V>(inner: &Inner<V>, n: NodeId) -> Option<Provenance> {
+    match &inner.nodes.get(n)?.kind {
+        Kind::Property(p) => Some(p.top().provenance),
+        Kind::Effect(_) | Kind::Told { .. } => None,
     }
 }
 

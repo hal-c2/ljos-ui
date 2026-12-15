@@ -316,6 +316,134 @@ fn a_file_it_cannot_read_or_write_is_status_2_and_the_rest_are_still_done() {
     assert!(read(dir.path(), "app/Swatch.ljos").contains("import Ljos.Ui"));
 }
 
+/// The report says what was done: a file whose write failed is not
+/// lowered, in the count or in the JSON, though the pass lowered it.
+#[cfg(unix)]
+#[test]
+fn a_file_whose_write_failed_is_reported_failed_not_lowered() {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = tempfile::tempdir().unwrap();
+    write(dir.path(), "app/Swatch.qml", SWATCH);
+    write(dir.path(), "locked/Lone.qml", BUTTON);
+    let locked = dir.path().join("locked");
+    std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o555)).unwrap();
+    std::fs::set_permissions(
+        locked.join("Lone.qml"),
+        std::fs::Permissions::from_mode(0o444),
+    )
+    .unwrap();
+    // Writable again however the test ends, or the temporary directory
+    // cannot be removed.
+    struct Writable<'a>(&'a std::path::Path);
+    impl Drop for Writable<'_> {
+        fn drop(&mut self) {
+            let _ = std::fs::set_permissions(self.0, std::fs::Permissions::from_mode(0o755));
+        }
+    }
+    let _writable = Writable(&locked);
+    // A process that writes past permissions (root, CAP_DAC_OVERRIDE)
+    // lowers it anyway, so the case cannot be made.
+    if std::fs::write(locked.join(".probe"), "").is_ok() {
+        eprintln!(
+            "skipped: {} can still be written by this process",
+            locked.display()
+        );
+        return;
+    }
+    let (status, out, err) = ljos(
+        dir.path(),
+        &[
+            "migrate",
+            "--write",
+            "--json",
+            "report.json",
+            "app",
+            "locked",
+        ],
+    );
+    assert_eq!(status, 2, "{out}{err}");
+    assert!(err.contains("locked/Lone.qml: "), "{err}");
+    assert!(out.ends_with("2 files, 1 lowered, 0 kept\n"), "{out}");
+    let report: serde_json::Value = serde_json::from_str(&read(dir.path(), "report.json")).unwrap();
+    assert_eq!(report["lowered"], 1, "{report}");
+    let entries = report["report"].as_array().unwrap();
+    let of = |name: &str| {
+        entries
+            .iter()
+            .find(|e| e["file"].as_str().is_some_and(|f| f.ends_with(name)))
+            .unwrap_or_else(|| panic!("{name} is not in {report}"))
+    };
+    assert_eq!(of("Swatch.qml")["status"], "lowered", "{report}");
+    assert_eq!(of("Lone.qml")["status"], "failed", "{report}");
+    assert!(
+        of("Lone.qml")["error"]
+            .as_str()
+            .is_some_and(|e| !e.is_empty()),
+        "{report}"
+    );
+}
+
+/// A file asked for that cannot be read is in the JSON report as failed,
+/// beside the files that could be: every file counted has its entry.
+#[test]
+fn a_file_that_cannot_be_read_is_in_the_json_report() {
+    let dir = tempfile::tempdir().unwrap();
+    write(dir.path(), "app/Main.qml", "import QtQuick\nItem { }\n");
+    std::fs::write(dir.path().join("app/Bad.qml"), [0xff, 0xfe, b'x']).unwrap();
+    let (status, out, err) = ljos(
+        dir.path(),
+        &[
+            "migrate",
+            "--json",
+            "report.json",
+            "app/Main.qml",
+            "app/Bad.qml",
+        ],
+    );
+    assert_eq!(status, 2, "{out}{err}");
+    assert!(err.contains("app/Bad.qml: "), "{err}");
+    let report: serde_json::Value = serde_json::from_str(&read(dir.path(), "report.json")).unwrap();
+    let entries = report["report"].as_array().unwrap();
+    assert_eq!(report["files"], 2, "{report}");
+    assert_eq!(entries.len(), 2, "{report}");
+    let bad = entries
+        .iter()
+        .find(|e| e["file"].as_str().is_some_and(|f| f.ends_with("Bad.qml")))
+        .unwrap_or_else(|| panic!("Bad.qml is not in {report}"));
+    assert_eq!(bad["status"], "failed", "{report}");
+}
+
+/// A file in Ljós's API already, kept as its `.ljos` name is another's,
+/// is in the JSON report as it is in the lines printed: the count and the
+/// entries agree.
+#[test]
+fn a_rename_in_the_way_is_in_the_json_report() {
+    let dir = tempfile::tempdir().unwrap();
+    write(dir.path(), "app/Main.qml", "import Ljos.Ui\nItem { }\n");
+    write(
+        dir.path(),
+        "app/Main.ljos",
+        "import Ljos.Ui\nRectangle { }\n",
+    );
+    let (status, out, err) = ljos(
+        dir.path(),
+        &["migrate", "--json", "report.json", "app/Main.qml"],
+    );
+    assert_eq!(status, 2, "{out}{err}");
+    assert!(out.contains("but Main.ljos is in the way"), "{out}");
+    let report: serde_json::Value = serde_json::from_str(&read(dir.path(), "report.json")).unwrap();
+    assert_eq!(report["kept"], 1, "{report}");
+    let entries = report["report"].as_array().unwrap();
+    assert_eq!(entries.len(), 1, "{report}");
+    assert_eq!(entries[0]["status"], "kept", "{report}");
+    assert!(
+        entries[0]["reasons"][0]["reason"]
+            .as_str()
+            .is_some_and(|r| r.contains("but Main.ljos is in the way")),
+        "{report}"
+    );
+}
+
 // `import QtQuick.Controls` is the style the program starts with.
 const CONTROLS: &str = "import QtQuick\nimport QtQuick.Controls\nLabel { text: \"Ready\" }\n";
 
@@ -623,10 +751,25 @@ fn a_rows_module_there_already_is_not_overwritten() {
         let dir = tempfile::tempdir().unwrap();
         write(dir.path(), "app/Main.qml", TABLE);
         std::fs::write(dir.path().join("app/Main.rows.ts"), there).unwrap();
-        let (status, out, err) = ljos(dir.path(), &["migrate", "--write", "app"]);
+        let (status, out, err) = ljos(
+            dir.path(),
+            &["migrate", "--write", "--json", "report.json", "app"],
+        );
+        let report: serde_json::Value =
+            serde_json::from_str(&read(dir.path(), "report.json")).unwrap();
         if there == not_text {
             assert_eq!(status, 2, "{out}{err}");
             assert!(err.contains("app/Main.rows.ts: is there already"), "{err}");
+            // The report says so of the file too.
+            let entries = report["report"].as_array().unwrap();
+            assert_eq!(entries.len(), 1, "{report}");
+            assert_eq!(entries[0]["status"], "failed", "{report}");
+            assert!(
+                entries[0]["error"]
+                    .as_str()
+                    .is_some_and(|e| e.contains("Main.rows.ts: is there already")),
+                "{report}"
+            );
         } else {
             assert_eq!(status, 0, "{out}{err}");
             assert!(

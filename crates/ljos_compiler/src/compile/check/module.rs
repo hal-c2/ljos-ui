@@ -111,6 +111,22 @@ fn relative(path: &str) -> bool {
 /// The key of the module an import at `path`, relative to `directory`,
 /// reaches: a TypeScript module, or the declarations of a JavaScript file,
 /// whether or not the project has them.
+/// The message macro `specifier` of an `@ljos/core` import binds: one the
+/// runtime reads as the macro, which keeps its own name
+/// (`script::module`'s `core_macros`).
+fn core_macro<'a>(specifier: &ImportDeclarationSpecifier<'a>) -> Option<&'a str> {
+    match specifier {
+        ImportDeclarationSpecifier::ImportSpecifier(it)
+            if it.import_kind != ImportOrExportKind::Type
+                && it.imported.name() == it.local.name
+                && crate::i18n::message::MACROS.contains(&it.local.name.as_str()) =>
+        {
+            Some(it.local.name.as_str())
+        }
+        _ => None,
+    }
+}
+
 fn reached(directory: &str, path: &str) -> Option<String> {
     if !relative(path) {
         return None;
@@ -765,6 +781,13 @@ impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
                 let types_only = import.import_kind == ImportOrExportKind::Type;
                 for specifier in import.specifiers.iter().flatten() {
                     self.import_specifier(specifier, from, types_only);
+                    if path == erase::CORE_MODULE
+                        && !types_only
+                        && let Some(name) = core_macro(specifier)
+                        && let Some(local) = self.local(name)
+                    {
+                        self.core_macros.push(local.id);
+                    }
                 }
             }
         }

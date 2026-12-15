@@ -180,6 +180,34 @@ Feature: An item's appearance
       When the property "moved" of "root" is set to true
       Then the property "color" of "dark" is "#e4e1e7"
 
+    # An animation writes the member, but the item still gives it: what
+    # is in it reads the animated value, and the item keeps it when the
+    # animation ends (issue #1366).
+    Scenario: An appearance an item animates is the appearance of what is in it
+      Given the system setting "color scheme" is "light"
+      And the QML:
+        """ljos
+        import Ljos.Ui
+        import Ljos.Design
+        Item {
+          id: root
+          objectName: "root"
+          property bool teal: false
+          Item {
+            objectName: "scope"
+            property color accent: Appearance.accent
+            Appearance.accent: root.teal ? "#009688" : "#6750a4"
+            Behavior on Appearance.accent { ColorAnimation { duration: 100 } }
+            Item { objectName: "inside"; property color accent: Appearance.accent }
+          }
+        }
+        """
+      Then the property "accent" of "inside" is "#6750a4"
+      When the property "teal" of "root" is set to true
+      And 300 milliseconds pass
+      Then the property "accent" of "scope" is "#009688"
+      And the property "accent" of "inside" is "#009688"
+
   Rule: A component of no look reads the appearance it is in
 
     Scenario: A component that imports only Ljos.Design picks by the appearance around it
@@ -314,6 +342,67 @@ Feature: An item's appearance
         """
         Card.ljos:5:28: warning: `p.Material.dark` is `p.Appearance.dark` now, which every look of Ljos.Controls has: write that; `p.Material.dark` goes in a later release [renamed-member]
         1 files, 0 errors, 1 warnings
+        """
+
+    # The member every look has is named on the object written, however
+    # the receiver is written (issue #1366).
+    @headless
+    Scenario: The check names Appearance on the object a parenthesised receiver writes
+      Given the file "Card.ljos" without its indentation:
+        """ljos
+        import Ljos.Ui
+        import Ljos.Controls.Material
+        Pane {
+          id: p
+          function night(): void { (p.Material).dark = true }
+        }
+        """
+      When the files are checked
+      Then the check reports:
+        """
+        Card.ljos:5:28: warning: `(p.Material).dark` is `p.Appearance.dark` now, which every look of Ljos.Controls has: write that; `(p.Material).dark` goes in a later release [renamed-member]
+        1 files, 0 errors, 1 warnings
+        """
+
+    # Parentheses around the object Material is attached to are not part
+    # of the object named either.
+    @headless
+    Scenario: The check names Appearance on a parenthesised object a write reaches Material through
+      Given the file "Card.ljos" without its indentation:
+        """ljos
+        import Ljos.Ui
+        import Ljos.Controls.Material
+        Pane {
+          id: p
+          function night(): void { (p).Material.dark = true }
+        }
+        """
+      When the files are checked
+      Then the check reports:
+        """
+        Card.ljos:5:28: warning: `(p).Material.dark` is `p.Appearance.dark` now, which every look of Ljos.Controls has: write that; `(p).Material.dark` goes in a later release [renamed-member]
+        1 files, 0 errors, 1 warnings
+        """
+
+    # A warning where an error starts does not stand in for the error.
+    @headless
+    Scenario: A write to Material's member that is also wrongly typed is told both ways
+      Given the file "Card.ljos" without its indentation:
+        """ljos
+        import Ljos.Ui
+        import Ljos.Controls.Material
+        Pane {
+          id: p
+          function f(): number { return p.Material.dark = true }
+        }
+        """
+      When the files are checked
+      Then the check reports:
+        """
+        Card.ljos:5:33: error: this function returns a number; this gives it a boolean [ts-assign-type]
+        Card.ljos:5:33: warning: `p.Material.dark` is `p.Appearance.dark` now, which every look of Ljos.Controls has: write that; `p.Material.dark` goes in a later release [renamed-member]
+        1 files, 1 errors, 1 warnings
+        ljos: 1 errors
         """
 
     @headless

@@ -436,3 +436,154 @@ fn a_vertex_stage_that_sets_point_size_compiles() {
     assert!(c.wgsl.contains("@builtin(position)"), "{}", c.wgsl);
     assert!(!c.wgsl.contains("point_size"), "{}", c.wgsl);
 }
+
+/// A WGSL file's own blocks are each a range of the buffer: the second
+/// starts after the first's std140 size, at the next multiple of the
+/// alignment either API binds a range at, and stays there whichever
+/// stage reads it. GL gives each its own binding point.
+#[test]
+fn two_own_blocks_have_ranges_of_their_own() {
+    let source = "struct Wave { speed: f32, tint: vec4f, scale: mat4x4f, more: array<vec4f, 12> }
+struct Light { glow: vec4f }
+@group(1) @binding(0) var<uniform> wave: Wave;
+@group(1) @binding(3) var<uniform> light: Light;
+struct VertexOut {
+    @builtin(position) at: vec4f,
+    @location(0) uv: vec2f,
+}
+@vertex fn vertex(@location(0) p: vec4f, @location(1) t: vec2f) -> VertexOut {
+    return VertexOut(ljos.matrix * light.glow * p, t);
+}
+@fragment fn fragment(@location(0) uv: vec2f) -> @location(0) vec4f {
+    return wave.tint * wave.speed * wave.scale[0] * wave.more[11] + light.glow;
+}";
+    let v = compile_wgsl(source, Stage::Vertex).unwrap();
+    let f = compile_wgsl(source, Stage::Fragment).unwrap();
+    let wave = f.blocks.iter().find(|b| b.binding == 0 && b.group == 1);
+    // speed, tint at 16, scale at 32, more at 96: 288 bytes.
+    assert_eq!(
+        wave.map(|b| (b.offset, b.size)),
+        Some((OWN_BLOCK_OFFSET, 288))
+    );
+    let light_at = (OWN_BLOCK_OFFSET + 288).next_multiple_of(BLOCK_ALIGNMENT);
+    // The vertex stage reads only `light`, and puts it where the fragment
+    // stage does.
+    for c in [&v, &f] {
+        let light = c.blocks.iter().find(|b| b.binding == 3).unwrap();
+        assert_eq!((light.offset, light.size), (light_at, 16), "{:?}", c.stage);
+        assert_eq!(light.members[0].offset, light_at);
+    }
+    let p = Program::new(Arc::new(v), Arc::new(f)).unwrap();
+    let ranges: Vec<(u32, u32, u32, u32, u32)> = p
+        .ranges()
+        .iter()
+        .map(|r| (r.group, r.binding, r.point, r.offset, r.size))
+        .collect();
+    assert_eq!(
+        ranges,
+        [
+            (0, 0, 0, 0, 80),
+            (1, 0, 1, OWN_BLOCK_OFFSET, 288),
+            (1, 3, 2, light_at, 16),
+        ]
+    );
+    assert_eq!(p.size, light_at + 16);
+    for b in p.blocks() {
+        let r = p
+            .ranges()
+            .into_iter()
+            .find(|r| r.point == p.point(b))
+            .unwrap();
+        assert_eq!((r.group, r.binding), (b.group, b.binding));
+    }
+
+    // Distinct values stay distinct: each block reads back its own.
+    let mut buf = vec![0u8; p.size as usize];
+    write_member(&mut buf, p.member("speed").unwrap(), &[2.0]);
+    write_member(&mut buf, p.member("tint").unwrap(), &[0.25, 0.5, 0.75, 1.0]);
+    write_member(&mut buf, p.member("glow").unwrap(), &[5.0, 6.0, 7.0, 8.0]);
+    let floats = |at: u32, n: usize| -> Vec<f32> {
+        (0..n)
+            .map(|i| {
+                let o = at as usize + 4 * i;
+                f32::from_ne_bytes(buf[o..o + 4].try_into().unwrap())
+            })
+            .collect()
+    };
+    assert_eq!(floats(OWN_BLOCK_OFFSET, 1), [2.0]);
+    assert_eq!(floats(OWN_BLOCK_OFFSET + 16, 4), [0.25, 0.5, 0.75, 1.0]);
+    assert_eq!(floats(light_at, 4), [5.0, 6.0, 7.0, 8.0]);
+}
+
+/// The two stages can come from two files: a block both read is at one
+/// place in the program, whatever else each file declares before it.
+#[test]
+fn stages_from_two_files_share_a_block() {
+    let vertex = "struct Big { more: array<vec4f, 18> }
+struct Params { tint: vec4f }
+@group(1) @binding(0) var<uniform> big: Big;
+@group(1) @binding(3) var<uniform> params: Params;
+@vertex fn vertex(@location(0) p: vec4f) -> @builtin(position) vec4f {
+    return ljos.matrix * p * params.tint;
+}
+@fragment fn fragment() -> @location(0) vec4f {
+    return big.more[17];
+}";
+    let fragment = "struct Params { tint: vec4f }
+@group(1) @binding(3) var<uniform> params: Params;
+@vertex fn vertex(@location(0) p: vec4f) -> @builtin(position) vec4f {
+    return ljos.matrix * p;
+}
+@fragment fn fragment() -> @location(0) vec4f {
+    return params.tint;
+}";
+    let v = compile_wgsl(vertex, Stage::Vertex).unwrap();
+    let f = compile_wgsl(fragment, Stage::Fragment).unwrap();
+    let at = |c: &Compiled| c.blocks.iter().find(|b| b.binding == 3).unwrap().offset;
+    // Each file alone puts `params` after what it declares.
+    assert_ne!(at(&v), at(&f));
+    let p = Program::new(Arc::new(v), Arc::new(f)).unwrap();
+    assert_eq!(at(&p.vertex), OWN_BLOCK_OFFSET);
+    assert_eq!(at(&p.fragment), OWN_BLOCK_OFFSET);
+    let tints: Vec<u32> = p
+        .members
+        .iter()
+        .filter(|m| m.name == "tint")
+        .map(|m| m.offset)
+        .collect();
+    assert_eq!(tints, [OWN_BLOCK_OFFSET]);
+    assert_eq!(p.size, OWN_BLOCK_OFFSET + 16);
+    let ranges: Vec<(u32, u32, u32)> = p
+        .ranges()
+        .iter()
+        .map(|r| (r.binding, r.offset, r.size))
+        .filter(|r| r.0 == 3)
+        .collect();
+    assert_eq!(ranges, [(3, OWN_BLOCK_OFFSET, 16)]);
+}
+
+/// Two blocks of one struct share its members' names, and each keeps its
+/// own place: the property writes both.
+#[test]
+fn two_blocks_of_one_struct_keep_both_members() {
+    let source = "struct Params { tint: vec4f }
+@group(1) @binding(0) var<uniform> a: Params;
+@group(1) @binding(3) var<uniform> b: Params;
+@vertex fn vertex(@location(0) p: vec4f) -> @builtin(position) vec4f {
+    return ljos.matrix * p;
+}
+@fragment fn fragment() -> @location(0) vec4f {
+    return a.tint + b.tint;
+}";
+    let v = compile_wgsl(source, Stage::Vertex).unwrap();
+    let f = compile_wgsl(source, Stage::Fragment).unwrap();
+    let p = Program::new(Arc::new(v), Arc::new(f)).unwrap();
+    let tints: Vec<u32> = p
+        .members
+        .iter()
+        .filter(|m| m.name == "tint")
+        .map(|m| m.offset)
+        .collect();
+    let second = (OWN_BLOCK_OFFSET + 16).next_multiple_of(BLOCK_ALIGNMENT);
+    assert_eq!(tints, [OWN_BLOCK_OFFSET, second]);
+}

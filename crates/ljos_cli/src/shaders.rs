@@ -21,7 +21,7 @@
 use std::path::{Path, PathBuf};
 
 use clap::Args;
-use ljos_shader::{Stage, artifact_path, read_artifact, write_artifact};
+use ljos_shader::{artifact_path, read_artifact, write_artifact};
 
 use crate::fmt::shown;
 use crate::stdout::outln;
@@ -39,44 +39,11 @@ pub struct Shaders {
     check: bool,
 }
 
-/// What a file's suffix says it is.
-#[derive(Clone, Copy)]
-enum Kind {
-    /// GLSL 440: one stage.
-    Glsl(Stage),
-    /// WGSL: a fragment stage, and a vertex stage if it has one.
-    Wgsl,
-}
-
-fn kind(path: &Path) -> Option<Kind> {
-    match path.extension()?.to_str()? {
-        "vert" => Some(Kind::Glsl(Stage::Vertex)),
-        "frag" => Some(Kind::Glsl(Stage::Fragment)),
-        "wgsl" => Some(Kind::Wgsl),
-        _ => None,
-    }
-}
-
 fn is_shader(path: &Path) -> bool {
-    kind(path).is_some()
-}
-
-/// What the artifact of a file of `kind` holds.
-fn compile(source: &str, kind: Kind) -> Result<Vec<ljos_shader::Compiled>, ljos_shader::Error> {
-    match kind {
-        Kind::Glsl(stage) => Ok(vec![ljos_shader::compile(source, stage)?]),
-        Kind::Wgsl => {
-            let mut stages = Vec::with_capacity(2);
-            match ljos_shader::compile_wgsl(source, Stage::Vertex) {
-                Ok(vertex) => stages.push(vertex),
-                // The item's default vertex stage draws it.
-                Err(ljos_shader::Error::NoVertex) => {}
-                Err(e) => return Err(e),
-            }
-            stages.push(ljos_shader::compile_wgsl(source, Stage::Fragment)?);
-            Ok(stages)
-        }
-    }
+    matches!(
+        path.extension().and_then(|e| e.to_str()),
+        Some("vert" | "frag" | "wgsl")
+    )
 }
 
 #[derive(Default)]
@@ -122,11 +89,11 @@ impl Shaders {
 
     fn file(&self, path: &Path, tally: &mut Tally) {
         let name = shown(path);
-        let Some(kind) = kind(path) else {
+        if !is_shader(path) {
             eprintln!("{name}: error: not a .vert, .frag or .wgsl file");
             tally.failed += 1;
             return;
-        };
+        }
         let source = match std::fs::read_to_string(path) {
             Ok(source) => source,
             Err(e) => {
@@ -136,9 +103,10 @@ impl Shaders {
             }
         };
         tally.files += 1;
-        let stages = match compile(&source, kind) {
-            Ok(stages) => stages,
-            Err(e) => {
+        let stages = match ljos_shader::compile_file(&path.to_string_lossy(), &source) {
+            Some(Ok(stages)) => stages,
+            None => unreachable!("is_shader said it is one"),
+            Some(Err(e)) => {
                 eprintln!("{name}: error: {e}");
                 tally.failed += 1;
                 return;

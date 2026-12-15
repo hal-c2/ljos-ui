@@ -47,6 +47,10 @@ pub(crate) struct Unaliased {
     /// a lowered file may say again ([`Unaliased::keep_names`]): the
     /// ` as Name` of its imports, and each `Name.` of its uses.
     named_controls: Vec<(Range<usize>, TakenAway)>,
+    /// Asked for every reason ([`unalias`]'s `every`), each name the file
+    /// could not have written without its qualifier, which keeps it: the
+    /// name is left as written and the rest read on. Empty otherwise.
+    pub(crate) kept: Vec<Kept>,
 }
 
 /// Of what a name that holds the controls had taken away, which it is.
@@ -113,13 +117,16 @@ const GLOBALS: &[&str] = &[
 
 /// `source` without the names of its imports of Qt's modules: none when it
 /// imports none of them under a name, or when this build does not describe
-/// one, and the pass says so of the import as written.
+/// one, and the pass says so of the import as written. Where `every`, a
+/// name that keeps the file is noted in [`Unaliased::kept`] and the walk
+/// goes on past it, so the reasons after it are read too.
 pub(crate) fn unalias(
     source: &str,
     document: &LjosDocument<'_>,
     comments: &[Comment],
+    every: bool,
 ) -> Option<Result<Unaliased, Kept>> {
-    unalias_as(source, document, comments, None)
+    unalias_as(source, document, comments, None, every)
 }
 
 /// `source`, a file in Ljós's API, with its imports of Qt's modules under
@@ -134,7 +141,7 @@ pub(crate) fn unalias_in_ljos_api(
     comments: &[Comment],
     locals: &dyn crate::Locals,
 ) -> Option<Result<(String, usize), Kept>> {
-    unalias_as(source, document, comments, Some(locals)).map(|done| {
+    unalias_as(source, document, comments, Some(locals), false).map(|done| {
         done.map(|unaliased| {
             let edits = unaliased.deletions.len();
             (unaliased.text, edits)
@@ -148,6 +155,7 @@ fn unalias_as(
     document: &LjosDocument<'_>,
     comments: &[Comment],
     whole: Option<&dyn crate::Locals>,
+    every: bool,
 ) -> Option<Result<Unaliased, Kept>> {
     // Imported bare as well, the controls are named bare: `C.Button` and
     // `Button` are one type, and a name of them says nothing more.
@@ -283,6 +291,7 @@ fn unalias_as(
         named: Vec::new(),
         inline: Vec::new(),
         functions: Vec::new(),
+        every: every.then(Vec::new),
     };
     Some(walk.document(document).map(|()| walk.finish()))
 }
@@ -426,31 +435,45 @@ struct Walk<'w> {
     named: Vec<(Range<usize>, String, String, &'static Type)>,
     inline: Vec<String>,
     functions: Vec<String>,
+    /// Asked for every reason, those noted so far ([`Walk::no`]).
+    every: Option<Vec<Kept>>,
 }
 
 impl Walk<'_> {
+    /// `kept` keeps the file: asked for every reason it is noted and the
+    /// walk reads on, else it stops the walk.
+    fn no(&mut self, kept: Kept) -> Result<(), Kept> {
+        match &mut self.every {
+            Some(every) => {
+                every.push(kept);
+                Ok(())
+            }
+            None => Err(kept),
+        }
+    }
+
     fn document(&mut self, document: &LjosDocument<'_>) -> Result<(), Kept> {
         self.object(&document.root)?;
+        let mut found = Vec::new();
         for (range, name, qualifier, _) in &self.named {
             if self.inline.contains(name) || self.others.contains(name) {
-                return Err(kept(
+                found.push(kept(
                     Aliased::Shadowed {
                         name: name.clone(),
                         qualifier: qualifier.clone(),
                     },
                     range.start,
                 ));
-            }
-            if self.functions.contains(name) {
-                return Err(kept(Aliased::Local { name: name.clone() }, range.start));
+            } else if self.functions.contains(name) {
+                found.push(kept(Aliased::Local { name: name.clone() }, range.start));
             }
         }
         if !self.ljos.is_empty() {
             for (range, name, qualifier, ty) in &self.named {
-                self.in_ljos_api(name, qualifier, ty)
-                    .map_err(|cause| kept(cause, range.start))?;
-                if self.taken_after(name) {
-                    return Err(kept(
+                if let Err(cause) = self.in_ljos_api(name, qualifier, ty) {
+                    found.push(kept(cause, range.start));
+                } else if self.taken_after(name) {
+                    found.push(kept(
                         Aliased::Shadowed {
                             name: name.clone(),
                             qualifier: qualifier.clone(),
@@ -459,6 +482,9 @@ impl Walk<'_> {
                     ));
                 }
             }
+        }
+        for kept in found {
+            self.no(kept)?;
         }
         Ok(())
     }
@@ -548,6 +574,7 @@ impl Walk<'_> {
             deletions: self.deletions,
             named: Vec::new(),
             named_controls,
+            kept: self.every.take().unwrap_or_default(),
         };
         unaliased.named = self
             .named
@@ -595,7 +622,7 @@ impl Walk<'_> {
         if let Some(qualifier) = self.qualifier(first) {
             let qualifier_name = qualifier.name.clone();
             if name.parts.len() != 2 {
-                return Err(kept(
+                return self.no(kept(
                     Aliased::Read {
                         qualifier: qualifier_name,
                     },
@@ -604,7 +631,7 @@ impl Walk<'_> {
             }
             let part = name.parts[1];
             let Some(ty) = qualifier.ty(part) else {
-                return Err(kept(
+                return self.no(kept(
                     Aliased::NotAType {
                         qualifier: qualifier_name,
                         name: part.to_owned(),
@@ -615,7 +642,7 @@ impl Walk<'_> {
             let start = crate::part_range(self.source, name, 1).map_or(at, |r| r.start);
             self.name(at..start, part, qualifier_name, ty)?;
         } else if let Some(qualifier) = self.bare(first) {
-            return Err(kept(
+            return self.no(kept(
                 Aliased::Bare {
                     name: first.to_owned(),
                     qualifier: qualifier.name.clone(),
@@ -635,7 +662,7 @@ impl Walk<'_> {
     ) -> Result<(), Kept> {
         // A lowered file keeps every line.
         if self.source[range.clone()].contains('\n') {
-            return Err(kept(Aliased::Read { qualifier }, range.start));
+            return self.no(kept(Aliased::Read { qualifier }, range.start));
         }
         self.named.push((range, name.to_owned(), qualifier, ty));
         Ok(())
@@ -697,7 +724,7 @@ impl Walk<'_> {
             let qualifier_name = qualifier.name.clone();
             let part = name.parts[1];
             let Some(ty) = qualifier.ty(part) else {
-                return Err(kept(
+                return self.no(kept(
                     Aliased::NotAType {
                         qualifier: qualifier_name,
                         name: part.to_owned(),
@@ -706,7 +733,7 @@ impl Walk<'_> {
                 ));
             };
             if name.parts.len() < 3 {
-                return Err(kept(
+                return self.no(kept(
                     Aliased::Read {
                         qualifier: qualifier_name,
                     },
@@ -716,7 +743,7 @@ impl Walk<'_> {
             let start = crate::part_range(self.source, name, 1).map_or(at, |r| r.start);
             self.name(at..start, part, qualifier_name, ty)?;
         } else if let Some(qualifier) = self.bare(first) {
-            return Err(kept(
+            return self.no(kept(
                 Aliased::Bare {
                     name: first.to_owned(),
                     qualifier: qualifier.name.clone(),
@@ -742,10 +769,13 @@ impl Walk<'_> {
         let mut script = Script {
             walk: self,
             own: Bindings::of(node),
-            kept: None,
+            kept: Vec::new(),
         };
         node.visit(&mut script);
-        script.kept.map_or(Ok(()), Err)
+        for kept in std::mem::take(&mut script.kept) {
+            self.no(kept)?;
+        }
+        Ok(())
     }
 }
 
@@ -753,14 +783,14 @@ impl Walk<'_> {
 struct Script<'s, 'w> {
     walk: &'s mut Walk<'w>,
     own: Bindings,
-    kept: Option<Kept>,
+    /// What keeps the file, in the script's order: the walk stops at the
+    /// first unless asked for every reason ([`Walk::no`]).
+    kept: Vec<Kept>,
 }
 
 impl Script<'_, '_> {
     fn keep(&mut self, cause: Aliased, at: u32) {
-        if self.kept.is_none() {
-            self.kept = Some(kept(cause, at as usize));
-        }
+        self.kept.push(kept(cause, at as usize));
     }
 
     /// `Q.Name` in a script, `Q` at `q` and `Name` from `name_at`.
@@ -793,10 +823,8 @@ impl Script<'_, '_> {
             return true;
         }
         let range = q.span.start as usize..name_at as usize;
-        if let Err(kept) = self.walk.name(range, name, qualifier_name, ty)
-            && self.kept.is_none()
-        {
-            self.kept = Some(kept);
+        if let Err(kept) = self.walk.name(range, name, qualifier_name, ty) {
+            self.kept.push(kept);
         }
         true
     }

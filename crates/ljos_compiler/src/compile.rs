@@ -80,11 +80,15 @@ pub fn compile_file<O: TypeOracle>(
 /// attached type `ty` (Material itself, or the object it attaches) and
 /// `old` is one of its members that is `Appearance`'s now, which every
 /// look has. Material's keeps it for a release, so that an app moves file
-/// by file. A binding and a script's write are both told.
+/// by file. A binding and a script's write are both told. `receiver` is
+/// what `Material` is read from, if anything: `M` of `M.Material`, `p` of
+/// `p.Material` and of `(p.Material)`, as written; `Appearance` is read
+/// from it too.
 fn renamed_member<O: TypeOracle>(
     oracle: &O,
     ty: O::Type,
     written: &str,
+    receiver: Option<&str>,
     old: &str,
 ) -> Option<String> {
     const MATERIAL: (&str, &str) = ("Ljos.Controls.Material", "Material");
@@ -103,8 +107,8 @@ fn renamed_member<O: TypeOracle>(
     }
     // `M.Material` under `import … as M` is `M.Appearance`, and
     // `p.Material` is `p.Appearance`.
-    let new_at = match written.rsplit_once('.') {
-        Some((before, _)) => format!("{before}.Appearance"),
+    let new_at = match receiver {
+        Some(before) => format!("{before}.Appearance"),
         None => "Appearance".to_owned(),
     };
     Some(format!(
@@ -1615,7 +1619,14 @@ impl<'t, 'a, 'p, O: TypeOracle> Compiler<'t, 'a, 'p, O> {
     /// `Appearance`'s now ([`renamed_member`]).
     fn renamed_member(&mut self, ty: O::Type, path: &[&str], n: usize, span: Span) {
         let written = path[..n].join(".");
-        if let Some(message) = renamed_member(self.types.oracle, ty, &written, path[n]) {
+        let receiver = (n > 1).then(|| path[..n - 1].join("."));
+        if let Some(message) = renamed_member(
+            self.types.oracle,
+            ty,
+            &written,
+            receiver.as_deref(),
+            path[n],
+        ) {
             self.diagnostics.push(Diagnostic::warning(
                 Code::RenamedMember,
                 message,

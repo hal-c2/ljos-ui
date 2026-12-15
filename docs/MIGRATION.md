@@ -717,6 +717,8 @@ variant field by field adds `value` (or `..`); the same holds for
   tests import. Native types are tested in Rust through the same
   interface QML uses them through: `ljos::App::build` headlessly,
   or `ljos::engine()` with the module's `register` called on it.
+  The tests themselves stay `.qml`: `ljos migrate` keeps a file that
+  imports `QtTest` and says why, rather than lowering it.
 - `ljos mcp --project .` serves the authoring MCP server on stdio,
   read-only by default; its `api_status` tool gives the per-type answer
   behind every `check --port` verdict.
