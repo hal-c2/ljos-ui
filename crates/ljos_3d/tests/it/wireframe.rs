@@ -418,3 +418,31 @@ fn a_custom_material_s_vertex_program_turns_an_edge_s_side_both_ways() {
         );
     }
 }
+
+#[cfg(feature = "snippets")]
+#[test]
+fn a_vertex_program_s_global_starts_again_for_each_corner_both_ways() {
+    let Some(mut gpu) = offscreen() else { return };
+    // A declaration of several is not given its values before `MAIN` by
+    // the wrapper. Started again for each corner, `n` is 1 in every run
+    // and the square is only turned, as the program without it turns it;
+    // carried over, the corners run after the vertex's own would be moved
+    // a thousand units up and two thousand, and disagree on its side.
+    let counted = normal_colour(Some(
+        "float n = 0.0, unused = 0.0;\n\
+         void MAIN() { n += 1.0; VERTEX = vec3(-VERTEX.x, VERTEX.y + (n - 1.0) * 1000.0, -VERTEX.z); }",
+    ));
+    let plain = normal_colour(Some(
+        "void MAIN() { VERTEX = vec3(-VERTEX.x, VERTEX.y, -VERTEX.z); }",
+    ));
+    let counted = both_ways(
+        &mut gpu,
+        &square_turned(MaterialOverride::None, counted, 0.0),
+    );
+    let plain = both_ways(&mut gpu, &square_turned(MaterialOverride::None, plain, 0.0));
+    for ((way, got), (_, want)) in counted.iter().zip(&plain) {
+        let (got, want) = (edge_pixels(got), edge_pixels(want));
+        assert!(!want.is_empty(), "{way}: no edge drawn");
+        assert_eq!(got, want, "{way}: the corners disagree");
+    }
+}
