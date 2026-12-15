@@ -122,6 +122,9 @@ pub enum ProgramKind {
     Shaded,
     /// A pass of an Effect.
     Effect,
+    /// A SkyMaterial: drawn as an effect's pass is, with the way each pixel
+    /// looks along given to it rather than a picture to read.
+    Sky,
 }
 
 /// What a material reads of the scene drawn before it: `SCREEN_TEXTURE`,
@@ -578,6 +581,80 @@ impl CustomMaterial {
     }
 }
 
+/// `SkyMaterial.skyboxMode`: where the sky's shader is run for the
+/// background.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub enum SkyboxMode {
+    /// Into a cube, which the background is read from.
+    #[default]
+    Cubemap,
+    /// For the pixels of the screen, at its full size, half or a quarter.
+    ScreenSpaceFull,
+    ScreenSpaceHalf,
+    ScreenSpaceQuarter,
+}
+
+impl SkyboxMode {
+    pub fn from_index(i: i64) -> Self {
+        match i {
+            1 => SkyboxMode::ScreenSpaceFull,
+            2 => SkyboxMode::ScreenSpaceHalf,
+            3 => SkyboxMode::ScreenSpaceQuarter,
+            _ => SkyboxMode::Cubemap,
+        }
+    }
+}
+
+/// `SkyMaterial`: a shader that colours each way round the scene, which
+/// lights it as a light probe does and is drawn behind it.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Sky {
+    /// Of [`ProgramKind::Sky`].
+    pub program: Arc<Program>,
+    /// The program's uniforms' values, in its order.
+    pub values: Vec<UniformValue>,
+    /// The program's samplers' textures, in its order; `None` reads
+    /// opaque black.
+    pub textures: Vec<Option<Texture>>,
+    /// `enableIBL`: whether it lights the scene.
+    pub lights: bool,
+    /// `radianceMapSize`: the side of the cube it is drawn into, a power
+    /// of two from 8 to 2048.
+    pub side: u32,
+    pub mode: SkyboxMode,
+    /// `SceneEnvironment.skyboxBlurAmount`, 0 to 1.
+    pub blur: f32,
+}
+
+impl Sky {
+    /// A sky drawn by `program`, its uniforms at zero, with the
+    /// documentation's defaults.
+    pub fn new(program: Arc<Program>) -> Self {
+        let values = program
+            .uniforms()
+            .iter()
+            .map(|(_, k)| UniformValue::zero(*k))
+            .collect();
+        let textures = vec![None; program.textures().len()];
+        Sky {
+            program,
+            values,
+            textures,
+            lights: true,
+            side: 512,
+            mode: SkyboxMode::Cubemap,
+            blur: 0.0,
+        }
+    }
+
+    /// `radianceMapSize` as the cube takes it: the power of two nearest
+    /// below, from 8 to 2048.
+    pub fn side_of(size: i64) -> u32 {
+        let size = size.clamp(8, 2048) as u32;
+        1 << (31 - size.leading_zeros())
+    }
+}
+
 /// `Buffer.format`, in the documentation's order.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub enum BufferFormat {
@@ -854,6 +931,16 @@ impl AmbientOcclusion {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_sky_cube_is_a_power_of_two_from_8_to_2048() {
+        assert_eq!(Sky::side_of(512), 512);
+        assert_eq!(Sky::side_of(600), 512);
+        assert_eq!(Sky::side_of(1023), 512);
+        assert_eq!(Sky::side_of(2), 8);
+        assert_eq!(Sky::side_of(-4), 8);
+        assert_eq!(Sky::side_of(9000), 2048);
+    }
 
     #[test]
     fn blending_needs_both_factors() {

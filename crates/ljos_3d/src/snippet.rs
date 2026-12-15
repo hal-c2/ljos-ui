@@ -240,6 +240,74 @@ pub fn effect(
     ))
 }
 
+/// What a SkyMaterial with no shader shows: each face of the cube in its
+/// axis's colour, the positive ones at full light and the negative ones at
+/// half, a plus or a minus in its middle and a rim round it in white, as
+/// Qt 6.12's picture has them.
+pub const DEBUG_SKY: &str = "\
+void MAIN() {
+    vec3 d = normalize(qt_eyeDir);
+    vec3 m = abs(d);
+    vec3 axis;
+    float s;
+    vec2 f;
+    if (m.x >= m.y && m.x >= m.z) {
+        axis = vec3(1.0, 0.0, 0.0); s = d.x; f = vec2(d.z, d.y) / m.x;
+    } else if (m.y >= m.z) {
+        axis = vec3(0.0, 1.0, 0.0); s = d.y; f = vec2(d.x, d.z) / m.y;
+    } else {
+        axis = vec3(0.0, 0.0, 1.0); s = d.z; f = vec2(d.x, d.y) / m.z;
+    }
+    vec2 a = abs(f);
+    bool rim = max(a.x, a.y) > 0.965;
+    bool bar = a.x < 0.4 && a.y < 0.1;
+    bool stem = s > 0.0 && a.x < 0.1 && a.y < 0.4;
+    vec3 c = (rim || bar || stem) ? vec3(1.0) : axis * (s > 0.0 ? 1.0 : 0.5);
+    FRAGCOLOR = vec4(c, 1.0);
+}
+";
+
+/// A SkyMaterial's fragment shader made into a program, or [`DEBUG_SKY`]'s
+/// with none. It is drawn as an effect's pass is, over a whole picture,
+/// and its `qt_eyeDir` is the header's model matrix times the place on that
+/// picture from -1 to 1, y up, at a depth of 1: the renderer gives each
+/// face of a cube, or the screen, the matrix that makes that the way it
+/// looks along.
+pub fn sky(
+    fragment: Option<&str>,
+    uniforms: &[(String, UniformKind)],
+    textures: &[String],
+) -> Result<Program, SnippetError> {
+    check_names(uniforms, textures)?;
+    let fragment = by_definition(fragment.unwrap_or(DEBUG_SKY));
+    let fragment_src = strip_comments(&fragment);
+    let mut header = header(0, uniforms, textures, &[], false);
+    header.push_str(&min_and_max(&[&fragment_src]));
+    let vs = stage_module(
+        "vertex",
+        ShaderStage::Vertex,
+        effect_vertex(&header, "", "", &[]),
+        "cmv_",
+    )?;
+    let fs = stage_module(
+        "fragment",
+        ShaderStage::Fragment,
+        sky_fragment(&header, &fragment, &fragment_src),
+        "cmf_",
+    )?;
+    let mut wgsl = vs;
+    wgsl.push_str(&fs);
+    wgsl.push_str(&effect_glue(&[], &[]));
+    validate(&wgsl)?;
+    Ok(Program::new(
+        ProgramKind::Sky,
+        wgsl,
+        uniforms.to_vec(),
+        textures.to_vec(),
+        false,
+    ))
+}
+
 fn check_names(
     uniforms: &[(String, UniformKind)],
     textures: &[String],
@@ -1708,6 +1776,28 @@ fn effect_fragment(header: &str, user: &str, src: &str, ins: &[Varying]) -> (Str
     (s, before)
 }
 
+/// A sky's pictures are read as a material reads its own, the first row at
+/// the top.
+fn sky_fragment(header: &str, user: &str, src: &str) -> (String, u32) {
+    let mut s = String::from(header);
+    s.push_str(MATERIAL_READS);
+    s.push_str(MATERIAL_TEXTURE);
+    s.push_str("vec3 qt_eyeDir; vec4 FRAGCOLOR;\n");
+    let before = lines(&s);
+    push_user(&mut s, user);
+    s.push_str(
+        "\nvec4 ljoseffect(vec4 ljosuvs, vec4 ljosfragcoord) {\n\
+         \x20   qt_eyeDir = mat3(ljosmodel) * vec3(ljosuvs.xy * 2.0 - 1.0, 1.0);\n\
+         \x20   FRAGCOLOR = vec4(0.0);\n\
+         \x20   ljosglobals();\n",
+    );
+    if defines(src, "MAIN") {
+        s.push_str("    MAIN();\n");
+    }
+    s.push_str("    return FRAGCOLOR;\n}\nvoid main() {}\n");
+    (s, before)
+}
+
 /// One stage's wrapper as WGSL, every name `prefix`ed. `before` is how
 /// many lines precede the snippet, so that an error names its own line.
 fn stage_module(
@@ -2644,5 +2734,25 @@ mod tests {
         assert_eq!(letters(0), "a");
         assert_eq!(letters(25), "z");
         assert_eq!(letters(26), "aa");
+    }
+
+    #[test]
+    fn a_sky_is_given_the_way_each_pixel_looks_along() {
+        let p = sky(
+            Some("void MAIN() { FRAGCOLOR = vec4(normalize(qt_eyeDir) * tint.rgb, 1.0); }"),
+            &uniforms(&[("tint", UniformKind::Vec4)]),
+            &["clouds".to_owned()],
+        )
+        .unwrap();
+        assert_eq!(p.kind(), ProgramKind::Sky);
+        assert_eq!(p.textures(), ["clouds"]);
+        assert!(p.wgsl().contains(EFFECT_FRAGMENT));
+        // Its own picture of the faces when it has no shader.
+        assert!(sky(None, &[], &[]).is_ok());
+        let broken = sky(Some("void MAIN() {\n    FRAGCOLOR = nope;\n}"), &[], &[]);
+        assert!(
+            matches!(broken, Err(SnippetError::Compile { line: 2, .. })),
+            "{broken:?}"
+        );
     }
 }

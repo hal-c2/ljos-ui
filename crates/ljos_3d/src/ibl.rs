@@ -21,12 +21,20 @@ use std::sync::{Arc, Weak};
 
 use bytemuck::{Pod, Zeroable};
 
+use crate::custom::{Program, Sky, UniformValue};
+use crate::programs::{Header, Programs, Reads};
 use crate::scene::LightProbe;
 use crate::texture::{BakedCube, PixelEncoding, Texture, TexturePixels};
 
 /// The format of the probe's maps: light beyond 1 needs more than a byte.
 /// The levels of a reflection probe's cube, the last the irradiance.
 const MIRROR_LEVELS: u32 = 6;
+const IDENTITY: [[f32; 4]; 4] = [
+    [1.0, 0.0, 0.0, 0.0],
+    [0.0, 1.0, 0.0, 0.0],
+    [0.0, 0.0, 1.0, 0.0],
+    [0.0, 0.0, 0.0, 1.0],
+];
 pub(crate) const FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba16Float;
 const LEAST_SIDE: u32 = 512;
 const SPECULAR_LEVELS: u32 = 6;
@@ -57,11 +65,57 @@ struct Probe {
     bytes: u64,
 }
 
+/// The maps of a SkyMaterial, made again when what it draws changes.
+struct SkyCube {
+    program: Weak<Program>,
+    made: SkyMade,
+    group: wgpu::BindGroup,
+    last_level: f32,
+    rough_level: f32,
+    bytes: u64,
+}
+
+/// What a sky's maps were made of.
+#[derive(PartialEq)]
+struct SkyMade {
+    values: Vec<UniformValue>,
+    /// Each texture's image.
+    textures: Vec<Option<u64>>,
+    side: u32,
+}
+
+/// The way each texel of a cube's face looks along, as `ibl.wgsl`'s
+/// `face_dir` has it, made a matrix of the place on the face from -1 to 1,
+/// y up, at a depth of 1: its columns are what the place's x, its y and
+/// the depth each add.
+const FACE_TURNS: [[[f32; 3]; 3]; 6] = [
+    [[0.0, 0.0, -1.0], [0.0, 1.0, 0.0], [1.0, 0.0, 0.0]],
+    [[0.0, 0.0, 1.0], [0.0, 1.0, 0.0], [-1.0, 0.0, 0.0]],
+    [[1.0, 0.0, 0.0], [0.0, 0.0, -1.0], [0.0, 1.0, 0.0]],
+    [[1.0, 0.0, 0.0], [0.0, 0.0, 1.0], [0.0, -1.0, 0.0]],
+    [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]],
+    [[-1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, -1.0]],
+];
+
+/// `columns` as the first three columns of a matrix, the way a program's
+/// `qt_eyeDir` is made with.
+pub(crate) fn eye_turn(columns: [[f32; 3]; 3]) -> [[f32; 4]; 4] {
+    let [a, b, c] = columns;
+    [
+        [a[0], a[1], a[2], 0.0],
+        [b[0], b[1], b[2], 0.0],
+        [c[0], c[1], c[2], 0.0],
+        [0.0, 0.0, 0.0, 1.0],
+    ]
+}
+
 /// What a frame binds for the probe it is lit by.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Bound {
     None,
     Probe(u64),
+    /// A SkyMaterial's maps, by its program.
+    Sky(u64),
     /// The cube of a reflection probe, by its key.
     Mirror(u64),
 }
@@ -99,6 +153,7 @@ pub(crate) struct Ibl {
     gloss: wgpu::RenderPipeline,
     mirrors: HashMap<u64, MirrorCube>,
     probes: HashMap<u64, Probe>,
+    skies: HashMap<u64, SkyCube>,
     params_stride: u64,
     max_side: u32,
     /// What this renderer's probes upload, among other renderers'.
@@ -215,6 +270,43 @@ fn cube_bytes(side: u32, levels: u32) -> u64 {
         .sum()
 }
 
+fn params_slot(buffer: &wgpu::Buffer, stride: usize, i: usize) -> wgpu::BindingResource<'_> {
+    wgpu::BindingResource::Buffer(wgpu::BufferBinding {
+        buffer,
+        offset: (i * stride) as u64,
+        size: wgpu::BufferSize::new(std::mem::size_of::<Params>() as u64),
+    })
+}
+
+/// One pass drawing `vertices` with `pipeline` over the whole of `target`.
+fn draw_face(
+    encoder: &mut wgpu::CommandEncoder,
+    target: &wgpu::TextureView,
+    pipeline: &wgpu::RenderPipeline,
+    group: &wgpu::BindGroup,
+    vertices: u32,
+) {
+    let mut pass = crate::counted::Pass::begin(
+        encoder,
+        &wgpu::RenderPassDescriptor {
+            label: Some("ljos_3d probe pass"),
+            color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                view: target,
+                resolve_target: None,
+                depth_slice: None,
+                ops: wgpu::Operations {
+                    load: wgpu::LoadOp::Clear(wgpu::Color::BLACK),
+                    store: wgpu::StoreOp::Store,
+                },
+            })],
+            ..Default::default()
+        },
+    );
+    pass.set_pipeline(pipeline);
+    pass.set_bind_group(0, group, &[]);
+    pass.draw(0..vertices, 0..1);
+}
+
 impl Ibl {
     /// Who this renderer's uploads of this kind are kept by.
     pub(crate) fn reader(&self) -> &crate::uploads::Reader {
@@ -317,6 +409,7 @@ impl Ibl {
             gloss,
             mirrors: HashMap::new(),
             probes: HashMap::new(),
+            skies: HashMap::new(),
             params_stride: size.div_ceil(align) * align,
             max_side: device.limits().max_texture_dimension_2d,
             reader: crate::uploads::Reader::new(crate::uploads::Kind::Probes),
@@ -386,6 +479,7 @@ impl Ibl {
         let none = self.none.as_ref().expect("ready before any frame");
         match bound {
             Bound::Probe(id) => self.probes.get(&id).map_or(none, |p| &p.group),
+            Bound::Sky(id) => self.skies.get(&id).map_or(none, |p| &p.group),
             Bound::Mirror(key) => self.mirrors.get(&key).map_or(none, |m| &m.group),
             Bound::None => none,
         }
@@ -396,6 +490,7 @@ impl Ibl {
     pub(crate) fn last_level(&self, bound: Bound) -> f32 {
         match bound {
             Bound::Probe(id) => self.probes.get(&id).map_or(0.0, |p| p.last_level),
+            Bound::Sky(id) => self.skies.get(&id).map_or(0.0, |p| p.last_level),
             Bound::Mirror(_) => (MIRROR_LEVELS - 1) as f32,
             Bound::None => 0.0,
         }
@@ -407,6 +502,7 @@ impl Ibl {
     pub(crate) fn rough_level(&self, bound: Bound) -> f32 {
         match bound {
             Bound::Probe(id) => self.probes.get(&id).map_or(0.0, |p| p.rough_level),
+            Bound::Sky(id) => self.skies.get(&id).map_or(0.0, |p| p.rough_level),
             Bound::Mirror(_) | Bound::None => self.last_level(bound),
         }
     }
@@ -730,11 +826,109 @@ impl Ibl {
     /// Lets go of the maps of probes no scene holds any more.
     pub(crate) fn sweep(&mut self) {
         self.probes.retain(|_, p| p.image.strong_count() > 0);
+        self.skies.retain(|_, p| p.program.strong_count() > 0);
     }
 
     /// Bytes the probes' maps take on the device.
     pub(crate) fn bytes(&self) -> u64 {
-        self.probes.values().map(|p| p.bytes).sum()
+        self.probes.values().map(|p| p.bytes).sum::<u64>()
+            + self.skies.values().map(|p| p.bytes).sum::<u64>()
+    }
+
+    /// Makes the maps of `sky` if they are not made of what it draws now,
+    /// recording the passes into `encoder`: its program is run for each
+    /// face of a cube `sky.side` across, which is then filtered as a
+    /// probe's is. `textures` are what its samplers read, in its order.
+    pub(crate) fn prepare_sky(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        encoder: &mut wgpu::CommandEncoder,
+        programs: &mut Programs,
+        sky: &Sky,
+        textures: &[(wgpu::TextureView, wgpu::Sampler)],
+    ) -> Bound {
+        let program = &sky.program;
+        let key = program.id();
+        let side = sky.side.min(self.max_side);
+        let made = SkyMade {
+            values: sky.values.clone(),
+            textures: sky
+                .textures
+                .iter()
+                .map(|t| t.as_ref().map(|t| t.image.id()))
+                .collect(),
+            side,
+        };
+        if self.skies.get(&key).is_some_and(|c| c.made == made) {
+            return Bound::Sky(key);
+        }
+        let env = self.environment(device, side);
+        // Made first, as the groups are made from the program's layout.
+        programs.effect_pipeline(device, program, FORMAT);
+        let s = side as f32;
+        let groups: Vec<wgpu::BindGroup> = FACE_TURNS
+            .iter()
+            .map(|turn| {
+                let header = Header {
+                    model: eye_turn(*turn),
+                    normal: eye_turn(*turn),
+                    view: IDENTITY,
+                    projection: IDENTITY,
+                    inverse_projection: IDENTITY,
+                    view_projection: IDENTITY,
+                    camera: [0.0; 4],
+                    direction: [0.0, 0.0, -1.0, 0.0],
+                    clip: [0.0; 4],
+                    sizes: [s, s, s, s],
+                    morph_by: [[0.0; 4]; 2],
+                    morphs: [0.0; 4],
+                };
+                let bytes = crate::programs::block(program, &header, &sky.values);
+                let buffer = crate::counted::create_buffer_init(
+                    device,
+                    &wgpu::util::BufferInitDescriptor {
+                        label: Some("ljos_3d sky face"),
+                        contents: &bytes,
+                        usage: wgpu::BufferUsages::UNIFORM,
+                    },
+                );
+                programs.group(device, program, &buffer, textures, Reads::default())
+            })
+            .collect();
+        let pipeline = programs.effect_pipeline(device, program, FORMAT);
+        for (face, group) in groups.iter().enumerate() {
+            draw_face(
+                encoder,
+                &face_view(&env, 0, face as u32),
+                pipeline,
+                group,
+                4,
+            );
+        }
+        let (group, (last_level, rough_level), bytes) = self.filter(
+            device,
+            queue,
+            encoder,
+            &env,
+            side,
+            // Qt 6.12: the picture barely changes with `iblSampleCount`
+            // (6 levels in 255 from 32 to 1024), and is the one this filter
+            // makes from as many samples as a probe's.
+            (SPECULAR_SAMPLES, IRRADIANCE_SAMPLES),
+        );
+        self.skies.insert(
+            key,
+            SkyCube {
+                program: Arc::downgrade(program),
+                made,
+                group,
+                last_level,
+                rough_level,
+                bytes,
+            },
+        );
+        Bound::Sky(key)
     }
 
     /// A cube that needs no blurring: its last level is what a surface takes
@@ -895,17 +1089,113 @@ impl Ibl {
         let source_view = source.create_view(&wgpu::TextureViewDescriptor::default());
 
         let side = cube_side(h, self.max_side);
-        let env_levels = levels_of(side);
-        let spec_levels = SPECULAR_LEVELS.min(env_levels);
+        let env = self.environment(device, side);
+        let base = Params {
+            face: 0,
+            encoding,
+            samples: 1,
+            _pad: 0,
+            roughness: 0.0,
+            texel: 0.0,
+            last_level: 0.0,
+            _pad2: 0.0,
+        };
+        let params: Vec<Params> = (0..6).map(|face| Params { face, ..base }).collect();
+        let (buffer, stride) = self.params_buffer(device, queue, &params);
+        for face in 0..6 {
+            let group = crate::counted::create_bind_group(
+                device,
+                &wgpu::BindGroupDescriptor {
+                    label: Some("ljos_3d probe pass"),
+                    layout: &self.source_layout,
+                    entries: &[
+                        wgpu::BindGroupEntry {
+                            binding: 0,
+                            resource: params_slot(&buffer, stride, face as usize),
+                        },
+                        wgpu::BindGroupEntry {
+                            binding: 1,
+                            resource: wgpu::BindingResource::TextureView(&source_view),
+                        },
+                    ],
+                },
+            );
+            draw_face(
+                encoder,
+                &face_view(&env, 0, face),
+                &self.equirect,
+                &group,
+                3,
+            );
+        }
+        Some(self.filter(
+            device,
+            queue,
+            encoder,
+            &env,
+            side,
+            (SPECULAR_SAMPLES, IRRADIANCE_SAMPLES),
+        ))
+    }
+
+    /// The cube a probe's first level is drawn into, with room for its
+    /// mipmaps.
+    fn environment(&self, device: &wgpu::Device, side: u32) -> wgpu::Texture {
         let target = wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING;
-        let env = cube_texture(
+        cube_texture(
             device,
             "ljos_3d probe environment",
             side,
-            env_levels,
+            levels_of(side),
             FORMAT,
             target,
+        )
+    }
+
+    /// Every pass's parameters in one buffer, a slot each, and the slots'
+    /// stride.
+    fn params_buffer(
+        &self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        params: &[Params],
+    ) -> (wgpu::Buffer, usize) {
+        let stride = self.params_stride as usize;
+        let mut bytes = vec![0u8; params.len() * stride];
+        for (i, p) in params.iter().enumerate() {
+            bytes[i * stride..i * stride + std::mem::size_of::<Params>()]
+                .copy_from_slice(bytemuck::bytes_of(p));
+        }
+        let buffer = crate::counted::create_buffer(
+            device,
+            &wgpu::BufferDescriptor {
+                label: Some("ljos_3d probe passes"),
+                size: bytes.len() as u64,
+                usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+                mapped_at_creation: false,
+            },
         );
+        crate::counted::write_buffer(queue, &buffer, 0, &bytes);
+        (buffer, stride)
+    }
+
+    /// From an environment whose first level is drawn: its mipmaps, then
+    /// the radiance prefiltered for each roughness and the irradiance, each
+    /// texel gathered from `samples` ways (the radiance's, the
+    /// irradiance's). The group binding the two, the radiance's last level
+    /// and its first wholly rough one, and the bytes the two take.
+    fn filter(
+        &self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        encoder: &mut wgpu::CommandEncoder,
+        env: &wgpu::Texture,
+        side: u32,
+        (specular_samples, irradiance_samples): (u32, u32),
+    ) -> (wgpu::BindGroup, (f32, f32), u64) {
+        let env_levels = levels_of(side);
+        let spec_levels = SPECULAR_LEVELS.min(env_levels);
+        let target = wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING;
         let spec = cube_texture(
             device,
             "ljos_3d probe radiance",
@@ -923,13 +1213,12 @@ impl Ibl {
             target,
         );
 
-        // Every pass's parameters in one buffer, a slot each.
         let texel = 4.0 * std::f32::consts::PI / (6.0 * (side * side) as f32);
         let last_env = (env_levels - 1) as f32;
         let mut params = Vec::new();
         let base = Params {
             face: 0,
-            encoding,
+            encoding: 0,
             samples: 1,
             _pad: 0,
             roughness: 0.0,
@@ -937,9 +1226,6 @@ impl Ibl {
             last_level: last_env,
             _pad2: 0.0,
         };
-        for face in 0..6 {
-            params.push(Params { face, ..base });
-        }
         for _ in 1..env_levels {
             for face in 0..6 {
                 params.push(Params { face, ..base });
@@ -956,7 +1242,7 @@ impl Ibl {
             for face in 0..6 {
                 params.push(Params {
                     face,
-                    samples: SPECULAR_SAMPLES,
+                    samples: specular_samples,
                     roughness,
                     ..base
                 });
@@ -965,33 +1251,11 @@ impl Ibl {
         for face in 0..6 {
             params.push(Params {
                 face,
-                samples: IRRADIANCE_SAMPLES,
+                samples: irradiance_samples,
                 ..base
             });
         }
-        let stride = self.params_stride as usize;
-        let mut bytes = vec![0u8; params.len() * stride];
-        for (i, p) in params.iter().enumerate() {
-            bytes[i * stride..i * stride + std::mem::size_of::<Params>()]
-                .copy_from_slice(bytemuck::bytes_of(p));
-        }
-        let buffer = crate::counted::create_buffer(
-            device,
-            &wgpu::BufferDescriptor {
-                label: Some("ljos_3d probe passes"),
-                size: bytes.len() as u64,
-                usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
-                mapped_at_creation: false,
-            },
-        );
-        crate::counted::write_buffer(queue, &buffer, 0, &bytes);
-        let slot = |i: usize| {
-            wgpu::BindingResource::Buffer(wgpu::BufferBinding {
-                buffer: &buffer,
-                offset: (i * stride) as u64,
-                size: wgpu::BufferSize::new(std::mem::size_of::<Params>() as u64),
-            })
-        };
+        let (buffer, stride) = self.params_buffer(device, queue, &params);
         let cube_group = |i: usize, view: &wgpu::TextureView| {
             crate::counted::create_bind_group(
                 device,
@@ -1001,7 +1265,7 @@ impl Ibl {
                     entries: &[
                         wgpu::BindGroupEntry {
                             binding: 0,
-                            resource: slot(i),
+                            resource: params_slot(&buffer, stride, i),
                         },
                         wgpu::BindGroupEntry {
                             binding: 2,
@@ -1015,73 +1279,47 @@ impl Ibl {
                 },
             )
         };
-        let mut pass = |target: &wgpu::TextureView,
-                        pipeline: &wgpu::RenderPipeline,
-                        group: &wgpu::BindGroup| {
-            let mut pass = crate::counted::Pass::begin(
-                encoder,
-                &wgpu::RenderPassDescriptor {
-                    label: Some("ljos_3d probe pass"),
-                    color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                        view: target,
-                        resolve_target: None,
-                        depth_slice: None,
-                        ops: wgpu::Operations {
-                            load: wgpu::LoadOp::Clear(wgpu::Color::BLACK),
-                            store: wgpu::StoreOp::Store,
-                        },
-                    })],
-                    ..Default::default()
-                },
-            );
-            pass.set_pipeline(pipeline);
-            pass.set_bind_group(0, group, &[]);
-            pass.draw(0..3, 0..1);
-        };
 
         let mut i = 0;
-        for face in 0..6 {
-            let group = crate::counted::create_bind_group(
-                device,
-                &wgpu::BindGroupDescriptor {
-                    label: Some("ljos_3d probe pass"),
-                    layout: &self.source_layout,
-                    entries: &[
-                        wgpu::BindGroupEntry {
-                            binding: 0,
-                            resource: slot(i),
-                        },
-                        wgpu::BindGroupEntry {
-                            binding: 1,
-                            resource: wgpu::BindingResource::TextureView(&source_view),
-                        },
-                    ],
-                },
-            );
-            pass(&face_view(&env, 0, face), &self.equirect, &group);
-            i += 1;
-        }
         // Each level from the one above: one bilinear tap of the level
         // twice the size is the mean of four texels.
         for level in 1..env_levels {
-            let above = cube_view(&env, level - 1, Some(1));
+            let above = cube_view(env, level - 1, Some(1));
             for face in 0..6 {
                 let group = cube_group(i, &above);
-                pass(&face_view(&env, level, face), &self.downsample, &group);
+                draw_face(
+                    encoder,
+                    &face_view(env, level, face),
+                    &self.downsample,
+                    &group,
+                    3,
+                );
                 i += 1;
             }
         }
-        let whole = cube_view(&env, 0, None);
+        let whole = cube_view(env, 0, None);
         for level in 0..spec_levels {
             for face in 0..6 {
                 let group = cube_group(i, &whole);
-                pass(&face_view(&spec, level, face), &self.specular, &group);
+                draw_face(
+                    encoder,
+                    &face_view(&spec, level, face),
+                    &self.specular,
+                    &group,
+                    3,
+                );
                 i += 1;
             }
         }
         for face in 0..6 {
             let group = cube_group(i, &whole);
-            pass(&face_view(&irr, 0, face), &self.irradiance, &group);
+            draw_face(
+                encoder,
+                &face_view(&irr, 0, face),
+                &self.irradiance,
+                &group,
+                3,
+            );
             i += 1;
         }
 
@@ -1114,11 +1352,11 @@ impl Ibl {
         } else {
             spec_levels - 1
         };
-        Some((
+        (
             group,
             ((spec_levels - 1) as f32, rough as f32),
             cube_bytes(side, spec_levels) + cube_bytes(irradiance_side(side), 1),
-        ))
+        )
     }
 
     /// The image's pixels, every other one dropped until it fits the

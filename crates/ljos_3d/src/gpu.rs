@@ -1580,10 +1580,41 @@ pub struct TextureBytes {
     pub probes: u64,
 }
 
+/// What is all round the scene, as the frame tells the shaders of it: a
+/// light probe, or a sky drawn by a SkyMaterial.
+struct Around {
+    exposure: f32,
+    horizon: f32,
+    orientation: Vec3,
+    skybox_blur: f32,
+}
+
+impl Around {
+    fn probe(probe: &LightProbe) -> Self {
+        Around {
+            exposure: probe.exposure,
+            horizon: probe.horizon,
+            orientation: probe.orientation,
+            skybox_blur: probe.skybox_blur,
+        }
+    }
+
+    /// A probe's settings are the light probe's alone: a sky is as its
+    /// shader draws it.
+    fn sky(sky: &crate::custom::Sky) -> Self {
+        Around {
+            exposure: 1.0,
+            horizon: 0.0,
+            orientation: Vec3::ZERO,
+            skybox_blur: sky.blur,
+        }
+    }
+}
+
 fn environment_uniforms(
     frame: &mut FrameUniform,
     environment: &Environment,
-    probe: Option<&LightProbe>,
+    probe: Option<Around>,
     bound: Bound,
     (last_level, rough_level): (f32, f32),
 ) {
@@ -1968,6 +1999,32 @@ impl Renderer {
         }
     }
 
+    /// The maps of `sky`, made if what it draws changed.
+    fn prepare_sky(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        encoder: &mut wgpu::CommandEncoder,
+        sky: &crate::custom::Sky,
+    ) -> Bound {
+        let textures: Vec<_> = sky
+            .textures
+            .iter()
+            .map(|t| {
+                t.as_ref()
+                    .and_then(|t| self.maps.single(device, queue, t))
+                    .unwrap_or_else(|| {
+                        (
+                            self.programs.black(device, queue),
+                            self.programs.sampler().clone(),
+                        )
+                    })
+            })
+            .collect();
+        self.ibl
+            .prepare_sky(device, queue, encoder, &mut self.programs, sky, &textures)
+    }
+
     fn sky(&mut self, device: &wgpu::Device, samples: u32, format: wgpu::TextureFormat) {
         let (shader, layout) = (&self.sky_shader, &self.pipeline_layout);
         self.skies.entry((samples, format)).or_insert_with(|| {
@@ -2326,7 +2383,10 @@ impl Renderer {
                 .iter()
                 .filter(|(_, n, _)| n.casts_reflections && matches!(n.kind, NodeKind::Model(_)))
                 .count();
-            let sky = scene.environment().background == Background::SkyBox;
+            let sky = matches!(
+                scene.environment().background,
+                Background::SkyBox | Background::SkyMaterial
+            );
             let there = (probe.turn, sky, models);
             if probe.once && entry.there == Some(there) {
                 continue;
@@ -2425,8 +2485,18 @@ impl Renderer {
         self.ibl.sweep();
         self.ibl.ready(device, queue);
         let probe = environment.light_probe.as_ref();
+        // A light probe lights the scene in a sky's place, and hides it.
+        let drawn_sky = environment
+            .sky
+            .as_ref()
+            .filter(|_| probe.is_none() && self.probes);
+        let sky_bound = match drawn_sky {
+            Some(s) => self.prepare_sky(device, queue, encoder, s),
+            None => Bound::None,
+        };
         let bound = match probe {
             Some(p) if self.probes => self.ibl.prepare(device, queue, encoder, p),
+            _ if drawn_sky.is_some_and(|s| s.lights) => sky_bound,
             _ => Bound::None,
         };
 
@@ -2503,8 +2573,19 @@ impl Renderer {
         let mut frame = FrameUniform::zeroed();
         frame.view_proj = view_proj.0;
         frame.sky = sky.0;
-        let levels = (self.ibl.last_level(bound), self.ibl.rough_level(bound));
-        environment_uniforms(&mut frame, environment, probe, bound, levels);
+        // A sky that lights nothing is still blurred by its own levels.
+        let leveled = if bound == Bound::None {
+            sky_bound
+        } else {
+            bound
+        };
+        let levels = (self.ibl.last_level(leveled), self.ibl.rough_level(leveled));
+        let around = match (probe, drawn_sky) {
+            (Some(p), _) => Some(Around::probe(p)),
+            (None, Some(s)) => Some(Around::sky(s)),
+            (None, None) => None,
+        };
+        environment_uniforms(&mut frame, environment, around, bound, levels);
         let clip_far = camera.map_or(1.0, |(c, _)| clip_planes(&c).1);
         fog_uniforms(&mut frame, environment, clip_far);
         if processed && (!captured || environment.behind) {
@@ -3098,8 +3179,14 @@ impl Renderer {
         let plain_maps = self.maps.plain(device, queue);
         // The sky box is the probe seen through the camera: a view with no
         // camera has none, and the 2D scene shows through it.
-        let sky = environment.background == Background::SkyBox
-            && bound != Bound::None
+        let backdrop = match environment.background {
+            Background::SkyMaterial => sky_bound,
+            _ => bound,
+        };
+        let sky = matches!(
+            environment.background,
+            Background::SkyBox | Background::SkyMaterial
+        ) && backdrop != Bound::None
             && camera.is_some();
         if sky {
             self.sky(device, samples, format);
@@ -3114,7 +3201,9 @@ impl Renderer {
                     a: f64::from(c[3]),
                 }
             }
-            Background::Transparent | Background::SkyBox => wgpu::Color::TRANSPARENT,
+            Background::Transparent | Background::SkyBox | Background::SkyMaterial => {
+                wgpu::Color::TRANSPARENT
+            }
             // Drawn for the tonemapper, the colour is light, as the
             // models' are.
             Background::Color(c) if processed => {
@@ -3188,7 +3277,7 @@ impl Renderer {
                 },
             );
             pass.set_bind_group(0, &target.frame_group, &[]);
-            pass.set_bind_group(3, self.ibl.group(bound), &[]);
+            pass.set_bind_group(3, self.ibl.group(backdrop), &[]);
             if sky {
                 // Its layout is the materials', so every group is bound
                 // for it, though it reads only the frame and the probe.
@@ -3198,7 +3287,7 @@ impl Renderer {
                 pass.draw(0..3, 0..1);
             }
             let scene_probe = bound;
-            let mut bound_probe = scene_probe;
+            let mut bound_probe = backdrop;
             let mut bound = None;
             let mut bound_maps = None;
             // Models alike that are not drawn as one still share a mesh, and

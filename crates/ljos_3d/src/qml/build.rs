@@ -693,6 +693,13 @@ pub(super) fn environment<S: SceneSource>(s: &S, view: S::Object, env: S::Object
             orientation: vec3(s, env, P::ProbeOrientation, se::PROBE_ORIENTATION),
             skybox_blur: num(s, env, P::SkyboxBlurAmount, se::SKYBOX_BLUR_AMOUNT),
         });
+    // Qt 6.11: a light probe lights the scene in the sky's place and
+    // hides it, whatever the background.
+    let sky = if probe.is_none() {
+        s.sky_material(view, env)
+    } else {
+        None
+    };
     let clear = || Background::Color(color(s, env, P::ClearColor, se::CLEAR_COLOR));
     let background = match int(s, env, P::BackgroundMode, se::BACKGROUND_MODE) {
         background::COLOR => clear(),
@@ -703,7 +710,9 @@ pub(super) fn environment<S: SceneSource>(s: &S, view: S::Object, env: S::Object
         // lightProbe or a SkyBoxCubeMap with no skyBoxCubeMap, is the clear
         // colour. A cube map is not built, so a SkyBoxCubeMap always is.
         background::SKY_BOX | background::SKY_BOX_CUBE_MAP => clear(),
-        // A sky material is not built: the 2D scene shows through.
+        background::SKY_MATERIAL if sky.is_some() => Background::SkyMaterial,
+        // A sky that is not there, or whose snippet makes no program,
+        // draws none: the 2D scene shows through.
         _ => Background::Transparent,
     };
     let tonemap = match int(s, env, P::TonemapMode, se::TONEMAP_MODE) {
@@ -741,6 +750,10 @@ pub(super) fn environment<S: SceneSource>(s: &S, view: S::Object, env: S::Object
         background,
         msaa_samples,
         light_probe,
+        sky: sky.map(|mut sky| {
+            sky.blur = num(s, env, P::SkyboxBlurAmount, se::SKYBOX_BLUR_AMOUNT).clamp(0.0, 1.0);
+            sky
+        }),
         tonemap,
         effects,
         ambient_occlusion,
