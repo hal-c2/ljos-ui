@@ -472,8 +472,8 @@ fn a_type_outside_the_slice_keeps_the_file_whatever_it_is_on() {
 fn what_the_pass_cannot_type_keeps_the_file() {
     assert!(kept_for("import QtQuick\nItem { width: parent.color.r }\n").contains("`.color`"));
     assert!(
-        kept_for("import QtQuick\nItem { Flipable { } }\n")
-            .contains("`Flipable` is not in Ljos.Ui")
+        kept_for("import QtQuick\nItem { OpacityAnimator { } }\n")
+            .contains("`OpacityAnimator` is not in Ljos.Ui")
     );
     assert!(
         kept_for("import QtQuick\nItem { MyThing { color: \"red\" } }\n")
@@ -492,9 +492,18 @@ fn what_the_pass_cannot_type_keeps_the_file() {
 
 fn alone(source: &str) -> Alone {
     let locals = |name: &str| (name == "Button").then(|| root_of("Rectangle", &["color"]));
+    alone_in(source, &locals)
+}
+
+/// What the project's loader reads of `source` alone, with the files
+/// beside it `locals`: as `ljos migrate` does, every reason a kept file is
+/// kept for is read too.
+fn alone_in(source: &str, locals: &dyn Locals) -> Alone {
+    let mut references = references(source);
+    references.reasons = reasons(source, None, locals);
     Alone {
-        outcome: lower(source, &locals),
-        references: references(source),
+        outcome: lower(source, locals),
+        references,
         uses: Vec::new(),
         described: false,
         ljos: false,
@@ -608,17 +617,10 @@ fn a_file_in_ljos_api_beside_a_module_ljos_has_no_api_for_is_unchanged() {
 #[test]
 fn a_file_is_kept_for_a_type_its_module_lacks() {
     assert_eq!(
-        cause_of("import QtQuick\nItem { Flipable { } }\n"),
+        cause_of("import QtQuick\nItem { OpacityAnimator { } }\n"),
         Cause::NotInModule {
-            name: "Flipable".into(),
+            name: "OpacityAnimator".into(),
             module: MODULE
-        }
-    );
-    assert_eq!(
-        cause_of("import QtQuick\nimport QtQuick.Controls.Basic\nItem { StackView { } }\n"),
-        Cause::NotInModule {
-            name: "StackView".into(),
-            module: CONTROLS
         }
     );
 }
@@ -679,7 +681,9 @@ fn a_file_of_a_kept_group_says_which_file_keeps_it() {
         ),
         (
             "app/Main".to_string(),
-            alone("import QtQuick\nFlipable { Button { color: \"blue\" } }\n"),
+            alone(
+                "import QtQuick\nItem {\n    function f(q) { q.createQmlObject(\"\", this) }\n    Button { }\n}\n",
+            ),
         ),
     ]);
     let outcomes = group(&files);
@@ -690,11 +694,45 @@ fn a_file_of_a_kept_group_says_which_file_keeps_it() {
         kept.cause,
         Cause::Group {
             with: "Main.qml".into(),
-            cause: Box::new(Cause::NotInModule {
-                name: "Flipable".into(),
-                module: MODULE
-            })
+            cause: Box::new(Cause::ComponentText)
         }
+    );
+}
+
+/// A file kept for a type Ljós lacks keeps only the files it binds a
+/// renamed name on: the others are lowered, and it names them as `.ljos`
+/// files (#1377).
+#[test]
+fn a_kept_file_keeps_only_the_files_it_binds_a_renamed_name_on() {
+    let files = std::collections::BTreeMap::from([
+        (
+            "app/Badge".to_string(),
+            alone("import QtQuick\nRectangle { color: \"red\" }\n"),
+        ),
+        (
+            "app/Swatch".to_string(),
+            alone("import QtQuick\nRectangle { color: \"red\" }\n"),
+        ),
+        (
+            "app/Main".to_string(),
+            alone(
+                "import QtQuick\nItem {\n    OpacityAnimator { }\n    Badge { }\n    Swatch { color: \"blue\" }\n}\n",
+            ),
+        ),
+    ]);
+    let outcomes = group(&files);
+    assert!(
+        matches!(outcomes["app/Badge"], Outcome::Lowered(_)),
+        "{:?}",
+        outcomes["app/Badge"]
+    );
+    let Outcome::Kept(kept) = &outcomes["app/Swatch"] else {
+        panic!("{:?}", outcomes["app/Swatch"]);
+    };
+    assert!(
+        matches!(&kept.cause, Cause::BoundAsQt { by, name, .. } if by == "Main.qml" && name == "color"),
+        "{:?}",
+        kept.cause
     );
 }
 

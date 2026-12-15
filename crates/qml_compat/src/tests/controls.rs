@@ -103,19 +103,71 @@ fn a_file_of_the_controls_alone_has_the_line_on_their_import() {
     }
 }
 
+/// The controls of Qt's Basic style that Ljós's has not yet, each with
+/// the issue that adds it. A file that makes one is kept, so it is not
+/// lowered onto a module without it, where Qt's type table describes the
+/// control: built without it (`LJOS_QT_TYPES=none`), the pass knows no
+/// such type and lowers the file unchecked.
+const QT_BASIC_CONTROLS_LJOS_LACKS: &[(&str, &str)] = &[
+    // Qt 6.10's; hal-c2/ljos-ui#1383.
+    ("SearchField", "#1383"),
+];
+
+/// Every control Qt's Basic style has is in Ljós's but those
+/// `QT_BASIC_CONTROLS_LJOS_LACKS` names, so no file is kept for making
+/// one; a control on that list keeps the file, and leaves the list once
+/// Ljós has it. Without Qt's type table the list's controls are not among
+/// the names read here, so what keeps a file is only checked with it.
 #[test]
-fn a_control_ljos_controls_has_not_taken_keeps_the_file() {
-    assert_eq!(
-        kept_for("import QtQuick\nimport QtQuick.Controls.Basic\nItem { StackView { } }\n"),
-        "`StackView` is not in Ljos.Controls.Basic yet"
-    );
-    assert_eq!(
-        kept_for(
-            "import QtQuick\nimport QtQuick.Controls.Basic\nLabel { property int m: StackView.Immediate }\n"
-        ),
-        "`StackView` is not in Ljos.Controls.Basic yet"
-    );
+fn every_control_of_qt_s_basic_style_is_in_ljos_controls() {
+    let controls = qt_types::module(CONTROLS).expect("Ljos.Controls.Basic is described");
+    for (name, issue) in QT_BASIC_CONTROLS_LJOS_LACKS {
+        assert!(
+            controls.type_named(name).is_none(),
+            "`{name}` is in {CONTROLS} now: take it off the list ({issue})"
+        );
+    }
+    // Qt's `QtQuick.Controls` has no types of its own, only the style it
+    // imports, so the controls are those of both modules together: Basic's,
+    // as a program started with Basic gets through either import.
+    let mut names = Vec::new();
+    for uri in QT_BASIC_IMPORTS {
+        names.extend(qt_types::native_types(uri).expect("Qt's controls are described"));
+        names.extend(qt_types::written_types(uri).expect("Qt's controls are described"));
+    }
+    names.sort_unstable();
+    names.dedup();
+    assert!(names.contains(&"TreeViewDelegate"), "{names:?}");
+    if qt_types::has_qt_table() {
+        assert!(names.contains(&"SearchField"), "{names:?}");
+    }
+    for name in names {
+        let lacked = QT_BASIC_CONTROLS_LJOS_LACKS
+            .iter()
+            .any(|(lacked, _)| *lacked == name);
+        if !lacked {
+            assert!(
+                controls.type_named(name).is_some(),
+                "`{name}` is not in {CONTROLS}"
+            );
+        }
+        for uri in QT_BASIC_IMPORTS {
+            let source = format!("import QtQuick\nimport {uri}\nItem {{ {name} {{ }} }}\n");
+            let not_in_module = matches!(
+                in_style(&source, "Basic"),
+                Outcome::Kept(kept) if matches!(kept.cause, Cause::NotInModule { .. })
+            );
+            assert_eq!(
+                not_in_module, lacked,
+                "{uri}: `{name}` keeps the file for not being in {CONTROLS}: {not_in_module}"
+            );
+        }
+    }
 }
+
+/// The imports through which a program started with Basic has its
+/// controls (`import QtQuick.Controls` is Basic only in such a program).
+const QT_BASIC_IMPORTS: [&str; 2] = ["QtQuick.Controls", "QtQuick.Controls.Basic"];
 
 /// A `Dial` is the Basic style's, as the other controls are, and so are
 /// its enums.

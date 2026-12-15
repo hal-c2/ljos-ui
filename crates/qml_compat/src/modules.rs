@@ -196,6 +196,8 @@ pub(crate) enum Qt {
     Quick3DHelpers,
     Particles3D,
     Physics3D,
+    /// `QtQuick3D.AssetUtils`, whose `RuntimeLoader` `Ljos.Scene3D` has.
+    AssetUtils3D,
     /// `QtQuick.Controls.Universal`, the Universal style by name.
     Universal,
     /// `QtQuick.Controls.Fusion`, `.macOS`, `.iOS`, `.Windows` and
@@ -252,6 +254,7 @@ impl Qt {
             Qt::Quick3DHelpers => &[Qt::Quick3DHelpers],
             Qt::Particles3D => &[Qt::Particles3D],
             Qt::Physics3D => &[Qt::Physics3D],
+            Qt::AssetUtils3D => &[Qt::AssetUtils3D],
             Qt::Universal => &[Qt::Universal],
             Qt::Fusion => &[Qt::Fusion],
             Qt::MacOs => &[Qt::MacOs],
@@ -336,7 +339,8 @@ pub fn ljos_module_for(uri: &str) -> Option<&'static str> {
 /// `Ljos.Positioning`'s and `Ljos.Particles`'; `QtCore`, whose settings,
 /// paths and permissions are `Ljos.Platform`'s;
 /// `Qt.labs.synchronizer`, whose `Synchronizer` is `Ljos.Core`'s;
-/// `QtQuick3D`, whose scene is `Ljos.Scene3D`'s). None
+/// `QtQuick3D`, whose scene is `Ljos.Scene3D`'s, and
+/// `QtQuick3D.AssetUtils`, whose `RuntimeLoader` is too). None
 /// for a module whose types the pass renames, or which Ljós's API has
 /// nothing of.
 #[must_use]
@@ -368,6 +372,7 @@ pub fn ljos_module_as_is(uri: &str) -> Option<&'static str> {
                         | Qt::Quick3DHelpers
                         | Qt::Particles3D
                         | Qt::Physics3D
+                        | Qt::AssetUtils3D
                 )
         })
         .map(|row| row.lowers_to.uri())
@@ -739,6 +744,18 @@ pub(crate) const ROWS: &[Row] = &[
         takes_the_line: true,
         names_types: true,
     },
+    // `RuntimeLoader` is `Ljos.Scene3D`'s, as it is: the import takes
+    // a line of its own, which a file importing `QtQuick3D` too has once.
+    Row {
+        uri: "QtQuick3D.AssetUtils",
+        qt: Qt::AssetUtils3D,
+        under_name: UnderName::Drops,
+        styled: false,
+        described: Described::WithLjos,
+        lowers_to: Ljos::Scene3D,
+        takes_the_line: true,
+        names_types: true,
+    },
     // Qt's Material style by name is Ljós's: its controls are
     // `Ljos.Controls.Material`'s, and its attached theme the one an item
     // sets there for what is in it (`rules::controls::Look`). Under a
@@ -876,6 +893,7 @@ pub(crate) const LOOKED_UP: &[&[Qt]] = &[
         Qt::Quick3DHelpers,
         Qt::Particles3D,
         Qt::Physics3D,
+        Qt::AssetUtils3D,
         Qt::Universal,
         Qt::Fusion,
         Qt::MacOs,
@@ -983,8 +1001,13 @@ impl Modules {
                 }
             }
             Described::WithLjos => {
+                // A module Ljós builds in another of its own
+                // (`QtQuick3D.AssetUtils`'s `RuntimeLoader`, `QtQuick3D`'s)
+                // is described by that one where Qt's table is not read;
+                // only the types built so are looked up in it.
                 let (Some(described), Some(ljos)) = (
-                    qt_types::module(row.uri),
+                    qt_types::module(row.uri)
+                        .or_else(|| qt_types::module(qt_types::builds_elsewhere(row.uri)?)),
                     qt_types::module(row.lowers_to.uri()),
                 ) else {
                     return Err(Cause::NoPairedDescription {

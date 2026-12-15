@@ -17,7 +17,10 @@ use ljos_platform::{ColorDialog, FileDialog, FolderDialog, FontDialog, MessageDi
 
 use crate::style::BASIC;
 use crate::util;
-use crate::{AbstractButton, ButtonGroup, Control, Overlay};
+use crate::{
+    AbstractButton, Action, ActionGroup, ButtonGroup, Calendar, CalendarModel, Container,
+    ContextMenu, Control, Overlay, SplitHandle,
+};
 
 /// The module's name, as a file imports it.
 pub const MODULE: &str = "Ljos.Controls.Basic";
@@ -28,14 +31,20 @@ pub const DRAWN: &[&str] = &[
     "BusyIndicator",
     "Button",
     "CheckBox",
+    "CheckDelegate",
     "ComboBox",
     "Control",
     "DayOfWeekRow",
     "DelayButton",
     "Dial",
     "Dialog",
+    "DialogButtonBox",
+    "DoubleSpinBox",
+    "Drawer",
     "Frame",
     "GroupBox",
+    "HorizontalHeaderView",
+    "HorizontalHeaderViewDelegate",
     "ItemDelegate",
     "Label",
     "Menu",
@@ -45,26 +54,39 @@ pub const DRAWN: &[&str] = &[
     "MenuSeparator",
     "MonthGrid",
     "Page",
+    "PageIndicator",
     "Pane",
     "Popup",
     "ProgressBar",
     "RadioButton",
+    "RadioDelegate",
     "RangeSlider",
     "RoundButton",
     "ScrollBar",
+    "ScrollIndicator",
     "ScrollView",
+    "SelectionRectangle",
     "Slider",
     "SpinBox",
     "SplitView",
+    "StackView",
+    "SwipeDelegate",
     "SwipeView",
     "Switch",
+    "SwitchDelegate",
     "TabBar",
     "TabButton",
+    "TableViewDelegate",
     "TextArea",
     "TextField",
     "ToolBar",
     "ToolButton",
+    "ToolSeparator",
     "ToolTip",
+    "TreeViewDelegate",
+    "Tumbler",
+    "VerticalHeaderView",
+    "VerticalHeaderViewDelegate",
     "WeekNumberColumn",
 ];
 
@@ -75,11 +97,23 @@ pub const OWN_BASIC: &str = "Ljos/Controls/Basic";
 
 /// The templates the module has: they draw nothing, so they are the same
 /// types in every style. `Overlay` is what a popup attaches to reach its
-/// window's overlay (`parent: Overlay.overlay`).
+/// window's overlay (`parent: Overlay.overlay`). An `Action` and its
+/// `ActionGroup` are what a menu item or a button does; a `Container` is
+/// what a control of pages is built on; `SplitHandle` is what a
+/// `SplitView`'s handle attaches; `Calendar` and its `CalendarModel` are
+/// the months a calendar's grid shows; `ContextMenu` attaches the menu an
+/// item opens on a secondary press.
 pub const TEMPLATES: &[fn() -> &'static MetaObject] = &[
     AbstractButton::static_meta,
     ButtonGroup::static_meta,
     Overlay::static_meta,
+    Action::static_meta,
+    ActionGroup::static_meta,
+    Container::static_meta,
+    SplitHandle::static_meta,
+    Calendar::static_meta,
+    CalendarModel::static_meta,
+    ContextMenu::static_meta,
 ];
 
 /// What the module calls the template every control is built on: its own

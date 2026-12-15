@@ -276,11 +276,11 @@ fn a_file_is_lowered_again_when_one_it_uses_is_kept_or_lowered() {
 }
 
 #[test]
-fn two_files_that_would_turn_each_other_over_are_both_kept() {
+fn a_file_kept_for_a_name_of_a_lowered_file_leaves_that_one_lowered() {
     // Against a lowered `Swatch`, an `Item`, Main's `color` may be one
-    // Ljós renames, and Main is kept; that keeps Swatch, against which
-    // Main is lowered with Qt's names, which leaves Swatch lowered again.
-    // Neither is lowered while the other is, so both are kept.
+    // Ljós renames, and Main is kept. Swatch's lowering renames nothing
+    // Main binds on it, so it stays lowered, and settled again the two
+    // say the same: nothing turns over.
     let project = Files::default();
     let mut lowering = Lowering::new();
     lowering.put(
@@ -294,15 +294,10 @@ fn two_files_that_would_turn_each_other_over_are_both_kept() {
         "{}",
         cause(&lowering, "app/Main")
     );
-    assert!(
-        cause(&lowering, "app/Swatch").contains("`Main.qml`, which is kept"),
-        "{}",
-        cause(&lowering, "app/Swatch")
-    );
-    // Settled again with nothing changed, it says the same.
+    let swatch = text(&lowering, "app/Swatch");
     lowering.settle(&project);
     assert!(cause(&lowering, "app/Main").contains("`color`"));
-    assert!(cause(&lowering, "app/Swatch").contains("`Main.qml`, which is kept"));
+    assert_eq!(text(&lowering, "app/Swatch"), swatch);
 }
 
 #[test]
@@ -496,8 +491,9 @@ fn a_file_that_imports_a_directory_is_lowered_again_when_it_is_described() {
 }
 
 /// A file kept by the one who put it (`ljos migrate`, for a file whose
-/// `.ljos` name another has) keeps the files it uses, as any kept file
-/// does: lowered, they would be Ljós's API the file left as Qt's reads.
+/// `.ljos` name another has) keeps the files it binds Qt's names on, as any
+/// kept file does: lowered, they would be Ljós's API the file left as Qt's
+/// reads.
 #[test]
 fn a_file_kept_where_the_pass_would_lower_it_keeps_the_files_it_uses() {
     let project = Files::default();
@@ -523,9 +519,7 @@ fn a_file_kept_where_the_pass_would_lower_it_keeps_the_files_it_uses() {
     );
     let swatch = cause(&lowering, "app/Swatch");
     assert!(
-        swatch.ends_with(
-            "which is kept: it would be renamed to Main.ljos, but Main.ljos is in the way"
-        ),
+        swatch.starts_with("`Main.qml` is left as it is and binds `color` on it"),
         "{swatch}"
     );
 }
