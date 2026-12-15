@@ -330,7 +330,7 @@ Feature: Checking files that use the modules Ljós adds
         """
 
     @qt-table
-    Scenario: A control only Qt's Basic has is the style's, with the members Qt's table describes
+    Scenario: A control a native style leaves to Basic is the style's, with the members Qt's table describes
       Given the file "Main.qml":
         """qml
         import QtQuick

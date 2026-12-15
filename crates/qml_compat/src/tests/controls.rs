@@ -108,10 +108,7 @@ fn a_file_of_the_controls_alone_has_the_line_on_their_import() {
 /// lowered onto a module without it, where Qt's type table describes the
 /// control: built without it (`LJOS_QT_TYPES=none`), the pass knows no
 /// such type and lowers the file unchecked.
-const QT_BASIC_CONTROLS_LJOS_LACKS: &[(&str, &str)] = &[
-    // Qt 6.10's; hal-c2/ljos-ui#1383.
-    ("SearchField", "#1383"),
-];
+const QT_BASIC_CONTROLS_LJOS_LACKS: &[(&str, &str)] = &[];
 
 /// Every control Qt's Basic style has is in Ljós's but those
 /// `QT_BASIC_CONTROLS_LJOS_LACKS` names, so no file is kept for making

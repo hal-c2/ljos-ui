@@ -1,0 +1,217 @@
+// The Material 3 look of Ljós's SearchField (CLEAN_ROOM.md), written from
+// https://m3.material.io/components/search/specs and the API of
+// crates/ljos_controls/qml/Ljos/Controls/SearchField.qml, which it keeps.
+//
+// A search bar: fieldHeight high, fully rounded, on surfaceContainerHigh,
+// with a leading search icon and, while there is text, a trailing clear
+// icon, both onSurfaceVariant. The suggestions are a PopupSurface
+// (surfaceContainer, radius 4, elevation 3) with PopupEnter, rows 48 px
+// with state layers. Disabled: the whole control at .38.
+// DECISION: M3's search bar opens a search view; a SearchField keeps its
+// field in place, so its suggestions open as the exposed dropdown's menu
+// does under the bar.
+pragma Scripts: JavaScript
+import Ljos.Ui
+import Ljos.Core
+import QtQuick.Templates as T
+import QtQuick.Controls.Material.impl
+import Ljos.Controls.Material.impl
+import Ljos.Controls.Material
+
+T.SearchField {
+    id: control
+
+    // Shown while the field is empty.
+    property string placeholderText: ""
+
+    implicitWidth: Math.max(implicitBackgroundWidth + leftInset + rightInset,
+                            implicitContentWidth + leftPadding + rightPadding)
+    implicitHeight: Math.max(implicitBackgroundHeight + topInset + bottomInset,
+                             implicitContentHeight + topPadding + bottomPadding)
+
+    // The search icon has the start and the clear icon the end, which
+    // mirroring swaps.
+    readonly property real buttonSpace: control.Material.scheme.spacingLarge + control.Material.scheme.iconSize + control.Material.scheme.spacingLarge
+    padding: 0
+    leftPadding: buttonSpace
+    rightPadding: buttonSpace
+    hoverEnabled: true
+    opacity: enabled ? 1 : control.Material.scheme.disabledContentOpacity
+    font.pixelSize: control.Material.scheme.bodyLarge
+
+    delegate: T.ItemDelegate {
+        id: row
+        objectName: "row" + index
+        width: ListView.view ? ListView.view.width : control.width
+        implicitHeight: control.Material.scheme.menuItemHeight
+        text: control.textRole ? model[control.textRole] : modelData
+        highlighted: control.highlightedIndex === index
+        hoverEnabled: control.hoverEnabled
+        leftPadding: control.Material.scheme.spacingLarge
+        rightPadding: control.Material.scheme.spacingLarge
+        font: control.font
+
+        contentItem: Component {
+            Text {
+                objectName: "rowLabel"
+                text: row.text
+                font: row.font
+                color: control.Material.scheme.onSurface
+                elide: Text.ElideRight
+                verticalAlignment: Text.AlignVCenter
+                align: control.mirrored ? Text.AlignRight : Text.AlignLeft
+            }
+        }
+
+        background: Component {
+            Item {
+                StateLayer {
+                    width: parent.width
+                    height: parent.height
+                    ink: control.Material.scheme.onSurface
+                    hovered: row.hovered
+                    focused: row.highlighted
+                    pressed: row.down
+                }
+                Ripple {
+                    width: parent.width
+                    height: parent.height
+                    ink: control.Material.scheme.onSurface
+                    pressed: row.down
+                    pressX: row.pressX
+                    pressY: row.pressY
+                }
+            }
+        }
+    }
+
+    searchIndicator.indicator: Component {
+        Item {
+            implicitWidth: control.buttonSpace
+            implicitHeight: control.Material.scheme.fieldHeight
+            x: control.mirrored ? control.width - width : 0
+            y: (control.height - height) / 2
+
+            Icon {
+                objectName: "lens"
+                x: (parent.width - width) / 2
+                y: (parent.height - height) / 2
+                name: "search"
+                color: control.Material.scheme.onSurface
+            }
+        }
+    }
+
+    clearIndicator.indicator: Component {
+        Item {
+            implicitWidth: control.buttonSpace
+            implicitHeight: control.Material.scheme.fieldHeight
+            x: control.mirrored ? 0 : control.width - width
+            y: (control.height - height) / 2
+            visible: control.text.length > 0
+
+            // An icon button's state layer, round around the icon.
+            StateLayer {
+                x: (parent.width - width) / 2
+                y: (parent.height - height) / 2
+                width: control.Material.scheme.iconButtonSize
+                height: control.Material.scheme.iconButtonSize
+                radius: width / 2
+                ink: control.Material.scheme.onSurfaceVariant
+                hovered: control.clearIndicator.hovered
+                pressed: control.clearIndicator.pressed
+            }
+
+            Icon {
+                objectName: "clear"
+                x: (parent.width - width) / 2
+                y: (parent.height - height) / 2
+                name: "x"
+                color: control.Material.scheme.onSurfaceVariant
+            }
+        }
+    }
+
+    contentItem: Component {
+        TextField {
+            text: control.text
+            placeholderText: control.placeholderText
+            leftPadding: 0
+            rightPadding: 0
+            topPadding: 0
+            bottomPadding: 0
+            background: null
+            // The search field is dimmed when it is disabled.
+            opacity: 1
+            font: control.font
+            color: control.Material.scheme.onSurface
+            placeholderTextColor: control.Material.scheme.onSurfaceVariant
+            horizontalAlignment: control.mirrored ? TextInput.AlignRight : TextInput.AlignLeft
+
+            Accessible.searchEdit: true
+            Accessible.name: control.Accessible.name
+        }
+    }
+
+    background: Component {
+        Item {
+            implicitWidth: 200
+            implicitHeight: control.Material.scheme.fieldHeight
+
+            Rectangle {
+                id: bar
+                width: parent.width
+                height: parent.height
+                radius: height / 2
+                fill: control.Material.scheme.surfaceContainerHigh
+            }
+            StateLayer {
+                width: parent.width
+                height: parent.height
+                radius: bar.radius
+                ink: control.Material.scheme.onSurface
+                hovered: control.hovered
+            }
+            FocusRing {
+                target: bar
+                targetRadius: bar.radius
+                shown: control.visualFocus
+            }
+        }
+    }
+
+    popup: Component {
+        T.Popup {
+            y: control.height + control.Material.scheme.spacingSmall
+            width: control.width
+            implicitHeight: Math.min(320, contentItem.implicitHeight + topPadding + bottomPadding)
+            padding: 0
+            topPadding: control.Material.scheme.spacing
+            bottomPadding: control.Material.scheme.spacing
+            // A press on the field is the field's to answer.
+            closePolicy: T.Popup.CloseOnEscape | T.Popup.CloseOnPressOutsideParent
+
+            enter: PopupEnter {}
+            exit: null
+
+            background: Component {
+                PopupSurface {
+                    color: control.Material.scheme.surfaceContainer
+                    radius: control.Material.scheme.shapeExtraSmall
+                    elevation: 3
+                }
+            }
+
+            contentItem: Component {
+                ListView {
+                    clip: true
+                    implicitHeight: contentHeight
+                    model: control.delegateModel
+                    currentIndex: control.highlightedIndex
+                    highlightMoveDuration: 0
+                    boundsBehavior: Flickable.StopAtBounds
+                }
+            }
+        }
+    }
+}

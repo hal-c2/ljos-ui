@@ -34,6 +34,7 @@ RangeSlider 1.0 RangeSlider.qml
 RoundButton 1.0 RoundButton.ljos
 ScrollBar 1.0 ScrollBar.ljos
 ScrollView 1.0 ScrollView.ljos
+SearchField 1.0 SearchField.ljos
 Slider 1.0 Slider.qml
 SpinBox 1.0 SpinBox.ljos
 SplitButton 1.0 SplitButton.ljos

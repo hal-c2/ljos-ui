@@ -1,0 +1,719 @@
+//! The rows of a model shown as delegates in a popup: what `ComboBox` and
+//! `SearchField` share.
+//!
+//! A control of either type reads its rows from a model, names one of
+//! their roles as the text of a row, offers `delegateModel` (a
+//! `DelegateModel` of the rows and the delegate, which a view in the popup
+//! shows) and highlights one row of the open popup. What a click on a row
+//! does, what a change of the model does to the control and which row the
+//! popup starts at are the type's own, and a [`ListKind`] names them with
+//! the properties the type keeps them in.
+//!
+//! A popup whose content item is a view makes the delegates of the rows it
+//! shows; under any other content item the control makes one for every
+//! row itself, as children of that item in the order of the rows.
+
+use std::cell::{Cell, RefCell};
+use std::collections::HashMap;
+use std::rc::Rc;
+
+use ljos_a11y::Role;
+use ljos_engine::{
+    Atom, ConnectionId, DelegateHost, DelegateRows, Delegates, Engine, EngineError, ItemModel,
+    ModelChange, ObjectId, Prop, PropIndex, RemovalOrder, Value, WriteKind,
+};
+use ljos_quick::{
+    DelegateModel, Item, ItemView, drive_delegate_model, is_item, set_parent_item, view_index_of,
+};
+
+use crate::button::AbstractButton;
+use crate::control::Control;
+use crate::popup::{self, Popup};
+use crate::rows;
+use crate::util::{check, flag, is_a, num, object, set_computed, warn};
+
+/// What one type of control keeps where, and what it does that the other
+/// does not.
+pub(crate) struct ListKind {
+    /// The type's name, for what is said to the author.
+    pub name: &'static str,
+    pub model: PropIndex,
+    pub delegate_model: PropIndex,
+    pub delegate: PropIndex,
+    pub popup: PropIndex,
+    /// How many rows there are.
+    pub count: PropIndex,
+    pub text_role: Prop<Atom>,
+    /// The roles besides the text's that a binding on a row follows.
+    pub other_roles: &'static [PropIndex],
+    pub current_index: PropIndex,
+    pub highlighted_index: PropIndex,
+    /// Where the control keeps its [`ListState`].
+    pub state: fn(&Engine, ObjectId) -> Option<Rc<ListState>>,
+    /// The user clicked row `index` of the popup.
+    pub pick: fn(&Engine, ObjectId, i32),
+    /// The rows of the model changed.
+    pub rows_changed: fn(&Engine, ObjectId),
+    /// The popup opened (true) or closed.
+    pub switched: fn(&Engine, ObjectId, bool),
+    /// The row a view in the popup starts at when it is shown.
+    pub shown_at: PropIndex,
+    /// The pointer over a row highlights it.
+    pub hover_highlights: bool,
+}
+
+/// What such a control remembers that QML does not see.
+#[derive(Default)]
+pub(crate) struct ListState {
+    /// The rows, read from the model.
+    model: RefCell<Option<Rc<dyn ItemModel>>>,
+    /// The control's own ear on the model.
+    subscription: Cell<u64>,
+    /// The delegates the control makes itself, once the popup was opened,
+    /// where its content item is no view.
+    delegates: RefCell<Option<Delegates>>,
+    /// The rows of `delegateModel`: what a view in the popup shows.
+    list_rows: RefCell<Option<Rc<DelegateRows>>>,
+    /// The popup was opened: a control whose popup never is has no
+    /// delegates.
+    opened: Cell<bool>,
+    /// The popup the control listens to.
+    wired: RefCell<Option<(ObjectId, ConnectionId)>>,
+}
+
+impl Drop for ListState {
+    fn drop(&mut self) {
+        // The model may outlive the control, and would go on telling it.
+        if let Some(model) = self.model.get_mut().take() {
+            model.unsubscribe(self.subscription.get());
+        }
+    }
+}
+
+impl std::fmt::Debug for ListState {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("ListState")
+            .field("rows", &self.rows())
+            .field("opened", &self.opened.get())
+            .finish()
+    }
+}
+
+impl ListState {
+    pub(crate) fn model(&self) -> Option<Rc<dyn ItemModel>> {
+        self.model.borrow().clone()
+    }
+
+    pub(crate) fn rows(&self) -> usize {
+        self.model.borrow().as_ref().map_or(0, |m| m.row_count())
+    }
+
+    fn delegates(&self) -> Option<Delegates> {
+        self.delegates.borrow().clone()
+    }
+}
+
+/// The number of rows the control has now.
+pub(crate) fn rows_of(k: &ListKind, engine: &Engine, owner: ObjectId) -> usize {
+    (k.state)(engine, owner).map_or(0, |s| s.rows())
+}
+
+pub(crate) fn int(engine: &Engine, obj: ObjectId, p: PropIndex) -> i32 {
+    engine.untrack(|| num(engine, obj, p)) as i32
+}
+
+/// Writes a property the application may have bound, as the type's own
+/// code does: the binding stays.
+pub(crate) fn put(k: &ListKind, engine: &Engine, owner: ObjectId, prop: PropIndex, v: Value) {
+    check(
+        engine,
+        k.name,
+        crate::util::set_derived(engine, owner, prop, v),
+    );
+}
+
+/// Emits `signal` with a row.
+pub(crate) fn emit(engine: &Engine, owner: ObjectId, signal: &str, index: i32) {
+    if engine.is_alive(owner) {
+        let r = engine.emit_by_name(owner, signal, &[Value::Int(index)]);
+        check(engine, signal, r);
+    }
+}
+
+// ------------------------------------------------------------- the rows
+
+/// A binding that asks about a row is run again when the rows or the
+/// roles change: a delegate's `text: control.textAt(index)` follows a row
+/// that is renamed.
+pub(crate) fn depend_on_rows(k: &ListKind, engine: &Engine, owner: ObjectId) {
+    let _ = engine.read(owner, k.delegate_model);
+    let _ = engine.read(owner, k.text_role.index);
+    for p in k.other_roles {
+        let _ = engine.read(owner, *p);
+    }
+}
+
+/// Runs what depends on the rows again ([`depend_on_rows`]).
+pub(crate) fn notify_rows(k: &ListKind, engine: &Engine, owner: ObjectId) {
+    let r = engine.notify(owner, k.delegate_model);
+    check(engine, "delegateModel", r);
+}
+
+/// One role of a row. A row of a list of JS objects has its roles in the
+/// object.
+pub(crate) fn role_of(engine: &Engine, model: &dyn ItemModel, row: usize, role: &str) -> Value {
+    match model.data(engine, row, role) {
+        Value::Undefined => match model.model_data(engine, row) {
+            Some(data @ Value::Js(_)) => engine.js_member(&data, role).unwrap_or_default(),
+            _ => Value::Undefined,
+        },
+        v => v,
+    }
+}
+
+/// The text of a row: its text role, or the row itself where a row is
+/// one value. A row that has neither reads as no text.
+pub(crate) fn text_of(k: &ListKind, engine: &Engine, owner: ObjectId, row: usize) -> Atom {
+    let Some(model) = (k.state)(engine, owner).and_then(|s| s.model()) else {
+        return Atom::EMPTY;
+    };
+    if row >= model.row_count() {
+        return Atom::EMPTY;
+    }
+    let role = engine.untrack(|| engine.get(owner, k.text_role).unwrap_or_default());
+    let v = if role.is_empty() {
+        model.model_data(engine, row).unwrap_or_default()
+    } else {
+        role_of(engine, &*model, row, role.as_str())
+    };
+    match v {
+        Value::Undefined | Value::Null | Value::Object(_) | Value::Js(_) | Value::List(_) => {
+            Atom::EMPTY
+        }
+        v => engine.to_js_string(&v),
+    }
+}
+
+fn set_count(k: &ListKind, engine: &Engine, owner: ObjectId, st: &ListState) {
+    let n = Value::Int(st.rows() as i32);
+    check(engine, "count", set_computed(engine, owner, k.count, n));
+}
+
+/// Takes the rows of the model the control has now, and listens to them.
+/// What the type does with the new rows is up to it: call
+/// [`model_adopted`] once it has.
+pub(crate) fn adopt_model(k: &'static ListKind, engine: &Engine, owner: ObjectId) {
+    let Some(st) = (k.state)(engine, owner) else {
+        return;
+    };
+    let value = engine.untrack(|| engine.read(owner, k.model));
+    let model = engine.untrack(|| engine.model_from_value(&value, Some(owner)));
+    let id = model.subscribe(Rc::new(move |e: &Engine, _: &ModelChange| {
+        if !e.is_alive(owner) {
+            return;
+        }
+        if let Some(st) = (k.state)(e, owner) {
+            set_count(k, e, owner, &st);
+        }
+        (k.rows_changed)(e, owner);
+        notify_rows(k, e, owner);
+    }));
+    let old = st.model.replace(Some(model));
+    if let Some(old) = old {
+        old.unsubscribe(st.subscription.get());
+    }
+    st.subscription.set(id);
+    set_count(k, engine, owner, &st);
+}
+
+/// What follows the rows once the type has taken them: bindings on the
+/// rows, and the delegates.
+pub(crate) fn model_adopted(k: &'static ListKind, engine: &Engine, owner: ObjectId) {
+    notify_rows(k, engine, owner);
+    if let Some(st) = (k.state)(engine, owner) {
+        resource(k, engine, owner, &st);
+    }
+}
+
+// ------------------------------------------------------------ the popup
+
+pub(crate) fn popup_of(k: &ListKind, engine: &Engine, owner: ObjectId) -> Option<ObjectId> {
+    engine
+        .untrack(|| object(engine, owner, k.popup))
+        .filter(|p| is_a::<Popup>(engine, *p))
+}
+
+pub(crate) fn is_open(k: &ListKind, engine: &Engine, owner: ObjectId) -> bool {
+    popup_of(k, engine, owner)
+        .is_some_and(|p| engine.untrack(|| flag(engine, p, Popup::VISIBLE.index)))
+}
+
+/// Whether the popup is open, followed by the binding or effect that asks.
+pub(crate) fn is_open_tracked(k: &ListKind, engine: &Engine, owner: ObjectId) -> bool {
+    object(engine, owner, k.popup)
+        .filter(|p| is_a::<Popup>(engine, *p))
+        .is_some_and(|p| flag(engine, p, Popup::VISIBLE.index))
+}
+
+pub(crate) fn open_popup(k: &ListKind, engine: &Engine, owner: ObjectId) {
+    if let Some(p) = popup_of(k, engine, owner) {
+        check(engine, "popup", popup::open(engine, p));
+    }
+}
+
+pub(crate) fn close_popup(k: &ListKind, engine: &Engine, owner: ObjectId) {
+    if let Some(p) = popup_of(k, engine, owner) {
+        check(engine, "popup", popup::close(engine, p));
+    }
+}
+
+/// Hands Escape to the open popup, which does not have the keyboard and
+/// so never hears it itself. True if the popup took it.
+pub(crate) fn escape(k: &ListKind, engine: &Engine, owner: ObjectId) -> bool {
+    popup_of(k, engine, owner)
+        .filter(|_| is_open(k, engine, owner))
+        .is_some_and(|p| popup::escape(engine, p))
+}
+
+/// Moves the highlight of the open popup. `by_user` says the user moved
+/// it, which the application is told; that the popup opened on a row is
+/// not said (checked on qml6).
+pub(crate) fn highlight(k: &ListKind, engine: &Engine, owner: ObjectId, index: i32, by_user: bool) {
+    if int(engine, owner, k.highlighted_index) == index {
+        return;
+    }
+    check(
+        engine,
+        "highlightedIndex",
+        set_computed(engine, owner, k.highlighted_index, Value::Int(index)),
+    );
+    if by_user {
+        emit(engine, owner, "highlighted", index);
+    }
+}
+
+/// The popup the style declared, when the application gave its own: it
+/// was made, since a style file is instantiated whole, and nothing can
+/// reach it.
+pub(crate) fn drop_unused_popups(k: &ListKind, engine: &Engine, owner: ObjectId) {
+    let current = popup_of(k, engine, owner);
+    for child in engine.untrack(|| engine.children(owner)) {
+        if is_a::<Popup>(engine, child)
+            && Some(child) != current
+            && crate::parts::declared_by_style(engine, child)
+        {
+            engine.destroy(child);
+        }
+    }
+}
+
+/// `ListView.Beginning`, for `positionViewAtIndex`.
+const AT_BEGINNING: i32 = 0;
+
+/// The popup is on the screen: its rows start at the type's row, as far
+/// as they go (read off qml6), whatever was in view when it was last
+/// open.
+fn popup_shown(k: &'static ListKind, engine: &Engine, owner: ObjectId) {
+    if !engine.is_alive(owner) {
+        return;
+    }
+    engine.untrack(|| {
+        ensure_delegates(k, engine, owner);
+        let Some(view) = list_of(k, engine, owner) else {
+            return;
+        };
+        let at = int(engine, owner, k.shown_at);
+        let placed = if at >= 0 {
+            let args = [Value::Int(at), Value::Int(AT_BEGINNING)];
+            engine.invoke_by_name(view, "positionViewAtIndex", &args)
+        } else {
+            engine.invoke_by_name(view, "positionViewAtBeginning", &[])
+        };
+        check(engine, "popup", placed.map(|_| ()));
+    });
+}
+
+/// Listens to the popup the control has now.
+fn wire_popup(k: &'static ListKind, engine: &Engine, owner: ObjectId, st: &ListState) {
+    let popup = popup_of(k, engine, owner);
+    if st.wired.borrow().map(|(p, _)| p) == popup {
+        return;
+    }
+    if let Some((old, conn)) = st.wired.take() {
+        engine.disconnect(conn);
+        if engine.is_alive(old) {
+            popup::when_shown(engine, old, None);
+            popup::set_flips(engine, old, popup::Flips::NONE);
+        }
+    }
+    let Some(popup) = popup else {
+        return;
+    };
+    popup::set_flips(engine, popup, popup::Flips::VERTICAL);
+    popup::when_shown(
+        engine,
+        popup,
+        Some(Rc::new(move |e: &Engine| popup_shown(k, e, owner))),
+    );
+    // Before the popup is shown: it is placed with its rows in it.
+    let conn = engine.connect_by_name(popup, "aboutToShow", move |e, _| {
+        if e.is_alive(owner) {
+            ensure_delegates(k, e, owner);
+        }
+    });
+    match conn {
+        Ok(c) => *st.wired.borrow_mut() = Some((popup, c)),
+        Err(err) => check(engine, "popup", Err(err)),
+    }
+    // The delegates live in the content item of the popup they were made
+    // for.
+    resource(k, engine, owner, st);
+}
+
+/// Follows the popup: which one it is, its content item, and whether it
+/// is open, which the type hears of through [`ListKind::switched`].
+pub(crate) fn follow_popup(
+    k: &'static ListKind,
+    engine: &Engine,
+    owner: ObjectId,
+) -> Result<(), EngineError> {
+    let Some(state) = (k.state)(engine, owner) else {
+        return Ok(());
+    };
+    engine.effect_in(owner, move |e| {
+        let popup = object(e, owner, k.popup).filter(|p| is_a::<Popup>(e, *p));
+        let open = popup.is_some_and(|p| flag(e, p, Popup::VISIBLE.index));
+        // Tracked: the delegates move when the popup gets another content
+        // item.
+        let _ = popup.map(|p| object(e, p, Popup::CONTENT_ITEM.index));
+        e.untrack(|| {
+            wire_popup(k, e, owner, &state);
+            if open {
+                ensure_delegates(k, e, owner);
+            }
+            (k.switched)(e, owner, open);
+        });
+    })?;
+    engine.watch(owner, k.delegate, move |e, _| {
+        if let Some(st) = (k.state)(e, owner) {
+            resource(k, e, owner, &st);
+        }
+    })?;
+    Ok(())
+}
+
+// -------------------------------------------------------- the delegates
+
+/// The content item of the popup.
+fn content_of(k: &ListKind, engine: &Engine, owner: ObjectId) -> Option<ObjectId> {
+    let popup = popup_of(k, engine, owner)?;
+    engine
+        .untrack(|| object(engine, popup, Popup::CONTENT_ITEM.index))
+        .filter(|c| is_item(engine, *c))
+}
+
+/// The popup's content item, when it is a view: it makes the delegates of
+/// the rows it shows, and puts each where its row is.
+fn list_of(k: &ListKind, engine: &Engine, owner: ObjectId) -> Option<ObjectId> {
+    content_of(k, engine, owner).filter(|c| is_a::<ItemView>(engine, *c))
+}
+
+/// Where the delegates the control makes itself go: what the popup's
+/// content item scrolls, or that item itself.
+fn rows_home(k: &ListKind, engine: &Engine, owner: ObjectId) -> Option<ObjectId> {
+    content_of(k, engine, owner).map(|c| rows::home(engine, c))
+}
+
+/// Puts `items` at the end of `parent`'s lists of children, in their
+/// order: a positioner lays its children out in the order of the list.
+fn order(engine: &Engine, parent: ObjectId, items: &[ObjectId]) -> Result<(), EngineError> {
+    for p in [Item::CHILDREN.index, Item::DATA.index] {
+        let Value::List(old) = engine.untrack(|| engine.read(parent, p)) else {
+            continue;
+        };
+        let mine = |v: &Value| v.as_object().is_some_and(|o| items.contains(&o));
+        let mut new: Vec<Value> = old.iter().filter(|v| !mine(v)).cloned().collect();
+        new.extend(
+            items
+                .iter()
+                .filter(|i| old.iter().any(|v| v.as_object() == Some(**i)))
+                .map(|i| Value::Object(*i)),
+        );
+        if new.as_slice() != old.as_slice() {
+            engine.write_internal(parent, p, Value::list(new), WriteKind::Initial)?;
+        }
+    }
+    Ok(())
+}
+
+struct Host {
+    owner: ObjectId,
+    kind: &'static ListKind,
+}
+
+impl Host {
+    /// The delegates that exist, with `object` where row `index` puts it.
+    fn with(&self, engine: &Engine, object: ObjectId, before: Option<ObjectId>) -> Vec<ObjectId> {
+        let mut all = (self.kind.state)(engine, self.owner)
+            .and_then(|s| s.delegates())
+            .map(|d| d.objects())
+            .unwrap_or_default();
+        all.retain(|o| *o != object);
+        let at = before
+            .and_then(|b| all.iter().position(|o| *o == b))
+            .unwrap_or(all.len());
+        all.insert(at, object);
+        all
+    }
+}
+
+impl DelegateHost for Host {
+    fn allocated(&self, e: &Engine, _: usize, object: ObjectId, before: Option<ObjectId>) {
+        let (k, owner) = (self.kind, self.owner);
+        if !is_item(e, object) {
+            warn(e, format!("{}: Delegate must be of Item type", k.name));
+            return;
+        }
+        own_row(e, k, owner, object);
+        let Some(content) = rows_home(k, e, owner) else {
+            return;
+        };
+        // Before the delegate's bindings run, so that `parent` reads
+        // right in them.
+        let placed = e.batch(|| {
+            set_parent_item(e, object, Some(content))?;
+            order(e, content, &self.with(e, object, before))
+        });
+        check(e, "delegate", placed);
+    }
+
+    fn added(&self, e: &Engine, _: usize, object: ObjectId) {
+        listen_to_row(e, self.kind, self.owner, object);
+    }
+
+    fn removed(&self, e: &Engine, _: usize, object: ObjectId) {
+        disown_row(e, object);
+        // Out of the popup now; the object itself goes at the next frame.
+        if is_item(e, object) {
+            let _ = set_parent_item(e, object, None);
+        }
+    }
+
+    fn moved(&self, e: &Engine) {
+        let (k, owner) = (self.kind, self.owner);
+        let (Some(content), Some(delegates)) = (
+            rows_home(k, e, owner),
+            (k.state)(e, owner).and_then(|s| s.delegates()),
+        ) else {
+            return;
+        };
+        check(e, "delegate", order(e, content, &delegates.objects()));
+    }
+
+    fn count_changed(&self, _: &Engine, _: usize) {}
+}
+
+/// The control each delegate is a row of, so that a row can say where it
+/// is without the control describing it.
+#[derive(Default)]
+struct RowOwners {
+    of: RefCell<HashMap<ObjectId, (ObjectId, &'static ListKind)>>,
+}
+
+/// `object` is the delegate of a row of `owner`, whoever made it. False
+/// if that was known.
+fn own_row(e: &Engine, k: &'static ListKind, owner: ObjectId, object: ObjectId) -> bool {
+    e.extension::<RowOwners>()
+        .of
+        .borrow_mut()
+        .insert(object, (owner, k))
+        .is_none()
+}
+
+fn disown_row(e: &Engine, object: ObjectId) {
+    e.extension::<RowOwners>().of.borrow_mut().remove(&object);
+}
+
+/// A click on a delegate picks its row, and, where the type says so, the
+/// pointer over it highlights the row.
+fn listen_to_row(e: &Engine, k: &'static ListKind, owner: ObjectId, object: ObjectId) {
+    if is_a::<AbstractButton>(e, object) {
+        let r = e.connect_by_name(object, "clicked", move |e, _| {
+            if let Some(row) = row_of(k, e, owner, object) {
+                (k.pick)(e, owner, row);
+            }
+        });
+        check(e, "delegate", r.map(|_| ()));
+    }
+    if k.hover_highlights && is_a::<Control>(e, object) {
+        let r = e.connect_by_name(object, "hoveredChanged", move |e, _| {
+            let over = e.untrack(|| flag(e, object, Control::HOVERED.index));
+            if over
+                && is_open(k, e, owner)
+                && let Some(row) = row_of(k, e, owner, object)
+            {
+                highlight(k, e, owner, row, true);
+            }
+        });
+        check(e, "delegate", r.map(|_| ()));
+    }
+}
+
+/// Where a row is among the rows of its control.
+pub(crate) struct RowPlace {
+    /// From 1.
+    pub place: usize,
+    pub of: usize,
+    /// The row is the control's current one.
+    pub picked: bool,
+}
+
+/// What `delegate` tells an assistive technology of its place, when it is
+/// a row of a combo box or a search field. Read inside an effect, it
+/// follows the rows and the current index.
+pub(crate) fn place_of_row(engine: &Engine, delegate: ObjectId) -> Option<RowPlace> {
+    let owners = engine.extension::<RowOwners>();
+    let (owner, k) = owners.of.borrow().get(&delegate).copied()?;
+    if !engine.is_alive(owner) {
+        return None;
+    }
+    depend_on_rows(k, engine, owner);
+    let of = engine.read(owner, k.count).to_number() as usize;
+    let current = engine.read(owner, k.current_index).to_number() as i32;
+    let row = row_of(k, engine, owner, delegate)?;
+    Some(RowPlace {
+        place: row as usize + 1,
+        of,
+        picked: row == current,
+    })
+}
+
+fn row_of(k: &ListKind, engine: &Engine, owner: ObjectId, delegate: ObjectId) -> Option<i32> {
+    if let Some(view) = list_of(k, engine, owner) {
+        return view_index_of(engine, view, delegate).map(|at| at as i32);
+    }
+    let delegates = (k.state)(engine, owner)?.delegates()?;
+    let at = delegates.objects().iter().position(|o| *o == delegate)?;
+    Some(at as i32)
+}
+
+/// Makes the delegates when the popup is first opened: a control whose
+/// popup is never opened has none.
+fn ensure_delegates(k: &'static ListKind, engine: &Engine, owner: ObjectId) {
+    let Some(st) = (k.state)(engine, owner) else {
+        return;
+    };
+    if st.delegates.borrow().is_some() {
+        return;
+    }
+    st.opened.set(true);
+    let host = Rc::new(Host { owner, kind: k });
+    let delegates = Delegates::new(owner, host, RemovalOrder::FirstToLast);
+    *st.delegates.borrow_mut() = Some(delegates);
+    if let Some(p) = popup_of(k, engine, owner) {
+        // The popup is a list of rows, not a dialog.
+        check(engine, "popup", popup::set_role(engine, p, Role::List));
+    }
+    resource(k, engine, owner, &st);
+}
+
+/// Makes the delegates again, of the delegate and the rows there are now:
+/// a view in the popup does, of what `delegateModel` is given here, and
+/// without one the control does.
+fn resource(k: &'static ListKind, engine: &Engine, owner: ObjectId, st: &ListState) {
+    let component = engine.untrack(|| object(engine, owner, k.delegate));
+    let rows = st.list_rows.borrow().clone();
+    if let Some(rows) = rows {
+        let model = st.model();
+        let same = match (rows.model(), &model) {
+            (Some(a), Some(b)) => std::ptr::addr_eq(Rc::as_ptr(&a), Rc::as_ptr(b)),
+            (None, None) => true,
+            _ => false,
+        };
+        // The model counts its rows from the start, and has their delegate
+        // once the popup was opened: a control whose popup never is makes
+        // none.
+        let shown = component.filter(|_| st.opened.get());
+        engine.untrack(|| {
+            rows.set_component(engine, shown);
+            if !same {
+                rows.set_model(engine, model);
+            }
+            describe_delegate_model(k, engine, owner, component);
+        });
+    }
+    let Some(delegates) = st.delegates() else {
+        return;
+    };
+    let in_view = list_of(k, engine, owner).is_some();
+    let model = st
+        .model()
+        .filter(|_| !in_view && content_of(k, engine, owner).is_some());
+    engine.untrack(|| delegates.set_source(engine, model, component));
+}
+
+/// What QML reads of `delegateModel`: the control's own model and
+/// delegate.
+fn describe_delegate_model(
+    k: &ListKind,
+    engine: &Engine,
+    owner: ObjectId,
+    component: Option<ObjectId>,
+) {
+    let Some(dm) = object(engine, owner, k.delegate_model) else {
+        return;
+    };
+    let model = engine.read(owner, k.model);
+    let delegate = component.map_or(Value::Null, Value::Object);
+    for (prop, now) in [
+        (DelegateModel::MODEL.index, model),
+        (DelegateModel::DELEGATE.index, delegate),
+    ] {
+        if !engine.read(dm, prop).change_equals(&now) {
+            check(engine, "delegateModel", set_computed(engine, dm, prop, now));
+        }
+    }
+}
+
+/// Makes the `DelegateModel` that `delegateModel` reads. The control says
+/// what its rows and its delegate are; the model tells it of every
+/// delegate a view makes.
+pub(crate) fn make_delegate_model(
+    k: &'static ListKind,
+    engine: &Engine,
+    owner: ObjectId,
+) -> Result<(), EngineError> {
+    let Some(st) = (k.state)(engine, owner) else {
+        return Ok(());
+    };
+    let model = engine.create_native_incomplete(DelegateModel::default(), Some(owner))?;
+    let rows = drive_delegate_model(engine, model);
+    engine.complete(model)?;
+    if let Some(rows) = &rows {
+        // Before the delegate's bindings run, so that a row knows whose it
+        // is when it is first asked.
+        rows.on_allocated(Some(Rc::new(move |e: &Engine, _, object| {
+            if e.is_alive(owner) {
+                own_row(e, k, owner, object);
+            }
+        })));
+        // A delegate a view uses again for another row is listened to
+        // already.
+        let heard: Rc<RefCell<Vec<ObjectId>>> = Rc::default();
+        let gone = heard.clone();
+        rows.on_delegates(
+            Some(Rc::new(move |e: &Engine, _, object| {
+                if e.is_alive(owner) && !heard.borrow().contains(&object) {
+                    heard.borrow_mut().push(object);
+                    listen_to_row(e, k, owner, object);
+                }
+            })),
+            Some(Rc::new(move |e: &Engine, object| {
+                gone.borrow_mut().retain(|o| *o != object);
+                disown_row(e, object);
+            })),
+        );
+    }
+    *st.list_rows.borrow_mut() = rows;
+    set_computed(engine, owner, k.delegate_model, Value::Object(model))
+}

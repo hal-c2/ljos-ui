@@ -23,6 +23,7 @@ const STATEFUL: &[&str] = &[
     "RangeSlider",
     "SpinBox",
     "ComboBox",
+    "SearchField",
     "Dial",
     "Tumbler",
     "Flickable",

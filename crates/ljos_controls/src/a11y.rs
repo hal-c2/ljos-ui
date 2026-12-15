@@ -194,7 +194,7 @@ fn describe_button(e: &Engine, obj: ObjectId, data: &mut NodeData) {
         data.position_in_set = Some(place);
         data.size_of_set = Some(of);
     }
-    if let Some(row) = crate::combobox::place_of_row(e, obj) {
+    if let Some(row) = crate::popup_list::place_of_row(e, obj) {
         data.position_in_set = Some(row.place);
         data.size_of_set = Some(row.of);
         if !said(AccessibleAttached::SELECTED.index) && !said(AccessibleAttached::SELECTABLE.index)

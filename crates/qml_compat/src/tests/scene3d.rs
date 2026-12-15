@@ -105,14 +105,12 @@ const RENDER_PASSES: [(&str, &str); 16] = [
 
 /// Types Ljós is to have and has not yet, each with the issue that builds
 /// it; docs/quick3d.md lists them with the same numbers.
-const NOT_YET: [(&str, &str, u32); 11] = [
+const NOT_YET: [(&str, &str, u32); 9] = [
     ("QtQuick3D", "SkyMaterial", 1385),
     ("QtQuick3D", "CustomCamera", 1386),
     ("QtQuick3D", "FrustumCamera", 1386),
     ("QtQuick3D", "CubeMapTexture", 1387),
     ("QtQuick3D", "DebugSettings", 1388),
-    ("QtQuick3D", "Loader3D", 1389),
-    ("QtQuick3D", "ResourceLoader", 1390),
     ("QtQuick3D", "SpecularGlossyMaterial", 1391),
     ("QtQuick3D", "BakedLightmap", 1392),
     ("QtQuick3D", "Lightmapper", 1392),

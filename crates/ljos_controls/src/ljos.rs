@@ -65,6 +65,7 @@ pub const DRAWN: &[&str] = &[
     "ScrollBar",
     "ScrollIndicator",
     "ScrollView",
+    "SearchField",
     "SelectionRectangle",
     "Slider",
     "SpinBox",

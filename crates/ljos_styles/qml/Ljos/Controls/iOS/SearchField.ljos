@@ -1,0 +1,165 @@
+// Ljos.Controls.iOS (docs/DIALECT.md §4.16; docs/research/native-styles.md): Ljos.Controls' SearchField drawn after Apple's Human Interface Guidelines, "Search fields": a rounded field on the tertiary fill with a magnifying glass at the start in the secondary label colour and, while there is text, a filled clear circle at the end in the tertiary label colour; its suggestions are a menu's Platter, the row the keys are on in the system fill.
+pragma Scripts: JavaScript
+import Ljos.Ui
+import Ljos.Core
+import QtQuick.Templates as T
+import QtQuick.Controls.iOS.impl
+import Ljos.Controls as L
+import Ljos.Controls.iOS.impl
+
+T.SearchField {
+    id: control
+
+    // Shown while the field is empty.
+    property string placeholderText: ""
+
+    implicitWidth: Math.max(implicitBackgroundWidth + leftInset + rightInset,
+                            implicitContentWidth + leftPadding + rightPadding)
+    implicitHeight: Math.max(implicitBackgroundHeight + topInset + bottomInset,
+                             implicitContentHeight + topPadding + bottomPadding)
+
+    // The glass has the start and the clear circle the end, which
+    // mirroring swaps.
+    readonly property real buttonSpace: control.IOSLook.scheme.spacingSmall + control.IOSLook.scheme.iconSize + control.IOSLook.scheme.spacingSmall
+    padding: 0
+    leftPadding: buttonSpace
+    rightPadding: buttonSpace
+    hoverEnabled: true
+    font.pixelSize: control.IOSLook.scheme.fontSize
+    opacity: enabled ? 1 : control.IOSLook.scheme.disabledOpacity
+
+    delegate: T.ItemDelegate {
+        id: row
+        objectName: "row" + index
+        width: ListView.view ? ListView.view.width : control.width
+        implicitHeight: control.IOSLook.scheme.rowHeight
+        text: control.textRole ? model[control.textRole] : modelData
+        highlighted: control.highlightedIndex === index
+        hoverEnabled: control.hoverEnabled
+        leftPadding: control.IOSLook.scheme.rowInset
+        rightPadding: control.IOSLook.scheme.rowInset
+        font: control.font
+
+        contentItem: Component {
+            Text {
+                objectName: "rowLabel"
+                text: row.text
+                font: row.font
+                color: control.IOSLook.scheme.label
+                elide: Text.ElideRight
+                verticalAlignment: Text.AlignVCenter
+                align: control.mirrored ? Text.AlignRight : Text.AlignLeft
+            }
+        }
+
+        background: Component {
+            Item {
+                Rectangle {
+                    width: parent.width
+                    height: parent.height
+                    // The keys' row, the one Return takes, on the system fill; the
+                    // pointer does not move it, so the row under it is only tinted.
+                    fill: row.highlighted || row.down ? control.IOSLook.scheme.systemFill
+                        : row.hovered ? control.IOSLook.scheme.quaternarySystemFill : "transparent"
+                }
+                FocusRing {
+                    gap: 0
+                    shown: row.highlighted
+                    tint: control.IOSLook.scheme.tint
+                }
+            }
+        }
+    }
+
+    searchIndicator.indicator: Component {
+        Item {
+            implicitWidth: control.buttonSpace
+            implicitHeight: control.IOSLook.scheme.fieldHeight
+            x: control.mirrored ? control.width - width : 0
+            y: (control.height - height) / 2
+
+            L.Icon {
+                objectName: "lens"
+                x: (parent.width - width) / 2
+                y: (parent.height - height) / 2
+                name: "search"
+                size: control.IOSLook.scheme.iconSizeSmall
+                color: control.IOSLook.scheme.secondaryLabel
+            }
+        }
+    }
+
+    clearIndicator.indicator: Component {
+        Item {
+            implicitWidth: control.buttonSpace
+            implicitHeight: control.IOSLook.scheme.fieldHeight
+            x: control.mirrored ? 0 : control.width - width
+            y: (control.height - height) / 2
+            visible: control.text.length > 0
+
+            L.Icon {
+                objectName: "clear"
+                x: (parent.width - width) / 2
+                y: (parent.height - height) / 2
+                name: "circle-x"
+                size: control.IOSLook.scheme.iconSizeSmall
+                color: control.clearIndicator.pressed ? control.IOSLook.scheme.secondaryLabel : control.IOSLook.scheme.tertiaryLabel
+            }
+        }
+    }
+
+    contentItem: Component {
+        TextField {
+            text: control.text
+            placeholderText: control.placeholderText
+            padding: 0
+            background: null
+            opacity: 1
+            font: control.font
+            horizontalAlignment: control.mirrored ? TextInput.AlignRight : TextInput.AlignLeft
+
+            Accessible.searchEdit: true
+            Accessible.name: control.Accessible.name
+        }
+    }
+
+    background: Component {
+        Item {
+            implicitWidth: 200
+            implicitHeight: control.IOSLook.scheme.fieldHeight
+
+            Rectangle {
+                width: parent.width
+                height: parent.height
+                radius: control.IOSLook.scheme.fieldRadius
+                fill: control.IOSLook.scheme.tertiarySystemFill
+            }
+            FocusRing {
+                cornerRadius: control.IOSLook.scheme.fieldRadius
+                tint: control.IOSLook.scheme.tint
+                shown: control.visualFocus
+            }
+        }
+    }
+
+    popup: Component {
+        Popup {
+            y: control.height + control.IOSLook.scheme.spacingSmall
+            width: Math.max(control.width, control.IOSLook.scheme.menuWidth)
+            implicitHeight: Math.min(320, contentItem.implicitHeight + topPadding + bottomPadding)
+            // A press on the field is the field's to answer.
+            closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutsideParent
+
+            contentItem: Component {
+                ListView {
+                    clip: true
+                    implicitHeight: contentHeight
+                    model: control.delegateModel
+                    currentIndex: control.highlightedIndex
+                    highlightMoveDuration: 0
+                    boundsBehavior: Flickable.StopAtBounds
+                }
+            }
+        }
+    }
+}
