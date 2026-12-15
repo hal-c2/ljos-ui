@@ -278,7 +278,7 @@ pub struct Translate {
 impl Translate {}
 
 /// `matrix` holds what `Qt.matrix4x4()` makes: an object with the members
-/// `m11` to `m44`, row by row.
+/// `m11` to `m44`, row by row; the identity until one is given, as in Qt.
 #[derive(Debug, Default, LjosObject)]
 #[ljos(module = "QtQuick", name = "Matrix4x4", extends = Transform)]
 pub struct Matrix4x4 {
@@ -289,7 +289,30 @@ pub struct Matrix4x4 {
 }
 
 #[ljos_impl]
-impl Matrix4x4 {}
+impl Matrix4x4 {
+    #[ljos(on_complete)]
+    fn completed(cx: &Cx) -> Result<(), EngineError> {
+        // Made only when read, and only where QML gave no matrix, so that
+        // a script can write one member of it.
+        let p = Matrix4x4::MATRIX.index;
+        let given = !matches!(
+            cx.engine.provenance(cx.this, p),
+            Some(ljos_engine::Provenance::Default) | None
+        );
+        if given {
+            return Ok(());
+        }
+        cx.engine.bind_on_read(cx.this, p, |e, obj, prop| {
+            e.bind_initial(obj, prop, |e| {
+                let mut rows = [0.0; 16];
+                for i in 0..4 {
+                    rows[i * 5] = 1.0;
+                }
+                matrix_value(e, rows)
+            })
+        })
+    }
+}
 
 #[derive(Debug, Default, LjosObject)]
 #[ljos(module = "QtQuick", name = "Shear", extends = Transform)]
@@ -642,6 +665,16 @@ const INSTALL: &str = r#"(function () {
       const e = epsilon === undefined ? 0.00001 : epsilon;
       const w = values(o);
       return values(this).every((x, i) => Math.abs(x - w[i]) <= e);
+    },
+    // `item.matrix.m13 = v`: a copy with the member changed, which the
+    // write-back assigns to the property, so that the property changes as
+    // it does for any other value type, notifying what reads it.
+    __ljos_with(member, value) {
+      const i = names.indexOf(member);
+      if (i < 0) return undefined;
+      const v = values(this);
+      v[i] = Number(value);
+      return make(v);
     },
   };
   for (const name of Object.keys(prototype))

@@ -133,6 +133,26 @@ Feature: Item transforms
       And the method "probe" of "root" is called
       Then the property "at.x" of "root" is 40
 
+    Scenario: Writing one member of a matrix moves the item
+      Given the QML:
+        """qml
+        import QtQuick
+        Item {
+          objectName: "root"
+          width: 200; height: 200
+          property point at: Qt.point(-1, -1)
+          function slide() { shift.matrix.m14 = 40 }
+          function probe() { at = box.mapToItem(null, 0, 0) }
+          Item {
+            id: box; width: 10; height: 10
+            transform: Matrix4x4 { id: shift }
+          }
+        }
+        """
+      When the method "slide" of "root" is called
+      And the method "probe" of "root" is called
+      Then the property "at.x" of "root" is 40
+
     Scenario: A transformed child does not change its parent's childrenRect
       Given the QML:
         """qml
