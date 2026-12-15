@@ -358,3 +358,30 @@ Feature: A layout forced after a model change measures the new delegates
       """
     When the method "grow" of "root" is called
     Then the property "seen" of "root" is "50x20 20x60"
+
+  @ljos-only
+  Scenario: A Ljós Box forced in the handler of its count's own change has the new children
+    Given the QML:
+      """ljos
+      import Ljos.Ui
+      import Ljos.Layout
+      Item {
+        id: root
+        objectName: "root"
+        width: 400; height: 400
+        property int n: 2
+        property string seen: ""
+        function grow() { n = 5 }
+        onNChanged: {
+          box.forceLayout()
+          seen = `${box.width}x${box.height}`
+        }
+        Box {
+          id: box
+          direction: Box.Column
+          Repeater { model: root.n; Rectangle { width: 10; height: 20 } }
+        }
+      }
+      """
+    When the method "grow" of "root" is called
+    Then the property "seen" of "root" is "10x100"
