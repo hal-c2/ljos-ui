@@ -62,7 +62,8 @@ fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
 fn fs_cube(in: VsOut) -> @location(0) vec4<f32> {
     let near = frame.sky * vec4<f32>(in.ndc, 0.0, 1.0);
     let far = frame.sky * vec4<f32>(in.ndc, 1.0, 1.0);
-    let d = far.xyz / far.w - near.xyz / near.w;
+    // Scaled by both w's as in fs_main: an infinite far plane has w 0.
+    let d = far.xyz * near.w - near.xyz * far.w;
     let light = textureSampleLevel(specular_cube, cube_sampler, vec3<f32>(-d.x, d.y, d.z), 0.0).rgb;
     return vec4<f32>(tonemap(light, frame.tone), 1.0);
 }

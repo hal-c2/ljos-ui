@@ -77,6 +77,36 @@ Feature: A CubeMapTexture is six pictures around the scene
         """
       Then the pixel at 100, 100 of the window is within 2 of "#00ff00"
 
+    # The projection's rows are (1,0,0,0; 0,1,0,0; 0,0,-1,-2; 0,0,-1,0):
+    # near 1 and a far plane at infinity, whose corners have w 0.
+    Scenario Outline: The cube shows through a far plane at infinity, looking <where>
+      Given the QML:
+        """qml
+        import QtQuick
+        import QtQuick3D
+        Rectangle {
+          width: 200; height: 200; color: "black"
+          View3D {
+            anchors.fill: parent
+            environment: SceneEnvironment {
+              backgroundMode: SceneEnvironment.SkyBoxCubeMap
+              skyBoxCubeMap: CubeMapTexture { source: "sky_%p.png" }
+            }
+            CustomCamera {
+              <turn>
+              projection: Qt.matrix4x4(1, 0, 0, 0, 0, 1, 0, 0, 0, 0, -1, -2, 0, 0, -1, 0)
+            }
+          }
+        }
+        """
+      Then the pixel at 100, 100 of the window is within 2 of "<colour>"
+      And the pixel at 20, 20 of the window is within 2 of "<colour>"
+
+      Examples:
+        | where   | turn                 | colour  |
+        | ahead   |                      | #00ffff |
+        | along X | eulerRotation.y: -90 | #00ff00 |
+
     # Each face is red, green, blue and white from its top left to its
     # bottom right.
     Scenario Outline: A face is seen <how> looking <where>
