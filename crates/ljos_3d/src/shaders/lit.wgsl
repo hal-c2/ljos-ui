@@ -719,10 +719,13 @@ fn fs_main(raw: VsOut, @builtin(front_facing) front: bool) -> @location(0) vec4<
     var rgb = base.rgb * (1.0 - through);
     let override_term = u32(frame.debug.x + 0.5);
     // What an unlit material shows of each term: its colour as it is, a
-    // surface nothing shades or shadows, and the mesh's own frame.
-    var debug = debug_frame(override_term, unit_normal, in.tangent, front);
-    if override_term == 1u || override_term == 4u {
-        debug = srgb3(base.rgb);
+    // surface nothing shades or shadows, the mesh's own frame, and none of
+    // the rest, which only light makes.
+    var debug = vec3<f32>(0.0);
+    if override_term >= 9u && override_term <= 11u {
+        debug = debug_frame(override_term, unit_normal, in.tangent, front);
+    } else if override_term == 1u || override_term == 4u {
+        debug = tonemap(base.rgb, frame.tone);
     } else if override_term == 6u || override_term == 8u {
         debug = vec3<f32>(1.0);
     }
@@ -941,23 +944,25 @@ fn fs_main(raw: VsOut, @builtin(front_facing) front: bool) -> @location(0) vec4<
             lit = lit * (vec3<f32>(1.0) - coat * back) + coating * coat;
         }
         rgb = lit;
-        // Colours are encoded for display as the picture is; amounts and
-        // directions are written as they are, so they can be read back.
+        // Colours are tone mapped as the picture is, here or by the pass
+        // that tone maps it later; amounts and directions are written as
+        // they are, so they can be read back, and only that later pass
+        // maps them, as Qt's does.
         switch override_term {
-            case 1u: { debug = srgb3(base.rgb); }
+            case 1u: { debug = tonemap(base.rgb, frame.tone); }
             case 2u: { debug = vec3<f32>(rough_here); }
             case 3u: { debug = vec3<f32>(metal); }
-            case 4u: { debug = srgb3(diffuse); }
-            case 5u: { debug = srgb3(glossy); }
+            case 4u: { debug = tonemap(diffuse, frame.tone); }
+            case 5u: { debug = tonemap(glossy, frame.tone); }
             case 6u: { debug = vec3<f32>(occlusion); }
-            case 7u: { debug = srgb3(emissive); }
+            case 7u: { debug = tonemap(emissive, frame.tone); }
             case 8u: { debug = vec3<f32>(ao); }
             case 12u: { debug = f0; }
             default: {}
         }
     }
     if override_term != 0u {
-        // In place of the light, unmapped by the tone: Qt's debug view.
+        // In place of the light: Qt's debug view.
         return vec4<f32>(clamp(debug, vec3<f32>(0.0), vec3<f32>(1.0)) * a, a);
     }
     return vec4<f32>(tonemap(rgb, frame.tone) * a, a * (1.0 - through));

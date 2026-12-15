@@ -107,6 +107,132 @@ Feature: An environment's debug settings
       When the method "showF0" of "root" is called
       Then the property "shown" of "root" is 12
 
+  Rule: An unlit material shows its colour and nothing light makes
+
+    Scenario Outline: The unlit term <name>
+      Given the QML:
+        """qml
+        import QtQuick
+        import QtQuick3D
+        View3D {
+          id: view; objectName: "view"; width: 100; height: 100
+          property int term: DebugSettings.None
+          environment: SceneEnvironment {
+            clearColor: "#000000"; backgroundMode: SceneEnvironment.Color
+            debugSettings.materialOverride: view.term
+          }
+          PerspectiveCamera { z: 300 }
+          Model {
+            source: "#Rectangle"; scale: Qt.vector3d(3, 3, 1)
+            materials: DefaultMaterial {
+              lighting: DefaultMaterial.NoLighting; diffuseColor: "#4080c0"
+            }
+          }
+        }
+        """
+      When the property "term" of "view" is set to <term>
+      Then the pixel at 30, 30 of the window is within 2 of "<colour>"
+
+      Examples:
+        | name      | term | colour  |
+        | BaseColor | 1    | #4080c0 |
+        | Roughness | 2    | #000000 |
+        | Metalness | 3    | #000000 |
+        | Specular  | 5    | #000000 |
+        | Emission  | 7    | #000000 |
+        | Normals   | 9    | #8080ff |
+
+  Rule: Colours are tone mapped as the picture is, and the rest only by an effect
+
+    # The environment's own tone mapping maps the colours a term shows;
+    # an amount is shown as it is.
+    Scenario Outline: The term <name> under ACES
+      Given the QML:
+        """qml
+        import QtQuick
+        import QtQuick3D
+        View3D {
+          id: view; objectName: "view"; width: 100; height: 100
+          property int term: DebugSettings.None
+          environment: SceneEnvironment {
+            clearColor: "#000000"; backgroundMode: SceneEnvironment.Color
+            tonemapMode: SceneEnvironment.TonemapModeAces
+            debugSettings.materialOverride: view.term
+          }
+          PerspectiveCamera { z: 300 }
+          DirectionalLight { eulerRotation.x: -30; eulerRotation.y: 20 }
+          Square {}
+        }
+        """
+      When the property "term" of "view" is set to <term>
+      Then the pixel at 30, 30 of the window is within <near> of "<colour>"
+
+      Examples:
+        | name      | term | colour  | near |
+        | BaseColor | 1    | #3c9ad0 | 4    |
+        | Roughness | 2    | #999999 | 2    |
+
+    # With an effect the tone mapping is the last pass's, and it maps
+    # whatever the term left: a colour once, as the picture's light, and
+    # an amount or a direction as though it were light too.
+    Scenario Outline: The term <name> through an effect
+      Given the text file "copy.frag":
+        """
+        void MAIN()
+        {
+            FRAGCOLOR = texture(INPUT, INPUT_UV);
+        }
+        """
+      And the QML:
+        """qml
+        import QtQuick
+        import QtQuick3D
+        View3D {
+          id: view; objectName: "view"; width: 100; height: 100
+          property int term: DebugSettings.None
+          environment: SceneEnvironment {
+            clearColor: "#000000"; backgroundMode: SceneEnvironment.Color
+            debugSettings.materialOverride: view.term
+            effects: Effect { passes: Pass { shaders: Shader { shader: "copy.frag" } } }
+          }
+          PerspectiveCamera { z: 300 }
+          DirectionalLight { eulerRotation.x: -30; eulerRotation.y: 20 }
+          Square {}
+        }
+        """
+      When the property "term" of "view" is set to <term>
+      Then the pixel at 30, 30 of the window is within 2 of "<colour>"
+
+      Examples:
+        | name      | term | colour  |
+        | BaseColor | 1    | #4080c0 |
+        | Roughness | 2    | #cbcbcb |
+        | Normals   | 9    | #bbbbff |
+
+  Rule: An environment can be given DebugSettings of its own
+
+    Scenario: Settings bound in later are used
+      Given the QML:
+        """qml
+        import QtQuick
+        import QtQuick3D
+        View3D {
+          id: view; objectName: "view"; width: 100; height: 100
+          property bool ready: false
+          environment: SceneEnvironment {
+            clearColor: "#000000"; backgroundMode: SceneEnvironment.Color
+            debugSettings: view.ready ? settings : null
+          }
+          DebugSettings { id: settings; materialOverride: DebugSettings.BaseColor }
+          PerspectiveCamera { z: 300 }
+          DirectionalLight { eulerRotation.x: -30; eulerRotation.y: 20 }
+          Square {}
+        }
+        """
+      Then the pixel at 50, 50 of the window is within 4 of "#6699c8"
+      When the property "ready" of "view" is set to true
+      Then the pixel at 30, 30 of the window is within 2 of "#4080c0"
+
   Rule: Shadow occlusion is how much of a light a shadow leaves
 
     # A cube between the light and the square throws its whole shadow

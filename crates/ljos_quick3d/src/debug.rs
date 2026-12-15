@@ -162,7 +162,13 @@ impl Default for DebugSettings {
 /// and a script's `env.debugSettings` both find it.
 pub(crate) fn ensure_debug_settings(e: &Engine, env: ObjectId) -> Result<(), EngineError> {
     let prop = SceneEnvironment::DEBUG_SETTINGS.index;
-    if !matches!(e.read(env, prop), Value::Null | Value::Undefined) {
+    // One the application gives, or binds, is left as it is, null too: a
+    // binding to null now may give settings later.
+    let given = !matches!(
+        e.provenance(env, prop),
+        Some(ljos::ljos_engine::Provenance::Default) | None
+    );
+    if given || !matches!(e.read(env, prop), Value::Null | Value::Undefined) {
         return Ok(());
     }
     let made = e.create_native(DebugSettings::default(), Some(env))?;
