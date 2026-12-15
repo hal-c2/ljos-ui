@@ -4827,6 +4827,7 @@ module Ljos.Scene3D
 	Shader QtQuick3D.Shader
 	Skeleton QtQuick3D.Skeleton
 	Skin QtQuick3D.Skin
+	SkyMaterial QtQuick3D.SkyMaterial
 	SpotLight QtQuick3D.SpotLight
 	Texture QtQuick3D.Texture
 	TextureData QtQuick3D.TextureData
@@ -16768,6 +16769,7 @@ module QtQuick3D
 	Shader QtQuick3D.Shader
 	Skeleton QtQuick3D.Skeleton
 	Skin QtQuick3D.Skin
+	SkyMaterial QtQuick3D.SkyMaterial
 	SpotLight QtQuick3D.SpotLight
 	Texture QtQuick3D.Texture
 	TextureData QtQuick3D.TextureData
@@ -17441,7 +17443,7 @@ module QtQuick3D
 		signal instancingChanged
 	type QtQuick3D.SceneEnvironment SceneEnvironment
 		prototype QtQuick3D.Object3D named
-		enum BackgroundMode Transparent=0 Color=1 SkyBox=2 SkyBoxCubeMap=3 SkyMaterial=4
+		enum BackgroundMode Transparent=0 Color=2 SkyBox=3 SkyBoxCubeMap=4 SkyMaterial=5
 		enum TonemapMode TonemapModeNone=0 TonemapModeLinear=1 TonemapModeAces=2 TonemapModeHejlDawson=3 TonemapModeFilmic=4 TonemapModeCustom=5
 		enum AntialiasingMode NoAA=0 SSAA=1 MSAA=2 ProgressiveAA=3
 		enum AntialiasingQuality Medium=0 High=1 VeryHigh=2
@@ -17464,6 +17466,7 @@ module QtQuick3D
 		prop aoBias QtQml.real named
 		prop aoDither QtQml.bool named
 		prop fog QtQuick3D.Fog named pointer
+		prop skyMaterial QtQuick3D.SkyMaterial named pointer
 		prop specularAAEnabled QtQml.bool named
 		prop depthTestEnabled QtQml.bool named
 		prop depthPrePassEnabled QtQml.bool named
@@ -17488,6 +17491,7 @@ module QtQuick3D
 		signal aoBiasChanged
 		signal aoDitherChanged
 		signal fogChanged
+		signal skyMaterialChanged
 		signal specularAAEnabledChanged
 		signal depthTestEnabledChanged
 		signal depthPrePassEnabledChanged
@@ -17514,6 +17518,23 @@ module QtQuick3D
 		prop inverseBindPoses QtQml.var named
 		signal jointsChanged
 		signal inverseBindPosesChanged
+	type QtQuick3D.SkyMaterial SkyMaterial
+		prototype QtQuick3D.Object3D named
+		enum SkyboxMode Cubemap=0 ScreenSpaceFull=1 ScreenSpaceHalf=2 ScreenSpaceQuarter=3
+		prop radianceMapSize QtQml.int named
+		prop fragmentShader QtQml.url named
+		prop fragmentShaderCode QtQml.string named
+		prop enableIBL QtQml.bool named
+		prop iblSampleCount QtQml.int named
+		prop iblRenderFrames QtQml.int named
+		prop skyboxMode SkyboxMode
+		signal radianceMapSizeChanged
+		signal fragmentShaderChanged
+		signal fragmentShaderCodeChanged
+		signal enableIBLChanged
+		signal iblSampleCountChanged
+		signal iblRenderFramesChanged
+		signal skyboxModeChanged
 	type QtQuick3D.SpotLight SpotLight
 		prototype QtQuick3D.Light named
 		prop constantFade QtQml.real named

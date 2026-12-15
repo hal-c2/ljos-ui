@@ -308,6 +308,80 @@ pub struct SetUniformValue {
     pub value: Value,
 }
 
+pub(crate) mod skybox {
+    pub const CUBEMAP: i32 = 0;
+    pub const SCREEN_SPACE_FULL: i32 = 1;
+    pub const SCREEN_SPACE_HALF: i32 = 2;
+    pub const SCREEN_SPACE_QUARTER: i32 = 3;
+}
+
+fn sky_material_enums() -> Vec<(&'static str, Vec<(&'static str, i64)>)> {
+    vec![(
+        "SkyboxMode",
+        vec![
+            ("Cubemap", i64::from(skybox::CUBEMAP)),
+            ("ScreenSpaceFull", i64::from(skybox::SCREEN_SPACE_FULL)),
+            ("ScreenSpaceHalf", i64::from(skybox::SCREEN_SPACE_HALF)),
+            (
+                "ScreenSpaceQuarter",
+                i64::from(skybox::SCREEN_SPACE_QUARTER),
+            ),
+        ],
+    )]
+}
+
+/// `SkyMaterial`: the sky drawn by the author's snippet, which writes
+/// FRAGCOLOR for the way `qt_eyeDir` looks along. Its own properties are
+/// the snippet's uniforms, as a CustomMaterial's are.
+#[derive(Debug, LjosObject)]
+#[ljos(module = "QtQuick3D", name = "SkyMaterial", extends = Object3D, enums = sky_material_enums)]
+pub struct SkyMaterial {
+    #[ljos(base)]
+    pub object3d: Object3D,
+    /// The side of the cube the sky is drawn into: a power of two from 8
+    /// to 2048, a value between taken down to one.
+    #[ljos(notify)]
+    pub radiance_map_size: i32,
+    #[ljos(notify)]
+    pub fragment_shader: Url,
+    /// When there is any, the snippet in place of `fragmentShader`'s file.
+    #[ljos(notify)]
+    pub fragment_shader_code: String,
+    /// Whether the sky lights the scene.
+    #[ljos(notify, rename = "enableIBL")]
+    pub enable_ibl: bool,
+    /// Kept: the sky's light is filtered as a light probe's is, which is
+    /// the picture Qt draws whatever the count.
+    #[ljos(notify, rename = "iblSampleCount")]
+    pub ibl_sample_count: i32,
+    /// Kept: the light is filtered whole in the frame the sky changes.
+    #[ljos(notify, rename = "iblRenderFrames")]
+    pub ibl_render_frames: i32,
+    /// Kept: every mode draws the background from the cube, which is the
+    /// picture the screen-space modes draw for a sky of the way looked
+    /// along.
+    #[ljos(notify, enumeration = "SkyboxMode")]
+    pub skybox_mode: i32,
+    #[ljos(skip)]
+    program: Cache,
+}
+
+impl Default for SkyMaterial {
+    fn default() -> Self {
+        SkyMaterial {
+            object3d: Object3D::default(),
+            radiance_map_size: 512,
+            fragment_shader: Url::default(),
+            fragment_shader_code: String::new(),
+            enable_ibl: true,
+            ibl_sample_count: 32,
+            ibl_render_frames: 0,
+            skybox_mode: skybox::CUBEMAP,
+            program: Cache::default(),
+        }
+    }
+}
+
 /// What a program was made from: it is made again only when this
 /// changes.
 #[derive(Debug, Clone, PartialEq)]
@@ -655,6 +729,54 @@ fn resolved(e: &Engine, obj: ObjectId, url: &Url) -> String {
         return String::new();
     }
     e.resolve_url(obj, url.0.as_str())
+}
+
+/// The SkyMaterial `obj` as the view `view` draws it; `None` when its
+/// snippet makes no program, which draws no sky.
+pub(crate) fn sky(e: &Engine, view: ObjectId, obj: ObjectId) -> Option<ljos_3d::Sky> {
+    if !e.is::<SkyMaterial>(obj) {
+        return None;
+    }
+    let inputs = inputs(e, obj, SkyMaterial::PROPERTY_COUNT);
+    let (uniforms, textures) = layout(&inputs);
+    let key = Key {
+        vertex: String::new(),
+        fragment: resolved(e, obj, &item::prop(e, obj, SkyMaterial::FRAGMENT_SHADER)),
+        vertex_code: String::new(),
+        fragment_code: item::prop(e, obj, SkyMaterial::FRAGMENT_SHADER_CODE),
+        shaded: false,
+        uniforms,
+        textures,
+    };
+    let (u, t) = (key.uniforms.clone(), key.textures.clone());
+    let program = program(
+        e,
+        obj,
+        "SkyMaterial",
+        |m: &SkyMaterial| &m.program,
+        key,
+        |_, f| snippet::sky(f, &u, &t),
+    )?;
+    let mut sky = ljos_3d::Sky::new(program);
+    sky.values = values(e, obj, &inputs);
+    sky.textures = inputs
+        .iter()
+        .filter_map(|i| match i {
+            Input::Texture(n, p) if sky.program.textures().contains(n) => {
+                Some(texture_input(e, view, e.read(obj, *p).as_object()))
+            }
+            _ => None,
+        })
+        .collect();
+    sky.lights = item::prop(e, obj, SkyMaterial::ENABLE_IBL);
+    sky.side = ljos_3d::Sky::side_of(i64::from(item::prop(
+        e,
+        obj,
+        SkyMaterial::RADIANCE_MAP_SIZE,
+    )));
+    sky.mode =
+        ljos_3d::SkyboxMode::from_index(i64::from(item::prop(e, obj, SkyMaterial::SKYBOX_MODE)));
+    Some(sky)
 }
 
 /// The CustomMaterial `obj` as the view `view` draws it; `None` when its
