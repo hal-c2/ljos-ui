@@ -231,6 +231,16 @@ pub fn built_in(uri: &str, name: &str) -> Option<&'static str> {
         .map(|(_, _, home)| *home)
 }
 
+/// Of a module Ljós builds part of, the module of its own Ljós builds
+/// those types in, when it builds them in another: where Qt's table does
+/// not describe `uri`, that one's description has them.
+pub fn builds_elsewhere(uri: &str) -> Option<&'static str> {
+    BUILT_ELSEWHERE
+        .iter()
+        .find(|(module, _, _)| *module == uri)
+        .map(|(_, _, home)| *home)
+}
+
 /// The types of those modules that are Items in Qt, placed in a window as
 /// any other: the rest (a 3D node, a material, a keyframe) is not, and
 /// keeps nothing of the Item it stands in as but its name, its children
@@ -1033,6 +1043,14 @@ fn read(qt: &'static str, own: &'static str) -> Table {
             }
             (1, name) if passed_over => {
                 let class = word();
+                // A type Ljós builds here for a module Qt's table describes
+                // (`RuntimeLoader` of `QtQuick3D.AssetUtils`) is that
+                // module's, as in Qt: kept here too, it would be a second
+                // type of the name beside Qt's.
+                if let Some(of) = built_for(&table, module, name) {
+                    over.exports.push((of, name, class));
+                    continue;
+                }
                 if table.type_named(module, name, &mut Vec::new()).is_none() {
                     kept.insert(class);
                     exports.push((module, name, class));
@@ -1250,9 +1268,15 @@ fn read(qt: &'static str, own: &'static str) -> Table {
                 let Some(of) = of else {
                     continue;
                 };
-                if let Some(to) = held_class(&table, index, property.name) {
-                    groups.push((to, of));
+                let Some(to) = held_class(&table, index, property.name) else {
+                    continue;
+                };
+                // The own name came to mean a Qt class: only where Qt holds
+                // that value is its description the held one's.
+                if own.is_none() && !holds_what_is_meant(&table, property.type_name, to) {
+                    continue;
                 }
+                groups.push((to, of));
             }
         }
         for (to, of) in groups {
@@ -1284,11 +1308,16 @@ fn export(
         // what the name means in a file that imports that module, as a
         // `named` type is, which beside Qt's table is Qt's `QQuickItem`.
         let index = table.classes.get(class).copied().or_else(|| {
-            let (of, _) = class.rsplit_once('.')?;
+            let (of, name) = class.rsplit_once('.')?;
             let own = table.modules.get(module).is_some_and(|m| m.is_own);
-            (own && passed_over.contains(&of))
-                .then(|| table.type_meant(class))
-                .flatten()
+            if !(own && passed_over.contains(&of)) {
+                return None;
+            }
+            // Passed over, a type built for another module is that one's.
+            match built_for(table, of, name) {
+                Some(qt) => table.type_named(qt, name, &mut Vec::new()),
+                None => table.type_meant(class),
+            }
         });
         if let Some(index) = index {
             table
@@ -1299,6 +1328,17 @@ fn export(
                 .insert(name, index);
         }
     }
+}
+
+/// The module of Qt's table that the type `name`, which Ljós builds in its
+/// own `module`, is Qt's in, when the table describes that one.
+fn built_for(table: &Table, module: &str, name: &str) -> Option<&'static str> {
+    BUILT_ELSEWHERE
+        .iter()
+        .find(|(of, ty, home)| {
+            *home == module && *ty == name && table.modules.get(of).is_some_and(|m| !m.is_own)
+        })
+        .map(|(of, _, _)| *of)
 }
 
 /// The class of what the property `name` of the type at `index` holds, as
@@ -1318,6 +1358,29 @@ fn held_class(table: &Table, index: usize, name: &str) -> Option<usize> {
         at = ty.prototype;
     }
     None
+}
+
+/// Whether Qt's class `held` is the value of the Qt class `meant`: that
+/// class, or a value type it stands on (Qt exports `MediaMetaData` as a
+/// namespace over the value `QMediaMetaData` a property holds). An object
+/// held by a base it stands on (`GrabGestureEvent.touchPoints` is a list of
+/// `QObject`) may be any object of that base, so what one of them is
+/// described as is not the base's: `QObject` would give every object a
+/// touch point's `x` and `pressed`.
+fn holds_what_is_meant(table: &Table, meant: &str, held: usize) -> bool {
+    let start = table.classes.get(meant).copied();
+    let mut at = start;
+    // The chains are short; a bound keeps a table that loops from hanging.
+    for _ in 0..64 {
+        let Some(index) = at else {
+            return false;
+        };
+        if index == held {
+            return Some(index) == start || table.types[index].is_value;
+        }
+        at = table.types[index].prototype;
+    }
+    false
 }
 
 /// A type of a passed-over module.

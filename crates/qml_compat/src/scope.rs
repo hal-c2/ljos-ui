@@ -989,6 +989,12 @@ impl<'s> Scope<'s> {
             .find_map(|(line, import)| match import {
                 Import::Qt(qt) if group.contains(qt) => {
                     let ty = self.modules.qt(*qt)?.type_named(name)?;
+                    // Described by the module Ljós builds it in: only what
+                    // it builds there is the module's.
+                    let uri = modules::ROWS.iter().find(|row| row.qt == *qt)?.uri;
+                    if qt_types::module(uri).is_none() && qt_types::built_in(uri, name).is_none() {
+                        return None;
+                    }
                     Some((*qt, ty, Some(line)))
                 }
                 _ => None,

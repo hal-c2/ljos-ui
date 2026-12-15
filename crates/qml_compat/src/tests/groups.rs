@@ -2,6 +2,11 @@
 
 use super::*;
 
+/// A file kept for making objects from text: what it uses, no one can see
+/// it binds, so it keeps all of it.
+const KEPT_FOR_TEXT_PANEL: &str =
+    "import QtQuick\nItem { function f(q) { q.createQmlObject(\"\", this) } Panel { } }\n";
+
 #[test]
 fn a_file_of_the_project_is_the_type_its_root_is() {
     let locals = |name: &str| (name == "Swatch").then(|| root_of("Rectangle", &[]));
@@ -78,8 +83,8 @@ fn a_type_of_a_directory_imported_as_a_namespace_is_that_directorys() {
     let files = std::collections::BTreeMap::from([
         (
             "app/Main".to_string(),
-            // Kept: `Flipable` is not in Ljos.Ui.
-            alone("import QtQuick\nFlipable { Panel { } }\n"),
+            // Kept: it makes objects from text, whose uses no one sees.
+            alone(KEPT_FOR_TEXT_PANEL),
         ),
         (
             "app/Panel".to_string(),
@@ -109,14 +114,14 @@ fn a_type_of_a_directory_imported_as_a_namespace_is_that_directorys() {
 
 /// A kept file that sets `color` on a lowered `Button` would find a `fill`.
 #[test]
-fn a_kept_file_keeps_the_files_it_uses() {
+fn a_kept_file_keeps_the_files_it_binds_a_renamed_name_on() {
     let button = "import QtQuick\nRectangle { color: \"red\" }\n";
     let files = std::collections::BTreeMap::from([
         ("app/Button".to_string(), alone(button)),
         (
             "app/Main".to_string(),
-            // Kept: `Flipable` is not in Ljos.Ui.
-            alone("import QtQuick\nFlipable { Button { color: \"blue\" } }\n"),
+            // Kept: `OpacityAnimator` is not in Ljos.Ui.
+            alone("import QtQuick\nItem { OpacityAnimator { } Button { color: \"blue\" } }\n"),
         ),
         ("other/Lone".to_string(), alone(button)),
         // Uses the kept file, which keeps nothing it does not use.
@@ -130,7 +135,8 @@ fn a_kept_file_keeps_the_files_it_uses() {
         panic!("{:?}", outcomes["app/Button"]);
     };
     assert!(
-        kept.to_string().contains("`Main.qml`, which is kept"),
+        kept.to_string()
+            .contains("`Main.qml` is left as it is and binds `color` on it"),
         "{}",
         kept
     );
@@ -143,15 +149,12 @@ fn a_kept_file_keeps_the_files_it_uses() {
     );
 }
 
-/// What a kept file uses, it keeps however far: a file a kept one uses
-/// keeps the files it uses in turn.
+/// What a file kept for text it makes objects from uses, it keeps however
+/// far: a file such a one uses keeps the files it uses in turn.
 #[test]
 fn a_kept_file_keeps_what_the_files_it_uses_use() {
     let files = std::collections::BTreeMap::from([
-        (
-            "app/Main".to_string(),
-            alone("import QtQuick\nFlipable { Panel { } }\n"),
-        ),
+        ("app/Main".to_string(), alone(KEPT_FOR_TEXT_PANEL)),
         (
             "app/Panel".to_string(),
             alone("import QtQuick\nItem { Swatch { } }\n"),
@@ -179,7 +182,9 @@ fn a_kept_file_keeps_what_it_uses_through_a_file_left_as_it_is() {
     let files = std::collections::BTreeMap::from([
         (
             "app/Main".to_string(),
-            alone("import QtQuick\nFlipable { Bridge { } }\n"),
+            alone(
+                "import QtQuick\nItem { function f(q) { q.createQmlObject(\"\", this) } Bridge { } }\n",
+            ),
         ),
         ("app/Bridge".to_string(), alone("Swatch { width: 4 }\n")),
         (
@@ -425,14 +430,14 @@ fn a_file_binding_on_an_inline_component_of_another_keeps_it() {
 #[test]
 fn a_file_reached_by_address_or_directory_is_of_the_group() {
     let lowers = "import QtQuick\nRectangle { color: \"red\" }\n";
-    // Kept: `Flipable` is not in Ljos.Ui.
+    // Kept: it makes objects from text, whose uses no one sees.
     for (main, other) in [
         (
-            "import QtQuick\nFlipable { Loader { source: \"../parts/Part.qml\" } }\n",
+            "import QtQuick\nItem { function f(q) { q.createQmlObject(\"\", this) } Loader { source: \"../parts/Part.qml\" } }\n",
             "parts/Part",
         ),
         (
-            "import QtQuick\nimport \"../parts\"\nFlipable { }\n",
+            "import QtQuick\nimport \"../parts\"\nItem { function f(q) { q.createQmlObject(\"\", this) } }\n",
             "parts/Part",
         ),
     ] {
@@ -664,13 +669,24 @@ fn a_module_the_project_does_not_have_as_files_keeps_the_file() {
 #[test]
 fn a_module_below_an_imported_one_is_not_of_its_group() {
     let button = "import QtQuick\nRectangle { }\n";
-    let main = "import QtQuick\nimport My.Controls\nItem { MyButton { color: \"red\" } }\n";
+    let main = "import QtQuick\nimport My.Controls\nItem { MyButton { } }\n";
     let described = |source: &str| Alone {
         described: true,
         ..alone(source)
     };
     let files = std::collections::BTreeMap::from([
-        ("app/Main".to_string(), alone(main)),
+        // Kept for what it does with the files it uses, which the pass
+        // cannot read: it keeps every file of its group.
+        (
+            "app/Main".to_string(),
+            Alone {
+                outcome: Outcome::Kept(Kept {
+                    cause: Cause::ComponentText,
+                    at: 0,
+                }),
+                ..alone(main)
+            },
+        ),
         ("lib/My/Controls/MyButton".to_string(), described(button)),
         ("lib/My/Controls/Basic/Card".to_string(), alone(button)),
         (
@@ -706,8 +722,8 @@ fn a_module_below_an_imported_one_is_not_of_its_group() {
 /// are of the importer's group wherever they are.
 #[test]
 fn the_files_a_module_import_brings_are_of_the_group() {
-    // Kept: `Flipable` is not in Ljos.Ui.
-    let main = "import QtQuick\nimport Gauges\nFlipable { Dial { } }\n";
+    // Kept: it makes objects from text, whose uses no one sees.
+    let main = "import QtQuick\nimport Gauges\nItem { function f(q) { q.createQmlObject(\"\", this) } Dial { } }\n";
     let importer = Alone {
         outcome: lower(main, &Project),
         references: references(main),
@@ -904,4 +920,253 @@ fn a_root_two_files_may_be_is_read_through_either() {
             .starts_with("`Main.qml` is left as it is and binds `color` on it"),
         "{kept}"
     );
+}
+
+/// A file kept for another reason still does with the files it uses what
+/// the pass cannot read: the lowering stops at the first reason it finds,
+/// and reads no further, but what the file hides is found apart from it.
+#[test]
+fn a_file_kept_for_another_reason_that_hides_its_uses_keeps_them() {
+    let swatch = "import QtQuick\nRectangle { color: \"red\" }\n";
+    // Each is kept first for `OpacityAnimator`, which is not in Ljos.Ui,
+    // and then hides what it does with `Swatch`.
+    for (main, hides) in [
+        (
+            "OpacityAnimator { } Swatch { } function f(q) { q.createQmlObject(\"Swatch { color: 'blue' }\", this) }",
+            "makes objects from QML text",
+        ),
+        (
+            "OpacityAnimator { } Swatch { } function f(q) { q[\"createQmlObject\"](\"Swatch { color: 'blue' }\", this) }",
+            "makes objects from QML text",
+        ),
+        (
+            "OpacityAnimator { } Swatch { } function f() { Qt.createQmlObject(\"Swatch { color: 'blue' }\", this) }",
+            "makes objects from QML text",
+        ),
+        (
+            "OpacityAnimator { } Loader { id: l; source: \"Swatch.qml\" } function f() { l.source = \"Swatch.qml\" }",
+            "a `Loader`'s `source`",
+        ),
+        (
+            "OpacityAnimator { } Loader { source: \"Swatch.qml\"; onSourceChanged: {} }",
+            "a `Loader`'s `source`",
+        ),
+        (
+            "OpacityAnimator { } Loader { source: \"Swatch.qml\"; function f() { setSource(\"Swatch.qml\") } }",
+            "a `Loader`'s `source`",
+        ),
+    ] {
+        let files = std::collections::BTreeMap::from([
+            (
+                "app/Main".to_string(),
+                alone(&format!("import QtQuick\nItem {{ {main} }}\n")),
+            ),
+            ("app/Swatch".to_string(), alone(swatch)),
+        ]);
+        let Outcome::Kept(first) = &files["app/Main"].outcome else {
+            panic!("{main}: {:?}", files["app/Main"].outcome);
+        };
+        assert!(first.to_string().contains("OpacityAnimator"), "{first}");
+        let outcomes = group(&files);
+        let Outcome::Kept(kept) = &outcomes["app/Swatch"] else {
+            panic!("{main}: {:?}", outcomes["app/Swatch"]);
+        };
+        let kept = kept.to_string();
+        assert!(
+            kept.starts_with("it is used by `Main.qml`, which is kept") && kept.contains(hides),
+            "{main}: {kept}"
+        );
+    }
+}
+
+/// A kept file that reads a `Loader`'s `source` of its own, or names
+/// `createQmlObject` nowhere, hides nothing: it keeps only what it binds
+/// a renamed name on.
+#[test]
+fn a_kept_file_that_hides_nothing_keeps_only_what_it_binds_on() {
+    let swatch = "import QtQuick\nRectangle { color: \"red\" }\n";
+    for main in [
+        "OpacityAnimator { } Swatch { }",
+        "OpacityAnimator { } Loader { id: l; source: \"Swatch.qml\" } Item { property url source; function f() { source = \"x\" } }",
+        "OpacityAnimator { } Swatch { } function f(o) { o.createObject(this) }",
+    ] {
+        let files = std::collections::BTreeMap::from([
+            (
+                "app/Main".to_string(),
+                alone(&format!("import QtQuick\nItem {{ {main} }}\n")),
+            ),
+            ("app/Swatch".to_string(), alone(swatch)),
+        ]);
+        let outcomes = group(&files);
+        assert!(
+            matches!(outcomes["app/Swatch"], Outcome::Lowered(_)),
+            "{main}: {:?}",
+            outcomes["app/Swatch"]
+        );
+    }
+}
+
+/// What names a member of an object by a string (a `Synchronizer`'s
+/// `sourceProperty` of its `sourceObject`, an animation's `property` or
+/// `properties` of its `target` or `targets`) binds that name on the
+/// object's type, as a `Binding`'s `property` does: lowered, the string
+/// would name a member the object no longer has.
+#[test]
+fn a_kept_file_naming_a_member_by_a_string_keeps_the_file_it_renames() {
+    let swatch = "import QtQuick\nRectangle { color: \"red\" }\n";
+    let label = "import QtQuick\nText { color: \"red\" }\n";
+    for (main, held) in [
+        (
+            "Swatch { id: s } Synchronizer { sourceObject: s; sourceProperty: \"color\" }",
+            true,
+        ),
+        (
+            "Swatch { id: s } Item { id: t; property color c } Synchronizer { sourceObject: t; sourceProperty: \"c\"; targetObject: s; targetProperty: \"color\" }",
+            true,
+        ),
+        (
+            "Swatch { id: s } ColorAnimation { target: s; property: \"color\" }",
+            true,
+        ),
+        (
+            "Swatch { id: s } NumberAnimation { targets: [s]; properties: \"x,color\" }",
+            true,
+        ),
+        (
+            "Swatch { id: s } PropertyAction { target: (s); property: \"color\" }",
+            true,
+        ),
+        // `x` keeps its name.
+        (
+            "Swatch { id: s } Synchronizer { sourceObject: s; sourceProperty: \"x\" }",
+            false,
+        ),
+        (
+            "Swatch { id: s } NumberAnimation { target: s; properties: \"x, y\" }",
+            false,
+        ),
+        // Text's `color` keeps its name.
+        (
+            "Label { id: s } Synchronizer { sourceObject: s; sourceProperty: \"color\" }",
+            false,
+        ),
+    ] {
+        let files = std::collections::BTreeMap::from([
+            (
+                "app/Main".to_string(),
+                alone(&format!(
+                    "import QtQuick\nimport Qt.labs.synchronizer\nItem {{ OpacityAnimator {{ }} {main} }}\n"
+                )),
+            ),
+            ("app/Swatch".to_string(), alone(swatch)),
+            ("app/Label".to_string(), alone(label)),
+        ]);
+        assert!(
+            matches!(files["app/Main"].outcome, Outcome::Kept(_)),
+            "{main}: {:?}",
+            files["app/Main"].outcome
+        );
+        let outcomes = group(&files);
+        let used = if main.starts_with("Label") {
+            "app/Label"
+        } else {
+            "app/Swatch"
+        };
+        match (held, &outcomes[used]) {
+            (true, Outcome::Kept(kept)) => assert!(
+                kept.to_string()
+                    .starts_with("`Main.qml` is left as it is and binds `color` on it"),
+                "{main}: {kept}"
+            ),
+            (false, Outcome::Lowered(_)) => {}
+            (_, outcome) => panic!("{main}: {outcome:?}"),
+        }
+    }
+}
+
+/// A `Loader` whose `source` is made as it runs may load any file beside
+/// it: the file keeps every file it uses, whether that is the reason it
+/// gives or one past it.
+#[test]
+fn a_kept_file_whose_loader_source_is_made_as_it_runs_keeps_what_it_uses() {
+    let swatch = "import QtQuick\nRectangle { color: \"red\" }\n";
+    let made = "property string page: \"Swatch\"; Loader { source: page + \".qml\" }";
+    for main in [
+        format!("Swatch {{ }} {made}"),
+        format!("OpacityAnimator {{ }} Swatch {{ }} {made}"),
+    ] {
+        let files = std::collections::BTreeMap::from([
+            (
+                "app/Main".to_string(),
+                alone(&format!("import QtQuick\nItem {{ {main} }}\n")),
+            ),
+            ("app/Swatch".to_string(), alone(swatch)),
+        ]);
+        let outcomes = group(&files);
+        let Outcome::Kept(kept) = &outcomes["app/Swatch"] else {
+            panic!("{main}: {:?}", outcomes["app/Swatch"]);
+        };
+        assert_eq!(
+            kept.to_string(),
+            "it is used by `Main.qml`, which is kept: a `Loader`'s `source` is made as it runs, so \
+             what it loads is not known",
+            "{main}"
+        );
+    }
+}
+
+/// A file of the project placed in Qt's layout whose size there the pass
+/// does not know, or whose `Repeater` root makes what it does not read, is
+/// laid out as Qt's: lowered, it would be Ljós's, so it is kept with the
+/// file that places it, whatever that file is kept for first.
+#[test]
+fn a_file_placed_in_a_kept_layout_the_pass_cannot_size_is_kept() {
+    let layouts = Root {
+        type_name: "RowLayout".to_owned(),
+        imports: vec!["QtQuick".to_owned(), "QtQuick.Layouts".to_owned()],
+        ..Root::default()
+    };
+    let strip = "import QtQuick\nimport QtQuick.Layouts\nRowLayout { Rectangle { Layout.fillWidth: true; implicitWidth: 30; implicitHeight: 20 } }\n";
+    let cells = "import QtQuick\nRepeater { model: 3; Rectangle { implicitWidth: 30; implicitHeight: 20 } }\n";
+    for (name, file, root, says) in [
+        (
+            "Strip",
+            strip,
+            layouts,
+            "whose size in a `ColumnLayout` the pass does not know",
+        ),
+        (
+            "Cells",
+            cells,
+            root_of("Repeater", &[]),
+            "whose root is a `Repeater`",
+        ),
+    ] {
+        let locals = move |n: &str| (n == name).then(|| root.clone());
+        for main in [
+            format!("ColumnLayout {{ width: 200; {name} {{ }} }}"),
+            format!("Item {{ OpacityAnimator {{ }} ColumnLayout {{ width: 200; {name} {{ }} }} }}"),
+        ] {
+            let source = format!("import QtQuick\nimport QtQuick.Layouts\n{main}\n");
+            let files = std::collections::BTreeMap::from([
+                ("app/Main".to_string(), alone_in(&source, &locals)),
+                (format!("app/{name}"), alone_in(file, &no_locals)),
+            ]);
+            assert!(
+                matches!(files[&format!("app/{name}")].outcome, Outcome::Lowered(_)),
+                "{name} alone: {:?}",
+                files[&format!("app/{name}")].outcome
+            );
+            let outcomes = group(&files);
+            let Outcome::Kept(kept) = &outcomes[&format!("app/{name}")] else {
+                panic!("{main}: {:?}", outcomes[&format!("app/{name}")]);
+            };
+            let kept = kept.to_string();
+            assert!(
+                kept.starts_with("it is used by `Main.qml`, which is kept: ")
+                    && kept.contains(says),
+                "{main}: {kept}"
+            );
+        }
+    }
 }

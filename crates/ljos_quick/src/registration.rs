@@ -60,6 +60,10 @@ pub static LJOS_UI_HANDLERS: Part =
         .needs(&["quick::HANDLERS", "quick::DRAG"]);
 pub static LJOS_UI_DROP: Part =
     Part::new("quick::LJOS_UI_DROP", ljos_ui::register_drop_area).needs(&["quick::DROP_AREA"]);
+pub static LJOS_UI_FLIPABLE: Part =
+    Part::new("quick::LJOS_UI_FLIPABLE", ljos_ui::register_flipable).needs(&["quick::FLIPABLE"]);
+pub static LJOS_UI_SPRITES: Part =
+    Part::new("quick::LJOS_UI_SPRITES", ljos_ui::register_sprites).needs(&["quick::SPRITES"]);
 pub static LJOS_UI_MULTI_TOUCH: Part =
     Part::new("quick::LJOS_UI_MULTI_TOUCH", ljos_ui::register_multi_touch)
         .needs(&["quick::MULTI_TOUCH"]);
@@ -133,6 +137,8 @@ pub static ALL: &[&Part] = &[
     &LJOS_UI_SHADER_EFFECT,
     &LJOS_UI_HANDLERS,
     &LJOS_UI_DROP,
+    &LJOS_UI_FLIPABLE,
+    &LJOS_UI_SPRITES,
     &LJOS_UI_MULTI_TOUCH,
     &LJOS_CORE,
     &LJOS_LAYOUT,

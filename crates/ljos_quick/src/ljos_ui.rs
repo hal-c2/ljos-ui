@@ -22,6 +22,7 @@ use ljos_engine::{
 use crate::backdrop::{BackdropEffect, BackdropGroup};
 use crate::canvas::Canvas;
 use crate::effects::MultiEffect;
+use crate::flipable::Flipable;
 use crate::font_enums::FontEnums;
 use crate::handlers::PointerDevice;
 use crate::rectangular_shadow::RectangularShadow;
@@ -31,18 +32,21 @@ use crate::shapes::{
     PathCurve, PathLine, PathMove, PathMultiline, PathPercent, PathPolyline, PathQuad,
     PathRectangle, PathSvg, RadialGradient, Shape, ShapeGradient, ShapePath,
 };
-use crate::transform::{Rotation, Scale, Translate};
+use crate::sprites::{Sprite, SpriteSequence};
+use crate::text_input::{TextDocument, TextSelection};
+use crate::transform::{PlanarTransform, Rotation, Scale, Shear, Translate};
 use crate::{
-    Accessible, AnchorAnimation, AnchorChanges, Animation, Behavior, ColorAnimation,
-    DoubleValidator, Drag, DragHandler, DropArea, Easing, Flickable, FontLoader, FontMetrics,
-    FrameAnimation, GestureEvent, Gradient, GradientStop, GridView, HoverHandler, Image,
-    IntValidator, Item, LayoutMirroring, ListView, Loader, MouseArea, MultiPointTouchArea,
-    NumberAnimation, ParallelAnimation, ParentAnimation, ParentChange, PathView, PauseAnimation,
-    PinchArea, PinchHandler, PointHandler, PropertyAction, PropertyAnimation, PropertyChanges,
-    Rectangle, RegularExpressionValidator, Repeater, RotationAnimation, ScriptAction,
-    SequentialAnimation, SmoothedAnimation, SpringAnimation, State, StateChangeScript, StateGroup,
-    TableView, TapHandler, Text, TextEdit, TextInput, TextMetrics, TouchPoint, Transition,
-    TreeView, ViewTransition, WheelHandler, focus, keys,
+    Accessible, AnchorAnimation, AnchorChanges, AnimatedImage, Animation, Behavior, BorderImage,
+    ColorAnimation, DoubleValidator, Drag, DragHandler, DropArea, Easing, Flickable, FontInfo,
+    FontLoader, FontMetrics, FrameAnimation, GestureEvent, Gradient, GradientStop, GridView,
+    HoverHandler, Image, IntValidator, Item, ItemGrabResult, LayoutMirroring, ListView, Loader,
+    MouseArea, MultiPointTouchArea, NumberAnimation, ParallelAnimation, ParentAnimation,
+    ParentChange, PathView, PauseAnimation, PinchArea, PinchHandler, PointHandler, PropertyAction,
+    PropertyAnimation, PropertyChanges, Rectangle, RegularExpressionValidator, Repeater,
+    RotationAnimation, SafeArea, ScriptAction, SequentialAnimation, SmoothedAnimation,
+    SpringAnimation, State, StateChangeScript, StateGroup, SystemPalette, TableView, TapHandler,
+    Text, TextEdit, TextInput, TextMetrics, TouchPoint, Transition, TreeView, Vector3dAnimation,
+    ViewSection, ViewTransition, WheelHandler, focus, keys,
 };
 
 /// The module's name, as a file imports it.
@@ -305,6 +309,18 @@ pub(crate) fn register(engine: &Engine) {
         keys::KeyNavigation, Rotation, Scale, Translate,
         LayoutMirroring, focus::FocusScope, keys::StandardKey,
     ]));
+    // More of what says in Qt Quick the one thing it says in Ljós, under
+    // the same name (docs/DIALECT.md §4.14): the attached `SafeArea`, which
+    // says how far an item reaches into what the window's edges cover;
+    // the images that are framed or animated; what `fontInfo` gives; an
+    // item's `Shear` and the `PlanarTransform` that makes the matrices of
+    // the planar ones; the `Vector3dAnimation`; and what `grabToImage`
+    // gives.
+    engine.register_module(ljos_engine::module!("Ljos.Ui" 1.0 => [
+        SafeArea, BorderImage, AnimatedImage, FontInfo, Shear, Vector3dAnimation,
+        ItemGrabResult,
+    ]));
+    engine.register_singleton::<PlanarTransform>(MODULE, Version::new(1, 0));
     // Qt's animations, as they are (docs/DIALECT.md §4.9, M1): a `Behavior`,
     // a `Transition` and what they run, and the `ViewTransition` a view or
     // an arrangement tells its transition which child it moves with. An animation's `property` names a
@@ -341,18 +357,33 @@ pub(crate) fn register_shapes(engine: &Engine) {
 }
 
 /// A `Flickable`, and the views: `PathView`, `TableView` and `TreeView` are
-/// views as Qt's are, with what they attach to a delegate.
+/// views as Qt's are, with what they attach to a delegate, and a list's
+/// `section` is a `ViewSection`, whose criteria a file names through it.
 pub(crate) fn register_views(engine: &Engine) {
     engine.register_module(ljos_engine::module!("Ljos.Ui" 1.0 => [
-        Flickable, PathView, TableView, TreeView,
+        Flickable, PathView, TableView, TreeView, ViewSection,
     ]));
     faces(engine, &[list_view, grid_view]);
 }
 
+/// The text fields, their validators, and what a `TextEdit`'s
+/// `textDocument` and `cursorSelection` give.
 pub(crate) fn register_text_input(engine: &Engine) {
     engine.register_module(ljos_engine::module!("Ljos.Ui" 1.0 => [
         TextInput, TextEdit, IntValidator, DoubleValidator, RegularExpressionValidator,
+        TextDocument, TextSelection,
     ]));
+}
+
+/// Qt's `Flipable`, as it is: an item with a front and a back.
+pub(crate) fn register_flipable(engine: &Engine) {
+    engine.register_module(ljos_engine::module!("Ljos.Ui" 1.0 => [Flipable]));
+}
+
+/// Qt's `Sprite` and `SpriteSequence`, as they are: an animation of the
+/// frames of an image, and the sprites it goes between.
+pub(crate) fn register_sprites(engine: &Engine) {
+    engine.register_module(ljos_engine::module!("Ljos.Ui" 1.0 => [Sprite, SpriteSequence]));
 }
 
 /// Qt's `MultiPointTouchArea` and its `TouchPoint`s, as they are, until
@@ -402,9 +433,9 @@ pub(crate) fn register_handlers(engine: &Engine) {
 }
 
 /// A `FontLoader` is kept as it is: it adds a font a file names by its
-/// family, as Qt's does.
+/// family, as Qt's does. So is a `SystemPalette`, the platform's colours.
 pub(crate) fn register_fonts(engine: &Engine) {
-    engine.register_module(ljos_engine::module!("Ljos.Ui" 1.0 => [FontLoader]));
+    engine.register_module(ljos_engine::module!("Ljos.Ui" 1.0 => [FontLoader, SystemPalette]));
 }
 
 pub(crate) fn register_drop_area(engine: &Engine) {

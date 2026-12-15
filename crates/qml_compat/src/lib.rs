@@ -67,7 +67,7 @@ pub use cause::{
     Aliased, Animated, Cause, Differs, Font, Hider, Layout, Loader, Message, Owner, Row, Shader,
     Synchronized,
 };
-pub use group::{Alone, References, group, references};
+pub use group::{Alone, Hidden, References, group, references};
 pub use lowering::{Changed, Held, Lowering, Project, ProjectScript, ScriptEdit, rows_path};
 pub use migrated::migrated;
 pub use modules::{ljos_module_as_is, ljos_module_for, ljos_module_lacks};

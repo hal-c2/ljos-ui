@@ -957,6 +957,37 @@ fn a_style_has_basic_from_the_table_that_describes_it() {
     }
 }
 
+/// Qt's 3D modules as its table describes them: `RuntimeLoader` is
+/// `QtQuick3D.AssetUtils`' alone.
+const QT_3D: &str = "\
+module QtQuick3D
+\tView3D QQuick3DViewport
+\ttype QQuick3DViewport View3D
+module QtQuick3D.AssetUtils
+\tRuntimeLoader QQuick3DRuntimeLoader
+\ttype QQuick3DRuntimeLoader RuntimeLoader
+";
+
+/// Ljós builds `RuntimeLoader` in its own `QtQuick3D`; beside Qt's table it
+/// is Qt's type of `QtQuick3D.AssetUtils`, built, and the one
+/// `Ljos.Scene3D` has: no second type of the name in `QtQuick3D`.
+#[test]
+fn a_type_built_for_another_module_is_that_one_s_beside_qt_s_table() {
+    let beside: &'static Table = Box::leak(Box::new(read(QT_3D, OWN)));
+    let find = |uri: &str| beside.type_named(uri, "RuntimeLoader", &mut Vec::new());
+    assert_eq!(find("QtQuick3D"), None);
+    let loader = find("QtQuick3D.AssetUtils").expect("Qt's RuntimeLoader");
+    assert_eq!(beside.types[loader].class, "QQuick3DRuntimeLoader");
+    assert!(beside.types[loader].is_built);
+    assert_eq!(find("Ljos.Scene3D"), Some(loader));
+    // Ljós's own table alone has it where Ljós builds it.
+    assert!(
+        own()
+            .type_named("QtQuick3D", "RuntimeLoader", &mut Vec::new())
+            .is_some()
+    );
+}
+
 #[test]
 fn the_own_table_alone_has_the_values_and_the_namespace() {
     let font = own_type("QtQuick", "font");
@@ -1250,6 +1281,57 @@ module Shared
         "{:?}",
         meta.added.iter().map(|ty| ty.class).collect::<Vec<_>>()
     );
+}
+
+/// Qt's table may hold an object by a base its class stands on
+/// (`GrabGestureEvent.touchPoints` is a list of `QObject`, where Ljós's own
+/// says `TouchPoint`; a `target` may be any `QObject`): that base is every
+/// object's, so the held object's description is not added to it. Were it,
+/// every object would have a touch point's `x` and `pressed`, and a name
+/// read bare in a delegate or a member a reading lacks would find them.
+#[test]
+fn an_object_held_by_its_base_does_not_describe_the_base() {
+    const QT_BASE: &str = "\
+module Shared
+\tObject QObject
+\tEvent QEvent
+\tPoint QPoint
+\tWatch QWatch
+\ttype QObject Object
+\ttype QEvent Event
+\t\tprototype QObject
+\t\tprop points QObject list readonly
+\ttype QPoint Point
+\t\tprototype QObject
+\ttype QWatch Watch
+\t\tprototype QObject
+\t\tprop target QObject
+";
+    const OWN_BASE: &str = "\
+module Shared
+\tObject Shared.Object
+\tEvent Shared.Event
+\tPoint Shared.Point
+\tWatch Shared.Watch
+\ttype Shared.Object Object
+\ttype Shared.Event Event
+\t\tprototype Shared.Object named
+\t\tprop points Shared.Point named list pointer readonly
+\ttype Shared.Point Point
+\t\tprototype Shared.Object named
+\t\tprop x QtQml.real named
+\t\tprop pressed QtQml.bool named
+\ttype Shared.Watch Watch
+\t\tprototype Shared.Object named
+\t\tprop target Shared.Point named pointer
+";
+    let table: &'static Table = Box::leak(Box::new(read(QT_BASE, OWN_BASE)));
+    let object = &table.types[table.classes["QObject"]];
+    let classes = |ty: &Type| ty.added.iter().map(|ty| ty.class).collect::<Vec<_>>();
+    assert_eq!(classes(object), ["Shared.Object"]);
+    // The point is still described where Qt names it.
+    let point = &table.types[table.classes["QPoint"]];
+    assert_eq!(classes(point), ["Shared.Point"]);
 }
 
 /// The table compiled in, with or without Qt's: what `MediaPlayer.metaData`

@@ -1443,8 +1443,9 @@ Feature: Qt's QML lowered to Ljós's API
       Then the command prints:
         """
         kept tasks/Main.qml:6:3: `Task` is a file of the project, and Ljos.Core, which the lowered file imports, has a `Task` that would be found first
-        kept tasks/Task.qml:1:1: it is used by `Main.qml`, which is kept: `Task` is a file of the project, and Ljos.Core, which the lowered file imports, has a `Task` that would be found first
-        2 files, 0 lowered, 2 kept
+        would lower tasks/Task.qml (1 edits)
+        would rename tasks/Task.qml to Task.ljos; files outside . were not looked in
+        2 files, 1 lowered, 1 kept
         """
 
     # A file that imports only QtQuick has `Ljos.Core` once lowered only if it names one of its
@@ -1469,9 +1470,10 @@ Feature: Qt's QML lowered to Ljós's API
       When the author runs "ljos migrate clocks"
       Then the command prints:
         """
-        kept clocks/Clock.qml:1:1: it is used by `Main.qml`, which is kept: `Clock` is a file of the project, and Ljos.Core, which the lowered file imports, has a `Clock` that would be found first
+        would lower clocks/Clock.qml (1 edits)
+        would rename clocks/Clock.qml to Clock.ljos; files outside . were not looked in
         kept clocks/Main.qml:4:3: `Clock` is a file of the project, and Ljos.Core, which the lowered file imports, has a `Clock` that would be found first
-        2 files, 0 lowered, 2 kept
+        2 files, 1 lowered, 1 kept
         """
 
       Examples:
@@ -1931,10 +1933,10 @@ Feature: Qt's QML lowered to Ljós's API
         Item { }
         """
 
-    # Lowered and renamed, a file it uses would be Ljós's API that the file left as Qt's reads:
+    # Lowered and renamed, a file it binds on would be Ljós's API that the file left as Qt's reads:
     # `color` bound on a `Rectangle` that calls it `fill`.
     @ljos-only @headless
-    Scenario: The files a file kept for its taken `.ljos` name uses are kept with it
+    Scenario: A file kept for its taken `.ljos` name keeps the files it binds a renamed name on
       Given the file "app/Main.qml":
         """qml
         import QtQuick
@@ -1954,7 +1956,7 @@ Feature: Qt's QML lowered to Ljós's API
       Then the command prints:
         """
         kept app/Main.qml: it would be renamed to Main.ljos, but Main.ljos is in the way
-        kept app/Swatch.qml:1:1: it is used by `Main.qml`, which is kept: it would be renamed to Main.ljos, but Main.ljos is in the way
+        kept app/Swatch.qml:1:1: `Main.qml` is left as it is and binds `color` on it, which Ljós's `Rectangle` calls `fill`: rename it there as this file is lowered
         2 files, 0 lowered, 2 kept
         """
       And the command exits with status 2

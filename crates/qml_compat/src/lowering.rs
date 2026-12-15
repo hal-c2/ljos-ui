@@ -299,18 +299,33 @@ impl Lowering {
             .or_insert_with(|| crate::root_in(&parsed));
         // The file's name names the module of its constant tables' rows.
         let stem = key.rsplit_once('/').map_or(key, |(_, stem)| stem);
+        // Kept, the file is read again for every reason: the first, which
+        // the outcome gives, may say nothing of the files it uses that a
+        // later one does ([`crate::group`]).
+        let mut reasons = Vec::new();
         let mut outcome = if file.ljos {
             Outcome::Unchanged
         } else {
             let locals = project.locals(key, self);
-            crate::lower_parsed(
+            let outcome = crate::lower_parsed(
                 &file.text,
                 &parsed,
                 Some(stem),
                 &*locals,
                 &self.translations.named,
                 None,
-            )
+            );
+            if let Outcome::Kept(_) = outcome {
+                crate::lower_parsed(
+                    &file.text,
+                    &parsed,
+                    Some(stem),
+                    &*locals,
+                    &self.translations.named,
+                    Some(&mut reasons),
+                );
+            }
+            outcome
         };
         // A script at the rows module's path that the pass did not write,
         // and that is not the module it would write, is the project's, and
@@ -347,7 +362,13 @@ impl Lowering {
                 at: 0,
             });
         }
-        let references = references_in(&parsed);
+        let mut references = references_in(&parsed);
+        references.reasons = reasons;
+        // Kept for a reason of its own, a file not named is still not
+        // written: what names the files it uses stays as it is.
+        if !file.named && !file.ljos {
+            references.hides.get_or_insert(crate::Hidden::NotNamed);
+        }
         let uses = references
             .modules
             .iter()

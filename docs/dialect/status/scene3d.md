@@ -17,6 +17,8 @@ Built:
   `WasdController`) among them.
 - Every type of `QtQuick3D.Particles3D` in `Ljos.Scene3D.Particles`, and of
   `QtQuick3D.Physics` in `Ljos.Scene3D.Physics`.
+- `QtQuick3D.AssetUtils`' `RuntimeLoader` in `Ljos.Scene3D`, its import
+  lowered to `Ljos.Scene3D` (#1379).
 - The four imports lowered to their `Ljos.Scene3D` modules (§6.1). The
   family shares `Camera` with `Ljos.Media` and `Material` with
   `Ljos.Controls.Material`: as in Qt, a file names the type of the module it
@@ -24,8 +26,7 @@ Built:
 
 Remaining:
 
-- `QtQuick3D.Effects` and `QtQuick3D.AssetUtils`, which have no Ljós name
-  yet.
+- `QtQuick3D.Effects`, which has no Ljós name yet.
 - `QuadTextureProvider`, `RenderOutputProvider` and `SimpleQuadRenderer`
   of `QtQuick3D.Helpers`, which are not registered: Ljós has no
   `RenderPass` API for them to read or draw into

@@ -454,6 +454,7 @@ Feature: Ljos.Core: timers, connections, bindings and components
       Then the command prints:
         """
         kept objects/Main.qml:4:31: `Object` is a file of the project, and Ljos.Core, which the lowered file imports, has a `Object` that would be found first
-        kept objects/Object.qml:1:1: it is used by `Main.qml`, which is kept: `Object` is a file of the project, and Ljos.Core, which the lowered file imports, has a `Object` that would be found first
-        2 files, 0 lowered, 2 kept
+        would lower objects/Object.qml (1 edits)
+        would rename objects/Object.qml to Object.ljos; files outside . were not looked in
+        2 files, 1 lowered, 1 kept
         """

@@ -223,27 +223,38 @@ module Ljos.Blocks
 module Ljos.Controls
 	AbstractButton QtQuick.Templates.AbstractButton
 	AbstractControl QtQuick.Templates.Control
+	Action QtQuick.Templates.Action
+	ActionGroup QtQuick.Templates.ActionGroup
 	Appearance Ljos.Design.Appearance
 	ApplicationWindow Ljos/Controls/ApplicationWindow.qml
 	BusyIndicator Ljos/Controls/BusyIndicator.qml
 	Button Ljos/Controls/Button.qml
 	ButtonGroup QtQuick.Templates.ButtonGroup
+	Calendar QtQuick.Controls.Calendar
+	CalendarModel QtQuick.Controls.CalendarModel
 	Card Ljos/Controls/Card.qml
 	CheckBox Ljos/Controls/CheckBox.qml
+	CheckDelegate QtQuick/Controls/Basic/CheckDelegate.qml
 	ColorDialog QtQuick.Dialogs.ColorDialog
 	ComboBox Ljos/Controls/ComboBox.qml
+	Container QtQuick.Templates.Container
+	ContextMenu QtQuick.Controls.ContextMenu
 	Control Ljos/Controls/Control.qml
 	DayOfWeekRow Ljos/Controls/DayOfWeekRow.qml
 	DelayButton Ljos/Controls/DelayButton.qml
 	Dial QtQuick/Controls/Basic/Dial.qml
 	Dialog Ljos/Controls/Dialog.qml
 	DialogButtonBox Ljos/Controls/DialogButtonBox.qml
+	DoubleSpinBox QtQuick/Controls/Basic/DoubleSpinBox.qml
+	Drawer QtQuick/Controls/Basic/Drawer.qml
 	EmptyState Ljos/Controls/EmptyState.qml
 	FileDialog QtQuick.Dialogs.FileDialog
 	FolderDialog QtQuick.Dialogs.FolderDialog
 	FontDialog QtQuick.Dialogs.FontDialog
 	Frame Ljos/Controls/Frame.qml
 	GroupBox Ljos/Controls/GroupBox.qml
+	HorizontalHeaderView QtQuick/Controls/Basic/HorizontalHeaderView.qml
+	HorizontalHeaderViewDelegate QtQuick/Controls/Basic/HorizontalHeaderViewDelegate.qml
 	Icon Ljos/Controls/Icon.qml
 	ItemDelegate Ljos/Controls/ItemDelegate.qml
 	Label Ljos/Controls/Label.qml
@@ -256,30 +267,44 @@ module Ljos.Controls
 	MonthGrid Ljos/Controls/MonthGrid.qml
 	Overlay QtQuick.Templates.Overlay
 	Page Ljos/Controls/Page.qml
+	PageIndicator QtQuick/Controls/Basic/PageIndicator.qml
 	Pane Ljos/Controls/Pane.qml
 	Popover Ljos/Controls/Popover.qml
 	Popup Ljos/Controls/Popup.qml
 	ProgressBar Ljos/Controls/ProgressBar.qml
 	RadioButton Ljos/Controls/RadioButton.qml
+	RadioDelegate QtQuick/Controls/Basic/RadioDelegate.qml
 	RangeSlider Ljos/Controls/RangeSlider.qml
 	RoundButton Ljos/Controls/RoundButton.qml
 	ScrollBar Ljos/Controls/ScrollBar.qml
+	ScrollIndicator QtQuick/Controls/Basic/ScrollIndicator.qml
 	ScrollView Ljos/Controls/ScrollView.qml
 	SearchField Ljos/Controls/SearchField.qml
+	SelectionRectangle QtQuick/Controls/Basic/SelectionRectangle.qml
 	Slider Ljos/Controls/Slider.qml
 	SpinBox Ljos/Controls/SpinBox.qml
 	SplitButton Ljos/Controls/SplitButton.qml
+	SplitHandle QtQuick.Templates.SplitHandle
 	SplitView Ljos/Controls/SplitView.qml
+	StackView QtQuick/Controls/Basic/StackView.qml
+	SwipeDelegate QtQuick/Controls/Basic/SwipeDelegate.qml
 	SwipeView Ljos/Controls/SwipeView.qml
 	Switch Ljos/Controls/Switch.qml
+	SwitchDelegate QtQuick/Controls/Basic/SwitchDelegate.qml
 	TabBar Ljos/Controls/TabBar.qml
 	TabButton Ljos/Controls/TabButton.qml
+	TableViewDelegate QtQuick/Controls/Basic/TableViewDelegate.qml
 	TextArea Ljos/Controls/TextArea.qml
 	TextField Ljos/Controls/TextField.qml
 	Theme Ljos/Controls/Theme.qml
 	ToolBar Ljos/Controls/ToolBar.qml
 	ToolButton Ljos/Controls/ToolButton.qml
+	ToolSeparator QtQuick/Controls/Basic/ToolSeparator.qml
 	ToolTip Ljos/Controls/ToolTip.qml
+	TreeViewDelegate QtQuick/Controls/Basic/TreeViewDelegate.qml
+	Tumbler QtQuick/Controls/Basic/Tumbler.qml
+	VerticalHeaderView QtQuick/Controls/Basic/VerticalHeaderView.qml
+	VerticalHeaderViewDelegate QtQuick/Controls/Basic/VerticalHeaderViewDelegate.qml
 	WeekNumberColumn Ljos/Controls/WeekNumberColumn.qml
 	type Ljos/Controls/ApplicationWindow.qml ApplicationWindow
 		prototype QtQuick.Templates.ApplicationWindow named
@@ -578,26 +603,38 @@ module Ljos.Controls
 module Ljos.Controls.Basic
 	AbstractButton QtQuick.Templates.AbstractButton
 	AbstractControl QtQuick.Templates.Control
+	Action QtQuick.Templates.Action
+	ActionGroup QtQuick.Templates.ActionGroup
 	Appearance Ljos.Design.Appearance
 	ApplicationWindow QtQuick/Controls/Basic/ApplicationWindow.qml
 	BusyIndicator QtQuick/Controls/Basic/BusyIndicator.qml
 	Button QtQuick/Controls/Basic/Button.qml
 	ButtonGroup QtQuick.Templates.ButtonGroup
+	Calendar QtQuick.Controls.Calendar
+	CalendarModel QtQuick.Controls.CalendarModel
 	Card Ljos/Controls/Basic/Card.qml
 	CheckBox QtQuick/Controls/Basic/CheckBox.qml
+	CheckDelegate QtQuick/Controls/Basic/CheckDelegate.qml
 	ColorDialog QtQuick.Dialogs.ColorDialog
 	ComboBox QtQuick/Controls/Basic/ComboBox.qml
+	Container QtQuick.Templates.Container
+	ContextMenu QtQuick.Controls.ContextMenu
 	Control QtQuick/Controls/Basic/Control.qml
 	DayOfWeekRow QtQuick/Controls/Basic/DayOfWeekRow.qml
 	DelayButton QtQuick/Controls/Basic/DelayButton.qml
 	Dial QtQuick/Controls/Basic/Dial.qml
 	Dialog QtQuick/Controls/Basic/Dialog.qml
+	DialogButtonBox QtQuick/Controls/Basic/DialogButtonBox.qml
+	DoubleSpinBox QtQuick/Controls/Basic/DoubleSpinBox.qml
+	Drawer QtQuick/Controls/Basic/Drawer.qml
 	EmptyState Ljos/Controls/Basic/EmptyState.qml
 	FileDialog QtQuick.Dialogs.FileDialog
 	FolderDialog QtQuick.Dialogs.FolderDialog
 	FontDialog QtQuick.Dialogs.FontDialog
 	Frame QtQuick/Controls/Basic/Frame.qml
 	GroupBox QtQuick/Controls/Basic/GroupBox.qml
+	HorizontalHeaderView QtQuick/Controls/Basic/HorizontalHeaderView.qml
+	HorizontalHeaderViewDelegate QtQuick/Controls/Basic/HorizontalHeaderViewDelegate.qml
 	ItemDelegate QtQuick/Controls/Basic/ItemDelegate.qml
 	Label QtQuick/Controls/Basic/Label.qml
 	Menu QtQuick/Controls/Basic/Menu.qml
@@ -609,29 +646,43 @@ module Ljos.Controls.Basic
 	MonthGrid QtQuick/Controls/Basic/MonthGrid.qml
 	Overlay QtQuick.Templates.Overlay
 	Page QtQuick/Controls/Basic/Page.qml
+	PageIndicator QtQuick/Controls/Basic/PageIndicator.qml
 	Pane QtQuick/Controls/Basic/Pane.qml
 	Popover Ljos/Controls/Basic/Popover.qml
 	Popup QtQuick/Controls/Basic/Popup.qml
 	ProgressBar QtQuick/Controls/Basic/ProgressBar.qml
 	RadioButton QtQuick/Controls/Basic/RadioButton.qml
+	RadioDelegate QtQuick/Controls/Basic/RadioDelegate.qml
 	RangeSlider QtQuick/Controls/Basic/RangeSlider.qml
 	RoundButton QtQuick/Controls/Basic/RoundButton.qml
 	ScrollBar QtQuick/Controls/Basic/ScrollBar.qml
+	ScrollIndicator QtQuick/Controls/Basic/ScrollIndicator.qml
 	ScrollView QtQuick/Controls/Basic/ScrollView.qml
 	SearchField QtQuick/Controls/Basic/SearchField.qml
+	SelectionRectangle QtQuick/Controls/Basic/SelectionRectangle.qml
 	Slider QtQuick/Controls/Basic/Slider.qml
 	SpinBox QtQuick/Controls/Basic/SpinBox.qml
 	SplitButton Ljos/Controls/Basic/SplitButton.qml
+	SplitHandle QtQuick.Templates.SplitHandle
 	SplitView QtQuick/Controls/Basic/SplitView.qml
+	StackView QtQuick/Controls/Basic/StackView.qml
+	SwipeDelegate QtQuick/Controls/Basic/SwipeDelegate.qml
 	SwipeView QtQuick/Controls/Basic/SwipeView.qml
 	Switch QtQuick/Controls/Basic/Switch.qml
+	SwitchDelegate QtQuick/Controls/Basic/SwitchDelegate.qml
 	TabBar QtQuick/Controls/Basic/TabBar.qml
 	TabButton Ljos/Controls/Basic/TabButton.qml
+	TableViewDelegate QtQuick/Controls/Basic/TableViewDelegate.qml
 	TextArea QtQuick/Controls/Basic/TextArea.qml
 	TextField QtQuick/Controls/Basic/TextField.qml
 	ToolBar QtQuick/Controls/Basic/ToolBar.qml
 	ToolButton QtQuick/Controls/Basic/ToolButton.qml
+	ToolSeparator QtQuick/Controls/Basic/ToolSeparator.qml
 	ToolTip QtQuick/Controls/Basic/ToolTip.qml
+	TreeViewDelegate QtQuick/Controls/Basic/TreeViewDelegate.qml
+	Tumbler QtQuick/Controls/Basic/Tumbler.qml
+	VerticalHeaderView QtQuick/Controls/Basic/VerticalHeaderView.qml
+	VerticalHeaderViewDelegate QtQuick/Controls/Basic/VerticalHeaderViewDelegate.qml
 	WeekNumberColumn QtQuick/Controls/Basic/WeekNumberColumn.qml
 	type Ljos/Controls/Basic/Card.qml Card
 		prototype QtQuick.Controls.Basic.Frame named
@@ -681,21 +732,30 @@ module Ljos.Controls.Basic
 
 module Ljos.Controls.Fluent
 	AbstractButton QtQuick.Templates.AbstractButton
+	Action QtQuick.Templates.Action
+	ActionGroup QtQuick.Templates.ActionGroup
 	Appearance Ljos.Design.Appearance
 	ApplicationWindow Ljos/Controls/Fluent/ApplicationWindow.qml
 	BusyIndicator Ljos/Controls/Fluent/BusyIndicator.qml
 	Button Ljos/Controls/Fluent/Button.qml
 	ButtonGroup QtQuick.Templates.ButtonGroup
+	Calendar QtQuick.Controls.Calendar
+	CalendarModel QtQuick.Controls.CalendarModel
 	Card Ljos/Controls/Fluent/Card.qml
 	CheckBox Ljos/Controls/Fluent/CheckBox.qml
+	CheckDelegate QtQuick/Controls/Basic/CheckDelegate.qml
 	ColorDialog QtQuick.Dialogs.ColorDialog
 	ComboBox Ljos/Controls/Fluent/ComboBox.qml
+	Container QtQuick.Templates.Container
+	ContextMenu QtQuick.Controls.ContextMenu
 	Control Ljos/Controls/Fluent/Control.qml
 	DayOfWeekRow Ljos/Controls/Fluent/DayOfWeekRow.qml
 	DelayButton Ljos/Controls/Fluent/DelayButton.qml
 	Dial QtQuick/Controls/Basic/Dial.qml
 	Dialog Ljos/Controls/Fluent/Dialog.qml
 	DialogButtonBox Ljos/Controls/Fluent/DialogButtonBox.qml
+	DoubleSpinBox QtQuick/Controls/Basic/DoubleSpinBox.qml
+	Drawer QtQuick/Controls/Basic/Drawer.qml
 	EmptyState Ljos/Controls/Fluent/EmptyState.qml
 	FileDialog QtQuick.Dialogs.FileDialog
 	FluentScheme Ljos/Controls/Fluent/FluentScheme.qml
@@ -704,6 +764,8 @@ module Ljos.Controls.Fluent
 	FontDialog QtQuick.Dialogs.FontDialog
 	Frame Ljos/Controls/Fluent/Frame.qml
 	GroupBox Ljos/Controls/Fluent/GroupBox.qml
+	HorizontalHeaderView QtQuick/Controls/Basic/HorizontalHeaderView.qml
+	HorizontalHeaderViewDelegate QtQuick/Controls/Basic/HorizontalHeaderViewDelegate.qml
 	Icon Ljos/Controls/Fluent/Icon.qml
 	ItemDelegate Ljos/Controls/Fluent/ItemDelegate.qml
 	Label Ljos/Controls/Fluent/Label.qml
@@ -716,30 +778,44 @@ module Ljos.Controls.Fluent
 	MonthGrid Ljos/Controls/Fluent/MonthGrid.qml
 	Overlay QtQuick.Templates.Overlay
 	Page Ljos/Controls/Fluent/Page.qml
+	PageIndicator QtQuick/Controls/Basic/PageIndicator.qml
 	Pane Ljos/Controls/Fluent/Pane.qml
 	Popover Ljos/Controls/Fluent/Popover.qml
 	Popup Ljos/Controls/Fluent/Popup.qml
 	ProgressBar Ljos/Controls/Fluent/ProgressBar.qml
 	RadioButton Ljos/Controls/Fluent/RadioButton.qml
+	RadioDelegate QtQuick/Controls/Basic/RadioDelegate.qml
 	RangeSlider Ljos/Controls/Fluent/RangeSlider.qml
 	RoundButton Ljos/Controls/Fluent/RoundButton.qml
 	ScrollBar Ljos/Controls/Fluent/ScrollBar.qml
+	ScrollIndicator QtQuick/Controls/Basic/ScrollIndicator.qml
 	ScrollView Ljos/Controls/Fluent/ScrollView.qml
 	SearchField Ljos/Controls/Fluent/SearchField.qml
+	SelectionRectangle QtQuick/Controls/Basic/SelectionRectangle.qml
 	Slider Ljos/Controls/Fluent/Slider.qml
 	SpinBox Ljos/Controls/Fluent/SpinBox.qml
 	SplitButton Ljos/Controls/Fluent/SplitButton.qml
+	SplitHandle QtQuick.Templates.SplitHandle
 	SplitView Ljos/Controls/Fluent/SplitView.qml
+	StackView QtQuick/Controls/Basic/StackView.qml
+	SwipeDelegate QtQuick/Controls/Basic/SwipeDelegate.qml
 	SwipeView Ljos/Controls/Fluent/SwipeView.qml
 	Switch Ljos/Controls/Fluent/Switch.qml
+	SwitchDelegate QtQuick/Controls/Basic/SwitchDelegate.qml
 	TabBar Ljos/Controls/Fluent/TabBar.qml
 	TabButton Ljos/Controls/Fluent/TabButton.qml
+	TableViewDelegate QtQuick/Controls/Basic/TableViewDelegate.qml
 	TextArea Ljos/Controls/Fluent/TextArea.qml
 	TextField Ljos/Controls/Fluent/TextField.qml
 	Theme Ljos/Controls/Theme.qml
 	ToolBar Ljos/Controls/Fluent/ToolBar.qml
 	ToolButton Ljos/Controls/Fluent/ToolButton.qml
+	ToolSeparator QtQuick/Controls/Basic/ToolSeparator.qml
 	ToolTip Ljos/Controls/Fluent/ToolTip.qml
+	TreeViewDelegate QtQuick/Controls/Basic/TreeViewDelegate.qml
+	Tumbler QtQuick/Controls/Basic/Tumbler.qml
+	VerticalHeaderView QtQuick/Controls/Basic/VerticalHeaderView.qml
+	VerticalHeaderViewDelegate QtQuick/Controls/Basic/VerticalHeaderViewDelegate.qml
 	WeekNumberColumn Ljos/Controls/Fluent/WeekNumberColumn.qml
 	type Ljos/Controls/Fluent/ApplicationWindow.qml ApplicationWindow
 		prototype QtQuick.Templates.ApplicationWindow named
@@ -1175,25 +1251,36 @@ module Ljos.Controls.Fluent.impl
 module Ljos.Controls.Fusion
 	AbstractButton QtQuick.Templates.AbstractButton
 	AbstractControl QtQuick.Templates.Control
+	Action QtQuick.Templates.Action
+	ActionGroup QtQuick.Templates.ActionGroup
 	Appearance Ljos.Design.Appearance
 	ApplicationWindow QtQuick/Controls/Basic/ApplicationWindow.qml
 	BusyIndicator QtQuick/Controls/Fusion/BusyIndicator.qml
 	Button QtQuick/Controls/Fusion/Button.qml
 	ButtonGroup QtQuick.Templates.ButtonGroup
+	Calendar QtQuick.Controls.Calendar
+	CalendarModel QtQuick.Controls.CalendarModel
 	Card Ljos/Controls/Basic/Card.qml
 	CheckBox QtQuick/Controls/Fusion/CheckBox.qml
+	CheckDelegate QtQuick/Controls/Fusion/CheckDelegate.qml
 	ComboBox QtQuick/Controls/Fusion/ComboBox.qml
+	Container QtQuick.Templates.Container
+	ContextMenu QtQuick.Controls.ContextMenu
 	Control QtQuick/Controls/Basic/Control.qml
 	DayOfWeekRow QtQuick/Controls/Basic/DayOfWeekRow.qml
 	DelayButton QtQuick/Controls/Fusion/DelayButton.qml
 	Dial QtQuick/Controls/Fusion/Dial.qml
 	Dialog QtQuick/Controls/Fusion/Dialog.qml
 	DialogButtonBox QtQuick/Controls/Fusion/DialogButtonBox.qml
+	DoubleSpinBox QtQuick/Controls/Basic/DoubleSpinBox.qml
+	Drawer QtQuick/Controls/Fusion/Drawer.qml
 	EmptyState Ljos/Controls/Basic/EmptyState.qml
 	FileDialog QtQuick.Dialogs.FileDialog
 	FolderDialog QtQuick.Dialogs.FolderDialog
 	Frame QtQuick/Controls/Fusion/Frame.qml
 	GroupBox QtQuick/Controls/Fusion/GroupBox.qml
+	HorizontalHeaderView QtQuick/Controls/Basic/HorizontalHeaderView.qml
+	HorizontalHeaderViewDelegate QtQuick/Controls/Basic/HorizontalHeaderViewDelegate.qml
 	Icon Ljos/Controls/Icon.qml
 	ItemDelegate QtQuick/Controls/Fusion/ItemDelegate.qml
 	Label QtQuick/Controls/Basic/Label.qml
@@ -1205,30 +1292,44 @@ module Ljos.Controls.Fusion
 	MonthGrid QtQuick/Controls/Basic/MonthGrid.qml
 	Overlay QtQuick.Templates.Overlay
 	Page QtQuick/Controls/Basic/Page.qml
+	PageIndicator QtQuick/Controls/Fusion/PageIndicator.qml
 	Pane QtQuick/Controls/Fusion/Pane.qml
 	Popover Ljos/Controls/Basic/Popover.qml
 	Popup QtQuick/Controls/Fusion/Popup.qml
 	ProgressBar QtQuick/Controls/Fusion/ProgressBar.qml
 	RadioButton QtQuick/Controls/Fusion/RadioButton.qml
+	RadioDelegate QtQuick/Controls/Fusion/RadioDelegate.qml
 	RangeSlider QtQuick/Controls/Fusion/RangeSlider.qml
 	RoundButton QtQuick/Controls/Fusion/RoundButton.qml
 	ScrollBar QtQuick/Controls/Basic/ScrollBar.qml
+	ScrollIndicator QtQuick/Controls/Basic/ScrollIndicator.qml
 	ScrollView QtQuick/Controls/Basic/ScrollView.qml
 	SearchField QtQuick/Controls/Basic/SearchField.qml
+	SelectionRectangle QtQuick/Controls/Basic/SelectionRectangle.qml
 	Slider QtQuick/Controls/Fusion/Slider.qml
 	SpinBox QtQuick/Controls/Fusion/SpinBox.qml
 	SplitButton Ljos/Controls/Basic/SplitButton.qml
+	SplitHandle QtQuick.Templates.SplitHandle
 	SplitView QtQuick/Controls/Basic/SplitView.qml
+	StackView QtQuick/Controls/Basic/StackView.qml
+	SwipeDelegate QtQuick/Controls/Basic/SwipeDelegate.qml
 	SwipeView QtQuick/Controls/Basic/SwipeView.qml
 	Switch QtQuick/Controls/Fusion/Switch.qml
+	SwitchDelegate QtQuick/Controls/Fusion/SwitchDelegate.qml
 	TabBar QtQuick/Controls/Fusion/TabBar.qml
 	TabButton Ljos/Controls/Fusion/TabButton.qml
+	TableViewDelegate QtQuick/Controls/Basic/TableViewDelegate.qml
 	TextArea QtQuick/Controls/Fusion/TextArea.qml
 	TextField QtQuick/Controls/Fusion/TextField.qml
 	Theme Ljos/Controls/Theme.qml
 	ToolBar QtQuick/Controls/Fusion/ToolBar.qml
 	ToolButton QtQuick/Controls/Fusion/ToolButton.qml
+	ToolSeparator QtQuick/Controls/Fusion/ToolSeparator.qml
 	ToolTip QtQuick/Controls/Fusion/ToolTip.qml
+	TreeViewDelegate QtQuick/Controls/Basic/TreeViewDelegate.qml
+	Tumbler QtQuick/Controls/Basic/Tumbler.qml
+	VerticalHeaderView QtQuick/Controls/Basic/VerticalHeaderView.qml
+	VerticalHeaderViewDelegate QtQuick/Controls/Basic/VerticalHeaderViewDelegate.qml
 	WeekNumberColumn QtQuick/Controls/Basic/WeekNumberColumn.qml
 	type Ljos/Controls/Fusion/TabButton.qml TabButton
 		prototype QtQuick.Controls.Fusion.TabButton named
@@ -1470,27 +1571,38 @@ module Ljos.Controls.LiquidGlass
 
 module Ljos.Controls.Material
 	AbstractButton QtQuick.Templates.AbstractButton
+	Action QtQuick.Templates.Action
+	ActionGroup QtQuick.Templates.ActionGroup
 	Appearance Ljos.Design.Appearance
 	ApplicationWindow Ljos/Controls/Material/ApplicationWindow.qml
 	BusyIndicator Ljos/Controls/Material/BusyIndicator.qml
 	Button Ljos/Controls/Material/Button.qml
 	ButtonGroup QtQuick.Templates.ButtonGroup
+	Calendar QtQuick.Controls.Calendar
+	CalendarModel QtQuick.Controls.CalendarModel
 	Card Ljos/Controls/Material/Card.qml
 	CheckBox Ljos/Controls/Material/CheckBox.qml
+	CheckDelegate QtQuick/Controls/Basic/CheckDelegate.qml
 	ColorDialog QtQuick.Dialogs.ColorDialog
 	ComboBox Ljos/Controls/Material/ComboBox.qml
+	Container QtQuick.Templates.Container
+	ContextMenu QtQuick.Controls.ContextMenu
 	Control Ljos/Controls/Material/Control.qml
 	DayOfWeekRow Ljos/Controls/Material/DayOfWeekRow.qml
 	DelayButton Ljos/Controls/Material/DelayButton.qml
 	Dial QtQuick/Controls/Basic/Dial.qml
 	Dialog Ljos/Controls/Material/Dialog.qml
 	DialogButtonBox Ljos/Controls/Material/DialogButtonBox.qml
+	DoubleSpinBox QtQuick/Controls/Basic/DoubleSpinBox.qml
+	Drawer QtQuick/Controls/Basic/Drawer.qml
 	EmptyState Ljos/Controls/Material/EmptyState.qml
 	FileDialog QtQuick.Dialogs.FileDialog
 	FolderDialog QtQuick.Dialogs.FolderDialog
 	FontDialog QtQuick.Dialogs.FontDialog
 	Frame Ljos/Controls/Material/Frame.qml
 	GroupBox Ljos/Controls/Material/GroupBox.qml
+	HorizontalHeaderView QtQuick/Controls/Basic/HorizontalHeaderView.qml
+	HorizontalHeaderViewDelegate QtQuick/Controls/Basic/HorizontalHeaderViewDelegate.qml
 	Icon Ljos/Controls/Material/Icon.qml
 	ItemDelegate Ljos/Controls/Material/ItemDelegate.qml
 	Label Ljos/Controls/Material/Label.qml
@@ -1506,30 +1618,44 @@ module Ljos.Controls.Material
 	MonthGrid Ljos/Controls/Material/MonthGrid.qml
 	Overlay QtQuick.Templates.Overlay
 	Page Ljos/Controls/Material/Page.qml
+	PageIndicator QtQuick/Controls/Basic/PageIndicator.qml
 	Pane Ljos/Controls/Material/Pane.qml
 	Popover Ljos/Controls/Material/Popover.qml
 	Popup Ljos/Controls/Material/Popup.qml
 	ProgressBar Ljos/Controls/Material/ProgressBar.qml
 	RadioButton Ljos/Controls/Material/RadioButton.qml
+	RadioDelegate QtQuick/Controls/Basic/RadioDelegate.qml
 	RangeSlider Ljos/Controls/Material/RangeSlider.qml
 	RoundButton Ljos/Controls/Material/RoundButton.qml
 	ScrollBar Ljos/Controls/Material/ScrollBar.qml
+	ScrollIndicator QtQuick/Controls/Basic/ScrollIndicator.qml
 	ScrollView Ljos/Controls/Material/ScrollView.qml
 	SearchField Ljos/Controls/Material/SearchField.qml
+	SelectionRectangle QtQuick/Controls/Basic/SelectionRectangle.qml
 	Slider Ljos/Controls/Material/Slider.qml
 	SpinBox Ljos/Controls/Material/SpinBox.qml
 	SplitButton Ljos/Controls/Material/SplitButton.qml
+	SplitHandle QtQuick.Templates.SplitHandle
 	SplitView Ljos/Controls/Material/SplitView.qml
+	StackView QtQuick/Controls/Basic/StackView.qml
+	SwipeDelegate QtQuick/Controls/Basic/SwipeDelegate.qml
 	SwipeView Ljos/Controls/Material/SwipeView.qml
 	Switch Ljos/Controls/Material/Switch.qml
+	SwitchDelegate QtQuick/Controls/Basic/SwitchDelegate.qml
 	TabBar Ljos/Controls/Material/TabBar.qml
 	TabButton Ljos/Controls/Material/TabButton.qml
+	TableViewDelegate QtQuick/Controls/Basic/TableViewDelegate.qml
 	TextArea Ljos/Controls/Material/TextArea.qml
 	TextField Ljos/Controls/Material/TextField.qml
 	Theme Ljos/Controls/Theme.qml
 	ToolBar Ljos/Controls/Material/ToolBar.qml
 	ToolButton Ljos/Controls/Material/ToolButton.qml
+	ToolSeparator QtQuick/Controls/Basic/ToolSeparator.qml
 	ToolTip Ljos/Controls/Material/ToolTip.qml
+	TreeViewDelegate QtQuick/Controls/Basic/TreeViewDelegate.qml
+	Tumbler QtQuick/Controls/Basic/Tumbler.qml
+	VerticalHeaderView QtQuick/Controls/Basic/VerticalHeaderView.qml
+	VerticalHeaderViewDelegate QtQuick/Controls/Basic/VerticalHeaderViewDelegate.qml
 	WeekNumberColumn Ljos/Controls/Material/WeekNumberColumn.qml
 	type Ljos/Controls/Material/ApplicationWindow.qml ApplicationWindow
 		prototype QtQuick.Templates.ApplicationWindow named
@@ -2184,25 +2310,36 @@ module Ljos.Controls.Material.impl
 module Ljos.Controls.Universal
 	AbstractButton QtQuick.Templates.AbstractButton
 	AbstractControl QtQuick.Templates.Control
+	Action QtQuick.Templates.Action
+	ActionGroup QtQuick.Templates.ActionGroup
 	Appearance Ljos.Design.Appearance
 	ApplicationWindow Ljos/Controls/Universal/ApplicationWindow.qml
 	BusyIndicator QtQuick/Controls/Basic/BusyIndicator.qml
 	Button QtQuick/Controls/Universal/Button.qml
 	ButtonGroup QtQuick.Templates.ButtonGroup
+	Calendar QtQuick.Controls.Calendar
+	CalendarModel QtQuick.Controls.CalendarModel
 	Card Ljos/Controls/Basic/Card.qml
 	CheckBox QtQuick/Controls/Universal/CheckBox.qml
+	CheckDelegate QtQuick/Controls/Basic/CheckDelegate.qml
 	ComboBox QtQuick/Controls/Basic/ComboBox.qml
+	Container QtQuick.Templates.Container
+	ContextMenu QtQuick.Controls.ContextMenu
 	Control QtQuick/Controls/Basic/Control.qml
 	DayOfWeekRow QtQuick/Controls/Basic/DayOfWeekRow.qml
 	DelayButton QtQuick/Controls/Basic/DelayButton.qml
 	Dial QtQuick/Controls/Basic/Dial.qml
 	Dialog QtQuick/Controls/Universal/Dialog.qml
 	DialogButtonBox QtQuick/Controls/Basic/DialogButtonBox.qml
+	DoubleSpinBox QtQuick/Controls/Basic/DoubleSpinBox.qml
+	Drawer QtQuick/Controls/Universal/Drawer.qml
 	EmptyState Ljos/Controls/Basic/EmptyState.qml
 	FileDialog QtQuick.Dialogs.FileDialog
 	FolderDialog QtQuick.Dialogs.FolderDialog
 	Frame QtQuick/Controls/Basic/Frame.qml
 	GroupBox QtQuick/Controls/Basic/GroupBox.qml
+	HorizontalHeaderView QtQuick/Controls/Basic/HorizontalHeaderView.qml
+	HorizontalHeaderViewDelegate QtQuick/Controls/Basic/HorizontalHeaderViewDelegate.qml
 	Icon Ljos/Controls/Icon.qml
 	ItemDelegate QtQuick/Controls/Basic/ItemDelegate.qml
 	Label QtQuick/Controls/Universal/Label.qml
@@ -2214,58 +2351,83 @@ module Ljos.Controls.Universal
 	MonthGrid QtQuick/Controls/Basic/MonthGrid.qml
 	Overlay QtQuick.Templates.Overlay
 	Page QtQuick/Controls/Basic/Page.qml
+	PageIndicator QtQuick/Controls/Basic/PageIndicator.qml
 	Pane QtQuick/Controls/Universal/Pane.qml
 	Popover Ljos/Controls/Basic/Popover.qml
 	Popup QtQuick/Controls/Universal/Popup.qml
 	ProgressBar QtQuick/Controls/Basic/ProgressBar.qml
 	RadioButton QtQuick/Controls/Basic/RadioButton.qml
+	RadioDelegate QtQuick/Controls/Basic/RadioDelegate.qml
 	RangeSlider QtQuick/Controls/Basic/RangeSlider.qml
 	RoundButton QtQuick/Controls/Universal/RoundButton.qml
 	ScrollBar QtQuick/Controls/Basic/ScrollBar.qml
+	ScrollIndicator QtQuick/Controls/Basic/ScrollIndicator.qml
 	ScrollView QtQuick/Controls/Basic/ScrollView.qml
 	SearchField QtQuick/Controls/Basic/SearchField.qml
+	SelectionRectangle QtQuick/Controls/Basic/SelectionRectangle.qml
 	Slider QtQuick/Controls/Universal/Slider.qml
 	SpinBox QtQuick/Controls/Basic/SpinBox.qml
 	SplitButton Ljos/Controls/Basic/SplitButton.qml
+	SplitHandle QtQuick.Templates.SplitHandle
 	SplitView QtQuick/Controls/Basic/SplitView.qml
+	StackView QtQuick/Controls/Basic/StackView.qml
+	SwipeDelegate QtQuick/Controls/Basic/SwipeDelegate.qml
 	SwipeView QtQuick/Controls/Basic/SwipeView.qml
 	Switch QtQuick/Controls/Universal/Switch.qml
+	SwitchDelegate QtQuick/Controls/Basic/SwitchDelegate.qml
 	TabBar QtQuick/Controls/Basic/TabBar.qml
 	TabButton Ljos/Controls/Basic/TabButton.qml
+	TableViewDelegate QtQuick/Controls/Basic/TableViewDelegate.qml
 	TextArea QtQuick/Controls/Basic/TextArea.qml
 	TextField QtQuick/Controls/Universal/TextField.qml
 	Theme Ljos/Controls/Theme.qml
 	ToolBar QtQuick/Controls/Basic/ToolBar.qml
 	ToolButton QtQuick/Controls/Basic/ToolButton.qml
+	ToolSeparator QtQuick/Controls/Basic/ToolSeparator.qml
 	ToolTip QtQuick/Controls/Basic/ToolTip.qml
+	TreeViewDelegate QtQuick/Controls/Basic/TreeViewDelegate.qml
+	Tumbler QtQuick/Controls/Basic/Tumbler.qml
 	Universal QtQuick.Controls.Universal.Universal
+	VerticalHeaderView QtQuick/Controls/Basic/VerticalHeaderView.qml
+	VerticalHeaderViewDelegate QtQuick/Controls/Basic/VerticalHeaderViewDelegate.qml
 	WeekNumberColumn QtQuick/Controls/Basic/WeekNumberColumn.qml
 	type Ljos/Controls/Universal/ApplicationWindow.qml ApplicationWindow
 		prototype QtQuick.Controls.Universal.ApplicationWindow named
 
 module Ljos.Controls.Windows
 	AbstractButton QtQuick.Templates.AbstractButton
+	Action QtQuick.Templates.Action
+	ActionGroup QtQuick.Templates.ActionGroup
 	Appearance Ljos.Design.Appearance
 	ApplicationWindow Ljos/Controls/Windows/ApplicationWindow.qml
 	BusyIndicator Ljos/Controls/Windows/BusyIndicator.qml
 	Button Ljos/Controls/Windows/Button.qml
 	ButtonGroup QtQuick.Templates.ButtonGroup
+	Calendar QtQuick.Controls.Calendar
+	CalendarModel QtQuick.Controls.CalendarModel
 	Card Ljos/Controls/Windows/Card.qml
 	CheckBox Ljos/Controls/Windows/CheckBox.qml
+	CheckDelegate QtQuick/Controls/Basic/CheckDelegate.qml
 	ColorDialog QtQuick.Dialogs.ColorDialog
 	ComboBox Ljos/Controls/Windows/ComboBox.qml
+	Container QtQuick.Templates.Container
+	ContextMenu QtQuick.Controls.ContextMenu
 	Control Ljos/Controls/Windows/Control.qml
 	DayOfWeekRow Ljos/Controls/Windows/DayOfWeekRow.qml
 	DelayButton Ljos/Controls/Windows/DelayButton.qml
 	Dial QtQuick/Controls/Basic/Dial.qml
 	Dialog Ljos/Controls/Windows/Dialog.qml
 	DialogButtonBox Ljos/Controls/Windows/DialogButtonBox.qml
+	DoubleSpinBox QtQuick/Controls/Basic/DoubleSpinBox.qml
+	Drawer QtQuick/Controls/Basic/Drawer.qml
 	EmptyState Ljos/Controls/Windows/EmptyState.qml
 	FileDialog QtQuick.Dialogs.FileDialog
 	FolderDialog QtQuick.Dialogs.FolderDialog
 	FontDialog QtQuick.Dialogs.FontDialog
 	Frame Ljos/Controls/Windows/Frame.qml
 	GroupBox Ljos/Controls/Windows/GroupBox.qml
+	HorizontalHeaderView QtQuick/Controls/Basic/HorizontalHeaderView.qml
+	HorizontalHeaderViewDelegate QtQuick/Controls/Basic/HorizontalHeaderViewDelegate.qml
 	Icon Ljos/Controls/Windows/Icon.qml
 	ItemDelegate Ljos/Controls/Windows/ItemDelegate.qml
 	Label Ljos/Controls/Windows/Label.qml
@@ -2278,30 +2440,44 @@ module Ljos.Controls.Windows
 	MonthGrid Ljos/Controls/Windows/MonthGrid.qml
 	Overlay QtQuick.Templates.Overlay
 	Page Ljos/Controls/Windows/Page.qml
+	PageIndicator QtQuick/Controls/Basic/PageIndicator.qml
 	Pane Ljos/Controls/Windows/Pane.qml
 	Popover Ljos/Controls/Windows/Popover.qml
 	Popup Ljos/Controls/Windows/Popup.qml
 	ProgressBar Ljos/Controls/Windows/ProgressBar.qml
 	RadioButton Ljos/Controls/Windows/RadioButton.qml
+	RadioDelegate QtQuick/Controls/Basic/RadioDelegate.qml
 	RangeSlider Ljos/Controls/Windows/RangeSlider.qml
 	RoundButton Ljos/Controls/Windows/RoundButton.qml
 	ScrollBar Ljos/Controls/Windows/ScrollBar.qml
+	ScrollIndicator QtQuick/Controls/Basic/ScrollIndicator.qml
 	ScrollView Ljos/Controls/Windows/ScrollView.qml
 	SearchField Ljos/Controls/Windows/SearchField.qml
+	SelectionRectangle QtQuick/Controls/Basic/SelectionRectangle.qml
 	Slider Ljos/Controls/Windows/Slider.qml
 	SpinBox Ljos/Controls/Windows/SpinBox.qml
 	SplitButton Ljos/Controls/Windows/SplitButton.qml
+	SplitHandle QtQuick.Templates.SplitHandle
 	SplitView Ljos/Controls/Windows/SplitView.qml
+	StackView QtQuick/Controls/Basic/StackView.qml
+	SwipeDelegate QtQuick/Controls/Basic/SwipeDelegate.qml
 	SwipeView Ljos/Controls/Windows/SwipeView.qml
 	Switch Ljos/Controls/Windows/Switch.qml
+	SwitchDelegate QtQuick/Controls/Basic/SwitchDelegate.qml
 	TabBar Ljos/Controls/Windows/TabBar.qml
 	TabButton Ljos/Controls/Windows/TabButton.qml
+	TableViewDelegate QtQuick/Controls/Basic/TableViewDelegate.qml
 	TextArea Ljos/Controls/Windows/TextArea.qml
 	TextField Ljos/Controls/Windows/TextField.qml
 	Theme Ljos/Controls/Windows/Theme.qml
 	ToolBar Ljos/Controls/Windows/ToolBar.qml
 	ToolButton Ljos/Controls/Windows/ToolButton.qml
+	ToolSeparator QtQuick/Controls/Basic/ToolSeparator.qml
 	ToolTip Ljos/Controls/Windows/ToolTip.qml
+	TreeViewDelegate QtQuick/Controls/Basic/TreeViewDelegate.qml
+	Tumbler QtQuick/Controls/Basic/Tumbler.qml
+	VerticalHeaderView QtQuick/Controls/Basic/VerticalHeaderView.qml
+	VerticalHeaderViewDelegate QtQuick/Controls/Basic/VerticalHeaderViewDelegate.qml
 	WeekNumberColumn Ljos/Controls/Windows/WeekNumberColumn.qml
 	WindowsScheme Ljos/Controls/Windows/WindowsScheme.qml
 	WindowsTheme Ljos/Controls/Windows/WindowsTheme.qml
@@ -2870,27 +3046,38 @@ module Ljos.Controls.Windows.impl
 
 module Ljos.Controls.iOS
 	AbstractButton QtQuick.Templates.AbstractButton
+	Action QtQuick.Templates.Action
+	ActionGroup QtQuick.Templates.ActionGroup
 	Appearance Ljos.Design.Appearance
 	ApplicationWindow Ljos/Controls/iOS/ApplicationWindow.qml
 	BusyIndicator Ljos/Controls/iOS/BusyIndicator.qml
 	Button Ljos/Controls/iOS/Button.qml
 	ButtonGroup QtQuick.Templates.ButtonGroup
+	Calendar QtQuick.Controls.Calendar
+	CalendarModel QtQuick.Controls.CalendarModel
 	Card Ljos/Controls/iOS/Card.qml
 	CheckBox Ljos/Controls/iOS/CheckBox.qml
+	CheckDelegate QtQuick/Controls/Basic/CheckDelegate.qml
 	ColorDialog QtQuick.Dialogs.ColorDialog
 	ComboBox Ljos/Controls/iOS/ComboBox.qml
+	Container QtQuick.Templates.Container
+	ContextMenu QtQuick.Controls.ContextMenu
 	Control Ljos/Controls/iOS/Control.qml
 	DayOfWeekRow Ljos/Controls/iOS/DayOfWeekRow.qml
 	DelayButton Ljos/Controls/iOS/DelayButton.qml
 	Dial QtQuick/Controls/Basic/Dial.qml
 	Dialog Ljos/Controls/iOS/Dialog.qml
 	DialogButtonBox Ljos/Controls/iOS/DialogButtonBox.qml
+	DoubleSpinBox QtQuick/Controls/Basic/DoubleSpinBox.qml
+	Drawer QtQuick/Controls/Basic/Drawer.qml
 	EmptyState Ljos/Controls/iOS/EmptyState.qml
 	FileDialog QtQuick.Dialogs.FileDialog
 	FolderDialog QtQuick.Dialogs.FolderDialog
 	FontDialog QtQuick.Dialogs.FontDialog
 	Frame Ljos/Controls/iOS/Frame.qml
 	GroupBox Ljos/Controls/iOS/GroupBox.qml
+	HorizontalHeaderView QtQuick/Controls/Basic/HorizontalHeaderView.qml
+	HorizontalHeaderViewDelegate QtQuick/Controls/Basic/HorizontalHeaderViewDelegate.qml
 	IOSScheme Ljos/Controls/iOS/IOSScheme.qml
 	IOSTheme Ljos/Controls/iOS/IOSTheme.qml
 	Icon Ljos/Controls/iOS/Icon.qml
@@ -2905,30 +3092,44 @@ module Ljos.Controls.iOS
 	MonthGrid Ljos/Controls/iOS/MonthGrid.qml
 	Overlay QtQuick.Templates.Overlay
 	Page Ljos/Controls/iOS/Page.qml
+	PageIndicator QtQuick/Controls/Basic/PageIndicator.qml
 	Pane Ljos/Controls/iOS/Pane.qml
 	Popover Ljos/Controls/iOS/Popover.qml
 	Popup Ljos/Controls/iOS/Popup.qml
 	ProgressBar Ljos/Controls/iOS/ProgressBar.qml
 	RadioButton Ljos/Controls/iOS/RadioButton.qml
+	RadioDelegate QtQuick/Controls/Basic/RadioDelegate.qml
 	RangeSlider Ljos/Controls/iOS/RangeSlider.qml
 	RoundButton Ljos/Controls/iOS/RoundButton.qml
 	ScrollBar Ljos/Controls/iOS/ScrollBar.qml
+	ScrollIndicator QtQuick/Controls/Basic/ScrollIndicator.qml
 	ScrollView Ljos/Controls/iOS/ScrollView.qml
 	SearchField Ljos/Controls/iOS/SearchField.qml
+	SelectionRectangle QtQuick/Controls/Basic/SelectionRectangle.qml
 	Slider Ljos/Controls/iOS/Slider.qml
 	SpinBox Ljos/Controls/iOS/SpinBox.qml
 	SplitButton Ljos/Controls/iOS/SplitButton.qml
+	SplitHandle QtQuick.Templates.SplitHandle
 	SplitView Ljos/Controls/iOS/SplitView.qml
+	StackView QtQuick/Controls/Basic/StackView.qml
+	SwipeDelegate QtQuick/Controls/Basic/SwipeDelegate.qml
 	SwipeView Ljos/Controls/iOS/SwipeView.qml
 	Switch Ljos/Controls/iOS/Switch.qml
+	SwitchDelegate QtQuick/Controls/Basic/SwitchDelegate.qml
 	TabBar Ljos/Controls/iOS/TabBar.qml
 	TabButton Ljos/Controls/iOS/TabButton.qml
+	TableViewDelegate QtQuick/Controls/Basic/TableViewDelegate.qml
 	TextArea Ljos/Controls/iOS/TextArea.qml
 	TextField Ljos/Controls/iOS/TextField.qml
 	Theme Ljos/Controls/Theme.qml
 	ToolBar Ljos/Controls/iOS/ToolBar.qml
 	ToolButton Ljos/Controls/iOS/ToolButton.qml
+	ToolSeparator QtQuick/Controls/Basic/ToolSeparator.qml
 	ToolTip Ljos/Controls/iOS/ToolTip.qml
+	TreeViewDelegate QtQuick/Controls/Basic/TreeViewDelegate.qml
+	Tumbler QtQuick/Controls/Basic/Tumbler.qml
+	VerticalHeaderView QtQuick/Controls/Basic/VerticalHeaderView.qml
+	VerticalHeaderViewDelegate QtQuick/Controls/Basic/VerticalHeaderViewDelegate.qml
 	WeekNumberColumn Ljos/Controls/iOS/WeekNumberColumn.qml
 	type Ljos/Controls/iOS/ApplicationWindow.qml ApplicationWindow
 		prototype QtQuick.Templates.ApplicationWindow named
@@ -3386,27 +3587,38 @@ module Ljos.Controls.impl
 
 module Ljos.Controls.macOS
 	AbstractButton QtQuick.Templates.AbstractButton
+	Action QtQuick.Templates.Action
+	ActionGroup QtQuick.Templates.ActionGroup
 	Appearance Ljos.Design.Appearance
 	ApplicationWindow Ljos/Controls/macOS/ApplicationWindow.qml
 	BusyIndicator Ljos/Controls/macOS/BusyIndicator.qml
 	Button Ljos/Controls/macOS/Button.qml
 	ButtonGroup QtQuick.Templates.ButtonGroup
+	Calendar QtQuick.Controls.Calendar
+	CalendarModel QtQuick.Controls.CalendarModel
 	Card Ljos/Controls/macOS/Card.qml
 	CheckBox Ljos/Controls/macOS/CheckBox.qml
+	CheckDelegate QtQuick/Controls/Basic/CheckDelegate.qml
 	ColorDialog QtQuick.Dialogs.ColorDialog
 	ComboBox Ljos/Controls/macOS/ComboBox.qml
+	Container QtQuick.Templates.Container
+	ContextMenu QtQuick.Controls.ContextMenu
 	Control Ljos/Controls/macOS/Control.qml
 	DayOfWeekRow Ljos/Controls/macOS/DayOfWeekRow.qml
 	DelayButton Ljos/Controls/macOS/DelayButton.qml
 	Dial QtQuick/Controls/Basic/Dial.qml
 	Dialog Ljos/Controls/macOS/Dialog.qml
 	DialogButtonBox Ljos/Controls/macOS/DialogButtonBox.qml
+	DoubleSpinBox QtQuick/Controls/Basic/DoubleSpinBox.qml
+	Drawer QtQuick/Controls/Basic/Drawer.qml
 	EmptyState Ljos/Controls/macOS/EmptyState.qml
 	FileDialog QtQuick.Dialogs.FileDialog
 	FolderDialog QtQuick.Dialogs.FolderDialog
 	FontDialog QtQuick.Dialogs.FontDialog
 	Frame Ljos/Controls/macOS/Frame.qml
 	GroupBox Ljos/Controls/macOS/GroupBox.qml
+	HorizontalHeaderView QtQuick/Controls/Basic/HorizontalHeaderView.qml
+	HorizontalHeaderViewDelegate QtQuick/Controls/Basic/HorizontalHeaderViewDelegate.qml
 	Icon Ljos/Controls/macOS/Icon.qml
 	ItemDelegate Ljos/Controls/macOS/ItemDelegate.qml
 	Label Ljos/Controls/macOS/Label.qml
@@ -3421,30 +3633,44 @@ module Ljos.Controls.macOS
 	MonthGrid Ljos/Controls/macOS/MonthGrid.qml
 	Overlay QtQuick.Templates.Overlay
 	Page Ljos/Controls/macOS/Page.qml
+	PageIndicator QtQuick/Controls/Basic/PageIndicator.qml
 	Pane Ljos/Controls/macOS/Pane.qml
 	Popover Ljos/Controls/macOS/Popover.qml
 	Popup Ljos/Controls/macOS/Popup.qml
 	ProgressBar Ljos/Controls/macOS/ProgressBar.qml
 	RadioButton Ljos/Controls/macOS/RadioButton.qml
+	RadioDelegate QtQuick/Controls/Basic/RadioDelegate.qml
 	RangeSlider Ljos/Controls/macOS/RangeSlider.qml
 	RoundButton Ljos/Controls/macOS/RoundButton.qml
 	ScrollBar Ljos/Controls/macOS/ScrollBar.qml
+	ScrollIndicator QtQuick/Controls/Basic/ScrollIndicator.qml
 	ScrollView Ljos/Controls/macOS/ScrollView.qml
 	SearchField Ljos/Controls/macOS/SearchField.qml
+	SelectionRectangle QtQuick/Controls/Basic/SelectionRectangle.qml
 	Slider Ljos/Controls/macOS/Slider.qml
 	SpinBox Ljos/Controls/macOS/SpinBox.qml
 	SplitButton Ljos/Controls/macOS/SplitButton.qml
+	SplitHandle QtQuick.Templates.SplitHandle
 	SplitView Ljos/Controls/macOS/SplitView.qml
+	StackView QtQuick/Controls/Basic/StackView.qml
+	SwipeDelegate QtQuick/Controls/Basic/SwipeDelegate.qml
 	SwipeView Ljos/Controls/macOS/SwipeView.qml
 	Switch Ljos/Controls/macOS/Switch.qml
+	SwitchDelegate QtQuick/Controls/Basic/SwitchDelegate.qml
 	TabBar Ljos/Controls/macOS/TabBar.qml
 	TabButton Ljos/Controls/macOS/TabButton.qml
+	TableViewDelegate QtQuick/Controls/Basic/TableViewDelegate.qml
 	TextArea Ljos/Controls/macOS/TextArea.qml
 	TextField Ljos/Controls/macOS/TextField.qml
 	Theme Ljos/Controls/Theme.qml
 	ToolBar Ljos/Controls/macOS/ToolBar.qml
 	ToolButton Ljos/Controls/macOS/ToolButton.qml
+	ToolSeparator QtQuick/Controls/Basic/ToolSeparator.qml
 	ToolTip Ljos/Controls/macOS/ToolTip.qml
+	TreeViewDelegate QtQuick/Controls/Basic/TreeViewDelegate.qml
+	Tumbler QtQuick/Controls/Basic/Tumbler.qml
+	VerticalHeaderView QtQuick/Controls/Basic/VerticalHeaderView.qml
+	VerticalHeaderViewDelegate QtQuick/Controls/Basic/VerticalHeaderViewDelegate.qml
 	WeekNumberColumn Ljos/Controls/macOS/WeekNumberColumn.qml
 	type Ljos/Controls/macOS/ApplicationWindow.qml ApplicationWindow
 		prototype QtQuick.Templates.ApplicationWindow named
@@ -4720,6 +4946,7 @@ module Ljos.Ui
 	Align Ljos.Ui.Align
 	AnchorAnimation QtQuick.AnchorAnimation
 	AnchorChanges QtQuick.AnchorChanges
+	AnimatedImage QtQuick.AnimatedImage
 	Animation QtQuick.Animation
 	Application QtQuick.Application
 	ApplicationState Ljos.Ui.ApplicationState
@@ -4730,6 +4957,7 @@ module Ljos.Ui
 	BackdropEffect QtQuick.Effects.BackdropEffect
 	BackdropGroup QtQuick.Effects.BackdropGroup
 	Behavior QtQuick.Behavior
+	BorderImage QtQuick.BorderImage
 	BrushStyle Ljos.Ui.BrushStyle
 	Canvas QtQuick.Canvas
 	Capture Ljos.Ui.Capture
@@ -4762,10 +4990,12 @@ module Ljos.Ui
 	EnterKeyType Ljos.Ui.EnterKeyType
 	FillRule Ljos.Ui.FillRule
 	Flickable QtQuick.Flickable
+	Flipable QtQuick.Flipable
 	FocusPolicy Ljos.Ui.FocusPolicy
 	FocusReason Ljos.Ui.FocusReason
 	FocusScope QtQuick.FocusScope
 	Font QtQuick.Font
+	FontInfo QtQuick.FontInfo
 	FontLoader QtQuick.FontLoader
 	FontMetrics QtQuick.FontMetrics
 	FrameAnimation QtQuick.FrameAnimation
@@ -4785,6 +5015,7 @@ module Ljos.Ui
 	Item QtQuick.Item
 	ItemDataRole Ljos.Ui.ItemDataRole
 	ItemFlag Ljos.Ui.ItemFlag
+	ItemGrabResult QtQuick.ItemGrabResult
 	ItemSelectionMode Ljos.Ui.ItemSelectionMode
 	ItemSelectionOperation Ljos.Ui.ItemSelectionOperation
 	Key Ljos.Ui.Key
@@ -4833,6 +5064,7 @@ module Ljos.Ui
 	Permission Ljos.Ui.Permission
 	Pinch Ljos.Ui.Pinch
 	PinchArea QtQuick.PinchArea
+	PlanarTransform QtQuick.PlanarTransform
 	Pointer Ljos.Ui.Pointer
 	PointerArea Ljos.Ui.PointerArea
 	PointerDevice QtQuick.PointerDevice
@@ -4846,6 +5078,7 @@ module Ljos.Ui
 	Repeater QtQuick.Repeater
 	Rotation QtQuick.Rotation
 	RotationAnimation QtQuick.RotationAnimation
+	SafeArea QtQuick.SafeArea
 	Scale QtQuick.Scale
 	Screen QtQuick.Screen
 	ScreenOrientation Ljos.Ui.ScreenOrientation
@@ -4857,6 +5090,7 @@ module Ljos.Ui
 	Shape QtQuick.Shapes.Shape
 	ShapeGradient QtQuick.Shapes.ShapeGradient
 	ShapePath QtQuick.Shapes.ShapePath
+	Shear QtQuick.Shear
 	Shortcut QtQuick.Shortcut
 	ShortcutContext Ljos.Ui.ShortcutContext
 	SizeHint Ljos.Ui.SizeHint
@@ -4865,20 +5099,25 @@ module Ljos.Ui
 	SortOrder Ljos.Ui.SortOrder
 	SplitBehavior Ljos.Ui.SplitBehavior
 	SpringAnimation QtQuick.SpringAnimation
+	Sprite QtQuick.Sprite
+	SpriteSequence QtQuick.SpriteSequence
 	StandardKey QtQuick.StandardKey
 	State QtQuick.State
 	StateChangeScript QtQuick.StateChangeScript
 	StateGroup QtQuick.StateGroup
+	SystemPalette QtQuick.SystemPalette
 	TabFocusBehavior Ljos.Ui.TabFocusBehavior
 	TableView QtQuick.TableView
 	Tap Ljos.Ui.Tap
 	Text Ljos.Ui.Text
+	TextDocument QtQuick.TextDocument
 	TextEdit QtQuick.TextEdit
 	TextFlag Ljos.Ui.TextFlag
 	TextFormat Ljos.Ui.TextFormat
 	TextInput QtQuick.TextInput
 	TextInteractionFlag Ljos.Ui.TextInteractionFlag
 	TextMetrics QtQuick.TextMetrics
+	TextSelection QtQuick.TextSelection
 	TimeSpec Ljos.Ui.TimeSpec
 	TimerId Ljos.Ui.TimerId
 	TimerType Ljos.Ui.TimerType
@@ -4890,7 +5129,9 @@ module Ljos.Ui
 	Transition QtQuick.Transition
 	Translate QtQuick.Translate
 	TreeView QtQuick.TreeView
+	Vector3dAnimation QtQuick.Vector3dAnimation
 	VectorImage QtQuick.VectorImage.VectorImage
+	ViewSection QtQuick.ViewSection
 	ViewTransition QtQuick.ViewTransition
 	Wheel Ljos.Ui.Wheel
 	Window QtQuick.Window

@@ -1,13 +1,17 @@
-//! A file kept keeps the files it uses.
+//! A file kept keeps the files it uses whose names it binds as Qt's.
 //!
 //! A file kept in Qt's QML that sets `color` on a `Button` of the project
 //! whose root is a `Rectangle` needs that `Button` to have a `color`: lowered,
 //! it has a `fill`. So a file that a kept file uses, by a name of it (a
-//! type, a `"Button.qml"`, an imported directory or module), is kept too,
-//! and so are the files that one uses. A lowered file may use a kept one:
-//! the pass lowers it knowing the type is Qt's, keeping each name it binds
-//! on it ([`Root::kept`](crate::Root::kept)), so a project is lowered a
-//! file at a time.
+//! type, a `"Button.qml"`, an imported directory or module), is kept too
+//! when the kept file binds on it a name its lowering renames, and so on
+//! for the files that one uses. A file that binds nothing renamed on it is
+//! lowered: a kept `.qml` names a `.ljos` beside it as it names a `.qml`,
+//! and `ljos migrate` renames the addresses that name it. Only a kept file
+//! that does with its files what the pass cannot read keeps every one. A
+//! lowered file may use a kept one: the pass lowers it knowing the type is
+//! Qt's, keeping each name it binds on it ([`Root::kept`](crate::Root::kept)),
+//! so a project is lowered a file at a time.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -54,6 +58,42 @@ pub struct References {
     /// The inline components the file declares, which another file names
     /// qualified by this one's name (`Kit.Dial`).
     pub components: Vec<Component>,
+    /// What the file does with the files it uses that the pass cannot
+    /// read, found whatever else keeps it: the lowering stops at the first
+    /// reason it finds, so a file kept for an import never shows this one.
+    pub hides: Option<Hidden>,
+    /// Every reason the pass keeps the file, where it keeps it, in the
+    /// order they stand: a later one may bear on the files it uses (a
+    /// `Loader` whose `source` is made as it runs, a file whose size in a
+    /// layout is not known) where the first, which the outcome gives, does
+    /// not. Empty for a file the pass lowers or leaves as it is.
+    pub reasons: Vec<Kept>,
+}
+
+/// What a file does with the files it uses that the pass cannot read: a
+/// kept file that does it keeps every file it uses ([`group`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Hidden {
+    /// It names `createQmlObject`: the QML text it makes objects from may
+    /// name the files it uses and bind Qt's names on them.
+    Text,
+    /// It reads, sets or hears a `Loader`'s `source`, which names a file
+    /// by its `.qml` address when it runs.
+    LoaderSource,
+    /// `ljos migrate` was not named it: it is read, not written, so what
+    /// it names the files it uses by stays as it is.
+    NotNamed,
+}
+
+impl Hidden {
+    /// Why a file that does this keeps the files it uses.
+    fn cause(self) -> Cause {
+        match self {
+            Hidden::Text => Cause::TextObjects,
+            Hidden::LoaderSource => Cause::Loader(crate::cause::Loader::SourceRead),
+            Hidden::NotNamed => Cause::NotNamed,
+        }
+    }
 }
 
 /// An inline component a file declares (`component Dial: Rectangle {}`).
@@ -344,13 +384,102 @@ impl<'f, 's> Walk<'f, 's> {
         ids.get(id).map(String::as_str)
     }
 
-    /// The type of the object `target` names by its id.
-    fn target(&self, value: &LjosBindingValue<'_>) -> Option<&'f str> {
-        let LjosBindingValue::Expression(expression) = value else {
-            return None;
+    fn hides(&mut self, hidden: Hidden) {
+        self.found.hides.get_or_insert(hidden);
+    }
+
+    /// `name` set or heard on an object of type `ty` from outside it: on a
+    /// `Loader`, its `source` is set or heard where the pass cannot see.
+    fn aimed(&mut self, ty: &str, name: &str) {
+        if ty == "Loader" && matches!(name, "source" | "onSourceChanged") {
+            self.hides(Hidden::LoaderSource);
+        }
+        self.bind(ty, name);
+    }
+
+    fn strings(&mut self) -> Strings<'_, 's> {
+        Strings {
+            found: &mut *self.found,
+            ids: self.ids,
+        }
+    }
+
+    /// The types of the objects `value` names by their ids: one
+    /// (`target: dial`) or a list of them (`targets: [dial, knob]`).
+    fn targets(&self, value: &LjosBindingValue<'_>) -> Vec<&'f str> {
+        if let LjosBindingValue::Expression(Expression::ArrayExpression(list)) = value {
+            return list
+                .elements
+                .iter()
+                .filter_map(|element| element.as_expression())
+                .filter_map(|e| self.of_expression(e))
+                .collect();
+        }
+        self.target(value).into_iter().collect()
+    }
+
+    /// What names a member of an object of the file by a string, as the
+    /// object looks it up by its own name when it runs: a `Synchronizer`'s
+    /// `sourceProperty` of its `sourceObject` and `targetProperty` of its
+    /// `targetObject`, and an animation's `property` or `properties`
+    /// (`"x,color"`) of its `target` and `targets`. That name is bound on
+    /// the object's type, as a `Binding`'s `property` is
+    /// ([`Self::sets_on_target`]).
+    fn names_by_string(&mut self, object: &LjosObject<'_>) {
+        let binding = |name: &str| {
+            object.members.iter().find_map(|member| match member {
+                LjosMember::Binding(binding) if binding.name.as_simple() == Some(name) => {
+                    Some(&binding.value)
+                }
+                _ => None,
+            })
         };
+        let string = |name: &str| match binding(name) {
+            Some(LjosBindingValue::Expression(Expression::StringLiteral(s))) => {
+                Some(s.value.as_str())
+            }
+            _ => None,
+        };
+        let mut found: Vec<(&'f str, String)> = Vec::new();
+        for (property, of) in [
+            ("sourceProperty", "sourceObject"),
+            ("targetProperty", "targetObject"),
+        ] {
+            if let (Some(name), Some(ty)) =
+                (string(property), binding(of).and_then(|v| self.target(v)))
+            {
+                found.push((ty, name.to_string()));
+            }
+        }
+        // A `Binding`'s `property` is read with its `target` already.
+        if object.type_name.parts.last() != Some(&"Binding") {
+            let moved: Vec<&'f str> = ["target", "targets"]
+                .into_iter()
+                .filter_map(binding)
+                .flat_map(|v| self.targets(v))
+                .collect();
+            let names: Vec<&str> = ["property", "properties"]
+                .into_iter()
+                .filter_map(string)
+                .flat_map(|names| names.split(','))
+                .map(str::trim)
+                .filter(|name| !name.is_empty())
+                .collect();
+            for ty in moved {
+                for name in &names {
+                    found.push((ty, (*name).to_string()));
+                }
+            }
+        }
+        for (ty, name) in found {
+            self.bind(ty, name.split('.').next().unwrap_or(&name));
+        }
+    }
+
+    /// The type of the object an expression names by its id, in
+    /// parentheses or not.
+    fn of_expression(&self, expression: &Expression<'_>) -> Option<&'f str> {
         let mut expression = expression;
-        // `target: (dial)` is the parser's parenthesized expression.
         while let Expression::ParenthesizedExpression(inner) = expression {
             expression = &inner.expression;
         }
@@ -358,6 +487,15 @@ impl<'f, 's> Walk<'f, 's> {
             Expression::Identifier(id) => self.of(&id.name),
             _ => None,
         }
+    }
+
+    /// The type of the object `target` names by its id.
+    fn target(&self, value: &LjosBindingValue<'_>) -> Option<&'f str> {
+        let LjosBindingValue::Expression(expression) = value else {
+            return None;
+        };
+        // `target: (dial)` is the parser's parenthesized expression.
+        self.of_expression(expression)
     }
 
     /// What `object` names, in the object of type `parent` when it is one's
@@ -369,7 +507,11 @@ impl<'f, 's> Walk<'f, 's> {
         if let Some(name) = type_names(parts, self.aliases, self.dirs) {
             self.found.types.push(name.to_string());
         }
+        if ty == Some("Loader") && hears_its_source(object) {
+            self.hides(Hidden::LoaderSource);
+        }
         self.sets_on_target(object, parent);
+        self.names_by_string(object);
         for member in &object.members {
             match member {
                 LjosMember::Object(child) => {
@@ -411,7 +553,8 @@ impl<'f, 's> Walk<'f, 's> {
                     }
                 }
                 LjosMember::Function(function) => {
-                    Strings(self.found).visit_function(function, ScopeFlags::Function);
+                    self.strings()
+                        .visit_function(function, ScopeFlags::Function);
                 }
                 LjosMember::InlineComponent(component) => {
                     let mut named = BTreeMap::new();
@@ -462,7 +605,7 @@ impl<'f, 's> Walk<'f, 's> {
                     _ => None,
                 };
                 if let Some(name) = name.filter(|name| is_handler(name)) {
-                    self.bind(ty, name);
+                    self.aimed(ty, name);
                 }
             }
             return;
@@ -477,7 +620,7 @@ impl<'f, 's> Walk<'f, 's> {
                     _ => None,
                 });
             if let (Some(ty), Some(name)) = (target, property) {
-                self.bind(ty, name.split('.').next().unwrap_or(name));
+                self.aimed(ty, name.split('.').next().unwrap_or(name));
             }
         }
         for binding in bindings() {
@@ -487,12 +630,12 @@ impl<'f, 's> Walk<'f, 's> {
                         && !matches!(*name, "target" | "explicit" | "restoreEntryValues") =>
                 {
                     if let Some(ty) = target {
-                        self.bind(ty, name);
+                        self.aimed(ty, name);
                     }
                 }
                 [id, name, ..] => {
                     if let Some(ty) = self.of(id) {
-                        self.bind(ty, name);
+                        self.aimed(ty, name);
                     }
                 }
                 _ => {}
@@ -507,7 +650,7 @@ impl<'f, 's> Walk<'f, 's> {
                     if let LjosMember::Binding(binding) = inner
                         && let Some(name) = binding.name.parts.first()
                     {
-                        self.bind(ty, name);
+                        self.aimed(ty, name);
                     }
                 }
             }
@@ -520,11 +663,9 @@ impl<'f, 's> Walk<'f, 's> {
     fn value(&mut self, value: &LjosBindingValue<'_>, parent: Option<&str>) {
         match value {
             LjosBindingValue::Expression(expression) => {
-                Strings(self.found).visit_expression(expression);
+                self.strings().visit_expression(expression);
             }
-            LjosBindingValue::Statement(statement) => {
-                Strings(self.found).visit_statement(statement)
-            }
+            LjosBindingValue::Statement(statement) => self.strings().visit_statement(statement),
             LjosBindingValue::Object(o) => self.object(o, parent),
             LjosBindingValue::Objects(objects) => {
                 objects.iter().for_each(|o| self.object(o, parent))
@@ -533,19 +674,78 @@ impl<'f, 's> Walk<'f, 's> {
     }
 }
 
+/// The members a script reads, sets or hears a `Loader`'s `source` by.
+const LOADER_SOURCE: [&str; 3] = ["source", "setSource", "sourceChanged"];
+
+/// Whether a `Loader` hears its `source` change, or its own scripts name
+/// its `source` unqualified (`setSource(…)`). A name one binds itself (a
+/// parameter, a local) is read as the `Loader`'s too: keeping more than
+/// need be keeps the files in Qt's QML, which is never wrong.
+fn hears_its_source(object: &LjosObject<'_>) -> bool {
+    struct Names(bool);
+    impl<'a> Visit<'a> for Names {
+        fn visit_identifier_reference(&mut self, it: &oxc_ast::ast::IdentifierReference<'a>) {
+            self.0 |= LOADER_SOURCE.contains(&it.name.as_str());
+        }
+    }
+    let mut names = Names(false);
+    for member in &object.members {
+        match member {
+            LjosMember::Binding(binding) => {
+                if binding.name.as_simple() == Some("onSourceChanged") {
+                    return true;
+                }
+                match &binding.value {
+                    LjosBindingValue::Expression(e) => names.visit_expression(e),
+                    LjosBindingValue::Statement(s) => names.visit_statement(s),
+                    LjosBindingValue::Object(_) | LjosBindingValue::Objects(_) => {}
+                }
+            }
+            LjosMember::Function(function) => {
+                if function.id.as_ref().map(|id| id.name.as_str()) == Some("onSourceChanged") {
+                    return true;
+                }
+                names.visit_function(function, ScopeFlags::Function);
+            }
+            LjosMember::Property(property) => {
+                if let Some(LjosBindingValue::Expression(e)) = &property.value {
+                    names.visit_expression(e);
+                }
+            }
+            _ => {}
+        }
+    }
+    names.0
+}
+
 /// Whether `name` is a signal handler's (`onColorChanged`).
 fn is_handler(name: &str) -> bool {
     name.strip_prefix("on")
         .is_some_and(|rest| rest.starts_with(|c: char| c.is_ascii_uppercase()))
 }
 
-/// The `.qml` addresses and the type names a script holds.
-struct Strings<'f>(&'f mut References);
+/// The `.qml` addresses and the type names a script holds, and what it
+/// does with the files it uses that the pass cannot read.
+struct Strings<'f, 's> {
+    found: &'f mut References,
+    /// The file's ids, and their objects' types.
+    ids: &'f BTreeMap<&'s str, String>,
+}
 
-impl<'a> Visit<'a> for Strings<'_> {
+impl Strings<'_, '_> {
+    fn hides(&mut self, hidden: Hidden) {
+        self.found.hides.get_or_insert(hidden);
+    }
+}
+
+impl<'a> Visit<'a> for Strings<'_, '_> {
     fn visit_string_literal(&mut self, it: &StringLiteral<'a>) {
         if it.value.ends_with(".qml") {
-            self.0.files.push(it.value.to_string());
+            self.found.files.push(it.value.to_string());
+        }
+        // `q["createQmlObject"](…)`.
+        if it.value == "createQmlObject" {
+            self.hides(Hidden::Text);
         }
     }
 
@@ -554,7 +754,7 @@ impl<'a> Visit<'a> for Strings<'_> {
         if let Expression::Identifier(id) = it
             && id.name.starts_with(|c: char| c.is_ascii_uppercase())
         {
-            self.0.types.push(id.name.to_string());
+            self.found.types.push(id.name.to_string());
         }
         walk::walk_expression(self, it);
     }
@@ -564,7 +764,19 @@ impl<'a> Visit<'a> for Strings<'_> {
             && qt.name == "Qt"
             && let Some(name) = crate::qt_members::introduced(&it.property.name)
         {
-            self.0.introduced.push(name.to_string());
+            self.found.introduced.push(name.to_string());
+        }
+        // Off `Qt` too: lowered, `Qt.createQmlObject` is Ljós's, but a file
+        // kept is not lowered, and its text binds Qt's names.
+        if it.property.name == "createQmlObject" {
+            self.hides(Hidden::Text);
+        }
+        // `loader.source = …`, `loader.setSource(…)`.
+        if let Expression::Identifier(id) = &it.object
+            && LOADER_SOURCE.contains(&it.property.name.as_str())
+            && self.ids.get(id.name.as_str()).map(String::as_str) == Some("Loader")
+        {
+            self.hides(Hidden::LoaderSource);
         }
         walk::walk_static_member_expression(self, it);
     }
@@ -589,33 +801,50 @@ pub struct Alone {
 
 /// What each file of a project is lowered to, keyed as `files` is by the
 /// file's path without `.qml` (`qml/Button`): a file the pass lowered stays
-/// lowered unless a kept file uses it, or uses a file that one uses, and is
-/// otherwise kept, saying which kept file uses it.
+/// lowered unless a file left as it is, or kept, binds on it a name its
+/// lowering renames, or a kept file whose dealings with the files it uses
+/// the pass cannot read ([`hides_its_uses`]) uses it, or uses a file that
+/// one uses. Then it is kept, saying which file keeps it.
 pub fn group(files: &BTreeMap<String, Alone>) -> BTreeMap<String, Outcome> {
     let uses = uses(files);
     let keys: Vec<&String> = files.keys().collect();
-    // A file left as it is that uses one in Qt's QML binds Qt's names on
-    // it: lowered, the file would rename what that one binds.
-    let alone: Vec<Outcome> = files
-        .values()
-        .enumerate()
-        .map(|(at, file)| match &file.outcome {
-            Outcome::Lowered(_) => match bound_as_qt(files, &keys, &uses, at) {
-                Some(cause) => Outcome::Kept(Kept { cause, at: 0 }),
-                None => file.outcome.clone(),
-            },
-            outcome => outcome.clone(),
-        })
-        .collect();
     // Per file, the kept file that keeps it, found from each kept file
-    // along what it uses: the first to reach it. A file left as it is goes
-    // on in Qt's names too, so what it uses is reached through it, and only
-    // a lowered file changes.
-    let mut kept_by: Vec<Option<(usize, &Kept)>> = vec![None; keys.len()];
+    // that hides what it does with the files it uses, along what it uses:
+    // the first to reach it. A file left as it is goes on in Qt's names
+    // too, so what it uses is reached through it, and only a lowered file
+    // changes. This comes first, so the reason a file gives is the kept
+    // file that hides its uses rather than a name one binds on it.
+    let mut kept_by: Vec<Option<(usize, Kept)>> = vec![None; keys.len()];
     let mut reached = vec![false; keys.len()];
     let mut next: Vec<(usize, usize, &Kept)> = Vec::new();
-    for (at, outcome) in alone.iter().enumerate() {
-        if let Outcome::Kept(kept) = outcome {
+    let mut alone: Vec<Outcome> = files.values().map(|file| file.outcome.clone()).collect();
+    let first = alone.clone();
+    // A file kept for a reason of its own that also hides its uses keeps
+    // them for what it hides, which the reason it gives does not say: a
+    // later reason of the pass's, or what the file does that no reason
+    // reads.
+    let hiding: Vec<Option<Kept>> = first
+        .iter()
+        .zip(files.values())
+        .map(|(outcome, file)| match outcome {
+            Outcome::Kept(kept) if hides_its_uses(&kept.cause) => Some(kept.clone()),
+            Outcome::Kept(kept) => file
+                .references
+                .reasons
+                .iter()
+                .find(|reason| hides_its_uses(&reason.cause))
+                .cloned()
+                .or_else(|| {
+                    file.references.hides.map(|hidden| Kept {
+                        cause: hidden.cause(),
+                        at: kept.at,
+                    })
+                }),
+            Outcome::Lowered(_) | Outcome::Unchanged => None,
+        })
+        .collect();
+    for (at, kept) in hiding.iter().enumerate() {
+        if let Some(kept) = kept {
             reached[at] = true;
             next.push((at, at, kept));
         }
@@ -627,10 +856,9 @@ pub fn group(files: &BTreeMap<String, Alone>) -> BTreeMap<String, Outcome> {
                 if reached[used] {
                     continue;
                 }
-                match alone[used] {
-                    Outcome::Lowered(_) => kept_by[used] = Some((from, kept)),
-                    Outcome::Unchanged => {}
-                    Outcome::Kept(_) => continue,
+                match first[used] {
+                    Outcome::Lowered(_) => kept_by[used] = Some((from, kept.clone())),
+                    Outcome::Unchanged | Outcome::Kept(_) => {}
                 }
                 reached[used] = true;
                 after.push((from, used, kept));
@@ -638,48 +866,118 @@ pub fn group(files: &BTreeMap<String, Alone>) -> BTreeMap<String, Outcome> {
         }
         next = after;
     }
-    files
-        .keys()
-        .zip(&alone)
-        .enumerate()
-        .map(|(at, (key, outcome))| {
-            let outcome = match (outcome, kept_by[at]) {
-                (Outcome::Lowered(_), Some((by, why))) => Outcome::Kept(Kept {
-                    cause: Cause::Group {
-                        with: shown(key, keys[by], &files[keys[by]]),
-                        cause: Box::new(why.cause.clone()),
-                    },
-                    at: 0,
-                }),
-                (outcome, _) => outcome.clone(),
+    // A kept file's reason that names a file it uses for what Qt's layout
+    // reads of it (its size, the items its `Repeater` root makes) keeps
+    // that file: lowered, it would be laid out as Ljós's, which the reason
+    // says the pass cannot tell is Qt's.
+    for (by, (outcome, file)) in first.iter().zip(files.values()).enumerate() {
+        let Outcome::Kept(kept) = outcome else {
+            continue;
+        };
+        for reason in std::iter::once(kept).chain(&file.references.reasons) {
+            let Some(name) = laid_out(&reason.cause) else {
+                continue;
             };
-            (key.clone(), outcome)
-        })
-        .collect()
+            for used in files_named(&keys, &uses, by, name) {
+                if matches!(first[used], Outcome::Lowered(_)) && kept_by[used].is_none() {
+                    kept_by[used] = Some((by, reason.clone()));
+                }
+            }
+        }
+    }
+    for (at, kept) in kept_by.into_iter().enumerate() {
+        if let Some((by, why)) = kept {
+            alone[at] = Outcome::Kept(Kept {
+                cause: Cause::Group {
+                    with: shown(keys[at], keys[by], &files[keys[by]]),
+                    cause: Box::new(why.cause),
+                },
+                at: 0,
+            });
+        }
+    }
+    // A file left as it is, or kept, that uses one in Qt's QML binds Qt's
+    // names on it: lowered, the file would rename what that one binds. A
+    // file kept so is Qt's QML too, and may bind Qt's names on the files it
+    // uses, so this goes on until no file is kept anew. Each round keeps a
+    // file more, so there are at most as many rounds as files.
+    loop {
+        let found: Vec<(usize, Cause)> = (0..keys.len())
+            .filter(|&at| matches!(alone[at], Outcome::Lowered(_)))
+            .filter_map(|at| bound_as_qt(files, &alone, &keys, &uses, at).map(|c| (at, c)))
+            .collect();
+        if found.is_empty() {
+            break;
+        }
+        for (at, cause) in found {
+            alone[at] = Outcome::Kept(Kept { cause, at: 0 });
+        }
+    }
+    files.keys().cloned().zip(alone).collect()
 }
 
-/// Why the file at `at`, which the pass lowered, is kept for a file the
-/// pass leaves as it is that uses it (one in Ljós's API, or one that
-/// imports no Qt module the pass lowers): that one binds on it a name its lowering
-/// renames (`color` on a `Dial` whose root is a `Rectangle`, which Ljós's
-/// calls `fill`), in a binding, a `Behavior on color`, a grouped property,
-/// or a `PropertyChanges` or `Binding` whose `target` is the `Dial`'s id;
-/// also on a file left as it is that is built on it, through such files.
-/// What a script of that file sets is not read, nor a target that is no id
-/// of the file: `ljos check` says it once the file is lowered.
+/// Whether a file kept for `cause` does with the files it uses what the
+/// pass cannot read: it makes objects from QML text, which may name them
+/// and bind Qt's names on them, or it reads, sets or makes as it runs a
+/// `Loader`'s `source`, which names a file by its `.qml` address at run
+/// time (`page + ".qml"` may be any file beside it); or it is one
+/// `ljos migrate` was not named, which it reads but does not migrate. Such
+/// a file keeps every file it uses. Any other kept file binds on the files
+/// it uses only what [`bound_as_qt`] reads.
+fn hides_its_uses(cause: &Cause) -> bool {
+    use crate::cause::Loader;
+    matches!(
+        cause,
+        Cause::ComponentText
+            | Cause::TextObjects
+            | Cause::Loader(Loader::SourceRead | Loader::SourceMade)
+            | Cause::NotNamed
+    )
+}
+
+/// The file of the project a reason says Qt's layout reads what the pass
+/// cannot of: its size, or the items its `Repeater` root makes.
+fn laid_out(cause: &Cause) -> Option<&str> {
+    use crate::cause::Layout;
+    match cause {
+        Cause::Layout(Layout::FileSize { name, .. } | Layout::FileRepeater { name, .. }) => {
+            Some(name)
+        }
+        _ => None,
+    }
+}
+
+/// Whether the pass writes the file of `outcome` as it is in Qt's QML: it
+/// leaves it as it is, or keeps it.
+fn as_qt(outcome: &Outcome) -> bool {
+    matches!(outcome, Outcome::Unchanged | Outcome::Kept(_))
+}
+
+/// Why the file at `at`, which the pass lowered, is kept for a file
+/// written as it is in Qt's QML that uses it (one the pass leaves as it is,
+/// as one in Ljós's API or one that imports no Qt module the pass lowers,
+/// or one it keeps): that one binds on it a name its lowering renames
+/// (`color` on a `Dial` whose root is a `Rectangle`, which Ljós's calls
+/// `fill`), in a binding, a `Behavior on color`, a grouped property, or a
+/// `PropertyChanges` or `Binding` whose `target` is the `Dial`'s id; also on
+/// a file written as it is that is built on it, through such files. What a
+/// script of that file sets is not read, nor a target that is no id of the
+/// file: `ljos check` says it once the file is lowered. `alone` is each
+/// file's outcome so far.
 fn bound_as_qt(
     files: &BTreeMap<String, Alone>,
+    alone: &[Outcome],
     keys: &[&String],
     uses: &[BTreeSet<usize>],
     at: usize,
 ) -> Option<Cause> {
-    let wrappers = wrappers(files, keys, uses, at);
+    let wrappers = wrappers(files, alone, keys, uses, at);
     files.values().enumerate().find_map(|(by, user)| {
-        if !matches!(user.outcome, Outcome::Unchanged) {
+        if !as_qt(&alone[by]) {
             return None;
         }
-        // What `by` binds on the file, or on a file left as it is that is
-        // built on it (`Bridge.qml`, `Swatch {}`), which has its names.
+        // What `by` binds on the file, or on a file written as it is that
+        // is built on it (`Bridge.qml`, `Swatch {}`), which has its names.
         let (qt, (name, now)) = wrappers.iter().find_map(|(wrapper, between)| {
             if !uses[by].contains(wrapper) {
                 return None;
@@ -695,10 +993,10 @@ fn bound_as_qt(
                     return None;
                 }
                 let found = if on == ty {
-                    renamed(files, keys, uses, at, name, depth)
+                    renamed(files, alone, keys, uses, at, name, depth)
                 } else if *wrapper == at {
                     let component = on.strip_prefix(ty)?.strip_prefix('.')?;
-                    component_renamed(files, keys, uses, at, component, name, depth)
+                    component_renamed(files, alone, keys, uses, at, component, name, depth)
                 } else {
                     None
                 };
@@ -746,6 +1044,7 @@ fn files_named<'u>(
 /// as they are between them, any of which may declare a name itself.
 fn wrappers(
     files: &BTreeMap<String, Alone>,
+    alone: &[Outcome],
     keys: &[&String],
     uses: &[BTreeSet<usize>],
     at: usize,
@@ -757,7 +1056,7 @@ fn wrappers(
         let (on, between) = found[next].clone();
         next += 1;
         for (wrapper, file) in files.values().enumerate() {
-            if seen.contains(&wrapper) || !matches!(file.outcome, Outcome::Unchanged) {
+            if seen.contains(&wrapper) || !as_qt(&alone[wrapper]) {
                 continue;
             }
             let Some(root) = file.references.root.as_deref() else {
@@ -777,8 +1076,10 @@ fn wrappers(
 /// [`renamed`] for the inline component `component` of the file at `at`
 /// (`Dial` of `Kit.Dial`): through the components of the file it is built
 /// on, to the type of the project or Qt's they end on.
+#[allow(clippy::too_many_arguments)]
 fn component_renamed<'f>(
     files: &'f BTreeMap<String, Alone>,
+    alone: &[Outcome],
     keys: &[&String],
     uses: &[BTreeSet<usize>],
     at: usize,
@@ -796,7 +1097,7 @@ fn component_renamed<'f>(
         }
         match of(&on.base) {
             Some(base) => on = base,
-            None => return renamed_on(files, keys, uses, at, &on.base, name, depth),
+            None => return renamed_on(files, alone, keys, uses, at, &on.base, name, depth),
         }
     }
     None
@@ -808,6 +1109,7 @@ fn component_renamed<'f>(
 /// too. A handler (`onColorChanged`) follows its property.
 fn renamed<'f>(
     files: &'f BTreeMap<String, Alone>,
+    alone: &[Outcome],
     keys: &[&String],
     uses: &[BTreeSet<usize>],
     at: usize,
@@ -819,14 +1121,16 @@ fn renamed<'f>(
         return None;
     }
     let root = file.references.root.as_deref()?;
-    renamed_on(files, keys, uses, at, root, name, depth)
+    renamed_on(files, alone, keys, uses, at, root, name, depth)
 }
 
 /// What [`renamed`] finds for `name` on the type `root`, as the file at
 /// `at` names it: a file of the project beside it while it is lowered too,
 /// else Qt's.
+#[allow(clippy::too_many_arguments)]
 fn renamed_on<'f>(
     files: &'f BTreeMap<String, Alone>,
+    alone: &[Outcome],
     keys: &[&String],
     uses: &[BTreeSet<usize>],
     at: usize,
@@ -838,8 +1142,8 @@ fn renamed_on<'f>(
     // counts: keeping the file is safe, lowering it under the wrong one not.
     let mut bases = files_named(keys, uses, at, root).peekable();
     if bases.peek().is_some() {
-        return bases.find_map(|base| match files[keys[base]].outcome {
-            Outcome::Lowered(_) => renamed(files, keys, uses, base, name, depth - 1),
+        return bases.find_map(|base| match alone[base] {
+            Outcome::Lowered(_) => renamed(files, alone, keys, uses, base, name, depth - 1),
             _ => None,
         });
     }
