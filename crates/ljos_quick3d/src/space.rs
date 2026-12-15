@@ -72,11 +72,15 @@ pub fn ancestors(e: &Engine, node: ObjectId) -> Vec<ObjectId> {
 /// What `obj` is in: what holds it once it completed, its owner before
 /// and for what is not a 3D object. Tracked: a move writes `parent`.
 fn parent(e: &Engine, obj: ObjectId) -> Option<ObjectId> {
-    match e.with(obj, |o: &Object3D| o.held) {
-        Ok(Some(Held(at))) => {
-            e.read(obj, Object3D::PARENT.index);
-            at
-        }
+    let held = e.with(obj, |o: &Object3D| o.held);
+    if held.is_ok() {
+        // Read before it completes too: what is asked then (a body that
+        // completed before the node it is in) learns of the node being
+        // held, and of every move after, through `parent`'s writes.
+        e.read(obj, Object3D::PARENT.index);
+    }
+    match held {
+        Ok(Some(Held(at))) => at,
         _ => e.owner(obj),
     }
 }
