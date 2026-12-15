@@ -38,6 +38,9 @@ pub enum Semantic {
     Joint,
     /// Four `F32`: how much of each of the vertex's joints it follows.
     Weight,
+    /// Two `F32`: where the vertex is in the model's baked lightmap, rows
+    /// top first. A bake writes it; Qt names no such attribute.
+    LightmapUv,
 }
 
 /// How an attribute's numbers are stored, little endian.
@@ -569,6 +572,10 @@ impl CustomGeometry {
         }
         if let Some(uv1) = uv1 {
             mesh.uv1 = from.iter().map(|v| up(uv1[*v as usize])).collect();
+        }
+        if self.attribute(Semantic::LightmapUv).is_some() {
+            let lightmap = self.read_vec::<2>(Semantic::LightmapUv)?;
+            mesh.lightmap_uvs = from.iter().map(|v| lightmap[*v as usize]).collect();
         }
         if let Some((joints, weights)) = skin {
             mesh.joints = from.iter().map(|v| joints[*v as usize]).collect();

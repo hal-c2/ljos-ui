@@ -186,6 +186,10 @@ struct Model {
 @group(2) @binding(21) var clearcoat_sampler: sampler;
 @group(2) @binding(22) var clearcoat_roughness_sampler: sampler;
 @group(2) @binding(23) var clearcoat_normal_sampler: sampler;
+// The model's baked light, a slot after the material's maps: map 12.
+@group(2) @binding(24) var lightmap: texture_2d<f32>;
+@group(2) @binding(25) var lightmap_sampler: sampler;
+const LIGHTMAP: u32 = 12u;
 @group(3) @binding(0) var specular_cube: texture_cube<f32>;
 @group(3) @binding(1) var irradiance_cube: texture_cube<f32>;
 @group(3) @binding(2) var cube_sampler: sampler;
@@ -201,6 +205,8 @@ struct VsOut {
     // Linear, not premultiplied: the copy's colour, white for a model
     // drawn once.
     @location(5) color: vec4<f32>,
+    // Where the vertex is in the model's lightmap, rows top first.
+    @location(6) lightmap_uv: vec2<f32>,
 };
 
 // One copy of a model: its entry in the table, as the top three rows of a
@@ -257,6 +263,7 @@ fn shade_vertex(
     out.world = world.xyz;
     out.uv = uv;
     out.uv1 = uv1;
+    out.lightmap_uv = vec2<f32>(0.0);
     out.tangent = vec4<f32>((m * vec4<f32>(tangent.xyz, 0.0)).xyz, tangent.w);
     out.color = copy.color;
     return out;
@@ -329,12 +336,15 @@ fn vs_extra(
     @location(2) uv: vec2<f32>,
     @location(3) tangent: vec4<f32>,
     copy: Instance,
-    @location(8) uv1: vec2<f32>,
+    // The second UV set, then the place in a lightmap (gpu_extra.rs).
+    @location(8) uvs: vec4<f32>,
     @location(9) joints: vec4<u32>,
     @location(10) weights: vec4<f32>,
     @location(12) color: vec4<f32>,
 ) -> VsOut {
-    return extra_vertex(position, normal, uv, tangent, copy, uv1, joints, weights, color);
+    var out = extra_vertex(position, normal, uv, tangent, copy, uvs.xy, joints, weights, color);
+    out.lightmap_uv = uvs.zw;
+    return out;
 }
 
 fn extra_vertex(
@@ -853,6 +863,7 @@ fn lit_pixel(raw: VsOut, front: bool) -> vec4<f32> {
     let coat_t = textureSample(clearcoat_map, clearcoat_sampler, map_uv(9u, in));
     let coat_rough_t = textureSample(clearcoat_roughness_map, clearcoat_roughness_sampler, map_uv(10u, in));
     let coat_normal_t = textureSample(clearcoat_normal_map, clearcoat_normal_sampler, map_uv(11u, in));
+    let lightmap_t = textureSample(lightmap, lightmap_sampler, in.lightmap_uv);
     // Normalized first: a scaled node's normals come here longer or shorter.
     let unit_normal = normalize(in.normal);
     let normal_dx = dpdx(unit_normal);
@@ -1022,6 +1033,11 @@ fn lit_pixel(raw: VsOut, front: bool) -> vec4<f32> {
         }
         // What a light gives all round is less where less of it reaches.
         diffuse *= ao;
+        // The light a bake left on the surface, as the lights' above: its
+        // map is what falls here, which the surface scatters as its own.
+        if has_map(LIGHTMAP) {
+            diffuse += base.rgb * lightmap_t.rgb * select(1.0, scatter, principled);
+        }
         let own_probe = model.probe.y > 0.5;
         if model.probe.y > 1.5 {
             // What is round a reflection probe is in place of the

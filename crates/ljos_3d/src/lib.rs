@@ -24,6 +24,7 @@ pub mod geometry;
 #[cfg(feature = "gltf")]
 pub mod gltf;
 pub mod instancing;
+pub mod lightmap;
 pub mod math;
 pub mod mesh;
 pub mod mesh_file;
@@ -91,10 +92,11 @@ pub use geometry::{
 };
 pub use instancing::{Instance, InstanceTable, Instancing, Skin};
 pub use scene::{
-    AlphaMode, Background, Camera, Cascades, Color, CullMode, DebugView, DefaultMaps,
-    DefaultMaterial, Environment, Fade, Light, LightProbe, Lighting, Material, MaterialOverride,
-    MeshSource, Model, Node, NodeId, NodeKind, Primitive, PrincipledMaps, PrincipledMaterial,
-    Resident, Scene, Shadow, SpecularGlossy, Tonemap, Transform,
+    AlphaMode, Background, BakeMode, BakedLighting, Camera, Cascades, Color, CullMode, DebugView,
+    DefaultMaps, DefaultMaterial, Environment, Fade, Light, LightProbe, Lighting, Lightmapper,
+    Material, MaterialOverride, MeshSource, Model, Node, NodeId, NodeKind, Primitive,
+    PrincipledMaps, PrincipledMaterial, Resident, Scene, Shadow, SpecularGlossy, Tonemap,
+    Transform,
 };
 pub use slot::SceneSlot;
 pub use texture::{

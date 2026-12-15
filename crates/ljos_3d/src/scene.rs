@@ -968,6 +968,82 @@ pub struct Resident {
     pub meshes: Vec<Arc<CustomGeometry>>,
 }
 
+/// `Light.bakeMode`: what of a light a bake takes into lightmaps.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub enum BakeMode {
+    /// Qt's default: the light is drawn as it is and baked into nothing.
+    #[default]
+    Disabled,
+    /// Drawn as it is, and the light it bounces off surfaces is baked.
+    Indirect,
+    /// Baked whole, direct and bounced, with its shadows; a model with a
+    /// lightmap is not lit by it as it is drawn.
+    All,
+}
+
+/// A model's part in baked lighting: `usedInBakedLighting`, its
+/// `bakedLightmap` and its `texelsPerUnit`.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct BakedLighting {
+    /// The `BakedLightmap`'s `key`, where it is enabled and the key is not
+    /// empty: the lightmap a bake makes for the model and a draw reads.
+    pub key: Option<Arc<str>>,
+    /// Lightmap texels across a unit of the model's surface; 0 or below
+    /// takes the `Lightmapper`'s.
+    pub texels_per_unit: f32,
+    /// The light baked for `key`, once read: linear light, laid out by the
+    /// mesh's [`crate::mesh::Mesh::lightmap_uvs`]. Drawn only with a mesh
+    /// that has them.
+    pub lightmap: Option<Texture>,
+}
+
+/// `SceneEnvironment.lightmapper`: how lightmaps are baked.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Lightmapper {
+    /// `opacityThreshold`: a surface less opaque than this lets rays by.
+    pub opacity_threshold: f32,
+    /// `bias`: how far off a surface a ray starts, so that it does not
+    /// meet the surface it leaves.
+    pub bias: f32,
+    /// `adaptiveBiasEnabled`: the bias grows where light grazes a surface.
+    pub adaptive_bias: bool,
+    /// `indirectLightEnabled`.
+    pub indirect: bool,
+    /// `samples`: paths traced from each texel for the bounced light.
+    pub samples: u32,
+    /// `indirectLightWorkgroupSize`: texels a worker takes at a time.
+    pub workgroup_size: u32,
+    /// `bounces`: how many times a path bounces at most.
+    pub bounces: u32,
+    /// `indirectLightFactor`: multiplies the bounced light.
+    pub indirect_factor: f32,
+    /// `source`: the file the lightmaps are written to and read from.
+    pub source: Arc<str>,
+    /// `denoiseSigma`: how strongly the bounced light is smoothed.
+    pub denoise_sigma: f32,
+    /// `texelsPerUnit`: for a model that sets none of its own.
+    pub texels_per_unit: f32,
+}
+
+impl Default for Lightmapper {
+    /// The documentation's defaults.
+    fn default() -> Self {
+        Lightmapper {
+            opacity_threshold: 0.5,
+            bias: 0.005,
+            adaptive_bias: true,
+            indirect: true,
+            samples: 256,
+            workgroup_size: 32,
+            bounces: 3,
+            indirect_factor: 1.0,
+            source: Arc::from("file:lightmaps.bin"),
+            denoise_sigma: 8.0,
+            texels_per_unit: 1.0,
+        }
+    }
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct Node {
     pub kind: NodeKind,
@@ -1003,6 +1079,11 @@ pub struct Node {
     /// What a `ResourceLoader` keeps on the device while this node is in
     /// the scene, drawn or not.
     pub resident: Option<Arc<Resident>>,
+    /// A model's `usedInBakedLighting`: it is in the scene a bake sees, and
+    /// has a lightmap of its own where its `bakedLightmap` names one.
+    pub baked: Option<BakedLighting>,
+    /// A light's `bakeMode`.
+    pub bake_mode: BakeMode,
     parent: Option<NodeId>,
     children: Vec<NodeId>,
 }
@@ -1024,6 +1105,8 @@ impl Node {
             depth_bias: 0.0,
             scope: None,
             resident: None,
+            baked: None,
+            bake_mode: BakeMode::Disabled,
             parent: None,
             children: Vec::new(),
         }
@@ -1191,6 +1274,8 @@ pub struct Environment {
     pub depth_test: bool,
     /// `debugSettings`: what is drawn in place of the shading.
     pub debug: DebugView,
+    /// `lightmapper`: how a bake makes lightmaps, where one is set.
+    pub lightmapper: Option<Lightmapper>,
 }
 
 /// `SceneEnvironment.debugSettings`: what the scene is drawn as in place
@@ -1285,6 +1370,7 @@ impl Default for Environment {
             specular_aa: false,
             depth_test: true,
             debug: DebugView::default(),
+            lightmapper: None,
         }
     }
 }

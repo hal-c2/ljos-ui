@@ -1,0 +1,244 @@
+//! The file a bake writes and a scene reads its lightmaps from.
+//!
+//! Qt documents what its file holds (each model's lightmap, by key, and
+//! the mesh it was laid out on) but not how; this is Ljós's own layout,
+//! little endian throughout:
+//!
+//! ```text
+//! b"LJOSLMAP"  u32 version  u32 entries
+//! per entry:
+//!   u32 key length, the key's UTF-8
+//!   u32 vertices, per vertex 12 f32: position, normal, uv, uv1, lightmap uv
+//!   u8 has uv1, u8 has colours, (colours: per vertex 4 f32)
+//!   u32 indices, the u32 indices
+//!   u32 width, u32 height, per texel 4 f32: linear red, green, blue and
+//!   whether a surface covers it
+//! ```
+
+use std::sync::Arc;
+
+use crate::mesh::Mesh;
+
+const MAGIC: &[u8; 8] = b"LJOSLMAP";
+const VERSION: u32 = 1;
+
+/// The lightmaps of one bake, each with the mesh laid out for it.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Lightmaps {
+    pub entries: Vec<Entry>,
+}
+
+/// One model's lightmap.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Entry {
+    /// The `BakedLightmap.key` it was baked for.
+    pub key: Arc<str>,
+    /// The model's mesh, in its own space, its vertices split where the
+    /// layout cuts it, with [`Mesh::lightmap_uvs`].
+    pub mesh: Mesh,
+    pub width: u32,
+    pub height: u32,
+    /// Rows top first: linear light, and in the fourth channel 1 where a
+    /// surface covers the texel.
+    pub texels: Vec<[f32; 4]>,
+}
+
+impl Lightmaps {
+    pub fn get(&self, key: &str) -> Option<&Entry> {
+        self.entries.iter().find(|e| &*e.key == key)
+    }
+}
+
+#[derive(Debug, thiserror::Error, PartialEq, Eq)]
+pub enum FileError {
+    #[error("not a lightmap file")]
+    NotLightmaps,
+    #[error("lightmap file version {0}, which this build does not read")]
+    Version(u32),
+    #[error("the lightmap file ends early")]
+    Short,
+    #[error("the lightmap file's entry {0} does not add up")]
+    Inconsistent(usize),
+}
+
+/// The bytes of `lightmaps`.
+pub fn write(lightmaps: &Lightmaps) -> Vec<u8> {
+    let mut out = Vec::new();
+    out.extend_from_slice(MAGIC);
+    put_u32(&mut out, VERSION);
+    put_u32(&mut out, lightmaps.entries.len() as u32);
+    for e in &lightmaps.entries {
+        put_u32(&mut out, e.key.len() as u32);
+        out.extend_from_slice(e.key.as_bytes());
+        let m = &e.mesh;
+        put_u32(&mut out, m.positions.len() as u32);
+        for v in 0..m.positions.len() {
+            let floats = [
+                m.positions[v].as_slice(),
+                m.normals.get(v).map_or(&[0.0; 3], |n| n),
+                m.uvs.get(v).map_or(&[0.0; 2], |u| u),
+                m.uv1.get(v).map_or(&[0.0; 2], |u| u),
+                m.lightmap_uvs.get(v).map_or(&[0.0; 2], |u| u),
+            ];
+            for f in floats.concat() {
+                out.extend_from_slice(&f.to_le_bytes());
+            }
+        }
+        out.push(u8::from(!m.uv1.is_empty()));
+        out.push(u8::from(!m.colors.is_empty()));
+        for c in &m.colors {
+            for f in c {
+                out.extend_from_slice(&f.to_le_bytes());
+            }
+        }
+        put_u32(&mut out, m.indices.len() as u32);
+        for i in &m.indices {
+            put_u32(&mut out, *i);
+        }
+        put_u32(&mut out, e.width);
+        put_u32(&mut out, e.height);
+        for t in &e.texels {
+            for f in t {
+                out.extend_from_slice(&f.to_le_bytes());
+            }
+        }
+    }
+    out
+}
+
+/// The lightmaps `bytes` hold.
+pub fn read(bytes: &[u8]) -> Result<Lightmaps, FileError> {
+    let mut r = Reader { bytes, at: 0 };
+    if r.take(8)? != MAGIC {
+        return Err(FileError::NotLightmaps);
+    }
+    let version = r.u32()?;
+    if version != VERSION {
+        return Err(FileError::Version(version));
+    }
+    let count = r.u32()? as usize;
+    let mut entries = Vec::new();
+    for n in 0..count {
+        let len = r.u32()? as usize;
+        let key = std::str::from_utf8(r.take(len)?).map_err(|_| FileError::Inconsistent(n))?;
+        let vertices = r.u32()? as usize;
+        let mut mesh = Mesh::default();
+        let mut uv1 = Vec::new();
+        for _ in 0..vertices {
+            let f = r.floats::<12>()?;
+            mesh.positions.push([f[0], f[1], f[2]]);
+            mesh.normals.push([f[3], f[4], f[5]]);
+            mesh.uvs.push([f[6], f[7]]);
+            uv1.push([f[8], f[9]]);
+            mesh.lightmap_uvs.push([f[10], f[11]]);
+        }
+        let has_uv1 = r.take(1)?[0] != 0;
+        let has_colors = r.take(1)?[0] != 0;
+        if has_uv1 {
+            mesh.uv1 = uv1;
+        }
+        if has_colors {
+            for _ in 0..vertices {
+                mesh.colors.push(r.floats::<4>()?);
+            }
+        }
+        let indices = r.u32()? as usize;
+        for _ in 0..indices {
+            let i = r.u32()?;
+            if i as usize >= vertices {
+                return Err(FileError::Inconsistent(n));
+            }
+            mesh.indices.push(i);
+        }
+        let width = r.u32()?;
+        let height = r.u32()?;
+        let texel_count = width as usize * height as usize;
+        if texel_count * 16 > r.bytes.len() - r.at {
+            return Err(FileError::Short);
+        }
+        let mut texels = Vec::with_capacity(texel_count);
+        for _ in 0..texel_count {
+            texels.push(r.floats::<4>()?);
+        }
+        entries.push(Entry {
+            key: Arc::from(key),
+            mesh,
+            width,
+            height,
+            texels,
+        });
+    }
+    Ok(Lightmaps { entries })
+}
+
+fn put_u32(out: &mut Vec<u8>, v: u32) {
+    out.extend_from_slice(&v.to_le_bytes());
+}
+
+struct Reader<'a> {
+    bytes: &'a [u8],
+    at: usize,
+}
+
+impl<'a> Reader<'a> {
+    fn take(&mut self, n: usize) -> Result<&'a [u8], FileError> {
+        let end = self.at.checked_add(n).ok_or(FileError::Short)?;
+        let out = self.bytes.get(self.at..end).ok_or(FileError::Short)?;
+        self.at = end;
+        Ok(out)
+    }
+
+    fn u32(&mut self) -> Result<u32, FileError> {
+        let b = self.take(4)?;
+        Ok(u32::from_le_bytes([b[0], b[1], b[2], b[3]]))
+    }
+
+    fn floats<const N: usize>(&mut self) -> Result<[f32; N], FileError> {
+        let b = self.take(4 * N)?;
+        Ok(std::array::from_fn(|i| {
+            f32::from_le_bytes([b[4 * i], b[4 * i + 1], b[4 * i + 2], b[4 * i + 3]])
+        }))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn entry(key: &str) -> Entry {
+        Entry {
+            key: Arc::from(key),
+            mesh: Mesh {
+                positions: vec![[0.0, 0.0, 0.0], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0]],
+                normals: vec![[0.0, 0.0, 1.0]; 3],
+                uvs: vec![[0.0, 1.0], [1.0, 1.0], [0.0, 0.0]],
+                lightmap_uvs: vec![[0.1, 0.9], [0.9, 0.9], [0.1, 0.1]],
+                colors: vec![[1.0, 0.5, 0.25, 1.0]; 3],
+                indices: vec![0, 1, 2],
+                ..Mesh::default()
+            },
+            width: 2,
+            height: 1,
+            texels: vec![[0.5, 2.0, 0.0, 1.0], [0.0, 0.0, 0.0, 0.0]],
+        }
+    }
+
+    #[test]
+    fn what_is_written_reads_back_the_same() {
+        let maps = Lightmaps {
+            entries: vec![entry("floor"), entry("wall")],
+        };
+        let back = read(&write(&maps)).unwrap();
+        assert_eq!(back, maps);
+        assert_eq!(back.get("wall").unwrap().width, 2);
+    }
+
+    #[test]
+    fn a_cut_file_or_another_file_is_refused() {
+        let bytes = write(&Lightmaps {
+            entries: vec![entry("floor")],
+        });
+        assert_eq!(read(&bytes[..bytes.len() - 3]), Err(FileError::Short));
+        assert_eq!(read(b"PNG....."), Err(FileError::NotLightmaps));
+    }
+}

@@ -35,6 +35,9 @@ pub struct Mesh {
     /// Linear colours that multiply the material's; empty for a mesh that
     /// has none.
     pub colors: Vec<[f32; 4]>,
+    /// Where each vertex is in the model's lightmap, rows top first; empty
+    /// for a mesh no bake laid out.
+    pub lightmap_uvs: Vec<[f32; 2]>,
     pub topology: Topology,
 }
 

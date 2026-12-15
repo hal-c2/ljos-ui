@@ -31,9 +31,9 @@ use crate::mesh::{Mesh, Topology};
 use crate::post::{self, Buffers, Chain, Pipes};
 use crate::programs::{self, Header, MaterialKey, Programs, Slot};
 use crate::scene::{
-    AlphaMode, Background, BlendMode, Camera, CullMode, Environment, Light, LightProbe, Lighting,
-    Material, MeshSource, Model, Node, NodeId, NodeKind, Primitive, ReflectionProbe, Scene,
-    Tonemap,
+    AlphaMode, Background, BakeMode, BlendMode, Camera, CullMode, Environment, Light, LightProbe,
+    Lighting, Material, MeshSource, Model, Node, NodeId, NodeKind, Primitive, ReflectionProbe,
+    Scene, Tonemap,
 };
 use crate::screen::ScreenTexture;
 use crate::shadow::{self, Layer as ShadowLayer, Plan};
@@ -2916,6 +2916,9 @@ impl Renderer {
         // The lights that light only what is inside a node: the node, the
         // light's bit and its ambient.
         let mut scoped = Vec::new();
+        // The lights a bake took whole, which a lightmapped model has in
+        // its map and is not lit by again.
+        let mut baked_whole = 0u32;
         for (_, node, world) in &walked {
             let NodeKind::Light(light) = &node.kind else {
                 continue;
@@ -2932,6 +2935,9 @@ impl Renderer {
                 }
             }
             frame.lights[count] = light_uniform(light, world);
+            if node.bake_mode == BakeMode::All {
+                baked_whole |= 1 << count;
+            }
             if let Some(shadow) = &node.shadow
                 && shadowing.len() < shadow::MAX_SHADOW_LIGHTS
             {
@@ -3110,6 +3116,11 @@ impl Renderer {
                 if !scoped.is_empty() {
                     scope_uniform(&mut uniform, scene, *id, &scoped);
                 }
+                let lightmap = node.baked.as_ref().and_then(|b| b.lightmap.as_ref());
+                if lightmap.is_some() {
+                    uniform.maps[0] |= 1 << maps::LIGHTMAP;
+                    uniform.flags[0] &= !baked_whole;
+                }
                 let own_probe = match &model.material {
                     Material::Principled(m) if self.probes => {
                         m.maps.surface.light_probe.as_ref().map(|texture| {
@@ -3231,7 +3242,7 @@ impl Renderer {
                     mesh: key,
                     shape,
                     custom,
-                    maps: self.maps.prepare(device, queue, &model.material),
+                    maps: self.maps.prepare(device, queue, &model.material, lightmap),
                     key: PipelineKey {
                         cull: model.material.cull_mode(),
                         depth_write: custom
