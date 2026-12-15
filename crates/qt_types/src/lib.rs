@@ -1250,9 +1250,15 @@ fn read(qt: &'static str, own: &'static str) -> Table {
                 let Some(of) = of else {
                     continue;
                 };
-                if let Some(to) = held_class(&table, index, property.name) {
-                    groups.push((to, of));
+                let Some(to) = held_class(&table, index, property.name) else {
+                    continue;
+                };
+                // The own name came to mean a Qt class: only where Qt holds
+                // that value is its description the held one's.
+                if own.is_none() && !holds_what_is_meant(&table, property.type_name, to) {
+                    continue;
                 }
+                groups.push((to, of));
             }
         }
         for (to, of) in groups {
@@ -1318,6 +1324,29 @@ fn held_class(table: &Table, index: usize, name: &str) -> Option<usize> {
         at = ty.prototype;
     }
     None
+}
+
+/// Whether Qt's class `held` is the value of the Qt class `meant`: that
+/// class, or a value type it stands on (Qt exports `MediaMetaData` as a
+/// namespace over the value `QMediaMetaData` a property holds). An object
+/// held by a base it stands on (`GrabGestureEvent.touchPoints` is a list of
+/// `QObject`) may be any object of that base, so what one of them is
+/// described as is not the base's: `QObject` would give every object a
+/// touch point's `x` and `pressed`.
+fn holds_what_is_meant(table: &Table, meant: &str, held: usize) -> bool {
+    let start = table.classes.get(meant).copied();
+    let mut at = start;
+    // The chains are short; a bound keeps a table that loops from hanging.
+    for _ in 0..64 {
+        let Some(index) = at else {
+            return false;
+        };
+        if index == held {
+            return Some(index) == start || table.types[index].is_value;
+        }
+        at = table.types[index].prototype;
+    }
+    false
 }
 
 /// A type of a passed-over module.
