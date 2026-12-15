@@ -309,6 +309,7 @@ impl Lowering {
                 Some(stem),
                 &*locals,
                 &self.translations.named,
+                None,
             )
         };
         // A script at the rows module's path that the pass did not write,
@@ -555,6 +556,37 @@ impl Lowering {
     /// [`settle`](Self::settle) has it.
     pub fn lowering(&self, key: &str) -> Option<&Outcome> {
         self.lowered.get(key)
+    }
+
+    /// Every reason the file `key` is kept, in the order they stand: the
+    /// one [`lowering`](Self::lowering) gives, a group's included, and each
+    /// the pass finds when it reads the file alone past the first. Empty
+    /// for a file that is not kept.
+    pub fn reasons(&self, key: &str, project: &dyn Project) -> Vec<crate::Kept> {
+        let Some(Outcome::Kept(settled)) = self.lowered.get(key) else {
+            return Vec::new();
+        };
+        let mut every = vec![settled.clone()];
+        if let Some(file) = self.files.get(key)
+            && !file.ljos
+        {
+            let allocator = Allocator::default();
+            let parsed = ljos_syntax::parse(&allocator, &file.text);
+            let stem = key.rsplit_once('/').map_or(key, |(_, stem)| stem);
+            let locals = project.locals(key, self);
+            crate::lower_parsed(
+                &file.text,
+                &parsed,
+                Some(stem),
+                &*locals,
+                &self.translations.named,
+                Some(&mut every),
+            );
+        }
+        // The file's own reason where a group's says the same at the same
+        // place.
+        crate::ordered(&mut every);
+        every
     }
 
     /// The file `key` as it was put.

@@ -529,6 +529,17 @@ impl Locals for Project {
     }
 }
 
+/// A native module of the project is a reason, and the file is read on
+/// past it (#1373).
+#[test]
+fn a_native_module_of_the_project_does_not_hide_the_reasons_after_it() {
+    let source = "import QtQuick\nimport Sensors\nItem {\n    property string page: \"Page\"\n    Loader { source: page + \".qml\" }\n}\n";
+    let reasons = crate::reasons(source, None, &Project);
+    assert_eq!(reasons.len(), 2, "{reasons:?}");
+    assert_eq!(reasons[0].at, source.find("import Sensors").unwrap());
+    assert_eq!(reasons[1].at, source.find("source:").unwrap());
+}
+
 fn lowered_in_project(source: &str) -> String {
     match lower(source, &Project) {
         Outcome::Lowered(lowered) => lowered.text,

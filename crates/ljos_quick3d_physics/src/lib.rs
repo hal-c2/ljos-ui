@@ -5,15 +5,19 @@
 //! engine. Everything here is reactive. A body says what it is by one effect
 //! that reads its shapes, material and the rest ([`bodies::Spec`]), and the
 //! world wakes when one changes; while nothing can move, the world asks for
-//! no frames at all.
+//! no frames at all. Joints are told the same way ([`joints::JointSpec`]).
 
 mod bodies;
+mod joints;
 mod shapes;
 mod world;
 
 pub use bodies::{
     CharacterController, DynamicRigidBody, PhysicsBody, PhysicsMaterial, PhysicsNode,
     StaticRigidBody, TriggerBody,
+};
+pub use joints::{
+    DistanceJoint, FixedJoint, PhysicsJoint, PrismaticJoint, RevoluteJoint, SphericalJoint,
 };
 pub use shapes::{
     BoxShape, CapsuleShape, CollisionShape, ConvexMeshShape, HeightFieldShape, MeshShape,
@@ -28,7 +32,8 @@ pub fn register(engine: &ljos::Engine) {
         PhysicsWorld, PhysicsMaterial, PhysicsNode, PhysicsBody, StaticRigidBody,
         DynamicRigidBody, TriggerBody, CharacterController, CollisionShape, BoxShape,
         SphereShape, CapsuleShape, PlaneShape, MeshShape, ConvexMeshShape,
-        TriangleMeshShape, HeightFieldShape,
+        TriangleMeshShape, HeightFieldShape, PhysicsJoint, FixedJoint, RevoluteJoint,
+        PrismaticJoint, SphericalJoint, DistanceJoint,
     ]);
     // Ljós's name holds the very list Qt's does, so the two cannot drift apart.
     let ljos_names =

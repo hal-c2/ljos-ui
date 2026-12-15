@@ -178,8 +178,47 @@ pub(crate) struct Call {
     pub(crate) texts: Vec<bool>,
     /// Whether each argument is written as the number 0.
     pub(crate) zeros: Vec<bool>,
+    /// Which of `Locale.LongFormat`, `ShortFormat` and `NarrowFormat` each
+    /// argument is written as, if one.
+    pub(crate) locale_formats: Vec<Option<LocaleFormat>>,
     /// The whole call, `Qt.darker(c, 2)`.
     pub(crate) span: Range<usize>,
+}
+
+/// A key of Qt's `Locale.FormatType`, handed to `Qt.formatDate` and the
+/// rest as a format.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum LocaleFormat {
+    Long,
+    Short,
+    Narrow,
+}
+
+/// The key `name` of Qt's `Locale.FormatType`, if it is one.
+pub(crate) fn locale_format(name: &str) -> Option<LocaleFormat> {
+    match name {
+        "LongFormat" => Some(LocaleFormat::Long),
+        "ShortFormat" => Some(LocaleFormat::Short),
+        "NarrowFormat" => Some(LocaleFormat::Narrow),
+        _ => None,
+    }
+}
+
+/// The pattern that writes what `Qt.{member}(d, Locale.{format})` does,
+/// in the C locale whose names Qt's text dates use.
+// Qt 6.11: `Qt.formatDate` and the rest read a `Locale.FormatType` as the
+// `Qt.DateFormat` of the same number, so `LongFormat` (0) is
+// `Qt.TextDate`, `ShortFormat` (1) `Qt.ISODate`, and `NarrowFormat` (2),
+// a format Qt 6 no longer has, writes nothing. Measured with qml6.
+fn locale_format_pattern(member: &str, format: LocaleFormat) -> Option<&'static str> {
+    Some(match (member, format) {
+        ("formatTime", LocaleFormat::Long | LocaleFormat::Short) => "HH:mm:ss",
+        ("formatDate", LocaleFormat::Short) => "yyyy-MM-dd",
+        ("formatDate", LocaleFormat::Long) => "ddd MMM d yyyy",
+        ("formatDateTime", LocaleFormat::Short) => "yyyy-MM-dd'T'HH:mm:ss",
+        ("formatDateTime", LocaleFormat::Long) => "ddd MMM d HH:mm:ss yyyy",
+        _ => return None,
+    })
 }
 
 /// One `Qt.member` of the file.
@@ -360,6 +399,17 @@ impl Members {
                             && call.texts[1] =>
                 {
                     named(format!("{LOCALE}.current.{member}"), LOCALE)
+                }
+                Some(call)
+                    if call.arguments.len() == 2
+                        && call.arguments[0].is_some()
+                        && let Some(Some(format)) = call.locale_formats.get(1)
+                        && let Some(pattern) = locale_format_pattern(member, *format)
+                        && let Some(argument) = call.arguments[1].clone() =>
+                {
+                    let mut lowered = named(format!("{LOCALE}.named(\"C\").{member}"), LOCALE);
+                    lowered.changes.push((argument, format!("\"{pattern}\"")));
+                    lowered
                 }
                 _ => {
                     return Err(Cause::QtFormatNotText {
@@ -568,15 +618,15 @@ impl Members {
     }
 
     /// The changes that lower every member of `Qt` of the file, or why the
-    /// file is kept: the first member, in the file's order, that has no
-    /// home or whose name is not free. `beside` says what beside the file
+    /// file is kept: each member, in the file's order, that has no home or
+    /// whose name is not free, the first of them first. `beside` says what beside the file
     /// may take a name ([`Scope::may_be_beside`](crate::scope::Scope::may_be_beside)).
     pub(crate) fn settle(
         mut self,
         source: &str,
         natives: Option<&dyn Natives>,
         beside: impl Fn(&str) -> Option<Hider>,
-    ) -> Result<Settled, Kept> {
+    ) -> Result<Settled, Vec<Kept>> {
         self.uses.sort_by_key(|u| u.at);
         let changed: Vec<Range<usize>> = self
             .uses
@@ -592,6 +642,7 @@ impl Members {
         let mut changes = Vec::new();
         let mut core = false;
         let mut qualified = false;
+        let mut kept = Vec::new();
         // A name of `Ljos.Core` the file hides is the module's through the
         // name the file imports it under, where nothing takes that name.
         let qualifier_free = hider(QUALIFIER).is_none();
@@ -627,14 +678,20 @@ impl Members {
                     })
                 }),
             };
+            // Every use that keeps the file is noted, so asked for every
+            // reason, the pass says each one and not only the first.
             if let Some(cause) = cause {
-                return Err(Kept { cause, at: u.at });
+                kept.push(Kept { cause, at: u.at });
+                continue;
             }
             if let Ok(lowered) = &u.lowered {
                 changes.extend(lowered.changes.iter().cloned());
                 core |=
                     !u.points && lowered.name.is_some() && ljos_enums::home(&u.member).is_none();
             }
+        }
+        if !kept.is_empty() {
+            return Err(kept);
         }
         Ok(Settled {
             changes,
@@ -659,12 +716,8 @@ pub(crate) struct Settled {
 /// is the file's own.
 pub(crate) const QUALIFIER: &str = "LjosCore";
 
-/// Where `name` is a whole word of `source`, as byte offsets.
+/// Where `name` is a whole word of the code of `source`, as byte offsets:
+/// a word of a string or a comment names nothing (#1304).
 fn words<'a>(source: &'a str, name: &'a str) -> impl Iterator<Item = usize> + 'a {
-    let is_word = |c: char| c.is_alphanumeric() || c == '_' || c == '$';
-    source.match_indices(name).filter_map(move |(at, _)| {
-        let before = source[..at].chars().next_back();
-        let after = source[at + name.len()..].chars().next();
-        (!before.is_some_and(is_word) && !after.is_some_and(is_word)).then_some(at)
-    })
+    crate::words::code_words(source, name)
 }

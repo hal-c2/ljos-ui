@@ -207,3 +207,366 @@ fn a_character_stands_on_the_floor_and_stops_at_a_wall() {
     assert!(last.touches_down);
     assert!(last.touches_side);
 }
+
+fn ball(w: &mut World, position: Vec3) -> BodyId {
+    let b = w.add_body(
+        Kind::Dynamic,
+        Pose {
+            position,
+            ..Pose::default()
+        },
+    );
+    w.set_parts(b, vec![part(Shape::Sphere { radius: 10.0 })]);
+    b
+}
+
+fn run(w: &mut World, seconds: f32) {
+    for _ in 0..(seconds * 60.0) as usize {
+        w.step(1.0 / 60.0);
+    }
+}
+
+fn reach(w: &World, b: BodyId, from: Vec3) -> f32 {
+    let p = w.pose(b).unwrap().position;
+    let d = [p[0] - from[0], p[1] - from[1], p[2] - from[2]];
+    (d[0] * d[0] + d[1] * d[1] + d[2] * d[2]).sqrt()
+}
+
+#[test]
+fn a_fixed_joint_to_the_world_holds_a_body_up() {
+    let mut w = world(100.0);
+    let b = ball(&mut w, [0.0, 200.0, 0.0]);
+    let j = w.add_joint(None, Some(b), at(200.0), Pose::default(), Joint::Fixed);
+    assert!(j.is_some());
+    run(&mut w, 1.0);
+    let y = w.pose(b).unwrap().position[1];
+    assert!((y - 200.0).abs() < 1.0, "held at {y}");
+}
+
+#[test]
+fn a_removed_joint_lets_go() {
+    let mut w = world(100.0);
+    let b = ball(&mut w, [0.0, 200.0, 0.0]);
+    let j = w
+        .add_joint(None, Some(b), at(200.0), Pose::default(), Joint::Fixed)
+        .unwrap();
+    run(&mut w, 0.5);
+    w.remove_joint(j);
+    run(&mut w, 0.5);
+    let y = w.pose(b).unwrap().position[1];
+    assert!(y < 150.0, "still at {y}");
+}
+
+#[test]
+fn a_body_asleep_on_a_joint_wakes_when_the_joint_changes() {
+    let mut w = world(100.0);
+    let b = ball(&mut w, [0.0, 200.0, 0.0]);
+    let j = w
+        .add_joint(None, Some(b), at(200.0), Pose::default(), Joint::Fixed)
+        .unwrap();
+    run(&mut w, 5.0);
+    assert!(w.is_sleeping(b), "never slept");
+    assert!(!w.has_motion());
+    // Without motion the host steps no more, so the wake cannot wait for a
+    // step.
+    let rope = Joint::Distance {
+        min: 0.0,
+        max: 50.0,
+    };
+    w.add_joint(None, Some(b), at(200.0), Pose::default(), rope);
+    assert!(w.has_motion(), "the new joint did not wake it");
+    run(&mut w, 5.0);
+    assert!(w.is_sleeping(b), "never slept again");
+    w.remove_joint(j);
+    assert!(w.has_motion(), "the removal did not wake it");
+}
+
+#[test]
+fn a_body_asleep_on_a_joint_wakes_when_its_anchor_moves_or_goes() {
+    for goes in [false, true] {
+        let mut w = world(100.0);
+        // A static body with no shapes: nothing touches it but the joint.
+        let anchor = w.add_body(Kind::Static, at(200.0));
+        let b = ball(&mut w, [0.0, 200.0, 0.0]);
+        w.add_joint(
+            Some(anchor),
+            Some(b),
+            Pose::default(),
+            Pose::default(),
+            Joint::Fixed,
+        )
+        .unwrap();
+        run(&mut w, 5.0);
+        assert!(w.is_sleeping(b), "never slept");
+        assert!(!w.has_motion());
+        if goes {
+            w.remove_body(anchor);
+        } else {
+            w.place(anchor, at(100.0));
+        }
+        assert!(w.has_motion(), "goes {goes}: it did not wake");
+        run(&mut w, 1.0);
+        let y = w.pose(b).unwrap().position[1];
+        assert!(y < 150.0, "goes {goes}: held at {y}");
+    }
+}
+
+#[test]
+fn a_body_asleep_on_one_taken_away_wakes() {
+    let mut w = world(100.0);
+    let ground = floor(&mut w, 0.0);
+    let b = ball(&mut w, [0.0, 10.0, 0.0]);
+    run(&mut w, 5.0);
+    assert!(w.is_sleeping(b), "never slept");
+    w.remove_body(ground);
+    assert!(w.has_motion(), "it did not wake");
+}
+
+#[test]
+fn a_joint_needs_a_body_of_the_world() {
+    let mut w = world(100.0);
+    let b = ball(&mut w, [0.0; 3]);
+    let fixed =
+        |w: &mut World, a, b| w.add_joint(a, b, Pose::default(), Pose::default(), Joint::Fixed);
+    assert_eq!(fixed(&mut w, None, None), None);
+    assert_eq!(fixed(&mut w, Some(b), Some(b)), None);
+    let gone = ball(&mut w, [0.0; 3]);
+    w.remove_body(gone);
+    assert_eq!(fixed(&mut w, Some(b), Some(gone)), None);
+}
+
+#[test]
+fn a_distance_joint_stops_a_fall_at_its_max() {
+    let mut w = world(100.0);
+    let b = ball(&mut w, [0.0, 200.0, 0.0]);
+    w.add_joint(
+        None,
+        Some(b),
+        at(200.0),
+        Pose::default(),
+        Joint::Distance {
+            min: 0.0,
+            max: 50.0,
+        },
+    );
+    run(&mut w, 1.0);
+    let y = w.pose(b).unwrap().position[1];
+    assert!((y - 150.0).abs() < 3.0, "stopped at {y}");
+}
+
+#[test]
+fn a_distance_joint_without_bounds_holds_nothing() {
+    let mut w = world(100.0);
+    let b = ball(&mut w, [0.0, 200.0, 0.0]);
+    w.add_joint(
+        None,
+        Some(b),
+        at(200.0),
+        Pose::default(),
+        Joint::Distance { min: 0.0, max: 0.0 },
+    );
+    run(&mut w, 0.5);
+    let y = w.pose(b).unwrap().position[1];
+    assert!(y < 120.0, "held at {y}");
+}
+
+#[test]
+fn a_prismatic_joint_slides_along_its_x_axis_to_a_limit() {
+    // A quarter turn about z points the frames' x axis up.
+    let s = std::f32::consts::FRAC_1_SQRT_2;
+    let up = |position| Pose {
+        position,
+        rotation: [s, 0.0, 0.0, s],
+    };
+    // Limits given the wrong way round are the same limits.
+    for limits in [[-50.0, 50.0], [50.0, -50.0]] {
+        let mut w = world(100.0);
+        let b = ball(&mut w, [0.0, 200.0, 0.0]);
+        w.add_joint(
+            None,
+            Some(b),
+            up([0.0, 200.0, 0.0]),
+            up([0.0; 3]),
+            Joint::Prismatic { limits },
+        );
+        w.command(b, Command::LinearVelocity([80.0, 0.0, 80.0]));
+        run(&mut w, 1.0);
+        let p = w.pose(b).unwrap().position;
+        assert!((p[1] - 150.0).abs() < 3.0, "{limits:?}: slid to {p:?}");
+        assert!(
+            p[0].abs() < 1.0 && p[2].abs() < 1.0,
+            "{limits:?}: left its axis: {p:?}"
+        );
+    }
+}
+
+#[test]
+fn a_revolute_joint_turns_about_its_x_axis_only() {
+    let mut w = world(100.0);
+    let b = ball(&mut w, [0.0, 200.0, 100.0]);
+    w.add_joint(
+        None,
+        Some(b),
+        at(200.0),
+        Pose {
+            position: [0.0, 0.0, -100.0],
+            ..Pose::default()
+        },
+        Joint::Revolute { limit: None },
+    );
+    w.command(b, Command::LinearVelocity([80.0, 0.0, 0.0]));
+    run(&mut w, 0.5);
+    let p = w.pose(b).unwrap().position;
+    assert!(p[1] < 190.0, "did not swing: {p:?}");
+    assert!(p[0].abs() < 1.0, "turned about another axis: {p:?}");
+    let r = reach(&w, b, [0.0, 200.0, 0.0]);
+    assert!((r - 100.0).abs() < 2.0, "reach {r}");
+}
+
+#[test]
+fn a_revolute_joint_stops_at_its_limit() {
+    // Limits given the wrong way round are the same limits.
+    for limit in [[-0.1, 0.1], [0.1, -0.1]] {
+        let mut w = world(100.0);
+        let b = ball(&mut w, [0.0, 200.0, 100.0]);
+        w.add_joint(
+            None,
+            Some(b),
+            at(200.0),
+            Pose {
+                position: [0.0, 0.0, -100.0],
+                ..Pose::default()
+            },
+            Joint::Revolute { limit: Some(limit) },
+        );
+        run(&mut w, 1.0);
+        // Turned 0.1 rad at most: it sinks by 100·sin 0.1 at most.
+        let y = w.pose(b).unwrap().position[1];
+        assert!(y > 188.0, "{limit:?}: swung down to {y}");
+    }
+}
+
+/// Where a ball hung 100 out along the frames' x axis, from (0, 200, 0),
+/// within `cone`, is after a second, pushed along z by `push`: falling turns
+/// it about z, the push about y. One axis moves at a time, because the cone
+/// bounds each angle on its own and a turn about both measures neither as
+/// the ball's elevation or heading.
+fn coned(cone: [f32; 2], gravity: bool, push: f32) -> Vec3 {
+    let mut w = world(100.0);
+    if !gravity {
+        w.set_gravity([0.0; 3]);
+    }
+    let b = ball(&mut w, [100.0, 200.0, 0.0]);
+    w.add_joint(
+        None,
+        Some(b),
+        at(200.0),
+        Pose {
+            position: [-100.0, 0.0, 0.0],
+            ..Pose::default()
+        },
+        Joint::Spherical { cone: Some(cone) },
+    );
+    w.command(b, Command::LinearVelocity([0.0, 0.0, push]));
+    run(&mut w, 1.0);
+    let r = reach(&w, b, [0.0, 200.0, 0.0]);
+    assert!((r - 100.0).abs() < 2.0, "{cone:?}: reach {r}");
+    w.pose(b).unwrap().position
+}
+
+#[test]
+fn a_spherical_joint_s_cone_holds_each_axis_to_its_own_angle() {
+    // About z, falling: 100·sin 0.1 is as far as it sinks, and the wide
+    // cone of the other axis is no help to it.
+    for cone in [[1.0, 0.1], [-1.0, -0.1]] {
+        let p = coned(cone, true, 0.0);
+        assert!(p[1] > 188.0, "{cone:?}: sank to {p:?}");
+    }
+    let p = coned([0.1, 1.0], true, 0.0);
+    assert!(p[1] < 180.0, "a wide cone about z held it up: {p:?}");
+    // About y, pushed along z: 100·sin 0.1 is as far as it swings.
+    let p = coned([0.1, 1.0], false, 80.0);
+    assert!(p[2].abs() < 12.0, "swung along z to {p:?}");
+    let p = coned([1.0, 0.1], false, 80.0);
+    assert!(p[2].abs() > 15.0, "a wide cone about y held it: {p:?}");
+}
+
+#[test]
+fn a_spherical_joint_turns_every_way_and_keeps_its_reach() {
+    let mut w = world(100.0);
+    let b = ball(&mut w, [0.0, 200.0, 100.0]);
+    w.add_joint(
+        None,
+        Some(b),
+        at(200.0),
+        Pose {
+            position: [0.0, 0.0, -100.0],
+            ..Pose::default()
+        },
+        Joint::Spherical { cone: None },
+    );
+    w.command(b, Command::LinearVelocity([80.0, 0.0, 0.0]));
+    run(&mut w, 0.5);
+    let p = w.pose(b).unwrap().position;
+    assert!(p[1] < 190.0 && p[0] > 5.0, "did not swing both ways: {p:?}");
+    let r = reach(&w, b, [0.0, 200.0, 0.0]);
+    assert!((r - 100.0).abs() < 2.0, "reach {r}");
+}
+
+#[test]
+fn a_fixed_joint_carries_one_body_with_the_other() {
+    let mut w = world(100.0);
+    w.set_gravity([0.0; 3]);
+    let front = ball(&mut w, [0.0; 3]);
+    let back = ball(&mut w, [-150.0, 0.0, 0.0]);
+    w.add_joint(
+        Some(front),
+        Some(back),
+        Pose {
+            position: [-150.0, 0.0, 0.0],
+            ..Pose::default()
+        },
+        Pose::default(),
+        Joint::Fixed,
+    );
+    w.command(front, Command::Impulse([100.0, 0.0, 0.0]));
+    run(&mut w, 1.0);
+    let (f, b) = (
+        w.pose(front).unwrap().position,
+        w.pose(back).unwrap().position,
+    );
+    assert!(f[0] > 20.0, "front at {f:?}");
+    assert!((f[0] - b[0] - 150.0).abs() < 1.0, "front {f:?}, back {b:?}");
+}
+
+#[test]
+fn removing_a_body_takes_its_joints_and_the_world_still_steps() {
+    let mut w = world(100.0);
+    let a = ball(&mut w, [0.0; 3]);
+    let b = ball(&mut w, [50.0, 0.0, 0.0]);
+    let j = w
+        .add_joint(
+            Some(a),
+            Some(b),
+            Pose::default(),
+            Pose::default(),
+            Joint::Fixed,
+        )
+        .unwrap();
+    w.remove_body(a);
+    w.remove_joint(j);
+    run(&mut w, 0.1);
+    assert!(w.pose(b).is_some());
+}
+
+#[test]
+fn the_ground_a_joint_holds_on_to_never_keeps_a_world_moving() {
+    let mut w = world(100.0);
+    let b = ball(&mut w, [0.0, 200.0, 0.0]);
+    let j = w
+        .add_joint(None, Some(b), at(200.0), Pose::default(), Joint::Fixed)
+        .unwrap();
+    w.remove_joint(j);
+    w.remove_body(b);
+    assert!(!w.has_motion());
+}

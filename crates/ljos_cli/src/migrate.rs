@@ -10,7 +10,8 @@
 //!
 //! | To | What |
 //! |---|---|
-//! | stdout | `renamed <module> to <name>.lts, and the imports that name it in <files>; files outside <directory> were not looked in` (or `would rename`) first, for each `.ts` module that uses Ljós's `match` or `is` (`ts-lts-syntax`), or `kept <module>: it would be renamed to <name>.lts, but <name>.lts is in the way`; then, for a project with an `.lts` module, `wrote tsconfig.json`, `extended tsconfig.json with ./.ljos/tsconfig.base.json` or `added "." and ".ljos/types" to the rootDirs of tsconfig.json` (or `would write`, `would extend`, `would add`) where its `tsconfig.json` does not let stock TypeScript read them (`tsconfig-lts`); then, with `--catalogue`, `wrote <xx.po>` (or `would write`); then `lowered <file> (N edits)` (or `would lower`) for each file the pass lowers, then `wrote <module>` (or `would write`) for each module beside it the lowered file imports, and `scripts of <file> stay JavaScript: typed, ljos check finds N` where its scripts break the checker's rules, then `renamed <file> to <Name>.ljos, and what names it in <files>; files outside <directory> were not looked in` (or `would rename`, or `kept <file>: it would be renamed to <Name>.ljos, but <Name>.ljos is in the way`) for it and for each `.qml` file already in Ljós's API (docs/DIALECT.md §4.23), after `lowered <file> (N edits)` where its import of a Qt module whose types a Ljós module has under their names was taken out, or `kept <file>:<line>:<column>: it imports `<module>` beside Ljós's API, …` where it imports one Ljós's API names otherwise, or `kept <file>:<line>:<column>: it names `<Q>.<Name>`, …` where it names a type under a Qt import's name that Ljós's API has not, or has otherwise, `kept <file>:<line>:<column>: <why>` for each it cannot lower whole, then `N files, M lowered, K kept` |
+//! | stdout | `renamed <module> to <name>.lts, and the imports that name it in <files>; files outside <directory> were not looked in` (or `would rename`) first, for each `.ts` module that uses Ljós's `match` or `is` (`ts-lts-syntax`), or `kept <module>: it would be renamed to <name>.lts, but <name>.lts is in the way`; then, for a project with an `.lts` module, `wrote tsconfig.json`, `extended tsconfig.json with ./.ljos/tsconfig.base.json` or `added "." and ".ljos/types" to the rootDirs of tsconfig.json` (or `would write`, `would extend`, `would add`) where its `tsconfig.json` does not let stock TypeScript read them (`tsconfig-lts`); then, with `--catalogue`, `wrote <xx.po>` (or `would write`); then `lowered <file> (N edits)` (or `would lower`) for each file the pass lowers, then `wrote <module>` (or `would write`) for each module beside it the lowered file imports, and `scripts of <file> stay JavaScript: typed, ljos check finds N` where its scripts break the checker's rules, then `renamed <file> to <Name>.ljos, and what names it in <files>; files outside <directory> were not looked in` (or `would rename`, or `kept <file>: it would be renamed to <Name>.ljos, but <Name>.ljos is in the way`) for it and for each `.qml` file already in Ljós's API (docs/DIALECT.md §4.23), after `lowered <file> (N edits)` where its import of a Qt module whose types a Ljós module has under their names was taken out, or `kept <file>:<line>:<column>: it imports `<module>` beside Ljós's API, …` where it imports one Ljós's API names otherwise, or `kept <file>:<line>:<column>: it names `<Q>.<Name>`, …` where it names a type under a Qt import's name that Ljós's API has not, or has otherwise, `kept <file>:<line>:<column>: <why>` for each it cannot lower whole (with `--all-reasons` followed by `  and <file>:<line>:<column>: <why>` for each other reason; a file that imports `QtTest` is kept as a test, which stays `.qml`), and after each rename `<file> is named in <files>, which are not rewritten: name <Name>.ljos there` where files below the directory that the rename does not rewrite name it, then `N files, M lowered, K kept` |
+//! | `--json <FILE>` | `{files, lowered, kept, report}`: for each file `{file, status: "lowered", edits}` (with `--write`, once it is written), `{file, status: "failed", error}` where it could not be read, a module it imports would overwrite another file, or a write it needed failed, or `{file, status: "kept", reasons: [{line, column, reason, cascade}]}`, `cascade` the file that keeps this one, or null |
 //! | stderr | `<file>: <error>` for a file that could not be read or written, or a catalogue that could not be read (nothing is done then), or a module that would overwrite another file, or a description of the program's types that could not be read (one found beside the files is named with its directory) |
 //!
 //! A file's constant `ListModel`s are written as typed lists, with their
@@ -96,6 +97,15 @@ pub struct Migrate {
     /// directory, the first looked in first.
     #[arg(short = 'I', long = "import-path", value_name = "DIR")]
     import_path: Vec<PathBuf>,
+    /// Every reason a kept file is kept, where without it only the first
+    /// is said: each after it as `  and <file>:<line>:<column>: <why>`.
+    #[arg(long)]
+    all_reasons: bool,
+    /// Also write a JSON report to FILE: each file lowered or kept, and of
+    /// a kept one every reason, with its line, column and why, and apart
+    /// from it the file kept that keeps this one (`cascade`).
+    #[arg(long, value_name = "FILE")]
+    json: Option<PathBuf>,
 }
 
 impl Migrate {
@@ -303,11 +313,15 @@ impl Migrate {
         // together, as a lowered run lowers them (`qml_compat::Lowering`).
         let mut lowering = qml_compat::Lowering::new();
         let mut shown = BTreeMap::new();
+        // Every file asked for has its entry, one that could not be read
+        // too: the report's count of files is of them all.
+        let mut report = Vec::new();
         for (file, at) in &files {
             let text = match std::fs::read_to_string(file) {
                 Ok(text) => text,
                 Err(e) => {
                     eprintln!("{}: {e}", file.display());
+                    report.push(failed_json(file, &e));
                     failed = true;
                     continue;
                 }
@@ -395,6 +409,7 @@ impl Migrate {
                 outln!("wrote {}", path.display());
             }
         }
+        let mentions = Mentions::default();
         for (key, file) in shown {
             let (Some(outcome), Some(text)) = (lowering.lowering(&key), lowering.written(&key))
             else {
@@ -405,30 +420,35 @@ impl Migrate {
             // written in it already.
             let rename = |failed: &mut bool| {
                 let at = around.root_of(&key).unwrap_or_default();
-                if rename_ljos(&roots[at], here.as_deref(), file, self.write).is_none() {
+                if rename_ljos(&roots[at], here.as_deref(), file, self.write, &mentions).is_none() {
                     *failed = true;
                 }
             };
             // A file the rename would put in Ljós's API whose `.ljos` name
             // another file has is neither lowered nor renamed: written, it
             // would be Ljós's API in a `.qml` file, which does not run.
-            let in_the_way = |kept: &mut usize, failed: &mut bool| match ljos_in_the_way(file) {
-                Some(to) => {
-                    *kept += 1;
-                    *failed = true;
-                    outln!(
-                        "kept {}: it would be renamed to {to}, but {to} is in the way",
-                        file.display()
-                    );
-                    true
+            let in_the_way = |kept: &mut usize,
+                              failed: &mut bool,
+                              report: &mut Vec<serde_json::Value>| {
+                match ljos_in_the_way(file) {
+                    Some(to) => {
+                        *kept += 1;
+                        *failed = true;
+                        let why = format!("it would be renamed to {to}, but {to} is in the way");
+                        outln!("kept {}: {why}", file.display());
+                        // Said of no place in the file, as the line says it.
+                        report.push(kept_json(file, text, 0, &why));
+                        true
+                    }
+                    None => false,
                 }
-                None => false,
             };
             match outcome {
                 Outcome::Kept(why) if matches!(why.cause, qml_compat::Cause::InTheWay { .. }) => {
                     kept += 1;
                     failed = true;
                     outln!("kept {}: {}", file.display(), why.cause);
+                    report.push(kept_json(file, text, why.at, &why.cause.to_string()));
                 }
                 Outcome::Unchanged | Outcome::Kept(_) => {
                     use ljos_compiler::rename::{QtImports, ljos_syntax, qt_imports};
@@ -460,8 +480,7 @@ impl Migrate {
                     match (imports, why) {
                         (_, Some(why)) if !in_ljos_api => {
                             kept += 1;
-                            let (line, column) = line_column(text, why.at);
-                            outln!("kept {}:{line}:{column}: {}", file.display(), why);
+                            self.kept_for(file, text, why, &lowering, &around, &key, &mut report);
                         }
                         (_, None) if !in_ljos_api => {}
                         // Under a name where nothing in Ljós's API says
@@ -470,17 +489,17 @@ impl Migrate {
                             if matches!(why.cause, qml_compat::Cause::Aliased(_)) =>
                         {
                             kept += 1;
-                            let (line, column) = line_column(text, why.at);
-                            outln!("kept {}:{line}:{column}: {}", file.display(), why);
+                            self.kept_for(file, text, why, &lowering, &around, &key, &mut report);
                         }
                         (QtImports::None, _) => {
-                            if !in_the_way(&mut kept, &mut failed) {
+                            if !in_the_way(&mut kept, &mut failed, &mut report) {
                                 rename(&mut failed);
                             }
                         }
                         (QtImports::Kept { uri, ljos, at }, _) => {
                             kept += 1;
-                            beside_ljos_api(file, text, &uri, ljos, at);
+                            let why = beside_ljos_api(file, text, &uri, ljos, at);
+                            report.push(kept_json(file, text, at, &why));
                         }
                         (
                             QtImports::Lacks {
@@ -496,32 +515,38 @@ impl Migrate {
                             let (line, column) = line_column(text, at);
                             let why = lacks(&uri, ljos, &name, &also);
                             outln!("kept {}:{line}:{column}: {why}", file.display());
+                            report.push(kept_json(file, text, at, &why));
                         }
                         (QtImports::Aliased { why, at } | QtImports::FoundFirst { why, at }, _) => {
                             kept += 1;
                             let (line, column) = line_column(text, at);
                             outln!("kept {}:{line}:{column}: {why}", file.display());
+                            report.push(kept_json(file, text, at, &why));
                         }
                         (QtImports::Lowered { text: done, edits }, _) => {
-                            if in_the_way(&mut kept, &mut failed) {
+                            if in_the_way(&mut kept, &mut failed, &mut report) {
                                 continue;
                             }
-                            lowered += 1;
                             if !self.write {
                                 outln!("would lower {} ({edits} edits)", file.display());
                             } else if let Err(e) = replace(file, &done) {
                                 eprintln!("{}: {e}", file.display());
+                                report.push(failed_json(file, &e));
                                 failed = true;
                                 continue;
                             } else {
                                 outln!("lowered {} ({edits} edits)", file.display());
                             }
+                            // Counted once it is written: a file the write
+                            // failed on is not lowered, whatever the pass made.
+                            lowered += 1;
+                            report.push(lowered_json(file, edits));
                             rename(&mut failed);
                         }
                     }
                 }
                 Outcome::Lowered(done) => {
-                    if in_the_way(&mut kept, &mut failed) {
+                    if in_the_way(&mut kept, &mut failed, &mut report) {
                         continue;
                     }
                     let dir = file.parent().unwrap_or(Path::new("."));
@@ -540,11 +565,13 @@ impl Migrate {
                                 Err(e) => e.kind() != std::io::ErrorKind::NotFound,
                             })
                     {
-                        eprintln!(
+                        let error = format!(
                             "{}: is there already, and is not the module {} would import; neither is written",
                             path.display(),
                             file.display()
                         );
+                        eprintln!("{error}");
+                        report.push(failed_json(file, &error));
                         failed = true;
                         continue;
                     }
@@ -554,7 +581,6 @@ impl Migrate {
                         .into_iter()
                         .filter(|(path, _)| !path.exists())
                         .collect();
-                    lowered += 1;
                     let edits = done.changes.len();
                     // A file nothing compiled typed is not known to keep
                     // the checker's rules: it stays JavaScript.
@@ -573,22 +599,28 @@ impl Migrate {
                         // leaves the file as it was, never a file that
                         // imports a module that is not there.
                         let mut wrote = Vec::new();
+                        let mut refused = None;
                         for (path, text) in &modules {
                             if let Err(e) = std::fs::write(path, text) {
                                 eprintln!("{}: {e}", path.display());
-                                failed = true;
+                                refused = Some(e);
                                 break;
                             }
                             wrote.push(path);
                         }
-                        if wrote.len() < modules.len() {
+                        if let Some(e) = refused {
+                            report.push(failed_json(file, &e));
+                            failed = true;
                             continue;
                         }
                         if let Err(e) = std::fs::write(file, &migrated) {
                             eprintln!("{}: {e}", file.display());
+                            report.push(failed_json(file, &e));
                             failed = true;
                             continue;
                         }
+                        lowered += 1;
+                        report.push(lowered_json(file, edits));
                         outln!("lowered {} ({edits} edits)", file.display());
                         for path in wrote {
                             outln!("wrote {}", path.display());
@@ -596,6 +628,8 @@ impl Migrate {
                         javascript();
                         rename(&mut failed);
                     } else {
+                        lowered += 1;
+                        report.push(lowered_json(file, edits));
                         outln!("would lower {} ({edits} edits)", file.display());
                         for (path, _) in &modules {
                             outln!("would write {}", path.display());
@@ -607,8 +641,105 @@ impl Migrate {
             }
         }
         outln!("{} files, {lowered} lowered, {kept} kept", files.len());
+        if let Some(path) = &self.json {
+            let json = serde_json::json!({
+                "files": files.len(),
+                "lowered": lowered,
+                "kept": kept,
+                "report": report,
+            });
+            let written = serde_json::to_string_pretty(&json)
+                .map_err(std::io::Error::other)
+                .and_then(|text| std::fs::write(path, text + "\n"));
+            if let Err(e) = written {
+                eprintln!("{}: {e}", path.display());
+                failed = true;
+            }
+        }
         if failed { 2 } else { 0 }
     }
+
+    /// Says why the pass keeps `file`: its first reason, and with
+    /// `--all-reasons` every other one after it; and notes them all for
+    /// the JSON report.
+    #[allow(clippy::too_many_arguments)]
+    fn kept_for(
+        &self,
+        file: &Path,
+        text: &str,
+        why: &qml_compat::Kept,
+        lowering: &qml_compat::Lowering,
+        project: &dyn qml_compat::Project,
+        key: &str,
+        report: &mut Vec<serde_json::Value>,
+    ) {
+        let (line, column) = line_column(text, why.at);
+        outln!("kept {}:{line}:{column}: {}", file.display(), why);
+        if !self.all_reasons && self.json.is_none() {
+            return;
+        }
+        let mut every = lowering.reasons(key, project);
+        if every.is_empty() {
+            every.push(why.clone());
+        }
+        if self.all_reasons {
+            for other in every.iter().filter(|other| *other != why) {
+                let (line, column) = line_column(text, other.at);
+                outln!("  and {}:{line}:{column}: {other}", file.display());
+            }
+        }
+        let reasons: Vec<serde_json::Value> = every
+            .iter()
+            .map(|kept| {
+                let (line, column) = line_column(text, kept.at);
+                match &kept.cause {
+                    qml_compat::Cause::Group { with, cause } => serde_json::json!({
+                        "line": line,
+                        "column": column,
+                        "reason": cause.to_string(),
+                        "cascade": with,
+                    }),
+                    cause => serde_json::json!({
+                        "line": line,
+                        "column": column,
+                        "reason": cause.to_string(),
+                        "cascade": null,
+                    }),
+                }
+            })
+            .collect();
+        report.push(serde_json::json!({
+            "file": file.display().to_string(),
+            "status": "kept",
+            "reasons": reasons,
+        }));
+    }
+}
+
+/// A file kept for one reason, `why` at `at`, as the JSON report has it.
+fn lowered_json(file: &Path, edits: usize) -> serde_json::Value {
+    serde_json::json!({
+        "file": file.display().to_string(),
+        "status": "lowered",
+        "edits": edits,
+    })
+}
+
+fn failed_json(file: &Path, error: &dyn std::fmt::Display) -> serde_json::Value {
+    serde_json::json!({
+        "file": file.display().to_string(),
+        "status": "failed",
+        "error": error.to_string(),
+    })
+}
+
+fn kept_json(file: &Path, text: &str, at: usize, why: &str) -> serde_json::Value {
+    let (line, column) = line_column(text, at);
+    serde_json::json!({
+        "file": file.display().to_string(),
+        "status": "kept",
+        "reasons": [{"line": line, "column": column, "reason": why, "cascade": null}],
+    })
 }
 
 /// Per lowered file of `keys`, what the checker finds in it typed, without
@@ -817,12 +948,13 @@ fn replace(path: &Path, text: &str) -> std::io::Result<()> {
 /// The 1-based line and column (in characters) of byte `at` of `text`.
 /// Says why `file`, in Ljós's API, stays `.qml`: it imports `uri`, at
 /// `at`, whose types `ljos` names otherwise.
-fn beside_ljos_api(file: &Path, text: &str, uri: &str, ljos: &str, at: usize) {
+fn beside_ljos_api(file: &Path, text: &str, uri: &str, ljos: &str, at: usize) -> String {
     let (line, column) = line_column(text, at);
-    outln!(
-        "kept {}:{line}:{column}: it imports `{uri}` beside Ljós's API, which a `.ljos` file does not: `{ljos}` takes its place, under names of its own; write what it names in Ljós's API, then migrate it",
-        file.display()
+    let why = format!(
+        "it imports `{uri}` beside Ljós's API, which a `.ljos` file does not: `{ljos}` takes its place, under names of its own; write what it names in Ljós's API, then migrate it"
     );
+    outln!("kept {}:{line}:{column}: {why}", file.display());
+    why
 }
 
 /// Why a file naming `name` keeps importing `uri`, whose module `ljos`
@@ -923,7 +1055,13 @@ fn ljos_in_the_way(file: &Path) -> Option<String> {
 /// `.ljos`, with what names it by its file name looked for below `root`
 /// (or the directory the command runs in, where that holds it), and said
 /// as [`rename_lts`] says its own. `None` where it failed.
-fn rename_ljos(root: &Path, here: Option<&Path>, file: &Path, write: bool) -> Option<bool> {
+fn rename_ljos(
+    root: &Path,
+    here: Option<&Path>,
+    file: &Path,
+    write: bool,
+    mentions: &Mentions,
+) -> Option<bool> {
     use ljos_compiler::rename::{LjosPlan, plan_ljos};
     let base = here.filter(|here| root.starts_with(here)).unwrap_or(root);
     let plan = match plan_ljos(base, file) {
@@ -944,7 +1082,101 @@ fn rename_ljos(root: &Path, here: Option<&Path>, file: &Path, write: bool) -> Op
             return None;
         }
     };
-    said_rename(&plan, file, base, write, "what names it")
+    let said = said_rename(&plan, file, base, write, "what names it");
+    if said == Some(true) {
+        said_mentions(base, file, plan.to_name(), mentions);
+    }
+    said
+}
+
+/// The files below a base that the rename does not rewrite, read once
+/// for every rename under it: a rename changes none of them, so what one
+/// rename read holds for the next.
+#[derive(Default)]
+struct Mentions {
+    read: std::cell::RefCell<std::collections::HashMap<PathBuf, std::rc::Rc<Texts>>>,
+}
+
+/// Each file read, with its text.
+type Texts = Vec<(PathBuf, String)>;
+
+impl Mentions {
+    fn below(&self, base: &Path) -> std::rc::Rc<Texts> {
+        if let Some(files) = self.read.borrow().get(base) {
+            return files.clone();
+        }
+        let mut below = Vec::new();
+        // What cannot be listed was said already by the rename's own walk.
+        let _ = files_below(base, not_rewritten, &mut below);
+        let files: Vec<(PathBuf, String)> = below
+            .into_iter()
+            // A file too large to be a list of files is not read.
+            .filter(|path| std::fs::metadata(path).is_ok_and(|m| m.len() <= 4 << 20))
+            .filter_map(|path| std::fs::read_to_string(&path).ok().map(|text| (path, text)))
+            .collect();
+        let files = std::rc::Rc::new(files);
+        self.read
+            .borrow_mut()
+            .insert(base.to_owned(), files.clone());
+        files
+    }
+}
+
+/// Whether `text` names a file `name`: as a whole file name, not the end
+/// of a longer one (`MyPanel.qml` does not name `Panel.qml`) nor the start
+/// of one (`Panel.qml.bak`'s name is its own).
+fn names_file(text: &str, name: &str) -> bool {
+    let of_a_name = |c: char| c.is_alphanumeric() || c == '_' || c == '-';
+    text.match_indices(name).any(|(at, _)| {
+        let before = text[..at].chars().next_back();
+        let after = text[at + name.len()..].chars().next();
+        !before.is_some_and(|c| of_a_name(c) || c == '.')
+            && !after.is_some_and(|c| {
+                of_a_name(c) || c == '.' && text[at + name.len() + 1..].starts_with(of_a_name)
+            })
+    })
+}
+
+/// Says which files below `base` that the rename does not rewrite name
+/// `file` by its file name: a plugin's manifest, a build script, a list
+/// of resources, a test. What they mean by it is theirs, so they are only
+/// listed, for the person to name the `.ljos` file there.
+fn said_mentions(base: &Path, file: &Path, to: &str, mentions: &Mentions) {
+    let Some(name) = file
+        .file_name()
+        .map(|name| name.to_string_lossy().into_owned())
+    else {
+        return;
+    };
+    let shown: Vec<String> = mentions
+        .below(base)
+        .iter()
+        .filter(|(_, text)| names_file(text, &name))
+        .map(|(path, _)| match path.strip_prefix(base) {
+            Ok(key) => key.display().to_string(),
+            Err(_) => path.display().to_string(),
+        })
+        .collect();
+    if !shown.is_empty() {
+        outln!(
+            "{} is named in {}, which are not rewritten: name {to} there",
+            file.display(),
+            shown.join(", ")
+        );
+    }
+}
+
+/// A file the rename of a `.qml` file does not rewrite: neither a
+/// component file, a script, a module, a `qmldir` nor a `CMakeLists.txt`.
+fn not_rewritten(path: &Path) -> bool {
+    !path
+        .file_name()
+        .is_some_and(|name| name == "qmldir" || name == "CMakeLists.txt")
+        && !path.extension().is_some_and(|e| {
+            ["qml", "ljos", "js", "mjs", "ts", "lts"]
+                .iter()
+                .any(|x| e == *x)
+        })
 }
 
 /// Applies `plan`, the rename of `module` with what names it below `base`,
@@ -998,6 +1230,31 @@ fn said_rename(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A file is named by its whole file name: the end of a longer name, or
+    /// the start of one, is another file's.
+    #[test]
+    fn a_file_is_named_by_its_whole_name() {
+        for text in [
+            "Panel.qml",
+            "qml/Panel.qml",
+            "\"Panel.qml\",",
+            "files: Panel.qml MyPanel.qml",
+            "see Panel.qml.",
+        ] {
+            assert!(names_file(text, "Panel.qml"), "{text}");
+        }
+        for text in [
+            "MyPanel.qml",
+            "my-Panel.qml",
+            "old.Panel.qml",
+            "Panel.qml.bak",
+            "Panel.qmlx",
+            "Panel.qml_2",
+        ] {
+            assert!(!names_file(text, "Panel.qml"), "{text}");
+        }
+    }
 
     /// A name several undescribed imports may have is said to be missing
     /// from each of their modules, and the file to keep every one of them.

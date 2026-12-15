@@ -23,7 +23,7 @@ use crate::{
     context::{Context, StatementContext},
     diagnostics::{self, ParserDiagnostic},
     js::FunctionKind,
-    lexer::Kind,
+    lexer::{Kind, Token},
 };
 
 use ast::*;
@@ -44,6 +44,10 @@ pub struct LjosParserReturn<'a> {
     /// The edits that write `match` and `is` away (see [`sugar::lower`]);
     /// empty when the document has neither.
     pub sugar: Vec<sugar::Edit>,
+    /// Ljós: the tokens in source order, as the parser read them (a `/` it
+    /// read as a regular expression is one), when parsed with a
+    /// [`TokensParserConfig`](crate::config::TokensParserConfig); otherwise empty.
+    pub tokens: ArenaVec<'a, Token>,
 }
 
 // rename-qml: keep-start
@@ -76,11 +80,15 @@ impl<'a, C: ParserConfig> ParserImpl<'a, C> {
         diagnostics.sort_by_key(at);
         diagnostics.dedup_by(|a, b| at(a) == at(b) && a.message == b.message);
         let diagnostics = diagnostics.into_iter().collect::<Diagnostics>();
+        let mut tokens = self.lexer.take_tokens();
+        if tokens.last().is_some_and(|token| token.kind() == Kind::Eof) {
+            tokens.pop();
+        }
         let comments = self.lexer.trivia_builder.comments;
 
         let sugar = std::mem::take(&mut self.sugar.edits);
 
-        LjosParserReturn { document, comments, diagnostics, panicked, sugar }
+        LjosParserReturn { document, comments, diagnostics, panicked, sugar, tokens }
     }
 
     fn parse_qml_document(&mut self) -> LjosDocument<'a> {

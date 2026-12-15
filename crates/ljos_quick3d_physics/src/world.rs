@@ -7,18 +7,19 @@
 //! can move the frame animation stops, and the application asks for no more
 //! frames until something changes: a body, a command, gravity.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 
 use ljos::item::FrameAnimation;
 use ljos::item::ljos_3d::math::{Mat4, Quat as MQuat, Vec3 as MVec3};
 use ljos::ljos_engine::WriteKind;
 use ljos::prelude::*;
-use ljos_physics::{BodyId, Kind, Mass, Moved, Pose, Stepped, Tuning, Vec3, World};
+use ljos_physics::{BodyId, JointId, Kind, Mass, Moved, Pose, Stepped, Tuning, Vec3, World};
 use ljos_quick3d::{Node, parent_node, place};
 
 use crate::bodies::{self, CharacterController, CharacterSpec, DynamicRigidBody, PhysicsNode};
 use crate::bodies::{Registry, Spec, TriggerBody};
+use crate::joints::{self, JointSpec};
 
 /// `PhysicsWorld`.
 #[derive(Debug, LjosObject)]
@@ -118,10 +119,19 @@ impl std::fmt::Debug for Sim {
     }
 }
 
+/// A joint as a world joined it: what it was and the bodies it held.
+struct Joined {
+    id: JointId,
+    spec: Rc<JointSpec>,
+    ends: (Option<BodyId>, Option<BodyId>),
+}
+
 struct Sim {
     world: World,
     entries: HashMap<ObjectId, Entry>,
     owners: HashMap<BodyId, ObjectId>,
+    /// The joints both of whose bodies are here, as they were joined.
+    joints: HashMap<ObjectId, Joined>,
     waited: f64,
     /// A step's outcome, told at the next frame.
     stepped: Option<(Stepped, f64)>,
@@ -235,6 +245,7 @@ fn new_sim(e: &Engine, me: ObjectId) -> Sim {
         world: World::new(tuning, [gravity.x, gravity.y, gravity.z]),
         entries: HashMap::new(),
         owners: HashMap::new(),
+        joints: HashMap::new(),
         waited: 0.0,
         stepped: None,
     }
@@ -380,6 +391,7 @@ fn finish(e: &Engine, me: ObjectId, scene: ObjectId, sim: &mut Sim) {
     }
     remove_gone(e, sim);
     apply_changes(e, sim, density);
+    join(e, sim);
     write_back(e, sim);
     tell_hits(e, sim);
     if let Some((_, ms)) = stepped {
@@ -398,6 +410,53 @@ fn adopt(e: &Engine, scene: ObjectId, sim: &mut Sim, density: f64) {
             continue;
         }
         add(e, sim, o, spec, density);
+    }
+}
+
+/// Joins what the joints hold that is here, as they are now. A joint is
+/// made again when it or a body of it changed: a body taken out and put back
+/// lost its joints with it.
+fn join(e: &Engine, sim: &mut Sim) {
+    let mut seen = HashSet::new();
+    for (j, spec) in joints::all(e) {
+        // A body that is set but is not in this world: the joint is not
+        // this world's, or not yet.
+        let end = |o: Option<ObjectId>| match o {
+            None => Some(None),
+            Some(o) => sim.entries.get(&o).map(|entry| Some(entry.body)),
+        };
+        let (Some(a), Some(b)) = (end(spec.a), end(spec.b)) else {
+            continue;
+        };
+        if a.is_none() && b.is_none() {
+            continue;
+        }
+        seen.insert(j);
+        let ends = (a, b);
+        if let Some(was) = sim.joints.get(&j) {
+            if Rc::ptr_eq(&was.spec, &spec) && was.ends == ends {
+                continue;
+            }
+            sim.world.remove_joint(was.id);
+            sim.joints.remove(&j);
+        }
+        let made = sim
+            .world
+            .add_joint(a, b, spec.frame_a, spec.frame_b, spec.joint);
+        if let Some(id) = made {
+            sim.joints.insert(j, Joined { id, spec, ends });
+        }
+    }
+    let gone: Vec<ObjectId> = sim
+        .joints
+        .keys()
+        .copied()
+        .filter(|j| !seen.contains(j))
+        .collect();
+    for j in gone {
+        if let Some(was) = sim.joints.remove(&j) {
+            sim.world.remove_joint(was.id);
+        }
     }
 }
 

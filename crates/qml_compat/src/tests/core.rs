@@ -592,3 +592,40 @@ fn a_script_global_beside_a_type_of_ljos_core_of_its_name_is_lowered() {
         other => panic!("lowered: {other:?}"),
     }
 }
+
+/// A word of a string or a comment names nothing: `"Color scheme"` and a
+/// comment about `Font` leave `Color` and `Font` free for what `Qt.alpha`
+/// and `Qt.font` lower to; a name the code binds still keeps the file
+/// (#1304).
+#[test]
+fn a_word_of_a_string_or_a_comment_hides_no_name() {
+    let source = "import QtQuick\n\
+Item {\n\
+    // Color and Font, as the settings call them\n\
+    property string label: qsTr(\"Color scheme\")\n\
+    property string hint: `Font ${label} Component`\n\
+    property color c: Qt.alpha(\"red\", 0.5)\n\
+    property font f: Qt.font({ bold: true })\n\
+}\n";
+    let text = lowered(source);
+    assert!(!text.contains("Qt."), "{text}");
+    assert!(
+        text.contains("qsTr(\"Color scheme\")") || text.contains("t`Color scheme`"),
+        "{text}"
+    );
+    assert_eq!(
+        kept_for(
+            "import QtQuick\nItem { function f() { const Color = 1; return Qt.alpha(\"red\", 0.5) } }\n"
+        ),
+        "`Qt.alpha` needs `Color`, which the file names something else"
+    );
+    // A regular expression's quote, after `return`, opens no string that
+    // would hide a parameter of that name later on its line.
+    assert_eq!(
+        kept_for(
+            "import QtQuick\nItem { function f() { return /\"/ } \
+             function g(Color) { return Qt.alpha(\"red\", 0.5) } }\n"
+        ),
+        "`Qt.alpha` needs `Color`, which the file names something else"
+    );
+}

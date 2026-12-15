@@ -35,12 +35,17 @@ enum Import {
     AsWritten(&'static qt_types::Module),
     Module(String),
     Dir(String),
+    /// An import the pass could not read, read past only where it is asked
+    /// for every reason the file is kept ([`crate::reasons`]): its
+    /// description, where the table has one. A name it may have is not
+    /// known, rather than a reason of its own (#1373).
+    Unread(Option<&'static qt_types::Module>),
 }
 
 impl Import {
     fn imported(&self) -> Option<Imported<'_>> {
         match self {
-            Import::Qt(_) | Import::Native(_) | Import::AsWritten(_) => None,
+            Import::Qt(_) | Import::Native(_) | Import::AsWritten(_) | Import::Unread(_) => None,
             Import::Module(uri) => Some(Imported::Module(uri)),
             Import::Dir(path) => Some(Imported::Dir(path)),
         }
@@ -94,6 +99,9 @@ pub(crate) struct Scope<'s> {
     /// among Ljós's modules, read before the lowered file was known to
     /// import it: once it is, each is looked up again.
     core_waits: RefCell<Vec<(String, usize)>>,
+    /// The Ljós module `QtQuick.Controls`'s types lower to: Basic's, or
+    /// Material's where [`styled_as`] made its import Material's.
+    controls: Ljos,
 }
 
 fn no(cause: impl Into<Cause>, at: usize) -> Kept {
@@ -101,6 +109,26 @@ fn no(cause: impl Into<Cause>, at: usize) -> Kept {
         cause: cause.into(),
         at,
     }
+}
+
+/// What `import QtQuick.Controls` is where its style is not Basic, when
+/// the pass still knows its types: Material's, where the program starts
+/// with Material or where the file imports `QtQuick.Controls.Material`
+/// after it, whose controls then stand for every one it names (#1292).
+fn styled_as(
+    imports: &[LjosImport<'_>],
+    controls: &LjosImport<'_>,
+    style: Option<&str>,
+) -> Option<&'static modules::Row> {
+    let material_after = imports
+        .iter()
+        .skip_while(|import| !std::ptr::eq(*import, controls))
+        .skip(1)
+        .any(|import| {
+            import.alias.is_none()
+                && matches!(&import.source, LjosImportSource::Module(name) if name.to_string() == crate::QT_MATERIAL)
+        });
+    (material_after || style == Some("Material")).then_some(&modules::CONTROLS_AS_MATERIAL)
 }
 
 impl<'s> Scope<'s> {
@@ -121,16 +149,40 @@ impl<'s> Scope<'s> {
             under: Vec::new(),
             beside: RefCell::default(),
             core_waits: RefCell::default(),
+            controls: Qt::Controls.lowers_to(),
         }
     }
 
     /// Reads the file's imports, and gives those of Qt's modules the pass
     /// lowers, in the order written. What a name means is known from then
     /// on, but for the ids and inline components the pass collects.
+    ///
+    /// An import that keeps the file is its reason; asked for `every`
+    /// reason, it is noted there and the next import is read, so that what
+    /// does not depend on it is still looked at.
     pub(crate) fn read(
         &mut self,
         imports: &[LjosImport<'_>],
+        mut every: Option<&mut Vec<Kept>>,
     ) -> Result<Vec<(&'static modules::Row, Span)>, Kept> {
+        // Keeps the file for `$kept`; asked for every reason, notes it and
+        // reads on with `$import`'s names not known (`$unread`).
+        macro_rules! unread {
+            ($import:expr, $kept:expr, $unread:expr) => {{
+                let kept = $kept;
+                match every.as_mut() {
+                    Some(every) => {
+                        every.push(kept);
+                        match &$import.alias {
+                            None => self.imports.push(Import::Unread($unread)),
+                            Some(alias) => self.under.push((alias.name.to_string(), Under::Other)),
+                        }
+                        continue;
+                    }
+                    None => return Err(kept),
+                }
+            }};
+        }
         // The imports of Qt's modules the pass lowers, in the order written.
         let mut qt_imports: Vec<(&'static modules::Row, Span)> = Vec::new();
         self.qualifiers = imports
@@ -144,6 +196,7 @@ impl<'s> Scope<'s> {
         // is renamed, not kept (#1006).
         let mut no_api: Option<Kept> = None;
         let mut imports_ljos = false;
+        let mut controls: Option<Ljos> = None;
         for import in imports {
             let at = import.span.start as usize;
             let name = match &import.source {
@@ -170,14 +223,47 @@ impl<'s> Scope<'s> {
                 // Taken away before the pass where this build describes
                 // the module (`crate::unalias`).
                 if import.alias.is_some() {
-                    return Err(no(Cause::ImportedUnderName { uri }, at));
+                    unread!(
+                        import,
+                        no(Cause::ImportedUnderName { uri }, at),
+                        qt_types::module(row.uri)
+                    );
                 }
-                if row.styled && self.locals.controls_style() != Some(CONTROLS_STYLE) {
-                    let style = self.locals.controls_style().map(str::to_owned);
-                    return Err(no(Cause::ControlsStyle { style }, at));
-                }
+                let row = if row.styled && self.locals.controls_style() != Some(CONTROLS_STYLE) {
+                    match styled_as(imports, import, self.locals.controls_style()) {
+                        Some(row) => row,
+                        None => {
+                            let style = self.locals.controls_style().map(str::to_owned);
+                            unread!(
+                                import,
+                                no(Cause::ControlsStyle { style }, at),
+                                qt_types::module(row.uri)
+                            );
+                        }
+                    }
+                } else {
+                    row
+                };
                 if let Err(cause) = self.modules.read(row) {
-                    return Err(no(cause, at));
+                    unread!(import, no(cause, at), qt_types::module(row.uri));
+                }
+                // A name of the plain import's is looked up in the module
+                // its import lowers to, not in Basic's (#1292). Basic's
+                // controls beside Material's under one Qt module would be
+                // two Ljós modules for one name: the file is kept.
+                if row.qt == Qt::Controls {
+                    match controls {
+                        Some(earlier) if earlier != row.lowers_to => {
+                            let style = self.locals.controls_style().map(str::to_owned);
+                            unread!(
+                                import,
+                                no(Cause::ControlsStyle { style }, at),
+                                qt_types::module(row.uri)
+                            );
+                        }
+                        _ => controls = Some(row.lowers_to),
+                    }
+                    self.controls = row.lowers_to;
                 }
                 qt_imports.push((row, import.span));
                 if row.names_types {
@@ -215,20 +301,28 @@ impl<'s> Scope<'s> {
                         self.imports.push(Import::Module(uri));
                     }
                     Some(ProjectModule::Files) => {
-                        return Err(no(
-                            Cause::ImportedUnderName {
-                                uri: other.to_owned(),
-                            },
-                            at,
-                        ));
+                        unread!(
+                            import,
+                            no(
+                                Cause::ImportedUnderName {
+                                    uri: other.to_owned(),
+                                },
+                                at,
+                            ),
+                            None
+                        );
                     }
                     Some(ProjectModule::Native) => {
-                        return Err(no(
-                            Cause::NativeModule {
-                                uri: other.to_owned(),
-                            },
-                            at,
-                        ));
+                        unread!(
+                            import,
+                            no(
+                                Cause::NativeModule {
+                                    uri: other.to_owned(),
+                                },
+                                at,
+                            ),
+                            None
+                        );
                     }
                     None => {
                         // A module a style is built from stays as written,
@@ -250,15 +344,26 @@ impl<'s> Scope<'s> {
                         let cause = match modules::missing(other) {
                             Some(missing) => {
                                 no_api.get_or_insert(no(Cause::NoLjosApi { uri, missing }, at));
+                                // Its names are none the pass knows: asked
+                                // for every reason, they are read on as not
+                                // known, like any import that keeps the
+                                // file. Lowering plainly, a file in Ljós's
+                                // API alone reads them as it did before.
+                                if every.is_some() && import.alias.is_none() {
+                                    self.imports.push(Import::Unread(qt_types::module(other)));
+                                }
                                 continue;
                             }
+                            // A test is kept by design: `ljos test` runs
+                            // `.qml` tests as they are written.
+                            None if other == "QtTest" => Cause::TestStaysQml,
                             None if modules::is_toolkit_s(other) => Cause::ModuleNotLowered { uri },
                             // Its names may be any type's, a Qt type's
                             // among them, so the file waits for what
                             // describes them rather than guess.
                             None => Cause::ProgramModule { uri },
                         };
-                        return Err(no(cause, at));
+                        unread!(import, no(cause, at), qt_types::module(other));
                     }
                 },
             }
@@ -266,7 +371,10 @@ impl<'s> Scope<'s> {
         if let Some(kept) = no_api
             && (!qt_imports.is_empty() || !imports_ljos)
         {
-            return Err(kept);
+            match every {
+                Some(every) => every.push(kept),
+                None => return Err(kept),
+            }
         }
         self.modules.share_lines();
         Ok(qt_imports)
@@ -307,6 +415,11 @@ impl<'s> Scope<'s> {
                     .any(|qt| qt.type_named(name).is_some_and(|q| !std::ptr::eq(q, ty)))
             })
         })
+    }
+
+    /// The Ljós module `QtQuick.Controls`'s types lower to in this file.
+    pub(crate) fn controls(&self) -> Ljos {
+        self.controls
     }
 
     /// Whether the file imports `ljos` itself, without a name, beside the
@@ -426,6 +539,9 @@ impl<'s> Scope<'s> {
     /// The type `name` is in this file: Qt's (and then one Ljos.Ui has),
     /// an inline component, or a file of the project.
     pub(crate) fn ty(&self, name: &str, at: usize, depth: usize) -> Result<Ty, Kept> {
+        if self.of_an_unread_import(name) {
+            return Ok(Ty::Unknown);
+        }
         // Of an import after Qt's that has the name too, the project's
         // files' or the program's own types', the type is that import's, as
         // the loader takes the last.
@@ -579,6 +695,45 @@ impl<'s> Scope<'s> {
             }
             Base::Stop => Ok(Ty::Unknown),
         }
+    }
+
+    /// Whether `name` may be a type of an import the pass read past
+    /// ([`Import::Unread`]) that no import after it has: the loader takes
+    /// the last, so what it is is not known. An inline component's name is
+    /// the file's own. An import nothing describes is taken to have none of
+    /// the names of Qt's modules the pass did read: reading `Item` as not
+    /// known there would hide every reason past it.
+    fn of_an_unread_import(&self, name: &str) -> bool {
+        if !name.starts_with(|c: char| c.is_ascii_uppercase())
+            || self.inline.iter().any(|(n, _)| n == name)
+        {
+            return false;
+        }
+        let Some((line, described)) =
+            self.imports
+                .iter()
+                .enumerate()
+                .rev()
+                .find_map(|(line, import)| match import {
+                    Import::Unread(Some(module)) => {
+                        module.type_named(name).is_some().then_some((line, true))
+                    }
+                    Import::Unread(None) => Some((line, false)),
+                    _ => None,
+                })
+        else {
+            return false;
+        };
+        let after = |at: Option<usize>| at.is_some_and(|at| at > line);
+        let qt_s = modules::LOOKED_UP.iter().any(|group| {
+            self.qt_found(group, name)
+                .is_some_and(|(_, _, at)| !described || after(at))
+        });
+        let later = qt_s
+            || after(self.imported_root(name).map(|(at, _)| at))
+            || after(self.native_type(name).map(|(at, _)| at))
+            || after(self.as_written_type(name).map(|(at, _)| at));
+        !later
     }
 
     /// The type `name` of a module whose import stays as written, of the
@@ -877,6 +1032,7 @@ impl<'s> Scope<'s> {
                     (Ljos::Ui, has(Ljos::Ui, new))
                 }
             }
+            Qt::Controls => (self.controls, has(self.controls, name)),
             other => {
                 let ljos = other.lowers_to();
                 (ljos, has(ljos, name))

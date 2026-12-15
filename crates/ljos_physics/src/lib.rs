@@ -266,6 +266,79 @@ impl Default for Tuning {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct BodyId(RigidBodyHandle);
 
+/// What a joint lets its two frames do apart, as Qt's joints of the same
+/// names do. Angles are in radians and distances in the scene's units.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Joint {
+    /// `FixedJoint`: nothing.
+    Fixed,
+    /// `RevoluteJoint`: turn about the frames' x axis, between the two
+    /// angles when there are any.
+    Revolute { limit: Option<[f32; 2]> },
+    /// `PrismaticJoint`: slide along the frames' x axis, between the two
+    /// distances.
+    Prismatic { limits: [f32; 2] },
+    /// `SphericalJoint`: turn every way, within these angles about y and z
+    /// when there are any.
+    Spherical { cone: Option<[f32; 2]> },
+    /// `DistanceJoint`: anything at least `min` and at most `max` apart; a
+    /// bound that is not more than 0 is none.
+    Distance { min: f32, max: f32 },
+}
+
+impl Joint {
+    fn make(self, frame_a: Pose, frame_b: Pose) -> GenericJoint {
+        let mask = match self {
+            Joint::Fixed => JointAxesMask::LOCKED_FIXED_AXES,
+            Joint::Revolute { .. } => JointAxesMask::LOCKED_REVOLUTE_AXES,
+            Joint::Prismatic { .. } => JointAxesMask::LOCKED_PRISMATIC_AXES,
+            Joint::Spherical { .. } => JointAxesMask::LOCKED_SPHERICAL_AXES,
+            Joint::Distance { .. } => JointAxesMask::empty(),
+        };
+        let mut b = GenericJointBuilder::new(mask)
+            .local_frame1(frame_a.raw())
+            .local_frame2(frame_b.raw())
+            // PhysX lets jointed bodies pass through each other unless told
+            // otherwise, and Qt does not tell it.
+            .contacts_enabled(false);
+        let ordered = |[a, b]: [f32; 2]| if a <= b { [a, b] } else { [b, a] };
+        match self {
+            Joint::Fixed => {}
+            Joint::Revolute { limit } => {
+                if let Some(l) = limit {
+                    b = b.limits(JointAxis::AngX, ordered(l));
+                }
+            }
+            Joint::Prismatic { limits } => b = b.limits(JointAxis::LinX, ordered(limits)),
+            Joint::Spherical { cone } => {
+                if let Some([y, z]) = cone {
+                    b = b
+                        .limits(JointAxis::AngY, [-y.abs(), y.abs()])
+                        .limits(JointAxis::AngZ, [-z.abs(), z.abs()]);
+                }
+            }
+            Joint::Distance { min, max } => {
+                // The three linear axes as one: the distance along any of them.
+                let min = min.max(0.0);
+                // Without an upper bound the limit's top must still be a
+                // finite length: rapier's solver holds a body still against
+                // `Real::MAX`. A billion units is past any scene's reach.
+                let max = if max > 0.0 { max.max(min) } else { 1.0e9 };
+                if min > 0.0 || max < 1.0e9 {
+                    b = b
+                        .coupled_axes(JointAxesMask::LIN_AXES)
+                        .limits(JointAxis::LinX, [min, max]);
+                }
+            }
+        }
+        b.build()
+    }
+}
+
+/// A joint of a [`World`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct JointId(ImpulseJointHandle);
+
 /// What one body wants done, for the next step.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Command {
@@ -387,6 +460,9 @@ pub struct World {
     /// How many shape pairs of two bodies touch: bodies touch once however
     /// many of their shapes do.
     touching: HashMap<(RigidBodyHandle, RigidBodyHandle), u32>,
+    /// What a joint holds on to when one of its bodies is the world: a
+    /// fixed body with no shapes, made for the first such joint.
+    ground: Option<RigidBodyHandle>,
 }
 
 impl std::fmt::Debug for World {
@@ -417,6 +493,7 @@ impl World {
             bodies: HashMap::new(),
             forced: HashSet::new(),
             touching: HashMap::new(),
+            ground: None,
         }
     }
 
@@ -464,9 +541,11 @@ impl World {
     }
 
     pub fn remove_body(&mut self, id: BodyId) {
-        if self.bodies.remove(&id.0).is_none() {
+        if !self.bodies.contains_key(&id.0) {
             return;
         }
+        self.wake_neighbours(id);
+        self.bodies.remove(&id.0);
         self.forced.remove(&id.0);
         self.touching.retain(|k, _| k.0 != id.0 && k.1 != id.0);
         let r = &mut self.raw;
@@ -479,6 +558,58 @@ impl World {
             &mut r.soft_bodies,
             true,
         );
+    }
+
+    /// Joins `b` to `a` at a frame on each, relative to its body; a body
+    /// that is `None` is the world, and a frame on it is in the world.
+    /// Nothing is joined when neither is a body of this world, or they are
+    /// the same one.
+    pub fn add_joint(
+        &mut self,
+        a: Option<BodyId>,
+        b: Option<BodyId>,
+        frame_a: Pose,
+        frame_b: Pose,
+        joint: Joint,
+    ) -> Option<JointId> {
+        let known = |id: Option<BodyId>| id.is_none_or(|id| self.bodies.contains_key(&id.0));
+        if (a.is_none() && b.is_none()) || a == b || !known(a) || !known(b) {
+            return None;
+        }
+        let mut end = |id: Option<BodyId>| match id {
+            Some(id) => id.0,
+            None => *self
+                .ground
+                .get_or_insert_with(|| self.raw.bodies.insert(RigidBodyBuilder::fixed().build())),
+        };
+        let (a, b) = (end(a), end(b));
+        let id = self
+            .raw
+            .impulse_joints
+            .insert(a, b, joint.make(frame_a, frame_b), true);
+        self.wake_up([a, b]);
+        Some(JointId(id))
+    }
+
+    /// Takes a joint away, waking the bodies it held. A joint one of whose
+    /// bodies was removed is gone already.
+    pub fn remove_joint(&mut self, id: JointId) {
+        if let Some(j) = self.raw.impulse_joints.remove(id.0, true) {
+            self.wake_up([j.body1(), j.body2()]);
+        }
+    }
+
+    /// Wakes the bodies now. Rapier's own wake on a joint waits for the next
+    /// step, and a world whose bodies all sleep is not stepped
+    /// ([`World::has_motion`]).
+    fn wake_up(&mut self, bodies: [RigidBodyHandle; 2]) {
+        for h in bodies {
+            if let Some(b) = self.raw.bodies.get_mut(h)
+                && b.is_dynamic()
+            {
+                b.wake_up(true);
+            }
+        }
     }
 
     /// Makes `parts` the body's shapes, in place of those it had. A shape
@@ -679,21 +810,29 @@ impl World {
     }
 
     /// Puts a body somewhere at once: a static body or a trigger whose node
-    /// moved. Whatever rests on it wakes.
+    /// moved. Whatever rests on it, or hangs from it by a joint, wakes.
     pub fn place(&mut self, id: BodyId, pose: Pose) {
         if let Some(b) = self.raw.bodies.get_mut(id.0) {
             b.set_position(pose.raw(), true);
-            self.wake_what_touches(id);
+            self.wake_neighbours(id);
         }
     }
 
-    /// A body asleep on one that is moved would otherwise hang in the air:
-    /// waking a fixed body wakes nothing that rests on it.
-    fn wake_what_touches(&mut self, id: BodyId) {
+    /// Wakes what rests on a body and what its joints hold, now. A body
+    /// asleep on one that is moved or taken away would otherwise hang in the
+    /// air: waking a fixed body wakes neither, and rapier's own wake when a
+    /// body goes waits for the next step, which a world whose bodies all
+    /// sleep is not given ([`World::has_motion`]).
+    fn wake_neighbours(&mut self, id: BodyId) {
         let Some(b) = self.raw.bodies.get(id.0) else {
             return;
         };
-        let mut others = Vec::new();
+        let mut others: Vec<RigidBodyHandle> = self
+            .raw
+            .impulse_joints
+            .attached_joints(id.0)
+            .map(|(a, b, _, _)| if a == id.0 { b } else { a })
+            .collect();
         for &c in b.colliders() {
             for pair in self.raw.narrow_phase.contact_pairs_with(c) {
                 let other = if pair.collider1 == c {
