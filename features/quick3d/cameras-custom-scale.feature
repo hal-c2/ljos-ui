@@ -5,9 +5,11 @@
 
 Feature: A camera's projection scaled as a whole
   A projection maps a point to homogeneous coordinates that are divided by
-  their w, so a CustomCamera's matrix multiplied through by any number other
-  than zero draws the same picture. What is worked out from its inverse, as
-  a directional light's cascaded shadow is, comes out the same too.
+  their w, so a CustomCamera's matrix multiplied through by any positive
+  number draws the same picture, as long as its entries stay ones an f32
+  holds; a negative one turns w below zero, which clips everything. What is
+  worked out from its inverse, as a directional light's cascaded shadow is,
+  comes out the same too.
 
   # The shadows feature's scene through a CustomCamera: a white wall 400
   # units across faces the camera, an orthographic projection one scene unit
