@@ -23,7 +23,7 @@ use ljos_engine::{
     ModelChange, ObjectId, Prop, PropIndex, RemovalOrder, Value, WriteKind,
 };
 use ljos_quick::{
-    DelegateModel, Item, ItemView, drive_delegate_model, is_item, set_parent_item, view_index_of,
+    DelegateModel, Item, ItemView, drive_delegate_model, is_item, set_parent_item, view_row_of,
 };
 
 use crate::button::AbstractButton;
@@ -79,6 +79,9 @@ pub(crate) struct ListState {
     opened: Cell<bool>,
     /// The popup the control listens to.
     wired: RefCell<Option<(ObjectId, ConnectionId)>>,
+    /// That popup's content item when the delegates were last given their
+    /// source: another one, given to the same popup, gets them anew.
+    content: Cell<Option<ObjectId>>,
 }
 
 impl Drop for ListState {
@@ -336,9 +339,17 @@ fn popup_shown(k: &'static ListKind, engine: &Engine, owner: ObjectId) {
 /// Listens to the popup the control has now.
 fn wire_popup(k: &'static ListKind, engine: &Engine, owner: ObjectId, st: &ListState) {
     let popup = popup_of(k, engine, owner);
+    let content = content_of(k, engine, owner);
     if st.wired.borrow().map(|(p, _)| p) == popup {
+        // The same popup with another content item: a view there shows
+        // `delegateModel`, anything else gets the control's own rows.
+        // Before the first opening there are none to make (lazy).
+        if st.content.replace(content) != content {
+            resource(k, engine, owner, st);
+        }
         return;
     }
+    st.content.set(content);
     if let Some((old, conn)) = st.wired.take() {
         engine.disconnect(conn);
         if engine.is_alive(old) {
@@ -590,7 +601,9 @@ pub(crate) fn place_of_row(engine: &Engine, delegate: ObjectId) -> Option<RowPla
 
 fn row_of(k: &ListKind, engine: &Engine, owner: ObjectId, delegate: ObjectId) -> Option<i32> {
     if let Some(view) = list_of(k, engine, owner) {
-        return view_index_of(engine, view, delegate).map(|at| at as i32);
+        // Tracked: a delegate the view's pool gives another row tells that
+        // row's place.
+        return view_row_of(engine, view, delegate).map(|at| at as i32);
     }
     let delegates = (k.state)(engine, owner)?.delegates()?;
     let at = delegates.objects().iter().position(|o| *o == delegate)?;
