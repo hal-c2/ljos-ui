@@ -399,6 +399,7 @@ pub(crate) const POPUP: Host = Host {
     content_item: Popup::CONTENT_ITEM.index,
     content_data: Popup::CONTENT_DATA.index,
     content_children: Popup::CONTENT_CHILDREN.index,
+    follows: true,
 };
 
 fn popup_append(cx: &Cx, child: ObjectId) -> Result<(), EngineError> {

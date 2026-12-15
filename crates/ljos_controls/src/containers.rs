@@ -26,6 +26,11 @@ pub(crate) struct Host {
     pub content_item: PropIndex,
     pub content_data: PropIndex,
     pub content_children: PropIndex,
+    /// Whether `contentData` and `contentChildren` are what the content
+    /// item holds now (`data` and `children`), as in Qt's popups and
+    /// panes, rather than what was declared in the host: see
+    /// [`mirror_content`].
+    pub follows: bool,
 }
 
 /// The append hook of a host's `contentData`, its default property: an
@@ -52,15 +57,34 @@ fn host_put(
     host: Host,
 ) -> Result<(), EngineError> {
     let e = cx.engine;
+    let complete = e
+        .flags(cx.this)
+        .is_some_and(|f| f.contains(ObjectFlags::COMPLETED));
+    if complete
+        && follows(e, cx.this, host)
+        && let Some(ci) = e
+            .untrack(|| object(e, cx.this, host.content_item))
+            .filter(|c| is_item(e, *c))
+    {
+        // The content item keeps it, and the lists are read off that.
+        if is_item(e, child) {
+            match anchor {
+                Some(a) => drop(set_parent_item_before(e, child, ci, a)?),
+                None => set_parent_item(e, child, Some(ci))?,
+            }
+        } else {
+            e.list_append(ci, Item::DATA.index, child)?;
+            ljos_quick::controller::adopt(e, child, ci)?;
+        }
+        // Now, for a script that reads the lists right after it pushed.
+        return mirror_content(e, cx.this, host);
+    }
     let put = |prop| match anchor {
         Some(a) => list_put_before(e, cx.this, prop, child, a),
         None => e.list_push(cx.this, prop, child),
     };
     put(host.content_data)?;
     if !is_item(e, child) {
-        let complete = e
-            .flags(cx.this)
-            .is_some_and(|f| f.contains(ObjectFlags::COMPLETED));
         if complete && let Some(ci) = e.untrack(|| object(e, cx.this, host.content_item)) {
             ljos_quick::controller::adopt(e, child, holder(e, cx.this, ci))?;
         }
@@ -70,9 +94,6 @@ fn host_put(
     // Until the host is complete its content item may still be replaced
     // (the style's, then the application's); `host_complete` moves what
     // was declared in.
-    let complete = e
-        .flags(cx.this)
-        .is_some_and(|f| f.contains(ObjectFlags::COMPLETED));
     if complete && let Some(ci) = e.untrack(|| object(e, cx.this, host.content_item)) {
         let to = holder(e, cx.this, ci);
         match anchor {
@@ -91,6 +112,57 @@ fn host_put(
         }
     }
     Ok(())
+}
+
+/// Whether `obj`'s content lists follow its content item. A `ScrollView`
+/// keeps what was declared in it (Qt lists nothing there and warns), and
+/// a menu keeps its own items.
+fn follows(engine: &Engine, obj: ObjectId, host: Host) -> bool {
+    host.follows
+        && !crate::scroll_view::is_scroll_view(engine, obj)
+        && !crate::util::is_a::<crate::menu::Menu>(engine, obj)
+}
+
+/// Makes a following host's `contentData` its content item's `data` and
+/// its `contentChildren` that item's `children` (checked on qml6): a
+/// Repeater's delegates and what is put straight into the content item
+/// are there, and a content item given later brings its own content,
+/// while what was declared stays with the item it was declared into.
+/// Written only when they differ, so what binds to them is not woken for
+/// nothing. Tracks the content item and its children; `data` tells no
+/// change, so what goes into it through the host syncs at once
+/// ([`host_put`]).
+fn mirror_content(engine: &Engine, obj: ObjectId, host: Host) -> Result<(), EngineError> {
+    let ci = object(engine, obj, host.content_item).filter(|c| is_item(engine, *c));
+    let alive = |prop: PropIndex, tracked: bool| -> Vec<Value> {
+        let Some(ci) = ci else { return Vec::new() };
+        let read = || engine.read(ci, prop);
+        let v = if tracked {
+            read()
+        } else {
+            engine.untrack(read)
+        };
+        match v {
+            Value::List(l) => l
+                .iter()
+                .filter(|v| v.as_object().is_some_and(|o| engine.is_alive(o)))
+                .cloned()
+                .collect(),
+            _ => Vec::new(),
+        }
+    };
+    let children = alive(Item::CHILDREN.index, true);
+    let data = alive(Item::DATA.index, false);
+    engine.untrack(|| {
+        for (prop, new) in [(host.content_children, children), (host.content_data, data)] {
+            let same =
+                matches!(engine.read(obj, prop), Value::List(l) if l.as_slice() == new.as_slice());
+            if !same {
+                engine.write_internal(obj, prop, Value::list(new), WriteKind::Initial)?;
+            }
+        }
+        Ok(())
+    })
 }
 
 /// The item that what is declared in a host becomes a child of: its
@@ -115,18 +187,41 @@ fn adopt_controllers(
     host: Host,
     into: ObjectId,
 ) -> Result<(), EngineError> {
-    let declared: Vec<ObjectId> = match engine.untrack(|| engine.read(obj, host.content_data)) {
+    for child in engine.untrack(|| declared_others(engine, obj, host)) {
+        ljos_quick::controller::adopt(engine, child, into)?;
+    }
+    Ok(())
+}
+
+/// Gives the Controllers acting on `old` the content item `ci` that
+/// replaced it.
+fn move_controllers(engine: &Engine, old: ObjectId, ci: ObjectId) -> Result<(), EngineError> {
+    let moving: Vec<ObjectId> = match engine.read(old, Item::DATA.index) {
+        Value::List(l) => l
+            .iter()
+            .filter_map(Value::as_object)
+            .filter(|c| {
+                engine.is_alive(*c) && ljos_quick::controller::host(engine, *c) == Some(old)
+            })
+            .collect(),
+        _ => Vec::new(),
+    };
+    for c in moving {
+        ljos_quick::controller::adopt(engine, c, ci)?;
+    }
+    Ok(())
+}
+
+/// What was declared in a host that is not an item, alive.
+fn declared_others(engine: &Engine, obj: ObjectId, host: Host) -> Vec<ObjectId> {
+    match engine.read(obj, host.content_data) {
         Value::List(l) => l
             .iter()
             .filter_map(Value::as_object)
             .filter(|o| engine.is_alive(*o) && !is_item(engine, *o))
             .collect(),
         _ => Vec::new(),
-    };
-    for child in declared {
-        ljos_quick::controller::adopt(engine, child, into)?;
     }
-    Ok(())
 }
 
 fn content_children(engine: &Engine, obj: ObjectId, host: Host) -> Vec<ObjectId> {
@@ -140,9 +235,10 @@ fn content_children(engine: &Engine, obj: ObjectId, host: Host) -> Vec<ObjectId>
     }
 }
 
-/// Gives the host a content item if it has none, moves the declared
-/// children into it, and moves them again when the content item is
-/// replaced.
+/// Gives the host a content item if it has none and moves the declared
+/// children into it. A following host's lists then follow its content
+/// item ([`mirror_content`]); another's children move again when the
+/// content item is replaced.
 pub(crate) fn host_complete(engine: &Engine, obj: ObjectId, host: Host) -> Result<(), EngineError> {
     if engine
         .untrack(|| object(engine, obj, host.content_item))
@@ -174,10 +270,34 @@ pub(crate) fn host_complete(engine: &Engine, obj: ObjectId, host: Host) -> Resul
         })?;
         adopt_controllers(e, obj, host, into)
     };
-    adopt(
-        engine,
-        engine.untrack(|| object(engine, obj, host.content_item)),
-    )?;
+    let first = engine.untrack(|| object(engine, obj, host.content_item));
+    adopt(engine, first)?;
+    if follows(engine, obj, host) {
+        if let Some(ci) = first.filter(|c| is_item(engine, *c)) {
+            // What is not an item is the content item's too, as Qt's
+            // resources are.
+            for child in engine.untrack(|| declared_others(engine, obj, host)) {
+                engine.list_append(ci, Item::DATA.index, child)?;
+            }
+        }
+        // Declared content stays where it was put, as in Qt: a content
+        // item given later lists its own. A Controller (a gesture too)
+        // acts on the host's content, so it goes to the item that
+        // replaces the one it was acting on; Qt has no Controllers to say
+        // otherwise. One effect for both: every closed popup pays for it.
+        let was = std::cell::Cell::new(first);
+        engine.effect_in(obj, move |e| {
+            let ci = object(e, obj, host.content_item).filter(|c| e.is_alive(*c) && is_item(e, *c));
+            if let Some(old) = was.replace(ci).filter(|o| Some(*o) != ci && e.is_alive(*o))
+                && let Some(ci) = ci
+            {
+                check(e, "contentItem", e.untrack(|| move_controllers(e, old, ci)));
+            }
+            check(e, "contentData", mirror_content(e, obj, host));
+        })?;
+        start_states(engine, obj);
+        return Ok(());
+    }
     engine.watch(obj, host.content_item, move |e, v| {
         let ci = v.as_object().filter(|c| e.is_alive(*c));
         check(e, "contentItem", adopt(e, ci));
@@ -231,6 +351,7 @@ const PANE: Host = Host {
     content_item: Control::CONTENT_ITEM.index,
     content_data: Pane::CONTENT_DATA.index,
     content_children: Pane::CONTENT_CHILDREN.index,
+    follows: true,
 };
 
 /// `contentWidth = undefined`: a pane that is given no content size has
