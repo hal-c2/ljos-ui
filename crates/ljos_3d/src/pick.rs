@@ -645,8 +645,11 @@ mod tests {
             projection: gl,
             frustum_culling: false,
         };
+        // The cube is off to one side, so neither a ray through the view's
+        // middle nor a mapping's zero fallback can pass.
+        let at = Vec3::new(60.0, -30.0, 0.0);
         let mut s = Scene::new();
-        let cube = model(&mut s, Primitive::Cube, Vec3::ZERO, CullMode::Back);
+        let cube = model(&mut s, Primitive::Cube, at, CullMode::Back);
         camera(&mut s, custom, 300.0);
         let v = Viewport::of_scene(&s, 200.0, 100.0).unwrap();
         let r = v.ray(100.0, 50.0).expect("a ray through the middle");
@@ -654,19 +657,22 @@ mod tests {
             close(r.origin.z, 300.0) && close(r.direction.z, -1.0),
             "{r:?}"
         );
-        let hits = pick(&s, &r, |_| true);
-        assert_eq!(hits.len(), 1);
-        assert_eq!(hits[0].node, cube);
-        assert!(close(hits[0].distance, 250.0), "{:?}", hits[0]);
-        let o = v.from_scene(Vec3::ZERO).unwrap();
+        assert!(pick(&s, &r, |_| true).is_empty());
+        // x and y are scaled by 1 and divided by the 300 units out.
+        let o = v.from_scene(at).unwrap();
         assert!(
-            close(o.x, 100.0) && close(o.y, 50.0) && close(o.z, 299.0),
+            close(o.x, 120.0) && close(o.y, 55.0) && close(o.z, 299.0),
             "{o:?}"
         );
-        let back = v.to_scene(Vec3::new(150.0, 25.0, 299.0)).unwrap();
+        let hits = pick(&s, &v.ray(o.x, o.y).unwrap(), |_| true);
+        assert_eq!(hits.len(), 1);
+        assert_eq!(hits[0].node, cube);
+        let back = v.to_scene(o).unwrap();
+        assert!((back - at).length() < 1e-2, "{back:?}");
+        let aside = v.to_scene(Vec3::new(150.0, 25.0, 299.0)).unwrap();
         assert!(
-            close(back.x, 150.0) && close(back.y, 150.0) && back.z.abs() < 1e-2,
-            "{back:?}"
+            close(aside.x, 150.0) && close(aside.y, 150.0) && aside.z.abs() < 1e-2,
+            "{aside:?}"
         );
     }
 }
