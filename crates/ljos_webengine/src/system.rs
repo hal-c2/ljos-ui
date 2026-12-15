@@ -7,7 +7,7 @@
 //! machine.
 
 use crate::backend::{Event, LoadStatus};
-use crate::types::Script;
+use crate::types::{DEFERRED, DOCUMENT_READY, Script};
 
 #[cfg(web_system)]
 pub(crate) mod android;
@@ -209,10 +209,6 @@ pub(crate) fn script_value(json: Option<&str>) -> Option<serde_json::Value> {
         _ => None,
     }
 }
-
-/// `WebEngineScript.InjectionPoint`.
-const DEFERRED: i32 = 0;
-const DOCUMENT_READY: i32 = 1;
 
 /// One script that runs `scripts` in a page as it starts loading, each at
 /// its injection point: at once for `DocumentCreation`, when the document

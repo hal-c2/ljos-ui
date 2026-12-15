@@ -627,12 +627,14 @@ fn navigate(e: &Engine, me: ObjectId, url: &str) {
 /// What a browser made for `view` by someone else (a page opening a new
 /// window, another view's DevTools) starts with; `None` when `view` is
 /// no view that can show it.
+#[cfg_attr(not(web_cef), allow(dead_code))]
 pub(crate) fn start_for(e: &Engine, view: ObjectId) -> Option<backend::Start> {
     e.with::<WebEngineView, _>(view, |_| ()).ok()?;
     Some(start_of(e, view, ""))
 }
 
 /// `view` shows `browser` from now on, in place of what it showed.
+#[cfg_attr(not(web_cef), allow(dead_code))]
 pub(crate) fn show_in(e: &Engine, view: ObjectId, browser: Rc<dyn Browser>) {
     let old = e
         .with_mut::<WebEngineView, _>(view, |v| v.run.browser.replace(browser))
@@ -711,6 +713,7 @@ fn retool(e: &Engine, page: ObjectId) {
 /// opens: the view the handler of `newWindowRequested` opens it in there
 /// and then is given the window itself. One opened later is given its
 /// address only. The browser asks with its own URL.
+#[cfg_attr(not(web_cef), allow(dead_code))]
 pub(crate) fn ask_new_window(
     e: &Engine,
     me: ObjectId,
@@ -729,6 +732,7 @@ pub(crate) fn ask_new_window(
 /// Whether `me` is on its way out: it, or what owns it, was destroyed,
 /// now or for the end of the turn, or is the delegate of a row that left
 /// its view's model, as a tab a ListView shows does when its row goes.
+#[cfg_attr(not(web_cef), allow(dead_code))]
 pub(crate) fn going(e: &Engine, me: ObjectId) -> bool {
     if e.is_going(me) {
         return true;
@@ -745,6 +749,7 @@ pub(crate) fn going(e: &Engine, me: ObjectId) -> bool {
 
 /// `view` goes to the address a page asked a window for, as a view the
 /// window is opened in later does. The browser names it with its own URL.
+#[cfg_attr(not(web_cef), allow(dead_code))]
 pub(crate) fn open_address(e: &Engine, view: ObjectId, url: &str) {
     open_request(e, view, &from_browser_url(e, url));
 }
@@ -755,6 +760,7 @@ const TYPED_NAVIGATION: i32 = 1;
 /// Whether the page of `me` may go where `nav` says, as the handler of
 /// `navigationRequested` answers there and then; a request nobody
 /// rejects is accepted. The browser asks with its own URL.
+#[cfg_attr(not(web_cef), allow(dead_code))]
 pub(crate) fn ask_navigation(e: &Engine, me: ObjectId, mut nav: Navigation) -> bool {
     if !e.is_alive(me) {
         return true;
