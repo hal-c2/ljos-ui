@@ -6,6 +6,7 @@ use std::sync::{Arc, OnceLock};
 
 use super::{GridLines, Prop3d, SceneSource, Type3d};
 use crate::geometry::CustomGeometry;
+use crate::lightmap::Loaded;
 use crate::math::{Quat, Vec3};
 
 /// A member's value in a [`MapGraph`].
@@ -19,6 +20,8 @@ pub enum MapValue {
     Vector3d(Vec3),
     Quaternion(Quat),
     Url(String),
+    /// A string that is not a URL: a `BakedLightmap`'s `key`.
+    Text(String),
     Object(usize),
     Objects(Vec<usize>),
 }
@@ -28,6 +31,8 @@ pub enum MapValue {
 #[derive(Clone, Debug, Default)]
 pub struct MapGraph {
     objects: Vec<(Type3d, HashMap<String, MapValue>)>,
+    /// The lightmap file every view reads, read already.
+    lightmaps: Option<Arc<Loaded>>,
 }
 
 impl MapGraph {
@@ -60,6 +65,13 @@ impl MapGraph {
                 other => *other = MapValue::Objects(vec![child]),
             }
         }
+        self
+    }
+
+    /// Gives every view the lightmap file `lightmaps`, as a host gives
+    /// the one its `Lightmapper` names once it is read.
+    pub fn set_lightmaps(&mut self, lightmaps: Arc<Loaded>) -> &mut Self {
+        self.lightmaps = Some(lightmaps);
         self
     }
 
@@ -119,6 +131,17 @@ impl SceneSource for MapGraph {
             MapValue::Url(u) => Some(u.clone()),
             _ => None,
         }
+    }
+
+    fn text(&self, o: usize, p: Prop3d) -> Option<String> {
+        match self.get(o, p)? {
+            MapValue::Text(t) => Some(t.clone()),
+            _ => None,
+        }
+    }
+
+    fn lightmaps(&self, _view: usize, _model: usize) -> Option<Arc<Loaded>> {
+        self.lightmaps.clone()
     }
 
     fn object(&self, o: usize, p: Prop3d) -> Option<usize> {
@@ -290,5 +313,109 @@ mod tests {
         for &p in Prop3d::ALL {
             assert_eq!(Prop3d::from_qml_name(p.qml_name()), Some(p));
         }
+    }
+
+    #[test]
+    fn baked_lighting_is_read_off_the_model_the_light_and_the_environment() {
+        use crate::scene::{BakeMode, Lightmapper};
+        let (mut g, view, model, _) = cube();
+        let light = 2;
+        g.set(
+            light,
+            "bakeMode",
+            MapValue::Number(enums::bake_mode::ALL as f64),
+        );
+        let lightmap = g.add(Type3d::BakedLightmap);
+        g.set(lightmap, "key", MapValue::Text("box".into()));
+        g.set(model, "usedInBakedLighting", MapValue::Bool(true))
+            .set(model, "bakedLightmap", MapValue::Object(lightmap))
+            .set(model, "texelsPerUnit", MapValue::Number(4.0));
+        let mapper = g.add(Type3d::Lightmapper);
+        g.set(mapper, "samples", MapValue::Number(16.0)).set(
+            mapper,
+            "source",
+            MapValue::Url("file:baked.bin".into()),
+        );
+        let env = g.add(Type3d::SceneEnvironment);
+        g.set(env, "lightmapper", MapValue::Object(mapper));
+        g.set(view, "environment", MapValue::Object(env));
+
+        let built = build(&g, view);
+        let node = built.scene.node(built.ids[&model]).unwrap();
+        let baked = node.baked.as_ref().expect("used in baked lighting");
+        assert_eq!(baked.key.as_deref(), Some("box"));
+        assert_eq!(baked.texels_per_unit, 4.0);
+        // No file was read: the model is drawn as it is.
+        assert!(baked.lightmap.is_none());
+        assert_eq!(
+            built.scene.node(built.ids[&light]).unwrap().bake_mode,
+            BakeMode::All
+        );
+        let lm = built.scene.environment().lightmapper.as_ref().unwrap();
+        assert_eq!(
+            *lm,
+            Lightmapper {
+                samples: 16,
+                source: "file:baked.bin".into(),
+                ..Lightmapper::default()
+            }
+        );
+
+        // A disabled lightmap is baked into nothing, though the model still
+        // takes part.
+        g.set(lightmap, "enabled", MapValue::Bool(false));
+        let built = build(&g, view);
+        let node = built.scene.node(built.ids[&model]).unwrap();
+        assert_eq!(node.baked.as_ref().unwrap().key, None);
+    }
+
+    #[test]
+    fn a_model_out_of_baked_lighting_has_no_part_in_it() {
+        let (g, view, model, _) = cube();
+        let built = build(&g, view);
+        let node = built.scene.node(built.ids[&model]).unwrap();
+        assert!(node.baked.is_none());
+        assert!(built.scene.environment().lightmapper.is_none());
+    }
+
+    #[test]
+    fn a_keyed_model_draws_the_files_mesh_with_its_map() {
+        use crate::lightmap::{Entry, Lightmaps};
+        use crate::mesh::Mesh;
+        use crate::scene::{MeshSource, Primitive};
+        let (mut g, view, model, _) = cube();
+        let lightmap = g.add(Type3d::BakedLightmap);
+        g.set(lightmap, "key", MapValue::Text("box".into()));
+        g.set(model, "usedInBakedLighting", MapValue::Bool(true))
+            .set(model, "bakedLightmap", MapValue::Object(lightmap));
+        let mut mesh = Mesh::primitive(Primitive::Rectangle);
+        mesh.lightmap_uvs = vec![[0.0, 0.0]; mesh.positions.len()];
+        g.set_lightmaps(Arc::new(Loaded::new(&Lightmaps {
+            entries: vec![Entry {
+                key: "box".into(),
+                mesh,
+                width: 1,
+                height: 1,
+                texels: vec![[0.5, 0.5, 0.5, 1.0]],
+            }],
+        })));
+        let built = build(&g, view);
+        let node = built.scene.node(built.ids[&model]).unwrap();
+        assert!(node.baked.as_ref().unwrap().lightmap.is_some());
+        let NodeKind::Model(m) = &node.kind else {
+            panic!("a model");
+        };
+        assert!(matches!(m.mesh, MeshSource::Custom(_)), "the file's mesh");
+
+        // A key the file does not have draws the model's own mesh, unlit
+        // by any map.
+        g.set(lightmap, "key", MapValue::Text("other".into()));
+        let built = build(&g, view);
+        let node = built.scene.node(built.ids[&model]).unwrap();
+        assert!(node.baked.as_ref().unwrap().lightmap.is_none());
+        let NodeKind::Model(m) = &node.kind else {
+            panic!("a model");
+        };
+        assert!(matches!(m.mesh, MeshSource::Primitive(Primitive::Cube)));
     }
 }

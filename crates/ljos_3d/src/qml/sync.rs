@@ -21,8 +21,8 @@ use std::hash::Hash;
 use std::sync::Arc;
 
 use super::build::{
-    environment, given, grid_lines, kind, material_of, mesh_file, num, on, shadow, skeleton_joints,
-    texture, transform,
+    environment, given, grid_lines, int, kind, material_of, mesh_file, num, on, shadow,
+    skeleton_joints, texture, transform,
 };
 use super::{Built, Prop3d as P, SceneSource, Type3d as T, defaults as d};
 use crate::custom::{Morphing, Morphs};
@@ -30,7 +30,8 @@ use crate::geometry::CustomGeometry;
 use crate::instancing::Skin;
 use crate::math::Mat4;
 use crate::scene::{
-    Environment, Material, MeshSource, Model, Node, NodeId, NodeKind, Resident, Scene,
+    BakeMode, BakedLighting, Environment, Material, MeshSource, Model, Node, NodeId, NodeKind,
+    Resident, Scene,
 };
 
 /// A part of a view read on its own: what a host tracks apart.
@@ -213,9 +214,25 @@ fn part<S: SceneSource>(s: &S, view: S::Object, obj: S::Object) -> Option<Part<S
         n.depth_bias = num(s, obj, P::DepthBias, d::model::DEPTH_BIAS);
         n.casts_reflections = on(s, obj, P::CastsReflections, true);
         n.receives_reflections = on(s, obj, P::ReceivesReflections, false);
+        if on(
+            s,
+            obj,
+            P::UsedInBakedLighting,
+            d::model::USED_IN_BAKED_LIGHTING,
+        ) {
+            n.baked = Some(baked(s, view, obj, &mut n.kind));
+        }
     }
     n.shadow = shadow(s, obj);
     let light = s.is(obj, T::Light);
+    if light {
+        use super::enums::bake_mode as bm;
+        n.bake_mode = match int(s, obj, P::BakeMode, d::light::BAKE_MODE) {
+            bm::INDIRECT => BakeMode::Indirect,
+            bm::ALL => BakeMode::All,
+            _ => BakeMode::Disabled,
+        };
+    }
     let mut part = Part {
         nodes: vec![(None, n)],
         later: if is_model { vec![0] } else { Vec::new() },
@@ -284,6 +301,45 @@ fn part<S: SceneSource>(s: &S, view: S::Object, obj: S::Object) -> Option<Part<S
         part.skin = skin_of(s, obj);
     }
     Some(part)
+}
+
+/// The part the model `obj` takes in baked lighting. Where its
+/// `bakedLightmap` names a key the lightmap file has, the model is drawn by
+/// the file's mesh, laid out for its map, with the map: `kind` is given
+/// that mesh.
+fn baked<S: SceneSource>(
+    s: &S,
+    view: S::Object,
+    obj: S::Object,
+    kind: &mut NodeKind,
+) -> BakedLighting {
+    use d::baked_lightmap as db;
+    let key = s
+        .object(obj, P::BakedLightmap)
+        .filter(|b| s.is(*b, T::BakedLightmap) && on(s, *b, P::Enabled, db::ENABLED))
+        .and_then(|b| s.text(b, P::Key))
+        .filter(|k| !k.is_empty())
+        .map(Arc::<str>::from);
+    let mut baked = BakedLighting {
+        key,
+        texels_per_unit: num(s, obj, P::TexelsPerUnit, d::model::TEXELS_PER_UNIT),
+        lightmap: None,
+    };
+    // A model drawn by its file's sub-meshes keeps them: the file holds one
+    // mesh for the model.
+    let NodeKind::Model(model) = kind else {
+        return baked;
+    };
+    let Some(key) = &baked.key else {
+        return baked;
+    };
+    if let Some(loaded) = s.lightmaps(view, obj)
+        && let Some((geometry, texture)) = loaded.get(key)
+    {
+        model.mesh = MeshSource::Custom(geometry.clone());
+        baked.lightmap = Some(texture.clone());
+    }
+    baked
 }
 
 /// A `ResourceLoader`: a node that draws nothing and holds what the
