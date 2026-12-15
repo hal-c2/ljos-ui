@@ -101,7 +101,11 @@ struct FrameUniform {
     /// The transmission's curve, 1 when on, and 1 where highlights are
     /// widened against aliasing.
     fog_transmit: [f32; 4],
-    /// The DebugSettings term drawn in place of the light, 0 for none.
+    /// x: the DebugSettings term drawn in place of the light, 0 for none.
+    /// y: 1 when the frame is drawn upside down, the same `upside_down` the
+    /// draws' pipeline keys turn to `FrontFace::Cw`; a wireframe's vertex
+    /// stage (`edge_facing`) turns its triangles' sign by it, so their edges
+    /// show the side the rasterizer would cull by. z, w: unused.
     debug: [f32; 4],
     /// The way an orthographic camera's parallel rays run: its forward,
     /// unless a custom projection shears them.
@@ -2819,7 +2823,8 @@ impl Renderer {
         let clip_far = camera.map_or(1.0, |(c, _)| finite_far(c.clip_planes().1));
         fog_uniforms(&mut frame, environment, clip_far);
         frame.debug[0] = environment.debug.material_override as u32 as f32;
-        // Which way round a wireframe's lines read their triangles' corners.
+        // The flip the pipeline keys' front face takes (`PipelineKey::upside_down`),
+        // for edges that cannot ask the rasterizer which side they show.
         frame.debug[1] = if upside_down { 1.0 } else { 0.0 };
         if processed && (!captured || environment.behind) {
             // Tone mapping is the last pass's.
@@ -3570,7 +3575,7 @@ impl Renderer {
                 if let Some(Custom { key, .. }) = draw.custom {
                     // A program's pipeline and block are its own, so the
                     // next lit draw binds its own again.
-                    pass.set_pipeline(self.programs.material(&key));
+                    pass.set_pipeline(&self.programs.material(&key)[0]);
                     pass.set_bind_group(2, &target.custom_slots[slot].group, &[]);
                     slot += 1;
                     bound = None;
@@ -3605,6 +3610,14 @@ impl Renderer {
                         }
                         pass.set_vertex_buffer(3, lines.corners.slice(..));
                         pass.draw(0..lines.count, 0..draw.copies.count);
+                        // A custom material's back, drawn by a pipeline of
+                        // its own (`Programs::material`).
+                        if let Some(Custom { key, .. }) = draw.custom {
+                            for sided in &self.programs.material(&key)[1..] {
+                                pass.set_pipeline(sided);
+                                pass.draw(0..lines.count, 0..draw.copies.count);
+                            }
+                        }
                         // The next mesh bound is bound whole again.
                         bound_mesh = None;
                     }

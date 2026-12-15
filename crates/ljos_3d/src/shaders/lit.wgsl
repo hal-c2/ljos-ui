@@ -71,7 +71,9 @@ struct Frame {
     // widened against aliasing.
     fog_transmit: vec4<f32>,
     // x the term DebugSettings.materialOverride draws in place of the
-    // light, 0 for none (MaterialOverride's numbers).
+    // light, 0 for none (MaterialOverride's numbers). y 1 when the frame is
+    // drawn upside down, as the pipelines' front face is flipped
+    // (edge_facing).
     debug: vec4<f32>,
     // xyz the way an orthographic camera's parallel rays run, its forward
     // unless a custom projection shears them.

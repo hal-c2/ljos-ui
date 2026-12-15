@@ -136,7 +136,9 @@ pub(crate) struct Slot {
 
 pub(crate) struct Programs {
     compiled: HashMap<u64, Compiled>,
-    materials: HashMap<MaterialKey, wgpu::RenderPipeline>,
+    /// One pipeline, or for a wireframe one for each side
+    /// ([`MATERIAL_VERTEX_EDGES`]).
+    materials: HashMap<MaterialKey, Vec<wgpu::RenderPipeline>>,
     effects: HashMap<(u64, wgpu::TextureFormat), wgpu::RenderPipeline>,
     /// What a texture that is missing or disabled reads: opaque black.
     black: Option<wgpu::TextureView>,
@@ -446,66 +448,71 @@ impl Programs {
             }
         };
         let edges = key.wire != crate::wire::Wire::Off;
-        let pipeline = crate::counted::create_render_pipeline(
-            device,
-            &wgpu::RenderPipelineDescriptor {
-                label: Some("ljos_3d custom material"),
-                layout: Some(&c.pipeline_layout),
-                vertex: wgpu::VertexState {
-                    module: &c.module,
-                    entry_point: Some(match (key.extra, edges) {
-                        (false, false) => MATERIAL_VERTEX,
-                        (true, false) => MATERIAL_VERTEX_EXTRA,
-                        (false, true) => MATERIAL_VERTEX_EDGES,
-                        (true, true) => MATERIAL_VERTEX_EXTRA_EDGES,
+        let sides = if edges { 0..2 } else { 0..1 };
+        let pipelines = sides.map(|side| {
+            crate::counted::create_render_pipeline(
+                device,
+                &wgpu::RenderPipelineDescriptor {
+                    label: Some("ljos_3d custom material"),
+                    layout: Some(&c.pipeline_layout),
+                    vertex: wgpu::VertexState {
+                        module: &c.module,
+                        entry_point: Some(match (key.extra, edges) {
+                            (false, false) => MATERIAL_VERTEX,
+                            (true, false) => MATERIAL_VERTEX_EXTRA,
+                            (false, true) => MATERIAL_VERTEX_EDGES[side],
+                            (true, true) => MATERIAL_VERTEX_EXTRA_EDGES[side],
+                        }),
+                        compilation_options: Default::default(),
+                        buffers: &[
+                            Some(vertex.clone()),
+                            Some(crate::gpu_extra::instance_layout()),
+                            key.extra.then(crate::gpu_extra::extra_layout),
+                            edges.then(crate::gpu_extra::edge_layout),
+                        ],
+                    },
+                    primitive: crate::wire::primitive(
+                        key.topology,
+                        key.wire,
+                        key.cull,
+                        wgpu::FrontFace::Ccw,
+                    ),
+                    depth_stencil: Some(wgpu::DepthStencilState {
+                        format: depth_format,
+                        depth_write_enabled: Some(key.depth_write),
+                        depth_compare: Some(wgpu::CompareFunction::LessEqual),
+                        stencil: Default::default(),
+                        bias: Default::default(),
                     }),
-                    compilation_options: Default::default(),
-                    buffers: &[
-                        Some(vertex),
-                        Some(crate::gpu_extra::instance_layout()),
-                        key.extra.then(crate::gpu_extra::extra_layout),
-                        edges.then(crate::gpu_extra::edge_layout),
-                    ],
-                },
-                primitive: crate::wire::primitive(
-                    key.topology,
-                    key.wire,
-                    key.cull,
-                    wgpu::FrontFace::Ccw,
-                ),
-                depth_stencil: Some(wgpu::DepthStencilState {
-                    format: depth_format,
-                    depth_write_enabled: Some(key.depth_write),
-                    depth_compare: Some(wgpu::CompareFunction::LessEqual),
-                    stencil: Default::default(),
-                    bias: Default::default(),
-                }),
-                multisample: wgpu::MultisampleState {
-                    count: key.samples,
-                    ..Default::default()
-                },
-                fragment: Some(wgpu::FragmentState {
-                    module: &c.module,
-                    entry_point: Some(if edges {
-                        MATERIAL_FRAGMENT_EDGES
-                    } else {
-                        MATERIAL_FRAGMENT
+                    multisample: wgpu::MultisampleState {
+                        count: key.samples,
+                        ..Default::default()
+                    },
+                    fragment: Some(wgpu::FragmentState {
+                        module: &c.module,
+                        entry_point: Some(if edges {
+                            MATERIAL_FRAGMENT_EDGES[side]
+                        } else {
+                            MATERIAL_FRAGMENT
+                        }),
+                        compilation_options: Default::default(),
+                        targets: &[Some(wgpu::ColorTargetState {
+                            format: key.format,
+                            blend: Some(blend),
+                            write_mask: wgpu::ColorWrites::ALL,
+                        })],
                     }),
-                    compilation_options: Default::default(),
-                    targets: &[Some(wgpu::ColorTargetState {
-                        format: key.format,
-                        blend: Some(blend),
-                        write_mask: wgpu::ColorWrites::ALL,
-                    })],
-                }),
-                multiview_mask: None,
-                cache: None,
-            },
-        );
-        self.materials.insert(key, pipeline);
+                    multiview_mask: None,
+                    cache: None,
+                },
+            )
+        });
+        self.materials.insert(key, pipelines.collect());
     }
 
-    pub(crate) fn material(&self, key: &MaterialKey) -> &wgpu::RenderPipeline {
+    /// The pipelines a custom draw is drawn with, in turn: one, or for a
+    /// wireframe its front's and its back's.
+    pub(crate) fn material(&self, key: &MaterialKey) -> &[wgpu::RenderPipeline] {
         &self.materials[key]
     }
 
