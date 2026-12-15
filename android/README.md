@@ -66,6 +66,13 @@ version_code = 7
   `[package.metadata.ljos.android] permissions` and asks for it
   (QtCore's `CameraPermission`) before starting the camera; without it the camera's
   `error` says the system refused.
+- `dev.ljos.LjosWebView` is the system's WebView for ljos_webengine's
+  `WebEngineView` (the `webengine` feature of `ljos`). Each view's WebView
+  sits in a layout of the activity under the application's surface and is
+  never shown: it draws into an `ImageReader`, whose pictures the native
+  side makes the view's image. An application that loads pages from the
+  network declares `"INTERNET"` in `[package.metadata.ljos.android]
+  permissions`; `file:`, `data:` and `loadHtml` pages need nothing.
 - The inspector: `ljos android run --mcp=inspect` builds the library with
   `ljos/mcp` and starts the activity with the `dev.ljos.MCP` extra, which
   `LjosActivity` hands to the application as `LJOS_MCP` (in a debuggable

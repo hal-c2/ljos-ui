@@ -196,8 +196,9 @@ media-camera = ["media", "ljos_media/v4l2", "ljos_shell?/media-camera"]
 # CEF's runtime (libcef and its files, about 1.5 GB unpacked, about
 # 335 MB of it shipped) beside the program and the `ljos-webengine-helper`
 # executable (docs/ARCHITECTURE.md §7.9). Without it the module is not
-# installed, as in a Qt without QtWebEngine.
-webengine = ["dep:ljos_webengine", "ljos_webengine/cef", "ljos_shell?/webengine"]
+# installed, as in a Qt without QtWebEngine. On Android the system's
+# WebView draws the pages instead, and nothing is shipped beside the app.
+webengine = ["dep:ljos_webengine", "ljos_webengine/cef", "ljos_webengine/system", "ljos_shell?/webengine"]
 # Ljos.WebRtc: peer connections and data channels (docs/ARCHITECTURE.md
 # §7.10). Off by default: it links a TLS-grade crypto library (ring) and
 # opens UDP sockets, which an application without WebRTC has no use for.
