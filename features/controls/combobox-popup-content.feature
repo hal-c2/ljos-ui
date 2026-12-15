@@ -23,27 +23,21 @@ Feature: A combo box whose popup gets another content item
       import QtQuick
       import QtQuick.Controls.Basic
       Item {
-        id: root; objectName: "root"
-        width: 400; height: 400
+        id: root; objectName: "root"; width: 400; height: 400
         ComboBox {
-          id: c; objectName: "c"
-          width: 100; height: 30
+          id: c; objectName: "c"; width: 100; height: 30
           model: ["One", "Two", "Three"]
           delegate: ItemDelegate {
-            width: 100; height: 30; text: modelData
+            width: 100; height: 30; text: modelData; Component.onCompleted: root.rows[index] = this
             property string home: parent ? parent.objectName || (parent.parent ? parent.parent.objectName : "") : ""
-            Component.onCompleted: root.rows[index] = this
           }
         }
         Component { id: list; ListView { objectName: "list"; implicitHeight: contentHeight; model: c.delegateModel } }
         Component { id: column; Column { objectName: "column" } }
-        function give(content) { const old = c.popup.contentItem; c.popup.contentItem = content.createObject(); old.destroy() }
-        function giveList() { give(list) }
-        function giveColumn() { give(column) }
+        function give(kind) { const old = c.popup.contentItem; c.popup.contentItem = (kind === "list" ? list : column).createObject(); old.destroy() }
         function show() { c.popup.open() }
         function hide() { c.popup.close() }
-        property var rows: []
-        property string home0: ""; property string home1: ""; property string home2: ""; property real place2: -1; property bool fits
+        property var rows: []; property string home0: ""; property string home1: ""; property string home2: ""; property real place2: -1; property bool fits
         function look() {
           const home = (i) => rows[i] ? rows[i].home : "none"
           const r = rows[2]; home0 = home(0); home1 = home(1); home2 = home(2)
@@ -57,7 +51,7 @@ Feature: A combo box whose popup gets another content item
     When the method "show" of "root" is called
     And 100 milliseconds pass
     And the method "hide" of "root" is called
-    And the method "giveList" of "root" is called
+    And the method "give" of "root" is called with "list"
     And the method "show" of "root" is called
     And 100 milliseconds pass
     And the method "look" of "root" is called
@@ -75,7 +69,7 @@ Feature: A combo box whose popup gets another content item
       When the method "show" of "root" is called
       And 100 milliseconds pass
       And the method "hide" of "root" is called
-      And the method "giveColumn" of "root" is called
+      And the method "give" of "root" is called with "column"
       And the method "show" of "root" is called
       And 100 milliseconds pass
       And the method "look" of "root" is called
@@ -85,14 +79,14 @@ Feature: A combo box whose popup gets another content item
 
     @qt-diverges
     Scenario: A column given before the first opening has no rows until then
-      When the method "giveColumn" of "root" is called
+      When the method "give" of "root" is called with "column"
       And 100 milliseconds pass
       And the method "look" of "root" is called
       Then the property "home0" of "root" is "none"
 
     @qt-diverges
     Scenario: A column given before the first opening gets its rows at the opening
-      When the method "giveColumn" of "root" is called
+      When the method "give" of "root" is called with "column"
       And the method "show" of "root" is called
       And 100 milliseconds pass
       And the method "look" of "root" is called
@@ -100,11 +94,11 @@ Feature: A combo box whose popup gets another content item
 
     @qt-diverges
     Scenario: A list given after a column shows the rows in the list
-      When the method "giveColumn" of "root" is called
+      When the method "give" of "root" is called with "column"
       And the method "show" of "root" is called
       And 100 milliseconds pass
       And the method "hide" of "root" is called
-      And the method "giveList" of "root" is called
+      And the method "give" of "root" is called with "list"
       And the method "show" of "root" is called
       And 100 milliseconds pass
       And the method "look" of "root" is called
