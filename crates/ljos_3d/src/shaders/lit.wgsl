@@ -776,6 +776,12 @@ fn corner_texel(vertex: u32, k: u32) -> vec4<u32> {
     return textureLoad(corner_texels, at, 0);
 }
 
+// Whether corner_texels holds the mesh's corners, not the one texel of
+// zeros bound when they do not fit (gpu_extra::no_corners).
+fn has_corners() -> bool {
+    return textureDimensions(corner_texels).x >= CORNER_TEXELS;
+}
+
 fn corner_float(vertex: u32, k: u32) -> vec4<f32> {
     return bitcast<vec4<f32>>(corner_texel(vertex, k));
 }

@@ -174,6 +174,7 @@ pub fn material_with_cubes(
     let lit_failure = shaded.then(|| lit_failure(&fragment_src)).flatten();
     let mut wgsl = String::from(LIT);
     wgsl.push_str(&vs);
+    wgsl.push_str(&private_reset(&vs));
     wgsl.push_str(&the_scenes_probe(fs));
     wgsl.push_str(&material_glue(&out, &ins, shaded, &functions));
     validate(&wgsl)?;
@@ -1887,6 +1888,34 @@ fn stage_module(
         .map_err(|e| SnippetError::Program(e.to_string()))
 }
 
+/// `cmv_ljosreset`, which gives every private global of a vertex module
+/// (as naga writes them, one to a line) the value it starts an invocation
+/// with: its initializer, or zero. A wireframe runs the program again for
+/// its triangle's other corners within one invocation, and a global it
+/// changed would otherwise carry over, whether `ljosglobals` sets it or
+/// not (a declaration of several, one under a condition, one with no value).
+fn private_reset(wgsl: &str) -> String {
+    let mut s = String::from("fn cmv_ljosreset() {\n");
+    for line in wgsl.lines() {
+        let Some(decl) = line
+            .strip_prefix("var<private> ")
+            .and_then(|d| d.trim_end().strip_suffix(';'))
+        else {
+            continue;
+        };
+        let Some((name, rest)) = decl.split_once(':') else {
+            continue;
+        };
+        let value = match rest.split_once(" = ") {
+            Some((_, init)) => init.trim().to_owned(),
+            None => format!("{}()", rest.trim()),
+        };
+        let _ = writeln!(s, "    {} = {value};", name.trim());
+    }
+    s.push_str("}\n");
+    s
+}
+
 fn rename(module: &mut Module, prefix: &str) {
     // Unnamed things (the block with no instance name) would be named
     // alike by both stages' writers.
@@ -2020,8 +2049,11 @@ fn material_glue(out: &[Varying], ins: &[Varying], shaded: bool, f: &Functions) 
          // (lit.wgsl's corner_texels): its VERTEX, its skin and its morphs.\n\
          // A mesh with no second buffer has none of joints, weights or\n\
          // colours, as {MATERIAL_VERTEX} gives the program.\n\
+         // Each corner is run as an invocation of its own: what the program\n\
+         // keeps in its globals starts again as it starts the vertex's own.\n\
          fn cm_corner(vertex: u32, copy: Instance, data: vec4<f32>, index: u32, extra: bool)\n\
          \x20   -> vec4<f32> {{\n\
+         \x20   cmv_ljosreset();\n\
          \x20   let uvs = corner_float(vertex, 2u);\n\
          \x20   var uv1 = uvs.xy;\n\
          \x20   var joints = vec4<u32>(0u);\n\
@@ -2037,9 +2069,14 @@ fn material_glue(out: &[Varying], ins: &[Varying], shaded: bool, f: &Functions) 
          \x20       uv1, corner_float(vertex, 3u), copy, data, index, joints, weights, color, vertex).clip;\n\
          }}\n\
          // The side the triangle shows as the program places all three of\n\
-         // its corners, `v` the vertex's own.\n\
+         // its corners, `v` the vertex's own. With no corner texture its\n\
+         // front: the program could still move the zeros it reads apart\n\
+         // (by its morphs, say), and the corners would disagree.\n\
          fn cm_facing(v: CmVsOut, next: u32, after: u32, copy: Instance, data: vec4<f32>,\n\
          \x20   index: u32, extra: bool) -> f32 {{\n\
+         \x20   if !has_corners() {{\n\
+         \x20       return 1.0;\n\
+         \x20   }}\n\
          \x20   return edge_facing(v.clip, cm_corner(next, copy, data, index, extra),\n\
          \x20       cm_corner(after, copy, data, index, extra));\n\
          }}\n\
@@ -2807,6 +2844,43 @@ mod tests {
             &[],
         )
         .unwrap();
+    }
+
+    #[test]
+    fn private_globals_start_again_with_their_value_or_zero() {
+        let reset = private_reset(
+            "var<private> cmv_s: f32 = 1f;\nvar<private> cmv_c: array<vec2<f32>, 2>;\n\
+             @group(0) @binding(0) var<uniform> cmv_u: f32;\nfn f() {\n    var x: f32;\n}\n",
+        );
+        assert_eq!(
+            reset,
+            "fn cmv_ljosreset() {\n    cmv_s = 1f;\n    cmv_c = array<vec2<f32>, 2>();\n}\n"
+        );
+    }
+
+    /// A vertex program's globals start again for each corner a
+    /// wireframe runs it for, a declaration of several too; and with no
+    /// corner texture the triangle shows its front without running it.
+    #[test]
+    fn a_wireframe_runs_a_vertex_program_afresh_for_each_corner() {
+        let p = material(
+            Some("float s = 1.0, unused = 0.0;\nvoid MAIN() { s = -s; VERTEX.x *= s; }"),
+            Some("void MAIN() { FRAGCOLOR = vec4(1.0); }"),
+            false,
+            &[],
+            &[],
+        )
+        .unwrap();
+        let wgsl = p.wgsl();
+        let reset = &wgsl[wgsl.find("fn cmv_ljosreset()").expect("a reset")..];
+        let reset = &reset[..reset.find('}').unwrap()];
+        assert!(reset.contains("cmv_s = "), "{reset}");
+        let corner = &wgsl[wgsl.find("fn cm_corner(").unwrap()..];
+        let corner = &corner[..corner.find("cm_vertex(").unwrap()];
+        assert!(corner.contains("cmv_ljosreset();"), "{corner}");
+        let facing = &wgsl[wgsl.find("fn cm_facing(").unwrap()..];
+        let guard = facing.find("if !has_corners()").expect("a guard");
+        assert!(guard < facing.find("cm_corner(").unwrap(), "{facing}");
     }
 
     #[test]
