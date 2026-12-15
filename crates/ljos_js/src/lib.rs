@@ -26,6 +26,17 @@
 //! section 6.1). Only the operations that must own the lock (`pump_jobs`,
 //! collection, memory statistics) refuse to run inside a run.
 
+// Android has no native thread locals, and std's fallback for them turns a
+// `const { }` initialiser into the same lazy function as any other, which
+// this lint then reports. Every initialiser here is checked on Linux.
+#![cfg_attr(
+    target_os = "android",
+    allow(
+        clippy::missing_const_for_thread_local,
+        reason = "a false report where thread locals are not native"
+    )
+)]
+
 mod ahead;
 mod bytecode;
 mod color;
