@@ -99,6 +99,24 @@ Feature: A sky drawn by a shader
       When the property "skyboxBlurAmount" of "env" is set to 1
       Then the pixel at 100, 110 of the window is within 40 of "#898989"
 
+    # The fragment shader's file is read when there is no shader code.
+    Scenario: The shader can come from a file
+      Given the text file "sky.frag":
+        """
+        void MAIN() { FRAGCOLOR = vec4(0.5, 0.0, 0.0, 1.0); }
+        """
+      When the property "fragmentShaderCode" of "sky" is set to ""
+      And the property "fragmentShader" of "sky" is set to "sky.frag"
+      Then the pixel at 100, 100 of the window is within 3 of "#a80000"
+
+    # The sky is drawn into a cube radianceMapSize texels across and read
+    # back filtered, so on a small cube the horizon spreads over a texel.
+    Scenario: A small radiance map blurs the horizon
+      When the property "fragmentShaderCode" of "sky" is set to "void MAIN() { FRAGCOLOR = vec4(vec3(step(0.0, normalize(qt_eyeDir).y) * 0.5), 1.0); }"
+      Then the pixel at 100, 110 of the window is within 3 of "#000000"
+      When the property "radianceMapSize" of "sky" is set to 8
+      Then the pixel at 100, 110 of the window is not "#000000"
+
     Scenario: Light brighter than white still shows
       When the property "fragmentShaderCode" of "sky" is set to "void MAIN() { FRAGCOLOR = vec4(2.0, 0.25, 0.0, 1.0); }"
       Then the pixel at 100, 100 of the window is within 3 of "#ef8100"
