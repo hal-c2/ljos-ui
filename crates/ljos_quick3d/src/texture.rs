@@ -662,3 +662,69 @@ fn image(e: &Engine, view: ObjectId, obj: ObjectId, url: &str) -> Option<Texture
     });
     None
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn face(w: u32, h: u32) -> ImageHandle {
+        ImageHandle::from_straight(w, h, vec![255; (w * h * 4) as usize]).unwrap()
+    }
+
+    fn hdr(w: u32, h: u32) -> ImageHandle {
+        ImageHandle::from_rgbe(w, h, vec![128; (w * h * 4) as usize]).unwrap()
+    }
+
+    fn why(faces: &[ImageHandle]) -> String {
+        cube_of_faces(faces).map(|_| ()).unwrap_err()
+    }
+
+    #[test]
+    fn a_source_names_six_faces_or_one_file() {
+        let sides = faces("sky_%p.png");
+        assert_eq!(sides.len(), 6);
+        assert_eq!(sides[0], "sky_posx.png");
+        assert_eq!(sides[5], "sky_negz.png");
+        assert_eq!(faces("file:///a/sky_%25p.png")[3], "file:///a/sky_negy.png");
+        assert_eq!(faces("a.png; b.png"), ["a.png", "b.png"]);
+        assert_eq!(faces("sky.ktx"), ["sky.ktx"]);
+        assert!(faces("").is_empty());
+    }
+
+    #[test]
+    fn six_square_faces_of_a_kind_make_a_cube() {
+        assert!(cube_of_faces(&[(); 6].map(|_| face(4, 4))).is_ok());
+        assert!(cube_of_faces(&[(); 6].map(|_| hdr(4, 4))).is_ok());
+    }
+
+    #[test]
+    fn faces_that_are_not_square_make_no_cube() {
+        let mut faces = [(); 6].map(|_| face(4, 4));
+        faces[2] = face(4, 2);
+        assert!(why(&faces).contains("square"), "{}", why(&faces));
+        // Not one of them square, all the same size.
+        let wide = [(); 6].map(|_| face(4, 2));
+        assert!(why(&wide).contains("square"), "{}", why(&wide));
+    }
+
+    #[test]
+    fn faces_of_different_sizes_make_no_cube() {
+        let mut faces = [(); 6].map(|_| face(4, 4));
+        faces[5] = face(8, 8);
+        assert!(why(&faces).contains("same size"), "{}", why(&faces));
+    }
+
+    #[test]
+    fn faces_mixing_high_dynamic_range_and_not_make_no_cube() {
+        let mut faces = [(); 6].map(|_| face(4, 4));
+        faces[0] = hdr(4, 4);
+        assert!(why(&faces).contains("mix"), "{}", why(&faces));
+    }
+
+    #[test]
+    fn one_file_is_a_cube_only_as_six_stacked_faces() {
+        assert!(cube_of_faces(&[hdr(4, 24)]).is_ok());
+        assert!(why(&[hdr(4, 4)]).contains("KTX"));
+        assert!(why(&[face(4, 24)]).contains("KTX"));
+    }
+}
