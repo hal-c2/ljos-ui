@@ -19,10 +19,7 @@ pub(crate) fn item_data_append(cx: &Cx, child: ObjectId) -> Result<(), EngineErr
         crate::loader::note_child::<crate::loader::Loader>(e, cx.this, child);
         set_parent_item(e, child, Some(cx.this))
     } else {
-        e.batch(|| {
-            push_unique(e, cx.this, Item::RESOURCES.index, child)?;
-            push_unique(e, cx.this, Item::DATA.index, child)
-        })
+        keep_resource(e, cx.this, child)
     }
 }
 
@@ -241,6 +238,20 @@ pub fn sync_parent(
             )?;
         }
         Ok(())
+    })
+}
+
+/// Puts a non-visual `child` in `parent`'s `resources` and `data`, once:
+/// `data` is the resources and the children together, so whatever reads
+/// either list finds it.
+pub(crate) fn keep_resource(
+    engine: &Engine,
+    parent: ObjectId,
+    child: ObjectId,
+) -> Result<(), EngineError> {
+    engine.batch(|| {
+        push_unique(engine, parent, Item::RESOURCES.index, child)?;
+        push_unique(engine, parent, Item::DATA.index, child)
     })
 }
 

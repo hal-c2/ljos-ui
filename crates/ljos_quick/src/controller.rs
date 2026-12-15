@@ -141,10 +141,10 @@ pub fn adopt(e: &Engine, obj: ObjectId, host: ObjectId) -> Result<(), EngineErro
 }
 
 /// A Controller adopted by `host`, which is not what it is declared in:
-/// it and what is declared in it go among the host's resources, and a
-/// gesture that took `was` for its `parent` and its `target` (what it is
-/// declared in, as a gesture does when nobody gives it one, or the host
-/// it had) takes the host.
+/// it and what is declared in it go among the host's resources and its
+/// `data`, and a gesture that took `was` for its `parent` and its
+/// `target` (what it is declared in, as a gesture does when nobody gives
+/// it one, or the host it had) takes the host.
 fn take(
     e: &Engine,
     me: ObjectId,
@@ -187,10 +187,10 @@ fn leave(e: &Engine, me: ObjectId, had: ObjectId) -> Result<(), EngineError> {
     if !e.is_alive(had) {
         return Ok(());
     }
-    e.list_remove(had, Item::RESOURCES.index, me)?;
+    crate::tree::forget_resource(e, had, me)?;
     for child in crate::tree::list(e, me, Controller::DATA.index) {
         if !e.inherits(child, Controller::static_meta()) && !is_item(e, child) {
-            e.list_remove(had, Item::RESOURCES.index, child)?;
+            crate::tree::forget_resource(e, had, child)?;
         }
     }
     Ok(())
@@ -216,13 +216,16 @@ fn listens(e: &Engine, me: ObjectId) -> bool {
 }
 
 /// Puts `child` among `host`'s resources, where what acts on an item is
-/// looked for, unless it is an item (which is a child of what it is
-/// declared in) or there already.
+/// looked for, and in its `data`, unless it is an item (which is a child
+/// of what it is declared in). The one place a moved Controller is put:
+/// `data` is resources and children together, and what reads `data` (a
+/// popup's `contentData`, a host handing its Controllers on to the next
+/// content item) has to find it there as it finds a declared one.
 fn share_resource(e: &Engine, host: ObjectId, child: ObjectId) -> Result<(), EngineError> {
-    if is_item(e, child) || crate::tree::resources(e, host).contains(&child) {
+    if is_item(e, child) {
         return Ok(());
     }
-    e.list_push(host, Item::RESOURCES.index, child)
+    crate::tree::keep_resource(e, host, child)
 }
 
 /// Attaches `me` once `host` has run its own completion handlers: at
