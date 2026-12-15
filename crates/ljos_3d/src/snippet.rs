@@ -2011,13 +2011,33 @@ fn material_glue(out: &[Varying], ins: &[Varying], shaded: bool, f: &Functions) 
          \x20   return cm_vertex(position, normal, uv, uv1, tangent, copy, data, index, joints, weights, color, vertex);\n\
          }}\n\
          {edges}\
-         // The side the triangle shows as the copy and the model place its\n\
-         // corners: a material's own VERTEX moves only the end it is run\n\
-         // for, and its skin is the program's to read, not lit.wgsl's.\n\
-         fn cm_facing(position: vec3<f32>, next: vec3<f32>, after: vec3<f32>, copy: Instance,\n\
-         \x20   skin: mat4x4<f32>) -> f32 {{\n\
-         \x20   return edge_facing(corner_clip(position, copy, skin), corner_clip(next, copy, skin),\n\
-         \x20       corner_clip(after, copy, skin));\n\
+         // Where mesh vertex `vertex`, a corner of the triangle, is as the\n\
+         // program places it, run for it with its own attributes\n\
+         // (lit.wgsl's corner_texels): its VERTEX, its skin and its morphs.\n\
+         // A mesh with no second buffer has none of joints, weights or\n\
+         // colours, as {MATERIAL_VERTEX} gives the program.\n\
+         fn cm_corner(vertex: u32, copy: Instance, data: vec4<f32>, index: u32, extra: bool)\n\
+         \x20   -> vec4<f32> {{\n\
+         \x20   let uvs = corner_float(vertex, 2u);\n\
+         \x20   var uv1 = uvs.xy;\n\
+         \x20   var joints = vec4<u32>(0u);\n\
+         \x20   var weights = vec4<f32>(0.0);\n\
+         \x20   var color = vec4<f32>(1.0);\n\
+         \x20   if extra {{\n\
+         \x20       uv1 = uvs.zw;\n\
+         \x20       joints = corner_texel(vertex, 4u);\n\
+         \x20       weights = corner_float(vertex, 5u);\n\
+         \x20       color = corner_float(vertex, 6u);\n\
+         \x20   }}\n\
+         \x20   return cm_vertex(corner_float(vertex, 0u).xyz, corner_float(vertex, 1u).xyz, uvs.xy,\n\
+         \x20       uv1, corner_float(vertex, 3u), copy, data, index, joints, weights, color, vertex).clip;\n\
+         }}\n\
+         // The side the triangle shows as the program places all three of\n\
+         // its corners, `v` the vertex's own.\n\
+         fn cm_facing(v: CmVsOut, next: u32, after: u32, copy: Instance, data: vec4<f32>,\n\
+         \x20   index: u32, extra: bool) -> f32 {{\n\
+         \x20   return edge_facing(v.clip, cm_corner(next, copy, data, index, extra),\n\
+         \x20       cm_corner(after, copy, data, index, extra));\n\
          }}\n\
          fn cm_vertex(position: vec3<f32>, normal: vec3<f32>, uv: vec2<f32>, uv1: vec2<f32>,\n\
          \x20   tangent: vec4<f32>, copy: Instance, data: vec4<f32>, index: u32, joints: vec4<u32>,\n\
@@ -2120,13 +2140,13 @@ fn sided_vertices() -> String {
              \x20   copy: Instance,\n\
              \x20   @location(11) data: vec4<f32>,\n\
              \x20   @builtin(instance_index) index: u32,\n\
-             \x20   @location(13) next: vec3<f32>,\n\
-             \x20   @location(14) after: vec3<f32>,\n\
+             \x20   @location(13) next: u32,\n\
+             \x20   @location(14) after: u32,\n\
              \x20   @location(15) source: u32,\n\
              ) -> CmVsOut {{\n\
              \x20   let v = cm_vertex(position, normal, uv, uv, tangent, copy, data, index,\n\
              \x20       vec4<u32>(0u), vec4<f32>(0.0), vec4<f32>(1.0), source);\n\
-             \x20   return cm_sided(v, cm_facing(position, next, after, copy, IDENTITY), {side});\n\
+             \x20   return cm_sided(v, cm_facing(v, next, after, copy, data, index, false), {side});\n\
              }}\n\
              @vertex\n\
              fn {extra}(\n\
@@ -2141,12 +2161,12 @@ fn sided_vertices() -> String {
              \x20   @location(9) joints: vec4<u32>,\n\
              \x20   @location(10) weights: vec4<f32>,\n\
              \x20   @location(12) color: vec4<f32>,\n\
-             \x20   @location(13) next: vec3<f32>,\n\
-             \x20   @location(14) after: vec3<f32>,\n\
+             \x20   @location(13) next: u32,\n\
+             \x20   @location(14) after: u32,\n\
              \x20   @location(15) source: u32,\n\
              ) -> CmVsOut {{\n\
              \x20   let v = cm_vertex(position, normal, uv, uv1, tangent, copy, data, index, joints, weights, color, source);\n\
-             \x20   return cm_sided(v, cm_facing(position, next, after, copy, IDENTITY), {side});\n\
+             \x20   return cm_sided(v, cm_facing(v, next, after, copy, data, index, true), {side});\n\
              }}\n"
         );
     }
