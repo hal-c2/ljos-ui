@@ -1,5 +1,8 @@
+# Sources:
+#   docs/ARCHITECTURE.md (section 7.9, "Messages")
+#   https://html.spec.whatwg.org/multipage/comms.html#messageevent
 # Ljós's own: Qt's way between a page and its QML is QtWebChannel, which
-# this is not (docs/ARCHITECTURE.md §7.9, "Messages").
+# this is not.
 # Every page here is a file beside the QML: nothing is fetched from the
 # internet. A run without a web engine leaves these scenarios out and
 # says why.
