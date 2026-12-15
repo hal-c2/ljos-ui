@@ -644,7 +644,27 @@ mod tests {
         scene.set_environment(environment);
         let scene = Arc::new(scene);
         let mut views = Views::default();
-        frame(h, device, &mut views, &scene, &[(9, [64, 64])]);
+        // The cube's front face covers the picture's middle, from about 21
+        // to 43; 37, 32 is off both its edges and its diagonal.
+        let (inside, outside) = ((37, 32), (2, 2));
+        let filled = frame(h, device, &mut views, &cube(), &[(8, [64, 64])]);
+        // SAFETY: the context is current, and the picture is GL's.
+        let (face, empty) = unsafe {
+            (
+                texel(&h.glow, filled[0], inside),
+                texel(&h.glow, filled[0], outside),
+            )
+        };
+        assert_ne!(face, empty, "on {}: the cube is not drawn", h.name);
+        let wire = frame(h, device, &mut views, &scene, &[(9, [64, 64])]);
+        // SAFETY: as above.
+        let (face, empty) = unsafe {
+            (
+                texel(&h.glow, wire[0], inside),
+                texel(&h.glow, wire[0], outside),
+            )
+        };
+        assert_eq!(face, empty, "on {}: the face is filled, not lined", h.name);
         if device
             .device
             .features()
@@ -662,6 +682,40 @@ mod tests {
         }
         assert!(frame(h, device, &mut views, &scene, &[]).is_empty());
         let _ = views.clear();
+    }
+
+    /// The RGBA8 texel of `texture` at `(x, y)`, read through a
+    /// framebuffer of its own.
+    ///
+    /// # Safety
+    ///
+    /// `gl` must be current.
+    unsafe fn texel(gl: &glow::Context, texture: glow::Texture, (x, y): (i32, i32)) -> [u8; 4] {
+        let mut p = [0u8; 4];
+        // SAFETY: the caller made the context current.
+        unsafe {
+            let fb = gl.create_framebuffer().expect("a GL framebuffer");
+            gl.bind_framebuffer(glow::FRAMEBUFFER, Some(fb));
+            gl.framebuffer_texture_2d(
+                glow::FRAMEBUFFER,
+                glow::COLOR_ATTACHMENT0,
+                glow::TEXTURE_2D,
+                Some(texture),
+                0,
+            );
+            gl.read_pixels(
+                x,
+                y,
+                1,
+                1,
+                glow::RGBA,
+                glow::UNSIGNED_BYTE,
+                glow::PixelPackData::Slice(Some(&mut p)),
+            );
+            gl.bind_framebuffer(glow::FRAMEBUFFER, None);
+            gl.delete_framebuffer(fb);
+        }
+        p
     }
 
     /// A view drawn frame after frame has a timed drawing's GPU time read
