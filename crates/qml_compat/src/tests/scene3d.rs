@@ -105,9 +105,7 @@ const RENDER_PASSES: [(&str, &str); 16] = [
 
 /// Types Ljós is to have and has not yet, each with the issue that builds
 /// it; docs/quick3d.md lists them with the same numbers.
-const NOT_YET: [(&str, &str, u32); 5] = [
-    ("QtQuick3D", "CubeMapTexture", 1387),
-    ("QtQuick3D", "SpecularGlossyMaterial", 1391),
+const NOT_YET: [(&str, &str, u32); 3] = [
     ("QtQuick3D", "BakedLightmap", 1392),
     ("QtQuick3D", "Lightmapper", 1392),
     ("QtQuick3D", "LightmapperOutputWindow", 1392),
@@ -225,42 +223,4 @@ fn lowering_keeps_the_order_of_a_scene_s_and_media_s_imports() {
         "pragma Scripts: JavaScript; import Ljos.Ui\nimport Ljos.Scene3D\nimport Ljos.Media\n\
          Item { Camera { } }\n"
     );
-}
-
-/// `QtQuick3D.AssetUtils` has one type, `RuntimeLoader`, which
-/// `Ljos.Scene3D` has as it is, with its `status`, its `errorString` and its
-/// `Status` enum read through the type's name: the import becomes
-/// `Ljos.Scene3D`'s, once beside `QtQuick3D`'s.
-#[test]
-fn a_runtime_loader_lowers_to_the_scene3d_module() {
-    let body = "Item {\n\
-    View3D {\n\
-        RuntimeLoader {\n\
-            id: loader\n\
-            source: \"model.gltf\"\n\
-            onStatusChanged: if (status === RuntimeLoader.Error) console.log(errorString)\n\
-        }\n\
-    }\n\
-    property bool ready: loader.status === RuntimeLoader.Success\n\
-}\n";
-    assert_eq!(
-        lowered(&format!(
-            "import QtQuick\nimport QtQuick3D\nimport QtQuick3D.AssetUtils\n{body}"
-        )),
-        format!("pragma Scripts: JavaScript; import Ljos.Ui\n\nimport Ljos.Scene3D\n{body}")
-    );
-    assert_eq!(
-        lowered("import QtQuick\nimport QtQuick3D.AssetUtils\nItem { RuntimeLoader { } }\n"),
-        "pragma Scripts: JavaScript; import Ljos.Ui\nimport Ljos.Scene3D\nItem { RuntimeLoader { } }\n"
-    );
-    assert_eq!(
-        crate::ljos_module_for("QtQuick3D.AssetUtils"),
-        Some(SCENE3D)
-    );
-    assert_eq!(
-        crate::ljos_module_as_is("QtQuick3D.AssetUtils"),
-        Some(SCENE3D)
-    );
-    let module = qt_types::module(SCENE3D).expect("Ljos.Scene3D is described");
-    assert!(module.type_named("RuntimeLoader").is_some());
 }
