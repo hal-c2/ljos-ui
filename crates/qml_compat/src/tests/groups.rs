@@ -1083,3 +1083,90 @@ fn a_kept_file_naming_a_member_by_a_string_keeps_the_file_it_renames() {
         }
     }
 }
+
+/// A `Loader` whose `source` is made as it runs may load any file beside
+/// it: the file keeps every file it uses, whether that is the reason it
+/// gives or one past it.
+#[test]
+fn a_kept_file_whose_loader_source_is_made_as_it_runs_keeps_what_it_uses() {
+    let swatch = "import QtQuick\nRectangle { color: \"red\" }\n";
+    let made = "property string page: \"Swatch\"; Loader { source: page + \".qml\" }";
+    for main in [
+        format!("Swatch {{ }} {made}"),
+        format!("OpacityAnimator {{ }} Swatch {{ }} {made}"),
+    ] {
+        let files = std::collections::BTreeMap::from([
+            (
+                "app/Main".to_string(),
+                alone(&format!("import QtQuick\nItem {{ {main} }}\n")),
+            ),
+            ("app/Swatch".to_string(), alone(swatch)),
+        ]);
+        let outcomes = group(&files);
+        let Outcome::Kept(kept) = &outcomes["app/Swatch"] else {
+            panic!("{main}: {:?}", outcomes["app/Swatch"]);
+        };
+        assert_eq!(
+            kept.to_string(),
+            "it is used by `Main.qml`, which is kept: a `Loader`'s `source` is made as it runs, so \
+             what it loads is not known",
+            "{main}"
+        );
+    }
+}
+
+/// A file of the project placed in Qt's layout whose size there the pass
+/// does not know, or whose `Repeater` root makes what it does not read, is
+/// laid out as Qt's: lowered, it would be Ljós's, so it is kept with the
+/// file that places it, whatever that file is kept for first.
+#[test]
+fn a_file_placed_in_a_kept_layout_the_pass_cannot_size_is_kept() {
+    let layouts = Root {
+        type_name: "RowLayout".to_owned(),
+        imports: vec!["QtQuick".to_owned(), "QtQuick.Layouts".to_owned()],
+        ..Root::default()
+    };
+    let strip = "import QtQuick\nimport QtQuick.Layouts\nRowLayout { Rectangle { Layout.fillWidth: true; implicitWidth: 30; implicitHeight: 20 } }\n";
+    let cells = "import QtQuick\nRepeater { model: 3; Rectangle { implicitWidth: 30; implicitHeight: 20 } }\n";
+    for (name, file, root, says) in [
+        (
+            "Strip",
+            strip,
+            layouts,
+            "whose size in a `ColumnLayout` the pass does not know",
+        ),
+        (
+            "Cells",
+            cells,
+            root_of("Repeater", &[]),
+            "whose root is a `Repeater`",
+        ),
+    ] {
+        let locals = move |n: &str| (n == name).then(|| root.clone());
+        for main in [
+            format!("ColumnLayout {{ width: 200; {name} {{ }} }}"),
+            format!("Item {{ OpacityAnimator {{ }} ColumnLayout {{ width: 200; {name} {{ }} }} }}"),
+        ] {
+            let source = format!("import QtQuick\nimport QtQuick.Layouts\n{main}\n");
+            let files = std::collections::BTreeMap::from([
+                ("app/Main".to_string(), alone_in(&source, &locals)),
+                (format!("app/{name}"), alone_in(file, &no_locals)),
+            ]);
+            assert!(
+                matches!(files[&format!("app/{name}")].outcome, Outcome::Lowered(_)),
+                "{name} alone: {:?}",
+                files[&format!("app/{name}")].outcome
+            );
+            let outcomes = group(&files);
+            let Outcome::Kept(kept) = &outcomes[&format!("app/{name}")] else {
+                panic!("{main}: {:?}", outcomes[&format!("app/{name}")]);
+            };
+            let kept = kept.to_string();
+            assert!(
+                kept.starts_with("it is used by `Main.qml`, which is kept: ")
+                    && kept.contains(says),
+                "{main}: {kept}"
+            );
+        }
+    }
+}

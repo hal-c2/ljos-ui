@@ -492,9 +492,18 @@ fn what_the_pass_cannot_type_keeps_the_file() {
 
 fn alone(source: &str) -> Alone {
     let locals = |name: &str| (name == "Button").then(|| root_of("Rectangle", &["color"]));
+    alone_in(source, &locals)
+}
+
+/// What the project's loader reads of `source` alone, with the files
+/// beside it `locals`: as `ljos migrate` does, every reason a kept file is
+/// kept for is read too.
+fn alone_in(source: &str, locals: &dyn Locals) -> Alone {
+    let mut references = references(source);
+    references.reasons = reasons(source, None, locals);
     Alone {
-        outcome: lower(source, &locals),
-        references: references(source),
+        outcome: lower(source, locals),
+        references,
         uses: Vec::new(),
         described: false,
         ljos: false,

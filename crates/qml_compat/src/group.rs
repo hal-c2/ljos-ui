@@ -62,6 +62,12 @@ pub struct References {
     /// read, found whatever else keeps it: the lowering stops at the first
     /// reason it finds, so a file kept for an import never shows this one.
     pub hides: Option<Hidden>,
+    /// Every reason the pass keeps the file, where it keeps it, in the
+    /// order they stand: a later one may bear on the files it uses (a
+    /// `Loader` whose `source` is made as it runs, a file whose size in a
+    /// layout is not known) where the first, which the outcome gives, does
+    /// not. Empty for a file the pass lowers or leaves as it is.
+    pub reasons: Vec<Kept>,
 }
 
 /// What a file does with the files it uses that the pass cannot read: a
@@ -814,16 +820,26 @@ pub fn group(files: &BTreeMap<String, Alone>) -> BTreeMap<String, Outcome> {
     let mut alone: Vec<Outcome> = files.values().map(|file| file.outcome.clone()).collect();
     let first = alone.clone();
     // A file kept for a reason of its own that also hides its uses keeps
-    // them for what it hides, which the reason it gives does not say.
+    // them for what it hides, which the reason it gives does not say: a
+    // later reason of the pass's, or what the file does that no reason
+    // reads.
     let hiding: Vec<Option<Kept>> = first
         .iter()
         .zip(files.values())
         .map(|(outcome, file)| match outcome {
             Outcome::Kept(kept) if hides_its_uses(&kept.cause) => Some(kept.clone()),
-            Outcome::Kept(kept) => file.references.hides.map(|hidden| Kept {
-                cause: hidden.cause(),
-                at: kept.at,
-            }),
+            Outcome::Kept(kept) => file
+                .references
+                .reasons
+                .iter()
+                .find(|reason| hides_its_uses(&reason.cause))
+                .cloned()
+                .or_else(|| {
+                    file.references.hides.map(|hidden| Kept {
+                        cause: hidden.cause(),
+                        at: kept.at,
+                    })
+                }),
             Outcome::Lowered(_) | Outcome::Unchanged => None,
         })
         .collect();
@@ -849,6 +865,25 @@ pub fn group(files: &BTreeMap<String, Alone>) -> BTreeMap<String, Outcome> {
             }
         }
         next = after;
+    }
+    // A kept file's reason that names a file it uses for what Qt's layout
+    // reads of it (its size, the items its `Repeater` root makes) keeps
+    // that file: lowered, it would be laid out as Ljós's, which the reason
+    // says the pass cannot tell is Qt's.
+    for (by, (outcome, file)) in first.iter().zip(files.values()).enumerate() {
+        let Outcome::Kept(kept) = outcome else {
+            continue;
+        };
+        for reason in std::iter::once(kept).chain(&file.references.reasons) {
+            let Some(name) = laid_out(&reason.cause) else {
+                continue;
+            };
+            for used in files_named(&keys, &uses, by, name) {
+                if matches!(first[used], Outcome::Lowered(_)) && kept_by[used].is_none() {
+                    kept_by[used] = Some((by, reason.clone()));
+                }
+            }
+        }
     }
     for (at, kept) in kept_by.into_iter().enumerate() {
         if let Some((by, why)) = kept {
@@ -883,16 +918,33 @@ pub fn group(files: &BTreeMap<String, Alone>) -> BTreeMap<String, Outcome> {
 
 /// Whether a file kept for `cause` does with the files it uses what the
 /// pass cannot read: it makes objects from QML text, which may name them
-/// and bind Qt's names on them, or it reads or sets a `Loader`'s `source`,
-/// which names a file by its `.qml` address at run time; or it is one
+/// and bind Qt's names on them, or it reads, sets or makes as it runs a
+/// `Loader`'s `source`, which names a file by its `.qml` address at run
+/// time (`page + ".qml"` may be any file beside it); or it is one
 /// `ljos migrate` was not named, which it reads but does not migrate. Such
 /// a file keeps every file it uses. Any other kept file binds on the files
 /// it uses only what [`bound_as_qt`] reads.
 fn hides_its_uses(cause: &Cause) -> bool {
+    use crate::cause::Loader;
     matches!(
         cause,
-        Cause::ComponentText | Cause::Loader(crate::cause::Loader::SourceRead) | Cause::NotNamed
+        Cause::ComponentText
+            | Cause::TextObjects
+            | Cause::Loader(Loader::SourceRead | Loader::SourceMade)
+            | Cause::NotNamed
     )
+}
+
+/// The file of the project a reason says Qt's layout reads what the pass
+/// cannot of: its size, or the items its `Repeater` root makes.
+fn laid_out(cause: &Cause) -> Option<&str> {
+    use crate::cause::Layout;
+    match cause {
+        Cause::Layout(Layout::FileSize { name, .. } | Layout::FileRepeater { name, .. }) => {
+            Some(name)
+        }
+        _ => None,
+    }
 }
 
 /// Whether the pass writes the file of `outcome` as it is in Qt's QML: it
