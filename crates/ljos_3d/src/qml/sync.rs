@@ -1484,7 +1484,11 @@ mod tests {
         f.g.set(f.view, "environment", MapValue::Object(env));
         synced(&f, &mut kept, &[Piece::Environment]);
         f.g.set(env, "clearColor", MapValue::Color([0.0, 0.0, 1.0, 1.0]));
-        f.g.set(env, "backgroundMode", MapValue::Number(1.0));
+        f.g.set(
+            env,
+            "backgroundMode",
+            MapValue::Number(f64::from(crate::qml::enums::background::COLOR)),
+        );
         let s = synced(&f, &mut kept, &[Piece::Environment]);
         assert_eq!(s.read, 1);
         assert!(s.changed);
