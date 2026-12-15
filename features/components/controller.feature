@@ -292,6 +292,54 @@ Feature: Controllers: behaviour an item is given by declaring it
       Then the property "taps" of "root" is 1
       And the property "nested" of "root" is 1
 
+    Scenario: A popup's Controllers and gestures move on each time its content item is replaced
+      Given the QML:
+        """qml
+        import QtQuick
+        import QtQuick.Controls
+        import Ljos.Core
+        Item {
+          id: root; objectName: "root"; width: 400; height: 300
+          property int taps: 0
+          property int nested: 0
+          property int detaches: 0
+          property string where: ""
+          Popup {
+            id: popup; objectName: "popup"
+            x: 0; y: 0; width: 200; height: 200; padding: 0
+            Component.onCompleted: open()
+            TapHandler { onTapped: root.taps = root.taps + 1 }
+            Controller {
+              id: c; objectName: "c"
+              property bool onNew: false
+              property int attaches: 0
+              onAttached: (host) => { attaches = attaches + 1; onNew = host === second }
+              onDetached: root.detaches = root.detaches + 1
+              TapHandler { onTapped: root.nested = root.nested + 1 }
+            }
+          }
+          Item { id: first }
+          Item { id: second }
+          function toFirst() { popup.contentItem = first }
+          function toSecond() { popup.contentItem = second }
+          function look() {
+            const has = (list) => Array.from(list).includes(c)
+            where = [has(popup.contentData), has(first.data), has(second.data)].join()
+          }
+        }
+        """
+      When the method "toFirst" of "root" is called
+      And the method "toSecond" of "root" is called
+      And the method "look" of "root" is called
+      Then the property "onNew" of "c" is true
+      And the property "attaches" of "c" is 3
+      And the property "detaches" of "root" is 2
+      And the property "where" of "root" is "true,false,true"
+      When the user presses the pointer at 50, 50
+      And the user releases the pointer at 50, 50
+      Then the property "taps" of "root" is 1
+      And the property "nested" of "root" is 1
+
   Rule: A TypeScript module exports a Controller with controller({ … })
 
     Background:
