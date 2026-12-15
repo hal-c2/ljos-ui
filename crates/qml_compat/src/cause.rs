@@ -166,6 +166,10 @@ pub enum Cause {
     GrabPermissions,
     /// `createQmlObject` read off something other than the global `Qt`.
     ComponentText,
+    /// A file kept for a reason of its own also makes objects from QML
+    /// text (`createQmlObject`), which may bind Qt's names on the files it
+    /// uses.
+    TextObjects,
     /// An attached object read off a non-item `on`.
     AttachedOffNoItem {
         name: String,
@@ -828,6 +832,9 @@ impl fmt::Display for Cause {
                 "`{path}` is a script of the project's, not the module of this file's rows"
             ),
             Cause::NotNamed => f.write_str("it is not named: name it too"),
+            Cause::TextObjects => f.write_str(
+                "it makes objects from QML text, which may bind Qt's names on the files it uses",
+            ),
             Cause::InTheWay { to } => {
                 write!(f, "it would be renamed to {to}, but {to} is in the way")
             }

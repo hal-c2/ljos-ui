@@ -346,7 +346,12 @@ impl Lowering {
                 at: 0,
             });
         }
-        let references = references_in(&parsed);
+        let mut references = references_in(&parsed);
+        // Kept for a reason of its own, a file not named is still not
+        // written: what names the files it uses stays as it is.
+        if !file.named && !file.ljos {
+            references.hides.get_or_insert(crate::Hidden::NotNamed);
+        }
         let uses = references
             .modules
             .iter()

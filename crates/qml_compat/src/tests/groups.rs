@@ -910,3 +910,165 @@ fn a_root_two_files_may_be_is_read_through_either() {
         "{kept}"
     );
 }
+
+/// A file kept for another reason still does with the files it uses what
+/// the pass cannot read: the lowering stops at the first reason it finds,
+/// and reads no further, but what the file hides is found apart from it.
+#[test]
+fn a_file_kept_for_another_reason_that_hides_its_uses_keeps_them() {
+    let swatch = "import QtQuick\nRectangle { color: \"red\" }\n";
+    // Each is kept first for `OpacityAnimator`, which is not in Ljos.Ui,
+    // and then hides what it does with `Swatch`.
+    for (main, hides) in [
+        (
+            "OpacityAnimator { } Swatch { } function f(q) { q.createQmlObject(\"Swatch { color: 'blue' }\", this) }",
+            "makes objects from QML text",
+        ),
+        (
+            "OpacityAnimator { } Swatch { } function f(q) { q[\"createQmlObject\"](\"Swatch { color: 'blue' }\", this) }",
+            "makes objects from QML text",
+        ),
+        (
+            "OpacityAnimator { } Swatch { } function f() { Qt.createQmlObject(\"Swatch { color: 'blue' }\", this) }",
+            "makes objects from QML text",
+        ),
+        (
+            "OpacityAnimator { } Loader { id: l; source: \"Swatch.qml\" } function f() { l.source = \"Swatch.qml\" }",
+            "a `Loader`'s `source`",
+        ),
+        (
+            "OpacityAnimator { } Loader { source: \"Swatch.qml\"; onSourceChanged: {} }",
+            "a `Loader`'s `source`",
+        ),
+        (
+            "OpacityAnimator { } Loader { source: \"Swatch.qml\"; function f() { setSource(\"Swatch.qml\") } }",
+            "a `Loader`'s `source`",
+        ),
+    ] {
+        let files = std::collections::BTreeMap::from([
+            (
+                "app/Main".to_string(),
+                alone(&format!("import QtQuick\nItem {{ {main} }}\n")),
+            ),
+            ("app/Swatch".to_string(), alone(swatch)),
+        ]);
+        let Outcome::Kept(first) = &files["app/Main"].outcome else {
+            panic!("{main}: {:?}", files["app/Main"].outcome);
+        };
+        assert!(first.to_string().contains("OpacityAnimator"), "{first}");
+        let outcomes = group(&files);
+        let Outcome::Kept(kept) = &outcomes["app/Swatch"] else {
+            panic!("{main}: {:?}", outcomes["app/Swatch"]);
+        };
+        let kept = kept.to_string();
+        assert!(
+            kept.starts_with("it is used by `Main.qml`, which is kept") && kept.contains(hides),
+            "{main}: {kept}"
+        );
+    }
+}
+
+/// A kept file that reads a `Loader`'s `source` of its own, or names
+/// `createQmlObject` nowhere, hides nothing: it keeps only what it binds
+/// a renamed name on.
+#[test]
+fn a_kept_file_that_hides_nothing_keeps_only_what_it_binds_on() {
+    let swatch = "import QtQuick\nRectangle { color: \"red\" }\n";
+    for main in [
+        "OpacityAnimator { } Swatch { }",
+        "OpacityAnimator { } Loader { id: l; source: \"Swatch.qml\" } Item { property url source; function f() { source = \"x\" } }",
+        "OpacityAnimator { } Swatch { } function f(o) { o.createObject(this) }",
+    ] {
+        let files = std::collections::BTreeMap::from([
+            (
+                "app/Main".to_string(),
+                alone(&format!("import QtQuick\nItem {{ {main} }}\n")),
+            ),
+            ("app/Swatch".to_string(), alone(swatch)),
+        ]);
+        let outcomes = group(&files);
+        assert!(
+            matches!(outcomes["app/Swatch"], Outcome::Lowered(_)),
+            "{main}: {:?}",
+            outcomes["app/Swatch"]
+        );
+    }
+}
+
+/// What names a member of an object by a string (a `Synchronizer`'s
+/// `sourceProperty` of its `sourceObject`, an animation's `property` or
+/// `properties` of its `target` or `targets`) binds that name on the
+/// object's type, as a `Binding`'s `property` does: lowered, the string
+/// would name a member the object no longer has.
+#[test]
+fn a_kept_file_naming_a_member_by_a_string_keeps_the_file_it_renames() {
+    let swatch = "import QtQuick\nRectangle { color: \"red\" }\n";
+    let label = "import QtQuick\nText { color: \"red\" }\n";
+    for (main, held) in [
+        (
+            "Swatch { id: s } Synchronizer { sourceObject: s; sourceProperty: \"color\" }",
+            true,
+        ),
+        (
+            "Swatch { id: s } Item { id: t; property color c } Synchronizer { sourceObject: t; sourceProperty: \"c\"; targetObject: s; targetProperty: \"color\" }",
+            true,
+        ),
+        (
+            "Swatch { id: s } ColorAnimation { target: s; property: \"color\" }",
+            true,
+        ),
+        (
+            "Swatch { id: s } NumberAnimation { targets: [s]; properties: \"x,color\" }",
+            true,
+        ),
+        (
+            "Swatch { id: s } PropertyAction { target: (s); property: \"color\" }",
+            true,
+        ),
+        // `x` keeps its name.
+        (
+            "Swatch { id: s } Synchronizer { sourceObject: s; sourceProperty: \"x\" }",
+            false,
+        ),
+        (
+            "Swatch { id: s } NumberAnimation { target: s; properties: \"x, y\" }",
+            false,
+        ),
+        // Text's `color` keeps its name.
+        (
+            "Label { id: s } Synchronizer { sourceObject: s; sourceProperty: \"color\" }",
+            false,
+        ),
+    ] {
+        let files = std::collections::BTreeMap::from([
+            (
+                "app/Main".to_string(),
+                alone(&format!(
+                    "import QtQuick\nimport Qt.labs.synchronizer\nItem {{ OpacityAnimator {{ }} {main} }}\n"
+                )),
+            ),
+            ("app/Swatch".to_string(), alone(swatch)),
+            ("app/Label".to_string(), alone(label)),
+        ]);
+        assert!(
+            matches!(files["app/Main"].outcome, Outcome::Kept(_)),
+            "{main}: {:?}",
+            files["app/Main"].outcome
+        );
+        let outcomes = group(&files);
+        let used = if main.starts_with("Label") {
+            "app/Label"
+        } else {
+            "app/Swatch"
+        };
+        match (held, &outcomes[used]) {
+            (true, Outcome::Kept(kept)) => assert!(
+                kept.to_string()
+                    .starts_with("`Main.qml` is left as it is and binds `color` on it"),
+                "{main}: {kept}"
+            ),
+            (false, Outcome::Lowered(_)) => {}
+            (_, outcome) => panic!("{main}: {outcome:?}"),
+        }
+    }
+}

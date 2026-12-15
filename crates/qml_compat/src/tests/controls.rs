@@ -105,7 +105,9 @@ fn a_file_of_the_controls_alone_has_the_line_on_their_import() {
 
 /// The controls of Qt's Basic style that Ljós's has not yet, each with
 /// the issue that adds it. A file that makes one is kept, so it is not
-/// lowered onto a module without it.
+/// lowered onto a module without it, where Qt's type table describes the
+/// control: built without it (`LJOS_QT_TYPES=none`), the pass knows no
+/// such type and lowers the file unchecked.
 const QT_BASIC_CONTROLS_LJOS_LACKS: &[(&str, &str)] = &[
     // Qt 6.10's; hal-c2/ljos-ui#1383.
     ("SearchField", "#1383"),
@@ -114,7 +116,8 @@ const QT_BASIC_CONTROLS_LJOS_LACKS: &[(&str, &str)] = &[
 /// Every control Qt's Basic style has is in Ljós's but those
 /// `QT_BASIC_CONTROLS_LJOS_LACKS` names, so no file is kept for making
 /// one; a control on that list keeps the file, and leaves the list once
-/// Ljós has it.
+/// Ljós has it. Without Qt's type table the list's controls are not among
+/// the names read here, so what keeps a file is only checked with it.
 #[test]
 fn every_control_of_qt_s_basic_style_is_in_ljos_controls() {
     let controls = qt_types::module(CONTROLS).expect("Ljos.Controls.Basic is described");
