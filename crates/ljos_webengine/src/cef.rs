@@ -1220,6 +1220,9 @@ struct Dev {
     adding: usize,
     /// The origin of every context scripts run in, in any frame.
     origins: HashMap<i64, String>,
+    /// The frame of every context that is its document's own world, not
+    /// an isolated one: a message is taken only from the main frame's.
+    page_worlds: HashMap<i64, String>,
     /// Reads Chromium hears as from a page with the focus, not yet
     /// answered. Focus emulation is one switch for the page, so it is on
     /// from the first until the last has its answer: a page may read
@@ -1924,6 +1927,50 @@ const ASK_FIRST: &str = r#"((EVERY_TIME, MARK) => {
     }
   }
 })"#;
+
+/// What [`HOST`] calls with each message the page posts, as JSON.
+const POSTING: &str = "__ljosPost";
+/// What the view calls in the page with each message it posts, as JSON.
+const DELIVER: &str = "__ljosDeliver";
+
+/// The page's way to its view: `ljosHost`, in the main frame's own world
+/// only, so a frame inside the page (an advertisement, a widget of
+/// another site) cannot speak for it. A message goes as JSON, so what
+/// arrives is a copy and a value JSON cannot write (a function,
+/// `undefined`) is refused where it is posted. As with [`ASK_FIRST`], the
+/// binding is looked for when the page posts: it may come to a new
+/// document after this script does.
+const HOST: &str = r#"(() => {
+  if (globalThis.top !== globalThis) return;
+  const host = new EventTarget();
+  let handler = null;
+  Object.defineProperty(host, "onmessage", {
+    get: () => handler,
+    set: f => {
+      if (handler) host.removeEventListener("message", handler);
+      handler = typeof f === "function" ? f : null;
+      if (handler) host.addEventListener("message", handler);
+    },
+  });
+  host.postMessage = function postMessage(message) {
+    const text = JSON.stringify(message);
+    if (typeof text !== "string")
+      throw new TypeError("ljosHost.postMessage: the message cannot be written as JSON");
+    const post = globalThis.__ljosPost;
+    if (typeof post === "function") post(text);
+  };
+  Object.defineProperty(globalThis, "ljosHost", { value: host, enumerable: false });
+  Object.defineProperty(globalThis, "__ljosDeliver", {
+    value: text => host.dispatchEvent(new MessageEvent("message", { data: JSON.parse(text) })),
+  });
+})();"#;
+
+/// The expression that hands `json` to the page's `ljosHost`; nothing in a
+/// page that has none (scripts off, a page still loading).
+fn deliver_script(json: &str) -> String {
+    let text = serde_json::to_string(json).expect("a string is JSON");
+    format!("globalThis.{DELIVER} && globalThis.{DELIVER}({text})")
+}
 
 /// [`ASK_FIRST`] for a profile that keeps answers as `keep` says.
 fn ask_first_script(keep: Keep) -> String {
@@ -3420,6 +3467,13 @@ fn dev_event(shared: &Shared, method: &str, params: &Json) {
             if let (Some(id), Some(origin)) = (c["id"].as_i64(), c["origin"].as_str()) {
                 dev.origins.insert(id, origin.to_owned());
             }
+            if let (Some(id), Some(frame), Some(true)) = (
+                c["id"].as_i64(),
+                c["auxData"]["frameId"].as_str(),
+                c["auxData"]["isDefault"].as_bool(),
+            ) {
+                dev.page_worlds.insert(id, frame.to_owned());
+            }
             let main = c["auxData"]["frameId"].as_str() == dev.main_frame.as_deref();
             if let (true, Some(name), Some(id)) = (main, c["name"].as_str(), c["id"].as_i64())
                 && let Some(world) = name
@@ -3451,6 +3505,7 @@ fn dev_event(shared: &Shared, method: &str, params: &Json) {
             if let Some(gone) = params["executionContextId"].as_i64() {
                 dev.contexts.retain(|_, c| *c != gone);
                 dev.origins.remove(&gone);
+                dev.page_worlds.remove(&gone);
                 drop(dev);
                 scripted_gone(shared, Some(gone));
             }
@@ -3458,8 +3513,21 @@ fn dev_event(shared: &Shared, method: &str, params: &Json) {
         "Runtime.executionContextsCleared" => {
             dev.contexts.clear();
             dev.origins.clear();
+            dev.page_worlds.clear();
             drop(dev);
             scripted_gone(shared, None);
+        }
+        "Runtime.bindingCalled" if params["name"].as_str() == Some(POSTING) => {
+            // The binding is on every frame's global; only the page the
+            // view shows talks to it (`HOST` gives no other frame a way).
+            let from_page = params["executionContextId"]
+                .as_i64()
+                .and_then(|c| dev.page_worlds.get(&c))
+                .is_some_and(|frame| dev.main_frame.as_deref() == Some(frame));
+            drop(dev);
+            if from_page && let Some(payload) = params["payload"].as_str() {
+                shared.sink.send(Ev::Message(payload.to_owned()));
+            }
         }
         "Runtime.bindingCalled" if params["name"].as_str() == Some(ASKING) => {
             // Who asks is the context's origin, not what its script says.
@@ -4072,6 +4140,16 @@ fn attach(shared: &Arc<Shared>, browser: ::cef::Browser, start: &Start, made: Ma
             json!({ "source": ask_first_script(shared.keep) }),
             Pending::Setup("the script that asks the view first"),
         ));
+        out.push(dev.call(
+            "Runtime.addBinding",
+            json!({ "name": POSTING }),
+            Pending::Setup(POSTING),
+        ));
+        out.push(dev.call(
+            "Page.addScriptToEvaluateOnNewDocument",
+            json!({ "source": HOST }),
+            Pending::Setup("the page's way to its view"),
+        ));
         let p = &start.profile;
         if !p.user_agent.is_empty() || !p.accept_language.is_empty() {
             let mut params = json!({ "userAgent": p.user_agent });
@@ -4425,6 +4503,21 @@ impl Page for CefPage {
         self.send_dev(out);
     }
 
+    fn post_message(&self, json: &str) {
+        if self.browser().is_none() {
+            return;
+        }
+        let call = {
+            let mut dev = Shared::lock(&self.shared.dev);
+            dev.call(
+                "Runtime.evaluate",
+                json!({ "expression": deliver_script(json) }),
+                Pending::Ignore,
+            )
+        };
+        self.send_dev(vec![call]);
+    }
+
     fn set_scripts(&self, scripts: &[Script]) {
         // A popup being adopted gets its start's scripts once made.
         if let Some((start, _)) = Shared::lock(&self.shared.adopting).as_mut() {
@@ -4766,6 +4859,20 @@ pub(crate) fn clear_http_cache(e: &Engine, _spec: &ProfileSpec) {
 mod tests {
     use super::*;
     use ljos_engine::ObjectId;
+
+    #[test]
+    fn the_page_s_way_to_its_view_calls_the_names_the_view_uses() {
+        assert!(HOST.contains(&format!("globalThis.{POSTING};")));
+        assert!(HOST.contains(&format!("\"{DELIVER}\"")));
+    }
+
+    #[test]
+    fn a_message_to_the_page_is_handed_over_as_a_string() {
+        assert_eq!(
+            deliver_script(r#"{"a":1}"#),
+            r#"globalThis.__ljosDeliver && globalThis.__ljosDeliver("{\"a\":1}")"#
+        );
+    }
 
     #[test]
     fn the_asking_script_calls_the_names_the_view_uses() {
