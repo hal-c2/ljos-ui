@@ -603,6 +603,20 @@ fn text_file_has_line(w: &mut LjosWorld, name: String, line: String) -> StepResu
     })
 }
 
+// A file the application wrote that is not text: that it is there, and
+// not empty.
+#[then(regex = r#"^the file "([^"]+)" (has been written|does not exist)$"#)]
+fn file_written(w: &mut LjosWorld, name: String, said: String) -> StepResult {
+    let want = said == "has been written";
+    w.each(|b| match b.files()?.file_size(&name)? {
+        Some(0) if want => Err(BackendError::Failed(format!("{name} is empty"))),
+        Some(_) if want => Ok(()),
+        None if !want => Ok(()),
+        Some(size) => Err(BackendError::Failed(format!("{name} holds {size} bytes"))),
+        None => Err(BackendError::Failed(format!("there is no file {name}"))),
+    })
+}
+
 #[then(regex = r#"^the text file "([^"]+)" does not exist$"#)]
 fn text_file_absent(w: &mut LjosWorld, name: String) -> StepResult {
     w.each(|b| match b.files()?.read_text_file(&name)? {

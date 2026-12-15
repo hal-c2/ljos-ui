@@ -932,6 +932,13 @@ pub trait Files: Backend {
     fn read_text_file(&mut self, _name: &str) -> Result<Option<String>> {
         Err(BackendError::NotImplemented("reading back files"))
     }
+
+    /// How many bytes the file beside the QML files holds, once
+    /// everything the application wrote has reached it; `None` when there
+    /// is no file. For files that are not text.
+    fn file_size(&mut self, _name: &str) -> Result<Option<u64>> {
+        Err(BackendError::NotImplemented("reading back files"))
+    }
 }
 
 /// What the application starts with (a style, a locale, a clock, fonts)
@@ -1895,6 +1902,16 @@ pub trait Application: Backend {
         Err(BackendError::Unsupported {
             backend: self.name(),
             what: "ending the application",
+        })
+    }
+
+    /// The application is started with `arguments` after the program's
+    /// own name, as `Application.arguments` gives them, before anything
+    /// is loaded.
+    fn started_with(&mut self, _arguments: &[String]) -> Result<()> {
+        Err(BackendError::Unsupported {
+            backend: self.name(),
+            what: "starting the application with arguments",
         })
     }
 

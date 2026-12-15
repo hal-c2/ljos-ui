@@ -302,6 +302,9 @@ enum HostSetting {
     /// The desktop's icon theme, by its name, which the shell looks
     /// `icon.name` up in.
     IconTheme(String),
+    /// The command line the application was started with, the program
+    /// first: `Application.arguments`.
+    Arguments(Vec<String>),
 }
 
 fn apply(engine: &Engine, said: HostSetting) {
@@ -345,6 +348,7 @@ fn apply(engine: &Engine, said: HostSetting) {
         HostSetting::NoExternalDrops => ljos_platform::Platform::of(engine)
             .set_external_drops_unavailable(engine, "the window system has no drag-and-drop"),
         HostSetting::IconTheme(name) => ljos_controls::set_xdg_icon_theme_name(engine, &name),
+        HostSetting::Arguments(args) => ljos_controls::set_application_arguments(engine, args),
     }
 }
 
@@ -1973,6 +1977,13 @@ impl Files for LjosBackend {
         self.platform.read(name)
     }
 
+    fn file_size(&mut self, name: &str) -> Result<Option<u64>> {
+        if let Some(live) = self.live.as_ref() {
+            fake_platform::settle_writes(&live.engine);
+        }
+        self.platform.size(name)
+    }
+
     // Scenario files live at `file:///<name>`, so a picture beside them
     // does too; nothing is written to disk.
     fn resource(&mut self, name: &str, bytes: &[u8]) -> Result<()> {
@@ -2257,6 +2268,15 @@ impl Application for LjosBackend {
 
     fn quit_requested(&mut self) -> Result<bool> {
         Ok(self.live()?.engine.quit_requested())
+    }
+
+    fn started_with(&mut self, arguments: &[String]) -> Result<()> {
+        if self.live.is_some() {
+            return Err(failed("the application has started already"));
+        }
+        let program = std::iter::once("ljos".to_owned());
+        let args = program.chain(arguments.iter().cloned()).collect();
+        self.apply_or_queue(HostSetting::Arguments(args))
     }
 
     fn panic_in(&mut self, object: &str, message: &str) -> Result<()> {

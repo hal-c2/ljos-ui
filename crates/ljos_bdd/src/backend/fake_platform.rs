@@ -419,6 +419,15 @@ impl FakePlatform {
         read_if_there(&path)
     }
 
+    /// How many bytes the file `name` holds; `None` when there is none.
+    pub fn size(&mut self, name: &str) -> Result<Option<u64>> {
+        match std::fs::metadata(self.path(name)?) {
+            Ok(meta) => Ok(Some(meta.len())),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
+            Err(e) => Err(failed(e)),
+        }
+    }
+
     /// The system's dialogs shown so far: their kind and their title.
     pub fn shown(&self) -> Vec<(String, String)> {
         self.dialogs
