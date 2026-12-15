@@ -2726,7 +2726,7 @@ impl Renderer {
         let gone: Vec<u64> = self
             .mirrors
             .keys()
-            .filter(|k| !used.contains(k))
+            .filter(|k| !used.contains(*k))
             .copied()
             .collect();
         for key in gone {
