@@ -23,10 +23,10 @@
 //!     }
 
 use ljos_3d::math::{Quat, Vec3};
-use ljos_3d::offscreen::{Offscreen, Rgba};
+use ljos_3d::offscreen::{Offscreen, Rgba, read_back};
 use ljos_3d::{
     Background, Camera, Color, CullMode, DebugView, Environment, Light, Material, MaterialOverride,
-    MeshSource, Model, Node, NodeKind, Primitive, PrincipledMaterial, Scene, Transform,
+    MeshSource, Model, Node, NodeKind, Primitive, PrincipledMaterial, Scene, Target, Transform,
 };
 
 use crate::device::offscreen;
@@ -118,6 +118,36 @@ fn both_ways(gpu: &mut Offscreen, scene: &Scene) -> [(&'static str, Rgba); 2] {
     [("outlined", outlined), ("lines", lines)]
 }
 
+/// The square drawn bottom row first, as GL keeps a picture, both ways,
+/// each read back turned the right way up. Drawn so, the pipelines' front
+/// face is turned, and the edges must turn their triangles' side with it.
+fn both_ways_bottom_up(gpu: &mut Offscreen, scene: &Scene) -> [(&'static str, Rgba); 2] {
+    let mut draw = |lines: bool| {
+        gpu.renderer.set_polygon_lines(lines);
+        let mut target = Target::new(&gpu.device, &gpu.renderer, [SIDE, SIDE]);
+        target.draw_bottom_up(true);
+        let mut encoder = gpu
+            .device
+            .create_command_encoder(&wgpu::CommandEncoderDescriptor::default());
+        gpu.renderer
+            .render(&gpu.device, &gpu.queue, &mut encoder, scene, &mut target);
+        gpu.queue.submit([encoder.finish()]);
+        assert!(
+            target.drawn_bottom_up(),
+            "a wireframe nothing reads is drawn bottom up"
+        );
+        let mut pic = read_back(&gpu.device, &gpu.queue, target.texture()).unwrap();
+        let row = (pic.width * 4) as usize;
+        let turned: Vec<u8> = pic.pixels.chunks(row).rev().flatten().copied().collect();
+        pic.pixels = turned;
+        pic
+    };
+    let outlined = draw(true);
+    let lines = draw(false);
+    gpu.renderer.set_polygon_lines(true);
+    [("outlined", outlined), ("lines", lines)]
+}
+
 fn near(got: [u8; 4], want: [u8; 3], tolerance: u8) -> bool {
     (0..3).all(|i| got[i].abs_diff(want[i]) <= tolerance)
 }
@@ -134,6 +164,21 @@ fn the_edges_of_a_square_turned_away_show_its_normal_flipped_both_ways() {
         assert!(
             near(*brightest, TOWARDS, 8),
             "{way}: the edge is {brightest:?}, not {TOWARDS:?}: {lit:?}"
+        );
+    }
+}
+
+#[test]
+fn the_edges_of_a_square_turned_away_show_its_normal_flipped_drawn_bottom_up() {
+    let Some(mut gpu) = offscreen() else { return };
+    let scene = square(MaterialOverride::Normals, principled());
+    for (way, pic) in both_ways_bottom_up(&mut gpu, &scene) {
+        let lit = edge_pixels(&pic);
+        assert!(!lit.is_empty(), "{way}: no edge drawn");
+        let brightest = lit.iter().max_by_key(|p| p[2]).unwrap();
+        assert!(
+            near(*brightest, TOWARDS, 8),
+            "{way}, bottom up: the edge is {brightest:?}, not {TOWARDS:?}: {lit:?}"
         );
     }
 }
