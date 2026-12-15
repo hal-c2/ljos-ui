@@ -1389,7 +1389,7 @@ impl Platform {
     /// [`Platform::request_cancellable`] for a local file: the program's
     /// own, or one a `file:` URL names, read and written where
     /// [`Platform::allow_files`] lets. A URL a server answers is given back.
-    pub(crate) fn request_file(
+    pub fn request_file(
         &self,
         request: Request,
         done: impl FnOnce(&Engine, Result<Response, FetchError>) + 'static,
