@@ -1,0 +1,139 @@
+# Sources:
+#   https://doc.qt.io/qt-6/qml-qtwebengine-webengineview.html
+#   https://doc.qt.io/qt-6/qtwebengine-platform-notes.html
+#   https://developer.android.com/reference/android/webkit/WebView
+#   https://developer.android.com/reference/android/webkit/WebViewClient
+#   https://developer.android.com/reference/android/webkit/WebChromeClient
+#   https://html.spec.whatwg.org/multipage/iframe-embed-object.html#attr-iframe-sandbox
+#   docs/ARCHITECTURE.md (§7.9: the system's WebView on Android)
+#   https://github.com/hal-c2/ljos-ui/issues/1411
+# On a phone a WebEngineView shows its page with the system's WebView, the
+# same QML as on the desktop, where CEF shows it (web-view.feature). These
+# need the phone: `mise run features:android features/webengine/android-web-view.feature`.
+# Every page is the QML's own HTML: nothing is fetched from the internet.
+@ljos-only @android
+Feature: A web page in a WebEngineView on a phone
+  The application's QML imports QtWebEngine on Android as it does on the
+  desktop. The page is the system's WebView's, drawn into the scene as one
+  more item; the view says how its loads go, runs scripts in the page and
+  hands back what they give, hears what the page writes to its console, and
+  keeps a sandboxed frame in its sandbox.
+
+  @api-QtWebEngine.WebEngineView.loadHtml @api-QtWebEngine.WebEngineView.loadingChanged @api-QtWebEngine.WebEngineView.loadProgress
+  Scenario: Html given to the view loads, says so, and takes its title
+    Given the QML:
+      """qml
+      import QtQuick
+      import QtWebEngine
+      Window {
+        visible: true; width: 300; height: 200
+        WebEngineView {
+          id: view; objectName: "view"
+          anchors.fill: parent
+          property string seen: ""
+          onLoadingChanged: info => seen += (seen ? " " : "") + info.status + ":" + info.errorCode
+          Component.onCompleted: loadHtml("<!doctype html><title>On a phone</title><body style='background:#0f0'>")
+        }
+      }
+      """
+    When 2 seconds pass
+    Then the property "seen" of "view" is "0:0 2:200"
+    And the property "title" of "view" is "On a phone"
+    And the property "loading" of "view" is false
+    And the property "loadProgress" of "view" is 100
+
+  @api-QtWebEngine.WebEngineView.runJavaScript
+  Scenario: A script run in the page hands its result back to its callback
+    Given the QML:
+      """qml
+      import QtQuick
+      import QtWebEngine
+      Window {
+        visible: true; width: 300; height: 200
+        WebEngineView {
+          id: view; objectName: "view"
+          anchors.fill: parent
+          property string seen: ""
+          onLoadingChanged: info => {
+            if (info.status !== WebEngineView.LoadSucceededStatus) return
+            runJavaScript("document.title", r => seen += r)
+            runJavaScript("1 + 2", r => seen += " " + r + " " + typeof r)
+            runJavaScript("({a: 1, b: [2, 3]})", r => seen += " " + r.a + "/" + r.b.join("/"))
+            runJavaScript("throw new Error('x')", r => seen += " " + String(r))
+          }
+          Component.onCompleted: loadHtml("<!doctype html><title>Scripted</title>")
+        }
+      }
+      """
+    When 2 seconds pass
+    Then the property "seen" of "view" is "Scripted 3 number 1/2/3 undefined"
+
+  @api-QtWebEngine.WebEngineView.javaScriptConsoleMessage
+  Scenario: What the page writes to its console reaches the view with its level
+    Given the QML:
+      """qml
+      import QtQuick
+      import QtWebEngine
+      Window {
+        visible: true; width: 300; height: 200
+        WebEngineView {
+          id: view; objectName: "view"
+          anchors.fill: parent
+          property string seen: ""
+          onJavaScriptConsoleMessage: (level, message, line, source) =>
+            seen += (seen ? " " : "") + level + ":" + message
+          Component.onCompleted: loadHtml("<!doctype html><script>console.log('hi'); console.warn('careful'); console.error('broken')</script>")
+        }
+      }
+      """
+    When 2 seconds pass
+    Then the property "seen" of "view" is "0:hi 1:careful 2:broken"
+
+  # A frame sandboxed with scripts allowed runs them, at an opaque origin:
+  # it cannot reach the page around it, and what it posts comes from "null".
+  Scenario: A sandboxed frame runs its scripts and cannot reach the page around it
+    Given the QML:
+      """qml
+      import QtQuick
+      import QtWebEngine
+      Window {
+        visible: true; width: 300; height: 200
+        WebEngineView {
+          id: view; objectName: "view"
+          anchors.fill: parent
+          property string seen: ""
+          onJavaScriptConsoleMessage: (level, message, line, source) => seen = message
+          Component.onCompleted: loadHtml(
+            "<!doctype html><script>window.secret = 'kept';" +
+            "addEventListener('message', e => console.log(e.origin + ' ' + e.data))</script>" +
+            "<iframe sandbox='allow-scripts' srcdoc=\"<script>" +
+            "let reached; try { reached = parent.secret } catch (e) { reached = 'refused' }" +
+            "parent.postMessage(reached, '*')</script>\"></iframe>")
+        }
+      }
+      """
+    When 2 seconds pass
+    Then the property "seen" of "view" is "null refused"
+
+  @api-QtWebEngine.WebEngineView.loadingChanged
+  Scenario: A page that cannot be found fails to load and says why
+    Given the QML:
+      """qml
+      import QtQuick
+      import QtWebEngine
+      Window {
+        visible: true; width: 300; height: 200
+        WebEngineView {
+          id: view; objectName: "view"
+          anchors.fill: parent
+          property string seen: ""
+          onLoadingChanged: info => {
+            if (info.status === WebEngineView.LoadFailedStatus)
+              seen = info.errorCode + " " + info.errorString + " " + info.errorDomain
+          }
+          url: "file:///android_asset/not-there.html"
+        }
+      }
+      """
+    When 2 seconds pass
+    Then the property "seen" of "view" is "-6 net::ERR_FILE_NOT_FOUND 1"
