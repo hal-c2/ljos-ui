@@ -13,7 +13,7 @@ use ljos::item::{self, Item, kurbo, ljos_3d::math::Vec3};
 use ljos::prelude::*;
 
 use crate::space::{from_value, to_value};
-use crate::{DefaultMaterial, Model, PrincipledMaterial, View3D};
+use crate::{DefaultMaterial, Model, PrincipledMaterial, SpecularGlossyMaterial, View3D};
 
 fn pick_result_enums() -> Vec<(&'static str, Vec<(&'static str, i64)>)> {
     vec![(
@@ -123,6 +123,8 @@ pub(crate) fn item_under(
             item::prop(e, material, DefaultMaterial::DIFFUSE_MAP)
         } else if e.is::<PrincipledMaterial>(material) {
             item::prop(e, material, PrincipledMaterial::BASE_COLOR_MAP)
+        } else if e.is::<SpecularGlossyMaterial>(material) {
+            item::prop(e, material, SpecularGlossyMaterial::ALBEDO_MAP)
         } else {
             None
         }

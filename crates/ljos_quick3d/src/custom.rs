@@ -399,6 +399,8 @@ struct Key {
     shaded: bool,
     uniforms: Vec<(String, UniformKind)>,
     textures: Vec<String>,
+    /// Those of the textures that hold a cube map.
+    cubes: Vec<String>,
 }
 
 /// The program last made for an object; an error when its snippets did
@@ -498,6 +500,26 @@ fn uniform(v: &Value, kind: UniformKind) -> UniformValue {
 
 /// The texture of the TextureInput `input`: `None` reads opaque black,
 /// as a disabled one does.
+/// The TextureInputs of `obj` whose texture is a `CubeMapTexture`, which
+/// a snippet reads as a `samplerCube`; tracked, so a change makes the
+/// program again.
+fn cubes(e: &Engine, obj: ObjectId, inputs: &[Input]) -> Vec<String> {
+    inputs
+        .iter()
+        .filter_map(|i| match i {
+            Input::Texture(n, p) => {
+                let input = e
+                    .read(obj, *p)
+                    .as_object()
+                    .filter(|i| e.is::<TextureInput>(*i))?;
+                let t = item::prop(e, input, TextureInput::TEXTURE)?;
+                e.is::<texture::CubeMapTexture>(t).then(|| n.clone())
+            }
+            Input::Uniform(..) | Input::Matrix(..) => None,
+        })
+        .collect()
+}
+
 fn texture_input(e: &Engine, view: ObjectId, input: Option<ObjectId>) -> Option<ljos_3d::Texture> {
     let input = input.filter(|i| e.is::<TextureInput>(*i))?;
     if !item::prop(e, input, TextureInput::ENABLED) {
@@ -805,15 +827,20 @@ pub(crate) fn material(
         shaded,
         uniforms,
         textures,
+        cubes: cubes(e, obj, &inputs),
     };
-    let (u, t) = (key.uniforms.clone(), key.textures.clone());
+    let (u, t, c) = (
+        key.uniforms.clone(),
+        key.textures.clone(),
+        key.cubes.clone(),
+    );
     let program = program(
         e,
         obj,
         "CustomMaterial",
         |m: &CustomMaterial| &m.program,
         key,
-        |v, f| snippet::material(v, f, shaded, &u, &t),
+        |v, f| snippet::material_with_cubes(v, f, shaded, &u, &t, &c),
     )?;
     let mut m = ljos_3d::CustomMaterial::new(program);
     m.values = values(e, obj, &inputs);
@@ -880,6 +907,7 @@ pub(crate) fn effect(e: &Engine, view: ObjectId, obj: ObjectId) -> Option<ljos_3
     }
     let inputs = inputs(e, obj, Effect::PROPERTY_COUNT);
     let (uniforms, textures) = layout(&inputs);
+    let cube_names = cubes(e, obj, &inputs);
     let values = values(e, obj, &inputs);
     let own_textures: Vec<Option<ljos_3d::Texture>> = inputs
         .iter()
@@ -968,15 +996,20 @@ pub(crate) fn effect(e: &Engine, view: ObjectId, obj: ObjectId) -> Option<ljos_3
             shaded: false,
             uniforms: uniforms.clone(),
             textures: names,
+            cubes: cube_names.clone(),
         };
-        let (u, t) = (key.uniforms.clone(), key.textures.clone());
+        let (u, t, c) = (
+            key.uniforms.clone(),
+            key.textures.clone(),
+            key.cubes.clone(),
+        );
         let program = program(
             e,
             pass,
             "Effect",
             |p: &Pass| &p.program,
             key,
-            |v, f| snippet::effect(v, f.unwrap_or(COPY), &u, &t),
+            |v, f| snippet::effect_with_cubes(v, f.unwrap_or(COPY), &u, &t, &c),
         )?;
         passes.push(ljos_3d::Pass {
             program,

@@ -21,8 +21,8 @@ use crate::{
     Camera, CustomCamera, CustomMaterial, DebugSettings, DefaultMaterial, DirectionalLight, Effect,
     Fog, FrustumCamera, Geometry, Instancing, Joint, Light, Loader3D, Material, Model, MorphTarget,
     Node, Object3D, OrthographicCamera, PerspectiveCamera, PointLight, PrincipledMaterial,
-    ReflectionProbe, ResourceLoader, RuntimeLoader, SceneEnvironment, Skeleton, Skin, SpotLight,
-    Texture, View3D,
+    ReflectionProbe, ResourceLoader, RuntimeLoader, SceneEnvironment, Skeleton, Skin,
+    SpecularGlossyMaterial, SpotLight, Texture, View3D,
 };
 
 /// The engine `e`'s objects, read by the mapping. Reads are tracked: a
@@ -150,8 +150,10 @@ impl SceneSource for EngineSource<'_> {
             Type3d::Material => e.is::<Material>(o),
             Type3d::DefaultMaterial => e.is::<DefaultMaterial>(o),
             Type3d::PrincipledMaterial => e.is::<PrincipledMaterial>(o),
+            Type3d::SpecularGlossyMaterial => e.is::<SpecularGlossyMaterial>(o),
             Type3d::CustomMaterial => e.is::<CustomMaterial>(o),
             Type3d::Texture => e.is::<Texture>(o),
+            Type3d::CubeMapTexture => e.is::<crate::CubeMapTexture>(o),
             Type3d::Geometry => e.is::<Geometry>(o),
             Type3d::SceneEnvironment => e.is::<SceneEnvironment>(o),
             Type3d::ExtendedSceneEnvironment => e.is::<X>(o),
@@ -348,6 +350,7 @@ fn numbers(p: Prop3d) -> &'static [Prop<f64>] {
         P::Opacity => &[
             Node::OPACITY,
             PrincipledMaterial::OPACITY,
+            SpecularGlossyMaterial::OPACITY,
             DefaultMaterial::OPACITY,
         ],
         P::DepthBias => &[Model::DEPTH_BIAS],
@@ -355,19 +358,50 @@ fn numbers(p: Prop3d) -> &'static [Prop<f64>] {
         P::IndexOfRefraction => &[PrincipledMaterial::INDEX_OF_REFRACTION],
         P::FresnelPower => &[
             PrincipledMaterial::FRESNEL_POWER,
+            SpecularGlossyMaterial::FRESNEL_POWER,
             DefaultMaterial::FRESNEL_POWER,
         ],
         P::SpecularTint => &[PrincipledMaterial::SPECULAR_TINT],
-        P::FresnelScale => &[PrincipledMaterial::FRESNEL_SCALE],
-        P::FresnelBias => &[PrincipledMaterial::FRESNEL_BIAS],
-        P::ClearcoatAmount => &[PrincipledMaterial::CLEARCOAT_AMOUNT],
-        P::ClearcoatNormalStrength => &[PrincipledMaterial::CLEARCOAT_NORMAL_STRENGTH],
-        P::ClearcoatRoughnessAmount => &[PrincipledMaterial::CLEARCOAT_ROUGHNESS_AMOUNT],
-        P::ClearcoatFresnelPower => &[PrincipledMaterial::CLEARCOAT_FRESNEL_POWER],
-        P::ClearcoatFresnelScale => &[PrincipledMaterial::CLEARCOAT_FRESNEL_SCALE],
-        P::ClearcoatFresnelBias => &[PrincipledMaterial::CLEARCOAT_FRESNEL_BIAS],
-        P::TransmissionFactor => &[PrincipledMaterial::TRANSMISSION_FACTOR],
-        P::HeightAmount => &[PrincipledMaterial::HEIGHT_AMOUNT],
+        P::FresnelScale => &[
+            PrincipledMaterial::FRESNEL_SCALE,
+            SpecularGlossyMaterial::FRESNEL_SCALE,
+        ],
+        P::FresnelBias => &[
+            PrincipledMaterial::FRESNEL_BIAS,
+            SpecularGlossyMaterial::FRESNEL_BIAS,
+        ],
+        P::ClearcoatAmount => &[
+            PrincipledMaterial::CLEARCOAT_AMOUNT,
+            SpecularGlossyMaterial::CLEARCOAT_AMOUNT,
+        ],
+        P::ClearcoatNormalStrength => &[
+            PrincipledMaterial::CLEARCOAT_NORMAL_STRENGTH,
+            SpecularGlossyMaterial::CLEARCOAT_NORMAL_STRENGTH,
+        ],
+        P::ClearcoatRoughnessAmount => &[
+            PrincipledMaterial::CLEARCOAT_ROUGHNESS_AMOUNT,
+            SpecularGlossyMaterial::CLEARCOAT_ROUGHNESS_AMOUNT,
+        ],
+        P::ClearcoatFresnelPower => &[
+            PrincipledMaterial::CLEARCOAT_FRESNEL_POWER,
+            SpecularGlossyMaterial::CLEARCOAT_FRESNEL_POWER,
+        ],
+        P::ClearcoatFresnelScale => &[
+            PrincipledMaterial::CLEARCOAT_FRESNEL_SCALE,
+            SpecularGlossyMaterial::CLEARCOAT_FRESNEL_SCALE,
+        ],
+        P::ClearcoatFresnelBias => &[
+            PrincipledMaterial::CLEARCOAT_FRESNEL_BIAS,
+            SpecularGlossyMaterial::CLEARCOAT_FRESNEL_BIAS,
+        ],
+        P::TransmissionFactor => &[
+            PrincipledMaterial::TRANSMISSION_FACTOR,
+            SpecularGlossyMaterial::TRANSMISSION_FACTOR,
+        ],
+        P::HeightAmount => &[
+            PrincipledMaterial::HEIGHT_AMOUNT,
+            SpecularGlossyMaterial::HEIGHT_AMOUNT,
+        ],
         P::Density => &[Fog::DENSITY],
         P::DepthNear => &[Fog::DEPTH_NEAR],
         P::DepthFar => &[Fog::DEPTH_FAR],
@@ -406,9 +440,18 @@ fn numbers(p: Prop3d) -> &'static [Prop<f64>] {
         P::SpecularRoughness => &[DefaultMaterial::SPECULAR_ROUGHNESS],
         P::Metalness => &[PrincipledMaterial::METALNESS],
         P::Roughness => &[PrincipledMaterial::ROUGHNESS],
-        P::AlphaCutoff => &[PrincipledMaterial::ALPHA_CUTOFF],
-        P::NormalStrength => &[PrincipledMaterial::NORMAL_STRENGTH],
-        P::OcclusionAmount => &[PrincipledMaterial::OCCLUSION_AMOUNT],
+        P::AlphaCutoff => &[
+            PrincipledMaterial::ALPHA_CUTOFF,
+            SpecularGlossyMaterial::ALPHA_CUTOFF,
+        ],
+        P::NormalStrength => &[
+            PrincipledMaterial::NORMAL_STRENGTH,
+            SpecularGlossyMaterial::NORMAL_STRENGTH,
+        ],
+        P::OcclusionAmount => &[
+            PrincipledMaterial::OCCLUSION_AMOUNT,
+            SpecularGlossyMaterial::OCCLUSION_AMOUNT,
+        ],
         P::ScaleU => &[Texture::SCALE_U],
         P::ScaleV => &[Texture::SCALE_V],
         P::PositionU => &[Texture::POSITION_U],
@@ -455,6 +498,7 @@ fn numbers(p: Prop3d) -> &'static [Prop<f64>] {
         P::SsgiIndirectLightBoost => &[X::SSGI_INDIRECT_LIGHT_BOOST],
         P::SsgiSampleRadius => &[X::SSGI_SAMPLE_RADIUS],
         P::SsgiSimulatedBounceFactor => &[X::SSGI_SIMULATED_BOUNCE_FACTOR],
+        P::Glossiness => &[SpecularGlossyMaterial::GLOSSINESS],
         _ => &[],
     }
 }
@@ -469,23 +513,56 @@ fn ints(p: Prop3d) -> &'static [Prop<i32>] {
         P::SoftShadowQuality => &[Light::SOFT_SHADOW_QUALITY],
         P::CsmNumSplits => &[DirectionalLight::CSM_NUM_SPLITS],
         P::CullMode => &[Material::CULL_MODE],
-        P::Lighting => &[DefaultMaterial::LIGHTING, PrincipledMaterial::LIGHTING],
+        P::Lighting => &[
+            DefaultMaterial::LIGHTING,
+            PrincipledMaterial::LIGHTING,
+            SpecularGlossyMaterial::LIGHTING,
+        ],
         P::MetalnessChannel => &[PrincipledMaterial::METALNESS_CHANNEL],
         P::RoughnessChannel => &[PrincipledMaterial::ROUGHNESS_CHANNEL],
-        P::OcclusionChannel => &[PrincipledMaterial::OCCLUSION_CHANNEL],
+        P::OcclusionChannel => &[
+            PrincipledMaterial::OCCLUSION_CHANNEL,
+            SpecularGlossyMaterial::OCCLUSION_CHANNEL,
+        ],
         P::OpacityChannel => &[
             PrincipledMaterial::OPACITY_CHANNEL,
+            SpecularGlossyMaterial::OPACITY_CHANNEL,
             DefaultMaterial::OPACITY_CHANNEL,
         ],
-        P::ClearcoatChannel => &[PrincipledMaterial::CLEARCOAT_CHANNEL],
-        P::ClearcoatRoughnessChannel => &[PrincipledMaterial::CLEARCOAT_ROUGHNESS_CHANNEL],
-        P::BlendMode => &[PrincipledMaterial::BLEND_MODE, DefaultMaterial::BLEND_MODE],
-        P::TransmissionChannel => &[PrincipledMaterial::TRANSMISSION_CHANNEL],
-        P::HeightChannel => &[PrincipledMaterial::HEIGHT_CHANNEL],
-        P::MinHeightMapSamples => &[PrincipledMaterial::MIN_HEIGHT_MAP_SAMPLES],
-        P::MaxHeightMapSamples => &[PrincipledMaterial::MAX_HEIGHT_MAP_SAMPLES],
+        P::ClearcoatChannel => &[
+            PrincipledMaterial::CLEARCOAT_CHANNEL,
+            SpecularGlossyMaterial::CLEARCOAT_CHANNEL,
+        ],
+        P::ClearcoatRoughnessChannel => &[
+            PrincipledMaterial::CLEARCOAT_ROUGHNESS_CHANNEL,
+            SpecularGlossyMaterial::CLEARCOAT_ROUGHNESS_CHANNEL,
+        ],
+        P::BlendMode => &[
+            PrincipledMaterial::BLEND_MODE,
+            SpecularGlossyMaterial::BLEND_MODE,
+            DefaultMaterial::BLEND_MODE,
+        ],
+        P::TransmissionChannel => &[
+            PrincipledMaterial::TRANSMISSION_CHANNEL,
+            SpecularGlossyMaterial::TRANSMISSION_CHANNEL,
+        ],
+        P::HeightChannel => &[
+            PrincipledMaterial::HEIGHT_CHANNEL,
+            SpecularGlossyMaterial::HEIGHT_CHANNEL,
+        ],
+        P::MinHeightMapSamples => &[
+            PrincipledMaterial::MIN_HEIGHT_MAP_SAMPLES,
+            SpecularGlossyMaterial::MIN_HEIGHT_MAP_SAMPLES,
+        ],
+        P::MaxHeightMapSamples => &[
+            PrincipledMaterial::MAX_HEIGHT_MAP_SAMPLES,
+            SpecularGlossyMaterial::MAX_HEIGHT_MAP_SAMPLES,
+        ],
         P::Attributes => &[MorphTarget::ATTRIBUTES],
-        P::AlphaMode => &[PrincipledMaterial::ALPHA_MODE],
+        P::AlphaMode => &[
+            PrincipledMaterial::ALPHA_MODE,
+            SpecularGlossyMaterial::ALPHA_MODE,
+        ],
         P::IndexUV => &[Texture::INDEX_UV],
         P::TilingModeHorizontal => &[Texture::TILING_MODE_HORIZONTAL],
         P::TilingModeVertical => &[Texture::TILING_MODE_VERTICAL],
@@ -505,6 +582,14 @@ fn ints(p: Prop3d) -> &'static [Prop<i32>] {
         P::SsgiSampleCount => &[X::SSGI_SAMPLE_COUNT],
         P::SsgiSliceCount => &[X::SSGI_SLICE_COUNT],
         P::Index => &[Joint::INDEX],
+        P::AlbedoChannel => &[SpecularGlossyMaterial::ALBEDO_CHANNEL],
+        P::SpecularChannel => &[SpecularGlossyMaterial::SPECULAR_CHANNEL],
+        P::GlossinessChannel => &[SpecularGlossyMaterial::GLOSSINESS_CHANNEL],
+        P::EmissiveChannel => &[SpecularGlossyMaterial::EMISSIVE_CHANNEL],
+        P::VertexColorRedMask => &[SpecularGlossyMaterial::VERTEX_COLOR_RED_MASK],
+        P::VertexColorGreenMask => &[SpecularGlossyMaterial::VERTEX_COLOR_GREEN_MASK],
+        P::VertexColorBlueMask => &[SpecularGlossyMaterial::VERTEX_COLOR_BLUE_MASK],
+        P::VertexColorAlphaMask => &[SpecularGlossyMaterial::VERTEX_COLOR_ALPHA_MASK],
         _ => &[],
     }
 }
@@ -515,16 +600,22 @@ fn bools(p: Prop3d) -> &'static [Prop<bool>] {
         P::Visible => &[Node::VISIBLE],
         P::VertexColorsEnabled => &[
             PrincipledMaterial::VERTEX_COLORS_ENABLED,
+            SpecularGlossyMaterial::VERTEX_COLORS_ENABLED,
             DefaultMaterial::VERTEX_COLORS_ENABLED,
         ],
-        P::FresnelScaleBiasEnabled => &[PrincipledMaterial::FRESNEL_SCALE_BIAS_ENABLED],
+        P::FresnelScaleBiasEnabled => &[
+            PrincipledMaterial::FRESNEL_SCALE_BIAS_ENABLED,
+            SpecularGlossyMaterial::FRESNEL_SCALE_BIAS_ENABLED,
+        ],
         P::InvertOpacityMapValue => &[
             PrincipledMaterial::INVERT_OPACITY_MAP_VALUE,
+            SpecularGlossyMaterial::INVERT_OPACITY_MAP_VALUE,
             DefaultMaterial::INVERT_OPACITY_MAP_VALUE,
         ],
-        P::ClearcoatFresnelScaleBiasEnabled => {
-            &[PrincipledMaterial::CLEARCOAT_FRESNEL_SCALE_BIAS_ENABLED]
-        }
+        P::ClearcoatFresnelScaleBiasEnabled => &[
+            PrincipledMaterial::CLEARCOAT_FRESNEL_SCALE_BIAS_ENABLED,
+            SpecularGlossyMaterial::CLEARCOAT_FRESNEL_SCALE_BIAS_ENABLED,
+        ],
         P::SpecularAAEnabled => &[SceneEnvironment::SPECULAR_AA_ENABLED],
         P::DepthTestEnabled => &[SceneEnvironment::DEPTH_TEST_ENABLED],
         P::WireframeEnabled => &[DebugSettings::WIREFRAME_ENABLED],
@@ -560,6 +651,14 @@ fn bools(p: Prop3d) -> &'static [Prop<bool>] {
         P::SsgiEnabled => &[X::SSGI_ENABLED],
         P::SsgiIndirectLightEnabled => &[X::SSGI_INDIRECT_LIGHT_ENABLED],
         P::SsgiSimulatedBounceEnabled => &[X::SSGI_SIMULATED_BOUNCE_ENABLED],
+        P::AlbedoSingleChannelEnabled => &[SpecularGlossyMaterial::ALBEDO_SINGLE_CHANNEL_ENABLED],
+        P::SpecularSingleChannelEnabled => {
+            &[SpecularGlossyMaterial::SPECULAR_SINGLE_CHANNEL_ENABLED]
+        }
+        P::EmissiveSingleChannelEnabled => {
+            &[SpecularGlossyMaterial::EMISSIVE_SINGLE_CHANNEL_ENABLED]
+        }
+        P::VertexColorsMaskEnabled => &[SpecularGlossyMaterial::VERTEX_COLORS_MASK_ENABLED],
         _ => &[],
     }
 }
@@ -574,6 +673,8 @@ fn colors(p: Prop3d) -> &'static [Prop<Color>] {
         P::BaseColor => &[PrincipledMaterial::BASE_COLOR],
         P::ClearColor => &[SceneEnvironment::CLEAR_COLOR, ReflectionProbe::CLEAR_COLOR],
         P::VignetteColor => &[X::VIGNETTE_COLOR],
+        P::AlbedoColor => &[SpecularGlossyMaterial::ALBEDO_COLOR],
+        P::SpecularColor => &[SpecularGlossyMaterial::SPECULAR_COLOR],
         _ => &[],
     }
 }
@@ -589,6 +690,7 @@ fn vectors(p: Prop3d) -> &'static [Prop<Vector3d>] {
         P::Pivot => &[Node::PIVOT],
         P::EmissiveFactor => &[
             PrincipledMaterial::EMISSIVE_FACTOR,
+            SpecularGlossyMaterial::EMISSIVE_FACTOR,
             DefaultMaterial::EMISSIVE_FACTOR,
         ],
         P::ProbeOrientation => &[SceneEnvironment::PROBE_ORIENTATION],
@@ -616,33 +718,64 @@ fn objects(p: Prop3d) -> &'static [Prop<Option<ObjectId>>] {
             PrincipledMaterial::ROUGHNESS_MAP,
             DefaultMaterial::ROUGHNESS_MAP,
         ],
-        P::SpecularMap => &[DefaultMaterial::SPECULAR_MAP],
-        P::TransmissionMap => &[PrincipledMaterial::TRANSMISSION_MAP],
-        P::HeightMap => &[PrincipledMaterial::HEIGHT_MAP],
+        P::SpecularMap => &[
+            DefaultMaterial::SPECULAR_MAP,
+            SpecularGlossyMaterial::SPECULAR_MAP,
+        ],
+        P::TransmissionMap => &[
+            PrincipledMaterial::TRANSMISSION_MAP,
+            SpecularGlossyMaterial::TRANSMISSION_MAP,
+        ],
+        P::HeightMap => &[
+            PrincipledMaterial::HEIGHT_MAP,
+            SpecularGlossyMaterial::HEIGHT_MAP,
+        ],
         P::Scope => &[Light::SCOPE],
         P::Fog => &[SceneEnvironment::FOG],
         P::DebugSettings => &[SceneEnvironment::DEBUG_SETTINGS],
-        P::NormalMap => &[PrincipledMaterial::NORMAL_MAP, DefaultMaterial::NORMAL_MAP],
+        P::NormalMap => &[
+            PrincipledMaterial::NORMAL_MAP,
+            SpecularGlossyMaterial::NORMAL_MAP,
+            DefaultMaterial::NORMAL_MAP,
+        ],
         P::EmissiveMap => &[
             PrincipledMaterial::EMISSIVE_MAP,
+            SpecularGlossyMaterial::EMISSIVE_MAP,
             DefaultMaterial::EMISSIVE_MAP,
         ],
-        P::OcclusionMap => &[PrincipledMaterial::OCCLUSION_MAP],
+        P::OcclusionMap => &[
+            PrincipledMaterial::OCCLUSION_MAP,
+            SpecularGlossyMaterial::OCCLUSION_MAP,
+        ],
         P::OpacityMap => &[
             PrincipledMaterial::OPACITY_MAP,
+            SpecularGlossyMaterial::OPACITY_MAP,
             DefaultMaterial::OPACITY_MAP,
         ],
-        P::ClearcoatMap => &[PrincipledMaterial::CLEARCOAT_MAP],
-        P::ClearcoatRoughnessMap => &[PrincipledMaterial::CLEARCOAT_ROUGHNESS_MAP],
-        P::ClearcoatNormalMap => &[PrincipledMaterial::CLEARCOAT_NORMAL_MAP],
+        P::ClearcoatMap => &[
+            PrincipledMaterial::CLEARCOAT_MAP,
+            SpecularGlossyMaterial::CLEARCOAT_MAP,
+        ],
+        P::ClearcoatRoughnessMap => &[
+            PrincipledMaterial::CLEARCOAT_ROUGHNESS_MAP,
+            SpecularGlossyMaterial::CLEARCOAT_ROUGHNESS_MAP,
+        ],
+        P::ClearcoatNormalMap => &[
+            PrincipledMaterial::CLEARCOAT_NORMAL_MAP,
+            SpecularGlossyMaterial::CLEARCOAT_NORMAL_MAP,
+        ],
         P::LightProbe => &[
             SceneEnvironment::LIGHT_PROBE,
             PrincipledMaterial::LIGHT_PROBE,
+            SpecularGlossyMaterial::LIGHT_PROBE,
         ],
         P::LutTexture => &[X::LUT_TEXTURE],
         P::LensFlareLensColorTexture => &[X::LENS_FLARE_LENS_COLOR_TEXTURE],
         P::LensFlareLensDirtTexture => &[X::LENS_FLARE_LENS_DIRT_TEXTURE],
         P::LensFlareLensStarburstTexture => &[X::LENS_FLARE_LENS_STARBURST_TEXTURE],
+        P::AlbedoMap => &[SpecularGlossyMaterial::ALBEDO_MAP],
+        P::GlossinessMap => &[SpecularGlossyMaterial::GLOSSINESS_MAP],
+        P::SkyBoxCubeMap => &[SceneEnvironment::SKY_BOX_CUBE_MAP],
         _ => &[],
     }
 }
