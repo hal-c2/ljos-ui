@@ -16,6 +16,7 @@ use ljos::ljos_engine::Provenance;
 use ljos::prelude::*;
 
 use crate::helpers::ExtendedSceneEnvironment as X;
+use crate::lightmap::{BakedLightmap, Lightmapper};
 use crate::view::Reading;
 use crate::{
     Camera, CustomCamera, CustomMaterial, DebugSettings, DefaultMaterial, DirectionalLight, Effect,
@@ -171,6 +172,8 @@ impl SceneSource for EngineSource<'_> {
             Type3d::FrustumCamera => e.is::<FrustumCamera>(o),
             Type3d::CustomCamera => e.is::<CustomCamera>(o),
             Type3d::DebugSettings => e.is::<DebugSettings>(o),
+            Type3d::BakedLightmap => e.is::<BakedLightmap>(o),
+            Type3d::Lightmapper => e.is::<Lightmapper>(o),
         }
     }
 
@@ -212,7 +215,15 @@ impl SceneSource for EngineSource<'_> {
             Prop3d::Source => self
                 .e
                 .get_if(o, Model::SOURCE)
+                .or_else(|| self.e.get_if(o, Lightmapper::SOURCE))
                 .map(|u| u.0.as_str().to_owned()),
+            _ => None,
+        }
+    }
+
+    fn text(&self, o: ObjectId, p: Prop3d) -> Option<String> {
+        match p {
+            Prop3d::Key => self.e.get_if(o, BakedLightmap::KEY),
             _ => None,
         }
     }
@@ -267,6 +278,10 @@ impl SceneSource for EngineSource<'_> {
             Some(r) => r.material(self.e, view, m),
             None => ljos_3d::qml::material(self, view, m),
         }
+    }
+
+    fn lightmaps(&self, view: ObjectId, model: ObjectId) -> Option<Arc<ljos_3d::lightmap::Loaded>> {
+        crate::lightmap::loaded(self.e, view, model)
     }
 
     fn texture_image(&self, view: ObjectId, texture: ObjectId) -> Option<ljos_3d::TextureImage> {
@@ -499,6 +514,11 @@ fn numbers(p: Prop3d) -> &'static [Prop<f64>] {
         P::SsgiSampleRadius => &[X::SSGI_SAMPLE_RADIUS],
         P::SsgiSimulatedBounceFactor => &[X::SSGI_SIMULATED_BOUNCE_FACTOR],
         P::Glossiness => &[SpecularGlossyMaterial::GLOSSINESS],
+        P::TexelsPerUnit => &[Model::TEXELS_PER_UNIT, Lightmapper::TEXELS_PER_UNIT],
+        P::OpacityThreshold => &[Lightmapper::OPACITY_THRESHOLD],
+        P::Bias => &[Lightmapper::BIAS],
+        P::IndirectLightFactor => &[Lightmapper::INDIRECT_LIGHT_FACTOR],
+        P::DenoiseSigma => &[Lightmapper::DENOISE_SIGMA],
         _ => &[],
     }
 }
@@ -590,6 +610,10 @@ fn ints(p: Prop3d) -> &'static [Prop<i32>] {
         P::VertexColorGreenMask => &[SpecularGlossyMaterial::VERTEX_COLOR_GREEN_MASK],
         P::VertexColorBlueMask => &[SpecularGlossyMaterial::VERTEX_COLOR_BLUE_MASK],
         P::VertexColorAlphaMask => &[SpecularGlossyMaterial::VERTEX_COLOR_ALPHA_MASK],
+        P::BakeMode => &[Light::BAKE_MODE],
+        P::Samples => &[Lightmapper::SAMPLES],
+        P::IndirectLightWorkgroupSize => &[Lightmapper::INDIRECT_LIGHT_WORKGROUP_SIZE],
+        P::Bounces => &[Lightmapper::BOUNCES],
         _ => &[],
     }
 }
@@ -619,7 +643,10 @@ fn bools(p: Prop3d) -> &'static [Prop<bool>] {
         P::SpecularAAEnabled => &[SceneEnvironment::SPECULAR_AA_ENABLED],
         P::DepthTestEnabled => &[SceneEnvironment::DEPTH_TEST_ENABLED],
         P::WireframeEnabled => &[DebugSettings::WIREFRAME_ENABLED],
-        P::Enabled => &[Fog::ENABLED],
+        P::Enabled => &[Fog::ENABLED, BakedLightmap::ENABLED],
+        P::UsedInBakedLighting => &[Model::USED_IN_BAKED_LIGHTING],
+        P::AdaptiveBiasEnabled => &[Lightmapper::ADAPTIVE_BIAS_ENABLED],
+        P::IndirectLightEnabled => &[Lightmapper::INDIRECT_LIGHT_ENABLED],
         P::DepthEnabled => &[Fog::DEPTH_ENABLED],
         P::HeightEnabled => &[Fog::HEIGHT_ENABLED],
         P::TransmitEnabled => &[Fog::TRANSMIT_ENABLED],
@@ -733,6 +760,8 @@ fn objects(p: Prop3d) -> &'static [Prop<Option<ObjectId>>] {
         P::Scope => &[Light::SCOPE],
         P::Fog => &[SceneEnvironment::FOG],
         P::DebugSettings => &[SceneEnvironment::DEBUG_SETTINGS],
+        P::BakedLightmap => &[Model::BAKED_LIGHTMAP],
+        P::Lightmapper => &[SceneEnvironment::LIGHTMAPPER],
         P::NormalMap => &[
             PrincipledMaterial::NORMAL_MAP,
             SpecularGlossyMaterial::NORMAL_MAP,

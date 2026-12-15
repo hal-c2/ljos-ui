@@ -97,6 +97,7 @@ mod fetch;
 mod helpers;
 mod instancing;
 mod items;
+mod lightmap;
 mod loader3d;
 pub mod mesh_source;
 mod node;
@@ -116,6 +117,8 @@ mod texture_data;
 mod view;
 
 #[cfg(test)]
+mod lightmap_tests;
+#[cfg(test)]
 mod sync_tests;
 #[cfg(test)]
 mod tests;
@@ -127,6 +130,7 @@ pub use custom::{
 pub use debug::{CustomCamera, DebugSettings, FrustumCamera};
 pub use helpers::ExtendedSceneEnvironment;
 pub use instancing::{FileInstancing, InstanceList, InstanceListEntry, Instancing};
+pub use lightmap::{BakedLightmap, Lightmapper};
 pub use ljos::item::ljos_3d::{ComponentType, PrimitiveType, Semantic, math::Vec3};
 pub use loader3d::Loader3D;
 pub use node::{
@@ -202,6 +206,8 @@ pub fn register(engine: &Engine) {
         SkyMaterial,
         SceneEnvironment,
         DebugSettings,
+        BakedLightmap,
+        Lightmapper,
         Effect,
         Pass,
         Shader,

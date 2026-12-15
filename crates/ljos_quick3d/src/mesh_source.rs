@@ -135,6 +135,12 @@ pub fn load(e: &Engine, url: &str, reply: impl FnOnce(&Engine, MeshResult) + 'st
     }
 }
 
+/// Whether a mesh file is still being read: a bake waits for it.
+pub(crate) fn reading(e: &Engine) -> bool {
+    let files = e.extension::<MeshFiles>();
+    !files.reading.borrow().is_empty() || !files.answers.borrow().is_empty()
+}
+
 fn being_read(files: &MeshFiles, url: &str) -> bool {
     files.reading.borrow().contains_key(url) || files.answers.borrow().contains_key(url)
 }
