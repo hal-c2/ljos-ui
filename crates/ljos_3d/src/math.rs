@@ -212,19 +212,28 @@ impl Mat4 {
 
     /// A right-handed perspective whose view's edges cross the near plane
     /// at `left`, `right`, `bottom` and `top`, depth 0 at `near` and 1 at
-    /// `far`. Edges that meet give a projection that draws nothing.
+    /// `far`. Edges that meet give a projection that draws nothing, as
+    /// does one too narrow for an `f32` to hold.
     pub fn frustum(left: f32, right: f32, bottom: f32, top: f32, near: f32, far: f32) -> Mat4 {
         let (w, h, d) = (right - left, top - bottom, near - far);
-        if w.abs() < f32::EPSILON || h.abs() < f32::EPSILON || d.abs() < f32::EPSILON {
-            return Mat4([[0.0; 4]; 4]);
+        let nothing = Mat4([[0.0; 4]; 4]);
+        // Only a span of none is empty: a small frustum is a frustum, its
+        // entries ratios of its spans, whatever their size.
+        if w == 0.0 || h == 0.0 || d == 0.0 {
+            return nothing;
         }
         let r = far / d;
-        Mat4([
+        let m = Mat4([
             [2.0 * near / w, 0.0, 0.0, 0.0],
             [0.0, 2.0 * near / h, 0.0, 0.0],
             [(right + left) / w, (top + bottom) / h, r, -1.0],
             [0.0, 0.0, r * near, 0.0],
-        ])
+        ]);
+        if m.0.iter().flatten().all(|x| x.is_finite()) {
+            m
+        } else {
+            nothing
+        }
     }
 
     /// A right-handed orthographic projection with depth 0 at `near` and 1
@@ -353,6 +362,24 @@ mod tests {
 
     fn close(a: Vec3, b: Vec3) -> bool {
         (a - b).length() < 1e-4
+    }
+
+    #[test]
+    fn a_tiny_frustum_still_projects() {
+        let m = Mat4::frustum(-1e-8, 1e-8, -1e-8, 1e-8, 1e-8, 1e-6);
+        assert!((m.0[0][0] - 1.0).abs() < 1e-5, "{:?}", m.0);
+        assert!((m.0[1][1] - 1.0).abs() < 1e-5, "{:?}", m.0);
+        assert_eq!(m.0[2][3], -1.0);
+    }
+
+    #[test]
+    fn a_frustum_with_a_span_of_none_draws_nothing() {
+        let nothing = Mat4([[0.0; 4]; 4]);
+        assert_eq!(Mat4::frustum(1.0, 1.0, -1.0, 1.0, 1.0, 10.0), nothing);
+        assert_eq!(Mat4::frustum(-1.0, 1.0, 2.0, 2.0, 1.0, 10.0), nothing);
+        assert_eq!(Mat4::frustum(-1.0, 1.0, -1.0, 1.0, 5.0, 5.0), nothing);
+        // So narrow its entries are more than an f32 holds.
+        assert_eq!(Mat4::frustum(0.0, 1e-45, -1.0, 1.0, 1e30, 1e31), nothing);
     }
 
     #[test]
