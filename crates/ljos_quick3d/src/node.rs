@@ -12,7 +12,7 @@ use ljos::prelude::*;
 use ljos::item::ljos_3d::qml::defaults as d;
 pub(crate) use ljos::item::ljos_3d::qml::enums::{
     alpha, antialiasing, background, blend, channel, cull, depth_draw, fov_orientation, lighting,
-    morph, reflection_probe, shadow_map, soft_shadow, tonemap,
+    morph, reflection_probe, shadow_map, soft_shadow, tonemap, vertex_mask,
 };
 
 /// `Object3D`: what every object in a scene is. Its default property
@@ -1535,6 +1535,279 @@ impl Default for PrincipledMaterial {
     }
 }
 
+fn specular_glossy_material_enums() -> Vec<(&'static str, Vec<(&'static str, i64)>)> {
+    let mut enums = principled_material_enums();
+    enums.push((
+        "VertexColorMask",
+        vec![
+            ("NoMask", i64::from(vertex_mask::NO_MASK)),
+            ("GlossinessMask", i64::from(vertex_mask::GLOSSINESS)),
+            (
+                "NormalStrengthMask",
+                i64::from(vertex_mask::NORMAL_STRENGTH),
+            ),
+            (
+                "ClearcoatAmountMask",
+                i64::from(vertex_mask::CLEARCOAT_AMOUNT),
+            ),
+            (
+                "ClearcoatRoughnessAmountMask",
+                i64::from(vertex_mask::CLEARCOAT_ROUGHNESS_AMOUNT),
+            ),
+            (
+                "ClearcoatNormalStrengthMask",
+                i64::from(vertex_mask::CLEARCOAT_NORMAL_STRENGTH),
+            ),
+            ("HeightAmountMask", i64::from(vertex_mask::HEIGHT_AMOUNT)),
+            (
+                "OcclusionAmountMask",
+                i64::from(vertex_mask::OCCLUSION_AMOUNT),
+            ),
+            (
+                "ThicknessFactorMask",
+                i64::from(vertex_mask::THICKNESS_FACTOR),
+            ),
+            (
+                "TransmissionFactorMask",
+                i64::from(vertex_mask::TRANSMISSION_FACTOR),
+            ),
+        ],
+    ));
+    enums
+}
+
+/// `SpecularGlossyMaterial`: the specular-glossiness model. Drawn as a
+/// `PrincipledMaterial` whose reflection head on is `specularColor` and
+/// whose albedo loses what that reflects.
+#[derive(Debug, LjosObject)]
+#[ljos(
+    module = "QtQuick3D",
+    name = "SpecularGlossyMaterial",
+    extends = Material,
+    enums = specular_glossy_material_enums
+)]
+pub struct SpecularGlossyMaterial {
+    #[ljos(base)]
+    pub material: Material,
+    /// What the surface scatters.
+    #[ljos(notify)]
+    pub albedo_color: Color,
+    #[ljos(notify, object = "Texture")]
+    pub albedo_map: Option<ObjectId>,
+    /// The map's `albedoChannel` alone, as grey.
+    #[ljos(notify)]
+    pub albedo_single_channel_enabled: bool,
+    #[ljos(notify, enumeration = "TextureChannelMapping")]
+    pub albedo_channel: i32,
+    /// What the surface reflects head on.
+    #[ljos(notify)]
+    pub specular_color: Color,
+    /// Multiplies `specularColor`; read as sRGB.
+    #[ljos(notify, object = "Texture")]
+    pub specular_map: Option<ObjectId>,
+    #[ljos(notify)]
+    pub specular_single_channel_enabled: bool,
+    #[ljos(notify, enumeration = "TextureChannelMapping")]
+    pub specular_channel: i32,
+    /// 1 a mirror, 0 a spread reflection.
+    #[ljos(notify)]
+    pub glossiness: f64,
+    #[ljos(notify, object = "Texture")]
+    pub glossiness_map: Option<ObjectId>,
+    #[ljos(notify, enumeration = "TextureChannelMapping")]
+    pub glossiness_channel: i32,
+    #[ljos(notify)]
+    pub emissive_factor: Vector3d,
+    #[ljos(notify, object = "Texture")]
+    pub emissive_map: Option<ObjectId>,
+    #[ljos(notify)]
+    pub emissive_single_channel_enabled: bool,
+    #[ljos(notify, enumeration = "TextureChannelMapping")]
+    pub emissive_channel: i32,
+    #[ljos(notify)]
+    pub opacity: f64,
+    #[ljos(notify, object = "Texture")]
+    pub opacity_map: Option<ObjectId>,
+    #[ljos(notify, enumeration = "TextureChannelMapping")]
+    pub opacity_channel: i32,
+    #[ljos(notify)]
+    pub invert_opacity_map_value: bool,
+    #[ljos(notify, enumeration = "AlphaMode")]
+    pub alpha_mode: i32,
+    #[ljos(notify)]
+    pub alpha_cutoff: f64,
+    #[ljos(notify, enumeration = "Lighting")]
+    pub lighting: i32,
+    #[ljos(notify, enumeration = "BlendMode")]
+    pub blend_mode: i32,
+    #[ljos(notify, object = "Texture")]
+    pub normal_map: Option<ObjectId>,
+    #[ljos(notify)]
+    pub normal_strength: f64,
+    #[ljos(notify, object = "Texture")]
+    pub occlusion_map: Option<ObjectId>,
+    #[ljos(notify, enumeration = "TextureChannelMapping")]
+    pub occlusion_channel: i32,
+    #[ljos(notify)]
+    pub occlusion_amount: f64,
+    #[ljos(notify, object = "Texture")]
+    pub height_map: Option<ObjectId>,
+    #[ljos(notify, enumeration = "TextureChannelMapping")]
+    pub height_channel: i32,
+    #[ljos(notify)]
+    pub height_amount: f64,
+    #[ljos(notify)]
+    pub min_height_map_samples: i32,
+    #[ljos(notify)]
+    pub max_height_map_samples: i32,
+    #[ljos(notify)]
+    pub fresnel_power: f64,
+    #[ljos(notify)]
+    pub fresnel_scale_bias_enabled: bool,
+    #[ljos(notify)]
+    pub fresnel_scale: f64,
+    #[ljos(notify)]
+    pub fresnel_bias: f64,
+    #[ljos(notify)]
+    pub clearcoat_amount: f64,
+    #[ljos(notify, object = "Texture")]
+    pub clearcoat_map: Option<ObjectId>,
+    #[ljos(notify, enumeration = "TextureChannelMapping")]
+    pub clearcoat_channel: i32,
+    #[ljos(notify)]
+    pub clearcoat_roughness_amount: f64,
+    #[ljos(notify, object = "Texture")]
+    pub clearcoat_roughness_map: Option<ObjectId>,
+    #[ljos(notify, enumeration = "TextureChannelMapping")]
+    pub clearcoat_roughness_channel: i32,
+    #[ljos(notify, object = "Texture")]
+    pub clearcoat_normal_map: Option<ObjectId>,
+    #[ljos(notify)]
+    pub clearcoat_normal_strength: f64,
+    #[ljos(notify)]
+    pub clearcoat_fresnel_power: f64,
+    #[ljos(notify)]
+    pub clearcoat_fresnel_scale_bias_enabled: bool,
+    #[ljos(notify)]
+    pub clearcoat_fresnel_scale: f64,
+    #[ljos(notify)]
+    pub clearcoat_fresnel_bias: f64,
+    #[ljos(notify)]
+    pub transmission_factor: f64,
+    #[ljos(notify, object = "Texture")]
+    pub transmission_map: Option<ObjectId>,
+    #[ljos(notify, enumeration = "TextureChannelMapping")]
+    pub transmission_channel: i32,
+    /// Kept, as a PrincipledMaterial's: transmission is not bent through
+    /// a volume (docs/quick3d.md).
+    #[ljos(notify)]
+    pub thickness_factor: f64,
+    #[ljos(notify, object = "Texture")]
+    pub thickness_map: Option<ObjectId>,
+    #[ljos(notify, enumeration = "TextureChannelMapping")]
+    pub thickness_channel: i32,
+    #[ljos(notify)]
+    pub attenuation_distance: f64,
+    #[ljos(notify)]
+    pub attenuation_color: Color,
+    #[ljos(notify)]
+    pub vertex_colors_enabled: bool,
+    /// Lets the vertex colour masks stand for other values.
+    #[ljos(notify)]
+    pub vertex_colors_mask_enabled: bool,
+    #[ljos(notify, enumeration = "VertexColorMask")]
+    pub vertex_color_red_mask: i32,
+    #[ljos(notify, enumeration = "VertexColorMask")]
+    pub vertex_color_green_mask: i32,
+    #[ljos(notify, enumeration = "VertexColorMask")]
+    pub vertex_color_blue_mask: i32,
+    #[ljos(notify, enumeration = "VertexColorMask")]
+    pub vertex_color_alpha_mask: i32,
+    /// Lights this material in place of the environment's probe.
+    #[ljos(notify, object = "Texture")]
+    pub light_probe: Option<ObjectId>,
+    #[ljos(notify)]
+    pub point_size: f64,
+    #[ljos(notify)]
+    pub line_width: f64,
+}
+
+impl Default for SpecularGlossyMaterial {
+    fn default() -> Self {
+        use d::principled_material as pm;
+        use d::specular_glossy_material as sg;
+        SpecularGlossyMaterial {
+            material: Material::default(),
+            albedo_color: rgba(sg::ALBEDO_COLOR),
+            albedo_map: None,
+            albedo_single_channel_enabled: false,
+            albedo_channel: sg::ALBEDO_CHANNEL,
+            specular_color: rgba(sg::SPECULAR_COLOR),
+            specular_map: None,
+            specular_single_channel_enabled: false,
+            specular_channel: sg::SPECULAR_CHANNEL,
+            glossiness: sg::GLOSSINESS,
+            glossiness_map: None,
+            glossiness_channel: sg::GLOSSINESS_CHANNEL,
+            emissive_factor: vector(pm::EMISSIVE_FACTOR),
+            emissive_map: None,
+            emissive_single_channel_enabled: false,
+            emissive_channel: sg::EMISSIVE_CHANNEL,
+            opacity: pm::OPACITY,
+            opacity_map: None,
+            opacity_channel: pm::OPACITY_CHANNEL,
+            invert_opacity_map_value: false,
+            alpha_mode: pm::ALPHA_MODE,
+            alpha_cutoff: pm::ALPHA_CUTOFF,
+            lighting: pm::LIGHTING,
+            blend_mode: pm::BLEND_MODE,
+            normal_map: None,
+            normal_strength: pm::NORMAL_STRENGTH,
+            occlusion_map: None,
+            occlusion_channel: pm::OCCLUSION_CHANNEL,
+            occlusion_amount: pm::OCCLUSION_AMOUNT,
+            height_map: None,
+            height_channel: pm::HEIGHT_CHANNEL,
+            height_amount: pm::HEIGHT_AMOUNT,
+            min_height_map_samples: pm::MIN_HEIGHT_MAP_SAMPLES,
+            max_height_map_samples: pm::MAX_HEIGHT_MAP_SAMPLES,
+            fresnel_power: pm::FRESNEL_POWER,
+            fresnel_scale_bias_enabled: pm::FRESNEL_SCALE_BIAS_ENABLED,
+            fresnel_scale: pm::FRESNEL_SCALE,
+            fresnel_bias: pm::FRESNEL_BIAS,
+            clearcoat_amount: pm::CLEARCOAT_AMOUNT,
+            clearcoat_map: None,
+            clearcoat_channel: pm::CLEARCOAT_CHANNEL,
+            clearcoat_roughness_amount: pm::CLEARCOAT_ROUGHNESS_AMOUNT,
+            clearcoat_roughness_map: None,
+            clearcoat_roughness_channel: pm::CLEARCOAT_ROUGHNESS_CHANNEL,
+            clearcoat_normal_map: None,
+            clearcoat_normal_strength: pm::CLEARCOAT_NORMAL_STRENGTH,
+            clearcoat_fresnel_power: pm::CLEARCOAT_FRESNEL_POWER,
+            clearcoat_fresnel_scale_bias_enabled: false,
+            clearcoat_fresnel_scale: pm::CLEARCOAT_FRESNEL_SCALE,
+            clearcoat_fresnel_bias: pm::CLEARCOAT_FRESNEL_BIAS,
+            transmission_factor: pm::TRANSMISSION_FACTOR,
+            transmission_map: None,
+            transmission_channel: pm::TRANSMISSION_CHANNEL,
+            thickness_factor: pm::THICKNESS_FACTOR,
+            thickness_map: None,
+            thickness_channel: pm::THICKNESS_CHANNEL,
+            attenuation_distance: pm::ATTENUATION_DISTANCE,
+            attenuation_color: rgba(pm::ATTENUATION_COLOR),
+            vertex_colors_enabled: pm::VERTEX_COLORS_ENABLED,
+            vertex_colors_mask_enabled: sg::VERTEX_COLORS_MASK_ENABLED,
+            vertex_color_red_mask: vertex_mask::NO_MASK,
+            vertex_color_green_mask: vertex_mask::NO_MASK,
+            vertex_color_blue_mask: vertex_mask::NO_MASK,
+            vertex_color_alpha_mask: vertex_mask::NO_MASK,
+            light_probe: None,
+            point_size: pm::POINT_SIZE,
+            line_width: pm::LINE_WIDTH,
+        }
+    }
+}
+
 fn environment_enums() -> Vec<(&'static str, Vec<(&'static str, i64)>)> {
     vec![
         (
@@ -1591,9 +1864,9 @@ pub struct SceneEnvironment {
     pub object3d: Object3D,
     #[ljos(notify)]
     pub clear_color: Color,
-    /// Transparent, Color, SkyBox and SkyMaterial are drawn. A cube map is
-    /// not built, so SkyBoxCubeMap draws the clear colour, as Qt does with
-    /// no skyBoxCubeMap.
+    /// Transparent, Color, SkyBox, SkyBoxCubeMap and SkyMaterial are
+    /// drawn; a SkyBoxCubeMap with no cube to show draws the clear colour,
+    /// as Qt does.
     #[ljos(notify, enumeration = "BackgroundMode")]
     pub background_mode: i32,
     /// Linear by default, as the documentation says. TonemapModeCustom is
@@ -1616,6 +1889,10 @@ pub struct SceneEnvironment {
     /// 0 to 1.
     #[ljos(notify)]
     pub skybox_blur_amount: f64,
+    /// The sky box of `SkyBoxCubeMap`: shown as it is, with none of the
+    /// probe's orientation, exposure or blur.
+    #[ljos(notify, object = "CubeMapTexture")]
+    pub sky_box_cube_map: Option<ObjectId>,
     /// MSAA is drawn; SSAA and ProgressiveAA are not built and draw
     /// as NoAA.
     #[ljos(notify, enumeration = "AntialiasingMode")]
@@ -1760,6 +2037,7 @@ impl Default for SceneEnvironment {
             probe_horizon: d::scene_environment::PROBE_HORIZON,
             probe_orientation: vector(d::scene_environment::PROBE_ORIENTATION),
             skybox_blur_amount: d::scene_environment::SKYBOX_BLUR_AMOUNT,
+            sky_box_cube_map: None,
             antialiasing_mode: d::scene_environment::ANTIALIASING_MODE,
             antialiasing_quality: d::scene_environment::ANTIALIASING_QUALITY,
             effects: LjosList::default(),

@@ -4791,6 +4791,7 @@ module Ljos.Scene3D
 	BufferInput QtQuick3D.BufferInput
 	Camera QtQuick3D.Camera
 	Command QtQuick3D.Command
+	CubeMapTexture QtQuick3D.CubeMapTexture
 	CustomCamera QtQuick3D.CustomCamera
 	CustomMaterial QtQuick3D.CustomMaterial
 	DebugSettings QtQuick3D.DebugSettings
@@ -4831,6 +4832,7 @@ module Ljos.Scene3D
 	Skeleton QtQuick3D.Skeleton
 	Skin QtQuick3D.Skin
 	SkyMaterial QtQuick3D.SkyMaterial
+	SpecularGlossyMaterial QtQuick3D.SpecularGlossyMaterial
 	SpotLight QtQuick3D.SpotLight
 	Texture QtQuick3D.Texture
 	TextureData QtQuick3D.TextureData
@@ -16736,6 +16738,7 @@ module QtQuick3D
 	BufferInput QtQuick3D.BufferInput
 	Camera QtQuick3D.Camera
 	Command QtQuick3D.Command
+	CubeMapTexture QtQuick3D.CubeMapTexture
 	CustomCamera QtQuick3D.CustomCamera
 	CustomMaterial QtQuick3D.CustomMaterial
 	DebugSettings QtQuick3D.DebugSettings
@@ -16776,6 +16779,7 @@ module QtQuick3D
 	Skeleton QtQuick3D.Skeleton
 	Skin QtQuick3D.Skin
 	SkyMaterial QtQuick3D.SkyMaterial
+	SpecularGlossyMaterial QtQuick3D.SpecularGlossyMaterial
 	SpotLight QtQuick3D.SpotLight
 	Texture QtQuick3D.Texture
 	TextureData QtQuick3D.TextureData
@@ -16816,6 +16820,8 @@ module QtQuick3D
 	type QtQuick3D.Command Command
 		prototype QtQuick3D.Object3D named
 		is uncreatable
+	type QtQuick3D.CubeMapTexture CubeMapTexture
+		prototype QtQuick3D.Texture named
 	type QtQuick3D.CustomCamera CustomCamera
 		prototype QtQuick3D.Camera named
 		prop projection QtQml.var named
@@ -17253,7 +17259,7 @@ module QtQuick3D
 	type QtQuick3D.PrincipledMaterial PrincipledMaterial
 		prototype QtQuick3D.Material named
 		enum Lighting NoLighting=0 FragmentLighting=1
-		enum AlphaMode Default=0 Blend=1 Opaque=2 Mask=3
+		enum AlphaMode Default=0 Blend=2 Opaque=3 Mask=1
 		enum BlendMode SourceOver=0 Screen=1 Multiply=2
 		prop baseColor QtQuick.color named
 		prop metalness QtQml.real named
@@ -17496,6 +17502,7 @@ module QtQuick3D
 		prop probeHorizon QtQml.real named
 		prop probeOrientation QtQuick.vector3d named
 		prop skyboxBlurAmount QtQml.real named
+		prop skyBoxCubeMap QtQuick3D.CubeMapTexture named pointer
 		prop antialiasingMode AntialiasingMode
 		prop antialiasingQuality AntialiasingQuality
 		prop effects QtQml.var named list
@@ -17522,6 +17529,7 @@ module QtQuick3D
 		signal probeHorizonChanged
 		signal probeOrientationChanged
 		signal skyboxBlurAmountChanged
+		signal skyBoxCubeMapChanged
 		signal antialiasingModeChanged
 		signal antialiasingQualityChanged
 		signal effectsChanged
@@ -17578,6 +17586,144 @@ module QtQuick3D
 		signal iblSampleCountChanged
 		signal iblRenderFramesChanged
 		signal skyboxModeChanged
+	type QtQuick3D.SpecularGlossyMaterial SpecularGlossyMaterial
+		prototype QtQuick3D.Material named
+		enum Lighting NoLighting=0 FragmentLighting=1
+		enum AlphaMode Default=0 Blend=2 Opaque=3 Mask=1
+		enum BlendMode SourceOver=0 Screen=1 Multiply=2
+		enum VertexColorMask NoMask=0 GlossinessMask=1 NormalStrengthMask=2 ClearcoatAmountMask=8 ClearcoatRoughnessAmountMask=16 ClearcoatNormalStrengthMask=2 HeightAmountMask=64 OcclusionAmountMask=256 ThicknessFactorMask=512 TransmissionFactorMask=1024
+		prop albedoColor QtQuick.color named
+		prop albedoMap QtQuick3D.Texture named pointer
+		prop albedoSingleChannelEnabled QtQml.bool named
+		prop albedoChannel TextureChannelMapping
+		prop specularColor QtQuick.color named
+		prop specularMap QtQuick3D.Texture named pointer
+		prop specularSingleChannelEnabled QtQml.bool named
+		prop specularChannel TextureChannelMapping
+		prop glossiness QtQml.real named
+		prop glossinessMap QtQuick3D.Texture named pointer
+		prop glossinessChannel TextureChannelMapping
+		prop emissiveFactor QtQuick.vector3d named
+		prop emissiveMap QtQuick3D.Texture named pointer
+		prop emissiveSingleChannelEnabled QtQml.bool named
+		prop emissiveChannel TextureChannelMapping
+		prop opacity QtQml.real named
+		prop opacityMap QtQuick3D.Texture named pointer
+		prop opacityChannel TextureChannelMapping
+		prop invertOpacityMapValue QtQml.bool named
+		prop alphaMode AlphaMode
+		prop alphaCutoff QtQml.real named
+		prop lighting Lighting
+		prop blendMode BlendMode
+		prop normalMap QtQuick3D.Texture named pointer
+		prop normalStrength QtQml.real named
+		prop occlusionMap QtQuick3D.Texture named pointer
+		prop occlusionChannel TextureChannelMapping
+		prop occlusionAmount QtQml.real named
+		prop heightMap QtQuick3D.Texture named pointer
+		prop heightChannel TextureChannelMapping
+		prop heightAmount QtQml.real named
+		prop minHeightMapSamples QtQml.int named
+		prop maxHeightMapSamples QtQml.int named
+		prop fresnelPower QtQml.real named
+		prop fresnelScaleBiasEnabled QtQml.bool named
+		prop fresnelScale QtQml.real named
+		prop fresnelBias QtQml.real named
+		prop clearcoatAmount QtQml.real named
+		prop clearcoatMap QtQuick3D.Texture named pointer
+		prop clearcoatChannel TextureChannelMapping
+		prop clearcoatRoughnessAmount QtQml.real named
+		prop clearcoatRoughnessMap QtQuick3D.Texture named pointer
+		prop clearcoatRoughnessChannel TextureChannelMapping
+		prop clearcoatNormalMap QtQuick3D.Texture named pointer
+		prop clearcoatNormalStrength QtQml.real named
+		prop clearcoatFresnelPower QtQml.real named
+		prop clearcoatFresnelScaleBiasEnabled QtQml.bool named
+		prop clearcoatFresnelScale QtQml.real named
+		prop clearcoatFresnelBias QtQml.real named
+		prop transmissionFactor QtQml.real named
+		prop transmissionMap QtQuick3D.Texture named pointer
+		prop transmissionChannel TextureChannelMapping
+		prop thicknessFactor QtQml.real named
+		prop thicknessMap QtQuick3D.Texture named pointer
+		prop thicknessChannel TextureChannelMapping
+		prop attenuationDistance QtQml.real named
+		prop attenuationColor QtQuick.color named
+		prop vertexColorsEnabled QtQml.bool named
+		prop vertexColorsMaskEnabled QtQml.bool named
+		prop vertexColorRedMask VertexColorMask
+		prop vertexColorGreenMask VertexColorMask
+		prop vertexColorBlueMask VertexColorMask
+		prop vertexColorAlphaMask VertexColorMask
+		prop lightProbe QtQuick3D.Texture named pointer
+		prop pointSize QtQml.real named
+		prop lineWidth QtQml.real named
+		signal albedoColorChanged
+		signal albedoMapChanged
+		signal albedoSingleChannelEnabledChanged
+		signal albedoChannelChanged
+		signal specularColorChanged
+		signal specularMapChanged
+		signal specularSingleChannelEnabledChanged
+		signal specularChannelChanged
+		signal glossinessChanged
+		signal glossinessMapChanged
+		signal glossinessChannelChanged
+		signal emissiveFactorChanged
+		signal emissiveMapChanged
+		signal emissiveSingleChannelEnabledChanged
+		signal emissiveChannelChanged
+		signal opacityChanged
+		signal opacityMapChanged
+		signal opacityChannelChanged
+		signal invertOpacityMapValueChanged
+		signal alphaModeChanged
+		signal alphaCutoffChanged
+		signal lightingChanged
+		signal blendModeChanged
+		signal normalMapChanged
+		signal normalStrengthChanged
+		signal occlusionMapChanged
+		signal occlusionChannelChanged
+		signal occlusionAmountChanged
+		signal heightMapChanged
+		signal heightChannelChanged
+		signal heightAmountChanged
+		signal minHeightMapSamplesChanged
+		signal maxHeightMapSamplesChanged
+		signal fresnelPowerChanged
+		signal fresnelScaleBiasEnabledChanged
+		signal fresnelScaleChanged
+		signal fresnelBiasChanged
+		signal clearcoatAmountChanged
+		signal clearcoatMapChanged
+		signal clearcoatChannelChanged
+		signal clearcoatRoughnessAmountChanged
+		signal clearcoatRoughnessMapChanged
+		signal clearcoatRoughnessChannelChanged
+		signal clearcoatNormalMapChanged
+		signal clearcoatNormalStrengthChanged
+		signal clearcoatFresnelPowerChanged
+		signal clearcoatFresnelScaleBiasEnabledChanged
+		signal clearcoatFresnelScaleChanged
+		signal clearcoatFresnelBiasChanged
+		signal transmissionFactorChanged
+		signal transmissionMapChanged
+		signal transmissionChannelChanged
+		signal thicknessFactorChanged
+		signal thicknessMapChanged
+		signal thicknessChannelChanged
+		signal attenuationDistanceChanged
+		signal attenuationColorChanged
+		signal vertexColorsEnabledChanged
+		signal vertexColorsMaskEnabledChanged
+		signal vertexColorRedMaskChanged
+		signal vertexColorGreenMaskChanged
+		signal vertexColorBlueMaskChanged
+		signal vertexColorAlphaMaskChanged
+		signal lightProbeChanged
+		signal pointSizeChanged
+		signal lineWidthChanged
 	type QtQuick3D.SpotLight SpotLight
 		prototype QtQuick3D.Light named
 		prop constantFade QtQml.real named

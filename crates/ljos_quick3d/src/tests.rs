@@ -1235,3 +1235,58 @@ Item {
         "gone, the system keeps nothing"
     );
 }
+
+/// Writes a `side` by `side` PNG of one colour at `path`.
+fn face_file(path: &std::path::Path, side: u32, rgb: [u8; 3]) {
+    let file = std::fs::File::create(path).expect("created");
+    let mut encoder = png::Encoder::new(std::io::BufWriter::new(file), side, side);
+    encoder.set_color(png::ColorType::Rgb);
+    encoder.set_depth(png::BitDepth::Eight);
+    let pixels: Vec<u8> = (0..side * side).flat_map(|_| rgb).collect();
+    encoder
+        .write_header()
+        .expect("header")
+        .write_image_data(&pixels)
+        .expect("written");
+}
+
+#[test]
+fn a_cube_map_of_six_faces_reaches_the_scene_as_a_baked_cube() {
+    let dir = std::env::temp_dir().join(format!("ljos-cube-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).expect("dir");
+    for (i, p) in ["posx", "negx", "posy", "negy", "posz", "negz"]
+        .iter()
+        .enumerate()
+    {
+        face_file(&dir.join(format!("sky_{p}.png")), 4, [i as u8 * 40, 0, 0]);
+    }
+    let (e, view) = load(&format!(
+        r##"View3D {{ width: 40; height: 40
+               environment: SceneEnvironment {{
+                   backgroundMode: SceneEnvironment.SkyBoxCubeMap
+                   skyBoxCubeMap: CubeMapTexture {{ source: "file://{}/sky_%p.png" }}
+               }}
+               PerspectiveCamera {{ }} }}"##,
+        dir.display()
+    ));
+    let Some(_turn) = gpu_turn() else {
+        return;
+    };
+    // The faces come in over a few frames.
+    for _ in 0..5 {
+        let _ = ljos::render::Picture::new(40, 40).settle(50).png(&e, view);
+    }
+    let rgba = picture(&e, view, 40, 40);
+    // The camera looks down -Z, at the last face.
+    let centre = pixel(&rgba, 40, 20, 20);
+    assert!(
+        centre[0] > 150 && centre[1] < 30 && centre[2] < 30,
+        "{centre:?}"
+    );
+    let scene = scene::build(&e, view);
+    let warnings = e.take_warnings();
+    let env = scene.environment();
+    assert_eq!(env.background, Background::SkyBoxCubeMap, "{warnings:?}");
+    let cube = env.sky_box_cube_map.as_ref().expect("a cube");
+    assert_eq!(cube.image.baked().map(|b| b.across), Some(4));
+}

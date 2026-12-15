@@ -49,11 +49,13 @@
 //! (`baseColor`, `metalness`, `roughness`, `emissiveFactor`, `opacity`,
 //! `alphaMode`, `alphaCutoff`, `lighting`, and the base colour,
 //! metalness, roughness, normal, emissive, occlusion and opacity maps with
-//! their channels), `Texture` (every property; `sourceItem` drawn live
-//! and taking presses on a pickable model), Items declared in a `Node`
+//! their channels), `SpecularGlossyMaterial` (drawn as a principled one),
+//! `Texture` (every property; `sourceItem` drawn live and taking presses on
+//! a pickable model), `CubeMapTexture` (six faces or a KTX cube, the
+//! sky box of SkyBoxCubeMap and a snippet's `samplerCube`), Items declared in a `Node`
 //! (drawn in its plane, taking presses),
-//! `SceneEnvironment` (`clearColor`, `backgroundMode` Transparent, Color
-//! and SkyBox, `lightProbe` with `probeExposure`, `probeHorizon`,
+//! `SceneEnvironment` (`clearColor`, `backgroundMode` Transparent, Color,
+//! SkyBox and SkyBoxCubeMap, `lightProbe` with `probeExposure`, `probeHorizon`,
 //! `probeOrientation` and `skyboxBlurAmount`, `tonemapMode`,
 //! `antialiasingMode` MSAA with `antialiasingQuality`), `View3D` and
 //! `RuntimeLoader` (glTF 2.0 files read on the compute pool; without the
@@ -130,7 +132,7 @@ pub use loader3d::Loader3D;
 pub use node::{
     Camera, DefaultMaterial, DirectionalLight, Fog, Geometry, Light, Material, Model, MorphTarget,
     Node, Object3D, OrthographicCamera, PerspectiveCamera, PointLight, PrincipledMaterial,
-    ReflectionProbe, SceneEnvironment, SpotLight, host_write,
+    ReflectionProbe, SceneEnvironment, SpecularGlossyMaterial, SpotLight, host_write,
 };
 pub use particles::{
     Affector3D, Attractor3D, Direction3D, DynamicBurst3D, EmitBurst3D, Gravity3D, LineParticle3D,
@@ -148,7 +150,7 @@ pub use runtime_loader::RuntimeLoader;
 pub use skin::{Joint, Skeleton, Skin};
 pub use source::EngineSource;
 pub use space::{Place, ancestors, in_scene, parent_node, place};
-pub use texture::Texture;
+pub use texture::{CubeMapTexture, Texture};
 pub use texture_data::TextureData;
 pub use view::View3D;
 
@@ -194,6 +196,7 @@ pub fn register(engine: &Engine) {
         Material,
         DefaultMaterial,
         PrincipledMaterial,
+        SpecularGlossyMaterial,
         CustomMaterial,
         TextureInput,
         SkyMaterial,
@@ -207,6 +210,7 @@ pub fn register(engine: &Engine) {
         BufferInput,
         SetUniformValue,
         Texture,
+        CubeMapTexture,
         View3D,
         helpers::RenderStats,
         PickResult,

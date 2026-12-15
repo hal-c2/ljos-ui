@@ -3,7 +3,7 @@
 
 use std::cell::RefCell;
 
-use ljos::item::ljos_3d::{self, PixelEncoding, TextureImage, TexturePixels, Tiling};
+use ljos::item::ljos_3d::{self, CubePixels, PixelEncoding, TextureImage, TexturePixels, Tiling};
 use ljos::item::{self, ImageEncoding, ImageHandle, kurbo};
 use ljos::prelude::*;
 
@@ -140,6 +140,282 @@ impl Default for Texture {
     }
 }
 
+/// `CubeMapTexture`: six square pictures round the scene, in the order X+,
+/// X-, Y+, Y-, Z+ and Z-. Its `source` is a KTX file of a cube, six files
+/// parted by `;`, or one name with `%p` in it for `posx`, `negx`, `posy`,
+/// `negy`, `posz` and `negz` in turn. It is the sky box of a
+/// `SceneEnvironment.SkyBoxCubeMap` and a snippet's `samplerCube`.
+///
+/// `sourceItem` and `textureData`, which the documentation says a cube map
+/// does not take, are warned of and the `source` shown.
+#[derive(Debug, Default, LjosObject)]
+#[ljos(module = "QtQuick3D", name = "CubeMapTexture", extends = Texture)]
+pub struct CubeMapTexture {
+    #[ljos(base)]
+    pub texture: Texture,
+    #[ljos(skip)]
+    cube: RefCell<CubeLoad>,
+}
+
+/// What has come of reading a cube's faces.
+#[derive(Debug, Default)]
+struct CubeLoad {
+    urls: Vec<String>,
+    state: CubeState,
+    /// The warnings given for these faces, so a paint does not repeat them.
+    said: Vec<String>,
+}
+
+#[derive(Debug, Default)]
+enum CubeState {
+    #[default]
+    Idle,
+    /// Being read: the faces that have come, and the views to paint again.
+    Reading(Vec<Option<ImageHandle>>, Vec<ObjectId>),
+    Ready(TextureImage),
+    Failed,
+}
+
+/// The files of a cube map's `source`: one (a cube file), six, or as many
+/// as a `;` list names, which is no cube unless six.
+fn faces(source: &str) -> Vec<String> {
+    const SIDES: [&str; 6] = ["posx", "negx", "posy", "negy", "posz", "negz"];
+    if source.is_empty() {
+        Vec::new()
+    } else if source.contains(';') {
+        source.split(';').map(|f| f.trim().to_owned()).collect()
+    } else if let Some(mark) = ["%p", "%25p"].into_iter().find(|m| source.contains(m)) {
+        // A url property holds `%p` escaped, as `%25p`.
+        SIDES.iter().map(|p| source.replace(mark, p)).collect()
+    } else {
+        vec![source.to_owned()]
+    }
+}
+
+/// Warns once for the faces now read.
+fn say(e: &Engine, obj: ObjectId, what: String) {
+    let new = e
+        .with(obj, |c: &CubeMapTexture| {
+            let mut load = c.cube.borrow_mut();
+            let new = !load.said.contains(&what);
+            if new {
+                load.said.push(what.clone());
+            }
+            new
+        })
+        .unwrap_or(false);
+    if new {
+        e.warn(format!("QtQuick3D CubeMapTexture: {what}"));
+    }
+}
+
+/// The cube the faces `faces` make, or why they make none.
+fn cube_of_faces(faces: &[ImageHandle]) -> Result<CubePixels, String> {
+    if let [strip] = faces {
+        // A cube file decodes to its six faces one under another.
+        let (w, h) = (strip.width(), strip.height());
+        if strip.encoding() != ImageEncoding::Rgbe || h != w * 6 {
+            return Err("a single file is no cube map unless a KTX file of six faces".to_owned());
+        }
+        return CubePixels::from_rgbe(w, &strip.data_to_upload())
+            .ok_or_else(|| "the cube file could not be read".to_owned());
+    }
+    let across = faces[0].width();
+    if faces
+        .iter()
+        .any(|f| f.width() != across || f.height() != across)
+    {
+        return Err("the six faces of a cube map are square and all the same size".to_owned());
+    }
+    let rgbe = faces
+        .iter()
+        .filter(|f| f.encoding() == ImageEncoding::Rgbe)
+        .count();
+    let data: Vec<_> = faces.iter().map(ImageHandle::data_to_upload).collect();
+    let made = match rgbe {
+        0 => CubePixels::from_srgb(across, std::array::from_fn(|i| &*data[i])),
+        6 => CubePixels::from_rgbe(
+            across,
+            &data
+                .iter()
+                .flat_map(|d| d.iter().copied())
+                .collect::<Vec<u8>>(),
+        ),
+        _ => return Err("the faces mix high dynamic range pictures and others".to_owned()),
+    };
+    made.ok_or_else(|| "the faces could not be read".to_owned())
+}
+
+/// The cube `obj` shows, read the first time a view asks for it.
+fn cube(e: &Engine, view: ObjectId, obj: ObjectId) -> Option<TextureImage> {
+    let source = item::prop(e, obj, Texture::SOURCE);
+    let urls: Vec<String> = faces(source.0.as_str())
+        .iter()
+        .map(|f| e.resolve_url(obj, f))
+        .collect();
+    e.with(obj, |c: &CubeMapTexture| {
+        let mut load = c.cube.borrow_mut();
+        if load.urls != urls {
+            *load = CubeLoad {
+                urls: urls.clone(),
+                ..CubeLoad::default()
+            };
+        }
+    })
+    .ok()?;
+    if item::prop(e, obj, Texture::SOURCE_ITEM).is_some()
+        || item::prop(e, obj, Texture::TEXTURE_DATA).is_some()
+    {
+        say(
+            e,
+            obj,
+            "a cube map takes no sourceItem or textureData; its source is shown".to_owned(),
+        );
+    }
+    if urls.is_empty() {
+        return None;
+    }
+    if urls.len() != 1 && urls.len() != 6 {
+        say(
+            e,
+            obj,
+            format!(
+                "{}: a cube map has six faces, not {}",
+                source.0.as_str(),
+                urls.len()
+            ),
+        );
+        return None;
+    }
+    crate::arrival::wait(e, view, obj);
+    let start = e
+        .with(obj, |c: &CubeMapTexture| {
+            let mut load = c.cube.borrow_mut();
+            match &mut load.state {
+                CubeState::Ready(image) => Err(Some(image.clone())),
+                CubeState::Failed => Err(None),
+                CubeState::Reading(_, views) => {
+                    if !views.contains(&view) {
+                        views.push(view);
+                    }
+                    Err(None)
+                }
+                CubeState::Idle => {
+                    load.state = CubeState::Reading(vec![None; urls.len()], vec![view]);
+                    Ok(())
+                }
+            }
+        })
+        .ok()?;
+    if let Err(ready) = start {
+        return ready;
+    }
+    // Small local faces are read at once, as a Texture's picture is, so the
+    // first frame shows them.
+    let now: Vec<_> = urls.iter().map(|u| item::cube_now(e, u)).collect();
+    if now.iter().all(Option::is_some) {
+        let mut faces = Vec::with_capacity(urls.len());
+        let mut why = None;
+        for (url, result) in urls.iter().zip(now.into_iter().flatten()) {
+            match result {
+                Ok(face) => faces.push(face),
+                Err(err) => {
+                    why = Some(format!("{url}: {err}"));
+                    break;
+                }
+            }
+        }
+        let made = match why {
+            Some(why) => Err(why),
+            None => cube_of_faces(&faces)
+                .map(TextureImage::new)
+                .map_err(|why| format!("{}: {why}", urls.join(";"))),
+        };
+        let state = match &made {
+            Ok(image) => CubeState::Ready(image.clone()),
+            Err(_) => CubeState::Failed,
+        };
+        e.with(obj, |c: &CubeMapTexture| c.cube.borrow_mut().state = state)
+            .ok()?;
+        return made.map_err(|why| say(e, obj, why)).ok();
+    }
+    for (i, url) in urls.iter().enumerate() {
+        let wanted = urls.clone();
+        item::load_cube(e, url, move |e, result| {
+            face_came(e, obj, &wanted, i, result)
+        });
+    }
+    None
+}
+
+/// The face `i` of the cube `obj` reads from `wanted` has come.
+fn face_came(
+    e: &Engine,
+    obj: ObjectId,
+    wanted: &[String],
+    i: usize,
+    result: Result<ImageHandle, item::ImageLoadError>,
+) {
+    let failed = result
+        .as_ref()
+        .err()
+        .map(|err| format!("{}: {err}", wanted[i]));
+    let done = e
+        .with(obj, |c: &CubeMapTexture| {
+            let mut load = c.cube.borrow_mut();
+            // A reply for faces since replaced is not these.
+            if load.urls != wanted {
+                return None;
+            }
+            let CubeState::Reading(faces, _) = &mut load.state else {
+                return None;
+            };
+            match result {
+                Ok(face) => faces[i] = Some(face),
+                Err(_) => {
+                    let CubeState::Reading(_, views) =
+                        std::mem::replace(&mut load.state, CubeState::Failed)
+                    else {
+                        return None;
+                    };
+                    return Some((Err(String::new()), views));
+                }
+            }
+            if faces.iter().any(Option::is_none) {
+                return None;
+            }
+            let faces: Vec<ImageHandle> = faces.iter().flatten().cloned().collect();
+            let made = cube_of_faces(&faces);
+            let state = match &made {
+                Ok(_) => CubeState::Idle,
+                Err(_) => CubeState::Failed,
+            };
+            let CubeState::Reading(_, views) = std::mem::replace(&mut load.state, state) else {
+                return None;
+            };
+            let made = made.map(|cube| {
+                let image = TextureImage::new(cube);
+                load.state = CubeState::Ready(image.clone());
+                image
+            });
+            Some((made.map(|_| ()), views))
+        })
+        .ok()
+        .flatten();
+    let Some((made, views)) = done else {
+        return;
+    };
+    match (failed, made) {
+        (Some(err), _) => say(e, obj, err),
+        (None, Err(why)) => say(e, obj, format!("{}: {why}", wanted.join(";"))),
+        (None, Ok(())) => {}
+    }
+    crate::arrival::tell(e, obj);
+    for view in views {
+        item::repaint(e, view);
+    }
+}
+
 /// What has come of reading `url`.
 #[derive(Debug, Default)]
 struct Loaded {
@@ -241,6 +517,9 @@ pub(crate) fn read(e: &Engine, view: ObjectId, obj: ObjectId) -> Option<ljos_3d:
 pub(crate) fn image_of(e: &Engine, view: ObjectId, obj: ObjectId) -> Option<TextureImage> {
     if !e.is::<Texture>(obj) {
         return None;
+    }
+    if e.is::<CubeMapTexture>(obj) {
+        return cube(e, view, obj);
     }
     match item::prop(e, obj, Texture::SOURCE_ITEM) {
         // "If this property is set, the source property is ignored."
