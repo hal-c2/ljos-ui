@@ -70,7 +70,8 @@ pub(crate) struct ListState {
     /// The control's own ear on the model.
     subscription: Cell<u64>,
     /// The delegates the control makes itself, once the popup was opened,
-    /// where its content item is no view.
+    /// where its content item is no view. They are the rows of
+    /// `delegateModel`, which a view given that shares.
     delegates: RefCell<Option<Delegates>>,
     /// The rows of `delegateModel`: what a view in the popup shows.
     list_rows: RefCell<Option<Rc<DelegateRows>>>,
@@ -499,11 +500,18 @@ impl DelegateHost for Host {
     }
 
     fn added(&self, e: &Engine, _: usize, object: ObjectId) {
-        listen_to_row(e, self.kind, self.owner, object);
+        // Rows of `delegateModel` are listened to once, when made.
+        if !shares_rows(self.kind, e, self.owner) {
+            listen_to_row(e, self.kind, self.owner, object);
+        }
     }
 
     fn removed(&self, e: &Engine, _: usize, object: ObjectId) {
-        disown_row(e, object);
+        // A row of `delegateModel` may live on in a view that holds it:
+        // it is disowned when it goes.
+        if !shares_rows(self.kind, e, self.owner) {
+            disown_row(e, object);
+        }
         // Out of the popup now; the object itself goes at the next frame.
         if is_item(e, object) {
             let _ = set_parent_item(e, object, None);
@@ -533,6 +541,11 @@ struct RowOwners {
 
 /// `object` is the delegate of a row of `owner`, whoever made it. False
 /// if that was known.
+/// Whether the control's rows are those of its `delegateModel`.
+fn shares_rows(k: &ListKind, e: &Engine, owner: ObjectId) -> bool {
+    (k.state)(e, owner).is_some_and(|s| s.list_rows.borrow().is_some())
+}
+
 fn own_row(e: &Engine, k: &'static ListKind, owner: ObjectId, object: ObjectId) -> bool {
     e.extension::<RowOwners>()
         .of
@@ -622,6 +635,9 @@ fn ensure_delegates(k: &'static ListKind, engine: &Engine, owner: ObjectId) {
     st.opened.set(true);
     let host = Rc::new(Host { owner, kind: k });
     let delegates = Delegates::new(owner, host, RemovalOrder::FirstToLast);
+    // A content item that is no view shows every row once the list that
+    // showed them goes: a Ljós choice, as Qt shows none there.
+    delegates.set_takes_freed(true);
     *st.delegates.borrow_mut() = Some(delegates);
     if let Some(p) = popup_of(k, engine, owner) {
         // The popup is a list of rows, not a dialog.
@@ -659,8 +675,12 @@ fn resource(k: &'static ListKind, engine: &Engine, owner: ObjectId, st: &ListSta
         return;
     };
     let in_view = list_of(k, engine, owner).is_some();
-    let model = st
-        .model()
+    // The rows of `delegateModel`, so that a row is one object wherever
+    // it is shown.
+    let rows = st.list_rows.borrow().clone();
+    let model = rows
+        .map(|r| r as Rc<dyn ItemModel>)
+        .or_else(|| st.model())
         .filter(|_| !in_view && content_of(k, engine, owner).is_some());
     engine.untrack(|| delegates.set_source(engine, model, component));
 }

@@ -688,6 +688,46 @@ impl ItemModel for ProxyState {
             m.delegate_gone(engine, object);
         }
     }
+
+    fn shared_delegate(&self, engine: &Engine, row: usize) -> Option<(ObjectId, bool)> {
+        self.model()?.shared_delegate(engine, self.source_at(row)?)
+    }
+
+    fn hold_delegate(
+        &self,
+        engine: &Engine,
+        row: usize,
+        object: ObjectId,
+        holder: ObjectId,
+        shows: bool,
+    ) {
+        if let (Some(m), Some(at)) = (self.model(), self.source_at(row)) {
+            m.hold_delegate(engine, at, object, holder, shows);
+        }
+    }
+
+    fn let_go_delegate(
+        &self,
+        engine: &Engine,
+        object: ObjectId,
+        holder: ObjectId,
+    ) -> crate::model::LetGo {
+        self.model().map_or(crate::model::LetGo::Last, |m| {
+            m.let_go_delegate(engine, object, holder)
+        })
+    }
+
+    fn take_freed_delegates(&self, holder: ObjectId, take: Option<crate::DelegateFreed>) {
+        if let Some(m) = self.model() {
+            m.take_freed_delegates(holder, take);
+        }
+    }
+
+    fn pass_on_delegate(&self, engine: &Engine, object: ObjectId) {
+        if let Some(m) = self.model() {
+            m.pass_on_delegate(engine, object);
+        }
+    }
 }
 
 impl ProxyState {

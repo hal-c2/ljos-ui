@@ -569,6 +569,74 @@ Item {
 }
 
 #[test]
+fn views_of_one_delegate_model_share_the_object_of_each_row() {
+    let h = engine();
+    let root = h.load(
+        r#"import QtQuick
+Item {
+  property Component mine: Component { QtObject { property string text: label } }
+}
+"#,
+    );
+    let e = &h.engine;
+    let Value::Object(component) = h.get(root, "mine") else {
+        panic!("no component");
+    };
+    let labels = Labels::of(3);
+    let holder = model_object(&h, root, &labels);
+    let rows = Rc::new(DelegateRows::default());
+    let made: Rc<Cell<u32>> = Rc::default();
+    let count = made.clone();
+    rows.on_delegates(
+        Some(Rc::new(move |_: &Engine, _, _| count.set(count.get() + 1))),
+        None,
+    );
+    rows.set_model(e, e.object_model(holder));
+    rows.set_component(e, Some(component));
+    let view = |host: &Rc<Told>| {
+        let owner = e.create_native(QtObject::default(), Some(root)).unwrap();
+        let d = ViewDelegates::new(owner, host.clone());
+        d.set_source(e, Some(rows.clone()), None);
+        (owner, d)
+    };
+    let (first_host, second_host) = (Rc::new(Told::default()), Rc::new(Told::default()));
+    let (_, first) = view(&first_host);
+    let (second_owner, second) = view(&second_host);
+
+    let (one, how) = first.request(e, 1, Urgency::Now).expect("row 1");
+    assert_eq!(how, Made::Created);
+    let (taken, _) = second.request(e, 1, Urgency::Now).expect("row 1 again");
+    assert_eq!(taken, one, "a row is one object");
+    assert_eq!(made.get(), 1);
+    assert_eq!(
+        e.owner(one),
+        Some(second_owner),
+        "the view showing it owns it"
+    );
+    assert!(second_host.log.borrow().iter().any(|l| l == "alloc1"));
+
+    // The object follows its row.
+    labels.insert(e, 0, 9);
+    assert_eq!(rows.shared_delegate(e, 2), Some((one, true)));
+    assert_eq!(rows.shared_delegate(e, 1), None);
+
+    // The view that lost it leaves it where it is.
+    assert!(!first.release(e, one, false));
+    assert!(e.is_alive(one));
+    assert!(first_host.log.borrow().iter().all(|l| l != "destroy"));
+    // The last view to let go ends it: a row it took has nothing of its
+    // own to show another row with.
+    assert!(!second.release(e, one, true));
+    e.process_deferred_deletes();
+    assert!(!e.is_alive(one));
+    assert_eq!(rows.shared_delegate(e, 2), None);
+    let (fresh, _) = first.request(e, 2, Urgency::Now).expect("row 2");
+    assert_ne!(fresh, one);
+    assert_eq!(h.get(fresh, "text"), Value::from("r1"));
+    assert!(h.warnings().is_empty(), "{:?}", h.warnings());
+}
+
+#[test]
 fn an_object_gets_named_values_in_its_context() {
     let h = engine();
     let root = h.load(
