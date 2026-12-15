@@ -95,9 +95,8 @@ Feature: A view is asked before its page goes somewhere
         onNavigationRequested: request => seen += (seen ? " " : "") + request.navigationType
       }
       """
-    When 3 seconds pass
-    Then the property "seen" of "view" is "1 4"
-    And the property "loads" of "view" is 2
+    Then the property "loads" of "view" becomes 2 within 10000 milliseconds
+    And the property "seen" of "view" is "1 4"
 
   @api-QtWebEngine.WebEngineNavigationRequest.isMainFrame
   Scenario: A frame in the page asks as a frame of the page
