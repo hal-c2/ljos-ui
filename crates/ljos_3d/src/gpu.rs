@@ -1127,7 +1127,7 @@ fn finite_far(far: f32) -> f32 {
 /// near plane to the far plane's point under it. A custom projection may
 /// shear them off the camera's forward. `None` for one with no inverse.
 fn parallel_rays(proj: &Mat4, world: &Mat4) -> Option<Vec3> {
-    let inv = proj.inverse()?;
+    let inv = proj.inverse_projective()?;
     let at = |depth: f32| {
         let [x, y, z, w] = inv.project(Vec3::new(0.0, 0.0, depth));
         (w != 0.0).then(|| Vec3::new(x, y, z) * (1.0 / w))
@@ -2610,7 +2610,9 @@ impl Renderer {
                 }
                 let mut turn = view;
                 turn.0[3] = [0.0, 0.0, 0.0, 1.0];
-                let sky = (proj * turn).inverse().unwrap_or(Mat4::IDENTITY);
+                // The sky shader divides by `w`, so the projection's scale
+                // as a whole is no matter.
+                let sky = (proj * turn).inverse_projective().unwrap_or(Mat4::IDENTITY);
                 (view, proj, proj * view, sky)
             }
             None => (
@@ -3105,7 +3107,14 @@ impl Renderer {
             let (near, far) = c.clip_planes();
             (near, finite_far(far))
         });
-        let inverse_projection = proj.inverse().unwrap_or(Mat4::IDENTITY);
+        // A custom material reads it as the true inverse where there is
+        // one. A projection scaled so far down that its determinant is
+        // subnormal still unprojects, off only by a scale that dividing by
+        // `w`, as depth is read back, takes away.
+        let inverse_projection = proj
+            .inverse()
+            .or_else(|| proj.inverse_projective())
+            .unwrap_or(Mat4::IDENTITY);
         // Materials read it while they draw, so it is drawn before the scene;
         // the post passes' own is drawn after, and only when they ask.
         let material_depth = draws
@@ -3393,10 +3402,11 @@ impl Renderer {
                     bind_mesh(&mut pass, mesh, &target.instances.buffer, draw.copies);
                     bound_mesh = Some((draw.mesh, draw.copies.first));
                 }
-                match draw.key.wire.drawn(mesh.edges.as_ref()) {
-                    Some(wire::Drawn::Edges((edges, count))) => {
+                let edges = mesh.edges.as_ref().map(|(buffer, count)| (buffer, *count));
+                match draw.key.wire.drawn(edges) {
+                    Some(wire::Drawn::Edges(edges, count)) => {
                         pass.set_index_buffer(edges.slice(..), wgpu::IndexFormat::Uint32);
-                        pass.draw_indexed(0..*count, 0, 0..draw.copies.count);
+                        pass.draw_indexed(0..count, 0, 0..draw.copies.count);
                         // The next mesh bound is bound whole again.
                         bound_mesh = None;
                     }
@@ -3404,7 +3414,7 @@ impl Renderer {
                         pass.draw_indexed(0..mesh.count, 0, 0..draw.copies.count);
                     }
                     // Edges that could not be made, as the geometry is
-                    // gone or no longer decodes.
+                    // gone or no longer decodes, or a mesh with none.
                     None => {}
                 }
             }

@@ -333,13 +333,15 @@ impl Viewport {
     }
 
     /// The ray through a point of the view. It starts in the camera's
-    /// plane: at the camera for a perspective camera, so distances along
-    /// it are from the camera, and under the point for an orthographic
-    /// one, whose rays are parallel.
+    /// plane: at the eye for a perspective camera, so distances along it
+    /// are from the camera, and under the point for an orthographic one,
+    /// whose rays are parallel.
     pub fn ray(&self, x: f32, y: f32) -> Option<Ray> {
         let (near, along) = self.line(x, y)?;
-        // Where the line crosses the camera's plane, z = 0 in view space.
-        let origin = near + along * (-near.z / along.z);
+        let origin = self
+            .eye()
+            // Where the line crosses the camera's plane, z = 0 in view space.
+            .unwrap_or_else(|| near + along * (-near.z / along.z));
         Ray::new(
             self.world.transform_point(origin),
             self.world.transform_vector(along),
@@ -376,13 +378,27 @@ impl Viewport {
         (self.width, self.height)
     }
 
+    /// Where a perspective projection's rays meet, in view space: the
+    /// point it takes to x, y and w of 0, which is the origin unless a
+    /// custom projection moves it. `None` for an orthographic one, whose
+    /// eye is at infinity.
+    fn eye(&self) -> Option<Vec3> {
+        let [x, y, z, w] = self.unprojection.0[2];
+        let largest = x.abs().max(y.abs()).max(z.abs()).max(w.abs());
+        let eye = Vec3::new(x, y, z) * (1.0 / w);
+        (w.abs() > largest * 1e-6 && eye.x.is_finite() && eye.y.is_finite() && eye.z.is_finite())
+            .then_some(eye)
+    }
+
     /// The point of the near clip plane under a point of the view, and the
     /// way from it towards the far plane's, in view space. The far point is
     /// taken as it unprojects, `(x, y, z, w)`: an infinite projection's has
     /// `w` 0, a point at infinity that is only a direction. Scaling the
-    /// difference of the two points by both `w`s keeps it finite there and
-    /// its sense elsewhere, as the two `w`s of a projection's near and far
-    /// planes share a sign.
+    /// difference of the two points by both `w`s keeps it finite there.
+    /// Where the two `w`s differ in sign, a custom projection's far plane
+    /// is behind the eye: the depths between the planes run from the near
+    /// one out through infinity, never through the eye, and the product's
+    /// sign turning the difference round is what points it that way.
     fn line(&self, x: f32, y: f32) -> Option<(Vec3, Vec3)> {
         let ndc_x = x / self.width * 2.0 - 1.0;
         let ndc_y = 1.0 - y / self.height * 2.0;
@@ -630,6 +646,57 @@ mod tests {
         let hits = pick(&s, &v.ray(50.0, 50.0).unwrap(), |_| true);
         assert_eq!(hits.len(), 1);
         assert!(pick(&s, &v.ray(100.0, 50.0).unwrap(), |_| true).is_empty());
+    }
+
+    #[test]
+    fn a_far_plane_behind_the_eye_is_reached_through_infinity() {
+        // Near 1 and far 10 behind the eye: depth 0 unprojects to z = -1,
+        // depth 1 to z = 10 with a `w` of the other sign. The depths
+        // between are in front of the near plane and on out, so the ray
+        // goes on away from the eye, not back through it.
+        let projection = Mat4::perspective(std::f32::consts::FRAC_PI_2, 1.0, 1.0, -10.0);
+        let v = Viewport {
+            world: Mat4::IDENTITY,
+            view: Mat4::IDENTITY,
+            projection,
+            unprojection: projection.inverse_projective().unwrap(),
+            clip_near: 1.0,
+            width: 100.0,
+            height: 100.0,
+        };
+        let (near, along) = v.line(50.0, 50.0).unwrap();
+        assert!((near.z + 1.0).abs() < 1e-4, "{near:?}");
+        assert!(along.z < 0.0, "{along:?}");
+    }
+
+    #[test]
+    fn a_custom_projection_s_rays_start_at_its_eye() {
+        // A 90° perspective, near 1 and far 1000 with OpenGL's depth,
+        // looking from 100 ahead of the camera: its eye is at view z 100,
+        // so a point at z 50 is in front of it, not behind the camera.
+        let gl = Mat4([
+            [1.0, 0.0, 0.0, 0.0],
+            [0.0, 1.0, 0.0, 0.0],
+            [0.0, 0.0, -1001.0 / 999.0, -1.0],
+            [0.0, 0.0, -2000.0 / 999.0, 0.0],
+        ]);
+        let ahead = Mat4([
+            [1.0, 0.0, 0.0, 0.0],
+            [0.0, 1.0, 0.0, 0.0],
+            [0.0, 0.0, 1.0, 0.0],
+            [0.0, 0.0, -100.0, 1.0],
+        ]);
+        let custom = Camera::Custom {
+            projection: gl * ahead,
+            frustum_culling: false,
+        };
+        let v = Viewport::new(&custom, Mat4::IDENTITY, 100.0, 100.0).unwrap();
+        let r = v.ray(50.0, 50.0).unwrap();
+        assert!(
+            (r.origin - Vec3::new(0.0, 0.0, 100.0)).length() < 1e-2,
+            "{r:?}"
+        );
+        assert!((Vec3::new(0.0, 0.0, 50.0) - r.origin).dot(r.direction) > 0.0);
     }
 
     #[test]
