@@ -34,6 +34,7 @@ Feature: A sky drawn by a shader
             skyMaterial: SkyMaterial {
               objectName: "sky"
               property color tint: "#ff8040"
+              property TextureInput picture: TextureInput { texture: red }
               fragmentShaderCode: "void MAIN() { FRAGCOLOR = vec4(normalize(qt_eyeDir) * 0.5 + 0.5, 1.0); }"
             }
           }
@@ -84,6 +85,19 @@ Feature: A sky drawn by a shader
     Scenario: A colour property is light, as its colour is
       When the property "fragmentShaderCode" of "sky" is set to "void MAIN() { FRAGCOLOR = tint; }"
       Then the pixel at 100, 100 of the window is within 3 of "#d07a3f"
+
+    Scenario: A texture property is sampled by the shader
+      # red.hdr is 0.5, 0, 0 everywhere.
+      When the property "fragmentShaderCode" of "sky" is set to "void MAIN() { FRAGCOLOR = vec4(texture(picture, vec2(0.5)).rgb, 1.0); }"
+      Then the pixel at 100, 100 of the window is within 3 of "#a80000"
+
+    # Above the horizon the sky is 0.5, below it 0. Sharp, just below the
+    # horizon is black; blurred, it mixes towards linear 0.25, #898989.
+    Scenario: A blurred sky box mixes the sky across the horizon
+      When the property "fragmentShaderCode" of "sky" is set to "void MAIN() { FRAGCOLOR = vec4(vec3(step(0.0, normalize(qt_eyeDir).y) * 0.5), 1.0); }"
+      Then the pixel at 100, 110 of the window is within 3 of "#000000"
+      When the property "skyboxBlurAmount" of "env" is set to 1
+      Then the pixel at 100, 110 of the window is within 40 of "#898989"
 
     Scenario: Light brighter than white still shows
       When the property "fragmentShaderCode" of "sky" is set to "void MAIN() { FRAGCOLOR = vec4(2.0, 0.25, 0.0, 1.0); }"
