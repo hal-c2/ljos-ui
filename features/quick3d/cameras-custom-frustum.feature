@@ -85,7 +85,7 @@ Feature: Cameras with a projection of their own
 
   Rule: Each starts as Qt's does
 
-    Scenario: A new frustum is all zero
+    Scenario: A new frustum is all zero and a new projection is the identity
       Then the property "top" of "plain" is 0
       And the property "bottom" of "plain" is 0
       And the property "left" of "plain" is 0
