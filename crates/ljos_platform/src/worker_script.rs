@@ -9,8 +9,10 @@
 //! that outlasts it is cut off. What it says is delivered before anything
 //! a later source says: each worker answers on a thread of its own, so the
 //! new one's answers wait on the Engine thread until the old one's last
-//! word ([`Delivery::Ended`]) has come. Destroying the WorkerScript stops
-//! every worker it had, and nothing of theirs is delivered after.
+//! word ([`Delivery::Ended`]) has come. That holds the new one's `ready`
+//! too, as qml6 does: it turns true after the old script's last answer.
+//! Destroying the WorkerScript stops every worker it had, and nothing of
+//! theirs is delivered after.
 
 use std::cell::{Cell, RefCell};
 use std::collections::{HashMap, VecDeque};
