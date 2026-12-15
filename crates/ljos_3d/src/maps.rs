@@ -16,6 +16,7 @@ use rustc_hash::FxHashMap;
 
 use crate::scene::Material;
 use crate::texture::{Filter, PixelEncoding, Sampling, Texture, TexturePixels, Tiling};
+pub(crate) use crate::texture_data::rgbe_to_linear;
 
 /// The maps a material binds, in the order of their bindings: base colour
 /// (or diffuse), metalness (or a `DefaultMaterial`'s specular), roughness,
@@ -34,6 +35,21 @@ pub(crate) const HEIGHT: usize = 8;
 pub(crate) const CLEARCOAT: usize = 9;
 pub(crate) const CLEARCOAT_ROUGHNESS: usize = 10;
 pub(crate) const CLEARCOAT_NORMAL: usize = 11;
+/// The baked lightmap a model is drawn with, after the material's maps:
+/// a slot of the group, bound at 24 and its sampler at 25, with no UV
+/// transform of its own.
+pub(crate) const LIGHTMAP: usize = MAPS;
+/// Slots in a group: the material's maps and the lightmap.
+pub(crate) const SLOTS: usize = MAPS + 1;
+
+/// Where slot `i`'s texture is bound, and its sampler.
+fn bindings(i: usize) -> (u32, u32) {
+    if i < MAPS {
+        (i as u32, (MAPS + i) as u32)
+    } else {
+        (2 * MAPS as u32, 2 * MAPS as u32 + 1)
+    }
+}
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
 pub(crate) struct TextureKey {
@@ -42,6 +58,8 @@ pub(crate) struct TextureKey {
     mipmapped: bool,
     /// Uploaded as a cube map's six faces.
     cube: bool,
+    /// Uploaded as half floats, light beyond 1 kept: a lightmap.
+    float: bool,
 }
 
 struct Uploaded {
@@ -51,7 +69,7 @@ struct Uploaded {
 }
 
 /// What one material binds: per map, the texture and how it is read.
-pub(crate) type GroupKey = [Option<(TextureKey, Sampling)>; MAPS];
+pub(crate) type GroupKey = [Option<(TextureKey, Sampling)>; SLOTS];
 
 /// A bind group of maps by where it is among those made, which a draw
 /// carries in place of its [`GroupKey`]: a thousand draws are compared,
@@ -127,10 +145,10 @@ impl Maps {
     }
 
     pub(crate) fn new(device: &wgpu::Device) -> Self {
-        let mut entries = Vec::with_capacity(MAPS * 2);
-        for i in 0..MAPS as u32 {
+        let mut entries = Vec::with_capacity(SLOTS * 2);
+        for i in 0..SLOTS {
             entries.push(wgpu::BindGroupLayoutEntry {
-                binding: i,
+                binding: bindings(i).0,
                 visibility: wgpu::ShaderStages::FRAGMENT,
                 ty: wgpu::BindingType::Texture {
                     sample_type: wgpu::TextureSampleType::Float { filterable: true },
@@ -140,9 +158,9 @@ impl Maps {
                 count: None,
             });
         }
-        for i in 0..MAPS as u32 {
+        for i in 0..SLOTS {
             entries.push(wgpu::BindGroupLayoutEntry {
-                binding: MAPS as u32 + i,
+                binding: bindings(i).1,
                 visibility: wgpu::ShaderStages::FRAGMENT,
                 ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
                 count: None,
@@ -169,28 +187,35 @@ impl Maps {
         }
     }
 
-    /// Uploads what `material` samples that is not on the device yet, and
-    /// makes its bind group; the key [`Maps::group`] takes.
+    /// Uploads what `material` samples, and the model's `lightmap`, that
+    /// is not on the device yet, and makes their bind group; the key
+    /// [`Maps::group`] takes.
     pub(crate) fn prepare(
         &mut self,
         device: &wgpu::Device,
         queue: &wgpu::Queue,
         material: &Material,
+        lightmap: Option<&Texture>,
     ) -> GroupId {
         self.white(device, queue);
-        let mut key: GroupKey = [None; MAPS];
+        let mut key: GroupKey = [None; SLOTS];
         // Let go once the material's maps are up: it may read one image two
         // ways, as a colour and as numbers, each an upload of its own.
-        let mut up: [Option<&Texture>; MAPS] = [None; MAPS];
-        for ((slot, map), up) in key.iter_mut().zip(slots(material)).zip(&mut up) {
+        let mut up: [Option<&Texture>; SLOTS] = [None; SLOTS];
+        let mut maps = [None; SLOTS];
+        maps[..MAPS].copy_from_slice(&slots(material));
+        maps[LIGHTMAP] = lightmap.map(|t| (t, false));
+        for (i, ((slot, map), up)) in key.iter_mut().zip(maps).zip(&mut up).enumerate() {
             let Some((texture, srgb)) = map else {
                 continue;
             };
+            let float = i == LIGHTMAP;
             let k = TextureKey {
                 image: texture.image.id(),
                 srgb,
-                mipmapped: texture.sampling.mipmapped(),
+                mipmapped: texture.sampling.mipmapped() && !float,
                 cube: false,
+                float,
             };
             if !self.textures.contains_key(&k) {
                 let Some(uploaded) = self.upload(device, queue, texture, k) else {
@@ -234,6 +259,7 @@ impl Maps {
             srgb: false,
             mipmapped: texture.sampling.mipmapped(),
             cube: false,
+            float: false,
         };
         if !self.textures.contains_key(&k) {
             let uploaded = self.upload(device, queue, texture, k)?;
@@ -256,6 +282,7 @@ impl Maps {
             srgb: true,
             mipmapped: texture.sampling.mipmapped(),
             cube: false,
+            float: false,
         };
         if self.textures.contains_key(&k) {
             return;
@@ -279,6 +306,7 @@ impl Maps {
             srgb: false,
             mipmapped: false,
             cube: true,
+            float: false,
         };
         let view = match self.textures.entry(k) {
             std::collections::hash_map::Entry::Occupied(o) => o.get().view.clone(),
@@ -330,7 +358,7 @@ impl Maps {
     /// The group of a material with no maps.
     pub(crate) fn plain(&mut self, device: &wgpu::Device, queue: &wgpu::Queue) -> GroupId {
         self.white(device, queue);
-        self.id(device, [None; MAPS])
+        self.id(device, [None; SLOTS])
     }
 
     /// Lets go of the textures whose image no scene holds any more, and of
@@ -356,19 +384,19 @@ impl Maps {
     }
 
     fn make_group(&self, device: &wgpu::Device, key: &GroupKey) -> wgpu::BindGroup {
-        let mut entries = Vec::with_capacity(MAPS * 2);
+        let mut entries = Vec::with_capacity(SLOTS * 2);
         for (i, slot) in key.iter().enumerate() {
             let white = self.white.as_ref().expect("made before any group");
             let view = slot.map_or(white, |(t, _)| &self.textures[&t].view);
             entries.push(wgpu::BindGroupEntry {
-                binding: i as u32,
+                binding: bindings(i).0,
                 resource: wgpu::BindingResource::TextureView(view),
             });
         }
         for (i, slot) in key.iter().enumerate() {
             let s = slot.map_or(&self.no_sampler, |(_, s)| &self.samplers[&s]);
             entries.push(wgpu::BindGroupEntry {
-                binding: (MAPS + i) as u32,
+                binding: bindings(i).1,
                 resource: wgpu::BindingResource::Sampler(s),
             });
         }
@@ -390,6 +418,14 @@ impl Maps {
         key: TextureKey,
     ) -> Option<Uploaded> {
         let image = &texture.image;
+        if key.float {
+            let (view, bytes) = upload_float(device, queue, &**image, self.max_side)?;
+            return Some(Uploaded {
+                image: Arc::downgrade(&image.0),
+                view,
+                bytes,
+            });
+        }
         let mut level = straight_rgba8(&**image, key.srgb)?;
         // Larger than the device takes (WebGL2 promises 2048): halved
         // until it fits, as a mipmap would be.
@@ -472,6 +508,92 @@ pub(crate) fn upload(
     texture.create_view(&wgpu::TextureViewDescriptor::default())
 }
 
+/// `image` as linear light in half floats, halved until the device takes
+/// it: a lightmap, whose light goes past 1. Its view and its bytes.
+fn upload_float(
+    device: &wgpu::Device,
+    queue: &wgpu::Queue,
+    image: &dyn TexturePixels,
+    max_side: u32,
+) -> Option<(wgpu::TextureView, u64)> {
+    let [mut w, mut h] = image.size();
+    let mut texels: Vec<[f32; 3]> = Vec::new();
+    image.with_pixels(&mut |p| {
+        if p.len() == (w * h * 4) as usize {
+            texels = p
+                .as_chunks::<4>()
+                .0
+                .iter()
+                .map(|t| match image.encoding() {
+                    PixelEncoding::Rgbe => rgbe_to_linear(*t),
+                    _ => [t[0], t[1], t[2]].map(|c| f32::from(c) / 255.0),
+                })
+                .collect();
+        }
+    });
+    if texels.is_empty() {
+        return None;
+    }
+    while w.max(h) > max_side.max(1) {
+        let (nw, nh) = ((w / 2).max(1), (h / 2).max(1));
+        let at = |x: u32, y: u32| texels[(y.min(h - 1) * w + x.min(w - 1)) as usize];
+        texels = (0..nh)
+            .flat_map(|y| (0..nw).map(move |x| (x, y)))
+            .map(|(x, y)| {
+                let q = [
+                    at(2 * x, 2 * y),
+                    at(2 * x + 1, 2 * y),
+                    at(2 * x, 2 * y + 1),
+                    at(2 * x + 1, 2 * y + 1),
+                ];
+                [0, 1, 2].map(|c| q.iter().map(|t| t[c]).sum::<f32>() / 4.0)
+            })
+            .collect();
+        (w, h) = (nw, nh);
+    }
+    let data: Vec<u8> = texels
+        .iter()
+        .flat_map(|t| [t[0], t[1], t[2], 1.0])
+        .flat_map(|c| crate::cube::to_half(c).to_le_bytes())
+        .collect();
+    let size = wgpu::Extent3d {
+        width: w,
+        height: h,
+        depth_or_array_layers: 1,
+    };
+    let texture = crate::counted::create_texture(
+        device,
+        &wgpu::TextureDescriptor {
+            label: Some("ljos_3d lightmap"),
+            size,
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: wgpu::TextureFormat::Rgba16Float,
+            usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+            view_formats: &[],
+        },
+    );
+    crate::counted::write_texture(
+        queue,
+        wgpu::TexelCopyTextureInfo {
+            texture: &texture,
+            mip_level: 0,
+            origin: wgpu::Origin3d::ZERO,
+            aspect: wgpu::TextureAspect::All,
+        },
+        &data,
+        wgpu::TexelCopyBufferLayout {
+            offset: 0,
+            bytes_per_row: Some(8 * w),
+            rows_per_image: Some(h),
+        },
+        size,
+    );
+    let view = texture.create_view(&wgpu::TextureViewDescriptor::default());
+    Some((view, data.len() as u64))
+}
+
 fn sampler(device: &wgpu::Device, s: Sampling) -> wgpu::Sampler {
     let address = |t: Tiling| match t {
         Tiling::ClampToEdge => wgpu::AddressMode::ClampToEdge,
@@ -547,19 +669,6 @@ fn straight_rgba8(image: &dyn TexturePixels, srgb: bool) -> Option<Level> {
         }
     }
     Some((w, h, data))
-}
-
-/// Radiance's shared exponent to linear light.
-pub(crate) fn rgbe_to_linear(p: [u8; 4]) -> [f32; 3] {
-    if p[3] == 0 {
-        return [0.0; 3];
-    }
-    let f = 2f32.powi(i32::from(p[3]) - 136);
-    [
-        f32::from(p[0]) * f,
-        f32::from(p[1]) * f,
-        f32::from(p[2]) * f,
-    ]
 }
 
 // Qt 6.11: the fit to sRGB its shaders read a colour by, where the texture

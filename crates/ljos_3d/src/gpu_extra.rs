@@ -80,14 +80,17 @@ pub(crate) fn instance_layout() -> wgpu::VertexBufferLayout<'static> {
 #[repr(C)]
 #[derive(Clone, Copy, Pod, Zeroable)]
 struct ExtraVertex {
-    uv1: [f32; 2],
+    /// The second UV set, then the place in a lightmap: every location
+    /// WebGL2 has is taken, so the two share one. A shader that reads a
+    /// `vec2` there reads the UV set.
+    uv1: [f32; 4],
     joints: [u16; 4],
     weights: [f32; 4],
     color: [f32; 4],
 }
 
 pub(crate) const EXTRA_ATTRIBUTES: [wgpu::VertexAttribute; 4] = wgpu::vertex_attr_array![
-    8 => Float32x2,
+    8 => Float32x4,
     9 => Uint16x4,
     10 => Float32x4,
     12 => Float32x4,
@@ -130,20 +133,29 @@ pub(crate) fn edge_layout() -> wgpu::VertexBufferLayout<'static> {
     }
 }
 
-/// The second vertex buffer of a mesh that has a second UV set, joints or
-/// colours; `None` for one that has none of them, which needs none.
+/// The second vertex buffer of a mesh that has a second UV set, joints,
+/// colours or a place in a lightmap; `None` for one that has none of them,
+/// which needs none.
 pub(crate) fn upload_extra(device: &wgpu::Device, mesh: &Mesh) -> Option<wgpu::Buffer> {
-    if mesh.uv1.is_empty() && mesh.joints.is_empty() && mesh.colors.is_empty() {
+    if mesh.uv1.is_empty()
+        && mesh.joints.is_empty()
+        && mesh.colors.is_empty()
+        && mesh.lightmap_uvs.is_empty()
+    {
         return None;
     }
     let vertices: Vec<ExtraVertex> = (0..mesh.positions.len())
         .map(|i| ExtraVertex {
-            uv1: mesh
-                .uv1
-                .get(i)
-                .or(mesh.uvs.get(i))
-                .copied()
-                .unwrap_or_default(),
+            uv1: {
+                let [u, v] = mesh
+                    .uv1
+                    .get(i)
+                    .or(mesh.uvs.get(i))
+                    .copied()
+                    .unwrap_or_default();
+                let [s, t] = mesh.lightmap_uvs.get(i).copied().unwrap_or_default();
+                [u, v, s, t]
+            },
             joints: mesh.joints.get(i).copied().unwrap_or_default(),
             weights: mesh.weights.get(i).copied().unwrap_or_default(),
             color: mesh.colors.get(i).copied().unwrap_or([1.0; 4]),

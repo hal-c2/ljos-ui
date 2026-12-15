@@ -226,6 +226,19 @@ pub fn rgbe(r: f32, g: f32, b: f32) -> [u8; 4] {
     [byte(r), byte(g), byte(b), (e + 128).clamp(0, 255) as u8]
 }
 
+/// Radiance's shared exponent to linear light: what [`rgbe`] made.
+pub fn rgbe_to_linear(p: [u8; 4]) -> [f32; 3] {
+    if p[3] == 0 {
+        return [0.0; 3];
+    }
+    let f = 2f32.powi(i32::from(p[3]) - 136);
+    [
+        f32::from(p[0]) * f,
+        f32::from(p[1]) * f,
+        f32::from(p[2]) * f,
+    ]
+}
+
 fn unit(v: f32) -> u8 {
     (v.clamp(0.0, 1.0) * 255.0).round() as u8
 }
