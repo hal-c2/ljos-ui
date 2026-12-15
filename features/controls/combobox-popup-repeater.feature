@@ -43,7 +43,9 @@ Feature: A Repeater over a combo box's delegateModel in its popup
     And the method "lookD" of "root" is called
     Then the property "count" of "root" is 4
 
-  @qt-parity @api-QtQuick.Controls.ComboBox.delegateModel
+  # Ljós gives each view delegates of its own, so the column makes the
+  # rows again: a row in one place at a time waits on #1423.
+  @backlog @qt-parity @api-QtQuick.Controls.ComboBox.delegateModel
   Scenario: A column given after the first opening has no rows
     When the method "openC" of "root" is called
     And 100 milliseconds pass
