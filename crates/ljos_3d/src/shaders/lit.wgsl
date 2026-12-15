@@ -718,13 +718,14 @@ fn fs_main(raw: VsOut, @builtin(front_facing) front: bool) -> @location(0) vec4<
     let through = model.coat_edge.w * channel_of(transmission_t, model.flags.w);
     var rgb = base.rgb * (1.0 - through);
     let override_term = u32(frame.debug.x + 0.5);
-    // What an unlit material shows of each term: its colour as it is, a
+    // What an unlit material shows of each term: its base colour, a
     // surface nothing shades or shadows, the mesh's own frame, and none of
-    // the rest, which only light makes.
+    // the rest, which only light makes: its diffuse too, as qml6 6.12.1
+    // draws it.
     var debug = vec3<f32>(0.0);
     if override_term >= 9u && override_term <= 11u {
         debug = debug_frame(override_term, unit_normal, in.tangent, front);
-    } else if override_term == 1u || override_term == 4u {
+    } else if override_term == 1u {
         debug = tonemap(base.rgb, frame.tone);
     } else if override_term == 6u || override_term == 8u {
         debug = vec3<f32>(1.0);
@@ -962,8 +963,13 @@ fn fs_main(raw: VsOut, @builtin(front_facing) front: bool) -> @location(0) vec4<
         }
     }
     if override_term != 0u {
-        // In place of the light: Qt's debug view.
-        return vec4<f32>(clamp(debug, vec3<f32>(0.0), vec3<f32>(1.0)) * a, a);
+        // In place of the light: Qt's debug view. Clamped only where this
+        // is the picture; a scene drawn for post-processing keeps a colour
+        // past 1, an emission of 4 say, for the last pass to tone map, as
+        // Qt's does.
+        let deferred = u32(frame.tone.x + 0.5) == 5u;
+        let shown = select(clamp(debug, vec3<f32>(0.0), vec3<f32>(1.0)), debug, deferred);
+        return vec4<f32>(shown * a, a);
     }
     return vec4<f32>(tonemap(rgb, frame.tone) * a, a * (1.0 - through));
 }
