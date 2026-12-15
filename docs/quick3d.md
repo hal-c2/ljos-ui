@@ -30,9 +30,7 @@ Sources: [Qt Quick 3D](https://doc.qt.io/qt-6/qtquick3d-index.html), [View3D](ht
 - **XR.**
 - **Qt's render-pass API.** Ljós has no `RenderPass` API, so none of what makes a pass or works on its textures is registered: `RenderPass`, `SubRenderPass`, `ColorAttachment`, `DepthStencilAttachment`, `DepthTextureAttachment`, `RenderPassTexture`, `RenderTargetBlend`, `PipelineStateOverride`, `RenderablesFilter` and the `ContentLayer` flags it filters by, a pass's `AddDefine` command, `RenderExtension` and `TextureProviderExtension` from `QtQuick3D`, and `QuadTextureProvider`, `RenderOutputProvider` and `SimpleQuadRenderer` from `QtQuick3D.Helpers`. The rest of the Helpers module is built (M10, M11, M12). `crates/qml_compat/src/tests/scene3d.rs` holds the list (`RENDER_PASSES`).
 - **Types not built yet**, each with the issue that builds it, the list `NOT_YET` beside `RENDER_PASSES`:
-  - `CustomCamera` and `FrustumCamera`: #1386.
   - `CubeMapTexture`: #1387.
-  - `DebugSettings`: #1388.
   - `SpecularGlossyMaterial`: #1391.
   - Baked lightmaps, `BakedLightmap`, `Lightmapper` and `LightmapperOutputWindow`: #1392.
 - **`TextureData` with depth or a block-compressed format.** Both are reported in the log and not drawn.
