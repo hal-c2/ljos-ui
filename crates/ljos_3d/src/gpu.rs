@@ -3341,9 +3341,7 @@ impl Renderer {
             Background::Transparent
             | Background::SkyBox
             | Background::SkyMaterial
-            | Background::SkyBoxCubeMap => {
-                wgpu::Color::TRANSPARENT
-            }
+            | Background::SkyBoxCubeMap => wgpu::Color::TRANSPARENT,
             // Drawn for the tonemapper, the colour is light, as the
             // models' are.
             Background::Color(c) if processed => {
