@@ -24,15 +24,17 @@ T.SearchField {
     rightPadding: buttonSpace
     hoverEnabled: true
 
-    // A row of the list: 22px, the one under the pointer or the keys on the
-    // highlight (ctrl-drop-down-lists, cmd-menus).
+    // A row of the list: 22px, the keys' row on the highlight
+    // (ctrl-drop-down-lists, cmd-menus).
     delegate: T.ItemDelegate {
         id: row
         objectName: "row" + index
         width: ListView.view ? ListView.view.width : host.width
         implicitHeight: WindowsTheme.menuItemHeight
         text: host.textRole ? model[host.textRole] : modelData
-        readonly property bool lit: highlighted || hovered
+        // Only the keys' row is on the highlight, the one Return takes: the
+        // pointer does not move it, so the row under it is only tinted.
+        readonly property bool lit: highlighted
         highlighted: host.highlightedIndex === index
         hoverEnabled: host.hoverEnabled
         leftPadding: WindowsTheme.spacingSmall - 1
@@ -53,7 +55,7 @@ T.SearchField {
 
         background: Component {
             Rectangle {
-                fill: row.lit ? WindowsTheme.highlight : "transparent"
+                fill: row.lit ? WindowsTheme.highlight : row.hovered ? WindowsTheme.hoverFill : "transparent"
             }
         }
     }

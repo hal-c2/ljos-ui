@@ -56,7 +56,10 @@ T.SearchField {
                 Rectangle {
                     width: parent.width
                     height: parent.height
-                    fill: row.highlighted || row.down || row.hovered ? IOSTheme.systemFill : "transparent"
+                    // The keys' row, the one Return takes, on the system fill; the
+                    // pointer does not move it, so the row under it is only tinted.
+                    fill: row.highlighted || row.down ? IOSTheme.systemFill
+                        : row.hovered ? IOSTheme.quaternarySystemFill : "transparent"
                 }
                 FocusRing {
                     gap: 0
