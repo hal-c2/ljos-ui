@@ -10,5 +10,5 @@ Built:
 
 Remaining:
 
-- `SearchField` (Qt 6.10), the one control of Qt's Basic style that `Ljos.Controls.Basic` has not yet (#1383); migrate keeps a file that makes one
+- `SearchField` (Qt 6.10), the one control of Qt's Basic style that `Ljos.Controls.Basic` has not yet (#1383); migrate keeps a file that makes one where it is built with Qt's type table, which describes `SearchField` (built with `LJOS_QT_TYPES=none`, it lowers such a file unchecked)
 - the other styles

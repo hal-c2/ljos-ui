@@ -2129,7 +2129,10 @@ what the program starts with; without it, migrate takes what a program
 started there would get. Every control the Basic style has is in the
 module, with its enums (`StackView.Immediate`, a `TreeViewDelegate`), so
 none keeps the file, but `SearchField` (Qt 6.10), which the module has not
-yet (#1383): a file that makes one is kept. A `Rectangle` given to a control (`background:`) is
+yet (#1383): a file that makes one is kept where migrate is built with
+Qt's type table, which describes `SearchField`. Built without it
+(`LJOS_QT_TYPES=none`), migrate knows no `SearchField` and lowers such a
+file unchecked. A `Rectangle` given to a control (`background:`) is
 still a `Rectangle`, so its `color` becomes `fill`; a member read off what
 the style gave (`b.background.color`) keeps the file, because that may be
 a `Rectangle`.
