@@ -16,6 +16,7 @@ Sources: [Qt Quick 3D](https://doc.qt.io/qt-6/qtquick3d-index.html), [View3D](ht
    - `Texture` and `CubeMapTexture` (a `.ktx` cube, six faces or a `%p` name), as a sky box and as a custom shader's `samplerCube`;
    - `SceneEnvironment` (clear colour, skybox and image-based light, antialiasing) and its `DebugSettings` (wireframe, material overrides);
    - shadows;
+   - baked lightmaps: a `Lightmapper` in the environment, a model's `BakedLightmap` and a light's `bakeMode`; `--bake-lightmaps` (or `QT_QUICK3D_BAKE_LIGHTMAPS`) bakes the scene on the pool, writes the file where `--allow-write` lets it and quits, `--denoise-lightmaps` denoises the file's `.raw` maps again, and a run draws each keyed model from the file;
    - glTF through `RuntimeLoader`;
    - picking;
    - QML animations on 3D properties.
@@ -30,7 +31,7 @@ Sources: [Qt Quick 3D](https://doc.qt.io/qt-6/qtquick3d-index.html), [View3D](ht
 - **XR.**
 - **Qt's render-pass API.** Ljós has no `RenderPass` API, so none of what makes a pass or works on its textures is registered: `RenderPass`, `SubRenderPass`, `ColorAttachment`, `DepthStencilAttachment`, `DepthTextureAttachment`, `RenderPassTexture`, `RenderTargetBlend`, `PipelineStateOverride`, `RenderablesFilter` and the `ContentLayer` flags it filters by, a pass's `AddDefine` command, `RenderExtension` and `TextureProviderExtension` from `QtQuick3D`, and `QuadTextureProvider`, `RenderOutputProvider` and `SimpleQuadRenderer` from `QtQuick3D.Helpers`. The rest of the Helpers module is built (M10, M11, M12). `crates/qml_compat/src/tests/scene3d.rs` holds the list (`RENDER_PASSES`).
 - **Types not built yet**, each with the issue that builds it, the list `NOT_YET` beside `RENDER_PASSES`:
-  - Baked lightmaps, `BakedLightmap`, `Lightmapper` and `LightmapperOutputWindow`: #1392.
+  - `LightmapperOutputWindow`, the window showing a bake's progress: #1433. A bake logs its messages under `qt.quick3d.lightmapper` when it is done.
 - **`TextureData` with depth or a block-compressed format.** Both are reported in the log and not drawn.
 - **Animations in a glTF file**, so a skin's joints and a mesh's morph weights stay as the file leaves them. Joints move when QML moves them.
 - **`FileInstancing`'s binary tables** (`.bin`, written by Qt's `instancer` tool): only the XML form is read. A `.bin` source warns and draws nothing.

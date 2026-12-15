@@ -1,0 +1,223 @@
+//! `BakedLightmap` and `Lightmapper` in QML: the file a scene draws its
+//! baked light from, and the bake an application is started to do.
+
+use std::path::{Path, PathBuf};
+
+use ljos::item::ljos_3d::lightmap::{self, Entry, Lightmaps};
+use ljos::item::ljos_3d::mesh::Mesh;
+use ljos::item::ljos_3d::{BakeMode, MeshSource, NodeKind, Primitive};
+use ljos::prelude::*;
+
+use crate::scene;
+
+fn load(qml: &str, arguments: &[&str]) -> (Engine, ObjectId) {
+    let e = ljos::engine();
+    crate::register(&e);
+    // Before the root, as the host gives them.
+    if let Ok(app) = e.singleton::<Application>() {
+        let list = arguments.iter().map(|a| Value::from(*a)).collect();
+        e.write_internal(
+            app,
+            Application::ARGUMENTS.index,
+            Value::list(list),
+            ljos::ljos_engine::WriteKind::Imperative,
+        )
+        .expect("arguments");
+    }
+    let mut project = ljos_compiler::Project::new(ljos::dev::EngineOracle::from_engine(&e));
+    project.add("Main", format!("import QtQuick\nimport QtQuick3D\n{qml}\n"));
+    let compiled = ljos_compiler::compile_file(&project, "Main").expect("compiles");
+    let mut source = ljos::MapSource::new();
+    source.insert("Main", compiled.file);
+    e.set_component_source(source);
+    let root = e
+        .create_from_url("Main", None, Vec::new())
+        .expect("created");
+    (e, root)
+}
+
+fn dir(name: &str) -> PathBuf {
+    let dir = std::env::temp_dir().join(format!("ljos-lightmap-{name}-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).expect("dir");
+    dir
+}
+
+/// A file with the map `key`: a rectangle, a 2 by 2 map of grey.
+fn lightmap_file(path: &Path, key: &str) {
+    let mut mesh = Mesh::primitive(Primitive::Rectangle);
+    mesh.lightmap_uvs = mesh
+        .positions
+        .iter()
+        .map(|p| [p[0] + 0.5, p[1] + 0.5])
+        .collect();
+    let maps = Lightmaps {
+        entries: vec![Entry {
+            key: key.into(),
+            mesh,
+            width: 2,
+            height: 2,
+            texels: vec![[0.25, 0.25, 0.25, 1.0]; 4],
+        }],
+    };
+    std::fs::write(path, lightmap::write(&maps)).expect("written");
+}
+
+fn scene_qml(file: &Path, key: &str) -> String {
+    format!(
+        r##"View3D {{ width: 40; height: 40
+               environment: SceneEnvironment {{
+                   lightmapper: Lightmapper {{
+                       source: "file://{}"; samples: 4; bounces: 1; texelsPerUnit: 0.5
+                       denoiseSigma: 0
+                   }}
+               }}
+               OrthographicCamera {{ z: 300 }}
+               DirectionalLight {{ bakeMode: Light.BakeModeAll }}
+               Model {{
+                   source: "#Rectangle"; scale: Qt.vector3d(0.2, 0.2, 1)
+                   usedInBakedLighting: true
+                   bakedLightmap: BakedLightmap {{ key: "{key}" }}
+                   materials: DefaultMaterial {{ }}
+               }} }}"##,
+        file.display()
+    )
+}
+
+/// The model of the scene, and whether it carries a map.
+fn the_model(e: &Engine, view: ObjectId) -> (MeshSource, bool) {
+    let scene = scene::build(e, view);
+    scene
+        .walk()
+        .iter()
+        .find_map(|(_, n, _)| match &n.kind {
+            NodeKind::Model(m) => Some((
+                m.mesh.clone(),
+                n.baked.as_ref().is_some_and(|b| b.lightmap.is_some()),
+            )),
+            _ => None,
+        })
+        .expect("a model")
+}
+
+#[test]
+fn a_keyed_model_is_drawn_from_the_lightmap_file() {
+    let dir = dir("read");
+    let file = dir.join("lightmaps.bin");
+    lightmap_file(&file, "wall");
+    let (e, view) = load(&scene_qml(&file, "wall"), &[]);
+    // The first read asks for the file; the wait brings it.
+    let (mesh, mapped) = the_model(&e, view);
+    assert_eq!(mesh, MeshSource::Primitive(Primitive::Rectangle));
+    assert!(!mapped, "nothing until the file is read");
+    let _ = ljos::render::Picture::new(40, 40).scene(&e, view);
+    let (mesh, mapped) = the_model(&e, view);
+    assert!(matches!(mesh, MeshSource::Custom(_)), "{mesh:?}");
+    assert!(mapped, "{:?}", e.take_warnings());
+}
+
+#[test]
+fn a_model_whose_key_the_file_lacks_keeps_its_mesh() {
+    let dir = dir("other-key");
+    let file = dir.join("lightmaps.bin");
+    lightmap_file(&file, "wall");
+    let (e, view) = load(&scene_qml(&file, "floor"), &[]);
+    let _ = the_model(&e, view);
+    let _ = ljos::render::Picture::new(40, 40).scene(&e, view);
+    let (mesh, mapped) = the_model(&e, view);
+    assert_eq!(mesh, MeshSource::Primitive(Primitive::Rectangle));
+    assert!(!mapped);
+}
+
+#[test]
+fn a_missing_file_draws_the_scene_without_maps_and_warns_of_nothing() {
+    let dir = dir("missing");
+    let file = dir.join("not-baked.bin");
+    let (e, view) = load(&scene_qml(&file, "wall"), &[]);
+    let _ = the_model(&e, view);
+    let _ = ljos::render::Picture::new(40, 40).scene(&e, view);
+    let (mesh, mapped) = the_model(&e, view);
+    assert_eq!(mesh, MeshSource::Primitive(Primitive::Rectangle));
+    assert!(!mapped);
+    let warnings = e.take_warnings();
+    assert!(
+        !warnings.iter().any(|w| w.contains("Lightmapper")),
+        "{warnings:?}"
+    );
+}
+
+#[test]
+fn a_light_s_bake_mode_reaches_the_scene() {
+    let dir = dir("mode");
+    let (e, view) = load(&scene_qml(&dir.join("x.bin"), "wall"), &[]);
+    let scene = scene::build(&e, view);
+    let mode = scene
+        .walk()
+        .iter()
+        .find_map(|(_, n, _)| matches!(n.kind, NodeKind::Light(_)).then_some(n.bake_mode));
+    assert_eq!(mode, Some(BakeMode::All));
+    let settings = scene
+        .environment()
+        .lightmapper
+        .clone()
+        .expect("a lightmapper");
+    assert_eq!(settings.samples, 4);
+    assert_eq!(settings.bounces, 1);
+    assert!((settings.texels_per_unit - 0.5).abs() < 1e-6);
+}
+
+/// Started with `--bake-lightmaps`, the application bakes the scene it
+/// shows, writes the file and the maps before denoising beside it, and
+/// quits.
+#[test]
+fn bake_lightmaps_writes_the_file_and_quits() {
+    let Some(_turn) = crate::tests::gpu_turn() else {
+        return;
+    };
+    let dir = dir("bake");
+    let file = dir.join("lightmaps.bin");
+    let raw = dir.join("lightmaps.bin.raw");
+    let _ = std::fs::remove_file(&file);
+    let _ = std::fs::remove_file(&raw);
+    let (e, view) = load(&scene_qml(&file, "wall"), &["app", "--bake-lightmaps"]);
+    Platform::of(&e).allow_files(FileAccess::Write, FileScope::Under(dir.clone()));
+    for _ in 0..20 {
+        if e.quit_requested() {
+            break;
+        }
+        let _ = ljos::render::Picture::new(40, 40).settle(50).png(&e, view);
+    }
+    assert!(e.quit_requested(), "{:?}", e.take_warnings());
+    let maps = lightmap::read(&std::fs::read(&file).expect("the file")).expect("readable");
+    let wall = maps.get("wall").expect("the model's map");
+    assert!(wall.width > 0 && wall.height > 0);
+    assert!(
+        wall.texels.iter().any(|t| t[3] > 0.0 && t[0] > 0.0),
+        "the light was baked"
+    );
+    lightmap::read(&std::fs::read(&raw).expect("the raw file")).expect("readable");
+}
+
+/// A bake writes only where the application may write.
+#[test]
+fn a_bake_writes_nothing_where_the_application_may_not() {
+    let Some(_turn) = crate::tests::gpu_turn() else {
+        return;
+    };
+    let dir = dir("refused");
+    let file = dir.join("lightmaps.bin");
+    let _ = std::fs::remove_file(&file);
+    let (e, view) = load(&scene_qml(&file, "wall"), &["app", "--bake-lightmaps"]);
+    for _ in 0..20 {
+        if e.quit_requested() {
+            break;
+        }
+        let _ = ljos::render::Picture::new(40, 40).settle(50).png(&e, view);
+    }
+    assert!(e.quit_requested());
+    assert!(!file.exists());
+    let warnings = e.take_warnings();
+    assert!(
+        warnings.iter().any(|w| w.contains("Lightmapper")),
+        "{warnings:?}"
+    );
+}

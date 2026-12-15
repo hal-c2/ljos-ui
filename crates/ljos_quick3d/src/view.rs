@@ -405,6 +405,7 @@ pub(crate) fn read(e: &Engine, me: ObjectId) -> Rc<dyn ItemPaint> {
         .unwrap_or_default();
     // Reading the scene is renderStats' syncTime, the next frame's.
     stats::add_sync_seconds(clock.seconds());
+    e.untrack(|| crate::lightmap::painted(e, me, &scene));
     Rc::new(Picture(Arc::new(View3dOp {
         key: me.data().as_ffi(),
         scene,
@@ -469,7 +470,6 @@ pub(crate) const PASSES: usize = 8;
 
 /// Whether the view has pieces left to read: what a paint cut short
 /// leaves for the next.
-#[cfg(test)]
 pub(crate) fn unsettled(e: &Engine, me: ObjectId) -> bool {
     e.with(me, |v: &View3D| {
         !v.sync.dirty.borrow().is_empty() || !v.sync.fresh.borrow().is_empty()

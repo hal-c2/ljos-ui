@@ -11,8 +11,8 @@ use ljos::prelude::*;
 
 use ljos::item::ljos_3d::qml::defaults as d;
 pub(crate) use ljos::item::ljos_3d::qml::enums::{
-    alpha, antialiasing, background, blend, channel, cull, depth_draw, fov_orientation, lighting,
-    morph, reflection_probe, shadow_map, soft_shadow, tonemap, vertex_mask,
+    alpha, antialiasing, background, bake_mode, blend, channel, cull, depth_draw, fov_orientation,
+    lighting, morph, reflection_probe, shadow_map, soft_shadow, tonemap, vertex_mask,
 };
 
 /// `Object3D`: what every object in a scene is. Its default property
@@ -373,6 +373,19 @@ pub struct Model {
     /// Kept: a mesh's levels of detail are not read.
     #[ljos(notify)]
     pub level_of_detail_bias: f64,
+    /// In the scene a bake sees: it casts baked shadows and bounces light.
+    #[ljos(notify)]
+    pub used_in_baked_lighting: bool,
+    /// The lightmap baked for the model and drawn with it.
+    #[ljos(notify, object = "BakedLightmap")]
+    pub baked_lightmap: Option<ObjectId>,
+    /// Lightmap texels across a unit of the surface; 0 takes the
+    /// `Lightmapper`'s.
+    #[ljos(notify)]
+    pub texels_per_unit: f64,
+    /// Kept: a lightmap is sized by `texelsPerUnit`, as Qt 6.10's is.
+    #[ljos(notify)]
+    pub lightmap_base_resolution: i32,
     #[ljos(skip)]
     pub(crate) mesh: RefCell<crate::mesh_source::Loaded>,
     /// What `inverse_bind_poses` was read as.
@@ -400,6 +413,10 @@ impl Default for Model {
             casts_reflections: d::model::CASTS_REFLECTIONS,
             receives_reflections: d::model::RECEIVES_REFLECTIONS,
             level_of_detail_bias: d::model::LEVEL_OF_DETAIL_BIAS,
+            used_in_baked_lighting: d::model::USED_IN_BAKED_LIGHTING,
+            baked_lightmap: None,
+            texels_per_unit: d::model::TEXELS_PER_UNIT,
+            lightmap_base_resolution: d::model::LIGHTMAP_BASE_RESOLUTION,
             mesh: RefCell::default(),
             poses: crate::skin::Poses::default(),
         }
@@ -920,6 +937,14 @@ fn light_enums() -> Vec<(&'static str, Vec<(&'static str, i64)>)> {
                 ("PCF64", i64::from(soft_shadow::PCF64)),
             ],
         ),
+        (
+            "QSSGBakeMode",
+            vec![
+                ("BakeModeDisabled", i64::from(bake_mode::DISABLED)),
+                ("BakeModeIndirect", i64::from(bake_mode::INDIRECT)),
+                ("BakeModeAll", i64::from(bake_mode::ALL)),
+            ],
+        ),
     ]
 }
 
@@ -967,6 +992,9 @@ pub struct Light {
     /// Lights, and adds its ambient to, only this node and what is in it.
     #[ljos(notify, object = "Node")]
     pub scope: Option<ObjectId>,
+    /// What of the light a bake takes into lightmaps.
+    #[ljos(notify, enumeration = "QSSGBakeMode")]
+    pub bake_mode: i32,
 }
 
 impl Default for Light {
@@ -986,6 +1014,7 @@ impl Default for Light {
             shadow_filter: d::light::SHADOW_FILTER,
             use32_bit_shadowmap: false,
             scope: None,
+            bake_mode: d::light::BAKE_MODE,
         }
     }
 }
@@ -1947,6 +1976,10 @@ pub struct SceneEnvironment {
     /// Made with the environment, as Qt's is (`debug.rs`).
     #[ljos(notify, object = "DebugSettings")]
     pub debug_settings: Option<ObjectId>,
+    /// How the scene's lightmaps are baked, and the file they are read
+    /// from (`lightmap.rs`).
+    #[ljos(notify, object = "Lightmapper")]
+    pub lightmapper: Option<ObjectId>,
 }
 
 /// `Fog`: lit surfaces fade into a colour, with their distance from the
@@ -2056,6 +2089,7 @@ impl Default for SceneEnvironment {
             temporal_aa_enabled: d::scene_environment::TEMPORAL_AA_ENABLED,
             temporal_aa_strength: d::scene_environment::TEMPORAL_AA_STRENGTH,
             debug_settings: None,
+            lightmapper: None,
         }
     }
 }

@@ -4787,6 +4787,7 @@ module Ljos.Positioning
 	QtPositioning QtPositioning.QtPositioning
 
 module Ljos.Scene3D
+	BakedLightmap QtQuick3D.BakedLightmap
 	Buffer QtQuick3D.Buffer
 	BufferInput QtQuick3D.BufferInput
 	Camera QtQuick3D.Camera
@@ -4807,6 +4808,7 @@ module Ljos.Scene3D
 	Instancing QtQuick3D.Instancing
 	Joint QtQuick3D.Joint
 	Light QtQuick3D.Light
+	Lightmapper QtQuick3D.Lightmapper
 	Loader3D QtQuick3D.Loader3D
 	Material QtQuick3D.Material
 	Model QtQuick3D.Model
@@ -16734,6 +16736,7 @@ module QtQuick.Window
 	import QtQuick
 
 module QtQuick3D
+	BakedLightmap QtQuick3D.BakedLightmap
 	Buffer QtQuick3D.Buffer
 	BufferInput QtQuick3D.BufferInput
 	Camera QtQuick3D.Camera
@@ -16754,6 +16757,7 @@ module QtQuick3D
 	Instancing QtQuick3D.Instancing
 	Joint QtQuick3D.Joint
 	Light QtQuick3D.Light
+	Lightmapper QtQuick3D.Lightmapper
 	Loader3D QtQuick3D.Loader3D
 	Material QtQuick3D.Material
 	Model QtQuick3D.Model
@@ -16785,6 +16789,14 @@ module QtQuick3D
 	TextureData QtQuick3D.TextureData
 	TextureInput QtQuick3D.TextureInput
 	View3D QtQuick3D.View3D
+	type QtQuick3D.BakedLightmap BakedLightmap
+		prototype QtQml.QtObject named
+		prop enabled QtQml.bool named
+		prop key QtQml.string named
+		prop loadPrefix QtQml.string named
+		signal enabledChanged
+		signal keyChanged
+		signal loadPrefixChanged
 	type QtQuick3D.Buffer Buffer
 		prototype QtQuick3D.Object3D named
 		enum TextureFormat RGBA8=0 RGBA16F=1 RGBA32F=2 R8=3 R16=4 R16F=5 R32F=6
@@ -17057,6 +17069,7 @@ module QtQuick3D
 		is uncreatable
 		enum ShadowMapQuality ShadowMapQualityLow=0 ShadowMapQualityMedium=1 ShadowMapQualityHigh=2 ShadowMapQualityVeryHigh=3 ShadowMapQualityUltra=4
 		enum SoftShadowQuality Hard=0 PCF4=1 PCF8=2 PCF16=3 PCF32=4 PCF64=5
+		enum QSSGBakeMode BakeModeDisabled=0 BakeModeIndirect=1 BakeModeAll=2
 		prop color QtQuick.color named
 		prop ambientColor QtQuick.color named
 		prop brightness QtQml.real named
@@ -17070,6 +17083,7 @@ module QtQuick3D
 		prop shadowFilter QtQml.real named
 		prop use32BitShadowmap QtQml.bool named
 		prop scope QtQuick3D.Node named pointer
+		prop bakeMode QSSGBakeMode
 		signal colorChanged
 		signal ambientColorChanged
 		signal brightnessChanged
@@ -17083,6 +17097,31 @@ module QtQuick3D
 		signal shadowFilterChanged
 		signal use32BitShadowmapChanged
 		signal scopeChanged
+		signal bakeModeChanged
+	type QtQuick3D.Lightmapper Lightmapper
+		prototype QtQml.QtObject named
+		prop opacityThreshold QtQml.real named
+		prop bias QtQml.real named
+		prop adaptiveBiasEnabled QtQml.bool named
+		prop indirectLightEnabled QtQml.bool named
+		prop samples QtQml.int named
+		prop indirectLightWorkgroupSize QtQml.int named
+		prop bounces QtQml.int named
+		prop indirectLightFactor QtQml.real named
+		prop source QtQml.url named
+		prop denoiseSigma QtQml.real named
+		prop texelsPerUnit QtQml.real named
+		signal opacityThresholdChanged
+		signal biasChanged
+		signal adaptiveBiasEnabledChanged
+		signal indirectLightEnabledChanged
+		signal samplesChanged
+		signal indirectLightWorkgroupSizeChanged
+		signal bouncesChanged
+		signal indirectLightFactorChanged
+		signal sourceChanged
+		signal denoiseSigmaChanged
+		signal texelsPerUnitChanged
 	type QtQuick3D.Loader3D Loader3D
 		prototype QtQuick3D.Node named
 		enum Status Null=0 Ready=1 Loading=2 Error=3
@@ -17130,6 +17169,10 @@ module QtQuick3D
 		prop castsReflections QtQml.bool named
 		prop receivesReflections QtQml.bool named
 		prop levelOfDetailBias QtQml.real named
+		prop usedInBakedLighting QtQml.bool named
+		prop bakedLightmap QtQuick3D.BakedLightmap named pointer
+		prop texelsPerUnit QtQml.real named
+		prop lightmapBaseResolution QtQml.int named
 		signal sourceChanged
 		signal materialsChanged
 		signal geometryChanged
@@ -17146,6 +17189,10 @@ module QtQuick3D
 		signal castsReflectionsChanged
 		signal receivesReflectionsChanged
 		signal levelOfDetailBiasChanged
+		signal usedInBakedLightingChanged
+		signal bakedLightmapChanged
+		signal texelsPerUnitChanged
+		signal lightmapBaseResolutionChanged
 	type QtQuick3D.MorphTarget MorphTarget
 		prototype QtQuick3D.Object3D named
 		enum Attributes Position=1 Normal=2 Tangent=4 Binormal=8 TexCoord0=16 TexCoord1=32 Color=64
@@ -17521,6 +17568,7 @@ module QtQuick3D
 		prop temporalAAEnabled QtQml.bool named
 		prop temporalAAStrength QtQml.real named
 		prop debugSettings QtQuick3D.DebugSettings named pointer
+		prop lightmapper QtQuick3D.Lightmapper named pointer
 		signal clearColorChanged
 		signal backgroundModeChanged
 		signal tonemapModeChanged
@@ -17548,6 +17596,7 @@ module QtQuick3D
 		signal temporalAAEnabledChanged
 		signal temporalAAStrengthChanged
 		signal debugSettingsChanged
+		signal lightmapperChanged
 	type QtQuick3D.SetUniformValue SetUniformValue
 		prototype QtQuick3D.Command named
 		prop target QtQml.string named

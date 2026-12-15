@@ -210,7 +210,7 @@ fn picture(e: &Engine, root: ObjectId, w: u32, h: u32) -> Vec<u8> {
 /// `cargo test` with SIGSEGV on lavapipe and printed nothing. nextest runs
 /// each test in a process of its own and never meets it; `cargo test` runs
 /// them on threads of one.
-fn gpu_turn() -> Option<std::sync::MutexGuard<'static, ()>> {
+pub(crate) fn gpu_turn() -> Option<std::sync::MutexGuard<'static, ()>> {
     let turn = gpu_lock();
     match ljos::item::ljos_3d::offscreen::Offscreen::new() {
         Ok(_) => Some(turn),

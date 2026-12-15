@@ -105,11 +105,7 @@ const RENDER_PASSES: [(&str, &str); 16] = [
 
 /// Types Ljós is to have and has not yet, each with the issue that builds
 /// it; docs/quick3d.md lists them with the same numbers.
-const NOT_YET: [(&str, &str, u32); 3] = [
-    ("QtQuick3D", "BakedLightmap", 1392),
-    ("QtQuick3D", "Lightmapper", 1392),
-    ("QtQuick3D", "LightmapperOutputWindow", 1392),
-];
+const NOT_YET: [(&str, &str, u32); 1] = [("QtQuick3D", "LightmapperOutputWindow", 1433)];
 
 /// Why Ljós has no type of this name, if it is on a list.
 fn left_out(qt: &str, name: &str) -> Option<&'static str> {

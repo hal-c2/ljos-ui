@@ -341,9 +341,11 @@ fn cube(e: &Engine, view: ObjectId, obj: ObjectId) -> Option<TextureImage> {
     }
     for (i, url) in urls.iter().enumerate() {
         let wanted = urls.clone();
-        item::load_cube(e, url, move |e, result| {
-            face_came(e, obj, &wanted, i, result)
-        });
+        item::load_cube(
+            e,
+            url,
+            counted(e, move |e, result| face_came(e, obj, &wanted, i, result)),
+        );
     }
     None
 }
@@ -629,37 +631,41 @@ fn image(e: &Engine, view: ObjectId, obj: ObjectId, url: &str) -> Option<Texture
         return ready;
     }
     let wanted = url.to_owned();
-    item::load_texture(e, url, move |e, result| {
-        let failed = result.as_ref().err().map(ToString::to_string);
-        let state = match result {
-            Ok(image) => State::Ready(unless_drawn(image)),
-            Err(_) => State::Failed,
-        };
-        let views = e
-            .with(obj, |t: &Texture| {
-                let mut loaded = t.loaded.borrow_mut();
-                // A reply for a source since replaced is not this one's.
-                if loaded.url != wanted {
-                    return None;
-                }
-                match std::mem::replace(&mut loaded.state, state) {
-                    State::Reading(views) => Some(views),
-                    _ => Some(Vec::new()),
-                }
-            })
-            .ok()
-            .flatten();
-        let Some(views) = views else {
-            return;
-        };
-        if let Some(err) = failed {
-            e.warn(format!("QtQuick3D Texture: {wanted}: {err}"));
-        }
-        crate::arrival::tell(e, obj);
-        for view in views {
-            item::repaint(e, view);
-        }
-    });
+    item::load_texture(
+        e,
+        url,
+        counted(e, move |e: &Engine, result: Result<_, _>| {
+            let failed = result.as_ref().err().map(ToString::to_string);
+            let state = match result {
+                Ok(image) => State::Ready(unless_drawn(image)),
+                Err(_) => State::Failed,
+            };
+            let views = e
+                .with(obj, |t: &Texture| {
+                    let mut loaded = t.loaded.borrow_mut();
+                    // A reply for a source since replaced is not this one's.
+                    if loaded.url != wanted {
+                        return None;
+                    }
+                    match std::mem::replace(&mut loaded.state, state) {
+                        State::Reading(views) => Some(views),
+                        _ => Some(Vec::new()),
+                    }
+                })
+                .ok()
+                .flatten();
+            let Some(views) = views else {
+                return;
+            };
+            if let Some(err) = failed {
+                e.warn(format!("QtQuick3D Texture: {wanted}: {err}"));
+            }
+            crate::arrival::tell(e, obj);
+            for view in views {
+                item::repaint(e, view);
+            }
+        }),
+    );
     None
 }
 
@@ -727,4 +733,27 @@ mod tests {
         assert!(why(&[hdr(4, 4)]).contains("KTX"));
         assert!(why(&[face(4, 24)]).contains("KTX"));
     }
+}
+
+/// How many pictures the engine's textures are still waiting for.
+#[derive(Default)]
+struct Waiting(std::cell::Cell<usize>);
+
+/// `reply`, counted among the pictures still to come until it is called.
+fn counted<R: 'static>(
+    e: &Engine,
+    reply: impl FnOnce(&Engine, R) + 'static,
+) -> impl FnOnce(&Engine, R) + 'static {
+    let waiting = e.extension::<Waiting>();
+    waiting.0.set(waiting.0.get() + 1);
+    move |e: &Engine, got: R| {
+        let waiting = e.extension::<Waiting>();
+        waiting.0.set(waiting.0.get().saturating_sub(1));
+        reply(e, got);
+    }
+}
+
+/// Whether a texture's picture is still on its way: a bake waits for it.
+pub(crate) fn reading(e: &Engine) -> bool {
+    e.extension::<Waiting>().0.get() > 0
 }
