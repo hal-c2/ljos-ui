@@ -64,7 +64,10 @@ pub enum Event {
         id: u64,
         value: Option<serde_json::Value>,
     },
-    /// The page asks for a new window.
+    /// The page asks for a new window. (This and the questions below are
+    /// only CEF's: the system WebView opens windows in the same view and
+    /// refuses what pages ask.)
+    #[cfg_attr(not(web_cef), allow(dead_code))]
     NewWindow {
         url: String,
         destination: i32,
@@ -80,17 +83,20 @@ pub enum Event {
     },
     /// The page asks to be allowed something, a `WebEnginePermission.
     /// PermissionType`; it waits for [`Browser::answer`] with `id`.
+    #[cfg_attr(not(web_cef), allow(dead_code))]
     Permission {
         id: u64,
         origin: String,
         kind: i32,
     },
     /// The question `id` is no longer asked (the page went).
+    #[cfg_attr(not(web_cef), allow(dead_code))]
     PermissionGone {
         id: u64,
     },
     /// The page asks to be shown a screen or a window, and its sound when
     /// `audio`; it waits for [`Browser::answer`] with `id`.
+    #[cfg_attr(not(web_cef), allow(dead_code))]
     DesktopMedia {
         id: u64,
         audio: bool,
@@ -100,6 +106,7 @@ pub enum Event {
     Message(String),
     /// What the engine's log is to say of how the backend served the
     /// page, as why a page's question went on without the view asked.
+    #[cfg_attr(not(web_cef), allow(dead_code))]
     Note(String),
 }
 
@@ -185,6 +192,8 @@ pub struct Start {
     pub profile: ProfileSpec,
     pub scripts: Vec<Script>,
     pub javascript: bool,
+    /// Not honoured by the system WebView, which has no way to mute a page.
+    #[cfg_attr(not(web_cef), allow(dead_code))]
     pub muted: bool,
     /// Whether the view cannot be seen as the browser is made, so a page
     /// nobody sees never starts drawing.
@@ -273,6 +282,7 @@ impl std::fmt::Debug for Sink {
 
 impl Sink {
     /// The view the events are for.
+    #[cfg_attr(not(web_cef), allow(dead_code))]
     pub fn view(&self) -> ObjectId {
         self.view
     }

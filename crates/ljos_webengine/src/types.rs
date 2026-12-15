@@ -34,7 +34,9 @@ fn script_enums() -> Vec<(&'static str, Vec<(&'static str, i64)>)> {
 pub const DEFERRED: i32 = 0;
 /// Once the document is parsed (`DOMContentLoaded`).
 pub const DOCUMENT_READY: i32 = 1;
-/// Before the page's own scripts run.
+/// Before the page's own scripts run. (A backend that runs scripts at
+/// once for any other point need not name it.)
+#[cfg_attr(not(web_cef), allow(dead_code))]
 pub const DOCUMENT_CREATION: i32 = 2;
 
 /// A script that runs in every page a view loads (`WebEngineScript`).
@@ -375,6 +377,7 @@ fn profile_enums() -> Vec<(&'static str, Vec<(&'static str, i64)>)> {
 /// keeps what a view answered a page.
 pub mod permissions_policy {
     /// Nothing is kept: the page asks the view every time.
+    #[cfg_attr(not(web_cef), allow(dead_code))]
     pub const ASK_EVERY_TIME: i32 = 0;
     /// Kept while the application runs.
     pub const STORE_IN_MEMORY: i32 = 1;
@@ -427,6 +430,7 @@ pub struct WebEngineProfile {
     /// When it was made among the profiles of this thread: the first one
     /// on disk is where the web engine keeps them all.
     #[ljos(skip)]
+    #[cfg_attr(not(web_cef), allow(dead_code))]
     made: u64,
 }
 
@@ -533,6 +537,7 @@ impl WebEngineProfile {
     }
 
     /// Which of the profiles made on this thread it is, the first one 1.
+    #[cfg_attr(not(web_cef), allow(dead_code))]
     pub(crate) fn made(e: &Engine, me: ObjectId) -> u64 {
         e.with::<Self, _>(me, |p| p.made).unwrap_or(u64::MAX)
     }

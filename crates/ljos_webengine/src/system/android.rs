@@ -546,10 +546,9 @@ pub extern "system" fn Java_dev_ljos_LjosWebView_nativeFrame<'caller>(
                 Some(old) if old.width() == w && old.height() == h => {
                     old.successor_with(&all, data).ok()
                 }
-                _ => ImageHandle::from_premultiplied(w, h, data).ok().map(|i| {
-                    i.set_live();
-                    i
-                }),
+                _ => ImageHandle::from_premultiplied(w, h, data)
+                    .ok()
+                    .inspect(|i| i.set_live()),
             };
             let Some(image) = image else {
                 return Ok(());
