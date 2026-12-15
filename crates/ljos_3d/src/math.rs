@@ -279,16 +279,10 @@ impl Mat4 {
         std::array::from_fn(|r| m[0][r] * p.x + m[1][r] * p.y + m[2][r] * p.z + m[3][r])
     }
 
-    /// The inverse of a projection, whose scale as a whole changes nothing
-    /// it draws: it is first scaled by a power of two, which is exact, to
-    /// bring its largest entry near 1, so that one scaled far down or up
-    /// still inverts where [`Mat4::inverse`] would find its determinant
-    /// subnormal or overflowing. What the inverse maps to is scaled by as
-    /// much, which dividing by its `w` takes away again. One whose entries
-    /// lie so far apart that bringing the largest near 1 leaves the
-    /// determinant subnormal, as a near plane of 1e15 does, is inverted as
-    /// it is.
-    pub fn inverse_projective(&self) -> Option<Mat4> {
+    /// The matrix scaled by a power of two, which is exact, to bring its
+    /// largest entry to between 1 and 2, and that power. `None` for one
+    /// with an entry that is not finite or none but zeros.
+    fn normalized(&self) -> Option<(Mat4, f32)> {
         let largest = self.0.iter().flatten().fold(0.0f32, |m, v| m.max(v.abs()));
         if !largest.is_finite() || largest == 0.0 {
             return None;
@@ -296,17 +290,38 @@ impl Mat4 {
         // In two halves, as 2^k alone overflows for a subnormal largest.
         let k = -(largest.log2().floor() as i32);
         let (a, b) = (2f32.powi(k / 2), 2f32.powi(k - k / 2));
-        Mat4(self.0.map(|c| c.map(|v| v * a * b)))
-            .inverse()
-            .or_else(|| self.inverse())
+        Some((Mat4(self.0.map(|c| c.map(|v| v * a * b))), a * b))
+    }
+
+    /// The inverse of a projection, whose scale as a whole changes nothing
+    /// it draws, up to a scale of its own: that of the matrix brought to a
+    /// largest entry near 1, so it is found even where [`Mat4::inverse`]'s
+    /// entries would be more than an f32 holds. What it maps to is scaled
+    /// by as much, which dividing by its `w` takes away again.
+    pub fn inverse_projective(&self) -> Option<Mat4> {
+        self.normalized()?.0.cofactor_inverse()
     }
 
     /// `None` for a singular matrix: a node scaled to nothing in some
     /// axis, which draws nothing and lights nothing. Only a determinant of
     /// exactly nothing counts: a projection's is tiny but sound (an
     /// orthographic one 200 pixels wide with a far plane at 10000 has
-    /// 2e-8), and so is a node's scaled to a thousandth.
+    /// 2e-8), and so is a node's scaled to a thousandth, or a projection
+    /// multiplied through by 2^-35, which draws the same picture.
+    ///
+    /// The matrix is brought to a largest entry near 1 by a power of two
+    /// first, so its determinant, which goes with the fourth power of its
+    /// scale, is never too small or too large for an f32 while its
+    /// inverse's entries are not; the inverse found is scaled back by the
+    /// same power, which is exact. `None` too where they are.
     pub fn inverse(&self) -> Option<Mat4> {
+        let (m, k) = self.normalized()?;
+        let inv = m.cofactor_inverse()?;
+        let inv = Mat4(inv.0.map(|c| c.map(|v| v * k)));
+        inv.0.iter().flatten().all(|v| v.is_finite()).then_some(inv)
+    }
+
+    fn cofactor_inverse(&self) -> Option<Mat4> {
         let m = self.0;
         let a = |c: usize, r: usize| m[c][r];
         let mut inv = [[0.0f32; 4]; 4];
@@ -458,6 +473,36 @@ mod tests {
         let [bx, by, bz, bw] = inv.project(Vec3::new(x / w, y / w, z / w));
         let back = Vec3::new(bx / bw, by / bw, bz / bw);
         assert!((back - at).length() < 1e-4 * at.length(), "{back:?}");
+    }
+
+    #[test]
+    fn a_projection_scaled_down_inverts_to_its_inverse_scaled_up() {
+        // Qt's rows (1,0,0.5,0; 0,2,0,0; 0,0,-11/9,-2000/9; 0,0,-1,0):
+        // its determinant times 2^-140 is less than an f32 holds.
+        let proj = Mat4([
+            [1.0, 0.0, 0.0, 0.0],
+            [0.0, 2.0, 0.0, 0.0],
+            [0.5, 0.0, -11.0 / 9.0, -1.0],
+            [0.0, 0.0, -2000.0 / 9.0, 0.0],
+        ]);
+        let want = proj.inverse().unwrap();
+        for e in [-35, -60, 30] {
+            let k = 2f32.powi(e);
+            let got = Mat4(proj.0.map(|c| c.map(|v| v * k)))
+                .inverse()
+                .unwrap_or_else(|| panic!("2^{e}: no inverse"));
+            let back = Mat4(got.0.map(|c| c.map(|v| v * k)));
+            assert_eq!(back, want, "2^{e}: a power of two scales exactly");
+        }
+    }
+
+    #[test]
+    fn a_matrix_scaled_past_what_its_inverse_can_hold_has_none() {
+        let tiny = Mat4(std::array::from_fn(|c| {
+            std::array::from_fn(|r| if c == r { 1e-39 } else { 0.0 })
+        }));
+        assert_eq!(tiny.inverse(), None, "1e39 is more than an f32 holds");
+        assert!(tiny.inverse_projective().is_some());
     }
 
     #[test]
