@@ -1,8 +1,10 @@
 # Sources:
 #   https://doc.qt.io/qt-6/qml-qtquick-controls-combobox.html (delegateModel, popup)
 #   https://doc.qt.io/qt-6/qml-qtquick-controls-popup.html#contentItem-prop
-#   crates/ljos_controls/src/combobox.rs (the rows of a content item that is no view)
-# Verified on Qt 6.12.1 (qml6, offscreen).
+# Verified on Qt 6.12.1 (qml6, offscreen). CI's oracle is Qt 6.11.2: the scenarios
+# assert where the rows are in units of a row, and that the popup has room for
+# every row, not the popup's height in pixels, which a style's padding sets.
+# Ljós's rows for a content item that is no view: ljos_controls's combobox.rs.
 
 Feature: A combo box whose popup gets another content item
   A combo box makes the delegates of its rows when its popup first opens.
@@ -11,7 +13,9 @@ Feature: A combo box whose popup gets another content item
 
   Each delegate puts itself in the root's list of rows when it is made, and
   `look` reads where the rows are from there: a popup's `contentData` does
-  not reach a content item given to it later on every runtime.
+  not reach a content item given to it later on every runtime. `place2` is
+  how many rows down the third row sits, and `fits` says the popup has room
+  for every row.
 
   Background:
     Given the QML:
@@ -39,10 +43,11 @@ Feature: A combo box whose popup gets another content item
         function show() { c.popup.open() }
         function hide() { c.popup.close() }
         property var rows: []
-        property string home0: ""; property string home1: ""; property string home2: ""; property real y2: -1
+        property string home0: ""; property string home1: ""; property string home2: ""; property real place2: -1; property bool fits
         function look() {
           const home = (i) => rows[i] ? rows[i].home : "none"
-          home0 = home(0); home1 = home(1); home2 = home(2); y2 = rows[2] ? rows[2].y : -1
+          const r = rows[2]; home0 = home(0); home1 = home(1); home2 = home(2)
+          place2 = r ? r.y / r.height : -1; fits = !!r && c.popup.availableHeight >= r.y + r.height
         }
       }
       """
@@ -56,9 +61,9 @@ Feature: A combo box whose popup gets another content item
     And the method "show" of "root" is called
     And 100 milliseconds pass
     And the method "look" of "root" is called
-    Then the property "popup.height" of "c" is 90
+    Then the property "fits" of "root" is true
     And the property "home1" of "root" is "list"
-    And the property "y2" of "root" is 60
+    And the property "place2" of "root" is 2
 
   # Qt 6.11 and 6.12 make no rows under a content item that is no view; Ljós
   # makes one for every row there, as it does for such an item that the
@@ -75,8 +80,8 @@ Feature: A combo box whose popup gets another content item
       And 100 milliseconds pass
       And the method "look" of "root" is called
       Then the property "home0" of "root" is "column"
-      And the property "y2" of "root" is 60
-      And the property "popup.height" of "c" is 90
+      And the property "place2" of "root" is 2
+      And the property "fits" of "root" is true
 
     @qt-diverges
     Scenario: A column given before the first opening has no rows until then
@@ -104,4 +109,4 @@ Feature: A combo box whose popup gets another content item
       And 100 milliseconds pass
       And the method "look" of "root" is called
       Then the property "home1" of "root" is "list"
-      And the property "popup.height" of "c" is 90
+      And the property "fits" of "root" is true
