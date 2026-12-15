@@ -279,6 +279,23 @@ impl Mat4 {
         std::array::from_fn(|r| m[0][r] * p.x + m[1][r] * p.y + m[2][r] * p.z + m[3][r])
     }
 
+    /// The inverse of a projection, whose scale as a whole changes nothing
+    /// it draws: it is first scaled by a power of two, which is exact, to
+    /// bring its largest entry near 1, so that one scaled far down or up
+    /// still inverts where [`Mat4::inverse`] would find its determinant
+    /// subnormal or overflowing. What the inverse maps to is scaled by as
+    /// much, which dividing by its `w` takes away again.
+    pub fn inverse_projective(&self) -> Option<Mat4> {
+        let largest = self.0.iter().flatten().fold(0.0f32, |m, v| m.max(v.abs()));
+        if !largest.is_finite() || largest == 0.0 {
+            return None;
+        }
+        // In two halves, as 2^k alone overflows for a subnormal largest.
+        let k = -(largest.log2().floor() as i32);
+        let (a, b) = (2f32.powi(k / 2), 2f32.powi(k - k / 2));
+        Mat4(self.0.map(|c| c.map(|v| v * a * b))).inverse()
+    }
+
     /// `None` for a singular matrix: a node scaled to nothing in some
     /// axis, which draws nothing and lights nothing. Only a determinant of
     /// exactly nothing counts: a projection's is tiny but sound (an

@@ -319,7 +319,7 @@ impl Viewport {
             world,
             view: world.inverse()?,
             projection,
-            unprojection: projection.inverse()?,
+            unprojection: projection.inverse_projective()?,
             clip_near,
             width,
             height,
