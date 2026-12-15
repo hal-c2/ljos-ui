@@ -724,7 +724,7 @@ module Ljos.Controls.Fluent
 	RoundButton Ljos/Controls/Fluent/RoundButton.qml
 	ScrollBar Ljos/Controls/Fluent/ScrollBar.qml
 	ScrollView Ljos/Controls/Fluent/ScrollView.qml
-	SearchField Ljos/Controls/SearchField.qml
+	SearchField Ljos/Controls/Fluent/SearchField.qml
 	Slider Ljos/Controls/Fluent/Slider.qml
 	SpinBox Ljos/Controls/Fluent/SpinBox.qml
 	SplitButton Ljos/Controls/Fluent/SplitButton.qml
@@ -1083,6 +1083,12 @@ module Ljos.Controls.Fluent
 		prototype QtQuick.Templates.ScrollBar named
 	type Ljos/Controls/Fluent/ScrollView.qml ScrollView
 		prototype QtQuick.Templates.ScrollView named
+	type Ljos/Controls/Fluent/SearchField.qml SearchField
+		prototype QtQuick.Templates.SearchField named
+		prop placeholderText QtQml.string named
+		prop buttonSpace QtQml.real named readonly
+		signal placeholderTextChanged
+		signal buttonSpaceChanged
 	type Ljos/Controls/Fluent/Slider.qml Slider
 		prototype QtQuick.Templates.Slider named
 	type Ljos/Controls/Fluent/SpinBox.qml SpinBox
@@ -1197,6 +1203,7 @@ module Ljos.Controls.Fusion
 	RoundButton QtQuick/Controls/Fusion/RoundButton.qml
 	ScrollBar QtQuick/Controls/Basic/ScrollBar.qml
 	ScrollView QtQuick/Controls/Basic/ScrollView.qml
+	SearchField QtQuick/Controls/Basic/SearchField.qml
 	Slider QtQuick/Controls/Fusion/Slider.qml
 	SpinBox QtQuick/Controls/Fusion/SpinBox.qml
 	SplitButton Ljos/Controls/Basic/SplitButton.qml
@@ -1497,7 +1504,7 @@ module Ljos.Controls.Material
 	RoundButton Ljos/Controls/Material/RoundButton.qml
 	ScrollBar Ljos/Controls/Material/ScrollBar.qml
 	ScrollView Ljos/Controls/Material/ScrollView.qml
-	SearchField Ljos/Controls/SearchField.qml
+	SearchField Ljos/Controls/Material/SearchField.qml
 	Slider Ljos/Controls/Material/Slider.qml
 	SpinBox Ljos/Controls/Material/SpinBox.qml
 	SplitButton Ljos/Controls/Material/SplitButton.qml
@@ -1873,6 +1880,12 @@ module Ljos.Controls.Material
 		prototype QtQuick.Templates.ScrollBar named
 	type Ljos/Controls/Material/ScrollView.qml ScrollView
 		prototype QtQuick.Templates.ScrollView named
+	type Ljos/Controls/Material/SearchField.qml SearchField
+		prototype QtQuick.Templates.SearchField named
+		prop placeholderText QtQml.string named
+		prop buttonSpace QtQml.real named readonly
+		signal placeholderTextChanged
+		signal buttonSpaceChanged
 	type Ljos/Controls/Material/Slider.qml Slider
 		prototype QtQuick.Templates.Slider named
 	type Ljos/Controls/Material/SpinBox.qml SpinBox
@@ -2199,6 +2212,7 @@ module Ljos.Controls.Universal
 	RoundButton QtQuick/Controls/Universal/RoundButton.qml
 	ScrollBar QtQuick/Controls/Basic/ScrollBar.qml
 	ScrollView QtQuick/Controls/Basic/ScrollView.qml
+	SearchField QtQuick/Controls/Basic/SearchField.qml
 	Slider QtQuick/Controls/Universal/Slider.qml
 	SpinBox QtQuick/Controls/Basic/SpinBox.qml
 	SplitButton Ljos/Controls/Basic/SplitButton.qml
@@ -2262,7 +2276,7 @@ module Ljos.Controls.Windows
 	RoundButton Ljos/Controls/Windows/RoundButton.qml
 	ScrollBar Ljos/Controls/Windows/ScrollBar.qml
 	ScrollView Ljos/Controls/Windows/ScrollView.qml
-	SearchField Ljos/Controls/SearchField.qml
+	SearchField Ljos/Controls/Windows/SearchField.qml
 	Slider Ljos/Controls/Windows/Slider.qml
 	SpinBox Ljos/Controls/Windows/SpinBox.qml
 	SplitButton Ljos/Controls/Windows/SplitButton.qml
@@ -2420,6 +2434,12 @@ module Ljos.Controls.Windows
 		prototype QtQuick.Templates.ScrollBar named
 	type Ljos/Controls/Windows/ScrollView.qml ScrollView
 		prototype QtQuick.Templates.ScrollView named
+	type Ljos/Controls/Windows/SearchField.qml SearchField
+		prototype QtQuick.Templates.SearchField named
+		prop placeholderText QtQml.string named
+		prop buttonSpace QtQml.real named readonly
+		signal placeholderTextChanged
+		signal buttonSpaceChanged
 	type Ljos/Controls/Windows/Slider.qml Slider
 		prototype QtQuick.Templates.Slider named
 		prop tickCount QtQml.int named readonly
@@ -2867,7 +2887,7 @@ module Ljos.Controls.iOS
 	RoundButton Ljos/Controls/iOS/RoundButton.qml
 	ScrollBar Ljos/Controls/iOS/ScrollBar.qml
 	ScrollView Ljos/Controls/iOS/ScrollView.qml
-	SearchField Ljos/Controls/SearchField.qml
+	SearchField Ljos/Controls/iOS/SearchField.qml
 	Slider Ljos/Controls/iOS/Slider.qml
 	SpinBox Ljos/Controls/iOS/SpinBox.qml
 	SplitButton Ljos/Controls/iOS/SplitButton.qml
@@ -3222,6 +3242,12 @@ module Ljos.Controls.iOS
 		prototype QtQuick.Templates.ScrollBar named
 	type Ljos/Controls/iOS/ScrollView.qml ScrollView
 		prototype QtQuick.Templates.ScrollView named
+	type Ljos/Controls/iOS/SearchField.qml SearchField
+		prototype QtQuick.Templates.SearchField named
+		prop placeholderText QtQml.string named
+		prop buttonSpace QtQml.real named readonly
+		signal placeholderTextChanged
+		signal buttonSpaceChanged
 	type Ljos/Controls/iOS/Slider.qml Slider
 		prototype QtQuick.Templates.Slider named
 	type Ljos/Controls/iOS/SpinBox.qml SpinBox
@@ -3366,7 +3392,7 @@ module Ljos.Controls.macOS
 	RoundButton Ljos/Controls/macOS/RoundButton.qml
 	ScrollBar Ljos/Controls/macOS/ScrollBar.qml
 	ScrollView Ljos/Controls/macOS/ScrollView.qml
-	SearchField Ljos/Controls/SearchField.qml
+	SearchField Ljos/Controls/macOS/SearchField.qml
 	Slider Ljos/Controls/macOS/Slider.qml
 	SpinBox Ljos/Controls/macOS/SpinBox.qml
 	SplitButton Ljos/Controls/macOS/SplitButton.qml
@@ -3670,6 +3696,12 @@ module Ljos.Controls.macOS
 		prototype QtQuick.Templates.ScrollBar named
 	type Ljos/Controls/macOS/ScrollView.qml ScrollView
 		prototype QtQuick.Templates.ScrollView named
+	type Ljos/Controls/macOS/SearchField.qml SearchField
+		prototype QtQuick.Templates.SearchField named
+		prop placeholderText QtQml.string named
+		prop buttonSpace QtQml.real named readonly
+		signal placeholderTextChanged
+		signal buttonSpaceChanged
 	type Ljos/Controls/macOS/Slider.qml Slider
 		prototype QtQuick.Templates.Slider named
 		prop tickCount QtQml.int named readonly

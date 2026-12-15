@@ -33,6 +33,7 @@ RangeSlider 1.0 RangeSlider.qml
 RoundButton 1.0 RoundButton.qml
 ScrollBar 1.0 ScrollBar.qml
 ScrollView 1.0 ScrollView.qml
+SearchField 1.0 SearchField.qml
 Slider 1.0 Slider.qml
 SpinBox 1.0 SpinBox.qml
 SplitButton 1.0 SplitButton.qml
