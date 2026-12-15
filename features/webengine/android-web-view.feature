@@ -5,6 +5,7 @@
 #   https://developer.android.com/reference/android/webkit/WebViewClient
 #   https://developer.android.com/reference/android/webkit/WebChromeClient
 #   https://html.spec.whatwg.org/multipage/iframe-embed-object.html#attr-iframe-sandbox
+#   https://developer.android.com/reference/android/webkit/JavascriptInterface
 #   docs/ARCHITECTURE.md (§7.9: the system's WebView on Android)
 #   https://github.com/hal-c2/ljos-ui/issues/1411
 # On a phone a WebEngineView shows its page with the system's WebView, the
@@ -16,8 +17,9 @@ Feature: A web page in a WebEngineView on a phone
   The application's QML imports QtWebEngine on Android as it does on the
   desktop. The page is the system's WebView's, drawn into the scene as one
   more item; the view says how its loads go, runs scripts in the page and
-  hands back what they give, hears what the page writes to its console, and
-  keeps a sandboxed frame in its sandbox.
+  hands back what they give, hears what the page writes to its console,
+  talks with the page through `ljosHost` as on the desktop
+  (host-messages.feature), and keeps a sandboxed frame in its sandbox.
 
   @api-QtWebEngine.WebEngineView.loadHtml @api-QtWebEngine.WebEngineView.loadingChanged @api-QtWebEngine.WebEngineView.loadProgress
   Scenario: Html given to the view loads, says so, and takes its title
@@ -88,6 +90,62 @@ Feature: A web page in a WebEngineView on a phone
       """
     When 2 seconds pass
     Then the property "seen" of "view" is "0:hi 1:careful 2:broken"
+
+  @api-QtWebEngine.WebEngineView.postMessage @api-QtWebEngine.WebEngineView.messageReceived
+  Scenario: A page and its view send each other messages
+    Given the QML:
+      """qml
+      import QtQuick
+      import QtWebEngine
+      Window {
+        visible: true; width: 300; height: 200
+        WebEngineView {
+          id: view; objectName: "view"
+          anchors.fill: parent
+          property string seen: ""
+          onMessageReceived: message => seen += (seen ? " " : "") + ("answer" in message ? message.answer : message.hello)
+          function ask() { view.postMessage({ question: 21 }) }
+          Component.onCompleted: loadHtml(
+            "<!doctype html><title>waiting</title><script>" +
+            "ljosHost.addEventListener('message', e => {" +
+            "  document.title = 'heard ' + e.data.question;" +
+            "  ljosHost.postMessage({ answer: e.data.question * 2 }) });" +
+            "ljosHost.postMessage({ hello: 'view' })</script>")
+        }
+      }
+      """
+    When 2 seconds pass
+    And the method "ask" of "view" is called
+    And 1 second passes
+    Then the property "title" of "view" is "heard 21"
+    And the property "seen" of "view" is "view 42"
+
+  # Every frame sees the bridge the system WebView gives a page, but only
+  # the page itself holds what a message needs to get through.
+  @api-QtWebEngine.WebEngineView.messageReceived
+  Scenario: A frame inside the page has no way to the view
+    Given the QML:
+      """qml
+      import QtQuick
+      import QtWebEngine
+      Window {
+        visible: true; width: 300; height: 200
+        WebEngineView {
+          id: view; objectName: "view"
+          anchors.fill: parent
+          property int heard: 0
+          onMessageReceived: heard += 1
+          Component.onCompleted: loadHtml(
+            "<!doctype html><title>waiting</title><iframe srcdoc=\"<script>" +
+            "for (const k of Object.getOwnPropertyNames(globalThis))" +
+            "  try { globalThis[k].post('guess', '{}') } catch (e) {}" +
+            "parent.document.title = typeof ljosHost</script>\"></iframe>")
+        }
+      }
+      """
+    When 2 seconds pass
+    Then the property "title" of "view" is "undefined"
+    And the property "heard" of "view" is 0
 
   # A frame sandboxed with scripts allowed runs them, at an opaque origin:
   # it cannot reach the page around it, and what it posts comes from "null".
