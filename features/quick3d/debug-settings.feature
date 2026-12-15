@@ -72,9 +72,13 @@ Feature: An environment's debug settings
 
   Rule: A wireframe draws the triangles' edges and nothing between them
 
+    # The square's sides fall on columns 6 and 93, and lines drawn as
+    # lines and lines drawn from an edge list light the same pixels there.
     Scenario: The square's edges are drawn in its shaded colour
       When the property "lines" of "root" is set to true
-      Then the pixel at 30, 50 of the window is "#000000"
+      Then the pixel at 6, 50 of the window is within 8 of "#6699c8"
+      And the pixel at 93, 50 of the window is within 8 of "#6699c8"
+      And the pixel at 30, 50 of the window is "#000000"
       And the pixel at 70, 40 of the window is "#000000"
 
     Scenario: The square is whole again with the wireframe off
