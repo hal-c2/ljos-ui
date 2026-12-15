@@ -373,6 +373,7 @@ impl Program {
 
     /// Whether the sampler at `binding` (an effect's INPUT is the first)
     /// is a cube map's.
+    #[cfg(feature = "gpu")]
     pub(crate) fn cube_binding(&self, binding: usize) -> bool {
         let fixed = usize::from(self.kind == ProgramKind::Effect);
         binding
