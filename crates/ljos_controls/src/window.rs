@@ -1233,6 +1233,7 @@ const HOST: Host = Host {
     content_item: Window::CONTENT_ITEM.index,
     content_data: ApplicationWindow::CONTENT_DATA.index,
     content_children: ApplicationWindow::CONTENT_CHILDREN.index,
+    follows: false,
 };
 
 fn window_append(cx: &Cx, child: ObjectId) -> Result<(), EngineError> {

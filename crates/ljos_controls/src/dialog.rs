@@ -343,6 +343,7 @@ const BOX: Host = Host {
     content_item: Control::CONTENT_ITEM.index,
     content_data: DialogButtonBox::CONTENT_DATA.index,
     content_children: DialogButtonBox::CONTENT_CHILDREN.index,
+    follows: false,
 };
 
 fn box_append(cx: &Cx, child: ObjectId) -> Result<(), EngineError> {
