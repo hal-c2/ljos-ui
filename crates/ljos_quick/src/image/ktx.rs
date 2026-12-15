@@ -512,6 +512,24 @@ mod tests {
     }
 
     #[test]
+    fn a_cube_map_costs_its_six_faces() {
+        use super::super::decode::{Request, cost};
+        let bytes = file(4, &[1.0, 0.5, 0.25, 0.0, 1.0, 0.5]);
+        let probe = Request {
+            texture: true,
+            ..Request::default()
+        };
+        let cube = Request {
+            texture: true,
+            cube: true,
+            ..Request::default()
+        };
+        // A probe's header is one face's; a cube map decodes all six.
+        assert_eq!(cost(&bytes, probe), 4 * 4 * 8);
+        assert_eq!(cost(&bytes, cube), 4 * 4 * 8 * 6);
+    }
+
+    #[test]
     fn a_cube_map_keeps_its_faces_in_the_files_order() {
         let strip = decode_cube(&file(2, &[1.0, 0.5, 0.25, 0.0, 1.0, 0.5]), 1 << 20).unwrap();
         assert_eq!((strip.width, strip.height), (2, 12));

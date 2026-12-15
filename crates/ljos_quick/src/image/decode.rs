@@ -353,8 +353,14 @@ pub(crate) fn cost(bytes: &[u8], request: Request) -> usize {
     let area = |(w, h): (u32, u32)| (w as usize).saturating_mul(h as usize);
     if request.texture {
         // A texture is decoded whole and kept straight: the decoder's
-        // pixels and the four bytes a pixel kept.
-        return area((w, h)).saturating_mul(8);
+        // pixels and the four bytes a pixel kept. A KTX cube's header
+        // gives one face, and a cube map keeps all six.
+        let faces = if request.cube && super::ktx::is_ktx(bytes) {
+            6
+        } else {
+            1
+        };
+        return area((w, h)).saturating_mul(8).saturating_mul(faces);
     }
     if request.animated && bytes.starts_with(GIF) {
         // Every frame whole at once, the canvas they are drawn on and the
