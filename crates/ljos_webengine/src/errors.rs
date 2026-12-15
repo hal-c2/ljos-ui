@@ -13,6 +13,14 @@ pub(crate) fn name(code: i32) -> String {
     format!("net::{bare}")
 }
 
+/// The code of the network error called `name` (`net::ERR_…`), as a
+/// system's web view that names its errors says it.
+#[cfg_attr(not(any(test, web_system)), allow(dead_code))]
+pub(crate) fn code_of(name: &str) -> Option<i32> {
+    let bare = name.trim().strip_prefix("net::")?;
+    NAMES.iter().find(|(_, n)| *n == bare).map(|(c, _)| *c)
+}
+
 /// The `WebEngineLoadingInfo.ErrorDomain` of network error `code`, by the
 /// range Chromium keeps it in.
 pub(crate) fn domain(code: i32) -> i32 {

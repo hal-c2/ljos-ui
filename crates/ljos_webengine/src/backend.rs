@@ -391,7 +391,7 @@ pub fn set_profile_wait(wait: Option<std::time::Duration>) {
 }
 
 /// How long a view waits for a new profile's storage now.
-#[cfg(feature = "cef")]
+#[cfg(web_cef)]
 pub(crate) fn profile_wait() -> std::time::Duration {
     match PROFILE_WAIT_MS.load(std::sync::atomic::Ordering::Relaxed) {
         u64::MAX => PROFILE_WAIT,
@@ -425,11 +425,11 @@ pub fn holding_profiles() -> bool {
 /// Whether the web engine has readied the storage of the profile kept on
 /// disk named `storage_name`, held or not. Without a web engine it never has.
 pub fn profile_readied(storage_name: &str) -> bool {
-    #[cfg(feature = "cef")]
+    #[cfg(web_cef)]
     {
         crate::cef::profile_readied(storage_name)
     }
-    #[cfg(not(feature = "cef"))]
+    #[cfg(not(web_cef))]
     {
         let _ = storage_name;
         false
@@ -441,11 +441,11 @@ pub fn profile_readied(storage_name: &str) -> bool {
 /// are made. `false` when nothing was let go. Called on the Engine
 /// thread, which makes the views' browsers.
 pub fn let_profile_go(storage_name: &str) -> bool {
-    #[cfg(feature = "cef")]
+    #[cfg(web_cef)]
     {
         crate::cef::let_profile_go(storage_name)
     }
-    #[cfg(not(feature = "cef"))]
+    #[cfg(not(web_cef))]
     {
         let _ = storage_name;
         false
@@ -454,11 +454,15 @@ pub fn let_profile_go(storage_name: &str) -> bool {
 
 /// Why a view cannot show pages; `None` when it can.
 pub fn unavailable() -> Option<String> {
-    #[cfg(feature = "cef")]
+    #[cfg(web_cef)]
     {
         crate::cef::unavailable()
     }
-    #[cfg(not(feature = "cef"))]
+    #[cfg(web_system)]
+    {
+        crate::system::android::unavailable()
+    }
+    #[cfg(not(any(web_cef, web_system)))]
     {
         Some("this build has no web engine (build with the `webengine` feature)".to_owned())
     }
@@ -468,11 +472,11 @@ pub fn unavailable() -> Option<String> {
 /// showed pages; a no-op on any other thread, or when none was shown.
 /// Returns whether it shut a web engine down.
 pub fn shutdown() -> bool {
-    #[cfg(feature = "cef")]
+    #[cfg(web_cef)]
     {
         crate::cef::shutdown()
     }
-    #[cfg(not(feature = "cef"))]
+    #[cfg(not(web_cef))]
     {
         false
     }
@@ -485,11 +489,16 @@ pub(crate) fn start(
     start: Start,
 ) -> Result<std::rc::Rc<dyn Browser>, String> {
     let sink = Sink::new(engine, view);
-    #[cfg(feature = "cef")]
+    #[cfg(web_cef)]
     {
         crate::cef::start(engine, sink, start)
     }
-    #[cfg(not(feature = "cef"))]
+    #[cfg(web_system)]
+    {
+        let _ = engine;
+        crate::system::android::start(sink, start)
+    }
+    #[cfg(not(any(web_cef, web_system)))]
     {
         let _ = (sink, start);
         Err(unavailable().unwrap_or_default())
@@ -498,9 +507,15 @@ pub(crate) fn start(
 
 /// Empties the HTTP cache of the profile `spec` describes.
 pub(crate) fn clear_http_cache(engine: &Engine, spec: ProfileSpec) {
-    #[cfg(feature = "cef")]
+    #[cfg(web_cef)]
     crate::cef::clear_http_cache(engine, &spec);
-    #[cfg(not(feature = "cef"))]
+    // Every view of an app shares the system's one cache.
+    #[cfg(web_system)]
+    {
+        let _ = (engine, spec);
+        crate::system::android::clear_http_cache();
+    }
+    #[cfg(not(any(web_cef, web_system)))]
     let _ = (engine, spec);
 }
 

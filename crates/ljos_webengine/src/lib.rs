@@ -18,6 +18,8 @@
 //!   display list, so a page is clipped, transformed and stacked as any
 //!   item is. Without the feature, or without a runtime beside the
 //!   program, the types still load and every load fails, saying why once.
+//!   On Android the system's WebView draws them instead (the `system`
+//!   feature, `system/android.rs`), into pictures the same way.
 //! - **Waking**: CEF says when it next wants to run; a deadline on a
 //!   thread of its own posts one job to the Engine thread then. A static
 //!   page costs no CPU.
@@ -30,14 +32,16 @@
 
 // Without a web engine nothing makes events, so what turns them into
 // properties is unreachable but kept, to keep one shape.
-#![cfg_attr(not(feature = "cef"), allow(dead_code))]
+#![cfg_attr(not(any(web_cef, web_system)), allow(dead_code))]
 
 mod backend;
-#[cfg(feature = "cef")]
+#[cfg(web_cef)]
 mod cef;
 mod errors;
 mod input;
 pub mod mac_bundle;
+#[cfg(any(test, web_system))]
+mod system;
 mod types;
 mod view;
 

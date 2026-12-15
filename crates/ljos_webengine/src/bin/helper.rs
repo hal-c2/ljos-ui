@@ -7,6 +7,7 @@
 //! `LJOS_WEBENGINE_HELPER`; on macOS it runs as each of the helper
 //! applications of the app's bundle (`ljos-webengine-bundle`).
 
+#[cfg(web_cef)]
 fn main() {
     // On macOS the helper is `<Name> Helper.app` inside the application's
     // bundle, and loads the framework from there before calling CEF.
@@ -33,4 +34,12 @@ fn main() {
     let args = cef::args::Args::new();
     let code = cef::execute_process(Some(args.as_main_args()), None, std::ptr::null_mut());
     std::process::exit(code.max(0));
+}
+
+// A phone has no CEF to run (build.rs): the build that asks for `cef` there
+// still makes the helper, which only says so.
+#[cfg(not(web_cef))]
+fn main() {
+    eprintln!("ljos-webengine-helper: CEF does not run on this target");
+    std::process::exit(1);
 }

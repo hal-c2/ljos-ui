@@ -21,7 +21,8 @@ ljos = { path = "../../crates/ljos", default-features = false, features = ["shel
 ljos_secrets = { path = "../../crates/ljos_secrets" }
 
 [target.'cfg(target_os = "android")'.dependencies]
-ljos = { path = "../../crates/ljos", default-features = false, features = ["android", "user-qml"] }
+# `webengine`: the system's WebView (features/webengine/android-web-view.feature).
+ljos = { path = "../../crates/ljos", default-features = false, features = ["android", "user-qml", "webengine"] }
 # ScenarioReceiver's native method (src/receiver.rs).
 jni.workspace = true
 

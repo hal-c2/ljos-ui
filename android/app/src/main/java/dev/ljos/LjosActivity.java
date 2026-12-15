@@ -188,6 +188,8 @@ public class LjosActivity extends GameActivity {
         followSaves();
         super.onCreate(savedInstanceState);
         current = new WeakReference<>(this);
+        // Pages a view shows live on in the activity made again.
+        LjosWebView.attach(this);
         // The application draws under the system's bars and the cutout and
         // keeps clear of them itself (SafeArea), as on any phone.
         WindowCompat.setDecorFitsSystemWindows(getWindow(), false);
