@@ -34,8 +34,6 @@ Sources: [Qt Quick 3D](https://doc.qt.io/qt-6/qtquick3d-index.html), [View3D](ht
   - `CustomCamera` and `FrustumCamera`: #1386.
   - `CubeMapTexture`: #1387.
   - `DebugSettings`: #1388.
-  - `Loader3D`: #1389.
-  - `ResourceLoader`: #1390.
   - `SpecularGlossyMaterial`: #1391.
   - Baked lightmaps, `BakedLightmap`, `Lightmapper` and `LightmapperOutputWindow`: #1392.
 - **`TextureData` with depth or a block-compressed format.** Both are reported in the log and not drawn.
