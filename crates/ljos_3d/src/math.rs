@@ -303,7 +303,20 @@ impl Mat4 {
     /// entries would be more than an f32 holds. What it maps to is scaled
     /// by as much, which dividing by its `w` takes away again.
     pub fn inverse_projective(&self) -> Option<Mat4> {
-        self.normalized()?.0.cofactor_inverse()
+        self.balanced_inverse().map(|(inv, _)| inv)
+    }
+
+    /// The inverse of the matrix brought to a largest entry near 1, and
+    /// the power of two that took, in halves; or, where that leaves the
+    /// determinant too small for an f32, the inverse of the matrix as it
+    /// is, scaled by nothing. A projection with planes far out, as at a
+    /// near of 1e15, has entries 2^52 apart: brought near 1, the smallest
+    /// are near 2^-51, while as it is its determinant is near 4e15.
+    fn balanced_inverse(&self) -> Option<(Mat4, [f32; 2])> {
+        let (m, scale) = self.normalized()?;
+        m.cofactor_inverse()
+            .map(|inv| (inv, scale))
+            .or_else(|| Some((self.cofactor_inverse()?, [1.0, 1.0])))
     }
 
     /// `None` for a singular matrix: a node scaled to nothing in some
@@ -317,10 +330,10 @@ impl Mat4 {
     /// first, so its determinant, which goes with the fourth power of its
     /// scale, is never too small or too large for an f32 while its
     /// inverse's entries are not; the inverse found is scaled back by the
-    /// same power, which is exact. `None` too where they are.
+    /// same power, which is exact. `None` too where they are. One whose
+    /// entries lie too far apart for that is inverted as it is.
     pub fn inverse(&self) -> Option<Mat4> {
-        let (m, [a, b]) = self.normalized()?;
-        let inv = m.cofactor_inverse()?;
+        let (inv, [a, b]) = self.balanced_inverse()?;
         let inv = Mat4(inv.0.map(|c| c.map(|v| v * a * b)));
         inv.0.iter().flatten().all(|v| v.is_finite()).then_some(inv)
     }
@@ -471,12 +484,20 @@ mod tests {
         // Near 1e15 and far 2e15: brought near 1 as a whole, its smallest
         // entries are near 2^-51.
         let p = Mat4::perspective(std::f32::consts::FRAC_PI_2, 1.0, 1e15, 2e15);
-        let inv = p.inverse_projective().expect("an inverse");
         let at = Vec3::new(2e14, -1e14, -1.5e15);
         let [x, y, z, w] = p.project(at);
-        let [bx, by, bz, bw] = inv.project(Vec3::new(x / w, y / w, z / w));
-        let back = Vec3::new(bx / bw, by / bw, bz / bw);
-        assert!((back - at).length() < 1e-4 * at.length(), "{back:?}");
+        for (name, inv) in [
+            ("inverse", p.inverse()),
+            ("projective", p.inverse_projective()),
+        ] {
+            let inv = inv.unwrap_or_else(|| panic!("{name}: no inverse"));
+            let [bx, by, bz, bw] = inv.project(Vec3::new(x / w, y / w, z / w));
+            let back = Vec3::new(bx / bw, by / bw, bz / bw);
+            assert!(
+                (back - at).length() < 1e-4 * at.length(),
+                "{name}: {back:?}"
+            );
+        }
     }
 
     #[test]
