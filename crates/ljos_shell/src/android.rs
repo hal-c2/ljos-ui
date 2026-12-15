@@ -1168,9 +1168,31 @@ fn surface_of(
         raw_display_handle: Some(raw_window_handle::DisplayHandle::android().as_raw()),
         raw_window_handle: window.window_handle().map_err(|e| e.to_string())?.as_raw(),
     };
-    // SAFETY: the window outlives the surface: the relay keeps it until
-    // the application has let go of the surface (`SurfaceDestroyed`).
-    unsafe { instance.create_surface_unsafe(target) }.map_err(|e| e.to_string())
+    // wgpu-hal 30 panics when Vulkan turns the window down
+    // (`ERROR_NATIVE_WINDOW_IN_USE_KHR`): a window whose activity has
+    // gone, whose `SurfaceDestroyed` is still on its way, is one (#1422).
+    // That is a surface not made, not the end of the application, whose
+    // thread a panic ends. wgpu holds no lock across the call, so the
+    // instance is whole after it.
+    let made = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        // SAFETY: the window outlives the surface: the relay keeps it
+        // until the application has let go of the surface
+        // (`SurfaceDestroyed`).
+        unsafe { instance.create_surface_unsafe(target) }
+    }));
+    match made {
+        Ok(made) => made.map_err(|e| e.to_string()),
+        Err(cause) => Err(panic_text(cause.as_ref())),
+    }
+}
+
+/// What a caught panic said.
+fn panic_text(cause: &(dyn std::any::Any + Send)) -> String {
+    cause
+        .downcast_ref::<String>()
+        .cloned()
+        .or_else(|| cause.downcast_ref::<&str>().map(|s| (*s).to_owned()))
+        .unwrap_or_else(|| String::from("the surface could not be made"))
 }
 
 /// Tells the application what the system said of its activity
