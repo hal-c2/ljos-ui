@@ -609,6 +609,11 @@ impl SkyboxMode {
 /// lights it as a light probe does and is drawn behind it.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Sky {
+    /// Which sky material this is, kept by it while it lives: what the
+    /// sky's cube is kept by. Programs are shared by what their snippets
+    /// make, so two materials with one shader and other values or sizes
+    /// have one program and each a cube of its own.
+    pub id: SkyId,
     /// Of [`ProgramKind::Sky`].
     pub program: Arc<Program>,
     /// The program's uniforms' values, in its order.
@@ -626,6 +631,49 @@ pub struct Sky {
     pub blur: f32,
 }
 
+/// One sky material, the same for as long as it lives: its owner keeps
+/// one and hands a clone to each [`Sky`] made of it.
+#[derive(Clone, Debug)]
+pub struct SkyId {
+    id: u64,
+    alive: Arc<()>,
+}
+
+impl SkyId {
+    pub fn new() -> Self {
+        static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+        SkyId {
+            id: NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed),
+            alive: Arc::new(()),
+        }
+    }
+
+    /// Two are the same only when they are one.
+    pub fn id(&self) -> u64 {
+        self.id
+    }
+
+    /// Whether its owner still holds it, once this is all that is left.
+    pub fn watch(&self) -> std::sync::Weak<()> {
+        Arc::downgrade(&self.alive)
+    }
+}
+
+/// Two are the same sky when they are the same material's.
+impl PartialEq for SkyId {
+    fn eq(&self, other: &SkyId) -> bool {
+        self.id == other.id
+    }
+}
+
+impl Eq for SkyId {}
+
+impl Default for SkyId {
+    fn default() -> Self {
+        SkyId::new()
+    }
+}
+
 impl Sky {
     /// A sky drawn by `program`, its uniforms at zero, with the
     /// documentation's defaults.
@@ -637,6 +685,7 @@ impl Sky {
             .collect();
         let textures = vec![None; program.textures().len()];
         Sky {
+            id: SkyId::new(),
             program,
             values,
             textures,

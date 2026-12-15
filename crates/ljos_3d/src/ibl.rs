@@ -21,10 +21,10 @@ use std::sync::{Arc, Weak};
 
 use bytemuck::{Pod, Zeroable};
 
-use crate::custom::{Program, Sky, UniformValue};
+use crate::custom::{Sky, UniformValue};
 use crate::programs::{Header, Programs, Reads};
 use crate::scene::LightProbe;
-use crate::texture::{BakedCube, PixelEncoding, Texture, TexturePixels};
+use crate::texture::{BakedCube, PixelEncoding, Sampling, Texture, TexturePixels};
 
 /// The format of the probe's maps: light beyond 1 needs more than a byte.
 /// The levels of a reflection probe's cube, the last the irradiance.
@@ -67,7 +67,8 @@ struct Probe {
 
 /// The maps of a SkyMaterial, made again when what it draws changes.
 struct SkyCube {
-    program: Weak<Program>,
+    /// The sky material's, gone with it.
+    owner: Weak<()>,
     made: SkyMade,
     group: wgpu::BindGroup,
     last_level: f32,
@@ -78,10 +79,27 @@ struct SkyCube {
 /// What a sky's maps were made of.
 #[derive(PartialEq)]
 struct SkyMade {
+    program: u64,
     values: Vec<UniformValue>,
-    /// Each texture's image.
-    textures: Vec<Option<u64>>,
+    /// Each texture's image and how it is sampled.
+    textures: Vec<Option<(u64, Sampling)>>,
     side: u32,
+}
+
+impl SkyMade {
+    /// What `sky`'s maps are made of on a cube `side` across.
+    fn of(sky: &Sky, side: u32) -> SkyMade {
+        SkyMade {
+            program: sky.program.id(),
+            values: sky.values.clone(),
+            textures: sky
+                .textures
+                .iter()
+                .map(|t| t.as_ref().map(|t| (t.image.id(), t.sampling)))
+                .collect(),
+            side,
+        }
+    }
 }
 
 /// The way each texel of a cube's face looks along, as `ibl.wgsl`'s
@@ -826,7 +844,7 @@ impl Ibl {
     /// Lets go of the maps of probes no scene holds any more.
     pub(crate) fn sweep(&mut self) {
         self.probes.retain(|_, p| p.image.strong_count() > 0);
-        self.skies.retain(|_, p| p.program.strong_count() > 0);
+        self.skies.retain(|_, p| p.owner.strong_count() > 0);
     }
 
     /// Bytes the probes' maps take on the device.
@@ -849,17 +867,9 @@ impl Ibl {
         textures: &[(wgpu::TextureView, wgpu::Sampler)],
     ) -> Bound {
         let program = &sky.program;
-        let key = program.id();
+        let key = sky.id.id();
         let side = sky.side.min(self.max_side);
-        let made = SkyMade {
-            values: sky.values.clone(),
-            textures: sky
-                .textures
-                .iter()
-                .map(|t| t.as_ref().map(|t| t.image.id()))
-                .collect(),
-            side,
-        };
+        let made = SkyMade::of(sky, side);
         if self.skies.get(&key).is_some_and(|c| c.made == made) {
             return Bound::Sky(key);
         }
@@ -920,7 +930,7 @@ impl Ibl {
         self.skies.insert(
             key,
             SkyCube {
-                program: Arc::downgrade(program),
+                owner: sky.id.watch(),
                 made,
                 group,
                 last_level,
@@ -1392,6 +1402,61 @@ impl Ibl {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn skies_sharing_a_program_keep_cubes_of_their_own() {
+        use crate::custom::{Program, ProgramKind, UniformKind};
+        let program = Arc::new(Program::new(
+            ProgramKind::Sky,
+            String::new(),
+            vec![("level".into(), UniformKind::Float)],
+            vec!["picture".into()],
+            false,
+        ));
+        let (mut one, mut two) = (Sky::new(program.clone()), Sky::new(program));
+        one.values = vec![UniformValue::Float(0.25)];
+        two.values = vec![UniformValue::Float(0.75)];
+        // One slot each, so neither's cube is made again for the other's.
+        assert_ne!(one.id.id(), two.id.id());
+        assert_eq!(one.id.clone().id(), one.id.id());
+        assert!(SkyMade::of(&one, 64) != SkyMade::of(&two, 64));
+        // The size it is drawn at is what it is made of too.
+        assert!(SkyMade::of(&one, 64) != SkyMade::of(&one, 128));
+        // Dropped with its material, so a sweep lets its cube go.
+        let watch = one.id.watch();
+        assert!(watch.strong_count() > 0);
+        drop(one);
+        assert_eq!(watch.strong_count(), 0);
+    }
+
+    #[test]
+    fn a_sky_s_cube_is_made_again_when_a_sampler_changes() {
+        use crate::custom::{Program, ProgramKind};
+        use crate::texture::Filter;
+        use crate::texture_data::DataPixels;
+        let program = Arc::new(Program::new(
+            ProgramKind::Sky,
+            String::new(),
+            Vec::new(),
+            vec!["picture".into()],
+            false,
+        ));
+        let image = crate::texture::TextureImage::new(DataPixels {
+            id: 7,
+            size: [1, 1],
+            encoding: PixelEncoding::Srgb8Straight,
+            opaque: true,
+            pixels: vec![255; 4],
+        });
+        let mut sky = Sky::new(program);
+        sky.textures = vec![Some(Texture::new(image))];
+        let before = SkyMade::of(&sky, 64);
+        assert!(before == SkyMade::of(&sky, 64));
+        if let Some(t) = &mut sky.textures[0] {
+            t.sampling.mag = Filter::Nearest;
+        }
+        assert!(before != SkyMade::of(&sky, 64));
+    }
 
     #[test]
     fn a_2k_probe_lies_on_a_cube_of_512() {

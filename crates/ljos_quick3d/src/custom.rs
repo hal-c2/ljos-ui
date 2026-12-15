@@ -364,6 +364,10 @@ pub struct SkyMaterial {
     pub skybox_mode: i32,
     #[ljos(skip)]
     program: Cache,
+    /// What its cube is kept by in the renderer, its own however many
+    /// materials share its program.
+    #[ljos(skip)]
+    id: ljos_3d::SkyId,
 }
 
 impl Default for SkyMaterial {
@@ -378,6 +382,7 @@ impl Default for SkyMaterial {
             ibl_render_frames: 0,
             skybox_mode: skybox::CUBEMAP,
             program: Cache::default(),
+            id: ljos_3d::SkyId::new(),
         }
     }
 }
@@ -758,6 +763,9 @@ pub(crate) fn sky(e: &Engine, view: ObjectId, obj: ObjectId) -> Option<ljos_3d::
         |_, f| snippet::sky(f, &u, &t),
     )?;
     let mut sky = ljos_3d::Sky::new(program);
+    if let Ok(id) = e.with(obj, |m: &SkyMaterial| m.id.clone()) {
+        sky.id = id;
+    }
     sky.values = values(e, obj, &inputs);
     sky.textures = inputs
         .iter()
