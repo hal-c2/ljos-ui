@@ -77,18 +77,64 @@ fn a_file_in_ljos_api_beside_a_scene_is_not_lowered() {
     ));
 }
 
-/// Types of Qt's 3D modules that Ljós leaves out on purpose, as
-/// docs/quick3d.md's non-goals say: each works on the textures of render
-/// passes, and Ljós has no `RenderPass` API for them to read or draw into.
-const NOT_REGISTERED: [(&str, &str); 3] = [
+/// The doc that says what of Qt's 3D modules Ljós leaves out, and why.
+const QUICK3D_DOC: &str = include_str!("../../../../docs/quick3d.md");
+
+/// Qt's render-pass API, and what reads or draws into the textures of its
+/// passes: a non-goal of docs/quick3d.md, as Ljós has no `RenderPass` API.
+/// `ContentLayer` names the layers a `RenderablesFilter` picks; `AddDefine`
+/// is a pass's command, not an `Effect`'s.
+const RENDER_PASSES: [(&str, &str); 16] = [
+    ("QtQuick3D", "AddDefine"),
+    ("QtQuick3D", "ColorAttachment"),
+    ("QtQuick3D", "ContentLayer"),
+    ("QtQuick3D", "DepthStencilAttachment"),
+    ("QtQuick3D", "DepthTextureAttachment"),
+    ("QtQuick3D", "PipelineStateOverride"),
+    ("QtQuick3D", "RenderExtension"),
+    ("QtQuick3D", "RenderPass"),
+    ("QtQuick3D", "RenderPassTexture"),
+    ("QtQuick3D", "RenderTargetBlend"),
+    ("QtQuick3D", "RenderablesFilter"),
+    ("QtQuick3D", "SubRenderPass"),
+    ("QtQuick3D", "TextureProviderExtension"),
     ("QtQuick3D.Helpers", "QuadTextureProvider"),
     ("QtQuick3D.Helpers", "RenderOutputProvider"),
     ("QtQuick3D.Helpers", "SimpleQuadRenderer"),
 ];
 
+/// Types Ljós is to have and has not yet, each with the issue that builds
+/// it; docs/quick3d.md lists them with the same numbers.
+const NOT_YET: [(&str, &str, u32); 11] = [
+    ("QtQuick3D", "SkyMaterial", 1385),
+    ("QtQuick3D", "CustomCamera", 1386),
+    ("QtQuick3D", "FrustumCamera", 1386),
+    ("QtQuick3D", "CubeMapTexture", 1387),
+    ("QtQuick3D", "DebugSettings", 1388),
+    ("QtQuick3D", "Loader3D", 1389),
+    ("QtQuick3D", "ResourceLoader", 1390),
+    ("QtQuick3D", "SpecularGlossyMaterial", 1391),
+    ("QtQuick3D", "BakedLightmap", 1392),
+    ("QtQuick3D", "Lightmapper", 1392),
+    ("QtQuick3D", "LightmapperOutputWindow", 1392),
+];
+
+/// Why Ljós has no type of this name, if it is on a list.
+fn left_out(qt: &str, name: &str) -> Option<&'static str> {
+    if RENDER_PASSES.contains(&(qt, name)) {
+        Some("RENDER_PASSES")
+    } else if NOT_YET.iter().any(|(m, n, _)| (*m, *n) == (qt, name)) {
+        Some("NOT_YET")
+    } else {
+        None
+    }
+}
+
 /// Every type of each module of the family, native or written in QML, is
-/// its Ljós module's, but for the gaps docs/quick3d.md names: the runtime
-/// registers one list under both names.
+/// its Ljós module's, but for those on a list of what is left out, which
+/// are not: the runtime registers one list under both names. With a Qt
+/// whose 3D modules are not installed (CI's), the table Qt's names come
+/// from is Ljós's own, and only the second half has anything to find.
 #[test]
 fn every_type_of_qt_s_3d_modules_is_the_scene3d_family_s() {
     for (qt, ljos) in FAMILY {
@@ -97,21 +143,64 @@ fn every_type_of_qt_s_3d_modules_is_the_scene3d_family_s() {
         let written = qt_types::written_types(qt).unwrap_or_default();
         assert!(!native.is_empty(), "{qt}");
         for name in native.into_iter().chain(written) {
-            if NOT_REGISTERED.contains(&(qt, name)) {
+            if let Some(list) = left_out(qt, name) {
                 assert!(
                     module.type_named(name).is_none(),
-                    "`{name}` is in {ljos}: take it off NOT_REGISTERED and docs/quick3d.md's non-goals"
+                    "`{name}` is in {ljos}: take it off {list} and docs/quick3d.md's non-goals"
                 );
                 continue;
             }
             assert!(
                 module.type_named(name).is_some(),
-                "`{name}` of {qt} is not in {ljos}"
+                "`{name}` of {qt} is not in {ljos}: build it, or put it on RENDER_PASSES or \
+                 NOT_YET (with an issue) and in docs/quick3d.md's non-goals"
             );
         }
     }
+    for (qt, name) in RENDER_PASSES {
+        let ljos = FAMILY.iter().find(|(m, _)| *m == qt).map(|f| f.1).unwrap();
+        let module = qt_types::module(ljos).unwrap();
+        assert!(
+            module.type_named(name).is_none(),
+            "`{name}` is in {ljos}: take it off RENDER_PASSES"
+        );
+    }
+    for (qt, name, _) in NOT_YET {
+        let ljos = FAMILY.iter().find(|(m, _)| *m == qt).map(|f| f.1).unwrap();
+        let module = qt_types::module(ljos).unwrap();
+        assert!(
+            module.type_named(name).is_none(),
+            "`{name}` is in {ljos}: take it off NOT_YET"
+        );
+    }
     let written = qt_types::written_types("QtQuick3D.Helpers").unwrap_or_default();
     assert!(written.contains(&"AxisHelper"), "{written:?}");
+}
+
+/// What the lists leave out, docs/quick3d.md's non-goals say: each name, and
+/// for those not built yet the issue that builds them.
+#[test]
+fn what_ljos_leaves_out_of_qt_s_3d_modules_the_doc_names() {
+    let (_, rest) = QUICK3D_DOC
+        .split_once("## Non-goals")
+        .expect("docs/quick3d.md has its non-goals");
+    let non_goals = rest.split("\n## ").next().unwrap_or(rest);
+    for (_, name) in RENDER_PASSES {
+        assert!(
+            non_goals.contains(&format!("`{name}`")),
+            "`{name}` is not in the non-goals"
+        );
+    }
+    for (_, name, issue) in NOT_YET {
+        let line = non_goals
+            .lines()
+            .find(|l| l.contains(&format!("`{name}`")))
+            .unwrap_or_else(|| panic!("`{name}` is not in the non-goals"));
+        assert!(
+            line.contains(&format!("#{issue}")),
+            "`{name}`'s line names no #{issue}: {line}"
+        );
+    }
 }
 
 /// The checker's error for a `.ljos` file that imports one of Qt's 3D

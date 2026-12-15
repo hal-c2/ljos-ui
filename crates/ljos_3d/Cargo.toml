@@ -84,6 +84,10 @@ name = "frame_counts"
 required-features = ["gpu"]
 
 [[test]]
+name = "resident_uploads"
+required-features = ["gpu"]
+
+[[test]]
 name = "kept_passes"
 required-features = ["gpu", "snippets"]
 

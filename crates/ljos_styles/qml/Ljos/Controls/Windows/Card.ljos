@@ -2,6 +2,7 @@
 import Ljos.Ui
 import Ljos.Core
 import QtQuick.Templates as T
+import Ljos.Controls.Windows.impl
 
 T.Frame {
     id: control
@@ -11,14 +12,14 @@ T.Frame {
     implicitHeight: Math.max(implicitBackgroundHeight + topInset + bottomInset,
                              contentHeight + topPadding + bottomPadding)
 
-    padding: WindowsTheme.margin
+    padding: control.WindowsLook.scheme.margin
 
     background: Component {
         Rectangle {
-            radius: WindowsTheme.radius
-            fill: WindowsTheme.field
+            radius: control.WindowsLook.scheme.radius
+            fill: control.WindowsLook.scheme.field
             border.width: 1
-            border.color: WindowsTheme.separator
+            border.color: control.WindowsLook.scheme.separator
         }
     }
 }

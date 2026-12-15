@@ -94,6 +94,7 @@ mod fetch;
 mod helpers;
 mod instancing;
 mod items;
+mod loader3d;
 pub mod mesh_source;
 mod node;
 mod particles;
@@ -101,6 +102,7 @@ mod pick;
 mod quaternion;
 mod random_instancing;
 mod repeater;
+mod resource_loader;
 mod runtime_loader;
 mod scene;
 mod skin;
@@ -122,6 +124,7 @@ pub use custom::{
 pub use helpers::ExtendedSceneEnvironment;
 pub use instancing::{FileInstancing, InstanceList, InstanceListEntry, Instancing};
 pub use ljos::item::ljos_3d::{ComponentType, PrimitiveType, Semantic, math::Vec3};
+pub use loader3d::Loader3D;
 pub use node::{
     Camera, DefaultMaterial, DirectionalLight, Fog, Geometry, Light, Material, Model, MorphTarget,
     Node, Object3D, OrthographicCamera, PerspectiveCamera, PointLight, PrincipledMaterial,
@@ -138,10 +141,11 @@ pub use particles::{
 pub use pick::PickResult;
 pub use random_instancing::{InstanceRange, RandomInstancing};
 pub use repeater::Repeater3D;
+pub use resource_loader::ResourceLoader;
 pub use runtime_loader::RuntimeLoader;
 pub use skin::{Joint, Skeleton, Skin};
 pub use source::EngineSource;
-pub use space::{Place, in_scene, parent_node, place};
+pub use space::{Place, ancestors, in_scene, parent_node, place};
 pub use texture::Texture;
 pub use texture_data::TextureData;
 pub use view::View3D;
@@ -201,6 +205,8 @@ pub fn register(engine: &Engine) {
         helpers::RenderStats,
         PickResult,
         Repeater3D,
+        Loader3D,
+        ResourceLoader,
         RuntimeLoader,
         Instancing,
         InstanceList,
@@ -217,6 +223,7 @@ pub fn register(engine: &Engine) {
     engine.register_module(ljos_names);
     helpers::register(engine);
     particles::register(engine);
+    loader3d::register(engine);
     item::register_paint_item::<View3D>(engine, view::read);
     item::register_pointer_portal::<View3D>(engine, pick::item_under);
 }

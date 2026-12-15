@@ -308,6 +308,22 @@ pub mod keys {
     pub use ljos_quick::{KeyEvent, KeyKind, Modifiers};
 }
 
+/// A type of the application's own that loads one object as `Loader`
+/// does (from a `Component` or a file, now or in the background, a
+/// boundary of what it made): it implements [`loader::Loads`], calls
+/// [`loader::watch`] and [`loader::start`] from its `on_complete` and
+/// [`loader::set_source`] from its `setSource`, and is registered with
+/// [`loader::register_loader`]. Its `Status` enumeration is
+/// [`loader::loader_enums`].
+#[cfg(not(target_arch = "wasm32"))]
+pub mod loader {
+    pub use ljos_quick::enums::{loader_enums, loader_status};
+    pub use ljos_quick::loader::{
+        CarriedCall, LoaderRun, Loads, migrate, note_child, register_loader, set_source, snapshot,
+        start, watch,
+    };
+}
+
 /// Input for a live window and input seen in an item, the user's or not
 /// (ARCHITECTURE.md goal 2): [`input::post_input`] hands a window a
 /// pointer, key or wheel event through the path the window system's takes,

@@ -4,6 +4,7 @@ import Ljos.Core
 import QtQuick.Controls.impl
 import QtQuick.Templates as T
 import QtQuick.Controls.iOS.impl
+import Ljos.Controls.iOS.impl
 
 T.MenuBarItem {
     id: control
@@ -13,16 +14,16 @@ T.MenuBarItem {
     implicitHeight: Math.max(implicitBackgroundHeight + topInset + bottomInset,
                              implicitContentHeight + topPadding + bottomPadding)
 
-    padding: IOSTheme.spacingSmall
-    leftPadding: IOSTheme.spacing
-    rightPadding: IOSTheme.spacing
-    spacing: IOSTheme.spacing
-    font.pixelSize: IOSTheme.fontSize
-    opacity: enabled ? 1 : IOSTheme.disabledOpacity
+    padding: control.IOSLook.scheme.spacingSmall
+    leftPadding: control.IOSLook.scheme.spacing
+    rightPadding: control.IOSLook.scheme.spacing
+    spacing: control.IOSLook.scheme.spacing
+    font.pixelSize: control.IOSLook.scheme.fontSize
+    opacity: enabled ? 1 : control.IOSLook.scheme.disabledOpacity
 
-    icon.width: IOSTheme.iconSize
-    icon.height: IOSTheme.iconSize
-    icon.color: IOSTheme.tint
+    icon.width: control.IOSLook.scheme.iconSize
+    icon.height: control.IOSLook.scheme.iconSize
+    icon.color: control.IOSLook.scheme.tint
 
     contentItem: Component {
         IconLabel {
@@ -33,25 +34,25 @@ T.MenuBarItem {
             icon: control.icon
             text: control.text
             font: control.font
-            color: IOSTheme.tint
+            color: control.IOSLook.scheme.tint
         }
     }
 
     background: Component {
         Item {
-            implicitWidth: IOSTheme.controlHeight
-            implicitHeight: IOSTheme.controlHeight
+            implicitWidth: control.IOSLook.scheme.controlHeight
+            implicitHeight: control.IOSLook.scheme.controlHeight
 
             Rectangle {
                 width: parent.width
                 height: parent.height
-                radius: IOSTheme.radius
+                radius: control.IOSLook.scheme.radius
                 fill: control.highlighted || control.hovered || control.down
-                       ? IOSTheme.tintedFill : "transparent"
+                       ? control.IOSLook.scheme.tintedFill : "transparent"
             }
             FocusRing {
-                cornerRadius: IOSTheme.radius
-                tint: IOSTheme.tint
+                cornerRadius: control.IOSLook.scheme.radius
+                tint: control.IOSLook.scheme.tint
                 shown: control.highlighted && control.menuBar !== null
                        && control.menuBar.activeFocus
                        && (control.menu === null || !control.menu.visible)

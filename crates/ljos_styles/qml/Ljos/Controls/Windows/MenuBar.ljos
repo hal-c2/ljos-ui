@@ -3,6 +3,7 @@ import Ljos.Ui
 import Ljos.Core
 import Ljos.Layout
 import QtQuick.Templates as T
+import Ljos.Controls.Windows.impl
 
 T.MenuBar {
     id: control
@@ -30,15 +31,15 @@ T.MenuBar {
 
     background: Component {
         Rectangle {
-            implicitHeight: WindowsTheme.menuItemHeight
-            fill: WindowsTheme.window
+            implicitHeight: control.WindowsLook.scheme.menuItemHeight
+            fill: control.WindowsLook.scheme.window
 
             Rectangle {
                 objectName: "edge"
                 width: parent.width
                 height: 1
                 y: parent.height - 1
-                fill: WindowsTheme.separator
+                fill: control.WindowsLook.scheme.separator
             }
         }
     }

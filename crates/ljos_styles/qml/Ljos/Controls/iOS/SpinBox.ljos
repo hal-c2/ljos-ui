@@ -8,6 +8,7 @@ pragma Scripts: JavaScript
 import Ljos.Ui
 import Ljos.Core
 import QtQuick.Templates as T
+import Ljos.Controls.iOS.impl
 
 T.SpinBox {
     id: control
@@ -20,23 +21,23 @@ T.SpinBox {
 
     padding: 0
     // The stepper sits at the end of the control, the number before it.
-    leftPadding: control.mirrored ? IOSTheme.stepperWidth + IOSTheme.spacing : 0
-    rightPadding: control.mirrored ? 0 : IOSTheme.stepperWidth + IOSTheme.spacing
+    leftPadding: control.mirrored ? control.IOSLook.scheme.stepperWidth + control.IOSLook.scheme.spacing : 0
+    rightPadding: control.mirrored ? 0 : control.IOSLook.scheme.stepperWidth + control.IOSLook.scheme.spacing
     hoverEnabled: true
-    opacity: enabled ? 1 : IOSTheme.disabledOpacity
+    opacity: enabled ? 1 : control.IOSLook.scheme.disabledOpacity
 
     // Above the stepper, so that a press on the number is the number's.
     contentItem: Component {
         TextInput {
             z: 2
             text: control.displayText
-            font.size: IOSTheme.fontSize
-            color: IOSTheme.label
-            selectionColor: IOSTheme.alpha(IOSTheme.tint, 0.3)
-            selectedTextColor: IOSTheme.label
+            font.size: control.IOSLook.scheme.fontSize
+            color: control.IOSLook.scheme.label
+            selectionColor: control.IOSLook.scheme.alpha(control.IOSLook.scheme.tint, 0.3)
+            selectedTextColor: control.IOSLook.scheme.label
             cursorDelegate: Rectangle {
                 width: 2
-                fill: IOSTheme.tint
+                fill: control.IOSLook.scheme.tint
                 visible: parent.cursorVisible
             }
             horizontalAlignment: control.mirrored ? Align.Right : Align.Left
@@ -55,13 +56,13 @@ T.SpinBox {
             id: upHalf
             x: control.mirrored ? 0 : control.width - width
             y: (control.height - height) / 2
-            implicitWidth: IOSTheme.stepperWidth / 2
-            implicitHeight: IOSTheme.stepperHeight
-            radius: IOSTheme.radius
-            fill: control.up.pressed ? IOSTheme.systemGray4 : IOSTheme.tertiarySystemFill
-            opacity: enabled ? 1 : IOSTheme.disabledOpacity
+            implicitWidth: control.IOSLook.scheme.stepperWidth / 2
+            implicitHeight: control.IOSLook.scheme.stepperHeight
+            radius: control.IOSLook.scheme.radius
+            fill: control.up.pressed ? control.IOSLook.scheme.systemGray4 : control.IOSLook.scheme.tertiarySystemFill
+            opacity: enabled ? 1 : control.IOSLook.scheme.disabledOpacity
             Behavior on fill {
-                ColorAnimation { duration: IOSTheme.quick; easing.type: Easing.OutCubic }
+                ColorAnimation { duration: control.IOSLook.scheme.quick; easing.type: Easing.OutCubic }
             }
 
             // Square the inner corners, so the two halves are one pill.
@@ -81,14 +82,14 @@ T.SpinBox {
                     width: 14
                     height: 2
                     radius: 1
-                    fill: IOSTheme.label
+                    fill: control.IOSLook.scheme.label
                 }
                 Rectangle {
                     anchors.centerIn: parent
                     width: 2
                     height: 14
                     radius: 1
-                    fill: IOSTheme.label
+                    fill: control.IOSLook.scheme.label
                 }
             }
         }
@@ -97,15 +98,15 @@ T.SpinBox {
     down.indicator: Component {
         Rectangle {
             id: downHalf
-            x: control.mirrored ? width : control.width - IOSTheme.stepperWidth
+            x: control.mirrored ? width : control.width - control.IOSLook.scheme.stepperWidth
             y: (control.height - height) / 2
-            implicitWidth: IOSTheme.stepperWidth / 2
-            implicitHeight: IOSTheme.stepperHeight
-            radius: IOSTheme.radius
-            fill: control.down.pressed ? IOSTheme.systemGray4 : IOSTheme.tertiarySystemFill
-            opacity: enabled ? 1 : IOSTheme.disabledOpacity
+            implicitWidth: control.IOSLook.scheme.stepperWidth / 2
+            implicitHeight: control.IOSLook.scheme.stepperHeight
+            radius: control.IOSLook.scheme.radius
+            fill: control.down.pressed ? control.IOSLook.scheme.systemGray4 : control.IOSLook.scheme.tertiarySystemFill
+            opacity: enabled ? 1 : control.IOSLook.scheme.disabledOpacity
             Behavior on fill {
-                ColorAnimation { duration: IOSTheme.quick; easing.type: Easing.OutCubic }
+                ColorAnimation { duration: control.IOSLook.scheme.quick; easing.type: Easing.OutCubic }
             }
 
             Rectangle {
@@ -120,7 +121,7 @@ T.SpinBox {
                 y: 6
                 width: 1
                 height: parent.height - 12
-                fill: IOSTheme.separator
+                fill: control.IOSLook.scheme.separator
             }
             Rectangle {
                 objectName: "decrease"
@@ -128,7 +129,7 @@ T.SpinBox {
                 width: 14
                 height: 2
                 radius: 1
-                fill: IOSTheme.label
+                fill: control.IOSLook.scheme.label
             }
         }
     }
@@ -136,7 +137,7 @@ T.SpinBox {
     background: Component {
         Item {
             implicitWidth: 120
-            implicitHeight: IOSTheme.stepperHeight
+            implicitHeight: control.IOSLook.scheme.stepperHeight
         }
     }
 }

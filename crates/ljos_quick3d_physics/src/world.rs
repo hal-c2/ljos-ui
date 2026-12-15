@@ -7,18 +7,19 @@
 //! can move the frame animation stops, and the application asks for no more
 //! frames until something changes: a body, a command, gravity.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 
 use ljos::item::FrameAnimation;
 use ljos::item::ljos_3d::math::{Mat4, Quat as MQuat, Vec3 as MVec3};
 use ljos::ljos_engine::WriteKind;
 use ljos::prelude::*;
-use ljos_physics::{BodyId, Kind, Mass, Moved, Pose, Stepped, Tuning, Vec3, World};
+use ljos_physics::{BodyId, JointId, Kind, Mass, Moved, Pose, Stepped, Tuning, Vec3, World};
 use ljos_quick3d::{Node, parent_node, place};
 
 use crate::bodies::{self, CharacterController, CharacterSpec, DynamicRigidBody, PhysicsNode};
 use crate::bodies::{Registry, Spec, TriggerBody};
+use crate::joints::{self, JointSpec};
 
 /// `PhysicsWorld`.
 #[derive(Debug, LjosObject)]
@@ -118,11 +119,25 @@ impl std::fmt::Debug for Sim {
     }
 }
 
+/// A joint as a world joined it: what it was and the bodies it held.
+struct Joined {
+    id: JointId,
+    spec: Rc<JointSpec>,
+    ends: (Option<BodyId>, Option<BodyId>),
+}
+
 struct Sim {
     world: World,
+    /// The scene its bodies were taken from.
+    scene: ObjectId,
     entries: HashMap<ObjectId, Entry>,
     owners: HashMap<BodyId, ObjectId>,
+    /// The joints both of whose bodies are here, as they were joined.
+    joints: HashMap<ObjectId, Joined>,
     waited: f64,
+    /// [`Registry::moves`] as it was when the world last looked at which of
+    /// its bodies left its scene.
+    moves_seen: Option<u64>,
     /// A step's outcome, told at the next frame.
     stepped: Option<(Stepped, f64)>,
 }
@@ -159,12 +174,13 @@ impl PhysicsWorld {
                 .worlds
                 .borrow_mut()
                 .retain(|w| *w != me);
+            let_go(e, me);
         })?;
         let mut was_running = true;
         e.effect_in(me, move |e| {
             let running = e.get(me, PhysicsWorld::RUNNING).unwrap_or(true);
             let gravity = e.get(me, PhysicsWorld::GRAVITY).unwrap_or_default();
-            let _ = e.get(me, PhysicsWorld::SCENE);
+            let scene = e.get(me, PhysicsWorld::SCENE).ok().flatten();
             let _ = e.get(me, PhysicsWorld::DEFAULT_DENSITY);
             let restarted = running && !was_running;
             was_running = running;
@@ -179,6 +195,11 @@ impl PhysicsWorld {
                         }
                     }
                 });
+                // A world with no scene runs no frame, so lets go here of
+                // what it held: another world may take it.
+                if scene.is_none() {
+                    let_go(e, me);
+                }
                 wake(e, me);
             });
         })?;
@@ -215,10 +236,34 @@ fn wake(e: &Engine, me: ObjectId) {
         )
     });
     let _ = e.with_mut(me, |w: &mut PhysicsWorld| w.woken = true);
-    set_clock(e, me, running && scene.is_some());
+    let on = running && scene.is_some();
+    set_clock(e, me, on);
+    if !on && let Some(scene) = scene {
+        sort_out(e, me, scene);
+    }
 }
 
-fn new_sim(e: &Engine, me: ObjectId) -> Sim {
+/// Which bodies a world holds does not wait for its clock: a paused world
+/// lets go of those that left its scene, or of all on a new scene, without
+/// stepping, so the world they are in now takes them.
+fn sort_out(e: &Engine, me: ObjectId, scene: ObjectId) {
+    // Taken out while its own frame runs: that frame sorts it out.
+    let Some(mut sim) = take_sim(e, me) else {
+        return;
+    };
+    let renewed = sim.scene != scene && !sim.entries.is_empty();
+    if sim.scene != scene {
+        release_all(e, &mut sim);
+        sim.scene = scene;
+    }
+    leave(e, scene, &mut sim);
+    put_sim(e, me, sim);
+    if renewed {
+        wake_all(e);
+    }
+}
+
+fn new_sim(e: &Engine, me: ObjectId, scene: ObjectId) -> Sim {
     let gravity = e.get(me, PhysicsWorld::GRAVITY).unwrap_or_default();
     let tuning = Tuning {
         length: e.get(me, PhysicsWorld::TYPICAL_LENGTH).unwrap_or(100.0) as f32,
@@ -233,9 +278,12 @@ fn new_sim(e: &Engine, me: ObjectId) -> Sim {
     };
     Sim {
         world: World::new(tuning, [gravity.x, gravity.y, gravity.z]),
+        scene,
         entries: HashMap::new(),
         owners: HashMap::new(),
+        joints: HashMap::new(),
         waited: 0.0,
+        moves_seen: None,
         stepped: None,
     }
 }
@@ -283,7 +331,13 @@ fn frame_inner(e: &Engine, me: ObjectId) {
         .get(me, PhysicsWorld::MAXIMUM_TIMESTEP)
         .unwrap_or(33.333)
         .max(minimum);
-    let mut sim = take_sim(e, me).unwrap_or_else(|| Box::new(new_sim(e, me)));
+    let mut sim = take_sim(e, me).unwrap_or_else(|| Box::new(new_sim(e, me, scene)));
+    if sim.scene != scene {
+        // A new scene is taken from scratch: what is in both comes back as
+        // fresh, in this same frame.
+        release_all(e, &mut sim);
+        sim.scene = scene;
+    }
     let frame_ms = clock_ms(e, me);
     let _ = e.with_mut(me, |w: &mut PhysicsWorld| w.woken = false);
     finish(e, me, scene, &mut sim);
@@ -374,16 +428,74 @@ fn finish(e: &Engine, me: ObjectId, scene: ObjectId, sim: &mut Sim) {
     if let Some((stepped, _)) = &stepped {
         tell_triggers(e, sim, stepped);
     }
+    leave(e, scene, sim);
     adopt(e, scene, sim, density);
     if let Some((stepped, _)) = &stepped {
         tell_contacts(e, sim, stepped);
     }
     remove_gone(e, sim);
     apply_changes(e, sim, density);
+    join(e, sim);
     write_back(e, sim);
     tell_hits(e, sim);
     if let Some((_, ms)) = stepped {
         let _ = e.emit_by_name(me, "frameDone", &[Value::Real(ms)]);
+    }
+}
+
+/// Lets go of the bodies no longer in `scene`, whatever took them out (they,
+/// or a node they are in, moved): the world they are in now, if any, takes
+/// them as fresh.
+fn leave(e: &Engine, scene: ObjectId, sim: &mut Sim) {
+    // Only a move takes a body out of a scene the world keeps: the scene
+    // itself changing is `release_all`'s.
+    let moves = e.extension::<Registry>().moves.get();
+    if sim.moves_seen == Some(moves) {
+        return;
+    }
+    sim.moves_seen = Some(moves);
+    let left: Vec<ObjectId> = sim
+        .entries
+        .keys()
+        .copied()
+        .filter(|o| e.is_alive(*o) && !ljos_quick3d::in_scene(e, *o, scene))
+        .collect();
+    if left.is_empty() {
+        return;
+    }
+    for o in left {
+        release(e, sim, o);
+    }
+    wake_all(e);
+}
+
+fn release(e: &Engine, sim: &mut Sim, o: ObjectId) {
+    remove(sim, o);
+    if e.is_alive(o) {
+        bodies::make_fresh(e, o);
+    }
+}
+
+fn release_all(e: &Engine, sim: &mut Sim) {
+    let held: Vec<ObjectId> = sim.entries.keys().copied().collect();
+    for o in held {
+        release(e, sim, o);
+    }
+    // What was under way was of bodies this world no longer has.
+    sim.stepped = None;
+}
+
+/// A world that stops having a scene, or stops being, lets go of all it
+/// held, and the other worlds look for it.
+fn let_go(e: &Engine, me: ObjectId) {
+    let Some(mut sim) = take_sim(e, me) else {
+        return;
+    };
+    let held = !sim.entries.is_empty();
+    release_all(e, &mut sim);
+    put_sim(e, me, sim);
+    if held {
+        wake_all(e);
     }
 }
 
@@ -394,10 +506,57 @@ fn adopt(e: &Engine, scene: ObjectId, sim: &mut Sim, density: f64) {
         };
         if !spec.enabled {
             // Taken when it is enabled: its spec changing wakes the world.
-            e.extension::<Registry>().fresh.borrow_mut().push(o);
+            bodies::make_fresh(e, o);
             continue;
         }
         add(e, sim, o, spec, density);
+    }
+}
+
+/// Joins what the joints hold that is here, as they are now. A joint is
+/// made again when it or a body of it changed: a body taken out and put back
+/// lost its joints with it.
+fn join(e: &Engine, sim: &mut Sim) {
+    let mut seen = HashSet::new();
+    for (j, spec) in joints::all(e) {
+        // A body that is set but is not in this world: the joint is not
+        // this world's, or not yet.
+        let end = |o: Option<ObjectId>| match o {
+            None => Some(None),
+            Some(o) => sim.entries.get(&o).map(|entry| Some(entry.body)),
+        };
+        let (Some(a), Some(b)) = (end(spec.a), end(spec.b)) else {
+            continue;
+        };
+        if a.is_none() && b.is_none() {
+            continue;
+        }
+        seen.insert(j);
+        let ends = (a, b);
+        if let Some(was) = sim.joints.get(&j) {
+            if Rc::ptr_eq(&was.spec, &spec) && was.ends == ends {
+                continue;
+            }
+            sim.world.remove_joint(was.id);
+            sim.joints.remove(&j);
+        }
+        let made = sim
+            .world
+            .add_joint(a, b, spec.frame_a, spec.frame_b, spec.joint);
+        if let Some(id) = made {
+            sim.joints.insert(j, Joined { id, spec, ends });
+        }
+    }
+    let gone: Vec<ObjectId> = sim
+        .joints
+        .keys()
+        .copied()
+        .filter(|j| !seen.contains(j))
+        .collect();
+    for j in gone {
+        if let Some(was) = sim.joints.remove(&j) {
+            sim.world.remove_joint(was.id);
+        }
     }
 }
 
@@ -478,8 +637,7 @@ fn apply_changes(e: &Engine, sim: &mut Sim, density: f64) {
         if !Rc::ptr_eq(&now, &entry.spec) || (now.mass.is_none() && entry.density != density) {
             let was = entry.spec.clone();
             if !now.enabled {
-                remove(sim, o);
-                e.extension::<Registry>().fresh.borrow_mut().push(o);
+                release(e, sim, o);
                 continue;
             }
             update(e, sim, body, &was, &now, density);

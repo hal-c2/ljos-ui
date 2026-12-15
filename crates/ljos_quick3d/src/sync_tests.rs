@@ -767,3 +767,44 @@ Item {
     write(&e, named(&e, root, "skin_"), "inverseBindPoses", poses);
     assert_eq!(pose_reads(&|| synced(&e, view)), (1, 1));
 }
+
+fn resident_meshes(s: &Scene) -> usize {
+    s.resident().map(|r| r.meshes.len()).sum()
+}
+
+#[test]
+fn a_mesh_file_a_resource_loader_lists_arrives_resident() {
+    let (e, mut w, root) = show(&format!(
+        r##"View3D {{ id: v; width: 40; height: 40
+               property bool listed: true
+               OrthographicCamera {{ z: 300 }}
+               ResourceLoader {{ meshSources: v.listed ? ["{}"] : [] }} }}"##,
+        model_path("two-squares.mesh")
+    ));
+    w.advance(100).expect("advanced");
+    // Its two parts, held though no model draws them.
+    assert_eq!(resident_meshes(&kept(&e, root)), 2);
+    assert_eq!(synced(&e, root), 0);
+
+    write(&e, root, "listed", false);
+    w.advance(100).expect("advanced");
+    assert_eq!(resident_meshes(&kept(&e, root)), 0);
+}
+
+#[test]
+fn a_geometry_a_resource_loader_lists_is_resident() {
+    let (e, mut w, root) = show(
+        r##"import QtQuick3D.Helpers
+            View3D { id: v; width: 40; height: 40
+               property bool listed: true
+               OrthographicCamera { z: 300 }
+               ResourceLoader { geometries: v.listed ? [ball] : [] }
+               SphereGeometry { id: ball; radius: 10 } }"##,
+    );
+    w.advance(100).expect("advanced");
+    assert_eq!(resident_meshes(&kept(&e, root)), 1);
+
+    write(&e, root, "listed", false);
+    w.advance(100).expect("advanced");
+    assert_eq!(resident_meshes(&kept(&e, root)), 0);
+}

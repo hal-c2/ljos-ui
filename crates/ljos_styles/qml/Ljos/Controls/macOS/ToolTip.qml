@@ -22,9 +22,9 @@ T.ToolTip {
                              contentHeight + topPadding + bottomPadding)
 
     margins: 6
-    padding: MacOSTheme.spacingSmall
+    padding: control.MacOSLook.scheme.spacingSmall
     horizontalPadding: 6
-    font.pixelSize: MacOSTheme.fontSizeSmall
+    font.pixelSize: control.MacOSLook.scheme.fontSizeSmall
 
     enter: PopupEnter {}
     exit: PopupExit {}
@@ -34,31 +34,31 @@ T.ToolTip {
             text: control.text
             font: control.font
             wrapMode: Text.Wrap
-            color: MacOSTheme.toolTipText
+            color: control.MacOSLook.scheme.toolTipText
         }
     }
 
     background: Component {
         Rectangle {
             radius: Aqua.toolTipRadius
-            color: MacOSTheme.glass ? "transparent" : MacOSTheme.toolTipBackground
-            border.width: MacOSTheme.glass ? 0 : 0.5
-            border.color: MacOSTheme.separator
+            color: control.MacOSLook.scheme.glass ? "transparent" : control.MacOSLook.scheme.toolTipBackground
+            border.width: control.MacOSLook.scheme.glass ? 0 : 0.5
+            border.color: control.MacOSLook.scheme.separator
 
             // Liquid Glass (macOS 26; docs/research/liquid-glass.md §5).
             // DECISION: a tooltip is the medium tier, a popover's: it
             // floats over content as one does.
             Glass {
                 anchors.fill: parent
-                visible: MacOSTheme.glass
+                visible: control.MacOSLook.scheme.glass
                 size: LiquidGlass.medium
                 // Apple's macOS glass keeps the window's appearance.
                 adaptsToContent: false
-                schemeDark: MacOSTheme.dark
-                highContrast: MacOSTheme.glassContrast
-                borders: MacOSTheme.glassBorders
+                schemeDark: control.MacOSLook.scheme.dark
+                highContrast: control.MacOSLook.scheme.glassContrast
+                borders: control.MacOSLook.scheme.glassBorders
                 reducedMotion: Aqua.reducedMotion
-                glassLook: MacOSTheme.glassLook
+                glassLook: control.MacOSLook.scheme.glassLook
                 radius: parent.radius
             }
         }

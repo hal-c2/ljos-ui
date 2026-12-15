@@ -15,7 +15,7 @@ T.Switch {
                              implicitIndicatorHeight + topPadding + bottomPadding)
 
     padding: 1
-    spacing: WindowsTheme.spacing
+    spacing: control.WindowsLook.scheme.spacing
     hoverEnabled: true
 
     indicator: Component {
@@ -27,10 +27,10 @@ T.Switch {
                : control.leftPadding + (control.availableWidth - width) / 2
             y: control.topPadding + (control.availableHeight - height) / 2
             radius: height / 2
-            fill: !control.enabled ? WindowsTheme.disabledFace
-                   : control.checked ? WindowsTheme.highlight : WindowsTheme.field
+            fill: !control.enabled ? control.WindowsLook.scheme.disabledFace
+                   : control.checked ? control.WindowsLook.scheme.highlight : control.WindowsLook.scheme.field
             border.width: control.checked && control.enabled ? 0 : 1
-            border.color: control.enabled ? WindowsTheme.windowText : WindowsTheme.disabledBorder
+            border.color: control.enabled ? control.WindowsLook.scheme.windowText : control.WindowsLook.scheme.disabledBorder
             // Fades, so that with reduced motion, where the knob is at its
             // end at once, the change still shows as it happens.
             Behavior on fill {
@@ -44,12 +44,12 @@ T.Switch {
                 width: 10
                 height: width
                 radius: width / 2
-                fill: !control.enabled ? WindowsTheme.grayText
-                       : control.checked ? WindowsTheme.highlightedText : WindowsTheme.windowText
+                fill: !control.enabled ? control.WindowsLook.scheme.grayText
+                       : control.checked ? control.WindowsLook.scheme.highlightedText : control.WindowsLook.scheme.windowText
 
                 Behavior on x {
                     NumberAnimation {
-                        duration: WindowsTheme.reducedMotion ? 0 : Motion.moveSmall
+                        duration: control.WindowsLook.scheme.reducedMotion ? 0 : Motion.moveSmall
                         easing.type: Easing.OutCubic
                     }
                 }
@@ -76,7 +76,7 @@ T.Switch {
                 height: parent.height
                 text: control.text
                 font: control.font
-                color: control.enabled ? WindowsTheme.windowText : WindowsTheme.grayText
+                color: control.enabled ? control.WindowsLook.scheme.windowText : control.WindowsLook.scheme.grayText
                 elide: Text.ElideRight
                 verticalAlignment: Text.AlignVCenter
                 // A label inherits no mirroring from its control unless an

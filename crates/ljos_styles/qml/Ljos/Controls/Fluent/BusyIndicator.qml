@@ -11,6 +11,7 @@ import QtQuick
 import QtQuick.Shapes
 import QtQuick.Templates as T
 import Ljos.Controls.Fluent
+import Ljos.Controls.Fluent.impl
 
 T.BusyIndicator {
     id: control
@@ -34,7 +35,7 @@ T.BusyIndicator {
 
             // A fade keeps its time with reduced motion; nothing moves.
             Behavior on opacity {
-                NumberAnimation { duration: FluentTheme.fastDuration }
+                NumberAnimation { duration: control.FluentLook.scheme.fastDuration }
             }
 
             Item {
@@ -51,7 +52,7 @@ T.BusyIndicator {
                     // The edge stays smooth as it turns.
                     preferredRendererType: Shape.CurveRenderer
                     ShapePath {
-                        strokeColor: control.enabled ? FluentTheme.accentDefault : FluentTheme.accentDisabled
+                        strokeColor: control.enabled ? control.FluentLook.scheme.accentDefault : control.FluentLook.scheme.accentDisabled
                         strokeWidth: 4
                         fillColor: "transparent"
                         capStyle: ShapePath.RoundCap
@@ -67,7 +68,7 @@ T.BusyIndicator {
                 }
 
                 RotationAnimation on rotation {
-                    running: ring.visible && control.visible && !FluentTheme.reducedMotion
+                    running: ring.visible && control.visible && !control.FluentLook.scheme.reducedMotion
                     from: 0
                     to: 360
                     duration: 1600
@@ -76,7 +77,7 @@ T.BusyIndicator {
                     onRunningChanged: if (!running) glyph.rotation = 0
                 }
                 SequentialAnimation on opacity {
-                    running: ring.visible && control.visible && FluentTheme.reducedMotion
+                    running: ring.visible && control.visible && control.FluentLook.scheme.reducedMotion
                     loops: Animation.Infinite
                     onRunningChanged: if (!running) glyph.opacity = 1
                     NumberAnimation { to: 0.4; duration: 800; easing.type: Easing.InOutSine }

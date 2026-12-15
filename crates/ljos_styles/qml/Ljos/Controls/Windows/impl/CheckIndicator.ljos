@@ -10,6 +10,7 @@ pragma Scripts: JavaScript
 import Ljos.Ui
 import QtQuick.Templates as T
 import Ljos.Controls.Windows
+import Ljos.Controls.Windows.impl
 
 Rectangle {
     id: box
@@ -18,17 +19,17 @@ Rectangle {
     property int checkState: control && control.checked ? CheckState.Checked : CheckState.Unchecked
     readonly property bool hovered: control ? control.enabled && control.hovered : false
     readonly property bool pressed: control ? control.down === true : false
-    readonly property color ink: control && !control.enabled ? WindowsTheme.grayText
-                                 : hovered || pressed ? WindowsTheme.highlight
-                                 : WindowsTheme.fieldText
+    readonly property color ink: control && !control.enabled ? box.WindowsLook.scheme.grayText
+                                 : hovered || pressed ? box.WindowsLook.scheme.highlight
+                                 : box.WindowsLook.scheme.fieldText
 
-    implicitWidth: WindowsTheme.indicatorSize
-    implicitHeight: WindowsTheme.indicatorSize
-    fill: control && !control.enabled ? WindowsTheme.disabledFace
-           : pressed ? WindowsTheme.buttonPressed : WindowsTheme.field
+    implicitWidth: box.WindowsLook.scheme.indicatorSize
+    implicitHeight: box.WindowsLook.scheme.indicatorSize
+    fill: control && !control.enabled ? box.WindowsLook.scheme.disabledFace
+           : pressed ? box.WindowsLook.scheme.buttonPressed : box.WindowsLook.scheme.field
     border.width: 1
-    border.color: control && !control.enabled ? WindowsTheme.disabledBorder
-                  : hovered || pressed ? WindowsTheme.highlight : WindowsTheme.borderStrong
+    border.color: control && !control.enabled ? box.WindowsLook.scheme.disabledBorder
+                  : hovered || pressed ? box.WindowsLook.scheme.highlight : box.WindowsLook.scheme.borderStrong
 
     Shape {
         anchors.fill: parent

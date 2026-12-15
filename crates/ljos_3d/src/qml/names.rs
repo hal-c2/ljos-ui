@@ -32,6 +32,7 @@ pub enum Type3d {
     InfiniteGrid,
     Fog,
     MorphTarget,
+    ResourceLoader,
 }
 
 impl Type3d {
@@ -66,6 +67,7 @@ impl Type3d {
             Type3d::InfiniteGrid => "InfiniteGrid",
             Type3d::Fog => "Fog",
             Type3d::MorphTarget => "MorphTarget",
+            Type3d::ResourceLoader => "ResourceLoader",
         }
     }
 
@@ -85,7 +87,8 @@ impl Type3d {
             | T::Skin
             | T::InfiniteGrid
             | T::Fog
-            | T::MorphTarget => Some(T::Object3D),
+            | T::MorphTarget
+            | T::ResourceLoader => Some(T::Object3D),
             T::Model
             | T::Camera
             | T::Light
@@ -205,6 +208,10 @@ props! {
     DepthBias = "depthBias",
     DepthDrawMode = "depthDrawMode",
     MorphTargets = "morphTargets",
+    // ResourceLoader
+    Textures = "textures",
+    Geometries = "geometries",
+    MeshSources = "meshSources",
     // MorphTarget
     Weight = "weight",
     Attributes = "attributes",

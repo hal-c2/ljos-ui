@@ -10,6 +10,7 @@ import QtQuick
 import QtQuick.Controls.FluentWinUI3.impl
 import QtQuick.Templates as T
 import Ljos.Controls.Fluent
+import Ljos.Controls.Fluent.impl
 
 T.CheckBox {
     id: host
@@ -22,9 +23,9 @@ T.CheckBox {
 
     // A row as tall as a control, the box centred in it.
     padding: 6
-    spacing: FluentTheme.spacing
+    spacing: host.FluentLook.scheme.spacing
     hoverEnabled: true
-    font: FluentTheme.bodyFont
+    font: host.FluentLook.scheme.bodyFont
 
     indicator: Component {
         CheckIndicator {
@@ -33,13 +34,13 @@ T.CheckBox {
                : host.leftPadding + (host.availableWidth - width) / 2
             y: host.topPadding + (host.availableHeight - height) / 2
             control: host
-            theme: FluentTheme.tokens
+            theme: host.FluentLook.scheme.tokens
             checkState: host.checkState
 
             FocusFrame {
                 objectName: "focusRing"
                 control: host
-                theme: FluentTheme.tokens
+                theme: host.FluentLook.scheme.tokens
             }
         }
     }
@@ -63,7 +64,7 @@ T.CheckBox {
                 height: parent.height
                 text: host.text
                 font: host.font
-                color: host.enabled ? FluentTheme.textPrimary : FluentTheme.textDisabled
+                color: host.enabled ? host.FluentLook.scheme.textPrimary : host.FluentLook.scheme.textDisabled
                 elide: Text.ElideRight
                 verticalAlignment: Text.AlignVCenter
                 // A label inherits no mirroring from its control unless an

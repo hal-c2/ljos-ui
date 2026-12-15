@@ -2,6 +2,7 @@
 import Ljos.Ui
 import Ljos.Core
 import QtQuick.Templates as T
+import Ljos.Controls.Windows.impl
 
 T.Page {
     id: control
@@ -18,7 +19,7 @@ T.Page {
 
     background: Component {
         Rectangle {
-            fill: WindowsTheme.window
+            fill: control.WindowsLook.scheme.window
         }
     }
 }

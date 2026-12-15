@@ -54,9 +54,9 @@ T.Menu {
                              contentHeight + topPadding + bottomPadding)
 
     margins: 0
-    padding: FluentTheme.spacingSmall
+    padding: control.FluentLook.scheme.spacingSmall
     overlap: 1
-    font: FluentTheme.bodyFont
+    font: control.FluentLook.scheme.bodyFont
 
     delegate: MenuItem {}
 
@@ -80,8 +80,8 @@ T.Menu {
         PopupBackground {
             acrylic: true
             implicitWidth: 220
-            implicitHeight: FluentTheme.controlHeight
-            theme: FluentTheme.tokens
+            implicitHeight: control.FluentLook.scheme.controlHeight
+            theme: control.FluentLook.scheme.tokens
             depth: 16
         }
     }

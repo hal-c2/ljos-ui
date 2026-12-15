@@ -1,5 +1,6 @@
 module Ljos.Controls.Fluent
-singleton FluentTheme 1.0 FluentTheme.qml
+singleton FluentTheme 1.0 FluentTheme.ljos
+FluentScheme 1.0 FluentScheme.qml
 ApplicationWindow 1.0 ApplicationWindow.qml
 BusyIndicator 1.0 BusyIndicator.qml
 Button 1.0 Button.qml

@@ -78,7 +78,8 @@ pub use instancing::{Instance, InstanceTable, Instancing, Skin};
 pub use scene::{
     AlphaMode, Background, Camera, Cascades, Color, CullMode, DefaultMaps, DefaultMaterial,
     Environment, Fade, Light, LightProbe, Lighting, Material, MeshSource, Model, Node, NodeId,
-    NodeKind, Primitive, PrincipledMaps, PrincipledMaterial, Scene, Shadow, Tonemap, Transform,
+    NodeKind, Primitive, PrincipledMaps, PrincipledMaterial, Resident, Scene, Shadow, Tonemap,
+    Transform,
 };
 pub use slot::SceneSlot;
 pub use texture::{

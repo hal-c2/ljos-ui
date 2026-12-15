@@ -28,7 +28,16 @@ Sources: [Qt Quick 3D](https://doc.qt.io/qt-6/qtquick3d-index.html), [View3D](ht
 - **2D items in 3D beyond clicks.** Items in 3D take presses and what follows them, not hover or the wheel; their pictures are CPU pixels, not a texture shared on the GPU.
 - **What custom shaders cannot have yet.** `AO_TEXTURE` and `NORMAL_ROUGHNESS_TEXTURE` in a material: those are drawn after the scene pass, for the post passes, and a material would need them before. `DEPTH_TEXTURE` is there: a scene with a material that names it draws the depth of what writes depth first, not moved by a custom vertex shader, as the post passes' depth is not. `MORPH_*` built-ins, as morph targets are applied when a file is built. A snippet on the network is not read.
 - **XR.**
-- **`QuadTextureProvider`, `RenderOutputProvider` and `SimpleQuadRenderer` from `QtQuick3D.Helpers`.** They are not registered: each works on the textures of render passes, and Ljós has no `RenderPass` API for them to read or draw into. The rest of the module is built (M10, M11, M12).
+- **Qt's render-pass API.** Ljós has no `RenderPass` API, so none of what makes a pass or works on its textures is registered: `RenderPass`, `SubRenderPass`, `ColorAttachment`, `DepthStencilAttachment`, `DepthTextureAttachment`, `RenderPassTexture`, `RenderTargetBlend`, `PipelineStateOverride`, `RenderablesFilter` and the `ContentLayer` flags it filters by, a pass's `AddDefine` command, `RenderExtension` and `TextureProviderExtension` from `QtQuick3D`, and `QuadTextureProvider`, `RenderOutputProvider` and `SimpleQuadRenderer` from `QtQuick3D.Helpers`. The rest of the Helpers module is built (M10, M11, M12). `crates/qml_compat/src/tests/scene3d.rs` holds the list (`RENDER_PASSES`).
+- **Types not built yet**, each with the issue that builds it, the list `NOT_YET` beside `RENDER_PASSES`:
+  - `SkyMaterial` (Qt 6.12), a sky drawn by a fragment shader: #1385.
+  - `CustomCamera` and `FrustumCamera`: #1386.
+  - `CubeMapTexture`: #1387.
+  - `DebugSettings`: #1388.
+  - `Loader3D`: #1389.
+  - `ResourceLoader`: #1390.
+  - `SpecularGlossyMaterial`: #1391.
+  - Baked lightmaps, `BakedLightmap`, `Lightmapper` and `LightmapperOutputWindow`: #1392.
 - **`TextureData` with depth or a block-compressed format.** Both are reported in the log and not drawn.
 - **Animations in a glTF file**, so a skin's joints and a mesh's morph weights stay as the file leaves them. Joints move when QML moves them.
 - **`FileInstancing`'s binary tables** (`.bin`, written by Qt's `instancer` tool): only the XML form is read. A `.bin` source warns and draws nothing.
@@ -324,13 +333,17 @@ The riskiest seam was rendering 3D with egui's own wgpu device and queue and com
 
 ## Physics
 
-`QtQuick3D.Physics` is built natively: `PhysicsWorld`, `PhysicsMaterial`, `StaticRigidBody`, `DynamicRigidBody`, `TriggerBody`, `CharacterController` and the shapes `BoxShape`, `SphereShape`, `CapsuleShape`, `PlaneShape`, `ConvexMeshShape`, `TriangleMeshShape`, `HeightFieldShape`.
+`QtQuick3D.Physics` is built natively: `PhysicsWorld`, `PhysicsMaterial`, `StaticRigidBody`, `DynamicRigidBody`, `TriggerBody`, `CharacterController` and the shapes `BoxShape`, `SphereShape`, `CapsuleShape`, `PlaneShape`, `ConvexMeshShape`, `TriangleMeshShape`, `HeightFieldShape`, and Qt 6.12's joints `FixedJoint`, `RevoluteJoint`, `PrismaticJoint`, `SphericalJoint` and `DistanceJoint` over `PhysicsJoint`.
+
+**Joints.** A joint is no node: it belongs to the world that holds its bodies, and is made in that world once both are in it (an unset `bodyA` or `bodyB` is the world itself, held by a fixed body with no shapes). It is made again when a property of it changes, or a body of it is taken out of the world and put back, and taken away when it is destroyed or a body leaves (`features/quick3d/physics-joints.feature`).
 
 **Engine (decision).** [rapier3d](https://rapier.rs) 0.36.1, Apache-2.0, with `f32`, pinned in `[workspace.dependencies]`. It is pure Rust, so it builds for every target without a C++ toolchain, wasm included.
 
 **Two crates.** `ljos_physics` holds the simulation and knows nothing of QML or the engine. `ljos_quick3d_physics` holds the QML types over it; an app registers them by calling `ljos_quick3d_physics::register`, and `ljos`, `ljos_quick3d` and `ljos_shell` do not depend on it, so an app without physics links no rapier.
 
 **Web embedding contract.** `ljos_physics` builds for `wasm32-unknown-unknown` (`cargo check --target wasm32-unknown-unknown -p ljos_physics`). It takes plain numbers and returns plain numbers: bodies and shapes are described and commanded through its API, `step` is called with a time, and what moved and what touched is read back afterwards. It owns no clock, thread, file or GPU handle. A web embedding therefore drives it from its own frame callback, writes the poses into its own scene, and loads mesh bytes itself.
+
+**Which bodies a world has.** A world has the bodies in its `scene`, and only while they are there. A body that leaves it, moved itself or with a node it is in, is let go at the world's next frame (a paused world, which has none, lets go of it when it moves), and the world whose scene it is in now takes it as new, at the place it has then; one that comes back is taken again the same way. A world whose `scene` changes lets go of everything and takes the new scene from scratch, paused or not, and one whose `scene` is cleared, or that is destroyed, lets go of all it had. A body watches the nodes it is in and wakes the worlds when they change, so a resting world sees the move (`features/quick3d/physics-world.feature`).
 
 **Writing back.** A world steps on a hidden `FrameAnimation`, and each body that moved has `position` and `rotation` written as ordinary properties, so bindings on them and the scene's tracking work as for any other write. The clock stops when every body is asleep and nothing was asked of the world, and an application's write or command wakes it, so a resting world costs no processor time (`features/quick3d/physics-idle.feature`).
 
@@ -342,6 +355,8 @@ The riskiest seam was rendering 3D with egui's own wgpu device and queue and com
 - A contact's start may be reported slightly before the shapes touch, as rapier predicts contacts.
 - `forceDebugDraw`, `numThreads` and `viewport` are kept without effect. The tuning values are read when the world is made.
 - `frameDone` is signalled only while steps run.
+- A `SphericalJoint`'s cone limits each axis on its own, `coneLimitY` about y and `coneLimitZ` about z, where PhysX bounds the two together by an elliptical cone, so the corners between the axes reach further.
+- Two jointed bodies pass through each other, as under PhysX by default; Qt has no property that turns their contacts on.
 - A body's mass is worked out before the commands of a step are applied. `MassAndInertiaMatrix` takes `inertiaMatrix` as a list of nine numbers; anything else counts as identity.
 
 **Cost.** 100 box dice with continuous collision detection on a plane, stepping 1/60 s, in release, rapier's step only: dropped from a spaced grid, 0.114 ms a step on average and 0.213 ms at most, all asleep at step 143; a pile of 5×5×4, 0.116 ms over the first 20 steps and 0.085 ms over the next 20, asleep at step 48. Writing the poses back to properties is not in those numbers.
@@ -388,6 +403,8 @@ The riskiest seam was rendering 3D with egui's own wgpu device and queue and com
 - **Picking is on the CPU** (`ljos_3d::pick`, no `gpu` needed, so it builds for wasm). It reads the scene the view draws, untracked, and goes through the camera's own projection, so a model is picked where it is drawn. A world bounding sphere rejects most models before the triangles are tested. Hits are on the mesh's triangles, with interpolated normals and UVs, where Qt's documentation speaks of bounding volumes. `pickable` stays a QML property, given to the pick as a filter.
 - **A node's parent is `Object3D.parent`:** the object it is declared in until `parent` is set, declared or later, which moves it into the new parent's `data` (where the scene is walked) and out of the old one's. A node set inside itself is refused with a warning. A node declared in a `View3D` itself has an empty `parent`, where Qt's names the scene's root node, which no QML declares; setting `parent` to null takes a node out of the scene (`features/quick3d/node-parent.feature`). Its own methods are called by name inside the view, `pick(x, y)` as Qt's scope allows (`picking-unqualified.feature`). Scene properties (`scenePosition`, `forward`, …) are bound when first read, so nodes nobody asks pay nothing. A camera outside any `View3D` maps through a viewport one unit square. `lookAt` writes `eulerRotation`, keeping +Y up.
 - **`Repeater3D` puts its nodes in its own `data`,** not its parent's as `Repeater` does: it is a node, and its nodes move with it.
+- **`Loader3D` is `Loader`'s machinery** (`ljos::loader`, the `Loads` trait): the same `Status`, `setSource` with properties, asynchronous loads and boundary. What it made is in its own `data`, so it moves with it, and the scene leaves a node out while it is still being made in the background (`features/quick3d/loader3d.feature`).
+- **`ResourceLoader` is a node that draws nothing** and holds a `ljos_3d::Resident`: the textures, geometries and mesh files it lists. The renderer uploads them after it lets go of what no scene holds, so they are on the device before a model draws them and stay while they are listed. A texture is uploaded as a colour map with its own sampling, the key a material's colour map draws with; a map read as numbers (metalness, normals) is a second upload when it is drawn. `meshSources` is a `var` holding URLs, resolved against the file that wrote them (`features/quick3d/resource-loader.feature`).
 - **`QuaternionAnimation` lives in `ljos_quick`** beside the animations it runs with; `ljos_quick3d` registers it through the facade. Its Euler ends compose as `eulerRotation` does (Z, then X, then Y). An animation declared `on` a member of a value (`eulerRotation.y`, `font.pixelSize`) moves the member, for any module.
 - **Textures load when first drawn.** A small local picture (≤ 512² by its header) is decoded on the spot, as an `Image`'s is, so the first frame has it. Others are read in the background and the frame waits for them, as Qt reads a texture before it draws. A view that drew without the picture is painted again when it arrives, so nothing polls. A picture that cannot be read is left out until the source changes.
 - **One upload a picture.** The renderer keys uploads by the picture's id and lets them go when no scene holds the picture, so one picture on many materials and views is uploaded once. The decoded pixels are let go after the upload; mipmaps are made on the CPU.

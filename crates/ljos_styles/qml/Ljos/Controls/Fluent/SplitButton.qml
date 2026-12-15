@@ -16,6 +16,7 @@ import QtQuick
 import QtQuick.Controls.FluentWinUI3.impl
 import QtQuick.Templates as T
 import Ljos.Controls.Fluent
+import Ljos.Controls.Fluent.impl
 
 T.Control {
     id: host
@@ -39,7 +40,7 @@ T.Control {
                              implicitContentHeight + topPadding + bottomPadding)
 
     padding: 0
-    font: FluentTheme.bodyFont
+    font: host.FluentLook.scheme.bodyFont
 
     function openMenu() {
         if (menu) {
@@ -51,7 +52,7 @@ T.Control {
             // changes. A popover places itself by its edge.
             if (popup.side === undefined) {
                 popup.x = Qt.binding(() => host.mirrored ? 0 : host.width - popup.width)
-                popup.y = Qt.binding(() => host.height + FluentTheme.spacingSmall)
+                popup.y = Qt.binding(() => host.height + host.FluentLook.scheme.spacingSmall)
             }
             popup.open()
         }
@@ -61,7 +62,7 @@ T.Control {
     contentItem: Component {
         Item {
             implicitWidth: action.implicitWidth + 1 + more.implicitWidth
-            implicitHeight: FluentTheme.controlHeight
+            implicitHeight: host.FluentLook.scheme.controlHeight
 
             // Each half is a button of the style, so each is reached by the
             // keys and draws its own ring. They sit inside the outline, a
@@ -73,7 +74,7 @@ T.Control {
                 y: 1
                 // Inside the outline, so a pixel shorter at each edge than a
                 // button of its own, and that is its size too.
-                implicitHeight: FluentTheme.controlHeight - 2
+                implicitHeight: host.FluentLook.scheme.controlHeight - 2
                 // All the chevron leaves, so a split button made wider is
                 // all action up to the seam.
                 width: parent.width - 1 - more.width
@@ -94,7 +95,7 @@ T.Control {
                 y: 1
                 width: 1
                 height: parent.height - 2
-                color: FluentTheme.controlStroke
+                color: host.FluentLook.scheme.controlStroke
             }
 
             Button {
@@ -102,8 +103,8 @@ T.Control {
                 objectName: "more"
                 x: host.mirrored ? 0 : parent.width - width
                 y: 1
-                implicitWidth: FluentTheme.controlHeight
-                implicitHeight: FluentTheme.controlHeight - 2
+                implicitWidth: host.FluentLook.scheme.controlHeight
+                implicitHeight: host.FluentLook.scheme.controlHeight - 2
                 height: parent.height - 2
                 // The 12 px chevron in the middle of the half.
                 leftPadding: (implicitWidth - 12) / 2
@@ -121,10 +122,10 @@ T.Control {
     // One plate under both halves; the halves' own fills show on it.
     background: Component {
         ControlBackground {
-            implicitWidth: FluentTheme.controlHeight * 2
-            implicitHeight: FluentTheme.controlHeight
+            implicitWidth: host.FluentLook.scheme.controlHeight * 2
+            implicitHeight: host.FluentLook.scheme.controlHeight
             control: host
-            theme: FluentTheme.tokens
+            theme: host.FluentLook.scheme.tokens
             hovered: false
             pressed: false
         }

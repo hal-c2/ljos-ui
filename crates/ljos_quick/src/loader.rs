@@ -46,6 +46,7 @@
 //! the item, and so does this. The work of making the item is charged to
 //! the Loader as its owner.
 
+use std::marker::PhantomData;
 use std::rc::Rc;
 use std::time::Duration;
 
@@ -98,7 +99,7 @@ pub struct Loader {
     #[ljos(notify, readonly)]
     pub progress: f64,
     #[ljos(skip)]
-    run: Run,
+    run: LoaderRun,
 }
 
 impl Default for Loader {
@@ -112,7 +113,7 @@ impl Default for Loader {
             item: None,
             status: loader_status::NULL,
             progress: 0.0,
-            run: Run::default(),
+            run: LoaderRun::default(),
         }
     }
 }
@@ -124,9 +125,10 @@ enum Origin {
     Component(ObjectId),
 }
 
-/// The part of a Loader that QML does not see.
+/// The part of a loader that QML does not see: a field of each type that
+/// [`Loads`].
 #[derive(Debug, Default)]
-struct Run {
+pub struct LoaderRun {
     /// Nothing loads before the Loader is complete.
     completed: bool,
     origin: Option<Origin>,
@@ -181,70 +183,7 @@ impl Loader {
     #[ljos(on_complete)]
     fn completed(cx: &Cx) -> Result<(), EngineError> {
         let (e, me) = (cx.engine, cx.this);
-        e.watch(me, Loader::SOURCE.index, move |e, v| {
-            let source = v.to_js_string();
-            // A source and a component cannot both stand: the newer wins.
-            if !source.is_empty() {
-                set(e, me, Loader::SOURCE_COMPONENT.index, Value::Null);
-            }
-            with_run(e, me, |r| {
-                if r.props_for != source {
-                    r.props.clear();
-                    r.props_for = Atom::default();
-                    r.props_how = Initial::Native;
-                }
-            });
-            reload(e, me, false);
-        })?;
-        e.watch(me, Loader::SOURCE_COMPONENT.index, move |e, v| {
-            if v.as_object().is_some() {
-                set(e, me, Loader::SOURCE.index, Value::Url(Atom::default()));
-            }
-            reload(e, me, false);
-        })?;
-        // A written or bound `active` is loaded or unloaded before its
-        // change is told (qml6); the watch sees what else reaches it.
-        e.set_interceptor(
-            me,
-            Loader::ACTIVE.index,
-            Some(Rc::new(move |e, v, how| {
-                let on = v.to_boolean();
-                match how {
-                    Interception::Write => {
-                        turned(e, me, on);
-                        // A handler run by turning it may have written a
-                        // newer value; the outer write must not restore its
-                        // stale one.
-                        if with_run(e, me, |r| r.active).flatten() == Some(on) {
-                            let _ = e.write_internal(
-                                me,
-                                Loader::ACTIVE.index,
-                                on.into(),
-                                WriteKind::Imperative,
-                            );
-                        }
-                    }
-                    // The binding stays; what it gave goes in once it has.
-                    Interception::Binding => e.after_binding(move |e| {
-                        turned(e, me, on);
-                        let _ =
-                            e.write_internal(me, Loader::ACTIVE.index, on.into(), WriteKind::Host);
-                    }),
-                }
-                true
-            })),
-        );
-        e.watch(me, Loader::ACTIVE.index, move |e, v| {
-            turned(e, me, v.to_boolean())
-        })?;
-        e.watch(me, Loader::ASYNCHRONOUS.index, move |e, v| {
-            // As Qt documents: switching it off while loading finishes the
-            // load at once.
-            let loading = with_run(e, me, |r| r.job.is_some()) == Some(true);
-            if loading && !v.to_boolean() {
-                reload(e, me, true);
-            }
-        })?;
+        watch::<Loader>(cx)?;
         e.effect_in(me, move |e| {
             for horizontal in [true, false] {
                 if let Err(err) = resize(e, me, horizontal) {
@@ -252,12 +191,7 @@ impl Loader {
                 }
             }
         })?;
-        let active = e.untrack(|| e.read(me, Loader::ACTIVE.index).to_boolean());
-        with_run(e, me, |r| {
-            r.completed = true;
-            r.active = Some(active);
-        });
-        reload(e, me, false);
+        start::<Loader>(cx);
         Ok(())
     }
 
@@ -266,33 +200,187 @@ impl Loader {
     /// when the Loader is switched off and on.
     #[ljos(invokable, name = "setSource")]
     fn set_source(cx: &Cx, source: Url, properties: Value) {
-        let (e, me) = (cx.engine, cx.this);
-        let props = e.js_object_entries(&properties);
-        // What the item cannot take is the caller's error and the item is
-        // made all the same (qml6), where a native caller's stops it.
-        let how = Initial::incubated_here(e, &props);
-        let url = source.0;
-        with_run(e, me, |r| {
-            r.props = props;
-            r.props_for = url.clone();
-            r.props_how = how;
-        });
-        let before = with_run(e, me, |r| r.generation);
-        e.batch(|| {
-            set(e, me, Loader::SOURCE_COMPONENT.index, Value::Null);
-            set(e, me, Loader::SOURCE.index, Value::Url(url));
-        });
-        // A new source has loaded already, from its watch: loading it again
-        // would make a second item, whose first stays alive until the next
-        // frame and acts on its own. Qt reloads an unchanged source too.
-        if with_run(e, me, |r| r.generation) == before {
-            reload(e, me, true);
+        set_source::<Loader>(cx, source, properties);
+    }
+}
+
+/// A type that makes one object from a `Component` or a file as `Loader`
+/// does, with its properties, its boundary and its loading again after a
+/// fault: `Loader` itself, and a loader of another kind of object (a node
+/// of a 3D scene). Its own `on_complete` calls [`watch`] then [`start`],
+/// its `setSource` [`set_source`], and [`register_loader`] registers it.
+/// It declares a `loaded()` signal.
+pub trait Loads: LjosType {
+    /// Its QML name, for what the log says.
+    const NAME: &'static str;
+    const SOURCE: PropIndex;
+    const SOURCE_COMPONENT: PropIndex;
+    const ACTIVE: PropIndex;
+    const ASYNCHRONOUS: PropIndex;
+    /// What it made, read only: written by the loader alone.
+    const ITEM: PropIndex;
+    /// [`crate::enums::loader_status`], read only.
+    const STATUS: PropIndex;
+    const PROGRESS: PropIndex;
+
+    fn run(&mut self) -> &mut LoaderRun;
+    fn run_ref(&self) -> &LoaderRun;
+    /// Empties the `item` field without a change told, as
+    /// `replace_quietly` empties its value.
+    fn forget_item(&mut self);
+
+    /// Takes `obj`, which `me` made, off `me` before it is destroyed.
+    fn detach(e: &Engine, me: ObjectId, obj: ObjectId);
+
+    /// What `me` does with the object it made before it is its item.
+    fn adopt(_e: &Engine, _me: ObjectId, _obj: ObjectId) {}
+}
+
+impl Loads for Loader {
+    const NAME: &'static str = "Loader";
+    const SOURCE: PropIndex = Loader::SOURCE.index;
+    const SOURCE_COMPONENT: PropIndex = Loader::SOURCE_COMPONENT.index;
+    const ACTIVE: PropIndex = Loader::ACTIVE.index;
+    const ASYNCHRONOUS: PropIndex = Loader::ASYNCHRONOUS.index;
+    const ITEM: PropIndex = Loader::ITEM.index;
+    const STATUS: PropIndex = Loader::STATUS.index;
+    const PROGRESS: PropIndex = Loader::PROGRESS.index;
+
+    fn run(&mut self) -> &mut LoaderRun {
+        &mut self.run
+    }
+
+    fn run_ref(&self) -> &LoaderRun {
+        &self.run
+    }
+
+    fn forget_item(&mut self) {
+        self.item = None;
+    }
+
+    fn detach(e: &Engine, _me: ObjectId, obj: ObjectId) {
+        if is_item(e, obj) {
+            let _ = tree::set_parent_item(e, obj, None);
+        }
+    }
+
+    fn adopt(e: &Engine, me: ObjectId, obj: ObjectId) {
+        if !is_item(e, obj) {
+            // Qt keeps a loaded non-visual object out of the lists.
+            let _ = tree::forget_resource(e, me, obj);
         }
     }
 }
 
-fn with_run<R>(e: &Engine, me: ObjectId, f: impl FnOnce(&mut Run) -> R) -> Option<R> {
-    e.with_mut(me, |l: &mut Loader| f(&mut l.run)).ok()
+/// Follows `K`'s `source`, `sourceComponent`, `active` and
+/// `asynchronous`, from its `on_complete`.
+pub fn watch<K: Loads>(cx: &Cx) -> Result<(), EngineError> {
+    let (e, me) = (cx.engine, cx.this);
+    e.watch(me, K::SOURCE, move |e, v| {
+        let source = v.to_js_string();
+        // A source and a component cannot both stand: the newer wins.
+        if !source.is_empty() {
+            set::<K>(e, me, K::SOURCE_COMPONENT, Value::Null);
+        }
+        with_run::<K, _>(e, me, |r| {
+            if r.props_for != source {
+                r.props.clear();
+                r.props_for = Atom::default();
+                r.props_how = Initial::Native;
+            }
+        });
+        reload::<K>(e, me, false);
+    })?;
+    e.watch(me, K::SOURCE_COMPONENT, move |e, v| {
+        if v.as_object().is_some() {
+            set::<K>(e, me, K::SOURCE, Value::Url(Atom::default()));
+        }
+        reload::<K>(e, me, false);
+    })?;
+    // A written or bound `active` is loaded or unloaded before its
+    // change is told (qml6); the watch sees what else reaches it.
+    e.set_interceptor(
+        me,
+        K::ACTIVE,
+        Some(Rc::new(move |e, v, how| {
+            let on = v.to_boolean();
+            match how {
+                Interception::Write => {
+                    turned::<K>(e, me, on);
+                    // A handler run by turning it may have written a
+                    // newer value; the outer write must not restore its
+                    // stale one.
+                    if with_run::<K, _>(e, me, |r| r.active).flatten() == Some(on) {
+                        let _ = e.write_internal(me, K::ACTIVE, on.into(), WriteKind::Imperative);
+                    }
+                }
+                // The binding stays; what it gave goes in once it has.
+                Interception::Binding => e.after_binding(move |e| {
+                    turned::<K>(e, me, on);
+                    let _ = e.write_internal(me, K::ACTIVE, on.into(), WriteKind::Host);
+                }),
+            }
+            true
+        })),
+    );
+    e.watch(me, K::ACTIVE, move |e, v| {
+        turned::<K>(e, me, v.to_boolean())
+    })?;
+    e.watch(me, K::ASYNCHRONOUS, move |e, v| {
+        // As Qt documents: switching it off while loading finishes the
+        // load at once.
+        let loading = with_run::<K, _>(e, me, |r| r.job.is_some()) == Some(true);
+        if loading && !v.to_boolean() {
+            reload::<K>(e, me, true);
+        }
+    })?;
+    Ok(())
+}
+
+/// Loads what `K` names, once it is complete: the end of its
+/// `on_complete`.
+pub fn start<K: Loads>(cx: &Cx) {
+    let (e, me) = (cx.engine, cx.this);
+    let active = e.untrack(|| e.read(me, K::ACTIVE).to_boolean());
+    with_run::<K, _>(e, me, |r| {
+        r.completed = true;
+        r.active = Some(active);
+    });
+    reload::<K>(e, me, false);
+}
+
+/// `setSource(source, properties)` of `K`.
+pub fn set_source<K: Loads>(cx: &Cx, source: Url, properties: Value) {
+    let (e, me) = (cx.engine, cx.this);
+    let props = e.js_object_entries(&properties);
+    // What the item cannot take is the caller's error and the item is
+    // made all the same (qml6), where a native caller's stops it.
+    let how = Initial::incubated_here(e, &props);
+    let url = source.0;
+    with_run::<K, _>(e, me, |r| {
+        r.props = props;
+        r.props_for = url.clone();
+        r.props_how = how;
+    });
+    let before = with_run::<K, _>(e, me, |r| r.generation);
+    e.batch(|| {
+        set::<K>(e, me, K::SOURCE_COMPONENT, Value::Null);
+        set::<K>(e, me, K::SOURCE, Value::Url(url));
+    });
+    // A new source has loaded already, from its watch: loading it again
+    // would make a second item, whose first stays alive until the next
+    // frame and acts on its own. Qt reloads an unchanged source too.
+    if with_run::<K, _>(e, me, |r| r.generation) == before {
+        reload::<K>(e, me, true);
+    }
+}
+
+fn with_run<K: Loads, R>(
+    e: &Engine,
+    me: ObjectId,
+    f: impl FnOnce(&mut LoaderRun) -> R,
+) -> Option<R> {
+    e.with_mut(me, |l: &mut K| f(l.run())).ok()
 }
 
 fn warn(e: &Engine, message: String) {
@@ -301,11 +389,11 @@ fn warn(e: &Engine, message: String) {
 
 /// Writes one of the Loader's own properties; a change runs its handlers
 /// before this returns.
-fn set(e: &Engine, me: ObjectId, p: PropIndex, v: Value) {
+fn set<K: Loads>(e: &Engine, me: ObjectId, p: PropIndex, v: Value) {
     if e.is_alive(me)
         && let Err(err) = write_computed(e, me, p, v)
     {
-        warn(e, format!("Loader: {err}"));
+        warn(e, format!("{}: {err}", K::NAME));
     }
 }
 
@@ -327,13 +415,19 @@ pub(crate) fn shown_children(e: &Engine, obj: ObjectId) -> Vec<ObjectId> {
 
 /// Makes every Loader a boundary and a focus scope.
 pub(crate) fn register(engine: &Engine) {
-    engine.register_boundary::<Loader>(Rc::new(LoaderBoundary));
-    // Only asked while a reload is tracked (`ljos run --watch`).
-    engine.register_migrate::<Loader>();
+    register_loader::<Loader>(engine);
     // As in Qt, so that each loaded item's `focus` stays inside its own
     // Loader: two loaded items that both ask for focus keep it, and one
     // has active focus only while its Loader has focus.
     crate::focus::register_focus_scope(engine, MetaRef::Static(Loader::static_meta()));
+}
+
+/// Makes every `K` a boundary of what it loads, which carries what its
+/// `setSource` call gave across a dev reload.
+pub fn register_loader<K: Loads + Migrate<State = CarriedCall>>(engine: &Engine) {
+    engine.register_boundary::<K>(Rc::new(LoaderBoundary::<K>(PhantomData)));
+    // Only asked while a reload is tracked (`ljos run --watch`).
+    engine.register_migrate::<K>();
 }
 
 /// What a `setSource` call gave the item, carried across a dev reload:
@@ -351,19 +445,7 @@ impl Migrate for Loader {
     type State = CarriedCall;
 
     fn snapshot(engine: &Engine, obj: ObjectId) -> Option<CarriedCall> {
-        // Not for an error boundary's restart in a shipped app: what the
-        // call gave may be what failed.
-        if !engine.reload_tracking() {
-            return None;
-        }
-        with_run(engine, obj, |r| {
-            (!r.props.is_empty()).then(|| CarriedCall {
-                props: r.props.clone(),
-                props_for: r.props_for.clone(),
-                how: r.props_how.clone(),
-            })
-        })
-        .flatten()
+        snapshot::<Loader>(engine, obj)
     }
 
     fn migrate(
@@ -372,34 +454,56 @@ impl Migrate for Loader {
         _from: u32,
         state: CarriedCall,
     ) -> Result<(), String> {
-        // Translated now: the old tree's objects have counterparts only
-        // until the reload is finished.
-        let props = state
-            .props
-            .into_iter()
-            .filter_map(|(name, v)| Some((name, engine.reload_translate(v)?)))
-            .collect();
-        let loaded = with_run(engine, obj, |r| {
-            r.props = props;
-            r.props_for = state.props_for;
-            r.props_how = state.how;
-            r.completed && r.origin == Some(Origin::Url(r.props_for.clone()))
-        })
-        .ok_or("not a Loader")?;
-        // A Loader that names the file itself has loaded it without them by
-        // now: a migrator runs once the remade tree is complete, so that
-        // item, its handlers run, goes and is made again with them. For
-        // one that loads in the background, `item` is null in between.
-        if loaded {
-            reload(engine, obj, true);
-        }
-        Ok(())
+        migrate::<Loader>(engine, obj, state)
     }
 }
 
-struct LoaderBoundary;
+/// [`Migrate::snapshot`] of a `K`.
+pub fn snapshot<K: Loads>(engine: &Engine, obj: ObjectId) -> Option<CarriedCall> {
+    // Not for an error boundary's restart in a shipped app: what the
+    // call gave may be what failed.
+    if !engine.reload_tracking() {
+        return None;
+    }
+    with_run::<K, _>(engine, obj, |r| {
+        (!r.props.is_empty()).then(|| CarriedCall {
+            props: r.props.clone(),
+            props_for: r.props_for.clone(),
+            how: r.props_how.clone(),
+        })
+    })
+    .flatten()
+}
 
-impl Boundary for LoaderBoundary {
+/// [`Migrate::migrate`] of a `K`.
+pub fn migrate<K: Loads>(engine: &Engine, obj: ObjectId, state: CarriedCall) -> Result<(), String> {
+    // Translated now: the old tree's objects have counterparts only
+    // until the reload is finished.
+    let props = state
+        .props
+        .into_iter()
+        .filter_map(|(name, v)| Some((name, engine.reload_translate(v)?)))
+        .collect();
+    let loaded = with_run::<K, _>(engine, obj, |r| {
+        r.props = props;
+        r.props_for = state.props_for;
+        r.props_how = state.how;
+        r.completed && r.origin == Some(Origin::Url(r.props_for.clone()))
+    })
+    .ok_or_else(|| format!("not a {}", K::NAME))?;
+    // A Loader that names the file itself has loaded it without them by
+    // now: a migrator runs once the remade tree is complete, so that
+    // item, its handlers run, goes and is made again with them. For
+    // one that loads in the background, `item` is null in between.
+    if loaded {
+        reload::<K>(engine, obj, true);
+    }
+    Ok(())
+}
+
+struct LoaderBoundary<K>(PhantomData<fn() -> K>);
+
+impl<K: Loads> Boundary for LoaderBoundary<K> {
     fn config(&self, _: &Engine, _: ObjectId) -> BoundaryConfig {
         BoundaryConfig {
             // The supervisor restarts nothing: only an interrupted script
@@ -414,12 +518,12 @@ impl Boundary for LoaderBoundary {
     }
 
     fn discards(&self, e: &Engine, me: ObjectId, child: ObjectId) -> bool {
-        e.with(me, |l: &Loader| l.run.making) == Ok(Some(child))
-            || e.read(me, Loader::ITEM.index).as_object() == Some(child)
+        e.with(me, |l: &K| l.run_ref().making) == Ok(Some(child))
+            || e.read(me, K::ITEM).as_object() == Some(child)
     }
 
     fn stop(&self, e: &Engine, me: ObjectId, report: &FaultReport) {
-        let begun = with_run(e, me, |r| {
+        let begun = with_run::<K, _>(e, me, |r| {
             // What a running job makes is not wanted any more.
             let made_in = r.generation;
             r.generation += 1;
@@ -441,15 +545,17 @@ impl Boundary for LoaderBoundary {
             job.cancel();
         }
         if let Some(half) = half_made {
-            discard(e, half);
+            discard::<K>(e, me, half);
         }
-        let old = e.read(me, Loader::ITEM.index).as_object();
-        set(e, me, Loader::ITEM.index, Value::Null);
-        drop_old(e, me, old);
-        set(e, me, Loader::STATUS.index, loader_status::ERROR.into());
-        set(e, me, Loader::PROGRESS.index, 1.0.into());
+        let old = e.read(me, K::ITEM).as_object();
+        set::<K>(e, me, K::ITEM, Value::Null);
+        drop_old::<K>(e, me, old);
+        set::<K>(e, me, K::STATUS, loader_status::ERROR.into());
+        set::<K>(e, me, K::PROGRESS, 1.0.into());
         match report.fault {
-            Fault::JsInterrupted { .. } => load_again(e, me, report.at, again, Cut::Interrupted),
+            Fault::JsInterrupted { .. } => {
+                load_again::<K>(e, me, report.at, again, Cut::Interrupted)
+            }
             // The heap may have room once the garbage is collected; faults
             // are delivered between runs, where it can be. Loading again
             // could run out again, so it is counted as an interrupt made
@@ -459,7 +565,7 @@ impl Boundary for LoaderBoundary {
                 // and the rest, whose faults came before it, load into
                 // what it freed, even when a reload since ran out again.
                 e.collect_garbage_for_fault(report);
-                load_again(e, me, report.at, Again::Counted, Cut::OutOfMemory);
+                load_again::<K>(e, me, report.at, Again::Counted, Cut::OutOfMemory);
             }
             _ => {}
         }
@@ -471,8 +577,7 @@ impl Boundary for LoaderBoundary {
     }
 
     fn failed(&self, e: &Engine, me: ObjectId) -> bool {
-        e.untrack(|| e.read(me, Loader::STATUS.index).to_number())
-            == f64::from(loader_status::ERROR)
+        e.untrack(|| e.read(me, K::STATUS).to_number()) == f64::from(loader_status::ERROR)
     }
 }
 
@@ -503,9 +608,9 @@ enum Cut {
 /// What the Loader notes when it loads again for a fault.
 #[derive(Clone, Copy, Debug)]
 enum Count {
-    /// [`Run::backoff`].
+    /// [`LoaderRun::backoff`].
     Backoff,
-    /// [`Run::elsewhere`]: the `n`th interrupt in a row of work the item
+    /// [`LoaderRun::elsewhere`]: the `n`th interrupt in a row of work the item
     /// set off by itself.
     Elsewhere(u32),
     /// Nothing: someone's input set the work off.
@@ -514,27 +619,29 @@ enum Count {
 
 /// After a script was stopped at `at`: loads again, now or after a wait.
 /// The log has the fault already; this says what becomes of the item.
-fn load_again(e: &Engine, me: ObjectId, at: Time, again: Again, cut: Cut) {
+fn load_again<K: Loads>(e: &Engine, me: ObjectId, at: Time, again: Again, cut: Cut) {
     // A fault while it waits (in the Loader's own code: it holds no item)
     // is not another load's: the wait stands, for the generation the
     // fault moved on to.
-    if let Some(Some((old, due, count))) = with_run(e, me, |r| r.waiting.take()) {
+    if let Some(Some((old, due, count))) = with_run::<K, _>(e, me, |r| r.waiting.take()) {
         e.cancel_call(old);
-        wait_until(e, me, due, count);
+        wait_until::<K>(e, me, due, count);
         return;
     }
     let place = e.declared_at(me).unwrap_or_default();
+    let name = K::NAME;
     let what = |cut| match cut {
         Cut::Interrupted => "a script was interrupted",
         Cut::OutOfMemory => "its item ran out of script memory",
     };
     let (wait, count, message) = if again == Again::Counted {
-        let Some((wait, was)) = with_run(e, me, |r| (r.backoff.fault(at), r.last_cut.replace(cut)))
+        let Some((wait, was)) =
+            with_run::<K, _>(e, me, |r| (r.backoff.fault(at), r.last_cut.replace(cut)))
         else {
             return;
         };
         let message = if wait.is_zero() {
-            format!("{place}Loader: {}, loading again", what(cut))
+            format!("{place}{name}: {}, loading again", what(cut))
         } else {
             // The fault before it was another kind: not "again".
             let after = match was {
@@ -542,14 +649,14 @@ fn load_again(e: &Engine, me: ObjectId, at: Time, again: Again, cut: Cut) {
                 _ => " again".to_owned(),
             };
             format!(
-                "{place}Loader: {}{after}, so it stays at Loader.Error and loads again in {}",
+                "{place}{name}: {}{after}, so it stays at Loader.Error and loads again in {}",
                 what(cut),
                 seconds(wait)
             )
         };
         (wait, Count::Backoff, message)
     } else {
-        let streak = with_run(e, me, |r| match (again, r.elsewhere) {
+        let streak = with_run::<K, _>(e, me, |r| match (again, r.elsewhere) {
             (Again::Elsewhere { made_in }, Some((t, n, g)))
                 if g == made_in && at.saturating_since(t) < SECOND_CHANCE =>
             {
@@ -566,13 +673,13 @@ fn load_again(e: &Engine, me: ObjectId, at: Time, again: Again, cut: Cut) {
         };
         if n < ELSEWHERE_STREAK {
             let message = format!(
-                "{place}Loader: a script its item set off in another object was interrupted, loading again"
+                "{place}{name}: a script its item set off in another object was interrupted, loading again"
             );
             (Duration::ZERO, count, message)
         } else {
             let wait = wait_for(n - ELSEWHERE_STREAK + 1);
             let message = format!(
-                "{place}Loader: scripts its item set off in other objects were interrupted {n} times in a row, so it stays at Loader.Error and loads again in {}",
+                "{place}{name}: scripts its item set off in other objects were interrupted {n} times in a row, so it stays at Loader.Error and loads again in {}",
                 seconds(wait)
             );
             (wait, count, message)
@@ -580,26 +687,28 @@ fn load_again(e: &Engine, me: ObjectId, at: Time, again: Again, cut: Cut) {
     };
     warn(e, message);
     if wait.is_zero() {
-        load_counted(e, me, at, count);
+        load_counted::<K>(e, me, at, count);
         return;
     }
-    wait_until(e, me, at + wait, count);
+    wait_until::<K>(e, me, at + wait, count);
 }
 
 /// Loads again at `due`, unless told to load before.
-fn wait_until(e: &Engine, me: ObjectId, due: Time, count: Count) {
-    let Some(generation) = with_run(e, me, |r| r.generation) else {
+fn wait_until<K: Loads>(e: &Engine, me: ObjectId, due: Time, count: Count) {
+    let Some(generation) = with_run::<K, _>(e, me, |r| r.generation) else {
         return;
     };
     let timer = e.call_at(due, move |e| {
         // Told to load, or gone, since: that load stands.
-        if !is_current(e, me, generation) {
+        if !is_current::<K>(e, me, generation) {
             return;
         }
-        with_run(e, me, |r| r.waiting = None);
-        load_counted(e, me, e.now(), count);
+        with_run::<K, _>(e, me, |r| r.waiting = None);
+        load_counted::<K>(e, me, e.now(), count);
     });
-    if let Some(Some((old, ..))) = with_run(e, me, |r| r.waiting.replace((timer, due, count))) {
+    if let Some(Some((old, ..))) =
+        with_run::<K, _>(e, me, |r| r.waiting.replace((timer, due, count)))
+    {
         e.cancel_call(old);
     }
 }
@@ -607,31 +716,31 @@ fn wait_until(e: &Engine, me: ObjectId, due: Time, count: Count) {
 /// Loads again for a fault, noting it as `count` says. `at` dates an
 /// Elsewhere streak; the backoff notes when the load is, which is later
 /// than the fault when the fault was heard late.
-fn load_counted(e: &Engine, me: ObjectId, at: Time, count: Count) {
-    let before = with_run(e, me, |r| {
+fn load_counted<K: Loads>(e: &Engine, me: ObjectId, at: Time, count: Count) {
+    let before = with_run::<K, _>(e, me, |r| {
         if let Count::Backoff = count {
             r.backoff.trying(e.now());
         }
         r.generation
     });
-    reload(e, me, true);
+    reload::<K>(e, me, true);
     if let Count::Elsewhere(n) = count {
         // A load asked for while the item was made (by a `loaded` handler)
         // starts anew.
-        with_run(e, me, |r| {
+        with_run::<K, _>(e, me, |r| {
             let mine = before.map(|g| g + 1);
             r.elsewhere = (mine == Some(r.generation)).then_some((at, n, r.generation));
         });
     } else if let Count::Acted = count {
-        with_run(e, me, |r| r.elsewhere = None);
+        with_run::<K, _>(e, me, |r| r.elsewhere = None);
     }
 }
 
 /// Called when `child` is appended to `parent`'s `data`: a Loader with a
 /// running job learns which child the job is making.
-pub(crate) fn note_child(e: &Engine, parent: ObjectId, child: ObjectId) {
-    if is_a::<Loader>(e, parent) {
-        with_run(e, parent, |r| {
+pub fn note_child<K: Loads>(e: &Engine, parent: ObjectId, child: ObjectId) {
+    if e.inherits(parent, K::static_meta()) {
+        with_run::<K, _>(e, parent, |r| {
             if r.job.as_ref().is_some_and(|j| !j.is_done()) && r.incubating.is_none() {
                 r.incubating = Some(child);
             }
@@ -640,40 +749,40 @@ pub(crate) fn note_child(e: &Engine, parent: ObjectId, child: ObjectId) {
 }
 
 /// Follows `active` turned `on`, once for each change.
-fn turned(e: &Engine, me: ObjectId, on: bool) {
-    let was = with_run(e, me, |r| r.active.replace(on)).flatten();
+fn turned<K: Loads>(e: &Engine, me: ObjectId, on: bool) {
+    let was = with_run::<K, _>(e, me, |r| r.active.replace(on)).flatten();
     if was.is_none_or(|w| w == on) {
         return;
     }
-    reload(e, me, false);
+    reload::<K>(e, me, false);
     // Turned on with nothing to load, it still tells that its progress
     // and its item changed (qml6).
-    if on && with_run(e, me, |r| r.origin.is_none()) == Some(true) {
-        let progress = e.untrack(|| e.read(me, Loader::PROGRESS.index).to_number());
+    if on && with_run::<K, _>(e, me, |r| r.origin.is_none()) == Some(true) {
+        let progress = e.untrack(|| e.read(me, K::PROGRESS).to_number());
         if progress == 0.0 {
-            let _ = e.notify(me, Loader::PROGRESS.index);
+            let _ = e.notify(me, K::PROGRESS);
         } else {
-            set(e, me, Loader::PROGRESS.index, 0.0.into());
+            set::<K>(e, me, K::PROGRESS, 0.0.into());
         }
-        let _ = e.notify(me, Loader::ITEM.index);
+        let _ = e.notify(me, K::ITEM);
     }
 }
 
 /// Brings the Loader in step with `active`, `source` and
 /// `sourceComponent`. `force` loads again even when the origin is the one
 /// already loaded.
-fn reload(e: &Engine, me: ObjectId, force: bool) {
+fn reload<K: Loads>(e: &Engine, me: ObjectId, force: bool) {
     if !e.is_alive(me) {
         return;
     }
     let (active, component, source, asynchronous) = e.untrack(|| {
         (
-            with_run(e, me, |r| r.active)
+            with_run::<K, _>(e, me, |r| r.active)
                 .flatten()
-                .unwrap_or_else(|| e.read(me, Loader::ACTIVE.index).to_boolean()),
-            e.read(me, Loader::SOURCE_COMPONENT.index).as_object(),
-            e.read(me, Loader::SOURCE.index).to_js_string(),
-            e.read(me, Loader::ASYNCHRONOUS.index).to_boolean(),
+                .unwrap_or_else(|| e.read(me, K::ACTIVE).to_boolean()),
+            e.read(me, K::SOURCE_COMPONENT).as_object(),
+            e.read(me, K::SOURCE).to_js_string(),
+            e.read(me, K::ASYNCHRONOUS).to_boolean(),
         )
     });
     let named = component.is_some() || !source.is_empty();
@@ -686,7 +795,7 @@ fn reload(e: &Engine, me: ObjectId, force: bool) {
     } else {
         None
     };
-    let begun = with_run(e, me, |r| {
+    let begun = with_run::<K, _>(e, me, |r| {
         if !r.completed || (!force && r.origin == want) {
             return None;
         }
@@ -712,45 +821,45 @@ fn reload(e: &Engine, me: ObjectId, force: bool) {
         job.cancel();
     }
     if let Some(half) = half_made {
-        discard(e, half);
+        discard::<K>(e, me, half);
     }
 
-    let old = e.untrack(|| e.read(me, Loader::ITEM.index).as_object());
+    let old = e.untrack(|| e.read(me, K::ITEM).as_object());
     if let Some(old) = old.filter(|o| e.is_alive(*o)) {
         // The item hears of its end while it is still the Loader's.
-        if with_run(e, me, |r| r.leaving.replace(old) != Some(old)) == Some(true) {
+        if with_run::<K, _>(e, me, |r| r.leaving.replace(old) != Some(old)) == Some(true) {
             e.announce_destruction(old);
         }
     }
     let Some(origin) = want else {
         if named {
             // Switched off: Qt keeps `progress`.
-            set(e, me, Loader::ITEM.index, Value::Null);
-            set(e, me, Loader::STATUS.index, loader_status::NULL.into());
+            set::<K>(e, me, K::ITEM, Value::Null);
+            set::<K>(e, me, K::STATUS, loader_status::NULL.into());
         } else {
-            set(e, me, Loader::STATUS.index, loader_status::NULL.into());
-            set(e, me, Loader::PROGRESS.index, 0.0.into());
-            set(e, me, Loader::ITEM.index, Value::Null);
+            set::<K>(e, me, K::STATUS, loader_status::NULL.into());
+            set::<K>(e, me, K::PROGRESS, 0.0.into());
+            set::<K>(e, me, K::ITEM, Value::Null);
         }
-        drop_old(e, me, old);
+        drop_old::<K>(e, me, old);
         return;
     };
     // An asynchronous Loader tells the empty item while the next one is
     // made; a synchronous one goes from the old item straight to the new.
     if asynchronous {
-        set(e, me, Loader::ITEM.index, Value::Null);
+        set::<K>(e, me, K::ITEM, Value::Null);
     } else if old.is_some() {
-        clear_item_quietly(e, me);
+        clear_item_quietly::<K>(e, me);
     }
-    drop_old(e, me, old);
-    if !is_current(e, me, generation) {
+    drop_old::<K>(e, me, old);
+    if !is_current::<K>(e, me, generation) {
         return;
     }
     // setSource's properties are for the source: a sourceComponent set
     // after `setSource("", props)` is made without them (qml6).
     let (props, how) = match origin {
         Origin::Url(_) => {
-            with_run(e, me, |r| (r.props.clone(), r.props_how.clone())).unwrap_or_default()
+            with_run::<K, _>(e, me, |r| (r.props.clone(), r.props_how.clone())).unwrap_or_default()
         }
         Origin::Component(_) => Default::default(),
     };
@@ -761,65 +870,75 @@ fn reload(e: &Engine, me: ObjectId, force: bool) {
     .parent(Some(me))
     .props(props, how)
     .placed(move |e, root| {
-        if is_current(e, me, generation) {
-            with_run(e, me, |r| r.making = Some(root));
+        if is_current::<K>(e, me, generation) {
+            with_run::<K, _>(e, me, |r| r.making = Some(root));
         }
     });
     if asynchronous {
-        start_job(e, me, generation, req);
+        start_job::<K>(e, me, generation, req);
         return;
     }
     // Made at once, the new item takes the old one's place with no empty
     // item told between (qml6).
-    finish(e, me, generation, e.make(req).map(|(item, _)| item));
+    finish::<K>(e, me, generation, e.make(req).map(|(item, _)| item));
 }
 
 /// Empties `item` while the next one is made, without a change: in Qt
 /// `itemChanged` goes from the old item straight to the new one, and what
 /// reads `item` in between reads null (checked on qml6).
-fn clear_item_quietly(e: &Engine, me: ObjectId) {
+fn clear_item_quietly<K: Loads>(e: &Engine, me: ObjectId) {
     let quiet = e
-        .property_node(me, Loader::ITEM.index)
+        .property_node(me, K::ITEM)
         .is_ok_and(|n| e.graph().replace_quietly(n, Value::Null).unwrap_or(false));
     if quiet {
         // The field too, so what reads it or tells it later agrees.
-        let _ = e.with_mut(me, |l: &mut Loader| {
-            l.item = None;
-            l.run.emptied_quietly = true;
+        let _ = e.with_mut(me, |l: &mut K| {
+            l.forget_item();
+            l.run().emptied_quietly = true;
         });
     } else {
-        set(e, me, Loader::ITEM.index, Value::Null);
+        set::<K>(e, me, K::ITEM, Value::Null);
     }
 }
 
-fn is_current(e: &Engine, me: ObjectId, generation: u64) -> bool {
-    e.is_alive(me) && with_run(e, me, |r| r.generation) == Some(generation)
+fn is_current<K: Loads>(e: &Engine, me: ObjectId, generation: u64) -> bool {
+    e.is_alive(me) && with_run::<K, _>(e, me, |r| r.generation) == Some(generation)
 }
 
-fn start_job(e: &Engine, me: ObjectId, generation: u64, req: Request<impl Allocated + 'static>) {
+fn start_job<K: Loads>(
+    e: &Engine,
+    me: ObjectId,
+    generation: u64,
+    req: Request<impl Allocated + 'static>,
+) {
     // The Loader is the boundary of what it makes, and so its owner.
     let owner = e.boundary_proc(me);
     let (job, handle) = e.make_later(req, Lane::Visible, owner);
-    with_run(e, me, |r| r.job = Some(handle));
-    set(e, me, Loader::STATUS.index, loader_status::LOADING.into());
-    set(e, me, Loader::PROGRESS.index, 0.0.into());
+    with_run::<K, _>(e, me, |r| r.job = Some(handle));
+    set::<K>(e, me, K::STATUS, loader_status::LOADING.into());
+    set::<K>(e, me, K::PROGRESS, 0.0.into());
     // A status handler may have changed the Loader's mind.
-    if !is_current(e, me, generation) {
+    if !is_current::<K>(e, me, generation) {
         return;
     }
-    e.incubate(job.on_done(move |e, made| finish(e, me, generation, made.clone())));
+    e.incubate(job.on_done(move |e, made| finish::<K>(e, me, generation, made.clone())));
 }
 
 /// Publishes what a creation made, or its error.
-fn finish(e: &Engine, me: ObjectId, generation: u64, made: Result<ObjectId, EngineError>) {
-    if !is_current(e, me, generation) {
+fn finish<K: Loads>(
+    e: &Engine,
+    me: ObjectId,
+    generation: u64,
+    made: Result<ObjectId, EngineError>,
+) {
+    if !is_current::<K>(e, me, generation) {
         // Something in the new object reloaded or destroyed the Loader.
         if let Ok(obj) = made {
-            discard(e, obj);
+            discard::<K>(e, me, obj);
         }
         return;
     }
-    let emptied_quietly = with_run(e, me, |r| {
+    let emptied_quietly = with_run::<K, _>(e, me, |r| {
         r.job = None;
         r.incubating = None;
         // What `loaded` or a change of `item` sets off is still making it.
@@ -829,14 +948,11 @@ fn finish(e: &Engine, me: ObjectId, generation: u64, made: Result<ObjectId, Engi
     .unwrap_or(false);
     match made {
         Ok(obj) => {
-            if !is_item(e, obj) {
-                // Qt keeps a loaded non-visual object out of the lists.
-                let _ = tree::forget_resource(e, me, obj);
-            }
-            set(e, me, Loader::ITEM.index, Value::Object(obj));
-            set(e, me, Loader::STATUS.index, loader_status::READY.into());
-            set(e, me, Loader::PROGRESS.index, 1.0.into());
-            if is_current(e, me, generation) {
+            K::adopt(e, me, obj);
+            set::<K>(e, me, K::ITEM, Value::Object(obj));
+            set::<K>(e, me, K::STATUS, loader_status::READY.into());
+            set::<K>(e, me, K::PROGRESS, 1.0.into());
+            if is_current::<K>(e, me, generation) {
                 let _ = e.emit_by_name(me, "loaded", &[]);
             }
         }
@@ -844,43 +960,41 @@ fn finish(e: &Engine, me: ObjectId, generation: u64, made: Result<ObjectId, Engi
             // A script cut short while the item is made is no error here:
             // making it goes on, and its fault reaches `stop`.
             warn(e, err.to_string());
-            set(e, me, Loader::STATUS.index, loader_status::ERROR.into());
-            set(e, me, Loader::ITEM.index, Value::Null);
+            set::<K>(e, me, K::STATUS, loader_status::ERROR.into());
+            set::<K>(e, me, K::ITEM, Value::Null);
             if emptied_quietly {
-                let _ = e.notify(me, Loader::ITEM.index);
+                let _ = e.notify(me, K::ITEM);
             }
-            set(e, me, Loader::PROGRESS.index, 1.0.into());
+            set::<K>(e, me, K::PROGRESS, 1.0.into());
         }
     }
-    if is_current(e, me, generation) {
-        with_run(e, me, |r| {
+    if is_current::<K>(e, me, generation) {
+        with_run::<K, _>(e, me, |r| {
             r.making = None;
             r.made_through = e.faults_reported();
         });
     }
 }
 
-fn drop_old(e: &Engine, me: ObjectId, old: Option<ObjectId>) {
+fn drop_old<K: Loads>(e: &Engine, me: ObjectId, old: Option<ObjectId>) {
     let Some(old) = old else { return };
-    with_run(e, me, |r| {
+    with_run::<K, _>(e, me, |r| {
         if r.leaving == Some(old) {
             r.leaving = None;
         }
     });
-    discard(e, old);
+    discard::<K>(e, me, old);
 }
 
 /// Takes `obj` off its parent now and destroys it at the next frame: a
 /// handler of its own may be what is running. It hears of its end first,
 /// while it is still the Loader's (once: a switch has told it already).
-fn discard(e: &Engine, obj: ObjectId) {
+fn discard<K: Loads>(e: &Engine, me: ObjectId, obj: ObjectId) {
     if !e.is_alive(obj) {
         return;
     }
     e.announce_destruction(obj);
-    if is_item(e, obj) {
-        let _ = tree::set_parent_item(e, obj, None);
-    }
+    K::detach(e, me, obj);
     e.destroy(obj);
 }
 

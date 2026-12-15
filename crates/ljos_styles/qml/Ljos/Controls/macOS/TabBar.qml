@@ -23,6 +23,7 @@
 import QtQuick
 import QtQuick.Templates as T
 import QtQuick.Controls.macOS.impl
+import Ljos.Controls.macOS.impl
 
 T.TabBar {
     id: control
@@ -53,18 +54,18 @@ T.TabBar {
     // nearest where those segments would start in the middle of the bar.
     readonly property real laidOutWidth: count * widestSegment + Math.max(0, count - 1) * spacing
     readonly property real stripWidth: Math.ceil(laidOutWidth * pixelRatio - 0.001) / pixelRatio
-    readonly property real stripSide: MacOSTheme.glass
+    readonly property real stripSide: control.MacOSLook.scheme.glass
                                       ? Math.max(0, Math.round((width - laidOutWidth) / 2 * pixelRatio) / pixelRatio)
                                       : 0
     // What a bar wider than its segments leaves before them, to the
     // nearest device pixel, so the strip starts on one; the rest is after
     // them (`endSide`).
-    readonly property real side: MacOSTheme.glass
+    readonly property real side: control.MacOSLook.scheme.glass
                                  ? Math.max(0, Math.round((width - segmentsWidth) / 2 * pixelRatio) / pixelRatio)
                                  : 0
-    readonly property real endSide: MacOSTheme.glass ? Math.max(0, width - segmentsWidth - side) : 0
+    readonly property real endSide: control.MacOSLook.scheme.glass ? Math.max(0, width - segmentsWidth - side) : 0
 
-    implicitWidth: MacOSTheme.glass
+    implicitWidth: control.MacOSLook.scheme.glass
                    ? segmentsWidth
                    : Math.max(implicitBackgroundWidth + leftInset + rightInset,
                               contentWidth + leftPadding + rightPadding)
@@ -77,7 +78,7 @@ T.TabBar {
     leftPadding: side
     rightPadding: endSide
     leftInset: stripSide
-    rightInset: MacOSTheme.glass ? Math.max(0, width - stripSide - stripWidth) : 0
+    rightInset: control.MacOSLook.scheme.glass ? Math.max(0, width - stripSide - stripWidth) : 0
 
     contentItem: Component {
         ListView {
@@ -99,13 +100,13 @@ T.TabBar {
 
     background: Component {
         Rectangle {
-            implicitHeight: MacOSTheme.metrics.segmentHeight
-            radius: MacOSTheme.boxRadius
+            implicitHeight: control.MacOSLook.scheme.metrics.segmentHeight
+            radius: control.MacOSLook.scheme.boxRadius
             // With Liquid Glass on, a plain fill with no edge (Aqua.glassWell,
             // measured on macOS 27).
-            color: MacOSTheme.glass ? Aqua.glassWell(MacOSTheme.dark) : MacOSTheme.well
-            border.width: MacOSTheme.glass ? 0 : 0.5
-            border.color: MacOSTheme.fieldStroke
+            color: control.MacOSLook.scheme.glass ? Aqua.glassWell(control.MacOSLook.scheme.dark) : control.MacOSLook.scheme.well
+            border.width: control.MacOSLook.scheme.glass ? 0 : 0.5
+            border.color: control.MacOSLook.scheme.fieldStroke
             opacity: control.enabled ? 1 : 0.5
         }
     }

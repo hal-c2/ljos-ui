@@ -297,3 +297,91 @@ Feature: A layout forced after a model change measures the new delegates
       """
     When the method "more" of "root" is called
     Then the property "seen" of "root" is "25x60 5,100"
+
+  # Ljós.Layout's Row, Column, Box and Grid are one arrangement, whose
+  # forceLayout() (#1315) brings its Repeaters up to date as a positioner's
+  # does (#1372).
+  @ljos-only
+  Scenario: A Ljós Column forced in the handler of its model's own change has the new rows
+    Given the QML:
+      """ljos
+      import Ljos.Ui
+      import Ljos.Layout
+      Item {
+        id: root
+        objectName: "root"
+        width: 400; height: 400
+        property list<string> rows: ["a", "b"]
+        property real seen: -1
+        function grow() { rows = ["a", "b", "c", "d"] }
+        onRowsChanged: {
+          column.forceLayout()
+          seen = column.height
+        }
+        Column {
+          id: column
+          Repeater { model: root.rows; Rectangle { width: 10; height: 20 } }
+        }
+      }
+      """
+    When the method "grow" of "root" is called
+    Then the property "seen" of "root" is 80
+
+  @ljos-only
+  Scenario: A Ljós Row and Grid forced in the handler of their count's own change have the new children
+    Given the QML:
+      """ljos
+      import Ljos.Ui
+      import Ljos.Layout
+      Item {
+        id: root
+        objectName: "root"
+        width: 400; height: 400
+        property int n: 2
+        property string seen: ""
+        function grow() { n = 5 }
+        onNChanged: {
+          row.forceLayout()
+          grid.forceLayout()
+          seen = `${row.width}x${row.height} ${grid.width}x${grid.height}`
+        }
+        Row {
+          id: row
+          Repeater { model: root.n; Rectangle { width: 10; height: 20 } }
+        }
+        Grid {
+          id: grid
+          columns: 2
+          Repeater { model: root.n; Rectangle { width: 10; height: 20 } }
+        }
+      }
+      """
+    When the method "grow" of "root" is called
+    Then the property "seen" of "root" is "50x20 20x60"
+
+  @ljos-only
+  Scenario: A Ljós Box forced in the handler of its count's own change has the new children
+    Given the QML:
+      """ljos
+      import Ljos.Ui
+      import Ljos.Layout
+      Item {
+        id: root
+        objectName: "root"
+        width: 400; height: 400
+        property int n: 2
+        property string seen: ""
+        function grow() { n = 5 }
+        onNChanged: {
+          box.forceLayout()
+          seen = `${box.width}x${box.height}`
+        }
+        Box {
+          id: box
+          direction: Box.Column
+          Repeater { model: root.n; Rectangle { width: 10; height: 20 } }
+        }
+      }
+      """
+    When the method "grow" of "root" is called
+    Then the property "seen" of "root" is "10x100"
