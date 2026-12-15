@@ -1269,6 +1269,13 @@ fn a_cube_map_of_six_faces_reaches_the_scene_as_a_baked_cube() {
                PerspectiveCamera {{ }} }}"##,
         dir.display()
     ));
+    // The scene is wired up with no GPU at all; only the picture needs one.
+    let scene = scene::build(&e, view);
+    let warnings = e.take_warnings();
+    let env = scene.environment();
+    assert_eq!(env.background, Background::SkyBoxCubeMap, "{warnings:?}");
+    let cube = env.sky_box_cube_map.as_ref().expect("a cube");
+    assert_eq!(cube.image.baked().map(|b| b.across), Some(4));
     let Some(_turn) = gpu_turn() else {
         return;
     };
@@ -1283,10 +1290,4 @@ fn a_cube_map_of_six_faces_reaches_the_scene_as_a_baked_cube() {
         centre[0] > 150 && centre[1] < 30 && centre[2] < 30,
         "{centre:?}"
     );
-    let scene = scene::build(&e, view);
-    let warnings = e.take_warnings();
-    let env = scene.environment();
-    assert_eq!(env.background, Background::SkyBoxCubeMap, "{warnings:?}");
-    let cube = env.sky_box_cube_map.as_ref().expect("a cube");
-    assert_eq!(cube.image.baked().map(|b| b.across), Some(4));
 }

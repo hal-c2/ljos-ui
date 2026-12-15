@@ -154,6 +154,9 @@ fn a_specular_glossiness_material_draws_as_a_specular_glossy_one() {
     let asset = load("specgloss.gltf");
     let m = &asset.materials[0];
     assert_eq!(m.material.metalness, 0.0);
+    // Its colour is the diffuse factor's, black, not the metallic-roughness
+    // one's that it does not give, which is white.
+    assert_eq!(m.material.base_color, Color::rgb(0.0, 0.0, 0.0));
     // The glossiness stands where the roughness would.
     assert_eq!(m.material.roughness, 0.5);
     let sg = m.textures.specular_glossy.expect("specular-glossy");

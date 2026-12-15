@@ -227,24 +227,27 @@ fn decode_as(bytes: &[u8], most_bytes: usize, cube: bool) -> Result<Rgbe, String
         return Err("the KTX picture is too large".to_owned());
     }
     let most_side = if cube { h.width } else { MOST_FACE_SIDE };
-    let faces: Vec<Face> = (0..6)
-        .map(|f| {
-            let at = start + f * stride;
-            Face::averaged(&bytes[at..at + face_bytes], h.width, most_side, &read)
-        })
-        .collect();
+    let face = |f: usize| {
+        let at = start + f * stride;
+        Face::averaged(&bytes[at..at + face_bytes], h.width, most_side, &read)
+    };
     if cube {
-        let side = faces[0].side;
+        // Each face is let go once it is kept, so no more than one of
+        // them, three floats a pixel, is held beside the kept four bytes.
+        let mut data = Vec::with_capacity(h.width * h.width * 6 * 4);
+        let mut side = 0;
+        for f in 0..6 {
+            let face = face(f);
+            side = face.side;
+            data.extend(face.pixels.iter().flat_map(|&p| rgbe(p)));
+        }
         return Ok(Rgbe {
             width: side as u32,
             height: (side * 6) as u32,
-            data: faces
-                .iter()
-                .flat_map(|f| f.pixels.iter().map(|&p| rgbe(p)))
-                .flatten()
-                .collect(),
+            data,
         });
     }
+    let faces: Vec<Face> = (0..6).map(face).collect();
     let width = faces[0].side * 4;
     let height = faces[0].side * 2;
     if width * height * 4 > most_bytes {
@@ -527,6 +530,19 @@ mod tests {
         // A probe's header is one face's; a cube map decodes all six.
         assert_eq!(cost(&bytes, probe), 4 * 4 * 8);
         assert_eq!(cost(&bytes, cube), 4 * 4 * 8 * 6);
+    }
+
+    #[test]
+    fn a_cube_map_decoded_within_a_frame_counts_its_six_faces() {
+        use crate::ImageStore;
+        let store = ImageStore::default();
+        // A face of 256² is under what decodes within a frame; six of
+        // them are not, and a cube map decodes all six. Six of 128² are.
+        store.register_resource("file:///big.ktx", file(256, &[1.0; 6]));
+        store.register_resource("file:///small.ktx", file(128, &[1.0; 6]));
+        assert!(store.cube_now("file:///big.ktx").is_none());
+        assert!(store.texture_now("file:///big.ktx").is_some());
+        assert!(matches!(store.cube_now("file:///small.ktx"), Some(Ok(_))));
     }
 
     #[test]
