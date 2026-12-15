@@ -660,7 +660,7 @@ impl Camera {
                 ..
             } => (clip_near, clip_far),
             Camera::Custom { projection, .. } => {
-                let Some(inv) = from_gl(projection).inverse() else {
+                let Some(inv) = from_gl(projection).inverse_projective() else {
                     return (0.0, 1.0);
                 };
                 let distance = |depth: f32| {
@@ -1805,6 +1805,31 @@ mod tests {
         let (near, far) = custom.clip_planes();
         assert!((near - 1.0).abs() < 1e-5, "{near}");
         assert_eq!(far, f32::INFINITY);
+    }
+
+    #[test]
+    fn a_perspective_scaled_as_a_whole_keeps_its_clip_planes() {
+        // Near 1 and far 10, every entry times 2^-35, 2^-60 or 2^40: the
+        // determinant of the smaller ones is subnormal, the larger's
+        // overflows, and the planes are where they were.
+        let gl = Mat4([
+            [1.0, 0.0, 0.0, 0.0],
+            [0.0, 1.0, 0.0, 0.0],
+            [0.0, 0.0, -11.0 / 9.0, -1.0],
+            [0.0, 0.0, -20.0 / 9.0, 0.0],
+        ]);
+        for scale in [1.0, 2f32.powi(-35), 2f32.powi(-60), 2f32.powi(40)] {
+            let custom = Camera::Custom {
+                projection: Mat4(gl.0.map(|c| c.map(|v| v * scale))),
+                frustum_culling: false,
+            };
+            let (near, far) = custom.clip_planes();
+            assert!(
+                (near - 1.0).abs() < 1e-4 && (far - 10.0).abs() < 1e-3,
+                "{scale}: {near} {far}"
+            );
+            assert!(crate::pick::Viewport::new(&custom, Mat4::IDENTITY, 100.0, 100.0).is_some());
+        }
     }
 
     #[test]
