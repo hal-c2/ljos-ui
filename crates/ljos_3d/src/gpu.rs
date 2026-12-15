@@ -301,6 +301,9 @@ pub struct Renderer {
     /// Whether a wireframe is drawn as outlined triangles where the
     /// device can ([`Renderer::set_polygon_lines`]).
     polygon_lines: bool,
+    /// Bumped by each setting that changes the picture of a scene that
+    /// has not changed, so a target drawn before it draws again.
+    settings: u64,
     /// The lists a frame's draws are made in, kept for the next frame's.
     lists: Lists,
     mirrors: HashMap<u64, HeldMirror>,
@@ -380,8 +383,9 @@ pub struct Target {
     /// Where runs of changed slots are laid out, the stride apart, before
     /// they are written; kept to save allocating each frame.
     staging: Vec<u8>,
-    /// The scene revision the picture shows; `None` until drawn.
-    drawn: Option<u64>,
+    /// The scene revision the picture shows, and the renderer's
+    /// [`Renderer::settings`] it was drawn under; `None` until drawn.
+    drawn: Option<(u64, u64)>,
     /// Drawn into in place of the half floats of a post-processed scene:
     /// a side of a reflection probe's cube.
     capture: Option<wgpu::TextureView>,
@@ -1845,6 +1849,7 @@ impl Renderer {
             probes: true,
             batching: true,
             polygon_lines: true,
+            settings: 0,
             lists: Lists::default(),
             mirrors: HashMap::new(),
             // What WebGPU promises every device for these formats.
@@ -1919,7 +1924,10 @@ impl Renderer {
     /// the edges as lines, as a device that cannot does, as to compare the
     /// two.
     pub fn set_polygon_lines(&mut self, on: bool) {
-        self.polygon_lines = on;
+        if self.polygon_lines != on {
+            self.polygon_lines = on;
+            self.settings += 1;
+        }
     }
 
     /// Bytes the renderer's textures take on the device: the materials'
@@ -2637,7 +2645,7 @@ impl Renderer {
         scene: &Scene,
         target: &mut Target,
     ) -> bool {
-        if target.drawn == Some(scene.revision()) {
+        if target.drawn == Some((scene.revision(), self.settings)) {
             return false;
         }
         let mut clock = crate::stats::Stopwatch::start();
@@ -3636,7 +3644,7 @@ impl Renderer {
             joint_slots,
             batch,
         };
-        target.drawn = Some(scene.revision());
+        target.drawn = Some((scene.revision(), self.settings));
         true
     }
 
