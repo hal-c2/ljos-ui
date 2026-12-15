@@ -21,7 +21,8 @@ use crate::scene::{
     AlphaMode, Background, BlendMode, Camera, Cascades, Color, CullMode, DebugView, DefaultMaps,
     DefaultMaterial, Environment, Fade, Fog, Fresnel, Light, LightProbe, Lighting, Material,
     MaterialOverride, MeshSource, Model, Node, NodeId, NodeKind, Primitive, PrincipledMaps,
-    PrincipledMaterial, ReflectionProbe, Scene, Shadow, SpecularGlossy, Surface, Tonemap, Transform,
+    PrincipledMaterial, ReflectionProbe, Scene, Shadow, SpecularGlossy, Surface, Tonemap,
+    Transform,
 };
 use crate::texture::{Channel, Filter, Sampling, Texture, Tiling, UvTransform};
 
