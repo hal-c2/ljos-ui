@@ -152,7 +152,10 @@ Feature: An environment's debug settings
     # mesh shows its front. The program leaves the normal as the mesh has
     # it, towards the camera, so the back's, flipped, points away. Each
     # edge takes the side of its triangle as the program places all three
-    # of its corners.
+    # of its corners. Ljós only: qml6 6.12.0 has no NORMAL in an unshaded
+    # CustomMaterial's fragment shader, which does not compile, so Qt
+    # draws nothing here.
+    @ljos-only
     Scenario: The edges of a square its vertex program turned away are shaded as its back
       Given the text file "over.vert":
         """
