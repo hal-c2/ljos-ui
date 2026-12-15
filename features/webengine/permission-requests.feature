@@ -90,9 +90,11 @@ Feature: A view answers what a page asks permission for
         onPermissionRequested: permission => { asked = permission.permissionType; permission.deny() }
       }
       """
-    When 2 seconds pass
-    Then the property "title" of "view" becomes "error 1" within 10000 milliseconds
-    And the property "asked" of "view" is 8
+    # The view is asked before the page hears, so the wait is for the
+    # question and then the page's answer; a page refused unasked fails at
+    # the first, with the log saying which way it went.
+    Then the property "asked" of "view" becomes 8 within 10000 milliseconds
+    And the property "title" of "view" becomes "error 1" within 10000 milliseconds
 
   # A page from a web server asks the view to read the clipboard after a
   # click. The off-screen Qt oracle never shows this page: its title stays

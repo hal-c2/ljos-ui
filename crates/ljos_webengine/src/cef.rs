@@ -3400,9 +3400,12 @@ fn setup_refused(what: &str, result: &Json) -> String {
 }
 
 /// The origin of a new context that is the main frame's page in its own
-/// world, of an origin that can be allowed anything: its document ran
-/// [`ASK_FIRST`] before its own scripts, unless Chromium began it before
-/// the script was in the renderer, which the view then asks the page.
+/// world, of an origin that can be allowed anything or a file: its
+/// document ran [`ASK_FIRST`] before its own scripts, unless Chromium
+/// began it before the script was in the renderer, which the view then
+/// asks the page. A file's page asks the view through the script as a
+/// served one does, so one that began without it is as silent a refusal
+/// (#1415).
 fn asks_first_in(context: &Json, main_frame: Option<&str>) -> Option<String> {
     let aux = &context["auxData"];
     let main = main_frame.is_some() && aux["frameId"].as_str() == main_frame;
@@ -3412,7 +3415,7 @@ fn asks_first_in(context: &Json, main_frame: Option<&str>) -> Option<String> {
     let origin = context["origin"].as_str()?;
     url::Url::parse(origin)
         .ok()
-        .filter(|u| u.origin().is_tuple())
+        .filter(|u| u.origin().is_tuple() || u.scheme() == "file")
         .map(|_| origin.to_owned())
 }
 
@@ -4933,6 +4936,11 @@ mod tests {
             asks_first_in(&context("F1", true, "http://127.0.0.1:8000"), main),
             Some("http://127.0.0.1:8000".to_owned())
         );
+        // A file's page asks through the script too.
+        assert_eq!(
+            asks_first_in(&context("F1", true, "file://"), main),
+            Some("file://".to_owned())
+        );
         // A frame inside it, a world of the view's own scripts, a page
         // with no origin to be allowed anything, or no main frame known.
         assert_eq!(
@@ -4943,7 +4951,7 @@ mod tests {
             asks_first_in(&context("F1", false, "http://a.example"), main),
             None
         );
-        for origin in ["null", "", "://", "file://"] {
+        for origin in ["null", "", "://", "data:"] {
             assert_eq!(
                 asks_first_in(&context("F1", true, origin), main),
                 None,
