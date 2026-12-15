@@ -218,7 +218,9 @@ pub use meta::{
     PropertyFlags, PropertyInfo, Reset, ResetApply, ResetValue, Setter, SignalDecl, SignalInfo,
     WriteFilter,
 };
-pub use model::{DelegateGone, DelegateMade, DelegateRows, DelegateSource, ObjectRows};
+pub use model::{
+    DelegateFreed, DelegateGone, DelegateMade, DelegateRows, DelegateSource, LetGo, ObjectRows,
+};
 pub use model::{ItemModel, ModelChange, ModelListener, ModelListeners, RowKey};
 pub use model::{LjosListModel, ModelSeen, ModelSignals, list_model};
 pub use number::{number_to_string, string_to_number, to_int32};

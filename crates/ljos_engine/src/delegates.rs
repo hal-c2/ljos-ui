@@ -41,7 +41,7 @@ use crate::incubator::{CreationHandle, SharedCreation};
 use crate::log::LogLevel;
 use crate::meta::{MetaObject, MetaRef, PropertyFlags};
 use crate::model::{
-    DelegateSource, ItemModel, ModelChange, ModelRow, RowKey, RowKind, RowObject, RowShape,
+    DelegateSource, ItemModel, LetGo, ModelChange, ModelRow, RowKey, RowKind, RowObject, RowShape,
     member_row_shape, row_hook, row_shape,
 };
 use crate::value::Value;
@@ -106,6 +106,11 @@ struct Row {
     /// When its delegate is made again after a fault that was not the
     /// delegate's own.
     again: Again,
+    /// The row's own object ([`DelegateSource::Rows`]): never destroyed.
+    own: bool,
+    /// This view placed the object: another view's object for the row,
+    /// shown there, is held and not shown.
+    shown: bool,
 }
 
 /// A delegate a fault that was not its own stopped (a full heap, an
@@ -302,6 +307,8 @@ impl State {
                 object: None,
                 pending: None,
                 again: Again::default(),
+                own: false,
+                shown: false,
             }),
         );
         ids
@@ -318,6 +325,9 @@ struct Shared {
     /// whenever a row gets, loses or swaps its delegate. Made on the first
     /// tracked read, so a view nobody asks costs nothing.
     placed: Cell<Option<NodeId>>,
+    /// Shows what it holds of a model's shared row objects once the view
+    /// that showed them lets go ([`Delegates::set_takes_freed`]).
+    takes_freed: Cell<bool>,
 }
 
 impl Drop for Shared {
@@ -325,6 +335,9 @@ impl Drop for Shared {
         let st = self.state.get_mut();
         if let Some(m) = st.model.take() {
             m.unsubscribe(st.subscription);
+            if self.takes_freed.get() {
+                m.take_freed_delegates(self.owner, None);
+            }
         }
     }
 }
@@ -356,8 +369,18 @@ impl Delegates {
                 state: RefCell::new(State::default()),
                 plans: RowPlans::default(),
                 placed: Cell::new(None),
+                takes_freed: Cell::new(false),
             }),
         }
+    }
+
+    /// Whether a row object another view shows, which these delegates
+    /// hold without showing, is shown here once that view lets go. A
+    /// Repeater does not (Qt 6.12); a view that shows the rows of its own
+    /// model wherever they are may. Applies from the next
+    /// [`Delegates::set_source`].
+    pub fn set_takes_freed(&self, on: bool) {
+        self.shared.takes_freed.set(on);
     }
 
     /// Replaces every delegate: one of `component` (a `Component`
@@ -370,7 +393,9 @@ impl Delegates {
     ) {
         let s = &self.shared;
         engine.note_shown_model(s.owner, model.as_ref());
-        let model = model.filter(|_| component.is_some());
+        // A model that brings its delegates needs no component.
+        let model =
+            model.filter(|m| component.is_some() || m.delegate_source() != DelegateSource::View);
         engine.batch(|| {
             // Measured on Qt 6.11: a new delegate takes the old objects
             // away as clearing the model would; a new model leaves them
@@ -387,6 +412,7 @@ impl Delegates {
             };
             if let Some((m, id)) = old {
                 m.unsubscribe(id);
+                m.take_freed_delegates(s.owner, None);
             }
             s.plans.clear();
             if let Some(m) = &model {
@@ -396,6 +422,17 @@ impl Delegates {
                         Shared::on_change(&s, e, c);
                     }
                 }));
+                if s.takes_freed.get() {
+                    let weak = Rc::downgrade(s);
+                    m.take_freed_delegates(
+                        s.owner,
+                        Some(Rc::new(move |e: &Engine, object| {
+                            if let Some(s) = weak.upgrade() {
+                                s.show_freed(e, object);
+                            }
+                        })),
+                    );
+                }
                 let mut st = s.state.borrow_mut();
                 st.subscription = id;
                 st.model = Some(m.clone());
@@ -560,6 +597,42 @@ impl Shared {
         let Some(obj) = row.object else {
             return;
         };
+        if row.own {
+            if row.shown {
+                self.host.removed(engine, index, obj);
+                self.host.released(engine, obj);
+            }
+            return;
+        }
+        let model = self.state.borrow().model.clone();
+        let held = model
+            .as_ref()
+            .map_or(LetGo::Last, |m| m.let_go_delegate(engine, obj, self.owner));
+        match held {
+            // Another view has it now and shows it where it is.
+            LetGo::Held => return,
+            // Out of here; another view still holds it (Qt 6.12).
+            LetGo::Shown => {
+                self.host.removed(engine, index, obj);
+                self.host.released(engine, obj);
+                if let Some(m) = &model {
+                    m.pass_on_delegate(engine, obj);
+                }
+                return;
+            }
+            LetGo::Last => {}
+        }
+        if !row.shown {
+            // The last to hold an object another view made.
+            if engine.is_alive(obj) {
+                engine.tell_destruction(obj, false);
+                if let Some(m) = &model {
+                    m.delegate_gone(engine, obj);
+                }
+                engine.destroy(obj);
+            }
+            return;
+        }
         self.host.removed(engine, index, obj);
         let host = self.host.clone();
         // `Component.onDestruction` runs when the row goes, before the next
@@ -571,6 +644,9 @@ impl Shared {
             }
             engine.tell_destruction(obj, false);
             host.released(engine, obj);
+            if let Some(m) = &model {
+                m.delegate_gone(engine, obj);
+            }
             engine.destroy(obj);
         };
         if !may_exit {
@@ -603,9 +679,30 @@ impl Shared {
                 st.model.clone(),
             )
         };
-        let (Some(component), Some(index), Some(model)) = (component, index, model) else {
+        let (Some(index), Some(model)) = (index, model) else {
             return;
         };
+        let component = match model.delegate_source() {
+            DelegateSource::View => component,
+            // As Qt: what the view itself was given comes first.
+            DelegateSource::Component(c) => component.or(c),
+            DelegateSource::Rows => {
+                if let Some(object) = model.row_object(index).filter(|o| engine.is_alive(*o)) {
+                    s.place_row(engine, id, object, true, true);
+                }
+                return;
+            }
+        };
+        let Some(component) = component else {
+            return;
+        };
+        if let Some((object, shown)) = model.shared_delegate(engine, index) {
+            // A row is one object, in one place at a time: shown here only
+            // when no other view shows it (Qt 6.12).
+            model.hold_delegate(engine, index, object, s.owner, !shown);
+            s.place_row(engine, id, object, false, !shown);
+            return;
+        }
         let Some(component) = crate::chooser::resolve_delegate(engine, component, &model, index)
         else {
             return;
@@ -675,6 +772,52 @@ impl Shared {
             }
         }
         self.host.allocated(engine, index, root, before);
+        model.delegate_allocated(engine, index, root);
+    }
+
+    /// Shows `object`, which a row here held while another view showed
+    /// it ([`Delegates::set_takes_freed`]).
+    fn show_freed(&self, engine: &Engine, object: ObjectId) {
+        let found = {
+            let mut st = self.state.borrow_mut();
+            let i = st
+                .rows
+                .iter()
+                .position(|r| r.object == Some(object) && !r.shown && !r.own);
+            i.map(|i| {
+                st.rows[i].shown = true;
+                (i, st.object_from(i + 1))
+            })
+        };
+        let Some((index, before)) = found else {
+            return;
+        };
+        self.placed_changed(engine);
+        self.host.allocated(engine, index, object, before);
+        self.host.added(engine, index, object);
+    }
+
+    /// Gives the row `id` an object it did not make: its own, or one
+    /// another view made for it. Placed only with `shows`.
+    fn place_row(&self, engine: &Engine, id: u64, object: ObjectId, own: bool, shows: bool) {
+        let found = {
+            let mut st = self.state.borrow_mut();
+            st.position(id).map(|i| {
+                let before = st.object_from(i + 1);
+                st.set_object(i, object);
+                st.rows[i].own = own;
+                st.rows[i].shown = shows;
+                (i, before)
+            })
+        };
+        let Some((index, before)) = found else {
+            return;
+        };
+        self.placed_changed(engine);
+        if shows {
+            self.host.allocated(engine, index, object, before);
+            self.host.added(engine, index, object);
+        }
     }
 
     fn finish_row(
@@ -684,13 +827,16 @@ impl Shared {
         component: ObjectId,
         made: Result<ObjectId, EngineError>,
     ) {
-        let index = {
+        let (index, model) = {
             let mut st = s.state.borrow_mut();
             let i = st.position(id);
             if let Some(i) = i {
                 st.rows[i].pending = None;
                 match &made {
-                    Ok(obj) => st.set_object(i, *obj),
+                    Ok(obj) => {
+                        st.set_object(i, *obj);
+                        st.rows[i].shown = true;
+                    }
                     // The row object went with the failed delegate.
                     Err(_) => st.rows[i].data = None,
                 }
@@ -698,10 +844,14 @@ impl Shared {
             if made.is_ok() {
                 st.created += 1;
             }
-            i
+            (i, st.model.clone())
         };
         match (made, index) {
             (Ok(obj), Some(i)) => {
+                if let Some(m) = &model {
+                    m.hold_delegate(engine, i, obj, s.owner, true);
+                    m.delegate_made(engine, i, obj);
+                }
                 s.placed_changed(engine);
                 s.host.added(engine, i, obj);
             }
@@ -885,6 +1035,8 @@ impl Shared {
                             object: None,
                             pending: None,
                             again: Again::default(),
+                            own: false,
+                            shown: false,
                         },
                     );
                     (old, id)
@@ -1796,6 +1948,9 @@ impl ViewDelegates {
             DelegateSource::Component(c) => component.or(c)?,
             DelegateSource::Rows => return s.adopt(engine, &model, index),
         };
+        if let Some(taken) = s.take(engine, &model, index) {
+            return Some(taken);
+        }
         let is_chooser = crate::chooser::is_chooser(engine, component);
         let component = crate::chooser::resolve_delegate(engine, component, &model, index)?;
         // A row that is an object shows that object's own properties: a
@@ -1811,6 +1966,7 @@ impl ViewDelegates {
                 })
             };
             if let Some((Some(object), Some(data))) = reused {
+                model.hold_delegate(engine, index, object, s.owner, true);
                 engine.batch(|| {
                     data.set_index(engine, index as i32);
                     data.refresh(engine, &model, index, &[]);
@@ -1934,17 +2090,20 @@ impl ViewDelegates {
             let chooser = st
                 .component
                 .is_some_and(|c| crate::chooser::is_chooser(engine, c));
-            let mut h = st.live.swap_remove(i);
+            let h = st.live.swap_remove(i);
             let poolable =
                 reuse && !chooser && !h.own && h.data.as_ref().is_some_and(Given::poolable);
-            if poolable {
-                h.index = None;
-                st.pool.push(h);
-                return true;
-            }
-            h
+            (h, poolable)
         };
-        s.destroy(engine, held);
+        let (mut held, poolable) = held;
+        // Another view holds it: it is not this view's to reuse or end.
+        let go = s.let_go(engine, &held);
+        if go == LetGo::Last && poolable {
+            held.index = None;
+            s.state.borrow_mut().pool.push(held);
+            return true;
+        }
+        s.end(engine, held, go);
         false
     }
 
@@ -1960,6 +2119,11 @@ impl ViewDelegates {
         };
         if held.pending.is_some() {
             self.shared.destroy(engine, held);
+            return;
+        }
+        let go = self.shared.let_go(engine, &held);
+        if go != LetGo::Last {
+            self.shared.end(engine, held, go);
             return;
         }
         if let Some(obj) = held.object {
@@ -2037,8 +2201,72 @@ impl ViewShared {
         Some((object, Made::Created))
     }
 
-    fn destroy(&self, engine: &Engine, mut held: Held) {
+    /// The object of a row another view holds, which the view asks for
+    /// now: it shows it, taken from where it was, as a list in Qt 6.12
+    /// does.
+    fn take(
+        &self,
+        engine: &Engine,
+        model: &Rc<dyn ItemModel>,
+        index: usize,
+    ) -> Option<(ObjectId, Made)> {
+        let (object, _) = model.shared_delegate(engine, index)?;
+        {
+            let mut st = self.state.borrow_mut();
+            if st.live.iter().any(|h| h.object == Some(object)) {
+                return None;
+            }
+            st.next_id += 1;
+            let id = st.next_id;
+            st.live.push(Held {
+                id,
+                index: Some(index),
+                data: None,
+                object: Some(object),
+                root: Some(object),
+                pending: None,
+                again_due: false,
+                again: Again::default(),
+                own: false,
+            });
+        }
+        model.hold_delegate(engine, index, object, self.owner, true);
+        self.host.allocated(engine, index, object);
+        Some((object, Made::Created))
+    }
+
+    /// Lets go of what `held` holds of a model that shares its rows'
+    /// objects among views.
+    fn let_go(&self, engine: &Engine, held: &Held) -> LetGo {
+        let (Some(obj), false) = (held.object, held.own) else {
+            return LetGo::Last;
+        };
+        let model = self.state.borrow().model.clone();
+        model.map_or(LetGo::Last, |m| m.let_go_delegate(engine, obj, self.owner))
+    }
+
+    fn destroy(&self, engine: &Engine, held: Held) {
+        let go = self.let_go(engine, &held);
+        self.end(engine, held, go);
+    }
+
+    /// Ends `held`, which [`ViewShared::let_go`] let go of with `go`.
+    fn end(&self, engine: &Engine, mut held: Held, go: LetGo) {
         held.again.cancel(engine);
+        match (go, held.object) {
+            (LetGo::Last, _) | (_, None) => {}
+            // Out of this view, alive for the views that hold it.
+            (LetGo::Shown, Some(obj)) => {
+                self.host.destroying(engine, obj);
+                let model = self.state.borrow().model.clone();
+                if let Some(m) = model {
+                    m.pass_on_delegate(engine, obj);
+                }
+                return;
+            }
+            // Another view shows it now.
+            (LetGo::Held, Some(_)) => return,
+        }
         if held.own {
             if let Some(obj) = held.object {
                 self.host.destroying(engine, obj);
@@ -2156,6 +2384,7 @@ impl ViewShared {
         match (made, index) {
             (Ok(obj), Some(index)) => {
                 if let (Some(index), Some(m)) = (index, &model) {
+                    m.hold_delegate(engine, index, obj, s.owner, true);
                     m.delegate_made(engine, index, obj);
                 }
                 if tell && let Some(index) = index {
