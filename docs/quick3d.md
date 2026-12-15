@@ -30,8 +30,6 @@ Sources: [Qt Quick 3D](https://doc.qt.io/qt-6/qtquick3d-index.html), [View3D](ht
 - **XR.**
 - **Qt's render-pass API.** Ljós has no `RenderPass` API, so none of what makes a pass or works on its textures is registered: `RenderPass`, `SubRenderPass`, `ColorAttachment`, `DepthStencilAttachment`, `DepthTextureAttachment`, `RenderPassTexture`, `RenderTargetBlend`, `PipelineStateOverride`, `RenderablesFilter` and the `ContentLayer` flags it filters by, a pass's `AddDefine` command, `RenderExtension` and `TextureProviderExtension` from `QtQuick3D`, and `QuadTextureProvider`, `RenderOutputProvider` and `SimpleQuadRenderer` from `QtQuick3D.Helpers`. The rest of the Helpers module is built (M10, M11, M12). `crates/qml_compat/src/tests/scene3d.rs` holds the list (`RENDER_PASSES`).
 - **Types not built yet**, each with the issue that builds it, the list `NOT_YET` beside `RENDER_PASSES`:
-  - `CubeMapTexture`: #1387.
-  - `SpecularGlossyMaterial`: #1391.
   - Baked lightmaps, `BakedLightmap`, `Lightmapper` and `LightmapperOutputWindow`: #1392.
 - **`TextureData` with depth or a block-compressed format.** Both are reported in the log and not drawn.
 - **Animations in a glTF file**, so a skin's joints and a mesh's morph weights stay as the file leaves them. Joints move when QML moves them.
