@@ -619,11 +619,12 @@ def morph_mesh():
     )
 
 
-def colored_mesh():
-    """A square 100 units across, every corner of it red."""
-    rows = [r + struct.pack("<4f", 1, 0, 0, 1) for r in square_rows(-50, 50, 50)]
+def colored_mesh(name="colored.mesh", rgba=(1, 0, 0, 1)):
+    """A square 100 units across, every corner of it `rgba` (red unless
+    asked)."""
+    rows = [r + struct.pack("<4f", *rgba) for r in square_rows(-50, 50, 50)]
     mesh_file(
-        HERE / "colored.mesh",
+        HERE / name,
         rows,
         [0, 1, 2, 0, 2, 3],
         [(0, 6)],
@@ -697,6 +698,40 @@ def jointed_mesh():
     mesh_file(HERE / "jointed.mesh", rows, [0, 1, 2, 0, 2, 3], [(0, 6)], attributes, 52, joints=1)
 
 
+def specgloss_gltf():
+    """A square 100 units across, lit, of KHR_materials_pbrSpecularGlossiness:
+    no diffuse colour and a specular colour of linear 0.2158605, #808080 in
+    sRGB, at a glossiness of 0.5."""
+    buf = Buffer()
+    attributes, indices = square(buf, 50)
+    uri = "data:application/octet-stream;base64," + base64.b64encode(buf.data).decode()
+    grey = 0.2158605
+    document = {
+        "asset": {"version": "2.0", "generator": "features/quick3d/models/gen.py"},
+        "extensionsUsed": ["KHR_materials_pbrSpecularGlossiness"],
+        "scene": 0,
+        "scenes": [{"nodes": [0]}],
+        "nodes": [{"name": "square", "mesh": 0}],
+        "meshes": [{"primitives": [{"attributes": attributes, "indices": indices, "material": 0}]}],
+        "materials": [
+            {
+                "name": "glossy",
+                "extensions": {
+                    "KHR_materials_pbrSpecularGlossiness": {
+                        "diffuseFactor": [0.0, 0.0, 0.0, 1.0],
+                        "specularFactor": [grey, grey, grey],
+                        "glossinessFactor": 0.5,
+                    }
+                },
+            }
+        ],
+        "buffers": [{"uri": uri, "byteLength": len(buf.data)}],
+        "bufferViews": buf.views,
+        "accessors": buf.accessors,
+    }
+    write(HERE / "specgloss.gltf", json.dumps(document, indent=1).encode())
+
+
 if __name__ == "__main__":
     square_gltf()
     pair_gltf()
@@ -712,4 +747,7 @@ if __name__ == "__main__":
     cube_mesh()
     morph_mesh()
     colored_mesh()
+    colored_mesh("half-red.mesh", (0.5, 0, 0, 1))
+    colored_mesh("half-red-green.mesh", (0.5, 1, 0, 1))
     jointed_mesh()
+    specgloss_gltf()

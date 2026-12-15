@@ -66,8 +66,8 @@ Feature: PrincipledMaterial and what every material has
   # half red over blue is #bc00bc one way and #800080 the other. The
   # tolerance takes either and neither colour alone. An opaque or masked
   # material leaves the alpha of its colour behind once it is drawn, and its
-  # opacity still blends, as Qt 6.11 draws them. The numbers are Ljós's:
-  # 2 is Opaque and 3 is Mask.
+  # opacity still blends, as Qt 6.11 draws them. The numbers are Qt's, in
+  # the documentation's order: 1 is Mask, 2 Blend and 3 Opaque.
   Rule: The alpha mode says what the colour's alpha and the opacity do
 
     Scenario: By default a material less than opaque blends
@@ -75,33 +75,33 @@ Feature: PrincipledMaterial and what every material has
       Then the pixel at 100, 100 of the window is within 40 of "#9e009e"
 
     Scenario: An opaque material ignores its colour's alpha
-      When the property "alphaMode" of "pbr" is set to 2
+      When the property "alphaMode" of "pbr" is set to 3
       And the property "baseColor" of "pbr" is set to "#80ff0000"
       Then the pixel at 100, 100 of the window is within 2 of "#ff0000"
 
     Scenario: An opaque material less than opaque still blends
-      When the property "alphaMode" of "pbr" is set to 2
+      When the property "alphaMode" of "pbr" is set to 3
       And the property "opacity" of "pbr" is set to 0.5
       Then the pixel at 100, 100 of the window is within 40 of "#9e009e"
 
     Scenario: A masked material whose colour's alpha is below the cutoff is not drawn
-      When the property "alphaMode" of "pbr" is set to 3
+      When the property "alphaMode" of "pbr" is set to 1
       And the property "baseColor" of "pbr" is set to "#66ff0000"
       Then the pixel at 100, 100 of the window is within 2 of "#0000ff"
 
     Scenario: A masked material at or above the cutoff is drawn opaque
-      When the property "alphaMode" of "pbr" is set to 3
+      When the property "alphaMode" of "pbr" is set to 1
       And the property "baseColor" of "pbr" is set to "#99ff0000"
       Then the pixel at 100, 100 of the window is within 2 of "#ff0000"
 
     Scenario: A masked material's opacity below the cutoff is not what it cuts by, and blends
-      When the property "alphaMode" of "pbr" is set to 3
+      When the property "alphaMode" of "pbr" is set to 1
       And the property "alphaCutoff" of "pbr" is set to 0.6
       And the property "opacity" of "pbr" is set to 0.5
       Then the pixel at 100, 100 of the window is within 40 of "#9e009e"
 
     Scenario: The cutoff is the material's own
-      When the property "alphaMode" of "pbr" is set to 3
+      When the property "alphaMode" of "pbr" is set to 1
       And the property "baseColor" of "pbr" is set to "#99ff0000"
       And the property "alphaCutoff" of "pbr" is set to 0.7
       Then the pixel at 100, 100 of the window is within 2 of "#0000ff"
