@@ -218,7 +218,7 @@ fn a_copy_s_alpha_blends_only_where_the_copies_have_transparency() {
 
 /// 20 units wide and 100 tall, from the origin up: the rows at 0 and 50
 /// follow joint 0, the top row joint 1.
-fn strip() -> CustomGeometry {
+pub(crate) fn strip() -> CustomGeometry {
     let mut bytes = Vec::new();
     for (y, joint) in [(0.0f32, 0u32), (50.0, 0), (100.0, 1)] {
         for x in [-10.0f32, 10.0] {

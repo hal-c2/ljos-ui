@@ -147,6 +147,87 @@ Feature: An environment's debug settings
         | shaded  | DebugSettings.None    | #6699c8 |
         | Normals | DebugSettings.Normals | #8080ff |
 
+    # The square faces the camera, and its CustomMaterial's own vertex
+    # program turns it half about y: the camera sees its back, though the
+    # mesh shows its front. The program leaves the normal as the mesh has
+    # it, towards the camera, so the back's, flipped, points away. Each
+    # edge takes the side of its triangle as the program places all three
+    # of its corners.
+    Scenario: The edges of a square its vertex program turned away are shaded as its back
+      Given the text file "over.vert":
+        """
+        void MAIN()
+        {
+            VERTEX = vec3(-VERTEX.x, VERTEX.y, -VERTEX.z);
+        }
+        """
+      And the text file "normal.frag":
+        """
+        void MAIN()
+        {
+            FRAGCOLOR = vec4(normalize(NORMAL) * 0.5 + 0.5, 1.0);
+        }
+        """
+      And the QML:
+        """qml
+        import QtQuick
+        import QtQuick3D
+        View3D {
+          width: 100; height: 100
+          environment: SceneEnvironment {
+            clearColor: "#000000"; backgroundMode: SceneEnvironment.Color
+            debugSettings.wireframeEnabled: true
+          }
+          PerspectiveCamera { z: 300 }
+          Model {
+            source: "#Rectangle"; scale: Qt.vector3d(3, 3, 1)
+            materials: CustomMaterial {
+              shadingMode: CustomMaterial.Unshaded; cullMode: Material.NoCulling
+              vertexShader: "over.vert"; fragmentShader: "normal.frag"
+            }
+          }
+        }
+        """
+      Then the pixel at 6, 50 of the window is within 8 of "#808000"
+      And the pixel at 93, 50 of the window is within 8 of "#808000"
+      And the pixel at 30, 50 of the window is "#000000"
+
+    # The Strip in the module Fixtures is 20 units wide and 100 tall, from
+    # the origin up; its top row follows the second joint alone. Moved down
+    # past the strip's foot and aside, not turned, that joint turns the
+    # two top triangles over, each with corners on both joints, while every
+    # corner's normal still points at the camera. Their edges show the back
+    # the triangles show, its normal flipped away: the bottom one runs
+    # along row 100 from column 150 to 170, clear of the rest.
+    @ljos-only
+    Scenario: The edges of skinned triangles their joints turned over are shaded as their back
+      Given the QML:
+        """qml
+        import QtQuick
+        import QtQuick3D
+        import Fixtures
+        View3D {
+          width: 200; height: 200
+          environment: SceneEnvironment {
+            clearColor: "#000000"; backgroundMode: SceneEnvironment.Color
+            debugSettings.wireframeEnabled: true
+            debugSettings.materialOverride: DebugSettings.Normals
+          }
+          OrthographicCamera { z: 600 }
+          Node { id: hip }
+          Node { id: knee; x: 60.5; y: -50.5 }
+          Model {
+            geometry: Strip {}
+            skin: Skin {
+              joints: [hip, knee]
+              inverseBindPoses: [Qt.matrix4x4(), Qt.matrix4x4(1, 0, 0, 0, 0, 1, 0, -50, 0, 0, 1, 0, 0, 0, 0, 1)]
+            }
+            materials: PrincipledMaterial { cullMode: Material.NoCulling }
+          }
+        }
+        """
+      Then the pixel at 160, 100 of the window is within 8 of "#808000"
+
     Scenario: The square is whole again with the wireframe off
       When the property "lines" of "root" is set to true
       And the property "lines" of "root" is set to false
