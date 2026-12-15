@@ -1,0 +1,14 @@
+[package]
+name = "ljos_example_cube_sky"
+description = "A sky box from six pictures (CubeMapTexture), a mirror ball reading the same cube as a samplerCube, and balls in SpecularGlossyMaterial"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+
+[lints]
+workspace = true
