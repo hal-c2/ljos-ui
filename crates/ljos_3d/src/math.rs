@@ -280,17 +280,21 @@ impl Mat4 {
     }
 
     /// The matrix scaled by a power of two, which is exact, to bring its
-    /// largest entry to between 1 and 2, and that power. `None` for one
-    /// with an entry that is not finite or none but zeros.
-    fn normalized(&self) -> Option<(Mat4, f32)> {
-        let largest = self.0.iter().flatten().fold(0.0f32, |m, v| m.max(v.abs()));
-        if !largest.is_finite() || largest == 0.0 {
+    /// largest entry to between 1 and 2, and that power, in two halves.
+    /// `None` for one with an entry that is not finite or none but zeros.
+    fn normalized(&self) -> Option<(Mat4, [f32; 2])> {
+        if self.0.iter().flatten().any(|v| !v.is_finite()) {
             return None;
         }
-        // In two halves, as 2^k alone overflows for a subnormal largest.
+        let largest = self.0.iter().flatten().fold(0.0f32, |m, v| m.max(v.abs()));
+        if largest == 0.0 {
+            return None;
+        }
+        // In two halves, as 2^k alone overflows for a subnormal largest;
+        // the halves are applied one after the other, never multiplied.
         let k = -(largest.log2().floor() as i32);
         let (a, b) = (2f32.powi(k / 2), 2f32.powi(k - k / 2));
-        Some((Mat4(self.0.map(|c| c.map(|v| v * a * b))), a * b))
+        Some((Mat4(self.0.map(|c| c.map(|v| v * a * b))), [a, b]))
     }
 
     /// The inverse of a projection, whose scale as a whole changes nothing
@@ -315,9 +319,9 @@ impl Mat4 {
     /// inverse's entries are not; the inverse found is scaled back by the
     /// same power, which is exact. `None` too where they are.
     pub fn inverse(&self) -> Option<Mat4> {
-        let (m, k) = self.normalized()?;
+        let (m, [a, b]) = self.normalized()?;
         let inv = m.cofactor_inverse()?;
-        let inv = Mat4(inv.0.map(|c| c.map(|v| v * k)));
+        let inv = Mat4(inv.0.map(|c| c.map(|v| v * a * b)));
         inv.0.iter().flatten().all(|v| v.is_finite()).then_some(inv)
     }
 
@@ -503,6 +507,28 @@ mod tests {
         }));
         assert_eq!(tiny.inverse(), None, "1e39 is more than an f32 holds");
         assert!(tiny.inverse_projective().is_some());
+    }
+
+    /// 4e-39 is brought to near 1 by 2^128, which an f32 does not hold
+    /// though its inverse, 2.5e38, is held.
+    #[test]
+    fn a_matrix_scaled_by_more_than_an_f32_holds_still_inverts() {
+        let tiny = Mat4(std::array::from_fn(|c| {
+            std::array::from_fn(|r| if c == r { 4e-39 } else { 0.0 })
+        }));
+        let inv = tiny.inverse().expect("2.5e38 is less than f32::MAX");
+        for i in 0..4 {
+            assert!((inv.0[i][i] * tiny.0[i][i] - 1.0).abs() < 1e-5, "{inv:?}");
+        }
+    }
+
+    #[test]
+    fn a_matrix_with_an_entry_not_a_number_has_no_inverse() {
+        let mut m = Mat4::IDENTITY;
+        m.0[0][1] = f32::NAN;
+        assert!(m.normalized().is_none());
+        assert_eq!(m.inverse(), None);
+        assert_eq!(m.inverse_projective(), None);
     }
 
     #[test]
