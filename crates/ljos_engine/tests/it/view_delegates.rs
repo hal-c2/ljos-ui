@@ -10,8 +10,9 @@ use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
 use ljos_engine::{
-    Atom, DelegateRows, DelegateSource, Engine, ItemModel, LjosListModel, Made, ModelChange,
-    ModelSignals, ObjectId, ObjectRows, QtObject, Urgency, Value, ViewDelegates, ViewHost,
+    Atom, DelegateHost, DelegateRows, DelegateSource, Delegates, Engine, ItemModel, LjosListModel,
+    Made, ModelChange, ModelSignals, ObjectId, ObjectRows, QtObject, RemovalOrder, Urgency, Value,
+    ViewDelegates, ViewHost,
 };
 use support::{Harness, engine};
 
@@ -633,6 +634,189 @@ Item {
     let (fresh, _) = first.request(e, 2, Urgency::Now).expect("row 2");
     assert_ne!(fresh, one);
     assert_eq!(h.get(fresh, "text"), Value::from("r1"));
+    assert!(h.warnings().is_empty(), "{:?}", h.warnings());
+}
+
+/// Rows of three, each object a `QtObject` with its index, and a view
+/// owner of its own for each view the test makes.
+fn shared_rows(h: &Harness, root: ObjectId, model: Option<Rc<dyn ItemModel>>) -> Rc<DelegateRows> {
+    let e = &h.engine;
+    let Value::Object(component) = h.get(root, "mine") else {
+        panic!("no component");
+    };
+    let rows = Rc::new(DelegateRows::default());
+    rows.set_model(
+        e,
+        model.or_else(|| Some(e.model_from_value(&Value::Int(3), Some(root)))),
+    );
+    rows.set_component(e, Some(component));
+    rows
+}
+
+const SHARED: &str = r#"import QtQuick
+Item {
+  property Component mine: Component { QtObject { property int at: index } }
+}
+"#;
+
+fn view_of(h: &Harness, root: ObjectId, rows: &Rc<DelegateRows>) -> (ObjectId, ViewDelegates) {
+    let e = &h.engine;
+    let owner = e.create_native(QtObject::default(), Some(root)).unwrap();
+    let d = ViewDelegates::new(owner, Rc::new(Told::default()));
+    d.set_source(e, Some(rows.clone()), None);
+    (owner, d)
+}
+
+#[test]
+fn held_rows_follow_their_rows_through_moves_and_removals() {
+    let h = engine();
+    let root = h.load(SHARED);
+    let e = &h.engine;
+    let labels = Labels::of(4);
+    let holder = model_object(&h, root, &labels);
+    let rows = shared_rows(&h, root, e.object_model(holder));
+    let (_, first) = view_of(&h, root, &rows);
+    let o: Vec<ObjectId> = (0..4)
+        .map(|i| first.request(e, i, Urgency::Now).expect("row").0)
+        .collect();
+
+    // Row 0 goes to the end.
+    let moved = labels.rows.borrow_mut().remove(0);
+    labels.rows.borrow_mut().push(moved);
+    labels.signals().rows_moved(e, 0, 3, 1);
+    assert_eq!(rows.shared_delegate(e, 3), Some((o[0], true)));
+    assert_eq!(rows.shared_delegate(e, 0), Some((o[1], true)));
+    assert_eq!(rows.shared_delegate(e, 2), Some((o[3], true)));
+
+    // Row 1 (o[2]) goes: those after it move up.
+    labels.remove(e, 1, 1);
+    assert_eq!(rows.shared_delegate(e, 1), Some((o[3], true)));
+    assert_eq!(rows.shared_delegate(e, 2), Some((o[0], true)));
+    assert_eq!(rows.shared_delegate(e, 3), None);
+
+    // Another view asked for a row is given the object it has now.
+    let (_, second) = view_of(&h, root, &rows);
+    assert_eq!(second.request(e, 2, Urgency::Now).map(|r| r.0), Some(o[0]));
+    assert!(h.warnings().is_empty(), "{:?}", h.warnings());
+}
+
+/// Writes down the rows a `Delegates` placed and took out.
+#[derive(Default)]
+struct Placed {
+    log: RefCell<Vec<String>>,
+}
+
+impl DelegateHost for Placed {
+    fn added(&self, _: &Engine, index: usize, _: ObjectId) {
+        self.log.borrow_mut().push(format!("added{index}"));
+    }
+    fn removed(&self, _: &Engine, index: usize, _: ObjectId) {
+        self.log.borrow_mut().push(format!("removed{index}"));
+    }
+    fn count_changed(&self, _: &Engine, _: usize) {}
+}
+
+struct Behind {
+    rows: Rc<DelegateRows>,
+    list_owner: ObjectId,
+    list: ViewDelegates,
+    owner: ObjectId,
+    taker: Delegates,
+    placed: Rc<Placed>,
+    /// Row 1's object, which the list made.
+    one: ObjectId,
+}
+
+/// A list that shows row 1, and then delegates that take freed rows
+/// over the same rows: they hold row 1 without showing it, and keep it.
+fn taker_behind_a_list(h: &Harness, root: ObjectId) -> Behind {
+    let e = &h.engine;
+    let rows = shared_rows(h, root, None);
+    let (list_owner, list) = view_of(h, root, &rows);
+    let (one, _) = list.request(e, 1, Urgency::Now).expect("row 1");
+    let owner = e.create_native(QtObject::default(), Some(root)).unwrap();
+    let placed = Rc::new(Placed::default());
+    let taker = Delegates::new(owner, placed.clone(), RemovalOrder::FirstToLast);
+    taker.set_takes_freed(true);
+    taker.set_source(e, Some(rows.clone()), None);
+    assert_eq!(*placed.log.borrow(), ["added0", "added2"]);
+    assert_eq!(taker.created(), 2, "row 1 is the list's object");
+    assert_eq!(taker.object_at(1), Some(one));
+    assert_eq!(rows.shared_delegate(e, 1), Some((one, true)));
+    assert_eq!(e.owner(one), Some(owner), "the taker keeps what it holds");
+    Behind {
+        rows,
+        list_owner,
+        list,
+        owner,
+        taker,
+        placed,
+        one,
+    }
+}
+
+#[test]
+fn delegates_that_take_freed_rows_show_one_the_list_lets_go() {
+    let h = engine();
+    let root = h.load(SHARED);
+    let e = &h.engine;
+    let Behind {
+        rows,
+        list,
+        owner,
+        taker,
+        placed,
+        one,
+        ..
+    } = taker_behind_a_list(&h, root);
+
+    assert!(!list.release(e, one, false));
+    assert_eq!(*placed.log.borrow(), ["added0", "added2", "added1"]);
+    assert_eq!(rows.shared_delegate(e, 1), Some((one, true)));
+    assert_eq!(e.owner(one), Some(owner));
+    assert_eq!(h.num(one, "at"), 1.0);
+
+    // Without taking freed rows, the row stays out of sight (Qt 6.12).
+    let other = shared_rows(&h, root, None);
+    let (_, list) = view_of(&h, root, &other);
+    let (two, _) = list.request(e, 1, Urgency::Now).expect("row 1");
+    let host = Rc::new(Placed::default());
+    let repeater = Delegates::new(root, host.clone(), RemovalOrder::FirstToLast);
+    repeater.set_source(e, Some(other.clone()), None);
+    assert!(!list.release(e, two, false));
+    assert_eq!(*host.log.borrow(), ["added0", "added2"]);
+    assert_eq!(other.shared_delegate(e, 1), Some((two, false)));
+    drop(taker);
+    assert!(h.warnings().is_empty(), "{:?}", h.warnings());
+}
+
+#[test]
+fn delegates_that_take_freed_rows_show_one_whose_list_is_destroyed() {
+    let h = engine();
+    let root = h.load(SHARED);
+    let e = &h.engine;
+    let Behind {
+        rows,
+        list_owner,
+        list,
+        taker,
+        placed,
+        one,
+        ..
+    } = taker_behind_a_list(&h, root);
+
+    // The list goes without letting go: its `destroyed` hands row 1 on.
+    e.destroy_now(list_owner);
+    drop(list);
+    assert!(e.is_alive(one), "the taker owned it");
+    assert_eq!(*placed.log.borrow(), ["added0", "added2", "added1"]);
+    assert_eq!(rows.shared_delegate(e, 1), Some((one, true)));
+
+    // The last holder to let go ends it.
+    taker.set_source(e, None, None);
+    e.process_deferred_deletes();
+    assert!(!e.is_alive(one));
+    assert_eq!(rows.shared_delegate(e, 1), None);
     assert!(h.warnings().is_empty(), "{:?}", h.warnings());
 }
 
