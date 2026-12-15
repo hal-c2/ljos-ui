@@ -684,8 +684,12 @@ impl Camera {
             Camera::Orthographic { .. } => true,
             Camera::Perspective { .. } | Camera::Frustum { .. } => false,
             Camera::Custom { projection, .. } => {
+                // Scaling a projection as a whole keeps its rays, so the
+                // terms `w` takes from x, y and z are weighed against the
+                // matrix's largest entry, not against a fixed size.
                 let m = projection.0;
-                m[0][3].abs() < 1e-6 && m[1][3].abs() < 1e-6 && m[2][3].abs() < 1e-6
+                let tiny = m.iter().flatten().fold(0.0f32, |a, v| a.max(v.abs())) * 1e-6;
+                m[0][3].abs() <= tiny && m[1][3].abs() <= tiny && m[2][3].abs() <= tiny
             }
         }
     }
@@ -1760,6 +1764,15 @@ mod tests {
             frustum_culling: false,
         };
         assert!(flat.is_orthographic());
+        // The same two, every entry scaled small or large: still the same.
+        for scale in [1.0 / 2_097_152.0, 4096.0] {
+            let scaled = |m: Mat4| Camera::Custom {
+                projection: Mat4(m.0.map(|c| c.map(|v| v * scale))),
+                frustum_culling: false,
+            };
+            assert!(!scaled(gl).is_orthographic(), "{scale}");
+            assert!(scaled(Mat4::IDENTITY).is_orthographic(), "{scale}");
+        }
     }
 
     #[test]
