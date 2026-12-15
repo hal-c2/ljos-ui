@@ -299,6 +299,13 @@ fn application_ends(w: &mut LjosWorld) -> StepResult {
     w.each(|b| b.application()?.end())
 }
 
+// As `ljos run app.qml -- <arguments>` says them: split at spaces.
+#[given(regex = r#"^the application is started with the arguments "([^"]*)"$"#)]
+fn started_with(w: &mut LjosWorld, arguments: String) -> StepResult {
+    let arguments: Vec<String> = arguments.split_whitespace().map(str::to_owned).collect();
+    w.each(|b| b.application()?.started_with(&arguments))
+}
+
 #[then(regex = r"^the application was (not )?asked to quit$")]
 fn asked_to_quit(w: &mut LjosWorld, not: String) -> StepResult {
     let want = not.is_empty();
