@@ -539,13 +539,13 @@ struct RowOwners {
     of: RefCell<HashMap<ObjectId, (ObjectId, &'static ListKind)>>,
 }
 
-/// `object` is the delegate of a row of `owner`, whoever made it. False
-/// if that was known.
 /// Whether the control's rows are those of its `delegateModel`.
 fn shares_rows(k: &ListKind, e: &Engine, owner: ObjectId) -> bool {
     (k.state)(e, owner).is_some_and(|s| s.list_rows.borrow().is_some())
 }
 
+/// `object` is the delegate of a row of `owner`, whoever made it. False
+/// if that was known.
 fn own_row(e: &Engine, k: &'static ListKind, owner: ObjectId, object: ObjectId) -> bool {
     e.extension::<RowOwners>()
         .of
