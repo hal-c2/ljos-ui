@@ -7,6 +7,7 @@
 //! since the last, so a busy page costs one wake per frame and an idle
 //! one none.
 
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 
 use ljos_engine::{Engine, ObjectId};
@@ -95,10 +96,18 @@ pub enum Event {
         id: u64,
         audio: bool,
     },
+    /// What the page the view shows posted to it (`ljosHost.postMessage`),
+    /// as JSON.
+    Message(String),
     /// What the engine's log is to say of how the backend served the
     /// page, as why a page's question went on without the view asked.
     Note(String),
 }
+
+/// How many messages from a page wait for the Engine thread at most: a
+/// page posting in a loop faster than the view takes them loses the rest,
+/// and is told once, rather than growing the queue without end.
+pub const MESSAGES_WAITING: usize = 4096;
 
 /// Where a page is about to go, as the view is asked about it.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -193,6 +202,9 @@ pub trait Browser {
     fn run_script(&self, id: u64, source: &str, world: i32);
     /// The scripts every page gets from its next load on.
     fn set_scripts(&self, scripts: &[Script]);
+    /// Hands `json`, a value written as JSON, to the page the view shows
+    /// now, as a `message` event on its `ljosHost`.
+    fn post_message(&self, json: &str);
     fn mouse(&self, event: Mouse);
     /// A turn of the wheel in pixels, at a point of the view.
     fn wheel(&self, x: f64, y: f64, dx: f64, dy: f64, modifiers: u32);
@@ -230,6 +242,8 @@ pub struct Sink {
     view: ObjectId,
     post: Post,
     queue: Arc<Mutex<Vec<Event>>>,
+    /// The [`Event::Message`]s in `queue`, changed only under its lock.
+    messages: Arc<AtomicUsize>,
 }
 
 impl std::fmt::Debug for Sink {
@@ -249,6 +263,7 @@ impl Sink {
             view,
             post: Platform::of(engine).poster(),
             queue: Arc::default(),
+            messages: Arc::default(),
         }
     }
 
@@ -275,14 +290,32 @@ impl Sink {
         if let Event::Frame(_) = event {
             queue.retain(|e| !matches!(e, Event::Frame(_)));
         }
+        if let Event::Message(_) = event {
+            let waiting = self.messages.load(Ordering::Relaxed);
+            if waiting >= MESSAGES_WAITING {
+                return;
+            }
+            self.messages.store(waiting + 1, Ordering::Relaxed);
+            if waiting + 1 == MESSAGES_WAITING {
+                queue.push(Event::Note(format!(
+                    "a page posted more than {MESSAGES_WAITING} messages before its view took \
+                     them: the rest of them are dropped"
+                )));
+            }
+        }
         queue.push(event);
         drop(queue);
         if first {
             let queue = self.queue.clone();
+            let messages = self.messages.clone();
             let view = self.view;
             self.post.send(move |e| {
-                let events =
-                    std::mem::take(&mut *queue.lock().unwrap_or_else(PoisonError::into_inner));
+                let events = {
+                    let mut queue = queue.lock().unwrap_or_else(PoisonError::into_inner);
+                    // Counted and taken under the one lock.
+                    messages.store(0, Ordering::Relaxed);
+                    std::mem::take(&mut *queue)
+                };
                 for event in events {
                     crate::view::apply(e, view, event);
                 }

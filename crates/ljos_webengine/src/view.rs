@@ -355,6 +355,10 @@ impl WebEngineView {
     fn permission_requested(permission: Option<ObjectId>);
     #[ljos(signal, name = "desktopMediaRequested")]
     fn desktop_media_requested(request: Option<ObjectId>);
+    /// Ljós's own: what the page posted with `ljosHost.postMessage`, a
+    /// copy made through JSON (ARCHITECTURE.md §7.9, "Messages").
+    #[ljos(signal, name = "messageReceived")]
+    fn message_received(message: Value);
 
     #[ljos(invokable, name = "goBack")]
     fn go_back(cx: &Cx) {
@@ -427,6 +431,25 @@ impl WebEngineView {
             0
         };
         browser.run_script(id, &source, world);
+    }
+
+    /// Ljós's own: posts `message` to the page the view shows now, which
+    /// gets a copy made through JSON as the `data` of a `message` event on
+    /// its `ljosHost`. A value JSON cannot write (`undefined`, a function)
+    /// throws here; a view showing no page yet drops it.
+    #[ljos(invokable, name = "postMessage")]
+    fn post_message(cx: &Cx, message: Value) -> Result<(), EngineError> {
+        let e = cx.engine;
+        let stringify = e.eval_js("JSON.stringify")?;
+        let Some(Value::String(json)) = e.call_js(&stringify, &[message]) else {
+            return Err(EngineError::Invoke(
+                "TypeError: postMessage: the message cannot be written as JSON".into(),
+            ));
+        };
+        if let Some(b) = browser(e, cx.this) {
+            b.post_message(&json);
+        }
+        Ok(())
     }
 
     /// What a person could ask of the page: going back or forward,
@@ -1134,6 +1157,11 @@ pub(crate) fn apply(e: &Engine, me: ObjectId, event: Event) {
             }
         }
         Event::DesktopMedia { id, audio } => ask_desktop_media(e, me, id, audio),
+        Event::Message(json) => {
+            // The page's own script wrote it, so it is JSON.
+            let message = serde_json::from_str(&json).map_or(Value::Undefined, |v| from_json(&v));
+            let _ = e.emit_by_name(me, "messageReceived", &[message]);
+        }
         Event::Note(note) => e.log(LogLevel::Info, crate::CATEGORY, note),
     }
 }
