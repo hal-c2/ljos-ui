@@ -12,7 +12,9 @@
 //! and RADV says the same of a triangle outlined. So each vertex drawn
 //! carries the other corners of its triangle ([`End`]), from which the
 //! vertex stage finds the side the triangle shows, and the edge is shaded
-//! as that side is. The vertices are made once per mesh, taken apart from
+//! as that side is. It reads those corners' own attributes from a texture
+//! of the mesh's vertices, so each is placed on its own joints and by a
+//! custom material's VERTEX program run for it. The vertices are made once per mesh, taken apart from
 //! its triangles, as a vertex several triangles share is in each of them.
 
 use std::collections::HashSet;

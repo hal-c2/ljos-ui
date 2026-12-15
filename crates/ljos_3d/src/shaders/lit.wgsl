@@ -156,6 +156,10 @@ struct Model {
 // A skinned model's joints: each one's place times its inverse bind pose.
 // 256 fill WebGL2's smallest uniform block.
 @group(1) @binding(1) var<uniform> skin_joints: array<mat4x4<f32>, 256>;
+// While a wireframe is drawn, every vertex of its mesh, CORNER_TEXELS
+// texels each (gpu_extra::corner_texels), floats by their bits: an edge's
+// vertex reads its triangle's other corners here. Zeros otherwise.
+@group(1) @binding(2) var corner_texels: texture_2d<u32>;
 // Colour maps are sRGB textures, read as linear light; the others as they
 // are stored. A missing map is white.
 @group(2) @binding(0) var base_map: texture_2d<f32>;
@@ -762,10 +766,30 @@ fn edge_out(v: VsOut, facing: f32) -> EdgeOut {
     return EdgeOut(v.clip, v.normal, v.world, v.uv, v.tangent, v.uv1, v.color, facing);
 }
 
-// Where a corner of the vertex's triangle is, placed as the vertex itself
-// is: a skinned triangle's corners follow this vertex's joints.
-fn corner_clip(corner: vec3<f32>, copy: Instance, skin: mat4x4<f32>) -> vec4<f32> {
-    return frame.view_proj * (copy_place(copy) * model.world * skin * vec4<f32>(corner, 1.0));
+const CORNER_TEXELS: u32 = 7u;
+
+// Texel `k` of mesh vertex `vertex` in corner_texels, which holds as many
+// whole vertices in a row as fit.
+fn corner_texel(vertex: u32, k: u32) -> vec4<u32> {
+    let per_row = max(textureDimensions(corner_texels).x / CORNER_TEXELS, 1u);
+    let at = vec2<u32>((vertex % per_row) * CORNER_TEXELS + k, vertex / per_row);
+    return textureLoad(corner_texels, at, 0);
+}
+
+fn corner_float(vertex: u32, k: u32) -> vec4<f32> {
+    return bitcast<vec4<f32>>(corner_texel(vertex, k));
+}
+
+// Where mesh vertex `vertex`, a corner of the vertex's triangle, is: on
+// its own joints, as the triangle drawn filled places it, where the mesh
+// has joints (`skinned`).
+fn corner_clip(vertex: u32, copy: Instance, skinned: bool) -> vec4<f32> {
+    var skin = IDENTITY;
+    if skinned {
+        skin = skin_matrix(corner_texel(vertex, 4u), corner_float(vertex, 5u));
+    }
+    let position = corner_float(vertex, 0u).xyz;
+    return frame.view_proj * (copy_place(copy) * model.world * skin * vec4<f32>(position, 1.0));
 }
 
 @vertex
@@ -775,11 +799,11 @@ fn vs_edges(
     @location(2) uv: vec2<f32>,
     @location(3) tangent: vec4<f32>,
     copy: Instance,
-    @location(13) next: vec3<f32>,
-    @location(14) after: vec3<f32>,
+    @location(13) next: u32,
+    @location(14) after: u32,
 ) -> EdgeOut {
     let v = shade_vertex(position, normal, uv, uv, tangent, copy, IDENTITY, IDENTITY3);
-    let facing = edge_facing(v.clip, corner_clip(next, copy, IDENTITY), corner_clip(after, copy, IDENTITY));
+    let facing = edge_facing(v.clip, corner_clip(next, copy, false), corner_clip(after, copy, false));
     return edge_out(v, facing);
 }
 
@@ -794,12 +818,11 @@ fn vs_extra_edges(
     @location(9) joints: vec4<u32>,
     @location(10) weights: vec4<f32>,
     @location(12) color: vec4<f32>,
-    @location(13) next: vec3<f32>,
-    @location(14) after: vec3<f32>,
+    @location(13) next: u32,
+    @location(14) after: u32,
 ) -> EdgeOut {
-    let skin = skin_matrix(joints, weights);
     let v = extra_vertex(position, normal, uv, tangent, copy, uv1, joints, weights, color);
-    let facing = edge_facing(v.clip, corner_clip(next, copy, skin), corner_clip(after, copy, skin));
+    let facing = edge_facing(v.clip, corner_clip(next, copy, true), corner_clip(after, copy, true));
     return edge_out(v, facing);
 }
 

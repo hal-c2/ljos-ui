@@ -102,21 +102,23 @@ pub(crate) fn extra_layout() -> wgpu::VertexBufferLayout<'static> {
 }
 
 /// What a vertex of a wireframe knows of its triangle
-/// ([`crate::wire::End`]): where its other two corners are, in its
-/// winding, and the vertex the end was in the mesh, which a custom
-/// material's VERTEX_INDEX names.
+/// ([`crate::wire::End`]): which vertices of the mesh its other two
+/// corners are, in its winding, and which one it is itself, which a custom
+/// material's VERTEX_INDEX names. Each corner is placed from its own
+/// attributes ([`corner_texels`]), so it follows its own joints and a
+/// custom material's VERTEX program run for it.
 #[repr(C)]
 #[derive(Clone, Copy, Pod, Zeroable)]
 pub(crate) struct EdgeCorners {
-    pub next: [f32; 3],
-    pub after: [f32; 3],
+    pub next: u32,
+    pub after: u32,
     pub source: u32,
 }
 
 /// After every location the other buffers take: 16 in all, WebGL2's most.
 pub(crate) const EDGE_ATTRIBUTES: [wgpu::VertexAttribute; 3] = wgpu::vertex_attr_array![
-    13 => Float32x3,
-    14 => Float32x3,
+    13 => Uint32,
+    14 => Uint32,
     15 => Uint32,
 ];
 
@@ -160,7 +162,86 @@ pub(crate) fn upload_extra(device: &wgpu::Device, mesh: &Mesh) -> Option<wgpu::B
 /// Bytes one skin's joints take: a slot of the joint buffer.
 pub(crate) const JOINT_SLOT: u64 = (MAX_JOINTS * std::mem::size_of::<Mat4>()) as u64;
 
-/// A model's uniforms and its joints, each at a dynamic offset.
+/// Texels a mesh vertex takes in a wireframe's corner texture, in this
+/// order: position, normal, the two UV sets, tangent, joints, weights,
+/// colour. lit.wgsl's `corner_texel` reads them so.
+pub(crate) const CORNER_TEXELS: u32 = 7;
+
+/// Every vertex of `mesh` as [`CORNER_TEXELS`] texels of four 32-bit
+/// words, floats by their bits, for a texture `width` texels wide (a
+/// multiple of [`CORNER_TEXELS`]) and as many rows as they fill, the last
+/// padded. A mesh with no second buffer reads as its vertex stage has it:
+/// UV1 its UV0, no joints, white.
+pub(crate) fn corner_texels(mesh: &Mesh, tangents: &[[f32; 4]], width: u32) -> Vec<[u32; 4]> {
+    let per_row = (width / CORNER_TEXELS).max(1) as usize;
+    let n = mesh.positions.len();
+    let rows = n.div_ceil(per_row).max(1);
+    let mut texels = vec![[0u32; 4]; rows * per_row * CORNER_TEXELS as usize];
+    let bits = |v: [f32; 4]| v.map(f32::to_bits);
+    let three = |v: Option<&[f32; 3]>| {
+        let v = v.copied().unwrap_or_default();
+        [v[0], v[1], v[2], 0.0]
+    };
+    for i in 0..n {
+        let uv = mesh.uvs.get(i).copied().unwrap_or_default();
+        let uv1 = mesh.uv1.get(i).copied().unwrap_or(uv);
+        let at = i * CORNER_TEXELS as usize;
+        texels[at] = bits(three(mesh.positions.get(i)));
+        texels[at + 1] = bits(three(mesh.normals.get(i)));
+        texels[at + 2] = bits([uv[0], uv[1], uv1[0], uv1[1]]);
+        texels[at + 3] = bits(tangents.get(i).copied().unwrap_or_default());
+        texels[at + 4] = mesh
+            .joints
+            .get(i)
+            .copied()
+            .unwrap_or_default()
+            .map(u32::from);
+        texels[at + 5] = bits(mesh.weights.get(i).copied().unwrap_or_default());
+        texels[at + 6] = bits(mesh.colors.get(i).copied().unwrap_or([1.0; 4]));
+    }
+    texels
+}
+
+/// The size of the texture [`corner_texels`] fill for `vertices` mesh
+/// vertices, rows of whole vertices no wider than `limit`; `None` when
+/// they need more rows than `limit` too.
+pub(crate) fn corner_size(vertices: usize, limit: u32) -> Option<[u32; 2]> {
+    let per_row = (limit / CORNER_TEXELS).max(1);
+    let n = u32::try_from(vertices.max(1)).ok()?;
+    let width = n.min(per_row) * CORNER_TEXELS;
+    let rows = n.div_ceil(per_row);
+    (width <= limit && rows <= limit).then_some([width, rows])
+}
+
+/// The corner texture of a wireframe that has none: all zeros, so every
+/// corner it reads is at the origin and a triangle shows its front.
+pub(crate) fn no_corners(device: &wgpu::Device) -> wgpu::TextureView {
+    corner_texture(device, [1, 1]).create_view(&wgpu::TextureViewDescriptor::default())
+}
+
+pub(crate) fn corner_texture(device: &wgpu::Device, [width, height]: [u32; 2]) -> wgpu::Texture {
+    crate::counted::create_texture(
+        device,
+        &wgpu::TextureDescriptor {
+            label: Some("ljos_3d wireframe corners"),
+            size: wgpu::Extent3d {
+                width,
+                height,
+                depth_or_array_layers: 1,
+            },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: wgpu::TextureFormat::Rgba32Uint,
+            usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+            view_formats: &[],
+        },
+    )
+}
+
+/// A model's uniforms and its joints, each at a dynamic offset, and the
+/// corner texture of the wireframe drawn, if one is
+/// ([`corner_texels`]).
 pub(crate) fn model_layout(device: &wgpu::Device) -> wgpu::BindGroupLayout {
     let entry = |binding| wgpu::BindGroupLayoutEntry {
         binding,
@@ -174,7 +255,20 @@ pub(crate) fn model_layout(device: &wgpu::Device) -> wgpu::BindGroupLayout {
     };
     device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
         label: Some("ljos_3d model"),
-        entries: &[entry(0), entry(1)],
+        entries: &[
+            entry(0),
+            entry(1),
+            wgpu::BindGroupLayoutEntry {
+                binding: 2,
+                visibility: wgpu::ShaderStages::VERTEX,
+                ty: wgpu::BindingType::Texture {
+                    sample_type: wgpu::TextureSampleType::Uint,
+                    view_dimension: wgpu::TextureViewDimension::D2,
+                    multisampled: false,
+                },
+                count: None,
+            },
+        ],
     })
 }
 

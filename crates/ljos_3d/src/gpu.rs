@@ -239,12 +239,19 @@ impl GpuMesh {
 }
 
 /// A mesh's wireframe, each vertex of its own ([`wire::End`]): a vertex
-/// carries its triangle's other corners, and one several triangles share
-/// is a vertex of each.
+/// carries which vertices of the mesh its triangle's other corners are,
+/// and one several triangles share is a vertex of each. Every vertex of
+/// the mesh is in `texels` ([`gpu_extra::corner_texels`]), so the vertex
+/// stage places each corner from its own attributes.
 struct WireMesh {
+    /// Names it among the wireframes a target binds ([`Target::wire_groups`]).
+    id: u64,
     vertices: wgpu::Buffer,
     extra: Option<wgpu::Buffer>,
     corners: wgpu::Buffer,
+    /// `None` for a mesh with more vertices than a texture of the
+    /// device's largest size holds: its triangles show their front.
+    texels: Option<wgpu::TextureView>,
     count: u32,
 }
 
@@ -333,6 +340,9 @@ pub struct Renderer {
     shadow_sampler: wgpu::Sampler,
     /// What a frame without shadows binds where the maps go.
     no_shadows: shadow::Maps,
+    /// What the model group binds as a wireframe's corners when no
+    /// wireframe is drawn ([`gpu_extra::no_corners`]).
+    no_corners: wgpu::TextureView,
 }
 
 impl std::fmt::Debug for Renderer {
@@ -379,6 +389,10 @@ pub struct Target {
     /// What is kept of the instanced models' copies between frames.
     copies: HeldCopies,
     model_group: wgpu::BindGroup,
+    /// The model group again with each wireframe's corners bound in
+    /// place of none, by [`WireMesh::id`]: made when a wireframe is first
+    /// drawn, kept while it is drawn and the model group stays.
+    wire_groups: HashMap<u64, wgpu::BindGroup>,
     model_capacity: u64,
     /// The copies every draw reads a range of; row 0 is the identity, a
     /// model drawn once.
@@ -593,6 +607,7 @@ impl Target {
             model_capacity,
             renderer.model_stride,
             &joints.buffer,
+            &renderer.no_corners,
         );
         Target {
             capture: None,
@@ -606,6 +621,7 @@ impl Target {
             frame_group,
             model_buffer,
             model_group,
+            wire_groups: HashMap::new(),
             model_capacity,
             instances,
             joints,
@@ -858,6 +874,7 @@ fn model_slots(
     capacity: u64,
     stride: u64,
     joints: &wgpu::Buffer,
+    corners: &wgpu::TextureView,
 ) -> (wgpu::Buffer, wgpu::BindGroup) {
     let buffer = crate::counted::create_buffer(
         device,
@@ -868,7 +885,7 @@ fn model_slots(
             mapped_at_creation: false,
         },
     );
-    let group = model_group(device, layout, &buffer, joints);
+    let group = model_group(device, layout, &buffer, joints, corners);
     (buffer, group)
 }
 
@@ -877,6 +894,7 @@ fn model_group(
     layout: &wgpu::BindGroupLayout,
     models: &wgpu::Buffer,
     joints: &wgpu::Buffer,
+    corners: &wgpu::TextureView,
 ) -> wgpu::BindGroup {
     crate::counted::create_bind_group(
         device,
@@ -899,6 +917,10 @@ fn model_group(
                         offset: 0,
                         size: wgpu::BufferSize::new(JOINT_SLOT),
                     }),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 2,
+                    resource: wgpu::BindingResource::TextureView(corners),
                 },
             ],
         },
@@ -1890,6 +1912,7 @@ impl Renderer {
             surfaces: gbuffer::Surfaces::default(),
             shadow_sampler: shadow::sampler(device),
             no_shadows: shadow::maps(device, 1, shadow::layer_count(0)),
+            no_corners: gpu_extra::no_corners(device),
         }
     }
 
@@ -2215,7 +2238,7 @@ impl Renderer {
     /// Makes what `key`'s wireframe is drawn with `wire`, once: from the
     /// primitive made again, or the geometry decoded again, as the
     /// triangles uploaded are not kept on this side.
-    fn wire_mesh(&mut self, device: &wgpu::Device, key: MeshKey, wire: Wire) {
+    fn wire_mesh(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, key: MeshKey, wire: Wire) {
         let unmade = |m: &&mut GpuMesh| m.wire(wire).is_none();
         let (mesh, source) = match key {
             MeshKey::Primitive(p) => match self.meshes.get_mut(&p).filter(unmade) {
@@ -2237,7 +2260,7 @@ impl Renderer {
             }
         };
         if let Some(slot) = mesh.wire_mut(wire) {
-            *slot = Some(upload_wire(device, &source, wire));
+            *slot = Some(upload_wire(device, queue, &source, wire));
         }
     }
 
@@ -2434,7 +2457,8 @@ fn upload(device: &wgpu::Device, mesh: &Mesh) -> GpuMesh {
 /// What `mesh`'s wireframe is drawn with `wire` ([`Wire::ends`]). Its
 /// tangents are found over its triangles, as the filled mesh's are, before
 /// they are taken apart.
-fn upload_wire(device: &wgpu::Device, mesh: &Mesh, wire: Wire) -> WireMesh {
+fn upload_wire(device: &wgpu::Device, queue: &wgpu::Queue, mesh: &Mesh, wire: Wire) -> WireMesh {
+    static WIRES: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
     let ends = wire.ends(&mesh.indices);
     let tangents = mesh.tangents();
     let at = |v: &[[f32; 3]], i: u32| v.get(i as usize).copied().unwrap_or_default();
@@ -2453,8 +2477,8 @@ fn upload_wire(device: &wgpu::Device, mesh: &Mesh, wire: Wire) -> WireMesh {
     let corners: Vec<gpu_extra::EdgeCorners> = ends
         .iter()
         .map(|e| gpu_extra::EdgeCorners {
-            next: at(&mesh.positions, e.next),
-            after: at(&mesh.positions, e.after),
+            next: e.next,
+            after: e.after,
             source: e.vertex,
         })
         .collect();
@@ -2492,9 +2516,42 @@ fn upload_wire(device: &wgpu::Device, mesh: &Mesh, wire: Wire) -> WireMesh {
             bytemuck::cast_slice(&vertices),
         ),
         extra: gpu_extra::upload_extra(device, &apart),
-        corners: buffer("ljos_3d wireframe corners", bytemuck::cast_slice(&corners)),
+        corners: buffer("ljos_3d wireframe ends", bytemuck::cast_slice(&corners)),
+        texels: upload_corners(device, queue, mesh, &tangents),
         count: ends.len() as u32,
+        id: WIRES.fetch_add(1, std::sync::atomic::Ordering::Relaxed),
     }
+}
+
+/// `mesh`'s vertices as a wireframe's vertex stage reads its corners
+/// ([`gpu_extra::corner_texels`]).
+fn upload_corners(
+    device: &wgpu::Device,
+    queue: &wgpu::Queue,
+    mesh: &Mesh,
+    tangents: &[[f32; 4]],
+) -> Option<wgpu::TextureView> {
+    let limit = device.limits().max_texture_dimension_2d;
+    let [width, rows] = gpu_extra::corner_size(mesh.positions.len(), limit)?;
+    let texels = gpu_extra::corner_texels(mesh, tangents, width);
+    let texture = gpu_extra::corner_texture(device, [width, rows]);
+    let texel = std::mem::size_of::<[u32; 4]>() as u32;
+    crate::counted::write_texture(
+        queue,
+        texture.as_image_copy(),
+        bytemuck::cast_slice(&texels),
+        wgpu::TexelCopyBufferLayout {
+            offset: 0,
+            bytes_per_row: Some(width * texel),
+            rows_per_image: Some(rows),
+        },
+        wgpu::Extent3d {
+            width,
+            height: rows,
+            depth_or_array_layers: 1,
+        },
+    );
+    Some(texture.create_view(&wgpu::TextureViewDescriptor::default()))
 }
 
 /// Binds a mesh's buffers and the rows of its copies.
@@ -3282,7 +3339,9 @@ impl Renderer {
                 &self.model_layout,
                 &target.model_buffer,
                 &target.joints.buffer,
+                &self.no_corners,
             );
+            target.wire_groups.clear();
         }
         let slots = target.model_slots.len();
         if slots as u64 > target.model_capacity {
@@ -3293,7 +3352,9 @@ impl Renderer {
                 target.model_capacity,
                 self.model_stride,
                 &target.joints.buffer,
+                &self.no_corners,
             );
+            target.wire_groups.clear();
             // A new buffer holds nothing yet.
             target.slots_written.clear();
         }
@@ -3333,6 +3394,7 @@ impl Renderer {
             }
         }
         let mut slot = 0;
+        let mut wired = Vec::new();
         for draw in &draws {
             if let MeshKey::Primitive(p) = draw.mesh {
                 self.mesh(device, p);
@@ -3386,9 +3448,23 @@ impl Renderer {
                 None => self.pipeline(device, draw.key),
             }
             if draw.key.wire != Wire::Off {
-                self.wire_mesh(device, draw.mesh, draw.key.wire);
+                self.wire_mesh(device, queue, draw.mesh, draw.key.wire);
+                let lines = self.gpu_mesh(draw.mesh).wire(draw.key.wire);
+                if let Some(lines) = lines {
+                    wired.push(lines.id);
+                    target.wire_groups.entry(lines.id).or_insert_with(|| {
+                        model_group(
+                            device,
+                            &self.model_layout,
+                            &target.model_buffer,
+                            &target.joints.buffer,
+                            lines.texels.as_ref().unwrap_or(&self.no_corners),
+                        )
+                    });
+                }
             }
         }
+        target.wire_groups.retain(|id, _| wired.contains(id));
         target.custom_slots.truncate(slot);
         // What is before this is preparing the frame, what is after it
         // recording its passes; the pipelines the passes need are made
@@ -3615,6 +3691,10 @@ impl Renderer {
                 let ends = mesh.wire(draw.key.wire).map(|lines| (lines, lines.count));
                 match draw.key.wire.drawn(ends) {
                     Some(wire::Drawn::Ends(lines)) => {
+                        // Made for each wireframe drawn while preparing.
+                        if let Some(group) = target.wire_groups.get(&lines.id) {
+                            pass.set_bind_group(1, group, &[offset, joints]);
+                        }
                         pass.set_vertex_buffer(0, lines.vertices.slice(..));
                         if let Some(extra) = &lines.extra {
                             pass.set_vertex_buffer(2, extra.slice(..));
@@ -3629,8 +3709,10 @@ impl Renderer {
                                 pass.draw(0..lines.count, 0..draw.copies.count);
                             }
                         }
-                        // The next mesh bound is bound whole again.
+                        // The next mesh bound is bound whole again, and
+                        // the model group without these corners.
                         bound_mesh = None;
+                        bound_model = None;
                     }
                     Some(wire::Drawn::Triangles) => {
                         pass.draw_indexed(0..mesh.count, 0, 0..draw.copies.count);
