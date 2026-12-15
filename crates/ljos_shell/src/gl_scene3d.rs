@@ -665,6 +665,13 @@ mod tests {
             )
         };
         assert_eq!(face, empty, "on {}: the face is filled, not lined", h.name);
+        // ...and its edges are drawn: across the middle row, from left of
+        // the face to right of it, some texel is not the empty colour.
+        // SAFETY: as above.
+        let lined = (16..48)
+            .filter(|&x| unsafe { texel(&h.glow, wire[0], (x, 32)) } != empty)
+            .count();
+        assert!(lined > 0, "on {}: no edge is drawn", h.name);
         if device
             .device
             .features()
