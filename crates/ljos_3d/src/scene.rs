@@ -684,11 +684,13 @@ impl Camera {
             Camera::Orthographic { .. } => true,
             Camera::Perspective { .. } | Camera::Frustum { .. } => false,
             Camera::Custom { projection, .. } => {
-                // Scaling a projection as a whole keeps its rays, so the
-                // terms `w` takes from x, y and z are weighed against the
-                // matrix's largest entry, not against a fixed size.
+                // `w` is constant when its row takes nothing from x, y and
+                // z beside its own constant term. Weighing them against
+                // that term alone keeps the answer when the projection is
+                // scaled as a whole, and leaves the depth row, however
+                // large, out of it.
                 let m = projection.0;
-                let tiny = m.iter().flatten().fold(0.0f32, |a, v| a.max(v.abs())) * 1e-6;
+                let tiny = m[3][3].abs() * 1e-6;
                 m[0][3].abs() <= tiny && m[1][3].abs() <= tiny && m[2][3].abs() <= tiny
             }
         }
@@ -1773,6 +1775,18 @@ mod tests {
             assert!(!scaled(gl).is_orthographic(), "{scale}");
             assert!(scaled(Mat4::IDENTITY).is_orthographic(), "{scale}");
         }
+        // Near 500000 and far 1000000: a depth row far larger than `w`'s
+        // does not make it parallel.
+        let deep = Camera::Custom {
+            projection: Mat4([
+                [1.0, 0.0, 0.0, 0.0],
+                [0.0, 1.0, 0.0, 0.0],
+                [0.0, 0.0, -3.0, -1.0],
+                [0.0, 0.0, -2_000_000.0, 0.0],
+            ]),
+            frustum_culling: false,
+        };
+        assert!(!deep.is_orthographic());
     }
 
     #[test]
