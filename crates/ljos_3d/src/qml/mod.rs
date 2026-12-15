@@ -296,6 +296,13 @@ pub trait SceneSource {
         None
     }
 
+    /// The sky the `SceneEnvironment` `env`'s `skyMaterial` draws; `None`
+    /// when it has none or its snippet makes no program.
+    fn sky_material(&self, view: Self::Object, env: Self::Object) -> Option<crate::custom::Sky> {
+        let _ = (view, env);
+        None
+    }
+
     /// The passes of the `Effect` `effect`; `None` leaves it out and the
     /// others still run.
     fn effect(&self, view: Self::Object, effect: Self::Object) -> Option<Effect> {

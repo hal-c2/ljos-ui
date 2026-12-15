@@ -341,9 +341,9 @@ impl Programs {
             });
             // A material's block is its third group, beside the frame,
             // the model and the probe the lit shader binds; an effect's
-            // is its only one.
+            // and a sky's is its only one.
             let groups: Vec<Option<&wgpu::BindGroupLayout>> = match program.kind() {
-                ProgramKind::Effect => vec![Some(&layout)],
+                ProgramKind::Effect | ProgramKind::Sky => vec![Some(&layout)],
                 _ => vec![
                     Some(shared[0]),
                     Some(shared[1]),

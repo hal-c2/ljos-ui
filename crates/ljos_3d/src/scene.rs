@@ -927,6 +927,10 @@ pub enum Background {
     /// with no camera shows none, and neither does a probe with no picture
     /// yet. A sky box with no lightProbe set is built as the clear colour.
     SkyBox,
+    /// The environment's [`Sky`](crate::Sky), seen through the camera: a
+    /// view with no camera shows none, nor does a sky with no
+    /// `Environment::sky`.
+    SkyMaterial,
 }
 
 /// `SceneEnvironment.tonemapMode`: how the linear light a pixel gathers
@@ -1031,6 +1035,9 @@ pub struct Environment {
     #[doc(hidden)]
     pub behind: bool,
     pub light_probe: Option<LightProbe>,
+    /// `skyMaterial`: lights the scene where no light probe does, and is
+    /// the [`Background::SkyMaterial`].
+    pub sky: Option<crate::custom::Sky>,
     pub tonemap: Tonemap,
     /// Multiplies the light before it is tone mapped; ignored by
     /// [`Tonemap::None`].
@@ -1066,6 +1073,7 @@ impl Default for Environment {
             background: Background::Transparent,
             msaa_samples: 1,
             light_probe: None,
+            sky: None,
             capture: None,
             behind: false,
             tonemap: Tonemap::Linear,
