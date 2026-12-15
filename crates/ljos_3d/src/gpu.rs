@@ -13,7 +13,7 @@
 //! costs one textured triangle per 2D frame and nothing when no 2D frame
 //! is drawn.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Weak};
 
 use bytemuck::{Pod, Zeroable};
@@ -2722,6 +2722,7 @@ impl Renderer {
     }
 
     fn forget_mirrors(&mut self, used: &[u64]) {
+        let used: HashSet<u64> = used.iter().copied().collect();
         let gone: Vec<u64> = self
             .mirrors
             .keys()
@@ -3394,7 +3395,8 @@ impl Renderer {
             }
         }
         let mut slot = 0;
-        let mut wired = Vec::new();
+        // A set: the prune below asks it once for each wireframe kept.
+        let mut wired = HashSet::new();
         for draw in &draws {
             if let MeshKey::Primitive(p) = draw.mesh {
                 self.mesh(device, p);
@@ -3451,7 +3453,7 @@ impl Renderer {
                 self.wire_mesh(device, queue, draw.mesh, draw.key.wire);
                 let lines = self.gpu_mesh(draw.mesh).wire(draw.key.wire);
                 if let Some(lines) = lines {
-                    wired.push(lines.id);
+                    wired.insert(lines.id);
                     target.wire_groups.entry(lines.id).or_insert_with(|| {
                         model_group(
                             device,
