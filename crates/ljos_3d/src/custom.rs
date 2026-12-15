@@ -292,6 +292,8 @@ pub struct Program {
     wgsl: String,
     uniforms: Vec<(String, UniformKind)>,
     textures: Vec<String>,
+    /// Per texture, whether it is a cube map.
+    cubes: Vec<bool>,
     reads_depth: bool,
     screen: Screen,
     /// Why it does not compile where a light reaches the model, if it
@@ -329,6 +331,7 @@ impl Program {
             kind,
             wgsl,
             uniforms,
+            cubes: vec![false; textures.len()],
             textures,
             reads_depth,
             screen: Screen::None,
@@ -360,6 +363,29 @@ impl Program {
     /// The samplers, in the order their textures are given.
     pub fn textures(&self) -> &[String] {
         &self.textures
+    }
+
+    /// Per texture, in [`Program::textures`]' order, whether it is read
+    /// as a cube map.
+    pub fn cubes(&self) -> &[bool] {
+        &self.cubes
+    }
+
+    /// Whether the sampler at `binding` (an effect's INPUT is the first)
+    /// is a cube map's.
+    pub(crate) fn cube_binding(&self, binding: usize) -> bool {
+        let fixed = usize::from(self.kind == ProgramKind::Effect);
+        binding
+            .checked_sub(fixed)
+            .and_then(|i| self.cubes.get(i))
+            .copied()
+            .unwrap_or(false)
+    }
+
+    #[cfg_attr(not(feature = "snippets"), allow(dead_code))]
+    pub(crate) fn with_cubes(mut self, cubes: Vec<bool>) -> Self {
+        self.cubes = cubes;
+        self
     }
 
     /// Whether it samples DEPTH_TEXTURE, which needs a depth pass.

@@ -40,6 +40,8 @@ pub(crate) struct TextureKey {
     image: u64,
     srgb: bool,
     mipmapped: bool,
+    /// Uploaded as a cube map's six faces.
+    cube: bool,
 }
 
 struct Uploaded {
@@ -79,7 +81,10 @@ pub(crate) fn slots(material: &Material) -> [Option<(&Texture, bool)>; MAPS] {
                 .base_color
                 .as_ref()
                 .map(|t| (t, t.image.encoding() != PixelEncoding::Rgbe));
-            out[METALNESS] = maps.metalness.as_ref().map(|t| (t, false));
+            // A specular-glossy material's specular map, in this place, is a
+            // colour.
+            let specular = maps.surface.specular_glossy.is_some();
+            out[METALNESS] = maps.metalness.as_ref().map(|t| (t, specular));
             out[ROUGHNESS] = maps.roughness.as_ref().map(|t| (t, false));
             out[NORMAL] = maps.normal.as_ref().map(|t| (t, false));
             out[EMISSIVE] = maps.emissive.as_ref().map(|t| (t, true));
@@ -185,6 +190,7 @@ impl Maps {
                 image: texture.image.id(),
                 srgb,
                 mipmapped: texture.sampling.mipmapped(),
+                cube: false,
             };
             if !self.textures.contains_key(&k) {
                 let Some(uploaded) = self.upload(device, queue, texture, k) else {
@@ -227,6 +233,7 @@ impl Maps {
             image: texture.image.id(),
             srgb: false,
             mipmapped: texture.sampling.mipmapped(),
+            cube: false,
         };
         if !self.textures.contains_key(&k) {
             let uploaded = self.upload(device, queue, texture, k)?;
@@ -248,6 +255,7 @@ impl Maps {
             image: texture.image.id(),
             srgb: true,
             mipmapped: texture.sampling.mipmapped(),
+            cube: false,
         };
         if self.textures.contains_key(&k) {
             return;
@@ -256,6 +264,35 @@ impl Maps {
             self.textures.insert(k, uploaded);
             crate::uploads::uploaded(&self.reader, [&texture.image]);
         }
+    }
+
+    /// The cube map `texture` as a `samplerCube` reads it; `None` unless
+    /// its pixels are a cube's.
+    pub(crate) fn cube(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        texture: &Texture,
+    ) -> Option<(wgpu::TextureView, wgpu::Sampler)> {
+        let k = TextureKey {
+            image: texture.image.id(),
+            srgb: false,
+            mipmapped: false,
+            cube: true,
+        };
+        let view = match self.textures.entry(k) {
+            std::collections::hash_map::Entry::Occupied(o) => o.get().view.clone(),
+            std::collections::hash_map::Entry::Vacant(v) => {
+                let (view, bytes) = crate::cube::upload(device, queue, texture.image.baked()?)?;
+                let image = Arc::downgrade(&texture.image.0);
+                v.insert(Uploaded { image, view, bytes }).view.clone()
+            }
+        };
+        let sampler = self
+            .samplers
+            .entry(texture.sampling)
+            .or_insert_with(|| sampler(device, texture.sampling));
+        Some((view, sampler.clone()))
     }
 
     /// How a Buffer of an effect is read.

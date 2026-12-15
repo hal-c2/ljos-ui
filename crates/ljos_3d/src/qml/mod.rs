@@ -90,12 +90,29 @@ pub mod enums {
         pub const FRAGMENT_LIGHTING: i32 = 1;
     }
 
-    /// `PrincipledMaterial.alphaMode`.
+    /// `alphaMode` of `PrincipledMaterial` and `SpecularGlossyMaterial`,
+    /// in the order Qt's documentation lists them, which qml6 counts by.
     pub mod alpha {
         pub const DEFAULT: i32 = 0;
-        pub const BLEND: i32 = 1;
-        pub const OPAQUE: i32 = 2;
-        pub const MASK: i32 = 3;
+        pub const MASK: i32 = 1;
+        pub const BLEND: i32 = 2;
+        pub const OPAQUE: i32 = 3;
+    }
+
+    /// `SpecularGlossyMaterial.VertexColorMask`, flags.
+    pub mod vertex_mask {
+        pub const NO_MASK: i32 = 0;
+        pub const GLOSSINESS: i32 = 1;
+        pub const NORMAL_STRENGTH: i32 = 2;
+        pub const CLEARCOAT_AMOUNT: i32 = 8;
+        pub const CLEARCOAT_ROUGHNESS_AMOUNT: i32 = 16;
+        // Qt 6.12: ClearcoatNormalStrengthMask counts as 2, the same bit as
+        // NormalStrengthMask (measured on qml6).
+        pub const CLEARCOAT_NORMAL_STRENGTH: i32 = 2;
+        pub const HEIGHT_AMOUNT: i32 = 64;
+        pub const OCCLUSION_AMOUNT: i32 = 256;
+        pub const THICKNESS_FACTOR: i32 = 512;
+        pub const TRANSMISSION_FACTOR: i32 = 1024;
     }
 
     /// `SceneEnvironment.antialiasingMode` (`MSAA`) and

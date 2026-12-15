@@ -37,6 +37,7 @@ use crate::scene::{
 };
 use crate::screen::ScreenTexture;
 use crate::shadow::{self, Layer as ShadowLayer, Plan};
+use crate::texture::Channel;
 use crate::uniform_slots::UniformSlots;
 use crate::wire::{self, Wire};
 
@@ -156,6 +157,18 @@ struct ModelUniform {
     /// once.
     copies_global: [[f32; 4]; 4],
     copies_back: [[f32; 4]; 4],
+    /// A specular-glossy material's linear specular colour.
+    gloss: [f32; 4],
+    /// The values (`*Mask` flags) the vertex colour's channels stand for.
+    masks: [u32; 4],
+}
+
+/// What a sky shows: the light probe, turned and exposed as the
+/// environment says, or a cube map's faces as they are.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+enum SkyFace {
+    Probe,
+    Cube,
 }
 
 /// A reflection probe of this frame, as the models near it read it.
@@ -255,7 +268,7 @@ pub struct Renderer {
     maps: Maps,
     ibl: Ibl,
     sky_shader: wgpu::ShaderModule,
-    skies: HashMap<(u32, wgpu::TextureFormat), wgpu::RenderPipeline>,
+    skies: HashMap<(u32, wgpu::TextureFormat, SkyFace), wgpu::RenderPipeline>,
     /// The authors' programs: custom materials and effects.
     programs: Programs,
     post: Pipes,
@@ -978,6 +991,8 @@ fn model_uniform(material: &Material, world: &Mat4) -> ModelUniform {
         mirror_max: [0.0; 4],
         copies_global: Mat4::IDENTITY.0,
         copies_back: Mat4::IDENTITY.0,
+        gloss: [0.0; 4],
+        masks: [0; 4],
     };
     for (i, slot) in maps::slots(material).iter().enumerate() {
         let Some((texture, _)) = slot else {
@@ -1079,6 +1094,19 @@ fn model_uniform(material: &Material, world: &Mat4) -> ModelUniform {
                 | maps.height_channel.index() << 2
                 | maps.clearcoat_channel.index() << 4
                 | maps.clearcoat_roughness_channel.index() << 6;
+            if let Some(sg) = &s.specular_glossy {
+                // The shader reads `params.w` as glossiness here.
+                u.params[1] = 2.0;
+                u.gloss = [sg.specular[0], sg.specular[1], sg.specular[2], 0.0];
+                let single =
+                    |c: Option<Channel>, bit: u32| c.map_or(0, |c| (1 | c.index() << 1) << bit);
+                u.maps[1] |= single(sg.albedo_channel, 11)
+                    | single(sg.specular_channel, 14)
+                    | single(sg.emissive_channel, 17);
+                if s.vertex_colors {
+                    u.masks = sg.masks;
+                }
+            }
         }
         // Its snippets read only the matrices and whether it takes shadows.
         Material::Custom(_) => u.base = [1.0; 4],
@@ -2039,49 +2067,60 @@ impl Renderer {
             .prepare_sky(device, queue, encoder, &mut self.programs, sky, &textures)
     }
 
-    fn sky(&mut self, device: &wgpu::Device, samples: u32, format: wgpu::TextureFormat) {
+    fn sky(
+        &mut self,
+        device: &wgpu::Device,
+        samples: u32,
+        format: wgpu::TextureFormat,
+        face: SkyFace,
+    ) {
         let (shader, layout) = (&self.sky_shader, &self.pipeline_layout);
-        self.skies.entry((samples, format)).or_insert_with(|| {
-            crate::counted::create_render_pipeline(
-                device,
-                &wgpu::RenderPipelineDescriptor {
-                    label: Some("ljos_3d sky"),
-                    layout: Some(layout),
-                    vertex: wgpu::VertexState {
-                        module: shader,
-                        entry_point: Some("vs_main"),
-                        compilation_options: Default::default(),
-                        buffers: &[],
+        self.skies
+            .entry((samples, format, face))
+            .or_insert_with(|| {
+                crate::counted::create_render_pipeline(
+                    device,
+                    &wgpu::RenderPipelineDescriptor {
+                        label: Some("ljos_3d sky"),
+                        layout: Some(layout),
+                        vertex: wgpu::VertexState {
+                            module: shader,
+                            entry_point: Some("vs_main"),
+                            compilation_options: Default::default(),
+                            buffers: &[],
+                        },
+                        primitive: Default::default(),
+                        // Behind everything, as it is drawn first and leaves the
+                        // depth as it was cleared.
+                        depth_stencil: Some(wgpu::DepthStencilState {
+                            format: DEPTH_FORMAT,
+                            depth_write_enabled: Some(false),
+                            depth_compare: Some(wgpu::CompareFunction::Always),
+                            stencil: Default::default(),
+                            bias: Default::default(),
+                        }),
+                        multisample: wgpu::MultisampleState {
+                            count: samples,
+                            ..Default::default()
+                        },
+                        fragment: Some(wgpu::FragmentState {
+                            module: shader,
+                            entry_point: Some(match face {
+                                SkyFace::Probe => "fs_main",
+                                SkyFace::Cube => "fs_cube",
+                            }),
+                            compilation_options: Default::default(),
+                            targets: &[Some(wgpu::ColorTargetState {
+                                format,
+                                blend: None,
+                                write_mask: wgpu::ColorWrites::ALL,
+                            })],
+                        }),
+                        multiview_mask: None,
+                        cache: None,
                     },
-                    primitive: Default::default(),
-                    // Behind everything, as it is drawn first and leaves the
-                    // depth as it was cleared.
-                    depth_stencil: Some(wgpu::DepthStencilState {
-                        format: DEPTH_FORMAT,
-                        depth_write_enabled: Some(false),
-                        depth_compare: Some(wgpu::CompareFunction::Always),
-                        stencil: Default::default(),
-                        bias: Default::default(),
-                    }),
-                    multisample: wgpu::MultisampleState {
-                        count: samples,
-                        ..Default::default()
-                    },
-                    fragment: Some(wgpu::FragmentState {
-                        module: shader,
-                        entry_point: Some("fs_main"),
-                        compilation_options: Default::default(),
-                        targets: &[Some(wgpu::ColorTargetState {
-                            format,
-                            blend: None,
-                            write_mask: wgpu::ColorWrites::ALL,
-                        })],
-                    }),
-                    multiview_mask: None,
-                    cache: None,
-                },
-            )
-        });
+                )
+            });
     }
 
     /// Makes `key`'s edges for a wireframe drawn as lines, once: from the
@@ -2547,6 +2586,14 @@ impl Renderer {
         let bound = match probe {
             Some(p) if self.probes => self.ibl.prepare(device, queue, encoder, p),
             _ if drawn_sky.is_some_and(|s| s.lights) => sky_bound,
+            _ => Bound::None,
+        };
+        // A cube map's faces go up as a baked cube of one level, the way a
+        // probe's do, so the sky reads them as it reads a probe.
+        let cube_sky = match &environment.sky_box_cube_map {
+            Some(t) if self.probes && environment.background == Background::SkyBoxCubeMap => {
+                self.ibl.prepare_texture(device, queue, encoder, t)
+            }
             _ => Bound::None,
         };
 
@@ -3262,7 +3309,11 @@ impl Renderer {
         ) && backdrop != Bound::None
             && camera.is_some();
         if sky {
-            self.sky(device, samples, format);
+            self.sky(device, samples, format, SkyFace::Probe);
+        }
+        let cube_sky = (cube_sky != Bound::None).then_some(cube_sky);
+        if cube_sky.is_some() {
+            self.sky(device, samples, format, SkyFace::Cube);
         }
         let clear = match environment.background {
             _ if captured => {
@@ -3274,7 +3325,10 @@ impl Renderer {
                     a: f64::from(c[3]),
                 }
             }
-            Background::Transparent | Background::SkyBox | Background::SkyMaterial => {
+            Background::Transparent
+            | Background::SkyBox
+            | Background::SkyMaterial
+            | Background::SkyBoxCubeMap => {
                 wgpu::Color::TRANSPARENT
             }
             // Drawn for the tonemapper, the colour is light, as the
@@ -3354,10 +3408,18 @@ impl Renderer {
             if sky {
                 // Its layout is the materials', so every group is bound
                 // for it, though it reads only the frame and the probe.
-                pass.set_pipeline(&self.skies[&(samples, format)]);
+                pass.set_pipeline(&self.skies[&(samples, format, SkyFace::Probe)]);
                 pass.set_bind_group(1, &target.model_group, &[0, 0]);
                 pass.set_bind_group(2, self.maps.group(plain_maps), &[]);
                 pass.draw(0..3, 0..1);
+            }
+            if let Some(cube) = cube_sky {
+                pass.set_pipeline(&self.skies[&(samples, format, SkyFace::Cube)]);
+                pass.set_bind_group(1, &target.model_group, &[0, 0]);
+                pass.set_bind_group(2, self.maps.group(plain_maps), &[]);
+                pass.set_bind_group(3, self.ibl.group(cube), &[]);
+                pass.draw(0..3, 0..1);
+                pass.set_bind_group(3, self.ibl.group(backdrop), &[]);
             }
             let scene_probe = bound;
             let mut bound_probe = backdrop;

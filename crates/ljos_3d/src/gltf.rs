@@ -22,7 +22,7 @@ use crate::instancing::{MAX_JOINTS, Skin};
 use crate::math::{Mat4, Quat, Vec3};
 use crate::scene::{
     AlphaMode, Color, CullMode, Lighting, Material, MeshSource, Model, Node, NodeId, NodeKind,
-    PrincipledMaps, PrincipledMaterial, Scene, Transform,
+    PrincipledMaps, PrincipledMaterial, Scene, SpecularGlossy, Surface, Transform,
 };
 use crate::texture::{self, Channel, PixelEncoding, Sampling, Texture, TexturePixels, Tiling};
 
@@ -376,6 +376,12 @@ pub struct MaterialTextures {
     /// colour's alpha.
     pub opacity: Option<TextureRef>,
     pub opacity_channel: Channel,
+    /// A specular-glossiness material's (KHR_materials_pbrSpecularGlossiness)
+    /// specular colour, drawn as a `SpecularGlossyMaterial` is; `None` for
+    /// a metal-roughness one.
+    pub specular_glossy: Option<SpecularGlossy>,
+    /// Its specular colour in sRGB red, green and blue, glossiness in alpha.
+    pub specular_glossiness: Option<TextureRef>,
 }
 
 impl Default for MaterialTextures {
@@ -390,6 +396,8 @@ impl Default for MaterialTextures {
             emissive: None,
             opacity: None,
             opacity_channel: Channel::A,
+            specular_glossy: None,
+            specular_glossiness: None,
         }
     }
 }
@@ -591,6 +599,18 @@ pub fn scene_material(m: &AssetMaterial) -> Material {
         opacity_channel: t.opacity_channel,
         ..PrincipledMaps::default()
     });
+    if let Some(sg) = t.specular_glossy {
+        // As a SpecularGlossyMaterial: the specular map in the metalness
+        // map's place and the glossiness in the roughness's.
+        let gloss = map(&t.specular_glossiness);
+        material.maps.metalness = gloss.clone();
+        material.maps.roughness = gloss;
+        material.maps.roughness_channel = Channel::A;
+        material.maps.surface = Surface {
+            specular_glossy: Some(sg),
+            ..Surface::default()
+        };
+    }
     Material::Principled(material)
 }
 
@@ -810,7 +830,10 @@ impl Builder<'_> {
 
     fn material(&mut self, m: &::gltf::Material) -> AssetMaterial {
         let pbr = m.pbr_metallic_roughness();
-        let [r, g, b, a] = pbr.base_color_factor();
+        let sg = m.pbr_specular_glossiness();
+        let [r, g, b, a] = sg
+            .as_ref()
+            .map_or_else(|| pbr.base_color_factor(), |sg| sg.diffuse_factor());
         let [er, eg, eb] = m.emissive_factor();
         let material = PrincipledMaterial {
             base_color: Color {
@@ -819,8 +842,16 @@ impl Builder<'_> {
                 b: to_srgb(b),
                 a: a.clamp(0.0, 1.0),
             },
-            metalness: pbr.metallic_factor().clamp(0.0, 1.0),
-            roughness: pbr.roughness_factor().clamp(0.0, 1.0),
+            metalness: if sg.is_some() {
+                0.0
+            } else {
+                pbr.metallic_factor().clamp(0.0, 1.0)
+            },
+            // A specular-glossiness material keeps its glossiness here.
+            roughness: sg
+                .as_ref()
+                .map_or_else(|| pbr.roughness_factor(), |sg| sg.glossiness_factor())
+                .clamp(0.0, 1.0),
             emissive: [er, eg, eb].map(|c| c.max(0.0)),
             opacity: 1.0,
             alpha_mode: match m.alpha_mode() {
@@ -845,10 +876,24 @@ impl Builder<'_> {
         };
         let normal = m.normal_texture();
         let occlusion = m.occlusion_texture();
+        let base_color = match &sg {
+            Some(sg) => sg.diffuse_texture(),
+            None => pbr.base_color_texture(),
+        };
         let textures = MaterialTextures {
-            base_color: pbr
-                .base_color_texture()
+            base_color: base_color.and_then(|t| self.texture(&t.texture(), t.tex_coord())),
+            specular_glossiness: sg
+                .as_ref()
+                .and_then(|sg| sg.specular_glossiness_texture())
                 .and_then(|t| self.texture(&t.texture(), t.tex_coord())),
+            specular_glossy: sg.as_ref().map(|sg| SpecularGlossy {
+                // glTF's factors are linear already.
+                specular: sg.specular_factor().map(|c| c.max(0.0)),
+                albedo_channel: None,
+                specular_channel: None,
+                emissive_channel: None,
+                masks: [0; 4],
+            }),
             metallic_roughness: pbr
                 .metallic_roughness_texture()
                 .and_then(|t| self.texture(&t.texture(), t.tex_coord())),

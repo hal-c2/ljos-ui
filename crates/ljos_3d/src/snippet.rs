@@ -70,6 +70,19 @@ pub fn material(
     uniforms: &[(String, UniformKind)],
     declared: &[String],
 ) -> Result<Program, SnippetError> {
+    material_with_cubes(vertex, fragment, shaded, uniforms, declared, &[])
+}
+
+/// As [`material`], with `cubes` the TextureInputs that hold a cube map,
+/// which the snippets read as a `samplerCube`.
+pub fn material_with_cubes(
+    vertex: Option<&str>,
+    fragment: Option<&str>,
+    shaded: bool,
+    uniforms: &[(String, UniformKind)],
+    declared: &[String],
+    cubes: &[String],
+) -> Result<Program, SnippetError> {
     // A material may declare a texture for every map it could use and name
     // only those it has: the others take no place, and the limit is on what
     // a shader samples. The program says which it kept.
@@ -118,7 +131,7 @@ pub fn material(
     };
 
     let set = 2;
-    let mut header = header(set, uniforms, textures, &[], reads_depth);
+    let mut header = header(set, uniforms, textures, &[], reads_depth, cubes);
     header.push_str(&min_and_max(&[&vertex_src, &fragment_src]));
     if screen != Screen::None {
         // One picture serves both names; only the mip levels differ, and
@@ -174,6 +187,7 @@ pub fn material(
         textures.to_vec(),
         reads_depth,
     )
+    .with_cubes(cubes_of(textures, cubes))
     .reading_screen(screen)
     .failing_where_lit(lit_failure.map(|e| e.to_string()))
     .morphing_as(morphing))
@@ -198,6 +212,17 @@ pub fn effect(
     uniforms: &[(String, UniformKind)],
     textures: &[String],
 ) -> Result<Program, SnippetError> {
+    effect_with_cubes(vertex, fragment, uniforms, textures, &[])
+}
+
+/// As [`effect`], with `cubes` the TextureInputs that hold a cube map.
+pub fn effect_with_cubes(
+    vertex: Option<&str>,
+    fragment: &str,
+    uniforms: &[(String, UniformKind)],
+    textures: &[String],
+    cubes: &[String],
+) -> Result<Program, SnippetError> {
     check_names(uniforms, textures)?;
     let vertex = vertex.map(by_definition);
     let vertex = vertex.as_deref();
@@ -213,7 +238,7 @@ pub fn effect(
         .any(|w| w == "DEPTH_TEXTURE");
 
     let set = 0;
-    let mut header = header(set, uniforms, textures, &["INPUT"], depth);
+    let mut header = header(set, uniforms, textures, &["INPUT"], depth, cubes);
     header.push_str(&min_and_max(&[&vertex_src, &fragment_src]));
     let vs = stage_module(
         "vertex",
@@ -237,7 +262,13 @@ pub fn effect(
         uniforms.to_vec(),
         textures.to_vec(),
         depth,
-    ))
+    )
+    .with_cubes(cubes_of(textures, cubes)))
+}
+
+/// Per texture, whether it is one of `cubes`.
+fn cubes_of(textures: &[String], cubes: &[String]) -> Vec<bool> {
+    textures.iter().map(|t| cubes.contains(t)).collect()
 }
 
 /// What a SkyMaterial with no shader shows: each face of the cube in its
@@ -1041,6 +1072,7 @@ fn header(
     textures: &[String],
     fixed: &[&str],
     depth: bool,
+    cubes: &[String],
 ) -> String {
     debug_assert_eq!(HEADER_ROWS, 31);
     // The author's properties are members of the block, which has no
@@ -1107,11 +1139,17 @@ fn header(
         .enumerate()
     {
         let l = letters(i);
+        // A cube map is read along a direction, as it is, with no flip.
+        let (texture, sampler) = if cubes.iter().any(|c| c == name) {
+            ("textureCube", "samplerCube")
+        } else {
+            ("texture2D", "sampler2D")
+        };
         let _ = writeln!(
             h,
-            "layout(set = {set}, binding = {}) uniform texture2D ljostex{l};\n\
+            "layout(set = {set}, binding = {}) uniform {texture} ljostex{l};\n\
              layout(set = {set}, binding = {}) uniform sampler ljossampler{l};\n\
-             #define {name} sampler2D(ljostex{l}, ljossampler{l})",
+             #define {name} {sampler}(ljostex{l}, ljossampler{l})",
             33 + 2 * i,
             34 + 2 * i
         );
@@ -1711,9 +1749,12 @@ const MATERIAL_TEXTURE: &str =
 
 /// An effect's places count up from the picture's bottom row, as Qt has them,
 /// and every picture here starts from its top one: each read turns the place
-/// over. What is drawn into a picture ends up the right way for it.
-const EFFECT_READS: &str = "#define texture(ljospicture, ljosplace) texture(ljospicture, vec2((ljosplace).x, 1.0 - (ljosplace).y))\n\
-     #define textureLod(ljospicture, ljosplace, ljoslevel) textureLod(ljospicture, vec2((ljosplace).x, 1.0 - (ljosplace).y), ljoslevel)\n";
+/// over. What is drawn into a picture ends up the right way for it; a way
+/// into a cube stays as it is.
+const EFFECT_READS: &str = "vec2 ljosover(vec2 ljosplace) { return vec2(ljosplace.x, 1.0 - ljosplace.y); }\n\
+     vec3 ljosover(vec3 ljosway) { return ljosway; }\n\
+     #define texture(ljospicture, ljosplace) texture(ljospicture, ljosover(ljosplace))\n\
+     #define textureLod(ljospicture, ljosplace, ljoslevel) textureLod(ljospicture, ljosover(ljosplace), ljoslevel)\n";
 
 fn effect_vertex(header: &str, user: &str, src: &str, out: &[Varying]) -> (String, u32) {
     let mut s = String::from(header);
@@ -2727,6 +2768,20 @@ mod tests {
             .collect();
         assert_eq!(offsets, p.offsets());
         assert!(*span as usize <= p.block_size());
+    }
+
+    #[test]
+    fn an_effect_reads_a_cube_along_a_direction() {
+        let cube = ["sky".to_owned()];
+        let p = effect_with_cubes(
+            None,
+            "void MAIN() { FRAGCOLOR = texture(sky, vec3(0.0, 1.0, 0.0)) + texture(INPUT, INPUT_UV); }",
+            &[],
+            &cube,
+            &cube,
+        )
+        .unwrap();
+        naga::front::wgsl::parse_str(p.wgsl()).unwrap();
     }
 
     #[test]

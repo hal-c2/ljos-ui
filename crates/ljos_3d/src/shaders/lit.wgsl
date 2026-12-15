@@ -139,6 +139,11 @@ struct Model {
     // moves. Identities for a model drawn once.
     copies_global: mat4x4<f32>,
     copies_back: mat4x4<f32>,
+    // rgb a specular-glossy material's linear specular colour.
+    gloss: vec4<f32>,
+    // The values (`*Mask` flags) the vertex colour's r, g, b and a stand
+    // for; none where masks are off.
+    masks: vec4<u32>,
 };
 
 @group(0) @binding(0) var<uniform> frame: Frame;
@@ -356,6 +361,27 @@ fn channel(t: vec4<f32>, shift: u32) -> f32 {
     return t.a;
 }
 
+// A map read as one value where bit `bit` of maps.y says so: its channel,
+// the two bits above, as grey.
+fn single(t: vec4<f32>, bit: u32) -> vec4<f32> {
+    if (model.maps.y & (1u << bit)) == 0u {
+        return t;
+    }
+    let v = t[(model.maps.y >> (bit + 1u)) & 3u];
+    return vec4<f32>(v, v, v, t.a);
+}
+
+// What the vertex colour `color` gives of the value `kind` (a `*Mask`
+// flag): the first of its channels that stands for it, else 1.
+fn masked(kind: u32, color: vec4<f32>) -> f32 {
+    for (var c = 0u; c < 4u; c++) {
+        if (model.masks[c] & kind) != 0u {
+            return color[c];
+        }
+    }
+    return 1.0;
+}
+
 // One of four channels, numbered as a `TextureChannelMapping`.
 // The opacity map's value, as much as the surface is opaque where it says.
 fn opacity_of(t: vec4<f32>) -> f32 {
@@ -438,7 +464,7 @@ fn carved(in: VsOut, front: bool) -> VsOut {
     let fewest = f32(model.flags.z & 0xffffu);
     let most = f32(model.flags.z >> 16u);
     let layers = max(mix(most, fewest, seen.z), 1.0);
-    let step_ = -seen.xy / seen.z * model.tint.w / layers;
+    let step_ = -seen.xy / seen.z * model.tint.w * masked(64u, in.color) / layers;
     let shift = (model.flags.w >> 2u) & 3u;
     let uv = map_uv(8u, in);
     var off = vec2<f32>(0.0);
@@ -703,7 +729,7 @@ fn fs_main(raw: VsOut, @builtin(front_facing) front: bool) -> @location(0) vec4<
     let normal_dx = dpdx(unit_normal);
     let normal_dy = dpdy(unit_normal);
 
-    let base = model.base * base_t * in.color;
+    let base = model.base * single(base_t, 11u) * in.color;
     var a = base.a * opacity_of(opacity_t);
     if solid_cut(base.a) {
         discard;
@@ -715,7 +741,7 @@ fn fs_main(raw: VsOut, @builtin(front_facing) front: bool) -> @location(0) vec4<
     }
     // After the mask: a node's fade is not a material's cut-out.
     a *= model.map_params.z;
-    let through = model.coat_edge.w * channel_of(transmission_t, model.flags.w);
+    let through = model.coat_edge.w * channel_of(transmission_t, model.flags.w) * masked(1024u, in.color);
     var rgb = base.rgb * (1.0 - through);
     let override_term = u32(frame.debug.x + 0.5);
     // What an unlit material shows of each term: its base colour, a
@@ -743,14 +769,14 @@ fn fs_main(raw: VsOut, @builtin(front_facing) front: bool) -> @location(0) vec4<
             let t = normalize(in.tangent.xyz - n * dot(n, in.tangent.xyz));
             let b = in.tangent.w * cross(n, t);
             var m = coat_normal_t.xyz * 2.0 - vec3<f32>(1.0);
-            m = vec3<f32>(m.xy * model.tint.x, m.z);
+            m = vec3<f32>(m.xy * model.tint.x * masked(2u, in.color), m.z);
             coat_n = normalize(t * m.x + b * m.y + n * m.z);
         }
         if has_map(3u) {
             let t = normalize(in.tangent.xyz - n * dot(n, in.tangent.xyz));
             let b = in.tangent.w * cross(n, t);
             var m = normal_t.xyz * 2.0 - vec3<f32>(1.0);
-            m = vec3<f32>(m.xy * model.map_params.x, m.z);
+            m = vec3<f32>(m.xy * model.map_params.x * masked(2u, in.color), m.z);
             n = normalize(t * m.x + b * m.y + n * m.z);
         }
         if override_term >= 9u && override_term <= 11u {
@@ -761,8 +787,16 @@ fn fs_main(raw: VsOut, @builtin(front_facing) front: bool) -> @location(0) vec4<
         let v = normalize(frame.camera.xyz - in.world);
         let nv = max(dot(n, v), 1e-4);
         let principled = model.params.y > 0.5;
-        let metal = model.params.z * channel(metal_t, 0u);
+        // The specular-glossiness model: what it reflects is its own colour,
+        // as a metal's is, and what it scatters is its albedo, less the
+        // brighter that colour is.
+        let sg = model.params.y > 1.5;
+        let spec = model.gloss.rgb * single(metal_t, 14u).rgb;
+        let metal = select(model.params.z * channel(metal_t, 0u), 1.0, sg);
         var roughness = model.params.w * channel(rough_t, 2u);
+        if sg {
+            roughness = clamp(1.0 - roughness * masked(1u, in.color), 0.0, 1.0);
+        }
         var plain_rough = model.params2.z * channel(rough_t, 2u);
         if frame.fog_transmit.z > 0.5 {
             // Tokuyoshi and Kaplanyan: the variance of the normal across a
@@ -772,10 +806,12 @@ fn fs_main(raw: VsOut, @builtin(front_facing) front: bool) -> @location(0) vec4<
             roughness = pow(clamp(pow(squared(roughness), 2.0) + kernel, 0.0, 1.0), 0.25);
             plain_rough = pow(clamp(pow(squared(plain_rough), 2.0) + kernel, 0.0, 1.0), 0.25);
         }
-        let ao = channel(occlusion_t, 4u) * model.map_params.y;
+        let ao = channel(occlusion_t, 4u) * model.map_params.y * masked(256u, in.color);
         let shine = model.shine;
         let bent = vec3<f32>(shine.z);
-        let f0 = mix(bent, base.rgb, metal);
+        let f0 = select(mix(bent, base.rgb, metal), spec, sg);
+        // How much of the light a principled surface scatters.
+        let scatter = select(1.0 - metal, 1.0 - max(spec.r, max(spec.g, spec.b)), sg);
         // What a surface gives back of its surroundings as it turns from
         // the eye, before each material's kind says whose colour that is.
         let edge = select(pow(max(1.0 - nv, 1e-4), shine.w), 1.0, shine.w == 0.0);
@@ -792,14 +828,17 @@ fn fs_main(raw: VsOut, @builtin(front_facing) front: bool) -> @location(0) vec4<
             amount = vec3<f32>(metal + shine.x * (1.0 - metal))
                 * clamp(vec3<f32>(model.edge.y) + model.edge.x * turning, vec3<f32>(0.0), vec3<f32>(1.0));
         }
+        if sg {
+            amount = f0 * clamp(vec3<f32>(model.edge.y) + model.edge.x * turning, vec3<f32>(0.0), vec3<f32>(1.0));
+        }
         let plain_shine = 2.56 / (plain_rough + 0.01);
-        let coat = model.edge.z * channel_of(coat_t, model.flags.w >> 4u);
-        let coat_rough = model.edge.w * channel_of(coat_rough_t, model.flags.w >> 6u);
+        let coat = model.edge.z * channel_of(coat_t, model.flags.w >> 4u) * masked(8u, in.color);
+        let coat_rough = model.edge.w * channel_of(coat_rough_t, model.flags.w >> 6u) * masked(16u, in.color);
         let coats = principled && coat > 0.0;
         var coating = vec3<f32>(0.0);
         var diffuse = base.rgb * (frame.ambient.rgb + model.ambient.rgb);
         if principled {
-            diffuse *= 1.0 - metal;
+            diffuse *= scatter;
         }
         var glossy = vec3<f32>(0.0);
         // What the shadows leave of every light that reaches here, for
@@ -838,7 +877,7 @@ fn fs_main(raw: VsOut, @builtin(front_facing) front: bool) -> @location(0) vec4<
             radiance = radiance * kept;
             let h = normalize(l + v);
             if principled {
-                diffuse += base.rgb * radiance * (1.0 - metal) * burley(n, l, v, roughness);
+                diffuse += base.rgb * radiance * scatter * burley(n, l, v, roughness);
                 if shiny {
                     glossy += radiance * tint * microfacets(n, l, v, f0, roughness);
                 }
@@ -923,14 +962,14 @@ fn fs_main(raw: VsOut, @builtin(front_facing) front: bool) -> @location(0) vec4<
                     * probe_read(r, sigma * rough_level, own_probe, horizon, exposure) * ao;
             }
         }
-        if principled {
+        if principled && !sg {
             // Qt takes what is metal out of the light above, and out of the
             // sum of it once more here.
             diffuse *= 1.0 - metal;
         }
         var emissive = model.emissive.rgb;
         if has_map(4u) {
-            emissive = emissive * emissive_t.rgb;
+            emissive = emissive * single(emissive_t, 17u).rgb;
         }
         var lit = fogged(diffuse * (1.0 - through) + glossy + emissive, in.world);
         if coats {
@@ -991,7 +1030,7 @@ fn fs_surface(in: VsOut, @builtin(front_facing) front: bool) -> SurfaceOut {
     let rough_t = textureSample(roughness_map, roughness_sampler, map_uv(2u, in));
     let normal_t = textureSample(normal_map, normal_sampler, map_uv(3u, in));
     let opacity_t = textureSample(opacity_map, opacity_sampler, map_uv(6u, in));
-    let base = model.base * base_t * in.color;
+    let base = model.base * single(base_t, 11u) * in.color;
     if solid_cut(base.a) {
         discard;
     }
@@ -1012,7 +1051,14 @@ fn fs_surface(in: VsOut, @builtin(front_facing) front: bool) -> SurfaceOut {
         out.material = vec4<f32>(0.0);
         return out;
     }
-    if model.params.y > 0.5 {
+    if model.params.y > 1.5 {
+        // A specular-glossy surface as the metal-roughness one it looks like.
+        let spec = model.gloss.rgb * single(metal_t, 14u).rgb;
+        let most = max(spec.r, max(spec.g, spec.b));
+        let roughness = clamp(1.0 - model.params.w * channel(rough_t, 2u) * masked(1u, in.color), 0.0, 1.0);
+        out.normal = vec4<f32>(n, roughness);
+        out.material = vec4<f32>(base.rgb * (1.0 - most) + spec, most);
+    } else if model.params.y > 0.5 {
         let roughness = clamp(model.params.w * channel(rough_t, 2u), 0.0, 1.0);
         out.normal = vec4<f32>(n, roughness);
         out.material = vec4<f32>(base.rgb, clamp(model.params.z * channel(metal_t, 0u), 0.0, 1.0));
