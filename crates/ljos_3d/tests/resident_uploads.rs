@@ -1,6 +1,7 @@
 // Kept out of tests/it: the upload counts it reads are the whole process's.
-//! What a `ResourceLoader` lists (`ljos_3d::Resident`) is uploaded though
-//! nothing draws it, and kept while a scene holds it.
+//! What a `ResourceLoader` lists (`ljos_3d::Resident`), textures and
+//! meshes, is uploaded though nothing draws it, and kept while a scene
+//! holds it.
 //!
 //! One test, in a process of its own: the counts are the process's.
 
@@ -11,8 +12,8 @@ mod spike_scene;
 use std::sync::Arc;
 
 use ljos_3d::{
-    Gpu, Node, NodeKind, PixelEncoding, Resident, Scene, Target, Texture, TextureImage,
-    TexturePixels, fresh_pixels_id, stats,
+    ComponentType, CustomGeometry, Gpu, Node, NodeKind, PixelEncoding, PrimitiveType, Resident,
+    Scene, Semantic, Target, Texture, TextureImage, TexturePixels, fresh_pixels_id, stats,
 };
 use spike_scene::{HEIGHT, WIDTH, grey, lit_cube};
 
@@ -51,16 +52,32 @@ fn frame(gpu: &Gpu, target: &mut Target, scene: &Scene) -> stats::FrameCounters 
     stats::snapshot().last
 }
 
-/// The cube, and a node that draws nothing and holds `texture`.
-fn holding(texture: Option<&Texture>) -> Scene {
+/// A triangle no model draws.
+fn triangle() -> Arc<CustomGeometry> {
+    let mut g = CustomGeometry::new();
+    g.set_vertex_data(
+        [0.0f32, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0, 0.0]
+            .iter()
+            .flat_map(|f| f.to_le_bytes())
+            .collect(),
+    );
+    g.set_stride(12);
+    g.add_attribute(Semantic::Position, 0, ComponentType::F32);
+    g.set_primitive_type(PrimitiveType::Triangles);
+    g.update();
+    Arc::new(g)
+}
+
+/// The cube, and a node that draws nothing and holds `texture` and `mesh`.
+fn holding(texture: Option<&Texture>, mesh: Option<&Arc<CustomGeometry>>) -> Scene {
     let mut scene = lit_cube(grey());
-    if let Some(texture) = texture {
+    if texture.is_some() || mesh.is_some() {
         let mut n = Node::new(NodeKind::Group);
         // Hidden: a loader keeps what it lists wherever it is.
         n.visible = false;
         n.resident = Some(Arc::new(Resident {
-            textures: vec![texture.clone()],
-            meshes: Vec::new(),
+            textures: texture.into_iter().cloned().collect(),
+            meshes: mesh.into_iter().cloned().collect(),
         }));
         scene.add(None, n);
     }
@@ -68,7 +85,7 @@ fn holding(texture: Option<&Texture>) -> Scene {
 }
 
 #[test]
-fn a_listed_texture_is_uploaded_before_it_is_drawn_and_kept() {
+fn what_is_listed_is_uploaded_before_it_is_drawn_and_kept() {
     let gpu = match pollster::block_on(Gpu::new()) {
         Ok(g) => g,
         Err(e) => {
@@ -83,13 +100,24 @@ fn a_listed_texture_is_uploaded_before_it_is_drawn_and_kept() {
     })));
 
     // The cube's own first frame, so what follows counts the texture alone.
-    frame(&gpu, &mut target, &holding(None));
+    frame(&gpu, &mut target, &holding(None, None));
 
-    let first = frame(&gpu, &mut target, &holding(Some(&texture)));
+    let first = frame(&gpu, &mut target, &holding(Some(&texture), None));
     assert_eq!(first.texture_uploads, 1, "{first:?}");
     assert!(first.texture_upload_bytes >= 64 * 64 * 4, "{first:?}");
 
     // Listed in the next scene too: it is on the device already.
-    let kept = frame(&gpu, &mut target, &holding(Some(&texture)));
+    let kept = frame(&gpu, &mut target, &holding(Some(&texture), None));
     assert_eq!(kept.texture_uploads, 0, "{kept:?}");
+
+    // A mesh: uploaded once though no model draws it, then held.
+    let mesh = triangle();
+    let meshes = gpu.renderer().custom_meshes();
+    let uploads = gpu.renderer().custom_uploads();
+    frame(&gpu, &mut target, &holding(None, Some(&mesh)));
+    assert_eq!(gpu.renderer().custom_uploads(), uploads + 1);
+    assert_eq!(gpu.renderer().custom_meshes(), meshes + 1);
+    frame(&gpu, &mut target, &holding(None, Some(&mesh)));
+    assert_eq!(gpu.renderer().custom_uploads(), uploads + 1);
+    assert_eq!(gpu.renderer().custom_meshes(), meshes + 1);
 }
