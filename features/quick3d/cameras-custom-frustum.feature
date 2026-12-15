@@ -41,10 +41,7 @@ Feature: Cameras with a projection of their own
         }
         function centre() { view.camera.projection.m13 = 0 }
         function endless() { view.camera.projection = Qt.matrix4x4(1, 0, 0.5, 0, 0, 2, 0, 0, 0, 0, -1, -200, 0, 0, -1, 0) }
-        function pickAt(x, y) {
-          const r = view.pick(x, y)
-          hit = r.objectHit ? r.objectHit.objectName : "nothing"
-        }
+        function pickAt(x, y) { const r = view.pick(x, y); hit = r.objectHit ? r.objectHit.objectName : "nothing" }
       }
       """
     And the file "Square.qml":
@@ -112,6 +109,17 @@ Feature: Cameras with a projection of their own
       Then the pixel at 100, 50 of the window is within 2 of "#ff0000"
       And the pixel at 50, 50 of the window is "#1e1e1e"
 
+    # A frustum with no width or no height sees nothing, as on qml6 6.12.1.
+    Scenario Outline: A frustum of no <span> draws nothing
+      When the property "<low>" of "frustum" is set to 20
+      And the property "<high>" of "frustum" is set to 20
+      Then the pixel at 50, 50 of the window is "#1e1e1e"
+      And the pixel at 100, 50 of the window is "#1e1e1e"
+
+      Examples:
+        | span   | low    | high  |
+        | width  | left   | right |
+        | height | bottom | top   |
 
   Rule: A CustomCamera draws through the matrix it is given
 
