@@ -172,10 +172,16 @@ pub struct Writes {
     /// can hold by this side's doing.
     written: std::collections::VecDeque<crate::HeldText>,
     /// The method's own report, until a write follows it.
-    #[cfg_attr(not(any(target_os = "android", test)), allow(dead_code))]
+    #[cfg_attr(
+        not(any(all(feature = "android", target_os = "android"), test)),
+        allow(dead_code)
+    )]
     typed: Option<crate::HeldText>,
     /// The newest request dropped for typing a write on its way can replace.
-    #[cfg_attr(not(any(target_os = "android", test)), allow(dead_code))]
+    #[cfg_attr(
+        not(any(all(feature = "android", target_os = "android"), test)),
+        allow(dead_code)
+    )]
     passed: Option<crate::HeldText>,
 }
 
@@ -240,7 +246,7 @@ impl Writes {
     }
 }
 
-#[cfg(any(target_os = "android", test))]
+#[cfg(any(all(feature = "android", target_os = "android"), test))]
 impl Writes {
     /// Whether a write was made that the method can be told back.
     pub(crate) fn may_be_told_back(&self) -> bool {
@@ -298,7 +304,7 @@ enum Msg<S, U> {
     Arrival(Arrival<S>),
     /// A write told back, with how many the application had asked for when
     /// the platform's side said it.
-    #[cfg(any(target_os = "android", test))]
+    #[cfg(any(all(feature = "android", target_os = "android"), test))]
     ToldBack(u64, crate::HeldText),
     User(U),
     Wake,
@@ -372,7 +378,7 @@ impl<S: Send + 'static, U: Send + 'static> Relay<S, U> {
     /// would end on the last of those and the method on the write: so the
     /// write follows them. Not the method's own report, so what was written
     /// is not forgotten for it ([`Writes::clear`]).
-    #[cfg(any(target_os = "android", test))]
+    #[cfg(any(all(feature = "android", target_os = "android"), test))]
     pub(crate) fn tell_again(&self, asked: Asked, now: &crate::HeldText) -> Result<(), HostError> {
         if self.reports.load(Ordering::Acquire) <= asked.seen {
             return Ok(());
@@ -383,7 +389,7 @@ impl<S: Send + 'static, U: Send + 'static> Relay<S, U> {
     /// The method holds `now` by this side's doing, said once the first
     /// `through` writes the application asked for were handled. One it
     /// asked for since is newer, so it is not handed `now` after that.
-    #[cfg(any(target_os = "android", test))]
+    #[cfg(any(all(feature = "android", target_os = "android"), test))]
     pub(crate) fn tell_back(&self, through: u64, now: crate::HeldText) -> Result<(), HostError> {
         self.reports.fetch_add(1, Ordering::AcqRel);
         self.tx
@@ -412,7 +418,10 @@ impl<S: Send + 'static, U: Send + 'static> Relay<S, U> {
 }
 
 /// What the application had, and had asked, when it made a request.
-#[cfg_attr(not(any(target_os = "android", test)), allow(dead_code))]
+#[cfg_attr(
+    not(any(all(feature = "android", target_os = "android"), test)),
+    allow(dead_code)
+)]
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct Asked {
     /// The reports it had.
@@ -714,7 +723,7 @@ impl<S: Send + 'static, U: From<Wake> + Send + 'static> PlatformHost for RelayHo
                     }
                     Msg::User(u) => deliver(&mut state, Event::User(u)),
                     Msg::Arrival(arrival) => arrive(&mut state, &mut deliver, arrival),
-                    #[cfg(any(target_os = "android", test))]
+                    #[cfg(any(all(feature = "android", target_os = "android"), test))]
                     Msg::ToldBack(through, now) => {
                         if state.writes.load(Ordering::Relaxed) > through {
                             state.seen += 1;
