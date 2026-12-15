@@ -62,11 +62,10 @@ Feature: Cameras with a projection of their own
       Measured {
         id: root; objectName: "root"; view: view
         property bool custom: false
+        readonly property string blankRows: [1, 2, 3, 4].map(r => [1, 2, 3, 4].map(c => blank.projection["m" + r + c]).join(",")).join(";")
         View3D {
           id: view; anchors.fill: parent
-          environment: SceneEnvironment {
-            clearColor: "#202020"; backgroundMode: SceneEnvironment.Color
-          }
+          environment: SceneEnvironment { clearColor: "#202020"; backgroundMode: SceneEnvironment.Color }
           camera: root.custom ? custom : frustum
           FrustumCamera {
             id: frustum; objectName: "frustum"; z: 300; clipNear: 100
@@ -75,10 +74,10 @@ Feature: Cameras with a projection of their own
           FrustumCamera { objectName: "plain" }
           CustomCamera {
             id: custom; objectName: "custom"; z: 300
-            projection: Qt.matrix4x4(1, 0, 0.5, 0, 0, 2, 0, 0,
-                                     0, 0, -1100 / 900, -200000 / 900,
-                                     0, 0, -1, 0)
+            projection: Qt.matrix4x4(1, 0, 0.5, 0, 0, 2, 0, 0, 0, 0, -1100 / 900,
+                                     -200000 / 900, 0, 0, -1, 0)
           }
+          CustomCamera { id: blank; objectName: "blank" }
           Square {}
         }
       }
@@ -92,7 +91,8 @@ Feature: Cameras with a projection of their own
       And the property "left" of "plain" is 0
       And the property "right" of "plain" is 0
       And the property "clipFar" of "plain" is 10000
-      And the property "frustumCullingEnabled" of "custom" is false
+      And the property "frustumCullingEnabled" of "blank" is false
+      And the property "blankRows" of "root" is "1,0,0,0;0,1,0,0;0,0,1,0;0,0,0,1"
 
   Rule: A FrustumCamera's edges are where its near plane is cut
 

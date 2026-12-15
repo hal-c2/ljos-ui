@@ -47,14 +47,16 @@ impl Wire {
         }
     }
 
-    /// Which of a mesh's indices are drawn: its edges, when they are drawn
-    /// as a line list and the mesh has them, or its triangles. A line list
-    /// with no edges draws nothing, as its triangles read as lines would
-    /// pair up vertices no edge joins.
-    pub(crate) fn drawn<E>(self, edges: Option<E>) -> Option<Drawn<E>> {
+    /// Which of a mesh's indices are drawn: its edges and their count,
+    /// when they are drawn as a line list and the mesh has some, or its
+    /// triangles. A line list with no edges draws nothing, as its
+    /// triangles read as lines would pair up vertices no edge joins; nor
+    /// does one whose triangles all fold to points or lines, which has an
+    /// edge list but nothing in it to bind.
+    pub(crate) fn drawn<E>(self, edges: Option<(E, u32)>) -> Option<Drawn<E>> {
         match (self, edges) {
-            (Wire::Edges, Some(edges)) => Some(Drawn::Edges(edges)),
-            (Wire::Edges, None) => None,
+            (Wire::Edges, Some((edges, count))) if count > 0 => Some(Drawn::Edges(edges, count)),
+            (Wire::Edges, _) => None,
             _ => Some(Drawn::Triangles),
         }
     }
@@ -64,7 +66,7 @@ impl Wire {
 #[derive(Debug, PartialEq, Eq)]
 pub(crate) enum Drawn<E> {
     Triangles,
-    Edges(E),
+    Edges(E, u32),
 }
 
 /// The primitive state of a draw of `topology`, culled `cull`.
@@ -126,12 +128,30 @@ mod tests {
 
     #[test]
     fn a_line_list_without_edges_draws_nothing() {
-        assert_eq!(Wire::Edges.drawn(Some(7)), Some(Drawn::Edges(7)));
-        assert_eq!(Wire::Edges.drawn(None::<u32>), None);
+        assert_eq!(
+            Wire::Edges.drawn(Some(('e', 6))),
+            Some(Drawn::Edges('e', 6))
+        );
+        assert_eq!(Wire::Edges.drawn(None::<(char, u32)>), None);
         for wire in [Wire::Off, Wire::Polygon] {
-            assert_eq!(wire.drawn(Some(7)), Some(Drawn::Triangles));
-            assert_eq!(wire.drawn(None::<u32>), Some(Drawn::Triangles));
+            assert_eq!(wire.drawn(Some(('e', 6))), Some(Drawn::Triangles));
+            assert_eq!(wire.drawn(None::<(char, u32)>), Some(Drawn::Triangles));
         }
+    }
+
+    #[test]
+    fn triangles_folded_to_lines_bind_no_edges() {
+        // Every triangle repeats a corner, so the one edge left is drawn
+        // once; with every corner the same there are none.
+        assert_eq!(edge_indices(&[1, 1, 2, 2, 1, 1]), vec![1, 2]);
+        let none = edge_indices(&[3, 3, 3]);
+        assert!(none.is_empty());
+        let count = none.len() as u32;
+        assert_eq!(Wire::Edges.drawn(Some(('e', count))), None);
+        assert_eq!(
+            Wire::Polygon.drawn(Some(('e', count))),
+            Some(Drawn::Triangles)
+        );
     }
 
     #[test]

@@ -284,7 +284,10 @@ impl Mat4 {
     /// bring its largest entry near 1, so that one scaled far down or up
     /// still inverts where [`Mat4::inverse`] would find its determinant
     /// subnormal or overflowing. What the inverse maps to is scaled by as
-    /// much, which dividing by its `w` takes away again.
+    /// much, which dividing by its `w` takes away again. One whose entries
+    /// lie so far apart that bringing the largest near 1 leaves the
+    /// determinant subnormal, as a near plane of 1e15 does, is inverted as
+    /// it is.
     pub fn inverse_projective(&self) -> Option<Mat4> {
         let largest = self.0.iter().flatten().fold(0.0f32, |m, v| m.max(v.abs()));
         if !largest.is_finite() || largest == 0.0 {
@@ -293,7 +296,9 @@ impl Mat4 {
         // In two halves, as 2^k alone overflows for a subnormal largest.
         let k = -(largest.log2().floor() as i32);
         let (a, b) = (2f32.powi(k / 2), 2f32.powi(k - k / 2));
-        Mat4(self.0.map(|c| c.map(|v| v * a * b))).inverse()
+        Mat4(self.0.map(|c| c.map(|v| v * a * b)))
+            .inverse()
+            .or_else(|| self.inverse())
     }
 
     /// `None` for a singular matrix: a node scaled to nothing in some
@@ -440,6 +445,19 @@ mod tests {
             q.rotate(Vec3::new(0.0, 1.0, 0.0)),
             Vec3::new(1.0, 0.0, 0.0)
         ));
+    }
+
+    #[test]
+    fn a_projection_with_planes_far_out_inverts() {
+        // Near 1e15 and far 2e15: brought near 1 as a whole, its smallest
+        // entries are near 2^-51.
+        let p = Mat4::perspective(std::f32::consts::FRAC_PI_2, 1.0, 1e15, 2e15);
+        let inv = p.inverse_projective().expect("an inverse");
+        let at = Vec3::new(2e14, -1e14, -1.5e15);
+        let [x, y, z, w] = p.project(at);
+        let [bx, by, bz, bw] = inv.project(Vec3::new(x / w, y / w, z / w));
+        let back = Vec3::new(bx / bw, by / bw, bz / bw);
+        assert!((back - at).length() < 1e-4 * at.length(), "{back:?}");
     }
 
     #[test]

@@ -214,7 +214,12 @@ fn cascades(
     let turn = look_along(Vec3::ZERO, dir);
     let (n, f) = view.camera.clip_planes();
     let end = f.min(s.far).max(n + 1e-3);
-    let inv = view.view_proj.inverse().unwrap_or(Mat4::IDENTITY);
+    // Each corner is divided by its `w`, so the scale of a custom
+    // projection as a whole is no matter.
+    let inv = view
+        .view_proj
+        .inverse_projective()
+        .unwrap_or(Mat4::IDENTITY);
     let to_world = view.view.inverse().unwrap_or(Mat4::IDENTITY);
     // A point of the view's clip space in the camera's space.
     let corner = |x: f32, y: f32, z: f32| {
