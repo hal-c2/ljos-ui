@@ -4,7 +4,7 @@
 # Verified on Qt 6.12.1 (qml6, offscreen). CI's oracle is Qt 6.11.2: the scenarios
 # assert where the rows are in units of a row, and that the popup has room for
 # every row, not the popup's height in pixels, which a style's padding sets.
-# Ljós's rows for a content item that is no view: ljos_controls's combobox.rs.
+# Ljós's rows for a content item that is no view: ljos_controls's popup_list.rs.
 
 Feature: A combo box whose popup gets another content item
   A combo box makes the delegates of its rows when its popup first opens.
