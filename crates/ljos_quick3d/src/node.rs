@@ -1591,9 +1591,9 @@ pub struct SceneEnvironment {
     pub object3d: Object3D,
     #[ljos(notify)]
     pub clear_color: Color,
-    /// Transparent, Color and SkyBox are drawn. A cube map is not built,
-    /// so SkyBoxCubeMap draws the clear colour, as Qt does with no
-    /// skyBoxCubeMap; SkyMaterial is not built and draws as Transparent.
+    /// Transparent, Color, SkyBox and SkyMaterial are drawn. A cube map is
+    /// not built, so SkyBoxCubeMap draws the clear colour, as Qt does with
+    /// no skyBoxCubeMap.
     #[ljos(notify, enumeration = "BackgroundMode")]
     pub background_mode: i32,
     /// Linear by default, as the documentation says. TonemapModeCustom is
@@ -1648,6 +1648,11 @@ pub struct SceneEnvironment {
     /// What lit surfaces fade into.
     #[ljos(notify, object = "Fog")]
     pub fog: Option<ObjectId>,
+    /// The sky drawn by a shader: the background in SkyMaterial mode,
+    /// and, with `enableIBL`, the light of the scene. A `lightProbe`
+    /// takes its place in both.
+    #[ljos(notify, object = "SkyMaterial")]
+    pub sky_material: Option<ObjectId>,
     /// Widens highlights where normals change fast across a pixel.
     #[ljos(notify, rename = "specularAAEnabled")]
     pub specular_aa_enabled: bool,
@@ -1763,6 +1768,7 @@ impl Default for SceneEnvironment {
             ao_bias: d::scene_environment::AO_BIAS,
             ao_dither: d::scene_environment::AO_DITHER,
             fog: None,
+            sky_material: None,
             specular_aa_enabled: d::scene_environment::SPECULAR_AA_ENABLED,
             depth_test_enabled: d::scene_environment::DEPTH_TEST_ENABLED,
             depth_pre_pass_enabled: d::scene_environment::DEPTH_PRE_PASS_ENABLED,

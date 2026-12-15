@@ -119,7 +119,7 @@ mod tests;
 
 pub use custom::{
     Buffer, BufferInput, Command, CustomMaterial, Effect, Pass, SetUniformValue, Shader,
-    TextureInput,
+    SkyMaterial, TextureInput,
 };
 pub use helpers::ExtendedSceneEnvironment;
 pub use instancing::{FileInstancing, InstanceList, InstanceListEntry, Instancing};
@@ -192,6 +192,7 @@ pub fn register(engine: &Engine) {
         PrincipledMaterial,
         CustomMaterial,
         TextureInput,
+        SkyMaterial,
         SceneEnvironment,
         Effect,
         Pass,

@@ -286,6 +286,11 @@ impl SceneSource for EngineSource<'_> {
         crate::custom::material(self.e, view, m)
     }
 
+    fn sky_material(&self, view: ObjectId, env: ObjectId) -> Option<ljos_3d::Sky> {
+        let sky = item::prop(self.e, env, crate::SceneEnvironment::SKY_MATERIAL)?;
+        crate::custom::sky(self.e, view, sky)
+    }
+
     fn effect(&self, view: ObjectId, fx: ObjectId) -> Option<ljos_3d::Effect> {
         crate::custom::effect(self.e, view, fx)
     }
