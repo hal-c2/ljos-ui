@@ -1415,8 +1415,10 @@ impl ImageStore {
         }
         // What says nothing of its size (or is not there) is read in the
         // background, where a large one does not stall a frame.
-        let (w, h) = self.header_size(&key)?;
-        if u64::from(w) * u64::from(h) > super::ASIDE_PIXELS {
+        // A KTX cube's six faces are all decoded here, not the one its
+        // header gives.
+        let pixels = decode::header_pixels(&self.locate(&key).ok()?, request)?;
+        if pixels > super::ASIDE_PIXELS {
             return None;
         }
         Some(self.load_now(&key, true))

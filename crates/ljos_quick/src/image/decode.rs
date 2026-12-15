@@ -353,14 +353,10 @@ pub(crate) fn cost(bytes: &[u8], request: Request) -> usize {
     let area = |(w, h): (u32, u32)| (w as usize).saturating_mul(h as usize);
     if request.texture {
         // A texture is decoded whole and kept straight: the decoder's
-        // pixels and the four bytes a pixel kept. A KTX cube's header
-        // gives one face, and a cube map keeps all six.
-        let faces = if request.cube && super::ktx::is_ktx(bytes) {
-            6
-        } else {
-            1
-        };
-        return area((w, h)).saturating_mul(8).saturating_mul(faces);
+        // pixels and the four bytes a pixel kept.
+        return area((w, h))
+            .saturating_mul(8)
+            .saturating_mul(faces(bytes, request) as usize);
     }
     if request.animated && bytes.starts_with(GIF) {
         // Every frame whole at once, the canvas they are drawn on and the
@@ -1111,10 +1107,34 @@ fn open_file(path: &std::path::Path) -> Option<std::fs::File> {
 /// more of a file than its first bytes: a JPEG's size can come after a
 /// thumbnail in its metadata, so up to [`HEADER_READ`] of them.
 pub(crate) fn header_size(origin: &Origin) -> Option<(u32, u32)> {
+    read_header(origin, dimensions)
+}
+
+/// How many pixels decoding what `origin` holds or names as `request`
+/// makes, by its header as [`header_size`] reads it: a KTX cube's header
+/// gives one face, and a cube map decodes all six.
+pub(crate) fn header_pixels(origin: &Origin, request: Request) -> Option<u64> {
+    read_header(origin, |bytes| {
+        let (w, h) = dimensions(bytes)?;
+        Some(u64::from(w) * u64::from(h) * faces(bytes, request))
+    })
+}
+
+/// How many pictures of its header's size decoding `bytes` as `request`
+/// makes: six for a cube map's KTX file of all its faces.
+fn faces(bytes: &[u8], request: Request) -> u64 {
+    if request.texture && request.cube && super::ktx::is_ktx(bytes) {
+        6
+    } else {
+        1
+    }
+}
+
+fn read_header<T>(origin: &Origin, read: impl Fn(&[u8]) -> Option<T>) -> Option<T> {
     use std::io::Read;
     match origin {
-        Origin::Bytes(bytes) if !is_svg(bytes) => dimensions(bytes),
-        Origin::Embedded(bytes) if !is_svg(bytes) => dimensions(bytes),
+        Origin::Bytes(bytes) if !is_svg(bytes) => read(bytes),
+        Origin::Embedded(bytes) if !is_svg(bytes) => read(bytes),
         Origin::File(_) | Origin::Laid(_) => {
             let mut file = match origin {
                 Origin::File(path) => open_file(path)?,
@@ -1125,8 +1145,8 @@ pub(crate) fn header_size(origin: &Origin) -> Option<(u32, u32)> {
             for want in [4096, HEADER_READ] {
                 let have = bytes.len() as u64;
                 (&mut file).take(want - have).read_to_end(&mut bytes).ok()?;
-                if let Some(size) = dimensions(&bytes) {
-                    return Some(size);
+                if dimensions(&bytes).is_some() {
+                    return read(&bytes);
                 }
                 if (bytes.len() as u64) < want {
                     return None;
