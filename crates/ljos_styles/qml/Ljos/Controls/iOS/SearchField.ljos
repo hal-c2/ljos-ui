@@ -5,6 +5,7 @@ import Ljos.Core
 import QtQuick.Templates as T
 import QtQuick.Controls.iOS.impl
 import Ljos.Controls as L
+import Ljos.Controls.iOS.impl
 
 T.SearchField {
     id: control
@@ -19,24 +20,24 @@ T.SearchField {
 
     // The glass has the start and the clear circle the end, which
     // mirroring swaps.
-    readonly property real buttonSpace: IOSTheme.spacingSmall + IOSTheme.iconSize + IOSTheme.spacingSmall
+    readonly property real buttonSpace: control.IOSLook.scheme.spacingSmall + control.IOSLook.scheme.iconSize + control.IOSLook.scheme.spacingSmall
     padding: 0
     leftPadding: buttonSpace
     rightPadding: buttonSpace
     hoverEnabled: true
-    font.pixelSize: IOSTheme.fontSize
-    opacity: enabled ? 1 : IOSTheme.disabledOpacity
+    font.pixelSize: control.IOSLook.scheme.fontSize
+    opacity: enabled ? 1 : control.IOSLook.scheme.disabledOpacity
 
     delegate: T.ItemDelegate {
         id: row
         objectName: "row" + index
         width: ListView.view ? ListView.view.width : control.width
-        implicitHeight: IOSTheme.rowHeight
+        implicitHeight: control.IOSLook.scheme.rowHeight
         text: control.textRole ? model[control.textRole] : modelData
         highlighted: control.highlightedIndex === index
         hoverEnabled: control.hoverEnabled
-        leftPadding: IOSTheme.rowInset
-        rightPadding: IOSTheme.rowInset
+        leftPadding: control.IOSLook.scheme.rowInset
+        rightPadding: control.IOSLook.scheme.rowInset
         font: control.font
 
         contentItem: Component {
@@ -44,7 +45,7 @@ T.SearchField {
                 objectName: "rowLabel"
                 text: row.text
                 font: row.font
-                color: IOSTheme.label
+                color: control.IOSLook.scheme.label
                 elide: Text.ElideRight
                 verticalAlignment: Text.AlignVCenter
                 align: control.mirrored ? Text.AlignRight : Text.AlignLeft
@@ -58,13 +59,13 @@ T.SearchField {
                     height: parent.height
                     // The keys' row, the one Return takes, on the system fill; the
                     // pointer does not move it, so the row under it is only tinted.
-                    fill: row.highlighted || row.down ? IOSTheme.systemFill
-                        : row.hovered ? IOSTheme.quaternarySystemFill : "transparent"
+                    fill: row.highlighted || row.down ? control.IOSLook.scheme.systemFill
+                        : row.hovered ? control.IOSLook.scheme.quaternarySystemFill : "transparent"
                 }
                 FocusRing {
                     gap: 0
                     shown: row.highlighted
-                    tint: IOSTheme.tint
+                    tint: control.IOSLook.scheme.tint
                 }
             }
         }
@@ -73,7 +74,7 @@ T.SearchField {
     searchIndicator.indicator: Component {
         Item {
             implicitWidth: control.buttonSpace
-            implicitHeight: IOSTheme.fieldHeight
+            implicitHeight: control.IOSLook.scheme.fieldHeight
             x: control.mirrored ? control.width - width : 0
             y: (control.height - height) / 2
 
@@ -82,8 +83,8 @@ T.SearchField {
                 x: (parent.width - width) / 2
                 y: (parent.height - height) / 2
                 name: "search"
-                size: IOSTheme.iconSizeSmall
-                color: IOSTheme.secondaryLabel
+                size: control.IOSLook.scheme.iconSizeSmall
+                color: control.IOSLook.scheme.secondaryLabel
             }
         }
     }
@@ -91,7 +92,7 @@ T.SearchField {
     clearIndicator.indicator: Component {
         Item {
             implicitWidth: control.buttonSpace
-            implicitHeight: IOSTheme.fieldHeight
+            implicitHeight: control.IOSLook.scheme.fieldHeight
             x: control.mirrored ? 0 : control.width - width
             y: (control.height - height) / 2
             visible: control.text.length > 0
@@ -101,8 +102,8 @@ T.SearchField {
                 x: (parent.width - width) / 2
                 y: (parent.height - height) / 2
                 name: "circle-x"
-                size: IOSTheme.iconSizeSmall
-                color: control.clearIndicator.pressed ? IOSTheme.secondaryLabel : IOSTheme.tertiaryLabel
+                size: control.IOSLook.scheme.iconSizeSmall
+                color: control.clearIndicator.pressed ? control.IOSLook.scheme.secondaryLabel : control.IOSLook.scheme.tertiaryLabel
             }
         }
     }
@@ -125,17 +126,17 @@ T.SearchField {
     background: Component {
         Item {
             implicitWidth: 200
-            implicitHeight: IOSTheme.fieldHeight
+            implicitHeight: control.IOSLook.scheme.fieldHeight
 
             Rectangle {
                 width: parent.width
                 height: parent.height
-                radius: IOSTheme.fieldRadius
-                fill: IOSTheme.tertiarySystemFill
+                radius: control.IOSLook.scheme.fieldRadius
+                fill: control.IOSLook.scheme.tertiarySystemFill
             }
             FocusRing {
-                cornerRadius: IOSTheme.fieldRadius
-                tint: IOSTheme.tint
+                cornerRadius: control.IOSLook.scheme.fieldRadius
+                tint: control.IOSLook.scheme.tint
                 shown: control.visualFocus
             }
         }
@@ -143,8 +144,8 @@ T.SearchField {
 
     popup: Component {
         Popup {
-            y: control.height + IOSTheme.spacingSmall
-            width: Math.max(control.width, IOSTheme.menuWidth)
+            y: control.height + control.IOSLook.scheme.spacingSmall
+            width: Math.max(control.width, control.IOSLook.scheme.menuWidth)
             implicitHeight: Math.min(320, contentItem.implicitHeight + topPadding + bottomPadding)
             // A press on the field is the field's to answer.
             closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutsideParent

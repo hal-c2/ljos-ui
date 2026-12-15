@@ -12,6 +12,7 @@ import QtQuick
 import QtQuick.Controls.FluentWinUI3.impl
 import QtQuick.Templates as T
 import Ljos.Controls.Fluent
+import Ljos.Controls.Fluent.impl
 
 T.SearchField {
     id: host
@@ -24,12 +25,12 @@ T.SearchField {
     implicitHeight: Math.max(implicitBackgroundHeight + topInset + bottomInset,
                              implicitContentHeight + topPadding + bottomPadding)
 
-    readonly property real buttonSpace: FluentTheme.spacing + FluentTheme.iconSize + FluentTheme.spacing
+    readonly property real buttonSpace: host.FluentLook.scheme.spacing + host.FluentLook.scheme.iconSize + host.FluentLook.scheme.spacing
     padding: 0
     leftPadding: buttonSpace
     rightPadding: buttonSpace
     hoverEnabled: true
-    font: FluentTheme.bodyFont
+    font: host.FluentLook.scheme.bodyFont
 
     delegate: T.ItemDelegate {
         id: row
@@ -37,12 +38,12 @@ T.SearchField {
         width: ListView.view ? ListView.view.width : host.width
         topInset: 2
         bottomInset: 2
-        implicitHeight: FluentTheme.controlHeight + 4
+        implicitHeight: host.FluentLook.scheme.controlHeight + 4
         text: host.textRole ? model[host.textRole] : modelData
         highlighted: host.highlightedIndex === index
         hoverEnabled: host.hoverEnabled
-        leftPadding: FluentTheme.spacingLarge
-        rightPadding: FluentTheme.spacingLarge
+        leftPadding: host.FluentLook.scheme.spacingLarge
+        rightPadding: host.FluentLook.scheme.spacingLarge
         font: host.font
 
         contentItem: Component {
@@ -50,7 +51,7 @@ T.SearchField {
                 objectName: "rowLabel"
                 text: row.text
                 font: row.font
-                color: FluentTheme.textPrimary
+                color: host.FluentLook.scheme.textPrimary
                 elide: Text.ElideRight
                 verticalAlignment: Text.AlignVCenter
                 horizontalAlignment: host.mirrored ? Text.AlignRight : Text.AlignLeft
@@ -59,9 +60,9 @@ T.SearchField {
 
         background: Component {
             SubtleBackground {
-                implicitHeight: FluentTheme.controlHeight
+                implicitHeight: host.FluentLook.scheme.controlHeight
                 control: row
-                theme: FluentTheme.tokens
+                theme: host.FluentLook.scheme.tokens
                 highlighted: row.highlighted
             }
         }
@@ -70,7 +71,7 @@ T.SearchField {
     searchIndicator.indicator: Component {
         Item {
             implicitWidth: host.buttonSpace
-            implicitHeight: FluentTheme.controlHeight
+            implicitHeight: host.FluentLook.scheme.controlHeight
             x: host.mirrored ? host.width - width : 0
             y: (host.height - height) / 2
 
@@ -79,7 +80,7 @@ T.SearchField {
                 x: (parent.width - width) / 2
                 y: (parent.height - height) / 2
                 name: "search"
-                color: host.enabled ? FluentTheme.textSecondary : FluentTheme.textDisabled
+                color: host.enabled ? host.FluentLook.scheme.textSecondary : host.FluentLook.scheme.textDisabled
             }
         }
     }
@@ -87,7 +88,7 @@ T.SearchField {
     clearIndicator.indicator: Component {
         Item {
             implicitWidth: host.buttonSpace
-            implicitHeight: FluentTheme.controlHeight
+            implicitHeight: host.FluentLook.scheme.controlHeight
             x: host.mirrored ? 0 : host.width - width
             y: (host.height - height) / 2
             visible: host.text.length > 0
@@ -97,7 +98,7 @@ T.SearchField {
                 x: (parent.width - width) / 2
                 y: (parent.height - height) / 2
                 name: "x"
-                color: host.clearIndicator.pressed ? FluentTheme.textPrimary : FluentTheme.textSecondary
+                color: host.clearIndicator.pressed ? host.FluentLook.scheme.textPrimary : host.FluentLook.scheme.textSecondary
             }
         }
     }
@@ -120,27 +121,27 @@ T.SearchField {
     background: Component {
         Item {
             implicitWidth: 200
-            implicitHeight: FluentTheme.controlHeight
+            implicitHeight: host.FluentLook.scheme.controlHeight
 
             TextFieldBackground {
                 anchors.fill: parent
                 control: host
-                theme: FluentTheme.tokens
+                theme: host.FluentLook.scheme.tokens
             }
 
             FocusFrame {
                 objectName: "focusRing"
                 control: host
-                theme: FluentTheme.tokens
+                theme: host.FluentLook.scheme.tokens
             }
         }
     }
 
     popup: Component {
         Popup {
-            y: host.height + FluentTheme.spacingSmall
+            y: host.height + host.FluentLook.scheme.spacingSmall
             width: Math.max(host.width, 160)
-            padding: FluentTheme.spacingSmall
+            padding: host.FluentLook.scheme.spacingSmall
             implicitHeight: Math.min(320, contentItem.implicitHeight + topPadding + bottomPadding)
             // A press on the field is the field's to answer.
             closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutsideParent

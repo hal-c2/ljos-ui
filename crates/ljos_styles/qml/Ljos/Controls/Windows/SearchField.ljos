@@ -18,7 +18,7 @@ T.SearchField {
 
     // The glyph has the start and the clear button the end, which
     // mirroring swaps; each is a drop button wide.
-    readonly property real buttonSpace: WindowsTheme.dropButtonWidth + WindowsTheme.spacingTiny
+    readonly property real buttonSpace: host.WindowsLook.scheme.dropButtonWidth + host.WindowsLook.scheme.spacingTiny
     padding: 0
     leftPadding: buttonSpace
     rightPadding: buttonSpace
@@ -30,15 +30,15 @@ T.SearchField {
         id: row
         objectName: "row" + index
         width: ListView.view ? ListView.view.width : host.width
-        implicitHeight: WindowsTheme.menuItemHeight
+        implicitHeight: host.WindowsLook.scheme.menuItemHeight
         text: host.textRole ? model[host.textRole] : modelData
         // Only the keys' row is on the highlight, the one Return takes: the
         // pointer does not move it, so the row under it is only tinted.
         readonly property bool lit: highlighted
         highlighted: host.highlightedIndex === index
         hoverEnabled: host.hoverEnabled
-        leftPadding: WindowsTheme.spacingSmall - 1
-        rightPadding: WindowsTheme.spacingSmall - 1
+        leftPadding: host.WindowsLook.scheme.spacingSmall - 1
+        rightPadding: host.WindowsLook.scheme.spacingSmall - 1
         font: host.font
 
         contentItem: Component {
@@ -46,7 +46,7 @@ T.SearchField {
                 objectName: "rowLabel"
                 text: row.text
                 font: row.font
-                color: row.lit ? WindowsTheme.highlightedText : WindowsTheme.fieldText
+                color: row.lit ? host.WindowsLook.scheme.highlightedText : host.WindowsLook.scheme.fieldText
                 elide: Text.ElideRight
                 verticalAlignment: Text.AlignVCenter
                 align: host.mirrored ? Text.AlignRight : Text.AlignLeft
@@ -55,7 +55,7 @@ T.SearchField {
 
         background: Component {
             Rectangle {
-                fill: row.lit ? WindowsTheme.highlight : row.hovered ? WindowsTheme.hoverFill : "transparent"
+                fill: row.lit ? host.WindowsLook.scheme.highlight : row.hovered ? host.WindowsLook.scheme.hoverFill : "transparent"
             }
         }
     }
@@ -63,7 +63,7 @@ T.SearchField {
     searchIndicator.indicator: Component {
         Item {
             implicitWidth: host.buttonSpace
-            implicitHeight: WindowsTheme.controlHeight
+            implicitHeight: host.WindowsLook.scheme.controlHeight
             x: host.mirrored ? host.width - width : 0
             y: (host.height - height) / 2
 
@@ -72,8 +72,8 @@ T.SearchField {
                 x: (parent.width - width) / 2
                 y: (parent.height - height) / 2
                 name: "search"
-                size: WindowsTheme.iconSizeSmall
-                color: host.enabled ? WindowsTheme.glyph : WindowsTheme.grayText
+                size: host.WindowsLook.scheme.iconSizeSmall
+                color: host.enabled ? host.WindowsLook.scheme.glyph : host.WindowsLook.scheme.grayText
             }
         }
     }
@@ -81,7 +81,7 @@ T.SearchField {
     clearIndicator.indicator: Component {
         Item {
             implicitWidth: host.buttonSpace
-            implicitHeight: WindowsTheme.controlHeight
+            implicitHeight: host.WindowsLook.scheme.controlHeight
             x: host.mirrored ? 0 : host.width - width
             y: (host.height - height) / 2
             visible: host.text.length > 0
@@ -106,8 +106,8 @@ T.SearchField {
                 x: (parent.width - width) / 2
                 y: (parent.height - height) / 2
                 name: "x"
-                size: WindowsTheme.iconSizeSmall
-                color: host.enabled ? WindowsTheme.glyph : WindowsTheme.grayText
+                size: host.WindowsLook.scheme.iconSizeSmall
+                color: host.enabled ? host.WindowsLook.scheme.glyph : host.WindowsLook.scheme.grayText
             }
         }
     }
@@ -130,7 +130,7 @@ T.SearchField {
     background: Component {
         FieldFrame {
             implicitWidth: 120
-            implicitHeight: WindowsTheme.controlHeight
+            implicitHeight: host.WindowsLook.scheme.controlHeight
             control: host
         }
     }

@@ -24,24 +24,24 @@ T.SearchField {
 
     // The glass has the start and the clear circle the end, which
     // mirroring swaps.
-    readonly property real buttonSpace: MacOSTheme.spacingSmall + MacOSTheme.iconSizeSmall + MacOSTheme.spacingSmall
+    readonly property real buttonSpace: control.MacOSLook.scheme.spacingSmall + control.MacOSLook.scheme.iconSizeSmall + control.MacOSLook.scheme.spacingSmall
     padding: 0
     leftPadding: buttonSpace
     rightPadding: buttonSpace
     hoverEnabled: true
-    font.pixelSize: MacOSTheme.fontSize
+    font.pixelSize: control.MacOSLook.scheme.fontSize
 
     delegate: T.ItemDelegate {
         id: row
         objectName: "row" + index
         width: ListView.view ? ListView.view.width : control.width
-        implicitHeight: MacOSTheme.metrics.buttonHeight + 1
+        implicitHeight: control.MacOSLook.scheme.metrics.buttonHeight + 1
         text: control.textRole ? model[control.textRole] : modelData
         highlighted: control.highlightedIndex === index
         hoverEnabled: control.hoverEnabled
         padding: 0
-        leftPadding: MacOSTheme.spacing
-        rightPadding: MacOSTheme.spacing
+        leftPadding: control.MacOSLook.scheme.spacing
+        rightPadding: control.MacOSLook.scheme.spacing
         font: control.font
 
         contentItem: Component {
@@ -49,7 +49,7 @@ T.SearchField {
                 objectName: "rowLabel"
                 text: row.text
                 font: row.font
-                color: row.highlighted ? MacOSTheme.accentText : MacOSTheme.label
+                color: row.highlighted ? control.MacOSLook.scheme.accentText : control.MacOSLook.scheme.label
                 elide: Text.ElideRight
                 verticalAlignment: Text.AlignVCenter
                 horizontalAlignment: control.mirrored ? Text.AlignRight : Text.AlignLeft
@@ -58,8 +58,8 @@ T.SearchField {
 
         background: Component {
             Rectangle {
-                radius: MacOSTheme.metrics.buttonRadius - 2
-                color: row.highlighted ? MacOSTheme.accent : "transparent"
+                radius: control.MacOSLook.scheme.metrics.buttonRadius - 2
+                color: row.highlighted ? control.MacOSLook.scheme.accent : "transparent"
             }
         }
     }
@@ -67,7 +67,7 @@ T.SearchField {
     searchIndicator.indicator: Component {
         Item {
             implicitWidth: control.buttonSpace
-            implicitHeight: MacOSTheme.metrics.fieldHeight
+            implicitHeight: control.MacOSLook.scheme.metrics.fieldHeight
             x: control.mirrored ? control.width - width : 0
             y: (control.height - height) / 2
 
@@ -76,8 +76,8 @@ T.SearchField {
                 x: (parent.width - width) / 2
                 y: (parent.height - height) / 2
                 name: "search"
-                size: MacOSTheme.iconSizeSmall
-                color: control.enabled ? MacOSTheme.secondaryLabel : MacOSTheme.disabledControlText
+                size: control.MacOSLook.scheme.iconSizeSmall
+                color: control.enabled ? control.MacOSLook.scheme.secondaryLabel : control.MacOSLook.scheme.disabledControlText
             }
         }
     }
@@ -85,7 +85,7 @@ T.SearchField {
     clearIndicator.indicator: Component {
         Item {
             implicitWidth: control.buttonSpace
-            implicitHeight: MacOSTheme.metrics.fieldHeight
+            implicitHeight: control.MacOSLook.scheme.metrics.fieldHeight
             x: control.mirrored ? 0 : control.width - width
             y: (control.height - height) / 2
             visible: control.text.length > 0
@@ -95,8 +95,8 @@ T.SearchField {
                 x: (parent.width - width) / 2
                 y: (parent.height - height) / 2
                 name: "circle-x"
-                size: MacOSTheme.iconSizeSmall
-                color: control.clearIndicator.pressed ? MacOSTheme.secondaryLabel : MacOSTheme.tertiaryLabel
+                size: control.MacOSLook.scheme.iconSizeSmall
+                color: control.clearIndicator.pressed ? control.MacOSLook.scheme.secondaryLabel : control.MacOSLook.scheme.tertiaryLabel
             }
         }
     }
@@ -119,8 +119,8 @@ T.SearchField {
     background: Component {
         FieldBezel {
             implicitWidth: 200
-            implicitHeight: MacOSTheme.metrics.fieldHeight
-            look: MacOSTheme
+            implicitHeight: control.MacOSLook.scheme.metrics.fieldHeight
+            look: control.MacOSLook.scheme
             // HIG "Search fields": the field's ends are round.
             radius: height / 2
             focusShown: control.activeFocus
@@ -130,7 +130,7 @@ T.SearchField {
 
     popup: Component {
         T.Popup {
-            y: control.height + MacOSTheme.spacingSmall
+            y: control.height + control.MacOSLook.scheme.spacingSmall
             width: Math.max(control.width, 160)
             implicitHeight: Math.min(320, contentItem.implicitHeight + topPadding + bottomPadding)
             padding: Aqua.menuInset
@@ -153,7 +153,7 @@ T.SearchField {
 
             background: Component {
                 MenuSurface {
-                    look: MacOSTheme
+                    look: control.MacOSLook.scheme
                     menu: true
                 }
             }
