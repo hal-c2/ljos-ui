@@ -6,11 +6,14 @@
 //! Each WorkerScript owns at most one current worker. Changing `source`
 //! starts a new one under a new generation and retires the old one, which
 //! answers what it was sent before, as Qt's does, for a grace; a script
-//! that outlasts it is cut off. Destroying the WorkerScript stops every
-//! worker it had, and nothing of theirs is delivered after.
+//! that outlasts it is cut off. What it says is delivered before anything
+//! a later source says: each worker answers on a thread of its own, so the
+//! new one's answers wait on the Engine thread until the old one's last
+//! word ([`Delivery::Ended`]) has come. Destroying the WorkerScript stops
+//! every worker it had, and nothing of theirs is delivered after.
 
 use std::cell::{Cell, RefCell};
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -196,14 +199,33 @@ struct Owner {
     current: Option<Worker>,
     /// Workers of earlier sources, answering what they were sent before.
     retired: Vec<Retired>,
+    /// The generations started whose last word ([`Delivery::Ended`]) has
+    /// not been delivered: a later generation's deliveries wait for them.
+    unended: Vec<u32>,
+    /// What later generations said while an earlier one had yet to finish,
+    /// in the order it came.
+    held: VecDeque<Delivery>,
     /// Whether a send has been refused because the current worker ended:
     /// said once, not once a message.
     told_ended: bool,
 }
 
 impl Owner {
+    /// Every worker has answered all it was sent, and every answer is
+    /// delivered: a retired worker counts once its last word has come, as
+    /// what a later source said may wait for it.
     fn at_rest(&self) -> bool {
-        self.probes().all(|p| p.at_rest())
+        let current = self.current.as_ref().map(|w| w.id().generation);
+        self.held.is_empty()
+            && self.unended.iter().all(|&g| Some(g) == current)
+            && self.probes().all(|p| p.at_rest())
+    }
+
+    /// Whether what `generation` says must wait for an earlier one's
+    /// answers, which arrive through the same inbox but from another
+    /// thread, in no order with its own.
+    fn waits(&self, generation: u32) -> bool {
+        self.unended.iter().any(|&g| g < generation)
     }
 
     /// How many of its workers' threads still run.
@@ -296,6 +318,8 @@ pub(crate) fn start(
             source: String::new(),
             current: None,
             retired: Vec::new(),
+            unended: Vec::new(),
+            held: VecDeque::new(),
             told_ended: false,
         }
     });
@@ -342,6 +366,7 @@ pub(crate) fn start(
             if workers.profiled.get() {
                 worker.probe().set_profiled(true);
             }
+            owner.unended.push(id.generation);
             owner.current = Some(worker);
         }
         Err(err) => {
@@ -364,6 +389,9 @@ pub(crate) fn stop(e: &Engine, me: ObjectId) {
             return;
         };
         owner.stopped_through = owner.generation;
+        // Nothing they said is wanted, nor will their last word come.
+        owner.unended.clear();
+        owner.held.clear();
         let probes: Vec<WorkerProbe> = owner.probes().collect();
         let gone = (owner.current.take(), std::mem::take(&mut owner.retired));
         (gone, owner.kind, probes)
@@ -404,28 +432,63 @@ fn on_rest(platform: &Platform) -> ljos_worker::OnRest {
 }
 
 /// What a worker said, on the Engine thread. Nothing is delivered for a
-/// WorkerScript that has gone, or from a worker it no longer has.
+/// WorkerScript that has gone, or from a worker it no longer has. What a
+/// worker says waits behind every earlier worker of its owner that has
+/// yet to say its last word, and goes once they have, in the order it
+/// came: the old script's answers to what was sent before a change of
+/// source come first, however the threads ran.
 fn deliver(e: &Engine, me: ObjectId, d: Delivery) {
+    let mut next = admit(e, me, d);
+    while let Some((d, kind, current)) = next {
+        pass_on(e, me, d, kind, current);
+        next = release(e, me);
+    }
+}
+
+/// `d`, with its owner's kind and whether it is from the current worker,
+/// when it is to be delivered now; None when it is not wanted, or is held.
+fn admit(e: &Engine, me: ObjectId, d: Delivery) -> Option<(Delivery, Kind, bool)> {
     if !e.is_alive(me) {
-        return;
+        return None;
     }
     let id = d.id();
-    let (kind, current) = {
+    let workers = e.extension::<Workers>();
+    let mut owners = workers.owners.borrow_mut();
+    let owner = owners.get_mut(&me)?;
+    if !owner.knows(id) {
+        return None;
+    }
+    if owner.waits(id.generation) {
+        owner.held.push_back(d);
+        return None;
+    }
+    if let Delivery::Ended { .. } = d {
+        owner.unended.retain(|&g| g != id.generation);
+    }
+    workers.sweep(me, owner);
+    let current = owner.current.as_ref().map(Worker::id) == Some(id);
+    Some((d, owner.kind, current))
+}
+
+/// The first held delivery no earlier worker holds back any more, if any:
+/// after a last word, what waited for it.
+fn release(e: &Engine, me: ObjectId) -> Option<(Delivery, Kind, bool)> {
+    let d = {
         let workers = e.extension::<Workers>();
         let mut owners = workers.owners.borrow_mut();
-        let Some(owner) = owners.get_mut(&me) else {
-            return;
-        };
-        if !owner.knows(id) {
-            return;
-        }
-        workers.sweep(me, owner);
-        (
-            owner.kind,
-            owner.current.as_ref().map(Worker::id) == Some(id),
-        )
+        let owner = owners.get_mut(&me)?;
+        let at = owner
+            .held
+            .iter()
+            .position(|d| !owner.waits(d.id().generation))?;
+        owner.held.remove(at)?
     };
-    // The owners are let go of first: a handler of `message` may send.
+    admit(e, me, d)
+}
+
+/// Delivers `d`, which [`admit`] let through.
+fn pass_on(e: &Engine, me: ObjectId, d: Delivery, kind: Kind, current: bool) {
+    // Called with the owners let go of: a handler of `message` may send.
     match d {
         Delivery::Ready { .. } => {
             if current {
@@ -761,7 +824,7 @@ pub fn has_workers(engine: &Engine) -> bool {
         .owners
         .borrow()
         .values()
-        .any(|owner| owner.current.is_some() || !owner.retired.is_empty())
+        .any(|owner| owner.current.is_some() || !owner.retired.is_empty() || !owner.at_rest())
 }
 
 /// How many workers' threads run for the engine's WorkerScripts: their
