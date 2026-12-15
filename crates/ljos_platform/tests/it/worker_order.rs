@@ -14,7 +14,8 @@ use ljos_platform::Platform;
 
 /// Answers `slow` after spinning: long enough that the new script, started
 /// after it, answers first unless the owner holds the new one back; short
-/// of the grace a retired script has, so it is not cut off.
+/// of the grace a retired script has, so it is not cut off. `spin` is
+/// answered at once and then never returns: retired, it is cut off.
 const OLD: &str = r#"
 WorkerScript.onMessage = function (message) {
     if (message === "slow") {
@@ -22,6 +23,9 @@ WorkerScript.onMessage = function (message) {
         while (Date.now() < until) {}
     }
     WorkerScript.sendMessage("old " + message)
+    if (message === "spin") {
+        while (true) {}
+    }
 }
 "#;
 
@@ -36,10 +40,15 @@ import QtQml
 QtObject {
     id: root
     property string replies: ""
+    property string events: ""
     property var worker: WorkerScript {
         id: script
         source: "qrc:/old.js"
-        onMessage: (answer) => root.replies += answer + " "
+        onReadyChanged: root.events += "ready " + script.ready + ", "
+        onMessage: (answer) => {
+            root.replies += answer + " "
+            root.events += answer + ", "
+        }
     }
     function send(text) { script.sendMessage(text) }
     function sendAndSwitch(text) { script.sendMessage(text); script.source = "qrc:/new.js" }
@@ -49,14 +58,19 @@ QtObject {
 "#;
 
 fn load(e: &Engine) -> ObjectId {
-    use ljos_compiler::{Project, compile_file};
+    use ljos_compiler::Project;
     ljos_quick::register(e);
     let platform = Platform::of(e);
     platform.register_resource("qrc:/old.js", OLD.as_bytes());
     platform.register_resource("qrc:/new.js", NEW.as_bytes());
     let mut project = Project::new(ljos_front::QtTypeOracle);
     project.add("Main", MAIN);
-    let c = compile_file(&project, "Main").unwrap_or_else(|d| panic!("{d:?}"));
+    create(e, &project)
+}
+
+fn create(e: &Engine, project: &ljos_compiler::Project<ljos_front::QtTypeOracle>) -> ObjectId {
+    use ljos_compiler::compile_file;
+    let c = compile_file(project, "Main").unwrap_or_else(|d| panic!("{d:?}"));
     assert!(!c.has_errors(), "{:?}", c.diagnostics);
     let mut files = ljos_engine::MapSource::new();
     files.insert("Main", c.file);
@@ -102,6 +116,22 @@ fn the_old_scripts_slow_answer_comes_before_the_new_scripts_quick_one() {
     assert_eq!(replies(&e, root), "old a old slow new c new d ");
 }
 
+/// qml6 keeps a new source's `ready` false while the old script still
+/// works on what it was sent (features/language/worker-script.feature).
+#[test]
+fn a_new_source_turns_ready_after_the_old_scripts_last_answer() {
+    let e = Engine::new();
+    let root = load(&e);
+    settle(&e);
+    call(&e, root, "sendAndSwitch", &["slow"]);
+    settle(&e);
+    let events = e.read_by_name(root, "events").to_js_string();
+    assert_eq!(
+        events.as_str(),
+        "ready true, ready false, old slow, ready true, "
+    );
+}
+
 #[test]
 fn a_source_cleared_then_named_again_answers_in_the_order_sent() {
     let e = Engine::new();
@@ -131,4 +161,77 @@ fn a_worker_script_destroyed_with_answers_on_their_way_delivers_none() {
     settle(&e);
     assert_eq!(replies(&e, root), "");
     assert_eq!(ljos_platform::running_workers(&e), 0);
+}
+
+#[test]
+fn an_old_script_that_outlasts_its_grace_is_cut_off_and_the_new_one_answers() {
+    let e = Engine::new();
+    let root = load(&e);
+    settle(&e);
+    call(&e, root, "sendAndSwitch", &["spin"]);
+    call(&e, root, "send", &["c"]);
+    settle(&e);
+    call(&e, root, "send", &["d"]);
+    settle(&e);
+    assert_eq!(replies(&e, root), "old spin new c new d ");
+    assert_eq!(
+        ljos_platform::running_workers(&e),
+        1,
+        "only the new script runs"
+    );
+}
+
+/// A typed module that answers with its own name.
+fn answers_as(name: &str) -> String {
+    format!(
+        "export function onMessage(message: string): string {{ return \"{name} \" + message }}\n"
+    )
+}
+
+/// A `Worker` (Ljos.Core) whose `terminate` stops its workers at once,
+/// where a change of `module` retires them. The spare Worker ships
+/// `new.lts` with the file, so that the first may be switched to it.
+const TYPED: &str = r#"
+import Ljos.Core
+import Ljos.Ui
+Item {
+    id: root
+    property string replies: ""
+    property bool up: worker.ready
+    Worker {
+        id: worker
+        module: "./old.lts"
+        onMessage: (answer) => root.replies += answer + " "
+    }
+    Worker { module: "./new.lts" }
+    function send(text: string) { worker.postMessage(text) }
+    function stopAndSwitch() {
+        worker.terminate()
+        worker.module = "./new.lts"
+    }
+}
+"#;
+
+#[test]
+fn a_worker_stopped_then_given_a_new_module_answers_with_it() {
+    use ljos_compiler::Project;
+    let e = Engine::new();
+    ljos_quick::register(&e);
+    let mut project = Project::new(ljos_front::QtTypeOracle);
+    project.add_ljos("Main", TYPED);
+    project.add_script("old.lts", answers_as("old"));
+    project.add_script("new.lts", answers_as("new"));
+    let root = create(&e, &project);
+    settle(&e);
+    call(&e, root, "send", &["a"]);
+    settle(&e);
+    call(&e, root, "stopAndSwitch", &[]);
+    call(&e, root, "send", &["b"]);
+    settle(&e);
+    assert_eq!(replies(&e, root), "old a new b ");
+    assert_eq!(
+        e.read_by_name(root, "up"),
+        Value::Bool(true),
+        "the new module is ready"
+    );
 }

@@ -16,6 +16,9 @@
 #   variables start again. What was sent before the change, even in the same
 #   turn, is answered by the old script; what is sent after it, by the new one
 #   (five runs of five, a new file and one loaded before).
+# - While the old script still works on what it was sent, the new one is not
+#   ready: `ready` turns false at the change and true only after the old
+#   script's answer has come (qml6 6.12.1, three runs).
 # - An exception in the handler is a warning, `file:line: Name: message`, and
 #   the next message is answered. A syntax error (`file:line:column:`), a
 #   throw at the top of the script and a missing file are warnings too;
@@ -223,6 +226,38 @@ Feature: WorkerScript runs a script on a thread of its own
     And the method "send" of "root" is called with "c"
     And 300 milliseconds pass
     Then the property "replies" of "root" is "slow again c "
+
+  Scenario: A new source turns ready only after the old script's last answer
+    Given the file "slow-echo.js":
+      """js
+      WorkerScript.onMessage = function (message) {
+          const until = Date.now() + 200
+          while (Date.now() < until) {}
+          WorkerScript.sendMessage({ echo: message, count: 0 })
+      }
+      """
+    And the QML:
+      """qml
+      import QtQml
+      QtObject {
+          id: root
+          objectName: "root"
+          property string events: ""
+          property var worker: WorkerScript {
+              id: script
+              source: "slow-echo.js"
+              onReadyChanged: root.events += "ready " + script.ready + ", "
+              onMessage: (answer) => root.events += answer.echo + ", "
+          }
+          function sendAndSwitch(text) { script.sendMessage(text); script.source = "again.js" }
+      }
+      """
+    When 300 milliseconds pass
+    And the method "sendAndSwitch" of "root" is called with "slow"
+    And 50 milliseconds pass
+    Then the property "events" of "root" is "ready true, ready false, "
+    When 400 milliseconds pass
+    Then the property "events" of "root" is "ready true, ready false, slow, ready true, "
 
   Scenario: An exception in the handler is logged and the next message is answered
     Given the file "throws.js":
