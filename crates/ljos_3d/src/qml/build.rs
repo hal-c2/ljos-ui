@@ -19,10 +19,10 @@ use crate::math::{Mat4, Quat, Vec3};
 use crate::mesh_file::MeshFile;
 use crate::scene::{
     AlphaMode, Background, BlendMode, Camera, Cascades, Color, CullMode, DebugView, DefaultMaps,
-    DefaultMaterial, Environment, Fade, Fog, Fresnel, Light, LightProbe, Lighting, Material,
-    MaterialOverride, MeshSource, Model, Node, NodeId, NodeKind, Primitive, PrincipledMaps,
-    PrincipledMaterial, ReflectionProbe, Scene, Shadow, SpecularGlossy, Surface, Tonemap,
-    Transform,
+    DefaultMaterial, Environment, Fade, Fog, Fresnel, Light, LightProbe, Lighting, Lightmapper,
+    Material, MaterialOverride, MeshSource, Model, Node, NodeId, NodeKind, Primitive,
+    PrincipledMaps, PrincipledMaterial, ReflectionProbe, Scene, Shadow, SpecularGlossy, Surface,
+    Tonemap, Transform,
 };
 use crate::texture::{Channel, Filter, Sampling, Texture, Tiling, UvTransform};
 
@@ -51,7 +51,7 @@ pub(super) fn num<S: SceneSource>(s: &S, o: S::Object, p: P, default: f64) -> f3
     s.number(o, p).unwrap_or(default) as f32
 }
 
-fn int<S: SceneSource>(s: &S, o: S::Object, p: P, default: i32) -> i32 {
+pub(super) fn int<S: SceneSource>(s: &S, o: S::Object, p: P, default: i32) -> i32 {
     s.int(o, p).unwrap_or(default)
 }
 
@@ -872,8 +872,13 @@ pub(super) fn environment<S: SceneSource>(s: &S, view: S::Object, env: S::Object
             }
         })
         .unwrap_or_default();
+    let lightmapper = s
+        .object(env, P::Lightmapper)
+        .filter(|o| s.is(*o, T::Lightmapper))
+        .map(|o| lightmapper(s, o));
     let mut environment = Environment {
         fog,
+        lightmapper,
         specular_aa: on(s, env, P::SpecularAAEnabled, se::SPECULAR_AA_ENABLED),
         depth_test: on(s, env, P::DepthTestEnabled, se::DEPTH_TEST_ENABLED),
         background,
@@ -894,6 +899,33 @@ pub(super) fn environment<S: SceneSource>(s: &S, view: S::Object, env: S::Object
         extended(s, view, env, &mut environment);
     }
     environment
+}
+
+/// The `Lightmapper` `o`: what a bake of the scene is made with.
+fn lightmapper<S: SceneSource>(s: &S, o: S::Object) -> Lightmapper {
+    use d::lightmapper as dl;
+    let count = |p, default| int(s, o, p, default).max(0) as u32;
+    Lightmapper {
+        opacity_threshold: num(s, o, P::OpacityThreshold, dl::OPACITY_THRESHOLD),
+        bias: num(s, o, P::Bias, dl::BIAS),
+        adaptive_bias: on(s, o, P::AdaptiveBiasEnabled, dl::ADAPTIVE_BIAS_ENABLED),
+        indirect: on(s, o, P::IndirectLightEnabled, dl::INDIRECT_LIGHT_ENABLED),
+        samples: count(P::Samples, dl::SAMPLES),
+        workgroup_size: count(
+            P::IndirectLightWorkgroupSize,
+            dl::INDIRECT_LIGHT_WORKGROUP_SIZE,
+        )
+        .max(1),
+        bounces: count(P::Bounces, dl::BOUNCES),
+        indirect_factor: num(s, o, P::IndirectLightFactor, dl::INDIRECT_LIGHT_FACTOR),
+        source: s
+            .url(o, P::Source)
+            .filter(|u| !u.is_empty())
+            .unwrap_or_else(|| dl::SOURCE.to_owned())
+            .into(),
+        denoise_sigma: num(s, o, P::DenoiseSigma, dl::DENOISE_SIGMA),
+        texels_per_unit: num(s, o, P::TexelsPerUnit, dl::TEXELS_PER_UNIT),
+    }
 }
 
 /// The `Fog` `f`, if it is one and it is enabled.

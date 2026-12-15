@@ -21,6 +21,31 @@ pub mod model {
     pub const RECEIVES_REFLECTIONS: bool = false;
     pub const DEPTH_BIAS: f64 = 0.0;
     pub const LEVEL_OF_DETAIL_BIAS: f64 = 1.0;
+    pub const USED_IN_BAKED_LIGHTING: bool = false;
+    /// 0 takes the `Lightmapper`'s.
+    pub const TEXELS_PER_UNIT: f64 = 0.0;
+    /// Read by nothing: Qt 6.10 sizes a lightmap by `texelsPerUnit`.
+    pub const LIGHTMAP_BASE_RESOLUTION: i32 = 1024;
+}
+
+pub mod baked_lightmap {
+    pub const ENABLED: bool = true;
+    pub const KEY: &str = "";
+    pub const LOAD_PREFIX: &str = "";
+}
+
+pub mod lightmapper {
+    pub const OPACITY_THRESHOLD: f64 = 0.5;
+    pub const BIAS: f64 = 0.005;
+    pub const ADAPTIVE_BIAS_ENABLED: bool = true;
+    pub const INDIRECT_LIGHT_ENABLED: bool = true;
+    pub const SAMPLES: i32 = 256;
+    pub const INDIRECT_LIGHT_WORKGROUP_SIZE: i32 = 32;
+    pub const BOUNCES: i32 = 3;
+    pub const INDIRECT_LIGHT_FACTOR: f64 = 1.0;
+    pub const SOURCE: &str = "file:lightmaps.bin";
+    pub const DENOISE_SIGMA: f64 = 8.0;
+    pub const TEXELS_PER_UNIT: f64 = 1.0;
 }
 
 pub mod morph_target {
@@ -76,6 +101,7 @@ pub mod light {
     pub const SOFT_SHADOW_QUALITY: i32 = soft_shadow::PCF4;
     pub const PCF_FACTOR: f64 = 2.0;
     pub const SHADOW_FILTER: f64 = 5.0;
+    pub const BAKE_MODE: i32 = super::enums::bake_mode::DISABLED;
 }
 
 pub mod directional_light {

@@ -45,6 +45,13 @@ pub mod enums {
         pub const ULTRA: i32 = 4;
     }
 
+    /// `Light.bakeMode`.
+    pub mod bake_mode {
+        pub const DISABLED: i32 = 0;
+        pub const INDIRECT: i32 = 1;
+        pub const ALL: i32 = 2;
+    }
+
     /// `Light.softShadowQuality`.
     pub mod soft_shadow {
         pub const HARD: i32 = 0;
@@ -255,6 +262,12 @@ pub trait SceneSource {
     /// As written, or resolved against the file that wrote it: only the
     /// fragment of a built-in mesh's `#Cube` is read.
     fn url(&self, o: Self::Object, p: Prop3d) -> Option<String>;
+    /// A string member that is not a URL: a `BakedLightmap`'s `key`. A
+    /// source that holds none reads as one that was given none.
+    fn text(&self, o: Self::Object, p: Prop3d) -> Option<String> {
+        let _ = (o, p);
+        None
+    }
     fn object(&self, o: Self::Object, p: Prop3d) -> Option<Self::Object>;
     /// A list member's live objects, in order. `data` of a View3D is its
     /// 3D nodes.
@@ -304,6 +317,20 @@ pub trait SceneSource {
     /// `meshSources`, those read so far; as [`SceneSource::mesh_file`].
     fn mesh_files(&self, _view: Self::Object, _loader: Self::Object) -> Vec<Arc<MeshFile>> {
         Vec::new()
+    }
+
+    /// The lightmap file `view`'s environment's `Lightmapper` names (or
+    /// its default, `lightmaps.bin`), once it is read, for the model
+    /// `model` that wants it: the host reads it in the background and has
+    /// `view` drawn again when it is there. `None` draws the model as it
+    /// is, lit live.
+    fn lightmaps(
+        &self,
+        view: Self::Object,
+        model: Self::Object,
+    ) -> Option<Arc<crate::lightmap::Loaded>> {
+        let _ = (view, model);
+        None
     }
 
     /// The vertices the `Geometry` `geometry` last committed.

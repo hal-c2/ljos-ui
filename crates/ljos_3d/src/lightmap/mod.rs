@@ -17,6 +17,8 @@ mod unwrap;
 pub use bake::{BakeError, Baked, MAX_SIDE, Progress, Stage, bake, denoise};
 pub use file::{Entry, FileError, Lightmaps, read, write};
 
+use std::sync::Arc;
+
 use crate::geometry::{ComponentType, CustomGeometry, PrimitiveType, Semantic};
 use crate::math::Vec3;
 use crate::mesh::Mesh;
@@ -95,6 +97,35 @@ pub fn texture(entry: &Entry) -> Texture {
         generate_mipmaps: false,
     };
     texture
+}
+
+/// A lightmap file as a scene draws it: each key's mesh as a geometry and
+/// its map as a texture, made once, so that the models that read it again
+/// keep their uploads.
+#[derive(Debug, Default)]
+pub struct Loaded {
+    entries: std::collections::HashMap<Arc<str>, (Arc<CustomGeometry>, Texture)>,
+}
+
+impl Loaded {
+    pub fn new(lightmaps: &Lightmaps) -> Loaded {
+        let mut entries = std::collections::HashMap::new();
+        for entry in &lightmaps.entries {
+            entries
+                .entry(entry.key.clone())
+                .or_insert_with(|| (Arc::new(geometry(&entry.mesh)), texture(entry)));
+        }
+        Loaded { entries }
+    }
+
+    /// The mesh and map baked for `key`.
+    pub fn get(&self, key: &str) -> Option<(&Arc<CustomGeometry>, &Texture)> {
+        self.entries.get(key).map(|(g, t)| (g, t))
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.entries.is_empty()
+    }
 }
 
 #[cfg(test)]

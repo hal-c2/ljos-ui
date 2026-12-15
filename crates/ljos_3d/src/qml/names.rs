@@ -38,6 +38,8 @@ pub enum Type3d {
     MorphTarget,
     ResourceLoader,
     DebugSettings,
+    BakedLightmap,
+    Lightmapper,
 }
 
 impl Type3d {
@@ -78,16 +80,18 @@ impl Type3d {
             Type3d::MorphTarget => "MorphTarget",
             Type3d::ResourceLoader => "ResourceLoader",
             Type3d::DebugSettings => "DebugSettings",
+            Type3d::BakedLightmap => "BakedLightmap",
+            Type3d::Lightmapper => "Lightmapper",
         }
     }
 
     /// The type this one derives from; `None` for `Object3D`, for
-    /// `View3D`, which is a 2D item, and for `DebugSettings`, a plain
-    /// object.
+    /// `View3D`, which is a 2D item, and for `DebugSettings`,
+    /// `BakedLightmap` and `Lightmapper`, plain objects.
     pub fn base(self) -> Option<Type3d> {
         use Type3d as T;
         match self {
-            T::View3D | T::Object3D | T::DebugSettings => None,
+            T::View3D | T::Object3D | T::DebugSettings | T::BakedLightmap | T::Lightmapper => None,
             T::Node
             | T::Material
             | T::Texture
@@ -228,6 +232,24 @@ props! {
     DepthBias = "depthBias",
     DepthDrawMode = "depthDrawMode",
     MorphTargets = "morphTargets",
+    UsedInBakedLighting = "usedInBakedLighting",
+    BakedLightmap = "bakedLightmap",
+    /// `Model.texelsPerUnit` and `Lightmapper.texelsPerUnit`.
+    TexelsPerUnit = "texelsPerUnit",
+    // BakedLightmap
+    Key = "key",
+    // SceneEnvironment
+    Lightmapper = "lightmapper",
+    // Lightmapper
+    OpacityThreshold = "opacityThreshold",
+    Bias = "bias",
+    AdaptiveBiasEnabled = "adaptiveBiasEnabled",
+    IndirectLightEnabled = "indirectLightEnabled",
+    Samples = "samples",
+    IndirectLightWorkgroupSize = "indirectLightWorkgroupSize",
+    Bounces = "bounces",
+    IndirectLightFactor = "indirectLightFactor",
+    DenoiseSigma = "denoiseSigma",
     // ResourceLoader
     Textures = "textures",
     Geometries = "geometries",
@@ -276,6 +298,7 @@ props! {
     InnerConeAngle = "innerConeAngle",
     /// Only this node and what is inside it are lit.
     Scope = "scope",
+    BakeMode = "bakeMode",
     // Materials
     CullMode = "cullMode",
     Lighting = "lighting",
