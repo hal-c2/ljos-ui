@@ -96,10 +96,13 @@ pub struct Arrangement {
 impl Arrangement {
     /// `forceLayout()`: the children are placed now rather than at the
     /// next frame, so the script that asked reads the new places and size
-    /// on its next line, as a positioner's does (#1315).
+    /// on its next line, as a positioner's does (#1315). A `Repeater` among
+    /// them whose model changed in the handler that asks makes its new
+    /// delegates first, so those are the ones measured (#1372).
     #[ljos(invokable, name = "forceLayout")]
     fn force_layout(cx: &Cx) -> Result<(), EngineError> {
         let (e, obj) = (cx.engine, cx.this);
+        crate::tree::children_up_to_date(e, obj);
         // Asked, it places them again even where nothing it places them by
         // changed: a script may have moved one since.
         super::state(e, obj, |s| {
