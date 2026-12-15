@@ -7,6 +7,17 @@
 //! Behaviour follows the documentation at doc.qt.io; this crate never sees
 //! egui (the shell turns its input into [`PointerEvent`]s).
 
+// Android has no native thread locals, and std's fallback for them turns a
+// `const { }` initialiser into the same lazy function as any other, which
+// this lint then reports. Every initialiser here is checked on Linux.
+#![cfg_attr(
+    target_os = "android",
+    allow(
+        clippy::missing_const_for_thread_local,
+        reason = "a false report where thread locals are not native"
+    )
+)]
+
 mod accessible;
 mod anchors;
 mod animation;
