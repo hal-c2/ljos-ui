@@ -107,6 +107,46 @@ Feature: An environment's debug settings
       And the pixel at 30, 50 of the window is "#000000"
       And the pixel at 70, 40 of the window is "#000000"
 
+    # Turned away from the camera with nothing culled, the square shows its
+    # back, which is shaded as a front turned to the camera: its normal
+    # flipped. Outlined by the rasterizer or drawn from an edge list (where
+    # the device cannot outline triangles: WebGL2, GLES), the edges take
+    # the face's side, as line fragments do not know it. The renderer's
+    # own test draws the square both ways on one device
+    # (crates/ljos_3d/tests/it/wireframe.rs).
+    Scenario Outline: The edges of a square turned away are shaded as its face (<name>)
+      Given the QML:
+        """qml
+        import QtQuick
+        import QtQuick3D
+        View3D {
+          width: 100; height: 100
+          environment: SceneEnvironment {
+            clearColor: "#000000"; backgroundMode: SceneEnvironment.Color
+            debugSettings.wireframeEnabled: true
+            debugSettings.materialOverride: <term>
+          }
+          PerspectiveCamera { z: 300 }
+          DirectionalLight { eulerRotation.x: -30; eulerRotation.y: 20 }
+          Model {
+            source: "#Rectangle"; scale: Qt.vector3d(3, 3, 1); eulerRotation.y: 180
+            materials: PrincipledMaterial {
+              baseColor: "#4080c0"; metalness: 0.25; roughness: 0.6
+              emissiveFactor: Qt.vector3d(0.1, 0.2, 0.3)
+              cullMode: Material.NoCulling
+            }
+          }
+        }
+        """
+      Then the pixel at 6, 50 of the window is within 8 of "<colour>"
+      And the pixel at 93, 50 of the window is within 8 of "<colour>"
+      And the pixel at 30, 50 of the window is "#000000"
+
+      Examples:
+        | name    | term                  | colour  |
+        | shaded  | DebugSettings.None    | #6699c8 |
+        | Normals | DebugSettings.Normals | #8080ff |
+
     Scenario: The square is whole again with the wireframe off
       When the property "lines" of "root" is set to true
       And the property "lines" of "root" is set to false
