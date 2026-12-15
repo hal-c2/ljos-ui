@@ -209,17 +209,19 @@ fn about_package<'a>(activities: &'a str, package: &str, most: usize) -> Vec<&'a
         .collect()
 }
 
-/// The logcat of the application's own errors (a panic among them) and
-/// of the system's word on processes, with no other tag.
-const ENDINGS: &str = "logcat -d -s ljos:E ActivityManager:I";
-
-/// The last `most` lines of `log` ([`ENDINGS`]) that tell why `package`
-/// went: its errors, and its processes that died.
-fn endings<'a>(log: &'a str, package: &str, most: usize) -> Vec<&'a str> {
+/// The last `most` lines that tell why `package` went: its own errors
+/// (`errors`, its user's log, a panic among them) and the system's word
+/// on its processes that died (`deaths`, ActivityManager's).
+fn endings<'a>(errors: &'a str, deaths: &'a str, package: &str, most: usize) -> Vec<&'a str> {
     let process = format!("Process {package} ");
-    let told: Vec<&str> = log
+    let told: Vec<&str> = errors
         .lines()
-        .filter(|l| l.contains(" E ljos") || (l.contains(&process) && l.contains("has died")))
+        .filter(|l| l.contains(" E ljos"))
+        .chain(
+            deaths
+                .lines()
+                .filter(|l| l.contains(&process) && l.contains("has died")),
+        )
         .map(str::trim)
         .collect();
     told[told.len().saturating_sub(most)..].to_vec()
@@ -1154,11 +1156,33 @@ impl Phone {
         ))
     }
 
+    /// Why the application went, since the scenario started (`since`, the
+    /// phone's clock): its user's errors, and the system's word on its
+    /// processes. Not before, where another scenario's are (#1422).
+    fn endings_since(&self, since: Option<&str>) -> Result<Vec<String>> {
+        let since = since
+            .ok_or_else(|| BackendError::Failed("no scenario's application was started".into()))?;
+        let uid = self.as_app("id -u", None)?.trim().to_owned();
+        let not_a_time = || {
+            BackendError::Failed(format!(
+                "the application's user {uid:?} or the phone's clock {since:?} is not a number"
+            ))
+        };
+        let errors = abort_query(&uid, since).ok_or_else(not_a_time)?;
+        let deaths = since_query(since).ok_or_else(not_a_time)?;
+        let errors = self.shell(&format!("{errors} -s ljos:E"))?;
+        let deaths = self.shell(&format!("{deaths} -s ActivityManager:I"))?;
+        Ok(endings(&errors, &deaths, &self.id, 20)
+            .into_iter()
+            .map(str::to_owned)
+            .collect())
+    }
+
     /// Why the application, started (`am start` said `started`), is not
     /// in front: what is, the application's records and process, the
     /// window with the focus and the end of logcat. Each part says its own
     /// failure rather than hide the rest.
-    fn not_in_front(&self, started: &str) -> String {
+    fn not_in_front(&self, started: &str, since: Option<&str>) -> String {
         let said = |r: Result<String>| r.unwrap_or_else(|e| format!("(not known: {e})"));
         let activities = said(self.shell("dumpsys activity activities"));
         let resumed: Vec<&str> = activities
@@ -1178,8 +1202,11 @@ impl Phone {
         // Logcat's end is the system's noise by the time the wait gives up:
         // why the application went (its own panic, the system's word on
         // its process) is further back (#1422).
-        let ended = said(self.shell(ENDINGS));
-        let ended = endings(&ended, &self.id, 20);
+        let ended = match self.endings_since(since) {
+            Ok(ended) if ended.is_empty() => "nothing".to_owned(),
+            Ok(ended) => ended.join("\n"),
+            Err(e) => format!("(not known: {e})"),
+        };
         format!(
             "am start said:\n{}\nin front: {}\nthe application's records:\n{}\n\
              its process: {process}\nthe focus: {focus}\nwhat the application \
@@ -1195,11 +1222,7 @@ impl Phone {
             } else {
                 records.join("\n")
             },
-            if ended.is_empty() {
-                "nothing".to_owned()
-            } else {
-                ended.join("\n")
-            },
+            ended,
             log.trim_end()
         )
     }
@@ -2371,7 +2394,7 @@ impl Platform for AndroidBackend {
             return Err(BackendError::Failed(format!(
                 "the application was not in front {} s after it was opened at {url}\n{}",
                 STARTUP.as_secs(),
-                phone.not_in_front(&started)
+                phone.not_in_front(&started, self.started_at.as_deref())
             )));
         }
         // A link that started the application started a new inspector.
@@ -3030,7 +3053,7 @@ impl Device for AndroidBackend {
             return Err(BackendError::Failed(format!(
                 "the application was not in front {} s after it was opened\n{}",
                 STARTUP.as_secs(),
-                phone.not_in_front(&started)
+                phone.not_in_front(&started, self.started_at.as_deref())
             )));
         }
         // A new process is a new inspector; the one before went with the
@@ -3104,7 +3127,7 @@ impl Device for AndroidBackend {
                 return Err(BackendError::Failed(format!(
                     "the application was not in front {} s after it was opened\n{}",
                     STARTUP.as_secs(),
-                    phone.not_in_front(&started)
+                    phone.not_in_front(&started, self.started_at.as_deref())
                 )));
             }
             phone.shell("input keyevent KEYCODE_HOME")?;
@@ -4119,21 +4142,24 @@ mod tests {
     // panicked making a surface, and its process died with it.
     #[test]
     fn an_application_that_went_is_told_by_its_errors_and_its_end() {
-        let log = "12-15 12:31:38.753   663   696 I ActivityManager: Start proc 8296:dev.ljos.app/u0a216\n\
+        let errors = "--------- beginning of main\n\
              12-15 12:31:40.157  8296  8314 E ljos    : ljos_shell::android: panicked at instance.rs:480:69:\n\
-             12-15 12:31:40.157  8296  8314 E ljos    : AndroidSurface failed: ERROR_NATIVE_WINDOW_IN_USE_KHR\n\
+             12-15 12:31:40.157  8296  8314 E ljos    : AndroidSurface failed: ERROR_NATIVE_WINDOW_IN_USE_KHR\n";
+        let deaths = "--------- beginning of system\n\
+             12-15 12:31:38.753   663   696 I ActivityManager: Start proc 8296:dev.ljos.app/u0a216\n\
              12-15 12:31:40.300   663  1408 I ActivityManager: Process com.other (pid 77) has died: cch\n\
              12-15 12:31:40.327   663  1408 I ActivityManager: Process dev.ljos.app (pid 8296) has died: prcp CRE\n";
         assert_eq!(
-            endings(log, "dev.ljos.app", 20),
+            endings(errors, deaths, "dev.ljos.app", 20),
             [
                 "12-15 12:31:40.157  8296  8314 E ljos    : ljos_shell::android: panicked at instance.rs:480:69:",
                 "12-15 12:31:40.157  8296  8314 E ljos    : AndroidSurface failed: ERROR_NATIVE_WINDOW_IN_USE_KHR",
                 "12-15 12:31:40.327   663  1408 I ActivityManager: Process dev.ljos.app (pid 8296) has died: prcp CRE",
             ]
         );
-        assert_eq!(endings(log, "dev.ljos.app", 1).len(), 1);
-        assert_eq!(endings(log, "dev.ljos", 20).len(), 2);
+        assert_eq!(endings(errors, deaths, "dev.ljos.app", 1).len(), 1);
+        assert_eq!(endings(errors, deaths, "dev.ljos", 20).len(), 2);
+        assert!(endings("", deaths, "dev.ljos.app", 20).len() == 1);
     }
 
     #[test]
