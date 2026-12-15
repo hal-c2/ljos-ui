@@ -215,6 +215,10 @@ impl Mat4 {
     /// `far`. Edges that meet give a projection that draws nothing, as
     /// does one too narrow for an `f32` to hold.
     pub fn frustum(left: f32, right: f32, bottom: f32, top: f32, near: f32, far: f32) -> Mat4 {
+        // In f64, so spans and sums past what an f32 holds, as of edges at
+        // 2e38 and 3e38, still give the ratios an f32 does.
+        let [left, right, bottom, top, near, far] =
+            [left, right, bottom, top, near, far].map(f64::from);
         let (w, h, d) = (right - left, top - bottom, near - far);
         let nothing = Mat4([[0.0; 4]; 4]);
         // Only a span of none is empty: a small frustum is a frustum, its
@@ -223,12 +227,15 @@ impl Mat4 {
             return nothing;
         }
         let r = far / d;
-        let m = Mat4([
-            [2.0 * near / w, 0.0, 0.0, 0.0],
-            [0.0, 2.0 * near / h, 0.0, 0.0],
-            [(right + left) / w, (top + bottom) / h, r, -1.0],
-            [0.0, 0.0, r * near, 0.0],
-        ]);
+        let m = Mat4(
+            [
+                [2.0 * near / w, 0.0, 0.0, 0.0],
+                [0.0, 2.0 * near / h, 0.0, 0.0],
+                [(right + left) / w, (top + bottom) / h, r, -1.0],
+                [0.0, 0.0, r * near, 0.0],
+            ]
+            .map(|c| c.map(|v| v as f32)),
+        );
         if m.0.iter().flatten().all(|x| x.is_finite()) {
             m
         } else {
@@ -434,6 +441,28 @@ mod tests {
         assert_eq!(Mat4::frustum(-1.0, 1.0, -1.0, 1.0, 5.0, 5.0), nothing);
         // So narrow its entries are more than an f32 holds.
         assert_eq!(Mat4::frustum(0.0, 1e-45, -1.0, 1.0, 1e30, 1e31), nothing);
+    }
+
+    #[test]
+    fn a_frustum_with_edges_past_an_f32_s_span_keeps_its_ratios() {
+        // 3e38 - 2e38 and 3e38 + 2e38 are more than an f32 holds, their
+        // ratio is not (review on #1421).
+        let m = Mat4::frustum(2e38, 3e38, -1.0, 1.0, 1.0, 10.0);
+        assert!(m.0.iter().flatten().all(|x| x.is_finite()));
+        assert!((m.0[2][0] - 5.0).abs() < 1e-5, "{:?}", m);
+        assert!(m.0[0][0] > 0.0);
+    }
+
+    #[test]
+    fn a_translation_far_from_its_unit_scale_still_inverts() {
+        // Entries 2^32 apart cannot both come near 1 by one power of two,
+        // so the matrix is inverted as it is (review on #1421).
+        let far = 4_294_967_296.0;
+        let mut m = Mat4::IDENTITY;
+        m.0[3] = [far, -far, far, 1.0];
+        let inv = m.inverse().expect("a translation inverts");
+        assert_eq!(inv.0[3], [-far, far, -far, 1.0]);
+        assert!(m.inverse_projective().is_some());
     }
 
     #[test]

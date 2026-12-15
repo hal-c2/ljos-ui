@@ -1123,18 +1123,27 @@ fn finite_far(far: f32) -> f32 {
 }
 
 /// What the shaders unproject a point of the view with: the exact inverse
-/// of `proj`, whatever its scale as a whole, as some read it without a
-/// divide by `w`. The identity for a projection with none.
+/// of `proj`, whatever its scale as a whole, as a custom material may read
+/// it without a divide by `w`. Where that inverse's entries are more than
+/// an f32 holds, the projective one, right up to its scale; the identity
+/// only for a projection with neither.
 fn unprojection(proj: &Mat4) -> Mat4 {
-    proj.inverse().unwrap_or(Mat4::IDENTITY)
+    proj.inverse()
+        .or_else(|| proj.inverse_projective())
+        .unwrap_or(Mat4::IDENTITY)
 }
 
 /// The sky's unprojection: from a point of the view to the direction the
 /// camera looks through it, turned with the camera but not moved with it.
+/// The sky divides by `w`, so it takes the projective inverse, whose
+/// entries lie near 1 whatever the projection's scale: the exact one's of
+/// a projection scaled by 2^-80 overflow the shader's products.
 fn sky_unprojection(proj: &Mat4, view: &Mat4) -> Mat4 {
     let mut turn = *view;
     turn.0[3] = [0.0, 0.0, 0.0, 1.0];
-    unprojection(&(*proj * turn))
+    (*proj * turn)
+        .inverse_projective()
+        .unwrap_or(Mat4::IDENTITY)
 }
 
 /// The way the parallel rays of the orthographic projection `proj` run

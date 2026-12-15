@@ -221,17 +221,16 @@ fn cascades(
         .inverse_projective()
         .unwrap_or(Mat4::IDENTITY);
     let to_world = view.view.inverse().unwrap_or(Mat4::IDENTITY);
-    // A point of the view's clip space in the camera's space.
-    let corner = |x: f32, y: f32, z: f32| {
-        let p = inv.project(Vec3::new(x, y, z));
-        view.view
-            .transform_point(Vec3::new(p[0], p[1], p[2]) * (1.0 / p[3]))
-    };
+    // A point of the view's clip space in the camera's space, kept
+    // homogeneous: a leaning projection can put an edge's end at `w` zero,
+    // so it is divided only once cut at a depth.
+    let to_camera = *view.view * inv;
+    let corner = |x: f32, y: f32, z: f32| to_camera.project(Vec3::new(x, y, z));
     // The view's four edge rays, each as two points on it, from the near
     // plane to where the cascades end rather than to the far plane, which
     // an infinite projection never reaches. The depth at `end` is the
     // projection's down the middle of the view; the second point only has
-    // to be finite and on the ray, so its depth need not be `end`.
+    // to be on the ray, so its depth need not be `end`.
     let [_, _, z, w] = view
         .camera
         .projection(1.0, 1.0)
@@ -241,22 +240,27 @@ fn cascades(
     } else {
         1.0
     };
-    let edges: Vec<(Vec3, Vec3)> = [(-1.0, -1.0), (1.0, -1.0), (-1.0, 1.0), (1.0, 1.0)]
+    let edges: Vec<([f32; 4], [f32; 4])> = [(-1.0, -1.0), (1.0, -1.0), (-1.0, 1.0), (1.0, 1.0)]
         .into_iter()
         .map(|(x, y)| (corner(x, y, 0.0), corner(x, y, far_depth)))
         .collect();
-    // Where each edge meets the plane at view depth `d`. A custom
-    // projection's clip depth may lean with x or y, so the edges' own
-    // ends sit at different depths and are cut, each, at that plane.
+    // Where each edge meets the plane at view depth `d`: the `t` along
+    // `a + (b - a) t` whose z over w is `-d`. A custom projection's clip
+    // depth may lean with x or y, so the edges' own ends sit at different
+    // depths and are cut, each, at that plane.
     let at = |d: f32| {
         edges.iter().map(move |&(a, b)| {
-            let along = b.z - a.z;
-            let t = if along.abs() > f32::EPSILON {
-                (-d - a.z) / along
+            let t = (-d * a[3] - a[2]) / ((b[2] - a[2]) + d * (b[3] - a[3]));
+            let t = if t.is_finite() {
+                t
             } else {
                 (d - n) / (end - n).max(1e-6)
             };
-            (to_world.transform_point(a + (b - a) * t), 0.0)
+            let q: [f32; 4] = std::array::from_fn(|i| a[i] + (b[i] - a[i]) * t);
+            (
+                to_world.transform_point(Vec3::new(q[0], q[1], q[2]) * (1.0 / q[3])),
+                0.0,
+            )
         })
     };
     let splits = s.cascades.splits.min(3) as usize;
@@ -612,6 +616,62 @@ mod tests {
         let first = &plan.layers[0];
         assert!((first.params[0] - 1.4).abs() < 1e-2, "{:?}", first.params);
         let [x, y, _, w] = Mat4(first.view_proj).project(receiver);
+        assert!(
+            (x / w).abs() <= 1.0 && (y / w).abs() <= 1.0,
+            "{} {}",
+            x / w,
+            y / w
+        );
+    }
+
+    #[test]
+    fn an_edge_whose_far_end_lies_at_infinity_still_bounds_the_last_cascade() {
+        let world = sun(0.0);
+        let light = Light::Directional {
+            color: crate::Color::WHITE,
+            ambient_color: crate::Color::TRANSPARENT,
+            brightness: 1.0,
+        };
+        let mut shadow = Shadow {
+            far: 2.5,
+            ..Shadow::default()
+        };
+        shadow.cascades.splits = 1;
+        shadow.cascades.at = [0.1, 0.0, 0.0];
+        shadow.cascades.blend = 0.0;
+        shadow.cascades.lock_texels = false;
+        // Rows (1,0,0,0; 0,1,0,0; -2,0,-2,-5; 0,0,-1,0) as columns: the
+        // depth at the shadow's far is 0.5, where both x = 1 corners have
+        // `w` zero (review on #1421).
+        let camera = Camera::Custom {
+            projection: Mat4([
+                [1.0, 0.0, -2.0, 0.0],
+                [0.0, 1.0, 0.0, 0.0],
+                [0.0, 0.0, -2.0, -1.0],
+                [0.0, 0.0, -5.0, 0.0],
+            ]),
+            frustum_culling: false,
+        };
+        let view_proj = camera.projection(1.0, 1.0);
+        let receiver = Vec3::new(0.0, 0.0, -2.4);
+        let plan = Plan::new(
+            &[Caster {
+                light: &light,
+                world: &world,
+                shadow: &shadow,
+            }],
+            &[(receiver, 0.0)],
+            Some(View {
+                camera: &camera,
+                view: &Mat4::IDENTITY,
+                view_proj: &view_proj,
+            }),
+            8192,
+        );
+        assert_eq!(plan.lights, vec![(0, 2)]);
+        let last = &plan.layers[1];
+        assert!(last.view_proj.iter().flatten().all(|x| x.is_finite()));
+        let [x, y, _, w] = Mat4(last.view_proj).project(receiver);
         assert!(
             (x / w).abs() <= 1.0 && (y / w).abs() <= 1.0,
             "{} {}",
