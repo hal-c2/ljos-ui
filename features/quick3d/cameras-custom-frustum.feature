@@ -37,6 +37,8 @@ Feature: Cameras with a projection of their own
           const back = view.camera.mapFromViewport(Qt.vector3d(0.25, 0.5, 200))
           fromX = back.x; fromZ = back.z
         }
+        function centre() { view.camera.projection.m13 = 0 }
+        function endless() { view.camera.projection = Qt.matrix4x4(1, 0, 0.5, 0, 0, 2, 0, 0, 0, 0, -1, -200, 0, 0, -1, 0) }
         function pickAt(x, y) {
           const r = view.pick(x, y)
           hit = r.objectHit ? r.objectHit.objectName : "nothing"
@@ -131,6 +133,21 @@ Feature: Cameras with a projection of their own
       And the property "toZ" of "root" is within 0.01 of 200
       And the property "fromX" of "root" is within 0.01 of 0
       And the property "fromZ" of "root" is within 0.01 of 0
+
+    Scenario: Writing one member of the matrix redraws through the new one
+      When the property "custom" of "root" is set to true
+      And the method "centre" of "root" is called
+      Then the pixel at 100, 50 of the window is within 2 of "#ff0000"
+      And the pixel at 50, 50 of the window is "#1e1e1e"
+
+    # The far plane at infinity: the matrix's depth row is -1, -2 × near.
+    Scenario: A matrix with no far plane keeps its near one
+      When the property "custom" of "root" is set to true
+      And the method "endless" of "root" is called
+      And the method "measure" of "root" is called
+      Then the pixel at 50, 50 of the window is within 2 of "#ff0000"
+      And the property "toX" of "root" is within 0.001 of 0.25
+      And the property "toZ" of "root" is within 0.01 of 200
 
     Scenario: A camera that culls leaves out what is out of its view
       When the property "custom" of "root" is set to true
