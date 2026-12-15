@@ -86,12 +86,13 @@ fn the_post_processing_passes_run_on_webgl2() {
 #[test]
 fn the_lit_shader_runs_on_webgl2() {
     let source = include_str!("../../src/shaders/lit.wgsl");
-    // vs_extra draws meshes with a second UV set or joints.
+    // vs_extra draws meshes with a second UV set or joints; the _edges
+    // ones a wireframe as lines, which is how WebGL2 draws one.
     translates_stages(
         "lit",
         &format!("{TONE}{source}"),
-        &["vs_main", "vs_extra"],
-        &["fs_main", "fs_surface", "fs_surface_unlit"],
+        &["vs_main", "vs_extra", "vs_edges", "vs_extra_edges"],
+        &["fs_main", "fs_surface", "fs_surface_unlit", "fs_edges"],
     );
     // Seven maps, the probe's two cubes and the shadow maps' array:
     // within the 16 textures a WebGL2 fragment shader may sample.

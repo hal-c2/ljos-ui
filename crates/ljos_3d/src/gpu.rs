@@ -197,10 +197,38 @@ struct GpuMesh {
     indices: wgpu::Buffer,
     count: u32,
     topology: Topology,
-    /// Its triangles' edges as a line list, and how many indices: made
-    /// the first time a wireframe is drawn where the device cannot
-    /// outline triangles ([`Wire::Edges`]).
-    edges: Option<(wgpu::Buffer, u32)>,
+    /// What its wireframe is drawn with, outlined ([`Wire::Polygon`]) or
+    /// as a line list ([`Wire::Edges`]): made the first time one is drawn.
+    outline: Option<WireMesh>,
+    edges: Option<WireMesh>,
+}
+
+impl GpuMesh {
+    fn wire(&self, wire: Wire) -> Option<&WireMesh> {
+        match wire {
+            Wire::Off => None,
+            Wire::Polygon => self.outline.as_ref(),
+            Wire::Edges => self.edges.as_ref(),
+        }
+    }
+
+    fn wire_mut(&mut self, wire: Wire) -> Option<&mut Option<WireMesh>> {
+        match wire {
+            Wire::Off => None,
+            Wire::Polygon => Some(&mut self.outline),
+            Wire::Edges => Some(&mut self.edges),
+        }
+    }
+}
+
+/// A mesh's wireframe, each vertex of its own ([`wire::End`]): a vertex
+/// carries its triangle's other corners, and one several triangles share
+/// is a vertex of each.
+struct WireMesh {
+    vertices: wgpu::Buffer,
+    extra: Option<wgpu::Buffer>,
+    corners: wgpu::Buffer,
+    count: u32,
 }
 
 /// A custom geometry as last uploaded. `None` for one that cannot be
@@ -266,6 +294,9 @@ pub struct Renderer {
     probes: bool,
     /// Whether models alike are drawn as one ([`Renderer::set_batching`]).
     batching: bool,
+    /// Whether a wireframe is drawn as outlined triangles where the
+    /// device can ([`Renderer::set_polygon_lines`]).
+    polygon_lines: bool,
     /// The lists a frame's draws are made in, kept for the next frame's.
     lists: Lists,
     mirrors: HashMap<u64, HeldMirror>,
@@ -1809,6 +1840,7 @@ impl Renderer {
             // `use_adapter_formats`.
             probes: true,
             batching: true,
+            polygon_lines: true,
             lists: Lists::default(),
             mirrors: HashMap::new(),
             // What WebGPU promises every device for these formats.
@@ -1878,6 +1910,14 @@ impl Renderer {
         self.batching = on;
     }
 
+    /// Whether a wireframe is drawn as its triangles outlined, where the
+    /// device can (`POLYGON_MODE_LINE`): on unless turned off, which draws
+    /// the edges as lines, as a device that cannot does, as to compare the
+    /// two.
+    pub fn set_polygon_lines(&mut self, on: bool) {
+        self.polygon_lines = on;
+    }
+
     /// Bytes the renderer's textures take on the device: the materials'
     /// maps and the light probes'.
     pub fn texture_bytes(&self) -> TextureBytes {
@@ -1905,12 +1945,18 @@ impl Renderer {
                     layout: Some(layout),
                     vertex: wgpu::VertexState {
                         module: shader,
-                        entry_point: Some(if key.extra { "vs_extra" } else { "vs_main" }),
+                        entry_point: Some(match (key.extra, key.wire != Wire::Off) {
+                            (false, false) => "vs_main",
+                            (true, false) => "vs_extra",
+                            (false, true) => "vs_edges",
+                            (true, true) => "vs_extra_edges",
+                        }),
                         compilation_options: Default::default(),
                         buffers: &[
                             Some(vertex_layout()),
                             Some(gpu_extra::instance_layout()),
                             key.extra.then(gpu_extra::extra_layout),
+                            (key.wire != Wire::Off).then(gpu_extra::edge_layout),
                         ],
                     },
                     primitive: wire::primitive(
@@ -1940,7 +1986,11 @@ impl Renderer {
                     },
                     fragment: Some(wgpu::FragmentState {
                         module: shader,
-                        entry_point: Some("fs_main"),
+                        entry_point: Some(if key.wire != Wire::Off {
+                            "fs_edges"
+                        } else {
+                            "fs_main"
+                        }),
                         compilation_options: Default::default(),
                         targets: &[Some(wgpu::ColorTargetState {
                             format: key.format,
@@ -2108,39 +2158,33 @@ impl Renderer {
         });
     }
 
-    /// Makes `key`'s edges for a wireframe drawn as lines, once: from the
+    /// Makes what `key`'s wireframe is drawn with `wire`, once: from the
     /// primitive made again, or the geometry decoded again, as the
     /// triangles uploaded are not kept on this side.
-    fn edges(&mut self, device: &wgpu::Device, key: MeshKey) {
-        let (mesh, indices) = match key {
-            MeshKey::Primitive(p) => match self.meshes.get_mut(&p) {
-                Some(m) if m.edges.is_none() => (m, Mesh::primitive(p).indices),
-                _ => return,
+    fn wire_mesh(&mut self, device: &wgpu::Device, key: MeshKey, wire: Wire) {
+        let unmade = |m: &&mut GpuMesh| m.wire(wire).is_none();
+        let (mesh, source) = match key {
+            MeshKey::Primitive(p) => match self.meshes.get_mut(&p).filter(unmade) {
+                Some(m) => (m, Mesh::primitive(p)),
+                None => return,
             },
             MeshKey::Custom(id) => {
                 let Some(c) = self.custom.get_mut(&id) else {
                     return;
                 };
                 let source = c.source.upgrade();
-                let Some(m) = c.mesh.as_mut().filter(|m| m.edges.is_none()) else {
+                let Some(m) = c.mesh.as_mut().filter(unmade) else {
                     return;
                 };
                 let Some(decoded) = source.and_then(|g| g.to_mesh().ok()) else {
                     return;
                 };
-                (m, decoded.indices)
+                (m, decoded)
             }
         };
-        let edges = wire::edge_indices(&indices);
-        let buffer = crate::counted::create_buffer_init(
-            device,
-            &wgpu::util::BufferInitDescriptor {
-                label: Some("ljos_3d edges"),
-                contents: bytemuck::cast_slice(&edges),
-                usage: wgpu::BufferUsages::INDEX,
-            },
-        );
-        mesh.edges = Some((buffer, edges.len() as u32));
+        if let Some(slot) = mesh.wire_mut(wire) {
+            *slot = Some(upload_wire(device, &source, wire));
+        }
     }
 
     fn mesh(&mut self, device: &wgpu::Device, p: Primitive) -> &GpuMesh {
@@ -2328,7 +2372,74 @@ fn upload(device: &wgpu::Device, mesh: &Mesh) -> GpuMesh {
         ),
         count: mesh.indices.len() as u32,
         topology: mesh.topology,
+        outline: None,
         edges: None,
+    }
+}
+
+/// What `mesh`'s wireframe is drawn with `wire` ([`Wire::ends`]). Its
+/// tangents are found over its triangles, as the filled mesh's are, before
+/// they are taken apart.
+fn upload_wire(device: &wgpu::Device, mesh: &Mesh, wire: Wire) -> WireMesh {
+    let ends = wire.ends(&mesh.indices);
+    let tangents = mesh.tangents();
+    let at = |v: &[[f32; 3]], i: u32| v.get(i as usize).copied().unwrap_or_default();
+    let vertices: Vec<Vertex> = ends
+        .iter()
+        .map(|e| {
+            let i = e.vertex as usize;
+            Vertex {
+                position: at(&mesh.positions, e.vertex),
+                normal: at(&mesh.normals, e.vertex),
+                uv: mesh.uvs.get(i).copied().unwrap_or_default(),
+                tangent: tangents.get(i).copied().unwrap_or_default(),
+            }
+        })
+        .collect();
+    let corners: Vec<gpu_extra::EdgeCorners> = ends
+        .iter()
+        .map(|e| gpu_extra::EdgeCorners {
+            next: at(&mesh.positions, e.next),
+            after: at(&mesh.positions, e.after),
+            source: e.vertex,
+        })
+        .collect();
+    // Only what the second buffer is made from, taken apart as the ends are.
+    fn pick<T: Copy + Default>(v: &[T], ends: &[wire::End]) -> Vec<T> {
+        if v.is_empty() {
+            return Vec::new();
+        }
+        ends.iter()
+            .map(|e| v.get(e.vertex as usize).copied().unwrap_or_default())
+            .collect()
+    }
+    let apart = Mesh {
+        positions: pick(&mesh.positions, &ends),
+        uvs: pick(&mesh.uvs, &ends),
+        uv1: pick(&mesh.uv1, &ends),
+        joints: pick(&mesh.joints, &ends),
+        weights: pick(&mesh.weights, &ends),
+        colors: pick(&mesh.colors, &ends),
+        ..Mesh::default()
+    };
+    let buffer = |label, contents: &[u8]| {
+        crate::counted::create_buffer_init(
+            device,
+            &wgpu::util::BufferInitDescriptor {
+                label: Some(label),
+                contents,
+                usage: wgpu::BufferUsages::VERTEX,
+            },
+        )
+    };
+    WireMesh {
+        vertices: buffer(
+            "ljos_3d wireframe vertices",
+            bytemuck::cast_slice(&vertices),
+        ),
+        extra: gpu_extra::upload_extra(device, &apart),
+        corners: buffer("ljos_3d wireframe corners", bytemuck::cast_slice(&corners)),
+        count: ends.len() as u32,
     }
 }
 
@@ -2661,6 +2772,8 @@ impl Renderer {
         let clip_far = camera.map_or(1.0, |(c, _)| finite_far(c.clip_planes().1));
         fog_uniforms(&mut frame, environment, clip_far);
         frame.debug[0] = environment.debug.material_override as u32 as f32;
+        // Which way round a wireframe's lines read their triangles' corners.
+        frame.debug[1] = if upside_down { 1.0 } else { 0.0 };
         if processed && (!captured || environment.behind) {
             // Tone mapping is the last pass's.
             frame.tone[0] = 5.0;
@@ -2957,7 +3070,15 @@ impl Renderer {
                 if environment.behind && (blends || reads) {
                     continue;
                 }
-                let wire = Wire::of(environment.debug.wireframe, self.topology_of(key), device);
+                let polygon_lines = self.polygon_lines
+                    && device
+                        .features()
+                        .contains(wgpu::Features::POLYGON_MODE_LINE);
+                let wire = Wire::of(
+                    environment.debug.wireframe,
+                    self.topology_of(key),
+                    polygon_lines,
+                );
                 let custom = match &model.material {
                     Material::Custom(m) => Some(Custom {
                         material: customs.len() as u32,
@@ -3201,8 +3322,8 @@ impl Renderer {
                 }
                 None => self.pipeline(device, draw.key),
             }
-            if draw.key.wire == Wire::Edges {
-                self.edges(device, draw.mesh);
+            if draw.key.wire != Wire::Off {
+                self.wire_mesh(device, draw.mesh, draw.key.wire);
             }
         }
         target.custom_slots.truncate(slot);
@@ -3415,19 +3536,23 @@ impl Renderer {
                     bind_mesh(&mut pass, mesh, &target.instances.buffer, draw.copies);
                     bound_mesh = Some((draw.mesh, draw.copies.first));
                 }
-                let edges = mesh.edges.as_ref().map(|(buffer, count)| (buffer, *count));
-                match draw.key.wire.drawn(edges) {
-                    Some(wire::Drawn::Edges(edges, count)) => {
-                        pass.set_index_buffer(edges.slice(..), wgpu::IndexFormat::Uint32);
-                        pass.draw_indexed(0..count, 0, 0..draw.copies.count);
+                let ends = mesh.wire(draw.key.wire).map(|lines| (lines, lines.count));
+                match draw.key.wire.drawn(ends) {
+                    Some(wire::Drawn::Ends(lines)) => {
+                        pass.set_vertex_buffer(0, lines.vertices.slice(..));
+                        if let Some(extra) = &lines.extra {
+                            pass.set_vertex_buffer(2, extra.slice(..));
+                        }
+                        pass.set_vertex_buffer(3, lines.corners.slice(..));
+                        pass.draw(0..lines.count, 0..draw.copies.count);
                         // The next mesh bound is bound whole again.
                         bound_mesh = None;
                     }
                     Some(wire::Drawn::Triangles) => {
                         pass.draw_indexed(0..mesh.count, 0, 0..draw.copies.count);
                     }
-                    // Edges that could not be made, as the geometry is
-                    // gone or no longer decodes, or a mesh with none.
+                    // A wireframe that could not be made, as the geometry
+                    // is gone or no longer decodes.
                     None => {}
                 }
             }

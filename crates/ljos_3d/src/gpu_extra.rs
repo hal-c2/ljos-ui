@@ -101,6 +101,33 @@ pub(crate) fn extra_layout() -> wgpu::VertexBufferLayout<'static> {
     }
 }
 
+/// What a vertex of a wireframe knows of its triangle
+/// ([`crate::wire::End`]): where its other two corners are, in its
+/// winding, and the vertex the end was in the mesh, which a custom
+/// material's VERTEX_INDEX names.
+#[repr(C)]
+#[derive(Clone, Copy, Pod, Zeroable)]
+pub(crate) struct EdgeCorners {
+    pub next: [f32; 3],
+    pub after: [f32; 3],
+    pub source: u32,
+}
+
+/// After every location the other buffers take: 16 in all, WebGL2's most.
+pub(crate) const EDGE_ATTRIBUTES: [wgpu::VertexAttribute; 3] = wgpu::vertex_attr_array![
+    13 => Float32x3,
+    14 => Float32x3,
+    15 => Uint32,
+];
+
+pub(crate) fn edge_layout() -> wgpu::VertexBufferLayout<'static> {
+    wgpu::VertexBufferLayout {
+        array_stride: std::mem::size_of::<EdgeCorners>() as u64,
+        step_mode: wgpu::VertexStepMode::Vertex,
+        attributes: &EDGE_ATTRIBUTES,
+    }
+}
+
 /// The second vertex buffer of a mesh that has a second UV set, joints or
 /// colours; `None` for one that has none of them, which needs none.
 pub(crate) fn upload_extra(device: &wgpu::Device, mesh: &Mesh) -> Option<wgpu::Buffer> {

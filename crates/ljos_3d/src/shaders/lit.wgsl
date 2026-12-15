@@ -323,6 +323,20 @@ fn vs_extra(
     @location(10) weights: vec4<f32>,
     @location(12) color: vec4<f32>,
 ) -> VsOut {
+    return extra_vertex(position, normal, uv, tangent, copy, uv1, joints, weights, color);
+}
+
+fn extra_vertex(
+    position: vec3<f32>,
+    normal: vec3<f32>,
+    uv: vec2<f32>,
+    tangent: vec4<f32>,
+    copy: Instance,
+    uv1: vec2<f32>,
+    joints: vec4<u32>,
+    weights: vec4<f32>,
+    color: vec4<f32>,
+) -> VsOut {
     let skin = skin_matrix(joints, weights);
     var out = shade_vertex(position, normal, uv, uv1, tangent, copy, skin, skin_normal_matrix(joints, weights));
     if model.flags.y != 0u {
@@ -684,6 +698,90 @@ fn shadowed(light: Light, p: vec3<f32>, l: vec3<f32>) -> f32 {
 
 @fragment
 fn fs_main(raw: VsOut, @builtin(front_facing) front: bool) -> @location(0) vec4<f32> {
+    return lit_pixel(raw, front);
+}
+
+// A vertex of a wireframe (wire.rs): a line's fragments may be called
+// front facing whichever side its triangle shows, so each vertex carries
+// the side.
+struct EdgeOut {
+    @builtin(position) clip: vec4<f32>,
+    @location(0) normal: vec3<f32>,
+    @location(1) world: vec3<f32>,
+    @location(2) uv: vec2<f32>,
+    @location(3) tangent: vec4<f32>,
+    @location(4) uv1: vec2<f32>,
+    @location(5) color: vec4<f32>,
+    // 1 for the triangle's front, -1 for its back; its corners agree.
+    @location(6) facing: f32,
+};
+
+// Which side of the triangle of clip positions a, b, c is turned to the
+// camera, 1 for the front: the sign of their homogeneous determinant, as
+// a rasteriser finds it whatever the corners' w, read the other way round
+// in a frame drawn upside down (frame.debug.y). One with no area counts as
+// its front. The corners are taken in their winding from the vertex's own
+// place in it, which keeps the sign.
+fn edge_facing(a: vec4<f32>, b: vec4<f32>, c: vec4<f32>) -> f32 {
+    var turn = dot(a.xyw, cross(b.xyw, c.xyw));
+    if frame.debug.y > 0.5 {
+        turn = -turn;
+    }
+    return select(1.0, -1.0, turn < 0.0);
+}
+
+fn edge_out(v: VsOut, facing: f32) -> EdgeOut {
+    return EdgeOut(v.clip, v.normal, v.world, v.uv, v.tangent, v.uv1, v.color, facing);
+}
+
+// Where a corner of the vertex's triangle is, placed as the vertex itself
+// is: a skinned triangle's corners follow this vertex's joints.
+fn corner_clip(corner: vec3<f32>, copy: Instance, skin: mat4x4<f32>) -> vec4<f32> {
+    return frame.view_proj * (copy_place(copy) * model.world * skin * vec4<f32>(corner, 1.0));
+}
+
+@vertex
+fn vs_edges(
+    @location(0) position: vec3<f32>,
+    @location(1) normal: vec3<f32>,
+    @location(2) uv: vec2<f32>,
+    @location(3) tangent: vec4<f32>,
+    copy: Instance,
+    @location(13) next: vec3<f32>,
+    @location(14) after: vec3<f32>,
+) -> EdgeOut {
+    let v = shade_vertex(position, normal, uv, uv, tangent, copy, IDENTITY, IDENTITY3);
+    let facing = edge_facing(v.clip, corner_clip(next, copy, IDENTITY), corner_clip(after, copy, IDENTITY));
+    return edge_out(v, facing);
+}
+
+@vertex
+fn vs_extra_edges(
+    @location(0) position: vec3<f32>,
+    @location(1) normal: vec3<f32>,
+    @location(2) uv: vec2<f32>,
+    @location(3) tangent: vec4<f32>,
+    copy: Instance,
+    @location(8) uv1: vec2<f32>,
+    @location(9) joints: vec4<u32>,
+    @location(10) weights: vec4<f32>,
+    @location(12) color: vec4<f32>,
+    @location(13) next: vec3<f32>,
+    @location(14) after: vec3<f32>,
+) -> EdgeOut {
+    let skin = skin_matrix(joints, weights);
+    let v = extra_vertex(position, normal, uv, tangent, copy, uv1, joints, weights, color);
+    let facing = edge_facing(v.clip, corner_clip(next, copy, skin), corner_clip(after, copy, skin));
+    return edge_out(v, facing);
+}
+
+@fragment
+fn fs_edges(raw: EdgeOut) -> @location(0) vec4<f32> {
+    let v = VsOut(raw.clip, raw.normal, raw.world, raw.uv, raw.tangent, raw.uv1, raw.color);
+    return lit_pixel(v, raw.facing > 0.0);
+}
+
+fn lit_pixel(raw: VsOut, front: bool) -> vec4<f32> {
     let in = carved(raw, front);
     // Every map is read here, before anything branches, as sampling with
     // derivatives must be.

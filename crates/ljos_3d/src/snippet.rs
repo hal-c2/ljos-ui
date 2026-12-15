@@ -19,13 +19,15 @@ use std::fmt::Write as _;
 use naga::{Module, ShaderStage};
 
 use crate::custom::{
-    EFFECT_FRAGMENT, EFFECT_VERTEX, HEADER_ROWS, MATERIAL_FRAGMENT, MATERIAL_VERTEX,
-    MATERIAL_VERTEX_EXTRA, Morphing, Program, ProgramKind, Screen, UniformKind,
+    EFFECT_FRAGMENT, EFFECT_VERTEX, HEADER_ROWS, MATERIAL_FRAGMENT, MATERIAL_FRAGMENT_EDGES,
+    MATERIAL_VERTEX, MATERIAL_VERTEX_EDGES, MATERIAL_VERTEX_EXTRA, MATERIAL_VERTEX_EXTRA_EDGES,
+    Morphing, Program, ProgramKind, Screen, UniformKind,
 };
 
 /// At most this many locations of VARYINGs, packed four numbers to each:
 /// WebGPU has 16 for what goes between its stages, of which a surface takes 5
-/// and which side it faces 1.
+/// and which side it faces 1: the rasteriser's, or for a wireframe its
+/// triangle's, carried in a location of its own.
 pub const MAX_VARYINGS: usize = 10;
 /// At most this many TextureInputs, WebGL2's sixteen samplers less the
 /// renderer's own.
@@ -1900,6 +1902,44 @@ fn material_io(out: &[Varying]) -> String {
         let _ = writeln!(s, "    @location({}) vary{}: vec4<f32>,", 5 + i, letters(i));
     }
     s.push_str("};\n");
+    // A vertex of a wireframe, which carries the side its triangle shows,
+    // as a line's fragments may be called front facing either way.
+    s.push_str(
+        "struct CmEdgeOut {\n\
+         \x20   @builtin(position) clip: vec4<f32>,\n\
+         \x20   @location(0) normal: vec4<f32>,\n\
+         \x20   @location(1) world: vec4<f32>,\n\
+         \x20   @location(2) uvs: vec4<f32>,\n\
+         \x20   @location(3) tangent: vec4<f32>,\n\
+         \x20   @location(4) color: vec4<f32>,\n",
+    );
+    let mut there = String::from("    var e: CmEdgeOut;\n");
+    let mut back = String::from("    var v: CmVsOut;\n");
+    for field in ["clip", "normal", "world", "uvs", "tangent", "color"] {
+        let _ = writeln!(there, "    e.{field} = v.{field};");
+        let _ = writeln!(back, "    v.{field} = e.{field};");
+    }
+    for i in 0..locations(out) {
+        let l = letters(i);
+        let _ = writeln!(s, "    @location({}) vary{l}: vec4<f32>,", 5 + i);
+        let _ = writeln!(there, "    e.vary{l} = v.vary{l};");
+        let _ = writeln!(back, "    v.vary{l} = e.vary{l};");
+    }
+    let _ = write!(
+        s,
+        "    @location({}) facing: f32,\n\
+         }};\n\
+         fn cm_edge(v: CmVsOut, facing: f32) -> CmEdgeOut {{\n\
+         {there}\
+         \x20   e.facing = facing;\n\
+         \x20   return e;\n\
+         }}\n\
+         fn cm_unedge(e: CmEdgeOut) -> CmVsOut {{\n\
+         {back}\
+         \x20   return v;\n\
+         }}\n",
+        5 + locations(out)
+    );
     s
 }
 
@@ -1965,6 +2005,51 @@ fn material_glue(out: &[Varying], ins: &[Varying], shaded: bool, f: &Functions) 
          ) -> CmVsOut {{\n\
          \x20   return cm_vertex(position, normal, uv, uv1, tangent, copy, data, index, joints, weights, color, vertex);\n\
          }}\n\
+         @vertex\n\
+         fn {MATERIAL_VERTEX_EDGES}(\n\
+         \x20   @location(0) position: vec3<f32>,\n\
+         \x20   @location(1) normal: vec3<f32>,\n\
+         \x20   @location(2) uv: vec2<f32>,\n\
+         \x20   @location(3) tangent: vec4<f32>,\n\
+         \x20   copy: Instance,\n\
+         \x20   @location(11) data: vec4<f32>,\n\
+         \x20   @builtin(instance_index) index: u32,\n\
+         \x20   @location(13) next: vec3<f32>,\n\
+         \x20   @location(14) after: vec3<f32>,\n\
+         \x20   @location(15) source: u32,\n\
+         ) -> CmEdgeOut {{\n\
+         \x20   let v = cm_vertex(position, normal, uv, uv, tangent, copy, data, index,\n\
+         \x20       vec4<u32>(0u), vec4<f32>(0.0), vec4<f32>(1.0), source);\n\
+         \x20   return cm_edge(v, cm_facing(position, next, after, copy, IDENTITY));\n\
+         }}\n\
+         @vertex\n\
+         fn {MATERIAL_VERTEX_EXTRA_EDGES}(\n\
+         \x20   @location(0) position: vec3<f32>,\n\
+         \x20   @location(1) normal: vec3<f32>,\n\
+         \x20   @location(2) uv: vec2<f32>,\n\
+         \x20   @location(3) tangent: vec4<f32>,\n\
+         \x20   copy: Instance,\n\
+         \x20   @location(11) data: vec4<f32>,\n\
+         \x20   @builtin(instance_index) index: u32,\n\
+         \x20   @location(8) uv1: vec2<f32>,\n\
+         \x20   @location(9) joints: vec4<u32>,\n\
+         \x20   @location(10) weights: vec4<f32>,\n\
+         \x20   @location(12) color: vec4<f32>,\n\
+         \x20   @location(13) next: vec3<f32>,\n\
+         \x20   @location(14) after: vec3<f32>,\n\
+         \x20   @location(15) source: u32,\n\
+         ) -> CmEdgeOut {{\n\
+         \x20   let v = cm_vertex(position, normal, uv, uv1, tangent, copy, data, index, joints, weights, color, source);\n\
+         \x20   return cm_edge(v, cm_facing(position, next, after, copy, IDENTITY));\n\
+         }}\n\
+         // The side the triangle shows as the copy and the model place its\n\
+         // corners: a material's own VERTEX moves only the end it is run\n\
+         // for, and its skin is the program's to read, not lit.wgsl's.\n\
+         fn cm_facing(position: vec3<f32>, next: vec3<f32>, after: vec3<f32>, copy: Instance,\n\
+         \x20   skin: mat4x4<f32>) -> f32 {{\n\
+         \x20   return edge_facing(corner_clip(position, copy, skin), corner_clip(next, copy, skin),\n\
+         \x20       corner_clip(after, copy, skin));\n\
+         }}\n\
          fn cm_vertex(position: vec3<f32>, normal: vec3<f32>, uv: vec2<f32>, uv1: vec2<f32>,\n\
          \x20   tangent: vec4<f32>, copy: Instance, data: vec4<f32>, index: u32, joints: vec4<u32>,\n\
          \x20   weights: vec4<f32>, color: vec4<f32>, vertex: u32) -> CmVsOut {{\n\
@@ -2024,6 +2109,11 @@ fn material_glue(out: &[Varying], ins: &[Varying], shaded: bool, f: &Functions) 
         "@fragment\n\
          fn {MATERIAL_FRAGMENT}(in: CmVsOut, @builtin(front_facing) front: bool) -> @location(0) vec4<f32> {{\n\
          \x20   let c = cm_shade(in, front);\n\
+         \x20   return vec4<f32>(cm_out(c), clamp(c.a, 0.0, 1.0));\n\
+         }}\n\
+         @fragment\n\
+         fn {MATERIAL_FRAGMENT_EDGES}(in: CmEdgeOut) -> @location(0) vec4<f32> {{\n\
+         \x20   let c = cm_shade(cm_unedge(in), in.facing > 0.0);\n\
          \x20   return vec4<f32>(cm_out(c), clamp(c.a, 0.0, 1.0));\n\
          }}\n"
     );
@@ -2607,6 +2697,9 @@ mod tests {
                     (MATERIAL_VERTEX, ShaderStage::Vertex),
                     (MATERIAL_VERTEX_EXTRA, ShaderStage::Vertex),
                     (MATERIAL_FRAGMENT, ShaderStage::Fragment),
+                    (MATERIAL_VERTEX_EDGES, ShaderStage::Vertex),
+                    (MATERIAL_VERTEX_EXTRA_EDGES, ShaderStage::Vertex),
+                    (MATERIAL_FRAGMENT_EDGES, ShaderStage::Fragment),
                 ][..],
             ),
             (
