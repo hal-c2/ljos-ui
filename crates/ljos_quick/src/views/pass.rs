@@ -388,6 +388,11 @@ fn revive(e: &Engine, view: ObjectId, st: &ViewState, obj: ObjectId) {
     if st.hidden.borrow_mut().remove(&obj) {
         super::cull::pool(e, obj, false);
     }
+    // It shows another row now: whoever read the row it showed (the place
+    // an assistive technology was told) reads it again.
+    if let Some(n) = st.order.get() {
+        crate::item::bump_node(e, n);
+    }
     if let Some(att) = attached_of(e, view, obj) {
         warn(e, "reused", e.emit_by_name(att, "reused", &[]));
     }
