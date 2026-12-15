@@ -89,8 +89,28 @@ const LOOK_AGAIN_MS: u64 = 20;
 pub(super) fn within(
     w: &mut LjosWorld,
     ms: u64,
-    mut look: impl FnMut(&mut LjosWorld) -> StepResult,
+    look: impl FnMut(&mut LjosWorld) -> StepResult,
 ) -> StepResult {
+    wait_for(w, ms, look).map_err(|unmet| match unmet {
+        Unmet::TimedOut(why) => format!("still, after {ms} ms: {why}"),
+        Unmet::Failed(why) => why,
+    })
+}
+
+/// Why a bounded wait ended without what it waited for.
+enum Unmet {
+    /// The bound passed: what the last look said.
+    TimedOut(String),
+    /// Time could not pass: why, as the backends said.
+    Failed(String),
+}
+
+/// [`within`], telling a wait that ran out from one that could not go on.
+fn wait_for(
+    w: &mut LjosWorld,
+    ms: u64,
+    mut look: impl FnMut(&mut LjosWorld) -> StepResult,
+) -> Result<(), Unmet> {
     let grows = w.replays();
     let mut passed = 0;
     let mut pause = LOOK_AGAIN_MS;
@@ -100,10 +120,10 @@ pub(super) fn within(
             Err(why) => why,
         };
         if passed >= ms {
-            return Err(format!("still, after {ms} ms: {why}"));
+            return Err(Unmet::TimedOut(why));
         }
         let slice = pause.min(ms - passed);
-        time_passes(w, slice)?;
+        time_passes(w, slice).map_err(Unmet::Failed)?;
         passed += slice;
         if grows {
             pause = pause.saturating_mul(2);
@@ -120,7 +140,7 @@ fn property_becomes(
     ms: u64,
 ) -> StepResult {
     let expected = value::parse(&expected)?;
-    within(w, ms, |w| {
+    let waited = wait_for(w, ms, |w| {
         expect_value(w, &object, &property, |actual| {
             if value::same(&expected, actual) {
                 Ok(())
@@ -128,16 +148,22 @@ fn property_becomes(
                 Err(format!("expected {expected}, found {actual}"))
             }
         })
-    })
-    // A value that never came is as often the end of something the scene
-    // logged as one read at once: the last look carries the log's tail,
-    // as `property_is` does (#1415).
-    .map_err(
-        |why| match w.each(|b| property_holds(b, &object, &property, &expected)) {
-            Err(last) => format!("still, after {ms} ms: {last}"),
-            Ok(()) => why,
-        },
-    )
+    });
+    match waited {
+        Ok(()) => Ok(()),
+        // A value that never came is as often the end of something the
+        // scene logged as one read at once: the last look carries the
+        // log's tail, as `property_is` does (#1415).
+        Err(Unmet::TimedOut(why)) => {
+            let last = w
+                .each(|b| property_holds(b, &object, &property, &expected))
+                .err()
+                .unwrap_or(why);
+            Err(format!("still, after {ms} ms: {last}"))
+        }
+        // Time that could not pass is its own cause, said as it was.
+        Err(Unmet::Failed(why)) => Err(why),
+    }
 }
 
 // The value must look like JSON so that `is not …`, `is at least …` stay unambiguous.
@@ -433,8 +459,9 @@ fn method_called_often(
 mod tests {
     use super::{LOG_TAIL, LogEntry, LogLevel, log_tail, property_becomes, property_holds};
     use crate::backend::ljos::LjosBackend;
-    use crate::backend::{Backend, QmlFile};
+    use crate::backend::{A11yNode, Backend, BackendError, PointerStep, QmlFile};
     use crate::world::LjosWorld;
+    use serde_json::Value;
 
     fn entry(n: usize) -> LogEntry {
         LogEntry {
@@ -485,6 +512,67 @@ mod tests {
         assert!(failed.starts_with("still, after 40 ms: "), "{failed}");
         assert!(failed.contains("expected 2, found 1"), "{failed}");
         assert!(failed.contains("seeded before the wait"), "{failed}");
+        property_becomes(&mut w, "p".into(), "o".into(), "1".into(), 40).expect("p is 1");
+    }
+
+    /// A scene whose clock cannot move: `p` reads 1, and the log has a line.
+    #[derive(Debug)]
+    struct StoppedClock;
+
+    impl Backend for StoppedClock {
+        fn name(&self) -> &'static str {
+            "stopped"
+        }
+        fn load(&mut self, _: &[QmlFile], _: &str) -> Result<(), BackendError> {
+            Ok(())
+        }
+        fn set(&mut self, _: &str, _: &str, _: &Value) -> Result<(), BackendError> {
+            Err(BackendError::NotImplemented("set"))
+        }
+        fn bind(&mut self, _: &str, _: &str, _: &str) -> Result<(), BackendError> {
+            Err(BackendError::NotImplemented("bind"))
+        }
+        fn get(&mut self, _: &str, _: &str) -> Result<Value, BackendError> {
+            Ok(serde_json::json!(1))
+        }
+        fn call(&mut self, _: &str, _: &str, _: &[Value]) -> Result<Value, BackendError> {
+            Err(BackendError::NotImplemented("call"))
+        }
+        fn exists(&mut self, _: &str) -> Result<bool, BackendError> {
+            Ok(true)
+        }
+        fn advance(&mut self, _: u64) -> Result<(), BackendError> {
+            Err(BackendError::Failed("the clock stopped".into()))
+        }
+        fn click(&mut self, _: &str, _: &str) -> Result<(), BackendError> {
+            Err(BackendError::NotImplemented("click"))
+        }
+        fn key(&mut self, _: &str) -> Result<(), BackendError> {
+            Err(BackendError::NotImplemented("key"))
+        }
+        fn pointer(&mut self, _: PointerStep, _: f64, _: f64) -> Result<(), BackendError> {
+            Err(BackendError::NotImplemented("pointer"))
+        }
+        fn a11y_tree(&mut self) -> Result<A11yNode, BackendError> {
+            Err(BackendError::NotImplemented("a11y_tree"))
+        }
+        fn log(&mut self) -> Result<Vec<LogEntry>, BackendError> {
+            Ok(vec![entry(1)])
+        }
+        fn grab(&mut self) -> Result<Vec<u8>, BackendError> {
+            Err(BackendError::NotImplemented("grab"))
+        }
+    }
+
+    /// A wait that cannot let time pass fails with why, as it was said:
+    /// it did not run out, and the value it read on the way is not the
+    /// cause.
+    #[test]
+    fn a_wait_whose_time_cannot_pass_fails_with_why_and_not_as_run_out() {
+        let mut w = LjosWorld::with_backend(Box::new(StoppedClock));
+        let failed = property_becomes(&mut w, "p".into(), "o".into(), "2".into(), 40)
+            .expect_err("time cannot pass for p to become 2");
+        assert_eq!(failed, "[stopped] FAILED: the clock stopped");
         property_becomes(&mut w, "p".into(), "o".into(), "1".into(), 40).expect("p is 1");
     }
 
