@@ -3,8 +3,8 @@
 #   https://doc.qt.io/qt-6/qml-qtqml-models-objectmodel.html
 #   https://doc.qt.io/qt-6/qml-qtquick-repeater.html
 #   https://doc.qt.io/qt-6/qml-qtqml-instantiator.html
-# Verified on Qt 6.12.1 (qml6, offscreen). The scenarios count children,
-# which is where a row is shown.
+# Verified on Qt 6.12.1 (qml6, offscreen).
+# The scenarios count children, which is where a row is shown.
 
 @qt-parity @api-QtQml.Models.DelegateModel.model @api-QtQml.Models.DelegateModel.delegate
 Feature: The rows of a DelegateModel are shared by the views given it

@@ -664,6 +664,12 @@ fn resource(k: &'static ListKind, engine: &Engine, owner: ObjectId, st: &ListSta
         // none.
         let shown = component.filter(|_| st.opened.get());
         engine.untrack(|| {
+            // The popup's delegates let go of the rows first and take the
+            // new delegate: the rows' reset would otherwise make them all
+            // once more of the old one, before they are made of the new.
+            if let Some(d) = st.delegates() {
+                d.set_source(engine, None, component);
+            }
             rows.set_component(engine, shown);
             if !same {
                 rows.set_model(engine, model);

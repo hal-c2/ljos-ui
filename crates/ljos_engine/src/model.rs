@@ -238,6 +238,33 @@ pub trait ItemModel {
         let _ = (engine, object);
     }
 
+    /// Whether the view `holder` is where `object` is shown: false once
+    /// another view shows an object the models shares, or took it. True
+    /// for an object the model does not share.
+    fn shows_delegate(&self, engine: &Engine, object: ObjectId, holder: ObjectId) -> bool {
+        let _ = (engine, object, holder);
+        true
+    }
+
+    /// Whether the model keeps what [`ItemModel::keep_delegate_data`] is
+    /// given, so a view that shares nothing makes nothing to give it.
+    fn keeps_delegate_data(&self) -> bool {
+        false
+    }
+
+    /// Keeps what the view that made `object` gave it of its row, so that
+    /// a view that holds it after that view let go keeps it in step
+    /// ([`ItemModel::delegate_data`]).
+    fn keep_delegate_data(&self, object: ObjectId, data: Rc<dyn std::any::Any>) {
+        let _ = (object, data);
+    }
+
+    /// What [`ItemModel::keep_delegate_data`] kept for `object`.
+    fn delegate_data(&self, object: ObjectId) -> Option<Rc<dyn std::any::Any>> {
+        let _ = object;
+        None
+    }
+
     /// The whole tree, for a model of a tree's top level
     /// ([`crate::ItemTree`]): what a `TreeView` shows.
     fn tree(&self) -> Option<Rc<dyn crate::ItemTree>> {
@@ -553,6 +580,9 @@ pub struct ObjectRows {
     rows: RefCell<Vec<(RowKey, ObjectId)>>,
     next_key: Cell<RowKey>,
     listeners: ModelListeners,
+    /// Which views hold each object, and which shows it: an object is in
+    /// one place at a time (Qt 6.12).
+    holds: RefCell<HashMap<ObjectId, Hold>>,
 }
 
 impl std::fmt::Debug for ObjectRows {
@@ -697,6 +727,57 @@ impl ItemModel for ObjectRows {
     fn delegate_source(&self) -> DelegateSource {
         DelegateSource::Rows
     }
+
+    fn shared_delegate(&self, engine: &Engine, row: usize) -> Option<(ObjectId, bool)> {
+        let object = self.get(row)?;
+        let mut holds = self.holds.borrow_mut();
+        let hold = holds.get_mut(&object)?;
+        hold.prune(engine);
+        if hold.holders.is_empty() {
+            holds.remove(&object);
+            return None;
+        }
+        Some((object, hold.shower.is_some()))
+    }
+
+    fn hold_delegate(
+        &self,
+        engine: &Engine,
+        _: usize,
+        object: ObjectId,
+        holder: ObjectId,
+        shows: bool,
+    ) {
+        let mut holds = self.holds.borrow_mut();
+        let hold = holds.entry(object).or_insert_with(Hold::new);
+        hold.prune(engine);
+        hold.holders.push(holder);
+        if shows {
+            hold.shower = Some(holder);
+        }
+    }
+
+    fn let_go_delegate(&self, engine: &Engine, object: ObjectId, holder: ObjectId) -> LetGo {
+        let mut holds = self.holds.borrow_mut();
+        let Some(hold) = holds.get_mut(&object) else {
+            return LetGo::Last;
+        };
+        let go = hold.let_go(holder);
+        hold.prune(engine);
+        if hold.holders.is_empty() {
+            holds.remove(&object);
+            return LetGo::Last;
+        }
+        go
+    }
+
+    fn shows_delegate(&self, engine: &Engine, object: ObjectId, holder: ObjectId) -> bool {
+        let mut holds = self.holds.borrow_mut();
+        holds.get_mut(&object).is_none_or(|h| {
+            h.prune(engine);
+            h.shower == Some(holder)
+        })
+    }
 }
 
 /// Called with the row and the delegate a view made for it.
@@ -745,6 +826,43 @@ struct Hold {
     holders: Vec<ObjectId>,
     /// The view that placed it, while it is there.
     shower: Option<ObjectId>,
+    /// Its row's place in [`Holds::at`], while it is there.
+    row: Option<usize>,
+    /// What the view that made it gave it of its row.
+    data: Option<Rc<dyn std::any::Any>>,
+}
+
+impl Hold {
+    fn new() -> Self {
+        Hold {
+            holders: Vec::new(),
+            shower: None,
+            row: None,
+            data: None,
+        }
+    }
+
+    /// Forgets the holders that are gone without letting go.
+    fn prune(&mut self, engine: &Engine) {
+        self.holders.retain(|h| engine.is_alive(*h));
+        if self.shower.is_some_and(|h| !engine.is_alive(h)) {
+            self.shower = None;
+        }
+    }
+
+    /// `holder` lets go: [`LetGo::Shown`] if it showed it, else
+    /// [`LetGo::Held`]. Whether it was the last is for the caller.
+    fn let_go(&mut self, holder: ObjectId) -> LetGo {
+        if let Some(i) = self.holders.iter().position(|h| *h == holder) {
+            self.holders.remove(i);
+        }
+        if self.shower == Some(holder) {
+            self.shower = None;
+            LetGo::Shown
+        } else {
+            LetGo::Held
+        }
+    }
 }
 
 impl Holds {
@@ -752,6 +870,7 @@ impl Holds {
     /// change leaves no row where it was: the objects made so far are
     /// still held, and given to no view that asks again.
     fn follow(&mut self, change: &ModelChange) {
+        self.follow_rows(change);
         let at = &mut self.at;
         match *change {
             ModelChange::RowsInserted { first, count } => {
@@ -779,27 +898,73 @@ impl Holds {
         }
     }
 
+    /// Moves each object's own record of its place as [`Holds::follow`]
+    /// moves the places.
+    fn follow_rows(&mut self, change: &ModelChange) {
+        let to = |r: usize| -> Option<usize> {
+            match *change {
+                ModelChange::RowsInserted { first, count } => {
+                    Some(if r >= first { r + count } else { r })
+                }
+                ModelChange::RowsRemoved { first, count } => {
+                    let end = first.saturating_add(count);
+                    match r {
+                        r if r < first => Some(r),
+                        r if r < end => None,
+                        r => Some(r - count),
+                    }
+                }
+                ModelChange::RowsMoved { from, to, count } => {
+                    if r >= from && r < from + count {
+                        return Some(to + (r - from));
+                    }
+                    let without = if r >= from + count { r - count } else { r };
+                    Some(if without >= to {
+                        without + count
+                    } else {
+                        without
+                    })
+                }
+                ModelChange::ModelReset => None,
+                _ => Some(r),
+            }
+        };
+        if matches!(
+            change,
+            ModelChange::RowsAboutToBeInserted { .. }
+                | ModelChange::RowsAboutToBeRemoved { .. }
+                | ModelChange::DataChanged { .. }
+                | ModelChange::RolesChanged
+        ) {
+            return;
+        }
+        for hold in self.by_object.values_mut() {
+            hold.row = hold.row.and_then(to);
+        }
+    }
+
     /// Forgets the holders that are gone without letting go; an object
     /// none holds any more is no row's.
     fn prune(&mut self, engine: &Engine, object: ObjectId) -> bool {
         let Some(hold) = self.by_object.get_mut(&object) else {
             return false;
         };
-        hold.holders.retain(|h| engine.is_alive(*h));
-        if hold.shower.is_some_and(|h| !engine.is_alive(h)) {
-            hold.shower = None;
-        }
+        hold.prune(engine);
         if !hold.holders.is_empty() && engine.is_alive(object) {
             return true;
         }
+        let row = hold.row;
         self.by_object.remove(&object);
-        self.forget(object);
+        self.forget(object, row);
         false
     }
 
-    fn forget(&mut self, object: ObjectId) {
-        for o in self.at.iter_mut().filter(|o| **o == Some(object)) {
-            *o = None;
+    /// Clears the place of `object`, which its hold says is `row`.
+    fn forget(&mut self, object: ObjectId, row: Option<usize>) {
+        if let Some(slot) = row.and_then(|r| self.at.get_mut(r))
+            && *slot == Some(object)
+        {
+            *slot = None;
         }
     }
 
@@ -815,13 +980,12 @@ impl Holds {
             .copied()
     }
 
-    /// The view that shows `object` while a view that takes freed
-    /// objects holds it, when its going is not heard yet.
+    /// The view that shows `object` while another view holds it, when
+    /// its going is not heard yet: the object outlives it.
     fn unwatched_shower(&mut self, object: ObjectId) -> Option<ObjectId> {
         let hold = self.by_object.get(&object)?;
         let shower = hold.shower?;
-        let takes = |h: &ObjectId| *h != shower && self.takers.contains_key(h);
-        if !hold.holders.iter().any(takes) {
+        if !hold.holders.iter().any(|h| *h != shower) {
             return None;
         }
         self.watched.insert(shower).then_some(shower)
@@ -852,9 +1016,9 @@ fn keep(engine: &Engine, holds: &Rc<RefCell<Holds>>, object: ObjectId) {
     }
 }
 
-/// `shower` goes, still alive, with what it showed: a view that holds
-/// one of those and takes freed objects shows it now. What it owns goes
-/// with it; what a taker keeps does not.
+/// `shower` goes, still alive, with what it showed: each of those passes
+/// to a view that still holds it, which owns it from now on and, if it
+/// takes freed objects, shows it. What no other view holds goes with it.
 fn shower_gone(engine: &Engine, holds: &Rc<RefCell<Holds>>, shower: ObjectId) {
     let freed: Vec<ObjectId> = {
         let mut h = holds.borrow_mut();
@@ -870,6 +1034,7 @@ fn shower_gone(engine: &Engine, holds: &Rc<RefCell<Holds>>, shower: ObjectId) {
         freed
     };
     for object in freed {
+        keep(engine, holds, object);
         pass_on(engine, holds, object);
     }
 }
@@ -1080,14 +1245,13 @@ impl ItemModel for DelegateRows {
                 holds.at.resize(row + 1, None);
             }
             holds.at[row] = Some(object);
-            let hold = holds.by_object.entry(object).or_insert(Hold {
-                holders: Vec::new(),
-                shower: None,
-            });
+            let hold = holds.by_object.entry(object).or_insert_with(Hold::new);
+            let old = hold.row.replace(row).filter(|r| *r != row);
             hold.holders.push(holder);
             if shows {
                 hold.shower = Some(holder);
             }
+            holds.forget(object, old);
         }
         // The one that made it may go before the others let go.
         keep(engine, &self.holds, object);
@@ -1099,17 +1263,11 @@ impl ItemModel for DelegateRows {
             let Some(hold) = holds.by_object.get_mut(&object) else {
                 return LetGo::Last;
             };
-            if let Some(i) = hold.holders.iter().position(|h| *h == holder) {
-                hold.holders.remove(i);
-            }
-            let shown = hold.shower == Some(holder);
-            if shown {
-                hold.shower = None;
-            }
+            let go = hold.let_go(holder);
             if !holds.prune(engine, object) {
                 return LetGo::Last;
             }
-            if shown { LetGo::Shown } else { LetGo::Held }
+            go
         };
         keep(engine, &self.holds, object);
         go
@@ -1125,6 +1283,31 @@ impl ItemModel for DelegateRows {
 
     fn pass_on_delegate(&self, engine: &Engine, object: ObjectId) {
         pass_on(engine, &self.holds, object);
+    }
+
+    fn shows_delegate(&self, engine: &Engine, object: ObjectId, holder: ObjectId) -> bool {
+        let mut holds = self.holds.borrow_mut();
+        if !holds.prune(engine, object) {
+            return true;
+        }
+        holds
+            .by_object
+            .get(&object)
+            .is_none_or(|h| h.shower == Some(holder))
+    }
+
+    fn keeps_delegate_data(&self) -> bool {
+        true
+    }
+
+    fn keep_delegate_data(&self, object: ObjectId, data: Rc<dyn std::any::Any>) {
+        if let Some(h) = self.holds.borrow_mut().by_object.get_mut(&object) {
+            h.data = Some(data);
+        }
+    }
+
+    fn delegate_data(&self, object: ObjectId) -> Option<Rc<dyn std::any::Any>> {
+        self.holds.borrow().by_object.get(&object)?.data.clone()
     }
 }
 
