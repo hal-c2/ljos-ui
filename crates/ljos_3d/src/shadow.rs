@@ -249,18 +249,20 @@ fn cascades(
     // depth may lean with x or y, so the edges' own ends sit at different
     // depths and are cut, each, at that plane.
     let at = |d: f32| {
+        // In f64: with planes far apart (near 10, far 1e8) `t` lies a
+        // hair past 1, where the f32 `w` of the point cut rounds to zero.
+        let (d, n, end) = (f64::from(d), f64::from(n), f64::from(end));
         edges.iter().map(move |&(a, b)| {
+            let (a, b) = (a.map(f64::from), b.map(f64::from));
             let t = (-d * a[3] - a[2]) / ((b[2] - a[2]) + d * (b[3] - a[3]));
             let t = if t.is_finite() {
                 t
             } else {
                 (d - n) / (end - n).max(1e-6)
             };
-            let q: [f32; 4] = std::array::from_fn(|i| a[i] + (b[i] - a[i]) * t);
-            (
-                to_world.transform_point(Vec3::new(q[0], q[1], q[2]) * (1.0 / q[3])),
-                0.0,
-            )
+            let q: [f64; 4] = std::array::from_fn(|i| a[i] + (b[i] - a[i]) * t);
+            let p = [q[0] / q[3], q[1] / q[3], q[2] / q[3]].map(|v| v as f32);
+            (to_world.transform_point(Vec3::new(p[0], p[1], p[2])), 0.0)
         })
     };
     let splits = s.cascades.splits.min(3) as usize;
@@ -654,6 +656,59 @@ mod tests {
         };
         let view_proj = camera.projection(1.0, 1.0);
         let receiver = Vec3::new(0.0, 0.0, -2.4);
+        let plan = Plan::new(
+            &[Caster {
+                light: &light,
+                world: &world,
+                shadow: &shadow,
+            }],
+            &[(receiver, 0.0)],
+            Some(View {
+                camera: &camera,
+                view: &Mat4::IDENTITY,
+                view_proj: &view_proj,
+            }),
+            8192,
+        );
+        assert_eq!(plan.lights, vec![(0, 2)]);
+        let last = &plan.layers[1];
+        assert!(last.view_proj.iter().flatten().all(|x| x.is_finite()));
+        let [x, y, _, w] = Mat4(last.view_proj).project(receiver);
+        assert!(
+            (x / w).abs() <= 1.0 && (y / w).abs() <= 1.0,
+            "{} {}",
+            x / w,
+            y / w
+        );
+    }
+
+    #[test]
+    fn a_far_cascade_under_planes_far_apart_holds_its_receiver() {
+        let world = sun(0.0);
+        let light = Light::Directional {
+            color: crate::Color::WHITE,
+            ambient_color: crate::Color::TRANSPARENT,
+            brightness: 1.0,
+        };
+        let mut shadow = Shadow {
+            far: 1e8,
+            ..Shadow::default()
+        };
+        shadow.cascades.splits = 1;
+        shadow.cascades.at = [0.1, 0.0, 0.0];
+        shadow.cascades.blend = 0.0;
+        shadow.cascades.lock_texels = false;
+        // Near 10, far 1e8: the last cut's `t` is a hair past 1, where an
+        // f32 `w` rounds to zero (review on #1421).
+        let camera = Camera::Perspective {
+            fov_degrees: 60.0,
+            fov_horizontal: false,
+            clip_near: 10.0,
+            clip_far: 1e8,
+            frustum_culling: false,
+        };
+        let view_proj = camera.projection(1.0, 1.0);
+        let receiver = Vec3::new(48_675_552.0, 0.0, -99_000_000.0);
         let plan = Plan::new(
             &[Caster {
                 light: &light,
