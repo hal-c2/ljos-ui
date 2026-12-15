@@ -258,6 +258,16 @@ pub fn load_texture(
     ljos_quick::ImageStore::of(engine).load_texture(engine, url, reply);
 }
 
+/// As [`load_texture`], for a face of a 3D cube map, or a KTX file of all
+/// six: that one decodes to its faces one under another, +X first.
+pub fn load_cube(
+    engine: &Engine,
+    url: &str,
+    reply: impl FnOnce(&Engine, Result<ImageHandle, ImageLoadError>) + 'static,
+) {
+    ljos_quick::ImageStore::of(engine).load_cube(engine, url, reply);
+}
+
 /// As [`load_texture`], for the bytes of an image file an application
 /// holds: decoded on the compute pool, with `reply` on the UI thread, never
 /// inside this call. The bytes are kept to make the pixels again, and the
@@ -307,6 +317,12 @@ pub fn data_url_bytes(url: &str) -> Result<Vec<u8>, ImageLoadError> {
 /// decode in less than a frame. None for one to [`load_texture`].
 pub fn texture_now(engine: &Engine, url: &str) -> Option<Result<ImageHandle, ImageLoadError>> {
     ljos_quick::ImageStore::of(engine).texture_now(url)
+}
+
+/// A cube map's face, or KTX file of all six ([`load_cube`]), at once, as
+/// [`texture_now`] has a texture. None for one to [`load_cube`].
+pub fn cube_now(engine: &Engine, url: &str) -> Option<Result<ImageHandle, ImageLoadError>> {
+    ljos_quick::ImageStore::of(engine).cube_now(url)
 }
 
 /// Makes key delivery ask items of type `T`, and of the types derived

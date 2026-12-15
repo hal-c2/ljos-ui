@@ -127,7 +127,28 @@ pub(crate) fn read_through_first_level(reader: &mut impl Read) -> std::io::Resul
 /// # Errors
 /// The text says what is wrong with the file, in words fit for a log.
 pub(crate) fn decode(bytes: &[u8], most_bytes: usize) -> Result<Rgbe, String> {
+    decode_as(bytes, most_bytes, false)
+}
+
+/// Decodes a KTX cube for a `CubeMapTexture`: its six faces of the first
+/// level, one under another in the file's order (+X, -X, +Y, -Y, +Z, -Z),
+/// each first row first, as RGBE pixels of the light they hold.
+///
+/// # Errors
+/// The text says what is wrong with the file, in words fit for a log; a
+/// file of one face is not a cube.
+pub(crate) fn decode_cube(bytes: &[u8], most_bytes: usize) -> Result<Rgbe, String> {
+    decode_as(bytes, most_bytes, true)
+}
+
+fn decode_as(bytes: &[u8], most_bytes: usize, cube: bool) -> Result<Rgbe, String> {
     let h = header(bytes)?;
+    if cube && h.faces != 6 {
+        return Err(format!(
+            "a cube map is a KTX file of 6 faces, not {}",
+            h.faces
+        ));
+    }
     if h.gl_type == 0 {
         return Err(format!(
             "compressed KTX (internal format {:#x}) is not read",
@@ -200,6 +221,21 @@ pub(crate) fn decode(bytes: &[u8], most_bytes: usize) -> Result<Rgbe, String> {
             Face::averaged(&bytes[at..at + face_bytes], h.width, &read)
         })
         .collect();
+    if cube {
+        let side = faces[0].side;
+        if side * side * 6 * 4 > most_bytes {
+            return Err("the KTX picture is too large".to_owned());
+        }
+        return Ok(Rgbe {
+            width: side as u32,
+            height: (side * 6) as u32,
+            data: faces
+                .iter()
+                .flat_map(|f| f.pixels.iter().map(|&p| rgbe(p)))
+                .flatten()
+                .collect(),
+        });
+    }
     let width = faces[0].side * 4;
     let height = faces[0].side * 2;
     if width * height * 4 > most_bytes {
@@ -463,6 +499,19 @@ mod tests {
 
     fn light(p: &[u8]) -> f32 {
         f32::from(p[0]) * 2f32.powi(i32::from(p[3]) - 128 - 8)
+    }
+
+    #[test]
+    fn a_cube_map_keeps_its_faces_in_the_files_order() {
+        let strip = decode_cube(&file(2, &[1.0, 0.5, 0.25, 0.0, 1.0, 0.5]), 1 << 20).unwrap();
+        assert_eq!((strip.width, strip.height), (2, 12));
+        let face = |f: usize| light(&strip.data[f * 16..f * 16 + 4]);
+        assert_eq!(
+            [0, 1, 2, 3, 4, 5].map(face),
+            [1.0, 0.5, 0.25, 0.0, 1.0, 0.5]
+        );
+        let flat = decode_cube(&file(2, &[1.0]), 1 << 20).unwrap_err();
+        assert!(flat.contains("6 faces"), "{flat}");
     }
 
     #[test]
