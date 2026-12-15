@@ -110,13 +110,15 @@ pub mod enums {
         pub const VERY_HIGH: i32 = 2;
     }
 
-    /// `SceneEnvironment.backgroundMode`.
+    /// `SceneEnvironment.backgroundMode`, numbered as Qt numbers it. Qt's
+    /// 1, Unspecified, is not one of the documented modes and draws as
+    /// Transparent.
     pub mod background {
         pub const TRANSPARENT: i32 = 0;
-        pub const COLOR: i32 = 1;
-        pub const SKY_BOX: i32 = 2;
-        pub const SKY_BOX_CUBE_MAP: i32 = 3;
-        pub const SKY_MATERIAL: i32 = 4;
+        pub const COLOR: i32 = 2;
+        pub const SKY_BOX: i32 = 3;
+        pub const SKY_BOX_CUBE_MAP: i32 = 4;
+        pub const SKY_MATERIAL: i32 = 5;
     }
 
     /// `blendMode` of the built-in materials.
