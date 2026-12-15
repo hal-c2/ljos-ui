@@ -391,12 +391,13 @@ impl Viewport {
             (Vec3::new(px, py, pz), w)
         };
         let ((near, near_w), (far, far_w)) = (unproject(0.0), unproject(1.0));
-        if near_w.abs() <= f32::EPSILON {
-            return None;
-        }
-        let along = far * near_w - near * far_w;
+        // A projection scaled as a whole draws the same rays, but scales
+        // these `w`s and the difference below with it; so the guards look
+        // at what is left after dividing and normalising, not at sizes.
+        let along = (far * near_w - near * far_w).normalized();
         let near = near * (1.0 / near_w);
-        (along.z.abs() > f32::EPSILON).then_some((near, along))
+        let finite = |v: Vec3| v.x.is_finite() && v.y.is_finite() && v.z.is_finite();
+        (finite(near) && finite(along) && along.z.abs() > f32::EPSILON).then_some((near, along))
     }
 }
 
@@ -629,6 +630,36 @@ mod tests {
         let hits = pick(&s, &v.ray(50.0, 50.0).unwrap(), |_| true);
         assert_eq!(hits.len(), 1);
         assert!(pick(&s, &v.ray(100.0, 50.0).unwrap(), |_| true).is_empty());
+    }
+
+    #[test]
+    fn a_projection_scaled_as_a_whole_picks_as_it_did() {
+        // The same rays as OFF_CENTRE's, every entry times 512 or 2^-21:
+        // `w` and the far point's offset scale with it.
+        for scale in [512.0, 1.0 / 2_097_152.0] {
+            let gl = Mat4([
+                [1.0, 0.0, 0.0, 0.0],
+                [0.0, 2.0, 0.0, 0.0],
+                [0.5, 0.0, -1100.0 / 900.0, -1.0],
+                [0.0, 0.0, -200000.0 / 900.0, 0.0],
+            ]);
+            let gl = Mat4(gl.0.map(|c| c.map(|v| v * scale)));
+            let custom = Camera::Custom {
+                projection: gl,
+                frustum_culling: false,
+            };
+            let mut s = Scene::new();
+            model(&mut s, Primitive::Cube, Vec3::ZERO, CullMode::Back);
+            camera(&mut s, custom, 300.0);
+            let v = Viewport::of_scene(&s, 200.0, 100.0).unwrap();
+            let r = v
+                .ray(50.0, 50.0)
+                .unwrap_or_else(|| panic!("no ray at {scale}"));
+            assert_eq!(pick(&s, &r, |_| true).len(), 1, "{scale}");
+            assert!(pick(&s, &v.ray(100.0, 50.0).unwrap(), |_| true).is_empty());
+            let back = v.to_scene(Vec3::new(50.0, 50.0, 200.0)).unwrap();
+            assert!(back.length() < 1.0, "{scale} {back:?}");
+        }
     }
 
     #[test]
