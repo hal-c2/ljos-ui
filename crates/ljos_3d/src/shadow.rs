@@ -553,6 +553,61 @@ mod tests {
         assert!((plan.layers[2].params[0] - shadow.far).abs() < 1e-2);
     }
 
+    /// Under an infinite projection with a near of 0.01, a shadow far a
+    /// million out projects to the depth of infinity itself in floats:
+    /// the edges are taken nearer in, and the cascades still end where
+    /// they should.
+    #[test]
+    fn cascades_fit_where_the_shadow_far_rounds_to_infinity() {
+        let world = sun(30.0);
+        let light = Light::Directional {
+            color: crate::Color::WHITE,
+            ambient_color: crate::Color::TRANSPARENT,
+            brightness: 1.0,
+        };
+        let mut shadow = Shadow {
+            far: 1_000_000.0,
+            ..Shadow::default()
+        };
+        shadow.cascades.splits = 2;
+        let camera = Camera::Custom {
+            projection: Mat4([
+                [1.0, 0.0, 0.0, 0.0],
+                [0.0, 1.0, 0.0, 0.0],
+                [0.0, 0.0, -1.0, -1.0],
+                [0.0, 0.0, -0.02, 0.0],
+            ]),
+            frustum_culling: false,
+        };
+        let view_proj = camera.projection(1.0, 1.0);
+        let [_, _, z, w] = view_proj.project(Vec3::new(0.0, 0.0, -shadow.far));
+        assert_eq!(z / w, 1.0, "the far's depth is infinity's");
+        let plan = Plan::new(
+            &[Caster {
+                light: &light,
+                world: &world,
+                shadow: &shadow,
+            }],
+            &[(Vec3::new(0.0, 0.0, -100.0), 50.0)],
+            Some(View {
+                camera: &camera,
+                view: &Mat4::IDENTITY,
+                view_proj: &view_proj,
+            }),
+            8192,
+        );
+        assert_eq!(plan.lights, vec![(0, 3)]);
+        for l in &plan.layers {
+            assert!(
+                l.view_proj.iter().flatten().all(|x| x.is_finite()),
+                "{:?}",
+                l.view_proj
+            );
+            assert!(l.params[0] > l.params[1], "{:?}", l.params);
+        }
+        assert!((plan.layers[2].params[0] - shadow.far).abs() / shadow.far < 1e-5);
+    }
+
     /// A custom projection whose clip depth leans with x: the first
     /// cascade still holds a receiver seen just before its end, off to
     /// the side where the lean puts the near and far ends' corners at

@@ -85,7 +85,7 @@ Feature: Cameras with a projection of their own
 
   Rule: Each starts as Qt's does
 
-    Scenario: A new frustum is all zero and a new projection is the identity
+    Scenario: A new frustum is all zero
       Then the property "top" of "plain" is 0
       And the property "bottom" of "plain" is 0
       And the property "left" of "plain" is 0
@@ -186,17 +186,22 @@ Feature: Cameras with a projection of their own
         | true   |
 
     # With its far plane at infinity the far end of every ray is a point at
-    # infinity, a direction. Qt 6.12 picks through the middle here as well,
-    # and maps the point aside to 137.3, 68.6, 25.4, short of the square's
-    # plane; the point 200 past the near plane is on it, at 150, 75, 0.
-    Scenario: A matrix with no far plane still picks and maps back
+    # infinity, a direction. Qt 6.12 picks through the middle here as well.
+    Scenario: A matrix with no far plane still picks
       When the property "custom" of "root" is set to true
       And the method "endless" of "root" is called
       And the method "pickAt" of "root" is called with 50, 50
       Then the property "hit" of "root" is "square"
       When the method "pickAt" of "root" is called with 100, 50
       Then the property "hit" of "root" is "nothing"
-      When the method "measureAside" of "root" is called
+
+    # Qt 6.12 maps the point aside to 137.3, 68.6, 25.4, short of the
+    # square's plane; the point 200 past the near plane is on it, at
+    # 150, 75, 0.
+    Scenario: A matrix with no far plane maps a point back
+      When the property "custom" of "root" is set to true
+      And the method "endless" of "root" is called
+      And the method "measureAside" of "root" is called
       Then the property "asideX" of "root" is within 0.01 of 150
       And the property "asideY" of "root" is within 0.01 of 75
       And the property "asideZ" of "root" is within 0.01 of 0

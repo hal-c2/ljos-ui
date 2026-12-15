@@ -230,3 +230,30 @@ fn a_custom_material_sees_the_side_an_edge_shows_both_ways() {
         );
     }
 }
+
+#[test]
+fn a_kept_target_draws_again_when_the_edges_are_drawn_the_other_way() {
+    let Some(mut gpu) = offscreen() else { return };
+    let scene = square(MaterialOverride::Normals, principled());
+    let mut target = Target::new(&gpu.device, &gpu.renderer, [SIDE, SIDE]);
+    let draw = |gpu: &mut Offscreen, target: &mut Target| {
+        let mut encoder = gpu
+            .device
+            .create_command_encoder(&wgpu::CommandEncoderDescriptor::default());
+        let drew = gpu
+            .renderer
+            .render(&gpu.device, &gpu.queue, &mut encoder, &scene, target);
+        gpu.queue.submit([encoder.finish()]);
+        drew
+    };
+    assert!(draw(&mut gpu, &mut target));
+    assert!(!draw(&mut gpu, &mut target), "nothing changed");
+    gpu.renderer.set_polygon_lines(false);
+    assert!(
+        draw(&mut gpu, &mut target),
+        "the edges drawn as lines are a picture of their own"
+    );
+    assert!(!draw(&mut gpu, &mut target), "nothing changed since");
+    gpu.renderer.set_polygon_lines(false);
+    assert!(!draw(&mut gpu, &mut target), "the same way again");
+}
