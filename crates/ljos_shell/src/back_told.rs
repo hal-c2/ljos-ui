@@ -3,7 +3,7 @@
 //! on past its activity; a new one starts out taking Back itself, so it
 //! is told anew whatever the last one heard.
 
-#![cfg_attr(not(target_os = "android"), allow(dead_code))]
+#![cfg_attr(not(all(feature = "android", target_os = "android")), allow(dead_code))]
 
 #[derive(Debug, Default)]
 pub(crate) struct BackTold(Option<bool>);

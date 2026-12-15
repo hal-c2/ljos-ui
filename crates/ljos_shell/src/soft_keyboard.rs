@@ -11,7 +11,7 @@
 //!
 //! [`TextEvent::Held`]: ljos_host::TextEvent::Held
 
-#![cfg_attr(not(target_os = "android"), allow(dead_code))]
+#![cfg_attr(not(all(feature = "android", target_os = "android")), allow(dead_code))]
 
 use ljos_engine::Engine;
 use ljos_host::relay::Request;
