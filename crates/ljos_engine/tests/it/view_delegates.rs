@@ -741,7 +741,8 @@ fn taker_behind_a_list(h: &Harness, root: ObjectId) -> Behind {
     taker.set_source(e, Some(rows.clone()), None);
     assert_eq!(*placed.log.borrow(), ["added0", "added2"]);
     assert_eq!(taker.created(), 2, "row 1 is the list's object");
-    assert_eq!(taker.object_at(1), Some(one));
+    // Qt 6.12: `itemAt` of a row held out of sight is null.
+    assert_eq!(taker.object_at(1), None);
     assert_eq!(rows.shared_delegate(e, 1), Some((one, true)));
     assert_eq!(e.owner(one), Some(owner), "the taker keeps what it holds");
     Behind {
@@ -774,6 +775,7 @@ fn delegates_that_take_freed_rows_show_one_the_list_lets_go() {
     assert_eq!(*placed.log.borrow(), ["added0", "added2", "added1"]);
     assert_eq!(rows.shared_delegate(e, 1), Some((one, true)));
     assert_eq!(e.owner(one), Some(owner));
+    assert_eq!(taker.object_at(1), Some(one));
     assert_eq!(h.num(one, "at"), 1.0);
 
     // Without taking freed rows, the row stays out of sight (Qt 6.12).
@@ -817,6 +819,91 @@ fn delegates_that_take_freed_rows_show_one_whose_list_is_destroyed() {
     e.process_deferred_deletes();
     assert!(!e.is_alive(one));
     assert_eq!(rows.shared_delegate(e, 1), None);
+    assert!(h.warnings().is_empty(), "{:?}", h.warnings());
+}
+
+#[test]
+fn a_row_taken_from_the_list_that_made_it_keeps_its_index() {
+    let h = engine();
+    let root = h.load(SHARED);
+    let e = &h.engine;
+    let labels = Labels::of(3);
+    let holder = model_object(&h, root, &labels);
+    let rows = shared_rows(&h, root, e.object_model(holder));
+    let (_, list) = view_of(&h, root, &rows);
+    let (one, _) = list.request(e, 1, Urgency::Now).expect("row 1");
+    let owner = e.create_native(QtObject::default(), Some(root)).unwrap();
+    let taker = Delegates::new(owner, Rc::new(Placed::default()), RemovalOrder::FirstToLast);
+    taker.set_takes_freed(true);
+    taker.set_source(e, Some(rows.clone()), None);
+    assert!(!list.release(e, one, false));
+    assert_eq!(taker.object_at(1), Some(one));
+
+    // The view that made it is done with it: the one showing it now
+    // keeps its index in step.
+    labels.insert(e, 0, 9);
+    assert_eq!(taker.object_at(2), Some(one));
+    assert_eq!(h.num(one, "at"), 2.0);
+    assert!(h.warnings().is_empty(), "{:?}", h.warnings());
+}
+
+#[test]
+fn a_row_held_out_of_sight_outlives_the_list_that_showed_it() {
+    let h = engine();
+    let root = h.load(SHARED);
+    let e = &h.engine;
+    let rows = shared_rows(&h, root, None);
+    let (list_owner, list) = view_of(&h, root, &rows);
+    let (one, _) = list.request(e, 1, Urgency::Now).expect("row 1");
+    let host = Rc::new(Placed::default());
+    let repeater = Delegates::new(root, host.clone(), RemovalOrder::FirstToLast);
+    repeater.set_source(e, Some(rows.clone()), None);
+    assert_eq!(*host.log.borrow(), ["added0", "added2"]);
+
+    e.destroy_now(list_owner);
+    drop(list);
+    assert!(e.is_alive(one), "the repeater still holds it");
+    assert_eq!(rows.shared_delegate(e, 1), Some((one, false)));
+    assert_eq!(repeater.object_at(1), None, "out of sight, as on Qt 6.12");
+    repeater.set_source(e, None, None);
+    e.process_deferred_deletes();
+    assert!(!e.is_alive(one));
+    assert!(h.warnings().is_empty(), "{:?}", h.warnings());
+}
+
+#[test]
+fn an_object_model_row_is_shown_by_one_repeater() {
+    let h = engine();
+    let root = h.load(
+        r#"import QtQuick
+Item {
+  QtObject { objectName: "a" }
+}
+"#,
+    );
+    let e = &h.engine;
+    let a = h.find(root, "a");
+    let rows = Rc::new(ObjectRows::default());
+    rows.insert(e, 0, a);
+    let repeater = |host: &Rc<Placed>| {
+        let owner = e.create_native(QtObject::default(), Some(root)).unwrap();
+        let d = Delegates::new(owner, host.clone(), RemovalOrder::FirstToLast);
+        d.set_source(e, Some(rows.clone()), None);
+        d
+    };
+    let (first_host, second_host) = (Rc::new(Placed::default()), Rc::new(Placed::default()));
+    let first = repeater(&first_host);
+    let second = repeater(&second_host);
+    assert_eq!(*first_host.log.borrow(), ["added0"]);
+    assert!(second_host.log.borrow().is_empty(), "Qt 6.12 shows it once");
+    assert_eq!(second.object_at(0), None);
+
+    // The first lets go: on Qt 6.12 the second still shows nothing.
+    first.set_source(e, None, None);
+    assert_eq!(*first_host.log.borrow(), ["added0", "removed0"]);
+    assert!(second_host.log.borrow().is_empty());
+    assert!(e.is_alive(a));
+    drop(second);
     assert!(h.warnings().is_empty(), "{:?}", h.warnings());
 }
 

@@ -319,6 +319,12 @@ struct ProxyState {
     /// again does not watch them twice.
     watched: RefCell<HashSet<ObjectId>>,
     listeners: ModelListeners,
+    /// The source each shared delegate was held in, so letting go of it
+    /// reaches that source after the proxy took another.
+    held: RefCell<HashMap<ObjectId, Rc<dyn ItemModel>>>,
+    /// The views that take freed delegates, given to each source the
+    /// proxy has in turn.
+    takers: RefCell<HashMap<ObjectId, crate::DelegateFreed>>,
 }
 
 impl ProxyState {
@@ -332,11 +338,22 @@ impl ProxyState {
             primary: Cell::new(None),
             watched: RefCell::new(HashSet::new()),
             listeners: ModelListeners::default(),
+            held: RefCell::new(HashMap::new()),
+            takers: RefCell::new(HashMap::new()),
         })
     }
 
     fn model(&self) -> Option<Rc<dyn ItemModel>> {
         self.source.borrow().as_ref().map(|s| s.0.clone())
+    }
+
+    /// The source `object` was held in, else the one there is now.
+    fn holding(&self, object: ObjectId) -> Option<Rc<dyn ItemModel>> {
+        self.held
+            .borrow()
+            .get(&object)
+            .cloned()
+            .or_else(|| self.model())
     }
 
     /// The sorters and filters, read where they are. What is in the
@@ -583,8 +600,22 @@ impl ProxyState {
             }));
             (m, id)
         });
+        let takers: Vec<_> = self
+            .takers
+            .borrow()
+            .iter()
+            .map(|(h, t)| (*h, t.clone()))
+            .collect();
         if let Some((m, id)) = self.source.replace(subscribed) {
             m.unsubscribe(id);
+            for (holder, _) in &takers {
+                m.take_freed_delegates(*holder, None);
+            }
+        }
+        if let Some(m) = self.model() {
+            for (holder, take) in takers {
+                m.take_freed_delegates(holder, Some(take));
+            }
         }
         let (order, at) = self.build(engine);
         self.set_order(order, at);
@@ -703,6 +734,7 @@ impl ItemModel for ProxyState {
     ) {
         if let (Some(m), Some(at)) = (self.model(), self.source_at(row)) {
             m.hold_delegate(engine, at, object, holder, shows);
+            self.held.borrow_mut().insert(object, m);
         }
     }
 
@@ -712,21 +744,49 @@ impl ItemModel for ProxyState {
         object: ObjectId,
         holder: ObjectId,
     ) -> crate::model::LetGo {
-        self.model().map_or(crate::model::LetGo::Last, |m| {
-            m.let_go_delegate(engine, object, holder)
-        })
+        let Some(m) = self.holding(object) else {
+            return crate::model::LetGo::Last;
+        };
+        let let_go = m.let_go_delegate(engine, object, holder);
+        if let_go == crate::model::LetGo::Last {
+            self.held.borrow_mut().remove(&object);
+        }
+        let_go
     }
 
     fn take_freed_delegates(&self, holder: ObjectId, take: Option<crate::DelegateFreed>) {
+        match &take {
+            Some(t) => self.takers.borrow_mut().insert(holder, t.clone()),
+            None => self.takers.borrow_mut().remove(&holder),
+        };
         if let Some(m) = self.model() {
             m.take_freed_delegates(holder, take);
         }
     }
 
     fn pass_on_delegate(&self, engine: &Engine, object: ObjectId) {
-        if let Some(m) = self.model() {
+        if let Some(m) = self.holding(object) {
             m.pass_on_delegate(engine, object);
         }
+    }
+
+    fn shows_delegate(&self, engine: &Engine, object: ObjectId, holder: ObjectId) -> bool {
+        self.holding(object)
+            .is_none_or(|m| m.shows_delegate(engine, object, holder))
+    }
+
+    fn keeps_delegate_data(&self) -> bool {
+        self.model().is_some_and(|m| m.keeps_delegate_data())
+    }
+
+    fn keep_delegate_data(&self, object: ObjectId, data: Rc<dyn std::any::Any>) {
+        if let Some(m) = self.holding(object) {
+            m.keep_delegate_data(object, data);
+        }
+    }
+
+    fn delegate_data(&self, object: ObjectId) -> Option<Rc<dyn std::any::Any>> {
+        self.holding(object)?.delegate_data(object)
     }
 }
 

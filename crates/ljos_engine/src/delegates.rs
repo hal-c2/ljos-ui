@@ -335,9 +335,8 @@ impl Drop for Shared {
         let st = self.state.get_mut();
         if let Some(m) = st.model.take() {
             m.unsubscribe(st.subscription);
-            if self.takes_freed.get() {
-                m.take_freed_delegates(self.owner, None);
-            }
+            // Whatever `takes_freed` says now: it is for the next source.
+            m.take_freed_delegates(self.owner, None);
         }
     }
 }
@@ -453,9 +452,12 @@ impl Delegates {
         self.shared.state.borrow().rows.len()
     }
 
-    /// The finished delegate of row `index`.
+    /// The finished delegate of row `index`, if it is shown here: one
+    /// another view shows is no item of this one (Qt 6.12).
     pub fn object_at(&self, index: usize) -> Option<ObjectId> {
-        self.shared.state.borrow().rows.get(index)?.object
+        let st = self.shared.state.borrow();
+        let row = st.rows.get(index)?;
+        row.object.filter(|_| row.shown)
     }
 
     /// Makes the running binding or effect depend on which delegate each
@@ -597,20 +599,27 @@ impl Shared {
         let Some(obj) = row.object else {
             return;
         };
+        let model = self.state.borrow().model.clone();
+        let held = model
+            .as_ref()
+            .map_or(LetGo::Last, |m| m.let_go_delegate(engine, obj, self.owner));
         if row.own {
-            if row.shown {
+            // Taken out unless another view shows it now.
+            if row.shown && held != LetGo::Held {
                 self.host.removed(engine, index, obj);
                 self.host.released(engine, obj);
             }
             return;
         }
-        let model = self.state.borrow().model.clone();
-        let held = model
-            .as_ref()
-            .map_or(LetGo::Last, |m| m.let_go_delegate(engine, obj, self.owner));
         match held {
-            // Another view has it now and shows it where it is.
-            LetGo::Held => return,
+            // Another view shows it where it is, or none does and a view
+            // that holds it may take it now.
+            LetGo::Held => {
+                if let Some(m) = &model {
+                    m.pass_on_delegate(engine, obj);
+                }
+                return;
+            }
             // Out of here; another view still holds it (Qt 6.12).
             LetGo::Shown => {
                 self.host.removed(engine, index, obj);
@@ -688,7 +697,10 @@ impl Shared {
             DelegateSource::Component(c) => component.or(c),
             DelegateSource::Rows => {
                 if let Some(object) = model.row_object(index).filter(|o| engine.is_alive(*o)) {
-                    s.place_row(engine, id, object, true, true);
+                    // In one place at a time, as a DelegateModel's row.
+                    let shown = model.shared_delegate(engine, index).is_some_and(|(_, s)| s);
+                    model.hold_delegate(engine, index, object, s.owner, !shown);
+                    s.place_row(engine, id, object, true, !shown);
                 }
                 return;
             }
@@ -696,11 +708,7 @@ impl Shared {
         let Some(component) = component else {
             return;
         };
-        if let Some((object, shown)) = model.shared_delegate(engine, index) {
-            // A row is one object, in one place at a time: shown here only
-            // when no other view shows it (Qt 6.12).
-            model.hold_delegate(engine, index, object, s.owner, !shown);
-            s.place_row(engine, id, object, false, !shown);
+        if s.share_row(engine, &model, id, index) {
             return;
         }
         let Some(component) = crate::chooser::resolve_delegate(engine, component, &model, index)
@@ -792,9 +800,42 @@ impl Shared {
         let Some((index, before)) = found else {
             return;
         };
+        self.adopt_data(engine, object, index);
         self.placed_changed(engine);
         self.host.allocated(engine, index, object, before);
         self.host.added(engine, index, object);
+    }
+
+    /// Holds the object another view has for row `index` (`id` here),
+    /// if there is one. A row is one object, in one place at a time:
+    /// shown here only when no other view shows it (Qt 6.12).
+    fn share_row(&self, engine: &Engine, model: &Rc<dyn ItemModel>, id: u64, index: usize) -> bool {
+        let Some((object, shown)) = model.shared_delegate(engine, index) else {
+            return false;
+        };
+        model.hold_delegate(engine, index, object, self.owner, !shown);
+        self.place_row(engine, id, object, false, !shown);
+        if !shown {
+            self.adopt_data(engine, object, index);
+        }
+        true
+    }
+
+    /// Takes on what the view that made `object` gave it of its row, now
+    /// row `index` here, to keep it in step from now on.
+    fn adopt_data(&self, engine: &Engine, object: ObjectId, index: usize) {
+        let model = self.state.borrow().model.clone();
+        let Some(data) = model.and_then(|m| shared_given(&m, object)) else {
+            return;
+        };
+        {
+            let mut st = self.state.borrow_mut();
+            let Some(row) = st.rows.get_mut(index).filter(|r| r.object == Some(object)) else {
+                return;
+            };
+            row.data = Some(data.clone());
+        }
+        data.set_index(engine, index as i32);
     }
 
     /// Gives the row `id` an object it did not make: its own, or one
@@ -827,6 +868,11 @@ impl Shared {
         component: ObjectId,
         made: Result<ObjectId, EngineError>,
     ) {
+        if let Ok(obj) = made
+            && Shared::made_twice(s, engine, id, obj)
+        {
+            return;
+        }
         let (index, model) = {
             let mut st = s.state.borrow_mut();
             let i = st.position(id);
@@ -850,6 +896,13 @@ impl Shared {
             (Ok(obj), Some(i)) => {
                 if let Some(m) = &model {
                     m.hold_delegate(engine, i, obj, s.owner, true);
+                    let data = m
+                        .keeps_delegate_data()
+                        .then(|| s.state.borrow().rows.get(i).and_then(|r| r.data.clone()))
+                        .flatten();
+                    if let Some(d) = data {
+                        m.keep_delegate_data(obj, Rc::new(d));
+                    }
                     m.delegate_made(engine, i, obj);
                 }
                 s.placed_changed(engine);
@@ -868,6 +921,36 @@ impl Shared {
                 }
             }
         }
+    }
+
+    /// Whether another view gave the row `id` its object while `obj` was
+    /// being made for it here: then `obj` goes and the row holds that one.
+    fn made_twice(s: &Rc<Shared>, engine: &Engine, id: u64, obj: ObjectId) -> bool {
+        let (index, model) = {
+            let st = s.state.borrow();
+            (st.position(id), st.model.clone())
+        };
+        let (Some(index), Some(model)) = (index, model) else {
+            return false;
+        };
+        if model
+            .shared_delegate(engine, index)
+            .is_none_or(|(o, _)| o == obj)
+        {
+            return false;
+        }
+        {
+            let mut st = s.state.borrow_mut();
+            if let Some(i) = st.position(id) {
+                st.rows[i].pending = None;
+                st.rows[i].data = None;
+            }
+        }
+        s.host.released(engine, obj);
+        engine.tell_destruction(obj, false);
+        model.delegate_gone(engine, obj);
+        engine.destroy(obj);
+        s.share_row(engine, &model, id, index)
     }
 
     /// Makes the delegate of the row `id` again after the wait its
@@ -1056,11 +1139,21 @@ impl Shared {
             let st = self.state.borrow();
             let to = to.min(st.rows.len());
             (from..to)
+                .filter(|i| self.keeps_in_step(engine, &st, &st.rows[*i]))
                 .filter_map(|i| Some((st.rows[i].data.clone()?, i)))
                 .collect()
         };
         for (d, i) in rows {
             d.set_index(engine, i as i32);
+        }
+    }
+
+    /// Whether `row`'s object takes its row from here: a view that
+    /// shares it and does not show it leaves that to the one that does.
+    fn keeps_in_step(&self, engine: &Engine, st: &State, row: &Row) -> bool {
+        match (&st.model, row.object) {
+            (Some(m), Some(o)) if row.data.is_some() => m.shows_delegate(engine, o, self.owner),
+            _ => true,
         }
     }
 
@@ -1073,6 +1166,7 @@ impl Shared {
             };
             let end = (first + count).min(st.rows.len());
             let rows = (first.min(end)..end)
+                .filter(|i| self.keeps_in_step(engine, &st, &st.rows[*i]))
                 .filter_map(|i| Some((i, st.rows[i].data.clone()?)))
                 .collect();
             (model, rows)
@@ -1230,6 +1324,13 @@ enum Given {
     Row(RowObject),
     /// Its required properties, written on the delegate `root` itself.
     Fed(ObjectId, Rc<RowPlan>),
+}
+
+/// What the view that made `object` gave it of its row, as `model`
+/// keeps it for the views that share it.
+fn shared_given(model: &Rc<dyn ItemModel>, object: ObjectId) -> Option<Given> {
+    let data = model.delegate_data(object)?.downcast::<Given>().ok()?;
+    Some((*data).clone())
 }
 
 impl Given {
@@ -1661,6 +1762,8 @@ struct Held {
     /// The row's own object, not something made for it: never destroyed
     /// and never shown for another row.
     own: bool,
+    /// Another view made it: never kept to show another row.
+    taken: bool,
 }
 
 #[derive(Default)]
@@ -1913,6 +2016,8 @@ impl ViewDelegates {
         // longer.
         let mut again = Again::default();
         match have {
+            // Another view shows it now (took it): not placed here.
+            Have::Object(o) if !model.shows_delegate(engine, o, s.owner) => return None,
             Have::Object(o) => return Some((o, Made::Existing)),
             Have::Failed => return None,
             Have::Again(id) => {
@@ -1988,6 +2093,7 @@ impl ViewDelegates {
                 again_due: false,
                 again,
                 own: false,
+                taken: false,
             });
             id
         };
@@ -2091,8 +2197,11 @@ impl ViewDelegates {
                 .component
                 .is_some_and(|c| crate::chooser::is_chooser(engine, c));
             let h = st.live.swap_remove(i);
-            let poolable =
-                reuse && !chooser && !h.own && h.data.as_ref().is_some_and(Given::poolable);
+            let poolable = reuse
+                && !chooser
+                && !h.own
+                && !h.taken
+                && h.data.as_ref().is_some_and(Given::poolable);
             (h, poolable)
         };
         let (mut held, poolable) = held;
@@ -2195,8 +2304,11 @@ impl ViewShared {
                 again_due: false,
                 again: Again::default(),
                 own: true,
+                taken: false,
             });
         }
+        // In one place at a time: a list takes it from where it was.
+        model.hold_delegate(engine, index, object, self.owner, true);
         self.host.allocated(engine, index, object);
         Some((object, Made::Created))
     }
@@ -2211,6 +2323,7 @@ impl ViewShared {
         index: usize,
     ) -> Option<(ObjectId, Made)> {
         let (object, _) = model.shared_delegate(engine, index)?;
+        let data = shared_given(model, object);
         {
             let mut st = self.state.borrow_mut();
             if st.live.iter().any(|h| h.object == Some(object)) {
@@ -2221,16 +2334,21 @@ impl ViewShared {
             st.live.push(Held {
                 id,
                 index: Some(index),
-                data: None,
+                data: data.clone(),
                 object: Some(object),
                 root: Some(object),
                 pending: None,
                 again_due: false,
                 again: Again::default(),
                 own: false,
+                taken: true,
             });
         }
         model.hold_delegate(engine, index, object, self.owner, true);
+        // This view keeps its row in step from now on.
+        if let Some(d) = data {
+            d.set_index(engine, index as i32);
+        }
         self.host.allocated(engine, index, object);
         Some((object, Made::Created))
     }
@@ -2238,7 +2356,7 @@ impl ViewShared {
     /// Lets go of what `held` holds of a model that shares its rows'
     /// objects among views.
     fn let_go(&self, engine: &Engine, held: &Held) -> LetGo {
-        let (Some(obj), false) = (held.object, held.own) else {
+        let Some(obj) = held.object else {
             return LetGo::Last;
         };
         let model = self.state.borrow().model.clone();
@@ -2264,8 +2382,15 @@ impl ViewShared {
                 }
                 return;
             }
-            // Another view shows it now.
-            (LetGo::Held, Some(_)) => return,
+            // Another view shows it now, or none does and a view that
+            // holds it may take it now.
+            (LetGo::Held, Some(obj)) => {
+                let model = self.state.borrow().model.clone();
+                if let Some(m) = model {
+                    m.pass_on_delegate(engine, obj);
+                }
+                return;
+            }
         }
         if held.own {
             if let Some(obj) = held.object {
@@ -2293,6 +2418,42 @@ impl ViewShared {
             }
             engine.destroy(obj);
         }
+    }
+
+    /// The row of the entry `id`.
+    fn held_index(&self, id: u64) -> Option<usize> {
+        let st = self.state.borrow();
+        st.live.iter().find(|h| h.id == id).and_then(|h| h.index)
+    }
+
+    /// Another view gave the row of the entry `id` its object while `obj`
+    /// was being made for it here: `obj` goes, and the entry takes that
+    /// one, as [`ViewShared::take`] would have.
+    fn made_twice(s: &Rc<ViewShared>, engine: &Engine, id: u64, obj: ObjectId) -> Option<ObjectId> {
+        let index = s.held_index(id)?;
+        let model = s.state.borrow().model.clone()?;
+        let (other, _) = model
+            .shared_delegate(engine, index)
+            .filter(|(o, _)| *o != obj)?;
+        let data = shared_given(&model, other);
+        {
+            let mut st = s.state.borrow_mut();
+            let h = st.live.iter_mut().find(|h| h.id == id)?;
+            h.pending = None;
+            h.object = Some(other);
+            h.root = Some(other);
+            h.data = data.clone();
+            h.taken = true;
+        }
+        s.discarded(engine, obj);
+        engine.tell_destruction(obj, false);
+        engine.destroy(obj);
+        model.hold_delegate(engine, index, other, s.owner, true);
+        if let Some(d) = data {
+            d.set_index(engine, index as i32);
+        }
+        s.host.allocated(engine, index, other);
+        Some(other)
     }
 
     /// The root that setup gave the entry `id`, made or half made.
@@ -2364,6 +2525,14 @@ impl ViewShared {
         made: Result<ObjectId, EngineError>,
         tell: bool,
     ) -> Option<ObjectId> {
+        if let Ok(obj) = made
+            && let Some(other) = ViewShared::made_twice(s, engine, id, obj)
+        {
+            if tell && let Some(index) = s.held_index(id) {
+                s.host.ready(engine, index, other);
+            }
+            return Some(other);
+        }
         let (index, model) = {
             let mut st = s.state.borrow_mut();
             let held = st.live.iter_mut().find(|h| h.id == id);
@@ -2385,6 +2554,20 @@ impl ViewShared {
             (Ok(obj), Some(index)) => {
                 if let (Some(index), Some(m)) = (index, &model) {
                     m.hold_delegate(engine, index, obj, s.owner, true);
+                    let data = m
+                        .keeps_delegate_data()
+                        .then(|| {
+                            s.state
+                                .borrow()
+                                .live
+                                .iter()
+                                .find(|h| h.id == id)
+                                .and_then(|h| h.data.clone())
+                        })
+                        .flatten();
+                    if let Some(d) = data {
+                        m.keep_delegate_data(obj, Rc::new(d));
+                    }
                     m.delegate_made(engine, index, obj);
                 }
                 if tell && let Some(index) = index {
@@ -2494,7 +2677,7 @@ impl ViewShared {
     }
 
     fn remap(&self, engine: &Engine, to: impl Fn(usize) -> usize) {
-        let writes: Vec<(Given, usize)> = {
+        let writes: Vec<(Given, usize, Option<ObjectId>)> = {
             let mut st = self.state.borrow_mut();
             let mut writes = Vec::new();
             for h in &mut st.live {
@@ -2507,11 +2690,19 @@ impl ViewShared {
                 }
                 h.index = Some(new);
                 if let Some(d) = &h.data {
-                    writes.push((d.clone(), new));
+                    writes.push((d.clone(), new, h.object));
                 }
             }
             writes
         };
+        let model = self.state.borrow().model.clone();
+        // A view that shares the object and does not show it leaves its
+        // row to the one that does.
+        let writes = writes.into_iter().filter(|(_, _, o)| match (&model, o) {
+            (Some(m), Some(o)) => m.shows_delegate(engine, *o, self.owner),
+            _ => true,
+        });
+        let writes: Vec<(Given, usize)> = writes.map(|(d, i, _)| (d, i)).collect();
         for (d, i) in writes {
             d.set_index(engine, i as i32);
         }
@@ -2632,6 +2823,10 @@ impl ViewShared {
                         let rows = st
                             .live
                             .iter()
+                            .filter(|h| {
+                                h.object
+                                    .is_none_or(|o| model.shows_delegate(engine, o, s.owner))
+                            })
                             .filter_map(|h| Some((h.index?, h.data.clone()?)))
                             .filter(|(i, _)| i >= first && *i < end)
                             .collect();
