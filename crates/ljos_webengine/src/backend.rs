@@ -7,7 +7,6 @@
 //! since the last, so a busy page costs one wake per frame and an idle
 //! one none.
 
-use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 
 use ljos_engine::{Engine, ObjectId};
@@ -106,8 +105,18 @@ pub enum Event {
 
 /// How many messages from a page wait for the Engine thread at most: a
 /// page posting in a loop faster than the view takes them loses the rest,
-/// and is told once, rather than growing the queue without end.
+/// and the log says so once, rather than the queue growing without end.
 pub const MESSAGES_WAITING: usize = 4096;
+
+/// How many bytes of JSON one message from a page may be: the page writes
+/// it, so a larger one is dropped where it arrives, as a message past
+/// [`MESSAGES_WAITING`] is, and the log says so.
+pub const MESSAGE_BYTES_MAX: usize = 16 << 20;
+
+/// How many bytes of JSON from a page wait for the Engine thread at most,
+/// so that [`MESSAGES_WAITING`] messages of up to [`MESSAGE_BYTES_MAX`]
+/// each do not add up to gigabytes.
+pub const MESSAGE_BYTES_WAITING: usize = 64 << 20;
 
 /// Where a page is about to go, as the view is asked about it.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -241,9 +250,19 @@ pub trait Browser {
 pub struct Sink {
     view: ObjectId,
     post: Post,
-    queue: Arc<Mutex<Vec<Event>>>,
-    /// The [`Event::Message`]s in `queue`, changed only under its lock.
-    messages: Arc<AtomicUsize>,
+    queue: Arc<Mutex<Queue>>,
+}
+
+/// The events not handed over yet, and what of them a page posted.
+#[derive(Default)]
+struct Queue {
+    events: Vec<Event>,
+    /// The [`Event::Message`]s in `events`, and their bytes of JSON.
+    messages: usize,
+    bytes: usize,
+    /// A message was dropped since the view last took the queue: the log
+    /// has said so, and is not to say it again for every one.
+    dropping: bool,
 }
 
 impl std::fmt::Debug for Sink {
@@ -263,15 +282,15 @@ impl Sink {
             view,
             post: Platform::of(engine).poster(),
             queue: Arc::default(),
-            messages: Arc::default(),
         }
     }
 
     /// What the log is to say of the events not handed over yet.
-    #[cfg(all(test, feature = "cef"))]
+    #[cfg(test)]
     pub(crate) fn notes(&self) -> Vec<String> {
         let queue = self.queue.lock().unwrap_or_else(PoisonError::into_inner);
         queue
+            .events
             .iter()
             .filter_map(|e| match e {
                 Event::Note(note) => Some(note.clone()),
@@ -280,47 +299,73 @@ impl Sink {
             .collect()
     }
 
+    /// The messages from the page not handed over yet.
+    #[cfg(test)]
+    fn messages(&self) -> usize {
+        let queue = self.queue.lock().unwrap_or_else(PoisonError::into_inner);
+        queue
+            .events
+            .iter()
+            .filter(|e| matches!(e, Event::Message(_)))
+            .count()
+    }
+
     /// Hands `event` to the view; the first of a batch wakes the Engine
     /// thread, the rest wait with it.
     pub fn send(&self, event: Event) {
         let mut queue = self.queue.lock().unwrap_or_else(PoisonError::into_inner);
-        let first = queue.is_empty();
+        let first = queue.events.is_empty();
         // A newer picture of the page makes an older one not shown yet
         // worth nothing.
         if let Event::Frame(_) = event {
-            queue.retain(|e| !matches!(e, Event::Frame(_)));
+            queue.events.retain(|e| !matches!(e, Event::Frame(_)));
         }
-        if let Event::Message(_) = event {
-            let waiting = self.messages.load(Ordering::Relaxed);
-            if waiting >= MESSAGES_WAITING {
+        if let Event::Message(json) = &event {
+            let bytes = queue.bytes.saturating_add(json.len());
+            if json.len() > MESSAGE_BYTES_MAX
+                || queue.messages >= MESSAGES_WAITING
+                || bytes > MESSAGE_BYTES_WAITING
+            {
+                if !queue.dropping {
+                    queue.dropping = true;
+                    queue.events.push(Event::Note(format!(
+                        "a page posted a message larger than {MESSAGE_BYTES_MAX} bytes, or more \
+                         than its view took in time ({MESSAGES_WAITING} messages or \
+                         {MESSAGE_BYTES_WAITING} bytes wait at most): such messages are dropped \
+                         until the view takes the queue"
+                    )));
+                }
+                // A note pushed into an empty queue still has to wake the
+                // view.
+                drop(queue);
+                if first {
+                    self.wake();
+                }
                 return;
             }
-            self.messages.store(waiting + 1, Ordering::Relaxed);
-            if waiting + 1 == MESSAGES_WAITING {
-                queue.push(Event::Note(format!(
-                    "a page posted more than {MESSAGES_WAITING} messages before its view took \
-                     them: the rest of them are dropped"
-                )));
-            }
+            queue.messages += 1;
+            queue.bytes = bytes;
         }
-        queue.push(event);
+        queue.events.push(event);
         drop(queue);
         if first {
-            let queue = self.queue.clone();
-            let messages = self.messages.clone();
-            let view = self.view;
-            self.post.send(move |e| {
-                let events = {
-                    let mut queue = queue.lock().unwrap_or_else(PoisonError::into_inner);
-                    // Counted and taken under the one lock.
-                    messages.store(0, Ordering::Relaxed);
-                    std::mem::take(&mut *queue)
-                };
-                for event in events {
-                    crate::view::apply(e, view, event);
-                }
-            });
+            self.wake();
         }
+    }
+
+    /// Asks the Engine thread to take the queue, once for a batch.
+    fn wake(&self) {
+        let queue = self.queue.clone();
+        let view = self.view;
+        self.post.send(move |e| {
+            let events = {
+                let mut queue = queue.lock().unwrap_or_else(PoisonError::into_inner);
+                std::mem::take(&mut *queue).events
+            };
+            for event in events {
+                crate::view::apply(e, view, event);
+            }
+        });
     }
 }
 
@@ -457,4 +502,65 @@ pub(crate) fn clear_http_cache(engine: &Engine, spec: ProfileSpec) {
     crate::cef::clear_http_cache(engine, &spec);
     #[cfg(not(feature = "cef"))]
     let _ = (engine, spec);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn sink(engine: &Engine) -> Sink {
+        Sink::new(engine, ObjectId::default())
+    }
+
+    #[test]
+    fn a_page_s_messages_up_to_the_bound_all_wait_and_nothing_is_said() {
+        let engine = Engine::new();
+        let sink = sink(&engine);
+        for i in 0..MESSAGES_WAITING {
+            sink.send(Event::Message(i.to_string()));
+        }
+        assert_eq!(sink.messages(), MESSAGES_WAITING);
+        assert_eq!(sink.notes(), Vec::<String>::new());
+    }
+
+    #[test]
+    fn a_message_past_the_bound_is_dropped_and_said_once() {
+        let engine = Engine::new();
+        let sink = sink(&engine);
+        for i in 0..MESSAGES_WAITING + 3 {
+            sink.send(Event::Message(i.to_string()));
+        }
+        assert_eq!(sink.messages(), MESSAGES_WAITING);
+        let notes = sink.notes();
+        assert_eq!(notes.len(), 1, "{notes:?}");
+        assert!(notes[0].contains("dropped"), "{notes:?}");
+    }
+
+    #[test]
+    fn a_message_larger_than_the_cap_is_dropped_and_said_once() {
+        let engine = Engine::new();
+        let sink = sink(&engine);
+        let big = "x".repeat(MESSAGE_BYTES_MAX + 1);
+        sink.send(Event::Message(big.clone()));
+        sink.send(Event::Message(big));
+        sink.send(Event::Message("x".repeat(MESSAGE_BYTES_MAX)));
+        assert_eq!(sink.messages(), 1, "one at the cap is taken");
+        let notes = sink.notes();
+        assert_eq!(notes.len(), 1, "{notes:?}");
+        assert!(notes[0].contains("larger than"), "{notes:?}");
+    }
+
+    #[test]
+    fn messages_are_bounded_by_the_bytes_waiting_too() {
+        let engine = Engine::new();
+        let sink = sink(&engine);
+        let quarter = "x".repeat(MESSAGE_BYTES_WAITING / 4);
+        for _ in 0..4 {
+            sink.send(Event::Message(quarter.clone()));
+        }
+        assert_eq!(sink.notes(), Vec::<String>::new());
+        sink.send(Event::Message("1".to_owned()));
+        assert_eq!(sink.messages(), 4);
+        assert_eq!(sink.notes().len(), 1);
+    }
 }
