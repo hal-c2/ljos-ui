@@ -478,6 +478,14 @@ pub(crate) const TEXTURE: Request = Request {
     limit: 0,
     page: 0,
     texture: true,
+    cube: false,
+};
+
+/// What a cube map asks for: a texture whose KTX file is read as its six
+/// faces.
+pub(crate) const CUBE: Request = Request {
+    cube: true,
+    ..TEXTURE
 };
 
 impl ImageStore {
@@ -1369,14 +1377,35 @@ impl ImageStore {
         self.load_as(engine, url, TEXTURE, true, reply);
     }
 
+    /// As [`ImageStore::load_texture`], for a face of a cube map, or a KTX
+    /// file of all six: one decodes to its faces one under another.
+    pub fn load_cube(
+        &self,
+        engine: &Engine,
+        url: &str,
+        reply: impl FnOnce(&Engine, Result<ImageHandle, LoadError>) + 'static,
+    ) {
+        self.load_as(engine, url, CUBE, true, reply);
+    }
+
     /// The texture at `url` ([`ImageStore::load_texture`]) at once, as
     /// `Image` has a picture at once: when it is cached, or a local file
     /// or registered picture small enough to decode in less than a frame.
     /// None for one to be loaded in the background.
     pub fn texture_now(&self, url: &str) -> Option<Result<ImageHandle, LoadError>> {
+        self.now_as(url, TEXTURE)
+    }
+
+    /// A cube map's face, or KTX file of all six ([`ImageStore::load_cube`]),
+    /// at once, as [`ImageStore::texture_now`] has a texture.
+    pub fn cube_now(&self, url: &str) -> Option<Result<ImageHandle, LoadError>> {
+        self.now_as(url, CUBE)
+    }
+
+    fn now_as(&self, url: &str, request: Request) -> Option<Result<ImageHandle, LoadError>> {
         let key = ImageKey {
             url: url.to_owned(),
-            request: TEXTURE,
+            request,
         };
         if let Some(image) = self.cached(&key) {
             return Some(Ok(image));

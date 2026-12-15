@@ -559,6 +559,7 @@ fn request_of(e: &Engine, me: ObjectId) -> Request {
                 if frame > 0.0 { frame as u32 } else { 0 }
             },
             texture: false,
+            cube: false,
         }
     })
 }

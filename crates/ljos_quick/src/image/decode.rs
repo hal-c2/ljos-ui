@@ -47,6 +47,10 @@ pub struct Request {
     /// file says even where the picture is clear. An item, which shows
     /// premultiplied sRGB, asks for neither.
     pub texture: bool,
+    /// For a texture, the faces of a cube map (`CubeMapTexture`): a KTX
+    /// cube decodes to its six faces one under another, not laid out as a
+    /// light probe's picture of all round.
+    pub cube: bool,
 }
 
 impl Request {
@@ -526,7 +530,9 @@ pub(crate) fn load_bytes(url: &str, bytes: &[u8], request: Request) -> Result<Lo
     }
     within_budget(url, bytes, request)?;
     if request.texture && (super::radiance::is_radiance(bytes) || super::ktx::is_ktx(bytes)) {
-        let p = if super::ktx::is_ktx(bytes) {
+        let p = if super::ktx::is_ktx(bytes) && request.cube {
+            super::ktx::decode_cube(bytes, MOST_PIXEL_BYTES)
+        } else if super::ktx::is_ktx(bytes) {
             super::ktx::decode(bytes, MOST_PIXEL_BYTES)
         } else {
             super::radiance::decode(bytes, MOST_PIXEL_BYTES)
@@ -2058,6 +2064,7 @@ mod tests {
             limit: 0,
             page: 0,
             texture: false,
+            cube: false,
         }
     }
 
