@@ -129,6 +129,15 @@ fn property_becomes(
             }
         })
     })
+    // A value that never came is as often the end of something the scene
+    // logged as one read at once: the last look carries the log's tail,
+    // as `property_is` does (#1415).
+    .map_err(
+        |why| match w.each(|b| property_holds(b, &object, &property, &expected)) {
+            Err(last) => format!("still, after {ms} ms: {last}"),
+            Ok(()) => why,
+        },
+    )
 }
 
 // The value must look like JSON so that `is not …`, `is at least …` stay unambiguous.
@@ -422,9 +431,10 @@ fn method_called_often(
 
 #[cfg(test)]
 mod tests {
-    use super::{LOG_TAIL, LogEntry, LogLevel, log_tail, property_holds};
+    use super::{LOG_TAIL, LogEntry, LogLevel, log_tail, property_becomes, property_holds};
     use crate::backend::ljos::LjosBackend;
     use crate::backend::{Backend, QmlFile};
+    use crate::world::LjosWorld;
 
     fn entry(n: usize) -> LogEntry {
         LogEntry {
@@ -454,6 +464,28 @@ mod tests {
         assert!(failed.contains("expected 2, found 1"), "{failed}");
         assert!(failed.contains("seeded before the check"), "{failed}");
         property_holds(&mut b, "o", "p", &serde_json::json!(1)).expect("p is 1");
+    }
+
+    #[test]
+    fn a_property_that_never_becomes_what_was_waited_for_fails_with_the_scene_s_log() {
+        let mut b = LjosBackend::new();
+        b.load(
+            &[QmlFile {
+                name: "Main.qml".into(),
+                source: "import QtQuick\nItem { objectName: \"o\"; property int p: 1; \
+                         Component.onCompleted: console.log(\"seeded before the wait\") }\n"
+                    .into(),
+            }],
+            "Main.qml",
+        )
+        .expect("Main.qml loads");
+        let mut w = LjosWorld::with_backend(Box::new(b));
+        let failed = property_becomes(&mut w, "p".into(), "o".into(), "2".into(), 40)
+            .expect_err("p stays 1");
+        assert!(failed.starts_with("still, after 40 ms: "), "{failed}");
+        assert!(failed.contains("expected 2, found 1"), "{failed}");
+        assert!(failed.contains("seeded before the wait"), "{failed}");
+        property_becomes(&mut w, "p".into(), "o".into(), "1".into(), 40).expect("p is 1");
     }
 
     #[test]

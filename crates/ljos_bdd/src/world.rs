@@ -63,6 +63,14 @@ impl LjosWorld {
         }
     }
 
+    /// A world with `backend` already picked, for the steps' own tests.
+    #[cfg(test)]
+    pub(crate) fn with_backend(backend: Box<dyn Backend>) -> Self {
+        let mut world = Self::new();
+        world.backends = vec![backend];
+        world
+    }
+
     /// An assistive technology listens from here on: the tree is read
     /// now, or, with nothing loaded yet, once something is.
     ///
