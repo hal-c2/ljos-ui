@@ -70,6 +70,32 @@ Feature: An environment's debug settings
       Then the property "shown" of "root" is 9
       And the property "wire" of "root" is true
 
+    # Kept and read back; Ljós draws none of them yet (docs/quick3d.md).
+    Scenario Outline: The shadow switch <member> starts off and is kept
+      Given the QML:
+        """qml
+        import QtQuick
+        import QtQuick3D
+        View3D {
+          width: 100; height: 100
+          environment: SceneEnvironment {
+            debugSettings: DebugSettings { objectName: "settings" }
+          }
+        }
+        """
+      Then the property "<member>" of "settings" is false
+      When the property "<member>" of "settings" is set to true
+      Then the property "<member>" of "settings" is true
+
+      Examples:
+        | member                           |
+        | disableShadowCameraUpdate        |
+        | drawDirectionalLightShadowBoxes  |
+        | drawPointLightShadowBoxes        |
+        | drawSceneCascadeIntersection     |
+        | drawShadowCastingBounds          |
+        | drawShadowReceivingBounds        |
+
   Rule: A wireframe draws the triangles' edges and nothing between them
 
     # The square's sides fall on columns 6 and 93, and lines drawn as
@@ -138,13 +164,16 @@ Feature: An environment's debug settings
       Then the pixel at 30, 30 of the window is within 2 of "<colour>"
 
       Examples:
-        | name      | term | colour  |
-        | BaseColor | 1    | #4080c0 |
-        | Roughness | 2    | #000000 |
-        | Metalness | 3    | #000000 |
-        | Specular  | 5    | #000000 |
-        | Emission  | 7    | #000000 |
-        | Normals   | 9    | #8080ff |
+        | name             | term | colour  |
+        | BaseColor        | 1    | #4080c0 |
+        | Roughness        | 2    | #000000 |
+        | Metalness        | 3    | #000000 |
+        | Diffuse          | 4    | #000000 |
+        | Specular         | 5    | #000000 |
+        | ShadowOcclusion  | 6    | #ffffff |
+        | Emission         | 7    | #000000 |
+        | AmbientOcclusion | 8    | #ffffff |
+        | Normals          | 9    | #8080ff |
 
   Rule: Colours are tone mapped as the picture is, and the rest only by an effect
 
@@ -212,6 +241,45 @@ Feature: An environment's debug settings
         | BaseColor | 1    | #4080c0 |
         | Roughness | 2    | #cbcbcb |
         | Normals   | 9    | #bbbbff |
+
+    # Measured on qml6 6.12.1: through an effect an ACES environment shows
+    # an emission of 1 as #e7e7e7 and one of 4 as #fcfcfc, so the term is
+    # not clipped at 1 before the last pass tone maps it.
+    Scenario Outline: An emission of <factor> through an effect under ACES
+      Given the text file "copy.frag":
+        """
+        void MAIN()
+        {
+            FRAGCOLOR = texture(INPUT, INPUT_UV);
+        }
+        """
+      And the QML:
+        """qml
+        import QtQuick
+        import QtQuick3D
+        View3D {
+          width: 100; height: 100
+          environment: SceneEnvironment {
+            clearColor: "#000000"; backgroundMode: SceneEnvironment.Color
+            tonemapMode: SceneEnvironment.TonemapModeAces
+            debugSettings.materialOverride: DebugSettings.Emission
+            effects: Effect { passes: Pass { shaders: Shader { shader: "copy.frag" } } }
+          }
+          PerspectiveCamera { z: 300 }
+          Model {
+            source: "#Rectangle"; scale: Qt.vector3d(3, 3, 1)
+            materials: PrincipledMaterial {
+              emissiveFactor: Qt.vector3d(<factor>, <factor>, <factor>)
+            }
+          }
+        }
+        """
+      Then the pixel at 30, 30 of the window is within 4 of "<colour>"
+
+      Examples:
+        | factor | colour  |
+        | 1      | #e7e7e7 |
+        | 4      | #fcfcfc |
 
   Rule: An environment can be given DebugSettings of its own
 
