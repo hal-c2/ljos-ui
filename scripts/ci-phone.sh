@@ -11,8 +11,10 @@ mkdir -p "$out"
 app=dev.ljos.ljos_example_android_scenarios
 adb logcat -c
 status=0
-# Every phone feature: a new one runs from the start.
-mise run features:android features/mobile/*.feature -t @android || status=$?
+# Every feature file with an @android scenario, wherever its area keeps it: a new one runs from
+# the start, without a directory list here to keep up.
+mapfile -t phone < <(grep -rlE --include='*.feature' '@android([[:space:]]|$)' features | sort)
+mise run features:android "${phone[@]}" -t @android || status=$?
 if [ "$status" -ne 0 ]; then
   adb logcat -d > "$out/logcat.txt" || true
   adb exec-out screencap -p > "$out/screen.png" || true
