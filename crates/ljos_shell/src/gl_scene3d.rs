@@ -166,6 +166,15 @@ impl Device3d {
             gl.color_mask(true, true, true, true);
             gl.depth_mask(true);
             gl.viewport(0, 0, w as i32, h as i32);
+            // A wireframe leaves GL drawing lines; only desktop GL can,
+            // and has the call.
+            if self
+                .device
+                .features()
+                .contains(wgpu::Features::POLYGON_MODE_LINE)
+            {
+                gl.polygon_mode(glow::FRONT_AND_BACK, glow::FILL);
+            }
         }
     }
 }
@@ -575,6 +584,7 @@ mod tests {
                 }
             };
             submissions_are_done_when_made(&h, &device);
+            a_wireframe_leaves_gl_filling(&h, &mut device);
             run_rounds(&h, &mut device);
             time_a_view(&h, &mut device);
             drop(device);
@@ -623,6 +633,35 @@ mod tests {
         device.queue.submit([encoder.finish()]);
         let status = device.device.poll(wgpu::PollType::Poll).unwrap();
         assert!(status.is_queue_empty(), "on {}: {status:?}", h.name);
+    }
+
+    /// A wireframe drawn as GL's lines leaves GL filling triangles again,
+    /// or the painter's 2D frame after it is drawn as outlines.
+    fn a_wireframe_leaves_gl_filling(h: &Headless, device: &mut Device3d) {
+        let mut scene = (*cube()).clone();
+        let mut environment = scene.environment().clone();
+        environment.debug.wireframe = true;
+        scene.set_environment(environment);
+        let scene = Arc::new(scene);
+        let mut views = Views::default();
+        frame(h, device, &mut views, &scene, &[(9, [64, 64])]);
+        if device
+            .device
+            .features()
+            .contains(wgpu::Features::POLYGON_MODE_LINE)
+        {
+            let mut mode = [0; 2];
+            // SAFETY: the context is current; desktop GL has the query.
+            unsafe {
+                h.glow
+                    .get_parameter_i32_slice(glow::POLYGON_MODE, &mut mode);
+            }
+            assert_eq!(mode[0], glow::FILL as i32, "on {}", h.name);
+        } else {
+            eprintln!("SKIPPED: {} draws no lines as triangles", h.name);
+        }
+        assert!(frame(h, device, &mut views, &scene, &[]).is_empty());
+        let _ = views.clear();
     }
 
     /// A view drawn frame after frame has a timed drawing's GPU time read
