@@ -235,3 +235,88 @@ fn a_worker_stopped_then_given_a_new_module_answers_with_it() {
         "the new module is ready"
     );
 }
+
+/// A typed module that answers with its own name, and never returns from
+/// `spin`: retired, it holds back what the next module says until its
+/// grace cuts it off.
+fn spins_as(name: &str) -> String {
+    format!(
+        "export function onMessage(message: string): string {{\n\
+         \x20   if (message === \"spin\") {{ while (true) {{}} }}\n\
+         \x20   return \"{name} \" + message\n\
+         }}\n"
+    )
+}
+
+/// A `Worker` whose module is switched while the old one still works, so
+/// that what the new one says is held for the old one's last word.
+const HELD: &str = r#"
+import Ljos.Core
+import Ljos.Ui
+Item {
+    id: root
+    property string replies: ""
+    Worker {
+        id: worker
+        module: "./old.lts"
+        onMessage: (answer) => root.replies += answer + " "
+    }
+    Worker { module: "./new.lts" }
+    function send(text: string) { worker.postMessage(text) }
+    function switchTo() { worker.module = "./new.lts" }
+    function stop() { worker.terminate() }
+}
+"#;
+
+/// Terminating drops what a new module said while the old one, which it
+/// waited for, was still ending: nothing of it is delivered, no worker
+/// runs on, and the Worker comes to rest. Kept, it would wait for a last
+/// word that never comes, and the Worker would never rest.
+#[test]
+fn a_worker_terminated_while_its_new_module_waits_on_the_old_one_comes_to_rest() {
+    use ljos_compiler::Project;
+    let e = Engine::new();
+    ljos_quick::register(&e);
+    let mut project = Project::new(ljos_front::QtTypeOracle);
+    project.add_ljos("Main", HELD);
+    project.add_script("old.lts", spins_as("old"));
+    project.add_script("new.lts", spins_as("new"));
+    let root = create(&e, &project);
+    settle(&e);
+    call(&e, root, "send", &["a"]);
+    settle(&e);
+    call(&e, root, "send", &["spin"]);
+    call(&e, root, "switchTo", &[]);
+    call(&e, root, "send", &["b"]);
+    // Until the new module has answered `b`: its answer is in the inbox
+    // before it rests, and is delivered, to be held, by the pass after.
+    let platform = Platform::of(&e);
+    let answered = |e: &Engine| {
+        ljos_platform::workers(e).iter().any(|w| {
+            w.current && w.generation == 2 && w.probe.stats().drained >= 1 && w.probe.at_rest()
+        })
+    };
+    let deadline = std::time::Instant::now() + Duration::from_secs(10);
+    assert!(
+        platform.deliver_until(&e, deadline, &mut |e| answered(e)),
+        "the new module answers b"
+    );
+    platform.deliver(&e);
+    assert_eq!(
+        replies(&e, root),
+        "old a ",
+        "the new module's answer waits for the old one's last word; \
+         had the old one's grace run out first, it would not"
+    );
+    assert_eq!(ljos_platform::running_workers(&e), 3, "old, new and spare");
+    call(&e, root, "stop", &[]);
+    assert_eq!(
+        ljos_platform::running_workers(&e),
+        1,
+        "the spinning old module is cut off with the new one; the spare runs on"
+    );
+    // `settle` asserts every Worker comes to rest: what was held is gone
+    // with the workers that were waited for.
+    settle(&e);
+    assert_eq!(replies(&e, root), "old a ", "nothing held is delivered");
+}
