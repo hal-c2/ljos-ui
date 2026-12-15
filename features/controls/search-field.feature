@@ -188,3 +188,40 @@ Feature: SearchField
       And the user presses "Return"
       Then the property "text" of "s" is "Reykjavík"
       And the property "log" of "root" is "act1;"
+
+  Rule: Tab and Shift+Tab pass through the field
+
+    Background:
+      Given the QML:
+        """qml
+        import QtQuick
+        import QtQuick.Controls.Basic
+        Item {
+          id: root; objectName: "root"
+          width: 400; height: 400
+          property string active:
+            Window.activeFocusItem ? Window.activeFocusItem.objectName : ""
+          Column {
+            TextField { objectName: "before"; width: 200 }
+            SearchField {
+              id: s; objectName: "s"; width: 200
+              Component.onCompleted: contentItem.objectName = "editor"
+            }
+            TextField { objectName: "after"; width: 200 }
+          }
+        }
+        """
+
+    Scenario: Tab goes into the field and out of it
+      When the method "forceActiveFocus" of "before" is called
+      And the user presses "Tab"
+      Then the property "active" of "root" is "editor"
+      When the user presses "Tab"
+      Then the property "active" of "root" is "after"
+
+    Scenario: Shift+Tab from the field goes to the control before it
+      When the method "forceActiveFocus" of "after" is called
+      And the user presses "Shift+Tab"
+      Then the property "active" of "root" is "editor"
+      When the user presses "Shift+Tab"
+      Then the property "active" of "root" is "before"

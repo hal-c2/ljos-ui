@@ -123,13 +123,33 @@ pub fn tab_order_builds(engine: &Engine, root: ObjectId) -> u64 {
     by_root.get(&root).map_or(0, |c| c.builds.get())
 }
 
-fn step(order: &[ObjectId], at: usize, forward: bool) -> ObjectId {
+/// The stop after (or before) `order[at]`, the one Tab leaves `from` for.
+///
+/// Shift+Tab passes over a focus scope `from` is in: focusing the scope
+/// gives the focus back to its focused item, `from` or one beside it, so
+/// stopping there would keep Shift+Tab in the scope for good. Tab
+/// forward never meets one, a parent coming before its children.
+fn step(engine: &Engine, order: &[ObjectId], at: usize, from: ObjectId, forward: bool) -> ObjectId {
     let n = order.len();
-    order[if forward {
-        (at + 1) % n
-    } else {
-        (at + n - 1) % n
-    }]
+    let nth = |k: usize| {
+        order[if forward {
+            (at + k) % n
+        } else {
+            (at + n - k) % n
+        }]
+    };
+    let first = nth(1);
+    if forward {
+        return first;
+    }
+    engine.untrack(|| {
+        (1..n)
+            .map(nth)
+            .find(|o| {
+                !(super::scope::is_focus_scope(engine, *o) && tree::is_under(engine, from, *o))
+            })
+            .unwrap_or(first)
+    })
 }
 
 /// Whether Tab stops at `item` in the tree under `root`.
@@ -162,7 +182,7 @@ pub(crate) fn target(
         return ends(&order);
     };
     if let Some(at) = order.iter().position(|o| *o == from) {
-        return Some(step(&order, at, forward));
+        return Some(step(engine, &order, at, from, forward));
     }
     if order.is_empty() {
         return None;
@@ -171,7 +191,7 @@ pub(crate) fn target(
     let mut with = Vec::new();
     engine.untrack(|| collect(engine, root, Some(from), 0, &mut with));
     match with.iter().position(|o| *o == from) {
-        Some(at) => Some(step(&with, at, forward)),
+        Some(at) => Some(step(engine, &with, at, from, forward)),
         // It is inside something hidden or disabled.
         None => ends(&order),
     }
