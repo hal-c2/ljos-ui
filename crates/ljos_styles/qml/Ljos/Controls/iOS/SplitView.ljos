@@ -8,6 +8,7 @@ import Ljos.Ui
 import Ljos.Core
 import QtQuick.Templates as T
 import QtQuick.Controls.iOS.impl
+import Ljos.Controls.iOS.impl
 
 T.SplitView {
     id: control
@@ -18,7 +19,7 @@ T.SplitView {
                              implicitContentHeight + topPadding + bottomPadding)
 
     windowSplitter: true
-    collapseDuration: IOSTheme.reducedMotion ? 0 : IOSTheme.settle
+    collapseDuration: control.IOSLook.scheme.reducedMotion ? 0 : control.IOSLook.scheme.settle
     hoverEnabled: true
 
     handle: Component {
@@ -45,23 +46,23 @@ T.SplitView {
             Rectangle {
                 objectName: "line"
                 anchors.fill: parent
-                fill: handle.lit ? IOSTheme.tint : IOSTheme.opaqueSeparator
+                fill: handle.lit ? control.IOSLook.scheme.tint : control.IOSLook.scheme.opaqueSeparator
                 Behavior on fill {
-                    ColorAnimation { duration: IOSTheme.quick; easing.type: Easing.OutCubic }
+                    ColorAnimation { duration: control.IOSLook.scheme.quick; easing.type: Easing.OutCubic }
                 }
             }
             Item {
                 objectName: "target"
                 anchors.centerIn: parent
-                width: control.orientation === Orientation.Horizontal ? IOSTheme.minimumTarget : parent.width
-                height: control.orientation === Orientation.Horizontal ? parent.height : IOSTheme.minimumTarget
+                width: control.orientation === Orientation.Horizontal ? control.IOSLook.scheme.minimumTarget : parent.width
+                height: control.orientation === Orientation.Horizontal ? parent.height : control.IOSLook.scheme.minimumTarget
             }
             FocusRing {
                 objectName: "focusRing"
                 gap: 2
                 cornerRadius: 0
                 shown: handle.activeFocus
-                tint: IOSTheme.tint
+                tint: control.IOSLook.scheme.tint
             }
         }
     }

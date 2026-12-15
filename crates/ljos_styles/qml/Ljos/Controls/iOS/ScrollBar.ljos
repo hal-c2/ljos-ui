@@ -10,6 +10,7 @@ pragma Scripts: JavaScript
 import Ljos.Ui
 import Ljos.Core
 import QtQuick.Templates as T
+import Ljos.Controls.iOS.impl
 
 T.ScrollBar {
     id: control
@@ -37,19 +38,19 @@ T.ScrollBar {
             implicitWidth: control.horizontal ? 0 : thick
             implicitHeight: control.horizontal ? thick : 0
             radius: Math.min(width, height) / 2
-            fill: IOSTheme.alpha(IOSTheme.label, 0.35)
+            fill: control.IOSLook.scheme.alpha(control.IOSLook.scheme.label, 0.35)
             opacity: shown ? 1 : 0
 
             Behavior on opacity {
-                NumberAnimation { duration: IOSTheme.settle; easing.type: Easing.OutCubic }
+                NumberAnimation { duration: control.IOSLook.scheme.settle; easing.type: Easing.OutCubic }
             }
             Behavior on implicitWidth {
                 enabled: !control.horizontal
-                NumberAnimation { duration: IOSTheme.quick; easing.type: Easing.OutCubic }
+                NumberAnimation { duration: control.IOSLook.scheme.quick; easing.type: Easing.OutCubic }
             }
             Behavior on implicitHeight {
                 enabled: control.horizontal
-                NumberAnimation { duration: IOSTheme.quick; easing.type: Easing.OutCubic }
+                NumberAnimation { duration: control.IOSLook.scheme.quick; easing.type: Easing.OutCubic }
             }
         }
     }

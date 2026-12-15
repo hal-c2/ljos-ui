@@ -6,10 +6,11 @@
 import QtQuick
 import QtQuick.Templates as T
 import Ljos.Controls.Fluent
+import Ljos.Controls.Fluent.impl
 
 T.ApplicationWindow {
     id: window
 
-    color: FluentTheme.solidBase
-    font: FluentTheme.bodyFont
+    color: window.FluentLook.scheme.solidBase
+    font: window.FluentLook.scheme.bodyFont
 }

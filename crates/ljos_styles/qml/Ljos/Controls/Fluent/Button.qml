@@ -17,6 +17,7 @@ import QtQuick.Controls.impl
 import QtQuick.Controls.FluentWinUI3.impl
 import QtQuick.Templates as T
 import Ljos.Controls.Fluent
+import Ljos.Controls.Fluent.impl
 
 T.Button {
     id: host
@@ -30,18 +31,18 @@ T.Button {
     property bool subtle: false
     property bool chevron: false
     property string iconName: ""
-    property real iconSize: FluentTheme.iconSize
+    property real iconSize: host.FluentLook.scheme.iconSize
     readonly property bool filled: primary || destructive
     // Rest, hover and press are the fill at full, 90 % and 80 % strength
     // (AccentFillColorDefault, Secondary, Tertiary).
     readonly property color fill: destructive
-                                  ? Qt.alpha(FluentTheme.danger, down ? 0.8 : hovered ? 0.9 : 1)
-                                  : down ? FluentTheme.accentTertiary
-                                  : hovered ? FluentTheme.accentSecondary : FluentTheme.accentDefault
-    readonly property color ink: !enabled ? (filled || checked ? FluentTheme.textOnAccentDisabled : FluentTheme.textDisabled)
-                                 : destructive ? FluentTheme.dangerForeground
-                                 : filled || checked ? FluentTheme.textOnAccentPrimary
-                                 : down ? FluentTheme.textSecondary : FluentTheme.textPrimary
+                                  ? Qt.alpha(host.FluentLook.scheme.danger, down ? 0.8 : hovered ? 0.9 : 1)
+                                  : down ? host.FluentLook.scheme.accentTertiary
+                                  : hovered ? host.FluentLook.scheme.accentSecondary : host.FluentLook.scheme.accentDefault
+    readonly property color ink: !enabled ? (filled || checked ? host.FluentLook.scheme.textOnAccentDisabled : host.FluentLook.scheme.textDisabled)
+                                 : destructive ? host.FluentLook.scheme.dangerForeground
+                                 : filled || checked ? host.FluentLook.scheme.textOnAccentPrimary
+                                 : down ? host.FluentLook.scheme.textSecondary : host.FluentLook.scheme.textPrimary
 
     icon.width: iconSize
     icon.height: iconSize
@@ -57,13 +58,13 @@ T.Button {
     // and below it, as Ljos.Controls' button keeps.
     topPadding: (contentItem && contentItem.iconOverText !== undefined
                  ? contentItem.iconOverText === true
-                 : display === T.AbstractButton.TextUnderIcon) ? FluentTheme.spacingSmall : 5
+                 : display === T.AbstractButton.TextUnderIcon) ? host.FluentLook.scheme.spacingSmall : 5
     bottomPadding: (contentItem && contentItem.iconOverText !== undefined
                     ? contentItem.iconOverText === true
-                    : display === T.AbstractButton.TextUnderIcon) ? FluentTheme.spacingSmall : 6
-    spacing: FluentTheme.spacing
+                    : display === T.AbstractButton.TextUnderIcon) ? host.FluentLook.scheme.spacingSmall : 6
+    spacing: host.FluentLook.scheme.spacing
     hoverEnabled: true
-    font: FluentTheme.bodyFont
+    font: host.FluentLook.scheme.bodyFont
 
     contentItem: Component {
         Item {
@@ -177,26 +178,26 @@ T.Button {
                 y: (parent.height - height) / 2
                 name: "chevron-down"
                 size: 12
-                color: host.filled ? host.ink : FluentTheme.textSecondary
+                color: host.filled ? host.ink : host.FluentLook.scheme.textSecondary
             }
         }
     }
 
     background: Component {
         ControlBackground {
-            implicitWidth: FluentTheme.controlHeight
-            implicitHeight: FluentTheme.controlHeight
+            implicitWidth: host.FluentLook.scheme.controlHeight
+            implicitHeight: host.FluentLook.scheme.controlHeight
             control: host
-            theme: FluentTheme.tokens
+            theme: host.FluentLook.scheme.tokens
             accent: host.filled || host.checked
             subtle: host.subtle && !host.filled && !host.checked
             // Destructive: the accent plate in the critical colour.
-            tint: host.destructive ? FluentTheme.danger : "transparent"
+            tint: host.destructive ? host.FluentLook.scheme.danger : "transparent"
 
             FocusFrame {
                 objectName: "focusRing"
                 control: host
-                theme: FluentTheme.tokens
+                theme: host.FluentLook.scheme.tokens
             }
         }
     }

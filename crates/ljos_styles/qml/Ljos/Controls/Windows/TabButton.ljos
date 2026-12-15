@@ -15,7 +15,7 @@ T.TabButton {
     property string iconName: ""
     // The current tab is told by its raised shape and its weight, not by
     // dimming the others, so every tab's text is the text colour.
-    readonly property color ink: enabled ? WindowsTheme.buttonText : WindowsTheme.grayText
+    readonly property color ink: enabled ? control.WindowsLook.scheme.buttonText : control.WindowsLook.scheme.grayText
 
     // Its own width, so the bar does not share its width out among the
     // tabs: a tab is as wide as what it says.
@@ -25,7 +25,7 @@ T.TabButton {
     implicitHeight: Math.max(implicitBackgroundHeight + topInset + bottomInset,
                              implicitContentHeight + topPadding + bottomPadding)
 
-    horizontalPadding: WindowsTheme.spacing + 1
+    horizontalPadding: control.WindowsLook.scheme.spacing + 1
     // One line is centred in the strip's height; the icon over the text is
     // taller, so the tab grows to it and keeps half a spacing above and below.
     // With only one of the two shown it is one line, whatever the display.
@@ -34,12 +34,12 @@ T.TabButton {
     // that does not say, the display decides.
     verticalPadding: (contentItem && contentItem.iconOverText !== undefined
                       ? contentItem.iconOverText === true
-                      : display === T.AbstractButton.TextUnderIcon) ? WindowsTheme.spacingSmall : 2
-    spacing: WindowsTheme.spacingSmall
+                      : display === T.AbstractButton.TextUnderIcon) ? control.WindowsLook.scheme.spacingSmall : 2
+    spacing: control.WindowsLook.scheme.spacingSmall
     // The picture is made no larger than the style's icons unless the tab
     // is given its own size.
-    icon.width: WindowsTheme.iconSizeSmall
-    icon.height: WindowsTheme.iconSizeSmall
+    icon.width: control.WindowsLook.scheme.iconSizeSmall
+    icon.height: control.WindowsLook.scheme.iconSizeSmall
     hoverEnabled: true
 
     contentItem: Component {
@@ -86,7 +86,7 @@ T.TabButton {
                     y: content.iconOverText ? 0 : (row.height - height) / 2
                     visible: content.glyphShown
                     name: control.iconName
-                    size: WindowsTheme.iconSizeSmall
+                    size: control.WindowsLook.scheme.iconSizeSmall
                     color: control.ink
                 }
 
@@ -144,8 +144,8 @@ T.TabButton {
         // current (ctrl-tabs); the extra grows up into the bar's padding.
         Item {
             id: tab
-            implicitWidth: WindowsTheme.controlHeight
-            implicitHeight: WindowsTheme.controlHeight
+            implicitWidth: control.WindowsLook.scheme.controlHeight
+            implicitHeight: control.WindowsLook.scheme.controlHeight
             readonly property real lift: control.checked ? 2 : 0
 
             Rectangle {
@@ -153,11 +153,11 @@ T.TabButton {
                 y: -tab.lift
                 width: parent.width
                 height: parent.height + tab.lift
-                fill: control.checked ? WindowsTheme.window
-                       : control.down ? WindowsTheme.buttonPressed
-                       : control.hovered ? WindowsTheme.buttonHover : WindowsTheme.buttonFace
+                fill: control.checked ? control.WindowsLook.scheme.window
+                       : control.down ? control.WindowsLook.scheme.buttonPressed
+                       : control.hovered ? control.WindowsLook.scheme.buttonHover : control.WindowsLook.scheme.buttonFace
                 border.width: 1
-                border.color: control.enabled ? WindowsTheme.border : WindowsTheme.disabledBorder
+                border.color: control.enabled ? control.WindowsLook.scheme.border : control.WindowsLook.scheme.disabledBorder
             }
             // Open at the bottom when current: a window-coloured bar over
             // the border line that would close it and the bar's line below.
@@ -167,7 +167,7 @@ T.TabButton {
                 y: parent.height - 1
                 width: parent.width - 2
                 height: 1
-                fill: WindowsTheme.window
+                fill: control.WindowsLook.scheme.window
                 visible: control.checked
             }
             FocusFrame {

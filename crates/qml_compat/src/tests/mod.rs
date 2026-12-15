@@ -544,9 +544,9 @@ fn a_file_is_kept_for_its_imports() {
         })
     );
     assert_eq!(
-        cause_of("import QtQuick\nimport QtQuick.Controls.Universal\nButton { }\n"),
+        cause_of("import QtQuick\nimport QtQuick.Controls.Imagine\nButton { }\n"),
         Cause::ModuleNotLowered {
-            uri: "QtQuick.Controls.Universal".into()
+            uri: "QtQuick.Controls.Imagine".into()
         }
     );
     assert_eq!(

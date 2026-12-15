@@ -20,5 +20,4 @@
 #                   work writes as `t`: it must fail there, and only with
 #                   `[qt-tr]` errors
 
-controls/styles.md 3 gap:imports
 quality/design-guardrails.md 3 shows-findings

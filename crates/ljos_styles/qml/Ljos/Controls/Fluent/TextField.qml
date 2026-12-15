@@ -9,6 +9,7 @@ import QtQuick
 import QtQuick.Controls.FluentWinUI3.impl
 import QtQuick.Templates as T
 import Ljos.Controls.Fluent
+import Ljos.Controls.Fluent.impl
 
 T.TextField {
     id: host
@@ -24,12 +25,12 @@ T.TextField {
     topPadding: 5
     bottomPadding: 6
     hoverEnabled: true
-    font: FluentTheme.bodyFont
+    font: host.FluentLook.scheme.bodyFont
 
-    color: host.enabled ? FluentTheme.textPrimary : FluentTheme.textDisabled
-    selectionColor: FluentTheme.accentDefault
-    selectedTextColor: FluentTheme.textOnAccentPrimary
-    placeholderTextColor: host.enabled ? FluentTheme.textSecondary : FluentTheme.textDisabled
+    color: host.enabled ? host.FluentLook.scheme.textPrimary : host.FluentLook.scheme.textDisabled
+    selectionColor: host.FluentLook.scheme.accentDefault
+    selectedTextColor: host.FluentLook.scheme.textOnAccentPrimary
+    placeholderTextColor: host.enabled ? host.FluentLook.scheme.textSecondary : host.FluentLook.scheme.textDisabled
     verticalAlignment: TextInput.AlignVCenter
 
     // The first child: the background comes after it and lies behind.
@@ -54,7 +55,7 @@ T.TextField {
         TextFieldBackground {
             implicitWidth: 200
             control: host
-            theme: FluentTheme.tokens
+            theme: host.FluentLook.scheme.tokens
         }
     }
 }

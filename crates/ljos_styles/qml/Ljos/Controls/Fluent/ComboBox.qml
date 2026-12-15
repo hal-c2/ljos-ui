@@ -16,6 +16,7 @@ import QtQuick
 import QtQuick.Controls.FluentWinUI3.impl
 import QtQuick.Templates as T
 import Ljos.Controls.Fluent
+import Ljos.Controls.Fluent.impl
 
 T.ComboBox {
     id: host
@@ -35,14 +36,14 @@ T.ComboBox {
 
     // The icon's room is at the start and the chevron's at the end, which
     // mirroring swaps.
-    readonly property real startSpace: FluentTheme.spacingLarge
-                                       + (iconName.length > 0 ? FluentTheme.iconSize + FluentTheme.spacing : 0)
-    readonly property real endSpace: FluentTheme.spacingLarge + 12 + FluentTheme.spacing
+    readonly property real startSpace: host.FluentLook.scheme.spacingLarge
+                                       + (iconName.length > 0 ? host.FluentLook.scheme.iconSize + host.FluentLook.scheme.spacing : 0)
+    readonly property real endSpace: host.FluentLook.scheme.spacingLarge + 12 + host.FluentLook.scheme.spacing
     padding: 0
     leftPadding: mirrored ? endSpace : startSpace
     rightPadding: mirrored ? startSpace : endSpace
     hoverEnabled: true
-    font: FluentTheme.bodyFont
+    font: host.FluentLook.scheme.bodyFont
 
     delegate: T.ItemDelegate {
         id: row
@@ -53,14 +54,14 @@ T.ComboBox {
         rightInset: 0
         topInset: 2
         bottomInset: 2
-        implicitHeight: FluentTheme.controlHeight + 4
+        implicitHeight: host.FluentLook.scheme.controlHeight + 4
         text: host.textAt(index)
         readonly property bool chosen: host.markCurrent && index === host.currentIndex
         enabled: host.disabledRows.indexOf(index) < 0
         highlighted: host.highlightedIndex === index
         hoverEnabled: host.hoverEnabled
-        leftPadding: FluentTheme.spacingLarge
-        rightPadding: FluentTheme.spacingLarge
+        leftPadding: host.FluentLook.scheme.spacingLarge
+        rightPadding: host.FluentLook.scheme.spacingLarge
         font: host.font
 
         Accessible.checkable: host.markCurrent
@@ -68,18 +69,18 @@ T.ComboBox {
 
         contentItem: Component {
             Item {
-                implicitWidth: label.implicitWidth + FluentTheme.spacing + FluentTheme.iconSize
+                implicitWidth: label.implicitWidth + host.FluentLook.scheme.spacing + host.FluentLook.scheme.iconSize
                 implicitHeight: label.implicitHeight
 
                 Text {
                     id: label
                     objectName: "rowLabel"
-                    x: host.mirrored ? FluentTheme.spacing + FluentTheme.iconSize : 0
-                    width: parent.width - FluentTheme.spacing - FluentTheme.iconSize
+                    x: host.mirrored ? host.FluentLook.scheme.spacing + host.FluentLook.scheme.iconSize : 0
+                    width: parent.width - host.FluentLook.scheme.spacing - host.FluentLook.scheme.iconSize
                     height: parent.height
                     text: row.text
                     font: row.font
-                    color: row.enabled ? FluentTheme.textPrimary : FluentTheme.textDisabled
+                    color: row.enabled ? host.FluentLook.scheme.textPrimary : host.FluentLook.scheme.textDisabled
                     elide: Text.ElideRight
                     verticalAlignment: Text.AlignVCenter
                     horizontalAlignment: host.mirrored ? Text.AlignRight : Text.AlignLeft
@@ -91,16 +92,16 @@ T.ComboBox {
                     y: (parent.height - height) / 2
                     visible: row.chosen
                     name: "check"
-                    color: row.enabled ? FluentTheme.accentTextPrimary : FluentTheme.textDisabled
+                    color: row.enabled ? host.FluentLook.scheme.accentTextPrimary : host.FluentLook.scheme.textDisabled
                 }
             }
         }
 
         background: Component {
             SubtleBackground {
-                implicitHeight: FluentTheme.controlHeight
+                implicitHeight: host.FluentLook.scheme.controlHeight
                 control: row
-                theme: FluentTheme.tokens
+                theme: host.FluentLook.scheme.tokens
                 highlighted: row.highlighted
                 selected: row.chosen
             }
@@ -109,11 +110,11 @@ T.ComboBox {
 
     indicator: Component {
         Chevron {
-            x: host.mirrored ? FluentTheme.spacingLarge : host.width - width - FluentTheme.spacingLarge
+            x: host.mirrored ? host.FluentLook.scheme.spacingLarge : host.width - width - host.FluentLook.scheme.spacingLarge
             y: (host.height - height) / 2
             direction: Qt.DownArrow
             size: 12
-            color: host.enabled ? FluentTheme.textSecondary : FluentTheme.textDisabled
+            color: host.enabled ? host.FluentLook.scheme.textSecondary : host.FluentLook.scheme.textDisabled
         }
     }
 
@@ -151,10 +152,10 @@ T.ComboBox {
             Icon {
                 objectName: "glyph"
                 visible: host.iconName.length > 0
-                x: host.mirrored ? parent.width + FluentTheme.spacing : -(FluentTheme.iconSize + FluentTheme.spacing)
+                x: host.mirrored ? parent.width + host.FluentLook.scheme.spacing : -(host.FluentLook.scheme.iconSize + host.FluentLook.scheme.spacing)
                 y: (parent.height - height) / 2
                 name: host.iconName
-                color: host.enabled ? FluentTheme.textSecondary : FluentTheme.textDisabled
+                color: host.enabled ? host.FluentLook.scheme.textSecondary : host.FluentLook.scheme.textDisabled
             }
 
             Text {
@@ -165,7 +166,7 @@ T.ComboBox {
                 height: parent.height
                 text: host.displayText
                 font: host.font
-                color: host.enabled ? FluentTheme.textPrimary : FluentTheme.textDisabled
+                color: host.enabled ? host.FluentLook.scheme.textPrimary : host.FluentLook.scheme.textDisabled
                 elide: Text.ElideRight
                 verticalAlignment: Text.AlignVCenter
                 horizontalAlignment: host.mirrored ? Text.AlignRight : Text.AlignLeft
@@ -176,7 +177,7 @@ T.ComboBox {
     background: Component {
         Item {
             implicitWidth: 120
-            implicitHeight: FluentTheme.controlHeight
+            implicitHeight: host.FluentLook.scheme.controlHeight
 
             // A field has the keyboard however it got it, so an editable one
             // shows it whenever it has it, as a text field does.
@@ -184,20 +185,20 @@ T.ComboBox {
                 anchors.fill: parent
                 visible: !host.editable
                 control: host
-                theme: FluentTheme.tokens
+                theme: host.FluentLook.scheme.tokens
                 subtle: !host.outline
             }
             TextFieldBackground {
                 anchors.fill: parent
                 visible: host.editable
                 control: host
-                theme: FluentTheme.tokens
+                theme: host.FluentLook.scheme.tokens
             }
 
             FocusFrame {
                 objectName: "focusRing"
                 control: host
-                theme: FluentTheme.tokens
+                theme: host.FluentLook.scheme.tokens
             }
         }
     }
@@ -208,9 +209,9 @@ T.ComboBox {
             // below; its rows are not made yet as it says it is about to
             // show, so only where it was put can say which way it opened.
             readonly property bool upward: y < 0
-            y: host.height + FluentTheme.spacingSmall
+            y: host.height + host.FluentLook.scheme.spacingSmall
             width: Math.max(host.width, 160)
-            padding: FluentTheme.spacingSmall
+            padding: host.FluentLook.scheme.spacingSmall
             implicitHeight: Math.min(320, contentItem.implicitHeight + topPadding + bottomPadding)
             closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutsideParent
 

@@ -189,3 +189,52 @@ Feature: The Universal style in Ljós's API
         Item { Label { objectName: "label"; text: "Ag" } }
         """
       Then the property "color" of "label" is "#000000"
+
+  # `ljos migrate` takes Qt's Universal style by name to
+  # Ljos.Controls.Universal, and its attached theme to the appearance an
+  # item sets, as Material's is (#1260). Its read-only colours are read
+  # through Universal there.
+  @headless
+  Rule: Qt's Universal style by name is migrated to Ljos.Controls.Universal
+
+    Scenario: A dark pane with a cobalt accent is migrated
+      Given the file "Main.qml":
+        """qml
+        import QtQuick
+        import QtQuick.Controls.Universal
+        Pane {
+          Universal.theme: Universal.Dark
+          Universal.accent: Universal.Cobalt
+          Universal.background: Universal.Steel
+          Label { text: "Ag"; color: Universal.baseHighColor }
+        }
+        """
+      When the author runs "ljos migrate --write ."
+      Then the command's output does not mention "kept ./Main.qml"
+      And the file "Main.ljos" is:
+        """ljos
+        import Ljos.Ui
+        import Ljos.Controls.Universal
+        Pane {
+          Appearance.dark: true
+          Appearance.accent: "#3e65ff"
+          Appearance.surface: "#647687"
+          Label { text: "Ag"; color: Universal.baseHighColor }
+        }
+        """
+      When the author runs "ljos check ."
+      Then the command exits with status 0
+
+    Scenario: A theme that follows the platform keeps the file
+      Given the file "Main.qml":
+        """qml
+        import QtQuick
+        import QtQuick.Controls.Universal
+        Pane { Universal.theme: Universal.System }
+        """
+      When the author runs "ljos migrate ."
+      Then the command prints:
+        """
+        kept ./Main.qml:3:25: it reads `Universal.System`, which Ljos.Controls.Universal's theme has nothing like yet
+        1 files, 0 lowered, 1 kept
+        """

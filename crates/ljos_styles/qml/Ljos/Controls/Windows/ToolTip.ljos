@@ -28,14 +28,14 @@ T.ToolTip {
             text: control.text
             font: control.font
             wrap: Text.Wrap
-            color: WindowsTheme.windowText
+            color: control.WindowsLook.scheme.windowText
         }
     }
 
     background: Component {
         // A tip is flat on the window, so no shadow.
         MenuFrame {
-            color: WindowsTheme.toolTip
+            color: control.WindowsLook.scheme.toolTip
             shadowed: false
         }
     }

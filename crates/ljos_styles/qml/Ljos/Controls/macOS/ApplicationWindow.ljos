@@ -6,9 +6,10 @@
 // background) and QtQuick/Controls/macOS/impl/README.md.
 import Ljos.Ui
 import QtQuick.Templates as T
+import Ljos.Controls.macOS.impl
 
 T.ApplicationWindow {
     id: window
 
-    color: MacOSTheme.windowBackground
+    color: window.MacOSLook.scheme.windowBackground
 }

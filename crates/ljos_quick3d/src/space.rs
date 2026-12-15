@@ -56,14 +56,31 @@ pub fn in_scene(e: &Engine, node: ObjectId, scene: ObjectId) -> bool {
     })
 }
 
+/// What `node` is in, nearest first, as far up as [`in_scene`] looks.
+/// Tracked: an effect that reads it runs again when `node`, or anything it
+/// is in, moves, which is how something kept for a scene learns it left.
+pub fn ancestors(e: &Engine, node: ObjectId) -> Vec<ObjectId> {
+    let mut found = Vec::new();
+    let mut at = parent(e, node);
+    while let Some(o) = at {
+        found.push(o);
+        at = parent(e, o);
+    }
+    found
+}
+
 /// What `obj` is in: what holds it once it completed, its owner before
 /// and for what is not a 3D object. Tracked: a move writes `parent`.
 fn parent(e: &Engine, obj: ObjectId) -> Option<ObjectId> {
-    match e.with(obj, |o: &Object3D| o.held) {
-        Ok(Some(Held(at))) => {
-            e.read(obj, Object3D::PARENT.index);
-            at
-        }
+    let held = e.with(obj, |o: &Object3D| o.held);
+    if held.is_ok() {
+        // Read before it completes too: what is asked then (a body that
+        // completed before the node it is in) learns of the node being
+        // held, and of every move after, through `parent`'s writes.
+        e.read(obj, Object3D::PARENT.index);
+    }
+    match held {
+        Ok(Some(Held(at))) => at,
         _ => e.owner(obj),
     }
 }

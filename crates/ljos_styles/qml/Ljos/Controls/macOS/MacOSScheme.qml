@@ -15,7 +15,6 @@
 // may set. Light or dark follows Ljos.Design's Colors (the platform's
 // colour scheme), and the HIG's "Increase contrast" follows
 // Colors.highContrast: edges and separators darken.
-pragma Singleton
 import QtQuick
 import Ljos.Design
 import QtQuick.Controls.macOS.impl
@@ -142,6 +141,7 @@ QtObject {
     readonly property int spacing: Aqua.spacing
     readonly property int spacingSmall: Aqua.spacingSmall
     readonly property real menuRadius: Aqua.menuRadius
+    readonly property real menuItemRadius: Aqua.menuItemRadius
     readonly property real popoverRadius: Aqua.popoverRadius
     readonly property real boxRadius: Aqua.boxRadius
 }

@@ -16,15 +16,15 @@ T.TextField {
 
     // 4px across and 2 down inside the edge: a 12px line in the 23px box
     // (ctrl-text-boxes / vis-layout).
-    padding: WindowsTheme.spacingSmall - 1
+    padding: host.WindowsLook.scheme.spacingSmall - 1
     topPadding: 2
     bottomPadding: 2
     hoverEnabled: true
 
-    color: enabled ? WindowsTheme.fieldText : WindowsTheme.grayText
-    selectionColor: WindowsTheme.highlight
-    selectedTextColor: WindowsTheme.highlightedText
-    placeholderTextColor: WindowsTheme.placeholder
+    color: enabled ? host.WindowsLook.scheme.fieldText : host.WindowsLook.scheme.grayText
+    selectionColor: host.WindowsLook.scheme.highlight
+    selectedTextColor: host.WindowsLook.scheme.highlightedText
+    placeholderTextColor: host.WindowsLook.scheme.placeholder
     verticalAlignment: TextInput.AlignVCenter
 
     // The first child: the background comes after it and lies behind.

@@ -3,6 +3,7 @@ import QtQuick
 import QtQuick.Templates as T
 import QtQuick.Controls.iOS.impl
 import Ljos.Controls.iOS.impl as I
+import Ljos.Controls.iOS.impl
 
 T.Popup {
     id: control
@@ -12,7 +13,7 @@ T.Popup {
     implicitHeight: Math.max(implicitBackgroundHeight + topInset + bottomInset,
                              contentHeight + topPadding + bottomPadding)
 
-    padding: IOSTheme.spacingSmall
+    padding: control.IOSLook.scheme.spacingSmall
 
     enter: I.PopupEnter { fromScale: 0.9 }
     exit: null
@@ -22,11 +23,11 @@ T.Popup {
 
     background: Component {
         Platter {
-            radius: IOSTheme.radiusMenu
-            color: IOSTheme.elevatedBackground
+            radius: control.IOSLook.scheme.radiusMenu
+            color: control.IOSLook.scheme.elevatedBackground
             // Liquid Glass follows the app's IOSTheme, not only the system.
-            glass: IOSTheme.glass
-            glassLook: IOSTheme.glassLook
+            glass: control.IOSLook.scheme.glass
+            glassLook: control.IOSLook.scheme.glassLook
         }
     }
 }

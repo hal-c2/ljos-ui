@@ -13,6 +13,7 @@
 import QtQuick
 import QtQuick.Templates as T
 import Ljos.Controls.Fluent
+import Ljos.Controls.Fluent.impl
 
 T.ScrollBar {
     id: host
@@ -41,14 +42,14 @@ T.ScrollBar {
             implicitWidth: thickness
             implicitHeight: thickness
             radius: Math.min(width, height) / 2
-            color: FluentTheme.controlStrongFill
+            color: host.FluentLook.scheme.controlStrongFill
             opacity: 0
 
             Behavior on thickness {
                 NumberAnimation {
-                    duration: FluentTheme.moveDuration(FluentTheme.fastDuration)
+                    duration: host.FluentLook.scheme.moveDuration(host.FluentLook.scheme.fastDuration)
                     easing.type: Easing.BezierSpline
-                    easing.bezierCurve: FluentTheme.decelerate
+                    easing.bezierCurve: host.FluentLook.scheme.decelerate
                 }
             }
 
@@ -69,9 +70,9 @@ T.ScrollBar {
                     target: handle
                     property: "opacity"
                     to: 0
-                    duration: FluentTheme.fastDuration
+                    duration: host.FluentLook.scheme.fastDuration
                     easing.type: Easing.BezierSpline
-                    easing.bezierCurve: FluentTheme.decelerate
+                    easing.bezierCurve: host.FluentLook.scheme.decelerate
                 }
             }
         }
@@ -81,7 +82,7 @@ T.ScrollBar {
     background: Component {
         Rectangle {
             radius: Math.min(width, height) / 2
-            color: FluentTheme.controlFill
+            color: host.FluentLook.scheme.controlFill
             visible: host.interactive && (host.hovered || host.pressed)
                      && host.size < 1.0
         }

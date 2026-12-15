@@ -13,14 +13,14 @@ T.Popup {
     implicitHeight: Math.max(implicitBackgroundHeight + topInset + bottomInset,
                              contentHeight + topPadding + bottomPadding)
 
-    padding: WindowsTheme.spacingSmall
+    padding: control.WindowsLook.scheme.spacingSmall
 
     // PopupFade carries the reduced-motion duration (WindowsTheme.menuIn).
     enter: PopupFade {}
     exit: null
 
     T.Overlay.modal: Rectangle {
-        fill: WindowsTheme.scrim
+        fill: control.WindowsLook.scheme.scrim
     }
     // A popup that only dims shades nothing in the Windows look.
     T.Overlay.modeless: Item {}

@@ -32,8 +32,8 @@ frameworks, only on macOS; Ljós draws it in QML on every platform.
 
 | | compat `QtQuick.Controls.macOS` | dialect `Ljos.Controls.macOS` |
 |---|---|---|
-| colours from | `control.palette`, through `Aqua.roles(control.palette)` | the `MacOSTheme` singleton |
-| measures from | `Aqua.metrics(Aqua.regular)` | `MacOSTheme.metrics` (its `controlSize`) |
+| colours from | `control.palette`, through `Aqua.roles(control.palette)` | the item's `MacOSLook.scheme`: `MacOSTheme`, the app's, unless an item it is in sets an `Appearance` |
+| measures from | `Aqua.metrics(Aqua.regular)` | `MacOSLook.scheme.metrics` (its `controlSize`) |
 | motion | `Aqua.reducedMotion`, `Aqua.moveDuration` … (no Ljos.Design import) | `Motion.reduced`, `Motion.*` from `Ljos.Design` |
 | parts | `QtQuick.Controls.macOS.impl` | the same parts, plus `Ljos.Controls.macOS.impl` (PopupEnter, PopupExit) |
 | imports | `QtQuick`, `QtQuick.Templates as T`, `QtQuick.Controls.impl` (IconLabel…), `QtQuick.Controls.macOS.impl` | `QtQuick`, `QtQuick.Templates as T`, `QtQuick.Controls.impl` when it needs IconLabel, `Ljos.Design`, `Ljos.Controls.macOS` (for MacOSTheme, Icon), `QtQuick.Controls.macOS.impl`, `Ljos.Controls.macOS.impl` |
@@ -47,9 +47,10 @@ readonly property var metrics: Aqua.metrics(Aqua.regular)
 ```
 
 and passes `look: control.look`; a dialect control passes
-`look: MacOSTheme` and reads `MacOSTheme.metrics`. Read colours only
-through `look.<role>` (compat) or `MacOSTheme.<role>` (dialect): never a
-literal colour in a control file, except `"transparent"`.
+`look: control.MacOSLook.scheme` and reads `control.MacOSLook.scheme.metrics`,
+so an `Appearance` set on an item it is in reaches it. Read colours only
+through `look.<role>` (compat) or `control.MacOSLook.scheme.<role>`
+(dialect): never a literal colour in a control file, except `"transparent"`.
 
 ## Colour roles (AppKit's system colour names)
 
@@ -87,7 +88,7 @@ literal colour in a control file, except `"transparent"`.
 | `shadow` | a menu's or a popover's drop shadow | black 20 % | black 50 % |
 | `dark`, `highContrast` | appearance flags | | |
 
-In the dialect only: `MacOSTheme.destructiveText` (white).
+In the dialect only: `control.MacOSLook.scheme.destructiveText` (white).
 
 ## Measures (`Aqua.metrics(size)`, points = logical pixels)
 

@@ -10,6 +10,7 @@
 import QtQuick
 import QtQuick.Templates as T
 import Ljos.Controls.Fluent
+import Ljos.Controls.Fluent.impl
 
 T.MenuBar {
     id: control
@@ -23,11 +24,11 @@ T.MenuBar {
     implicitHeight: Math.max(implicitBackgroundHeight + topInset + bottomInset,
                              contentHeight + topPadding + bottomPadding)
 
-    padding: FluentTheme.spacingSmall
-    leftPadding: FluentTheme.spacingSmall
-    rightPadding: FluentTheme.spacingSmall
+    padding: control.FluentLook.scheme.spacingSmall
+    leftPadding: control.FluentLook.scheme.spacingSmall
+    rightPadding: control.FluentLook.scheme.spacingSmall
     spacing: 0
-    font: FluentTheme.bodyFont
+    font: control.FluentLook.scheme.bodyFont
 
     delegate: MenuBarItem {}
 

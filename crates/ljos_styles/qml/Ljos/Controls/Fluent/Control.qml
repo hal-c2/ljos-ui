@@ -6,6 +6,7 @@
 import QtQuick
 import QtQuick.Templates as T
 import Ljos.Controls.Fluent
+import Ljos.Controls.Fluent.impl
 
 T.Control {
     id: control
@@ -15,5 +16,5 @@ T.Control {
     implicitHeight: Math.max(implicitBackgroundHeight + topInset + bottomInset,
                              implicitContentHeight + topPadding + bottomPadding)
 
-    font: FluentTheme.bodyFont
+    font: control.FluentLook.scheme.bodyFont
 }

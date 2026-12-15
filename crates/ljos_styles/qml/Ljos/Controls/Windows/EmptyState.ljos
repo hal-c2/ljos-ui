@@ -4,6 +4,7 @@ import Ljos.Core
 import Ljos.Layout
 import QtQuick.Templates as T
 import Ljos.Design
+import Ljos.Controls.Windows.impl
 
 T.Control {
     id: control
@@ -28,7 +29,7 @@ T.Control {
     // Placed by its top, so the tile and title stay put as the actions
     // come and go; the view it fills gives the room around it.
     padding: 0
-    spacing: WindowsTheme.spacing
+    spacing: control.WindowsLook.scheme.spacing
 
     // The text keeps to the width the control is given, and wraps or
     // elides in it; what the control asks for is still the width its text
@@ -58,19 +59,19 @@ T.Control {
                         id: tileBox
                         anchors.horizontalCenter: parent.horizontalCenter
                         width: tile.width
-                        height: tile.height + WindowsTheme.spacingSmall
+                        height: tile.height + control.WindowsLook.scheme.spacingSmall
 
                         Rectangle {
                             id: tile
                             objectName: "tile"
                             width: 40
                             height: 40
-                            radius: WindowsTheme.radius
+                            radius: control.WindowsLook.scheme.radius
                             // A well in the page rather than a raised part, so the
                             // tile reads as a mark, not as something to press.
-                            fill: WindowsTheme.window
+                            fill: control.WindowsLook.scheme.window
                             border.width: 1
-                            border.color: WindowsTheme.separator
+                            border.color: control.WindowsLook.scheme.separator
 
                             Icon {
                                 id: glyph
@@ -78,8 +79,8 @@ T.Control {
                                 anchors.centerIn: parent
                                 name: control.status === "loading" ? "circle-dashed"
                                       : control.status === "error" ? "circle-alert" : control.iconName
-                                size: WindowsTheme.iconSize + 8
-                                color: control.status === "error" ? WindowsTheme.danger : WindowsTheme.glyph
+                                size: control.WindowsLook.scheme.iconSize + 8
+                                color: control.status === "error" ? control.WindowsLook.scheme.danger : control.WindowsLook.scheme.glyph
                                 // Loading turns it; with reduced motion it pulses
                                 // instead, so the wait still shows.
                                 rotation: 0
@@ -118,8 +119,8 @@ T.Control {
                         anchors.horizontalCenter: parent.horizontalCenter
                         width: Math.min(implicitWidth, control.maximumTextWidth, column.width)
                         text: control.title
-                        color: WindowsTheme.windowText
-                        font.size: WindowsTheme.fontSizeHeading
+                        color: control.WindowsLook.scheme.windowText
+                        font.size: control.WindowsLook.scheme.fontSizeHeading
                         font.weight: Font.DemiBold
                         lineHeight: 22
                         lineHeightMode: Text.FixedHeight
@@ -140,7 +141,7 @@ T.Control {
                         anchors.horizontalCenter: parent.horizontalCenter
                         width: Math.min(implicitWidth, control.maximumTextWidth, column.width)
                         text: control.description
-                        color: WindowsTheme.textMuted
+                        color: control.WindowsLook.scheme.textMuted
                         font: control.font
                         lineHeight: 18
                         lineHeightMode: Text.FixedHeight
@@ -160,13 +161,13 @@ T.Control {
                         visible: actions.visible
                         anchors.horizontalCenter: parent.horizontalCenter
                         width: actions.width
-                        height: actions.height + WindowsTheme.spacingSmall
+                        height: actions.height + control.WindowsLook.scheme.spacingSmall
 
                         Row {
                             id: actions
-                            y: WindowsTheme.spacingSmall
+                            y: control.WindowsLook.scheme.spacingSmall
                             visible: control.actionText.length > 0 || control.secondaryActionText.length > 0
-                            spacing: WindowsTheme.spacing
+                            spacing: control.WindowsLook.scheme.spacing
                             layoutDirection: control.mirrored ? Direction.RightToLeft : Direction.LeftToRight
                             // The direction is the control's own mirroring already: the row
                             // mirrored again by what the control passes on would undo it.

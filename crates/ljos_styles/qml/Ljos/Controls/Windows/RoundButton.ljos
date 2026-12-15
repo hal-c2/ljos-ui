@@ -13,19 +13,19 @@ T.RoundButton {
     pressesOnEnter: true
 
     property string iconName: ""
-    readonly property color ink: enabled ? WindowsTheme.buttonText : WindowsTheme.grayText
+    readonly property color ink: enabled ? host.WindowsLook.scheme.buttonText : host.WindowsLook.scheme.grayText
 
     implicitWidth: Math.max(implicitBackgroundWidth + leftInset + rightInset,
                             implicitContentWidth + leftPadding + rightPadding)
     implicitHeight: Math.max(implicitBackgroundHeight + topInset + bottomInset,
                              implicitContentHeight + topPadding + bottomPadding)
 
-    padding: WindowsTheme.spacingSmall + 3
-    spacing: WindowsTheme.spacingSmall
+    padding: host.WindowsLook.scheme.spacingSmall + 3
+    spacing: host.WindowsLook.scheme.spacingSmall
     hoverEnabled: true
 
-    icon.width: WindowsTheme.iconSize
-    icon.height: WindowsTheme.iconSize
+    icon.width: host.WindowsLook.scheme.iconSize
+    icon.height: host.WindowsLook.scheme.iconSize
     icon.color: ink
 
     contentItem: Component {

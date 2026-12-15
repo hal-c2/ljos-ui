@@ -12,8 +12,8 @@ T.ItemDelegate {
     pressesOnEnter: true
 
     property string iconName: ""
-    readonly property color ink: !enabled ? WindowsTheme.grayText
-                                 : highlighted ? WindowsTheme.highlightedText : WindowsTheme.windowText
+    readonly property color ink: !enabled ? control.WindowsLook.scheme.grayText
+                                 : highlighted ? control.WindowsLook.scheme.highlightedText : control.WindowsLook.scheme.windowText
 
     implicitWidth: Math.max(implicitBackgroundWidth + leftInset + rightInset,
                             implicitContentWidth + leftPadding + rightPadding)
@@ -23,13 +23,13 @@ T.ItemDelegate {
 
     // 8 across; 3 down so one line of text makes the 22px row (menuItemHeight).
     padding: 3
-    leftPadding: WindowsTheme.spacing + 1
-    rightPadding: WindowsTheme.spacing + 1
-    spacing: WindowsTheme.spacing
+    leftPadding: control.WindowsLook.scheme.spacing + 1
+    rightPadding: control.WindowsLook.scheme.spacing + 1
+    spacing: control.WindowsLook.scheme.spacing
     hoverEnabled: true
 
-    icon.width: WindowsTheme.iconSize
-    icon.height: WindowsTheme.iconSize
+    icon.width: control.WindowsLook.scheme.iconSize
+    icon.height: control.WindowsLook.scheme.iconSize
     icon.color: ink
 
     contentItem: Component {
@@ -81,16 +81,16 @@ T.ItemDelegate {
     background: Component {
         Rectangle {
             implicitWidth: 120
-            implicitHeight: WindowsTheme.menuItemHeight
-            radius: WindowsTheme.radius
+            implicitHeight: control.WindowsLook.scheme.menuItemHeight
+            radius: control.WindowsLook.scheme.radius
             fill: !control.enabled ? "transparent"
-                   : control.highlighted ? WindowsTheme.highlight
-                   : control.down || control.hovered ? WindowsTheme.hoverFill : "transparent"
+                   : control.highlighted ? control.WindowsLook.scheme.highlight
+                   : control.down || control.hovered ? control.WindowsLook.scheme.hoverFill : "transparent"
             // The keys' place is the dotted rectangle, as in a Windows list.
             FocusFrame {
                 objectName: "focusRing"
                 inset: 1
-                border.color: control.highlighted ? WindowsTheme.highlightedText : WindowsTheme.focus
+                border.color: control.highlighted ? control.WindowsLook.scheme.highlightedText : control.WindowsLook.scheme.focus
                 visible: control.visualFocus
             }
         }

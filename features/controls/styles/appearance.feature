@@ -445,3 +445,231 @@ Feature: An item's appearance
         """
         1 files, 0 errors, 0 warnings
         """
+
+  # Fluent, Windows, iOS and macOS draw a scheme of roles, as Material
+  # does: an item that sets a member of Appearance draws what is in it
+  # with a scheme of the look's own (DECISION: the accent is Fluent's and
+  # macOS's `accent`, Windows' `highlight` and iOS's `tint`; the ground
+  # and the colour on it are the roles a Pane and a Label draw with).
+  Rule: Every look with a scheme draws an item's appearance
+
+    Scenario Outline: A dark pane in a light window draws its label as <module> draws it in the dark
+      Given the system setting "color scheme" is "light"
+      And the QML:
+        """ljos
+        import Ljos.Ui
+        import Ljos.Controls.<module>
+        Item {
+          id: root
+          objectName: "root"
+          property bool taken: false
+          property color kept
+          onTakenChanged: kept = inside.color
+          property bool same: "" + outside.color === "" + kept
+          Label { id: outside; text: "Ag" }
+          Pane {
+            Appearance.dark: true
+            Label { id: inside; text: "Ag" }
+          }
+        }
+        """
+      When the property "taken" of "root" is set to true
+      Then the property "same" of "root" is false
+      When the system setting "color scheme" changes to "dark"
+      Then the property "same" of "root" is true
+
+      Examples:
+        | module  |
+        | Fluent  |
+        | Windows |
+        | iOS     |
+        | macOS   |
+
+    Scenario Outline: The colour on a ground an item sets is its <module> label's
+      Given the QML:
+        """ljos
+        import Ljos.Ui
+        import Ljos.Controls.<module>
+        Item {
+          Label { objectName: "outside"; text: "Ag" }
+          Pane {
+            Appearance.onSurface: "#234567"
+            Pane {
+              Appearance.dark: true
+              Label { objectName: "inside"; text: "Ag" }
+            }
+          }
+        }
+        """
+      Then the property "color" of "inside" is "#234567"
+      And the property "color" of "outside" is not "#234567"
+
+      Examples:
+        | module  |
+        | Fluent  |
+        | Windows |
+        | iOS     |
+        | macOS   |
+
+    # A control's first read of its scheme is made while the control is,
+    # in a grouped binding such as `font.pixelSize`: the scheme is there
+    # already, so nothing is read off null.
+    Scenario Outline: A <module> control has its scheme from the moment it is made
+      Given the QML:
+        """ljos
+        import Ljos.Ui
+        import Ljos.Controls.<module>
+        Item {
+          Switch { objectName: "outside"; text: "Ag" }
+          Pane {
+            Appearance.dark: true
+            Switch { objectName: "inside"; text: "Ag" }
+          }
+        }
+        """
+      Then the log has no warnings
+
+      Examples:
+        | module  |
+        | Fluent  |
+        | Windows |
+        | iOS     |
+        | macOS   |
+
+    # A part a macOS control draws with (its bezel, a toolbar item's plate)
+    # reads the control's scheme too, not the app's MacOSTheme: in a dark
+    # pane of a light window the bezel's glass and the plate are dark.
+    Scenario: A macOS toolbar item's bezel and plate are drawn in the appearance it is in
+      Given the QML:
+        """ljos
+        import Ljos.Ui
+        import Ljos.Controls.macOS
+        Item {
+          Pane {
+            Appearance.dark: true
+            ToolButton { objectName: "control"; iconName: "share" }
+          }
+        }
+        """
+      Then the property "color" of "itemPlate" is "#1affffff"
+      And the property "schemeDark" of "bezelGlass" is true
+
+  # Basic and Fusion draw with `palette`: an item that sets a member of
+  # Appearance gives the controls in it the look's colours for its light
+  # or dark and its accent, and its ground and the colour on it are the
+  # palette's window and windowText (DECISION: the palette has no colours
+  # of more contrast, so `highContrast` changes nothing in these looks;
+  # a palette a control or an item above it sets is still the author's,
+  # and wins).
+  Rule: The looks that draw with a palette draw an item's appearance
+
+    Scenario Outline: A dark pane in a light window draws its <module> label as it is drawn in the dark
+      Given the system setting "color scheme" is "light"
+      And the QML:
+        """ljos
+        import Ljos.Ui
+        import Ljos.Controls.<module>
+        Item {
+          id: root
+          objectName: "root"
+          property bool taken: false
+          property color kept
+          onTakenChanged: kept = inside.color
+          property bool same: "" + outside.color === "" + kept
+          Label { id: outside; text: "Ag" }
+          Pane {
+            Appearance.dark: true
+            Label { id: inside; text: "Ag" }
+          }
+        }
+        """
+      When the property "taken" of "root" is set to true
+      Then the property "same" of "root" is false
+      When the system setting "color scheme" changes to "dark"
+      Then the property "same" of "root" is true
+
+      Examples:
+        | module |
+        | Basic  |
+        | Fusion |
+
+    Scenario Outline: The colour on a ground an item sets is its <module> label's
+      Given the QML:
+        """ljos
+        import Ljos.Ui
+        import Ljos.Controls.<module>
+        Item {
+          Label { objectName: "outside"; text: "Ag" }
+          Pane {
+            Appearance.onSurface: "#234567"
+            Pane {
+              Appearance.dark: true
+              Label { objectName: "inside"; text: "Ag" }
+            }
+          }
+        }
+        """
+      Then the property "color" of "inside" is "#234567"
+      And the property "color" of "outside" is not "#234567"
+
+      Examples:
+        | module |
+        | Basic  |
+        | Fusion |
+
+    Scenario: A palette an item sets is the author's, whatever its appearance
+      Given the QML:
+        """ljos
+        import Ljos.Ui
+        import Ljos.Controls.Basic
+        Pane {
+          palette.windowText: "#345678"
+          Appearance.dark: true
+          Label { objectName: "inside"; text: "Ag" }
+        }
+        """
+      Then the property "color" of "inside" is "#345678"
+
+  # `ljos migrate` takes each of Qt's styles imported by name to Ljós's
+  # look of the same name (#1273). None of these has an attached theme
+  # of its own, so the import alone changes: what the file then asks of
+  # the look is Appearance's, as above.
+  @headless
+  Rule: Qt's other styles by name are migrated to Ljós's look of the same name
+
+    Scenario Outline: A pane of <qt> is migrated to <ljos>
+      Given the file "Main.qml":
+        """qml
+        import QtQuick
+        import <qt>
+        Pane {
+          Column {
+            Button { text: "Go" }
+            Label { text: "Ag" }
+          }
+        }
+        """
+      When the author runs "ljos migrate --write ."
+      Then the command's output does not mention "kept ./Main.qml"
+      And the file "Main.ljos" is:
+        """ljos
+        import Ljos.Ui
+        import Ljos.Layout
+        import <ljos>
+        Pane {
+          Column {
+            Button { text: "Go" }
+            Label { text: "Ag" }
+          }
+        }
+        """
+      When the author runs "ljos check ."
+      Then the command exits with status 0
+
+      Examples:
+        | qt                            | ljos                  |
+        | QtQuick.Controls.Fusion       | Ljos.Controls.Fusion  |
+        | QtQuick.Controls.macOS        | Ljos.Controls.macOS   |
+        | QtQuick.Controls.iOS          | Ljos.Controls.iOS     |
+        | QtQuick.Controls.Windows      | Ljos.Controls.Windows |
+        | QtQuick.Controls.FluentWinUI3 | Ljos.Controls.Fluent  |
