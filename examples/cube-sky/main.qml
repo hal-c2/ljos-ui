@@ -15,7 +15,7 @@ Rectangle {
         anchors.fill: parent
         environment: SceneEnvironment {
             backgroundMode: SceneEnvironment.SkyBoxCubeMap
-            skyBoxCubeMap: CubeMapTexture { id: sky; source: "sky/%p.png" }
+            skyBoxCubeMap: CubeMapTexture { id: skyCube; source: "sky/%p.png" }
         }
 
         Node {
@@ -33,7 +33,7 @@ Rectangle {
             materials: CustomMaterial {
                 shadingMode: CustomMaterial.Unshaded
                 fragmentShader: "reflect.frag"
-                property TextureInput sky: TextureInput { texture: sky }
+                property TextureInput sky: TextureInput { texture: skyCube }
             }
         }
         Model {

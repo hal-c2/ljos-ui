@@ -27,7 +27,9 @@ const GL_SRGB8_ALPHA8: u32 = 0x8c43;
 /// A probe's reflections are filtered from a cube of at most this side,
 /// which is more than the maps made from it can show; a larger
 /// face is averaged down, so that a small bright sun is not lost or kept
-/// by chance of where a sample falls.
+/// by chance of where a sample falls. A `CubeMapTexture`'s cube is drawn
+/// as it is, a sky box or a `samplerCube`, so it keeps its faces' size
+/// and is bounded only by the bytes it may take.
 const MOST_FACE_SIDE: usize = 512;
 
 /// The bytes start as a KTX 1.1 file does.
@@ -215,17 +217,24 @@ fn decode_as(bytes: &[u8], most_bytes: usize, cube: bool) -> Result<Rgbe, String
     if h.faces == 1 {
         return flat(&h, &bytes[start..start + face_bytes], &read, most_bytes);
     }
+    // Before any face is read, so a cube too large is not decoded first.
+    if cube
+        && h.width
+            .checked_mul(h.width)
+            .and_then(|n| n.checked_mul(6 * 4))
+            .is_none_or(|n| n > most_bytes)
+    {
+        return Err("the KTX picture is too large".to_owned());
+    }
+    let most_side = if cube { h.width } else { MOST_FACE_SIDE };
     let faces: Vec<Face> = (0..6)
         .map(|f| {
             let at = start + f * stride;
-            Face::averaged(&bytes[at..at + face_bytes], h.width, &read)
+            Face::averaged(&bytes[at..at + face_bytes], h.width, most_side, &read)
         })
         .collect();
     if cube {
         let side = faces[0].side;
-        if side * side * 6 * 4 > most_bytes {
-            return Err("the KTX picture is too large".to_owned());
-        }
         return Ok(Rgbe {
             width: side as u32,
             height: (side * 6) as u32,
@@ -317,8 +326,9 @@ struct Face {
 }
 
 impl Face {
-    fn averaged(level: &[u8], side: usize, read: &Pixels) -> Self {
-        let step = side.div_ceil(MOST_FACE_SIDE);
+    /// The face of `side` pixels averaged down to at most `most_side`.
+    fn averaged(level: &[u8], side: usize, most_side: usize, read: &Pixels) -> Self {
+        let step = side.div_ceil(most_side);
         let small = side / step;
         let mut pixels = Vec::with_capacity(small * small);
         let share = (step * step) as f32;
@@ -558,6 +568,26 @@ mod tests {
         let picture = decode(&bytes, 256 << 20).unwrap();
         assert_eq!(picture.width as usize, side / 2 * 4);
         assert!(picture.data.as_chunks::<4>().0.iter().any(|p| p[3] != 0));
+    }
+
+    #[test]
+    fn a_cube_map_keeps_a_face_larger_than_a_probe_s() {
+        let side = MOST_FACE_SIDE + 2;
+        let mut bytes = file(side as u32, &[0.0; 6]);
+        let start = bytes.len() - side * side * 8 * 6;
+        // The last pixel of +X's first row is lit; averaged, it would be
+        // a quarter as bright and the strip half as wide.
+        let at = start + (side - 1) * 8;
+        bytes[at..at + 2].copy_from_slice(&0x3c00u16.to_le_bytes());
+        let strip = decode_cube(&bytes, 256 << 20).unwrap();
+        assert_eq!(
+            (strip.width as usize, strip.height as usize),
+            (side, side * 6)
+        );
+        assert_eq!(light(&strip.data[(side - 1) * 4..]), 1.0);
+        // The bytes it may take still bound it, before it is read.
+        let error = decode_cube(&bytes, side * side * 6 * 4 - 1).unwrap_err();
+        assert!(error.contains("too large"), "{error}");
     }
 
     #[test]
