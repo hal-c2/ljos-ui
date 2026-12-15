@@ -226,7 +226,31 @@ fn wake(e: &Engine, me: ObjectId) {
         )
     });
     let _ = e.with_mut(me, |w: &mut PhysicsWorld| w.woken = true);
-    set_clock(e, me, running && scene.is_some());
+    let on = running && scene.is_some();
+    set_clock(e, me, on);
+    if !on && let Some(scene) = scene {
+        sort_out(e, me, scene);
+    }
+}
+
+/// Which bodies a world holds does not wait for its clock: a paused world
+/// lets go of those that left its scene, or of all on a new scene, without
+/// stepping, so the world they are in now takes them.
+fn sort_out(e: &Engine, me: ObjectId, scene: ObjectId) {
+    // Taken out while its own frame runs: that frame sorts it out.
+    let Some(mut sim) = take_sim(e, me) else {
+        return;
+    };
+    let renewed = sim.scene != scene && !sim.entries.is_empty();
+    if sim.scene != scene {
+        release_all(e, &mut sim);
+        sim.scene = scene;
+    }
+    leave(e, scene, &mut sim);
+    put_sim(e, me, sim);
+    if renewed {
+        wake_all(e);
+    }
 }
 
 fn new_sim(e: &Engine, me: ObjectId, scene: ObjectId) -> Sim {
