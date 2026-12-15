@@ -256,4 +256,13 @@ fn a_kept_target_draws_again_when_the_edges_are_drawn_the_other_way() {
     assert!(!draw(&mut gpu, &mut target), "nothing changed since");
     gpu.renderer.set_polygon_lines(false);
     assert!(!draw(&mut gpu, &mut target), "the same way again");
+    // Models drawn apart rather than as one round their normals apart, so
+    // turning batching is a setting of the picture's too.
+    gpu.renderer.set_batching(false);
+    assert!(
+        draw(&mut gpu, &mut target),
+        "models drawn apart are a picture of their own"
+    );
+    gpu.renderer.set_batching(false);
+    assert!(!draw(&mut gpu, &mut target), "drawn apart again");
 }
