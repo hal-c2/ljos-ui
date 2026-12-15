@@ -173,6 +173,18 @@ pub mod principled_material {
     pub const LINE_WIDTH: f64 = 1.0;
 }
 
+pub mod specular_glossy_material {
+    use super::enums::channel;
+    pub const ALBEDO_COLOR: [u8; 4] = [255, 255, 255, 255];
+    pub const SPECULAR_COLOR: [u8; 4] = [255, 255, 255, 255];
+    pub const GLOSSINESS: f64 = 1.0;
+    pub const GLOSSINESS_CHANNEL: i32 = channel::A;
+    pub const ALBEDO_CHANNEL: i32 = channel::R;
+    pub const SPECULAR_CHANNEL: i32 = channel::R;
+    pub const EMISSIVE_CHANNEL: i32 = channel::R;
+    pub const VERTEX_COLORS_MASK_ENABLED: bool = false;
+}
+
 pub mod texture {
     use super::enums::{filter, tiling};
     pub const SCALE_U: f64 = 1.0;

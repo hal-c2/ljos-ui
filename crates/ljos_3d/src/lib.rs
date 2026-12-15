@@ -17,6 +17,7 @@
     )
 )]
 
+pub mod cube;
 pub mod custom;
 pub mod fetch;
 pub mod geometry;
@@ -77,6 +78,7 @@ mod uploads;
 #[cfg(feature = "gpu")]
 mod wire;
 
+pub use cube::CubePixels;
 pub use custom::{
     Adjustments, AmbientOcclusion, Blend, BufferFormat, CustomMaterial, DepthDraw, DepthOfField,
     Effect, EffectBuffer, Glow, GlowBlend, Illumination, LensFlare, Lut, MorphTexels, Morphing,
@@ -92,7 +94,7 @@ pub use scene::{
     AlphaMode, Background, Camera, Cascades, Color, CullMode, DebugView, DefaultMaps,
     DefaultMaterial, Environment, Fade, Light, LightProbe, Lighting, Material, MaterialOverride,
     MeshSource, Model, Node, NodeId, NodeKind, Primitive, PrincipledMaps, PrincipledMaterial,
-    Resident, Scene, Shadow, Tonemap, Transform,
+    Resident, Scene, Shadow, SpecularGlossy, Tonemap, Transform,
 };
 pub use slot::SceneSlot;
 pub use texture::{

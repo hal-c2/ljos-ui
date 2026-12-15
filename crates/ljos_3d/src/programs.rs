@@ -20,7 +20,7 @@ use crate::custom::{
 use crate::maps::{self, Maps};
 use crate::mesh::Topology;
 use crate::scene::CullMode;
-use crate::texture::Sampling;
+use crate::texture::{Sampling, Texture};
 
 /// The binding of a program's uniform block; its textures follow it, each
 /// with its sampler after it, and the depth is at 30 and 31.
@@ -139,6 +139,7 @@ pub(crate) struct Programs {
     effects: HashMap<(u64, wgpu::TextureFormat), wgpu::RenderPipeline>,
     /// What a texture that is missing or disabled reads: opaque black.
     black: Option<wgpu::TextureView>,
+    black_cube: Option<wgpu::TextureView>,
     sampler: wgpu::Sampler,
     depth_sampler: wgpu::Sampler,
     /// Linear between mip levels, for SCREEN_MIP_TEXTURE's.
@@ -157,6 +158,7 @@ impl Programs {
             materials: HashMap::new(),
             effects: HashMap::new(),
             black: None,
+            black_cube: None,
             sampler: device.create_sampler(&wgpu::SamplerDescriptor {
                 label: Some("ljos_3d program"),
                 mag_filter: wgpu::FilterMode::Linear,
@@ -230,6 +232,22 @@ impl Programs {
             .clone()
     }
 
+    /// What a sampler with nothing to read reads: opaque black, a cube of
+    /// it where `cube` says.
+    pub(crate) fn black_of(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        cube: bool,
+    ) -> wgpu::TextureView {
+        if !cube {
+            return self.black(device, queue);
+        }
+        self.black_cube
+            .get_or_insert_with(|| crate::cube::black(device, queue))
+            .clone()
+    }
+
     /// Lets go of the programs no scene holds any more, and their
     /// pipelines.
     pub(crate) fn sweep(&mut self) {
@@ -269,7 +287,11 @@ impl Programs {
                     visibility: wgpu::ShaderStages::VERTEX_FRAGMENT,
                     ty: wgpu::BindingType::Texture {
                         sample_type: wgpu::TextureSampleType::Float { filterable: true },
-                        view_dimension: wgpu::TextureViewDimension::D2,
+                        view_dimension: if program.cube_binding(i as usize) {
+                            wgpu::TextureViewDimension::Cube
+                        } else {
+                            wgpu::TextureViewDimension::D2
+                        },
                         multisampled: false,
                     },
                     count: None,
@@ -624,18 +646,22 @@ impl Programs {
         let program = &material.program;
         let mut textures = Vec::with_capacity(material.textures.len());
         let mut keys = Vec::with_capacity(material.textures.len());
-        for t in &material.textures {
-            match t
-                .as_ref()
-                .and_then(|t| Some((t, maps.single(device, queue, t)?)))
-            {
+        for (t, &cube) in material.textures.iter().zip(program.cubes()) {
+            let mut read = |t: &Texture| {
+                if cube {
+                    maps.cube(device, queue, t)
+                } else {
+                    maps.single(device, queue, t)
+                }
+            };
+            match t.as_ref().and_then(|t| Some((t, read(t)?))) {
                 Some((t, bound)) => {
                     keys.push(Some((t.image.id(), t.sampling)));
                     textures.push(bound);
                 }
                 None => {
                     keys.push(None);
-                    textures.push((self.black(device, queue), self.sampler.clone()));
+                    textures.push((self.black_of(device, queue, cube), self.sampler.clone()));
                 }
             }
         }

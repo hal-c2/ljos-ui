@@ -150,6 +150,28 @@ fn a_primitive_without_a_material_gets_the_one_gltf_defines() {
 }
 
 #[test]
+fn a_specular_glossiness_material_draws_as_a_specular_glossy_one() {
+    let asset = load("specgloss.gltf");
+    let m = &asset.materials[0];
+    assert_eq!(m.material.metalness, 0.0);
+    // The glossiness stands where the roughness would.
+    assert_eq!(m.material.roughness, 0.5);
+    let sg = m.textures.specular_glossy.expect("specular-glossy");
+    assert_eq!(sg.specular, [0.2158605; 3]);
+    let Material::Principled(drawn) = scene_material(m) else {
+        panic!("principled");
+    };
+    assert_eq!(drawn.maps.surface.specular_glossy, Some(sg));
+    assert_eq!(drawn.maps.roughness_channel, Channel::A);
+}
+
+#[test]
+fn a_metal_roughness_material_has_no_specular_glossiness() {
+    let asset = load("square.gltf");
+    assert_eq!(asset.materials[0].textures.specular_glossy, None);
+}
+
+#[test]
 fn a_buffer_that_cannot_be_read_names_its_file() {
     let doc = parse(&model("pair.gltf")).unwrap();
     let err = doc

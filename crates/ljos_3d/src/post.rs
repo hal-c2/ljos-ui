@@ -1201,8 +1201,11 @@ impl<'a> Chain<'a> {
             };
             let program = &pass.program;
             let mut textures = vec![(in_view, in_sampler)];
-            for t in &pass.textures {
+            for (t, &cube) in pass.textures.iter().zip(program.cubes()) {
                 let bound = match t {
+                    // A cube map's sampler reads a cube map, or black.
+                    PassTexture::Texture(Some(t)) if cube => self.maps.cube(device, queue, t),
+                    _ if cube => None,
                     PassTexture::Given => {
                         Some((input_view.clone(), self.programs.sampler().clone()))
                     }
@@ -1215,7 +1218,7 @@ impl<'a> Chain<'a> {
                 };
                 textures.push(bound.unwrap_or_else(|| {
                     (
-                        self.programs.black(device, queue),
+                        self.programs.black_of(device, queue, cube),
                         self.programs.sampler().clone(),
                     )
                 }));

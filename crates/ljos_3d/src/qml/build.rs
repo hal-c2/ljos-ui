@@ -5,7 +5,7 @@ use std::sync::Arc;
 
 use super::enums::{
     alpha, antialiasing, background, blend, channel, cull, filter, fov_orientation, lighting,
-    shadow_map, soft_shadow, tiling, tonemap,
+    shadow_map, soft_shadow, tiling, tonemap, vertex_mask,
 };
 use super::sync::{self, SceneSync};
 use super::{GridLines, Prop3d as P, SceneSource, Type3d as T, defaults as d};
@@ -21,7 +21,7 @@ use crate::scene::{
     AlphaMode, Background, BlendMode, Camera, Cascades, Color, CullMode, DebugView, DefaultMaps,
     DefaultMaterial, Environment, Fade, Fog, Fresnel, Light, LightProbe, Lighting, Material,
     MaterialOverride, MeshSource, Model, Node, NodeId, NodeKind, Primitive, PrincipledMaps,
-    PrincipledMaterial, ReflectionProbe, Scene, Shadow, Surface, Tonemap, Transform,
+    PrincipledMaterial, ReflectionProbe, Scene, Shadow, SpecularGlossy, Surface, Tonemap, Transform,
 };
 use crate::texture::{Channel, Filter, Sampling, Texture, Tiling, UvTransform};
 
@@ -477,8 +477,73 @@ fn built_in<S: SceneSource>(s: &S, view: S::Object, obj: S::Object) -> Option<Ma
             specular_in_light_color: on(s, obj, P::SpecularInLightColor, false),
         }));
     }
-    if s.is(obj, T::PrincipledMaterial) {
+    let glossy = s.is(obj, T::SpecularGlossyMaterial);
+    if glossy || s.is(obj, T::PrincipledMaterial) {
         use d::principled_material as pm;
+        use d::specular_glossy_material as sg;
+        // A specular-glossy material is drawn as a principled one: its
+        // albedo is the base colour, its specular map has the metalness
+        // map's place and its glossiness the roughness's, which the shader
+        // turns back round.
+        let (base_p, base_map_p, rough_p, rough_map_p, rough_channel_p, metal_map_p) = if glossy {
+            (
+                P::AlbedoColor,
+                P::AlbedoMap,
+                P::Glossiness,
+                P::GlossinessMap,
+                P::GlossinessChannel,
+                P::SpecularMap,
+            )
+        } else {
+            (
+                P::BaseColor,
+                P::BaseColorMap,
+                P::Roughness,
+                P::RoughnessMap,
+                P::RoughnessChannel,
+                P::MetalnessMap,
+            )
+        };
+        let specular_glossy = glossy.then(|| {
+            let single =
+                |enabled, p, default| on(s, obj, enabled, false).then(|| channel(p, default));
+            let masks = if on(
+                s,
+                obj,
+                P::VertexColorsMaskEnabled,
+                sg::VERTEX_COLORS_MASK_ENABLED,
+            ) {
+                [
+                    P::VertexColorRedMask,
+                    P::VertexColorGreenMask,
+                    P::VertexColorBlueMask,
+                    P::VertexColorAlphaMask,
+                ]
+                .map(|p| int(s, obj, p, vertex_mask::NO_MASK).max(0) as u32)
+            } else {
+                [0; 4]
+            };
+            let c = color(s, obj, P::SpecularColor, sg::SPECULAR_COLOR).to_linear();
+            SpecularGlossy {
+                specular: [c[0], c[1], c[2]],
+                albedo_channel: single(
+                    P::AlbedoSingleChannelEnabled,
+                    P::AlbedoChannel,
+                    sg::ALBEDO_CHANNEL,
+                ),
+                specular_channel: single(
+                    P::SpecularSingleChannelEnabled,
+                    P::SpecularChannel,
+                    sg::SPECULAR_CHANNEL,
+                ),
+                emissive_channel: single(
+                    P::EmissiveSingleChannelEnabled,
+                    P::EmissiveChannel,
+                    sg::EMISSIVE_CHANNEL,
+                ),
+                masks,
+            }
+        });
         // Scale and bias count only once switched on; the power always.
         let fresnel = |power, enabled, scale, bias| {
             let on_ = on(s, obj, enabled, false);
@@ -498,9 +563,22 @@ fn built_in<S: SceneSource>(s: &S, view: S::Object, obj: S::Object) -> Option<Ma
         };
         let emissive = vec3(s, obj, P::EmissiveFactor, pm::EMISSIVE_FACTOR);
         return Some(Material::Principled(PrincipledMaterial {
-            base_color: color(s, obj, P::BaseColor, pm::BASE_COLOR),
-            metalness: num(s, obj, P::Metalness, pm::METALNESS),
-            roughness: num(s, obj, P::Roughness, pm::ROUGHNESS),
+            base_color: color(s, obj, base_p, pm::BASE_COLOR),
+            metalness: if glossy {
+                0.0
+            } else {
+                num(s, obj, P::Metalness, pm::METALNESS)
+            },
+            roughness: num(
+                s,
+                obj,
+                rough_p,
+                if glossy {
+                    sg::GLOSSINESS
+                } else {
+                    pm::ROUGHNESS
+                },
+            ),
             emissive: [emissive.x, emissive.y, emissive.z],
             opacity: num(s, obj, P::Opacity, pm::OPACITY),
             alpha_mode: match int(s, obj, P::AlphaMode, pm::ALPHA_MODE) {
@@ -513,11 +591,18 @@ fn built_in<S: SceneSource>(s: &S, view: S::Object, obj: S::Object) -> Option<Ma
             cull_mode: cull_mode(),
             lighting: lighting(pm::LIGHTING),
             maps: Box::new(PrincipledMaps {
-                base_color: map(P::BaseColorMap),
-                metalness: map(P::MetalnessMap),
+                base_color: map(base_map_p),
+                metalness: map(metal_map_p),
                 metalness_channel: channel(P::MetalnessChannel, pm::METALNESS_CHANNEL),
-                roughness: map(P::RoughnessMap),
-                roughness_channel: channel(P::RoughnessChannel, pm::ROUGHNESS_CHANNEL),
+                roughness: map(rough_map_p),
+                roughness_channel: channel(
+                    rough_channel_p,
+                    if glossy {
+                        sg::GLOSSINESS_CHANNEL
+                    } else {
+                        pm::ROUGHNESS_CHANNEL
+                    },
+                ),
                 normal: map(P::NormalMap),
                 normal_strength: num(s, obj, P::NormalStrength, pm::NORMAL_STRENGTH),
                 emissive: map(P::EmissiveMap),
@@ -585,6 +670,7 @@ fn built_in<S: SceneSource>(s: &S, view: S::Object, obj: S::Object) -> Option<Ma
                     blend_mode: blend_mode(pm::BLEND_MODE),
                     vertex_colors: on(s, obj, P::VertexColorsEnabled, pm::VERTEX_COLORS_ENABLED),
                     light_probe: map(P::LightProbe),
+                    specular_glossy,
                 },
             }),
         }));
@@ -719,15 +805,22 @@ pub(super) fn environment<S: SceneSource>(s: &S, view: S::Object, env: S::Object
     } else {
         None
     };
+    let sky_box_cube_map = s
+        .object(env, P::SkyBoxCubeMap)
+        .filter(|&t| s.is(t, T::CubeMapTexture))
+        .and_then(|t| texture(s, view, t))
+        .filter(|t| t.image.baked().is_some());
     let clear = || Background::Color(color(s, env, P::ClearColor, se::CLEAR_COLOR));
     let background = match int(s, env, P::BackgroundMode, se::BACKGROUND_MODE) {
         background::COLOR => clear(),
         // A probe that is set but has no picture, still loading, missing or
         // with no source, draws no sky and leaves the view transparent.
         background::SKY_BOX if probe.is_some() => Background::SkyBox,
+        background::SKY_BOX_CUBE_MAP if sky_box_cube_map.is_some() => Background::SkyBoxCubeMap,
         // Qt 6.11: a sky box with no picture to show, a SkyBox with no
         // lightProbe or a SkyBoxCubeMap with no skyBoxCubeMap, is the clear
-        // colour. A cube map is not built, so a SkyBoxCubeMap always is.
+        // colour. So is a cube map that is loading or cannot be made: six
+        // faces of one size, or a cube file.
         background::SKY_BOX | background::SKY_BOX_CUBE_MAP => clear(),
         background::SKY_MATERIAL if sky.is_some() => Background::SkyMaterial,
         // A sky that is not there, or whose snippet makes no program,
@@ -789,6 +882,7 @@ pub(super) fn environment<S: SceneSource>(s: &S, view: S::Object, env: S::Object
             sky.blur = num(s, env, P::SkyboxBlurAmount, se::SKYBOX_BLUR_AMOUNT).clamp(0.0, 1.0);
             sky
         }),
+        sky_box_cube_map,
         tonemap,
         effects,
         ambient_occlusion,

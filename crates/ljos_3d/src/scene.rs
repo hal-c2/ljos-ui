@@ -375,6 +375,24 @@ pub struct Surface {
     pub vertex_colors: bool,
     /// Lights this material in place of the environment's light probe.
     pub light_probe: Option<Texture>,
+    /// Set for a `SpecularGlossyMaterial`, drawn as a principled one whose
+    /// base colour is its albedo, whose metalness map is its specular map
+    /// and whose roughness, value and map, is its glossiness.
+    pub specular_glossy: Option<SpecularGlossy>,
+}
+
+/// The specular-glossiness model's own values.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct SpecularGlossy {
+    /// What the surface reflects head on, in linear light.
+    pub specular: [f32; 3],
+    /// A map read as one channel's grey, where it is to be.
+    pub albedo_channel: Option<Channel>,
+    pub specular_channel: Option<Channel>,
+    pub emissive_channel: Option<Channel>,
+    /// The values (`*Mask` flags) the vertex colour's r, g, b and a stand
+    /// for; all 0 when masks are off.
+    pub masks: [u32; 4],
 }
 
 /// How a reflection grows towards the edges.
@@ -412,6 +430,7 @@ impl Default for Surface {
             blend_mode: BlendMode::SourceOver,
             vertex_colors: true,
             light_probe: None,
+            specular_glossy: None,
         }
     }
 }
@@ -1038,6 +1057,9 @@ pub enum Background {
     /// view with no camera shows none, nor does a sky with no
     /// `Environment::sky`.
     SkyMaterial,
+    /// [`Environment::sky_box_cube_map`] around the scene, seen through the
+    /// camera as it is: no exposure, turn or blur of the light probe's.
+    SkyBoxCubeMap,
 }
 
 /// `SceneEnvironment.tonemapMode`: how the linear light a pixel gathers
@@ -1145,6 +1167,9 @@ pub struct Environment {
     /// `skyMaterial`: lights the scene where no light probe does, and is
     /// the [`Background::SkyMaterial`].
     pub sky: Option<crate::custom::Sky>,
+    /// `skyBoxCubeMap`: what [`Background::SkyBoxCubeMap`] shows, a
+    /// texture of a [`crate::CubePixels`].
+    pub sky_box_cube_map: Option<Texture>,
     pub tonemap: Tonemap,
     /// Multiplies the light before it is tone mapped; ignored by
     /// [`Tonemap::None`].
@@ -1247,6 +1272,7 @@ impl Default for Environment {
             msaa_samples: 1,
             light_probe: None,
             sky: None,
+            sky_box_cube_map: None,
             capture: None,
             behind: false,
             tonemap: Tonemap::Linear,

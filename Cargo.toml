@@ -312,7 +312,7 @@ png = "0.18"
 # validation only. No `import` (it pulls the `image` crate, base64 and
 # file reading, and the loader reads and decodes through Ljós's own
 # platform and decoders), so nothing here touches a file or the network.
-gltf = { version = "1.4.1", default-features = false, features = ["names", "KHR_materials_unlit"] }
+gltf = { version = "1.4.1", default-features = false, features = ["names", "KHR_materials_unlit", "KHR_materials_pbrSpecularGlossiness"] }
 # GIF, still and animated (Image shows the first frame, AnimatedImage
 # plays them all); the encoder is only for test fixtures.
 gif = { version = "0.14.1", default-features = false, features = ["std"] }
