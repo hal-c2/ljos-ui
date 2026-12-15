@@ -191,6 +191,39 @@ Feature: WorkerScript runs a script on a thread of its own
     And 300 milliseconds pass
     Then the property "replies" of "root" is "a1 b2 again c1 again d2 "
 
+  Scenario: A slow old script's answers still come before the new source's
+    Given the file "slow-echo.js":
+      """js
+      WorkerScript.onMessage = function (message) {
+          if (message === "slow") {
+              const until = Date.now() + 100
+              while (Date.now() < until) {}
+          }
+          WorkerScript.sendMessage({ echo: message, count: 0 })
+      }
+      """
+    And the QML:
+      """qml
+      import QtQml
+      QtObject {
+          id: root
+          objectName: "root"
+          property string replies: ""
+          property var worker: WorkerScript {
+              id: script
+              source: "slow-echo.js"
+              onMessage: (answer) => root.replies += answer.echo + " "
+          }
+          function send(text) { script.sendMessage(text) }
+          function sendAndSwitch(text) { script.sendMessage(text); script.source = "again.js" }
+      }
+      """
+    When 300 milliseconds pass
+    And the method "sendAndSwitch" of "root" is called with "slow"
+    And the method "send" of "root" is called with "c"
+    And 300 milliseconds pass
+    Then the property "replies" of "root" is "slow again c "
+
   Scenario: An exception in the handler is logged and the next message is answered
     Given the file "throws.js":
       """js
