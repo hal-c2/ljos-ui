@@ -774,6 +774,8 @@ pub(crate) fn sky(e: &Engine, view: ObjectId, obj: ObjectId) -> Option<ljos_3d::
         shaded: false,
         uniforms,
         textures,
+        // A sky binds its textures as 2D maps (`snippet::sky`).
+        cubes: Vec::new(),
     };
     let (u, t) = (key.uniforms.clone(), key.textures.clone());
     let program = program(

@@ -312,7 +312,8 @@ pub fn sky(
     check_names(uniforms, textures)?;
     let fragment = by_definition(fragment.unwrap_or(DEBUG_SKY));
     let fragment_src = strip_comments(&fragment);
-    let mut header = header(0, uniforms, textures, &[], false);
+    // A sky's textures are bound as 2D maps, so none is a cube.
+    let mut header = header(0, uniforms, textures, &[], false, &[]);
     header.push_str(&min_and_max(&[&fragment_src]));
     let vs = stage_module(
         "vertex",
