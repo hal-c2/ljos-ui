@@ -398,3 +398,21 @@ pub(crate) fn union(
         (centre, (hi - centre).length())
     })
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn corners_wrap_into_rows_and_a_mesh_past_the_texture_limit_has_none() {
+        // 8192 texels a row hold 1170 vertices' seven each.
+        assert_eq!(corner_size(3, 8192), Some([21, 1]));
+        assert_eq!(corner_size(1170, 8192), Some([8190, 1]));
+        assert_eq!(corner_size(1171, 8192), Some([8190, 2]));
+        assert_eq!(corner_size(1170 * 8192, 8192), Some([8190, 8192]));
+        // One more row than the texture may have: its wireframe binds the
+        // zero texture, and its edges show their front.
+        assert_eq!(corner_size(1170 * 8192 + 1, 8192), None);
+        assert_eq!(corner_size(0, 8192), Some([7, 1]), "never empty");
+    }
+}
