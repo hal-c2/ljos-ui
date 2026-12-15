@@ -465,6 +465,11 @@ pub const MATERIAL_VERTEX_EXTRA: &str = "cm_vs_extra";
 /// As the shader says it, straight: nothing is blended unless the material
 /// names how.
 pub const MATERIAL_FRAGMENT: &str = "cm_fs";
+/// The three above for a wireframe: each vertex carries the side its
+/// triangle shows, which a line's fragments do not know.
+pub const MATERIAL_VERTEX_EDGES: &str = "cm_vs_edges";
+pub const MATERIAL_VERTEX_EXTRA_EDGES: &str = "cm_vs_extra_edges";
+pub const MATERIAL_FRAGMENT_EDGES: &str = "cm_fs_edges";
 pub const EFFECT_VERTEX: &str = "cm_effect_vs";
 pub const EFFECT_FRAGMENT: &str = "cm_effect_fs";
 

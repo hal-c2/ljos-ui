@@ -15,7 +15,8 @@ use bytemuck::{Pod, Zeroable};
 
 use crate::custom::{
     Blend, CustomMaterial, EFFECT_FRAGMENT, EFFECT_VERTEX, HEADER_ROWS, MATERIAL_FRAGMENT,
-    MATERIAL_VERTEX, MATERIAL_VERTEX_EXTRA, MorphTexels, Morphing, Program, ProgramKind, Screen,
+    MATERIAL_FRAGMENT_EDGES, MATERIAL_VERTEX, MATERIAL_VERTEX_EDGES, MATERIAL_VERTEX_EXTRA,
+    MATERIAL_VERTEX_EXTRA_EDGES, MorphTexels, Morphing, Program, ProgramKind, Screen,
 };
 use crate::maps::{self, Maps};
 use crate::mesh::Topology;
@@ -444,6 +445,7 @@ impl Programs {
                 }
             }
         };
+        let edges = key.wire != crate::wire::Wire::Off;
         let pipeline = crate::counted::create_render_pipeline(
             device,
             &wgpu::RenderPipelineDescriptor {
@@ -451,16 +453,18 @@ impl Programs {
                 layout: Some(&c.pipeline_layout),
                 vertex: wgpu::VertexState {
                     module: &c.module,
-                    entry_point: Some(if key.extra {
-                        MATERIAL_VERTEX_EXTRA
-                    } else {
-                        MATERIAL_VERTEX
+                    entry_point: Some(match (key.extra, edges) {
+                        (false, false) => MATERIAL_VERTEX,
+                        (true, false) => MATERIAL_VERTEX_EXTRA,
+                        (false, true) => MATERIAL_VERTEX_EDGES,
+                        (true, true) => MATERIAL_VERTEX_EXTRA_EDGES,
                     }),
                     compilation_options: Default::default(),
                     buffers: &[
                         Some(vertex),
                         Some(crate::gpu_extra::instance_layout()),
                         key.extra.then(crate::gpu_extra::extra_layout),
+                        edges.then(crate::gpu_extra::edge_layout),
                     ],
                 },
                 primitive: crate::wire::primitive(
@@ -482,7 +486,11 @@ impl Programs {
                 },
                 fragment: Some(wgpu::FragmentState {
                     module: &c.module,
-                    entry_point: Some(MATERIAL_FRAGMENT),
+                    entry_point: Some(if edges {
+                        MATERIAL_FRAGMENT_EDGES
+                    } else {
+                        MATERIAL_FRAGMENT
+                    }),
                     compilation_options: Default::default(),
                     targets: &[Some(wgpu::ColorTargetState {
                         format: key.format,

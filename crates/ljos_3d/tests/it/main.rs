@@ -35,3 +35,5 @@ mod shared_gpu;
 #[cfg(feature = "gpu")]
 mod textures_and_probes;
 mod webgl2_shaders;
+#[cfg(feature = "gpu")]
+mod wireframe;

@@ -1,0 +1,187 @@
+//! A wireframe drawn both ways on one device: its triangles outlined by
+//! the rasteriser, and its edges as a line list, as a device that cannot
+//! outline triangles (WebGL2, GLES) draws them. A line list's fragments
+//! are always front facing, and RADV calls an outline's so too, so an edge
+//! of a triangle seen from behind is shaded as its back only if the
+//! vertices carry the side it shows.
+//!
+//! The square is the one of debug-settings.feature's "The edges of a
+//! square turned away are shaded as its face":
+//!
+//!     View3D {
+//!         width: 100; height: 100
+//!         environment: SceneEnvironment {
+//!             clearColor: "#000000"; backgroundMode: SceneEnvironment.Color
+//!             debugSettings.wireframeEnabled: true
+//!         }
+//!         PerspectiveCamera { z: 300 }
+//!         DirectionalLight { eulerRotation.x: -30; eulerRotation.y: 20 }
+//!         Model {
+//!             source: "#Rectangle"; scale: Qt.vector3d(3, 3, 1); eulerRotation.y: 180
+//!             materials: PrincipledMaterial { cullMode: Material.NoCulling }
+//!         }
+//!     }
+
+use ljos_3d::math::{Quat, Vec3};
+use ljos_3d::offscreen::{Offscreen, Rgba};
+use ljos_3d::{
+    Background, Camera, Color, CullMode, DebugView, Environment, Light, Material, MaterialOverride,
+    MeshSource, Model, Node, NodeKind, Primitive, PrincipledMaterial, Scene, Transform,
+};
+
+use crate::device::offscreen;
+
+const SIDE: u32 = 100;
+/// The back of a square turned away is shaded as a front turned to the
+/// camera: its normal, flipped, points at it.
+const TOWARDS: [u8; 3] = [0x80, 0x80, 0xff];
+
+fn square(override_: MaterialOverride, material: Material) -> Scene {
+    let mut scene = Scene::new();
+    scene.set_environment(Environment {
+        background: Background::Color(Color::rgb(0.0, 0.0, 0.0)),
+        debug: DebugView {
+            wireframe: true,
+            material_override: override_,
+        },
+        ..Environment::default()
+    });
+    let camera = scene.add(
+        None,
+        Node::new(NodeKind::Camera(Camera::PERSPECTIVE)).with_transform(Transform {
+            position: Vec3::new(0.0, 0.0, 300.0),
+            ..Transform::default()
+        }),
+    );
+    scene.set_camera(Some(camera));
+    scene.add(
+        None,
+        Node::new(NodeKind::Light(Light::DIRECTIONAL)).with_transform(Transform {
+            rotation: Quat::from_euler_degrees(Vec3::new(-30.0, 20.0, 0.0)),
+            ..Transform::default()
+        }),
+    );
+    scene.add(
+        None,
+        Node::new(NodeKind::Model(Model {
+            mesh: MeshSource::Primitive(Primitive::Rectangle),
+            material,
+        }))
+        .with_transform(Transform {
+            rotation: Quat::from_euler_degrees(Vec3::new(0.0, 180.0, 0.0)),
+            scale: Vec3::new(3.0, 3.0, 1.0),
+            ..Transform::default()
+        }),
+    );
+    scene
+}
+
+fn principled() -> Material {
+    Material::Principled(PrincipledMaterial {
+        base_color: Color::rgb(0.25, 0.5, 0.75),
+        metalness: 0.25,
+        roughness: 0.6,
+        emissive: [0.1, 0.2, 0.3],
+        cull_mode: CullMode::None,
+        ..PrincipledMaterial::default()
+    })
+}
+
+/// The pixels the square's left edge lit on the middle row, and its top
+/// edge on the middle column: the edges are a pixel or two wide, and where
+/// each falls differs between the two ways a little.
+fn edge_pixels(pic: &Rgba) -> Vec<[u8; 4]> {
+    let mut lit = Vec::new();
+    for x in 0..SIDE / 2 {
+        let p = pic.pixel(x, SIDE / 2);
+        if p[..3] != [0, 0, 0] {
+            lit.push(p);
+        }
+    }
+    for y in 0..SIDE / 2 {
+        let p = pic.pixel(SIDE / 2, y);
+        if p[..3] != [0, 0, 0] {
+            lit.push(p);
+        }
+    }
+    lit
+}
+
+/// The square drawn with its triangles outlined, where the device can,
+/// then with its edges as lines.
+fn both_ways(gpu: &mut Offscreen, scene: &Scene) -> [(&'static str, Rgba); 2] {
+    gpu.renderer.set_polygon_lines(true);
+    let outlined = gpu.render(scene, SIDE, SIDE).unwrap();
+    gpu.renderer.set_polygon_lines(false);
+    let lines = gpu.render(scene, SIDE, SIDE).unwrap();
+    gpu.renderer.set_polygon_lines(true);
+    [("outlined", outlined), ("lines", lines)]
+}
+
+fn near(got: [u8; 4], want: [u8; 3], tolerance: u8) -> bool {
+    (0..3).all(|i| got[i].abs_diff(want[i]) <= tolerance)
+}
+
+#[test]
+fn the_edges_of_a_square_turned_away_show_its_normal_flipped_both_ways() {
+    let Some(mut gpu) = offscreen() else { return };
+    let scene = square(MaterialOverride::Normals, principled());
+    for (way, pic) in both_ways(&mut gpu, &scene) {
+        let lit = edge_pixels(&pic);
+        assert!(!lit.is_empty(), "{way}: no edge drawn");
+        // An edge pixel only partly covered is darker, never another hue.
+        let brightest = lit.iter().max_by_key(|p| p[2]).unwrap();
+        assert!(
+            near(*brightest, TOWARDS, 8),
+            "{way}: the edge is {brightest:?}, not {TOWARDS:?}: {lit:?}"
+        );
+    }
+}
+
+#[test]
+fn the_edges_of_a_square_turned_away_are_lit_alike_both_ways() {
+    let Some(mut gpu) = offscreen() else { return };
+    let scene = square(MaterialOverride::None, principled());
+    let [(_, outlined), (_, lines)] = both_ways(&mut gpu, &scene);
+    let brightest = |pic: &Rgba| {
+        let lit = edge_pixels(pic);
+        *lit.iter()
+            .max_by_key(|p| u32::from(p[0]) + u32::from(p[1]) + u32::from(p[2]))
+            .expect("an edge drawn")
+    };
+    let (a, b) = (brightest(&outlined), brightest(&lines));
+    assert!(
+        near(b, [a[0], a[1], a[2]], 8),
+        "drawn as lines, the edge is {b:?}; outlined, {a:?}"
+    );
+}
+
+#[cfg(feature = "snippets")]
+#[test]
+fn a_custom_material_sees_the_side_an_edge_shows_both_ways() {
+    use std::sync::Arc;
+
+    use ljos_3d::{CustomMaterial, snippet};
+
+    let Some(mut gpu) = offscreen() else { return };
+    let program = snippet::material(
+        None,
+        Some("void MAIN() { FRAGCOLOR = vec4(normalize(NORMAL) * 0.5 + 0.5, 1.0); }"),
+        false,
+        &[],
+        &[],
+    )
+    .unwrap_or_else(|e| panic!("{e}"));
+    let mut material = CustomMaterial::new(Arc::new(program));
+    material.cull_mode = CullMode::None;
+    let scene = square(MaterialOverride::None, Material::Custom(material));
+    for (way, pic) in both_ways(&mut gpu, &scene) {
+        let lit = edge_pixels(&pic);
+        assert!(!lit.is_empty(), "{way}: no edge drawn");
+        let brightest = lit.iter().max_by_key(|p| p[2]).unwrap();
+        assert!(
+            near(*brightest, TOWARDS, 8),
+            "{way}: the edge is {brightest:?}, not {TOWARDS:?}: {lit:?}"
+        );
+    }
+}
