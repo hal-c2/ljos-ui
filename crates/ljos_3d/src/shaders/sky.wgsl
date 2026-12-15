@@ -37,10 +37,11 @@ fn vs_main(@builtin(vertex_index) i: u32) -> VsOut {
 @fragment
 fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
     // From the near plane to the far one: the ray for a perspective camera
-    // and an orthographic one alike.
+    // and an orthographic one alike. Scaled by both w's, so a far plane at
+    // infinity (w 0, a direction) gives the direction and no division by 0.
     let near = frame.sky * vec4<f32>(in.ndc, 0.0, 1.0);
     let far = frame.sky * vec4<f32>(in.ndc, 1.0, 1.0);
-    let d = far.xyz / far.w - near.xyz / near.w;
+    let d = far.xyz * near.w - near.xyz * far.w;
     let p = (frame.probe_rot * vec4<f32>(d, 0.0)).xyz;
     // The blur already scaled to the level where the probe is wholly rough,
     // which the renderer knows for each kind of probe.
