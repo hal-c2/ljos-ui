@@ -46,6 +46,25 @@ impl Wire {
             Wire::Edges
         }
     }
+
+    /// Which of a mesh's indices are drawn: its edges, when they are drawn
+    /// as a line list and the mesh has them, or its triangles. A line list
+    /// with no edges draws nothing, as its triangles read as lines would
+    /// pair up vertices no edge joins.
+    pub(crate) fn drawn<E>(self, edges: Option<E>) -> Option<Drawn<E>> {
+        match (self, edges) {
+            (Wire::Edges, Some(edges)) => Some(Drawn::Edges(edges)),
+            (Wire::Edges, None) => None,
+            _ => Some(Drawn::Triangles),
+        }
+    }
+}
+
+/// The indices [`Wire::drawn`] picks.
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) enum Drawn<E> {
+    Triangles,
+    Edges(E),
 }
 
 /// The primitive state of a draw of `topology`, culled `cull`.
@@ -101,6 +120,16 @@ pub(crate) fn edge_indices(indices: &[u32]) -> Vec<u32> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_line_list_without_edges_draws_nothing() {
+        assert_eq!(Wire::Edges.drawn(Some(7)), Some(Drawn::Edges(7)));
+        assert_eq!(Wire::Edges.drawn(None::<u32>), None);
+        for wire in [Wire::Off, Wire::Polygon] {
+            assert_eq!(wire.drawn(Some(7)), Some(Drawn::Triangles));
+            assert_eq!(wire.drawn(None::<u32>), Some(Drawn::Triangles));
+        }
+    }
 
     #[test]
     fn a_shared_edge_is_drawn_once() {

@@ -3392,12 +3392,19 @@ impl Renderer {
                     bind_mesh(&mut pass, mesh, &target.instances.buffer, draw.copies);
                     bound_mesh = Some((draw.mesh, draw.copies.first));
                 }
-                match (draw.key.wire, &mesh.edges) {
-                    (Wire::Edges, Some((edges, count))) => {
+                match draw.key.wire.drawn(mesh.edges.as_ref()) {
+                    Some(wire::Drawn::Edges((edges, count))) => {
                         pass.set_index_buffer(edges.slice(..), wgpu::IndexFormat::Uint32);
                         pass.draw_indexed(0..*count, 0, 0..draw.copies.count);
+                        // The next mesh bound is bound whole again.
+                        bound_mesh = None;
                     }
-                    _ => pass.draw_indexed(0..mesh.count, 0, 0..draw.copies.count),
+                    Some(wire::Drawn::Triangles) => {
+                        pass.draw_indexed(0..mesh.count, 0, 0..draw.copies.count);
+                    }
+                    // Edges that could not be made, as the geometry is
+                    // gone or no longer decodes.
+                    None => {}
                 }
             }
         }
