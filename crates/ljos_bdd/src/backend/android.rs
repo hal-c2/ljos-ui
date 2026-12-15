@@ -209,6 +209,22 @@ fn about_package<'a>(activities: &'a str, package: &str, most: usize) -> Vec<&'a
         .collect()
 }
 
+/// The logcat of the application's own errors (a panic among them) and
+/// of the system's word on processes, with no other tag.
+const ENDINGS: &str = "logcat -d -s ljos:E ActivityManager:I";
+
+/// The last `most` lines of `log` ([`ENDINGS`]) that tell why `package`
+/// went: its errors, and its processes that died.
+fn endings<'a>(log: &'a str, package: &str, most: usize) -> Vec<&'a str> {
+    let process = format!("Process {package} ");
+    let told: Vec<&str> = log
+        .lines()
+        .filter(|l| l.contains(" E ljos") || (l.contains(&process) && l.contains("has died")))
+        .map(str::trim)
+        .collect();
+    told[told.len().saturating_sub(most)..].to_vec()
+}
+
 /// The count the system shows on `package`'s icon, from `dumpsys
 /// notification --noredact`: the number of its notification in the badge
 /// channel, when the system lets that notification show a badge (the
@@ -1159,9 +1175,15 @@ impl Phone {
         let windows = said(self.shell("dumpsys window"));
         let focus = focused_window(&windows).unwrap_or("nothing");
         let log = said(self.shell("logcat -d -t 40"));
+        // Logcat's end is the system's noise by the time the wait gives up:
+        // why the application went (its own panic, the system's word on
+        // its process) is further back (#1422).
+        let ended = said(self.shell(ENDINGS));
+        let ended = endings(&ended, &self.id, 20);
         format!(
             "am start said:\n{}\nin front: {}\nthe application's records:\n{}\n\
-             its process: {process}\nthe focus: {focus}\nlogcat's last lines:\n{}",
+             its process: {process}\nthe focus: {focus}\nwhat the application \
+             said wrong and how its processes ended:\n{}\nlogcat's last lines:\n{}",
             started.trim(),
             if resumed.is_empty() {
                 "nothing resumed".to_owned()
@@ -1172,6 +1194,11 @@ impl Phone {
                 "none".to_owned()
             } else {
                 records.join("\n")
+            },
+            if ended.is_empty() {
+                "nothing".to_owned()
+            } else {
+                ended.join("\n")
             },
             log.trim_end()
         )
@@ -3367,7 +3394,7 @@ mod tests {
         ACTION_SCROLL_BACKWARD, ACTION_SCROLL_FORWARD, ACTION_SET_SELECTION, AndroidBackend,
         Argument, Asked, BackendError, FORGET_EVENTS, ROLE_CLASSES, Setting, Shown, Watched,
         abort_query, about_package, access_is_on, ask_extras, asked, asks_again, badge_in,
-        class_of_role, clipboard_call, display_turn, download_path, dropped_touches,
+        class_of_role, clipboard_call, display_turn, download_path, dropped_touches, endings,
         focused_window, forwards_port, front_record, is_dont_keep, is_question, kept_permissions,
         locked_to, not_idle, not_put_back, package_in_front, percent_decoded, permission_asked,
         permission_button, picker_shown, picture_size, platform_action, port_taken_here, quoted,
@@ -4086,6 +4113,27 @@ mod tests {
             Vec::<&str>::new()
         );
         assert!(about_package(activities, "dev.ljos", 12).is_empty());
+    }
+
+    // As run 49537254150's logcat told it: the application's thread
+    // panicked making a surface, and its process died with it.
+    #[test]
+    fn an_application_that_went_is_told_by_its_errors_and_its_end() {
+        let log = "12-15 12:31:38.753   663   696 I ActivityManager: Start proc 8296:dev.ljos.app/u0a216\n\
+             12-15 12:31:40.157  8296  8314 E ljos    : ljos_shell::android: panicked at instance.rs:480:69:\n\
+             12-15 12:31:40.157  8296  8314 E ljos    : AndroidSurface failed: ERROR_NATIVE_WINDOW_IN_USE_KHR\n\
+             12-15 12:31:40.300   663  1408 I ActivityManager: Process com.other (pid 77) has died: cch\n\
+             12-15 12:31:40.327   663  1408 I ActivityManager: Process dev.ljos.app (pid 8296) has died: prcp CRE\n";
+        assert_eq!(
+            endings(log, "dev.ljos.app", 20),
+            [
+                "12-15 12:31:40.157  8296  8314 E ljos    : ljos_shell::android: panicked at instance.rs:480:69:",
+                "12-15 12:31:40.157  8296  8314 E ljos    : AndroidSurface failed: ERROR_NATIVE_WINDOW_IN_USE_KHR",
+                "12-15 12:31:40.327   663  1408 I ActivityManager: Process dev.ljos.app (pid 8296) has died: prcp CRE",
+            ]
+        );
+        assert_eq!(endings(log, "dev.ljos.app", 1).len(), 1);
+        assert_eq!(endings(log, "dev.ljos", 20).len(), 2);
     }
 
     #[test]
