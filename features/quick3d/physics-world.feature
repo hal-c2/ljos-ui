@@ -265,6 +265,41 @@ Feature: A world of falling bodies
       And 300 milliseconds pass
       Then the property "y" of "box" is at most 195
 
+    Scenario: A body moved out of a paused world's scene falls in the world it enters
+      Given the QML:
+        """qml
+        import QtQuick
+        import QtQuick3D
+        import QtQuick3D.Physics
+        Item {
+          objectName: "root"
+          function pause() { held.running = false }
+          function move() { box.parent = falling }
+          View3D {
+            Node {
+              id: still
+              PhysicsWorld { id: held; scene: still; gravity: Qt.vector3d(0, 0, 0) }
+              DynamicRigidBody {
+                id: box
+                objectName: "box"; y: 200
+                collisionShapes: BoxShape {}
+              }
+            }
+            Node {
+              id: falling
+              PhysicsWorld { scene: falling }
+            }
+          }
+        }
+        """
+      When 300 milliseconds pass
+      Then the property "y" of "box" is 200
+      When the method "pause" of "root" is called
+      And 100 milliseconds pass
+      And the method "move" of "root" is called
+      And 300 milliseconds pass
+      Then the property "y" of "box" is at most 195
+
     Scenario: A world whose scene changes simulates the new one only
       Given the QML:
         """qml
