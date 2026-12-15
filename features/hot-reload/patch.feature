@@ -1753,6 +1753,33 @@ Feature: What a reload changes
       Then the property "order" of "root" is "a,c,b"
       And the property "x" of "box" is at least 40
 
+    Scenario: An object that is not an item, added before another in a Popup, is in its place
+      Given the QML:
+        """qml
+        import QtQuick
+        import QtQuick.Controls
+        Item {
+          id: root; objectName: "root"
+          property string order: ""
+          Popup { id: holder; QtObject { objectName: "a" } QtObject { objectName: "b" } }
+          function probe() { order = Array.from(holder.contentData).map(o => o.objectName).join() }
+        }
+        """
+      When the file "Scenario.qml" is changed to:
+        """qml
+        import QtQuick
+        import QtQuick.Controls
+        Item {
+          id: root; objectName: "root"
+          property string order: ""
+          Popup { id: holder; QtObject { objectName: "a" } QtObject { objectName: "c" } QtObject { objectName: "b" } }
+          function probe() { order = Array.from(holder.contentData).map(o => o.objectName).join() }
+        }
+        """
+      And a reload happens
+      And the method "probe" of "root" is called
+      Then the property "order" of "root" is "a,c,b"
+
     Scenario: An object added before another in a SwipeView is in its place
       Given the QML:
         """qml

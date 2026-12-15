@@ -24,7 +24,7 @@ use ljos_engine::{
 use rustc_hash::FxHashMap;
 use smallvec::SmallVec;
 
-use crate::item::{Item, is_item};
+use crate::item::is_item;
 
 /// `Controller` (Ljos.Core).
 #[derive(Debug, Default, LjosObject)]

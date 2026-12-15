@@ -75,7 +75,8 @@ pub struct Item {
         list,
         append = crate::tree::item_data_append,
         insert = crate::tree::item_data_insert,
-        remove = crate::tree::item_data_remove
+        remove = crate::tree::item_data_remove,
+        change = crate::tree::data_changed
     )]
     pub data: LjosList,
     /// Appending makes the item a child, as Qt's `children` does.
