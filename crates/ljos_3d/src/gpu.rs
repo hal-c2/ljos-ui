@@ -1944,7 +1944,10 @@ impl Renderer {
     /// are drawn as one, the copies of one instanced draw: on unless turned
     /// off, which draws each on its own, as to compare the two.
     pub fn set_batching(&mut self, on: bool) {
-        self.batching = on;
+        if self.batching != on {
+            self.batching = on;
+            self.settings += 1;
+        }
     }
 
     /// Whether a wireframe is drawn as its triangles outlined, where the
