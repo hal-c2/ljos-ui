@@ -3015,6 +3015,7 @@ impl Renderer {
                 &bounds,
                 camera.as_ref().map(|(camera, _)| shadow::View {
                     camera,
+                    view: &view,
                     view_proj: &view_proj,
                 }),
                 device.limits().max_texture_dimension_2d,
