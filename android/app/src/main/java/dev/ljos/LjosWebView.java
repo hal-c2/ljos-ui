@@ -22,6 +22,7 @@ import android.view.ViewGroup;
 import android.view.inputmethod.EditorInfo;
 import android.view.inputmethod.InputConnection;
 import android.webkit.ConsoleMessage;
+import android.webkit.JavascriptInterface;
 import android.webkit.PermissionRequest;
 import android.webkit.RenderProcessGoneDetail;
 import android.webkit.WebChromeClient;
@@ -33,6 +34,9 @@ import android.webkit.WebView;
 import android.webkit.WebViewClient;
 import android.widget.FrameLayout;
 import java.nio.ByteBuffer;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.SecureRandom;
 import java.util.HashMap;
 import java.util.Map;
 import org.json.JSONException;
@@ -86,6 +90,7 @@ public final class LjosWebView {
     private static final int EV_CONSOLE = 8;
     private static final int EV_RENDERER_GONE = 9;
     private static final int EV_CLOSE = 10;
+    private static final int EV_MESSAGE = 11;
 
     private static final Handler main = new Handler(Looper.getMainLooper());
 
@@ -258,6 +263,18 @@ public final class LjosWebView {
         String userAgent;
         /** What runs in every page as it starts loading. */
         String scripts;
+        /**
+         * The page's way to its view: the name of the bridge every frame is
+         * given, and the function the main frame's prelude is, called with
+         * {@link #secret}.
+         */
+        String bridge;
+        String host;
+        /**
+         * What a message the bridge takes must carry: only the main frame's
+         * prelude holds it, so a frame inside the page cannot post.
+         */
+        final String secret = secret();
         /** The renderer went away: the next load makes a WebView again. */
         boolean gone;
 
@@ -280,6 +297,27 @@ public final class LjosWebView {
             background = (int) start.optLong("background", 0xffffffffL);
             userAgent = start.optString("userAgent", "");
             scripts = start.optString("scripts", "");
+            bridge = start.optString("bridge", "");
+            host = start.optString("host", "");
+        }
+
+        static String secret() {
+            byte[] bytes = new byte[32];
+            new SecureRandom().nextBytes(bytes);
+            StringBuilder hex = new StringBuilder();
+            for (byte b : bytes) {
+                hex.append(String.format("%02x", b));
+            }
+            return hex.toString();
+        }
+
+        /** What runs in a page as it starts: the way to its view, then the scripts. */
+        String pageStart() {
+            String out = "";
+            if (!host.isEmpty()) {
+                out = "(" + host + ")(" + JSONObject.quote(secret) + ");";
+            }
+            return out + scripts;
         }
 
         int device(double logical) {
@@ -312,6 +350,9 @@ public final class LjosWebView {
             web.setInitialScale(initialScale());
             web.setWebViewClient(new Client(this));
             web.setWebChromeClient(new Chrome(this));
+            if (javascript && !bridge.isEmpty()) {
+                web.addJavascriptInterface(new Bridge(this), bridge);
+            }
             web.setVisibility(hidden ? View.INVISIBLE : View.VISIBLE);
             holder(activity).layout.addView(web, params());
             read();
@@ -612,6 +653,32 @@ public final class LjosWebView {
         }
     }
 
+    /**
+     * What every frame of a page sees as the bridge: it takes a message
+     * only with the view's secret, which only the main frame's prelude
+     * holds. Its calls come on a thread of the WebView's, so the message
+     * goes on on the main thread, after what the page did before it.
+     */
+    private static final class Bridge {
+        private final Page page;
+        private final byte[] secret;
+
+        Bridge(Page page) {
+            this.page = page;
+            this.secret = page.secret.getBytes(StandardCharsets.UTF_8);
+        }
+
+        @JavascriptInterface
+        public void post(String secret, String json) {
+            if (secret == null
+                    || json == null
+                    || !MessageDigest.isEqual(this.secret, secret.getBytes(StandardCharsets.UTF_8))) {
+                return;
+            }
+            main.post(() -> page.event(EV_MESSAGE, json, null, 0, 0));
+        }
+    }
+
     private static final class Client extends WebViewClient {
         private final Page page;
 
@@ -622,8 +689,9 @@ public final class LjosWebView {
         @Override
         public void onPageStarted(WebView view, String url, Bitmap favicon) {
             page.event(EV_PAGE_STARTED, url, null, 0, 0);
-            if (!page.scripts.isEmpty()) {
-                view.evaluateJavascript(page.scripts, null);
+            String start = page.pageStart();
+            if (!start.isEmpty()) {
+                view.evaluateJavascript(start, null);
             }
         }
 

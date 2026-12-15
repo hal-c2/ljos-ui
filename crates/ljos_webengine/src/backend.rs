@@ -106,7 +106,6 @@ pub enum Event {
     Message(String),
     /// What the engine's log is to say of how the backend served the
     /// page, as why a page's question went on without the view asked.
-    #[cfg_attr(not(web_cef), allow(dead_code))]
     Note(String),
 }
 

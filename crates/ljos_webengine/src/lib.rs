@@ -38,6 +38,8 @@ mod backend;
 #[cfg(web_cef)]
 mod cef;
 mod errors;
+#[cfg(any(test, web_cef, web_system))]
+mod host;
 mod input;
 pub mod mac_bundle;
 #[cfg(any(test, web_system))]

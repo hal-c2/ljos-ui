@@ -23,8 +23,9 @@ use ljos_jni::jni::{Env, EnvUnowned, jni_sig, jni_str};
 use ljos_jni::{JavaError, app_class, with_java};
 use ljos_render::{ImageHandle, PixelRect};
 
-use super::{Loads, console_level, page_scripts, script_value, wrap_script};
+use super::{BRIDGE, Loads, console_level, host_function, page_scripts, script_value, wrap_script};
 use crate::backend::{Browser, Event, Key, Mouse, MouseKind, Sink, Start};
+use crate::host::deliver_script;
 use crate::types::Script;
 
 /// One view's page, as the WebView's callbacks find it.
@@ -86,6 +87,7 @@ mod ev {
     pub const CONSOLE: i32 = 8;
     pub const RENDERER_GONE: i32 = 9;
     pub const CLOSE: i32 = 10;
+    pub const MESSAGE: i32 = 11;
 }
 
 /// `MotionEvent`'s actions, as a [`Mouse`] becomes a touch.
@@ -163,6 +165,8 @@ fn start_json(start: &Start) -> String {
         "hidden": start.hidden,
         "userAgent": start.profile.user_agent,
         "scripts": page_scripts(&start.scripts),
+        "bridge": BRIDGE,
+        "host": host_function(),
     })
     .to_string()
 }
@@ -303,6 +307,11 @@ impl Browser for SystemView {
 
     fn set_scripts(&self, scripts: &[Script]) {
         self.call(op::SCRIPTS, &page_scripts(scripts), 0.0, 0.0, 0.0);
+    }
+
+    fn post_message(&self, json: &str) {
+        // Id 0: what the page answers comes as a message of its own.
+        self.call(op::RUN, &deliver_script(json), 0.0, 0.0, 0.0);
     }
 
     // A pointer is a finger to a phone's WebView: it scrolls and taps as
@@ -455,6 +464,7 @@ pub extern "system" fn Java_dev_ljos_LjosWebView_nativeEvent<'caller>(
                     code: 0,
                 }],
                 ev::CLOSE => vec![Event::CloseRequested],
+                ev::MESSAGE => vec![Event::Message(a)],
                 _ => Vec::new(),
             };
             for event in events {

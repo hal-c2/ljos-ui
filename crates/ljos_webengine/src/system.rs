@@ -7,6 +7,7 @@
 //! machine.
 
 use crate::backend::{Event, LoadStatus};
+use crate::host::{HOST, POSTING};
 use crate::types::{DEFERRED, DOCUMENT_READY, Script};
 
 #[cfg(web_system)]
@@ -235,6 +236,25 @@ pub(crate) fn page_scripts(scripts: &[Script]) -> String {
     out
 }
 
+/// The name the Java side gives its bridge in every frame of a page.
+pub(crate) const BRIDGE: &str = "__ljosBridge";
+
+/// The page's way to its view on the system WebView, as a function of the
+/// view's secret: the Java side calls it with the secret as each page
+/// starts. The bridge is in every frame and takes only messages that carry
+/// the secret, which only the main frame's [`POSTING`] holds, so a frame
+/// inside the page (an advertisement, a widget of another site) cannot
+/// speak for the page, as on CEF. Run in a document that has it already,
+/// it does nothing.
+pub(crate) fn host_function() -> String {
+    format!(
+        "function(secret){{if(globalThis.top!==globalThis||'ljosHost' in globalThis)return;\
+         const bridge=globalThis.{BRIDGE};\
+         if(bridge)Object.defineProperty(globalThis,'{POSTING}',{{value:text=>bridge.post(secret,text)}});\
+         {HOST}}}"
+    )
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -357,6 +377,17 @@ mod tests {
     fn a_wrapped_script_quotes_its_source() {
         let wrapped = wrap_script("document.title + \"'\"\n");
         assert!(wrapped.contains(r#"(0,eval)("document.title + \"'\"\n")"#));
+    }
+
+    #[test]
+    fn the_secret_is_in_the_main_frame_s_way_out_only() {
+        let f = host_function();
+        assert!(f.starts_with("function(secret){if(globalThis.top!==globalThis"));
+        assert!(f.contains(&format!(
+            "'{POSTING}',{{value:text=>bridge.post(secret,text)}}"
+        )));
+        assert!(f.contains(&format!("globalThis.{BRIDGE};")));
+        assert!(f.ends_with(&format!("{HOST}}}")));
     }
 
     #[test]
