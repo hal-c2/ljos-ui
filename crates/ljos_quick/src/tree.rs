@@ -7,6 +7,10 @@
 //! (a QML `parent:` assignment, the object creator, native code) keeps the
 //! lists right. `Item.data` appends go through [`item_data_append`].
 
+use std::cell::RefCell;
+use std::collections::HashMap;
+use std::rc::Rc;
+
 use ljos_engine::{Cx, Engine, EngineError, ObjectId, PropIndex, Provenance, Value, WriteKind};
 
 use crate::item::{Item, is_item};
@@ -50,10 +54,70 @@ pub(crate) fn item_data_insert(
 /// The `Item.data` remove hook: an item a script takes out has no parent,
 /// anything else is no longer a resource.
 pub(crate) fn item_data_remove(cx: &Cx, child: ObjectId) -> Result<(), EngineError> {
-    if is_item(cx.engine, child) {
-        set_parent_item(cx.engine, child, None)
+    take_from_data(cx.engine, cx.this, child)
+}
+
+/// Takes `child` out of `item`'s `data` as a script that removes it
+/// does: an item no longer has a parent, anything else is no longer a
+/// resource. For a host whose own list is its content item's.
+pub fn take_from_data(engine: &Engine, item: ObjectId, child: ObjectId) -> Result<(), EngineError> {
+    if is_item(engine, child) {
+        set_parent_item(engine, child, None)
     } else {
-        forget_resource(cx.engine, cx.this, child)
+        forget_resource(engine, item, child)
+    }
+}
+
+/// Who is told that an item's `data` changed, by item: `data` has no
+/// change signal (Qt's has none), so what shows it as a list of its own
+/// (a popup's `contentData`) is told here.
+#[derive(Default)]
+struct DataFollowers(RefCell<HashMap<ObjectId, Vec<(ObjectId, Told)>>>);
+
+/// What a follower of an item's `data` is told with.
+type Told = Rc<dyn Fn(&Engine)>;
+
+/// Tells `f` each time `item`'s `data` changes, on behalf of `follower`,
+/// until [`unfollow_data`] or one of the two is gone. A follower follows
+/// an item once: following it again replaces what it is told.
+pub fn follow_data(engine: &Engine, item: ObjectId, follower: ObjectId, f: Told) {
+    let all = engine.extension::<DataFollowers>();
+    let mut all = all.0.borrow_mut();
+    all.retain(|i, fs| {
+        fs.retain(|(o, _)| engine.is_alive(*o));
+        engine.is_alive(*i) && !fs.is_empty()
+    });
+    let fs = all.entry(item).or_default();
+    fs.retain(|(o, _)| *o != follower);
+    fs.push((follower, f));
+}
+
+/// Stops what [`follow_data`] started for `follower` on `item`.
+pub fn unfollow_data(engine: &Engine, item: ObjectId, follower: ObjectId) {
+    let all = engine.extension::<DataFollowers>();
+    let mut all = all.0.borrow_mut();
+    if let Some(fs) = all.get_mut(&item) {
+        fs.retain(|(o, _)| *o != follower);
+        if fs.is_empty() {
+            all.remove(&item);
+        }
+    }
+}
+
+/// The `Item.data` change hook: tells the item's followers.
+pub(crate) fn data_changed(cx: &Cx, _: PropIndex) {
+    let e = cx.engine;
+    let all = e.extension::<DataFollowers>();
+    let told: Vec<Told> = match all.0.borrow().get(&cx.this) {
+        Some(fs) => fs
+            .iter()
+            .filter(|(o, _)| e.is_alive(*o))
+            .map(|(_, f)| f.clone())
+            .collect(),
+        None => return,
+    };
+    for f in told {
+        f(e);
     }
 }
 

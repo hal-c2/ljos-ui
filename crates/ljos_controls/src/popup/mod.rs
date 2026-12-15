@@ -263,7 +263,7 @@ pub struct Popup {
     pub background: Option<ObjectId>,
     #[ljos(notify, holds = "Item")]
     pub content_item: Option<ObjectId>,
-    #[ljos(notify, list, append = popup_append, insert = popup_insert)]
+    #[ljos(notify, list, append = popup_append, insert = popup_insert, remove = popup_remove)]
     pub content_data: LjosList,
     #[ljos(notify, list)]
     pub content_children: LjosList,
@@ -408,6 +408,10 @@ fn popup_append(cx: &Cx, child: ObjectId) -> Result<(), EngineError> {
 
 fn popup_insert(cx: &Cx, child: ObjectId, anchor: ObjectId) -> Result<(), EngineError> {
     kind_of(cx.engine, cx.this).insert(cx, child, anchor)
+}
+
+fn popup_remove(cx: &Cx, child: ObjectId) -> Result<(), EngineError> {
+    crate::containers::host_remove(cx, child, POPUP)
 }
 
 #[ljos_impl]

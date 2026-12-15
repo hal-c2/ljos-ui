@@ -73,7 +73,10 @@ fn host_put(
                 None => set_parent_item(e, child, Some(ci))?,
             }
         } else {
-            e.list_append(ci, Item::DATA.index, child)?;
+            match anchor {
+                Some(a) => drop(e.list_insert(ci, Item::DATA.index, child, a)?),
+                None => e.list_append(ci, Item::DATA.index, child)?,
+            }
             ljos_quick::controller::adopt(e, child, ci)?;
         }
         // Now, for a script that reads the lists right after it pushed.
@@ -114,6 +117,28 @@ fn host_put(
     Ok(())
 }
 
+/// The remove hook of a host's `contentData`, as a script that takes
+/// entries out runs it (`contentData.length = 0`): a following host's
+/// list is its content item's `data`, so the entry leaves that (checked
+/// on qml6: the content item is emptied, children too); another's only
+/// leaves the host's list.
+pub(crate) fn host_remove(cx: &Cx, child: ObjectId, host: Host) -> Result<(), EngineError> {
+    let e = cx.engine;
+    let complete = e
+        .flags(cx.this)
+        .is_some_and(|f| f.contains(ObjectFlags::COMPLETED));
+    if complete
+        && follows(e, cx.this, host)
+        && let Some(ci) = e
+            .untrack(|| object(e, cx.this, host.content_item))
+            .filter(|c| is_item(e, *c))
+    {
+        ljos_quick::take_from_data(e, ci, child)?;
+        return mirror_content(e, cx.this, host);
+    }
+    e.list_remove(cx.this, host.content_data, child).map(drop)
+}
+
 /// Whether `obj`'s content lists follow its content item. A `ScrollView`
 /// keeps what was declared in it (Qt lists nothing there and warns), and
 /// a menu keeps its own items.
@@ -130,8 +155,8 @@ fn follows(engine: &Engine, obj: ObjectId, host: Host) -> bool {
 /// while what was declared stays with the item it was declared into.
 /// Written only when they differ, so what binds to them is not woken for
 /// nothing. Tracks the content item and its children; `data` tells no
-/// change, so what goes into it through the host syncs at once
-/// ([`host_put`]).
+/// change, so the host follows it ([`ljos_quick::follow_data`]) to hear
+/// of a resource put straight into the content item.
 fn mirror_content(engine: &Engine, obj: ObjectId, host: Host) -> Result<(), EngineError> {
     let ci = object(engine, obj, host.content_item).filter(|c| is_item(engine, *c));
     let alive = |prop: PropIndex, tracked: bool| -> Vec<Value> {
@@ -285,13 +310,28 @@ pub(crate) fn host_complete(engine: &Engine, obj: ObjectId, host: Host) -> Resul
         // acts on the host's content, so it goes to the item that
         // replaces the one it was acting on; Qt has no Controllers to say
         // otherwise. One effect for both: every closed popup pays for it.
-        let was = std::cell::Cell::new(first);
+        // `was` is the last content item there was: one taken away
+        // (`contentItem = null`) keeps its Controllers until the next.
+        let was = std::cell::Cell::new(None);
         engine.effect_in(obj, move |e| {
             let ci = object(e, obj, host.content_item).filter(|c| e.is_alive(*c) && is_item(e, *c));
-            if let Some(old) = was.replace(ci).filter(|o| Some(*o) != ci && e.is_alive(*o))
-                && let Some(ci) = ci
+            if let Some(ci) = ci
+                && was.get() != Some(ci)
             {
-                check(e, "contentItem", e.untrack(|| move_controllers(e, old, ci)));
+                if let Some(old) = was.replace(Some(ci)) {
+                    ljos_quick::unfollow_data(e, old, obj);
+                    if e.is_alive(old) {
+                        check(e, "contentItem", e.untrack(|| move_controllers(e, old, ci)));
+                    }
+                }
+                ljos_quick::follow_data(
+                    e,
+                    ci,
+                    obj,
+                    std::rc::Rc::new(move |e| {
+                        check(e, "contentData", mirror_content(e, obj, host))
+                    }),
+                );
             }
             check(e, "contentData", mirror_content(e, obj, host));
         })?;
@@ -337,7 +377,7 @@ pub(crate) fn content_size(engine: &Engine, obj: ObjectId, host: Host, size: Pro
 pub struct Pane {
     #[ljos(base)]
     pub control: Control,
-    #[ljos(notify, list, append = pane_append, insert = pane_insert)]
+    #[ljos(notify, list, append = pane_append, insert = pane_insert, remove = pane_remove)]
     pub content_data: LjosList,
     #[ljos(notify, list)]
     pub content_children: LjosList,
@@ -374,6 +414,10 @@ fn pane_append(cx: &Cx, child: ObjectId) -> Result<(), EngineError> {
 
 fn pane_insert(cx: &Cx, child: ObjectId, anchor: ObjectId) -> Result<(), EngineError> {
     host_insert(cx, child, anchor, PANE)
+}
+
+fn pane_remove(cx: &Cx, child: ObjectId) -> Result<(), EngineError> {
+    host_remove(cx, child, PANE)
 }
 
 #[ljos_impl]
