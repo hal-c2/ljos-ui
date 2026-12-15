@@ -1593,6 +1593,10 @@ fn mentions(src: &str, word: &str) -> bool {
 // A snippet runs in a function the WGSL entry point calls, where naga's
 // gl_FragCoord is never written and reads as zero: it is the same place as
 // FRAGCOORD, which the entry point hands over.
+// Qt 6.12: an unshaded material's fragment shader has none of NORMAL,
+// TANGENT, BINORMAL, UV0, VIEW_VECTOR, VAR_COLOR or the VAR_WORLD_ ones;
+// reading one does not compile, and the material draws nothing. Ljós gives
+// both kinds the same keywords (#1429).
 const FRAGMENT_KEYWORDS: &str = "\
 #define gl_FragCoord FRAGCOORD
 vec4 BASE_COLOR; vec3 EMISSIVE_COLOR; float METALNESS; float ROUGHNESS; float SPECULAR_AMOUNT;\n\
