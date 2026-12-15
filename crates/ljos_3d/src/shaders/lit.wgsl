@@ -756,6 +756,7 @@ struct EdgeOut {
     @location(5) color: vec4<f32>,
     // 1 for the triangle's front, -1 for its back; its corners agree.
     @location(6) facing: f32,
+    @location(7) lightmap_uv: vec2<f32>,
 };
 
 // Which side of the triangle of clip positions a, b, c is turned to the
@@ -773,7 +774,7 @@ fn edge_facing(a: vec4<f32>, b: vec4<f32>, c: vec4<f32>) -> f32 {
 }
 
 fn edge_out(v: VsOut, facing: f32) -> EdgeOut {
-    return EdgeOut(v.clip, v.normal, v.world, v.uv, v.tangent, v.uv1, v.color, facing);
+    return EdgeOut(v.clip, v.normal, v.world, v.uv, v.tangent, v.uv1, v.color, facing, v.lightmap_uv);
 }
 
 const CORNER_TEXELS: u32 = 7u;
@@ -830,21 +831,22 @@ fn vs_extra_edges(
     @location(2) uv: vec2<f32>,
     @location(3) tangent: vec4<f32>,
     copy: Instance,
-    @location(8) uv1: vec2<f32>,
+    @location(8) uvs: vec4<f32>,
     @location(9) joints: vec4<u32>,
     @location(10) weights: vec4<f32>,
     @location(12) color: vec4<f32>,
     @location(13) next: u32,
     @location(14) after: u32,
 ) -> EdgeOut {
-    let v = extra_vertex(position, normal, uv, tangent, copy, uv1, joints, weights, color);
+    var v = extra_vertex(position, normal, uv, tangent, copy, uvs.xy, joints, weights, color);
+    v.lightmap_uv = uvs.zw;
     let facing = edge_facing(v.clip, corner_clip(next, copy, true), corner_clip(after, copy, true));
     return edge_out(v, facing);
 }
 
 @fragment
 fn fs_edges(raw: EdgeOut) -> @location(0) vec4<f32> {
-    let v = VsOut(raw.clip, raw.normal, raw.world, raw.uv, raw.tangent, raw.uv1, raw.color);
+    let v = VsOut(raw.clip, raw.normal, raw.world, raw.uv, raw.tangent, raw.uv1, raw.color, raw.lightmap_uv);
     return lit_pixel(v, raw.facing > 0.0);
 }
 
