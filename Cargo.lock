@@ -4877,6 +4877,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "ljos_example_cube_sky"
+version = "0.0.0"
+
+[[package]]
 name = "ljos_example_focusscopewidget"
 version = "0.0.0"
 dependencies = [
