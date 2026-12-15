@@ -251,6 +251,7 @@ pub use views::{
 pub use views::{PathView, PathViewAttached, path_view};
 pub use views::{
     view_delegate_leaving, view_index_of, view_item_at, view_keep_current, view_layout_passes,
+    view_row_of,
 };
 pub use wheel_handler::WheelHandler;
 

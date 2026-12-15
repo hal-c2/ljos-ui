@@ -561,6 +561,18 @@ pub fn view_index_of(e: &Engine, view: ObjectId, item: ObjectId) -> Option<usize
     state_of(e, view)?.delegates()?.index_of(item)
 }
 
+/// The row `item` is the delegate of in `view`, read so that a binding or
+/// an effect runs again when the rows are numbered anew or a pooled
+/// delegate is taken for another row: what an assistive technology is
+/// told of a row's place follows the row the delegate shows now.
+pub fn view_row_of(e: &Engine, view: ObjectId, item: ObjectId) -> Option<usize> {
+    let st = state_of(e, view)?;
+    if let Some(n) = order_of(e, view, &st) {
+        let _ = e.graph().get(n);
+    }
+    st.delegates()?.index_of(item)
+}
+
 pub(crate) fn state_of(e: &Engine, view: ObjectId) -> Option<Rc<ViewState>> {
     e.with(view, |v: &ItemView| v.state.clone()).ok()
 }
@@ -608,14 +620,12 @@ pub(crate) fn place_in_view(e: &Engine, obj: ObjectId) -> Option<(usize, usize)>
         return None;
     }
     let st = state_of(e, view)?;
-    // Bumped whenever rows come, go or move.
-    for n in [st.trigger.get(), order_of(e, view, &st)]
-        .into_iter()
-        .flatten()
-    {
+    // Bumped whenever rows come, go or move; `view_row_of` follows their
+    // numbering and the delegates the pool gives other rows.
+    if let Some(n) = st.trigger.get() {
         let _ = e.graph().get(n);
     }
-    let row = st.delegates()?.index_of(obj)?;
+    let row = view_row_of(e, view, obj)?;
     let of = e.read(view, ItemView::COUNT.index).to_number() as usize;
     Some((row + 1, of.max(row + 1)))
 }
@@ -698,7 +708,8 @@ fn headings_of(e: &Engine, view: ObjectId) -> FxHashMap<ObjectId, usize> {
         .collect()
 }
 
-/// The node bumped when the view's rows are numbered anew, made when a
+/// The node bumped when the view's rows are numbered anew or a pooled
+/// delegate is taken for another row, made when a
 /// row's place is first read: a view nothing reads the places of (a
 /// closed popup's, say) pays nothing for it.
 fn order_of(e: &Engine, view: ObjectId, st: &ViewState) -> Option<NodeId> {
