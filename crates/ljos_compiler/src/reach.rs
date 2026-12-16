@@ -626,7 +626,20 @@ impl Walk {
                         self.need(need);
                     }
                 }
-                None => self.any_picture(file, span, DynamicKind::Picture),
+                // `"https://example.org/" + name + ".php?id=7"`: what the
+                // server sends is told by its bytes, so there is no
+                // extension the author could write out to read fewer.
+                None => {
+                    let kind = match address(parts) {
+                        Value::Written(text) | Value::Pattern(text)
+                            if is_network_address(&text) =>
+                        {
+                            DynamicKind::NetworkPicture
+                        }
+                        _ => DynamicKind::Picture,
+                    };
+                    self.any_picture(file, span, kind);
+                }
             }
         }
     }
