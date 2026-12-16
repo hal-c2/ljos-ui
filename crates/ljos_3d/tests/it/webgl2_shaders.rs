@@ -52,6 +52,36 @@ fn translates_stages(name: &str, source: &str, vertices: &[&str], fragments: &[&
     }
 }
 
+/// The most textures any of `fragments` samples. WebGL2 lets a fragment
+/// shader sample 16 and a vertex shader 16 of its own, so a texture only
+/// a vertex stage reads does not count.
+fn fragment_textures(source: &str, fragments: &[&str]) -> usize {
+    let module = naga::front::wgsl::parse_str(source).expect("parses");
+    let info = Validator::new(ValidationFlags::all(), Capabilities::empty())
+        .validate(&module)
+        .expect("validates");
+    module
+        .entry_points
+        .iter()
+        .enumerate()
+        .filter(|(_, e)| {
+            e.stage == naga::ShaderStage::Fragment && fragments.contains(&e.name.as_str())
+        })
+        .map(|(i, _)| {
+            let uses = info.get_entry_point(i);
+            module
+                .global_variables
+                .iter()
+                .filter(|(handle, var)| {
+                    !uses[*handle].is_empty()
+                        && matches!(module.types[var.ty].inner, naga::TypeInner::Image { .. })
+                })
+                .count()
+        })
+        .max()
+        .expect("a fragment entry point")
+}
+
 const TONE: &str = include_str!("../../src/shaders/tone.wgsl");
 
 #[test]
@@ -88,15 +118,17 @@ fn the_lit_shader_runs_on_webgl2() {
     let source = include_str!("../../src/shaders/lit.wgsl");
     // vs_extra draws meshes with a second UV set or joints; the _edges
     // ones a wireframe as lines, which is how WebGL2 draws one.
+    let fragments = ["fs_main", "fs_surface", "fs_surface_unlit", "fs_edges"];
     translates_stages(
         "lit",
         &format!("{TONE}{source}"),
         &["vs_main", "vs_extra", "vs_edges", "vs_extra_edges"],
-        &["fs_main", "fs_surface", "fs_surface_unlit", "fs_edges"],
+        &fragments,
     );
-    // Seven maps, the probe's two cubes and the shadow maps' array:
-    // within the 16 textures a WebGL2 fragment shader may sample.
-    let textures = source.matches(": texture_").count();
+    // The material's maps, the lightmap, the probe's two cubes and the
+    // shadow maps' array: within the 16 textures a WebGL2 fragment shader
+    // may sample. The wireframe's corners are read by the vertex stage.
+    let textures = fragment_textures(&format!("{TONE}{source}"), &fragments);
     assert!(textures <= 16, "{textures} textures");
     // Every light lives in one bounded array; WebGL2's smallest uniform
     // block (16 KiB) holds the frame many times over.
