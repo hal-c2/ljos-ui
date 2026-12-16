@@ -147,6 +147,33 @@ Feature: A person allows or refuses a call of a tool that asks first
       And the refusal mentions "the dialog is closed"
       And the property "title" of "root" is "Untitled"
 
+    Scenario: A consent that gives what only writes itself as true refuses the call
+      Given the QML:
+        """ljos
+        import Ljos.Mcp
+        import Ljos.Ui
+        Item {
+          id: root; objectName: "root"
+          property string title: "Untitled"
+          McpConsent { ask: (request: { tool: string }): object => ({ toJSON: (): boolean => true }) }
+          McpTool {
+            name: "rename"; asks: true
+            description: "Gives the document a new title."
+            call: (args: { title: string }): { title: string } => {
+              root.title = args.title
+              return { title: root.title }
+            }
+          }
+        }
+        """
+      And the inspector is connected with the capabilities "app"
+      When the agent calls the tool "rename" with:
+        """json
+        {"title": "Report"}
+        """
+      Then the agent is refused with "consent_denied"
+      And the property "title" of "root" is "Untitled"
+
   Rule: A call nobody answers is refused when the consent's time is up
 
     Scenario: Nobody answers, the call is refused and the consent is told it was withdrawn

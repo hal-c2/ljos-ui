@@ -24,6 +24,7 @@ use tokio::sync::oneshot;
 
 use super::args::{App, Consent};
 use super::surface::Answer;
+use super::watch::ChangeFeed;
 
 /// What the application offers, as the server's thread reads it.
 #[derive(Debug, Default)]
@@ -178,7 +179,12 @@ pub(crate) fn check(def: &ToolDef, args: &Value) -> Result<(), SurfaceError> {
 
 /// Answers `call` on the UI thread: now when it cannot start, else when
 /// its promise settles.
-pub(crate) fn answer_on_ui(engine: &Engine, call: App, reply: oneshot::Sender<Answer>) {
+pub(crate) fn answer_on_ui(
+    engine: &Engine,
+    changes: &Arc<ChangeFeed>,
+    call: App,
+    reply: oneshot::Sender<Answer>,
+) {
     match call {
         App::Call {
             tool,
@@ -196,11 +202,13 @@ pub(crate) fn answer_on_ui(engine: &Engine, call: App, reply: oneshot::Sender<An
             match (found.asks, consent) {
                 (false, consent) => {
                     // A tool that stopped asking since it was listed runs
-                    // as one that never asked.
-                    if let Some(consent) = consent {
-                        consent.allowed.ring();
+                    // as one that never asked, if the server still waits.
+                    if let Some(consent) = consent
+                        && !consent.allowed.ring()
+                    {
+                        return;
                     }
-                    run(engine, &found, tool, &args, reply);
+                    run(engine, changes, &found, tool, &args, reply);
                 }
                 (true, None) => {
                     let _ = reply.send(Err(SurfaceError::new(
@@ -220,6 +228,7 @@ pub(crate) fn answer_on_ui(engine: &Engine, call: App, reply: oneshot::Sender<An
                         client: client.as_deref(),
                     };
                     let owned = (tool.clone(), args.clone());
+                    let changes = changes.clone();
                     ljos_quick::mcp::ask(
                         engine,
                         request,
@@ -227,15 +236,16 @@ pub(crate) fn answer_on_ui(engine: &Engine, call: App, reply: oneshot::Sender<An
                             (Ok(()), (tool, args)) => {
                                 // A yes that came after the server stopped
                                 // waiting runs nothing: nobody would be
-                                // told what it did.
-                                if reply.is_closed() {
+                                // told what it did. The server can stop
+                                // between a look at `reply` and the ring,
+                                // so only a yes it heard runs the call.
+                                if reply.is_closed() || !allowed.ring() {
                                     return;
                                 }
-                                allowed.ring();
                                 // Found again: the person may have taken
                                 // long enough for it to change or go.
                                 match found_tool(engine, &tool) {
-                                    Ok(found) => run(engine, &found, tool, &args, reply),
+                                    Ok(found) => run(engine, &changes, &found, tool, &args, reply),
                                     Err(gone) => {
                                         let _ = reply.send(Err(gone));
                                     }
@@ -301,6 +311,7 @@ fn found_tool(engine: &Engine, tool: &str) -> Result<ljos_quick::mcp::ToolEntry,
 /// Runs `found`'s call and answers `reply` when it settles.
 fn run(
     engine: &Engine,
+    changes: &Arc<ChangeFeed>,
     found: &ljos_quick::mcp::ToolEntry,
     tool: String,
     args: &str,
@@ -309,11 +320,16 @@ fn run(
     // From the tool found now, not the list last offered: a binding may
     // have changed its schema since.
     let output = output_of(found);
+    let changes = changes.clone();
     ljos_quick::mcp::call(
         engine,
         found.object,
         args,
         Box::new(move |_, outcome| {
+            // Before the answer goes, as an act's: the call may settle
+            // after a rest was reported, and a watch that follows it must
+            // not be told of that rest as this call's.
+            changes.stirred();
             let _ = reply.send(called(&tool, outcome, output.as_ref()));
         }),
     );

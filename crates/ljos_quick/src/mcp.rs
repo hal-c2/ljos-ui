@@ -709,19 +709,23 @@ const DRIVER: &str = r#"(function (helper) {
     if (text === "") return helper.settle(number, false, "what it gave cannot be written as JSON");
     return helper.settle(number, true, text);
   };
-  const run = (number, fn, given, asText) => {
+  const run = (number, fn, given, settled) => {
     Promise.resolve().then(() => {
       if (typeof fn !== "function") throw new TypeError("it has no function to call");
       return fn(...given);
     }).then(
-      (value) => answer(number, value, asText),
+      (value) => settled(number, value),
       (error) => helper.settle(number, false, why(error)),
     );
   };
-  const call = (number, fn, args) => run(number, fn, [JSON.parse(args)], false);
-  const read = (number, fn) => run(number, fn, [], true);
+  const call = (number, fn, args) =>
+    run(number, fn, [JSON.parse(args)], (n, value) => answer(n, value, false));
+  const read = (number, fn) => run(number, fn, [], (n, value) => answer(n, value, true));
+  // Only `true` itself allows: an object that writes itself as `true`
+  // (a `toJSON`, a `new Boolean(true)`) did not say yes.
   const ask = (number, fn, id, tool, args, client) =>
-    run(number, fn, [{ id, tool, arguments: JSON.parse(args), client }], false);
+    run(number, fn, [{ id, tool, arguments: JSON.parse(args), client }], (n, value) =>
+      helper.settle(n, true, value === true ? "true" : "false"));
   return { call, read, ask, json };
 })"#;
 

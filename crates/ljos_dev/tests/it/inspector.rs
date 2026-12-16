@@ -127,14 +127,19 @@ fn app_with(main: &str, cfg: InspectorConfig) -> App {
 }
 
 fn app_granted(main: &str, cfg: InspectorConfig, caps: CapSet) -> App {
+    app_in("Main.qml", main, cfg, caps)
+}
+
+/// The application `main`, written as `file`: `Main.ljos` for Ljós's dialect.
+fn app_in(file: &str, main: &str, cfg: InspectorConfig, caps: CapSet) -> App {
     let tmp = tempfile::tempdir().unwrap();
     let dir = tmp.path().canonicalize().unwrap();
-    write(&dir, "Main.qml", main);
+    write(&dir, file, main);
     let engine = Engine::new();
     ljos_quick::register(&engine);
-    let session = DevSession::open(&engine, &dir.join("Main.qml"), Arc::new(|| {}))
+    let session = DevSession::open(&engine, &dir.join(file), Arc::new(|| {}))
         .expect("the directory can be watched");
-    let root = session.root().expect("Main.qml loads");
+    let root = session.root().expect("the application loads");
     let mut scene = QuickScene::new(kurbo::Size::new(400.0, 400.0));
     scene.set_root(&engine, root).unwrap();
     let wake = LocalWake::new();
@@ -2496,6 +2501,94 @@ fn busy_a_third_snapshot_while_two_are_being_written() {
         }
         assert!(again.await.unwrap().is_ok());
     });
+}
+
+/// An application whose person is asked before `rename` runs, and whose
+/// answer the test gives when it likes.
+const ASKING: &str = r#"import Ljos.Mcp
+import Ljos.Ui
+Item {
+  id: root; objectName: "root"
+  property string title: "Untitled"
+  property int withdrawn: 0
+  property var answer: null
+  function allow(): void { root.answer(true) }
+  McpConsent {
+    ask: (request: { tool: string }): Promise<boolean> => new Promise<boolean>((resolve) => { root.answer = resolve })
+    onWithdrawn: () => root.withdrawn += 1
+  }
+  McpTool {
+    name: "rename"; asks: true
+    description: "Gives the document a new title."
+    call: (args: { title: string }): { title: string } => {
+      root.title = args.title
+      return { title: root.title }
+    }
+  }
+}
+"#;
+
+#[test]
+fn an_agent_that_goes_while_its_person_is_asked_withdraws_the_request() {
+    let caps = CapSet::of([Cap::Inspect, Cap::App]);
+    let mut app = app_in("Main.ljos", ASKING, InspectorConfig::default(), caps);
+    let runtime = waiting();
+    let surface = app.surface.clone();
+    let ctx = CallCtx::new(caps);
+    runtime.block_on(async {
+        let inspector = app.inspector.as_mut().unwrap();
+        // The tool is listed once the UI thread has published it.
+        inspector.observe(&app.engine);
+        let call = surface.call_tool("rename", &ctx, json!({ "title": "Report" }));
+        let mut call = std::pin::pin!(call);
+        // Polled until the request is on the UI thread and its person is
+        // being asked: the consent then holds the answer.
+        for _ in 0..100 {
+            assert!(
+                futures_poll(call.as_mut()).is_none(),
+                "nobody has answered yet"
+            );
+            inspector.pump(&app.engine, &mut app.scene, &app.clock);
+            if !matches!(app.engine.read_by_name(app.root, "answer"), LjosValue::Null) {
+                break;
+            }
+        }
+        assert!(
+            !matches!(app.engine.read_by_name(app.root, "answer"), LjosValue::Null),
+            "the person was asked"
+        );
+        // The agent goes: its call is dropped, as a cancelled request's is.
+        drop(call);
+        inspector.pump(&app.engine, &mut app.scene, &app.clock);
+    });
+    app.settle();
+    assert_eq!(
+        app.engine.read_by_name(app.root, "withdrawn"),
+        LjosValue::Int(1),
+        "the consent is told the request was withdrawn"
+    );
+    // A yes after the agent went runs nothing.
+    let _ = app.engine.invoke_by_name(app.root, "allow", &[]);
+    app.settle();
+    app.inspector
+        .as_mut()
+        .unwrap()
+        .pump(&app.engine, &mut app.scene, &app.clock);
+    app.settle();
+    assert_eq!(
+        app.engine.read_by_name(app.root, "title"),
+        LjosValue::String("Untitled".into())
+    );
+}
+
+/// One poll of `future`, with a waker that does nothing: the test turns
+/// the UI thread itself between polls.
+fn futures_poll<F: std::future::Future>(future: std::pin::Pin<&mut F>) -> Option<F::Output> {
+    let mut cx = std::task::Context::from_waker(std::task::Waker::noop());
+    match future.poll(&mut cx) {
+        std::task::Poll::Ready(out) => Some(out),
+        std::task::Poll::Pending => None,
+    }
 }
 
 // -------------------------------------------------------------------- idle
