@@ -49,10 +49,10 @@ fn main() -> ExitCode {
         app = app.update(modules::KEPT, update);
     }
     if let Some(dir) = &options.slots {
-        if let Some(file) = &options.stage {
-            if let Err(e) = stage(dir, file) {
-                return refused(&e);
-            }
+        if let Some(file) = &options.stage
+            && let Err(e) = stage(dir, file)
+        {
+            return refused(&e);
         }
         app = app.update_slots(modules::KEPT, ljos::UpdateSlots::new(dir));
     }
