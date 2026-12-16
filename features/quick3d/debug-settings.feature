@@ -152,10 +152,9 @@ Feature: An environment's debug settings
     # mesh shows its front. The program leaves the normal as the mesh has
     # it, towards the camera, so the back's, flipped, points away. Each
     # edge takes the side of its triangle as the program places all three
-    # of its corners. Ljós only: qml6 6.12.0 has no NORMAL in an unshaded
-    # CustomMaterial's fragment shader, which does not compile, so Qt
-    # draws nothing here.
-    @ljos-only
+    # of its corners. The material is shaded, as only a shaded fragment
+    # shader has NORMAL (#1429); with no light its emissive colour is all it
+    # shows, 0.5 of light as #bc. Measured on qml6 6.12.1: #bbbb00 at both.
     Scenario: The edges of a square its vertex program turned away are shaded as its back
       Given the text file "over.vert":
         """
@@ -168,7 +167,8 @@ Feature: An environment's debug settings
         """
         void MAIN()
         {
-            FRAGCOLOR = vec4(normalize(NORMAL) * 0.5 + 0.5, 1.0);
+            BASE_COLOR = vec4(0.0, 0.0, 0.0, 1.0);
+            EMISSIVE_COLOR = normalize(NORMAL) * 0.5 + 0.5;
         }
         """
       And the QML:
@@ -185,14 +185,14 @@ Feature: An environment's debug settings
           Model {
             source: "#Rectangle"; scale: Qt.vector3d(3, 3, 1)
             materials: CustomMaterial {
-              shadingMode: CustomMaterial.Unshaded; cullMode: Material.NoCulling
+              cullMode: Material.NoCulling
               vertexShader: "over.vert"; fragmentShader: "normal.frag"
             }
           }
         }
         """
-      Then the pixel at 6, 50 of the window is within 8 of "#808000"
-      And the pixel at 93, 50 of the window is within 8 of "#808000"
+      Then the pixel at 6, 50 of the window is within 8 of "#bcbc00"
+      And the pixel at 93, 50 of the window is within 8 of "#bcbc00"
       And the pixel at 30, 50 of the window is "#000000"
 
     # The Strip in the module Fixtures is 20 units wide and 100 tall, from

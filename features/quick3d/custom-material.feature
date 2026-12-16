@@ -36,11 +36,21 @@ Feature: CustomMaterial runs the author's shader snippets
           POSITION = MODELVIEWPROJECTION_MATRIX * vec4(VERTEX, 1.0);
       }
       """
-    And the text file "picture.frag":
+    And the text file "carry.vert":
       """
+      VARYING vec2 uv;
       void MAIN()
       {
-          FRAGCOLOR = texture(picture, UV0);
+          uv = UV0;
+          POSITION = MODELVIEWPROJECTION_MATRIX * vec4(VERTEX, 1.0);
+      }
+      """
+    And the text file "picture.frag":
+      """
+      VARYING vec2 uv;
+      void MAIN()
+      {
+          FRAGCOLOR = texture(picture, uv);
       }
       """
     And the text file "glow.frag":
@@ -88,7 +98,7 @@ Feature: CustomMaterial runs the author's shader snippets
           Model {
             objectName: "textured"; source: "#Rectangle"; visible: false
             materials: CustomMaterial {
-              shadingMode: CustomMaterial.Unshaded; fragmentShader: "picture.frag"
+              shadingMode: CustomMaterial.Unshaded; vertexShader: "carry.vert"; fragmentShader: "picture.frag"
               property TextureInput picture: TextureInput { objectName: "input"; texture: Texture { source: "green.png" } }
             }
           }
@@ -128,6 +138,116 @@ Feature: CustomMaterial runs the author's shader snippets
       When the property "offset" of "custom" is set to 60
       Then the pixel at 80, 100 of the window is within 2 of "#1e1e1e"
       And the pixel at 180, 100 of the window is within 2 of "#ff0000"
+
+  # Measured on qml6 6.12.1 (#1429): an unshaded material's fragment shader
+  # does not compile where it reads a keyword only a shaded one has: the
+  # surface's NORMAL, TANGENT, BINORMAL, UV0, UV1, VIEW_VECTOR, VAR_COLOR and
+  # VAR_WORLD_ ones, what a shaded MAIN writes for the lights (BASE_COLOR and
+  # the rest), and what its light functions read and write (DIFFUSE,
+  # LIGHT_COLOR and the rest). Each is an "undeclared identifier", in a
+  # function MAIN does not call too; FRAGCOORD and FRAGCOLOR are its only
+  # keywords. The vertex shader has them all, and hands what the fragment
+  # shader needs over in a VARYING.
+  Rule: An unshaded material's fragment shader has no keywords but FRAGCOORD and FRAGCOLOR
+
+    Scenario Outline: A keyword only a shaded fragment shader has is reported and its model is left out
+      Given the text file "reads.frag":
+        """
+        void MAIN()
+        {
+            FRAGCOLOR = vec4(<read>, 1.0);
+        }
+        """
+      When the property "fragmentShader" of "custom" is set to "reads.frag"
+      Then the log has a warning matching "reads\.frag: fragment shader, line 3: <keyword> is not in an unshaded material's fragment shader, only in a shaded one's: <instead>"
+      And the pixel at 100, 100 of the window is within 2 of "#1e1e1e"
+
+      Examples:
+        | keyword             | read                | instead                                                |
+        | NORMAL              | NORMAL              | pass what it holds from the vertex shader in a VARYING |
+        | TANGENT             | TANGENT             | pass what it holds from the vertex shader in a VARYING |
+        | BINORMAL            | BINORMAL            | pass what it holds from the vertex shader in a VARYING |
+        | UV0                 | UV0, 0.0            | pass what it holds from the vertex shader in a VARYING |
+        | UV1                 | UV1, 0.0            | pass what it holds from the vertex shader in a VARYING |
+        | VIEW_VECTOR         | VIEW_VECTOR         | pass what it holds from the vertex shader in a VARYING |
+        | VAR_COLOR           | VAR_COLOR.rgb       | pass what it holds from the vertex shader in a VARYING |
+        | VAR_WORLD_NORMAL    | VAR_WORLD_NORMAL    | pass what it holds from the vertex shader in a VARYING |
+        | VAR_WORLD_POSITION  | VAR_WORLD_POSITION  | pass what it holds from the vertex shader in a VARYING |
+        | BASE_COLOR          | BASE_COLOR.rgb      | an unshaded one writes FRAGCOLOR                       |
+        | EMISSIVE_COLOR      | EMISSIVE_COLOR      | an unshaded one writes FRAGCOLOR                       |
+        | METALNESS           | vec3(METALNESS)     | an unshaded one writes FRAGCOLOR                       |
+        | DIFFUSE             | DIFFUSE             | an unshaded one writes FRAGCOLOR                       |
+        | LIGHT_COLOR         | LIGHT_COLOR         | an unshaded one writes FRAGCOLOR                       |
+        | TOTAL_AMBIENT_COLOR | TOTAL_AMBIENT_COLOR | an unshaded one writes FRAGCOLOR                       |
+
+    Scenario: A keyword read in a function MAIN does not call is reported too
+      Given the text file "unused.frag":
+        """
+        vec3 unused()
+        {
+            return NORMAL;
+        }
+        void MAIN()
+        {
+            FRAGCOLOR = vec4(1.0);
+        }
+        """
+      When the property "fragmentShader" of "custom" is set to "unused.frag"
+      Then the log has a warning matching "unused\.frag: fragment shader, line 3: NORMAL is not in an unshaded material's fragment shader"
+      And the pixel at 100, 100 of the window is within 2 of "#1e1e1e"
+
+    Scenario: A name the shader declares itself is its own
+      Given the text file "own.frag":
+        """
+        void MAIN()
+        {
+            vec3 NORMAL = vec3(0.0, 1.0, 0.0);
+            FRAGCOLOR = vec4(NORMAL, 1.0);
+        }
+        """
+      When the property "fragmentShader" of "custom" is set to "own.frag"
+      Then the pixel at 100, 100 of the window is within 2 of "#00ff00"
+      And the log has no warning matching "own\.frag"
+
+    # The square faces the camera, so its normal is (0, 0, 1).
+    Scenario: What the vertex shader reads reaches the fragment shader through a VARYING
+      Given the text file "facing.vert":
+        """
+        VARYING vec3 facing;
+        void MAIN()
+        {
+            facing = NORMAL;
+            POSITION = MODELVIEWPROJECTION_MATRIX * vec4(VERTEX, 1.0);
+        }
+        """
+      And the text file "facing.frag":
+        """
+        VARYING vec3 facing;
+        void MAIN()
+        {
+            FRAGCOLOR = vec4(normalize(facing) * 0.5 + 0.5, 1.0);
+        }
+        """
+      When the property "vertexShader" of "custom" is set to "facing.vert"
+      And the property "fragmentShader" of "custom" is set to "facing.frag"
+      Then the pixel at 100, 100 of the window is within 2 of "#8080ff"
+      And the log has no warning matching "facing\.frag"
+
+    # Lit and tonemapped, 0.5 of light shows as #bc.
+    Scenario: A shaded material's fragment shader reads them
+      Given the text file "surface.frag":
+        """
+        void MAIN()
+        {
+            BASE_COLOR = vec4(0.0, 0.0, 0.0, 1.0);
+            EMISSIVE_COLOR = normalize(NORMAL) * 0.5 + 0.5 + vec3(UV0 - UV0, 0.0);
+        }
+        """
+      When the property "visible" of "unshaded" is set to false
+      And the property "visible" of "emissive" is set to true
+      And the property "fragmentShader" of "plain" is set to "surface.frag"
+      Then the pixel at 100, 100 of the window is within 3 of "#bcbcff"
+      And the log has no warning matching "surface\.frag"
 
   Rule: A TextureInput property is a sampler
 
@@ -541,7 +661,7 @@ Feature: CustomMaterial runs the author's shader snippets
               shadingMode: CustomMaterial.Unshaded
               property var picture: null
               Component.onCompleted: picture = Qt.createQmlObject("import QtQuick3D; TextureInput { }", m)
-              __fragmentShaderCode: "void MAIN() { FRAGCOLOR = texture2D(picture, UV0) + vec4(qt_sRGBToLinear(vec3(1.0)), 1.0); }"
+              __fragmentShaderCode: "void MAIN() { FRAGCOLOR = texture2D(picture, vec2(0.5)) + vec4(qt_sRGBToLinear(vec3(1.0)), 1.0); }"
             } }
           }
         }
@@ -652,7 +772,7 @@ Feature: CustomMaterial runs the author's shader snippets
               property TextureInput d; property TextureInput e; property TextureInput f
               property TextureInput g; property TextureInput h; property TextureInput i
               property TextureInput used: TextureInput { texture: Texture { sourceItem: Rectangle { width: 4; height: 4; color: "#00ff00" } } }
-              __fragmentShaderCode: "void MAIN() { FRAGCOLOR = texture(used, UV0); }"
+              __fragmentShaderCode: "void MAIN() { FRAGCOLOR = texture(used, vec2(0.5)); }"
             } }
           }
         }
@@ -784,11 +904,13 @@ Feature: CustomMaterial runs the author's shader snippets
       Then the pixel at 100, 100 of the window is "#00ff00"
 
   Rule: A shader's places count up from the bottom, as Qt has them
-    UV0 and FRAGCOORD have their y growing upwards, however a picture is held.
+    UV0, handed to the fragment shader in a VARYING, and FRAGCOORD have their
+    y growing upwards, however a picture is held.
 
     Scenario Outline: The upper half of a rectangle is the half of the high y
       Given the text file "up.frag":
         """
+        VARYING vec2 uv;
         void MAIN() { FRAGCOLOR = <test> ? vec4(1.0, 0.0, 0.0, 1.0) : vec4(0.0, 0.0, 1.0, 1.0); }
         """
       And the QML:
@@ -800,7 +922,7 @@ Feature: CustomMaterial runs the author's shader snippets
           View3D {
             anchors.fill: parent
             OrthographicCamera { z: 600 }
-            Model { source: "#Rectangle"; scale: Qt.vector3d(2, 2, 1); materials: CustomMaterial { shadingMode: CustomMaterial.Unshaded; fragmentShader: "up.frag" } }
+            Model { source: "#Rectangle"; scale: Qt.vector3d(2, 2, 1); materials: CustomMaterial { shadingMode: CustomMaterial.Unshaded; vertexShader: "carry.vert"; fragmentShader: "up.frag" } }
           }
         }
         """
@@ -809,16 +931,12 @@ Feature: CustomMaterial runs the author's shader snippets
 
       Examples:
         | test             |
-        | UV0.y > 0.5      |
+        | uv.y > 0.5       |
         | FRAGCOORD.y > 100.0 |
         | gl_FragCoord.y > 100.0 |
 
     Scenario: A picture is still the right way up through UV0
-      Given the text file "picture.frag":
-        """
-        void MAIN() { FRAGCOLOR = texture(picture, UV0); }
-        """
-      And the QML:
+      Given the QML:
         """qml
         import QtQuick
         import QtQuick3D
@@ -837,7 +955,7 @@ Feature: CustomMaterial runs the author's shader snippets
               source: "#Rectangle"; scale: Qt.vector3d(2, 2, 1)
               materials: CustomMaterial {
                 shadingMode: CustomMaterial.Unshaded
-                fragmentShader: "picture.frag"
+                vertexShader: "carry.vert"; fragmentShader: "picture.frag"
                 property TextureInput picture: TextureInput { texture: Texture { sourceItem: drawn } }
               }
             }
@@ -847,11 +965,14 @@ Feature: CustomMaterial runs the author's shader snippets
       Then the pixel at 100, 50 of the window is "#ff0000"
       And the pixel at 100, 150 of the window is "#0000ff"
 
+    # Shaded, as only a shaded fragment shader has VAR_WORLD_NORMAL; with
+    # no light the emissive colour is all it shows.
     Scenario: A model's scale does not lengthen the normal a shader reads
       Given the text file "normal.frag":
         """
         void MAIN() {
-            FRAGCOLOR = length(VAR_WORLD_NORMAL) > 1.5 ? vec4(1.0, 0.0, 0.0, 1.0) : vec4(0.0, 1.0, 0.0, 1.0);
+            BASE_COLOR = vec4(0.0, 0.0, 0.0, 1.0);
+            EMISSIVE_COLOR = length(VAR_WORLD_NORMAL) > 1.5 ? vec3(1.0, 0.0, 0.0) : vec3(0.0, 1.0, 0.0);
         }
         """
       And the QML:
@@ -866,7 +987,6 @@ Feature: CustomMaterial runs the author's shader snippets
             Model {
               source: "#Rectangle"; scale: Qt.vector3d(0.5, 0.5, 0.5)
               materials: CustomMaterial {
-                shadingMode: CustomMaterial.Unshaded
                 cullMode: Material.NoCulling
                 fragmentShader: "normal.frag"
               }
@@ -874,7 +994,7 @@ Feature: CustomMaterial runs the author's shader snippets
           }
         }
         """
-      Then the pixel at 100, 100 of the window is "#00ff00"
+      Then the pixel at 100, 100 of the window is within 2 of "#00ff00"
 
     Scenario: The larger of nothing and what is not a number is nothing, as GLSL defines it
       Given the text file "guarded.frag":
