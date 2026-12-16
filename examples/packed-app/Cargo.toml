@@ -53,6 +53,14 @@ network = ["ljos/network", "ljos_dylib?/network"]
 regex = ["ljos/regex", "ljos_dylib?/regex"]
 markdown = ["ljos/markdown", "ljos_dylib?/markdown"]
 worker = ["ljos/worker", "ljos_dylib?/worker"]
+# The picture readers past PNG: reached by a picture's extension or
+# `data:` type, by a packed file's extension or bytes, and all of them by
+# a picture whose address is computed.
+svg = ["ljos/svg", "ljos_dylib?/svg"]
+jpeg = ["ljos/jpeg", "ljos_dylib?/jpeg"]
+webp = ["ljos/webp", "ljos_dylib?/webp"]
+gif = ["ljos/gif", "ljos_dylib?/gif"]
+tiff = ["ljos/tiff", "ljos_dylib?/tiff"]
 # The opt-in modules, each its own crate, registered when the QML reaches
 # them (mise run bundle reads the reach) or asked for (--with <name>).
 folderlistmodel = ["dep:ljos_folderlistmodel"]

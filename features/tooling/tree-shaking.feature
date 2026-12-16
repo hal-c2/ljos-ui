@@ -387,14 +387,22 @@ Feature: A program built from a directory carries only what its files reach
 
     The network client, the validator's regular expressions, the
     Markdown reader, the locale's collator, the WOFF reader, the
-    bundled fixed-pitch face and the workers are features of `ljos`
-    (`network`, `regex`, `markdown`, `collation`, `woff`, `monospace`,
-    `worker`). A shaken build turns one on only when a file it reaches
-    needs it: a network address or a request a script sends, a
-    `RegularExpressionValidator`, Markdown text, `localeCompare`, a
-    `.woff` or `.woff2` font, the `monospace` family, a `WorkerScript`
-    or a `Worker`. `--with` turns one on by name, for what a value
-    computed while the program runs needs.
+    bundled fixed-pitch face, the workers and the readers of SVG, JPEG,
+    WebP, GIF and TIFF pictures are features of `ljos` (`network`,
+    `regex`, `markdown`, `collation`, `woff`, `monospace`, `worker`,
+    `svg`, `jpeg`, `webp`, `gif`, `tiff`). A shaken build turns one on
+    only when a file it reaches needs it: a network address or a request
+    a script sends, a `RegularExpressionValidator`, Markdown text,
+    `localeCompare`, a `.woff` or `.woff2` font, the `monospace` family,
+    a `WorkerScript` or a `Worker`, a picture of that format named or
+    packed (a `.svg` path, a `data:image/jpeg` address, a packed file
+    whose bytes are a GIF). A picture whose address is computed while
+    the program runs may be of any format, so it keeps every picture
+    reader unless the address writes its extension out, and so does a
+    part that decodes pictures it chooses itself (a Lottie animation, a
+    texture a script hands a 3D model). PNG is always read.
+    `--with` turns one on by name, for what a value computed while the
+    program runs needs.
 
     Background:
       Given the file "Main.qml":
@@ -521,6 +529,74 @@ Feature: A program built from a directory carries only what its files reach
       Then the command exits with status 0
       And the command's output mentions "needs woff"
       And the command's output mentions "--features woff"
+
+    Scenario: A picture packed as SVG links its reader
+      Given the file "img/logo.svg":
+        """xml
+        <svg xmlns="http://www.w3.org/2000/svg" width="4" height="4"><rect width="4" height="4" fill="red"/></svg>
+        """
+      And the file "Main.qml":
+        """qml
+        import QtQuick
+        Image { source: "img/logo.svg"; Accessible.ignored: true }
+        """
+      When the author runs "mise-tasks/bundle . --dry"
+      Then the command exits with status 0
+      And the command's output mentions "needs svg"
+      And the command's output mentions "--features svg"
+
+    Scenario: A photo packed as JPEG links only the JPEG reader
+      Given the file "Main.qml":
+        """qml
+        import QtQuick
+        Image { source: "photos/Beach.JPG?size=small"; Accessible.ignored: true }
+        """
+      When the author runs "mise-tasks/bundle . --dry"
+      Then the command exits with status 0
+      And the command's output mentions "needs jpeg"
+      And the command's output does not mention "svg"
+      And the command's output does not mention "gif"
+
+    Scenario: A QML with no picture links no picture reader
+      When the author runs "mise-tasks/bundle . --dry --report"
+      Then the command exits with status 0
+      And the command's output mentions "needs nothing"
+      And the command's output does not mention "svg"
+      And the command's output does not mention "jpeg"
+      And the command's output does not mention "webp"
+      And the command's output does not mention "gif"
+      And the command's output does not mention "tiff"
+
+    Scenario: A computed picture source keeps every reader
+      Given the file "Main.qml":
+        """qml
+        import QtQuick
+        Image {
+          property string name
+          source: name
+          Accessible.ignored: true
+        }
+        """
+      When the author runs "mise-tasks/bundle . --dry"
+      Then the command exits with status 0
+      And the command's output mentions "needs gif, jpeg, svg, tiff, webp"
+      And the command's output mentions "computed: Main.qml:4:11 may show a picture of any format"
+
+    Scenario: A computed picture source with its extension written out keeps that reader
+      Given the file "Main.qml":
+        """qml
+        import QtQuick
+        Image {
+          property string name
+          source: "icons/" + name + ".svg"
+          Accessible.ignored: true
+        }
+        """
+      When the author runs "mise-tasks/bundle . --dry"
+      Then the command exits with status 0
+      And the command's output mentions "needs svg"
+      And the command's output does not mention "jpeg"
+      And the command's output does not mention "may show a picture of any format"
 
     Scenario: A WorkerScript links the workers
       Given the file "Main.qml":
@@ -1117,7 +1193,7 @@ Feature: A program built from a directory carries only what its files reach
       And the command's output mentions "carries every file"
       And the command's output mentions "keeps every component and export"
       And the command's output mentions "keeps descriptions"
-      And the command's output mentions "needs collation, markdown, monospace, network, regex, woff, worker"
+      And the command's output mentions "needs collation, gif, jpeg, markdown, monospace, network, regex, svg, tiff, webp, woff, worker"
 
     Scenario: Shaking is turned off by name
       When the author runs "mise-tasks/bundle . --dry --shake none"
@@ -1127,8 +1203,8 @@ Feature: A program built from a directory carries only what its files reach
       And the command's output mentions "carries every file"
       And the command's output mentions "keeps every component and export"
       And the command's output mentions "keeps descriptions"
-      And the command's output mentions "needs collation, markdown, monospace, network, regex, woff, worker"
-      And the command's output mentions "--features collation,markdown,monospace,network,regex,woff,worker"
+      And the command's output mentions "needs collation, gif, jpeg, markdown, monospace, network, regex, svg, tiff, webp, woff, worker"
+      And the command's output mentions "--features collation,gif,jpeg,markdown,monospace,network,regex,svg,tiff,webp,woff,worker"
 
     Scenario: A build that does not shake keeps every catalogue and font whole
       Given the file "i18n/is.po":

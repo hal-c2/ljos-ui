@@ -31,6 +31,7 @@ mod layouts;
 mod live_input;
 mod loader;
 mod metrics;
+mod no_pictures;
 mod paint_item;
 mod particles;
 mod pointer;

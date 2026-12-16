@@ -1093,6 +1093,84 @@ fn a_font_packed_as_woff_needs_its_reader() {
 }
 
 #[test]
+fn a_picture_needs_the_reader_of_the_format_written_out() {
+    let (analysis, _) = analyse(&[(
+        "Main.qml",
+        "import QtQuick\n\nColumn {\n    Image { source: \"icons/logo.svg\" }\n    \
+         Image { source: \"photo.JPG\" }\n    \
+         AnimatedImage { source: \"data:image/gif;base64,R0lGODlhAQABAAAAACw=\" }\n    \
+         Image { source: \"plain.png\" }\n}\n",
+    )]);
+    assert_eq!(needs(&analysis), [Need::Gif, Need::Jpeg, Need::Svg]);
+    assert!(keeps(&analysis, DynamicKind::Picture).is_empty());
+}
+
+#[test]
+fn a_computed_picture_source_needs_every_reader_and_says_where() {
+    let (analysis, _) = analyse(&[(
+        "Main.qml",
+        "import QtQuick\n\nItem {\n    property string name\n    Image { source: name }\n}\n",
+    )]);
+    assert_eq!(needs(&analysis), Need::PICTURES);
+    let places: Vec<(String, u32)> = analysis
+        .reach
+        .dynamic
+        .iter()
+        .filter(|dynamic| dynamic.kind == DynamicKind::Picture)
+        .map(|dynamic| (dynamic.file.clone(), dynamic.line))
+        .collect();
+    assert_eq!(places, [("Main.qml".to_owned(), 5)]);
+}
+
+#[test]
+fn a_computed_picture_source_with_its_extension_written_needs_that_reader() {
+    let (analysis, _) = analyse(&[(
+        "Main.qml",
+        "import QtQuick\n\nItem {\n    property string name\n    \
+         Image { source: \"icons/\" + name + \".svg\" }\n    \
+         Image { source: \"thumbs/\" + name + \".png\" }\n}\n",
+    )]);
+    assert_eq!(needs(&analysis), [Need::Svg]);
+    assert!(keeps(&analysis, DynamicKind::Picture).is_empty());
+}
+
+#[test]
+fn a_computed_address_of_what_is_no_picture_needs_no_reader() {
+    let (analysis, _) = analyse(&[(
+        "Main.qml",
+        "import QtQuick\n\nItem {\n    property string name\n    \
+         FontLoader { source: name }\n    Loader { source: name }\n}\n",
+    )]);
+    assert!(
+        !needs(&analysis)
+            .iter()
+            .any(|need| Need::PICTURES.contains(need)),
+        "{:?}",
+        analysis.reach.needs
+    );
+}
+
+#[test]
+fn a_lottie_animation_or_a_texture_made_by_a_script_may_hold_pictures_of_any_format() {
+    for (module, name) in [
+        ("Qt.labs.lottieqt", "LottieAnimation"),
+        ("Ljos.Lottie", "LottieAnimation"),
+        ("QtQuick3D", "TextureData"),
+    ] {
+        let mut reach = reach::Reach {
+            version: reach::VERSION,
+            ..Default::default()
+        };
+        reach.modules.insert(module.to_owned(), set(&[name]));
+        assert_eq!(
+            reach::type_needs(&reach).into_iter().collect::<Vec<_>>(),
+            Need::PICTURES,
+            "{module} {name}"
+        );
+    }
+}
+
+#[test]
 fn a_script_that_orders_by_the_locale_needs_the_collator() {
     let (analysis, _) = analyse(&[(
         "Main.qml",

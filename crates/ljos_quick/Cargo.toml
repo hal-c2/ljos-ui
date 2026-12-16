@@ -35,6 +35,20 @@ regex = ["dep:regex-automata", "dep:fancy-regex"]
 # the plain text it is written in, with a warning. Not a default, for the
 # same reason as `regex`.
 markdown = ["ljos_text/markdown"]
+# The readers of the picture formats besides PNG, each a feature of its
+# own: SVG drawings (resvg, with the readers of what an SVG embeds), JPEG
+# (zune-jpeg, and jpeg-decoder for one decoded smaller), WebP
+# (image-webp), GIF (gif) and TIFF (tiff). Off, a picture of that format
+# is told by its bytes still and refused with an error that names the
+# feature. Not defaults, for the same reason as `regex`: the facade's
+# `standard` turns them all on, and a shaken build those whose pictures
+# its QML names or packs (docs/research/14-tree-shaking.md S5b). PNG is
+# always read: window icons, the clipboard and grabs are PNG.
+svg = ["dep:resvg"]
+jpeg = ["dep:zune-jpeg", "dep:jpeg-decoder"]
+webp = ["dep:image-webp"]
+gif = ["dep:gif"]
+tiff = ["dep:tiff"]
 
 [dependencies]
 ljos_a11y = { path = "../ljos_a11y" }
@@ -51,10 +65,11 @@ ljos_runtime = { path = "../ljos_runtime" }
 ljos_shader = { path = "../ljos_shader" }
 ljos_text = { path = "../ljos_text", default-features = false }
 bitflags.workspace = true
-# Image decoding: PNG and JPEG are the formats Image reads.
+# Image decoding: PNG always, the other formats each by its feature.
 png.workspace = true
-gif.workspace = true
-tiff.workspace = true
+gif = { workspace = true, optional = true }
+tiff = { workspace = true, optional = true }
+image-webp = { workspace = true, optional = true }
 # ObjectId is a slotmap key; an accessibility node is named by its number.
 slotmap = { workspace = true, features = ["std"] }
 # The scene's maps of items, looked up many times a frame: no SipHash.
@@ -67,9 +82,9 @@ regex-automata = { workspace = true, optional = true }
 fancy-regex = { workspace = true, optional = true }
 smallvec.workspace = true
 thiserror = { workspace = true, features = ["std"] }
-zune-jpeg.workspace = true
-jpeg-decoder.workspace = true
-resvg.workspace = true
+zune-jpeg = { workspace = true, optional = true }
+jpeg-decoder = { workspace = true, optional = true }
+resvg = { workspace = true, optional = true }
 # PDF documents in an Image (`pdf`).
 hayro = { workspace = true, optional = true }
 unicode-general-category = { workspace = true }
@@ -82,23 +97,27 @@ ljos_compiler = { path = "../ljos_compiler" }
 ljos_front = { path = "../ljos_front" }
 # A test takes the enum numbers out of a compiled file for the runtime to find.
 ljos_ir = { path = "../ljos_ir" }
-# Image tests make their JPEG fixtures in code.
+# Image tests make their JPEG and GIF fixtures in code, with the readers
+# built in or not.
 jpeg-encoder.workspace = true
+gif.workspace = true
 # Network pictures are fetched from a listener the test runs on loopback.
 ljos_platform = { path = "../ljos_platform", features = ["http"] }
 # The Loader's fault and retry state machine is checked against a model.
 proptest.workspace = true
 
-# Some tests check patterns, Markdown and shaders compiled from GLSL, and
-# others what a build without their readers does instead, so each kind runs
-# only with its features as they are: a dev-dependency on this crate with
-# the features on would leave the second kind never built. CI tests the
-# crate with them on (scripts/ci_changes.py); locally, `cargo test -p
-# ljos_quick --features regex,markdown,shader-compile`, and without them for
-# the fallbacks (`cargo test -p
-# ljos_quick -p ljos_text --no-default-features build_left_out`).
+# Some tests check patterns, Markdown, shaders compiled from GLSL and
+# pictures of each format, and others what a build without their readers
+# does instead, so each kind runs only with its features as they are: a
+# dev-dependency on this crate with the features on would leave the second
+# kind never built. CI tests the crate with them on
+# (scripts/ci_changes.py); locally, `cargo test -p ljos_quick --features
+# regex,markdown,shader-compile,svg,jpeg,webp,gif,tiff`, and without them
+# for the fallbacks (`cargo test -p ljos_quick -p ljos_text
+# --no-default-features build_left_out`, `cargo test -p ljos_quick --test
+# it no_pictures`).
 [package.metadata.ci]
-test-features = ["regex", "markdown", "shader-compile"]
+test-features = ["regex", "markdown", "shader-compile", "svg", "jpeg", "webp", "gif", "tiff"]
 
 [lints]
 workspace = true

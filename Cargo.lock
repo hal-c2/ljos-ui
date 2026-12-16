@@ -5438,6 +5438,7 @@ dependencies = [
  "fancy-regex",
  "gif",
  "hayro",
+ "image-webp",
  "jpeg-decoder",
  "jpeg-encoder",
  "ljos_a11y",
