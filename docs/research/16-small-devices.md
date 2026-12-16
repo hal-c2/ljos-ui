@@ -93,6 +93,64 @@ Each step lands as its own PR with `mise run bench:size` before and after.
 | E8 | a general host for no_std targets: display, touch, button and timer seams, and a loop that sleeps when nothing is due | the host-side memory gate |
 | E9 | the board: panel and touch bring-up, the smartwatch compiled ahead of time, flashed, its RAM logged | the scenarios of the last rule, `mise run check:esp32` |
 
+## Booting in QEMU
+
+The board is not always at hand, and CI has none, so the no_std core is first booted in Espressif's
+fork of QEMU (`-machine esp32s3`). `mise run esp32:qemu` builds `examples/esp32s3-qemu` for
+`xtensa-esp32s3-none-elf` on the esp toolchain (espup), turns it into a 4 MB flash image with
+`espflash save-image --merge`, boots it with no window, and checks what it prints over UART:
+
+1. a boot line;
+2. a reactive graph (`ljos_reactive` without `std`): two properties, a binding that adds them, and
+   an effect that records each sum it sees. A job on `ljos_runtime`'s scheduler changes both
+   properties in one batch, in one frame timed by the chip's SysTimer, and the effect sees the first
+   sum and the batch's, nothing in between;
+3. the frame's report: jobs polled, done, failed, and its time;
+4. the heap's high-water mark. `ljos_runtime::CountingAlloc` wraps the device's heap (esp-alloc)
+   and charges each allocation to the runtime or the app, by the scope it was made in. It is the
+   same allocator step E8's host gate uses, so the two numbers are counted the same way.
+
+The program then fills QEMU's virtual RGB panel, a device of Espressif's QEMU that real chips do
+not have, with four RGB565 bands at 480×480. The task takes the panel's picture with the monitor's
+`screendump` (PPM: this QEMU is built without PNG) and reads each band back. `--screenshot <file>`
+keeps the picture. `features/tooling/esp32-qemu.feature` checks the task with stand-ins for the
+toolchain, espflash and QEMU, so CI runs it with none of them.
+
+### Measured
+
+One run on 2026-12-19 (release profile with debug info, esp toolchain, Espressif's QEMU 9.2):
+
+| What | Bytes |
+|---|---|
+| App image in the factory partition | 153,024 (3.71 % of 4,128,768) |
+| Flash code (`.text`) / read-only data (`.rodata`) | 87,409 / 14,452 |
+| Internal RAM code (`.rwtext` + `.vectors`) | 6,872 |
+| Statics (`.data` + `.bss`, without the 64 KiB heap) | 2,664 |
+| Heap high-water mark: runtime / app / total | 772 / 1,432 / 2,176 |
+| Heap live at idle | 2,016 in 31 allocations (esp-alloc counts 2,144 used of 65,536) |
+
+The heap figures are the counting allocator's, so they compare with E8's host gate as they stand.
+The frame's time (4,305 µs here, 8,134 µs on 2026-12-16) is QEMU's SysTimer, which follows the
+host, not the chip: it says the frame ran, not how fast the chip runs it. The program reaches
+`idle` and the panel holds its four bands about a second after QEMU starts.
+
+### What QEMU does not emulate
+
+QEMU's ESP32-S3 has the CPU, UART, interrupt matrix, SPI flash and its MMU, PSRAM, SysTimer, timer
+groups, GDMA and the virtual panel. It has no I2C, no general-purpose SPI, no LEDC, no GPIO matrix
+and no USB. So the board's own bring-up stays for the board (E9), each piece behind a seam the E8
+host names:
+
+- the ST7701S panel controller, set up over 3-wire SPI before its RGB interface carries pixels;
+- the CST826 touch controller, on I2C;
+- the PCF8574 I/O expander, on I2C, which drives the panel's reset and chip select;
+- the rotary encoder and button, read through the GPIO matrix;
+- the backlight, dimmed with LEDC.
+
+The virtual panel takes a whole frame from memory the program writes, not lines over a bus, so it
+checks that pixels reach a display and in which order their bits go, not the line renderer's
+timing on the board.
+
 ## Decisions
 
 - **The CI target for the no_std check is `riscv32imac-unknown-none-elf`.** It is a tier-2 target
