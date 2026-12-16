@@ -1162,6 +1162,7 @@ fn a_picture_from_the_network_whose_address_names_no_format_needs_every_reader()
     for source in [
         "\"https://example.org/photo.php?id=7\"",
         "\"https://example.org/photo?id=\" + name",
+        "\"https://example.org/\" + name + \".php?id=7\"",
     ] {
         let text = format!(
             "import QtQuick\n\nItem {{\n    property string name\n    \
@@ -1185,7 +1186,10 @@ fn a_picture_from_the_network_whose_address_names_no_format_needs_every_reader()
     let (analysis, _) = analyse(&[(
         "Main.qml",
         "import QtQuick\n\nColumn {\n    Image { source: \"https://example.org/a.jpg?w=2\" }\n    \
-         Image { source: \"https://example.org/b.png\" }\n}\n",
+         Image { source: \"https://example.org/b.png\" }\n    \
+         Image { source: \"https://example.org/\" + name + \".jpg\" }\n    \
+         Image { source: \"https://example.org/\" + name + \".png\" }\n    \
+         property string name\n}\n",
     )]);
     assert_eq!(needs(&analysis), [Need::Jpeg, Need::Network]);
 }
