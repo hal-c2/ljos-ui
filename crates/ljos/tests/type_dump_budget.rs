@@ -58,19 +58,30 @@ static COUNTING: Counting = Counting;
 
 /// The bytes a dump of [`ljos::engine`]'s modules may leave on the heap:
 /// the types it describes and the dump itself, and none of the files it
-/// read for them. 2,819,448 when pinned on 2026-12-16; keeping the files
-/// was about 25 MB more.
+/// read for them. 2,819,448 with no native style when pinned on
+/// 2026-12-16; keeping the files was about 25 MB more.
 const DUMP_KEEPS: i64 = 2_900_000;
+
+/// The same with every native style compiled in, as CI's workspace build
+/// unifies `ljos_styles/all`: each style describes its controls' types
+/// too. 6,966,338 when pinned on 2026-12-16. A build with some of the
+/// styles keeps less than one with all of them.
+const DUMP_KEEPS_WITH_STYLES: i64 = 7_100_000;
 
 #[test]
 fn a_type_dump_keeps_its_types_and_not_the_files_it_read() {
+    let budget = if ljos_styles::style_names().next().is_none() {
+        DUMP_KEEPS
+    } else {
+        DUMP_KEEPS_WITH_STYLES
+    };
     let engine = ljos::engine();
     let before = live();
     let dump = engine.type_dump();
     let kept = live() - before;
     assert!(!dump.modules.is_empty());
     assert!(
-        kept <= DUMP_KEEPS,
-        "the dump kept {kept} bytes, over its budget of {DUMP_KEEPS}"
+        kept <= budget,
+        "the dump kept {kept} bytes, over its budget of {budget}"
     );
 }
