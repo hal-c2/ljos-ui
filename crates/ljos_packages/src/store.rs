@@ -277,24 +277,24 @@ impl Store {
         } else {
             None
         };
-        fs::rename(staging, &target).map_err(Error::io(&target))?;
+        // Until the record of what is current is written, every failure
+        // puts back what was there: the new version's folder goes, the one
+        // set aside returns, so that a refused install leaves nothing.
+        let undo = |e: Error| {
+            let _ = fs::remove_dir_all(&target);
+            if let Some(aside) = &aside {
+                let _ = fs::rename(aside, &target);
+            }
+            e
+        };
+        fs::rename(staging, &target)
+            .map_err(Error::io(&target))
+            .map_err(undo)?;
+        let previous = current.map(|c| c.version);
+        record(dir, m, how.consent, granted, previous.clone()).map_err(undo)?;
         if let Some(aside) = aside {
             let _ = fs::remove_dir_all(aside);
         }
-
-        if how.consent {
-            write_json(dir, GRANTED, &granted.union(&m.permissions))?;
-        }
-        let previous = current.map(|c| c.version);
-        write_json(
-            dir,
-            CURRENT,
-            &Current {
-                version: m.version.clone(),
-                previous: previous.clone(),
-            },
-        )?;
-        sync_dir(dir);
 
         let keep = [Some(version), previous.as_ref().map(ToString::to_string)];
         collect(dir, &keep);
@@ -389,6 +389,38 @@ impl Store {
     }
 }
 
+/// Writes what was granted and then which version is current: the second
+/// is the install's one commit. When it fails, what was granted is put
+/// back as it was, so that a refused install grants nothing.
+fn record(
+    dir: &Path,
+    m: &Manifest,
+    consent: bool,
+    granted: &Permissions,
+    previous: Option<semver::Version>,
+) -> Result<(), Error> {
+    let had_granted = dir.join(GRANTED).is_file();
+    if consent {
+        write_json(dir, GRANTED, &granted.union(&m.permissions))?;
+    }
+    let current = Current {
+        version: m.version.clone(),
+        previous,
+    };
+    if let Err(e) = write_json(dir, CURRENT, &current) {
+        if consent {
+            let _ = if had_granted {
+                write_json(dir, GRANTED, granted)
+            } else {
+                fs::remove_file(dir.join(GRANTED)).map_err(Error::io(dir))
+            };
+        }
+        return Err(e);
+    }
+    sync_dir(dir);
+    Ok(())
+}
+
 /// The names in `dir`, sorted; none when it is not there.
 fn names_in(dir: &Path) -> Result<Vec<String>, Error> {
     let entries = match fs::read_dir(dir) {
@@ -425,6 +457,12 @@ fn read_current(dir: &Path) -> Result<Option<Current>, Error> {
 
 /// Writes `name` in `dir` whole: into a file of its own, then one rename.
 fn write_json<T: Serialize>(dir: &Path, name: &str, value: &T) -> Result<(), Error> {
+    #[cfg(test)]
+    if tests::FAIL_WRITING.with(|f| f.get() == Some(name)) {
+        return Err(Error::io(dir.join(name))(std::io::Error::other(
+            "refused by the test",
+        )));
+    }
     let tmp = dir.join(scratch(name));
     let path = dir.join(name);
     let text = serde_json::to_vec_pretty(value).expect("records serialize");
@@ -525,4 +563,131 @@ fn sync_dir(dir: &Path) {
     }
     #[cfg(not(unix))]
     let _ = dir;
+}
+
+#[cfg(test)]
+mod tests {
+    use std::cell::Cell;
+    use std::io::{Cursor, Write};
+
+    use super::*;
+    use crate::Policy;
+
+    thread_local! {
+        /// The record whose write fails, to see what a failure leaves.
+        pub(super) static FAIL_WRITING: Cell<Option<&'static str>> = const { Cell::new(None) };
+    }
+
+    fn package(version: &str, network: &str) -> Package {
+        let m = format!(
+            r#"{{"kind":"plugin","id":"org.example.hello","version":"{version}","ljos":">=0.0.0","entry":"main.js","permissions":{{"network":[{network}]}}}}"#
+        );
+        let mut zip = zip::ZipWriter::new(Cursor::new(Vec::new()));
+        let options = zip::write::SimpleFileOptions::default();
+        for (name, bytes) in [
+            ("manifest.json", m.as_bytes()),
+            ("main.js", b"1".as_slice()),
+        ] {
+            zip.start_file(name, options).unwrap();
+            zip.write_all(bytes).unwrap();
+        }
+        let bytes = zip.finish().unwrap().into_inner();
+        Package::from_bytes(bytes, Some("ljplug"), &Policy::new()).unwrap()
+    }
+
+    fn consent() -> Install<'static> {
+        Install {
+            consent: true,
+            ..Install::default()
+        }
+    }
+
+    /// Every name in the package's folder, scratch too.
+    fn names(dir: &Path) -> Vec<String> {
+        let mut names: Vec<String> = fs::read_dir(dir)
+            .unwrap()
+            .map(|e| e.unwrap().file_name().into_string().unwrap())
+            .collect();
+        names.sort();
+        names
+    }
+
+    fn failing<T>(record: &'static str, f: impl FnOnce() -> T) -> T {
+        FAIL_WRITING.with(|w| w.set(Some(record)));
+        let out = f();
+        FAIL_WRITING.with(|w| w.set(None));
+        out
+    }
+
+    #[test]
+    fn a_switch_that_fails_leaves_what_was_there() {
+        for record in [CURRENT, GRANTED] {
+            let root = tempfile::tempdir().unwrap();
+            let store = Store::new(root.path());
+            let dir = root.path().join("plugin").join("org.example.hello");
+            store
+                .install(&package("1.0.0", r#""a.example.org""#), consent())
+                .unwrap();
+            let before = names(&dir);
+            let granted = fs::read(dir.join(GRANTED)).unwrap();
+
+            let new = package("1.1.0", r#""a.example.org","b.example.org""#);
+            let refused = failing(record, || store.install(&new, consent()));
+            assert!(
+                matches!(refused, Err(Error::Io { .. })),
+                "{record}: {refused:?}"
+            );
+
+            assert_eq!(
+                names(&dir),
+                before,
+                "{record}: no folder of 1.1.0, no scratch"
+            );
+            assert_eq!(fs::read(dir.join(GRANTED)).unwrap(), granted, "{record}");
+            let current = store.get("plugin", "org.example.hello").unwrap().unwrap();
+            assert_eq!(current.manifest.version.to_string(), "1.0.0", "{record}");
+            store.install(&new, consent()).unwrap();
+        }
+    }
+
+    #[test]
+    fn a_first_install_that_fails_grants_nothing() {
+        let root = tempfile::tempdir().unwrap();
+        let store = Store::new(root.path());
+        let new = package("1.0.0", r#""a.example.org""#);
+        let refused = failing(CURRENT, || store.install(&new, consent()));
+        assert!(matches!(refused, Err(Error::Io { .. })), "{refused:?}");
+        assert!(store.list().unwrap().is_empty());
+        assert!(
+            store
+                .granted("plugin", "org.example.hello")
+                .unwrap()
+                .is_empty()
+        );
+        assert!(
+            !root.path().join("plugin").exists(),
+            "the folders it made go too"
+        );
+    }
+
+    #[test]
+    fn a_folder_set_aside_comes_back_when_the_switch_fails() {
+        let root = tempfile::tempdir().unwrap();
+        let store = Store::new(root.path());
+        let dir = root.path().join("plugin").join("org.example.hello");
+        store
+            .install(&package("1.0.0", ""), Install::default())
+            .unwrap();
+        // A folder of 1.1.0 that is not current, as a cut-short run leaves.
+        fs::create_dir(dir.join("1.1.0")).unwrap();
+        fs::write(dir.join("1.1.0").join("left"), b"x").unwrap();
+        let before = names(&dir);
+
+        let refused = failing(CURRENT, || {
+            store.install(&package("1.1.0", ""), Install::default())
+        });
+        assert!(refused.is_err());
+        assert_eq!(names(&dir), before);
+        assert!(dir.join("1.1.0").join("left").is_file());
+    }
 }

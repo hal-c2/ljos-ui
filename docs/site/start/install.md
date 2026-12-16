@@ -91,6 +91,8 @@ Commands:
            phone or emulator
   design   The module Ljos.Design: `export` writes it as QML files, `tokens` takes a theme file to
            Design Tokens for a design tool and back
+  package  Zipped packages an application installs while it runs: `pack` makes one, `inspect` reads
+           one, `install`, `list`, `rollback` and `remove` do what the application's installer does
   help     Print this message or the help of the given subcommand(s)
 
 Options:

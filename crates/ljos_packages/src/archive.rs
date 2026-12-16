@@ -217,7 +217,7 @@ impl Package {
         self.folders.iter().map(String::as_str)
     }
 
-    /// The files of QML or Ljós source, which run only once compiled.
+    /// The files that run only once compiled (see [`is_source`]).
     #[must_use]
     pub fn source_files(&self) -> Vec<&str> {
         self.files
@@ -228,11 +228,20 @@ impl Package {
     }
 }
 
-/// Whether `path` is a file of QML or Ljós source.
+/// Whether `path` is a file that runs only once compiled: a component
+/// (`.qml`, `.ljos`) or a typed script (`.ts`, `.lts`), as the compiler and
+/// `ljos_shell`'s reload take them. A `.d.ts` is types alone, and `.js` and
+/// `.mjs` run as they are.
+///
+/// Case is ignored: a package may be unpacked on a file system that ignores
+/// it, where `Main.QML` is loaded as `Main.qml` is.
 #[must_use]
 pub fn is_source(path: &str) -> bool {
     let lower = path.to_ascii_lowercase();
-    lower.ends_with(".qml") || lower.ends_with(".ljos")
+    lower.ends_with(".qml")
+        || lower.ends_with(".ljos")
+        || lower.ends_with(".lts")
+        || (lower.ends_with(".ts") && !lower.ends_with(".d.ts"))
 }
 
 fn is_native_name(path: &str) -> bool {
@@ -265,7 +274,11 @@ fn is_native_bytes(data: &[u8]) -> bool {
     // A PE file starts with "MZ", and says at 0x3c where "PE\0\0" is.
     if data.len() >= 0x40 && data.starts_with(b"MZ") {
         let at = u32::from_le_bytes([data[0x3c], data[0x3d], data[0x3e], data[0x3f]]) as usize;
-        return data.get(at..at + 4) == Some(b"PE\0\0".as_slice());
+        // Checked: on a 32-bit system the offset may be the last address.
+        return at
+            .checked_add(4)
+            .and_then(|end| data.get(at..end))
+            .is_some_and(|sig| sig == b"PE\0\0");
     }
     false
 }
@@ -358,5 +371,46 @@ mod tests {
         assert!(!is_native_bytes(&pe));
         assert!(!is_native_bytes(b"MZ is a text"));
         assert!(!is_native_bytes(b"\0asm\x01\0\0\0"));
+    }
+
+    #[test]
+    fn a_pe_offset_past_the_end_is_not_native() {
+        let mut pe = vec![0u8; 0x80];
+        pe[..2].copy_from_slice(b"MZ");
+        for at in [u32::MAX, u32::MAX - 3, 0x7d, 0x80] {
+            pe[0x3c..0x40].copy_from_slice(&at.to_le_bytes());
+            assert!(!is_native_bytes(&pe), "{at:#x}");
+        }
+        // The last four bytes are still read.
+        pe[0x3c..0x40].copy_from_slice(&0x7cu32.to_le_bytes());
+        pe[0x7c..0x80].copy_from_slice(b"PE\0\0");
+        assert!(is_native_bytes(&pe));
+    }
+
+    #[test]
+    fn source_is_what_runs_only_once_compiled() {
+        for n in [
+            "Main.qml",
+            "a/Main.ljos",
+            "MAIN.QML",
+            "util.ts",
+            "a/b/util.lts",
+            "Util.TS",
+            "x.d.lts",
+        ] {
+            assert!(is_source(n), "{n}");
+        }
+        for n in [
+            "types.d.ts",
+            "a/Types.D.TS",
+            "main.js",
+            "lib.mjs",
+            "data.json",
+            "notes.tsx",
+            "qml.pack",
+            "x.qmlx",
+        ] {
+            assert!(!is_source(n), "{n}");
+        }
     }
 }
