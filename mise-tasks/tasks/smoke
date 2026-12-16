@@ -63,6 +63,7 @@ features:ljos|dry||the whole ledger on Ljós; CI's features job runs it
 features:parity|dry||needs Qt 6 (qml6); CI's scheduled qt-types job has it
 features:run|run|tooling/fmt.feature|
 editors:check|run||
+esp32:qemu|dry||needs the esp toolchain (espup), espflash and Espressif's QEMU, which CI does not install; features/tooling/esp32-qemu.feature runs it with stand-ins
 fmt|run|--check|
 fuzz:qt|dry||needs Qt 6 (qml6); CI's scheduled gallery job runs it against the pinned Qt
 gallery|dry||renders the whole qtdoc corpus against qml6's pictures; CI's scheduled gallery job runs it

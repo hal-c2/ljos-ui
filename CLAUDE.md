@@ -25,6 +25,7 @@ Ljós is a general-purpose Rust UI toolkit for malleable software: apps that peo
 | The web build of the protocol half (`check` runs it) | `mise run check:wasm` |
 | `cargo check` for iOS from any machine (device and simulator; a stand-in C compiler off a Mac) | `mise run check:ios [--target T] [cargo args]` |
 | `cargo test` on the iOS simulator, on a Mac with one booted (each test binary runs as an app of its own, so pasteboard reads return) | `mise run ios:test [cargo test args]` |
+| Boot the no_std core on an emulated ESP32-S3 (espup's toolchain, espflash, Espressif's QEMU; `LJOS_ESP_HOME`, `LJOS_ESP_QEMU`), check its UART and virtual panel | `mise run esp32:qemu [--screenshot <file.ppm>]` |
 | Rust tests | `mise run test [-p <crate>]` |
 | API docs (rustdoc warnings printed) and the Markdown links | `mise run docs [-p <crate>] [--open]` |
 | Gherkin ledger | `mise run features` |

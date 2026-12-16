@@ -1,0 +1,225 @@
+#!/usr/bin/env bash
+#MISE description="Build examples/esp32s3-qemu (Ljós's no_std core on an ESP32-S3) on the esp toolchain, boot it in Espressif's QEMU with no window, and check what it prints over UART and shows on QEMU's virtual panel: esp32:qemu [--screenshot <file.ppm>]. LJOS_ESP_HOME names an espup install (rustup/, cargo/, export-esp.sh), LJOS_ESP_QEMU Espressif's qemu-system-xtensa, LJOS_ESP_QEMU_TIMEOUT the seconds the boot may take (60)"
+#MISE dir="{{config_root}}"
+#USAGE flag "--screenshot <file>" help="Also keep QEMU's picture of the panel there, as PPM (this QEMU's screendump writes no PNG)"
+set -euo pipefail
+# shellcheck source-path=SCRIPTDIR source=../_lib/env.sh
+. "$(dirname "$0")/../_lib/env.sh"
+
+# Read before moving to the checkout: a relative --screenshot is where the
+# author typed it.
+shot=
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --screenshot)
+      [ $# -gt 1 ] || die "usage: mise run esp32:qemu [--screenshot <file.ppm>]"
+      shot="$(from_asked "$2")"
+      shift 2
+      ;;
+    *) die "usage: mise run esp32:qemu [--screenshot <file.ppm>]: $1 is not one of its arguments" ;;
+  esac
+done
+cd "$ljos_root"
+
+# Every tool is looked for before anything is built, so a machine without
+# them learns what is missing in one line rather than after a build.
+qemu="${LJOS_ESP_QEMU:-}"
+if [ -z "$qemu" ]; then
+  qemu="$(command -v qemu-system-xtensa 2>/dev/null || true)"
+  [ -n "$qemu" ] || die "$(task_name) needs Espressif's qemu-system-xtensa (https://github.com/espressif/qemu/releases, the xtensa-softmmu archive): put it on PATH or set LJOS_ESP_QEMU to it"
+fi
+[ -x "$qemu" ] || die "$(task_name): LJOS_ESP_QEMU=$qemu is not a program; it names Espressif's qemu-system-xtensa"
+timeout="${LJOS_ESP_QEMU_TIMEOUT:-60}"
+case "$timeout" in
+  '' | *[!0-9]*) die "$(task_name): LJOS_ESP_QEMU_TIMEOUT=$timeout is not a whole number of seconds" ;;
+esac
+
+# The esp toolchain (Rust's Xtensa fork) comes from espup, which installs it
+# into rustup's and cargo's homes and writes export-esp.sh for its linker
+# and libclang. LJOS_ESP_HOME is such an install kept apart from the
+# machine's own Rust.
+if [ -n "${LJOS_ESP_HOME:-}" ]; then
+  [ -d "$LJOS_ESP_HOME" ] || die "$(task_name): LJOS_ESP_HOME=$LJOS_ESP_HOME is not a directory; it names an espup install with rustup/, cargo/ and export-esp.sh"
+  export RUSTUP_HOME="$LJOS_ESP_HOME/rustup" CARGO_HOME="$LJOS_ESP_HOME/cargo"
+  PATH="$CARGO_HOME/bin:$PATH"
+  esp_export="$LJOS_ESP_HOME/export-esp.sh"
+else
+  esp_export="$HOME/export-esp.sh"
+fi
+if [ -f "$esp_export" ]; then
+  # shellcheck source=/dev/null
+  . "$esp_export"
+fi
+# mise pins the workspace's Rust through RUSTUP_TOOLCHAIN, which outranks
+# the example's rust-toolchain.toml.
+export RUSTUP_TOOLCHAIN=esp
+
+espflash="$(command -v espflash 2>/dev/null || true)"
+if [ -z "$espflash" ] && [ -x "${CARGO_HOME:-$HOME/.cargo}/bin/espflash" ]; then
+  espflash="${CARGO_HOME:-$HOME/.cargo}/bin/espflash"
+fi
+[ -n "$espflash" ] || die "$(task_name) needs espflash, which is neither on PATH nor in ${CARGO_HOME:-$HOME/.cargo}/bin: cargo install espflash --locked"
+# It asks crates.io for a newer version otherwise.
+export ESPFLASH_SKIP_UPDATE_CHECK=true
+
+example="$ljos_root/examples/esp32s3-qemu"
+(cd "$example" && cargo --version) ||
+  die "$(task_name): no esp toolchain answered (above): install it with espup (https://github.com/esp-rs/espup, espup install), or set LJOS_ESP_HOME to an espup install"
+# The example builds into a target of its own in the checkout's corner. It
+# shares no artifact with the workspace (another toolchain and target), and
+# cargo locks a whole target directory, so a run whose image is up to date
+# would otherwise wait for every build of the workspace to finish.
+corner="$(checkout_dir esp32-qemu)"
+mkdir -p "$corner"
+(cd "$example" && CARGO_TARGET_DIR="$corner/target" cargo build --release)
+elf="$corner/target/xtensa-esp32s3-none-elf/release/esp32s3-qemu"
+
+# One directory a run, so two runs at once keep their own UART logs. It is
+# removed when everything passed and kept, and named, when not.
+run="$(mktemp -d "$corner/run.XXXXXX")"
+image="$run/flash.bin"
+uart="$run/uart.log"
+screen="$run/screen.ppm"
+monitor="$run/monitor"
+
+# A 4 MB image: QEMU takes a flash of 2, 4, 8 or 16 MB, whole.
+"$espflash" save-image --chip esp32s3 --merge --flash-size 4mb "$elf" "$image"
+
+: >"$uart"
+mkfifo "$monitor"
+# No window and no display: the panel is read back with the monitor's
+# screendump, which is the display refresh that copies the guest's frame.
+"$qemu" -machine esp32s3 -drive "file=$image,if=mtd,format=raw" -display none \
+  -serial "file:$uart" -monitor stdio -no-reboot \
+  <"$monitor" >"$run/monitor.log" 2>"$run/qemu.log" &
+pid=$!
+exec 3>"$monitor"
+
+last="esp32s3-qemu: idle"
+waited=0
+outcome=
+while :; do
+  # Read straight from the file: grep -q leaving a pipe early would fail
+  # the pipe under pipefail.
+  if grep -qF "$last" "$uart"; then
+    outcome=idle
+    break
+  fi
+  # A panic ends the wait at once, a second after for its backtrace, rather
+  # than at the timeout; the transcript's check below names it.
+  if grep -qE 'PANIC|panicked at' "$uart"; then
+    sleep 1
+    outcome=panicked
+    break
+  fi
+  if ! kill -0 "$pid" 2>/dev/null; then
+    outcome=ended
+    break
+  fi
+  if [ "$waited" -ge $((timeout * 5)) ]; then
+    outcome=timeout
+    break
+  fi
+  sleep 0.2
+  waited=$((waited + 1))
+done
+if [ "$outcome" = idle ]; then
+  printf 'screendump %s\n' "$screen" >&3 2>/dev/null || true
+fi
+printf 'quit\n' >&3 2>/dev/null || true
+exec 3>&-
+waited=0
+while kill -0 "$pid" 2>/dev/null && [ "$waited" -lt 50 ]; do
+  sleep 0.2
+  waited=$((waited + 1))
+done
+kill -9 "$pid" 2>/dev/null || true
+wait "$pid" 2>/dev/null || true
+
+transcript="$(tr -d '\r' <"$uart")"
+printf '%s\n' "$transcript"
+
+fail() {
+  printf '%s: %s\n' "$(task_name)" "$*" >&2
+  if [ -s "$run/qemu.log" ]; then
+    printf '%s: QEMU said:\n' "$(task_name)" >&2
+    tail -n 20 "$run/qemu.log" >&2
+  fi
+  printf '%s: the run is kept in %s\n' "$(task_name)" "$run" >&2
+  exit 1
+}
+
+case "$outcome" in
+  ended) fail "QEMU stopped before the program printed \"$last\"" ;;
+  timeout) fail "the program did not print \"$last\" within ${timeout} s (LJOS_ESP_QEMU_TIMEOUT)" ;;
+esac
+case "$transcript" in
+  *PANIC* | *"panicked at"*) fail "the program panicked (above)" ;;
+esac
+
+# What the example prints. The graph's line is its whole result: the effect
+# saw the first sum, then the batch's, and nothing in between.
+missing=
+for line in \
+  "esp32s3-qemu: boot" \
+  "esp32s3-qemu: graph a=4 b=5 sum=9 effect-runs=2 seen=5,9" \
+  "esp32s3-qemu: frame jobs=1 done=1 failed=0 " \
+  "esp32s3-qemu: heap high-water " \
+  "esp32s3-qemu: panel 480x480 rgb565, 4 bands" \
+  "$last"; do
+  case "$transcript" in
+    *"$line"*) ;;
+    *) missing="$missing
+  $line" ;;
+  esac
+done
+[ -z "$missing" ] || fail "the program did not print:$missing"
+
+# The panel: a P6 picture with four bands, red, green, blue and white from
+# the top, each read in its middle. A channel is on at 192 or more and off
+# at 63 or less, so the RGB565 to RGB888 widening counts either way.
+[ -s "$screen" ] || fail "QEMU wrote no picture of the panel"
+{
+  IFS= read -r magic
+  IFS= read -r size
+  IFS= read -r depth
+} <"$screen"
+[ "$magic" = P6 ] || fail "the panel's picture is not a binary PPM (P6): it starts with \"$magic\""
+width="${size% *}"
+height="${size#* }"
+header=$((${#magic} + ${#size} + ${#depth} + 3))
+band=0
+for name in red green blue white; do
+  case "$name" in
+    red) want="1 0 0" ;;
+    green) want="0 1 0" ;;
+    blue) want="0 0 1" ;;
+    white) want="1 1 1" ;;
+  esac
+  x=$((width / 2))
+  y=$((height * (2 * band + 1) / 8))
+  # shellcheck disable=SC2046 # od's three numbers, one word each
+  set -- $(od -An -tu1 -j $((header + (y * width + x) * 3)) -N3 "$screen")
+  [ $# -eq 3 ] || fail "the panel's picture ($width x $height) ends before $x,$y"
+  got=
+  for c in "$1" "$2" "$3"; do
+    if [ "$c" -ge 192 ]; then
+      got="$got 1"
+    elif [ "$c" -le 63 ]; then
+      got="$got 0"
+    else
+      got="$got ?"
+    fi
+  done
+  [ "${got# }" = "$want" ] || fail "the panel's band $((band + 1)) at $x,$y is $1 $2 $3, not $name"
+  band=$((band + 1))
+done
+
+if [ -n "$shot" ]; then
+  mkdir -p "$(dirname "$shot")"
+  cp "$screen" "$shot"
+  printf '%s: the panel'\''s picture is in %s\n' "$(task_name)" "$shot"
+fi
+rm -f "$image" "$uart" "$screen" "$monitor" "$run/monitor.log" "$run/qemu.log"
+rmdir "$run"
+printf '%s: booted in QEMU, printed every line, and the panel shows its %s bands\n' "$(task_name)" "$band"
