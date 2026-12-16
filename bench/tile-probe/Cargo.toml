@@ -1,0 +1,33 @@
+[package]
+name = "tile-probe"
+description = "What drawing a watch face into 16-bit bands costs on a device with no operating system: T against vello_cpu, in code size, heap and time (docs/research/16-small-devices.md, E7)"
+version = "0.0.0"
+edition = "2024"
+rust-version = "1.98"
+license = "MIT"
+publish = false
+
+# Not a member of the repository's workspace: it is built for a bare-metal
+# target with features the workspace's crates never combine.
+[workspace]
+
+[features]
+# Which renderer draws the face; neither leaves the scene and compose alone,
+# the floor both are measured from.
+own = []
+vello = ["dep:vello_cpu"]
+
+[dependencies]
+ljos_render = { path = "../../crates/ljos_render", default-features = false }
+# The critical section ljos_runtime's locks take without std (main.rs).
+critical-section = "1.2"
+# vello_cpu without std, as a device would link it: the 8-bit pipeline and
+# libm's float functions.
+vello_cpu = { version = "=0.3.0", default-features = false, features = ["libm", "u8_pipeline"], optional = true }
+
+[profile.release]
+opt-level = "s"
+lto = true
+codegen-units = 1
+panic = "abort"
+debug = false
