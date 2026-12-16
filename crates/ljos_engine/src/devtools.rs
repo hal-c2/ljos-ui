@@ -5,8 +5,13 @@
 //! Both are for tools that sit outside the application. Nothing here is
 //! used by the application itself.
 
-use std::rc::Rc;
-use std::time::Duration;
+use alloc::boxed::Box;
+use alloc::rc::Rc;
+use alloc::string::String;
+use alloc::string::ToString;
+use alloc::vec;
+use alloc::vec::Vec;
+use core::time::Duration;
 
 use ljos_js::{HostFn, JsRef, JsValue, Slice, rquickjs};
 use ljos_reactive::OverrideId;

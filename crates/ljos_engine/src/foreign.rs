@@ -8,9 +8,11 @@
 //! "non-existent property" error. What it does with them, and when, is its
 //! own business: the engine only keeps the expression runnable.
 
-use std::cell::RefCell;
-use std::fmt;
-use std::rc::Rc;
+use alloc::rc::Rc;
+use alloc::string::String;
+use alloc::vec::Vec;
+use core::cell::RefCell;
+use core::fmt;
 
 use crate::engine::Engine;
 use crate::ids::ObjectId;
@@ -83,7 +85,7 @@ impl Engine {
     ) {
         let keepers = self.extension::<Keepers>();
         let mut all = keepers.by_type.borrow_mut();
-        all.retain(|(m, _)| !std::ptr::eq(*m, meta));
+        all.retain(|(m, _)| !core::ptr::eq(*m, meta));
         all.push((meta, Rc::new(keep)));
     }
 

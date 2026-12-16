@@ -5,6 +5,8 @@
 //! saved. With no watcher this is a list nobody reads: nothing wakes for
 //! it, and a shipped application pays one map entry for each file.
 
+use alloc::borrow::ToOwned;
+use alloc::vec::Vec;
 use std::{
     cell::RefCell,
     collections::BTreeMap,
@@ -24,8 +26,8 @@ pub struct FollowedFiles {
     sink: RefCell<Option<Sink>>,
 }
 
-impl std::fmt::Debug for FollowedFiles {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+impl core::fmt::Debug for FollowedFiles {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         f.debug_struct("FollowedFiles")
             .field("files", &self.files.borrow().keys().collect::<Vec<_>>())
             .finish_non_exhaustive()

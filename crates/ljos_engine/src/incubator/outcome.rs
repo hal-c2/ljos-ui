@@ -12,6 +12,12 @@ use crate::engine::Engine;
 use crate::error::EngineError;
 use crate::ids::ObjectId;
 use crate::qtqml::Component;
+use alloc::borrow::ToOwned;
+use alloc::format;
+use alloc::string::String;
+use alloc::string::ToString;
+use alloc::vec;
+use alloc::vec::Vec;
 
 /// `Component.status` values.
 mod status {

@@ -43,7 +43,9 @@ oxc_str = "0.144"
 oxc_syntax = "0.144"
 
 # Engine
-rustc-hash = "2.1.3"
+# std left to the crate (features = ["std"]): FxHashMap needs it, the
+# hasher alone does not.
+rustc-hash = { version = "2.1.3", default-features = false }
 # ShaderEffect's GLSL 440 → GLSL ES 300 / GL 330, only in ljos_shader's
 # `compile` feature. `wgsl-in` is on for a cfg slip in naga 30: the GLSL
 # front end calls `apply_default_interpolation`, which is compiled only
@@ -59,6 +61,8 @@ smallvec = { version = "1.16", features = ["union"] }
 # The runtime's maps without std (std's HashMap is hashbrown with another
 # hasher); foldhash seeds itself where there is no OS randomness.
 hashbrown = { version = "0.17", default-features = false, features = ["default-hasher", "inline-more"] }
+# f64 functions without std (ljos_engine's `float`).
+libm = "0.2.16"
 # Lazy statics and locks without std (`ljos_runtime::sync`), guarded by a
 # critical section the host supplies.
 critical-section = "1.2"
@@ -224,7 +228,7 @@ tokio-rustls = { version = "0.26.6", default-features = false, features = ["ring
 webpki-roots = "1.0.10"
 rcgen = { version = "0.14.11", default-features = false, features = ["ring"] }
 # The JS `URL` global: WHATWG parsing and serialisation (ljos_engine).
-url = "2.5.8"
+url = { version = "2.5.8", default-features = false }
 http-body-util = "0.1.5"
 bytes = "1.12"
 getrandom = "0.4"
@@ -301,10 +305,11 @@ proc-macro-crate = "3.5.0"
 
 # Common
 arcstr = "1.2.0"
-# serde, thiserror and blake3 leave std to the crate (features = ["std"]), so
-# ljos_ir builds without it (mise run check:nostd).
+# serde, serde_json, thiserror, blake3, url and rustc-hash leave std to the
+# crate (features = ["std"]), so ljos_ir and the engine build without it
+# (mise run check:nostd).
 serde = { version = "1.0", default-features = false, features = ["derive"] }
-serde_json = "1.0"
+serde_json = { version = "1.0", default-features = false, features = ["alloc"] }
 thiserror = { version = "2.0", default-features = false }
 wasm-bindgen = "=0.2.129"
 js-sys = "=0.3.106"

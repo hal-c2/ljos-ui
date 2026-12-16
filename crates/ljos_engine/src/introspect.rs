@@ -7,7 +7,13 @@
 //! the answers are worked out from the loaded IR when asked for, so an
 //! application that is not being inspected pays nothing for them.
 
-use std::rc::Rc;
+use alloc::borrow::ToOwned;
+use alloc::format;
+use alloc::rc::Rc;
+use alloc::string::String;
+use alloc::string::ToString;
+use alloc::vec;
+use alloc::vec::Vec;
 
 use ljos_ir::{CompiledFile, KeySeg, Members, ObjectDef, PropertyBinding};
 use ljos_reactive::Provenance;
@@ -90,7 +96,7 @@ pub struct PropertyReport {
     pub written_at: Option<SourcePlace>,
     /// The bytes of the binding's expression in the file it was written
     /// in, for a tool that shows its text.
-    pub expression: Option<std::ops::Range<u32>>,
+    pub expression: Option<core::ops::Range<u32>>,
     pub read_only: bool,
     pub is_list: bool,
 }
@@ -150,9 +156,12 @@ impl Engine {
     /// order. One pass over the loaded files however many objects are
     /// asked for, which is what a snapshot of the whole tree needs.
     pub fn inspect_ids(&self, objs: &[ObjectId]) -> Vec<Option<String>> {
-        let mut ids: std::collections::HashMap<(&str, u32, u32), &str> =
-            std::collections::HashMap::new();
+        // Declared first so it outlives the map of borrows from it:
+        // hashbrown's map, unlike the standard one, may read its keys
+        // when dropped.
         let loader = self.inner.loader.borrow();
+        let mut ids: crate::collections::HashMap<(&str, u32, u32), &str> =
+            crate::collections::HashMap::new();
         for file in loader.files.values() {
             for comp in &file.ir.components {
                 for def in &comp.objects {
@@ -307,7 +316,7 @@ impl Engine {
     /// The tier the binding written at `at` was compiled for, and the bytes
     /// of its expression. A tier-1 program that gave up at run time still
     /// counts as tier 1 here.
-    fn binding_written_at(&self, at: &Location) -> Option<(BindingTier, std::ops::Range<u32>)> {
+    fn binding_written_at(&self, at: &Location) -> Option<(BindingTier, core::ops::Range<u32>)> {
         let loader = self.inner.loader.borrow();
         for file in loader.files.values() {
             if file.url != at.url {

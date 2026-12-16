@@ -12,7 +12,7 @@ publish.workspace = true
 # The facade alone: a module crate opens no windows. Paths, strokes and
 # gradients go through the display list every painted item uses.
 ljos = { path = "../ljos", default-features = false }
-serde_json = { workspace = true }
+serde_json = { workspace = true, features = ["std"] }
 thiserror = { workspace = true, features = ["std"] }
 # Runs After Effects expressions other than the loops read natively.
 rquickjs = { workspace = true, features = ["std"], optional = true }

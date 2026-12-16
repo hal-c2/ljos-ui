@@ -12,7 +12,7 @@ publish.workspace = true
 ljos_a11y = { path = "../ljos_a11y" }
 ljos_child = { path = "../ljos_child" }
 serde = { workspace = true, features = ["std"] }
-serde_json.workspace = true
+serde_json = { workspace = true, features = ["std"] }
 thiserror = { workspace = true, features = ["std"] }
 libc.workspace = true
 wayland-client.workspace = true

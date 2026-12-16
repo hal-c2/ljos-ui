@@ -9,7 +9,10 @@
 //! Each is said here by the code that implements it, so that none has to be
 //! kept in a list beside the table.
 
-use std::cell::RefCell;
+use alloc::borrow::ToOwned;
+use alloc::string::String;
+use alloc::vec::Vec;
+use core::cell::RefCell;
 
 use crate::engine::Engine;
 use crate::meta::MetaObject;
@@ -187,7 +190,7 @@ impl Engine {
     pub fn register_open_body(&self, meta: &'static MetaObject) {
         let bodies = self.extension::<OpenBodies>();
         let mut bodies = bodies.0.borrow_mut();
-        if !bodies.iter().any(|known| std::ptr::eq(*known, meta)) {
+        if !bodies.iter().any(|known| core::ptr::eq(*known, meta)) {
             bodies.push(meta);
         }
     }
@@ -201,7 +204,7 @@ impl Engine {
             .0
             .borrow()
             .iter()
-            .any(|known| std::ptr::eq(*known, meta))
+            .any(|known| core::ptr::eq(*known, meta))
     }
 
     /// Says that a file which imports `uri` has the types of `imported`

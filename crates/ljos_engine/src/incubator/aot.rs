@@ -25,12 +25,16 @@
 //! dynamic list also has what the handlers of an emitted signal did). A
 //! dry run that reads after a write it held back is not compared.
 
-use std::cell::{Cell, OnceCell, RefCell};
-use std::fmt::Write as _;
-use std::sync::OnceLock;
+use alloc::boxed::Box;
+use alloc::format;
+use alloc::string::{String, ToString};
+use alloc::vec::Vec;
+use core::cell::{Cell, OnceCell, RefCell};
+use core::fmt::Write as _;
+use ljos_runtime::sync::OnceLock;
 
+use crate::collections::FxHashMap;
 use ljos_ir::{BindingKind, CompIdx, ExprId, ObjIdx, ObjRef};
-use rustc_hash::FxHashMap;
 use smallvec::SmallVec;
 
 use ljos_reactive::{NodeId, Reader};
@@ -75,9 +79,7 @@ fn env() -> &'static Env {
     static ENV: OnceLock<Env> = OnceLock::new();
     ENV.get_or_init(|| {
         let flag = |name: &str| {
-            std::env::var(name)
-                .ok()
-                .map(|v| !matches!(v.trim(), "0" | "off" | "false" | "no" | ""))
+            crate::env::var(name).map(|v| !matches!(v.trim(), "0" | "off" | "false" | "no" | ""))
         };
         Env {
             enabled: flag("LJOS_AOT").unwrap_or(true),
@@ -223,8 +225,8 @@ pub struct Frame<'a> {
     held: Option<RefCell<Vec<Effect>>>,
 }
 
-impl std::fmt::Debug for Frame<'_> {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+impl core::fmt::Debug for Frame<'_> {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         f.debug_struct("Frame")
             .field("file", &self.linked.file.name)
             .field("args", &self.args)
@@ -499,7 +501,10 @@ impl Engine {
                 let Some(new) = files.iter().find(|f| f.content == key) else {
                     continue;
                 };
-                if matched.as_ref().is_some_and(|l| std::ptr::eq(l.file, *new)) {
+                if matched
+                    .as_ref()
+                    .is_some_and(|l| core::ptr::eq(l.file, *new))
+                {
                     continue;
                 }
                 return Err(EngineError::Load(format!(
@@ -580,7 +585,7 @@ impl Engine {
     }
 
     /// A function about to be installed that compiled code has inlined.
-    pub(super) fn aot_noted(&self, inst: &std::rc::Rc<Instance>, expr: ExprId) -> Option<Noted> {
+    pub(super) fn aot_noted(&self, inst: &alloc::rc::Rc<Instance>, expr: ExprId) -> Option<Noted> {
         if !self.inner.aot.active.get() {
             return None;
         }
@@ -745,7 +750,7 @@ impl Engine {
         let linked = self.aot_linked(&inst.file)?;
         let code = (*linked.file.exprs.get(expr.index())?)?;
         let check = st.check.get();
-        let key = (std::ptr::from_ref(inst) as usize, expr.0);
+        let key = (core::ptr::from_ref(inst) as usize, expr.0);
         // The cross-check's own dynamic run, all the way down: tier 1's
         // cross-check runs it once more below this one.
         if check && st.skip.borrow().contains(&key) {

@@ -8,8 +8,10 @@
 //! is timed once, as the outermost run. While nothing times them a run
 //! pays one look at a flag and reads no clock.
 
-use std::cell::Cell;
-use std::time::{Duration, Instant};
+use core::cell::Cell;
+use core::time::Duration;
+
+use ljos_runtime::time::Instant;
 
 use crate::engine::Engine;
 

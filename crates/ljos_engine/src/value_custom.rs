@@ -16,11 +16,14 @@
 //! in one table for the thread, as [`TypeTag::parse`] has no engine at
 //! hand; an engine and the types it registers stay on one thread.
 
-use std::cell::RefCell;
-use std::fmt;
+use alloc::format;
 #[cfg(feature = "js")]
-use std::rc::Rc;
-use std::sync::Arc;
+use alloc::rc::Rc;
+use alloc::string::String;
+use alloc::sync::Arc;
+use alloc::vec::Vec;
+use core::cell::RefCell;
+use core::fmt;
 
 #[cfg(feature = "js")]
 use ljos_js::{HostError, HostFn, JsValue, Scope};
@@ -248,7 +251,7 @@ impl From<CustomValue> for Value {
     }
 }
 
-thread_local! {
+ljos_runtime::local! {
     static TYPES: RefCell<Vec<&'static dyn CustomType>> = const { RefCell::new(Vec::new()) };
 }
 
@@ -480,7 +483,7 @@ impl crate::Engine {
 }
 
 #[cfg(feature = "js")]
-fn engine_of(w: &std::rc::Weak<crate::engine::Inner>) -> Result<crate::Engine, HostError> {
+fn engine_of(w: &alloc::rc::Weak<crate::engine::Inner>) -> Result<crate::Engine, HostError> {
     w.upgrade()
         .map(crate::Engine::from_inner)
         .ok_or_else(|| HostError::Message("the engine is gone".into()))

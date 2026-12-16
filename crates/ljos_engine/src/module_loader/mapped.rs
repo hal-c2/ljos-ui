@@ -2,6 +2,9 @@
 //! `app_modules` (docs/research/15-runtime-modules.md §4.5). It is read
 //! only when asked: nothing samples it in the background (rule 6).
 
+use alloc::string::String;
+use alloc::vec;
+use alloc::vec::Vec;
 use std::path::Path;
 
 /// What a library's mappings hold in memory, summed over every mapping of

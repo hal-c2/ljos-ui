@@ -4,6 +4,12 @@
 //! cross-check between tiers fails: QuickJS's own dtoa wrote one digit too
 //! many for some powers of two, fixed in Ljós's fork (vendor/QUICKJS.md).
 
+#[cfg(not(feature = "std"))]
+use crate::float::FloatExt as _;
+use alloc::borrow::ToOwned;
+use alloc::format;
+use alloc::string::String;
+use alloc::string::ToString;
 /// `Number::toString(x)` in radix 10.
 ///
 /// Rust's `{:e}` already yields the shortest digit string that round-trips
@@ -34,14 +40,14 @@ pub fn number_to_string(x: f64) -> String {
     let mut out = String::with_capacity(24);
     if k <= n && n <= 21 {
         out.push_str(&digits);
-        out.extend(std::iter::repeat_n('0', (n - k) as usize));
+        out.extend(core::iter::repeat_n('0', (n - k) as usize));
     } else if 0 < n && n <= 21 {
         out.push_str(&digits[..n as usize]);
         out.push('.');
         out.push_str(&digits[n as usize..]);
     } else if -6 < n && n <= 0 {
         out.push_str("0.");
-        out.extend(std::iter::repeat_n('0', (-n) as usize));
+        out.extend(core::iter::repeat_n('0', (-n) as usize));
         out.push_str(&digits);
     } else {
         let e = n - 1;
@@ -57,6 +63,32 @@ pub fn number_to_string(x: f64) -> String {
     out
 }
 
+/// Text written into a buffer on the stack; one that does not fit is an
+/// error, as the caller then has the digits it started with.
+struct StackText {
+    buf: [u8; 40],
+    len: usize,
+}
+
+impl Default for StackText {
+    fn default() -> Self {
+        StackText {
+            buf: [0; 40],
+            len: 0,
+        }
+    }
+}
+
+impl core::fmt::Write for StackText {
+    fn write_str(&mut self, s: &str) -> core::fmt::Result {
+        let end = self.len + s.len();
+        let dest = self.buf.get_mut(self.len..end).ok_or(core::fmt::Error)?;
+        dest.copy_from_slice(s.as_bytes());
+        self.len = end;
+        Ok(())
+    }
+}
+
 /// The shortest digits of `x`, the even of the two when `x` is exactly
 /// halfway between two that are as short: ECMAScript asks for the one
 /// nearest `x` and then the even one, where Rust's rounds the tie up
@@ -66,13 +98,11 @@ fn even_on_a_tie(x: f64, digits: String) -> String {
     // One digit more, rounded: halfway ends in 5 there, which most never do.
     // It is looked at on the stack first, so that every other number, an
     // index joined into a delegate's text among them, allocates nothing here.
-    let mut buf = [0u8; 40];
-    let mut w = &mut buf[..];
-    if std::io::Write::write_fmt(&mut w, format_args!("{x:.k$e}")).is_err() {
+    let mut w = StackText::default();
+    if core::fmt::Write::write_fmt(&mut w, format_args!("{x:.k$e}")).is_err() {
         return digits;
     }
-    let left = w.len();
-    let len = buf.len() - left;
+    let (buf, len) = (&w.buf, w.len);
     let e_at = buf[..len].iter().position(|&b| b == b'e').unwrap_or(len);
     if e_at == 0 || buf[e_at - 1] != b'5' {
         return digits;

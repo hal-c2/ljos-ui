@@ -20,10 +20,15 @@
 //! and fell back to JavaScript counts as script, and compiled code (tiers 0
 //! and 1, and shipped files compiled ahead of time) never does.
 
-use std::cell::{Cell, RefCell};
-use std::collections::{HashMap, VecDeque};
-use std::rc::Rc;
-use std::time::{Duration, Instant};
+use crate::collections::{HashMap, VecDeque};
+use alloc::borrow::ToOwned;
+use alloc::rc::Rc;
+use alloc::string::{String, ToString};
+use alloc::vec::Vec;
+use core::cell::{Cell, RefCell};
+use core::time::Duration;
+
+use ljos_runtime::time::Instant;
 
 use ljos_reactive::NodeId;
 
@@ -372,7 +377,7 @@ impl Profiler {
         // As if its script were being timed already: [`Self::script`]
         // then times nothing for this run, and the runs nested in the
         // check are their own.
-        let was = std::mem::replace(&mut open.in_script, true);
+        let was = core::mem::replace(&mut open.in_script, true);
         Some(CrossCheck {
             profiler: self,
             generation,

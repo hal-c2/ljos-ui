@@ -7,9 +7,14 @@
 //! makes and destroys only what changed, and plays its transitions on
 //! those, where a new list without a key makes every delegate again.
 
-use std::cell::{Cell, RefCell};
-use std::collections::{HashMap, VecDeque};
-use std::rc::Rc;
+use crate::collections::{HashMap, VecDeque};
+use alloc::format;
+use alloc::rc::Rc;
+use alloc::string::String;
+use alloc::string::ToString;
+use alloc::vec;
+use alloc::vec::Vec;
+use core::cell::{Cell, RefCell};
 
 use crate::model::{ItemModel, ModelChange, ModelListener, ModelListeners, RowKey};
 use crate::{Atom, Engine, ObjectId, Value};
@@ -91,7 +96,7 @@ impl KeyedRows {
         if self.warned.get() {
             return;
         }
-        let mut seen = std::collections::HashSet::new();
+        let mut seen = crate::collections::HashSet::new();
         if let Some(k) = keys.iter().find(|k| !seen.insert(*k)) {
             self.warned.set(true);
             engine.warn(format!(
@@ -313,8 +318,8 @@ pub enum Keyed {
     New(Rc<dyn ItemModel>),
 }
 
-impl std::fmt::Debug for Keyed {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+impl core::fmt::Debug for Keyed {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         f.write_str(match self {
             Keyed::No => "No",
             Keyed::Updated => "Updated",

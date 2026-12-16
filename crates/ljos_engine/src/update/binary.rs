@@ -13,7 +13,10 @@
 //! flag is a byte, 0 or 1; a field that may be absent is a flag and then,
 //! when it is 1, the field.
 
-use std::collections::{BTreeMap, BTreeSet};
+use crate::collections::{BTreeMap, BTreeSet};
+use alloc::borrow::ToOwned;
+use alloc::string::String;
+use alloc::vec::Vec;
 
 use super::{Installed, ReadError, Wants};
 
@@ -351,7 +354,7 @@ impl<'a> Reader<'a> {
         };
         for _ in 0..form.len()? {
             let len = form.len()?;
-            let name = std::str::from_utf8(form.take(len)?)
+            let name = core::str::from_utf8(form.take(len)?)
                 .map_err(|_| form.damaged("a name is not UTF-8"))?;
             form.names.push(name);
         }

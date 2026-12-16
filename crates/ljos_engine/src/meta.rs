@@ -19,13 +19,22 @@
 //! Name lookup goes through a per-meta map, built the first time a name is
 //! looked up.
 
-use std::any::{Any, TypeId};
-use std::fmt;
-use std::marker::PhantomData;
-use std::ops::Deref;
-use std::sync::{Arc, OnceLock, RwLock};
+#[cfg(not(feature = "std"))]
+use crate::float::FloatExt as _;
+use alloc::borrow::ToOwned;
+use alloc::boxed::Box;
+use alloc::format;
+use alloc::string::{String, ToString};
+use alloc::sync::Arc;
+use alloc::vec::Vec;
+use core::any::{Any, TypeId};
+use core::fmt;
+use core::marker::PhantomData;
+use core::ops::Deref;
 
-use rustc_hash::FxHashMap;
+use ljos_runtime::sync::{Lock, OnceLock};
+
+use crate::collections::FxHashMap;
 
 use crate::atom::Atom;
 use crate::cx::Cx;
@@ -46,12 +55,12 @@ pub enum MetaRef {
 impl MetaRef {
     /// Whether both refer to the same description.
     pub fn ptr_eq(a: &MetaRef, b: &MetaRef) -> bool {
-        std::ptr::eq::<MetaObject>(&**a, &**b)
+        core::ptr::eq::<MetaObject>(&**a, &**b)
     }
 
     /// The identity used as an attached-type key.
     pub fn type_id(&self) -> AttachedTypeId {
-        AttachedTypeId(std::ptr::from_ref::<MetaObject>(self) as usize)
+        AttachedTypeId(core::ptr::from_ref::<MetaObject>(self) as usize)
     }
 }
 
@@ -453,7 +462,7 @@ pub struct MetaObject {
     lookup: OnceLock<Lookup>,
     /// What other crates worked out about the type ([`MetaObject::class`]),
     /// one entry per Rust type asked for.
-    classes: RwLock<Vec<(TypeId, Box<dyn Any + Send + Sync>)>>,
+    classes: Lock<Vec<(TypeId, Box<dyn Any + Send + Sync>)>>,
 }
 
 impl fmt::Debug for MetaObject {
@@ -639,7 +648,7 @@ impl MetaObject {
 
     /// This type and its bases, most derived first.
     pub fn chain(&self) -> impl Iterator<Item = &MetaObject> {
-        std::iter::successors(Some(self), |m| m.base.as_deref())
+        core::iter::successors(Some(self), |m| m.base.as_deref())
     }
 
     /// What `make` works out about this type, worked out once: a fact
@@ -656,23 +665,24 @@ impl MetaObject {
                 .find(|(t, _)| *t == id)
                 .and_then(|(_, c)| c.downcast_ref::<T>().copied())
         };
-        let read = self.classes.read().unwrap_or_else(|e| e.into_inner());
-        if let Some(c) = known(&read) {
+        if let Some(c) = self.classes.read(|read| known(read)) {
             return c;
         }
-        drop(read);
+        // Outside the lock: `make` may ask for another type's class.
         let c = make(self);
-        let mut write = self.classes.write().unwrap_or_else(|e| e.into_inner());
-        // Another thread may have worked it out meanwhile: the same answer.
-        if known(&write).is_none() {
-            write.push((id, Box::new(c)));
-        }
+        self.classes.write(|write| {
+            // Another thread may have worked it out meanwhile: the same
+            // answer.
+            if known(write).is_none() {
+                write.push((id, Box::new(c)));
+            }
+        });
         c
     }
 
     /// Whether this type is `other` or derives from it.
     pub fn inherits(&self, other: &MetaObject) -> bool {
-        self.chain().any(|m| std::ptr::eq(m, other))
+        self.chain().any(|m| core::ptr::eq(m, other))
     }
 
     /// Whether this type is, or derives from, a type called `name`.
@@ -1023,7 +1033,7 @@ impl MetaBuilder {
                 face_depth: 0,
                 block: None,
                 lookup: OnceLock::new(),
-                classes: RwLock::new(Vec::new()),
+                classes: Lock::new(Vec::new()),
             }),
         }
     }

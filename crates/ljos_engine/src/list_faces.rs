@@ -18,14 +18,19 @@
 //! engine for its length and entries when they are read, so that a loop
 //! over `children[i]` costs one entry per step, not a copy of the list.
 
+#[cfg(not(feature = "std"))]
+use crate::float::FloatExt as _;
 #[cfg(feature = "js")]
-use std::cell::{Cell, RefCell};
+use alloc::rc::Rc;
+use alloc::string::String;
+use alloc::sync::Arc;
+use alloc::vec;
+use alloc::vec::Vec;
 #[cfg(feature = "js")]
-use std::rc::Rc;
-use std::sync::Arc;
+use core::cell::{Cell, RefCell};
 
 #[cfg(feature = "js")]
-use rustc_hash::FxHashMap;
+use crate::collections::FxHashMap;
 
 #[cfg(feature = "js")]
 use ljos_js::rquickjs;

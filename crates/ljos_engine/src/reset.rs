@@ -14,6 +14,9 @@ use crate::ids::{ObjectId, PropIndex};
 use crate::meta::{PropertyFlags, Reset};
 use crate::types::ConvertError;
 use crate::value::Value;
+use alloc::format;
+use alloc::string::ToString;
+use alloc::vec;
 
 impl Engine {
     /// How the property is taken back, if it can be. An alias is taken back

@@ -22,7 +22,7 @@ gltf = ["dep:gltf", "dep:png", "dep:zune-jpeg"]
 snippets = ["dep:naga"]
 
 [dependencies]
-rustc-hash = { workspace = true, optional = true }
+rustc-hash = { workspace = true, optional = true, features = ["std"] }
 slotmap = { workspace = true, features = ["std"] }
 thiserror = { workspace = true, features = ["std"] }
 bytemuck = { workspace = true, optional = true }

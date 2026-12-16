@@ -6,8 +6,14 @@
 //! properties are stored as a QML file's declared ones are, its signals are
 //! emitted and handled as a QML file's are, and its methods do nothing.
 
-use rustc_hash::FxHashMap as HashMap;
-use std::rc::Rc;
+use crate::collections::FxHashMap as HashMap;
+use alloc::borrow::ToOwned;
+use alloc::boxed::Box;
+use alloc::format;
+use alloc::rc::Rc;
+use alloc::string::String;
+use alloc::string::ToString;
+use alloc::vec::Vec;
 
 use crate::Cx;
 use crate::SingletonScope;
@@ -134,12 +140,12 @@ impl Builder<'_> {
                 name: entry.name.clone(),
             });
         }
-        if let Some(meta) = self.built.get(&std::ptr::from_ref(entry)) {
+        if let Some(meta) = self.built.get(&core::ptr::from_ref(entry)) {
             return Ok(meta.clone());
         }
         let base = self.base(entry, depth)?;
         let meta = self.builder(uri, entry, base).build_shared();
-        self.built.insert(std::ptr::from_ref(entry), meta.clone());
+        self.built.insert(core::ptr::from_ref(entry), meta.clone());
         Ok(meta)
     }
 

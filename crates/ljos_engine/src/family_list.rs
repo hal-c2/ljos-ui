@@ -1,6 +1,8 @@
 //! How a font names its families ([`FamilyList`]).
 
-use std::sync::Arc;
+use alloc::string::String;
+use alloc::sync::Arc;
+use alloc::vec::Vec;
 
 use crate::Atom;
 

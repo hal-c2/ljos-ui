@@ -17,9 +17,9 @@
 //! it, so a UI that never runs JS still never starts the JS host.
 
 #[cfg(feature = "js")]
-use std::collections::HashSet;
+use crate::collections::HashSet;
 #[cfg(feature = "js")]
-use std::sync::Arc;
+use alloc::sync::Arc;
 
 #[cfg(feature = "js")]
 use ljos_js::{JsRef, JsValue};
@@ -288,14 +288,14 @@ impl Engine {
 
     #[cfg(feature = "js")]
     /// Arguments for native code: see [`Engine::plain`].
-    pub(crate) fn plain_args<'a>(&self, args: &'a [Value]) -> std::borrow::Cow<'a, [Value]> {
+    pub(crate) fn plain_args<'a>(&self, args: &'a [Value]) -> alloc::borrow::Cow<'a, [Value]> {
         if args
             .iter()
             .any(|a| matches!(a, Value::Js(h) if h.0.is_array() || self.is_face(&h.0)))
         {
-            std::borrow::Cow::Owned(args.iter().map(|a| self.plain(a)).collect())
+            alloc::borrow::Cow::Owned(args.iter().map(|a| self.plain(a)).collect())
         } else {
-            std::borrow::Cow::Borrowed(args)
+            alloc::borrow::Cow::Borrowed(args)
         }
     }
 }
@@ -321,7 +321,7 @@ impl Engine {
     }
 
     /// Arguments for native code, as they are.
-    pub(crate) fn plain_args<'a>(&self, args: &'a [Value]) -> std::borrow::Cow<'a, [Value]> {
-        std::borrow::Cow::Borrowed(args)
+    pub(crate) fn plain_args<'a>(&self, args: &'a [Value]) -> alloc::borrow::Cow<'a, [Value]> {
+        alloc::borrow::Cow::Borrowed(args)
     }
 }

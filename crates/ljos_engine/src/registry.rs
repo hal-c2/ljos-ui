@@ -5,8 +5,12 @@
 //! the application lists its modules, so what a static iOS binary contains
 //! is what the source says.
 
-use rustc_hash::FxHashMap;
-use std::fmt;
+use crate::collections::FxHashMap;
+use alloc::string::String;
+use alloc::string::ToString;
+use alloc::vec;
+use alloc::vec::Vec;
+use core::fmt;
 
 use serde::{Deserialize, Serialize};
 
@@ -617,7 +621,7 @@ impl TypeDump {
                 }
             }
             match self.base_of(entry) {
-                Some((_, base)) if seen.iter().any(|s| std::ptr::eq(*s, base)) => {
+                Some((_, base)) if seen.iter().any(|s| core::ptr::eq(*s, base)) => {
                     return Some(TypeSignals {
                         signals,
                         toolkit_base: None,
@@ -685,7 +689,7 @@ pub struct TypeEntry {
     /// build reads only the dump, and nothing else tells it the file is
     /// one. Absent for every other type, so a dump without one reads and
     /// writes as format 2 always did.
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    #[serde(default, skip_serializing_if = "core::ops::Not::not")]
     pub singleton_file: bool,
     /// This type's own enums.
     #[serde(default)]
@@ -730,7 +734,7 @@ pub struct PropertyEntry {
     pub is_final: bool,
     /// QML's `final`: no type deriving from this one may declare a member
     /// of its name. Unlike `final`, which every Rust property has.
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    #[serde(default, skip_serializing_if = "core::ops::Not::not")]
     pub sealed: bool,
     pub required: bool,
     pub constant: bool,

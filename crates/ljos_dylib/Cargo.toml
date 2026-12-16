@@ -33,7 +33,7 @@ icu_normalizer = { workspace = true, features = ["utf16_iter", "utf8_iter"] }
 indexmap = { workspace = true, features = ["serde"] }
 rustix = { workspace = true, features = ["param", "thread"] }
 serde = { workspace = true, features = ["rc", "std"] }
-serde_json = { workspace = true, features = ["alloc"] }
+serde_json = { workspace = true, features = ["alloc", "std"] }
 uuid = { workspace = true, features = ["v4"] }
 
 # The set id (build.rs): one digest of the compiler, the profile, the

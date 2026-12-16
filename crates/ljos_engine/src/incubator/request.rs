@@ -5,8 +5,10 @@
 //! ([`sliced::Making`]) around the same request, and a hot reload keeps
 //! the request to ask for the object again.
 
-use std::ops::Deref;
-use std::rc::Rc;
+use alloc::rc::Rc;
+use alloc::string::String;
+use alloc::vec::Vec;
+use core::ops::Deref;
 
 use ljos_runtime::{Lane, ProcId};
 
@@ -79,8 +81,8 @@ pub struct Request<A = ()> {
     pub(super) allocated: A,
 }
 
-impl<A> std::fmt::Debug for Request<A> {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+impl<A> core::fmt::Debug for Request<A> {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         let mut d = f.debug_struct("Request");
         match &self.source {
             Source::Url(url) => d.field("url", url),
@@ -391,8 +393,8 @@ impl Engine {
             let errors = self.open_creation();
             // The root once it is allocated: a panic in a making step
             // leaves it alive, and nothing would reach it again.
-            let allocated_root = std::cell::Cell::new(None);
-            let made = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            let allocated_root = core::cell::Cell::new(None);
+            let made = crate::unwind::catch_unwind(crate::unwind::AssertUnwindSafe(|| {
                 let (template, ctx) = self.template_of(&source, scope)?;
                 let mut cr = Creation::default();
                 let host = by == By::Native;
@@ -438,7 +440,7 @@ impl Engine {
                 && let Some(root) = allocated_root.get()
                 && self.is_alive(root)
             {
-                let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                let _ = crate::unwind::catch_unwind(crate::unwind::AssertUnwindSafe(|| {
                     self.destroy_now(root);
                 }));
             }
@@ -446,7 +448,7 @@ impl Engine {
             // warnings of every creation after it, and what waits for no
             // creation to be running would never run.
             self.close_creation(errors);
-            made.unwrap_or_else(|payload| std::panic::resume_unwind(payload))
+            made.unwrap_or_else(|payload| crate::unwind::resume_unwind(payload))
         });
         if let (Ok((root, _)), Some(record)) = (&made, record) {
             self.reload_note_asked(*root, record);
@@ -476,9 +478,9 @@ mod tests {
         assert!(!Request::url("Page").remade_as_script());
     }
 
-    use std::cell::Cell;
+    use alloc::rc::Rc;
+    use core::cell::Cell;
     use std::panic::{AssertUnwindSafe, catch_unwind};
-    use std::rc::Rc;
 
     fn engine() -> Engine {
         let project = {

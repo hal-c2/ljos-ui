@@ -12,9 +12,15 @@
 //! host installed with [`Engine::set_component_text_compiler`]: a development
 //! host. Without one the call is an error the script can catch.
 
-use std::cell::{Cell, RefCell};
-use std::rc::Rc;
-use std::sync::Arc;
+use alloc::borrow::ToOwned;
+use alloc::format;
+use alloc::rc::Rc;
+use alloc::string::String;
+use alloc::string::ToString;
+use alloc::sync::Arc;
+use alloc::vec;
+use alloc::vec::Vec;
+use core::cell::{Cell, RefCell};
 
 use ljos_ir::CompiledFile;
 #[cfg(feature = "js")]
@@ -68,13 +74,13 @@ pub struct ComponentText<'a> {
 /// without it a `.ljos` file reached by its address (a `Loader`'s source,
 /// `Qt.createComponent`) is read as Qt's QML and its `import Ljos.Ui`
 /// refused (#1357).
-fn named<'a>(key: &'a str, url: &str) -> std::borrow::Cow<'a, str> {
+fn named<'a>(key: &'a str, url: &str) -> alloc::borrow::Cow<'a, str> {
     let path = url.split(['?', '#']).next().unwrap_or(url);
     match ljos_ir::files::split(path) {
         Some((_, dialect)) if ljos_ir::files::split(key).is_none() => {
-            std::borrow::Cow::Owned(dialect.file_name(key))
+            alloc::borrow::Cow::Owned(dialect.file_name(key))
         }
-        _ => std::borrow::Cow::Borrowed(key),
+        _ => alloc::borrow::Cow::Borrowed(key),
     }
 }
 
@@ -400,6 +406,7 @@ impl Engine {
     /// The file at `path`, which no compiled source has, compiled under
     /// `key` with the text compiler; `None` when the program has none. A
     /// mistake in it is told as Qt tells one: `url:line:column: message`.
+    #[cfg(feature = "std")]
     pub(crate) fn compile_from_disk(
         &self,
         key: &str,

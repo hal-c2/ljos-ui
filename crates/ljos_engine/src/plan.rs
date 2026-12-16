@@ -9,7 +9,9 @@
 //! by expressions of objects of other types) links it again rather than
 //! taking an index that means something else there.
 
-use std::cell::{Cell, OnceCell, RefCell};
+use alloc::boxed::Box;
+use alloc::string::String;
+use core::cell::{Cell, OnceCell, RefCell};
 
 use ljos_ir::{CompiledFile, Members};
 
@@ -21,8 +23,8 @@ use crate::meta::{MetaObject, MetaRef, PropertyFlags};
 #[derive(Default)]
 pub(crate) struct Slot(RefCell<Option<(MetaRef, PropIndex)>>);
 
-impl std::fmt::Debug for Slot {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+impl core::fmt::Debug for Slot {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         f.write_str(if self.0.borrow().is_some() {
             "Slot(linked)"
         } else {
@@ -56,7 +58,7 @@ impl Slot {
 
     fn hit(&self, meta: &MetaObject) -> Option<PropIndex> {
         match &*self.0.borrow() {
-            Some((m, p)) if std::ptr::eq::<MetaObject>(&**m, meta) => Some(*p),
+            Some((m, p)) if core::ptr::eq::<MetaObject>(&**m, meta) => Some(*p),
             _ => None,
         }
     }

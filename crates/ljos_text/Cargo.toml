@@ -43,7 +43,7 @@ parley_engine.workspace = true
 # Only the parser: the HTML renderer is never linked, raw HTML in a document
 # is shown as text.
 pulldown-cmark = { version = "0.13.4", default-features = false, optional = true }
-rustc-hash.workspace = true
+rustc-hash = { workspace = true, features = ["std"] }
 # Character maps, read for the blocks a font has characters in.
 skrifa.workspace = true
 thiserror = { workspace = true, features = ["std"] }

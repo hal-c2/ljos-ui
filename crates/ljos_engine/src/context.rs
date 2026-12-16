@@ -1,8 +1,8 @@
 //! Component contexts: the scopes that map QML `id`s to objects.
 
-use rustc_hash::FxHashMap;
+use crate::collections::FxHashMap;
 
-use std::rc::Rc;
+use alloc::rc::Rc;
 
 use crate::atom::Atom;
 use crate::ids::{ContextId, ObjectId};
@@ -42,8 +42,8 @@ pub struct Context {
 /// See [`Context::slots`].
 pub(crate) struct IdSlots(pub(crate) Rc<Instance>);
 
-impl std::fmt::Debug for IdSlots {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+impl core::fmt::Debug for IdSlots {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         f.write_str("IdSlots")
     }
 }

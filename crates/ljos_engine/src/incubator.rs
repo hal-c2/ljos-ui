@@ -20,9 +20,16 @@
 //!    object before its children, children last first; a component's own
 //!    handler before its user's).
 
-use std::cell::{Cell, RefCell};
-use std::collections::HashMap;
-use std::rc::{Rc, Weak};
+use crate::collections::HashMap;
+use alloc::borrow::ToOwned;
+use alloc::boxed::Box;
+use alloc::format;
+use alloc::rc::{Rc, Weak};
+use alloc::string::String;
+use alloc::string::ToString;
+use alloc::vec;
+use alloc::vec::Vec;
+use core::cell::{Cell, RefCell};
 
 use ljos_ir::{
     Arg, Attached, Binding, CompIdx, ComponentKind, ExprId, FunctionDecl, ImportSource, Literal,
@@ -194,7 +201,7 @@ struct Creation {
     units: Vec<Unit>,
     /// In allocation order.
     all: Vec<ObjectId>,
-    nodes: rustc_hash::FxHashMap<ObjectId, CompletionNode>,
+    nodes: crate::collections::FxHashMap<ObjectId, CompletionNode>,
     /// The instance the creation was asked for.
     top: Option<Rc<Instance>>,
     /// Eager mode: the bindings installed so far, not yet run.
@@ -270,7 +277,7 @@ struct Allocation {
 }
 
 fn instance_key(inst: &Instance) -> usize {
-    std::ptr::from_ref(inst) as usize
+    core::ptr::from_ref(inst) as usize
 }
 
 /// The bindings of object `obj` of `inst` and of everything written in
@@ -295,12 +302,12 @@ fn setup_order(inst: &Rc<Instance>, obj: usize, out: &mut Vec<(usize, u32)>) {
         }
     }
     let mut sets: Vec<&Members> = od.attached.iter().map(|a| &a.members).collect();
-    sets.sort_by_key(|m| std::cmp::Reverse(first_binding(inst, m)));
+    sets.sort_by_key(|m| core::cmp::Reverse(first_binding(inst, m)));
     for m in sets {
         members_order(inst, m, out);
     }
     let mut sets: Vec<&Members> = od.grouped.iter().map(|g| &g.members).collect();
-    sets.sort_by_key(|m| std::cmp::Reverse(first_binding(inst, m)));
+    sets.sort_by_key(|m| core::cmp::Reverse(first_binding(inst, m)));
     for m in sets {
         members_order(inst, m, out);
     }
@@ -343,7 +350,7 @@ fn members_order(inst: &Rc<Instance>, m: &Members, out: &mut Vec<(usize, u32)>) 
             steps.push((at, &oa.values));
         }
     }
-    steps.sort_by_key(|s| std::cmp::Reverse(s.0));
+    steps.sort_by_key(|s| core::cmp::Reverse(s.0));
     for (at, values) in steps {
         if values.is_empty() {
             out.push((instance_key(inst), at));
@@ -545,7 +552,7 @@ impl Engine {
         let mut a = self.template_allocation(template, parent)?;
         // As in a job's allocation: a panic in a constructor gives back
         // what was allocated before it goes on.
-        let made = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        let made = crate::unwind::catch_unwind(crate::unwind::AssertUnwindSafe(|| {
             loop {
                 match self.allocate_step(cr, &mut a) {
                     Ok(Some(inst)) => {
@@ -558,7 +565,7 @@ impl Engine {
         }));
         let made = made.unwrap_or_else(|payload| {
             self.discard_allocation(cr, &a);
-            std::panic::resume_unwind(payload)
+            crate::unwind::resume_unwind(payload)
         });
         if made.is_err() {
             self.discard_allocation(cr, &a);
@@ -675,7 +682,7 @@ impl Engine {
         }
     }
 
-    pub(crate) fn keep_with(&self, obj: ObjectId, data: Rc<dyn std::any::Any>) {
+    pub(crate) fn keep_with(&self, obj: ObjectId, data: Rc<dyn core::any::Any>) {
         if let Some(h) = self.inner.store.borrow_mut().objects.get_mut(obj) {
             h.ext_mut().keep.push(data);
         }
@@ -931,8 +938,8 @@ impl Engine {
             let inst = Rc::new(Instance {
                 file: f.file.clone(),
                 comp: f.comp,
-                objects: std::mem::take(&mut f.objects),
-                inner: std::mem::take(&mut f.inner),
+                objects: core::mem::take(&mut f.objects),
+                inner: core::mem::take(&mut f.inner),
                 outer: f.outer.take(),
                 context: f.ctx,
             });
@@ -2416,7 +2423,7 @@ impl Engine {
                 // A native type's keys do not change while the file is
                 // loaded; a component's may, with a reload of its file.
                 let native = matches!(e.ty, TypeRef::Native { .. });
-                let at = std::ptr::from_ref(e) as usize;
+                let at = core::ptr::from_ref(e) as usize;
                 // The place alone is not enough: a literal that is not in
                 // the file's IR (a copy, or another file's) may be where a
                 // kept one was, so the kept number is the one for this
@@ -3416,8 +3423,8 @@ enum Resource {
 #[derive(Clone, Default)]
 pub struct CreationHandle(Rc<HandleState>);
 
-impl std::fmt::Debug for CreationHandle {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+impl core::fmt::Debug for CreationHandle {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         f.debug_tuple("CreationHandle")
             .field(&*self.0.result.borrow())
             .finish()
@@ -3490,8 +3497,8 @@ enum JobSource {
 #[derive(Clone)]
 pub struct SharedCreation(Rc<RefCell<CreationJob>>);
 
-impl std::fmt::Debug for SharedCreation {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+impl core::fmt::Debug for SharedCreation {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         f.write_str("SharedCreation")
     }
 }
@@ -3542,8 +3549,8 @@ pub struct CreationJob {
     record: Option<Request>,
 }
 
-impl std::fmt::Debug for CreationJob {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+impl core::fmt::Debug for CreationJob {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         let mut d = f.debug_struct("CreationJob");
         match &self.source {
             JobSource::Asked(req) => d.field("asked", req),
@@ -3708,7 +3715,7 @@ impl CreationJob {
         // whoever waits on it is told; the panic then goes on to whoever
         // runs the job (the scheduler reports it to the job's owner).
         let faults = e.resource_faults_seen();
-        let run = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        let run = crate::unwind::catch_unwind(crate::unwind::AssertUnwindSafe(|| {
             e.not_script_time(|| self.run(&e, check))
         }));
         // Steps run one at a time, so what was met in between is this
@@ -3752,22 +3759,24 @@ impl CreationJob {
                 // now, apart from the first's origin, which whoever runs
                 // the job reports with it.
                 e.apart_from_unwound(|| {
-                    let told =
-                        std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| self.tell(&e)));
+                    let told = crate::unwind::catch_unwind(crate::unwind::AssertUnwindSafe(|| {
+                        self.tell(&e)
+                    }));
                     if let Err(payload) = told {
                         e.report_fault(None, Fault::from_panic(payload));
                     }
                 });
                 e.close_creation(errors);
-                std::panic::resume_unwind(payload);
+                crate::unwind::resume_unwind(payload);
             }
         };
         if matches!(poll, JobPoll::Done) {
             // Whoever waits may panic: the creation is closed all the same.
-            let told = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| self.tell(&e)));
+            let told =
+                crate::unwind::catch_unwind(crate::unwind::AssertUnwindSafe(|| self.tell(&e)));
             e.close_creation(errors);
             if let Err(payload) = told {
-                std::panic::resume_unwind(payload);
+                crate::unwind::resume_unwind(payload);
             }
         } else {
             e.pause_creation(errors);
@@ -3791,7 +3800,7 @@ impl CreationJob {
                 self.unmake(Some(&e));
                 return self.finish(Some(&e), Err(EngineError::DeadObject(p)));
             }
-            match std::mem::replace(&mut self.phase, Phase::Done) {
+            match core::mem::replace(&mut self.phase, Phase::Done) {
                 Phase::Load => match e.template_of(&req.source, req.scope) {
                     Ok((t, ctx)) => {
                         self.scope_ctx = ctx;
@@ -3806,7 +3815,7 @@ impl CreationJob {
                 Phase::Allocating(mut cr, mut a) => {
                     // The objects allocated so far are only `cr`'s: a panic
                     // in a constructor gives them back before it goes on.
-                    let made = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                    let made = crate::unwind::catch_unwind(crate::unwind::AssertUnwindSafe(|| {
                         loop {
                             match e.allocate_step(&mut cr, &mut a) {
                                 Ok(None) if check() => break Ok(None),
@@ -3818,7 +3827,7 @@ impl CreationJob {
                     }));
                     let made = made.unwrap_or_else(|payload| {
                         e.discard_allocation(&cr, &a);
-                        std::panic::resume_unwind(payload)
+                        crate::unwind::resume_unwind(payload)
                     });
                     let inst = match made {
                         Ok(Some(inst)) => inst,
@@ -3849,8 +3858,8 @@ impl CreationJob {
                             self.phase = Phase::Making(sliced::Making::new(
                                 cr,
                                 root,
-                                std::mem::take(&mut req.props),
-                                std::mem::take(&mut req.how),
+                                core::mem::take(&mut req.props),
+                                core::mem::take(&mut req.how),
                             ));
                         }
                         Err(err) => {
@@ -3908,7 +3917,7 @@ impl Engine {
     /// The jobs queued by [`Engine::incubate`], for a
     /// [`ljos_runtime::Scheduler`].
     pub fn take_incubations(&self) -> Vec<CreationJob> {
-        std::mem::take(&mut self.inner.loader.borrow_mut().incubating)
+        core::mem::take(&mut self.inner.loader.borrow_mut().incubating)
     }
 
     pub fn has_incubations(&self) -> bool {

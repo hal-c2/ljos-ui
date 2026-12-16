@@ -16,7 +16,11 @@
 //! function holds its object, which a script-owned object must not have
 //! hold it back from collection.
 
-use std::rc::Rc;
+use alloc::format;
+use alloc::rc::Rc;
+use alloc::string::String;
+use alloc::string::ToString;
+use alloc::vec::Vec;
 
 use ljos_ir::{Arg, BindingKind, ExprId, ImportSource, Resolved};
 use ljos_js::{DirectCall, DirectParam, JsValue, MethodFace, Scope};

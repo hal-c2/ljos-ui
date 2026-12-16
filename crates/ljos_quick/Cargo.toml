@@ -40,7 +40,7 @@ markdown = ["ljos_text/markdown"]
 ljos_a11y = { path = "../ljos_a11y" }
 # The limits of docs/design: how long a fade lasts with reduced motion.
 ljos_design = { path = "../ljos_design" }
-ljos_engine = { path = "../ljos_engine", default-features = false }
+ljos_engine = { path = "../ljos_engine", default-features = false, features = ["std"] }
 # The clipboard, remote fonts and the modules of the platform (QtCore,
 # QtQuick.Dialogs).
 ljos_platform = { path = "../ljos_platform", default-features = false }
@@ -58,7 +58,7 @@ tiff.workspace = true
 # ObjectId is a slotmap key; an accessibility node is named by its number.
 slotmap = { workspace = true, features = ["std"] }
 # The scene's maps of items, looked up many times a frame: no SipHash.
-rustc-hash.workspace = true
+rustc-hash = { workspace = true, features = ["std"] }
 # RegularExpressionValidator (`regex`): a DFA says whether a text can still
 # become a match (Intermediate), which a backtracking matcher cannot.
 regex-automata = { workspace = true, optional = true }

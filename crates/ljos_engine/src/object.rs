@@ -1,11 +1,15 @@
 //! The native side of an object ([`LjosObject`]) and the engine's per-object
 //! record ([`ObjectHeader`], ARCHITECTURE.md §6.1).
 
-use std::any::{Any, TypeId};
-use std::rc::Rc;
+use alloc::boxed::Box;
+use alloc::format;
+use alloc::rc::Rc;
+use alloc::vec;
+use alloc::vec::Vec;
+use core::any::{Any, TypeId};
 
+use crate::collections::FxHashMap;
 use ljos_reactive::{NodeId, Reader, ScopeId};
-use rustc_hash::FxHashMap;
 use smallvec::SmallVec;
 
 use crate::atom::Atom;
@@ -194,15 +198,15 @@ const INDEX_RUNS: usize = 16;
 impl FieldReads {
     /// About the bytes it holds, itself included.
     pub(crate) fn bytes(&self) -> usize {
-        std::mem::size_of::<FieldReads>()
+        core::mem::size_of::<FieldReads>()
             + if self.props.spilled() {
                 self.props.capacity() * 8
             } else {
                 0
             }
-            + self.runs.capacity() * std::mem::size_of::<Reader>()
+            + self.runs.capacity() * core::mem::size_of::<Reader>()
             + self.bits.capacity() * 8
-            + self.at.capacity() * std::mem::size_of::<(NodeId, SmallVec<[u32; 2]>)>()
+            + self.at.capacity() * core::mem::size_of::<(NodeId, SmallVec<[u32; 2]>)>()
     }
 
     /// For an object with `len` properties.
@@ -521,7 +525,7 @@ impl ObjectHeader {
                 break;
             }
             if let crate::meta::PropertyAccess::Dynamic { slot } = p.access
-                && !std::mem::replace(&mut filled[slot as usize], true)
+                && !core::mem::replace(&mut filled[slot as usize], true)
             {
                 dynamic[slot as usize] = p.ty.default_value();
                 left -= 1;
@@ -683,7 +687,7 @@ impl Made {
         meta: &'a MetaObject,
     ) -> impl Iterator<Item = (PropIndex, Location)> + 'a {
         let od = self.def();
-        let groups = std::iter::once((&[][..], &od.members))
+        let groups = core::iter::once((&[][..], &od.members))
             .chain(od.grouped.iter().map(|g| (&g.path[..], &g.members)));
         groups
             .flat_map(|(path, m)| m.bindings.iter().map(move |pb| (path, pb)))
@@ -740,7 +744,7 @@ pub(crate) struct ObjectExt {
     /// in between (incubator/direct_methods.rs).
     pub(crate) direct: Vec<(
         MethodIndex,
-        std::rc::Rc<crate::incubator::Instance>,
+        alloc::rc::Rc<crate::incubator::Instance>,
         ljos_ir::ExprId,
     )>,
     pub(crate) location: Option<Location>,

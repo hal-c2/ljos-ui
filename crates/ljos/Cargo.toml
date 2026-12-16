@@ -15,7 +15,7 @@ publish.workspace = true
 # The facade names no engine internal: it re-exports the curated surface
 # an application writes native types against, and registers the standard
 # modules (QtQml, QtQuick, QtQuick.Controls) on an Engine it makes.
-ljos_engine = { path = "../ljos_engine", default-features = false }
+ljos_engine = { path = "../ljos_engine", default-features = false, features = ["std"] }
 ljos_quick = { path = "../ljos_quick", default-features = false }
 ljos_controls = { path = "../ljos_controls", default-features = false }
 # The native-look styles (iOS, macOS, Material, Windows, FluentWinUI3),
@@ -92,7 +92,7 @@ tempfile.workspace = true
 # Whether a block registry reads a native block's slots from the dump.
 ljos_blocks = { path = "../ljos_blocks" }
 # An application that hands QML JSON (`records.rs`).
-serde_json.workspace = true
+serde_json = { workspace = true, features = ["std"] }
 # A player reading a stream from a server of the test's own (`media_stream.rs`).
 ljos_platform = { path = "../ljos_platform", features = ["http"] }
 # The `grab_item` example writes the pictures it takes as PNG files.

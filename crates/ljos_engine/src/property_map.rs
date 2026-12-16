@@ -23,9 +23,11 @@
 //! later does not re-run. Both are scenarios in
 //! `features/models/property-map.feature`, held at `@backlog`.
 
-use std::cell::{Cell, RefCell};
-use std::collections::HashMap;
-use std::rc::Rc;
+use crate::collections::HashMap;
+use alloc::rc::Rc;
+use alloc::string::String;
+use alloc::vec::Vec;
+use core::cell::{Cell, RefCell};
 
 use crate::atom::Atom;
 use crate::builtins::QtObject;
@@ -92,7 +94,7 @@ impl PropertyMapObject {
     }
 }
 
-thread_local! {
+ljos_runtime::local! {
     /// Map types by key list. A type derives from the one for the list
     /// without its last key, so a map gaining a key takes the wider
     /// type in place (as `model.rs` row types do).
@@ -161,8 +163,8 @@ pub struct PropertyMap {
     state: Rc<MapState>,
 }
 
-impl std::fmt::Debug for PropertyMap {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+impl core::fmt::Debug for PropertyMap {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         f.debug_struct("PropertyMap")
             .field("object", &self.id)
             .field("size", &self.size())

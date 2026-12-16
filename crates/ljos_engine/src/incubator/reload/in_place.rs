@@ -31,18 +31,24 @@
 //! in the new file by its place among the object's; and the objects and
 //! bindings are told where they now are written.
 
-use std::borrow::Cow;
-use std::cell::RefCell;
-use std::rc::Rc;
-use std::sync::Arc;
+use alloc::borrow::Cow;
+use alloc::borrow::ToOwned;
+use alloc::format;
+use alloc::rc::Rc;
+use alloc::string::String;
+use alloc::string::ToString;
+use alloc::sync::Arc;
+use alloc::vec;
+use alloc::vec::Vec;
+use core::cell::RefCell;
 
+use crate::collections::FxHashMap as HashMap;
 use ljos_ir::{
     CompIdx, CompiledFile, ComponentDef, ComponentKind, ComponentSignature, ExprId, Literal,
     Members, ObjIdx, ObjRef, ObjectDef, ObjectKey, ObjectValue, PropertyDecl, ReloadOp,
     ReloadPatch, Resolved, SourceSpan, TypeRef,
 };
 use ljos_reactive::NodeId;
-use rustc_hash::FxHashMap as HashMap;
 
 use super::{Phases, ReloadOutcome, resets};
 use crate::engine::Engine;
@@ -452,7 +458,7 @@ impl Engine {
                 continue;
             }
             if !self.in_place_grows(inst, roots, &users) {
-                tracing::debug!(
+                crate::diag::debug!(
                     "reload not in place: {} is grown where it is made again",
                     inst.file.ir.file
                 );
@@ -605,7 +611,7 @@ impl Engine {
             };
             let renamed = meta.is_ok_and(|meta| self.rename_meta(id, meta));
             if !renamed {
-                tracing::warn!("a renamed property's object keeps its old names");
+                crate::diag::warning!("a renamed property's object keeps its old names");
             }
         }
         // The effects that lay out an object whose anchors change run as
@@ -773,7 +779,12 @@ impl Engine {
         // An instance of a file that did not change is renewed too when
         // what is in it was: its slots must name the instance the next
         // reload finds, or that reload makes another from the old one.
-        for slot in st.slots.borrow().iter().filter_map(std::rc::Weak::upgrade) {
+        for slot in st
+            .slots
+            .borrow()
+            .iter()
+            .filter_map(alloc::rc::Weak::upgrade)
+        {
             let (inst, expr) = slot.borrow().clone();
             let to = match remaps.get(&Rc::as_ptr(&inst.file)) {
                 Some(r) => match r.get(expr.index()) {
@@ -875,7 +886,7 @@ impl Engine {
                 }
             });
         }
-        let added: rustc_hash::FxHashSet<ObjectId> = grown
+        let added: crate::collections::FxHashSet<ObjectId> = grown
             .iter()
             .flat_map(|g| g.cr.all.iter().copied())
             .collect();
@@ -1045,7 +1056,7 @@ impl Engine {
                 // Read from the loaded files below.
                 ReloadOp::FileAdded { .. } => continue,
                 _ => {
-                    tracing::debug!("reload not in place: {op:?}");
+                    crate::diag::debug!("reload not in place: {op:?}");
                     return None;
                 }
             };
@@ -1079,7 +1090,7 @@ impl Engine {
             // Nothing is made of it.
             let Some(old) = old else { continue };
             let Some(comps) = match_components(&old.ir, new) else {
-                tracing::debug!("reload not in place: {} changed its components", new.file);
+                crate::diag::debug!("reload not in place: {} changed its components", new.file);
                 return None;
             };
             let mut at: HashMap<ObjectKey, (CompIdx, usize)> = HashMap::default();
@@ -1095,7 +1106,7 @@ impl Engine {
             }
             let mut edits: Vec<Edit> = Vec::new();
             for (key, what) in by_file.get(new.file.as_str()).into_iter().flatten() {
-                let (comp, obj) = *at.get(key)?;
+                let (comp, obj) = *at.get(*key)?;
                 let i = match edits.iter().position(|e| e.comp == comp && e.obj == obj) {
                     Some(i) => i,
                     None => {
@@ -1133,7 +1144,7 @@ impl Engine {
                 moves.get(new.file.as_str()).unwrap_or(&HashMap::default()),
             )
             else {
-                tracing::debug!("reload not in place: {} changed its shape", new.file);
+                crate::diag::debug!("reload not in place: {} changed its shape", new.file);
                 return None;
             };
             let rebind = match self.in_place_renamed_elsewhere(&old, &edits, patch) {
@@ -1353,7 +1364,7 @@ impl Engine {
                 .in_place_list_prop(file, &comp.objects[p.index()], j, old.objects[i])
                 .is_ok_and(|prop| self.list_takes_insert(old.objects[i], prop));
             if !takes {
-                tracing::debug!(
+                crate::diag::debug!(
                     "reload not in place: {} puts an object where its parent cannot",
                     file.ir.file
                 );
@@ -2211,7 +2222,11 @@ impl Engine {
 
     /// Tells the objects of the changed files, and their bindings, where
     /// they are now written.
-    fn in_place_relocate(&self, changed: &[Changed], added: &rustc_hash::FxHashSet<ObjectId>) {
+    fn in_place_relocate(
+        &self,
+        changed: &[Changed],
+        added: &crate::collections::FxHashSet<ObjectId>,
+    ) {
         let moved: HashMap<&str, &Moves> = changed
             .iter()
             .filter(|c| !c.moved.is_empty())
@@ -2308,7 +2323,7 @@ impl Engine {
     /// Whether an object is one of `roots` or owned by one, remembered per
     /// object asked about.
     fn in_place_under_roots<'a>(&'a self, roots: &'a [ObjectId]) -> impl Fn(ObjectId) -> bool + 'a {
-        let seen: std::cell::RefCell<HashMap<ObjectId, bool>> = Default::default();
+        let seen: core::cell::RefCell<HashMap<ObjectId, bool>> = Default::default();
         move |o: ObjectId| {
             let mut walked = Vec::new();
             let mut cur = Some(o);
@@ -2339,7 +2354,7 @@ fn grow_order(growing: &[(Rc<Instance>, usize)]) -> Vec<(&Rc<Instance>, usize)> 
     fn visit<'a>(
         inst: &Rc<Instance>,
         at: &HashMap<*const Instance, (&'a Rc<Instance>, usize)>,
-        seen: &mut rustc_hash::FxHashSet<*const Instance>,
+        seen: &mut crate::collections::FxHashSet<*const Instance>,
         out: &mut Vec<(&'a Rc<Instance>, usize)>,
     ) {
         if !seen.insert(Rc::as_ptr(inst)) {
@@ -2356,7 +2371,7 @@ fn grow_order(growing: &[(Rc<Instance>, usize)]) -> Vec<(&Rc<Instance>, usize)> 
         .iter()
         .map(|(i, c)| (Rc::as_ptr(i), (i, *c)))
         .collect();
-    let mut seen = rustc_hash::FxHashSet::default();
+    let mut seen = crate::collections::FxHashSet::default();
     let mut out = Vec::with_capacity(growing.len());
     for (inst, _) in growing {
         visit(inst, &at, &mut seen, &mut out);
@@ -2968,7 +2983,7 @@ fn match_components(old: &CompiledFile, new: &CompiledFile) -> Option<Vec<Option
     let one_each = comps
         .iter()
         .flatten()
-        .collect::<rustc_hash::FxHashSet<_>>()
+        .collect::<crate::collections::FxHashSet<_>>()
         .len()
         == kept;
     let gone_ok = old
@@ -3101,8 +3116,8 @@ fn written_names(od: &ObjectDef) -> impl Iterator<Item = &str> {
 }
 
 /// None, telling why at debug level: the reload does not go in place.
-fn not_here<T>(why: impl std::fmt::Display) -> Option<T> {
-    tracing::debug!("reload not in place: {why}");
+fn not_here<T>(why: impl core::fmt::Display) -> Option<T> {
+    crate::diag::debug!("reload not in place: {why}");
     None
 }
 
@@ -3273,7 +3288,7 @@ fn lists(od: &ObjectDef) -> impl Iterator<Item = &[ObjectValue]> {
         .iter()
         .filter(|oa| oa.is_list)
         .map(|oa| oa.values.as_slice());
-    std::iter::once(od.children.as_slice()).chain(listed)
+    core::iter::once(od.children.as_slice()).chain(listed)
 }
 
 /// Which of `seq` make up a longest rising run of it, in its order.

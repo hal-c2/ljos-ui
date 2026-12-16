@@ -8,7 +8,12 @@
 //! not normalised); Ljós follows the standard and
 //! `features/language/js-url.feature` says where the two part.
 
-use std::rc::Rc;
+use alloc::borrow::ToOwned;
+use alloc::format;
+use alloc::rc::Rc;
+use alloc::string::String;
+use alloc::string::ToString;
+use alloc::vec;
 
 use ljos_js::{HostError, HostFn, JsValue};
 use url::Url;

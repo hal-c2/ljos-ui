@@ -13,9 +13,18 @@
 //! what makes the role names visible in the delegate, and `model.role =
 //! v` is a property write that its write hook sends to the model.
 
-use std::cell::{Cell, RefCell};
-use std::collections::{HashMap, HashSet};
-use std::rc::{Rc, Weak};
+use crate::collections::{HashMap, HashSet};
+#[cfg(not(feature = "std"))]
+use crate::float::FloatExt as _;
+use alloc::boxed::Box;
+use alloc::format;
+use alloc::rc::{Rc, Weak};
+use alloc::string::String;
+use alloc::string::ToString;
+use alloc::sync::Arc;
+use alloc::vec;
+use alloc::vec::Vec;
+use core::cell::{Cell, RefCell};
 
 use ljos_reactive::{NodeId, NodeKind, NodeState};
 
@@ -255,12 +264,12 @@ pub trait ItemModel {
     /// Keeps what the view that made `object` gave it of its row, so that
     /// a view that holds it after that view let go keeps it in step
     /// ([`ItemModel::delegate_data`]).
-    fn keep_delegate_data(&self, object: ObjectId, data: Rc<dyn std::any::Any>) {
+    fn keep_delegate_data(&self, object: ObjectId, data: Rc<dyn core::any::Any>) {
         let _ = (object, data);
     }
 
     /// What [`ItemModel::keep_delegate_data`] kept for `object`.
-    fn delegate_data(&self, object: ObjectId) -> Option<Rc<dyn std::any::Any>> {
+    fn delegate_data(&self, object: ObjectId) -> Option<Rc<dyn core::any::Any>> {
         let _ = object;
         None
     }
@@ -296,8 +305,8 @@ pub struct ModelListeners {
     all: RefCell<Vec<(u64, ModelListener)>>,
 }
 
-impl std::fmt::Debug for ModelListeners {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+impl core::fmt::Debug for ModelListeners {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         f.debug_struct("ModelListeners")
             .field("len", &self.all.borrow().len())
             .finish()
@@ -585,8 +594,8 @@ pub struct ObjectRows {
     holds: RefCell<HashMap<ObjectId, Hold>>,
 }
 
-impl std::fmt::Debug for ObjectRows {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+impl core::fmt::Debug for ObjectRows {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         f.debug_struct("ObjectRows")
             .field("rows", &self.rows.borrow().len())
             .finish()
@@ -829,7 +838,7 @@ struct Hold {
     /// Its row's place in [`Holds::at`], while it is there.
     row: Option<usize>,
     /// What the view that made it gave it of its row.
-    data: Option<Rc<dyn std::any::Any>>,
+    data: Option<Rc<dyn core::any::Any>>,
 }
 
 impl Hold {
@@ -875,7 +884,7 @@ impl Holds {
         match *change {
             ModelChange::RowsInserted { first, count } => {
                 if first < at.len() {
-                    at.splice(first..first, std::iter::repeat_n(None, count));
+                    at.splice(first..first, core::iter::repeat_n(None, count));
                 }
             }
             ModelChange::RowsRemoved { first, count } => {
@@ -974,7 +983,7 @@ impl Holds {
         let hold = self.by_object.get(&object)?;
         hold.holders
             .iter()
-            .find(|h| self.takers.contains_key(h))
+            .find(|h| self.takers.contains_key(*h))
             .or(hold.shower.as_ref())
             .or(hold.holders.first())
             .copied()
@@ -1073,8 +1082,8 @@ fn pass_on(engine: &Engine, holds: &Rc<RefCell<Holds>>, object: ObjectId) {
     taker(engine, object);
 }
 
-impl std::fmt::Debug for DelegateRows {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+impl core::fmt::Debug for DelegateRows {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         f.debug_struct("DelegateRows")
             .field("rows", &self.row_count())
             .field("component", &self.component.get())
@@ -1300,13 +1309,13 @@ impl ItemModel for DelegateRows {
         true
     }
 
-    fn keep_delegate_data(&self, object: ObjectId, data: Rc<dyn std::any::Any>) {
+    fn keep_delegate_data(&self, object: ObjectId, data: Rc<dyn core::any::Any>) {
         if let Some(h) = self.holds.borrow_mut().by_object.get_mut(&object) {
             h.data = Some(data);
         }
     }
 
-    fn delegate_data(&self, object: ObjectId) -> Option<Rc<dyn std::any::Any>> {
+    fn delegate_data(&self, object: ObjectId) -> Option<Rc<dyn core::any::Any>> {
         self.holds.borrow().by_object.get(&object)?.data.clone()
     }
 }
@@ -1339,8 +1348,8 @@ impl RowShape {
         self.roles.iter().find(|(n, _)| n == name).map(|(_, p)| *p)
     }
 
-    fn of(meta: MetaRef, roles: &[Atom], kind: RowKind) -> Rc<RowShape> {
-        Rc::new(Self::build(meta, roles, kind))
+    fn of(meta: MetaRef, roles: &[Atom], kind: RowKind) -> Arc<RowShape> {
+        Arc::new(Self::build(meta, roles, kind))
     }
 
     fn build(meta: MetaRef, roles: &[Atom], kind: RowKind) -> RowShape {
@@ -1367,7 +1376,7 @@ impl RowShape {
 #[derive(Clone, Debug)]
 pub(crate) struct RowObject {
     pub(crate) id: ObjectId,
-    pub(crate) shape: Rc<RowShape>,
+    pub(crate) shape: Arc<RowShape>,
     /// Its role properties are aliases of the row's object: there is
     /// nothing to keep up to date.
     pub(crate) aliased: bool,
@@ -1401,7 +1410,7 @@ pub(crate) enum RowKind {
 /// The names a delegate's row object has whatever the model.
 const RESERVED: [&str; 3] = ["index", "model", "modelData"];
 
-thread_local! {
+ljos_runtime::local! {
     /// Row types by role list. A type derives from the one for the list
     /// without its last role, so when a model gains a role the row
     /// objects it has can take the wider type in place.
@@ -1409,10 +1418,10 @@ thread_local! {
         RefCell::new(HashMap::new());
     /// Row types of object rows, by the address of the object's type. The
     /// type is kept so the address stays its.
-    static OBJECT_ROW_METAS: RefCell<HashMap<usize, (MetaRef, Rc<RowShape>)>> =
+    static OBJECT_ROW_METAS: RefCell<HashMap<usize, (MetaRef, Arc<RowShape>)>> =
         RefCell::new(HashMap::new());
     /// Row types of rows that are JS objects, by member list.
-    static MEMBER_ROW_SHAPES: RefCell<HashMap<Vec<Atom>, Rc<RowShape>>> =
+    static MEMBER_ROW_SHAPES: RefCell<HashMap<Vec<Atom>, Arc<RowShape>>> =
         RefCell::new(HashMap::new());
 }
 
@@ -1449,13 +1458,13 @@ fn row_meta(kind: RowKind, roles: &[Atom]) -> MetaRef {
 }
 
 /// The row type for a model with `roles`.
-pub(crate) fn row_shape(kind: RowKind, roles: &[Atom]) -> Rc<RowShape> {
+pub(crate) fn row_shape(kind: RowKind, roles: &[Atom]) -> Arc<RowShape> {
     RowShape::of(row_meta(kind, roles), roles, kind)
 }
 
 /// The row type for a row of a model without roles that is a JS object
 /// with `members`: the three delegate names and one property per member.
-pub(crate) fn member_row_shape(members: &[Atom]) -> Rc<RowShape> {
+pub(crate) fn member_row_shape(members: &[Atom]) -> Arc<RowShape> {
     if let Some(s) = MEMBER_ROW_SHAPES.with(|c| c.borrow().get(members).cloned()) {
         return s;
     }
@@ -1465,7 +1474,7 @@ pub(crate) fn member_row_shape(members: &[Atom]) -> Rc<RowShape> {
         .cloned()
         .collect();
     let meta = row_meta(RowKind::Delegate, &names);
-    let shape = Rc::new(RowShape {
+    let shape = Arc::new(RowShape {
         members: names
             .iter()
             .filter_map(|n| Some((n.clone(), meta.property_index(n)?)))
@@ -1480,8 +1489,8 @@ pub(crate) fn member_row_shape(members: &[Atom]) -> Rc<RowShape> {
 
 /// The row type for a row that is an object of type `source`: the three
 /// delegate names, and an alias for each of the object's properties.
-fn object_row_shape(source: &MetaRef) -> Rc<RowShape> {
-    let key = std::ptr::from_ref::<crate::meta::MetaObject>(source) as usize;
+fn object_row_shape(source: &MetaRef) -> Arc<RowShape> {
+    let key = core::ptr::from_ref::<crate::meta::MetaObject>(source) as usize;
     if let Some(s) = OBJECT_ROW_METAS.with(|c| c.borrow().get(&key).map(|(_, s)| s.clone())) {
         return s;
     }
@@ -1813,7 +1822,7 @@ impl Engine {
                     expected: h.meta.name.to_string(),
                 });
             }
-            let mut dynamic = std::mem::take(&mut h.dynamic).into_vec();
+            let mut dynamic = core::mem::take(&mut h.dynamic).into_vec();
             let had = dynamic.len();
             dynamic.resize(meta.dynamic_slots as usize, Value::Undefined);
             for p in &meta.properties {
@@ -1879,7 +1888,7 @@ impl Engine {
     pub(crate) fn make_row(
         &self,
         model: &Rc<dyn ItemModel>,
-        shape: &Rc<RowShape>,
+        shape: &Arc<RowShape>,
         row: usize,
         owner: Option<ObjectId>,
         row_is_model_data: bool,
@@ -2106,7 +2115,11 @@ fn loosely_equal(a: &Value, b: &Value) -> bool {
     }
 }
 
-pub(crate) fn row_hook(model: Rc<dyn ItemModel>, shape: Rc<RowShape>, data: ObjectId) -> WriteHook {
+pub(crate) fn row_hook(
+    model: Rc<dyn ItemModel>,
+    shape: Arc<RowShape>,
+    data: ObjectId,
+) -> WriteHook {
     Rc::new(move |e: &Engine, prop: PropIndex, v: &Value| {
         if Some(prop) == shape.index || Some(prop) == shape.model {
             // Not the delegate's to change.

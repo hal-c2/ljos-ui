@@ -12,8 +12,13 @@
 //!
 //! [`MetaBuilder::whole_group`]: crate::MetaBuilder::whole_group
 
-use std::cell::RefCell;
-use std::collections::HashMap;
+use crate::collections::HashMap;
+use alloc::borrow::ToOwned;
+use alloc::format;
+use alloc::string::String;
+use alloc::string::ToString;
+use alloc::vec::Vec;
+use core::cell::RefCell;
 
 use ljos_reactive::{NodeId, Provenance, WriteKind};
 

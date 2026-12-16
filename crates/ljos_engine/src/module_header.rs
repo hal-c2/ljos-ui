@@ -15,7 +15,9 @@
 //! never move: a header of another layout is told by its version before
 //! anything after the version is read.
 
-use std::fmt;
+use alloc::string::String;
+use alloc::vec::Vec;
+use core::fmt;
 
 use crate::Engine;
 
@@ -127,7 +129,7 @@ impl UriList {
             return Vec::new();
         }
         // SAFETY: the caller's guarantee.
-        let items = unsafe { std::slice::from_raw_parts(self.items, self.len) };
+        let items = unsafe { core::slice::from_raw_parts(self.items, self.len) };
         // SAFETY: each item is a `&'static str` `ModuleStr::new` took apart.
         items.iter().map(|s| unsafe { s.as_str() }).collect()
     }
@@ -166,7 +168,7 @@ impl ModuleStr {
     unsafe fn as_str(&self) -> &'static str {
         // SAFETY: the caller's guarantee: `new` took them from a
         // `&'static str`, which is UTF-8 and lives as long as the library.
-        unsafe { std::str::from_utf8_unchecked(std::slice::from_raw_parts(self.ptr, self.len)) }
+        unsafe { core::str::from_utf8_unchecked(core::slice::from_raw_parts(self.ptr, self.len)) }
     }
 }
 
@@ -225,9 +227,9 @@ mod tests {
     fn the_checked_fields_sit_at_fixed_offsets() {
         // What a loader of any later version reads first, and what the
         // scenario that swaps in a module of another build rewrites.
-        assert_eq!(std::mem::offset_of!(ModuleHeader, magic), 0);
-        assert_eq!(std::mem::offset_of!(ModuleHeader, header_version), 8);
-        assert_eq!(std::mem::offset_of!(ModuleHeader, set_id), 12);
+        assert_eq!(core::mem::offset_of!(ModuleHeader, magic), 0);
+        assert_eq!(core::mem::offset_of!(ModuleHeader, header_version), 8);
+        assert_eq!(core::mem::offset_of!(ModuleHeader, set_id), 12);
         assert_eq!(HEADER.magic, MODULE_MAGIC);
         assert_eq!(HEADER.header_version, HEADER_VERSION);
     }

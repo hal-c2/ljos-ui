@@ -14,7 +14,7 @@ publish.workspace = true
 # and Ljós has no module imports yet, so `loader` stays off.
 rquickjs = { workspace = true, features = ["std"] }
 ljos_runtime = { path = "../ljos_runtime" }
-rustc-hash.workspace = true
+rustc-hash = { workspace = true, features = ["std"] }
 slotmap = { workspace = true, features = ["std"] }
 smallvec.workspace = true
 thiserror = { workspace = true, features = ["std"] }

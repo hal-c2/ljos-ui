@@ -22,10 +22,17 @@
 //! The view says what it wants done with the objects through a
 //! [`DelegateHost`].
 
-use std::cell::{Cell, RefCell};
-use std::rc::Rc;
+use alloc::borrow::ToOwned;
+use alloc::boxed::Box;
+use alloc::format;
+use alloc::rc::Rc;
+use alloc::string::String;
+use alloc::string::ToString;
+use alloc::sync::Arc;
+use alloc::vec::Vec;
+use core::cell::{Cell, RefCell};
 
-use std::time::Duration;
+use core::time::Duration;
 
 use ljos_runtime::{Lane, ProcId, Time, TimerId};
 
@@ -187,7 +194,7 @@ fn whole(
 }
 
 /// What a panic said, as the incubator reports it.
-pub(crate) fn panic_message(payload: &(dyn std::any::Any + Send)) -> String {
+pub(crate) fn panic_message(payload: &(dyn core::any::Any + Send)) -> String {
     match (
         payload.downcast_ref::<&'static str>(),
         payload.downcast_ref::<String>(),
@@ -348,8 +355,8 @@ pub struct Delegates {
     shared: Rc<Shared>,
 }
 
-impl std::fmt::Debug for Delegates {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+impl core::fmt::Debug for Delegates {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         f.debug_struct("Delegates")
             .field("owner", &self.shared.owner)
             .field("count", &self.count())
@@ -530,7 +537,7 @@ impl Shared {
         let rows = {
             let mut st = self.state.borrow_mut();
             st.later.set(None);
-            std::mem::take(&mut st.rows)
+            core::mem::take(&mut st.rows)
         };
         if !rows.is_empty() {
             self.placed_changed(engine);
@@ -1046,7 +1053,7 @@ impl Shared {
             }
             ModelChange::RowsRemoved { first, count } => {
                 // A model need not announce a removal.
-                if !std::mem::take(&mut s.state.borrow_mut().announced) {
+                if !core::mem::take(&mut s.state.borrow_mut().announced) {
                     s.settle_rows(engine, *first, *count);
                 }
                 s.remove_rows(engine, *first, *count);
@@ -1110,7 +1117,7 @@ impl Shared {
                     let id = st.next_id;
                     st.next_id += 1;
                     st.later.set(None);
-                    let old = std::mem::replace(
+                    let old = core::mem::replace(
                         &mut st.rows[i],
                         Row {
                             id,
@@ -1213,7 +1220,7 @@ impl Shared {
 pub(crate) struct RowPlan {
     /// The delegate's type, which the plan is found by.
     root: MetaRef,
-    shape: Rc<RowShape>,
+    shape: Arc<RowShape>,
     required: Box<[Required]>,
     /// Whether every required property is fed straight from the model and
     /// nothing reads the row any other way: then no row object is made.
@@ -1301,7 +1308,7 @@ impl RowPlans {
             .0
             .borrow()
             .iter()
-            .find(|p| std::ptr::eq::<MetaObject>(&*p.root, &*root))
+            .find(|p| core::ptr::eq::<MetaObject>(&*p.root, &*root))
             .cloned();
         found.unwrap_or_else(|| {
             let plan = Rc::new(RowPlan::new(root, model, roles_in_context));
@@ -1492,7 +1499,7 @@ fn give_row(
         engine.set_context_object(ctx, Some(data.id));
     }
     if !plan.required.is_empty() {
-        let same = Rc::ptr_eq(&data.shape, &plan.shape);
+        let same = Arc::ptr_eq(&data.shape, &plan.shape);
         for r in &plan.required {
             let (p, name) = (r.prop, r.name.clone());
             let row = data.id;
@@ -1592,7 +1599,7 @@ fn refresh_row(
 fn reshape_row(
     engine: &Engine,
     model: &Rc<dyn ItemModel>,
-    shape: &Rc<RowShape>,
+    shape: &Arc<RowShape>,
     i: usize,
     old: &RowObject,
 ) -> bool {
@@ -1809,8 +1816,8 @@ pub struct ViewDelegates {
     shared: Rc<ViewShared>,
 }
 
-impl std::fmt::Debug for ViewDelegates {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+impl core::fmt::Debug for ViewDelegates {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         f.debug_struct("ViewDelegates")
             .field("owner", &self.shared.owner)
             .field("live", &self.shared.state.borrow().live.len())
@@ -2105,7 +2112,7 @@ impl ViewDelegates {
         match urgency {
             Urgency::Now => {
                 let faults = engine.resource_faults_seen();
-                let made = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                let made = crate::unwind::catch_unwind(crate::unwind::AssertUnwindSafe(|| {
                     engine.make(
                         Request::component(component)
                             .parent(Some(s.owner))
@@ -2127,7 +2134,7 @@ impl ViewDelegates {
                             "a panic while an object was being made: {message}"
                         ));
                         ViewShared::finish(s, engine, id, component, Err(err), false);
-                        std::panic::resume_unwind(payload);
+                        crate::unwind::resume_unwind(payload);
                     }
                 };
                 let fault = engine.resource_fault_since(faults, r.as_ref().ok().copied());
@@ -2475,7 +2482,7 @@ impl ViewShared {
     fn destroy_all(&self, engine: &Engine) {
         let all: Vec<Held> = {
             let mut st = self.state.borrow_mut();
-            let mut all = std::mem::take(&mut st.live);
+            let mut all = core::mem::take(&mut st.live);
             all.append(&mut st.pool);
             all
         };
@@ -2725,7 +2732,7 @@ impl ViewShared {
             }
             ModelChange::RowsRemoved { first, count } => {
                 // A model need not announce a removal.
-                if !std::mem::take(&mut s.state.borrow_mut().announced) {
+                if !core::mem::take(&mut s.state.borrow_mut().announced) {
                     s.settle_rows(engine, *first, *count);
                 }
                 let end = first.saturating_add(*count);
@@ -2852,7 +2859,7 @@ impl ViewShared {
                         .collect();
                     // A pooled delegate has the narrower row: simpler to
                     // make a new one than to widen what shows no row.
-                    (model, rows, std::mem::take(&mut st.pool))
+                    (model, rows, core::mem::take(&mut st.pool))
                 };
                 for h in pool {
                     s.destroy(engine, h);

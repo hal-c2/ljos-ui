@@ -34,8 +34,15 @@
 //! here with it (`crate::reset`). The `null`-to-`string` and
 //! `null`-to-number cases are recorded as to be verified against Qt.
 
-use std::borrow::Cow;
-use std::sync::Arc;
+#[cfg(not(feature = "std"))]
+use crate::float::FloatExt as _;
+use alloc::borrow::Cow;
+use alloc::format;
+use alloc::string::String;
+use alloc::string::ToString;
+use alloc::sync::Arc;
+use alloc::vec;
+use alloc::vec::Vec;
 
 use crate::atom::Atom;
 use crate::ids::ObjectId;
@@ -598,8 +605,8 @@ impl ConvertError {
     }
 }
 
-impl std::fmt::Display for ConvertError {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+impl core::fmt::Display for ConvertError {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         let Some(at) = &self.at else {
             return write!(f, "Unable to assign {} to {}", self.from, self.to);
         };
@@ -614,7 +621,7 @@ impl std::fmt::Display for ConvertError {
     }
 }
 
-impl std::error::Error for ConvertError {}
+impl core::error::Error for ConvertError {}
 
 /// What a number held as a variant gives an `int`, as qml6 converts one:
 /// rounded half away from 0, past the range of a 64-bit int the nearest
@@ -859,7 +866,7 @@ pub struct Strings(pub Vec<String>);
 
 impl Strings {
     /// The strings, in order.
-    pub fn iter(&self) -> std::slice::Iter<'_, String> {
+    pub fn iter(&self) -> core::slice::Iter<'_, String> {
         self.0.iter()
     }
 }
@@ -905,8 +912,8 @@ impl<T: LjosValue> LjosValue for Option<T> {
 /// A record as a map of its fields. A script's plain object arrives as
 /// one; a script is given a new plain object with the fields in key
 /// order.
-impl<T: LjosValue, S: std::hash::BuildHasher + Default + 'static> LjosValue
-    for std::collections::HashMap<String, T, S>
+impl<T: LjosValue, S: core::hash::BuildHasher + Default + 'static> LjosValue
+    for crate::collections::HashMap<String, T, S>
 {
     fn type_tag() -> TypeTag {
         TypeTag::Data
@@ -930,7 +937,7 @@ impl<T: LjosValue, S: std::hash::BuildHasher + Default + 'static> LjosValue
 }
 
 /// As the `HashMap`, in key order.
-impl<T: LjosValue> LjosValue for std::collections::BTreeMap<String, T> {
+impl<T: LjosValue> LjosValue for crate::collections::BTreeMap<String, T> {
     fn type_tag() -> TypeTag {
         TypeTag::Data
     }

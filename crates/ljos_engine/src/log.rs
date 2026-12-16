@@ -1,8 +1,13 @@
 //! The engine's log sink (contract item 6): warnings and console output
 //! with a category, readable by tests and routed to a host handler.
 
-use std::collections::VecDeque;
-use std::fmt;
+use crate::collections::VecDeque;
+use alloc::borrow::ToOwned;
+use alloc::boxed::Box;
+use alloc::format;
+use alloc::string::String;
+use alloc::vec::Vec;
+use core::fmt;
 
 use crate::engine::Engine;
 
@@ -65,7 +70,9 @@ impl LogEntry {
 /// can block, for ever when nobody reads it, and the handler runs inside
 /// the script that logged. The line goes to a thread of its own
 /// (`ljos_runtime::stderr`), started by the first line, so an application
-/// that logs nothing starts none.
+/// that logs nothing starts none. Only with the standard library: without
+/// it there is no stderr, and the host's handler writes where it can.
+#[cfg(feature = "std")]
 pub fn log_to_stderr(entry: &LogEntry) {
     ljos_runtime::stderr::line(&entry.line());
 }
@@ -132,7 +139,7 @@ impl Engine {
     /// Taken out while they run, like the handlers: what a listener logs
     /// goes on to the handler and not back to the listeners.
     fn tell_listeners(&self, entry: &LogEntry) {
-        let mut listeners = std::mem::take(&mut self.inner.log.borrow_mut().listeners);
+        let mut listeners = core::mem::take(&mut self.inner.log.borrow_mut().listeners);
         if listeners.is_empty() {
             return;
         }

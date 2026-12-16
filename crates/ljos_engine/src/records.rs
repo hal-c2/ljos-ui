@@ -29,9 +29,11 @@
 //! it on each read, and what a script writes into one reaches nothing
 //! ([`Records::copy_each_read`]).
 
-use std::cell::{Cell, RefCell};
-use std::collections::HashMap;
-use std::sync::{Arc, Weak};
+use crate::collections::HashMap;
+use alloc::string::String;
+use alloc::sync::{Arc, Weak};
+use alloc::vec::Vec;
+use core::cell::{Cell, RefCell};
 
 use ljos_js::{JsRef, JsValue};
 

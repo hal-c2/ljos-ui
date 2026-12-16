@@ -64,7 +64,7 @@ ljos_audit = { path = "../ljos_audit", optional = true }
 ljos_platform = { path = "../ljos_platform", features = ["worker"] }
 tokio = { workspace = true, optional = true }
 serde = { workspace = true, optional = true, features = ["std"] }
-serde_json = { workspace = true, optional = true }
+serde_json = { workspace = true, optional = true, features = ["std"] }
 schemars = { workspace = true, optional = true }
 # A handle names an object by its generational key.
 slotmap = { workspace = true, optional = true, features = ["std"] }
@@ -98,7 +98,7 @@ ljos_render = { path = "../ljos_render", default-features = false }
 tempfile.workspace = true
 # The inspector's tests drive it as a client in the same process.
 ljos_mcp_core = { path = "../ljos_mcp_core", features = ["inspect", "http", "client"] }
-serde_json.workspace = true
+serde_json = { workspace = true, features = ["std"] }
 png.workspace = true
 # The holders' timers are tested on a paused clock.
 tokio = { workspace = true, features = ["test-util"] }

@@ -23,7 +23,7 @@ ljos_quick = { path = "../ljos_quick" }
 ljos_render = { path = "../ljos_render", default-features = false }
 ljos_runtime = { path = "../ljos_runtime" }
 # The QtTest runner's machine-readable report.
-serde_json.workspace = true
+serde_json = { workspace = true, features = ["std"] }
 thiserror = { workspace = true, features = ["std"] }
 
 [dev-dependencies]

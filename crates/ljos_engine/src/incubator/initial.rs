@@ -10,6 +10,13 @@
 //! verdict out. It does so one property at a time: a path is read on the
 //! object as the properties before it left it.
 
+#[cfg(not(feature = "std"))]
+use crate::float::FloatExt as _;
+use alloc::borrow::ToOwned;
+use alloc::boxed::Box;
+use alloc::format;
+use alloc::string::String;
+use alloc::vec::Vec;
 #[cfg(feature = "js")]
 use ljos_js::{JsRef, JsValue};
 
@@ -321,8 +328,8 @@ enum At<'a> {
     File(&'a str),
 }
 
-impl std::fmt::Display for At<'_> {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+impl core::fmt::Display for At<'_> {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         match self {
             At::Call(p) => write!(f, "{}:{}", p.file, p.line),
             At::File(file) => f.write_str(file),

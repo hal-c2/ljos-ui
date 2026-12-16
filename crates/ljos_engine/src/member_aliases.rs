@@ -8,9 +8,14 @@
 //! property, so that two aliases of one `font` both stay bound, and a
 //! write through one of them ends its own binding only, as in Qt.
 
-use std::cell::RefCell;
-use std::collections::HashMap;
-use std::rc::Rc;
+use crate::collections::HashMap;
+use alloc::borrow::ToOwned;
+use alloc::boxed::Box;
+use alloc::format;
+use alloc::rc::Rc;
+use alloc::string::ToString;
+use alloc::vec::Vec;
+use core::cell::RefCell;
 
 use crate::WriteKind;
 use crate::atom::Atom;

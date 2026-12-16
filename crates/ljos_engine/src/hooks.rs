@@ -18,11 +18,12 @@
 //! as long as the engine lives, so a crate can keep its per-engine state
 //! (an animation driver) without a global.
 
-use std::any::{Any, TypeId};
-use std::cell::RefCell;
-use std::rc::Rc;
+use alloc::rc::Rc;
+use alloc::vec::Vec;
+use core::any::{Any, TypeId};
+use core::cell::RefCell;
 
-use rustc_hash::FxHashMap;
+use crate::collections::FxHashMap;
 
 use crate::engine::Engine;
 use crate::ids::{ObjectId, PropIndex};
@@ -321,7 +322,7 @@ impl Engine {
     pub fn register_deferred_contents(&self, meta: &'static MetaObject) {
         let all = self.extension::<DeferredContents>();
         let mut all = all.0.borrow_mut();
-        if !all.iter().any(|known| std::ptr::eq(*known, meta)) {
+        if !all.iter().any(|known| core::ptr::eq(*known, meta)) {
             all.push(meta);
         }
     }
@@ -354,7 +355,7 @@ impl Engine {
         let mut props = self.inner.hooks.script_props.borrow_mut();
         if !props
             .iter()
-            .any(|(m, p)| std::ptr::eq(*m, meta) && *p == prop)
+            .any(|(m, p)| core::ptr::eq(*m, meta) && *p == prop)
         {
             props.push((meta, prop));
         }

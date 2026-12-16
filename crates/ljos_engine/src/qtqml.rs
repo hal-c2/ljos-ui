@@ -7,15 +7,23 @@
 //! calls [`Engine::advance_timers`] then; tests use a `VirtualClock` and
 //! call it directly.
 
-use std::ops::Range;
-use std::rc::Rc;
-use std::time::Duration;
+use alloc::borrow::ToOwned;
+use alloc::boxed::Box;
+use alloc::format;
+use alloc::rc::Rc;
+use alloc::string::String;
+use alloc::vec;
+use alloc::vec::Vec;
+use core::ops::Range;
+use core::time::Duration;
 
+use crate::collections::FxHashMap;
 #[cfg(feature = "js")]
 use ljos_js::{JsRef, JsValue, Scope};
 use ljos_reactive::NodeState;
-use ljos_runtime::{Clock, FrameScheduler, SystemClock, Time, TimerId, TimerKind};
-use rustc_hash::FxHashMap;
+#[cfg(feature = "std")]
+use ljos_runtime::SystemClock;
+use ljos_runtime::{Clock, FrameScheduler, Time, TimerId, TimerKind};
 use smallvec::SmallVec;
 
 use crate::atom::Atom;
@@ -167,8 +175,8 @@ impl Default for Component {
     }
 }
 
-impl std::fmt::Debug for Component {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+impl core::fmt::Debug for Component {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         f.debug_struct("Component")
             .field("status", &self.status)
             .field("url", &self.url)
@@ -508,7 +516,7 @@ impl Engine {
                 None => tops.push((serial, *c)),
             }
         }
-        tops.sort_unstable_by_key(|a| std::cmp::Reverse(a.0));
+        tops.sort_unstable_by_key(|a| core::cmp::Reverse(a.0));
         let last = own.len().saturating_sub(1);
         let start = if outermost { last } else { last.min(1) };
         let mut order: Vec<ObjectId> = Vec::new();
@@ -522,7 +530,7 @@ impl Engine {
                 let Some(f) = farewells.get_mut(&c) else {
                     continue;
                 };
-                if std::mem::replace(&mut f.done, true) {
+                if core::mem::replace(&mut f.done, true) {
                     continue;
                 }
                 order.append(&mut f.attached);
@@ -574,8 +582,8 @@ impl Default for Connections {
     }
 }
 
-impl std::fmt::Debug for Connections {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+impl core::fmt::Debug for Connections {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         f.debug_struct("Connections")
             .field("target", &self.target)
             .field("enabled", &self.enabled)
@@ -734,7 +742,11 @@ impl Default for TimerState {
     fn default() -> Self {
         Self {
             sched: FrameScheduler::new(),
+            #[cfg(feature = "std")]
             clock: Rc::new(SystemClock::new()),
+            // The host's timer, once it sets one (`set_host_clock`).
+            #[cfg(not(feature = "std"))]
+            clock: Rc::new(ljos_runtime::HostClock),
             pending: FxHashMap::default(),
             by_timer: FxHashMap::default(),
             by_start: FxHashMap::default(),
@@ -1215,7 +1227,7 @@ impl Engine {
             }
             st.calls_due = None;
             st.draining = Some(now);
-            std::mem::take(&mut st.calls)
+            core::mem::take(&mut st.calls)
         };
         #[cfg(feature = "js")]
         for (f, args) in calls {
@@ -1425,6 +1437,8 @@ impl Engine {
         if !running {
             return;
         }
+        // Counted for the observer, which needs the standard library.
+        #[cfg(feature = "std")]
         if ljos_runtime::observe::is_enabled() {
             *self.inner.timers.borrow_mut().fired.entry(obj).or_default() += 1;
         }
@@ -1447,7 +1461,7 @@ impl Engine {
                 while let Some(&(_, end)) = st
                     .busy
                     .iter()
-                    .chain(std::iter::once(&live))
+                    .chain(core::iter::once(&live))
                     .find(|(f, e)| *f < next && next <= *e)
                 {
                     next = after(end);
@@ -1514,7 +1528,7 @@ impl Engine {
             }
             let Ok(old) = self.with_mut::<Connections, _>(me, |c| {
                 c.connected_to = target;
-                std::mem::take(&mut c.active)
+                core::mem::take(&mut c.active)
             }) else {
                 return;
             };

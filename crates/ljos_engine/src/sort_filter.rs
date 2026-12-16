@@ -23,10 +23,11 @@
 //! scenarios for those are `@backlog` in
 //! `features/models/sort-filter-proxy-model.feature`.
 
-use std::cell::{Cell, RefCell};
-use std::cmp::Ordering;
-use std::collections::{HashMap, HashSet};
-use std::rc::Rc;
+use crate::collections::{HashMap, HashSet};
+use alloc::rc::Rc;
+use alloc::vec::Vec;
+use core::cell::{Cell, RefCell};
+use core::cmp::Ordering;
 
 use crate::atom::Atom;
 use crate::builtins::QtObject;
@@ -74,8 +75,8 @@ impl Default for FilterBase {
     }
 }
 
-impl std::fmt::Debug for FilterBase {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+impl core::fmt::Debug for FilterBase {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         f.debug_struct("FilterBase")
             .field("enabled", &self.enabled)
             .field("inverted", &self.inverted)
@@ -120,8 +121,8 @@ impl Default for RoleFilter {
     }
 }
 
-impl std::fmt::Debug for RoleFilter {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+impl core::fmt::Debug for RoleFilter {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         f.debug_struct("RoleFilter")
             .field("role_name", &self.role_name)
             .finish_non_exhaustive()
@@ -151,8 +152,8 @@ impl Default for ValueFilter {
     }
 }
 
-impl std::fmt::Debug for ValueFilter {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+impl core::fmt::Debug for ValueFilter {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         f.debug_struct("ValueFilter")
             .field("value", &self.value)
             .finish_non_exhaustive()
@@ -194,8 +195,8 @@ impl Default for SorterBase {
     }
 }
 
-impl std::fmt::Debug for SorterBase {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+impl core::fmt::Debug for SorterBase {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         f.debug_struct("SorterBase")
             .field("enabled", &self.enabled)
             .field("sort_order", &self.sort_order)
@@ -239,8 +240,8 @@ impl Default for RoleSorter {
     }
 }
 
-impl std::fmt::Debug for RoleSorter {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+impl core::fmt::Debug for RoleSorter {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         f.debug_struct("RoleSorter")
             .field("role_name", &self.role_name)
             .finish_non_exhaustive()
@@ -279,8 +280,8 @@ impl Default for StringSorter {
     }
 }
 
-impl std::fmt::Debug for StringSorter {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+impl core::fmt::Debug for StringSorter {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         f.debug_struct("StringSorter")
             .field("case_sensitivity", &self.case_sensitivity)
             .finish_non_exhaustive()
@@ -561,7 +562,7 @@ impl ProxyState {
                 // inserted was made with the new values, and one it
                 // removed is gone.
                 let order = self.order.borrow().clone();
-                for key in keys.iter().filter(|k| was.contains(k)) {
+                for key in keys.iter().filter(|k| was.contains(*k)) {
                     if let Some(at) = order.iter().position(|k| k == key) {
                         self.listeners.emit(
                             engine,
@@ -779,13 +780,13 @@ impl ItemModel for ProxyState {
         self.model().is_some_and(|m| m.keeps_delegate_data())
     }
 
-    fn keep_delegate_data(&self, object: ObjectId, data: Rc<dyn std::any::Any>) {
+    fn keep_delegate_data(&self, object: ObjectId, data: Rc<dyn core::any::Any>) {
         if let Some(m) = self.holding(object) {
             m.keep_delegate_data(object, data);
         }
     }
 
-    fn delegate_data(&self, object: ObjectId) -> Option<Rc<dyn std::any::Any>> {
+    fn delegate_data(&self, object: ObjectId) -> Option<Rc<dyn core::any::Any>> {
         self.holding(object)?.delegate_data(object)
     }
 }
@@ -954,8 +955,8 @@ impl Default for SortFilterProxyModel {
     }
 }
 
-impl std::fmt::Debug for SortFilterProxyModel {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+impl core::fmt::Debug for SortFilterProxyModel {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         f.debug_struct("SortFilterProxyModel")
             .field("rows", &self.state.row_count())
             .finish_non_exhaustive()

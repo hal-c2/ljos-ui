@@ -7,8 +7,10 @@
 //! The creator does not know which properties those are. A crate built on
 //! the engine says so for its types ([`Engine::register_made_when_reached`]).
 
-use std::cell::RefCell;
-use std::rc::Rc;
+use alloc::rc::Rc;
+use alloc::string::String;
+use alloc::vec::Vec;
+use core::cell::RefCell;
 
 use crate::engine::Engine;
 use crate::ids::ObjectId;
@@ -33,7 +35,7 @@ impl Engine {
     ) {
         let makers = self.extension::<Makers>();
         let mut all = makers.by_type.borrow_mut();
-        all.retain(|(m, _)| !std::ptr::eq(*m, meta));
+        all.retain(|(m, _)| !core::ptr::eq(*m, meta));
         all.push((meta, Rc::new(make)));
     }
 

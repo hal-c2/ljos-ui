@@ -22,6 +22,11 @@
 //! A program linked statically has no `LJOS_RUNTIME` to compare a module
 //! with, so it loads none: everything it has, it was linked with.
 
+use alloc::borrow::ToOwned;
+use alloc::format;
+use alloc::string::String;
+use alloc::string::ToString;
+use alloc::vec::Vec;
 use std::{
     cell::{OnceCell, RefCell},
     fmt::Write as _,
@@ -550,7 +555,7 @@ mod platform {
     pub(super) fn runtime() -> Option<Runtime> {
         // SAFETY: a zeroed `Dl_info` is a valid value (null pointers);
         // `dladdr` only fills it.
-        let mut info: libc::Dl_info = unsafe { std::mem::zeroed() };
+        let mut info: libc::Dl_info = unsafe { core::mem::zeroed() };
         let here = runtime as fn() -> Option<Runtime> as *const c_void;
         // SAFETY: `here` is an address of this library's code; `dladdr`
         // reads the loader's tables and writes `info`.
@@ -680,7 +685,7 @@ mod platform {
 mod tests {
     use std::path::PathBuf;
 
-    use std::time::Duration;
+    use core::time::Duration;
 
     use super::{LoadedModule, Manifest, Runtime, RuntimeLibrary, loaded_line, opening_failed};
 

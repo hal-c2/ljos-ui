@@ -14,12 +14,13 @@
 //! on interning; two atoms with the same bytes are equal either way, the
 //! pointer check is only a fast path.
 
-use std::borrow::Borrow;
-use std::cell::RefCell;
-use std::collections::HashSet;
-use std::fmt;
-use std::hash::{Hash, Hasher};
-use std::ops::Deref;
+use crate::collections::HashSet;
+use alloc::borrow::Borrow;
+use alloc::string::String;
+use core::cell::RefCell;
+use core::fmt;
+use core::hash::{Hash, Hasher};
+use core::ops::Deref;
 
 use arcstr::ArcStr;
 
@@ -27,9 +28,10 @@ use arcstr::ArcStr;
 #[derive(Clone, Default)]
 pub struct Atom(ArcStr);
 
-thread_local! {
-    // Per thread, so interning takes no lock. Atoms interned on different
-    // threads are still equal by content.
+ljos_runtime::local! {
+    // Per thread, so interning takes no lock (without std, one thread and a
+    // critical section). Atoms interned on different threads are still
+    // equal by content.
     static INTERNER: RefCell<HashSet<ArcStr>> = RefCell::new(HashSet::new());
 }
 
@@ -120,13 +122,13 @@ impl PartialEq<&str> for Atom {
 }
 
 impl PartialOrd for Atom {
-    fn partial_cmp(&self, other: &Self) -> Option<std::cmp::Ordering> {
+    fn partial_cmp(&self, other: &Self) -> Option<core::cmp::Ordering> {
         Some(self.cmp(other))
     }
 }
 
 impl Ord for Atom {
-    fn cmp(&self, other: &Self) -> std::cmp::Ordering {
+    fn cmp(&self, other: &Self) -> core::cmp::Ordering {
         self.as_str().cmp(other.as_str())
     }
 }
@@ -176,7 +178,7 @@ impl serde::Serialize for Atom {
 
 impl<'de> serde::Deserialize<'de> for Atom {
     fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
-        let s = <std::borrow::Cow<'de, str>>::deserialize(d)?;
+        let s = <alloc::borrow::Cow<'de, str>>::deserialize(d)?;
         Ok(Atom::new(&s))
     }
 }
@@ -193,7 +195,7 @@ mod tests {
         let c = Atom::new("width");
         assert!(!Atom::ptr_eq(&a, &c));
         assert_eq!(a, c);
-        assert_eq!(std::mem::size_of::<Atom>(), 8);
+        assert_eq!(core::mem::size_of::<Atom>(), 8);
     }
 
     #[test]
@@ -206,7 +208,7 @@ mod tests {
 
     #[test]
     fn hashes_like_str() {
-        let mut m = std::collections::HashMap::new();
+        let mut m = crate::collections::HashMap::new();
         m.insert(Atom::new("x"), 1);
         assert_eq!(m.get("x"), Some(&1));
     }

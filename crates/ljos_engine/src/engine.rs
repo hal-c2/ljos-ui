@@ -21,9 +21,15 @@
 //! reads through the engine ([`Engine::get`], [`Cx::get`]) or calls
 //! [`Engine::refresh_fields`] first.
 
-use std::cell::{Cell, RefCell};
-use std::rc::{Rc, Weak};
-use std::time::Instant;
+use alloc::borrow::ToOwned;
+use alloc::boxed::Box;
+use alloc::format;
+use alloc::rc::{Rc, Weak};
+use alloc::string::String;
+use alloc::string::ToString;
+use alloc::vec::Vec;
+use core::cell::{Cell, RefCell};
+use ljos_runtime::time::Instant;
 
 use ljos_reactive::{
     Diagnostic, Graph, NodeId, ObserverHold, Options, OverrideId, OverrideValue, Provenance,
@@ -143,7 +149,7 @@ pub(crate) struct Inner {
     /// While a pass of deferred deletes runs, the survivors whose lists may
     /// hold the dead, cleaned once at the end instead of once for each
     /// object destroyed (`Engine::forget_in_lists`).
-    pub(crate) list_holders: RefCell<Option<rustc_hash::FxHashSet<ObjectId>>>,
+    pub(crate) list_holders: RefCell<Option<crate::collections::FxHashSet<ObjectId>>>,
     context_serial: Cell<u64>,
     /// Interceptors, value sources and per-engine extensions.
     pub(crate) hooks: crate::hooks::Hooks,
@@ -220,8 +226,8 @@ impl Default for Engine {
     }
 }
 
-impl std::fmt::Debug for Engine {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+impl core::fmt::Debug for Engine {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         f.debug_struct("Engine")
             .field("objects", &self.object_count())
             .field("nodes", &self.inner.graph.len())
@@ -240,8 +246,8 @@ impl WeakEngine {
     }
 }
 
-impl std::fmt::Debug for WeakEngine {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+impl core::fmt::Debug for WeakEngine {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         f.write_str("WeakEngine")
     }
 }
@@ -255,8 +261,8 @@ pub enum OverrideContent {
     FallibleBinding(BindingFn),
 }
 
-impl std::fmt::Debug for OverrideContent {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+impl core::fmt::Debug for OverrideContent {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         match self {
             OverrideContent::Value(v) => f.debug_tuple("Value").field(v).finish(),
             OverrideContent::Binding(_) => f.write_str("Binding(..)"),
@@ -345,9 +351,7 @@ impl Engine {
             eager_bindings: Cell::new(false),
             eager_hold: RefCell::new(None),
             resolve_urls_on_assignment: Cell::new(resolve_urls_on_assignment_asked(
-                std::env::var("QML_COMPAT_RESOLVE_URLS_ON_ASSIGNMENT")
-                    .ok()
-                    .as_deref(),
+                crate::env::var("QML_COMPAT_RESOLVE_URLS_ON_ASSIGNMENT").as_deref(),
             )),
             translation: Cell::new(None),
             default_font: Default::default(),
@@ -867,7 +871,7 @@ impl Engine {
             *self.inner.list_holders.borrow_mut() = Some(Default::default());
         }
         loop {
-            let batch = std::mem::take(&mut self.inner.store.borrow_mut().deferred);
+            let batch = core::mem::take(&mut self.inner.store.borrow_mut().deferred);
             if batch.is_empty() {
                 break;
             }
@@ -886,7 +890,7 @@ impl Engine {
     /// before anything that could read them runs.
     pub(crate) fn forget_held_lists(&self) {
         let holders = match self.inner.list_holders.borrow_mut().as_mut() {
-            Some(h) if !h.is_empty() => std::mem::take(h),
+            Some(h) if !h.is_empty() => core::mem::take(h),
             _ => return,
         };
         self.inner.graph.batch(|| {
@@ -1170,7 +1174,7 @@ impl Engine {
                 cur = h.owner;
             }
         }
-        let old = std::mem::replace(&mut store.objects[obj].owner, owner);
+        let old = core::mem::replace(&mut store.objects[obj].owner, owner);
         if let Some(h) = old.and_then(|o| store.objects.get_mut(o)) {
             h.children.retain(|c| *c != obj);
         }
@@ -1262,7 +1266,7 @@ impl Engine {
             {
                 return Err(EngineError::DeadObject(p));
             }
-            let old = std::mem::replace(&mut store.objects[obj].visual_parent, parent);
+            let old = core::mem::replace(&mut store.objects[obj].visual_parent, parent);
             if old == parent && anchor.is_none() {
                 return Ok(());
             }
@@ -1554,7 +1558,7 @@ impl Engine {
         props: [PropIndex; N],
     ) -> [Option<Value>; N] {
         let (mut out, due) = self.read_values_impl::<N, true>(obj, props);
-        std::array::from_fn(|i| (!due[i]).then(|| std::mem::take(&mut out[i])))
+        core::array::from_fn(|i| (!due[i]).then(|| core::mem::take(&mut out[i])))
     }
 
     fn read_values_impl<const N: usize, const UNBOUND: bool>(
@@ -1571,13 +1575,13 @@ impl Engine {
             /// As [`Engine::read`] does it.
             Slow,
         }
-        let mut out: [Value; N] = std::array::from_fn(|_| Value::Undefined);
+        let mut out: [Value; N] = core::array::from_fn(|_| Value::Undefined);
         let mut slots = [Slot::Slow; N];
         let mut kept = [false; N];
         {
             let store = self.inner.store.borrow();
             let Some(h) = store.objects.get(obj) else {
-                return (std::array::from_fn(|_| Value::Null), [false; N]);
+                return (core::array::from_fn(|_| Value::Null), [false; N]);
             };
             let tracking = self.inner.tracking.get() != 0;
             for i in 0..N {
@@ -1620,7 +1624,7 @@ impl Engine {
         for i in 0..N {
             let v = match slots[i] {
                 Slot::Node(n) => self.inner.graph.try_get(n).unwrap_or_default(),
-                Slot::Read => std::mem::take(&mut out[i]),
+                Slot::Read => core::mem::take(&mut out[i]),
                 Slot::Due => {
                     due[i] = true;
                     continue;
@@ -2680,7 +2684,7 @@ impl Engine {
     /// Keeps a tracked read of a property that has no node
     /// ([`FieldReads`]).
     pub(crate) fn keep_field_read(&self, obj: ObjectId, prop: PropIndex) {
-        self.keep_field_reads(obj, std::iter::once(prop));
+        self.keep_field_reads(obj, core::iter::once(prop));
     }
 
     /// [`Engine::keep_field_read`] of each of `props`, with the reader and
@@ -3703,7 +3707,7 @@ impl Engine {
             .enumerate()
             .any(|(i, a)| taken(i) && crate::js::holds_js(a))
         {
-            std::borrow::Cow::Owned(
+            alloc::borrow::Cow::Owned(
                 args.iter()
                     .enumerate()
                     .map(|(i, a)| match taken(i) {
@@ -4526,7 +4530,7 @@ fn attaching(attacher: &MetaRef) -> Option<(crate::meta::AttachedTypeId, fn() ->
         if m.face_of().is_some() {
             return None;
         }
-        let key = crate::meta::AttachedTypeId(std::ptr::from_ref(m) as usize);
+        let key = crate::meta::AttachedTypeId(core::ptr::from_ref(m) as usize);
         m.attached.map(|make| (key, make))
     })
 }

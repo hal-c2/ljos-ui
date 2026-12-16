@@ -30,12 +30,14 @@
 //! name, and an alias of one member is told changed with that member's
 //! value, not the whole property's.
 
-use std::cell::{Cell, RefCell};
-use std::rc::Rc;
-use std::time::Instant;
+use alloc::boxed::Box;
+use alloc::rc::Rc;
+use alloc::vec::Vec;
+use core::cell::{Cell, RefCell};
+use ljos_runtime::time::Instant;
 
+use crate::collections::FxHashMap;
 use ljos_reactive::NodeId;
-use rustc_hash::FxHashMap;
 
 use crate::engine::{BindingFn, Engine};
 use crate::error::EngineError;

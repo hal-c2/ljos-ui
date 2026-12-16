@@ -17,7 +17,7 @@ anyhow.workspace = true
 clap.workspace = true
 png.workspace = true
 serde = { workspace = true, features = ["std"] }
-serde_json.workspace = true
+serde_json = { workspace = true, features = ["std"] }
 thiserror = { workspace = true, features = ["std"] }
 ljos_child = { path = "../ljos_child" }
 libc.workspace = true

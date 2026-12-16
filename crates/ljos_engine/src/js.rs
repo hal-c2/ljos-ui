@@ -8,10 +8,17 @@
 //! of an error the caller has to route: a binding that throws keeps its
 //! value, a handler that throws is skipped, as in Qt.
 
-use std::cell::{Cell, RefCell};
-use std::collections::HashMap;
-use std::rc::{Rc, Weak};
-use std::sync::Arc;
+use crate::collections::HashMap;
+use alloc::borrow::ToOwned;
+use alloc::boxed::Box;
+use alloc::format;
+use alloc::rc::{Rc, Weak};
+use alloc::string::String;
+use alloc::string::ToString;
+use alloc::sync::Arc;
+use alloc::vec;
+use alloc::vec::Vec;
+use core::cell::{Cell, RefCell};
 
 use ljos_ir::CompiledFile;
 use ljos_js::rquickjs;
@@ -215,7 +222,7 @@ impl LineTable {
         &mut self,
         url: &str,
         now: &Arc<CompiledFile>,
-        moves: &rustc_hash::FxHashMap<(u32, u32), (u32, u32)>,
+        moves: &crate::collections::FxHashMap<(u32, u32), (u32, u32)>,
     ) {
         for m in self.modules.values_mut() {
             if m.url != url || matches!(&m.file, Some(Source::Qml(f)) if Arc::ptr_eq(f, now)) {
@@ -249,9 +256,9 @@ pub(crate) struct JsState {
     /// The prototype of each type a script has met, and whether it is
     /// named yet: a base registered for the types made from it is named
     /// when an object of its own is first given to a script.
-    types: RefCell<rustc_hash::FxHashMap<usize, (MetaRef, HostTypeId, bool)>>,
+    types: RefCell<crate::collections::FxHashMap<usize, (MetaRef, HostTypeId, bool)>>,
     /// The number each type QML declares prints with, by description.
-    numbers: RefCell<rustc_hash::FxHashMap<usize, usize>>,
+    numbers: RefCell<crate::collections::FxHashMap<usize, usize>>,
     /// How many numbers were given: one let go of is not given again.
     numbered: Cell<usize>,
     conns: RefCell<Vec<JsConn>>,
@@ -270,7 +277,7 @@ pub(crate) struct JsState {
     /// The functions devtools scripts run in, made with the names they use
     /// once a tool runs one (devtools.rs), so an application no tool looks
     /// at does not pay for them.
-    pub(crate) devtools: std::cell::OnceCell<crate::devtools::Runners>,
+    pub(crate) devtools: core::cell::OnceCell<crate::devtools::Runners>,
     /// The kind each value type a module brings crosses as, in the order
     /// they were defined (value_custom.rs).
     pub(crate) customs: RefCell<
@@ -324,7 +331,7 @@ impl JsState {
 
     /// A number of the type's own, for the names Qt's engine numbers.
     fn number(&self, meta: &MetaRef) -> usize {
-        let key = std::ptr::from_ref::<crate::meta::MetaObject>(meta) as usize;
+        let key = core::ptr::from_ref::<crate::meta::MetaObject>(meta) as usize;
         let mut numbers = self.numbers.borrow_mut();
         let next = self.numbered.get();
         *numbers.entry(key).or_insert_with(|| {
@@ -400,7 +407,7 @@ impl JsState {
         meta: &MetaRef,
         named: bool,
     ) -> Result<HostTypeId, JsFault> {
-        let key = std::ptr::from_ref::<crate::meta::MetaObject>(meta) as usize;
+        let key = core::ptr::from_ref::<crate::meta::MetaObject>(meta) as usize;
         let known = self.types.borrow().get(&key).map(|(_, id, n)| (*id, *n));
         if let Some((id, was_named)) = known {
             if named && !was_named {
@@ -1322,7 +1329,7 @@ impl Engine {
             budget: Cell::new(None),
             calling: Cell::new(None),
             lists: crate::list_faces::ListFaces::default(),
-            devtools: std::cell::OnceCell::new(),
+            devtools: core::cell::OnceCell::new(),
             customs: RefCell::new(Vec::new()),
             plain_writes: Cell::new(0),
             quick_reads: Cell::new(0),
@@ -1339,8 +1346,8 @@ impl Engine {
     /// timers and animations inside one dispatch asks for more.
     pub fn set_js_dispatch_budget(
         &self,
-        soft: std::time::Duration,
-        hard: std::time::Duration,
+        soft: core::time::Duration,
+        hard: core::time::Duration,
     ) -> Result<(), EngineError> {
         self.js()?.budget.set(Some(Slice { soft, hard }));
         Ok(())
@@ -1349,7 +1356,7 @@ impl Engine {
     /// The time one dispatch into JS may take before the script is
     /// interrupted: what a [`Fault::JsInterrupted`](ljos_runtime::Fault)
     /// reports as its slice. `None` before the JS host has started.
-    pub fn js_dispatch_slice(&self) -> Option<std::time::Duration> {
+    pub fn js_dispatch_slice(&self) -> Option<core::time::Duration> {
         let js = self.inner.js.borrow().clone();
         js.map(|js| js.slice().hard)
     }

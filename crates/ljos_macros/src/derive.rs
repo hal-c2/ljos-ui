@@ -412,7 +412,7 @@ pub(crate) fn derive(input: &DeriveInput) -> Result<TokenStream2> {
                 })?;
                 let unset = match &a.lazy_default {
                     Some(path) => self_to(path, ty),
-                    None => quote!(<#inner as ::std::default::Default>::default),
+                    None => quote!(<#inner as ::core::default::Default>::default),
                 };
                 if let Some(path) = &a.unset {
                     let by = self_to(path, ty);
@@ -421,29 +421,29 @@ pub(crate) fn derive(input: &DeriveInput) -> Result<TokenStream2> {
                         fn #get(o: &dyn #e::LjosObject) -> &dyn #e::LjosObject {
                             let this = #p::downcast::<#ty>(o);
                             match &this.#ident {
-                                ::std::option::Option::Some(g) => &**g,
-                                ::std::option::Option::None => #by(this),
+                                ::core::option::Option::Some(g) => &**g,
+                                ::core::option::Option::None => #by(this),
                             }
                         }
                         fn #get_mut(o: &mut dyn #e::LjosObject) -> &mut dyn #e::LjosObject {
                             let this = #p::downcast_mut::<#ty>(o);
                             if this.#ident.is_none() {
-                                let first = ::std::clone::Clone::clone(#by(&*this));
-                                this.#ident = ::std::option::Option::Some(#p::Box::new(first));
+                                let first = ::core::clone::Clone::clone(#by(&*this));
+                                this.#ident = ::core::option::Option::Some(#p::Box::new(first));
                             }
                             match &mut this.#ident {
-                                ::std::option::Option::Some(g) => &mut **g,
-                                ::std::option::Option::None => ::std::unreachable!(),
+                                ::core::option::Option::Some(g) => &mut **g,
+                                ::core::option::Option::None => ::core::unreachable!(),
                             }
                         }
                     });
                 } else {
                     accessors.push(quote! {
                         fn #get(o: &dyn #e::LjosObject) -> &dyn #e::LjosObject {
-                            static UNSET: ::std::sync::OnceLock<#inner> = ::std::sync::OnceLock::new();
+                            static UNSET: #p::OnceLock<#inner> = #p::OnceLock::new();
                             match &#p::downcast::<#ty>(o).#ident {
-                                ::std::option::Option::Some(g) => &**g,
-                                ::std::option::Option::None => UNSET.get_or_init(#unset),
+                                ::core::option::Option::Some(g) => &**g,
+                                ::core::option::Option::None => UNSET.get_or_init(#unset),
                             }
                         }
                         fn #get_mut(o: &mut dyn #e::LjosObject) -> &mut dyn #e::LjosObject {
@@ -496,7 +496,7 @@ pub(crate) fn derive(input: &DeriveInput) -> Result<TokenStream2> {
         // when the number is negative.
         let read = if let Some(enumeration) = a.enumeration.as_ref().filter(|_| !a.flags) {
             quote! {{
-                static SIGNED: ::std::sync::OnceLock<bool> = ::std::sync::OnceLock::new();
+                static SIGNED: #p::OnceLock<bool> = #p::OnceLock::new();
                 let n: i32 = #p::downcast::<#ty>(o).#ident;
                 #e::Value::of_enum_field(
                     n,

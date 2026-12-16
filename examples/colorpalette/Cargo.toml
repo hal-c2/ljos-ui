@@ -11,7 +11,7 @@ publish.workspace = true
 [dependencies]
 ljos = { path = "../../crates/ljos" }
 serde = { workspace = true, features = ["std"] }
-serde_json.workspace = true
+serde_json = { workspace = true, features = ["std"] }
 thiserror = { workspace = true, features = ["std"] }
 
 [dev-dependencies]

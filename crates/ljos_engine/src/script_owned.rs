@@ -14,11 +14,11 @@
 //! by an application that has such objects, and only when it stores or
 //! drops one.
 
-use std::cell::Cell;
 #[cfg(feature = "js")]
-use std::cell::RefCell;
+use crate::collections::{HashMap, HashSet};
+use core::cell::Cell;
 #[cfg(feature = "js")]
-use std::collections::{HashMap, HashSet};
+use core::cell::RefCell;
 
 #[cfg(feature = "js")]
 use ljos_js::JsRef;

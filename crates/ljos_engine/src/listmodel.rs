@@ -19,10 +19,18 @@
 //! index among the model's roles, a clear is a removal of every row, and
 //! the reset, layout, column and header signals are there but never sent.
 
-use std::cell::{Cell, RefCell};
-use std::ops::Deref;
-use std::rc::{Rc, Weak};
-use std::sync::Arc;
+#[cfg(not(feature = "std"))]
+use crate::float::FloatExt as _;
+use alloc::borrow::ToOwned;
+use alloc::boxed::Box;
+use alloc::format;
+use alloc::rc::{Rc, Weak};
+use alloc::string::{String, ToString};
+use alloc::sync::Arc;
+use alloc::vec;
+use alloc::vec::Vec;
+use core::cell::{Cell, RefCell};
+use core::ops::Deref;
 
 use crate::atom::Atom;
 use crate::builtins::QtObject;
@@ -66,8 +74,8 @@ impl Default for ListModel {
     }
 }
 
-impl std::fmt::Debug for ListModel {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+impl core::fmt::Debug for ListModel {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         f.debug_struct("ListModel")
             .field("count", &self.count)
             .finish_non_exhaustive()
@@ -185,7 +193,7 @@ pub(crate) struct ListState {
     dynamic: Cell<bool>,
     /// The shape of a `get()` object for as many roles as it says. Roles
     /// are only added, so the count tells whether it is current.
-    shape: RefCell<Option<(usize, Rc<RowShape>)>>,
+    shape: RefCell<Option<(usize, Arc<RowShape>)>>,
     rows: RefCell<Vec<ListRow>>,
     next_key: Cell<RowKey>,
     listeners: ModelListeners,
@@ -223,7 +231,7 @@ impl ListState {
     /// the text of each string. A nested model is an object of its own
     /// and counts its own.
     fn bytes(&self) -> usize {
-        use std::mem::size_of;
+        use core::mem::size_of;
         let rows = self.rows.borrow();
         size_of::<ListState>()
             + self.roles.borrow().capacity() * size_of::<Role>()
@@ -248,7 +256,7 @@ impl ListState {
     }
 
     /// The shape of a `get()` object for the roles the model has now.
-    fn element_shape(&self) -> Rc<RowShape> {
+    fn element_shape(&self) -> Arc<RowShape> {
         let count = self.roles.borrow().len();
         if let Some((n, s)) = &*self.shape.borrow()
             && *n == count
@@ -622,7 +630,7 @@ impl ListState {
             let old = self.value(row, i);
             let new_obj = v.as_object();
             let mut values = match self.rows.borrow_mut().get_mut(row) {
-                Some(r) => std::mem::take(&mut r.values),
+                Some(r) => core::mem::take(&mut r.values),
                 None => return false,
             };
             self.put(&mut values, i, v);
@@ -679,7 +687,7 @@ impl ListState {
             &ModelChange::RowsAboutToBeRemoved { first: 0, count },
         );
         self.tell_rows(engine, "rowsAboutToBeRemoved", 0, count);
-        let gone: Vec<ListRow> = std::mem::take(&mut *self.rows.borrow_mut());
+        let gone: Vec<ListRow> = core::mem::take(&mut *self.rows.borrow_mut());
         if gone.is_empty() {
             return;
         }
@@ -855,7 +863,7 @@ impl IntoIterator for Entries {
 
 enum EntriesIter {
     Map(Arc<Vec<(Atom, Value)>>, usize),
-    Read(std::vec::IntoIter<(Atom, Value)>),
+    Read(alloc::vec::IntoIter<(Atom, Value)>),
 }
 
 impl Iterator for EntriesIter {

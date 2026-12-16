@@ -36,11 +36,11 @@ ljos_controls = { path = "../ljos_controls" }
 ljos_platform = { path = "../ljos_platform" }
 ljos_quick = { path = "../ljos_quick" }
 ljos_render = { path = "../ljos_render", default-features = false }
-serde_json.workspace = true
+serde_json = { workspace = true, features = ["std"] }
 thiserror = { workspace = true, features = ["std"] }
 getrandom = { workspace = true, optional = true }
 sha1_smol = { workspace = true, optional = true }
-url = { workspace = true, optional = true }
+url = { workspace = true, optional = true, features = ["std"] }
 
 # CEF is built for a desktop only: no phone has its runtime.
 [target.'cfg(not(any(target_os = "android", target_os = "ios")))'.dependencies]

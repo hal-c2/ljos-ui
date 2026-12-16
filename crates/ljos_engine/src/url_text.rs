@@ -3,7 +3,11 @@
 //! a black box: what no address can be is empty, what an address cannot
 //! hold is in percent codes, and a percent code that needs none is decoded.
 
-use std::borrow::Cow;
+use alloc::borrow::Cow;
+use alloc::format;
+use alloc::string::String;
+use alloc::string::ToString;
+use alloc::vec::Vec;
 
 /// What `text` reads as once a url holds it; `None` when it is no address
 /// (a scheme that starts with no letter, a host with a space, a port past
@@ -204,7 +208,7 @@ fn escaped(s: &str) -> Cow<'_, str> {
                         run.push(x);
                         j += 3;
                     }
-                    match std::str::from_utf8(&run) {
+                    match core::str::from_utf8(&run) {
                         Ok(text) => {
                             out.extend_from_slice(text.as_bytes());
                             i = j;

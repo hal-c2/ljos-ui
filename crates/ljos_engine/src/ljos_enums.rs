@@ -13,7 +13,12 @@
 //! (by the `own_types` test of `ljos_cli`), which is what the compiler, the
 //! checker and the lowering pass read: they do not link the engine.
 
-use std::sync::OnceLock;
+use alloc::borrow::ToOwned;
+use alloc::format;
+use alloc::string::String;
+use alloc::vec;
+use alloc::vec::Vec;
+use ljos_runtime::sync::OnceLock;
 
 use crate::qt_enums::QT_ENUMS;
 
@@ -171,7 +176,7 @@ pub fn table() -> Result<Vec<LjosEnum>, TableError> {
         .iter()
         .filter(|e| !NOT_ENUMS.contains(&e.name))
         .map(|e| (e.name, e.alias, e.keys.to_vec()))
-        .chain(std::iter::once((
+        .chain(core::iter::once((
             "Key",
             "",
             crate::qt_keys::QT_KEY_ENUMS

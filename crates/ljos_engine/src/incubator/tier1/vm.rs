@@ -8,7 +8,10 @@
 //! are tracked reads of the same properties in the same order, and the one
 //! write a program may make is only noted and handed back.
 
-use std::rc::{Rc, Weak};
+#[cfg(not(feature = "std"))]
+use crate::float::FloatExt as _;
+use alloc::rc::{Rc, Weak};
+use alloc::string::ToString;
 
 use ljos_ir::{Arg, Binding, BindingKind, ExprId, Op, Tier1};
 use smallvec::SmallVec;
@@ -80,7 +83,7 @@ impl Run<'_> {
                 }
                 Op::Move { dst, src } => r[usize::from(dst)] = r[usize::from(src)].clone(),
                 Op::Pass { reg } => {
-                    let v = std::mem::take(&mut r[usize::from(reg)]);
+                    let v = core::mem::take(&mut r[usize::from(reg)]);
                     if signed_zero(&v) {
                         return None;
                     }
@@ -256,7 +259,7 @@ impl Run<'_> {
                     r[usize::from(dst)] = v;
                 }
                 Op::Return { src } => {
-                    let value = std::mem::take(&mut r[usize::from(src)]);
+                    let value = core::mem::take(&mut r[usize::from(src)]);
                     // A JS value keeps its identity through the JS call
                     // and back, in a way a register does not vouch for.
                     if has_js(&value) {
@@ -516,7 +519,7 @@ impl Run<'_> {
         let (inst, expr) = {
             let methods = self.e.inner.tier1.methods.borrow();
             let rec = methods.get(&(o, m))?;
-            if !std::ptr::addr_eq(Weak::as_ptr(&rec.f), Rc::as_ptr(&f)) {
+            if !core::ptr::addr_eq(Weak::as_ptr(&rec.f), Rc::as_ptr(&f)) {
                 return None;
             }
             (rec.weak.upgrade()?, rec.expr)
@@ -559,10 +562,10 @@ impl Run<'_> {
         // The instance the function's own parameters are resolved from
         // when it is called, which is where the inlined ones are too.
         let callee = self.inst.find(file.ir.expr(expr).scope.component)?;
-        let same = std::ptr::addr_eq(Weak::as_ptr(&rec.f), Rc::as_ptr(&f))
-            && std::ptr::eq(rec.file, Rc::as_ptr(file))
+        let same = core::ptr::addr_eq(Weak::as_ptr(&rec.f), Rc::as_ptr(&f))
+            && core::ptr::eq(rec.file, Rc::as_ptr(file))
             && rec.expr == expr
-            && std::ptr::eq(rec.inst, callee);
+            && core::ptr::eq(rec.inst, callee);
         same.then_some(())
     }
 }
@@ -702,7 +705,7 @@ pub(crate) fn field(v: &Value, name: &str) -> Option<Value> {
         Value::Font(f) => match name {
             "family" => Some(Value::String(f.family.clone())),
             // An alias of `font.families` reads it here, with no JS to ask.
-            "families" => Some(Value::List(std::sync::Arc::new(
+            "families" => Some(Value::List(alloc::sync::Arc::new(
                 f.families().map(|a| Value::String(a.clone())).collect(),
             ))),
             "bold" => Some(Value::Bool(f.bold())),

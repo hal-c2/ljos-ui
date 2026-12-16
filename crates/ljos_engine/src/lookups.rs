@@ -19,7 +19,7 @@ pub struct Lookups {
     pub atoms: u64,
 }
 
-impl std::ops::Sub for Lookups {
+impl core::ops::Sub for Lookups {
     type Output = Lookups;
 
     fn sub(self, o: Lookups) -> Lookups {
@@ -33,10 +33,10 @@ impl std::ops::Sub for Lookups {
 }
 
 #[cfg(feature = "lookup-counts")]
-thread_local! {
+ljos_runtime::local! {
     // Per thread, so tests running side by side do not count each other.
-    static COUNTS: std::cell::Cell<Lookups> = const {
-        std::cell::Cell::new(Lookups { members: 0, types: 0, names: 0, atoms: 0 })
+    static COUNTS: core::cell::Cell<Lookups> = const {
+        core::cell::Cell::new(Lookups { members: 0, types: 0, names: 0, atoms: 0 })
     };
 }
 
@@ -76,5 +76,5 @@ pub(crate) fn atom() {
 /// The lookups this thread has made so far.
 #[cfg(feature = "lookup-counts")]
 pub fn lookups() -> Lookups {
-    COUNTS.with(std::cell::Cell::get)
+    COUNTS.with(core::cell::Cell::get)
 }

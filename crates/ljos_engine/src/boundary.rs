@@ -29,10 +29,16 @@
 //! boundary asks ([`BoundaryConfig::catch_exceptions`]): Qt logs it and
 //! carries on, and so does a Loader.
 
-use std::any::Any;
-use std::cell::{OnceCell, RefCell};
-use std::collections::{HashMap, HashSet};
-use std::rc::Rc;
+use crate::collections::{HashMap, HashSet};
+use alloc::boxed::Box;
+use alloc::format;
+use alloc::rc::Rc;
+use alloc::string::String;
+use alloc::string::ToString;
+use alloc::vec;
+use alloc::vec::Vec;
+use core::any::Any;
+use core::cell::{OnceCell, RefCell};
 
 use ljos_runtime::{
     ChildId, ChildKind, ChildSpec, ExitReason, Fault, Intensity, Outcome, ProcId, ProcIdAllocator,
@@ -217,7 +223,7 @@ impl Engine {
     pub fn register_boundary<T: LjosType>(&self, behaviour: Rc<dyn Boundary>) {
         let meta = T::static_meta();
         let mut types = self.inner.faults.boundaries.types.borrow_mut();
-        match types.iter_mut().find(|(m, _)| std::ptr::eq(*m, meta)) {
+        match types.iter_mut().find(|(m, _)| core::ptr::eq(*m, meta)) {
             Some(t) => t.1 = behaviour,
             None => types.push((meta, behaviour)),
         }
@@ -909,8 +915,8 @@ pub struct SubtreeSnapshot {
     entries: Vec<Kept>,
 }
 
-impl std::fmt::Debug for SubtreeSnapshot {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+impl core::fmt::Debug for SubtreeSnapshot {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         f.debug_struct("SubtreeSnapshot")
             .field("objects", &self.entries.len())
             .finish()

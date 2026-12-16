@@ -974,7 +974,7 @@ mod tests {
     #[test]
     fn an_enum_is_found_by_either_name() {
         let flags = qt_enum("Alignment").expect("the flags");
-        assert!(std::ptr::eq(
+        assert!(core::ptr::eq(
             flags,
             qt_enum("AlignmentFlag").expect("one key")
         ));
@@ -986,7 +986,7 @@ mod tests {
 
     #[test]
     fn a_key_has_one_number_whichever_enum_lists_it() {
-        let mut seen = std::collections::HashMap::new();
+        let mut seen = crate::collections::HashMap::new();
         for (k, v) in QT_ENUMS.iter().flat_map(|e| e.keys.iter()) {
             assert_eq!(*seen.entry(*k).or_insert(*v), *v, "{k}");
         }
