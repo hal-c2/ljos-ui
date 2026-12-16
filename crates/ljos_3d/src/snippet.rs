@@ -1880,8 +1880,6 @@ fn sky_fragment(header: &str, user: &str, src: &str) -> (String, u32) {
     (s, before)
 }
 
-/// One stage's wrapper as WGSL, every name `prefix`ed. `before` is how
-/// many lines precede the snippet, so that an error names its own line.
 /// What a stage says of a name its snippet reads that it does not have,
 /// where the front end's own "unknown variable" would not say why.
 type Unknown = fn(&str) -> Option<String>;
@@ -1911,6 +1909,8 @@ fn unshaded_unknown(name: &str) -> Option<String> {
     ))
 }
 
+/// One stage's wrapper as WGSL, every name `prefix`ed. `before` is how
+/// many lines precede the snippet, so that an error names its own line.
 fn stage_module(
     stage: &'static str,
     shader_stage: ShaderStage,
