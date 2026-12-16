@@ -3,15 +3,19 @@
 #![cfg(feature = "client")]
 
 use std::sync::{Arc, Mutex};
+use std::task::Poll;
 use std::time::Duration;
 
+use ljos_mcp_core::glue::RmcpServer;
 use ljos_mcp_core::glue::local::{LocalClient, LocalError, LocalWake};
 use ljos_mcp_core::{
     AppTools, CallCtx, Cap, CapSet, ErrorCode, McpSurface, NoArgs, ResourceContent, ResourceDef,
     ServerMeta, SurfaceError, ToolAnnotations, ToolDef, ToolFuture, ToolRegistry, ToolReply,
 };
+use rmcp::ServiceExt as _;
+use rmcp::service::{MaybeSendFuture, NotificationContext};
 use serde_json::{Value, json};
-use tokio::sync::oneshot;
+use tokio::sync::{Notify, oneshot};
 
 type Ask = (String, oneshot::Sender<Result<ToolReply, SurfaceError>>);
 
@@ -236,6 +240,55 @@ fn a_client_is_told_when_the_applications_tools_change() {
     app.publish(Vec::new());
     assert!(client.told_tools_changed(TOLD));
     assert!(client.tools().unwrap().is_empty());
+}
+
+/// A client that only listens for `notifications/tools/list_changed`.
+#[derive(Clone, Default)]
+struct Listening(Arc<Notify>);
+
+impl rmcp::ClientHandler for Listening {
+    fn on_tool_list_changed(
+        &self,
+        _context: NotificationContext<rmcp::RoleClient>,
+    ) -> impl Future<Output = ()> + MaybeSendFuture + '_ {
+        // `notify_one` keeps the news for a test that is not waiting yet.
+        self.0.notify_one();
+        std::future::ready(())
+    }
+}
+
+#[test]
+fn a_change_while_the_client_connects_is_told() {
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_time()
+        .build()
+        .unwrap();
+    runtime.block_on(async {
+        let wake = LocalWake::new();
+        let app = Arc::new(AppTools::default());
+        let surface = Arc::new(Deferred {
+            tools: ToolRegistry::new().with_app(app.clone()),
+            asked: Arc::new(Mutex::new(Vec::new())),
+            wake: wake.hook(),
+        });
+        let (client_io, server_io) = tokio::io::duplex(64 * 1024);
+        let mut serve = Box::pin(RmcpServer::new(surface, CapSet::of([Cap::App])).serve(server_io));
+        // Run once: the server has started and waits for the client's
+        // `initialize`.
+        std::future::poll_fn(|cx| {
+            assert!(serve.as_mut().poll(cx).is_pending());
+            Poll::Ready(())
+        })
+        .await;
+        app.publish(vec![app_tool("save")]);
+        tokio::spawn(serve);
+        let listening = Listening::default();
+        let news = listening.0.clone();
+        let _client = listening.serve(client_io).await.expect("client handshake");
+        tokio::time::timeout(TOLD, news.notified())
+            .await
+            .expect("told of the tools published while it connected");
+    });
 }
 
 #[test]
