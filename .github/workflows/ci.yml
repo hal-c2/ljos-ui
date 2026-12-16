@@ -370,18 +370,23 @@ jobs:
     needs: changes
     if: (needs.changes.outputs.features != '[]' || needs.changes.outputs.lint == 'true') && github.event_name != 'pull_request' && github.event_name != 'merge_group'
     runs-on: ubuntu-latest
-    # The build takes up to 39 min (2026-12-14); its own step bound below says which part ran out.
-    timeout-minutes: 60
+    # The build takes up to 39 min (2026-12-14); each step's own bound below says which part ran
+    # out. The shaken program (a fat-LTO link and its scenario) has a step and a bound of its own:
+    # with both in one 50 min step, the step ran out in the link (#1448). This is their sum and
+    # the setup's.
+    timeout-minutes: 110
     steps:
       - uses: actions/checkout@v5
         with:
           persist-credentials: false
       - uses: ./.github/actions/setup
-      - run: scripts/ci-features-build.sh "$RUNNER_TEMP/bin" "$MODULES" "$SHAKEN"
+      - run: scripts/ci-features-build.sh "$RUNNER_TEMP/bin" "$MODULES"
         timeout-minutes: 50
         env:
           MODULES: ${{ contains(needs.changes.outputs.features, 'runtime-modules.feature') && 'modules' || '' }}
-          SHAKEN: ${{ contains(needs.changes.outputs.features, 'tree-shaking.feature') && 'shaken' || '' }}
+      - if: contains(needs.changes.outputs.features, 'tree-shaking.feature')
+        timeout-minutes: 45
+        run: scripts/ci-features-build.sh --kept-only "$RUNNER_TEMP/bin" shaken
       # download-artifact can pass having written only part of it: each job that downloads
       # checks this list first (scripts/artifact_files.py).
       - run: python3 scripts/artifact_files.py write "$RUNNER_TEMP/bin"
@@ -427,10 +432,10 @@ jobs:
     runs-on: ubuntu-latest
     # The quick tier's shard builds as `features-build` does, then runs every file reached:
     # with the whole ledger reached that was 3 + 39 + 63 + 5 min (2026-12-14), close to the old
-    # 120. Each long step has a bound of its own below, so a step that runs out fails as itself,
-    # with its cause in the log, before the job's bound ends the job with nothing said. This is
-    # their sum and the setup's.
-    timeout-minutes: ${{ (github.event_name == 'pull_request' || github.event_name == 'merge_group') && 150 || 45 }}
+    # 120; with runtime-modules.feature too the build ran to 44 min (#1448). Each long step has a
+    # bound of its own below, so a step that runs out fails as itself, with its cause in the log,
+    # before the job's bound ends the job with nothing said. This is their sum and the setup's.
+    timeout-minutes: ${{ (github.event_name == 'pull_request' || github.event_name == 'merge_group') && 200 || 45 }}
     permissions:
       contents: read
       actions: write # the fail-fast step cancels the run
@@ -466,11 +471,14 @@ jobs:
           rust: ${{ env.QUICK }}
       - id: programs
         if: env.QUICK == 'true'
-        timeout-minutes: 50
-        run: scripts/ci-features-build.sh "$RUNNER_TEMP/bin" "$MODULES" "$SHAKEN"
+        timeout-minutes: 60
+        run: scripts/ci-features-build.sh "$RUNNER_TEMP/bin" "$MODULES"
         env:
           MODULES: ${{ contains(matrix.shard.files, 'runtime-modules.feature') && 'modules' || '' }}
-          SHAKEN: ${{ contains(matrix.shard.files, 'tree-shaking.feature') && 'shaken' || '' }}
+      # The shaken program, a fat-LTO link and its scenario, with a bound of its own (#1448).
+      - if: env.QUICK == 'true' && contains(matrix.shard.files, 'tree-shaking.feature')
+        timeout-minutes: 45
+        run: scripts/ci-features-build.sh --kept-only "$RUNNER_TEMP/bin" shaken
       - if: env.QUICK != 'true'
         run: python3 scripts/artifact_files.py check "$RUNNER_TEMP/bin"
       # A scenario that runs past its deadline (features/README.md) ends the shard and is named.

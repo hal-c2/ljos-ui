@@ -7,9 +7,18 @@
 # tree-shaking scenarios whose program the bundle links as it ships one (LTO, stripped), and only
 # those: the file's others need no program of their own, and the shard runs them.
 #
-#     scripts/ci-features-build.sh <dir> [modules] [shaken]
+# With --kept-only, only the kept programs, into a <dir> an earlier run of this script built:
+# ci.yml runs `shaken` (a fat-LTO link and its scenario) as a step of its own, with a bound of
+# its own, after the step that builds the rest, so that neither step's bound has to cover both.
+#
+#     scripts/ci-features-build.sh [--kept-only] <dir> [modules] [shaken]
 set -euo pipefail
-usage="scripts/ci-features-build.sh <dir> [modules] [shaken]"
+usage="scripts/ci-features-build.sh [--kept-only] <dir> [modules] [shaken]"
+kept_only=''
+if [ "${1:-}" = --kept-only ]; then
+  kept_only=1
+  shift
+fi
 bin="${1:?$usage}"
 shift
 modules='' shaken=''
@@ -21,20 +30,29 @@ for asked in "$@"; do
     *) echo "$usage: no programs are kept for $asked" >&2; exit 2 ;;
   esac
 done
-mkdir -p "$bin"
-runner=$(cargo test -p ljos_bdd --test features --no-run --message-format=json \
-  | jq -r 'select(.reason == "compiler-artifact" and .target.name == "features" and .executable != null) | .executable')
-cp "$runner" "$bin/features"
-# One build, so that `ljos` is built once, with the features all of them need.
-cargo build -p ljos_cli -p ljos_fuzz -p ljos_bdd -p ljos --bin ljos --bin ljos-fuzz \
-  --bin features-lint --example packed_log
-cp target/debug/ljos target/debug/ljos-fuzz target/debug/features-lint \
-  target/debug/examples/packed_log "$bin/"
-# The set runtime-modules.feature reads and runs: a program, the shared runtime and Rust's
-# standard library, built as one ships. A debug runtime builds no faster and weighs 2.5 times
-# as much in the artifact every shard downloads.
-mise-tasks/bundle examples/packed-app/qml --dylib --out "$bin/set/packed-app"
-ls -la "$bin"
+build() {
+  mkdir -p "$bin"
+  runner=$(cargo test -p ljos_bdd --test features --no-run --message-format=json \
+    | jq -r 'select(.reason == "compiler-artifact" and .target.name == "features" and .executable != null) | .executable')
+  cp "$runner" "$bin/features"
+  # One build, so that `ljos` is built once, with the features all of them need.
+  cargo build -p ljos_cli -p ljos_fuzz -p ljos_bdd -p ljos --bin ljos --bin ljos-fuzz \
+    --bin features-lint --example packed_log
+  cp target/debug/ljos target/debug/ljos-fuzz target/debug/features-lint \
+    target/debug/examples/packed_log "$bin/"
+  # The set runtime-modules.feature reads and runs: a program, the shared runtime and Rust's
+  # standard library, built as one ships. A debug runtime builds no faster and weighs 2.5 times
+  # as much in the artifact every shard downloads.
+  mise-tasks/bundle examples/packed-app/qml --dylib --out "$bin/set/packed-app"
+  ls -la "$bin"
+}
+if [ -z "$kept_only" ]; then
+  build
+else
+  for built in features ljos packed_log set/packed-app; do
+    [ -e "$bin/$built" ] || { echo "$usage: --kept-only needs $bin/$built, which an earlier run builds" >&2; exit 2; }
+  done
+fi
 # A regular expression matching the names of the scenarios of the feature file $1 that build a
 # program with the bundle (`the author runs "mise-tasks/bundle …"`, not --dry or --update-for).
 bundling() {
