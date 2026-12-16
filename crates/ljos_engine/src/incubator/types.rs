@@ -5,11 +5,15 @@
 //! members, and `Symbol.hasInstance`, so that `instanceof` asks whether an
 //! object's type is this one or derives from it, as Qt answers.
 
-use std::cell::RefCell;
+use alloc::format;
+use alloc::string::String;
+use alloc::string::ToString;
+use alloc::vec::Vec;
+use core::cell::RefCell;
 
 use ljos_js::{JsRef, JsValue, Scope};
 
-use rustc_hash::FxHashMap;
+use crate::collections::FxHashMap;
 
 use crate::atom::Atom;
 use crate::engine::Engine;

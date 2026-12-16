@@ -17,7 +17,7 @@ ljos_design_qml = { path = "../ljos_design_qml", default-features = false }
 # sets its own light, dark, accent or contrast, as `Colors` does.
 ljos_design = { path = "../ljos_design" }
 ljos_studio = { path = "../ljos_studio" }
-ljos_engine = { path = "../ljos_engine", default-features = false }
+ljos_engine = { path = "../ljos_engine", default-features = false, features = ["std"] }
 # SpinBox writes and reads its number as the locale does (the system's,
 # which needs `std`).
 ljos_i18n = { path = "../ljos_i18n", default-features = false, features = ["std"] }

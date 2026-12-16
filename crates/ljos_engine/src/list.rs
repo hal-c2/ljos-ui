@@ -7,10 +7,14 @@
 //! routes visual children and resources), so the object creator does not
 //! need to know what a list means to its type.
 
-use std::cell::{Cell, RefCell};
-use std::collections::HashMap;
-use std::rc::Rc;
-use std::sync::Arc;
+use crate::collections::HashMap;
+use alloc::format;
+use alloc::rc::Rc;
+use alloc::string::ToString;
+use alloc::sync::Arc;
+use alloc::vec;
+use alloc::vec::Vec;
+use core::cell::{Cell, RefCell};
 
 use ljos_reactive::{NodeId, WriteKind};
 
@@ -44,7 +48,7 @@ impl Default for LjosList {
     /// One empty list shared by all: an item has half a dozen list
     /// properties and most stay empty. The first write makes its own.
     fn default() -> Self {
-        thread_local! {
+        ljos_runtime::local! {
             static EMPTY: Arc<Vec<Value>> = Arc::new(Vec::new());
         }
         LjosList(EMPTY.with(Arc::clone))
@@ -96,8 +100,8 @@ impl PartialEq for LjosList {
 
 impl Eq for LjosList {}
 
-impl std::fmt::Debug for LjosList {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+impl core::fmt::Debug for LjosList {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         f.debug_list().entries(self.iter()).finish()
     }
 }
@@ -583,7 +587,7 @@ impl ListSlot<'_> {
     fn edit(self, apply: &dyn Fn(&mut Value)) {
         match self {
             ListSlot::Field(list) => {
-                let mut v = Value::List(std::mem::take(list).0);
+                let mut v = Value::List(core::mem::take(list).0);
                 apply(&mut v);
                 if let Value::List(l) = v {
                     list.0 = l;

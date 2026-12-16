@@ -6,8 +6,12 @@
 //! an operand of an operator that would coerce it is always `None`: what
 //! JavaScript does there (`valueOf`, `toString`) is the script's business.
 
-use std::borrow::Cow;
-use std::cmp::Ordering;
+#[cfg(not(feature = "std"))]
+use crate::float::FloatExt as _;
+use alloc::borrow::Cow;
+use alloc::borrow::ToOwned;
+use alloc::string::String;
+use core::cmp::Ordering;
 
 use ljos_ir::{BinaryOp, UnaryOp};
 

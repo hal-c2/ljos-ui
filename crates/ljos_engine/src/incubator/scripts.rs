@@ -16,9 +16,14 @@
 //! bindings look up a name they cannot place, its ids first, then the
 //! members of its root ([`SCOPE`]). A library sees no document.
 
-use std::cell::RefCell;
-use std::collections::HashMap;
-use std::rc::Rc;
+use crate::collections::HashMap;
+use alloc::borrow::ToOwned;
+use alloc::format;
+use alloc::rc::Rc;
+use alloc::string::String;
+use alloc::string::ToString;
+use alloc::vec::Vec;
+use core::cell::RefCell;
 
 use ljos_ir::Script;
 use ljos_js::{HostFn, JsRef, JsValue, Scope};
@@ -467,7 +472,7 @@ fn carry(s: &Scope<'_>, old: &Held, new: &Held) {
 
 #[cfg(test)]
 mod tests {
-    use std::time::Duration;
+    use core::time::Duration;
 
     use super::load_slice;
 

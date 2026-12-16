@@ -19,9 +19,11 @@
 //! without `Current` merges into the ranges. Rows the model gains, loses
 //! or moves take the ranges and the current item along, as qml6 does.
 
-use std::cell::RefCell;
-use std::collections::BTreeSet;
-use std::rc::Rc;
+use crate::collections::BTreeSet;
+use alloc::rc::Rc;
+use alloc::vec;
+use alloc::vec::Vec;
+use core::cell::RefCell;
 
 use crate::builtins::QtObject;
 use crate::cx::Cx;
@@ -109,8 +111,8 @@ impl Default for ItemSelectionModel {
     }
 }
 
-impl std::fmt::Debug for ItemSelectionModel {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+impl core::fmt::Debug for ItemSelectionModel {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         f.debug_struct("ItemSelectionModel")
             .field("selection", &self.state.borrow())
             .finish_non_exhaustive()
@@ -139,8 +141,8 @@ enum Following {
     Tree(Rc<dyn ItemTree>, u64),
 }
 
-impl std::fmt::Debug for Following {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+impl core::fmt::Debug for Following {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         f.write_str(match self {
             Following::List(..) => "List",
             Following::Tree(..) => "Tree",
@@ -257,7 +259,7 @@ fn take_out(a: &[Range], b: &[Range]) -> Vec<Range> {
 fn distinct(b: &[Range]) -> Vec<Range> {
     let mut out: Vec<Range> = Vec::new();
     for r in b {
-        let new = take_out(std::slice::from_ref(r), &out);
+        let new = take_out(core::slice::from_ref(r), &out);
         out.extend(new);
     }
     out
@@ -963,7 +965,7 @@ fn make_current(cx: &Cx, place: Option<Place>) {
         if s.current == place {
             return;
         }
-        std::mem::replace(&mut s.current, place.clone())
+        core::mem::replace(&mut s.current, place.clone())
     };
     tell_current(cx, &place, &previous);
 }

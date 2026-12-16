@@ -14,8 +14,14 @@
 //!
 //! [`Graph::set_journaled`]: ljos_reactive::Graph::set_journaled
 
-use std::cell::{Cell, RefCell};
-use std::time::{Duration, Instant};
+use alloc::borrow::ToOwned;
+use alloc::string::String;
+use alloc::string::ToString;
+use alloc::vec::Vec;
+use core::cell::{Cell, RefCell};
+use core::time::Duration;
+
+use ljos_runtime::time::Instant;
 
 use crate::engine::Engine;
 use crate::ids::{ObjectId, PropIndex};
@@ -317,7 +323,10 @@ impl Engine {
             // its place among the changes is gone with them.
             s.generation += 1;
             s.open.clear();
-            (std::mem::take(&mut s.runs), std::mem::take(&mut s.dropped))
+            (
+                core::mem::take(&mut s.runs),
+                core::mem::take(&mut s.dropped),
+            )
         };
         let mut journal = Journal {
             entries: Vec::with_capacity(runs.len() + changes.len()),

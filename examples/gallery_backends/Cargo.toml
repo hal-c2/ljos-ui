@@ -27,7 +27,7 @@ ljos_folderlistmodel = { path = "../../crates/ljos_folderlistmodel" }
 
 [dev-dependencies]
 # The cross-check of `launcher_calls` with corpus/examples.json.
-serde_json = { workspace = true }
+serde_json = { workspace = true, features = ["std"] }
 
 [lints]
 workspace = true

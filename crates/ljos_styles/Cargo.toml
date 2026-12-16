@@ -13,7 +13,7 @@ build = "build.rs"
 # The pack is read with the controls' own reader, and the modules are
 # registered over theirs (`ljos_controls::style_kit`).
 ljos_controls = { path = "../ljos_controls", default-features = false }
-ljos_engine = { path = "../ljos_engine", default-features = false }
+ljos_engine = { path = "../ljos_engine", default-features = false, features = ["std"] }
 # A file dialog in each dialect module, as Ljos.Controls has.
 ljos_platform = { path = "../ljos_platform", default-features = false }
 

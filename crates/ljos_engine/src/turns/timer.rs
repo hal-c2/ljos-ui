@@ -1,8 +1,8 @@
 #[cfg(any(target_os = "linux", target_os = "android"))]
 mod imp {
+    use alloc::sync::Arc;
+    use core::time::Duration;
     use std::io;
-    use std::sync::Arc;
-    use std::time::Duration;
 
     pub enum Wake {
         Changed,
@@ -68,7 +68,8 @@ mod imp {
                 },
             };
             // SAFETY: fd is a live timerfd and value points to a valid immutable timespec.
-            let result = unsafe { libc::timerfd_settime(self.fd, 0, &value, std::ptr::null_mut()) };
+            let result =
+                unsafe { libc::timerfd_settime(self.fd, 0, &value, core::ptr::null_mut()) };
             assert_eq!(
                 result,
                 0,
@@ -203,10 +204,10 @@ mod imp {
 
 #[cfg(any(target_os = "macos", target_os = "ios"))]
 mod imp {
+    use alloc::sync::Arc;
+    use core::sync::atomic::{AtomicUsize, Ordering};
+    use core::time::Duration;
     use std::io;
-    use std::sync::Arc;
-    use std::sync::atomic::{AtomicUsize, Ordering};
-    use std::time::Duration;
 
     pub enum Wake {
         Changed,
@@ -246,7 +247,7 @@ mod imp {
                 flags,
                 fflags,
                 data,
-                udata: std::ptr::null_mut(),
+                udata: core::ptr::null_mut(),
             };
             // SAFETY: fd is a live kqueue and change points to one valid kevent.
             let result = unsafe {
@@ -254,9 +255,9 @@ mod imp {
                     self.fd,
                     &change,
                     1,
-                    std::ptr::null_mut(),
+                    core::ptr::null_mut(),
                     0,
-                    std::ptr::null(),
+                    core::ptr::null(),
                 )
             };
             if result < 0 {
@@ -340,7 +341,7 @@ mod imp {
 
     fn empty_event() -> libc::kevent {
         // SAFETY: kevent is a C struct whose all-zero representation is valid for output.
-        unsafe { std::mem::zeroed() }
+        unsafe { core::mem::zeroed() }
     }
 
     impl Waiter {
@@ -372,11 +373,11 @@ mod imp {
                 let ready = unsafe {
                     libc::kevent(
                         self.queue.fd,
-                        std::ptr::null(),
+                        core::ptr::null(),
                         0,
                         events.as_mut_ptr(),
                         events.len() as i32,
-                        std::ptr::null(),
+                        core::ptr::null(),
                     )
                 };
                 if ready >= 0 {
@@ -408,8 +409,8 @@ mod imp {
 
 #[cfg(target_os = "windows")]
 mod imp {
-    use std::sync::Arc;
-    use std::time::Duration;
+    use alloc::sync::Arc;
+    use core::time::Duration;
     use windows_sys::Win32::Foundation::{CloseHandle, HANDLE, WAIT_FAILED, WAIT_OBJECT_0};
     use windows_sys::Win32::System::Threading::{
         CancelWaitableTimer, CreateEventW, CreateWaitableTimerExW, INFINITE, SetEvent,
@@ -428,7 +429,7 @@ mod imp {
     impl Queue {
         fn new() -> Queue {
             // SAFETY: null security and name create an unnamed auto-reset event owned by Queue.
-            let changed = unsafe { CreateEventW(std::ptr::null(), 0, 0, std::ptr::null()) };
+            let changed = unsafe { CreateEventW(core::ptr::null(), 0, 0, core::ptr::null()) };
             assert_ne!(changed, 0, "the watchdog's Windows event opens");
             Queue {
                 changed: changed as usize,
@@ -471,7 +472,7 @@ mod imp {
             let due = -ticks;
             // SAFETY: handle is a live waitable timer, due is valid, and no completion routine is used.
             let result = unsafe {
-                SetWaitableTimer(self.0.handle as HANDLE, &due, 0, None, std::ptr::null(), 0)
+                SetWaitableTimer(self.0.handle as HANDLE, &due, 0, None, core::ptr::null(), 0)
             };
             assert_ne!(result, 0, "the watchdog's Windows timer arms");
         }
@@ -502,7 +503,7 @@ mod imp {
         pub fn timer(&self) -> Timer {
             // SAFETY: null security and name create an unnamed waitable timer owned by Inner.
             let handle = unsafe {
-                CreateWaitableTimerExW(std::ptr::null(), std::ptr::null(), 0, TIMER_ALL_ACCESS)
+                CreateWaitableTimerExW(core::ptr::null(), core::ptr::null(), 0, TIMER_ALL_ACCESS)
             };
             assert_ne!(handle, 0, "the watchdog's Windows timer opens");
             Timer(Arc::new(Inner {

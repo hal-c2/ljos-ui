@@ -6,10 +6,15 @@ fn main() {
     println!("cargo::rerun-if-changed=build.rs");
     println!("cargo::rustc-check-cfg=cfg(kernel_timer)");
     let os = std::env::var("CARGO_CFG_TARGET_OS").unwrap_or_default();
-    if matches!(
-        os.as_str(),
-        "linux" | "android" | "macos" | "ios" | "windows"
-    ) {
+    // The watchdog is a thread, so a build without the standard library
+    // has none to arm timers for, whatever the target.
+    let std = std::env::var_os("CARGO_FEATURE_STD").is_some();
+    if std
+        && matches!(
+            os.as_str(),
+            "linux" | "android" | "macos" | "ios" | "windows"
+        )
+    {
         println!("cargo::rustc-cfg=kernel_timer");
     }
 }

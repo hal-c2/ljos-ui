@@ -7,8 +7,11 @@
 //! component file an object of it is made from by that instance, so the
 //! walk finds them all.
 
-use std::collections::{HashMap, HashSet};
-use std::rc::Rc;
+use crate::collections::{HashMap, HashSet};
+use alloc::rc::Rc;
+use alloc::string::String;
+use alloc::string::ToString;
+use alloc::vec::Vec;
 
 use ljos_ir::ComponentKind as Written;
 

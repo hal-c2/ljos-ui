@@ -37,12 +37,19 @@
 //! A kept object does not run `Component.onCompleted` again; it runs
 //! `Component.onReloaded`.
 
-use rustc_hash::{FxHashMap as HashMap, FxHashSet as HashSet};
-use std::any::Any;
-use std::cell::{Cell, RefCell};
-use std::fmt::Write as _;
-use std::rc::{Rc, Weak};
-use std::sync::Arc;
+use crate::collections::{FxHashMap as HashMap, FxHashSet as HashSet};
+use alloc::borrow::ToOwned;
+use alloc::boxed::Box;
+use alloc::format;
+use alloc::rc::{Rc, Weak};
+use alloc::string::String;
+use alloc::string::ToString;
+use alloc::sync::Arc;
+use alloc::vec;
+use alloc::vec::Vec;
+use core::any::Any;
+use core::cell::{Cell, RefCell};
+use core::fmt::Write as _;
 
 use ljos_ir::{CompiledFile, KeySeg, ObjIdx, ObjRef, ObjectKey, ReloadOp, ReloadPatch};
 #[cfg(feature = "js")]
@@ -143,8 +150,8 @@ pub struct ReloadFault {
     pub message: String,
 }
 
-impl std::fmt::Display for ReloadFault {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+impl core::fmt::Display for ReloadFault {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         match (self.file.is_empty(), self.line) {
             (true, _) => f.write_str(&self.message),
             (false, 0) => write!(f, "{}: {}", self.file, self.message),
@@ -349,16 +356,16 @@ impl ComponentSource for PatchedSource {
     }
 }
 
-type MetaCache = rustc_hash::FxHashMap<(u32, u32), MetaRef>;
+type MetaCache = crate::collections::FxHashMap<(u32, u32), MetaRef>;
 
 /// What [`Engine::reload`] puts back when the new files do not work.
 struct SavedLoader {
     source: Rc<dyn ComponentSource>,
-    files: std::collections::HashMap<String, Rc<LoadedFile>>,
+    files: crate::collections::HashMap<String, Rc<LoadedFile>>,
     metas: Vec<(Rc<LoadedFile>, MetaCache)>,
     overlay: Option<Overlay>,
     /// What stood in before: a file the attempt loaded may add to it.
-    stood_in: std::collections::HashSet<String>,
+    stood_in: crate::collections::HashSet<String>,
 }
 
 /// The names of a replaced type's members, by index. Without a JS engine
@@ -697,7 +704,7 @@ impl Engine {
     pub fn register_migrate<T: Migrate>(&self) {
         let meta = T::static_meta();
         let mut all = self.inner.reload.migrators.borrow_mut();
-        if all.iter().any(|m| std::ptr::eq(m.meta, meta)) {
+        if all.iter().any(|m| core::ptr::eq(m.meta, meta)) {
             return;
         }
         all.push(Rc::new(Migrator {
@@ -856,7 +863,7 @@ impl Engine {
         plan: Vec<(ObjectId, Request, Rc<str>)>,
     ) -> Vec<(ObjectId, Request, Rc<str>)> {
         let of = |o: ObjectId, root: ObjectId| {
-            std::iter::successors(Some(o), |c| self.owner(*c)).any(|c| c == root)
+            core::iter::successors(Some(o), |c| self.owner(*c)).any(|c| c == root)
         };
         // (j, whether i cannot be made before j at all).
         let needs: Vec<Vec<(usize, bool)>> = plan
@@ -993,7 +1000,7 @@ impl Engine {
         }
         let asked = st.asked.borrow();
         let (mut goes, mut coming) = (false, false);
-        for c in std::iter::successors(Some(o), |c| self.owner(*c)) {
+        for c in core::iter::successors(Some(o), |c| self.owner(*c)) {
             goes |= p.old_roots.contains(&c);
             coming |= p.unmade.contains(&c)
                 || asked.get(&c).is_some_and(|a| a.request.remade_as_script());
@@ -1011,8 +1018,8 @@ impl Engine {
         let st = &self.inner.reload;
         let (later, given) = match st.pending.borrow_mut().as_mut() {
             Some(p) => (
-                std::mem::take(&mut p.later),
-                std::mem::take(&mut p.later_given),
+                core::mem::take(&mut p.later),
+                core::mem::take(&mut p.later_given),
             ),
             None => return Ok(()),
         };
@@ -1762,7 +1769,7 @@ impl Engine {
         let previous = st.overlay.borrow_mut().take();
         let ours = previous
             .as_ref()
-            .is_some_and(|o| std::ptr::addr_eq(Rc::as_ptr(&o.installed), Rc::as_ptr(&current)));
+            .is_some_and(|o| core::ptr::addr_eq(Rc::as_ptr(&o.installed), Rc::as_ptr(&current)));
         let (base, mut files) = match &previous {
             Some(o) if ours => (o.base.clone(), o.files.clone()),
             // The host gave the engine other files since.
@@ -2079,7 +2086,7 @@ impl Engine {
             if !scripted {
                 return;
             }
-            let base = std::mem::take(&mut root_path);
+            let base = core::mem::take(&mut root_path);
             let mut n = st
                 .numbered
                 .borrow()
@@ -2205,7 +2212,7 @@ impl Engine {
                 if let Some(s) = p.snaps.get_mut(path) {
                     // Cloned: an object made again for the same place
                     // takes them too.
-                    work.push((*o, s.values.clone(), std::mem::take(&mut s.native)));
+                    work.push((*o, s.values.clone(), core::mem::take(&mut s.native)));
                     pairs.push((s.old, *o));
                 }
             }
@@ -2428,24 +2435,29 @@ impl Engine {
 /// (`LJOS_LOG=ljos_engine::incubator::reload=debug`): what to cut when a
 /// reload is slow.
 struct Phases {
-    last: std::time::Instant,
-    took: Vec<(&'static str, std::time::Duration)>,
+    last: ljos_runtime::time::Instant,
+    took: Vec<(&'static str, core::time::Duration)>,
 }
 
 impl Phases {
     fn start() -> Self {
         Self {
-            last: std::time::Instant::now(),
+            last: ljos_runtime::time::Instant::now(),
             took: Vec::new(),
         }
     }
 
     fn mark(&mut self, step: &'static str) {
-        let now = std::time::Instant::now();
+        let now = ljos_runtime::time::Instant::now();
         self.took.push((step, now - self.last));
         self.last = now;
     }
 
+    /// Without the standard library nothing reads the steps.
+    #[cfg(not(feature = "std"))]
+    fn done(self) {}
+
+    #[cfg(feature = "std")]
     fn done(self) {
         if tracing::enabled!(tracing::Level::DEBUG) {
             let steps: Vec<String> = self

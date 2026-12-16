@@ -31,7 +31,12 @@
 //! batch held back before still waits for it to end, unless they reach it
 //! again.
 
-use rustc_hash::FxHashSet as HashSet;
+use crate::collections::FxHashSet as HashSet;
+use alloc::boxed::Box;
+use alloc::string::String;
+use alloc::string::ToString;
+use alloc::vec;
+use alloc::vec::Vec;
 
 use super::{Creation, Initial};
 use crate::engine::Engine;
@@ -156,7 +161,7 @@ impl Making {
         let mut own = (settling && e.graph().batching()).then(|| e.own_queue(e.changes_so_far()));
         let mut lift = own.as_ref().map(|own| e.lift_batches(own));
         loop {
-            match std::mem::replace(&mut self.stage, Stage::Gone) {
+            match core::mem::replace(&mut self.stage, Stage::Gone) {
                 Stage::Settle {
                     mut aliased,
                     mut next,

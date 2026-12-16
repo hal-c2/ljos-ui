@@ -40,14 +40,18 @@
 //! That the globals a program's builtins stand for are the engine's: a
 //! script that assigns `Math.max` or `qsTr` is not followed.
 
-use std::cell::{Cell, RefCell};
-use std::collections::HashSet;
-use std::fmt::Write as _;
-use std::rc::{Rc, Weak};
-use std::sync::OnceLock;
+use crate::collections::HashSet;
+use alloc::boxed::Box;
+use alloc::format;
+use alloc::rc::{Rc, Weak};
+use alloc::string::String;
+use alloc::vec::Vec;
+use core::cell::{Cell, RefCell};
+use core::fmt::Write as _;
+use ljos_runtime::sync::OnceLock;
 
+use crate::collections::FxHashMap;
 use ljos_ir::{Binding, BindingKind, CompiledFile, Const, ExprId, Op, Reg, Tier1};
-use rustc_hash::FxHashMap;
 use smallvec::SmallVec;
 
 use crate::WriteKind;
@@ -87,6 +91,7 @@ pub struct Tier1Stats {
 struct Env {
     enabled: bool,
     check: Option<bool>,
+    #[cfg(feature = "std")]
     log: Option<std::path::PathBuf>,
 }
 
@@ -94,13 +99,12 @@ fn env() -> &'static Env {
     static ENV: OnceLock<Env> = OnceLock::new();
     ENV.get_or_init(|| {
         let flag = |name: &str| {
-            std::env::var(name)
-                .ok()
-                .map(|v| !matches!(v.trim(), "0" | "off" | "false" | "no" | ""))
+            crate::env::var(name).map(|v| !matches!(v.trim(), "0" | "off" | "false" | "no" | ""))
         };
         Env {
             enabled: flag("LJOS_TIER1").unwrap_or(true),
             check: flag("LJOS_TIER1_CHECK"),
+            #[cfg(feature = "std")]
             log: std::env::var_os("LJOS_TIER1_LOG")
                 .filter(|p| !p.is_empty())
                 .map(Into::into),
@@ -108,8 +112,13 @@ fn env() -> &'static Env {
     })
 }
 
+/// Without the standard library there is no file to write the line to.
+#[cfg(not(feature = "std"))]
+fn log_line(_line: &str) {}
+
 /// A line for the file `LJOS_TIER1_LOG` names, which collects what the
 /// cross-check found over a run of many engines.
+#[cfg(feature = "std")]
 fn log_line(line: &str) {
     use std::io::Write as _;
     let Some(path) = &env().log else {
@@ -593,7 +602,7 @@ pub(super) fn normal(e: &Engine, v: Value) -> Value {
                 font.point_size += 0.0;
                 font.letter_spacing += 0.0;
                 font.word_spacing += 0.0;
-                Value::Font(std::sync::Arc::new(font))
+                Value::Font(alloc::sync::Arc::new(font))
             } else {
                 Value::Font(f)
             }
@@ -839,7 +848,7 @@ impl Engine {
             return None;
         }
         let check = st.check.get();
-        let key = (std::ptr::from_ref(inst) as usize, expr.0);
+        let key = (core::ptr::from_ref(inst) as usize, expr.0);
         if check {
             let mut skip = st.skip.borrow_mut();
             if skip.last() == Some(&key) {
@@ -1109,10 +1118,10 @@ impl Engine {
         let Some(callee) = inst.find(file.ir.expr(expr).scope.component) else {
             return false;
         };
-        std::ptr::addr_eq(Weak::as_ptr(&rec.f), Rc::as_ptr(&f.1))
-            && std::ptr::eq(rec.file, Rc::as_ptr(file))
+        core::ptr::addr_eq(Weak::as_ptr(&rec.f), Rc::as_ptr(&f.1))
+            && core::ptr::eq(rec.file, Rc::as_ptr(file))
             && rec.expr == expr
-            && std::ptr::eq(rec.inst, callee)
+            && core::ptr::eq(rec.inst, callee)
     }
 
     /// A JS function is about to write `v` to a property: the cross-check

@@ -10,7 +10,9 @@
 //! of another's in its initialiser. The build closes over the names
 //! instead, and writes the parts it keeps into the program.
 
-use std::fmt;
+use alloc::string::String;
+use alloc::vec::Vec;
+use core::fmt;
 
 use crate::engine::Engine;
 use crate::meta::MetaRef;

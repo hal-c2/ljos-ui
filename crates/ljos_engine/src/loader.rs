@@ -3,10 +3,16 @@
 //! when the source has it), the type made for each declaring object, and
 //! the bindings simple enough to run without JS.
 
-use std::cell::{Cell, OnceCell, RefCell};
-use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
-use std::rc::Rc;
-use std::sync::Arc;
+use crate::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
+use alloc::borrow::ToOwned;
+use alloc::boxed::Box;
+use alloc::format;
+use alloc::rc::Rc;
+use alloc::string::String;
+use alloc::sync::Arc;
+use alloc::vec;
+use alloc::vec::Vec;
+use core::cell::{Cell, OnceCell, RefCell};
 
 #[cfg(feature = "js")]
 use ljos_ir::{BindingKind, FnIndex};
@@ -141,13 +147,17 @@ pub trait ComponentSource {
 }
 
 /// Where a file a source lacks is on the disk: [`ComponentSource::on_disk`].
+/// Without the standard library there is no disk, and only the variants
+/// that read nothing are there.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum OnDisk {
     /// The file at this path is read, when it is there.
+    #[cfg(feature = "std")]
     Read(std::path::PathBuf),
     /// Nothing is read: the source reads its files itself, and has none
     /// of the key. A message names the file at this path, where it would
     /// be.
+    #[cfg(feature = "std")]
     Missing(std::path::PathBuf),
     /// Nothing is read: the address is the source's own name for a file
     /// it has not got, not a place on the disk (a pack's). A message
@@ -159,11 +169,18 @@ pub enum OnDisk {
 
 impl OnDisk {
     /// The file at the address's own path, as Qt reads it.
+    #[cfg(feature = "std")]
     fn at(url: &str) -> Self {
         match url_path(url) {
             Some(path) => Self::Read(path),
             None => Self::Unknown,
         }
+    }
+
+    /// No address is on a disk without the standard library.
+    #[cfg(not(feature = "std"))]
+    fn at(_url: &str) -> Self {
+        Self::Unknown
     }
 }
 
@@ -191,6 +208,7 @@ pub(crate) fn strip_query(url: &str) -> &str {
 /// brackets, backslash, caret, backquote, braces and bar) — while a space and a character outside ASCII stay as they are. Every
 /// reader percent-decodes it back to the path ([`url_path`]); what goes
 /// out of the process takes [`encoded_url`] of it.
+#[cfg(feature = "std")]
 pub fn file_url(path: &std::path::Path) -> String {
     let s = path.to_string_lossy();
     let mut out = String::from("file://");
@@ -239,6 +257,7 @@ pub fn encoded_url(url: &str) -> String {
 
 /// The path of a `file:` URL, or of a plain absolute path; `None` for any
 /// other URL. `file:a/b` is relative: to the working directory, as in Qt.
+#[cfg(feature = "std")]
 pub fn url_path(url: &str) -> Option<std::path::PathBuf> {
     let rest = match url.strip_prefix("file://") {
         Some(rest) => rest.strip_prefix("localhost").unwrap_or(rest),
@@ -406,7 +425,7 @@ pub struct MapSource {
     failures: BTreeMap<String, String>,
     /// The `.ljos` files among the failures, which have no compiled file
     /// to say so, so their URLs still name them as they are.
-    failed_ljos: std::collections::HashSet<String>,
+    failed_ljos: crate::collections::HashSet<String>,
     base: Option<String>,
     urls: HashMap<String, String>,
     keys_by_url: HashMap<String, String>,
@@ -468,7 +487,7 @@ pub enum ResourceBytes {
     Shared(Arc<[u8]>),
 }
 
-impl std::ops::Deref for ResourceBytes {
+impl core::ops::Deref for ResourceBytes {
     type Target = [u8];
 
     fn deref(&self) -> &[u8] {
@@ -497,8 +516,8 @@ impl From<Vec<u8>> for ResourceBytes {
     }
 }
 
-impl std::fmt::Debug for ResourceBytes {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+impl core::fmt::Debug for ResourceBytes {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         write!(f, "{} bytes", self.len())
     }
 }
@@ -784,7 +803,7 @@ impl MapSource {
             take(rest, n)
         }
         fn text(rest: &mut &[u8], what: &str) -> Result<String, EngineError> {
-            std::str::from_utf8(field(rest)?)
+            core::str::from_utf8(field(rest)?)
                 .map(str::to_owned)
                 .map_err(|_| EngineError::Load(format!("a pack {what} is not UTF-8")))
         }
@@ -845,8 +864,8 @@ impl MapSource {
     }
 }
 
-impl std::fmt::Debug for MapSource {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+impl core::fmt::Debug for MapSource {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         f.debug_struct("MapSource")
             .field("files", &self.files.keys().collect::<Vec<_>>())
             .field("failures", &self.failures.keys().collect::<Vec<_>>())
@@ -1037,7 +1056,7 @@ pub(crate) struct LoadedFile {
     #[cfg(feature = "js")]
     fns: RefCell<Option<Rc<Vec<Option<FnId>>>>>,
     /// Types of declaring objects, by (component, object).
-    pub(crate) metas: RefCell<rustc_hash::FxHashMap<(u32, u32), MetaRef>>,
+    pub(crate) metas: RefCell<crate::collections::FxHashMap<(u32, u32), MetaRef>>,
     /// What its components and expressions are linked to: made again
     /// with [`LoadedFile::metas`] when those go.
     plans: RefCell<Rc<crate::plan::Plans>>,
@@ -1055,13 +1074,14 @@ pub(crate) struct LoadedFile {
     pub(crate) text: Cell<u64>,
     /// The handlers, by expression, already warned of using a signal's
     /// parameters they do not declare.
-    pub(crate) injected_warned: RefCell<rustc_hash::FxHashSet<u32>>,
+    pub(crate) injected_warned: RefCell<crate::collections::FxHashSet<u32>>,
     /// The numbers of the enum literals the compiler left to the runtime
     /// (`Text.WrapMode` where Qt's type table has no numbers), by where the
     /// literal is in [`LoadedFile::ir`], with the type and key it was found
     /// for: a native type's keys are found by name once per file, not once
     /// per object a delegate makes.
-    pub(crate) enum_numbers: RefCell<rustc_hash::FxHashMap<usize, (ljos_ir::TypeRef, String, i64)>>,
+    pub(crate) enum_numbers:
+        RefCell<crate::collections::FxHashMap<usize, (ljos_ir::TypeRef, String, i64)>>,
     /// What [`LoadedFile::bytes`] found: a file does not change once loaded.
     size: OnceCell<usize>,
     /// The compiled code the file was matched to, when it first ran an
@@ -1132,12 +1152,12 @@ impl LoadedFile {
             self.ir.to_bytes().map_or(0, |b| b.len())
                 + self.bytecode_bytes()
                 + self.plans.borrow().bytes()
-                + self.tier0.capacity() * std::mem::size_of::<Option<Tier0>>()
+                + self.tier0.capacity() * core::mem::size_of::<Option<Tier0>>()
                 + self
                     .tier0
                     .iter()
                     .flatten()
-                    .map(|t| t.path.capacity() * std::mem::size_of::<Atom>())
+                    .map(|t| t.path.capacity() * core::mem::size_of::<Atom>())
                     .sum::<usize>()
         })
     }
@@ -1559,6 +1579,7 @@ impl Engine {
     /// for by its address: read from the disk and compiled with the text
     /// compiler when the program has one (a development build), as Qt
     /// loads any file it is given. `why` is what the source said.
+    #[cfg(feature = "std")]
     pub(crate) fn load_file_from_disk(
         &self,
         key: &str,
@@ -1604,6 +1625,27 @@ impl Engine {
         };
         let ir = compiled.map_err(EngineError::Load)?;
         self.add_loaded(key, url.to_owned(), Arc::new(ir), None)
+    }
+
+    /// A file the source lacks: without the standard library there is no
+    /// disk to read it from, so it is missing, named as the source names it.
+    #[cfg(not(feature = "std"))]
+    pub(crate) fn load_file_from_disk(
+        &self,
+        key: &str,
+        url: &str,
+        why: String,
+    ) -> Result<Rc<LoadedFile>, EngineError> {
+        let url = strip_query(url);
+        let source = self.inner.loader.borrow().source.clone();
+        let found = match &source {
+            Some(source) => source.on_disk(key, url),
+            None => OnDisk::at(url),
+        };
+        Err(match found {
+            OnDisk::Absent(name) => EngineError::Load(format!("{name}: No such file or directory")),
+            OnDisk::Unknown => EngineError::Load(why),
+        })
     }
 
     fn add_loaded(

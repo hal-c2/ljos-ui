@@ -2,7 +2,7 @@
 //! a delegate that picks a `Component` for each row from an ordered list of
 //! `DelegateChoice`s.
 
-use std::rc::Rc;
+use alloc::rc::Rc;
 
 use crate::atom::Atom;
 use crate::builtins::QtObject;

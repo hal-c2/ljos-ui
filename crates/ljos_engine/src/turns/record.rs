@@ -9,7 +9,10 @@
 //! time is kept beside it, for what no poll counts (layout, drawing,
 //! native code), and is only as steady as the machine.
 
-use std::time::Duration;
+use alloc::string::String;
+use alloc::string::ToString;
+use alloc::vec::Vec;
+use core::time::Duration;
 
 use super::Cause;
 use crate::atom::Atom;
@@ -161,7 +164,7 @@ impl Engine {
         let Some(r) = record.as_mut() else {
             return;
         };
-        if !std::mem::take(&mut r.in_turn) {
+        if !core::mem::take(&mut r.in_turn) {
             return;
         }
         let done = work.saturating_sub(r.began);

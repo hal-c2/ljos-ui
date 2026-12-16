@@ -20,6 +20,11 @@
 //! Text is made here the way [`crate::value_types`] makes it in Rust; the
 //! two must give the same.
 
+#[cfg(not(feature = "std"))]
+use crate::float::FloatExt as _;
+use alloc::format;
+use alloc::string::ToString;
+use alloc::vec;
 use ljos_js::rquickjs::Object;
 use ljos_js::{JsFault, JsHost, JsValue, ValueKind};
 
@@ -70,7 +75,7 @@ pub(crate) fn define(host: &JsHost) -> Result<(), JsFault> {
 /// Makes the font `Qt.font({...})` starts from the engine's default one
 /// ([`Font::default`]) as it is now.
 pub(crate) fn font_base_changed(host: &JsHost) -> Result<(), JsFault> {
-    let base = to_js(&Value::Font(std::sync::Arc::default())).unwrap_or_default();
+    let base = to_js(&Value::Font(alloc::sync::Arc::default())).unwrap_or_default();
     host.enter("value-types", host.config().slice, |scope| {
         let faces: Object = scope.globals().get("__ljos_faces")?;
         let font: Object = faces.get("font")?;
@@ -161,13 +166,13 @@ pub(crate) fn from_js(kind: ValueKind, fields: &[JsValue]) -> Value {
             y: s(1),
             z: s(2),
         }),
-        VECTOR4D => Value::Vector4d(std::sync::Arc::new(Vector4d {
+        VECTOR4D => Value::Vector4d(alloc::sync::Arc::new(Vector4d {
             x: s(0),
             y: s(1),
             z: s(2),
             w: s(3),
         })),
-        QUATERNION => Value::Quaternion(std::sync::Arc::new(Quaternion {
+        QUATERNION => Value::Quaternion(alloc::sync::Arc::new(Quaternion {
             scalar: s(0),
             x: s(1),
             y: s(2),
@@ -209,7 +214,7 @@ pub(crate) fn from_js(kind: ValueKind, fields: &[JsValue]) -> Value {
             font.set_family_list(FamilyList::from_js(font.family.clone(), rest));
             font.set_features(kept(fields.get(18)));
             font.set_variable_axes(kept(fields.get(19)));
-            Value::Font(std::sync::Arc::new(font))
+            Value::Font(alloc::sync::Arc::new(font))
         }
         _ => Value::Undefined,
     }

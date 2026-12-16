@@ -10,6 +10,10 @@
 //! value at once when anything else observes the property
 //! ([`Engine::observers_of`]).
 
+use alloc::boxed::Box;
+use alloc::string::ToString;
+use alloc::vec;
+use alloc::vec::Vec;
 use ljos_reactive::{NodeId, NodeKind, NodeState};
 
 use crate::engine::{Engine, store_in};
@@ -92,7 +96,7 @@ impl Makers {
 
     /// What the list holds, for [`Engine::object_memory`].
     pub(crate) fn bytes(&self) -> usize {
-        self.list.capacity() * std::mem::size_of::<(PropIndex, Maker)>()
+        self.list.capacity() * core::mem::size_of::<(PropIndex, Maker)>()
     }
 
     /// Gives `prop` the maker `m`, in place of the one it had.
@@ -227,7 +231,7 @@ impl Engine {
         // Another keeper out for a read is replaced: it is not put back,
         // and it keeps the property no more.
         for (o, p, k, gone) in self.inner.kept_in_hand.borrow_mut().iter_mut() {
-            if (*o, *p) == (obj, prop) && !std::ptr::fn_addr_eq(*k, keep) {
+            if (*o, *p) == (obj, prop) && !core::ptr::fn_addr_eq(*k, keep) {
                 *gone = true;
             }
         }
@@ -258,13 +262,15 @@ impl Engine {
     pub fn is_kept_by(&self, obj: ObjectId, prop: PropIndex, keep: KeepOnRead) -> bool {
         let (obj, prop) = self.redirect(obj, prop);
         if let Some(k) = self.keeper(obj, prop) {
-            return std::ptr::fn_addr_eq(k, keep);
+            return core::ptr::fn_addr_eq(k, keep);
         }
         self.inner
             .kept_in_hand
             .borrow()
             .iter()
-            .any(|&(o, p, k, gone)| (o, p) == (obj, prop) && !gone && std::ptr::fn_addr_eq(k, keep))
+            .any(|&(o, p, k, gone)| {
+                (o, p) == (obj, prop) && !gone && core::ptr::fn_addr_eq(k, keep)
+            })
     }
 
     /// [`Engine::stop_keeping`] if `keep` is the keeper of `prop`, and

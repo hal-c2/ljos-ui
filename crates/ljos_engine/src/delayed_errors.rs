@@ -22,7 +22,12 @@
 //! ([`Engine::after_creation_told`]), as a creation made inside another
 //! one tells nothing itself.
 
-use std::cell::{Cell, RefCell};
+use alloc::borrow::ToOwned;
+use alloc::boxed::Box;
+use alloc::string::String;
+use alloc::vec;
+use alloc::vec::Vec;
+use core::cell::{Cell, RefCell};
 
 use crate::engine::Engine;
 use crate::fault::FaultReport;
@@ -143,7 +148,7 @@ impl Engine {
         // What runs may make objects in creations of its own, and those
         // may put off more.
         while d.open.borrow().is_empty() {
-            let due = std::mem::take(&mut *d.after.borrow_mut());
+            let due = core::mem::take(&mut *d.after.borrow_mut());
             if due.is_empty() {
                 break;
             }
@@ -190,7 +195,7 @@ impl Engine {
                 }
                 return;
             }
-            let (mine, rest) = std::mem::take(&mut *held)
+            let (mine, rest) = core::mem::take(&mut *held)
                 .into_iter()
                 .partition::<Vec<_>, _>(|h| h.creation == c.0);
             *held = rest;
@@ -209,7 +214,7 @@ impl Engine {
         });
         let due: Vec<AfterTold> = {
             let mut told = d.told.borrow_mut();
-            let (due, rest) = std::mem::take(&mut *told)
+            let (due, rest) = core::mem::take(&mut *told)
                 .into_iter()
                 .partition::<Vec<_>, _>(|(w, _)| *w == c.0);
             *told = rest;

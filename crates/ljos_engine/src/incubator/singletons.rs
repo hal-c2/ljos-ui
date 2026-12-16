@@ -29,9 +29,15 @@
 //! root does. A scope no root has taken yet is a window without QML, which
 //! a headless test reads with [`Engine::singleton_in_scope`].
 
-use rustc_hash::FxHashMap;
-use std::cell::{Cell, RefCell};
-use std::rc::Rc;
+use crate::collections::FxHashMap;
+use alloc::borrow::ToOwned;
+use alloc::boxed::Box;
+use alloc::format;
+use alloc::rc::Rc;
+use alloc::string::String;
+use alloc::string::ToString;
+use alloc::vec::Vec;
+use core::cell::{Cell, RefCell};
 
 use ljos_ir::{Arg, TypeRef};
 #[cfg(feature = "js")]
@@ -116,7 +122,7 @@ pub struct ScopedSingleton {
 impl ScopedSingleton {
     /// Whether the object is a `T`.
     pub fn is<T: LjosType>(&self) -> bool {
-        std::ptr::eq(self.meta, T::static_meta())
+        core::ptr::eq(self.meta, T::static_meta())
     }
 }
 
@@ -322,7 +328,7 @@ impl Engine {
         let mut natives = all.natives.borrow_mut();
         let home = natives
             .values()
-            .find(|n| std::ptr::eq(n.meta, meta))
+            .find(|n| core::ptr::eq(n.meta, meta))
             .map(|n| n.home.clone())
             .unwrap_or_else(|| TypeRef::Native {
                 module: uri.to_owned(),
@@ -498,7 +504,7 @@ impl Engine {
         let natives = all.natives.borrow();
         natives
             .values()
-            .find(|n| std::ptr::eq(n.meta, meta))
+            .find(|n| core::ptr::eq(n.meta, meta))
             .map(|n| n.home.clone())
             .ok_or_else(|| EngineError::UnknownType {
                 uri: String::new(),
@@ -954,7 +960,7 @@ impl Engine {
         let faults = self.resource_faults_seen();
         // Whoever reads the name first does not depend on what making the
         // object reads.
-        let made = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        let made = crate::unwind::catch_unwind(crate::unwind::AssertUnwindSafe(|| {
             self.untrack(|| match &kind {
                 Kind::File(key) => {
                     let template = self.file_template(key)?;
@@ -1029,7 +1035,7 @@ impl Engine {
                             ));
                             all.entries.borrow_mut()[handle].state = State::Failed;
                             if let Some(payload) = panicked {
-                                std::panic::resume_unwind(payload);
+                                crate::unwind::resume_unwind(payload);
                             }
                             return None;
                         }
@@ -1063,7 +1069,7 @@ impl Engine {
             (None, None) => {}
         }
         if let Some(payload) = panicked {
-            std::panic::resume_unwind(payload);
+            crate::unwind::resume_unwind(payload);
         }
         if let (Some(obj), Some(scope), Kind::Native(native)) = (out, scope, &kind) {
             let root = all.scopes.borrow().owners.get(&scope).and_then(|o| o.root);

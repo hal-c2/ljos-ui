@@ -92,7 +92,10 @@ pub struct MethodSite {
 /// bit.
 pub mod js {
     use super::Atom;
+    #[cfg(not(feature = "std"))]
+    use crate::float::FloatExt as _;
     use crate::number::{number_to_string, to_int32};
+    use alloc::string::String;
 
     pub fn truthy(x: f64) -> bool {
         !(x == 0.0 || x.is_nan())

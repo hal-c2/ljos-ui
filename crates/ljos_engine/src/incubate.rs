@@ -19,8 +19,12 @@
 //! time, charged to the boundary the parent is in. Nothing is scheduled
 //! once it is done.
 
-use std::cell::RefCell;
-use std::rc::Rc;
+use alloc::borrow::ToOwned;
+use alloc::format;
+use alloc::rc::Rc;
+use alloc::string::String;
+use alloc::vec::Vec;
+use core::cell::RefCell;
 
 use ljos_runtime::Lane;
 
@@ -80,8 +84,8 @@ type Face = crate::js::NoScriptValue;
 /// when it changes.
 const ON_STATUS_CHANGED: &str = "onStatusChanged";
 
-impl std::fmt::Debug for Incubator {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+impl core::fmt::Debug for Incubator {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         f.debug_struct("Incubator")
             .field("status", &self.status)
             .field("object", &self.object)

@@ -32,10 +32,16 @@
 //! With no boundary around the object nothing is destroyed: the
 //! application is told ([`Engine::application_fault`]) and decides.
 
-use std::cell::{Cell, RefCell};
-use std::collections::VecDeque;
-use std::panic::{AssertUnwindSafe, catch_unwind};
-use std::rc::Rc;
+use crate::collections::VecDeque;
+use crate::unwind::{AssertUnwindSafe, catch_unwind};
+use alloc::borrow::ToOwned;
+use alloc::boxed::Box;
+use alloc::format;
+use alloc::rc::Rc;
+use alloc::string::String;
+use alloc::string::ToString;
+use alloc::vec::Vec;
+use core::cell::{Cell, RefCell};
 
 #[cfg(feature = "js")]
 use ljos_js::JsFault;
@@ -243,7 +249,7 @@ pub(crate) struct OriginGuard<'a> {
 
 impl Drop for OriginGuard<'_> {
     fn drop(&mut self) {
-        if std::thread::panicking() && self.state.unwound.get().is_none() {
+        if crate::unwind::panicking() && self.state.unwound.get().is_none() {
             self.state.unwound.set(self.state.origin.get());
         }
         self.state.origin.set(self.prev);
@@ -837,7 +843,7 @@ impl Engine {
         };
         let noting = Noting(state);
         let r = f();
-        let noted = std::mem::take(&mut state.noting.borrow_mut()[depth - 1]);
+        let noted = core::mem::take(&mut state.noting.borrow_mut()[depth - 1]);
         drop(noting);
         (r, noted)
     }
@@ -967,8 +973,8 @@ mod tests {
     }
 
     /// A flag, and what sets it.
-    fn flag() -> (std::rc::Rc<Cell<bool>>, impl FnOnce(&Engine) + 'static) {
-        let ran = std::rc::Rc::new(Cell::new(false));
+    fn flag() -> (alloc::rc::Rc<Cell<bool>>, impl FnOnce(&Engine) + 'static) {
+        let ran = alloc::rc::Rc::new(Cell::new(false));
         let set = ran.clone();
         (ran, move |_: &Engine| set.set(true))
     }
@@ -987,7 +993,7 @@ mod tests {
     fn what_waits_for_a_delivery_does_not_run_in_one_nested_in_it() {
         let e = Engine::new();
         let (ran, f) = flag();
-        let early = std::rc::Rc::new(Cell::new(false));
+        let early = alloc::rc::Rc::new(Cell::new(false));
         let (seen, saw) = (ran.clone(), early.clone());
         e.set_fault_handler(move |e, _| {
             assert_eq!(e.deliver_faults(), 0, "nested");
@@ -1030,7 +1036,7 @@ mod tests {
     #[test]
     fn what_is_asked_inside_a_delivery_waits_for_a_later_one() {
         let e = Engine::new();
-        let ran = std::rc::Rc::new(Cell::new(false));
+        let ran = alloc::rc::Rc::new(Cell::new(false));
         let set = ran.clone();
         e.set_fault_handler(move |e, _| {
             let set = set.clone();

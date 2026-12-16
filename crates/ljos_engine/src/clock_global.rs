@@ -9,9 +9,11 @@
 //! it, and those readers arm the next. With no reader there is no timer
 //! (ARCHITECTURE.md rule 6): nothing polls.
 
-use std::cell::Cell;
+use alloc::vec;
+use alloc::vec::Vec;
+use core::cell::Cell;
 #[cfg(feature = "js")]
-use std::time::Duration;
+use core::time::Duration;
 
 #[cfg(feature = "js")]
 use ljos_js::{HostError, HostFn, JsValue};
@@ -121,8 +123,8 @@ impl Engine {
     /// host: what reads the time is `Date`'s, so a pinned wall clock pins
     /// the clock too.
     pub(crate) fn install_clock_globals(&self, js: &JsState) -> Result<(), EngineError> {
-        let weak = std::rc::Rc::downgrade(&self.inner);
-        let track: HostFn = std::rc::Rc::new(move |_scope, args| {
+        let weak = alloc::rc::Rc::downgrade(&self.inner);
+        let track: HostFn = alloc::rc::Rc::new(move |_scope, args| {
             let Some(inner) = weak.upgrade() else {
                 return Ok::<_, HostError>(JsValue::Undefined);
             };

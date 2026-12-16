@@ -7,7 +7,11 @@
 //! whether or not scripts run: it answers as it does for a value that is
 //! not a script's, since no [`Value::Js`] can be made ([`NoScriptValue`]).
 
-use std::time::Duration;
+use alloc::format;
+use alloc::string::String;
+use alloc::string::ToString;
+use alloc::vec::Vec;
+use core::time::Duration;
 
 use crate::engine::Engine;
 use crate::error::{EngineError, JsError};

@@ -12,7 +12,7 @@ build = "build.rs"
 [dependencies]
 # The roles a theme may set and how they are read and checked.
 ljos_design = { path = "../ljos_design" }
-ljos_engine = { path = "../ljos_engine", default-features = false }
+ljos_engine = { path = "../ljos_engine", default-features = false, features = ["std"] }
 ljos_ir = { path = "../ljos_ir" }
 
 [build-dependencies]

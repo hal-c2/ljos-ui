@@ -6,10 +6,14 @@
 //! is not followed. Nothing is kept up to date for this: it is one pass
 //! over the objects, made when asked.
 
-use std::collections::HashMap;
-use std::mem::size_of;
+use crate::collections::HashMap;
+use alloc::boxed::Box;
+use alloc::string::String;
+use alloc::string::ToString;
 #[cfg(feature = "js")]
-use std::sync::Arc;
+use alloc::sync::Arc;
+use alloc::vec::Vec;
+use core::mem::size_of;
 
 use smallvec::SmallVec;
 
@@ -52,7 +56,7 @@ pub struct OwnerMemory {
 /// The owners crates told of: each is asked when a tool asks, never
 /// kept up to date.
 #[derive(Default)]
-pub(crate) struct MemoryOwners(std::cell::RefCell<Vec<Box<dyn Fn() -> OwnerMemory>>>);
+pub(crate) struct MemoryOwners(core::cell::RefCell<Vec<Box<dyn Fn() -> OwnerMemory>>>);
 
 /// The script values the objects of one type hold in their properties,
 /// and about what those reach in the script heap
@@ -462,7 +466,7 @@ impl Engine {
         };
         let mut plugins = self.inner.plugins.borrow_mut();
         plugins.push((root.to_owned(), owner));
-        plugins.sort_by_key(|p| std::cmp::Reverse(p.0.len()));
+        plugins.sort_by_key(|p| core::cmp::Reverse(p.0.len()));
         self.inner
             .plugins_changed
             .set(self.inner.plugins_changed.get().wrapping_add(1).max(1));
@@ -501,7 +505,7 @@ impl Engine {
 /// Sets back the heap owner a run of another file's script found
 /// ([`Engine::charge_script_to`]).
 pub(crate) struct OwnerGuard {
-    js: std::rc::Rc<crate::js::JsState>,
+    js: alloc::rc::Rc<crate::js::JsState>,
     before: ljos_js::HeapOwner,
 }
 

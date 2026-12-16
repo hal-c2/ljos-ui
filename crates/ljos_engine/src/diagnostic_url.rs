@@ -1,3 +1,5 @@
+use alloc::borrow::ToOwned;
+use alloc::string::String;
 /// A URL for diagnostics only. Requests must keep using the original URL.
 /// Queries and fragments can carry credentials whose names are not known here.
 pub fn diagnostic_url(value: &str) -> String {

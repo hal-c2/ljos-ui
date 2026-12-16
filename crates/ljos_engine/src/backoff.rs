@@ -13,8 +13,11 @@
 //! from [`FIRST_WAIT`] doubling up to [`LONGEST_WAIT`]. Something that
 //! fails every time costs one try a minute.
 
-use std::cell::Cell;
-use std::time::Duration;
+use alloc::format;
+use alloc::string::String;
+use alloc::vec::Vec;
+use core::cell::Cell;
+use core::time::Duration;
 
 use ljos_reactive::NodeId;
 use ljos_runtime::{Fault, Time, TimerId};
@@ -127,7 +130,7 @@ struct RunAgain {
     /// does ([`Engine::discarded_by`]): when that is inside what was made
     /// and nothing else it wrote is, what was made is whole. Bounded: a
     /// count past what it holds is taken as breaking.
-    recent: std::cell::RefCell<std::collections::VecDeque<(u64, Fault, Option<Taken>)>>,
+    recent: core::cell::RefCell<crate::collections::VecDeque<(u64, Fault, Option<Taken>)>>,
 }
 
 /// The boundary that took a full heap, and what the run cut short wrote
@@ -460,7 +463,7 @@ mod tests {
         fn a_binding_cut_short_runs_again_as_the_model_says(
             ops in proptest::collection::vec(op(), 1..40),
         ) {
-            use std::rc::Rc;
+            use alloc::rc::Rc;
 
             use ljos_runtime::{Clock, VirtualClock};
 

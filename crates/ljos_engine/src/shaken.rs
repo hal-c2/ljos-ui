@@ -3,7 +3,7 @@
 //! program runs that names a file or a type nothing reached is told so in
 //! words that say how to keep it, not as a file that is not there.
 
-use std::cell::Cell;
+use core::cell::Cell;
 
 use crate::engine::Engine;
 

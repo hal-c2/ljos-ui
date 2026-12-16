@@ -39,7 +39,7 @@ ljos_shell = { path = "../ljos_shell", features = ["dev", "mcp", "quick3d"] }
 ljos_dev = { path = "../ljos_dev", features = ["mcp"] }
 # `ljos android run --watch`: the saves of the application's QML.
 notify.workspace = true
-url = { workspace = true }
+url = { workspace = true, features = ["std"] }
 # `ljos render`: a picture of a project without a window, on the R backend.
 # With `--example`, the native backends of a gallery example.
 ljos_gallery_backends = { path = "../../examples/gallery_backends" }
@@ -93,7 +93,7 @@ qml_compat = { path = "../qml_compat" }
 dhat = { workspace = true, optional = true }
 anyhow.workspace = true
 clap.workspace = true
-serde_json.workspace = true
+serde_json = { workspace = true, features = ["std"] }
 # `signal` and `macros`: `ljos android run --watch` takes its reverse away
 # on SIGINT and SIGTERM.
 tokio = { workspace = true, features = ["net", "rt", "signal", "macros"] }

@@ -10,6 +10,12 @@
 //! that replaces `Math.max` or `qsTr` is not followed (the cross-check
 //! would say so).
 
+#[cfg(not(feature = "std"))]
+use crate::float::FloatExt as _;
+use alloc::borrow::ToOwned;
+use alloc::format;
+use alloc::string::String;
+use alloc::vec::Vec;
 use ljos_ir::Builtin;
 
 use super::ops::{self, Prim, prim};

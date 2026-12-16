@@ -9,9 +9,15 @@
 //! ([`Engine::set_slow_call_budget`]); while off, [`Engine::invoke`]
 //! pays one branch on the budget and never reads a clock.
 
-use std::cell::{Cell, RefCell};
-use std::collections::{HashMap, VecDeque};
-use std::time::{Duration, Instant};
+use crate::collections::{HashMap, VecDeque};
+use alloc::format;
+use alloc::string::String;
+use alloc::string::ToString;
+use alloc::vec::Vec;
+use core::cell::{Cell, RefCell};
+use core::time::Duration;
+
+use ljos_runtime::time::Instant;
 
 use crate::atom::Atom;
 use crate::engine::Engine;

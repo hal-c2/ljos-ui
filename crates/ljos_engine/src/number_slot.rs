@@ -9,7 +9,7 @@
 //! way instead. A binding's value of such a property is stored through one
 //! as well.
 
-use std::any::TypeId;
+use core::any::TypeId;
 
 use ljos_reactive::NodeId;
 

@@ -15,8 +15,13 @@
 //! Nothing is reloaded and nothing is walked: a binding that never asked
 //! for a translation has no edge to any of the three.
 
-use std::cell::{Cell, RefCell};
-use std::rc::Rc;
+use alloc::borrow::ToOwned;
+use alloc::boxed::Box;
+use alloc::format;
+use alloc::rc::Rc;
+use alloc::string::String;
+use alloc::vec::Vec;
+use core::cell::{Cell, RefCell};
 
 #[cfg(feature = "js")]
 use ljos_i18n::Collator;
@@ -298,7 +303,7 @@ impl Engine {
         let mut first = true;
         self.effect(move |e| {
             let locale = e.locale();
-            if std::mem::take(&mut first) {
+            if core::mem::take(&mut first) {
                 return;
             }
             e.untrack(|| f(e, &locale));

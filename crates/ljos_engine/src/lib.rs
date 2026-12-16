@@ -52,6 +52,12 @@
 // helpers through a cfg would split code that changes together. The default
 // `js` build still catches dead code.
 #![cfg_attr(not(feature = "js"), allow(dead_code))]
+// Without `std` the engine needs an allocator and nothing else: no files,
+// no threads, no system clock. What only std gives is behind the feature;
+// `collections` and `float` stand in for std's maps and float functions.
+#![cfg_attr(not(feature = "std"), no_std)]
+
+extern crate alloc;
 
 // Lets the derive's `::ljos_engine::…` paths work inside this crate too.
 extern crate self as ljos_engine;
@@ -63,6 +69,7 @@ mod boundary;
 mod builtins;
 mod chooser;
 mod clock_global;
+mod collections;
 mod components;
 mod context;
 mod cx;
@@ -74,10 +81,14 @@ mod devtools;
 mod diagnostic_url;
 pub use diagnostic_url::diagnostic_url;
 mod engine;
+mod env;
 mod error;
 mod family_list;
+#[cfg(not(feature = "std"))]
+mod float;
 pub use family_list::FamilyList;
 mod fault;
+#[cfg(feature = "std")]
 mod followed_files;
 mod foreign;
 mod freeze;
@@ -117,7 +128,12 @@ pub use module_header::{
     HEADER_VERSION, MODULE_MAGIC, MODULE_SYMBOL, ModuleHeader, ModuleStr, RUNTIME_MAGIC,
     RUNTIME_SYMBOL, RuntimeHeader, SetId, UriList, hex as set_id_hex,
 };
+#[cfg(feature = "std")]
 mod module_loader;
+#[cfg(not(feature = "std"))]
+#[path = "module_loader_absent.rs"]
+mod module_loader;
+#[cfg(feature = "std")]
 pub use module_loader::{
     LOG_CATEGORY as MODULES_LOG_CATEGORY, LoadedModule, MappedSize, RuntimeLibrary,
 };
@@ -156,11 +172,15 @@ mod types;
 pub mod update;
 #[cfg(feature = "js")]
 mod url_global;
+#[cfg(feature = "std")]
 mod user;
+#[cfg(feature = "std")]
 pub use user::{
     COMPILER_CAPABILITY, ReloadHost, SlotSource, SourceSlot, UserLayer, UserLayers, UserQml,
     UserQmlParts, UserRun, UserStart,
 };
+mod diag;
+mod unwind;
 mod url_text;
 mod value;
 mod value_custom;
@@ -190,6 +210,7 @@ pub use engine::{
 };
 pub use error::{EngineError, JsError};
 pub use fault::{FaultReport, StackFrame, TakenBy, fault_kind};
+#[cfg(feature = "std")]
 pub use followed_files::{FollowedFiles, file_identity};
 pub use foreign::{ForeignBinding, ForeignKeeper, ForeignMember, ForeignValue};
 pub use hooks::{Interception, Interceptor};
@@ -212,11 +233,12 @@ pub use list::LjosList;
 pub use listmodel::{CarriedCell, CarriedRows, ListElement, ListModel};
 #[cfg(feature = "js")]
 pub use ljos_js::{JsClock, Timing as JsTiming};
-pub use loader::{
-    ComponentSource, MapSource, OnDisk, PACK_VERSION, ResourceBytes, encoded_url, file_url,
-    url_path,
-};
-pub use log::{LogEntry, LogLevel, LogListenerId, log_to_stderr};
+pub use loader::{ComponentSource, MapSource, OnDisk, PACK_VERSION, ResourceBytes, encoded_url};
+#[cfg(feature = "std")]
+pub use loader::{file_url, url_path};
+#[cfg(feature = "std")]
+pub use log::log_to_stderr;
+pub use log::{LogEntry, LogLevel, LogListenerId};
 pub use lookups::Lookups;
 #[cfg(feature = "lookup-counts")]
 pub use lookups::lookups;
@@ -284,13 +306,14 @@ pub use ljos_reactive::{NodeId, OverrideId, Provenance, RestoreMode, ScopeId, Wr
 /// Paths for generated code. Not a public API.
 #[doc(hidden)]
 pub mod __private {
-    pub use std::any::{Any, TypeId};
-    pub use std::boxed::Box;
-    pub use std::option::Option;
-    pub use std::result::Result;
-    pub use std::string::ToString;
-    pub use std::sync::{LazyLock, OnceLock};
-    pub use std::vec::Vec;
+    pub use alloc::boxed::Box;
+    pub use alloc::string::ToString;
+    pub use alloc::vec::Vec;
+    pub use core::any::{Any, TypeId};
+    pub use core::option::Option;
+    pub use core::result::Result;
+    // std's with `std`; guarded by a critical section without it.
+    pub use ljos_runtime::sync::{LazyLock, OnceLock};
 
     pub use crate::meta::{ImplFallback, ImplViaTrait, Probe};
 

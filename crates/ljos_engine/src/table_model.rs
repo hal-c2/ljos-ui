@@ -11,8 +11,15 @@
 //! cells (both need a role that is a function to be read); such a role
 //! reads as `undefined`.
 
-use std::cell::Cell;
-use std::rc::Rc;
+#[cfg(not(feature = "std"))]
+use crate::float::FloatExt as _;
+use alloc::borrow::ToOwned;
+use alloc::format;
+use alloc::rc::Rc;
+use alloc::string::String;
+use alloc::vec;
+use alloc::vec::Vec;
+use core::cell::Cell;
 
 use crate::builtins::QtObject;
 use crate::cx::Cx;
@@ -71,8 +78,8 @@ impl Default for TableModel {
     }
 }
 
-impl std::fmt::Debug for TableModel {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+impl core::fmt::Debug for TableModel {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         f.debug_struct("TableModel")
             .field("columns", &self.column_count)
             .field("rows", &self.state.nodes.borrow().len())

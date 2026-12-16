@@ -20,6 +20,9 @@ use crate::log::LogLevel;
 use crate::types::TypeTag;
 use crate::value::Value;
 use crate::{LjosObject, NodeId, ljos_impl};
+use alloc::format;
+use alloc::string::ToString;
+use alloc::vec::Vec;
 
 type Place = (ObjectId, PropIndex);
 
@@ -166,7 +169,7 @@ fn gather(engine: &Engine, me: ObjectId) -> Option<Place> {
     }
 
     let old = engine
-        .with_mut::<Synchronizer, _>(me, |s| std::mem::take(&mut s.watchers))
+        .with_mut::<Synchronizer, _>(me, |s| core::mem::take(&mut s.watchers))
         .unwrap_or_default();
     for w in old {
         let _ = engine.inner.graph.dispose(w);

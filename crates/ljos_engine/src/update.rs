@@ -23,8 +23,14 @@
 //! is for people and tools: the `kept.json` a build writes beside its
 //! pack, and what `ljos check --kept` writes.
 
-use std::collections::{BTreeMap, BTreeSet};
-use std::fmt;
+use crate::collections::{BTreeMap, BTreeSet};
+use alloc::borrow::ToOwned;
+use alloc::boxed::Box;
+use alloc::format;
+use alloc::string::String;
+use alloc::string::ToString;
+use alloc::vec::Vec;
+use core::fmt;
 
 use serde::{Deserialize, Serialize};
 
@@ -271,7 +277,7 @@ impl Installed {
     pub fn read(bytes: &[u8]) -> Result<Self, ReadError> {
         let text = bytes.strip_prefix("\u{feff}".as_bytes()).unwrap_or(bytes);
         if text.trim_ascii_start().starts_with(b"{") {
-            let text = std::str::from_utf8(text).map_err(|e| ReadError::Json(e.to_string()))?;
+            let text = core::str::from_utf8(text).map_err(|e| ReadError::Json(e.to_string()))?;
             return Self::from_json(text);
         }
         match Self::find(bytes) {
@@ -302,7 +308,7 @@ impl Installed {
             at = start;
             let Some(len) = bytes
                 .get(start..start + 8)
-                .and_then(|digits| std::str::from_utf8(digits).ok())
+                .and_then(|digits| core::str::from_utf8(digits).ok())
                 .and_then(|digits| digits.parse::<usize>().ok())
             else {
                 continue;
@@ -310,7 +316,7 @@ impl Installed {
             let Some(json) = bytes
                 .get(start + 9..)
                 .and_then(|rest| rest.get(..len))
-                .and_then(|json| std::str::from_utf8(json).ok())
+                .and_then(|json| core::str::from_utf8(json).ok())
             else {
                 continue;
             };
@@ -533,7 +539,7 @@ impl fmt::Display for Missing {
     }
 }
 
-impl std::error::Error for Missing {}
+impl core::error::Error for Missing {}
 
 /// Why a program does not run an update's pack.
 #[derive(Debug, thiserror::Error)]

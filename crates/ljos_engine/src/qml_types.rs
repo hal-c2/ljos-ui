@@ -11,8 +11,12 @@
 //! component source (a hot reload) drops the application's files, and the
 //! registered types have to stay the ones the library's files describe.
 
-use rustc_hash::FxHashMap as HashMap;
-use std::rc::Rc;
+use crate::collections::FxHashMap as HashMap;
+use alloc::borrow::ToOwned;
+use alloc::format;
+use alloc::rc::Rc;
+use alloc::string::String;
+use alloc::vec::Vec;
 
 use crate::atom::Atom;
 use crate::engine::Engine;
@@ -235,7 +239,7 @@ impl Engine {
     /// The compiled library file `key`, as the first library that has it
     /// gives it: what a build reads to follow what a type written in QML
     /// reaches.
-    pub fn library_compiled(&self, key: &str) -> Option<std::sync::Arc<ljos_ir::CompiledFile>> {
+    pub fn library_compiled(&self, key: &str) -> Option<alloc::sync::Arc<ljos_ir::CompiledFile>> {
         let sources = self.inner.loader.borrow().qml_types.sources.clone();
         sources.iter().find_map(|s| s.load(key))
     }
@@ -289,5 +293,5 @@ impl Engine {
 }
 
 fn meta_address(meta: &MetaRef) -> usize {
-    std::ptr::from_ref(&**meta) as usize
+    core::ptr::from_ref(&**meta) as usize
 }

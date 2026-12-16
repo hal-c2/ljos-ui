@@ -11,8 +11,14 @@
 //! Not built: a role given as a function (Qt calls it with the model
 //! index to get the value); such a role reads as `undefined`.
 
-use std::cell::{Cell, RefCell};
-use std::rc::Rc;
+#[cfg(not(feature = "std"))]
+use crate::float::FloatExt as _;
+use alloc::borrow::ToOwned;
+use alloc::format;
+use alloc::rc::Rc;
+use alloc::vec;
+use alloc::vec::Vec;
+use core::cell::{Cell, RefCell};
 
 use crate::atom::Atom;
 use crate::builtins::QtObject;
@@ -122,8 +128,8 @@ impl Default for TreeModel {
     }
 }
 
-impl std::fmt::Debug for TreeModel {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+impl core::fmt::Debug for TreeModel {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         f.debug_struct("TreeModel")
             .field("columns", &self.column_count)
             .field("rows", &self.state.nodes.borrow().len())

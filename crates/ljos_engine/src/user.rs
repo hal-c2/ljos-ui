@@ -12,6 +12,10 @@
 //! lives here so that a program without the compiler can name the
 //! directory, and wait for it.
 
+use alloc::boxed::Box;
+use alloc::string::String;
+use alloc::string::ToString;
+use alloc::vec::Vec;
 use std::{
     cell::RefCell,
     path::{Path, PathBuf},
@@ -54,8 +58,8 @@ pub struct UserQmlParts {
     pub loads_from: Vec<PathBuf>,
 }
 
-impl std::fmt::Debug for UserQmlParts {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+impl core::fmt::Debug for UserQmlParts {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         f.debug_struct("UserQmlParts")
             .field("dir", &self.dir)
             .field("on_fault", &self.on_fault.is_some())
@@ -63,8 +67,8 @@ impl std::fmt::Debug for UserQmlParts {
     }
 }
 
-impl std::fmt::Debug for UserQml {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+impl core::fmt::Debug for UserQml {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         f.debug_struct("UserQml")
             .field("dir", &self.dir)
             .field("on_fault", &self.on_fault.is_some())
@@ -261,8 +265,8 @@ pub struct UserStart {
     pub late: Option<Rc<SourceSlot>>,
 }
 
-impl std::fmt::Debug for UserStart {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+impl core::fmt::Debug for UserStart {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         f.debug_struct("UserStart")
             .field("config", &self.config)
             .field("late", &self.late.is_some())
@@ -297,7 +301,7 @@ pub trait UserRun {
     /// Whether the user's files are compiled and run.
     fn is_active(&self) -> bool;
     /// For a host linked with the layer, which may know its type.
-    fn as_any_mut(&mut self) -> &mut dyn std::any::Any;
+    fn as_any_mut(&mut self) -> &mut dyn core::any::Any;
 }
 
 /// The [`UserLayer`] of an engine, once one is installed.
@@ -306,8 +310,8 @@ pub struct UserLayers {
     layer: RefCell<Option<Rc<dyn UserLayer>>>,
 }
 
-impl std::fmt::Debug for UserLayers {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+impl core::fmt::Debug for UserLayers {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         f.debug_struct("UserLayers")
             .field("installed", &self.layer.borrow().is_some())
             .finish()
@@ -340,8 +344,8 @@ pub struct SourceSlot {
     inner: RefCell<Rc<dyn ComponentSource>>,
 }
 
-impl std::fmt::Debug for SourceSlot {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+impl core::fmt::Debug for SourceSlot {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         f.debug_struct("SourceSlot").finish_non_exhaustive()
     }
 }

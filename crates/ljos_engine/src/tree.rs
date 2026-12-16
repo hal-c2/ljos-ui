@@ -8,8 +8,9 @@
 //! a `Repeater` or an `ItemSelectionModel` given one sees its first
 //! level of rows.
 
-use std::cell::{Cell, RefCell};
-use std::rc::Rc;
+use alloc::rc::Rc;
+use alloc::vec::Vec;
+use core::cell::{Cell, RefCell};
 
 use crate::atom::Atom;
 use crate::engine::Engine;
@@ -123,8 +124,8 @@ pub struct TreeListeners {
     all: RefCell<Vec<(u64, TreeListener)>>,
 }
 
-impl std::fmt::Debug for TreeListeners {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+impl core::fmt::Debug for TreeListeners {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         f.debug_struct("TreeListeners")
             .field("len", &self.all.borrow().len())
             .finish()

@@ -33,7 +33,7 @@ ljos_shader = { path = "../ljos_shader" }
 bitflags.workspace = true
 png.workspace = true
 # Maps keyed by ids looked up many times a frame: no SipHash.
-rustc-hash.workspace = true
+rustc-hash = { workspace = true, features = ["std"] }
 slotmap = { workspace = true, features = ["std"] }
 smallvec.workspace = true
 thiserror = { workspace = true, features = ["std"] }

@@ -24,8 +24,15 @@
 //!   twice does not notify twice. `+0`/`-0` are equal, as Qt's `double`
 //!   comparison has them.
 
-use std::fmt;
-use std::sync::Arc;
+#[cfg(not(feature = "std"))]
+use crate::float::FloatExt as _;
+use alloc::format;
+use alloc::string::String;
+use alloc::string::ToString;
+use alloc::sync::Arc;
+use alloc::vec;
+use alloc::vec::Vec;
+use core::fmt;
 
 use ljos_runtime::{Platform, pixels_to_points, points_to_pixels};
 
@@ -73,8 +80,8 @@ impl PartialEq for Unwritten {
 
 impl Eq for Unwritten {}
 
-impl std::hash::Hash for Unwritten {
-    fn hash<H: std::hash::Hasher>(&self, _: &mut H) {}
+impl core::hash::Hash for Unwritten {
+    fn hash<H: core::hash::Hasher>(&self, _: &mut H) {}
 }
 
 impl Color {
@@ -483,25 +490,26 @@ struct ApplicationFont {
     style_name: Atom,
 }
 
-static APPLICATION_FONT: std::sync::RwLock<Option<ApplicationFont>> = std::sync::RwLock::new(None);
+static APPLICATION_FONT: ljos_runtime::sync::Lock<Option<ApplicationFont>> =
+    ljos_runtime::sync::Lock::new(None);
 /// Whether [`APPLICATION_FONT`] is set: most programs never set it, and
 /// every default font would otherwise take the lock.
-static APPLICATION_FONT_SET: std::sync::atomic::AtomicBool =
-    std::sync::atomic::AtomicBool::new(false);
+static APPLICATION_FONT_SET: core::sync::atomic::AtomicBool =
+    core::sync::atomic::AtomicBool::new(false);
 
-thread_local! {
+ljos_runtime::local! {
     /// The application font of the engine on this thread
     /// ([`crate::Engine::set_default_font`]), over the process's: what a
     /// font made from now on starts from.
-    static ENGINE_FONT: std::cell::RefCell<Option<ApplicationFont>> =
-        const { std::cell::RefCell::new(None) };
+    static ENGINE_FONT: core::cell::RefCell<Option<ApplicationFont>> =
+        const { core::cell::RefCell::new(None) };
 }
 
 /// The engine's hold on [`ENGINE_FONT`]: an engine that set it takes it
 /// back when it goes, so the next engine on the thread starts from the
 /// process's font.
 #[derive(Default)]
-pub(crate) struct EngineFont(std::cell::Cell<bool>);
+pub(crate) struct EngineFont(core::cell::Cell<bool>);
 
 impl EngineFont {
     pub(crate) fn set(&self, font: Option<&Font>) {
@@ -569,13 +577,14 @@ impl Font {
     /// [`Font::fallback`] when the host set none: what an engine's starts
     /// from.
     pub fn process_default() -> Self {
-        use std::sync::atomic::Ordering;
+        use core::sync::atomic::Ordering;
         let mut font = Font::fallback();
-        if APPLICATION_FONT_SET.load(Ordering::Acquire)
-            && let Ok(set) = APPLICATION_FONT.read()
-            && let Some(app) = set.as_ref()
-        {
-            app.lay_on(&mut font);
+        if APPLICATION_FONT_SET.load(Ordering::Acquire) {
+            APPLICATION_FONT.read(|set| {
+                if let Some(app) = set {
+                    app.lay_on(&mut font);
+                }
+            });
         }
         font
     }
@@ -630,12 +639,10 @@ impl Font {
     /// font of a running application, so that the controls follow, use the
     /// engine's (`ljos::set_application_font`).
     pub fn set_application_font(font: Option<&Font>) {
-        use std::sync::atomic::Ordering;
+        use core::sync::atomic::Ordering;
         let app = font.map(ApplicationFont::of);
         let set = app.is_some();
-        if let Ok(mut held) = APPLICATION_FONT.write() {
-            *held = app;
-        }
+        APPLICATION_FONT.write(|held| *held = app);
         APPLICATION_FONT_SET.store(set, Ordering::Release);
     }
 }
@@ -715,7 +722,7 @@ impl Font {
     /// two are the same: a letter whose capital is several (`ß`) is left
     /// as it is, as Qt leaves it. Small capitals are not drawn; the text is
     /// as written.
-    pub fn drawn<'a>(&self, text: &'a str) -> std::borrow::Cow<'a, str> {
+    pub fn drawn<'a>(&self, text: &'a str) -> alloc::borrow::Cow<'a, str> {
         fn one(mut to: impl Iterator<Item = char>, from: char) -> char {
             match (to.next(), to.next()) {
                 (Some(c), None) if c.len_utf16() == from.len_utf16() => c,
@@ -919,8 +926,8 @@ impl PartialEq for JsHandle {
 impl Eq for JsHandle {}
 
 #[cfg(feature = "js")]
-impl std::hash::Hash for JsHandle {
-    fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
+impl core::hash::Hash for JsHandle {
+    fn hash<H: core::hash::Hasher>(&self, state: &mut H) {
         self.0.id().hash(state);
     }
 }
@@ -967,7 +974,7 @@ pub enum Value {
     Custom(Arc<crate::value_custom::CustomValue>),
 }
 
-const _: () = assert!(std::mem::size_of::<Value>() <= 16);
+const _: () = assert!(core::mem::size_of::<Value>() <= 16);
 
 impl Value {
     /// The member `name` of this value that is not an object

@@ -7,8 +7,11 @@
 //! graph says the value changed, after the write that changed it and in
 //! the graph's flush order.
 
-use std::cell::Cell;
-use std::rc::Rc;
+use alloc::format;
+use alloc::rc::Rc;
+use alloc::string::ToString;
+use alloc::vec::Vec;
+use core::cell::Cell;
 
 use ljos_reactive::NodeId;
 use slotmap::{SecondaryMap, SlotMap};
@@ -314,7 +317,7 @@ impl Engine {
                         // carry it (`textChanged(text)`), and a handler
                         // compiled against Qt's description names it. One
                         // that names nothing ignores it.
-                        let args = std::slice::from_ref(v);
+                        let args = core::slice::from_ref(v);
                         // A panic ends this handler only (fault.rs).
                         engine.guarded(receiver.unwrap_or(obj), || h(&engine, args));
                     }

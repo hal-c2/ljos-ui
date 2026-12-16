@@ -4,6 +4,10 @@
 //! feature still reads these: a compiled literal names `Qt.RightToLeft`,
 //! and a dev reload forwards an AOT handler's reads as a script's.
 
+use alloc::borrow::ToOwned;
+use alloc::format;
+use alloc::string::String;
+use alloc::vec;
 #[cfg(feature = "js")]
 use slotmap::{Key, KeyData};
 
@@ -71,10 +75,10 @@ fn holds_js_within(v: &Value, depth: u32) -> bool {
 /// place in each level open, never a level's entries.
 fn holds_js_deep(v: &Value) -> bool {
     enum Rest<'v> {
-        Items(std::slice::Iter<'v, Value>),
-        Fields(std::slice::Iter<'v, (Atom, Value)>),
+        Items(core::slice::Iter<'v, Value>),
+        Fields(core::slice::Iter<'v, (Atom, Value)>),
     }
-    let mut open = vec![Rest::Items(std::slice::from_ref(v).iter())];
+    let mut open = vec![Rest::Items(core::slice::from_ref(v).iter())];
     while let Some(top) = open.last_mut() {
         let next = match top {
             Rest::Items(rest) => rest.next(),
@@ -215,7 +219,7 @@ mod holds_js_tests {
 
     thread_local! {
         /// What [`super::holds_js_deep`] looked at.
-        pub(super) static LOOKED_AT: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+        pub(super) static LOOKED_AT: core::cell::Cell<usize> = const { core::cell::Cell::new(0) };
     }
 
     /// Past the depth recursion goes to, as before it, the first script

@@ -2,7 +2,8 @@
 //! for objects that are not items. `Repeater` is the same thing for
 //! items; both stand on [`Delegates`].
 
-use std::rc::Rc;
+use alloc::rc::Rc;
+use alloc::vec;
 
 use crate::builtins::QtObject;
 use crate::cx::Cx;

@@ -8,7 +8,12 @@
 //! a value turns into text in a script or in a `string` property is not
 //! something a QML author sees.
 
+#[cfg(not(feature = "std"))]
+use crate::float::FloatExt as _;
 use crate::value::Font;
+use alloc::format;
+use alloc::string::String;
+use alloc::vec::Vec;
 
 /// A point of whole numbers (`QPoint` in Qt, where a `point` is
 /// `QPointF`). No QML property is declared with it; it is what a wheel
@@ -143,13 +148,13 @@ pub fn general(v: f64) -> String {
         out.push_str(&format!("{:02}", exp.unsigned_abs()));
     } else if exp < 0 {
         out.push_str("0.");
-        out.extend(std::iter::repeat_n('0', (-exp - 1) as usize));
+        out.extend(core::iter::repeat_n('0', (-exp - 1) as usize));
         out.push_str(&text(&digits));
     } else {
         let whole = exp as usize + 1;
         if digits.len() <= whole {
             out.push_str(&text(&digits));
-            out.extend(std::iter::repeat_n('0', whole - digits.len()));
+            out.extend(core::iter::repeat_n('0', whole - digits.len()));
         } else {
             out.push_str(&text(&digits[..whole]));
             out.push('.');

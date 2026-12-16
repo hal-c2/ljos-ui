@@ -1,5 +1,8 @@
 //! Engine errors.
 
+use alloc::borrow::ToOwned;
+use alloc::string::String;
+use alloc::string::ToString;
 use ljos_reactive::ReactiveError;
 
 use crate::ids::ObjectId;
