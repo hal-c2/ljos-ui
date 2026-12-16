@@ -19,7 +19,9 @@ const URI: &str = "QtQuick3D.Helpers";
 /// The modules in the pack, each with its version and the directory of its
 /// files. `Ljos.Scene3D.Helpers` is Ljós's own name for the helpers
 /// (docs/DIALECT.md §4.1), so it takes the same files.
-const MODULES: [(&str, Version, &str); 4] = [
+const MODULES: [(&str, Version, &str); 6] = [
+    ("QtQuick3D", Version::new(6, 0), "QtQuick3D"),
+    ("Ljos.Scene3D", Version::new(1, 0), "QtQuick3D"),
     (URI, Version::new(6, 0), "QtQuick3D/Helpers"),
     (
         "Ljos.Scene3D.Helpers",
@@ -83,8 +85,8 @@ impl ComponentSource for Library {
     }
 }
 
-/// Registers the QML-written types of `QtQuick3D.Helpers` (and
-/// `Ljos.Scene3D.Helpers`) and `QtQuick3D.Effects`.
+/// Registers the QML-written types of `QtQuick3D` (and `Ljos.Scene3D`),
+/// `QtQuick3D.Helpers` (and `Ljos.Scene3D.Helpers`) and `QtQuick3D.Effects`.
 pub(super) fn register(engine: &Engine) {
     let (library, undecoded) = Library::embedded();
     let keys = library.keys();
@@ -103,7 +105,10 @@ pub(super) fn register(engine: &Engine) {
         );
     }
     for (uri, version, directory) in MODULES {
-        for key in keys.iter().filter(|k| k.starts_with(directory)) {
+        // Only the directory's own files: `QtQuick3D`'s are not its
+        // modules' below it.
+        let of_directory = |k: &&String| k.rsplit_once('/').is_some_and(|(d, _)| d == directory);
+        for key in keys.iter().filter(of_directory) {
             if let Err(e) = engine.register_file_type(uri, version, key) {
                 engine.log(LogLevel::Warning, CATEGORY, format!("{uri}: {e}"));
             }

@@ -216,6 +216,129 @@ fn bake_lightmaps_writes_the_file_and_quits() {
     lightmap::read(&std::fs::read(&raw).expect("the raw file")).expect("readable");
 }
 
+/// While it bakes, the application shows a `LightmapperOutputWindow`,
+/// which is left saying the bake is done.
+#[test]
+fn a_bake_shows_its_window_and_ends_it_done() {
+    let Some(_turn) = crate::tests::gpu_turn() else {
+        return;
+    };
+    let dir = dir("window");
+    let file = dir.join("lightmaps.bin");
+    let _ = std::fs::remove_file(&file);
+    let (e, view) = load(&scene_qml(&file, "wall"), &["app", "--bake-lightmaps"]);
+    Platform::of(&e).allow_files(FileAccess::Write, FileScope::Under(dir.clone()));
+    for _ in 0..20 {
+        if e.quit_requested() {
+            break;
+        }
+        let _ = ljos::render::Picture::new(40, 40).settle(50).png(&e, view);
+    }
+    assert!(e.quit_requested(), "{:?}", e.take_warnings());
+    let window = crate::lightmap::bake_window(&e).expect("the bake's window");
+    assert!(e.is_alive(window));
+    assert_eq!(
+        e.read_by_name(window, "title").to_js_string().to_string(),
+        "Lightmapper"
+    );
+    assert_eq!(
+        e.read_by_name(window, "stage").to_js_string().to_string(),
+        "Done"
+    );
+    assert_eq!(e.read_by_name(window, "progress").to_number(), 1.0);
+    assert!(!e.read_by_name(window, "running").to_boolean());
+    assert!(file.exists());
+}
+
+/// The window from a bake's start: what the bake says reaches it at the
+/// next delivery, and its cancel reaches the bake.
+fn open() -> (Engine, ObjectId, std::sync::Arc<crate::lightmap::Live>) {
+    let (e, _) = load("Item { }", &["app"]);
+    let live = std::sync::Arc::new(crate::lightmap::Live::default());
+    let window = crate::lightmap::open_window(&e, &live).expect("the window");
+    (e, window, live)
+}
+
+fn progress(stage: lightmap::Stage, fraction: f32, message: Option<&str>) -> lightmap::Progress {
+    lightmap::Progress {
+        stage,
+        fraction,
+        message: message.map(str::to_owned),
+    }
+}
+
+/// The bake's stage, how far it is and its messages, as it says them,
+/// are the window's; news that comes together is shown together.
+#[test]
+fn the_window_shows_what_the_bake_says() {
+    let (e, window, live) = open();
+    let platform = Platform::of(&e);
+    let post = platform.poster();
+    let said = |p: lightmap::Progress| {
+        let (live, post) = (live.clone(), post.clone());
+        std::thread::spawn(move || live.tell(&post, Some(window), &p))
+            .join()
+            .expect("told");
+    };
+    said(progress(lightmap::Stage::Preparing, 0.1, Some("one")));
+    said(progress(lightmap::Stage::Baking, 0.5, Some("two")));
+    assert_eq!(platform.deliver(&e), 1, "one delivery for both");
+    assert_eq!(
+        e.read_by_name(window, "stage").to_js_string().to_string(),
+        "Baking..."
+    );
+    assert_eq!(e.read_by_name(window, "progress").to_number(), 0.5);
+    assert_eq!(
+        e.read_by_name(window, "log").to_js_string().to_string(),
+        "one\ntwo"
+    );
+    said(progress(lightmap::Stage::Denoising, 0.9, None));
+    platform.deliver(&e);
+    assert_eq!(
+        e.read_by_name(window, "stage").to_js_string().to_string(),
+        "Denoising..."
+    );
+    assert_eq!(
+        e.read_by_name(window, "log").to_js_string().to_string(),
+        "one\ntwo"
+    );
+}
+
+/// Cancel in the window cancels the bake once: the window says it is
+/// cancelled, and news that comes after changes it no more.
+#[test]
+fn the_window_s_cancel_cancels_the_bake() {
+    let (e, window, live) = open();
+    assert!(!live.cancel.load(std::sync::atomic::Ordering::Relaxed));
+    e.invoke_by_name(window, "cancel", &[]).expect("cancel");
+    assert!(live.cancel.load(std::sync::atomic::Ordering::Relaxed));
+    assert!(e.read_by_name(window, "cancelRequested").to_boolean());
+    crate::lightmap::ended(&e, Some(window), lightmap::Stage::Cancelled);
+    assert_eq!(
+        e.read_by_name(window, "stage").to_js_string().to_string(),
+        "Cancelled"
+    );
+    assert!(!e.read_by_name(window, "running").to_boolean());
+    let platform = Platform::of(&e);
+    let post = platform.poster();
+    let late = live.clone();
+    std::thread::spawn(move || {
+        late.tell(
+            &post,
+            Some(window),
+            &progress(lightmap::Stage::Baking, 0.7, Some("late")),
+        )
+    })
+    .join()
+    .expect("told");
+    platform.deliver(&e);
+    assert_eq!(
+        e.read_by_name(window, "stage").to_js_string().to_string(),
+        "Cancelled"
+    );
+    assert_eq!(e.read_by_name(window, "log").to_js_string().to_string(), "");
+}
+
 /// The side of the map a bake of the wall gives it, with its
 /// `lightmapBaseResolution` set to `base`.
 fn baked_side(name: &str, base: i32) -> u32 {

@@ -7,11 +7,15 @@
 //! names and quits; `--denoise-lightmaps` only denoises the maps the last
 //! bake left beside it. Otherwise each model used in baked lighting is
 //! drawn from that file: the mesh laid out for its map, and the map.
+//!
+//! While a bake runs, `LightmapperOutputWindow` shows its stage, how far
+//! it is and its messages as they come; its cancel, or closing it, stops
+//! the bake, which writes nothing and quits.
 
 use std::cell::{Cell, RefCell};
 use std::collections::{HashMap, HashSet};
-use std::sync::Arc;
-use std::sync::atomic::AtomicBool;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
 
 use ljos::item;
 use ljos::item::ljos_3d::fetch::Fetch;
@@ -296,6 +300,14 @@ struct Bake {
     begun: Cell<bool>,
     /// The views whose last paint found something still on its way.
     held: RefCell<Vec<ObjectId>>,
+    /// The bake's `LightmapperOutputWindow`, once it is open.
+    window: Cell<Option<ObjectId>>,
+}
+
+/// The window of the bake this application was started for, if it has
+/// one.
+pub(crate) fn bake_window(e: &Engine) -> Option<ObjectId> {
+    e.extension::<Bake>().window.get()
 }
 
 fn asked(e: &Engine) -> Asked {
@@ -385,17 +397,22 @@ pub(crate) fn painted(e: &Engine, view: ObjectId, scene: &Arc<Scene>) {
 
 fn start_bake(e: &Engine, scene: Arc<Scene>, settings: Settings) {
     e.log(LogLevel::Info, CATEGORY, "Baking lightmaps...");
+    let live = Arc::new(Live::default());
+    let window = open_window(e, &live);
+    e.extension::<Bake>().window.set(window);
+    let post = Platform::of(e).poster();
+    let working = Arc::clone(&live);
     let spawned = ljos::task::spawn_for(
         e,
         "bake lightmaps",
         None,
         move || {
-            let cancel = AtomicBool::new(false);
             let mut said = Vec::new();
-            let baked = baking::bake(&scene, &cancel, &mut |p| {
+            let baked = baking::bake(&scene, &working.cancel, &mut |p| {
                 if let Some(message) = &p.message {
                     said.push(message.clone());
                 }
+                working.tell(&post, window, p);
             });
             (
                 baked.map(|b| (baking::write(&b.lightmaps), baking::write(&b.raw))),
@@ -406,12 +423,22 @@ fn start_bake(e: &Engine, scene: Arc<Scene>, settings: Settings) {
             let (baked, said) = match got {
                 Ok(got) => got,
                 Err(_) => {
+                    ended(e, window, baking::Stage::Failed);
                     return finish(e, Err("the bake failed".to_owned()));
                 }
             };
             for line in said {
                 e.log(LogLevel::Info, CATEGORY, line);
             }
+            ended(
+                e,
+                window,
+                match &baked {
+                    Ok(_) => baking::Stage::Done,
+                    Err(baking::BakeError::Cancelled) => baking::Stage::Cancelled,
+                    Err(_) => baking::Stage::Failed,
+                },
+            );
             match baked {
                 Ok((maps, raw)) => write_both(e, &settings.source, maps, raw),
                 Err(err) => finish(e, Err(err.to_string())),
@@ -419,8 +446,129 @@ fn start_bake(e: &Engine, scene: Arc<Scene>, settings: Settings) {
         },
     );
     if spawned.is_err() {
+        ended(e, window, baking::Stage::Failed);
         finish(e, Err("too much work is waiting".to_owned()));
     }
+}
+
+/// A running bake's news for its window, shared with the work on the
+/// pool, and the window's cancel.
+#[derive(Default)]
+pub(crate) struct Live {
+    news: Mutex<News>,
+    /// Whether a delivery of `news` is in the inbox: one at most, which
+    /// takes whatever came before it runs.
+    posted: AtomicBool,
+    pub(crate) cancel: AtomicBool,
+}
+
+#[derive(Default)]
+struct News {
+    stage: Option<baking::Stage>,
+    fraction: f32,
+    lines: Vec<String>,
+}
+
+impl Live {
+    /// On the pool: keeps `p` for the window, and asks the Engine thread
+    /// to show it unless it is asked already.
+    pub(crate) fn tell(
+        self: &Arc<Self>,
+        post: &Post,
+        window: Option<ObjectId>,
+        p: &baking::Progress,
+    ) {
+        let Some(window) = window else {
+            return;
+        };
+        {
+            let mut news = self.news.lock().unwrap_or_else(|e| e.into_inner());
+            news.stage = Some(p.stage);
+            news.fraction = p.fraction;
+            news.lines.extend(p.message.clone());
+        }
+        if !self.posted.swap(true, Ordering::AcqRel) {
+            let live = Arc::clone(self);
+            post.send(move |e| live.show(e, window));
+        }
+    }
+
+    /// On the Engine thread: what came since the last, in the window.
+    fn show(&self, e: &Engine, window: ObjectId) {
+        self.posted.store(false, Ordering::Release);
+        let news = std::mem::take(&mut *self.news.lock().unwrap_or_else(|e| e.into_inner()));
+        // News that comes after the end is older than it.
+        if !e.is_alive(window) || !e.read_by_name(window, "running").to_boolean() {
+            return;
+        }
+        if let Some(stage) = news.stage {
+            let _ = e.write_by_name(window, "stage", Value::from(stage.label()));
+        }
+        let _ = e.write_by_name(window, "progress", Value::from(f64::from(news.fraction)));
+        if !news.lines.is_empty() {
+            let mut log = e.read_by_name(window, "log").to_js_string().to_string();
+            for line in news.lines {
+                if !log.is_empty() {
+                    log.push('\n');
+                }
+                log.push_str(&line);
+            }
+            let _ = e.write_by_name(window, "log", Value::from(log.as_str()));
+        }
+    }
+}
+
+/// Opens the bake's window, whose cancel sets `live`'s. A window that
+/// cannot be made is said, and the bake runs without it.
+pub(crate) fn open_window(e: &Engine, live: &Arc<Live>) -> Option<ObjectId> {
+    let made = e
+        .qml_type_file("QtQuick3D", "LightmapperOutputWindow")
+        .ok_or_else(|| "LightmapperOutputWindow is not registered".to_owned())
+        .and_then(|file| {
+            e.untrack(|| e.create_from_url(&file, None, Vec::new()))
+                .map_err(|why| why.to_string())
+        });
+    let window = match made {
+        Ok(window) => window,
+        Err(why) => {
+            e.log(
+                LogLevel::Warning,
+                CATEGORY,
+                format!("Lightmapper: the bake's window: {why}"),
+            );
+            return None;
+        }
+    };
+    let cancel = Arc::clone(live);
+    let watched = e
+        .property_index(window, "cancelRequested")
+        .and_then(|prop| {
+            e.watch(window, prop, move |_, v| {
+                if v.to_boolean() {
+                    cancel.cancel.store(true, Ordering::Relaxed);
+                }
+            })
+        });
+    if let Err(why) = watched {
+        e.log(
+            LogLevel::Warning,
+            CATEGORY,
+            format!("Lightmapper: the bake's window has no cancel: {why}"),
+        );
+    }
+    Some(window)
+}
+
+/// The bake ended at `stage`: its window says so, and cancels no more.
+pub(crate) fn ended(e: &Engine, window: Option<ObjectId>, stage: baking::Stage) {
+    let Some(window) = window.filter(|w| e.is_alive(*w)) else {
+        return;
+    };
+    let _ = e.write_by_name(window, "stage", Value::from(stage.label()));
+    if stage == baking::Stage::Done {
+        let _ = e.write_by_name(window, "progress", Value::from(1.0));
+    }
+    let _ = e.write_by_name(window, "running", Value::from(false));
 }
 
 fn start_denoise(e: &Engine, settings: Settings) {
