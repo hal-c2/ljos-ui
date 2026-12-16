@@ -85,7 +85,7 @@ impl StoreArgs {
         match (&self.root, &self.app) {
             (Some(root), _) => Ok(Store::new(root)),
             (None, Some(app)) => {
-                if app.is_empty() || app.contains(['/', '\\']) || app.starts_with('.') {
+                if !ljos_packages::is_app_name(app) {
                     bail!("the application {app:?} is not a folder's name");
                 }
                 Store::for_app(app).context("this system has no data directory for applications")
@@ -205,8 +205,11 @@ pub fn run(command: PackageCommand) -> anyhow::Result<()> {
             Ok(())
         }
         PackageCommand::Remove { kind, id, store } => {
-            store.store()?.remove(&kind, &id)?;
+            let removed = store.store()?.remove(&kind, &id)?;
             outln!("removed {kind} {id}");
+            if let Some(why) = removed.leftover {
+                crate::stderr::line(&format!("ljos: what was {id} is left in the store: {why}"));
+            }
             Ok(())
         }
     }
@@ -243,10 +246,16 @@ fn pack(dir: &Path, out: Option<PathBuf>) -> anyhow::Result<()> {
     let package = Package::from_bytes(bytes.clone(), None, &Policy::new())
         .with_context(|| format!("{} is not a package", dir.display()))?;
     let m = package.manifest();
-    let out = out.unwrap_or_else(|| {
-        let name = format!("{}-{}.zip", m.id, m.version);
-        dir.parent().unwrap_or(Path::new(".")).join(name)
-    });
+    let out = match out {
+        Some(out) => out,
+        None => {
+            // Resolved first: `.` has no parent to put the package beside,
+            // and one written inside the directory would be packed next time.
+            let dir = std::fs::canonicalize(dir).with_context(|| format!("{}", dir.display()))?;
+            let name = format!("{}-{}.zip", m.id, m.version);
+            dir.parent().unwrap_or(&dir).join(name)
+        }
+    };
     std::fs::write(&out, bytes).with_context(|| format!("writing {}", out.display()))?;
     outln!(
         "packed {} {} {} into {}",

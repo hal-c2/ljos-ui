@@ -56,7 +56,8 @@ fn installs_switch_and_keep_one_step_back() {
 
     let listed = store.list().unwrap();
     assert_eq!(listed.len(), 1);
-    store.remove("plugin", "org.example.hello").unwrap();
+    let removed = store.remove("plugin", "org.example.hello").unwrap();
+    assert!(removed.leftover.is_none(), "{removed:?}");
     assert!(!id.exists());
     assert!(store.list().unwrap().is_empty());
     // Nothing of the scratch names stays behind.
@@ -227,4 +228,144 @@ fn source_needs_a_compiler_that_takes_it() {
         Err(Error::Compile(_))
     ));
     assert!(!root.path().join("store").exists());
+}
+
+#[test]
+fn a_name_given_twice_is_refused() {
+    let m = manifest("1.0.0", "");
+    let mut bytes = zip_of(&[
+        ("manifest.json", m.as_bytes()),
+        ("main.js", b"1"),
+        ("main.jt", b"2"),
+    ]);
+    // The second name made the first, in its local header and in the
+    // central directory both: a reader keeps one, so it was never checked.
+    let (from, to) = (b"main.jt", b"main.js");
+    let mut at = 0;
+    while let Some(i) = bytes[at..].windows(from.len()).position(|w| w == from) {
+        bytes[at + i..at + i + to.len()].copy_from_slice(to);
+        at += i + to.len();
+    }
+    assert!(matches!(
+        Package::from_bytes(bytes, None, &Policy::new()),
+        Err(Error::Zip(_))
+    ));
+}
+
+#[test]
+fn folders_a_path_implies_clash_like_the_names_given() {
+    let m = manifest("1.0.0", "");
+    let m = m.as_bytes();
+    let with = |a: &'static str, b: &'static str| {
+        Package::from_bytes(
+            zip_of(&[
+                ("manifest.json", m),
+                ("main.js", b"1"),
+                (a, b"x"),
+                (b, b"y"),
+            ]),
+            None,
+            &Policy::new(),
+        )
+    };
+    assert!(matches!(with("A", "a/b.txt"), Err(Error::CaseClash { .. })));
+    assert!(matches!(with("a/x", "A/y"), Err(Error::CaseClash { .. })));
+    assert!(with("a/x", "a/y").is_ok());
+}
+
+#[test]
+fn a_manifest_is_capped_by_what_it_inflates_to() {
+    let padded = format!("{}{}", manifest("1.0.0", ""), " ".repeat(70_000));
+    let mut zip = zip::ZipWriter::new(Cursor::new(Vec::new()));
+    let deflated = zip::write::SimpleFileOptions::default()
+        .compression_method(zip::CompressionMethod::Deflated);
+    zip.start_file("manifest.json", deflated).unwrap();
+    zip.write_all(padded.as_bytes()).unwrap();
+    zip.start_file("main.js", deflated).unwrap();
+    zip.write_all(b"1").unwrap();
+    let bytes = zip.finish().unwrap().into_inner();
+    assert!(matches!(
+        Package::from_bytes(bytes, None, &Policy::new()),
+        Err(Error::ManifestTooBig { .. })
+    ));
+}
+
+#[test]
+fn a_file_opens_with_no_cap_on_its_size() {
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("hello.ljplug");
+    let m = manifest("1.0.0", "");
+    std::fs::write(
+        &file,
+        zip_of(&[("manifest.json", m.as_bytes()), ("main.js", b"1")]),
+    )
+    .unwrap();
+    let opened = Package::open(&file, &Policy::new().max_bytes(u64::MAX)).unwrap();
+    assert_eq!(opened.manifest().version, semver::Version::new(1, 0, 0));
+}
+
+#[test]
+fn a_rollback_to_a_damaged_version_keeps_the_current_one() {
+    let root = tempfile::tempdir().unwrap();
+    let store = Store::new(root.path());
+    store
+        .install(&package("1.0.0", ""), Install::default())
+        .unwrap();
+    store
+        .install(&package("1.1.0", ""), Install::default())
+        .unwrap();
+    let id = root.path().join("plugin/org.example.hello");
+    std::fs::write(id.join("1.0.0/manifest.json"), "{").unwrap();
+    assert!(matches!(
+        store.rollback("plugin", "org.example.hello"),
+        Err(Error::Damaged { .. })
+    ));
+    let current = store.get("plugin", "org.example.hello").unwrap().unwrap();
+    assert_eq!(current.manifest.version, semver::Version::new(1, 1, 0));
+    assert!(id.join("1.1.0/main.js").is_file());
+}
+
+#[cfg(unix)]
+#[test]
+fn a_removal_that_leaves_files_behind_says_so() {
+    use std::os::unix::fs::PermissionsExt;
+    let root = tempfile::tempdir().unwrap();
+    let store = Store::new(root.path());
+    let m = manifest("1.0.0", "");
+    let bytes = zip_of(&[
+        ("manifest.json", m.as_bytes()),
+        ("main.js", b"1"),
+        ("sub/x.js", b"2"),
+    ]);
+    let package = Package::from_bytes(bytes, None, &Policy::new()).unwrap();
+    store.install(&package, Install::default()).unwrap();
+    let plugins = root.path().join("plugin");
+    let sub = plugins.join("org.example.hello/1.0.0/sub");
+    let lock = |dir: &Path, mode| {
+        std::fs::set_permissions(dir, std::fs::Permissions::from_mode(mode)).unwrap();
+    };
+    lock(&sub, 0o555);
+    // One who may write anywhere is not stopped by a folder's mode.
+    if std::fs::write(sub.join("probe"), b"").is_ok() {
+        lock(&sub, 0o755);
+        return;
+    }
+    let removed = store.remove("plugin", "org.example.hello").unwrap();
+    assert!(removed.leftover.is_some());
+    // The package is gone as the store sees it; what is left is aside.
+    assert!(store.get("plugin", "org.example.hello").unwrap().is_none());
+    assert!(store.list().unwrap().is_empty());
+    for left in std::fs::read_dir(&plugins).unwrap() {
+        let sub = left.unwrap().path().join("1.0.0/sub");
+        let _ = std::fs::set_permissions(sub, std::fs::Permissions::from_mode(0o755));
+    }
+}
+
+#[test]
+fn a_refused_folder_is_quoted_with_its_escapes() {
+    let asks = r#","permissions":{"files":{"a\u001b[2Jb\nc":"read"}}"#;
+    let m = manifest("1.0.0", asks);
+    let said = refused(&[("manifest.json", m.as_bytes()), ("main.js", b"1")]).to_string();
+    assert!(!said.contains('\u{1b}') && !said.contains('\n'), "{said}");
+    assert!(said.contains(r"\u{1b}[2Jb\nc"), "{said}");
 }
