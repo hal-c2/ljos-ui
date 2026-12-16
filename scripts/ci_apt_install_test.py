@@ -143,6 +143,31 @@ class CiAptInstall(unittest.TestCase):
         self.assertFalse(self.added().exists())
         self.assertEqual(self.calls(), [UPDATE, install("pkg-config")])
 
+    def test_a_mirror_list_naming_the_archive_counts(self):
+        # As GitHub's images ship it: the source names a list, the list names the hosts.
+        source = "Types: deb\nURIs: mirror+file:/etc/apt/apt-mirrors.txt\nSuites: resolute\n"
+        self.image_sources().write_text(source)
+        (self.apt / "apt-mirrors.txt").write_text(
+            "http://azure.archive.ubuntu.com/ubuntu/\tpriority:1\nhttp://archive.ubuntu.com/ubuntu/\tpriority:2\n"
+        )
+        result = self.run_script("pkg-config")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertFalse(self.added().exists())
+        self.assertEqual(self.calls(), [UPDATE, install("pkg-config")])
+
+    def test_a_mirror_list_that_names_no_archive_does_not_count(self):
+        self.image_sources().write_text("Types: deb\nURIs: mirror+file:/etc/apt/apt-mirrors.txt\n")
+        (self.apt / "apt-mirrors.txt").write_text("https://mirror.example.org/ubuntu/\n")
+        result = self.run_script("pkg-config")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertTrue(self.added().exists())
+
+    def test_a_missing_mirror_list_does_not_count(self):
+        self.image_sources().write_text("Types: deb\nURIs: mirror+file:/etc/apt/apt-mirrors.txt\n")
+        result = self.run_script("pkg-config")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertTrue(self.added().exists())
+
     def test_empty_ubuntu_sources_does_not_count(self):
         self.image_sources().write_text("")
         (self.apt / "sources.list.d" / "microsoft-prod.list").write_text(

@@ -69,6 +69,11 @@ as_root() {
 # Any of the formats apt reads (one-line sources.list, deb822 .sources) naming the archive or
 # its ports mirror; a runner's azure.archive.ubuntu.com mirror counts too. Read by content, not
 # name: an image can ship an empty or foreign ubuntu.sources.
+#
+# GitHub's images name their mirror through a list (`mirror+file:/etc/apt/apt-mirrors.txt`), not
+# by host, so a source's mirror lists are read as well. Missed, the archive was added beside the
+# runner's mirror, and a sync in progress there failed `apt-get update` (2026-12-16). A list under
+# /etc/apt is read under APT_ROOT, as the sources are.
 has_archive_source() {
   local files=()
   [ -f "$apt_root/sources.list" ] && files+=("$apt_root/sources.list")
@@ -77,7 +82,17 @@ has_archive_source() {
     [ -f "$f" ] && files+=("$f")
   done
   [ "${#files[@]}" -gt 0 ] || return 1
-  grep -Eqs '^[^#]*(archive|ports)\.ubuntu\.com' "${files[@]}"
+  local archive='^[^#]*(archive|ports)\.ubuntu\.com'
+  grep -Eqs "$archive" "${files[@]}" && return 0
+  local list
+  while IFS= read -r list; do
+    [ -n "$list" ] || continue
+    case $list in
+      /etc/apt/*) list=$apt_root/${list#/etc/apt/} ;;
+    esac
+    grep -Eqs "$archive" "$list" && return 0
+  done < <(grep -Ehos '^[^#]*mirror\+file:[^[:space:]]+' "${files[@]}" | sed 's/.*mirror+file://' | sort -u)
+  return 1
 }
 
 # Third-party sources nothing here installs from, whose outages would otherwise fail
