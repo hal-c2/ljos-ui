@@ -175,6 +175,32 @@ fn a_tool_named_by_an_expression_is_a_problem_of_its_file() {
 }
 
 #[test]
+fn a_resource_at_a_computed_uri_is_a_problem_of_its_file() {
+    let mut registry = BlockRegistry::new();
+    let read = read_qmldir("module App.Docs\n# block Shelf 1.0 Shelf.qml\n");
+    let shelf = r#"import Ljos.Mcp
+import Ljos.Ui
+
+Item {
+    property string base: "doc://shelf"
+    McpResource { uri: base + "/x"; read: () => "" }
+}
+"#;
+    registry.add_qml_block("App.Docs", &read.blocks[0].1, "Shelf.qml", shelf);
+    assert_eq!(registry.blocks().count(), 1);
+    assert_eq!(
+        registry.problems(),
+        [Problem {
+            file: "Shelf.qml".into(),
+            line: Some(6),
+            message: "block Shelf: an McpResource whose uri is not a string is offered at a uri \
+                      only known when it runs"
+                .into(),
+        }]
+    );
+}
+
+#[test]
 fn a_file_that_does_not_parse_has_no_contract() {
     let read = read_qmldir("module M\n# block Player 1.0 Player.qml\n");
     let e = ljos_blocks::qml_contract("M", &read.blocks[0].1, "Player.qml", "Item { property }")
