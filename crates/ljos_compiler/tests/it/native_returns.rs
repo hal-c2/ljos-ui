@@ -109,7 +109,7 @@ fn a_method_that_answers_later_gives_a_promise() {
     assert_eq!(
         errors(
             "Gauge",
-            "Component.onCompleted: g.answer().then((a: any) => g.spin(a), (e: any) => g.spin(e))"
+            "Component.onCompleted: g.answer().then((a: unknown) => g.spin(a), (e: unknown) => g.spin(e))"
         ),
         []
     );
