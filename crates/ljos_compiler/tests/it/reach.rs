@@ -1123,6 +1123,29 @@ fn a_computed_picture_source_needs_every_reader_and_says_where() {
 }
 
 #[test]
+fn a_type_that_decodes_its_own_pictures_says_so_rather_than_asking_for_an_extension() {
+    let (analysis, _) = analyse(&[(
+        "Main.qml",
+        "import QtQuick\nimport Ljos.Lottie\n\nItem {\n    \
+         LottieAnimation { source: \"dance.json\" }\n}\n",
+    )]);
+    assert_eq!(needs(&analysis), Need::PICTURES);
+    let kinds: Vec<(DynamicKind, u32)> = analysis
+        .reach
+        .dynamic
+        .iter()
+        .filter(|dynamic| {
+            matches!(
+                dynamic.kind,
+                DynamicKind::Picture | DynamicKind::PictureType
+            )
+        })
+        .map(|dynamic| (dynamic.kind, dynamic.line))
+        .collect();
+    assert_eq!(kinds, [(DynamicKind::PictureType, 5)]);
+}
+
+#[test]
 fn a_computed_picture_source_with_its_extension_written_needs_that_reader() {
     let (analysis, _) = analyse(&[(
         "Main.qml",

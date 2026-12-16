@@ -2651,6 +2651,22 @@ mod tests {
     }
 
     #[test]
+    #[cfg(feature = "webp")]
+    fn a_webp_is_decoded_to_its_pixels() {
+        // A lossless WebP of 2×1 pixels, red then blue, as Pillow 13 writes
+        // it (`save(…, "WEBP", lossless=True, exact=True)`).
+        const WEBP: &[u8] = &[
+            82, 73, 70, 70, 30, 0, 0, 0, 87, 69, 66, 80, 86, 80, 56, 76, 17, 0, 0, 0, 47, 1, 0, 0,
+            0, 15, 16, 243, 191, 255, 243, 31, 14, 50, 162, 255, 1, 0,
+        ];
+        // Told by its bytes, not its name.
+        let loaded = load_bytes("a.png", WEBP, Request::default()).unwrap();
+        assert_eq!(loaded.natural, (2, 1));
+        assert_eq!((loaded.image.width(), loaded.image.height()), (2, 1));
+        assert_eq!(loaded.image.data(), &[255, 0, 0, 255, 0, 0, 255, 255]);
+    }
+
+    #[test]
     #[cfg(feature = "gif")]
     fn a_gif_is_its_first_frame_unless_every_frame_is_asked_for() {
         let origin = Origin::Bytes(gif(&RGB, 20).into());

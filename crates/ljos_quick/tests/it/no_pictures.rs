@@ -23,7 +23,7 @@ use ljos_quick::{ImageStore, image_status};
 /// the Image is in error.
 fn refused(name: &str, bytes: Vec<u8>) -> Vec<String> {
     let e = engine();
-    ImageStore::of(&e).register_resource(&format!("file:///{name}"), bytes);
+    ImageStore::of(&e).register_resource(format!("file:///{name}"), bytes);
     let root = load(
         &e,
         &format!(
