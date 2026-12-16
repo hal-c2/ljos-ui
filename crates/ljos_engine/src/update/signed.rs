@@ -13,7 +13,7 @@
 use alloc::string::String;
 use alloc::vec::Vec;
 
-use ed25519_dalek::{Signature, Signer, SigningKey, Verifier, VerifyingKey};
+use ed25519_dalek::{Signature, Signer, SigningKey, VerifyingKey};
 
 /// The version of the envelope's layout this version writes and reads.
 pub const VERSION: u32 = 1;
@@ -167,7 +167,7 @@ pub fn from_hex(hex: &str) -> Option<[u8; 32]> {
         return None;
     }
     let mut out = [0; 32];
-    for (at, pair) in hex.chunks_exact(2).enumerate() {
+    for (at, pair) in hex.as_chunks::<2>().0.iter().enumerate() {
         let digit = |b: u8| char::from(b).to_digit(16);
         let high = digit(pair[0])?;
         let low = digit(pair[1])?;

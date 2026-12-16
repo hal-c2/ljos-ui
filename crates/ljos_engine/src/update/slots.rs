@@ -715,4 +715,102 @@ mod tests {
         };
         assert_eq!(State::parse(&sound.to_text()), Some(sound));
     }
+
+    /// An engine on a clock the test moves, with `slots` staged and
+    /// started, so its update in slot A is on trial.
+    fn on_trial(slots: &mut Slots) -> (Engine, ljos_runtime::VirtualClock) {
+        slots.stage(b"second").unwrap();
+        slots.start().unwrap();
+        let engine = Engine::new();
+        let clock = ljos_runtime::VirtualClock::new();
+        engine.set_clock(Rc::new(clock.clone()));
+        (engine, clock)
+    }
+
+    fn wait(engine: &Engine, clock: &ljos_runtime::VirtualClock, ms: u64) {
+        clock.advance_ms(ms);
+        engine.advance_timers(engine.now());
+    }
+
+    #[test]
+    fn a_trial_not_held_is_promoted_once_its_quiet_is_over() {
+        let (dir, mut slots) = slots();
+        let (engine, clock) = on_trial(&mut slots);
+        Trial::begin(
+            &engine,
+            dir.path().to_owned(),
+            Slot::A,
+            Duration::from_millis(10),
+            false,
+        );
+        wait(&engine, &clock, 5);
+        assert!(Trial::of(&engine).is_on());
+        wait(&engine, &clock, 10);
+        assert!(!Trial::of(&engine).is_on());
+        assert_eq!(reopen(&slots).state().active, Some(Slot::A));
+    }
+
+    #[test]
+    fn a_held_trial_is_promoted_only_once_the_program_says_it_is_healthy() {
+        let (dir, mut slots) = slots();
+        let (engine, clock) = on_trial(&mut slots);
+        Trial::begin(
+            &engine,
+            dir.path().to_owned(),
+            Slot::A,
+            Duration::from_millis(10),
+            true,
+        );
+        // Its quiet is over, but the program has not said it is healthy.
+        wait(&engine, &clock, 20);
+        assert!(Trial::of(&engine).is_on());
+        let state = reopen(&slots).state();
+        assert_eq!(
+            (state.active, state.trial, state.trying),
+            (None, Some(Slot::A), true)
+        );
+        Trial::of(&engine).healthy(&engine);
+        assert!(!Trial::of(&engine).is_on());
+        let state = reopen(&slots).state();
+        assert_eq!((state.active, state.trial), (Some(Slot::A), None));
+    }
+
+    #[test]
+    fn a_held_trial_said_healthy_early_is_promoted_when_its_quiet_is_over() {
+        let (dir, mut slots) = slots();
+        let (engine, clock) = on_trial(&mut slots);
+        Trial::begin(
+            &engine,
+            dir.path().to_owned(),
+            Slot::A,
+            Duration::from_millis(10),
+            true,
+        );
+        Trial::of(&engine).healthy(&engine);
+        // Healthy is not enough before the quiet is over.
+        assert!(Trial::of(&engine).is_on());
+        assert_eq!(reopen(&slots).state().active, None);
+        wait(&engine, &clock, 20);
+        assert!(!Trial::of(&engine).is_on());
+        assert_eq!(reopen(&slots).state().active, Some(Slot::A));
+    }
+
+    #[test]
+    fn a_held_trial_never_said_healthy_is_rolled_back_at_the_next_start() {
+        let (dir, mut slots) = slots();
+        let (engine, clock) = on_trial(&mut slots);
+        Trial::begin(
+            &engine,
+            dir.path().to_owned(),
+            Slot::A,
+            Duration::from_millis(10),
+            true,
+        );
+        wait(&engine, &clock, 1_000);
+        // The program ends here, its trial undecided.
+        drop(engine);
+        let start = reopen(&slots).start().unwrap();
+        assert_eq!(start.pack, Pack::BuiltIn);
+        assert_eq!(start.rolled_back, Some(Slot::A));
+    }
 }
