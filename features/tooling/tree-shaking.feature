@@ -1474,7 +1474,8 @@ Feature: A program built from a directory carries only what its files reach
     goes into the other slot and runs on trial at the next start
     (ARCHITECTURE §12.2). It is kept, promoted, once the program has run
     it for a quiet while (30 seconds; `LJOS_UPDATE_TRIAL_MS` sets another)
-    with no supervisor given up. A trial whose program ends before then,
+    with no supervisor given up and no fault that reached the
+    application. A trial whose program ends before then,
     by crashing or otherwise, is rolled back at the next start, which runs
     the update before it, or the pack the program was built with. The
     program, or its server through it, can also roll back an update: the
