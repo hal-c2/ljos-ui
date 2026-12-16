@@ -64,7 +64,7 @@ const SOURCES_EXTRA: &str = "dev.ljos.SOURCES";
 const TOKEN_DIR: &str = "files/target/ljos";
 
 /// The Gradle template, by the path it is written to in the project.
-const TEMPLATE: [(&str, &str); 14] = [
+const TEMPLATE: [(&str, &str); 15] = [
     (
         "settings.gradle.kts",
         include_str!("../../../android/settings.gradle.kts"),
@@ -110,6 +110,10 @@ const TEMPLATE: [(&str, &str); 14] = [
     (
         "app/src/main/java/dev/ljos/LjosCamera.java",
         include_str!("../../../android/app/src/main/java/dev/ljos/LjosCamera.java"),
+    ),
+    (
+        "app/src/main/java/dev/ljos/LjosWebView.java",
+        include_str!("../../../android/app/src/main/java/dev/ljos/LjosWebView.java"),
     ),
     (
         "app/src/debug/AndroidManifest.xml",
@@ -1972,6 +1976,45 @@ mod tests {
         // straight to the connection; GameActivity's Java one is not on
         // that path.
         assert!(!activity.contains("setTextInputState"));
+    }
+
+    /// The template is listed by hand, as `include_str!` takes one file at a
+    /// time; a file added to `android/` and not here builds on its own but
+    /// leaves every generated project without it (#1437: LjosWebView).
+    #[test]
+    fn every_file_of_the_android_folder_is_written() {
+        fn walk(dir: &std::path::Path, root: &std::path::Path, out: &mut Vec<String>) {
+            for entry in std::fs::read_dir(dir).unwrap() {
+                let path = entry.unwrap().path();
+                let name = path.file_name().unwrap().to_string_lossy();
+                // What a Gradle run in the folder itself leaves behind.
+                if name.starts_with('.') || name == "build" || name == "local.properties" {
+                    continue;
+                }
+                if path.is_dir() {
+                    walk(&path, root, out);
+                } else {
+                    let rel = path.strip_prefix(root).unwrap();
+                    out.push(rel.to_string_lossy().replace('\\', "/"));
+                }
+            }
+        }
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../android");
+        let mut files = Vec::new();
+        walk(&root, &root, &mut files);
+        let written: Vec<&str> = TEMPLATE
+            .iter()
+            .chain(std::iter::once(&OWN_TEMPLATE))
+            .map(|(p, _)| *p)
+            .collect();
+        let missing: Vec<_> = files
+            .iter()
+            .filter(|f| !written.contains(&f.as_str()))
+            .collect();
+        assert!(
+            missing.is_empty(),
+            "android/ has files no generated project gets; add them to TEMPLATE: {missing:?}"
+        );
     }
 
     #[test]
