@@ -12,6 +12,9 @@
 # same QML as on the desktop, where CEF shows it (web-view.feature). These
 # need the phone: `mise run features:android features/webengine/android-web-view.feature`.
 # Every page is the QML's own HTML: nothing is fetched from the internet.
+# A WebView on an emulator drawing in software takes seconds to start and
+# to load, longer on some runs than others, so each scenario waits for what
+# it expects to come rather than for a fixed time (#1457).
 @ljos-only @android
 Feature: A web page in a WebEngineView on a phone
   The application's QML imports QtWebEngine on Android as it does on the
@@ -38,8 +41,7 @@ Feature: A web page in a WebEngineView on a phone
         }
       }
       """
-    When 2 seconds pass
-    Then the property "seen" of "view" is "0:0 2:200"
+    Then the property "seen" of "view" becomes "0:0 2:200" within 20000 milliseconds
     And the property "title" of "view" is "On a phone"
     And the property "loading" of "view" is false
     And the property "loadProgress" of "view" is 100
@@ -67,8 +69,7 @@ Feature: A web page in a WebEngineView on a phone
         }
       }
       """
-    When 2 seconds pass
-    Then the property "seen" of "view" is "Scripted 3 number 1/2/3 undefined"
+    Then the property "seen" of "view" becomes "Scripted 3 number 1/2/3 undefined" within 20000 milliseconds
 
   @api-QtWebEngine.WebEngineView.javaScriptConsoleMessage
   Scenario: What the page writes to its console reaches the view with its level
@@ -88,8 +89,7 @@ Feature: A web page in a WebEngineView on a phone
         }
       }
       """
-    When 2 seconds pass
-    Then the property "seen" of "view" is "0:hi 1:careful 2:broken"
+    Then the property "seen" of "view" becomes "0:hi 1:careful 2:broken" within 20000 milliseconds
 
   @api-QtWebEngine.WebEngineView.postMessage @api-QtWebEngine.WebEngineView.messageReceived
   Scenario: A page and its view send each other messages
@@ -114,11 +114,10 @@ Feature: A web page in a WebEngineView on a phone
         }
       }
       """
-    When 2 seconds pass
-    And the method "ask" of "view" is called
-    And 1 second passes
-    Then the property "title" of "view" is "heard 21"
-    And the property "seen" of "view" is "view 42"
+    Then the property "seen" of "view" becomes "view" within 20000 milliseconds
+    When the method "ask" of "view" is called
+    Then the property "title" of "view" becomes "heard 21" within 20000 milliseconds
+    And the property "seen" of "view" becomes "view 42" within 20000 milliseconds
 
   # Every frame sees the bridge the system WebView gives a page, but only
   # the page itself holds what a message needs to get through.
@@ -143,8 +142,7 @@ Feature: A web page in a WebEngineView on a phone
         }
       }
       """
-    When 2 seconds pass
-    Then the property "title" of "view" is "undefined"
+    Then the property "title" of "view" becomes "undefined" within 20000 milliseconds
     And the property "heard" of "view" is 0
 
   # A frame sandboxed with scripts allowed runs them, at an opaque origin:
@@ -170,8 +168,7 @@ Feature: A web page in a WebEngineView on a phone
         }
       }
       """
-    When 2 seconds pass
-    Then the property "seen" of "view" is "null refused"
+    Then the property "seen" of "view" becomes "null refused" within 20000 milliseconds
 
   @api-QtWebEngine.WebEngineView.loadingChanged
   Scenario: A page that cannot be found fails to load and says why
@@ -193,5 +190,4 @@ Feature: A web page in a WebEngineView on a phone
         }
       }
       """
-    When 2 seconds pass
-    Then the property "seen" of "view" is "-6 net::ERR_FILE_NOT_FOUND 1"
+    Then the property "seen" of "view" becomes "-6 net::ERR_FILE_NOT_FOUND 1" within 20000 milliseconds
