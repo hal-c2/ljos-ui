@@ -157,18 +157,28 @@ pub fn material_with_cubes(
             morphing == Morphing::Itself,
         ),
         "cmv_",
+        any_unknown,
     )?;
     let fs = stage_module(
         "fragment",
         ShaderStage::Fragment,
         material_fragment(
             &header,
-            &with_final_diffuse(fragment.unwrap_or("")),
+            &if shaded {
+                with_final_diffuse(fragment.unwrap_or(""))
+            } else {
+                fragment.unwrap_or("").to_string()
+            },
             &fragment_src,
             &ins,
             shaded,
         ),
         "cmf_",
+        if shaded {
+            any_unknown
+        } else {
+            unshaded_unknown
+        },
     )?;
     let functions = Functions::of(&fragment_src);
     let lit_failure = shaded.then(|| lit_failure(&fragment_src)).flatten();
@@ -248,12 +258,14 @@ pub fn effect_with_cubes(
         ShaderStage::Vertex,
         effect_vertex(&header, vertex.unwrap_or(""), &vertex_src, &out),
         "cmv_",
+        any_unknown,
     )?;
     let fs = stage_module(
         "fragment",
         ShaderStage::Fragment,
         effect_fragment(&header, fragment, &fragment_src, &ins),
         "cmf_",
+        any_unknown,
     )?;
     let mut wgsl = vs;
     wgsl.push_str(&fs);
@@ -323,12 +335,14 @@ pub fn sky(
         ShaderStage::Vertex,
         effect_vertex(&header, "", "", &[]),
         "cmv_",
+        any_unknown,
     )?;
     let fs = stage_module(
         "fragment",
         ShaderStage::Fragment,
         sky_fragment(&header, &fragment, &fragment_src),
         "cmf_",
+        any_unknown,
     )?;
     let mut wgsl = vs;
     wgsl.push_str(&fs);
@@ -1594,12 +1608,17 @@ fn mentions(src: &str, word: &str) -> bool {
 // A snippet runs in a function the WGSL entry point calls, where naga's
 // gl_FragCoord is never written and reads as zero: it is the same place as
 // FRAGCOORD, which the entry point hands over.
-// Qt 6.12: an unshaded material's fragment shader has none of NORMAL,
-// TANGENT, BINORMAL, UV0, VIEW_VECTOR, VAR_COLOR or the VAR_WORLD_ ones;
-// reading one does not compile, and the material draws nothing. Ljós gives
-// both kinds the same keywords (#1429).
 const FRAGMENT_KEYWORDS: &str = "\
 #define gl_FragCoord FRAGCOORD
+vec4 FRAGCOORD; vec4 FRAGCOLOR;\n";
+
+/// The keywords a shaded material's fragment shader has besides
+/// [`FRAGMENT_KEYWORDS`]. An unshaded one has none of them, as in qml6
+/// 6.12.1 (#1429): its surface (NORMAL, UV0, VIEW_VECTOR, the VAR_ ones
+/// and the rest) is not there to read, and what would light it is not there
+/// to write. Reading one does not compile, and the material draws nothing;
+/// what the vertex shader has reaches it through a VARYING.
+const SHADED_KEYWORDS: &str = "\
 vec4 BASE_COLOR; vec3 EMISSIVE_COLOR; float METALNESS; float ROUGHNESS; float SPECULAR_AMOUNT;\n\
 float OCCLUSION_AMOUNT; float IOR; float FRESNEL_POWER; float FRESNEL_SCALE; float FRESNEL_BIAS;\n\
 float TRANSMISSION_FACTOR; float THICKNESS_FACTOR; vec3 ATTENUATION_COLOR; float ATTENUATION_DISTANCE;\n\
@@ -1607,10 +1626,10 @@ float CLEARCOAT_AMOUNT; float CLEARCOAT_ROUGHNESS; vec3 CLEARCOAT_NORMAL; float 
 float CLEARCOAT_FRESNEL_SCALE; float CLEARCOAT_FRESNEL_BIAS;\n\
 vec3 NORMAL; vec3 TANGENT; vec3 BINORMAL; vec2 UV0; vec2 UV1;\n\
 vec3 VAR_WORLD_NORMAL; vec3 VAR_WORLD_TANGENT; vec3 VAR_WORLD_BINORMAL; vec3 VAR_WORLD_POSITION;\n\
-vec4 VAR_COLOR; vec3 VIEW_VECTOR; vec4 FRAGCOORD;\n\
+vec4 VAR_COLOR; vec3 VIEW_VECTOR;\n\
 vec3 DIFFUSE; vec4 ljosfinaldiffuse; vec3 SPECULAR; vec3 EMISSIVE; vec3 LIGHT_COLOR; float LIGHT_ATTENUATION;\n\
 float SPOT_FACTOR; float SHADOW_CONTRIB; vec3 TO_LIGHT_DIR; vec3 TOTAL_AMBIENT_COLOR;\n\
-vec3 FRESNEL_CONTRIB; float AO_FACTOR; vec4 COLOR_SUM; vec4 FRAGCOLOR;\n\
+vec3 FRESNEL_CONTRIB; float AO_FACTOR; vec4 COLOR_SUM;\n\
 mat3 IBL_ORIENTATION; float IBL_EXPOSE; float IBL_HORIZON; float IBL_MAXMIPMAP;\n\
 layout(set = 3, binding = 0) uniform textureCube ljosprobetexture;\n\
 layout(set = 3, binding = 2) uniform sampler ljosprobesampler;\n\
@@ -1626,6 +1645,9 @@ fn material_fragment(
     let f = Functions::of(src);
     let mut s = String::from(header);
     s.push_str(FRAGMENT_KEYWORDS);
+    if shaded {
+        s.push_str(SHADED_KEYWORDS);
+    }
     s.push_str(MATERIAL_READS);
     s.push_str(MATERIAL_TEXTURE);
     let before = lines(&s);
@@ -1642,15 +1664,15 @@ fn material_fragment(
     for i in 0..ins.len() {
         let _ = write!(s, ", vec4 ljosvary{}", letters(i));
     }
-    s.push_str(
-        ") {\n\
-         \x20   float ljosside = ljosfront ? 1.0 : -1.0;\n\
+    s.push_str(") {\n");
+    if shaded {
+        s.push_str(
+            "    float ljosside = ljosfront ? 1.0 : -1.0;\n\
          \x20   VAR_WORLD_NORMAL = ljosnormalin; VAR_WORLD_TANGENT = ljostangent;\n\
          \x20   VAR_WORLD_BINORMAL = ljosbinormal; VAR_WORLD_POSITION = ljosworld; VAR_COLOR = ljoscolor;\n\
          \x20   NORMAL = normalize(ljosnormalin) * ljosside; CLEARCOAT_NORMAL = NORMAL;\n\
          \x20   TANGENT = ljostangent * ljosside; BINORMAL = ljosbinormal * ljosside;\n\
          \x20   UV0 = ljosuvs.xy; UV1 = ljosuvs.zw;\n\
-         \x20   FRAGCOORD = vec4(ljosfragcoord.x, ljossizes.w - ljosfragcoord.y, ljosfragcoord.zw);\n\
          \x20   VIEW_VECTOR = normalize(ljoscamera.xyz - ljosworld);\n\
          \x20   BASE_COLOR = vec4(1.0); EMISSIVE_COLOR = vec3(0.0); METALNESS = 0.0; ROUGHNESS = 0.0;\n\
          \x20   SPECULAR_AMOUNT = 0.5; OCCLUSION_AMOUNT = 1.0; IOR = 1.5;\n\
@@ -1658,7 +1680,12 @@ fn material_fragment(
          \x20   TRANSMISSION_FACTOR = 0.0; THICKNESS_FACTOR = 0.0; ATTENUATION_COLOR = vec3(1.0);\n\
          \x20   ATTENUATION_DISTANCE = 0.0; CLEARCOAT_AMOUNT = 0.0; CLEARCOAT_ROUGHNESS = 0.0;\n\
          \x20   CLEARCOAT_FRESNEL_POWER = 5.0; CLEARCOAT_FRESNEL_SCALE = 1.0; CLEARCOAT_FRESNEL_BIAS = 0.0;\n\
-         \x20   FRAGCOLOR = vec4(1.0); AO_FACTOR = 1.0;\n",
+         \x20   AO_FACTOR = 1.0;\n",
+        );
+    }
+    s.push_str(
+        "    FRAGCOORD = vec4(ljosfragcoord.x, ljossizes.w - ljosfragcoord.y, ljosfragcoord.zw);\n\
+         \x20   FRAGCOLOR = vec4(1.0);\n",
     );
     for (i, v) in ins.iter().enumerate() {
         s.push_str(&unpack(v, &format!("ljosvary{}", letters(i))));
@@ -1667,17 +1694,23 @@ fn material_fragment(
     if f.main {
         s.push_str("    MAIN();\n");
     }
-    s.push_str(
-        "    LjosSurface ljosout;\n\
-         \x20   ljosout.ljosbase = BASE_COLOR; ljosout.ljosemissive = EMISSIVE_COLOR;\n\
+    s.push_str("    LjosSurface ljosout;\n");
+    if shaded {
+        s.push_str(
+            "    ljosout.ljosbase = BASE_COLOR; ljosout.ljosemissive = EMISSIVE_COLOR;\n\
          \x20   ljosout.ljosnormal = normalize(NORMAL); ljosout.ljosview = VIEW_VECTOR;\n\
          \x20   ljosout.ljosmetalness = METALNESS; ljosout.ljosroughness = ROUGHNESS;\n\
          \x20   ljosout.ljosspecular = SPECULAR_AMOUNT; ljosout.ljosocclusion = OCCLUSION_AMOUNT;\n\
          \x20   ljosout.ljosedge = vec3(FRESNEL_POWER, FRESNEL_SCALE, FRESNEL_BIAS);\n\
          \x20   ljosout.ljoscoat = vec4(CLEARCOAT_AMOUNT, CLEARCOAT_ROUGHNESS, IOR, 0.0);\n\
          \x20   ljosout.ljoscoatedge = vec3(CLEARCOAT_FRESNEL_POWER, CLEARCOAT_FRESNEL_SCALE, CLEARCOAT_FRESNEL_BIAS);\n\
-         \x20   ljosout.ljoscoatnormal = normalize(CLEARCOAT_NORMAL);\n\
-         \x20   return ljosout;\n\
+         \x20   ljosout.ljoscoatnormal = normalize(CLEARCOAT_NORMAL);\n",
+        );
+    }
+    // An unshaded program draws FRAGCOLOR and reads nothing else of the
+    // surface, which it leaves at zero.
+    s.push_str(
+        "    return ljosout;\n\
          }\n\
          vec4 ljosfragcolor() { return FRAGCOLOR; }\n",
     );
@@ -1849,11 +1882,41 @@ fn sky_fragment(header: &str, user: &str, src: &str) -> (String, u32) {
 
 /// One stage's wrapper as WGSL, every name `prefix`ed. `before` is how
 /// many lines precede the snippet, so that an error names its own line.
+/// What a stage says of a name its snippet reads that it does not have,
+/// where the front end's own "unknown variable" would not say why.
+type Unknown = fn(&str) -> Option<String>;
+
+fn any_unknown(_: &str) -> Option<String> {
+    None
+}
+
+/// An unshaded material's fragment shader has none of the shaded one's
+/// keywords (#1429): the surface it would describe is never lit. Names the
+/// keyword the snippet reached for and where its value comes from instead.
+fn unshaded_unknown(name: &str) -> Option<String> {
+    if !name.starts_with(|c: char| c.is_ascii_uppercase()) || !mentions(SHADED_KEYWORDS, name) {
+        return None;
+    }
+    let instead = match name {
+        "NORMAL" | "TANGENT" | "BINORMAL" | "UV0" | "UV1" | "VIEW_VECTOR" | "VAR_COLOR" => {
+            "pass what it holds from the vertex shader in a VARYING"
+        }
+        n if n.starts_with("VAR_WORLD_") => {
+            "pass what it holds from the vertex shader in a VARYING"
+        }
+        _ => "an unshaded one writes FRAGCOLOR",
+    };
+    Some(format!(
+        "{name} is not in an unshaded material's fragment shader, only in a shaded one's: {instead}"
+    ))
+}
+
 fn stage_module(
     stage: &'static str,
     shader_stage: ShaderStage,
     (source, before): (String, u32),
     prefix: &str,
+    unknown: Unknown,
 ) -> Result<String, SnippetError> {
     let source = source.as_str();
     let mut frontend = naga::front::glsl::Frontend::default();
@@ -1867,7 +1930,14 @@ fn stage_module(
         SnippetError::Compile {
             stage,
             line: line.saturating_sub(before).max(1),
-            message: first.map(|e| e.kind.to_string()).unwrap_or_default(),
+            message: first
+                .map(|e| match &e.kind {
+                    naga::front::glsl::ErrorKind::UnknownVariable(name) => {
+                        unknown(name).unwrap_or_else(|| e.kind.to_string())
+                    }
+                    kind => kind.to_string(),
+                })
+                .unwrap_or_default(),
         }
     })?;
     // The wrapper's `main` is only there for the front end to take it as a
@@ -2657,8 +2727,14 @@ mod tests {
     #[test]
     fn an_unshaded_material_with_properties_and_a_texture_translates() {
         let p = material(
-            Some("void MAIN() { VERTEX.x += offset; POSITION = MODELVIEWPROJECTION_MATRIX * vec4(VERTEX, 1.0); }"),
-            Some("void MAIN() { FRAGCOLOR = vec4(tint.rgb * level, 1.0) * texture(picture, UV0); }"),
+            Some(
+                "VARYING vec2 uv;\n\
+                 void MAIN() { uv = UV0; VERTEX.x += offset; POSITION = MODELVIEWPROJECTION_MATRIX * vec4(VERTEX, 1.0); }",
+            ),
+            Some(
+                "VARYING vec2 uv;\n\
+                 void MAIN() { FRAGCOLOR = vec4(tint.rgb * level, 1.0) * texture(picture, uv); }",
+            ),
             false,
             &uniforms(&[
                 ("tint", UniformKind::Vec4),
@@ -2806,6 +2882,76 @@ mod tests {
             }
             other => panic!("{other}"),
         }
+    }
+
+    #[test]
+    fn an_unshaded_fragment_shader_has_none_of_the_surface_keywords() {
+        // As qml6 6.12.1 compiles them (#1429): FRAGCOORD and FRAGCOLOR are
+        // all an unshaded fragment shader has.
+        let unshaded = |src: &str| material(None, Some(src), false, &[], &[]);
+        for (read, instead) in [
+            ("NORMAL", "VARYING"),
+            ("UV0.xyy", "VARYING"),
+            ("VAR_WORLD_POSITION", "VARYING"),
+            ("BASE_COLOR.rgb", "FRAGCOLOR"),
+            ("DIFFUSE", "FRAGCOLOR"),
+        ] {
+            let word = read.split('.').next().unwrap();
+            let e = unshaded(&format!(
+                "void MAIN()\n{{\n    FRAGCOLOR = vec4({read}, 1.0);\n}}\n"
+            ))
+            .unwrap_err();
+            match &e {
+                SnippetError::Compile {
+                    stage,
+                    line,
+                    message,
+                } => {
+                    assert_eq!((*stage, *line), ("fragment", 3), "{e}");
+                    assert!(
+                        message.starts_with(&format!(
+                            "{word} is not in an unshaded material's fragment shader"
+                        )) && message.contains(instead),
+                        "{e}"
+                    );
+                }
+                other => panic!("{other}"),
+            }
+        }
+        // A function nothing calls is still compiled.
+        assert!(unshaded("vec3 unused() { return TANGENT; }\nvoid MAIN() {}").is_err());
+        // Where the snippet declares the name itself, or leaves it out, it
+        // is the snippet's own.
+        assert!(
+            unshaded("void MAIN() { vec3 NORMAL = vec3(1.0); FRAGCOLOR = vec4(NORMAL, 1.0); }")
+                .is_ok()
+        );
+        assert!(unshaded("#if 0\nvec3 n = NORMAL;\n#endif\nvoid MAIN() {}").is_ok());
+        assert!(
+            unshaded(
+                "// NORMAL\nvoid MAIN() { FRAGCOLOR = vec4(FRAGCOORD.xy, gl_FragCoord.z, 1.0); }"
+            )
+            .is_ok()
+        );
+        // A shaded one has them all, the vertex shader's VARYING the same value.
+        assert!(
+            material(
+                None,
+                Some("void MAIN() { BASE_COLOR = vec4(NORMAL + VIEW_VECTOR, UV0.x); }"),
+                true,
+                &[],
+                &[]
+            )
+            .is_ok()
+        );
+        assert!(material(
+            Some("VARYING vec3 n;\nvoid MAIN() { n = NORMAL; POSITION = MODELVIEWPROJECTION_MATRIX * vec4(VERTEX, 1.0); }"),
+            Some("VARYING vec3 n;\nvoid MAIN() { FRAGCOLOR = vec4(n, 1.0); }"),
+            false,
+            &[],
+            &[],
+        )
+        .is_ok());
     }
 
     #[test]
@@ -2966,11 +3112,11 @@ mod tests {
         let reads = |src: &str| material(None, Some(src), false, &[], &[]).unwrap().screen();
         assert_eq!(reads("void MAIN() {}"), Screen::None);
         assert_eq!(
-            reads("void MAIN() { FRAGCOLOR = texture(SCREEN_TEXTURE, UV0); }"),
+            reads("void MAIN() { FRAGCOLOR = texture(SCREEN_TEXTURE, vec2(0.5)); }"),
             Screen::Texture
         );
         assert_eq!(
-            reads("void MAIN() { FRAGCOLOR = textureLod(SCREEN_MIP_TEXTURE, UV0, 2.0); }"),
+            reads("void MAIN() { FRAGCOLOR = textureLod(SCREEN_MIP_TEXTURE, vec2(0.5), 2.0); }"),
             Screen::Mipmapped
         );
         // A comment is not a read.

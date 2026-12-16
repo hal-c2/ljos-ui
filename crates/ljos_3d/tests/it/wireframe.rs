@@ -42,6 +42,15 @@ const TOWARDS: [u8; 3] = [0x80, 0x80, 0xff];
 /// away: its normal, flipped, points from it.
 const AWAY: [u8; 3] = [0x80, 0x80, 0x00];
 
+/// The side's normal as a colour. Only a shaded material's fragment shader
+/// has NORMAL, the one turned to the side shown (#1429); it draws the
+/// colour as it is by writing it, made linear, past the lights, which the
+/// default tonemap turns back.
+#[cfg(feature = "snippets")]
+const SIDE_COLOUR: &str = "vec3 side;\n\
+     void MAIN() { side = normalize(NORMAL) * 0.5 + 0.5; }\n\
+     void POST_PROCESS() { COLOR_SUM = vec4(qt_sRGBToLinear(side), 1.0); }";
+
 fn square(override_: MaterialOverride, material: Material) -> Scene {
     square_turned(override_, material, 180.0)
 }
@@ -218,14 +227,8 @@ fn a_custom_material_sees_the_side_an_edge_shows_both_ways() {
     use ljos_3d::{CustomMaterial, snippet};
 
     let Some(mut gpu) = offscreen() else { return };
-    let program = snippet::material(
-        None,
-        Some("void MAIN() { FRAGCOLOR = vec4(normalize(NORMAL) * 0.5 + 0.5, 1.0); }"),
-        false,
-        &[],
-        &[],
-    )
-    .unwrap_or_else(|e| panic!("{e}"));
+    let program = snippet::material(None, Some(SIDE_COLOUR), true, &[], &[])
+        .unwrap_or_else(|e| panic!("{e}"));
     let mut material = CustomMaterial::new(Arc::new(program));
     material.cull_mode = CullMode::None;
     let scene = square(MaterialOverride::None, Material::Custom(material));
@@ -368,14 +371,8 @@ fn the_edges_of_triangles_their_joints_turned_over_show_their_back_both_ways() {
 fn normal_colour(vertex: Option<&str>) -> Material {
     use ljos_3d::{CustomMaterial, snippet};
 
-    let program = snippet::material(
-        vertex,
-        Some("void MAIN() { FRAGCOLOR = vec4(normalize(NORMAL) * 0.5 + 0.5, 1.0); }"),
-        false,
-        &[],
-        &[],
-    )
-    .unwrap_or_else(|e| panic!("{e}"));
+    let program = snippet::material(vertex, Some(SIDE_COLOUR), true, &[], &[])
+        .unwrap_or_else(|e| panic!("{e}"));
     let mut material = CustomMaterial::new(Arc::new(program));
     material.cull_mode = CullMode::None;
     Material::Custom(material)

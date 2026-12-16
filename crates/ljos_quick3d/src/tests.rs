@@ -768,10 +768,10 @@ fn custom_materials_of_the_same_broken_snippets_are_tried_and_warned_of_once() {
 View3D {
     Model { source: "#Cube"
         materials: CustomMaterial { shadingMode: CustomMaterial.Unshaded
-            __fragmentShaderCode: "void MAIN() { FRAGCOLOR = texture(missingTexture, UV0); }" } }
+            __fragmentShaderCode: "void MAIN() { FRAGCOLOR = texture(missingTexture, vec2(0.5)); }" } }
     Model { source: "#Cube"
         materials: CustomMaterial { shadingMode: CustomMaterial.Unshaded
-            __fragmentShaderCode: "void MAIN() { FRAGCOLOR = texture(missingTexture, UV0); }" } }
+            __fragmentShaderCode: "void MAIN() { FRAGCOLOR = texture(missingTexture, vec2(0.5)); }" } }
 }
 "##,
     );
@@ -805,7 +805,7 @@ fn a_second_engine_is_warned_of_broken_snippets_the_first_holds() {
 View3D {
     Model { source: "#Cube"
         materials: CustomMaterial { shadingMode: CustomMaterial.Unshaded
-            __fragmentShaderCode: "void MAIN() { FRAGCOLOR = texture(otherTexture, UV0); }" } }
+            __fragmentShaderCode: "void MAIN() { FRAGCOLOR = texture(otherTexture, vec2(0.5)); }" } }
 }
 "##;
     let warned = |e: &Engine| {
@@ -835,7 +835,7 @@ View3D {
     property QtObject floor_: floor
     Model { id: floor; source: "#Rectangle"; visible: false
         materials: CustomMaterial { shadingMode: CustomMaterial.Unshaded
-            __fragmentShaderCode: "void MAIN() { FRAGCOLOR = texture(paramsTexture, UV0); }" } }
+            __fragmentShaderCode: "void MAIN() { FRAGCOLOR = texture(paramsTexture, vec2(0.5)); }" } }
 }
 "##,
     );
