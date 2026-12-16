@@ -2039,7 +2039,22 @@ impl Backend for AndroidBackend {
         // 0.1 s), so the time is waited out in full, and then what came in
         // meanwhile is let run before the next step reads the scene.
         std::thread::sleep(Duration::from_millis(ms));
-        self.running()?.settle()
+        let settled = self.running()?.settle();
+        // A closed connection here is the application gone in the wait;
+        // the error alone says only that, so it carries why it went
+        // (#1457: the phone job's `connection closed before message
+        // completed` said nothing more).
+        settled.map_err(|e| {
+            let since = self.started_at.clone();
+            let ended = match self.phone().and_then(|p| p.endings_since(since.as_deref())) {
+                Ok(ended) if ended.is_empty() => "nothing".to_owned(),
+                Ok(ended) => ended.join("\n"),
+                Err(why) => format!("(not known: {why})"),
+            };
+            BackendError::Failed(format!(
+                "{e}\nwhat the application said wrong and how its processes ended:\n{ended}"
+            ))
+        })
     }
 
     fn click(&mut self, _: &str, _: &str) -> Result<()> {
