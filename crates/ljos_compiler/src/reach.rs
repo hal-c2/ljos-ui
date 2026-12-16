@@ -1186,6 +1186,14 @@ impl<'r, O: TypeOracle> Project<'r, O> {
             let url = url_member(&assignment.name);
             let is_url = url.as_ref().is_some_and(|url| !url.quiet);
             self.literal(here, &assignment.value, is_url, w);
+            // `source: "https://…/photo.php?id=7"`, written out: what the
+            // server sends is told by its bytes, as a computed one is.
+            if let Literal::String(text) = &assignment.value
+                && url.as_ref().is_some_and(shows_picture)
+                && is_unnamed_network_picture(text)
+            {
+                w.any_picture(&here.name, assignment.span, DynamicKind::NetworkPicture);
+            }
             if names_icon(path, &assignment.name)
                 && !matches!(&assignment.value, Literal::String(name) if name.is_empty())
             {
