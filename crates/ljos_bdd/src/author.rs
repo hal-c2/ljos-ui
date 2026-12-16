@@ -23,6 +23,7 @@ use std::{
 use ljos_child::Reaped;
 use serde_json::{Value, json};
 
+mod bundled;
 mod desktop;
 mod packed;
 pub(crate) mod rate;
@@ -806,19 +807,53 @@ impl Rig {
             }
             return self.run(line);
         }
+        // A program the bundle builds from the scenario's files is what a
+        // runner with no Rust cannot make: copied from a run that built it,
+        // and kept by one that does.
+        let build = if bundled::builds_a_program(line) {
+            let name = bundled::name(line, within, &self.env, self.dir.path())?;
+            if let Some(programs) = bundled::programs() {
+                let said = bundled::copied(&programs, line, &name, self.dir.path())?;
+                self.ran = Some(Ran {
+                    status: 0,
+                    output: said.output,
+                    stdout: Some(said.stdout),
+                });
+                return Ok(());
+            }
+            Some((name, bundled::files(self.dir.path())?))
+        } else {
+            None
+        };
         let (mut command, _desktop) = self.command(line, within)?;
-        let out = command
-            .output()
-            .map_err(|e| format!("cannot start `{line}`: {e}"))?;
+        let out = {
+            // The bundle's link (fat LTO) takes minutes, which is not a
+            // run that hangs: its time does not count against the deadline.
+            let _building = build.as_ref().map(|_| {
+                crate::watchdog::building(&format!("building a program (`{line}`)"), None)
+            });
+            command
+                .output()
+                .map_err(|e| format!("cannot start `{line}`: {e}"))?
+        };
         let status = out
             .status
             .code()
             .ok_or_else(|| format!("`{line}` was killed"))?;
         let stdout = String::from_utf8_lossy(&out.stdout).into_owned();
+        let said = bundled::Said {
+            output: format!("{}{stdout}", String::from_utf8_lossy(&out.stderr)),
+            stdout,
+        };
+        // Only a build that worked is kept: a runner that copies it has no
+        // other way to see what failed than the run that built it.
+        if let (Some((name, before)), Some(out), 0) = (&build, bundled::programs_out(), status) {
+            bundled::keep(&out, name, self.dir.path(), before, &said)?;
+        }
         self.ran = Some(Ran {
             status,
-            output: format!("{}{stdout}", String::from_utf8_lossy(&out.stderr)),
-            stdout: Some(stdout),
+            output: said.output,
+            stdout: Some(said.stdout),
         });
         Ok(())
     }
