@@ -404,8 +404,10 @@ impl Engine {
     pub fn is_singleton_type(&self, uri: &str, name: &str) -> bool {
         self.is_native_singleton(uri, name)
             || self.qml_type_key(uri, name).is_some_and(|key| {
-                self.load_file(&key)
-                    .is_ok_and(|file| file.ir.pragmas.iter().any(|p| p.name == "Singleton"))
+                self.library_file_is_singleton(&key).unwrap_or_else(|| {
+                    self.load_file(&key)
+                        .is_ok_and(|file| file.ir.pragmas.iter().any(|p| p.name == "Singleton"))
+                })
             })
     }
 

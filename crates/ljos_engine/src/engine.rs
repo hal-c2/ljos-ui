@@ -473,7 +473,7 @@ impl Engine {
     pub fn type_dump(&self) -> TypeDump {
         let undescribed = self.inner.registry.borrow().undescribed();
         for key in undescribed {
-            self.describe_qml_type(&key);
+            self.describe_and_release(&key);
         }
         let mut dump = self.inner.registry.borrow().dump();
         for module in &mut dump.modules {

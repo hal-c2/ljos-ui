@@ -71,6 +71,14 @@ pub trait ComponentSource {
         None
     }
 
+    /// Lets go of what `load` kept of `key`; the next `load` reads it
+    /// again. The engine calls it for a library file it read only to
+    /// describe the file's type ([`crate::Engine::type_dump`]): a source
+    /// that decodes on demand and keeps what it decoded would otherwise
+    /// hold every file of every module for the life of the program. The
+    /// default keeps nothing to let go of.
+    fn release(&self, _key: &str) {}
+
     /// The URL messages name the file by.
     fn url(&self, key: &str) -> String {
         format!("file:///{key}.qml")
