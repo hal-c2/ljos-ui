@@ -244,7 +244,7 @@ fn initial_value(ty: &TypeTag, v: &Value, created: bool) -> Option<Value> {
     let number = |s: &Atom| s.trim().parse::<f64>().ok().filter(|n| n.is_finite());
     let plain = || Some(v.clone());
     match (ty, v) {
-        (TypeTag::Var | TypeTag::Data | TypeTag::Copied, _) => plain(),
+        (TypeTag::Var | TypeTag::Data | TypeTag::Copied | TypeTag::Promise, _) => plain(),
         (_, Value::Undefined) => None,
         (TypeTag::Bool, Value::String(s)) if created => Some(Value::Bool(
             !(s.is_empty() || &**s == "0" || s.eq_ignore_ascii_case("false")),

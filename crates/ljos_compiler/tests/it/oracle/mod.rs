@@ -251,8 +251,13 @@ impl Runtime {
                 name: "Gauge",
                 module: "Ljos.Ui",
                 prototype: Some("Item"),
-                methods: vec!["level", "label", "spin"],
-                returns: vec![("level", "real"), ("label", "string")],
+                methods: vec!["level", "label", "spin", "measure", "answer"],
+                returns: vec![
+                    ("level", "real"),
+                    ("label", "string"),
+                    ("measure", "Promise<real>"),
+                    ("answer", "Promise<var>"),
+                ],
                 ..Ty::default()
             },
             Ty {

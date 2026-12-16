@@ -381,6 +381,7 @@ ljos::module! { "QtQuick" 2.15 => [Item, Rectangle, Text, …] }
   - a property table (name, type, flags, notify index, get/set function pointers, typed fast paths);
   - signal and method tables with JS thunks;
   - the attached-type id.
+- **A method that answers later returns `Promised`.** It hands the script a promise at once and settles it when its work is done (`Packages.install`). Its return is `TypeTag::Promise`, which the table of types writes `returns:Promise<var>`. So the checker types the call as a `Promise`, and a typed script chains `then` on it without narrowing it first. A method returning a plain `Value` gives `unknown`.
 - **Final by default.** Properties declared in Rust are `final`, so the compiler can resolve them statically.
 - **`QtObject` is the implied base.** A type QML can write by name (it has a `module` and is not `uncreatable`) and has no `extends` builds on `QtObject`, as every QML object does, so it has `objectName` at compile time and at run time. The struct needs no field for it: the engine stores the `QtObject` part beside the struct when it stores the object. A group's or an attached type's struct is never stored as an object of its own, so it has no implied base.
 - **Explicit registration** through `module!`, not `inventory` or linker sections. This keeps static linking on iOS deterministic and hot reload simple. The toolkit's crates register in parts (`ljos_engine::Part`), so that a program names only the parts it keeps; see *As built: registration in parts* below.

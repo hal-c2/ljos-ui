@@ -629,8 +629,9 @@ impl<'a, 'c> Module<'a, 'c> {
                 let _ = write!(out, "\t\tmethod {}", method.name);
                 // What the checker can type a call by: a primitive, or an
                 // object type, or a list of one, the method names
-                // (`#[ljos(object = ..)]`); anything else is `unknown` to
-                // it, as a method of Qt's table is.
+                // (`#[ljos(object = ..)]`), or a promise it settles later
+                // (`Promised`); anything else is `unknown` to it, as a
+                // method of Qt's table is.
                 if matches!(
                     method.ret,
                     TypeTag::Bool
@@ -639,6 +640,7 @@ impl<'a, 'c> Module<'a, 'c> {
                         | TypeTag::String
                         | TypeTag::Object(Some(_))
                         | TypeTag::List(Some(_))
+                        | TypeTag::Promise
                 ) {
                     let _ = write!(out, " returns:{}", method.ret.name());
                 }
