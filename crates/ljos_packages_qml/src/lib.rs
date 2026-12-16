@@ -65,8 +65,9 @@
 //! remote URL is refused, as downloading is the application's to decide.
 
 use std::cell::{Cell, RefCell};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::rc::Rc;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 
 use ljos::prelude::*;
@@ -97,6 +98,16 @@ pub fn register_compiling(engine: &ljos::Engine, compiler: Compiler) {
 /// package racing would each find the other's half-made folder.
 static CHANGING: Mutex<()> = Mutex::new(());
 
+/// Counts the reads of a store's list in this process. A read takes its
+/// number while it holds [`CHANGING`], so a higher number saw every change
+/// a lower one saw: the lists are ordered by when they were read, not by
+/// when they were asked for or when their answer reached the UI thread.
+static READS: AtomicU64 = AtomicU64::new(0);
+
+fn next_read() -> u64 {
+    READS.fetch_add(1, Ordering::Relaxed) + 1
+}
+
 /// `Packages` (Ljos.Packages): installs, rolls back and removes the
 /// application's packages, and lists them.
 #[derive(Debug, LjosObject)]
@@ -124,9 +135,9 @@ pub struct Packages {
     /// What is installed, one object a package.
     #[ljos(notify, readonly)]
     pub installed: Value,
-    /// Bumped by every read of the list, so an older one is dropped.
+    /// Which store `installed` is of and which read of it it shows.
     #[ljos(skip)]
-    generation: u64,
+    shown: Shown,
 }
 
 impl Default for Packages {
@@ -139,7 +150,7 @@ impl Default for Packages {
             max_bytes: 0.0,
             max_entries: 0,
             installed: Value::list(Vec::new()),
-            generation: 0,
+            shown: Shown::default(),
         }
     }
 }
@@ -260,9 +271,47 @@ enum Done {
         id: String,
         entry: String,
         answer: Json,
-        list: Option<Vec<Json>>,
+        list: Option<Read>,
         troubles: Vec<String>,
     },
+}
+
+/// A store's list, as read once.
+struct Read {
+    root: PathBuf,
+    /// From [`next_read`].
+    number: u64,
+    list: Vec<Json>,
+}
+
+/// Which list `installed` shows. A read is shown only when it is of the
+/// store `folder` and `app` name now and was read after the one shown:
+/// two changes' answers, or a change's and a plain read's, reach the UI
+/// thread in any order, and the later read is the one that saw both.
+#[derive(Debug, Default)]
+struct Shown {
+    /// The store named now; `None` when nothing names one.
+    root: Option<PathBuf>,
+    /// The number of the read shown.
+    number: u64,
+}
+
+impl Shown {
+    /// `folder` or `app` named `root`: a read of any other store is
+    /// dropped from now on.
+    fn name(&mut self, root: Option<PathBuf>) {
+        self.root = root;
+    }
+
+    /// Whether to show the read numbered `number` of the store at `root`,
+    /// noting it as shown when so.
+    fn take(&mut self, root: Option<&Path>, number: u64) -> bool {
+        if self.root.as_deref() != root || number <= self.number {
+            return false;
+        }
+        self.number = number;
+        true
+    }
 }
 
 fn switched(store: &Store, installed: &Installed) -> Result<Done, String> {
@@ -282,16 +331,17 @@ fn switched(store: &Store, installed: &Installed) -> Result<Done, String> {
 
 /// Reads the list on the compute pool and shows it.
 fn list(e: &Engine, me: ObjectId) {
-    let Some(generation) = bump(e, me) else {
+    let store = store(e, me).ok();
+    let root = store.as_ref().map(|s| s.root().to_path_buf());
+    if e.with_mut(me, |p: &mut Packages| p.shown.name(root))
+        .is_err()
+    {
         return;
-    };
-    let store = match store(e, me) {
-        Ok(store) => store,
+    }
+    let Some(store) = store else {
         // Nothing named yet: nothing is installed.
-        Err(_) => {
-            show(e, me, generation, Vec::new());
-            return;
-        }
+        show(e, me, None, next_read(), Vec::new());
+        return;
     };
     let queued = ljos::task::spawn_for(
         e,
@@ -308,8 +358,8 @@ fn list(e: &Engine, me: ObjectId) {
                 for why in &troubles {
                     warn(e, why);
                 }
-                if let Some(list) = list {
-                    show(e, me, generation, list);
+                if let Some(read) = list {
+                    show(e, me, Some(&read.root), read.number, read.list);
                 }
             }
             Err(panic) => warn(e, &panic.to_string()),
@@ -320,18 +370,11 @@ fn list(e: &Engine, me: ObjectId) {
     }
 }
 
-fn bump(e: &Engine, me: ObjectId) -> Option<u64> {
-    e.with_mut(me, |p: &mut Packages| {
-        p.generation += 1;
-        p.generation
-    })
-    .ok()
-}
-
-/// Shows `list` unless a newer one was asked for since.
-fn show(e: &Engine, me: ObjectId, generation: u64, list: Vec<Json>) {
+/// Shows `list`, the read numbered `number` of the store at `root`, unless
+/// [`Shown`] says it is stale.
+fn show(e: &Engine, me: ObjectId, root: Option<&Path>, number: u64, list: Vec<Json>) {
     let newest = e.is_alive(me)
-        && e.with(me, |p: &Packages| p.generation == generation)
+        && e.with_mut(me, |p: &mut Packages| p.shown.take(root, number))
             .unwrap_or(false);
     if newest {
         let list = Value::list(list.iter().map(LjosValue::to_value).collect());
@@ -340,10 +383,15 @@ fn show(e: &Engine, me: ObjectId, generation: u64, list: Vec<Json>) {
 }
 
 /// Every package installed, each as [`described`] says it; `None`, with
-/// why in `troubles`, when the store's folders cannot be read.
-fn listed(store: &Store, troubles: &mut Vec<String>) -> Option<Vec<Json>> {
+/// why in `troubles`, when the store's folders cannot be read. Called with
+/// [`CHANGING`] held, so that the read's number orders it.
+fn listed(store: &Store, troubles: &mut Vec<String>) -> Option<Read> {
     match store.list() {
-        Ok(all) => Some(all.iter().map(|p| described(store, p, troubles)).collect()),
+        Ok(all) => Some(Read {
+            root: store.root().to_path_buf(),
+            number: next_read(),
+            list: all.iter().map(|p| described(store, p, troubles)).collect(),
+        }),
         Err(why) => {
             troubles.push(format!("the packages cannot be listed: {why}"));
             None
@@ -452,8 +500,8 @@ fn promise<S: Send + 'static>(
                         warn(e, why);
                     }
                     if e.is_alive(me) {
-                        if let Some((generation, list)) = bump(e, me).zip(list) {
-                            show(e, me, generation, list);
+                        if let Some(read) = list {
+                            show(e, me, Some(&read.root), read.number, read.list);
                         }
                         let args = [
                             Value::from(kind.as_str()),
@@ -643,4 +691,46 @@ fn policy(e: &Engine, me: ObjectId) -> Result<Policy, String> {
 
 fn warn(e: &Engine, what: &str) {
     e.log(LogLevel::Warning, CATEGORY, format!("QML Packages: {what}"));
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn named(root: &str) -> Shown {
+        let mut shown = Shown::default();
+        shown.name(Some(PathBuf::from(root)));
+        shown
+    }
+
+    #[test]
+    fn a_read_that_reaches_the_ui_late_does_not_hide_a_later_one() {
+        let mut shown = named("/store");
+        // Two changes read the list as 1 and then 2; 2's answer arrives first.
+        assert!(shown.take(Some(Path::new("/store")), 2));
+        assert!(!shown.take(Some(Path::new("/store")), 1));
+        assert!(shown.take(Some(Path::new("/store")), 3));
+    }
+
+    #[test]
+    fn a_read_asked_for_first_is_shown_when_it_was_read_last() {
+        // A plain read asked for before a change, but which waited for the
+        // change and so saw it, wins over the change's own earlier read.
+        let mut shown = named("/store");
+        assert!(shown.take(Some(Path::new("/store")), 4));
+        assert!(shown.take(Some(Path::new("/store")), 5));
+        assert_eq!(shown.number, 5);
+    }
+
+    #[test]
+    fn a_read_of_a_store_no_longer_named_is_dropped() {
+        let mut shown = named("/old");
+        shown.name(Some(PathBuf::from("/new")));
+        assert!(!shown.take(Some(Path::new("/old")), 7));
+        assert!(!shown.take(None, 8));
+        assert!(shown.take(Some(Path::new("/new")), 6));
+        shown.name(None);
+        assert!(!shown.take(Some(Path::new("/new")), 9));
+        assert!(shown.take(None, 10));
+    }
 }

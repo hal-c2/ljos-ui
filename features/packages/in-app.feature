@@ -169,6 +169,40 @@ Feature: An application installs, rolls back and removes packages while it runs
       And the command's output mentions "listed org.example.hello 1.0.0"
       And the JSON file "packages/plugin/org.example.hello/current" has "/version" equal to "1.0.0"
 
+    Scenario: Two installs at once are both listed, whichever answers first
+      Given the file "other/manifest.json":
+        """json
+        { "kind": "plugin", "id": "org.example.other", "version": "2.0.0", "ljos": ">=0.0.0", "entry": "Other.ljos" }
+        """
+      And the file "other/Other.ljos":
+        """ljos
+        import Ljos.Ui
+        Item {}
+        """
+      And the package "other.ljplug" made of the directory "other"
+      And the file "Main.ljos":
+        """ljos
+        import Ljos.Core
+        import Ljos.Ui
+        import Ljos.Packages
+        import "answers.ts" as Answers
+        Item {
+          Packages { id: packages; folder: "packages"; kinds: ({ plugin: ".ljplug" }) }
+          Component.onCompleted: Promise.all([
+            packages.install("hello-1.ljplug", { consent: true }),
+            packages.install("other.ljplug"),
+          ]).then(() => {
+            const all = packages.installed
+            const ids = Array.isArray(all) ? all.map(Answers.packageOf).map((p: Answers.Package) => p.id).sort().join(", ") : "no list"
+            console.warn(`listed after both: ${ids}`)
+            App.quit()
+          })
+        }
+        """
+      When the author runs "ljos run Main.ljos --headless"
+      Then the command exits with status 0
+      And the command's output mentions "listed after both: org.example.hello, org.example.other"
+
   Rule: The application loads what it is switched to
 
     Scenario: An update switches a Loader to the new version, and a rollback back to the old
