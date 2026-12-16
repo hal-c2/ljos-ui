@@ -70,6 +70,7 @@ pub(crate) const PRIMITIVES: &[(&str, &str)] = &[
     ("qint64", "number"),
     ("qlonglong", "number"),
     ("quint64", "number"),
+    ("qulonglong", "number"),
     ("short", "number"),
     ("ushort", "number"),
     ("uchar", "number"),

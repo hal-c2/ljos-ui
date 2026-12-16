@@ -576,9 +576,60 @@ impl Type {
     }
 
     pub fn property(&'static self, name: &str) -> Option<&'static Property> {
-        self.find(false, &|ty| {
+        self.property_in(table(), name)
+    }
+
+    /// [`property`](Self::property) in `table`, which a test may write
+    /// itself.
+    fn property_in(&'static self, table: &'static Table, name: &str) -> Option<&'static Property> {
+        let found = self.find_in(table, false, &|ty| {
             ty.properties.iter().find(|property| property.name == name)
-        })
+        })?;
+        Some(self.narrowed(table, found).unwrap_or(found))
+    }
+
+    /// Where Qt's table declares an object property once on a base and
+    /// Ljós's own description of a type between this one and that base
+    /// says it again with a class built on Qt's (every sensor's `reading`
+    /// is a `SensorReading` to Qt's table, an `Accelerometer`'s is an
+    /// `AccelerometerReading` to Ljós's), the narrower one: the runtime
+    /// puts that there, and Qt's documentation says so too. Qt's table
+    /// still decides what the property is everywhere else.
+    fn narrowed(
+        &'static self,
+        table: &'static Table,
+        found: &Property,
+    ) -> Option<&'static Property> {
+        let base = table.classes.get(found.type_name)?;
+        let inherits = |mut index: usize| loop {
+            if index == *base {
+                return true;
+            }
+            match table.types[index].prototype {
+                Some(next) => index = next,
+                None => return false,
+            }
+        };
+        let mut ty = self;
+        // Only the types below the one Qt's table declares it on.
+        while !ty.properties.iter().any(|p| std::ptr::eq(p, found)) {
+            let said = ty.added.iter().find_map(|own| {
+                own.properties.iter().find(|p| {
+                    p.name == found.name
+                        && p.type_name != found.type_name
+                        && p.is_list == found.is_list
+                        && table
+                            .classes
+                            .get(p.type_name)
+                            .is_some_and(|at| inherits(*at))
+                })
+            });
+            if let Some(said) = said {
+                return Some(said);
+            }
+            ty = &table.types[ty.prototype?];
+        }
+        None
     }
 
     /// Whether the property `name` is `final` in this type: it is where it
