@@ -198,7 +198,8 @@ pub fn read(bytes: &[u8]) -> Result<Lightmaps, FileError> {
                     first: r.u32()?,
                     count: r.u32()?,
                 };
-                let end = part.first as usize + part.count as usize;
+                // Read from the file: on a 32-bit target the sum may not fit.
+                let end = (part.first as usize).saturating_add(part.count as usize);
                 if !part.first.is_multiple_of(3)
                     || !part.count.is_multiple_of(3)
                     || end > mesh.indices.len()
