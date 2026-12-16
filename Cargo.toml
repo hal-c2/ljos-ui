@@ -56,6 +56,13 @@ slotmap = { version = "1.1.1", default-features = false }
 # QtQuick3D.Physics, only through ljos_physics.
 rapier3d = "=0.36.1"
 smallvec = { version = "1.16", features = ["union"] }
+# The runtime's maps without std (std's HashMap is hashbrown with another
+# hasher); foldhash seeds itself where there is no OS randomness.
+hashbrown = { version = "0.17", default-features = false, features = ["default-hasher", "inline-more"] }
+# Lazy statics and locks without std (`ljos_runtime::sync`), guarded by a
+# critical section the host supplies.
+critical-section = "1.2"
+once_cell = { version = "1.21", default-features = false, features = ["critical-section"] }
 bitflags = "2.13"
 # QuickJS through Ljós's fork of rquickjs-sys, whose dtoa writes the
 # shortest digits (vendor/QUICKJS.md). rquickjs-core is copied only to

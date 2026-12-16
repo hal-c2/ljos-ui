@@ -26,11 +26,17 @@
 //! reported from inside a start or stop is queued and handled when the one
 //! in progress is done.
 
-use std::cell::RefCell;
-use std::collections::{HashMap, VecDeque};
-use std::fmt::Write as _;
-use std::rc::Rc;
-use std::sync::Arc;
+use alloc::collections::VecDeque;
+use alloc::format;
+use alloc::string::String;
+use alloc::vec;
+use alloc::vec::Vec;
+use core::cell::RefCell;
+
+use alloc::rc::Rc;
+use alloc::sync::Arc;
+use core::fmt::Write as _;
+use hashbrown::HashMap;
 
 use crate::fault::Fault;
 use crate::time::Time;
@@ -167,18 +173,18 @@ pub struct SupervisorTree<Cx> {
     inner: RefCell<Inner<Cx>>,
 }
 
-impl<Cx> std::fmt::Debug for SupervisorTree<Cx> {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+impl<Cx> core::fmt::Debug for SupervisorTree<Cx> {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         f.write_str(&self.dump())
     }
 }
 
 /// `ServiceSup` of ARCHITECTURE.md 9.4: 5 restarts in 30 s.
-pub const SERVICE_INTENSITY: Intensity = Intensity::new(5, std::time::Duration::from_secs(30));
+pub const SERVICE_INTENSITY: Intensity = Intensity::new(5, core::time::Duration::from_secs(30));
 /// `PluginSup` of ARCHITECTURE.md 9.4: 3 restarts in 60 s.
-pub const PLUGIN_INTENSITY: Intensity = Intensity::new(3, std::time::Duration::from_secs(60));
+pub const PLUGIN_INTENSITY: Intensity = Intensity::new(3, core::time::Duration::from_secs(60));
 /// What `AppSup` and `UiEngineSup` allow of their own children.
-pub const APP_INTENSITY: Intensity = Intensity::new(3, std::time::Duration::from_secs(5));
+pub const APP_INTENSITY: Intensity = Intensity::new(3, core::time::Duration::from_secs(5));
 
 /// The supervisors of the standard tree (ARCHITECTURE.md 9.4):
 ///

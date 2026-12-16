@@ -1,7 +1,9 @@
 //! The unit of schedulable work.
 
-use std::fmt;
-use std::marker::PhantomData;
+use alloc::boxed::Box;
+use alloc::vec::Vec;
+use core::fmt;
+use core::marker::PhantomData;
 
 use crate::budget::SliceBudget;
 use crate::fault::Fault;
@@ -46,7 +48,7 @@ impl<'a, C> JobCx<'a, C> {
     }
 
     pub(crate) fn take_spawned(&mut self) -> Vec<Box<dyn Job<C>>> {
-        std::mem::take(&mut self.spawned)
+        core::mem::take(&mut self.spawned)
     }
 }
 

@@ -1,5 +1,6 @@
 //! Lanes and logical owners (ARCHITECTURE.md 3.4, 9.1).
 
+use alloc::vec::Vec;
 /// Priority classes, served in declaration order every frame.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum Lane {

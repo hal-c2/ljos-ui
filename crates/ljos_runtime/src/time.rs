@@ -8,10 +8,12 @@
 //! JS interrupt slices are ~266 us. A `u64` of microseconds lasts half a
 //! million years, so arithmetic saturates instead of checking overflow.
 
-use std::ops::{Add, AddAssign, Sub};
-use std::sync::Arc;
-use std::sync::atomic::{AtomicU64, Ordering};
-use std::time::{Duration, Instant};
+use alloc::format;
+use alloc::sync::Arc;
+use core::ops::{Add, AddAssign, Sub};
+#[cfg(target_has_atomic = "64")]
+use core::sync::atomic::{AtomicU64, Ordering};
+use core::time::Duration;
 
 /// A point on a [`Clock`]'s monotonic timeline, in microseconds since the
 /// clock's epoch. Times from different clocks must not be mixed.
@@ -93,12 +95,15 @@ impl<T: Clock + ?Sized> Clock for Arc<T> {
     }
 }
 
-/// The real monotonic clock. Its epoch is its construction instant.
+/// The real monotonic clock. Its epoch is its construction instant. Only with
+/// `std`: a host without an operating system reads its own timer.
+#[cfg(feature = "std")]
 #[derive(Clone, Copy, Debug)]
 pub struct SystemClock {
     epoch: Instant,
 }
 
+#[cfg(feature = "std")]
 impl SystemClock {
     pub fn new() -> Self {
         Self {
@@ -107,25 +112,134 @@ impl SystemClock {
     }
 }
 
+#[cfg(feature = "std")]
 impl Default for SystemClock {
     fn default() -> Self {
         Self::new()
     }
 }
 
+#[cfg(feature = "std")]
 impl Clock for SystemClock {
     fn now(&self) -> Time {
         Time(duration_micros(self.epoch.elapsed()))
     }
 }
 
+/// A point in time for measuring how long work took: std's `Instant` with
+/// `std`. Code that measures (profiles, slow-turn warnings, deadlines on a
+/// slice of work) names this one, so it builds for a host without one.
+#[cfg(feature = "std")]
+pub use std::time::Instant;
+
+/// Without `std`, a point on the clock the host gave [`set_host_clock`]: the
+/// same measurements std's `Instant` gives, from the device's own timer.
+/// Before the host gives one, every `Instant` is the same point, so what is
+/// measured takes no time and nothing measured warns or runs out.
+#[cfg(not(feature = "std"))]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct Instant(Time);
+
+#[cfg(not(feature = "std"))]
+static HOST_CLOCK: crate::sync::OnceLock<&'static dyn Clock> = crate::sync::OnceLock::new();
+
+/// Gives [`Instant`] the host's monotonic clock. Only the first call counts:
+/// a clock that changed under measurements already taken would make them
+/// mean nothing.
+///
+/// # Errors
+///
+/// When a clock was already given; the one given stays.
+#[cfg(not(feature = "std"))]
+pub fn set_host_clock(clock: &'static dyn Clock) -> Result<(), &'static dyn Clock> {
+    HOST_CLOCK.set(clock).map_err(|_| clock)
+}
+
+/// Without `std`, the clock the host gave [`set_host_clock`], as a [`Clock`]:
+/// what [`SystemClock`] is on a desktop, for timers and animations. Before
+/// the host gives one it stands at [`Time::ZERO`], so nothing comes due.
+#[cfg(not(feature = "std"))]
+#[derive(Clone, Copy, Debug, Default)]
+pub struct HostClock;
+
+#[cfg(not(feature = "std"))]
+impl Clock for HostClock {
+    fn now(&self) -> Time {
+        Instant::now().0
+    }
+}
+
+#[cfg(not(feature = "std"))]
+impl Instant {
+    pub fn now() -> Instant {
+        Instant(HOST_CLOCK.get().map_or(Time::ZERO, |c| c.now()))
+    }
+
+    pub fn elapsed(&self) -> Duration {
+        Instant::now().saturating_duration_since(*self)
+    }
+
+    pub fn duration_since(&self, earlier: Instant) -> Duration {
+        self.saturating_duration_since(earlier)
+    }
+
+    pub fn saturating_duration_since(&self, earlier: Instant) -> Duration {
+        self.0.saturating_since(earlier.0)
+    }
+
+    pub fn checked_duration_since(&self, earlier: Instant) -> Option<Duration> {
+        (self.0 >= earlier.0).then(|| self.0.saturating_since(earlier.0))
+    }
+
+    pub fn checked_add(&self, d: Duration) -> Option<Instant> {
+        self.0
+            .0
+            .checked_add(u64::try_from(d.as_micros()).ok()?)
+            .map(|us| Instant(Time(us)))
+    }
+
+    pub fn checked_sub(&self, d: Duration) -> Option<Instant> {
+        self.0
+            .0
+            .checked_sub(u64::try_from(d.as_micros()).ok()?)
+            .map(|us| Instant(Time(us)))
+    }
+}
+
+#[cfg(not(feature = "std"))]
+impl Add<Duration> for Instant {
+    type Output = Instant;
+    fn add(self, rhs: Duration) -> Instant {
+        Instant(self.0.saturating_add(rhs))
+    }
+}
+
+#[cfg(not(feature = "std"))]
+impl Sub<Duration> for Instant {
+    type Output = Instant;
+    fn sub(self, rhs: Duration) -> Instant {
+        Instant(self.0.saturating_sub(rhs))
+    }
+}
+
+#[cfg(not(feature = "std"))]
+impl Sub<Instant> for Instant {
+    type Output = Duration;
+    fn sub(self, rhs: Instant) -> Duration {
+        self.saturating_duration_since(rhs)
+    }
+}
+
 /// A clock that only moves when told to. Clones share one timeline, so a test
-/// can hand a clone to the code under test and keep one to `advance`.
+/// can hand a clone to the code under test and keep one to `advance`. Only
+/// where 64-bit atomics are native: the 32-bit microcontrollers have none.
+#[cfg(target_has_atomic = "64")]
 #[derive(Clone, Debug, Default)]
 pub struct VirtualClock {
     now: Arc<AtomicU64>,
 }
 
+#[cfg(target_has_atomic = "64")]
 impl VirtualClock {
     pub fn new() -> Self {
         Self::default()
@@ -160,6 +274,7 @@ impl VirtualClock {
     }
 }
 
+#[cfg(target_has_atomic = "64")]
 impl Clock for VirtualClock {
     fn now(&self) -> Time {
         Time(self.now.load(Ordering::Acquire))
@@ -198,7 +313,7 @@ pub fn parse_rfc3339_ms(text: &str) -> Option<f64> {
         if end == start {
             return None;
         }
-        let digits = std::str::from_utf8(&b[start..end]).ok()?;
+        let digits = core::str::from_utf8(&b[start..end]).ok()?;
         frac_ms = format!("0.{digits}").parse::<f64>().ok()? * 1000.0;
         at = end;
     }

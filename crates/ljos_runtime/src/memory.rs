@@ -6,9 +6,13 @@
 //! most such caches need: least recently used first, bounded by bytes rather
 //! than by entry count.
 
-use std::collections::{BTreeMap, HashMap};
-use std::hash::Hash;
+use alloc::collections::BTreeMap;
+use alloc::vec::Vec;
+use core::hash::Hash;
+#[cfg(feature = "std")]
 use std::path::Path;
+
+use hashbrown::HashMap;
 
 /// Why a cache is asked to release memory.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -64,25 +68,38 @@ pub fn image_cache_budget(class: DeviceClass, memory: Option<u64>) -> usize {
 /// Physical memory of this machine in bytes, where the platform says so
 /// cheaply (Linux and Android read `/proc/meminfo`).
 pub fn physical_memory() -> Option<u64> {
-    if !cfg!(any(target_os = "linux", target_os = "android")) {
-        return None;
+    #[cfg(feature = "std")]
+    {
+        if !cfg!(any(target_os = "linux", target_os = "android")) {
+            return None;
+        }
+        let text = std::fs::read_to_string("/proc/meminfo").ok()?;
+        parse_meminfo(&text)
     }
-    let text = std::fs::read_to_string("/proc/meminfo").ok()?;
-    parse_meminfo(&text)
+    // With no operating system there is nobody to ask: the host knows its
+    // own memory and budgets its caches itself.
+    #[cfg(not(feature = "std"))]
+    None
 }
 
 /// The memory this process may use in bytes: the machine's, or less when a
 /// cgroup it is in has a lower `memory.max` (a container, a systemd unit),
 /// where the platform says so cheaply.
 pub fn usable_memory() -> Option<u64> {
-    if !cfg!(any(target_os = "linux", target_os = "android")) {
-        return None;
+    #[cfg(feature = "std")]
+    {
+        if !cfg!(any(target_os = "linux", target_os = "android")) {
+            return None;
+        }
+        usable_memory_under(Path::new("/"))
     }
-    usable_memory_under(Path::new("/"))
+    #[cfg(not(feature = "std"))]
+    None
 }
 
 /// [`usable_memory`] as the system files under `root` say it:
 /// `proc/meminfo`, `proc/self/cgroup` and `sys/fs/cgroup`.
+#[cfg(feature = "std")]
 pub fn usable_memory_under(root: &Path) -> Option<u64> {
     let ram = std::fs::read_to_string(root.join("proc/meminfo"))
         .ok()
@@ -98,6 +115,7 @@ pub fn usable_memory_under(root: &Path) -> Option<u64> {
 
 /// The lowest `memory.max` of the unified-hierarchy cgroup `/proc/self/cgroup`
 /// names and of every group above it: a parent's limit binds its children.
+#[cfg(feature = "std")]
 fn cgroup_limit(mount: &Path, proc_cgroup: &str) -> Option<u64> {
     let path = proc_cgroup
         .lines()
@@ -119,6 +137,7 @@ fn cgroup_limit(mount: &Path, proc_cgroup: &str) -> Option<u64> {
     lowest
 }
 
+#[cfg(feature = "std")]
 fn parse_meminfo(text: &str) -> Option<u64> {
     let line = text.lines().find(|l| l.starts_with("MemTotal:"))?;
     let kib: u64 = line.split_ascii_whitespace().nth(1)?.parse().ok()?;
@@ -146,8 +165,8 @@ pub struct ByteLru<K, V> {
     budget: usize,
 }
 
-impl<K, V> std::fmt::Debug for ByteLru<K, V> {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+impl<K, V> core::fmt::Debug for ByteLru<K, V> {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         f.debug_struct("ByteLru")
             .field("entries", &self.slots.len())
             .field("bytes", &self.bytes)

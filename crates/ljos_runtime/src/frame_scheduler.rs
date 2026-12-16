@@ -27,9 +27,11 @@
 //! [`TimerKind::Animation`] deadlines (a `PauseAnimation` end, say) are snapped
 //! up to the next tick, since no frame can run between ticks anyway.
 
-use std::collections::{BTreeSet, HashMap};
-use std::ops::Range;
-use std::time::Duration;
+use alloc::collections::BTreeSet;
+
+use core::ops::Range;
+use core::time::Duration;
+use hashbrown::HashMap;
 
 use bitflags::bitflags;
 
@@ -255,8 +257,8 @@ impl FrameScheduler {
     /// marks and animation request, and anchors the frame-tick grid. Timers are
     /// not consumed here; drain them with [`Self::due`].
     pub fn begin_frame(&mut self, now: Time) -> WakeReasons {
-        let mut reasons = std::mem::take(&mut self.pending);
-        if std::mem::take(&mut self.animating) {
+        let mut reasons = core::mem::take(&mut self.pending);
+        if core::mem::take(&mut self.animating) {
             reasons |= WakeReasons::ANIMATION;
         }
         for &(_, id) in self.by_deadline.range(..=(now, TimerId(u64::MAX))) {
