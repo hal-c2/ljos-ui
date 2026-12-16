@@ -19,6 +19,7 @@ mod design;
 mod fake_media;
 mod fmt;
 mod generated;
+mod glyphs;
 #[cfg(feature = "dhat-heap")]
 mod heap;
 
@@ -114,6 +115,10 @@ enum Command {
     /// beside them, for an application that compiles none at run time:
     /// `--check` says which are missing or out of date.
     Shaders(shaders::Shaders),
+    /// Bake the glyphs a program reaches, at the sizes and weights its
+    /// styles name, into one read-only file for a device that lays text
+    /// out with no shaper (`ljos_glyphs`).
+    Glyphs(glyphs::Glyphs),
     /// Make an update of an installed program's QML: compile a directory
     /// into a pack for the program (`--for` its binary or the `kept.json`
     /// its build wrote) and say whether it takes it. Exits with 2, writing
@@ -271,6 +276,11 @@ fn run() -> anyhow::Result<()> {
         Command::Migrate(migrate) => match migrate.run() {
             0 => Ok(()),
             status => exit(i32::from(status)),
+        },
+        // 1 is a style the bake cannot know.
+        Command::Glyphs(glyphs) => match glyphs.run()? {
+            0 => Ok(()),
+            status => exit(status),
         },
         // As `fmt`: 1 is `--check` finding work, 2 a shader in error.
         Command::Shaders(shaders) => match shaders.run() {

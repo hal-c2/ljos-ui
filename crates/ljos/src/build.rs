@@ -1199,6 +1199,25 @@ impl Options {
         Ok(fonts::subset(&mut scratch, &self.subset, reach, characters))
     }
 
+    /// Every character a program built from `dirs` for `reach` may draw,
+    /// as a font cut to it keeps them: those `reach` writes out, those of
+    /// the catalogues the pack carries, and those every program formats
+    /// and elides with while it runs. What a bake of glyphs for a device
+    /// without a shaper holds (`ljos glyphs`).
+    pub fn kept_characters(
+        &self,
+        dirs: &[&Path],
+        reach: &Reach,
+    ) -> Result<BTreeSet<char>, BuildError> {
+        let shaking = catalogs::Shaking {
+            reach: reach.root.is_some().then_some(reach),
+            locales: self.locales.as_ref(),
+        };
+        let mut scratch = MapSource::new();
+        let (_, characters) = catalogs::carry(&mut scratch, dirs, &shaking)?;
+        Ok(fonts::kept_characters(reach, characters))
+    }
+
     /// Puts the files under `dirs` this build carries into `source`: of
     /// them, those `reach` names when there is a `reach`, the others
     /// listed as left out.

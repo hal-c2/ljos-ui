@@ -523,7 +523,10 @@ impl Fonts {
 /// carries). The text of a data file the program reads (a JSON model of
 /// icon code points) is not among them: a font it draws in is not one to
 /// name to `--subset-font`.
-fn kept_characters(reach: &Reach, more: impl IntoIterator<Item = char>) -> BTreeSet<char> {
+pub(super) fn kept_characters(
+    reach: &Reach,
+    more: impl IntoIterator<Item = char>,
+) -> BTreeSet<char> {
     reach
         .characters
         .chars()

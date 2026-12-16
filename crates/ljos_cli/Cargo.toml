@@ -20,6 +20,9 @@ ljos_mcp_author = { path = "../ljos_mcp_author" }
 # `ljos i18n extract`: the compiler finds the texts, ljos_i18n writes `.ts` and `.po`.
 ljos_aot = { path = "../ljos_aot" }
 ljos_compiler = { path = "../ljos_compiler" }
+# `ljos glyphs`: the baker of a device's glyphs, and the format it writes.
+ljos_glyphs = { path = "../ljos_glyphs" }
+ljos_glyphs_bake = { path = "../ljos_glyphs_bake" }
 ljos_i18n = { path = "../ljos_i18n", features = ["po"] }
 # `ljos design export` writes the files of Ljos.Design.
 ljos_design = { path = "../ljos_design" }
