@@ -172,6 +172,10 @@ fi
 # reads its options there, says whether the program takes the update, and
 # writes the update's pack only when it does.
 if [ -n "$update_for" ]; then
+  # The key is the program's, built in: an update is checked against the
+  # key its program has, so naming one here would change nothing.
+  [ -z "$update_key" ] ||
+    die "$(task_name): --update-key builds a program that takes signed updates; an update is signed with --sign"
   update_for="$(from_asked "$update_for")"
   [ -f "$update_for" ] || die "$(task_name): $update_for is not a file"
   update_args=(update "$dir" --for "$update_for")
