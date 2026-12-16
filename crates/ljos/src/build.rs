@@ -257,6 +257,22 @@ pub enum BuildError {
     /// ([`Options::write_update`]): the program would refuse it.
     #[error(transparent)]
     Refused(#[from] Box<Missing>),
+    /// An update key is not one ([`Options::with_update_key`]).
+    #[error(
+        "{key:?} is not an update key: a key is the 64 hex digits of an ed25519 public key, as `ljos update --new-key` writes into its `.pub` file"
+    )]
+    UpdateKey { key: String },
+    /// The program takes only updates signed with its key, and this one
+    /// was not given a key to sign with ([`Options::signing`]).
+    #[error(
+        "the program takes only updates signed with its key {key}: sign this one with --sign and the program's key file (`ljos update --sign KEYFILE`)"
+    )]
+    Unsigned { key: String },
+    /// The key an update would be signed with is not the program's.
+    #[error(
+        "the key {found} is not the key the program takes updates signed with ({key}): sign it with the program's key file"
+    )]
+    OtherKey { found: String, key: String },
 }
 
 /// Compiles every `.qml` file under `dir` into the pack `out`, against
@@ -422,6 +438,21 @@ pub struct Options {
     /// out: the shared runtime loads each from the set when a file
     /// imports it (docs/research/15-runtime-modules.md §4).
     loaded: Vec<Crate>,
+    /// The public key, as lower-case hex, the program takes updates signed
+    /// with ([`with_update_key`](Self::with_update_key)).
+    update_key: Option<String>,
+    /// The key an update is signed with ([`signing`](Self::signing)).
+    signing: Option<Seed>,
+}
+
+/// A signing key's seed, which never shows in a build's debug output.
+#[derive(Clone)]
+struct Seed([u8; ljos_engine::update::signed::SEED_LEN]);
+
+impl std::fmt::Debug for Seed {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("Seed(..)")
+    }
 }
 
 /// What a shaken build leaves out of the files it carries
@@ -560,6 +591,8 @@ impl Default for Options {
             locales: None,
             subset: Vec::new(),
             loaded: Vec::new(),
+            update_key: None,
+            signing: None,
         }
     }
 }
@@ -604,6 +637,30 @@ impl Options {
     #[must_use]
     pub fn without_files(mut self) -> Self {
         self.files.clear();
+        self
+    }
+
+    /// The program takes only updates signed with the key whose public
+    /// half `hex` spells, 64 hex digits as `ljos update --new-key` writes
+    /// into its `.pub` file (ARCHITECTURE §12.2): its kept set
+    /// ([`Installed::update_key`]) says so, and `ljos update` refuses up
+    /// front to make an update for it that is not signed with the key.
+    /// Fails on what is not a key.
+    pub fn with_update_key(mut self, hex: &str) -> Result<Self, BuildError> {
+        use ljos_engine::update::signed;
+        let key = signed::from_hex(hex).ok_or_else(|| BuildError::UpdateKey {
+            key: hex.trim().to_owned(),
+        })?;
+        self.update_key = Some(signed::to_hex(&key));
+        Ok(self)
+    }
+
+    /// An update this build writes ([`write_update`](Self::write_update))
+    /// is signed with the key of `seed`, the 32 bytes a key file of `ljos
+    /// update --new-key` holds as hex.
+    #[must_use]
+    pub fn signing(mut self, seed: [u8; ljos_engine::update::signed::SEED_LEN]) -> Self {
+        self.signing = Some(Seed(seed));
         self
     }
 
@@ -1648,6 +1705,7 @@ impl Options {
             left_out: closure.registration.left_out.clone(),
             style_files,
             needs,
+            update_key: self.update_key.clone(),
             ..Installed::default()
         }
     }
@@ -1689,6 +1747,7 @@ impl Options {
             options.files = files.clone();
         }
         options.strip_docs = installed.strip_docs;
+        options.update_key = installed.update_key.clone();
         options
     }
 
@@ -1758,7 +1817,10 @@ impl Options {
     /// describes, built with [`for_installed`](Self::for_installed)'s
     /// options and these crates. Fails with what the program lacks when it
     /// would refuse the update, and writes nothing then: what `ljos update`
-    /// says up front. Hands back what the update reaches.
+    /// says up front. So it does, before it compiles anything, when the
+    /// program takes only updates signed with its key and this build signs
+    /// with none or another ([`signing`](Self::signing)). Signs the update
+    /// when it is given a key. Hands back what the update reaches.
     pub fn write_update(
         &self,
         dirs: &[&Path],
@@ -1766,11 +1828,38 @@ impl Options {
         installed: &Installed,
         out: &Path,
     ) -> Result<Wants, BuildError> {
+        use ljos_engine::update::signed;
+        let public = self
+            .signing
+            .as_ref()
+            .map(|seed| signed::to_hex(&signed::public_key(&seed.0)));
+        if let Some(key) = &installed.update_key {
+            match &public {
+                None => return Err(BuildError::Unsigned { key: key.clone() }),
+                Some(found) if found != key => {
+                    return Err(BuildError::OtherKey {
+                        found: found.clone(),
+                        key: key.clone(),
+                    });
+                }
+                Some(_) => {}
+            }
+        }
         let (source, oracle, engine) =
             registered_source(dirs, &self.crates, register, self.controls_style(dirs))?;
         let (pack, wants) = self.update_pack(&source, dirs, &engine, &oracle)?;
         installed.takes(&wants)?;
-        write_pack(&pack, out)?;
+        match &self.signing {
+            Some(seed) => std::fs::write(out, signed::sign(&seed.0, &pack)).map_err(|source| {
+                BuildError::Write {
+                    path: out.to_path_buf(),
+                    source,
+                }
+            })?,
+            None => {
+                write_pack(&pack, out)?;
+            }
+        }
         Ok(wants)
     }
 

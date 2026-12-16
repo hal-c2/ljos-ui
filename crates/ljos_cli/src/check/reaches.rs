@@ -179,6 +179,10 @@ pub fn run(check: &Check) -> anyhow::Result<()> {
                 .map(String::as_str)
                 .filter_map(Need::from_feature),
         );
+        let options = match &check.update_key {
+            Some(key) => options.with_update_key(&crate::update::public_key(key)?)?,
+            None => options,
+        };
         let installed = options.linking(linked).installed(&engine, &reach, &oracle);
         std::fs::write(kept, installed.to_json())
             .with_context(|| format!("cannot write {}", kept.display()))?;

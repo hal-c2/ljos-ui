@@ -1334,3 +1334,227 @@ Feature: A program built from a directory carries only what its files reach
       Then the command exits with status 2
       And the command's output mentions "does not fit app"
       And the command's output mentions "QtQuick.Shapes.Shape"
+
+  Rule: A program built with an update key takes only updates signed with it
+
+    An update travels to programs already installed, so a program can be
+    built to run only the updates its author signed (ARCHITECTURE §12.2):
+    `ljos update --new-key` makes a key, its public half goes into the
+    program's kept set (`ljos check --kept --update-key`, `mise run bundle
+    --update-key`), and `ljos update --sign` signs an update with it. The
+    program checks the signature before it reads anything else of the
+    update: one that is unsigned, signed with another key, or changed
+    after it was signed is refused with an error saying which, and the
+    program runs the pack it was built with. `ljos update` refuses up
+    front, writing nothing, an update for such a program that it is not
+    given the key to sign.
+
+    Background:
+      Given the file "Main.qml":
+        """qml
+        import QtQuick
+        Item {
+          Timer {
+            interval: 10; running: true
+            onTriggered: {
+              console.log("ran the first")
+              Qt.quit()
+            }
+          }
+        }
+        """
+      And the file "second/Main.qml":
+        """qml
+        import QtQuick
+        Item {
+          Timer {
+            interval: 10; running: true
+            onTriggered: {
+              console.log("ran the second")
+              Qt.quit()
+            }
+          }
+        }
+        """
+      And the author's environment has no "MISE_ORIGINAL_CWD"
+
+    Scenario: An update signed with the program's key runs
+      Given the shaken program takes only updates signed with its key
+      When the shaken program runs with the update in "second" signed with its key
+      Then the packed application's errors mention "debug: ran the second"
+      And the packed application's errors do not mention "was not applied"
+
+    Scenario: An unsigned update is refused, and the program runs its own pack
+      Given the shaken program takes only updates signed with its key
+      When the shaken program runs with the update in "second"
+      Then the packed application's errors mention "was not applied"
+      And the packed application's errors mention "is not signed"
+      And the packed application's errors mention "ljos update --sign"
+      And the packed application's errors mention "debug: ran the first"
+      And the packed application's errors do not mention "ran the second"
+
+    Scenario: An update signed with another key is refused, naming both keys
+      Given the shaken program takes only updates signed with its key
+      When the shaken program runs with the update in "second" signed with another key
+      Then the packed application's errors mention "was not applied"
+      And the packed application's errors mention "signed with the key"
+      And the packed application's errors mention "debug: ran the first"
+
+    Scenario: An update changed after it was signed is refused before it is read
+      Given the shaken program takes only updates signed with its key
+      When the shaken program runs with the update in "second" signed with its key and changed after
+      Then the packed application's errors mention "was not applied"
+      And the packed application's errors mention "its signature does not match"
+      And the packed application's errors mention "debug: ran the first"
+
+    Scenario: A program with no update key checks a signed update against the key it carries
+      When the shaken program runs with the update in "second" signed with its key and changed after
+      Then the packed application's errors mention "its signature does not match"
+      And the packed application's errors mention "debug: ran the first"
+
+    Scenario: A program with no update key takes an unsigned update
+      When the shaken program runs with the update in "second"
+      Then the packed application's errors mention "debug: ran the second"
+
+    Scenario: The author makes a key, and the update the key signs fits
+      When the author runs "ljos update --new-key app.key"
+      Then the command exits with status 0
+      And the command's output mentions "wrote app.key and app.key.pub"
+      When the author runs "ljos check . --reaches --shake types --update-key app.key.pub --kept app.kept.json"
+      And the author runs "ljos update second --for app.kept.json --sign app.key --out second.pack"
+      Then the command exits with status 0
+      And the command's output mentions "fits app.kept.json (shaken as types)"
+      And the command's output mentions "wrote second.pack"
+      And the command's output mentions "signed with"
+
+    Scenario: A key is never written over
+      When the author runs "ljos update --new-key app.key"
+      And the author runs "ljos update --new-key app.key"
+      Then the command exits with status 1
+      And the command's output mentions "app.key already exists"
+
+    Scenario: An update for a program with a key is refused up front unless it is signed
+      When the author runs "ljos update --new-key app.key"
+      And the author runs "ljos check . --reaches --shake types --update-key app.key.pub --kept app.kept.json"
+      And the author runs "ljos update second --for app.kept.json --out second.pack"
+      Then the command exits with status 2
+      And the command's output mentions "takes only updates signed with its key"
+      And the command's output mentions "--sign"
+      And the command's output does not mention "wrote"
+
+    Scenario: An update signed with a key that is not the program's is refused up front
+      When the author runs "ljos update --new-key app.key"
+      And the author runs "ljos update --new-key other.key"
+      And the author runs "ljos check . --reaches --shake types --update-key app.key.pub --kept app.kept.json"
+      And the author runs "ljos update second --for app.kept.json --sign other.key --out second.pack"
+      Then the command exits with status 2
+      And the command's output mentions "is not the key app.kept.json takes updates signed with"
+      And the command's output does not mention "wrote"
+
+    Scenario: The bundle signs an update with the key it is given
+      When the author runs "ljos update --new-key app.key"
+      And the author runs "ljos check . --reaches --shake types --update-key app.key.pub --kept app.kept.json"
+      And the author runs "mise-tasks/bundle second --update-for app.kept.json --sign app.key --dry"
+      Then the command exits with status 0
+      And the command's output mentions "fits app.kept.json (shaken as types)"
+      And the command's output mentions "signed with"
+
+  Rule: An update runs on trial and is kept only after a healthy start
+
+    A program that takes updates into slots (`ljos::App::update_slots`)
+    keeps two: the update it runs, and the one before it. A new update
+    goes into the other slot and runs on trial at the next start
+    (ARCHITECTURE §12.2). It is kept, promoted, once the program has run
+    it for a quiet while (30 seconds; `LJOS_UPDATE_TRIAL_MS` sets another)
+    with no supervisor given up. A trial whose program ends before then,
+    by crashing or otherwise, is rolled back at the next start, which runs
+    the update before it, or the pack the program was built with. The
+    program, or its server through it, can also roll back an update: the
+    one on trial, else the one it runs, to the one before.
+
+    Background:
+      Given the file "Main.qml":
+        """qml
+        import QtQuick
+        Item {
+          Timer {
+            interval: 10; running: true
+            onTriggered: {
+              console.log("ran the first")
+              Qt.quit()
+            }
+          }
+        }
+        """
+      And the file "second/Main.qml":
+        """qml
+        import QtQuick
+        Item {
+          Timer {
+            interval: 10; running: true
+            onTriggered: {
+              console.log("ran the second")
+              Qt.quit()
+            }
+          }
+        }
+        """
+      And the file "third/Main.qml":
+        """qml
+        import QtQuick
+        Item {
+          Timer {
+            interval: 10; running: true
+            onTriggered: {
+              console.log("ran the third")
+              Qt.quit()
+            }
+          }
+        }
+        """
+      And the author's environment has no "MISE_ORIGINAL_CWD"
+
+    Scenario: A new update runs on trial at the next start
+      When the shaken program receives the update in "second" and starts
+      Then the packed application's errors mention "on trial"
+      And the packed application's errors mention "debug: ran the second"
+
+    Scenario: A trial that ends before it is promoted is rolled back at the next start
+      When the shaken program receives the update in "second" and starts
+      And the shaken program starts again
+      Then the packed application's errors mention "rolled back"
+      And the packed application's errors mention "debug: ran the first"
+      And the packed application's errors do not mention "ran the second"
+
+    Scenario: A trial that runs a quiet while is promoted, and runs at every start after
+      Given an update on trial is promoted after 0 milliseconds of quiet
+      When the shaken program receives the update in "second" and starts
+      Then the packed application's errors mention "promoted"
+      When the shaken program starts again
+      Then the packed application's errors mention "debug: ran the second"
+      And the packed application's errors do not mention "on trial"
+      And the packed application's errors do not mention "rolled back"
+
+    Scenario: A forced roll back returns to the update before, then to the program's own pack
+      Given an update on trial is promoted after 0 milliseconds of quiet
+      When the shaken program receives the update in "second" and starts
+      And the shaken program receives the update in "third" and starts
+      And the shaken program is told to roll back and starts
+      Then the packed application's errors mention "debug: ran the second"
+      When the shaken program is told to roll back and starts
+      Then the packed application's errors mention "debug: ran the first"
+
+    Scenario: A trial the program refuses is rolled back at once
+      Given the shaken program takes only updates signed with its key
+      When the shaken program receives the update in "second" and starts
+      Then the packed application's errors mention "is not signed"
+      And the packed application's errors mention "rolled back"
+      And the packed application's errors mention "debug: ran the first"
+
+    Scenario: A signed trial is checked at every start
+      Given the shaken program takes only updates signed with its key
+      And an update on trial is promoted after 0 milliseconds of quiet
+      When the shaken program receives the update in "second" signed with its key and starts
+      And the shaken program starts again
+      Then the packed application's errors mention "debug: ran the second"
+      And the packed application's errors do not mention "was not applied"

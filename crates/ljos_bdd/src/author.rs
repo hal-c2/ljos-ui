@@ -29,7 +29,7 @@ mod packed;
 pub(crate) mod rate;
 mod set;
 pub use desktop::Setting;
-pub use packed::{Errors, Given, Log, Packing};
+pub use packed::{Errors, Given, Log, Packing, Signing};
 pub use set::{Dynamic, Mapped, Program, Set, static_program_stands_alone};
 
 use crate::backend::{
@@ -455,6 +455,8 @@ struct Rig {
     /// What a shaken program built for a style logged of the style it was
     /// started with, a line each.
     shaken_errors: Option<String>,
+    /// How a shaken program takes its updates (§7 S9).
+    updates: packed::Updates,
 }
 
 /// A real parent, a shell, with `ljos` as its child: killing the shell
@@ -533,6 +535,7 @@ impl Rig {
             reach: None,
             packing: None,
             shaken_errors: None,
+            updates: packed::Updates::default(),
         })
     }
 
@@ -1616,8 +1619,50 @@ impl Slot {
     /// # Errors
     /// The project or the update does not compile, the program cannot be
     /// built, or it fails or does not end.
-    pub fn run_updated(&mut self, files: &Files, update: &str) -> Result<(), String> {
-        self.rig(files)?.run_updated(update)
+    pub fn run_updated(
+        &mut self,
+        files: &Files,
+        update: &str,
+        signing: Signing,
+    ) -> Result<(), String> {
+        self.rig(files)?.run_updated(update, signing)
+    }
+
+    /// Starts the project packed shaken with its updates in slots, as
+    /// `App::update_slots` keeps them: the update in its directory
+    /// `update`, signed as `signing` says, staged first when one is
+    /// given, and the slots rolled back first when `roll_back` (§7 S9).
+    ///
+    /// # Errors
+    /// The project or the update does not compile, the program cannot be
+    /// built, or it fails or does not end.
+    pub fn start_slotted(
+        &mut self,
+        files: &Files,
+        update: Option<(&str, Signing)>,
+        roll_back: bool,
+    ) -> Result<(), String> {
+        self.rig(files)?.start_slotted(update, roll_back)
+    }
+
+    /// The shaken program is built with an update key, and takes only
+    /// updates signed with it.
+    ///
+    /// # Errors
+    /// The project's files cannot be written.
+    pub fn updates_signed_only(&mut self, files: &Files) -> Result<(), String> {
+        self.rig(files)?.updates.signed_only = true;
+        Ok(())
+    }
+
+    /// An update on trial is promoted after `ms` milliseconds of quiet
+    /// (`LJOS_UPDATE_TRIAL_MS`).
+    ///
+    /// # Errors
+    /// The project's files cannot be written.
+    pub fn trial_quiet(&mut self, files: &Files, ms: u64) -> Result<(), String> {
+        self.rig(files)?.updates.trial_ms = Some(ms);
+        Ok(())
     }
 
     /// Starts the project as a packed application and leaves it running.

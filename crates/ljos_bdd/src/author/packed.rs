@@ -39,6 +39,55 @@ pub enum Errors {
     Closed,
 }
 
+/// The seed of the key a shaken program's updates are signed with, when
+/// the program takes only those, and of another key. Fixed, so that a
+/// failing scenario names the same keys each run.
+const OWN_SEED: [u8; 32] = [1; 32];
+const OTHER_SEED: [u8; 32] = [2; 32];
+
+/// How an update a shaken program is given is signed (§7 S9).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Signing {
+    /// Not signed.
+    Unsigned,
+    /// With the program's key.
+    Own,
+    /// With a key that is not the program's.
+    Other,
+    /// With the program's key, and changed after.
+    OwnChanged,
+}
+
+impl Signing {
+    /// `pack` as an update signed this way.
+    fn apply(self, pack: Vec<u8>) -> Vec<u8> {
+        use ljos_engine::update::signed;
+        match self {
+            Signing::Unsigned => pack,
+            Signing::Own => signed::sign(&OWN_SEED, &pack),
+            Signing::Other => signed::sign(&OTHER_SEED, &pack),
+            Signing::OwnChanged => {
+                let mut signed = signed::sign(&OWN_SEED, &pack);
+                if let Some(last) = signed.last_mut() {
+                    *last ^= 1;
+                }
+                signed
+            }
+        }
+    }
+}
+
+/// How a shaken program takes its updates, as the scenario set it up.
+#[derive(Clone, Debug, Default)]
+pub(super) struct Updates {
+    /// It was built with an update key and takes only updates signed
+    /// with it.
+    pub(super) signed_only: bool,
+    /// How long an update runs on trial before it is promoted
+    /// (`LJOS_UPDATE_TRIAL_MS`), when not the program's own.
+    pub(super) trial_ms: Option<u64>,
+}
+
 /// What a run of the packed application is given besides its pack: the
 /// application's own arguments, and variables set in its environment.
 #[derive(Clone, Debug, Default)]
@@ -150,39 +199,14 @@ impl Rig {
     }
 
     /// The project packed shaken, as a program built from it keeps it,
-    /// run with an update made of the QML in its directory `update`
-    /// (docs/research/14-tree-shaking.md §7, S9). The update is made for
-    /// the program as `ljos update` makes it, from the set the program
-    /// kept, but not checked here: the program's own check is what the
-    /// scenario sees.
-    pub(super) fn run_updated(&mut self, update: &str) -> Result<(), String> {
-        let mut packing = self.packing.clone().unwrap_or_default();
-        packing.shaken = true;
-        self.pack(&packing)?;
-        let engine = ljos::engine();
-        let oracle = ljos::build::EngineOracle::from_engine(&engine);
-        // The rig packs shaken by `pack_reached`; the kept set is a build
-        // that shakes by types, what `mise run bundle` asks for, read as
-        // the build reads it: compiled and reached against the engine, as
-        // the update is below, not against the table the rig packs with.
-        let options = options(&packing).with_shake(ljos::build::Shake::Types);
-        let built = ljos::dev::compile(self.dir.path(), Some(&engine), ljos::dev::OnError::Fail)
-            .map_err(|e| format!("the project does not compile against the engine: {e}"))?;
-        let reach = options.reach(&built, &[self.dir.path()], &oracle);
-        let installed = options.installed(&engine, &reach, &oracle);
-        // In the form the program carries in `modules.rs`'s `KEPT`, which
-        // `App::update` reads.
-        let kept = self.outside.path().join("kept.bin");
-        std::fs::write(&kept, installed.to_binary())
-            .map_err(|e| format!("cannot write the kept set: {e}"))?;
-        let dir = self.dir.path().join(update);
-        let source = ljos::dev::compile(&dir, Some(&engine), ljos::dev::OnError::Fail)
-            .map_err(|e| format!("the update does not compile: {e}"))?;
-        let (pack, _) = ljos::build::Options::for_installed(&installed)
-            .update_pack(&source, &[dir.as_path()], &engine, &oracle)
-            .map_err(|e| format!("the update cannot be packed: {e}"))?;
-        let file = self.outside.path().join("update.pack");
-        std::fs::write(&file, pack).map_err(|e| format!("cannot write the update: {e}"))?;
+    /// run with an update made of the QML in its directory `update` and
+    /// signed as `signing` says (docs/research/14-tree-shaking.md §7, S9).
+    /// The update is made for the program as `ljos update` makes it, from
+    /// the set the program kept, but not checked here: the program's own
+    /// check is what the scenario sees.
+    pub(super) fn run_updated(&mut self, update: &str, signing: Signing) -> Result<(), String> {
+        let (kept, installed, engine, oracle) = self.kept()?;
+        let file = self.update_file(update, signing, &installed, &engine, &oracle)?;
         let given = Given {
             args: Vec::new(),
             env: vec![
@@ -191,6 +215,101 @@ impl Rig {
             ],
         };
         self.run_packed(Log::Stderr, Errors::Read, &given)
+    }
+
+    /// The shaken program started with its updates in slots beside the
+    /// project (`App::update_slots`), the update in the directory
+    /// `update` signed as `signing` says staged first when one is given,
+    /// and the slots rolled back first when `roll_back` (§7 S9).
+    pub(super) fn start_slotted(
+        &mut self,
+        update: Option<(&str, Signing)>,
+        roll_back: bool,
+    ) -> Result<(), String> {
+        let (kept, installed, engine, oracle) = self.kept()?;
+        let slots = self.outside.path().join("slots");
+        let mut env = vec![
+            ("LJOS_PACKED_KEPT".to_owned(), kept.display().to_string()),
+            ("LJOS_PACKED_SLOTS".to_owned(), slots.display().to_string()),
+        ];
+        if let Some((update, signing)) = update {
+            let file = self.update_file(update, signing, &installed, &engine, &oracle)?;
+            env.push(("LJOS_PACKED_STAGE".to_owned(), file.display().to_string()));
+        }
+        if roll_back {
+            env.push(("LJOS_PACKED_ROLL_BACK".to_owned(), "1".to_owned()));
+        }
+        if let Some(ms) = self.updates.trial_ms {
+            env.push((ljos_engine::update::TRIAL_MS_VAR.to_owned(), ms.to_string()));
+        }
+        let given = Given {
+            args: Vec::new(),
+            env,
+        };
+        self.run_packed(Log::Stderr, Errors::Read, &given)
+    }
+
+    /// The project packed shaken, and the set a program built from it
+    /// kept, written in the form the program carries in `modules.rs`'s
+    /// `KEPT`, which `App::update` reads.
+    fn kept(
+        &mut self,
+    ) -> Result<
+        (
+            PathBuf,
+            ljos_engine::update::Installed,
+            ljos_engine::Engine,
+            ljos::build::EngineOracle,
+        ),
+        String,
+    > {
+        let mut packing = self.packing.clone().unwrap_or_default();
+        packing.shaken = true;
+        self.pack(&packing)?;
+        let engine = ljos::engine();
+        let oracle = ljos::build::EngineOracle::from_engine(&engine);
+        // The rig packs shaken by `pack_reached`; the kept set is a build
+        // that shakes by types, what `mise run bundle` asks for, read as
+        // the build reads it: compiled and reached against the engine, as
+        // the update is, not against the table the rig packs with.
+        let mut options = options(&packing).with_shake(ljos::build::Shake::Types);
+        if self.updates.signed_only {
+            let key = ljos_engine::update::signed::public_key(&OWN_SEED);
+            options = options
+                .with_update_key(&ljos_engine::update::signed::to_hex(&key))
+                .map_err(|e| format!("the update key is refused: {e}"))?;
+        }
+        let built = ljos::dev::compile(self.dir.path(), Some(&engine), ljos::dev::OnError::Fail)
+            .map_err(|e| format!("the project does not compile against the engine: {e}"))?;
+        let reach = options.reach(&built, &[self.dir.path()], &oracle);
+        let installed = options.installed(&engine, &reach, &oracle);
+        let kept = self.outside.path().join("kept.bin");
+        std::fs::write(&kept, installed.to_binary())
+            .map_err(|e| format!("cannot write the kept set: {e}"))?;
+        Ok((kept, installed, engine, oracle))
+    }
+
+    /// The update made of the QML in the directory `update` for the
+    /// program that kept `installed`, signed as `signing` says, in a file
+    /// beside the project.
+    fn update_file(
+        &self,
+        update: &str,
+        signing: Signing,
+        installed: &ljos_engine::update::Installed,
+        engine: &ljos_engine::Engine,
+        oracle: &ljos::build::EngineOracle,
+    ) -> Result<PathBuf, String> {
+        let dir = self.dir.path().join(update);
+        let source = ljos::dev::compile(&dir, Some(engine), ljos::dev::OnError::Fail)
+            .map_err(|e| format!("the update does not compile: {e}"))?;
+        let (pack, _) = ljos::build::Options::for_installed(installed)
+            .update_pack(&source, &[dir.as_path()], engine, oracle)
+            .map_err(|e| format!("the update cannot be packed: {e}"))?;
+        let file = self.outside.path().join("update.pack");
+        std::fs::write(&file, signing.apply(pack))
+            .map_err(|e| format!("cannot write the update: {e}"))?;
+        Ok(file)
     }
 
     /// The project compiled into a pack beside it, as it was last packed

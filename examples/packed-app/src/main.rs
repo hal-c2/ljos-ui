@@ -3,7 +3,7 @@
 //! carries, and only the parts of the toolkit its QML reaches.
 //!
 //! ```text
-//! packed-app [--allow-read=DIR]… [--allow-write=DIR]… [--user-dir=DIR] [--update=FILE] [--headless] [--] [ARGUMENT]…
+//! packed-app [--allow-read=DIR]… [--allow-write=DIR]… [--user-dir=DIR] [--update=FILE] [--slots=DIR [--stage=FILE]] [--headless] [--] [ARGUMENT]…
 //! ```
 //!
 //! `--allow-read` and `--allow-write` let the application's scripts read
@@ -14,8 +14,12 @@
 //! place of the one built in, when it reaches only what the program
 //! kept: an update `ljos update DIR --for` this program made. One that
 //! reaches more is refused with an error naming what is missing, and the
-//! program runs its own pack (§7 S9). `--headless` runs it with no
-//! window. The
+//! program runs its own pack (§7 S9). `--slots` keeps updates in a
+//! directory's A/B slots instead (`App::update_slots`): `--stage` puts
+//! one in the slot not running, which the program then runs on trial, and
+//! keeps once it has run 30 s with nothing down; a trial the program ends
+//! before then is rolled back at the next start. `--headless` runs it with
+//! no window. The
 //! arguments after them, or after `--`, are the application's own:
 //! `Application.arguments` holds the program and then those.
 
@@ -43,6 +47,14 @@ fn main() -> ExitCode {
         .register(modules::register);
     if let Some(update) = &options.update {
         app = app.update(modules::KEPT, update);
+    }
+    if let Some(dir) = &options.slots {
+        if let Some(file) = &options.stage {
+            if let Err(e) = stage(dir, file) {
+                return refused(&e);
+            }
+        }
+        app = app.update_slots(modules::KEPT, ljos::UpdateSlots::new(dir));
     }
     for dir in options.read {
         app = app.allow_read(dir);
@@ -78,6 +90,15 @@ fn refused(why: &str) -> ExitCode {
     ExitCode::from(2)
 }
 
+/// The update in `file` put in a slot of `dir`, to run on trial.
+fn stage(dir: &str, file: &str) -> Result<(), String> {
+    let bytes = std::fs::read(file).map_err(|e| format!("--stage={file}: {e}"))?;
+    ljos::update::Slots::open(dir)
+        .and_then(|mut slots| slots.stage(&bytes))
+        .map(|_| ())
+        .map_err(|e| format!("--slots={dir}: {e}"))
+}
+
 /// `app` with the files of the user's directory `dir` over its own.
 #[cfg(feature = "user-qml-module")]
 fn with_user_dir(app: ljos::App, dir: String) -> Result<ljos::App, String> {
@@ -102,6 +123,10 @@ struct Options {
     write: Vec<String>,
     /// An update's pack to run in place of the one built in.
     update: Option<String>,
+    /// The directory of the A/B slots the program keeps its updates in.
+    slots: Option<String>,
+    /// An update to put in a slot, to run on trial.
+    stage: Option<String>,
     /// The directory whose files the user changes the application with.
     user: Option<String>,
     /// The program, then the application's arguments: what
@@ -137,6 +162,18 @@ impl Options {
                     };
                     options.update = Some(file);
                 }
+                "--slots" => {
+                    let Some(dir) = value.or_else(|| rest.next()) else {
+                        return Err("--slots needs a directory".to_owned());
+                    };
+                    options.slots = Some(dir);
+                }
+                "--stage" => {
+                    let Some(file) = value.or_else(|| rest.next()) else {
+                        return Err("--stage needs a file".to_owned());
+                    };
+                    options.stage = Some(file);
+                }
                 "--user-dir" => {
                     let Some(dir) = value.or_else(|| rest.next()) else {
                         return Err(format!("{name} needs a directory"));
@@ -160,6 +197,14 @@ impl Options {
                     options.own.push(arg);
                 }
             }
+        }
+        if options.stage.is_some() && options.slots.is_none() {
+            return Err("--stage needs --slots: the directory to stage it in".to_owned());
+        }
+        if options.update.is_some() && options.slots.is_some() {
+            return Err(
+                "--update and --slots: run an update or keep them in slots, not both".to_owned(),
+            );
         }
         Ok(options)
     }
@@ -219,6 +264,26 @@ mod tests {
         assert_eq!(
             parse(&["app", "--update"]).unwrap_err(),
             "--update needs a file"
+        );
+    }
+
+    #[test]
+    fn slots_and_a_staged_update_are_given_like_an_update() {
+        let options = parse(&["app", "--slots=/s", "--stage", "/u.pack"]).unwrap();
+        assert_eq!(options.slots.as_deref(), Some("/s"));
+        assert_eq!(options.stage.as_deref(), Some("/u.pack"));
+        assert_eq!(
+            parse(&["app", "--stage=/u.pack"]).unwrap_err(),
+            "--stage needs --slots: the directory to stage it in"
+        );
+        assert!(
+            parse(&["app", "--slots=/s", "--update=/u.pack"])
+                .unwrap_err()
+                .contains("not both")
+        );
+        assert_eq!(
+            parse(&["app", "--slots"]).unwrap_err(),
+            "--slots needs a directory"
         );
     }
 
