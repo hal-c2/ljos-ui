@@ -2554,7 +2554,9 @@ fn upload_wire(device: &wgpu::Device, queue: &wgpu::Queue, mesh: &Mesh, wire: Wi
             source: e.vertex,
         })
         .collect();
-    // Only what the second buffer is made from, taken apart as the ends are.
+    // Only what the second buffer is made from (gpu_extra::upload_extra),
+    // taken apart as the ends are: one it leaves out, a lightmapped mesh's
+    // place in its map, left the edges drawing with the mesh's own buffer.
     fn pick<T: Copy + Default>(v: &[T], ends: &[wire::End]) -> Vec<T> {
         if v.is_empty() {
             return Vec::new();
@@ -2570,6 +2572,7 @@ fn upload_wire(device: &wgpu::Device, queue: &wgpu::Queue, mesh: &Mesh, wire: Wi
         joints: pick(&mesh.joints, &ends),
         weights: pick(&mesh.weights, &ends),
         colors: pick(&mesh.colors, &ends),
+        lightmap_uvs: pick(&mesh.lightmap_uvs, &ends),
         ..Mesh::default()
     };
     let buffer = |label, contents: &[u8]| {
