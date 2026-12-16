@@ -598,6 +598,19 @@ Feature: A program built from a directory carries only what its files reach
       And the command's output mentions "decodes its own: Main.qml:3:1 may decode a picture of any format"
       And the command's output does not mention "write its extension out"
 
+    # A set loads a module's library the first time any file imports it,
+    # so the runtime it shares links what the module's types need whether
+    # or not this program's QML reaches them.
+    Scenario: A module asked for by name keeps the readers its types need
+      Given the file "Main.qml":
+        """qml
+        import QtQuick
+        Item {}
+        """
+      When the author runs "mise-tasks/bundle . --dry --with lottie"
+      Then the command exits with status 0
+      And the command's output mentions "needs gif, jpeg, svg, tiff, webp"
+
     Scenario: A computed picture source with its extension written out keeps that reader
       Given the file "Main.qml":
         """qml
