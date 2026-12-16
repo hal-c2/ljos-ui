@@ -264,7 +264,7 @@ pub fn bake(
                 // sub-mesh vertices of its own: the targets would move the
                 // wrong ones. Its shape moves as a skinned one does, too.
                 if matches!(&model.material, Material::Custom(c) if c.morphs.is_some()) {
-                    if told.insert(id) {
+                    if told.insert(owner) {
                         report(
                             progress,
                             Stage::Preparing,
@@ -1453,7 +1453,6 @@ mod tests {
 
     #[test]
     fn a_shape_its_material_morphs_is_left_out_of_the_bake() {
-        use crate::custom::{CustomMaterial, MorphTexels, Morphs, Program, ProgramKind};
         let mut scene = floor_and_box(false);
         let floor = scene
             .walk()
@@ -1461,6 +1460,21 @@ mod tests {
             .find(|(_, n, _)| n.baked.as_ref().is_some_and(|b| b.key.is_some()))
             .unwrap()
             .0;
+        let NodeKind::Model(model) = &mut scene.node_mut(floor).unwrap().kind else {
+            unreachable!()
+        };
+        model.material = morphing();
+        let mut said = Vec::new();
+        let result = bake(&scene, &AtomicBool::new(false), &mut |p| {
+            said.extend(p.message.clone())
+        });
+        assert_eq!(result, Err(BakeError::NothingToBake));
+        assert!(said.iter().any(|m| m.contains("morphs")), "{said:?}");
+    }
+
+    /// A material whose program moves its shape towards morph targets.
+    fn morphing() -> Material {
+        use crate::custom::{CustomMaterial, MorphTexels, Morphs, Program, ProgramKind};
         let program = Arc::new(Program::new(
             ProgramKind::Unshaded,
             String::new(),
@@ -1474,16 +1488,36 @@ mod tests {
             vec![1.0],
             || Arc::new(crate::geometry::CustomGeometry::new()),
         ));
-        let NodeKind::Model(model) = &mut scene.node_mut(floor).unwrap().kind else {
-            unreachable!()
-        };
-        model.material = Material::Custom(custom);
+        Material::Custom(custom)
+    }
+
+    #[test]
+    fn a_morphing_model_drawn_by_sub_meshes_is_told_of_once() {
+        let mut scene = Scene::new();
+        let model = sub_mesh_model(
+            &mut scene,
+            Some("moving"),
+            &[square_up(-30.0, 0.0), square_up(30.0, 0.0)],
+        );
+        let parts: Vec<NodeId> = scene
+            .walk()
+            .into_iter()
+            .filter(|(_, n, _)| n.parent() == Some(model))
+            .map(|(id, _, _)| id)
+            .collect();
+        assert_eq!(parts.len(), 2);
+        for part in parts {
+            let NodeKind::Model(m) = &mut scene.node_mut(part).unwrap().kind else {
+                unreachable!()
+            };
+            m.material = morphing();
+        }
         let mut said = Vec::new();
-        let result = bake(&scene, &AtomicBool::new(false), &mut |p| {
+        let _ = bake(&scene, &AtomicBool::new(false), &mut |p| {
             said.extend(p.message.clone())
         });
-        assert_eq!(result, Err(BakeError::NothingToBake));
-        assert!(said.iter().any(|m| m.contains("morphs")), "{said:?}");
+        let morphs = said.iter().filter(|m| m.contains("morphs")).count();
+        assert_eq!(morphs, 1, "{said:?}");
     }
 
     #[test]
