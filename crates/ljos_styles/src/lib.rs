@@ -40,14 +40,21 @@ mod windows;
 pub use manifest::{STYLES, Style};
 
 /// The enabled styles' compiled QML, as `build.rs` packs it.
-static PACK: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/styles.bin"));
+///
+/// An array of its own rather than a slice of `include_bytes!`, whose bytes
+/// would be an anonymous constant: as a named static the pack keeps this
+/// crate's name in the symbol table, so a size report
+/// (`scripts/size_report.py`) charges its megabytes of `.rodata` to
+/// `ljos_styles` instead of to no one.
+static PACK: [u8; PACK_LEN] = *include_bytes!(concat!(env!("OUT_DIR"), "/styles.bin"));
+const PACK_LEN: usize = include_bytes!(concat!(env!("OUT_DIR"), "/styles.bin")).len();
 
 /// The enabled styles' whole pack: what a shaken build takes the files its
 /// QML reaches from (`ljos::build`). Only a build script and a program
 /// that is not shaken name it, so a shaken program's binary does not
 /// carry it.
 pub fn pack() -> &'static [u8] {
-    PACK
+    &PACK
 }
 
 /// The names of the enabled styles, as Qt calls them (`Material`), for a
@@ -71,7 +78,7 @@ pub fn register(engine: &Engine) {
 }
 
 fn register_styles(engine: &Engine) {
-    register_pack(engine, PACK, false);
+    register_pack(engine, &PACK, false);
 }
 
 /// The styles as a shaken build registers them: only the files of the
