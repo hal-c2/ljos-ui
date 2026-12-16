@@ -14,7 +14,7 @@
 # itself, which tasks:smoke runs.
 
 @ljos-only @headless
-Feature: The IR, the reactive graph, the runtime, localisation, the engine and the renderer build with no standard library
+Feature: The IR, the reactive graph, the runtime, localisation, the engine, the renderer and baked glyphs build with no standard library
   A device with no operating system (a microcontroller) runs the same
   code a desktop does, not a build of its own: the compiled form of a
   file (ljos_ir), the reactive graph under every binding (ljos_reactive),
@@ -22,9 +22,10 @@ Feature: The IR, the reactive graph, the runtime, localisation, the engine and t
   children (ljos_runtime), the catalogues, plural rules, numbers and
   dates of localisation (ljos_i18n), the engine that holds the scene,
   its bindings, compiled handlers, timers and input (ljos_engine, without
-  QuickJS) and the render tree with the painter that draws it into 16-bit
-  tiles (ljos_render, without its GPU and reference backends) need an
-  allocator and nothing else.
+  QuickJS), the render tree with the painter that draws it into 16-bit
+  tiles (ljos_render, without its GPU and reference backends) and the
+  glyphs baked at build time with the layout of plain text over them
+  (ljos_glyphs) need an allocator and nothing else.
   `mise run check:nostd` builds them, without their default `std` feature,
   for a bare-metal target, which has `core` and `alloc` and no `std`, and
   lints them there. Anything that asks for the standard library again, in
@@ -68,13 +69,13 @@ Feature: The IR, the reactive graph, the runtime, localisation, the engine and t
       """
     And the author's environment has "PATH" set to "{project}/bin:{PATH}"
 
-  Scenario: The IR, the reactive graph, the runtime, localisation, the engine and the renderer are built and linted without std for a bare-metal target
+  Scenario: The IR, the reactive graph, the runtime, localisation, the engine, the renderer and baked glyphs are built and linted without std for a bare-metal target
     When the author runs "mise-tasks/check/nostd"
     Then the command exits with status 0
     And the file "built.log" is:
       """
-      cargo build -p ljos_ir -p ljos_reactive -p ljos_runtime -p ljos_i18n -p ljos_engine -p ljos_render --no-default-features --target riscv32imac-unknown-none-elf
-      cargo clippy -p ljos_ir -p ljos_reactive -p ljos_runtime -p ljos_i18n -p ljos_engine -p ljos_render --no-default-features --target riscv32imac-unknown-none-elf -- -D warnings
+      cargo build -p ljos_ir -p ljos_reactive -p ljos_runtime -p ljos_i18n -p ljos_engine -p ljos_render -p ljos_glyphs --no-default-features --target riscv32imac-unknown-none-elf
+      cargo clippy -p ljos_ir -p ljos_reactive -p ljos_runtime -p ljos_i18n -p ljos_engine -p ljos_render -p ljos_glyphs --no-default-features --target riscv32imac-unknown-none-elf -- -D warnings
       """
 
   Scenario: Anything that asks for the standard library again fails the task
@@ -85,7 +86,7 @@ Feature: The IR, the reactive graph, the runtime, localisation, the engine and t
     When the author runs "mise-tasks/check/nostd"
     Then the command exits with status 101
     And the command's output mentions "error[E0463]"
-    And the file "built.log" mentions "cargo build -p ljos_ir -p ljos_reactive -p ljos_runtime -p ljos_i18n -p ljos_engine -p ljos_render --no-default-features"
+    And the file "built.log" mentions "cargo build -p ljos_ir -p ljos_reactive -p ljos_runtime -p ljos_i18n -p ljos_engine -p ljos_render -p ljos_glyphs --no-default-features"
 
   Scenario: A Rust without the bare-metal target says how to add it
     Given the file "installed":
