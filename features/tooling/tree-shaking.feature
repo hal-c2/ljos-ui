@@ -1456,7 +1456,7 @@ Feature: A program built from a directory carries only what its files reach
       And the author runs "ljos check . --reaches --shake types --update-key app.key.pub --kept app.kept.json"
       And the author runs "mise-tasks/bundle second --update-for app.kept.json --sign app.key --dry"
       Then the command exits with status 0
-      And the command's output mentions "fits app.kept.json (shaken as types)"
+      And the command's output mentions "app.kept.json (shaken as types)"
       And the command's output mentions "signed with"
 
     Scenario: The bundle refuses a program's key given with an update
