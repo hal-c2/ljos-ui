@@ -114,15 +114,27 @@ pub fn run(check: &Check) -> anyhow::Result<()> {
     // author can write the one it shows out.
     if options.shake() != Shake::None {
         for dynamic in &reach.dynamic {
+            if !matches!(
+                dynamic.kind,
+                DynamicKind::Picture | DynamicKind::PictureType
+            ) {
+                continue;
+            }
+            // A script module's is placed by its file alone.
+            let place = if dynamic.line == 0 {
+                dynamic.file.clone()
+            } else {
+                format!("{}:{}:{}", dynamic.file, dynamic.line, dynamic.column)
+            };
             if dynamic.kind == DynamicKind::Picture {
-                // A script module's is placed by its file alone.
-                let place = if dynamic.line == 0 {
-                    dynamic.file.clone()
-                } else {
-                    format!("{}:{}:{}", dynamic.file, dynamic.line, dynamic.column)
-                };
                 outln!(
                     "computed: {place} may show a picture of any format, so the build reads every one (write its extension out to read only that one)"
+                );
+            } else {
+                // No address names what it decodes, so there is nothing
+                // the author could write out.
+                outln!(
+                    "decodes its own: {place} may decode a picture of any format, so the build reads every one"
                 );
             }
         }

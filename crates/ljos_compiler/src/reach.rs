@@ -295,11 +295,15 @@ pub enum DynamicKind {
     Glyph,
     /// A picture whose format is not known before the program runs: an
     /// address computed with no extension written out (`source: name`),
-    /// a type that decodes pictures of its own choosing (a Lottie
-    /// animation, a `TextureData`), a canvas's `loadImage` of a computed
-    /// address. There is no file to keep: the build reads every picture
-    /// format (`Need::PICTURES`).
+    /// a canvas's `loadImage` of a computed address. There is no file to
+    /// keep: the build reads every picture format (`Need::PICTURES`), and
+    /// writing the extension out reads only that one.
     Picture,
+    /// A type that decodes pictures of its own choosing (a Lottie
+    /// animation's images, a `TextureData`'s): like [`Self::Picture`] the
+    /// build reads every picture format, but no address in the QML names
+    /// them, so there is no extension the author could write out.
+    PictureType,
 }
 
 /// A dependency of the runtime that a shaken build links only when what
@@ -586,9 +590,10 @@ impl Walk {
     }
 
     /// A picture of a format not known before the program runs, at `span`
-    /// of `file`: every picture reader, and where it is, so the build can
-    /// say which part of the QML made it read them all.
-    fn any_picture(&mut self, file: &str, span: SourceSpan) {
+    /// of `file`: every picture reader, and where it is and why
+    /// (`kind`), so the build can say which part of the QML made it read
+    /// them all.
+    fn any_picture(&mut self, file: &str, span: SourceSpan, kind: DynamicKind) {
         for need in Need::PICTURES {
             self.need(need);
         }
@@ -596,7 +601,7 @@ impl Walk {
             file: file.to_owned(),
             line: span.line,
             column: span.column,
-            kind: DynamicKind::Picture,
+            kind,
             keep: Vec::new(),
         };
         if !self.reach.dynamic.contains(&dynamic) {
@@ -615,7 +620,7 @@ impl Walk {
                         self.need(need);
                     }
                 }
-                None => self.any_picture(file, span),
+                None => self.any_picture(file, span, DynamicKind::Picture),
             }
         }
     }
@@ -1080,7 +1085,7 @@ impl<'r, O: TypeOracle> Project<'r, O> {
                 module.as_str() == m && name.as_str() == n && needs == Need::PICTURES
             })
         {
-            w.any_picture(&here.name, object.span);
+            w.any_picture(&here.name, object.span, DynamicKind::PictureType);
         }
         for declared in &object.properties {
             self.declared_type(here, &declared.ty, w);
@@ -1814,7 +1819,7 @@ impl<'r, O: TypeOracle> Project<'r, O> {
                     w.glyphs.push(glyph(here.name.clone(), binding.span));
                 }
                 if text.contains(PICTURE_LOADER) {
-                    w.any_picture(&here.name, binding.span);
+                    w.any_picture(&here.name, binding.span, DynamicKind::Picture);
                 }
                 for quote in quoted(text) {
                     w.name(&quote);
@@ -2825,23 +2830,32 @@ fn data_media_type(text: &str) -> Option<String> {
     }
 }
 
+/// Where `needle`, written in lower case ASCII, first appears in `hay`
+/// in any case. It searches the text itself rather than a lowered copy,
+/// because every reached string goes through here; the match starts on
+/// an ASCII byte, so the offset is a character boundary of `hay`.
+fn find_ascii_case_insensitive(hay: &str, needle: &str) -> Option<usize> {
+    hay.as_bytes()
+        .windows(needle.len())
+        .position(|w| w.eq_ignore_ascii_case(needle.as_bytes()))
+}
+
 /// The addresses of the pictures a rich text shows: each `<img>`'s `src`
 /// (`<img src="icons/ok.svg">`) and each of Markdown's images
 /// (`![ok](icons/ok.svg "title")`).
 fn embedded_pictures(text: &str) -> Vec<&str> {
     let mut out = Vec::new();
-    let lower = text.to_ascii_lowercase();
     let mut from = 0;
-    while let Some(at) = lower[from..].find("<img") {
+    while let Some(at) = find_ascii_case_insensitive(&text[from..], "<img") {
         let start = from + at + 4;
-        let end = lower[start..]
+        let end = text[start..]
             .find('>')
-            .map_or(lower.len(), |end| start + end);
+            .map_or(text.len(), |end| start + end);
         let mut rest = start;
-        while let Some(found) = lower[rest..end].find("src") {
+        while let Some(found) = find_ascii_case_insensitive(&text[rest..end], "src") {
             let mut at = rest + found + 3;
             rest = at;
-            let tail = &lower[at..end];
+            let tail = &text[at..end];
             let trimmed = tail.trim_start();
             let Some(after) = trimmed.strip_prefix('=') else {
                 continue;
@@ -2860,8 +2874,8 @@ fn embedded_pictures(text: &str) -> Vec<&str> {
             out.push(address);
             break;
         }
-        from = end.min(lower.len());
-        if from >= lower.len() {
+        from = end.min(text.len());
+        if from >= text.len() {
             break;
         }
     }
@@ -2893,18 +2907,15 @@ fn embedded_pictures(text: &str) -> Vec<&str> {
 /// in words) rather than less: a face too many costs size, one too few
 /// sets code in a proportional face.
 fn names_fixed_pitch(text: &str) -> bool {
-    let lower = text.to_ascii_lowercase();
-    if lower.contains("monospace") {
+    if find_ascii_case_insensitive(text, "monospace").is_some() {
         return true;
     }
-    lower.match_indices('<').any(|(at, _)| {
-        let after = &lower[at + 1..];
+    text.match_indices('<').any(|(at, _)| {
+        let after = text[at + 1..].as_bytes();
         FIXED_PITCH_TAGS.iter().any(|tag| {
-            after.strip_prefix(tag).is_some_and(|rest| {
-                rest.chars()
-                    .next()
-                    .is_some_and(|c| matches!(c, '>' | '/' | ' ' | '\t' | '\n' | '\r'))
-            })
+            after.len() > tag.len()
+                && after[..tag.len()].eq_ignore_ascii_case(tag.as_bytes())
+                && matches!(after[tag.len()], b'>' | b'/' | b' ' | b'\t' | b'\n' | b'\r')
         })
     })
 }

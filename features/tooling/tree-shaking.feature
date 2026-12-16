@@ -582,6 +582,22 @@ Feature: A program built from a directory carries only what its files reach
       And the command's output mentions "needs gif, jpeg, svg, tiff, webp"
       And the command's output mentions "computed: Main.qml:4:11 may show a picture of any format"
 
+    Scenario: A type that decodes its own pictures keeps every reader without asking for an extension
+      Given the file "Main.qml":
+        """qml
+        import QtQuick
+        import Ljos.Lottie
+        LottieAnimation {
+          source: "dance.json"
+          Accessible.ignored: true
+        }
+        """
+      When the author runs "mise-tasks/bundle . --dry"
+      Then the command exits with status 0
+      And the command's output mentions "needs gif, jpeg, svg, tiff, webp"
+      And the command's output mentions "decodes its own: Main.qml:3:1 may decode a picture of any format"
+      And the command's output does not mention "write its extension out"
+
     Scenario: A computed picture source with its extension written out keeps that reader
       Given the file "Main.qml":
         """qml
