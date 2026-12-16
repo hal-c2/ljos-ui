@@ -1141,11 +1141,7 @@ pub(crate) fn apply(e: &Engine, me: ObjectId, event: Event) {
         }
         Event::Permission { id, origin, kind } => ask_permission(e, me, id, &origin, kind),
         Event::PermissionGone { id } => {
-            e.log(
-                LogLevel::Debug,
-                crate::CATEGORY,
-                asked_line(id, Asked::Gone),
-            );
+            e.log(LogLevel::Debug, crate::CATEGORY, asked_line(id, Step::Gone));
             let asked = e
                 .with::<WebEngineView, _>(me, |v| v.run.asked.clone())
                 .unwrap_or_default();
@@ -1203,7 +1199,7 @@ fn ask_permission(e: &Engine, me: ObjectId, id: u64, origin: &str, kind: i32) {
     e.log(
         LogLevel::Debug,
         crate::CATEGORY,
-        asked_line(id, Asked::Asked { origin, kind }),
+        asked_line(id, Step::Asked { origin, kind }),
     );
     // A page nobody answers waits, as it would for a person to.
     let _ = e.emit_by_name(me, "permissionRequested", &[Value::Object(permission)]);
@@ -1229,7 +1225,7 @@ pub(crate) fn answer_permission(e: &Engine, permission: ObjectId, allow: bool) {
     e.log(
         LogLevel::Debug,
         crate::CATEGORY,
-        asked_line(id, Asked::Answered { allow }),
+        asked_line(id, Step::Answered { allow }),
     );
     if let Some(b) = view.and_then(|v| browser(e, v)) {
         b.answer(id, allow);
@@ -1238,7 +1234,7 @@ pub(crate) fn answer_permission(e: &Engine, permission: ObjectId, allow: bool) {
 
 /// What happened to a question a page asked its view.
 #[derive(Clone, Copy, Debug)]
-enum Asked<'a> {
+enum Step<'a> {
     /// It came to the view: `permissionRequested`.
     Asked { origin: &'a str, kind: i32 },
     /// The view answered it.
@@ -1252,17 +1248,17 @@ enum Asked<'a> {
 /// with these beside the browser's own notes, the log's last lines say
 /// whether the view was asked and what it said, and so whether the page's
 /// answer came from the view or from the browser.
-fn asked_line(id: u64, what: Asked<'_>) -> String {
+fn asked_line(id: u64, what: Step<'_>) -> String {
     match what {
-        Asked::Asked { origin, kind } => format!(
+        Step::Asked { origin, kind } => format!(
             "WebEngineView: {origin:?} asked for permission type {kind}, and the view is asked \
              (question {id})"
         ),
-        Asked::Answered { allow } => format!(
+        Step::Answered { allow } => format!(
             "WebEngineView: question {id} is {} by the view",
             if allow { "granted" } else { "denied" }
         ),
-        Asked::Gone => format!("WebEngineView: question {id} went with its page, unanswered"),
+        Step::Gone => format!("WebEngineView: question {id} went with its page, unanswered"),
     }
 }
 
@@ -1644,7 +1640,7 @@ pub(crate) fn browser_of(e: &Engine, me: ObjectId) -> Option<Rc<dyn Browser>> {
 
 #[cfg(test)]
 mod tests {
-    use super::{Asked, asked_line};
+    use super::{Step, asked_line};
 
     /// A question's way through the view reads apart from a question the
     /// view never had: the scenarios look for "the view is not asked", and
@@ -1654,13 +1650,13 @@ mod tests {
         let lines = [
             asked_line(
                 3,
-                Asked::Asked {
+                Step::Asked {
                     origin: "http://127.0.0.1:8000/",
                     kind: 7,
                 },
             ),
-            asked_line(3, Asked::Answered { allow: false }),
-            asked_line(3, Asked::Gone),
+            asked_line(3, Step::Answered { allow: false }),
+            asked_line(3, Step::Gone),
         ];
         assert_eq!(
             lines,
