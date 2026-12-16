@@ -4661,6 +4661,8 @@ dependencies = [
  "ljos_folderlistmodel",
  "ljos_front",
  "ljos_gallery_backends",
+ "ljos_glyphs",
+ "ljos_glyphs_bake",
  "ljos_i18n",
  "ljos_ir",
  "ljos_jsonmodel",
