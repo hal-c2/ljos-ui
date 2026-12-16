@@ -27,12 +27,41 @@
 //! the pack when the program the kept set describes takes it, and else
 //! says why not and runs the pack ([`ljos::App::update`];
 //! `features/tooling/tree-shaking.feature`).
+//!
+//! With `LJOS_PACKED_KEPT` and `LJOS_PACKED_SLOTS` naming a directory of
+//! update slots, it runs what the slots say ([`ljos::App::update_slots`]):
+//! `LJOS_PACKED_STAGE` names an update to store there first, to run on
+//! trial, and `LJOS_PACKED_ROLL_BACK=1` rolls the slots back first, as a
+//! program told to by its server would. `LJOS_UPDATE_TRIAL_MS` sets how
+//! long a trial runs before it is promoted.
 
 use std::cell::RefCell;
 use std::process::ExitCode;
 use std::rc::Rc;
 
 use ljos::prelude::*;
+
+/// The kept set `kept` names, once the slots in `slots` have taken what
+/// the variables give them: an update to stage, a roll back.
+fn slotted(kept: &std::ffi::OsStr, slots: &std::path::Path) -> Result<Vec<u8>, String> {
+    let kept = std::fs::read(kept).map_err(|e| format!("{}: {e}", kept.to_string_lossy()))?;
+    let mut store =
+        ljos::update::Slots::open(slots).map_err(|e| format!("{}: {e}", slots.display()))?;
+    if std::env::var_os("LJOS_PACKED_ROLL_BACK").is_some_and(|v| v == "1") {
+        let done = store
+            .roll_back()
+            .map_err(|e| format!("{}: {e}", slots.display()))?;
+        eprintln!("packed_log: rolled back: {done}");
+    }
+    if let Some(stage) = std::env::var_os("LJOS_PACKED_STAGE") {
+        let bytes =
+            std::fs::read(&stage).map_err(|e| format!("{}: {e}", stage.to_string_lossy()))?;
+        store
+            .stage(&bytes)
+            .map_err(|e| format!("{}: {e}", slots.display()))?;
+    }
+    Ok(kept)
+}
 
 /// The application's own handler: its log on stdout.
 fn heard(entry: &LogEntry) {
@@ -76,6 +105,17 @@ fn main() -> ExitCode {
             }
         };
         app = app.update(&kept, update);
+    } else if let (Some(kept), Some(slots)) = (
+        std::env::var_os("LJOS_PACKED_KEPT"),
+        std::env::var_os("LJOS_PACKED_SLOTS"),
+    ) {
+        match slotted(&kept, slots.as_ref()) {
+            Ok(kept) => app = app.update_slots(&kept, ljos::UpdateSlots::new(slots)),
+            Err(e) => {
+                eprintln!("packed_log: {e}");
+                return ExitCode::FAILURE;
+            }
+        }
     }
     let root = root.clone();
     let kept: Rc<RefCell<Option<Rc<Engine>>>> = Rc::default();

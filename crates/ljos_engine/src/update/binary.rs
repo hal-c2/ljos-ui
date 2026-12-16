@@ -4,7 +4,8 @@
 //! format for it: the JSON reader cost a shaken program 34 KB (#1250).
 //!
 //! A form is a mark of eight bytes (`LJOS` and its kind, `KEPT` or
-//! `WANT`), the version of its layout ([`LAYOUT`]) and the length of what
+//! `WANT`), the version of its layout ([`KEPT_LAYOUT`], [`WANT_LAYOUT`])
+//! and the length of what
 //! follows, each a little-endian `u32`. Then a table of the names it
 //! holds (modules, types, files, patterns), sorted and each written once,
 //! as a count and then each name's length and bytes; then its fields in
@@ -20,10 +21,27 @@ use alloc::vec::Vec;
 
 use super::{Installed, ReadError, Wants};
 
-/// The version of the layout above, after a form's mark. Bump it with any
-/// change to the layout: a form of another is refused with both numbers
-/// rather than misread.
-pub(super) const LAYOUT: u32 = 1;
+/// The version of a kept set's layout, after its mark. Bump it with any
+/// change to the layout: a form of a newer one is refused with both
+/// numbers rather than misread. Layout 2 added the key updates are signed
+/// with ([`Installed::update_key`]) after `needs`; a form of layout 1 is
+/// still read, as a program that takes any update.
+pub(super) const KEPT_LAYOUT: u32 = 2;
+
+/// The layouts of a kept set this version reads.
+const KEPT_READS: &[u32] = &[1, 2];
+
+/// The version of an update's record's layout. It is the one an update is
+/// read by in programs built before, so it moves only when the record
+/// itself does, never with the kept set's.
+pub(super) const WANT_LAYOUT: u32 = 1;
+
+/// The layouts of an update's record this version reads.
+const WANT_READS: &[u32] = &[1];
+
+/// The length of a public key's hex, which is all [`Installed::update_key`]
+/// may be.
+const KEY_HEX: usize = 64;
 
 /// How many times its own length the names a form's fields spell out may
 /// come to. Each field names an entry of the table by index, so a few
@@ -74,6 +92,7 @@ impl Installed {
         }
         names.extend(self.style_files.iter().flatten().map(String::as_str));
         names.extend(self.needs.iter().flatten().map(String::as_str));
+        names.extend(self.update_key.as_deref());
         let mut form = Writer::new(names);
         form.u32(self.format);
         form.u32(self.ir);
@@ -96,7 +115,8 @@ impl Installed {
         }
         form.maybe(self.style_files.as_ref(), |form, files| form.names(files));
         form.maybe(self.needs.as_ref(), |form, needs| form.names(needs));
-        form.finish(KEPT)
+        form.maybe(self.update_key.as_deref(), Writer::name);
+        form.finish(KEPT, KEPT_LAYOUT)
     }
 
     /// The kept set of [`to_binary`](Self::to_binary)'s form: what a
@@ -117,7 +137,7 @@ impl Installed {
 
     /// The kept set at the start of `bytes`, and the bytes after it.
     fn read_binary(bytes: &[u8]) -> Result<(Self, &[u8]), ReadError> {
-        let (mut form, after) = Reader::open(bytes, KEPT, KEPT_SET)?;
+        let (mut form, layout, after) = Reader::open(bytes, KEPT, KEPT_READS, KEPT_SET)?;
         // A struct's fields are read in the order they are written here,
         // which is the order `to_binary` writes them.
         let installed = Self {
@@ -145,7 +165,18 @@ impl Installed {
             },
             style_files: form.maybe(|form| form.names())?,
             needs: form.maybe(|form| form.names())?,
+            update_key: if layout >= 2 {
+                form.maybe(Reader::name)?
+            } else {
+                None
+            },
         };
+        if let Some(key) = &installed.update_key
+            && !(key.len() == KEY_HEX
+                && key.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f')))
+        {
+            return Err(form.damaged("its update key is not 64 lower-case hex digits"));
+        }
         form.close()?;
         Ok((installed, after))
     }
@@ -197,14 +228,14 @@ impl Wants {
         }
         form.names(&self.style_files);
         form.names(&self.needs);
-        form.finish(WANT)
+        form.finish(WANT, WANT_LAYOUT)
     }
 
     /// What an update reaches, from [`to_binary`](Self::to_binary)'s
     /// form. Bytes of another form, of another layout, cut short or with
     /// more after it are refused, saying which.
     pub fn from_binary(bytes: &[u8]) -> Result<Self, ReadError> {
-        let (mut form, after) = Reader::open(bytes, WANT, WANTS_RECORD)?;
+        let (mut form, _, after) = Reader::open(bytes, WANT, WANT_READS, WANTS_RECORD)?;
         let wants = Self {
             format: form.u32()?,
             ir: form.u32()?,
@@ -295,9 +326,9 @@ impl<'a> Writer<'a> {
     }
 
     /// The form: its mark, layout and length, then what was written.
-    fn finish(self, kind: &[u8; 4]) -> Vec<u8> {
+    fn finish(self, kind: &[u8; 4], layout: u32) -> Vec<u8> {
         let mut form = mark(kind);
-        form.extend_from_slice(&LAYOUT.to_le_bytes());
+        form.extend_from_slice(&layout.to_le_bytes());
         let len = u32::try_from(self.out.len()).expect("a kept set under 4 GiB");
         form.extend_from_slice(&len.to_le_bytes());
         form.extend_from_slice(&self.out);
@@ -317,12 +348,14 @@ struct Reader<'a> {
 
 impl<'a> Reader<'a> {
     /// The form of `kind` that `bytes` begin with, opened at its first
-    /// field, and the bytes after it. `what` is what a refusal calls it.
+    /// field, its layout, one of `reads`, and the bytes after it. `what`
+    /// is what a refusal calls it.
     fn open(
         bytes: &'a [u8],
         kind: &[u8; 4],
+        reads: &[u32],
         what: &'static str,
-    ) -> Result<(Self, &'a [u8]), ReadError> {
+    ) -> Result<(Self, u32, &'a [u8]), ReadError> {
         let mark = mark(kind);
         let Some(rest) = bytes.strip_prefix(mark.as_slice()) else {
             return Err(ReadError::Foreign {
@@ -337,11 +370,11 @@ impl<'a> Reader<'a> {
             spell: 0,
         };
         let layout = head.u32()?;
-        if layout != LAYOUT {
+        if !reads.contains(&layout) {
             return Err(ReadError::Layout {
                 what,
                 found: layout,
-                reads: LAYOUT,
+                reads: reads.iter().copied().max().unwrap_or_default(),
             });
         }
         let len = head.len()?;
@@ -358,7 +391,7 @@ impl<'a> Reader<'a> {
                 .map_err(|_| form.damaged("a name is not UTF-8"))?;
             form.names.push(name);
         }
-        Ok((form, head.rest))
+        Ok((form, layout, head.rest))
     }
 
     fn take(&mut self, n: usize) -> Result<&'a [u8], ReadError> {

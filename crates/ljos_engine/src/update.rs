@@ -22,6 +22,12 @@
 //! the check links no JSON reader. The JSON form (`to_json`, `from_json`)
 //! is for people and tools: the `kept.json` a build writes beside its
 //! pack, and what `ljos check --kept` writes.
+//!
+//! A program built with an update key ([`Installed::update_key`]) takes
+//! only updates signed with it ([`signed`]), checked before anything else
+//! of the update is read. A program that takes updates into slots
+//! ([`Slots`]) runs a new one on trial and keeps it only after a healthy
+//! start ([`Trial`]).
 
 use crate::collections::{BTreeMap, BTreeSet};
 use alloc::borrow::ToOwned;
@@ -37,6 +43,15 @@ use serde::{Deserialize, Serialize};
 use crate::loader::{MapSource, PACK_VERSION};
 
 mod binary;
+pub mod signed;
+// The slots keep their updates in files and time a trial by the clock.
+#[cfg(feature = "std")]
+mod slots;
+
+#[cfg(feature = "std")]
+pub use slots::{
+    Pack, RolledBack, Slot, Slots, Start, State, TRIAL_MS_VAR, TRIAL_QUIET, Trial, trial_quiet,
+};
 
 /// The version of the compiled form a program reads: a pack of another
 /// is refused before it is read.
@@ -127,6 +142,10 @@ pub struct Installed {
     /// name them (`network`), or none when its build did not say: then
     /// none is checked.
     pub needs: Option<BTreeSet<String>>,
+    /// The ed25519 public key, as 64 lower-case hex digits, the updates
+    /// it takes are signed with (`ljos update --sign`), or none when it
+    /// takes them unsigned. Written by the kept set's layout 2 on.
+    pub update_key: Option<String>,
 }
 
 impl Default for Installed {
@@ -149,6 +168,7 @@ impl Default for Installed {
             left_out: BTreeMap::new(),
             style_files: None,
             needs: None,
+            update_key: None,
         }
     }
 }
@@ -563,12 +583,71 @@ pub enum Refused {
     /// The program lacks what the pack reaches.
     #[error(transparent)]
     Missing(#[from] Box<Missing>),
+    /// The program takes only updates signed with its key, and the pack
+    /// is not signed.
+    #[error(
+        "the update is not signed, and this program takes only updates signed with its key {key}: sign it with `ljos update --sign` and the program's key"
+    )]
+    Unsigned {
+        /// The program's key, as hex.
+        key: String,
+    },
+    /// The pack is signed with a key that is not the program's.
+    #[error(
+        "the update is signed with the key {found}, and this program takes only updates signed with its key {key}: sign it with `ljos update --sign` and the program's key"
+    )]
+    OtherKey {
+        /// The key the update is signed with, as hex.
+        found: String,
+        /// The program's key, as hex.
+        key: String,
+    },
+    /// The pack's signature is not its key's over it: it was changed
+    /// after it was signed.
+    #[error(
+        "its signature does not match the update, which was changed after it was signed: sign it again with `ljos update --sign`"
+    )]
+    BadSignature,
+    /// The pack begins as a signed one and cannot be opened.
+    #[error("{0}: sign it again with `ljos update --sign`")]
+    Signed(#[from] signed::SignedError),
+}
+
+/// The pack in `bytes` once its signature is checked: the program
+/// `installed` describes takes it signed with its own key alone when it
+/// has one; one with none takes it unsigned, or signed with the key it
+/// names and checked against that.
+pub fn verified<'a>(installed: &Installed, bytes: &'a [u8]) -> Result<&'a [u8], Refused> {
+    let Some(opened) = signed::open(bytes) else {
+        return match &installed.update_key {
+            Some(key) => Err(Refused::Unsigned { key: key.clone() }),
+            None => Ok(bytes),
+        };
+    };
+    let envelope = opened?;
+    if let Some(key) = &installed.update_key {
+        let found = envelope.key_hex();
+        if found != *key {
+            return Err(Refused::OtherKey {
+                found,
+                key: key.clone(),
+            });
+        }
+    }
+    if envelope.verifies() {
+        Ok(envelope.pack)
+    } else {
+        Err(Refused::BadSignature)
+    }
 }
 
 /// The files of the update `pack` when the program `installed` describes
-/// takes it, or why it does not. A program that did not shake takes a
-/// pack that says nothing of what it reaches: it has every type.
+/// takes it, or why it does not. Its signature is checked first
+/// ([`verified`]), so nothing of a pack that is refused for it is read. A
+/// program that did not shake takes a pack that says nothing of what it
+/// reaches: it has every type.
 pub fn check(installed: &Installed, pack: &[u8]) -> Result<MapSource, Refused> {
+    let pack = verified(installed, pack)?;
     let source = MapSource::from_pack(pack).map_err(|e| Refused::Unreadable(e.to_string()))?;
     match Wants::of(&source) {
         Some(Ok(wants)) => installed.takes(&wants)?,
@@ -782,8 +861,82 @@ mod tests {
             subset_fonts: vec!["fonts/*.ttf".to_owned()],
             files: Some(vec!["qml".to_owned(), "svg".to_owned()]),
             strip_docs: Some(false),
+            update_key: Some(signed::to_hex(&signed::public_key(&[1; 32]))),
             ..shaken()
         }
+    }
+
+    #[test]
+    fn a_kept_set_of_layout_one_reads_as_one_that_takes_any_update() {
+        // Layout 1 ended at `needs`: the same form without the key's flag.
+        let installed = shaken();
+        let mut form = installed.to_binary();
+        assert_eq!(form.pop(), Some(0));
+        form[8..12].copy_from_slice(&1u32.to_le_bytes());
+        let len = u32::from_le_bytes(form[12..16].try_into().unwrap()) - 1;
+        form[12..16].copy_from_slice(&len.to_le_bytes());
+        assert_eq!(Installed::from_binary(&form).unwrap(), installed);
+        // An update's record stays at its own layout, which programs built
+        // before read.
+        assert_eq!(binary::WANT_LAYOUT, 1);
+        let wants = Wants::default().to_binary();
+        assert_eq!(wants[8..12], 1u32.to_le_bytes());
+    }
+
+    #[test]
+    fn a_kept_set_whose_update_key_is_not_a_key_is_refused() {
+        let installed = Installed {
+            update_key: Some("not a key".to_owned()),
+            ..shaken()
+        };
+        let refused = Installed::from_binary(&installed.to_binary()).unwrap_err();
+        assert!(matches!(refused, ReadError::Damaged { .. }), "{refused}");
+    }
+
+    #[test]
+    fn a_keyed_program_takes_only_updates_signed_with_its_key() {
+        let seed = [1; 32];
+        let keyed = Installed {
+            update_key: Some(signed::to_hex(&signed::public_key(&seed))),
+            ..Installed::default()
+        };
+        let pack = MapSource::new().to_pack().unwrap();
+        // Unsigned.
+        let refused = check(&keyed, &pack).unwrap_err();
+        assert!(matches!(refused, Refused::Unsigned { .. }), "{refused}");
+        assert!(
+            refused.to_string().contains("ljos update --sign"),
+            "{refused}"
+        );
+        // Signed with its key.
+        assert!(check(&keyed, &signed::sign(&seed, &pack)).is_ok());
+        // Signed with another.
+        let refused = check(&keyed, &signed::sign(&[2; 32], &pack)).unwrap_err();
+        assert!(matches!(refused, Refused::OtherKey { .. }), "{refused}");
+        assert!(
+            refused.to_string().contains("ljos update --sign"),
+            "{refused}"
+        );
+        // Changed after it was signed.
+        let mut changed = signed::sign(&seed, &pack);
+        *changed.last_mut().unwrap() ^= 1;
+        let refused = check(&keyed, &changed).unwrap_err();
+        assert!(matches!(refused, Refused::BadSignature), "{refused}");
+        assert!(
+            refused.to_string().contains("ljos update --sign"),
+            "{refused}"
+        );
+    }
+
+    #[test]
+    fn a_program_without_a_key_checks_a_signed_update_against_its_own_key() {
+        let pack = MapSource::new().to_pack().unwrap();
+        let open = Installed::default();
+        assert!(check(&open, &pack).is_ok());
+        assert!(check(&open, &signed::sign(&[2; 32], &pack)).is_ok());
+        let mut changed = signed::sign(&[2; 32], &pack);
+        *changed.last_mut().unwrap() ^= 1;
+        assert!(matches!(check(&open, &changed), Err(Refused::BadSignature)));
     }
 
     #[test]
@@ -868,15 +1021,15 @@ mod tests {
         ));
         // A form of another layout names both.
         let mut form = shaken().to_binary();
-        form[8..12].copy_from_slice(&(binary::LAYOUT + 1).to_le_bytes());
+        form[8..12].copy_from_slice(&(binary::KEPT_LAYOUT + 1).to_le_bytes());
         let refused = Installed::from_binary(&form).unwrap_err();
         assert!(matches!(refused, ReadError::Layout { .. }), "{refused}");
         let text = refused.to_string();
         assert!(
             text.contains(&format!(
                 "layout {}, and this version of Ljós reads layout {}",
-                binary::LAYOUT + 1,
-                binary::LAYOUT
+                binary::KEPT_LAYOUT + 1,
+                binary::KEPT_LAYOUT
             )),
             "{text}"
         );
@@ -891,7 +1044,7 @@ mod tests {
     /// length, then `body`.
     fn wants_form(body: &[u8]) -> Vec<u8> {
         let mut form = b"LJOSWANT".to_vec();
-        form.extend_from_slice(&binary::LAYOUT.to_le_bytes());
+        form.extend_from_slice(&binary::WANT_LAYOUT.to_le_bytes());
         form.extend_from_slice(&(body.len() as u32).to_le_bytes());
         form.extend_from_slice(body);
         form

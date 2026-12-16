@@ -7,7 +7,7 @@
 use cucumber::{given, then, when};
 use gherkin::Step;
 
-use crate::author::{Errors, Given, Log, Packing};
+use crate::author::{Errors, Given, Log, Packing, Signing};
 use crate::value;
 use crate::world::LjosWorld;
 
@@ -647,10 +647,56 @@ fn packed_runs(w: &mut LjosWorld) -> StepResult {
 // A shaken program run with an update of its QML, which it takes or
 // refuses for what it was built without (docs/research/14-tree-shaking.md
 // §7, S9).
-#[when(regex = r#"^the shaken program runs with the update in "([^"]+)"$"#)]
-fn shaken_runs_updated(w: &mut LjosWorld, update: String) -> StepResult {
+#[when(
+    regex = r#"^the shaken program runs with the update in "([^"]+)"( signed with its key| signed with another key| signed with its key and changed after)?$"#
+)]
+fn shaken_runs_updated(w: &mut LjosWorld, update: String, signed: String) -> StepResult {
     let (author, files) = w.author_acts();
-    author.run_updated(files, &update)
+    author.run_updated(files, &update, signing(&signed))
+}
+
+/// How an update is signed, as a step's ending says it.
+fn signing(said: &str) -> Signing {
+    match said.trim() {
+        "" => Signing::Unsigned,
+        "signed with another key" => Signing::Other,
+        "signed with its key and changed after" => Signing::OwnChanged,
+        _ => Signing::Own,
+    }
+}
+
+#[given("the shaken program takes only updates signed with its key")]
+fn shaken_takes_signed(w: &mut LjosWorld) -> StepResult {
+    let (author, files) = w.author_acts();
+    author.updates_signed_only(files)
+}
+
+#[given(regex = r"^an update on trial is promoted after (\d+) milliseconds? of quiet$")]
+fn trial_quiet(w: &mut LjosWorld, ms: u64) -> StepResult {
+    let (author, files) = w.author_acts();
+    author.trial_quiet(files, ms)
+}
+
+// A shaken program that keeps its updates in A/B slots and runs a new
+// one on trial (ARCHITECTURE §12.2).
+#[when(
+    regex = r#"^the shaken program receives the update in "([^"]+)"( signed with its key)? and starts$"#
+)]
+fn shaken_receives(w: &mut LjosWorld, update: String, signed: String) -> StepResult {
+    let (author, files) = w.author_acts();
+    author.start_slotted(files, Some((&update, signing(&signed))), false)
+}
+
+#[when("the shaken program starts again")]
+fn shaken_starts_again(w: &mut LjosWorld) -> StepResult {
+    let (author, files) = w.author_acts();
+    author.start_slotted(files, None, false)
+}
+
+#[when("the shaken program is told to roll back and starts")]
+fn shaken_rolls_back(w: &mut LjosWorld) -> StepResult {
+    let (author, files) = w.author_acts();
+    author.start_slotted(files, None, true)
 }
 
 #[when(regex = r#"^the packed application runs with the arguments "(.*)"$"#)]

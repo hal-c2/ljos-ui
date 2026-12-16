@@ -197,6 +197,11 @@ pub struct Check {
     /// carries its sources too.
     #[arg(long, requires = "kept")]
     sources: bool,
+    /// With `--kept`: the program takes only updates signed with this key
+    /// (`mise run bundle --update-key`): the `.pub` file `ljos update
+    /// --new-key` wrote, or its 64 hex digits.
+    #[arg(long, requires = "kept", value_name = "KEY")]
+    update_key: Option<String>,
 }
 
 /// How a lint that is certain counts.

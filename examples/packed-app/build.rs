@@ -26,6 +26,10 @@
 //! a line, the fonts a shaken build cuts to the characters its QML and
 //! catalogues write out (§7 S8).
 //!
+//! `LJOS_APP_UPDATE_KEY` names, as 64 hex digits, the public key the
+//! updates of a shaken build must be signed with: the program then runs
+//! only those `ljos update --sign` signed with the key's seed (§7 S9).
+//!
 //! The package's features `network`, `regex` and `markdown` say which of
 //! the runtime's optional dependencies the program links; a shaken build
 //! whose QML needs another fails here, naming it (§7 S5).
@@ -103,6 +107,7 @@ fn main() {
         "LJOS_APP_DOCS",
         "LJOS_APP_LOCALES",
         "LJOS_APP_SUBSET_FONTS",
+        "LJOS_APP_UPDATE_KEY",
     ] {
         println!("cargo:rerun-if-env-changed={var}");
     }
@@ -194,6 +199,12 @@ fn main() {
     }
     for pattern in lines("LJOS_APP_SUBSET_FONTS") {
         options = options.subsetting_font(pattern);
+    }
+    let key = std::env::var("LJOS_APP_UPDATE_KEY").unwrap_or_default();
+    if !key.trim().is_empty() {
+        options = options
+            .with_update_key(key.trim())
+            .unwrap_or_else(|e| panic!("LJOS_APP_UPDATE_KEY: {e}"));
     }
     if let Err(e) = options.compile_dirs(&[&dir], |_| {}, &out.join("qml.pack")) {
         panic!("{}: {e}", dir.display());

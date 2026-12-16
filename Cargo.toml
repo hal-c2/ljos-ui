@@ -232,6 +232,10 @@ url = { version = "2.5.8", default-features = false }
 http-body-util = "0.1.5"
 bytes = "1.12"
 getrandom = "0.4"
+# Signed updates (ljos_engine::update::signed, ARCHITECTURE §12.2): verify
+# only needs the curve; no `fast` tables, which would cost every program
+# that takes updates their size.
+ed25519-dalek = { version = "2.2", default-features = false, features = ["zeroize"] }
 constant_time_eq = "0.4"
 # Named only by ljos_dylib, which turns on the features its larger builds
 # turn on in every build of the runtime: the versions the graph already has.

@@ -22,6 +22,8 @@
 #USAGE flag "--out <file>" help="Where the program goes (default: bundle/<directory's name> under this checkout's corner of the target directory; with --dylib, the set's directory, default bundle/sets/<directory's name>)"
 #USAGE flag "--report" help="Say what the program weighs: its stripped size, its size under gzip -9, its sections and its symbols by crate and by family of crates (scripts/size_report.py), also written as <out>.size.json; with --dylib, each file of the set into <out>.size/<file>.size.json and their total into <out>.size.json; needs python3, and nm and strip (binutils, or LLVM's)"
 #USAGE flag "--update-for <program>" help="Make an update of the directory's QML for this installed program (a program this task built, or the kept.json its build wrote) instead of a program: built as the program was, written to --out when the program takes it, and refused, writing nothing (exit status 2), when it reaches a type, style file or dependency the program was built without; the program's own build options are used, so --shake, --keep and the like are not given"
+#USAGE flag "--update-key <key>" help="The program takes only updates signed with this key: a public key file ljos update --new-key wrote (app.key.pub) or its 64 hex digits; its kept.json names the key, and ljos update refuses to make an update for it unsigned"
+#USAGE flag "--sign <keyfile>" help="With --update-for: sign the update with this key file of ljos update --new-key, which a program built with --update-key needs"
 #USAGE flag "--dry" help="Say what the QML reaches and what would be built, and build nothing but the ljos that reads the reach (LJOS_BIN names one built already)"
 set -euo pipefail
 # shellcheck source-path=SCRIPTDIR source=_lib/env.sh
@@ -32,7 +34,7 @@ set -euo pipefail
 dir=. root=Main title="" triple="" features=() out="" dry=false profile="" report=false dylib=false
 shake=types keep=() keep_styles=() inspector=false list_styles=false list_files=false
 list_code=false docs=""
-locales=() subset_fonts=() update_for=""
+locales=() subset_fonts=() update_for="" update_key="" sign=""
 while [ $# -gt 0 ]; do
   case "$1" in
     --root) root="${2:?--root needs a name}"; shift ;;
@@ -67,6 +69,10 @@ while [ $# -gt 0 ]; do
     --out=*) out="${1#*=}" ;;
     --update-for) update_for="${2:?--update-for needs a program}"; shift ;;
     --update-for=*) update_for="${1#*=}" ;;
+    --update-key) update_key="${2:?--update-key needs a key}"; shift ;;
+    --update-key=*) update_key="${1#*=}" ;;
+    --sign) sign="${2:?--sign needs a key file}"; shift ;;
+    --sign=*) sign="${1#*=}" ;;
     --dry) dry=true ;;
     --report) report=true ;;
     -*) die "$(task_name): no option $1" ;;
@@ -169,6 +175,11 @@ if [ -n "$update_for" ]; then
   update_for="$(from_asked "$update_for")"
   [ -f "$update_for" ] || die "$(task_name): $update_for is not a file"
   update_args=(update "$dir" --for "$update_for")
+  if [ -n "$sign" ]; then
+    sign="$(from_asked "$sign")"
+    [ -f "$sign" ] || die "$(task_name): $sign is not a file"
+    update_args+=(--sign "$sign")
+  fi
   if [ "$dry" != true ]; then
     mkdir -p "$(dirname "$out")"
     update_args+=(--out "$out")
@@ -176,6 +187,17 @@ if [ -n "$update_for" ]; then
   status=0
   "$ljos" "${update_args[@]}" || status=$?
   exit "$status"
+fi
+[ -z "$sign" ] || die "$(task_name): --sign signs an update: give it with --update-for"
+# The key is read here, from a file or as given, so that the build reads
+# one variable whichever the author named.
+if [ -n "$update_key" ]; then
+  if [ -f "$(from_asked "$update_key")" ]; then
+    update_key="$(head -n 1 "$(from_asked "$update_key")")"
+  fi
+  update_key="$(printf '%s' "$update_key" | tr -d '[:space:]' | tr '[:upper:]' '[:lower:]')"
+  [[ "$update_key" =~ ^[0-9a-f]{64}$ ]] ||
+    die "$(task_name): --update-key is not a public key file or 64 hex digits"
 fi
 reach_args=(check --reaches --root "$root" --shake "$shake")
 if [ "$shake" = none ]; then
@@ -402,7 +424,7 @@ if [ "$report" = true ]; then
 fi
 
 if [ "$dry" = true ]; then
-  printf '%s%sLJOS_APP_DIR=%q LJOS_APP_ROOT=%q LJOS_APP_TITLE=%q LJOS_APP_SHAKE=%s LJOS_APP_KEEP=%q LJOS_APP_KEEP_STYLE=%q LJOS_APP_DOCS=%s LJOS_APP_LOCALES=%q LJOS_APP_SUBSET_FONTS=%q cargo %s --message-format=json-render-diagnostics\n' "$flags_env" "${keep_symbols:+$keep_symbols=false }" "$dir" "$root" "$title" "$shake" "$kept" "$kept_styles" "$docs" "$kept_locales" "$subset" "${args[*]}"
+  printf '%s%sLJOS_APP_DIR=%q LJOS_APP_ROOT=%q LJOS_APP_TITLE=%q LJOS_APP_SHAKE=%s LJOS_APP_KEEP=%q LJOS_APP_KEEP_STYLE=%q LJOS_APP_DOCS=%s LJOS_APP_LOCALES=%q LJOS_APP_SUBSET_FONTS=%q %scargo %s --message-format=json-render-diagnostics\n' "$flags_env" "${keep_symbols:+$keep_symbols=false }" "$dir" "$root" "$title" "$shake" "$kept" "$kept_styles" "$docs" "$kept_locales" "$subset" "${update_key:+LJOS_APP_UPDATE_KEY=$update_key }" "${args[*]}"
   if [ "$dylib" = true ]; then
     # The libraries' names, with whatever hash cargo or rustc gave them,
     # are known once the program is linked: the dry run names what it
@@ -493,7 +515,7 @@ fi
 # where the workspace is, wherever the script was started.
 pins="$(mkdir -p "$(checkout_dir bundle)" && mktemp -d "$(checkout_dir bundle)/run.XXXXXX")"
 trap 'rm -rf "$pins"' EXIT
-programs="$(cd "$ljos_root" && LJOS_APP_DIR="$dir" LJOS_APP_ROOT="$root" LJOS_APP_TITLE="$title" LJOS_APP_SHAKE="$shake" LJOS_APP_KEEP="$kept" LJOS_APP_KEEP_STYLE="$kept_styles" LJOS_APP_DOCS="$docs" LJOS_APP_LOCALES="$kept_locales" LJOS_APP_SUBSET_FONTS="$subset" pin_programs "$pins" "${args[@]}")" ||
+programs="$(cd "$ljos_root" && LJOS_APP_DIR="$dir" LJOS_APP_ROOT="$root" LJOS_APP_TITLE="$title" LJOS_APP_SHAKE="$shake" LJOS_APP_KEEP="$kept" LJOS_APP_KEEP_STYLE="$kept_styles" LJOS_APP_DOCS="$docs" LJOS_APP_LOCALES="$kept_locales" LJOS_APP_SUBSET_FONTS="$subset" LJOS_APP_UPDATE_KEY="$update_key" pin_programs "$pins" "${args[@]}")" ||
   die "$(task_name): cargo failed"
 built="$(pinned_program packed-app "$programs")"
 [ -n "$built" ] || die "$(task_name): cargo built no program"

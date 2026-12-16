@@ -446,6 +446,132 @@ impl<M> App<M> {
         self
     }
 
+    /// Takes updates of the program's QML into two slots in a directory
+    /// (ARCHITECTURE §12.2): the update it runs, and the one before it. A
+    /// new update, stored there with
+    /// [`Slots::stage`](crate::update::Slots::stage), runs on trial at the
+    /// next start: it is kept (promoted) once the program has run it
+    /// [`TRIAL_QUIET`](crate::update::TRIAL_QUIET) long with no supervisor
+    /// down, and, when the slots are [`held`](UpdateSlots::held), once the
+    /// program also says it is healthy
+    /// ([`Trial::healthy`](crate::update::Trial::healthy)). A trial the
+    /// program ends before then, by a crash or otherwise, is rolled back at
+    /// the next start, which runs the update before it or the pack the
+    /// program was built with.
+    ///
+    /// Each start checks the update it runs as [`update`](App::update)
+    /// does, its signature first when the program was built with an
+    /// update key: a trial it refuses is rolled back at once, and one it
+    /// runs already that it refuses is logged and left for the pack the
+    /// program was built with. Every step is logged where the
+    /// application's own lines go. Call it after [`source`](App::source).
+    ///
+    /// ```ignore
+    /// let slots = ljos::UpdateSlots::new(data_dir.join("updates"));
+    /// if let Some(update) = downloaded_update() {
+    ///     ljos::update::Slots::open(slots.dir())?.stage(&update)?;
+    /// }
+    /// ljos::App::new("Hello")
+    ///     .register(modules::register)
+    ///     .source(ljos::include_qml!("qml.pack"))
+    ///     .update_slots(modules::KEPT, slots)
+    ///     .root("Main")
+    ///     .run()?;
+    /// ```
+    #[must_use]
+    pub fn update_slots(mut self, installed: &[u8], slots: UpdateSlots) -> Self {
+        use crate::update::{self, Pack, Slots};
+        use ljos_engine::LogLevel;
+        let mut said: Vec<(LogLevel, String)> = Vec::new();
+        let mut trial = None;
+        let built_with = "running the pack the program was built with";
+        let dir = slots.dir.clone();
+        match update::Installed::from_binary(installed)
+            .map_err(update::Refused::Installed)
+            .map_err(|refused| refused.to_string())
+            .and_then(|installed| {
+                let mut store = Slots::open(&dir).map_err(|e| e.to_string())?;
+                // A refused trial is rolled back, and the start after it
+                // runs what the trial would have replaced.
+                for _ in 0..2 {
+                    let start = store.start().map_err(|e| e.to_string())?;
+                    if let Some(slot) = start.rolled_back {
+                        said.push((
+                            LogLevel::Warning,
+                            format!(
+                                "the update {} on trial was rolled back: the program ended \
+                                 before it was promoted",
+                                store.path(slot).display()
+                            ),
+                        ));
+                    }
+                    let (slot, bytes, on_trial) = match start.pack {
+                        Pack::BuiltIn => return Ok(None),
+                        Pack::Active { slot, bytes } => (slot, bytes, false),
+                        Pack::Trial { slot, bytes } => (slot, bytes, true),
+                    };
+                    let path = store.path(slot);
+                    match update::check(&installed, &bytes) {
+                        Ok(source) => {
+                            if on_trial {
+                                said.push((
+                                    LogLevel::Info,
+                                    format!("the update {} is on trial", path.display()),
+                                ));
+                                trial = Some(slot);
+                            }
+                            return Ok(Some(source));
+                        }
+                        Err(refused) if on_trial => {
+                            let rolled = store.roll_back().map_err(|e| e.to_string())?;
+                            said.push((
+                                LogLevel::Critical,
+                                format!(
+                                    "the update {} was not applied: {refused}; it was rolled \
+                                     back ({rolled})",
+                                    path.display()
+                                ),
+                            ));
+                        }
+                        Err(refused) => {
+                            said.push((
+                                LogLevel::Critical,
+                                format!(
+                                    "the update {} was not applied: {refused}; {built_with}",
+                                    path.display()
+                                ),
+                            ));
+                            return Ok(None);
+                        }
+                    }
+                }
+                Ok(None)
+            }) {
+            Ok(Some(source)) => self.source = Some(source),
+            Ok(None) => {}
+            Err(why) => said.push((
+                LogLevel::Critical,
+                format!(
+                    "the updates in {} were not looked at: {why}; {built_with}",
+                    dir.display()
+                ),
+            )),
+        }
+        let quiet = update::trial_quiet(slots.quiet);
+        let held = slots.held;
+        // Once the log is installed, so it goes where the application's
+        // own lines go; the trial's quiet runs from the engine's start.
+        self.context.push(Box::new(move |engine: &Engine| {
+            for (level, message) in said {
+                engine.log(level, "qml", message);
+            }
+            if let Some(slot) = trial {
+                update::Trial::begin(engine, dir, slot, quiet, held);
+            }
+        }));
+        self
+    }
+
     /// Lets the application's users change it while it runs (the
     /// `user-qml` feature, or `user-qml-module` in a program of a set that
     /// has the `compiler` module): the files of the directory `config` names are
@@ -1449,5 +1575,49 @@ mod tests {
         assert!(note.contains("LJOS_MCP=inspect,input"), "{note}");
         assert_eq!(unbuilt_inspector(None), None);
         assert_eq!(unbuilt_inspector(Some(OsStr::new(""))), None);
+    }
+}
+
+/// Where a program keeps its updates and how it tries a new one
+/// ([`App::update_slots`]).
+#[derive(Clone, Debug)]
+pub struct UpdateSlots {
+    dir: std::path::PathBuf,
+    quiet: std::time::Duration,
+    held: bool,
+}
+
+impl UpdateSlots {
+    /// The slots in `dir`, made at the first start that finds none; a
+    /// trial is promoted after [`TRIAL_QUIET`](crate::update::TRIAL_QUIET).
+    pub fn new(dir: impl Into<std::path::PathBuf>) -> Self {
+        Self {
+            dir: dir.into(),
+            quiet: crate::update::TRIAL_QUIET,
+            held: false,
+        }
+    }
+
+    /// The directory the slots are in.
+    pub fn dir(&self) -> &std::path::Path {
+        &self.dir
+    }
+
+    /// A trial is promoted after `quiet` with no supervisor down. The
+    /// variable [`TRIAL_MS_VAR`](crate::update::TRIAL_MS_VAR) wins over it.
+    #[must_use]
+    pub fn quiet(mut self, quiet: std::time::Duration) -> Self {
+        self.quiet = quiet;
+        self
+    }
+
+    /// A trial is promoted only once the program also says it is healthy,
+    /// as it learns it (its server answered, say):
+    /// [`Trial::of(engine).healthy(engine)`](crate::update::Trial::healthy).
+    /// One it never says so of is rolled back at the next start.
+    #[must_use]
+    pub fn held(mut self) -> Self {
+        self.held = true;
+        self
     }
 }
