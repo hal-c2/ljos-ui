@@ -673,11 +673,12 @@ impl Allowed {
     }
 
     /// Tells the server the call was allowed; once is all that is heard.
-    pub fn ring(&self) {
+    /// False when nobody heard it: the server stopped waiting and told the
+    /// agent no, so the call must not run.
+    #[must_use]
+    pub fn ring(&self) -> bool {
         let sender = self.0.lock().unwrap_or_else(|e| e.into_inner()).take();
-        if let Some(sender) = sender {
-            let _ = sender.send(());
-        }
+        sender.is_some_and(|sender| sender.send(()).is_ok())
     }
 }
 
@@ -1327,6 +1328,22 @@ pub fn parse(tool: &str, args: Value) -> Result<Kind, SurfaceError> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    // The server stops waiting for a yes when the person's time is up and
+    // tells the agent no; a yes after that must not run the call.
+    #[test]
+    fn a_yes_nobody_waits_for_is_not_heard() {
+        let (allowed, yes) = Allowed::new();
+        drop(yes);
+        assert!(!allowed.ring());
+    }
+
+    #[test]
+    fn a_yes_is_heard_once() {
+        let (allowed, _yes) = Allowed::new();
+        assert!(allowed.ring());
+        assert!(!allowed.ring());
+    }
 
     #[test]
     fn descriptions_fit_the_limit_and_the_order_is_the_documented_one() {

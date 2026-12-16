@@ -17,7 +17,7 @@ use ljos_mcp_core::{
     CallCtx, Cap, CapSet, ErrorCode, McpSurface, ResourceContent, ResourceDef, ResourceFuture,
     ServerMeta, SurfaceError, ToolFuture, ToolRegistry, ToolReply,
 };
-use ljos_runtime::UiHandle;
+use ljos_runtime::{SendError, UiHandle};
 use serde_json::{Value, json};
 use tokio::sync::oneshot;
 
@@ -558,8 +558,9 @@ impl InspectorSurface {
 }
 
 /// Withdraws a request from its person when dropped still holding the
-/// inbox: best effort, as a full inbox drops it, and then the person's
-/// late answer finds nobody waiting and runs nothing.
+/// inbox. A full inbox makes the withdrawal wait for room rather than drop
+/// it: the person's dialog would otherwise stay open. Their late answer
+/// finds nobody waiting either way and runs nothing.
 struct Withdraw {
     handle: Option<UiHandle<DevReq>>,
     id: i32,
@@ -571,7 +572,7 @@ impl Drop for Withdraw {
             return;
         };
         let (reply, _answer) = oneshot::channel();
-        let _ = handle.send(DevReq {
+        let request = DevReq {
             kind: Kind::App(App::Withdraw { id: self.id }),
             reply,
             deadline: Instant::now(),
@@ -579,6 +580,18 @@ impl Drop for Withdraw {
             per_copy: 0,
             caps: CapSet::default(),
             client: None,
+        };
+        // Queued now when there is room, so the person stops being asked
+        // on the UI thread's next turn. Without a runtime the server is
+        // ending, and the application with it.
+        let Err(SendError::Full(request)) = handle.send(request) else {
+            return;
+        };
+        let Ok(runtime) = tokio::runtime::Handle::try_current() else {
+            return;
+        };
+        runtime.spawn(async move {
+            let _ = handle.send_async(request).await;
         });
     }
 }
@@ -954,6 +967,26 @@ mod tests {
         let got = kinds(&inbox);
         assert!(
             matches!(got.as_slice(), [Kind::Release(h)] if h == "a"),
+            "{got:?}"
+        );
+    }
+
+    #[tokio::test]
+    async fn a_withdrawal_waits_for_room_in_a_full_inbox() {
+        let (inbox, handle) = UiInbox::channel(INBOX_CAPACITY);
+        for _ in 0..INBOX_CAPACITY {
+            handle.send(waiting()).unwrap();
+        }
+        drop(Withdraw {
+            handle: Some(handle.clone()),
+            id: 7,
+        });
+        tokio::task::yield_now().await;
+        assert_eq!(kinds(&inbox).len(), INBOX_CAPACITY);
+        tokio::task::yield_now().await;
+        let got = kinds(&inbox);
+        assert!(
+            matches!(got.as_slice(), [Kind::App(App::Withdraw { id: 7 })]),
             "{got:?}"
         );
     }
