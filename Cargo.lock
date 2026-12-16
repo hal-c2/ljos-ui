@@ -4627,6 +4627,7 @@ dependencies = [
  "anyhow",
  "clap",
  "dhat",
+ "getrandom 0.4.3",
  "gherkin",
  "libc",
  "ljos",
