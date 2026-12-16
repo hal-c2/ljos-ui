@@ -12,7 +12,7 @@
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
-use super::file::{Entry, Lightmaps};
+use super::file::{Entry, Lightmaps, Part};
 use super::trace::{Bvh, Hit, Tri, V3, add, cross, dot, length, mul, normalize, scale, sub};
 use super::unwrap::{Layout, unwrap};
 use crate::math::{Mat4, Vec3};
@@ -171,6 +171,8 @@ struct BakeLight {
 struct Target {
     key: Arc<str>,
     layout: Layout,
+    /// Its sub-meshes' runs of the laid out mesh, as the file keeps them.
+    parts: Vec<Part>,
     /// Positions and normals of the laid out mesh in world space.
     world_positions: Vec<V3>,
     world_normals: Vec<V3>,
@@ -207,7 +209,7 @@ pub fn bake(
     let mut surfaces: Vec<Surface> = Vec::new();
     let mut tris: Vec<Tri> = Vec::new();
     let mut lights: Vec<BakeLight> = Vec::new();
-    let mut targets: Vec<Target> = Vec::new();
+    let mut wanted: Vec<Wanted> = Vec::new();
     let faded = scene.faded();
     for (id, node, world) in scene.walk() {
         match &node.kind {
@@ -230,50 +232,73 @@ pub fn bake(
                     .map_or(1.0, |f| f.get(id).copied().unwrap_or(1.0));
                 surfaces.push(surface_of);
                 add_triangles(&mut tris, &mesh, &world, surface);
-                if let Some(key) = &baked.key {
-                    // A map is laid on one pose, which joints move it out of.
-                    if node.skin.is_some() {
-                        report(
-                            progress,
-                            Stage::Preparing,
-                            0.0,
-                            Some(format!(
-                                "Lightmap key \"{key}\": a skinned model moves; not baked"
-                            )),
-                        );
-                        continue;
-                    }
-                    if targets.iter().any(|t| t.key == *key) {
-                        report(
-                            progress,
-                            Stage::Preparing,
-                            0.0,
-                            Some(format!("Lightmap key \"{key}\" is used twice; baked once")),
-                        );
-                        continue;
-                    }
-                    let per_unit = if baked.texels_per_unit > 0.0 {
-                        baked.texels_per_unit
-                    } else {
-                        settings.texels_per_unit
-                    };
-                    let Some(target) = target(key.clone(), &mesh, &world, per_unit, id) else {
-                        report(
-                            progress,
-                            Stage::Preparing,
-                            0.0,
-                            Some(format!(
-                                "Lightmap key \"{key}\": too many charts for a map \
-                                 {MAX_SIDE} texels wide; not baked"
-                            )),
-                        );
-                        continue;
-                    };
-                    targets.push(target);
+                let Some(key) = &baked.key else {
+                    continue;
+                };
+                // A map is laid on one pose, which joints move it out of.
+                if node.skin.is_some() {
+                    report(
+                        progress,
+                        Stage::Preparing,
+                        0.0,
+                        Some(format!(
+                            "Lightmap key \"{key}\": a skinned model moves; not baked"
+                        )),
+                    );
+                    continue;
+                }
+                // A sub-mesh is the model's, its node's parent: they share
+                // the key and its map.
+                let owner = match baked.part {
+                    Some(_) => node.parent().unwrap_or(id),
+                    None => id,
+                };
+                let piece = Piece {
+                    part: baked.part,
+                    mesh,
+                    world,
+                };
+                match wanted.iter_mut().find(|w| w.key == *key) {
+                    Some(w) if w.owner == owner && piece.part.is_some() => w.pieces.push(piece),
+                    Some(_) => report(
+                        progress,
+                        Stage::Preparing,
+                        0.0,
+                        Some(format!("Lightmap key \"{key}\" is used twice; baked once")),
+                    ),
+                    None => wanted.push(Wanted {
+                        key: key.clone(),
+                        owner,
+                        per_unit: if baked.texels_per_unit > 0.0 {
+                            baked.texels_per_unit
+                        } else {
+                            settings.texels_per_unit
+                        },
+                        pieces: vec![piece],
+                    }),
                 }
             }
             _ => {}
         }
+    }
+    let mut targets: Vec<Target> = Vec::new();
+    for w in wanted {
+        let world = w.pieces[0].world;
+        let (mesh, parts) = joined(w.pieces);
+        let Some(target) = target(w.key.clone(), &mesh, &world, w.per_unit, parts) else {
+            report(
+                progress,
+                Stage::Preparing,
+                0.0,
+                Some(format!(
+                    "Lightmap key \"{}\": too many charts for a map \
+                     {MAX_SIDE} texels wide; not baked",
+                    w.key
+                )),
+            );
+            continue;
+        };
+        targets.push(target);
     }
     if targets.is_empty() {
         report(
@@ -333,6 +358,7 @@ pub fn bake(
             width: t.layout.width,
             height: t.layout.height,
             texels: dilate(texels, &charts, t.layout.width, t.layout.height),
+            parts: t.parts.clone(),
         };
         report(
             progress,
@@ -484,7 +510,80 @@ fn add_triangles(tris: &mut Vec<Tri>, mesh: &Mesh, world: &Mat4, surface: u32) {
     }
 }
 
-fn target(key: Arc<str>, mesh: &Mesh, world: &Mat4, per_unit: f32, _id: NodeId) -> Option<Target> {
+/// A key a map is baked for: the model it is the model's, and the mesh or
+/// sub-meshes it is drawn by.
+struct Wanted {
+    key: Arc<str>,
+    owner: NodeId,
+    per_unit: f32,
+    pieces: Vec<Piece>,
+}
+
+struct Piece {
+    part: Option<u32>,
+    mesh: Mesh,
+    world: Mat4,
+}
+
+/// The pieces as one mesh in the first one's space, the laid out map
+/// keeping triangles in order, with each sub-mesh's run of it.
+fn joined(mut pieces: Vec<Piece>) -> (Mesh, Vec<Part>) {
+    if let [Piece { part: None, .. }] = pieces.as_slice() {
+        return (pieces.remove(0).mesh, Vec::new());
+    }
+    // A sub-mesh is placed where its model is; one placed elsewhere is
+    // brought into the first one's space.
+    let back = pieces[0].world.inverse().unwrap_or(Mat4::IDENTITY);
+    let has_uv1 = pieces.iter().any(|p| !p.mesh.uv1.is_empty());
+    let has_colors = pieces.iter().any(|p| !p.mesh.colors.is_empty());
+    let mut out = Mesh {
+        topology: Topology::Triangles,
+        ..Mesh::default()
+    };
+    let mut parts = Vec::new();
+    for piece in &pieces {
+        let m = &piece.mesh;
+        let to = back * piece.world;
+        let moved = to != Mat4::IDENTITY;
+        let normal = to.normal_matrix();
+        let base = out.positions.len() as u32;
+        for (i, p) in m.positions.iter().enumerate() {
+            let n = m.normals.get(i).copied().unwrap_or([0.0; 3]);
+            let uv = m.uvs.get(i).copied().unwrap_or([0.0; 2]);
+            if moved {
+                out.positions.push(point(&to, *p));
+                out.normals.push(direction(&normal, n));
+            } else {
+                out.positions.push(*p);
+                out.normals.push(n);
+            }
+            out.uvs.push(uv);
+            if has_uv1 {
+                // A mesh with one UV set has it serve as both.
+                out.uv1.push(m.uv1.get(i).copied().unwrap_or(uv));
+            }
+            if has_colors {
+                out.colors
+                    .push(m.colors.get(i).copied().unwrap_or([1.0; 4]));
+            }
+        }
+        parts.push(Part {
+            part: piece.part.unwrap_or(0),
+            first: out.indices.len() as u32,
+            count: m.indices.len() as u32,
+        });
+        out.indices.extend(m.indices.iter().map(|i| base + i));
+    }
+    (out, parts)
+}
+
+fn target(
+    key: Arc<str>,
+    mesh: &Mesh,
+    world: &Mat4,
+    per_unit: f32,
+    parts: Vec<Part>,
+) -> Option<Target> {
     let layout = unwrap(mesh, world, per_unit, MAX_SIDE)?;
     let normal = world.normal_matrix();
     let world_positions = layout
@@ -502,6 +601,7 @@ fn target(key: Arc<str>, mesh: &Mesh, world: &Mat4, per_unit: f32, _id: NodeId) 
     Some(Target {
         key,
         layout,
+        parts,
         world_positions,
         world_normals,
     })
@@ -950,6 +1050,7 @@ mod tests {
             key: key.map(Arc::from),
             texels_per_unit: 0.0,
             lightmap: None,
+            part: None,
         });
         scene.add(None, node)
     }
@@ -1050,6 +1151,123 @@ mod tests {
             (uv[1] * entry.height as f32) as usize,
         );
         entry.texels[py * entry.width as usize + px]
+    }
+
+    /// A model drawn by its mesh's sub-meshes: a group, used in baked
+    /// lighting, with a node a sub-mesh under it, as a `.mesh` file's model
+    /// is drawn.
+    fn sub_mesh_model(
+        scene: &mut Scene,
+        key: Option<&str>,
+        parts: &[(Primitive, Transform)],
+    ) -> NodeId {
+        let lighting = BakedLighting {
+            key: key.map(Arc::from),
+            ..BakedLighting::default()
+        };
+        let mut model = Node::new(NodeKind::Group);
+        model.baked = Some(lighting.clone());
+        let model = scene.add(None, model);
+        for (i, (p, t)) in parts.iter().enumerate() {
+            let mut node = Node::new(NodeKind::Model(Model {
+                mesh: MeshSource::Primitive(*p),
+                material: Material::Principled(PrincipledMaterial::default()),
+            }))
+            .with_transform(*t);
+            node.baked = Some(BakedLighting {
+                part: Some(i as u32),
+                ..lighting.clone()
+            });
+            scene.add(Some(model), node);
+        }
+        model
+    }
+
+    /// A square facing up at world (x, z), 50 across.
+    fn square_up(x: f32, z: f32) -> (Primitive, Transform) {
+        (
+            Primitive::Rectangle,
+            Transform {
+                position: Vec3::new(x, 1.0, z),
+                rotation: crate::math::Quat::from_euler_degrees(Vec3::new(-90.0, 0.0, 0.0)),
+                scale: Vec3::new(0.5, 0.5, 1.0),
+            },
+        )
+    }
+
+    #[test]
+    fn a_models_sub_meshes_are_laid_out_in_its_one_map() {
+        let mut scene = floor_and_box(false);
+        sub_mesh_model(
+            &mut scene,
+            Some("pair"),
+            &[square_up(-150.0, 150.0), square_up(150.0, 150.0)],
+        );
+        let baked = bake(&scene, &AtomicBool::new(false), &mut |_| {}).unwrap();
+        let pair = baked.lightmaps.get("pair").expect("one map for the model");
+        let run = |part, first| Part {
+            part,
+            first,
+            count: 6,
+        };
+        assert_eq!(pair.parts, [run(0, 0), run(1, 6)]);
+        assert_eq!(pair.mesh.indices.len(), 12);
+        // Both squares lie in the sun: each run's texels are lit.
+        for part in &pair.parts {
+            let tris = &pair.mesh.indices[part.first as usize..][..part.count as usize];
+            let uv = pair.mesh.lightmap_uvs[tris[0] as usize];
+            let uv2 = pair.mesh.lightmap_uvs[tris[1] as usize];
+            let uv3 = pair.mesh.lightmap_uvs[tris[2] as usize];
+            let mid = [
+                (uv[0] + uv2[0] + uv3[0]) / 3.0,
+                (uv[1] + uv2[1] + uv3[1]) / 3.0,
+            ];
+            let (x, y) = (
+                (mid[0] * pair.width as f32) as usize,
+                (mid[1] * pair.height as f32) as usize,
+            );
+            let lit = pair.texels[y * pair.width as usize + x];
+            assert!(lit[3] > 0.0 && lit[0] > 0.5, "part {} {lit:?}", part.part);
+        }
+        // The raw maps keep the parts too.
+        assert_eq!(baked.raw.get("pair").unwrap().parts, pair.parts);
+    }
+
+    #[test]
+    fn a_sub_mesh_model_without_a_key_still_casts_its_shadow() {
+        let mut scene = floor_and_box(false);
+        sub_mesh_model(
+            &mut scene,
+            None,
+            &[(
+                Primitive::Cube,
+                Transform {
+                    position: Vec3::new(150.0, 50.0, 150.0),
+                    ..Transform::default()
+                },
+            )],
+        );
+        let baked = bake(&scene, &AtomicBool::new(false), &mut |_| {}).unwrap();
+        assert_eq!(baked.lightmaps.entries.len(), 1, "only the floor has a key");
+        let floor = baked.lightmaps.get("floor").unwrap();
+        let shaded = floor_at(floor, 150.0, 150.0);
+        assert!(shaded[0] < 0.02, "under the sub-mesh {shaded:?}");
+        let lit = floor_at(floor, -150.0, -150.0);
+        assert!((lit[0] - 1.0).abs() < 0.02, "lit floor {lit:?}");
+    }
+
+    #[test]
+    fn a_key_two_models_take_is_baked_once() {
+        let mut scene = floor_and_box(false);
+        sub_mesh_model(&mut scene, Some("floor"), &[square_up(150.0, 150.0)]);
+        let mut told = Vec::new();
+        let baked = bake(&scene, &AtomicBool::new(false), &mut |p| {
+            told.extend(p.message.clone());
+        })
+        .unwrap();
+        assert_eq!(baked.lightmaps.entries.len(), 1);
+        assert!(baked.lightmaps.get("floor").unwrap().parts.is_empty());
+        assert!(told.iter().any(|m| m.contains("used twice")), "{told:?}");
     }
 
     #[test]
@@ -1210,6 +1428,7 @@ mod tests {
                 width: 8,
                 height: 1,
                 texels,
+                parts: Vec::new(),
             }],
         };
         // Noise so loud that every texel of a region is taken as alike.
@@ -1234,6 +1453,7 @@ mod tests {
                 width: 8,
                 height: 1,
                 texels,
+                parts: Vec::new(),
             }],
         };
         let smooth = denoise(&raw, 1000.0);

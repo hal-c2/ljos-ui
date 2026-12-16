@@ -6,7 +6,9 @@
 //! the noise of the paths out ([`denoise()`]) and writes the maps and the
 //! meshes they are laid out on into one file ([`file`]). A scene that
 //! loads the file draws each model by its own mesh, laid out so, with its
-//! map: [`geometry`] and [`texture`] make the two.
+//! map: [`geometry`] and [`texture`] make the two. A model drawn by its
+//! mesh's sub-meshes has them laid out together in its one map, and each
+//! is drawn by its own run of the mesh ([`Part`]).
 
 mod bake;
 mod denoise;
@@ -15,7 +17,7 @@ mod trace;
 mod unwrap;
 
 pub use bake::{BakeError, Baked, MAX_SIDE, Progress, Stage, bake, denoise};
-pub use file::{Entry, FileError, Lightmaps, read, write};
+pub use file::{Entry, FileError, Lightmaps, Part, read, write};
 
 use std::sync::Arc;
 
@@ -81,6 +83,40 @@ pub fn geometry(mesh: &Mesh) -> CustomGeometry {
     g
 }
 
+/// `part`'s triangles of `mesh`, with only the vertices they use.
+fn run_of(mesh: &Mesh, part: &Part) -> Mesh {
+    let (first, count) = (part.first as usize, part.count as usize);
+    let mut out = Mesh {
+        topology: mesh.topology,
+        ..Mesh::default()
+    };
+    let mut copies = std::collections::HashMap::new();
+    for &old in &mesh.indices[first..first + count] {
+        let new = *copies.entry(old).or_insert_with(|| {
+            let o = old as usize;
+            out.positions.push(mesh.positions[o]);
+            if let Some(n) = mesh.normals.get(o) {
+                out.normals.push(*n);
+            }
+            if let Some(t) = mesh.uvs.get(o) {
+                out.uvs.push(*t);
+            }
+            if let Some(t) = mesh.uv1.get(o) {
+                out.uv1.push(*t);
+            }
+            if let Some(c) = mesh.colors.get(o) {
+                out.colors.push(*c);
+            }
+            if let Some(t) = mesh.lightmap_uvs.get(o) {
+                out.lightmap_uvs.push(*t);
+            }
+            out.positions.len() as u32 - 1
+        });
+        out.indices.push(new);
+    }
+    out
+}
+
 /// An entry's map as the texture a model is drawn with: linear light in
 /// Radiance's shared exponent, read smoothly and never repeated.
 pub fn texture(entry: &Entry) -> Texture {
@@ -112,23 +148,43 @@ pub fn texture(entry: &Entry) -> Texture {
 /// keep their uploads.
 #[derive(Debug, Default)]
 pub struct Loaded {
-    entries: std::collections::HashMap<Arc<str>, (Arc<CustomGeometry>, Texture)>,
+    entries: std::collections::HashMap<Arc<str>, Keyed>,
+}
+
+#[derive(Debug)]
+struct Keyed {
+    whole: Arc<CustomGeometry>,
+    parts: std::collections::HashMap<u32, Arc<CustomGeometry>>,
+    texture: Texture,
 }
 
 impl Loaded {
     pub fn new(lightmaps: &Lightmaps) -> Loaded {
         let mut entries = std::collections::HashMap::new();
         for entry in &lightmaps.entries {
-            entries
-                .entry(entry.key.clone())
-                .or_insert_with(|| (Arc::new(geometry(&entry.mesh)), texture(entry)));
+            entries.entry(entry.key.clone()).or_insert_with(|| Keyed {
+                whole: Arc::new(geometry(&entry.mesh)),
+                parts: entry
+                    .parts
+                    .iter()
+                    .map(|p| (p.part, Arc::new(geometry(&run_of(&entry.mesh, p)))))
+                    .collect(),
+                texture: texture(entry),
+            });
         }
         Loaded { entries }
     }
 
     /// The mesh and map baked for `key`.
     pub fn get(&self, key: &str) -> Option<(&Arc<CustomGeometry>, &Texture)> {
-        self.entries.get(key).map(|(g, t)| (g, t))
+        self.entries.get(key).map(|k| (&k.whole, &k.texture))
+    }
+
+    /// The sub-mesh `part` of the model baked for `key`, and the map it
+    /// shares with the model's other sub-meshes.
+    pub fn part(&self, key: &str, part: u32) -> Option<(&Arc<CustomGeometry>, &Texture)> {
+        let k = self.entries.get(key)?;
+        k.parts.get(&part).map(|g| (g, &k.texture))
     }
 
     pub fn is_empty(&self) -> bool {
@@ -173,6 +229,45 @@ mod tests {
     }
 
     #[test]
+    fn each_sub_mesh_is_drawn_by_its_own_run_with_the_shared_map() {
+        // Two triangles side by side, the second a sub-mesh of its own.
+        let mesh = Mesh {
+            positions: vec![[0.0; 3], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [2.0, 0.0, 0.0]],
+            normals: vec![[0.0, 0.0, 1.0]; 4],
+            uvs: vec![[0.0; 2]; 4],
+            lightmap_uvs: vec![[0.1, 0.1], [0.4, 0.1], [0.1, 0.4], [0.9, 0.1]],
+            indices: vec![0, 1, 2, 1, 3, 2],
+            ..Mesh::default()
+        };
+        let run = |part, first| Part {
+            part,
+            first,
+            count: 3,
+        };
+        let loaded = Loaded::new(&Lightmaps {
+            entries: vec![Entry {
+                key: "pair".into(),
+                mesh,
+                width: 1,
+                height: 1,
+                texels: vec![[1.0; 4]],
+                parts: vec![run(0, 0), run(1, 3)],
+            }],
+        });
+        let (second, map) = loaded.part("pair", 1).unwrap();
+        let second = second.to_mesh().unwrap();
+        assert_eq!(second.indices, [0, 1, 2]);
+        assert_eq!(
+            second.positions,
+            [[1.0, 0.0, 0.0], [2.0, 0.0, 0.0], [0.0, 1.0, 0.0]]
+        );
+        assert_eq!(second.lightmap_uvs, [[0.4, 0.1], [0.9, 0.1], [0.1, 0.4]]);
+        let (_, first_map) = loaded.part("pair", 0).unwrap();
+        assert!(std::ptr::eq(map, first_map), "one map for the model");
+        assert!(loaded.part("pair", 2).is_none());
+    }
+
+    #[test]
     fn a_map_keeps_light_beyond_one() {
         let entry = Entry {
             key: "k".into(),
@@ -180,6 +275,7 @@ mod tests {
             width: 1,
             height: 1,
             texels: vec![[3.0, 0.5, 0.0, 1.0]],
+            parts: Vec::new(),
         };
         let t = texture(&entry);
         let mut got = [0.0; 3];

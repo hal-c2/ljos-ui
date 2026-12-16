@@ -397,6 +397,7 @@ mod tests {
                 width: 1,
                 height: 1,
                 texels: vec![[0.5, 0.5, 0.5, 1.0]],
+                parts: Vec::new(),
             }],
         })));
         let built = build(&g, view);

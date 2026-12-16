@@ -324,9 +324,10 @@ fn baked<S: SceneSource>(
         key,
         texels_per_unit: num(s, obj, P::TexelsPerUnit, d::model::TEXELS_PER_UNIT),
         lightmap: None,
+        part: None,
     };
-    // A model drawn by its file's sub-meshes keeps them: the file holds one
-    // mesh for the model.
+    // A model drawn by its mesh's sub-meshes is a group: each sub-mesh's
+    // node takes its run of the file's mesh (`add_parts`).
     let NodeKind::Model(model) = kind else {
         return baked;
     };
@@ -400,6 +401,14 @@ fn add_parts<S: SceneSource>(
         own.receives_shadows,
         own.instancing.clone(),
     );
+    // Each sub-mesh takes part in baked lighting as its model does, laid
+    // out with the others in the model's one map. A skinned model follows
+    // its joints, which a baked mesh has none of; the bake leaves it out.
+    let own_baked = own.baked.clone();
+    let lightmaps = own_baked
+        .as_ref()
+        .filter(|b| b.key.is_some() && skin_of(s, obj).is_none())
+        .and_then(|_| s.lightmaps(view, obj));
     for i in parts {
         // "If the number of materials is less than the sub-meshes, the
         // last material in the list is used for subsequent sub-meshes."
@@ -407,11 +416,24 @@ fn add_parts<S: SceneSource>(
         let Some(mut material) = material_of(s, view, m, shown) else {
             continue;
         };
-        let mesh = mesh_of(i, &mut material);
+        let mut mesh = mesh_of(i, &mut material);
+        let mut baked = own_baked.clone().map(|b| BakedLighting {
+            part: Some(i as u32),
+            ..b
+        });
+        if let Some(b) = &mut baked
+            && let Some(key) = &b.key
+            && let Some(loaded) = &lightmaps
+            && let Some((geometry, texture)) = loaded.part(key, i as u32)
+        {
+            mesh = geometry.clone();
+            b.lightmap = Some(texture.clone());
+        }
         let mut n = Node::new(NodeKind::Model(Model {
             mesh: MeshSource::Custom(mesh),
             material,
         }));
+        n.baked = baked;
         n.casts_shadows = casts;
         n.receives_shadows = receives;
         n.instancing.clone_from(&instancing);
