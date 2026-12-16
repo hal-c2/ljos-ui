@@ -7,6 +7,7 @@ pub(crate) fn is_kind(s: &str) -> bool {
     s.len() <= 32
         && chars.next().is_some_and(|c| c.is_ascii_lowercase())
         && chars.all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-')
+        && !is_device_name(s)
 }
 
 /// An id: lower case, so that it names one folder on a file system that
@@ -21,6 +22,35 @@ pub(crate) fn is_id(s: &str) -> bool {
         && s.ends_with(edge)
         && s.chars().all(inner)
         && !s.contains("..")
+        && !is_device_name(s)
+}
+
+/// Whether Windows reads the file name `part` as a device and not a file:
+/// `CON`, `PRN`, `AUX`, `NUL`, `COM0`–`COM9`, `LPT0`–`LPT9` (and their
+/// superscript `¹²³` forms), `CONIN$` and `CONOUT$`, in any case, alone or
+/// with any extension (`nul.txt`, `con.tar.gz`), and with spaces before
+/// the extension (`nul .txt`). A kind, an id and every part of an entry's
+/// path become the name of a file or folder, so none may be one.
+pub(crate) fn is_device_name(part: &str) -> bool {
+    let stem = part.split('.').next().unwrap_or(part).trim_end_matches(' ');
+    let upper = stem.to_uppercase();
+    if matches!(
+        upper.as_str(),
+        "CON" | "PRN" | "AUX" | "NUL" | "CONIN$" | "CONOUT$"
+    ) {
+        return true;
+    }
+    let Some(n) = upper
+        .strip_prefix("COM")
+        .or_else(|| upper.strip_prefix("LPT"))
+    else {
+        return false;
+    };
+    let mut chars = n.chars();
+    matches!(
+        (chars.next(), chars.next()),
+        (Some('0'..='9' | '¹' | '²' | '³'), None)
+    )
 }
 
 /// A host on the network, or `*.` and one, for every name under it.
@@ -77,6 +107,9 @@ pub(crate) fn check_entry_name(name: &str) -> Result<(), &'static str> {
         if part.ends_with('.') || part.ends_with(' ') {
             return Err("has a part that ends in a dot or a space");
         }
+        if is_device_name(part) {
+            return Err("has a part Windows reads as a device");
+        }
     }
     Ok(())
 }
@@ -98,6 +131,69 @@ mod tests {
         for bad in ["", "../escape", "Org", "a b", ".hidden", "a..b", "a/", "x-"] {
             assert!(!is_id(bad), "{bad}");
         }
+    }
+
+    #[test]
+    fn device_names_are_no_file() {
+        for d in [
+            "CON",
+            "con",
+            "Prn",
+            "aux",
+            "NUL",
+            "com1",
+            "COM9",
+            "com0",
+            "lpt1",
+            "LPT9",
+            "lpt0",
+            "COM¹",
+            "lpt³",
+            "CONIN$",
+            "conout$",
+            "nul.txt",
+            "CON.tar.gz",
+            "aux.",
+            "nul .txt",
+            "com1 ",
+        ] {
+            assert!(is_device_name(d), "{d}");
+        }
+        for f in [
+            "console", "conx", "com", "com10", "lpt", "lpt12", "comx", "nul_", "anul", "con-a",
+            "aux2", "file.con", "a.nul.b", "", "COM¹²",
+        ] {
+            assert!(!is_device_name(f), "{f}");
+        }
+    }
+
+    #[test]
+    fn no_name_a_package_writes_is_a_device() {
+        for d in ["con", "nul", "com1", "lpt9", "aux.example", "nul.tools"] {
+            assert!(!is_id(d), "id {d}");
+        }
+        for d in ["con", "aux", "prn", "nul"] {
+            assert!(!is_kind(d), "kind {d}");
+        }
+        assert!(is_id("org.nul"), "only the first part names the device");
+        assert!(is_kind("console"));
+        for d in [
+            "CON",
+            "nul.txt",
+            "a/AUX.qml",
+            "sub/com1/Main.ljos",
+            "LPT3.js",
+            "dir/conout$",
+            "x/nul .txt",
+        ] {
+            assert_eq!(
+                check_entry_name(d),
+                Err("has a part Windows reads as a device"),
+                "{d}"
+            );
+        }
+        assert!(check_entry_name("console/Main.ljos").is_ok());
+        assert!(check_entry_name("a/file.con").is_ok());
     }
 
     #[test]
