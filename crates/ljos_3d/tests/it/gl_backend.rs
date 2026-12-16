@@ -10,9 +10,10 @@
 use std::sync::Arc;
 use std::sync::atomic::AtomicBool;
 
+use ljos_3d::offscreen::Offscreen;
 use ljos_3d::{BakeMode, MeshSource, NodeKind, Scene, lightmap};
 
-use crate::device::gl;
+use crate::device::{gl, offscreen};
 use crate::lightmaps::{SIDE, scene, srgb};
 
 /// The scene of lightmaps.rs with its wall baked and drawn by its baked
@@ -62,6 +63,18 @@ fn a_lightmapped_wall_draws_on_gl_with_its_map() {
 #[test]
 fn a_lightmapped_walls_wireframe_draws_on_gl() {
     let Some(mut gpu) = gl() else { return };
+    edges_of_a_lightmapped_wall(&mut gpu);
+}
+
+#[test]
+fn a_lightmapped_walls_wireframe_draws_on_any_backend() {
+    // Not GL's alone: the edges were drawn from the mesh's own second
+    // buffer, as long as its triangles' corners, for want of their own.
+    let Some(mut gpu) = offscreen() else { return };
+    edges_of_a_lightmapped_wall(&mut gpu);
+}
+
+fn edges_of_a_lightmapped_wall(gpu: &mut Offscreen) {
     // The light live, so the edges have a colour of their own over the
     // black background.
     let mut scene = baked_wall(BakeMode::Indirect);
