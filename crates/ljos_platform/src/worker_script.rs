@@ -133,6 +133,8 @@ struct Workers {
     hooked: Cell<bool>,
     /// [`set_worker_time_limit`].
     time_limit: Cell<Option<Duration>>,
+    /// [`set_retiring_grace`]; None is [`RETIRING_GRACE`].
+    retiring_grace: Cell<Option<Duration>>,
     /// [`set_workers_profiled`]: given to the workers started from now on
     /// as well as those running.
     profiled: Cell<bool>,
@@ -328,7 +330,8 @@ pub(crate) fn start(
     workers.sweep(me, owner);
     let was_running = owner.current.is_some();
     if let Some(old) = owner.current.take() {
-        owner.retired.push(old.retire_within(RETIRING_GRACE));
+        let grace = workers.retiring_grace.get().unwrap_or(RETIRING_GRACE);
+        owner.retired.push(old.retire_within(grace));
     }
     owner.url = url;
     owner.told_ended = false;
@@ -929,6 +932,17 @@ pub fn set_workers_profiled(engine: &Engine, on: bool) {
 /// is where long work goes, and it takes as long as it needs.
 pub fn set_worker_time_limit(engine: &Engine, limit: Option<Duration>) {
     engine.extension::<Workers>().time_limit.set(limit);
+}
+
+/// How long a worker of an earlier source may go on answering, for the
+/// sources changed from now on: 250 ms unless set. For a harness that must
+/// see a retired worker still running at a moment of its choosing, which
+/// the default leaves to how quickly threads start on a loaded machine.
+pub fn set_retiring_grace(engine: &Engine, grace: Duration) {
+    engine
+        .extension::<Workers>()
+        .retiring_grace
+        .set(Some(grace));
 }
 
 /// Lets the engine's workers run for up to `budget` of real time, delivering
