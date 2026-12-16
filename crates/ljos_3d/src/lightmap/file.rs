@@ -208,6 +208,16 @@ pub fn read(bytes: &[u8]) -> Result<Lightmaps, FileError> {
                 }
                 parts.push(part);
             }
+            // Each part becomes a geometry of its own: runs that overlap
+            // would let a small file copy its mesh once per part. A bake
+            // writes its runs one after another, so they never share an
+            // index, and a file whose runs do does not add up.
+            let mut runs: Vec<(u32, u32)> =
+                parts.iter().map(|p| (p.first, p.first + p.count)).collect();
+            runs.sort_unstable();
+            if runs.windows(2).any(|w| w[1].0 < w[0].1) {
+                return Err(FileError::Inconsistent(n));
+            }
         }
         entries.push(Entry {
             key: Arc::from(key),
@@ -310,6 +320,42 @@ mod tests {
             entries: vec![pair],
         });
         assert_eq!(read(&bytes), Err(FileError::Inconsistent(0)));
+    }
+
+    #[test]
+    fn runs_that_share_indices_do_not_add_up() {
+        let mut pair = entry("pair");
+        pair.mesh.indices.extend([2, 1, 0]);
+        // Each run lies inside the mesh, but every part copying the same
+        // triangles would multiply the mesh by the number of parts.
+        pair.parts = (0..1000)
+            .map(|part| Part {
+                part,
+                first: 0,
+                count: 6,
+            })
+            .collect();
+        let bytes = write(&Lightmaps {
+            entries: vec![pair.clone()],
+        });
+        assert_eq!(read(&bytes), Err(FileError::Inconsistent(0)));
+        // Listed out of order, runs that only touch still read.
+        pair.parts = vec![
+            Part {
+                part: 1,
+                first: 3,
+                count: 3,
+            },
+            Part {
+                part: 0,
+                first: 0,
+                count: 3,
+            },
+        ];
+        let maps = Lightmaps {
+            entries: vec![pair],
+        };
+        assert_eq!(read(&write(&maps)).unwrap(), maps);
     }
 
     #[test]
