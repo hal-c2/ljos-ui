@@ -167,7 +167,8 @@ FEATURE_READERS = {
 # A scenario that runs a program it builds (`Given a program built with "…"`, on a set's
 # runtime or static) cannot build it on a features shard, which has no Rust: CI's features-build job builds and
 # keeps those programs by running SET_PROGRAMS first, when it is among the files to run. A file
-# whose scenarios need one of them selects it too.
+# whose scenarios need one of them selects it too. (tooling/tree-shaking.feature keeps the
+# program its own scenario bundles the same way; no other file runs that one.)
 SET_PROGRAMS = "features/tooling/runtime-modules.feature"
 SET_PROGRAM_STEP = re.compile(r'a program built with "')
 
