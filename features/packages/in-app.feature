@@ -217,6 +217,96 @@ Feature: An application installs, rolls back and removes packages while it runs
       And the command's output mentions "what org.example.hello may reach is unknown"
       And the JSON file "packages/plugin/org.example.hello/current" has "/version" equal to "1.0.0"
 
+  Rule: What the application names holds: where packages live, how big, which way
+
+    Scenario: Packages kept for an app live in its data directory
+      Given the author's environment has "XDG_DATA_HOME" set to "{project}/data"
+      And the file "Main.ljos":
+        """ljos
+        import Ljos.Core
+        import Ljos.Ui
+        import Ljos.Packages
+        Item {
+          Packages { id: packages; app: "notes"; kinds: ({ plugin: ".ljplug" }) }
+          Component.onCompleted: packages.install("hello-1.ljplug", { consent: true }).then((p: any) => {
+            console.warn(`installed at ${p.entry}`)
+            App.quit()
+          })
+        }
+        """
+      When the author runs "ljos run Main.ljos --headless"
+      Then the command exits with status 0
+      And the command's output mentions "/data/notes/plugin/org.example.hello/1.0.0/Hello.ljos"
+      And the JSON file "data/notes/plugin/org.example.hello/current" has "/version" equal to "1.0.0"
+
+    Scenario: An app named by more than one folder's name is refused
+      Given the author's environment has "XDG_DATA_HOME" set to "{project}/data"
+      And the file "Main.ljos":
+        """ljos
+        import Ljos.Core
+        import Ljos.Ui
+        import Ljos.Packages
+        Item {
+          Packages { id: packages; app: "../notes"; kinds: ({ plugin: ".ljplug" }) }
+          Component.onCompleted: packages.install("hello-1.ljplug", { consent: true }).then(
+            () => { console.warn("installed"); App.quit() },
+            (e: Error) => { console.warn(`refused: ${e.message}`); App.quit() })
+        }
+        """
+      When the author runs "ljos run Main.ljos --headless"
+      Then the command exits with status 0
+      And the command's output mentions "refused: the app"
+      And the command's output mentions "../notes"
+      And the command's output mentions "is not a folder's name"
+      And the project has no "notes"
+      And the project has no "data/notes"
+
+    Scenario: An older version replaces the current only when the application says so
+      Given the author has run "ljos package install hello-1.1.ljplug --root packages --yes"
+      And the file "Main.ljos":
+        """ljos
+        import Ljos.Core
+        import Ljos.Ui
+        import Ljos.Packages
+        Item {
+          Packages { id: packages; folder: "packages"; kinds: ({ plugin: ".ljplug" }) }
+          Component.onCompleted: packages.install("hello-1.ljplug").then(
+            () => console.warn("downgraded unasked"),
+            (e: Error) => console.warn(`refused: ${e.message}`))
+            .then(() => packages.install("hello-1.ljplug", { downgrade: true }))
+            .then((p: any) => { console.warn(`now at ${p.version}`); App.quit() })
+        }
+        """
+      When the author runs "ljos run Main.ljos --headless"
+      Then the command exits with status 0
+      And the command's output mentions "refused: org.example.hello 1.0.0 is older than the installed 1.1.0"
+      And the command's output mentions "now at 1.0.0"
+      And the command's output does not mention "downgraded unasked"
+      And the JSON file "packages/plugin/org.example.hello/current" has "/version" equal to "1.0.0"
+
+    Scenario Outline: A package bigger than the application allows is refused before anything is written
+      Given the file "Main.ljos":
+        """ljos
+        import Ljos.Core
+        import Ljos.Ui
+        import Ljos.Packages
+        Item {
+          Packages { id: packages; folder: "packages"; kinds: ({ plugin: ".ljplug" }); <limit> }
+          Component.onCompleted: packages.install("hello-1.ljplug", { consent: true }).then(
+            () => { console.warn("installed"); App.quit() },
+            (e: Error) => { console.warn(`refused: ${e.message}`); App.quit() })
+        }
+        """
+      When the author runs "ljos run Main.ljos --headless"
+      Then the command exits with status 0
+      And the command's output mentions "refused: <why>"
+      And the project has no "packages/plugin"
+
+      Examples:
+        | limit         | why                                                               |
+        | maxBytes: 64  | the package is bigger than the 64 bytes this application allows   |
+        | maxEntries: 1 | the package holds more than the 1 entries this application allows |
+
   Rule: What would harm is refused, and the promise says why
 
     Scenario: A package with an entry that climbs out of its folder is refused
