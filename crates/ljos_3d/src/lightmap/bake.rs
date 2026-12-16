@@ -259,6 +259,23 @@ pub fn bake(
                     }
                     continue;
                 }
+                // A program that goes towards its targets itself finds them
+                // by the vertex it draws, and the map's layout gives a
+                // sub-mesh vertices of its own: the targets would move the
+                // wrong ones. Its shape moves as a skinned one does, too.
+                if matches!(&model.material, Material::Custom(c) if c.morphs.is_some()) {
+                    if told.insert(id) {
+                        report(
+                            progress,
+                            Stage::Preparing,
+                            0.0,
+                            Some(format!(
+                                "Lightmap key \"{key}\": a shape its material morphs moves; not baked"
+                            )),
+                        );
+                    }
+                    continue;
+                }
                 let piece = Piece {
                     part: baked.part,
                     mesh,
@@ -1432,6 +1449,41 @@ mod tests {
         });
         assert_eq!(result, Err(BakeError::NothingToBake));
         assert!(said.iter().any(|m| m.contains("skinned")), "{said:?}");
+    }
+
+    #[test]
+    fn a_shape_its_material_morphs_is_left_out_of_the_bake() {
+        use crate::custom::{CustomMaterial, MorphTexels, Morphs, Program, ProgramKind};
+        let mut scene = floor_and_box(false);
+        let floor = scene
+            .walk()
+            .into_iter()
+            .find(|(_, n, _)| n.baked.as_ref().is_some_and(|b| b.key.is_some()))
+            .unwrap()
+            .0;
+        let program = Arc::new(Program::new(
+            ProgramKind::Unshaded,
+            String::new(),
+            Vec::new(),
+            Vec::new(),
+            false,
+        ));
+        let mut custom = CustomMaterial::new(program);
+        custom.morphs = Some(Morphs::new(
+            Arc::new(MorphTexels::new(1, 4, 2, vec![0.0; 32])),
+            vec![1.0],
+            || Arc::new(crate::geometry::CustomGeometry::new()),
+        ));
+        let NodeKind::Model(model) = &mut scene.node_mut(floor).unwrap().kind else {
+            unreachable!()
+        };
+        model.material = Material::Custom(custom);
+        let mut said = Vec::new();
+        let result = bake(&scene, &AtomicBool::new(false), &mut |p| {
+            said.extend(p.message.clone())
+        });
+        assert_eq!(result, Err(BakeError::NothingToBake));
+        assert!(said.iter().any(|m| m.contains("morphs")), "{said:?}");
     }
 
     #[test]

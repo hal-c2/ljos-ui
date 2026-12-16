@@ -421,7 +421,13 @@ fn add_parts<S: SceneSource>(
             part: Some(i as u32),
             ..b
         });
+        // A program that goes towards its targets itself reads them by the
+        // vertex it draws, which the baked layout's vertices are not; the
+        // bake leaves such a sub-mesh out, and a file that has it anyway
+        // is not drawn with.
+        let morphs_itself = matches!(&material, Material::Custom(c) if c.morphs.is_some());
         if let Some(b) = &mut baked
+            && !morphs_itself
             && let Some(key) = &b.key
             && let Some(loaded) = &lightmaps
             && let Some((geometry, texture)) = loaded.part(key, i as u32)
