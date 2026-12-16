@@ -21,6 +21,8 @@ attribute = size_report["attribute"]
 by_family = size_report["by_family"]
 elf_sections = size_report["elf_sections"]
 check = size_report["check"]
+Rodata = size_report["Rodata"]
+elf_section = size_report["elf_section"]
 update = size_report["update"]
 table = size_report["table"]
 total = size_report["total"]
@@ -29,10 +31,12 @@ Failure = size_report["Failure"]
 
 
 def elf(sections, wide=True, order="<", extended=False):
-    """An ELF file of SECTIONS, (name, type, size) each, with no program: only what the report reads."""
+    """An ELF file of SECTIONS, (name, type, size) or (name, type, size, address) each, with no
+    program: only what the report reads."""
+    sections = [s if len(s) == 4 else (*s, 0) for s in sections]
     names = b"\0"
     at = {}
-    for name, _, _ in sections + [(".shstrtab", 3, 0)]:
+    for name, _, _, _ in sections + [(".shstrtab", 3, 0, 0)]:
         at[name] = len(names)
         names += name.encode() + b"\0"
     layout = order + ("IIQQQQIIQQ" if wide else "IIIIIIIIII")
@@ -40,7 +44,7 @@ def elf(sections, wide=True, order="<", extended=False):
     ehsize = 64 if wide else 52
     body = bytearray(ehsize)
     offsets = []
-    for _, kind, size in sections:
+    for _, kind, size, _ in sections:
         offsets.append(len(body))
         if kind != 8:  # SHT_NOBITS takes no file bytes
             body += b"\xab" * size
@@ -52,8 +56,8 @@ def elf(sections, wide=True, order="<", extended=False):
     # The first header is SHT_NULL; under extended numbering it carries the count and the names' index.
     first = (0, 0, 0, 0, 0, count if extended else 0, names_index if extended else 0, 0, 0, 0)
     headers = [struct.pack(layout, *first)]
-    for (name, kind, size), off in zip(sections, offsets):
-        headers.append(struct.pack(layout, at[name], kind, 0, 0, off, size, 0, 0, 1, 0))
+    for (name, kind, size, address), off in zip(sections, offsets):
+        headers.append(struct.pack(layout, at[name], kind, 0, address, off, size, 0, 0, 1, 0))
     headers.append(struct.pack(layout, at[".shstrtab"], 3, 0, 0, names_at, len(names), 0, 0, 1, 0))
     body += b"".join(headers)
     ident = b"\x7fELF" + bytes([2 if wide else 1, 1 if order == "<" else 2, 1]) + bytes(9)
@@ -135,6 +139,55 @@ class Attribute(unittest.TestCase):
         self.assertEqual(families["other"], 0x40)
 
 
+class WhatRodataHolds(unittest.TestCase):
+    LINES = [
+        "0000000000001000 0000000000000100 T ljos_quick::item::Item::new\n",
+        "0000000000010000 0000000000500000 r anon.a1c5.83.llvm.1\n",
+        "0000000000510000 0000000000000300 R ljos_styles::PACK_BYTES\n",
+        "0000000000510300 0000000000000200 r brotli::dictionary::DICT\n",
+        "0000000000510500 0000000000000010 r encoding_rs::data::SMALL\n",
+        "0000000000900000 0000000000000800 r __FRAME_END__\n",  # .eh_frame, after .rodata
+    ]
+
+    def test_only_symbols_at_rodatas_addresses_count(self):
+        rodata = Rodata(0x10000, 0x600000)
+        crates = attribute(self.LINES, rodata=rodata)
+        self.assertEqual(crates["[unwind tables]"], 0x800)
+        held = rodata.result()
+        self.assertEqual(held["bytes"], 0x600000)
+        self.assertEqual(held["in_symbols"], 0x500000 + 0x300 + 0x200 + 0x10)
+        self.assertNotIn("[unwind tables]", held["crates"])
+        self.assertNotIn("ljos_quick", held["crates"])
+        self.assertEqual(list(held["crates"])[0], "[anon rodata/consts]")
+
+    def test_an_embedded_file_is_one_of_the_largest_by_its_size(self):
+        rodata = Rodata(0x10000, 0x600000, largest=2)
+        attribute(self.LINES, rodata=rodata)
+        largest = rodata.result()["largest"]
+        self.assertEqual(largest, [
+            {"name": "anon.a1c5.83.llvm.1", "crate": "[anon rodata/consts]", "bytes": 0x500000},
+            {"name": "ljos_styles::PACK_BYTES", "crate": "ljos_styles", "bytes": 0x300},
+        ])
+
+    def test_the_largest_are_the_same_whatever_order_nm_lists_them_in(self):
+        one, two = Rodata(0x10000, 0x600000, largest=3), Rodata(0x10000, 0x600000, largest=3)
+        attribute(self.LINES, rodata=one)
+        attribute(list(reversed(self.LINES)), rodata=two)
+        self.assertEqual(one.result(), two.result())
+
+    def test_a_table_names_the_largest_in_rodata(self):
+        report = {"name": "ljos", "profile": "release", "bytes": {"stripped": 9_000_000, "gzip9": 1},
+                  "sections": {".rodata": 6_000_000}, "families": {},
+                  "rodata": {"bytes": 6_000_000, "in_symbols": 5_500_000, "crates": {},
+                             "largest": [{"name": "ljos_styles::PACK_BYTES", "crate": "ljos_styles",
+                                          "bytes": 5_250_000}]}}
+        f = tempfile.NamedTemporaryFile("w", suffix=".json", delete=False)
+        json.dump(report, f)
+        f.close()
+        self.addCleanup(os.unlink, f.name)
+        self.assertIn("| ljos_styles::PACK_BYTES 5.25 MB |", table([f.name]))
+
+
 class Sections(unittest.TestCase):
     SECTIONS = [(".text", 1, 300), (".rodata", 1, 120), (".eh_frame", 1, 40), (".bss", 8, 999)]
 
@@ -144,6 +197,11 @@ class Sections(unittest.TestCase):
         f.close()
         self.addCleanup(os.unlink, f.name)
         return f.name
+
+    def test_a_sections_address_and_size_are_found_by_name(self):
+        path = self.write(elf([(".text", 1, 300, 0x1000), (".rodata", 1, 120, 0x2000)]))
+        self.assertEqual(elf_section(path, ".rodata"), (0x2000, 120))
+        self.assertIsNone(elf_section(path, ".data"))
 
     def test_a_64_bit_programs_sections_are_read(self):
         sections = elf_sections(self.write(elf(self.SECTIONS)))
@@ -312,7 +370,8 @@ class Report(unittest.TestCase):
         self.addCleanup(shutil.rmtree, self.dir)
         program = os.path.join(self.dir, "app.unstripped")
         with open(program, "wb") as f:
-            f.write(elf([(".text", 1, 4000), (".rodata", 1, 1000), (".symtab", 2, 500)]))
+            # .rodata at 0x3000 holds Attribute.LINES's anonymous constant.
+            f.write(elf([(".text", 1, 4000), (".rodata", 1, 0x100, 0x3000), (".symtab", 2, 500)]))
         self.program = program
         tools = os.path.join(self.dir, "bin")
         os.mkdir(tools)
@@ -360,8 +419,11 @@ class Report(unittest.TestCase):
         self.assertEqual(report["crates"]["ljos_quick"], 0x110)
         self.assertEqual(report["symbols"]["total"], 0x170)
         self.assertEqual(report["tools"], {"strip": "strip", "nm": "nm"})
+        self.assertEqual(report["rodata"]["crates"], {"[anon rodata/consts]": 0x40})
+        self.assertEqual(report["rodata"]["largest"][0]["name"], "anon.1234.0")
         text = printed.getvalue()
-        for part in ("stripped", "gzip -9", ".text", "by family", "by crate", "ljos_quick"):
+        for part in ("stripped", "gzip -9", ".text", "by family", "by crate", "ljos_quick",
+                     "what .rodata holds", "the largest in .rodata", "anon.1234.0"):
             self.assertIn(part, text)
         with open(os.path.join(self.tools, "ran"), encoding="utf-8") as f:
             ran = f.read()
