@@ -2,7 +2,6 @@
 //! `app_modules` (docs/research/15-runtime-modules.md §4.5). It is read
 //! only when asked: nothing samples it in the background (rule 6).
 
-use alloc::string::String;
 use alloc::vec;
 use alloc::vec::Vec;
 use std::path::Path;
@@ -41,7 +40,7 @@ fn read_all(paths: &[&Path]) -> Vec<Option<MappedSize>> {
         .collect();
     let real: Vec<&Path> = real.iter().map(std::path::PathBuf::as_path).collect();
     match std::fs::read("/proc/self/smaps") {
-        Ok(bytes) => parse_all(&String::from_utf8_lossy(&bytes), &real),
+        Ok(bytes) => parse_all(&alloc::string::String::from_utf8_lossy(&bytes), &real),
         Err(_) => vec![None; paths.len()],
     }
 }
