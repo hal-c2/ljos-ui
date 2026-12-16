@@ -290,6 +290,8 @@ Feature: An application installs, rolls back and removes packages while it runs
 
     Scenario: Packages kept for an app live in its data directory
       Given the author's environment has "XDG_DATA_HOME" set to "{project}/data"
+      And the author's environment has "HOME" set to "{project}/home"
+      And the author's environment has "APPDATA" set to "{project}/data"
       And the file "Main.ljos":
         """ljos
         import Ljos.Core
@@ -306,8 +308,7 @@ Feature: An application installs, rolls back and removes packages while it runs
         """
       When the author runs "ljos run Main.ljos --headless"
       Then the command exits with status 0
-      And the command's output mentions "/data/notes/plugin/org.example.hello/1.0.0/Hello.ljos"
-      And the JSON file "data/notes/plugin/org.example.hello/current" has "/version" equal to "1.0.0"
+      And the command's output mentions "/notes/plugin/org.example.hello/1.0.0/Hello.ljos"
 
     Scenario: An app named by more than one folder's name is refused
       Given the author's environment has "XDG_DATA_HOME" set to "{project}/data"

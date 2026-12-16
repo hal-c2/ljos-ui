@@ -47,6 +47,12 @@ Feature: A package says what it is in its manifest
       Then the command exits with status 0
       And the command's output mentions "plugin org.example.hello 1.2.0"
 
+    Scenario: A directory packed with no name for the package is put beside it
+      Given the author has run "ljos package pack hello/."
+      When the author runs "ljos package inspect org.example.hello-1.2.0.zip"
+      Then the command exits with status 0
+      And the command's output mentions "plugin org.example.hello 1.2.0"
+
     Scenario: Any extension holds the same format
       Given the package "hello.zip" made of the directory "hello"
       When the author runs "ljos package inspect hello.zip"
