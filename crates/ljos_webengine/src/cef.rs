@@ -16,6 +16,7 @@
 use std::cell::RefCell;
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::ffi::{CString, c_char, c_int};
+use std::fmt;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Condvar, LazyLock, Mutex, OnceLock, PoisonError};
@@ -1199,9 +1200,45 @@ enum Pending {
     Setup(&'static str),
     /// Whether the page of this origin ran [`ASK_FIRST`]: one that did not
     /// has its questions answered by Chromium unasked, and nothing else
-    /// would say so.
-    AsksFirst(String),
+    /// would say so. [`Began`] is how the view stood as the page began,
+    /// for the log to say if it did not.
+    AsksFirst(String, Began),
     Ignore,
+}
+
+/// How a view stood as one of its pages began, which the log gives with
+/// a page that began without [`ASK_FIRST`] (#542): the next time one
+/// does, it says whether that page came before the renderer had what
+/// every page gets, or long after.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+struct Began {
+    /// [`Pending::Setup`] calls not answered yet: what every page gets,
+    /// not yet known to be in the renderer.
+    setup: usize,
+    /// [`Dev::adding`].
+    adding: usize,
+    /// The blank page the view begins on, and what it waits for, were
+    /// done ([`Boot::done`]).
+    booted: bool,
+    /// Since the view's browser was made, if [`attach`] saw it made.
+    since: Option<Duration>,
+}
+
+impl fmt::Display for Began {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(
+            f,
+            "{} of the calls that give every page the script were unanswered, as were {} of \
+             the view's own scripts; its blank first page was {}",
+            self.setup,
+            self.adding,
+            if self.booted { "done" } else { "not done" },
+        )?;
+        match self.since {
+            Some(since) => write!(f, ", {} ms after its browser was made", since.as_millis()),
+            None => Ok(()),
+        }
+    }
 }
 
 #[derive(Default)]
@@ -1229,6 +1266,8 @@ struct Dev {
     /// from the first until the last has its answer: a page may read
     /// twice at once, and each of its frames may.
     focused: usize,
+    /// When [`attach`] began the view's browser: [`Began::since`].
+    made: Option<Instant>,
 }
 
 impl Dev {
@@ -3320,13 +3359,13 @@ fn dev_result(shared: &Shared, id: i32, success: bool, result: Json) {
             Some(Pending::Forgot) => Shared::lock(&shared.boot).forgetting = false,
             Some(Pending::Heard(origin, kind)) => heard = Some((origin, kind)),
             Some(Pending::Setup(what)) if !success => note = Some(setup_refused(what, &result)),
-            Some(Pending::AsksFirst(origin))
+            Some(Pending::AsksFirst(origin, began))
                 if success && result["result"]["value"].as_str() == Some("undefined") =>
             {
-                note = Some(without_asking_script(&origin));
+                note = Some(without_asking_script(&origin, began));
             }
             Some(
-                Pending::Ignore | Pending::Setup(_) | Pending::AsksFirst(_) | Pending::Focused(_),
+                Pending::Ignore | Pending::Setup(_) | Pending::AsksFirst(..) | Pending::Focused(_),
             )
             | None => {}
         }
@@ -3379,12 +3418,29 @@ fn asks_first_in(context: &Json, main_frame: Option<&str>) -> Option<String> {
 /// What the engine's log says of a page of `origin` that began without
 /// [`ASK_FIRST`]: what it asks for goes to Chromium, which answers it
 /// itself (notifications at once, refused, as CEF never asks about them).
-fn without_asking_script(origin: &str) -> String {
+/// Why a page begins without it is not known yet (#542); how the view
+/// stood as it began ([`Began`]) is what tells a page that came too early
+/// from one Chromium began without its scripts later on.
+fn without_asking_script(origin: &str, began: Began) -> String {
     format!(
         "WebEngineView: {origin:?}'s page began without the script that asks the view first, \
          and the view is not asked: Chromium answers what it asks for notifications, its \
-         location or the clipboard itself"
+         location or the clipboard itself (as it began, {began})"
     )
+}
+
+/// How the view stands as a page begins: [`Began`].
+fn began(dev: &Dev, boot: &Boot) -> Began {
+    Began {
+        setup: dev
+            .pending
+            .values()
+            .filter(|p| matches!(p, Pending::Setup(_)))
+            .count(),
+        adding: dev.adding,
+        booted: boot.done(),
+        since: dev.made.map(|made| made.elapsed()),
+    }
 }
 
 /// A main frame began: if it is the view's first page and `adding` of
@@ -3448,6 +3504,8 @@ fn dev_event(shared: &Shared, method: &str, params: &Json) {
                 asks_first_in(c, dev.main_frame.as_deref()),
                 c["id"].as_i64(),
             ) {
+                // Dev before boot, as `attach` takes them.
+                let began = began(&dev, &Shared::lock(&shared.boot));
                 let call = dev.call(
                     "Runtime.evaluate",
                     json!({
@@ -3455,7 +3513,7 @@ fn dev_event(shared: &Shared, method: &str, params: &Json) {
                         "contextId": id,
                         "returnByValue": true,
                     }),
-                    Pending::AsksFirst(origin),
+                    Pending::AsksFirst(origin, began),
                 );
                 drop(dev);
                 shared.send_dev(vec![call]);
@@ -4088,6 +4146,7 @@ fn attach(shared: &Arc<Shared>, browser: ::cef::Browser, start: &Start, made: Ma
     // What every page of this view gets, before the first one loads.
     {
         let mut dev = Shared::lock(&shared.dev);
+        dev.made = Some(Instant::now());
         out.push(dev.call("Runtime.enable", json!({}), Pending::Ignore));
         out.push(dev.call("Page.enable", json!({}), Pending::Ignore));
         out.push(dev.call(
@@ -4906,7 +4965,8 @@ mod tests {
             None
         );
         // Read by the scenarios that check nothing went unasked.
-        assert!(without_asking_script("http://a.example").contains("the view is not asked"));
+        let note = without_asking_script("http://a.example", Began::default());
+        assert!(note.contains("the view is not asked"), "{note}");
     }
 
     #[test]
@@ -5448,7 +5508,80 @@ mod tests {
         );
         assert_eq!(
             shared.sink.notes(),
-            [without_asking_script("http://a.example")]
+            [without_asking_script("http://a.example", Began::default())]
+        );
+    }
+
+    /// A page that began without the asking script says how the view
+    /// stood then: whether what every page gets was still on its way to
+    /// the renderer, the view's own scripts too, and whether the blank
+    /// page was done (#542).
+    #[test]
+    fn a_page_without_the_asking_script_says_how_the_view_stood_as_it_began() {
+        let engine = Engine::new();
+        let geometry = Geometry {
+            width: 200.0,
+            height: 100.0,
+            scale: 1.0,
+        };
+        let sink = Sink::new(&engine, ObjectId::default());
+        let shared = Shared::new(Keep::Always, sink, geometry, 1.0);
+        {
+            let mut dev = Shared::lock(&shared.dev);
+            dev.main_frame = Some("F1".to_owned());
+            dev.made = Some(Instant::now());
+            dev.adding = 2;
+            dev.call(
+                "Page.addScriptToEvaluateOnNewDocument",
+                json!({}),
+                Pending::Setup("the script that asks the view first"),
+            );
+        }
+        Shared::lock(&shared.boot).untold = 1;
+        let created = json!({ "context": {
+            "id": 3,
+            "origin": "http://a.example",
+            "name": "",
+            "auxData": { "frameId": "F1", "isDefault": true },
+        } });
+        dev_event(&shared, "Runtime.executionContextCreated", &created);
+        let asked = Shared::lock(&shared.dev).next_id;
+        dev_result(
+            &shared,
+            asked,
+            true,
+            json!({ "result": { "type": "string", "value": "undefined" } }),
+        );
+        let notes = shared.sink.notes();
+        let [note] = notes.as_slice() else {
+            panic!("one note, not {notes:?}");
+        };
+        assert!(
+            note.contains(
+                "as it began, 1 of the calls that give every page the script were unanswered, \
+                 as were 2 of the view's own scripts; its blank first page was not done, "
+            ) && note.contains(" ms after its browser was made)"),
+            "{note}"
+        );
+    }
+
+    #[test]
+    fn how_a_view_stood_reads_whole() {
+        let began = Began {
+            setup: 0,
+            adding: 0,
+            booted: true,
+            since: Some(Duration::from_millis(812)),
+        };
+        assert_eq!(
+            began.to_string(),
+            "0 of the calls that give every page the script were unanswered, as were 0 of the \
+             view's own scripts; its blank first page was done, 812 ms after its browser was made"
+        );
+        assert_eq!(
+            Began::default().to_string(),
+            "0 of the calls that give every page the script were unanswered, as were 0 of the \
+             view's own scripts; its blank first page was not done"
         );
     }
 

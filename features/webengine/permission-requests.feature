@@ -386,6 +386,10 @@ Feature: A view answers what a page asks permission for
     Then the property "asked" of "root" is 5
     And the property "last" of "root" is "waiting"
 
+  # Seen once hearing "denied" (#542). A title read that fails prints the
+  # log's last lines: on Ljós they say whether the view was asked (debug,
+  # "the view is asked") and whether the page began without the script
+  # that asks it, and how the view stood then (info, "began without").
   @api-QtWebEngine.WebEngineView.permissionRequested
   Scenario: A request nobody answers keeps the page waiting
     Given the QML:
