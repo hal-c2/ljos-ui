@@ -112,14 +112,19 @@ impl<S: McpSurface> RmcpServer<S> {
         T: IntoTransport<RoleServer, E, A>,
         E: std::error::Error + Send + Sync + 'static,
     {
-        let told = self.told_of();
+        // The generation is read before the handshake: a change published
+        // while the client connects is told once it has, not taken as what
+        // the client already saw.
+        let told = self.told_of().map(|app| {
+            let seen = app.generation();
+            (app, seen)
+        });
         let running = ServiceExt::serve(self, transport)
             .await
             .map_err(|e| ServeError::Init(e.to_string()))?;
         let peer = running.peer().clone();
         let tell = async move {
-            if let Some(app) = told {
-                let mut seen = app.generation();
+            if let Some((app, mut seen)) = told {
                 loop {
                     seen = app.changed_since(seen).await;
                     // A client gone is seen by `waiting` too.
