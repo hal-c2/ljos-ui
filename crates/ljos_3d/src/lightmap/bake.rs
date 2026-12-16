@@ -9,6 +9,7 @@
 //! texel holds what multiplies a surface's colour, so a lightmapped
 //! surface is drawn as its colour times the map.
 
+use std::collections::HashSet;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
@@ -210,6 +211,9 @@ pub fn bake(
     let mut tris: Vec<Tri> = Vec::new();
     let mut lights: Vec<BakeLight> = Vec::new();
     let mut wanted: Vec<Wanted> = Vec::new();
+    // The models a message was given for: a model drawn by sub-meshes
+    // is a node for each, and is told of once.
+    let mut told: HashSet<NodeId> = HashSet::new();
     let faded = scene.faded();
     for (id, node, world) in scene.walk() {
         match &node.kind {
@@ -235,24 +239,26 @@ pub fn bake(
                 let Some(key) = &baked.key else {
                     continue;
                 };
-                // A map is laid on one pose, which joints move it out of.
-                if node.skin.is_some() {
-                    report(
-                        progress,
-                        Stage::Preparing,
-                        0.0,
-                        Some(format!(
-                            "Lightmap key \"{key}\": a skinned model moves; not baked"
-                        )),
-                    );
-                    continue;
-                }
                 // A sub-mesh is the model's, its node's parent: they share
                 // the key and its map.
                 let owner = match baked.part {
                     Some(_) => node.parent().unwrap_or(id),
                     None => id,
                 };
+                // A map is laid on one pose, which joints move it out of.
+                if node.skin.is_some() {
+                    if told.insert(owner) {
+                        report(
+                            progress,
+                            Stage::Preparing,
+                            0.0,
+                            Some(format!(
+                                "Lightmap key \"{key}\": a skinned model moves; not baked"
+                            )),
+                        );
+                    }
+                    continue;
+                }
                 let piece = Piece {
                     part: baked.part,
                     mesh,
@@ -260,12 +266,16 @@ pub fn bake(
                 };
                 match wanted.iter_mut().find(|w| w.key == *key) {
                     Some(w) if w.owner == owner && piece.part.is_some() => w.pieces.push(piece),
-                    Some(_) => report(
-                        progress,
-                        Stage::Preparing,
-                        0.0,
-                        Some(format!("Lightmap key \"{key}\" is used twice; baked once")),
-                    ),
+                    Some(_) => {
+                        if told.insert(owner) {
+                            report(
+                                progress,
+                                Stage::Preparing,
+                                0.0,
+                                Some(format!("Lightmap key \"{key}\" is used twice; baked once")),
+                            );
+                        }
+                    }
                     None => wanted.push(Wanted {
                         key: key.clone(),
                         owner,
@@ -284,7 +294,18 @@ pub fn bake(
     let mut targets: Vec<Target> = Vec::new();
     for w in wanted {
         let world = w.pieces[0].world;
-        let (mesh, parts) = joined(w.pieces);
+        let Some((mesh, parts)) = joined(w.pieces) else {
+            report(
+                progress,
+                Stage::Preparing,
+                0.0,
+                Some(format!(
+                    "Lightmap key \"{}\": its model's transform flattens it; not baked",
+                    w.key
+                )),
+            );
+            continue;
+        };
         let Some(target) = target(w.key.clone(), &mesh, &world, w.per_unit, parts) else {
             report(
                 progress,
@@ -526,14 +547,16 @@ struct Piece {
 }
 
 /// The pieces as one mesh in the first one's space, the laid out map
-/// keeping triangles in order, with each sub-mesh's run of it.
-fn joined(mut pieces: Vec<Piece>) -> (Mesh, Vec<Part>) {
+/// keeping triangles in order, with each sub-mesh's run of it. None when
+/// the first one's space has no way back (a scale of 0), which the others
+/// could not be brought into.
+fn joined(mut pieces: Vec<Piece>) -> Option<(Mesh, Vec<Part>)> {
     if let [Piece { part: None, .. }] = pieces.as_slice() {
-        return (pieces.remove(0).mesh, Vec::new());
+        return Some((pieces.remove(0).mesh, Vec::new()));
     }
     // A sub-mesh is placed where its model is; one placed elsewhere is
     // brought into the first one's space.
-    let back = pieces[0].world.inverse().unwrap_or(Mat4::IDENTITY);
+    let back = pieces[0].world.inverse()?;
     let has_uv1 = pieces.iter().any(|p| !p.mesh.uv1.is_empty());
     let has_colors = pieces.iter().any(|p| !p.mesh.colors.is_empty());
     let mut out = Mesh {
@@ -574,7 +597,7 @@ fn joined(mut pieces: Vec<Piece>) -> (Mesh, Vec<Part>) {
         });
         out.indices.extend(m.indices.iter().map(|i| base + i));
     }
-    (out, parts)
+    Some((out, parts))
 }
 
 fn target(
@@ -1036,6 +1059,28 @@ impl Rng {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::math::Quat;
+
+    /// Sub-meshes whose first one's transform flattens it are not joined:
+    /// nothing brings the others back into its space.
+    #[test]
+    fn sub_meshes_under_a_flattening_transform_are_not_joined() {
+        let piece = |part, s: Vec3| Piece {
+            part: Some(part),
+            mesh: Mesh {
+                topology: Topology::Triangles,
+                positions: vec![[0.0; 3], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0]],
+                indices: vec![0, 1, 2],
+                ..Mesh::default()
+            },
+            world: Mat4::from_trs(Vec3::ZERO, Quat::IDENTITY, s),
+        };
+        let flat = Vec3::new(1.0, 1.0, 0.0);
+        assert!(joined(vec![piece(0, flat), piece(1, Vec3::ONE)]).is_none());
+        let (mesh, parts) = joined(vec![piece(0, Vec3::ONE), piece(1, Vec3::ONE)]).expect("joined");
+        assert_eq!(mesh.indices.len(), 6);
+        assert_eq!(parts.len(), 2);
+    }
     use crate::scene::{
         BakedLighting, Color, Model, Node, Primitive, PrincipledMaterial, Transform,
     };
