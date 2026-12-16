@@ -100,8 +100,7 @@ Feature: Texture data written in QML
             Model { x: -50; scale: Qt.vector3d(1, 2, 1); source: "#Rectangle"
               materials: DefaultMaterial { lighting: DefaultMaterial.NoLighting; diffuseMap: rows } }
             Model { x: 50; scale: Qt.vector3d(1, 2, 1); source: "#Rectangle"
-              materials: CustomMaterial {
-                property TextureInput shown: TextureInput { texture: rows }; shadingMode: CustomMaterial.Unshaded
+              materials: CustomMaterial { property TextureInput shown: TextureInput { texture: rows }; shadingMode: CustomMaterial.Unshaded
                 __vertexShaderCode: "VARYING vec2 uv; void MAIN() { uv = UV0; POSITION = MODELVIEWPROJECTION_MATRIX * vec4(VERTEX, 1.0); }"
                 __fragmentShaderCode: "VARYING vec2 uv; void MAIN() { FRAGCOLOR = vec4(texture(shown, vec2(uv.x, 1.0 - uv.y)).rgb, 1.0); }"
               } }
