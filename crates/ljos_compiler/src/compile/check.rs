@@ -2540,7 +2540,7 @@ fn primitive(written: &str) -> Option<Ty> {
     Some(match written {
         "bool" | "boolean" => Ty::BOOLEAN,
         "int" | "uint" | "real" | "double" | "number" | "qreal" | "float" | "qint64"
-        | "qlonglong" | "quint64" | "short" | "ushort" | "uchar" => Ty::NUMBER,
+        | "qlonglong" | "quint64" | "qulonglong" | "short" | "ushort" | "uchar" => Ty::NUMBER,
         "string" | "QString" | "url" | "QUrl" => Ty::STRING,
         "color" | "QColor" => Ty::COLOR,
         // A QVariantMap is written as an object and a QVariantList as an
@@ -2614,6 +2614,35 @@ mod tests {
         // In the order of the file, not of the checker's walk.
         found.sort();
         found
+    }
+
+    /// Every integer and floating-point name Qt's tables give a property
+    /// is a number, to the checker and to the declarations `tsc` reads:
+    /// a sensor reading's `timestamp` is a `qulonglong`, and `> 0` on it
+    /// compares numbers.
+    #[test]
+    fn every_number_name_qt_writes_is_a_number() {
+        for name in [
+            "int",
+            "uint",
+            "double",
+            "float",
+            "real",
+            "qreal",
+            "short",
+            "ushort",
+            "uchar",
+            "qint64",
+            "qlonglong",
+            "quint64",
+            "qulonglong",
+        ] {
+            assert_eq!(primitive(name), Some(Ty::NUMBER), "{name}");
+            assert!(
+                crate::ts::dts::PRIMITIVES.contains(&(name, "number")),
+                "{name} in the declarations"
+            );
+        }
     }
 
     /// The walk that finds an `is` a scope between takes tells the blocks

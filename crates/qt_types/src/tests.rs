@@ -1123,6 +1123,65 @@ module Shared
     assert!(!thing.adds("neither"));
 }
 
+/// An object property Qt's table declares once on a base, and Ljós's own
+/// description of a type built on it says again with a narrower class
+/// (`Accelerometer.reading`, an `AccelerometerReading`, where Qt's table
+/// has every sensor's `reading` a `SensorReading`), holds the narrower one
+/// beside Qt's table too: the runtime puts that there, so its members are
+/// read without a cast.
+#[test]
+fn an_inherited_object_property_ljos_narrows_holds_the_narrower_class() {
+    const QT_SENSORS: &str = "\
+module Shared
+\tSensor QSensor
+\tReading QReading
+\tAcc QAcc
+\tAccReading QAccReading
+\ttype QSensor Sensor
+\t\tprop reading QReading pointer readonly
+\t\tprop rate int
+\ttype QReading Reading
+\t\tprop timestamp qulonglong readonly
+\ttype QAcc Acc
+\t\tprototype QSensor
+\ttype QAccReading AccReading
+\t\tprototype QReading
+\t\tprop x double readonly
+";
+    const OWN_SENSORS: &str = "\
+module Shared
+\tSensor Shared.Sensor
+\tReading Shared.Reading
+\tAcc Shared.Acc
+\tAccReading Shared.AccReading
+\ttype Shared.Sensor Sensor
+\t\tprop reading Shared.Reading named pointer readonly
+\t\tprop rate int
+\ttype Shared.Reading Reading
+\t\tprop timestamp real named readonly
+\ttype Shared.Acc Acc
+\t\tprototype Shared.Sensor named
+\t\tprop reading Shared.AccReading named pointer readonly
+\t\tprop extra int
+\ttype Shared.AccReading AccReading
+\t\tprototype Shared.Reading named
+\t\tprop x real named readonly
+";
+    // The lookups follow prototypes, so they are asked of this table.
+    let table: &'static Table = Box::leak(Box::new(read(QT_SENSORS, OWN_SENSORS)));
+    let property = |class: &str, name: &str| {
+        let ty = &table.types[table.classes[class]];
+        ty.property_in(table, name).map(|p| p.type_name)
+    };
+    assert_eq!(property("QAcc", "reading"), Some("QAccReading"));
+    // The base keeps what Qt's table says, and so does a property Ljós's
+    // description repeats unchanged; what only Ljós's has is an addition,
+    // not a property.
+    assert_eq!(property("QSensor", "reading"), Some("QReading"));
+    assert_eq!(property("QAcc", "rate"), Some("int"));
+    assert_eq!(property("QAcc", "extra"), None);
+}
+
 /// An enum, or a key of one, only Ljós's own description of a type Qt's
 /// describes has is one the runtime adds (`Accessible.Banner`,
 /// `Locale.Format`); Qt's still comes first.

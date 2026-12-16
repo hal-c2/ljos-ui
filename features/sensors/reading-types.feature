@@ -43,6 +43,26 @@ Feature: Each sensor's reading has that sensor's reading type
       | AmbientLightSensor | lightLevel       |
       | OrientationSensor  | orientation      |
 
+  Scenario: A strict `.ljos` file reads a sensor's reading through its id
+    Whether or not the build has Qt's table, which declares `reading` once on
+    the base sensor, an accelerometer's reading keeps its own members, and
+    its 64-bit timestamp compares as a number.
+    Given the file "Read.ljos":
+      """ljos
+      import Ljos.Ui
+      import Ljos.Sensors
+      Item {
+        Accelerometer { id: acc }
+        property bool fresh: acc.reading !== null && acc.reading.timestamp > 0
+        property string shown: `${acc.reading.x.toFixed(1)}, ${acc.reading.y.toFixed(1)}`
+      }
+      """
+    When the files are checked
+    Then the check reports:
+      """
+      1 files, 0 errors, 0 warnings
+      """
+
   Scenario: A member another sensor's reading has is reported
     Given the file "Read.ljos":
       """ljos
