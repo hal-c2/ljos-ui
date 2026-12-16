@@ -52,7 +52,9 @@ also runs the lint. The main check keeps its shards.
   without QuickJS) says so, as `test-no-default-features = true` under
   `[package.metadata.ci]`; whenever it is tested, its shard also tests it with
   `--no-default-features`, and clippy lints it that way too. Without that no job ever
-  built it so.
+  built it so. A list there instead of `true` names the default features that build keeps
+  (the engine keeps `std`: without QuickJS is a desktop build, and the build without the
+  standard library is `check:nostd`'s, for a target whose tests do not run here).
 - Everything a path list here does not name runs everything. Each list names what is known
   to be safe to leave out, so a path no one thought of tests it all.
 
@@ -270,13 +272,24 @@ class Workspace:
     # packages also tested and linted with `--no-default-features`, from
     # `[package.metadata.ci] test-no-default-features` in their Cargo.toml
     no_default: set[str] = field(default_factory=set)
+    # package name -> the default features its build without defaults keeps, as
+    # `package/feature`: that key's list, where it is one rather than `true`
+    no_default_keeps: dict[str, list[str]] = field(default_factory=dict)
+
+    def no_default_args(self, packages) -> str:
+        """cargo's arguments for building `packages` without their default features: a
+        `-p` for each one that ships so, and a `--features` for what those keep."""
+        names = [p for p in packages if p in self.no_default]
+        keeps = [f for p in names for f in self.no_default_keeps.get(p, [])]
+        args = [f"-p {p}" for p in names] + ([f"--features {','.join(keeps)}"] if keeps else [])
+        return " ".join(args)
 
     @classmethod
     def from_metadata(cls, meta: dict) -> Workspace:
         root = PurePosixPath(meta["workspace_root"])
         members = {p["name"]: p for p in meta["packages"]}
         dirs, deps, path_deps, test_targets, doctests = {}, {}, {}, {}, set()
-        test_features, no_default = {}, set()
+        test_features, no_default, no_default_keeps = {}, set(), {}
         for name, p in members.items():
             dirs[name] = str(PurePosixPath(p["manifest_path"]).parent.relative_to(root))
             deps[name] = set()
@@ -294,11 +307,15 @@ class Workspace:
             wanted = ci.get("test-features") or []
             if wanted:
                 test_features[name] = [f"{name}/{f}" for f in wanted]
-            if ci.get("test-no-default-features") is True:
+            bare = ci.get("test-no-default-features")
+            if bare is True:
                 no_default.add(name)
+            elif isinstance(bare, list) and bare and all(isinstance(f, str) for f in bare):
+                no_default.add(name)
+                no_default_keeps[name] = [f"{name}/{f}" for f in bare]
         return cls(
             root, dirs, deps, path_deps, test_targets, doctests,
-            test_features=test_features, no_default=no_default,
+            test_features=test_features, no_default=no_default, no_default_keeps=no_default_keeps,
         )
 
     def scan_includes(self, root: Path) -> None:
@@ -623,9 +640,9 @@ def plan(
                 "name": f"{i}/{len(groups)}",
                 "packages": cargo_args(group, ws),
                 "doc": cargo_args([p for p in group if p in ws.doctests], ws),
-                # Without `--features`: those are the default build's, and the point here is
-                # the build that leaves them out.
-                "no_default": " ".join(f"-p {p}" for p in group if p in ws.no_default),
+                # Without the default build's `--features`: the point here is the build that
+                # leaves them out, keeping only what the package says that build keeps.
+                "no_default": ws.no_default_args(group),
             })
 
     feature_shards = []
@@ -646,7 +663,7 @@ def plan(
         "full": c.full,
         "clippy": bool(clippy_set),
         "clippy_args": "--workspace" if c.full else " ".join(f"-p {p}" for p in sorted(clippy_set)),
-        "clippy_no_default": " ".join(f"-p {p}" for p in sorted(clippy_set & ws.no_default)),
+        "clippy_no_default": ws.no_default_args(sorted(clippy_set)),
         "wasm": c.full or any(p in clippy_set for p in WASM),
         "android": c.full or ANDROID in clippy_set or any(p in clippy_set for p in ANDROID_HOST),
         "tests": test_shards,
