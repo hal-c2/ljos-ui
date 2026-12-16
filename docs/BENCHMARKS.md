@@ -432,7 +432,7 @@ application replaces that row. The other rows are cited from that comparison
 
 | Toolkit | Shipped size, stripped |
 |---|---|
-| Ljós, `bench/hello` bundled at `small` | 37.7 MB (37,710,008 B) |
+| Ljós, `bench/hello` bundled at `small` | 33.2 MB (33,182,312 B) |
 | Qt Quick | 1.07 MB app + 39.0 MB of Qt libraries |
 | Flutter | 24.8 MB |
 | Slint | 22.6 MB |
@@ -440,8 +440,9 @@ application replaces that row. The other rows are cited from that comparison
 | Iced | 20.5 MB |
 | gpui | 44.7 MB |
 
-Ljós's row is the measurement behind the budget: `mise run bench:size` on x86-64 Linux,
-rustc 1.98.1 (48a229cea 2026-09-01), 2026-12-05. The same run, and
+Ljós's row is the measurement behind the budget, `--shake types` (the bundle's default):
+x86-64 Linux, rustc 1.98.1 (48a229cea 2026-09-01), main `b61a09b0a`, 2026-12-16 (below). The
+budget's first run, 2026-12-05, before shaking was built, and
 `mise run bundle bench/hello --report --profile release`, measured:
 
 | Program | Stripped | gzip -9 | `.text` | `.rodata` | Unwinding tables | Largest families |
@@ -454,6 +455,30 @@ rustc 1.98.1 (48a229cea 2026-09-01), 2026-12-05. The same run, and
 The three applications have the same code to the byte: they differ only in `.rodata`, which holds
 each one's compiled QML. Nothing is shaken yet, so every application carries the whole toolkit it
 links; what shaking removes will show here as `.text` that differs between them.
+
+**Shaken, 2026-12-16.** `mise run bundle <app> --profile small --report --shake <none|types>`,
+stripped, at main `b61a09b0a`, rustc 1.98.1, on x86-64 and, cross-built, aarch64 Linux. Every
+shaking step of docs/research/14-tree-shaking.md is in; picture formats by reach are not yet, so
+every build still links every picture reader. `none` is the same program unshaken:
+
+| Program | Target | `none` | `types` | Saved | gzip -9, `types` | `.text` | `.rodata` | Unwinding tables |
+|---|---|---:|---:|---:|---:|---:|---:|---:|
+| `bench/hello` | x86-64 | 40,272,888 B | 33,182,312 B | 17.6 % | 14,342,516 B | 21.83 MB | 5.21 MB | 3.83 MB |
+| `examples/smartwatch` | x86-64 | 44,747,272 B | 32,130,728 B | 28.2 % | 13,868,991 B | 20.95 MB | 5.43 MB | 3.56 MB |
+| `bench/inbox` | x86-64 | 40,622,104 B | 35,104,184 B | 13.6 % | 14,987,911 B | 22.15 MB | 6.68 MB | 3.91 MB |
+| `examples/car-cockpit` | x86-64 | 45,660,680 B | 36,672,296 B | 19.7 % | 15,808,346 B | 23.55 MB | 6.63 MB | 4.08 MB |
+| `bench/hello` | aarch64 | 36,092,032 B | 29,387,400 B | 18.6 % | 13,178,715 B | 18.36 MB | 5.06 MB | 3.68 MB |
+| `examples/smartwatch` | aarch64 | 40,266,752 B | 28,395,336 B | 29.5 % | 12,739,680 B | 17.51 MB | 5.29 MB | 3.42 MB |
+| `bench/inbox` | aarch64 | 36,436,120 B | 31,277,776 B | 14.2 % | 13,815,690 B | 18.65 MB | 6.53 MB | 3.74 MB |
+| `examples/car-cockpit` | aarch64 | 41,176,064 B | 32,615,736 B | 20.8 % | 14,607,359 B | 19.82 MB | 6.47 MB | 3.92 MB |
+
+hello's unshaken build grew 2.5 MB since 2026-12-05, and shaking takes it 4.5 MB under that
+budget, which `bench:size --update` moved to 33,182,312 B. Shaken programs now differ in `.text`,
+by what each reaches: smartwatch, which uses no styled control, links 0.78 MB less of
+`ljos_controls` than hello and is the smallest; car-cockpit, which reaches 3D, the largest. On hello (x86-64), building `--shake modules` gives
+35,519,208 B, and `types` with `--with network,regex,markdown` gives 36,344,392 B, so the
+dependencies by reach alone take 3.16 MB. What hello still links, and why it is above 30 MB, is
+in note 14, section 7.
 
 "The binary's size and the file pages it keeps in memory (2026-10-18)" below says what the
 `ljos` command carries and what its pages cost in memory. "Cross-compiling for a small board"
