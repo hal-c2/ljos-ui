@@ -1100,3 +1100,46 @@ fn a_creation_job_whose_on_done_panics_on_success_keeps_its_object() {
     e.after_creation(move |_| r.set(true));
     assert!(ran.get(), "a creation was left open");
 }
+
+// ---------------------------------------------------------- updates on trial
+
+/// An update on trial is promoted only if nothing gave up while it ran: a
+/// supervisor down when its quiet is over rolls it back, whatever the
+/// program said of its health.
+#[test]
+fn an_update_on_trial_is_rolled_back_when_a_supervisor_has_given_up() {
+    use ljos_engine::update::{Slots, Trial};
+    let (h, _events) = guarded();
+    let e = &h.engine;
+    let dir = std::env::temp_dir().join(format!("ljos-trial-down-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    let mut slots = Slots::open(&dir).unwrap();
+    let staged = slots.stage(b"second").unwrap();
+    slots.start().unwrap();
+    Trial::begin(e, dir.clone(), staged, Duration::from_secs(5), false);
+
+    let g = guard(e, None, "g", |g| g.max_restarts = 1);
+    bomb(e, Some(g));
+    for _ in 0..2 {
+        explode(e, content(e, g));
+        e.deliver_faults();
+        h.clock.advance(Duration::from_millis(100));
+    }
+    assert!(
+        e.supervisors().iter().any(|s| s.down),
+        "the guard gave up: {:?}",
+        e.supervisors()
+    );
+    assert!(Trial::of(e).is_on(), "its quiet is not over yet");
+
+    h.clock.advance(Duration::from_secs(6));
+    e.advance_timers(e.now());
+    assert!(!Trial::of(e).is_on());
+    let state = Slots::open(&dir).unwrap().state();
+    assert_eq!(
+        (state.active, state.trial),
+        (None, None),
+        "rolled back, not promoted"
+    );
+    std::fs::remove_dir_all(&dir).unwrap();
+}

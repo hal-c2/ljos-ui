@@ -1459,6 +1459,14 @@ Feature: A program built from a directory carries only what its files reach
       And the command's output mentions "fits app.kept.json (shaken as types)"
       And the command's output mentions "signed with"
 
+    Scenario: The bundle refuses a program's key given with an update
+      When the author runs "ljos update --new-key app.key"
+      And the author runs "ljos check . --reaches --shake types --update-key app.key.pub --kept app.kept.json"
+      And the author runs "mise-tasks/bundle second --update-for app.kept.json --update-key app.key.pub --dry"
+      Then the command exits with status 1
+      And the command's output mentions "an update is signed with --sign"
+      And the command's output does not mention "fits"
+
   Rule: An update runs on trial and is kept only after a healthy start
 
     A program that takes updates into slots (`ljos::App::update_slots`)
