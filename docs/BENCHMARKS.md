@@ -437,8 +437,9 @@ its own, `bench/baseline/cli-size.json`, which `--cli` holds it to with the same
 as `mise run install` builds it, the `release` profile (thin LTO, the symbol table kept), so the
 build it weighs is the one an author already has, and with whatever Qt type table the checkout
 has (`mise run setup` writes one; without it the command carries Ljós's own table only). Its
-report says where its `.rodata` goes: on 2026-12-16 the styles' pack (`ljos_styles::PACK`) was
-5.25 MB of it.
+report says where its `.rodata` goes. On 2026-12-16 (rustc 1.98.1, x86_64 Linux) the command
+weighed 160.63 MB stripped; its `.rodata` was 21.05 MB, and the styles' pack
+(`ljos_styles::PACK`) was the largest object in it at 5.25 MB, a quarter of it.
 
 CI checks the report and the budget's logic (`scripts/size_report_test.py` in `ci:test`, and
 `bench:size --check --dry` in `tasks:smoke`). The budget itself needs a fat-LTO build, which no
