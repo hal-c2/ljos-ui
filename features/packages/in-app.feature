@@ -121,7 +121,10 @@ Feature: An application installs, rolls back and removes packages while it runs
           Packages {
             id: packages; folder: "packages"; kinds: ({ plugin: ".ljplug" })
             onSwitched: (kind: string, id: string, entry: string) => console.warn(`switched ${kind} ${id} to ${entry}`)
-            onInstalledChanged: console.warn(`listed ${installed.map((p: any) => `${p.id} ${p.version}`).join(", ")}`)
+            onInstalledChanged: {
+              const all = installed
+              if (Array.isArray(all)) console.warn(`listed ${all.map((p: any) => `${p.id} ${p.version}`).join(", ")}`)
+            }
           }
           Component.onCompleted: packages.install("hello-1.ljplug", { consent: true }).then((p: any) => {
             console.warn(`installed ${p.id} ${p.version} granted ${p.permissions.network.join(",")}`)
@@ -177,7 +180,8 @@ Feature: An application installs, rolls back and removes packages while it runs
             onSwitched: (kind: string, id: string, entry: string) => console.warn(`switched ${id} to [${entry}]`)
           }
           Component.onCompleted: packages.remove("plugin", "org.example.hello").then(() => {
-            console.warn(`left ${packages.installed.length}`)
+            const all = packages.installed
+            console.warn(`left ${Array.isArray(all) ? all.length : "no list"}`)
             App.quit()
           })
         }

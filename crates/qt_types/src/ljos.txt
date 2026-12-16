@@ -4751,10 +4751,10 @@ module Ljos.Packages
 		signal maxEntriesChanged
 		signal installedChanged
 		signal switched kind:string id:string entry:string
-		method inspect
-		method install
-		method rollback
-		method remove
+		method inspect returns:Promise<var>
+		method install returns:Promise<var>
+		method rollback returns:Promise<var>
+		method remove returns:Promise<var>
 
 module Ljos.Particles
 	Age QtQuick.Particles.Age
