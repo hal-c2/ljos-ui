@@ -2131,6 +2131,7 @@ fn merge(into: &mut Reach, from: Reach) {
         .chain(from.characters.chars())
         .collect();
     into.characters = characters.into_iter().collect();
+    into.text_styles.extend(from.text_styles);
     into.stood_in.extend(from.stood_in);
     for (file, names) in from.unresolved {
         into.unresolved.entry(file).or_default().extend(names);

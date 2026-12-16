@@ -31,6 +31,9 @@ use serde::{Deserialize, Serialize};
 
 use crate::{Code, Diagnostic, Severity};
 
+mod styles;
+pub use styles::TextStyle;
+
 /// The version of [`Reach`] as `reach.json` holds it: a reader that finds
 /// another knows the file is not one it can trust.
 pub const VERSION: u32 = 1;
@@ -193,6 +196,13 @@ pub struct Reach {
     /// A character made from its number while the program runs is not
     /// among them; it is a [`DynamicKind::Glyph`].
     pub characters: String,
+    /// The text styles written in what is reached, each once: the sizes,
+    /// weights and families a build that bakes glyphs draws (see
+    /// [`TextStyle`]). One a value computed while the program runs sets
+    /// is a [`DynamicKind::TextStyle`]. Written only where there is one,
+    /// so a reach without text reads as before.
+    #[serde(skip_serializing_if = "BTreeSet::is_empty")]
+    pub text_styles: BTreeSet<TextStyle>,
     /// The modules and types that stand in as empty Items.
     pub stood_in: BTreeSet<String>,
     /// What each file names that the pass could not find, by file.
@@ -310,6 +320,11 @@ pub enum DynamicKind {
     /// the server sends is told by its bytes when it comes; an address
     /// that names its format (`…/photo.jpg`) reads only that one.
     NetworkPicture,
+    /// A font size, weight or family computed while the program runs
+    /// (`font.size: theme.big`): a build that bakes glyphs cannot know
+    /// which to bake. A build that draws text with a shaper draws any, so
+    /// only the baker tells the author of it.
+    TextStyle,
 }
 
 /// A dependency of the runtime that a shaken build links only when what
@@ -774,6 +789,10 @@ enum Set<'r> {
 struct Watched {
     urls: HashMap<usize, UrlProperty>,
     formats: HashMap<usize, FormatProperty>,
+    /// What each object's `font` group writes, by the object.
+    styles: Vec<styles::Written>,
+    /// A binding of a member of one: which object's, and which member.
+    fonts: HashMap<usize, (usize, styles::Member)>,
 }
 
 /// A property of the runtime's that says how an object's text is read:
@@ -1082,7 +1101,73 @@ impl<'r, O: TypeOracle> Project<'r, O> {
                     watched.formats.get(&index),
                     w,
                 );
+                if let Some(&(object, member)) = watched.fonts.get(&index) {
+                    let values = here
+                        .file
+                        .source
+                        .and_then(|source| {
+                            source.get(binding.span.start as usize..binding.span.end as usize)
+                        })
+                        .and_then(styles::binding);
+                    let known =
+                        values.is_some_and(|values| watched.styles[object].add(member, &values));
+                    if !known {
+                        text_style_computed(&here, binding.span, w);
+                    }
+                }
             }
+        }
+        for written in &watched.styles {
+            written.styles(&mut w.reach.text_styles);
+        }
+    }
+
+    /// What an object writes of its `font`, for the styles it draws in.
+    fn font(&self, here: &Here<'r>, object: &'r ObjectDef, watched: &mut Watched, w: &mut Walk) {
+        let at = watched.styles.len();
+        let mut written = styles::Written::default();
+        let mut any = false;
+        // `font: theme.font`: the whole font computed.
+        if let Some(binding) = object.members.bindings.iter().find(|b| b.name == "font") {
+            text_style_computed(here, binding.name_span, w);
+        }
+        for assignment in &object.members.assignments {
+            // `font: { size: 15 }`: an object literal, each of its values
+            // a member's.
+            if assignment.name == "font"
+                && let Literal::Object(entries) = &assignment.value
+            {
+                any = true;
+                for (name, value) in entries {
+                    let Some(member) = styles::Member::of(name) else {
+                        continue;
+                    };
+                    if !styles::literal(value).is_some_and(|values| written.add(member, &values)) {
+                        text_style_computed(here, assignment.span, w);
+                    }
+                }
+            }
+        }
+        for group in object.grouped.iter().filter(|group| group.path == ["font"]) {
+            any = true;
+            for assignment in &group.members.assignments {
+                let Some(member) = styles::Member::of(&assignment.name) else {
+                    continue;
+                };
+                if !styles::literal(&assignment.value)
+                    .is_some_and(|values| written.add(member, &values))
+                {
+                    text_style_computed(here, assignment.span, w);
+                }
+            }
+            for binding in &group.members.bindings {
+                if let Some(member) = styles::Member::of(&binding.name) {
+                    watched.fonts.insert(binding.expr.index(), (at, member));
+                }
+            }
+        }
+        if any {
+            watched.styles.push(written);
         }
     }
 
@@ -1146,6 +1231,7 @@ impl<'r, O: TypeOracle> Project<'r, O> {
             };
             self.members(here, set, Some(path), placed, &group.members, watched, w);
         }
+        self.font(here, object, watched, w);
         // A Worker's thread calls its module's `onMessage`, which no file
         // names: that export is read. Named `Worker` is enough, as the
         // compiler ships the module of any object so named.
@@ -2617,6 +2703,18 @@ fn mentions_glyph(text: &str) -> bool {
 
 /// A character made from its number in `file`, at `span` (line 0 where
 /// the place is not known), with what to tell the author of it.
+/// A font member computed while the program runs: recorded, and told of
+/// by the baker only (see [`DynamicKind::TextStyle`]).
+fn text_style_computed(here: &Here<'_>, span: SourceSpan, w: &mut Walk) {
+    w.reach.dynamic.push(Dynamic {
+        file: here.name.clone(),
+        line: span.line,
+        column: span.column,
+        kind: DynamicKind::TextStyle,
+        keep: Vec::new(),
+    });
+}
+
 fn glyph(file: String, span: SourceSpan) -> (Dynamic, Finding) {
     let dynamic = Dynamic {
         file: file.clone(),
