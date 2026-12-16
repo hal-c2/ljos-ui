@@ -466,7 +466,11 @@ cannot be written for it. `Qt.binding` stays too: what it becomes, a
 DECISION: there is no `date` type in a Ljós file. An `Instant` is a number
 of UTC milliseconds with methods, and a calendar date is formatted through
 `Locale`. Qt's `date` lowers to `Instant` where it is only stored or
-compared, and keeps its file where it uses `Date`'s local-time getters.
+compared, and keeps its file where it uses `Date`'s local-time getters:
+such a file reads the clock when it chooses and turns itself with a
+timer, and a `Clock.now` binding wakes on its own steps instead, so the
+two are not one edit. A file written in Ljós reads the local calendar from
+an instant's `local` (§4.15), as both examples' `WallClock.ljos` do.
 
 #### 4.3.1 No `Qt` in a file of Ljós's API
 

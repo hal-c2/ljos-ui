@@ -493,11 +493,13 @@ Feature: The car cockpit example
 
   Rule: The clock wakes once a minute, on the minute
 
-    Scenario: The clock's next wake is the start of the next minute
+    Scenario: The clock shows the minute it is, and turns at the start of the next
       Given the system clock reads "2026-10-11T17:57:09Z"
       When "Main.ljos" is loaded
       And the property "width" of "cockpit" is set to 400
       And the property "height" of "cockpit" is set to 225
-      Then the property "turn.interval" of "clock" is 51000
-      When 51 seconds pass
-      Then the property "turn.interval" of "clock" is 60000
+      Then the property "text" of "clock" is "17:57"
+      When 50 seconds pass
+      Then the property "text" of "clock" is "17:57"
+      When 1 second passes
+      Then the property "text" of "clock" is "17:58"

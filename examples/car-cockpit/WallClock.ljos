@@ -1,0 +1,14 @@
+import Ljos.Core
+
+// The time of day for the status bar. It is a binding on the minute's
+// `Clock.now`, so it wakes once a minute, on the minute, and only while
+// something reads it.
+Object {
+    id: clock
+
+    // "9:41", as hours and minutes of local time.
+    readonly property string text: {
+        const at = Clock.now(Clock.Resolution.Minute).local
+        return `${at.hours}:${at.minutes < 10 ? "0" : ""}${at.minutes}`
+    }
+}

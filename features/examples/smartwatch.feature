@@ -365,10 +365,25 @@ Feature: The smartwatch example
       And the property "running" of "tick" is false
       And the property "running" of "beat" is false
       And the property "running" of "idle" is false
-      And the property "turn.running" of "clock" is true
+      And the property "precise" of "clock" is false
 
-    Scenario: The always-on clock wakes at the start of the next minute
-      Then the property "turn.interval" of "clock" is 53000
+    # Asleep from 09:41:23 and dimmed by 09:41:27, the clock's next step
+    # is 09:42:00, and the one after it 09:43:00. A minute is one wake:
+    # the clock's timer fires, the face's binding reads the new minute and
+    # the frame that draws it is taken in that same wake (measured: 1).
+    Scenario: The always-on clock wakes at the start of each minute and not between
+      When 20 seconds pass
+      And the application's wakes are counted
+      And 32 seconds pass
+      Then the property "minutes" of "watch" is 41
+      And the application woke at most 0 times since its wakes were counted
+      When 1 second passes
+      Then the property "minutes" of "watch" is 42
+      And the property "seconds" of "watch" is 0
+      When the application's wakes are counted
+      And 60 seconds pass
+      Then the property "minutes" of "watch" is 43
+      And the application woke at most 1 time since its wakes were counted
 
     Scenario: A tap wakes the watch on its face
       When 16 seconds pass
@@ -452,10 +467,17 @@ Feature: The smartwatch example
       Then the property "ambient" of "watch" is false
       And the property "running" of "idle" is false
 
+    # Hidden at 09:41:07, the clock was last read for its second: that
+    # step, 09:41:08, still fires once, finds no reader and arms nothing.
+    # After it nothing is scheduled at all, so the minute does not turn.
     Scenario: A watch shown nowhere does not turn its minute, and seen again it shows the minute it is
       When the property "shown" of "display" is set to false
+      And 1 second passes
+      Then the application has nothing scheduled
+      When the application's wakes are counted
       And 60 seconds pass
-      Then the property "minutes" of "watch" is 41
+      Then the application woke at most 0 times since its wakes were counted
+      And the property "minutes" of "watch" is 41
       When the property "shown" of "display" is set to true
       Then the property "minutes" of "watch" is 42
 

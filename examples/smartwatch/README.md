@@ -71,7 +71,7 @@ A running workout, stopwatch or track counts from the time it started, never fro
 |---|---|
 | `Main.ljos` | The display: timers, keys, crown, the bezel mask |
 | `Watch.ljos` | Everything the watch is; the screens only read it and call its functions |
-| `WallClock.qml` | The time of day, and the once-a-minute wake |
+| `WallClock.ljos` | The time of day, a binding on `Clock.now`: the minute asleep, the second while one shows |
 | `Pages.ljos` | The screens and the swipes between them |
 | `Face*.ljos`, `AmbientFace.ljos` | The faces |
 | `*Page.ljos`, `Note*.ljos`, `Launcher.ljos`, `QuickSettings.ljos` | The other screens |

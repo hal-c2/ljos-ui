@@ -1,0 +1,37 @@
+import Ljos.Core
+
+// The time of day on the local clock. It is a binding on `Clock.now`, so
+// it wakes only at the start of a step and only while it is read: on the
+// minute by itself, each second while the screen shows something that
+// changes each second, and not at all while nobody sees the watch.
+Object {
+    id: clock
+
+    // Whether anyone sees the time. Unseen, the clock is not read and
+    // wakes nothing, and the face keeps the time it last had; seen again,
+    // it reads the time at once.
+    property bool shown: true
+    // Whether what is shown changes each second: a second hand, a running
+    // count. Asleep the watch reads only the minute, so the first awake
+    // frame shows the second it was woken at.
+    property bool precise: false
+
+    // Milliseconds since the epoch, at the start of the step: the time
+    // while someone sees it, and the time last read while nobody does.
+    readonly property real reading: clock.shown
+        ? Clock.now(clock.precise ? Clock.Resolution.Second : Clock.Resolution.Minute).ms
+        : clock.held
+    // What `reading` falls back to unseen: one reading behind it, so it
+    // never needs the clock.
+    property real held: 0
+    onReadingChanged: clock.held = clock.reading
+    Component.onCompleted: clock.held = clock.reading
+
+    readonly property int hours: Instant.of(clock.reading).local.hours
+    readonly property int minutes: Instant.of(clock.reading).local.minutes
+    readonly property int seconds: Instant.of(clock.reading).local.seconds
+    // 0 is Sunday; 0 is January.
+    readonly property int weekday: Instant.of(clock.reading).local.dayOfWeek
+    readonly property int day: Instant.of(clock.reading).local.day
+    readonly property int month: Instant.of(clock.reading).local.month
+}
