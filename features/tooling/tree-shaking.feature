@@ -642,6 +642,8 @@ Feature: A program built from a directory carries only what its files reach
       When the author runs "mise-tasks/bundle . --dry"
       Then the command exits with status 0
       And the command's output mentions "needs gif, jpeg, network, svg, tiff, webp"
+      And the command's output mentions "from the network: Main.qml:4"
+      And the command's output does not mention "write its extension out"
 
     Scenario: A WorkerScript links the workers
       Given the file "Main.qml":

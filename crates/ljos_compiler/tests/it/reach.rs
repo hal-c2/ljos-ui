@@ -1180,7 +1180,9 @@ fn a_picture_from_the_network_whose_address_names_no_format_needs_every_reader()
             .map(|dynamic| dynamic.kind)
             .filter(|kind| matches!(kind, DynamicKind::Picture | DynamicKind::NetworkPicture))
             .collect();
-        assert_eq!(kinds.len(), 1, "{source}: {kinds:?}");
+        // From the network, not computed: no extension written out would
+        // read fewer, since the server's bytes say what it sends.
+        assert_eq!(kinds, [DynamicKind::NetworkPicture], "{source}");
     }
     // One that names its format reads that one; a PNG, none.
     let (analysis, _) = analyse(&[(
