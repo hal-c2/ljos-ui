@@ -1158,6 +1158,39 @@ fn a_computed_picture_source_with_its_extension_written_needs_that_reader() {
 }
 
 #[test]
+fn a_picture_from_the_network_whose_address_names_no_format_needs_every_reader() {
+    for source in [
+        "\"https://example.org/photo.php?id=7\"",
+        "\"https://example.org/photo?id=\" + name",
+    ] {
+        let text = format!(
+            "import QtQuick\n\nItem {{\n    property string name\n    \
+             Image {{ source: {source} }}\n}}\n"
+        );
+        let (analysis, _) = analyse(&[("Main.qml", text.as_str())]);
+        let mut wanted = vec![Need::Network];
+        wanted.extend(Need::PICTURES);
+        wanted.sort();
+        assert_eq!(needs(&analysis), wanted, "{source}");
+        let kinds: Vec<DynamicKind> = analysis
+            .reach
+            .dynamic
+            .iter()
+            .map(|dynamic| dynamic.kind)
+            .filter(|kind| matches!(kind, DynamicKind::Picture | DynamicKind::NetworkPicture))
+            .collect();
+        assert_eq!(kinds.len(), 1, "{source}: {kinds:?}");
+    }
+    // One that names its format reads that one; a PNG, none.
+    let (analysis, _) = analyse(&[(
+        "Main.qml",
+        "import QtQuick\n\nColumn {\n    Image { source: \"https://example.org/a.jpg?w=2\" }\n    \
+         Image { source: \"https://example.org/b.png\" }\n}\n",
+    )]);
+    assert_eq!(needs(&analysis), [Need::Jpeg, Need::Network]);
+}
+
+#[test]
 fn a_computed_address_of_what_is_no_picture_needs_no_reader() {
     let (analysis, _) = analyse(&[(
         "Main.qml",

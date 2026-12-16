@@ -220,7 +220,9 @@ for pattern in ${subset_fonts[@]+"${subset_fonts[@]}"}; do reach_args+=(--subset
 # `carries every style`), for a build that shakes the style files it
 # carries, the files beside the QML it leaves out (`leaves out
 # img/old.png`, `leaves out no files`, or `carries every file`), where
-# a path it cannot see is computed (`computed: Main.qml:4:27 …`), and the
+# a path it cannot see is computed (`computed: Main.qml:4:27 …`) or a
+# picture's format is not known before it runs (`decodes its own: …`,
+# `from the network: …`), and the
 # components and exports it drops (`drops Main.qml Old, logic.lts cube`,
 # `drops no components or exports`, or `keeps every component and
 # export`), what it carries of the catalogues (`carries catalogues de (12
@@ -239,7 +241,7 @@ while IFS= read -r line; do
     "needs "*) needs="$line" ;;
     "style: "* | "carries every style") [ -n "$style" ] || style="$line" ;;
     "carries every file" | "leaves out "*) files="$line" ;;
-    "computed: "*) computed+=("$line") ;;
+    "computed: "* | "decodes its own: "* | "from the network: "*) computed+=("$line") ;;
     "keeps every component and export" | "drops "*) code="$line" ;;
     "carries catalogues "* | "carries no catalogues"*) catalogues="$line" ;;
     "subsets "* | "keeps "*" whole"*) fonts="$line" ;;

@@ -304,6 +304,12 @@ pub enum DynamicKind {
     /// build reads every picture format, but no address in the QML names
     /// them, so there is no extension the author could write out.
     PictureType,
+    /// A picture fetched from an address on the network that names no
+    /// format by its extension (`https://example.org/photo?id=7`): like
+    /// [`Self::Picture`] the build reads every picture format, since what
+    /// the server sends is told by its bytes when it comes; an address
+    /// that names its format (`…/photo.jpg`) reads only that one.
+    NetworkPicture,
 }
 
 /// A dependency of the runtime that a shaken build links only when what
@@ -2026,6 +2032,9 @@ impl<'r, O: TypeOracle> Project<'r, O> {
                     for &need in picture_needs(&text) {
                         w.need(need);
                     }
+                    if shows_picture(url) && is_unnamed_network_picture(&text) {
+                        w.any_picture(&here.name, binding.span, DynamicKind::NetworkPicture);
+                    }
                     self.url_value(here, &text, w);
                     if url.placed {
                         placed.extend(anywhere(&text).filter(|keep| keep != "*"));
@@ -2725,6 +2734,7 @@ fn shows_picture(url: &UrlProperty) -> bool {
 /// (`name`, `"icons/" + name`), which may be any.
 fn picture_value_needs(parts: &Parts) -> Option<&'static [Need]> {
     match address(parts) {
+        Value::Written(text) if is_unnamed_network_picture(&text) => None,
         Value::Written(text) => Some(picture_needs(&text)),
         Value::Pattern(pattern) => {
             // `"data:image/svg+xml;base64," + encoded`.
@@ -2735,6 +2745,16 @@ fn picture_value_needs(parts: &Parts) -> Option<&'static [Need]> {
             (!extension.contains('*')).then(|| picture_extension_needs(&extension))
         }
     }
+}
+
+/// Whether a picture's address is on the network and names no format by
+/// its extension (`https://example.org/photo?id=7`, `…/photo.php`): what
+/// it sends is told by its bytes when it comes, which no build sees, so it
+/// may be of any format. A PNG's address needs no reader.
+fn is_unnamed_network_picture(text: &str) -> bool {
+    is_network_address(text)
+        && picture_needs(text).is_empty()
+        && !matches!(extension_of(text).as_deref(), Some("png" | "apng"))
 }
 
 /// The picture reader a file of this extension (lower case) needs.

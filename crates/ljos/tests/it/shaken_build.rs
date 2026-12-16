@@ -571,6 +571,33 @@ fn a_program_that_does_not_shake_takes_an_update_reaching_anything() {
 }
 
 #[test]
+fn an_update_built_without_shaking_says_which_readers_its_pictures_need() {
+    let (dir, out) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    let update = tempfile::tempdir().unwrap();
+    write(dir.path(), "Main.qml", "import QtQuick\nItem { }\n");
+    // A JPEG saved as `photo.png`, read by its bytes as the program reads it.
+    write(
+        update.path(),
+        "Main.qml",
+        "import QtQuick\nImage { source: \"photo.png\" }\n",
+    );
+    std::fs::write(
+        update.path().join("photo.png"),
+        [0xff, 0xd8, 0xff, 0xe0, 0, 0x10, b'J', b'F', b'I', b'F'],
+    )
+    .unwrap();
+    built(Options::new().without_sources(), dir.path(), out.path()).unwrap();
+    let kept = kept_beside(out.path());
+    let pack = out.path().join("update.pack");
+
+    let wants = Options::for_installed(&kept)
+        .write_update(&[update.path()], |_| {}, &kept, &pack)
+        .unwrap();
+
+    assert!(wants.needs.contains("jpeg"), "{:?}", wants.needs);
+}
+
+#[test]
 fn an_update_carries_the_kinds_of_files_its_program_was_built_to_carry() {
     let (dir, out) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
     let update = tempfile::tempdir().unwrap();

@@ -2022,20 +2022,20 @@ impl Options {
     /// show needs the GIF reader though no QML says `.gif`. Each file is
     /// taken by its extension and by its first bytes, as the program
     /// tells a picture's format (a JPEG saved as `photo.png` is read as
-    /// JPEG). A build that does not shake needs every reader anyway; one
-    /// whose files cannot be gathered fails as it packs, and needs every
-    /// reader here.
+    /// JPEG). A build that does not shake links every reader anyway, and
+    /// carries every file, but the readers its pictures need are still
+    /// told: an update it builds says so ([`Wants`]), and a program that
+    /// links fewer refuses it rather than fail to show them. One whose
+    /// files cannot be gathered fails as it packs, and needs every reader
+    /// here.
     fn carried_pictures(&self, dirs: &[&Path], found: &mut Reach) {
         use std::io::Read as _;
 
-        if self.shake() == Shake::None {
-            return;
-        }
         let Ok(Gathered { carried, addresses }) = self.gather(dirs) else {
             found.needs.extend(Need::PICTURES);
             return;
         };
-        let left_out = if found.root.is_some() {
+        let left_out = if self.shake() != Shake::None && found.root.is_some() {
             self.left_out(&carried, &addresses, found)
         } else {
             BTreeSet::new()
