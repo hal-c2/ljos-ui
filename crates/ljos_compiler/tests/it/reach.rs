@@ -1337,3 +1337,56 @@ fn a_character_made_from_its_number_is_told_of_where_a_font_is_named() {
     );
     assert_eq!(finding.diagnostic.severity, Severity::Warning);
 }
+
+#[test]
+fn the_text_styles_written_are_reached_and_a_computed_one_is_placed() {
+    let (analysis, _) = analyse(&[(
+        "Main.ljos",
+        "Column {\n    property bool on: false\n    property int big: 30\n    Text {\n        \
+         text: \"a\"\n        font.size: 15\n        font.weight: on ? Font.DemiBold : \
+         Font.Normal\n    }\n    Text {\n        text: \"b\"\n        font.size: big\n    }\n    \
+         Text {\n        text: \"c\"\n        font.pointSize: 9\n        font.italic: true\n    \
+         }\n}\n",
+    )]);
+    let reach = &analysis.reach;
+    let styles: Vec<_> = reach
+        .text_styles
+        .iter()
+        .map(|style| {
+            (
+                style.pixel_size_64,
+                style.point_size_64,
+                style.weight,
+                style.italic,
+            )
+        })
+        .collect();
+    assert_eq!(
+        styles,
+        [
+            // The computed size leaves the default's, and is placed.
+            (None, None, 400, false),
+            (None, Some(9 * 64), 400, true),
+            (Some(15 * 64), None, 400, false),
+            (Some(15 * 64), None, 600, false),
+        ],
+        "{:?}",
+        reach.text_styles
+    );
+    let computed: Vec<_> = reach
+        .dynamic
+        .iter()
+        .filter(|dynamic| dynamic.kind == DynamicKind::TextStyle)
+        .map(|dynamic| (dynamic.file.as_str(), dynamic.line))
+        .collect();
+    assert_eq!(computed, [("Main.ljos", 11)], "{:?}", reach.dynamic);
+    // Nothing is said of it to the author of a desktop build.
+    assert!(
+        analysis
+            .findings
+            .iter()
+            .all(|finding| finding.diagnostic.code != Code::DynamicReach),
+        "{:?}",
+        analysis.findings
+    );
+}
