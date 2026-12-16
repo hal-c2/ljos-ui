@@ -60,6 +60,7 @@ ljos_audit = { path = "../ljos_audit" }
 ljos_localstorage = { path = "../ljos_localstorage" }
 ljos_xml = { path = "../ljos_xml" }
 ljos_jsonmodel = { path = "../ljos_jsonmodel" }
+ljos_packages_qml = { path = "../ljos_packages_qml" }
 ljos_lottie = { path = "../ljos_lottie", features = ["expressions"] }
 ljos_quick3d = { path = "../ljos_quick3d" }
 ljos_quick3d_physics = { path = "../ljos_quick3d_physics" }

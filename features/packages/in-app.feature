@@ -1,0 +1,229 @@
+# Sources:
+#   https://github.com/hal-c2/ljos-ui/issues/1211
+#   docs/ARCHITECTURE.md principle 9 (the application picks the kinds, folders and extensions)
+#   https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/Promise
+#   https://developer.chrome.com/docs/extensions/develop/concepts/permission-warnings (what a package asks for is shown before it is granted)
+# `ljos run` registers Ljos.Packages with the compiler it links, as an
+# application that lets its users change it does.
+
+@ljos-only @headless
+Feature: An application installs, rolls back and removes packages while it runs
+  `Packages` (`Ljos.Packages`) is the installer an application holds: it
+  names the folder its packages live in (`folder`, relative to the QML
+  file, or `app`'s data directory) and the kinds it takes with the
+  extension of each one's files (`kinds`). Every way a package arrives
+  (a file dropped on a window, one the application was opened with, an
+  agent's call of a tool the application offers) ends in one of its
+  methods: `inspect`, `install`, `rollback` and `remove`. Each does its
+  work away from the UI and answers with a promise. A package that asks
+  for permissions installs only with `consent`, which the application
+  gives once its user has seen `toGrant`; an agent's call grants
+  nothing by itself. When a package's current version changes,
+  `switched` says which file to load now, and `installed` lists what is
+  installed.
+
+  Background:
+    Given the file "hello/manifest.json":
+      """json
+      {
+        "kind": "plugin", "id": "org.example.hello", "version": "1.0.0", "ljos": ">=0.0.0", "entry": "Hello.ljos",
+        "permissions": { "network": ["api.example.org"] }
+      }
+      """
+    And the file "hello/Hello.ljos":
+      """ljos
+      import Ljos.Ui
+      Item { Component.onCompleted: console.warn("hello 1.0.0 runs") }
+      """
+    And the package "hello-1.ljplug" made of the directory "hello"
+    And the file "hello/manifest.json":
+      """json
+      {
+        "kind": "plugin", "id": "org.example.hello", "version": "1.1.0", "ljos": ">=0.0.0", "entry": "Hello.ljos",
+        "permissions": { "network": ["api.example.org"] }
+      }
+      """
+    And the file "hello/Hello.ljos":
+      """ljos
+      import Ljos.Ui
+      Item { Component.onCompleted: console.warn("hello 1.1.0 runs") }
+      """
+    And the package "hello-1.1.ljplug" made of the directory "hello"
+
+  Rule: What a package asks for is read before anything is installed
+
+    Scenario: Inspecting a package says what it is and what would be granted
+      Given the file "Main.ljos":
+        """ljos
+        import Ljos.Core
+        import Ljos.Ui
+        import Ljos.Packages
+        Item {
+          Packages { id: packages; folder: "packages"; kinds: ({ plugin: ".ljplug" }) }
+          Component.onCompleted: packages.inspect("hello-1.ljplug").then((p: any) => {
+            console.warn(`inspected ${p.kind} ${p.id} ${p.version} ${p.entry}`)
+            console.warn(`to grant: ${p.toGrant.join("; ")}`)
+            App.quit()
+          })
+        }
+        """
+      When the author runs "ljos run Main.ljos --headless"
+      Then the command exits with status 0
+      And the command's output mentions "inspected plugin org.example.hello 1.0.0 Hello.ljos"
+      And the command's output mentions "to grant: reaches api.example.org on the network"
+      And the project has no "packages/plugin"
+
+    Scenario: A package of a kind the application does not take is refused
+      Given the file "Main.ljos":
+        """ljos
+        import Ljos.Core
+        import Ljos.Ui
+        import Ljos.Packages
+        Item {
+          Packages { id: packages; folder: "packages"; kinds: ({ shell: ".ljshell" }) }
+          Component.onCompleted: packages.inspect("hello-1.ljplug").then(
+            (p: any) => { console.warn("inspected"); App.quit() },
+            (e: Error) => { console.warn(`refused: ${e.message}`); App.quit() })
+        }
+        """
+      When the author runs "ljos run Main.ljos --headless"
+      Then the command exits with status 0
+      And the command's output mentions "refused: this application takes no .ljplug file"
+
+  Rule: An install is granted by the application, never by the call alone
+
+    Scenario: An install without consent is refused and names what it asks for
+      Given the file "Main.ljos":
+        """ljos
+        import Ljos.Core
+        import Ljos.Ui
+        import Ljos.Packages
+        Item {
+          Packages { id: packages; folder: "packages"; kinds: ({ plugin: ".ljplug" }) }
+          Component.onCompleted: packages.install("hello-1.ljplug").then(
+            (p: any) => { console.warn("installed"); App.quit() },
+            (e: Error) => { console.warn(`refused: ${e.message}`); App.quit() })
+        }
+        """
+      When the author runs "ljos run Main.ljos --headless"
+      Then the command exits with status 0
+      And the command's output mentions "refused: org.example.hello asks for permissions it has not been granted"
+      And the command's output mentions "reaches api.example.org on the network"
+      And the project has no "packages/plugin"
+
+    Scenario: With consent it installs, says what to load, and is listed
+      Given the file "Main.ljos":
+        """ljos
+        import Ljos.Core
+        import Ljos.Ui
+        import Ljos.Packages
+        Item {
+          Packages {
+            id: packages; folder: "packages"; kinds: ({ plugin: ".ljplug" })
+            onSwitched: (kind: string, id: string, entry: string) => console.warn(`switched ${kind} ${id} to ${entry}`)
+            onInstalledChanged: console.warn(`listed ${installed.map((p: any) => `${p.id} ${p.version}`).join(", ")}`)
+          }
+          Component.onCompleted: packages.install("hello-1.ljplug", { consent: true }).then((p: any) => {
+            console.warn(`installed ${p.id} ${p.version} granted ${p.permissions.network.join(",")}`)
+            App.quit()
+          })
+        }
+        """
+      When the author runs "ljos run Main.ljos --headless"
+      Then the command exits with status 0
+      And the command's output mentions "switched plugin org.example.hello to file://"
+      And the command's output mentions "/packages/plugin/org.example.hello/1.0.0/Hello.ljos"
+      And the command's output mentions "installed org.example.hello 1.0.0 granted api.example.org"
+      And the command's output mentions "listed org.example.hello 1.0.0"
+      And the JSON file "packages/plugin/org.example.hello/current" has "/version" equal to "1.0.0"
+
+  Rule: The application loads what it is switched to
+
+    Scenario: An update switches a Loader to the new version, and a rollback back to the old
+      Given the file "Main.ljos":
+        """ljos
+        import Ljos.Core
+        import Ljos.Ui
+        import Ljos.Packages
+        Item {
+          Packages {
+            id: packages; folder: "packages"; kinds: ({ plugin: ".ljplug" })
+            onSwitched: (kind: string, id: string, entry: string) => { plugin.source = entry }
+          }
+          Loader { id: plugin }
+          Component.onCompleted: packages.install("hello-1.ljplug", { consent: true })
+            .then(() => packages.install("hello-1.1.ljplug"))
+            .then(() => packages.rollback("plugin", "org.example.hello"))
+            .then((p: any) => { console.warn(`back at ${p.version}, before it ${p.previous}`); App.quit() })
+        }
+        """
+      When the author runs "ljos run Main.ljos --headless"
+      Then the command exits with status 0
+      And the command's output mentions "hello 1.0.0 runs"
+      And the command's output mentions "hello 1.1.0 runs"
+      And the command's output mentions "back at 1.0.0, before it 1.1.0"
+      And the JSON file "packages/plugin/org.example.hello/current" has "/version" equal to "1.0.0"
+
+    Scenario: Removing a package switches it to nothing
+      Given the author has run "ljos package install hello-1.ljplug --root packages --yes"
+      And the file "Main.ljos":
+        """ljos
+        import Ljos.Core
+        import Ljos.Ui
+        import Ljos.Packages
+        Item {
+          Packages {
+            id: packages; folder: "packages"; kinds: ({ plugin: ".ljplug" })
+            onSwitched: (kind: string, id: string, entry: string) => console.warn(`switched ${id} to [${entry}]`)
+          }
+          Component.onCompleted: packages.remove("plugin", "org.example.hello").then(() => {
+            console.warn(`left ${packages.installed.length}`)
+            App.quit()
+          })
+        }
+        """
+      When the author runs "ljos run Main.ljos --headless"
+      Then the command exits with status 0
+      And the command's output mentions "switched org.example.hello to []"
+      And the command's output mentions "left 0"
+      And the project has no "packages/plugin/org.example.hello"
+
+  Rule: What would harm is refused, and the promise says why
+
+    Scenario: A package with an entry that climbs out of its folder is refused
+      Given the package "climb.ljplug" made of the directory "hello" and the entry "../outside.txt"
+      And the file "Main.ljos":
+        """ljos
+        import Ljos.Core
+        import Ljos.Ui
+        import Ljos.Packages
+        Item {
+          Packages { id: packages; folder: "packages"; kinds: ({ plugin: ".ljplug" }) }
+          Component.onCompleted: packages.install("climb.ljplug", { consent: true }).then(
+            () => { console.warn("installed"); App.quit() },
+            (e: Error) => { console.warn(`refused: ${e.message}`); App.quit() })
+        }
+        """
+      When the author runs "ljos run Main.ljos --headless"
+      Then the command exits with status 0
+      And the command's output mentions "refused: the entry"
+      And the command's output mentions "../outside.txt"
+      And the project has no "packages/plugin"
+      And the project has no "outside.txt"
+
+    Scenario: A package named by a remote URL is refused
+      Given the file "Main.ljos":
+        """ljos
+        import Ljos.Core
+        import Ljos.Ui
+        import Ljos.Packages
+        Item {
+          Packages { id: packages; folder: "packages"; kinds: ({ plugin: ".ljplug" }) }
+          Component.onCompleted: packages.inspect("https://example.org/hello-1.ljplug").then(
+            () => { console.warn("inspected"); App.quit() },
+            (e: Error) => { console.warn(`refused: ${e.message}`); App.quit() })
+        }
+        """
+      When the author runs "ljos run Main.ljos --headless"
+      Then the command exits with status 0
+      And the command's output mentions "refused: https://example.org/hello-1.ljplug is not a file on this device"
