@@ -57,12 +57,7 @@ use crate::batch::{self, BatchPolicy, BatchSender, UiBatch};
 use crate::observe::{self, MailboxKind, MailboxProbe, MailboxSample};
 use crate::time::Clock;
 
-/// Called from a sender's thread when the inbox goes from empty to non-empty.
-/// The shell passes something like `move || ctx.request_repaint()`. It must be
-/// cheap and must not block. It runs under the lock of the inbox or side
-/// stream that was sent to (see the wake protocol), so it must not send to,
-/// drain or measure that inbox or any of its side streams.
-pub type WakeHook = Arc<dyn Fn() + Send + Sync>;
+pub use crate::WakeHook;
 
 /// Identifies a stream of "latest value wins" messages (a progress bar, a
 /// scroll position, a model snapshot). Chosen by the sender.
@@ -513,14 +508,7 @@ impl DrainBudget {
     }
 }
 
-/// What one drain did; feeds `FrameReport` via [`crate::FrameReport::record_drain`].
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct DrainReport {
-    pub drained: usize,
-    /// Messages still queued. Non-zero means the UI needs another frame.
-    pub remaining: usize,
-    pub elapsed: Duration,
-}
+pub use crate::scheduler::DrainReport;
 
 /// Receiving side, owned by the UI thread. Dropping it disconnects every
 /// handle and discards queued messages.

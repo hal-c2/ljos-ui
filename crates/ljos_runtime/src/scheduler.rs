@@ -7,18 +7,31 @@
 //! FIFO. Jobs run on the calling (UI) thread and are cooperative: a job that
 //! ignores its [`crate::SliceBudget`] is a bug the supervisor cannot preempt.
 
-use std::collections::{HashMap, VecDeque};
-use std::panic::{AssertUnwindSafe, catch_unwind};
-use std::time::Duration;
+use alloc::boxed::Box;
+use alloc::collections::VecDeque;
+use alloc::vec::Vec;
+use core::time::Duration;
+
+use hashbrown::HashMap;
 
 use smallvec::SmallVec;
 
 use crate::budget::{FrameBudget, SliceBudget};
 use crate::fault::Fault;
-use crate::inbox::DrainReport;
 use crate::job::{Job, JobCx, JobPoll};
 use crate::lane::{Lane, ProcId};
 use crate::time::Clock;
+
+/// What one drain of an inbox did; feeds `FrameReport` via
+/// [`FrameReport::record_drain`]. It lives here, not beside the inbox, because
+/// a host without threads drains its own queue and reports the same way.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct DrainReport {
+    pub drained: usize,
+    /// Messages still queued. Non-zero means the UI needs another frame.
+    pub remaining: usize,
+    pub elapsed: Duration,
+}
 
 /// How many owners `FrameReport::top_owners` keeps.
 pub const TOP_OWNERS: usize = 8;
@@ -143,8 +156,8 @@ pub struct Scheduler<C> {
     lanes: [LaneQueue<C>; Lane::COUNT],
 }
 
-impl<C> std::fmt::Debug for Scheduler<C> {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+impl<C> core::fmt::Debug for Scheduler<C> {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         let lens: Vec<_> = Lane::ALL.iter().map(|l| self.lane_len(*l)).collect();
         f.debug_struct("Scheduler").field("queued", &lens).finish()
     }
@@ -241,10 +254,10 @@ impl<C> Scheduler<C> {
                 };
                 let slice = SliceBudget::until(clock, now, deadline);
                 let mut cx = JobCx::new(ctx, &slice);
-                // AssertUnwindSafe: a panicking job is dropped and reported,
-                // and the engine context is only observed through the
-                // supervisor's restart path afterwards.
-                let outcome = catch_unwind(AssertUnwindSafe(|| job.poll(&mut cx)));
+                // A panicking job is dropped and reported, and the engine
+                // context is only observed through the supervisor's restart
+                // path afterwards.
+                let outcome = crate::fault::catch(|| job.poll(&mut cx));
                 let spawned = cx.take_spawned();
                 let spent = clock.now() - now;
 
@@ -253,7 +266,7 @@ impl<C> Scheduler<C> {
                 *owner_time.entry(owner).or_default() += spent;
                 let poll = match outcome {
                     Ok(p) => p,
-                    Err(payload) => JobPoll::Failed(Fault::from_panic(payload)),
+                    Err(fault) => JobPoll::Failed(fault),
                 };
                 round_progress |= !matches!(poll, JobPoll::Yield);
                 match poll {

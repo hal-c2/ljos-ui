@@ -9,14 +9,25 @@ repository.workspace = true
 publish.workspace = true
 
 [features]
+default = ["std"]
+# The standard library: threads (the inbox, side streams, the compute pool,
+# stderr off the UI thread, observed mailboxes) and the system clock. Without
+# it the crate needs only an allocator (`mise run check:nostd`).
+std = ["thiserror/std"]
 # Supervised tokio tasks (`supervisor::tasks`). Off by default: the engine and
 # the UI crates need the tree only, not an async runtime.
-tasks = ["dep:tokio", "dep:tokio-util"]
+tasks = ["std", "dep:tokio", "dep:tokio-util"]
 
 [dependencies]
 bitflags.workspace = true
+# Without std, what guards `sync`'s statics and locks; the host links the
+# implementation. With std nothing calls it.
+critical-section.workspace = true
+hashbrown.workspace = true
+# Without std, `sync::LazyLock` and `sync::OnceLock`.
+once_cell.workspace = true
 smallvec.workspace = true
-thiserror = { workspace = true, features = ["std"] }
+thiserror.workspace = true
 tokio = { workspace = true, optional = true }
 # `CancellationToken`.
 tokio-util = { workspace = true, optional = true }

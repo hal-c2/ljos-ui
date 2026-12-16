@@ -1,7 +1,7 @@
 //! Time budgets for one frame and for one job slice.
 
-use std::cell::Cell;
-use std::time::Duration;
+use core::cell::Cell;
+use core::time::Duration;
 
 use crate::time::{Clock, Time};
 
@@ -65,8 +65,8 @@ pub struct SliceBudget<'a> {
     expired: Cell<bool>,
 }
 
-impl std::fmt::Debug for SliceBudget<'_> {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+impl core::fmt::Debug for SliceBudget<'_> {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         f.debug_struct("SliceBudget")
             .field("start", &self.start)
             .field("deadline", &self.deadline)

@@ -12,8 +12,9 @@
 //! Pinned plugin threads (watched by heartbeat) and the development tools'
 //! supervisor are later milestones; [`ChildKind`] is open for them.
 
-use std::collections::VecDeque;
-use std::time::Duration;
+use alloc::collections::VecDeque;
+use alloc::vec::Vec;
+use core::time::Duration;
 
 use thiserror::Error;
 
