@@ -361,14 +361,15 @@ fn file_is(w: &mut LjosWorld, name: String, step: &Step) -> StepResult {
     author.file_is(files, &name, &want)
 }
 
-// A report a command wrote, say, of which a line or two is what counts.
+// A report a command wrote, say, of which a line or two is what counts. Read
+// lossily, so a picture's text header (a PPM's `P6`) can be checked too.
 #[then(regex = r#"^the file "([^"]+)" mentions "(.*)"$"#)]
 fn file_mentions(w: &mut LjosWorld, name: String, text: String) -> StepResult {
     let text = unquoted(&text);
     let (author, files) = w.author();
     let path = author.project_path(files, &name)?;
-    let actual =
-        std::fs::read_to_string(&path).map_err(|e| format!("cannot read {name:?}: {e}"))?;
+    let bytes = std::fs::read(&path).map_err(|e| format!("cannot read {name:?}: {e}"))?;
+    let actual = String::from_utf8_lossy(&bytes);
     if actual.contains(&text) {
         Ok(())
     } else {
