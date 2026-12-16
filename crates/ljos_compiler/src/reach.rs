@@ -2911,7 +2911,7 @@ fn names_fixed_pitch(text: &str) -> bool {
         return true;
     }
     text.match_indices('<').any(|(at, _)| {
-        let after = text[at + 1..].as_bytes();
+        let after = &text.as_bytes()[at + 1..];
         FIXED_PITCH_TAGS.iter().any(|tag| {
             after.len() > tag.len()
                 && after[..tag.len()].eq_ignore_ascii_case(tag.as_bytes())
