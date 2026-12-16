@@ -32,6 +32,7 @@ Rectangle {
             source: "#Sphere"
             materials: CustomMaterial {
                 shadingMode: CustomMaterial.Unshaded
+                vertexShader: "reflect.vert"
                 fragmentShader: "reflect.frag"
                 property TextureInput sky: TextureInput { texture: skyCube }
             }
