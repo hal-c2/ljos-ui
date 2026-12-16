@@ -354,7 +354,15 @@ class Plans(unittest.TestCase):
             for p in ("ljos_engine", "ljos_looks"):
                 self.assertEqual(p in shard["no_default"].split(), p in shard["packages"].split())
         self.assertEqual(out["clippy_no_default"], "-p ljos_engine -p ljos_looks")
-        # Without the key, or with anything but true, nothing changes.
+        # A list keeps those default features on in that build, for that package alone.
+        meta["packages"][0]["metadata"] = {"ci": {"test-no-default-features": ["std"]}}
+        ws = cc.Workspace.from_metadata(meta)
+        out, _ = cc.plan("pr", ["crates/ljos_engine/src/model.rs"], ws, FEATURES, quick=True)
+        self.assertEqual(out["tests"][0]["no_default"], "-p ljos_engine -p ljos_looks --features ljos_engine/std")
+        self.assertEqual(out["clippy_no_default"], "-p ljos_engine -p ljos_looks --features ljos_engine/std")
+        out, _ = cc.plan("pr", ["crates/ljos_quick/src/lib.rs"], ws, FEATURES, quick=True)
+        self.assertEqual(out["clippy_no_default"], "-p ljos_looks")
+        # Without the key, or with anything but true or a list of names, nothing changes.
         self.assertEqual(run("crates/ljos_engine/src/model.rs")["clippy_no_default"], "")
         meta["packages"][0]["metadata"] = {"ci": {"test-no-default-features": "yes"}}
         self.assertEqual(cc.Workspace.from_metadata(meta).no_default, {"ljos_looks"})
