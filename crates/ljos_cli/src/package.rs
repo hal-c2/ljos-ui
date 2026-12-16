@@ -155,9 +155,7 @@ pub fn run(command: PackageCommand) -> anyhow::Result<()> {
                     outln!("  {line}");
                 }
             }
-            let compiler = Compiler {
-                files: package.source_files().len(),
-            };
+            let compiler = Compiler;
             let how = Install {
                 consent: yes,
                 allow_downgrade: downgrade,
@@ -263,9 +261,7 @@ fn pack(dir: &Path, out: Option<PathBuf>) -> anyhow::Result<()> {
 /// The source a package carries, compiled as `ljos run` compiles it,
 /// into `qml.pack` beside it: what the application loads in place of the
 /// source, so that it needs no compiler of its own to run the package.
-struct Compiler {
-    files: usize,
-}
+pub(crate) struct Compiler;
 
 impl SourceCompiler for Compiler {
     fn compile(&self, dir: &Path, _: &Manifest) -> Result<String, String> {
@@ -273,7 +269,28 @@ impl SourceCompiler for Compiler {
         let source = options.compile_source(&[dir]).map_err(|e| e.to_string())?;
         let bytes = options.pack(&source, &[dir]).map_err(|e| e.to_string())?;
         std::fs::write(dir.join("qml.pack"), bytes).map_err(|e| e.to_string())?;
-        let s = if self.files == 1 { "" } else { "s" };
-        Ok(format!("compiled {} file{s} into qml.pack", self.files))
+        let files = sources(dir);
+        let s = if files == 1 { "" } else { "s" };
+        Ok(format!("compiled {files} file{s} into qml.pack"))
     }
+}
+
+/// The source files under `dir`, which holds only what a package unpacked.
+fn sources(dir: &Path) -> usize {
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return 0;
+    };
+    entries
+        .flatten()
+        .map(|entry| {
+            let path = entry.path();
+            match entry.file_type() {
+                Ok(t) if t.is_dir() => sources(&path),
+                Ok(t) if t.is_file() => {
+                    usize::from(ljos_packages::is_source(&path.to_string_lossy()))
+                }
+                _ => 0,
+            }
+        })
+        .sum()
 }
