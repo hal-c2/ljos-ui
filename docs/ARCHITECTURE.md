@@ -1945,7 +1945,8 @@ alone, with no position or severity before it.
 - `stale_ref`, `not_found`, `ambiguous` (with candidates), `busy` (retry);
 - `not_actionable` (disabled, hidden or off-screen);
 - `timeout`, `capability_denied`;
-- `app_faulted`, with the `Fault` from section 9.3.
+- `app_faulted`, with the `Fault` from section 9.3;
+- `consent_denied`: the application's person did not allow a call of one of its own tools that asks them first (section 19.8).
 
 Actions never quietly fall back to coordinates.
 
@@ -2026,7 +2027,9 @@ Actions never quietly fall back to coordinates.
   - **Rights.** Off unless whoever starts the application grants `app` (`ljos run --mcp=app`, alone, or with the inspector's capabilities as `--mcp=inspect,app`); without it the application's tools are not listed, and calling one or reading one of its resources is `capability_denied`. It is served as the inspector is: loopback or a Unix socket, the per-process token, the rate, and in a release build only with `--allow-mcp-in-release` (D16). `features/tooling/mcp/app-tools.feature`.
   - **Blocks.** A block written in QML (ADR 0003) offers the tools and resources written in its file while an instance of it lives, as any object does; its contract lists them (`tools`: `name`, `description`, and `takes` and `gives`, the types written on `call`; `resources`: `uri`, `name`, `description`, `mimeType`), so `blocks_list` and a designer know what a shell brings before it runs. A name or URI that is not a literal is only known when it runs: the contract leaves that one out and the registry says so (`ljos_blocks::source`, `features/tooling/mcp/author-blocks.feature`). A Rust block's tools are written in a QML block over it.
   - **Told when they change.** A connection that stays open (stdio, or an in-process `LocalClient`) to a client granted `app` says `tools.listChanged` when it starts, and sends `notifications/tools/list_changed` each time the set the application offers changes (`AppTools::changed_since`, rung by `AppTools::publish`; the same set published again is no change). Nothing polls: the publish rings the connection. The served inspector answers each HTTP request on its own and keeps nothing between them, so there is nowhere to send a notification after an answer; a client over HTTP or `ljos attach` lists again. DECISION: telling those clients too (a stream that outlives a request, or `ljos attach` waiting on the inspector for them) is its own change. `features/tooling/mcp/app-tool-lifetime.feature`.
-  - **Not yet.** The consent surface an end user grants a tool through (M7), telling clients over HTTP that the tools changed, and the web side (ljos-web).
+  - **Consent.** A tool with `asks: true` runs only once the application's person allows that call, through the application's one `McpConsent` (MCP's tools page asks for "a human in the loop with the ability to deny tool invocations"). Its `ask` is a function of the request (`id`, `tool`, the `arguments`, and `client`, the name the agent gave itself or null) that gives `true` or a promise of it; anything else, a throw or a rejection among it, refuses the call with `consent_denied` and nothing runs. DECISION: a function and not an `asked(request)` signal with `allow()` and `deny()`, for the reason `call` is one: a signal handler has no answer to give, and a promise already is the dialog that answers later. DECISION: only `true` allows: a dialog that gives anything else did not say yes. DECISION: with no `McpConsent`, or more than one, a tool that asks is refused: which of two dialogs a person sees is not the inspector's to guess. The server waits for the answer as long as the consent's `timeout` says (60000 ms unless set, clamped to 1 ms to 10 minutes), in real time on its own thread, apart from the call's own time, then refuses with `consent_denied` and sends the UI thread a withdrawal, which the consent hears as `withdrawn(id)` so a dialog can close; the same is sent when the agent goes while its person is asked. DECISION: real time on the server, not an engine timer: a person answers in wall time, and the engine's clock is the application's, which a test or a recording moves by hand. A yes that comes after the server stopped waiting runs nothing. The withdrawal goes through the bounded inbox and is owed, as a holder's release is: it is never dropped as late. `app` is still the first gate: an agent without it is refused before anyone is asked. DECISION: the tool list does not say a tool asks, as MCP has no such annotation; an agent learns it from `consent_denied`. The UI side is `ljos_quick::mcp::{ask, withdraw, consent_timeout}`; the server side is `run_app`. `features/tooling/mcp/app-consent.feature`.
+  - **The web.** The schemas are the compiler's (`check/mcp.rs`) and are checked by `ljos_mcp_core::schema`, which builds without the crate's `server` feature, so ljos-web can take the same schemas and the same checks, compiled for the browser, once its ljos-ui pin includes `Ljos.Mcp` (ljos-web#427).
+  - **Not yet.** Telling clients over HTTP that the tools changed, and serving `Ljos.Mcp` on the web (ljos-web).
 
 ### 19.9 Testing the MCP surface
 
@@ -2052,7 +2055,7 @@ Actions never quietly fall back to coordinates.
 | M1 | `qml_format`, `binding_tier_explain`, `docs_search`, features tools and prompts; the read-only inspector (`status`, `snapshot`, `find`, `inspect`, `screenshot`, `logs`, `metrics`) with token and loopback |
 | M2 | Input, mutate and eval capabilities; `app_batch`; binding graph; reload subscriptions; `qt_compare`; conformance in CI |
 | M3 | The Android `adb forward` flow, touch gestures and mobile redaction |
-| M4 | Recording, the tasks extension, release-guard hardening, and `Ljos.Mcp` (an application's own tools and resources; blocks and the consent surface next) |
+| M4 | Recording, the tasks extension, release-guard hardening, and `Ljos.Mcp` (an application's own tools and resources, those of its blocks, and the consent its person gives a tool that asks) |
 
 ---
 
@@ -2199,7 +2202,7 @@ Each milestone ends on Gherkin exit criteria, not on lists of features. The spik
 - RTL and mirroring, and ICU4X locale formatting.
 - Material as a full design system (the M2 style is its sizes and colours on Basic's shapes). `ljos_styles`' Material, written and not yet built, is that style; it replaces the M2 one where the program has it.
 - Sandboxed plugin tier, if D5 requires one.
-- MCP: recording, the tasks extension, and `Ljos.Mcp`'s blocks and consent surface.
+- MCP: recording and the tasks extension.
 
 **Exit criteria**
 - A signed bundle round-trips, including rollback.
@@ -2271,7 +2274,7 @@ All decided by the user on 2026-10-10, except D17 (2026-12-06). Every decision e
 | D12 | *(Consumer)* HAL-C2 tests used as P0 validation | **S1 bricks** (`tst_Sidebar`, `tst_Timeline`, `tst_Composer`), **then the phone feature files.** |
 | D13 | Minimum Android GPU tier | **Vulkan 1.1 on API 29+,** with GLES as best effort. |
 | D14 | `@qt-parity` default for `language/` and `bindings/` | **Yes;** any divergence must be tagged `@qt-diverges` and explained. |
-| D15 | App-defined MCP tools (`Ljos.Mcp`) for end users' agents | **Built (#1169),** off unless the application is started with `app`, served by the inspector's `ToolRegistry` on loopback with its token (section 19.8). Blocks declaring tools and the consent surface come next. |
+| D15 | App-defined MCP tools (`Ljos.Mcp`) for end users' agents | **Built (#1169),** off unless the application is started with `app`, served by the inspector's `ToolRegistry` on loopback with its token (section 19.8). A block offers the tools its file declares, and a tool that `asks` runs only once the person allows the call through the application's `McpConsent`. |
 | D16 | The live inspector in release builds | **Only with an explicit `--allow-mcp-in-release` flag,** which prints a warning; meant for internal QA builds. |
 | D17 | Dynamic linking for shipped programs (decided 2026-12-06) | **A basic feature, beside the static build.** Programs share one runtime library, and load heavy parts as modules when a file imports them. Within a set the seam is a Rust `dylib` checked by the set's id; for third parties it will be a C table later. iOS stays static by default ([note 15](research/15-runtime-modules.md)). |
 

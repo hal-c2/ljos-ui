@@ -22,7 +22,7 @@ use serde_json::{Value, json};
 use tokio::sync::oneshot;
 
 use super::app::{self, AppOffer};
-use super::args::{self, Act, App, INSTRUCTIONS, Kind, Resource, SERVER_NAME};
+use super::args::{self, Act, Allowed, App, Consent, INSTRUCTIONS, Kind, Resource, SERVER_NAME};
 use super::holders::Holders;
 use super::observe::{Mailboxes, Owners};
 use super::redact::SharedMasks;
@@ -215,6 +215,19 @@ impl InspectorSurface {
     }
 
     async fn ask(&self, kind: Kind, per_copy: usize, ctx: &CallCtx) -> Answer {
+        let answer = self.send(kind, per_copy, ctx, self.timeout)?;
+        self.answered(answer).await
+    }
+
+    /// Puts a request in the UI thread's inbox, to be answered within
+    /// `wait`, and gives where its answer comes.
+    fn send(
+        &self,
+        kind: Kind,
+        per_copy: usize,
+        ctx: &CallCtx,
+        wait: Duration,
+    ) -> Result<oneshot::Receiver<Answer>, SurfaceError> {
         let slot = if kind.is_snapshot() {
             Some(SlotGuard::take(&self.snapshots)?)
         } else {
@@ -224,7 +237,7 @@ impl InspectorSurface {
         let request = DevReq {
             kind,
             reply,
-            deadline: Instant::now() + self.timeout,
+            deadline: Instant::now() + wait,
             slot,
             per_copy,
             caps: ctx.caps,
@@ -246,6 +259,12 @@ impl InspectorSurface {
                 )
             });
         }
+        Ok(answer)
+    }
+
+    /// The answer of a request [`send`](Self::send) put in, waited for as
+    /// long as the inspector waits for the UI thread.
+    async fn answered(&self, answer: oneshot::Receiver<Answer>) -> Answer {
         match tokio::time::timeout(self.timeout, answer).await {
             Ok(Ok(answer)) => answer,
             // The UI thread dropped the request without answering: the
@@ -474,11 +493,93 @@ impl InspectorSurface {
             args => args,
         };
         app::check(&def, &args)?;
+        let tool = name.to_string();
+        let args = args.to_string();
+        let client = ctx.client.clone();
+        if !self.app.asks(name) {
+            let call = App::Call {
+                tool,
+                args,
+                client,
+                consent: None,
+            };
+            return self.ask(Kind::App(call), per_copy, ctx).await;
+        }
+        // The person's time to answer is waited for first, then the call's
+        // as any other's: a slow yes does not eat into the call's time.
+        // With no one consent the UI thread refuses at once, so the wait
+        // is only the UI thread's.
+        let bound = self.app.consent_bound().unwrap_or(self.timeout);
+        let id = self.app.next_request();
+        let (allowed, yes) = Allowed::new();
         let call = App::Call {
-            tool: name.to_string(),
-            args: args.to_string(),
+            tool,
+            args,
+            client,
+            consent: Some(Consent { id, allowed }),
         };
-        self.ask(Kind::App(call), per_copy, ctx).await
+        let mut answer = self.send(Kind::App(call), per_copy, ctx, bound + self.timeout)?;
+        // Withdraws the request if this stops waiting before the person
+        // answered: on running out of time, and when the agent goes.
+        let mut withdraw = Withdraw {
+            handle: Some(self.handle.clone()),
+            id,
+        };
+        tokio::select! {
+            biased;
+            // Answered before it was allowed: refused, or gone.
+            got = &mut answer => {
+                withdraw.handle = None;
+                return match got {
+                    Ok(answer) => answer,
+                    Err(_) => Err(SurfaceError::new(
+                        ErrorCode::AppFaulted,
+                        "the application stopped before it answered",
+                    )),
+                };
+            }
+            told = tokio::time::timeout(bound, yes) => {
+                if told.is_err() {
+                    return Err(SurfaceError::new(
+                        ErrorCode::ConsentDenied,
+                        format!(
+                            "the tool `{name}` was not called: its application's person did not \
+                             answer whether it may run within {} ms. Ask them, then call it again",
+                            bound.as_millis()
+                        ),
+                    ));
+                }
+                // Allowed, or no longer asked about: the answer says which.
+                withdraw.handle = None;
+            }
+        }
+        self.answered(answer).await
+    }
+}
+
+/// Withdraws a request from its person when dropped still holding the
+/// inbox: best effort, as a full inbox drops it, and then the person's
+/// late answer finds nobody waiting and runs nothing.
+struct Withdraw {
+    handle: Option<UiHandle<DevReq>>,
+    id: i32,
+}
+
+impl Drop for Withdraw {
+    fn drop(&mut self) {
+        let Some(handle) = self.handle.take() else {
+            return;
+        };
+        let (reply, _answer) = oneshot::channel();
+        let _ = handle.send(DevReq {
+            kind: Kind::App(App::Withdraw { id: self.id }),
+            reply,
+            deadline: Instant::now(),
+            slot: None,
+            per_copy: 0,
+            caps: CapSet::default(),
+            client: None,
+        });
     }
 }
 

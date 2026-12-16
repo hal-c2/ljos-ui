@@ -13,14 +13,16 @@
 //! offers is its own to offer, and the person who starts it decides
 //! whether an agent may use it.
 
+use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Arc, RwLock};
+use std::time::Duration;
 
 use ljos_engine::Engine;
 use ljos_mcp_core::{AppTools, ErrorCode, ResourceDef, SurfaceError, ToolDef, ToolReply, schema};
 use serde_json::{Map, Value, json};
 use tokio::sync::oneshot;
 
-use super::args::App;
+use super::args::{App, Consent};
 use super::surface::Answer;
 
 /// What the application offers, as the server's thread reads it.
@@ -31,6 +33,14 @@ pub(crate) struct AppOffer {
     /// The `Ljos.Mcp` table's generation published last, on the UI
     /// thread; `None` before the first look.
     seen: std::sync::Mutex<Option<u64>>,
+    /// The tools that ask their person before each call.
+    asking: RwLock<Arc<[String]>>,
+    /// How long the person has to answer, in milliseconds; 0 when the
+    /// application has no one consent, as then the UI thread refuses at
+    /// once.
+    consent_ms: AtomicU32,
+    /// How many requests for consent were made: the next one's number.
+    requests: AtomicU32,
 }
 
 impl AppOffer {
@@ -44,6 +54,33 @@ impl AppOffer {
             .read()
             .unwrap_or_else(|e| e.into_inner())
             .clone()
+    }
+
+    /// Whether the tool `name` asks its person before each call.
+    pub(crate) fn asks(&self, name: &str) -> bool {
+        self.asking
+            .read()
+            .unwrap_or_else(|e| e.into_inner())
+            .iter()
+            .any(|t| t == name)
+    }
+
+    /// How long a call of a tool that asks waits for its person's answer;
+    /// `None` when there is no one consent, which the UI thread refuses at
+    /// once.
+    pub(crate) fn consent_bound(&self) -> Option<Duration> {
+        match self.consent_ms.load(Ordering::Acquire) {
+            0 => None,
+            ms => Some(Duration::from_millis(u64::from(ms))),
+        }
+    }
+
+    /// A number for a request for consent, which its withdrawal names.
+    pub(crate) fn next_request(&self) -> i32 {
+        // From 1 to i32::MAX and round again, so a script sees a plain
+        // count.
+        let n = self.requests.fetch_add(1, Ordering::Relaxed) % i32::MAX.unsigned_abs();
+        i32::try_from(n).map_or(1, |n| n + 1)
     }
 
     /// The resource offered at `uri`.
@@ -61,10 +98,14 @@ impl AppOffer {
         }
         *seen = Some(generation);
         let mut tools: Vec<ToolDef> = Vec::new();
+        let mut asking: Vec<String> = Vec::new();
         for tool in ljos_quick::mcp::tools(engine) {
             // The first of a name is the one called.
             if tools.iter().any(|t| t.name == tool.name) {
                 continue;
+            }
+            if tool.asks {
+                asking.push(tool.name.clone());
             }
             let input = schema::arguments(
                 tool.input_schema
@@ -75,6 +116,13 @@ impl AppOffer {
             let output = output_of(&tool);
             tools.push(ToolDef::app(tool.name, tool.description, input, output));
         }
+        // Before the tools, so a call of one listed as asking finds its
+        // bound.
+        *self.asking.write().unwrap_or_else(|e| e.into_inner()) = Arc::from(asking);
+        self.consent_ms.store(
+            ljos_quick::mcp::consent_timeout(engine).unwrap_or(0),
+            Ordering::Release,
+        );
         self.tools.publish(tools);
         let mut resources: Vec<ResourceDef> = Vec::new();
         for resource in ljos_quick::mcp::resources(engine) {
@@ -132,28 +180,77 @@ pub(crate) fn check(def: &ToolDef, args: &Value) -> Result<(), SurfaceError> {
 /// its promise settles.
 pub(crate) fn answer_on_ui(engine: &Engine, call: App, reply: oneshot::Sender<Answer>) {
     match call {
-        App::Call { tool, args } => {
-            let Some(found) = ljos_quick::mcp::tools(engine)
-                .into_iter()
-                .find(|t| t.name == tool)
-            else {
-                let _ = reply.send(Err(SurfaceError::not_found(format!(
-                    "the application no longer offers the tool `{tool}`"
-                ))));
-                return;
+        App::Call {
+            tool,
+            args,
+            client,
+            consent,
+        } => {
+            let found = match found_tool(engine, &tool) {
+                Ok(found) => found,
+                Err(gone) => {
+                    let _ = reply.send(Err(gone));
+                    return;
+                }
             };
-            // From the tool found now, not the list last offered: a
-            // binding may have changed its schema since.
-            let output = output_of(&found);
-
-            ljos_quick::mcp::call(
-                engine,
-                found.object,
-                &args,
-                Box::new(move |_, outcome| {
-                    let _ = reply.send(called(&tool, outcome, output.as_ref()));
-                }),
-            );
+            match (found.asks, consent) {
+                (false, consent) => {
+                    // A tool that stopped asking since it was listed runs
+                    // as one that never asked.
+                    if let Some(consent) = consent {
+                        consent.allowed.ring();
+                    }
+                    run(engine, &found, tool, &args, reply);
+                }
+                (true, None) => {
+                    let _ = reply.send(Err(SurfaceError::new(
+                        ErrorCode::ConsentDenied,
+                        format!(
+                            "the tool `{tool}` was not called: it asks the application's person \
+                             first now, which it did not when the tools were listed. List the \
+                             tools again, then call it"
+                        ),
+                    )));
+                }
+                (true, Some(Consent { id, allowed })) => {
+                    let request = ljos_quick::mcp::Request {
+                        id,
+                        tool: &tool,
+                        args: &args,
+                        client: client.as_deref(),
+                    };
+                    let owned = (tool.clone(), args.clone());
+                    ljos_quick::mcp::ask(
+                        engine,
+                        request,
+                        Box::new(move |engine, outcome| match (outcome, owned) {
+                            (Ok(()), (tool, args)) => {
+                                // A yes that came after the server stopped
+                                // waiting runs nothing: nobody would be
+                                // told what it did.
+                                if reply.is_closed() {
+                                    return;
+                                }
+                                allowed.ring();
+                                // Found again: the person may have taken
+                                // long enough for it to change or go.
+                                match found_tool(engine, &tool) {
+                                    Ok(found) => run(engine, &found, tool, &args, reply),
+                                    Err(gone) => {
+                                        let _ = reply.send(Err(gone));
+                                    }
+                                }
+                            }
+                            (Err(why), (tool, _)) => {
+                                let _ = reply.send(Err(SurfaceError::new(
+                                    ErrorCode::ConsentDenied,
+                                    format!("the tool `{tool}` was not called: {why}"),
+                                )));
+                            }
+                        }),
+                    );
+                }
+            }
         }
         App::Read { uri } => {
             let Some(found) = ljos_quick::mcp::resources(engine)
@@ -179,10 +276,47 @@ pub(crate) fn answer_on_ui(engine: &Engine, call: App, reply: oneshot::Sender<An
                 }),
             );
         }
+        App::Withdraw { id } => {
+            ljos_quick::mcp::withdraw(engine, id);
+            let _ = reply.send(Ok(ToolReply::from(json!({}))));
+        }
     }
     // A tool that answers at once, or awaits nothing but promises, is
     // answered now rather than on the next frame.
     engine.run_pending_calls();
+}
+
+/// The tool offered as `tool` now, or that it is gone.
+fn found_tool(engine: &Engine, tool: &str) -> Result<ljos_quick::mcp::ToolEntry, SurfaceError> {
+    ljos_quick::mcp::tools(engine)
+        .into_iter()
+        .find(|t| t.name == tool)
+        .ok_or_else(|| {
+            SurfaceError::not_found(format!(
+                "the application no longer offers the tool `{tool}`"
+            ))
+        })
+}
+
+/// Runs `found`'s call and answers `reply` when it settles.
+fn run(
+    engine: &Engine,
+    found: &ljos_quick::mcp::ToolEntry,
+    tool: String,
+    args: &str,
+    reply: oneshot::Sender<Answer>,
+) {
+    // From the tool found now, not the list last offered: a binding may
+    // have changed its schema since.
+    let output = output_of(found);
+    ljos_quick::mcp::call(
+        engine,
+        found.object,
+        args,
+        Box::new(move |_, outcome| {
+            let _ = reply.send(called(&tool, outcome, output.as_ref()));
+        }),
+    );
 }
 
 /// What a call gave, as the agent is told it.
@@ -234,6 +368,39 @@ mod tests {
         let err = called("count", Ok(r#"{"n":"three"}"#.into()), Some(&schema)).unwrap_err();
         assert_eq!(err.code, ErrorCode::AppFaulted);
         assert!(err.message.contains("/n"), "{}", err.message);
+    }
+
+    #[test]
+    fn with_no_one_consent_there_is_no_time_for_a_person() {
+        let offer = AppOffer::default();
+        assert_eq!(offer.consent_bound(), None);
+        offer.consent_ms.store(250, Ordering::Release);
+        assert_eq!(offer.consent_bound(), Some(Duration::from_millis(250)));
+    }
+
+    // A script sees the number as a count, so it never goes to 0 or below
+    // when the counter wraps.
+    #[test]
+    fn a_request_is_numbered_from_one_and_stays_positive() {
+        let offer = AppOffer::default();
+        assert_eq!(offer.next_request(), 1);
+        assert_eq!(offer.next_request(), 2);
+        offer
+            .requests
+            .store(i32::MAX.unsigned_abs() - 1, Ordering::Relaxed);
+        assert_eq!(offer.next_request(), i32::MAX);
+        assert_eq!(offer.next_request(), 1);
+        offer.requests.store(u32::MAX, Ordering::Relaxed);
+        assert!(offer.next_request() > 0);
+        assert!(offer.next_request() > 0);
+    }
+
+    #[test]
+    fn a_tool_asks_only_when_published_as_asking() {
+        let offer = AppOffer::default();
+        *offer.asking.write().unwrap() = Arc::from(vec!["send".to_string()]);
+        assert!(offer.asks("send"));
+        assert!(!offer.asks("count"));
     }
 
     #[test]

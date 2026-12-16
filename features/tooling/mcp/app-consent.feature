@@ -1,0 +1,249 @@
+# Sources:
+#   docs/ARCHITECTURE.md sections 19.7 and 19.8
+#   docs/research/10-mcp.md sections 3.7 and 3.8
+#   https://modelcontextprotocol.io/specification/2025-11-25/server/tools
+#     (security: "a human in the loop with the ability to deny tool
+#     invocations")
+# An application's own MCP tools are a Ljós extension: Qt has nothing to
+# compare them with.
+
+@ljos-only @headless
+Feature: A person allows or refuses a call of a tool that asks first
+  Some of what an application offers agents changes what its person cares
+  about: a tool that sends, deletes or spends. An `McpTool` with `asks:
+  true` runs only once the person has said yes. The application asks them
+  through its `McpConsent`, whose `ask` is given the request (which tool,
+  with which arguments, from which client) and gives `true` to allow it,
+  at once or as a promise; anything else refuses it. A call nobody answers
+  within the consent's `timeout` is refused, and the consent hears
+  `withdrawn` so it can stop asking. A refused call is `consent_denied` and
+  runs nothing. The `app` capability is still asked for first: consent is
+  the person's say over one call, not a way in.
+
+  Rule: Only a tool that asks asks, and it runs only once the person allows it
+
+    Background:
+      Given the QML:
+        """ljos
+        import Ljos.Mcp
+        import Ljos.Ui
+        Item {
+          id: root; objectName: "root"
+          property string title: "Untitled"
+          property string asked: ""
+          property bool allow: true
+          McpConsent {
+            ask: (request: { tool: string; arguments: { title: string }; client: string }): boolean => {
+              root.asked = `${request.client} asks ${request.tool} for ${request.arguments.title}`
+              return root.allow
+            }
+          }
+          McpTool {
+            name: "rename"; asks: true; description: "Gives the document a new title."
+            call: (args: { title: string }): { title: string } => {
+              root.title = args.title
+              return { title: root.title }
+            }
+          }
+          McpTool {
+            name: "count"; description: "Counts the letters of the title."
+            call: (args: {}): number => root.title.length
+          }
+        }
+        """
+
+    Scenario: The person allows the call and it runs
+      Given the inspector is connected with the capabilities "app"
+      When the agent, naming itself "notes-agent", calls the tool "rename" with:
+        """json
+        {"title": "Report"}
+        """
+      Then the answer's "/title" is "Report"
+      And the property "asked" of "root" is "notes-agent asks rename for Report"
+      And the property "title" of "root" is "Report"
+
+    Scenario: The person refuses the call and nothing runs
+      Given the inspector is connected with the capabilities "app"
+      When the property "allow" of "root" is set to false
+      And the agent, naming itself "notes-agent", calls the tool "rename" with:
+        """json
+        {"title": "Report"}
+        """
+      Then the agent is refused with "consent_denied"
+      And the refusal mentions "rename"
+      And the property "asked" of "root" is "notes-agent asks rename for Report"
+      And the property "title" of "root" is "Untitled"
+
+    Scenario: A tool that does not ask runs without asking the person
+      Given the inspector is connected with the capabilities "app"
+      When the agent calls the tool "count"
+      Then the answer's "/value" is 8
+      And the property "asked" of "root" is ""
+
+    Scenario: An agent without `app` is refused before the person is asked
+      Given the inspector is connected
+      When the agent calls the tool "rename" with:
+        """json
+        {"title": "Report"}
+        """
+      Then the agent is refused with "capability_denied"
+      And the property "asked" of "root" is ""
+      And the property "title" of "root" is "Untitled"
+
+  Rule: The person may answer later, and a consent that throws refuses
+
+    Scenario: A person who answers with a promise is waited for
+      Given the QML:
+        """ljos
+        import Ljos.Mcp
+        import Ljos.Ui
+        Item {
+          id: root; objectName: "root"
+          property string title: "Untitled"
+          McpConsent { ask: async (request: { tool: string }): Promise<boolean> => request.tool === "rename" }
+          McpTool {
+            name: "rename"; asks: true
+            description: "Gives the document a new title."
+            call: (args: { title: string }): { title: string } => {
+              root.title = args.title
+              return { title: root.title }
+            }
+          }
+        }
+        """
+      And the inspector is connected with the capabilities "app"
+      When the agent calls the tool "rename" with:
+        """json
+        {"title": "Report"}
+        """
+      Then the answer's "/title" is "Report"
+      And the property "title" of "root" is "Report"
+
+    Scenario: A consent that throws refuses the call with what it threw
+      Given the QML:
+        """ljos
+        import Ljos.Mcp
+        import Ljos.Ui
+        Item {
+          id: root; objectName: "root"
+          property string title: "Untitled"
+          McpConsent { ask: (request: { tool: string }): boolean => { throw new Error("the dialog is closed") } }
+          McpTool {
+            name: "rename"; asks: true
+            description: "Gives the document a new title."
+            call: (args: { title: string }): { title: string } => {
+              root.title = args.title
+              return { title: root.title }
+            }
+          }
+        }
+        """
+      And the inspector is connected with the capabilities "app"
+      When the agent calls the tool "rename" with:
+        """json
+        {"title": "Report"}
+        """
+      Then the agent is refused with "consent_denied"
+      And the refusal mentions "the dialog is closed"
+      And the property "title" of "root" is "Untitled"
+
+  Rule: A call nobody answers is refused when the consent's time is up
+
+    Scenario: Nobody answers, the call is refused and the consent is told it was withdrawn
+      Given the QML:
+        """ljos
+        import Ljos.Mcp
+        import Ljos.Ui
+        Item {
+          id: root; objectName: "root"
+          property string title: "Untitled"
+          property int withdrawn: 0
+          McpConsent {
+            timeout: 100
+            ask: (request: { tool: string }): Promise<boolean> => new Promise<boolean>((resolve) => {})
+            onWithdrawn: () => root.withdrawn += 1
+          }
+          McpTool {
+            name: "rename"; asks: true
+            description: "Gives the document a new title."
+            call: (args: { title: string }): { title: string } => {
+              root.title = args.title
+              return { title: root.title }
+            }
+          }
+          McpTool {
+            name: "count"
+            description: "Counts the letters of the title."
+            call: (args: {}): number => root.title.length
+          }
+        }
+        """
+      And the inspector is connected with the capabilities "app"
+      When the agent calls the tool "rename" with:
+        """json
+        {"title": "Report"}
+        """
+      Then the agent is refused with "consent_denied"
+      And the refusal mentions "100 ms"
+      When the agent calls the tool "count"
+      Then the answer's "/value" is 8
+      And the property "withdrawn" of "root" is 1
+      And the property "title" of "root" is "Untitled"
+
+  Rule: Without one consent to ask, a tool that asks is refused
+
+    Scenario: An application with no McpConsent refuses a tool that asks
+      Given the QML:
+        """ljos
+        import Ljos.Mcp
+        import Ljos.Ui
+        Item {
+          id: root; objectName: "root"
+          property string title: "Untitled"
+          McpTool {
+            name: "rename"; asks: true
+            description: "Gives the document a new title."
+            call: (args: { title: string }): { title: string } => {
+              root.title = args.title
+              return { title: root.title }
+            }
+          }
+        }
+        """
+      And the inspector is connected with the capabilities "app"
+      When the agent calls the tool "rename" with:
+        """json
+        {"title": "Report"}
+        """
+      Then the agent is refused with "consent_denied"
+      And the refusal mentions "McpConsent"
+      And the property "title" of "root" is "Untitled"
+
+    Scenario: An application with two of them refuses rather than choose
+      Given the QML:
+        """ljos
+        import Ljos.Mcp
+        import Ljos.Ui
+        Item {
+          id: root; objectName: "root"
+          property string title: "Untitled"
+          McpConsent { ask: (request: { tool: string }): boolean => true }
+          McpConsent { ask: (request: { tool: string }): boolean => true }
+          McpTool {
+            name: "rename"; asks: true
+            description: "Gives the document a new title."
+            call: (args: { title: string }): { title: string } => {
+              root.title = args.title
+              return { title: root.title }
+            }
+          }
+        }
+        """
+      And the inspector is connected with the capabilities "app"
+      When the agent calls the tool "rename" with:
+        """json
+        {"title": "Report"}
+        """
+      Then the agent is refused with "consent_denied"
+      And the refusal mentions "more than one McpConsent"
+      And the property "title" of "root" is "Untitled"

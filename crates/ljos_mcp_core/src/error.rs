@@ -12,6 +12,9 @@ pub enum ErrorCode {
     Timeout,
     CapabilityDenied,
     AppFaulted,
+    /// The application's person did not allow a call of a tool that asks
+    /// them first, or could not be asked in time.
+    ConsentDenied,
     // Authoring-side codes the inspector list does not cover.
     InvalidArgument,
     /// The tool exists but its backing component is not wired in this build.
@@ -38,6 +41,7 @@ impl ErrorCode {
             ErrorCode::Timeout => "timeout",
             ErrorCode::CapabilityDenied => "capability_denied",
             ErrorCode::AppFaulted => "app_faulted",
+            ErrorCode::ConsentDenied => "consent_denied",
             ErrorCode::InvalidArgument => "invalid_argument",
             ErrorCode::Unavailable => "unavailable",
             ErrorCode::PathDenied => "path_denied",
@@ -59,6 +63,7 @@ impl ErrorCode {
             ErrorCode::Timeout,
             ErrorCode::CapabilityDenied,
             ErrorCode::AppFaulted,
+            ErrorCode::ConsentDenied,
             ErrorCode::InvalidArgument,
             ErrorCode::Unavailable,
             ErrorCode::PathDenied,
@@ -114,5 +119,19 @@ impl SurfaceError {
             error["details"] = details.clone();
         }
         json!({ "error": error })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    // A client reads the code back from the word: one missing from `of`
+    // would be read as no code at all.
+    #[test]
+    fn a_refused_consent_is_read_back_as_its_code() {
+        let word = ErrorCode::ConsentDenied.as_str();
+        assert_eq!(word, "consent_denied");
+        assert_eq!(ErrorCode::of(word), Some(ErrorCode::ConsentDenied));
     }
 }
