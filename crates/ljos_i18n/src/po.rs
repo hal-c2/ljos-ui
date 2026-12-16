@@ -645,7 +645,7 @@ fn write_entry(out: &mut String, entry: &PoEntry) {
 }
 
 /// The last component of a path, as the platform splits it; without
-/// `std`, after the last `/`.
+/// `std`, after the last `/` that is not a trailing one, as `Path` reads it.
 fn file_name(file: &str) -> String {
     #[cfg(feature = "std")]
     {
@@ -655,7 +655,11 @@ fn file_name(file: &str) -> String {
     }
     #[cfg(not(feature = "std"))]
     {
-        file.rsplit('/').next().unwrap_or(file).to_owned()
+        let trimmed = file.trim_end_matches('/');
+        match trimmed.rsplit('/').next() {
+            Some(name) if !name.is_empty() => name.to_owned(),
+            _ => file.to_owned(),
+        }
     }
 }
 

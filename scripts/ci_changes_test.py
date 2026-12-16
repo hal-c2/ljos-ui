@@ -362,6 +362,13 @@ class Plans(unittest.TestCase):
         self.assertEqual(out["clippy_no_default"], "-p ljos_engine -p ljos_looks --features ljos_engine/std")
         out, _ = cc.plan("pr", ["crates/ljos_quick/src/lib.rs"], ws, FEATURES, quick=True)
         self.assertEqual(out["clippy_no_default"], "-p ljos_looks")
+        # An empty list keeps nothing, as `true` does.
+        meta["packages"][0]["metadata"] = {"ci": {"test-no-default-features": []}}
+        ws = cc.Workspace.from_metadata(meta)
+        out, _ = cc.plan("pr", ["crates/ljos_engine/src/model.rs"], ws, FEATURES, quick=True)
+        self.assertEqual(out["clippy_no_default"], "-p ljos_engine -p ljos_looks")
+        meta["packages"][0]["metadata"] = {"ci": {"test-no-default-features": ["std"]}}
+        ws = cc.Workspace.from_metadata(meta)
         # Without the key, or with anything but true or a list of names, nothing changes.
         self.assertEqual(run("crates/ljos_engine/src/model.rs")["clippy_no_default"], "")
         meta["packages"][0]["metadata"] = {"ci": {"test-no-default-features": "yes"}}

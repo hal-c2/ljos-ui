@@ -49,7 +49,8 @@ impl<T> Lock<T> {
         }
     }
 
-    /// Runs `f` on the value; other readers may run at the same time.
+    /// Runs `f` on the value. With `std` other readers may run at the same
+    /// time; without it every reader runs alone, in a critical section.
     ///
     /// # Panics
     ///

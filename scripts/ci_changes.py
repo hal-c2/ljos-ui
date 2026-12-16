@@ -309,9 +309,11 @@ class Workspace:
             bare = ci.get("test-no-default-features")
             if bare is True:
                 no_default.add(name)
-            elif isinstance(bare, list) and bare and all(isinstance(f, str) for f in bare):
+            elif isinstance(bare, list) and all(isinstance(f, str) for f in bare):
+                # An empty list keeps nothing: the same build as `true`.
                 no_default.add(name)
-                no_default_keeps[name] = [f"{name}/{f}" for f in bare]
+                if bare:
+                    no_default_keeps[name] = [f"{name}/{f}" for f in bare]
         return cls(
             root, dirs, deps, path_deps, test_targets, doctests,
             test_features=test_features, no_default=no_default, no_default_keeps=no_default_keeps,
