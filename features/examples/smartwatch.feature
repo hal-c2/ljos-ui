@@ -50,6 +50,10 @@ Feature: The smartwatch example
       And the user releases the pointer at 227, 227
       Then the property "face" of "watch" is 0
 
+    Scenario: A screen reader changes the face as a hold does
+      When an assistive technology asks the "button" named "Next face" to press
+      Then the property "face" of "watch" is 1
+
   Rule: Swipes leave the face, and the side button always comes home
 
     Background:
