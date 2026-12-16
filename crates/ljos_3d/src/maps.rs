@@ -71,6 +71,35 @@ struct Uploaded {
 /// What one material binds: per map, the texture and how it is read.
 pub(crate) type GroupKey = [Option<(TextureKey, Sampling)>; SLOTS];
 
+/// The maps' group: each slot's texture and its sampler, the lightmap's
+/// unless `lightmap` is false. A wireframe drawn from its edges on GL
+/// binds its group without one ([`Maps::unbaked`]).
+pub(crate) fn layout_entries(lightmap: bool) -> Vec<wgpu::BindGroupLayoutEntry> {
+    let slots = if lightmap { SLOTS } else { MAPS };
+    let mut entries = Vec::with_capacity(slots * 2);
+    for i in 0..slots {
+        entries.push(wgpu::BindGroupLayoutEntry {
+            binding: bindings(i).0,
+            visibility: wgpu::ShaderStages::FRAGMENT,
+            ty: wgpu::BindingType::Texture {
+                sample_type: wgpu::TextureSampleType::Float { filterable: true },
+                view_dimension: wgpu::TextureViewDimension::D2,
+                multisampled: false,
+            },
+            count: None,
+        });
+    }
+    for i in 0..slots {
+        entries.push(wgpu::BindGroupLayoutEntry {
+            binding: bindings(i).1,
+            visibility: wgpu::ShaderStages::FRAGMENT,
+            ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
+            count: None,
+        });
+    }
+    entries
+}
+
 /// A bind group of maps by where it is among those made, which a draw
 /// carries in place of its [`GroupKey`]: a thousand draws are compared,
 /// hashed and copied each frame, and the key is a dozen maps long. Good
@@ -122,6 +151,8 @@ pub(crate) fn slots(material: &Material) -> [Option<(&Texture, bool)>; MAPS] {
 
 pub(crate) struct Maps {
     pub(crate) layout: wgpu::BindGroupLayout,
+    /// [`Maps::layout`] without the lightmap ([`Maps::unbaked`]).
+    pub(crate) unbaked_layout: wgpu::BindGroupLayout,
     /// Where a material has no map it reads white, which multiplies
     /// nothing away; the normal map is skipped by the shader instead. Made
     /// with the first frame, as the renderer is made without a queue.
@@ -129,10 +160,11 @@ pub(crate) struct Maps {
     no_sampler: wgpu::Sampler,
     textures: HashMap<TextureKey, Uploaded>,
     samplers: HashMap<Sampling, wgpu::Sampler>,
-    /// Asked for each model each frame, by a key a dozen maps long.
-    groups: FxHashMap<GroupKey, GroupId>,
+    /// Asked for each model each frame, by a key a dozen maps long and
+    /// whether the group has the lightmap's slot.
+    groups: FxHashMap<(GroupKey, bool), GroupId>,
     /// The bind groups and what they bind, where their ids say.
-    made: Vec<(GroupKey, wgpu::BindGroup)>,
+    made: Vec<((GroupKey, bool), wgpu::BindGroup)>,
     max_side: u32,
     /// What this renderer's maps upload, among other renderers'.
     reader: crate::uploads::Reader,
@@ -145,30 +177,13 @@ impl Maps {
     }
 
     pub(crate) fn new(device: &wgpu::Device) -> Self {
-        let mut entries = Vec::with_capacity(SLOTS * 2);
-        for i in 0..SLOTS {
-            entries.push(wgpu::BindGroupLayoutEntry {
-                binding: bindings(i).0,
-                visibility: wgpu::ShaderStages::FRAGMENT,
-                ty: wgpu::BindingType::Texture {
-                    sample_type: wgpu::TextureSampleType::Float { filterable: true },
-                    view_dimension: wgpu::TextureViewDimension::D2,
-                    multisampled: false,
-                },
-                count: None,
-            });
-        }
-        for i in 0..SLOTS {
-            entries.push(wgpu::BindGroupLayoutEntry {
-                binding: bindings(i).1,
-                visibility: wgpu::ShaderStages::FRAGMENT,
-                ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
-                count: None,
-            });
-        }
         let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("ljos_3d maps"),
-            entries: &entries,
+            entries: &layout_entries(true),
+        });
+        let unbaked_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("ljos_3d maps without a lightmap"),
+            entries: &layout_entries(false),
         });
         let no_sampler = device.create_sampler(&wgpu::SamplerDescriptor {
             label: Some("ljos_3d no map"),
@@ -176,6 +191,7 @@ impl Maps {
         });
         Maps {
             layout,
+            unbaked_layout,
             white: None,
             no_sampler,
             textures: HashMap::new(),
@@ -230,16 +246,26 @@ impl Maps {
             *slot = Some((k, texture.sampling));
         }
         crate::uploads::uploaded(&self.reader, up.iter().flatten().map(|t| &t.image));
-        self.id(device, key)
+        self.id(device, (key, true))
+    }
+
+    /// The group of [`Maps::unbaked_layout`] binding the maps of group
+    /// `id` but its lightmap, which a wireframe's edges on GL are drawn
+    /// without: their 16 texture units have no room for it beside the
+    /// triangles' corners.
+    pub(crate) fn unbaked(&mut self, device: &wgpu::Device, id: GroupId) -> GroupId {
+        let (mut key, _) = self.made[id.0 as usize].0;
+        key[LIGHTMAP] = None;
+        self.id(device, (key, false))
     }
 
     /// The id of the group `key` binds, which is made unless it is there.
-    fn id(&mut self, device: &wgpu::Device, key: GroupKey) -> GroupId {
+    fn id(&mut self, device: &wgpu::Device, key: (GroupKey, bool)) -> GroupId {
         if let Some(&id) = self.groups.get(&key) {
             return id;
         }
         let id = GroupId(self.made.len() as u32);
-        self.made.push((key, self.make_group(device, &key)));
+        self.made.push((key, self.make_group(device, key)));
         self.groups.insert(key, id);
         id
     }
@@ -358,7 +384,7 @@ impl Maps {
     /// The group of a material with no maps.
     pub(crate) fn plain(&mut self, device: &wgpu::Device, queue: &wgpu::Queue) -> GroupId {
         self.white(device, queue);
-        self.id(device, [None; SLOTS])
+        self.id(device, ([None; SLOTS], true))
     }
 
     /// Lets go of the textures whose image no scene holds any more, and of
@@ -369,7 +395,7 @@ impl Maps {
         if self.textures.len() != before {
             let textures = &self.textures;
             self.made
-                .retain(|(k, _)| k.iter().flatten().all(|(t, _)| textures.contains_key(t)));
+                .retain(|((k, _), _)| k.iter().flatten().all(|(t, _)| textures.contains_key(t)));
             // No draw holds an id yet, so the groups kept are numbered
             // again from the start.
             self.groups.clear();
@@ -383,8 +409,9 @@ impl Maps {
         self.textures.values().map(|t| t.bytes).sum()
     }
 
-    fn make_group(&self, device: &wgpu::Device, key: &GroupKey) -> wgpu::BindGroup {
-        let mut entries = Vec::with_capacity(SLOTS * 2);
+    fn make_group(&self, device: &wgpu::Device, (key, baked): (GroupKey, bool)) -> wgpu::BindGroup {
+        let key = &key[..if baked { SLOTS } else { MAPS }];
+        let mut entries = Vec::with_capacity(key.len() * 2);
         for (i, slot) in key.iter().enumerate() {
             let white = self.white.as_ref().expect("made before any group");
             let view = slot.map_or(white, |(t, _)| &self.textures[&t].view);
@@ -404,7 +431,11 @@ impl Maps {
             device,
             &wgpu::BindGroupDescriptor {
                 label: Some("ljos_3d maps"),
-                layout: &self.layout,
+                layout: if baked {
+                    &self.layout
+                } else {
+                    &self.unbaked_layout
+                },
                 entries: &entries,
             },
         )

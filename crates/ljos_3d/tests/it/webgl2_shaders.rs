@@ -52,34 +52,43 @@ fn translates_stages(name: &str, source: &str, vertices: &[&str], fragments: &[&
     }
 }
 
-/// The most textures any of `fragments` samples. WebGL2 lets a fragment
-/// shader sample 16 and a vertex shader 16 of its own, so a texture only
-/// a vertex stage reads does not count.
-fn fragment_textures(source: &str, fragments: &[&str]) -> usize {
+/// The textures each pipeline of `pipelines`, a vertex and a fragment
+/// entry point, reads, by name, in both stages together: on GL wgpu gives
+/// every texture of a pipeline one of 16 units, so a texture only the
+/// vertex stage reads takes one as much as the fragment stage's do (#1464).
+fn pipeline_textures<'a>(
+    source: &str,
+    pipelines: &[(&'a str, &'a str)],
+) -> Vec<((&'a str, &'a str), usize)> {
     let module = naga::front::wgsl::parse_str(source).expect("parses");
     let info = Validator::new(ValidationFlags::all(), Capabilities::empty())
         .validate(&module)
         .expect("validates");
-    module
-        .entry_points
+    let reads = |name: &str| {
+        let (i, _) = module
+            .entry_points
+            .iter()
+            .enumerate()
+            .find(|(_, e)| e.name == name)
+            .unwrap_or_else(|| panic!("no entry point {name}"));
+        let uses = info.get_entry_point(i);
+        module
+            .global_variables
+            .iter()
+            .filter(|(handle, var)| {
+                !uses[*handle].is_empty()
+                    && matches!(module.types[var.ty].inner, naga::TypeInner::Image { .. })
+            })
+            .map(|(handle, _)| handle)
+            .collect::<std::collections::HashSet<_>>()
+    };
+    pipelines
         .iter()
-        .enumerate()
-        .filter(|(_, e)| {
-            e.stage == naga::ShaderStage::Fragment && fragments.contains(&e.name.as_str())
+        .map(|&(vertex, fragment)| {
+            let both = reads(vertex).union(&reads(fragment)).count();
+            ((vertex, fragment), both)
         })
-        .map(|(i, _)| {
-            let uses = info.get_entry_point(i);
-            module
-                .global_variables
-                .iter()
-                .filter(|(handle, var)| {
-                    !uses[*handle].is_empty()
-                        && matches!(module.types[var.ty].inner, naga::TypeInner::Image { .. })
-                })
-                .count()
-        })
-        .max()
-        .expect("a fragment entry point")
+        .collect()
 }
 
 const TONE: &str = include_str!("../../src/shaders/tone.wgsl");
@@ -118,21 +127,48 @@ fn the_lit_shader_runs_on_webgl2() {
     let source = include_str!("../../src/shaders/lit.wgsl");
     // vs_extra draws meshes with a second UV set or joints; the _edges
     // ones a wireframe as lines, which is how WebGL2 draws one.
-    let fragments = ["fs_main", "fs_surface", "fs_surface_unlit", "fs_edges"];
     translates_stages(
         "lit",
         &format!("{TONE}{source}"),
         &["vs_main", "vs_extra", "vs_edges", "vs_extra_edges"],
-        &fragments,
+        &[
+            "fs_main",
+            "fs_surface",
+            "fs_surface_unlit",
+            "fs_edges",
+            "fs_edges_unbaked",
+        ],
     );
-    // The material's maps, the lightmap, the probe's two cubes and the
-    // shadow maps' array: within the 16 textures a WebGL2 fragment shader
-    // may sample. The wireframe's corners are read by the vertex stage.
-    let textures = fragment_textures(&format!("{TONE}{source}"), &fragments);
-    assert!(textures <= 16, "{textures} textures");
+    // Every pipeline the renderer makes of it on GL: the material's maps,
+    // the lightmap, the probe's two cubes and the shadow maps' array; a
+    // wireframe's corners in place of the lightmap.
+    let pipelines = [
+        ("vs_main", "fs_main"),
+        ("vs_extra", "fs_main"),
+        ("vs_main", "fs_surface"),
+        ("vs_extra", "fs_surface"),
+        ("vs_main", "fs_surface_unlit"),
+        ("vs_extra", "fs_surface_unlit"),
+        ("vs_edges", "fs_edges_unbaked"),
+        ("vs_extra_edges", "fs_edges_unbaked"),
+    ];
+    for (pipeline, textures) in pipeline_textures(&format!("{TONE}{source}"), &pipelines) {
+        assert!(textures <= 16, "{pipeline:?} reads {textures} textures");
+    }
     // Every light lives in one bounded array; WebGL2's smallest uniform
     // block (16 KiB) holds the frame many times over.
     assert!(source.contains("array<Light, MAX_LIGHTS>"));
+}
+
+#[test]
+fn a_lightmapped_wireframe_reads_more_textures_than_gl_has() {
+    // Why the renderer draws a wireframe's edges on GL with
+    // fs_edges_unbaked: fs_edges reads the lightmap beside the corners.
+    let source = format!("{TONE}{}", include_str!("../../src/shaders/lit.wgsl"));
+    let [(_, textures)] = pipeline_textures(&source, &[("vs_edges", "fs_edges")])[..] else {
+        unreachable!()
+    };
+    assert_eq!(textures, 17);
 }
 
 #[test]
@@ -142,8 +178,12 @@ fn the_blit_shader_runs_on_webgl2() {
 
 #[test]
 fn the_sky_box_runs_on_webgl2() {
-    let source = include_str!("../../src/shaders/sky.wgsl");
-    translates("sky", &format!("{TONE}{source}"));
+    let source = format!("{TONE}{}", include_str!("../../src/shaders/sky.wgsl"));
+    translates("sky", &source);
+    let pipelines = [("vs_main", "fs_main"), ("vs_main", "fs_cube")];
+    for (pipeline, textures) in pipeline_textures(&source, &pipelines) {
+        assert!(textures <= 16, "{pipeline:?} reads {textures} textures");
+    }
 }
 
 #[test]

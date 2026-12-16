@@ -88,7 +88,6 @@ pub(crate) fn block(
 struct Compiled {
     program: Weak<Program>,
     layout: wgpu::BindGroupLayout,
-    pipeline_layout: wgpu::PipelineLayout,
     module: wgpu::ShaderModule,
 }
 
@@ -267,12 +266,7 @@ impl Programs {
         }
     }
 
-    fn compile(
-        &mut self,
-        device: &wgpu::Device,
-        program: &Arc<Program>,
-        shared: &[&wgpu::BindGroupLayout],
-    ) {
+    fn compile(&mut self, device: &wgpu::Device, program: &Arc<Program>) {
         self.compiled.entry(program.id()).or_insert_with(|| {
             let mut entries = vec![wgpu::BindGroupLayoutEntry {
                 binding: BLOCK,
@@ -366,23 +360,6 @@ impl Programs {
                 label: Some("ljos_3d program"),
                 entries: &entries,
             });
-            // A material's block is its third group, beside the frame,
-            // the model and the probe the lit shader binds; an effect's
-            // and a sky's is its only one.
-            let groups: Vec<Option<&wgpu::BindGroupLayout>> = match program.kind() {
-                ProgramKind::Effect | ProgramKind::Sky => vec![Some(&layout)],
-                _ => vec![
-                    Some(shared[0]),
-                    Some(shared[1]),
-                    Some(&layout),
-                    Some(shared[2]),
-                ],
-            };
-            let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-                label: Some("ljos_3d program"),
-                bind_group_layouts: &groups,
-                immediate_size: 0,
-            });
             let module = crate::counted::create_shader_module(
                 device,
                 wgpu::ShaderModuleDescriptor {
@@ -401,14 +378,15 @@ impl Programs {
             Compiled {
                 program: Arc::downgrade(program),
                 layout,
-                pipeline_layout,
                 module,
             }
         });
     }
 
     /// Makes the pipeline of a custom material, unless it is there.
-    /// `shared` are the frame's, the model's and the probe's layouts.
+    /// `shared` are the frame's, the model's and the probe's layouts: the
+    /// model's differs by whether the material is drawn as a wireframe,
+    /// whose corners it binds.
     pub(crate) fn material_pipeline(
         &mut self,
         device: &wgpu::Device,
@@ -421,8 +399,20 @@ impl Programs {
         if self.materials.contains_key(&key) {
             return;
         }
-        self.compile(device, program, &shared);
+        self.compile(device, program);
         let c = &self.compiled[&key.program];
+        // A material's block is its third group, beside the frame, the
+        // model and the probe the lit shader binds.
+        let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+            label: Some("ljos_3d custom material"),
+            bind_group_layouts: &[
+                Some(shared[0]),
+                Some(shared[1]),
+                Some(&c.layout),
+                Some(shared[2]),
+            ],
+            immediate_size: 0,
+        });
         let blend = match key.blend {
             None => wgpu::BlendState::REPLACE,
             Some(b) => {
@@ -454,7 +444,7 @@ impl Programs {
                 device,
                 &wgpu::RenderPipelineDescriptor {
                     label: Some("ljos_3d custom material"),
-                    layout: Some(&c.pipeline_layout),
+                    layout: Some(&layout),
                     vertex: wgpu::VertexState {
                         module: &c.module,
                         entry_point: Some(match (key.extra, edges) {
@@ -524,16 +514,22 @@ impl Programs {
         program: &Arc<Program>,
         format: wgpu::TextureFormat,
     ) -> &wgpu::RenderPipeline {
-        self.compile(device, program, &[]);
+        self.compile(device, program);
         let c = &self.compiled[&program.id()];
         self.effects
             .entry((program.id(), format))
             .or_insert_with(|| {
+                // An effect's block, and a sky's, is its only group.
+                let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+                    label: Some("ljos_3d effect"),
+                    bind_group_layouts: &[Some(&c.layout)],
+                    immediate_size: 0,
+                });
                 crate::counted::create_render_pipeline(
                     device,
                     &wgpu::RenderPipelineDescriptor {
                         label: Some("ljos_3d effect"),
-                        layout: Some(&c.pipeline_layout),
+                        layout: Some(&layout),
                         vertex: wgpu::VertexState {
                             module: &c.module,
                             entry_point: Some(EFFECT_VERTEX),

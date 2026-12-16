@@ -158,7 +158,9 @@ struct Model {
 @group(1) @binding(1) var<uniform> skin_joints: array<mat4x4<f32>, 256>;
 // While a wireframe is drawn, every vertex of its mesh, CORNER_TEXELS
 // texels each (gpu_extra::corner_texels), floats by their bits: an edge's
-// vertex reads its triangle's other corners here. Zeros otherwise.
+// vertex reads its triangle's other corners here. Zeros otherwise. Bound
+// only for the wireframe's pipelines (gpu_extra::model_entries): GL has 16
+// texture units for a whole layout, and a lightmapped model takes them all.
 @group(1) @binding(2) var corner_texels: texture_2d<u32>;
 // Colour maps are sRGB textures, read as linear light; the others as they
 // are stored. A missing map is white.
@@ -186,7 +188,9 @@ struct Model {
 @group(2) @binding(21) var clearcoat_sampler: sampler;
 @group(2) @binding(22) var clearcoat_roughness_sampler: sampler;
 @group(2) @binding(23) var clearcoat_normal_sampler: sampler;
-// The model's baked light, a slot after the material's maps: map 12.
+// The model's baked light, a slot after the material's maps: map 12. Read
+// by the entry points, not lit_pixel, so a wireframe's on GL can leave it
+// out of its layout for the corners (fs_edges_unbaked).
 @group(2) @binding(24) var lightmap: texture_2d<f32>;
 @group(2) @binding(25) var lightmap_sampler: sampler;
 const LIGHTMAP: u32 = 12u;
@@ -740,7 +744,8 @@ fn shadowed(light: Light, p: vec3<f32>, l: vec3<f32>) -> f32 {
 
 @fragment
 fn fs_main(raw: VsOut, @builtin(front_facing) front: bool) -> @location(0) vec4<f32> {
-    return lit_pixel(raw, front);
+    let lightmap_t = textureSample(lightmap, lightmap_sampler, raw.lightmap_uv);
+    return lit_pixel(raw, front, lightmap_t);
 }
 
 // A vertex of a wireframe (wire.rs): a line's fragments may be called
@@ -847,10 +852,21 @@ fn vs_extra_edges(
 @fragment
 fn fs_edges(raw: EdgeOut) -> @location(0) vec4<f32> {
     let v = VsOut(raw.clip, raw.normal, raw.world, raw.uv, raw.tangent, raw.uv1, raw.color, raw.lightmap_uv);
-    return lit_pixel(v, raw.facing > 0.0);
+    let lightmap_t = textureSample(lightmap, lightmap_sampler, v.lightmap_uv);
+    return lit_pixel(v, raw.facing > 0.0, lightmap_t);
 }
 
-fn lit_pixel(raw: VsOut, front: bool) -> vec4<f32> {
+// A wireframe's edges where its layout has no room for the lightmap (GL):
+// the model's uniform says it has none, and its light is live.
+@fragment
+fn fs_edges_unbaked(raw: EdgeOut) -> @location(0) vec4<f32> {
+    let v = VsOut(raw.clip, raw.normal, raw.world, raw.uv, raw.tangent, raw.uv1, raw.color, raw.lightmap_uv);
+    return lit_pixel(v, raw.facing > 0.0, vec4<f32>(0.0));
+}
+
+// `lightmap_t` is the lightmap's texel, read where the pixel's lightmap_uv
+// is: the height map's carving moves the material's UVs, not that one.
+fn lit_pixel(raw: VsOut, front: bool, lightmap_t: vec4<f32>) -> vec4<f32> {
     let in = carved(raw, front);
     // Every map is read here, before anything branches, as sampling with
     // derivatives must be.
@@ -865,7 +881,6 @@ fn lit_pixel(raw: VsOut, front: bool) -> vec4<f32> {
     let coat_t = textureSample(clearcoat_map, clearcoat_sampler, map_uv(9u, in));
     let coat_rough_t = textureSample(clearcoat_roughness_map, clearcoat_roughness_sampler, map_uv(10u, in));
     let coat_normal_t = textureSample(clearcoat_normal_map, clearcoat_normal_sampler, map_uv(11u, in));
-    let lightmap_t = textureSample(lightmap, lightmap_sampler, in.lightmap_uv);
     // Normalized first: a scaled node's normals come here longer or shorter.
     let unit_normal = normalize(in.normal);
     let normal_dx = dpdx(unit_normal);

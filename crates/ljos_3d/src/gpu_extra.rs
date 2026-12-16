@@ -251,10 +251,13 @@ pub(crate) fn corner_texture(device: &wgpu::Device, [width, height]: [u32; 2]) -
     )
 }
 
-/// A model's uniforms and its joints, each at a dynamic offset, and the
-/// corner texture of the wireframe drawn, if one is
-/// ([`corner_texels`]).
-pub(crate) fn model_layout(device: &wgpu::Device) -> wgpu::BindGroupLayout {
+/// A model's uniforms and its joints, each at a dynamic offset, and for
+/// a wireframe drawn from its edges the corner texture of its triangles
+/// ([`corner_texels`]). Only the wireframe's layout has the corners: GL
+/// gives every texture of a pipeline layout a unit of one table of 16
+/// whether a stage reads it or not ([`crate::gpu::GL_TEXTURE_UNITS`]), and
+/// a lightmapped model needs all 16 without them.
+pub(crate) fn model_entries(corners: bool) -> Vec<wgpu::BindGroupLayoutEntry> {
     let entry = |binding| wgpu::BindGroupLayoutEntry {
         binding,
         visibility: wgpu::ShaderStages::VERTEX_FRAGMENT,
@@ -265,22 +268,30 @@ pub(crate) fn model_layout(device: &wgpu::Device) -> wgpu::BindGroupLayout {
         },
         count: None,
     };
-    device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-        label: Some("ljos_3d model"),
-        entries: &[
-            entry(0),
-            entry(1),
-            wgpu::BindGroupLayoutEntry {
-                binding: 2,
-                visibility: wgpu::ShaderStages::VERTEX,
-                ty: wgpu::BindingType::Texture {
-                    sample_type: wgpu::TextureSampleType::Uint,
-                    view_dimension: wgpu::TextureViewDimension::D2,
-                    multisampled: false,
-                },
-                count: None,
+    let mut entries = vec![entry(0), entry(1)];
+    if corners {
+        entries.push(wgpu::BindGroupLayoutEntry {
+            binding: 2,
+            visibility: wgpu::ShaderStages::VERTEX,
+            ty: wgpu::BindingType::Texture {
+                sample_type: wgpu::TextureSampleType::Uint,
+                view_dimension: wgpu::TextureViewDimension::D2,
+                multisampled: false,
             },
-        ],
+            count: None,
+        });
+    }
+    entries
+}
+
+pub(crate) fn model_layout(device: &wgpu::Device, corners: bool) -> wgpu::BindGroupLayout {
+    device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+        label: Some(if corners {
+            "ljos_3d model with corners"
+        } else {
+            "ljos_3d model"
+        }),
+        entries: &model_entries(corners),
     })
 }
 
