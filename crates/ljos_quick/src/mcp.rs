@@ -12,7 +12,19 @@
 //!     }
 //! }
 //! McpResource { uri: "document://title"; read: (): string => doc.title }
+//! McpTool {
+//!     name: "send"; asks: true
+//!     description: "Sends the document to its reviewers."
+//!     call: (args: {}): boolean => mail.send(doc)
+//! }
+//! McpConsent { ask: (request: { tool: string }): Promise<boolean> => dialog.open(request) }
 //! ```
+//!
+//! A tool that `asks` runs only once the person has allowed it: the
+//! application's one [`McpConsent`] is given the request and gives `true`
+//! for yes, at once or as a promise; anything else is no. The inspector
+//! waits for that answer as long as the consent's `timeout` says, then
+//! [`withdraw`]s the request, which the consent hears as `withdrawn`.
 //!
 //! The types only say what there is. Serving it is the inspector's
 //! (`ljos_dev`), which lists every live tool beside its own and runs a call
@@ -59,7 +71,49 @@ pub struct McpTool {
     /// promise of it. What it throws or rejects with refuses the call.
     #[ljos(notify)]
     pub call: Value,
+    /// Whether the person is asked before each call, through the
+    /// application's [`McpConsent`]. A tool that sends, deletes or spends
+    /// asks; one that only reads need not.
+    #[ljos(notify)]
+    pub asks: bool,
 }
+
+/// `McpConsent` (Ljos.Mcp): how the application asks its person whether
+/// an agent may make a call of a tool that `asks`. One per application:
+/// with none, or with more than one, such a call is refused.
+#[derive(Debug, LjosObject)]
+#[ljos(module = "Ljos.Mcp", name = "McpConsent", extends = QtObject)]
+pub struct McpConsent {
+    #[ljos(base)]
+    pub object: QtObject,
+    /// Asks the person: a function of the request (`id`, `tool`,
+    /// `arguments`, and `client`, the name the agent gave itself or null)
+    /// that gives `true` to allow the call, or a promise of it. Anything
+    /// else, a throw or a rejection among it, refuses the call.
+    #[ljos(notify)]
+    pub ask: Value,
+    /// How long the person has to answer, in milliseconds, from 1 to
+    /// 600000 (ten minutes); 60000 when not said. A call not answered by
+    /// then is refused and withdrawn.
+    #[ljos(notify)]
+    pub timeout: i32,
+}
+
+impl Default for McpConsent {
+    fn default() -> Self {
+        Self {
+            object: QtObject::default(),
+            ask: Value::Undefined,
+            timeout: DEFAULT_CONSENT_MS as i32,
+        }
+    }
+}
+
+/// How long a person has to answer when the consent does not say.
+pub const DEFAULT_CONSENT_MS: u32 = 60_000;
+/// The longest a person may be given: an agent's call that waits longer
+/// than this is one its client has long given up on.
+pub const MAX_CONSENT_MS: u32 = 600_000;
 
 /// `McpResource` (Ljos.Mcp): something an agent may read.
 #[derive(Debug, LjosObject)]
@@ -125,6 +179,7 @@ impl McpTool {
             McpTool::DESCRIPTION.index,
             McpTool::INPUT_SCHEMA.index,
             McpTool::OUTPUT_SCHEMA.index,
+            McpTool::ASKS.index,
         ] {
             watch(e, me, prop)?;
         }
@@ -146,6 +201,44 @@ impl McpTool {
                     number,
                     false,
                     "the tool went away before it answered".into(),
+                );
+            }
+        })?;
+        Ok(())
+    }
+}
+
+#[ljos_impl]
+impl McpConsent {
+    /// The request numbered `request` is no longer waited for: its time ran
+    /// out or its agent went. Whatever is asking the person can stop.
+    #[ljos(signal)]
+    fn withdrawn(request: i32);
+
+    #[ljos(on_complete)]
+    fn completed(cx: &Cx) -> Result<(), EngineError> {
+        let (e, me) = (cx.engine, cx.this);
+        let table = Table::of(e);
+        table.consents.borrow_mut().push(me);
+        table.changed();
+        watch(e, me, McpConsent::TIMEOUT.index)?;
+        e.connect(me, SignalIndex::DESTROYED, move |e, _| {
+            let table = Table::of(e);
+            table.consents.borrow_mut().retain(|&c| c != me);
+            table.changed();
+            let gone: Vec<i32> = table
+                .pending
+                .borrow()
+                .iter()
+                .filter(|(_, p)| p.owner == me)
+                .map(|(&n, _)| n)
+                .collect();
+            for number in gone {
+                settle(
+                    e,
+                    number,
+                    false,
+                    "the McpConsent went away before the person answered".into(),
                 );
             }
         })?;
@@ -213,15 +306,23 @@ pub type Outcome = Result<String, String>;
 /// Told once, when the call is over.
 pub type Done = Box<dyn FnOnce(&Engine, Outcome)>;
 
+/// Told once, when the person allowed a call (`Ok`) or why they did not.
+pub type Asked = Box<dyn FnOnce(&Engine, Result<(), String>)>;
+
 struct Pending {
-    /// The tool or resource whose call it is: its going fails the call.
+    /// The tool, resource or consent whose call it is: its going fails
+    /// the call.
     owner: ObjectId,
+    /// The request a consent is being asked about, which [`withdraw`]
+    /// finds it by.
+    asking: Option<i32>,
     done: Done,
 }
 
 struct Driver {
     call: Value,
     read: Value,
+    ask: Value,
     json: Value,
 }
 
@@ -231,6 +332,7 @@ struct Driver {
 struct Table {
     tools: RefCell<Vec<ObjectId>>,
     resources: RefCell<Vec<ObjectId>>,
+    consents: RefCell<Vec<ObjectId>>,
     generation: Cell<u64>,
     driver: RefCell<Option<Rc<Driver>>>,
     next: Cell<i32>,
@@ -278,6 +380,7 @@ impl Table {
         let driver = Rc::new(Driver {
             call: member("call")?,
             read: member("read")?,
+            ask: member("ask")?,
             json: member("json")?,
         });
         *self.driver.borrow_mut() = Some(driver.clone());
@@ -320,6 +423,8 @@ pub struct ToolEntry {
     /// The JSON of `inputSchema`; `None` when it has none.
     pub input_schema: Option<String>,
     pub output_schema: Option<String>,
+    /// Whether the person is asked before each call.
+    pub asks: bool,
 }
 
 /// A resource as an agent is offered it.
@@ -353,6 +458,7 @@ pub fn tools(e: &Engine) -> Vec<ToolEntry> {
                     description: e.get(t, McpTool::DESCRIPTION).unwrap_or_default(),
                     input_schema: table.schema(e, e.read(t, McpTool::INPUT_SCHEMA.index)),
                     output_schema: table.schema(e, e.read(t, McpTool::OUTPUT_SCHEMA.index)),
+                    asks: e.get(t, McpTool::ASKS).unwrap_or_default(),
                 })
             })
             .collect()
@@ -386,13 +492,127 @@ pub fn resources(e: &Engine) -> Vec<ResourceEntry> {
     resources
 }
 
+/// The application's one live consent; why there is none to ask when
+/// there is not exactly one.
+fn consent(e: &Engine) -> Result<ObjectId, String> {
+    let live: Vec<ObjectId> = Table::of(e)
+        .consents
+        .borrow()
+        .iter()
+        .copied()
+        .filter(|&c| e.is_alive(c))
+        .collect();
+    match live[..] {
+        [one] => Ok(one),
+        [] => Err("the application has no McpConsent to ask its person through".into()),
+        // DECISION: refused rather than one chosen: which of two dialogs
+        // a person sees is not the inspector's to guess.
+        _ => Err(format!(
+            "the application has more than one McpConsent ({}), so it is not known which \
+             asks its person",
+            live.len()
+        )),
+    }
+}
+
+/// How long the person has to answer a request, in milliseconds: the one
+/// consent's `timeout` within 1 to [`MAX_CONSENT_MS`]. `None` when there is
+/// not exactly one consent, as then a request is refused at once.
+pub fn consent_timeout(e: &Engine) -> Option<u32> {
+    let one = consent(e).ok()?;
+    let ms = e.untrack(|| e.get(one, McpConsent::TIMEOUT).unwrap_or_default());
+    Some(u32::try_from(ms).unwrap_or(1).clamp(1, MAX_CONSENT_MS))
+}
+
+/// What a person is asked about.
+#[derive(Clone, Debug)]
+pub struct Request<'a> {
+    /// The request's number, which [`withdraw`] names it by.
+    pub id: i32,
+    pub tool: &'a str,
+    /// The JSON of the arguments, an object.
+    pub args: &'a str,
+    /// The name the agent gave itself.
+    pub client: Option<&'a str>,
+}
+
+/// Asks the person, through the application's consent, whether `request`
+/// may run, and tells `done` `Ok` when they allowed it, else why not. As
+/// [`call`], `done` is told once: now when there is no consent to ask,
+/// else when its answer settles, the consent goes, or the request is
+/// [`withdraw`]n.
+pub fn ask(e: &Engine, request: Request<'_>, done: Asked) {
+    let consent = match consent(e) {
+        Ok(one) => one,
+        Err(why) => {
+            done(e, Err(why));
+            return;
+        }
+    };
+    let function = e.untrack(|| e.read(consent, McpConsent::ASK.index));
+    let allowed: Done = Box::new(move |e, outcome| {
+        done(
+            e,
+            match outcome {
+                // DECISION: only `true` allows: a dialog that answers
+                // with something else did not say yes.
+                Ok(text) if text.trim() == "true" => Ok(()),
+                Ok(_) => Err("the application's person did not allow it".into()),
+                Err(why) => Err(format!(
+                    "the application's person could not be asked: {why}"
+                )),
+            },
+        );
+    });
+    let client = request.client.map_or(Value::Null, Value::from);
+    start(e, consent, Some(request.id), allowed, |driver, number| {
+        e.try_call_js(
+            &driver.ask,
+            &[
+                Value::from(number),
+                function,
+                Value::Int(request.id),
+                Value::from(request.tool),
+                Value::from(request.args),
+                client,
+            ],
+        )
+    });
+}
+
+/// Stops waiting for the person's answer to the request numbered `id`: the
+/// call is refused, and the consent hears `withdrawn(id)`. A request
+/// already answered is left as it is.
+pub fn withdraw(e: &Engine, id: i32) {
+    let table = Table::of(e);
+    let found = table
+        .pending
+        .borrow()
+        .iter()
+        .find(|(_, p)| p.asking == Some(id))
+        .map(|(&n, p)| (n, p.owner));
+    let Some((number, consent)) = found else {
+        return;
+    };
+    settle(e, number, false, "the request was withdrawn".into());
+    if e.is_alive(consent)
+        && let Err(err) = McpConsent::emit_withdrawn(&Cx::new(e, consent), id)
+    {
+        e.log(
+            LogLevel::Warning,
+            "ljos.mcp",
+            format!("an McpConsent could not be told a request was withdrawn: {err}"),
+        );
+    }
+}
+
 /// Calls `tool` with the arguments `args` (a JSON object), and tells `done`
 /// the JSON of what it gave, or why it failed. `done` is told once: now, if
 /// the call could not start, else from the job that settles its promise,
 /// which the engine runs with its other promise jobs.
 pub fn call(e: &Engine, tool: ObjectId, args: &str, done: Done) {
     let function = e.untrack(|| e.read(tool, McpTool::CALL.index));
-    start(e, tool, done, |driver, number| {
+    start(e, tool, None, done, |driver, number| {
         e.try_call_js(
             &driver.call,
             &[Value::from(number), function, Value::from(args)],
@@ -404,7 +624,7 @@ pub fn call(e: &Engine, tool: ObjectId, args: &str, done: Done) {
 /// else as JSON), or why it could not be read. As [`call`].
 pub fn read(e: &Engine, resource: ObjectId, done: Done) {
     let function = e.untrack(|| e.read(resource, McpResource::READ.index));
-    start(e, resource, done, |driver, number| {
+    start(e, resource, None, done, |driver, number| {
         e.try_call_js(&driver.read, &[Value::from(number), function])
     });
 }
@@ -412,6 +632,7 @@ pub fn read(e: &Engine, resource: ObjectId, done: Done) {
 fn start(
     e: &Engine,
     owner: ObjectId,
+    asking: Option<i32>,
     done: Done,
     run: impl FnOnce(&Driver, i32) -> Result<Value, ljos_engine::JsError>,
 ) {
@@ -428,10 +649,14 @@ fn start(
         }
     };
     let number = table.number();
-    table
-        .pending
-        .borrow_mut()
-        .insert(number, Pending { owner, done });
+    table.pending.borrow_mut().insert(
+        number,
+        Pending {
+            owner,
+            asking,
+            done,
+        },
+    );
     if let Err(err) = run(&driver, number) {
         settle(e, number, false, err.to_string());
     }
@@ -454,8 +679,8 @@ fn settle(e: &Engine, number: i32, ok: bool, outcome: String) {
 
 /// The JS end. `call` parses the arguments and calls the tool's function in
 /// a microtask, so a function that throws at once fails as one that
-/// rejects does; `read` does the same with no arguments; `json` writes a
-/// schema. An answer is written as JSON here, where a script's values are.
+/// rejects does; `read` does the same with no arguments; `ask` gives a
+/// consent the request as one object; `json` writes a schema. An answer is written as JSON here, where a script's values are.
 const DRIVER: &str = r#"(function (helper) {
   "use strict";
   const json = (value) => {
@@ -495,12 +720,14 @@ const DRIVER: &str = r#"(function (helper) {
   };
   const call = (number, fn, args) => run(number, fn, [JSON.parse(args)], false);
   const read = (number, fn) => run(number, fn, [], true);
-  return { call, read, json };
+  const ask = (number, fn, id, tool, args, client) =>
+    run(number, fn, [{ id, tool, arguments: JSON.parse(args), client }], false);
+  return { call, read, ask, json };
 })"#;
 
 /// Registers module `Ljos.Mcp`.
 pub(crate) fn register(engine: &Engine) {
     engine.register_module(ljos_engine::module!(
-        "Ljos.Mcp" 1.0 => [McpTool, McpResource]
+        "Ljos.Mcp" 1.0 => [McpTool, McpResource, McpConsent]
     ));
 }

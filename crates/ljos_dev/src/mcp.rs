@@ -1184,7 +1184,12 @@ impl Inspector {
             }
         }
         for request in requests {
-            let owed = matches!(request.kind, Kind::Release(_));
+            // A withdrawal is owed as a release is: it is what stops a
+            // person being asked about a call nobody waits for.
+            let owed = matches!(
+                request.kind,
+                Kind::Release(_) | Kind::App(args::App::Withdraw { .. })
+            );
             if !owed && (Instant::now() >= request.deadline || request.reply.is_closed()) {
                 let _ = request.reply.send(Err(timed_out()));
                 continue;

@@ -632,10 +632,59 @@ pub enum Kind {
 #[derive(Clone, Debug)]
 pub enum App {
     /// Calls the tool `tool` with `args`, the JSON of an object its schema
-    /// was checked to fit.
-    Call { tool: String, args: String },
+    /// was checked to fit, for the client that named itself `client`.
+    Call {
+        tool: String,
+        args: String,
+        client: Option<String>,
+        /// For a tool listed as asking its person first: what the request
+        /// is called and how the server is told it was allowed. `None` for
+        /// one that does not ask.
+        consent: Option<Consent>,
+    },
     /// Reads the resource at `uri`.
     Read { uri: String },
+    /// Stops asking the person about request `id`: the server stopped
+    /// waiting for their answer. Never dropped unanswered, as `Release`.
+    Withdraw { id: i32 },
+}
+
+/// A call that waits for its person's yes (`McpTool.asks`).
+#[derive(Clone, Debug)]
+pub struct Consent {
+    pub id: i32,
+    /// Rung once the person allowed the call, as it starts to run: from
+    /// then the server waits for the call as for any other.
+    pub allowed: Allowed,
+}
+
+/// The one-time signal of [`Consent::allowed`], shared so the request
+/// stays `Clone` as every request is.
+#[derive(Clone)]
+pub struct Allowed(std::sync::Arc<std::sync::Mutex<Option<tokio::sync::oneshot::Sender<()>>>>);
+
+impl Allowed {
+    pub fn new() -> (Self, tokio::sync::oneshot::Receiver<()>) {
+        let (tx, rx) = tokio::sync::oneshot::channel();
+        (
+            Self(std::sync::Arc::new(std::sync::Mutex::new(Some(tx)))),
+            rx,
+        )
+    }
+
+    /// Tells the server the call was allowed; once is all that is heard.
+    pub fn ring(&self) {
+        let sender = self.0.lock().unwrap_or_else(|e| e.into_inner()).take();
+        if let Some(sender) = sender {
+            let _ = sender.send(());
+        }
+    }
+}
+
+impl std::fmt::Debug for Allowed {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("Allowed")
+    }
 }
 
 /// A request that acts. Each is a tool of its own except in a batch.

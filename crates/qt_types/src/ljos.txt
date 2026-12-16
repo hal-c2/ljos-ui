@@ -4641,8 +4641,16 @@ module Ljos.Lottie
 	LottieAnimation Qt.labs.lottieqt.LottieAnimation
 
 module Ljos.Mcp
+	McpConsent Ljos.Mcp.McpConsent
 	McpResource Ljos.Mcp.McpResource
 	McpTool Ljos.Mcp.McpTool
+	type Ljos.Mcp.McpConsent McpConsent
+		prototype QtQml.QtObject named
+		prop ask QtQml.var named
+		prop timeout QtQml.int named
+		signal askChanged
+		signal timeoutChanged
+		signal withdrawn request:int
 	type Ljos.Mcp.McpResource McpResource
 		prototype QtQml.QtObject named
 		prop uri QtQml.string named
@@ -4662,11 +4670,13 @@ module Ljos.Mcp
 		prop inputSchema QtQml.var named
 		prop outputSchema QtQml.var named
 		prop call QtQml.var named
+		prop asks QtQml.bool named
 		signal nameChanged
 		signal descriptionChanged
 		signal inputSchemaChanged
 		signal outputSchemaChanged
 		signal callChanged
+		signal asksChanged
 
 module Ljos.Media
 	AudioDevice QtMultimedia.AudioDevice
