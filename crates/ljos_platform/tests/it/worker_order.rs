@@ -238,7 +238,7 @@ fn a_worker_stopped_then_given_a_new_module_answers_with_it() {
 
 /// A typed module that answers with its own name, and never returns from
 /// `spin`: retired, it holds back what the next module says until its
-/// grace cuts it off.
+/// grace cuts it off, or it is terminated.
 fn spins_as(name: &str) -> String {
     format!(
         "export function onMessage(message: string): string {{\n\
@@ -277,6 +277,10 @@ fn a_worker_terminated_while_its_new_module_waits_on_the_old_one_comes_to_rest()
     use ljos_compiler::Project;
     let e = Engine::new();
     ljos_quick::register(&e);
+    // Longer than the wait below: the old module must still be ending when
+    // it is terminated, not cut off by a grace that ran out while a loaded
+    // machine started the new one.
+    ljos_platform::set_retiring_grace(&e, Duration::from_secs(60));
     let mut project = Project::new(ljos_front::QtTypeOracle);
     project.add_ljos("Main", HELD);
     project.add_script("old.lts", spins_as("old"));
@@ -305,8 +309,7 @@ fn a_worker_terminated_while_its_new_module_waits_on_the_old_one_comes_to_rest()
     assert_eq!(
         replies(&e, root),
         "old a ",
-        "the new module's answer waits for the old one's last word; \
-         had the old one's grace run out first, it would not"
+        "the new module's answer waits for the old one's last word"
     );
     assert_eq!(ljos_platform::running_workers(&e), 3, "old, new and spare");
     call(&e, root, "stop", &[]);
