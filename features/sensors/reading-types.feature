@@ -44,9 +44,11 @@ Feature: Each sensor's reading has that sensor's reading type
       | OrientationSensor  | orientation      |
 
   Scenario: A strict `.ljos` file reads a sensor's reading through its id
-    Whether or not the build has Qt's table, which declares `reading` once on
-    the base sensor, an accelerometer's reading keeps its own members, and
-    its 64-bit timestamp compares as a number.
+    The documentation's sensor example reads the reading this way. A build
+    with Qt's table, which declares `reading` once on the base sensor and
+    its `timestamp` as a 64-bit integer, checks it the same: the qt_types
+    and compiler unit tests hold that path, since this ledger runs with no
+    Qt table.
     Given the file "Read.ljos":
       """ljos
       import Ljos.Ui
