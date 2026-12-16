@@ -1,0 +1,22 @@
+[package]
+name = "ljos_glyphs"
+description = "Glyphs baked at build time: a read-only format of face metrics, advances, kerning and coverage masks, and the layout of plain text with them, with no shaper"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[features]
+default = ["std"]
+# Only `std::error::Error` for the format's errors. Without it the crate
+# needs an allocator and nothing else (`mise run check:nostd`): it is what
+# a device with no operating system lays text out with.
+std = ["thiserror/std"]
+
+[dependencies]
+thiserror.workspace = true
+
+[lints]
+workspace = true
