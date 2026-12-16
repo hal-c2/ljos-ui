@@ -210,3 +210,75 @@ both times.
   a program without the engine.
 - **A device draws with T, Ljós's own tile renderer, not vello_cpu** (E7, measured above): a quarter
   of vello_cpu's heap for a frame and a fifth of its code.
+
+## Baked glyphs
+
+A device has no room for a shaper, a font file's tables or an outline rasterizer, but what it shows
+is known when the program is built. `ljos glyphs <dir> -o <file>` (crate `ljos_glyphs_bake`) bakes
+the characters a shaken build keeps of its fonts (`kept_characters`: its strings, its catalogues'
+translations, what its formatting writes) at the text styles it reaches (the default and every
+`font` group; a group with two constant branches bakes both). A style computed while the program
+runs is an error naming its file and line (`--style` bakes one by hand and makes it a warning); a
+family no font serves is a warning, and the bake sets it in the nearest. On the device `ljos_glyphs`
+(no_std + alloc, depends on `thiserror` only, in `check:nostd`) reads the blob in place from flash
+and lays plain text out: wrapping at spaces, after hyphens or anywhere, eliding with "…", alignment,
+letter and word spacing, line height. A character the bake lacks shows the font's replacement glyph
+and is counted (`Layout::missing`).
+
+**Same layout as the full engine.** The bake keeps each font's unsnapped advances and kerning (the
+engine decides where lines wrap by them) and each size's snapped advances, ink overhang and
+metrics (the engine places glyphs and measures lines by them). `ljos_glyphs_bake`'s conformance test
+lays out a corpus of strings in every wrap, elide and alignment mode at seven styles and widths from
+1 to 400 px, on both, and asserts glyph for glyph the same characters, positions in 1/64 px, line
+ranges, line widths and heights. A picture test draws the same strings both ways and bounds the
+difference: the bake rounds each glyph's pen and the baseline to a whole pixel, so the ink's centre
+moves by at most √0.5 px and ink stays within 5 %.
+
+**Measured** (riscv32imac, `opt-level = "s"`, panic abort, `crates/ljos_glyphs/examples/device.rs`):
+
+| what | bytes |
+|---|---|
+| `.text` + `.rodata` of the layout and mask reading | 12,524 + 289 = 12,813 |
+| heap high-water, "12:45" (5 characters, 1 line) | 576 (the layout keeps 116) |
+| heap high-water, 110 characters wrapped to 4 lines | 5,636 (keeps 1,352) |
+| heap high-water, 110 characters elided to 1 line | 5,268 (keeps 332) |
+
+The bake is read where it lies, so it costs flash, not RAM. A4 against A8 on the test bake (the
+bundled Liberation Sans, regular and bold, upright and slanted, 11 to 24 px): 53,585 B against
+88,546 B; the pictures differ by a mean of 4.2 and at most 14 of 255. A4 is the default (`--a8`
+keeps eight bits).
+
+| face (test bake) | A4 masks B | A8 masks B |
+|---|---|---|
+| 11 px 400 | 2,394 | 4,549 |
+| 12 px 400 | 2,887 | 5,414 |
+| 14 px 400 | 3,626 | 6,883 |
+| 24 px 400 | 9,554 | 18,296 |
+| 16 px 400 italic | 5,578 | 10,635 |
+| 20 px 700 | 7,342 | 14,048 |
+| 18 px 700 italic | 7,158 | 13,675 |
+
+The smartwatch reaches 24 styles and 104 characters: 695,038 B at A4 (1,322,715 at A8), of which
+the 84 px thin and 92 px light clock faces are 104,786 and 125,622 B and the 58 to 66 px faces 55 to
+71 KB each, while every face from 12 to 28 px is 2.9 to 14 KB.
+
+**The mask a renderer takes.** `Layout::masks()` yields `ljos_glyphs::Mask { x, y: i32, width,
+height: u16, coverage: Coverage, data: &[u8] }`: a rectangle of whole pixels from the layout's top
+left and `height` rows of coverage, A8 a byte a pixel or A4 ⌈width/2⌉ bytes a row with the left pixel
+in the high nibble (coverage = nibble × 17; `Mask::at` reads either). The tile renderer's seam takes
+that and a colour and blends by coverage into its line buffer; nothing else of the bake reaches it.
+
+**`ljos_text` is not split.** Its public types are `ljos_render`'s (`GlyphRun`, `PositionedGlyph`,
+`Decorations`, `FontTables`) over peniko and kurbo, and its whole job is driving parley, fontique,
+harfrust, skrifa and ICU segmentation; a no_std `ljos_text` behind a feature would hold nothing.
+The seam is where `ljos_quick`'s `Text` asks for a layout: once `ljos_render`'s scene types build
+without std (the tile renderer's step), a `Text` on a device asks `ljos_glyphs` there instead of
+`TextEngine`. Until then the device path is the separate crate.
+
+**Not baked yet.** Every face holds every character, though the large clock faces show only digits
+(per-style character sets would take the watch's bake under 200 KB); ligatures are reported, not
+baked; locale digits and month names come in only through catalogues; right-to-left and complex
+scripts need the shaper; synthetic bold is a warning and drawn regular, a synthetic slant is
+skewed at bake time.
+
+The desktop minimal app does not link either crate: `bench:size` BEFORE before, AFTER after.
