@@ -629,6 +629,20 @@ Feature: A program built from a directory carries only what its files reach
       And the command's output mentions "from the network: Main.qml:3:11 may show a picture of any format"
       And the command's output does not mention "write its extension out"
 
+    Scenario: A computed address on the network whose extension is no picture format keeps every reader
+      Given the file "Main.qml":
+        """qml
+        import QtQuick
+        Image {
+          property string name
+          source: "https://example.com/" + name + ".php?id=7"
+          Accessible.ignored: true
+        }
+        """
+      When the author runs "mise-tasks/bundle . --dry"
+      Then the command exits with status 0
+      And the command's output mentions "needs gif, jpeg, network, svg, tiff, webp"
+
     Scenario: A WorkerScript links the workers
       Given the file "Main.qml":
         """qml

@@ -2749,6 +2749,11 @@ fn picture_value_needs(parts: &Parts) -> Option<&'static [Need]> {
             if data_media_type(&pattern).is_some() {
                 return Some(picture_needs(&pattern));
             }
+            // `"https://example.org/" + name + ".php?id=7"`: told by its
+            // bytes, as a written one is.
+            if is_unnamed_network_picture(&pattern) {
+                return None;
+            }
             let extension = extension_of(&pattern)?;
             (!extension.contains('*')).then(|| picture_extension_needs(&extension))
         }
