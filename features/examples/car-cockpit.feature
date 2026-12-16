@@ -493,13 +493,23 @@ Feature: The car cockpit example
 
   Rule: The clock wakes once a minute, on the minute
 
+    # The dials' springs settle in the first moments after the load and the
+    # resize; after that only the clock's step at 17:58:00 is scheduled, so
+    # the rest of the minute wakes nothing and the next minute is one wake.
     Scenario: The clock shows the minute it is, and turns at the start of the next
       Given the system clock reads "2026-10-11T17:57:09Z"
       When "Main.ljos" is loaded
       And the property "width" of "cockpit" is set to 400
       And the property "height" of "cockpit" is set to 225
       Then the property "text" of "clock" is "17:57"
-      When 50 seconds pass
+      When 5 seconds pass
+      And the application's wakes are counted
+      And 45 seconds pass
       Then the property "text" of "clock" is "17:57"
+      And the application woke at most 0 times since its wakes were counted
       When 1 second passes
       Then the property "text" of "clock" is "17:58"
+      When the application's wakes are counted
+      And 60 seconds pass
+      Then the property "text" of "clock" is "17:59"
+      And the application woke at most 1 time since its wakes were counted
