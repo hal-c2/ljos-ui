@@ -10,7 +10,7 @@ use std::sync::{Arc, Mutex, mpsc};
 use std::thread::ThreadId;
 
 use ljos::prelude::*;
-use ljos::task::{Lane, TaskPanic, spawn, spawn_for, spawn_in};
+use ljos::task::{Lane, TaskPanic, spawn, spawn_for, spawn_in, when_room};
 
 fn finish(engine: &Engine) {
     Platform::of(engine).finish(engine);
@@ -295,4 +295,32 @@ fn a_panicking_done_is_a_fault_and_other_answers_still_arrive() {
     let faults = engine.faults();
     assert_eq!(faults.len(), 1);
     assert_eq!(faults[0].message(), "done panicked");
+}
+
+#[test]
+fn what_waits_for_room_runs_once_when_a_task_ends() {
+    let engine = ljos::engine();
+    let (go_tx, go_rx) = mpsc::channel::<()>();
+    spawn(
+        &engine,
+        move || go_rx.recv().expect("test lets it end"),
+        |_, _: Result<(), _>| {},
+    )
+    .expect("queued");
+    let runs = Rc::new(Cell::new(0u32));
+    let counted = Rc::clone(&runs);
+    when_room(&engine, move |_| counted.set(counted.get() + 1));
+
+    // Nothing has ended: delivering what there is runs nothing.
+    Platform::of(&engine).deliver(&engine);
+    assert_eq!(runs.get(), 0);
+
+    go_tx.send(()).expect("work is waiting");
+    finish(&engine);
+    assert_eq!(runs.get(), 1);
+
+    // Once: the next task's end does not run it again.
+    spawn(&engine, || (), |_, _: Result<(), _>| {}).expect("queued");
+    finish(&engine);
+    assert_eq!(runs.get(), 1);
 }
