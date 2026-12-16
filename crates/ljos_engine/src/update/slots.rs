@@ -16,8 +16,8 @@
 //! still trying knows the program ran it and ended without promoting it,
 //! by a crash or by never showing it was healthy, and rolls it back.
 //! [`Trial`] promotes it once the program has run it a quiet while with
-//! no supervisor down, and, when the program asks, once it says the
-//! update is healthy.
+//! no supervisor down and no fault that reached the application, and,
+//! when the program asks, once it says the update is healthy.
 
 use std::cell::RefCell;
 use std::fmt;
@@ -395,9 +395,10 @@ fn sync_dir(_: &Path) -> io::Result<()> {
 
 /// A program's update on trial, as it runs (ARCHITECTURE §12.2): promoted
 /// once the program has run it [`quiet`](Self::begin) long with no
-/// supervisor down, and, when it is held, once the program also says it is
-/// healthy ([`healthy`](Self::healthy)); rolled back at once when a
-/// supervisor is down then. One not promoted when the program ends is
+/// supervisor down and no fault that reached the application
+/// ([`Engine::application_fault`]), and, when it is held, once the program
+/// also says it is healthy ([`healthy`](Self::healthy)); rolled back at
+/// once when either is so then. One not promoted when the program ends is
 /// rolled back at its next start. Nothing polls: the quiet's end is a
 /// timer of the engine's.
 #[derive(Debug, Default)]
@@ -487,6 +488,17 @@ impl Trial {
                 engine,
                 &on,
                 &format!("the supervisor {} gave up", down.join(", ")),
+            );
+            return;
+        }
+        // A boundary that gave up with none around it handed its fault to
+        // the application, and one that shows no fault of its own is not
+        // counted down: the fault no boundary took says so for both.
+        if let Some(fault) = engine.application_fault() {
+            Self::roll(
+                engine,
+                &on,
+                &format!("a fault no supervisor took: {}", fault.fault),
             );
             return;
         }

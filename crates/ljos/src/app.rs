@@ -452,7 +452,7 @@ impl<M> App<M> {
     /// [`Slots::stage`](crate::update::Slots::stage), runs on trial at the
     /// next start: it is kept (promoted) once the program has run it
     /// [`TRIAL_QUIET`](crate::update::TRIAL_QUIET) long with no supervisor
-    /// down, and, when the slots are [`held`](UpdateSlots::held), once the
+    /// down and no fault that reached the application, and, when the slots are [`held`](UpdateSlots::held), once the
     /// program also says it is healthy
     /// ([`Trial::healthy`](crate::update::Trial::healthy)). A trial the
     /// program ends before then, by a crash or otherwise, is rolled back at
@@ -1603,7 +1603,8 @@ impl UpdateSlots {
         &self.dir
     }
 
-    /// A trial is promoted after `quiet` with no supervisor down. The
+    /// A trial is promoted after `quiet` with no supervisor down and no
+    /// fault that reached the application. The
     /// variable [`TRIAL_MS_VAR`](crate::update::TRIAL_MS_VAR) wins over it.
     #[must_use]
     pub fn quiet(mut self, quiet: std::time::Duration) -> Self {

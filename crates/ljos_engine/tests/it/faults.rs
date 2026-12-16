@@ -1104,8 +1104,9 @@ fn a_creation_job_whose_on_done_panics_on_success_keeps_its_object() {
 // ---------------------------------------------------------- updates on trial
 
 /// An update on trial is promoted only if nothing gave up while it ran: a
-/// supervisor down when its quiet is over rolls it back, whatever the
-/// program said of its health.
+/// boundary that gave up with none around it, its fault the application's
+/// when the quiet is over, rolls it back, whatever the program said of its
+/// health.
 #[test]
 fn an_update_on_trial_is_rolled_back_when_a_supervisor_has_given_up() {
     use ljos_engine::update::{Slots, Trial};
@@ -1126,8 +1127,8 @@ fn an_update_on_trial_is_rolled_back_when_a_supervisor_has_given_up() {
         h.clock.advance(Duration::from_millis(100));
     }
     assert!(
-        e.supervisors().iter().any(|s| s.down),
-        "the guard gave up: {:?}",
+        e.application_fault().is_some(),
+        "the guard gave up and handed its fault on: {:?}",
         e.supervisors()
     );
     assert!(Trial::of(e).is_on(), "its quiet is not over yet");
