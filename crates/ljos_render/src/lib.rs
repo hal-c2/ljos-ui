@@ -1,27 +1,53 @@
 //! Retained render tree, display lists, compose, hit testing and backends.
 //!
-//! See ARCHITECTURE.md sections 7.1 and 7.2. The crate has two backends:
+//! See ARCHITECTURE.md sections 7.1 and 7.2. The crate has three backends:
 //!
-//! * **R** ([`VelloCpuReference`]): deterministic vello_cpu renderer for tests,
-//!   Qt comparison and GPU-less fallback.
+//! * **R** ([`VelloCpuReference`], with `std`): deterministic vello_cpu
+//!   renderer for tests, Qt comparison and GPU-less fallback.
 //! * **B0** (`b0` module, feature `b0`, default on): epaint shapes with cached
 //!   meshes. It and its private modules (`b0_shape`, `glyph_atlas`,
 //!   `image_atlas`) are the only places in this crate that name egui.
+//! * **T** ([`TileRenderer`]): draws the damaged parts of a frame into a
+//!   caller-owned 16-bit (RGB565) band of lines, with buffers of a size it
+//!   states, for a device with no GPU and little memory. It builds without
+//!   std.
+//!
+//! Without the default `std` feature the crate needs only an allocator: the
+//! display list, the render tree, compose, damage, images and T. Shader
+//! effects, 3D views and backdrop materials, R, B0, PNG and font outlines
+//! are std's.
 
+#![cfg_attr(not(feature = "std"), no_std)]
+
+extern crate alloc;
+
+#[cfg(feature = "std")]
 mod backdrop;
 mod backend;
 mod blend;
+mod brush;
+#[cfg(feature = "std")]
 mod canvas;
 mod compose;
+mod counter;
 mod damage;
 mod display_list;
+#[cfg(not(feature = "std"))]
+mod float;
+#[cfg(feature = "std")]
 mod glyph;
 mod image;
+#[cfg(feature = "std")]
 mod raster;
 mod rgba;
+#[cfg(feature = "std")]
 pub mod scene3d;
+#[cfg(feature = "std")]
 mod shader;
+#[cfg(feature = "std")]
 mod shape;
+mod snap;
+pub mod tile;
 mod tree;
 
 #[cfg(feature = "b0")]
@@ -33,6 +59,7 @@ mod glyph_atlas;
 #[cfg(feature = "b0")]
 mod image_atlas;
 
+#[cfg(feature = "std")]
 pub use backdrop::{
     BLUR_PASS_SIZE, BLUR_TAIL_SCALE, BLUR_WGSL, BackdropFrame, BackdropOp, BackdropShadow,
     BackdropShape, BackdropTally, BlurPlan, Captured, Field, GLASS_WGSL, GlassUniforms, HYSTERESIS,
@@ -45,6 +72,7 @@ pub use backend::{
     BackendMemory, EncodeStats, FrameView, MemoryPressure, RenderBackend, RenderError, RgbaImage,
 };
 pub use blend::{BLEND_UNIFORMS_SIZE, BLEND_WGSL, BlendMode, blend_uniforms};
+#[cfg(feature = "std")]
 pub use canvas::{CanvasPaint, CanvasPainter, CanvasShadow, DrawState};
 pub use compose::{
     ClipEntry, ClipId, ComposeStats, FrameSnapshot, PaintItem, hit_test, hit_test_seen,
@@ -57,6 +85,7 @@ pub use display_list::{
     LinearGradient, Paint, PaintContent, PaintCx, PathStyle, PositionedGlyph, ShapeStyle, Spread,
     TextAlign, TileMode, fill_area,
 };
+#[cfg(feature = "std")]
 pub use glyph::{
     FontTables, GlyphOutlines, Os2Table, color_glyph_ink, font_tables, glyph_advances,
     glyph_ink_bounds, run_has_color_glyphs,
@@ -65,14 +94,23 @@ pub use image::{
     ImageAlign, ImageBlit, ImageEncoding, ImageError, ImageFit, ImageHandle, ImagePlacement,
     MakeAgain, PixelData, WeakImage, image_blit, nine_patch_blits, painted_size, place_image,
 };
+#[cfg(feature = "std")]
 pub use ljos_3d;
 /// The programs a [`ShaderOp`] runs.
+#[cfg(feature = "std")]
 pub use ljos_shader;
+#[cfg(feature = "std")]
 pub use raster::{RasterConfig, TextMode, VelloCpuReference};
 pub use rgba::Rgba;
+#[cfg(feature = "std")]
 pub use shader::{Cull, ShaderOp, ShaderTexture, Viewport};
+pub use tile::{
+    AlphaMask, DEFAULT_TILE_PIXELS, GlyphMask, GlyphMasks, NoGlyphs, Rgb565Target, TileError,
+    TileRenderer, TileStats,
+};
 pub use tree::{ClipSpec, Dirty, LayerSpec, NodeId, RenderNode, RenderTree, TreeError, TreeMemory};
 
-/// Geometry types. Re-exported from vello_cpu so the whole workspace sees one
-/// version of kurbo and peniko.
-pub use vello_cpu::{kurbo, peniko};
+/// Geometry and colour types: the peniko vello_cpu re-exports, so the whole
+/// workspace sees one version of kurbo and peniko, with or without std.
+pub use peniko;
+pub use peniko::kurbo;

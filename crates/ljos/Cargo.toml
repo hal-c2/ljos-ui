@@ -42,7 +42,7 @@ ljos_runtime = { path = "../ljos_runtime" }
 # The display list a native item paints into (`ljos::item`), and with
 # `render` the CPU reference renderer behind `ljos::render`. Without B0,
 # so the facade names no egui. `ljos_quick` links both already.
-ljos_render = { path = "../ljos_render", default-features = false }
+ljos_render = { path = "../ljos_render", default-features = false, features = ["std"] }
 # The text engine a native item lays its text out with (`ljos::item`).
 ljos_text = { path = "../ljos_text", default-features = false }
 # Locale data for `ljos::locale`; the engine links it already. Without

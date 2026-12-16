@@ -1,5 +1,9 @@
-//! The backend contract shared by R (vello_cpu) and B0 (epaint).
+//! The backend contract shared by R (vello_cpu), B0 (epaint) and T (16-bit
+//! tiles).
 
+#[cfg(feature = "std")]
+use alloc::vec;
+use alloc::vec::Vec;
 use thiserror::Error;
 
 use crate::compose::FrameSnapshot;
@@ -113,13 +117,16 @@ pub enum RenderError {
         /// Requested height.
         height: u32,
     },
-    /// PNG encoding failed.
+    /// PNG encoding failed (only with std).
+    #[cfg(feature = "std")]
     #[error("png encode: {0}")]
     PngEncode(#[from] png::EncodingError),
-    /// PNG decoding failed.
+    /// PNG decoding failed (only with std).
+    #[cfg(feature = "std")]
     #[error("png decode: {0}")]
     PngDecode(#[from] png::DecodingError),
-    /// A PNG used a colour type this helper does not read.
+    /// A PNG used a colour type this helper does not read (only with std).
+    #[cfg(feature = "std")]
     #[error("unsupported png format {0:?}")]
     PngFormat(png::ColorType),
 }
@@ -151,6 +158,7 @@ impl RgbaImage {
     }
 
     /// Encode as an 8-bit RGBA PNG.
+    #[cfg(feature = "std")]
     pub fn to_png(&self) -> Result<Vec<u8>, RenderError> {
         let mut out = Vec::new();
         let mut enc = png::Encoder::new(&mut out, self.width, self.height);
@@ -163,6 +171,7 @@ impl RgbaImage {
     }
 
     /// Decode an 8-bit RGBA or RGB PNG.
+    #[cfg(feature = "std")]
     pub fn from_png(bytes: &[u8]) -> Result<Self, RenderError> {
         let mut dec = png::Decoder::new(std::io::Cursor::new(bytes));
         dec.set_transformations(png::Transformations::normalize_to_color8());

@@ -23,6 +23,8 @@
 //! clamped.
 
 use crate::Rgba;
+#[cfg(not(feature = "std"))]
+use crate::float::FloatExt;
 use crate::peniko;
 
 /// How a group's colours are mixed with the colours beneath it.

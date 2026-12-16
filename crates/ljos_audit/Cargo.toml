@@ -20,7 +20,7 @@ ljos_drive = { path = "../ljos_drive" }
 ljos_engine = { path = "../ljos_engine" }
 ljos_quick = { path = "../ljos_quick" }
 # The last frame: what is painted where. No egui.
-ljos_render = { path = "../ljos_render", default-features = false }
+ljos_render = { path = "../ljos_render", default-features = false, features = ["std"] }
 ljos_runtime = { path = "../ljos_runtime" }
 serde_json = { workspace = true, features = ["std"] }
 thiserror = { workspace = true, features = ["std"] }

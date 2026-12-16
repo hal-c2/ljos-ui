@@ -53,7 +53,7 @@ notify.workspace = true
 ljos_mcp_core = { path = "../ljos_mcp_core", features = ["inspect", "http"], optional = true }
 # The outline is the accessibility tree; a picture is drawn by the R backend.
 ljos_a11y = { path = "../ljos_a11y", optional = true }
-ljos_render = { path = "../ljos_render", default-features = false, optional = true }
+ljos_render = { path = "../ljos_render", default-features = false, features = ["std"], optional = true }
 # Acts settle, aim, type and let time pass the way every other driver does.
 ljos_drive = { path = "../ljos_drive", optional = true }
 # `app_audit`: the design audit, on the scene the inspector looks at.
@@ -94,7 +94,7 @@ windows-sys = { workspace = true, optional = true, features = [
 
 [dev-dependencies]
 # The end-to-end test makes a scene of the right size.
-ljos_render = { path = "../ljos_render", default-features = false }
+ljos_render = { path = "../ljos_render", default-features = false, features = ["std"] }
 tempfile.workspace = true
 # The inspector's tests drive it as a client in the same process.
 ljos_mcp_core = { path = "../ljos_mcp_core", features = ["inspect", "http", "client"] }

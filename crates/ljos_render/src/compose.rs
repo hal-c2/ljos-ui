@@ -5,9 +5,10 @@
 //! testing reads the same snapshot in reverse, so paint, hit-testing and
 //! accessibility order cannot drift apart (section 7.1, "Paint order").
 
-use std::sync::Arc;
+use alloc::sync::Arc;
+use alloc::vec::Vec;
 
-use vello_cpu::kurbo::{Affine, Point, Rect, RoundedRect, Shape, Size};
+use peniko::kurbo::{Affine, Point, Rect, RoundedRect, Shape, Size};
 
 use crate::display_list::DisplayList;
 use crate::tree::{ClipSpec, Dirty, NodeId, RenderTree};
@@ -443,7 +444,7 @@ impl RenderTree {
         self.ensure_order(id);
         // Taken while the children are walked, as `compose_fresh` does, and
         // put back after, rather than copied for every node of the subtree.
-        let order = std::mem::take(&mut self.nodes[id].paint_order);
+        let order = core::mem::take(&mut self.nodes[id].paint_order);
         let n = &self.nodes[id];
         let neg = n.neg_count as usize;
         let item = PaintItem {
@@ -662,7 +663,7 @@ impl RenderTree {
         }
 
         self.ensure_order(id);
-        let order = std::mem::take(&mut self.nodes[id].paint_order);
+        let order = core::mem::take(&mut self.nodes[id].paint_order);
         let neg = self.nodes[id].neg_count as usize;
         for c in &order[..neg] {
             self.compose_node(*c, &here, walk);

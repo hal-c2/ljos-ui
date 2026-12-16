@@ -22,16 +22,24 @@
 //! they replace and where they differ, so B0 changes only that much of the
 //! texture it already has. R draws a successor as any new image.
 
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::sync::{Arc, Mutex, OnceLock, PoisonError, Weak};
+use alloc::boxed::Box;
+use alloc::sync::{Arc, Weak};
+use alloc::vec;
+use alloc::vec::Vec;
+use core::sync::atomic::{AtomicBool, Ordering};
 
+use ljos_runtime::sync::{Lock, OnceLock};
+
+use peniko::kurbo::{Rect, Size};
 use thiserror::Error;
-use vello_cpu::kurbo::{Rect, Size};
 
+use crate::counter::IdCounter;
 use crate::damage::PixelRect;
 use crate::display_list::{Insets, TileMode};
+#[cfg(not(feature = "std"))]
+use crate::float::FloatExt;
 
-static NEXT_IMAGE_ID: AtomicU64 = AtomicU64::new(1);
+static NEXT_IMAGE_ID: IdCounter = IdCounter::starting_at(1);
 
 /// Pixel data that does not describe an image.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Error)]
@@ -62,7 +70,7 @@ struct Pixels {
     height: u32,
     /// Premultiplied RGBA8, row-major, top row first. None once let go
     /// after an upload, until something reads them.
-    data: Mutex<Option<Arc<Vec<u8>>>>,
+    data: Lock<Option<Arc<Vec<u8>>>>,
     opaque: bool,
     encoding: ImageEncoding,
     /// How to make `data` again once it is let go.
@@ -112,8 +120,8 @@ pub struct MakeAgain {
     pub make: Arc<dyn Fn() -> Option<Vec<u8>> + Send + Sync>,
 }
 
-impl std::fmt::Debug for MakeAgain {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+impl core::fmt::Debug for MakeAgain {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         f.debug_struct("MakeAgain")
             .field("holds", &self.holds)
             .finish_non_exhaustive()
@@ -124,7 +132,7 @@ impl std::fmt::Debug for MakeAgain {
 #[derive(Clone)]
 pub struct PixelData(Arc<Vec<u8>>);
 
-impl std::ops::Deref for PixelData {
+impl core::ops::Deref for PixelData {
     type Target = [u8];
     fn deref(&self) -> &[u8] {
         &self.0
@@ -137,8 +145,8 @@ impl AsRef<[u8]> for PixelData {
     }
 }
 
-impl std::fmt::Debug for PixelData {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+impl core::fmt::Debug for PixelData {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         self.0.fmt(f)
     }
 }
@@ -192,8 +200,8 @@ pub struct ImageHandle(Arc<Pixels>);
 #[derive(Clone)]
 pub struct WeakImage(Weak<Pixels>);
 
-impl std::fmt::Debug for ImageHandle {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+impl core::fmt::Debug for ImageHandle {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         f.debug_struct("ImageHandle")
             .field("id", &self.0.id)
             .field("width", &self.0.width)
@@ -202,8 +210,8 @@ impl std::fmt::Debug for ImageHandle {
     }
 }
 
-impl std::fmt::Debug for WeakImage {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+impl core::fmt::Debug for WeakImage {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         f.debug_struct("WeakImage")
             .field("alive", &self.is_alive())
             .finish()
@@ -249,10 +257,10 @@ impl ImageHandle {
         check(width, height, data.len())?;
         let opaque = data.as_chunks::<4>().0.iter().all(|p| p[3] == 255);
         Ok(Self(Arc::new(Pixels {
-            id: NEXT_IMAGE_ID.fetch_add(1, Ordering::Relaxed),
+            id: NEXT_IMAGE_ID.next(),
             width,
             height,
-            data: Mutex::new(Some(Arc::new(data))),
+            data: Lock::new(Some(Arc::new(data))),
             opaque,
             encoding: ImageEncoding::Premultiplied,
             again: OnceLock::new(),
@@ -266,10 +274,10 @@ impl ImageHandle {
     pub fn from_rgbe(width: u32, height: u32, data: Vec<u8>) -> Result<Self, ImageError> {
         check(width, height, data.len())?;
         Ok(Self(Arc::new(Pixels {
-            id: NEXT_IMAGE_ID.fetch_add(1, Ordering::Relaxed),
+            id: NEXT_IMAGE_ID.next(),
             width,
             height,
-            data: Mutex::new(Some(Arc::new(data))),
+            data: Lock::new(Some(Arc::new(data))),
             opaque: true,
             encoding: ImageEncoding::Rgbe,
             again: OnceLock::new(),
@@ -285,10 +293,10 @@ impl ImageHandle {
         check(width, height, data.len())?;
         let opaque = data.as_chunks::<4>().0.iter().all(|p| p[3] == 255);
         Ok(Self(Arc::new(Pixels {
-            id: NEXT_IMAGE_ID.fetch_add(1, Ordering::Relaxed),
+            id: NEXT_IMAGE_ID.next(),
             width,
             height,
-            data: Mutex::new(Some(Arc::new(data))),
+            data: Lock::new(Some(Arc::new(data))),
             opaque,
             encoding: ImageEncoding::Straight,
             again: OnceLock::new(),
@@ -367,10 +375,10 @@ impl ImageHandle {
                 })
             });
         Self(Arc::new(Pixels {
-            id: NEXT_IMAGE_ID.fetch_add(1, Ordering::Relaxed),
+            id: NEXT_IMAGE_ID.next(),
             width,
             height,
-            data: Mutex::new(Some(Arc::new(data))),
+            data: Lock::new(Some(Arc::new(data))),
             opaque,
             encoding,
             again: OnceLock::new(),
@@ -452,14 +460,15 @@ impl ImageHandle {
     }
 
     fn pixels(&self, reader: bool) -> PixelData {
-        let mut data = self.0.data.lock().unwrap_or_else(PoisonError::into_inner);
-        if let Some(d) = &*data {
-            return PixelData(Arc::clone(d));
+        if let Some(d) = self.0.data.read(|d| d.as_ref().map(Arc::clone)) {
+            return PixelData(d);
         }
         if reader {
             self.0.read_back.store(true, Ordering::Relaxed);
         }
         let len = self.byte_len();
+        // Made outside the lock: decoding takes long, and without std the
+        // lock is a critical section that holds off interrupts.
         let made = self
             .0
             .again
@@ -469,8 +478,12 @@ impl ImageHandle {
             // What the pixels were made from is gone or changed: the
             // image reads as transparent rather than as something else.
             .unwrap_or_else(|| vec![0; len]);
-        let made = Arc::new(made);
-        *data = Some(Arc::clone(&made));
+        // Two readers that both found nothing made the same pixels: the
+        // first one stored is what both hand out.
+        let made = self
+            .0
+            .data
+            .write(|data| Arc::clone(data.get_or_insert_with(|| Arc::new(made))));
         PixelData(made)
     }
 
@@ -507,21 +520,18 @@ impl ImageHandle {
         {
             return false;
         }
-        let mut data = self.0.data.lock().unwrap_or_else(PoisonError::into_inner);
-        if data.as_ref().is_some_and(|d| Arc::strong_count(d) == 1) {
-            *data = None;
-            return true;
-        }
-        false
+        self.0.data.write(|data| {
+            let only = data.as_ref().is_some_and(|d| Arc::strong_count(d) == 1);
+            if only {
+                *data = None;
+            }
+            only
+        })
     }
 
     /// Whether the pixels are held in memory now.
     pub fn is_resident(&self) -> bool {
-        self.0
-            .data
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .is_some()
+        self.0.data.read(Option::is_some)
     }
 
     /// True when every pixel is fully opaque.

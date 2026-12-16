@@ -79,7 +79,7 @@ ljos_webrtc = { path = "../ljos_webrtc", optional = true }
 # `ljos render --network`: the fetcher a desktop application has; and the
 # workers, which `ljos run` has as a desktop application does.
 ljos_platform = { path = "../ljos_platform", features = ["http", "worker"] }
-ljos_render = { path = "../ljos_render", default-features = false }
+ljos_render = { path = "../ljos_render", default-features = false, features = ["std"] }
 ljos_runtime = { path = "../ljos_runtime" }
 # `ljos test`: the QtTest runner, the IR it is given, and the type oracle
 # that tells the compiler what `TestCase` is.

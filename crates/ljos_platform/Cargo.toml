@@ -84,7 +84,7 @@ tempfile.workspace = true
 ljos_a11y = { path = "../ljos_a11y" }
 ljos_controls = { path = "../ljos_controls" }
 ljos_quick = { path = "../ljos_quick" }
-ljos_render = { path = "../ljos_render", default-features = false }
+ljos_render = { path = "../ljos_render", default-features = false, features = ["std"] }
 ljos_test = { path = "../ljos_test" }
 
 # file_access's tests make a named pipe with the call, which iOS has
