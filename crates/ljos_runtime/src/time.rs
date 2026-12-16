@@ -145,7 +145,8 @@ static HOST_CLOCK: crate::sync::OnceLock<&'static dyn Clock> = crate::sync::Once
 
 /// Gives [`Instant`] the host's monotonic clock. Only the first call counts:
 /// a clock that changed under measurements already taken would make them
-/// mean nothing.
+/// mean nothing. The clock is the device's own timer, never [`HostClock`],
+/// which reads the clock given here and so would call itself.
 ///
 /// # Errors
 ///
