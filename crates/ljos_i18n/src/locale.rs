@@ -4,6 +4,12 @@
 //! Everything here comes from ICU4X (CLDR), so a value can differ from Qt's
 //! where Qt's own locale data differs from CLDR's.
 
+use alloc::borrow::ToOwned;
+use alloc::format;
+use alloc::string::String;
+use alloc::string::ToString;
+use alloc::vec;
+use alloc::vec::Vec;
 use icu_decimal::{
     DecimalFormatter,
     input::Decimal,
@@ -79,10 +85,19 @@ pub struct SystemLocale {
 }
 
 impl SystemLocale {
-    /// The categories of this process's environment.
+    /// The categories of this process's environment; without `std`, the
+    /// `C` locale's.
     #[must_use]
     pub fn from_env() -> Self {
-        Self::from_vars(|k| std::env::var(k).ok())
+        #[cfg(feature = "std")]
+        {
+            Self::from_vars(|k| std::env::var(k).ok())
+        }
+        // No environment: every category is the `C` locale.
+        #[cfg(not(feature = "std"))]
+        {
+            Self::from_vars(|_| None)
+        }
     }
 
     /// The categories an environment names, `var` reading its variables.

@@ -14,12 +14,13 @@
 # itself, which tasks:smoke runs.
 
 @ljos-only @headless
-Feature: The IR, the reactive graph and the runtime build with no standard library
+Feature: The IR, the reactive graph, the runtime and localisation build with no standard library
   A device with no operating system (a microcontroller) runs the same
   code a desktop does, not a build of its own: the compiled form of a
-  file (ljos_ir), the reactive graph under every binding (ljos_reactive)
-  and the runtime core that schedules frames, timers, lanes and supervised
-  children (ljos_runtime) need an allocator and nothing else.
+  file (ljos_ir), the reactive graph under every binding (ljos_reactive),
+  the runtime core that schedules frames, timers, lanes and supervised
+  children (ljos_runtime) and the catalogues, plural rules, numbers and
+  dates of localisation (ljos_i18n) need an allocator and nothing else.
   `mise run check:nostd` builds them, without their default `std` feature,
   for a bare-metal target, which has `core` and `alloc` and no `std`, and
   lints them there. Anything that asks for the standard library again, in
@@ -63,13 +64,13 @@ Feature: The IR, the reactive graph and the runtime build with no standard libra
       """
     And the author's environment has "PATH" set to "{project}/bin:{PATH}"
 
-  Scenario: The IR, the reactive graph and the runtime are built and linted without std for a bare-metal target
+  Scenario: The IR, the reactive graph, the runtime and localisation are built and linted without std for a bare-metal target
     When the author runs "mise-tasks/check/nostd"
     Then the command exits with status 0
     And the file "built.log" is:
       """
-      cargo build -p ljos_ir -p ljos_reactive -p ljos_runtime --no-default-features --target riscv32imac-unknown-none-elf
-      cargo clippy -p ljos_ir -p ljos_reactive -p ljos_runtime --no-default-features --target riscv32imac-unknown-none-elf -- -D warnings
+      cargo build -p ljos_ir -p ljos_reactive -p ljos_runtime -p ljos_i18n --no-default-features --target riscv32imac-unknown-none-elf
+      cargo clippy -p ljos_ir -p ljos_reactive -p ljos_runtime -p ljos_i18n --no-default-features --target riscv32imac-unknown-none-elf -- -D warnings
       """
 
   Scenario: Anything that asks for the standard library again fails the task
@@ -80,7 +81,7 @@ Feature: The IR, the reactive graph and the runtime build with no standard libra
     When the author runs "mise-tasks/check/nostd"
     Then the command exits with status 101
     And the command's output mentions "error[E0463]"
-    And the file "built.log" mentions "cargo build -p ljos_ir -p ljos_reactive -p ljos_runtime --no-default-features"
+    And the file "built.log" mentions "cargo build -p ljos_ir -p ljos_reactive -p ljos_runtime -p ljos_i18n --no-default-features"
 
   Scenario: A Rust without the bare-metal target says how to add it
     Given the file "installed":

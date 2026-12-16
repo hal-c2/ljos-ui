@@ -6,6 +6,8 @@
 //! one, a sign before the number, an exponent, and `inf` or `nan`.
 
 use crate::locale::{Grouping, LocaleInfo};
+use alloc::string::String;
+use alloc::vec;
 
 /// The marks a right-to-left locale writes around its signs.
 const BIDI_MARKS: [char; 3] = ['\u{061C}', '\u{200E}', '\u{200F}'];

@@ -6,6 +6,9 @@
 //! `C` locale has English names, Monday first and digits for narrow names,
 //! as a running Qt 6.11 reports.
 
+use alloc::borrow::ToOwned;
+use alloc::string::String;
+use alloc::string::ToString;
 use icu_calendar::{Gregorian, types::Weekday, week::WeekInformation};
 use icu_datetime::input::{Date, DateTime, Time};
 use icu_datetime::pattern::{DateTimePattern, FixedCalendarDateTimeNames};

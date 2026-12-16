@@ -7,7 +7,11 @@
 //! every marker carrying the lowest number in the string, so
 //! `"%2 of %1".arg(a).arg(b)` puts `a` at `%1` whatever the order.
 
-use std::fmt::Write as _;
+use alloc::borrow::ToOwned;
+use alloc::format;
+use alloc::string::String;
+use alloc::vec::Vec;
+use core::fmt::Write as _;
 
 use crate::LocaleInfo;
 
@@ -118,7 +122,7 @@ pub fn number(value: f64) -> String {
     if value.is_infinite() {
         return if value < 0.0 { "-inf" } else { "inf" }.to_owned();
     }
-    if value.fract() == 0.0 && (f64::from(i32::MIN)..=f64::from(i32::MAX)).contains(&value) {
+    if value % 1.0 == 0.0 && (f64::from(i32::MIN)..=f64::from(i32::MAX)).contains(&value) {
         // Adding zero turns the negative zero into the one that prints as "0".
         return format!("{:.0}", value + 0.0);
     }
@@ -175,10 +179,10 @@ fn fixed(value: f64, decimals: usize) -> String {
     if value.is_sign_negative() && digits.iter().any(|d| *d != b'0') {
         out.push('-');
     }
-    out.push_str(std::str::from_utf8(&digits[..point]).unwrap_or("0"));
+    out.push_str(core::str::from_utf8(&digits[..point]).unwrap_or("0"));
     if decimals > 0 {
         out.push('.');
-        out.push_str(std::str::from_utf8(&digits[point..]).unwrap_or(""));
+        out.push_str(core::str::from_utf8(&digits[point..]).unwrap_or(""));
     }
     out
 }
@@ -205,7 +209,7 @@ fn scientific(value: f64, decimals: usize) -> (String, i32) {
     out.push(char::from(digits[0]));
     if decimals > 0 {
         out.push('.');
-        out.push_str(std::str::from_utf8(&digits[1..]).unwrap_or(""));
+        out.push_str(core::str::from_utf8(&digits[1..]).unwrap_or(""));
     }
     (out, exponent)
 }

@@ -16,6 +16,9 @@
 //! Long names, and the abbreviations a language other than English uses,
 //! are CLDR's, through ICU4X.
 
+use alloc::borrow::ToOwned;
+use alloc::format;
+use alloc::string::String;
 use icu_datetime::NoCalendarFormatter;
 use icu_datetime::fieldsets::zone::{SpecificLong, SpecificShort};
 use icu_datetime::input::{TimeZone, TimeZoneInfo, UtcOffset};
@@ -143,14 +146,17 @@ pub(crate) fn offset_name(offset: i32, long: bool) -> String {
     }
 }
 
-#[cfg(any(
-    target_os = "linux",
-    target_os = "android",
-    target_vendor = "apple",
-    target_os = "freebsd",
-    target_os = "netbsd",
-    target_os = "openbsd",
-    target_os = "dragonfly",
+#[cfg(all(
+    feature = "std",
+    any(
+        target_os = "linux",
+        target_os = "android",
+        target_vendor = "apple",
+        target_os = "freebsd",
+        target_os = "netbsd",
+        target_os = "openbsd",
+        target_os = "dragonfly",
+    )
 ))]
 mod platform {
     use std::ffi::CStr;
@@ -164,7 +170,7 @@ mod platform {
             return LocalZone::default();
         };
         // SAFETY: `tm` is plain data, for which all zeros is a value.
-        let mut tm: libc::tm = unsafe { std::mem::zeroed() };
+        let mut tm: libc::tm = unsafe { core::mem::zeroed() };
         // SAFETY: both pointers are to locals that outlive the call.
         if unsafe { libc::localtime_r(&raw const time, &raw mut tm) }.is_null() {
             return LocalZone::default();
@@ -242,7 +248,7 @@ mod platform {
     }
 }
 
-#[cfg(target_os = "windows")]
+#[cfg(all(feature = "std", target_os = "windows"))]
 mod platform {
     use windows_sys::Win32::Foundation::SYSTEMTIME;
     use windows_sys::Win32::System::Time::{
@@ -257,13 +263,13 @@ mod platform {
     pub(super) fn at(unix_ms: i64) -> LocalZone {
         // SAFETY: the structure is plain data, for which all zeros is a
         // value, and the system fills it.
-        let mut zone: DYNAMIC_TIME_ZONE_INFORMATION = unsafe { std::mem::zeroed() };
+        let mut zone: DYNAMIC_TIME_ZONE_INFORMATION = unsafe { core::mem::zeroed() };
         if unsafe { GetDynamicTimeZoneInformation(&mut zone) } == TIME_ZONE_ID_INVALID {
             return LocalZone::default();
         }
         let utc = system_time(unix_ms);
         // SAFETY: as above.
-        let mut local: SYSTEMTIME = unsafe { std::mem::zeroed() };
+        let mut local: SYSTEMTIME = unsafe { core::mem::zeroed() };
         // SAFETY: the pointers are to locals that outlive the call.
         let offset = if unsafe { SystemTimeToTzSpecificLocalTimeEx(&zone, &utc, &mut local) } != 0 {
             i32::try_from((unix_ms_of(&local) - unix_ms.div_euclid(60_000) * 60_000) / 1000)
@@ -308,15 +314,18 @@ mod platform {
     }
 }
 
-#[cfg(not(any(
-    target_os = "linux",
-    target_os = "android",
-    target_vendor = "apple",
-    target_os = "freebsd",
-    target_os = "netbsd",
-    target_os = "openbsd",
-    target_os = "dragonfly",
-    target_os = "windows",
+#[cfg(not(all(
+    feature = "std",
+    any(
+        target_os = "linux",
+        target_os = "android",
+        target_vendor = "apple",
+        target_os = "freebsd",
+        target_os = "netbsd",
+        target_os = "openbsd",
+        target_os = "dragonfly",
+        target_os = "windows",
+    )
 )))]
 mod platform {
     use super::LocalZone;

@@ -10,7 +10,13 @@
 //! [`TsFile::catalog`] is what the runtime uses of it, and
 //! [`TsFile::merge`] is what `ljos i18n extract` does to it.
 
-use std::fmt::Write as _;
+use alloc::borrow::ToOwned;
+use alloc::format;
+use alloc::string::String;
+use alloc::string::ToString;
+use alloc::vec;
+use alloc::vec::Vec;
+use core::fmt::Write as _;
 
 use quick_xml::{
     Reader, XmlVersion,
@@ -147,7 +153,7 @@ struct Parser<'a> {
 type TsResult<T> = Result<T, TsError>;
 
 impl<'a> Parser<'a> {
-    fn error(&self, message: impl std::fmt::Display) -> TsError {
+    fn error(&self, message: impl core::fmt::Display) -> TsError {
         let at = usize::try_from(self.reader.error_position()).unwrap_or(usize::MAX);
         let at = at.min(self.text.len());
         let line = self.text.as_bytes()[..at]
@@ -644,7 +650,7 @@ impl TsFile {
         }
 
         // Carry over what translators did.
-        let mut old = std::mem::take(&mut self.contexts);
+        let mut old = core::mem::take(&mut self.contexts);
         for context in &mut fresh {
             for m in &mut context.messages {
                 report.found += 1;

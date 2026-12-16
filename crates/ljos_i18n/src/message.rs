@@ -13,8 +13,13 @@
 //! quoted text that ends at the next lone apostrophe. Any other apostrophe
 //! is itself, so `don't` needs no escaping.
 
-use std::collections::BTreeSet;
-use std::fmt::Write as _;
+use alloc::borrow::ToOwned;
+use alloc::collections::BTreeSet;
+use alloc::format;
+use alloc::string::String;
+use alloc::string::ToString;
+use alloc::vec::Vec;
+use core::fmt::Write as _;
 
 use icu_decimal::input::Decimal;
 use icu_locale::{LanguageIdentifier, Locale};
@@ -55,7 +60,7 @@ impl Value {
     /// integers below 2⁵³ and the shortest decimals).
     #[must_use]
     pub fn number(n: f64) -> Self {
-        let text = if n.fract() == 0.0 && n.abs() < 9.007_199_254_740_992e15 {
+        let text = if n % 1.0 == 0.0 && n.abs() < 9.007_199_254_740_992e15 {
             // An integral f64 below 2^53 converts to i64 exactly.
             #[allow(clippy::cast_possible_truncation)]
             let i = n as i64;
@@ -327,7 +332,7 @@ impl Parser {
         let mut text = String::new();
         let flush = |text: &mut String, parts: &mut Vec<Part>| {
             if !text.is_empty() {
-                parts.push(Part::Text(std::mem::take(text)));
+                parts.push(Part::Text(core::mem::take(text)));
             }
         };
         loop {
