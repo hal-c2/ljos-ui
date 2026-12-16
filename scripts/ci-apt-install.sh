@@ -4,8 +4,9 @@
 # Ubuntu's own archive, only packages.microsoft.com's, and every install then fails with "Unable
 # to locate package". When no source names the archive, this adds the standard ones for the
 # runner's release (the release, -updates and -security, with every component as Ubuntu's own
-# image has them, so a package installs from the same components on every runner) first. An install
-# that still fails ends the job with apt-get's status.
+# image has them, so a package installs from the same components on every runner) first. An update
+# that misses an index warns and goes on; an install that still fails ends the job with apt-get's
+# status.
 #
 # packages.microsoft.com's source on those images answers 403 (2026-12-11), apt calls it "no longer
 # signed", and `apt-get update` exits 100 for it. Nothing here installs from it, so each source file
@@ -101,5 +102,11 @@ Signed-By: /usr/share/keyrings/ubuntu-archive-keyring.gpg
 EOF
 fi
 
-as_root "$apt_get" update
+# A mirror midway through a sync serves an index of the wrong size ("Mirror sync in progress?",
+# security.ubuntu.com 2026-12-16), and `apt-get update` exits 100 though every other index came
+# and apt kept the old one. The packages may well install from what it has, so the install
+# decides: one that cannot find a package still fails the job.
+if ! as_root "$apt_get" update; then
+  echo "::warning::apt-get update could not fetch every index (a mirror midway through a sync?); installing from the ones it has" >&2
+fi
 as_root "$apt_get" install -y "$@"

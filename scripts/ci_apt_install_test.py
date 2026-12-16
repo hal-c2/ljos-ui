@@ -8,10 +8,16 @@ from pathlib import Path
 
 SCRIPT = Path(__file__).resolve().parent / "ci-apt-install.sh"
 
-# Records each call, and fails `install` when FAKE_APT_FAIL is set, with apt's status for a
-# package it cannot find.
+# Records each call, fails `update` when FAKE_APT_UPDATE_FAIL is set as apt does for an index a
+# mirror is midway through syncing, and fails `install` when FAKE_APT_FAIL is set, with apt's
+# status for a package it cannot find.
 FAKE_APT_GET = """#!/usr/bin/env bash
 echo "$*" >> "$FAKE_APT_LOG"
+if [ "$1" = update ] && [ -n "${FAKE_APT_UPDATE_FAIL:-}" ]; then
+  echo "E: Failed to fetch http://security.ubuntu.com/ubuntu/dists/resolute-security/universe/binary-amd64/Packages.xz  File has unexpected size (626692 != 626724). Mirror sync in progress?" >&2
+  echo "E: Some index files failed to download. They have been ignored, or old ones used instead." >&2
+  exit 100
+fi
 if [ "$1" = install ] && [ -n "${FAKE_APT_FAIL:-}" ]; then
   echo "E: Unable to locate package $3" >&2
   exit 100
@@ -167,6 +173,18 @@ class CiAptInstall(unittest.TestCase):
         result = self.run_script("libfontconfig1-dev", FAKE_APT_FAIL="1")
         self.assertEqual(result.returncode, 100)
         self.assertIn("Unable to locate package", result.stderr)
+
+    # A mirror midway through a sync serves an index of the wrong size, and `apt-get update`
+    # exits 100 though every other index came; the packages may well install from those.
+    def test_an_index_that_failed_to_download_still_tries_the_install(self):
+        result = self.run_script("libasound2-dev", FAKE_APT_UPDATE_FAIL="1")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(self.calls()[-1], "install -y libasound2-dev")
+        self.assertIn("::warning::", result.stderr)
+
+    def test_an_install_after_a_failed_update_fails_with_apts_status(self):
+        result = self.run_script("libasound2-dev", FAKE_APT_UPDATE_FAIL="1", FAKE_APT_FAIL="1")
+        self.assertEqual(result.returncode, 100)
 
     def test_no_codename_fails_before_apt(self):
         self.os_release.write_text('NAME="Ubuntu"\n')
