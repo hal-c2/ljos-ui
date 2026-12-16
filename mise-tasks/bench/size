@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
-#MISE description="What a program weighs: build the minimal app (bench/hello) and two corpus apps (calqlatr's controls, alarms' lists and text input) with `bundle --report` at the small profile, stripped, and print their sizes, sections and symbols by crate; --check holds the minimal app to its budget (bench/baseline/size.json, at most 2 % of growth)"
-#USAGE flag "--check" help="Build the minimal app alone and fail if its stripped size grew past what the budget allows"
-#USAGE flag "--update" help="Build the minimal app alone and write its stripped size into the budget (say why in the commit)"
-#USAGE flag "--budget <file>" help="The budget (default: bench/baseline/size.json)"
+#MISE description="What a program weighs: build the minimal app (bench/hello) and two corpus apps (calqlatr's controls, alarms' lists and text input) with `bundle --report` at the small profile, stripped, and print their sizes, sections, what .rodata holds and symbols by crate; --check holds the minimal app to its budget (bench/baseline/size.json, at most 2 % of growth); --cli weighs the ljos command instead, as cargo install builds it, against bench/baseline/cli-size.json"
+#USAGE flag "--cli" help="Weigh the ljos command (release, as mise run install builds it) instead of the applications; with --check or --update, against its own budget"
+#USAGE flag "--check" help="Build the minimal app (or, with --cli, the ljos command) alone and fail if its stripped size grew past what the budget allows"
+#USAGE flag "--update" help="Build the minimal app (or, with --cli, the ljos command) alone and write its stripped size into the budget (say why in the commit)"
+#USAGE flag "--budget <file>" help="The budget (default: bench/baseline/size.json, with --cli bench/baseline/cli-size.json)"
 #USAGE flag "--from <report>" help="Read a size.json a run wrote instead of building: with --check or --update, compare it with the budget or write it there; alone, print it as a table"
 #USAGE flag "--dry" help="Say what would be built and measured, and build nothing"
 set -euo pipefail
@@ -14,10 +15,11 @@ set -euo pipefail
 . "$(dirname "$0")/../_lib/env.sh"
 # Not cd'd to the checkout: a budget or a report named on the command line
 # is where the author is (from_asked).
-check=false update=false dry=false budget="" from=""
+check=false update=false dry=false cli=false budget="" from=""
 while [ $# -gt 0 ]; do
   case "$1" in
     --check) check=true ;;
+    --cli) cli=true ;;
     --update) update=true ;;
     --dry) dry=true ;;
     --budget) budget="${2:?--budget needs a file}"; shift ;;
@@ -30,7 +32,13 @@ while [ $# -gt 0 ]; do
 done
 [ "$check" = false ] || [ "$update" = false ] ||
   die "$(task_name): --check compares with the budget and --update rewrites it: one or the other"
-if [ -n "$budget" ]; then budget="$(from_asked "$budget")"; else budget="$ljos_root/bench/baseline/size.json"; fi
+if [ -n "$budget" ]; then
+  budget="$(from_asked "$budget")"
+elif [ "$cli" = true ]; then
+  budget="$ljos_root/bench/baseline/cli-size.json"
+else
+  budget="$ljos_root/bench/baseline/size.json"
+fi
 tool="$ljos_root/scripts/size_report.py"
 verdict=()
 [ "$check" = false ] || verdict=(check)
@@ -44,6 +52,44 @@ if [ -n "$from" ]; then
     exec python3 -I "$tool" "${verdict[@]}" "$from" --budget "$budget"
   fi
   exec python3 -I "$tool" table "$from"
+fi
+
+# The ljos command is what an author installs, and what a malleable
+# application's users run to change it: it carries the compiler, the
+# authoring server and the styles' packs, which no bundled application does,
+# so it has a budget of its own. It is weighed as `mise run install` builds
+# it (release, thin LTO, symbols kept), so the build is the one authors
+# already have.
+if [ "$cli" = true ]; then
+  out="$(checkout_dir bench-size)/ljos"
+  build=(build --release -p ljos_cli --bin ljos)
+  if [ "$dry" = true ]; then
+    echo "would build: cargo ${build[*]} (the release profile keeps the symbols the report reads)"
+    echo "would report into $out/ljos.size.json: the stripped size, the size under gzip -9, the sections (.text, .rodata, .eh_frame, .gcc_except_table, .rela.dyn, .data.rel.ro), the largest in .rodata and the symbols by crate and by family"
+    if [ ${#verdict[@]} -gt 0 ]; then
+      echo "then: python3 scripts/size_report.py ${verdict[*]} $out/ljos.size.json --budget $budget"
+    fi
+    exit 0
+  fi
+  need_python3
+  need_pinned_rust >&2
+  # Pinned: the target may be shared, and another checkout's build would
+  # put its ljos where this one's was before the report reads it.
+  built="$(cd "$ljos_root" && pin_programs "$out/pin" "${build[@]}")" ||
+    die "$(task_name): the ljos command did not build"
+  program="$(pinned_program ljos "$built")"
+  [ -n "$program" ] || die "$(task_name): the build made no ljos"
+  host="$(cd "$ljos_root" && rustc -vV | sed -n 's/^host: //p')"
+  python3 -I "$tool" report "$program" --stripped "$out/ljos" --json "$out/ljos.size.json" --name ljos \
+    --profile release --target "$host" --rustc "$(cd "$ljos_root" && rustc --version)" ||
+    die "$(task_name): the size report failed"
+  echo
+  if [ ${#verdict[@]} -gt 0 ]; then
+    exec python3 -I "$tool" "${verdict[@]}" "$out/ljos.size.json" --budget "$budget"
+  fi
+  # Said, not enforced: --check is the gate.
+  python3 -I "$tool" check "$out/ljos.size.json" --budget "$budget" || true
+  exit 0
 fi
 
 # The budget is the minimal app's alone: the corpus apps change with the

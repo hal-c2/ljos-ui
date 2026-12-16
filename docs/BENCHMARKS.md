@@ -367,6 +367,9 @@ mise run bench:size                              # the minimal app and two corpu
 mise run bench:size --check                      # the minimal app against its budget
 mise run bench:size --update                     # write a new budget (say why in the commit)
 mise run bench:size --from report.size.json      # a report already written, as a table
+mise run bench:size --cli                        # the ljos command, as mise run install builds it
+mise run bench:size --cli --check                # the ljos command against its own budget
+mise run bench:size --cli --update               # write the command's new budget (say why in the commit)
 ```
 
 **What is measured.** `bundle --report` builds the program with the profile's symbols kept
@@ -382,6 +385,12 @@ mise run bench:size --from report.size.json      # a report already written, as 
   (engine core, D-Bus and accessibility, text and fonts, GPU, script engine, …). A symbol counts
   for the first crate in its path that is not the standard library, so a `Vec<ljos_quick::X>`
   method is `ljos_quick`'s. Exception tables are their own bucket.
+- what `.rodata` holds: the symbols at its addresses by crate, and its 15 largest objects one by
+  one. A file a crate embeds with `include_bytes!` is one object there, so a pack of several MB
+  shows at its size: by its static's name when the bytes are a named array
+  (`ljos_styles::PACK`), and as an anonymous constant (`anon.<hash>.<n>`) when they are the slice
+  `include_bytes!` makes, which nothing names. The table's "Largest in .rodata" column is the
+  first of them.
 
 The same goes into `<out>.size.json` beside the program, with the profile, the target, the
 compiler and the `strip` and `nm` it used. A program stripped by `strip` may differ by a few bytes
@@ -420,6 +429,16 @@ from the budget's, the message says so: a new Rust moves sizes by itself, and th
 count. A program that shrinks passes, and the budget stays where it was until someone updates it,
 so the 2 % is measured from the last size someone meant. Growth that is meant (a feature every
 application needs, a new compiler) is written with `--update`, in a commit that says why.
+
+**The `ljos` command's budget.** The command is what an author installs, and what the users of a
+malleable application run to change it. It carries what no bundled application does: the
+compiler, the authoring server, the feature runner and every style's pack. So it has a budget of
+its own, `bench/baseline/cli-size.json`, which `--cli` holds it to with the same 2 %. It is built
+as `mise run install` builds it, the `release` profile (thin LTO, the symbol table kept), so the
+build it weighs is the one an author already has, and with whatever Qt type table the checkout
+has (`mise run setup` writes one; without it the command carries Ljós's own table only). Its
+report says where its `.rodata` goes: on 2026-12-16 the styles' pack (`ljos_styles::PACK`) was
+5.25 MB of it.
 
 CI checks the report and the budget's logic (`scripts/size_report_test.py` in `ci:test`, and
 `bench:size --check --dry` in `tasks:smoke`). The budget itself needs a fat-LTO build, which no
