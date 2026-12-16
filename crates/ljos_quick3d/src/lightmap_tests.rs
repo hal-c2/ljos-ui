@@ -115,6 +115,25 @@ fn a_keyed_model_is_drawn_from_the_lightmap_file() {
     assert!(mapped, "{:?}", e.take_warnings());
 }
 
+/// `loadPrefix` changes nothing: the map still comes from the
+/// `Lightmapper`'s `source`.
+#[test]
+fn a_load_prefix_leaves_the_map_coming_from_the_source() {
+    let dir = dir("prefix");
+    let file = dir.join("lightmaps.bin");
+    lightmap_file(&file, "wall");
+    let qml = scene_qml(&file, "wall").replace(
+        r#"key: "wall""#,
+        r#"key: "wall"; loadPrefix: "qrc:/elsewhere""#,
+    );
+    let (e, view) = load(&qml, &[]);
+    let _ = the_model(&e, view);
+    let _ = ljos::render::Picture::new(40, 40).scene(&e, view);
+    let (mesh, mapped) = the_model(&e, view);
+    assert!(matches!(mesh, MeshSource::Custom(_)), "{mesh:?}");
+    assert!(mapped, "{:?}", e.take_warnings());
+}
+
 #[test]
 fn a_model_whose_key_the_file_lacks_keeps_its_mesh() {
     let dir = dir("other-key");
@@ -195,6 +214,41 @@ fn bake_lightmaps_writes_the_file_and_quits() {
         "the light was baked"
     );
     lightmap::read(&std::fs::read(&raw).expect("the raw file")).expect("readable");
+}
+
+/// The side of the map a bake of the wall gives it, with its
+/// `lightmapBaseResolution` set to `base`.
+fn baked_side(name: &str, base: i32) -> u32 {
+    let dir = dir(name);
+    let file = dir.join("lightmaps.bin");
+    let _ = std::fs::remove_file(&file);
+    let qml = scene_qml(&file, "wall").replace(
+        "usedInBakedLighting: true",
+        &format!("usedInBakedLighting: true; lightmapBaseResolution: {base}"),
+    );
+    let (e, view) = load(&qml, &["app", "--bake-lightmaps"]);
+    Platform::of(&e).allow_files(FileAccess::Write, FileScope::Under(dir.clone()));
+    for _ in 0..20 {
+        if e.quit_requested() {
+            break;
+        }
+        let _ = ljos::render::Picture::new(40, 40).settle(50).png(&e, view);
+    }
+    let maps = lightmap::read(&std::fs::read(&file).expect("the file")).expect("readable");
+    let wall = maps.get("wall").expect("the model's map");
+    wall.width.max(wall.height)
+}
+
+/// `lightmapBaseResolution` changes nothing: `texelsPerUnit` sizes a map.
+#[test]
+fn a_base_resolution_leaves_the_map_its_size() {
+    let Some(_turn) = crate::tests::gpu_turn() else {
+        return;
+    };
+    assert_eq!(
+        baked_side("base-small", 128),
+        baked_side("base-large", 4096)
+    );
 }
 
 /// A bake writes only where the application may write.

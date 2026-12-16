@@ -16,7 +16,7 @@ Sources: [Qt Quick 3D](https://doc.qt.io/qt-6/qtquick3d-index.html), [View3D](ht
    - `Texture` and `CubeMapTexture` (a `.ktx` cube, six faces or a `%p` name), as a sky box and as a custom shader's `samplerCube`;
    - `SceneEnvironment` (clear colour, skybox and image-based light, antialiasing) and its `DebugSettings` (wireframe, material overrides);
    - shadows;
-   - baked lightmaps: a `Lightmapper` in the environment, a model's `BakedLightmap` and a light's `bakeMode`; `--bake-lightmaps` (or `QT_QUICK3D_BAKE_LIGHTMAPS`) bakes the scene on the pool, writes the file where `--allow-write` lets it and quits, `--denoise-lightmaps` denoises the file's `.raw` maps again, and a run draws each keyed model from the file;
+   - baked lightmaps: a `Lightmapper` in the environment, a model's `BakedLightmap` and a light's `bakeMode`; `--bake-lightmaps` (or `QT_QUICK3D_BAKE_LIGHTMAPS`) bakes the scene on the pool, writes the file where `--allow-write` lets it and quits, `--denoise-lightmaps` denoises the file's `.raw` maps again, and a run draws each keyed model from the file. `BakedLightmap.loadPrefix` and `Model.lightmapBaseResolution` are kept and change nothing, as the documentation has had them since 6.10: the file is the `Lightmapper`'s `source`, and a map is sized by `texelsPerUnit`;
    - glTF through `RuntimeLoader`;
    - picking;
    - QML animations on 3D properties.
