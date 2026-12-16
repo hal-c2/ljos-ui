@@ -557,7 +557,7 @@ fn store(e: &Engine, me: ObjectId) -> Result<Store, String> {
         return Err("name the folder or the app the packages are kept for".into());
     }
     let app = app.as_str();
-    if app.contains(['/', '\\']) || app.starts_with('.') {
+    if !ljos_packages::is_app_name(app) {
         return Err(format!("the app {app:?} is not a folder's name"));
     }
     Store::for_app(app).ok_or_else(|| "this system has no data directory for applications".into())
