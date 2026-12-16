@@ -1001,11 +1001,12 @@ impl Reached for Pid {
 /// The variable naming programs laid out already, for a runner with no
 /// Rust to build them with: `<dir>/<flags>/lib/` holds the libraries of
 /// the sets built with those flags, and `<dir>/<flags>/bin/<files>` the
-/// program built from those files, each name a [`key`].
-const PROGRAMS_VAR: &str = "LJOS_DYLIB_PROGRAMS";
+/// program built from those files, each name a [`key`]; `<dir>/bundled/`
+/// the programs the author builds with the bundle ([`super::bundled`]).
+pub(super) const PROGRAMS_VAR: &str = "LJOS_DYLIB_PROGRAMS";
 /// The variable naming where a run that builds its programs keeps each
 /// as [`PROGRAMS_VAR`] reads them, before the scenario changes its set.
-const PROGRAMS_OUT_VAR: &str = "LJOS_DYLIB_PROGRAMS_OUT";
+pub(super) const PROGRAMS_OUT_VAR: &str = "LJOS_DYLIB_PROGRAMS_OUT";
 
 /// Lays the set out at `set` from `project`, built with `flags` and with
 /// `root` its root: copied from [`PROGRAMS_VAR`] when that names
@@ -1060,7 +1061,7 @@ fn provide(project: &Path, root: &str, flags: &[String], set: &Path) -> Result<(
 /// A name for `parts` that changes when any of them does: FNV-1a over
 /// each part's length and bytes, so the same parts name the same program
 /// in the run that builds it and in the one that copies it.
-fn key(parts: &[&[u8]]) -> String {
+pub(super) fn key(parts: &[&[u8]]) -> String {
     let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
     let mut eat = |bytes: &[u8]| {
         for byte in bytes {
@@ -1093,7 +1094,7 @@ fn copy_tree(from: &Path, to: &Path) -> Result<(), String> {
 }
 
 /// Copies the file `from` to `to` and makes it runnable.
-fn copy_runnable(from: &Path, to: &Path) -> Result<(), String> {
+pub(super) fn copy_runnable(from: &Path, to: &Path) -> Result<(), String> {
     fs::copy(from, to)
         .map_err(|e| format!("cannot copy {} to {}: {e}", from.display(), to.display()))?;
     #[cfg(unix)]
@@ -1350,7 +1351,7 @@ fn laid_out() -> Result<PathBuf, String> {
 }
 
 /// Every file below `dir`, by its path from the set, `/` between parts.
-fn files_below(dir: &Path, prefix: &str, into: &mut Vec<String>) -> Result<(), String> {
+pub(super) fn files_below(dir: &Path, prefix: &str, into: &mut Vec<String>) -> Result<(), String> {
     let entries = fs::read_dir(dir).map_err(|e| format!("cannot read {}: {e}", dir.display()))?;
     for entry in entries {
         let entry = entry.map_err(|e| format!("cannot read {}: {e}", dir.display()))?;
