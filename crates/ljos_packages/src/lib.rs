@@ -25,6 +25,7 @@ mod store;
 pub use archive::{MANIFEST, Package, is_source, pack};
 pub use error::{Error, ManifestError};
 pub use manifest::{Access, Folder, MAX_MANIFEST_BYTES, Manifest, Permissions};
+pub use names::is_app_name;
 pub use policy::{Policy, api_version};
 pub use store::{CURRENT, GRANTED, Install, Installed, SourceCompiler, Store};
 

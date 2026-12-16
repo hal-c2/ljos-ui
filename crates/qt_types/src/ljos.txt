@@ -4734,6 +4734,28 @@ module Ljos.Net
 	NetworkInformation QtNetwork.NetworkInformation
 	WebSocket QtWebSockets.WebSocket
 
+module Ljos.Packages
+	Packages Ljos.Packages.Packages
+	type Ljos.Packages.Packages Packages
+		prototype QtQml.QtObject named
+		prop app QtQml.string named
+		prop folder QtQml.url named
+		prop kinds QtQml.var named
+		prop maxBytes QtQml.real named
+		prop maxEntries QtQml.int named
+		prop installed QtQml.var named readonly
+		signal appChanged
+		signal folderChanged
+		signal kindsChanged
+		signal maxBytesChanged
+		signal maxEntriesChanged
+		signal installedChanged
+		signal switched kind:string id:string entry:string
+		method inspect returns:Promise<var>
+		method install returns:Promise<var>
+		method rollback returns:Promise<var>
+		method remove returns:Promise<var>
+
 module Ljos.Particles
 	Age QtQuick.Particles.Age
 	AngleDirection QtQuick.Particles.AngleDirection

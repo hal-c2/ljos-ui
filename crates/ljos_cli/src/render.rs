@@ -483,6 +483,8 @@ pub(crate) fn register_modules(engine: &Engine) {
     ljos_localstorage::register(engine);
     ljos_xml::register(engine);
     ljos_jsonmodel::register(engine);
+    // Packages compile the source they carry as `ljos run` compiles it.
+    ljos_packages_qml::register_compiling(engine, std::sync::Arc::new(crate::package::Compiler));
     ljos_lottie::register(engine);
     ljos_quick3d::register(engine);
     ljos_quick3d_physics::register(engine);

@@ -4488,6 +4488,7 @@ dependencies = [
  "ljos_lottie_conformance",
  "ljos_mcp_core",
  "ljos_media",
+ "ljos_packages_qml",
  "ljos_platform",
  "ljos_positioning",
  "ljos_quick",
@@ -4581,6 +4582,7 @@ dependencies = [
  "ljos_mcp_core",
  "ljos_media",
  "ljos_packages",
+ "ljos_packages_qml",
  "ljos_platform",
  "ljos_positioning",
  "ljos_quick",
@@ -5312,6 +5314,16 @@ dependencies = [
  "tempfile",
  "thiserror 2.0.21",
  "zip",
+]
+
+[[package]]
+name = "ljos_packages_qml"
+version = "0.0.0"
+dependencies = [
+ "ljos",
+ "ljos_packages",
+ "serde_json",
+ "tempfile",
 ]
 
 [[package]]

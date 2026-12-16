@@ -53,6 +53,14 @@ pub(crate) fn is_device_name(part: &str) -> bool {
     )
 }
 
+/// Whether `app` may name an application's folder in the data directory:
+/// one part of a path, as an entry's parts are held (no device name, no
+/// character a system reads as something else), and not hidden.
+#[must_use]
+pub fn is_app_name(app: &str) -> bool {
+    !app.contains('/') && !app.starts_with('.') && check_entry_name(app).is_ok()
+}
+
 /// A host on the network, or `*.` and one, for every name under it.
 pub(crate) fn is_host(s: &str) -> bool {
     let name = s.strip_prefix("*.").unwrap_or(s);
@@ -213,6 +221,19 @@ mod tests {
         assert!(check_entry_name("a/./b").is_err());
         assert!(check_entry_name("con:").is_err());
         assert!(check_entry_name("trail.").is_err());
+    }
+
+    #[test]
+    fn app_names_are_one_folder() {
+        for ok in ["notes", "Notes App", "org.example.notes"] {
+            assert!(is_app_name(ok), "{ok}");
+        }
+        for bad in [
+            "", "a/b", "a\\b", ".hidden", "..", "nul", "CON.app", "com1", "a:b", "C:data",
+            "trail.", "x ",
+        ] {
+            assert!(!is_app_name(bad), "{bad}");
+        }
     }
 
     #[test]
