@@ -147,7 +147,8 @@ Feature: CustomMaterial runs the author's shader snippets
   # LIGHT_COLOR and the rest). Each is an "undeclared identifier", in a
   # function MAIN does not call too; FRAGCOORD and FRAGCOLOR are its only
   # keywords. The vertex shader has them all, and hands what the fragment
-  # shader needs over in a VARYING.
+  # shader needs over in a VARYING. A doc string's file starts with the empty
+  # line after its opening quotes, so its first line of code is line 2.
   Rule: An unshaded material's fragment shader has no keywords but FRAGCOORD and FRAGCOLOR
 
     Scenario Outline: A keyword only a shaded fragment shader has is reported and its model is left out
@@ -159,7 +160,7 @@ Feature: CustomMaterial runs the author's shader snippets
         }
         """
       When the property "fragmentShader" of "custom" is set to "reads.frag"
-      Then the log has a warning matching "reads\.frag: fragment shader, line 3: <keyword> is not in an unshaded material's fragment shader, only in a shaded one's: <instead>"
+      Then the log has a warning matching "reads\.frag: fragment shader, line 4: <keyword> is not in an unshaded material's fragment shader, only in a shaded one's: <instead>"
       And the pixel at 100, 100 of the window is within 2 of "#1e1e1e"
 
       Examples:
@@ -193,7 +194,7 @@ Feature: CustomMaterial runs the author's shader snippets
         }
         """
       When the property "fragmentShader" of "custom" is set to "unused.frag"
-      Then the log has a warning matching "unused\.frag: fragment shader, line 3: NORMAL is not in an unshaded material's fragment shader"
+      Then the log has a warning matching "unused\.frag: fragment shader, line 4: NORMAL is not in an unshaded material's fragment shader"
       And the pixel at 100, 100 of the window is within 2 of "#1e1e1e"
 
     Scenario: A name the shader declares itself is its own
