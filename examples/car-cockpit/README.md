@@ -56,11 +56,11 @@ mise run dev examples/car-cockpit/Main.ljos
   scale of their lanes.
 - The rest of `logic/*.ts` holds the other typed rules: power and range, the
   media library, the map, climate units, the dials' geometry and the icons.
-- The 2D pages are written in the Ljós dialect. `CarModel.qml`,
-  `CarScene.qml`, `ChaseView.qml` and `WallClock.qml` are QML as Qt writes it:
-  the first three because the 3D scenes use `QtQuick3D`, the last because it
-  reads the local time from `Date`. `CarModel` is the car itself, rigged; the
-  car panel and the cluster each look at it with their own camera.
+- The 2D pages are written in the Ljós dialect, the clock too: `WallClock.ljos`
+  is a binding on the minute's `Clock.now`. `CarModel.qml`, `CarScene.qml` and
+  `ChaseView.qml` are QML as Qt writes it, because the 3D scenes use
+  `QtQuick3D`. `CarModel` is the car itself, rigged; the car panel and the
+  cluster each look at it with their own camera.
 - The glow is `Neon.ljos` on 2D (neon edges, the dials' arcs and needles, the
   active control) and the scene environment's glow on 3D (the car's light
   strips, the lane the assist holds and the lit lamps). Text is never blurred. Settings → Glow turns both off.

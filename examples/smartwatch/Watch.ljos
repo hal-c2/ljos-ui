@@ -70,9 +70,6 @@ Object {
 
     function touch() {
         if (watch.ambient) {
-            // Asleep, the clock was read only on the minute: the first
-            // awake frame shows the second it was woken at.
-            watch.clock.read()
             watch.ambient = false
             watch.refresh()
         }
