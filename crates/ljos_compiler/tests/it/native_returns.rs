@@ -93,3 +93,44 @@ fn what_the_runtime_adds_is_typed_by_its_description() {
         []
     );
 }
+
+/// A method that answers later gives a promise of what the table says it
+/// answers, which a script chains `then` on as it is; a method the table
+/// says nothing of is `unknown`, which has no `then` until it is narrowed.
+#[test]
+fn a_method_that_answers_later_gives_a_promise() {
+    assert_eq!(
+        errors(
+            "Gauge",
+            "Component.onCompleted: g.measure().then((n: number) => g.spin(n))"
+        ),
+        []
+    );
+    assert_eq!(
+        errors(
+            "Gauge",
+            "Component.onCompleted: g.answer().then((a: any) => g.spin(a), (e: any) => g.spin(e))"
+        ),
+        []
+    );
+    let unknown = errors(
+        "Gauge",
+        "Component.onCompleted: g.spin().then(() => g.spin())",
+    );
+    assert!(
+        unknown
+            .iter()
+            .any(|(_, said)| said.contains("`then` has no type")),
+        "{unknown:?}"
+    );
+}
+
+/// A promise is not what it promises: a typed property does not take one.
+#[test]
+fn a_promise_is_not_its_answer() {
+    let said = errors("Gauge", "readonly property real r: g.measure()");
+    assert!(
+        said.iter().any(|(code, _)| *code == Code::TsAssignType),
+        "{said:?}"
+    );
+}

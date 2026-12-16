@@ -768,6 +768,15 @@ impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
             let elem = self.native_written(inner, from, types);
             return self.arena.array(elem, true);
         }
+        // A method that answers later gives a promise of what it answers
+        // (`Packages.install`), which a script chains `then` on.
+        if let Some(inner) = written
+            .strip_prefix("Promise<")
+            .and_then(|rest| rest.strip_suffix('>'))
+        {
+            let value = self.native_written(inner, from, types);
+            return self.arena.intern(Kind::Promise(value));
+        }
         if let Some(ty) = primitive(plain(written)) {
             return ty;
         }

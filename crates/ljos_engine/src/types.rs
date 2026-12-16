@@ -98,6 +98,10 @@ pub enum TypeTag {
     Custom(Atom),
     /// No value (method returns).
     Void,
+    /// A promise a native method gives and settles later ([`Promised`]),
+    /// as a `var` holds one. Only a method's return is one: the type table
+    /// writes it `Promise<var>`, so a typed script may call its `then`.
+    Promise,
 }
 
 impl TypeTag {
@@ -140,6 +144,7 @@ impl TypeTag {
             TypeTag::List(None) => "list".into(),
             TypeTag::List(Some(n)) => format!("list<{n}>"),
             TypeTag::Void => "void".into(),
+            TypeTag::Promise => "Promise<var>".into(),
         }
     }
 
@@ -190,6 +195,7 @@ impl TypeTag {
             "QtObject" => TypeTag::Object(None),
             "list" => TypeTag::List(None),
             "void" => TypeTag::Void,
+            "Promise<var>" => TypeTag::Promise,
             other => match other
                 .strip_prefix("list<")
                 .and_then(|r| r.strip_suffix('>'))
@@ -206,9 +212,12 @@ impl TypeTag {
     /// The value a property of this type has before anything is assigned.
     pub fn default_value(&self) -> Value {
         match self {
-            TypeTag::Var | TypeTag::Data | TypeTag::Copied | TypeTag::Group(_) | TypeTag::Void => {
-                Value::Undefined
-            }
+            TypeTag::Var
+            | TypeTag::Data
+            | TypeTag::Copied
+            | TypeTag::Promise
+            | TypeTag::Group(_)
+            | TypeTag::Void => Value::Undefined,
             TypeTag::Bool => Value::Bool(false),
             TypeTag::Int => Value::Int(0),
             TypeTag::Real => Value::Real(0.0),
@@ -236,7 +245,10 @@ impl TypeTag {
     pub fn coerce(&self, v: &Value) -> Result<Value, ConvertError> {
         let fail = || Err(ConvertError::new(describe(v), self.qt_name()));
         if matches!(v, Value::Undefined)
-            && !matches!(self, TypeTag::Var | TypeTag::Data | TypeTag::Copied)
+            && !matches!(
+                self,
+                TypeTag::Var | TypeTag::Data | TypeTag::Copied | TypeTag::Promise
+            )
         {
             return fail();
         }
@@ -250,7 +262,7 @@ impl TypeTag {
             _ => None,
         };
         Ok(match self {
-            TypeTag::Var | TypeTag::Data | TypeTag::Copied => v.clone(),
+            TypeTag::Var | TypeTag::Data | TypeTag::Copied | TypeTag::Promise => v.clone(),
             TypeTag::Bool => match v {
                 Value::Bool(_) => v.clone(),
                 _ => Value::Bool(v.to_boolean()),
@@ -796,6 +808,25 @@ impl LjosValue for Value {
 /// does not reach it.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Copied(pub Value);
+
+/// A promise a native method gives ([`TypeTag::Promise`]): the method
+/// returns at once and settles it when its work is done. The checker
+/// types the call as a `Promise`, so a typed script may chain `then` on
+/// it without narrowing what it was given first.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Promised(pub Value);
+
+impl LjosValue for Promised {
+    fn type_tag() -> TypeTag {
+        TypeTag::Promise
+    }
+    fn to_value(&self) -> Value {
+        self.0.clone()
+    }
+    fn from_value(v: &Value) -> Result<Self, ConvertError> {
+        Ok(Promised(v.clone()))
+    }
+}
 
 impl LjosValue for Copied {
     fn type_tag() -> TypeTag {

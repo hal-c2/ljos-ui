@@ -204,6 +204,8 @@ impl Engine {
     pub(crate) fn qt_type(&self, ty: &TypeTag) -> String {
         let name = match ty {
             TypeTag::Var | TypeTag::Data | TypeTag::Copied => "QVariant",
+            // What Qt's own promise-giving methods return.
+            TypeTag::Promise => "QJSValue",
             TypeTag::Bool => "bool",
             TypeTag::Int | TypeTag::Enum(_) | TypeTag::Flags(_) => "int",
             TypeTag::Real
