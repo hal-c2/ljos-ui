@@ -8,15 +8,32 @@ from pathlib import Path
 
 SCRIPT = Path(__file__).resolve().parent / "ci-apt-install.sh"
 
-# Records each call, and fails `install` when FAKE_APT_FAIL is set, with apt's status for a
-# package it cannot find.
+# Records each call. Fails `install` when FAKE_APT_FAIL is set, with apt's status for a package
+# it cannot find, and the first FAKE_APT_UPDATE_FAILS `update`s as a mirror part-way through a
+# sync failed them (PR #1460, 2026-12-16).
 FAKE_APT_GET = """#!/usr/bin/env bash
 echo "$*" >> "$FAKE_APT_LOG"
+while [ "$1" = -o ]; do shift 2; done
+if [ "$1" = update ]; then
+  updates=$(( $(cat "$FAKE_APT_LOG.updates" 2>/dev/null || echo 0) + 1 ))
+  echo "$updates" > "$FAKE_APT_LOG.updates"
+  if [ "$updates" -le "${FAKE_APT_UPDATE_FAILS:-0}" ]; then
+    echo "E: Failed to fetch http://security.ubuntu.com/ubuntu/dists/resolute-security/universe/binary-amd64v3/Packages.xz  File has unexpected size (626692 != 626724). Mirror sync in progress?" >&2
+    echo "E: Some index files failed to download. They have been ignored, or old ones used instead." >&2
+    exit 100
+  fi
+fi
 if [ "$1" = install ] && [ -n "${FAKE_APT_FAIL:-}" ]; then
   echo "E: Unable to locate package $3" >&2
   exit 100
 fi
 """
+
+UPDATE = "-o Acquire::Retries=3 update"
+
+
+def install(*packages):
+    return " ".join(["-o Acquire::Retries=3 install -y", *packages])
 
 
 class CiAptInstall(unittest.TestCase):
@@ -39,6 +56,8 @@ class CiAptInstall(unittest.TestCase):
             "SUDO": "",
             "APT_GET": str(fake),
             "FAKE_APT_LOG": str(self.log),
+            # No test waits on a retry for real.
+            "APT_UPDATE_PAUSE": "0",
         }
 
     def tearDown(self):
@@ -71,7 +90,7 @@ class CiAptInstall(unittest.TestCase):
         self.assertIn("URIs: http://security.ubuntu.com/ubuntu\nSuites: resolute-security\n", sources)
         self.assertEqual(sources.count("Components: main restricted universe multiverse"), 2)
         self.assertIn("no Ubuntu archive source", result.stderr)
-        self.assertEqual(self.calls(), ["update", "install -y libfontconfig1-dev libasound2-dev"])
+        self.assertEqual(self.calls(), [UPDATE, install("libfontconfig1-dev", "libasound2-dev")])
 
     def test_microsoft_one_line_source_is_moved_aside(self):
         ms = self.apt / "sources.list.d" / "microsoft-prod.list"
@@ -84,7 +103,7 @@ class CiAptInstall(unittest.TestCase):
         self.assertEqual((self.apt / "sources.list.d" / "microsoft-prod.list.disabled").read_text(), line)
         self.assertIn(f"::warning::moving aside {ms}", result.stderr)
         self.assertTrue(self.image_sources().exists())
-        self.assertEqual(self.calls(), ["update", "install -y pkg-config"])
+        self.assertEqual(self.calls(), [UPDATE, install("pkg-config")])
 
     def test_microsoft_deb822_source_is_moved_aside(self):
         ms = self.apt / "sources.list.d" / "microsoft-prod.sources"
@@ -122,7 +141,7 @@ class CiAptInstall(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(self.image_sources().read_text(), "Types: deb\nURIs: http://azure.archive.ubuntu.com/ubuntu/\n")
         self.assertFalse(self.added().exists())
-        self.assertEqual(self.calls(), ["update", "install -y pkg-config"])
+        self.assertEqual(self.calls(), [UPDATE, install("pkg-config")])
 
     def test_empty_ubuntu_sources_does_not_count(self):
         self.image_sources().write_text("")
@@ -167,6 +186,49 @@ class CiAptInstall(unittest.TestCase):
         result = self.run_script("libfontconfig1-dev", FAKE_APT_FAIL="1")
         self.assertEqual(result.returncode, 100)
         self.assertIn("Unable to locate package", result.stderr)
+
+    def test_update_that_fails_once_is_tried_again_and_installs(self):
+        result = self.run_script("pkg-config", FAKE_APT_UPDATE_FAILS="1")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(self.calls(), [UPDATE, UPDATE, install("pkg-config")])
+        self.assertIn("Mirror sync in progress?", result.stderr)
+        self.assertIn(
+            "::warning::apt-get update failed with status 100 (attempt 1 of 5); "
+            "a mirror may be mid-sync, trying again in 0s",
+            result.stderr,
+        )
+        self.assertNotIn("giving up", result.stderr)
+
+    def test_update_that_always_fails_ends_with_apts_status_after_the_last_attempt(self):
+        result = self.run_script("pkg-config", FAKE_APT_UPDATE_FAILS="99", APT_UPDATE_ATTEMPTS="3")
+        self.assertEqual(result.returncode, 100)
+        # Nothing is installed from an index apt could not read.
+        self.assertEqual(self.calls(), [UPDATE] * 3)
+        self.assertIn("attempt 2 of 3", result.stderr)
+        self.assertNotIn("attempt 3 of 3", result.stderr)
+        self.assertIn("::error::apt-get update failed 3 times, the last with status 100; giving up", result.stderr)
+
+    def test_update_is_tried_five_times_by_default(self):
+        result = self.run_script("pkg-config", FAKE_APT_UPDATE_FAILS="4")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(self.calls(), [UPDATE] * 5 + [install("pkg-config")])
+
+    def test_one_attempt_does_not_retry(self):
+        result = self.run_script("pkg-config", FAKE_APT_UPDATE_FAILS="1", APT_UPDATE_ATTEMPTS="1")
+        self.assertEqual(result.returncode, 100)
+        self.assertEqual(self.calls(), [UPDATE])
+        self.assertNotIn("::warning::apt-get update failed", result.stderr)
+
+    def test_attempts_that_are_not_a_count_are_a_usage_error(self):
+        for attempts in ("0", "two", "-1"):
+            with self.subTest(attempts=attempts):
+                result = self.run_script("pkg-config", APT_UPDATE_ATTEMPTS=attempts)
+                self.assertEqual(result.returncode, 2)
+                self.assertIn("APT_UPDATE_ATTEMPTS", result.stderr)
+        result = self.run_script("pkg-config", APT_UPDATE_PAUSE="1m")
+        self.assertEqual(result.returncode, 2)
+        self.assertIn("APT_UPDATE_PAUSE", result.stderr)
+        self.assertEqual(self.calls(), [])
 
     def test_no_codename_fails_before_apt(self):
         self.os_release.write_text('NAME="Ubuntu"\n')

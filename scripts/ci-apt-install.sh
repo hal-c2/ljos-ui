@@ -12,10 +12,19 @@
 # naming it is moved aside (renamed with a .disabled suffix, which apt does not read) before the
 # update, with a warning naming the file.
 #
+# An Ubuntu mirror part-way through a sync serves index files whose size does not match its
+# Release file ("File has unexpected size ... Mirror sync in progress?"), and `apt-get update`
+# exits 100 for it: every PR's run failed that way while security.ubuntu.com synced (2026-12-16,
+# PR #1460). apt's own Acquire::Retries refetches a file at once, from the same half-synced
+# mirror, so it covers only a dropped connection. The update as a whole is tried again too, up to
+# APT_UPDATE_ATTEMPTS times, waiting APT_UPDATE_PAUSE seconds longer before each try, and the job
+# ends with apt-get's status only after the last.
+#
 # Usage: ci-apt-install.sh <package>...
 # Overridable, for the tests (scripts/ci_apt_install_test.py): APT_ROOT (/etc/apt), OS_RELEASE
 # (/etc/os-release), APT_ARCH (dpkg's architecture), SUDO (sudo; empty runs without it), APT_GET
-# (apt-get).
+# (apt-get), APT_UPDATE_ATTEMPTS (5) and APT_UPDATE_PAUSE (30: waits of 30, 60, 90 and 120 s, five
+# minutes in all, longer than the sync that broke PR #1460's two runs four minutes apart).
 set -euo pipefail
 
 if [ "$#" -eq 0 ]; then
@@ -27,6 +36,23 @@ apt_root=${APT_ROOT:-/etc/apt}
 os_release=${OS_RELEASE:-/etc/os-release}
 sudo_cmd=${SUDO-sudo}
 apt_get=${APT_GET:-apt-get}
+update_attempts=${APT_UPDATE_ATTEMPTS:-5}
+update_pause=${APT_UPDATE_PAUSE:-30}
+# Each file is fetched again this many times before apt gives up on it.
+apt_options=(-o Acquire::Retries=3)
+
+case "$update_attempts" in
+  '' | *[!0-9]* | 0)
+    echo "::error::APT_UPDATE_ATTEMPTS ($update_attempts) must be a whole number of at least 1" >&2
+    exit 2
+    ;;
+esac
+case "$update_pause" in
+  '' | *[!0-9]*)
+    echo "::error::APT_UPDATE_PAUSE ($update_pause) must be a whole number of seconds" >&2
+    exit 2
+    ;;
+esac
 
 as_root() {
   if [ -n "$sudo_cmd" ]; then
@@ -101,5 +127,18 @@ Signed-By: /usr/share/keyrings/ubuntu-archive-keyring.gpg
 EOF
 fi
 
-as_root "$apt_get" update
-as_root "$apt_get" install -y "$@"
+attempt=1
+while :; do
+  status=0
+  as_root "$apt_get" "${apt_options[@]}" update || status=$?
+  [ "$status" -eq 0 ] && break
+  if [ "$attempt" -ge "$update_attempts" ]; then
+    echo "::error::apt-get update failed $attempt times, the last with status $status; giving up" >&2
+    exit "$status"
+  fi
+  pause=$((update_pause * attempt))
+  echo "::warning::apt-get update failed with status $status (attempt $attempt of $update_attempts); a mirror may be mid-sync, trying again in ${pause}s" >&2
+  sleep "$pause"
+  attempt=$((attempt + 1))
+done
+as_root "$apt_get" "${apt_options[@]}" install -y "$@"
