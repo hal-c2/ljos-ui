@@ -19,6 +19,11 @@
         each: their sizes and the sum. FILE gets it as JSON, with the sum in
         `bytes`, so `check` holds a set to a budget as it does one program.
 
+A report also says what `.rodata` holds: its symbols by crate and its largest
+objects one by one. A file a crate embeds (`include_bytes!`) is one object
+there, so a pack of several MB shows by name, or as an anonymous constant of
+that size when nothing names it.
+
 Each symbol is charged to the first crate in its demangled path that is not
 the standard library's or a container's (`core`, `alloc`, `std`, `hashbrown`,
 `smallvec`), so `Vec<ljos_quick::Item>`'s methods count as ljos_quick's.
@@ -33,6 +38,7 @@ would build before the program it measures.
 from __future__ import annotations
 
 import argparse
+import heapq
 import json
 import os
 import re
@@ -54,6 +60,8 @@ SYMBOL_TYPES = "tTrRdD"
 # relocated tables a position-independent program pays for in every process.
 NAMED_SECTIONS = (".text", ".rodata", ".eh_frame", ".gcc_except_table", ".rela.dyn", ".data.rel.ro")
 MB = 1_000_000
+# How many of .rodata's largest objects a report keeps, one by one.
+RODATA_LARGEST = 15
 
 # Not crates of their own, or containers of another crate's types: the next
 # path segment owns the symbol. The keywords are the words of `<impl Trait
@@ -145,8 +153,42 @@ def family(crate: str) -> str:
     return "other"
 
 
-def attribute(lines, types: str = SYMBOL_TYPES) -> dict[str, int]:
-    """Bytes per owner, from `nm -C -S --size-sort --defined-only` lines ("addr size type name")."""
+class Rodata:
+    """What the symbols inside .rodata's addresses hold: bytes per owner and
+    the largest objects. Read from the same `nm` lines as `attribute`, so a
+    program is listed once."""
+
+    def __init__(self, start: int, size: int, largest: int = RODATA_LARGEST):
+        self.start, self.end, self.keep = start, start + size, largest
+        self.size = size
+        self.crates: dict[str, int] = {}
+        self.heap: list[tuple[int, str]] = []
+
+    def add(self, address: int, size: int, name: str, crate: str) -> None:
+        if not self.start <= address < self.end:
+            return
+        self.crates[crate] = self.crates.get(crate, 0) + size
+        # Smallest first, so the one a larger object pushes out is at the top;
+        # the name breaks ties, so two reports of one program keep alike.
+        item = (size, name)
+        if len(self.heap) < self.keep:
+            heapq.heappush(self.heap, item)
+        elif item > self.heap[0]:
+            heapq.heapreplace(self.heap, item)
+
+    def result(self) -> dict:
+        largest = sorted(self.heap, key=lambda i: (-i[0], i[1]))
+        return {
+            "bytes": self.size,
+            "in_symbols": sum(self.crates.values()),
+            "crates": dict(ranked(self.crates)),
+            "largest": [{"name": name, "crate": owner(name), "bytes": size} for size, name in largest],
+        }
+
+
+def attribute(lines, types: str = SYMBOL_TYPES, rodata: Rodata | None = None) -> dict[str, int]:
+    """Bytes per owner, from `nm -C -S --size-sort --defined-only` lines ("addr size type name").
+    With RODATA, the symbols at .rodata's addresses are also counted there."""
     sizes: dict[str, int] = {}
     for line in lines:
         parts = line.rstrip("\n").split(" ", 3)
@@ -158,6 +200,12 @@ def attribute(lines, types: str = SYMBOL_TYPES) -> dict[str, int]:
             continue
         crate = owner(parts[3])
         sizes[crate] = sizes.get(crate, 0) + size
+        if rodata is not None:
+            try:
+                address = int(parts[0], 16)
+            except ValueError:
+                continue
+            rodata.add(address, size, parts[3], crate)
     return sizes
 
 
@@ -183,6 +231,25 @@ def elf_sections(path: str) -> dict[str, int]:
     A section that takes no file bytes (.bss, SHT_NOBITS) is left out: the
     report is about what is copied to a device.
     """
+    sizes: dict[str, int] = {}
+    for name, kind, _address, size in elf_headers(path):
+        # SHT_NULL is the first header's placeholder; SHT_NOBITS takes no file bytes.
+        if kind in (0, 8):
+            continue
+        sizes[name] = sizes.get(name, 0) + size
+    return sizes
+
+
+def elf_section(path: str, wanted: str) -> tuple[int, int] | None:
+    """The address and size of the section named WANTED, or None."""
+    for name, kind, address, size in elf_headers(path):
+        if name == wanted and kind not in (0, 8):
+            return address, size
+    return None
+
+
+def elf_headers(path: str) -> list[tuple[str, int, int, int]]:
+    """Each section's name, type, address and size, from the ELF section headers."""
     with open(path, "rb") as f:
         ident = f.read(16)
         if len(ident) < 16 or ident[:4] != b"\x7fELF":
@@ -230,15 +297,12 @@ def elf_sections(path: str) -> dict[str, int]:
         names_header = headers[names_index]
         f.seek(names_header[4])
         names = f.read(names_header[5])
-    sizes: dict[str, int] = {}
-    for name_at, kind, _flags, _addr, _offset, size, *_ in headers:
-        # SHT_NULL is the first header's placeholder; SHT_NOBITS takes no file bytes.
-        if kind in (0, 8):
-            continue
+    out = []
+    for name_at, kind, _flags, address, _offset, size, *_ in headers:
         end = names.find(b"\0", name_at)
         name = names[name_at:end if end >= 0 else len(names)].decode("utf-8", "replace")
-        sizes[name] = sizes.get(name, 0) + size
-    return sizes
+        out.append((name, kind, address, size))
+    return out
 
 
 # ---------------------------------------------------------------- tools
@@ -278,13 +342,13 @@ def strip(program: str, out: str, cross: str | None) -> str:
     return command[0]
 
 
-def symbols(program: str, cross: str | None) -> tuple[dict[str, int], str]:
+def symbols(program: str, cross: str | None, rodata: Rodata | None = None) -> tuple[dict[str, int], str]:
     command = tool("nm", cross) + ["-C", "-S", "--size-sort", "--defined-only", program]
     # A program of tens of MB has a few hundred thousand symbols: read as they come.
     with tempfile.TemporaryFile() as errors:
         with subprocess.Popen(command, stdout=subprocess.PIPE, stderr=errors, text=True, errors="replace",
                               env=dict(os.environ, LC_ALL="C")) as nm:
-            crates = attribute(nm.stdout)
+            crates = attribute(nm.stdout, rodata=rodata)
         if nm.returncode != 0:
             errors.seek(0)
             raise Failure(f"{' '.join(command)} failed:\n{errors.read().decode('utf-8', 'replace')}")
@@ -323,8 +387,12 @@ def make_report(program: str, stripped: str, *, name: str, profile: str, target:
                 cross: bool = False, rustc: str | None = None) -> dict:
     Path(stripped).parent.mkdir(parents=True, exist_ok=True)
     stripper = strip(program, stripped, target if cross else None)
-    crates, lister = symbols(program, target if cross else None)
-    return {
+    # Stripping moves no section, so the unstripped program's addresses are
+    # the shipped one's.
+    found = elf_section(program, ".rodata")
+    rodata = Rodata(*found) if found else None
+    crates, lister = symbols(program, target if cross else None, rodata)
+    report = {
         "format": FORMAT,
         "name": name,
         "program": os.path.abspath(stripped),
@@ -343,6 +411,9 @@ def make_report(program: str, stripped: str, *, name: str, profile: str, target:
         "families": dict(ranked(by_family(crates))),
         "crates": dict(ranked(crates)),
     }
+    if rodata is not None:
+        report["rodata"] = rodata.result()
+    return report
 
 
 def mb(n: int) -> str:
@@ -377,7 +448,29 @@ def render(report: dict, top: int) -> str:
     lines += ["", f"by crate (the {len(shown)} largest of {len(report['crates'])})"]
     for name, size in shown:
         lines.append(f"  {mb(size):>10}  {share(size, total)}  {name}")
+    rodata = report.get("rodata")
+    if rodata:
+        lines += ["", f"what .rodata holds ({mb(rodata['bytes'])}, {mb(rodata['in_symbols'])} of it in symbols)"]
+        for name, size in list(rodata["crates"].items())[:10]:
+            lines.append(f"  {mb(size):>10}  {share(size, rodata['bytes'])}  {name}")
+        lines += ["", f"the largest in .rodata (the {len(rodata['largest'])} largest objects)"]
+        for item in rodata["largest"]:
+            lines.append(f"  {mb(item['bytes']):>10}  {share(item['bytes'], rodata['bytes'])}  {short(item['name'])}")
     return "\n".join(lines)
+
+
+def short(name: str, width: int = 100) -> str:
+    """A symbol's name cut to WIDTH: generic paths run to thousands of characters."""
+    return name if len(name) <= width else name[:width - 1] + "…"
+
+
+def largest_rodata(report: dict) -> str:
+    """The largest object in .rodata and its size, or "-" for a report without them."""
+    largest = (report.get("rodata") or {}).get("largest") or []
+    if not largest:
+        return "-"
+    top = largest[0]
+    return f"{short(top['name'], 60)} {mb(top['bytes'])}"
 
 
 def load(path: str, what: str) -> dict:
@@ -522,8 +615,8 @@ def update(report_path: str, budget_path: str) -> str:
 
 def table(paths: list[str], families: int = 3) -> str:
     rows = [
-        "| App | Profile | Stripped | gzip -9 | .text | .rodata | Unwind | Largest families |",
-        "|---|---|---:|---:|---:|---:|---:|---|",
+        "| App | Profile | Stripped | gzip -9 | .text | .rodata | Largest in .rodata | Unwind | Largest families |",
+        "|---|---|---:|---:|---:|---:|---|---:|---|",
     ]
     for path in paths:
         r = load(path, "report")
@@ -532,7 +625,7 @@ def table(paths: list[str], families: int = 3) -> str:
         largest = ", ".join(f"{k} {mb(v)}" for k, v in list(r["families"].items())[:families])
         rows.append(
             f"| {r['name']} | {r['profile']} | {mb(b['stripped'])} | {mb(b['gzip9'])} | {mb(s.get('.text', 0))} "
-            f"| {mb(s.get('.rodata', 0))} | {mb(unwind)} | {largest} |"
+            f"| {mb(s.get('.rodata', 0))} | {largest_rodata(r)} | {mb(unwind)} | {largest} |"
         )
     return "\n".join(rows)
 
