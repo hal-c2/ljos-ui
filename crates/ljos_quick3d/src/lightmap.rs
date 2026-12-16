@@ -269,6 +269,9 @@ fn told(e: &Engine, url: &str) {
             }
         }
     });
+    if !reading(e) {
+        came(e);
+    }
 }
 
 /// Whether a lightmap file is still being read.

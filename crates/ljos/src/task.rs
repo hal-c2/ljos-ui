@@ -154,8 +154,10 @@ type Then = Box<dyn FnOnce(&Engine)>;
 struct Callbacks {
     next: Cell<u64>,
     pending: RefCell<HashMap<u64, Done>>,
-    /// What [`when_room`] keeps until a task ends.
+    /// What [`when_room`] keeps until the pool has room.
     room: RefCell<Vec<Then>>,
+    /// Whether the pool was asked to say when it has room.
+    asked_room: Cell<bool>,
 }
 
 impl Callbacks {
@@ -164,23 +166,35 @@ impl Callbacks {
     }
 }
 
-/// Runs `then` once, on the Engine thread, when the next of this
-/// engine's tasks has ended: the pool has taken a job off its queue, so
-/// work it refused with [`PoolFull`] may be spawned again. That is how
-/// refused work is retried without polling; refused once more, it asks
-/// again and waits for the task after.
-///
-/// With none of this engine's tasks out, nothing ends to call `then`:
-/// it waits for the next task spawned and ended.
+/// Runs `then` once, on the Engine thread, once the compute pool has
+/// room for a job again: work it refused with [`PoolFull`] may be
+/// spawned then. That is how refused work is retried without polling,
+/// whoever filled the pool, another engine too; refused once more, it
+/// asks again. At once (at the next delivery) when there is room now.
 pub fn when_room(engine: &Engine, then: impl FnOnce(&Engine) + 'static) {
-    callbacks(engine).room.borrow_mut().push(Box::new(then));
+    let waiting = callbacks(engine);
+    waiting.room.borrow_mut().push(Box::new(then));
+    // One ask of the pool for all of this engine's waiters.
+    if waiting.asked_room.replace(true) {
+        return;
+    }
+    let reply = Platform::of(engine).expect_for("room in the compute pool", None);
+    ComputePool::global().when_room(move || {
+        reply.send(|engine| {
+            callbacks(engine).asked_room.set(false);
+            roomed(engine);
+        });
+    });
 }
 
-/// A task ended: what waited for room runs, each once.
+/// The pool has room: what waited for it runs, each once, and one that
+/// panics is a fault of its own, as a task's `done` is.
 fn roomed(engine: &Engine) {
     let waiting = std::mem::take(&mut *callbacks(engine).room.borrow_mut());
     for then in waiting {
-        then(engine);
+        if let Err(panic) = catch_unwind(AssertUnwindSafe(|| then(engine))) {
+            engine.report_fault(None, Fault::from_panic(panic));
+        }
     }
 }
 
@@ -193,7 +207,6 @@ fn callbacks(engine: &Engine) -> std::rc::Rc<Callbacks> {
 fn discard(reply: Reply, id: u64) {
     reply.send(move |engine| {
         drop(callbacks(engine).take(id));
-        roomed(engine);
     });
 }
 
@@ -308,11 +321,10 @@ where
             }
             // Once more at delivery: a cancel that landed while the
             // answer waited in the inbox still discards it.
-            // Before `done`, which may panic: the room is there anyway.
-            roomed(engine);
-            if !flag.load(Ordering::SeqCst)
-                && let Some(done) = done
-            {
+            if flag.load(Ordering::SeqCst) {
+                return;
+            }
+            if let Some(done) = done {
                 done(engine, outcome);
             }
         });

@@ -226,4 +226,10 @@ fn arrived(e: &Engine, url: &str, got: Result<Arc<MeshFile>, String>) {
     for answer in answers {
         answer(e, got.clone());
     }
+    // Failed, or wanted by no model any more, the read still settled: a
+    // bake that held its views back for it looks again, as nothing else
+    // would repaint them.
+    if !reading(e) {
+        crate::lightmap::came(e);
+    }
 }
