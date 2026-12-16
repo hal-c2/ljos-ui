@@ -62,6 +62,10 @@ struct Guard {
     /// The next start fails with this.
     #[ljos(skip)]
     refuse: Option<String>,
+    /// It shows a fault in its content's place while it has none
+    /// ([`Boundary::failed`]).
+    #[ljos(skip)]
+    shows_fault: bool,
 }
 
 impl Default for Guard {
@@ -72,6 +76,7 @@ impl Default for Guard {
             max_restarts: 2,
             catch_exceptions: false,
             refuse: None,
+            shows_fault: false,
         }
     }
 }
@@ -104,6 +109,10 @@ impl Boundary for Recorder {
         for c in e.children(me) {
             e.destroy_now(c);
         }
+    }
+
+    fn failed(&self, e: &Engine, me: ObjectId) -> bool {
+        e.with(me, |g: &Guard| g.shows_fault).unwrap() && e.children(me).is_empty()
     }
 
     fn start(&self, e: &Engine, me: ObjectId) -> Result<(), Fault> {
@@ -1108,7 +1117,7 @@ fn a_creation_job_whose_on_done_panics_on_success_keeps_its_object() {
 /// when the quiet is over, rolls it back, whatever the program said of its
 /// health.
 #[test]
-fn an_update_on_trial_is_rolled_back_when_a_supervisor_has_given_up() {
+fn an_update_on_trial_is_rolled_back_when_a_fault_reached_the_application() {
     use ljos_engine::update::{Slots, Trial};
     let (h, _events) = guarded();
     let e = &h.engine;
@@ -1136,6 +1145,53 @@ fn an_update_on_trial_is_rolled_back_when_a_supervisor_has_given_up() {
     assert!(
         e.supervisors().iter().all(|s| !s.down),
         "a guard with no fault of its own is not counted down: {:?}",
+        e.supervisors()
+    );
+    assert!(Trial::of(e).is_on(), "its quiet is not over yet");
+
+    h.clock.advance(Duration::from_secs(6));
+    e.advance_timers(e.now());
+    assert!(!Trial::of(e).is_on());
+    let state = Slots::open(&dir).unwrap().state();
+    assert_eq!(
+        (state.active, state.trial),
+        (None, None),
+        "rolled back, not promoted"
+    );
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// A boundary that gave up and shows its fault in its content's place is
+/// down after the shell dismissed the fault that reached the application:
+/// the trial is rolled back for the supervisor alone.
+#[test]
+fn an_update_on_trial_is_rolled_back_when_a_supervisor_is_down() {
+    use ljos_engine::update::{Slots, Trial};
+    let (h, _events) = guarded();
+    let e = &h.engine;
+    let dir = std::env::temp_dir().join(format!("ljos-trial-sup-down-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    let mut slots = Slots::open(&dir).unwrap();
+    let staged = slots.stage(b"second").unwrap();
+    slots.start().unwrap();
+    Trial::begin(e, dir.clone(), staged, Duration::from_secs(5), false);
+
+    let g = guard(e, None, "g", |g| {
+        g.max_restarts = 1;
+        g.shows_fault = true;
+    });
+    bomb(e, Some(g));
+    for _ in 0..2 {
+        explode(e, content(e, g));
+        e.deliver_faults();
+        h.clock.advance(Duration::from_millis(100));
+    }
+    // The overlay was dismissed: no fault is the application's any more.
+    e.clear_application_fault();
+    assert!(e.application_fault().is_none());
+    assert!(
+        e.supervisors().iter().any(|s| s.down),
+        "the guard gave up and shows its fault: {:?}",
         e.supervisors()
     );
     assert!(Trial::of(e).is_on(), "its quiet is not over yet");
