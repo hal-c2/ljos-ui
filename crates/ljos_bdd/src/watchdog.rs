@@ -70,7 +70,21 @@ pub fn time_left() -> Option<Duration> {
 pub fn busy(what: &str, log: Option<&Path>) -> BusyGuard {
     // Not through a `Watchdog`: dropping one may stop the clock.
     match ENDS_THE_RUN.get().and_then(Weak::upgrade) {
-        Some(shared) => shared.busy(what, log),
+        Some(shared) => shared.busy(what, log, false),
+        None => BusyGuard { shared: None },
+    }
+}
+
+/// [`busy`] with a build that links a program as it ships (LTO), whose
+/// time does not count against the deadline until the guard drops: a
+/// linker doing its work for minutes is not a run that hangs, which is
+/// what the deadline is for. What bounds the build is what bounds the
+/// run: CI's step stops it from outside, and the report of that stop
+/// names the build ([`report_when_stopped`]).
+#[must_use = "the clock stays stopped as long as the guard"]
+pub fn building(what: &str, log: Option<&Path>) -> BusyGuard {
+    match ENDS_THE_RUN.get().and_then(Weak::upgrade) {
+        Some(shared) => shared.busy(what, log, true),
         None => BusyGuard { shared: None },
     }
 }
@@ -84,7 +98,15 @@ pub struct BusyGuard {
 impl Drop for BusyGuard {
     fn drop(&mut self) {
         if let Some(shared) = self.shared.as_ref().and_then(Weak::upgrade) {
-            shared.lock().busy = None;
+            let mut state = shared.lock();
+            if let Some(busy) = state.busy.take()
+                && busy.stops_clock
+                && let Some((_, since, _)) = &mut state.running
+            {
+                // The clock goes on from where it stopped.
+                *since += busy.since.elapsed();
+            }
+            shared.changed.notify_all();
         }
     }
 }
@@ -146,6 +168,8 @@ struct Busy {
     what: String,
     log: Option<PathBuf>,
     since: Instant,
+    /// Whether the scenario's clock stands still meanwhile ([`building`]).
+    stops_clock: bool,
 }
 
 #[derive(Default)]
@@ -173,12 +197,14 @@ impl Shared {
         self.state.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    fn busy(self: &Arc<Self>, what: &str, log: Option<&Path>) -> BusyGuard {
+    fn busy(self: &Arc<Self>, what: &str, log: Option<&Path>, stops_clock: bool) -> BusyGuard {
         self.lock().busy = Some(Busy {
             what: what.to_owned(),
             log: log.map(Path::to_path_buf),
             since: Instant::now(),
+            stops_clock,
         });
+        self.changed.notify_all();
         BusyGuard {
             shared: Some(Arc::downgrade(self)),
         }
@@ -187,7 +213,7 @@ impl Shared {
     fn time_left(&self) -> Option<Duration> {
         let state = self.lock();
         let (_, since, deadline) = state.running.as_ref()?;
-        Some(deadline.saturating_sub(since.elapsed()))
+        Some(deadline.saturating_sub(counted(since, state.busy.as_ref())))
     }
 }
 
@@ -310,11 +336,12 @@ impl Watchdog {
         self.set(Some(Running::Phase(what.to_owned())), Some(deadline));
     }
 
-    /// The step that runs is busy with `what` until the guard drops.
+    /// The step that runs is busy with `what` until the guard drops; with
+    /// `stops_clock`, its time does not count.
     #[cfg(test)]
-    fn busy(&self, what: &str, log: Option<&Path>) -> BusyGuard {
+    fn busy(&self, what: &str, log: Option<&Path>, stops_clock: bool) -> BusyGuard {
         match &self.shared {
-            Some(shared) => shared.busy(what, log),
+            Some(shared) => shared.busy(what, log, stops_clock),
             None => BusyGuard { shared: None },
         }
     }
@@ -384,6 +411,13 @@ fn keep_time(shared: &Shared) {
                 .unwrap_or_else(PoisonError::into_inner);
             continue;
         };
+        if state.busy.as_ref().is_some_and(|b| b.stops_clock) {
+            state = shared
+                .changed
+                .wait(state)
+                .unwrap_or_else(PoisonError::into_inner);
+            continue;
+        }
         let elapsed = since.elapsed();
         if elapsed < *deadline {
             let left = *deadline - elapsed;
@@ -599,6 +633,15 @@ pub fn report_when_stopped_with(dog: &Watchdog, stopped: Stopped) {
     #[cfg(not(unix))]
     {
         let _ = (dog, stopped);
+    }
+}
+
+/// How much of the time since `since` counts against the deadline: none
+/// of what a build that stops the clock has taken so far.
+fn counted(since: &Instant, busy: Option<&Busy>) -> Duration {
+    match busy {
+        Some(b) if b.stops_clock => b.since.saturating_duration_since(*since),
+        _ => since.elapsed(),
     }
 }
 
@@ -860,6 +903,7 @@ mod tests {
         let _busy = dog.busy(
             "building the set with flags --dylib --inspector",
             Some(&log),
+            false,
         );
         let report = rx.recv_timeout(Duration::from_secs(30)).expect("it fires");
         let _ = std::fs::remove_dir_all(&dir);
@@ -947,8 +991,27 @@ mod tests {
     fn a_busy_note_ends_with_its_guard() {
         let (dog, rx) = firing(Duration::from_millis(50));
         dog.set(Some(scenario(&["a"])), None);
-        drop(dog.busy("building", None));
+        drop(dog.busy("building", None, false));
         let report = rx.recv_timeout(Duration::from_secs(30)).expect("it fires");
+        assert!(!report.contains("while"), "{report}");
+    }
+
+    #[test]
+    fn a_build_that_links_a_program_does_not_count_against_the_deadline() {
+        let (dog, rx) = firing(Duration::from_millis(1000));
+        dog.set(Some(scenario(&["a"])), None);
+        std::thread::sleep(Duration::from_millis(100));
+        let building = dog.busy("building a program", None, true);
+        let left = dog.time_left().expect("a scenario runs");
+        std::thread::sleep(Duration::from_millis(1500));
+        assert!(rx.try_recv().is_err(), "the clock stood still");
+        assert_eq!(dog.time_left(), Some(left), "the clock stood still");
+        drop(building);
+        let left = dog.time_left().expect("a scenario runs");
+        assert!(left > Duration::from_millis(500), "{left:?}");
+        let report = rx
+            .recv_timeout(Duration::from_secs(30))
+            .expect("it fires after");
         assert!(!report.contains("while"), "{report}");
     }
 
