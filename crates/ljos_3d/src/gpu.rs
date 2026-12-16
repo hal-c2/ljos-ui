@@ -3116,7 +3116,13 @@ impl Renderer {
                 if !scoped.is_empty() {
                     scope_uniform(&mut uniform, scene, *id, &scoped);
                 }
-                let lightmap = node.baked.as_ref().and_then(|b| b.lightmap.as_ref());
+                // A custom shader binds its own textures and adds no baked
+                // light, so its lights stay live until it can read a map.
+                let lightmap = node
+                    .baked
+                    .as_ref()
+                    .and_then(|b| b.lightmap.as_ref())
+                    .filter(|_| !matches!(model.material, Material::Custom(_)));
                 if lightmap.is_some() {
                     uniform.maps[0] |= 1 << maps::LIGHTMAP;
                     uniform.flags[0] &= !baked_whole;

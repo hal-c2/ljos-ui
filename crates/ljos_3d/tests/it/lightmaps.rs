@@ -146,3 +146,41 @@ fn a_light_baked_only_for_its_bounces_still_lights_the_wall_as_it_draws() {
         "the live light lights the middle: {middle:?}"
     );
 }
+
+#[cfg(feature = "snippets")]
+#[test]
+fn a_custom_shader_that_reads_no_map_keeps_its_live_lights() {
+    let Some(mut gpu) = offscreen() else { return };
+    let (mut scene, wall, block) = scene();
+    let baked = lightmap::bake(&scene, &AtomicBool::new(false), &mut |_| {}).unwrap();
+    let entry = baked.lightmaps.get("wall").unwrap();
+    scene.node_mut(block).unwrap().visible = false;
+    let program = ljos_3d::snippet::material(
+        None,
+        Some("void MAIN() { BASE_COLOR = vec4(1.0); }"),
+        true,
+        &[],
+        &[],
+    )
+    .unwrap_or_else(|e| panic!("{e}"));
+    let node = scene.node_mut(wall).unwrap();
+    if let NodeKind::Model(model) = &mut node.kind {
+        model.mesh = MeshSource::Custom(Arc::new(lightmap::geometry(&entry.mesh)));
+        model.material = Material::Custom(ljos_3d::CustomMaterial::new(Arc::new(program)));
+    }
+    let live = gpu.render(&scene, SIDE, SIDE).unwrap();
+    let node = scene.node_mut(wall).unwrap();
+    node.baked.as_mut().unwrap().lightmap = Some(lightmap::texture(entry));
+    let picture = gpu.render(&scene, SIDE, SIDE).unwrap();
+    // The shader adds no baked light, so the light baked whole still
+    // lights it as it draws: as it does with no map, never black.
+    let (want, got) = (
+        live.pixel(SIDE / 2, SIDE / 2),
+        picture.pixel(SIDE / 2, SIDE / 2),
+    );
+    assert!(want[0] > 32, "the live light lights the wall: {want:?}");
+    assert!(
+        (i32::from(got[0]) - i32::from(want[0])).abs() <= 2,
+        "the map leaves a custom shader's wall lit as it draws: {got:?}, not {want:?}"
+    );
+}

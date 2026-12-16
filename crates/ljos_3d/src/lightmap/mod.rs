@@ -26,10 +26,11 @@ use crate::texture::{Filter, PixelEncoding, Sampling, Texture, TextureImage, Til
 use crate::texture_data::{DataPixels, rgbe};
 
 /// A baked mesh as a geometry a model draws: positions, normals, both UV
-/// sets it had and its place in the map.
+/// sets it had, its colours if it had them and its place in the map.
 pub fn geometry(mesh: &Mesh) -> CustomGeometry {
     let has_uv1 = !mesh.uv1.is_empty();
-    let floats = 3 + 3 + 2 + 2 + if has_uv1 { 2 } else { 0 };
+    let has_colors = !mesh.colors.is_empty();
+    let floats = 3 + 3 + 2 + 2 + if has_uv1 { 2 } else { 0 } + if has_colors { 4 } else { 0 };
     let mut data = Vec::with_capacity(mesh.positions.len() * floats * 4);
     let (mut lo, mut hi) = ([f32::MAX; 3], [f32::MIN; 3]);
     for (i, p) in mesh.positions.iter().enumerate() {
@@ -50,6 +51,9 @@ pub fn geometry(mesh: &Mesh) -> CustomGeometry {
             let t = mesh.uv1[i];
             put(&[t[0], 1.0 - t[1]]);
         }
+        if has_colors {
+            put(&mesh.colors.get(i).copied().unwrap_or([1.0; 4]));
+        }
     }
     let mut g = CustomGeometry::new();
     g.set_vertex_data(data);
@@ -60,6 +64,10 @@ pub fn geometry(mesh: &Mesh) -> CustomGeometry {
     g.add_attribute(Semantic::LightmapUv, 32, ComponentType::F32);
     if has_uv1 {
         g.add_attribute(Semantic::TexCoord1, 40, ComponentType::F32);
+    }
+    if has_colors {
+        let at = if has_uv1 { 48 } else { 40 };
+        g.add_attribute(Semantic::Color, at, ComponentType::F32);
     }
     g.set_index_data(mesh.indices.iter().flat_map(|i| i.to_le_bytes()).collect());
     g.add_attribute(Semantic::Index, 0, ComponentType::U32);
@@ -143,7 +151,23 @@ mod tests {
         assert_eq!(back.positions, mesh.positions);
         assert_eq!(back.indices, mesh.indices);
         assert_eq!(back.lightmap_uvs, mesh.lightmap_uvs);
+        assert!(back.colors.is_empty());
         for (a, b) in back.uvs.iter().zip(&mesh.uvs) {
+            assert!((a[0] - b[0]).abs() < 1e-6 && (a[1] - b[1]).abs() < 1e-6);
+        }
+    }
+
+    #[test]
+    fn a_baked_mesh_keeps_its_colours_and_second_uvs() {
+        let mut mesh = Mesh::primitive(Primitive::Cube);
+        let n = mesh.positions.len();
+        mesh.lightmap_uvs = vec![[0.25, 0.5]; n];
+        mesh.colors = (0..n).map(|i| [i as f32 / 100.0, 0.5, 0.25, 1.0]).collect();
+        mesh.uv1 = (0..n).map(|i| [0.5, i as f32 / 100.0]).collect();
+        let back = geometry(&mesh).to_mesh().unwrap();
+        assert_eq!(back.colors, mesh.colors);
+        assert_eq!(back.lightmap_uvs, mesh.lightmap_uvs);
+        for (a, b) in back.uv1.iter().zip(&mesh.uv1) {
             assert!((a[0] - b[0]).abs() < 1e-6 && (a[1] - b[1]).abs() < 1e-6);
         }
     }

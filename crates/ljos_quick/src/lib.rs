@@ -218,7 +218,7 @@ pub use router::{
 pub use safe_area::{SafeArea, SafeAreaAttached, safe_area_insets, set_safe_area_insets};
 pub use scene::{
     DOUBLE_CLICK_INTERVAL, DRAG_THRESHOLD, FrameOutput, INCUBATION_BUDGET, MAX_POLISH_PASSES,
-    POLISH_CATEGORY, QuickScene, SCENE_CATEGORY, SceneMemory, TimerHook,
+    POLISH_CATEGORY, QuickScene, SCENE_CATEGORY, SceneMemory, TimerHook, incubating,
 };
 pub use shader_effect::{Capture, GridMesh, ShaderEffect, ShaderEffectSource, ShaderItem};
 pub use shapes::{Shape, ShapePaint, ShapePath};

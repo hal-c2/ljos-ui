@@ -20,6 +20,10 @@ pub(crate) struct EngineFetch {
     pooled: bool,
 }
 
+/// What a read the pool had no room for fails with: nothing is wrong
+/// with the file, and reading it again later may work.
+pub(crate) const BUSY: &str = "too much work is waiting";
+
 impl EngineFetch {
     pub(crate) fn pooled(owner: ObjectId) -> Self {
         EngineFetch {
@@ -86,7 +90,7 @@ impl Fetch for EngineFetch {
         if spawned.is_err()
             && let Some(reply) = reply.take()
         {
-            reply(e, Err("too much work is waiting".to_owned()));
+            reply(e, Err(BUSY.to_owned()));
         }
     }
 }

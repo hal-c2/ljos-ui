@@ -830,6 +830,17 @@ pub(crate) fn reordered(e: &Engine, item: ObjectId) {
     mark_shown(e, item, |s| s.set(item, Dirty::STRUCTURE, |_| ()));
 }
 
+/// Whether the scene's last step 7 left creation jobs for a later frame.
+#[derive(Default)]
+struct IncubationLeft(std::cell::Cell<bool>);
+
+/// Whether something asked to be made is not made yet: a job waiting for
+/// the scene's next step 7, or one that step began and left for a later
+/// frame. Not tracked: a frame runs while it is true.
+pub fn incubating(engine: &Engine) -> bool {
+    engine.has_incubations() || engine.extension::<IncubationLeft>().0.get()
+}
+
 /// [`Engine::on_incubated`]: the item an incubation made, left out of its
 /// parent while it was half made, is shown now.
 pub(crate) fn incubated(e: &Engine, made: ObjectId) {
@@ -2291,6 +2302,12 @@ impl QuickScene {
     /// Step 7: runs queued creation jobs for the incubation budget on the
     /// engine's clock. Returns whether any are left for the next frame.
     fn incubate(&mut self, engine: &Engine) -> bool {
+        let left = self.incubate_some(engine);
+        engine.extension::<IncubationLeft>().0.set(left);
+        left
+    }
+
+    fn incubate_some(&mut self, engine: &Engine) -> bool {
         for job in engine.take_incubations() {
             self.incubator.spawn(Box::new(job));
         }

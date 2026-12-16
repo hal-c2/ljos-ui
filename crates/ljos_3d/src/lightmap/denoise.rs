@@ -12,7 +12,8 @@ const PATCH: i32 = 1;
 /// of 0 to 255 for 0 to 1 of light. A texel is the mean only of those of
 /// its own chart, `charts` saying which each is in: two charts side by
 /// side in the map need not be side by side in the scene. Texels no
-/// surface covers are neither read nor changed.
+/// surface covers, and the rings filled round the charts (alpha below 1),
+/// are neither read nor changed.
 pub(crate) fn denoise(
     texels: &[[f32; 4]],
     charts: &[u32],
@@ -30,7 +31,7 @@ pub(crate) fn denoise(
             return None;
         }
         let i = (y * w + x) as usize;
-        (texels[i][3] > 0.0 && charts[i] == own).then_some(&texels[i])
+        (texels[i][3] >= 1.0 && charts[i] == own).then_some(&texels[i])
     };
     let s = sigma / 255.0;
     // Buades, Coll and Morel's weights for a 3×3 patch: the expected
@@ -40,7 +41,7 @@ pub(crate) fn denoise(
     let mut out = texels.to_vec();
     for y in 0..h {
         for x in 0..w {
-            if texels[(y * w + x) as usize][3] <= 0.0 {
+            if texels[(y * w + x) as usize][3] < 1.0 {
                 continue;
             }
             let own = chart(x, y);

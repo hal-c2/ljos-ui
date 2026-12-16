@@ -17,7 +17,9 @@ use super::trace::{Bvh, Hit, Tri, V3, add, cross, dot, length, mul, normalize, s
 use super::unwrap::{Layout, unwrap};
 use crate::math::{Mat4, Vec3};
 use crate::mesh::{Mesh, Topology};
-use crate::scene::{BakeMode, Light, Lightmapper, Material, MeshSource, NodeId, NodeKind, Scene};
+use crate::scene::{
+    AlphaMode, BakeMode, Light, Lightmapper, Material, MeshSource, NodeId, NodeKind, Scene,
+};
 use crate::texture::{PixelEncoding, Texture};
 
 /// The widest map a bake makes, a side; what every device of the last
@@ -206,6 +208,7 @@ pub fn bake(
     let mut tris: Vec<Tri> = Vec::new();
     let mut lights: Vec<BakeLight> = Vec::new();
     let mut targets: Vec<Target> = Vec::new();
+    let faded = scene.faded();
     for (id, node, world) in scene.walk() {
         match &node.kind {
             NodeKind::Light(light) if node.bake_mode != BakeMode::Disabled => {
@@ -219,9 +222,27 @@ pub fn bake(
                     continue;
                 };
                 let surface = surfaces.len() as u32;
-                surfaces.push(surface_of(&model.material));
+                // A node faded out with its parents stops no light, as it
+                // casts no shadow when drawn.
+                let mut surface_of = surface_of(&model.material);
+                surface_of.opacity *= faded
+                    .as_ref()
+                    .map_or(1.0, |f| f.get(id).copied().unwrap_or(1.0));
+                surfaces.push(surface_of);
                 add_triangles(&mut tris, &mesh, &world, surface);
                 if let Some(key) = &baked.key {
+                    // A map is laid on one pose, which joints move it out of.
+                    if node.skin.is_some() {
+                        report(
+                            progress,
+                            Stage::Preparing,
+                            0.0,
+                            Some(format!(
+                                "Lightmap key \"{key}\": a skinned model moves; not baked"
+                            )),
+                        );
+                        continue;
+                    }
                     if targets.iter().any(|t| t.key == *key) {
                         report(
                             progress,
@@ -328,6 +349,11 @@ pub fn bake(
         );
         raw.entries.push(entry(texels));
         lightmaps.entries.push(entry(smooth));
+        // A cancel asked for while the map was denoised is still a cancel.
+        if cancel.load(Ordering::Relaxed) {
+            report(progress, Stage::Cancelled, done as f32 / total as f32, None);
+            return Err(BakeError::Cancelled);
+        }
     }
     report(progress, Stage::Done, 1.0, None);
     Ok(Baked { lightmaps, raw })
@@ -344,9 +370,17 @@ pub fn denoise(raw: &Lightmaps, sigma: f32) -> Lightmaps {
                 // The charts are not in the file; texels that touch are
                 // taken as one, which the room between charts keeps apart.
                 let charts = regions(&e.texels, e.width, e.height);
-                let smooth = super::denoise::denoise(&e.texels, &charts, e.width, e.height, sigma);
+                let mut smooth =
+                    super::denoise::denoise(&e.texels, &charts, e.width, e.height, sigma);
+                // The rings round the charts are filled again from what the
+                // denoise made of their charts, as a fresh bake fills them.
+                for t in &mut smooth {
+                    if t[3] < COVERED {
+                        *t = [0.0; 4];
+                    }
+                }
                 Entry {
-                    texels: smooth,
+                    texels: dilate(smooth, &charts, e.width, e.height),
                     ..e.clone()
                 }
             })
@@ -400,10 +434,18 @@ fn surface_of(material: &Material) -> Surface {
         Material::Principled(m) => {
             let c = m.base_color.to_linear();
             let keep = 1.0 - m.metalness.clamp(0.0, 1.0);
+            // As the renderer reads it: an opaque surface ignores its
+            // colour's alpha, a masked one is whole or not there at all.
+            let alpha = match m.alpha_mode {
+                AlphaMode::Opaque => 1.0,
+                AlphaMode::Mask if c[3] >= m.alpha_cutoff => 1.0,
+                AlphaMode::Mask => 0.0,
+                AlphaMode::Default | AlphaMode::Blend => c[3],
+            };
             Surface {
                 albedo: [c[0] * keep, c[1] * keep, c[2] * keep],
                 map: m.maps.base_color.as_ref().and_then(ColourMap::read),
-                opacity: m.opacity * c[3],
+                opacity: m.opacity * alpha,
             }
         }
         Material::Default(m) => {
@@ -731,14 +773,14 @@ impl World<'_> {
     fn direct(&self, p: V3, n: V3, face: V3, baked: impl Fn(BakeMode) -> bool) -> V3 {
         let mut sum = [0.0; 3];
         for light in self.lights.iter().filter(|l| baked(l.mode)) {
-            let (l, far, mut radiance) = match light.position {
-                None => (scale(light.direction, -1.0), f32::MAX, light.radiance),
+            let (l, mut radiance) = match light.position {
+                None => (scale(light.direction, -1.0), light.radiance),
                 Some(at) => {
                     let to = sub(at, p);
                     let d = length(to);
                     let l = scale(to, 1.0 / d.max(1e-6));
                     let fade = light.fade[0] + light.fade[1] * d + light.fade[2] * d * d;
-                    (l, d, scale(light.radiance, 1.0 / fade.max(1e-6)))
+                    (l, scale(light.radiance, 1.0 / fade.max(1e-6)))
                 }
             };
             if let Some([outer, inner]) = light.cone {
@@ -765,7 +807,17 @@ impl World<'_> {
             };
             let bias = self.bias(side, l);
             let from = add(p, scale(side, bias));
-            if self.bvh.blocked(from, l, far - bias, &|s| self.solid(s)) {
+            // The shadow ray goes from where it starts to the light, not
+            // along `l` from `p`, or a blocker near the light is missed.
+            let (towards, reach) = match light.position {
+                None => (l, f32::MAX),
+                Some(at) => {
+                    let to = sub(at, from);
+                    let d = length(to);
+                    (scale(to, 1.0 / d.max(1e-6)), d)
+                }
+            };
+            if self.bvh.blocked(from, towards, reach, &|s| self.solid(s)) {
                 continue;
             }
             sum = add(sum, scale(radiance, nl));
@@ -1052,6 +1104,88 @@ mod tests {
         assert_eq!(stages.last(), Some(&Stage::Cancelled));
     }
 
+    /// The keyless box `floor_and_box` puts on the floor.
+    fn the_box(scene: &Scene) -> NodeId {
+        scene
+            .walk()
+            .into_iter()
+            .find(|(_, n, _)| n.baked.as_ref().is_some_and(|b| b.key.is_none()))
+            .unwrap()
+            .0
+    }
+
+    fn shade_under_the_box(scene: &Scene) -> f32 {
+        let baked = bake(scene, &AtomicBool::new(false), &mut |_| {}).unwrap();
+        floor_at(baked.lightmaps.get("floor").unwrap(), 0.0, 0.0)[0]
+    }
+
+    #[test]
+    fn a_box_faded_out_casts_no_shadow() {
+        let mut scene = floor_and_box(false);
+        let id = the_box(&scene);
+        scene.node_mut(id).unwrap().opacity = 0.0;
+        let under = shade_under_the_box(&scene);
+        assert!((under - 1.0).abs() < 0.02, "under a faded box {under}");
+    }
+
+    /// The box's colour see-through, drawn with `mode`.
+    fn clear_box(scene: &mut Scene, mode: AlphaMode) {
+        let id = the_box(scene);
+        if let NodeKind::Model(Model {
+            material: Material::Principled(m),
+            ..
+        }) = &mut scene.node_mut(id).unwrap().kind
+        {
+            m.base_color.a = 0.0;
+            m.alpha_mode = mode;
+        }
+    }
+
+    #[test]
+    fn an_opaque_box_casts_its_shadow_whatever_its_colours_alpha() {
+        let mut scene = floor_and_box(false);
+        clear_box(&mut scene, AlphaMode::Opaque);
+        assert!(shade_under_the_box(&scene) < 0.02);
+        clear_box(&mut scene, AlphaMode::Default);
+        assert!(shade_under_the_box(&scene) > 0.98);
+    }
+
+    #[test]
+    fn a_skinned_model_is_left_out_of_the_bake() {
+        let mut scene = floor_and_box(false);
+        let floor = scene
+            .walk()
+            .into_iter()
+            .find(|(_, n, _)| n.baked.as_ref().is_some_and(|b| b.key.is_some()))
+            .unwrap()
+            .0;
+        scene.node_mut(floor).unwrap().skin = Some(crate::instancing::Skin {
+            joints: Vec::new(),
+            inverse_bind: Vec::new(),
+        });
+        let mut said = Vec::new();
+        let result = bake(&scene, &AtomicBool::new(false), &mut |p| {
+            said.extend(p.message.clone())
+        });
+        assert_eq!(result, Err(BakeError::NothingToBake));
+        assert!(said.iter().any(|m| m.contains("skinned")), "{said:?}");
+    }
+
+    #[test]
+    fn a_cancel_asked_for_while_the_last_map_is_denoised_cancels() {
+        let scene = floor_and_box(false);
+        let cancel = AtomicBool::new(false);
+        let mut stages = Vec::new();
+        let result = bake(&scene, &cancel, &mut |p| {
+            if p.stage == Stage::Denoising {
+                cancel.store(true, Ordering::Relaxed);
+            }
+            stages.push(p.stage);
+        });
+        assert_eq!(result, Err(BakeError::Cancelled));
+        assert_eq!(stages.last(), Some(&Stage::Cancelled));
+    }
+
     #[test]
     fn charts_whose_filled_rings_meet_are_kept_apart() {
         // Two covered texels, the rings dilate filled round them touching
@@ -1083,6 +1217,29 @@ mod tests {
         let texels = &smooth.entries[0].texels;
         assert!(texels[..3].iter().all(|t| t[0] < 1e-6), "{texels:?}");
         assert!(texels[5..].iter().all(|t| t[0] > 1.0 - 1e-6), "{texels:?}");
+    }
+
+    #[test]
+    fn a_denoise_fills_each_ring_from_its_own_chart() {
+        // Two rings of different light meet between a dark and a bright
+        // chart; neither may take the other's.
+        let mut texels = vec![[0.0, 0.0, 0.0, COVERED]; 3];
+        texels.push([0.1, 0.1, 0.1, FILLED]);
+        texels.push([0.9, 0.9, 0.9, FILLED]);
+        texels.extend([[1.0, 1.0, 1.0, COVERED]; 3]);
+        let raw = Lightmaps {
+            entries: vec![crate::lightmap::Entry {
+                key: "row".into(),
+                mesh: Mesh::default(),
+                width: 8,
+                height: 1,
+                texels,
+            }],
+        };
+        let smooth = denoise(&raw, 1000.0);
+        let texels = &smooth.entries[0].texels;
+        assert_eq!(texels[3], [0.0, 0.0, 0.0, FILLED], "{texels:?}");
+        assert_eq!(texels[4], [1.0, 1.0, 1.0, FILLED], "{texels:?}");
     }
 
     #[test]

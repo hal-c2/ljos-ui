@@ -333,6 +333,11 @@ fn baked<S: SceneSource>(
     let Some(key) = &baked.key else {
         return baked;
     };
+    // A skinned model follows its joints, which a baked mesh has none of;
+    // the bake leaves it out too.
+    if skin_of(s, obj).is_some() {
+        return baked;
+    }
     if let Some(loaded) = s.lightmaps(view, obj)
         && let Some((geometry, texture)) = loaded.get(key)
     {

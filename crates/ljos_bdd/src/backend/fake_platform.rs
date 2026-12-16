@@ -422,7 +422,8 @@ impl FakePlatform {
     /// How many bytes the file `name` holds; `None` when there is none.
     pub fn size(&mut self, name: &str) -> Result<Option<u64>> {
         match std::fs::metadata(self.path(name)?) {
-            Ok(meta) => Ok(Some(meta.len())),
+            Ok(meta) if meta.is_file() => Ok(Some(meta.len())),
+            Ok(_) => Err(failed(format!("{name} is not a file"))),
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
             Err(e) => Err(failed(e)),
         }

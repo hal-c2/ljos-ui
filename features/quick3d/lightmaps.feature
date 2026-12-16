@@ -57,10 +57,9 @@ Feature: Baked lightmaps
         """
       When "Scene.qml" is loaded
       And 3 seconds pass
-      Then the log has no warning matching "Lightmapper"
+      Then the application was asked to quit
       And the file "maps/lightmaps.bin" has been written
       And the file "maps/lightmaps.bin.raw" has been written
-      And the application was asked to quit
       And the log has no warning matching "Lightmapper"
 
     Scenario: A bake where the application may not write warns and still quits

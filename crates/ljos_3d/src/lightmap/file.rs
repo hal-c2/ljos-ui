@@ -152,6 +152,11 @@ pub fn read(bytes: &[u8]) -> Result<Lightmaps, FileError> {
         }
         let width = r.u32()?;
         let height = r.u32()?;
+        // A map of no texels could not be drawn from, yet would take the
+        // live lights it was baked from away.
+        if width == 0 || height == 0 {
+            return Err(FileError::Inconsistent(n));
+        }
         // Sizes come off the wire: a product too big to count is a file
         // too short to hold it.
         let texel_count = (width as usize)
@@ -242,6 +247,17 @@ mod tests {
         });
         assert_eq!(read(&bytes[..bytes.len() - 3]), Err(FileError::Short));
         assert_eq!(read(b"PNG....."), Err(FileError::NotLightmaps));
+    }
+
+    #[test]
+    fn a_map_of_no_texels_does_not_add_up() {
+        let mut empty = entry("floor");
+        empty.width = 0;
+        empty.texels.clear();
+        let bytes = write(&Lightmaps {
+            entries: vec![empty],
+        });
+        assert_eq!(read(&bytes), Err(FileError::Inconsistent(0)));
     }
 
     #[test]
