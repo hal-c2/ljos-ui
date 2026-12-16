@@ -1,13 +1,26 @@
 #!/usr/bin/env bash
 # The features runner and the programs its steps run, into <dir>: what ci.yml's
 # `features-build` job uploads for the lint and every shard of the main check, and what a pull
-# request's one features job builds for itself. With `modules`, the runtime-modules scenarios
-# run here too: they build a program from each scenario's own files, which a shard with no Rust
-# cannot, and keep those programs in <dir>/programs for the shard.
+# request's one features job builds for itself. Some scenarios build a program from their own
+# files, which a shard with no Rust cannot; they run here and keep their programs in
+# <dir>/programs for the shard. With `modules`, the runtime-modules scenarios; with `shaken`, the
+# tree-shaking scenarios whose program the bundle links as it ships one (LTO, stripped), and only
+# those: the file's others need no program of their own, and the shard runs them.
 #
-#     scripts/ci-features-build.sh <dir> [modules]
+#     scripts/ci-features-build.sh <dir> [modules] [shaken]
 set -euo pipefail
-bin="${1:?scripts/ci-features-build.sh <dir> [modules]}"
+usage="scripts/ci-features-build.sh <dir> [modules] [shaken]"
+bin="${1:?$usage}"
+shift
+modules='' shaken=''
+for asked in "$@"; do
+  case "$asked" in
+    "") ;;
+    modules) modules=1 ;;
+    shaken) shaken=1 ;;
+    *) echo "$usage: no programs are kept for $asked" >&2; exit 2 ;;
+  esac
+done
 mkdir -p "$bin"
 runner=$(cargo test -p ljos_bdd --test features --no-run --message-format=json \
   | jq -r 'select(.reason == "compiler-artifact" and .target.name == "features" and .executable != null) | .executable')
@@ -22,11 +35,36 @@ cp target/debug/ljos target/debug/ljos-fuzz target/debug/features-lint \
 # as much in the artifact every shard downloads.
 mise-tasks/bundle examples/packed-app/qml --dylib --out "$bin/set/packed-app"
 ls -la "$bin"
-if [ "${2:-}" = modules ]; then
+# A regular expression matching the names of the scenarios of the feature file $1 that build a
+# program with the bundle (`the author runs "mise-tasks/bundle …"`, not --dry or --update-for).
+bundling() {
+  awk '
+    function close_scenario() { if (name != "" && builds) names = names (names == "" ? "" : "|") name }
+    /^[[:space:]]*(Scenario|Scenario Outline|Scenario Template|Example|Rule|Background):/ {
+      close_scenario(); name = ""; builds = 0
+      if ($0 ~ /^[[:space:]]*(Scenario|Scenario Outline|Scenario Template|Example):/) {
+        name = $0; sub(/^[^:]*:[[:space:]]*/, "", name); sub(/[[:space:]]+$/, "", name)
+        gsub(/[][\\.^$*+?(){}|]/, "\\\\&", name)
+        name = "^" name "$"
+      }
+      next
+    }
+    /the author (runs|has run) "mise-tasks\/bundle / && !/--dry|--update-for/ { builds = 1 }
+    END { close_scenario(); print names }
+  ' "$1"
+}
+keep() {
   LJOS_BDD_FEATURES_BIN="$bin/features" \
     LJOS_BIN="$bin/ljos" \
     LJOS_PACKED_LOG_BIN="$bin/packed_log" \
     LJOS_DYLIB_SET="$bin/set/packed-app" \
     LJOS_DYLIB_PROGRAMS_OUT="$bin/programs" \
-    bash mise-tasks/features/run --backend ljos features/tooling/runtime-modules.feature
+    bash mise-tasks/features/run --backend ljos "$@"
+}
+# The whole file, so that features:run builds what its programs share before its scenarios start.
+[ -z "$modules" ] || keep features/tooling/runtime-modules.feature
+if [ -n "$shaken" ]; then
+  names=$(bundling features/tooling/tree-shaking.feature)
+  [ -n "$names" ] || { echo "$usage: tree-shaking.feature builds no program with the bundle" >&2; exit 1; }
+  keep -n "$names" features/tooling/tree-shaking.feature
 fi

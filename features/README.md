@@ -129,6 +129,10 @@ made, and runs through its backgrounds and steps, the dropping of its World and 
 next scenario's. The end of the run has 60 s of its own, for closing web pages, shutting the web
 engine down and exiting.
 
+The clock stands still while a step links a program as the bundle ships it (LTO): a linker doing its
+work for minutes is not a run that hangs. The run's own bound (CI's step, below) bounds that build,
+and the report of a stop names it.
+
 A step that blocks never gives its thread back, so the run cannot fail that one scenario and go on.
 When a scenario runs past its deadline, `ljos-bdd` prints a report on stderr and ends the process at
 once with exit status **124** (the status `timeout(1)` uses). Paths in the report are relative to the
@@ -582,6 +586,15 @@ inspector above (`When the agent calls the tool …`, `When the agent reads the 
 The scenario's files (the QML, and the pictures, fonts and other files given with the steps of
 files above) are a project, compiled into a pack the way a program's build script does
 (`ljos::build::Options`), and a program that links no parser runs it.
+
+A scenario that builds a program as the bundle ships it (`When the author runs "mise-tasks/bundle .
+--out app"`, not `--dry` or `--update-for`) links it in the bundle's small profile, LTO and
+stripped; that build's time does not count against the scenario's deadline ("The scenario
+deadline"). A runner with no Rust copies what the bundle wrote, and what it said, from
+`LJOS_DYLIB_PROGRAMS`'s `bundled/` instead, where a run that builds them and sets
+`LJOS_DYLIB_PROGRAMS_OUT` kept each build, named by its command, the author's environment and the
+project's files (CI's `features-build` runs those scenarios of `tooling/tree-shaking.feature` so for
+the shards).
 
 | Step | Meaning |
 |---|---|

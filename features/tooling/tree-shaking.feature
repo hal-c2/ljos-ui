@@ -1312,17 +1312,11 @@ Feature: A program built from a directory carries only what its files reach
     # The one scenario of this file that links a program, as the bundle
     # ships it (its small profile: LTO, stripped): that the kept set
     # survives the linker, which `ljos update --for` reads out of the
-    # program, is what no dry run or unit test shows.
-    #
-    # It waits for the same mechanism runtime-modules.feature has: a
-    # features-build step that runs it where cargo is and keeps its
-    # program for the shard (.github/workflows/ci.yml, "Its module
-    # scenarios build a program from each scenario's own files, which a
-    # shard with no Rust cannot"). A shard cannot run `mise-tasks/bundle`
-    # at all, and the link alone takes longer than a scenario's deadline
-    # (crates/ljos_bdd/src/watchdog.rs: 300 s, which is for a run that
-    # hangs, not for a linker doing its work).
-    @blocked
+    # program, is what no dry run or unit test shows. The link takes
+    # minutes, which do not count against the scenario's deadline; CI's
+    # features-build runs this scenario where cargo is and keeps the
+    # program for the shards, which have no Rust (features/README.md, "A
+    # packed application").
     Scenario: An update is checked against the shaken program itself
       Given the file "second/Main.qml":
         """qml
