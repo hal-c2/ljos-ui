@@ -298,6 +298,16 @@ fn the_window_shows_what_the_bake_says() {
         e.read_by_name(window, "stage").to_js_string().to_string(),
         "Denoising..."
     );
+    // A delivery that finds its news already shown changes nothing.
+    live.show(&e, window);
+    assert_eq!(
+        e.read_by_name(window, "progress").to_number(),
+        f64::from(0.9_f32)
+    );
+    assert_eq!(
+        e.read_by_name(window, "stage").to_js_string().to_string(),
+        "Denoising..."
+    );
     assert_eq!(
         e.read_by_name(window, "log").to_js_string().to_string(),
         "one\ntwo"
@@ -392,6 +402,13 @@ fn a_bake_writes_nothing_where_the_application_may_not() {
     }
     assert!(e.quit_requested());
     assert!(!file.exists());
+    let window = crate::lightmap::bake_window(&e).expect("the bake's window");
+    assert_eq!(
+        e.read_by_name(window, "stage").to_js_string().to_string(),
+        "Failed",
+        "a bake whose file is not written did not end done"
+    );
+    assert!(!e.read_by_name(window, "running").to_boolean());
     let warnings = e.take_warnings();
     assert!(
         warnings.iter().any(|w| w.contains("Lightmapper")),
