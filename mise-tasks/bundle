@@ -209,6 +209,19 @@ if [ "$shake" = none ]; then
 else
   for pattern in ${keep[@]+"${keep[@]}"}; do reach_args+=(--keep "$pattern"); done
   for style in ${keep_styles[@]+"${keep_styles[@]}"}; do reach_args+=(--keep-style "$style"); done
+  # An opt-in module asked for by name (`--with lottie`) links what its
+  # types need of the runtime, as a reached one does: the QML may not
+  # reach it yet, but a set loads its library the first time any file
+  # imports it, and an update may be the first to. Its types that decode
+  # pictures of their own choosing (reach::TYPE_NEEDS) are named to the
+  # reach, which counts their needs; the program's own build is not told,
+  # so it registers no more than before. So every program of a set built
+  # with the same flags and modules links the same runtime.
+  for part in ${features[@]+"${features[@]}"}; do
+    case "$part" in
+      lottie) reach_args+=(--keep Qt.labs.lottieqt.LottieAnimation --keep Ljos.Lottie.LottieAnimation) ;;
+    esac
+  done
 fi
 # A build that does not shake carries every catalogue and font whole, and
 # says so for those it was asked to cut.
