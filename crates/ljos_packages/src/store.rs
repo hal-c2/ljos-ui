@@ -66,6 +66,17 @@ impl std::fmt::Debug for Install<'_> {
     }
 }
 
+/// A package [`Store::remove`] removed.
+#[derive(Debug)]
+#[must_use]
+pub struct Removed {
+    /// Why the folder the package was moved to could not be deleted, when
+    /// it could not. The package is gone all the same: the folder has a
+    /// scratch name, under which nothing reads it as a package, and is
+    /// left in the store.
+    pub leftover: Option<Error>,
+}
+
 /// A package as it is installed.
 #[derive(Clone, Debug)]
 pub struct Installed {
@@ -331,6 +342,23 @@ impl Store {
                 why: "the version before is not on disk".into(),
             });
         }
+        // The version before is read before anything is switched: a
+        // damaged one leaves the current version current, and whole.
+        let manifest_path = previous_dir.join(MANIFEST);
+        let text = fs::read(&manifest_path).map_err(Error::io(&manifest_path))?;
+        let manifest = Manifest::parse(&text).map_err(|why| Error::Damaged {
+            path: manifest_path.clone(),
+            why: why.to_string(),
+        })?;
+        if manifest.id != id || manifest.kind != kind || manifest.version != previous {
+            return Err(Error::Damaged {
+                path: manifest_path,
+                why: format!(
+                    "it is {} {} {}, not {kind} {id} {previous}",
+                    manifest.kind, manifest.id, manifest.version
+                ),
+            });
+        }
         write_json(
             &dir,
             CURRENT,
@@ -341,17 +369,21 @@ impl Store {
         )?;
         sync_dir(&dir);
         let _ = fs::remove_dir_all(dir.join(current.version.to_string()));
-        self.get(kind, id)?.ok_or_else(|| Error::NotInstalled {
-            kind: kind.into(),
-            id: id.into(),
+        Ok(Installed {
+            manifest,
+            previous: None,
+            dir: previous_dir,
+            compiled: None,
         })
     }
 
     /// Removes every version of the package, and what was granted it.
     ///
     /// # Errors
-    /// The package is not installed, or its folder cannot be removed.
-    pub fn remove(&self, kind: &str, id: &str) -> Result<(), Error> {
+    /// The package is not installed, or its folder cannot be moved out of
+    /// its name. Once it is, the package is removed: a folder that cannot
+    /// then be deleted is in [`Removed::leftover`].
+    pub fn remove(&self, kind: &str, id: &str) -> Result<Removed, Error> {
         let dir = self.package_dir(kind, id)?;
         if read_current(&dir)?.is_none() {
             return Err(Error::NotInstalled {
@@ -363,7 +395,9 @@ impl Store {
         // removal cut short leaves no half of it under its own name.
         let aside = self.root.join(kind).join(scratch("removing"));
         fs::rename(&dir, &aside).map_err(Error::io(&dir))?;
-        fs::remove_dir_all(&aside).map_err(Error::io(&aside))
+        Ok(Removed {
+            leftover: fs::remove_dir_all(&aside).err().map(Error::io(&aside)),
+        })
     }
 
     /// Every package installed, by kind and then id.

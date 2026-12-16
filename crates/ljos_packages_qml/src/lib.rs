@@ -237,8 +237,11 @@ impl Packages {
         let (kind, id) = (text(&kind), text(&id));
         promise(e, me, "remove a package", store(e, me), move |store| {
             let _changing = CHANGING.lock().unwrap_or_else(PoisonError::into_inner);
-            store.remove(&kind, &id).map_err(say)?;
+            let removed = store.remove(&kind, &id).map_err(say)?;
             let mut troubles = Vec::new();
+            if let Some(why) = removed.leftover {
+                troubles.push(format!("what was {id} is left in the store: {why}"));
+            }
             let list = listed(&store, &mut troubles);
             Ok(Done::Switched {
                 kind,
@@ -624,7 +627,7 @@ fn file_of(e: &Engine, me: ObjectId, file: &Value) -> Result<PathBuf, String> {
     if given.is_empty() {
         return Err("name the package's file".into());
     }
-    let url = e.resolve_url(me, &given);
+    let url = drive_url(&given).unwrap_or_else(|| e.resolve_url(me, &given));
     let local = !is_remote(&url);
     local
         .then(|| Platform::of(e).file_of(&url))
@@ -632,11 +635,24 @@ fn file_of(e: &Engine, me: ObjectId, file: &Value) -> Result<PathBuf, String> {
         .ok_or_else(|| format!("{given} is not a file on this device"))
 }
 
+/// The `file:` URL of a Windows drive path (`C:\a\b` or `C:/a/b`): a URL
+/// would read it as a path below the document's folder. Its `%` is escaped,
+/// as [`ljos_engine::url_path`] reads escapes back.
+fn drive_url(given: &str) -> Option<String> {
+    let [drive, b':', b'\\' | b'/', ..] = given.as_bytes() else {
+        return None;
+    };
+    drive.is_ascii_alphabetic().then(|| {
+        let path = given.replace('%', "%25").replace('\\', "/");
+        format!("file:///{path}")
+    })
+}
+
 /// The store `folder` or `app` names.
 fn store(e: &Engine, me: ObjectId) -> Result<Store, String> {
     let folder = e.untrack(|| e.read(me, Packages::FOLDER.index).to_js_string());
     if !folder.is_empty() {
-        let url = e.resolve_url(me, &folder);
+        let url = drive_url(&folder).unwrap_or_else(|| e.resolve_url(me, &folder));
         return Platform::of(e)
             .file_of(&url)
             .filter(|_| !is_remote(&url))
@@ -701,6 +717,25 @@ mod tests {
         let mut shown = Shown::default();
         shown.name(Some(PathBuf::from(root)));
         shown
+    }
+
+    #[test]
+    fn a_drive_path_is_a_file_url_and_anything_else_is_resolved() {
+        assert_eq!(
+            drive_url(r"C:\Users\a\100%.ljplug").as_deref(),
+            Some("file:///C:/Users/a/100%25.ljplug")
+        );
+        assert_eq!(
+            drive_url("d:/p.ljplug").as_deref(),
+            Some("file:///d:/p.ljplug")
+        );
+        for not in ["p.ljplug", "/p.ljplug", "file:///C:/p", "C:p", "1:/p", ""] {
+            assert_eq!(drive_url(not), None, "{not}");
+        }
+        assert_eq!(
+            url_path(&drive_url(r"C:\a b\x.ljplug").unwrap()),
+            Some(PathBuf::from("C:/a b/x.ljplug"))
+        );
     }
 
     #[test]

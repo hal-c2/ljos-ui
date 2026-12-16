@@ -23,7 +23,9 @@ pub enum ManifestError {
     Entry { entry: String, why: &'static str },
     #[error("the update URL {url:?} is not https")]
     UpdateUrl { url: String },
-    #[error("the folder {folder} is not one of {}", folder_names())]
+    // Debug-quoted: a folder that is refused may hold anything, line
+    // breaks and terminal escapes too.
+    #[error("the folder {folder:?} is not one of {}", folder_names())]
     Folder { folder: String },
     #[error("the access {access:?} to {folder} is not read, write or read-write")]
     Access { folder: String, access: String },

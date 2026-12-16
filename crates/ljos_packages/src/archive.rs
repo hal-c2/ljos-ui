@@ -44,8 +44,9 @@ impl Package {
         }
         let mut bytes = Vec::with_capacity(usize::try_from(len).unwrap_or(0));
         // One byte past the cap tells a file that grew since it was
-        // measured from one that did not.
-        file.take(policy.max_package_bytes + 1)
+        // measured from one that did not; saturating, as a cap may be the
+        // largest number.
+        file.take(policy.max_package_bytes.saturating_add(1))
             .read_to_end(&mut bytes)
             .map_err(Error::io(path))?;
         let extension = path.extension().and_then(|e| e.to_str());
@@ -75,6 +76,11 @@ impl Package {
             })?;
         let mut zip =
             zip::ZipArchive::new(Cursor::new(bytes)).map_err(|e| Error::Zip(e.to_string()))?;
+        // The zip reader keeps one entry of a name given twice, so the
+        // second would be neither counted nor checked.
+        if zip.has_duplicate_names() {
+            return Err(Error::Zip("it names an entry twice".into()));
+        }
         if zip.len() > policy.max_entries {
             return Err(Error::TooMany {
                 limit: policy.max_entries,
@@ -135,12 +141,23 @@ impl Package {
             }
             // What the zip says an entry weighs is not trusted: what it
             // inflates to is counted, and stopped one byte past the cap.
+            // The manifest has a cap of its own, so it is stopped there.
             let room = policy.max_unpacked_bytes.saturating_sub(unpacked);
-            let mut data = Vec::with_capacity(usize::try_from(entry.size().min(room)).unwrap_or(0));
+            let cap = if path == MANIFEST {
+                room.min(MAX_MANIFEST_BYTES)
+            } else {
+                room
+            };
+            let mut data = Vec::with_capacity(usize::try_from(entry.size().min(cap)).unwrap_or(0));
             (&mut entry)
-                .take(room + 1)
+                .take(cap.saturating_add(1))
                 .read_to_end(&mut data)
                 .map_err(|e| Error::Zip(format!("{path}: {e}")))?;
+            if path == MANIFEST && data.len() as u64 > MAX_MANIFEST_BYTES {
+                return Err(Error::ManifestTooBig {
+                    limit: MAX_MANIFEST_BYTES,
+                });
+            }
             if data.len() as u64 > room {
                 return Err(Error::TooBig {
                     limit: policy.max_unpacked_bytes,
@@ -152,24 +169,8 @@ impl Package {
             }
             files.insert(path, data);
         }
-        // A file may not also be a folder, nor sit under a file.
-        for path in files.keys().chain(folders.iter()) {
-            let mut at = path.as_str();
-            while let Some((parent, _)) = at.rsplit_once('/') {
-                if files.contains_key(parent) {
-                    return Err(Error::FileFolder {
-                        name: parent.to_owned(),
-                    });
-                }
-                at = parent;
-            }
-        }
+        check_folders(&files, &folders)?;
         let text = files.get(MANIFEST).ok_or(Error::NoManifest)?;
-        if text.len() as u64 > MAX_MANIFEST_BYTES {
-            return Err(Error::ManifestTooBig {
-                limit: MAX_MANIFEST_BYTES,
-            });
-        }
         let manifest = Manifest::parse(text)?;
         if !manifest.ljos.matches(&policy.api) {
             return Err(Error::Api {
@@ -228,6 +229,47 @@ impl Package {
     }
 }
 
+/// A file may not also be a folder, nor sit under a file, and the folders
+/// a path implies are held to case as named entries are: on a file system
+/// that ignores case, `A` and `a/b.txt` are one name, as `a/x` and `A/y`
+/// put two folders in one.
+fn check_folders(files: &BTreeMap<String, Vec<u8>>, folders: &[String]) -> Result<(), Error> {
+    // Each name folded to lower case: the name as given, and whether it is
+    // a file. The names given are told apart already, so only the folders
+    // they imply can clash here.
+    let mut seen: BTreeMap<String, (&str, bool)> = BTreeMap::new();
+    for path in files.keys() {
+        seen.insert(path.to_lowercase(), (path, true));
+    }
+    for path in folders {
+        seen.insert(path.to_lowercase(), (path, false));
+    }
+    for path in files.keys().chain(folders) {
+        let mut at = path.as_str();
+        while let Some((parent, _)) = at.rsplit_once('/') {
+            match seen.get(&parent.to_lowercase()) {
+                Some(&(first, true)) if first == parent => {
+                    return Err(Error::FileFolder {
+                        name: parent.to_owned(),
+                    });
+                }
+                Some(&(first, _)) if first != parent => {
+                    return Err(Error::CaseClash {
+                        first: first.to_owned(),
+                        second: parent.to_owned(),
+                    });
+                }
+                Some(_) => {}
+                None => {
+                    seen.insert(parent.to_lowercase(), (parent, false));
+                }
+            }
+            at = parent;
+        }
+    }
+    Ok(())
+}
+
 /// Whether `path` is a file that runs only once compiled: a component
 /// (`.qml`, `.ljos`) or a typed script (`.ts`, `.lts`), as the compiler and
 /// `ljos_shell`'s reload take them. A `.d.ts` is types alone, and `.js` and
@@ -258,15 +300,17 @@ fn is_native_name(path: &str) -> bool {
 }
 
 /// Whether `data` starts as a program or library of one of the systems
-/// Ljós runs on does: ELF, Mach-O (each width and order, and fat), PE.
+/// Ljós runs on does: ELF, Mach-O (each width and order, and fat of each
+/// width), PE.
 fn is_native_bytes(data: &[u8]) -> bool {
-    const MAGIC: [[u8; 4]; 6] = [
+    const MAGIC: [[u8; 4]; 7] = [
         [0x7f, b'E', b'L', b'F'],
         [0xfe, 0xed, 0xfa, 0xce],
         [0xfe, 0xed, 0xfa, 0xcf],
         [0xce, 0xfa, 0xed, 0xfe],
         [0xcf, 0xfa, 0xed, 0xfe],
         [0xca, 0xfe, 0xba, 0xbe],
+        [0xca, 0xfe, 0xba, 0xbf],
     ];
     if data.len() >= 4 && MAGIC.iter().any(|m| data[..4] == *m) {
         return true;
@@ -362,6 +406,7 @@ mod tests {
     fn native_bytes() {
         assert!(is_native_bytes(b"\x7fELF\x02\x01"));
         assert!(is_native_bytes(&[0xcf, 0xfa, 0xed, 0xfe, 0]));
+        assert!(is_native_bytes(&[0xca, 0xfe, 0xba, 0xbf, 0]));
         let mut pe = vec![0u8; 0x80];
         pe[..2].copy_from_slice(b"MZ");
         pe[0x3c] = 0x40;
