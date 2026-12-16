@@ -4,6 +4,8 @@
 #   https://doc.qt.io/qt-6/quick3d-lightmap.html
 #   https://doc.qt.io/qt-6/qml-qtquick3d-model.html
 #   https://doc.qt.io/qt-6/qml-qtquick3d-light.html
+#   https://doc.qt.io/qt-6/qml-qtquick3d-bakedlightmap-obsolete.html
+#   https://doc.qt.io/qt-6/qml-qtquick3d-model-obsolete.html
 # Not yet verified on Qt: QtQuick3D is not installed beside qml6 on the
 # reference machine. The expectations come from the documentation; each
 # Rule is tagged as checked against Qt once qml6 has checked it.
@@ -138,4 +140,63 @@ Feature: Baked lightmaps
       And the property "key" of "map" is ""
       And the property "loadPrefix" of "map" is ""
       And the property "usedInBakedLighting" of "wall" is false
+      And the property "lightmapBaseResolution" of "wall" is 1024
       And the property "bakeMode" of "sun" is 0
+
+  Rule: loadPrefix and lightmapBaseResolution are kept and change nothing
+
+    # Since 6.10 the file is the Lightmapper's source and a map is sized
+    # by texelsPerUnit: the documentation gives both as having no effect.
+
+    Scenario: A load prefix and a base resolution are kept as written
+      Given the QML:
+        """qml
+        import QtQuick
+        import QtQuick3D
+        View3D {
+          width: 40; height: 40
+          Model {
+            objectName: "wall"; source: "#Rectangle"; lightmapBaseResolution: 128
+            bakedLightmap: BakedLightmap {
+              objectName: "map"; key: "wall"; loadPrefix: "qrc:/elsewhere"
+            }
+          }
+        }
+        """
+      Then the property "loadPrefix" of "map" is "qrc:/elsewhere"
+      And the property "lightmapBaseResolution" of "wall" is 128
+
+    Scenario: A bake writes the Lightmapper's source whatever the load prefix
+      Given the file "Scene.qml":
+        """qml
+        import QtQuick
+        import QtQuick3D
+        View3D {
+          width: 40; height: 40
+          environment: SceneEnvironment {
+            lightmapper: Lightmapper {
+              source: "file:///maps/lightmaps.bin"
+              samples: 4; bounces: 1; texelsPerUnit: 0.5; denoiseSigma: 0
+            }
+          }
+          OrthographicCamera { z: 300 }
+          DirectionalLight { bakeMode: Light.BakeModeAll }
+          Model {
+            source: "#Rectangle"; scale: Qt.vector3d(0.2, 0.2, 1)
+            usedInBakedLighting: true; lightmapBaseResolution: 128
+            bakedLightmap: BakedLightmap { key: "wall"; loadPrefix: "elsewhere" }
+            materials: DefaultMaterial { }
+          }
+        }
+        """
+      And the application is started with the arguments "--bake-lightmaps"
+      And the application may write files under "maps"
+      And the text file "maps/README.txt":
+        """
+        Where the maps go.
+        """
+      When "Scene.qml" is loaded
+      And 3 seconds pass
+      Then the application was asked to quit
+      And the file "maps/lightmaps.bin" has been written
+      And the file "elsewhere/lightmaps.bin" does not exist

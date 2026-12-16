@@ -39,8 +39,10 @@ pub struct BakedLightmap {
     /// The model's map in the file: unique in the scene.
     #[ljos(notify)]
     pub key: String,
-    /// Kept: the file is the `Lightmapper`'s `source`, which this does
-    /// not change (docs/quick3d.md).
+    /// Kept, and changes nothing: the file is the `Lightmapper`'s
+    /// `source` (docs/quick3d.md).
+    // Qt 6.11: `loadPrefix` is deprecated since 6.10 and has no effect;
+    // before, it was put before `key` to find a map's file.
     #[ljos(notify)]
     pub load_prefix: String,
 }

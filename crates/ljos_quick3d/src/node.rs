@@ -383,7 +383,9 @@ pub struct Model {
     /// `Lightmapper`'s.
     #[ljos(notify)]
     pub texels_per_unit: f64,
-    /// Kept: a lightmap is sized by `texelsPerUnit`, as Qt 6.10's is.
+    /// Kept, and changes nothing: a lightmap is sized by `texelsPerUnit`.
+    // Qt 6.11: `lightmapBaseResolution` is deprecated since 6.10 and has
+    // no effect; before, it was the map's approximate side, 1024 at first.
     #[ljos(notify)]
     pub lightmap_base_resolution: i32,
     #[ljos(skip)]
