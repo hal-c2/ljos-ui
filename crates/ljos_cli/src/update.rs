@@ -191,11 +191,25 @@ fn new_key(file: &Path) -> anyhow::Result<()> {
     // Its public half fails closed too, and one that cannot be written
     // takes the seed just written with it, so the next `--new-key` of the
     // same path is not refused for a key no one has the public half of.
-    let wrote_public = std::fs::OpenOptions::new()
+    let wrote_public = match std::fs::OpenOptions::new()
         .write(true)
         .create_new(true)
         .open(&public_file)
-        .and_then(|mut out| std::io::Write::write_all(&mut out, format!("{public}\n").as_bytes()));
+    {
+        // One this call made and could not fill goes too, as a half-written
+        // public half would refuse the next `--new-key` as well; one it did
+        // not make is someone else's and stays.
+        Ok(mut out) => {
+            let wrote = std::io::Write::write_all(&mut out, format!("{public}\n").as_bytes());
+            // Closed first: an open file cannot be removed on Windows.
+            drop(out);
+            if wrote.is_err() {
+                let _ = std::fs::remove_file(&public_file);
+            }
+            wrote
+        }
+        Err(e) => Err(e),
+    };
     if let Err(e) = wrote_public {
         let _ = std::fs::remove_file(file);
         return Err(e).with_context(|| format!("cannot write {}", public_file.display()));
