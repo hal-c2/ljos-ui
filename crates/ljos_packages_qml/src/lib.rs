@@ -160,7 +160,7 @@ impl Packages {
     /// with), `updateUrl`, `signed`, `permissions`, `asks` (them in words)
     /// and `toGrant` (in words, what the user has not granted yet).
     #[ljos(invokable)]
-    fn inspect(cx: &Cx, file: Value) -> Value {
+    fn inspect(cx: &Cx, file: Value) -> Promised {
         let (e, me) = (cx.engine, cx.this);
         let setup = (|| Ok::<_, String>((file_of(e, me, &file)?, policy(e, me)?, store(e, me)?)))();
         promise(
@@ -182,7 +182,7 @@ impl Packages {
     /// `consent` (its user granted what it asks for) and `downgrade` (an
     /// older version may replace the current).
     #[ljos(invokable)]
-    fn install(cx: &Cx, file: Value, options: Copied) -> Value {
+    fn install(cx: &Cx, file: Value, options: Copied) -> Promised {
         let (e, me) = (cx.engine, cx.this);
         let consent = flag(&options.0, "consent");
         let allow_downgrade = flag(&options.0, "downgrade");
@@ -209,7 +209,7 @@ impl Packages {
 
     /// Makes the version before the current one of a package current again.
     #[ljos(invokable)]
-    fn rollback(cx: &Cx, kind: Value, id: Value) -> Value {
+    fn rollback(cx: &Cx, kind: Value, id: Value) -> Promised {
         let (e, me) = (cx.engine, cx.this);
         let (kind, id) = (text(&kind), text(&id));
         promise(e, me, "roll a package back", store(e, me), move |store| {
@@ -221,7 +221,7 @@ impl Packages {
 
     /// Removes every version of a package.
     #[ljos(invokable)]
-    fn remove(cx: &Cx, kind: Value, id: Value) -> Value {
+    fn remove(cx: &Cx, kind: Value, id: Value) -> Promised {
         let (e, me) = (cx.engine, cx.this);
         let (kind, id) = (text(&kind), text(&id));
         promise(e, me, "remove a package", store(e, me), move |store| {
@@ -407,13 +407,13 @@ fn promise<S: Send + 'static>(
     what: &'static str,
     setup: Result<S, String>,
     work: impl FnOnce(S) -> Result<Done, String> + Send + 'static,
-) -> Value {
+) -> Promised {
     let state = State::of(e);
     let driver = match state.driver(e) {
         Ok(driver) => driver,
         Err(why) => {
             warn(e, &format!("{what}: no promise can be made here: {why}"));
-            return Value::Undefined;
+            return Promised(Value::Undefined);
         }
     };
     let n = state.number();
@@ -421,14 +421,14 @@ fn promise<S: Send + 'static>(
         Ok(promise) => promise,
         Err(why) => {
             warn(e, &format!("{what}: no promise can be made here: {why}"));
-            return Value::Undefined;
+            return Promised(Value::Undefined);
         }
     };
     let setup = match setup {
         Ok(setup) => setup,
         Err(why) => {
             settle(e, n, Err(why));
-            return promise;
+            return Promised(promise);
         }
     };
     let queued = ljos::task::spawn_for(
@@ -473,7 +473,7 @@ fn promise<S: Send + 'static>(
     if let Err(full) = queued {
         settle(e, n, Err(format!("no worker to {what} with: {full}")));
     }
-    promise
+    Promised(promise)
 }
 
 fn settle(e: &Engine, n: i32, answer: Result<Value, String>) {
