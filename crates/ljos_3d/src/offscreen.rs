@@ -57,12 +57,23 @@ const WAIT: Duration = Duration::from_secs(10);
 impl Offscreen {
     /// The first adapter wgpu ranks, with no surface to draw into.
     pub fn new() -> Result<Self, OffscreenError> {
+        // WGPU_BACKEND and the other variables wgpu reads choose, so a run
+        // can be held to one driver.
+        Self::of(wgpu::InstanceDescriptor::new_without_display_handle_from_env())
+    }
+
+    /// The first adapter of `backends` wgpu ranks, whichever WGPU_BACKEND
+    /// names: wgpu's GL backend is the one WebGL 2 draws with, and what it
+    /// refuses a test sees without a browser.
+    pub fn on(backends: wgpu::Backends) -> Result<Self, OffscreenError> {
+        let mut descriptor = wgpu::InstanceDescriptor::new_without_display_handle_from_env();
+        descriptor.backends = backends;
+        Self::of(descriptor)
+    }
+
+    fn of(descriptor: wgpu::InstanceDescriptor) -> Result<Self, OffscreenError> {
         pollster::block_on(async {
-            // WGPU_BACKEND and the other variables wgpu reads choose, so a
-            // run can be held to one driver.
-            let instance = wgpu::Instance::new(
-                wgpu::InstanceDescriptor::new_without_display_handle_from_env(),
-            );
+            let instance = wgpu::Instance::new(descriptor);
             let adapter = instance
                 .request_adapter(&wgpu::RequestAdapterOptions::default())
                 .await?;
