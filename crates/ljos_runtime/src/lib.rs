@@ -14,6 +14,7 @@
 //! | [`fault`], [`supervisor`] | `Fault`, restart policy and intensity, the supervisor tree, supervised tokio tasks (feature `tasks`) | 9.3, 9.4 |
 //! | [`pool`] | `ComputePool`: bounded worker threads for decode and parse | 3.3 |
 //! | [`memory`] | `MemoryPressure`, `Evictable`, byte budgets, `ByteLru` | 8.5 |
+//! | [`counting_alloc`] | `CountingAlloc`: what a program allocates, the runtime's and the app's apart | 8.5 |
 //! | [`observe`] | named mailboxes and their counters, for an observer | 3.4, 19.4 |
 //! | [`platform`] | points to pixels and the starting font, per platform | 7 |
 //! | [`sync`] | statics made on first use, a lock and per-thread statics, with or without std | — |
@@ -41,6 +42,8 @@ extern crate alloc;
 #[cfg(feature = "std")]
 pub mod batch;
 pub mod budget;
+#[cfg(target_has_atomic = "ptr")]
+pub mod counting_alloc;
 pub mod fault;
 pub mod frame_scheduler;
 #[cfg(feature = "std")]
@@ -71,6 +74,8 @@ pub type WakeHook = alloc::sync::Arc<dyn Fn() + Send + Sync>;
 #[cfg(feature = "std")]
 pub use batch::{BatchPolicy, BatchSender, Drain, UiBatch};
 pub use budget::{FrameBudget, SliceBudget};
+#[cfg(target_has_atomic = "ptr")]
+pub use counting_alloc::{AllocStats, AllocTag, AllocUse, CountingAlloc, TagGuard};
 pub use fault::{Fault, JsErrorInfo};
 pub use frame_scheduler::{
     CURSOR_BLINK_PERIOD, Due, DueTimer, FrameScheduler, MAX_TIMER_SLACK, TIMER_GRANULARITY,
