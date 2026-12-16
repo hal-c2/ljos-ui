@@ -64,6 +64,45 @@ Feature: Baked lightmaps
       And the file "maps/lightmaps.bin.raw" has been written
       And the log has no warning matching "Lightmapper"
 
+    # two-squares.mesh (features/quick3d/models/gen.py): two sub-meshes,
+    # each a square 40 across, either side of the origin. Both are laid out
+    # in the model's one map.
+    Scenario: A model drawn by a mesh file's sub-meshes is baked into its one map
+      Given the model file "two-squares.mesh"
+      And the file "Pair.qml":
+        """qml
+        import QtQuick
+        import QtQuick3D
+        View3D {
+          width: 200; height: 200
+          environment: SceneEnvironment {
+            lightmapper: Lightmapper {
+              source: "file:///maps/lightmaps.bin"
+              samples: 4; bounces: 1; texelsPerUnit: 0.5; denoiseSigma: 0
+            }
+          }
+          OrthographicCamera { z: 300 }
+          DirectionalLight { bakeMode: Light.BakeModeAll }
+          Model {
+            source: "two-squares.mesh"
+            usedInBakedLighting: true
+            bakedLightmap: BakedLightmap { key: "pair" }
+            materials: [ DefaultMaterial { }, DefaultMaterial { } ]
+          }
+        }
+        """
+      And the application is started with the arguments "--bake-lightmaps"
+      And the application may write files under "maps"
+      And the text file "maps/README.txt":
+        """
+        Lightmaps baked from Pair.qml.
+        """
+      When "Pair.qml" is loaded
+      And 3 seconds pass
+      Then the application was asked to quit
+      And the file "maps/lightmaps.bin" has been written
+      And the log has no warning matching "Lightmapper"
+
     Scenario: A bake where the application may not write warns and still quits
       Given the application is started with the arguments "--bake-lightmaps"
       When "Scene.qml" is loaded

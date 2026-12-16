@@ -57,6 +57,7 @@ fn lightmap_file(path: &Path, key: &str) {
             width: 2,
             height: 2,
             texels: vec![[0.25, 0.25, 0.25, 1.0]; 4],
+            parts: Vec::new(),
         }],
     };
     std::fs::write(path, lightmap::write(&maps)).expect("written");
@@ -481,4 +482,137 @@ fn the_environment_asks_for_a_bake_set_to_anything_but_0() {
     assert!(!bakes_by_env(Some(" 0 ")));
     assert!(bakes_by_env(Some("1")));
     assert!(bakes_by_env(Some("yes")));
+}
+
+/// A scene of one model drawn by two-squares.mesh's two sub-meshes, used in
+/// baked lighting under `key`.
+fn sub_mesh_qml(file: &Path, key: &str) -> String {
+    format!(
+        r##"View3D {{ width: 200; height: 200
+               environment: SceneEnvironment {{
+                   lightmapper: Lightmapper {{
+                       source: "file://{}"; samples: 4; bounces: 1; texelsPerUnit: 0.5
+                       denoiseSigma: 0
+                   }}
+               }}
+               OrthographicCamera {{ z: 300 }}
+               DirectionalLight {{ bakeMode: Light.BakeModeAll }}
+               Model {{
+                   source: "file://{}/../../features/quick3d/models/two-squares.mesh"
+                   usedInBakedLighting: true
+                   bakedLightmap: BakedLightmap {{ key: "{key}" }}
+                   materials: [ DefaultMaterial {{ }}, DefaultMaterial {{ }} ]
+               }} }}"##,
+        file.display(),
+        env!("CARGO_MANIFEST_DIR")
+    )
+}
+
+/// Each sub-mesh node of the scene: its part, its key, and whether it
+/// carries a map and is drawn by a mesh laid out for one.
+fn sub_meshes(e: &Engine, view: ObjectId) -> Vec<(Option<u32>, Option<String>, bool, bool)> {
+    let scene = scene::build(e, view);
+    scene
+        .walk()
+        .iter()
+        .filter_map(|(_, n, _)| {
+            let NodeKind::Model(m) = &n.kind else {
+                return None;
+            };
+            let b = n.baked.as_ref()?;
+            let laid_out = match &m.mesh {
+                MeshSource::Custom(g) => g.to_mesh().is_ok_and(|m| !m.lightmap_uvs.is_empty()),
+                MeshSource::Primitive(_) => false,
+            };
+            Some((
+                b.part,
+                b.key.as_deref().map(str::to_owned),
+                b.lightmap.is_some(),
+                laid_out,
+            ))
+        })
+        .collect()
+}
+
+/// Draws `view` until `done` or a while has gone.
+fn draw_until(e: &Engine, view: ObjectId, done: impl Fn() -> bool) {
+    for _ in 0..40 {
+        if done() {
+            return;
+        }
+        let _ = ljos::render::Picture::new(200, 200)
+            .settle(50)
+            .scene(e, view);
+    }
+}
+
+#[test]
+fn each_sub_mesh_of_a_mesh_file_takes_its_models_part_in_baked_lighting() {
+    let dir = dir("sub-mesh-parts");
+    let (e, view) = load(&sub_mesh_qml(&dir.join("none.bin"), "pair"), &[]);
+    draw_until(&e, view, || sub_meshes(&e, view).len() == 2);
+    let pair = Some("pair".to_owned());
+    assert_eq!(
+        sub_meshes(&e, view),
+        [
+            (Some(0), pair.clone(), false, false),
+            (Some(1), pair, false, false)
+        ],
+        "{:?}",
+        e.take_warnings()
+    );
+}
+
+/// A bake of a model drawn by a file's sub-meshes writes one map for its
+/// key, with each sub-mesh's run; the next run draws both from it.
+#[test]
+fn a_model_of_sub_meshes_is_baked_and_drawn_from_the_file() {
+    let Some(_turn) = crate::tests::gpu_turn() else {
+        return;
+    };
+    let dir = dir("sub-mesh-bake");
+    let file = dir.join("lightmaps.bin");
+    let _ = std::fs::remove_file(&file);
+    let (e, view) = load(&sub_mesh_qml(&file, "pair"), &["app", "--bake-lightmaps"]);
+    Platform::of(&e).allow_files(FileAccess::Write, FileScope::Under(dir.clone()));
+    for _ in 0..40 {
+        if e.quit_requested() {
+            break;
+        }
+        let _ = ljos::render::Picture::new(200, 200)
+            .settle(50)
+            .png(&e, view);
+    }
+    assert!(e.quit_requested(), "{:?}", e.take_warnings());
+    let warnings = e.take_warnings();
+    assert!(
+        !warnings.iter().any(|w| w.contains("Lightmap")),
+        "{warnings:?}"
+    );
+    let maps = lightmap::read(&std::fs::read(&file).expect("the file")).expect("readable");
+    let pair = maps.get("pair").expect("the model's map");
+    let parts: Vec<u32> = pair.parts.iter().map(|p| p.part).collect();
+    assert_eq!(parts, [0, 1]);
+    assert!(
+        pair.texels.iter().any(|t| t[3] > 0.0 && t[0] > 0.0),
+        "the light was baked"
+    );
+
+    // The next run.
+    let (e, view) = load(&sub_mesh_qml(&file, "pair"), &[]);
+    let drawn = || {
+        let s = sub_meshes(&e, view);
+        s.len() == 2 && s.iter().all(|(_, _, mapped, _)| *mapped)
+    };
+    draw_until(&e, view, drawn);
+    let pair = Some("pair".to_owned());
+    assert_eq!(
+        sub_meshes(&e, view),
+        [
+            (Some(0), pair.clone(), true, true),
+            (Some(1), pair, true, true)
+        ],
+        "{:?}",
+        e.take_warnings()
+    );
 }

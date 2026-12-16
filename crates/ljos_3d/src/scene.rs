@@ -995,6 +995,10 @@ pub struct BakedLighting {
     /// mesh's [`crate::mesh::Mesh::lightmap_uvs`]. Drawn only with a mesh
     /// that has them.
     pub lightmap: Option<Texture>,
+    /// Which of the model's sub-meshes this node draws, where the model is
+    /// drawn by its mesh's sub-meshes, a node each under the model's own:
+    /// they are laid out together in `key`'s one map.
+    pub part: Option<u32>,
 }
 
 /// `SceneEnvironment.lightmapper`: how lightmaps are baked.

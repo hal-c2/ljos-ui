@@ -13,14 +13,17 @@
 //!   u32 indices, the u32 indices
 //!   u32 width, u32 height, per texel 4 f32: linear red, green, blue and
 //!   whether a surface covers it
+//!   u32 parts, per part u32 sub-mesh, u32 first index, u32 indices
 //! ```
+//!
+//! Version 1 had no parts.
 
 use std::sync::Arc;
 
 use crate::mesh::Mesh;
 
 const MAGIC: &[u8; 8] = b"LJOSLMAP";
-const VERSION: u32 = 1;
+const VERSION: u32 = 2;
 
 /// The lightmaps of one bake, each with the mesh laid out for it.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -41,6 +44,20 @@ pub struct Entry {
     /// Rows top first: linear light, and in the fourth channel 1 where a
     /// surface covers the texel.
     pub texels: Vec<[f32; 4]>,
+    /// Where the model is drawn by its mesh's sub-meshes, each one's
+    /// triangles in `mesh`; empty for a model drawn by one mesh.
+    pub parts: Vec<Part>,
+}
+
+/// A sub-mesh's run of [`Entry::mesh`]'s indices.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Part {
+    /// Which sub-mesh of the model's mesh it is.
+    pub part: u32,
+    /// Its first index in the entry's mesh.
+    pub first: u32,
+    /// How many indices it has, three a triangle.
+    pub count: u32,
 }
 
 impl Lightmaps {
@@ -102,6 +119,12 @@ pub fn write(lightmaps: &Lightmaps) -> Vec<u8> {
                 out.extend_from_slice(&f.to_le_bytes());
             }
         }
+        put_u32(&mut out, e.parts.len() as u32);
+        for p in &e.parts {
+            put_u32(&mut out, p.part);
+            put_u32(&mut out, p.first);
+            put_u32(&mut out, p.count);
+        }
     }
     out
 }
@@ -113,7 +136,7 @@ pub fn read(bytes: &[u8]) -> Result<Lightmaps, FileError> {
         return Err(FileError::NotLightmaps);
     }
     let version = r.u32()?;
-    if version != VERSION {
+    if !(1..=VERSION).contains(&version) {
         return Err(FileError::Version(version));
     }
     let count = r.u32()? as usize;
@@ -167,12 +190,31 @@ pub fn read(bytes: &[u8]) -> Result<Lightmaps, FileError> {
         for _ in 0..texel_count {
             texels.push(r.floats::<4>()?);
         }
+        let mut parts = Vec::new();
+        if version >= 2 {
+            for _ in 0..r.u32()? {
+                let part = Part {
+                    part: r.u32()?,
+                    first: r.u32()?,
+                    count: r.u32()?,
+                };
+                let end = part.first as usize + part.count as usize;
+                if !part.first.is_multiple_of(3)
+                    || !part.count.is_multiple_of(3)
+                    || end > mesh.indices.len()
+                {
+                    return Err(FileError::Inconsistent(n));
+                }
+                parts.push(part);
+            }
+        }
         entries.push(Entry {
             key: Arc::from(key),
             mesh,
             width,
             height,
             texels,
+            parts,
         });
     }
     Ok(Lightmaps { entries })
@@ -227,6 +269,7 @@ mod tests {
             width: 2,
             height: 1,
             texels: vec![[0.5, 2.0, 0.0, 1.0], [0.0, 0.0, 0.0, 0.0]],
+            parts: Vec::new(),
         }
     }
 
@@ -238,6 +281,46 @@ mod tests {
         let back = read(&write(&maps)).unwrap();
         assert_eq!(back, maps);
         assert_eq!(back.get("wall").unwrap().width, 2);
+    }
+
+    #[test]
+    fn a_model_of_sub_meshes_reads_back_its_parts() {
+        let mut pair = entry("pair");
+        pair.mesh.indices.extend([2, 1, 0]);
+        pair.parts = vec![
+            Part {
+                part: 0,
+                first: 0,
+                count: 3,
+            },
+            Part {
+                part: 2,
+                first: 3,
+                count: 3,
+            },
+        ];
+        let maps = Lightmaps {
+            entries: vec![pair.clone()],
+        };
+        assert_eq!(read(&write(&maps)).unwrap(), maps);
+        // A part past the mesh's indices does not add up.
+        pair.parts[1].count = 6;
+        let bytes = write(&Lightmaps {
+            entries: vec![pair],
+        });
+        assert_eq!(read(&bytes), Err(FileError::Inconsistent(0)));
+    }
+
+    #[test]
+    fn a_first_version_file_still_reads() {
+        let maps = Lightmaps {
+            entries: vec![entry("floor")],
+        };
+        let mut bytes = write(&maps);
+        // Version 1: the same, without the count of parts at the end.
+        bytes[8..12].copy_from_slice(&1u32.to_le_bytes());
+        bytes.truncate(bytes.len() - 4);
+        assert_eq!(read(&bytes).unwrap(), maps);
     }
 
     #[test]
@@ -265,8 +348,9 @@ mod tests {
         let mut bytes = write(&Lightmaps {
             entries: vec![entry("floor")],
         });
-        // The width and height sit before the two texels.
-        let at = bytes.len() - 2 * 16 - 8;
+        // The width and height sit before the two texels and the count
+        // of parts.
+        let at = bytes.len() - 4 - 2 * 16 - 8;
         assert_eq!(bytes[at..at + 8], [2, 0, 0, 0, 1, 0, 0, 0]);
         let side = (1u32 << 30).to_le_bytes();
         bytes[at..at + 4].copy_from_slice(&side);
