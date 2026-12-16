@@ -1131,6 +1131,13 @@ fn an_update_on_trial_is_rolled_back_when_a_supervisor_has_given_up() {
         "the guard gave up and handed its fault on: {:?}",
         e.supervisors()
     );
+    // No supervisor is counted down, so the fault that reached the
+    // application is what rolls the trial back, not a supervisor's state.
+    assert!(
+        e.supervisors().iter().all(|s| !s.down),
+        "a guard with no fault of its own is not counted down: {:?}",
+        e.supervisors()
+    );
     assert!(Trial::of(e).is_on(), "its quiet is not over yet");
 
     h.clock.advance(Duration::from_secs(6));
