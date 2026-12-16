@@ -225,15 +225,21 @@ fn parse(e: &Engine, url: String, bytes: Vec<u8>) {
     }
 }
 
-/// The pool had no room to read `url`: said once, and nothing kept, so
-/// the models that wait read it again when they are drawn again.
+/// The pool had no room to read `url`: said once, and read again once a
+/// task has ended and freed a place. Neither the models nor the views
+/// are told, as a repaint would only ask again of a pool still full.
 fn refused(e: &Engine, url: &str) {
     let files = e.extension::<Files>();
     if files.warned.borrow_mut().insert(format!("{url} busy")) {
         e.warn(format!("Lightmapper: {url}: {}", crate::fetch::BUSY));
     }
-    files.files.borrow_mut().remove(url);
-    told(e, url);
+    let url = url.to_owned();
+    ljos::task::when_room(e, move |e| {
+        // Still wanted: the models that waited have not gone.
+        if e.extension::<Files>().waiting.borrow().contains_key(&url) {
+            read(e, url);
+        }
+    });
 }
 
 fn arrived(e: &Engine, url: &str, loaded: Option<Arc<Loaded>>) {

@@ -146,16 +146,41 @@ type Outcome = Result<Box<dyn Any + Send>, TaskPanic>;
 /// reason `Platform::fetch` keeps its callbacks engine-side.
 type Done = Box<dyn FnOnce(&Engine, Outcome)>;
 
+/// What waits for room in the pool ([`when_room`]).
+type Then = Box<dyn FnOnce(&Engine)>;
+
 /// The `done`s of one engine's tasks that have not been delivered.
 #[derive(Default)]
 struct Callbacks {
     next: Cell<u64>,
     pending: RefCell<HashMap<u64, Done>>,
+    /// What [`when_room`] keeps until a task ends.
+    room: RefCell<Vec<Then>>,
 }
 
 impl Callbacks {
     fn take(&self, id: u64) -> Option<Done> {
         self.pending.borrow_mut().remove(&id)
+    }
+}
+
+/// Runs `then` once, on the Engine thread, when the next of this
+/// engine's tasks has ended: the pool has taken a job off its queue, so
+/// work it refused with [`PoolFull`] may be spawned again. That is how
+/// refused work is retried without polling; refused once more, it asks
+/// again and waits for the task after.
+///
+/// With none of this engine's tasks out, nothing ends to call `then`:
+/// it waits for the next task spawned and ended.
+pub fn when_room(engine: &Engine, then: impl FnOnce(&Engine) + 'static) {
+    callbacks(engine).room.borrow_mut().push(Box::new(then));
+}
+
+/// A task ended: what waited for room runs, each once.
+fn roomed(engine: &Engine) {
+    let waiting = std::mem::take(&mut *callbacks(engine).room.borrow_mut());
+    for then in waiting {
+        then(engine);
     }
 }
 
@@ -168,6 +193,7 @@ fn callbacks(engine: &Engine) -> std::rc::Rc<Callbacks> {
 fn discard(reply: Reply, id: u64) {
     reply.send(move |engine| {
         drop(callbacks(engine).take(id));
+        roomed(engine);
     });
 }
 
@@ -282,10 +308,11 @@ where
             }
             // Once more at delivery: a cancel that landed while the
             // answer waited in the inbox still discards it.
-            if flag.load(Ordering::SeqCst) {
-                return;
-            }
-            if let Some(done) = done {
+            // Before `done`, which may panic: the room is there anyway.
+            roomed(engine);
+            if !flag.load(Ordering::SeqCst)
+                && let Some(done) = done
+            {
                 done(engine, outcome);
             }
         });
