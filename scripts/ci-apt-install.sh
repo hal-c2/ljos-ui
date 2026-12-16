@@ -42,16 +42,20 @@ update_pause=${APT_UPDATE_PAUSE:-30}
 apt_options=(-o Acquire::Retries=3)
 
 case "$update_attempts" in
-  '' | *[!0-9]* | 0)
-    echo "::error::APT_UPDATE_ATTEMPTS ($update_attempts) must be a whole number of at least 1" >&2
-    exit 2
-    ;;
+  '' | *[!0-9]*) update_attempts=0 ;;
+  # Read as decimal: bash's arithmetic takes a leading zero ("08") as octal and fails on it.
+  *) update_attempts=$((10#$update_attempts)) ;;
 esac
+if [ "$update_attempts" -lt 1 ]; then
+  echo "::error::APT_UPDATE_ATTEMPTS (${APT_UPDATE_ATTEMPTS:-}) must be a whole number of at least 1" >&2
+  exit 2
+fi
 case "$update_pause" in
   '' | *[!0-9]*)
     echo "::error::APT_UPDATE_PAUSE ($update_pause) must be a whole number of seconds" >&2
     exit 2
     ;;
+  *) update_pause=$((10#$update_pause)) ;;
 esac
 
 as_root() {

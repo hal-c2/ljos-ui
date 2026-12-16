@@ -219,8 +219,17 @@ class CiAptInstall(unittest.TestCase):
         self.assertEqual(self.calls(), [UPDATE])
         self.assertNotIn("::warning::apt-get update failed", result.stderr)
 
+    def test_counts_with_a_leading_zero_are_decimal(self):
+        # bash's arithmetic reads "08" as octal and fails; the script reads it as 8.
+        result = self.run_script(
+            "pkg-config", FAKE_APT_UPDATE_FAILS="2", APT_UPDATE_ATTEMPTS="08", APT_UPDATE_PAUSE="00"
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(self.calls(), [UPDATE] * 3 + [install("pkg-config")])
+        self.assertIn("attempt 2 of 8", result.stderr)
+
     def test_attempts_that_are_not_a_count_are_a_usage_error(self):
-        for attempts in ("0", "two", "-1"):
+        for attempts in ("0", "00", "two", "-1"):
             with self.subTest(attempts=attempts):
                 result = self.run_script("pkg-config", APT_UPDATE_ATTEMPTS=attempts)
                 self.assertEqual(result.returncode, 2)
