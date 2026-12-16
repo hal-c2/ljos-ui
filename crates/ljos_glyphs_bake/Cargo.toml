@@ -1,0 +1,31 @@
+[package]
+name = "ljos_glyphs_bake"
+description = "The baker of ljos_glyphs: the glyphs a program reaches, at the sizes and weights it writes, drawn from their outlines and measured by the full text engine at build time"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+ljos_glyphs = { path = "../ljos_glyphs" }
+# What the program reaches: its characters and the text styles it writes.
+ljos_compiler = { path = "../ljos_compiler" }
+# A point size in pixels, as the runtime converts it.
+ljos_runtime = { path = "../ljos_runtime" }
+# The full engine measures every glyph, so the bake's advances are its own.
+# `monospace` for a program that names the fixed-pitch family.
+ljos_text = { path = "../ljos_text", default-features = false, features = ["monospace"] }
+# Kerning pairs, read as the full engine's shaper applies them.
+harfrust.workspace = true
+# Outlines and advances.
+skrifa.workspace = true
+thiserror = { workspace = true, features = ["std"] }
+
+[dev-dependencies]
+# The full engine's pictures, which the baked ones are compared with.
+ljos_render = { path = "../ljos_render", default-features = false }
+
+[lints]
+workspace = true

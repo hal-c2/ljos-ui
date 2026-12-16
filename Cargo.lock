@@ -5153,6 +5153,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "ljos_glyphs_bake"
+version = "0.0.0"
+dependencies = [
+ "harfrust",
+ "ljos_compiler",
+ "ljos_glyphs",
+ "ljos_render",
+ "ljos_runtime",
+ "ljos_text",
+ "skrifa 0.44.0",
+ "thiserror 2.0.21",
+]
+
+[[package]]
 name = "ljos_host"
 version = "0.0.0"
 dependencies = [
