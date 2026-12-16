@@ -475,3 +475,51 @@ fn a_build_refuses_an_object_of_a_library_singleton_file() {
     );
     compile(&dir).unwrap_or_else(|e| panic!("{e}"));
 }
+
+/// A type dump describes every type of every module, so it reads every
+/// file of every QML-written type (each control of each style). Kept,
+/// those files were most of what `ljos observe` held, which builds its
+/// type oracle from a dump (#1456): each is let go of once its type is
+/// described.
+#[test]
+fn a_type_dump_keeps_no_library_file_it_read_only_to_describe() {
+    let engine = ljos::engine();
+    let _ = engine.type_dump();
+    assert_eq!(engine.compiled_memory().files, 0);
+}
+
+/// A file let go of after the dump is read again when an object of its
+/// type is made, and the object is of the type the dump described.
+#[test]
+fn a_library_file_let_go_of_after_a_dump_makes_the_type_it_described() {
+    let engine = ljos::engine();
+    let mut project = ljos_compiler::Project::new(ljos_front::QtTypeOracle);
+    project.add(
+        "Kit/Badge",
+        "import QtQml\nQtObject {\n    property int size: 3\n}\n",
+    );
+    project.add("Main", "import QtQml\nimport Kit\nBadge { size: 4 }\n");
+    project.add_type("Kit", "Badge", "Kit/Badge");
+    let compiled = |key: &str| {
+        let c = ljos_compiler::compile_file(&project, key).unwrap_or_else(|d| panic!("{d:?}"));
+        assert!(!c.has_errors(), "{key}: {:?}", c.diagnostics);
+        c.file
+    };
+    let mut library = ljos::MapSource::new();
+    library.insert("Kit/Badge", compiled("Kit/Badge"));
+    engine.add_component_library(library);
+    engine
+        .register_file_type("Kit", Version::new(1, 0), "Kit/Badge")
+        .unwrap();
+    let _ = engine.type_dump();
+    assert_eq!(engine.compiled_memory().files, 0);
+    let badge = engine.lookup_type("Kit", "Badge").expect("Badge");
+    let mut app = ljos::MapSource::new();
+    app.insert("Main", compiled("Main"));
+    engine.set_component_source(app);
+    let root = engine.create_from_url("Main", None, Vec::new()).unwrap();
+    let meta = engine.meta_of(root).expect("made");
+    let base = meta.base.as_ref().expect("Main derives from Badge");
+    assert!(MetaRef::ptr_eq(base, &badge));
+    assert_eq!(engine.library_key_of(&badge).as_deref(), Some("Kit/Badge"));
+}

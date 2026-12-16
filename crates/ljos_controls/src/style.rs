@@ -9,7 +9,7 @@
 //! Basic-derived QML components under their own documented metrics,
 //! palettes and attached style properties.
 
-use std::cell::{Cell, OnceCell, RefCell};
+use std::cell::{Cell, RefCell};
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::marker::PhantomData;
 use std::sync::Arc;
@@ -97,20 +97,25 @@ pub struct StyleLibrary {
 
 /// A file of the pack, decoded when it is first loaded: a program draws
 /// with a few of the controls of one style, and decoding all of them was
-/// most of what registering the controls cost.
+/// most of what registering the controls cost. What was decoded is let go
+/// of again when the engine read the file only to describe its type
+/// ([`ComponentSource::release`]).
 #[derive(Debug)]
 struct StyleFile {
     bytes: &'static [u8],
-    decoded: OnceCell<Result<Arc<CompiledFile>, String>>,
+    decoded: RefCell<Option<Result<Arc<CompiledFile>, String>>>,
 }
 
 impl StyleFile {
-    fn decoded(&self) -> &Result<Arc<CompiledFile>, String> {
-        self.decoded.get_or_init(|| {
-            CompiledFile::from_bytes(self.bytes)
-                .map(Arc::new)
-                .map_err(|e| e.to_string())
-        })
+    fn decoded(&self) -> Result<Arc<CompiledFile>, String> {
+        self.decoded
+            .borrow_mut()
+            .get_or_insert_with(|| {
+                CompiledFile::from_bytes(self.bytes)
+                    .map(Arc::new)
+                    .map_err(|e| e.to_string())
+            })
+            .clone()
     }
 }
 
@@ -149,7 +154,7 @@ impl StyleLibrary {
                 key.to_owned(),
                 StyleFile {
                     bytes,
-                    decoded: OnceCell::new(),
+                    decoded: RefCell::new(None),
                 },
             );
         }
@@ -176,18 +181,23 @@ impl StyleLibrary {
     }
 
     /// The files that do not decode, each as `key: why`: what a test of
-    /// a pack asks after the IR version moved on.
+    /// a pack asks after the IR version moved on. Decoded here and let go
+    /// of, as the engine lets go of a file read only to describe it.
     pub fn undecodable(&self) -> Vec<String> {
         self.files
             .iter()
-            .filter_map(|(key, f)| f.decoded().as_ref().err().map(|e| format!("{key}: {e}")))
+            .filter_map(|(key, f)| {
+                CompiledFile::from_bytes(f.bytes)
+                    .err()
+                    .map(|e| format!("{key}: {e}"))
+            })
             .collect()
     }
 }
 
 impl ComponentSource for StyleLibrary {
     fn load(&self, key: &str) -> Option<Arc<CompiledFile>> {
-        self.files.get(key)?.decoded().as_ref().ok().cloned()
+        self.files.get(key)?.decoded().ok()
     }
 
     fn contains(&self, key: &str) -> bool {
@@ -195,7 +205,13 @@ impl ComponentSource for StyleLibrary {
     }
 
     fn failure(&self, key: &str) -> Option<String> {
-        self.files.get(key)?.decoded().as_ref().err().cloned()
+        self.files.get(key)?.decoded().err()
+    }
+
+    fn release(&self, key: &str) {
+        if let Some(f) = self.files.get(key) {
+            f.decoded.borrow_mut().take();
+        }
     }
 
     /// A style's files are `.ljos` or, not yet migrated, `.qml`: the URL
@@ -3003,6 +3019,23 @@ pub(crate) fn register(engine: &Engine) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A file the engine lets go of is decoded again on its next load,
+    /// not kept: the engine reads every file of every style to describe
+    /// its type (#1456).
+    #[test]
+    fn a_released_file_is_decoded_again() {
+        let (libraries, bad) = StyleLibrary::embedded();
+        assert!(bad.is_empty(), "{bad:?}");
+        let library = libraries.values().next().expect("a style");
+        let key = library.files.keys().next().expect("a file").clone();
+        let first = library.load(&key).expect("decodes");
+        library.release(&key);
+        assert!(library.files[&key].decoded.borrow().is_none());
+        let again = library.load(&key).expect("decodes");
+        assert!(!Arc::ptr_eq(&first, &again));
+        assert!(Arc::ptr_eq(&again, &library.load(&key).expect("kept")));
+    }
 
     #[test]
     fn a_material_variable_comes_before_the_file() {

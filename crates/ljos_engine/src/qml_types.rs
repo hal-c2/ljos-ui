@@ -40,6 +40,15 @@ pub(crate) struct QmlTypes {
     /// The library file each described type is written in, by the address
     /// of its description.
     keys: HashMap<usize, Atom>,
+    /// The types made for the objects of a library file let go of after
+    /// it was read only to be described ([`Engine::type_dump`]), by key:
+    /// the file read again later makes no other types, so an object of it
+    /// is of the type the registry already gives the file.
+    released: HashMap<String, crate::collections::FxHashMap<(u32, u32), MetaRef>>,
+    /// Whether each library file read says `pragma Singleton`, by key:
+    /// asked of every type a dump names, after the files it read were let
+    /// go of, and reading them again to answer kept them all.
+    singleton_files: HashMap<String, bool>,
 }
 
 impl QmlTypes {
@@ -79,6 +88,8 @@ impl Engine {
         let mut l = self.inner.loader.borrow_mut();
         let types = &mut l.qml_types;
         types.files.retain(|key, _| !source.contains(key));
+        types.released.retain(|key, _| !source.contains(key));
+        types.singleton_files.retain(|key, _| !source.contains(key));
         types.sources.insert(0, Rc::new(source));
     }
 
@@ -215,6 +226,13 @@ impl Engine {
         self.object_meta(&file, comp, 0)
     }
 
+    /// Whether the library file `key` says `pragma Singleton`, from what
+    /// was noted when it was read; `None` for a file not read yet.
+    pub(crate) fn library_file_is_singleton(&self, key: &str) -> Option<bool> {
+        let l = self.inner.loader.borrow();
+        l.qml_types.singleton_files.get(key).copied()
+    }
+
     /// The library file behind the type `name` of `module`, if that type is
     /// written in QML.
     pub(crate) fn qml_type_key(&self, module: &str, name: &str) -> Option<String> {
@@ -242,6 +260,46 @@ impl Engine {
     pub fn library_compiled(&self, key: &str) -> Option<alloc::sync::Arc<ljos_ir::CompiledFile>> {
         let sources = self.inner.loader.borrow().qml_types.sources.clone();
         sources.iter().find_map(|s| s.load(key))
+    }
+
+    /// Describes the type of the library file `key`, then lets go of the
+    /// library files read for it that nothing else holds: a type dump reads
+    /// every file of every module (each control of each style), and kept,
+    /// those files were most of what a program that builds a type oracle
+    /// held (#1456). Their types are kept, and a file read again later
+    /// takes them back (`QmlTypes::released`).
+    pub(crate) fn describe_and_release(&self, key: &str) {
+        let before: crate::collections::FxHashSet<String> = {
+            let l = self.inner.loader.borrow();
+            l.qml_types.files.keys().cloned().collect()
+        };
+        self.describe_qml_type(key);
+        let (sources, released) = {
+            let mut l = self.inner.loader.borrow_mut();
+            let types = &mut l.qml_types;
+            let unheld: Vec<String> = types
+                .files
+                .iter()
+                .filter(|(k, f)| !before.contains(*k) && Rc::strong_count(f) == 1)
+                .map(|(k, _)| k.clone())
+                .collect();
+            let mut released = Vec::with_capacity(unheld.len());
+            for k in unheld {
+                if let Some(file) = types.files.remove(&k) {
+                    let metas = core::mem::take(&mut *file.metas.borrow_mut());
+                    types.released.insert(k.clone(), metas);
+                    released.push((k, file));
+                }
+            }
+            (types.sources.clone(), released)
+        };
+        // Dropped outside the borrow: a file's drop may reach the engine.
+        for (k, file) in released {
+            drop(file);
+            for s in &sources {
+                s.release(&k);
+            }
+        }
     }
 
     /// The library file `key`, loaded on first use; `None` when no library
@@ -272,17 +330,28 @@ impl Engine {
             ir,
             crate::loader::file_bytecode(&**source, key),
         ));
+        if let Some(metas) = self
+            .inner
+            .loader
+            .borrow_mut()
+            .qml_types
+            .released
+            .remove(key)
+        {
+            *file.metas.borrow_mut() = metas;
+        }
         #[cfg(not(feature = "js"))]
         self.refuse_scripts(&file)?;
         // As for a source's file: what stands in goes on record only for a
         // file that loads.
         let tell = self.note_stood_in(&file.url, stood, true);
-        self.inner
-            .loader
-            .borrow_mut()
-            .qml_types
-            .files
-            .insert(key.to_owned(), file.clone());
+        {
+            let mut l = self.inner.loader.borrow_mut();
+            let types = &mut l.qml_types;
+            let singleton = file.ir.pragmas.iter().any(|p| p.name == "Singleton");
+            types.singleton_files.insert(key.to_owned(), singleton);
+            types.files.insert(key.to_owned(), file.clone());
+        }
         // On record before anyone hears of it: a listener may put another
         // source in.
         for message in tell {
