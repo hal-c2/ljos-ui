@@ -79,9 +79,12 @@ if [ "$cli" = true ]; then
     die "$(task_name): the ljos command did not build"
   program="$(pinned_program ljos "$built")"
   [ -n "$program" ] || die "$(task_name): the build made no ljos"
-  host="$(cd "$ljos_root" && rustc -vV | sed -n 's/^host: //p')"
+  # A cross-build's ljos is named by the target cargo built it for, not
+  # the machine that compiled it.
+  triple="$(pinned_target "$out/pin" "$program")"
+  [ -n "$triple" ] || triple="$(cd "$ljos_root" && rustc -vV | sed -n 's/^host: //p')"
   python3 -I "$tool" report "$program" --stripped "$out/ljos" --json "$out/ljos.size.json" --name ljos \
-    --profile release --target "$host" --rustc "$(cd "$ljos_root" && rustc --version)" ||
+    --profile release --target "$triple" --rustc "$(cd "$ljos_root" && rustc --version)" ||
     die "$(task_name): the size report failed"
   echo
   if [ ${#verdict[@]} -gt 0 ]; then
