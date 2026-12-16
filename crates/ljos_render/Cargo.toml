@@ -1,6 +1,6 @@
 [package]
 name = "ljos_render"
-description = "RenderTree, DisplayList, compose, hit testing and the R (vello_cpu) and B0 (epaint) backends"
+description = "RenderTree, DisplayList, compose, hit testing and the R (vello_cpu), B0 (epaint) and T (16-bit tiles) backends"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -9,37 +9,65 @@ repository.workspace = true
 publish.workspace = true
 
 [features]
-default = ["b0"]
+default = ["std", "b0"]
+# The standard library, and with it R (vello_cpu), font outlines (skrifa),
+# PNG, tracing, shader effects, 3D views and backdrop materials. Without it
+# the display list, the render tree, compose, damage, images and T (the
+# 16-bit tile renderer, `tile`) need only an allocator, for a device with no
+# operating system (`mise run check:nostd`). A draw op a device cannot draw
+# either does not exist there (shaders, 3D, backdrops) or is counted as
+# skipped by T.
+std = [
+    "dep:vello_cpu",
+    "dep:skrifa",
+    "dep:png",
+    "dep:tracing",
+    "dep:ljos_3d",
+    "dep:ljos_shader",
+    "ljos_runtime/std",
+    "peniko/std",
+    "rustc-hash/std",
+    "slotmap/std",
+    "thiserror/std",
+]
 # B0 is the only place in this crate that names egui (ARCHITECTURE.md section 4).
-b0 = ["dep:egui", "dep:lyon_tessellation"]
+b0 = ["std", "dep:egui", "dep:lyon_tessellation"]
 # R drawing a window may spread its work over threads; the reference
 # pictures never do, whatever this says.
-threads = ["vello_cpu/multithreading"]
+threads = ["std", "vello_cpu/multithreading"]
 # A 3D view drawn where no painter draws it (R, B0 for a painter without
 # 3D) is a picture `ljos_3d` draws off-screen and reads back. The crate
 # itself names no wgpu: `ljos_3d` does. Snippets come with it, as a
 # CustomMaterial or an Effect is drawn only by the renderer.
-offscreen3d = ["ljos_3d/gpu", "ljos_3d/snippets"]
+offscreen3d = ["std", "ljos_3d/gpu", "ljos_3d/snippets"]
 # glTF files read into a 3D scene (QtQuick3D's RuntimeLoader).
-gltf = ["ljos_3d/gltf"]
+gltf = ["std", "ljos_3d/gltf"]
 
 [dependencies]
 # MemoryPressure is defined once, beside Evictable.
-ljos_runtime = { path = "../ljos_runtime" }
+ljos_runtime = { path = "../ljos_runtime", default-features = false }
 # A View3D's scene, as data; the renderer only with `offscreen3d`.
-ljos_3d = { path = "../ljos_3d", default-features = false }
+ljos_3d = { path = "../ljos_3d", default-features = false, optional = true }
 # A ShaderEffect's programs, without naga.
-ljos_shader = { path = "../ljos_shader" }
+ljos_shader = { path = "../ljos_shader", optional = true }
 bitflags.workspace = true
-png.workspace = true
-# Maps keyed by ids looked up many times a frame: no SipHash.
-rustc-hash = { workspace = true, features = ["std"] }
-slotmap = { workspace = true, features = ["std"] }
+png = { workspace = true, optional = true }
+# Maps keyed by ids looked up many times a frame: no SipHash. Without std
+# the maps are hashbrown's with the same hasher.
+rustc-hash.workspace = true
+hashbrown.workspace = true
+# f32 and f64 functions without std (`float`).
+libm.workspace = true
+slotmap.workspace = true
 smallvec.workspace = true
-thiserror = { workspace = true, features = ["std"] }
-tracing.workspace = true
-vello_cpu.workspace = true
-skrifa.workspace = true
+thiserror.workspace = true
+tracing = { workspace = true, optional = true }
+# Geometry and colour types (kurbo, color) for every backend; the same
+# version vello_cpu re-exports, so the workspace sees one. `libm` lets them
+# build without std.
+peniko = { workspace = true, features = ["libm"] }
+vello_cpu = { workspace = true, optional = true }
+skrifa = { workspace = true, optional = true }
 egui = { workspace = true, optional = true }
 # B0 turns paths into triangles with it (ARCHITECTURE.md section 7.1). Not in
 # the workspace pins: only this backend uses it.
@@ -52,3 +80,8 @@ naga = { workspace = true, features = ["wgsl-in", "glsl-out"] }
 
 [lints]
 workspace = true
+
+[package.metadata.ci]
+# The tests compare against R and read PNGs, so CI's build without default
+# features keeps std; check:nostd builds the crate without it.
+test-no-default-features = ["std"]

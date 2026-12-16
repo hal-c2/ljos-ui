@@ -59,7 +59,7 @@ ljos_engine = { path = "../ljos_engine", default-features = false, features = ["
 # QtQuick.Dialogs).
 ljos_platform = { path = "../ljos_platform", default-features = false }
 ljos_reactive = { path = "../ljos_reactive" }
-ljos_render = { path = "../ljos_render", default-features = false }
+ljos_render = { path = "../ljos_render", default-features = false, features = ["std"] }
 ljos_route = { path = "../ljos_route" }
 ljos_runtime = { path = "../ljos_runtime" }
 ljos_shader = { path = "../ljos_shader" }

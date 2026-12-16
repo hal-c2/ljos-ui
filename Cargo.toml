@@ -102,6 +102,9 @@ accesskit_winit = { package = "ljos_accesskit_winit", version = "0.34.1", path =
 # application's template needs no Java of AccessKit's.
 accesskit_android = { version = "0.9.1", features = ["embedded-dex"] }
 vello_cpu = "0.3"
+# Geometry and colour types (kurbo, color): the version vello_cpu re-exports,
+# without std so a device build can take it with `libm`.
+peniko = { version = "0.6.1", default-features = false }
 # ljos_3d's renderer (QtQuick3D). The version egui-wgpu 0.37 is built on, so
 # the 3D pass draws with the device egui already has; without wgpu's default
 # backends, which ljos_3d picks per target (native, or WebGPU and WebGL2).

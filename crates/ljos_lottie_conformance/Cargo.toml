@@ -17,7 +17,7 @@ clap.workspace = true
 ljos_lottie = { path = "../ljos_lottie", features = ["expressions"] }
 # Only the R (vello_cpu) backend: the same pixels on every machine, and egui
 # stays out of this crate.
-ljos_render = { path = "../ljos_render", default-features = false }
+ljos_render = { path = "../ljos_render", default-features = false, features = ["std"] }
 # The gallery's perceptual score, so a number here means what it means there.
 qml_compare = { path = "../qml_compare" }
 serde_json = { workspace = true, features = ["std"] }

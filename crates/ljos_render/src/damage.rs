@@ -5,11 +5,22 @@
 //! that moved, changed what it draws, its opacity or its clips, came, went
 //! or fell behind another item damages where it was and where it is now.
 
+use alloc::vec;
+use alloc::vec::Vec;
+#[cfg(feature = "std")]
 use rustc_hash::FxHashMap;
-use vello_cpu::kurbo::{Affine, Rect};
+/// `rustc_hash::FxHashMap`, which needs std: hashbrown's table (std's own)
+/// with the same hasher.
+#[cfg(not(feature = "std"))]
+type FxHashMap<K, V> = hashbrown::HashMap<K, V, rustc_hash::FxBuildHasher>;
+use peniko::kurbo::{Affine, Rect};
 
 use crate::compose::{FrameSnapshot, PaintItem, bbox_of};
+// Only backdrops read what is under them, and only std draws them.
+#[cfg(feature = "std")]
 use crate::display_list::DrawOp;
+#[cfg(not(feature = "std"))]
+use crate::float::FloatExt;
 use crate::tree::NodeId;
 
 /// A rectangle of device pixels.
@@ -86,6 +97,7 @@ impl PixelRect {
     }
 
     /// Whether the two share a pixel.
+    #[cfg(feature = "std")]
     fn overlaps(&self, other: &Self) -> bool {
         self.x < other.x + other.width
             && other.x < self.x + self.width
@@ -128,7 +140,7 @@ pub fn frame_damage(
     width: u32,
     height: u32,
 ) -> Vec<PixelRect> {
-    if width == 0 || height == 0 || std::ptr::eq(before, now) {
+    if width == 0 || height == 0 || core::ptr::eq(before, now) {
         return Vec::new();
     }
     if before.viewport != now.viewport {
@@ -166,6 +178,7 @@ pub fn frame_damage(
     for n in earlier.into_values() {
         add(before, &before.items[n]);
     }
+    #[cfg(feature = "std")]
     spread_to_backdrops(now, base, width, height, &mut parts);
     merge(parts, width, height)
 }
@@ -176,6 +189,7 @@ pub fn frame_damage(
 /// DECISION: a change painted above a backdrop also spreads to it, though
 /// it cannot change it: telling the two apart needs each part's place in
 /// the paint order, and the cost is one more box drawn again.
+#[cfg(feature = "std")]
 fn spread_to_backdrops(
     now: &FrameSnapshot,
     base: Affine,

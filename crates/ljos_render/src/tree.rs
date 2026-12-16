@@ -5,13 +5,16 @@
 //! skip work: only `CONTENT` rebuilds a display list; transform, opacity, clip
 //! and z changes only re-compose.
 
-use std::sync::Arc;
+use alloc::boxed::Box;
+use alloc::sync::Arc;
+use alloc::vec;
+use alloc::vec::Vec;
 
 use bitflags::bitflags;
+use peniko::kurbo::{Affine, Rect, Size};
 use slotmap::SlotMap;
 use smallvec::SmallVec;
 use thiserror::Error;
-use vello_cpu::kurbo::{Affine, Rect, Size};
 
 use crate::compose::{CachedSnapshot, Span};
 use crate::display_list::{DisplayList, DisplayListBuilder, PaintCx};
@@ -341,19 +344,19 @@ impl RenderTree {
     pub fn memory(&self) -> TreeMemory {
         let mut m = TreeMemory {
             nodes: self.nodes.len(),
-            bytes: self.nodes.capacity() * std::mem::size_of::<RenderNode>(),
+            bytes: self.nodes.capacity() * core::mem::size_of::<RenderNode>(),
             ..TreeMemory::default()
         };
         for node in self.nodes.values() {
             if node.children.spilled() {
-                m.bytes += node.children.capacity() * std::mem::size_of::<NodeId>();
+                m.bytes += node.children.capacity() * core::mem::size_of::<NodeId>();
             }
-            m.bytes += node.paint_order.len() * std::mem::size_of::<NodeId>();
+            m.bytes += node.paint_order.len() * core::mem::size_of::<NodeId>();
             if let Some(list) = &node.content {
                 m.lists += 1;
                 m.ops += list.ops().len();
                 m.bytes +=
-                    std::mem::size_of::<crate::DisplayList>() + std::mem::size_of_val(list.ops());
+                    core::mem::size_of::<crate::DisplayList>() + core::mem::size_of_val(list.ops());
             }
         }
         m
@@ -772,7 +775,7 @@ impl RenderTree {
         scale_factor: f32,
         mut paint: impl FnMut(&PaintCx, &mut DisplayListBuilder),
     ) -> usize {
-        let queue = std::mem::take(&mut self.content_queue);
+        let queue = core::mem::take(&mut self.content_queue);
         let mut rebuilt = 0;
         for id in queue {
             let Some(n) = self.nodes.get(id) else {
@@ -840,7 +843,7 @@ impl RenderTree {
             return;
         }
         self.ensure_order(id);
-        let order = std::mem::take(&mut self.nodes[id].paint_order);
+        let order = core::mem::take(&mut self.nodes[id].paint_order);
         let neg = self.nodes[id].neg_count as usize;
         for c in &order[..neg] {
             self.walk_from(*c, visit);
@@ -872,7 +875,7 @@ impl RenderTree {
         }
         // Taken out while they are walked, and the node looked up once: a
         // child that moved has its parent's bounds refreshed every frame.
-        let children = std::mem::take(&mut self.nodes[id].children);
+        let children = core::mem::take(&mut self.nodes[id].children);
         for &c in &children {
             // Checked here: most children of a node that moved one did not.
             if self.nodes[c].dirty.contains(Dirty::BOUNDS) {

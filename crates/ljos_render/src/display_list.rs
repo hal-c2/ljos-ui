@@ -4,12 +4,16 @@
 //! resulting [`DisplayList`] behind an `Arc` and only rebuilds it when the node
 //! is `CONTENT`-dirty (ARCHITECTURE.md section 7.1).
 
-use std::sync::Arc;
-use std::sync::atomic::{AtomicU64, Ordering};
+use alloc::boxed::Box;
+use alloc::sync::Arc;
+use alloc::vec::Vec;
 
-use vello_cpu::kurbo::{Affine, BezPath, Cap, Join, Point, Rect, Shape, Size, Stroke, Vec2};
-use vello_cpu::peniko::FontData;
+use peniko::FontData;
+use peniko::kurbo::{Affine, BezPath, Cap, Join, Point, Rect, Shape, Size, Stroke, Vec2};
 
+use crate::counter::IdCounter;
+#[cfg(not(feature = "std"))]
+use crate::float::FloatExt;
 use crate::image::ImageHandle;
 use crate::rgba::Rgba;
 use crate::tree::NodeId;
@@ -340,6 +344,66 @@ pub enum GradientGeometry {
     },
 }
 
+impl GradientGeometry {
+    /// The parameter at `p`, in the gradient's own coordinates, before the
+    /// spread folds it: what [`BrushGradient::param`] gives once its
+    /// transform is undone, for a painter that undoes it once per shape
+    /// rather than once per pixel.
+    pub(crate) fn param(&self, p: Point) -> Option<f32> {
+        match *self {
+            GradientGeometry::Linear { start, end } => {
+                let d = end - start;
+                let len2 = d.hypot2();
+                if len2 <= f64::EPSILON {
+                    return Some(0.0);
+                }
+                Some(((p - start).dot(d) / len2) as f32)
+            }
+            GradientGeometry::Radial {
+                focal,
+                focal_radius,
+                center,
+                radius,
+            } => {
+                // The circle through `p` with centre f + t (c - f) and
+                // radius r0 + t (r1 - r0): the largest t whose radius is
+                // not negative.
+                let cd = center - focal;
+                let pd = p - focal;
+                let dr = radius - focal_radius;
+                let a = cd.hypot2() - dr * dr;
+                let b = pd.dot(cd) + focal_radius * dr;
+                let c = pd.hypot2() - focal_radius * focal_radius;
+                let t = if a.abs() < 1e-9 {
+                    if b.abs() < 1e-12 {
+                        return None;
+                    }
+                    c / (2.0 * b)
+                } else {
+                    let disc = b * b - a * c;
+                    if disc < 0.0 {
+                        return None;
+                    }
+                    let root = disc.sqrt();
+                    let (t0, t1) = ((b + root) / a, (b - root) / a);
+                    let ok = |t: f64| focal_radius + t * dr >= 0.0;
+                    match (ok(t0.max(t1)), ok(t0.min(t1))) {
+                        (true, _) => t0.max(t1),
+                        (false, true) => t0.min(t1),
+                        _ => return None,
+                    }
+                };
+                (focal_radius + t * dr >= 0.0).then_some(t as f32)
+            }
+            GradientGeometry::Conical { center, angle } => {
+                let d = p - center;
+                let turns = (-d.y).atan2(d.x) / core::f64::consts::TAU - angle / 360.0;
+                Some((turns - turns.floor()) as f32)
+            }
+        }
+    }
+}
+
 /// A gradient for [`Brush::Gradient`].
 #[derive(Clone, Debug, PartialEq)]
 pub struct BrushGradient {
@@ -408,57 +472,7 @@ impl BrushGradient {
         } else {
             return None;
         };
-        match self.geometry {
-            GradientGeometry::Linear { start, end } => {
-                let d = end - start;
-                let len2 = d.hypot2();
-                if len2 <= f64::EPSILON {
-                    return Some(0.0);
-                }
-                Some(((p - start).dot(d) / len2) as f32)
-            }
-            GradientGeometry::Radial {
-                focal,
-                focal_radius,
-                center,
-                radius,
-            } => {
-                // The circle through `p` with centre f + t (c - f) and
-                // radius r0 + t (r1 - r0): the largest t whose radius is
-                // not negative.
-                let cd = center - focal;
-                let pd = p - focal;
-                let dr = radius - focal_radius;
-                let a = cd.hypot2() - dr * dr;
-                let b = pd.dot(cd) + focal_radius * dr;
-                let c = pd.hypot2() - focal_radius * focal_radius;
-                let t = if a.abs() < 1e-9 {
-                    if b.abs() < 1e-12 {
-                        return None;
-                    }
-                    c / (2.0 * b)
-                } else {
-                    let disc = b * b - a * c;
-                    if disc < 0.0 {
-                        return None;
-                    }
-                    let root = disc.sqrt();
-                    let (t0, t1) = ((b + root) / a, (b - root) / a);
-                    let ok = |t: f64| focal_radius + t * dr >= 0.0;
-                    match (ok(t0.max(t1)), ok(t0.min(t1))) {
-                        (true, _) => t0.max(t1),
-                        (false, true) => t0.min(t1),
-                        _ => return None,
-                    }
-                };
-                (focal_radius + t * dr >= 0.0).then_some(t as f32)
-            }
-            GradientGeometry::Conical { center, angle } => {
-                let d = p - center;
-                let turns = (-d.y).atan2(d.x) / std::f64::consts::TAU - angle / 360.0;
-                Some((turns - turns.floor()) as f32)
-            }
-        }
+        self.geometry.param(p)
     }
 
     fn map_colors(&self, f: impl Fn(Rgba) -> Rgba) -> Self {
@@ -568,7 +582,7 @@ impl ShapeStyle {
                     k = k.max(s.miter_limit);
                 }
                 if s.start_cap == Cap::Square || s.end_cap == Cap::Square {
-                    k = k.max(std::f64::consts::SQRT_2);
+                    k = k.max(core::f64::consts::SQRT_2);
                 }
                 s.width.abs() / 2.0 * k
             }
@@ -704,14 +718,17 @@ pub enum DrawOp {
         brush: Brush,
     },
     /// A `ShaderEffect`'s programs over `rect`. Only a GPU painter draws
-    /// it; the others draw nothing (see [`crate::ShaderOp`]).
+    /// it; the others draw nothing (see [`crate::ShaderOp`]). Not in a
+    /// build without std, whose painters draw none.
+    #[cfg(feature = "std")]
     Shader {
         /// The item's rectangle, where the grid lies.
         rect: Rect,
         op: Arc<crate::shader::ShaderOp>,
     },
     /// A `View3D`'s scene over `rect`, drawn by `ljos_3d` (see
-    /// [`crate::scene3d`]).
+    /// [`crate::scene3d`]). Not in a build without std.
+    #[cfg(feature = "std")]
     View3d {
         /// The item's rectangle, which the picture fills.
         rect: Rect,
@@ -721,7 +738,8 @@ pub enum DrawOp {
     /// inside `op`'s shapes, blurred, coloured and bent (see
     /// [`crate::BackdropOp`] and ARCHITECTURE.md section 7.1.1). A painter
     /// that cannot read back what it drew fills the shapes with the
-    /// material's opaque colour.
+    /// material's opaque colour. Not in a build without std.
+    #[cfg(feature = "std")]
     Backdrop {
         /// The item's rectangle; the shapes lie in the same coordinates.
         rect: Rect,
@@ -799,11 +817,11 @@ impl DrawOp {
                     .fold(run.bounds, |acc, bar| acc.union(bar))
                     + *origin
             }
-            Self::Text { rect, .. }
-            | Self::Embed { rect, .. }
-            | Self::Shader { rect, .. }
-            | Self::View3d { rect, .. } => *rect,
+            Self::Text { rect, .. } | Self::Embed { rect, .. } => *rect,
+            #[cfg(feature = "std")]
+            Self::Shader { rect, .. } | Self::View3d { rect, .. } => *rect,
             // The shadow may reach past the item.
+            #[cfg(feature = "std")]
             Self::Backdrop { op, .. } => op.bounds(),
             Self::Blend { bounds, .. } => *bounds,
             Self::Shape { path, style, .. } => {
@@ -837,7 +855,7 @@ impl DrawOp {
         let point = |p: Point| (p.to_vec2() * s).to_point();
         let path = |p: &Arc<BezPath>| {
             let mut p = (**p).clone();
-            p.apply_affine(vello_cpu::kurbo::Affine::scale(s));
+            p.apply_affine(peniko::kurbo::Affine::scale(s));
             Arc::new(p)
         };
         let paint = |p: &Paint| match p {
@@ -1024,14 +1042,17 @@ impl DrawOp {
                     })),
                 },
             },
+            #[cfg(feature = "std")]
             Self::Shader { rect, op } => Self::Shader {
                 rect: r(rect),
                 op: op.clone(),
             },
+            #[cfg(feature = "std")]
             Self::View3d { rect, view } => Self::View3d {
                 rect: r(rect),
                 view: view.clone(),
             },
+            #[cfg(feature = "std")]
             Self::Backdrop { rect, op } => Self::Backdrop {
                 rect: r(rect),
                 op: Arc::new(op.scaled(s)),
@@ -1049,7 +1070,7 @@ impl DrawOp {
     }
 }
 
-static NEXT_LIST_ID: AtomicU64 = AtomicU64::new(1);
+static NEXT_LIST_ID: IdCounter = IdCounter::starting_at(1);
 
 /// Unique identity of a built [`DisplayList`]. Backends key their caches on it,
 /// so a new list (a `CONTENT` rebuild) is the only thing that invalidates them.
@@ -1216,16 +1237,19 @@ impl DisplayListBuilder {
     }
 
     /// A shader effect over `rect`.
+    #[cfg(feature = "std")]
     pub fn shader(&mut self, rect: Rect, op: Arc<crate::shader::ShaderOp>) -> &mut Self {
         self.push(DrawOp::Shader { rect, op })
     }
 
     /// A 3D view's scene over `rect`.
+    #[cfg(feature = "std")]
     pub fn view3d(&mut self, rect: Rect, view: Arc<crate::scene3d::View3dOp>) -> &mut Self {
         self.push(DrawOp::View3d { rect, view })
     }
 
     /// A backdrop material over `rect` (see [`DrawOp::Backdrop`]).
+    #[cfg(feature = "std")]
     pub fn backdrop(&mut self, rect: Rect, op: Arc<crate::backdrop::BackdropOp>) -> &mut Self {
         self.push(DrawOp::Backdrop { rect, op })
     }
@@ -1281,7 +1305,7 @@ impl DisplayListBuilder {
     /// Freeze into an immutable list with a fresh id.
     pub fn finish(self) -> DisplayList {
         DisplayList {
-            id: DisplayListId(NEXT_LIST_ID.fetch_add(1, Ordering::Relaxed)),
+            id: DisplayListId(NEXT_LIST_ID.next()),
             bounds: union_bounds(&self.ops),
             ops: self.ops.into_boxed_slice(),
         }

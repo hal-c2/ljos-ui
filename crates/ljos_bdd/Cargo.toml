@@ -122,7 +122,7 @@ ljos_ir = { path = "../ljos_ir" }
 # is for a build without Qt's.
 qt_types = { path = "../qt_types" }
 # Only the R (vello_cpu) backend: egui stays out of this crate.
-ljos_render = { path = "../ljos_render", default-features = false }
+ljos_render = { path = "../ljos_render", default-features = false, features = ["std"] }
 # The WebSocket end of the scenario's web server (`$WS_SERVER`).
 tungstenite.workspace = true
 
