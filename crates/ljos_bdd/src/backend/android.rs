@@ -2031,15 +2031,15 @@ impl Backend for AndroidBackend {
     }
 
     fn advance(&mut self, ms: u64) -> Result<()> {
-        // The phone's clock is real; the time is waited out, as far as
-        // the application can tell from its own wakes.
-        let deadline = Instant::now() + Duration::from_millis(ms);
-        let quiet = |rest: &Value| match rest["wake_in_ms"].as_u64() {
-            Some(n) => Instant::now() + Duration::from_millis(n) >= deadline,
-            None => rest.is_object(),
-        };
-        self.running()?.rest_until(deadline, quiet)?;
-        Ok(())
+        // The phone's clock is real, and the application is never alone on
+        // it: the system's WebView, its dialogs and its services answer it
+        // from other threads and processes, at times no rest of its own
+        // tells. An application asleep with no wake due has not had the
+        // time pass (#1440: a page's load came after a 2 s wait that took
+        // 0.1 s), so the time is waited out in full, and then what came in
+        // meanwhile is let run before the next step reads the scene.
+        std::thread::sleep(Duration::from_millis(ms));
+        self.running()?.settle()
     }
 
     fn click(&mut self, _: &str, _: &str) -> Result<()> {
