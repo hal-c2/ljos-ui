@@ -5,10 +5,16 @@
 //! and bumps them when a setter here says something changed, so this crate
 //! does not depend on the reactive graph and tools can use it too.
 
-use std::cell::RefCell;
-use std::collections::HashMap;
-use std::fmt::Write as _;
-use std::rc::Rc;
+use alloc::borrow::ToOwned;
+use alloc::boxed::Box;
+use alloc::format;
+use alloc::rc::Rc;
+use alloc::string::String;
+use alloc::vec;
+use alloc::vec::Vec;
+use core::cell::RefCell;
+use core::fmt::Write as _;
+use hashbrown::HashMap;
 
 use crate::{
     LocaleInfo, PluralForms,
@@ -75,8 +81,8 @@ impl Default for I18n {
     }
 }
 
-impl std::fmt::Debug for I18n {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+impl core::fmt::Debug for I18n {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         f.debug_struct("I18n")
             .field("ui_language", &self.ui_language)
             .field("locale", &self.locale.name())
@@ -387,7 +393,7 @@ impl I18n {
     /// messages shown as written, since the last call: one line each, said
     /// once.
     pub fn take_warnings(&self) -> Vec<String> {
-        std::mem::take(&mut *self.warnings.borrow_mut())
+        core::mem::take(&mut *self.warnings.borrow_mut())
     }
 
     /// Puts the count where the text says `%n`, and in the locale's digits

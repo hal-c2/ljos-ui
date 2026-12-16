@@ -18,8 +18,9 @@ ljos_design_qml = { path = "../ljos_design_qml", default-features = false }
 ljos_design = { path = "../ljos_design" }
 ljos_studio = { path = "../ljos_studio" }
 ljos_engine = { path = "../ljos_engine", default-features = false }
-# SpinBox writes and reads its number as the locale does.
-ljos_i18n = { path = "../ljos_i18n", default-features = false }
+# SpinBox writes and reads its number as the locale does (the system's,
+# which needs `std`).
+ljos_i18n = { path = "../ljos_i18n", default-features = false, features = ["std"] }
 # The compiled style is embedded as IR and read back at registration.
 ljos_ir = { path = "../ljos_ir" }
 ljos_quick = { path = "../ljos_quick", default-features = false }

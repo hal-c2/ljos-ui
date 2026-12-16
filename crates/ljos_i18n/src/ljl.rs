@@ -32,7 +32,10 @@
 //! [`Ljl::open`] checks the whole file once; after that no lookup can read
 //! outside it, whatever the bytes are.
 
-use std::collections::HashMap;
+use alloc::borrow::ToOwned;
+use alloc::string::String;
+use alloc::vec::Vec;
+use hashbrown::HashMap;
 
 use crate::catalog::{Catalog, Entry, Messages, Translation};
 
@@ -245,7 +248,7 @@ fn string(bytes: &[u8], (strings, length): (usize, usize), at: usize) -> Option<
     // `open` validated the block once; this is a slice of it. `get` instead
     // of indexing keeps a lookup from panicking on bytes that changed
     // underneath a mapping.
-    std::str::from_utf8(block).ok()?.get(offset..end)
+    core::str::from_utf8(block).ok()?.get(offset..end)
 }
 
 fn check(bytes: &[u8]) -> Result<Tables, LjlError> {
@@ -293,7 +296,7 @@ fn check(bytes: &[u8]) -> Result<Tables, LjlError> {
         .and_then(|end| bytes.get(strings..end))
         .ok_or(LjlError::Damaged("the strings reach outside the file"))?;
     let block =
-        std::str::from_utf8(block).map_err(|_| LjlError::Damaged("the strings are not UTF-8"))?;
+        core::str::from_utf8(block).map_err(|_| LjlError::Damaged("the strings are not UTF-8"))?;
     let text = |at: usize| -> Result<(), LjlError> {
         let offset = u32_at(bytes, at).ok_or(cut.clone())? as usize;
         let len = u32_at(bytes, at + 4).ok_or(cut.clone())? as usize;

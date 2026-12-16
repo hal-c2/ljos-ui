@@ -17,8 +17,8 @@ ljos_ir = { path = "../ljos_ir" }
 ljos_js = { path = "../ljos_js", optional = true }
 ljos_runtime = { path = "../ljos_runtime" }
 # Catalogues, plural rules and locales. Without `ts`: a shipped runtime reads
-# `.ljl`, not Qt Linguist XML.
-ljos_i18n = { path = "../ljos_i18n", default-features = false }
+# `.ljl`, not Qt Linguist XML. With `std`: the system's locale and time zone.
+ljos_i18n = { path = "../ljos_i18n", default-features = false, features = ["std"] }
 slotmap = { workspace = true, features = ["std"] }
 # Timers, hooks and type tables are looked up for every object made and
 # dropped: no SipHash.

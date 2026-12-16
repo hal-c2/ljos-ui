@@ -8,7 +8,12 @@
 //! [`Messages`] is the question the runtime asks; [`Catalog`] answers it
 //! from memory and [`crate::Ljl`] from the bytes of a `.ljl` file.
 
-use std::collections::HashMap;
+use alloc::borrow::ToOwned;
+use alloc::boxed::Box;
+use alloc::format;
+use alloc::string::String;
+use alloc::vec::Vec;
+use hashbrown::HashMap;
 
 /// Where the forms of one message are in its catalogue.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

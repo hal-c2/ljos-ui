@@ -13,7 +13,12 @@
 //! bytewise `(msgid, msgctxt)` order and obsolete (`#~`) ones last, so that
 //! extracting twice from the same sources gives the same bytes.
 
-use std::fmt::Write as _;
+use alloc::borrow::ToOwned;
+use alloc::format;
+use alloc::string::String;
+use alloc::vec::Vec;
+use core::fmt::Write as _;
+#[cfg(feature = "std")]
 use std::path::Path;
 
 use crate::Catalog;
@@ -156,7 +161,7 @@ fn settle(
     line: u32,
     entry: &mut PoEntry,
 ) -> Result<(), PoError> {
-    let bytes = std::mem::take(bytes);
+    let bytes = core::mem::take(bytes);
     let Some(field) = field else {
         return Ok(());
     };
@@ -192,7 +197,7 @@ impl PoFile {
         let mut started = false;
         let finish = |entry: &mut PoEntry, started: &mut bool, file: &mut Self| {
             if *started {
-                let done = std::mem::take(entry);
+                let done = core::mem::take(entry);
                 if done.id.is_empty() && done.context.is_none() && !done.obsolete {
                     file.language = header_language(&done.translation);
                 } else {
@@ -313,9 +318,7 @@ impl PoFile {
     /// nobody checked yet, which gettext does not use either.
     #[must_use]
     pub fn catalog(&self, file: &str) -> Catalog {
-        let name = Path::new(file)
-            .file_name()
-            .map_or_else(|| file.to_owned(), |n| n.to_string_lossy().into_owned());
+        let name = file_name(file);
         let language = self
             .language
             .clone()
@@ -386,8 +389,8 @@ type Key = (Option<String>, String);
 /// first by key, so a merge comes out the same on every run.
 fn renamed(
     entry: &PoEntry,
-    before: &mut std::collections::HashMap<Key, PoEntry>,
-    wanted: &std::collections::HashSet<Key>,
+    before: &mut hashbrown::HashMap<Key, PoEntry>,
+    wanted: &hashbrown::HashSet<Key>,
 ) -> Option<PoEntry> {
     if entry.explicit_id {
         return None;
@@ -462,7 +465,7 @@ impl PoFile {
     pub fn merge(&mut self, found: impl IntoIterator<Item = PoEntry>) -> PoMerge {
         let key = |entry: &PoEntry| (entry.context.clone(), entry.id.clone());
         let mut sources: Vec<PoEntry> = Vec::new();
-        let mut at = std::collections::HashMap::new();
+        let mut at = hashbrown::HashMap::new();
         for entry in found {
             match at.get(&key(&entry)) {
                 Some(&index) => {
@@ -489,9 +492,9 @@ impl PoFile {
             }
         }
 
-        let mut before: std::collections::HashMap<_, PoEntry> = std::collections::HashMap::new();
-        let mut was_live = std::collections::HashSet::new();
-        for entry in std::mem::take(&mut self.entries) {
+        let mut before: hashbrown::HashMap<_, PoEntry> = hashbrown::HashMap::new();
+        let mut was_live = hashbrown::HashSet::new();
+        for entry in core::mem::take(&mut self.entries) {
             let k = key(&entry);
             if !entry.obsolete {
                 was_live.insert(k.clone());
@@ -509,7 +512,7 @@ impl PoFile {
             messages: sources.len(),
             ..PoMerge::default()
         };
-        let wanted: std::collections::HashSet<_> = sources.iter().map(key).collect();
+        let wanted: hashbrown::HashSet<_> = sources.iter().map(key).collect();
         for mut entry in sources {
             let k = key(&entry);
             match before.remove(&k) {
@@ -639,6 +642,21 @@ fn write_entry(out: &mut String, entry: &PoEntry) {
     }
     keyword(out, prefix, "msgid", &entry.id);
     keyword(out, prefix, "msgstr", &entry.translation);
+}
+
+/// The last component of a path, as the platform splits it; without
+/// `std`, after the last `/`.
+fn file_name(file: &str) -> String {
+    #[cfg(feature = "std")]
+    {
+        Path::new(file)
+            .file_name()
+            .map_or_else(|| file.to_owned(), |n| n.to_string_lossy().into_owned())
+    }
+    #[cfg(not(feature = "std"))]
+    {
+        file.rsplit('/').next().unwrap_or(file).to_owned()
+    }
 }
 
 #[cfg(test)]

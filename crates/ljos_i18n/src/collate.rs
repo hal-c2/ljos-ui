@@ -6,7 +6,8 @@
 //! code units, as a script's strings hold them. So is every locale's
 //! without the `collation` feature, which carries the alphabets.
 
-use std::cmp::Ordering;
+use alloc::string::String;
+use core::cmp::Ordering;
 
 #[cfg(feature = "collation")]
 use icu_collator::options::{CollatorOptions, Strength};
@@ -17,7 +18,7 @@ use icu_locale::Locale;
 #[cfg(feature = "collation")]
 type Icu = CollatorBorrowed<'static>;
 #[cfg(not(feature = "collation"))]
-type Icu = std::convert::Infallible;
+type Icu = core::convert::Infallible;
 
 /// Compares texts as a locale orders them.
 #[derive(Debug)]

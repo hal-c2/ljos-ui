@@ -22,6 +22,8 @@
 //! `lrelease` and `qml6` do, run as black boxes, for every language code
 //! either side has plural forms for.
 
+use alloc::vec;
+use alloc::vec::Vec;
 use icu_locale::{LanguageIdentifier, Locale};
 use icu_plurals::{PluralCategory, PluralRules};
 
@@ -375,7 +377,7 @@ mod tests {
 
     #[test]
     fn no_language_has_two_rules() {
-        let mut seen = std::collections::BTreeSet::new();
+        let mut seen = alloc::collections::BTreeSet::new();
         for (_, languages) in QT_RULES {
             for language in *languages {
                 assert!(seen.insert(*language), "{language} is listed twice");

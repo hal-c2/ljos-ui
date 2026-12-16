@@ -30,7 +30,9 @@ writeable.workspace = true
 # Only the `.ts` reader and writer use it; a shipped app that loads `.ljl`
 # builds without the `ts` feature and does not link an XML parser.
 quick-xml = { workspace = true, optional = true }
-thiserror = { workspace = true, features = ["std"] }
+thiserror.workspace = true
+# Catalogues and parsed messages by key, with no standard library.
+hashbrown.workspace = true
 
 # The local zone, its offset and its abbreviation, as the C library reads
 # TZ and the zone database (tzfile(5)).
@@ -42,8 +44,12 @@ libc.workspace = true
 windows-sys = { workspace = true, features = ["Win32_Foundation", "Win32_System_Time"] }
 
 [features]
-default = ["ts", "po", "collation"]
-ts = ["dep:quick-xml"]
+default = ["std", "ts", "po", "collation"]
+# The operating system: the environment's locale, the zone database and the
+# local zone. Without it the crate needs only an allocator
+# (`mise run check:nostd`).
+std = ["thiserror/std"]
+ts = ["std", "dep:quick-xml"]
 # `.po` catalogues of ICU messages. Plain text, so it links nothing; a
 # shipped app that loads `.ljl` can still leave the reader out.
 po = []

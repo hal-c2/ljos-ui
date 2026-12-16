@@ -7,8 +7,14 @@
 //! 9636 describe it: the transitions the file lists, then the POSIX rule
 //! at its end for every year after them. Nothing of the database is built
 //! in. Where the platform has no database (Windows) no zone is known by
-//! name, and `TZDIR` can point at one.
+//! name, and `TZDIR` can point at one. Without `std` there is no database
+//! to read: a zone comes from a POSIX rule or from tzfile(5) bytes the host
+//! hands over.
 
+use alloc::borrow::ToOwned;
+use alloc::string::String;
+use alloc::vec::Vec;
+#[cfg(feature = "std")]
 use std::path::{Path, PathBuf};
 
 /// A zone the database knows, with every transition it has.
@@ -48,10 +54,18 @@ impl TimeZone {
     /// `EST5EDT`), as the name is spelled there.
     #[must_use]
     pub fn named(id: &str) -> Option<Self> {
-        if !is_zone_id(id) {
-            return None;
+        #[cfg(feature = "std")]
+        {
+            if !is_zone_id(id) {
+                return None;
+            }
+            zoneinfo_dirs().find_map(|dir| Self::from_file(id, &dir.join(id)))
         }
-        zoneinfo_dirs().find_map(|dir| Self::from_file(id, &dir.join(id)))
+        #[cfg(not(feature = "std"))]
+        {
+            let _ = id;
+            None
+        }
     }
 
     /// The zone whose name is the longest the database has at the start
@@ -59,6 +73,13 @@ impl TimeZone {
     /// space between. Each folder on the way down is listed once and
     /// only the longest name found is read, so the lookups grow with the
     /// depth of the name, not with the length of the text.
+    #[cfg(not(feature = "std"))]
+    pub(crate) fn named_prefix(_text: &str) -> Option<(Self, usize)> {
+        None
+    }
+
+    /// As without `std`, but reading the database's folders.
+    #[cfg(feature = "std")]
     pub(crate) fn named_prefix(text: &str) -> Option<(Self, usize)> {
         let run = text
             .bytes()
@@ -84,10 +105,19 @@ impl TimeZone {
         })
     }
 
+    /// The local zone. Without `std` there is no environment or database
+    /// to ask, so none.
+    #[must_use]
+    #[cfg(not(feature = "std"))]
+    pub fn local() -> Option<Self> {
+        None
+    }
+
     /// The local zone, as the C library chooses it: `TZ` (a name, a file,
     /// or a POSIX rule such as `CET-1CEST,M3.5.0,M10.5.0/3`), else
     /// `/etc/localtime`.
     #[must_use]
+    #[cfg(feature = "std")]
     pub fn local() -> Option<Self> {
         match std::env::var("TZ") {
             Ok(tz) if tz.is_empty() => Self::named("UTC").or_else(|| Self::posix("UTC0")),
@@ -125,6 +155,7 @@ impl TimeZone {
         Some(zone)
     }
 
+    #[cfg(feature = "std")]
     fn from_file(id: &str, path: &Path) -> Option<Self> {
         #[cfg(test)]
         LOOKUPS.with(|n| n.set(n.get() + 1));
@@ -201,8 +232,8 @@ impl TimeZone {
         let rule = self
             .rule
             .iter()
-            .flat_map(|r| std::iter::once(&r.std).chain(r.dst.as_ref().map(|d| &d.0)));
-        std::iter::once(&self.first)
+            .flat_map(|r| core::iter::once(&r.std).chain(r.dst.as_ref().map(|d| &d.0)));
+        core::iter::once(&self.first)
             .chain(&self.types)
             .chain(rule)
             .map(|k| (k.abbreviation.as_str(), k.offset))
@@ -226,9 +257,10 @@ impl TimeZone {
 // opened or a folder listed. A parse must not grow it with its text.
 #[cfg(test)]
 thread_local! {
-    pub(crate) static LOOKUPS: std::cell::Cell<u32> = const { std::cell::Cell::new(0) };
+    pub(crate) static LOOKUPS: core::cell::Cell<u32> = const { core::cell::Cell::new(0) };
 }
 
+#[cfg(feature = "std")]
 /// A name the database could have: no way out of its directory.
 fn is_zone_id(id: &str) -> bool {
     !id.is_empty()
@@ -243,6 +275,7 @@ fn is_zone_id(id: &str) -> bool {
 
 /// Calls `found` with the end of each file of `dir` (and its folders)
 /// whose name starts `text` at `at`.
+#[cfg(feature = "std")]
 fn names_in(dir: &Path, text: &str, at: usize, found: &mut dyn FnMut(usize)) {
     #[cfg(test)]
     LOOKUPS.with(|n| n.set(n.get() + 1));
@@ -267,6 +300,7 @@ fn names_in(dir: &Path, text: &str, at: usize, found: &mut dyn FnMut(usize)) {
     }
 }
 
+#[cfg(feature = "std")]
 fn zoneinfo_dirs() -> impl Iterator<Item = PathBuf> {
     let env = std::env::var_os("TZDIR").map(PathBuf::from);
     env.into_iter().chain(
@@ -372,7 +406,7 @@ fn parse_tzif(data: &[u8]) -> Option<TimeZone> {
         .then(|| {
             let footer = r.data.strip_prefix(b"\n")?;
             let end = footer.iter().position(|&c| c == b'\n')?;
-            Rule::parse(std::str::from_utf8(&footer[..end]).ok()?)
+            Rule::parse(core::str::from_utf8(&footer[..end]).ok()?)
         })
         .flatten();
     let first = types

@@ -9,6 +9,16 @@
 //! - [`I18n`]: catalogues, UI language and locale together; what `qsTr` asks.
 //! - [`arg`][]: `String.prototype.arg`.
 //! - [`zone`]: the local time zone and its names at an instant.
+//!
+//! Without its `std` feature the crate needs only an allocator: catalogues,
+//! messages, plural rules, numbers and dates work as they do on a desktop.
+//! What the operating system says is left out: the environment's locale
+//! (every category is the `C` locale), the zone database and the local zone
+//! (a zone comes from a POSIX rule or tzfile(5) bytes the host has).
+
+#![cfg_attr(not(feature = "std"), no_std)]
+
+extern crate alloc;
 
 pub mod arg;
 pub mod calendar;

@@ -8,6 +8,13 @@
 //! CLDR's full date pattern is Qt's long format and its short one Qt's short
 //! one, as a running Qt 6.11 reports them. The `C` locale has Qt's own.
 
+use alloc::borrow::ToOwned;
+use alloc::boxed::Box;
+use alloc::format;
+use alloc::string::String;
+use alloc::string::ToString;
+use alloc::vec;
+use alloc::vec::Vec;
 use icu_calendar::{Gregorian, week::WeekInformation};
 use icu_datetime::FixedCalendarDateTimeFormatter;
 use icu_datetime::fieldsets::{T, YMD, YMDE};
@@ -828,7 +835,7 @@ mod tests {
         crate::tz::LOOKUPS.with(|n| n.set(0));
         let text = format!("Europe/Oslo{}", "x".repeat(60));
         let (read, rest) = read_zone(&text).expect("a zone");
-        let looked = crate::tz::LOOKUPS.with(std::cell::Cell::get);
+        let looked = crate::tz::LOOKUPS.with(core::cell::Cell::get);
         assert!(matches!(read, ZoneRead::Named(z) if z.id() == "Europe/Oslo"));
         assert_eq!(rest, "x".repeat(60));
         // A listing per folder on the way down and one file read; never
