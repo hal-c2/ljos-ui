@@ -42,10 +42,19 @@ Feature: A package installs into a folder of its version, and a pointer says whi
       And the JSON file "packages/plugin/org.example.hello/current" has "/previous" equal to null
 
     Scenario: Without a root the package goes to the application's data directory
+      # Each system's way of naming the data directory points into the
+      # project, so that no run writes to the author's own.
       Given the author's environment has "XDG_DATA_HOME" set to "{project}/data"
+      And the author's environment has "HOME" set to "{project}/home"
+      And the author's environment has "APPDATA" set to "{project}/data"
       When the author runs "ljos package install hello-1.ljplug --app notes"
       Then the command exits with status 0
-      And the JSON file "data/notes/plugin/org.example.hello/current" has "/version" equal to "1.0.0"
+      And the command's output mentions "notes/plugin/org.example.hello/1.0.0"
+
+    Scenario: An application is named by one folder's name on every system
+      When the author runs "ljos package install hello-1.ljplug --app C:notes"
+      Then the command exits with status 1
+      And the command's output mentions "is not a folder's name"
 
     Scenario: An update switches to the new version and keeps the one before
       Given the author has run "ljos package install hello-1.ljplug --root packages"

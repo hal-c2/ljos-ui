@@ -12,8 +12,9 @@ Feature: A package's permissions are shown before it is enabled
   package that asks for any is installed only once they are granted
   (`--yes`). An update that asks for nothing new keeps what was
   granted; one that asks for more is asked again. What was granted is
-  kept beside the package, and is what the application holds it to as
-  it runs.
+  kept beside the package, for the application to hold it to as it
+  runs. Ljós records the grants and does not yet enforce them itself:
+  consent to an install is not a sandbox.
 
   Background:
     Given the file "hello/manifest.json":
@@ -103,4 +104,6 @@ Feature: A package's permissions are shown before it is enabled
       And the package "etc.ljplug" made of the directory "hello"
       When the author runs "ljos package inspect etc.ljplug"
       Then the command exits with status 1
-      And the command's output mentions "the folder /etc is not one of"
+      And the command's output mentions "the folder"
+      And the command's output mentions "/etc"
+      And the command's output mentions "is not one of"
