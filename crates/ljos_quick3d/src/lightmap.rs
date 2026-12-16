@@ -276,8 +276,7 @@ fn asked(e: &Engine) -> Asked {
         Some(Value::List(list)) => list.iter().any(|a| a.to_js_string().as_str() == flag),
         _ => false,
     };
-    let from_env = std::env::var("QT_QUICK3D_BAKE_LIGHTMAPS")
-        .is_ok_and(|v| !v.is_empty() && v.trim().parse::<i64>() != Ok(0));
+    let from_env = bakes_by_env(std::env::var("QT_QUICK3D_BAKE_LIGHTMAPS").ok().as_deref());
     let asked = if has("--denoise-lightmaps") {
         Asked::Denoise
     } else if has("--bake-lightmaps") || from_env {
@@ -287,6 +286,12 @@ fn asked(e: &Engine) -> Asked {
     };
     bake.asked.set(Some(asked));
     asked
+}
+
+/// Whether `QT_QUICK3D_BAKE_LIGHTMAPS`, set to `value`, asks for a bake:
+/// set to anything but 0.
+pub(crate) fn bakes_by_env(value: Option<&str>) -> bool {
+    value.is_some_and(|v| !v.is_empty() && v.trim().parse::<i64>() != Ok(0))
 }
 
 /// After `view` painted `scene`: bakes it, when the application was

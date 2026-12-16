@@ -24,6 +24,11 @@ use crate::texture::{PixelEncoding, Texture};
 /// decade samples.
 pub const MAX_SIDE: u32 = 4096;
 
+/// A texel's alpha where a chart covers it.
+const COVERED: f32 = 1.0;
+/// A texel's alpha where `dilate` filled it beside a chart.
+const FILLED: f32 = 0.5;
+
 /// What a bake is doing, for whoever shows it.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Progress {
@@ -231,7 +236,19 @@ pub fn bake(
                     } else {
                         settings.texels_per_unit
                     };
-                    targets.push(target(key.clone(), &mesh, &world, per_unit, id));
+                    let Some(target) = target(key.clone(), &mesh, &world, per_unit, id) else {
+                        report(
+                            progress,
+                            Stage::Preparing,
+                            0.0,
+                            Some(format!(
+                                "Lightmap key \"{key}\": too many charts for a map \
+                                 {MAX_SIDE} texels wide; not baked"
+                            )),
+                        );
+                        continue;
+                    };
+                    targets.push(target);
                 }
             }
             _ => {}
@@ -338,12 +355,14 @@ pub fn denoise(raw: &Lightmaps, sigma: f32) -> Lightmaps {
 }
 
 /// Covered texels numbered by the region of touching ones they are in.
+/// Only covered ones: the ring `dilate` fills round each chart (alpha a
+/// half) can meet the next chart's across the room between them.
 fn regions(texels: &[[f32; 4]], width: u32, height: u32) -> Vec<u32> {
     let (w, h) = (width as usize, height as usize);
     let mut out = vec![u32::MAX; w * h];
     let mut next = 0;
     for start in 0..w * h {
-        if out[start] != u32::MAX || texels[start][3] <= 0.0 {
+        if out[start] != u32::MAX || texels[start][3] < COVERED {
             continue;
         }
         let mut stack = vec![start];
@@ -357,7 +376,7 @@ fn regions(texels: &[[f32; 4]], width: u32, height: u32) -> Vec<u32> {
                 (y + 1 < h).then(|| i + w),
             ];
             for j in near.into_iter().flatten() {
-                if out[j] == u32::MAX && texels[j][3] > 0.0 {
+                if out[j] == u32::MAX && texels[j][3] >= COVERED {
                     out[j] = next;
                     stack.push(j);
                 }
@@ -423,8 +442,8 @@ fn add_triangles(tris: &mut Vec<Tri>, mesh: &Mesh, world: &Mat4, surface: u32) {
     }
 }
 
-fn target(key: Arc<str>, mesh: &Mesh, world: &Mat4, per_unit: f32, _id: NodeId) -> Target {
-    let layout = unwrap(mesh, world, per_unit, MAX_SIDE);
+fn target(key: Arc<str>, mesh: &Mesh, world: &Mat4, per_unit: f32, _id: NodeId) -> Option<Target> {
+    let layout = unwrap(mesh, world, per_unit, MAX_SIDE)?;
     let normal = world.normal_matrix();
     let world_positions = layout
         .mesh
@@ -438,12 +457,12 @@ fn target(key: Arc<str>, mesh: &Mesh, world: &Mat4, per_unit: f32, _id: NodeId) 
         .iter()
         .map(|n| direction(&normal, *n))
         .collect();
-    Target {
+    Some(Target {
         key,
         layout,
         world_positions,
         world_normals,
-    }
+    })
 }
 
 fn bake_light(light: &Light, world: &Mat4, mode: BakeMode) -> BakeLight {
@@ -618,7 +637,7 @@ fn dilate(mut texels: Vec<[f32; 4]>, charts: &[u32], width: u32, height: u32) ->
                     }
                 }
                 if n > 0.0 {
-                    texels[i] = [sum[0] / n, sum[1] / n, sum[2] / n, 0.5];
+                    texels[i] = [sum[0] / n, sum[1] / n, sum[2] / n, FILLED];
                     owner[i] = chart;
                 }
             }
@@ -658,7 +677,7 @@ impl World<'_> {
             for (i, s) in samples[start..end].iter().enumerate() {
                 if let Some(s) = s {
                     let rgb = self.texel(s, (start + i) as u32);
-                    out.push((start + i, [rgb[0], rgb[1], rgb[2], 1.0]));
+                    out.push((start + i, [rgb[0], rgb[1], rgb[2], COVERED]));
                 }
             }
             Some(end)
@@ -1031,6 +1050,39 @@ mod tests {
         assert_eq!(result, Err(BakeError::Cancelled));
         assert_eq!(stages.first(), Some(&Stage::Preparing));
         assert_eq!(stages.last(), Some(&Stage::Cancelled));
+    }
+
+    #[test]
+    fn charts_whose_filled_rings_meet_are_kept_apart() {
+        // Two covered texels, the rings dilate filled round them touching
+        // between: two regions, and the filled texels in none.
+        let row = [COVERED, FILLED, FILLED, COVERED].map(|a| [1.0, 1.0, 1.0, a]);
+        let charts = regions(&row, 4, 1);
+        assert_ne!(charts[0], charts[3]);
+        assert_eq!(charts[1], u32::MAX);
+        assert_eq!(charts[2], u32::MAX);
+    }
+
+    #[test]
+    fn a_denoise_does_not_carry_light_across_charts() {
+        // A dark chart beside a bright one, their rings meeting.
+        let mut texels = vec![[0.0, 0.0, 0.0, COVERED]; 3];
+        texels.extend([[0.5, 0.5, 0.5, FILLED]; 2]);
+        texels.extend([[1.0, 1.0, 1.0, COVERED]; 3]);
+        let raw = Lightmaps {
+            entries: vec![crate::lightmap::Entry {
+                key: "row".into(),
+                mesh: Mesh::default(),
+                width: 8,
+                height: 1,
+                texels,
+            }],
+        };
+        // Noise so loud that every texel of a region is taken as alike.
+        let smooth = denoise(&raw, 1000.0);
+        let texels = &smooth.entries[0].texels;
+        assert!(texels[..3].iter().all(|t| t[0] < 1e-6), "{texels:?}");
+        assert!(texels[5..].iter().all(|t| t[0] > 1.0 - 1e-6), "{texels:?}");
     }
 
     #[test]

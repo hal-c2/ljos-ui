@@ -221,3 +221,70 @@ fn a_bake_writes_nothing_where_the_application_may_not() {
         "{warnings:?}"
     );
 }
+
+/// Started with `--denoise-lightmaps`, the application reads the maps a
+/// bake kept before denoising, writes them denoised as the file, and
+/// quits; it bakes nothing.
+#[test]
+fn denoise_lightmaps_writes_the_file_from_the_raw_maps_and_quits() {
+    let Some(_turn) = crate::tests::gpu_turn() else {
+        return;
+    };
+    let dir = dir("denoise");
+    let file = dir.join("lightmaps.bin");
+    let raw = dir.join("lightmaps.bin.raw");
+    let _ = std::fs::remove_file(&file);
+    lightmap_file(&raw, "wall");
+    let (e, view) = load(&scene_qml(&file, "wall"), &["app", "--denoise-lightmaps"]);
+    Platform::of(&e).allow_files(FileAccess::Write, FileScope::Under(dir.clone()));
+    for _ in 0..20 {
+        if e.quit_requested() {
+            break;
+        }
+        let _ = ljos::render::Picture::new(40, 40).settle(50).png(&e, view);
+    }
+    assert!(e.quit_requested(), "{:?}", e.take_warnings());
+    // The scene's sigma is 0: the maps come through as they were.
+    let maps = lightmap::read(&std::fs::read(&file).expect("the file")).expect("readable");
+    let kept = lightmap::read(&std::fs::read(&raw).expect("the raw file")).expect("readable");
+    assert_eq!(maps, kept);
+}
+
+/// With no maps kept from a bake there is nothing to denoise: the
+/// application says which file it lacks and quits.
+#[test]
+fn denoise_lightmaps_without_raw_maps_warns_and_quits() {
+    let Some(_turn) = crate::tests::gpu_turn() else {
+        return;
+    };
+    let dir = dir("denoise-missing");
+    let file = dir.join("lightmaps.bin");
+    let _ = std::fs::remove_file(&file);
+    let _ = std::fs::remove_file(dir.join("lightmaps.bin.raw"));
+    let (e, view) = load(&scene_qml(&file, "wall"), &["app", "--denoise-lightmaps"]);
+    Platform::of(&e).allow_files(FileAccess::Write, FileScope::Under(dir.clone()));
+    for _ in 0..20 {
+        if e.quit_requested() {
+            break;
+        }
+        let _ = ljos::render::Picture::new(40, 40).settle(50).png(&e, view);
+    }
+    assert!(e.quit_requested());
+    assert!(!file.exists());
+    let warnings = e.take_warnings();
+    assert!(
+        warnings.iter().any(|w| w.contains("lightmaps.bin.raw")),
+        "{warnings:?}"
+    );
+}
+
+#[test]
+fn the_environment_asks_for_a_bake_set_to_anything_but_0() {
+    use crate::lightmap::bakes_by_env;
+    assert!(!bakes_by_env(None));
+    assert!(!bakes_by_env(Some("")));
+    assert!(!bakes_by_env(Some("0")));
+    assert!(!bakes_by_env(Some(" 0 ")));
+    assert!(bakes_by_env(Some("1")));
+    assert!(bakes_by_env(Some("yes")));
+}

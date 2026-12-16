@@ -152,10 +152,12 @@ pub fn read(bytes: &[u8]) -> Result<Lightmaps, FileError> {
         }
         let width = r.u32()?;
         let height = r.u32()?;
-        let texel_count = width as usize * height as usize;
-        if texel_count * 16 > r.bytes.len() - r.at {
-            return Err(FileError::Short);
-        }
+        // Sizes come off the wire: a product too big to count is a file
+        // too short to hold it.
+        let texel_count = (width as usize)
+            .checked_mul(height as usize)
+            .filter(|n| n.checked_mul(16).is_some_and(|b| b <= r.bytes.len() - r.at))
+            .ok_or(FileError::Short)?;
         let mut texels = Vec::with_capacity(texel_count);
         for _ in 0..texel_count {
             texels.push(r.floats::<4>()?);
@@ -240,5 +242,19 @@ mod tests {
         });
         assert_eq!(read(&bytes[..bytes.len() - 3]), Err(FileError::Short));
         assert_eq!(read(b"PNG....."), Err(FileError::NotLightmaps));
+    }
+
+    #[test]
+    fn a_size_too_big_to_count_is_a_short_file() {
+        let mut bytes = write(&Lightmaps {
+            entries: vec![entry("floor")],
+        });
+        // The width and height sit before the two texels.
+        let at = bytes.len() - 2 * 16 - 8;
+        assert_eq!(bytes[at..at + 8], [2, 0, 0, 0, 1, 0, 0, 0]);
+        let side = (1u32 << 30).to_le_bytes();
+        bytes[at..at + 4].copy_from_slice(&side);
+        bytes[at + 4..at + 8].copy_from_slice(&side);
+        assert_eq!(read(&bytes), Err(FileError::Short));
     }
 }
