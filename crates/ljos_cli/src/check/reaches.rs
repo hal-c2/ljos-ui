@@ -9,7 +9,9 @@
 //! whose address is computed with no extension written out, which keeps
 //! every picture reader (S5b): `computed: Main.qml:4:11 may show a picture
 //! of any format, so the build reads every one (write its extension out to
-//! read only that one)`. Then what the build carries of the
+//! read only that one)`; `decodes its own: …` for a type that decodes
+//! pictures of its own choosing, and `from the network: …` for a picture
+//! whose address on the network names no format. Then what the build carries of the
 //! controls' styles (§6.4): `style: Basic` and the style files its QML
 //! reaches, or `carries every style` for a build that does not shake.
 //! Then what it leaves out of the files beside its QML (§7, S6): `leaves
@@ -116,7 +118,7 @@ pub fn run(check: &Check) -> anyhow::Result<()> {
         for dynamic in &reach.dynamic {
             if !matches!(
                 dynamic.kind,
-                DynamicKind::Picture | DynamicKind::PictureType
+                DynamicKind::Picture | DynamicKind::PictureType | DynamicKind::NetworkPicture
             ) {
                 continue;
             }
@@ -129,6 +131,12 @@ pub fn run(check: &Check) -> anyhow::Result<()> {
             if dynamic.kind == DynamicKind::Picture {
                 outln!(
                     "computed: {place} may show a picture of any format, so the build reads every one (write its extension out to read only that one)"
+                );
+            } else if dynamic.kind == DynamicKind::NetworkPicture {
+                // The server says what it sends: an address that names
+                // a format is the author's to write, when it has one.
+                outln!(
+                    "from the network: {place} may show a picture of any format, so the build reads every one"
                 );
             } else {
                 // No address names what it decodes, so there is nothing
