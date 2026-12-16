@@ -49,6 +49,31 @@ Feature: An application installs, rolls back and removes packages while it runs
       Item { Component.onCompleted: console.warn("hello 1.1.0 runs") }
       """
     And the package "hello-1.1.ljplug" made of the directory "hello"
+    And the file "answers.ts":
+      """ts
+      export interface Package { kind: string; id: string; version: string; entry: string }
+      export function isPackage(v: unknown): v is Package {
+        return typeof v === "object" && v !== null && "kind" in v && typeof v.kind === "string" && "id" in v && typeof v.id === "string" && "version" in v && typeof v.version === "string" && "entry" in v && typeof v.entry === "string"
+      }
+      export function packageOf(v: unknown): Package {
+        if (!isPackage(v)) { throw new Error("not a package") }
+        return v
+      }
+      export function toGrant(v: unknown): string {
+        if (typeof v !== "object" || v === null || !("toGrant" in v) || !Array.isArray(v.toGrant)) { throw new Error("no toGrant") }
+        return v.toGrant.join("; ")
+      }
+      export function hasPrevious(v: unknown): boolean {
+        return typeof v === "object" && v !== null && "previous" in v && v.previous !== null
+      }
+      export function reaches(v: unknown): string {
+        if (typeof v !== "object" || v === null || !("permissions" in v)) { throw new Error("no permissions") }
+        const granted = v.permissions
+        if (granted === null) { return "null" }
+        if (typeof granted !== "object" || !("network" in granted) || !Array.isArray(granted.network)) { throw new Error("no network") }
+        return granted.network.join(",")
+      }
+      """
 
   Rule: What a package asks for is read before anything is installed
 
@@ -58,11 +83,13 @@ Feature: An application installs, rolls back and removes packages while it runs
         import Ljos.Core
         import Ljos.Ui
         import Ljos.Packages
+        import "answers.ts" as Answers
         Item {
           Packages { id: packages; folder: "packages"; kinds: ({ plugin: ".ljplug" }) }
-          Component.onCompleted: packages.inspect("hello-1.ljplug").then((p: any) => {
+          Component.onCompleted: packages.inspect("hello-1.ljplug").then((given: unknown) => {
+            const p = Answers.packageOf(given)
             console.warn(`inspected ${p.kind} ${p.id} ${p.version} ${p.entry}`)
-            console.warn(`to grant: ${p.toGrant.join("; ")}`)
+            console.warn(`to grant: ${Answers.toGrant(given)}`)
             App.quit()
           })
         }
@@ -82,7 +109,7 @@ Feature: An application installs, rolls back and removes packages while it runs
         Item {
           Packages { id: packages; folder: "packages"; kinds: ({ shell: ".ljshell" }) }
           Component.onCompleted: packages.inspect("hello-1.ljplug").then(
-            (p: any) => { console.warn("inspected"); App.quit() },
+            () => { console.warn("inspected"); App.quit() },
             (e: Error) => { console.warn(`refused: ${e.message}`); App.quit() })
         }
         """
@@ -101,7 +128,7 @@ Feature: An application installs, rolls back and removes packages while it runs
         Item {
           Packages { id: packages; folder: "packages"; kinds: ({ plugin: ".ljplug" }) }
           Component.onCompleted: packages.install("hello-1.ljplug").then(
-            (p: any) => { console.warn("installed"); App.quit() },
+            () => { console.warn("installed"); App.quit() },
             (e: Error) => { console.warn(`refused: ${e.message}`); App.quit() })
         }
         """
@@ -117,17 +144,19 @@ Feature: An application installs, rolls back and removes packages while it runs
         import Ljos.Core
         import Ljos.Ui
         import Ljos.Packages
+        import "answers.ts" as Answers
         Item {
           Packages {
             id: packages; folder: "packages"; kinds: ({ plugin: ".ljplug" })
             onSwitched: (kind: string, id: string, entry: string) => console.warn(`switched ${kind} ${id} to ${entry}`)
             onInstalledChanged: {
               const all = installed
-              if (Array.isArray(all)) console.warn(`listed ${all.map((p: any) => `${p.id} ${p.version}`).join(", ")}`)
+              if (Array.isArray(all)) console.warn(`listed ${all.map(Answers.packageOf).map((p: Answers.Package) => `${p.id} ${p.version}`).join(", ")}`)
             }
           }
-          Component.onCompleted: packages.install("hello-1.ljplug", { consent: true }).then((p: any) => {
-            console.warn(`installed ${p.id} ${p.version} granted ${p.permissions.network.join(",")}`)
+          Component.onCompleted: packages.install("hello-1.ljplug", { consent: true }).then((given: unknown) => {
+            const p = Answers.packageOf(given)
+            console.warn(`installed ${p.id} ${p.version} granted ${Answers.reaches(given)}`)
             App.quit()
           })
         }
@@ -148,6 +177,7 @@ Feature: An application installs, rolls back and removes packages while it runs
         import Ljos.Core
         import Ljos.Ui
         import Ljos.Packages
+        import "answers.ts" as Answers
         Item {
           Packages {
             id: packages; folder: "packages"; kinds: ({ plugin: ".ljplug" })
@@ -157,7 +187,7 @@ Feature: An application installs, rolls back and removes packages while it runs
           Component.onCompleted: packages.install("hello-1.ljplug", { consent: true })
             .then(() => packages.install("hello-1.1.ljplug"))
             .then(() => packages.rollback("plugin", "org.example.hello"))
-            .then((p: any) => { console.warn(`back at ${p.version}, a step back left: ${p.previous !== null}`); App.quit() })
+            .then((given: unknown) => { console.warn(`back at ${Answers.packageOf(given).version}, a step back left: ${Answers.hasPrevious(given)}`); App.quit() })
         }
         """
       When the author runs "ljos run Main.ljos --headless"
@@ -204,13 +234,14 @@ Feature: An application installs, rolls back and removes packages while it runs
         import Ljos.Core
         import Ljos.Ui
         import Ljos.Packages
+        import "answers.ts" as Answers
         Item {
           Packages {
             id: packages; folder: "packages"; kinds: ({ plugin: ".ljplug" })
             onSwitched: (kind: string, id: string, entry: string) => console.warn(`switched ${id}`)
           }
           Component.onCompleted: packages.rollback("plugin", "org.example.hello").then(
-            (p: any) => { console.warn(`back at ${p.version}, reaches ${p.permissions}`); App.quit() },
+            (given: unknown) => { console.warn(`back at ${Answers.packageOf(given).version}, reaches ${Answers.reaches(given)}`); App.quit() },
             (e: Error) => { console.warn(`refused: ${e.message}`); App.quit() })
         }
         """
@@ -230,10 +261,11 @@ Feature: An application installs, rolls back and removes packages while it runs
         import Ljos.Core
         import Ljos.Ui
         import Ljos.Packages
+        import "answers.ts" as Answers
         Item {
           Packages { id: packages; app: "notes"; kinds: ({ plugin: ".ljplug" }) }
-          Component.onCompleted: packages.install("hello-1.ljplug", { consent: true }).then((p: any) => {
-            console.warn(`installed at ${p.entry}`)
+          Component.onCompleted: packages.install("hello-1.ljplug", { consent: true }).then((given: unknown) => {
+            console.warn(`installed at ${Answers.packageOf(given).entry}`)
             App.quit()
           })
         }
@@ -272,13 +304,14 @@ Feature: An application installs, rolls back and removes packages while it runs
         import Ljos.Core
         import Ljos.Ui
         import Ljos.Packages
+        import "answers.ts" as Answers
         Item {
           Packages { id: packages; folder: "packages"; kinds: ({ plugin: ".ljplug" }) }
           Component.onCompleted: packages.install("hello-1.ljplug").then(
             () => console.warn("downgraded unasked"),
             (e: Error) => console.warn(`refused: ${e.message}`))
             .then(() => packages.install("hello-1.ljplug", { downgrade: true }))
-            .then((p: any) => { console.warn(`now at ${p.version}`); App.quit() })
+            .then((given: unknown) => { console.warn(`now at ${Answers.packageOf(given).version}`); App.quit() })
         }
         """
       When the author runs "ljos run Main.ljos --headless"
