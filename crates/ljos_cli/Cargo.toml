@@ -69,7 +69,7 @@ ljos_positioning = { path = "../ljos_positioning" }
 ljos_websockets = { path = "../ljos_websockets" }
 # The runner shows every format an Image reads, PDF documents too, and
 # reads every pattern and Markdown document, and compiles every shader.
-ljos_quick = { path = "../ljos_quick", features = ["pdf", "regex", "markdown", "shader-compile"] }
+ljos_quick = { path = "../ljos_quick", features = ["pdf", "regex", "markdown", "shader-compile", "svg", "jpeg", "webp", "gif", "tiff"] }
 # `ljos shaders`: `.ljsh` artifacts made at build time.
 ljos_shader = { path = "../ljos_shader", features = ["compile"] }
 ljos_media = { path = "../ljos_media" }

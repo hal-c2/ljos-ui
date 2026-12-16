@@ -62,12 +62,19 @@ const MARKDOWN_TEXT: f64 = 3.0;
 /// (`Slow.Worker`) is that program's, and links nothing of these. A build
 /// that keeps a type by `--keep` reads the module too, so
 /// `Ljos.Ui.RegularExpressionValidator` keeps the need as `QtQuick.…` does.
-pub const TYPE_NEEDS: &[(&str, &str, Need)] = &[
-    ("QtQuick", "RegularExpressionValidator", Need::Regex),
-    ("Ljos.Ui", "RegularExpressionValidator", Need::Regex),
-    ("QtQml", "WorkerScript", Need::Worker),
-    ("QtQml.WorkerScript", "WorkerScript", Need::Worker),
-    ("Ljos.Core", "Worker", Need::Worker),
+///
+/// A type that decodes pictures whose format nothing in the QML says (a
+/// Lottie animation's own images, the file a script hands a
+/// `TextureData`) needs every picture reader ([`Need::PICTURES`]).
+pub const TYPE_NEEDS: &[(&str, &str, &[Need])] = &[
+    ("QtQuick", "RegularExpressionValidator", &[Need::Regex]),
+    ("Ljos.Ui", "RegularExpressionValidator", &[Need::Regex]),
+    ("QtQml", "WorkerScript", &[Need::Worker]),
+    ("QtQml.WorkerScript", "WorkerScript", &[Need::Worker]),
+    ("Ljos.Core", "Worker", &[Need::Worker]),
+    ("Qt.labs.lottieqt", "LottieAnimation", &Need::PICTURES),
+    ("Ljos.Lottie", "LottieAnimation", &Need::PICTURES),
+    ("QtQuick3D", "TextureData", &Need::PICTURES),
 ];
 
 /// What the runtime's types `reach` reaches need ([`TYPE_NEEDS`]), each
@@ -81,7 +88,7 @@ pub fn type_needs(reach: &Reach) -> BTreeSet<Need> {
                 .get(*module)
                 .is_some_and(|types| types.contains(*name))
         })
-        .map(|&(_, _, need)| need)
+        .flat_map(|&(_, _, needs)| needs.iter().copied())
         .collect()
 }
 
@@ -122,6 +129,9 @@ const MESSAGE_MACROS: &[&str] = &["t", "msg"];
 /// its context, a message lowered to a call): a script compiled before
 /// the pass reads it says it translates by these.
 const TRANSLATING_RUNTIME: &[&str] = &["__ljos_qsTr", "__ljos_message", "__ljos_msg"];
+
+/// What a canvas decodes a picture with.
+const PICTURE_LOADER: &str = "loadImage";
 
 /// What a script makes a character from its number with.
 const GLYPH_CALLS: &[&str] = &["fromCharCode", "fromCodePoint"];
@@ -283,6 +293,13 @@ pub enum DynamicKind {
     /// build that subsets a font cannot see which glyph it draws, so it
     /// keeps every font it would subset whole.
     Glyph,
+    /// A picture whose format is not known before the program runs: an
+    /// address computed with no extension written out (`source: name`),
+    /// a type that decodes pictures of its own choosing (a Lottie
+    /// animation, a `TextureData`), a canvas's `loadImage` of a computed
+    /// address. There is no file to keep: the build reads every picture
+    /// format (`Need::PICTURES`).
+    Picture,
 }
 
 /// A dependency of the runtime that a shaken build links only when what
@@ -296,6 +313,15 @@ pub enum Need {
     /// `localeCompare` (S8). Without it every locale orders text as the
     /// `C` locale does, by its UTF-16 code units.
     Collation,
+    /// The GIF reader (gif): a picture of the format the QML names
+    /// (`img/spinner.gif`, `data:image/gif`) or the build packs, still or
+    /// animated. Without it such a picture is an error that names the
+    /// feature. Every picture reader is a need of this kind: PNG alone is
+    /// always read.
+    Gif,
+    /// The JPEG readers (zune-jpeg, and jpeg-decoder for the arithmetic
+    /// coded and lossless kinds): a `.jpg` or `.jpeg` picture.
+    Jpeg,
     /// The Markdown reader: `textFormat: Text.MarkdownText`, a `.md`
     /// document.
     Markdown,
@@ -312,6 +338,14 @@ pub enum Need {
     /// with. A script's `RegExp` is the script engine's own, and needs
     /// nothing.
     Regex,
+    /// The SVG renderer (resvg): a `.svg` or `.svgz` picture. It draws
+    /// the pictures an SVG embeds itself, so it brings GIF, JPEG and WebP
+    /// decoders of its own.
+    Svg,
+    /// The TIFF reader (tiff): a `.tif` or `.tiff` picture.
+    Tiff,
+    /// The WebP reader (image-webp): a `.webp` picture.
+    Webp,
     /// The reader of WOFF2 and WOFF fonts (S8): a font file of those
     /// packings that the QML names (`FontLoader { source: "a.woff2" }`).
     /// Without it such a font is an error that names the feature.
@@ -325,25 +359,39 @@ pub enum Need {
 
 impl Need {
     /// Every one, in the order they are printed.
-    pub const ALL: [Need; 7] = [
+    pub const ALL: [Need; 12] = [
         Need::Collation,
+        Need::Gif,
+        Need::Jpeg,
         Need::Markdown,
         Need::Monospace,
         Need::Network,
         Need::Regex,
+        Need::Svg,
+        Need::Tiff,
+        Need::Webp,
         Need::Woff,
         Need::Worker,
     ];
+
+    /// The picture readers, which a picture of a format not known before
+    /// the program runs needs every one of.
+    pub const PICTURES: [Need; 5] = [Need::Gif, Need::Jpeg, Need::Svg, Need::Tiff, Need::Webp];
 
     /// The feature that links it, as `--with` and `ljos`'s Cargo features
     /// name it.
     pub fn feature(self) -> &'static str {
         match self {
             Need::Collation => "collation",
+            Need::Gif => "gif",
+            Need::Jpeg => "jpeg",
             Need::Markdown => "markdown",
             Need::Monospace => "monospace",
             Need::Network => "network",
             Need::Regex => "regex",
+            Need::Svg => "svg",
+            Need::Tiff => "tiff",
+            Need::Webp => "webp",
             Need::Woff => "woff",
             Need::Worker => "worker",
         }
@@ -537,6 +585,41 @@ impl Walk {
         self.reach.needs.insert(need);
     }
 
+    /// A picture of a format not known before the program runs, at `span`
+    /// of `file`: every picture reader, and where it is, so the build can
+    /// say which part of the QML made it read them all.
+    fn any_picture(&mut self, file: &str, span: SourceSpan) {
+        for need in Need::PICTURES {
+            self.need(need);
+        }
+        let dynamic = Dynamic {
+            file: file.to_owned(),
+            line: span.line,
+            column: span.column,
+            kind: DynamicKind::Picture,
+            keep: Vec::new(),
+        };
+        if !self.reach.dynamic.contains(&dynamic) {
+            self.reach.dynamic.push(dynamic);
+        }
+    }
+
+    /// The pictures a value may name (a `loadImage` argument, a picture's
+    /// computed `source`): the reader of each format it writes out, every
+    /// one where it writes none.
+    fn pictures(&mut self, file: &str, span: SourceSpan, value: &[Parts]) {
+        for parts in value {
+            match picture_value_needs(parts) {
+                Some(needs) => {
+                    for &need in needs {
+                        self.need(need);
+                    }
+                }
+                None => self.any_picture(file, span),
+            }
+        }
+    }
+
     /// A string written in what is reached: its characters, and the parts
     /// of the runtime what it says needs to set or load it.
     fn text(&mut self, text: &str) {
@@ -546,6 +629,16 @@ impl Walk {
         }
         if is_woff_file(text) {
             self.need(Need::Woff);
+        }
+        for &need in picture_needs(text) {
+            self.need(need);
+        }
+        // Rich text's `<img src="…">` and Markdown's `![…](…)`: a
+        // picture the text shows, whose address is not the whole string.
+        for address in embedded_pictures(text) {
+            for &need in picture_needs(address) {
+                self.need(need);
+            }
         }
         if COLLATING.contains(&text) {
             // `text["localeCompare"](other)`: the method by its name.
@@ -838,6 +931,7 @@ impl<'r, O: TypeOracle> Project<'r, O> {
                     w.glyphs
                         .push(glyph(script.key.clone(), SourceSpan::default()));
                 }
+                w.pictures(&script.key, SourceSpan::default(), &read.pictures);
                 // DECISION: a script's strings name the files beside the
                 // QML it loads; a component file a script names is not
                 // followed, as a script's addresses never were.
@@ -981,6 +1075,13 @@ impl<'r, O: TypeOracle> Project<'r, O> {
         w: &mut Walk,
     ) {
         self.type_edge(here, &object.ty, w);
+        if let TypeRef::Native { module, name } = &object.ty
+            && TYPE_NEEDS.iter().any(|&(m, n, needs)| {
+                module.as_str() == m && name.as_str() == n && needs == Need::PICTURES
+            })
+        {
+            w.any_picture(&here.name, object.span);
+        }
         for declared in &object.properties {
             self.declared_type(here, &declared.ty, w);
         }
@@ -1074,6 +1175,11 @@ impl<'r, O: TypeOracle> Project<'r, O> {
             let url = url_member(&assignment.name);
             let is_url = url.as_ref().is_some_and(|url| !url.quiet);
             self.literal(here, &assignment.value, is_url, w);
+            if names_icon(path, &assignment.name)
+                && !matches!(&assignment.value, Literal::String(name) if name.is_empty())
+            {
+                w.need(Need::Svg);
+            }
             // `textFormat: 3` is Markdown as `Text.MarkdownText` is, where
             // the property is the runtime's.
             if let Literal::Number(number) = &assignment.value
@@ -1092,6 +1198,9 @@ impl<'r, O: TypeOracle> Project<'r, O> {
         for binding in &members.bindings {
             if let Some(url) = url_member(&binding.name) {
                 watched.urls.insert(binding.expr.index(), url);
+            }
+            if names_icon(path, &binding.name) {
+                w.need(Need::Svg);
             }
             if path.is_some_and(<[String]>::is_empty)
                 && let Some(format) = self.format_property(here, set, &binding.name)
@@ -1704,6 +1813,9 @@ impl<'r, O: TypeOracle> Project<'r, O> {
                 if mentions_glyph(text) {
                     w.glyphs.push(glyph(here.name.clone(), binding.span));
                 }
+                if text.contains(PICTURE_LOADER) {
+                    w.any_picture(&here.name, binding.span);
+                }
                 for quote in quoted(text) {
                     w.name(&quote);
                     w.text(&quote);
@@ -1734,6 +1846,9 @@ impl<'r, O: TypeOracle> Project<'r, O> {
         for &at in &scanned.glyphs {
             w.glyphs
                 .push(glyph(here.name.clone(), place(here, binding, at)));
+        }
+        for (value, at) in &scanned.pictures {
+            w.pictures(&here.name, place(here, binding, *at), value);
         }
         for (alias, member) in &scanned.reads {
             if let Some(script) = namespaces.get(alias.as_str()) {
@@ -1901,6 +2016,11 @@ impl<'r, O: TypeOracle> Project<'r, O> {
                     continue;
                 }
                 Value::Written(text) => {
+                    // `"icons/" + "ok" + ".svg"`, whose extension no one
+                    // string has.
+                    for &need in picture_needs(&text) {
+                        w.need(need);
+                    }
                     self.url_value(here, &text, w);
                     if url.placed {
                         placed.extend(anywhere(&text).filter(|keep| keep != "*"));
@@ -1915,6 +2035,13 @@ impl<'r, O: TypeOracle> Project<'r, O> {
                     // extension, as a written one is.
                     if is_markdown_file(&pattern) {
                         w.need(Need::Markdown);
+                    }
+                    // DECISION: a picture's address computed with no
+                    // extension written out (`source: name`) may be of
+                    // any format: every picture reader is linked, and
+                    // `ljos check --reaches` says where.
+                    if shows_picture(url) {
+                        w.pictures(&here.name, binding.span, std::slice::from_ref(parts));
                     }
                     pattern
                 }
@@ -2499,6 +2626,266 @@ pub fn is_woff_file(text: &str) -> bool {
     extension_of(text).is_some_and(|extension| extension == "woff" || extension == "woff2")
 }
 
+/// The picture readers a string needs: the one of the format its
+/// extension names (`img/Logo.SVG?v=2`), or of a `data:` address's media
+/// type (`data:image/jpeg;base64,…`). PNG needs none, being always read.
+/// A `data:` address whose type says nothing of its picture's format
+/// (none, `application/octet-stream`, an image type the runtime does not
+/// name) may hold any, which its bytes tell: every reader.
+pub fn picture_needs(text: &str) -> &'static [Need] {
+    if let Some(media) = data_media_type(text) {
+        return match media.as_str() {
+            "image/svg+xml" => &[Need::Svg],
+            "image/jpeg" | "image/jpg" | "image/pjpeg" => &[Need::Jpeg],
+            "image/gif" => &[Need::Gif],
+            "image/tiff" => &[Need::Tiff],
+            "image/webp" => &[Need::Webp],
+            "image/png" | "image/apng" => &[],
+            "" | "application/octet-stream" => &Need::PICTURES,
+            image if image.starts_with("image/") => &Need::PICTURES,
+            _ => &[],
+        };
+    }
+    extension_of(text).map_or(&[], |extension| picture_extension_needs(&extension))
+}
+
+/// The runtime's types whose url properties hold no picture: a font, a
+/// sound, a video, a model, a document, a page, a folder, a shader.
+const NOT_PICTURES: &[&str] = &[
+    "AmbientSound",
+    "Audio",
+    "CustomMaterial",
+    "FileDialog",
+    "FolderDialog",
+    "FolderListModel",
+    "FontLoader",
+    "JsonListModel",
+    "LottieAnimation",
+    "MediaPlayer",
+    "MediaRecorder",
+    "Model",
+    "PdfDocument",
+    "RuntimeLoader",
+    "Settings",
+    "Shader",
+    "ShaderEffect",
+    "SoundEffect",
+    "SpatialSound",
+    "Video",
+    "WebEngineView",
+    "WebView",
+    "WorkerScript",
+    "XmlListModel",
+];
+
+/// The runtime's url properties that hold no picture, whatever has them.
+const NOT_PICTURE_PROPERTIES: &[&str] = &[
+    "baseUrl",
+    "currentFile",
+    "currentFolder",
+    "folder",
+    "fragmentShader",
+    "location",
+    "outputLocation",
+    "rootFolder",
+    "selectedFile",
+    "textDocument.source",
+    "url",
+    "vertexShader",
+];
+
+/// Whether `name` of the group `path` is a control's `icon.name`: the
+/// name of an icon the system's theme draws, which on a Linux desktop is
+/// often an SVG file (`ljos_controls`' freedesktop themes read PNG and
+/// SVG). By its name: an `icon` group of the author's own is taken alike.
+fn names_icon(path: Option<&[String]>, name: &str) -> bool {
+    name == "name" && path.is_some_and(|path| matches!(path, [group] if group == "icon"))
+}
+
+/// Whether a computed value of the url property may be a picture the
+/// runtime decodes: one of the runtime's (`Image.source`, `icon.source`,
+/// a 3D `Texture.source`), of no type known to hold something else. An
+/// author's own url property is not: where it is shown, as a picture's
+/// `source`, it is one of these.
+fn shows_picture(url: &UrlProperty) -> bool {
+    url.native
+        && !url.loader
+        && !url.quiet
+        && !NOT_PICTURES.contains(&url.owner.as_str())
+        && !NOT_PICTURE_PROPERTIES.contains(&url.property.as_str())
+}
+
+/// The picture readers an address a value may have needs: those of the
+/// format it writes out, none for PNG; None where its format is computed
+/// (`name`, `"icons/" + name`), which may be any.
+fn picture_value_needs(parts: &Parts) -> Option<&'static [Need]> {
+    match address(parts) {
+        Value::Written(text) => Some(picture_needs(&text)),
+        Value::Pattern(pattern) => {
+            // `"data:image/svg+xml;base64," + encoded`.
+            if data_media_type(&pattern).is_some() {
+                return Some(picture_needs(&pattern));
+            }
+            let extension = extension_of(&pattern)?;
+            (!extension.contains('*')).then(|| picture_extension_needs(&extension))
+        }
+    }
+}
+
+/// The picture reader a file of this extension (lower case) needs.
+pub fn picture_extension_needs(extension: &str) -> &'static [Need] {
+    match extension {
+        "svg" | "svgz" => &[Need::Svg],
+        "jpg" | "jpeg" => &[Need::Jpeg],
+        "gif" => &[Need::Gif],
+        "tif" | "tiff" => &[Need::Tiff],
+        "webp" => &[Need::Webp],
+        _ => &[],
+    }
+}
+
+/// How many of a file's first bytes [`picture_bytes_needs`] reads.
+pub const PICTURE_HEAD: usize = 4096;
+
+/// The picture reader a file's bytes need, by the format they start
+/// with, as the runtime tells a picture's format: by its bytes, whatever
+/// its name says. SVG is told as the runtime tells it, by an `<svg` root
+/// after the prolog, comments and DOCTYPE in the first
+/// [`PICTURE_HEAD`] bytes, or by being compressed (`.svgz`).
+pub fn picture_bytes_needs(bytes: &[u8]) -> &'static [Need] {
+    if bytes.starts_with(&[0xff, 0xd8, 0xff]) {
+        return &[Need::Jpeg];
+    }
+    if bytes.starts_with(b"GIF8") {
+        return &[Need::Gif];
+    }
+    if bytes.starts_with(b"II*\0") || bytes.starts_with(b"MM\0*") {
+        return &[Need::Tiff];
+    }
+    if bytes.len() >= 12 && bytes.starts_with(b"RIFF") && &bytes[8..12] == b"WEBP" {
+        return &[Need::Webp];
+    }
+    if bytes.starts_with(&[0x1f, 0x8b]) || has_svg_root(bytes) {
+        return &[Need::Svg];
+    }
+    &[]
+}
+
+/// Whether text starts with an `<svg` root element, after what may come
+/// before it: the runtime's own test, which ljos_quick keeps beside its
+/// SVG reader; the two read the same files alike.
+fn has_svg_root(bytes: &[u8]) -> bool {
+    let text = bytes.strip_prefix(b"\xef\xbb\xbf").unwrap_or(bytes);
+    let head = String::from_utf8_lossy(&text[..text.len().min(PICTURE_HEAD)]);
+    let mut rest = head.trim_start();
+    loop {
+        if rest.starts_with("<svg") {
+            return true;
+        }
+        let skipped = if let Some(r) = rest.strip_prefix("<?") {
+            r.split_once("?>").map(|(_, r)| r)
+        } else if let Some(r) = rest.strip_prefix("<!--") {
+            r.split_once("-->").map(|(_, r)| r)
+        } else if let Some(r) = rest.strip_prefix("<!") {
+            // A DOCTYPE may hold an internal subset in brackets.
+            match (r.find('['), r.find('>')) {
+                (Some(open), Some(close)) if open < close => r.split_once("]>").map(|(_, r)| r),
+                _ => r.split_once('>').map(|(_, r)| r),
+            }
+        } else {
+            return false;
+        };
+        match skipped {
+            Some(r) => rest = r.trim_start(),
+            None => return false,
+        }
+    }
+}
+
+/// The media type of a `data:` address, in lower case and without its
+/// parameters: `image/svg+xml` of `data:image/svg+xml;base64,…`, empty
+/// of `data:,…`. None of text that is no such address (`data: loading`).
+fn data_media_type(text: &str) -> Option<String> {
+    let scheme = text.get(..5)?;
+    if !scheme.eq_ignore_ascii_case("data:") {
+        return None;
+    }
+    let (head, _) = text[5..].split_once(',')?;
+    let media = head.split(';').next().unwrap_or_default().trim();
+    let token = |part: &str| {
+        !part.is_empty()
+            && part
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric() || "!#$&-^_.+".contains(c))
+    };
+    match media.split_once('/') {
+        _ if media.is_empty() => Some(String::new()),
+        Some((kind, sub)) if token(kind) && token(sub) => Some(media.to_ascii_lowercase()),
+        _ => None,
+    }
+}
+
+/// The addresses of the pictures a rich text shows: each `<img>`'s `src`
+/// (`<img src="icons/ok.svg">`) and each of Markdown's images
+/// (`![ok](icons/ok.svg "title")`).
+fn embedded_pictures(text: &str) -> Vec<&str> {
+    let mut out = Vec::new();
+    let lower = text.to_ascii_lowercase();
+    let mut from = 0;
+    while let Some(at) = lower[from..].find("<img") {
+        let start = from + at + 4;
+        let end = lower[start..]
+            .find('>')
+            .map_or(lower.len(), |end| start + end);
+        let mut rest = start;
+        while let Some(found) = lower[rest..end].find("src") {
+            let mut at = rest + found + 3;
+            rest = at;
+            let tail = &lower[at..end];
+            let trimmed = tail.trim_start();
+            let Some(after) = trimmed.strip_prefix('=') else {
+                continue;
+            };
+            at = end - after.trim_start().len();
+            let value = &text[at..end];
+            let address = match value.chars().next() {
+                Some(quote @ ('"' | '\'')) => value[1..].split(quote).next().unwrap_or_default(),
+                // `<img src=ok.svg/>`: the tag's own slash ends it.
+                _ => value
+                    .split(char::is_whitespace)
+                    .next()
+                    .unwrap_or_default()
+                    .trim_end_matches('/'),
+            };
+            out.push(address);
+            break;
+        }
+        from = end.min(lower.len());
+        if from >= lower.len() {
+            break;
+        }
+    }
+    let mut from = 0;
+    while let Some(at) = text[from..].find("![") {
+        let start = from + at + 2;
+        from = start;
+        let Some(close) = text[start..].find("](") else {
+            break;
+        };
+        let open = start + close + 2;
+        let address = text[open..]
+            .split(|c: char| c == ')' || c.is_whitespace())
+            .next()
+            .unwrap_or_default();
+        let address = address
+            .strip_prefix('<')
+            .and_then(|a| a.strip_suffix('>'))
+            .unwrap_or(address);
+        out.push(address);
+    }
+    out
+}
+
 /// Whether a string may set text in the fixed-pitch face: it names the
 /// generic family (`monospace`, a style sheet's `ui-monospace`), or it is
 /// rich text with a tag that is set in it (`<code>`, `<pre>`, `<tt>`).
@@ -2538,6 +2925,8 @@ struct ScriptRead {
     translates: bool,
     /// It makes a character from its number.
     glyphs: bool,
+    /// The addresses its canvas `loadImage` calls may ask for.
+    pictures: Vec<Parts>,
 }
 
 /// Reads a script module's text as an expression, which is what the
@@ -2552,6 +2941,11 @@ fn read_script(source: &str) -> ScriptRead {
             collates: scanned.collates,
             translates: scanned.translates,
             glyphs: !scanned.glyphs.is_empty(),
+            pictures: scanned
+                .pictures
+                .into_iter()
+                .flat_map(|(value, _)| value)
+                .collect(),
         },
         None => {
             let strings = quoted(source);
@@ -2562,6 +2956,12 @@ fn read_script(source: &str) -> ScriptRead {
                 collates: mentions_collation(source),
                 translates: mentions_translation(source),
                 glyphs: mentions_glyph(source),
+                // DECISION: a word is enough, as for the network.
+                pictures: if source.contains(PICTURE_LOADER) {
+                    vec![vec![None]]
+                } else {
+                    Vec::new()
+                },
             }
         }
     }
@@ -3222,6 +3622,9 @@ struct Scanned {
     /// Where each character made from its number is, in bytes into the
     /// text.
     glyphs: Vec<u32>,
+    /// What each canvas `loadImage` call asks for, with where its
+    /// argument starts, in bytes into the text.
+    pictures: Vec<(Vec<Parts>, u32)>,
 }
 
 /// Reads a binding's text as the compiler wraps it: an expression, else
@@ -3253,6 +3656,7 @@ fn scan(text: &str, namespaces: &HashMap<&str, &str>) -> Option<Scanned> {
             translates: false,
             computes_translation: false,
             glyphs: Vec::new(),
+            pictures: Vec::new(),
         };
         scanner.visit_program(&parsed.program);
         let result = if expression {
@@ -3272,6 +3676,7 @@ fn scan(text: &str, namespaces: &HashMap<&str, &str>) -> Option<Scanned> {
             translates: scanner.translates,
             computes_translation: scanner.computes_translation,
             glyphs: scanner.glyphs,
+            pictures: scanner.pictures,
         });
     }
     None
@@ -3303,10 +3708,25 @@ struct Scanner<'n> {
     translates: bool,
     computes_translation: bool,
     glyphs: Vec<u32>,
+    pictures: Vec<(Vec<Parts>, u32)>,
 }
 
 impl Scanner<'_> {
     fn call(&mut self, call: &CallExpression<'_>) {
+        // A canvas's `loadImage(url)`, called on the canvas or, in its own
+        // handler, bare: the only way it decodes a picture (`drawImage`
+        // draws what it loaded).
+        let method = match &call.callee {
+            Expression::Identifier(callee) => Some(callee.name.as_str()),
+            Expression::StaticMemberExpression(member) => Some(member.property.name.as_str()),
+            _ => None,
+        };
+        if method == Some(PICTURE_LOADER)
+            && let Some(first) = call.arguments.first()
+        {
+            let at = first.span().start.saturating_sub(self.shift);
+            self.pictures.push((value_of(first), at));
+        }
         if let Expression::Identifier(callee) = &call.callee {
             self.translation(callee.name.as_str(), call);
             return;
@@ -3918,6 +4338,83 @@ mod tests {
         assert!(needs("localeCompare").contains(&Need::Collation));
         assert!(is_font_file("fonts/Icons.TTF"));
         assert!(!is_font_file("ttf"));
+    }
+
+    #[test]
+    fn a_string_says_which_picture_reader_it_needs() {
+        let needs = |text: &str| {
+            let mut w = Walk::default();
+            w.text(text);
+            w.reach.needs
+        };
+        assert_eq!(needs("img/Logo.SVG?v=2"), BTreeSet::from([Need::Svg]));
+        assert_eq!(needs("art/cover.svgz"), BTreeSet::from([Need::Svg]));
+        assert_eq!(needs("photo.jpeg"), BTreeSet::from([Need::Jpeg]));
+        assert_eq!(needs("photo.JPG#top"), BTreeSet::from([Need::Jpeg]));
+        assert_eq!(needs("spinner.gif"), BTreeSet::from([Need::Gif]));
+        assert_eq!(needs("scan.tif"), BTreeSet::from([Need::Tiff]));
+        assert_eq!(needs("tile.webp"), BTreeSet::from([Need::Webp]));
+        // PNG is always read, and a word is no file.
+        assert!(needs("img/logo.png").is_empty());
+        assert!(needs("svg").is_empty());
+        assert!(needs(".gif").is_empty());
+        // A `data:` address by its media type.
+        assert_eq!(
+            needs("data:image/svg+xml;utf8,<svg/>"),
+            BTreeSet::from([Need::Svg])
+        );
+        assert_eq!(
+            needs("DATA:Image/JPEG;base64,/9j/"),
+            BTreeSet::from([Need::Jpeg])
+        );
+        assert!(needs("data:image/png;base64,iVBO").is_empty());
+        // One whose type does not say which may be any.
+        assert_eq!(needs("data:;base64,R0lG"), BTreeSet::from(Need::PICTURES));
+        assert_eq!(
+            needs("data:image/x-icon;base64,AAAB"),
+            BTreeSet::from(Need::PICTURES)
+        );
+        assert!(needs("data:text/plain,a.gif").is_empty());
+        assert!(needs("data: loading").is_empty());
+        // Rich text's pictures, by their own addresses.
+        assert_eq!(
+            needs(r#"<p>Done <IMG width=16 SRC="icons/ok.svg"> now</p>"#),
+            BTreeSet::from([Need::Svg])
+        );
+        assert_eq!(
+            needs("<img src=ok.gif/> and ![map](maps/old.jpg \"Old\")"),
+            BTreeSet::from([Need::Gif, Need::Jpeg])
+        );
+    }
+
+    #[test]
+    fn a_files_first_bytes_say_which_picture_reader_it_needs() {
+        assert_eq!(picture_bytes_needs(&[0xff, 0xd8, 0xff, 0xe0]), [Need::Jpeg]);
+        assert_eq!(picture_bytes_needs(b"GIF89a\x01\0"), [Need::Gif]);
+        assert_eq!(picture_bytes_needs(b"II*\0\x08\0\0\0"), [Need::Tiff]);
+        assert_eq!(picture_bytes_needs(b"MM\0*\0\0\0\x08"), [Need::Tiff]);
+        assert_eq!(picture_bytes_needs(b"RIFF\x1a\0\0\0WEBPVP8L"), [Need::Webp]);
+        assert_eq!(picture_bytes_needs(&[0x1f, 0x8b, 8, 0]), [Need::Svg]);
+        assert_eq!(
+            picture_bytes_needs(
+                b"\xef\xbb\xbf<?xml version=\"1.0\"?>\n<!-- c -->\n<!DOCTYPE svg [<!ENTITY a \"b\">]>\n<svg/>"
+            ),
+            [Need::Svg]
+        );
+        assert!(picture_bytes_needs(b"\x89PNG\r\n\x1a\n").is_empty());
+        assert!(picture_bytes_needs(b"<html><svg/></html>").is_empty());
+        assert!(picture_bytes_needs(b"RIFF\x1a\0\0\0WAVEfmt ").is_empty());
+        assert!(picture_bytes_needs(b"").is_empty());
+    }
+
+    #[test]
+    fn a_controls_icon_name_is_a_themes_picture() {
+        let icon = ["icon".to_owned()];
+        assert!(names_icon(Some(&icon), "name"));
+        assert!(!names_icon(Some(&icon), "source"));
+        assert!(!names_icon(None, "name"));
+        let deeper = ["icon".to_owned(), "name".to_owned()];
+        assert!(!names_icon(Some(&deeper), "name"));
     }
 
     #[test]

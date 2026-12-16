@@ -5,7 +5,11 @@
 //! reaches imports is not built in. Then the dependencies of the runtime
 //! it needs (§5, S5), as `needs network, regex` or `needs nothing`: the
 //! bundle turns on `ljos`'s features of those names, and a build that
-//! does not shake needs every one. Then what the build carries of the
+//! does not shake needs every one. For a build that shakes, each picture
+//! whose address is computed with no extension written out, which keeps
+//! every picture reader (S5b): `computed: Main.qml:4:11 may show a picture
+//! of any format, so the build reads every one (write its extension out to
+//! read only that one)`. Then what the build carries of the
 //! controls' styles (§6.4): `style: Basic` and the style files its QML
 //! reaches, or `carries every style` for a build that does not shake.
 //! Then what it leaves out of the files beside its QML (§7, S6): `leaves
@@ -105,6 +109,23 @@ pub fn run(check: &Check) -> anyhow::Result<()> {
         outln!("needs nothing");
     } else {
         outln!("needs {}", needs.join(", "));
+    }
+    // Each place that made the build read every picture format, so the
+    // author can write the one it shows out.
+    if options.shake() != Shake::None {
+        for dynamic in &reach.dynamic {
+            if dynamic.kind == DynamicKind::Picture {
+                // A script module's is placed by its file alone.
+                let place = if dynamic.line == 0 {
+                    dynamic.file.clone()
+                } else {
+                    format!("{}:{}:{}", dynamic.file, dynamic.line, dynamic.column)
+                };
+                outln!(
+                    "computed: {place} may show a picture of any format, so the build reads every one (write its extension out to read only that one)"
+                );
+            }
+        }
     }
     // Against every module a build has, as `ljos::build` follows the
     // style files: the style is the one the bundle's build script

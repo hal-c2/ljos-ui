@@ -64,6 +64,11 @@ collation = ["ljos/collation"]
 woff = ["ljos/woff"]
 monospace = ["ljos/monospace"]
 worker = ["ljos/worker"]
+svg = ["ljos/svg"]
+jpeg = ["ljos/jpeg"]
+webp = ["ljos/webp"]
+gif = ["ljos/gif"]
+tiff = ["ljos/tiff"]
 # A ShaderEffect's GLSL compiled while the program runs (naga). Off, as in
 # `standard`: a program built from its QML reads the `.ljsh` its build
 # packed beside each shader.

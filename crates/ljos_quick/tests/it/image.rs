@@ -45,6 +45,7 @@ fn grey_png(width: u32, height: u32, grey: u8, alpha: u8) -> Vec<u8> {
 }
 
 /// A JPEG of one colour.
+#[cfg(feature = "jpeg")]
 fn jpeg(width: u16, height: u16, rgb: [u8; 3]) -> Vec<u8> {
     let mut out = Vec::new();
     let data: Vec<u8> = (0..u32::from(width) * u32::from(height))
@@ -273,6 +274,7 @@ Item {
 }
 
 #[test]
+#[cfg(feature = "jpeg")]
 fn png_and_jpeg_are_told_apart_by_their_bytes() {
     let e = engine();
     let store = ImageStore::of(&e);
@@ -1457,12 +1459,14 @@ Item {
 // ---------------------------------------------------------------- drawings
 
 /// A 40×20 drawing: blue on the left half, red on the right.
+#[cfg(feature = "svg")]
 const WIDE_SVG: &str = r##"<svg xmlns="http://www.w3.org/2000/svg" width="40" height="20">
   <rect width="40" height="20" fill="#ff0000"/>
   <rect width="20" height="20" fill="#0000ff"/>
 </svg>"##;
 
 /// The `src` and `dst` of the first image op of `item`.
+#[cfg(feature = "svg")]
 fn placed(s: &QuickScene, item: ObjectId) -> (kurbo::Rect, kurbo::Rect) {
     ops(s, item)
         .into_iter()
@@ -1474,6 +1478,7 @@ fn placed(s: &QuickScene, item: ObjectId) -> (kurbo::Rect, kurbo::Rect) {
 }
 
 #[test]
+#[cfg(feature = "svg")]
 fn a_drawing_on_disk_is_found_without_its_suffix() {
     let dir = std::env::temp_dir().join(format!("ljos-svg-test-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
@@ -1501,6 +1506,7 @@ fn a_drawing_on_disk_is_found_without_its_suffix() {
 }
 
 #[test]
+#[cfg(feature = "svg")]
 fn a_drawing_is_made_at_the_display_scale_and_placed_in_logical_pixels() {
     let e = engine();
     let store = ImageStore::of(&e);
@@ -1570,6 +1576,7 @@ Item {
 }
 
 #[test]
+#[cfg(feature = "svg")]
 fn an_asynchronous_drawing_is_made_sharper_in_the_background() {
     let e = engine();
     let store = ImageStore::of(&e);
@@ -1607,6 +1614,7 @@ Item {
 }
 
 #[test]
+#[cfg(feature = "svg")]
 fn a_drawing_that_does_not_cache_keeps_its_sharp_pixels() {
     let e = engine();
     let store = ImageStore::of(&e);

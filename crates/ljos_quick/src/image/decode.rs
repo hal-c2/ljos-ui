@@ -479,7 +479,8 @@ fn jpeg_frame(bytes: &[u8]) -> Option<JpegFrame> {
     }
 }
 
-/// The size a PNG, JPEG or GIF says it has, read from its header alone.
+/// The size a PNG, JPEG, GIF, TIFF or WebP says it has, read from its
+/// header alone.
 pub(crate) fn dimensions(bytes: &[u8]) -> Option<(u32, u32)> {
     if bytes.starts_with(PNG) {
         let be32 = |at: usize| Some(u32::from_be_bytes(bytes.get(at..at + 4)?.try_into().ok()?));
@@ -500,11 +501,20 @@ pub(crate) fn dimensions(bytes: &[u8]) -> Option<(u32, u32)> {
     if let Some(size) = super::ktx::dimensions(bytes) {
         return Some(size);
     }
+    // A TIFF's or WebP's size is read by its reader: without it there is
+    // none to read, and the picture is refused before it costs anything.
+    #[cfg(feature = "tiff")]
     if is_tiff(bytes) {
         return tiff::decoder::Decoder::new(std::io::Cursor::new(bytes))
             .ok()?
             .dimensions()
             .ok();
+    }
+    #[cfg(feature = "webp")]
+    if is_webp(bytes) {
+        return image_webp::WebPDecoder::new(std::io::Cursor::new(bytes))
+            .ok()
+            .map(|dec| dec.dimensions());
     }
     if let Some(size) = jpeg_frame(bytes).map(|f| (f.width, f.height)) {
         return Some(size);
@@ -1211,6 +1221,7 @@ fn within_budget(url: &str, bytes: &[u8], request: Request) -> Result<(), LoadEr
 pub(crate) const MOST_FRAMES: usize = 10_000;
 
 /// What decoding every frame of an animation may take.
+#[cfg(feature = "gif")]
 #[derive(Clone, Copy, Debug)]
 struct AnimationBudget {
     frames: usize,
@@ -1222,6 +1233,7 @@ struct AnimationBudget {
     held: usize,
 }
 
+#[cfg(feature = "gif")]
 const ANIMATION_BUDGET: AnimationBudget = AnimationBudget {
     frames: MOST_FRAMES,
     kept: MOST_PIXEL_BYTES,
@@ -1340,6 +1352,7 @@ pub fn drawing_size(intrinsic: (f64, f64), request: Request) -> (u32, u32) {
 
 /// Parses an SVG and draws it at the size `request` asks for, in device
 /// pixels.
+#[cfg(feature = "svg")]
 fn draw_svg(url: &str, bytes: &[u8], request: Request) -> Result<ImageHandle, LoadError> {
     use resvg::{tiny_skia, usvg};
     // Qt's words for a drawing it cannot read, whatever the reason.
@@ -1361,6 +1374,27 @@ fn draw_svg(url: &str, bytes: &[u8], request: Request) -> Result<ImageHandle, Lo
     let image = ImageHandle::from_premultiplied(pw, ph, pixmap.take())
         .map_err(|err| LoadError::decode(url, err.to_string()))?;
     clip(url, image, request.clip, scale)
+}
+
+#[cfg(not(feature = "svg"))]
+fn draw_svg(url: &str, _: &[u8], _: Request) -> Result<ImageHandle, LoadError> {
+    Err(LoadError::decode(url, not_built("SVG", "svg")))
+}
+
+/// Why a picture of a format this build has no reader for is not shown:
+/// a build that shakes (docs/research/14-tree-shaking.md S5b) links only
+/// the readers of the pictures its QML names, so one a program meets
+/// anyway, from outside it, says how to build its reader in. Its format
+/// is still told by its bytes, as with every reader.
+#[cfg(not(all(
+    feature = "svg",
+    feature = "jpeg",
+    feature = "webp",
+    feature = "gif",
+    feature = "tiff"
+)))]
+fn not_built(format: &str, feature: &str) -> String {
+    format!("this build reads no {format} pictures (the `{feature}` feature is off)")
 }
 
 /// Whether `bytes` are a PDF document, by its header, which readers look
@@ -1481,8 +1515,13 @@ fn is_tiff(bytes: &[u8]) -> bool {
     bytes.starts_with(b"II*\0") || bytes.starts_with(b"MM\0*")
 }
 
-/// Decodes a PNG, JPEG, TIFF, GIF (its first frame) or TGA, told apart by their first
-/// bytes as Qt does (the file name's ending plays no part), with the
+/// Whether these are the bytes of a WebP: a RIFF file of that form.
+fn is_webp(bytes: &[u8]) -> bool {
+    bytes.len() >= 12 && bytes.starts_with(b"RIFF") && &bytes[8..12] == b"WEBP"
+}
+
+/// Decodes a PNG, JPEG, TIFF, GIF (its first frame), WebP (its first
+/// frame) or TGA, told apart by their first bytes as Qt does (the file name's ending plays no part), with the
 /// pixels as the decoder gave them.
 fn decode_raw<'a>(url: &str, bytes: &[u8]) -> Result<Raw<'a>, LoadError> {
     const JPEG: &[u8] = &[0xff, 0xd8, 0xff];
@@ -1499,6 +1538,8 @@ fn decode_raw<'a>(url: &str, bytes: &[u8]) -> Result<Raw<'a>, LoadError> {
             .pop()
             .ok_or_else(|| LoadError::decode(url, "Unable to read image data"))?;
         (width, height, 4, rgba)
+    } else if is_webp(bytes) {
+        decode_webp(bytes).map_err(|reason| LoadError::decode(url, reason))?
     } else if let Some(tga) = Tga::of(bytes) {
         tga.decode(bytes)
             .map_err(|reason| LoadError::decode(url, reason))?
@@ -1692,6 +1733,7 @@ fn png_interlaced(bytes: &[u8]) -> bool {
 
 /// The first page of a TIFF, as 8 bit RGB or straight RGBA. Palette, CMYK
 /// and sub-byte layouts are refused by name, in the error the Image reports.
+#[cfg(feature = "tiff")]
 fn decode_tiff(bytes: &[u8]) -> Result<Decoded, String> {
     use tiff::decoder::{Decoder, DecodingResult};
     use tiff::tags::Tag;
@@ -1741,6 +1783,35 @@ fn decode_tiff(bytes: &[u8]) -> Result<Decoded, String> {
     Ok((width, height, channels, out))
 }
 
+#[cfg(not(feature = "tiff"))]
+fn decode_tiff(_: &[u8]) -> Result<Decoded, String> {
+    Err(not_built("TIFF", "tiff"))
+}
+
+/// The first frame of a WebP, still or animated, as straight RGB or RGBA.
+#[cfg(feature = "webp")]
+fn decode_webp(bytes: &[u8]) -> Result<Decoded, String> {
+    let mut dec =
+        image_webp::WebPDecoder::new(std::io::Cursor::new(bytes)).map_err(|e| e.to_string())?;
+    let (width, height) = dec.dimensions();
+    if !fits((width, height)) {
+        return Err(TOO_LARGE.to_owned());
+    }
+    let size = dec
+        .output_buffer_size()
+        .ok_or_else(|| TOO_LARGE.to_owned())?;
+    let mut buf = buffer(size)?;
+    buf.resize(size, 0);
+    dec.read_image(&mut buf).map_err(|e| e.to_string())?;
+    let channels = if dec.has_alpha() { 4 } else { 3 };
+    Ok((width, height, channels, buf))
+}
+
+#[cfg(not(feature = "webp"))]
+fn decode_webp(_: &[u8]) -> Result<Decoded, String> {
+    Err(not_built("WebP", "webp"))
+}
+
 fn decode_png(bytes: &[u8]) -> Result<Decoded, String> {
     let mut dec = png::Decoder::new(std::io::Cursor::new(bytes));
     // Palettes become RGB, 16 bits become 8, and a transparent colour key
@@ -1782,6 +1853,7 @@ fn decode_png(bytes: &[u8]) -> Result<Decoded, String> {
 
 /// How long a frame that says nothing (a delay of 0) is shown, as
 /// browsers and most viewers do.
+#[cfg(feature = "gif")]
 const GIF_DEFAULT_DELAY_MS: u32 = 100;
 
 /// A picture's straight RGBA pixels and how many milliseconds it is shown.
@@ -1792,10 +1864,17 @@ type Frame = (Vec<u8>, u32);
 /// drawn on what the ones before left, as its disposal says. Only the
 /// first unless `all`. Every frame kept, and every copy of the canvas, is
 /// counted against [`ANIMATION_BUDGET`] before it is made.
+#[cfg(feature = "gif")]
 fn decode_gif(bytes: &[u8], all: bool) -> Result<(u32, u32, Vec<Frame>), String> {
     decode_gif_within(bytes, all, ANIMATION_BUDGET)
 }
 
+#[cfg(not(feature = "gif"))]
+fn decode_gif(_: &[u8], _: bool) -> Result<(u32, u32, Vec<Frame>), String> {
+    Err(not_built("GIF", "gif"))
+}
+
+#[cfg(feature = "gif")]
 fn decode_gif_within(
     bytes: &[u8],
     all: bool,
@@ -1889,6 +1968,7 @@ fn decode_gif_within(
     Ok((w as u32, h as u32, out))
 }
 
+#[cfg(feature = "jpeg")]
 fn decode_jpeg(bytes: &[u8]) -> Result<Decoded, String> {
     use zune_jpeg::zune_core::{
         bytestream::ZCursor, colorspace::ColorSpace, options::DecoderOptions,
@@ -1907,10 +1987,16 @@ fn decode_jpeg(bytes: &[u8]) -> Result<Decoded, String> {
     Ok((u32::from(info.width), u32::from(info.height), 3, rgb))
 }
 
+#[cfg(not(feature = "jpeg"))]
+fn decode_jpeg(_: &[u8]) -> Result<Decoded, String> {
+    Err(not_built("JPEG", "jpeg"))
+}
+
 /// A JPEG of `natural` size decoded halved up to `k` times (at most three:
 /// an eighth) by its IDCT, so that the picture is never held whole, with
 /// how many times it was halved. None for what is no JPEG or has no RGB
 /// or grey 8-bit pixels; the whole picture is decoded then.
+#[cfg(feature = "jpeg")]
 fn decode_jpeg_smaller<'a>(bytes: &[u8], natural: (u32, u32), k: u32) -> Option<(Raw<'a>, u32)> {
     if !bytes.starts_with(&[0xff, 0xd8, 0xff]) {
         return None;
@@ -1958,6 +2044,13 @@ fn decode_jpeg_smaller<'a>(bytes: &[u8], natural: (u32, u32), k: u32) -> Option<
         },
         done,
     ))
+}
+
+/// Without the JPEG reader there is no smaller JPEG: [`decode_raw`] says
+/// why the picture is not shown.
+#[cfg(not(feature = "jpeg"))]
+fn decode_jpeg_smaller<'a>(_: &[u8], _: (u32, u32), _: u32) -> Option<(Raw<'a>, u32)> {
+    None
 }
 
 /// The size a picture of `natural` pixels is decoded to for `request`
@@ -2374,6 +2467,7 @@ mod tests {
         <rect width="20" height="20" fill="#0000ff"/>
     </svg>"##;
 
+    #[cfg(feature = "svg")]
     fn draw(bytes: &[u8], request: Request) -> Result<ImageHandle, LoadError> {
         let loaded = load("file:///wide.svg", &Origin::Bytes(bytes.into()), request)?;
         assert!(loaded.vector);
@@ -2406,6 +2500,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg(feature = "svg")]
     fn a_drawing_is_drawn_stretched_and_at_device_scale() {
         let image = draw(WIDE, ask(80, 80, false)).unwrap();
         assert_eq!((image.width(), image.height()), (80, 80));
@@ -2418,6 +2513,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg(feature = "svg")]
     fn a_drawings_clip_is_in_logical_pixels() {
         let request = Request {
             clip: Some([10, 0, 20, 10]),
@@ -2430,6 +2526,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg(feature = "svg")]
     fn a_broken_drawing_cannot_be_read() {
         let err = draw(
             b"<svg xmlns=\"http://www.w3.org/2000/svg\"><rect",
@@ -2554,6 +2651,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg(feature = "gif")]
     fn a_gif_is_its_first_frame_unless_every_frame_is_asked_for() {
         let origin = Origin::Bytes(gif(&RGB, 20).into());
         let still = load("file:///a.gif", &origin, Request::default()).unwrap();
@@ -2580,6 +2678,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg(feature = "gif")]
     fn a_frame_without_a_delay_is_shown_for_a_tenth_of_a_second() {
         let request = Request {
             animated: true,
@@ -2859,6 +2958,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg(feature = "jpeg")]
     fn a_jpeg_kept_smaller_is_decoded_smaller() {
         let data: Vec<u8> = (0..64 * 32).flat_map(|_| [32u8, 96, 160]).collect();
         let mut bytes = Vec::new();
@@ -2948,6 +3048,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg(feature = "jpeg")]
     fn a_jpeg_saying_it_is_huge_is_refused_before_it_is_decoded() {
         let mut jpeg = Vec::new();
         jpeg_encoder::Encoder::new(&mut jpeg, 90)
@@ -2963,6 +3064,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg(feature = "gif")]
     fn a_gif_saying_it_is_huge_is_refused_before_it_is_decoded() {
         let gif = claiming(&gif(&RGB, 10), 65_535, 65_535);
         let url = "file:///huge.gif";
@@ -2989,6 +3091,7 @@ mod tests {
     /// One 3 by 2 frame at four bytes a pixel.
     const FRAME: usize = 3 * 2 * 4;
 
+    #[cfg(feature = "gif")]
     fn budget(frames: usize, kept: usize, held: usize) -> AnimationBudget {
         AnimationBudget { frames, kept, held }
     }
@@ -3010,6 +3113,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg(feature = "gif")]
     fn an_animation_of_more_frames_than_allowed_is_refused_before_it_is_decoded() {
         let mut bytes = Vec::new();
         {
@@ -3046,6 +3150,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg(feature = "gif")]
     fn the_frames_kept_are_held_to_one_pictures_budget() {
         let three = gif(&RGB, 10);
         let decode = |kept| decode_gif_within(&three, true, budget(10, kept, usize::MAX));
@@ -3069,6 +3174,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg(feature = "gif")]
     fn a_frame_to_be_undone_counts_the_copy_of_the_canvas_it_keeps() {
         let kept = gif(&RGB[..2], 10);
         let undone = disposed_gif(&RGB[..2], 10, gif::DisposalMethod::Previous);

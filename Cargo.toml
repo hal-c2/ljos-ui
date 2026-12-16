@@ -141,6 +141,9 @@ jpeg-decoder = { version = "0.3.1", default-features = false }
 # SVG embeds (a logo exported as a PNG inside one): about 300 KB of binary,
 # sharing gif and zune-jpeg with ours and image-webp with the clipboard's.
 resvg = { version = "0.48.1", default-features = false, features = ["svgz", "raster-images"] }
+# WebP, lossy and lossless (Image shows an animated one's first frame).
+# The decoder resvg's `raster-images` and the clipboard already bring.
+image-webp = "0.2.4"
 # Test fixtures only: nothing shipped encodes JPEG.
 jpeg-encoder = "0.7.1"
 

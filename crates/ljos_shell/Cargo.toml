@@ -188,7 +188,7 @@ ndk-context = { workspace = true, optional = true }
 libc.workspace = true
 
 [features]
-default = ["standard", "network", "regex", "markdown", "worker", "shader-compile", "media", "media-audio", "media-camera", "js"]
+default = ["standard", "network", "regex", "markdown", "svg", "jpeg", "webp", "gif", "tiff", "worker", "shader-compile", "media", "media-audio", "media-camera", "js"]
 # The JS engine (QuickJS) for what the compiler could not lower; off, a
 # fully typed app links none (ljos_engine's `js`).
 js = ["ljos_controls/js", "ljos_egui/js", "ljos_engine/js", "ljos_media?/js", "ljos_platform/js", "ljos_quick/js", "ljos_styles/js"]
@@ -211,6 +211,16 @@ network = ["ljos_platform/http"]
 # `standard`, and a shaken build only when its QML reaches them.
 regex = ["ljos_quick/regex"]
 markdown = ["ljos_quick/markdown"]
+# The picture readers past PNG (ljos_quick's features of those names). On
+# by default here, so that a program on the shell alone reads every
+# picture; the facade turns them on with its `standard`, and a shaken
+# build only those its QML and packed files reach
+# (docs/research/14-tree-shaking.md S5b).
+svg = ["ljos_quick/svg"]
+jpeg = ["ljos_quick/jpeg"]
+webp = ["ljos_quick/webp"]
+gif = ["ljos_quick/gif"]
+tiff = ["ljos_quick/tiff"]
 # WorkerScript and Ljos.Core's Worker (ljos_platform's `worker`), and a
 # ShaderEffect's GLSL compiled while the program runs (ljos_quick's
 # `shader-compile`, naga). On by default here, so that a program on the
@@ -248,7 +258,7 @@ eframe = ["dep:eframe"]
 # Has the standard modules whole: a user's file may name any of their
 # types. Links no compiler: the set's `compiler` module is loaded when the
 # user's first file comes (docs/research/15-runtime-modules.md, D4).
-user-qml-module = ["js", "standard", "network", "regex", "markdown", "worker", "shader-compile", "dep:notify", "dep:ljos_ir", "dep:ljos_js"]
+user-qml-module = ["js", "standard", "network", "regex", "markdown", "svg", "jpeg", "webp", "gif", "tiff", "worker", "shader-compile", "dep:notify", "dep:ljos_ir", "dep:ljos_js"]
 # The same with the compiler linked (`Setup::link_user_compiler`, run only
 # once the user has a file).
 user-qml = ["user-qml-module", "dep:ljos_dev"]

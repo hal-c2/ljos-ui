@@ -829,7 +829,7 @@ impl Options {
             return Need::ALL.into_iter().collect();
         }
         let mut needs = reach.needs.clone();
-        for &(module, name, need) in reach::TYPE_NEEDS {
+        for &(module, name, type_needs) in reach::TYPE_NEEDS {
             let whole = shake == Shake::Modules && reach.modules.contains_key(module);
             let named = format!("{module}.{name}");
             if whole
@@ -838,8 +838,13 @@ impl Options {
                     .iter()
                     .any(|pattern| reach::matches(pattern, &named))
             {
-                needs.insert(need);
+                needs.extend(type_needs);
             }
+        }
+        // A picture a keep pattern names is shown by an address the QML
+        // computes, and read by its format's reader.
+        for pattern in &self.keep {
+            needs.extend(reach::picture_needs(pattern));
         }
         // A font a keep pattern names is carried whatever names it, and
         // one packed as WOFF is read only with its reader.
@@ -1988,27 +1993,66 @@ impl Options {
             })
             .collect();
         let mut found = reach::analyse(&files, Some(self.root.as_str()), oracle).reach;
-        if found.root.is_none() || self.keep.is_empty() {
-            return found;
+        if found.root.is_some() && !self.keep.is_empty() {
+            // Each kept file's root is walked, even of a file the reach has:
+            // reaching one of its inline components walks none of what its
+            // root makes, which a computed address may load. What only that
+            // root makes of another file's inline components is kept.
+            // DECISION: a walk per kept file, as before; one already reached
+            // costs a walk it did not before.
+            let kept: Vec<&str> = compiled
+                .iter()
+                .filter(|(key, file)| {
+                    let name = file.dialect.file_name(key);
+                    *key != self.root && self.keep.iter().any(|keep| reach::matches(keep, &name))
+                })
+                .map(|(key, _)| key.as_str())
+                .collect();
+            for key in kept {
+                merge(&mut found, reach::analyse(&files, Some(key), oracle).reach);
+            }
         }
-        // Each kept file's root is walked, even of a file the reach has:
-        // reaching one of its inline components walks none of what its
-        // root makes, which a computed address may load. What only that
-        // root makes of another file's inline components is kept.
-        // DECISION: a walk per kept file, as before; one already reached
-        // costs a walk it did not before.
-        let kept: Vec<&str> = compiled
-            .iter()
-            .filter(|(key, file)| {
-                let name = file.dialect.file_name(key);
-                *key != self.root && self.keep.iter().any(|keep| reach::matches(keep, &name))
-            })
-            .map(|(key, _)| key.as_str())
-            .collect();
-        for key in kept {
-            merge(&mut found, reach::analyse(&files, Some(key), oracle).reach);
-        }
+        self.carried_pictures(dirs, &mut found);
         found
+    }
+
+    /// Adds to `found` the readers of the pictures the pack carries
+    /// (docs/research/14-tree-shaking.md §5): a picture is read by its
+    /// bytes, whatever names it, so a packed GIF a computed address may
+    /// show needs the GIF reader though no QML says `.gif`. Each file is
+    /// taken by its extension and by its first bytes, as the program
+    /// tells a picture's format (a JPEG saved as `photo.png` is read as
+    /// JPEG). A build that does not shake needs every reader anyway; one
+    /// whose files cannot be gathered fails as it packs, and needs every
+    /// reader here.
+    fn carried_pictures(&self, dirs: &[&Path], found: &mut Reach) {
+        use std::io::Read as _;
+
+        if self.shake() == Shake::None {
+            return;
+        }
+        let Ok(Gathered { carried, addresses }) = self.gather(dirs) else {
+            found.needs.extend(Need::PICTURES);
+            return;
+        };
+        let left_out = if found.root.is_some() {
+            self.left_out(&carried, &addresses, found)
+        } else {
+            BTreeSet::new()
+        };
+        let mut head = Vec::with_capacity(reach::PICTURE_HEAD);
+        for (key, (path, _)) in &carried {
+            if left_out.contains(key) {
+                continue;
+            }
+            found.needs.extend(reach::picture_needs(key));
+            head.clear();
+            // One that cannot be read fails the pack with why.
+            if let Ok(file) = std::fs::File::open(path) {
+                let _ = file.take(reach::PICTURE_HEAD as u64).read_to_end(&mut head);
+                found.needs.extend(reach::picture_bytes_needs(&head));
+            }
+        }
     }
 }
 

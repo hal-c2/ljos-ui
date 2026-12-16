@@ -81,7 +81,7 @@ ljos = { path = "../ljos", default-features = false, features = ["dev-qml", "bui
 ljos_i18n = { path = "../ljos_i18n" }
 # Scenarios check patterns and Markdown (`dev-qml` turns them on too), and
 # shaders compiled from their GLSL.
-ljos_quick = { path = "../ljos_quick", features = ["pdf", "regex", "markdown", "shader-compile"] }
+ljos_quick = { path = "../ljos_quick", features = ["pdf", "regex", "markdown", "shader-compile", "svg", "jpeg", "webp", "gif", "tiff"] }
 # Opt-in modules scenarios may import (QtQml.XmlListModel,
 # Qt.labs.folderlistmodel, Qt.labs.lottieqt, QtPositioning, QtMultimedia).
 ljos_xml = { path = "../ljos_xml" }
