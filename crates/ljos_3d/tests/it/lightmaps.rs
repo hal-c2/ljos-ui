@@ -15,7 +15,7 @@ use ljos_3d::{
 
 use crate::device::offscreen;
 
-const SIDE: u32 = 200;
+pub(crate) const SIDE: u32 = 200;
 
 fn at(x: f32, y: f32, z: f32) -> Transform {
     Transform {
@@ -26,7 +26,7 @@ fn at(x: f32, y: f32, z: f32) -> Transform {
 
 /// A white wall 400 across facing the camera, a box in front of its middle
 /// and a light shining straight at it, at half brightness, baked whole.
-fn scene() -> (Scene, ljos_3d::NodeId, ljos_3d::NodeId) {
+pub(crate) fn scene() -> (Scene, ljos_3d::NodeId, ljos_3d::NodeId) {
     let mut scene = Scene::new();
     scene.set_environment(Environment {
         background: Background::Color(Color::BLACK),
@@ -82,7 +82,7 @@ fn scene() -> (Scene, ljos_3d::NodeId, ljos_3d::NodeId) {
 }
 
 /// The sRGB byte a linear value is written as.
-fn srgb(linear: f32) -> f32 {
+pub(crate) fn srgb(linear: f32) -> f32 {
     let c = linear.clamp(0.0, 1.0);
     255.0
         * if c <= 0.003_130_8 {

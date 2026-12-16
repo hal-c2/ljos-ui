@@ -45,8 +45,21 @@ impl DerefMut for Device {
 /// The calling test's turn on a device of its own; `None`, said, when there
 /// is no adapter.
 pub fn offscreen() -> Option<Device> {
+    held(Offscreen::new)
+}
+
+/// As [`offscreen`], on wgpu's GL backend: what WebGL 2 draws with.
+// timed_frames.rs shares this module and draws on no GL device.
+#[allow(dead_code)]
+pub fn gl() -> Option<Device> {
+    held(|| Offscreen::on(wgpu::Backends::GL))
+}
+
+fn held(
+    open: impl FnOnce() -> Result<Offscreen, ljos_3d::offscreen::OffscreenError>,
+) -> Option<Device> {
     let turn = turn();
-    match Offscreen::new() {
+    match open() {
         Ok(offscreen) => Some(Device {
             offscreen,
             _turn: turn,

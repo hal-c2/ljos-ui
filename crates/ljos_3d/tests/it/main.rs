@@ -23,6 +23,8 @@ mod decoded_once;
 #[cfg(all(feature = "gpu", feature = "gltf"))]
 mod exported_assets;
 #[cfg(feature = "gpu")]
+mod gl_backend;
+#[cfg(feature = "gpu")]
 mod lightmaps;
 #[cfg(feature = "gpu")]
 mod lights_and_materials;
