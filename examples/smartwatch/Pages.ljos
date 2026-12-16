@@ -102,11 +102,17 @@ WatchScreen {
             round: pages.round
             inset: pages.inset
         }
-        // Holding the face changes it.
-        Tap {
-            enabled: pages.watch.page === "face"
-            onLongPressed: pages.watch.nextFace()
-            onTapped: pages.watch.touch()
+        // Holding the face changes it; a screen reader presses it instead.
+        Item {
+            anchors.fill: parent
+            visible: pages.watch.page === "face"
+            Accessible.role: Accessible.Button
+            Accessible.name: t`Next face`
+            Accessible.onPressAction: pages.watch.nextFace()
+            Tap {
+                onLongPressed: pages.watch.nextFace()
+                onTapped: pages.watch.touch()
+            }
         }
         NoteList {
             anchors.fill: parent
