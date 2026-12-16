@@ -132,9 +132,23 @@ fn app_granted(main: &str, cfg: InspectorConfig, caps: CapSet) -> App {
 
 /// The application `main`, written as `file`: `Main.ljos` for Ljós's dialect.
 fn app_in(file: &str, main: &str, cfg: InspectorConfig, caps: CapSet) -> App {
+    app_files(file, main, &[], cfg, caps)
+}
+
+/// [`app_in`], with `beside` written next to `main` as (name, text).
+fn app_files(
+    file: &str,
+    main: &str,
+    beside: &[(&str, &str)],
+    cfg: InspectorConfig,
+    caps: CapSet,
+) -> App {
     let tmp = tempfile::tempdir().unwrap();
     let dir = tmp.path().canonicalize().unwrap();
     write(&dir, file, main);
+    for (name, text) in beside {
+        write(&dir, name, text);
+    }
     let engine = Engine::new();
     ljos_quick::register(&engine);
     let session = DevSession::open(&engine, &dir.join(file), Arc::new(|| {}))
@@ -2507,14 +2521,18 @@ fn busy_a_third_snapshot_while_two_are_being_written() {
 /// answer the test gives when it likes.
 const ASKING: &str = r#"import Ljos.Mcp
 import Ljos.Ui
+import "asking.ts" as Asking
 Item {
   id: root; objectName: "root"
   property string title: "Untitled"
   property int withdrawn: 0
-  property var answer: null
-  function allow(): void { root.answer(true) }
+  property bool asked: false
+  function allow(): void { Asking.allow() }
   McpConsent {
-    ask: (request: { tool: string }): Promise<boolean> => new Promise<boolean>((resolve) => { root.answer = resolve })
+    ask: (request: { tool: string }): Promise<boolean> => {
+      root.asked = true
+      return Asking.hold()
+    }
     onWithdrawn: () => root.withdrawn += 1
   }
   McpTool {
@@ -2528,10 +2546,28 @@ Item {
 }
 "#;
 
+/// Where [`ASKING`] keeps the answer it has not given yet.
+const ASKING_TS: &str = r#"let pending: ((yes: boolean) => void) | undefined = undefined
+
+export function hold(): Promise<boolean> {
+  return new Promise<boolean>((resolve) => { pending = resolve })
+}
+
+export function allow(): void {
+  if (pending !== undefined) pending(true)
+}
+"#;
+
 #[test]
 fn an_agent_that_goes_while_its_person_is_asked_withdraws_the_request() {
     let caps = CapSet::of([Cap::Inspect, Cap::App]);
-    let mut app = app_in("Main.ljos", ASKING, InspectorConfig::default(), caps);
+    let mut app = app_files(
+        "Main.ljos",
+        ASKING,
+        &[("asking.ts", ASKING_TS)],
+        InspectorConfig::default(),
+        caps,
+    );
     let runtime = waiting();
     let surface = app.surface.clone();
     let ctx = CallCtx::new(caps);
@@ -2539,8 +2575,8 @@ fn an_agent_that_goes_while_its_person_is_asked_withdraws_the_request() {
         let inspector = app.inspector.as_mut().unwrap();
         // The tool is listed once the UI thread has published it.
         inspector.observe(&app.engine);
-        let call = surface.call_tool("rename", &ctx, json!({ "title": "Report" }));
-        let mut call = std::pin::pin!(call);
+        // Boxed and pinned already, so dropping it drops the call.
+        let mut call = surface.call_tool("rename", &ctx, json!({ "title": "Report" }));
         // Polled until the request is on the UI thread and its person is
         // being asked: the consent then holds the answer.
         for _ in 0..100 {
@@ -2549,12 +2585,13 @@ fn an_agent_that_goes_while_its_person_is_asked_withdraws_the_request() {
                 "nobody has answered yet"
             );
             inspector.pump(&app.engine, &mut app.scene, &app.clock);
-            if !matches!(app.engine.read_by_name(app.root, "answer"), LjosValue::Null) {
+            if app.engine.read_by_name(app.root, "asked") == LjosValue::Bool(true) {
                 break;
             }
         }
-        assert!(
-            !matches!(app.engine.read_by_name(app.root, "answer"), LjosValue::Null),
+        assert_eq!(
+            app.engine.read_by_name(app.root, "asked"),
+            LjosValue::Bool(true),
             "the person was asked"
         );
         // The agent goes: its call is dropped, as a cancelled request's is.
@@ -2583,7 +2620,9 @@ fn an_agent_that_goes_while_its_person_is_asked_withdraws_the_request() {
 
 /// One poll of `future`, with a waker that does nothing: the test turns
 /// the UI thread itself between polls.
-fn futures_poll<F: std::future::Future>(future: std::pin::Pin<&mut F>) -> Option<F::Output> {
+fn futures_poll<F: std::future::Future + ?Sized>(
+    future: std::pin::Pin<&mut F>,
+) -> Option<F::Output> {
     let mut cx = std::task::Context::from_waker(std::task::Waker::noop());
     match future.poll(&mut cx) {
         std::task::Poll::Ready(out) => Some(out),
