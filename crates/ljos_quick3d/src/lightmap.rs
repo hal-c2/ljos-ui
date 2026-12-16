@@ -306,6 +306,7 @@ struct Bake {
 
 /// The window of the bake this application was started for, if it has
 /// one.
+#[cfg(test)]
 pub(crate) fn bake_window(e: &Engine) -> Option<ObjectId> {
     e.extension::<Bake>().window.get()
 }

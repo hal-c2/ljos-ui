@@ -4809,6 +4809,7 @@ module Ljos.Scene3D
 	Joint QtQuick3D.Joint
 	Light QtQuick3D.Light
 	Lightmapper QtQuick3D.Lightmapper
+	LightmapperOutputWindow QtQuick3D/LightmapperOutputWindow.qml
 	Loader3D QtQuick3D.Loader3D
 	Material QtQuick3D.Material
 	Model QtQuick3D.Model
@@ -16758,6 +16759,7 @@ module QtQuick3D
 	Joint QtQuick3D.Joint
 	Light QtQuick3D.Light
 	Lightmapper QtQuick3D.Lightmapper
+	LightmapperOutputWindow QtQuick3D/LightmapperOutputWindow.qml
 	Loader3D QtQuick3D.Loader3D
 	Material QtQuick3D.Material
 	Model QtQuick3D.Model
@@ -17122,6 +17124,19 @@ module QtQuick3D
 		signal sourceChanged
 		signal denoiseSigmaChanged
 		signal texelsPerUnitChanged
+	type QtQuick3D/LightmapperOutputWindow.qml LightmapperOutputWindow
+		prototype QtQuick.Window named
+		prop stage QtQml.string named
+		prop progress QtQml.real named
+		prop log QtQml.string named
+		prop running QtQml.bool named
+		prop cancelRequested QtQml.bool named
+		signal stageChanged
+		signal progressChanged
+		signal logChanged
+		signal runningChanged
+		signal cancelRequestedChanged
+		method cancel
 	type QtQuick3D.Loader3D Loader3D
 		prototype QtQuick3D.Node named
 		enum Status Null=0 Ready=1 Loading=2 Error=3
