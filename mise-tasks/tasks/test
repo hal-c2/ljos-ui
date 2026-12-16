@@ -1711,6 +1711,16 @@ fi
 programs="$(printf '%s\n' "ljos-x $real/a b/bin/ljos-x" "ljos $real/a b/bin/ljos" "qml-compare $real/a b/bin/qml-compare")"
 out="$(pinned_program ljos "$programs")|$(pinned_program qml-compare "$programs")|$(pinned_program qml "$programs")"
 if [ "$out" = "$real/a b/bin/ljos|$real/a b/bin/qml-compare|" ]; then ok "a pinned program's path is all of it, spaces and all"; else bad "pinned_program gave: $out"; fi
+# A cross-build (CARGO_BUILD_TARGET or build.target) puts cargo's program
+# under .target/<triple>/<profile>/; the pinned link names that triple.
+mkdir -p "$real/pt bin/.target/release" "$real/pt bin/.target/aarch64-unknown-linux-gnu/release"
+printf 'host\n' >"$real/pt bin/.target/release/ljos"
+printf 'cross\n' >"$real/pt bin/.target/aarch64-unknown-linux-gnu/release/ljos-cross"
+ln -f "$real/pt bin/.target/release/ljos" "$real/pt bin/ljos"
+ln -f "$real/pt bin/.target/aarch64-unknown-linux-gnu/release/ljos-cross" "$real/pt bin/ljos-cross"
+printf 'cross\n' >"$real/pt bin/copied"
+out="$(pinned_target "$real/pt bin" "$real/pt bin/ljos-cross")|$(pinned_target "$real/pt bin" "$real/pt bin/ljos")|$(pinned_target "$real/pt bin" "$real/pt bin/copied")"
+if [ "$out" = "aarch64-unknown-linux-gnu||" ]; then ok "a pinned program names the target cargo built it for, and nothing when that was this machine"; else bad "pinned_target gave: $out" "not:  aarch64-unknown-linux-gnu||"; fi
 
 # --- A task runs the program it built ---------------------------------------------
 
