@@ -154,14 +154,14 @@ Feature: An application installs, rolls back and removes packages while it runs
           Component.onCompleted: packages.install("hello-1.ljplug", { consent: true })
             .then(() => packages.install("hello-1.1.ljplug"))
             .then(() => packages.rollback("plugin", "org.example.hello"))
-            .then((p: any) => { console.warn(`back at ${p.version}, before it ${p.previous}`); App.quit() })
+            .then((p: any) => { console.warn(`back at ${p.version}, a step back left: ${p.previous !== null}`); App.quit() })
         }
         """
       When the author runs "ljos run Main.ljos --headless"
       Then the command exits with status 0
       And the command's output mentions "hello 1.0.0 runs"
       And the command's output mentions "hello 1.1.0 runs"
-      And the command's output mentions "back at 1.0.0, before it 1.1.0"
+      And the command's output mentions "back at 1.0.0, a step back left: false"
       And the JSON file "packages/plugin/org.example.hello/current" has "/version" equal to "1.0.0"
 
     Scenario: Removing a package switches it to nothing
@@ -187,6 +187,35 @@ Feature: An application installs, rolls back and removes packages while it runs
       And the command's output mentions "switched org.example.hello to []"
       And the command's output mentions "left 0"
       And the project has no "packages/plugin/org.example.hello"
+
+    Scenario: A change that was made is answered as made, though its record cannot be read back
+      Given the author has run "ljos package install hello-1.ljplug --root packages --yes"
+      And the author has run "ljos package install hello-1.1.ljplug --root packages --yes"
+      And the file "packages/plugin/org.example.hello/granted.json":
+        """
+        not a record
+        """
+      And the file "Main.ljos":
+        """ljos
+        import Ljos.Core
+        import Ljos.Ui
+        import Ljos.Packages
+        Item {
+          Packages {
+            id: packages; folder: "packages"; kinds: ({ plugin: ".ljplug" })
+            onSwitched: (kind: string, id: string, entry: string) => console.warn(`switched ${id}`)
+          }
+          Component.onCompleted: packages.rollback("plugin", "org.example.hello").then(
+            (p: any) => { console.warn(`back at ${p.version}, reaches ${p.permissions}`); App.quit() },
+            (e: Error) => { console.warn(`refused: ${e.message}`); App.quit() })
+        }
+        """
+      When the author runs "ljos run Main.ljos --headless"
+      Then the command exits with status 0
+      And the command's output mentions "switched org.example.hello"
+      And the command's output mentions "back at 1.0.0, reaches null"
+      And the command's output mentions "what org.example.hello may reach is unknown"
+      And the JSON file "packages/plugin/org.example.hello/current" has "/version" equal to "1.0.0"
 
   Rule: What would harm is refused, and the promise says why
 

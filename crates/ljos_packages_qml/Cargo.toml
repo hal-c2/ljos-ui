@@ -15,5 +15,11 @@ ljos = { path = "../ljos", default-features = false }
 ljos_packages = { path = "../ljos_packages" }
 serde_json.workspace = true
 
+[dev-dependencies]
+# A promise is a JS one, so a test that reads how one was answered needs
+# the JS engine.
+ljos = { path = "../ljos", default-features = false, features = ["js"] }
+tempfile.workspace = true
+
 [lints]
 workspace = true

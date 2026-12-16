@@ -5323,6 +5323,7 @@ dependencies = [
  "ljos",
  "ljos_packages",
  "serde_json",
+ "tempfile",
 ]
 
 [[package]]

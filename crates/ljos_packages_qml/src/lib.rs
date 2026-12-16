@@ -35,14 +35,18 @@
 //!   0 keeps those.
 //! - `installed`: what is installed, one object a package: `kind`, `id`,
 //!   `version`, `previous` (or `null`), `entry` (the file URL to load) and
-//!   `permissions` (what it asks for and was granted).
+//!   `permissions` (what it asks for and was granted, or `null` when the
+//!   record of what was granted cannot be read).
 //! - `switched(kind, id, entry)`: a package's current version changed, by
 //!   an install, a rollback or a remove; `entry` is the file URL to load
 //!   now, empty when it was removed. Loading it is the application's
 //!   business: a `Loader`'s `source`, a window of its own.
 //! - `inspect(file)`, `install(file, options)`, `rollback(kind, id)`,
 //!   `remove(kind, id)`: each answers with a promise, and does its work on
-//!   the compute pool, never on the UI thread.
+//!   the compute pool, never on the UI thread. A change that was made is
+//!   answered as made: when reading the store back after it fails, the
+//!   promise still resolves, `switched` is still emitted, and the failure
+//!   is logged.
 //!
 //! ## Consent
 //!
@@ -67,7 +71,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 
 use ljos::prelude::*;
 use ljos_packages::{
-    Error, Install, Installed, Manifest, Package, Permissions, Policy, SourceCompiler, Store,
+    Install, Installed, Manifest, Package, Permissions, Policy, SourceCompiler, Store,
 };
 use serde_json::{Value as Json, json};
 
@@ -223,13 +227,15 @@ impl Packages {
         promise(e, me, "remove a package", store(e, me), move |store| {
             let _changing = CHANGING.lock().unwrap_or_else(PoisonError::into_inner);
             store.remove(&kind, &id).map_err(say)?;
-            let list = listed(&store).map_err(say)?;
+            let mut troubles = Vec::new();
+            let list = listed(&store, &mut troubles);
             Ok(Done::Switched {
                 kind,
                 id,
                 entry: String::new(),
                 answer: Json::Null,
                 list,
+                troubles,
             })
         })
     }
@@ -246,24 +252,31 @@ enum Done {
     Answer(Json),
     /// A package's current version changed: the list is read again after
     /// the change, `switched` is emitted, and then the promise is answered.
+    /// The change is made by then, so what could not be read back after it
+    /// is in `troubles`, to be logged, and `list` is `None` when the list
+    /// could not be read at all.
     Switched {
         kind: String,
         id: String,
         entry: String,
         answer: Json,
-        list: Vec<Json>,
+        list: Option<Vec<Json>>,
+        troubles: Vec<String>,
     },
 }
 
 fn switched(store: &Store, installed: &Installed) -> Result<Done, String> {
     let m = &installed.manifest;
-    let answer = described(store, installed).map_err(say)?;
+    let mut troubles = Vec::new();
+    let answer = described(store, installed, &mut troubles);
+    let list = listed(store, &mut troubles);
     Ok(Done::Switched {
         kind: m.kind.clone(),
         id: m.id.clone(),
         entry: file_url(&installed.entry()),
         answer,
-        list: listed(store).map_err(say)?,
+        list,
+        troubles,
     })
 }
 
@@ -286,11 +299,20 @@ fn list(e: &Engine, me: ObjectId) {
         Some(me),
         move || {
             let _changing = CHANGING.lock().unwrap_or_else(PoisonError::into_inner);
-            listed(&store).map_err(say)
+            let mut troubles = Vec::new();
+            let list = listed(&store, &mut troubles);
+            (list, troubles)
         },
-        move |e, got| match got.unwrap_or_else(|panic| Err(panic.to_string())) {
-            Ok(list) => show(e, me, generation, list),
-            Err(why) => warn(e, &why),
+        move |e, got| match got {
+            Ok((list, troubles)) => {
+                for why in &troubles {
+                    warn(e, why);
+                }
+                if let Some(list) = list {
+                    show(e, me, generation, list);
+                }
+            }
+            Err(panic) => warn(e, &panic.to_string()),
         },
     );
     if let Err(full) = queued {
@@ -317,21 +339,38 @@ fn show(e: &Engine, me: ObjectId, generation: u64, list: Vec<Json>) {
     }
 }
 
-fn listed(store: &Store) -> Result<Vec<Json>, Error> {
-    store.list()?.iter().map(|p| described(store, p)).collect()
+/// Every package installed, each as [`described`] says it; `None`, with
+/// why in `troubles`, when the store's folders cannot be read.
+fn listed(store: &Store, troubles: &mut Vec<String>) -> Option<Vec<Json>> {
+    match store.list() {
+        Ok(all) => Some(all.iter().map(|p| described(store, p, troubles)).collect()),
+        Err(why) => {
+            troubles.push(format!("the packages cannot be listed: {why}"));
+            None
+        }
+    }
 }
 
-fn described(store: &Store, installed: &Installed) -> Result<Json, Error> {
+/// One package as a script reads it. A package whose record of what was
+/// granted cannot be read is still described, with `permissions` `null`
+/// and why in `troubles`: one damaged record does not hide the rest.
+fn described(store: &Store, installed: &Installed, troubles: &mut Vec<String>) -> Json {
     let m = &installed.manifest;
-    let allowed = store.allowed(&m.kind, &m.id)?;
-    Ok(json!({
+    let allowed = match store.allowed(&m.kind, &m.id) {
+        Ok(allowed) => permissions(&allowed),
+        Err(why) => {
+            troubles.push(format!("what {} may reach is unknown: {why}", m.id));
+            Json::Null
+        }
+    };
+    json!({
         "kind": m.kind,
         "id": m.id,
         "version": m.version.to_string(),
         "previous": installed.previous.as_ref().map(ToString::to_string),
         "entry": file_url(&installed.entry()),
-        "permissions": permissions(&allowed),
-    }))
+        "permissions": allowed,
+    })
 }
 
 fn manifest(m: &Manifest) -> Json {
@@ -407,9 +446,13 @@ fn promise<S: Send + 'static>(
                     entry,
                     answer,
                     list,
+                    troubles,
                 } => {
+                    for why in &troubles {
+                        warn(e, why);
+                    }
                     if e.is_alive(me) {
-                        if let Some(generation) = bump(e, me) {
+                        if let Some((generation, list)) = bump(e, me).zip(list) {
                             show(e, me, generation, list);
                         }
                         let args = [

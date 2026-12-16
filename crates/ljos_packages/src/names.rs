@@ -229,7 +229,8 @@ mod tests {
             assert!(is_app_name(ok), "{ok}");
         }
         for bad in [
-            "", "a/b", "a\\b", ".hidden", "..", "nul", "CON.app", "com1", "a:b", "trail.", "x ",
+            "", "a/b", "a\\b", ".hidden", "..", "nul", "CON.app", "com1", "a:b", "C:data",
+            "trail.", "x ",
         ] {
             assert!(!is_app_name(bad), "{bad}");
         }
