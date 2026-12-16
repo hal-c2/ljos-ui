@@ -264,11 +264,22 @@ fn built(
         return Ok(PathBuf::from(bin));
     }
     let root = workspace_root();
-    let built = build_command(package, kind, name)
-        .current_dir(&root)
-        .stdin(Stdio::null())
-        .output()
-        .map_err(|e| format!("cannot run cargo to build `{name}`: {e}"))?;
+    // A cold build of a program can outlast the scenario's deadline; the
+    // note makes that report say so instead of naming only the step.
+    let built = {
+        let _busy = crate::watchdog::busy(
+            &format!(
+                "building `{name}` for the steps that run it (`cargo build -p {package} {} {name}`; {var} names a built one instead)",
+                kind.flag()
+            ),
+            None,
+        );
+        build_command(package, kind, name)
+            .current_dir(&root)
+            .stdin(Stdio::null())
+            .output()
+            .map_err(|e| format!("cannot run cargo to build `{name}`: {e}"))?
+    };
     if !built.status.success() {
         return Err(format!(
             "`cargo build -p {package} {} {name}` failed:\n{}",
