@@ -21,7 +21,9 @@ use std::time::Duration;
 
 use common::*;
 use ljos_engine::{APPLICATION_PROC, Engine, ObjectId, Value};
-use ljos_quick::{INCUBATION_BUDGET, MIN_INCUBATION_BUDGET, QuickScene, incubation_budget};
+use ljos_quick::{
+    INCUBATION_BUDGET, MIN_INCUBATION_BUDGET, QuickScene, incubating, incubation_budget,
+};
 use ljos_runtime::{Clock, FrameReport, JobPoll, Lane, ProcId, Time};
 
 /// What one look at the clock costs.
@@ -530,4 +532,28 @@ fn a_fallback_made_while_the_jobs_only_yield_is_laid_out_in_that_frame() {
         (50.0, 2.0),
         "the fallback is shown before it was laid out"
     );
+}
+
+#[test]
+fn a_scene_with_nothing_left_does_not_hide_another_scenes_work() {
+    let e = busy_engine();
+    let root = load(&e, &source(LARGE));
+    let mut a = scene(&e, root, 200.0, 200.0);
+    frame(&mut a, &e);
+    start(&e, root, root);
+    frame(&mut a, &e);
+    assert!(
+        incubating(&e),
+        "the large component takes more than a frame"
+    );
+
+    // A second scene of the engine, with no jobs of its own, steps after.
+    let other = load(&e, "import QtQuick\nItem { width: 10; height: 10 }");
+    let mut b = scene(&e, other, 10.0, 10.0);
+    frame(&mut b, &e);
+    assert!(incubating(&e), "the first scene's jobs are still left");
+
+    // Gone with its scene, its jobs are no one's.
+    drop(a);
+    assert!(!incubating(&e));
 }

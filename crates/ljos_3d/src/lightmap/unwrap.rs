@@ -14,6 +14,10 @@ use crate::mesh::Mesh;
 
 /// Empty texels round each chart.
 pub(crate) const PAD: f32 = 2.0;
+/// The most grid cells a face is filed under when charts grow: a face
+/// wider than that, against faces of about a cell each, is kept apart and
+/// looked at whole, so that one big face does not fill the grid.
+const MOST_CELLS: u64 = 64;
 /// The cosine of the widest turn between a chart's first face and any of
 /// its others: under 26 degrees, so that a chart lies flat without folds.
 const SAME_WAY: f32 = 0.9;
@@ -70,20 +74,20 @@ pub(crate) fn unwrap(
         .collect();
     let charts = grow_charts(mesh, &tris, &positions, &normals);
 
-    // No chart is wider than the mesh: past a few sides' worth of texels
-    // across the whole of it, more texels a unit are only made fewer
-    // below, if they do not first overflow the floats charts are laid in.
-    let (mut lo, mut hi) = ([f32::MAX; 3], [f32::MIN; 3]);
-    for p in &positions {
-        for k in 0..3 {
-            lo[k] = lo[k].min(p[k]);
-            hi[k] = hi[k].max(p[k]);
-        }
-    }
-    let across = length(sub(hi, lo));
+    // Past a few sides' worth of texels across the widest chart, more
+    // texels a unit are only made fewer below, if they do not first
+    // overflow the floats charts are laid in. The widest chart, not the
+    // mesh: charts far apart in the world lie side by side in the map.
+    let widest = charts
+        .iter()
+        .map(|c| {
+            let laid = flatten(c, &tris, &positions, &normals, 1.0);
+            laid.size[0].max(laid.size[1]) - 2.0 * PAD
+        })
+        .fold(0.0f32, f32::max);
     let mut density = texels_per_unit.max(1e-6);
-    if across.is_finite() && across > 0.0 {
-        density = density.min(4.0 * max_side as f32 / across);
+    if widest.is_finite() && widest > 0.0 {
+        density = density.min(4.0 * max_side as f32 / widest);
     }
     loop {
         let mut laid: Vec<Chart> = charts
@@ -130,12 +134,6 @@ fn grow_charts(
         .sum();
     let cell = (edges_total / (3 * tris.len().max(1)) as f32).max(1e-6);
     let touch = cell * 1e-4;
-    let cells = |f: &[[f32; 2]; 3]| {
-        let lo = [0, 1].map(|k| (f.iter().map(|c| c[k]).fold(f32::MAX, f32::min) / cell).floor());
-        let hi = [0, 1].map(|k| (f.iter().map(|c| c[k]).fold(f32::MIN, f32::max) / cell).floor());
-        let (lo, hi) = (lo.map(|x| x as i64), hi.map(|x| x as i64));
-        (lo[1]..=hi[1]).flat_map(move |y| (lo[0]..=hi[0]).map(move |x| (x, y)))
-    };
     // A vertex by where it is, as a mesh repeats one for each normal or UV
     // it has; whole bits, as a shared corner is the same number.
     let mut at: HashMap<[u32; 3], u32> = HashMap::new();
@@ -164,11 +162,11 @@ fn grow_charts(
         let mut members = vec![seed];
         chart_of[seed] = id;
         let axes = plane(normals[seed]);
-        let mut laid: HashMap<(i64, i64), Vec<[[f32; 2]; 3]>> = HashMap::new();
-        let seed_flat = lay(tris[seed], positions, axes);
-        for c in cells(&seed_flat) {
-            laid.entry(c).or_default().push(seed_flat);
-        }
+        // Laid from the seed's first corner, so that a chart far from the
+        // world's origin keeps the precision of its floats.
+        let origin = positions[tris[seed][0] as usize];
+        let mut laid = Laid::new(cell, touch);
+        laid.add(lay(tris[seed], positions, origin, axes));
         let mut next = 0;
         while next < members.len() {
             let t = tris[members[next]];
@@ -181,17 +179,11 @@ fn grow_charts(
                     {
                         continue;
                     }
-                    let flat = lay(tris[other], positions, axes);
-                    let covers = cells(&flat).any(|c| {
-                        laid.get(&c)
-                            .is_some_and(|there| there.iter().any(|t| overlap(t, &flat, touch)))
-                    });
-                    if covers {
+                    let flat = lay(tris[other], positions, origin, axes);
+                    if laid.covers(&flat) {
                         continue;
                     }
-                    for c in cells(&flat) {
-                        laid.entry(c).or_default().push(flat);
-                    }
+                    laid.add(flat);
                     chart_of[other] = id;
                     members.push(other);
                 }
@@ -202,6 +194,74 @@ fn grow_charts(
     charts
 }
 
+/// A chart's faces laid flat, filed by the grid cells they cover; one
+/// that covers more than [`MOST_CELLS`] is kept apart, looked at by every
+/// face, so that no face costs more than that many cells.
+struct Laid {
+    cell: f32,
+    touch: f32,
+    faces: Vec<[[f32; 2]; 3]>,
+    grid: HashMap<(i64, i64), Vec<usize>>,
+    big: Vec<usize>,
+}
+
+impl Laid {
+    fn new(cell: f32, touch: f32) -> Self {
+        Self {
+            cell,
+            touch,
+            faces: Vec::new(),
+            grid: HashMap::new(),
+            big: Vec::new(),
+        }
+    }
+
+    /// The cells `f`'s bounds cover, when they are no more than
+    /// [`MOST_CELLS`].
+    fn cells(&self, f: &[[f32; 2]; 3]) -> Option<impl Iterator<Item = (i64, i64)> + use<>> {
+        let bound = |k: usize, pick: fn(f32, f32) -> f32, from: f32| {
+            // `as` saturates, and a NaN is 0.
+            (f.iter().map(|c| c[k]).fold(from, pick) / self.cell).floor() as i64
+        };
+        let lo = [bound(0, f32::min, f32::MAX), bound(1, f32::min, f32::MAX)];
+        let hi = [bound(0, f32::max, f32::MIN), bound(1, f32::max, f32::MIN)];
+        let count = (0..2)
+            .map(|k| (hi[k].saturating_sub(lo[k]) as u64).saturating_add(1))
+            .fold(1u64, u64::saturating_mul);
+        (count <= MOST_CELLS)
+            .then(|| (lo[1]..=hi[1]).flat_map(move |y| (lo[0]..=hi[0]).map(move |x| (x, y))))
+    }
+
+    fn add(&mut self, flat: [[f32; 2]; 3]) {
+        let i = self.faces.len();
+        self.faces.push(flat);
+        match self.cells(&flat) {
+            Some(cells) => {
+                for c in cells {
+                    self.grid.entry(c).or_default().push(i);
+                }
+            }
+            None => self.big.push(i),
+        }
+    }
+
+    /// Whether `flat` covers any face laid already.
+    fn covers(&self, flat: &[[f32; 2]; 3]) -> bool {
+        let meets = |i: &usize| overlap(&self.faces[*i], flat, self.touch);
+        match self.cells(flat) {
+            Some(mut cells) => {
+                self.big.iter().any(meets)
+                    || cells.any(|c| {
+                        self.grid
+                            .get(&c)
+                            .is_some_and(|there| there.iter().any(meets))
+                    })
+            }
+            None => (0..self.faces.len()).any(|i| meets(&i)),
+        }
+    }
+}
+
 fn flatten(
     members: &[usize],
     tris: &[[u32; 3]],
@@ -210,13 +270,16 @@ fn flatten(
     density: f32,
 ) -> Chart {
     let (u, v) = plane(normals[members[0]]);
+    // From the first corner, as `lay` does, for the precision of a chart
+    // far from the world's origin.
+    let origin = positions[tris[members[0]][0] as usize];
     let mut min = [f32::MAX; 2];
     let mut max = [f32::MIN; 2];
     let flat: Vec<[[f32; 2]; 3]> = members
         .iter()
         .map(|&t| {
             tris[t].map(|i| {
-                let p = positions[i as usize];
+                let p = sub(positions[i as usize], origin);
                 let q = [dot(p, u) * density, dot(p, v) * density];
                 for k in 0..2 {
                     min[k] = min[k].min(q[k]);
@@ -250,10 +313,10 @@ fn plane(n: V3) -> (V3, V3) {
     (u, cross(n, u))
 }
 
-/// A face laid on the plane `axes` cross, in world units.
-fn lay(tri: [u32; 3], positions: &[V3], (u, v): (V3, V3)) -> [[f32; 2]; 3] {
+/// A face laid on the plane `axes` cross through `origin`, in world units.
+fn lay(tri: [u32; 3], positions: &[V3], origin: V3, (u, v): (V3, V3)) -> [[f32; 2]; 3] {
     tri.map(|i| {
-        let p = positions[i as usize];
+        let p = sub(positions[i as usize], origin);
         [dot(p, u), dot(p, v)]
     })
 }
@@ -443,6 +506,49 @@ mod tests {
         assert!(layout.width <= 256 && layout.height <= 256);
         let a = &layout.corners[0];
         assert!(area(a).abs() > 1000.0, "laid out flat: {a:?}");
+    }
+
+    #[test]
+    fn charts_far_apart_keep_the_texels_a_unit_asks_for() {
+        // Two 100 by 100 squares a million units apart: the map holds the
+        // two side by side, not the empty world between them.
+        let square = |x: f32| {
+            [
+                [[x, 0.0, 0.0], [x + 100.0, 0.0, 0.0], [x, 100.0, 0.0]],
+                [
+                    [x + 100.0, 0.0, 0.0],
+                    [x + 100.0, 100.0, 0.0],
+                    [x, 100.0, 0.0],
+                ],
+            ]
+        };
+        let mesh = faces(&[square(0.0), square(1e6)].concat());
+        let layout = unwrap(&mesh, &Mat4::IDENTITY, 0.5, 4096).expect("fits");
+        for t in &layout.corners {
+            let side = [0, 1].map(|k| {
+                t.iter().map(|c| c[k]).fold(f32::MIN, f32::max)
+                    - t.iter().map(|c| c[k]).fold(f32::MAX, f32::min)
+            });
+            assert!((side[0] - 50.0).abs() < 1.0, "{side:?}");
+            assert!((side[1] - 50.0).abs() < 1.0, "{side:?}");
+        }
+    }
+
+    #[test]
+    fn a_face_over_many_cells_among_small_ones_is_still_checked() {
+        // Many small faces make the grid's cells small; one big face over
+        // all of them would cover thousands. It still keeps a small face
+        // folded back over it out of its chart.
+        let mut list = vec![
+            [[0.0, 0.0, 0.0], [1000.0, 0.0, 0.0], [0.0, 1000.0, 0.0]],
+            [[0.0, 0.0, 0.0], [1000.0, 0.0, 0.0], [10.0, 5.0, 1.0]],
+        ];
+        for i in 0..200 {
+            let x = 2000.0 + i as f32 * 2.0;
+            list.push([[x, 0.0, 0.0], [x + 1.0, 0.0, 0.0], [x, 1.0, 0.0]]);
+        }
+        let layout = unwrap(&faces(&list), &Mat4::IDENTITY, 0.01, 4096).expect("fits");
+        assert_ne!(layout.charts[0], layout.charts[1]);
     }
 
     #[test]

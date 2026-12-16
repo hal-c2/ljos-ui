@@ -67,6 +67,9 @@ struct State {
     threads: usize,
     parked: usize,
     shutdown: bool,
+    /// What [`ComputePool::when_room`] keeps until a job leaves a full
+    /// queue.
+    room: Vec<Work>,
 }
 
 struct Shared {
@@ -186,6 +189,9 @@ impl ComputePool {
                     s.threads -= 1;
                     if s.threads == 0 {
                         s.queue.clear();
+                        let room = std::mem::take(&mut s.room);
+                        drop(s);
+                        run_all(room);
                         return Err(PoolFull { capacity: 0 });
                     }
                 }
@@ -193,6 +199,20 @@ impl ComputePool {
         }
         self.shared.work.notify_one();
         Ok(())
+    }
+
+    /// Runs `then` once there is room in the queue for a job: at once,
+    /// on this thread, when there is now, else on the pool thread that
+    /// takes the next job off the full queue. For work [`spawn`](Self::spawn)
+    /// refused with [`PoolFull`], to be tried again without polling.
+    pub fn when_room(&self, then: impl FnOnce() + Send + 'static) {
+        let mut s = self.shared.lock();
+        if s.queue.len() < self.shared.capacity {
+            drop(s);
+            then();
+            return;
+        }
+        s.room.push(Box::new(then));
     }
 
     /// Block until no job is waiting or running. For tests and shutdown; the
@@ -210,7 +230,9 @@ fn worker(shared: &Shared) {
     loop {
         if let Some(job) = s.queue.pop() {
             s.running += 1;
+            let room = std::mem::take(&mut s.room);
             drop(s);
+            run_all(room);
             // A panicking job must not take the thread with it: the pool
             // would silently shrink. Whoever waits for the job's message sees
             // its sender dropped.
@@ -229,6 +251,13 @@ fn worker(shared: &Shared) {
         }
     }
     s.threads -= 1;
+}
+
+/// Each of `jobs`, one that panics taking none of the others with it.
+fn run_all(jobs: Vec<Work>) {
+    for job in jobs {
+        let _ = catch_unwind(AssertUnwindSafe(job));
+    }
 }
 
 impl Drop for ComputePool {
@@ -264,6 +293,35 @@ mod tests {
         assert_ne!(rx.recv().unwrap(), here);
         pool.wait_idle();
         assert_eq!(pool.pending(), 0);
+    }
+
+    #[test]
+    fn what_waits_for_room_runs_when_a_job_leaves_a_full_queue() {
+        let pool = ComputePool::new(1, 1);
+        let (hold_tx, hold_rx) = mpsc::channel::<()>();
+        let (running_tx, running_rx) = mpsc::channel::<()>();
+        pool.spawn(Lane::Visible, move || {
+            running_tx.send(()).unwrap();
+            let _ = hold_rx.recv();
+        })
+        .unwrap();
+        running_rx.recv().unwrap();
+        // The thread is busy and the one place in the queue taken.
+        pool.spawn(Lane::Visible, || {}).unwrap();
+        assert_eq!(
+            pool.spawn(Lane::Visible, || {}),
+            Err(PoolFull { capacity: 1 })
+        );
+        let (room_tx, room_rx) = mpsc::channel::<()>();
+        let told = room_tx.clone();
+        pool.when_room(move || told.send(()).unwrap());
+        assert!(room_rx.try_recv().is_err(), "no room yet");
+        hold_tx.send(()).unwrap();
+        room_rx.recv().unwrap();
+        pool.wait_idle();
+        // With room now, at once.
+        pool.when_room(move || room_tx.send(()).unwrap());
+        assert!(room_rx.try_recv().is_ok());
     }
 
     #[test]

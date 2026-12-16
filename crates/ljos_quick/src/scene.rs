@@ -13,7 +13,7 @@
 //! item that is hidden or outside the viewport never evaluates its
 //! `color` binding.
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::rc::Rc;
 use std::sync::Arc;
@@ -830,15 +830,23 @@ pub(crate) fn reordered(e: &Engine, item: ObjectId) {
     mark_shown(e, item, |s| s.set(item, Dirty::STRUCTURE, |_| ()));
 }
 
-/// Whether the scene's last step 7 left creation jobs for a later frame.
+/// Per scene of the engine, whether its last step 7 left creation jobs
+/// for a later frame. Each scene holds its own flag; a scene dropped
+/// takes its share with it.
 #[derive(Default)]
-struct IncubationLeft(std::cell::Cell<bool>);
+struct IncubationLeft(RefCell<Vec<std::rc::Weak<Cell<bool>>>>);
 
 /// Whether something asked to be made is not made yet: a job waiting for
-/// the scene's next step 7, or one that step began and left for a later
-/// frame. Not tracked: a frame runs while it is true.
+/// a scene's next step 7, or one a scene's step began and left for a
+/// later frame. Not tracked: a frame runs while it is true.
 pub fn incubating(engine: &Engine) -> bool {
-    engine.has_incubations() || engine.extension::<IncubationLeft>().0.get()
+    engine.has_incubations()
+        || engine
+            .extension::<IncubationLeft>()
+            .0
+            .borrow()
+            .iter()
+            .any(|left| left.upgrade().is_some_and(|left| left.get()))
 }
 
 /// [`Engine::on_incubated`]: the item an incubation made, left out of its
@@ -1584,6 +1592,9 @@ pub struct QuickScene {
     pub(crate) touch: crate::touch::Touches,
     /// Creation jobs of asynchronous Loaders, run a slice per frame.
     incubator: Scheduler<()>,
+    /// Whether [`Self::incubator`] has jobs left, as [`incubating`] reads
+    /// it; registered with the engine at the first step 7.
+    incubation_left: Option<Rc<Cell<bool>>>,
     /// What the creation jobs of the last frame that ran any cost, until a
     /// development tool takes it (`take_incubation_report`).
     incubation: Option<ljos_runtime::FrameReport>,
@@ -1693,6 +1704,7 @@ impl QuickScene {
             watch: crate::live_input::SceneWatch::default(),
             touch: crate::touch::Touches::default(),
             incubator: Scheduler::new(),
+            incubation_left: None,
             incubation: None,
             incubation_budget: INCUBATION_BUDGET,
             a11y,
@@ -2303,7 +2315,15 @@ impl QuickScene {
     /// engine's clock. Returns whether any are left for the next frame.
     fn incubate(&mut self, engine: &Engine) -> bool {
         let left = self.incubate_some(engine);
-        engine.extension::<IncubationLeft>().0.set(left);
+        let flag = self.incubation_left.get_or_insert_with(|| {
+            let flag = Rc::new(Cell::new(false));
+            let scenes = engine.extension::<IncubationLeft>();
+            let mut scenes = scenes.0.borrow_mut();
+            scenes.retain(|s| s.strong_count() > 0);
+            scenes.push(Rc::downgrade(&flag));
+            flag
+        });
+        flag.set(left);
         left
     }
 

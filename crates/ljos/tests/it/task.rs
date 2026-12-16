@@ -298,29 +298,41 @@ fn a_panicking_done_is_a_fault_and_other_answers_still_arrive() {
 }
 
 #[test]
-fn what_waits_for_room_runs_once_when_a_task_ends() {
+fn what_waits_for_room_runs_once_at_the_next_delivery_when_there_is_room() {
+    // The global pool is far from full here: room now means the next
+    // delivery, not the end of some task.
     let engine = ljos::engine();
-    let (go_tx, go_rx) = mpsc::channel::<()>();
-    spawn(
-        &engine,
-        move || go_rx.recv().expect("test lets it end"),
-        |_, _: Result<(), _>| {},
-    )
-    .expect("queued");
     let runs = Rc::new(Cell::new(0u32));
     let counted = Rc::clone(&runs);
     when_room(&engine, move |_| counted.set(counted.get() + 1));
-
-    // Nothing has ended: delivering what there is runs nothing.
-    Platform::of(&engine).deliver(&engine);
-    assert_eq!(runs.get(), 0);
-
-    go_tx.send(()).expect("work is waiting");
+    assert_eq!(runs.get(), 0, "only on the Engine thread's delivery");
     finish(&engine);
     assert_eq!(runs.get(), 1);
 
-    // Once: the next task's end does not run it again.
+    // Once.
     spawn(&engine, || (), |_, _: Result<(), _>| {}).expect("queued");
     finish(&engine);
     assert_eq!(runs.get(), 1);
+}
+
+#[test]
+fn a_panicking_room_callback_is_a_fault_and_the_others_still_run() {
+    let engine = ljos::engine();
+    let runs = Rc::new(Cell::new(0u32));
+    let before = Rc::clone(&runs);
+    let after = Rc::clone(&runs);
+    when_room(&engine, move |_| before.set(before.get() + 1));
+    when_room(&engine, |_| panic!("room panicked"));
+    when_room(&engine, move |_| after.set(after.get() + 1));
+    finish(&engine);
+    assert_eq!(runs.get(), 2);
+    let faults = engine.faults();
+    assert_eq!(faults.len(), 1);
+    assert_eq!(faults[0].message(), "room panicked");
+
+    // Asking again after a panic still works.
+    let again = Rc::clone(&runs);
+    when_room(&engine, move |_| again.set(again.get() + 1));
+    finish(&engine);
+    assert_eq!(runs.get(), 3);
 }
