@@ -1141,6 +1141,11 @@ pub(crate) fn apply(e: &Engine, me: ObjectId, event: Event) {
         }
         Event::Permission { id, origin, kind } => ask_permission(e, me, id, &origin, kind),
         Event::PermissionGone { id } => {
+            e.log(
+                LogLevel::Debug,
+                crate::CATEGORY,
+                asked_line(id, Asked::Gone),
+            );
             let asked = e
                 .with::<WebEngineView, _>(me, |v| v.run.asked.clone())
                 .unwrap_or_default();
@@ -1195,6 +1200,11 @@ fn ask_permission(e: &Engine, me: ObjectId, id: u64, origin: &str, kind: i32) {
         return;
     };
     let _ = e.with_mut::<WebEngineView, _>(me, |v| v.run.asked.push(permission));
+    e.log(
+        LogLevel::Debug,
+        crate::CATEGORY,
+        asked_line(id, Asked::Asked { origin, kind }),
+    );
     // A page nobody answers waits, as it would for a person to.
     let _ = e.emit_by_name(me, "permissionRequested", &[Value::Object(permission)]);
 }
@@ -1216,8 +1226,43 @@ pub(crate) fn answer_permission(e: &Engine, permission: ObjectId, allow: bool) {
         permission_state::DENIED
     };
     let _ = e.set_internal(permission, WebEnginePermission::STATE, state);
+    e.log(
+        LogLevel::Debug,
+        crate::CATEGORY,
+        asked_line(id, Asked::Answered { allow }),
+    );
     if let Some(b) = view.and_then(|v| browser(e, v)) {
         b.answer(id, allow);
+    }
+}
+
+/// What happened to a question a page asked its view.
+#[derive(Clone, Copy, Debug)]
+enum Asked<'a> {
+    /// It came to the view: `permissionRequested`.
+    Asked { origin: &'a str, kind: i32 },
+    /// The view answered it.
+    Answered { allow: bool },
+    /// Its page went before the view answered.
+    Gone,
+}
+
+/// What the log says, at debug, of a question's way through the view.
+/// A page that heard what it should not have is often seen once (#542):
+/// with these beside the browser's own notes, the log's last lines say
+/// whether the view was asked and what it said, and so whether the page's
+/// answer came from the view or from the browser.
+fn asked_line(id: u64, what: Asked<'_>) -> String {
+    match what {
+        Asked::Asked { origin, kind } => format!(
+            "WebEngineView: {origin:?} asked for permission type {kind}, and the view is asked \
+             (question {id})"
+        ),
+        Asked::Answered { allow } => format!(
+            "WebEngineView: question {id} is {} by the view",
+            if allow { "granted" } else { "denied" }
+        ),
+        Asked::Gone => format!("WebEngineView: question {id} went with its page, unanswered"),
     }
 }
 
@@ -1595,4 +1640,39 @@ fn keep_frame(run: &mut Run, frame: Option<ImageHandle>) {
 /// The browser of `me`, for the input hooks.
 pub(crate) fn browser_of(e: &Engine, me: ObjectId) -> Option<Rc<dyn Browser>> {
     browser(e, me)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Asked, asked_line};
+
+    /// A question's way through the view reads apart from a question the
+    /// view never had: the scenarios look for "the view is not asked", and
+    /// a view that was asked must not be taken for one that was not.
+    #[test]
+    fn a_question_s_way_through_the_view_is_said_and_not_taken_for_one_unasked() {
+        let lines = [
+            asked_line(
+                3,
+                Asked::Asked {
+                    origin: "http://127.0.0.1:8000/",
+                    kind: 7,
+                },
+            ),
+            asked_line(3, Asked::Answered { allow: false }),
+            asked_line(3, Asked::Gone),
+        ];
+        assert_eq!(
+            lines,
+            [
+                "WebEngineView: \"http://127.0.0.1:8000/\" asked for permission type 7, and the \
+                 view is asked (question 3)",
+                "WebEngineView: question 3 is denied by the view",
+                "WebEngineView: question 3 went with its page, unanswered",
+            ]
+        );
+        for line in &lines {
+            assert!(!line.contains("the view is not asked"), "{line}");
+        }
+    }
 }
