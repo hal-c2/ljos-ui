@@ -40,8 +40,15 @@ struct Chart {
 }
 
 /// `mesh`, placed by `world`, laid out at `texels_per_unit` texels a world
-/// unit in a map no side of which is over `max_side`.
-pub(crate) fn unwrap(mesh: &Mesh, world: &Mat4, texels_per_unit: f32, max_side: u32) -> Layout {
+/// unit in a map no side of which is over `max_side`; none when its charts
+/// cannot fit, as each keeps a texel and the room round it however few
+/// texels a unit it is given.
+pub(crate) fn unwrap(
+    mesh: &Mesh,
+    world: &Mat4,
+    texels_per_unit: f32,
+    max_side: u32,
+) -> Option<Layout> {
     let world_of = |p: [f32; 3]| {
         let w = world.transform_point(Vec3::new(p[0], p[1], p[2]));
         [w.x, w.y, w.z]
@@ -71,8 +78,11 @@ pub(crate) fn unwrap(mesh: &Mesh, world: &Mat4, texels_per_unit: f32, max_side: 
             .collect();
         let (width, height) = pack(&mut laid);
         let side = width.max(height);
-        if side <= max_side as f32 || density < 1e-6 {
-            return emit(mesh, &tris, laid, width.max(1.0), height.max(1.0));
+        if side <= max_side as f32 {
+            return Some(emit(mesh, &tris, laid, width.max(1.0), height.max(1.0)));
+        }
+        if density < 1e-6 {
+            return None;
         }
         // Too big: fewer texels a unit, a little under what would just fit
         // as the room between charts does not shrink.
@@ -271,7 +281,7 @@ mod tests {
     #[test]
     fn a_cube_lies_flat_in_six_charts_that_do_not_overlap() {
         let mesh = Mesh::primitive(Primitive::Cube);
-        let layout = unwrap(&mesh, &Mat4::IDENTITY, 0.5, 4096);
+        let layout = unwrap(&mesh, &Mat4::IDENTITY, 0.5, 4096).expect("fits");
         // Six 50-texel faces, each with its room round it.
         assert!(layout.width >= 54 && layout.height >= 54);
         assert!(layout.width * layout.height < 6 * 60 * 60);
@@ -299,8 +309,16 @@ mod tests {
     #[test]
     fn a_map_too_big_for_the_device_is_made_smaller() {
         let mesh = Mesh::primitive(Primitive::Rectangle);
-        let layout = unwrap(&mesh, &Mat4::IDENTITY, 100.0, 256);
+        let layout = unwrap(&mesh, &Mat4::IDENTITY, 100.0, 256).expect("fits");
         assert!(layout.width <= 256 && layout.height <= 256);
         assert!(layout.width > 128, "it fills what it may: {}", layout.width);
+    }
+
+    #[test]
+    fn charts_that_cannot_fit_however_small_lay_out_nothing() {
+        // Six charts, each at least a texel and the room round it: more
+        // than a side of 8 holds at any density.
+        let mesh = Mesh::primitive(Primitive::Cube);
+        assert!(unwrap(&mesh, &Mat4::IDENTITY, 0.5, 8).is_none());
     }
 }

@@ -151,7 +151,8 @@ impl TextureData {
             _ => 4,
         };
         let count = self.width as usize * self.height as usize;
-        let expected = count * stride;
+        // usize::MAX for a size too big to count, which no data holds.
+        let expected = count.saturating_mul(stride);
         if self.bytes.len() < expected {
             return Err(TextureDataError::Size {
                 width: self.width,
@@ -311,8 +312,19 @@ mod tests {
             compressed.image().unwrap_err(),
             TextureDataError::Compressed("BC1")
         );
-        let short = TextureData { width: 2, ..data };
+        let short = TextureData {
+            width: 2,
+            ..data.clone()
+        };
         assert!(matches!(short.image(), Err(TextureDataError::Size { .. })));
+        // Too many bytes to count: refused, not wrapped round to a few.
+        let huge = TextureData {
+            width: u32::MAX,
+            height: u32::MAX,
+            format: format::RGBA32F,
+            ..data
+        };
+        assert!(matches!(huge.image(), Err(TextureDataError::Size { .. })));
     }
 
     #[test]
