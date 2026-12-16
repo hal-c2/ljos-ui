@@ -142,6 +142,11 @@ fn source_of(e: &Engine, view: ObjectId) -> String {
 /// The lightmap file of `view`'s scene, read for the model `model` if it
 /// is not yet: `None` until it is, when `view` is painted again. Tracked.
 pub(crate) fn loaded(e: &Engine, view: ObjectId, model: ObjectId) -> Option<Arc<Loaded>> {
+    // A bake lays out the meshes the scene has now, not the ones the last
+    // bake wrote.
+    if asked(e) == Asked::Bake {
+        return None;
+    }
     let url = source_of(e, view);
     crate::arrival::wait(e, view, model);
     let files = e.extension::<Files>();
@@ -177,6 +182,7 @@ fn read(e: &Engine, url: String) {
         &url,
         Box::new(move |e, got| match got {
             Ok(bytes) => parse(e, wanted, bytes),
+            Err(why) if why == crate::fetch::BUSY => refused(e, &wanted),
             // Not baked yet: the scene is drawn without its maps, as Qt's.
             Err(_) => arrived(e, &wanted, None),
         }),
@@ -215,8 +221,19 @@ fn parse(e: &Engine, url: String, bytes: Vec<u8>) {
         },
     );
     if spawned.is_err() {
-        arrived(e, &answer, None);
+        refused(e, &answer);
     }
+}
+
+/// The pool had no room to read `url`: said once, and nothing kept, so
+/// the models that wait read it again when they are drawn again.
+fn refused(e: &Engine, url: &str) {
+    let files = e.extension::<Files>();
+    if files.warned.borrow_mut().insert(format!("{url} busy")) {
+        e.warn(format!("Lightmapper: {url}: {}", crate::fetch::BUSY));
+    }
+    files.files.borrow_mut().remove(url);
+    told(e, url);
 }
 
 fn arrived(e: &Engine, url: &str, loaded: Option<Arc<Loaded>>) {
@@ -228,6 +245,12 @@ fn arrived(e: &Engine, url: &str, loaded: Option<Arc<Loaded>>) {
             None => File::Missing,
         },
     );
+    told(e, url);
+}
+
+/// The models and views waiting on `url` told it has come, or gone.
+fn told(e: &Engine, url: &str) {
+    let files = e.extension::<Files>();
     let waiting = files.waiting.borrow_mut().remove(url).unwrap_or_default();
     // Told together, as a view reads again only the models it is told of.
     e.batch(|| {
@@ -260,6 +283,8 @@ enum Asked {
 struct Bake {
     asked: Cell<Option<Asked>>,
     begun: Cell<bool>,
+    /// The views whose last paint found something still on its way.
+    held: RefCell<Vec<ObjectId>>,
 }
 
 fn asked(e: &Engine) -> Asked {
@@ -288,6 +313,21 @@ fn asked(e: &Engine) -> Asked {
     asked
 }
 
+/// The last of what a bake waits on came: the views it held back paint
+/// again, as nothing else may ask them to.
+pub(crate) fn came(e: &Engine) {
+    let bake = e.extension::<Bake>();
+    if bake.begun.get() {
+        return;
+    }
+    let held = std::mem::take(&mut *bake.held.borrow_mut());
+    for view in held {
+        if e.is_alive(view) {
+            item::repaint(e, view);
+        }
+    }
+}
+
 /// Whether `QT_QUICK3D_BAKE_LIGHTMAPS`, set to `value`, asks for a bake:
 /// set to anything but 0.
 pub(crate) fn bakes_by_env(value: Option<&str>) -> bool {
@@ -311,6 +351,16 @@ pub(crate) fn painted(e: &Engine, view: ObjectId, scene: &Arc<Scene>) {
         && !crate::texture::reading(e)
         && !reading(e);
     if !settled {
+        let mut held = bake.held.borrow_mut();
+        if !held.contains(&view) {
+            held.push(view);
+        }
+        return;
+    }
+    // What a Loader3D makes is still to come: looked at again the next
+    // frame, which runs while anything is being made.
+    if ljos::incubating(e) {
+        item::repaint(e, view);
         return;
     }
     bake.begun.set(true);

@@ -8,7 +8,7 @@
 
 use std::collections::HashMap;
 
-use super::trace::{V3, cross, dot, normalize, sub};
+use super::trace::{V3, cross, dot, length, normalize, sub};
 use crate::math::{Mat4, Vec3};
 use crate::mesh::Mesh;
 
@@ -68,9 +68,23 @@ pub(crate) fn unwrap(
             normalize(cross(sub(p[1], p[0]), sub(p[2], p[0])))
         })
         .collect();
-    let charts = grow_charts(mesh, &tris, &normals);
+    let charts = grow_charts(mesh, &tris, &positions, &normals);
 
+    // No chart is wider than the mesh: past a few sides' worth of texels
+    // across the whole of it, more texels a unit are only made fewer
+    // below, if they do not first overflow the floats charts are laid in.
+    let (mut lo, mut hi) = ([f32::MAX; 3], [f32::MIN; 3]);
+    for p in &positions {
+        for k in 0..3 {
+            lo[k] = lo[k].min(p[k]);
+            hi[k] = hi[k].max(p[k]);
+        }
+    }
+    let across = length(sub(hi, lo));
     let mut density = texels_per_unit.max(1e-6);
+    if across.is_finite() && across > 0.0 {
+        density = density.min(4.0 * max_side as f32 / across);
+    }
     loop {
         let mut laid: Vec<Chart> = charts
             .iter()
@@ -91,8 +105,37 @@ pub(crate) fn unwrap(
 }
 
 /// Faces in charts: each grows from the first face left over through the
-/// edges it shares with faces that turn little from it.
-fn grow_charts(mesh: &Mesh, tris: &[[u32; 3]], normals: &[V3]) -> Vec<Vec<usize>> {
+/// edges it shares with faces that turn little from it and that, laid on
+/// the first face's plane, cover none of the chart already there: two
+/// faces on one texel would read one light.
+fn grow_charts(
+    mesh: &Mesh,
+    tris: &[[u32; 3]],
+    positions: &[V3],
+    normals: &[V3],
+) -> Vec<Vec<usize>> {
+    // The faces laid flat are found by a grid of about a face a cell.
+    let edges_total: f32 = tris
+        .iter()
+        .map(|t| {
+            (0..3)
+                .map(|k| {
+                    length(sub(
+                        positions[t[(k + 1) % 3] as usize],
+                        positions[t[k] as usize],
+                    ))
+                })
+                .sum::<f32>()
+        })
+        .sum();
+    let cell = (edges_total / (3 * tris.len().max(1)) as f32).max(1e-6);
+    let touch = cell * 1e-4;
+    let cells = |f: &[[f32; 2]; 3]| {
+        let lo = [0, 1].map(|k| (f.iter().map(|c| c[k]).fold(f32::MAX, f32::min) / cell).floor());
+        let hi = [0, 1].map(|k| (f.iter().map(|c| c[k]).fold(f32::MIN, f32::max) / cell).floor());
+        let (lo, hi) = (lo.map(|x| x as i64), hi.map(|x| x as i64));
+        (lo[1]..=hi[1]).flat_map(move |y| (lo[0]..=hi[0]).map(move |x| (x, y)))
+    };
     // A vertex by where it is, as a mesh repeats one for each normal or UV
     // it has; whole bits, as a shared corner is the same number.
     let mut at: HashMap<[u32; 3], u32> = HashMap::new();
@@ -120,6 +163,12 @@ fn grow_charts(mesh: &Mesh, tris: &[[u32; 3]], normals: &[V3]) -> Vec<Vec<usize>
         let id = charts.len();
         let mut members = vec![seed];
         chart_of[seed] = id;
+        let axes = plane(normals[seed]);
+        let mut laid: HashMap<(i64, i64), Vec<[[f32; 2]; 3]>> = HashMap::new();
+        let seed_flat = lay(tris[seed], positions, axes);
+        for c in cells(&seed_flat) {
+            laid.entry(c).or_default().push(seed_flat);
+        }
         let mut next = 0;
         while next < members.len() {
             let t = tris[members[next]];
@@ -127,12 +176,24 @@ fn grow_charts(mesh: &Mesh, tris: &[[u32; 3]], normals: &[V3]) -> Vec<Vec<usize>
             for k in 0..3 {
                 let (a, b) = (place[t[k] as usize], place[t[(k + 1) % 3] as usize]);
                 for &other in &edges[&(a.min(b), a.max(b))] {
-                    if chart_of[other] == usize::MAX
-                        && dot(normals[other], normals[seed]) > SAME_WAY
+                    if chart_of[other] != usize::MAX
+                        || dot(normals[other], normals[seed]) <= SAME_WAY
                     {
-                        chart_of[other] = id;
-                        members.push(other);
+                        continue;
                     }
+                    let flat = lay(tris[other], positions, axes);
+                    let covers = cells(&flat).any(|c| {
+                        laid.get(&c)
+                            .is_some_and(|there| there.iter().any(|t| overlap(t, &flat, touch)))
+                    });
+                    if covers {
+                        continue;
+                    }
+                    for c in cells(&flat) {
+                        laid.entry(c).or_default().push(flat);
+                    }
+                    chart_of[other] = id;
+                    members.push(other);
                 }
             }
         }
@@ -148,15 +209,7 @@ fn flatten(
     normals: &[V3],
     density: f32,
 ) -> Chart {
-    let n = normals[members[0]];
-    // Any way across the plane will do; the one least like the normal.
-    let helper = if n[0].abs() < 0.9 {
-        [1.0, 0.0, 0.0]
-    } else {
-        [0.0, 1.0, 0.0]
-    };
-    let u = normalize(cross(helper, n));
-    let v = cross(n, u);
+    let (u, v) = plane(normals[members[0]]);
     let mut min = [f32::MAX; 2];
     let mut max = [f32::MIN; 2];
     let flat: Vec<[[f32; 2]; 3]> = members
@@ -183,6 +236,46 @@ fn flatten(
         ],
         at: [0.0; 2],
     }
+}
+
+/// Two ways across the plane facing `n`.
+fn plane(n: V3) -> (V3, V3) {
+    // Any will do; the one least like the normal.
+    let helper = if n[0].abs() < 0.9 {
+        [1.0, 0.0, 0.0]
+    } else {
+        [0.0, 1.0, 0.0]
+    };
+    let u = normalize(cross(helper, n));
+    (u, cross(n, u))
+}
+
+/// A face laid on the plane `axes` cross, in world units.
+fn lay(tri: [u32; 3], positions: &[V3], (u, v): (V3, V3)) -> [[f32; 2]; 3] {
+    tri.map(|i| {
+        let p = positions[i as usize];
+        [dot(p, u), dot(p, v)]
+    })
+}
+
+/// Whether the insides of two flat faces meet; faces that only touch,
+/// within `touch`, do not.
+fn overlap(a: &[[f32; 2]; 3], b: &[[f32; 2]; 3], touch: f32) -> bool {
+    let span = |t: &[[f32; 2]; 3], n: [f32; 2]| {
+        t.iter()
+            .map(|c| c[0] * n[0] + c[1] * n[1])
+            .fold((f32::MAX, f32::MIN), |(lo, hi), x| (lo.min(x), hi.max(x)))
+    };
+    // Two convex shapes apart have an edge of one that parts them.
+    !(a.iter().zip(a.iter().cycle().skip(1)))
+        .chain(b.iter().zip(b.iter().cycle().skip(1)))
+        .any(|(p, q)| {
+            let n = [q[1] - p[1], p[0] - q[0]];
+            let room = touch * (n[0] * n[0] + n[1] * n[1]).sqrt();
+            let (alo, ahi) = span(a, n);
+            let (blo, bhi) = span(b, n);
+            ahi <= blo + room || bhi <= alo + room
+        })
 }
 
 /// Places the charts in rows, tallest first; the map's width and height.
@@ -312,6 +405,44 @@ mod tests {
         let layout = unwrap(&mesh, &Mat4::IDENTITY, 100.0, 256).expect("fits");
         assert!(layout.width <= 256 && layout.height <= 256);
         assert!(layout.width > 128, "it fills what it may: {}", layout.width);
+    }
+
+    /// A mesh of `faces`, each three corners of its own.
+    fn faces(faces: &[[[f32; 3]; 3]]) -> Mesh {
+        Mesh {
+            positions: faces.iter().flatten().copied().collect(),
+            normals: vec![[0.0, 0.0, 1.0]; faces.len() * 3],
+            indices: (0..faces.len() as u32 * 3).collect(),
+            ..Mesh::default()
+        }
+    }
+
+    #[test]
+    fn a_face_folded_back_over_its_neighbour_starts_a_chart_of_its_own() {
+        // Both face about +Z and share an edge, the second folded over the
+        // first: laid on one plane they would cover the same texels.
+        let mesh = faces(&[
+            [[0.0, 0.0, 0.0], [4.0, 0.0, 0.0], [0.0, 4.0, 0.0]],
+            [[0.0, 0.0, 0.0], [4.0, 0.0, 0.0], [1.0, 2.0, 0.5]],
+        ]);
+        let layout = unwrap(&mesh, &Mat4::IDENTITY, 4.0, 4096).expect("fits");
+        assert_ne!(layout.charts[0], layout.charts[1]);
+        // Two faces side by side on one plane stay one chart.
+        let mesh = faces(&[
+            [[0.0, 0.0, 0.0], [4.0, 0.0, 0.0], [0.0, 4.0, 0.0]],
+            [[4.0, 0.0, 0.0], [4.0, 4.0, 0.0], [0.0, 4.0, 0.0]],
+        ]);
+        let layout = unwrap(&mesh, &Mat4::IDENTITY, 4.0, 4096).expect("fits");
+        assert_eq!(layout.charts[0], layout.charts[1]);
+    }
+
+    #[test]
+    fn texels_too_many_to_count_lay_out_a_map_that_still_has_room() {
+        let mesh = Mesh::primitive(Primitive::Rectangle);
+        let layout = unwrap(&mesh, &Mat4::IDENTITY, 1e38, 256).expect("fits");
+        assert!(layout.width <= 256 && layout.height <= 256);
+        let a = &layout.corners[0];
+        assert!(area(a).abs() > 1000.0, "laid out flat: {a:?}");
     }
 
     #[test]

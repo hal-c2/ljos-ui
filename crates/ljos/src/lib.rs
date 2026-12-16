@@ -489,6 +489,13 @@ pub fn style_hints(engine: &Engine) -> Option<ObjectId> {
     ljos_quick::style_hints(engine)
 }
 
+/// Whether something asked to be made, by a `Loader` or anything that
+/// incubates, is not made yet. Not tracked: frames run while it is true.
+#[cfg(not(target_arch = "wasm32"))]
+pub fn incubating(engine: &Engine) -> bool {
+    ljos_quick::incubating(engine)
+}
+
 /// Whether the user asked for less motion
 /// (`Qt.styleHints.accessibility.motionPreference`). Tracked: a binding
 /// or a native type's tracked read that asks follows the setting.

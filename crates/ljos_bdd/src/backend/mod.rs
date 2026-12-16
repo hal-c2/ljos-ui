@@ -933,9 +933,11 @@ pub trait Files: Backend {
         Err(BackendError::NotImplemented("reading back files"))
     }
 
-    /// How many bytes the file beside the QML files holds, once
-    /// everything the application wrote has reached it; `None` when there
-    /// is no file. For files that are not text.
+    /// How many bytes the file beside the QML files holds, once the
+    /// settings the application wrote have reached it; `None` when there
+    /// is no file. For files that are not text. A file the application
+    /// writes through a request is on disk once its reply came: a
+    /// scenario waits for what the application does after that.
     fn file_size(&mut self, _name: &str) -> Result<Option<u64>> {
         Err(BackendError::NotImplemented("reading back files"))
     }

@@ -750,6 +750,11 @@ fn counted<R: 'static>(
         let waiting = e.extension::<Waiting>();
         waiting.0.set(waiting.0.get().saturating_sub(1));
         reply(e, got);
+        // Whatever path the reply took, the last one in lets a bake look
+        // again.
+        if waiting.0.get() == 0 {
+            crate::lightmap::came(e);
+        }
     }
 }
 
