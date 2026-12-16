@@ -1,5 +1,5 @@
 import QtQuick
-import QtQuick.Controls
+import Ljos.Controls
 
 // The window a bake shows while it runs: its stage, how far it is and the
 // Lightmapper's messages, with a cancel. The bake writes `stage`,

@@ -431,18 +431,27 @@ fn start_bake(e: &Engine, scene: Arc<Scene>, settings: Settings) {
             for line in said {
                 e.log(LogLevel::Info, CATEGORY, line);
             }
-            ended(
-                e,
-                window,
-                match &baked {
-                    Ok(_) => baking::Stage::Done,
-                    Err(baking::BakeError::Cancelled) => baking::Stage::Cancelled,
-                    Err(_) => baking::Stage::Failed,
-                },
-            );
+            // A cancel the bake took after its last look still stops it:
+            // the window promised that nothing is written.
+            let baked = match baked {
+                Ok(_) if live.cancel.load(Ordering::Relaxed) => Err(baking::BakeError::Cancelled),
+                baked => baked,
+            };
             match baked {
-                Ok((maps, raw)) => write_both(e, &settings.source, maps, raw),
-                Err(err) => finish(e, Err(err.to_string())),
+                Ok((maps, raw)) => {
+                    // From here the files are being written, which a cancel
+                    // would leave half done: the window takes no more.
+                    writing(e, window);
+                    write_both(e, &settings.source, maps, raw, window);
+                }
+                Err(err) => {
+                    let stage = match err {
+                        baking::BakeError::Cancelled => baking::Stage::Cancelled,
+                        _ => baking::Stage::Failed,
+                    };
+                    ended(e, window, stage);
+                    finish(e, Err(err.to_string()));
+                }
             }
         },
     );
@@ -495,16 +504,19 @@ impl Live {
     }
 
     /// On the Engine thread: what came since the last, in the window.
-    fn show(&self, e: &Engine, window: ObjectId) {
+    pub(crate) fn show(&self, e: &Engine, window: ObjectId) {
         self.posted.store(false, Ordering::Release);
         let news = std::mem::take(&mut *self.news.lock().unwrap_or_else(|e| e.into_inner()));
         // News that comes after the end is older than it.
         if !e.is_alive(window) || !e.read_by_name(window, "running").to_boolean() {
             return;
         }
-        if let Some(stage) = news.stage {
-            let _ = e.write_by_name(window, "stage", Value::from(stage.label()));
-        }
+        // Every `tell` names a stage: news without one is a delivery that
+        // found what came before it already shown, and changes nothing.
+        let Some(stage) = news.stage else {
+            return;
+        };
+        let _ = e.write_by_name(window, "stage", Value::from(stage.label()));
         let _ = e.write_by_name(window, "progress", Value::from(f64::from(news.fraction)));
         if !news.lines.is_empty() {
             let mut log = e.read_by_name(window, "log").to_js_string().to_string();
@@ -560,6 +572,14 @@ pub(crate) fn open_window(e: &Engine, live: &Arc<Live>) -> Option<ObjectId> {
     Some(window)
 }
 
+/// The bake is done and its files are being written: the window's cancel
+/// is no longer taken.
+fn writing(e: &Engine, window: Option<ObjectId>) {
+    if let Some(window) = window.filter(|w| e.is_alive(*w)) {
+        let _ = e.write_by_name(window, "running", Value::from(false));
+    }
+}
+
 /// The bake ended at `stage`: its window says so, and cancels no more.
 pub(crate) fn ended(e: &Engine, window: Option<ObjectId>, stage: baking::Stage) {
     let Some(window) = window.filter(|w| e.is_alive(*w)) else {
@@ -613,11 +633,26 @@ fn raw_url(source: &str) -> String {
     format!("{source}.raw")
 }
 
-fn write_both(e: &Engine, source: &Arc<str>, maps: Vec<u8>, raw: Vec<u8>) {
+fn write_both(
+    e: &Engine,
+    source: &Arc<str>,
+    maps: Vec<u8>,
+    raw: Vec<u8>,
+    window: Option<ObjectId>,
+) {
     let raw_at = raw_url(source);
+    // The window says Done once both files are written, Failed otherwise.
+    let written = move |e: &Engine, done: Result<(), String>| {
+        let stage = match done {
+            Ok(()) => baking::Stage::Done,
+            Err(_) => baking::Stage::Failed,
+        };
+        ended(e, window, stage);
+        finish(e, done);
+    };
     write(e, source, maps, move |e, done| match done {
-        Ok(()) => write(e, &raw_at, raw, finish),
-        Err(why) => finish(e, Err(why)),
+        Ok(()) => write(e, &raw_at, raw, written),
+        Err(why) => written(e, Err(why)),
     });
 }
 
@@ -631,6 +666,9 @@ fn write(
 ) {
     let at = url.to_owned();
     let request = Request::new(Method::Put, url.to_owned()).body(bytes);
+    // Called once: by the answer, or here when the request is refused.
+    let then = std::rc::Rc::new(Cell::new(Some(then)));
+    let answer = std::rc::Rc::clone(&then);
     let answered = move |e: &Engine, reply: Result<Response, FetchError>| {
         let done = match reply {
             Ok(response) if response.ok() => Ok(()),
@@ -638,14 +676,18 @@ fn write(
             // The error names the file itself.
             Err(err) => Err(err.to_string()),
         };
-        then(e, done);
+        if let Some(then) = answer.take() {
+            then(e, done);
+        }
     };
     if let Err(request) = Platform::of(e).request_file(request, answered) {
         // Only a local file is written: a bake does not upload.
-        finish(
-            e,
-            Err(format!("{}: only a file: URL is written", request.url)),
-        );
+        if let Some(then) = then.take() {
+            then(
+                e,
+                Err(format!("{}: only a file: URL is written", request.url)),
+            );
+        }
     }
 }
 
