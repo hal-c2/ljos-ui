@@ -325,6 +325,12 @@ fn draw_face(
     pass.draw(0..vertices, 0..1);
 }
 
+/// The probe's group the lit shader binds: its two cube maps and their
+/// sampler.
+pub(crate) fn probe_entries() -> [wgpu::BindGroupLayoutEntry; 3] {
+    [cube_entry(0), cube_entry(1), sampler_entry(2)]
+}
+
 impl Ibl {
     /// Who this renderer's uploads of this kind are kept by.
     pub(crate) fn reader(&self) -> &crate::uploads::Reader {
@@ -334,7 +340,7 @@ impl Ibl {
     pub(crate) fn new(device: &wgpu::Device) -> Self {
         let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("ljos_3d probe"),
-            entries: &[cube_entry(0), cube_entry(1), sampler_entry(2)],
+            entries: &probe_entries(),
         });
         let sampler = device.create_sampler(&wgpu::SamplerDescriptor {
             label: Some("ljos_3d probe"),

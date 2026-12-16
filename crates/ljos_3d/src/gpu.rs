@@ -291,9 +291,17 @@ struct PipelineKey {
 pub struct Renderer {
     shader: wgpu::ShaderModule,
     pipeline_layout: wgpu::PipelineLayout,
+    /// What a wireframe's edges are drawn with: the model's group binds
+    /// its corners too ([`gpu_extra::model_entries`]).
+    edge_pipeline_layout: wgpu::PipelineLayout,
     pipelines: HashMap<PipelineKey, wgpu::RenderPipeline>,
     frame_layout: wgpu::BindGroupLayout,
     model_layout: wgpu::BindGroupLayout,
+    edge_model_layout: wgpu::BindGroupLayout,
+    /// Whether a wireframe's edges are drawn without the lightmap, for
+    /// want of a texture unit for it beside the corners: on GL, which has
+    /// [`GL_TEXTURE_UNITS`] for every group of a pipeline together.
+    unbaked_edges: bool,
     model_stride: u64,
     meshes: HashMap<Primitive, GpuMesh>,
     /// An application's geometries by id: uploaded once per revision, and
@@ -340,8 +348,8 @@ pub struct Renderer {
     shadow_sampler: wgpu::Sampler,
     /// What a frame without shadows binds where the maps go.
     no_shadows: shadow::Maps,
-    /// What the model group binds as a wireframe's corners when no
-    /// wireframe is drawn ([`gpu_extra::no_corners`]).
+    /// What a wireframe's model group binds as its corners when its mesh
+    /// has none ([`gpu_extra::no_corners`]).
     no_corners: wgpu::TextureView,
 }
 
@@ -607,7 +615,7 @@ impl Target {
             model_capacity,
             renderer.model_stride,
             &joints.buffer,
-            &renderer.no_corners,
+            None,
         );
         Target {
             capture: None,
@@ -874,7 +882,7 @@ fn model_slots(
     capacity: u64,
     stride: u64,
     joints: &wgpu::Buffer,
-    corners: &wgpu::TextureView,
+    corners: Option<&wgpu::TextureView>,
 ) -> (wgpu::Buffer, wgpu::BindGroup) {
     let buffer = crate::counted::create_buffer(
         device,
@@ -894,37 +902,72 @@ fn model_group(
     layout: &wgpu::BindGroupLayout,
     models: &wgpu::Buffer,
     joints: &wgpu::Buffer,
-    corners: &wgpu::TextureView,
+    corners: Option<&wgpu::TextureView>,
 ) -> wgpu::BindGroup {
+    let corners = corners.map(|view| wgpu::BindGroupEntry {
+        binding: 2,
+        resource: wgpu::BindingResource::TextureView(view),
+    });
+    let entries = [
+        wgpu::BindGroupEntry {
+            binding: 0,
+            resource: wgpu::BindingResource::Buffer(wgpu::BufferBinding {
+                buffer: models,
+                offset: 0,
+                size: wgpu::BufferSize::new(std::mem::size_of::<ModelUniform>() as u64),
+            }),
+        },
+        wgpu::BindGroupEntry {
+            binding: 1,
+            resource: wgpu::BindingResource::Buffer(wgpu::BufferBinding {
+                buffer: joints,
+                offset: 0,
+                size: wgpu::BufferSize::new(JOINT_SLOT),
+            }),
+        },
+    ];
+    let entries: Vec<_> = entries.into_iter().chain(corners).collect();
     crate::counted::create_bind_group(
         device,
         &wgpu::BindGroupDescriptor {
             label: Some("ljos_3d models"),
             layout,
-            entries: &[
-                wgpu::BindGroupEntry {
-                    binding: 0,
-                    resource: wgpu::BindingResource::Buffer(wgpu::BufferBinding {
-                        buffer: models,
-                        offset: 0,
-                        size: wgpu::BufferSize::new(std::mem::size_of::<ModelUniform>() as u64),
-                    }),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 1,
-                    resource: wgpu::BindingResource::Buffer(wgpu::BufferBinding {
-                        buffer: joints,
-                        offset: 0,
-                        size: wgpu::BufferSize::new(JOINT_SLOT),
-                    }),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 2,
-                    resource: wgpu::BindingResource::TextureView(corners),
-                },
-            ],
+            entries: &entries,
         },
     )
+}
+
+/// The textures, and as many samplers, one pipeline may bind on GL, which
+/// WebGL 2 draws with: wgpu numbers every texture of every group of a
+/// pipeline layout into one table of 16 units, whether a stage reads it or
+/// not. WebGPU counts by stage and allows 16 to each.
+pub(crate) const GL_TEXTURE_UNITS: u32 = 16;
+
+/// [`GL_TEXTURE_UNITS`] where `device` draws on GL; there is no such sum
+/// to keep to on another backend.
+fn texture_units(device: &wgpu::Device) -> Option<u32> {
+    (device.adapter_info().backend == wgpu::Backend::Gl).then_some(GL_TEXTURE_UNITS)
+}
+
+/// The textures and the samplers among `entries`, each one unit.
+fn units(entries: &[wgpu::BindGroupLayoutEntry]) -> (u32, u32) {
+    entries.iter().fold((0, 0), |(t, s), e| match e.ty {
+        wgpu::BindingType::Texture { .. } | wgpu::BindingType::StorageTexture { .. } => (t + 1, s),
+        wgpu::BindingType::Sampler(_) => (t, s + 1),
+        _ => (t, s),
+    })
+}
+
+/// The textures a wireframe's edges bind, with the lightmap or without.
+fn edge_textures(lightmap: bool) -> u32 {
+    [
+        units(&shadow::frame_entries()).0,
+        units(&gpu_extra::model_entries(true)).0,
+        units(&maps::layout_entries(lightmap)).0,
+        units(&ibl::probe_entries()).0,
+    ]
+    .iter()
+    .sum()
 }
 
 /// The six planes of what `view_proj` sees, each `(normal, d)` with the
@@ -1796,9 +1839,11 @@ impl Renderer {
     pub fn new(device: &wgpu::Device) -> Self {
         let frame_layout = shadow::frame_layout(device);
         let layer_layout = uniform_layout(device, "ljos_3d shadow layer", true);
-        let model_layout = gpu_extra::model_layout(device);
+        let model_layout = gpu_extra::model_layout(device, false);
+        let edge_model_layout = gpu_extra::model_layout(device, true);
         let maps = Maps::new(device);
         let ibl = Ibl::new(device);
+        let unbaked_edges = texture_units(device).is_some_and(|units| edge_textures(true) > units);
         let shader = crate::counted::create_shader_module(
             device,
             wgpu::ShaderModuleDescriptor {
@@ -1821,6 +1866,20 @@ impl Renderer {
                 Some(&frame_layout),
                 Some(&model_layout),
                 Some(&maps.layout),
+                Some(&ibl.layout),
+            ],
+            immediate_size: 0,
+        });
+        let edge_pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+            label: Some("ljos_3d lit edges"),
+            bind_group_layouts: &[
+                Some(&frame_layout),
+                Some(&edge_model_layout),
+                Some(if unbaked_edges {
+                    &maps.unbaked_layout
+                } else {
+                    &maps.layout
+                }),
                 Some(&ibl.layout),
             ],
             immediate_size: 0,
@@ -1875,9 +1934,12 @@ impl Renderer {
         Renderer {
             shader,
             pipeline_layout,
+            edge_pipeline_layout,
             pipelines: HashMap::new(),
             frame_layout,
             model_layout,
+            edge_model_layout,
+            unbaked_edges,
             model_stride,
             meshes: HashMap::new(),
             custom: HashMap::new(),
@@ -2002,7 +2064,17 @@ impl Renderer {
     }
 
     fn pipeline(&mut self, device: &wgpu::Device, key: PipelineKey) {
-        let (shader, layout) = (&self.shader, &self.pipeline_layout);
+        let shader = &self.shader;
+        let layout = if key.wire != Wire::Off {
+            &self.edge_pipeline_layout
+        } else {
+            &self.pipeline_layout
+        };
+        let edges = if self.unbaked_edges {
+            "fs_edges_unbaked"
+        } else {
+            "fs_edges"
+        };
         self.pipelines.entry(key).or_insert_with(|| {
             crate::counted::create_render_pipeline(
                 device,
@@ -2053,7 +2125,7 @@ impl Renderer {
                     fragment: Some(wgpu::FragmentState {
                         module: shader,
                         entry_point: Some(if key.wire != Wire::Off {
-                            "fs_edges"
+                            edges
                         } else {
                             "fs_main"
                         }),
@@ -3116,13 +3188,26 @@ impl Renderer {
                 if !scoped.is_empty() {
                     scope_uniform(&mut uniform, scene, *id, &scoped);
                 }
+                let polygon_lines = self.polygon_lines
+                    && device
+                        .features()
+                        .contains(wgpu::Features::POLYGON_MODE_LINE);
+                let wire = Wire::of(
+                    environment.debug.wireframe,
+                    self.topology_of(key),
+                    polygon_lines,
+                );
                 // A custom shader binds its own textures and adds no baked
                 // light, so its lights stay live until it can read a map.
+                // Nor is there room for the map beside a wireframe's corners
+                // on GL (Renderer::unbaked_edges): its edges are lit live, as
+                // the model is with no map.
                 let lightmap = node
                     .baked
                     .as_ref()
                     .and_then(|b| b.lightmap.as_ref())
-                    .filter(|_| !matches!(model.material, Material::Custom(_)));
+                    .filter(|_| !matches!(model.material, Material::Custom(_)))
+                    .filter(|_| !(self.unbaked_edges && wire != Wire::Off));
                 if lightmap.is_some() {
                     uniform.maps[0] |= 1 << maps::LIGHTMAP;
                     uniform.flags[0] &= !baked_whole;
@@ -3208,15 +3293,6 @@ impl Renderer {
                 if environment.behind && (blends || reads) {
                     continue;
                 }
-                let polygon_lines = self.polygon_lines
-                    && device
-                        .features()
-                        .contains(wgpu::Features::POLYGON_MODE_LINE);
-                let wire = Wire::of(
-                    environment.debug.wireframe,
-                    self.topology_of(key),
-                    polygon_lines,
-                );
                 let custom = match &model.material {
                     Material::Custom(m) => Some(Custom {
                         material: customs.len() as u32,
@@ -3248,7 +3324,14 @@ impl Renderer {
                     mesh: key,
                     shape,
                     custom,
-                    maps: self.maps.prepare(device, queue, &model.material, lightmap),
+                    maps: {
+                        let id = self.maps.prepare(device, queue, &model.material, lightmap);
+                        if self.unbaked_edges && wire != Wire::Off {
+                            self.maps.unbaked(device, id)
+                        } else {
+                            id
+                        }
+                    },
                     key: PipelineKey {
                         cull: model.material.cull_mode(),
                         depth_write: custom
@@ -3357,7 +3440,7 @@ impl Renderer {
                 &self.model_layout,
                 &target.model_buffer,
                 &target.joints.buffer,
-                &self.no_corners,
+                None,
             );
             target.wire_groups.clear();
         }
@@ -3370,7 +3453,7 @@ impl Renderer {
                 target.model_capacity,
                 self.model_stride,
                 &target.joints.buffer,
-                &self.no_corners,
+                None,
             );
             target.wire_groups.clear();
             // A new buffer holds nothing yet.
@@ -3425,7 +3508,15 @@ impl Renderer {
                         device,
                         &material.program,
                         custom.key,
-                        [&self.frame_layout, &self.model_layout, &self.ibl.layout],
+                        [
+                            &self.frame_layout,
+                            if custom.key.wire != Wire::Off {
+                                &self.edge_model_layout
+                            } else {
+                                &self.model_layout
+                            },
+                            &self.ibl.layout,
+                        ],
                         vertex_layout(),
                         DEPTH_FORMAT,
                     );
@@ -3474,10 +3565,10 @@ impl Renderer {
                     target.wire_groups.entry(lines.id).or_insert_with(|| {
                         model_group(
                             device,
-                            &self.model_layout,
+                            &self.edge_model_layout,
                             &target.model_buffer,
                             &target.joints.buffer,
-                            lines.texels.as_ref().unwrap_or(&self.no_corners),
+                            Some(lines.texels.as_ref().unwrap_or(&self.no_corners)),
                         )
                     });
                 }
@@ -4171,6 +4262,65 @@ impl Renderer {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// What each pipeline layout binds, in units, summed over its groups.
+    fn sum(groups: &[&[wgpu::BindGroupLayoutEntry]]) -> (u32, u32) {
+        groups
+            .iter()
+            .map(|g| units(g))
+            .fold((0, 0), |(t, s), (gt, gs)| (t + gt, s + gs))
+    }
+
+    #[test]
+    fn every_lit_layout_binds_no_more_than_gl_has_units() {
+        // #1464: wgpu-hal's GL backend panicked making the lit layout,
+        // which bound 17 textures with a wireframe's corners in it.
+        let frame = shadow::frame_entries();
+        let probe = ibl::probe_entries();
+        let (plain, corners) = (
+            gpu_extra::model_entries(false),
+            gpu_extra::model_entries(true),
+        );
+        let (baked, unbaked) = (maps::layout_entries(true), maps::layout_entries(false));
+        for (name, layout) in [
+            (
+                "lit, sky and surfaces",
+                sum(&[&frame, &plain, &baked, &probe]),
+            ),
+            ("edges on GL", sum(&[&frame, &corners, &unbaked, &probe])),
+            ("shadow casters", sum(&[&plain])),
+        ] {
+            assert!(
+                layout.0 <= GL_TEXTURE_UNITS && layout.1 <= GL_TEXTURE_UNITS,
+                "{name} binds {} textures and {} samplers",
+                layout.0,
+                layout.1
+            );
+        }
+        assert!(
+            edge_textures(true) > GL_TEXTURE_UNITS,
+            "edges with the lightmap fit after all: GL can draw them baked"
+        );
+        assert_eq!(
+            edge_textures(false),
+            sum(&[&frame, &corners, &unbaked, &probe]).0
+        );
+    }
+
+    #[cfg(feature = "snippets")]
+    #[test]
+    fn a_custom_materials_layout_binds_no_more_than_gl_has_units() {
+        // The program's group in the most it holds: its textures, the
+        // depth, its morphs and the screen, each with a sampler.
+        let program = crate::snippet::MAX_TEXTURES as u32 + 3;
+        let (t, s) = sum(&[
+            &shadow::frame_entries(),
+            &gpu_extra::model_entries(true),
+            &ibl::probe_entries(),
+        ]);
+        assert!(t + program <= GL_TEXTURE_UNITS, "{} textures", t + program);
+        assert!(s + program <= GL_TEXTURE_UNITS, "{} samplers", s + program);
+    }
 
     #[test]
     fn a_sample_count_is_brought_to_one_the_device_has() {
