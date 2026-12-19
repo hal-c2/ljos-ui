@@ -9,7 +9,7 @@ name: ci
 # amount of time. But we do have the issue created so we are able to fix breaking main". So `docs`, `tasks-smoke`, `android-bindings`, `acceptance`, `phone`,
 # `features-build` and `lint` run only in the heavy tier, the main check: every three hours on
 # what changed since `verified`, the last main commit that passed it, split into the usual
-# shards, and nightly on everything with the jobs that need Qt (qt-types, gallery). A pass
+# shards, and nightly on everything with the jobs that need Qt (qt-types, qt-types-features, gallery). A pass
 # moves `verified` to the commit it checked; a failure opens an issue labelled `main-check` (or
 # comments on the open one) naming the failed jobs and the commits since `verified`
 # (scripts/main-check.sh), which is how a break the quick tier let through gets fixed. A push to
@@ -637,10 +637,12 @@ jobs:
         if: always()
 
   qt-types:
-    # The gates of `clippy`, `test` and `features`, in a build that reads QML against a table of
-    # Qt's types. It is where the tests run that compare Ljós's types with Qt's description of
-    # them (they print `SKIPPED` in the `test` shards), and where a type Qt has and Ljós lacks is
-    # told from a slip.
+    # The gates of `clippy` and `test`, in a build that reads QML against a table of Qt's types.
+    # It is where the tests run that compare Ljós's types with Qt's description of them (they
+    # print `SKIPPED` in the `test` shards), and where a type Qt has and Ljós lacks is told from
+    # a slip. The ledger against that table is `qt-types-features`, a job of its own: in one job
+    # the check, the tests and the whole ledger ran past 120 min, the ledger a third through
+    # (2026-12-19, #1457), and a job its bound ends says nothing of what failed.
     if: github.event.schedule == '17 3 * * *' || (github.event_name == 'workflow_dispatch' && inputs.base == '')
     runs-on: ubuntu-latest
     timeout-minutes: 120
@@ -674,7 +676,37 @@ jobs:
       - run: mise run test -- --no-fail-fast
       - run: df -h /
         if: always()
+
+  qt-types-features:
+    # The gate of `features`, the whole ledger in one run, against the table `qt-types` reads.
+    # Its build took 40 min and the ledger had not reached half of its files 40 min later
+    # (2026-12-19); the `features` shards of the same run add up to about 50 min of scenarios.
+    if: github.event.schedule == '17 3 * * *' || (github.event_name == 'workflow_dispatch' && inputs.base == '')
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    env:
+      LJOS_QT_TYPES: ""
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          submodules: false
+      - run: git submodule update --init --depth 1 third_party/filmcraft
+      - run: sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL && df -h /
+      - uses: jdx/mise-action@v3
+      - uses: Swatinem/rust-cache@v2
+        with:
+          # Its own: the ledger's programs are not what `qt-types` builds, and the two save at once.
+          key: qt-types-features
+      - run: scripts/ci-apt-install.sh mesa-vulkan-drivers libfontconfig1-dev libasound2-dev pkg-config tzdata-legacy
+      - uses: jurplel/install-qt-action@v4
+        with:
+          version: "6.11.2"
+          modules: qtmultimedia
+          cache: true
+      - run: mise run types -- --qt "$QT_ROOT_DIR/qml"
       - run: mise run features
+      - run: df -h /
+        if: always()
 
   gallery:
     # Needs the corpus/qtdoc submodule and qml6 (a black box, offscreen). See corpus/README.md.
@@ -759,7 +791,7 @@ jobs:
   # The gallery stays out of the verdict: its fuzzing explores and its ratchet waits on qml6,
   # neither is a commit of main breaking, and a red nightly run still shows it.
   main-check:
-    needs: [changes, docs, tasks-smoke, clippy, android-bindings, test, features-build, lint, features, acceptance, phone, qt-types]
+    needs: [changes, docs, tasks-smoke, clippy, android-bindings, test, features-build, lint, features, acceptance, phone, qt-types, qt-types-features]
     if: ${{ !cancelled() && (github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.base == '')) && github.ref == 'refs/heads/main' && needs.changes.outputs.skip != 'true' }}
     # Reports one at a time, none cancelled: each reads `verified` and the open issue after the
     # last one wrote them, so a rerun of an older run never files what a newer pass fixed. Only
