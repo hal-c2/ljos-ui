@@ -115,12 +115,26 @@ fn inherited<'c>(cx: &Cx<'c, '_>, object: &LjosObject<'_>) -> std::collections::
 
 /// Whether `object` has `Accessible.name` or `Accessible.ignored`, written
 /// on it or on its component's root: a `Swatch` that names itself is named
-/// wherever it is used.
+/// wherever it is used. A component that writes `Accessible.ignored: false`
+/// says only that its root is there to be named, so it names nothing.
 fn described(cx: &Cx<'_, '_>, object: &LjosObject<'_>) -> bool {
-    is_accessibly_described(object)
-        || inherited(cx, object)
-            .into_iter()
-            .any(|n| n == "Accessible.name" || n == "Accessible.ignored")
+    if is_accessibly_described(object) {
+        return true;
+    }
+    let Some(kind) = cx
+        .tree
+        .index_of(object)
+        .and_then(|i| cx.tree.objects[i].kind.as_ref())
+    else {
+        return false;
+    };
+    cx.types
+        .written_by_components(kind, "Accessible.name")
+        .is_some()
+        || cx
+            .types
+            .written_by_components(kind, "Accessible.ignored")
+            .is_some_and(|ignored| ignored.boolean() != Some(false))
 }
 
 fn parent_is_button(cx: &Cx<'_, '_>, parent: Option<&LjosObject<'_>>) -> bool {
