@@ -14,16 +14,18 @@ use std::collections::HashSet;
 use ljos_ir::ScriptImport;
 use oxc_allocator::Allocator;
 use oxc_ast::ast::{
-    CallExpression, Class, ClassElement, Declaration, Expression, FormalParameter,
-    IdentifierReference, ImportDeclaration, ImportDeclarationSpecifier, ImportOrExportKind,
-    MethodDefinitionType, PropertyDefinitionType, PropertyKey, Statement, TSAsExpression,
-    TSNonNullExpression, TSSatisfiesExpression, TSThisParameter, TSTypeAnnotation, TSTypeAssertion,
+    ArrowFunctionExpression, AwaitExpression, CallExpression, Class, ClassElement, Declaration,
+    Expression, ForOfStatement, FormalParameter, Function, IdentifierReference, ImportDeclaration,
+    ImportDeclarationSpecifier, ImportMeta, ImportOrExportKind, MethodDefinitionType,
+    PropertyDefinitionType, PropertyKey, Statement, TSAsExpression, TSNonNullExpression,
+    TSSatisfiesExpression, TSThisParameter, TSTypeAnnotation, TSTypeAssertion,
     TSTypeParameterDeclaration, TSTypeParameterInstantiation, TaggedTemplateExpression,
 };
 use oxc_ast_visit::{Visit, walk};
 use oxc_parser::Parser;
 use oxc_semantic::{Scoping, SemanticBuilder};
 use oxc_span::{GetSpan, SourceType, Span};
+use oxc_syntax::scope::ScopeFlags;
 use oxc_syntax::symbol::SymbolId;
 
 use crate::i18n::message::{self, MacroKind, MessageCall, MessageError};
@@ -105,7 +107,17 @@ pub(crate) struct Erased {
     /// What it imports, in the order the runtime hands it over.
     pub imports: Vec<ScriptImport>,
     pub faults: Vec<Fault>,
+    /// Whether it reads `import.meta`, which the text reads as [`META`].
+    pub meta: bool,
+    /// Whether it awaits at its top level (`await`, `for await`), so its
+    /// top level is an async function's body and those who import it wait
+    /// for it to finish.
+    pub awaits: bool,
 }
+
+/// What `import.meta` is written as once erased: as long as it, so a
+/// column on its line stays the module's own.
+pub(crate) const META: &str = "__ljos_meta";
 
 /// The parsing a module is read with: TypeScript, as an ECMAScript module.
 pub(crate) fn source_type() -> SourceType {
@@ -181,6 +193,7 @@ pub(crate) fn erase_with(key: &str, source: &str, bare: &[&str]) -> Erased {
         scoping: semantic.scoping(),
         macros: HashSet::new(),
         lowered: Vec::new(),
+        functions: 0,
     };
     // An import is bound before any statement runs, wherever it is
     // written, so a macro is one in a function written above its import.
@@ -237,6 +250,9 @@ struct Eraser<'s> {
     macros: HashSet<SymbolId>,
     /// The macro calls written as the runtime's calls, outermost first.
     lowered: Vec<MessageCall>,
+    /// How many functions the visit is inside: an `await` at none is the
+    /// module's own.
+    functions: u32,
 }
 
 impl<'s> Eraser<'s> {
@@ -620,6 +636,33 @@ impl<'a> Visit<'a> for Eraser<'_> {
             self.lower(message);
         }
         walk::walk_tagged_template_expression(self, it);
+    }
+
+    fn visit_import_meta(&mut self, it: &ImportMeta) {
+        self.out.meta = true;
+        self.replace_keeping_lines(it.span, META.to_string());
+    }
+
+    fn visit_await_expression(&mut self, it: &AwaitExpression<'a>) {
+        self.out.awaits |= self.functions == 0;
+        walk::walk_await_expression(self, it);
+    }
+
+    fn visit_for_of_statement(&mut self, it: &ForOfStatement<'a>) {
+        self.out.awaits |= it.r#await && self.functions == 0;
+        walk::walk_for_of_statement(self, it);
+    }
+
+    fn visit_function(&mut self, it: &Function<'a>, flags: ScopeFlags) {
+        self.functions += 1;
+        walk::walk_function(self, it, flags);
+        self.functions -= 1;
+    }
+
+    fn visit_arrow_function_expression(&mut self, it: &ArrowFunctionExpression<'a>) {
+        self.functions += 1;
+        walk::walk_arrow_function_expression(self, it);
+        self.functions -= 1;
     }
 
     fn visit_declaration(&mut self, it: &Declaration<'a>) {
@@ -1355,6 +1398,55 @@ mod tests {
             None
         );
         assert_eq!(oxc_reads("for await (const x of xs) {}\nvar 1"), None);
+    }
+
+    #[test]
+    fn import_meta_is_read_from_the_module_s_own_object() {
+        let source = "export const here = import.meta.url\nfunction f() { return import.meta }\n";
+        let out = erase("logic/place.mjs", source);
+        assert!(out.faults.is_empty(), "{:?}", out.faults);
+        assert!(out.meta);
+        // The same width, so every column after it stays where it was.
+        assert_eq!(META.len(), "import.meta".len());
+        for (n, line) in source.lines().enumerate() {
+            let erased = out.text.lines().nth(n).unwrap_or_default();
+            assert_eq!(
+                erased.find(META),
+                line.find("import.meta"),
+                "{:?}",
+                out.text
+            );
+            assert_eq!(erased.len(), line.len(), "{:?}", out.text);
+        }
+        assert!(!erase("logic/plain.mjs", "export const a = 1\n").meta);
+    }
+
+    #[test]
+    fn only_an_await_outside_every_function_makes_the_module_wait() {
+        for (source, awaits) in [
+            ("export const a = await Promise.resolve(1)\n", true),
+            (
+                "let n = 0\nfor await (const x of [1]) n += x\nexport { n }\n",
+                true,
+            ),
+            ("if (true) { await 0 }\nexport const a = 1\n", true),
+            ("export async function f() { await 0 }\n", false),
+            (
+                "export const f = async () => { for await (const x of []) {} }\n",
+                false,
+            ),
+            ("export class C { async m() { await 0 } }\n", false),
+            ("export const a: number = await Promise.resolve(1)\n", true),
+        ] {
+            let key = if source.contains(": number") {
+                "logic/a.ts"
+            } else {
+                "logic/a.mjs"
+            };
+            let out = erase(key, source);
+            assert!(out.faults.is_empty(), "{source}: {:?}", out.faults);
+            assert_eq!(out.awaits, awaits, "{source}");
+        }
     }
 
     #[test]

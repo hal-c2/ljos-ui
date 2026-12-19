@@ -26,7 +26,7 @@ use std::{
 
 use ljos_js::rquickjs::{
     self, CatchResultExt, CaughtError, Context, Ctx, Function, Object, Runtime, Value,
-    context::EvalOptions,
+    context::EvalOptions, promise::PromiseState,
 };
 use ljos_render::RgbaImage;
 use serde_json::{Value as Json, json};
@@ -50,11 +50,23 @@ const PRELUDE: &str = include_str!("script/prelude.js");
 /// puts beside its tests as `ljos-test.d.ts`.
 pub const DECLARATIONS: &str = include_str!("script/ljos-test.d.ts");
 
+/// Runs a module once the promises among its imports, the modules that
+/// await at their top level, are done, with what they settled to.
+const AFTER_IMPORTS: &str = r#"(f, imports, url) => {
+  const list = Array.from(imports);
+  const waits = list.map((it) => (it instanceof Promise ? it : undefined));
+  return Promise.all(waits).then((done) =>
+    f(list.map((it, i) => (it instanceof Promise ? done[i] : it)), url));
+}"#;
+
 /// A module with its types erased, as the host's compiler makes it.
 #[derive(Debug, Clone)]
 pub struct Module {
-    /// `(function (__ljos_imports) { … })`, line for line the file's.
+    /// `(function (__ljos_imports, __ljos_url) { … })`, line for line the
+    /// file's; `async` when the file awaits at its top level.
     pub source: String,
+    /// What the file's `import.meta.url` reads: its `file://` address.
+    pub url: String,
     /// The keys of what it imports, in the order `__ljos_imports` holds
     /// them: [`MODULE`], or another file's key.
     pub imports: Vec<String>,
@@ -337,28 +349,71 @@ impl File {
                     .set(format!("__ljos_test_{name}"), f)
                     .map_err(|e| load_error(&key, e.to_string()))?;
             }
-            // Each module once, after what it imports.
+            // Each module once, after what it imports. A module that
+            // awaits at its top level gives a promise, and one that imports
+            // it runs once that settles, as TC39's module evaluation orders
+            // them.
+            let after: Function = eval(&ctx, AFTER_IMPORTS, MODULE)
+                .catch(&ctx)
+                .map_err(|e| thrown(e, MODULE))?;
             let mut exports: HashMap<String, Value<'_>> = HashMap::new();
             exports.insert(MODULE.to_string(), api);
+            let mut waited: Vec<(&String, Value<'_>)> = Vec::new();
             for (module_key, module) in &modules {
                 let made: Function = eval(&ctx, &module.source, module_key)
                     .catch(&ctx)
                     .map_err(|e| thrown(e, module_key))?;
                 let imports = rquickjs::Array::new(ctx.clone())
                     .map_err(|e| load_error(module_key, e.to_string()))?;
+                let mut waits = false;
                 for (i, import) in module.imports.iter().enumerate() {
                     let value = exports.get(import).cloned().ok_or_else(|| {
                         load_error(module_key, format!("`{import}` was not loaded"))
                     })?;
+                    waits |= value.is_promise();
                     imports
                         .set(i, value)
                         .map_err(|e| load_error(module_key, e.to_string()))?;
                 }
-                let gives: Value = made
-                    .call((imports,))
-                    .catch(&ctx)
-                    .map_err(|e| thrown(e, module_key))?;
+                let gives: Value = if waits {
+                    after.call((made, imports, module.url.clone()))
+                } else {
+                    made.call((imports, module.url.clone()))
+                }
+                .catch(&ctx)
+                .map_err(|e| thrown(e, module_key))?;
+                if gives.is_promise() {
+                    waited.push((module_key, gives.clone()));
+                }
                 exports.insert(module_key.clone(), gives);
+            }
+            while ctx.execute_pending_job() {}
+            // The first that failed is the one whose own top level threw:
+            // those after it only waited on it.
+            for (module_key, gives) in waited {
+                let Some(promise) = gives.as_promise() else {
+                    continue;
+                };
+                match promise.state() {
+                    PromiseState::Resolved => {}
+                    PromiseState::Rejected => {
+                        let e = promise
+                            .result::<Value>()
+                            .and_then(|r| r.err())
+                            .map(|e| CaughtError::from_error(&ctx, e))
+                            .map_or_else(
+                                || load_error(module_key, "its top level threw"),
+                                |e| thrown(e, module_key),
+                            );
+                        return Err(e);
+                    }
+                    PromiseState::Pending => {
+                        return Err(load_error(
+                            module_key,
+                            "the module's top level never finished: it awaits what nothing settles",
+                        ));
+                    }
+                }
             }
             Ok(())
         })

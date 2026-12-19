@@ -223,11 +223,6 @@ fn in_context(text: &str, scoped: bool) -> String {
 /// exports and write none of it.
 fn lower_module(path: &str, key: &str, source: &str) -> Script {
     let erased = module::erase(key, source);
-    let members: Vec<String> = erased
-        .exports
-        .iter()
-        .map(|(name, read)| format!("get {}() {{ return {read}; }}", module_key(name)))
-        .collect();
     let qt = if ["createComponent", "createQmlObject", "resolvedUrl"]
         .iter()
         .any(|maker| erased.text.contains(maker))
@@ -243,12 +238,10 @@ fn lower_module(path: &str, key: &str, source: &str) -> Script {
     } else {
         ""
     };
-    // A module's code is strict, as an ECMAScript module's is. On the
-    // first line with the rest, so the module's lines do not move.
-    let source = format!(
-        "(function (__ljos_url, __ljos_imports) {{\"use strict\";{qt}{maker}{}\n;return {{ {} }};\n}})",
-        erased.text,
-        members.join(", ")
+    let source = module_function(
+        "__ljos_url, __ljos_imports",
+        &format!("{qt}{maker}"),
+        &erased,
     );
     Script {
         path: path.to_string(),
@@ -264,8 +257,11 @@ fn lower_module(path: &str, key: &str, source: &str) -> Script {
 /// function of what it imports that gives back what it exports.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct StandaloneModule {
-    /// `(function (__ljos_imports) { … })`, with the module's lines where
-    /// they were, so a line an error names is the module's own.
+    /// `(function (__ljos_imports, __ljos_url) { … })`, with the module's
+    /// lines where they were, so a line an error names is the module's
+    /// own. `__ljos_url` is its address, which `import.meta.url` reads. A
+    /// module that awaits at its top level is an `async function`, which
+    /// gives a promise of what it exports.
     pub source: String,
     /// What it imports, in the order `__ljos_imports` hands it over: a
     /// file beside it by its key, or a name from `bare` as it is.
@@ -312,19 +308,49 @@ pub fn standalone_module(
             })
             .collect());
     }
+    Ok(StandaloneModule {
+        source: module_function("__ljos_imports, __ljos_url", "", &erased),
+        imports: erased.imports,
+    })
+}
+
+/// An erased module as the function that runs its top level: given
+/// `params`, it gives back what the module exports. A module's code is
+/// strict, as an ECMAScript module's is. What it is given before its own
+/// text (`prelude`, and its `import.meta` when it reads it) is on the first
+/// line with it, so the module's lines do not move.
+///
+/// A module that awaits at its top level is an `async` function: it gives
+/// a promise of what it exports, which settles when its top level has
+/// finished, and whoever imports it waits for that (an ECMAScript module's
+/// importers wait for one that awaits). Every other module gives what it
+/// exports at once.
+fn module_function(params: &str, prelude: &str, erased: &module::Erased) -> String {
     let members: Vec<String> = erased
         .exports
         .iter()
         .map(|(name, read)| format!("get {}() {{ return {read}; }}", module_key(name)))
         .collect();
-    Ok(StandaloneModule {
-        source: format!(
-            "(function (__ljos_imports) {{\"use strict\";{}\n;return {{ {} }};\n}})",
-            erased.text,
-            members.join(", ")
-        ),
-        imports: erased.imports,
-    })
+    let kind = if erased.awaits {
+        "async function"
+    } else {
+        "function"
+    };
+    // `import.meta` is the module's own object: one, with no prototype,
+    // that the host gives the module's address (HTML's `url`).
+    let meta = if erased.meta {
+        format!(
+            "const {} = Object.assign(Object.create(null), {{ url: __ljos_url }});",
+            module::META
+        )
+    } else {
+        String::new()
+    };
+    format!(
+        "({kind} ({params}) {{\"use strict\";{prelude}{meta}{}\n;return {{ {} }};\n}})",
+        erased.text,
+        members.join(", ")
+    )
 }
 
 /// An exported name as a getter's name: quoted unless it is an identifier.
@@ -479,7 +505,7 @@ fn declared(text: &str) -> Vec<String> {
 
 #[cfg(test)]
 mod tests {
-    use super::{in_context, lower, syntax_error};
+    use super::{in_context, lower, standalone_module, syntax_error};
 
     #[test]
     fn an_mjs_file_is_lowered_as_a_module() {
@@ -511,6 +537,45 @@ mod tests {
             "var export_ = \"import\"\nfunction f() { return export_ }\n",
         );
         assert!(!made.library, "{}", made.source);
+    }
+
+    #[test]
+    fn a_module_that_awaits_at_its_top_level_is_an_async_function() {
+        let text =
+            "export const here = import.meta.url\nexport const a = await Promise.resolve(1)\n";
+        let made = lower("ready.mjs", "ready.mjs", text);
+        assert!(made.library, "{}", made.source);
+        assert!(
+            made.source
+                .starts_with("(async function (__ljos_url, __ljos_imports) {"),
+            "{}",
+            made.source
+        );
+        assert!(made.source.contains("__ljos_meta = "), "{}", made.source);
+        // The object is made on the first line, so the file's lines stay.
+        assert!(
+            made.source
+                .lines()
+                .nth(1)
+                .is_some_and(|l| l.contains("await Promise.resolve(1)")),
+            "{}",
+            made.source
+        );
+        let made = standalone_module("ready.ts", text, &[]).expect("erases");
+        assert!(
+            made.source
+                .starts_with("(async function (__ljos_imports, __ljos_url) {"),
+            "{}",
+            made.source
+        );
+        // One that does not await stays a plain function.
+        let made = lower(
+            "plain.mjs",
+            "plain.mjs",
+            "export async function f() { await 0 }\n",
+        );
+        assert!(made.source.starts_with("(function "), "{}", made.source);
+        assert!(!made.source.contains("__ljos_meta"), "{}", made.source);
     }
 
     #[test]

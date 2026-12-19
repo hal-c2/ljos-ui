@@ -15,6 +15,13 @@
 //! a name it does not declare is looked up as the importing document's own
 //! bindings look up a name they cannot place, its ids first, then the
 //! members of its root ([`SCOPE`]). A library sees no document.
+//!
+//! A module that awaits at its top level gives a promise of what it
+//! exports. What imports it waits, as an ECMAScript module's importers
+//! wait: a module that imports it runs once it is done, and a binding that
+//! reads it while it runs is quiet and runs again once it is done
+//! ([`Wait`]). One whose top level throws is told once, by the module that
+//! threw, and what imports it does not run.
 
 use crate::collections::HashMap;
 use alloc::borrow::ToOwned;
@@ -23,13 +30,15 @@ use alloc::rc::Rc;
 use alloc::string::String;
 use alloc::string::ToString;
 use alloc::vec::Vec;
-use core::cell::RefCell;
+use core::cell::{Cell, RefCell};
 
 use ljos_ir::Script;
 use ljos_js::{HostFn, JsRef, JsValue, Scope};
+use ljos_reactive::NodeId;
 use slotmap::{Key, KeyData};
 
 use super::Instance;
+use crate::WriteKind;
 use crate::engine::Engine;
 use crate::error::EngineError;
 use crate::ids::ContextId;
@@ -41,7 +50,7 @@ use crate::value::Value;
 /// and the script's file. A context's entries go with it
 /// ([`Engine::release_scripts`]), so a delegate that imports a script
 /// leaves nothing behind.
-type Made = HashMap<(Option<ContextId>, String), Held>;
+type MadeAll = HashMap<(Option<ContextId>, String), Held>;
 
 /// The value each top-level variable of a script started with, as JSON,
 /// by name; functions are left out, as they are always the new file's.
@@ -59,7 +68,78 @@ struct Held {
     /// Taken only while reloads are tracked, for a reload to tell a
     /// variable whose declaration was edited from one the script set.
     starts: Option<Rc<Starts>>,
+    /// Of a module that awaits at its top level: whether it is done. Till
+    /// it is, `object` is the promise of what it exports.
+    wait: Option<Rc<Wait>>,
 }
+
+/// A module's top level that awaits.
+struct Wait {
+    key: String,
+    top: Cell<Top>,
+    /// What each binding that reads the module while it runs reads, and
+    /// its end writes: made by the first such binding.
+    node: Cell<Option<NodeId>>,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Top {
+    Running,
+    Done,
+    Threw,
+}
+
+/// A script's object as its importers are given it.
+enum Made {
+    Object(JsRef),
+    /// The promise of a module whose top level has not finished, or threw.
+    Waiting(JsRef, Rc<Wait>),
+}
+
+/// What the message a binding that reads a module still running is
+/// thrown ends with ([`MODULES`]).
+const RUNNING: &str = " has not finished its top level";
+
+/// The modules' part of [`SCOPE`], over `__ljos_moduleSettled(id, done,
+/// told)`, which the engine gives:
+///
+/// - `__ljos_moduleWait(promise, id)` tells the engine when the top level
+///   whose promise it is settles. What it threw is told only by the first
+///   module it reaches: the modules that import it reject with the same
+///   error, which is not news.
+/// - `__ljos_moduleAfter(f, url, imports, scope)` runs `f`, a module's
+///   top level, once each import that is a promise is done, giving it what
+///   each exports; it rejects as the first import that rejects does.
+/// - `__ljos_moduleRunning(key)` stands for a module still running: what
+///   reads it is thrown a ReferenceError, as a binding not yet initialised.
+const MODULES: &str = r#"(() => {
+  const g = globalThis;
+  const settled = g.__ljos_moduleSettled;
+  const told = new WeakSet();
+  const kept = (e) => (typeof e === "object" && e !== null) || typeof e === "function";
+  g.__ljos_moduleWait = (promise, id) => {
+    promise.then(() => settled(id, true), (e) => {
+      if (kept(e) && told.has(e)) return settled(id, false);
+      if (kept(e)) told.add(e);
+      let text;
+      try { text = String(e); } catch (_) { text = typeof e; }
+      settled(id, false, text);
+    });
+  };
+  g.__ljos_moduleAfter = (f, url, imports, scope) => {
+    const list = Array.from(imports);
+    const waits = list.map((it) => (it instanceof Promise ? it : undefined));
+    return Promise.all(waits).then((done) =>
+      f(url, list.map((it, i) => (it instanceof Promise ? done[i] : it)), scope));
+  };
+  g.__ljos_moduleRunning = (key) => {
+    const running = () => { throw new ReferenceError(key + "@RUNNING@"); };
+    return new Proxy(Object.create(null), {
+      get: running, has: running, set: running, ownKeys: running,
+      getOwnPropertyDescriptor: running, defineProperty: running, deleteProperty: running,
+    });
+  };
+})();"#;
 
 /// The top-level variables of a script object and what they hold, as
 /// `name\tJSON` lines. What JSON cannot say is told by its type, so two
@@ -121,7 +201,14 @@ const CARRY: &str = r#"(from, to, names) => {
 
 #[derive(Default)]
 pub(crate) struct ScriptObjects {
-    made: RefCell<Made>,
+    made: RefCell<MadeAll>,
+    /// The modules whose top level runs, by the number
+    /// `__ljos_moduleSettled` is given.
+    waits: RefCell<HashMap<u32, Rc<Wait>>>,
+    next: Cell<u32>,
+    /// A binding read a module still running: what it is thrown for that
+    /// is not told, as it runs again once the module is done.
+    quiet: Cell<bool>,
 }
 
 impl Engine {
@@ -153,7 +240,61 @@ impl Engine {
         js.host
             .eval_script("script-scope", SCOPE)
             .map_err(EngineError::js)?;
+        let w = Rc::downgrade(&self.inner);
+        let settled: HostFn = Rc::new(move |_scope, args| {
+            let (Some(inner), Some(JsValue::Number(id)), Some(JsValue::Bool(done))) =
+                (w.upgrade(), args.first(), args.get(1))
+            else {
+                return Ok(JsValue::Undefined);
+            };
+            let told = match args.get(2) {
+                Some(JsValue::String(text)) => Some(text.as_str()),
+                _ => None,
+            };
+            Engine::from_inner(inner).module_settled(*id as u32, *done, told);
+            Ok(JsValue::Undefined)
+        });
+        js.host
+            .set_global_function("__ljos_moduleSettled", settled)
+            .map_err(EngineError::js)?;
+        js.host
+            .eval_script("script-modules", &MODULES.replace("@RUNNING@", RUNNING))
+            .map_err(EngineError::js)?;
         Ok(())
+    }
+
+    /// The top level of the module `__ljos_moduleWait` was given `id` for
+    /// is done, or threw what `told` says (none when another module told
+    /// it): what read it while it ran runs again.
+    fn module_settled(&self, id: u32, done: bool, told: Option<&str>) {
+        let objects = self.extension::<ScriptObjects>();
+        let Some(wait) = objects.waits.borrow_mut().remove(&id) else {
+            return;
+        };
+        wait.top.set(if done { Top::Done } else { Top::Threw });
+        if let Some(told) = told {
+            self.log(LogLevel::Warning, "qml", format!("{}: {told}", wait.key));
+        }
+        if let Some(n) = wait.node.get() {
+            let _ = self
+                .inner
+                .graph
+                .write(n, Value::Bool(true), WriteKind::Initial);
+        }
+    }
+
+    /// Whether `message`, a binding's exception, is what reading a module
+    /// still running threw: a binding that read one runs again once it is
+    /// done, so it is not told.
+    pub(crate) fn read_running_module(&self, message: &str) -> bool {
+        let objects = self.extension::<ScriptObjects>();
+        objects.quiet.take() && message.ends_with(RUNNING)
+    }
+
+    /// A run of script begins outside any other: what a binding read
+    /// before it is no news to it.
+    pub(crate) fn forget_running_module(&self) {
+        self.extension::<ScriptObjects>().quiet.set(false);
     }
 
     /// How many script objects the engine holds. For tests that watch
@@ -198,8 +339,39 @@ impl Engine {
         // script made now needs it: this runs at every call that reads it.
         let url = || crate::loader::join_url(&inst.file.url, &script.path);
         match self.made_script(s, &inst.file.ir.scripts, script, &url, owner) {
-            Some(held) => JsValue::Handle(held),
-            None => JsValue::Undefined,
+            Some(Made::Object(held)) => JsValue::Handle(held),
+            Some(Made::Waiting(_, wait)) if wait.top.get() == Top::Running => {
+                self.read_while_running(s, &wait)
+            }
+            // Its top level threw, which was told then.
+            Some(Made::Waiting(..)) | None => JsValue::Undefined,
+        }
+    }
+
+    /// What stands for a module whose top level still runs. A binding that
+    /// reads it runs again once it is done, and is quiet till then; any
+    /// other reader (a handler) is told it is not done.
+    fn read_while_running(&self, s: &Scope<'_>, wait: &Wait) -> JsValue {
+        let graph = &self.inner.graph;
+        if graph.is_tracking() {
+            let node = wait.node.get().or_else(|| {
+                let n = graph.property(graph.root(), Value::Bool(false)).ok()?;
+                wait.node.set(Some(n));
+                Some(n)
+            });
+            if let Some(n) = node {
+                let _ = graph.try_get(n);
+            }
+            self.extension::<ScriptObjects>().quiet.set(true);
+        }
+        let running = s
+            .ctx()
+            .globals()
+            .get::<_, ljos_js::rquickjs::Function>("__ljos_moduleRunning")
+            .and_then(|f| f.call::<_, ljos_js::rquickjs::Value>((wait.key.as_str(),)));
+        match running {
+            Ok(standing) => JsValue::Handle(s.keep(standing)),
+            Err(_) => JsValue::Undefined,
         }
     }
 
@@ -212,29 +384,82 @@ impl Engine {
         script: &Script,
         url: &dyn Fn() -> String,
         owner: Option<ContextId>,
-    ) -> Option<JsRef> {
+    ) -> Option<Made> {
         let objects = self.extension::<ScriptObjects>();
         let key = (owner, script.key.clone());
-        let old = match objects.made.borrow().get(&key) {
-            Some(h) if h.text == script.source => return Some(h.object.clone()),
-            Some(h) => Some(h.clone()),
+        // Read out of the table before anything runs: reading what a module
+        // exported runs script, and the table is written below.
+        let found = objects.made.borrow().get(&key).map(|h| {
+            if h.text == script.source {
+                Ok((h.object.clone(), h.wait.clone()))
+            } else {
+                Err(h.clone())
+            }
+        });
+        let old = match found {
+            Some(Ok((object, None))) => return Some(Made::Object(object)),
+            Some(Ok((object, Some(wait)))) if wait.top.get() != Top::Done => {
+                return Some(Made::Waiting(object, wait));
+            }
+            // Done since it was last read: what it exports from now on.
+            Some(Ok((object, Some(_)))) => {
+                let exports = exported(s, &object)?;
+                if let Some(h) = objects.made.borrow_mut().get_mut(&key) {
+                    h.object = exports.clone();
+                    h.wait = None;
+                }
+                return Some(Made::Object(exports));
+            }
+            Some(Err(h)) => Some(h),
             None => None,
         };
         let (object, scope) = self.load_script(s, all, script, &url(), owner)?;
-        let starts = self
-            .reload_tracking()
-            .then(|| Rc::new(script_starts(s, &object)));
+        let wait = self.module_wait(s, &object, &script.key);
+        // A module still running has no variables to carry yet.
+        let starts =
+            (self.reload_tracking() && wait.is_none()).then(|| Rc::new(script_starts(s, &object)));
         let held = Held {
             text: script.source.clone(),
             object: object.clone(),
             scope,
             starts,
+            wait: wait.clone(),
         };
         if let Some(old) = &old {
             carry(s, old, &held);
         }
         objects.made.borrow_mut().insert(key, held);
-        Some(object)
+        Some(match wait {
+            Some(wait) => Made::Waiting(object, wait),
+            None => Made::Object(object),
+        })
+    }
+
+    /// Of `object`, what a script's top level gave: when it is the promise
+    /// of a module that awaits, what tells the engine when it is done.
+    fn module_wait(&self, s: &Scope<'_>, object: &JsRef, key: &str) -> Option<Rc<Wait>> {
+        let value = s.restore(object).ok()?;
+        let promise = value.as_promise()?;
+        let objects = self.extension::<ScriptObjects>();
+        let id = objects.next.get();
+        objects.next.set(id.wrapping_add(1));
+        let wait = Rc::new(Wait {
+            key: key.to_owned(),
+            top: Cell::new(Top::Running),
+            node: Cell::new(None),
+        });
+        let watched = s
+            .ctx()
+            .globals()
+            .get::<_, ljos_js::rquickjs::Function>("__ljos_moduleWait")
+            .and_then(|f| f.call::<_, ()>((promise.clone(), id)));
+        if let Err(error) = watched {
+            self.log(LogLevel::Warning, "qml", format!("{key}: {error}"));
+            wait.top.set(Top::Threw);
+            return Some(wait);
+        }
+        objects.waits.borrow_mut().insert(id, wait.clone());
+        Some(wait)
     }
 
     /// The scripts of `old`, an instance a reload replaces with `new`, go
@@ -345,13 +570,22 @@ impl Engine {
         chain: &mut Vec<String>,
     ) -> Option<(JsRef, Option<JsRef>)> {
         let imports = ljos_js::rquickjs::Array::new(s.ctx().clone()).ok()?;
+        // An import that awaits and is not done: this one runs after it.
+        let mut waits = false;
         chain.push(script.key.clone());
         for (index, import) in script.imports.iter().enumerate() {
             let at = crate::loader::join_url(url, &import.path);
             let made = match all.iter().find(|sc| sc.key == import.key) {
                 _ if chain.contains(&import.key) => None,
                 Some(inner) if inner.library => {
-                    self.made_script(s, all, inner, &|| at.clone(), None)
+                    match self.made_script(s, all, inner, &|| at.clone(), None) {
+                        Some(Made::Object(object)) => Some(object),
+                        Some(Made::Waiting(promise, _)) => {
+                            waits = true;
+                            Some(promise)
+                        }
+                        None => None,
+                    }
                 }
                 Some(inner) => self
                     .evaluate_script(s, all, inner, &at, owner, chain)
@@ -395,7 +629,16 @@ impl Engine {
         let made: Result<ljos_js::rquickjs::Value, _> = s
             .ctx()
             .eval_with_options::<ljos_js::rquickjs::Function, _>(script.source.as_bytes(), options)
-            .and_then(|f| f.call((url, imports, scope)));
+            .and_then(|f| {
+                if waits {
+                    s.ctx()
+                        .globals()
+                        .get::<_, ljos_js::rquickjs::Function>("__ljos_moduleAfter")?
+                        .call((f, url, imports, scope))
+                } else {
+                    f.call((url, imports, scope))
+                }
+            });
         match made {
             Ok(object) => Some((s.keep(object), kept)),
             Err(error) => {
@@ -419,6 +662,16 @@ impl Engine {
 /// JavaScript one, so its digits.
 fn context_key(ctx: ContextId) -> String {
     ctx.data().as_ffi().to_string()
+}
+
+/// What the module whose promise `object` is exports, once it is done.
+fn exported(s: &Scope<'_>, object: &JsRef) -> Option<JsRef> {
+    let value = s.restore(object).ok()?;
+    let exports = value
+        .as_promise()?
+        .result::<ljos_js::rquickjs::Value>()?
+        .ok()?;
+    Some(s.keep(exports))
 }
 
 fn script_starts(s: &Scope<'_>, object: &JsRef) -> Starts {

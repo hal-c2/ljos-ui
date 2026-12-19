@@ -1473,6 +1473,7 @@ impl Engine {
     pub(crate) fn forget_if_outermost(&self, js: &JsState) {
         if !js.host.in_run() {
             self.forget_thrown_through();
+            self.forget_running_module();
         }
     }
 

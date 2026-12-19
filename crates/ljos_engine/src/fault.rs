@@ -455,6 +455,13 @@ impl Engine {
     /// outermost run gave it back ([`Engine::swap_js_stopped`]).
     #[cfg(feature = "js")]
     pub(crate) fn report_js_fault(&self, fault: &JsFault, stopped: Option<Stopped>) {
+        // A binding that read a module still running its top level runs
+        // again once it is done (incubator/scripts.rs).
+        if let JsFault::JsException { message, .. } = fault
+            && self.read_running_module(message)
+        {
+            return;
+        }
         let state = &self.inner.faults;
         let origin = state.origin.get();
         if !matches!(fault, JsFault::Panic { .. }) {
