@@ -226,6 +226,9 @@ ljos-ui/
 │   ├── ljos_shader/            ShaderEffect programs: GLSL 440 → GLSL ES 300 / GL 330 with
 │   │                           naga [feature compile], std140 reflection, `.ljsh` artifacts
 │   ├── ljos_egui/              LjosView widget, egui input/output conversion, EguiSink
+│   ├── ljos_bare/              no_std host for devices with no OS: display, touch, button,
+│   │                           timer and wait seams, a loop that sleeps, bounded mailbox;
+│   │                           no engine, no board (gate/: the 256 KB memory gate)
 │   ├── ljos_host/              PlatformHost, WinitHost, AndroidHost, (IosHost),
 │   │                           PlatformTextInput impls, clipboard, prefs backends
 │   ├── ljos_platform/          system services behind traits (clipboard, dialogs,
