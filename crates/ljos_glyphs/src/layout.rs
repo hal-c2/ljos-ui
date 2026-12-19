@@ -17,10 +17,14 @@
 use alloc::vec::Vec;
 use core::ops::Range;
 
-use crate::format::{Face, Mask};
+use crate::format::{Face, Mask, NO_INK};
 
 /// What replaces cut text.
 pub const ELLIPSIS: char = '\u{2026}';
+
+/// A thousandth of a pixel in 1/16384 pixel: how near the end of a line's
+/// content a space may start and still hang.
+const HANG_SLACK: i64 = 16;
 
 /// Extra space, in 1/64 pixel: after every character, and after every
 /// space as well.
@@ -247,22 +251,12 @@ fn measure(face: &Face<'_>, run: &mut [Item], spacing: Spacing) {
 /// right edge in whole pixels against the advance rounded, as the full
 /// engine counts a line's last glyph.
 fn overhang(face: &Face<'_>, item: &Item) -> i32 {
-    let g = face.glyph(item.glyph);
-    if g.width == 0 {
+    let right = face.glyph(item.glyph).ink_right;
+    if right == NO_INK {
         return 0;
     }
-    let right = i32::from(g.left) + i32::from(g.width);
     let advance = (item.adv + 32).div_euclid(64);
-    (right - advance).max(0) * 64
-}
-
-/// The end of `items[..end]` without its trailing spaces.
-fn trimmed(items: &[Item], start: usize, end: usize) -> usize {
-    let mut end = end;
-    while end > start && is_space(items[end - 1].ch) {
-        end -= 1;
-    }
-    end
+    (i32::from(right) - advance).max(0) * 64
 }
 
 fn width(items: &[Item]) -> i32 {
@@ -345,94 +339,162 @@ fn anywhere_end(items: &[Item], i: usize) -> bool {
             | '\u{a5}'
             | '\u{20ac}'
     );
-    // A hyphen before a digit is a minus sign.
-    let minus = matches!(c, '-' | '\u{2010}') && n.is_ascii_digit();
-    !(never_first || never_last || minus)
+    // A hyphen before a digit may end a line too: breaking anywhere,
+    // digits are letters like any other.
+    !(never_first || never_last)
 }
 
-/// A line found by [`break_paragraph`]: items, and whether it was wrapped
+/// A line found by [`break_lines`]: items, and whether it was wrapped
 /// rather than ended by its paragraph.
+#[derive(Debug, Clone, PartialEq, Eq)]
 struct Broken {
     items: Range<usize>,
     wrapped: bool,
     /// Its paragraph's index.
     para: usize,
+    /// Its items' unsnapped advances added up, hanging spaces included, in
+    /// 1/16384 pixel.
+    exact: i64,
+    /// How much of [`Self::exact`] its last spaces hang past it, in 1/16384
+    /// pixel: all of them before a wrap, only as far as they cross the
+    /// limit where its paragraph ends.
+    hanging: i64,
 }
 
-/// Whether `items[start..end]` fits `max_64`, its trailing spaces hanging
-/// outside: its unsnapped width, as the full engine's breaker measures,
-/// and its snapped width with the ink of its last glyph.
-fn fits(face: &Face<'_>, items: &[Item], start: usize, end: usize, max_64: i32) -> bool {
-    let end = trimmed(items, start, end);
-    let line = &items[start..end];
-    let exact: i64 = line.iter().map(|i| i.exact).sum();
-    let snapped = width(line);
-    let ink = line.last().map_or(0, |last| overhang(face, last));
-    exact <= i64::from(max_64) * 256 && snapped + ink <= max_64
+/// Whether a line may break before `items[i]`, the first of a paragraph
+/// being `items[start]`.
+fn soft(items: &[Item], start: usize, i: usize, wrap: Wrap) -> bool {
+    i > start
+        && match wrap {
+            Wrap::Anywhere => anywhere_end(items, i - 1),
+            _ => word_end(items, start, i - 1),
+        }
 }
 
-/// Lines of one paragraph, `items[start..end]`, greedily: each takes as
-/// many words as fit.
-fn break_paragraph(
+/// The full engine's greedy line breaking, over characters: a line ends
+/// where the next character would cross its limit, at the last place
+/// before it a line may break, or else, where a word may be cut
+/// (`emergency`), before that character; a word longer than the line
+/// overflows it, and spaces hang past the limit. The `k`th line of the
+/// text is broken at `limits[k]`, or at `max` past the end of `limits`
+/// (all in 1/16384 pixel).
+fn break_lines(
+    items: &[Item],
+    paragraphs: &[Paragraph],
+    max: i64,
+    limits: &[i64],
+    wrap: Wrap,
+    out: &mut Vec<Broken>,
+) {
+    out.clear();
+    let emergency = wrap != Wrap::Word;
+    for (para, p) in paragraphs.iter().enumerate() {
+        let (first, end) = (p.items.start, p.items.end);
+        if first == end {
+            out.push(Broken {
+                items: first..first,
+                wrapped: false,
+                para,
+                exact: 0,
+                hanging: 0,
+            });
+            continue;
+        }
+        let mut i = first;
+        while i < end {
+            let limit = limits.get(out.len()).copied().unwrap_or(max);
+            let start = i;
+            let mut x = 0_i64;
+            let mut regular: Option<(usize, i64)> = None;
+            let mut fallback: Option<(usize, i64)> = None;
+            let mut wrapped = false;
+            while i < end {
+                // Never at the start of a line, so a line always takes
+                // something and too long a word overflows.
+                if soft(items, first, i, wrap) {
+                    if x != 0 {
+                        regular = Some((i, x));
+                    }
+                } else if emergency && x != 0 {
+                    fallback = Some((i, x));
+                }
+                let next = x + items[i].exact;
+                // Only plain spaces hang: a no-break space is a letter.
+                if next <= limit || items[i].ch == ' ' {
+                    (x, i) = (next, i + 1);
+                    continue;
+                }
+                if let Some((at, before)) = regular.or(fallback) {
+                    (i, x, wrapped) = (at, before, true);
+                    break;
+                }
+                (x, i) = (next, i + 1);
+            }
+            let spaces: i64 = items[start..i]
+                .iter()
+                .rev()
+                .take_while(|item| item.ch == ' ')
+                .map(|item| item.exact)
+                .sum();
+            let hanging = if wrapped {
+                spaces
+            } else {
+                (x - limit).clamp(0, spaces)
+            };
+            out.push(Broken {
+                items: start..i,
+                wrapped,
+                para,
+                exact: x,
+                hanging,
+            });
+        }
+    }
+}
+
+/// [`break_lines`] at `max`, so that each line's last glyph keeps its ink
+/// inside it, as the full engine breaks: a line whose last glyph's ink
+/// crosses the width is broken again a little shorter, and the lines after
+/// it anew. A line that can be no shorter keeps its ink past the width.
+fn break_inside(
     face: &Face<'_>,
     items: &[Item],
-    (para, start, end): (usize, usize, usize),
+    paragraphs: &[Paragraph],
     max_64: i32,
     wrap: Wrap,
     out: &mut Vec<Broken>,
 ) {
-    let mut s = start;
-    loop {
-        if s >= end {
-            if s == start {
-                out.push(Broken {
-                    items: s..s,
-                    wrapped: false,
-                    para,
-                });
-            }
-            return;
+    let max = i64::from(max_64) * 256;
+    let reach = i64::from(face.size_64()) * 256;
+    // By advances and the most ink can reach first, and by the snapped
+    // advances and the last glyph's ink only near the width.
+    let crosses = |line: &Broken| {
+        if line.exact + reach <= max {
+            return false;
         }
-        let anywhere = wrap == Wrap::Anywhere;
-        let mut best = None;
-        let mut first = None;
-        for i in s..end {
-            let last = i + 1 == end;
-            if !(last
-                || (anywhere && anywhere_end(items, i))
-                || (!anywhere && word_end(items, s, i)))
-            {
-                continue;
-            }
-            first.get_or_insert(i + 1);
-            if fits(face, items, s, i + 1, max_64) {
-                best = Some(i + 1);
-            } else {
-                break;
-            }
-        }
-        let e = match (best, wrap) {
-            (Some(e), _) => e,
-            // Not one word fits: it overflows, or is cut where it is full.
-            (None, Wrap::Word | Wrap::None) => first.unwrap_or(end),
-            (None, _) => {
-                let mut e = s + 1;
-                while e < first.unwrap_or(end) && fits(face, items, s, e + 1, max_64) {
-                    e += 1;
-                }
-                // Spaces after the cut hang on the line.
-                while e < end && is_space(items[e].ch) {
-                    e += 1;
-                }
-                e
-            }
+        let glyphs = &items[line.items.clone()];
+        let past = glyphs.last().map_or(0, |last| overhang(face, last));
+        past > 0 && width(glyphs) + past > max_64
+    };
+    let mut limits: Vec<i64> = Vec::new();
+    break_lines(items, paragraphs, max, &limits, wrap, out);
+    let mut from = 0;
+    while let Some((index, exact)) = out
+        .iter()
+        .enumerate()
+        .skip(from)
+        .find_map(|(i, l)| crosses(l).then_some((i, l.exact)))
+    {
+        let before = out[index].items.clone();
+        limits.resize(index, max);
+        // A hundredth of a pixel shorter, as the full engine asks.
+        limits.push((exact - 164).min(max));
+        break_lines(items, paragraphs, max, &limits, wrap, out);
+        from = if out.get(index).map(|l| &l.items) == Some(&before) {
+            index + 1
+        } else {
+            index
         };
-        out.push(Broken {
-            items: s..e,
-            wrapped: e < end,
-            para,
-        });
-        s = e;
     }
 }
 
@@ -514,10 +576,11 @@ fn elide(
 }
 
 /// One paragraph of the text: its characters' items and its bytes, its
-/// line break included.
+/// line break included, and where its characters end, before that break.
 struct Paragraph {
     items: Range<usize>,
     bytes: Range<usize>,
+    content_end: usize,
 }
 
 /// Lay `text` out in `face`.
@@ -547,6 +610,7 @@ pub fn layout<'f>(face: &Face<'f>, text: &str, params: &Params) -> Layout<'f> {
         paragraphs.push(Paragraph {
             items: first..all.len(),
             bytes: from..next,
+            content_end: b,
         });
         (from, first) = (next, all.len());
     }
@@ -554,32 +618,28 @@ pub fn layout<'f>(face: &Face<'f>, text: &str, params: &Params) -> Layout<'f> {
     paragraphs.push(Paragraph {
         items: first..all.len(),
         bytes: from..body.len(),
+        content_end: body.len(),
     });
 
     let wraps = params.wrap != Wrap::None && params.width_64.is_some();
     let mut broken = Vec::new();
     let mut advance_64 = 0;
     let mut natural_width_64 = 0;
-    for (para, p) in paragraphs.iter().enumerate() {
+    for p in &paragraphs {
         let line = &all[p.items.clone()];
         let w = width(line);
         advance_64 = advance_64.max(w);
         natural_width_64 = natural_width_64.max(w + line.last().map_or(0, |l| overhang(face, l)));
-        match params.width_64.filter(|_| wraps) {
-            Some(max) => break_paragraph(
-                face,
-                &all,
-                (para, p.items.start, p.items.end),
-                max,
-                params.wrap,
-                &mut broken,
-            ),
-            None => broken.push(Broken {
-                items: p.items.clone(),
-                wrapped: false,
-                para,
-            }),
-        }
+    }
+    match params.width_64.filter(|_| wraps) {
+        Some(max) => break_inside(face, &all, &paragraphs, max, params.wrap, &mut broken),
+        None => broken.extend(paragraphs.iter().enumerate().map(|(para, p)| Broken {
+            items: p.items.clone(),
+            wrapped: false,
+            para,
+            exact: 0,
+            hanging: 0,
+        })),
     }
 
     // Vertically every line is the face's: lines are a pitch apart, and the
@@ -678,35 +738,49 @@ pub fn layout<'f>(face: &Face<'f>, text: &str, params: &Params) -> Layout<'f> {
             Some((at, out)) if *at == n => out,
             _ => &all[b.items.clone()],
         };
-        let shown = if b.wrapped && !elided {
-            trimmed(line, 0, line.len())
-        } else {
-            line.len()
+        // Spaces that hang keep the shaper's advances and are no part of
+        // the line's width; the rest are snapped. A glyph hangs where it
+        // starts at or past the content's end (within a thousandth of a
+        // pixel), as the full engine decides it.
+        let hanging = if elided { 0 } else { b.hanging };
+        let content = b.exact - hanging;
+        let hangs = |pen: i64, exact: i64| {
+            hanging > 0 && (pen >= content - HANG_SLACK || pen + exact <= HANG_SLACK)
         };
-        // The ink of the last glyph that reaches past its advance counts,
-        // as the full engine counts it in a line's width.
-        let width_64 =
-            width(&line[..shown]) + line[..shown].last().map_or(0, |last| overhang(face, last));
-        content_width_64 = content_width_64.max(width_64);
         let first = glyphs.len();
-        let mut x = 0;
+        // The shaper's pen, and what the snapped glyphs before it gave up.
+        let (mut pen, mut shift) = (0_i64, 0_i64);
+        let mut width_64 = 0;
+        let mut last = None;
         for item in line {
             glyphs.push(Placed {
                 glyph: item.glyph,
-                x_64: x,
+                x_64: i32::try_from(floor_div(pen - shift + 128, 256)).unwrap_or(i32::MAX),
                 byte: item.byte,
             });
             missing += u32::from(item.glyph == replacement);
-            x += item.adv;
+            if !hangs(pen, item.exact) {
+                shift += item.exact - i64::from(item.adv) * 256;
+                width_64 += item.adv;
+                last = Some(item);
+            }
+            pen += item.exact;
         }
+        // The ink of the last glyph that reaches past its advance counts,
+        // as the full engine counts it in a line's width.
+        width_64 += last.map_or(0, |last| overhang(face, last));
+        content_width_64 = content_width_64.max(width_64);
         let para = &paragraphs[b.para];
         // To the next line's first character, or to the paragraph's end
-        // (its line break) for its last line or one that was cut.
+        // (its line break) for its last line; one that was cut ends where
+        // its paragraph's characters do.
         let start = all
             .get(b.items.start)
             .filter(|_| !b.items.is_empty())
             .map_or(para.bytes.start, |i| i.byte as usize);
-        let end = if b.wrapped && !elided {
+        let end = if elided {
+            para.content_end
+        } else if b.wrapped {
             all[b.items.end].byte as usize
         } else {
             para.bytes.end

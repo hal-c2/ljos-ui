@@ -17,15 +17,13 @@ ljos_runtime = { path = "../ljos_runtime" }
 # The full engine measures every glyph, so the bake's advances are its own.
 # `monospace` for a program that names the fixed-pitch family.
 ljos_text = { path = "../ljos_text", default-features = false, features = ["monospace"] }
+# How far each glyph's ink reaches, measured as the full engine measures it.
+ljos_render = { path = "../ljos_render", default-features = false }
 # Kerning pairs, read as the full engine's shaper applies them.
 harfrust.workspace = true
 # Outlines and advances.
 skrifa.workspace = true
 thiserror = { workspace = true, features = ["std"] }
-
-[dev-dependencies]
-# The full engine's pictures, which the baked ones are compared with.
-ljos_render = { path = "../ljos_render", default-features = false }
 
 [lints]
 workspace = true

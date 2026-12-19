@@ -30,7 +30,7 @@ use std::fmt;
 
 use ljos_compiler::reach::{DynamicKind, Reach, TextStyle as WrittenStyle};
 use ljos_glyphs::write::{FaceIn, FontIn, GlyphIn, WriteError, write};
-use ljos_glyphs::{Bake, Coverage};
+use ljos_glyphs::{Bake, Coverage, NO_INK};
 use ljos_runtime::platform::Platform;
 use ljos_text::{LayoutParams, TextEngine, TextStyle};
 use skrifa::instance::{LocationRef, NormalizedCoord, Size};
@@ -344,6 +344,8 @@ struct Probe {
     skew: f32,
     /// The engine gives it no advance (a direction mark).
     zero: bool,
+    /// Its ink's right edge as the engine measures it ([`ink_right`]).
+    ink_right: i16,
 }
 
 /// The fonts the engine handed out, each once.
@@ -389,6 +391,7 @@ fn probe(
             embolden: false,
             skew: 0.0,
             zero: true,
+            ink_right: NO_INK,
         });
     }
     for line in &layout.lines {
@@ -405,11 +408,37 @@ fn probe(
                     embolden: run.glyphs.embolden,
                     skew: run.glyphs.skew,
                     zero: layout.advance == 0.0,
+                    ink_right: ink_right(&run.glyphs, g.id),
                 });
             }
         }
     }
     found
+}
+
+/// The right edge of `glyph`'s ink drawn as `run` draws its glyphs, from
+/// the pen, in whole pixels: the outline's edge on a 1/64 pixel grid,
+/// rounded up, as the full engine measures how far a line's last glyph
+/// reaches past its advance. [`NO_INK`] for a glyph without ink.
+fn ink_right(run: &ljos_render::GlyphRun, glyph: u32) -> i16 {
+    let mut one = run.clone();
+    one.glyphs.truncate(1);
+    let Some(g) = one.glyphs.first_mut() else {
+        return NO_INK;
+    };
+    (g.id, g.x, g.y) = (glyph, 0.0, 0.0);
+    one.baseline = 0.0;
+    // The outline, not the ink smoothing adds, as the engine measures.
+    one.smoothing = false;
+    ljos_render::glyph_ink_bounds(&one)
+        .first()
+        .copied()
+        .flatten()
+        .map_or(NO_INK, |ink| {
+            ((ink.x1 * 64.0).round() / 64.0)
+                .ceil()
+                .clamp(f64::from(i16::MIN + 1), f64::from(i16::MAX)) as i16
+        })
 }
 
 /// The engine's scale, a 16.16 number of 1/64 pixels per font unit,
@@ -465,9 +494,10 @@ fn draw(
     Ok(lines.fill())
 }
 
-fn glyph_in(drawn: raster::Drawn, advance_64: u16) -> GlyphIn {
+fn glyph_in(drawn: raster::Drawn, advance_64: u16, ink_right: i16) -> GlyphIn {
     GlyphIn {
         advance_64,
+        ink_right,
         left: drawn.left as i16,
         top: drawn.top as i16,
         width: drawn.width as u16,
@@ -476,13 +506,17 @@ fn glyph_in(drawn: raster::Drawn, advance_64: u16) -> GlyphIn {
     }
 }
 
+/// A kerning pair: the indices of its two characters and the kerning
+/// between them in font units.
+type Pair = (u16, u16, i16);
+
 /// Kerning between every two of `chars` (all drawn by `source` with no
 /// variation), in font units, as the engine's shaper applies it; and the
 /// pairs it draws as one glyph.
 fn kerning(
     source: &Source,
     chars: &[(char, u32)],
-) -> Result<(Vec<(u16, u16, i16)>, Vec<(char, char)>), String> {
+) -> Result<(Vec<Pair>, Vec<(char, char)>), String> {
     let face =
         harfrust::FontRef::from_index(&source.data, source.index).map_err(|e| format!("{e:?}"))?;
     let font = source.font()?;
@@ -716,7 +750,10 @@ pub fn bake(request: &Request) -> Result<Baked, BakeError> {
                         .unwrap_or_else(|| first_probe.clone())
                 };
                 if first_probe.font == NOTHING {
-                    face.glyphs.push(GlyphIn::default());
+                    face.glyphs.push(GlyphIn {
+                        ink_right: NO_INK,
+                        ..GlyphIn::default()
+                    });
                     continue;
                 }
                 emboldened |= p.embolden;
@@ -738,14 +775,21 @@ pub fn bake(request: &Request) -> Result<Baked, BakeError> {
                     p.skew,
                 )
                 .map_err(outline_error)?;
-                face.glyphs.push(glyph_in(drawn, advance_64));
+                face.glyphs.push(glyph_in(drawn, advance_64, p.ink_right));
             }
             let notdef_units = advance_units(&primary_font, 0, &[]);
             let replacement =
                 draw(&primary_source, 0, &[], size.size_64, 0.0).map_err(outline_error)?;
+            // The engine never draws it, so its mask's edge is its ink's.
+            let edge = if replacement.width == 0 {
+                NO_INK
+            } else {
+                (replacement.left + replacement.width as i32) as i16
+            };
             face.glyphs.push(glyph_in(
                 replacement,
                 nominal_at(f64::from(notdef_units), scale(px, f64::from(upem))) as u16,
+                edge,
             ));
             if emboldened {
                 report.diagnostics.push(Diagnostic::warning(format!(

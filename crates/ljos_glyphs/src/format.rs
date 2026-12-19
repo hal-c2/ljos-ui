@@ -16,7 +16,7 @@ pub const VERSION: u16 = 1;
 pub(crate) const HEADER_LEN: usize = 24;
 pub(crate) const FONT_LEN: usize = 28;
 pub(crate) const FACE_LEN: usize = 48;
-pub(crate) const GLYPH_LEN: usize = 14;
+pub(crate) const GLYPH_LEN: usize = 16;
 pub(crate) const PAIR_LEN: usize = 6;
 
 pub(crate) const FONT_ITALIC: u16 = 1;
@@ -580,7 +580,16 @@ pub struct Glyph {
     pub height: u16,
     /// Where the mask starts in its face's masks.
     pub mask_off: u32,
+    /// The right edge of its outline's ink from the pen, in whole pixels
+    /// rounded up as the full engine rounds it when it measures how far a
+    /// line's last glyph reaches; [`NO_INK`] for a glyph without ink. The
+    /// mask's own edge can lie a pixel or two inside it (a slanted face's
+    /// outline is measured, not its coverage).
+    pub ink_right: i16,
 }
+
+/// [`Glyph::ink_right`] of a glyph without ink.
+pub const NO_INK: i16 = i16::MIN;
 
 impl Glyph {
     pub(crate) fn read(data: &[u8], at: usize) -> Self {
@@ -591,6 +600,7 @@ impl Glyph {
             width: u16_at(data, at + 6),
             height: u16_at(data, at + 8),
             mask_off: u32_at(data, at + 10),
+            ink_right: i16_at(data, at + 14),
         }
     }
 

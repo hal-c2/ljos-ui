@@ -4,7 +4,9 @@
 //! `ljos_glyphs_bake`'s conformance test.
 
 use ljos_glyphs::write::{FaceIn, FontIn, GlyphIn, to_a4, write};
-use ljos_glyphs::{Align, Bake, Coverage, Elide, FormatError, Params, StyleKey, Wrap, lay_out};
+use ljos_glyphs::{
+    Align, Bake, Coverage, Elide, FormatError, NO_INK, Params, StyleKey, Wrap, lay_out,
+};
 
 const PX: i32 = 64;
 
@@ -51,6 +53,7 @@ fn bake(a4: bool) -> Vec<u8> {
             width: w,
             height: h,
             coverage,
+            ink_right: if ink { 7 } else { NO_INK },
         }
     };
     let mut glyphs: Vec<GlyphIn> = chars.iter().map(|c| glyph(Some(*c))).collect();
