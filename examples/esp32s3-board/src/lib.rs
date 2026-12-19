@@ -83,6 +83,9 @@ pub mod expander {
     pub const DEFAULT_ADDRESS: u8 = 0x21;
 
     pub const TP_RST: u8 = 1 << 0;
+    /// The touch controller's interrupt, kept an input. Its level is not
+    /// what decides a report read: a pulse on it can fall between two
+    /// samples, so every sample reads the report.
     pub const TP_INT: u8 = 1 << 2;
     /// The gate of the panel's PMOS power switch: high is off.
     pub const LCD_POWER_OFF: u8 = 1 << 3;
@@ -163,11 +166,6 @@ pub mod expander {
             .find(|a| (0x20..=0x27).contains(a) || (0x38..=0x3f).contains(a))
     }
 
-    /// The touch controller says it has a report (its line is active low).
-    pub fn touch_pending(port: u8) -> bool {
-        port & TP_INT == 0
-    }
-
     /// The buttons held, one bit each, for `ButtonLevels::update`.
     pub fn buttons_held(port: u8) -> u8 {
         u8::from(port & KNOB_SW == 0) << CONFIRM
@@ -198,12 +196,6 @@ pub mod expander {
         fn the_knob_press_is_low() {
             assert_eq!(buttons_held(RUNNING), 0);
             assert_eq!(buttons_held(RUNNING & !KNOB_SW), 1 << CONFIRM);
-        }
-
-        #[test]
-        fn touch_is_pending_while_its_line_is_low() {
-            assert!(!touch_pending(RUNNING));
-            assert!(touch_pending(RUNNING & !TP_INT));
         }
 
         extern crate std;
