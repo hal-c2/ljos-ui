@@ -242,7 +242,7 @@ fn measure(face: &Face<'_>, run: &mut [Item], spacing: Spacing) {
         // up and a 256th of noise over, as the full engine rounds it.
         let added = floor_div(kern_q + spacing_q + 129, 256);
         let own = i64::from(face.glyph(item.glyph).advance_64);
-        run[i].adv = i32::try_from(own + added).unwrap_or(i32::MAX);
+        run[i].adv = saturate(own + added);
         run[i].exact = face.units_q(i32::from(face.advance_units(item.glyph))) + kern_q + spacing_q;
     }
 }
@@ -874,7 +874,7 @@ impl<'f> Layout<'f> {
                         width: g.width,
                         height: g.height,
                         coverage: face.coverage(),
-                        data: face.mask(&g),
+                        data: face.mask(p.glyph),
                     })
                 })
         })
